@@ -25,7 +25,8 @@
 // frames 1721000..1729999, plans 1730000..1927199,
 // call loans 1927200..1928735, arm or argument paths 1928736..1929759,
 // code scratch 1930000..1999999. During strict body checking, reserve
-// 1942000..1950191 for argument origins and 1950800..1999951 for loan pairs,
+// 1942000..1950191 for argument origins or operands and 1950800..1999951
+// for loan pairs or a straight-line store per function,
 // ELF 2000000..4097151, range signatures 4097152..4113535, range pairs
 // 4113536..4129919, imports 4130000..4159115, ordered bodies
 // 4160000..4176383, module prefixes 4176384..4178431, constant expression
@@ -1386,8 +1387,8 @@ fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
 // In --strict-borrows mode (1718784), cell 1718785 and local field 5 hold the
 // possible origins of a slice, one bit per local slot. Cell 1718786 is the
 // union of local loans in scope. Cell 1718788 is the first descriptor with
-// a published pair table (zero until needed). Earlier functions have no
-// constraints between parameters. Keep these separate from integer bounds,
+// a published loan summary (zero until needed). Earlier functions have no
+// summary. Keep these separate from integer bounds,
 // even when a result can contain either a slice or a number.
 fn origin_bit(slot: u64) -> u64 {
     fold i in range(slot) with bit = 1 { mul(bit, 2) }
@@ -2615,8 +2616,8 @@ fn arm_path() -> u64 needs { native } {
     add(1928736, sub(cell(8), 1721016) / 16)
 }
 
-// Each call has one word per argument. User calls save origins and
-// builtins save exact operands. Constructors and branches can instead
+// Each call has one word per argument. Calls with pair constraints save
+// origins, writers save operands. Constructors and branches can instead
 // save eight field pairs. These continuations never share a frame.
 fn argument_origins() -> u64 needs { native } {
     add(1942000, sub(cell(8), 1721016))
@@ -3505,7 +3506,10 @@ fn header() -> unit needs { native, args, stdout } {
         put(root, 9, 0);
         put(root, 10, 0);
         put(root, 11, 0);
-        put(root, 12, sub(origin_bit(n), 1))
+        put(root, 12, sub(origin_bit(n), 1));
+        // Slots 13..15 stage one store until the body passes. A failed
+        // body or ordering restart must never leave a candidate behind.
+        put(root, 13, 0)
     };
     prologue();
     block(ret)
@@ -4736,6 +4740,8 @@ fn slice_argument(d: u64) -> unit needs { native } {
 // Store each unordered pair once, in the row of the later parameter.
 // Rows 0..7 need a byte each, rows 8..15 need two bytes each. Three
 // words cover all 120 pairs, independent of the number of calls or loans.
+// Row zero is always empty. A nonzero low byte instead marks a store
+// summary, published only if there are no pairs at all.
 fn loan_pairs(d: u64) -> u64 {
     add(1950800, mul(sub(d, fnbase(0)) / 7, 3))
 }
@@ -4785,7 +4791,7 @@ fn conflicting_call() -> bool needs { native } {
 fn conflicting_parameters(d: u64) -> bool needs { native } {
     if cell(1718788) == 0 || d < cell(1718788) { false } else {
         let pairs = loan_pairs(d);
-        if (cell(pairs) | getn(pairs, 1) | getn(pairs, 2)) == 0 { false } else {
+        if (cell(pairs) & 255) != 0 || (cell(pairs) | getn(pairs, 1) | getn(pairs, 2)) == 0 { false } else {
             let args = argument_origins();
             fold i in range(f(4)) with conflict = false {
                 let scale = pair_scale(i);
@@ -4937,6 +4943,127 @@ fn span_operand(t: u64) -> u64 needs { native } {
     }
 }
 
+// The four stores have a fixed width and no data-dependent transfer
+// length. Only a successful byte value can witness a byte store.
+fn store_kind(name: u64) -> u64 needs { native } {
+    if is_at(name, "packed_set") { 1 } else {
+        if is_at(name, "packed_put_word") { 2 } else {
+            if is_at(name, "put_cell") { 3 } else {
+                if is_at(name, "slice_put") { 4 } else { 0 }
+            }
+        }
+    }
+}
+
+// A scalar parameter uses its one-based position above a small constant
+// addend. For a slice parameter the low word is zero (never an exact
+// nonempty span). Neither symbolic form can overlap a local loan yet.
+// Recognize only a bare formal or the complete wrap_add(formal, literal)
+// spelling, with the checked reads still identifying both tokens.
+fn store_operand(t: u64) -> u64 needs { native } {
+    let value = span_operand(t);
+    if (t == 1 && value == 18446744073709551615) || (t == 6 && value == 0) {
+        let first = if f(4) == 0 { add(f(2), 2) } else { f(6) };
+        let v = cell(49);
+        let formal = v >= variable(0) && v < variable(cell(1721021) & 255) && getn(v, 1) == t;
+        let ref = mul(add(sub(v, variable(0)) / 7, 1), 4294967296);
+        if formal && cursor() == add(first, 1) && cell(48) == first { ref } else {
+            if formal && t == 1 && cursor() == add(first, 6) && cell(48) == add(first, 2) &&
+                cell(1718790) == add(first, 4) && cell(1718791) < 33554432 &&
+                is_at(first, "wrap_add") && callback_binding(first) == 0 &&
+                is_at(add(first, 1), "(") && is_at(add(first, 3), ",") && is_at(add(first, 5), ")") {
+                ref | cell(1718791)
+            } else { value }
+        }
+    } else { value }
+}
+
+// Only eager call arguments between this call and the function's body
+// block. An arm, loop, short circuit or previous try can bypass the store.
+fn straight_store() -> bool needs { native } {
+    cell(1721039) == 0 && fold i in range(sub(cell(8), 1721048) / 16) with eager = true {
+        eager && cell(add(1721048, mul(i, 16))) == 6
+    }
+}
+
+// Root 13 holds the kind and an optional one-based byte value parameter.
+// Root 14 holds the scalar destination (index for slice_put), 15 the view.
+// Unknown or failed operands supply no evidence. Keep the first store.
+fn remember_store(kind: u64, dest: u64, view: u64, value: u64) -> unit needs { native } {
+    if cell(1721029) == 0 && (dest & 4294967295) < 33554432 &&
+        (kind != 4 || view != 0) && (value <= 255 || (value & 4294967295) == 0) && straight_store() {
+        set(1721029, kind | mul(value / 4294967296, 256));
+        set(1721030, dest);
+        set(1721031, view)
+    }
+}
+
+// Substitute a scalar only within the small workspace domain. Neither
+// an unknown operand nor an out-of-range literal can wrap into a proof.
+fn store_address(args: u64, dest: u64) -> u64 needs { native } {
+    let param = dest / 4294967296;
+    if param == 0 { dest } else {
+        let base = getn(args, sub(param, 1));
+        let delta = dest & 4294967295;
+        if span_fits(base & 4294967295, delta, 33554432) { add(base, delta) } else { 18446744073709551615 }
+    }
+}
+
+// Lexical loans are already live. Parameter loans begin together here,
+// after all arguments, even when the borrowed argument came first.
+fn store_overlap(d: u64, args: u64, start: u64, count: u64) -> bool needs { native } {
+    span_fits(start, count, 33554432) && (overlaps_loan(start, count) ||
+        (fold i in range(f(4)) with digits = getn(d, 2) {
+            let j = sub(f(4), add(i, 1));
+            let view = getn(args, j);
+            let base = view / 4294967296;
+            let n = view & 4294967295;
+            if digits == 18446744073709551615 || (digits % 10 == 9 && n != 0 &&
+                base < add(start, count) && start < add(base, n)) {
+                18446744073709551615
+            } else { digits / 10 }
+        }) != 0)
+}
+
+// Invoked only after signature, effect and origin checks. A store row
+// always belongs to a successfully checked body, never an indirect call.
+fn helper_write(d: u64) -> bool needs { native } {
+    let args = argument_origins();
+    if d < fnbase(cell(29)) {
+        if cell(1721029) == 0 {
+            let kind = store_kind(f(2));
+            if kind != 0 {
+                let index = if kind == 4 { 1 } else { 0 };
+                let byte = (kind == 1 || kind == 4) && cell(18) > 255;
+                remember_store(kind, getn(args, index), if kind == 4 { cell(args) } else { 0 },
+                    if byte { getn(args, add(index, 1)) } else { 0 })
+            } else {
+                // A direct terminating primitive can bypass later stores.
+                if call_summary(d) == 16 { set(1721029, 255) }
+            }
+        };
+        false
+    } else {
+        let row = loan_pairs(d);
+        if cell(1718788) == 0 || d < cell(1718788) || (cell(row) & 255) == 0 { false } else {
+            let kind = cell(row) & 255;
+            let param = cell(row) / 256;
+            let value = if param == 0 { 0 } else { getn(args, sub(param, 1)) };
+            let dest = store_address(args, getn(row, 1));
+            let saved = getn(row, 2);
+            let view = if saved != 0 && (saved & 4294967295) == 0 {
+                getn(args, sub(saved / 4294967296, 1))
+            } else { saved };
+            remember_store(kind, dest, view, value);
+            value <= 255 && dest < 33554432 && (if kind == 4 {
+                dest < (view & 4294967295) && store_overlap(d, args, add(view / 4294967296, dest), 1)
+            } else {
+                store_overlap(d, args, if kind == 3 { mul(dest, 8) } else { dest }, if kind == 1 { 1 } else { 8 })
+            })
+        }
+    }
+}
+
 fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout } {
     let ret = getn(d, 3);
     if ret == 6 && is_at(f(2), "packed_slice") {
@@ -5001,10 +5128,12 @@ fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
                 } else { if cell(1718795) != 0 && d < fnbase(cell(29)) && (caps & 1) != 0 &&
                     f(4) >= 2 && overlapping_write(f(2)) {
                     reject_body("write overlaps borrowed slice", at)
+                } else { if cell(1718784) != 0 && (caps & 1) != 0 && helper_write(d) {
+                    reject_body("write overlaps borrowed slice", at)
                 } else {
                     note_dependency(d);
                     emit_known(d, slots, at)
-                } } }
+                } } } }
             }
         }
     }
@@ -5388,7 +5517,8 @@ fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
     if n >= 16 || t == 4 || (t > 9 && is_plan(t)) { argument_error("invalid argument", offset()) };
     if record_type != 0 { constructor_argument() } else {
         if cell(1718788) != 0 && f(14) >= cell(1718788) {
-            put(argument_origins(), n, cell(1718785))
+            let store = (cell(loan_pairs(f(14))) & 255) != 0;
+            put(argument_origins(), n, if store { store_operand(t) } else { cell(1718785) })
         };
         // User summaries and builtin span operands are mutually exclusive.
         // Save either before evaluating later arguments.
@@ -5398,9 +5528,12 @@ fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
                 put(arm_path(), 512, cell(1718802))
             }
         } else {
-            if cell(1718784) != 0 && f(14) != 0 && f(14) < fnbase(cell(29)) &&
-                (cell(1718795) != 0 || getn(f(14), 3) == 6) {
-                put(argument_origins(), n, span_operand(t))
+            if cell(1718784) != 0 && f(14) != 0 && f(14) < fnbase(cell(29)) {
+                if cell(1721029) == 0 && (getn(f(14), 4) & 1) != 0 && store_kind(f(2)) != 0 {
+                    put(argument_origins(), n, store_operand(t))
+                } else { if cell(1718795) != 0 || getn(f(14), 3) == 6 {
+                    put(argument_origins(), n, span_operand(t))
+                } }
             }
         };
         if cell(1718785) != 0 {
@@ -6483,6 +6616,13 @@ fn finish_body() -> unit needs { native, args, stdout } {
         require(same_source_file(name, sub(cursor(), 1)), "split private function", sub(pos(name), 10000))
     };
     if must_use() { let parameters = leave_results(0, pending()); };
+    // A pair summary takes priority and uses the entire argument row for
+    // origins. Otherwise publish the store through the same ordering gate.
+    if cell(1718784) != 0 && (f(9) | f(10) | f(11)) == 0 && f(13) != 0 && f(13) != 255 {
+        save(9, f(13));
+        save(10, f(14));
+        save(11, f(15))
+    };
     if cell(9) != ret { reject_body("return type mismatch", wrap_sub(pos(name), 10000)) } else {
         if integer_type(ret) && !fits_bounds(cell(wrap_add(root, 6)), cell(wrap_add(root, 7))) {
             reject_body("return outside declared range", wrap_sub(pos(name), 10000))
