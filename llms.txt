@@ -190,7 +190,10 @@ Context gives root source, callers, tests and snapshot. --deps follows
 dependencies. Before reordering fields run oagent label PROJECT RECORD
 --snapshot HASH -o NEW_PATCH. Review the diff including Oil.lock. Run
 oproject test PROJECT --baseline before.json --timeout 5 to catch lost
-tests. Use --only NAME separately.
+tests. Use --only NAME separately. For explicit sibling dependencies run
+ovis check --direct-imports PROJECT on a locked project. For a checked
+repair run oheal diagnose PROJECT --must-use --strict-borrows and pass
+the same flags and snapshot to oheal repair. Review the patch before use.
 
 Build ocontext per oagent/native-context.md. Run ocontext --impact NAME
 FILE... for callers. Send osession FILE... JSON lines such as

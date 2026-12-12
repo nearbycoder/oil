@@ -1,6 +1,6 @@
-import { initRaces } from "./replay.mjs?v=3f0246f0223b";
-import { picker } from "./picker.mjs?v=3f0246f0223b";
-import { samples } from "./samples.mjs?v=3f0246f0223b";
+import { initRaces } from "./replay.mjs?v=18a3d9bf9269";
+import { picker } from "./picker.mjs?v=18a3d9bf9269";
+import { samples } from "./samples.mjs?v=18a3d9bf9269";
 const $ = (id) => document.getElementById(id);
 if ($("levenshtein")) initRaces($("levenshtein"));
 const editor = $("source");
@@ -9,7 +9,7 @@ const example = picker(
   samples.map(([label]) => label),
   load,
 );
-import { gutter, highlight, checked, measurement } from "./view.mjs?v=3f0246f0223b";
+import { gutter, highlight, checked, measurement } from "./view.mjs?v=18a3d9bf9269";
 function color() {
   document.querySelector(".gutter").textContent = gutter(editor.value);
   $("color").innerHTML = highlight(editor.value);
@@ -60,7 +60,7 @@ function resetWorker() {
 function run(action = "eval", initial = false) {
   clearTimeout(timer);
   if (timer) resetWorker();
-  if (!worker) worker = new Worker("./worker.mjs?v=3f0246f0223b", { type: "module" });
+  if (!worker) worker = new Worker("./worker.mjs?v=18a3d9bf9269", { type: "module" });
   if (!initial) $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
@@ -160,9 +160,9 @@ if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();
-import { metrics, laboratory, chartCsv, chartControls, pipeRounds, commandSuite } from "./charts.mjs?v=3f0246f0223b";
-import { suites, requestedStudy } from "./studies.mjs?v=3f0246f0223b";
-import { onDemand } from "./requests.mjs?v=3f0246f0223b";
+import { metrics, laboratory, chartCsv, chartControls, pipeRounds, commandSuite } from "./charts.mjs?v=18a3d9bf9269";
+import { suites, requestedStudy } from "./studies.mjs?v=18a3d9bf9269";
+import { onDemand } from "./requests.mjs?v=18a3d9bf9269";
 
 function benchmarks() {
   let study,
@@ -325,7 +325,7 @@ function benchmarks() {
   }
 }
 benchmarks();
-import { compiler } from "./charts.mjs?v=3f0246f0223b";
+import { compiler } from "./charts.mjs?v=18a3d9bf9269";
 async function loadData(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error("Cannot load " + url);
@@ -348,14 +348,79 @@ function switchPanels(ids) {
     });
   });
 }
-switchPanels(["latest-run", "followup-run", "original-run"]);
+switchPanels(["latest-run", "followup-run", "original-run", "inputs-run"]);
+switchPanels(["ojq-inputs", "oawk-inputs"]);
+const loadInputs = onDemand(async () => {
+  const [module, data] = await Promise.all([import("./inputs.mjs?v=18a3d9bf9269"), loadData("./command-inputs.json?v=18a3d9bf9269")]);
+  return module.inputPlots(data);
+}, {
+  pending() {
+    $("inputs-retry").hidden = true;
+    $("inputs-status").textContent = "Loading command workloads…";
+  },
+  display(_, plots) {
+    $("ojq-results").innerHTML = plots.ojq;
+    $("oawk-results").innerHTML = plots.oawk;
+    $("inputs-status").textContent = "";
+  },
+  failed() {
+    $("inputs-status").textContent = "Couldn’t load the command workloads.";
+    $("inputs-retry").hidden = false;
+  },
+});
+const showInputs = () => loadInputs("workloads");
+$("inputs-run").addEventListener("click", showInputs, { once: true });
+$("inputs-retry").onclick = showInputs;
 switchPanels(["latest-peers", "latest-changes"]);
 switchPanels(["followup-changes", "followup-peers"]);
 switchPanels(["command-peers", "command-changes"]);
 switchPanels(["reuse-study", "process-study"]);
 switchPanels(["reuse-total", "reuse-cold", "reuse-repeat", "reuse-edit", "reuse-resize", "reuse-error", "reuse-repair"]);
 switchPanels(["edit-total", "edit-cold", "edit-warm", "edit-invalid", "edit-recovery"]);
-switchPanels(["cost-default", "cost-steps", "cost-map", "cost-batch", "cost-reader"]);
+switchPanels(["cost-default", "cost-steps", "cost-map", "cost-batch", "cost-reader", "cost-review"]);
+// Load the compact statistics only when the regression study is opened.
+const reviewButtons = [...document.querySelectorAll("#review-workloads button")];
+const reviewGroups = ["15cafea7", "1462112e", "earlier"];
+let reviewGroup = reviewGroups[0], review = "tools-x64";
+const loadReview = onDemand(async () => {
+  const [module, data] = await Promise.all([import("./signed.mjs?v=18a3d9bf9269"), loadData("./signed-cost.json?v=18a3d9bf9269")]);
+  return module.signedPlots(data);
+}, {
+  pending() {
+    $("review-retry").hidden = true;
+    $("review-results").textContent = "Loading comparisons…";
+  },
+  display(_, plots) {
+    $("review-results").innerHTML = plots[reviewGroup][review];
+  },
+  failed() {
+    $("review-results").textContent = "Couldn’t load the paired build results.";
+    $("review-retry").hidden = false;
+  },
+});
+const showReview = () => loadReview("builds");
+$("cost-review").addEventListener("click", showReview);
+$("review-retry").onclick = showReview;
+switchRun(reviewButtons.map(b => b.id), index => {
+  review = reviewButtons[index].id.slice("review-".length);
+  const note = reviewGroup !== "earlier" ? "combined" : review.includes("-") ? "default" : review;
+  for (const group of ["combined", "focus", "default", "steps", "signed"])
+    $("review-" + group + "-note").hidden = group !== note;
+  showReview();
+});
+switchRun(reviewGroups.map(id => "review-" + id), index => {
+  reviewGroup = reviewGroups[index];
+  const earlier = reviewGroup === "earlier";
+  for (const group of reviewGroups)
+    $("review-" + group + "-intro").hidden = group !== reviewGroup;
+  $("review-combined-links").hidden = earlier;
+  $("review-earlier-links").hidden = !earlier;
+  for (const id of ["review-focus", "review-steps", "review-signed"])
+    $(id).hidden = !earlier;
+  // Preserve target and workload when switching between the two baselines.
+  const next = earlier ? "focus" : review.includes("-") ? review : "tools-x64";
+  $("review-" + next).click();
+});
 switchPanels(["reader-x64", "reader-arm64", "reader-check"]);
 switchPanels(["cost-tools-x64", "cost-tools-arm64", "cost-generated-x64", "cost-generated-arm64"]);
 switchPanels(["cost-bd2505a", "cost-6ffb722", "cost-5a3682a", "cost-a2fec08", "cost-1e0e261"]);
@@ -379,14 +444,14 @@ switchRun(["pure-checks", "hosted-checks"], (hosted) => {
     ? "Oil frontends with C engines. Each case compares stdout and exit status against a native command. Coverage is selective."
     : pureScope;
   $("case-results").href = hosted
-    ? "./conformance.json?v=3f0246f0223b"
-    : "./standalone-x64.json?v=3f0246f0223b";
+    ? "./conformance.json?v=18a3d9bf9269"
+    : "./standalone-x64.json?v=18a3d9bf9269";
   $("arm-results").hidden = !!hosted;
 });
 const sources = [
-  "./compiler.json?v=3f0246f0223b",
-  "./previous-compiler.json?v=3f0246f0223b",
-  "./initial-compiler.json?v=3f0246f0223b",
+  "./compiler.json?v=18a3d9bf9269",
+  "./previous-compiler.json?v=18a3d9bf9269",
+  "./initial-compiler.json?v=18a3d9bf9269",
 ];
 const speedButtons = ["speed", "prior", "initial"];
 const firstPlot = $("latency").innerHTML;

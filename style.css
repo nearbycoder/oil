@@ -2,20 +2,20 @@
   font-family: DM Sans;
   font-weight: 100 1000;
   font-display: optional;
-  src: url(./dm-sans.woff2?v=3f0246f0223b) format("woff2");
+  src: url(./dm-sans.woff2?v=18a3d9bf9269) format("woff2");
 }
 @font-face {
   font-family: Instrument Serif;
   font-weight: 400;
   font-style: italic;
   font-display: optional;
-  src: url(./instrument-serif.woff2?v=3f0246f0223b) format("woff2");
+  src: url(./instrument-serif.woff2?v=18a3d9bf9269) format("woff2");
 }
 @font-face {
   font-family: Geist Mono;
   font-weight: 100 900;
   font-display: optional;
-  src: url(./geist-mono.woff2?v=3f0246f0223b) format("woff2");
+  src: url(./geist-mono.woff2?v=18a3d9bf9269) format("woff2");
 }
 :root {
   color-scheme: dark;
@@ -279,7 +279,7 @@ footer {
     linear-gradient(to top, var(--bg), transparent 15%),
     linear-gradient(90deg, #070707 1%, #07070748 41%, transparent 67%),
     linear-gradient(180deg, #07070766, transparent 20%),
-    url(./current.webp?v=3f0246f0223b) calc(50% + clamp(0px, 30vw - 370px, 135px)) center/cover
+    url(./current.webp?v=18a3d9bf9269) calc(50% + clamp(0px, 30vw - 370px, 135px)) center/cover
       no-repeat;
 }
 .release,
@@ -734,11 +734,47 @@ textarea::selection {
 #command-study {
   margin-top: 32px;
 }
+#inputs-run-view:not([hidden]) ~ .fine,
 #latest-run-view:not([hidden]) ~ .fine {
   display: none;
 }
 #latest-peers-view .comparison + .comparison {
   margin-top: 2px;
+}
+#inputs-run-view .keys {
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  margin-top: 18px;
+}
+#inputs-run-view h4 {
+  margin: 26px 0 0;
+  font-weight: 550;
+}
+#inputs-run-view .bar {
+  grid-template-columns: 8ch minmax(0, 1fr) 10ch;
+}
+#inputs-run-view .unavailable {
+  color: var(--lilac);
+}
+#inputs-status:not(:empty) {
+  margin-top: 20px;
+}
+@media (max-width: 450px) {
+  #command-study > .heading .runs {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #inputs-run-view .keys {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: start;
+    gap: 8px 14px;
+  }
+  #inputs-run-view .keys b {
+    justify-content: start;
+    font-size: 11px;
+  }
 }
 #latest-changes-view .bar {
   grid-template-columns: 7ch minmax(0, 1fr) 10ch;
@@ -1287,8 +1323,21 @@ textarea::selection {
   margin-bottom: 16px;
 }
 #cost-reader-view:not([hidden]) ~ .fine,
-#cost-reader-view:not([hidden]) ~ .jump {
+#cost-reader-view:not([hidden]) ~ .jump,
+#cost-review-view:not([hidden]) ~ .fine,
+#cost-review-view:not([hidden]) ~ .jump {
   display: none;
+}
+#cost-review-view .runs {
+  margin-bottom: 16px;
+}
+#review-results .bar {
+  grid-template-columns: 8ch minmax(0, 1fr) 10ch;
+}
+#review-results h4 {
+  margin-top: 24px;
+  font-weight: 550;
+  letter-spacing: -0.02em;
 }
 #compiler-cost > div:not(.heading) > .runs {
   margin-top: 18px;
@@ -1626,7 +1675,7 @@ footer a:last-child {
     display: block;
     background:
       linear-gradient(#070707, transparent 30%, transparent 83%, var(--bg)),
-      url(./current.webp?v=3f0246f0223b) right 48%/141% auto no-repeat;
+      url(./current.webp?v=18a3d9bf9269) right 48%/141% auto no-repeat;
     height: clamp(210px, 55vw, 335px);
     margin-top: 10px;
     z-index: -1;
