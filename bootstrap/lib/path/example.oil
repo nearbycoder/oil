@@ -1,7 +1,7 @@
 // Command-line example. Reserve cells 0..8195 for scratch and
 // 8196..18434 for the longest possible relative path.
 fn opath_usage() -> unit needs { native, stderr } {
-    let first = write_error("usage: opath posix|windows OP PATH [OTHER]\n");
+    let first = write_error("usage: opath [--zero] posix|windows OP PATH [OTHER]\n");
     let one = write_error("  normalize, components, anchor, volume, basename, parent, stem, extension\n");
     let two = write_error("  join, resolve, relative, common, replace-extension\n");
     process_exit(2)
@@ -28,19 +28,19 @@ fn opath_apply(mode: bytes, windows: bool, a: bytes, b: bytes) -> result needs {
     }
 }
 
-fn opath_write(size: u64) -> unit needs { native, stdout } {
+fn opath_write(size: u64, zero: bool) -> unit needs { native, stdout } {
     for i in range(wrap_add(size, 4095) / 4096) {
         let offset = wrap_mul(i, 4096);
         let remaining = wrap_sub(size, offset);
         let width = if remaining > 4096 { 4096 } else { remaining };
         let written = write_cells(wrap_add(path_workspace(), offset), width);
     };
-    print("")
+    let ended = emit_byte(if zero { 0 } else { 10 });
 }
 
-fn opath_show(value: result) -> unit needs { native, stdout } {
+fn opath_show(value: result, zero: bool) -> unit needs { native, stdout } {
     match value {
-        ok(width) { opath_write(width) }
+        ok(width) { opath_write(width, zero) }
         err(code) { let unused = fault("path error", code); }
     }
 }
@@ -69,40 +69,43 @@ fn opath_span(mode: bytes, text: bytes, windows: bool) -> result {
     }
 }
 
-fn opath_parts(text: bytes, windows: bool) -> unit needs { native, stdout } {
+fn opath_parts(text: bytes, windows: bool, zero: bool) -> unit needs { native, stdout } {
     match path_index(text, windows, 0, 2048) {
         ok(count) {
-            for i in range(count) { opath_show(path_copy(text, cell(i), path_workspace(), 4096)) }
+            for i in range(count) { opath_show(path_copy(text, cell(i), path_workspace(), 4096), zero) }
         }
         err(code) { let unused = fault("path error", code); }
     }
 }
 
 fn main() -> unit needs { native, args, stderr, stdout } {
-    let windows = equal(arg(0), "windows");
-    let mode = arg(1);
-    let text = arg(2);
-    let other = arg(3);
+    let zero = equal(arg(0), "--zero");
+    let first = if zero { 1 } else { 0 };
+    let count = sat_sub(argc(), first);
+    let windows = equal(arg(first), "windows");
+    let mode = arg(first + 1);
+    let text = arg(first + 2);
+    let other = arg(first + 3);
     let split = equal(mode, "stem") || equal(mode, "extension") || equal(mode, "anchor") || equal(mode, "volume") || equal(mode, "parent") || equal(mode, "basename");
     let parts = equal(mode, "components");
     let replace = equal(mode, "replace-extension");
     let one = split || parts || equal(mode, "normalize");
     let two = replace || equal(mode, "join") || equal(mode, "resolve") || equal(mode, "relative") || equal(mode, "common");
-    if !windows && !equal(arg(0), "posix") { opath_usage() };
-    if !((one && argc() == 3) || (two && argc() == 4)) { opath_usage() };
+    if !windows && !equal(arg(first), "posix") { opath_usage() };
+    if !((one && count == 3) || (two && count == 4)) { opath_usage() };
     if split {
         match opath_span(mode, text, windows) {
-            ok(span) { opath_show(path_copy(text, span, path_workspace(), 4096)) }
+            ok(span) { opath_show(path_copy(text, span, path_workspace(), 4096), zero) }
             err(code) { let unused = fault("path error", code); }
         }
     } else {
         if parts {
-            opath_parts(text, windows)
+            opath_parts(text, windows, zero)
         } else {
             if replace {
-                opath_show(path_replace_extension(text, other, windows, path_workspace(), 8192))
+                opath_show(path_replace_extension(text, other, windows, path_workspace(), 8192), zero)
             } else {
-                opath_show(opath_apply(mode, windows, text, other))
+                opath_show(opath_apply(mode, windows, text, other), zero)
             }
         }
     }

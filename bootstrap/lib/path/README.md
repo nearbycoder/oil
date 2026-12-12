@@ -27,7 +27,10 @@ Single-path commands are `normalize`, `components`, `anchor`, `volume`,
 `relative` and `common` with two paths, or `replace-extension` with a
 path and a suffix. Results end in a newline. The `components` operation
 returns one line per component after the anchor. Invalid input produces
-a diagnostic on stderr and exits 2.
+a diagnostic on stderr and exits 2. Put `--zero` before the syntax
+name for NUL-terminated records, for example
+`./opath --zero posix components "$path"`. This preserves embedded
+newlines and non-UTF-8 bytes.
 
 ## Roots
 

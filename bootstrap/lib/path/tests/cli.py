@@ -10,6 +10,13 @@ def run(command, args, output=b'', status=0, error=b''):
 
 def examples(command):
     cases = [
+        (['--zero', 'posix', 'normalize', 'line\nbreak/./file'], b'line\nbreak/file\0'),
+        (['--zero', 'posix', 'components', b'/a\nb/\xff/c/'], b'a\nb\0\xff\0c\0'),
+        (['--zero', 'windows', 'components', '//h/s'], b''),
+        (['--zero', 'posix', 'extension', 'photo'], b'\0'),
+        (['--zero', 'windows', 'relative', 'c:/a', 'c:/b'], b'..\\b\0'),
+        (['--zero', 'posix', 'replace-extension', 'x.a', '.b'], b'x.b\0'),
+        (['posix', 'normalize', '--zero'], b'--zero\n'),
         (['posix', 'stem', 'dir.v1/.config.toml'], b'.config\n'),
         (['posix', 'extension', '.env'], b'\n'),
         (['posix', 'replace-extension', 'dir/name.o', '.oil'], b'dir/name.oil\n'),
@@ -45,7 +52,7 @@ def examples(command):
     ]
     for args, code in errors:
         run(command, args, status=2, error=f'path error {code}\n'.encode())
-    bad = [[], ['x', 'normalize', '/'], ['windows', 'join', 'x'], ['posix', 'typo', '/'],
+    bad = [[], ['--zero'], ['--zero', 'windows', 'normalize'], ['x', 'normalize', '/'], ['windows', 'join', 'x'], ['posix', 'typo', '/'],
            ['posix', 'normalize', 'a', 'b']]
     for args in bad:
         proc = subprocess.run([*command, *args], capture_output=True, timeout=10)
