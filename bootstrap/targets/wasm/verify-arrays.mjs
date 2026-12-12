@@ -5,6 +5,47 @@ import { compile as rebuild } from "../../examples/wasm-compiler/host.mjs";
 
 const modes = [[], ["--runtime"]];
 
+// Check byte offsets in both generator modes and in the rebuilt compiler.
+const setFailures = [
+  ["fn f()->unit{let r=array_set(@);}", "expected an array argument"],
+  ["fn f()->unit{let r=array_set(@0,1,2);}", "expected an array"],
+  ["fn f()->unit{let r=array_set([0]@);}", "expected array index argument"],
+  ["fn f()->unit{let r=array_set([0],@,1);}", "expected expression"],
+  ["fn f()->unit{let r=array_set([0],1@);}", "expected replacement element"],
+  ["fn f()->unit{let r=array_set([0],1,@);}", "expected expression"],
+  ["fn f()->unit{let r=array_set([0],1,2,@3);}", "expected ) after array operation"],
+  ["fn f()->unit{let r=array_set(@[0,1,2,3,4,5,6,7],0,9);}", "array_set result supports at most 7 elements"],
+  ["fn f(a:[u64;8])->unit{let r=array_set(@a,8,9);}", "array_set result supports at most 7 elements"],
+  ["fn f()->result<@[u64;2*4],u64>{err(1)}", "invalid result payload type"],
+  ["fn f()->result<[@bool;1],u64>{err(1)}", "array element type must be u64"],
+  ["fn f()->result<u64,@[u64;1]>{ok(1)}", "invalid result payload type"],
+  ["fn f()->result<@[u64;1],bool>{ok([1])}", "invalid result payload type"],
+  ["fn f()->result<[u64;1],@u64[0..=1]>{ok([1])}", "invalid result payload type"],
+  ["fn f()->result<[u64;1],u64>{@ok(1)}", "result payload type mismatch"],
+  ["fn f()->result<[u64;1],u64>{@ok([1,2])}", "result payload type mismatch"],
+  ["fn f()->result<[u64;1],u64>{@err([1])}", "result payload type mismatch"],
+  ["fn f()->result{array_set([1],0,2)}@", "return type mismatch"],
+  ["fn f()->unit{let r:result<[u64;2],u64>=array_set([1],0,2)@;}", "binding type mismatch"],
+  ["fn f()->unit{let r:result<[u64;1],u64>=array_get([1],0)@;}", "binding type mismatch"],
+  ["record R(v:u64);fn g(r:result<R,u64>)->unit{}fn f()->unit{g(@array_set([1],0,2))}",
+    "result argument mismatch"],
+  ["fn f()->result<u64,bool>{let a=@try array_set([1],0,2);ok(a[0])}", "try error type mismatch"],
+  ["fn f()->result{let a=try array_set([1],0,2);ok(1@/a[0])}", "possible division by zero"],
+  ["fn f()->u64{match array_set([1],0,2){ok(a){a[0]}err(i){i@+1}}}", "possible addition overflow"],
+  ["fn f()->unit{let r=array_set([1],@f(),0);}", "recursive call cycle"],
+  ["fn f()->unit{let r=array_set([1],0,@f());}", "recursive call cycle"],
+  ["fn f()->unit{let r=array_set([1],@cell(0),0);}", "missing effect"],
+  ["fn f()->unit{let r=array_set([1],1,@cell(0));}", "missing effect"],
+  ["const array_set:u64=0;fn f()->unit{let r=@array_set([1],0,2);}", "constant is not callable"],
+  ...["true", "-1", '"x"', "[0]", "ok(0)", "some(0)"].flatMap(v => [
+    [`fn f()->unit{let r=array_set([0],@${v},2);}`, "array index must be u64"],
+    [`fn f()->unit{let r=array_set([0],1,@${v});}`, "array replacement type mismatch"],
+  ]),
+  ...["continue", "break"].flatMap(jump => ["if true{@" + jump + ";0}else{1},2",
+    "1,if true{@" + jump + ";2}else{3}"].map(operands => [
+    `fn f()->unit{for i in range(2){let r=array_set([0],${operands});}}`, "loop control with pending operands"])),
+];
+
 function shared(compile, reject, tmp, compiler) {
   const { programs, cases, scoped } = JSON.parse(readFileSync(join(tmp, "arrays.json")));
   const images = new Map();
@@ -37,7 +78,7 @@ function shared(compile, reject, tmp, compiler) {
     }
   }
 
-  for (const [marked, message, code] of cases) {
+  for (const [marked, message, code] of [...cases, ...setFailures]) {
     const source = marked.replace("@", "") + "fn main()->unit{}";
     // Native --must-use checks a result bound inside an element. Wasm
     // accepts unused bindings, but still checks every element expression.
@@ -192,6 +233,78 @@ function reads(compile, args, tmp) {
   assert.equal(Buffer.from(trace).toString(), "42\n2\n");
 }
 
+function checkedUpdates(compile, reject, args, tmp) {
+  const source = `
+    export fn edit(i:u64,x:u64)->result{
+      let array_set=[10,20,30];
+      let b=try array_set(array_set,i,x);
+      array_get(b,i)
+    }
+    export fn payload(i:u64,x:u64)->u64{
+      match edit(i,x){ok(v){v}err(e){e}}
+    }
+    export fn carry(i:u64)->result{
+      let first=if i==0{
+        let a=try array_set([0],i,40);
+        array_set([0,0],1,a[0])
+      }else{
+        let a=try array_set([0],i,1);
+        array_set([0,0],0,a[0])
+      };
+      let last=try fold k in range(2) with state=first{
+        let a=try state;
+        array_set(a,1,wrap_add(a[1],1))
+      };
+      ok(last[1])
+    }`;
+  const packed = compile(source, undefined, args).api;
+  const wide = compile(source, undefined, [...args, "--wide-results"]).api;
+  assert.equal(packed.edit(1n, 42n), 84n);
+  assert.equal(packed.edit(3n, 42n), 7n);
+  for (const i of [0n, 2n, (1n << 32n) + 1n, 1n << 63n, -1n]) {
+    const hit = i >= 0n && i < 3n;
+    const word = hit ? -2n : BigInt.asIntN(64, i);
+    assert.deepEqual(wide.edit(i, -2n), [Number(!hit), word]);
+    assert.equal(packed.payload(i, -2n), word);
+    if (word < 0n) assert.throws(() => packed.edit(i, -2n), WebAssembly.RuntimeError);
+  }
+  assert.deepEqual(wide.carry(0n), [0, 42n]);
+  assert.deepEqual(wide.carry(-1n), [1, -1n]);
+  for (const flags of [args, [...args, "--wide-results"]]) {
+    reject("export fn f(r:result<[u64;1],u64>)->unit{}", /cannot export typed result/, flags);
+    reject("export fn f()->result<[u64;1],u64>{ok([0])}", /cannot export typed result/, flags);
+  }
+
+  // Even a later declaration with the exact builtin signature wins.
+  const caller = `export fn probe()->result{let b=try array_set([1],later(),2);ok(b[0])}
+    fn later()->u64{40}`;
+  const helper = "fn array_set(a:[u64;1],i:u64,x:u64)->result<[u64;1],u64>{ok([wrap_add(i,x)])}";
+  for (const ordinary of [caller + helper, helper + caller]) {
+    const { api, bytes } = compile(ordinary, undefined, args);
+    assert.equal(api.probe(), 84n);
+    assert.deepEqual(bytes, compile(ordinary.replaceAll("array_set", "custom"), undefined, args).bytes);
+  }
+  const owner = join(tmp, "set-owner.oil");
+  const other = join(tmp, "set-other.oil");
+  writeFileSync(owner, "fn index()->u64{array_set()}private fn array_set()->u64{1}");
+  writeFileSync(other, "export fn probe()->result{let a=try array_set([0,1],index(),42);ok(a[1])}");
+  for (const files of [[owner, other], [other, owner]]) {
+    assert.equal(compile("", undefined, [...args, ...files]).api.probe(), 84n);
+  }
+
+  // A jump can leave a receiver or target a loop inside the replacement.
+  const trace = [];
+  compile(`fn main()->unit needs{stdout}{
+    for i in range(3){
+      match array_set(if i==0{continue;[0]}else{[1]},sat_sub(i,1),
+          if i==1{for j in range(2){break};42}else{0}){
+        ok(a){print(a[0])}err(e){print(e)}
+      }
+    }
+  }`, b => trace.push(b), args).api.main();
+  assert.equal(Buffer.from(trace).toString(), "42\n1\n");
+}
+
 function capacity(compile, reject, args) {
   const wide = "[1,2,3,4,5,6,7,8]";
   const bindings = Array.from({ length: 8 }, (_, i) => `let a${i}=${wide};`).join("");
@@ -211,6 +324,16 @@ function capacity(compile, reject, args) {
   assert.equal(compile(updated, undefined, args).api.full(), 42n);
   const read = `export fn full()->result{${bindings}array_get(array_with((a7),1,42),a0[0])}`;
   assert.equal(compile(read, undefined, args).api.full(), 84n);
+  // No extra caller slots for a checked update. Two seven-word array
+  // results and two scalar tagged values reach the 16-word call limit.
+  const pair = "result<[u64;7],u64>";
+  const set = `fn full()->${pair}{${bindings}array_set([0,1,2,3,4,5,6],a7[5],42)}
+    fn pick(a:${pair},b:${pair},c:result,d:option<bool>)->result{
+      let x=try a;let y=try b;let i=try c;array_get(x,i)
+    }
+    export fn probe()->result{pick(full(),full(),ok(6),some(true))}`;
+  assert.equal(compile(set, undefined, args).api.probe(), 84n);
+  reject(set.replace("d:option<bool>", "d:option<bool>,e:u64"), /too many argument slots/, args);
   reject(full.replace("wrap_add", "let extra=[0];wrap_add"), /too many local slots/, args);
   const deep = n => "(".repeat(n) + "7" + ")".repeat(n);
   const index = n => source.replace("a[7]", `a[${deep(n)}]`);
@@ -310,6 +433,7 @@ export function arrayTests(compile, reject, tmp, compiler) {
     calls(compile, reject, args);
     updates(compile, args);
     reads(compile, args, tmp);
+    checkedUpdates(compile, reject, args, tmp);
     capacity(compile, reject, args);
     diagnostics(compile, reject, args, tmp);
   }

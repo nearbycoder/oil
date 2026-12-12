@@ -182,9 +182,11 @@ effects and ranges after a jump.
 A jump cannot cross a `fold`, including its limit or initializer. It also
 cannot abandon a saved left operand, an earlier argument or array element,
 a record override or the input to `run`. A jump can leave the receiver
-of `array_get` or `array_with`. The index of `array_get` always has a
-pending receiver. A jump can leave the replacement in `array_with` only
-for a one-element array, since wider arrays have unchanged elements to keep.
+of `array_get`, `array_set` or `array_with`. Both dynamic operations keep
+the receiver while evaluating the index. `array_set` keeps both operands
+while evaluating the replacement. A jump can leave the replacement in
+`array_with` only for a one-element array, since wider arrays have
+unchanged elements to keep.
 An inner loop can still use both statements in those contexts.
 See [the bounded example](loop-control.oil).
 
@@ -250,15 +252,38 @@ export fn sample(i: u64) -> result {
 Both forms of array read give the element the full `u64` interval.
 To use it as a divisor, bind it first and guard that binding.
 
-Both `array_get` and `array_with` accept a trailing comma. A visible
+Use `array_set(a, i, x)` for a checked update at any `u64` index. It
+evaluates the array, index and replacement once each in that order,
+even on a miss. For an array of length `N` from 1 through 7, the type
+is `result<[u64; N], u64>`. A hit returns `ok(copy)` with just element
+`i` replaced by `x`. A miss returns `err(i)` with all 64 bits intact.
+The original and its aliases keep their values in both cases.
+
+```oil
+fn revise(a: [u64; 3], i: u64) -> result<[u64; 3], u64> {
+    array_set(a, i, 42)
+}
+
+export fn middle(i: u64) -> result {
+    let b = try revise([10, 20, 30], i);
+    ok(b[1])
+}
+```
+
+`middle(1)` returns `ok(42)`, `middle(0)` returns `ok(20)` and
+`middle(3)` returns `err(3)`. An eight-element array still supports
+`array_get` and `array_with`. It exceeds the seven-word result payload limit.
+
+All three array operations accept a trailing comma. A visible
 function with the same name takes precedence, even if declared later.
 A local binding remains readable in `array_get(array_get, i)`.
 
 Arrays can pass through local bindings, internal calls, branches, matches
 and folds. They use one i64 per element and require no linear memory.
-Functions taking arrays have a [16-word argument limit](capacity.md).
-Exported array signatures, array fields, nested arrays, tagged array
-payloads, in-place assignment and whole-array comparisons are unsupported.
+Functions taking arrays directly or in results have a
+[16-word argument limit](capacity.md). Exported array signatures, array
+fields, nested arrays, arrays in options, enums or error payloads,
+in-place assignment and whole-array comparisons are unsupported.
 
 ### Immutable records
 
@@ -444,6 +469,8 @@ In both modes, each side of `result<Success, Error>` can be `u64`, `bool`,
 including an enum's tag. This leaves room for six record words inside
 an enum carried by a result. The [nested example](../../tests/record-options/pass/nested.oil)
 uses all six for three options and forwards both result arms through `try`.
+An [array](#fixed-arrays) can also be the success type when the error
+type is exactly `u64`. The array length must match even for length one.
 These pairs work in unexported signatures, local bindings, branches and
 folds. The checker compares both types even
 when only one variant is constructed. The short spelling `result` means
@@ -475,8 +502,9 @@ must produce the same type, including both payload types for a result.
 The [typed variant example](../../tests/variants/pass/typed.oil) forwards
 an enum error through `try` while changing the success type. Borrowed
 slices, nested results, `unit` and ranges such as `result<u64[1..=9], bool>`
-are unsupported. Built-in operations that return a result keep the numeric
-pair. Use `match` to translate a numeric error into another type.
+are unsupported. Apart from `array_set`, built-in operations that return
+a result use the numeric pair. Use `match` to translate a numeric error
+into another type.
 
 ### Result ABI
 
@@ -1080,11 +1108,13 @@ updates in nested folds. Runtime mode also runs the original single fold.
 Of the 54 native rejection cases, 52 match the message and byte offset.
 The other two exercise borrow syntax and unused results as above.
 
-For `array_get`, the [fixture generator](prepare-arrays.py) runs the
+For `array_get` and `array_set`, the [fixture generator](prepare-arrays.py) runs the
 [oarray](../../tools/oarray/) lowering with the native seed. Both Wasm
 modes and the rebuilt Wasm compiler compile the original source directly.
-The tests compare all 36 elements, misses at each length, 2³², 2⁶³ and
-the maximum `u64`, and the order of effects on success and failure.
+The tests compare all 36 read positions and all 28 checked updates,
+including every word of the copy, original and alias. They check misses
+at each length, indices with high bits set through the maximum `u64`,
+and the order of effects on success and failure.
 
 The [range tests](verify-ranges.mjs) use the [rebuilt native compiler](../../oil.oil)
 for the [strict difference cases](../../tests/order-ranges/). Both Wasm

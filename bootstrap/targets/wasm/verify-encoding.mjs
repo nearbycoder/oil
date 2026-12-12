@@ -131,7 +131,7 @@ export fn probe(b:bool, r:result)->result {
   }
 
   // Fill all 1,024 source slots. Distinct packed adapters, three writers
-  // and all 15 array helpers coexist with the import and main.
+  // and all 22 array helpers coexist with the import and main.
   const exports = Array.from({ length: 1023 }, (_, i) => {
     const params = Array.from(
       { length: 10 },
@@ -145,16 +145,21 @@ export fn probe(b:bool, r:result)->result {
     `let row${i}=array_with([1,2,3,4,5,6,7,8],${i},42);`).join("");
   const reads = Array.from({ length: 8 }, (_, i) =>
     `match array_get([${"42,".repeat(i + 1)}],${i}){ok(v){write(v)}err(e){write(e)}};`).join("");
+  const sets = Array.from({ length: 7 }, (_, i) =>
+    `match array_set([${"0,".repeat(i + 1)}],${i},1){ok(a){write(a[${i}])}err(e){write(e)}};`).join("");
   const trace = [];
   const full = compile(
-    exports + `fn main()->unit needs{stdout}{write("ok ");${updates}${reads}print(-1);print(row6[6])}`,
+    exports + `fn main()->unit needs{stdout}{write("ok ");${sets}${updates}${reads}print(-1);print(row6[6])}`,
     (b) => trace.push(b),
     ["--runtime"],
   );
-  assert.equal(section(full.bytes, 1)(), 2065);
+  // The length-one set shares its signature with the length-two read
+  // and its block type with ordinary numeric results.
+  assert.equal(section(full.bytes, 1)(), 2077);
+  assert.equal(section(full.bytes, 3)(), 2072);
   assert.equal(Object.keys(full.api).length, 1024);
   assert.equal(full.api.a0(-1n, ...Array(10).fill(0n)), -1n);
   assert.equal(full.api.a1022(84n, 0n, ...Array(9).fill(0)), 2128n);
   full.api.main();
-  assert.equal(Buffer.from(trace).toString(), "ok " + "42".repeat(8) + "-1\n42\n");
+  assert.equal(Buffer.from(trace).toString(), "ok " + "1".repeat(7) + "42".repeat(8) + "-1\n42\n");
 }

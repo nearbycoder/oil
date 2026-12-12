@@ -156,7 +156,7 @@ fn scalar_type() -> u64 needs { native } {
     }
 }
 
-// Payloads use a single type token. Nominal payloads must already be
+// Named payloads use a single token. Nominal payloads must already be
 // declared. A result may carry an enum, but variants cannot nest enums.
 fn payload_name(allow_enum: bool) -> u64 needs { native } {
     let start = pos(cursor());
@@ -173,7 +173,13 @@ fn payload_name(allow_enum: bool) -> u64 needs { native } {
 
 fn result_annotation() -> u64 needs { native } {
     if eat("<") {
-        let success = payload_name(true);
+        let start = pos(cursor());
+        let success = if eat("[") {
+            let t = array_annotation();
+            require(value_width(t) <= 7 && at_word(",") && is_at(add(cursor(), 1), "u64"),
+                    "invalid result payload type", start);
+            t
+        } else { payload_name(true) };
         must(eat(","), "expected comma between result payload types");
         let error = payload_name(true);
         must(eat(">"), "expected > after result payload types");
@@ -771,13 +777,14 @@ fn check_export(t: u64, at: u64) -> unit needs { native } {
     require(!is_result(t) || t == 5, "cannot export typed result: host ABI requires result<u64, u64>", at)
 }
 
-// Array parameters follow the native 16-word calling limit. Exclude
-// top-level result and option tags. Existing Wasm record-only signatures
-// may occupy all 64 physical slots.
+// Arrays, including result successes, follow the native 16-word calling
+// limit. Exclude top-level result and option tags. Existing Wasm record-only
+// signatures may occupy all 64 physical slots.
 fn check_array_arguments(d: u64) -> unit needs { native } {
     if get(d, 4) > 16 {
         let arrays = fold i in range(cell(5)) with found = false {
-            found || is_array(get(binding(i), 1))
+            let t = get(binding(i), 1);
+            found || is_array(t) || (is_result(t) && is_array(payload_type(t, true)))
         };
         if arrays {
             let limit = fold i in range(cell(5)) with n = 16 {
@@ -1005,7 +1012,7 @@ fn loop_transfer() -> unit needs { native } {
         // array elements (including a read's receiver or an update's unchanged words) and
         // both service positions of run.
         must(!((p == 3 && get(f, 2) >= 3) ||
-            ((p == 6 || p == 19 || p == 30 || p == 32) && get(f, 3) != 0) ||
+            ((p == 6 || p == 19 || p == 30 || p == 32 || p == 33) && get(f, 3) != 0) ||
             p == 22 || p == 27), "loop control with pending operands");
         if p != 15 && p != 24 { continue };
         let exiting = at_word("break");
@@ -1326,8 +1333,8 @@ fn send_decimal(n: u64, divisor: u64) -> unit needs { native } {
 }
 
 // Append private helpers after the user functions, in order of first use.
-// An array type identifies a suffix to reorder, or with ARRAY_GET_FLAG
-// a whole array to index. A scalar type identifies a writer.
+// An array type identifies a suffix to reorder. A flag selects a checked
+// read or update on a whole array. A scalar type identifies a writer.
 fn helper(key: u64) -> u64 needs { native } {
     let count = cell(25);
     let index = fold i in range(count) with found = count {
@@ -1360,24 +1367,44 @@ fn select_element(n: u64, index: u64) -> unit needs { native } {
     }
 }
 
+// All operands have already run. On a miss return the full index and
+// zero padding. On success choose the replacement for exactly one slot.
+fn replace_element(pair: u64, index: u64, replacement: u64) -> unit needs { native } {
+    let n = sub(width(pair), 1);
+    emit(32); unsigned(index); constant(n); emit(90);
+    emit(4); block_type(pair);
+    emit(65); emit(1); emit(32); unsigned(index); pad_payload(pair, 126);
+    emit(5);
+    emit(65); emit(0);
+    for i in range(n) {
+        emit(32); unsigned(replacement);
+        emit(32); unsigned(i);
+        emit(32); unsigned(index); constant(i); emit(81);
+        emit(27)
+    };
+    emit(11)
+}
+
 fn append_helper(key: u64) -> unit needs { native } {
     reset_locals();
     let d = current_fn();
     let t = key & 127;
     put(d, 5, cell(7));
     if is_array(t) {
-        // Both operations take an array and a u64. Even with all 64
-        // caller slots live, the operands fit on the Wasm stack.
+        // Even with all 64 caller slots live, the operands fit on the Wasm stack.
         let read = (key & ARRAY_GET_FLAG) != 0;
-        put(d, 2, if read { 5 } else { t });
-        put(d, 3, 2);
+        let update = (key & ARRAY_SET_FLAG) != 0;
+        let result = if update { result_pair(t, 126) } else { if read { 5 } else { t } };
+        put(d, 2, result);
+        put(d, 3, if update { 3 } else { 2 });
         for i in range(width(t)) { let slot = reserve(if i == 0 { t } else { 126 }); };
         let last = reserve(126);
+        if update { replace_element(result, last, reserve(126)) } else {
         if read { select_element(width(t), last) } else {
             // (old, tail..., replacement) -> (replacement, tail...).
             emit(32); unsigned(last);
             for i in range(sub(width(t), 1)) { emit(32); unsigned(add(i, 1)) }
-        }
+        } }
     } else {
         put(d, 2, 64);
         put(d, 3, 1);
@@ -2129,12 +2156,20 @@ fn project_element(b: u64) -> unit needs { native } {
     unknown(126)
 }
 
-// Phase 31 evaluates the receiver once. During phase 32, slot 3 counts
-// the elements kept across the dynamic index or replacement expression.
+// Phase 31 evaluates the receiver once. Slot 3 counts the elements kept
+// across the dynamic index (phase 32) or replacement (phase 33).
+fn array_operand(index: bool) -> unit needs { native } {
+    must(!at_word(")") && !at_word(",") && kind(cursor()) != 0, "expected expression");
+    save(2, pos(cursor()));
+    phase(if index { 32 } else { 33 });
+    expression(1, 126)
+}
+
 fn array_argument(b: u64) -> unit needs { native } {
     require(is_array(cell(8)), "expected an array", field(2));
     must(eat(","), "expected array index argument");
     let n = width(cell(8));
+    require(field(6) != ARRAY_SET_FLAG || n <= 7, "array_set result supports at most 7 elements", field(2));
     if field(6) != 0 {
         save(3, n)
     } else {
@@ -2148,19 +2183,18 @@ fn array_argument(b: u64) -> unit needs { native } {
         save(4, b);
         save(5, i)
     };
-    must(!at_word(")") && !at_word(",") && kind(cursor()) != 0, "expected expression");
-    save(2, pos(cursor()));
-    phase(32);
-    expression(1, 126)
+    array_operand(field(6) != 0)
 }
 
-fn begin_array_operation(read: bool) -> unit needs { native } {
+fn begin_array_operation(name: u64) -> unit needs { native } {
     must(!at_word(")"), "expected an array argument");
     must(!at_word(",") && kind(cursor()) != 0, "expected expression");
     save(2, pos(cursor()));
-    save(6, if read { 1 } else { 0 });
-    // An update of a bare binding can load just the unchanged words.
-    let b = if !read && kind(cursor()) == 1 && is_at(add(cursor(), 1), ",") { lookup(cursor()) } else { 0 };
+    save(6, if is_at(name, "array_get") { ARRAY_GET_FLAG } else {
+        if is_at(name, "array_set") { ARRAY_SET_FLAG } else { 0 }
+    });
+    // A fixed update of a bare binding can load just the unchanged words.
+    let b = if field(6) == 0 && kind(cursor()) == 1 && is_at(add(cursor(), 1), ",") { lookup(cursor()) } else { 0 };
     if b != 0 && is_array(get(b, 1)) {
         inc(2);
         unknown(get(b, 1));
@@ -2172,15 +2206,12 @@ fn begin_array_operation(read: bool) -> unit needs { native } {
 }
 
 fn finish_array_operation() -> unit needs { native } {
-    let read = field(6) != 0;
-    require(cell(8) == 126, if read { "array index must be u64" } else {
-        "array replacement type mismatch"
-    }, field(2));
     let comma = eat(",");
     must(eat(")"), "expected ) after array operation");
-    if read {
-        emit(16); unsigned(helper(ARRAY_GET_FLAG | add(ARRAY_BASE, field(3))));
-        unknown(5)
+    if field(6) != 0 {
+        let t = add(ARRAY_BASE, field(3));
+        emit(16); unsigned(helper(field(6) | t));
+        unknown(if field(6) == ARRAY_GET_FLAG { 5 } else { result_pair(t, 126) })
     } else {
         let n = add(field(3), 1);
         let b = field(4);
@@ -2305,8 +2336,9 @@ fn atom() -> unit needs { native } {
                     if is_at(name, "defer") { save(3, handler(126)); need(",") };
                     phase(21);
                     expression(1, 0)
-                } else { if cell(token_link(name)) == 0 && (is_at(name, "array_with") || is_at(name, "array_get")) {
-                    begin_array_operation(is_at(name, "array_get"))
+                } else { if cell(token_link(name)) == 0 &&
+                        (is_at(name, "array_with") || is_at(name, "array_get") || is_at(name, "array_set")) {
+                    begin_array_operation(name)
                 } else { call(name) } }
             } else { reference(name) }
         }
@@ -3064,7 +3096,17 @@ fn step() -> unit needs { native } {
     if p == 28 || p == 29 { variant_guard(p) };
     if p == 30 { array_element() };
     if p == 31 { array_argument(0) };
-    if p == 32 { finish_array_operation() }
+    if p == 32 {
+        require(cell(8) == 126, "array index must be u64", field(2));
+        if field(6) == ARRAY_SET_FLAG {
+            must(eat(","), "expected replacement element");
+            array_operand(false)
+        } else { finish_array_operation() }
+    };
+    if p == 33 {
+        require(cell(8) == 126, "array replacement type mismatch", field(2));
+        finish_array_operation()
+    }
 }
 
 // Visit callees first so every call can use the checked signature, effects

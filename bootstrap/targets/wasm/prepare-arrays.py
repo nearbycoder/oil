@@ -1,4 +1,4 @@
-"""Check the shared fixed-array fixtures and compare dynamic reads with oarray."""
+"""Check the shared fixed-array fixtures and compare dynamic operations with oarray."""
 import json
 from pathlib import Path
 import runpy
@@ -24,9 +24,17 @@ def rejections(suite, compiler, folder, host):
     return cases
 
 
-def reads(folder, seed, host):
+def lowered_program(folder, seed, host, name, source, lines):
     # Run the independent record lowering on the seed. The Wasm generators
-    # receive the original source, including literal misses and both effects.
+    # receive the original source, including literal misses and effects.
+    output = "\n".join(lines) + "\n"
+    lowered = folder / f"{name}.oil"
+    lowered.write_bytes(native["run"]([folder.parent / "oarray"], input=source.encode()).stdout)
+    check_output(seed, host, lowered, folder / name, output.encode())
+    return dict(name=name, source=source, output=output)
+
+
+def reads(folder, seed, host):
     maximum = 2**64 - 1
     body, lines = [], []
     for n in range(1, 9):
@@ -57,11 +65,56 @@ def reads(folder, seed, host):
     fn mark(t:bytes,v:u64)->u64 needs{stdout}{write(t);v}
     """
     lines.extend(["rabcdi!ok 42", f"rabcdierr {maximum}", "xyerr 2"])
-    output = "\n".join(lines) + "\n"
-    lowered = folder / "reads.oil"
-    lowered.write_bytes(native["run"]([folder.parent / "oarray"], input=source.encode()).stdout)
-    check_output(seed, host, lowered, folder / "reads", output.encode())
-    return dict(name="reads", source=source, output=output)
+    return lowered_program(folder, seed, host, "reads", source, lines)
+
+
+def checked_updates(folder, seed, host):
+    maximum = 2**64 - 1
+    functions, body, lines = [], [], []
+    for n in range(1, 8):
+        # Carry every result across a call and through try before matching it.
+        pair = f"result<[u64;{n}],u64>"
+        words = "".join(f'write(" ");write(b[{k}]);' for k in range(n))
+        functions.append(f"""
+            fn pass{n}(r:{pair})->{pair}{{let a=try r;ok(a)}}
+            fn show{n}(r:{pair})->unit needs{{stdout}}{{
+                match pass{n}(r){{
+                    ok(b){{write("ok");{words}print("")}}
+                    err(e){{write("err ");print(e)}}
+                }}
+            }}""")
+        values = [2**63 + k for k in range(n)]
+        body.append(f"let a{n}={values};let alias{n}=a{n};"
+                    f"for i in range({n+1}){{show{n}(array_set(alias{n},i,{maximum}))}};")
+        for k in range(n):
+            copy = values.copy()
+            copy[k] = maximum
+            lines.append("ok " + " ".join(map(str, copy)))
+        lines.append(f"err {n}")
+        for i in (2**32 + n - 1, 2**63, maximum):
+            body.append(f"show{n}(array_set(a{n},{i},0));")
+            lines.append(f"err {i}")
+        body.append(f"show{n}(ok(a{n}));show{n}(ok(alias{n}));")
+        lines.extend(["ok " + " ".join(map(str, values))] * 2)
+
+    source = "\n".join([*functions, "fn main()->unit needs{stdout}{", *body, """
+        show3(change(1));
+        show3(change(18446744073709551615))
+    }
+    fn change(i:u64)->result<[u64;3],u64> needs{stdout}{
+        let r:result<[u64;1+2],u64>=array_set(row(),mark("i",i),mark("x",42),);
+        let b=try r;
+        write("!");
+        ok(b)
+    }
+    fn row()->[u64;3] needs{stdout}{
+        write("r");
+        [mark("a",10),mark("b",20),mark("c",30)]
+    }
+    fn mark(t:bytes,v:u64)->u64 needs{stdout}{write(t);v}
+    """])
+    lines.extend(["rabcix!ok 10 42 30", f"rabcixerr {maximum}"])
+    return lowered_program(folder, seed, host, "checked-updates", source, lines)
 
 
 def prepare(folder, compiler, host, seed):
@@ -71,7 +124,7 @@ def prepare(folder, compiler, host, seed):
     full = (native["FULL"] + "fn main()->unit needs{stdout}{"
             f"print(full([8,8,8,8,8,8,8,8],{native['WIDE']})[7])}}")
     window = (HERE / "window.oil").read_text()
-    programs = [reads(folder, seed, host)]
+    programs = [reads(folder, seed, host), checked_updates(folder, seed, host)]
     for name, source, output in [
         ("arrays", arrays, expected), ("records", records, expected), ("full", full, b"7\n"),
         ("window", window, b"10\n20\n30\n20\n18446744073709551615\n0\n2\n0\n7\n42\n"),

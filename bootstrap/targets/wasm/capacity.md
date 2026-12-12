@@ -69,9 +69,10 @@ native Oil, keep arguments within 16 words, excluding only top-level
 result and option tags.
 
 A [fixed array](README.md#fixed-arrays) uses one i64 slot per element
-and no record or enum descriptors. Functions with an array parameter
-enforce the native limit of 16 argument words across all parameters,
-excluding only top-level result and option tags. With `a[K]`, a binding
+and no record or enum descriptors. Functions with an array parameter,
+including an array inside a result, enforce the native limit of 16
+argument words across all parameters, excluding only top-level result
+and option tags. With `a[K]`, a binding
 read loads just the selected slot. A computed read discards the other
 elements on the operand stack and needs no temporary locals.
 
@@ -79,6 +80,12 @@ elements on the operand stack and needs no temporary locals.
 function shared by reads of the same length. At most eight such functions
 are needed. They use i64 comparisons and selections to return the usual
 result tag and payload. The call needs no temporary locals in the caller.
+
+`array_set` also passes the replacement after the index. One private
+function per length returns the tag and one i64 per array element.
+A miss puts the full index in the first payload word and zeros in the
+rest. The seven-word payload limit permits up to seven such functions.
+The caller needs no temporary locals for the update.
 
 An `array_with` update needs no temporary locals in the caller and
 emits no runtime index. For a binding, the compiler loads the unchanged
@@ -107,8 +114,9 @@ array helpers and output writers use the function body buffer and have
 their own slots outside the source function count. `--wide-results` omits
 the adapters.
 [Encoding tests](verify-encoding.mjs) fill the runtime function table
-with distinct signatures alongside all eight read helpers, seven update
-helpers, the byte, signed and unsigned writers and the output import.
+with distinct signatures alongside all eight read helpers, seven fixed
+update helpers, seven checked update helpers, the byte, signed and
+unsigned writers and the output import.
 
 Build one module per scene. Pass the dependencies and a small `main`
 that calls setup and paint to the compiler in any file order. The
