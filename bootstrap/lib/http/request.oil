@@ -146,3 +146,9 @@ fn http_request_line(req: u64, start: u64, size: u64) -> unit needs { native } {
         }
     }
 }
+
+// Even if later fields are malformed, a parsed HEAD request must not
+// receive a response body. No other incomplete request data is exposed.
+fn http_is_head(req: u64) -> bool needs { native } {
+    http_request_valid(req) && http_is(http_get(req, 13), "HEAD")
+}

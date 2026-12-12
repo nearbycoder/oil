@@ -51,5 +51,11 @@ fn main() -> unit needs { native } {
     malformed("GET / HTTP/1.1\r\nHost: x\r\n", 15);
     malformed("GET / HTTP/1.1\r\n\r\n", 7);
     malformed("GET / HTTP/1.1\r\nHost: x\r\n bad\r\n\r\n", 5);
-    malformed("GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 9\r\nContent-Length: 9\r\n\r\n", 8)
+    malformed("GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 9\r\nContent-Length: 9\r\n\r\n", 8);
+    malformed("HEAD / HTTP/1.1\r\nHost: x\r\nContent-Length: ?\r\n\r\n", 8);
+    require_true(http_is_head(req));
+    let reset = value(http_reset(req));
+    require_true(!http_is_head(req));
+    malformed("HEADx / HTTP/1.1\r\n\r\n", 7);
+    require_true(!http_is_head(req))
 }

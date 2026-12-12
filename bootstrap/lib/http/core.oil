@@ -117,3 +117,13 @@ fn http_text(start: u64, capacity: u64, text: bytes) -> result needs { native } 
         }
     }
 }
+
+// Slice an existing packed span without changing its ownership.
+fn http_slice(span: u64, offset: u64, size: u64) -> result {
+    if !http_valid_span(span) || offset > http_size(span) ||
+        size > wrap_sub(http_size(span), offset) {
+        err(1)
+    } else {
+        http_span(wrap_add(http_start(span), offset), size)
+    }
+}
