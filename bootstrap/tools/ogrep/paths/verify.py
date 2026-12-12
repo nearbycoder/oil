@@ -55,7 +55,8 @@ def verify(tmp):
         for name, target in (links or {}).items():
             (work / name).symlink_to(target)
         mode = [] if "--files" in operands else ["-Fl","X"]
-        ref = run(work, ["rg", "--no-config", "--sort=path", *mode, *operands])
+        order = [] if "--sortr=path" in operands else ["--sort=path"]
+        ref = run(work, ["rg", "--no-config", *order, *mode, *operands])
         for arch, command in engines.items():
             got = run(work, [*command, *operands])
             assert (got.returncode, got.stdout) == (ref.returncode, ref.stdout), (
@@ -129,6 +130,16 @@ def verify(tmp):
                   ("--ignore-file-case-insensitive",), ("--no-ignore",)]:
         check("--files", *flags, "r", files=layers)
     check("--files", "--no-require-git", "r", files=vcs)
+    check("--files", "--sortr=path", "data", files=tree)
+    check("--sortr=path", "data", files=tree)
+    check("--files", "--one-file-system", "data", files=tree)
+    check("--one-file-system", "-L", "data", files=tree, links={"data/alias": "b"})
+    if os.access("/dev/shm", os.W_OK) and tmp.stat().st_dev != Path("/dev/shm").stat().st_dev:
+        with tempfile.TemporaryDirectory(dir="/dev/shm") as external:
+            leaf = Path(external) / "file"
+            leaf.write_bytes(b"X")
+            check("--files", "--one-file-system", "-L", "data", files={"data/a": b"X"},
+                  links={"data/d": external, "data/leaf": leaf})
     check("data/", files=tree)
     check("./data", files=tree)
     check(".", files=tree)

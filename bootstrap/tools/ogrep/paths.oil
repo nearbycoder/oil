@@ -24,7 +24,9 @@ fn path_before(a: u64, b: u64) -> bool needs { native } {
     while cell(wrap_add(a, cell(2600002))) != 0 && cell(wrap_add(a, cell(2600002))) == cell(wrap_add(b, cell(2600002))) {
         path_next(2600002)
     };
-    cell(wrap_add(a, cell(2600002))) < cell(wrap_add(b, cell(2600002)))
+    let left = cell(wrap_add(a, cell(2600002)));
+    let right = cell(wrap_add(b, cell(2600002)));
+    if cell(182) == 1 { left > right } else { left < right }
 }
 
 fn path_swap(a: u64, b: u64) -> unit needs { native } {
@@ -137,7 +139,7 @@ fn path_cycle() -> bool needs { native } {
 
 fn path_type(full: bytes, kind: u64) -> u64 needs { native, fs } {
     let follow = cell(122) == 1;
-    if kind == 0 || (kind == 8 && cell(125) != 0) || (follow && (kind == 10 || kind == 4)) {
+    if cell(183) != 0 || kind == 0 || (kind == 8 && cell(125) != 0) || (follow && (kind == 10 || kind == 4)) {
         match file_info(full, 2600100, follow) {
             ok(value) { (cell(2600100) / 4096) & 15 }
             err(code) { path_status(2); 0 }
@@ -487,11 +489,12 @@ fn path_visit(frame: u64, row: u64) -> unit needs { native, fs, stdin, stdout } 
             let known = kind == 4 || kind == 8;
             if !known || path_filter(dest, count, kind == 4) {
                 // Known regular files in listing mode need no path snapshot.
-                if kind == 8 && cell(126) == 1 && cell(125) == 0 { path_list(total) } else {
+                if kind == 8 && cell(126) == 1 && cell(125) == 0 && cell(183) == 0 { path_list(total) } else {
                     if total >= bytes_remaining() { path_status(2) } else {
                         let full = bytes_from_cells(2601000, total);
                         let actual = path_type(full, kind);
-                        if known || path_filter(dest, count, actual == 4) {
+                        let same_mount = actual != 4 || cell(183) == 0 || cell(2600103) == cell(2600007);
+                        if same_mount && (known || path_filter(dest, count, actual == 4)) {
                             if actual == 4 {
                                 path_push(full, total, cell(wrap_add(frame, 4)))
                             } else {
@@ -513,7 +516,10 @@ fn walk_paths(path: bytes) -> unit needs { native, stdin, stdout, fs } {
     if n > 4095 { path_status(2) } else {
         for i in range(n) { path_set(wrap_add(2601000, i), byte_or(path, i, 0)) };
         let root = if n == 0 { "." } else { path };
-        if path_type(root, 4) == 4 { path_push(root, n, 2700000) };
+        if path_type(root, 4) == 4 {
+            path_set(2600007, cell(2600103));
+            path_push(root, n, 2700000)
+        };
         while cell(2600000) != 0 && (cell(9) == 0 || cell(120) != 0) {
             let frame = cell(2600000);
             let current = cell(wrap_add(frame, 2));
