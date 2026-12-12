@@ -54,7 +54,8 @@ def verify(tmp):
             path.write_bytes(data)
         for name, target in (links or {}).items():
             (work / name).symlink_to(target)
-        ref = run(work, ["rg", "--no-config", "--sort=path", "-Fl", "X", *operands])
+        mode = [] if "--files" in operands else ["-Fl","X"]
+        ref = run(work, ["rg", "--no-config", "--sort=path", *mode, *operands])
         for arch, command in engines.items():
             got = run(work, [*command, *operands])
             assert (got.returncode, got.stdout) == (ref.returncode, ref.stdout), (
@@ -65,6 +66,12 @@ def verify(tmp):
             "data/a": b"X", "data/c": b"none", "data/d": b"", "data/q/t": b"X",
             "data/Ä": b"X", "data/a b": b"X", "data/new\nline": b"X"}
     check("data", files=tree)
+    check("--files", "data", files=tree)
+    check("--files", "-0", "data", files=tree)
+    check("--files", "-q", "data", files=tree)
+    check("--files", "-L", "data", files=tree, links={"data/link": "a"})
+    check("--files", "data", files={"data/none": b"", "data/zero": b"\0"})
+    check("--files", "data", dirs=["data"])
     check("data/", files=tree)
     check("./data", files=tree)
     check(".", files=tree)

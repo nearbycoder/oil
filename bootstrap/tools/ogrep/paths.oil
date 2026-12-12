@@ -129,6 +129,14 @@ fn path_push(path: bytes, n: u64, frame: u64) -> unit needs { native, fs } {
     }
 }
 
+fn path_list(n: u64) -> unit needs { native, stdout } {
+    if cell(9) == 0 {
+        let written = write_cells(2601000, n);
+        let end = emit_byte(if cell(12) == 1 { 0 } else { 10 });
+    };
+    path_status(0)
+}
+
 fn path_visit(frame: u64, row: u64) -> unit needs { native, fs, stdin, stdout } {
     let name = wrap_add(row, 1);
     let kind = cell(row);
@@ -138,18 +146,25 @@ fn path_visit(frame: u64, row: u64) -> unit needs { native, fs, stdin, stdout } 
         let prefix = if slash { wrap_add(n, 1) } else { n };
         let count = wrap_sub(path_end(name), name);
         let total = wrap_add(prefix, count);
-        if total > 4095 || total >= bytes_remaining() {
+        if total > 4095 {
             path_status(2)
         } else {
             if slash { path_set(wrap_add(2601000, n), 47) };
             let dest = wrap_add(2601000, prefix);
             for i in range(count) { path_set(wrap_add(dest, i), cell(wrap_add(name, i))) };
-            let full = bytes_from_cells(2601000, total);
-            let actual = path_type(full, kind);
-            if actual == 4 {
-                path_push(full, total, cell(wrap_add(frame, 4)))
-            } else {
-                if actual == 8 { path_status(search_file(full)) }
+            // Known regular files in listing mode need no path snapshot.
+            if kind == 8 && cell(126) == 1 { path_list(total) } else {
+                if total >= bytes_remaining() { path_status(2) } else {
+                    let full = bytes_from_cells(2601000, total);
+                    let actual = path_type(full, kind);
+                    if actual == 4 {
+                        path_push(full, total, cell(wrap_add(frame, 4)))
+                    } else {
+                        if actual == 8 {
+                            if cell(126) == 1 { path_list(total) } else { path_status(search_file(full)) }
+                        }
+                    }
+                }
             }
         }
     }
