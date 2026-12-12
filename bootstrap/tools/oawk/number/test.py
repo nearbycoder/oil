@@ -67,3 +67,5 @@ def arithmetic(op, operation):
 build("add", arithmetic("add", lambda a, b: a + b))
 build("sub", arithmetic("sub", lambda a, b: a - b))
 build("mul", arithmetic("mul", lambda a, b: a * b))
+build("div", arithmetic("div", lambda a, b: a / b))
+build("mod", arithmetic("mod", math.fmod))

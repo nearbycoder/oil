@@ -150,3 +150,50 @@ fn an_mul(a: u64, b: u64) -> u64 {
 fn an_checked(v: u64) -> u64 needs { native } {
     if an_abs(v) >= an_infinity() { an_bad(2) } else { v }
 }
+
+// Normalize the numerator before long division. Each of five steps
+// contributes 11 quotient bits and leaves a remainder below 2^53.
+fn an_div(a: u64, b: u64) -> u64 needs { native } {
+    let x = an_abs(a);
+    let y = an_abs(b);
+    let negative = an_negative(a) != an_negative(b);
+    if y == 0 { an_bad(1) } else {
+        if x == 0 { an_sign(negative, 0) } else {
+            let u = an_significand(x);
+            let v = an_significand(y);
+            let numerator = if u < v { wrap_mul(u, 2) } else { u };
+            let bias = if u < v { 3070 } else { 3071 };
+            let e = wrap_sub(wrap_add(an_exponent(x), bias), an_exponent(y));
+            an_set(3400002, 1);
+            let tail = fold i in range(5) with r = wrap_sub(numerator, v) {
+                let next = wrap_mul(r, 2048);
+                if v != 0 {
+                    an_set(3400002, wrap_add(wrap_mul(cell(3400002), 2048), next / v));
+                    next % v
+                } else { 0 }
+            };
+            let sig = if tail == 0 { cell(3400002) } else { cell(3400002) | 1 };
+            an_sign(negative, an_pack(e, sig))
+        }
+    }
+}
+
+// The magnitude of a remainder can be computed without constructing the
+// quotient. Truncation toward zero leaves the sign of the dividend.
+fn an_mod(a: u64, b: u64) -> u64 needs { native } {
+    let x = an_abs(a);
+    let y = an_abs(b);
+    if y == 0 { an_bad(1) } else {
+        if x < y { a } else {
+            let e = an_exponent(y);
+            let n = wrap_sub(an_exponent(x), e);
+            let v = an_significand(y);
+            if v != 0 {
+                let r = fold i in range(n) with r = an_significand(x) % v {
+                    wrap_mul(r, 2) % v
+                };
+                an_sign(an_negative(a), an_pack(e, wrap_mul(r, 8)))
+            } else { an_bad(1) }
+        }
+    }
+}
