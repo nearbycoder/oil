@@ -3,6 +3,10 @@
 import copy
 import io
 import json
+import os
+import platform
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -508,6 +512,52 @@ class SearchIsolation(unittest.TestCase):
     def test_old_search_policy_cannot_become_a_baseline(self):
         with self.assertRaisesRegex(ValueError, "isolation"):
             parity.validate({"schema": parity.SCHEMA, "target": parity.HOST}, current=False)
+
+
+@unittest.skipUnless(
+    (sys.platform, platform.machine()) == ("linux", "x86_64") and shutil.which("du"),
+    "requires a Linux x64 host and native du",
+)
+class SeededCLI(unittest.TestCase):
+    def smoke(self, target):
+        script = Path(parity.__file__).resolve()
+
+        def cli(*args):
+            result = subprocess.run(
+                [sys.executable, "-B", script, *args],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=90,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr or result.stdout[:500])
+            return json.loads(result.stdout)
+
+        report = cli("--tool", "odu", "--case", "seven-byte block", "--target", target, "--json")
+        self.assertEqual(report["target"], target)
+        self.assertEqual(report["summary"]["total"]["match"], 1)
+        self.assertEqual(report["records"][0]["group"], "odu-sizes")
+        self.assertGreater(report["records"][0]["oil"]["bytes"], 0)
+        self.assertEqual(
+            report["build"]["target_seed_sha256"],
+            parity.sha((parity.BOOT / f"seeds/oil-{target}").read_bytes()),
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "run.json"
+            path.write_text(json.dumps(report))
+            checked = cli("--check", path, "--baseline", path, "--json")
+        self.assertEqual(checked.pop("comparison")["regressions"], [])
+        self.assertEqual(checked, report)
+
+    def test_native_seed_and_offline_round_trip(self):
+        self.smoke(parity.HOST)
+
+    @unittest.skipUnless(
+        os.getenv("QEMU_ARM64") or os.getenv("QEMU_AARCH64") or shutil.which("qemu-aarch64"),
+        "requires qemu-aarch64",
+    )
+    def test_emulated_seed_and_offline_round_trip(self):
+        self.smoke(parity.ARM)
 
 
 if __name__ == "__main__":
