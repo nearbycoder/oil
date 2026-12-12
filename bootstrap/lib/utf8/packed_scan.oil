@@ -1,0 +1,34 @@
+// In a full eight-byte word, all bytes are ASCII exactly when every
+// high bit is clear. Skip all eight together, including any NUL bytes.
+// Scalar decoding across word boundaries retains the first bad lead.
+fn utf8_packed_validate(base: u64, size: u64) -> result needs { native } {
+    if !utf8_packed_span(base, size) { err(33554433) } else {
+        let blocks = wrap_add(size, 7) / 8;
+        let scan = fold block in range(blocks) with previous = ok(0) {
+            match previous {
+                ok(state) {
+                    let offset = wrap_mul(block, 8);
+                    let left = wrap_sub(size, offset);
+                    if left >= 8 && (state & 3) == 0 && (packed_word(wrap_add(base, offset)) & 9259542123273814144) == 0 {
+                        ok(wrap_add(state, 32) & 268435455)
+                    } else {
+                        let count = if left < 8 { left } else { 8 };
+                        fold j in range(count) with inner = previous {
+                            match inner {
+                                ok(cursor) {
+                                    if (cursor & 3) != 0 { ok(wrap_sub(cursor, 1) & 268435455) } else {
+                                        let at = wrap_add(offset, j);
+                                        utf8_count_step(cursor, at, utf8_packed_decode(base, size, at))
+                                    }
+                                }
+                                err(at) { inner }
+                            }
+                        }
+                    }
+                }
+                err(at) { previous }
+            }
+        };
+        utf8_count_finish(scan)
+    }
+}

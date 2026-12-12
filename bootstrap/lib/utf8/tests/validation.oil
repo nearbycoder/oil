@@ -32,7 +32,8 @@ fn main() -> unit needs { native, args, fs, stdout } {
     let binary = put_cell(4194302, 0);
     check_offset(utf8_validate(4194302, 2), 1);
     // Cursor in slot 0, pending output size in 1, output in 2..4097.
-    let size = match file_read(arg(0), 4098, 4190206) {
+    // Keep the last 16 cells free for the same input in packed form.
+    let size = match file_read(arg(0), 4098, 4190190) {
         ok(n) { n }
         err(code) { let ignored = fault("fixture read failed", code); 0 }
     };
@@ -43,6 +44,13 @@ fn main() -> unit needs { native, args, fs, stdout } {
         let after = wrap_add(cell(0), wrap_add(n, 1));
         if n > 127 || after > size { let ignored = fault("bad fixture", p); };
         let answer = record_result(utf8_validate(data, n));
+        let packed = wrap_sub(33554432, n);
+        for i in range(n) {
+            let stored = packed_set(wrap_add(packed, i), cell(wrap_add(data, i)));
+        };
+        if record_result(utf8_packed_validate(packed, n)) != answer {
+            let ignored = fault("packed validation differs", data);
+        };
         let has_zero = fold i in range(n) with found = false {
             found || cell(wrap_add(data, i)) == 0
         };

@@ -15,6 +15,19 @@ fn reject(r: result, code: u64) -> unit needs { native } {
 fn main() -> unit needs { native } {
     let end = 33554432;
     let huge = 18446744073709551615;
+    expect(utf8_packed_validate(0, end), end);
+    expect(utf8_packed_validate(end, 0), 0);
+    reject(utf8_packed_validate(end, 1), 33554433);
+    reject(utf8_packed_validate(huge, 1), 33554433);
+    reject(utf8_packed_validate(1, huge), 33554433);
+    for i in range(8) {
+        for j in range(24) { let blank = packed_set(j, 65); };
+        expect(utf8_packed_encode(8 + i, 4, 128578), 4);
+        expect(utf8_packed_validate(0, 24), 21);
+        for extra in range(3) { reject(utf8_packed_validate(0, 9 + i + extra), 8 + i) };
+        let bad = packed_set(11 + i, 65);
+        reject(utf8_packed_validate(0, 24), 8 + i);
+    };
     for i in range(8) {
         let a = packed_set(wrap_add(8, i), 79);
         let b = packed_set(wrap_add(13, i), 81);
@@ -37,7 +50,9 @@ fn main() -> unit needs { native } {
     reject(utf8_packed_encode(end - 4, 3, 1114110), 1);
     reject(utf8_packed_encode(end - 4, 5, 1), 1);
     expect(utf8_packed_decode(end - 4, 4, 0), 1114111);
+    expect(utf8_packed_validate(end - 4, 4), 1);
     expect(utf8_packed_encode(end - 1, 1, 0), 1);
+    reject(utf8_packed_validate(end - 4, 4), 0);
     expect(utf8_packed_decode(end - 1, 1, 0), 0);
     for i in range(65536) {
         let c = i * 17;
