@@ -898,7 +898,7 @@ fn jr_replace(text: u64) -> unit needs { native } {
     }
 }
 
-fn jr_stream(root: u64, name: u64, replacement: u64) -> u64 needs { native } {
+fn jr_stream(root: u64, name: u64, replacement: u64, plan: bool) -> u64 needs { native } {
     let stream = j_empty(5);
     let scan = j_is(name, "scan");
     let named = j_is(name, "capture");
@@ -912,8 +912,9 @@ fn jr_stream(root: u64, name: u64, replacement: u64) -> u64 needs { native } {
         if replacement != 0 {
             jr_copy(cell(12256), start);
             jr_replace(replacement)
-        } else { if splits {
-            j_attach(stream, 0, jr_string(cell(12256), start))
+        } else { if splits || plan {
+            j_attach(stream, 0, jr_string(cell(12256), start));
+            if plan { j_attach(stream, 0, jr_result(false, true)) }
         } else {
             j_attach(stream, 0, jr_result(scan, named))
         } };
@@ -926,9 +927,27 @@ fn jr_stream(root: u64, name: u64, replacement: u64) -> u64 needs { native } {
         jr_copy(cell(12256), cell(12263));
         j_attach(stream, 0, j_scalar(4, j_end_text(buffer)))
     } else {
-        if splits { j_attach(stream, 0, jr_string(cell(12256), cell(12263))) }
+        if splits || plan { j_attach(stream, 0, jr_string(cell(12256), cell(12263))) }
     };
     stream
+}
+
+// The expression evaluator can execute an arbitrary replacement filter
+// for each match. Alternate unmatched strings and capture objects, always
+// ending with the final string. All nodes are immutable once returned,
+// making nested sub/gsub calls independent of this VM's scratch cells.
+fn jr_replacement_plan(name: u64, input: u64, pattern: u64, flags: u64) -> u64 needs { native, stdin, stdout } {
+    if input == 0 || cell(input) != 4 || pattern == 0 || cell(pattern) != 4 {
+        0
+    } else {
+        j_set(12240, 0);
+        j_set(12249, 16777216);
+        jr_flags(flags, j_is(name, "gsub"));
+        let root = jr_compile(j_get(pattern, 1));
+        jr_subject(j_get(input, 1));
+        let stream = jr_stream(root, name, 0, true);
+        if cell(12240) == 0 { stream } else { 0 }
+    }
 }
 
 fn jr_run(name: u64, input: u64, pattern: u64, second: u64, flags: u64) -> u64 needs { native, stdin, stdout } {
@@ -953,7 +972,7 @@ fn jr_run(name: u64, input: u64, pattern: u64, second: u64, flags: u64) -> u64 n
             j_attach(stream, 0, jb_bool(hit));
             stream
         } else {
-            jr_stream(root, name, if replace { j_get(second, 1) } else { 0 })
+            jr_stream(root, name, if replace { j_get(second, 1) } else { 0 }, false)
         };
         if cell(12240) != 0 { 0 } else {
             if !array { result } else {

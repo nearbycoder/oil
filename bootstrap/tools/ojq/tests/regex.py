@@ -26,7 +26,13 @@ fn main() -> unit needs { native, stdin, stdout } {
         let pattern = cell(subject);
         let second = cell(pattern);
         let flags = if second == 0 { 0 } else { cell(second) };
-        let result = jr_filter(j_get(jr_arg(name), 1), jr_arg(subject), jr_arg(pattern), jr_arg(second), jr_arg(flags));
+        let filter = j_get(jr_arg(name), 1);
+        let result = if j_is(filter, "plan_sub") || j_is(filter, "plan_gsub") {
+            let call = j_text(if j_is(filter, "plan_gsub") { "gsub" } else { "sub" });
+            jr_replacement_plan(call, jr_arg(subject), jr_arg(pattern), jr_arg(second))
+        } else {
+            jr_filter(filter, jr_arg(subject), jr_arg(pattern), jr_arg(second), jr_arg(flags))
+        };
         if result == 0 {
             j_fixed("\"!\"\n")
         } else {
@@ -144,6 +150,12 @@ def cases():
             ("a,b,,c,", ",", "g"), ("aaa", "a*", "gn"), (" a ", r"\b", "g"),
         ]:
             yield [name, subject, pattern, flags]
+    for name in ("plan_sub", "plan_gsub"):
+        for row in basic:
+            yield [name, *row]
+        for row in (["abc", "(?<word>b)", "g"], ["ab b", "(?<x>a)?b", "g"],
+                    ["abc", "(?<x>.)", "g"], [None, "x"], ["", "["], ["abc", "z", "q"]):
+            yield [name, *row]
     for name in ("sub", "gsub"):
         for row in basic:
             yield [name, *row[:2], "$1👋\x00", *row[2:]]
@@ -172,6 +184,13 @@ def cases():
 
 def query(row):
     name = row[0]
+    if name in ("plan_sub", "plan_gsub"):
+        flags = '(($f // "") + "g")' if name == "plan_gsub" else "$f"
+        return ('.[1] as $s | .[2] as $p | .[3] as $f | try ('
+                f'reduce ($s | match($p;{flags})) as $m '
+                '({pos:0, out:[]}; .out += [$s[.pos:$m.offset], '
+                '($m.captures | map(select(.name != null)|{key:.name, value:.string}) | from_entries)] '
+                '| .pos = ($m.offset + $m.length)) | .out + [$s[.pos:]]) catch "!"')
     parts = ["$p"]
     if name in ("sub", "gsub"):
         # jq interpolation belongs to the replacement filter, not a variable.
