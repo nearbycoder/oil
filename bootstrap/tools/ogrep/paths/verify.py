@@ -40,8 +40,9 @@ def run(folder, command):
 def verify(tmp):
     engines = programs(tmp)
     count = 0
+    version = int(run(tmp, ["rg", "--version"]).stdout.split()[1].split(b".")[0])
 
-    def check(*operands, files=None, dirs=(), links=None):
+    def check(*operands, files=None, dirs=(), links=None, expected16=None):
         nonlocal count
         count += 1
         work = tmp / str(count)
@@ -54,12 +55,17 @@ def verify(tmp):
             path.write_bytes(data)
         for name, target in (links or {}).items():
             (work / name).symlink_to(target)
-        mode = [] if "--files" in operands else ["-Fl","X"]
+        mode = [] if "--files" in operands else ["-Fl", "X"]
         order = [] if "--sortr=path" in operands else ["--sort=path"]
         ref = run(work, ["rg", "--no-config", *order, *mode, *operands])
+        expected = (ref.returncode, ref.stdout)
+        if expected16 is not None:
+            if version >= 16:
+                assert expected == (0, expected16)
+            expected = (0, expected16)
         for arch, command in engines.items():
             got = run(work, [*command, *operands])
-            assert (got.returncode, got.stdout) == (ref.returncode, ref.stdout), (
+            assert (got.returncode, got.stdout) == expected, (
                 count, arch, operands, got, ref
             )
 
@@ -155,7 +161,14 @@ def verify(tmp):
     check("--files", "--no-ignore-parent", "r/s", files=parent)
     special = {f"r/{key}": b"X" for key in [" x", "x", "x ", "x  ", "#x", "!x", "[", "foo\t", "foo"]}
     for text in (r"\#x", r"\!x", "x  ", " x", "x\\ ", "x\\  ", "foo\t", "[", "\ufeffx", "\ufeff#x"):
-        check("--files", "r", files={**special, "r/.ignore": (text + "\r\n").encode()})
+        # Version 16 fixed trimming of escaped spaces and tabs. Retain
+        # those two expectations even when the installed oracle is older.
+        omit = {"x\\  ": "r/x ", "foo\t": "r/foo\t"}.get(text)
+        expected = None
+        if omit:
+            expected = b"".join(name.encode() + b"\n" for name in sorted(special) if name != omit)
+        check("--files", "r", files={**special, "r/.ignore": (text + "\r\n").encode()},
+              expected16=expected)
     check("data/", files=tree)
     check("./data", files=tree)
     check(".", files=tree)
