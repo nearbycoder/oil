@@ -114,6 +114,7 @@ assert row["parameterTypes"] == ranges and row["returns"] == result
 assert docs(wide, "--signature", pattern.replace("=00]", "=0]"))["matched"] == 0
 for pattern in ["", "u64", "u64, ...,bool->*", ",u64->*", "*,->*", "...*->*", "->...", "bool- >*", "->*x", "1->*",
                 "bool[1..=2]->*", "u64[..=3]->*", "u64[0..3]->*", "u64[0..=]->*", "->u64[1..=3",
+                "u9[0..=1]->*", "u8[1..2]->*", "U16[1..=2]->*", "->u32[1..=]",
                 "*," * 16 + "*->bool", " " * 254 + "->*"]:
     assert docs(typed, "--signature", pattern, status=2)["error"]["code"] == "invalid_signature"
 assert docs(typed, "--signature", "->*", "--signature", "->*", status=2)["error"]["code"] == "duplicate_option"
@@ -830,6 +831,57 @@ for original, replacement, reasons in [
     assert change["reasons"] == reasons and change["breaking"] is breaking
     assert (contract != run(edited, "--contract")) == breaking
     check_spans(bounded + b"\n" + edited, change["after"])
+
+# Preserve unsigned spellings for lookup and contracts. Compare the actual
+# inclusive interval for compatibility, including the implicit upper bound.
+narrow = (b"record Header(kind:u8,count:u16 [1 // field\n ..= 1000 ],size:u32);"
+          b"fn choose(n:u8 [ 01 // argument\n ..= 127 ],a:u16,b:u32[2..=9])->u8[1..=127]{n}"
+          b"fn caller()->u64{choose(1,2,3)}")
+expanded = (b"record Header(kind:u64[0..=255],count:u32[1..=1000],size:u64[0..=4294967295]);"
+            b"fn choose(n:u64[1..=127],a:u64[0..=65535],b:u8[2..=9])->u16[1..=127]{n}"
+            b"fn caller()->u64{choose(1,2,3)}")
+pattern = "u8 [01 ..= 127], u16, u32 [2 ..= 9] -> u8 [1..=127]"
+row, = docs(narrow, "--all", "--signature", pattern)["functions"]
+assert [p["type"] for p in row["parameters"]] == ["u8[01..=127]", "u16", "u32[2..=9]"]
+assert row["returns"] == "u8[1..=127]"
+assert narrow[slice(*row["spans"]["parameterTypes"][0])] == b"u8 [ 01 // argument\n ..= 127 ]"
+header, = docs(narrow, "--all", "--search", "U16[1..=1000]")["records"]
+assert narrow[slice(*header["spans"]["fieldTypes"][1])] == b"u16 [1 // field\n ..= 1000 ]"
+md = run(narrow, "--all", "--markdown")
+assert b"record Header(kind: u8, count: u16[1..=1000], size: u32);" in md
+assert b"fn choose(n: u8[01..=127], a: u16, b: u32[2..=9]) -> u8[1..=127]" in md
+for mismatch in ("u8,...->*", "u8[1..=127],...->*", "...->u64[1..=127]"):
+    assert docs(narrow, "--all", "--signature", mismatch)["matched"] == 0
+assert run(narrow, "--all", "--contract") != run(expanded, "--all", "--contract")
+for old, new in [(narrow, expanded), (expanded, narrow)]:
+    report = diff(old, new, "--all", "--impact")
+    assert report["changes"] == [] and report["impact"]["callers"] == []
+for original, replacement, reason in [
+    (b"size:u32", b"size:u16", "field_type"),
+    (b"1000", b"999", "field_type"),
+    (b"a:u16", b"a:u8", "parameter_type"),
+    (b"2..=9", b"3..=9", "parameter_type"),
+    (b"->u8[1..=127]", b"->u8", "return_type"),
+]:
+    report = diff(narrow, narrow.replace(original, replacement), "--all", "--impact", status=1)
+    change, = report["changes"]
+    assert change["breaking"] and change["reasons"] == [reason]
+    if reason != "field_type":
+        caller, = report["impact"]["callers"]
+        assert caller["name"] == "caller" and caller["distance"] == 1
+
+# An unchecked draft with an overflowing bound must never wrap into an
+# equivalent declaration. Check the exact unsigned maximum as well.
+wide = b"fn value()->u64{0}"
+assert diff(wide, b"fn value()->u64[0..=18446744073709551615]{0}", "--all")["compatible"]
+for old, new in [
+    (b"u8", b"u64[0..=18446744073709551871]"),
+    (b"u16[0..=256]", b"u8[0..=256]"),
+    (b"u8[4..=1]", b"u16[4..=1]"),
+]:
+    change, = diff(wide.replace(b"u64", old), wide.replace(b"u64", new), "--all", status=1)["changes"]
+    assert change["reasons"] == ["return_type"]
+
 with tempfile.TemporaryDirectory() as tmp:
     paths = [Path(tmp)/name for name in ["first", "second"]]
     paths[0].write_bytes(b"// Split\nexport fn choose(x:")

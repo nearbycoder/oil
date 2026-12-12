@@ -26,6 +26,7 @@ out/odoc --all --signature 'Point -> Point' bootstrap/tools/odoc/examples/record
 out/odoc --all --markdown --search Toggle bootstrap/tools/odoc/examples/enums.oil
 out/odoc --all --contract --name Pulse bootstrap/tools/odoc/examples/enums.oil
 out/odoc --all --signature 'result<Header,bytes>,borrow slice,...->*' bootstrap/tests/typed/pass/borrow.oil
+out/odoc --all --signature 'u32,u8[1..=255]->u32' bootstrap/tests/narrow/widths.oil
 out/odoc --all --effect fs bootstrap/oil.oil
 out/odoc --missing --by-file bootstrap/lib/{ascii,parse}.oil
 out/odoc --require-docs < bootstrap/tools/odoc/examples/v1.oil
@@ -77,11 +78,14 @@ of any arity and `'bytes,*,...->*'` requires
 at least two arguments with `bytes` first. Identifiers match case exactly.
 Spaces and tabs between tokens are optional. The pattern limit is 256 bytes.
 
-Range annotations count as one type. For example, `'u64[1..=6],...->*'`
-selects functions whose first parameter has that exact range. Plain `u64`
-matches only an unbounded annotation. JSON, Markdown, contracts and text
-search use the compact spelling `u64[1..=6]`, omitting comments and
-whitespace inside the type while preserving the decimal digits.
+Unsigned types `u8`, `u16`, `u32` and `u64` can each have an inclusive
+range. The entire annotation counts as one type. For example, in the
+[widths example](../../tests/narrow/widths.oil),
+`--all --signature 'u32,u8[1..=255]->u32'` finds `quotient`.
+Signature queries match the declared spelling. Plain `u8` matches only
+`u8`. Use `*` to match any type. JSON, Markdown, contracts and text search
+keep the width and decimal digits while omitting comments and whitespace
+inside a range. For example, `u16 [ 01 ..= 127 ]` becomes `u16[01..=127]`.
 
 The [packet example](../../tests/typed/pass/borrow.oil) combines a
 `borrow` parameter with typed results. A type such as `result<Header,bytes>`
@@ -117,7 +121,7 @@ functions, records and enums.
 * `spans` records pairs of start and exclusive end offsets for `export`,
   `parameterTypes`, `returns` and `effects`. The export span is null on
   an internal function. Type and effect spans follow signature order.
-  A range span includes the original source from `u64` through `]`.
+  A range span includes the original source from the unsigned type through `]`.
   Typed results span `result` through `>`, including comments. A borrowed
   parameter has `"borrowed":true` and keeps its base type `slice`.
   Functions with any borrowed parameters include `spans.borrows`, an
@@ -240,11 +244,19 @@ The JSON report contains `compatible`, `changeCount`, `breakingCount` and
 Changed effect sets include `addedEffects` and `removedEffects`. Changes
 follow the old declaration order, then additions in the new source order.
 Moving a function, reordering effect names or editing only a body produces
-no interface change. A change to either bound of a range counts as a type
-change, as does changing either result payload. Whitespace and comments
-inside the annotation do not affect the diff. Adding `borrow` lets a
+no interface change. Changing either result payload counts as a type
+change. Whitespace and comments inside the annotation do not affect the
+diff. Adding `borrow` lets a
 function accept both ordinary and read-only views (`borrow_added`).
 Removing it invalidates calls using a borrowed view (`borrow_removed`).
+
+For unsigned parameters, return types and record fields, `--diff` compares
+the effective lower and upper bounds. The [narrow types](../../tests/narrow/)
+`u8`, `u16` and `u32` have lower bound zero and upper bounds 255, 65535
+and 4294967295 respectively. Replacing `u8` with `u64[0..=255]`, or
+`u16[01..=127]` with `u8[1..=127]`, changes the contract spelling and
+leaves the interface compatible. Changing either bound is breaking.
+Run `oil check` to validate the bounds in a draft.
 
 Changing the variant count (`variant_count`) breaks exhaustive matches,
 even when the change only adds a variant. With the same count, a different

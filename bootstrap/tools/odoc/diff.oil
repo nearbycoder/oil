@@ -27,12 +27,43 @@ fn same_type_name(a: u64, x: u64, b: u64, y: u64) -> bool needs { native } {
         inference_position(a, left) == inference_position(b, right)
     }
 }
-// Compare the tokens printed by type_name, preserving range bounds and
-// comparing each result payload by its own inference position.
+// A bare unsigned type supplies both endpoints implicitly. Parse explicit
+// bounds from the scanner's decimal tokens, checking before multiplying so
+// a too-wide value in an unchecked draft cannot wrap into a valid range.
+fn doc_bound(t: u64, high: bool) -> result needs { native } {
+    let limit = unsigned_limit_at(t);
+    if after_type(t) == wrap_add(t, 1) {
+        ok(if high { limit } else { 0 })
+    } else {
+        let part = wrap_add(t, if high { 6 } else { 2 });
+        fold i in range(size(part)) with state = ok(0) {
+            let n = try state;
+            let digit_value = wrap_sub(src(wrap_add(start(part), i)), 48);
+            if n > limit / 10 || (n == limit / 10 && digit_value > limit % 10) {
+                err(1)
+            } else { ok(wrap_add(wrap_mul(n, 10), digit_value)) }
+        }
+    }
+}
+fn same_unsigned_range(x: u64, y: u64) -> result<bool, u64> needs { native } {
+    let low = try doc_bound(x, false);
+    let high = try doc_bound(x, true);
+    let other_low = try doc_bound(y, false);
+    let other_high = try doc_bound(y, true);
+    ok(low <= high && low == other_low && high == other_high)
+}
+// Compare each result payload by its own inference position. Only
+// standalone unsigned annotations admit equivalent range spellings.
 fn same_annotation(a: u64, x: u64, b: u64, y: u64) -> bool needs { native } {
     let count = wrap_sub(after_type(x), x);
-    count == wrap_sub(after_type(y), y) && fold i in range(count) with same = true {
+    let exact = count == wrap_sub(after_type(y), y) && fold i in range(count) with same = true {
         same && same_type_name(a, wrap_add(x, i), b, wrap_add(y, i))
+    };
+    if exact || !unsigned_type_at(x) || !unsigned_type_at(y) { exact } else {
+        match same_unsigned_range(x, y) {
+            ok(same) { same }
+            err(code) { false }
+        }
     }
 }
 fn type_parameters_delta(a: u64, b: u64) -> u64 needs { native } {

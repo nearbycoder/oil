@@ -112,6 +112,15 @@ plan("v", "data", "parameter", ["definition", "read", "read"],
      b"fn main()->unit needs{stdout}{let v=1;print(v(v))}")
 plan("n", "answer", "let", ["definition", "read"],
      b"fn main()->unit needs{stdout}{let @n:u64=if true{let n=4;n}else{2}; print(@n)}")
+# Scalar spellings can also name functions, fields and locals. Preserve
+# annotations and unrelated identifiers in the same scope.
+plan("u8", "scale", "function", ["definition", "call"],
+     b"fn @u8(u8:u8[1..=127])->u8{u8}fn main()->unit{let u8:u8=@u8(7);}")
+plan("u16", "count", "field", ["definition", "field", "field"],
+     b"record R(tag:u8[1..=127],@u16:u16);fn f(u16:u16)->u16{R(@u16:u16,tag:7).@u16}",
+     b"fn main()->unit{let n=f(7);}")
+plan("u32", "size", "let", ["definition", "read"],
+     b"fn f()->u32{let @u32:u32[1..=7]=3;let n:u32=@u32;n}fn main()->unit{let n=f();}")
 plan("k", "index", "for", ["definition", "read"],
      b"fn main()->unit needs{stdout}{for @k in range(3){print(@k)};for k in range(2){print(k)}}")
 plan("i", "j", "fold", ["definition", "read"],

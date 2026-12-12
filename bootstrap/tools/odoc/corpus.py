@@ -60,6 +60,14 @@ assert report["impact"]["callers"][0]["name"] == "first"
 md = output("--markdown", *args, status=1)
 assert b"pick(n: u64[1..=6], flag: bool) -> u64[0..=255]" in md
 assert b"pick(n: u64[1..=5], flag: bool) -> u64[0..=127]" in md
+# Query a compiler-checked example, then compare its spelling with an
+# equivalent explicit range on both targets.
+widths = Path("tests/narrow/widths.oil")
+row, = json.loads(output("--all", "--contract", "--signature", "u32,u8[1..=255]->u32", widths))["functions"]
+assert row["name"] == "quotient" and row["parameterTypes"] == ["u32", "u8[1..=255]"]
+expanded = Path(temp) / "expanded.oil"
+expanded.write_text(widths.read_text().replace("u8[1..=255]", "u64[1..=255]"))
+assert json.loads(output("--all", "--diff", widths, expanded))["changes"] == []
 # Compare full record reports across CPUs, then optionally check the
 # library's layout and run its exported function in the reference evaluator.
 sample = Path("tools/odoc/examples/records.oil")
@@ -108,7 +116,7 @@ markdown = output("--markdown", *args, status=1)
 assert b"enum Pulse { Count(u64), Toggle(bool) }" in markdown
 assert b"enum Pulse { Count(u64), Paused(bool), Toggle(bool) }" in markdown
 total = 0
-bundles = [["oil.oil"], project, ["lib/ascii.oil", "lib/parse.oil", "lib/hex.oil", "smoke.oil"],
+bundles = [["oil.oil"], project, [widths], ["lib/ascii.oil", "lib/parse.oil", "lib/hex.oil", "smoke.oil"],
            ["tests/typed/pass/borrow.oil"], ["tests/typed/pass/decoder.oil"]]
 for bundle in bundles:
     api = json.loads(output("--all", *bundle))

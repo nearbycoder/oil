@@ -113,7 +113,9 @@ fn sig_type(text: bytes, parameter: bool) -> unit needs { native, stdout } {
             sig_consume(text, 62)
         };
         if sig_char(text) == 91 {
-            if !equal(word, "u64") { doc_error("invalid_signature") };
+            if !(equal(word, "u8") || equal(word, "u16") || equal(word, "u32") || equal(word, "u64")) {
+                doc_error("invalid_signature")
+            };
             sig_take(text);
             sig_bound(text);
             sig_consume(text, 46);

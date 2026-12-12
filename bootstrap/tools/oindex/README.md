@@ -164,6 +164,12 @@ every field has an override, the base still contributes its references.
 In `Point(..p)`, a local rename follows the read of `p`. Inherited
 fields have no explicit label or projection to index or rename.
 
+Unsigned annotations retain their declared widths and any explicit bounds.
+For example, in `record Packet(tag: u8[1..=127], u16: u16, length: u32);`,
+`--refs u16` finds labels and projections for the field named `u16`.
+Renaming the field leaves its type annotation unchanged. Use `oil check`
+to verify that range endpoints and values fit the declared width.
+
 The indexer follows parameter and local types, constructor calls, function
 results, grouped expressions, matching branches and fold states. It omits
 unresolved annotations, labels and projections even with `--external`.
@@ -346,8 +352,8 @@ assigned in source order before filtering, and meaningful within this bundle.
   as in `oil check --json`.
 * Declaration `start`, `bodyStart` and exclusive `end` are combined byte
   offsets. Functions report `exported`, `parameters`, `returns` and
-  declared `effects`. Ranged types retain decimal spellings and omit
-  whitespace and comments, as in `u64[0..=9]`. A record lists `fields`
+  declared `effects`. Ranges on `u8`, `u16`, `u32` and `u64` retain decimal
+  spellings and omit whitespace and comments, as in `u8[0..=9]`. A record lists `fields`
   with the same `name`, `type` and `location` as parameters. Its `bodyStart`
   points to `(` and `end` follows `;`. A model lists its `fields`, preserving
   decimal values as strings.

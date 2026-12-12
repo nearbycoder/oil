@@ -211,6 +211,38 @@ assert [(p["name"], p["type"]) for p in typed["parameters"]] == [
     ("a", "u64[00..=9]"), ("b", "u64"), ("c", "u64[1..=4]")
 ]
 assert typed["returns"] == "u64[1..=4]" and typed["locals"][0]["name"] == "n"
+
+# Widths keep their source spelling. A range occupies one annotation slot
+# even when a later parameter or field uses the same name as a scalar type.
+narrow = b"""record Packet(tag: u8 [ 01 ..= 127 ], u16: u16[1..=65535], total: u32);
+fn u8(x: u8[1..=127], p: Packet, y: u16) -> u32[0..= // max
+4294967295] { let u32: u32[0..=4294967295] = p.total; u32 }
+fn read(u8: u8[1..=127], u16: u16[1..=65535]) -> u32 {
+    let p = Packet(total: 65536, u16: u16, tag: u8);
+    u8(p.tag, p, p.u16)
+}"""
+doc = query(narrow, "--external", "--unresolved", "--arguments", "--locals")
+packet, scalar, read = doc["declarations"]
+assert not doc["unresolved"]
+assert [(p["name"], p["type"]) for p in packet["fields"]] == [
+    ("tag", "u8[01..=127]"), ("u16", "u16[1..=65535]"), ("total", "u32")]
+assert [p["type"] for p in scalar["parameters"]] == ["u8[1..=127]", "Packet", "u16"]
+assert scalar["returns"] == "u32[0..=4294967295]" and scalar["locals"][0]["name"] == "u32"
+assert [(s["kind"], s["target"]) for s in scalar["calls"]] == [("type", 0), ("field", 0)]
+assert [(s["name"], s["target"]) for s in read["calls"]] == [
+    ("Packet", 0), ("total", 0), ("u16", 0), ("tag", 0), ("u8", 1), ("tag", 0), ("u16", 0)]
+refs, = query(narrow, "--arguments", "--refs", "u8")["declarations"]
+assert refs["calls"] == [read["calls"][4]]
+assert query(narrow, "--at", str(narrow.index(b"u16[")))["cursor"]["kind"] == "enclosing"
+query(b"fn f(x:u16[1..=9],x:u8)->unit{}", error="duplicate_parameter")
+query(b"record R(x:u32[1..=9],x:u8);", error="duplicate_field")
+query(b"fn f(x:u8[1..=])->unit{}", error="expected_comma")
+query(b"fn f(x:u9[1..=7])->unit{}", error="expected_comma")
+# Out-of-range drafts remain navigable until the compiler checks them.
+assert query(b"fn f()->u8[0..=256]{}")["declarations"][0]["returns"] == "u8[0..=256]"
+for width in (b"u8", b"u16", b"u32"):
+    query(b"enum E{A(" + width + b")}", error="expected_variant_type")
+
 # Type annotations and constructors spell the record name. A projection
 # spells the field name, but points to the record that owns that field.
 records = b"""use geometry;

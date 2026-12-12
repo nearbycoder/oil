@@ -95,10 +95,22 @@ fn typed_result_at(i: u64) -> bool needs { native } {
         alpha(first(wrap_add(i, 2))) && first(wrap_add(i, 3)) == 44 &&
         alpha(first(wrap_add(i, 4))) && first(wrap_add(i, 5)) == 62
 }
+// Only interpret these spellings at a type position. Zero distinguishes
+// other identifiers from unsigned types, even when a bound is omitted.
+fn unsigned_limit_at(i: u64) -> u64 needs { native } {
+    if is_name(i, "u64") { 18446744073709551615 } else {
+        if is_name(i, "u8") { 255 } else {
+            if is_name(i, "u16") { 65535 } else {
+                if is_name(i, "u32") { 4294967295 } else { 0 }
+            }
+        }
+    }
+}
+fn unsigned_type_at(i: u64) -> bool needs { native } { unsigned_limit_at(i) != 0 }
 // Always retain the base type token. Skip both payload names and their
-// separators for results, or the entire range for a bounded u64.
+// separators for results, or the entire range for an unsigned type.
 fn after_type(i: u64) -> u64 needs { native } {
-    if wrap_add(i, 7) < cell(1) && is_name(i, "u64") && first(wrap_add(i, 1)) == 91 &&
+    if wrap_add(i, 7) < cell(1) && first(wrap_add(i, 1)) == 91 && unsigned_type_at(i) &&
         digit(first(wrap_add(i, 2))) && first(wrap_add(i, 3)) == 46 && first(wrap_add(i, 4)) == 46 &&
         is_name(wrap_add(i, 5), "=") && digit(first(wrap_add(i, 6))) && first(wrap_add(i, 7)) == 93 {
         wrap_add(i, 8)
@@ -207,6 +219,7 @@ fn record_body(d: u64) -> unit needs { native, args, stdout } {
 }
 // An enum has room for a tag and up to seven payload words. Only
 // declarations already registered in this bundle can supply a record.
+// Direct integer payloads must be unrestricted, so only u64 qualifies.
 fn variant_payload(i: u64) -> bool needs { native } {
     let d = if record_name(i) { resolve(i) } else { 0 };
     is_name(i, "u64") || is_name(i, "bool") || is_name(i, "bytes") || is_name(i, "slice") ||
