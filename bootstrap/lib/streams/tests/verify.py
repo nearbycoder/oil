@@ -84,6 +84,10 @@ def split_records(data, sep):
 
 
 def main():
+    for cmd in builds("tests/bulk", "bulk", "tests/assert"):
+        run(cmd, data=bytes([0, 1, 255]))
+        partial(cmd, bytes([0, 1, 255]))
+
     for cmd in builds("tests/input", "page", "input", "tests/assert"):
         run(cmd, data=bytes(range(7)))
         partial(cmd, b"\x00\x01\xff")

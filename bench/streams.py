@@ -19,17 +19,18 @@ else:
     import gaps
     import run
 
+BULK = "lib/streams/bulk.oil"
 SOURCES = {
-    "owc": ["tools/owc/main.oil"],
-    "ohead": [f"tools/ohead/{part}.oil" for part in ("options", "stream", "headers", "omit", "main")],
-    "otail": [f"tools/otail/{part}.oil" for part in ("options", "stream", "headers", "main")],
+    "owc": [BULK, "tools/owc/main.oil"],
+    "ohead": [BULK] + [f"tools/ohead/{part}.oil" for part in ("options", "stream", "headers", "omit", "main")],
+    "otail": [BULK] + [f"tools/otail/{part}.oil" for part in ("options", "stream", "headers", "main")],
     "ocut": [
-        "lib/utf8/codec.oil", "lib/utf8/packed.oil",
+        BULK, "lib/utf8/codec.oil", "lib/utf8/packed.oil",
         "tools/ocut/options.oil", "tools/ocut/main.oil",
     ],
     "ouniq": ["lib/ascii.oil", "tools/ouniq/options.oil", "tools/ouniq/main.oil"],
     "opaste": ["tools/opaste/main.oil"],
-    "otr": ["tools/otr/sets.oil", "tools/otr/delete.oil", "tools/otr/main.oil"],
+    "otr": [BULK, "tools/otr/sets.oil", "tools/otr/delete.oil", "tools/otr/main.oil"],
 }
 ENV = {"LC_ALL": "C"}
 SEED = 44577

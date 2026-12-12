@@ -22,7 +22,7 @@ fn input_error(reason: bytes, name: bytes) -> unit needs { native, stderr } {
 }
 
 fn read_block(name: bytes, at: u64, request: u64) -> u64 needs { native, stdin, stderr } {
-    match packed_read(at, request) {
+    match bulk_read(at, request, 50) {
         ok(n) {
             if n == 0 { set(12, 1) };
             n

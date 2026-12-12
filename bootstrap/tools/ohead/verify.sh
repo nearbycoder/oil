@@ -9,7 +9,7 @@ esac
 sha256sum -c SHA256SUMS
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-sources=(tools/ohead/{options,stream,headers,omit,main}.oil)
+sources=(lib/streams/bulk.oil tools/ohead/{options,stream,headers,omit,main}.oil)
 "./seeds/oil-$host" check "${sources[@]}"
 for target in "$host" "$other"; do
     tools/ohead/build.sh "$tmp/$target" "$target"

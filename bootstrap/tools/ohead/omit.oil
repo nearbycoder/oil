@@ -63,7 +63,7 @@ fn omit_suffix(label: bytes, count: u64, by_byte: bool, sep: u64) -> unit needs 
     set(23, 0);
     while cell(22) == 0 {
         let pos = advance(cell(20), cell(21), end);
-        match packed_read(pos, smaller(131072, wrap_sub(end, pos))) {
+        match bulk_read(pos, smaller(131072, wrap_sub(end, pos)), 50) {
             ok(size) {
                 if size == 0 {
                     set(22, 1)

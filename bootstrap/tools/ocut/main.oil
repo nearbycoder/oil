@@ -303,7 +303,7 @@ fn cut_stream(path: bytes) -> unit needs { native, stdin, stdout, stderr } {
     cut_set(18, 0);
     while cell(18) == 0 {
         let next = cell(17);
-        match packed_read(next, 131072) {
+        match bulk_read(next, 131072, 50) {
             ok(n) {
                 if n == 0 {
                     if next > base {

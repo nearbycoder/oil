@@ -1,0 +1,29 @@
+fn main() -> unit needs { native, stdin, args } {
+    expect(bulk_next(0, 1, 1), 0);
+    expect(bulk_next(0, 0, 8192), 0);
+    expect(bulk_next(0, 4097, 8192), 0);
+    expect(bulk_next(0, 4096, 8192), 1);
+    expect(bulk_next(1, 5, 8192), 16);
+    expect(bulk_next(1, 8192, 8192), 0);
+    expect(bulk_next(12, 4097, 8192), 0);
+    let ready = fold i in range(15) with state = 16 {
+        bulk_next(state, 1, 8192)
+    };
+    expect(ready, 1);
+    reject(bulk_read(7, 2, 0), 22);
+    reject(bulk_read(0, 9, 1), 22);
+    reject(bulk_read(0, 1, 4194304), 22);
+    reject(bulk_read(1, 18446744073709551615, 1), 22);
+    reject(bulk_read(33554432, 1, 0), 22);
+    expect(checked(bulk_read(16, 8192, 0)), 3);
+    expect(cell(0), 1);
+    expect(packed_get(16), 0);
+    expect(packed_get(17), 1);
+    expect(packed_get(18), 255);
+    if equal(arg(0), "again") {
+        reject(bulk_read(16, 8192, 0), 11)
+    } else {
+        expect(checked(bulk_read(16, 8192, 0)), 0)
+    };
+    expect(cell(0), 0)
+}

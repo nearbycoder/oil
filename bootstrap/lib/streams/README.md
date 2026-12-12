@@ -5,6 +5,22 @@ the other sources and your caller to a [Linux seed](../../README.md).
 Use the functions documented here. The bootstrap compiler shares one
 namespace across input files.
 
+## Bulk input
+
+[bulk.oil](bulk.oil) also works on its own. The five commands `owc`,
+`ohead`, `otail`, `ocut` and `otr` use
+`bulk_read(start, requested, slot) -> result needs { native, stdin }`.
+Pass a packed byte offset, maximum byte count and a separate, initially
+zero cell index for scheduling state. The commands reserve cell 50.
+Invalid or overlapping ranges return `err(22)` before consuming any input.
+
+Each call performs one `packed_read`. A short read of at most 4 KiB
+requests a voluntary yield before the next read so a writer sharing
+the CPU can make progress. If the next read is still small, the reader
+skips 15 hints before trying again. A full read, a larger chunk, EOF or
+an I/O error clears the state. The caller can flush output immediately
+after each read. The helper never waits for a full buffer.
+
 ## Pack and unpack path lists
 
 These examples convert between NUL-separated paths and frames with a

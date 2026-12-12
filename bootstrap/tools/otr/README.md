@@ -56,10 +56,10 @@ printf 'abc123def456\n' | out/otr -d '0-9'
 printf 'abc123def456\n' | out/otr -cd 'a-z\n'
 ```
 
-For a single ascending ASCII interval, the program identifies matches in
-groups of eight bytes. A table for the 256 possible match masks selects
-surviving bytes for shifts by one, two and four places. Partial words and
-other deletion sets use a per-byte lookup. Both compact the input in place.
+Deletion uses a 256-byte membership table for all byte sets, including
+complements and non-ASCII ranges. `packed_remove` compacts each read in
+place and returns the number of surviving bytes. Squeezing and output
+only consume that prefix.
 
 ## Squeezing runs
 
@@ -91,10 +91,6 @@ paired class must align with an upper or lower class in the source unless
 using `-c`. A final class cannot supply implicit padding. A complemented
 source containing a class must translate all selected bytes to one byte.
 These restrictions do not apply to the squeeze set following `-ds`.
-
-The interval deletion path also covers ordered classes such as `[:digit:]`.
-For one deleted run in a word, it loads the surviving suffix at its final
-alignment and joins it with the prefix. Multiple runs use the shift tables.
 
 ## Repeats and equivalence
 

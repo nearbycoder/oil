@@ -251,7 +251,7 @@ fn count_input(path: bytes, stream: bool, gnu: bool) -> unit needs { native, fs,
         }
     };
     while cell(7) == 0 {
-        match packed_read(65536, 131072) {
+        match bulk_read(65536, 131072, 50) {
             ok(n) {
                 if n == 0 { set(7, 1) } else {
                     set(3, wrap_add(cell(3), n));
@@ -512,7 +512,7 @@ fn list_input(gnu: bool) -> u64 needs { native, fs, stdin, stdout, stderr } {
     // original stdin until EOF so '-' can subsequently consume it.
     set(27, 262144);
     while cell(28) == 0 {
-        match packed_read(cell(27), 131072) {
+        match bulk_read(cell(27), 131072, 50) {
             ok(n) {
                 if n == 0 { set(28, 1) } else {
                     let end = wrap_add(cell(27), n);

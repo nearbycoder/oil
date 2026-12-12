@@ -48,7 +48,7 @@ fn read_block(capacity: u64, standard: bool) -> result needs { native, stdin } {
         let size = packed_copy(4096, 524288, cell(12));
         set(12, 0);
         ok(size & 262143)
-    } else { packed_read(4096, capacity) }
+    } else { bulk_read(4096, capacity, 50) }
 }
 
 fn prefix(label: bytes, count: u64, by_byte: bool, sep: u64, standard: bool) -> unit needs { native, stdin, stdout, stderr } {

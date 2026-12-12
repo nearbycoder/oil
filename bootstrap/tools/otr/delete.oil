@@ -12,114 +12,11 @@ fn otr_complement(n: u64) -> u64 needs { native } {
     }
 }
 
-// For each eight-bit deletion mask, build masks of the surviving lanes
-// and of the bytes to move right by one, two and four lanes in sequence.
-// Each survivor moves by the number of deleted bytes on its left. By
-// stage k it has already moved by that distance modulo 2^k.
-fn otr_pack_tables() -> unit needs { native } {
-    let span = fold i in range(8) with lane = 255 {
-        otr_set(wrap_add(2048, i), lane);
-        wrap_mul(lane, 256)
-    };
-    for mask in range(256) {
-        let dropped = count_ones(mask);
-        otr_set(wrap_add(2304, mask), dropped);
-        if mask != 0 {
-            let first = trailing_zeros(mask);
-            let contiguous = wrap_add(wrap_add(first, dropped), leading_zeros(mask)) == 64;
-            let prefix = wrap_sub(cell(wrap_add(2048, first)) / 255, 1);
-            otr_set(wrap_add(2560, mask), if contiguous { prefix } else { 18446744073709551615 })
-        };
-        let bits = fold i in range(8) with bit = 1 {
-            if (mask & bit) == 0 {
-                let gap = count_ones(mask & wrap_sub(bit, 1));
-                let lane = cell(wrap_add(2048, i));
-                otr_set(wrap_add(1024, mask), cell(mask | 1024) | lane);
-                if (gap & 1) != 0 {
-                    otr_set(wrap_add(1280, mask), cell(mask | 1280) | lane)
-                };
-                if (gap & 2) != 0 {
-                    let shifted = cell(wrap_sub(wrap_add(2048, i), gap & 1));
-                    otr_set(wrap_add(1536, mask), cell(mask | 1536) | shifted)
-                };
-                if (gap & 4) != 0 {
-                    let shifted = cell(wrap_sub(wrap_add(2048, i), gap & 3));
-                    otr_set(wrap_add(1792, mask), cell(mask | 1792) | shifted)
-                }
-            };
-            wrap_mul(bit, 2)
-        };
-    }
-}
-
+// Table entries start at zero. Duplicates simply mark the same byte.
+// The table occupies packed bytes 8192..8447, outside the stream window.
 fn otr_prepare_delete(n: u64) -> unit needs { native } {
-    // Each entry is the number of bytes to retain, zero or one.
-    for i in range(256) { otr_set(wrap_add(256, i), 1) };
     for i in range(n) {
-        otr_set(wrap_add(256, packed_get(wrap_add(2097152, i))), 0)
-    };
-    let first = packed_get(2097152);
-    let stop = wrap_add(first, n);
-    if n > 0 && stop <= 128 {
-        let interval = fold i in range(n) with exact = true {
-            exact && packed_get(wrap_add(2097152, i)) == wrap_add(first, i)
-        };
-        if interval {
-            otr_set(10, wrap_mul(wrap_sub(128, first), 72340172838076673));
-            otr_set(11, wrap_mul(wrap_sub(128, stop), 72340172838076673));
-            otr_pack_tables()
-        }
+        let index = packed_get(wrap_add(2097152, i));
+        let marked = packed_set(wrap_add(8192, index), 1);
     }
-}
-
-fn otr_delete_words(size: u64) -> u64 needs { native } {
-    let lower = cell(10);
-    let upper = cell(11);
-    let high = 9259542123273814144;
-    fold i in range(size / 8) with out = 524288 {
-        // The aligned 128 KiB input window is cells 65536..81919.
-        let word = cell((i & 16383) | 65536);
-        let ascii = word & 9187201950435737471;
-        let eligible = (word & high) ^ high;
-        let hits = (wrap_add(ascii, lower) ^ wrap_add(ascii, upper)) & eligible;
-        if hits == 0 {
-            let saved = packed_put_word(out, word);
-            wrap_add(out, 8)
-        } else {
-            // Gather bit 7 of each byte into a one-byte table index.
-            let mask = wrap_mul(hits, 567382630219905) / 72057594037927936;
-            let dropped = cell(mask | 2304);
-            let prefix = cell(mask | 2560);
-            if prefix != 18446744073709551615 {
-                // With a single hole, read the suffix already aligned
-                // by advancing the load by the number of dropped bytes.
-                // At most eight unused bytes lie past the read window.
-                let suffix = packed_word(wrap_add(wrap_mul(i, 8) | 524288, dropped));
-                let saved = packed_put_word(out, ((word ^ suffix) & prefix) ^ suffix);
-            } else {
-                let kept = word & cell(mask | 1024);
-                let a = kept & cell(mask | 1280);
-                let once = (kept ^ a) | (a / 256);
-                let b = once & cell(mask | 1536);
-                let twice = (once ^ b) | (b / 65536);
-                let c = twice & cell(mask | 1792);
-                // Output never overtakes the input word just read.
-                let saved = packed_put_word(out, (twice ^ c) | (c / 4294967296));
-            };
-            wrap_sub(wrap_add(out, 8), dropped)
-        }
-    }
-}
-
-fn otr_delete_block(size: u64) -> u64 needs { native } {
-    let packed = cell(10) != 0;
-    let begin = if packed { wrap_sub(size, size & 7) } else { 0 };
-    let cursor = if packed { otr_delete_words(size) } else { 524288 };
-    let offset = wrap_add(524288, begin);
-    let end = fold i in range(wrap_sub(size, begin)) with out = cursor {
-        let c = packed_get(wrap_add(offset, i));
-        let written = packed_set(out, c);
-        wrap_add(out, cell(wrap_add(256, c)))
-    };
-    wrap_sub(end, 524288)
 }

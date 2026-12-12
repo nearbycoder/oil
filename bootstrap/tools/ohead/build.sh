@@ -10,4 +10,4 @@ if [[ $# != 2 || ( $2 != linux-x64 && $2 != linux-arm64 ) ]]; then
     exit 2
 fi
 dir=$(dirname -- "$0")
-exec "$dir/../../seeds/oil-$host" build "$dir"/{options,stream,headers,omit,main}.oil -o "$1" --target "$2"
+exec "$dir/../../seeds/oil-$host" build "$dir/../../lib/streams/bulk.oil" "$dir"/{options,stream,headers,omit,main}.oil -o "$1" --target "$2"

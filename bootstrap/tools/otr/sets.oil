@@ -1,9 +1,9 @@
 // Slots 0..5 hold operand count, end of options, truncation, read size
 // and the two argument indexes. Slots 6..13 hold delete, complement,
-// parse cursors, interval biases, squeeze and previous byte. Slots
+// parse cursors, spare cells 10..11, squeeze and previous byte. Slots
 // 14..23 hold bracket scans, class positions and repeat metadata.
 // Cells 256..511 map input bytes, 512..767 select squeeze bytes,
-// 768..1023 hold the complement bitmap, 1024..2815 deletion tables.
+// 768..1023 hold the complement bitmap, 1024..1055 deletion flags.
 // Packed stream window starts at byte 524288. Expanded operands start
 // at bytes 2097152 and 3145728 (one MiB each). Their case-class
 // markers start at bytes 4194304 and 5242880, respectively.

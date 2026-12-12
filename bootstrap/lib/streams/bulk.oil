@@ -1,0 +1,30 @@
+// A small read can leave a fast reader and its writer trading the same
+// CPU for every page. Offer a turn before the next read, after the caller
+// has processed its input and had a chance to flush any pending output.
+// If the next read is still small, skip the hint for 15 more reads.
+// State 0 is ready, 1 requests a yield, 2..16 count down to the next try.
+fn bulk_next(state: u64, n: u64, requested: u64) -> u64 {
+    if n == 0 || n > 4096 || n == requested { 0 } else {
+        if state == 0 { 1 } else {
+            if state == 1 { 16 } else { wrap_sub(state, 1) }
+        }
+    }
+}
+
+// Reserve one zero-initialized cell outside the destination for state.
+// Keep the same short read, EOF and errno behavior as packed_read.
+fn bulk_read(start: u64, requested: u64, slot: u64) -> result needs { native, stdin } {
+    let at = wrap_mul(slot, 8);
+    if slot >= 4194304 || (start < wrap_add(at, 8) && sat_add(start, requested) > at) {
+        err(22)
+    } else {
+        let state = cell(slot);
+        if state == 1 { yield_cpu() };
+        let read = packed_read(start, requested);
+        let stored = put_cell(slot, match read {
+            ok(n) { bulk_next(state, n, requested) }
+            err(code) { 0 }
+        });
+        read
+    }
+}

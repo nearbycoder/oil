@@ -14,7 +14,7 @@ for target in "$host" "$other"; do
     ./build.sh "$tmp/$target" "$target"
     python3 ../../tests/targets/check_elf.py "$target" "$tmp/$target"
     if [[ -n $emulator ]]; then
-        "$emulator" "../../seeds/oil-$other" build options.oil stream.oil headers.oil main.oil \
+        "$emulator" "../../seeds/oil-$other" build ../../lib/streams/bulk.oil options.oil stream.oil headers.oil main.oil \
             -o "$tmp/$target-other" --target "$target"
         cmp "$tmp/$target" "$tmp/$target-other"
     fi

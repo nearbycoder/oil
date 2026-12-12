@@ -142,11 +142,11 @@ fn otr_squeeze(size: u64) -> u64 needs { native } {
 fn otr_stream(first: u64) -> unit needs { native, stdin, stdout, stderr } {
     otr_set(3, 1);
     while cell(3) > 0 {
-        match packed_read(524288, 131072) {
+        match bulk_read(524288, 131072, 50) {
             ok(n) {
                 otr_set(3, n);
                 if n > 0 {
-                    let count = if cell(6) == 1 { otr_delete_block(n) } else {
+                    let count = if cell(6) == 1 { packed_remove(524288, n, 8192) } else {
                         if cell(0) == 1 { n } else { otr_block(n, first) }
                     };
                     let size = if cell(12) == 1 { otr_squeeze(count) } else { count };
