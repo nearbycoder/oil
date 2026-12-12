@@ -1,0 +1,13 @@
+// One capture holds up to 255 batches. A batch holds up to 255 packets.
+const SOURCES: u64 = 2;
+const PACKET_BYTES: u64 = 7;
+const MAX_BATCH: u64 = 255 * PACKET_BYTES;
+const REPLY_BYTES: u64 = 15;
+
+// Cell 0 tracks a short read. Input and reply bytes are disjoint.
+const INPUT: u64 = 8;
+const OUTPUT: u64 = INPUT + MAX_BATCH;
+
+record Packet(source: u8, sequence: u16, delta_us: i32);
+record Reading(sequence: option<u64>, offset_us: i32);
+enum Rejection { UnknownSource(u64), Stale(u64), Overflow(u64), Access(u64) }

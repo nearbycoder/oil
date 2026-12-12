@@ -1,0 +1,65 @@
+// Fill exactly one count byte or one batch. Never consume the next count.
+// EOF is clean only when waiting for the first byte of a new capture.
+fn receive(size: u64[0..=MAX_BATCH], allow_eof: bool) -> bool needs { native, stdin } {
+    let reset = put_cell(0, 0);
+    while true {
+        let used = cell(0);
+        if used < size {
+            match packed_read(sat_add(INPUT, used), size - used) {
+                err(code) { let stopped = fault_status("stdin error", code, 2); }
+                ok(n) {
+                    if n == 0 {
+                        if allow_eof && used == 0 { break };
+                        let stopped = fault_status("truncated capture, missing bytes", size - used, 1);
+                    };
+                    let saved = put_cell(0, sat_add(used, n));
+                }
+            }
+        } else { break }
+    };
+    cell(0) == size
+}
+
+fn publish(log: [Reading; SOURCES], status: u8, source: u64) -> unit needs { native, stdout } {
+    let output = packed_slice(OUTPUT, REPLY_BYTES);
+    match encode_reply(output, status, source, log) {
+        err(code) { let stopped = fault_status("reply buffer error", code, 2); }
+        ok(size) {
+            match packed_write(OUTPUT, size) {
+                ok(written) { }
+                err(code) { let stopped = fault_status("stdout error", code, 2); }
+            }
+        }
+    }
+}
+
+fn batch(log: [Reading; SOURCES]) -> [Reading; SOURCES] needs { native, stdin, stdout } {
+    let header = receive(1, false);
+    let count = packed_get(INPUT) & 255;
+    let size = count * PACKET_BYTES;
+    let complete = receive(size, false);
+    match replay(log, packed_slice(INPUT, size), count) {
+        ok(next) {
+            publish(next, 0, 0);
+            next
+        }
+        err(problem) {
+            match problem {
+                Rejection.UnknownSource(index) { publish(log, 1, index) }
+                Rejection.Stale(index) { publish(log, 2, index) }
+                Rejection.Overflow(index) { publish(log, 3, index) }
+                Rejection.Access(code) { let stopped = fault_status("packet buffer error", code, 2); }
+            };
+            log
+        }
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    while receive(1, true) {
+        let batches = packed_get(INPUT) & 255;
+        let final = fold i in range(batches) with log = empty_log() {
+            batch(log)
+        };
+    }
+}

@@ -1,0 +1,75 @@
+fn empty_log() -> [Reading; SOURCES] {
+    let unseen = Reading(sequence: none, offset_us: 0);
+    [unseen, unseen]
+}
+
+fn decode(borrow data: slice, at: u64[0..=MAX_BATCH]) -> result<Packet, u64> needs { native } {
+    let source = try slice_get(data, at);
+    let high = try slice_get(data, at + 1);
+    let low = try slice_get(data, at + 2);
+    let delta = try wire_read_i32_be(data, at + 3);
+    let number = (high & 255) * 256 + (low & 255);
+    ok(Packet(source: source & 255, sequence: number, delta_us: delta.value))
+}
+
+// Add in i64. Both guards must pass before the total can be stored as i32.
+fn correct(previous: Reading, packet: Packet) -> result<Reading, Rejection> {
+    let stale = match previous.sequence {
+        none { false }
+        some(last) { packet.sequence <= last }
+    };
+    if stale { err(Rejection.Stale(packet.source)) } else {
+        let total = previous.offset_us + packet.delta_us;
+        if total < -2147483648 { err(Rejection.Overflow(packet.source)) } else {
+            if total > 2147483647 { err(Rejection.Overflow(packet.source)) } else {
+                ok(Reading(sequence: some(packet.sequence), offset_us: total))
+            }
+        }
+    }
+}
+
+// Each source has its own sequence space. Its first packet can be number zero.
+fn observe(log: [Reading; SOURCES], packet: Packet) -> result<[Reading; SOURCES], Rejection> {
+    match array_get(log, packet.source) {
+        err(index) { err(Rejection.UnknownSource(index)) }
+        ok(previous) {
+            let reading = try correct(previous, packet);
+            match array_set(log, packet.source, reading) {
+                ok(next) { ok(next) }
+                err(index) { err(Rejection.UnknownSource(index)) }
+            }
+        }
+    }
+}
+
+// The entire batch is in memory before the fold starts. A failed edit
+// propagates through the remaining iterations without decoding another packet.
+fn replay(log: [Reading; SOURCES], borrow data: slice, count: u8)
+        -> result<[Reading; SOURCES], Rejection> needs { native } {
+    fold i in range(count) with pending = ok(log) {
+        let current = try pending;
+        match decode(data, i * PACKET_BYTES) {
+            ok(packet) { observe(current, packet) }
+            err(code) { err(Rejection.Access(code)) }
+        }
+    }
+}
+
+// A separate presence mask keeps (sequence 0, offset 0) distinct from absence.
+fn encode_reading(output: slice, at: u8, reading: Reading, bit: u8) -> result needs { native } {
+    let number = match reading.sequence { none { 0 } some(n) { n } };
+    let high = try slice_put(output, at, number / 256);
+    let low = try slice_put(output, at + 1, number & 255);
+    let saved = try wire_write_i32_be(output, at + 2, reading.offset_us);
+    ok(match reading.sequence { none { 0 } some(n) { bit } })
+}
+
+fn encode_reply(output: slice, status: u8, source: u64, log: [Reading; SOURCES])
+        -> result needs { native } {
+    let code = try slice_put(output, 0, status);
+    let detail = try slice_put(output, 1, source);
+    let left = try encode_reading(output, 3, log[0], 1);
+    let right = try encode_reading(output, 9, log[1], 2);
+    let mask = try slice_put(output, 2, left | right);
+    ok(REPLY_BYTES)
+}
