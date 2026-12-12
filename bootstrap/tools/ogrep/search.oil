@@ -165,26 +165,58 @@ fn ending() -> unit needs { native, stdout } {
     }
 }
 
-// Cache ANSI sequences once. Kinds 0..3 are path, line, column/offset,
-// and match. Kind 4 resets the terminal. The listing buffer also copies
-// the packed path and reset sequences, keeping path snapshots optional.
-fn ansi_prefix(kind: u64) -> unit needs { native, stdout } {
-    let reset = emit_byte(27);
-    write("[0m");
-    if kind == 0 || kind == 1 || kind == 3 {
-        let esc = emit_byte(27);
-        if kind == 0 { write("[35m") };
-        if kind == 1 { write("[32m") };
-        if kind == 3 {
-            write("[1m");
-            let red = emit_byte(27);
-            write("[31m")
+fn ansi_code(code: u64) -> unit needs { native, stdout } {
+    let esc = emit_byte(27);
+    write("[");
+    write(code);
+    write("m")
+}
+
+fn ansi_color(base: u64, color: u64, intense: bool) -> unit needs { native, stdout } {
+    if color != 0 {
+        if color <= 8 && !intense {
+            ansi_code(wrap_add(base, wrap_sub(color, 1)))
+        } else {
+            let esc = emit_byte(27);
+            write("[");
+            write(wrap_add(base, 8));
+            if color >= 16777216 {
+                write(";2;");
+                write((color / 65536) & 255);
+                write(";");
+                write((color / 256) & 255);
+                write(";");
+                write(color & 255)
+            } else {
+                write(";5;");
+                write(if color <= 8 { wrap_add(color, 7) } else { color & 255 })
+            };
+            write("m")
         }
     }
 }
 
+// Kinds 0..3 are path, line, column/offset and match. Kind 4 resets
+// the terminal. Kind 5 restores the background of a matching line.
+fn ansi_prefix(kind: u64) -> unit needs { native, stdout } {
+    let base = color_slot(kind);
+    let fg = cell(base);
+    let bg = cell(wrap_add(base, 1));
+    let style = cell(wrap_add(base, 2));
+    if (kind != 3 && kind != 5) || (fg | bg | style) != 0 {
+        ansi_code(0);
+        if (style & 1) != 0 { ansi_code(1) };
+        if (style & 2) != 0 { ansi_code(3) };
+        if (style & 4) != 0 { ansi_code(4) };
+        ansi_color(30, fg, (style & 8) != 0);
+        ansi_color(40, bg, (style & 8) != 0)
+    }
+}
+
+// Cache sequences once for both field rendering and path listing.
 fn prepare_ansi() -> unit needs { native, stdout } {
-    for kind in range(5) {
+    color_defaults();
+    for kind in range(6) {
         match capture_begin(2501000, 128) {
             ok(started) {}
             err(code) { let failed = fault("ogrep: color setup failed", code); }
@@ -250,13 +282,16 @@ fn color_one(start: u64, hit: u64, n: u64) -> unit needs { native } {
     color_span(hit, n)
 }
 
-fn color_bytes(start: u64, n: u64) -> unit needs { native, stdout } {
+fn color_bytes(start: u64, n: u64, selected: bool) -> unit needs { native, stdout } {
     let base = cell(2500100);
     let last = cell(2500101);
     let end = wrap_add(start, n);
     let bound = if end < last { end } else { last };
     set(2500103, start);
-    if start >= base {
+    let active = cell(2500203) != 0;
+    let highlight = active && selected && cell(2500205) != 0 && cell(2500102) != 0;
+    if highlight { ansi(5) };
+    if active && start >= base {
         while cell(2500103) < bound {
             let at = cell(2500103);
             let map = wrap_add(10485760, wrap_sub(at, base));
@@ -267,11 +302,12 @@ fn color_bytes(start: u64, n: u64) -> unit needs { native, stdout } {
             let length = wrap_sub(stop, map);
             if hit { ansi(3) };
             send(at, length);
-            if hit { ansi(4) };
+            if hit { ansi(if highlight { 5 } else { 4 }) };
             set(2500103, wrap_add(at, length))
         }
     };
-    send(cell(2500103), wrap_sub(end, cell(2500103)))
+    send(cell(2500103), wrap_sub(end, cell(2500103)));
+    if highlight { ansi(4) }
 }
 
 fn output_path(path: bytes) -> unit needs { native, stdout } {
@@ -373,8 +409,8 @@ fn output(start: u64, count: u64, terminated: bool, selected: bool) -> unit need
     if cell(200) != 0 && size > cell(200) {
         if cell(201) == 1 {
             let shown = clip_end(first, n, cell(200));
-            if cell(127) == 1 { color_bytes(first, shown) } else { send(first, shown) };
-            if cell(127) == 1 && cell(6) == 0 && cell(2500102) > 0 {
+            if cell(127) == 1 { color_bytes(first, shown, selected) } else { send(first, shown) };
+            if cell(127) == 1 && cell(2500203) != 0 && cell(6) == 0 && cell(2500102) > 0 {
                 let cutoff = wrap_add(first, shown);
                 let pos = wrap_add(10485760, sat_sub(cutoff, cell(2500100)));
                 let remaining = sat_sub(cell(2500101), cutoff);
@@ -383,13 +419,15 @@ fn output(start: u64, count: u64, terminated: bool, selected: bool) -> unit need
                 write(" [... ");
                 write(more);
                 if more == 1 { write(" more match]") } else { write(" more matches]") }
-            } else { if cell(6) == 1 {
-                write(" [... 0 more matches]")
             } else {
-                write(" [... omitted end of long line]")
-            } }
+                if cell(6) == 1 {
+                    write(" [... 0 more matches]")
+                } else {
+                    write(" [... omitted end of long line]")
+                }
+            }
         } else {
-            if cell(127) == 1 && cell(6) == 0 && cell(2500102) > 0 {
+            if cell(127) == 1 && cell(2500203) != 0 && cell(6) == 0 && cell(2500102) > 0 {
                 write("[Omitted long line with ");
                 write(cell(2500102));
                 write(" matches]")
@@ -401,7 +439,7 @@ fn output(start: u64, count: u64, terminated: bool, selected: bool) -> unit need
     } else {
         if cell(127) == 1 {
             let cr = terminated && cell(13) == 1 && n > 0 && packed_get(wrap_sub(end, 1)) == 13;
-            color_bytes(first, if cr { wrap_sub(n, 1) } else { n });
+            color_bytes(first, if cr { wrap_sub(n, 1) } else { n }, selected);
             ending()
         } else {
             send(first, size);
@@ -538,7 +576,8 @@ fn hit(path: bytes, start: u64, pos: u64, length: u64, render: u64) -> unit need
     set(36, wrap_add(cell(36), 1));
     if render == 3 && cell(184) == 0 {
         color_span(wrap_add(start, pos), length)
-    } else { if render != 0 {
+    };
+    if render == 1 || render == 2 || (render == 3 && cell(184) == 1) {
         if cell(184) == 1 {
             replace_hit(path, start, pos, length, render)
         } else {
@@ -553,7 +592,7 @@ fn hit(path: bytes, start: u64, pos: u64, length: u64, render: u64) -> unit need
                 output(wrap_add(start, pos), length, false, render == 1)
             }
         }
-    } }
+    }
 }
 
 fn find_matches(path: bytes, start: u64, size: u64, terminated: bool, render: u64) -> unit needs { native, stdout } {

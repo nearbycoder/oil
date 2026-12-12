@@ -365,6 +365,34 @@ def command_cases(modern):
     for flags in ("-Unb", "-Uonb", "-UnC1", "-Unr", "-Uor"):
         template = ["<$0>"] if flags.endswith("r") else []
         yield ["--color=always", flags, *template, r"foo\nbar"], b"pre\nfoo\nbar!foo\nbar\nend"
+    # Later settings edit a single field or clear its accumulated state.
+    for spec in ("match:fg:cyan", "match:bg:blue", "line:bg:yellow", "path:fg:0x1b",
+                 "column:fg:0,1,255", "match:none", "line:none", "path:none",
+                 "Match:FG:WHITE", "match:style:nobold", "match:fg:0x1,4,0xf0"):
+        yield ["--color=always", "-Hnb", "--column", "--colors", spec, "foo"], colors
+    for specs in (("match:none", "match:style:underline", "match:bg:black"),
+                  ("match:style:italic", "match:style:underline", "match:style:nobold"),
+                  ("match:style:intense", "match:bg:yellow", "line:style:intense"),
+                  ("match:fg:120", "match:style:intense", "match:style:nointense"),
+                  ("match:fg:magenta", "match:style:noitalic", "match:none"),
+                  ("path:style:bold", "line:fg:blue", "column:fg:0x10,0x20,0xff")):
+        yield ["-pH", "--column", *(f"--colors={s}" for s in specs), "foo"], colors
+    if modern:
+        for mode in ("-n", "-o", "-vC1", "--passthru", "-r [$0]"):
+            yield ["--color=always", "--colors=highlight:bg:cyan", *mode.split(), "foo"], colors
+    for spec in ("", "bad:fg:blue", "match:red", "match:style:dim", "match:fg:purple",
+                 "match:fg:256", "column:bg:1,2", "line:fg:2,3,4,5", "match:fg:0x",
+                 "line:fg:0,1,256", "path:fg:#0000ff", "match:style:", "path:bad:red"):
+        yield ["--colors", spec, "foo"], colors
+    yield ["--color=never", "--colors=match:fg:cyan", "foo"], colors
+    yield ["--color=always", "--colors=path:bg:12", "--files", "-0", "--sort=path", "repo"], b""
+    # Cross multiple listing buffer flushes with long ANSI prefixes.
+    listing = Path("colored-listing")
+    listing.mkdir()
+    for i in range(180):
+        (listing / f"long-file-prefix-{i}.txt").touch()
+    yield ["--files", "--sort=path", "-0", "--color=always", "--colors=path:style:underline",
+           "--colors=path:fg:0x11,99,0x66", "--colors=path:bg:0,0,0", str(listing)], b""
     for pattern in ("(?R)^cat$", "(?R).+", "(?R:cat$)|dog$", "(?R)^.+$",
                     "(?R:.{2}){2}", "(?R)cat(?-R:.)cat", "(?RR)."):
         for flags in ("-nbo", "-nboU", "-c", "-r [$0]"):

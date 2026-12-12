@@ -134,24 +134,142 @@ fn separator_option(slot: u64, s: bytes, first: u64) -> unit needs { native } {
     }
 }
 
-fn encoding_name(s: bytes, skip: u64, name: bytes) -> bool {
-    wrap_add(skip, len(name)) == len(s) && fold i in range(len(name)) with same = true {
+fn option_word(s: bytes, skip: u64, end: u64, name: bytes) -> bool {
+    wrap_add(skip, len(name)) == end && fold i in range(len(name)) with same = true {
         let c = byte_or(s, wrap_add(skip, i), 0);
         let lower = if c >= 65 && c <= 90 { wrap_add(c, 32) } else { c };
         same && lower == byte_or(name, i, 0)
     }
 }
 
+fn option_name(s: bytes, skip: u64, name: bytes) -> bool {
+    option_word(s, skip, len(s), name)
+}
+
+// Each ANSI type has three cells for foreground, background and style.
+// A color is zero for unspecified, 1..8 for the standard palette,
+// 256 + index for an indexed color or 2^24 + RGB for true color.
+fn color_slot(kind: u64) -> u64 {
+    wrap_add(2500300, wrap_mul(kind, 3))
+}
+
+// A plain search need not touch the ANSI tables. Initialize before
+// the first override, or when enabling color without any overrides.
+fn color_defaults() -> unit needs { native } {
+    if cell(2500320) == 0 {
+        set(color_slot(0), 6);
+        set(color_slot(1), 3);
+        set(color_slot(3), 2);
+        set(wrap_add(color_slot(3), 2), 1);
+        set(2500320, 1)
+    }
+}
+
+fn color_delimiter(s: bytes, start: u64, sep: u64) -> u64 {
+    let end = len(s);
+    fold i in range(sat_sub(end, start)) with at = end {
+        let pos = wrap_add(start, i);
+        if at == end && byte_or(s, pos, 0) == sep { pos } else { at }
+    }
+}
+
+fn color_component(s: bytes, start: u64, end: u64) -> u64 needs { native } {
+    let hex = byte_or(s, start, 0) == 48 && byte_or(s, wrap_add(start, 1), 0) == 120;
+    let radix = if hex { 16 } else { 10 };
+    let begin = if hex { wrap_add(start, 2) } else {
+        if byte_or(s, start, 0) == 43 { wrap_add(start, 1) } else { start }
+    };
+    check(begin < end, "ogrep: missing color component at byte", start);
+    fold i in range(wrap_sub(end, begin)) with value = 0 {
+        let pos = wrap_add(begin, i);
+        let d = hex_digit(byte_or(s, pos, 0));
+        let next = wrap_add(wrap_mul(value, radix), d);
+        check(d < radix && next < 256, "ogrep: invalid color component at byte", pos);
+        next
+    }
+}
+
+fn color_value(s: bytes, first: u64) -> u64 needs { native } {
+    let end = len(s);
+    let a = color_delimiter(s, first, 44);
+    if a < end {
+        let b = color_delimiter(s, wrap_add(a, 1), 44);
+        check(b < end, "ogrep: expected three RGB components at byte", first);
+        let red = color_component(s, first, a);
+        let green = color_component(s, wrap_add(a, 1), b);
+        let blue = color_component(s, wrap_add(b, 1), end);
+        16777216 | wrap_mul(red, 65536) | wrap_mul(green, 256) | blue
+    } else {
+        if option_name(s, first, "black") { 1 } else {
+        if option_name(s, first, "red") { 2 } else {
+        if option_name(s, first, "green") { 3 } else {
+        if option_name(s, first, "yellow") { 4 } else {
+        if option_name(s, first, "blue") { 5 } else {
+        if option_name(s, first, "magenta") { 6 } else {
+        if option_name(s, first, "cyan") { 7 } else {
+        if option_name(s, first, "white") { 8 } else {
+            256 | color_component(s, first, end)
+        } } } } } } } }
+    }
+}
+
+fn color_style(s: bytes, start: u64, slot: u64) -> unit needs { native } {
+    let off = option_word(s, start, wrap_add(start, 2), "no");
+    let first = if off { wrap_add(start, 2) } else { start };
+    let bit = if option_name(s, first, "bold") { 1 } else {
+        if option_name(s, first, "italic") { 2 } else {
+            if option_name(s, first, "underline") { 4 } else {
+                if option_name(s, first, "intense") { 8 } else { 0 }
+            }
+        }
+    };
+    check(bit != 0, "ogrep: invalid color style at byte", start);
+    let old = cell(slot);
+    set(slot, if off { wrap_sub(old, old & bit) } else { old | bit })
+}
+
+fn color_option(s: bytes, start: u64) -> unit needs { native } {
+    let end = len(s);
+    let sep = color_delimiter(s, start, 58);
+    let kind = if option_word(s, start, sep, "path") { 0 } else {
+        if option_word(s, start, sep, "line") { 1 } else {
+            if option_word(s, start, sep, "column") { 2 } else {
+                if option_word(s, start, sep, "match") { 3 } else {
+                    if option_word(s, start, sep, "highlight") { 5 } else { 6 }
+                }
+            }
+        }
+    };
+    check(kind < 6 && sep < end, "ogrep: invalid color type at byte", start);
+    let base = color_slot(kind);
+    let attr = wrap_add(sep, 1);
+    let last = color_delimiter(s, attr, 58);
+    let first = wrap_add(last, 1);
+    check(color_delimiter(s, first, 58) == end, "ogrep: extra color attribute at byte", first);
+    if option_word(s, attr, last, "none") {
+        for i in range(3) { set(wrap_add(base, i), 0) }
+    } else {
+        check(first < end, "ogrep: missing color value at byte", last);
+        if option_word(s, attr, last, "style") {
+            color_style(s, first, wrap_add(base, 2))
+        } else {
+            let bg = option_word(s, attr, last, "bg");
+            check(bg || option_word(s, attr, last, "fg"), "ogrep: invalid color attribute at byte", attr);
+            set(if bg { wrap_add(base, 1) } else { base }, color_value(s, first))
+        }
+    }
+}
+
 fn encoding_option(s: bytes, skip: u64) -> unit needs { native } {
     set(222, 6);
-    if encoding_name(s, skip, "auto") { set(222, 0) };
-    if encoding_name(s, skip, "none") { set(222, 1) };
-    if encoding_name(s, skip, "utf-8") || encoding_name(s, skip, "utf8") { set(222, 2) };
-    if encoding_name(s, skip, "latin1") || encoding_name(s, skip, "windows-1252") ||
-        encoding_name(s, skip, "iso-8859-1") || encoding_name(s, skip, "ascii") ||
-        encoding_name(s, skip, "cp1252") { set(222, 3) };
-    if encoding_name(s, skip, "utf-16le") || encoding_name(s, skip, "utf-16") { set(222, 4) };
-    if encoding_name(s, skip, "utf-16be") { set(222, 5) };
+    if option_name(s, skip, "auto") { set(222, 0) };
+    if option_name(s, skip, "none") { set(222, 1) };
+    if option_name(s, skip, "utf-8") || option_name(s, skip, "utf8") { set(222, 2) };
+    if option_name(s, skip, "latin1") || option_name(s, skip, "windows-1252") ||
+        option_name(s, skip, "iso-8859-1") || option_name(s, skip, "ascii") ||
+        option_name(s, skip, "cp1252") { set(222, 3) };
+    if option_name(s, skip, "utf-16le") || option_name(s, skip, "utf-16") { set(222, 4) };
+    if option_name(s, skip, "utf-16be") { set(222, 5) };
     check(cell(222) != 6, "ogrep: unsupported encoding at byte", skip)
 }
 
@@ -172,6 +290,7 @@ fn operand(key: u64, index: u64, skip: u64) -> unit needs { native, args } {
         set(wrap_add(base, 3), if key == 269 { 10 } else { 0 });
         set(250, wrap_add(cell(250), 1))
     };
+    if key == 272 { color_defaults(); color_option(s, skip) };
     if key == 271 {
         let enabled = option_suffix(s, skip, "always") || option_suffix(s, skip, "ansi");
         check(enabled || option_suffix(s, skip, "never") || option_suffix(s, skip, "auto"),
@@ -400,6 +519,7 @@ fn options() -> unit needs { native, args } {
                             !named(word, i, "--type-add", 265) &&
                             !named(word, i, "--type-clear", 266) &&
                             !named(word, i, "--max-columns", 77) &&
+                            !named(word, i, "--colors", 272) &&
                             !named(word, i, "--color", 271) &&
                             !named(word, i, "--engine", 267) &&
                             !named(word, i, "--in", 269) &&
@@ -447,6 +567,7 @@ fn usage() -> unit needs { stdout } {
     print("  -P  enable limited extensions in the Oil matcher   -r TEXT  replace with captures");
     print("  -n  numbered   -b  byte offsets   --column   -o  only matches   --trim");
     print("  -p  pretty output   --color=always|ansi|never|auto");
+    print("  --colors TYPE:fg|bg|style:VALUE   --colors TYPE:none");
     print("  -M N  omit long lines   --max-columns-preview   --vimgrep   --heading");
     print("  -c  count lines   --count-matches   --include-zero   -q  quiet   --passthru");
     print("  -H  filename   -I  hide name   -0  NUL after name   -l  list matching file");

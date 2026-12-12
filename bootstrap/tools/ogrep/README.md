@@ -56,6 +56,7 @@ search stops immediately and overrides earlier input errors.
 | `-U`, `--multiline-dotall` | Allow spans across lines and optionally let dot consume separators |
 | `-r TEXT`, `--replace=TEXT` | Substitute matches using `$0`, `$1`, `$name`, `${name}` and `$$` |
 | `-p`, `--pretty`, `--color WHEN` | Force ANSI color with headings and numbers, or select color mode |
+| `--colors SPEC` | Customize foreground, background and text styles for one output field |
 | `--heading`, `--vimgrep` | Print one heading per visible file or one located row per match |
 | `-M N`, `--max-columns-preview` | Omit long lines or show a UTF-8 preview |
 | `--field-match-separator`, `--field-context-separator`, `--context-separator` | Change result, context or group separators, including escaped bytes like `\x00` |
@@ -124,6 +125,16 @@ plain output window to mark spans, so escapes do not affect offsets,
 trimming or preview width. Long-line omission counts can differ when
 a multiline match spans rows or replacements collapse multiple hits
 onto the same byte.
+
+Repeat `--colors` to change one attribute at a time. For example,
+`ogrep -p --colors match:fg:cyan --colors line:style:bold foo`
+prints cyan matches and bold green numbers. Use the field names `path`,
+`line`, `column` (also byte offsets), `match`, and `highlight` (the rest
+of a matching row). Use `FIELD:none` to clear a field. For `fg` or `bg`,
+supply a standard ANSI color name, a palette index, or comma-separated
+RGB components in decimal or `0x` hex. Numeric values range from 0 to
+255. Styles are `bold`, `italic`, `underline` and `intense`. Prefix a
+style with `no` to switch it off. Color settings alone do not enable ANSI.
 
 The packed scanner checks case-sensitive, unanchored literals of 1–32
 bytes. It locates candidate bytes or adjacent pairs and compares up to
