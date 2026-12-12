@@ -9,7 +9,9 @@
 // a host-visible memory export. 19..20 identify symbolic differences,
 // 21..22 enable workspace and pixel memory, 23 enables the output import.
 // 24 counts source functions, 25..26 select the private output writers.
-// Up to 258 descriptors fit before 320000, including both writers.
+// Up to 259 descriptors fit before 320000, including both writers
+// and the import type. Type keys, indices and representative descriptors
+// start at 340000, 341000 and 342000. Local runs use 343000..343127.
 
 fn add(a: u64, b: u64) -> u64 { wrap_add(a, b) }
 fn sub(a: u64, b: u64) -> u64 { wrap_sub(a, b) }

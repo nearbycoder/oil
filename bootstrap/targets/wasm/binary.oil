@@ -76,7 +76,7 @@ fn section_end(id: u64) -> unit needs { native } {
 }
 
 // The sole optional function import precedes all Oil declarations.
-// Its signature follows the user signatures in the type section.
+// It can share its type with an Oil bool -> unit procedure.
 fn emit_name(name: bytes) -> unit needs { native } {
     unsigned(len(name));
     for i in range(len(name)) { emit(byte_or(name, i, 0)) }
@@ -86,12 +86,44 @@ fn function_index(index: u64) -> u64 needs { native } {
     add(index, cell(23))
 }
 
+// Encode the Wasm result as a three-bit prefix followed by one bit
+// per parameter. The leading one preserves arity, even for all-i64
+// parameter lists. A separate, unmodified descriptor carries Oil types.
+fn type_key(d: u64) -> u64 needs { native } {
+    let result = wasm_type(get(d, 2));
+    let prefix = if result == 64 { 4 } else { if result == 126 { 5 } else { 6 } };
+    fold j in range(get(d, 3)) with key = prefix {
+        add(mul(key, 2), if wasm_type(slot_type(d, j)) == 127 { 1 } else { 0 })
+    }
+}
+
+fn intern_types() -> u64 needs { native } {
+    // Treat the optional i32 -> unit import as one final type candidate.
+    // Its function index is still zero, before every locally defined body.
+    if cell(23) != 0 {
+        let d = descriptor(cell(3));
+        put(d, 2, 64); put(d, 3, 1); put(d, 8, 127)
+    };
+    fold i in range(add(cell(3), cell(23))) with count = 0 {
+        let key = type_key(descriptor(i));
+        let index = fold j in range(count) with found = count {
+            if get(340000, j) == key { j } else { found }
+        };
+        put(341000, i, index);
+        if index == count {
+            put(340000, index, key);
+            put(342000, index, descriptor(i));
+            add(count, 1)
+        } else { count }
+    }
+}
+
 fn signatures() -> unit needs { native } {
-    // Function i uses signature i. Repeated signatures are permitted.
+    let count = intern_types();
     section_start();
-    unsigned(add(cell(3), cell(23)));
-    for i in range(cell(3)) {
-        let d = descriptor(i);
+    unsigned(count);
+    for i in range(count) {
+        let d = get(342000, i);
         emit(96);
         unsigned(get(d, 3));
         for j in range(get(d, 3)) { emit(wasm_type(slot_type(d, j))) };
@@ -102,18 +134,17 @@ fn signatures() -> unit needs { native } {
             emit(wasm_type(get(d, 2)))
         }
     };
-    if cell(23) != 0 { emit(96); emit(1); emit(127); emit(0) };
     section_end(1);
     if cell(23) != 0 {
         section_start();
         emit(1);
         emit_name("oil"); emit_name("emit_byte");
-        emit(0); unsigned(cell(3));
+        emit(0); unsigned(get(341000, cell(3)));
         section_end(2)
     };
     section_start();
     unsigned(cell(3));
-    for i in range(cell(3)) { unsigned(i) };
+    for i in range(cell(3)) { unsigned(get(341000, i)) };
     section_end(3)
 }
 
@@ -163,21 +194,33 @@ fn exports() -> unit needs { native } {
     section_end(7)
 }
 
+// Group adjacent equal Wasm types without reordering live slots.
+// Every count is at most 64, so each (count, type) takes two bytes.
+fn local_runs(d: u64) -> u64 needs { native } {
+    let params = get(d, 3);
+    fold j in range(sub(get(d, 4), params)) with runs = 0 {
+        let t = wasm_type(slot_type(d, add(params, j)));
+        let next = add(343000, mul(runs, 2));
+        if runs == 0 || cell(sub(next, 1)) != t {
+            set(next, 1);
+            put(next, 1, t);
+            add(runs, 1)
+        } else {
+            inc(sub(next, 2));
+            runs
+        }
+    }
+}
+
 fn bodies() -> unit needs { native } {
     section_start();
     unsigned(cell(3));
     for i in range(cell(3)) {
         let d = descriptor(i);
-        let params = get(d, 3);
-        let locals = sub(get(d, 4), params);
-        // At most 64 locals, so the vector length takes one byte. Each
-        // additional slot is declared as a one-element run of its own type.
-        unsigned(add(get(d, 6), add(1, mul(locals, 2))));
-        unsigned(locals);
-        for j in range(locals) {
-            emit(1);
-            emit(wasm_type(slot_type(d, add(params, j))))
-        };
+        let runs = local_runs(d);
+        unsigned(add(get(d, 6), add(1, mul(runs, 2))));
+        unsigned(runs);
+        copy(343000, mul(runs, 2));
         copy(get(d, 5), get(d, 6))
     };
     section_end(10)

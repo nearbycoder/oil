@@ -1,3 +1,4 @@
+import { encodingTests } from "./verify-encoding.mjs";
 import { stdoutTests } from "./verify-stdout.mjs";
 import { pageTests } from "./verify-page.mjs";
 import { dripTests } from "./verify-drip.mjs";
@@ -63,6 +64,7 @@ function reject(source, message) {
   rejected++;
 }
 
+encodingTests(compile);
 stdoutTests(compile, reject, join(tmp, "stdout"));
 pageTests(tmp, run);
 bytesTests(compile, reject);

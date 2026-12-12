@@ -4,7 +4,8 @@ Build a standalone WebAssembly module with the Linux Oil seed. The generator
 uses [Oil for parsing and checks](compile.oil) and [Oil for binary encoding](binary.oil).
 It runs independently of the original toolchain. The module has no start
 function or WASI dependency. Only programs with output calls have an import.
-Linear memory is allocated only when needed.
+Linear memory is allocated only when needed. Functions share identical Wasm
+signatures and adjacent locals share type declarations after Oil checks finish.
 
 From this directory on Linux x64, run the following in a fresh output directory.
 On Linux ARM64, use the `oil-linux-arm64` seed.
