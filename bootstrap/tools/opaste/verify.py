@@ -40,6 +40,15 @@ for args in (["-s", "-d,"], ["-sd", ":."], ["-sssd|"], ["--serial", "--delimiter
     compare(args, b"a\n\nb\nc\nd\ne\nf\n")
 for delim in ("", ",", "ab", "!?|", "\n", "123456"):
     compare(["-", "-", "--delimiters=" + delim, "-", "-"], b"a\nb\nc\nd\ne\nf\ng")
+for delim in (r"\0", r"\0,\0:", r"\b\f\n\r\t\v", r"\\", r"\\0", r"\a\e\1\x41",
+              r"\t\0\\", "\\", "bad\\", "\\\\\\"):
+    compare(["-sd" + delim], b"one\n\nthree\n" * 6)
+    compare(["--delimiters", delim, "-", "-", "-", "-"], b"\n\0\nlast")
+compare(["-d\\", "-sd,"], b"x\ny\n")
+compare(["-sd", r"\0," * 2730 + "xy"], b"v\n" * 5_466)
+too_long = subprocess.run([*command, "-sd", "," * 8193], input=b"a\nb", capture_output=True,
+                          timeout=10)
+assert too_long.returncode == 1 and not too_long.stdout and b"8192" in too_long.stderr
 
 with TemporaryDirectory() as tmp:
     root = Path(tmp)

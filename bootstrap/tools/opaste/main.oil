@@ -4,6 +4,7 @@
 // Slots 8..10 hold serial mode, final status and the serial field flag.
 // Slots 11..16 hold the next argument, grouped option cursor, delimiter
 // argument + 1, argument prefix length, list length and delimiter index.
+// Slot 17 tracks a pending backslash in the delimiter list.
 // Starting at cell 64, each of 4096 operands has three slots for
 // argument index + 1 (0 for stdin), packed cursor and exclusive end.
 // Packed bytes [131072,139264) hold the delimiter list.
@@ -20,17 +21,35 @@ fn op_stop(message: bytes) -> unit needs { native, stderr } {
 
 fn op_column(i: u64) -> u64 { wrap_add(64, wrap_mul(i, 3)) }
 
+// GNU paste uses \0 for a gap with no output. The six control escapes
+// from backspace through carriage return are consecutive in ASCII.
+// Unknown escapes quote a single byte (including backslash itself).
+fn op_escape(c: u64) -> u64 {
+    if c == 48 { 0 } else {
+        fold i in range(6) with value = c {
+            if c == byte_or("btnvfr", i, 0) { 8 + i } else { value }
+        }
+    }
+}
+
 fn op_list(text: bytes, first: u64) -> unit needs { native, stderr } {
     let size = wrap_sub(len(text), first);
     if size > 8192 { op_stop("opaste: delimiter list exceeds 8192 bytes\n") };
+    for i in range(size) {
+        let c = byte_or(text, wrap_add(first, i), 0);
+        if cell(17) == 0 && c == 92 {
+            op_set(17, 1)
+        } else {
+            let value = if cell(17) == 1 { op_escape(c) } else { c };
+            let saved = packed_set(wrap_add(131072, cell(15)), value);
+            op_set(15, wrap_add(cell(15), 1));
+            op_set(17, 0)
+        }
+    };
+    if cell(17) == 1 { op_stop("opaste: delimiter list ends with unescaped backslash\n") };
     if size == 0 {
         let empty = packed_set(131072, 0);
         op_set(15, 1)
-    } else {
-        for i in range(size) {
-            let saved = packed_set(wrap_add(131072, i), byte_or(text, wrap_add(first, i), 0));
-        };
-        op_set(15, size)
     }
 }
 
@@ -71,7 +90,7 @@ fn op_option(s: bytes) -> unit needs { args, native, stderr, stdout } {
         print("Usage: opaste [-s] [-d LIST] [--] [FILE ...]");
         print("Paste corresponding lines in columns. Use - for stdin.");
         print("  -s, --serial           paste each input into a single row");
-        print("  -d, --delimiters=LIST  cycle through LIST instead of tabs");
+        print("  -d, --delimiters=LIST  cycle through LIST (\\0 skips a separator)");
         process_exit(0)
     };
     if equal(s, "--serial") {

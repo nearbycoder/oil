@@ -31,7 +31,17 @@ Use `-d LIST`, `-dLIST` or `--delimiters=LIST` to replace TAB. Each gap
 consumes one byte of the list, even between empty fields. The list wraps
 at its end and starts over for each output row. An empty list joins
 fields without a separator. The last list wins. Group short flags as
-in `-sd,:`. The list may contain up to 8,192 literal bytes.
+in `-sd,:`. The list may contain up to 8,192 bytes before escape expansion.
+
+In the list, `\0` skips the current separator and still advances the
+cycle. Use `\b`, `\t`, `\n`, `\v`, `\f` and `\r` for ASCII control bytes.
+A backslash quotes any other following byte, so `\\` is one backslash.
+A lone trailing backslash is invalid. For example, the following prints
+`ab,cd` on one line.
+
+```sh
+printf 'a\nb\nc\nd\n' | ./opaste -sd '\0,'
+```
 
 Supply at most 4,096 operands. Named inputs are intended for regular files
 and share 4,000,000 bytes of storage. In serial mode that limit applies
