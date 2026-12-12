@@ -76,7 +76,7 @@ def program():
             check(f"do_{op}({a},{b})", oracle(a, b))
     # Single-token right operands use immediates or direct frame accesses.
     # Exercise high bits and long displacements in both instruction sets.
-    for i, n in enumerate(sorted({0, 3, 4095, 4096, 0x87654321abfedcba, MASK} |
+    for i, n in enumerate(sorted({0, 3, 5, 9, 4095, 4096, 0x87654321abfedcba, MASK} |
                                  {2**bit + delta for bit in (1, 7, 16, 31, 32, 48, 63)
                                   for delta in (-1, 0, 1)})):
         x = rng.getrandbits(64)
@@ -102,6 +102,10 @@ def program():
         expected.extend(f"{n}\n" for n in ((a*b)&MASK, (a-b)&MASK, a|b, a&b, a^b))
     check("wrap_mul(put_cell(5,8),if true{let v=put_cell(5,7);2}else{2})", 16)
     check("cell(5)", 7)
+    functions.append("fn nearby(a:u64)->u64 needs{native}{let x=a;let y:u64=x;"
+                     "let old=put_cell(11,0);let n=y;"
+                     "while n>cell(11){let saved=put_cell(11,wrap_add(cell(11),1));};cell(11)}")
+    check("nearby(12)", 12)
     # Every power, adjacent nonpowers and all register-width boundaries.
     for shift in range(64):
         divisor = 1 << shift

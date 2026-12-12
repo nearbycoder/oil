@@ -1645,46 +1645,53 @@ fn combine_slot(op: u64, slot: u64) -> unit needs { native, args, stdout } {
 }
 
 fn combine_literal(op: u64, n: u64) -> unit needs { native, args, stdout } {
-    if op == 42 && n != 0 && (n & sub(n, 1)) == 0 {
-        let k = bit_index(n);
-        if k != 0 {
-            if arm() {
-                // LSL is UBFM with immr=64-k and imms=63-k.
-                word(3544186880 | mul(sub(64, k), 65536) | mul(sub(63, k), 1024))
-            } else {
-                code("48c1e0");
-                emit(k)
-            }
-        }
+    // One scaled address on x64 or shifted ADD on AArch64.
+    if op == 42 && (n == 3 || n == 5 || n == 9) {
+        if n == 3 { ins("488d0440", "0004008b") };
+        if n == 5 { ins("488d0480", "0008008b") };
+        if n == 9 { ins("488d04c0", "000c008b") }
     } else {
-        if arm() {
-            if (op == 43 || op == 45) && n < 4096 {
-                word((if op == 43 { 2432696320 } else { 3506438144 }) | mul(n, 1024))
-            } else {
-                if op == 38 && n != 0 && n != 18446744073709551615 && (n & add(n, 1)) == 0 {
-                    word(3544186880 | mul(sub(bit_index(add(n, 1)), 1), 1024))
+        if op == 42 && n != 0 && (n & sub(n, 1)) == 0 {
+            let k = bit_index(n);
+            if k != 0 {
+                if arm() {
+                    // LSL is UBFM with immr=64-k and imms=63-k.
+                    word(3544186880 | mul(sub(64, k), 65536) | mul(sub(63, k), 1024))
                 } else {
-                    arm_immediate(n, 1);
-                    combine_reg(op)
+                    code("48c1e0");
+                    emit(k)
                 }
             }
         } else {
-            if op == 38 && n < 4294967296 {
-                // AND eax, imm32 clears the high half of rax.
-                emit(37);
-                word(n)
+            if arm() {
+                if (op == 43 || op == 45) && n < 4096 {
+                    word((if op == 43 { 2432696320 } else { 3506438144 }) | mul(n, 1024))
+                } else {
+                    if op == 38 && n != 0 && n != 18446744073709551615 && (n & add(n, 1)) == 0 {
+                        word(3544186880 | mul(sub(bit_index(add(n, 1)), 1), 1024))
+                    } else {
+                        arm_immediate(n, 1);
+                        combine_reg(op)
+                    }
+                }
             } else {
-                if n < 2147483648 {
-                    if op == 43 { code("4805") };
-                    if op == 45 { code("482d") };
-                    if op == 42 { code("4869c0") };
-                    if op == 124 { code("480d") };
-                    if op == 94 { code("4835") };
+                if op == 38 && n < 4294967296 {
+                    // AND eax, imm32 clears the high half of rax.
+                    emit(37);
                     word(n)
                 } else {
-                    code("48b9");
-                    quad(n);
-                    combine_reg(op)
+                    if n < 2147483648 {
+                        if op == 43 { code("4805") };
+                        if op == 45 { code("482d") };
+                        if op == 42 { code("4869c0") };
+                        if op == 124 { code("480d") };
+                        if op == 94 { code("4835") };
+                        word(n)
+                    } else {
+                        code("48b9");
+                        quad(n);
+                        combine_reg(op)
+                    }
                 }
             }
         }
@@ -2038,7 +2045,10 @@ fn simple(t: u64) -> unit needs { native, args, stdout } {
                         // Cache the verified slot for a one-token right operand.
                         set(48, t);
                         set(49, getn(v, 2));
-                        local(cell(49), false);
+                        // A direct read immediately following its own binding
+                        // still has the value in rax/x0. Match the token too,
+                        // as loop condition entry can share the same PC.
+                        if t != cell(56) || cell(49) != cell(57) { local(cell(49), false) };
                         result_type(getn(v, 1));
                         set(17, getn(v, 3));
                         set(18, getn(v, 4))
@@ -2206,6 +2216,7 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
             finish(4)
         } else {
             if eat("let") {
+                let adjacent = sub(cursor(), 1) == cell(56);
                 save(2, ident());
                 save(3, if eat(":") {
                     typename()
@@ -2213,6 +2224,7 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
                     0
                 });
                 need("=");
+                if adjacent { set(56, cursor()) };
                 state(11)
             } else {
                 state(12)
@@ -2228,6 +2240,8 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
             put(variable(slot), 4, cell(18));
             local(slot, true);
             need(";");
+            set(56, cursor());
+            set(57, slot);
             state(10)
         } else {
             if eat(";") {
