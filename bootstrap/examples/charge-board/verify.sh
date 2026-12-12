@@ -9,7 +9,7 @@ case $(uname -sm) in
     *) echo 'Need Linux x64 or ARM64' >&2; exit 2 ;;
 esac
 if (( $# > 1 )); then echo "usage: $0 [COMPILER_DIR]" >&2; exit 2; fi
-compilers=${1:-}
+compilers=${1:-$boot/seeds}
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 strict=(--must-use --strict-borrows)
@@ -38,10 +38,6 @@ verify() {
 
 verify "$host" lowered ''
 if [[ -n $emulator ]]; then verify "$guest" lowered "$emulator"; fi
-if [[ -n $compilers ]]; then
-    verify "$host" native ''
-    if [[ -n $emulator ]]; then verify "$guest" native "$emulator"; fi
-else
-    echo 'Pass a compiler directory to also verify native option arrays.'
-fi
+verify "$host" native ''
+if [[ -n $emulator ]]; then verify "$guest" native "$emulator"; fi
 if [[ -z $emulator ]]; then echo "Built $guest, skipped execution (no emulator configured)"; fi

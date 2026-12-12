@@ -7,8 +7,7 @@ the reminder.
 
 ## Run on Linux
 
-From the repository root in Bash, lower the program with
-[oarray](../../tools/oarray/) and build it with the host seed.
+From the repository root in Bash, build the original program with the host seed.
 
 ```bash
 set -euo pipefail
@@ -22,10 +21,8 @@ app=bootstrap/examples/charge-board
 seed=bootstrap/seeds/oil-$target
 inputs=(bootstrap/lib/{ascii,parse_u64}.oil "$app/main.oil")
 strict=(--must-use --strict-borrows)
-bootstrap/tools/oarray/build.sh "$tmp/oarray"
-cat "${inputs[@]}" | "$tmp/oarray" > "$tmp/lowered.oil"
-"$seed" check "${strict[@]}" "$tmp/lowered.oil"
-"$seed" build "${strict[@]}" "$tmp/lowered.oil" -o "$tmp/charge-board" --target "$target"
+"$seed" check "${strict[@]}" "${inputs[@]}"
+"$seed" build "${strict[@]}" "${inputs[@]}" -o "$tmp/charge-board" --target "$target"
 commands=(0 get  0 0  1 65  2 100  1 101  1 get  3 50  0 clear  2 get)
 "$tmp/charge-board" "${commands[@]}"
 ```
@@ -55,23 +52,17 @@ with exit status 0. Missing or incomplete pairs print usage on stderr and
 exit 2 before any commands run. Malformed numbers and overflow also exit 2,
 preserving output from earlier pairs.
 
-## Run with native option arrays
+## Compare with the lowered program
 
-This step needs a [Linux compiler](../../oil.oil) with support for
-`[option<u64>; 3]`. Continue in the same shell to build temporary drivers
-and run the original sources directly. If you already have staged drivers,
-set `compilers` to their directory and start at `oil=...`.
+In the same shell, use [oarray](../../tools/oarray/) to turn the array
+into a record. Expect the same output.
 
 ```bash
-compilers=$tmp
-"$seed" check "${strict[@]}" bootstrap/oil.oil
-for cpu in linux-x64 linux-arm64; do
-    "$seed" build "${strict[@]}" bootstrap/oil.oil -o "$compilers/oil-$cpu" --target "$cpu"
-done
-oil=$compilers/oil-$target
-"$oil" check "${strict[@]}" "${inputs[@]}"
-"$oil" build "${strict[@]}" "${inputs[@]}" -o "$tmp/native" --target "$target"
-"$tmp/native" "${commands[@]}"
+bootstrap/tools/oarray/build.sh "$tmp/oarray"
+cat "${inputs[@]}" | "$tmp/oarray" > "$tmp/lowered.oil"
+"$seed" check "${strict[@]}" "$tmp/lowered.oil"
+"$seed" build "${strict[@]}" "$tmp/lowered.oil" -o "$tmp/lowered" --target "$target"
+"$tmp/lowered" "${commands[@]}"
 ```
 
 ## Verify
@@ -82,8 +73,7 @@ Without an emulator both targets build and only the host runs.
 
 ```bash
 export QEMU_AARCH64=/usr/bin/qemu-aarch64
-"$app/verify.sh"                # Lowered program
-"$app/verify.sh" "$compilers"   # Also compile the original source directly
+"$app/verify.sh"   # Native and lowered programs
 ```
 
 The [tests](oracle.py) compare stdout, stderr and exit status against the

@@ -725,9 +725,9 @@ built from `bootstrap/oil.oil`. The [array checks](tests/native_arrays.py)
 compare snapshot queries, recompile a cross-file constant rename and
 check references in a lowered frame. The [option array checks](tests/option_arrays.py)
 run the slot example through [oarray](../oarray/) before and after a
-cross-file rename and a compact binding edit. To also execute the readings
-and slot examples directly, pass a directory of native compilers supporting
-arrays of options as the first argument to `verify.sh`. Name them `oil-linux-x64` and
+cross-file rename and a compact binding edit. The readings and slot examples also run
+directly with the checked-in seeds. To use different native compilers,
+pass their directory as the first argument to `verify.sh`. Name them `oil-linux-x64` and
 `oil-linux-arm64` for the targets being run. The suite checks and builds
 the original, a scoped rename and a version with compact bindings. All
 three images must match byte for byte on each target for each example.
