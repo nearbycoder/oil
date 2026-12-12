@@ -1200,14 +1200,14 @@ textarea::selection {
   font-weight: 560;
   margin-bottom: 12px;
 }
-#scaling .heading {
+.build-study .heading {
   flex-wrap: wrap;
   gap: 14px;
 }
-#scaling .runs {
+.build-study .runs {
   max-width: 100%;
 }
-#scaling .runs button {
+.build-study .runs button {
   white-space: normal;
 }
 .build-study .heading h3 {

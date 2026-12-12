@@ -325,6 +325,12 @@ function switchRun(ids, select) {
 }
 const buildViews = ["build-revisions", "build-callers", "build-order"];
 const buildSamples = ["build-samples", "callers-samples", "order-samples"];
+const applications = ["projects", "busy", "early"];
+switchRun(applications, (selected) => {
+  applications.forEach((id, index) => {
+    $(id + "-view").hidden = index !== selected;
+  });
+});
 switchRun(buildViews, (selected) => {
   buildViews.forEach((id, index) => {
     $(id + "-view").hidden = index !== selected;

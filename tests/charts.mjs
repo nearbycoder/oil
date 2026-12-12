@@ -27,7 +27,7 @@ for (const m of metrics.keys()) {
     m === 3 ? 0 : 3 * tasks * environment.runs,
   );
 }
-import { compatibility, highlights, compiler, selfhost, compilerScaling } from "../site/charts.mjs";
+import { compatibility, highlights, compiler, selfhost, compilerScaling, applicationBuilds } from "../site/charts.mjs";
 const builds = read("bench/results/selfhost.json");
 const bars = selfhost(builds);
 assert.equal(bars.split('class="bar oil"').length - 1, 4);
@@ -42,6 +42,22 @@ for (const row of builds.results) {
 }
 assert.throws(() => selfhost({ results: [{ ...builds.results[0], after: { median_ms: 0 } }] }));
 const scaling = read("bench/language/results.json");
+for (const file of ["results", "busy"]) {
+  const applications = read("bench/compile-apps/" + file + ".json");
+  const plot = applicationBuilds(applications, scaling);
+  for (const role of ["oil", "earlier"])
+    assert.equal(plot.split('class="bar ' + role + '"').length - 1, 6);
+  assert.match(plot, /Crude gallery · ARM64/);
+  assert.match(plot, /ojq · x64/);
+  assert.doesNotMatch(plot, /NaN|undefined|Infinity/);
+  const corrupt = structuredClone(applications);
+  corrupt.results["gallery/linux-x64"].median_ms.after++;
+  assert.throws(() => applicationBuilds(corrupt, scaling), /Inconsistent compiler samples/);
+  delete corrupt.results["gallery/linux-x64"];
+  assert.throws(() => applicationBuilds(corrupt, scaling), /Incomplete application/);
+  applications.compilers.after.sha256 = "different";
+  assert.throws(() => applicationBuilds(applications, scaling), /same compiler/);
+}
 const jobs = compilerScaling(scaling);
 for (const role of ["oil", "earlier"])
   assert.equal(jobs.split('class="bar ' + role + '"').length - 1, 8);
@@ -246,11 +262,13 @@ for (const m of metrics.keys()) {
 }
 
 import { suites, requestedStudy } from "../site/studies.mjs";
-assert.equal(suites.length, 58);
+assert.equal(suites.length, 61);
 assert.equal(suites[0].id, "pure");
 for (const key of ["label", "id", "file"])
   assert.equal(new Set(suites.map((s) => s[key])).size, suites.length);
-assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 28);
+assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 31);
+assert.equal(suites[requestedStudy("?suite=pure-run-1")].file, "./freestanding-values-1.json");
+assert.equal(suites[requestedStudy("?suite=pure-generics-2")].file, "./freestanding-generics-2.json");
 const latestPipes = read("bench/results/streams.json");
 const latestPure = read("bench/results/freestanding.json");
 const oilImages = new Map();

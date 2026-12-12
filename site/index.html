@@ -443,23 +443,59 @@
           </div>
         </section>
         <section id="selfhost" class="build-study" aria-labelledby="selfhost-title">
-          <h3 id="selfhost-title">Oil compiling Oil</h3>
-          <p>
-            We changed how Oil writes machine code. Two versions of the
-            self-hosted compiler ran the same four builds on Linux x64.
-            Every pair of executables matched byte for byte.
-          </p>
-          <div class="panel"><!-- self-hosted compiler --></div>
-          <p class="fine">
-            Each bar shows the median of 31 complete builds before and after
-            the change. Each row has its own scale. The ARM64 build ran on x64.
-          </p>
-          <div class="jump">
-            <a class="link" href="https://github.com/nearbycoder/oil/blob/main/bench/selfhost.md"
-              >Reproduce the builds <svg><use href="#out" /></svg></a>
-            <a class="link" href="./selfhost.json" download
-              >Build samples <svg><use href="#download" /></svg></a>
+          <div class="heading">
+            <h3 id="selfhost-title">Oil compiling Oil</h3>
+            <div class="runs" role="group" aria-label="Self-hosted builds">
+              <button id="projects" aria-controls="projects-view" aria-pressed="true">Applications</button>
+              <button id="busy" aria-controls="busy-view" aria-pressed="false">Busy host</button>
+              <button id="early" aria-controls="early-view" aria-pressed="false">Early builds</button>
+            </div>
           </div>
+          <div id="projects-view">
+            <p>
+              Oil rebuilt itself, the ojq command and Crude’s 77-scene gallery.
+              The new compiler finished sooner in all 186 pairs on this repeat
+              run. The two compilers produced identical files in every pair.
+            </p>
+            <div class="panel"><!-- application builds --></div>
+            <div class="jump">
+              <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/compile-apps"
+                >Reproduce the builds <svg><use href="#out" /></svg></a>
+              <a class="link" href="./applications.json" download
+                >Build samples <svg><use href="#download" /></svg></a>
+            </div>
+          </div>
+          <div id="busy-view" hidden>
+            <p>
+              The first run overlapped heavy activity on the same machine.
+              The new compiler took longer in 7 of 186 pairs. These samples
+              are separate from the repeat run.
+            </p>
+            <div class="panel"><!-- busy builds --></div>
+            <div class="jump">
+              <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/compile-apps"
+                >Reproduce the builds <svg><use href="#out" /></svg></a>
+              <a class="link" href="./applications-busy.json" download
+                >Build samples <svg><use href="#download" /></svg></a>
+            </div>
+          </div>
+          <div id="early-view" hidden>
+            <p>
+              An earlier study measured how changes to the machine code
+              emitter affected four builds. Each pair produced identical files.
+            </p>
+            <div class="panel"><!-- self-hosted compiler --></div>
+            <div class="jump">
+              <a class="link" href="https://github.com/nearbycoder/oil/blob/main/bench/selfhost.md"
+                >Reproduce the builds <svg><use href="#out" /></svg></a>
+              <a class="link" href="./selfhost.json" download
+                >Build samples <svg><use href="#download" /></svg></a>
+            </div>
+          </div>
+          <p class="fine">
+            Each bar shows the median of 31 complete builds on Linux x64.
+            ARM64 labels identify the output architecture. Each row has its own scale.
+          </p>
         </section>
       </section>
       <section id="start" class="wrap block">
@@ -468,7 +504,8 @@
             <h2>Get started</h2>
             <p>
               Build Oil from its own source and verify that it reproduces
-              itself. The Linux seeds need no other compiler or libraries.
+              itself. The Linux and Apple silicon seeds need no other
+              compiler or libraries.
             </p>
             <img
               class="droplet"
@@ -512,12 +549,14 @@ cmp ./oil ./second
                 href="https://github.com/nearbycoder/oil/tree/main/bootstrap"
                 >seed provenance</a
               >
-              before running a binary. The self-hosted subset supports deferred
-              effects and the
+              before running a binary. The self-hosted compiler supports
+              <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap/tests/generics"
+                >generic functions</a>, typed results and the
               <a class="link" href="https://github.com/nearbycoder/crude"
-                >Crude UI framework</a
-              >. Use the Rust and Clang reference toolchain for WebAssembly, the
-              playground and general CLI programs.
+                >Crude UI framework</a>. Oil’s
+              <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap/targets/wasm"
+                >WebAssembly generator</a> supports scalar records. The playground
+              uses the separate reference compiler.
             </p>
           </div>
         </div>
