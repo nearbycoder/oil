@@ -1,0 +1,132 @@
+// Binary quoted-printable. Encode CR and LF as data and quote all spaces
+// and tabs so a line break can never expose trailing whitespace.
+fn codec_qp_literal(c: u64) -> bool {
+    c >= 33 && c <= 126 && c != 61
+}
+
+// Pack the output count above the current seven-bit physical column.
+// Reserve column 76 for '=' and never split a three-byte escape.
+fn codec_qp_encode_pass(src: u64, n: u64, dst: u64, write: bool) -> result needs { native } {
+    let final = fold i in range(n) with state = 0 {
+        let c = packed_get(wrap_add(src, i));
+        let width = if codec_qp_literal(c) { 1 } else { 3 };
+        let column = state & 127;
+        let split = column + width > 75;
+        let count = wrap_add(state / 128, if split { 3 } else { 0 });
+        if write {
+            let out = wrap_add(dst, count);
+            if split {
+                let marker = packed_set(wrap_sub(out, 3), 61);
+                let cr = packed_set(wrap_sub(out, 2), 13);
+                let lf = packed_set(wrap_sub(out, 1), 10);
+            };
+            if width == 1 {
+                let placed = packed_set(out, c);
+            } else {
+                let marker = packed_set(out, 61);
+                codec_hex_put(wrap_add(out, 1), c, true)
+            }
+        };
+        let next = if split { width } else { column + width };
+        wrap_mul(wrap_add(count, width), 128) | next
+    };
+    ok(final / 128)
+}
+
+fn codec_qp_encoded_size(src: u64, n: u64) -> result needs { native } {
+    if !codec_span(src, n) { err(1) } else { codec_qp_encode_pass(src, n, 0, false) }
+}
+
+fn codec_qp_encode(src: u64, n: u64, dst: u64, cap: u64) -> result needs { native } {
+    let status = codec_buffers(src, n, dst, cap);
+    if status != 0 { err(status & 7) } else {
+        match codec_qp_encoded_size(src, n) {
+            ok(size) { if cap < size { err(2) } else { codec_qp_encode_pass(src, n, dst, true) } }
+            err(code) { err(code) }
+        }
+    }
+}
+
+// Each '=' introduces exactly two following bytes. Both are safe to
+// scan again as ordinary input. A soft break removes all three bytes,
+// while a hex pair removes two. Each byte of output counts as 128.
+fn codec_qp_escape(pos: u64, left: u64, state: u64) -> result needs { native } {
+    if left < 3 { err(7) } else {
+        let next = wrap_add(pos, 1);
+        if packed_get(next) == 13 && packed_get(wrap_add(next, 1)) == 10 {
+            ok(wrap_sub(wrap_add(state, 1), 384) & 8589934591)
+        } else {
+            if codec_hex_pair(next) > 255 { err(4) }
+            else { ok(wrap_sub(wrap_add(state, 1), 256) & 8589934591) }
+        }
+    }
+}
+
+// The low seven bits hold the column. Reserve column 77 for a pending
+// CR, so only complete CRLF pairs can end a physical line.
+fn codec_qp_check(pos: u64, left: u64, state: u64) -> result needs { native } {
+    let c = packed_get(pos);
+    let column = state & 127;
+    if column == 77 {
+        if c == 10 { ok(wrap_sub(state, 77) & 8589934591) } else { err(4) }
+    } else {
+        if c == 13 {
+            if left < 2 { err(7) } else { ok(wrap_add(wrap_sub(state, column), 77) & 8589934591) }
+        } else {
+            if column >= 76 { err(4) } else {
+                if c == 61 { codec_qp_escape(pos, left, state) } else {
+                    let space = c == 32 || c == 9;
+                    let trailing = space && (left == 1 || packed_get(wrap_add(pos, 1)) == 13);
+                    if trailing || (!space && !codec_qp_literal(c)) { err(4) }
+                    else { ok(wrap_add(state, 1) & 8589934591) }
+                }
+            }
+        }
+    }
+}
+
+fn codec_qp_decoded_size(src: u64, n: u64) -> result needs { native } {
+    if !codec_span(src, n) { err(1) } else {
+        let checked = fold i in range(n) with state = ok(wrap_mul(n, 128) & 8589934591) {
+            match state {
+                ok(info) { codec_qp_check(wrap_add(src, i), wrap_sub(n, i), info) }
+                err(code) { state }
+            }
+        };
+        match checked {
+            ok(info) { ok(info / 128) }
+            err(code) { checked }
+        }
+    }
+}
+
+fn codec_qp_decode(src: u64, n: u64, dst: u64, cap: u64) -> result needs { native } {
+    let status = codec_buffers(src, n, dst, cap);
+    if status != 0 { err(status & 7) } else {
+        match codec_qp_decoded_size(src, n) {
+            ok(size) {
+                if cap < size { err(2) } else {
+                    // Two low bits count bytes still covered by the last '='.
+                    let done = fold i in range(n) with state = wrap_mul(dst, 4) {
+                        if (state & 3) != 0 { wrap_sub(state, 1) } else {
+                            let pos = wrap_add(src, i);
+                            let c = packed_get(pos);
+                            if c == 61 {
+                                let next = wrap_add(pos, 1);
+                                if packed_get(next) == 13 { wrap_add(state, 2) } else {
+                                    let byte = packed_set(state / 4, codec_hex_pair(next));
+                                    wrap_add(state, 6)
+                                }
+                            } else {
+                                let placed = packed_set(state / 4, c);
+                                wrap_add(state, 4)
+                            }
+                        }
+                    };
+                    ok(size)
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}

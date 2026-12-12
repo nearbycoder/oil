@@ -373,3 +373,37 @@ def base85_vectors(v):
         v.case(decode, b"00000" + invalid, 6)
     for text in (b"0", b"000000"):
         v.case(decode, text, 7)
+
+
+def qp_vectors(v):
+    import quopri
+    encode = "codec_qp_encode(s,n,d,c)"
+    decode = "codec_qp_decode(s,n,d,c)"
+    for raw in [*samples(), *(b"A" * n + b"=\r\n" for n in range(70, 80)),
+                b"x" * 152, b"\0" * 150, b" \t= \r\n_\xff"]:
+        # Form independent binary escapes, then split at whole tokens.
+        lines = [bytearray()]
+        for x in raw:
+            token = bytes([x]) if 33 <= x <= 126 and x != 61 else f"={x:02X}".encode()
+            if len(lines[-1]) + len(token) > 75:
+                lines.append(bytearray())
+            lines[-1].extend(token)
+        text = b"=\r\n".join(lines)
+        assert quopri.decodestring(text) == raw
+        v.valid(encode, raw, text)
+        v.valid(decode, text, raw)
+    for raw in [b"From me \t", b"\r\nabc\r\ndef\r\n", b"x" * 76, b"abc\0\x80" * 100]:
+        text = quopri.encodestring(raw, quotetabs=True).replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+        v.valid(decode, text, raw)
+    for text in [b"=\r\n", b"=\r\n=\r\n", b"=3d=20=09=0d=0A", b"a \t_b\r\n",
+                 b"A" * 76 + b"\r\n", b"a" * 75 + b"=\r\nb", b"B" * 73 + b"=FF"]:
+        v.valid(decode, text, quopri.decodestring(text))
+    for text in (b"=", b"=\r", b"text=F", b"\r", b"abc\r"):
+        v.case(decode, text, 7)
+    for text in (b" \r\n", b"\n", b"\r\n\n", b"\rX", b"=\nX", b"=\rQ", b"=f=", b"=Q3",
+                 b"  ", b"ok\t", b"\t\r\n", b"\r\na\nb", b"X" * 77, b"B" * 74 + b"=FF",
+                 b"a" * 76 + b"=\r\n", b"=20=\r\n=GG"):
+        v.case(decode, text, 4)
+    for i in range(256):
+        if i not in (9, 13) and not 32 <= i <= 126:
+            v.case(decode, b"ok" + bytes([i]) + b".", 4)

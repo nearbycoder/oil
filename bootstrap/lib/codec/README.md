@@ -112,6 +112,24 @@ and handle character encoding separately. Plan with
 `codec_percent_encoded_size(src, n, form)` and
 `codec_percent_decoded_size(src, n)`.
 
+## MIME quoted-printable
+
+Combine [hex.oil](hex.oil) and [quoted-printable.oil](quoted-printable.oil)
+after the common declarations. `codec_qp_encode(src, n, dst, cap)` treats
+input as binary. It quotes controls, spaces, tabs, `=`, all high bytes
+and even CR and LF using uppercase hex. Physical lines carry up to 75
+payload characters and an optional `=` before a soft CRLF break. The
+encoder adds no final line break. Use `codec_qp_encoded_size(src, n)`
+to plan exact storage, including any breaks.
+
+`codec_qp_decode(src, n, dst, cap)` removes soft breaks, preserves hard
+CRLF pairs and accepts either hex case. It also accepts internal spaces
+and tabs. It rejects literal trailing whitespace, bare line endings,
+raw non-ASCII bytes, malformed escapes and lines over 76 characters.
+`codec_qp_decoded_size(src, n)` validates before returning a length.
+These operations handle MIME bodies. Header encoded words and charset
+conversion require separate handling.
+
 ## Unsigned varints
 
 [varint.oil](varint.oil) uses canonical unsigned LEB128. The pure
