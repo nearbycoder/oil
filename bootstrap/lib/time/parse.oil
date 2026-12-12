@@ -95,18 +95,20 @@ fn time_wall_clock(text: bytes) -> result {
     }
 }
 
-fn time_nanos_before(text: bytes, zone_start: u64) -> result {
-    if zone_start == 19 {
+// The optional fraction begins just after the seconds in either layout.
+fn time_nanos_between(text: bytes, point: u64, zone_start: u64) -> result {
+    let start = wrap_add(point, 1);
+    if zone_start == point {
         ok(0)
     } else {
-        if zone_start <= 20 || byte_or(text, 19, 0) != 46 {
+        if zone_start <= start || byte_or(text, point, 0) != 46 {
             err(5)
         } else {
-            let width = wrap_sub(zone_start, 20);
+            let width = wrap_sub(zone_start, start);
             if width > 9 {
                 err(6)
             } else {
-                let digits = time_digits(text, 20, width);
+                let digits = time_digits(text, start, width);
                 if digits >= 1000000000 {
                     err(5)
                 } else {
@@ -131,7 +133,7 @@ fn time_suffix(text: bytes) -> result {
         let start = wrap_sub(size, width);
         match time_zone_at(text, start, width) {
             ok(zone) {
-                match time_nanos_before(text, start) {
+                match time_nanos_between(text, 19, start) {
                     ok(nanos) { ok((nanos & 1073741823) * 4096 + (zone & 4095)) }
                     err(code) { err(code) }
                 }

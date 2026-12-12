@@ -89,3 +89,45 @@ def stamps():
     yield (base + '1234567890Z',), ('e6',) * 3
     yield ('0001-01-01T00:00:00.000000001+00:01',), ('e3',) * 3
     yield ('9999-12-31T23:59:59.999999999-00:01',), ('e3',) * 3
+    for text in ('20240301T001500Z', '20240301T001500+0545', '2024-03-01T00:15:00+0545'):
+        yield (text,), ('e5',) * 3
+
+
+def basic_stamps():
+    from datetime import datetime, timedelta, timezone
+
+    # Cross midnight in either direction around leap day at every minute offset.
+    for minutes in range(-1439, 1440):
+        zone = timezone(timedelta(minutes=minutes))
+        wall = datetime(2024, 3, 1) if minutes >= 0 else datetime(2024, 2, 29, 23, 59, 59)
+        local = wall.replace(tzinfo=zone)
+        elapsed = local.astimezone(timezone.utc).replace(tzinfo=None) - datetime.min
+        digits = '123456789'[:minutes % 10]
+        fraction = '.' + digits if digits else ''
+        clock = wall.isoformat().replace('-', '').replace(':', '')
+        offset = local.isoformat()[-6:].replace(':', '')
+        yield (clock + fraction + offset,), (
+            elapsed.days * 86400 + elapsed.seconds, 1440 + minutes, int(digits.ljust(9, '0')))
+
+    yield ('00010101T000000Z',), (0, 1440, 0)
+    yield ('00010101T235900+2359',), (0, 2879, 0)
+    yield ('99991231T000059-2359',), (date.max.toordinal() * 86400 - 1, 1, 0)
+    yield ('99991231T235959.999999999Z',), (date.max.toordinal() * 86400 - 1, 1440, 999999999)
+    yield ('19700101T000000.000000001Z',), (62135596800, 1440, 1)
+    yield ('19700101T054500.1200+0545',), (62135596800, 1785, 120000000)
+    for text in malformed('20240301T001500.1200+0545'):
+        yield (text,), ('e5',) * 3
+    invalid = {
+        1: ['00000101T000000Z', '19000229T120000Z', '20230229T100000Z', '20240431T120000Z'],
+        2: ['20240101T240000Z', '20240101T126000Z', '20241231T235960Z'],
+        3: ['00010101T000000+0001', '99991231T235959.999999999-0001'],
+        4: ['20240101T000000-0000', '20240101T000000+2400', '20240101T000000-0160'],
+        5: ['2024-01-01T00:00:00Z', '20240101T00:00:00Z', '20240101T000000+05:45',
+            '20240101T000000+05', '20240101T000000Z0000', '20240101t000000Z', '20240101T000000z',
+            '20240101T000000.Z', '20240101T000000,1Z', '20240101T000000.١Z',
+            '20240101T000000.' + '1' * 8000 + 'Z'],
+        6: ['20240101T000000.1234567890Z'],
+    }
+    for code, texts in invalid.items():
+        for text in texts:
+            yield (text,), (f'e{code}',) * 3

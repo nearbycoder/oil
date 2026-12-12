@@ -1,0 +1,47 @@
+// Parse all fields at once without borrowing any caller workspace.
+record Timestamp(stamp: u64, nanos: u64, zone: u64);
+
+fn time_parse_rfc3339(text: bytes) -> result<Timestamp, u64> {
+    let suffix = try time_suffix(text);
+    let stamp = try time_instant(text, suffix);
+    ok(Timestamp(stamp: stamp, nanos: suffix / 4096, zone: suffix & 4095))
+}
+
+// The basic profile requires Z or a known signed HHMM offset. In
+// particular, -0000 cannot stand in for RFC 3339's unknown -00:00.
+fn time_basic_offset(text: bytes, start: u64) -> result {
+    let sign = byte_or(text, start, 0);
+    let offset = time_digits(text, wrap_add(start, 1), 4);
+    if (sign != 43 && sign != 45) || offset >= 10000 {
+        err(5)
+    } else {
+        if sign == 45 && offset == 0 { err(4) } else {
+            time_zone(sign == 45, offset / 100, offset % 100)
+        }
+    }
+}
+
+// YYYYMMDDThhmmss[.fraction](Z|+hhmm|-hhmm), at most 30 ASCII bytes.
+fn time_parse_iso_basic(text: bytes) -> result<Timestamp, u64> {
+    let size = len(text);
+    if size < 16 || size > 30 || byte_or(text, 8, 0) != 84 {
+        err(5)
+    } else {
+        let last = wrap_sub(size, 1);
+        let utc = byte_or(text, last, 0) == 90;
+        let start = if utc { last } else { wrap_sub(size, 5) };
+        let nanos = try time_nanos_between(text, 15, start);
+        let zone = try if utc { ok(time_utc()) } else { time_basic_offset(text, start) };
+        let date = time_digits(text, 0, 8);
+        let clock = time_digits(text, 9, 6);
+        if date >= 100000000 || clock >= 1000000 {
+            err(5)
+        } else {
+            let day = try time_date(date / 10000, date / 100 % 100, date % 100);
+            let seconds = try time_hms(clock / 10000, clock / 100 % 100, clock % 100);
+            let local = try time_at(day, seconds);
+            let stamp = try time_to_utc(local, zone);
+            ok(Timestamp(stamp: stamp, nanos: nanos, zone: zone))
+        }
+    }
+}

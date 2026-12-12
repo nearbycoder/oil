@@ -146,10 +146,45 @@ All three projections check the entire input, including the
 UTC year after applying the offset. The local example above maps to
 February 29 at 18:30 UTC.
 
-Use `time_read_stamp(text, start)` when all three fields are needed.
-It requires `native`. On success it returns `ok(stamp)` and stores
-nanoseconds at `start` and the original zone at `start + 1`. Invalid
-text leaves the cells untouched. Code 7 means the two cells do not fit.
+`time_read_stamp(text, start)` requires `native`. On success it returns
+`ok(stamp)` and stores nanoseconds at `start` and the original zone at
+`start + 1`. Invalid text leaves the cells untouched. Code 7 means the
+two cells do not fit.
+
+### Parse all fields in one pure call
+
+Build with `calendar.oil arithmetic.oil parse.oil` and
+[timestamp.oil](timestamp.oil). Both functions return
+`result<Timestamp, u64>` without workspace cells or effects. On success
+the record contains `stamp` (whole UTC seconds since day 0), `nanos`
+(0–999,999,999) and `zone` (the input offset code).
+
+| Function | Example input | Accepted profile |
+| --- | --- | --- |
+| `time_parse_rfc3339(text)` | `1970-01-01T05:45:00.1200+05:45` | The RFC 3339 subset used by `time_parse_stamp` above |
+| `time_parse_iso_basic(text)` | `19700101T054500.1200+0545` | ISO 8601 basic calendar date, time and offset |
+
+Both examples yield `stamp = time_epoch()`, `nanos = 120000000` and
+`zone = 1785`. Use the fields directly in a pure function.
+
+```oil
+fn local_day(text: bytes) -> result {
+    let t = try time_parse_iso_basic(text);
+    let local = try time_local(t.stamp, t.zone);
+    ok(local / 86400)
+}
+```
+
+The basic form requires `YYYYMMDDThhmmss`, optionally a period and
+1–9 ASCII digits, then `Z`, `+hhmm` or `-hhmm`. Use uppercase `T` and
+`Z`. The maximum length is 30 bytes. It rejects mixed punctuation,
+missing offsets and surrounding whitespace with `err(5)`. Within the
+length limit, more than nine fractional digits produce `err(6)`.
+`+0000` means UTC. The basic profile requires a known offset and
+rejects `-0000` with `err(4)`. The RFC 3339 parser preserves `-00:00`.
+
+Both profiles check the entire timestamp, including the calendar limits
+after applying the offset. They reject year zero, 24:00 and leap seconds.
 
 ## Formatting
 
@@ -277,13 +312,14 @@ to permit lossy conversion. Code 7 means an invalid destination.
 Run `./verify.sh` for differential checks against Python's standard
 library. The tests cover every day across one 400-year cycle, including
 ISO week-year boundaries, all supported minute offsets and an unknown
-offset. They check timestamp normalization against UTC and reparse both
-UTC and local canonical output. Additional comparisons cover weekday
+offset. They check basic and extended timestamps against UTC, including
+midnight crossings on leap day, and reparse both UTC and local
+canonical output. Additional comparisons cover weekday
 recurrences, all 127 workweek masks, every fiscal starting month, decimal
 rounding ties, signed tick limits and local gaps and folds. Compiler
 checks build all time modules together and verify that pure callers can
-use calendar math, parsing and intervals. Multi-field reads, formatting
-and writing signed ticks require the explicit `native` effect.
+use calendar math, timestamp records and intervals. Workspace reads,
+formatting and writing signed ticks require the explicit `native` effect.
 
 On Linux x64 set `QEMU_AARCH64` to a user-mode emulator for
 execution on ARM64 and byte-for-byte cross checks. On ARM64 set

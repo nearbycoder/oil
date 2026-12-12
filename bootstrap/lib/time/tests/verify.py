@@ -203,7 +203,8 @@ def main():
         directory = Path(temp)
         builds = programs(directory, 'calendar', ['calendar.oil', 'arithmetic.oil', 'tests/probe.oil'])
         cycles = programs(directory, 'cycle', ['calendar.oil', 'tests/cycle.oil'])
-        text = programs(directory, 'text', ['calendar.oil', 'arithmetic.oil', 'parse.oil', 'tests/text.oil'])
+        text = programs(directory, 'text', ['calendar.oil', 'arithmetic.oil', 'parse.oil',
+                                             'timestamp.oil', 'tests/text.oil'])
         fmt = programs(directory, 'format', ['calendar.oil', 'arithmetic.oil', 'format.oil', 'tests/format.oil'])
         cli = programs(directory, 'timestamps', ['calendar.oil', 'arithmetic.oil', 'parse.oil',
                                                   'format.oil', 'example.oil'])
@@ -213,7 +214,7 @@ def main():
         extras = programs(directory, 'extras', ['calendar.oil', 'arithmetic.oil', *additions,
                                                  'tests/extras.oil'])
         modules = [ROOT / file for file in ('calendar.oil', 'arithmetic.oil', 'duration.oil',
-                                            'parse.oil', 'format.oil', *additions)]
+                                            'parse.oil', 'timestamp.oil', 'format.oil', *additions)]
         reference = cycle_digest()
         for cpu, command in builds.items():
             compiler = [*RUNNERS[cpu], SEEDS / f'oil-linux-{cpu}']
@@ -233,8 +234,9 @@ def main():
                 checks += compare(text[cpu], kind, text_cases.day_forms(kind))
             checks += compare(text[cpu], 'clock', text_cases.clocks())
             checks += compare(text[cpu], 'zone', text_cases.zones())
-            checks += compare(text[cpu], 'stamp', text_cases.stamps())
-            checks += compare(text[cpu], 'read', text_cases.stamps())
+            for kind in ('stamp', 'read', 'rfc3339'):
+                checks += compare(text[cpu], kind, text_cases.stamps())
+            checks += compare(text[cpu], 'basic', text_cases.basic_stamps())
             for kind in ('short', 'huge'):
                 bad_span = [(('2000-01-01T00:00:00Z',), ('e7',) * 3)]
                 checks += compare(text[cpu], kind, bad_span)

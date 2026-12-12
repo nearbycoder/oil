@@ -11,6 +11,8 @@ def check_api(directory, compiler, modules):
         'time_from_unix(0)',
         'time_shift_months(0, false, 1, true)',
         'time_parse_stamp("2030-01-01T00:00:00Z")',
+        'time_parse_rfc3339("2030-01-01T00:00:00Z")',
+        'time_parse_iso_basic("20300101T000000Z")',
         'time_elapsed_seconds(0, 0, 1, 0)',
         'time_find_month_weekday(0, 1, 5, false, false)',
         'time_workdays(1, 10, 31)',
@@ -41,6 +43,8 @@ def check_api(directory, compiler, modules):
     tests.extend(([call], 'needs { native }', 'invalid arguments') for call in [
         'time_date(2000, 2, true)',
         'time_parse_stamp(1234)',
+        'time_parse_rfc3339(1234)',
+        'time_parse_iso_basic(1234)',
         'time_shift_days(0, 1, 1)',
         'time_format_stamp(0, 0, 0, 0, false)',
     ])
