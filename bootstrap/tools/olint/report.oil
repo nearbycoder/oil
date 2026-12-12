@@ -48,6 +48,30 @@ fn location(i: u64) -> unit needs { native, stdout } {
     number(get(token(i), 3))
 }
 
+// A fix is a proposal against the original file. Never erase an intervening
+// comment, span two source files, or replace an expression with side effects.
+fn plain_gap(a: u64, b: u64) -> bool needs { native } {
+    let p = wrap_add(start(a), size(a));
+    let n = wrap_sub(start(b), p);
+    let at = wrap_add(8192, p);
+    packed_find(at, n, 47) == wrap_add(at, n)
+}
+
+fn literal_fix(i: u64) -> unit needs { native, stdout } {
+    let left = wrap_sub(i, 1);
+    let right = wrap_add(i, 1);
+    if file_id(left) == file_id(right) && plain_gap(left, i) && plain_gap(i, right) {
+        let yes = size(i) == 2 && first(i) != 33;
+        out(",\"fix\":{\"byte\":");
+        number(offset(left));
+        out(",\"endByte\":");
+        number(end_offset(right));
+        out(",\"replacement\":\"");
+        out(if yes { "true" } else { "false" });
+        out("\"}")
+    }
+}
+
 // One catalogue drives both reporting and rule selection. Bits 0..15
 // are default checks. Higher bits are available with --strict or --only.
 fn finding(i: u64, bit: u64, code: bytes, message: bytes) -> unit needs { native, stdout, args } {
@@ -64,7 +88,8 @@ fn finding(i: u64, bit: u64, code: bytes, message: bytes) -> unit needs { native
         if cell(51) == 1 {
             out(if bit >= 65536 { ",\"default\":false" } else { ",\"default\":true" })
         } else {
-            location(i)
+            location(i);
+            if bit == 2 || bit == 8 { literal_fix(i) }
         };
         out("}")
     }

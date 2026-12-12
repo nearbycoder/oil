@@ -88,6 +88,25 @@ def bounds():
         check(b"fn f(x:u64)->bool{" + expr + b"}", [])
 
 
+def edits():
+    source = b"fn f(x:u64)->bool{x <= x && x<0 || x !=x}"
+    doc = check(source, [("self-comparison", b"<="), ("unsigned-bound", b"<"), ("self-comparison", b"!=")])
+    revised = source
+    for diag in reversed(doc["diagnostics"]):
+        fix = diag["fix"]
+        revised = revised[:fix["byte"]] + fix["replacement"].encode() + revised[fix["endByte"]:]
+    assert revised == b"fn f(x:u64)->bool{true && false || false}"
+    check(revised, [])
+    subprocess.run([folder / "compiler"], input=revised + b"fn main()->unit{}", capture_output=True, check=True, timeout=10)
+    with_note = check(b"fn f(x:u64)->bool{x// pending\n==x}", [("self-comparison", b"==")])
+    assert "fix" not in with_note["diagnostics"][0]
+    a, b = folder / "a.oil", folder / "b.oil"
+    a.write_bytes(b"fn f(x:u64)->bool{x")
+    b.write_bytes(b"==x}")
+    split = check(b"", [("self-comparison", b"==")], (a, b))
+    assert "fix" not in split["diagnostics"][0]
+
+
 if __name__ == "__main__":
     folder = Path(sys.argv[1])
     COMMANDS = [[sys.argv[2]]]
@@ -97,5 +116,6 @@ if __name__ == "__main__":
     comparisons()
     masks()
     bounds()
+    edits()
     fixtures(folder)
     print("Verified olint examples and source spans on", len(COMMANDS), "architectures")
