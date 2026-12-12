@@ -37,6 +37,10 @@ def verify(binary):
         (batch / "-").write_bytes(b"one\n")
         (batch / "alias").symlink_to("odd\nline")
         (batch / "missing").symlink_to("missing-target")
+        small = root / "small"
+        small.mkdir()
+        for i in range(8):
+            (small / str(i)).write_bytes(b"one\n" * 2048)
         env = dict(os.environ, LC_ALL="C", HOME=tmp, XDG_CONFIG_HOME=tmp)
         common = ["--sort=path", "--no-ignore-parent", "--no-messages"]
         count = 0
@@ -64,7 +68,10 @@ def verify(binary):
                         children = Path(f"/proc/{proc.pid}/task/{proc.pid}/children")
                         if children.exists():
                             running = children.read_text().split()
-                            assert 0 < len(running) <= min(workers, 8) - 1, (workers, running)
+                            if observe == "serial":
+                                assert not running, (workers, running)
+                            else:
+                                assert 0 < len(running) <= min(workers, 8) - 1, (workers, running)
                     out, err = proc.communicate(stdin, timeout=30)
                 finally:
                     if proc.poll() is None:
@@ -89,6 +96,7 @@ def verify(binary):
         check(["-c", "-q", "one", "batch", "missing"])
         check(["-c", "absent", "batch"])
         check(["-n", "one", "batch"], workers=4, observe=True)
+        check(["-n", "one", "small"], workers=4, observe="serial")
         check(["-Fnb", "one", "batch"])
         check(["-o", "--column", "one", "batch"])
         check(["--replace=[$1]", "(one)", "batch"])

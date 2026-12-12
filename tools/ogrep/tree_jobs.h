@@ -75,8 +75,30 @@ static o_num ot_join_worker(ot_worker worker) {
     return status;
 }
 
-static o_num ot_run_batch(size_t base, size_t count) {
+// Forking costs more than scanning a few short files. Only inspect sizes
+// for small groups, and stop as soon as the requested width is useful.
+// Account for opening many tiny inputs as well as their byte volume.
+static unsigned ot_batch_width(size_t base, size_t count) {
     unsigned width = count < ot.workers ? (unsigned)count : ot.workers;
+    enum { PER_WORKER = 512 * 1024, PER_FILE = 32 * 1024 };
+    if (width < 2 || count >= width * (PER_WORKER / PER_FILE))
+        return width;
+    size_t work = 0;
+    for (size_t i = base; i < base + count; i++) {
+        struct stat st;
+        if (stat(ot.operands[i].path, &st))
+            return width;
+        if (st.st_size >= width * PER_WORKER)
+            return width;
+        work += st.st_size > PER_FILE ? (size_t)st.st_size : PER_FILE;
+        if (work >= width * PER_WORKER)
+            return width;
+    }
+    return (unsigned)((work + PER_WORKER - 1) / PER_WORKER);
+}
+
+static o_num ot_run_batch(size_t base, size_t count) {
+    unsigned width = ot_batch_width(base, count);
     if (width < 2 || fcntl(STDOUT_FILENO, F_GETFD) < 0)
         return ot_visit_range(base, base + count);
     // Flush once before copying stdio state, including earlier explicit
