@@ -182,7 +182,7 @@ fn next_separator(first: u64, length: u64, index: u64, offset: u64) -> bool need
                 store(345, wrap_add(ar_end(0), 1))
             } else { store(346, 1) }
         } else {
-            if ar_error() != 0 { fail("oawk separator regex failed at record", cell(6)) };
+            if ar_error() != 0 { fail(ar_error_text(), cell(6)) };
             store(346, 2)
         }
     };

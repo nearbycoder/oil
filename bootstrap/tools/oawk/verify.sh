@@ -11,6 +11,8 @@ trap 'rm -rf "$d"' EXIT
 # Use the same source and seed snapshots for both builds even during
 # active development. An edited input between runs is not a compiler mismatch.
 cp tools/oawk/{number,regex,records,engine,main,test_records}.oil "$d/"
+cp tools/oawk/test.py "$d/cli.py"
+cp tools/oawk/engine/test.py "$d/engine.py"
 cp "seeds/oil-linux-$host" "$d/"
 if [[ -n $runner ]]; then cp "seeds/oil-linux-$other" "$d/"; fi
 seed="$d/oil-linux-$host"
@@ -39,9 +41,14 @@ for cpu in "$host" "$other"; do
         exit 1
     fi
 done
-python3 tools/oawk/test.py "$d/$host"
+python3 "$d/cli.py" "$d/$host"
+python3 "$d/engine.py" "$d/$host"
 if [[ -n $runner ]]; then
     "$runner" "$d/oil-linux-$other" build "${src[@]}" -o "$d/from-$other"
     cmp "$d/$other" "$d/from-$other"
-    python3 tools/oawk/test.py "$runner" "$d/$other"
+    python3 "$d/cli.py" "$runner" "$d/$other"
+    python3 "$d/engine.py" "$runner" "$d/$other"
 fi
+
+tools/oawk/number/verify.sh
+tools/oawk/regex/verify.sh

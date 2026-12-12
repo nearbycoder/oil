@@ -22,7 +22,7 @@ print empty. Use 0 or omit selectors for the whole original record. `NR`
 is the global record number, `FNR` restarts for each file, `NF` counts
 fields, and `$NF` selects the last one. Select `FILENAME` for the active
 input path, `ARGIND` for its one-based position (zero for implicit stdin),
-and `RT` for the exact terminator or an empty string on an unterminated row.
+and `RT` for the normalized terminator or an empty string on an unterminated row.
 
 The long forms of `-F` and `-v` are `--field-separator` and `--assign`.
 Use `=` or a separate argument for the value. The command always uses
@@ -60,8 +60,9 @@ are bounded at 384 KiB.
 
 With a longer RS, the byte regex matcher finds each nonempty terminator.
 For example, `-v 'RS=\r?\n'` accepts both LF and CRLF. Partial matches are
-retained between reads. A script can switch between byte, paragraph and\nregex separators at record boundaries. The limit is 64 KiB per regex terminator and
-a little over 1 MiB of unresolved data including the record and any lookahead.
+retained between reads. A script can switch between byte, paragraph and
+regex separators at record boundaries. The limit is 64 KiB per regex terminator
+and a little over 1 MiB of unresolved data including the record and any lookahead.
 Patterns accepting an empty string skip zero-length matches without dropping
 text. GNU awk 5.4.1 can duplicate delimiters in this case.
 
@@ -116,8 +117,8 @@ The record limit applies even to unselected bytes.
 
 ## AWK program syntax
 
-The command also recognizes a bounded subset of AWK as a single
-program argument, parsed once before reading stdin. Alternatively, use
+Use a quoted script for the supported AWK subset. The parser runs once
+before reading the input. Alternatively, use
 `-e PROGRAM` (`--source`) or `-f PATH` (`--file`). Source fragments
 are joined in order, with a newline between them. Sources must contain
 no NULs. Input files follow the options directly. Use `-f -` to supply
@@ -135,6 +136,11 @@ arrays, field edits, arithmetic and string concatenation. It runs `BEGIN`,
 `nextfile` or `exit` to end processing a record, a file or the input stream.
 The input list uses `ARGC` and `ARGV`, including updates made in `BEGIN`.
 
+Script operations include `printf`, string functions, regex matching
+and substitution, and functions for numeric conversion and arithmetic.
+The CLI uses byte offsets. User-defined functions, general redirection,
+subprocesses and locale-sensitive Unicode processing are outside this subset.
+
 A script is limited to 4,096 bytes. Programs consisting of a selector
 projection or a single lowercase variable sum followed by `END { print s }`
 or `END { print s+0 }` use the optimized paths described above. A bare
@@ -151,7 +157,9 @@ implementation.
 
 ## Verification
 
-Run `bootstrap/tools/oawk/verify.sh` with GNU awk, Python 3, readelf and Bash.
+Run `bootstrap/tools/oawk/verify.sh` with a CSV-capable GNU awk, Python 3,
+readelf and Bash. This exercises the CLI, record edits, generated programs,
+number formatting and the regex matcher.
 Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to check both targets and
 compare cross-compiled images with the other seed's output. The tests
 compare stdout and status in the C locale, including generated records,

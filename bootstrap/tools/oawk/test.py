@@ -596,7 +596,12 @@ def streaming():
 def main():
     streaming()
     count = 0
-    for cases in [changing_rs_cases, regex_edit_cases, variable_cases, interpreter_cases, regex_record_cases, assignment_cases, regex_field_cases, metadata_cases, csv_cases, paragraph_cases, separator_cases, source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
+    for cases in [
+        option_cases, source_cases, variable_cases, assignment_cases, file_cases,
+        projection_cases, metadata_cases, separator_cases, paragraph_cases, csv_cases,
+        regex_field_cases, regex_record_cases, changing_rs_cases, regex_edit_cases,
+        sum_cases, paged_sums, packed_sums, digit_lanes, script_cases, interpreter_cases,
+    ]:
         for args, data, expression in cases():
             reference(args, data, expression)
             count += 1
