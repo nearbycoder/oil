@@ -17,6 +17,12 @@ fn finish_runtime() -> unit needs { native, args, stdout } {
 }
 
 fn single_source() -> unit needs { native, args, stdout } {
+    // The import loader is absent. Give the compiler one explicit file
+    // at the diagnostic origin so private headers never count the host
+    // application's arguments as source paths. No imported files follow.
+    set(80, cell(26));
+    set(81, add(cell(80), 1));
+    set(82, cell(81));
     lex();
     if at_word("use") { stop("ocheck does not support imports", offset()) };
     // With one source constants, records and enums already form a prefix.

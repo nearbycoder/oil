@@ -15,6 +15,8 @@ GUARDED = (b"enum A{B(bool),N(u64)}fn main()->unit{let a:A=A.B(true);let x=match
            b"A.B(b) if b {1} A.N(n) {n} A.B(b) {0}};}")
 UNCOVERED = b"enum A{B(bool)}fn main()->unit{let x=match A.B(true){A.B(b) if b {1}};}"
 FORWARD = b"fn main()->unit{foo()}fn foo()->unit{}"
+PRIVATE = b"fn main()->unit{foo()}private fn foo()->unit{}"
+BROKEN_PRIVATE = PRIVATE[:-1] + b"missing()}"
 UNKNOWN = b"fn main()->unit{foo()}"
 USER_RESET = b"fn restart_check()->unit{}fn main()->unit{restart_check()}"
 UNKNOWN_RESET = b"fn main()->unit{restart_check()}"
@@ -54,6 +56,7 @@ VALID = [
     SIGNED_LOCAL,
     FIELD,
     FORWARD,
+    PRIVATE,
     USER_RESET,
     b'fn main()->unit{let a="' + b"a" * 64000 + b'";}',
     TINY.ljust(65536),
@@ -64,6 +67,7 @@ VALID = [
 INVALID = [
     b"",
     UNKNOWN,
+    BROKEN_PRIVATE,
     UNKNOWN_RESET,
     UNCOVERED,
     TWO_ERRORS,
@@ -97,6 +101,22 @@ def execute(argv, data=b"", status=0):
     proc = subprocess.run(argv, input=data, capture_output=True, timeout=30)
     assert proc.returncode == status, (argv, proc.returncode, proc.stderr, proc.stdout[:300])
     return proc
+
+
+def verify_embedding(folder, seed, label, oracle):
+    # A single input is still one file when the embedding process has
+    # more arguments than the compiler's 2048-file visibility table.
+    here = Path(__file__).resolve().parent
+    prepare, shared, client = (folder / name for name in ("prepare", "shared.oil", "client"))
+    execute([*seed, "build", here / "prepare.oil", "-o", prepare])
+    shared.write_bytes(execute([*seed[:-1], prepare], (here / "../../oil.oil").read_bytes()).stdout)
+    execute([*seed, "build", shared, here / "single.oil", here / "oneshot.oil",
+             here / "tests/embedded.oil", "-o", client])
+    command = [*seed[:-1], client, label] + ["arg"] * 2048
+    passed = execute(command, PRIVATE)
+    assert not passed.stdout and not passed.stderr
+    failed = execute(command, BROKEN_PRIVATE, status=2)
+    assert not failed.stderr and failed.stdout == oracle[BROKEN_PRIVATE], failed
 
 
 def edit_cases(x64):
@@ -205,6 +225,7 @@ def edit_cases(x64):
     ]:
         yield from [(base, 3), (source, 0), (source, 0),
                     (source.replace(old, new), 0), (base, 0)]
+    yield from private_edits()
     yield from signed_edits()
     # The final callback receiver leaves cell 124 set. A subsequent
     # diagnostic must not restart the previous frame as a pending retry.
@@ -261,6 +282,58 @@ def edit_cases(x64):
 
     yield from token_count_edits(x64)
     yield from multiple_resizes(x64)
+
+
+def private_edits():
+    # A modifier belongs to the header, even when a spelling change
+    # preserves every following byte and the number of tokens.
+    main = b"fn main()->unit{let v=left(right(6));}\n"
+    left = b"private fn left(x:u64)->u64{x/2}\n"
+    right = b"private fn right(x:u64)->u64{x/3}\n"
+    for base in (left + right + main, main + left + right):
+        grown = base.replace(b"x/2", b"x/2+1")
+        shared = base.replace(b"private fn right", b"fn right")
+        exported = base.replace(b"private fn right", b"export  fn right")
+        yield from [
+            (base, 0), (base, 3), (base.replace(b"x/3", b"x/4"), 2), (base, 2),
+            (grown, 2), (grown.replace(b"right(6)", b"right(7)"), 2), (grown, 2),
+            (grown.replace(b"/3", b"/0"), None), (grown, 0), (base, 2),
+            (shared, 0), (shared, 3), (base, 0), (exported, 0), (exported, 3),
+            (base, 0), (grown.replace(b"private fn right", b"export  fn right"), 0),
+        ]
+    base = main + left + right
+    for bad in [
+        main + left, main + left + b"private", main + left + b"private fn",
+        b"private " + base, base + right, base + right.removeprefix(b"private "),
+        base.replace(b"private fn right", b"export private fn right"),
+        base.replace(b"right(6)", b"right(false)"),
+        base.replace(b"right(6)", b"right(6,7)"),
+        base.replace(b"x/3", b"left(x)").replace(b"x/2", b"right(x)"),
+    ]:
+        yield from [(base, 0), (base, 3), (bad, None)]
+    # Contextual uses of private are ordinary names. Rebuild the signed
+    # bounds of an unchanged helper for edits in its caller.
+    names = (b"private fn private(private:i8[-3..=3])->i8{private/2}\n"
+             b"fn main()->unit{let private=private(-3);}")
+    yield from [
+        (names, 0), (names, 2), (names.replace(b"(-3)", b"(-2)"), 1),
+        (names.replace(b"(-3)", b"(-4)"), None), (names, 0),
+        (names.replace(b"[-3", b"[-4"), 0), (names, 0),
+    ]
+    # A speculative DFS sees the helper's error first. A fresh check
+    # must report the earlier source error in main, with its byte column.
+    order = ('// 🌱\r\nfn main()->unit{let a=6/2;let b=later();}\r\n'
+             'private fn later()->u64{8/2}').encode()
+    yield from [(order, 0), (order, 2), (order.replace(b"/2", b"/0"), None), (order, 0)]
+    # Neither private callbacks nor deferred handlers can publish a cache.
+    cb = (b"fn main()->unit{let n=apply(half,8);}"
+          b"private fn apply(f:fn(u64)->u64,n:u64)->u64{f(n)}"
+          b"private fn half(x:u64)->u64{x/2}")
+    task = (b"fn main()->unit{let a=defer(act,1);}"
+            b"private fn act(x:u64,b:bool)->result{ok(x)}")
+    for source, helper in [(cb, b"private fn half"), (task, b"private fn act")]:
+        yield from [(base, 0), (base, 3), (source, 0), (source, 0),
+                    (source.split(helper)[0], None), (source, 0)]
 
 
 def signed_edits():
@@ -537,6 +610,8 @@ def verify(folder, app, seed):
         oracle[source] = proc.stdout
     label.unlink()
 
+    verify_embedding(folder, seed, label, oracle)
+
     # Exercise both successful resets and full restarts, including repeated
     # names with different parameter constraints, layouts and dependencies.
     rng = random.Random(5298)
@@ -548,7 +623,7 @@ def verify(folder, app, seed):
     # Reuse a generic record slot for an enum and recover from a pending
     # guard. A name declared in one frame must be unknown in the next.
     requests += [GENERIC, GUARDED, UNCOVERED, GUARDED, TWO_ERRORS, TINY] * 10
-    requests += [FORWARD, UNKNOWN, USER_RESET, UNKNOWN_RESET, TINY] * 100
+    requests += [FORWARD, PRIVATE, UNKNOWN, USER_RESET, UNKNOWN_RESET, TINY] * 100
     proc = execute([*app, label], b"".join(map(frame, requests)))
     assert not proc.stderr
     for i, (source, line) in enumerate(zip(requests, proc.stdout.splitlines(True), strict=True)):

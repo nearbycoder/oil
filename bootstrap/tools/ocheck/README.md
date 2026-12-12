@@ -56,6 +56,12 @@ Each frame must contain a complete program. Imports, models, multiple
 source files, `--detail` and `--all` are outside this protocol. Use the
 regular compiler for those workflows.
 
+Each frame is one source file for [private functions](../../tests/private-functions/).
+A `private fn` can be called or passed as a callback in that frame, including
+before its declaration. Removing it in the next frame makes the name
+unavailable. A duplicate in the same frame and a private `main` both
+produce the compiler's usual JSON diagnostic.
+
 ## Reusing checked bodies
 
 The process keeps the previous program only if it was eligible and passed. Reuse runs
@@ -101,8 +107,9 @@ byte-identical and have no string literals.
   skips caching when the program uses options or slices only in local
   expressions. Any identifier spelled `some`, `none` or `packed_slice`
   triggers a full check, even a local name.
-- Every frame is lexed. Declaration order, headers (including effects),
-  text between declarations, identifiers and call targets must match.
+- Every frame is lexed. Declaration order, headers (including visibility
+  and effects), text between declarations, identifiers and call targets
+  must match.
   With the same source length and token positions, kinds and lengths,
   edits can change literals, single-byte arithmetic or bitwise operators,
   whitespace or comments in several bodies.
@@ -147,8 +154,10 @@ one range pair. Both tables retain their independent 8,192-entry limits.
 [prepare.oil](prepare.oil) selects complete declarations from
 [the compiler](../../oil.oil), omitting the import loader, model generator
 and command line. It renames the diagnostic and body routines so the
-checker can wrap both. [single.oil](single.oil) drives the shared lexer,
-record and function checkers, and code generator. Both [build.sh](build.sh)
+checker can wrap both. [single.oil](single.oil) registers one source ID
+at the diagnostic origin before running the shared lexer, record and
+function checkers, and code generator. This keeps the host application's
+arguments out of the compiler's private input count. Both [build.sh](build.sh)
 and the [olsp listener build](../olsp/build-checker.sh) rename `code`
 when compiling the stream checker. Its replacement counts
 the bytes in each instruction template, preserving the template and image
@@ -217,6 +226,10 @@ sequence fills both signature tables, edits the last argument after 512
 skipped bodies and checks recovery from each table's overflow.
 It checks that callbacks, options, slices and field guards get fresh
 results across retries and edits to otherwise eligible programs.
+It switches between ordinary, private and exported helpers, reuses
+unchanged private signatures and checks the first error after a retry.
+An [embedded client](tests/embedded.oil) checks one source with 2,049
+host arguments and compares the failing helper's diagnostic with the seed.
 It requires fresh diagnostics after removing colliding names, changing
 guard conditions or breaking a previously successful ineligible program.
 It verifies error recovery, reuse counts and private builtin isolation,

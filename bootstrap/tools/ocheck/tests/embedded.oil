@@ -1,0 +1,17 @@
+// Exercise the single-source API independently of ocheck's argument limit.
+// The first argument labels stdin. All others belong to the embedding app.
+fn diagnostic_end() -> unit needs { native, stdout } {
+    print("}]}");
+    process_exit(2)
+}
+
+fn main() -> unit needs { native, args, stdin, stdout } {
+    set(2, is_arm64());
+    set(24, 2);
+    set(26, 1);
+    read_input();
+    elf();
+    runtime();
+    finish_runtime();
+    single_source()
+}
