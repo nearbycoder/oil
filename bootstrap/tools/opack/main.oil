@@ -54,17 +54,22 @@ fn bundle(emit: bool) -> unit needs { native, stderr } {
     if !emit { set(10, 0) }
 }
 
-// One line in sha256sum format. Hash the exact manifest and source
-// snapshots before tokenization or import masking. Digest 0 is Oil.pack.
+// Digests cover the exact input before tokenization or import masking.
+// Digest 0 is Oil.pack. Both lock and graph use the same lowercase hex.
+fn digest_hex(id: u64) -> unit needs { native } {
+    let digest = wrap_add(400000, wrap_mul(id, 32));
+    for i in range(32) {
+        let value = cell(wrap_add(digest, i));
+        let at = wrap_add(5000, wrap_mul(i, 2));
+        set(at, byte_or("0123456789abcdef", value / 16, 0));
+        set(wrap_add(at, 1), byte_or("0123456789abcdef", value % 16, 0))
+    }
+}
+
+// One line in sha256sum format.
 fn metadata(path: bytes, id: u64, hash: bool, verify: bool) -> unit needs { native, stderr } {
     if hash {
-        let digest = wrap_add(400000, wrap_mul(id, 32));
-        for i in range(32) {
-            let value = cell(wrap_add(digest, i));
-            let at = wrap_add(5000, wrap_mul(i, 2));
-            set(at, byte_or("0123456789abcdef", value / 16, 0));
-            set(wrap_add(at, 1), byte_or("0123456789abcdef", value % 16, 0))
-        };
+        digest_hex(id);
         set(5064, 32);
         set(5065, 32)
     };
@@ -116,31 +121,103 @@ fn snapshot() -> unit needs { native } {
     inc(10)
 }
 
-fn assemble(list: bool, lock: bool, verify: bool, manifest_digest: bool) -> unit needs { native, fs, stderr, stdout } {
+// Only validated package names and source paths reach here. Their ASCII
+// grammars exclude quotes, backslashes and controls. Write from the
+// manifest to avoid allocating another string for every edge.
+fn graph_token(key: u64) -> unit needs { native, stdout } {
+    write("\"");
+    let sent = write_cells(key, width(key));
+    write("\"")
+}
+
+fn graph_digest(id: u64) -> unit needs { native, stdout } {
+    digest_hex(id);
+    write("\"");
+    let sent = write_cells(5000, 64);
+    write("\"")
+}
+
+// Every package owns at least one consecutive source in package order.
+// After import resolution that order may differ from module build order.
+fn graph_packages() -> unit needs { native, stdout } {
+    for i in range(cell(9)) {
+        let p = source_owner(wrap_add(i, 1));
+        if i == 0 || p != source_owner(i) {
+            if i != 0 { write(",") };
+            write("{\"name\":");
+            graph_token(cell(p));
+            write(",\"dependencies\":[");
+            let first = cell(wrap_add(p, 2));
+            for j in range(wrap_sub(cell(wrap_add(p, 3)), first)) {
+                if j != 0 { write(",") };
+                graph_token(cell(cell(wrap_add(first, j))))
+            };
+            write("]}")
+        }
+    }
+}
+
+// Stream only after full lock verification. A long directory prefix
+// shared by many imports can make the JSON larger than the workspace.
+fn graph_report() -> unit needs { native, stdout } {
+    write("{\"schema\":\"oil.pack.graph.v1\",\"root\":");
+    graph_token(cell(cell(5)));
+    write(",\"manifestSha256\":");
+    graph_digest(0);
+    write(",\"packages\":[");
+    graph_packages();
+    write("],\"modules\":[");
+    for i in range(cell(18)) {
+        let id = cell(wrap_add(171000, i));
+        if i != 0 { write(",") };
+        write("{\"path\":");
+        graph_token(source_token(id));
+        write(",\"package\":");
+        graph_token(cell(source_owner(id)));
+        write(",\"sha256\":");
+        graph_digest(id);
+        write(",\"imports\":[");
+        // All direct imports precede their importer in resolved order.
+        let emitted = fold j in range(i) with any = false {
+            let child = cell(wrap_add(171000, j));
+            if packed_get(import_edge(id, child)) == 0 { any } else {
+                if any { write(",") };
+                graph_token(source_token(child));
+                true
+            }
+        };
+        write("]}")
+    };
+    print("]}")
+}
+
+fn assemble(list: bool, lock: bool, verify: bool, manifest_digest: bool, graph: bool) -> unit needs { native, fs, stderr, stdout } {
     let size = read_project("Oil.pack", 10000, 131072);
     if verify { set(15, read_project("Oil.lock", 200000, 200000)) };
     if lock || verify || manifest_digest { sha256(10000, size, 400000) };
     parse_manifest(size);
     resolve();
     stage(lock || verify);
-    resolve_imports();
-    bundle(!list && !lock && cell(22) == 0);
+    resolve_imports(graph);
+    bundle(!list && !lock && cell(22) == 0 && !graph);
     if lock || verify { metadata("Oil.pack", 0, true, verify) };
     for i in range(cell(18)) {
         let id = cell(wrap_add(171000, i));
         if list || lock || verify { metadata(text(source_token(id)), id, !list, verify) }
     };
     if verify && cell(11) != cell(15) { fail("unexpected data after final Oil.lock entry", "") };
-    if manifest_digest { metadata("Oil.pack", 0, true, false) };
-    if cell(22) != 0 { snapshot() };
-    match packed_write(8388608, cell(10)) {
-        ok(count) {}
-        err(code) { fail("cannot write output", "") }
+    if graph { graph_report() } else {
+        if manifest_digest { metadata("Oil.pack", 0, true, false) };
+        if cell(22) != 0 { snapshot() };
+        match packed_write(8388608, cell(10)) {
+            ok(count) {}
+            err(code) { fail("cannot write output", "") }
+        }
     }
 }
 
 fn main() -> unit needs { args, native, fs, stderr, stdout } {
-    let usage = "usage: opack bundle|list|lock|locked [DIRECTORY] or opack snapshot|snapshot-locked [DIRECTORY [--manifest-digest]]";
+    let usage = "usage: opack bundle|list|lock|locked|graph-locked [DIRECTORY] or opack snapshot|snapshot-locked [DIRECTORY [--manifest-digest]]";
     let command = arg(0);
     if argc() == 1 && equal(command, "--help") {
         print(usage);
@@ -149,6 +226,7 @@ fn main() -> unit needs { args, native, fs, stderr, stdout } {
         print("  list     show the ordered source paths");
         print("  lock     print SHA-256 entries for Oil.lock");
         print("  locked   verify Oil.lock before emitting the bundle");
+        print("  graph-locked     verify Oil.lock and print package and import edges as JSON");
         print("  snapshot         NUL-delimited path and original source pairs");
         print("  snapshot-locked  verify Oil.lock before emitting the snapshot");
         print("  --manifest-digest  prefix a snapshot with the Oil.pack SHA-256 line");
@@ -156,12 +234,13 @@ fn main() -> unit needs { args, native, fs, stderr, stdout } {
     };
     let list = equal(command, "list");
     let lock = equal(command, "lock");
-    let verify = equal(command, "locked") || equal(command, "snapshot-locked");
+    let graph = equal(command, "graph-locked");
+    let verify = equal(command, "locked") || equal(command, "snapshot-locked") || graph;
     if equal(command, "snapshot") || equal(command, "snapshot-locked") { set(22, 1) };
     let digest = cell(22) != 0 && argc() == 3 && equal(arg(2), "--manifest-digest");
     if argc() > 2 && !digest { fail(usage, "") };
     if cell(22) != 0 && argc() == 2 && equal(arg(1), "--manifest-digest") { fail(usage, "") };
     if !(list || lock || verify || cell(22) != 0 || equal(command, "bundle")) { fail(usage, "") };
     project_dir(if argc() >= 2 { arg(1) } else { "." });
-    assemble(list, lock, verify, digest)
+    assemble(list, lock, verify, digest, graph)
 }

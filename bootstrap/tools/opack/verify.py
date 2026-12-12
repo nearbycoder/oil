@@ -38,6 +38,26 @@ def snapshot(project, paths):
         )
 
 
+def inventory(project, packages, modules):
+    def digest(path):
+        return sha256((project / path).read_bytes()).hexdigest()
+
+    expected = {
+        "schema": "oil.pack.graph.v1",
+        "root": packages[-1][0],
+        "manifestSha256": digest("Oil.pack"),
+        "packages": [{"name": name, "dependencies": deps} for name, deps in packages],
+        "modules": [
+            {"path": path, "package": owner, "sha256": digest(path), "imports": imports}
+            for path, owner, imports in modules
+        ],
+    }
+    report = run(project, "graph-locked")
+    assert json.loads(report) == expected
+    assert report == run(project.parent, "graph-locked", project.name + "/")
+    assert report == (json.dumps(expected, separators=(",", ":")) + "\n").encode()
+
+
 def graph(project):
     # Reorder declarations without changing the edges. The postorder must
     # stay fixed but the manifest digest must follow its exact spelling.
@@ -76,6 +96,42 @@ def graph(project):
         (project / "Oil.lock").write_bytes(expected)
         assert run(project.parent, "locked", project.name + "/") == bundle
         snapshot(project, names)
+        inventory(
+            project,
+            [(f"p{i}", [f"p{d}" for d in edges[i]]) for i in order],
+            [(f"{i}.oil", f"p{i}", []) for i in order],
+        )
+
+
+def module_edges(directory):
+    # A sibling import can pull a file owned by a later package ahead of
+    # its importer. Only the manifest's validated relative names enter JSON.
+    project = directory / 'quoted "directory" \\ with spaces'
+    (project / "a").mkdir(parents=True)
+    (project / "b").mkdir()
+    (project / "Oil.pack").write_text(
+        "root App_1\npackage App_1\ndep lib-A\nsource a/helper.oil\nsource b/main.oil\n"
+        "package lib-A\nsource a/main.oil\nsource a/leaf.oil\nsource b/leaf.oil\n"
+    )
+    (project / "a/main.oil").write_bytes(b"use helper;use leaf;use helper;")
+    (project / "a/helper.oil").write_bytes(b"use leaf;\r\n// use hidden;")
+    (project / "a/leaf.oil").write_bytes(b"")
+    (project / "b/leaf.oil").write_bytes(b"// other leaf")
+    (project / "b/main.oil").write_bytes(b'use leaf;fn text()->bytes{"use helper;"}')
+    (project / "Oil.lock").write_bytes(run(project, "lock"))
+    inventory(project, [("lib-A", []), ("App_1", ["lib-A"])], [
+        ("a/leaf.oil", "lib-A", []),
+        ("a/helper.oil", "App_1", ["a/leaf.oil"]),
+        ("a/main.oil", "lib-A", ["a/leaf.oil", "a/helper.oil"]),
+        ("b/leaf.oil", "lib-A", []),
+        ("b/main.oil", "App_1", ["b/leaf.oil"]),
+    ])
+    pack = project / "Oil.pack"
+    original = pack.read_text()
+    pack.write_text(original.replace("lib-A", 'lib"A'))
+    run(project, "graph-locked", error="invalid package name")
+    pack.write_text(original.replace("a/helper.oil", 'a/help"er.oil'))
+    run(project, "graph-locked", error="invalid source path")
 
 
 def imports(project):
@@ -106,6 +162,7 @@ def imports(project):
         bundle = run(project, "locked")
         assert bundle == expected
         snapshot(project, order)
+        inventory(project, [("a", [])], [(order[0], "a", []), (order[1], "a", [order[0]])])
         image = project / f"direct-{index}"
         subprocess.run([*COMPILER, "build", *paths, "-o", image], cwd=project, check=True, timeout=20)
         piped = subprocess.check_output(COMPILER, input=bundle, cwd=project, timeout=20)
@@ -120,7 +177,7 @@ def imports(project):
     (project / "hidden.oil").write_text("fn other()->unit{}")
     pack.write_text(pack.read_text() + "source hidden.oil\n")
     main.write_bytes(b"use hidden;" + body)
-    for command in ["bundle", "list", "lock", "locked", "snapshot", "snapshot-locked"]:
+    for command in ["bundle", "list", "lock", "locked", "snapshot", "snapshot-locked", "graph-locked"]:
         run(project, command, error="unlisted import: src/hidden.oil")
     for invalid in [b"use ../hidden;", b"use 3;", b"use hidden", b'use "hidden";', b"use;"]:
         main.write_bytes(invalid)
@@ -130,6 +187,7 @@ def imports(project):
     main.write_bytes(b"use _leaf2;")
     leaf.write_bytes(b"use main;")
     run(project, "bundle", error="import cycle: src/_leaf2.oil -> src/main.oil -> src/_leaf2.oil")
+    run(project, "graph-locked", error="import cycle:")
     leaf.unlink()
     run(project, "bundle", error="missing file: src/_leaf2.oil")
 
@@ -231,7 +289,9 @@ def diagnostics(project):
     run(project, "list", ".", "--manifest-digest", error="usage")
     run(project, "snapshot", "--manifest-digest", error="usage")
     run(project, "snapshot-locked", ".", "--unknown", error="usage")
-    assert b"bundle" in run(project, "--help")
+    run(project, "graph-locked", ".", "--manifest-digest", error="usage")
+    help_text = run(project, "--help")
+    assert b"bundle" in help_text and b"graph-locked" in help_text
     run(project, "bundle", error="missing file: Oil.pack")
     first = "root a\npackage a\n"
     single = first + "source a.oil\n"
@@ -295,31 +355,30 @@ def diagnostics(project):
 
 
 def locks(project):
+    def rejected(error):
+        for command in ("locked", "snapshot-locked", "graph-locked"):
+            run(project, command, error=error)
+        run(project, "snapshot-locked", ".", "--manifest-digest", error=error)
+
     manifest = project / "Oil.pack"
     lock = project / "Oil.lock"
     source = project / "a.oil"
     manifest.write_text("root a\npackage a\nsource a.oil\n")
     source.write_text("// fixture")
-    run(project, "locked", error="missing file: Oil.lock")
-    run(project, "snapshot-locked", error="missing file: Oil.lock")
+    rejected("missing file: Oil.lock")
     lock.symlink_to(source)
-    run(project, "locked", error="symlink in path: Oil.lock")
+    rejected("symlink in path: Oil.lock")
     lock.unlink()
     entries = run(project, "lock")
     lock.write_bytes(entries + b"\n")
-    run(project, "locked", error="unexpected data")
-    run(project, "snapshot-locked", error="unexpected data")
-    run(project, "snapshot-locked", ".", "--manifest-digest", error="unexpected data")
+    rejected("unexpected data")
     lock.write_bytes(entries[:-1])
-    run(project, "locked", error="Oil.lock mismatch: a.oil")
+    rejected("Oil.lock mismatch: a.oil")
     lock.write_bytes(entries)
     source.write_text("// changed")
-    run(project, "locked", error="Oil.lock mismatch: a.oil")
-    run(project, "snapshot-locked", error="Oil.lock mismatch: a.oil")
-    run(project, "snapshot-locked", ".", "--manifest-digest", error="Oil.lock mismatch: a.oil")
+    rejected("Oil.lock mismatch: a.oil")
     manifest.write_text(manifest.read_text() + "# edited")
-    run(project, "locked", error="Oil.lock mismatch: Oil.pack")
-    run(project, "snapshot-locked", ".", "--manifest-digest", error="Oil.lock mismatch: Oil.pack")
+    rejected("Oil.lock mismatch: Oil.pack")
     digest = sha256(manifest.read_bytes()).hexdigest().encode()
     assert run(project, "snapshot", ".", "--manifest-digest") == (
         digest + b"  Oil.pack\na.oil\0// changed\0\0"
@@ -341,6 +400,12 @@ def limits(project):
     assert run(project, "list").splitlines() == [
         f"{i}.oil".encode() for i in reversed(range(256))
     ]
+    (project / "Oil.lock").write_bytes(run(project, "lock"))
+    inventory(
+        project,
+        [(f"p{i}", [] if i == 255 else [f"p{i + 1}"]) for i in reversed(range(256))],
+        [(f"{i}.oil", f"p{i}", []) for i in reversed(range(256))],
+    )
     manifest.write_text("\n".join([*lines, "dep extra"]))
     run(project, "list", error="package limit")
     manifest.write_text("root a\npackage a\nsource 0.oil\nsource 1.oil\n")
@@ -360,6 +425,7 @@ def limits(project):
         file.write(b"b")
     run(project, "list", error="combined source exceeds 4 MiB")
     run(project, "bundle", error="combined source exceeds 4 MiB")
+    run(project, "graph-locked", error="combined source exceeds 4 MiB")
 
     # An import chain can be deeper than the package stack. Check all
     # 1024 descriptors, including the last digest and stack slot.
@@ -374,13 +440,18 @@ def limits(project):
     assert run(project, "lock") == expected
     (project / "Oil.lock").write_bytes(expected)
     snapshot(project, paths[::-1])
+    inventory(
+        project,
+        [("a", [])],
+        [(paths[i], "a", paths[i + 1:i + 2]) for i in reversed(range(1024))],
+    )
     assert run(project, "locked").splitlines() == [b"// leaf"] + [
         b" " * len(f"use part{i};") for i in range(1023, 0, -1)
     ]
 
 
 with tempfile.TemporaryDirectory(prefix="opack test ") as tmp:
-    for test in [graph, imports, records, enums, diagnostics, locks, limits]:
+    for test in [graph, module_edges, imports, records, enums, diagnostics, locks, limits]:
         directory = Path(tmp) / test.__name__
         directory.mkdir()
         test(directory)

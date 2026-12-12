@@ -19,6 +19,8 @@ fn enter(p: u64) -> unit needs { native, stderr } {
         };
         set(mark, 1);
         set(wrap_add(158000, cell(8)), p);
+        // Keep the package's dependency range intact for graph output.
+        set(wrap_add(158300, cell(8)), cell(wrap_add(p, 2)));
         inc(8)
     }
 }
@@ -29,7 +31,8 @@ fn finish(p: u64) -> unit needs { native, stderr } {
     if count == 0 { invalid(cell(wrap_add(p, 1)), "no sources for package: ", text(cell(p))) };
     for i in range(count) {
         set(wrap_add(159000, cell(9)), cell(wrap_add(first, i)));
-        inc(9)
+        inc(9);
+        set(wrap_add(178000, cell(9)), p)
     };
     set(wrap_add(p, 6), 2);
     set(8, wrap_sub(cell(8), 1))
@@ -39,7 +42,7 @@ fn resolve() -> unit needs { native, stderr } {
     enter(cell(5));
     while cell(8) != 0 {
         let p = cell(wrap_add(157999, cell(8)));
-        let next = wrap_add(p, 2);
+        let next = wrap_add(158299, cell(8));
         if cell(next) < cell(wrap_add(p, 3)) {
             let child = cell(cell(next));
             inc(next);

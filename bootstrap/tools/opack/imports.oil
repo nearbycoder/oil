@@ -8,6 +8,10 @@ fn source_token(id: u64) -> u64 needs { native } {
     cell(wrap_add(158999, id))
 }
 
+fn source_owner(id: u64) -> u64 needs { native } {
+    cell(wrap_add(178000, id))
+}
+
 fn bucket(key: u64) -> u64 needs { native } {
     let hash = fold i in range(width(key)) with h = 5381 {
         wrap_add(wrap_mul(h, 33), cell(wrap_add(key, i)))
@@ -161,7 +165,19 @@ fn visit(id: u64) -> unit needs { native, stderr } {
     }
 }
 
-fn resolve_imports() -> unit needs { native, stderr } {
+// The graph reuses single-file scratch after staging. One byte per
+// (importer, target) pair deduplicates repeated directives in at most
+// 1 MiB, independent of their count or the length of a shared path.
+fn import_edge(id: u64, child: u64) -> u64 needs { native } {
+    let row = wrap_mul(wrap_sub(id, 1), cell(9));
+    wrap_add(8388608, wrap_add(row, wrap_sub(child, 1)))
+}
+
+fn resolve_imports(graph: bool) -> unit needs { native, stderr } {
+    if graph {
+        let bytes = wrap_mul(cell(9), cell(9));
+        for i in range(wrap_add(bytes, 7) / 8) { set(wrap_add(1048576, i), 0) }
+    };
     for i in range(cell(9)) {
         visit(wrap_add(i, 1));
         while cell(17) != 0 {
@@ -172,7 +188,10 @@ fn resolve_imports() -> unit needs { native, stderr } {
                 inc(18);
                 set(wrap_add(167000, id), 2);
                 set(17, wrap_sub(cell(17), 1))
-            } else { visit(child) }
+            } else {
+                if graph { let stored = packed_set(import_edge(id, child), 1); };
+                visit(child)
+            }
         }
     }
 }

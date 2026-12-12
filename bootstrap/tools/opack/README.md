@@ -21,6 +21,7 @@ tmp=$(mktemp -d)
 project=bootstrap/tools/opack/example
 bootstrap/tools/opack/build.sh "$tmp/opack" "$target"
 "$tmp/opack" list "$project"
+"$tmp/opack" graph-locked "$project"
 "$tmp/opack" locked "$project" | "bootstrap/seeds/oil-$target" >"$tmp/hello"
 chmod +x "$tmp/hello"
 "$tmp/hello" Ada
@@ -119,6 +120,7 @@ partial write.
 | `bundle` | Import-resolved sources with type declarations first, ready for a compiler on stdin |
 | `lock` | SHA-256 of the exact manifest followed by each source in build order, in `sha256sum` format |
 | `locked` | The bundle after an exact check against `Oil.lock`, including line order and final newline |
+| `graph-locked` | JSON inventory of packages, modules, direct dependencies and file hashes after the same exact lock check |
 | `snapshot` | Original paths and source bytes in build order, for tools that need file-local positions |
 | `snapshot-locked` | The same snapshot after an exact check against `Oil.lock` |
 
@@ -148,13 +150,48 @@ opack lock > Oil.lock.new && mv Oil.lock.new Oil.lock
 sha256sum -c Oil.lock
 ```
 
-Only `locked` and `snapshot-locked` require or check the lock. Changing a manifest comment
-changes the lock. Compiler versions, targets, directory names and
+Only `locked`, `graph-locked` and `snapshot-locked` require or check the lock.
+Changing a manifest comment changes the lock. Compiler versions, targets, directory names and
 timestamps are excluded. Use a trusted lock and a stable local tree.
 The caller chooses the project directory. Below it, `opack` checks
 directory components and regular files without following symlinks.
 Metadata checks and file reads are separate system calls. Keep other
 writers out of the directory during a build.
+
+## Inspect a locked graph
+
+`opack graph-locked DIRECTORY` writes one compact JSON object followed by LF.
+It uses the same in-memory manifest and sources as the lock check. A missing,
+stale or malformed lock leaves stdout empty. The report contains only
+project-relative paths, so identical projects in different directories
+produce byte-identical output.
+
+| Field | Meaning |
+|---|---|
+| `schema` | `oil.pack.graph.v1` |
+| `root` | Name of the root package |
+| `manifestSha256` | Lowercase hex SHA-256 of the original `Oil.pack` bytes |
+| `packages` | One entry per package in dependency-first traversal order. Each has a unique `name` and direct `dependencies` by name in manifest order. |
+| `modules` | One entry per source in `list` order. Each has its unique `path`, owning `package`, original file `sha256` in lowercase hex, and direct `imports` by project-relative path in build order. |
+
+Repeated `use` directives produce a single edge. A sibling import can cross
+package boundaries, so use the module's `package` field to identify its
+owner. Each edge points to an earlier entry in the corresponding array.
+
+For example, with the variables above and `jq`, find every file that
+directly imports the greeting prefix. This prints `vendor/greet/greeting.oil`.
+
+```bash
+"$tmp/opack" graph-locked "$project" |
+    jq -r --arg file vendor/greet/prefix.oil \
+        '.modules[] | select(.imports | index($file)) | .path'
+```
+
+Compare module hashes by path between two verified reports to find edits.
+The graph describes declared `dep` and `use` edges. Oil's shared namespace
+also allows cross-file references without imports. Use
+[oindex](../oindex/) for declaration references and check the full project
+before skipping work based on a changed file.
 
 ## Bounds and verification
 
@@ -165,8 +202,8 @@ NUL-free source can occupy up to 3 MiB and the combined program up to
 4 MiB including separators. The seed applies its own [compiler limits](../../README.md).
 
 Run `bootstrap/tools/opack/verify.sh` from the repository root. It checks
-both ELF targets, exercises the graph and lock against independent Python
-oracles, checks exact snapshot bytes and compares piped executables to
+both ELF targets, exercises the JSON graph and lock against independent
+Python oracles, checks exact snapshot bytes and compares piped executables to
 direct multi-file builds with mixed enums and records and with
 the importer listed both before and after its dependency.
 Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to the absolute path
