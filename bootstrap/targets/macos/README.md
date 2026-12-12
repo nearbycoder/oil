@@ -64,6 +64,10 @@ For example, `use math;` at the start of a source file includes
 
 User-defined functions, typed bindings, guarded division, result matching,
 loops, folds and conditionals share the bootstrap language rules.
+[Records and enums](../../README.md#records-and-tagged-values) work
+within the native program. Each `result` carries a separate tag and a
+64-bit value. The native suite includes an exhaustive enum match and
+returns `18446744073709551615` from a function that accepts a record.
 
 | Builtins | Required effects |
 | --- | --- |
@@ -224,6 +228,14 @@ capture overflow, input restoration, failed redirects, seeks past 4 GiB
 and I/O errors.
 
 ### Native Apple silicon verification
+
+On 12 December 2026 UTC, an Apple silicon Mac running macOS 27.3
+accepted all 126 original ad hoc signatures from the
+[Linux build](https://github.com/nearbycoder/oil/tree/9b7c778/bootstrap/targets/macos).
+The six sample runs and 156 replay cases passed, including 94 cases
+with deliberate nonzero exits. This covers the loader, signatures and
+runtime on this macOS version. Other OS versions, Intel Macs, notarization
+and building the compiler on macOS remain unverified.
 
 Use the Linux cross-compiler to prepare a portable directory of executables,
 binary test input and expected output. From the repository root, choose a

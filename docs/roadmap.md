@@ -120,13 +120,14 @@ the measurements and remaining gaps for the general commands.
 - [x] 86. Test cross-target byte identity for stdin compilation and multi-file builds.
 - [x] 87. Generate a minimal Windows x64 PE executable and verify its entry and section layout.
 - [ ] 88. Run an Oil stdout and argument smoke test on Windows with native OS calls.
-- [ ] 89. Generate a minimal ARM64 Mach-O and validate load commands and signing on macOS.
+- [x] 89. Generate a minimal ARM64 Mach-O and validate load commands and signing on macOS.
 - [x] 90. Emit a standalone WebAssembly integer function directly from the self-hosted compiler.
 
 [Win64](../bootstrap/targets/windows/README.md) stdout, arguments and exit
-statuses have been exercised under Wine. [Apple silicon](../bootstrap/targets/macos/README.md)
-images have passed structural, signature and emulated instruction checks on
-Linux. Items 88 and 89 still need native hosts. The
+statuses have been exercised under Wine. Item 88 still needs a Windows host.
+The [Apple silicon suite](../bootstrap/targets/macos/README.md#native-apple-silicon-verification)
+passed native signature checks on 126 images and 162 execution checks on
+macOS 27.3. The
 [Wasm compiler](../bootstrap/targets/wasm/README.md) supports checked
 integer and boolean expressions, byte strings, results, deferred effects,
 output and workspace memory. Its optional runtime mode also supports
