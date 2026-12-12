@@ -13,7 +13,7 @@ locate the problem, edit the source and rerun the affected tests. Oil is
 experimental. The [platform matrix](docs/platform-bootstrap.md) shows what
 works on Linux, macOS, Windows and WebAssembly.
 
-[Live playground](https://nearbycoder.github.io/oil/) · [Language reference](docs/language.md) · [Agent guide](llms.txt) · [Benchmark lab](bench/README.md) · [0.2 progress](docs/oil-0.2.md) · [Language gaps](docs/language-gaps.md) · [Research and roadmap](docs/research.md)
+[Live playground](https://nearbycoder.github.io/oil/) · [Language reference](docs/language.md) · [Agent guide](AGENTS.md) · [Benchmark lab](bench/README.md) · [0.2 progress](docs/oil-0.2.md) · [Language gaps](docs/language-gaps.md) · [Research and roadmap](docs/research.md)
 
 ```oil
 export fn average(total: u64, requests: u64) -> u64 {
@@ -30,6 +30,15 @@ fn main() -> unit needs { stdout } {
 ```
 
 Removing the guard makes the compiler report `E041` at the division. The zero-request case is an explicit policy choice. Both branches are checked.
+
+## Install a native compiler
+
+Choose [Linux](https://nearbycoder.github.io/oil/#start),
+[Apple silicon](https://nearbycoder.github.io/oil/?platform=macos#start)
+or [Windows x64](https://nearbycoder.github.io/oil/?platform=windows#start).
+The commands verify the download and build a local program that prints
+`42`. The Windows compiler builds the [PE console subset](bootstrap/targets/windows/).
+[AGENTS.md](AGENTS.md) covers compiler selection, checked edits and project tests.
 
 ## Compile Oil with Oil
 

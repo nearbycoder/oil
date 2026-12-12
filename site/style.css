@@ -1430,6 +1430,36 @@ textarea::selection {
 }
 .install {
   min-width: 0;
+  container-type: inline-size;
+}
+.install .runs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  width: 100%;
+}
+.install .runs button {
+  padding-inline: 3px;
+  min-height: 40px;
+}
+@container (max-width: 490px) {
+  .install .runs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .install .runs button:last-child {
+    grid-column: 1 / -1;
+  }
+}
+.install-target {
+  color: var(--gold);
+  font: 500 13px/1.6 var(--mono);
+  padding: 16px 24px 0;
+}
+.install-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  margin-top: 16px;
 }
 .droplet {
   display: block;
@@ -1461,10 +1491,12 @@ textarea::selection {
   margin-left: auto;
 }
 .shell pre {
-  padding: 20px 24px;
+  padding: 12px 24px 20px;
   overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
   color: #f1ede6;
-  line-height: 1.95;
+  line-height: 1.65;
   font-size: 13px;
 }
 .install .fine .link {
@@ -1631,8 +1663,11 @@ footer a:last-child {
     font-size: 26px;
   }
   .shell pre {
-    padding: 18px 16px;
+    padding: 10px 16px 18px;
     font-size: 12px;
+  }
+  .install-target {
+    padding-inline: 16px;
   }
   .runs button {
     padding-inline: 12px;

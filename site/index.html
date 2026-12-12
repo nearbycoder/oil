@@ -1580,9 +1580,10 @@
           <div class="intro">
             <h2>Get started</h2>
             <p>
-              Build Oil from its own source and verify that it reproduces
-              itself. The Linux and Apple silicon seeds need no other
-              compiler or libraries.
+              Choose your platform and paste the commands in a writable
+              folder. They verify the native compiler, create a new
+              <code>oil-demo</code> folder and run a program that prints
+              <code>42</code>. Your system PATH stays unchanged.
             </p>
             <img
               class="droplet"
@@ -1594,49 +1595,19 @@
             />
           </div>
           <div class="install">
-            <div class="runs" role="group" aria-label="Installation">
-              <button id="x64" aria-pressed="true">Linux x64</button>
-              <button id="arm64" aria-pressed="false">Linux ARM64</button>
-              <button id="reference" aria-pressed="false">Reference</button>
-            </div>
-            <div class="shell panel">
-              <div class="prompt">
-                <svg><use href="#terminal" /></svg>Terminal
-                <button
-                  id="copy-commands"
-                  aria-label="Copy installation commands"
-                >
-                  <svg><use href="#copy" /></svg>
-                </button>
-              </div>
-              <pre id="commands">
-git clone https://github.com/nearbycoder/oil.git
-cd oil/bootstrap
-sha256sum -c SHA256SUMS
-./seeds/oil-linux-x64 build oil.oil -o ./oil
-./oil build oil.oil -o ./second
-cmp ./oil ./second
-./second build effects.oil -o ./effects
-./effects</pre>
-            </div>
+            <!-- installation -->
             <p class="fine">
-              Review the
-              <a
-                class="link"
-                href="https://github.com/nearbycoder/oil/tree/main/bootstrap"
-                >seed provenance</a
-              >
-              before running a binary. The self-hosted compiler supports
-              <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap/tests/parametric"
-                >generic results</a>, typed recovery and the
-              <a class="link" href="https://github.com/nearbycoder/crude"
-                >Crude UI framework</a>. Oil’s
-              <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap/targets/wasm"
-                >WebAssembly generator</a> supports scalar records and typed results.
-              The playground uses the <a class="link" href="./llms-reference.txt">reference compiler</a>.
-              Agents can look up <a class="link" href="./builtins.json">Linux builtin signatures</a>
-              and use <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap/tools/oagent">oagent</a>
-              to generate tested patches for locked projects.
+              The macOS build requires Apple silicon. Windows x64 supports
+              a <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap/targets/windows">subset of Oil</a>
+              for console programs. No extra compiler or runtime is required
+              for native downloads. The playground uses the separate
+              <a class="link" href="./llms-reference.txt">Rust reference compiler</a>.
+            </p>
+            <p class="fine">
+              Review the <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap#verification-and-provenance">seed provenance</a>
+              before running a binary. Agents can look up
+              <a class="link" href="./builtins.json">Linux builtin signatures</a>
+              or read the <a class="link" href="./llms.txt">Linux compiler guide</a>.
             </p>
           </div>
         </div>
@@ -1645,7 +1616,7 @@ cmp ./oil ./second
             href="https://github.com/nearbycoder/oil/blob/main/docs/language.md"
             >Language reference <svg><use href="#out" /></svg
           ></a>
-          <a href="./llms.txt"
+          <a href="./AGENTS.md"
             >Agent guide <svg><use href="#out" /></svg
           ></a>
           <a href="https://github.com/nearbycoder/oil/tree/main/examples"

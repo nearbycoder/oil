@@ -10,8 +10,9 @@ node tests/requests.mjs
 mkdir -p out
 dir=$(mktemp -d "$PWD/out/pages.XXXXXX")
 cp site/* "$dir/"
+scripts/native-downloads.sh "$dir"
 cp target/wasm32-unknown-unknown/release/oil_lang.wasm "$dir/oil.wasm"
-cp llms.txt llms-reference.txt bootstrap/agent/builtins.json assets/icon.svg "$dir/"
+cp AGENTS.md llms.txt llms-reference.txt bootstrap/agent/builtins.json assets/icon.svg "$dir/"
 sed '/<rect /d' assets/wordmark.svg > "$dir/logo.svg"
 cp bench/results/previous-*.json bench/results/initial-*.json "$dir/"
 cp bench/results/freestanding.json bench/results/history/freestanding-*.json "$dir/"
@@ -43,6 +44,7 @@ cp bench/results/linux-x86_64.json "$dir/results.json"
 touch "$dir/.nojekyll"
 git rev-parse HEAD > "$dir/version.txt"
 node scripts/site.mjs "$dir"
+node tests/installs.mjs "$dir"
 echo "Built $dir"
 if [[ ${1:-} == --publish ]]; then
     git fetch origin

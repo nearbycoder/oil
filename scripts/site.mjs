@@ -15,6 +15,7 @@ import {
 } from "../site/view.mjs";
 import { pickerTrigger } from "../site/picker.mjs";
 import { commandInputs } from "./inputs.mjs";
+import { installation } from "./installs.mjs";
 import { inputPlots } from "../site/inputs.mjs";
 import { raceHTML } from "../site/race.mjs";
 import { suites } from "../site/studies.mjs";
@@ -41,7 +42,14 @@ import {
 
 const dir = resolve(process.argv[2]);
 const read = (name) => readFileSync(resolve(dir, name), "utf8");
-const version = read("version.txt").trim().slice(0, 12);
+const revision = read("version.txt").trim();
+const version = revision.slice(0, 12);
+// Relative repository links in the agent guide must also work from Pages.
+const guide = read("AGENTS.md").replace(/\]\(((?:bootstrap|docs)\/[\w./-]+)\)/g, (_, path) => {
+  readFileSync(resolve(path));
+  return `](https://github.com/nearbycoder/oil/blob/${revision}/${path})`;
+});
+writeFileSync(resolve(dir, "AGENTS.md"), guide);
 const inputs = commandInputs();
 inputPlots(inputs); // Validate all optional charts before publishing the compact data.
 writeFileSync(resolve(dir, "command-inputs.json"), JSON.stringify(inputs));
@@ -121,6 +129,7 @@ const race = raceHTML(
   JSON.parse(read("levenshtein-kernel.json")),
 );
 const slots = [
+  ["<!-- installation -->", installation(dir)],
   ["<!-- Levenshtein race -->", race],
   ["<!-- graph art -->", read("stream.svg")],
   ["<!-- measurements -->", highlights(study.results, standalone, timings, matched)],
@@ -192,7 +201,7 @@ for (const name of files.filter((f) => /\.(html|mjs|css)$/.test(f))) {
     assert.doesNotMatch(text, /<(?:select|meter)\b/i);
   }
   text = text.replace(
-    /\.\/([\w.-]+\.(?:mjs|wasm|json|css|svg|webp|txt|woff2))(?=["')])/g,
+    /\.\/([\w.-]+\.(?:mjs|wasm|json|css|svg|webp|txt|md|woff2))(?=["')])/g,
     (path, file) => {
       assert.ok(
         files.includes(file),

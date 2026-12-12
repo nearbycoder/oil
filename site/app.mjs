@@ -2,6 +2,28 @@ import { initRaces } from "./replay.mjs";
 import { picker } from "./picker.mjs";
 import { samples } from "./samples.mjs";
 const $ = (id) => document.getElementById(id);
+const platforms = [...document.querySelectorAll(".install .runs button")].map(b => b.id);
+switchRun(platforms, (index) => {
+  platforms.forEach((id, i) => { $("setup-" + id).hidden = i !== index; });
+});
+const requestedPlatform = new URLSearchParams(location.search).get("platform");
+if (platforms.includes(requestedPlatform)) $(requestedPlatform).click();
+for (const [button, id] of [
+  ["copy-result", "value"],
+  ...platforms.map((id) => ["copy-" + id, "commands-" + id]),
+]) {
+  const b = $(button),
+    icon = b.innerHTML;
+  b.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($(id).textContent);
+      b.textContent = "Copied";
+    } catch {
+      b.textContent = "Copy failed";
+    }
+    setTimeout(() => (b.innerHTML = icon), 1400);
+  };
+}
 if ($("levenshtein")) initRaces($("levenshtein"));
 const editor = $("source");
 const example = picker(
@@ -140,22 +162,6 @@ editor.onkeydown = (e) => {
 };
 if (!navigator.platform.includes("Mac"))
   document.querySelector("kbd").textContent = "Ctrl ↵";
-for (const [button, id] of [
-  ["copy-result", "value"],
-  ["copy-commands", "commands"],
-]) {
-  const b = $(button),
-    icon = b.innerHTML;
-  b.onclick = async () => {
-    try {
-      await navigator.clipboard.writeText($(id).textContent);
-      b.textContent = "Copied";
-    } catch {
-      b.textContent = "Copy failed";
-    }
-    setTimeout(() => (b.innerHTML = icon), 1400);
-  };
-}
 if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
@@ -498,19 +504,6 @@ const getTimings = onDemand(
 );
 switchRun(speedButtons, getTimings);
 if (!firstPlot) getTimings(0);
-
-const x64 = $("commands").textContent;
-const arm64 = x64.replace("oil-linux-x64", "oil-linux-arm64");
-const reference = [
-  "git clone https://github.com/nearbycoder/oil.git",
-  "cd oil",
-  "cargo build --release --locked",
-  "./target/release/oil run examples/flight.oil",
-  "./target/release/oil check examples/server.oil --json",
-].join("\n");
-switchRun(["x64", "arm64", "reference"], (i) => {
-  $("commands").textContent = [x64, arm64, reference][i];
-});
 
 // Delegation keeps the plots interactive when a different compiler run loads.
 function inspect(plot, index) {
