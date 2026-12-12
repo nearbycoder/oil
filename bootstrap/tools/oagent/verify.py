@@ -94,6 +94,32 @@ def context(folder):
         ("Order", 2), ("order", 1), ("Receipt", 1), ("receipt", 1), ("main", 0)]
     missing = agent(folder, "context", "missing", failure="context")
     assert missing["detail"]["error"]["code"] == "missing_root"
+
+    # A call in main selects a vendored function. Changing the selector
+    # leaves both the snapshot digest and the entire selection intact.
+    call = agent(folder, "context-position", "2", "4", "26")
+    cursor = call["context"].pop("cursor")
+    assert call == first and (cursor["kind"], cursor["name"]) == ("reference", "order")
+    loc = cursor["location"]
+    assert (loc["file"], loc["line"], loc["column"]) == (2, 4, 24)
+    definition = agent(folder, "context-position", "2", "3", "4", "--deps")
+    assert definition["context"].pop("cursor")["kind"] == "definition"
+    assert definition == deps
+
+    for code, *position in [
+        ("invalid_position", "3", "1", "1"),
+        ("invalid_position", "0", "one", "1"),
+        ("no_symbol", "1", "1", "5"),
+        ("unresolved_reference", "2", "6", "5", "--deps"),
+    ]:
+        result = agent(folder, "context-position", *position, failure="context")
+        assert result["detail"]["error"]["code"] == code and result["snapshot"] == first["snapshot"]
+    patch = WORK / "context.diff"
+    for args in [("1", "6"), ("1", "6", "16", "--deps", "--deps"),
+                 ("1", "6", "16", "--snapshot", first["snapshot"], "-o", patch)]:
+        agent(folder, "context-position", *args, failure="usage")
+    assert not os.path.lexists(patch)
+    agent(folder, "context", "--position", failure="usage")
     return first["snapshot"]
 
 
@@ -133,8 +159,11 @@ def edits(folder, snapshot):
     stock = {path: (folder / path).read_bytes() for path in FILES}
     # Pick a match pattern in receipt.oil. The definition and constructor
     # are in the vendor package, as is another match.
+    variant = agent(folder, "context-position", "1", "6", "16")
+    assert variant["snapshot"] == snapshot
+    assert (variant["context"]["cursor"]["name"], variant["context"]["root"]) == ("Filled", "Order")
     expected = {path: body.replace(b"Filled", b"Reserved") for path, body in stock.items()}
-    verify_patch(folder, snapshot, "variant", expected,
+    verify_patch(folder, variant["snapshot"], "variant", expected,
                  "rename-position", "1", "6", "16", "Reserved")
 
     expected = stock.copy()
@@ -207,6 +236,7 @@ def stale(folder, snapshot):
     lock = folder / "Oil.lock"
     lock.write_bytes(lock.read_bytes() + b"\n")
     agent(folder, "context", "order", failure="pack")
+    agent(folder, "context-position", "2", "4", "24", failure="pack")
     reject(folder, snapshot, *rename, stage="pack")
     relock(folder)
     # A same-size edit outside this declaration leaves the rename sites
@@ -220,6 +250,7 @@ def stale(folder, snapshot):
     relock(folder)
     current = agent(folder, "context", "order")["snapshot"]
     assert current != snapshot
+    assert agent(folder, "context-position", "2", "4", "24")["snapshot"] == current
     rejected = reject(folder, snapshot, *rename, stage="snapshot")
     assert rejected["snapshot"] == current
     reject(folder, snapshot, "rename-position", "1", "6", "16", "Reserved", stage="snapshot")
@@ -228,6 +259,13 @@ def stale(folder, snapshot):
     relock(folder)
     assert agent(folder, "context", "order")["snapshot"] != current
     reject(folder, current, *rename, stage="snapshot")
+
+    # A resolvable call with a bad argument must still fail compiler checks.
+    source = folder / FILES[2]
+    source.write_bytes(source.read_bytes().replace(b"order(20, 8)", b"order(true, 8)", 1))
+    relock(folder)
+    failure = agent(folder, "context-position", "2", "4", "24", failure="check")
+    assert not failure["detail"]["ok"]
 
 
 def failed_tests(folder):

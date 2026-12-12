@@ -14,8 +14,8 @@ stock_files = [project / name for name in ("vendor/stock/order.oil", "src/receip
 frame_files = [frames / "src/protocol.oil", frames / "src/main.oil"]
 
 
-def run(*args, error=None):
-    result = subprocess.run([*sys.argv[3:], *args], capture_output=True, timeout=10)
+def run(*args, error=None, env=None):
+    result = subprocess.run([*sys.argv[3:], *args], capture_output=True, timeout=10, env=env)
     assert result.returncode == (2 if error else 0) and not result.stderr, result
     doc = json.loads(result.stdout)
     assert doc["ok"] == (error is None), doc
@@ -58,13 +58,94 @@ def query(mode, root, paths):
     return doc, {row["name"]: row for row in rows}
 
 
+def position(mode, paths, file, line, column, error=None):
+    args = ["--position", str(file), str(line), str(column), "--", *paths]
+    doc, _ = run(sys.argv[1], "--" + mode, *args, error=error)
+    if error:
+        return doc["error"]
+    assert (doc["schema"], doc["mode"]) == ("oil.context.v1", mode)
+    root, = [row for row in doc["declarations"] if row["distance"] == 0]
+    assert doc["root"] == root["name"] and "source" in root
+    loc = doc["cursor"]["location"]
+    assert (loc["file"], loc["line"]) == (file, line)
+    assert loc["column"] <= column < loc["column"] + loc["endByte"] - loc["byte"]
+    if len(sys.argv) > 2:
+        index, _ = run(sys.argv[2], *args)
+        target, = index["declarations"]
+        assert root["id"] == target["id"] and doc["cursor"] == index["cursor"]
+    return doc
+
+
+def position_cases(path):
+    # A model and function can share a spelling. Follow one declaration ID
+    # even when the other is reachable through two real edges.
+    path.write_bytes(b"fn score()->u64 { 1 }\nfn work()->u64 { score() }\nmodel score { step work; }\n")
+    for mode in ("impact", "deps"):
+        problem, _ = run(sys.argv[1], "--" + mode, "score", path, error="ambiguous_name")
+        assert problem["error"]["line"] == 3
+    fn = position("impact", [path], 0, 2, 22)
+    model = position("deps", [path], 0, 3, 7)
+    assert [r["distance"] for r in fn["declarations"]] == [0, 1, 2]
+    assert [r["distance"] for r in model["declarations"]] == [2, 1, 0]
+    assert position("deps", [path], 0, 3, 20)["root"] == "work"
+
+    # Tabs, CR and UTF-8 bytes count individually. A label and a projection
+    # with identical text can target different records on the same line.
+    body = '\tlet s = "😀é"; A(x: p.x).x'.encode()
+    path.write_bytes(b"record A(x: u64);\r\nrecord B(x: u64);\r\nfn value(p: B)->u64 {\r\n"
+                     + body + b"\r\n}\r\nfn choose<T>(x:T)->T { x }")
+    for col, owner in [(body.index(b"x:") + 1, "A"), (body.index(b"p.x") + 3, "B"), (len(body), "A")]:
+        assert position("deps", [path], 0, 4, col)["root"] == owner
+    assert position("impact", [path], 0, 2, 10)["root"] == "B"
+    for col in (11, 16, 20):
+        assert position("deps", [path], 0, 6, col)["root"] == "choose"
+    for col in (1, body.index(b'"') + 2, len(body) + 1, len(body) + 2):
+        issue = position("impact", [path], 0, 4, col, "no_symbol")
+        assert (issue["line"], issue["column"]) == (4, col)
+    for file, line, col in [(1, 1, 1), (0, 7, 1), (0, 0, 1), (0, 2, 0), (0, 4, len(body) + 3),
+                            (-1, 1, 1), (0, "?", 1), (0, 1, "00000001")]:
+        position("deps", [path], file, line, col, "invalid_position")
+
+    # The base of a record update can start with a call or a local.
+    body = b"fn copy(p:A)->A { let q = A(..p); A(..base(q)) }"
+    path.write_bytes(b"record A(x:u64);\nfn base(p:A)->A { p }\n" + body)
+    position("deps", [path], 0, 3, body.index(b"..p") + 3, "no_symbol")
+    assert position("deps", [path], 0, 3, body.index(b"base") + 1)["root"] == "base"
+
+    # Neither an unknown receiver nor a local read links to a same-named
+    # declaration. Builtins have no declaration in the supplied files.
+    body = b"fn f(p: Missing)->u64 { unknown(p.x); print(p); A(y: 1).z }"
+    path.write_bytes(b"record A(x: u64);\nfn x()->u64 { 0 }\n" + body)
+    for spelling in (b"Missing", b"unknown", b"x", b"print", b"y", b"z"):
+        col = body.index(spelling) + 1
+        issue = position("impact", [path], 0, 3, col, "unresolved_reference")
+        assert (issue["file"], issue["line"], issue["column"]) == (str(path), 3, col)
+    position("deps", [path], 0, 3, body.index(b"p.x") + 1, "no_symbol")
+    position("deps", [path], 0, 3, len(body) + 1, "no_symbol")
+
+
 def main():
+    help_doc, _ = run(sys.argv[1], "--help")
+    assert "--position" in help_doc["usage"] and help_doc["coordinates"]["columnUnit"] == "byte"
+    for args in [[], ["--impact", "order", "--"], ["--deps", "--position", "0", "1", "1"],
+                 ["--position", "0", "1", "1", *stock_files], ["--impact", "bad!", *stock_files]]:
+        issue, _ = run(sys.argv[1], *args, error="usage")
+        assert issue["schema"] == "oil.context.v1" and "ocontext" in issue["error"]["message"]
+
     doc, rows = query("impact", "order", stock_files)
     assert (doc["total"], doc["matched"], doc["omitted"]) == (8, 5, 3)
     assert doc["tests"] == ["test_exact_stock", "test_shortfall", "test_remaining"]
     assert set(rows) == {"order", "main", *doc["tests"]}
     assert rows["order"]["signature"] == "fn order(stock: u64, requested: u64) -> Order"
     assert rows["main"]["effects"] == ["stdout"] and rows["main"]["file"] == 2
+    by_call = position("impact", stock_files, 2, 4, 24)
+    assert by_call.pop("cursor")["name"] == "order" and by_call == doc
+    assert position("deps", stock_files, 1, 6, 16)["root"] == "Order"
+    assert position("impact", stock_files, 2, 6, 18)["root"] == "Receipt"
+    position("impact", stock_files, 0, 1, 12, "no_symbol")
+    if not sys.argv[3:]:
+        standalone, _ = run(Path(sys.argv[1]).resolve(), "--impact", "order", "--", *stock_files, env={"PATH": ""})
+        assert standalone == doc
 
     doc, rows = query("deps", "decode", frame_files)
     assert set(rows) == {"Header", "FrameError", "validate", "octet", "decode"}
@@ -110,6 +191,7 @@ def main():
         path.write_bytes(b"fn split()->unit {")
         other.write_bytes(b"}")
         run(sys.argv[1], "--deps", "split", path, other, error="cross_file_declaration")
+        position_cases(path)
 
     # Compare a large transitive closure as well as the small project fixtures.
     doc, rows = query("impact", "emit", [bootstrap / "oil.oil"])

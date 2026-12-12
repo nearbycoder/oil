@@ -9,6 +9,7 @@ umask 077
 usage() {
     cat <<'HELP'
 Usage: oagent context PROJECT NAME [--deps]
+       oagent context-position PROJECT FILE_INDEX LINE COLUMN [--deps]
        oagent label PROJECT RECORD --snapshot HASH -o PATCH [--timeout SECONDS]
        oagent rename PROJECT OLD NEW --snapshot HASH -o PATCH [--timeout SECONDS]
        oagent rename-position PROJECT FILE_INDEX LINE COLUMN NEW --snapshot HASH -o PATCH [--timeout SECONDS]
@@ -43,17 +44,28 @@ fail() {
 trap 'fail "agent driver failure"' ERR
 
 if [[ ${1:-} == --help && $# == 1 ]]; then usage; exit 0; fi
-[[ $# -ge 3 && -n $2 ]] || fail "expected a command, project and symbol"
+[[ $# -ge 3 && -n $2 ]] || fail "expected a command, project and target"
 command=$1
 project=$2
 if [[ $project != /* ]]; then project=$PWD/$project; fi
 shift 2
 case $command in
-    context)
-        if [[ $# == 1 ]]; then query=(--impact "$1")
-        elif [[ $# == 2 && $2 == --deps ]]; then query=(--deps "$1")
-        else fail "expected NAME and optional --deps"; fi
-        shift "$#" ;;
+    context|context-position)
+        if [[ $command == context ]]; then
+            [[ $1 != -* ]] || fail "expected NAME and optional --deps"
+            query=(--impact "$1")
+            shift
+        else
+            (( $# >= 3 )) || fail "expected FILE_INDEX LINE COLUMN and optional --deps"
+            query=(--impact --position "$1" "$2" "$3")
+            shift 3
+        fi
+        if (( $# )); then
+            [[ $# == 1 && $1 == --deps ]] || fail "expected optional --deps"
+            query[0]=--deps
+            shift
+        fi
+        command=context ;;
     label)
         query=(--name "$1")
         shift ;;
@@ -155,7 +167,7 @@ stage=check
 (cd a && ../seed check --json "${sources[@]}") >check || fail "compiler rejected project" check
 if [[ $command == context ]]; then
     stage=context
-    (cd a && ../context "${query[@]}" "${sources[@]}") >selection ||
+    (cd a && ../context "${query[@]}" -- "${sources[@]}") >selection ||
         fail "context unavailable" selection
     printf '{"schema":"oil.agent.v1","ok":true,"stage":"context","target":"%s","snapshot":"%s","context":%s}\n' \
         "$host" "$snapshot" "$(<selection)"

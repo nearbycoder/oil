@@ -1,12 +1,90 @@
 // Use oindex's resolver and closure unchanged. Keep the same declaration
 // IDs, but give each result a file-local, half-open byte range.
-fn context_options() -> unit needs { native, stdout, args } {
-    if argc() < 3 || (!equal(arg(0), "--impact") && !equal(arg(0), "--deps")) {
-        print("{\"schema\":\"oil.context.v1\",\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"(--impact | --deps) NAME FILE ...\"}}");
-        process_exit(2)
+fn context_synopsis() -> bytes {
+    "ocontext (--impact | --deps) (NAME | --position FILE_INDEX LINE COLUMN) [--] FILE ..."
+}
+fn context_usage() -> unit needs { native, stdout } {
+    write("{\"schema\":\"oil.context.v1\",\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"");
+    write(context_synopsis());
+    print("\"}}");
+    process_exit(2)
+}
+
+// Report malformed coordinates just like a position outside the file.
+// Seven decimal digits suffice for the indexer's 2 MiB source limit.
+fn context_coordinate(index: u64) -> u64 needs { native, stdout, args } {
+    let text = arg(index);
+    if len(text) == 0 || len(text) > 7 { invalid_position() };
+    let n = fold j in range(len(text)) with value = 0 {
+        let c = byte_or(text, j, 0);
+        if !digit(c) { invalid_position() };
+        wrap_add(wrap_mul(value, 10), wrap_sub(c, 48))
     };
-    options();
-    if cell(6) == argc() { usage() }
+    if index != 2 && n == 0 { invalid_position() };
+    n
+}
+
+fn context_options() -> unit needs { native, stdout, args } {
+    if argc() == 1 && equal(arg(0), "--help") {
+        write("{\"schema\":\"oil.context.v1\",\"ok\":true,\"usage\":\"");
+        write(context_synopsis());
+        print("\",\"coordinates\":{\"fileBase\":0,\"lineBase\":1,\"columnBase\":1,\"columnUnit\":\"byte\"}}");
+        process_exit(0)
+    };
+    if argc() < 3 || (!equal(arg(0), "--impact") && !equal(arg(0), "--deps")) { context_usage() };
+    set(10, if equal(arg(0), "--impact") { 6 } else { 5 });
+    if equal(arg(1), "--position") {
+        if argc() < 6 { context_usage() };
+        set(34, 1);
+        set(35, context_coordinate(2));
+        set(36, context_coordinate(3));
+        set(37, context_coordinate(4));
+        set(6, 5)
+    } else {
+        let text = arg(1);
+        if len(text) == 0 || len(text) > 256 || !alpha(byte_or(text, 0, 0)) { context_usage() };
+        for j in range(len(text)) {
+            let c = byte_or(text, j, 0);
+            if !alpha(c) && !digit(c) { context_usage() };
+            put(128, j, c)
+        };
+        set(17, len(text));
+        set(6, 2)
+    };
+    if equal(arg(cell(6)), "--") { inc(6) } else {
+        if byte_or(arg(cell(6)), 0, 0) == 45 { context_usage() }
+    };
+    if cell(6) >= argc() { context_usage() }
+}
+
+fn context_unlinked_site(i: u64) -> bool needs { native } {
+    let prev = wrap_sub(i, 1);
+    projection_member(i) || label_callee(i) != 0 ||
+        (record_name(i) && (annotation_colon(prev) || is_name(prev, "->") ||
+                            payload_annotation(i) || first(wrap_add(i, 1)) == 46))
+}
+
+// A cursor must identify a declaration or a resolved site. In particular
+// locate() leaves an unknown projection on the enclosing function. Never
+// return that function or infer a receiver from a matching field name.
+fn context_position(line: u64) -> unit needs { native, stdout, args } {
+    locate();
+    let owner = cell(27);
+    if cell(28) == 0 {
+        if owner != 0 {
+            for j in range(sites_length(owner)) {
+                let i = wrap_add(sites_start(owner), j);
+                if under_cursor(i) && alpha(first(i)) && context_unlinked_site(i) {
+                    syntax(i, "unresolved_reference")
+                }
+            }
+        };
+        fail("no_symbol", cell(35), cell(25), line, cell(37))
+    };
+    if cell(26) == 0 { syntax(cell(28), "unresolved_reference") };
+    // Seed by declaration address. With no name in cell 17, closure()
+    // cannot add an unrelated model or function with the same spelling.
+    visit(cell(26), 1, 0)
 }
 
 // Only parsed identifiers, numbers and signature punctuation can appear
@@ -86,14 +164,21 @@ fn main() -> unit needs { native, fs, args, stdin, stdout } {
     set(3, 1);
     context_options();
     inputs();
+    let line = cell(36);
+    if cell(34) != 0 { position_offset() };
     parse();
     references();
+    if cell(34) != 0 { context_position(line) };
     closure();
     if cell(23) == 0 {
         write("{\"schema\":\"oil.context.v1\",\"ok\":false,\"error\":{\"code\":\"missing_root\",\"name\":");
         json_string(arg(1));
         print("}}");
         process_exit(2)
+    };
+    // closure() queues all roots before it follows the first edge.
+    if cell(23) > 1 && get(get(4060000, 1), 13) == 1 {
+        syntax(cell(get(4060000, 1)), "ambiguous_name")
     };
     // The indexer accepts declarations spanning file boundaries. Such a
     // declaration cannot be represented as a single editable file range.
@@ -107,6 +192,7 @@ fn main() -> unit needs { native, fs, args, stdin, stdout } {
     out(if cell(10) == 6 { "impact" } else { "deps" });
     out("\",\"root\":");
     name(cell(get(4060000, 0)));
+    if cell(34) != 0 { cursor() };
     out(",\"files\":[");
     for i in range(cell(15)) {
         comma(i);

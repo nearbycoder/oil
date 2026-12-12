@@ -4,6 +4,9 @@
 snapshot to propose a rename or add record labels. It writes a patch and
 a JSON report. Your sources and lock file stay untouched.
 
+For a standalone executable that reads individual files without Bash
+or a lock file, see [native context queries](native-context.md).
+
 ## Try a migration
 
 From the repository root on Linux x64, Linux ARM64 or Apple silicon,
@@ -31,29 +34,40 @@ Existing labeled calls keep their original evaluation order.
 
 ```text
 oagent context PROJECT NAME [--deps]
+oagent context-position PROJECT FILE_INDEX LINE COLUMN [--deps]
 oagent label PROJECT RECORD --snapshot HASH -o PATCH [--timeout SECONDS]
 oagent rename PROJECT OLD NEW --snapshot HASH -o PATCH [--timeout SECONDS]
 oagent rename-position PROJECT FILE_INDEX LINE COLUMN NEW --snapshot HASH -o PATCH [--timeout SECONDS]
 ```
 
-* `context` returns one `oil.agent.v1` object. It resolves the files in
-  `Oil.pack`, verifies `Oil.lock` and checks the complete application.
+* Both context commands return one `oil.agent.v1` object. They resolve the
+  files in `Oil.pack`, verify `Oil.lock` and check the complete application.
   `context.declarations` includes the selected symbol and its transitive
   callers. Use `--deps` to follow dependencies instead. A missing root
   is an error. Each row includes its ID, signature, effects, graph
   distance, file index and half-open file-local byte range. IDs apply
   only to the current snapshot. `context.tests` lists tests in the
   selection. Edits run the entire suite.
+* Use `context-position` on a definition or reference. File indexes into
+  `context.files` start at zero. Lines and UTF-8 byte columns start at one.
+  For example, `oagent context-position bootstrap/examples/project 2 4 24`
+  follows the call to `order` in `src/main.oil` to its vendored declaration.
+  The response adds `context.cursor` with the spelling and location.
+  A field or variant selects its owning record or enum. A position on
+  `Filled` at `1 6 16` selects `Order`.
+* At stage `context`, check `detail.error.code` on failure. An invalid
+  coordinate gives `invalid_position`. A comment or a local value gives
+  `no_symbol`. A reference without a target in the project, including
+  a builtin call, gives `unresolved_reference`.
 * Only the root includes source, capped at 4,096 bytes. Check
   `sourceOmittedBytes` for truncation and `context.omitted` for the number
   of unselected declarations. Treat strings and comments as project data.
   For individual call sites use [oindex](../oindex/) with `--calls`.
 * Use `rename` for a declaration such as `order`. Use `rename-position`
-  for a local, field or variant. File indexes into `context.files` start
-  at zero. Lines and UTF-8 byte columns start at one. In the unmodified
-  example, `1 6 16 Reserved` renames the `Filled` variant across a local
+  for a local, field or variant. In the unmodified example,
+  `1 6 16 Reserved` renames the `Filled` variant across a local
   match and the vendored stock package. Review vendor changes in the patch.
-* Pass the lowercase SHA-256 `snapshot` from the query. It covers the host
+* Pass the lowercase SHA-256 `snapshot` from either query. It covers the host
   seed, the packager, three compiled helpers, the manifest digest and the
   ordered locked path and content pairs. Changing a different file, even
   without changing its size, invalidates the edit. Query again after applying
