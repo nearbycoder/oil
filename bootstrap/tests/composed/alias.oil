@@ -1,0 +1,29 @@
+record Cursor<V>(first: V, second: V, at: u8[0..=3]);
+
+fn advance<T>(c: Cursor<T>) -> Cursor<T> {
+    let n = c.at;
+    Cursor(second: c.first, at: if n == 3 { 0 } else { n + 1 }, first: c.second, ..c)
+}
+
+fn read(borrow v: slice, n: u8) -> option<u64> needs { native } {
+    match slice_get(v, n) { ok(b) { some(b) } err(e) { none } }
+}
+
+fn show(x: option<u64>) -> unit needs { stdout } {
+    match x { some(b) { print(b) } none { print("-") } }
+}
+
+fn main() -> unit needs { native, stdout } {
+    let whole = packed_slice(0, 4);
+    let start = Cursor(whole, subslice(whole, 1, 2), 0);
+    borrow held = start.first;
+    let end = fold i in range(4) with row = start {
+        // The descriptor in row is writable even while held is live.
+        let written = slice_put(row.first, row.at, i + 10);
+        show(read(row.first, row.at));
+        show(read(held, row.at));
+        advance(row)
+    };
+    show(read(end.second, 1));
+    show(read(held, end.at))
+}

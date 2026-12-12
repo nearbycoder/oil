@@ -1,0 +1,40 @@
+const MAX_COUNT: u64 = 2 * 2;
+record Row<A, B, C, V>(head: V, a: A, b: B, count: u8[1..=MAX_COUNT],
+                       c: C, extra: A, tail: V, ready: bool);
+
+fn number(flag: bool) -> u64 { if flag { 1 } else { 0 } }
+
+// Distinguish descriptors with equal lengths and different first bytes.
+// Empty and invalid views produce distinct errors.
+fn inspect(borrow view: slice) -> u64 needs { native } {
+    let alias: slice = subslice(view, 0, slice_len(view));
+    match slice_get(alias, 0) {
+        ok(byte) { wrap_add(slice_len(alias) * 1000, byte) }
+        err(code) { code }
+    }
+}
+
+// Use all 16 argument words plus three interleaved tags. The replacements
+// and borrowed alias are supplied independently of the record argument.
+fn route<C, A, B>(n: option<u64>, row: Row<A, B, C, slice>, borrow view: slice,
+                  text: option<bytes>, a: A, flag: option<bool>, b: B, c: C,
+                  limit: u8[1..=MAX_COUNT]) -> Row<A, B, C, slice> needs { native, stdout } {
+    print(inspect(view));
+    let first = match n {
+        some(value) { print(value); a }
+        none { print("-"); row.a }
+    };
+    let second = match text {
+        none { print("-"); row.b }
+        some(label) { print(label); b }
+    };
+    let third = match flag {
+        some(on) { print(number(on)); c }
+        none { print("-"); row.c }
+    };
+    let count = match some(row.count) {
+        none { limit }
+        some(k) { print(60 / k); if k < MAX_COUNT { k + 1 } else { limit } }
+    };
+    Row(c: third, count: count, a: first, b: second, ..row)
+}
