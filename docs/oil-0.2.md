@@ -270,7 +270,8 @@ verification dependencies for parts of the matrix.
 With Oil at `2a70eef4` and Crude at `f006dbf`, the [Wasm replay
 test](../bootstrap/targets/wasm/verify-gallery.mjs) compared native and
 Wasm trees and RGB before and after replay for 77 scenes, including ten
-at 992 × 736. The [event test](../bootstrap/tests/gallery/) compared
+at 992 × 736. The [event test](../bootstrap/tests/gallery/) repeated
+the comparison at `1e15b7d9` with the same Crude checkout. It checked
 1,545 trees and 463,256,064 pixels against the locked `07b14d6`
 reference. Coverage included 77 scene replays, 200 walkthroughs, five
 focused cases, four edited replays and 1,259 events. All matched on x64,
