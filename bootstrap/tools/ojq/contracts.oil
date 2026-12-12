@@ -6,7 +6,7 @@ fn j_help() -> unit needs { stdout } {
     print("  Default filter . reads JSON from stdin. Use - for a stdin operand.");
     print("  -R raw input, -s slurp, -n null input, -e exit status");
     print("  -r raw strings, -c compact JSON, -j join raw outputs, --raw-output0");
-    print("  -M monochrome, -b binary, -- ends options")
+    print("  -f, --from-file FILTER, -M monochrome, -b binary, -- ends options")
 }
 
 fn j_opt_flag(bits: u64) -> unit needs { native } {
@@ -15,6 +15,7 @@ fn j_opt_flag(bits: u64) -> unit needs { native } {
 
 fn j_opt_letter(c: u64) -> unit needs { native, stdout } {
     if c == 104 { j_help(); process_exit(0) };
+    if c == 102 { j_set(12070, 1) };
     if c == 114 { j_opt_flag(1) };
     if c == 99 { j_opt_flag(2) };
     if c == 106 { j_opt_flag(5) };
@@ -23,11 +24,12 @@ fn j_opt_letter(c: u64) -> unit needs { native, stdout } {
     if c == 115 { j_opt_flag(64) };
     if c == 110 { j_opt_flag(128) };
     j_require(c == 114 || c == 99 || c == 106 || c == 101 || c == 77 || c == 98
-        || c == 82 || c == 115 || c == 110, "J602 unknown short option at byte")
+        || c == 82 || c == 115 || c == 110 || c == 102, "J602 unknown short option at byte")
 }
 
 fn j_opt_long(option: bytes) -> unit needs { native, stdout } {
     if equal(option, "--help") { j_help(); process_exit(0) };
+    if equal(option, "--from-file") { j_set(12070, 1) };
     if equal(option, "--raw-output") { j_opt_flag(1) };
     if equal(option, "--compact-output") { j_opt_flag(2) };
     if equal(option, "--join-output") { j_opt_flag(5) };
@@ -40,7 +42,7 @@ fn j_opt_long(option: bytes) -> unit needs { native, stdout } {
         || equal(option, "--join-output") || equal(option, "--raw-output0")
         || equal(option, "--exit-status") || equal(option, "--monochrome-output")
         || equal(option, "--binary") || equal(option, "--raw-input")
-        || equal(option, "--slurp") || equal(option, "--null-input"),
+        || equal(option, "--slurp") || equal(option, "--null-input") || equal(option, "--from-file"),
         "J601 unknown long option at byte")
 }
 
@@ -59,7 +61,29 @@ fn j_opt_file(index: u64) -> unit needs { native, args } {
     j_set(12073, entry)
 }
 
-fn j_cli() -> bytes needs { args, native, stdout } {
+// A file-backed filter is a snapshot, so its staging cells remain free
+// for document storage and the input stream stays available for queries.
+fn j_opt_script(path: bytes) -> bytes needs { native, fs } {
+    let start = cell(4);
+    let max = wrap_sub(4194304, start);
+    match file_read(path, start, if max < 4096 { max } else { 4096 }) {
+        ok(size) {
+            let present = fold i in range(size) with found = false {
+                let c = j_get(start, i);
+                j_require(c != 0, "J605 NUL in filter at byte");
+                found || !j_space(c)
+            };
+            if !present { process_exit(3) };
+            bytes_from_cells(start, size)
+        }
+        err(code) {
+            let failed = fault("J605 filter read failed, errno", code);
+            ""
+        }
+    }
+}
+
+fn j_cli() -> bytes needs { args, native, fs, stdout } {
     j_set(14, 4);
     j_set(12068, argc());
     while cell(12067) < argc() {
@@ -87,7 +111,12 @@ fn j_cli() -> bytes needs { args, native, stdout } {
             }
         }
     };
-    if cell(12068) == argc() { "." } else { arg(cell(12068)) }
+    if cell(12070) != 0 {
+        j_require(cell(12068) != argc(), "J605 missing filter file at byte");
+        j_opt_script(arg(cell(12068)))
+    } else {
+        if cell(12068) == argc() { "." } else { arg(cell(12068)) }
+    }
 }
 
 fn j_source_name() -> bytes needs { native, args } {
