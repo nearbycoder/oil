@@ -116,6 +116,12 @@ produces null and a positive fraction truncates toward zero. String `/`
 splits on a literal delimiter, with `""` selecting Unicode code points.
 For example, `"a,b," * 2 / ","` returns `["a","b","a","b",""]`.
 
+Array subtraction removes all occurrences of any value in the right
+array. It compares nested JSON values and preserves the order of the
+remaining elements. An array subscript can itself be an array to find
+matching positions, including overlaps. For example, `[1,1,1] | .[[1,1]]`
+returns `[0,1]`.
+
 The evaluator uses bounded stacks for syntax and execution. General filters
 materialize intermediate results in the arena. A raw path can process an
 unbounded stream of small objects. Explicit `inputs`, including the summary

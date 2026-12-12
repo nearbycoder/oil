@@ -491,6 +491,15 @@ def test_string_operators():
     compare(b'null', "-c", '[try ("x" * "y") catch false, try ("s" / 1) catch false]')
 
 
+def test_array_operators():
+    compare(b'[2,3,1,2,3,1.0,false,0,"1",null] [] [1,1,1]', "-c", '[. - [1,2,2,null], . - [], . - .]')
+    compare(b'[{"a":1,"b":[0]}, {"a":1}, [3], [3,4], [3]]', "-c",
+            '. as $old | . -= [[3],{b:[0],a:1}] | [$old,.]')
+    compare(b'[1,1,1,2,1,1] [1] []', "-c", '[.[[1,1]], .[[]], .[[1,2,1]], .[[2,3]]]')
+    compare(b'[[1],{"x":2},[1],{"x":2}] null {}', "-c", 'try .[[[1],{x:2}]] catch "invalid"')
+    compare(b"", "-nc", '[range(2000)] - [range(0; 2000; 2)]')
+
+
 def test_arithmetic():
     rng = random.Random(4590)
     pairs = [
@@ -825,6 +834,7 @@ if __name__ == "__main__":
     test_examples()
     test_expressions()
     test_string_operators()
+    test_array_operators()
     test_arithmetic()
     test_reachable()
     test_pipe()

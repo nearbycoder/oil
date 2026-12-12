@@ -725,10 +725,9 @@ fn jb_transpose(input: u64) -> u64 needs { native } {
 }
 
 // jq returns a matching midpoint or -(insertion position + 1).
-fn jb_bsearch(input: u64, key: u64) -> u64 needs { native } {
-    let values = jb_vector(input);
+fn jb_search(values: u64, size: u64, key: u64) -> u64 needs { native } {
     j_set(12131, 0);
-    j_set(12132, j_get(input, 3));
+    j_set(12132, size);
     j_set(12133, 0);
     while cell(12131) < cell(12132) && cell(12133) == 0 {
         let mid = wrap_add(cell(12131), cell(12132)) / 2;
@@ -737,12 +736,18 @@ fn jb_bsearch(input: u64, key: u64) -> u64 needs { native } {
         if cmp == 1 { j_set(12133, wrap_add(mid, 1)) };
         if cmp == 2 { j_set(12132, mid) }
     };
-    j_set(4, values);
     if cell(12133) == 0 {
-        j_int(wrap_sub(0, wrap_add(cell(12131), 1)))
+        wrap_sub(0, wrap_add(cell(12131), 1))
     } else {
-        j_int(wrap_sub(cell(12133), 1))
+        wrap_sub(cell(12133), 1)
     }
+}
+
+fn jb_bsearch(input: u64, key: u64) -> u64 needs { native } {
+    let values = jb_vector(input);
+    let index = jb_search(values, j_get(input, 3), key);
+    j_set(4, values);
+    j_int(index)
 }
 
 fn jb_quote_field(text: u64, mode: u64) -> unit needs { native, stdout } {

@@ -940,6 +940,22 @@ fn x_product(a: u64, b: u64) -> u64 needs { native } {
     }
 }
 
+// Only the exclusion list needs sorting. Walk the left side in input
+// order, retaining duplicates when their value is absent on the right.
+fn x_difference(a: u64, b: u64) -> u64 needs { native } {
+    if x_third(a) == 0 || x_third(b) == 0 { a } else {
+        let size = x_third(b);
+        let excluded = jb_sorted(jb_vector(b), size);
+        let out = j_empty(5);
+        let unused = fold i in range(x_third(a)) with at = x_arg(a) {
+            let value = x_arg(at);
+            if x_negative(jb_search(excluded, size, value)) { j_attach(out, 0, value) };
+            cell(at)
+        };
+        out
+    }
+}
+
 fn x_binary(op: u64, a: u64, b: u64) -> u64 needs { native } {
     if op == 60 || op == 62 || (op >= 315 && op <= 318) {
         let order = j_cmp(a, b);
@@ -950,11 +966,13 @@ fn x_binary(op: u64, a: u64, b: u64) -> u64 needs { native } {
         if op == 306 || op == 307 {
             x_bool(if op == 306 { cell(a) > 1 && cell(b) > 1 } else { cell(a) > 1 || cell(b) > 1 })
         } else {
-            if op == 43 { x_plus(a, b) } else {
+            if op == 45 && cell(a) == 5 && cell(b) == 5 { x_difference(a, b) } else {
                 if op == 47 && cell(a) == 4 && cell(b) == 4 {
                     jb_split(x_arg(a), x_arg(b))
                 } else {
-                    if op == 42 { x_product(a, b) } else { x_arithmetic(op, a, b) }
+                    if op == 42 { x_product(a, b) } else {
+                        if op == 43 { x_plus(a, b) } else { x_arithmetic(op, a, b) }
+                    }
                 }
             }
         }
@@ -971,7 +989,7 @@ fn x_field(node: u64, name: u64) -> u64 needs { native } {
 }
 
 fn x_at(node: u64, index: u64) -> u64 needs { native } {
-    if cell(node) == 0 {
+    if cell(node) == 0 && (cell(index) == 3 || cell(index) == 4) {
         24
     } else {
         if cell(index) == 4 {
@@ -987,7 +1005,7 @@ fn x_at(node: u64, index: u64) -> u64 needs { native } {
                     x_arg(item)
                 }
             } else {
-                0
+                if cell(node) == 5 && cell(index) == 5 { jb_array_index(node, index, 3) } else { 0 }
             }
         }
     }
