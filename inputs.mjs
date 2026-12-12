@@ -1,4 +1,4 @@
-import { graph } from "./charts.mjs?v=967db0a8d8e8";
+import { graph } from "./charts.mjs?v=50e0a31f83ff";
 
 const ordering = {
   "Ordering · 11 files": {
@@ -142,6 +142,19 @@ const repeatCases = {
   },
   "Control": grouping.Control,
 };
+const filterCases = {
+  "Log filters": labels(startCases["Filter and total by group"], [
+    "group_totals", "nullable_totals", "branches_totals",
+  ]),
+  "Matching and totals": labels(startCases["Regex matching and totals"], [
+    "class", "case", "empty", "dense", "dynamic",
+  ]),
+  "Controls": {
+    ...labels(grouping["Grouped totals"], ["grouped", "unfiltered"]),
+    value_decimal: repeatCases["Other interpreter programs"].value_decimal,
+    ...grouping.Control,
+  },
+};
 const compareCases = {
   "Single-value comparisons": {
     equality: "Compare 20,000 pairs for equality",
@@ -256,8 +269,9 @@ function plot(report, groups, runs, study, blood, native) {
   });
 }
 
-export function inputPlots({ radix, search, ojq, oawk, occurrences, lookup, starts, compare, literals, repeat, scan }) {
+export function inputPlots({ radix, search, ojq, oawk, occurrences, lookup, starts, compare, literals, repeat, scan, grouped }) {
   return {
+    grouped: plot(grouped, filterCases, 51, "oawk-groups-next", "bawk", "gawk"),
     radix: plot(radix, radixCases, 51, "ojq-radix", "bjq", "jq"),
     search: searchPlot(search),
     ojq: plot(ojq, ordering, 31, "ojq-order2", "bjq", "jq"),
