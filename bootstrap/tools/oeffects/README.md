@@ -248,12 +248,16 @@ pure caller without granting it filesystem access.
   In `[read_byte(), argc()][1]`, both calls contribute effects.
   [`array_with(a, K, value)`](../../tests/array-with/) counts all effects
   of evaluating `a` and `value`, including the element being replaced.
-  The checked read `array_get(a, i)` returns a plain `result` and counts
-  all effects of evaluating `a` and `i`. Neither operation needs a
-  capability of its own. A visible function or callback with either
-  name takes precedence.
-  An array annotation must have a constant length from 1 through 8.
-  Use `oil check` to verify element types and index bounds.
+  The checked read `array_get(a, i)` counts all effects of evaluating
+  `a` and `i`. The checked update `array_set(a, i, value)` also counts
+  the replacement, even when the index is out of bounds. For example,
+  `array_set([0], 9, argc())` still needs `args`. These operations add
+  no capabilities of their own. A visible function or callback with
+  the same name takes precedence.
+  An array annotation needs a constant length from 1 through 8. In
+  `result<[u64; N], u64>`, the tag leaves room for 1 through 7 elements.
+  The updated copy and the error index require no additional effects.
+  Use `oil check` to verify operand types, matching lengths and call limits.
 * [Constants](../../tests/const/) supply values for unsigned bounds.
   Signed arithmetic and concrete `i64` fields are pure. Recheck signed
   intervals with the compiler. Constants, records and enums have no
@@ -302,7 +306,9 @@ Linux targets and checks their ELF layouts. On x64 set `QEMU_AARCH64`
 to a local emulator, or set `QEMU_X86_64` on ARM64, to compare builds
 and output bytes across CPUs. The suite applies edits to temporary
 copies, rechecks them with the compiler and requires a second analysis
-to propose no changes. It checks every [published signature](../../agent/),
+to propose no changes. It runs a repaired `array_set` example to check
+evaluation order, unchanged aliases and the full error index. It checks
+every [published signature](../../agent/),
 single-permission omissions, shared call graphs, malformed inputs and
 the maximum declaration depth. It also checks edits inside nested guards
 and option arms, generic record updates and forwarded callbacks, including

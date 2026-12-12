@@ -1210,13 +1210,16 @@ fn main()->unit needs{native,stdout,args}{
           [("missing-effect", b"array_with")], strict)
     check(b"fn f()->result{let v=try array_with([1,2],1,3);ok(v[0])}", [("invalid-try", b"try")])
 
-    # A checked read produces a plain result even for a constant index.
+    # Checked operations produce results even for constant indices.
     flags = ("--must-use", "--strict-borrows")
     for statement, token in [
         (b"let lost=array_get([1,2],0);", b"lost"),
         (b"let ignored=array_get([1,2],2);", b"ignored"),
         (b"let r=array_get([1,2],0);let _copy=(r);", b"_copy"),
         (b"array_get([1,2],0);", b"array_get"),
+        (b"let ignored=array_set([1],18446744073709551615,0);", b"ignored"),
+        (b"let r=array_set([1,2],0,42);let _copy=(r);", b"_copy"),
+        (b"array_set([1,2],0,42);", b"array_set"),
     ]:
         src = b"fn main()->unit{" + statement + b"}"
         compiler_check(src, "discarded result (use it on every path or bind with let _discard_REASON)", flags)
@@ -1250,6 +1253,98 @@ fn main()->unit needs{native,stdin,stdout,args}{
     check(b"fn main()->unit{let ignored=array_get(1);}fn array_get(n:u64)->u64 needs{args}{wrap_add(n,argc())}",
           [("missing-effect", b"array_get")], strict)
     check(b"fn f(array_get:fn(u64)->u64)->unit{let ignored=array_get(1);}", [], strict)
+
+
+def checked_updates():
+    strict = ("--strict", "--must-use")
+    flags = ("--must-use", "--strict-borrows")
+    check(b"fn main()->unit{let lost=array_set([1],0,2);}", [("unused-result", b"lost")])
+    check(b"fn main()->unit{let _discard_probe=array_set([1],0,2);}", [], strict)
+
+    # Count every operand in source order, including the replacement on a miss.
+    source = b'''const WIDTH:u64=1+1;
+fn emit(n:u64)->u64 needs{stdout}{print(n);n}
+fn update()->result<[u64;(WIDTH)],u64> needs{native,stdin,stdout,args}{
+    let r:result<[u64;WIDTH],u64>=array_set([0,read_byte()],argc(),emit(42),);
+    let a=try r;
+    array_set(a,18446744073709551615,emit(a[0]))
+}
+fn main()->unit needs{native,stdin,stdout,args}{
+    match update(){ok(a){print(a[0])}err(e){print(e)}}
+}'''
+    compiler_check(source, args=flags)
+    check(source, [], strict)
+    missing = source.split(b"fn main", 1)[0].replace(b"native,stdin,stdout,args", b"fs")
+    rows = check(missing, [("unused-effect", b"fs"), ("missing-effect", b"read_byte"),
+                           ("missing-effect", b"argc"), ("missing-effect", b"emit"),
+                           ("missing-effect", b"emit")], strict)["diagnostics"]
+    assert [row["missing"] for row in rows[1:]] == [["native", "stdin"], ["args"], ["stdout"], ["stdout"]]
+
+    # Even one word is an array. An alias, parameter or called function
+    # must keep it distinct from the u64 error, in either arm order.
+    head = (b"enum Tag{Flag(bool)}const N:u64=1;"
+            b"fn change()->result<[u64;N],u64>{array_set([1],0,42)}")
+    for subject in (b"array_set([1],0,42)", b"change()", b"r", b"alias", b"joined"):
+        src = (head + b"fn probe(r:result<[u64;1],u64>)->Tag{let alias=change();"
+               b"let joined=match Tag.Flag(true){Tag.Flag(b) if b{r} _{array_set([1],0,42)}};"
+               b"match " + subject + b"{err(i){Tag.Flag(i)}ok(a){Tag.Flag(a)}}}")
+        rows = check(src, [("variant-payload", b"Flag")] * 2, ("--only", "variant-payload"))["diagnostics"]
+        assert [r["actual"] for r in rows] == ["u64", "array"]
+    src = head + b"fn f()->result{let a=try change();let b=try a;ok(b)}"
+    compiler_check(src + b"fn main()->unit{}", "try expects result", flags)
+    check(src, [("invalid-try", b"try")])
+    check(b"fn f(u64:u64)->unit{let _discard_test:result<[u64;1],u64>=array_set([1],0,2);}",
+          [("unused-parameter", b"u64")], strict)
+
+    # An eight-word argument is legal. The result tag needs a word too.
+    upper = b"const N:u64=8;fn f(a:[u64;N])->result<[u64;N],u64>{array_set(a,0,1)}"
+    compiler_check(upper + b"fn main()->unit{}", "invalid result payload type", flags)
+    row, = check(upper, [("constant-range", b"N")])["diagnostics"]
+    assert row["byte"] == upper.rindex(b"N")
+    check(b"fn f()->unit{let _r:result<[u64;1-1],u64>=err(1);}", [("constant-range", b"1")])
+    check(b"fn f(a:[u64;N])->result<[u64;N],u64>{array_set(a,0,1)}", [])
+    # Sixteen argument words plus the separately accounted result tag.
+    full = b'''fn replace(a:[u64;8],r:result<[u64;7],u64>,i:u64)->result<[u64;7],u64>{
+    let b=try r;
+    array_set(b,i,a[7])
+}
+fn main()->unit needs{stdout}{
+    let a=[0,1,2,3,4,5,6,42];
+    match replace(a,array_set([0,1,2,3,4,5,6],6,40),0){ok(b){print(b[0])}err(i){print(i)}}
+}'''
+    compiler_check(full, args=flags)
+    check(full, [], strict)
+    compiler_check(full.replace(b",i:u64)", b",i:u64,extra:u64)"), "too many argument slots", flags)
+    for src, error in [
+        (b"fn f(a:[u64;8])->unit{let r=array_set(a,0,1);}", "array_set result supports at most 7 elements"),
+        (b"fn f()->result<[u64;1],u64>{array_set([1,2],0,1)}", "return type mismatch"),
+        (b"fn f()->result<[u64;1],u64>{array_set([false],0,1)}", "array element must be u64"),
+        (b"fn f()->result<[u64;1],u64>{array_set([1],false,1)}", "array index must be u64"),
+        (b"fn f()->result<[u64;1],u64>{array_set([1],0,false)}", "array replacement type mismatch"),
+    ]:
+        compiler_check(src + b"fn main()->unit{}", error, flags)
+
+    # A forward declaration wins even with exactly the builtin's arguments.
+    helper = (b"fn main()->unit needs{args}{let ignored=array_set([1],0,2);}"
+              b"fn array_set(a:[u64;1],i:u64,x:u64)->u64 needs{args}{if i==argc(){x}else{a[0]}}")
+    compiler_check(helper, args=flags)
+    check(helper, [], strict)
+
+    # A private helper is visible only in the first file. The callback
+    # shadows it, and only the builtin in the second file is a result.
+    left, right = folder / "set-helper.oil", folder / "set-native.oil"
+    left.write_bytes(b'''fn main()->unit{let ignored=array_set(1);let _v=via(keep);}
+private fn array_set(n:u64)->u64 needs{args}{wrap_add(n,argc())}
+fn via(array_set:fn(u64)->u64)->u64{array_set(0)}
+fn keep(n:u64)->u64{n}''')
+    right.write_bytes(b"fn update()->unit{let ignored=array_set([10],0,42);}")
+    rows = check(b"", [("missing-effect", b"array_set"), ("discarded-result", b"ignored")],
+                 ("--context", "--must-use", left, right))["diagnostics"]
+    assert rows[0]["related"]["byte"] == left.read_bytes().index(b"array_set(n:")
+    assert rows[1]["file"] == 1 and "related" not in rows[1]
+    check(b"fn f(array_set:fn(u64)->u64)->unit{let ignored=array_set(1);}", [], strict)
+    check(b"fn f(array_set:fn(u64)->u64)->unit{let ignored=array_set(1,2,3);}",
+          [("callback-arguments", b"array_set")], strict)
 
 
 def records():
@@ -1715,6 +1810,11 @@ def handles():
     # Each arm sees the incoming close. The scrutinee is eager, even on error.
     branch = b"match local_close(fd){ok(n){" + use + b"}err(e){" + use + b"}};"
     check(head + branch + use + b"}", [("stale-handle", b"fd")] * 3, only)
+    for assign in (b">=", b"> = "):
+        src = (head + b"let _r:result<[u64;(1+1)],u64" + assign +
+               b"match local_close(fd){ok(n){array_set([0,1],0,n)}err(e){err(e)}};" + use + b"}")
+        compiler_check(src + b"fn main()->unit{}")
+        check(src, [("stale-handle", b"fd")], only)
     check(head + b"if true{" + close + use + b"}else{" + use + b"};" + use + b"}",
           [("stale-handle", b"fd")], only)
     for body in [close + b"let fd=other;" + use, close + b"let _r=local_wait(other,0);",
@@ -2081,6 +2181,7 @@ if __name__ == "__main__":
     option_fields()
     pure_callbacks()
     native_arrays()
+    checked_updates()
     records()
     record_updates()
     enums()

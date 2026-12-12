@@ -327,10 +327,10 @@ fn wildcard_start(i: u64) -> bool needs { native } {
 // Compress a nominal declaration address into its 14-bit declaration
 // index. This leaves room for two payloads above a closing brace's line.
 fn arm_type_code(t: u64) -> u64 {
-    if t <= 8 { t } else { wrap_add(symbol_id(t / 4), 9) }
+    if t <= array_kind() { t } else { wrap_add(symbol_id(t / 4), after(array_kind())) }
 }
 fn arm_value_type(code: u64) -> u64 {
-    if code <= 8 { code } else { wrap_mul(decl(wrap_sub(code, 9)), 4) }
+    if code <= array_kind() { code } else { wrap_mul(decl(wrap_sub(code, after(array_kind()))), 4) }
 }
 fn arm_summary(close: u64) -> u64 needs { native } {
     get(token(close), 2) / 4194304
@@ -415,7 +415,7 @@ fn enum_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
     let kind = if subject == 0 { 0 } else { expression_result(subject, open) };
     let t = if subject == 0 { 0 } else { value_service(cell(66), cell(67)) };
     let first_arm = after(open);
-    let d = if t > 8 { t / 4 } else { if role(first_arm) == 6 { target(first_arm) } else { 0 } };
+    let d = if t > array_kind() { t / 4 } else { if role(first_arm) == 6 { target(first_arm) } else { 0 } };
     if option_kind(kind) || d == 0 || get(d, 10) != 3 {
         if wildcard_start(first_arm) && (kind != 0 || t != 0) {
             note(first_arm, invalid_wildcard())

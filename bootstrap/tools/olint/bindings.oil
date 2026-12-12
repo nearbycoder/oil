@@ -96,7 +96,7 @@ fn returns_result(i: u64) -> bool needs { native } {
     } else {
         indirect_parameter(i) == 0 &&
             (is_name(i, "ok") || is_name(i, "err") || is_name(i, "run") ||
-                native_array_read(i) || (builtin(i) & result_flag()) != 0)
+                checked_array_call(i) || (builtin(i) & result_flag()) != 0)
     }
 }
 
@@ -296,14 +296,19 @@ fn expression_result(value: u64, stop: u64) -> u64 needs { native } {
     }
 }
 
-// Scalar service types occupy 1..3. Signed values (4), slices (8) and nominal types
-// (declaration address times four) leave both service bits clear.
+// Scalar service types occupy 1..3. Signed values (4), slices (8), arrays
+// and nominal types (declaration address times four) leave both service
+// bits clear. Array lengths are checked separately from scalar kinds.
+fn array_kind() -> u64 { 12 }
+
 // Preserve record identity even for two records with identical fields.
 fn binding_type(i: u64) -> u64 needs { native } {
     if role(i) == 6 && target(i) != 0 {
         wrap_mul(target(i), 4)
     } else {
-        if signed_type_at(i) { 4 } else { if is_name(i, "slice") { 8 } else { service_type(i) } }
+        if first(i) == 91 { array_kind() } else {
+            if signed_type_at(i) { 4 } else { if is_name(i, "slice") { 8 } else { service_type(i) } }
+        }
     }
 }
 
@@ -319,8 +324,11 @@ fn payload_type(pair: u64, success: bool) -> u64 {
 
 fn declared_result(t: u64) -> u64 needs { native } {
     if typed_result_at(t) {
-        result_pair(binding_type(wrap_add(t, 2)), binding_type(wrap_add(t, 4)))
-    } else { result_pair(1, 1) }
+        result_pair(binding_type(annotation_argument(t, 0)), binding_type(annotation_argument(t, 1)))
+    } else {
+        // A checked update returns the whole copy on success, even at width one.
+        result_pair(if is_name(t, "array_set") && checked_array_call(t) { array_kind() } else { 1 }, 1)
+    }
 }
 
 // A complete call supplies a return annotation or a numeric primitive.
@@ -442,9 +450,6 @@ fn argument_bit(j: u64) -> u64 {
 fn argument_scale(j: u64) -> u64[1..=4096] {
     if j == 0 { 1 } else { if j == 1 { 16 } else { if j == 2 { 256 } else { 4096 } } }
 }
-fn argument_token(t: u64, j: u64) -> u64 {
-    wrap_add(wrap_add(t, 2), wrap_mul(j, 2))
-}
 fn parameter_bit(d: u64, t: u64) -> u64 needs { native } {
     let key = type_parameter_ref(t);
     if key == 0 { 0 } else {
@@ -496,7 +501,7 @@ fn record_evidence(begin: u64, end: u64, d: u64, mask: u64) -> unit needs { nati
                 } else {
                     let keys = fold j in range(count) with requested = 0 {
                         if (mask & argument_bit(j)) == 0 { requested } else {
-                            let t = argument_token(ret, j);
+                            let t = annotation_argument(ret, j);
                             let bit = parameter_bit(callee, t);
                             if bit == 0 { evidence(binding_type(t)) };
                             requested | bit
@@ -534,7 +539,7 @@ fn scalar_evidence(begin: u64, end: u64) -> unit needs { native } {
 fn return_argument(begin: u64, end: u64, d: u64, t: u64, mask: u64) -> unit needs { native } {
     if (parameter_bit(d, t) & mask) != 0 { scalar_evidence(begin, end) };
     let slots = fold j in range(annotation_arguments(t)) with requested = 0 {
-        if (parameter_bit(d, argument_token(t, j)) & mask) == 0 { requested } else {
+        if (parameter_bit(d, annotation_argument(t, j)) & mask) == 0 { requested } else {
             requested | argument_bit(j)
         }
     };
@@ -547,7 +552,7 @@ fn return_argument(begin: u64, end: u64, d: u64, t: u64, mask: u64) -> unit need
             let typed = ret != 0 && typed_result_at(ret);
             let keys = fold j in range(2) with requested = 0 {
                 if (slots & argument_bit(j)) == 0 { requested } else {
-                    let bit = if typed { parameter_bit(target(i), argument_token(ret, j)) } else { 0 };
+                    let bit = if typed { parameter_bit(target(i), annotation_argument(ret, j)) } else { 0 };
                     if bit == 0 { evidence(payload_type(pair, j == 0)) };
                     requested | bit
                 }
@@ -647,7 +652,7 @@ fn call_type(call: u64, t: u64) -> u64 needs { native } {
 fn result_types(i: u64, stop: u64) -> u64 needs { native } {
     let ret = result_annotation_of_call(i, stop);
     if ret != 0 && typed_result_at(ret) {
-        result_pair(call_type(i, wrap_add(ret, 2)), call_type(i, wrap_add(ret, 4)))
+        result_pair(call_type(i, annotation_argument(ret, 0)), call_type(i, annotation_argument(ret, 1)))
     } else { known_result(i, stop, ret) }
 }
 
@@ -666,7 +671,7 @@ fn record_slots(value: u64, annotation: u64, i: u64, stop: u64) -> u64 needs { n
         fold j in range(count) with slots = 0 {
             let t = if annotation == 0 { infer_type(i, stop, d, argument_bit(j)) } else {
                 if record_argument_count(annotation) == count {
-                    binding_type(argument_token(annotation, j))
+                    binding_type(annotation_argument(annotation, j))
                 } else { 0 }
             };
             if (t >= 1 && t <= 3) || t == 8 { slots | wrap_mul(t, argument_scale(j)) } else { slots }
@@ -932,6 +937,7 @@ fn bind_let(key: u64, semi: u64) -> unit needs { native } {
     let value = after(let_equal(key));
     if first(after(key)) == 58 {
         let t = wrap_add(key, 2);
+        array_result_bound(t);
         if (unsigned_type_at(t) || signed_type_at(t)) && checked_bounds(t) &&
             checked_integer(t, key, value, semi, false) &&
             (cell(60) < cell(132) || cell(60) > cell(133)) { note(key, constant_range()) }
@@ -1035,11 +1041,16 @@ fn statement_start(i: u64) -> bool needs { native } {
     let prev = before(i);
     let boundary = first(prev);
     let compact = is_name(prev, ">=");
-    let t = wrap_sub(prev, if compact { 5 } else { 6 });
+    // Walk back over the success payload, including a variable-length
+    // array bound, in either result<T,E>=value or result<T,E> = value.
+    let last = wrap_sub(prev, if compact { 3 } else { 4 });
+    let start = if i >= 9 && first(last) == 93 { mate(last) } else { last };
+    let t = wrap_sub(start, 2);
     boundary == 123 || boundary == 59 || try_initializer(prev) ||
         (is_name(prev, "=") && (is_name(wrap_sub(i, 3), "let") ||
             (first(wrap_sub(i, 3)) == 58 && is_name(wrap_sub(i, 5), "let")))) ||
-        (i >= 9 && (compact || is_name(prev, "=")) && result_annotation(t) && is_name(wrap_sub(t, 3), "let"))
+        (i >= 9 && start >= 5 && (compact || is_name(prev, "=")) &&
+            result_annotation(t) && is_name(wrap_sub(t, 3), "let"))
 }
 
 fn definite_close(i: u64, close: u64) -> bool needs { native } {

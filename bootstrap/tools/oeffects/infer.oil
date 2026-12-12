@@ -27,28 +27,26 @@ fn check_type(i: u64) -> unit needs { native, stdout } {
         !callback_scalar_at(i, true) && !is_name(i, "result") && !typed_option_at(i) {
         reject(i, "unknown_type")
     };
-    if array {
-        // The reader checked [u64; expression]. Require a known native width.
-        let end = array_type_end(i);
-        if end == 0 || !checked_value(wrap_add(i, 3), before(end), false) || cell(60) == 0 || cell(60) > 8 {
-            reject(i, "invalid_bound")
-        }
-    };
+    if array && !checked_array_width(i, 8) { reject(i, "invalid_bound") };
     if unsigned_type_at(i) && !checked_bounds(i) { reject(i, "invalid_bound") };
     if typed_option_at(i) && service_type(wrap_add(i, 2)) == 0 { reject(wrap_add(i, 2), "unknown_type") };
     if role(i) == 6 {
         let count = record_argument_count(i);
         if count != type_parameter_count(target(i)) { reject(i, "invalid_record_type") };
         for j in range(count) {
-            let t = argument_token(i, j);
+            let t = annotation_argument(i, j);
             if type_parameter_ref(t) == 0 && !callback_scalar_at(t, false) { reject(t, "unknown_type") }
         }
     };
     if typed_result_at(i) {
         for j in range(2) {
-            let t = argument_token(i, j);
-            if type_parameter_ref(t) == 0 && !callback_scalar_at(t, false) &&
-                !(nominal_annotation(t) && type_parameter_count(target(t)) == 0) { reject(t, "unknown_type") }
+            let t = annotation_argument(i, j);
+            if j == 0 && first(t) == 91 {
+                if !checked_array_width(t, 7) { reject(t, "invalid_bound") }
+            } else {
+                if type_parameter_ref(t) == 0 && !callback_scalar_at(t, false) &&
+                    !(nominal_annotation(t) && type_parameter_count(target(t)) == 0) { reject(t, "unknown_type") }
+            }
         }
     }
 }
@@ -111,9 +109,8 @@ fn check_site(d: u64, i: u64) -> unit needs { native, stdout } {
         if projection_member(i) && (kind != 7 || get(to, 10) != 3) { reject(i, "unknown_call") };
         if kind == 1 && !constructor(i) {
             let arity = if to == 0 {
-                let shape = if native_array_read(i) { 2 } else {
-                    if native_array_update(i) { 3 } else { primitive_shape(i) }
-                };
+                let array = native_array_arity(i);
+                let shape = if array != 0 { array } else { primitive_shape(i) };
                 if shape == unknown_flag() || required(i) == unknown_flag() { reject(i, "unknown_call") };
                 shape & 3
             } else { get(to, 4) };

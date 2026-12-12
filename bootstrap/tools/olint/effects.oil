@@ -6,18 +6,22 @@ fn effect_token(d: u64, j: u64) -> u64 needs { native } {
 
 // Only unresolved direct calls fall back to the pure array operations.
 // Visible functions and callback parameters keep their own signatures.
-fn native_array_read(i: u64) -> bool needs { native } {
-    role(i) == 1 && target(i) == 0 && is_name(i, "array_get")
+fn native_array_arity(i: u64) -> u64 needs { native } {
+    if role(i) != 1 || target(i) != 0 { 0 } else {
+        if is_name(i, "array_get") { 2 } else {
+            if is_name(i, "array_with") || is_name(i, "array_set") { 3 } else { 0 }
+        }
+    }
 }
 
-fn native_array_update(i: u64) -> bool needs { native } {
-    role(i) == 1 && target(i) == 0 && is_name(i, "array_with")
+fn checked_array_call(i: u64) -> bool needs { native } {
+    native_array_arity(i) != 0 && !is_name(i, "array_with")
 }
 
 fn required(i: u64) -> u64 needs { native } {
     let to = target(i);
     if to != 0 { get(to, 11) } else {
-        if native_array_read(i) || native_array_update(i) { 0 } else {
+        if native_array_arity(i) != 0 { 0 } else {
             builtin(i) & (effect_bits() | unknown_flag())
         }
     }

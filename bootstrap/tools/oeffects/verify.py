@@ -113,7 +113,7 @@ def inspect_rows(functions, sources, diff=False):
     return rows
 
 
-def roundtrip(sources, *options, before="effect"):
+def roundtrip(sources, *options, before="effect", expected_stdout=None):
     """Only apply proposals in a private copy, in descending byte order."""
     paths = [WORK / f'source-{i} "π".oil' for i in range(len(sources))]
     for p, data in zip(paths, sources):
@@ -137,6 +137,14 @@ def roundtrip(sources, *options, before="effect"):
     for p, data in zip(copies, fixed):
         p.write_bytes(data)
     check(copies)
+    if expected_stdout is not None:
+        for index, compiler in enumerate(COMPILERS):
+            image = WORK / f"repaired-{index}"
+            flags = ["--must-use", "--strict-borrows"]
+            assert execute([*compiler, "check", *flags, *copies])[0] == 0
+            assert execute([*compiler, "build", *flags, *copies, "-o", image])[0] == 0
+            assert execute([*compiler[:-1], image]) == (0, expected_stdout)
+            image.unlink()
     if before is None and report["changes"]:
         for index, compiler in enumerate(COMPILERS):
             images = []
@@ -378,6 +386,68 @@ fn main()->unit{}'''
     changes, _, _ = compare([before], [after], 1, compiles=(None, None))
     assert changes["update"]["added"] == ["args"]
     print("Checked array declarations, nested literals, constant indices, checked reads and eager updates")
+
+
+def checked_updates():
+    # Run the repaired program. Both hits and misses must evaluate each
+    # operand once, in order, and leave the original and its alias intact.
+    trace = b'''const LAST:u64=1;
+fn mark(n:u64)->u64{print(n);n}
+fn change(a:[u64;2],i:u64)->result<[u64;(LAST+1)],u64>{
+    let r:result<[u64;2],u64>=array_set([mark(a[0]),mark(a[1])],mark(i),mark(42),);
+    let copy=try r;
+    ok(copy)
+}
+fn show(r:result<[u64;2],u64>,array_set:fn(u64)->u64)->unit{
+    match r{err(index){print(index)}ok(copy){print(array_set(copy[LAST]))}}
+}
+fn keep(x:u64)->u64{x}
+fn main()->unit{
+    let a=[10,20];
+    let alias=a;
+    show(change(a,LAST),keep);
+    show(change(alias,18446744073709551615),keep);
+    print(a[LAST]);
+    print(alias[LAST])
+}'''
+    rows = roundtrip([trace], "--explain", "change",
+                     expected_stdout=b"10\n20\n1\n42\n42\n10\n20\n18446744073709551615\n42\n18446744073709551615\n20\n20\n")
+    assert rows["change"]["fix"]["byte"] == trace.index(b">{") + 1
+    assert rows["change"]["chains"] == {"stdout": ["change", "mark", "print"]}
+    assert rows["change"]["via"][0]["byte"] == trace.index(b"mark(a[0])")
+
+    # Every width retains distinct witnesses for the receiver, index and replacement.
+    for n in range(1, 8):
+        values = b"0," * (n - 1) + b"read_byte()"
+        body = (b"fn update()->result<[u64;N],u64>{array_set([" + values + b"],argc(),emit())}"
+                b"fn emit()->u64{print(42);42}"
+                b"fn main()->unit{match update(){ok(a){print(a[N-1])}err(i){print(i)}}}")
+        rows = roundtrip([f"const N:u64={n};".encode(), body], "--explain", "main")
+        assert rows["update"]["via"] == [
+            {"effects": ["native", "stdin"], "byte": body.index(b"read_byte"), "builtin": "read_byte"},
+            {"effects": ["args"], "byte": body.index(b"argc"), "builtin": "argc"},
+            {"effects": ["stdout"], "byte": body.index(b"emit"), "call": "emit"}]
+        assert rows["main"]["chains"]["stdout"] == ["main", "update", "emit", "print"]
+
+    # A forward private helper in one file, a same-named callback in
+    # its scope, and the native operation in the other file all coexist.
+    rows = roundtrip([b'''fn main()->unit{
+    match change(array_set(1)){ok(a){print(via(keep,a[0]))}err(e){print(e)}}
+}
+private fn array_set(n:u64)->u64{wrap_add(n,argc())}
+fn via(array_set:fn(u64)->u64,n:u64)->u64{array_set(n)}
+fn keep(n:u64)->u64{n}''',
+                      b"fn change(i:u64)->result<[u64;1],u64> needs{fs}{array_set([10],i,42)}"], "--all")
+    assert rows["main"]["via"][0]["callFile"] == 0
+    assert rows[0, "array_set"]["inferred"] == ["args"]
+    assert rows["via"]["inferred"] == [] and rows["change"]["excess"] == ["fs"]
+
+    # The replacement contributes a new public requirement even on a certain miss.
+    old = (b"// ovis export change\nfn change()->result<[u64;1],u64> needs{args}{array_set([1],9,0)}"
+           b"fn main()->unit{}")
+    changes, _, _ = compare([old], [old.replace(b",9,0", b",9,argc()")], 1, compiles=(None, None))
+    assert changes["change"]["added"] == ["args"]
+    print("Checked array_set widths 1..7, operand order, result edits, a guaranteed miss and shadowing")
 
 
 def plans():
@@ -870,6 +940,19 @@ def failures():
         (b"fn f()->result{array_get([1,2],0,1)}", "call_arity"),
         (b"fn f()->result{array_get([1,missing()],0)}", "unknown_call"),
         (b"fn f()->result{array_get([1,2],missing())}", "unknown_call"),
+        (b"fn f()->unit{array_set([1,2],0);}", "call_arity"),
+        (b"fn f()->unit{array_set([1,2],0,1,2);}", "call_arity"),
+        (b"fn f()->unit{array_set([missing()],0,1);}", "unknown_call"),
+        (b"fn f()->unit{array_set([1],missing(),1);}", "unknown_call"),
+        (b"fn f()->unit{array_set([1],9,missing());}", "unknown_call"),
+        (b"fn f(array_set:fn(u64)->u64)->u64{array_set(0,1,2)}", "invalid_callback"),
+        (b"fn f()->result<[u64;8],u64>{err(0)}", "array_result_width"),
+        (b"const N:u64=8;fn f(r:result<[u64;N],u64>)->unit{}", "invalid_bound"),
+        (b"fn f()->result<[u64;MISSING],u64>{err(0)}", "invalid_bound"),
+        (b"fn f()->unit{let r:result<[u64;1-1],u64>=err(0);}", "invalid_bound"),
+        (b"fn f()->result<[u64;1],bool>{err(true)}", "unsupported_array_payload"),
+        (b"fn f()->result<u64,[u64;1]>{ok(1)}", "unsupported_array_payload"),
+        (b"fn f()->result<[bool;1],u64>{err(0)}", "unsupported_array_payload"),
         (b"record Pair<T>(x:T);fn f(x:Pair)->unit{}", "invalid_record_type"),
         (b"record Pair<T>(x:T);fn f(x:Pair<Unknown>)->unit{}", "unknown_type"),
         (b"fn f()->option<slice>{none}", "unknown_type"),
@@ -944,6 +1027,7 @@ if __name__ == "__main__":
     examples()
     language_features()
     native_arrays()
+    checked_updates()
     plans()
     primitives()
     graph()

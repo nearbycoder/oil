@@ -92,7 +92,7 @@ byte length. A diagnostic carries a rule `code`, a `message` and these fields.
   the field count and supplied argument count. For `variant-arity`, they
   are one and the supplied count. For `variant-payload` and
   `record-update-base`, they are the declared and inferred types.
-  Nominal types use `record` or `enum`.
+  Nominal types use `record` or `enum`. Fixed arrays use `array`.
   When two distinct records disagree, `expectedRecord` and `actualRecord`
   give their names.
 - An optional `fix` has its own file-local `byte`, exclusive `endByte`
@@ -326,13 +326,24 @@ limits, runtime arithmetic and bounds that depend on local control flow.
 For [native arrays](../../tests/native-arrays/), the linter treats
 `apply([a, b], f)` as a two-argument call and checks `f` against its
 callback parameter. All elements contribute effects, even for an
-immediate read such as `[read_byte(), 0][1]`. Both `array_get(a, i)` and
-[`array_with(a, K, value)`](../../tests/array-with/) add only the effects
-of their operands. A checked read returns a plain `result` even for a
-literal index. With `--must-use`, discarding it as a statement or leaving
-its binding unread gives `discarded-result`. A visible function or callback
-with either name keeps its own signature. Use `oil check` for array
-lengths, element types and constant index bounds.
+immediate read such as `[read_byte(), 0][1]`. The array operations
+`array_get(a, i)`, [`array_with(a, K, value)`](../../tests/array-with/)
+and `array_set(a, i, value)` add only the effects of their operands.
+A visible function or callback with any of these names keeps its own
+signature. Private helpers apply only in their own file.
+
+A checked read returns `result<u64, u64>`. A checked update returns
+`result<[u64; N], u64>` for one through seven elements. The array,
+index and replacement are evaluated once in order, even on a miss.
+The linter follows the updated copy through `try` and `ok` bindings
+and treats the `err` binding as the original unsigned index. With
+`--must-use`, discarding either result as a statement or leaving its
+binding unread gives `discarded-result`, even for a literal index.
+
+The reader rejects unsupported array payloads and out-of-range literal
+widths. For an array result whose length is a constant expression,
+`constant-range` flags a known value outside 1 through 7. Use `oil check`
+to verify operand types, matching array lengths and call limits.
 
 For [scalar options](../../tests/option/), the linter recognizes
 `option<u64>`, `option<bool>` and `option<bytes>`. It follows declared
