@@ -98,6 +98,11 @@ def verify(executable, runner):
         compare(["-n", "--args", ".", "no such file", "--jsonargs", "[3]", "--args", "x"])
         compare(["--jsonargs", ".", "-2", "--", "true"], b"7")
         compare(["-n", "--jsonargs", ".", "true", "not json"])
+        (folder / "data.bin").write_bytes(b"A\x00B\n" * 17000)
+        compare(["--rawfile", "data", "data.bin", "."], b"17\n")
+        compare(["--rawfile", "empty", "blank", ".v", "part one"])
+        compare(["--rawfile", "x", "missing", "-n", "."])
+        compare(["--arg", "x", "bound", "--rawfile", "x", "missing", "-n", "."])
         compare(["--bad-option", "."], b"0")
         compare(["-rsz", "."], b"true")
 
