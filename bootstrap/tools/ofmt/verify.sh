@@ -37,6 +37,7 @@ for cpu in "$host" "$other"; do
     python3 "$src/test.py" streams "${runner[@]}" "$d/$cpu-stream"
     for test in tokens groups; do python3 "$src/test.py" "$test" "${runner[@]}" "$d/$cpu-tokens"; done
     python3 "$src/test.py" format "${runner[@]}" "$d/$cpu"
+    python3 "$src/tests/bounds.py" "${runner[@]}" "$d/$cpu"
     format=("${runner[@]}" "$d/$cpu")
     "${format[@]}" < "$d/compiler.oil" > "$d/fmt-$cpu.oil"
     "${format[@]}" --check < "$d/fmt-$cpu.oil"
