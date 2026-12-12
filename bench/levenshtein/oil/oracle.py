@@ -74,12 +74,27 @@ def cases():
     yield b"\xff" * 36, b"\xfe" * 36
     rng = random.Random(0xD15A)
     for n in (1, 7, 8, 9, 11, 12, 13, 31, 40, 64, 65, 127):
-        # Exercise every possible final lane in a partially filled band.
+        # Include partial bytes, the scalar cutoff and unaligned word starts.
         for k in range(6):
             pool = b"abcd" if k % 2 else bytes(range(1, 256))
             a = bytes(rng.choices(pool, k=n))
             b = bytes(rng.choices(pool, k=n + k))
             yield (a, b) if k % 2 else (b, a)
+    # Exercise all final lanes, including both buffers and all byte values
+    # allowed in argv. Single-bit changes detect discarded character planes.
+    for lane in range(32):
+        n = 65 + lane
+        word = bytes(rng.choices(bytes(range(1, 256)), k=n))
+        mask = 1 << (lane % 8)
+        edit = word[-1] ^ mask
+        if edit == 0:
+            word = word[:-1] + b"\xff"
+            edit = 255 ^ mask
+        yield word, word[:-1] + bytes([edit])
+        yield bytes(rng.choices(b"abc", k=8 + lane)), bytes(rng.choices(b"ab", k=n + 32))
+    yield bytes(range(1, 256)), bytes(reversed(range(1, 256)))
+    yield b"a" * 63, b"b" * 63
+    yield b"abcdefg", b"gfedcba" * 300
     for n in (510, 511, 512, 749, 750, 1009, 1010, 1011, 1024):
         yield b"a" * 19, b"b" * n
     yield b"ab" * 505, b"ba" * 505
@@ -125,6 +140,19 @@ def verify(corpus):
             compare_pairs(words, [path], ordered_pairs=False)
         path.write_bytes(b"x" * 65535 + b"\nx")
         modern(path, 65534)
+        # The last lane and longest legal input in one unbalanced pair.
+        path.write_bytes(b"x" * 65535 + b"\n" + b"x" * 32)
+        modern(path, 65503)
+        # Repeatedly swap wide and narrow scratch areas. Verify each distance
+        # to catch stale state or offsets that aggregate-only tests could miss.
+        rng = random.Random(0xD157)
+        pool = bytes(x for x in range(1, 256) if x != 10)
+        varied = [bytes(rng.choices(pool, k=size))
+                  for size in (65, 7, 128, 8, 64, 31, 17, 32, 33, 1, 95, 96, 97, 1024)]
+        varied.extend([varied[0], varied[2], varied[7]])
+        path.write_bytes(b"\n".join(varied))
+        compare_pairs(varied, [path], ordered_pairs=False)
+        compare_pairs(varied, varied, ordered_pairs=True)
     print(f"passed {checked} individual pairs, mixed lists and input boundaries")
     if corpus != "-":
         root = Path(corpus)

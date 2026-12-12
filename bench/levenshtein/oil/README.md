@@ -37,24 +37,35 @@ columns. If `D` is the diagonal predecessor, the two neighboring costs are
 each within one of `D`. The next cost is `D + 1` exactly when the two bytes
 differ and neither neighbor is smaller than `D`. Otherwise it is `D`.
 
-The packed path computes six independent cells on an anti-diagonal in one
-64-bit word. Each 10-bit lane holds one distance. Adding a bias of 512 to
-either neighbor minus the diagonal gives 511, 512 or 513 in that lane.
-The high bit tests the comparison. A byte XOR plus 511 provides the
-mismatch bit. An AND combines the three tests before advancing the
-diagonal. Shifting by one lane moves values between adjacent rows.
+The packed path evaluates 32 independent cells of an anti-diagonal in one
+64-bit word. It stores **differences between neighboring costs**. Since each
+difference is −1, 0 or +1, adding 2 lets it fit in a two-bit lane as 1, 2
+or 3. The high bit indicates a nonnegative change. Four planes of two-bit
+digits compare all eight bits of the input bytes across the 32 lanes.
 
-The working set is two rows of packed anti-diagonals and a packed copy of
-the column bytes. The two rows swap after each six-row band. The last
-partial band selects the lane for the real endpoint. Matrix cell counts
-above describe the mathematical problem, excluding padding. At most 1,010
-bytes per word leaves 13 counts for boundary padding inside each lane.
-For longer inputs or fewer than eight columns, the scalar kernel uses two
-plain rows. All scratch space is sized and initialized inside each call
-in Oil's bounded workspace. Storage is reusable after the call. No cached
-distances or prepared masks cross pair boundaries. This layout differs
-from the reference C implementation's two scalar arrays while preserving
-the recurrence and linear auxiliary space.
+For an upper neighbor of cost `U` and a left neighbor of cost `L`, let
+`h = 2 + U − D` and `v = 2 + L − D`. The increment `e` is one exactly
+when the bytes differ and the high bits of `h` and `v` are set. The two
+outgoing changes are then
+
+```text
+horizontal = 2 + (D + e) − L = 4 + e − v
+vertical   = 2 + (D + e) − U = 4 + e − h
+```
+
+Both results stay between 1 and 3. This property lets the program apply
+the arithmetic across a whole word without a carry between lanes. Full
+distances can exceed the range of an individual lane. To recover the final
+distance, start from the first cost of the last row, `m`, and sum the
+decoded horizontal changes across that row.
+
+Two buffers of horizontal changes swap after each 32-row band. A single
+word carries the vertical changes between successive anti-diagonals. A
+partial final band selects the real endpoint. Matrix cell counts above
+exclude padding. For fewer than eight columns, a scalar fallback uses two
+plain rows. Every call sizes and initializes its own scratch area inside
+Oil's bounded workspace. No distances or input masks are reused between
+pairs. The algorithm keeps linear auxiliary space in the shorter length.
 
 Distances use bytes. The file reader skips empty LF-separated lines like
 the pinned C reader, preserves other bytes including CR and accepts a
@@ -72,10 +83,11 @@ QEMU_AARCH64=/path/to/qemu-aarch64 bench/levenshtein/oil/verify.sh "$corpus"
 The script builds x64 and ARM64 binaries and runs the native checks. Set
 `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to execute the other target
 and compare each target's executable byte for byte across both seeds.
-The tests use Python 3 and the standard library. The default run checks 90
-pairs against a full distance matrix, including all six final lanes, the
-packed limit, long scalar inputs and binary bytes. It also checks both CLI
-contracts, malformed input and workspace limits.
+The tests use Python 3 and the standard library. The default run checks
+157 pairs against a full distance matrix, covering all 32 final lanes,
+single-bit changes, long scalar inputs and all nonzero byte values. It
+also checks both CLI contracts, mixed-length lists with repeated words,
+malformed input and workspace limits.
 
 Supplying the corpus directory verifies both file hashes and both published
 aggregates. A separate [test entry point](pairs.oil) exposes each distance

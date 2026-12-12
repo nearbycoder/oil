@@ -68,74 +68,125 @@ fn rows(a: u64, n: u64, b: u64, m: u64, arena: u64) -> u64 needs { native } {
     cell(wrap_add(last, n))
 }
 
-// Six adjacent rows form a band. Lane k at step j computes matrix
-// entry (row + 1 + k, j + 1 - k). The dependencies are now all on
-// earlier anti-diagonals. Store two bands, swapping after each group.
-// Each u64 holds six 10-bit values. Ignore the top four bits.
-fn wave(a: u64, n: u64, b: u64, m: u64, arena: u64) -> u64 needs { native } {
-    let width = wrap_add(n, 13);
-    let other = wrap_add(arena, width);
-    // Pack six adjacent bytes in the same order as the column lanes.
-    let chars = wrap_add(other, width);
-    let steps = wrap_add(n, 5);
-    let pack = fold j in range(steps) with last = 0 {
+// Expand up to eight bytes into four fields of sixteen bits each.
+// Multiplication by 1 + 2^14 + 2^28 + 2^42 moves each two-bit digit
+// of c to the start of its field. The mask keeps just those digits.
+fn chunk(b: u64, count: u64, begin: u64) -> u64 needs { native } {
+    let available = sat_sub(count, begin);
+    let size = if available < 8 { available } else { 8 };
+    let end = wrap_sub(wrap_add(wrap_add(b, begin), size), 1);
+    fold j in range(size) with data = 0 {
+        let c = cell(wrap_sub(end, j));
+        wrap_mul(data, 4) | (wrap_mul(c, 4398314962945) & 844437815230467)
+    }
+}
+
+// Compute one band of 32 consecutive rows at a time. At step j, lane k
+// represents matrix entry (row + 1 + k, j + 1 - k). Each two-bit lane
+// stores 2 + a signed difference between adjacent costs, always 1..3.
+// The two rows of horizontal differences alternate after each band.
+// Four planes carry the column bytes, two bits per byte in each plane.
+fn wave32(a: u64, size: u64, b: u64, m: u64, begin: u64) -> u64 needs { native } {
+    // Size these arrays inside the distance call. The width upper bound
+    // of 65,598 proves every indexed load and store in the inner loop.
+    let n = size % 65536;
+    let lane = wrap_sub(m, 1) % 32;
+    let final_steps = n + lane;
+    let steps = if m < 32 { final_steps } else { n + 31 };
+    let width = steps + 32;
+    let end = 4100000;
+    let arena = end - width * 6;
+    let other = end - width * 5;
+    let plane0 = end - width * 4;
+    let plane1 = end - width * 3;
+    let plane2 = end - width * 2;
+    let plane3 = end - width;
+    if n != size || begin > arena { let ignored = fault("invalid row arena", size); };
+    // A band reads 31 past the last column while the final lanes finish.
+    // Fill those unused entries with legal differences in both buffers.
+    if m > 32 {
+        for pad in range(31) {
+            let saved = put_cell(other + steps + pad + 1, 9223372036854775808);
+        }
+    };
+    let init0 = put_cell(plane0, 0);
+    let init1 = put_cell(plane1, 0);
+    let init2 = put_cell(plane2, 0);
+    let init3 = put_cell(plane3, 0);
+    // Row zero increases by one per column. Only the top two bits of
+    // the previous band feed the first lane, hence 3 * 2^62.
+    for j in range(steps) {
+        let saved = put_cell(arena + j + 32, 13835058055282163712);
         let c = if j < n { cell(wrap_add(a, j)) } else { 0 };
-        put_cell(wrap_add(chars, j), wrap_add(wrap_mul(last, 1024), c))
+        let p0 = put_cell(plane0 + j + 1, wrap_mul(cell(plane0 + j), 4) | (c & 3));
+        let p1 = put_cell(plane1 + j + 1, wrap_mul(cell(plane1 + j), 4) | ((c / 4) & 3));
+        let p2 = put_cell(plane2 + j + 1, wrap_mul(cell(plane2 + j), 4) | ((c / 16) & 3));
+        let p3 = put_cell(plane3 + j + 1, wrap_mul(cell(plane3 + j), 4) | (c / 64));
     };
-    // Lane 5 (factor 2^50) of the previous band supplies row zero.
-    for j in range(wrap_add(steps, 1)) {
-        let saved = put_cell(wrap_add(wrap_add(arena, 7), j), wrap_mul(j, 1125899906842624));
-    };
-    let groups = wrap_add(m, 5) / 6;
+    let p0start = plane0 + 1;
+    let p1start = plane1 + 1;
+    let p2start = plane2 + 1;
+    let p3start = plane3 + 1;
+    let groups = wrap_add(m, 31) / 32;
     for group in range(groups) {
         let prev = if (group & 1) == 0 { arena } else { other };
         let curr = if (group & 1) == 0 { other } else { arena };
-        let row = wrap_mul(group, 6);
-        let pattern = fold r in range(6) with p = 0 {
-            let idx = wrap_add(row, wrap_sub(5, r));
-            let c = if idx < m { cell(wrap_add(b, idx)) } else { 0 };
-            wrap_add(wrap_mul(p, 1024), c)
-        };
-        // The two starting diagonals extend D(i, j) = i - j to j <= 0.
-        // The packed constants have lanes [1,1,1,1,1,1] and [0,2,4,6,8,10].
-        let start = wrap_add(wrap_mul(wrap_add(row, 1), 1127000493261825), 11267801608095744);
-        let s1 = put_cell(wrap_add(curr, 1), wrap_add(start, 1127000493261825));
-        let s2 = put_cell(wrap_add(curr, 2), start);
-        let old = wrap_add(prev, 7);
-        let top = wrap_add(prev, 8);
-        let back = wrap_add(curr, 1);
-        let dest = wrap_add(curr, 3);
-        let last = fold j in range(steps) with left = start {
-            // Shifting by one lane brings down the previous row.
-            // The first lane takes its input from the previous band.
-            let up = wrap_mul(left, 1024) | ((cell(wrap_add(top, j)) / 1125899906842624) & 1023);
-            let diag = wrap_mul(cell(wrap_add(back, j)), 1024) | ((cell(wrap_add(old, j)) / 1125899906842624) & 1023);
-            // Add 511 per lane to the byte XOR, setting bit 9 for a
-            // mismatch. Adding 512 - diag to either neighbor yields
-            // 511, 512 or 513, with no carry into an adjacent lane.
-            // The AND implements the same three tests as scalar rows.
-            let mismatch = wrap_add(cell(wrap_add(chars, j)) ^ pattern, 575897252056792575);
-            let bias = wrap_sub(577024252550054400, diag);
-            let extra = (wrap_add(up, bias) & wrap_add(left, bias) & mismatch & 577024252550054400) / 512;
-            put_cell(wrap_add(dest, j), wrap_add(diag, extra))
-        };
-        // Repeat the final distance in the unused right margin. This
-        // keeps the last five wavefront steps inside initialized cells.
-        for pad in range(5) {
-            let saved = put_cell(wrap_add(wrap_add(dest, steps), pad), last);
+        let row = wrap_mul(group, 32);
+        // Transpose four groups of eight bytes to match the column planes.
+        // Merge 16-bit fields first, then merge the 32-bit halves.
+        let x = chunk(b, m, row);
+        let y = chunk(b, m, wrap_add(row, 8));
+        let z = chunk(b, m, wrap_add(row, 16));
+        let w = chunk(b, m, wrap_add(row, 24));
+        let a0 = (x & 281470681808895) | wrap_mul(y & 281470681808895, 65536);
+        let a1 = ((x / 65536) & 281470681808895) | (y & 18446462603027742720);
+        let b0 = (z & 281470681808895) | wrap_mul(w & 281470681808895, 65536);
+        let b1 = ((z / 65536) & 281470681808895) | (w & 18446462603027742720);
+        let pattern0 = (a0 & 4294967295) | wrap_mul(b0, 4294967296);
+        let pattern1 = (a1 & 4294967295) | wrap_mul(b1, 4294967296);
+        let pattern2 = (a0 / 4294967296) | (b0 & 18446744069414584320);
+        let pattern3 = (a1 / 4294967296) | (b1 & 18446744069414584320);
+        let top = prev + 32;
+        let out = curr + 1;
+        // Extend D(i,j) = i - j to j <= 0 for padding. Initially every
+        // horizontal change is -1 (01) and vertical change is +1 (11).
+        let start = put_cell(curr, 6148914691236517205);
+        let count = if wrap_add(group, 1) == groups { final_steps } else { steps };
+        let last = fold j in range(count) with left = 18446744073709551615 {
+            // Relative to the diagonal, aligned is the change to the
+            // upper neighbor and left is the change to the left neighbor.
+            let aligned = (cell(top + j) / 4611686018427387904) | wrap_mul(cell(curr + j), 4);
+            let diff = (cell(p0start + j) ^ pattern0) | (cell(p1start + j) ^ pattern1)
+                | (cell(p2start + j) ^ pattern2) | (cell(p3start + j) ^ pattern3);
+            // The new cost is diagonal + 1 only for a mismatch and two
+            // nonnegative changes. Their high bits test both signs.
+            // Subtract each biased input from 4 + that increment to
+            // produce the other biased output. Each result lies in 1..3,
+            // so the packed arithmetic has no carry into the next lane.
+            // The constant is 4 * (1 + 4 + ... + 4^31) modulo 2^64.
+            let value = wrap_add(((wrap_mul(diff, 2) | diff) & aligned & left
+                & 12297829382473034410) / 2, 6148914691236517204);
+            let saved = put_cell(out + j, wrap_sub(value, left));
+            wrap_sub(value, aligned)
         };
     };
+    // D(m,0) = m. Sum the n horizontal changes on row m to recover
+    // D(m,n). The final lane is fixed for the entire sum. Both targets
+    // are little-endian, with four two-bit lanes per packed byte.
     let last = if (groups & 1) == 0 { arena } else { other };
-    let lane = wrap_sub(m, 1) % 6;
-    let factor = fold i in range(lane) with bit = 1 { wrap_mul(bit, 1024) };
-    let final = cell(wrap_add(wrap_add(wrap_add(last, 2), n), lane));
-    if factor != 0 { (final / factor) & 1023 } else { fault("invalid lane", lane) }
+    let factor = fold k in range(lane % 4) with power = 1 { wrap_mul(power, 4) };
+    let start = (last + lane + 1) * 8 + lane / 4;
+    let mask = wrap_mul(factor, 3);
+    let total = fold j in range(n) with sum = 0 {
+        wrap_add(sum, packed_get(start + j * 8) & mask)
+    };
+    if factor > 0 {
+        wrap_sub(wrap_add(m, total / factor), wrap_mul(n, 2))
+    } else { fault("invalid lane", lane) }
 }
 
 fn choose(a: u64, n: u64, b: u64, m: u64, arena: u64) -> u64 needs { native } {
-    // Wider values can overflow a packed lane. Reserve thirteen ticks
-    // for the padded boundaries. Tiny columns favor the scalar loop.
-    if n >= 8 && m <= 1010 { wave(a, n, b, m, arena) } else { rows(a, n, b, m, arena) }
+    if n >= 8 { wave32(a, n, b, m, arena) } else { rows(a, n, b, m, arena) }
 }
 
 fn distance(i: u64, j: u64, arena: u64) -> u64 needs { native } {
