@@ -13,8 +13,8 @@ The [checker comparison](#two-compilers-different-contracts) exercises
 checked constants, field guards, final enum wildcards, scalar options,
 loop exits, narrow unsigned integers and immutable record updates in
 the Rust reference compiler and both Linux seeds. The Linux seeds also
-accept checked `i64` arithmetic, generic records, typed results and
-borrowed slices. For execution evidence on other targets, see the
+accept checked `i64` arithmetic, generic records, concrete option fields,
+typed results and borrowed slices. For execution evidence on other targets, see the
 [portable fixtures](../bootstrap/tests/portable/)
 and the [platform matrix](platform-bootstrap.md).
 
@@ -31,20 +31,20 @@ and the [platform matrix](platform-bootstrap.md).
 ## Two compilers, different contracts
 
 The [Rust reference compiler](language.md) used `c5716f5f` and both
-Linux seeds came from `1e15b7d9`. The reference and x64 seed ran on
+Linux seeds came from `90b6e9ec`. The reference and x64 seed ran on
 Linux x64. The ARM64 seed ran under QEMU. These probes compare source
 acceptance and first diagnostics from `check --json`. See the
 [portable tests](../bootstrap/tests/portable/) for runtime comparisons.
 
-Both Linux seeds agreed on all **95 probes**, including the first
+Both Linux seeds agreed on all **99 probes**, including the first
 diagnostic on every rejection. All three checkers accepted 25 programs
-and rejected 55. The other 15 passed on Linux and failed in the
-reference parser. Six use `i64`. The remaining nine use generics,
-typed results, typed recovery, borrowed slices or records in enums.
+and rejected 57. The other 17 passed on Linux and failed in the
+reference checker. Six use `i64`. The remaining eleven use generics,
+typed results, typed recovery, borrowed slices, option fields or records in enums.
 
 The [runner](../scripts/compare-language.py) enforces 62 shared cases
 through **Intermediate constant overflow**. For the 37 shared errors it
-checks the reference diagnostic code and the Linux message. The next 31
+checks the reference diagnostic code and the Linux message. The next 35
 cases enforce Linux behavior and report the reference outcome. The
 last two rows track `i32` and `f32` without requiring continued rejection.
 
@@ -123,6 +123,10 @@ last two rows track `i32` and `f32` without requiring continued rejection.
 | Hidden error mismatch | Reject | Reject | Reject |
 | Generic record | Reject | Accept | Accept |
 | Generic record update | Reject | Accept | Accept |
+| Optional record field | Reject | Accept | Accept |
+| Optional field in generic record | Reject | Accept | Accept |
+| Wrong optional field type | Reject | Reject | Reject |
+| Ninth record word | Reject | Reject | Reject |
 | Conflicting generic fields | Reject | Reject | Reject |
 | Changed type in full update | Reject | Reject | Reject |
 | Reused local type parameter | Reject | Accept | Accept |
@@ -177,6 +181,11 @@ python3 scripts/compare-language.py
   with that parameter, even in a later declaration. Reversing the
   [sibling imports](../bootstrap/tests/imports/) gives the same rejection.
   The reference parser stops at the opening `<` of the generic declaration.
+* **Field layout.** A concrete [option field](../bootstrap/tests/record-options/)
+  has a payload and a tag. It takes two words even when absent. Four
+  options fill all eight record words. A fifth field exceeds the budget.
+  A generic record can mix `T` and `option<bool>`. An `option<T>` field
+  still fails even if the constructor would make its type unambiguous.
 * **Signed bounds.** Linux proves that `(x*2+3)/4` fits `i64[-1..=3]`
   for `x` in `-5..=5`. Division truncates toward zero. Both division
   and remainder reject the minimum `i64` paired with `-1`. A guard

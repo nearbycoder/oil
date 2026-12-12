@@ -1,7 +1,9 @@
 # Platform bootstrap checks
 
-These checks cover Darwin at `1e15b7d9`, Wasm at `2a70eef4`, Windows
-at `6264e696` and the shared portable corpus at `1e15b7d9`. The [Linux driver](../bootstrap/oil.oil)
+These checks used the `90b6e9ec` bootstrap. The Windows stage ran
+at that revision. Apple silicon and the portable corpus ran at
+`9081eeba`, and Intel Mac cross-tests ran at `f1efc604`. The full Wasm
+suite below is from `2a70eef4`. The [Linux driver](../bootstrap/oil.oil)
 accepts `linux-x64` and `linux-arm64` after `--target`. The other targets
 use separate drivers. A self-build below means that a generated compiler
 ran and rebuilt its own Oil sources.
@@ -14,13 +16,13 @@ The linked scripts also report skipped runners.
 
 | Target | Generator checks | Execution and rebuilds |
 | --- | --- | --- |
-| [Windows x64](../bootstrap/targets/windows/verify.sh) | Verified 213 PE images and 233 source rejections. Rejected 1,981 damaged images without executing them. | Under Wine, two successive rebuilds of the [six-source PE compiler](../bootstrap/targets/windows/README.md#rebuild-the-generator) matched the Linux-produced PE byte for byte. The last stage built and ran the word counter and host I/O test. Native Windows remains unverified. |
+| [Windows x64](../bootstrap/targets/windows/verify.sh) | Verified 224 PE images and 257 source rejections. Rejected 2,346 damaged images without executing them. | Under Wine, two successive rebuilds of the [six-source PE compiler](../bootstrap/targets/windows/README.md#rebuild-the-generator) matched the Linux-produced PE byte for byte. Wine also passed 194 bundled cases and ran a Windows build of the unmodified Linux compiler that reproduced both Linux seeds, a program and its map. Native Windows remains unverified. |
 | [macOS ARM64](../bootstrap/targets/macos/verify.sh) | Both Linux generators reproduced the signed seed and checked 123 Darwin programs each. The Linux ARM64 harness passed 16 scripted file I/O cases. | Apple silicon on macOS 27.3 passed 128 signature checks and 164 sample and replay runs. Two native compiler rebuilds matched the seed. The Mac compiler also reproduced both Linux seeds and five native tools. |
-| [macOS x64](../bootstrap/targets/macos-x64/verify.sh) | Verified 70 signed Mach-O images and 294 rejections. The [Linux harness](../bootstrap/targets/macos-x64/linux_harness.py) passed 110 runs with adapted system calls. | On Apple silicon, all six samples passed `lipo -archs` and `codesign --verify --strict`. Launching `hello` failed with `Bad CPU type in executable`. Execution on Intel hardware and under translation remains unverified. |
+| [macOS x64](../bootstrap/targets/macos-x64/verify.sh) | Verified 81 signed Mach-O images and 374 rejections. The [Linux harness](../bootstrap/targets/macos-x64/linux_harness.py) passed 179 runs with adapted system calls. Two compiler rebuilds and both Linux seeds matched byte for byte. | In an earlier test on Apple silicon, all six samples passed `lipo -archs` and `codesign --verify --strict`. Launching `hello` failed with `Bad CPU type in executable`. Execution on Intel hardware and under translation remains unverified. |
 | [Wasm](../bootstrap/targets/wasm/verify.sh) | Verified 388 modules, 2,473 rejections and capacity boundaries with both generators. | The [in-memory compiler](../bootstrap/examples/wasm-compiler/) rebuilt itself twice byte for byte in Node. Six programs matched both Linux-hosted Wasm generators for module bytes and both native Oil backends for stdout. |
 
-The [portable suite](../bootstrap/tests/portable/) ran 24 programs and
-checked 102 rejections on each Linux CPU and on Apple silicon. Windows under
+The [portable suite](../bootstrap/tests/portable/) ran 26 programs and
+checked 114 rejections on each Linux CPU and on Apple silicon. Windows under
 Wine and both Wasm modes each ran 20 programs and checked 89 rejections.
 
 Both Darwin emitters now check capacity before appending instructions.
@@ -54,16 +56,18 @@ uses runtime mode with one bundled input and no imports.
 | Milestone | Current boundary | Next check |
 | --- | --- | --- |
 | Windows x64 on Windows | Wine exercised Win32 file I/O, snapshots, diagnostics and exclusive creation. | Generate the [Windows bundle](../bootstrap/targets/windows/README.md#tests) with `bootstrap/targets/windows/verify.sh --bundle NEW_DIRECTORY`. Run `verify.cmd` on Windows x64 to compare both compiler rebuilds, application bytes, stdout and status. |
-| Windows shared frontend | The PE subset stops at its 256-helper limit on `bootstrap/oil.oil`. The [shared frontend](../bootstrap/targets/macos/prepare.oil) also needs input redirection with errors, file metadata, byte conversion and Windows path handling. | Connect the shared x64 emitter to PE and Win32. Test sibling imports, rejected links, multi-file diagnostics and native rebuilds with the new compiler source. |
+| Windows shared frontend | The PE generator builds `oil-linux.exe` from `bootstrap/oil.oil`. That program accepts the full Linux language and emits ELF files. The separate `oil-pe.exe` emits PE files from a smaller subset. | Connect the full checker to PE output. Verify paths and filesystem behavior on Windows, including reparse points and imports. |
 | macOS x64 execution | The [cross-compiler](../bootstrap/targets/macos-x64/) emits thin x86_64 images. The Linux harness substitutes Darwin system calls. | Run `bootstrap/targets/macos-x64/verify.sh --bundle NEW_DIRECTORY` on Linux. Run `sh verify-macos.sh` inside the bundle on an Intel Mac. Record translated execution separately. |
-| macOS x64 self-build | Checking the generator's own sources first fails at `bytes_from_cells`. The [runtime](../bootstrap/targets/macos-x64/runtime.oil) also needs `bytes_to_cells`, `fault`, file metadata, file reads and redirection for the compiler and preparation tools. | Add an Intel host path to the rebuild script. Rebuild the tools and compiler twice on macOS x64, compare bytes, then run the I/O, import and diagnostic suites. |
+| macOS x64 self-build | The [runtime](../bootstrap/targets/macos-x64/runtime.oil) supports self-compilation with the Linux syscall adapter. | Set `OIL_SEED` to a trusted Intel Mac compiler. Rebuild the tools and compiler twice on macOS x64, compare bytes, then run the I/O, import and diagnostic suites. |
 | Wasm file driver | The module replaces the native file CLI. The [checker](../bootstrap/targets/wasm/compile.oil) accepts only `native` and `stdout` effects. The full Linux compiler also exceeds the [64 KiB literal limit](../bootstrap/targets/wasm/capacity.md). | Define host handling for arguments, input and file creation. Test multi-file locations, exact-fit and oversized literals, and output refusal on errors. |
 
 ## Reproduce the cross-builds
 
 Run in Bash from the repository root on Linux x64 with Python 3 and Node.
-The PE compiler generated at `dc26c2e` has SHA-256
-`a812fa6550a582227e648091754a7ffa8b24e5f6aa9360a51551f531438a8478`.
+At `90b6e9ec`, `oil-pe.exe` has SHA-256
+`9f152eebfbc6b820862ba279cfba74ef1c66a066285d0f2355eba7962483d3d5`.
+The Windows-hosted `oil-linux.exe` has SHA-256
+`e1d2199e251670a81a24d9bb30e149d2d5fa0f4d425394ed257648f128bc8fc1`.
 The final comparison runs a [typed enum example](../bootstrap/tests/variants/pass/typed.oil)
 compiled by the Wasm module and compares stdout with Linux Oil.
 
@@ -78,7 +82,8 @@ pe=(targets/windows/{source,expressions,statements,pe,x64,main}.oil)
 "$seed" build "${pe[@]}" -o "$d/pe"
 "$d/pe" check "${pe[@]}"
 "$d/pe" build "${pe[@]}" -o "$d/oil-pe.exe"
-sha256sum "$d/oil-pe.exe"
+"$d/pe" build oil.oil -o "$d/oil-linux.exe"
+sha256sum "$d/oil-pe.exe" "$d/oil-linux.exe"
 targets/macos-x64/rebuild.sh "$d/mac"
 intel="$d/mac/oil-macos-x64"
 "$intel" build targets/macos-x64/hello.oil -o "$d/hello"
