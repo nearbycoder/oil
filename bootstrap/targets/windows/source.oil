@@ -68,6 +68,14 @@ fn require(okay: bool, message: bytes) -> unit needs { native } {
     }
 }
 
+// Some checks need to finish a subexpression before reporting its location.
+fn require_at(okay: bool, message: bytes, at: u64) -> unit needs { native } {
+    if !okay {
+        set(0, at);
+        require(false, message)
+    }
+}
+
 fn peek(i: u64) -> u64 needs { native } {
     let pos = add(cell(0), i);
     if pos < cell(1) { cell(add(1024, pos)) } else { 256 }
@@ -182,12 +190,41 @@ fn args_begin() -> unit needs { native } {
 fn uses_stdin() -> bool needs { native } { cell(26) != 0 }
 fn uses_args() -> bool needs { native } { cell(14) != 0 }
 
-// Types are u64 (1), bool (2), bytes (3), unit (4), result (5) and slice (6).
-// Names point into the source. Scope exit restores the local count in 16.
+// Scalar IDs fit in three bits. Keep 4 for unit, 5 for both spellings
+// of result<u64,u64> and 7 for a try binding. Other pairs encode both
+// payload IDs, including the one absent from a particular constructor.
+fn is_result(ty: u64) -> bool { ty == 5 || ty >= 8 }
+
+fn payload_type(ty: u64, success: bool) -> u64 {
+    if ty == 5 { 1 } else { if success { ty / 8 } else { ty & 7 } }
+}
+
 fn scalar_type() -> u64 needs { native } {
-    if eat("result") { 5 } else {
-        if eat("u64") { 1 } else { if eat("bool") { 2 } else { need("bytes"); 3 } }
+    if eat("u64") { 1 } else {
+        if eat("bool") { 2 } else {
+            if eat("bytes") { 3 } else { if eat("slice") { 6 } else { 0 } }
+        }
     }
+}
+
+fn result_payload() -> u64 needs { native } {
+    skip();
+    let start = cell(0);
+    let ty = scalar_type();
+    skip();
+    require_at(ty != 0 && peek(0) != 91,
+        "invalid result payload type: expected u64, bool, bytes or slice", start);
+    ty
+}
+
+fn result_annotation() -> u64 needs { native } {
+    if eat("<") {
+        let success = result_payload();
+        require(eat(","), "expected comma between result payload types");
+        let error = result_payload();
+        require(eat(">"), "expected > after result payload types");
+        if success == 1 && error == 1 { 5 } else { add(mul(success, 8), error) }
+    } else { 5 }
 }
 
 fn integer_bound() -> u64 needs { native } {
@@ -199,7 +236,8 @@ fn integer_bound() -> u64 needs { native } {
 // A type annotation uses the same interval as an expression. Save it
 // before checking an initializer, which can have annotations of its own.
 fn typename() -> u64 needs { native } {
-    let ty = if eat("slice") { 6 } else { scalar_type() };
+    let ty = if eat("result") { result_annotation() } else { scalar_type() };
+    require(ty != 0, "unknown type");
     unknown();
     if ty == 1 && eat("[") {
         let lo = integer_bound();
@@ -228,6 +266,7 @@ fn same_name(a: u64, b: u64) -> bool needs { native } {
     !name_char(cell(add(add(1024, a), cell(18)))) && !name_char(cell(add(add(1024, b), cell(18))))
 }
 
+// Names point into the source. Scope exit restores the local count in 16.
 fn variable(i: u64) -> u64 { add(270000, mul(i, 4)) }
 
 fn lookup(name: u64) -> u64 needs { native } {
@@ -345,6 +384,7 @@ fn finish_jump(site: u64) -> unit needs { native } {
 // Descriptor 256 holds main outside the callable helper table.
 fn helper(i: u64) -> u64 { add(274000, mul(i, 16)) }
 fn arity(d: u64) -> u64 needs { native } { cell(add(d, 1)) }
+fn parameter_type(d: u64, i: u64) -> u64 needs { native } { cell(add(add(d, 8), i)) }
 fn return_type(d: u64) -> u64 needs { native } { cell(add(d, 3)) }
 fn address(d: u64) -> u64 needs { native } { cell(add(d, 7)) }
 

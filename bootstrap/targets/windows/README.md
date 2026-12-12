@@ -18,6 +18,7 @@ bootstrap/seeds/oil-linux-x64 build "$p/source.oil" "$p/expressions.oil" "$p/sta
 "$d/oil-pe" build "$p/ranges.oil" -o "$d/ranges.exe"
 "$d/oil-pe" build "$p/try.oil" -o "$d/pairs.exe"
 "$d/oil-pe" build "$p/wide-results.oil" -o "$d/wide-results.exe"
+"$d/oil-pe" build "$p/typed-results.oil" -o "$d/typed-results.exe"
 ```
 
 On an ARM64 Linux host use `oil-linux-arm64` to build the same generator.
@@ -110,7 +111,47 @@ fn ticks(n: u64, step: u64) -> u64 {
 }
 ```
 
-A `result` carries an `ok(n)` or `err(n)` tag and a full `u64` payload.
+### Results
+
+A `result<Success, Error>` carries either `ok(value)` or `err(problem)`.
+Each payload type can independently be `u64`, `bool`, `bytes` or `slice`.
+The checker compares both types at calls, returns, bindings, branch joins
+and fold updates. The short spelling `result` means `result<u64, u64>`.
+
+An annotated local, a helper parameter or a return type supplies the
+expected pair for a constructor. That context passes through parentheses,
+`if` branches, `match` arms and fold initializers. A fold body takes its
+context from the accumulator. Without a result context, constructors
+expect a numeric payload. For example, write
+`let status: result<bool, bytes> = ok(true);` to specify the error type.
+An inferred binding such as `let status = enabled(frame);` keeps the
+complete return type of the helper.
+
+The [sensor frame decoder](typed-results.oil) reads a length-prefixed
+payload in the shared workspace. It checks the declared length before
+reading the flag. A `bytes` error can pass through all three helpers
+even as the success type changes from `u64` to `slice` to `bool`.
+
+```oil
+fn enabled(frame: slice) -> result<bool, bytes> needs { native } {
+    let data = try payload(frame);
+    let flag = try first_byte(data, "missing flag");
+    if flag > 1 { err("invalid flag") } else { ok(flag == 1) }
+}
+```
+
+Run `typed-results.exe` without arguments. It prints the following lines
+and exits with status 0.
+
+```text
+on
+off
+invalid flag
+truncated frame
+missing flag
+missing length
+```
+
 Run the [increment example](wide-results.oil) as `wide-results.exe`
 without arguments. It exits with status 0 and writes three lines to
 stdout, each ending in LF. The first two show the same payload with
@@ -122,19 +163,20 @@ err 18446744073709551615
 err 9223372036854775808
 ```
 
-A `match` evaluates its input once and requires
-both arms, success first. The bound payload is local to its arm. Use
+A `match` evaluates its input once and requires both arms exactly once,
+in either order. Each arm binds its own payload type locally. Use
 statement blocks or value blocks with matching result types.
 The [result fold](../../result-fold.oil) preserves the first error.
 
-`let n = try operation();` evaluates a `result` once. Success binds its
-payload as a `u64` without a type annotation. Failure skips the remainder
+`let n = try operation();` evaluates a result once. Success binds its
+payload without a type annotation. Failure skips the remainder
 of the innermost block and returns the original tagged error. That block
-must produce a `result`. In a fold, a failed iteration passes the error
+must produce a result with exactly the same error type, even when the
+block's type is inferred. In a fold, a failed iteration passes the error
 to the next iteration as its accumulator. Skipped statements still need
 their effects and must type-check.
 
-Constructors preserve the numeric bounds of their input through local
+Constructors preserve the numeric bounds of a `u64` payload through local
 bindings, `match` and successful `try` bindings. Parameters, calls and
 fold results can carry any `u64`. A block containing `try` can also return
 an earlier error outside the bounds of its final expression. The checker
@@ -146,6 +188,8 @@ number. A byte of 255 marks an error and ends the current pair immediately.
 For example, `printf '\000\052\377\001\002' | wine "$d/pairs.exe"`
 prints `42`, `marker` and `258` on separate lines. EOF ends the program
 with status 0, including in the middle of a pair.
+
+### Streams and workspace
 
 The `read_byte()` expression requires `native` and `stdin`. It returns
 one byte or 256 on EOF or closed input pipe. All functions share a
@@ -223,6 +267,11 @@ column, and zero-based byte offset within that file.
 
 ## Limits
 
+Results have one payload word. Records, enums, borrowed slices, nested
+results, `unit` and range annotations such as `result<u64[0..=9], bool>`
+are unsupported as payload types. Native slice and stream operations keep
+their numeric result types.
+
 Pass source files explicitly. This target lacks `use` imports, `export`,
 deferred services (`defer`, `run`, `and_then` and `recover`), models and
 the Linux filesystem and network APIs. The only effects are `args`,
@@ -267,7 +316,9 @@ Command-line quoting follows Windows conventions.
 
 This convention is private to one generated image. Constructors, Oil
 helpers and the native slice and stream operations return the payload
-in RAX and a separate tag in RDX (0 for `ok`, 1 for `err`). Both `match`
+in RAX and a separate tag in RDX (0 for `ok`, 1 for `err`). RAX holds a
+full-width integer, boolean, stable string pointer or slice descriptor.
+Passing a slice preserves its alias to the shared workspace. Both `match`
 and `try` test EDX without changing the payload. An early error therefore
 reaches its block exit with both registers intact.
 
@@ -299,7 +350,9 @@ the [while loop stress test](../../while.oil). It compares both checkers
 on direct divisor guards, range errors and calls across files. The
 [range oracle](../../tests/ranges/verify.py) covers 768 outcomes near
 zero, an interior interval and the maximum u64. Tests also exercise
-256 nested helper calls, all eight combinations of three result tags,
+256 nested helper calls, both tags of all 16 supported payload pairs,
+the [shared Linux typed result diagnostics](../../tests/typed/fail/expected.tsv)
+for this subset, all eight combinations of three result tags,
 the last temporary tag slot, early errors in nested value blocks and
 folds, and diagnostic positions in later files. Python models bit counts,
 overlapping copies, scan results and slice mutations.
@@ -324,8 +377,9 @@ compare stdout with the expected bytes. It exits with status 0 on success.
 On a mismatch it exits with status 1 and leaves `actual\output.bin` for
 inspection. Remove the `actual` directory before retrying.
 
-The bundle includes `wide-results.exe`, its source and its expected
-output in `wide-results.bin`. The 86 bundled cases cover the no-argument
+The bundle includes `wide-results.exe` and `typed-results.exe`, their
+sources and their expected output in the corresponding `.bin` files.
+The 91 bundled cases cover the no-argument
 programs and `quoted-args.exe "" "two words"`. The latter must preserve
 an empty first argument and a space in the second and exit with status 2.
 The Linux verifier adds Unicode and long arguments and device errors

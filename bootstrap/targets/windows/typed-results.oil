@@ -1,0 +1,42 @@
+// A sensor frame starts with a one-byte payload length. The first
+// payload byte tells us whether the sensor is on (1) or off (0).
+fn first_byte(input: slice, missing: bytes) -> result<u64, bytes> needs { native } {
+    match slice_get(input, 0) {
+        ok(value) { ok(value) }
+        err(code) { err(missing) }
+    }
+}
+
+fn payload(frame: slice) -> result<slice, bytes> needs { native } {
+    let size = try first_byte(frame, "missing length");
+    let data = subslice(frame, 1, size);
+    if slice_valid(data) { ok(data) } else { err("truncated frame") }
+}
+
+fn enabled(frame: slice) -> result<bool, bytes> needs { native } {
+    let data = try payload(frame);
+    let flag = try first_byte(data, "missing flag");
+    if flag > 1 { err("invalid flag") } else { ok(flag == 1) }
+}
+
+fn report(status: result<bool, bytes>) -> unit needs { stdout } {
+    match status {
+        err(reason) { print(reason) }
+        ok(on) { print(if on { "on" } else { "off" }) }
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    let frame = packed_slice(8, 2);
+    let size = packed_set(8, 1);
+    let on = packed_set(9, 1);
+    report(enabled(frame));
+    let off = packed_set(9, 0);
+    report(enabled(frame));
+    let bad = packed_set(9, 2);
+    report(enabled(frame));
+    report(enabled(subslice(frame, 0, 1)));
+    let empty = packed_set(8, 0);
+    report(enabled(frame));
+    report(enabled(subslice(frame, 0, 0)))
+}

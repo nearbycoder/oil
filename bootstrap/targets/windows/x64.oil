@@ -177,7 +177,7 @@ fn local(slot: u64, store: bool, ty: u64) -> unit needs { native } {
     require(slot < 192, "slot limit");
     code(if store { "48898424" } else { "488b8424" });
     word(add(120, mul(slot, 8)));
-    if ty == 5 {
+    if is_result(ty) {
         if store { store_tag(slot) } else { load_tag(tag_offset(slot)) }
     }
 }
@@ -302,7 +302,7 @@ fn call_helper(d: u64, slot: u64) -> unit needs { native } {
     // first, before loading earlier tags or moving a payload into RDX.
     for j in range(arity(d)) {
         let i = sub(arity(d), add(j, 1));
-        if cell(add(add(d, 8), i)) == 5 {
+        if is_result(parameter_type(d, i)) {
             if j != 0 { load_tag(tag_offset(add(slot, mul(i, 64)))) };
             code("885424"); emit(argument_tag(i))
         }
@@ -636,11 +636,12 @@ fn lower(i: u64) -> unit needs { native } {
             code("0fb6c8"); win_call(2); emit(204)
         }
     };
-    if op >= 11 && op <= 15 {
+    if op >= 11 && op <= 16 {
         require(value <= cell(3), "unknown branch destination");
         if op == 11 { emit(233) } else {
-            // Both match and try jump on err, preserving RAX and RDX.
-            if op >= 14 { code("85d20f85") } else {
+            // Skip an unmatched arm or propagate a try error without
+            // disturbing RAX or RDX. An err-first match jumps on ok.
+            if op >= 14 { code(if op == 16 { "85d20f84" } else { "85d20f85" }) } else {
                 code(if op == 12 { "4885c00f84" } else { "4885c00f85" })
             }
         };
@@ -696,7 +697,7 @@ fn emit_helper(d: u64) -> unit needs { native } {
     // RDX is free after saving the payloads. Skip the return address
     // and read each tag from the caller's outgoing argument area.
     for i in range(arity(d)) {
-        if cell(add(add(d, 8), i)) == 5 {
+        if is_result(parameter_type(d, i)) {
             load_tag(add(add(frame_bytes(), 8), argument_tag(i)));
             store_tag(i)
         }

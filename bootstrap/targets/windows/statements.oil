@@ -1,9 +1,10 @@
 fn binding() -> unit needs { native } {
     let name = binding_name();
     let declared = binding_type();
+    let start = cell(0);
     let lo = cell(23);
     let hi = cell(24);
-    finish_binding(name, declared, expression(), lo, hi)
+    finish_binding(name, declared, start, parse_expression(false, declared), lo, hi)
 }
 
 fn statement() -> unit needs { native } {
@@ -66,11 +67,9 @@ fn range_loop() -> unit needs { native } {
 }
 
 fn match_statement() -> unit needs { native } {
-    require(expression() == 5, "match requires result");
-    need("{");
+    let subject = expression();
     enter(5);
-    set(add(scope(), 2), forward_jump(14));
-    match_arm(true, add(scope(), 4))
+    set(add(scope(), 2), start_match(subject, add(scope(), 4)))
 }
 
 fn close_scope() -> unit needs { native } {
@@ -85,7 +84,7 @@ fn close_scope() -> unit needs { native } {
         finish_jump(jump);
         if kind == 5 {
             set(base, 6);
-            match_arm(false, proof)
+            second_arm(proof)
         } else {
             need("{");
             restore_guard(proof, true);
@@ -183,7 +182,7 @@ fn helper_body(d: u64) -> unit needs { native } {
         let name = cell(add(add(d, 11), i));
         set(0, name);
         load_signature_range(d, i);
-        declare(name, cell(add(add(d, 8), i)))
+        declare(name, parameter_type(d, i))
     };
     set(0, cell(add(d, 2)));
     set(2, cell(add(d, 4)));
@@ -192,7 +191,7 @@ fn helper_body(d: u64) -> unit needs { native } {
         body()
     } else {
         need("{");
-        require(parse_expression(true) == return_type(d), "function return type mismatch");
+        require(parse_expression(true, return_type(d)) == return_type(d), "function return type mismatch");
         check_signature_range(d, 3);
         end_try_block(return_type(d));
         need("}")

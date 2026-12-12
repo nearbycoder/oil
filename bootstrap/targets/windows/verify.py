@@ -11,6 +11,7 @@ from itertools import product
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+TYPED_TESTS = HERE / "../../tests/typed"
 
 if not __debug__:
     raise SystemExit("Enable Python assertions when running the PE verifier")
@@ -479,6 +480,108 @@ def wide_result_cases():
         }""", b"18446744073709551615\n9223372036854775808\n", 0)
 
 
+def typed_result_cases():
+    yield ((HERE / "typed-results.oil").read_bytes(),
+           b"on\noff\ninvalid flag\ntruncated frame\nmissing flag\nmissing length\n", 0)
+    # The shared Linux case mixes legacy and specialized results across
+    # three argument registers, including UINT64_MAX with either tag.
+    wide = TYPED_TESTS / "pass/full-width.oil"
+    yield wide.read_bytes(), wide.with_suffix(".out").read_bytes(), 0
+
+    # Exercise both tags of every pair through a forward call and try.
+    # The same payload with different tags must remain distinguishable.
+    payloads = {
+        "u64": ("18446744073709551615", "v", "18446744073709551615"),
+        "bool": ("false", "if v {1} else {0}", "0"),
+        "bytes": ('"message"', "v", "message"),
+        "slice": ("packed_slice(33554425,7)", "slice_len(v)", "7"),
+    }
+    calls, helpers, expected = [], [], []
+    for i, (success, error) in enumerate(product(payloads, repeat=2)):
+        pair = f"result<{success},{error}>"
+        helpers.append(f"fn pass{i}(r:{pair})->{pair}{{let value=try r;ok(value)}}")
+        arms = (f'err(v){{write("err ");print({payloads[error][1]})}}'
+                f'ok(v){{write("ok ");print({payloads[success][1]})}}')
+        for tag, ty in (("ok", success), ("err", error)):
+            value, _, output = payloads[ty]
+            calls.append(f"match pass{i}({tag}({value})){{{arms}}};")
+            expected.append(f"{tag} {output}\n")
+    program = "fn main()->unit needs{stdout}{" + "".join(calls) + "}" + "".join(helpers)
+    yield program.encode(), "".join(expected).encode(), 0
+
+    # The inner numeric match has no constructor context. Its arms inherit
+    # the annotated pair, and the inferred fold body gets its type from start.
+    yield (b"""
+        fn scan(count:u64)->result<slice,bytes> needs{stdout}{
+            let start:result<slice,bytes>=match ok(3) {
+                err(n){err("unexpected")} ok(n){(ok(packed_slice(9,n)))}
+            };
+            let final=fold i in range(count) with state=start {
+                let view=try state;
+                write(i);
+                if i==1 {err("stop")} else {ok(view)}
+            };
+            final
+        }
+        fn show(r:result<slice,bytes>)->unit needs{stdout}{
+            match r {ok(view){print(slice_len(view))} err(reason){print(reason)}}
+        }
+        fn main()->unit needs{stdout}{
+            show(scan(0));show(scan(1));show(scan(4));
+            let flag:result<bool,bytes>=if false {ok(false)} else {(err("done"))};
+            let next:result<slice,bytes>=fold i in range(1) with s=(ok(packed_slice(0,2))) {
+                let active=try flag;
+                if active {s} else {err("unexpected")}
+            };
+            show(next)
+        }""", b"3\n03\n01stop\ndone\n", 0)
+
+    # An err slice still aliases the original workspace.
+    # Propagation from the match arm must not skip the surrounding helper.
+    # Evaluate a nested third argument while the middle payload and tag are live.
+    yield (b"""
+        fn choose(first:bool,a:result<bool,slice>,b:result<bool,slice>)->result<bool,slice>{
+            if first {a} else {b}
+        }
+        fn inspect(input:result<bool,slice>)->u64 needs{native}{
+            let output:result<bytes,slice>=match ok(1){
+                err(e){ok("unused")}
+                ok(n){let flag=try input;ok(if flag {"on"} else {"off"})}
+            };
+            match output {
+                err(view){match slice_get(view,0){ok(n){n}err(e){0}}}
+                ok(text){len(text)}
+            }
+        }
+        fn last()->result<u64,bool>{
+            let input:result<u64,bool>=ok(18446744073709551614);
+            let n=try input;
+            ok(n+1)
+        }
+        fn main()->unit needs{stdout,native}{
+            let view=packed_slice(33554431,1);
+            let failure:result<bool,slice>=err(view);
+            let stored=packed_set(33554431,255);
+            print(inspect(choose(true,failure,choose(false,failure,ok(false)))));
+            print(inspect(choose(true,ok(true),choose(true,err(view),ok(false)))));
+            match last(){ok(n){print(n)}err(b){print(0)}}
+        }""", b"255\n2\n18446744073709551615\n", 0)
+
+
+def typed_rejections():
+    # Share the Linux diagnostic contract for the single-word subset.
+    folder = TYPED_TESTS / "fail"
+    messages = dict(line.split("\t") for line in (folder / "expected.tsv").read_text().splitlines())
+    for case in (
+        "argument-payload", "argument", "binding", "branches", "err-payload", "fold",
+        "legacy-payload", "match-branches", "match-duplicate", "match-missing", "nested",
+        "ok-payload", "range", "return", "try-block", "try-inferred", "try-legacy",
+        "try-multiple", "try-range", "try-success", "unit",
+    ):
+        name = case + ".oil"
+        yield folder / name, messages[name].encode()
+
+
 def try_cases(good, bad):
     good.append((b"""
         fn read_digits(limit:u64[0..=9])->result needs{stdout,stdin,native}{
@@ -654,6 +757,7 @@ def write_bundle(folder, cases):
     ])
     (folder / "verify.cmd").write_bytes(("\r\n".join(commands) + "\r\n").encode("ascii"))
     shutil.copyfile(HERE / "wide-results.oil", folder / "wide-results.oil")
+    shutil.copyfile(HERE / "typed-results.oil", folder / "typed-results.oil")
     shutil.copyfile(HERE / "args.oil", folder / "quoted-args.oil")
 
 
@@ -674,6 +778,7 @@ def run(folder, host):
          b"1000\n10\n10\n25\n3000\n10\n100\n10\n20\n30\n", 0),
         *slice_cases(),
         *wide_result_cases(),
+        *typed_result_cases(),
         ((HERE / "../../result-fold.oil").read_bytes(),
          b"ok 0\nerr 9223372036854775807\nok 42\nerr 2\nerr 7\n", 0),
         ((HERE / "../../bounds.oil").read_bytes(),
@@ -872,7 +977,7 @@ def run(folder, host):
         b'fn main()->unit{let x=match ok(0){ok(n){1}err(e){0}};let y=2/x;}',
         b'fn main()->unit{let x=match ok(0){ok(n){n}err(e){n}};}',
         b'fn main()->unit{match ok(1){ok(n){}}}',
-        b'fn main()->unit{match err(1){err(e){}ok(n){}}}',
+        b'fn main()->unit{match err(1){err(e){}err(n){}}}',
         b'fn main()->unit{match ok(1){ok(n){}err(e){}};let x=e;}',
         b'fn main()->unit{match ok(0){ok(n){}err(e){print(e)}}}',
         b'fn main()->unit{let x=fold i in range(1) with r=ok(0){0};}',
@@ -1097,6 +1202,15 @@ def run(folder, host):
 
     seed = HERE.parents[1] / "seeds" / ("oil-linux-" + host)
     rejected_ranges = check_ranges()
+    rejected_pairs = 0
+    for path, message in typed_rejections():
+        rejected = reject_sources([path])
+        for diagnostic in (check_source([seed], 2, [path]), rejected):
+            assert message in diagnostic, (path, diagnostic)
+        if message == b"try error type mismatch":
+            offset = int(rejected.split(b" at byte ")[-1])
+            assert path.read_bytes()[offset:].startswith(b"try "), rejected
+        rejected_pairs += 1
     for program, expected in guards():
         source.write_text(program)
         for command in runners.values():
@@ -1105,7 +1219,8 @@ def run(folder, host):
         assert (result.returncode == 0) == (expected == 0), (program, result)
     damaged = {}
     suite = folder / "suite"
-    wide_example = (HERE / "wide-results.oil").read_bytes()
+    examples = {(HERE / (name + ".oil")).read_bytes(): name
+                for name in ("wide-results", "typed-results")}
     arg_example = (HERE / "args.oil").read_bytes()
     cases = []
     for index, (program, args, output, status, *streams) in enumerate(good):
@@ -1135,7 +1250,7 @@ def run(folder, host):
         artifact.write_bytes(images[0])
         quoted = program == arg_example and args == ["", "two words"]
         if suite.is_dir() and (not args or quoted):
-            name = "wide-results" if program == wide_example else f"case-{index:03d}"
+            name = examples.get(program, f"case-{index:03d}")
             cases.append(("quoted-args" if quoted else name, images[0], data, output, status))
         if shutil.which("llvm-readobj"):
             parsed = subprocess.run(["llvm-readobj", "--coff-imports", "--unwind", artifact],
@@ -1187,7 +1302,7 @@ def run(folder, host):
     for command in runners.values():
         assert b"in file.oil: source read errno 2" in check_source(command, 2)
     if suite.is_dir():
-        assert {case[0] for case in cases} >= {"wide-results", "quoted-args"}
+        assert {case[0] for case in cases} >= {"wide-results", "typed-results", "quoted-args"}
         write_bundle(suite, cases)
         if wine:
             replay = subprocess.run([wine, "cmd", "/d", "/c", "verify.cmd"], cwd=suite,
@@ -1199,8 +1314,8 @@ def run(folder, host):
         if server.exists():
             subprocess.run([server, "-w"], env=env, check=True, timeout=30)
     print(f"Verified {len(good)} Windows x64 images and {len(bad)} rejections on {', '.join(runners)}")
-    print(f"Checked {len(list(guards()))} guard variants and {rejected_ranges} range rejections "
-          "against the Linux compiler")
+    print(f"Checked {len(list(guards()))} guard variants, {rejected_ranges} range rejections "
+          f"and {rejected_pairs} typed result rejections against the Linux compiler")
     print(f"Rejected {sum(damaged.values())} damaged PE images without execution")
     print("Windows x64 execution passed under Wine" if wine else "SKIP Wine execution (set WINE)")
 
