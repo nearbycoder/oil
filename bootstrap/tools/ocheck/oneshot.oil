@@ -1,0 +1,12 @@
+// Single-file clients without incremental state call the original routines.
+fn diagnostic(message: bytes, off: u64) -> unit needs { native, args, stdout } {
+    fresh_diagnostic(message, off)
+}
+
+fn compile_body(limit: u64) -> unit needs { native, args, stdout } {
+    fresh_compile_body(limit)
+}
+
+fn check_declarations() -> unit needs { native, args, stdout } {
+    declarations(true)
+}

@@ -24,7 +24,21 @@ fn include(from: u64, end: u64) -> unit needs { native, stdout } {
     }
 }
 
-fn main() -> unit needs { native, stdin, stdout } {
+// An embedding tool can request private names for declarations in source
+// order. Rename each declaration only, leaving calls bound to its wrapper.
+fn rename_hooks(end: u64) -> unit needs { native, args, stdout } {
+    let begin = put_cell(3, 1024);
+    for i in range(argc()) {
+        let pattern = arg(i);
+        let found = boundary(cell(3), end, pattern);
+        include(cell(3), found);
+        write("fn oil_");
+        let next = put_cell(3, wrap_add(found, 3));
+    };
+    include(cell(3), end)
+}
+
+fn main() -> unit needs { native, args, stdin, stdout } {
     let start = put_cell(2, 1024);
     while cell(2) < 1049600 {
         match packed_read(cell(2), 4096) {
@@ -37,6 +51,7 @@ fn main() -> unit needs { native, stdin, stdout } {
     };
     let end = cell(2);
     if end >= 1049600 { let failed = fault("compiler source too large", end); };
+    if argc() != 0 { rename_hooks(end); process_exit(0) };
     // Supply a single diagnostic label and a request-specific error exit.
     // Omit model generation, module loading and the compiler command line.
     let paths = boundary(1024, end, "fn module_arg(");

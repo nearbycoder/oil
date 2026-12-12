@@ -4,18 +4,6 @@ fn diagnostic_end() -> unit needs { native, stdout } {
     process_exit(2)
 }
 
-fn diagnostic(message: bytes, off: u64) -> unit needs { native, args, stdout } {
-    fresh_diagnostic(message, off)
-}
-
-fn compile_body(limit: u64) -> unit needs { native, args, stdout } {
-    fresh_compile_body(limit)
-}
-
-fn check_declarations() -> unit needs { native, args, stdout } {
-    declarations(true)
-}
-
 fn main() -> unit needs { native, args, fs, stdin, stdout } {
     if argc() != 2 || !(equal(arg(0), "linux-x64") || equal(arg(0), "linux-arm64")) {
         let failed = fault("expected target and output", 0);

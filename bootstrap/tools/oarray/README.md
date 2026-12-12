@@ -112,7 +112,7 @@ The prototype adds no implicit fallback or mutation.
 
 ## How it works
 
-[build.sh](build.sh) uses Bash, awk, the host seed and
+[build.sh](build.sh) uses Bash, the host seed and
 [ocheck's extractor](../ocheck/prepare.oil) to build a private copy of
 the single-program checker from [the compiler](../../oil.oil). It renames
 five parser functions and the error reporter in temporary build input.

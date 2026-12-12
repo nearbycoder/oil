@@ -19,10 +19,8 @@ if [[ -n ${OIL_RUNNER:-} ]]; then runner=( "$OIL_RUNNER" ); fi
 "${runner[@]}" "$compiler" build "$dir/../ocheck/prepare.oil" -o "$tmp/prepare"
 # Give five parser entry points and the error reporter private names in
 # this temporary copy. The final check dispatches to the original parser.
-"${runner[@]}" "$tmp/prepare" < "$dir/../../oil.oil" | awk '
-    /^fn (typename|plain_payload|prefix|infix|argument|stop)\(/ { sub(/^fn /, "fn oil_"); n++ }
-    { print }
-    END { if (n != 6) exit 1 }
-' > "$tmp/check.oil"
-"${runner[@]}" "$compiler" build "$tmp/check.oil" "$dir/../ocheck/single.oil" \
+"${runner[@]}" "$tmp/prepare" < "$dir/../../oil.oil" |
+    "${runner[@]}" "$tmp/prepare" 'fn stop(' 'fn typename(' 'fn plain_payload(' \
+        'fn infix(' 'fn argument(' 'fn prefix(' > "$tmp/check.oil"
+"${runner[@]}" "$compiler" build "$tmp/check.oil" "$dir"/../ocheck/{single,oneshot}.oil \
     "$dir"/{arrays,emit,main}.oil -o "$1" --target "${2:-$host}"
