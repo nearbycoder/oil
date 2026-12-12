@@ -732,6 +732,37 @@ fn path_type_lookup(name: u64, n: u64) -> u64 needs { native } {
     if cell(2600047) == 0 { path_type_new(name, n) } else { cell(2600047) }
 }
 
+fn path_type_clear(name: bytes) -> unit needs { native } {
+    path_type_defaults();
+    let row = path_type_lookup(path_option_text(name), len(name));
+    path_set(wrap_add(row, 2), 0)
+}
+
+fn path_type_separator(first: u64, end: u64, separator: u64) -> u64 needs { native } {
+    fold i in range(wrap_sub(end, first)) with pos = end {
+        let offset = wrap_add(first, i);
+        if pos == end && cell(offset) == separator { offset } else { pos }
+    }
+}
+
+fn path_type_add(spec: bytes) -> unit needs { native } {
+    path_type_defaults();
+    let start = path_option_text(spec);
+    let end = wrap_add(start, len(spec));
+    let split = path_type_separator(start, end, 58);
+    let n = wrap_sub(split, start);
+    let valid = fold i in range(n) with good = true {
+        let c = cell(wrap_add(start, i));
+        good && ((c >= 48 && c <= 57) || ((c & 223) >= 65 && (c & 223) <= 90))
+    };
+    let reserved = n == 3 && cell(start) == 97 && cell(wrap_add(start, 1)) == 108 && cell(wrap_add(start, 2)) == 108;
+    let glob = wrap_add(split, 1);
+    if n == 0 || !valid || reserved || glob >= end { process_exit(2) };
+    let row = path_type_lookup(start, n);
+    if path_type_separator(glob, end, 58) != end { process_exit(2) };
+    path_type_pattern(row, glob, wrap_sub(end, glob))
+}
+
 // Resolve selections after all options. A subsequent type definition can
 // supply a missing name. The last applicable selector wins for each file.
 fn path_select_type(name: bytes, exclude: bool) -> unit needs { native } {

@@ -104,6 +104,18 @@ def verify(tmp):
         check("--files", *flags, "r", files=typed)
     check("-t", "rust", "r", files=typed)
     check("-T", "json", "r", files=typed)
+    typed["r/source.oil"] = b"X"
+    for flags in [("--type-add", "oil:*.oil", "-t", "oil"), ("-t", "oil", "--type-add", "oil:*.oil"),
+                  ("--type-add", "rust:*.oil", "-t", "rust"), ("--type-clear", "rust", "-t", "rust"),
+                  ("--type-clear", "rust", "--type-add", "rust:*.oil", "-t", "rust"),
+                  ("--type-add", "oil:*.oil", "--type-clear", "oil", "-t", "oil"),
+                  ("--type-clear", "unused"), ("--type-add", "code:*.{oil,rs}", "-t", "code"),
+                  ("--type-add", "code:src/*.rs", "-t", "code"), ("--type-add", "code:**/*.rs", "-t", "code"),
+                  ("--type-add", "code:*.oil", "--type-add", "code:*.py", "-T", "code")]:
+        check("--files", *flags, "r", files=typed)
+    for spec in ["missing", ":", "empty:", ":*", "a_b:*", "foo-bar:x", "all:*", "a:b:c"]:
+        check("--files", "--type-add", spec, "r", files=typed)
+    check("--files", "--type-add", "bad:[", "-t", "bad", "r", files=typed)
     manual = {"r/ex": b"/src/tmp/\n*.old\n!keep.old\n", "src/tmp/no": b"X", "src/d/tmp/yes": b"X",
               "src/keep.old": b"X", "src/n.old": b"X", "src/t": b"X", "other/n.old": b"X"}
     for flags in [(), ("--no-ignore",), ("--no-ignore-files",), ("--no-ignore-parent",)]:
