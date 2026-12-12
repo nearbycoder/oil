@@ -1,0 +1,13 @@
+use numbers;
+use solution;
+
+fn dimensions(p: Parcel) -> unit needs { stdout } {
+    write(p.width); write(" "); write(p.height); write(" "); write(p.depth);
+    print(if p.fragile { " fragile" } else { " normal" })
+}
+
+fn main() -> unit needs { args, stdout } {
+    let p = pack(number(0), number(1), number(2), number(3) == 1);
+    dimensions(p);
+    dimensions(tilt(p))
+}

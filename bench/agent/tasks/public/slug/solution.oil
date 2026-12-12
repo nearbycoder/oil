@@ -1,0 +1,8 @@
+fn queue_name(name: bytes) -> bool {
+    let n = len(name);
+    fold i in range(n) with valid = n > 0 && n < 16 {
+        let ch = byte_or(name, i, 256);
+        let letter = ch >= 97 && ch <= 122;
+        valid && (letter || (i > 0 && ((ch >= 48 && ch <= 57) || ch == 45)))
+    }
+}

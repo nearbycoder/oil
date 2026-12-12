@@ -1,0 +1,5 @@
+use solution;
+
+fn main() -> unit needs { native, stdin, stdout, stderr } {
+    count_frames()
+}

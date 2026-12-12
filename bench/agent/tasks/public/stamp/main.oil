@@ -1,0 +1,13 @@
+use numbers;
+use solution;
+
+fn main() -> unit needs { args, native, stdout } {
+    let n = number(0);
+    for i in range(5) { let saved = packed_set(sat_add(8, i), sat_add(90, i)); };
+    match stamp(packed_slice(9, n), number(1), number(2)) {
+        ok(written) { write("ok "); print(written) }
+        err(code) { write("err "); print(code) }
+    };
+    for i in range(5) { write(packed_get(sat_add(8, i))); write(" ") };
+    print("end")
+}

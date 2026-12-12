@@ -1,0 +1,11 @@
+fn stamp(dest: slice, kind: u64, flags: u64) -> result needs { native } {
+    if slice_len(dest) < 2 { err(10) } else {
+        if kind > 255 { err(11) } else {
+            if flags > 255 { err(12) } else {
+                let first = try slice_put(dest, 0, kind);
+                let second = try slice_put(dest, 1, flags);
+                ok(2)
+            }
+        }
+    }
+}

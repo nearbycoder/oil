@@ -1,0 +1,5 @@
+fn stamp(dest: slice, kind: u64, flags: u64) -> result needs { native } {
+    let first = try slice_put(dest, 0, kind);
+    let second = try slice_put(dest, 1, flags);
+    ok(2)
+}

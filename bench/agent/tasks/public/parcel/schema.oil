@@ -1,0 +1,1 @@
+record Parcel(depth: u64, width: u64, height: u64, fragile: bool);

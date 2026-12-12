@@ -1,0 +1,9 @@
+use schema;
+
+fn pack(width: u64, height: u64, depth: u64, fragile: bool) -> Parcel {
+    Parcel(width, height, depth, fragile)
+}
+
+fn tilt(p: Parcel) -> Parcel {
+    Parcel(p.width, p.depth, p.height, p.fragile)
+}

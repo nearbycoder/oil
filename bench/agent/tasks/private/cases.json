@@ -1,0 +1,48 @@
+{
+  "batches": [
+    {"args":["0","0"], "stdout":"error capacity\n"},
+    {"args":["13","0"], "stdout":"error capacity\n"},
+    {"args":["0","9"], "stdout":"batches 0\n"},
+    {"args":["21","7"], "stdout":"batches 3\n"},
+    {"args":["22","7"], "stdout":"batches 4\n"},
+    {"args":["1","18446744073709551615"], "stdout":"batches 1\n"},
+    {"args":["18446744073709551615","1"], "stdout":"batches 18446744073709551615\n"},
+    {"args":["18446744073709551615","2"], "stdout":"batches 9223372036854775808\n"},
+    {"args":["18446744073709551615","18446744073709551615"], "stdout":"batches 1\n"}
+  ],
+  "slug": [
+    {"args":[""], "stdout":"invalid\n"},
+    {"args":["a"], "stdout":"valid\n"},
+    {"args":["123"], "stdout":"invalid\n"},
+    {"args":["-ab"], "stdout":"invalid\n"},
+    {"args":["ab-z-0"], "stdout":"valid\n"},
+    {"args":["a--b"], "stdout":"invalid\n"},
+    {"args":["a-"], "stdout":"invalid\n"},
+    {"args":["a0bZ"], "stdout":"invalid\n"},
+    {"args":["a_b"], "stdout":"invalid\n"},
+    {"args":["café"], "stdout":"invalid\n"},
+    {"args":["abcdefghijklmnop"], "stdout":"valid\n"},
+    {"args":["abcdefghijklmnopq"], "stdout":"invalid\n"}
+  ],
+  "parcel": [
+    {"args":["7","13","2","1"], "stdout":"7 13 2 fragile\n7 2 13 fragile\n"},
+    {"args":["0","3","18446744073709551615","0"], "stdout":"0 3 18446744073709551615 normal\n0 18446744073709551615 3 normal\n"}
+  ],
+  "stamp": [
+    {"args":["2","0","255"], "stdout":"ok 2\n90 0 255 93 94 end\n"},
+    {"args":["3","255","1"], "stdout":"ok 2\n90 255 1 93 94 end\n"},
+    {"args":["0","256","257"], "stdout":"err 10\n90 91 92 93 94 end\n"},
+    {"args":["1","12","11"], "stdout":"err 10\n90 91 92 93 94 end\n"},
+    {"args":["2","256","500"], "stdout":"err 11\n90 91 92 93 94 end\n"},
+    {"args":["2","18446744073709551615","17"], "stdout":"err 11\n90 91 92 93 94 end\n"},
+    {"args":["3","1","256"], "stdout":"err 12\n90 91 92 93 94 end\n"}
+  ],
+  "frames": [
+    {"stdinHex":"", "stdout":"0\n"},
+    {"stdinHex":"00 00 00", "stdout":"3\n"},
+    {"stdinHex":"04 00 ff 0a 0d 02 01 00 00 01 ff", "stdout":"4\n"},
+    {"stdinHex":"ff aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa aa 00", "stdout":"2\n"},
+    {"stdinHex":"01", "stdout":"", "stderr":"truncated", "status":3},
+    {"stdinHex":"00 01 0a 04 00 00 00", "stdout":"", "stderr":"truncated", "status":3}
+  ]
+}

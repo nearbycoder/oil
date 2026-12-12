@@ -1,0 +1,9 @@
+use numbers;
+use solution;
+
+fn main() -> unit needs { args, stdout } {
+    match batches(number(0), number(1)) {
+        ok(n) { write("batches "); print(n) }
+        err(e) { write("error "); print(e) }
+    }
+}

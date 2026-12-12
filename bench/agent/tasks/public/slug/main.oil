@@ -1,0 +1,5 @@
+use solution;
+
+fn main() -> unit needs { args, stdout } {
+    print(if queue_name(arg(0)) { "valid" } else { "invalid" })
+}
