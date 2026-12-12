@@ -62,12 +62,42 @@ NAMES = {
     "ruby": "Ruby",
 }
 ALGORITHM = "Wagner–Fischer, two rows, shorter columns"
-PACKED = "Wagner–Fischer, six packed 10-bit lanes, two bands with scalar fallback"
+PACKED = "Wagner–Fischer, 32 packed two-bit horizontal and vertical differences, scalar fallback"
 BLOOD = "No verifiable compiler or Levenshtein executable in the public Blood release index."
 
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def study_inputs(work, revision, repository=ROOT):
+    """Read only a caller-selected local Oil commit. Never execute a saved harness."""
+    if revision is None:
+        return repository / "bench/levenshtein"
+    if not re.fullmatch("[0-9a-fA-F]{7,40}", revision):
+        raise ValueError("--revision requires a local Oil commit hash")
+    git = ["git", "--no-replace-objects", "-C", repository]
+    offline = {**os.environ, "GIT_NO_LAZY_FETCH": "1"}
+    commit = subprocess.check_output(
+        [*git, "rev-parse", "--verify", f"{revision}^{{commit}}"], env=offline, text=True
+    ).strip()
+    if not commit.startswith(revision.lower()):
+        raise ValueError("--revision must identify a commit by its own hash")
+    snapshot = work / "snapshot"
+    for path in (
+        "bootstrap/SHA256SUMS",
+        "bootstrap/seeds/oil-linux-x64",
+        "bench/levenshtein/oil/main.oil",
+        "bench/levenshtein/kernel.go.inc",
+        "bench/levenshtein/kernel.js.inc",
+        "bench/levenshtein/rust.lock",
+    ):
+        file = snapshot / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(
+            subprocess.check_output([*git, "cat-file", "blob", f"{commit}:{path}"], env=offline)
+        )
+    return snapshot / "bench/levenshtein"
 
 
 def workload(suite):
@@ -166,7 +196,7 @@ def collect(folder, suite, words, identity, command, version, artifact, runs, wa
     }
 
 
-def checkout(work, source):
+def checkout(work, source, inputs=HERE):
     """Read pinned Git objects, never a caller's working copy or branch tip."""
     if source is None:
         source = work / "upstream"
@@ -182,24 +212,24 @@ def checkout(work, source):
     with tarfile.open(fileobj=io.BytesIO(archive)) as files:
         files.extractall(dest, filter="data")
     folder = dest / "levenshtein"
-    shutil.copyfile(HERE / "rust.lock", folder / "rust/Cargo.lock")
+    shutil.copyfile(inputs / "rust.lock", folder / "rust/Cargo.lock")
     return folder
 
 
-def adapters(folder):
+def adapters(folder, inputs=HERE):
     # These two upstream kernels only have legacy drivers. Retain the original
     # distance functions verbatim and replace just the input and pairs loop.
     js = (folder / "js/code.js").read_text()
     before, marker, _ = js.partition("/**\n* Main function")
     if not marker:
         raise ValueError("JS distance function boundary changed")
-    (folder / "js/kernel.cjs").write_text(before + (HERE / "kernel.js.inc").read_text())
+    (folder / "js/kernel.cjs").write_text(before + (inputs / "kernel.js.inc").read_text())
     go = (folder / "go/code.go").read_text()
     before, marker, _ = go.partition("func main()")
     if not marker:
         raise ValueError("Go distance function boundary changed")
     before = before.replace("import (", 'import (\n\t"time"\n\t"strings"', 1)
-    (folder / "go/kernel.go").write_text(before + (HERE / "kernel.go.inc").read_text())
+    (folder / "go/kernel.go").write_text(before + (inputs / "kernel.go.inc").read_text())
 
 
 def recipes(suite):
@@ -277,29 +307,37 @@ def recipes(suite):
     return result
 
 
-def oil_image(folder):
-    seed = ROOT / "bootstrap/seeds/oil-linux-x64"
+def seed_digest(inputs, blob):
+    actual = digest(blob)
     expected = [
         line.split()[0]
-        for line in (ROOT / "bootstrap/SHA256SUMS").read_text().splitlines()
-        if line.split()[-1] == "seeds/oil-linux-x64"
+        for line in (inputs.parents[1] / "bootstrap/SHA256SUMS").read_text().splitlines()
+        if line.split() and line.split()[-1] == "seeds/oil-linux-x64"
     ]
+    if [actual] != expected:
+        raise ValueError("Oil seed SHA-256 mismatch")
+    return actual
+
+
+def oil_image(folder, inputs=HERE):
+    seed = inputs.parents[1] / "bootstrap/seeds/oil-linux-x64"
     blob = folder / "seed"
     shutil.copyfile(seed, blob)
-    if [digest(blob)] != expected:
-        raise ValueError("Oil seed SHA-256 mismatch")
+    checksum = seed_digest(inputs, blob)
     blob.chmod(0o700)
-    shutil.copyfile(HERE / "oil/main.oil", folder / "main.oil")
+    shutil.copyfile(inputs / "oil/main.oil", folder / "main.oil")
+    if b"fn wave32(" not in (folder / "main.oil").read_bytes():
+        raise ValueError("selected Oil revision lacks the 32-lane kernel")
     return (
-        f"Oil linux-x64 seed {expected[0][:12]}",
+        f"Oil linux-x64 seed {checksum[:12]}",
         ["./seed build main.oil -o oilbench"],
         "./oilbench",
     )
 
 
-def build(folder, identity, recipe):
+def build(folder, identity, recipe, inputs=HERE):
     if identity == "oil":
-        version, steps, program = oil_image(folder)
+        version, steps, program = oil_image(folder, inputs)
     else:
         version_cmd, steps, program = recipe
         version = subprocess.check_output(
@@ -360,28 +398,28 @@ def participants(suite):
     return selected, exclusions
 
 
-def source(suite):
+def source(suite, inputs=HERE):
     files = ["rust.lock"]
     if suite == "modern":
         files += ["kernel.go.inc", "kernel.js.inc"]
     return {
         "url": f"{UPSTREAM}/tree/{COMMIT}/levenshtein",
         "commit": COMMIT,
-        "support_sha256": {name: digest(HERE / name) for name in files},
+        "support_sha256": {name: digest(inputs / name) for name in files},
     }
 
 
-def assemble(suite, core, runs, warmups, results, excluded):
+def assemble(suite, core, runs, warmups, results, excluded, inputs=HERE):
     report = {
         "schema": SCHEMA,
         "suite": suite,
-        "source": source(suite),
+        "source": source(suite, inputs),
         "workload": workload(suite),
         "environment": machine(core, runs, warmups, suite),
         "results": results,
         "excluded": excluded,
     }
-    validate(report)
+    validate(report, inputs)
     return report
 
 
@@ -405,12 +443,12 @@ def sample(folder, suite, identity, item, runs, warmups):
     return row
 
 
-def run(folder, suite, core, runs, warmups):
+def run(folder, suite, core, runs, warmups, inputs=HERE):
     read_input(folder, suite)
     if suite == "modern":
-        adapters(folder)
+        adapters(folder, inputs)
     selected, excluded = participants(suite)
-    prepared = {key: build(folder, key, recipe) for key, recipe in selected.items()}
+    prepared = {key: build(folder, key, recipe, inputs) for key, recipe in selected.items()}
     original = os.sched_getaffinity(0)
     try:
         os.sched_setaffinity(0, {core})
@@ -419,13 +457,17 @@ def run(folder, suite, core, runs, warmups):
         ]
     finally:
         os.sched_setaffinity(0, original)
-    return assemble(suite, core, runs, warmups, results, excluded)
+    return assemble(suite, core, runs, warmups, results, excluded, inputs)
 
 
-def validate(report):
+def validate(report, inputs=HERE):
     """Validate the evidence offline. Re-running the program is a separate operation."""
     suite = report["suite"]
-    if report["schema"] != SCHEMA or suite not in INPUTS or report["source"] != source(suite):
+    if (
+        report["schema"] != SCHEMA
+        or suite not in INPUTS
+        or report["source"] != source(suite, inputs)
+    ):
         raise ValueError("incompatible source or harness inputs")
     if report["workload"] != workload(suite):
         raise ValueError("wrong fixture, scope or expected output")
@@ -472,11 +514,15 @@ def validate(report):
         if key == "oil":
             steps = ["./seed build main.oil -o oilbench"]
             command = "./oilbench"
+            seed = inputs.parents[1] / "bootstrap/seeds/oil-linux-x64"
             if (
-                digest(HERE / "oil/main.oil") != row["source_sha256"]
-                or digest(ROOT / "bootstrap/seeds/oil-linux-x64") != row["seed_sha256"]
+                digest(inputs / "oil/main.oil") != row["source_sha256"]
+                or seed_digest(inputs, seed) != row["seed_sha256"]
+                or row["version"] != f"Oil linux-x64 seed {row['seed_sha256'][:12]}"
             ):
-                raise ValueError("Oil source or seed changed, check the original revision")
+                raise ValueError(
+                    "Oil source or seed changed, pass --revision with the original Oil commit"
+                )
         else:
             _, steps, command = metadata[key]
         if row["build"] != steps or row["command"] != shlex.split(command):
@@ -508,11 +554,22 @@ def main():
     parser.add_argument("--core", type=int, default=19)
     parser.add_argument("--runs", type=int)
     parser.add_argument("--warmups", type=int)
-    parser.add_argument("--check", type=Path, help="verify saved JSON without network or execution")
+    parser.add_argument(
+        "--check", type=Path, help="verify saved JSON offline without running participants"
+    )
+    parser.add_argument(
+        "--revision", help="read Oil source, seed and support files from a local Oil commit hash"
+    )
     args = parser.parse_args()
-    if args.check:
-        validate(json.loads(args.check.read_text()))
-        return
+    with tempfile.TemporaryDirectory(prefix="oil-levenshtein-") as work:
+        inputs = study_inputs(Path(work), args.revision)
+        if args.check:
+            validate(json.loads(args.check.read_text()), inputs)
+            return
+        measure(parser, args, Path(work), inputs)
+
+
+def measure(parser, args, work, inputs):
     runs = args.runs if args.runs is not None else (3 if args.suite == "legacy" else 7)
     warmups = args.warmups if args.warmups is not None else (2 if args.suite == "legacy" else 1)
     if (
@@ -523,8 +580,7 @@ def main():
         parser.error("select an available CPU on a Linux x64 host")
     if runs <= 0 or warmups < 0:
         parser.error("need positive runs and nonnegative warmups")
-    with tempfile.TemporaryDirectory(prefix="oil-levenshtein-") as work:
-        report = run(checkout(Path(work), args.source), args.suite, args.core, runs, warmups)
+    report = run(checkout(work, args.source, inputs), args.suite, args.core, runs, warmups, inputs)
     print(json.dumps(report, indent=2))
 
 

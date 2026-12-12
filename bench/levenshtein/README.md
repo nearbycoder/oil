@@ -9,11 +9,20 @@ Lower is faster.
 | [Process](results.json) | 88 words | 7,656 ordered pairs | 7,656 comparisons and minimum distance 7 | Start the executable, process arguments, compute, print and exit |
 | [Kernel](modern.json) | 72 words | 2,556 unique pairs | Sum of distances 554,324 | Build the list of distances in memory |
 
-The process run had Oil at 478.28 ms and Zig at 577.89 ms. In the kernel run
-Rust measured 48.96 ms and Oil 49.23 ms. Their individual samples overlap.
-Neither order establishes a general language ranking. These timings describe
-specific programs, algorithms, options and runtime versions on a shared
-Linux x64 host. Other activity and CPU clock changes can affect small gaps.
+Oil had the lowest median among the 12 process entries and nine kernel
+entries tested. Every participant was timed again, including Python.
+
+| Median time | Oil with 32 lanes | Next lowest in the same run | Archived Oil with six lanes |
+| --- | ---: | ---: | ---: |
+| Process | 73.76 ms | Zig 456.06 ms | [478.28 ms](history/results.json) |
+| Kernel | 8.14 ms | Rust 42.59 ms | [49.23 ms](history/modern.json) |
+
+The archived Oil medians were 6.48 times the new process median and 6.05
+times the new kernel median. These are measurements of specific programs
+on a shared Linux x64 host. The compiler seed also changed, and the other
+programs ran faster in the new study despite unchanged versions and build
+options. CPU clocks and other activity can affect the comparison. We
+cannot attribute the entire difference to the new algorithm.
 
 ## Choosing the workload
 
@@ -77,33 +86,43 @@ uses longer in-process warmup and measurement periods.
 
 ## What differs in Oil
 
-All programs use the Wagner–Fischer recurrence. The supplied programs use
-scalar row buffers. Oil packs six 10-bit values into a 64-bit integer and
-computes along anti-diagonals in two alternating bands. It uses scalar rows
-for short columns and lengths outside the packed range. Each call sizes and
+The supplied programs use scalar Wagner–Fischer row buffers. Oil computes
+the same unit-cost distance using differences between neighboring cells.
+A horizontal or vertical step changes the distance by −1, 0 or 1. Adding
+two to each change lets Oil store each one in two bits. A 64-bit word thus
+holds 32 lanes, each working on a different row of the same anti-diagonal.
+
+For a cell with diagonal predecessor cost `d`, let `h` and `v` be the
+differences from `d` to the upper and left neighbors, respectively.
+The new distance is `d + delta`. The increment is one exactly when the
+bytes differ and both changes are nonnegative. Otherwise it is zero.
+The new horizontal difference is `delta - v` and the vertical difference
+is `delta - h`. Summing the last row's horizontal changes from its known
+first cost recovers the exact distance.
+
+[Oil's implementation](oil/main.oil) alternates two buffers of horizontal
+changes and packs the characters into four two-bit planes. It uses scalar
+rows when the shorter word has fewer than eight bytes. Each call sizes and
 initializes its temporary data in Oil's reserved workspace. This avoids
 per-pair heap allocation and differs from the upstream preference against
-preallocated storage. Both the packed arithmetic and the storage strategy
-affect these measurements. The results do not isolate compiler performance.
+preallocated storage. The process run also includes a linear-time argument
+copy. These comparisons include algorithm, storage and compiler differences.
 
-For stronger correctness evidence, [the independent Oil test](oil/oracle.py)
-can check all 10,212 individual distances against a separate bit-vector
-implementation outside the timer.
+[The independent Oil test](oil/oracle.py) checked all 10,212 distances
+against a bit-vector implementation outside the timer. It passed on native
+Linux x64 and emulated Linux ARM64, along with 157 additional pairs, mixed
+lists and input boundaries on each target. Only native x64 was timed.
 
 ## Reproduce
 
 Use Linux x64, Python 3.12 or newer, Git, the checked-in Oil seed, and the
 runtimes you want to measure. The JSON rows record the executable or script
 hash, versions, build commands, all samples and aggregate values. The Oil
-row also records the source and seed hashes. The source and compiler used
-for these reports are available at Oil commit `8449fe7`. Use `fd0df15` for
-the complete study as initially published.
-
-A separate one-observation replay from a new build directory passed every
-output check. Oil produced the same executable hash in both studies. Go and
-Zig artifacts differed between builds, as did the Rust kernel executable.
-The recorded hashes identify the artifacts actually timed. Matching source
-and options do not guarantee byte-identical artifacts for every toolchain.
+row also records the source and seed hashes. The measured Oil files come
+from commit `30683d2`, including the program at `b1c4809`. The archived
+reports below use an earlier seed and a six-lane version of Oil. Executable
+hashes identify the artifacts actually timed. Matching source and options
+do not guarantee byte-identical artifacts for every toolchain.
 
 We used GCC and G++ 16, Rust 1.96.1 with the included Cargo lockfile,
 Zig 0.13.0, Go 1.27.1, Node 26.11.1, Deno 2.9.9, Bun 1.4.2, LuaJIT 2.1 and
@@ -114,18 +133,33 @@ The first build needs GitHub and Cargo registry access unless the source and
 crates are already cached. Rust dependencies belong to the comparison program.
 The Oil binary uses the checked seed and Oil source alone.
 
-Run from the Oil repository root. Replace 19 with an available CPU when
-necessary. The harness pins each process to one logical CPU and runs
-participants sequentially. The recorded runs used core 19 on an AMD Ryzen
-AI Max+ 395 and `GOMAXPROCS=2`. This was CPU affinity, without exclusive CPU
-reservation or a fixed clock.
+Run from the Oil repository root. The harness pins each process to one logical
+CPU and runs participants sequentially. The recorded runs used core 19 on an
+AMD Ryzen AI Max+ 395 and `GOMAXPROCS=2`. This was CPU affinity, without
+exclusive CPU reservation or a fixed clock. Replace 19 with an available CPU
+when necessary.
+
+To check both saved reports offline, use the recorded Oil revision. The
+command reads the seed, its checksum manifest, the Oil program, the adapter
+fragments and the Rust lockfile from local Git objects. It requires the
+commit to be available locally and keeps the working tree untouched.
+
+```sh
+python3 bench/levenshtein/study.py --revision 30683d2 --check bench/levenshtein/results.json
+python3 bench/levenshtein/study.py --revision 30683d2 --check bench/levenshtein/modern.json
+```
+
+To repeat the timed runs with the same Oil inputs, use the following
+commands. Omit `--revision` from both the run and check commands to test
+your own checkout. A mismatched source or seed fails validation in either
+mode.
 
 ```sh
 export GOMAXPROCS=2
-python3 bench/levenshtein/study.py --core 19 > legacy-local.json
-python3 bench/levenshtein/study.py --core 19 --suite modern > kernel-local.json
-python3 bench/levenshtein/study.py --check legacy-local.json
-python3 bench/levenshtein/study.py --check kernel-local.json
+python3 bench/levenshtein/study.py --revision 30683d2 --core 19 > legacy-local.json
+python3 bench/levenshtein/study.py --revision 30683d2 --core 19 --suite modern > kernel-local.json
+python3 bench/levenshtein/study.py --revision 30683d2 --check legacy-local.json
+python3 bench/levenshtein/study.py --revision 30683d2 --check kernel-local.json
 python3 -m unittest bench.levenshtein.test_study
 ```
 
@@ -142,4 +176,28 @@ the upstream commit above and run
 
 ```sh
 bash bench/levenshtein/oil/verify.sh /path/to/languages/levenshtein
+```
+
+## Verify the archived six-lane runs
+
+The [original process report](history/results.json) and
+[original kernel report](history/modern.json) are byte-for-byte copies
+from `fd0df15`. Their Oil program and compiler were at `8449fe7`.
+The current checker rejects their different algorithm, source and seed.
+Use the original checker and inputs in a temporary directory. The following
+commands run from the repository root and leave the working tree unchanged.
+
+```sh
+(
+  set -eu
+  snapshot=$(mktemp -d)
+  trap 'rm -rf -- "$snapshot"' EXIT
+  git archive fd0df15 -- bench/levenshtein bootstrap/seeds | tar -xf - -C "$snapshot"
+  for report in results.json modern.json
+  do
+    saved="bench/levenshtein/history/$report"
+    cmp "$saved" "$snapshot/bench/levenshtein/$report"
+    python3 "$snapshot/bench/levenshtein/study.py" --check "$saved"
+  done
+)
 ```

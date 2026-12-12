@@ -1,6 +1,7 @@
 """Offline tests for the two upstream timing scopes."""
 
 import copy
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +14,16 @@ else:
 
 
 class Correctness(unittest.TestCase):
+    def test_original_measurements_are_preserved(self):
+        for name, expected in [
+            ("results.json", "ba5783fb3c3af45c16911242d245b6160dbc1a4bca75d6c9f1cc9b113d28477e"),
+            ("modern.json", "bcf4daf6c672f0d6269d145115f99ad04cd7240a369dc7736b3b2853ebb94d87"),
+        ]:
+            path = study.HERE / "history" / name
+            self.assertEqual(study.digest(path), expected)
+            with self.assertRaisesRegex(ValueError, "invalid oil metadata"):
+                study.validate(json.loads(path.read_text()))
+
     def test_fixture_identity_and_shape(self):
         self.assertEqual(study.workload("legacy")["pairs"], 88 * 87)
         self.assertEqual(study.workload("modern")["pairs"], 72 * 71 // 2)
@@ -92,6 +103,7 @@ class Evidence(unittest.TestCase):
             if key == "oil":
                 row["source_sha256"] = study.digest(study.HERE / "oil/main.oil")
                 row["seed_sha256"] = study.digest(study.ROOT / "bootstrap/seeds/oil-linux-x64")
+                row["version"] = f"Oil linux-x64 seed {row['seed_sha256'][:12]}"
             self.measurements.append(row)
         missing = [
             {"id": key, "name": study.NAMES[key], "reason": "unavailable"}
@@ -130,7 +142,56 @@ class Evidence(unittest.TestCase):
         self.reject(self.report["excluded"][1:], "excluded")
         self.reject(self.measurements * 2, "results")
         self.reject(["./fake"], "results", 1, "command")
-        self.reject("b" * 64, "results", 0, "source_sha256")
+
+    def test_current_algorithm_requires_matching_oil_source_and_seed(self):
+        archived = json.loads((study.HERE / "history/modern.json").read_text())
+        prior = next(row for row in archived["results"] if row["id"] == "oil")
+        self.assertIn("32 packed two-bit", self.measurements[0]["algorithm"])
+        self.assertIn("horizontal and vertical differences", self.measurements[0]["algorithm"])
+        for field in ("algorithm", "source_sha256", "seed_sha256", "version"):
+            self.reject(prior[field], "results", 0, field)
+
+    def test_local_revision_is_explicit_offline_and_never_falls_back(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(study.subprocess, "check_output") as git,
+        ):
+            work = Path(tmp)
+            self.assertEqual(study.study_inputs(work, None), study.HERE)
+            for bad in ["HEAD", "branch:seed", "--help", "x" * 40, "1234"]:
+                with self.assertRaises(ValueError):
+                    study.study_inputs(work, bad)
+            git.assert_not_called()
+            git.return_value = "f" * 40
+            with self.assertRaisesRegex(ValueError, "own hash"):
+                study.study_inputs(work, "a" * 7)
+
+            def pinned(command, env, **kwargs):
+                self.assertEqual(env["GIT_NO_LAZY_FETCH"], "1")
+                self.assertIn("--no-replace-objects", command)
+                if "rev-parse" in command:
+                    return "a" * 40
+                self.assertIn("cat-file", command)
+                commit, path = command[-1].split(":")
+                self.assertEqual(commit, "a" * 40)
+                return (study.ROOT / path).read_bytes()
+
+            git.side_effect = pinned
+            inputs = study.study_inputs(work, "a" * 7)
+            self.assertFalse((inputs / "study.py").exists())
+            study.validate(self.report, inputs)
+
+            seed = inputs.parents[1] / "bootstrap/seeds/oil-linux-x64"
+            seed.write_bytes(b"changed despite an unchanged manifest")
+            with self.assertRaisesRegex(ValueError, "seed SHA-256"):
+                study.validate(self.report, inputs)
+            with self.assertRaisesRegex(ValueError, "seed SHA-256"):
+                study.oil_image(work, inputs)
+            study.validate(self.report)
+
+            (inputs / "kernel.go.inc").write_text("unrecorded adapter")
+            with self.assertRaisesRegex(ValueError, "harness inputs"):
+                study.validate(self.report, inputs)
 
     def test_recompute_statistics_and_reject_bad_observations(self):
         for field, value in [
