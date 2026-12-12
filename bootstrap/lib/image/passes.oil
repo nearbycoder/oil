@@ -1,0 +1,74 @@
+// Pass zero is the complete noninterlaced image. Adam7 passes one to
+// seven use independent filter histories. An empty pass has no rows.
+fn png_first_x(pass: u64) -> u64 {
+    if pass == 2 { 4 } else { if pass == 4 { 2 } else { if pass == 6 { 1 } else { 0 } } }
+}
+
+fn png_first_y(pass: u64) -> u64 {
+    if pass == 3 { 4 } else { if pass == 5 { 2 } else { if pass == 7 { 1 } else { 0 } } }
+}
+
+fn png_step_x(pass: u64) -> u64 {
+    if pass == 0 || pass == 7 { 1 } else { if pass <= 2 { 8 } else { if pass <= 4 { 4 } else { 2 } } }
+}
+
+fn png_step_y(pass: u64) -> u64 {
+    if pass == 0 { 1 } else { if pass <= 3 { 8 } else { if pass <= 5 { 4 } else { 2 } } }
+}
+
+fn png_extent(size: u64, start: u64, step: u64) -> u64 {
+    if step != 0 { wrap_add(sat_sub(size, start), wrap_sub(step, 1)) / step } else { 0 }
+}
+
+fn png_pass_width(s: u64, pass: u64) -> u64 {
+    png_extent(raster_width(s), png_first_x(pass), png_step_x(pass))
+}
+
+fn png_pass_height(s: u64, pass: u64) -> u64 {
+    png_extent(raster_height(s), png_first_y(pass), png_step_y(pass))
+}
+
+fn png_stride(w: u64, bits: u64) -> u64 {
+    wrap_add(1, wrap_add(wrap_mul(w, bits), 7) / 8)
+}
+
+fn png_pass_size(s: u64, pass: u64, bits: u64) -> u64 {
+    let w = png_pass_width(s, pass);
+    if w == 0 { 0 } else { wrap_mul(png_pass_height(s, pass), png_stride(w, bits)) }
+}
+
+fn png_bits(frame: u64) -> u64 needs { native } {
+    wrap_mul(png_channels(png_meta(frame, 9)), png_meta(frame, 8))
+}
+
+fn png_pass_count(frame: u64) -> u64 needs { native } {
+    if png_meta(frame, 10) == 0 { 1 } else { 7 }
+}
+
+fn png_raw_size(frame: u64) -> u64 needs { native } {
+    let shape = png_meta(frame, 11);
+    let bits = png_bits(frame);
+    let start = png_meta(frame, 10);
+    fold i in range(png_pass_count(frame)) with size = 0 {
+        wrap_add(size, png_pass_size(shape, wrap_add(start, i), bits))
+    }
+}
+
+// The 32 KiB inflater work area reuses the CRC table. A single IDAT
+// can be decoded directly from the immutable original file.
+fn png_raw_offset(frame: u64) -> u64 needs { native } {
+    if png_meta(frame, 13) == 1 { 33024 } else { wrap_add(33024, png_meta(frame, 3)) }
+}
+
+// Validate using 2304 bytes of scratch, then report the exact peak
+// packed scratch space, including inflater state, before writing pixels.
+fn png_decode_size(src: u64, n: u64, work: u64) -> result needs { native } {
+    match png_validate(src, n, work) {
+        ok(shape) {
+            let frame = work / 8;
+            let total = wrap_add(png_raw_offset(frame), png_raw_size(frame));
+            ok(total & 268435455)
+        }
+        err(code) { err(code) }
+    }
+}

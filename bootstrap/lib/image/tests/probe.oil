@@ -32,6 +32,10 @@ fn value(r: result) -> u64 needs { native } {
 
 fn main() -> unit needs { native, args, stdin, stdout } {
     let n = input();
+    if equal(arg(0), "size") {
+        print(value(png_decode_size(13, n, 5000000)));
+        process_exit(0)
+    };
     if equal(arg(0), "span") {
         print(value(png_probe(18446744073709551615, 64)))
     } else {

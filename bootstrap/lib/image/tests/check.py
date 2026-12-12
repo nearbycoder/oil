@@ -115,10 +115,42 @@ def palettes():
         validate(header(mode=mode) + alpha + body + END, 11)
 
 
+CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+ADAM7 = [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4),
+         (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)]
+
+
+def passes(w, h, interlace):
+    for x, y, dx, dy in ADAM7 if interlace else [(0, 0, 1, 1)]:
+        xs, ys = range(x, w, dx), range(y, h, dy)
+        if xs and ys:
+            yield xs, ys
+
+
+def estimates():
+    for mode, depths in MODES.items():
+        for depth in depths:
+            bits = depth * CHANNELS[mode]
+            for w, h in [(1, 1), (2, 1), (1, 3), (13, 27), (8192, 2048)]:
+                interlace = int(w != 2)
+                raw = sum(len(ys) * (1 + (len(xs) * bits + 7) // 8)
+                          for xs, ys in passes(w, h, interlace))
+                data = header(w, h, depth, mode, interlace=interlace)
+                if mode == 3:
+                    data += chunk(b"PLTE", b"rgb")
+                data += chunk(b"IDAT", b"zlib")
+                split = w == 13
+                if split:
+                    data += chunk(b"IDAT", b"bytes")
+                count = 33024 + (9 if split else 0) + raw
+                run(["size"], data + END, expected=b"%d\n" % count)
+
+
 def main():
     headers()
     chunks()
     palettes()
+    estimates()
     print(f"{Path(sys.argv[-1]).name} passed {COUNT} PNG comparisons")
 
 
