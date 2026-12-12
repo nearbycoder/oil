@@ -53,7 +53,7 @@ fn capabilities(after: u64) -> u64 needs { native } {
 }
 
 // Include the return type's bounds or type arguments, capabilities
-// and opening brace. A comment ends the line.
+// and opening brace. A callback parameter can end in a comma instead.
 fn signature_tail(arrow: u64) -> u64 needs { native } {
     let result_type = wrap_add(arrow, 1);
     if result_type <= cell(4) && kind(arrow) == 259 && source_byte(start_of(arrow)) == 45 &&
@@ -68,7 +68,11 @@ fn signature_tail(arrow: u64) -> u64 needs { native } {
                 wrap_add(info / 4294967296, capabilities(wrap_add(partner(after), 1)))
             }
         } else {
-            capabilities(after)
+            if after <= cell(4) && kind(after) == 44 {
+                1
+            } else {
+                capabilities(after)
+            }
         };
         wrap_add(result_bytes, rest)
     } else {
@@ -114,11 +118,13 @@ fn choose_layout(i: u64) -> unit needs { native } {
     let split_args = (info & 4194304) != 0 && (width_here > cell(22) || (info & 67108864) != 0);
     let tail = list_tail(i);
     let split_tail = tail != 0 && wrap_add(width_here, tail) > cell(22);
-    // Leave room for the assignment following a bounded declaration.
-    let assignment = kind(i) == 91 && kind(wrap_add(partner(i), 1)) == 61;
-    let bounds = (kind(i) == 91 && width_here > cell(22)) ||
+    // A bound or option payload can need a line even without a comma.
+    // Leave room for the assignment following the type annotation.
+    let annotation = kind(i) == 91 || kind(i) == 261;
+    let assignment = annotation && kind(wrap_add(partner(i), 1)) == 61;
+    let split_type = (annotation && width_here > cell(22)) ||
         (assignment && wrap_add(width_here, 2) > cell(22));
-    let split = (info & 8388608) != 0 || split_args || split_tail || bounds;
+    let split = (info & 8388608) != 0 || split_args || split_tail || split_type;
     // Even an inline wrapper can contain a multiline expression. Carry
     // the continuation once, through the outermost such wrapper.
     let carry = cell(20) == 1 && (split || (info & 67108864) != 0);
@@ -184,8 +190,10 @@ fn structural_breaks(
             is_word(i, "record") || is_word(i, "enum") || is_word(i, "const")) {
             2
         } else {
+            // Bare locals named some or none keep ordinary expression spacing.
             let arm = at_end && k == 256 &&
-                (is_word(i, "err") || is_word(i, "ok") || variant_follows(i));
+                (is_word(i, "err") || is_word(i, "ok") || is_word(i, "some") ||
+                is_word(i, "none") || variant_follows(i));
             let statement = opens_block(prev, prior) || prior == 59 || arm;
             let separator = prior == 44 && expanded(partner(prev));
             if separator || statement || prior == 258 || k == 258 {

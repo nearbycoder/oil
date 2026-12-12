@@ -35,7 +35,7 @@ fn opener(depth: u64) -> u64 needs { native } {
     cell(wrap_add(63, depth))
 }
 
-// Functions and records declare type parameters. Record instances and
+// Functions and records declare type parameters. Records, options and
 // results take arguments in annotations. A constructor infers them, so
 // comparisons in its labeled fields stay ordinary expressions.
 fn angle_delimiter(i: u64, k: u64, depth: u64) -> u64 needs { native } {

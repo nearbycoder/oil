@@ -313,6 +313,43 @@ def typed_results():
               b"match c {\n    C.No(x) {\n        0\n    }\n    C.Yes(y) {\n        1\n    }\n}\n")
 
 
+def option_types():
+    # Payloads, bindings and labels use ordinary names in expressions.
+    canonical(b"let x:option < bytes >=none;let some=7;let none=8;Flags(check:option<limit,on:some>none)",
+              b"let x: option<bytes>= none;\nlet some = 7;\nlet none = 8;\n"
+              b"Flags(check: option < limit, on: some > none)\n")
+    narrow = ("--width", "40")
+    canonical(b"fn f(x:option < // payload\nbytes>)->option<bool>{"
+              b"match x{none{none}some(s){some(len(s)>0)}}}",
+              b"fn f(\n    x: option< // payload\n        bytes\n    >\n) -> option<bool> {\n"
+              b"    match x {\n        none {\n            none\n        }\n"
+              b"        some(s) {\n            some(len(s) > 0)\n        }\n    }\n}\n", narrow)
+    canonical(b"fn f(p:option<bool>,some:u8 [1 ..=127])->option<u64>{"
+              b"match p{some(b){some(some)}none{none}}}",
+              b"fn f(\n    p: option<bool>,\n    some: u8[1..=127]\n) -> option<u64> {\n"
+              b"    match p {\n        some(b) {\n            some(some)\n        }\n"
+              b"        none {\n            none\n        }\n    }\n}\n", narrow)
+    canonical(b"let really_long_binding_name:option<bytes> = none;",
+              b"let really_long_binding_name: option<\n    bytes\n> = none;\n", narrow)
+
+
+def callbacks():
+    narrow = ("--width", "40")
+    canonical(b"fn call(f:fn (u64,u64)->u64,v:u8 [1 ..= 127])->u64{f(v,v)}",
+              b"fn call(\n    f: fn(u64, u64) -> u64,\n    v: u8[1..=127]\n) -> u64 {\n"
+              b"    f(v, v)\n}\n", narrow)
+    canonical(b"fn dispatch<T>(map:fn(u64,// high\nu64)->bytes,x:T,end:fn()->unit)->T{end();x}",
+              b"fn dispatch<T>(\n    map: fn(\n        u64, // high\n        u64\n    ) -> bytes,\n"
+              b"    x: T,\n    end: fn() -> unit\n) -> T {\n    end();\n    x\n}\n", narrow)
+    # The comma after the callback's return type belongs to the outer list.
+    for size in (40, 41):
+        name = b"f" * (size - len(b"    : fn(u64, bool) -> bytes,"))
+        flat = (b"fn apply(\n    " + name + b": fn(u64, bool) -> bytes,\n    x: u64\n) -> bytes {\n"
+                b"    " + name + b"(x, true)\n}\n")
+        split = flat.replace(b"(u64, bool)", b"(\n        u64,\n        bool\n    )")
+        canonical(flat, split if size > 40 else flat, narrow)
+
+
 def type_parameters():
     canonical(b"fn choose < T > (flag:bool,a:T,b:T)->T{if flag{a}else{b}}",
               b"fn choose<T>(flag: bool, a: T, b: T) -> T {\n"
@@ -387,6 +424,8 @@ def formatting():
     record_updates()
     enum_payloads()
     typed_results()
+    option_types()
+    callbacks()
     type_parameters()
     generic_records()
     match_guards()

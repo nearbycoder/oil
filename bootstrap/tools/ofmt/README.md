@@ -144,6 +144,12 @@ the full source and layout.
   closing angle and equals sign as `>=`, the formatter preserves that
   single token. Use `borrow data: slice` and `borrow view = data;` for
   a read-only parameter and local binding.
+- Format option annotations as `option<bytes>`. Put `some(value)` and
+  `none` match arms on separate lines in either order. Locals named
+  `some` or `none` keep their usual spacing in expressions.
+- Write a callback parameter as `f: fn(u64, bool) -> bytes`. Its argument
+  types wrap independently of the enclosing parameters. The width budget
+  includes the callback's return type and any following comma.
 - Format propagation as `let x = try run(plan, first, second);`. Leave
   a space before a parenthesized operand, as in `let x = try (read());`.
   A function named `try` keeps ordinary call spacing in other contexts.
@@ -192,6 +198,7 @@ record-valued fold. The [unsigned integer example](tests/unsigned.oil),
 [typed examples](../../tests/typed/pass/),
 [record updates](../../tests/updates/pass/),
 [generic records](../../tests/generic-records/pass/),
+[options](../../tests/option/pass/),
 [guarded matches](../../tests/match-guards/pass/) and
 [packet decoder](../../tests/portable/packet.oil) also check identical
 executables and expected stdout after formatting with inserted comments,
