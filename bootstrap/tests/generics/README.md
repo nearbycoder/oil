@@ -1,21 +1,27 @@
 # Generic functions in the self-hosted compiler
 
-A function can choose a value without knowing its concrete type.
+The compiler infers type arguments from values, including the fields of
+[generic records](../generic-records/).
 
 ```oil
+record Pair<T>(first: T, second: T);
+
 fn choose<T>(flag: bool, a: T, b: T) -> T {
     if flag { a } else { b }
 }
 
+fn left<T>(p: Pair<T>) -> T { p.first }
+
 fn main() -> unit needs { stdout } {
     print(choose(true, "ready", "waiting"));
-    print(choose(false, 0, 42))
+    let numbers: Pair<u64> = Pair(first: 42, second: 7);
+    print(choose(false, 0, left(numbers)))
 }
 ```
 
-Each call infers `T` from its arguments. The first call returns `bytes` and
-the second returns `u64`. Both values in a single call must agree on the
-same type. For example, `choose(true, 0, false)` fails at compile time.
+This prints `ready` and `42`. In the second call, `left` infers `T` as
+`u64` from `Pair<u64>`. The alternatives passed to `choose` must agree.
+For example, `choose(true, 0, false)` fails at compile time.
 
 Declare one to four distinct type parameters with names starting in
 `A` through `Z`. Each must appear in a function parameter. Type arguments
@@ -27,10 +33,13 @@ The compiler checks one shared body. It may pass a value on, bind it,
 select it in a branch or carry it through a [fold](pass/folds.oil).
 An unconstrained type parameter cannot be used as a number or a condition.
 [Concrete parameters](pass/mixed.oil) can still include records, typed
-results and borrowed slices. Those types cannot substitute for `T`.
-Both payloads of [`result<T, E>`](../parametric/) can refer to type
-parameters. Explicit type arguments at call sites, generic exports and
-generic records are outside this subset.
+results, [options](../option/) and borrowed slices. Those types cannot
+substitute for `T`.
+Either payload of [`result<T, E>`](../parametric/) can supply a type
+argument. A [narrow integer](../narrow/) passed as `T` gives the full
+`u64` type. Use concrete annotations to enforce bounds. Write type
+arguments on record annotations and let calls infer them. Generic
+functions cannot be exported.
 
 ## Verification
 

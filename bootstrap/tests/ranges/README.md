@@ -1,46 +1,54 @@
 # Inclusive integer ranges
 
-The Linux compiler accepts `u64[lo..=hi]` on parameters, return types
-and `let` bindings. Both endpoints must be unsigned decimal literals
-between 0 and 18,446,744,073,709,551,615. A single value such as
-`u64[8..=8]` is valid. An empty interval is an error.
+The Linux compiler accepts inclusive bounds on unsigned parameters,
+returns, record fields and local bindings. Both endpoints are checked
+[constant expressions](../const/) and must fit the declared width
+(`u8`, `u16`, `u32` or `u64`). A single value such as `u8[8..=8]` is
+valid. Empty intervals fail. A `const` declaration uses `u64` with optional
+bounds.
 
 ```oil
-fn tick_ms(hz: u64[1..=100]) -> u64[10..=1000] {
-    1000 / hz
+const SECOND_MS: u64 = 1000;
+const MAX_HZ: u64 = 100;
+
+fn tick_ms(hz: u8[1..=MAX_HZ]) -> u16[SECOND_MS / MAX_HZ..=SECOND_MS] {
+    SECOND_MS / hz
 }
 
 fn ticks_per_second(input: u64) -> u64 {
-    if input > 100 {
+    if input > MAX_HZ {
         0
     } else {
-        if input == 0 { 0 } else { 1000 / tick_ms(input) }
+        if input == 0 { 0 } else { SECOND_MS / tick_ms(input) }
     }
+}
+
+fn main() -> unit needs { stdout } {
+    print(ticks_per_second(25))
 }
 ```
 
-The checker proves each argument fits its parameter and the entire
-return interval fits the declaration. In the example, the outer guard
-limits `input` to 100 in the else arm. The inner guard excludes zero.
-The declared result of `tick_ms` then proves the second division safe.
-These checks happen at compile time. A constrained value has the same
-representation and calling convention as any other `u64`.
+This prints `25`. The two guards prove that `input` is between 1 and
+100 when passed to `tick_ms`. Its return type guarantees at least 10,
+so the second division is safe. [Narrow integers](../narrow/) use one
+full word and checked `u64` arithmetic. No conversion truncates the input.
 
 * An annotated local must fit the declared bounds. It keeps any stronger
   facts from its initializer, so `let d: u64[0..=9] = 2;` allows `1 / d`.
 * A call exposes the declared result interval. A plain `-> u64` gives
   callers the full interval, even if the body returns a single literal.
-* A direct comparison between a variable and a literal narrows each
-  `if` arm and the body of a `while`. Either operand order works for
+* A direct comparison with a literal or named constant can narrow the
+  range in each `if` arm, a `while` body or a [guarded enum arm](../match-guards/).
+  A failed guard gives no proof to later arms. Either operand order works for
   `<`, `<=`, `>`, `>=`, `==` and `!=`. The outer bounds are restored at
   the end of each arm. Excluding an interior point leaves the enclosing
   interval unchanged. Compound conditions are conservative.
 * Exports, deferred handlers and model callbacks require unrestricted
   parameters. Writing the full interval explicitly is equivalent to
   plain `u64`. Handler inputs and services follow the same rule.
-* A build can contain 8,192 restricted parameter and return annotations
-  in total. Full intervals and local annotations consume no entries.
-  The existing limit of 16 parameters per function still applies.
+* A build can contain 8,192 restricted parameters and returns in total,
+  including narrow widths. Full `u64` intervals, fields, constants and
+  local annotations consume no entries.
 
 Run `bootstrap/tests/ranges/verify.sh` from the repository root with
 Python 3. The script builds [timing.oil](timing.oil) and generated cases

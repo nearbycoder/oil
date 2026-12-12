@@ -32,16 +32,24 @@ The checker rejects direct and indirect recursion. A leading
 [`use math;`](tests/imports/) resolves a sibling file named `math.oil` once
 in file mode. Imports require trusted directories, paths up to 4,095 bytes
 and at most 2,048 source files. Standard input takes a single bundled program.
-Locations include byte offsets in the combined input. The output file must be new. Command-line builds use exclusive creation,
+Locations include byte offsets in the combined input. The output file
+must be new. Command-line builds use exclusive creation,
 mode 0755 subject to umask. With no arguments the compiler reads stdin and
 writes a binary to stdout. Invalid programs exit 2 before output creation.
 An I/O error while writing can leave a partial file.
+
+For a Linux source map, run
+`./oil build --map demo.map smoke.oil -o mapped-demo`. Use
+[oaddr](tools/oaddr/) to resolve addresses to functions and statements.
+Both paths must be new and distinct. The ELF bytes stay the same. Each
+distinct statement start uses one spare token slot. The compiler writes
+the executable first, so a map error can leave it in place.
 
 ### Diagnostics for agents
 
 `./oil check --json library.oil app.oil` writes one `oil.check.v1` object
 to stdout. The flag can also follow the last path. Success returns zero,
-the number of user declarations in `count`, and an empty `diagnostics`
+the number of user functions in `count`, and an empty `diagnostics`
 array. The self-hosted compiler checks the full input each time, so
 `reused` is zero. An input or checking error exits 2 with the first
 diagnostic. Plain `check` retains the terse stderr format.
@@ -70,6 +78,13 @@ Use `./oil check --json --detail library.oil app.oil` for
 exclusive `endByte`. Use `combinedEndByte` instead when the expression
 crosses files. Declaration locations and parameter names are available
 for source functions. The checker still stops at the first failure.
+
+For [independent diagnostics](tests/multi/), use
+`./oil check --json --all app.oil` without `--detail`. The checker can
+report up to 32 errors, one per function. It skips callers that reach
+a failed dependency. Some errors stop the check and many imports can
+lower the limit. For repeated single-file checks see [ocheck](tools/ocheck/).
+Look up builtin signatures and effects with [profile](agent/profile/).
 
 [Query a locked project](tools/oagent/) to get callers, signatures,
 effects, affected tests and the root declaration. The resulting snapshot
@@ -122,7 +137,7 @@ The self-build requires only a seed, Oil source and a Linux kernel.
 
 ## Implementation boundaries
 
-* Supports forward calls, immutable bindings, u64, bool,
+* Supports forward calls, immutable bindings, unsigned integers, booleans,
   NUL-free byte strings, checked binary slices, if/else, while and range loops, folds, capabilities and a
   parameterless unit main. Calls are checked for arity, types and effects.
   [`break` and `continue`](tests/loop-control/) target the nearest while
@@ -134,24 +149,29 @@ The self-build requires only a seed, Oil source and a Linux kernel.
 * [Typed results](tests/typed/) such as `result<Point, ParseError>` let a
   parser return a record or a named error. A `try` binding propagates the
   exact error type within its block. Each payload can hold up to seven
-  words. Bare `result` means `result<u64, u64>`.
-* [Generic functions](tests/generics/) can declare up to four types.
-  For example, `fn choose<T>(flag: bool, a: T, b: T) -> T { if flag { a } else { b } }`
-  works for `u64`, `bool`, `bytes` and ordinary `slice` arguments. The compiler
-  infers each type from the inputs and checks a single body. Either side
-  of [`result<T, E>`](tests/parametric/) can supply a type argument. Give
-  the result a local annotation if an inline constructor leaves the other
-  side unknown. Borrowed slices and nominal types cannot bind to a type
-  parameter. Generic records and constraints remain unsupported.
+  words. Wrap narrow integers in a nongeneric record to preserve their
+  bounds. Bare `result` means `result<u64, u64>`.
+* [Options](tests/option/) carry a `u64`, `bool` or `bytes` value. Use
+  `some(value)` or bare `none` and match both cases once. Give `none`
+  an expected type, as in `let index: option<u64> = none;`.
+* [Generic functions](tests/generics/) and [generic records](tests/generic-records/)
+  take up to four type parameters. Calls infer these from inputs, including
+  record fields and the payloads of [`result<T, E>`](tests/parametric/).
+  Each concrete type argument is `u64`, `bool`, `bytes` or an ordinary
+  `slice`. Annotate a local result if a constructor leaves one side unknown.
 * [Read-only borrows](tests/borrows/) use `borrow data = buffer;` or
   `fn size(borrow data: slice) -> u64 { slice_len(data) }`. The checker
   follows aliases and subslices and rejects writes or escapes through
   the loan. Separate mutable aliases and direct workspace writes remain
-  possible. This check does not enforce exclusivity.
-* [Inclusive ranges](tests/ranges/) such as `u64[1..=100]` restrict parameters,
-  returns and local bindings. Direct integer comparisons narrow the range
-  in the two branches. A program may have up to 8,192 restricted parameter
-  and return annotations. Local annotations do not consume this budget.
+  possible. [oloan](tools/oloan/) checks for potential writes through aliases.
+* Declare up to 2,048 [unsigned constants](tests/const/) after imports
+  and before functions. They use `u64` with optional bounds. Initializers
+  and range endpoints accept checked arithmetic on literals and earlier constants.
+* [Narrow widths](tests/narrow/) `u8`, `u16` and `u32` occupy one word
+  and require a compile-time proof that the value fits. Arithmetic uses
+  `u64`. [Inclusive ranges](tests/ranges/) such as `u8[1..=100]` further
+  restrict parameters, returns, fields and locals. Up to 8,192 restricted
+  parameters and returns share one table. Fields and locals use no entries.
 * [While loops](while.oil) re-evaluate a boolean before each iteration.
   `while cell(0) == 0 { handle_event() };` continues until the handler
   changes the flag. The condition and body both require their declared
@@ -176,10 +196,10 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   checked independently before creating the destination.
 * Functions accept up to 16 parameter words and 64 live slots. Record
   fields each take a word. An enum reserves its widest payload plus a tag.
-  A numeric result takes one parameter
-  word plus a separate tag, and occupies two live slots. Typed results
-  reserve the larger payload width plus one tag slot. For example,
-  32 simultaneous results fill a function's local storage. A 33rd result
+  An option or numeric result takes one parameter word plus a separate
+  tag and occupies two live slots. Typed results reserve the larger
+  payload width plus one tag slot. For example, 32 simultaneous numeric
+  results fill a function's local storage. A 33rd result
   reports `too many local slots (limit 64)` at its name. Reusing a live
   name reports `shadowed binding` with JSON code `name`.
   The parser has 512 frames. The zeroed workspace remains 4,194,304 words. The compiler
@@ -192,10 +212,9 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   that allocate huge pages by default. The hint is optional and leaves the
   address range, zero initialization and bounds unchanged.
   Both backends share the parser, checker and code layout. They use distinct
-  calling conventions, branch encodings and Linux syscall numbers. The separate
-  [Windows](targets/windows), [macOS](targets/macos) and [Wasm](targets/wasm)
-  generators support smaller subsets. Linux x64, Linux ARM64 and Apple silicon
-  can rebuild their own compilers.
+  calling conventions, branch encodings and Linux syscall numbers. See the
+  [platform checks](../docs/platform-bootstrap.md) for Windows x64, both
+  macOS architectures and Wasm, including which rebuilds ran under emulation.
 * This is the self-hosting subset of Oil. The original toolchain still
   supplies native extensions, a web playground, evaluator, agent server
   and an additional Wasm target. The general CLI
@@ -203,42 +222,46 @@ The self-build requires only a seed, Oil source and a Linux kernel.
 
 ## Records and tagged values
 
-Declare nominal types before functions in each module. The compiler
-collects the declarations across files, including modules containing
-only types. Record fields hold `bool` or `u64`, optionally with an inclusive
-unsigned range. A [variant](tests/variants/) carries one `u64`, `bool`,
-`bytes`, ordinary `slice` or previously declared record of up to seven
-fields. Use a record for a payload with range checks. Each enum arm binds
-its payload locally and every variant must appear exactly once.
+Declare records and enums before functions in each module. Fields hold
+unsigned integers, booleans or a record's type parameters. A [variant](tests/variants/)
+carries one `u64`, `bool`, `bytes`, ordinary `slice` or earlier nongeneric
+record of up to seven fields.
 
 ```oil
-record Point(x: u64[0..=800], visible: bool);
+const WIDTH: u64 = 40 * 20;
+record Point(x: u16[0..=WIDTH], visible: bool);
 enum Event { Move(Point), Toggle(bool) }
 
-fn position(point: Point, event: Event) -> u64 {
+fn position(point: Point, event: Event) -> u16 {
     match event {
-        Event.Move(next) { next.x }
+        Event.Move(next) if next.visible { next.x }
+        Event.Move(next) { point.x }
         Event.Toggle(on) { if on { point.x } else { 0 } }
     }
 }
 
 fn main() -> unit needs { stdout } {
-    print(position(Point(visible: true, x: 36), Event.Toggle(true)))
+    let start = Point(visible: true, x: 0);
+    print(position(start, Event.Move(Point(x: 36, ..start))))
 }
 ```
 
-[Labeled arguments](tests/labeled/) can appear in any order. Supply every
-field once. Values run once in written order, including any effects. The
-compiler checks each field's type and bounds by name and places its value
-in declaration order. Positional calls such as `Point(36, true)` still
-work. Mixing the two forms in one call fails. Label positional calls
-before reordering fields, especially when two have the same type.
+This prints `36`. [Labeled constructors](tests/labeled/) take every field
+once in any order. [Updates](tests/updates/) evaluate the overrides in
+written order and then the final base once. Here `visible` comes from
+`start`, which stays unchanged. Label positional calls such as
+`Point(36, true)` before reordering fields. Mixing forms fails.
+
+[Match guards](tests/match-guards/) run in order for the selected variant
+until one succeeds. Each variant needs exactly one unguarded arm after
+its guards. The payload is visible in both the guard and the body.
+Only enum arms accept guards.
 
 [Records](examples/records/) and [enums](../examples/variants.oil)
 can cross internal calls, return from a branch or accumulate in a fold.
 The Linux seeds support 256 nominal types combined, eight fields or
 variants per type and a shared limit of 8,192 function parameters that
-require a nominal type, specialized result or type variable.
+require a nominal type, specialized result, option or type variable.
 Names of types and variants start with an uppercase letter. Exported
 signatures cannot expose nominal types. A variant cannot directly contain
 another enum or a result. Whole-value equality remains unsupported.
@@ -264,14 +287,15 @@ No JavaScript runtime or Effect library is involved.
   Match both `ok(value)` and `err(code)` with equal branch types. Both
   arms preserve every payload word. The compiler places the tag in its
   own register or slot, including across calls, recovery and early exits.
-* A [fold](result-fold.oil) can accumulate a `result`, record, enum, `u64`
-  or `bool`. For example, `fold i in range(2) with state = ok(0) { state }`
+* A [fold](result-fold.oil) can accumulate a result, option, record, enum,
+  `u64`, `bool`, ordinary `slice` or generic value. For example,
+  `fold i in range(2) with state = ok(0) { state }`
   returns `ok(0)`. A zero-length fold returns its initializer. The body
   must produce the same type on every iteration. To preserve the first
   error, handle the success path and return `err(code)` in the error arm.
 
-* [`let value = try operation();`](tests/try/) propagates a numeric error
-  out of the innermost result-valued block. The [configuration example](examples/checked-config/)
+* [`let value = try operation();`](tests/try/) propagates the exact error
+  type out of the innermost result-valued block. The [configuration example](examples/checked-config/)
   combines early returns with two services and checked port numbers.
 
 Use [task groups](lib/tasks/), [bounded channels](lib/channel/) and
@@ -287,10 +311,9 @@ does not implement them.
 writes the low byte of a number. `cell(i)` reads slot i and `put_cell(i,n)`
 writes a value and returns it. `write_cells(start,count)` packs the low
 bytes from at most 4096 consecutive slots into one output buffer and
-handles short writes. It requires both native and stdout. The compiler
-uses it for executable files and [Crude](https://github.com/nearbycoder/crude)
-uses it for PNG output. These primitives are synchronous. Invalid ranges
-or I/O failures exit with status 2.
+handles short writes. It requires both native and stdout. These primitives
+are synchronous. Invalid ranges or I/O failures exit with status 2.
+The compiler writes executable files with [`packed_write`](#packed-workspace-bytes).
 
 ### Capturing stdout
 
@@ -713,7 +736,7 @@ cover that arithmetic on both CPU targets.
 | Application need | Current compiler support | Remaining boundary |
 |---|---|---|
 | Input events and time | Local streams, bounded waits, monotonic milliseconds and virtual time | Window protocol handling and cancellable waits |
-| Widget state and handlers | Numbered cells and statically bound effect handlers | Typed records and safe callback values in the self-hosted subset |
-| Coordinates | Unsigned integer arithmetic and checked nonzero divisors | Signed offsets and fractional layout |
-| Rendering | Bounded workspace shared by nodes, output buffers and pixels | Checked larger surfaces and multiple independent buffers |
-| Desktop targets | Linux x64 and ARM64 ELF, Apple silicon Mach-O and Windows x64 PE | Windows self-hosting and broader native I/O, tracked in [the roadmap](../docs/roadmap.md#targets-and-portability) |
+| Widget state and handlers | Typed records, immutable updates and statically bound effect handlers | First-class callback values |
+| Coordinates | Checked unsigned arithmetic, [signed](lib/int/) and [fixed-point](lib/fixed/) libraries | Built-in signed and fractional types |
+| Rendering | Separate pixel array with 16,777,216 entries | Larger surfaces and independent array allocation |
+| Desktop targets | Linux ELF, [macOS Mach-O and Windows PE](../docs/platform-bootstrap.md) | Native Windows and Intel Mac verification |

@@ -1,5 +1,16 @@
 # Checked records on Linux
 
+Use [field labels](../labeled/) to preserve meaning when fields move.
+An [update](../updates/) such as `Point(x: 36, ..old)` preserves the
+other fields and leaves `old` unchanged. Unsigned fields accept
+[narrow widths](../narrow/) and [constant bounds](../const/).
+[Generic records](../generic-records/) infer up to four type arguments
+from fields and the update base. Enum payloads can use earlier
+nongeneric records of up to seven fields. See [match guards](../match-guards/)
+for selecting an arm by payload.
+
+## Verification
+
 Run the suite from the repository root with Python 3 on Linux x64 or
 ARM64. It includes the [shuttle booking example](../../examples/records/).
 
@@ -29,7 +40,7 @@ the Linux compilers. All builds go into a temporary directory.
 
 ## Coverage
 
-* [Positive programs](positive/) exercise the [record grammar](../../../docs/language.md#records-imports-and-results),
+* [Positive programs](positive/) exercise [record construction](../../README.md#records-and-tagged-values),
   layouts from one to eight fields, inclusive bounds, immutable copies, calls,
   branches, folds and sibling imports. Each `main.oil` has an exact
   `stdout` file. Programs must exit zero with empty stderr.
@@ -42,8 +53,8 @@ the Linux compilers. All builds go into a temporary directory.
   are among the rejected cases.
 * [Bootstrap limits](limits/) separate valid reference programs that
   exceed eight fields or 16 argument slots. The [runner](verify.py)
-  also generates inputs at and just beyond 256 record definitions and
-  8,192 record parameters across all functions.
+  also fills the shared tables with 256 record declarations and 8,192
+  record parameters and checks rejection one past each limit.
 
 The suite covers the shared scalar-field subset with a unit `main`.
 It exercises trailing commas in record declarations, calls and parameter
