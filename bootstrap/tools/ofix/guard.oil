@@ -78,11 +78,71 @@ fn proposed_span(first: u64) -> Span needs { native, stdout, args } {
     Span(index, start, end)
 }
 
-// Check the rule and both literal strings against source. Even a proposal
-// with valid digests cannot write arbitrary replacement text.
-fn literal(span: Span) -> bytes needs { native, stdout } {
+// Zero denotes bool. A numeric limit identifies the exact unsigned rule
+// even when the literal would also fit a smaller or larger parameter.
+fn rule_name(limit: u64) -> bytes needs { native, stdout } {
+    if limit == 0 { "unquote.bool" } else {
+        if limit == 255 { "unquote.u8" } else {
+            if limit == 65535 { "unquote.u16" } else {
+                if limit == 4294967295 { "unquote.u32" } else {
+                    if limit != 18446744073709551615 { reject("invalid_rule") };
+                    "unquote.u64"
+                }
+            }
+        }
+    }
+}
+
+// Tie each proposal to the exact diagnostic in its own pass. In particular,
+// a wider rule must not turn a failed range check into an accepted edit.
+fn checked_rule(span: Span, first: u64, check: bytes, rule: bytes) -> u64 needs { native, args, fs, stdin, stdout } {
+    read_document(check);
+    let diagnostics = member(1, "diagnostics");
+    if !equal(field(1, "schema"), "oil.check.v1") || require_value(json_bool(8192, member(1, "ok"))) != 0 ||
+        json_kind(8192, diagnostics) != 6 || require_value(json_children(8192, diagnostics)) != 1 {
+        reject("invalid_report")
+    };
+    let issue = require_value(json_first(8192, diagnostics));
+    if !equal(field(issue, "code"), "call.type") || !equal(field(issue, "actualType"), "bytes") ||
+        !equal(field(issue, "message"), "argument type mismatch") || present(issue, "combinedEndByte") ||
+        !equal(field(issue, "file"), arg(wrap_add(first, span.file))) ||
+        number(issue, "byte") != span.start || number(issue, "endByte") != span.end {
+        reject("diagnostic_mismatch")
+    };
+    let expected = field(issue, "expectedType");
+    let limit = decimal_limit(expected);
+    if (limit == 0 && !equal(expected, "bool")) || !equal(rule, rule_name(limit)) {
+        reject("invalid_rule")
+    };
+    limit
+}
+
+// The compiler reports the same base type for u8 and u8[lo..=hi].
+// Only the current copy has declaration offsets valid for this check.
+fn check_live_parameter(span: Span) -> unit needs { native, args, stdout } {
+    let issue = require_value(json_first(8192, member(1, "diagnostics")));
+    let callee = field(issue, "callee");
+    let index = number(issue, "argumentIndex");
+    let expected = field(issue, "expectedType");
+    check_call(span, callee, index);
+    if present(issue, "declaration") {
+        let t = locate(location(member(issue, "declaration")));
+        if wrap_add(t, 3) > cell(8) || !matches(t, field(issue, "parameter")) ||
+            !matches(wrap_add(t, 1), ":") || !matches(wrap_add(t, 2), expected) {
+            reject("declaration_mismatch")
+        };
+        let after = initial(wrap_add(t, 3));
+        if after == 91 { reject("bounded_parameter") };
+        if after != 41 && after != 44 { reject("declaration_mismatch") }
+    } else {
+        if !arithmetic(callee) || index > 1 || !equal(expected, "u64") { reject("declaration_mismatch") }
+    }
+}
+
+// During replay, span addresses the original file and checked addresses
+// the intermediate copy that the compiler diagnosed.
+fn literal(span: Span, checked: Span, first: u64, check: bytes) -> u64 needs { native, args, fs, stdin, stdout } {
     let edit = require_value(json_first(8192, member(1, "edits")));
-    let rule = field(1, "rule");
     let start = wrap_add(base(span.file), span.start);
     let size = wrap_sub(span.end, span.start);
     if size < 3 || size > 22 || cell(start) != 34 || cell(wrap_sub(wrap_add(start, size), 1)) != 34 {
@@ -93,39 +153,41 @@ fn literal(span: Span) -> bytes needs { native, stdout } {
     if !equal(field(edit, "expected"), expected) || !equal(field(edit, "replacement"), value) {
         reject("literal_mismatch")
     };
-    if equal(rule, "unquote.bool") {
+    let limit = checked_rule(checked, first, check, field(1, "rule"));
+    if limit == 0 {
         if !equal(value, "true") && !equal(value, "false") { reject("invalid_boolean") }
     } else {
-        if !equal(rule, "unquote.u64") { reject("invalid_rule") };
         if len(value) > 1 && byte_or(value, 0, 0) == 48 { reject("invalid_decimal") };
         match parse_decimal_u64(value) {
-            ok(number) {}
+            ok(number) { if number > limit { reject("decimal_out_of_range") } }
             err(code) { reject("invalid_decimal") }
         }
     };
-    value
+    limit
 }
 
 // The driver runs step in its private directory. The only possible output
 // file is new. A numeric stdout result selects its destination in the array.
 fn step() -> unit needs { native, args, fs, stdin, stdout } {
-    let snapshot = sources(3);
+    let snapshot = sources(4);
     if !equal(snapshot, arg(1)) { reject("stale_snapshot") };
     read_report();
     let status = proposal_status();
     if !equal(status, "proposed") { print("done"); process_exit(0) };
     if !equal(snapshot, field(1, "snapshot")) { reject("stale_snapshot") };
-    let span = proposed_span(3);
+    let span = proposed_span(4);
     let edit = require_value(json_first(8192, member(1, "edits")));
     let at = base(span.file);
     let n = length(span.file);
     if !equal(field(edit, "sha256"), digest(at, n)) { reject("stale_file") };
-    let value = literal(span);
+    let limit = literal(span, span, 4, arg(3));
+    check_live_parameter(span);
     if equal(arg(2), "stop") { print("done"); process_exit(0) };
     if !equal(arg(2), "apply") { reject("usage") };
     // Remove just the two quotes. The unread tail is always ahead.
     let start = wrap_add(at, span.start);
-    for j in range(len(value)) { set(wrap_add(start, j), cell(wrap_add(wrap_add(start, j), 1))) };
+    let size = wrap_sub(wrap_sub(span.end, span.start), 2);
+    for j in range(size) { set(wrap_add(start, j), cell(wrap_add(wrap_add(start, j), 1))) };
     let tail = wrap_add(at, span.end);
     for j in range(wrap_sub(n, span.end)) {
         let p = wrap_add(tail, j);

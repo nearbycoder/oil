@@ -99,14 +99,15 @@ while :; do
     stage=apply
     action=apply
     if (( count == budget )); then action=stop; fi
-    (cd -P -- "$tmp" && ./guard step "$id" "$action" "${copies[@]}") <"$tmp/proposal" >"$tmp/index" ||
+    (cd -P -- "$tmp" && ./guard step "$id" "$action" check "${copies[@]}") <"$tmp/proposal" >"$tmp/index" ||
         fail apply_failed "$tmp/index"
     index=$(<"$tmp/index")
     if [[ $index == done ]]; then break; fi
     [[ $index =~ ^[0-9]+$ && $index -lt $# && $count -lt $budget && $result == 2 ]] || fail invalid_step
     mv "$tmp/next" "${copies[index]}"
     mv "$tmp/proposal" "$tmp/edit$count"
-    journal+=("$tmp/edit$count")
+    mv "$tmp/check" "$tmp/check$count"
+    journal+=("$tmp/edit$count" "$tmp/check$count")
     count=$((count + 1))
 done
 

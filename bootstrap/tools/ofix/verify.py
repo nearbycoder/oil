@@ -11,6 +11,9 @@ import tempfile
 GUARD, REPAIR, SEED, *RUNNER = [Path(p).resolve() for p in sys.argv[1:]]
 DRIVER = Path(__file__).resolve().with_name("ofix")
 LIB = b'fn limit(n:u64,flag:bool)->u64{if flag {n} else {0}}\n'
+WIDTHS = b'fn total(a:u8,b:u16,c:u32)->u64{a+b+c}\n'
+MAXIMA = b'total("255","65535","4294967295")'
+RULES = {f"unquote.u{width}": 1 << width for width in (8, 16, 32, 64)}
 MAIN = 'fn main()->unit needs {native,fs,stdout}{let tag="😀é"; print('.encode()
 
 
@@ -69,7 +72,7 @@ def replay(reply, paths):
         if e["rule"] == "unquote.bool":
             assert new in (b"true", b"false")
         else:
-            assert e["rule"] == "unquote.u64" and 0 <= int(new) < 2**64 and str(int(new)).encode() == new
+            assert 0 <= int(new) < RULES[e["rule"]] and str(int(new)).encode() == new
         after[path] = after[path][:lo] + new + after[path][hi:]
     assert reply["candidateSnapshot"] == snapshot(after)
     assert reply["dirtySources"] == [
@@ -156,6 +159,37 @@ def public():
     replay(driver("repaired", "--", many), [many])
 
 
+def narrow():
+    lib, app = Path("widths.oil"), Path("use-widths.oil")
+    paths = [lib, app]
+    lib.write_bytes(WIDTHS + b'fn largest()->u64{' + MAXIMA + b'}')
+    app.write_bytes(MAIN + b'total("0","0","0"))}')
+    reply = driver("repaired", *paths)
+    after = replay(reply, paths)
+    assert after[str(lib)] == WIDTHS + b'fn largest()->u64{total(255,65535,4294967295)}'
+    assert after[str(app)] == MAIN + b'total(0,0,0))}'
+    assert [edit["rule"] for edit in reply["patch"]] == ["unquote.u32", "unquote.u16", "unquote.u8"] * 2
+    partial = driver("budget", "--max-edits", "4", *paths)
+    replay(partial, paths)
+    issue, = partial["remaining"]["diagnostics"]
+    assert issue["expectedType"] == "u16"
+    lib.write_bytes(WIDTHS.replace(b"a:u8", b"a:u16"))
+    driver("rejected", "--snapshot", reply["snapshot"], *paths, reason="stale_snapshot")
+
+    for width in (8, 16, 32):
+        kind = f"u{width}"
+        for annotation, value, reason in [
+            (kind, str(1 << width), "decimal_out_of_range"),
+            (kind, "01", "noncanonical_decimal"), (kind, "-1", "invalid_decimal"),
+            (f"{kind}[0..={(1 << width) - 1}]", "1", "bounded_parameter"),
+        ]:
+            lib.write_text(f"fn take(n:{annotation})->u64{{n}}")
+            app.write_bytes(MAIN + f'take("{value}"))}}'.encode())
+            refusal = driver("unsupported", *paths, reason=reason)
+            assert not refusal["patch"]
+            replay(refusal, paths)
+
+
 def guards():
     source = Path("main.oil")
     lib = Path("helpers.oil")
@@ -197,23 +231,26 @@ def protocol():
     """Directly drive the helpers so stale copies and forged proposals are testable."""
     original = [Path("declaration"), Path("program")]
     copies = [Path("a"), Path("b")]
-    original[0].write_bytes(LIB)
+    declarations = LIB + WIDTHS + b"fn largest()->u64{" + MAXIMA + b"}"
+    original[0].write_bytes(declarations)
     original[1].write_bytes(MAIN + b'limit("42","true"))}')
     initial = run(GUARD, "capture", *copies, *original).strip()
     assert initial == run(REPAIR, "snapshot", *original).strip()
     journal = []
-    for step in range(3):
+    for step in range(6):
         digest = run(REPAIR, "snapshot", *copies).strip()
-        report = run(SEED, "check", "--json", "--detail", *copies, status=2 if step < 2 else 0)
+        report = run(SEED, "check", "--json", "--detail", *copies, status=2 if step < 5 else 0)
+        check = Path(f"check{step}")
+        check.write_bytes(report)
         raw = run(REPAIR, "propose", digest, *copies, data=report)
         if step == 0:
-            copies[0].write_bytes(LIB.replace(b"flag", b"gate"))
+            copies[0].write_bytes(declarations.replace(b"flag", b"gate"))
             rejected = run(REPAIR, "propose", digest, *copies, data=report, status=2)
             assert json.loads(rejected)["reason"] == "stale_snapshot"
             for key in (digest, run(REPAIR, "snapshot", *copies).strip()):
-                rejected = run(GUARD, "step", key, "apply", *copies, data=raw, status=2)
+                rejected = run(GUARD, "step", key, "apply", check, *copies, data=raw, status=2)
                 assert json.loads(rejected)["reason"] == "stale_snapshot"
-            copies[0].write_bytes(LIB)
+            copies[0].write_bytes(declarations)
             plan = json.loads(raw)
             edit, = plan["edits"]
             forged = [raw + raw, raw.replace(b'"byte":', b'"b\\u0079te":1,"byte":'),
@@ -223,31 +260,75 @@ def protocol():
                 forged.append(dict(plan, edits=[dict(edit, **changes)]))
             for value in forged:
                 data = value if isinstance(value, bytes) else json.dumps(value).encode()
-                run(GUARD, "step", digest, "apply", *copies, data=data, status=2)
+                run(GUARD, "step", digest, "apply", check, *copies, data=data, status=2)
                 assert not Path("next").exists()
-        result = run(GUARD, "step", digest, "apply", *copies, data=raw)
-        if step < 2:
-            assert result == b"1\n"
+        result = run(GUARD, "step", digest, "apply", check, *copies, data=raw)
+        if step < 5:
+            assert result in (b"0\n", b"1\n")
             entry = Path(f"edit{step}")
             entry.write_bytes(raw)
-            journal.append(entry)
-            Path("next").replace(copies[1])
+            journal.extend([entry, check])
+            Path("next").replace(copies[int(result)])
         else:
             assert result == b"done\n" and not Path("next").exists()
             Path("terminal").write_bytes(raw)
-            Path("check").write_bytes(report)
-    args = [GUARD, "report", initial, "2", "2", "terminal", "check", *journal, *copies, *original]
+    args = [GUARD, "report", initial, "5", "5", "terminal", check, *journal, *copies, *original]
     reply = json.loads(run(*args))
     assert reply["status"] == "repaired"
+    assert [edit["rule"] for edit in reply["patch"]] == [
+        "unquote.u32", "unquote.u16", "unquote.u8", "unquote.bool", "unquote.u64"]
     replay(reply, original)
-    original[0].write_bytes(LIB.replace(b"flag", b"gate"))
+    # Tampering with a journal entry after the splice must also fail.
+    entry = next(p for p in journal[::2] if b"unquote.u8" in p.read_bytes())
+    saved = entry.read_bytes()
+    entry.write_bytes(saved.replace(b"unquote.u8", b"unquote.u16"))
+    assert b"invalid_rule" in run(*args, status=2)
+    entry.write_bytes(saved)
+    original[0].write_bytes(declarations.replace(b"u8", b"u16"))
     assert b"stale_snapshot" in run(*args, status=2)
-    original[0].write_bytes(LIB)
+    original[0].write_bytes(declarations)
     for p in copies:
         saved = p.read_bytes()
         p.write_bytes(saved.replace(b"limit", b"other"))
         assert b"candidate_mismatch" in run(*args, status=2)
         p.write_bytes(saved)
+
+
+def narrow_guards():
+    """Exercise valid-digest forgeries the real proposer would never emit."""
+    lib, app, check = Path("params"), Path("args"), Path("diagnostic")
+    paths = [lib, app]
+    for width in (8, 16, 32):
+        kind = f"u{width}"
+        past = 1 << width
+        for annotation, value, reason in [
+            (kind, str(past), "decimal_out_of_range"),
+            (f"{kind}[0..={past - 1}]", "42", "bounded_parameter"),
+        ]:
+            lib.write_text(f"fn take(n:{annotation})->u64{{n}}")
+            app.write_bytes(MAIN + f'take("{value}"))}}'.encode())
+            digest = run(REPAIR, "snapshot", *paths).strip().decode()
+            report = run(SEED, "check", "--json", "--detail", *paths, status=2)
+            check.write_bytes(report)
+            refusal = json.loads(run(REPAIR, "propose", digest, *paths, data=report))
+            assert refusal["status"] == "unsupported" and refusal["reason"] == reason
+            issue, = json.loads(report)["diagnostics"]
+            edit = {key: issue[key] for key in ("file", "byte", "endByte")}
+            edit.update(sha256=sha256(app.read_bytes()).hexdigest(), expected=f'"{value}"', replacement=value)
+            forged = dict(schema="oil.repair.v1", status="proposed", code="call.type",
+                          snapshot=digest, rule="unquote." + kind, edits=[edit])
+            for rule, expected in [("unquote." + kind, reason), ("unquote.u64", "invalid_rule")]:
+                raw = json.dumps(dict(forged, rule=rule)).encode()
+                result = run(GUARD, "step", digest, "apply", check, *paths, data=raw, status=2)
+                assert json.loads(result)["reason"] == expected
+                assert not Path("next").exists()
+            # Widening the diagnostic too must not override the declaration.
+            issue["expectedType"] = "u64"
+            check.write_text(json.dumps(dict(json.loads(report), diagnostics=[issue])))
+            raw = json.dumps(dict(forged, rule="unquote.u64")).encode()
+            result = run(GUARD, "step", digest, "apply", check, *paths, data=raw, status=2)
+            assert json.loads(result)["reason"] == "declaration_mismatch"
+            assert not Path("next").exists()
 
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -258,7 +339,9 @@ with tempfile.TemporaryDirectory() as tmp:
     os.chdir(folder / "input")
     if not RUNNER:
         public()
+        narrow()
         guards()
         print("Verified original-range patches, budgets, refusals, import isolation and untouched inputs")
     protocol()
-    print(f"Verified capture, proposal guards, stale reports, rechecks and replay on {SEED.name}")
+    narrow_guards()
+    print(f"Verified capture, narrow rule guards, stale reports, rechecks and replay on {SEED.name}")

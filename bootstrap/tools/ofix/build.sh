@@ -13,5 +13,5 @@ set -- -o "$output"
 if [[ $target != "$host" ]]; then set -- "$@" --target "$target"; fi
 exec "$root/seeds/oil-$host" build "$root/tools/orepair/input.oil" \
     "$root/lib/"{ascii,parse_u64}.oil "$root/lib/json/"{strings,parse,navigation,values,quote}.oil \
-    "$root/targets/macos/sha256.oil" \
+    "$root/targets/macos/sha256.oil" "$root/tools/orepair/source.oil" \
     "$root/tools/ofix/"{guard,report}.oil "$@"

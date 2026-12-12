@@ -54,6 +54,8 @@ The command prints one `oil.fix.v1` object. Only a successful final
   offset within each file. `byte` and exclusive `endByte` are zero-based
   original file byte offsets. `step` is the one-based discovery order.
   Each edit includes `file`, `rule`, `expected` and `replacement`.
+  The rule preserves the checked parameter type. For example, `"42"`
+  passed to a `u16` parameter gets `unquote.u16`.
 * `dirtySources` lists only changed files, once each in input order.
   Each row has `file`, original `sha256` and `candidateSha256`.
 * `checks` counts the initial check and each recheck. `remaining` is the
@@ -78,13 +80,18 @@ establish intended behavior.
   malformed UTF-8 paths and NUL in source are rejected.
 * Each pass takes a new ordered snapshot before checking. The guarded splice
   verifies that snapshot, the file digest, the exact span, the literal and
-  both strings from the proposal. Only canonical decimal `u64` and exact
-  `"true"` or `"false"` for `bool` qualify under the
-  [orepair rules](../orepair/#supported-repairs-and-limits). Missing, excess
-  or ambiguous arguments and expressions with side effects stay intact.
+  both strings from the proposal. It checks the rule against the compiler
+  diagnostic and the parameter declaration in the current copy.
+* Under the [orepair rules](../orepair/#supported-repairs-and-limits),
+  canonical decimal literals must fit the declared `u8`, `u16`, `u32` or
+  `u64`. A `u8` accepts `"255"` and refuses `"256"`. Bracketed ranges
+  such as `u8[0..=255]` stay untouched. Only `"true"` and `"false"` qualify
+  for `bool`. Missing, excess or ambiguous arguments and expressions with
+  side effects stay intact.
 * Before publishing, the Oil helper rereads the originals, checks freshness,
-  maps each edit back through earlier deletions and independently replays
-  all quote removals. It compares lengths and SHA-256 against **every**
+  verifies each proposal against its saved diagnostic, maps each edit back
+  through earlier deletions and independently replays all quote removals.
+  It compares lengths and SHA-256 against **every**
   checked copy, including unchanged files. Use stable inputs and trusted
   directories and tools. There is no filesystem lock or OS sandbox.
 * At most 2,048 files, 4,095 bytes per path and 3 MiB per framed snapshot,

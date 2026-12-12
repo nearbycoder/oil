@@ -1,6 +1,6 @@
 // State shared across report phases: cells 16/17 are the argv base of the
 // copies and the edit count. Cells 20..23 hold the next patch index, frame
-// cursor, dirty count and JSON cursor. The journal occupies 32000..32255,
+// cursor, dirty count and JSON cursor. The journal occupies 32000..32319,
 // followed by emitted flags at 33000..33063.
 // Keep JSON scratch separate from orepair's document and field decoder.
 // Quoting also validates UTF-8. The largest input is a 4096-byte path.
@@ -33,13 +33,13 @@ fn integer(text: bytes) -> u64 needs { native, stdout } {
 }
 
 // Journal rows hold file index, byte in the intermediate file, byte in
-// the original, and exclusive original end. Undo earlier deletions in
+// the original, exclusive original end and checked rule limit. Undo earlier deletions in
 // reverse time order. The checker often finds a later argument first.
-fn entry(i: u64) -> u64 { wrap_add(32000, wrap_mul(i, 4)) }
+fn entry(i: u64) -> u64 { wrap_add(32000, wrap_mul(i, 5)) }
 fn original_start(i: u64) -> u64 needs { native } { cell(wrap_add(entry(i), 2)) }
 fn original_end(i: u64) -> u64 needs { native } { cell(wrap_add(entry(i), 3)) }
 
-fn remember(i: u64) -> unit needs { native, stdout, args } {
+fn remember(i: u64, check: bytes) -> unit needs { native, stdout, args, fs, stdin } {
     if !equal(proposal_status(), "proposed") { reject("invalid_journal") };
     let span = proposed_span(cell(16));
     let start = fold j in range(i) with offset = span.start {
@@ -55,11 +55,12 @@ fn remember(i: u64) -> unit needs { native, stdout, args } {
             reject("overlapping_edits")
         }
     };
-    let value = literal(Span(span.file, start, end));
+    let limit = literal(Span(span.file, start, end), span, cell(16), check);
     set(entry(i), span.file);
     set(wrap_add(entry(i), 1), span.start);
     set(wrap_add(entry(i), 2), start);
-    set(wrap_add(entry(i), 3), end)
+    set(wrap_add(entry(i), 3), end);
+    set(wrap_add(entry(i), 4), limit)
 }
 
 // Emit in file order, highest offset first in each file. Keep the pass
@@ -89,8 +90,8 @@ fn patch() -> unit needs { native, args, stdout } {
         write(start);
         write(",\"endByte\":");
         write(end);
-        write(",\"rule\":\"unquote.");
-        write(if ascii_is_digit(byte_or(value, 0, 0)) { "u64" } else { "bool" });
+        write(",\"rule\":\"");
+        write(rule_name(cell(wrap_add(entry(index), 4))));
         write("\",\"expected\":\"\\\"");
         write(value);
         write("\\\"\",\"replacement\":\"");
@@ -186,20 +187,21 @@ fn remaining(okay: bool) -> unit needs { native, args, stdout } {
     send(cell(23), wrap_sub(end, cell(23)))
 }
 
-// report SNAPSHOT LIMIT COUNT LAST_PROPOSAL CHECK JOURNAL... COPIES... ORIGINALS...
+// report SNAPSHOT LIMIT COUNT LAST_PROPOSAL CHECK [PROPOSAL CHECK]... COPIES... ORIGINALS...
 // The driver buffers this entire response until the final comparison succeeds.
 fn report() -> unit needs { native, args, fs, stdin, stdout } {
     let budget = integer(arg(2));
     let count = integer(arg(3));
-    let first = wrap_add(6, count);
+    let first = wrap_add(6, wrap_mul(count, 2));
     if count > budget || argc() <= first || wrap_sub(argc(), first) % 2 != 0 { reject("usage") };
     set(16, first);
     set(17, count);
     let snapshot = originals(wrap_add(first, wrap_sub(argc(), first) / 2));
     if !equal(snapshot, arg(1)) { reject("stale_snapshot") };
     for i in range(count) {
-        read_document(arg(wrap_add(6, i)));
-        remember(i)
+        let at = wrap_add(6, wrap_mul(i, 2));
+        read_document(arg(at));
+        remember(i, arg(wrap_add(at, 1)))
     };
     read_document(arg(4));
     let status = proposal_status();
