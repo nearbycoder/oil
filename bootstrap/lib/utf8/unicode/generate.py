@@ -368,6 +368,39 @@ export fn utf8_script_extension_matches(c: u64, tag: u64) -> bool {
     (HERE / 'extensions.oil').write_text(source)
 
 
+TECHNICAL = [
+    ('DerivedCoreProperties.txt', 'XID_Start', 'xid_start'),
+    ('DerivedCoreProperties.txt', 'XID_Continue', 'xid_continue'),
+    ('DerivedCoreProperties.txt', 'Default_Ignorable_Code_Point', 'default_ignorable'),
+    ('DerivedCoreProperties.txt', 'Math', 'math'),
+    ('PropList.txt', 'Pattern_Syntax', 'pattern_syntax'),
+    ('PropList.txt', 'Pattern_White_Space', 'pattern_whitespace'),
+    ('PropList.txt', 'Join_Control', 'join_control'),
+    ('emoji/emoji-data.txt', 'Emoji', 'emoji'),
+    ('emoji/emoji-data.txt', 'Extended_Pictographic', 'extended_pictographic'),
+]
+
+
+def technical_properties(root):
+    props = [0] * 0x110000
+    for filename in sorted({entry[0] for entry in TECHNICAL}):
+        selected = {field: 1 << index
+                    for index, (path, field, _) in enumerate(TECHNICAL) if path == filename}
+        for span, fields in properties(root, filename):
+            if fields[0] in selected:
+                for cp in span:
+                    props[cp] |= selected[fields[0]]
+    digest = sha256()
+    for mask in props:
+        digest.update(mask.to_bytes(2, 'little'))
+    (HERE / 'technical.sha256').write_text(digest.hexdigest() + '\n')
+    source = HEADER + packed_table('utf8_technical_mask', props)
+    for bit, (_, field, name) in enumerate(TECHNICAL):
+        source += f'\n// {field}\nexport fn utf8_is_{name}(c: u64) -> bool {{\n'
+        source += f'    (utf8_technical_mask(c) & {1 << bit}) != 0\n}}\n'
+    (HERE / 'technical.oil').write_text(source)
+
+
 def classification(root):
     props = [0] * 0x110000
     for span, (category,) in properties(root, 'extracted/DerivedGeneralCategory.txt'):
@@ -424,6 +457,7 @@ if __name__ == '__main__':
     grapheme_examples(Path(sys.argv[1]))
     simple_folding(Path(sys.argv[1]))
     classification(Path(sys.argv[1]))
+    technical_properties(Path(sys.argv[1]))
     general_categories(Path(sys.argv[1]))
     script_data(Path(sys.argv[1]))
     script_extensions(Path(sys.argv[1]))
