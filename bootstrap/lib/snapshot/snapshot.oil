@@ -7,9 +7,31 @@ fn snapshot_cells(size: u64) -> result {
     if size > 1973790 { err(27) } else { ok(size * 2) }
 }
 
+private fn valid_scratch(scratch: u64, capacity: u64) -> bool {
+    scratch <= 4194304 && capacity <= sat_sub(4194304, scratch)
+}
+
+// Build the source from the same byte range we check. Even the unused
+// tail of the scratch reservation must be safe for the caller to reuse.
+fn snapshot_take_packed(start: u64, size: u64, scratch: u64, capacity: u64) -> result<Snapshot, u64> needs { native } {
+    let source = packed_slice(start, size);
+    if !slice_valid(source) || !valid_scratch(scratch, capacity) {
+        err(22)
+    } else {
+        // Both spans fit the workspace, so the byte endpoints cannot wrap.
+        let first = wrap_mul(scratch, 8);
+        let end = wrap_mul(wrap_add(scratch, capacity), 8);
+        if size != 0 && capacity != 0 && start < end && first < wrap_add(start, size) {
+            err(22)
+        } else {
+            snapshot_take(source, scratch, capacity)
+        }
+    }
+}
+
 // Caller reserves scratch in cells, disjoint from the borrowed source.
 fn snapshot_take(borrow source: slice, scratch: u64, capacity: u64) -> result<Snapshot, u64> needs { native } {
-    if !slice_valid(source) || scratch > 4194304 || capacity > sat_sub(4194304, scratch) {
+    if !slice_valid(source) || !valid_scratch(scratch, capacity) {
         err(22)
     } else {
         let needed = try snapshot_cells(slice_len(source));

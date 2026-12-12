@@ -67,6 +67,89 @@ fn boundaries() -> result needs { native } {
     ok(0)
 }
 
+fn packed_bounds() -> result needs { native } {
+    let huge = 18446744073709551615;
+    let before = bytes_remaining();
+    for i in range(96) { let guard = packed_set(i, 255); };
+
+    // Four scratch cells occupy [32, 64). Reject even one byte at
+    // either edge and overlap confined to extra reserved capacity.
+    reject(take_length(snapshot_take_packed(31, 2, 4, 4)), 22);
+    reject(take_length(snapshot_take_packed(63, 2, 4, 4)), 22);
+    reject(take_length(snapshot_take_packed(32, 2, 4, 4)), 22);
+    reject(take_length(snapshot_take_packed(45, 2, 4, 4)), 22);
+    reject(take_length(snapshot_take_packed(64, 2, 4, 5)), 22);
+    reject(take_length(snapshot_take_packed(31, 2, 4, 0)), 27);
+    reject(take_length(snapshot_take_packed(0, 2, 4, 3)), 27);
+    reject(take_length(snapshot_take_packed(0, 1973791, 4194304, 0)), 27);
+    reject(take_length(snapshot_take_packed(33554431, 2, 4, 4)), 22);
+    reject(take_length(snapshot_take_packed(huge, 2, 4, 4)), 22);
+    reject(take_length(snapshot_take_packed(1, huge, 4, 4)), 22);
+    reject(take_length(snapshot_take_packed(0, 2, 4194301, 4)), 22);
+    reject(take_length(snapshot_take_packed(0, 2, huge, 4)), 22);
+    reject(take_length(snapshot_take_packed(0, 2, 4, huge)), 22);
+    check(packed_count(0, 96, 255) == 96 && bytes_remaining() == before, 7);
+
+    // Touching endpoints and empty ranges share no bytes.
+    let left = try snapshot_take_packed(30, 2, 4, 4);
+    let right = try snapshot_take_packed(64, 2, 4, 4);
+    expect(take_length(snapshot_take_packed(40, 0, 4, 4)), 0);
+    expect(take_length(snapshot_take_packed(33554432, 0, 4194304, 0)), 0);
+    expect(snapshot_get(left, 1), 255);
+    expect(snapshot_get(right, 0), 255);
+    check(packed_get(31) == 255 && packed_get(64) == 255, 8);
+    check(bytes_remaining() == sat_sub(before, 12), 9);
+    ok(0)
+}
+
+// The four-byte field straddles cells 1 and 2. Replace cell 2 with
+// little-endian "12345678" only after preserving the whole field.
+fn replace_header(scratch: u64, capacity: u64) -> result<Snapshot, u64> needs { native } {
+    let saved = try snapshot_take_packed(14, 4, scratch, capacity);
+    let stored = put_cell(2, 4050765991979987505);
+    ok(saved)
+}
+
+fn compare_field(borrow field: slice, saved: Snapshot, live: bytes) -> unit needs { native } {
+    expect(snapshot_len(saved), 4);
+    for i in range(4) {
+        expect(slice_get(field, i), byte_or(live, i, 0));
+        expect(snapshot_get(saved, i), byte_or("OPQR", i, 0))
+    }
+}
+
+fn live_writes() -> result needs { native } {
+    for i in range(48) { let init = packed_set(i, 65 + i); };
+    borrow field = packed_slice(14, 4);
+    let before = bytes_remaining();
+    reject(take_length(replace_header(2, 8)), 22);
+    reject(take_length(replace_header(6, 7)), 27);
+    for i in range(48) { check(packed_get(i) == 65 + i, i); };
+    for i in range(4) { expect(slice_get(field, i), byte_or("OPQR", i, 0)); };
+    check(bytes_remaining() == before, 10);
+
+    let saved = try replace_header(6, 8);
+    check(cell(2) == 4050765991979987505, 11);
+    compare_field(field, saved, "OP12");
+    // Reuse all staging cells. Move the field right and back with
+    // overlapping copies, then cross the left edge by just one byte.
+    for i in range(8) { let clear = put_cell(6 + i, 0); };
+    let right = packed_copy(15, 14, 4);
+    compare_field(field, saved, "OOP1");
+    let left = packed_copy(14, 15, 4);
+    compare_field(field, saved, "OP12");
+    let adjacent = packed_put_word(6, 4050765991979987505);
+    compare_field(field, saved, "OP12");
+    let partial = packed_put_word(7, 4050765991979987505);
+    compare_field(field, saved, "8P12");
+    let changed = packed_set(15, 33);
+    compare_field(field, saved, "8!12");
+    reject(slice_put(packed_slice(14, 4), 4, 0), 34);
+    compare_field(field, saved, "8!12");
+    check(bytes_remaining() == sat_sub(before, 9), 12);
+    ok(0)
+}
+
 fn save_payload(borrow frame: slice) -> result<Snapshot, u64> needs { native } {
     borrow payload = subslice(frame, 1, 257);
     snapshot_take(payload, 4193790, 514)
@@ -114,7 +197,7 @@ fn limits() -> result needs { native } {
     let source = packed_slice(31580642, 1973790);
     expect(slice_put(source, 0, 0), 0);
     expect(slice_put(source, 1973789, 255), 255);
-    let first = try snapshot_take(source, 0, 3947580);
+    let first = try snapshot_take_packed(31580642, 1973790, 0, 3947580);
     expect(slice_put(source, 1973789, 1), 1);
     let second = try snapshot_take(source, 0, 3947580);
     expect(snapshot_len(first), 1973790);
@@ -126,11 +209,18 @@ fn limits() -> result needs { native } {
     let fill = bytes_from_cells(0, sat_sub(bytes_remaining(), 5));
     let guard = put_cell(0, 123);
     reject(take_length(snapshot_take(subslice(source, 0, 2), 0, 4)), 28);
+    reject(take_length(snapshot_take_packed(31580642, 2, 0, 4)), 28);
     check(bytes_remaining() == 4 && cell(0) == 123, 5);
-    expect(take_length(snapshot_take(subslice(source, 0, 1), 0, 2)), 1);
+    expect(take_length(snapshot_take_packed(31580642, 1, 0, 2)), 1);
     expect(take_length(snapshot_take(subslice(source, 0, 0), 0, 0)), 0);
     check(bytes_remaining() == 0, 6);
     reject(take_length(snapshot_take(subslice(source, 0, 0), 0, 0)), 28);
+    reject(take_length(snapshot_take_packed(33554432, 0, 4194304, 0)), 28);
+    let header = cell(2);
+    let sentinel = put_cell(6, 123);
+    reject(take_length(replace_header(0, 8)), 22);
+    reject(take_length(replace_header(6, 8)), 28);
+    check(cell(2) == header && cell(6) == 123 && bytes_remaining() == 0, 13);
     let view = try snapshot_unpack(first, 0, 3947580);
     expect(slice_get(view, 0), 0);
     expect(slice_get(view, 1973789), 255);
@@ -140,6 +230,8 @@ fn limits() -> result needs { native } {
 
 fn main() -> unit needs { native } {
     expect(boundaries(), 0);
+    expect(packed_bounds(), 0);
+    expect(live_writes(), 0);
     expect(all_bytes(), 0);
     expect(limits(), 0)
 }

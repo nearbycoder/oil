@@ -1,11 +1,12 @@
-// Save a two-byte payload, then overwrite the packet and scratch cells.
+// A separately constructed payload view still aliases the receive buffer.
 fn reuse() -> result needs { native, stdout } {
     let frame = packed_slice(0, 3);
-    let size = try slice_put(frame, 0, 2);
+    let body = packed_slice(1, 2);
+    let size = try slice_put(frame, 0, slice_len(body));
     let first = try slice_put(frame, 1, 0);
     let last = try slice_put(frame, 2, 255);
-    borrow payload = subslice(frame, 1, size);
-    let saved = try snapshot_take(payload, 1, 4);
+    borrow payload = body;
+    let saved = try snapshot_take_packed(1, size, 1, 4);
     let changed = try slice_put(frame, 2, 7);
     for i in range(4) { let cleared = put_cell(1 + i, 0); };
 
