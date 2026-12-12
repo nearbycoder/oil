@@ -404,9 +404,7 @@ def private_repairs():
     b.write_bytes(MAIN + b'private("42"))}\n')
     replay(driver("unsupported", a, b, reason="diagnostic"), [a, b])
 
-    # Callback receivers: target before callback repairs when callback is visible;
-    # inaccessible private callback, direct callback call, generic private receiver
-    # and prior callback parameter all fail closed without edits.
+    # A visible callback can come before or after the ordinary repair target.
     a.write_bytes(b'private fn inc(x:u64)->u64{x}\n')
     b.write_bytes(b'private fn take(n:u8,f:fn(u64)->u64)->u64{f(n)}\n'
                   b'private fn inc(x:u64)->u64{x}\n' + MAIN + b'take("42",inc))}\n')
@@ -418,9 +416,29 @@ def private_repairs():
     replay(driver("unsupported", b, reason="diagnostic"), [b])
     b.write_bytes(b'private fn take<T>(x:T,n:u8)->u64{n}\n' + MAIN + b'take(1,"42"))}\n')
     replay(driver("unsupported", b, reason="generic_parameter"), [b])
-    b.write_bytes(b'private fn take(f:fn(u64)->u64,n:u8)->u64{f(n)}\n'
-                  b'private fn inc(x:u64)->u64{x}\n' + MAIN + b'take(inc,"42"))}\n')
-    driver("rejected", a, b, reason="declaration_mismatch")
+    receiver = b'private fn take(f:fn(u64)->u64,n:u8)->u64{f(n)}\n'
+    local = b'private fn inc(x:u64)->u64{wrap_add(x,1)}\n'
+    b.write_bytes(receiver + local + MAIN + b'take(inc,"42"))}\n')
+    after = replay(driver("repaired", a, b), [a, b])
+    assert after[str(b)] == receiver + local + MAIN + b'take(inc,42))}\n'
+
+    # Preserve callback resolution, argument expressions and the declared
+    # width. An earlier callback must not make any of these edits eligible.
+    for header, call, reason in [
+        (receiver, b'take(inc,"42")', "diagnostic"),  # inc is private to a
+        (receiver + local, b'take(inc(1),"42")', "diagnostic"),
+        (receiver + local.replace(b'->u64{', b'->u64 needs{stdout}{'), b'take(inc,"42")', "diagnostic"),
+        (receiver + local + local, b'take(inc,"42")', "diagnostic"),
+        (receiver + local, b'take(inc,"256")', "decimal_out_of_range"),
+        (receiver.replace(b'n:u8', b'n:u8[0..=50]') + local, b'take(inc,"42")', "bounded_parameter"),
+        (receiver + local + b'fn side()->bytes needs{stdout}{print(1);"42"}',
+         b'take(inc,side())', "not_literal"),
+        (receiver.replace(b'take(', b'take<T>(x:T,') + local, b'take(1,inc,"42")', "generic_parameter"),
+    ]:
+        b.write_bytes(header + MAIN + call + b")}\n")
+        refusal = driver("unsupported", a, b, reason=reason)
+        assert not refusal["patch"]
+        replay(refusal, [a, b])
 
 
 def private_guards():
@@ -441,9 +459,10 @@ def private_guards():
 
     # 1. Cross-file private declaration redirection (with comment between private and fn)
     #    must fail closed in BOTH guard step (apply/stop) and guard report (journal/budget).
-    a.write_bytes(b'private // local\nfn take(x:u64,n:u8)->u64{n}\n')
-    b.write_bytes(b'private fn take(x:u64,n:u8[0..=7])->u64{n}\n'
-                  b'fn main()->unit{let r=take(0,"42");}\n')
+    a.write_bytes(b'private // local\nfn take(f:fn(u64,u64)->u64,n:u8)->u64{n}\n')
+    b.write_bytes(b'private fn take(f:fn(u64,u64)->u64,n:u8[0..=7])->u64{n}\n'
+                  b'fn plus(x:u64,y:u64)->u64{wrap_add(x,y)}\n'
+                  b'fn main()->unit{let r=take(plus,"42");}\n')
     digest = run(REPAIR, "snapshot", *paths).strip().decode()
     report = json.loads(run(SEED, "check", "--json", "--detail", *paths, status=2))
     issue = dict(report["diagnostics"][0])
@@ -586,8 +605,10 @@ def private_guards():
     #    before step 0 shrank an earlier file, or a stale edit sha256, or stale final check.
     orig_a, orig_b = Path("orig_ga.oil"), Path("orig_gb.oil")
     copy_a, copy_b = Path("copy_ga.oil"), Path("copy_gb.oil")
-    orig_a.write_bytes(b'private fn take(n:u8)->u64{n}\nfn helper()->u64{take("10")}\n')
-    orig_b.write_bytes(b'private fn take(n:u16)->u64{n}\nfn main()->unit{let r=wrap_add(helper(),take("200"));}\n')
+    orig_a.write_bytes(b'private fn take(f:fn()->u64,n:u8)->u64{wrap_add(f(),n)}\n'
+                       b'private fn base()->u64{1}\nfn helper()->u64{take(base,"10")}\n')
+    orig_b.write_bytes(b'private fn take(f:fn()->u64,n:u16)->u64{wrap_add(f(),n)}\n'
+                       b'private fn base()->u64{2}\nfn main()->unit{let r=wrap_add(helper(),take(base,"200"));}\n')
     originals, copies = [orig_a, orig_b], [copy_a, copy_b]
     initial = run(GUARD, "capture", *copies, *originals).strip().decode()
     journal = []
@@ -678,6 +699,26 @@ def private_guards():
     rejected = run(GUARD, "step", digest, "apply", check, a, data=forged_prop, status=2)
     assert json.loads(rejected)["reason"] == "declaration_mismatch", rejected
     assert not Path("next").exists()
+
+    # Keep the scalar parameter and call at their real coordinates. Even
+    # with fresh hashes, a malformed callback or ambiguous receiver must
+    # fail both the live guard and replay of a pending budget proposal.
+    header = b'private fn take(f:fn(u64)->u64,n:u8)->u64{f(n)}\n'
+    body = header + b'fn inc(x:u64)->u64{x}\nfn main()->unit{let r=take(inc,"42");}\n'
+    a.write_bytes(body)
+    digest = run(REPAIR, "snapshot", a).strip()
+    check.write_bytes(run(SEED, "check", "--json", "--detail", a, status=2))
+    plan = json.loads(run(REPAIR, "propose", digest, a, data=check.read_bytes()))
+    for bad in (body.replace(b'fn(u64)', b'fn(i64)'), body + header):
+        a.write_bytes(bad)
+        digest = run(REPAIR, "snapshot", a).strip().decode()
+        plan["snapshot"] = digest
+        plan["edits"][0]["sha256"] = sha256(bad).hexdigest()
+        proposal.write_text(json.dumps(plan))
+        rejected = run(GUARD, "step", digest, "apply", check, a, data=proposal.read_bytes(), status=2)
+        assert json.loads(rejected)["reason"] == "declaration_mismatch" and not Path("next").exists()
+        rejected = run(GUARD, "report", digest, "0", "0", proposal, check, a, a, status=2)
+        assert json.loads(rejected)["reason"] == "declaration_mismatch"
 
 
 with tempfile.TemporaryDirectory() as tmp:

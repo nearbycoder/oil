@@ -94,10 +94,13 @@ establish intended behavior.
   such as `u8[0..=255]` stay untouched. Only `"true"` and `"false"` qualify
   for `bool`. Missing, excess or ambiguous arguments, direct callback calls,
   inaccessible private receivers or callbacks from other files, and
-  expressions with side effects stay intact. Parameters preceded by callback
-  (`fn(...) -> ...`), signed or `option<...>` parameters outside `orepair`'s
-  prior-parameter scanner fail closed (`rejected`, `declaration_mismatch`)
-  with no edits applied.
+  expressions with side effects stay intact.
+* For `fn apply(f: fn(u64) -> u64, n: u8) -> u64 { f(n) }`, a call
+  `apply(inc, "42")` can become `apply(inc, 42)` when the seed accepts
+  `inc`. The proposer, splice guard and replay each count the entire
+  callback signature as one parameter. An unsupported earlier parameter
+  such as `i64` or `option<u64>` still causes `rejected` with
+  `declaration_mismatch` and an empty patch.
 * Before publishing, the Oil helper rereads the originals, checks freshness,
   revalidates every journaled proposal and saved diagnostic (including
   intermediate file digests, source-set coordinates, parameter ownership and

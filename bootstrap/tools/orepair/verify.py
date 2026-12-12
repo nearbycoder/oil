@@ -158,6 +158,56 @@ fn main()->unit needs{stdout}{print(show(packed_slice(0,1),Pair(2,true),ok(9),6,
     propose(paths, snapshot(paths), report, "rejected", "declaration_mismatch")
 
 
+def callback_parameters(folder):
+    lib, src = folder / "callbacks.oil", folder / "caller.oil"
+    # Callback commas, a trailing comma, misleading comments and a grouped
+    # range must leave the last ordinary parameter at index five.
+    lib.write_bytes(b"""fn dispatch(finish:fn()->unit, label:fn()->bytes, view:fn(slice)->slice,
+            keep:fn(bytes, // ), fake:u64) -> bool
+                    slice,u64,bool,)->bool, size:u8[0..=(2+2)], flag:bool)->bool{
+    finish(); keep(label(),view(packed_slice(0,3)),size,flag)
+}
+""")
+    src.write_bytes(b"""fn done()->unit{}
+fn name()->bytes{"oil"}
+fn pass(s:slice)->slice{s}
+fn valid(text:bytes,s:slice,n:u64,b:bool)->bool{b && len(text)==n && slice_len(s)==n}
+fn main()->unit needs{stdout}{print(if dispatch(done,name,pass,valid,3,"true"){42}else{0})}
+""")
+    repaired([src, lib], "true", "bool", b"42\n")
+
+    # A forwarded callback stays bound to the receiver's parameter.
+    src.write_bytes(b'fn apply(f:fn(u64)->u64,n:u16)->u64{f(n)}\n'
+                    b'fn relay(g:fn(u64)->u64)->u64{apply(g,"300")}\n'
+                    b'fn inc(n:u64)->u64{wrap_add(n,1)}\n'
+                    b'fn main()->unit needs{stdout}{print(relay(inc))}')
+    repaired([src], "300", "u16", b"301\n")
+
+    # The maximum callback arity still consumes just one receiver slot.
+    params = ",".join(f"x{i}:u64" for i in range(16))
+    src.write_text(f"fn last({params})->u64{{x15}}\n"
+                   f"fn call(f:fn({'u64,' * 16})->u64,n:u8)->u64{{f({'0,' * 15}n)}}\n"
+                   'fn main()->unit needs{stdout}{print(call(last,"255"))}')
+    repaired([src], "255", "u8", b"255\n")
+
+    # Keep a genuine diagnostic's coordinates, but substitute invalid
+    # signatures in a fresh snapshot. A balanced pair of parens isn't enough.
+    suffix = b'n:u8)->u64{f(n)} fn inc(x:u64)->u64{x} fn main()->unit{let r=call(inc,"7");}'
+    src.write_bytes(b"fn call(f:fn(u64)->u64,".ljust(112) + suffix)
+    report = check([src])
+    propose([src], snapshot([src]), report)
+    for prior in [
+        "f:fn(u64) - > u64", "f:fn(u64)>u64", "f:fn(u64)->", "f:(u64)->u64",
+        "f:fn(,)->u64", "f:fn(,u64)->u64", "f:fn(u64,,)->u64", "f:fn(u64 bool)->u64",
+        "f:fn((u64))->u64", "f:fn(fn()->u64)->u64", "f:fn(u64)->u64 needs{stdout}",
+        "f:fn(u8)->u64", "f:fn(unit)->u64", "f:fn(u64[0..=1])->u64", "f:fn(T)->u64",
+        "f:fn(u64)->u8", "f:fn()->result", "f:fn()->T", "f:fn(u64)->u64,extra:u8",
+        "borrow f:fn(u64)->slice", "f:fn(" + "u64," * 16 + "u64)->u64",
+    ]:
+        src.write_bytes(f"fn call({prior},".encode().ljust(112) + suffix)
+        propose([src], snapshot([src]), report, "rejected", "declaration_mismatch")
+
+
 def narrow(folder):
     src, lib = folder / "app.oil", folder / "lib.oil"
     paths = [src, lib]
@@ -285,6 +335,7 @@ with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)
     positive(root)
     prior_parameters(root)
+    callback_parameters(root)
     narrow(root)
     unsupported(root)
     guards(root)

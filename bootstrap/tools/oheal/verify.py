@@ -287,13 +287,44 @@ def private_dependencies():
     assert stopped["baseline"] == missing["baseline"] and "before" not in stopped
 
 
-def rejected_call():
-    # A callback before the mismatched argument is outside the proposer's
-    # signature scanner. Retain the exact checker result even without a fix.
+def callback_calls():
     body = (b'private fn inc(x:u64)->u64{wrap_add(x,1)}\n'
             b'private fn call(f:fn(u64)->u64,n:u64)->u64{f(n)}\n'
             b'fn test_call()->bool{call(inc,"0")==1}\nfn main()->unit{}')
     app = single("callback", body)
+    seed = CHAIN / "seeds" / f"oil-{TARGET}"
+    direct = run(seed, "check", "--json", "--detail", *BOTH, "main.oil", cwd=app, code=2)
+    first = heal(app, "diagnose", *BOTH, stage="diagnose")
+    assert first["status"] == "repairable" and first["diagnosis"]["remaining"] == json.loads(direct)
+    issue, = first["diagnosis"]["remaining"]["diagnostics"]
+    assert issue["parameter"] == "n" and issue["argumentIndex"] == 1
+
+    # An earlier unquote shifts both the declaration and the call. At the
+    # budget stop the remaining diagnostic must match the first copy exactly.
+    (app / "main.oil").write_bytes(body.replace(b"wrap_add(x,1)", b'wrap_add(x,"1")'))
+    relock(app)
+    token = diagnose(app, flags=BOTH)
+    partial = reject(app, token, "repair", *BOTH, "--max-edits", "1", code=1)
+    assert partial["reason"] == "edit_limit" and partial["appliedEdits"] == 1
+    assert partial["remaining"] == json.loads(direct) and "after" not in partial
+    expected = {"main.oil": body.replace(b'call(inc,"0")', b"call(inc,0)")}
+    data, _ = replay(app, token, ["main.oil"], expected, 2, BOTH)
+    assert data["after"]["suite"]["passed"] == 1
+
+    # A callback argument itself must be a valid name before any repair.
+    bad = single("quoted callback", body.replace(b'call(inc,', b'call("inc",'))
+    failure = reject(bad, diagnose(bad, "unsupported", BOTH), "diagnose", *BOTH, code=1)
+    assert failure["diagnosis"]["remaining"]["diagnostics"][0]["message"] == "expected callback name"
+    assert failure["appliedEdits"] == 0 and "before" not in failure
+
+
+def rejected_call():
+    # A signed parameter before the callback is still outside the scanner.
+    # Retain the exact checker result even without a fix.
+    body = (b'private fn inc(x:u64)->u64{wrap_add(x,1)}\n'
+            b'private fn call(i:i64,f:fn(u64)->u64,n:u64)->u64{f(n)}\n'
+            b'fn test_call()->bool{call(0,inc,"0")==1}\nfn main()->unit{}')
+    app = single("signed prefix", body)
     failed = heal(app, "diagnose", *BOTH, stage="diagnose", code=2)
     assert failed["reason"] == "declaration_mismatch" and failed["appliedEdits"] == 0
     seed = CHAIN / "seeds" / f"oil-{TARGET}"
@@ -611,8 +642,9 @@ with tempfile.TemporaryDirectory() as directory:
     print(f"Testing the {TARGET} project workflow", flush=True)
     app, token = example()
     private_dependencies()
+    callback_calls()
     rejected_call()
-    print(f"Verified {TARGET} transitive private edits, prior test names and refused calls", flush=True)
+    print(f"Verified {TARGET} transitive private edits, prior test names, callbacks and refused calls", flush=True)
     policies()
     policy_failures()
     missing_enforcement(app)

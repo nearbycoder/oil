@@ -156,9 +156,8 @@ For a budget stop, unsupported repair or a rejected proposal or step,
 gives the helper's reason code, such as `edit_limit` or
 `decimal_out_of_range`. If the helper refuses a call before it can
 produce a diagnosis, look for a fresh detailed check in `remaining`.
-For example, a callback parameter before a mismatched argument can cause
-`declaration_mismatch`. The command still exits 2. No partial edit list
-is published.
+For example, an earlier signed parameter can cause `declaration_mismatch`.
+The command still exits 2. No partial edit list is published.
 
 When either compiler flag is present, top-level `checks.mustUse` and
 `checks.strictBorrows` record the requested policy. The driver omits
@@ -194,7 +193,11 @@ order per file. The diff also updates the lock.
 3. The driver calls the existing [orepair](../orepair/) proposer and
    [ofix guard](../ofix/guard.oil) directly to retain the checked copies.
    Only bare quoted booleans and canonical in-range unsigned decimals
-   qualify. Each step checks the snapshot, file, parameter and literal,
+   qualify. An earlier [callback](../../tests/callbacks/) can remain in
+   place during a repair. For example, given `f: fn(u64) -> u64, n: u64`,
+   `call(inc, "0")` can become `call(inc, 0)`. The callback name and calls
+   through `f` stay untouched.
+   Each step checks the snapshot, file, parameter and literal,
    removes exactly two quotes and rechecks the whole program. The guard
    independently replays the journal against the originals. The new
    locked opack snapshot must have the same manifest digest and match the

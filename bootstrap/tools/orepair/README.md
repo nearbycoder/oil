@@ -70,12 +70,17 @@ and `replacement`. Both texts are JSON strings. Offsets count UTF-8 bytes.
 * The tool checks local and combined offsets, line and byte column,
   token boundaries, callee, argument index, parameter name and declared
   type. Earlier parameters can contain grouped bounds such as
-  `u8[0..=(LIMIT+1)]` and commas in type arguments. The scanner checks
-  their structure without evaluating bounds. It skips functions with
-  type parameters and skips a repair when the **target** has a bracketed
-  range, even `u8[0..=255]`. Without a source declaration it recognizes only the
-  `u64` arguments of `wrap_add`, `wrap_sub`, `wrap_mul`, `sat_add` and
-  `sat_sub`. The scanner checks local syntax only.
+  `u8[0..=(LIMIT+1)]` and commas in type arguments.
+* An earlier [callback](../../tests/callbacks/) such as
+  `fn(u64, bool) -> u64` counts as one parameter. The scanner accepts zero
+  through sixteen `u64`, `bool`, `bytes` or `slice` inputs. The return
+  type can also be `unit`. The seed checks the callback name, type and
+  purity. No rule edits a callback or a call through one.
+* The scanner checks local syntax without evaluating bounds. It skips
+  functions with type parameters and skips a repair when the **target**
+  has a bracketed range, even `u8[0..=255]`. Without a source declaration
+  it recognizes only the `u64` arguments of `wrap_add`, `wrap_sub`,
+  `wrap_mul`, `sat_add` and `sat_sub`.
 * No insertion, argument removal, truthiness conversion, escape decoding
   or expression evaluation. `"yes"`, a missing flag and even a constant
   surplus argument produce no edit.

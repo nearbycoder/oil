@@ -125,13 +125,42 @@ fn range_endpoint() -> unit needs { native, stdout } {
     declaration(cell(12) == 0)
 }
 
+fn plain_scalar(t: u64) -> bool needs { native } {
+    matches(t, "u64") || matches(t, "bool") || matches(t, "bytes") || matches(t, "slice")
+}
+
 fn type_atom(t: u64) -> bool needs { native } {
-    ascii_is_upper(initial(t)) || matches(t, "u64") || matches(t, "bool") ||
-        matches(t, "bytes") || matches(t, "slice")
+    ascii_is_upper(initial(t)) || plain_scalar(t)
 }
 
 fn unsigned_type(t: u64) -> bool needs { native } {
     matches(t, "u8") || matches(t, "u16") || matches(t, "u32") || matches(t, "u64")
+}
+
+// Walk one callback type backwards from its return type to the fn token.
+// The scanner splits -> into two bytes. The seed requires them adjacent.
+fn prior_callback() -> unit needs { native, stdout } {
+    declaration(plain_scalar(cell(11)) || matches(cell(11), "unit"));
+    previous();
+    let end = position(cell(11));
+    consume(62);
+    declaration(wrap_add(position(cell(11)), 1) == end);
+    consume(45);
+    consume(41);
+    if initial(cell(11)) != 40 {
+        // A nonempty list may end in one trailing comma.
+        if initial(cell(11)) == 44 { previous() };
+        set(12, 0);
+        while true {
+            declaration(cell(12) < 16 && plain_scalar(cell(11)));
+            inc(12);
+            previous();
+            if initial(cell(11)) == 40 { break };
+            consume(44)
+        }
+    };
+    consume(40);
+    declaration(matches(cell(11), "fn"))
 }
 
 fn prior_parameter() -> unit needs { native, stdout } {
@@ -161,10 +190,12 @@ fn prior_parameter() -> unit needs { native, stdout } {
         };
         previous();
         declaration(ascii_is_upper(initial(cell(11))) || (matches(cell(11), "result") && cell(12) == 2))
+    } else { if cell(11) > 1 && initial(wrap_sub(cell(11), 1)) == 62 {
+        prior_callback()
     } else {
         let t = cell(11);
         declaration(type_atom(t) || matches(t, "result") || unsigned_type(t))
-    } };
+    } } };
     let ty = cell(11);
     previous();
     consume(58);
