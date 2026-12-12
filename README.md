@@ -97,7 +97,20 @@ A useful first agent task is to add a pure function that caps an incoming value,
 
 ## Evidence and limits
 
-The [interactive benchmark graphs](https://nearbycoder.github.io/oil/#benchmarks) compare all five Oil commands with Blood and native tools across eleven Linux workloads. Switch between wall time, CPU, peak RSS and executable size, or inspect every timed sample. The [general commands](tools/) had lower median wall times than Blood on all 11 workloads in three [31-round runs](bench/optimization.md). GNU du led on allocated disk space in the second run. That comparison remains close. Use **Behind Blood** to isolate gaps in each run or export the visible data as CSV. The tools match stdout and exit status on [305 selected cases](bench/results/conformance.json). The older focused programs were fastest on all 11 timed inputs. They implement a narrower set of operations. [Track remaining performance gaps](bench/README.md#track-performance-during-changes) before accepting a new comparison. The [lab report](bench/README.md) includes the input restrictions, output checks, individual samples and the cost of using external libraries. These figures do not establish full tool parity or a general language speed advantage.
+The [interactive benchmark graphs](https://nearbycoder.github.io/oil/#benchmarks)
+open on five [self-hosted Oil commands](bootstrap/tools/). The Linux x64
+build led Blood on all eleven median wall times in each of three 31-round
+runs. It led the native tools in 32 of 33 comparisons. GNU du was 0.057 ms
+quicker on apparent bytes in run three. **Behind Blood** and **Behind native**
+filter the graphs and CSV. The separate [hosted tools](tools/) use C
+engines and external libraries. See the [lab report](bench/README.md) for
+inputs, sample spread, output checks and hardware.
+
+The self-hosted build matched stdout and status on all 735 selected native
+cases on [x64](bench/results/standalone-x64.json) and
+[emulated ARM64](bench/results/standalone-arm64.json). Coverage is selective.
+The [Levenshtein study](bench/levenshtein/README.md) separates locally
+measured programs from the reported Blood chart.
 
 The reference compiler supports sibling file imports. The Rust frontend checks integer ranges, branches, calls, effects and byte access. A Rust interpreter runs pure functions. Clang compiles generated GNU C for native or freestanding Wasm. The native runtime handles I/O and traversal. The [safety boundary](docs/language.md#safety-boundary) includes that runtime and the toolchain. Bad input, I/O failures, resource exhaustion and logic mistakes remain possible.
 

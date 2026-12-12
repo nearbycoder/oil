@@ -52,7 +52,7 @@ Its status is 1 while regression warnings remain active.
 
 ## Freestanding Oil
 
-[The self-hosted command build](https://github.com/nearbycoder/oil/tree/41df415/bootstrap/tools)
+[The self-hosted command build](https://github.com/nearbycoder/oil/tree/3f00865/bootstrap/tools)
 uses Oil and direct Linux system calls. The [first measurement](results/history/freestanding-first.json)
 is from [5982d60](https://github.com/nearbycoder/oil/tree/5982d60), and
 [the packed-byte measurement](results/history/freestanding-packed.json)
@@ -68,30 +68,45 @@ After the packed search, directory and field scanning changes,
 [41df415](https://github.com/nearbycoder/oil/tree/41df415) led Blood on
 10 of 11 tasks in each of [run 1](results/history/freestanding-tuned1.json),
 [run 2](results/history/freestanding-tuned2.json) and
-[run 3](results/freestanding.json). Each run contains 31 shuffled rounds
-with matching executable hashes. The Oil tools led their native peers
-on 11, 10 and 10 tasks respectively. The following are wall-time medians
-from run 3 in milliseconds.
+[run 3](results/history/freestanding-tuned3.json). Numbered search trailed
+bgrep in every batch.
+
+### Self-hosted tools on Linux x64
+
+[3f00865](https://github.com/nearbycoder/oil/tree/3f00865) combines
+wider byte searches, directory-relative lookups, packed JSON projections
+and a sparse workspace. Oil had lower median wall time than Blood on
+all 11 workloads in [run 1](results/history/freestanding-series1.json),
+[run 2](results/history/freestanding-series2.json) and
+[run 3](results/freestanding.json). The same Oil binaries led the native
+tools on 11, 11 and 10 workloads. Each run had 31 shuffled rounds after two
+warmups. Here are the third run’s wall-time medians in milliseconds.
 
 | Workload | Pure Oil | Blood | Native |
 |---|---:|---:|---:|
-| Count, 1 in 17 | ogrep 2.250 | bgrep 2.870 | rg 3.389 |
-| Count, 1 in 2 | ogrep 3.343 | bgrep 5.148 | rg 6.663 |
-| Numbered lines | ogrep 4.379 | bgrep 3.610 | rg 6.720 |
-| List regular files | ofd 1.442 | bfd 1.740 | fd 5.925 |
-| List .rs files | ofd 1.364 | bfd 1.629 | fd 5.781 |
-| Allocated KiB | odu 12.529 | bdu 13.332 | du 12.207 |
-| Apparent bytes | odu 10.466 | bdu 10.682 | du 10.823 |
-| JSON paths | ojq 13.061 | bjq 13.336 | jq 160.964 |
-| JSON names | ojq 13.527 | bjq 13.543 | jq 168.751 |
-| Sum TSV column 1 | oawk 2.307 | bawk 3.328 | gawk 17.693 |
-| Sum CSV column 3 | oawk 13.195 | bawk 18.496 | gawk 82.424 |
+| Count, 1 in 17 | ogrep 2.008 | bgrep 2.968 | rg 3.441 |
+| Count, 1 in 2 | ogrep 2.845 | bgrep 5.131 | rg 6.610 |
+| Numbered lines | ogrep 2.930 | bgrep 3.473 | rg 6.583 |
+| List regular files | ofd 1.347 | bfd 1.720 | fd 5.818 |
+| List .rs files | ofd 1.215 | bfd 1.517 | fd 5.511 |
+| Allocated KiB | odu 7.436 | bdu 8.182 | du 7.465 |
+| Apparent bytes | odu 9.171 | bdu 9.601 | du 9.114 |
+| JSON paths | ojq 10.133 | bjq 14.476 | jq 171.101 |
+| JSON names | ojq 9.710 | bjq 13.500 | jq 168.301 |
+| Sum TSV column 1 | oawk 1.852 | bawk 3.245 | gawk 17.704 |
+| Sum CSV column 3 | oawk 10.978 | bawk 18.129 | gawk 81.595 |
 
-Numbered search trailed bgrep by 0.37, 0.02 and 0.77 ms. GNU du was
-faster for apparent bytes in run 2 and allocated space in run 3.
-The JSON names gap against bjq was just 0.016 ms in run 3. Close
-medians are sensitive to other work on the machine. All samples are
-available in the [interactive charts](https://nearbycoder.github.io/oil/#benchmarks).
+The closest results were on disk usage. In the third run GNU du was
+0.057 ms ahead on apparent bytes. Over the three runs odu finished sooner
+in 67 of the 93 paired rounds for that workload. Small median gaps are
+sensitive to filesystem activity. All samples are available in the
+[interactive charts](https://nearbycoder.github.io/oil/#benchmarks).
+
+An earlier batch stopped when the filesystem reported 65,028 KiB during
+fixture creation and 65,024 KiB at validation. We reproduced that change
+with independent metadata walks. GNU du, odu and bdu all returned the latter
+value. We restarted the series after making the generator require consecutive
+matching block counts before timing and a fresh check afterward.
 
 The [x64](results/standalone-x64.json) and
 [emulated ARM64](results/standalone-arm64.json) builds each matched all 735
@@ -192,6 +207,19 @@ python3 bench/chart.py out/tools.json > out/comparison.html
 
 Omit `--fetch-blood` to compare only with local incumbents and avoid downloads. The harness leaves system tools and aliases unchanged.
 ## Track performance during changes
+
+Run `python3 bench/series.py` for the latest three self-hosted reports.
+Use `--json` for the paired counts, 95% intervals and unrounded median
+savings per run. Add `--require-wins` to fail on any tie or slower median
+against either peer. The command checks environment, inputs, outputs,
+commands, executable hashes and recorded medians before comparing. It
+rejects duplicate reports. A historical loss remains visible when a new
+build improves the same task.
+
+```sh
+python3 bench/series.py --json
+python3 bench/series.py --require-wins bench/results/previous-run1.json bench/results/previous-run2.json bench/results/commands.json
+```
 
 Keep the last accepted general run intact while testing a change.
 The [original CLI samples](results/previous-commands.json) include the hashes

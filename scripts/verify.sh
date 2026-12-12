@@ -24,6 +24,8 @@ for suite in tools/*/test_*.py; do
 done
 python3 -m unittest discover -s tests -p 'test_*.py'
 python3 bench/gaps.py --details --baseline bench/results/commands.json >/dev/null
+python3 bench/series.py
+python3 bench/series.py bench/results/previous-run1.json bench/results/previous-run2.json bench/results/commands.json
 python3 bench/conformance.py --baseline bench/results/conformance.json
 examples/pipelines/run.sh --check
 examples/pipelines/run.sh --oil --check
