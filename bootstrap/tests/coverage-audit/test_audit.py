@@ -118,17 +118,21 @@ class AuditTests(unittest.TestCase):
         self.assertIn("unguarded", self.check(True))
 
     def test_live_loan_mutations_must_fail_integrated_verification(self):
-        suite = "bootstrap/tests/ownership-probes/verify"
-        self.write(suite + ".py")
+        calls = "bootstrap/tests/example/verify.sh"
         child = 'exec python3 -IB "$(dirname "$0")/verify.py"'
-        self.write(suite + ".sh", child + ' "$@"')
-        calls = f"bootstrap/tests/example/verify.sh\n{suite}.sh"
-        self.driver(calls)
-        self.assertIn(f"GAP  {suite}.sh --exact", self.check(True))
-        self.driver(calls + " --exact")
-        self.check()
-        self.write(suite + ".sh", child)
-        self.assertIn(f"GAP  {suite}.py --exact", self.check(True))
+        for name in ("ownership-probes", "helper-chains", "capture-edge"):
+            suite = f"bootstrap/tests/{name}/verify"
+            self.write(suite + ".py")
+            self.write(suite + ".sh", child + ' "$@"')
+            calls += f"\n{suite}.sh"
+            self.driver(calls)
+            self.assertIn(f"GAP  {suite}.sh --exact", self.check(True))
+            calls += " --exact"
+            self.driver(calls)
+            self.check()
+            self.write(suite + ".sh", child)
+            self.assertIn(f"GAP  {suite}.py --exact", self.check(True))
+            self.write(suite + ".sh", child + ' "$@"')
 
     def test_expected_flags_must_reach_the_check(self):
         self.write("bootstrap/agent/generate.py")

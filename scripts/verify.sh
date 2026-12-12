@@ -70,6 +70,10 @@ bootstrap/tests/borrow-conflicts/verify.sh
 bootstrap/tests/ownership-probes/verify.sh --exact
 bootstrap/tests/capture-loans/verify.sh
 bootstrap/tests/capture-relay/verify.sh
+bootstrap/tests/capture-helpers/verify.sh
+bootstrap/tests/capture-output/verify.sh
+bootstrap/tests/capture-values/verify.sh
+bootstrap/tests/capture-flow/verify.sh
 bootstrap/tests/capture-edge/verify.sh --exact
 bootstrap/tests/deferred-loans/verify.sh
 bootstrap/tests/record-positions/verify.sh
