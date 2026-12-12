@@ -1,0 +1,34 @@
+{
+  "samples_sha256": "f82dcf03fa3028cf837fcef6ff57d4b97a90081702a23d8523e73ea0d8eda5c8",
+  "before": "3f0246f0223bcce8ee809bfb0126473e4d7097ea",
+  "after": "b473d44479463ec13d745a41757ee94675079e04",
+  "compiler": "3f0246f0223bcce8ee809bfb0126473e4d7097ea",
+  "compiler_files": {
+    "SHA256SUMS": "9b9f9d9bc291f6bbcd24a2cab4c78d17195641b746f3a2c6db9ccdba6a7fe72b",
+    "seeds/oil-linux-x64": "814b96e67eb6f6601e79061f8426164fc8793c9a32a5ecd169ccec7f609e77e9",
+    "seeds/oil-linux-arm64": "ee04cee48e3066bbd653fd370a8fe6f6975d0a454ec2f7ba0e152728c05e1002"
+  },
+  "arm64": {
+    "bytes": 309052,
+    "sha256": "22e7dfc20f049b8f0e37bffe9426ea934f847fdcc989abd3023f986626dbef2a"
+  },
+  "verify_sha256": "93f4439bd49c0e1bd400dba50625d322ada30e8cde30e470a97ff4087d383d20",
+  "prior_study": {
+    "run.py": "da61531d370c478ec1801badcdceb14dbdd4cd43c312943f08c8261714c75387",
+    "samples.json": "02c532aa956d0b497dcb08ab42dd08945ae4358acc91439673b31cf2183905ae"
+  },
+  "binary_stdout": {
+    "4102": {
+      "oil": "fn \nbinary file matches (found \"\\0\" byte around offset 4102)\n",
+      "rg": "binary file matches (found \"\\0\" byte around offset 4102)\n"
+    },
+    "65544": {
+      "oil": "binary file matches (found \"\\0\" byte around offset 65544)\n",
+      "rg": "fn \nfn \n"
+    },
+    "262152": {
+      "oil": "binary file matches (found \"\\0\" byte around offset 262152)\n",
+      "rg": "fn \nfn \n"
+    }
+  }
+}
