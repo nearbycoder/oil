@@ -1,0 +1,42 @@
+fn test_slots() -> unit needs { native } {
+    let huge = 18446744073709551615;
+    let a = must_value(arena_new(200, 21, 3));
+    let b = must_value(arena_new(221, 21, 3));
+    expect(arena_remaining(a), 24);
+    reject(arena_alloc(a, 0), 1);
+    reject(arena_alloc(a, huge), 3);
+    reject(arena_alloc(huge, 2), 2);
+    let x = must_value(arena_alloc(a, 5));
+    let y = must_value(arena_alloc(a, 12));
+    let z = must_value(arena_alloc(b, 5));
+    expect(buf_len(a, x), 0);
+    expect(buf_capacity(a, y), 12);
+    expect(buf_capacity(b, z), 5);
+    reject(buf_len(a, a), 4);
+    reject(buf_len(a, z), 4);
+    reject(buf_capacity(b, y), 4);
+    reject(buf_len(a, huge), 4);
+    reject(buf_len(huge, x), 2);
+    reject(buf_len(a, x ^ 68719476736), 4);
+    reject(buf_len(a, x ^ 4194304), 4);
+    reject(arena_alloc(a, 8), 3);
+    expect(arena_remaining(a), 7);
+    expect(arena_slots_left(a), 1);
+    let last = must_value(arena_alloc(a, 7));
+    expect(buf_capacity(a, last), 7);
+    expect(arena_remaining(a), 0);
+    expect(arena_slots_left(a), 0);
+    reject(arena_alloc(a, 1), 3);
+    let spare = must_value(arena_alloc(b, 1));
+    let final = must_value(arena_alloc(b, 1));
+    reject(arena_alloc(b, 1), 3);
+    expect(arena_remaining(b), 17);
+    expect(arena_close(a), 0);
+    let fresh = must_value(arena_new(200, 21, 3));
+    let current = must_value(arena_alloc(fresh, 5));
+    reject(buf_len(a, current), 2);
+    reject(buf_len(fresh, x), 4);
+    expect(buf_capacity(fresh, current), 5);
+    expect(arena_close(fresh), 0);
+    expect(arena_close(b), 0)
+}

@@ -43,12 +43,42 @@ fn _arena_capacity(a: u64) -> u64 needs { native } {
 
 // Fields are owner id, total cells, slot limit, live descriptors, reserved
 // bytes and last generation. Check the six-cell span before any field read.
-fn _arena_valid(a: u64) -> bool needs { native } {
+fn _arena_header(a: u64) -> bool needs { native } {
     _arena_gen(a) > 0 && _arena_gen(a) <= 134217727 && _arena_slot(a) == 0 &&
     _arena_base(a) <= 4194298 && _arena_read(a, 0) == a &&
     _arena_fits(_arena_base(a), _arena_read(a, 1), _arena_read(a, 2)) &&
     _arena_read(a, 3) <= _arena_read(a, 2) && _arena_read(a, 4) <= _arena_capacity(a) &&
     _arena_read(a, 5) >= _arena_gen(a) && _arena_read(a, 5) <= 134217727
+}
+
+// Each descriptor holds the full handle, a relative byte start, reserved
+// capacity and initialized length. The first slot is one, at cell six.
+fn _arena_desc(slot: u64) -> u64 { wrap_add(2, wrap_mul(slot, 4)) }
+
+fn _arena_record(a: u64, slot: u64) -> bool needs { native } {
+    let pos = _arena_desc(slot);
+    let h = _arena_read(a, pos);
+    let start = _arena_read(a, wrap_add(pos, 1));
+    let cap = _arena_read(a, wrap_add(pos, 2));
+    let before = if slot == 1 { 0 } else {
+        sat_add(_arena_read(a, wrap_sub(pos, 3)), _arena_read(a, wrap_sub(pos, 2)))
+    };
+    let after = if slot == _arena_read(a, 3) { _arena_read(a, 4) } else {
+        _arena_read(a, wrap_add(pos, 5))
+    };
+    _arena_base(h) == _arena_base(a) && _arena_slot(h) == slot &&
+    _arena_gen(h) > _arena_gen(a) && _arena_gen(h) <= _arena_read(a, 5) &&
+    start == before && after <= _arena_read(a, 4) && sat_add(start, cap) == after &&
+    _arena_read(a, wrap_add(pos, 3)) <= cap
+}
+
+fn _arena_valid(a: u64) -> bool needs { native } {
+    if !_arena_header(a) { false } else {
+        let live = _arena_read(a, 3);
+        if live == 0 { _arena_read(a, 4) == 0 } else {
+            _arena_record(a, live)
+        }
+    }
 }
 
 // A first use needs a zero control cell. On close its high bit becomes a
@@ -96,5 +126,83 @@ fn arena_remaining(a: u64) -> result needs { native } {
 fn arena_slots_left(a: u64) -> result needs { native } {
     if !_arena_valid(a) { err(2) } else {
         ok(wrap_sub(_arena_read(a, 2), _arena_read(a, 3)) & 16383)
+    }
+}
+
+// Capacity zero is reserved for a rewind marker. Every claim appends at
+// the previous exclusive end, never in another allocation's spare bytes.
+fn _arena_claim(a: u64, capacity: u64) -> result needs { native } {
+    if !_arena_valid(a) {
+        err(2)
+    } else {
+        let used = _arena_read(a, 4);
+        let slot = wrap_add(_arena_read(a, 3), 1);
+        let generation = wrap_add(_arena_read(a, 5), 1);
+        if generation > 134217727 {
+            err(7)
+        } else {
+            if slot > _arena_read(a, 2) || capacity > wrap_sub(_arena_capacity(a), used) {
+                err(3)
+            } else {
+                let pos = _arena_desc(slot);
+                let h = _arena_id(_arena_base(a), slot, generation);
+                _arena_write(a, pos, h);
+                _arena_write(a, wrap_add(pos, 1), used);
+                _arena_write(a, wrap_add(pos, 2), capacity);
+                _arena_write(a, wrap_add(pos, 3), 0);
+                _arena_write(a, 3, slot);
+                _arena_write(a, 4, wrap_add(used, capacity));
+                _arena_write(a, 5, generation);
+                ok(h & 9223372036854775807)
+            }
+        }
+    }
+}
+
+fn arena_alloc(a: u64, capacity: u64) -> result needs { native } {
+    if capacity == 0 { err(1) } else { _arena_claim(a, capacity) }
+}
+
+// A descriptor can only be used through its current owning arena. Check
+// the slot number and the entire cookie before accessing any payload.
+fn _arena_lookup(a: u64, h: u64, marker: bool) -> result needs { native } {
+    if !_arena_valid(a) {
+        err(2)
+    } else {
+        let slot = _arena_slot(h);
+        let pos = _arena_desc(slot);
+        if slot == 0 || slot > _arena_read(a, 3) || _arena_read(a, pos) != h ||
+           !_arena_record(a, slot) {
+            err(4)
+        } else {
+            let capacity = _arena_read(a, wrap_add(pos, 2));
+            if (marker && capacity != 0) || (!marker && capacity == 0) {
+                err(4)
+            } else {
+                ok(pos & 131071)
+            }
+        }
+    }
+}
+
+fn _buf_len(a: u64, pos: u64) -> u64 needs { native } {
+    _arena_read(a, wrap_add(pos, 3))
+}
+
+fn _buf_cap(a: u64, pos: u64) -> u64 needs { native } {
+    _arena_read(a, wrap_add(pos, 2))
+}
+
+fn buf_len(a: u64, h: u64) -> result needs { native } {
+    match _arena_lookup(a, h, false) {
+        ok(pos) { ok(_buf_len(a, pos) & 33554431) }
+        err(e) { err(e) }
+    }
+}
+
+fn buf_capacity(a: u64, h: u64) -> result needs { native } {
+    match _arena_lookup(a, h, false) {
+        ok(pos) { ok(_buf_cap(a, pos) & 33554431) }
+        err(e) { err(e) }
     }
 }
