@@ -182,16 +182,6 @@ fn diagnostic_checkpoint(off: u64) -> u64 {
     add(2000000, mul(off / 256, 4))
 }
 
-fn index_locations() -> unit needs { native } {
-    diagnostic_origin();
-    for i in range(add(cell(3), 255) / 256) {
-        let off = mul(i, 256);
-        if i != 0 { diagnostic_scan(sub(off, 256), off) };
-        let row = diagnostic_checkpoint(off);
-        for k in range(4) { put(row, k, getn(40, k)) }
-    }
-}
-
 // File IDs start at the first input argument. Imported paths consist of
 // that argument's directory and a span in the original packed source.
 // No token index is needed after declarations have been reordered.
@@ -5381,19 +5371,11 @@ fn index_functions(first: u64, limit: u64) -> unit needs { native, args, stdout 
 // One bit per opening parenthesis fits the entire token budget (16384 words)
 // in the idle template decoder scratch area to distinguish a chained handler
 // from a local of the same name in the final argument of an ordinary call.
-fn chain_parenthesis(t: u64, ch: u64) -> unit needs { native } {
-    // A closing parenthesis reaches here only with a nonempty stack.
-    if ch == 40 {
-        let head = wrap_sub(t, 1);
-        let c = packed_get(cell(wrap_add(550000, head)) / 67108864);
-        let chain = (c == 97 && is_at(head, "and_then")) || (c == 114 && is_at(head, "recover"));
-        // Outside a chain every stack bit would be zero. Only track
-        // nesting from the first and_then or recover until it closes.
-        if chain || cell(93) != 0 {
-            let slot = add(1930000, cell(93) / 64);
-            set(slot, add(mul(cell(slot), 2), if chain { 1 } else { 0 }));
-            inc(93)
-        }
+fn chain_parenthesis(opening: bool, chain: bool) -> unit needs { native } {
+    if opening {
+        let slot = add(1930000, cell(93) / 64);
+        set(slot, add(mul(cell(slot), 2), if chain { 1 } else { 0 }));
+        inc(93)
     } else {
         dec(93);
         let slot = add(1930000, cell(93) / 64);
@@ -5490,8 +5472,9 @@ fn index_callbacks(prefix: u64) -> unit needs { native, args, stdout } {
 }
 
 fn call_dependency(t: u64, first: u64, ch: u64) -> u64 needs { native } {
-    let before = token_byte(sub(t, 1), 0);
-    let next = token_byte(add(t, 1), 0);
+    let row = wrap_add(550000, t);
+    let before = packed_get(cell(wrap_sub(row, 1)) / 67108864);
+    let next = packed_get(cell(wrap_add(row, 1)) / 67108864);
     let reference = cell(126) != 0 && (before == 40 || before == 44) &&
         (getn(1970000, t / 64) & callback_bit(t)) != 0;
     if (next == 40 && direct_call(t, ch)) || reference || (before == 40 && is_at(wrap_sub(t, 2), "defer")) ||
@@ -5500,6 +5483,17 @@ fn call_dependency(t: u64, first: u64, ch: u64) -> u64 needs { native } {
         let d = graph_lookup(t, name_bucket(t), first);
         if d != 0 && cell(126) != 0 && shadows_function(cell(90), t) { 0 } else { d }
     } else { 0 }
+}
+
+// Only called from cycle_detail, after a back edge with --json --detail.
+fn index_locations() -> unit needs { native } {
+    diagnostic_origin();
+    for i in range(add(cell(3), 255) / 256) {
+        let off = mul(i, 256);
+        if i != 0 { diagnostic_scan(sub(off, 256), off) };
+        let row = diagnostic_checkpoint(off);
+        for k in range(4) { put(row, k, getn(40, k)) }
+    }
 }
 
 // Resolve the spelling of a handler only on the terminal path. A nested
@@ -5532,10 +5526,7 @@ fn cycle_span(t: u64) -> unit needs { native, args, stdout } {
     write(add(sub(off, cell(41)), size(t)))
 }
 
-// Every active cursor is one past the edge that suspended its caller,
-// including the closing edge. There is no lookup by name or second DFS.
-fn cycle_edge(d: u64, next: u64) -> unit needs { native, args, stdout } {
-    let t = sub(getn(d, 3), 1);
+fn cycle_edge(d: u64, next: u64, t: u64) -> unit needs { native, args, stdout } {
     cycle_span(t);
     write(",\"caller\":\"");
     write_identifier(cell(d));
@@ -5548,11 +5539,13 @@ fn cycle_edge(d: u64, next: u64) -> unit needs { native, args, stdout } {
     write("}")
 }
 
-fn cycle_detail(first: u64) -> unit needs { native, args, stdout } {
+// A suspended cursor points one past its call site. The active body
+// still has its cursor in the scan loop, so take the closing token directly.
+fn cycle_detail(first: u64, closing: u64) -> unit needs { native, args, stdout } {
     let last = cell(90);
     index_locations();
     diagnostic_header("call.cycle", "recursive call cycle");
-    cycle_edge(last, first);
+    cycle_edge(last, first, closing);
     // Reuse the order vector for the active suffix only. Stop at the
     // repeated ancestor, omitting callers that merely lead into the cycle.
     set(94, 0);
@@ -5565,18 +5558,19 @@ fn cycle_detail(first: u64) -> unit needs { native, args, stdout } {
     for i in range(cell(94)) {
         let next = getn(4160000, sub(cell(94), add(i, 1)));
         write("{");
-        cycle_edge(cell(90), next);
+        cycle_edge(cell(90), next, sub(getn(cell(90), 3), 1));
         write("},");
         set(90, next)
     };
     write("{");
-    cycle_edge(last, first);
+    cycle_edge(last, first, closing);
     write("}]");
     diagnostic_end()
 }
 
-// Each step advances the cursor of a body or finishes it. Mark a body
-// before entering so each token is visited at most once, even on cycles.
+// Scan locally until this body finishes or a new callee suspends it.
+// Save the next token only on descent. Mark before entering so every
+// body is scanned at most once, even for shared callees and cycles.
 fn visit_functions(prefix: u64, n: u64, roots_only: bool) -> unit needs { native, args, stdout } {
     let initial = fnbase(prefix);
     for i in range(n) {
@@ -5588,10 +5582,10 @@ fn visit_functions(prefix: u64, n: u64, roots_only: bool) -> unit needs { native
         };
         while cell(90) != 0 {
             let d = cell(90);
-            let t = cell(wrap_add(d, 3));
+            let start = cell(wrap_add(d, 3));
             let bounds = cell(wrap_add(d, 1));
-            if t < bounds / 2097152 {
-                let advanced = put_cell(wrap_add(d, 3), wrap_add(t, 1));
+            for j in range(wrap_sub(bounds / 2097152, start)) {
+                let t = wrap_add(start, j);
                 let entry = cell(wrap_add(550000, t));
                 let ch = packed_get(entry / 67108864);
                 // Only kind 1 with a pending initial can name an edge.
@@ -5601,20 +5595,30 @@ fn visit_functions(prefix: u64, n: u64, roots_only: bool) -> unit needs { native
                     if next != 0 {
                         if roots_only && next > d { set(1719603, 1) };
                         let mark = cell(wrap_add(next, 5));
-                        if mark == 1 {
-                            if cell(111) != 0 { cycle_detail(next) };
-                            stop("recursive call cycle", wrap_sub(pos(t), 10000))
-                        };
                         if mark == 0 {
+                            let advanced = put_cell(wrap_add(d, 3), wrap_add(t, 1));
                             let parent = put_cell(wrap_add(next, 4), d);
                             let marked = put_cell(wrap_add(next, 5), 1);
                             let entered = put_cell(90, next);
+                            break
+                        };
+                        if mark == 1 {
+                            if cell(111) != 0 { cycle_detail(next, t) };
+                            stop("recursive call cycle", wrap_sub(pos(t), 10000))
                         }
                     }
+                } else { if ch == 40 {
+                    // Outside and_then and recover every stack bit is zero.
+                    // Only track nesting from the first chain until it closes.
+                    let head = wrap_sub(t, 1);
+                    let c = packed_get(cell(wrap_add(550000, head)) / 67108864);
+                    let chain = (c == 97 && is_at(head, "and_then")) || (c == 114 && is_at(head, "recover"));
+                    if chain || cell(93) != 0 { chain_parenthesis(true, chain) }
                 } else {
-                    if ch == 40 || (ch == 41 && cell(93) != 0) { chain_parenthesis(t, ch) }
-                }
-            } else {
+                    if ch == 41 && cell(93) != 0 { chain_parenthesis(false, false) }
+                } }
+            };
+            if cell(90) == d {
                 let visited = put_cell(wrap_add(d, 5), 2);
                 let ordered = put_cell(wrap_add(4160000, cell(94)), bounds);
                 let count = put_cell(94, wrap_add(cell(94), 1));
