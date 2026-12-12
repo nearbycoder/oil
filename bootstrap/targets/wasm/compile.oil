@@ -1002,7 +1002,7 @@ fn loop_transfer() -> unit needs { native } {
         must(p != 20, "loop control outside loop");
         must(p < 13 || p > 15 || get(f, 10) == 0, "loop control cannot cross fold");
         // Nonlogical binary operators, earlier arguments, overrides or
-        // array elements (including unchanged words of an update) and
+        // array elements (including a read's receiver or an update's unchanged words) and
         // both service positions of run.
         must(!((p == 3 && get(f, 2) >= 3) ||
             ((p == 6 || p == 19 || p == 30 || p == 32) && get(f, 3) != 0) ||
@@ -1326,13 +1326,14 @@ fn send_decimal(n: u64, divisor: u64) -> unit needs { native } {
 }
 
 // Append private helpers after the user functions, in order of first use.
-// A scalar type identifies a writer, an array type a suffix to reorder.
-fn helper(t: u64) -> u64 needs { native } {
+// An array type identifies a suffix to reorder, or with ARRAY_GET_FLAG
+// a whole array to index. A scalar type identifies a writer.
+fn helper(key: u64) -> u64 needs { native } {
     let count = cell(25);
     let index = fold i in range(count) with found = count {
-        if get(53, i) == t { i } else { found }
+        if get(53, i) == key { i } else { found }
     };
-    if index == count { put(53, index, t); inc(25) };
+    if index == count { put(53, index, key); inc(25) };
     function_index(add(cell(24), index))
 }
 
@@ -1347,19 +1348,36 @@ fn send_signed(n: u64) -> unit needs { native } {
     emit(16); unsigned(helper(126))
 }
 
-fn append_helper(t: u64) -> unit needs { native } {
+// Return (index >= length, payload). Start with the original index as
+// the error payload and replace it only for an exact i64 match.
+fn select_element(n: u64, index: u64) -> unit needs { native } {
+    emit(32); unsigned(index); constant(n); emit(90);
+    emit(32); unsigned(index);
+    for i in range(n) {
+        emit(32); unsigned(i);
+        emit(32); unsigned(index); constant(i); emit(82);
+        emit(27)
+    }
+}
+
+fn append_helper(key: u64) -> unit needs { native } {
     reset_locals();
     let d = current_fn();
+    let t = key & 127;
     put(d, 5, cell(7));
     if is_array(t) {
-        // (old, tail..., replacement) -> (replacement, tail...). Leave
-        // the prefix on the caller's stack, even with all 64 slots live.
-        put(d, 2, t);
+        // Both operations take an array and a u64. Even with all 64
+        // caller slots live, the operands fit on the Wasm stack.
+        let read = (key & ARRAY_GET_FLAG) != 0;
+        put(d, 2, if read { 5 } else { t });
         put(d, 3, 2);
         for i in range(width(t)) { let slot = reserve(if i == 0 { t } else { 126 }); };
-        let replacement = reserve(126);
-        emit(32); unsigned(replacement);
-        for i in range(sub(width(t), 1)) { emit(32); unsigned(add(i, 1)) }
+        let last = reserve(126);
+        if read { select_element(width(t), last) } else {
+            // (old, tail..., replacement) -> (replacement, tail...).
+            emit(32); unsigned(last);
+            for i in range(sub(width(t), 1)) { emit(32); unsigned(add(i, 1)) }
+        }
     } else {
         put(d, 2, 64);
         put(d, 3, 1);
@@ -2111,56 +2129,70 @@ fn project_element(b: u64) -> unit needs { native } {
     unknown(126)
 }
 
-// Phase 31 evaluates a computed receiver once. A bare immutable binding
-// can load the unchanged slots directly on either side of the replacement.
-fn array_replacement(b: u64) -> unit needs { native } {
+// Phase 31 evaluates the receiver once. During phase 32, slot 3 counts
+// the elements kept across the dynamic index or replacement expression.
+fn array_argument(b: u64) -> unit needs { native } {
     require(is_array(cell(8)), "expected an array", field(2));
     must(eat(","), "expected array index argument");
-    let i = array_index(true);
     let n = width(cell(8));
-    if b != 0 {
-        load_slots(b, 0, i)
+    if field(6) != 0 {
+        save(3, n)
     } else {
-        if i == sub(n, 1) { emit(26) }
+        let i = array_index(true);
+        if b != 0 {
+            load_slots(b, 0, i)
+        } else {
+            if i == sub(n, 1) { emit(26) }
+        };
+        save(3, sub(n, 1));
+        save(4, b);
+        save(5, i)
     };
     must(!at_word(")") && !at_word(",") && kind(cursor()) != 0, "expected expression");
     save(2, pos(cursor()));
-    save(3, sub(n, 1));
-    save(4, b);
-    save(5, i);
     phase(32);
     expression(1, 126)
 }
 
-fn begin_array_update() -> unit needs { native } {
+fn begin_array_operation(read: bool) -> unit needs { native } {
     must(!at_word(")"), "expected an array argument");
     must(!at_word(",") && kind(cursor()) != 0, "expected expression");
     save(2, pos(cursor()));
-    let b = if kind(cursor()) == 1 && is_at(add(cursor(), 1), ",") { lookup(cursor()) } else { 0 };
+    save(6, if read { 1 } else { 0 });
+    // An update of a bare binding can load just the unchanged words.
+    let b = if !read && kind(cursor()) == 1 && is_at(add(cursor(), 1), ",") { lookup(cursor()) } else { 0 };
     if b != 0 && is_array(get(b, 1)) {
         inc(2);
         unknown(get(b, 1));
-        array_replacement(b)
+        array_argument(b)
     } else {
         phase(31);
         expression(1, 0)
     }
 }
 
-fn finish_array_update() -> unit needs { native } {
-    require(cell(8) == 126, "array replacement type mismatch", field(2));
+fn finish_array_operation() -> unit needs { native } {
+    let read = field(6) != 0;
+    require(cell(8) == 126, if read { "array index must be u64" } else {
+        "array replacement type mismatch"
+    }, field(2));
     let comma = eat(",");
     must(eat(")"), "expected ) after array operation");
-    let n = add(field(3), 1);
-    let b = field(4);
-    let i = field(5);
-    if b != 0 {
-        load_slots(b, add(i, 1), n)
+    if read {
+        emit(16); unsigned(helper(ARRAY_GET_FLAG | add(ARRAY_BASE, field(3))));
+        unknown(5)
     } else {
-        let suffix = sub(n, i);
-        if suffix > 1 { emit(16); unsigned(helper(add(ARRAY_BASE, suffix))) }
+        let n = add(field(3), 1);
+        let b = field(4);
+        let i = field(5);
+        if b != 0 {
+            load_slots(b, add(i, 1), n)
+        } else {
+            let suffix = sub(n, i);
+            if suffix > 1 { emit(16); unsigned(helper(add(ARRAY_BASE, suffix))) }
+        };
+        unknown(add(ARRAY_BASE, n))
     };
-    unknown(add(ARRAY_BASE, n));
     phase(2)
 }
 
@@ -2273,8 +2305,8 @@ fn atom() -> unit needs { native } {
                     if is_at(name, "defer") { save(3, handler(126)); need(",") };
                     phase(21);
                     expression(1, 0)
-                } else { if cell(token_link(name)) == 0 && is_at(name, "array_with") {
-                    begin_array_update()
+                } else { if cell(token_link(name)) == 0 && (is_at(name, "array_with") || is_at(name, "array_get")) {
+                    begin_array_operation(is_at(name, "array_get"))
                 } else { call(name) } }
             } else { reference(name) }
         }
@@ -3031,8 +3063,8 @@ fn step() -> unit needs { native } {
     if p == 26 { finish_variant_arm(false) };
     if p == 28 || p == 29 { variant_guard(p) };
     if p == 30 { array_element() };
-    if p == 31 { array_replacement(0) };
-    if p == 32 { finish_array_update() }
+    if p == 31 { array_argument(0) };
+    if p == 32 { finish_array_operation() }
 }
 
 // Visit callees first so every call can use the checked signature, effects

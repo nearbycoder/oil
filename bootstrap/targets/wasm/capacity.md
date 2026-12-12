@@ -29,10 +29,11 @@ Each source function has room for inclusive bounds on all 16 parameters
 and its return type. Signed and unsigned integers each use one i64 slot.
 A range annotation uses no additional Wasm local.
 The [constant evaluator](README.md#unsigned-constants) uses a separate
-stack for initializers, unsigned range endpoints, array lengths and array
-indexes. A reference reads a previously evaluated value, so a chain
-of 2,048 declarations adds no nesting. The [constant tests](verify-const.mjs)
-fill the constant, type and function tables together in each mode.
+stack for initializers, unsigned range endpoints, array lengths and the
+indexes in `a[K]` and `array_with`. A reference reads a previously
+evaluated value, so a chain of 2,048 declarations adds no nesting.
+The [constant tests](verify-const.mjs) fill the constant, type and
+function tables together in each mode.
 
 An [option](README.md#scalar-options), [enum](README.md#enums) or
 [result](README.md#typed-results) counts as one Oil parameter.
@@ -70,9 +71,14 @@ result and option tags.
 A [fixed array](README.md#fixed-arrays) uses one i64 slot per element
 and no record or enum descriptors. Functions with an array parameter
 enforce the native limit of 16 argument words across all parameters,
-excluding only top-level result and option tags. A binding read loads
-just the selected slot. A computed read discards the other elements
-on the operand stack and needs no temporary locals.
+excluding only top-level result and option tags. With `a[K]`, a binding
+read loads just the selected slot. A computed read discards the other
+elements on the operand stack and needs no temporary locals.
+
+`array_get` passes all elements followed by the index to a private Wasm
+function shared by reads of the same length. At most eight such functions
+are needed. They use i64 comparisons and selections to return the usual
+result tag and payload. The call needs no temporary locals in the caller.
 
 An `array_with` update needs no temporary locals in the caller and
 emits no runtime index. For a binding, the compiler loads the unchanged
@@ -101,8 +107,8 @@ array helpers and output writers use the function body buffer and have
 their own slots outside the source function count. `--wide-results` omits
 the adapters.
 [Encoding tests](verify-encoding.mjs) fill the runtime function table
-with distinct signatures alongside all seven array helpers, the byte,
-signed and unsigned writers and the output import.
+with distinct signatures alongside all eight read helpers, seven update
+helpers, the byte, signed and unsigned writers and the output import.
 
 Build one module per scene. Pass the dependencies and a small `main`
 that calls setup and paint to the compiler in any file order. The

@@ -3,8 +3,8 @@
 // (final count during assembly), exports, active bindings, parser depth,
 // output cursor. 8..10 expression type and bounds.
 // In --runtime mode source uses 10000..272143 plus one lookahead.
-// Nominal descriptors use 275000..287287. Wasm signatures use 290000..296986
-// (2059 functions/imports plus up to 270 block types, three cells each).
+// Nominal descriptors use 275000..287287. Wasm signatures use 290000..297010
+// (2067 functions/imports plus up to 270 block types, three cells each).
 // Block descriptors use 298000..299083, including one candidate for lookup.
 // Field order or saved payload slots use 300000..304103 (eight per frame).
 // Constant lookup uses 305000..309095, name/value pairs 309096..313191
@@ -13,11 +13,11 @@
 // Plans start at 350000, code at 400000..924287.
 // Scratch locals use 925000, call graph and return bounds 935000, free local lists
 // 939200..939265 (two heads and 64 links), bindings 940000..940767, frames
-// 941000..947668, type indices 950100..952158 and local runs 954300.
+// 941000..947668, type indices 950100..952166 and local runs 954300.
 // Function and constructor lookup uses 955000..957047. Signature bounds
 // use 958000..992815 (17 pairs per source function). Function descriptors
-// use 1000000..1148247 (1024 source functions, 1024 host adapters,
-// three writers, seven array helpers and one import). Section scratch holds
+// use 1000000..1148823 (1024 source functions, 1024 host adapters,
+// three writers, 15 array helpers and one import). Section scratch holds
 // call links at 1150000 and array_with argument boundaries at 1500000
 // (one cell per token each before assembly), completed module at 2000000, decoded
 // literals at 3000000. At most 262144 tokens plus EOF each take one handle
@@ -37,7 +37,7 @@
 // 44 counts published constants. 45..46 hold the constant expression
 // depth and current value. 47..48 hold a constant's declared bounds.
 // 52 counts input boundaries during lexing, including those around empty
-// files. 53..62 list helper types in order of first use.
+// files. 53..70 list helper keys in order of first use.
 // 100 enables --locations, 101 identifies a path being opened. Diagnostics
 // use 102..106 for coordinates and formatting, 128..456 for the message.
 
@@ -55,6 +55,8 @@ const DECIMAL: u64 = 20;
 // Fixed arrays use IDs 21..28, disjoint from scalars, tags and descriptors.
 const ARRAY_BASE: u64 = 20;
 const ARRAY_LIMIT: u64 = 8;
+// Helper keys use the low seven bits for the writer or array type.
+const ARRAY_GET_FLAG: u64 = 128;
 const UPDATE_BOUNDARIES: u64 = 1500000;
 const SIGN_BIT: u64 = 9223372036854775808;
 

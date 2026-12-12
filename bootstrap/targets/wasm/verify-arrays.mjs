@@ -125,6 +125,73 @@ function updates(compile, args) {
   assert.deepEqual(bytes, compile(ordinary.replaceAll("array_with", "custom"), undefined, args).bytes);
 }
 
+function reads(compile, args, tmp) {
+  // The packed adapter is the only boundary with a 63-bit payload.
+  // Calling the same export from Oil must preserve both full-width arms.
+  const source = `
+    export fn pick(x:u64,i:u64)->result{
+      let array_get=[x,0,42];
+      let r:result<u64,u64>=array_get(array_get,i);
+      let v=try r;
+      ok(v)
+    }
+    export fn payload(x:u64,i:u64)->u64{
+      match pick(x,i){ok(v){v}err(e){e}}
+    }
+    export fn nested(i:u64)->result{
+      let a=[10,20,30];
+      let alias=a;
+      let copy=fold k in range(2) with b=a{array_with(b,1,wrap_add(b[1],1))};
+      let v=try array_get(copy,match array_get([1,0],i){ok(j){j}err(e){e}});
+      ok(wrap_add(alias[1],v))
+    }`;
+  const packed = compile(source, undefined, args).api;
+  const wide = compile(source, undefined, [...args, "--wide-results"]).api;
+  const high = 1n << 63n;
+  for (const x of [0n, high - 1n, high, 2n * high - 1n]) {
+    for (const i of [0n, 1n, 2n, 3n, 2n ** 32n + 2n, high, x]) {
+      const tag = Number(i >= 3n);
+      const value = tag ? i : [x, 0n, 42n][Number(i)];
+      const word = BigInt.asIntN(64, value);
+      assert.deepEqual(wide.pick(x, i), [tag, word]);
+      assert.equal(packed.payload(x, i), word);
+      if (value < high) assert.equal(packed.pick(x, i), BigInt.asIntN(64, 2n * value + BigInt(tag)));
+      else assert.throws(() => packed.pick(x, i), WebAssembly.RuntimeError);
+    }
+  }
+  assert.deepEqual(wide.nested(0n), [0, 42n]);
+  assert.deepEqual(wide.nested(1n), [0, 30n]);
+  assert.deepEqual(wide.nested(-1n), [1, -1n]);
+
+  // A visible declaration wins even at the same arity and result type.
+  const caller = "export fn probe()->result{array_get([1],later())}fn later()->u64{41}";
+  const helper = "fn array_get(a:[u64;1],i:u64)->result{ok(wrap_add(i,a[0]))}";
+  for (const ordinary of [caller + helper, helper + caller]) {
+    const { api, bytes } = compile(ordinary, undefined, args);
+    assert.equal(api.probe(), 84n);
+    assert.deepEqual(bytes, compile(ordinary.replaceAll("array_get", "custom"), undefined, args).bytes);
+  }
+  const owner = join(tmp, "get-owner.oil");
+  const other = join(tmp, "get-other.oil");
+  writeFileSync(owner, "fn index()->u64{array_get()}private fn array_get()->u64{1}");
+  writeFileSync(other, "export fn probe()->result{array_get([0,42],index())}");
+  for (const files of [[owner, other], [other, owner]]) {
+    assert.equal(compile("", undefined, [...args, ...files]).api.probe(), 84n);
+  }
+
+  // A jump can leave the receiver, or target a loop inside the index.
+  const trace = [];
+  compile(`fn main()->unit needs{stdout}{
+    for i in range(3){
+      match array_get(if i==0{continue;[0]}else{[42]},
+          if i==1{for j in range(2){break};0}else{i}){
+        ok(v){print(v)} err(e){print(e)}
+      }
+    }
+  }`, b => trace.push(b), args).api.main();
+  assert.equal(Buffer.from(trace).toString(), "42\n2\n");
+}
+
 function capacity(compile, reject, args) {
   const wide = "[1,2,3,4,5,6,7,8]";
   const bindings = Array.from({ length: 8 }, (_, i) => `let a${i}=${wide};`).join("");
@@ -142,6 +209,8 @@ function capacity(compile, reject, args) {
   const updated = full.replace("wrap_add((a7)[7],a0[0])",
     "array_with((a7),0,array_with((a0),1,42)[1])[0]");
   assert.equal(compile(updated, undefined, args).api.full(), 42n);
+  const read = `export fn full()->result{${bindings}array_get(array_with((a7),1,42),a0[0])}`;
+  assert.equal(compile(read, undefined, args).api.full(), 84n);
   reject(full.replace("wrap_add", "let extra=[0];wrap_add"), /too many local slots/, args);
   const deep = n => "(".repeat(n) + "7" + ")".repeat(n);
   const index = n => source.replace("a[7]", `a[${deep(n)}]`);
@@ -169,6 +238,32 @@ function diagnostics(compile, reject, args, tmp) {
     ["const array_with:u64=0;fn f()->u64{@array_with([1],0,2)[0]}", "constant is not callable"],
     ["fn f()->unit{for i in range(2){let a=[1,2];let b=array_with(a,0,if true{@break;1}else{0});}}",
       "loop control with pending operands"],
+    ["fn f()->result{array_get(@)}", "expected an array argument"],
+    ["fn f()->result{array_get(@,0)}", "expected expression"],
+    ["fn f()->result{array_get([1]@)}", "expected array index argument"],
+    ["fn f()->result{array_get([1],@)}", "expected expression"],
+    ["fn f()->result{array_get([1],0,@1)}", "expected ) after array operation"],
+    ["fn f()->result{array_get(@0,0)}", "expected an array"],
+    ["record R(x:u64);fn f()->result{array_get(@R(1),0)}", "expected an array"],
+    ...["true", "-1", '"x"', "[1]", "ok(1)", "some(1)"].map(value =>
+      [`fn f()->result{array_get([0],@${value})}`, "array index must be u64"]),
+    ["fn f()->result{array_get([1,@cell(0)],0)}", "missing effect"],
+    ["fn f()->result{array_get([1],@later())}fn later()->u64 needs{native}{0}", "missing effect"],
+    ["fn f()->result{array_get([1],@f())}", "recursive call cycle"],
+    ["fn f()->result{array_get([@f()],0)}", "recursive call cycle"],
+    ["fn f()->u64{array_get(1)}fn array_get(x:u64)->u64{@missing}", "unknown binding"],
+    ["const array_get:u64=0;fn f()->result{@array_get([1],0)}", "constant is not callable"],
+    ["fn f(i:u64)->result{array_get([1],i@+1)}", "possible addition overflow"],
+    ["fn f()->unit{array_get([1],0);@}", "unused expression"],
+    ["fn f()->unit{let v:u64=array_get([1],0)@;}", "binding type mismatch"],
+    ["fn f()->result<bool,u64>{array_get([1],0)}@", "return type mismatch"],
+    ["fn f()->result<u64,bool>{let v=@try array_get([1],0);ok(v)}", "try error type mismatch"],
+    ["fn f()->result{let v=try array_get([1],0);ok(9@/v)}", "possible division by zero"],
+    ["fn f()->u64{match array_get([1],0){ok(v){v}err(e){e@+1}}}", "possible addition overflow"],
+    ["fn f()->u64{match array_get([1],0){ok(v){v}@}}", "missing match arm: expected err"],
+    ...["continue", "break"].map(jump => [
+      `fn f()->unit{for i in range(2){let r=array_get([1],if true{@${jump};1}else{0});}}`,
+      "loop control with pending operands"]),
     ["fn f()->u64{[0,@missing()][0]}", "unknown function"],
     ["fn f()->u64{[0,@g()][0]}fn g()->u64 needs{stdout}{1}", "missing effect"],
     ["fn f()->u64{[0,1][1]@/([2][0])}", "possible division by zero"],
@@ -214,6 +309,7 @@ export function arrayTests(compile, reject, tmp, compiler) {
   for (const args of modes) {
     calls(compile, reject, args);
     updates(compile, args);
+    reads(compile, args, tmp);
     capacity(compile, reject, args);
     diagnostics(compile, reject, args, tmp);
   }

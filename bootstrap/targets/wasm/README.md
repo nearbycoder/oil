@@ -181,9 +181,10 @@ effects and ranges after a jump.
 
 A jump cannot cross a `fold`, including its limit or initializer. It also
 cannot abandon a saved left operand, an earlier argument or array element,
-a record override or the input to `run`. In `array_with`, a jump can leave
-the receiver expression. It can leave the replacement only for a
-one-element array, since wider arrays have unchanged elements to keep.
+a record override or the input to `run`. A jump can leave the receiver
+of `array_get` or `array_with`. The index of `array_get` always has a
+pending receiver. A jump can leave the replacement in `array_with` only
+for a one-element array, since wider arrays have unchanged elements to keep.
 An inner loop can still use both statements in those contexts.
 See [the bounded example](loop-control.oil).
 
@@ -225,15 +226,33 @@ fn main() -> unit needs { stdout } {
 This prints 30 and 42. The receiver can be any array expression. It runs
 once, including the element being replaced, before the replacement runs
 once. Reading a different element of the copy still runs the replacement.
-A trailing comma is optional. A visible function named `array_with` takes
-precedence, even if declared later. A local binding with that name
-remains readable in `array_with(array_with, 0, 42)`.
 
-Lengths and zero-based indexes use [unsigned constant expressions](#unsigned-constants).
-Both modes reject out-of-bounds and dynamic indexes for reads and
-updates, even under a guard. A local `let` cannot supply an index.
-Every read has the full `u64` interval. To use an element as a divisor,
-bind it first and guard that binding.
+Lengths and the zero-based indexes in `a[K]` and `array_with(a, K, value)`
+use [unsigned constant expressions](#unsigned-constants). Both modes reject
+out-of-bounds constants and dynamic indexes in these positions. A local
+`let` or a guard cannot supply a constant index.
+
+Use `array_get(a, i)` for any `u64` index. It evaluates the entire array
+once, then the index once, and leaves the array unchanged. The plain
+`result` is `ok(value)` with the selected element when `i` is below the
+length, and `err(i)` otherwise.
+Even an out-of-bounds literal returns its full value as an error.
+
+```oil
+export fn sample(i: u64) -> result {
+    let value = try array_get([10, 20, 30], i);
+    ok(wrap_add(value, 1))
+}
+```
+
+`sample(1)` returns `ok(21)` and `sample(3)` returns `err(3)`. Use
+[`--wide-results`](#result-abi) to pass all 64 payload bits to the host.
+Both forms of array read give the element the full `u64` interval.
+To use it as a divisor, bind it first and guard that binding.
+
+Both `array_get` and `array_with` accept a trailing comma. A visible
+function with the same name takes precedence, even if declared later.
+A local binding remains readable in `array_get(array_get, i)`.
 
 Arrays can pass through local bindings, internal calls, branches, matches
 and folds. They use one i64 per element and require no linear memory.
@@ -1029,7 +1048,7 @@ It also covers [both result ABIs](verify-wide.mjs),
 [scalar options and shared native fixtures](verify-options.mjs),
 [all 16 scalar result pairs and shared rejection cases](verify-typed.mjs),
 [record layouts, labeled arguments, updates and evaluation order](verify-records.mjs),
-[fixed array calls, projections, updates, limits and diagnostics](verify-arrays.mjs),
+[fixed array calls, projections, checked reads, updates and limits](verify-arrays.mjs),
 [all 79 layouts with option fields, projection slots and tagged payloads](verify-record-options.mjs),
 [enum matches, nominal results and typed recovery](verify-enums.mjs),
 [guard order, fallbacks and payload bindings](verify-guards.mjs),
@@ -1060,6 +1079,12 @@ the private helper and caller as separate inputs. Both modes run 1,100,000
 updates in nested folds. Runtime mode also runs the original single fold.
 Of the 54 native rejection cases, 52 match the message and byte offset.
 The other two exercise borrow syntax and unused results as above.
+
+For `array_get`, the [fixture generator](prepare-arrays.py) runs the
+[oarray](../../tools/oarray/) lowering with the native seed. Both Wasm
+modes and the rebuilt Wasm compiler compile the original source directly.
+The tests compare all 36 elements, misses at each length, 2³², 2⁶³ and
+the maximum `u64`, and the order of effects on success and failure.
 
 The [range tests](verify-ranges.mjs) use the [rebuilt native compiler](../../oil.oil)
 for the [strict difference cases](../../tests/order-ranges/). Both Wasm

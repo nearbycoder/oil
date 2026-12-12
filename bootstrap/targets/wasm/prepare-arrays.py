@@ -1,4 +1,4 @@
-"""Check the shared fixed-array fixtures with the current Linux compiler."""
+"""Check the shared fixed-array fixtures and compare dynamic reads with oarray."""
 import json
 from pathlib import Path
 import runpy
@@ -24,14 +24,54 @@ def rejections(suite, compiler, folder, host):
     return cases
 
 
-def prepare(folder, compiler, host):
+def reads(folder, seed, host):
+    # Run the independent record lowering on the seed. The Wasm generators
+    # receive the original source, including literal misses and both effects.
+    maximum = 2**64 - 1
+    body, lines = [], []
+    for n in range(1, 9):
+        values = [maximum - i for i in range(n)]
+        body.append(f"let a{n}={values};for i in range({n + 1}){{show(array_get(a{n},i))}};")
+        lines.extend(f"ok {v}" for v in values)
+        lines.append(f"err {n}")
+        for i in (2**32, 2**63, maximum):
+            body.append(f"show(array_get(a{n},{i}));")
+            lines.append(f"err {i}")
+    source = "fn main()->unit needs{stdout}{\n" + "\n".join(body) + """
+        show(read(1));
+        show(read(18446744073709551615));
+        show(array_get([mark("x",7),mark("y",8)],2));
+    }
+    fn show(r:result<u64,u64>)->unit needs{stdout}{
+        match r {ok(v){write("ok ");print(v)} err(e){write("err ");print(e)}}
+    }
+    fn read(i:u64)->result needs{stdout}{
+        let v=try array_get(array_with(row(),1,mark("d",42)),mark("i",i),);
+        write("!");
+        ok(v)
+    }
+    fn row()->[u64;3] needs{stdout}{
+        write("r");
+        [mark("a",10),mark("b",20),mark("c",30)]
+    }
+    fn mark(t:bytes,v:u64)->u64 needs{stdout}{write(t);v}
+    """
+    lines.extend(["rabcdi!ok 42", f"rabcdierr {maximum}", "xyerr 2"])
+    output = "\n".join(lines) + "\n"
+    lowered = folder / "reads.oil"
+    lowered.write_bytes(native["run"]([folder.parent / "oarray"], input=source.encode()).stdout)
+    check_output(seed, host, lowered, folder / "reads", output.encode())
+    return dict(name="reads", source=source, output=output)
+
+
+def prepare(folder, compiler, host, seed):
     folder.mkdir()
     arrays, expected = native["matrix"](False)
     records, _ = native["matrix"](True)
     full = (native["FULL"] + "fn main()->unit needs{stdout}{"
             f"print(full([8,8,8,8,8,8,8,8],{native['WIDE']})[7])}}")
     window = (HERE / "window.oil").read_text()
-    programs = []
+    programs = [reads(folder, seed, host)]
     for name, source, output in [
         ("arrays", arrays, expected), ("records", records, expected), ("full", full, b"7\n"),
         ("window", window, b"10\n20\n30\n20\n18446744073709551615\n0\n2\n0\n7\n42\n"),
