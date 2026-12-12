@@ -125,8 +125,12 @@ fn range_endpoint() -> unit needs { native, stdout } {
     declaration(cell(12) == 0)
 }
 
+fn option_payload(t: u64) -> bool needs { native } {
+    matches(t, "u64") || matches(t, "bool") || matches(t, "bytes")
+}
+
 fn plain_scalar(t: u64) -> bool needs { native } {
-    matches(t, "u64") || matches(t, "bool") || matches(t, "bytes") || matches(t, "slice")
+    option_payload(t) || matches(t, "slice")
 }
 
 fn type_atom(t: u64) -> bool needs { native } {
@@ -135,6 +139,63 @@ fn type_atom(t: u64) -> bool needs { native } {
 
 fn unsigned_type(t: u64) -> bool needs { native } {
     matches(t, "u8") || matches(t, "u16") || matches(t, "u32") || matches(t, "u64")
+}
+
+// Signed widths are allowed only as earlier parameters. The negative
+// extreme has one more unit of magnitude than the positive extreme.
+fn signed_limit(t: u64) -> u64 needs { native } {
+    if matches(t, "i8") { 128 } else {
+        if matches(t, "i16") { 32768 } else {
+            if matches(t, "i32") { 2147483648 } else {
+                if matches(t, "i64") { 9223372036854775808 } else { 0 }
+            }
+        }
+    }
+}
+
+// One decimal token with an optional minus. Bias by the width's limit
+// so the endpoints compare in order even at the minimum i64.
+fn signed_endpoint(limit: u64) -> u64 needs { native, stdout } {
+    let t = cell(11);
+    previous();
+    let negative = initial(cell(11)) == 45;
+    if negative { previous() };
+    let max = if negative { limit } else { wrap_sub(limit, 1) };
+    let magnitude = fold i in range(width(t)) with n = 0 {
+        let d = wrap_sub(cell(wrap_add(position(t), i)), 48);
+        declaration(d <= 9 && (n < max / 10 || (n == max / 10 && d <= max % 10)));
+        wrap_add(wrap_mul(n, 10), d)
+    };
+    if negative { wrap_sub(limit, magnitude) } else { wrap_add(limit, magnitude) }
+}
+
+fn range_separator() -> unit needs { native, stdout } {
+    let end = position(cell(11));
+    consume(61);
+    consume(46);
+    declaration(wrap_add(position(cell(11)), 2) == end);
+    consume(46)
+}
+
+fn prior_range() -> unit needs { native, stdout } {
+    // Neither endpoint grammar permits nested brackets. Find the width
+    // first, then consume the entire range using just its grammar.
+    let close = cell(11);
+    while initial(cell(11)) != 91 { previous() };
+    previous();
+    let limit = signed_limit(cell(11));
+    declaration(limit != 0 || unsigned_type(cell(11)));
+    set(11, wrap_sub(close, 1));
+    if limit != 0 {
+        let high = signed_endpoint(limit);
+        range_separator();
+        declaration(signed_endpoint(limit) <= high)
+    } else {
+        range_endpoint();
+        range_separator();
+        range_endpoint()
+    };
+    consume(91)
 }
 
 // Walk one callback type backwards from its return type to the fn token.
@@ -167,19 +228,12 @@ fn prior_parameter() -> unit needs { native, stdout } {
     // Consume the separating comma, then the type, colon and binding.
     consume(44);
     if initial(cell(11)) == 93 {
-        previous();
-        range_endpoint();
-        let end = position(cell(11));
-        consume(61);
-        consume(46);
-        declaration(wrap_add(position(cell(11)), 2) == end);
-        consume(46);
-        range_endpoint();
-        consume(91);
-        declaration(unsigned_type(cell(11)))
+        prior_range()
     } else { if initial(cell(11)) == 62 {
-        // A result or record type can contain commas of its own.
+        // Options take exactly one scalar. Results and record types can
+        // contain commas of their own.
         previous();
+        let payload = cell(11);
         set(12, 0);
         while true {
             declaration(type_atom(cell(11)) && cell(12) < 4);
@@ -189,12 +243,13 @@ fn prior_parameter() -> unit needs { native, stdout } {
             consume(44)
         };
         previous();
-        declaration(ascii_is_upper(initial(cell(11))) || (matches(cell(11), "result") && cell(12) == 2))
+        declaration(ascii_is_upper(initial(cell(11))) || (matches(cell(11), "result") && cell(12) == 2) ||
+            (matches(cell(11), "option") && cell(12) == 1 && option_payload(payload)))
     } else { if cell(11) > 1 && initial(wrap_sub(cell(11), 1)) == 62 {
         prior_callback()
     } else {
         let t = cell(11);
-        declaration(type_atom(t) || matches(t, "result") || unsigned_type(t))
+        declaration(type_atom(t) || matches(t, "result") || unsigned_type(t) || signed_limit(t) != 0)
     } } };
     let ty = cell(11);
     previous();

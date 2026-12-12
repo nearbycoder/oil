@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 
 TOOL, SEED, *RUNNER = sys.argv[1:]
+STRICT = ("--must-use", "--strict-borrows")
 LIB = b"fn limit(n:u64,flag:bool)->u64{if flag {n} else {0}}\n"
 MAIN = 'fn main()->unit needs {stdout}{let tag="😀é"; print('.encode()
 
@@ -18,9 +19,9 @@ def run(*args, data=b"", status=0):
     return p.stdout
 
 
-def check(paths, ok=False, detail=True):
-    flags = ["--json", "--detail"] if detail else ["--json"]
-    raw = run(SEED, "check", *flags, *paths, status=0 if ok else 2)
+def check(paths, ok=False, detail=True, flags=()):
+    mode = ["--json", "--detail"] if detail else ["--json"]
+    raw = run(SEED, "check", *mode, *flags, *paths, status=0 if ok else 2)
     report = json.loads(raw)
     assert report["schema"] == "oil.check.v1" and report["ok"] is ok, report
     return raw
@@ -49,9 +50,9 @@ def propose(paths, digest, report, status="proposed", reason=None):
     return result
 
 
-def candidate_bytes(paths, value, kind):
+def candidate_bytes(paths, value, kind, flags=()):
     digest = snapshot(paths)
-    report = check(paths)
+    report = check(paths, flags=flags)
     issue, = json.loads(report)["diagnostics"]
     assert issue["expectedType"] == kind and issue["actualType"] == "bytes"
     result = propose(paths, digest, report)
@@ -69,16 +70,16 @@ def candidate_bytes(paths, value, kind):
     return path, src[:start] + edit["replacement"].encode() + src[end:]
 
 
-def repaired(paths, value, kind, output):
-    path, new_source = candidate_bytes(paths, value, kind)
+def repaired(paths, value, kind, output, flags=()):
+    path, new_source = candidate_bytes(paths, value, kind, flags)
     with tempfile.TemporaryDirectory() as tmp:
         candidate = Path(tmp) / "candidate.oil"
         candidate.write_bytes(new_source)
         copies = [candidate if p == path else p for p in paths]
-        clean = check(copies, ok=True)
+        clean = check(copies, ok=True, flags=flags)
         propose(copies, snapshot(copies), clean, "clean", "no_diagnostics")
         image = Path(tmp) / "image"
-        assert not run(SEED, "build", *copies, "-o", image)
+        assert not run(SEED, "build", *flags, *copies, "-o", image)
         assert run(image) == output
 
 
@@ -205,6 +206,50 @@ fn main()->unit needs{stdout}{print(if dispatch(done,name,pass,valid,3,"true"){4
         "borrow f:fn(u64)->slice", "f:fn(" + "u64," * 16 + "u64)->u64",
     ]:
         src.write_bytes(f"fn call({prior},".encode().ljust(112) + suffix)
+        propose([src], snapshot([src]), report, "rejected", "declaration_mismatch")
+
+
+def signed_and_option_parameters(folder):
+    lib, src = folder / "params.oil", folder / "caller.oil"
+    lib.write_bytes(b"""fn take(a:i8,b:i16,c:i32,d:i64,e:option<u64>,f:option<bool>,
+        g:option< // misleading >, extra:u64
+            bytes>,n:u8)->u64{match e{some(k){wrap_add(n,k)} none{0}}}
+""")
+    src.write_bytes(MAIN + b'take(-1,-2,-3,-4,some(2),none,some(",)"),"40"))}')
+    repaired([src, lib], "40", "u8", b"42\n", STRICT)
+
+    # Both signs of zero compare equal. The minimum i64 has a magnitude
+    # one larger than the maximum positive value.
+    src.write_bytes(b"""fn show(a:i8[-128..=-1],b:i16[0..=-0],c:i32[1..=2147483647],
+        d:i64[-9223372036854775808..=9223372036854775807],flag:bool)->i64{
+    if flag {d} else {0}
+}
+fn main()->unit needs{stdout}{print(show(-128,0,7,-9223372036854775808,"true"))}
+""")
+    repaired([src], "true", "bool", b"-9223372036854775808\n", STRICT)
+
+    # These types never become unquote targets, even for positive digits.
+    for ty in ("i8", "i16", "i32", "i64", "option<u64>", "option<bool>", "option<bytes>"):
+        src.write_text(f'fn take(x:{ty})->unit{{}} fn main()->unit{{take("1")}}')
+        propose([src], snapshot([src]), check([src], flags=STRICT), "unsupported", "type_pair")
+
+    # A fresh hash and unchanged diagnostic coordinates cannot authorize
+    # a different parameter count or an invalid type in the same position.
+    suffix = b'n:u8)->unit{} fn main()->unit{take(none,"7")}'
+    src.write_bytes(b"fn take(x:option<u64>,".ljust(64) + suffix)
+    report = check([src], flags=STRICT)
+    propose([src], snapshot([src]), report)
+    for prior in [
+        "x:option", "x:option<>", "x:option<u64", "x:option<u64,>", "x:option<u64,bool>",
+        "x:option<slice>", "x:option<u8>", "x:option<i64>", "x:option<T>", "x:option<unit>",
+        "x:option<option<bool>>", "x:option<u64[0..=7]>", "x:option<bool>,y:i8",
+        "borrow x:option<bytes>", "borrow x:i64", "x:i24", "x:i8[-129..=0]", "x:i8[0..=128]",
+        "x:i64[-9223372036854775809..=1]", "x:i64[0..=9223372036854775808]", "x:i16[-1..=-2]",
+        "x:i8[0. .=1]", "x:i16[+1..=2]", "x:i32[--1..=0]", "x:i8[0..=]", "x:i8[0..=1x]",
+        "x:i64[0..=(1)]", "x:i8[0..=A]", "x:i8[0..=1+2]", "x:u8[-1..=2]",
+        "x:Box<i32>", "x:result<i64,bytes>", "x:fn(i64)->bool", "x:fn()->i8", "x:fn(option<u64>)->u64",
+    ]:
+        src.write_bytes(f"fn take({prior},".encode().ljust(64) + suffix)
         propose([src], snapshot([src]), report, "rejected", "declaration_mismatch")
 
 
@@ -336,6 +381,7 @@ with tempfile.TemporaryDirectory() as temp:
     positive(root)
     prior_parameters(root)
     callback_parameters(root)
+    signed_and_option_parameters(root)
     narrow(root)
     unsupported(root)
     guards(root)

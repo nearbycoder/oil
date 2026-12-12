@@ -10,6 +10,7 @@ import tempfile
 
 GUARD, REPAIR, SEED, *RUNNER = [Path(p).resolve() for p in sys.argv[1:]]
 DRIVER = Path(__file__).resolve().with_name("ofix")
+STRICT = ("--must-use", "--strict-borrows")
 LIB = b'fn limit(n:u64,flag:bool)->u64{if flag {n} else {0}}\n'
 WIDTHS = b'fn total(a:u8,b:u16,c:u32)->u64{a+b+c}\n'
 MAXIMA = b'total("255","65535","4294967295")'
@@ -441,6 +442,30 @@ def private_repairs():
         replay(refusal, [a, b])
 
 
+def signed_and_option_repairs():
+    app = Path("prefix.oil")
+    header = b'fn take(x:i8,y:option<bool>,n:u8)->u64{n}\n'
+    body = MAIN + b'take(-1,some(true),"42"))}'
+    app.write_bytes(header + body)
+    result = driver("repaired", app)
+    assert [e["rule"] for e in result["patch"]] == ["unquote.u8"]
+    assert replay(result, [app])[str(app)] == header + body.replace(b'"42"', b'42')
+
+    for program, reason in [
+        (header + body.replace(b'-1', b'"1"'), "type_pair"),
+        (header + body.replace(b'some(true)', b'"true"'), "type_pair"),
+        (header + body.replace(b'"42"', b'"256"'), "decimal_out_of_range"),
+        (header.replace(b'n:u8', b'n:u8[0..=99]') + body, "bounded_parameter"),
+        (header + header + body, "diagnostic"),
+    ]:
+        app.write_bytes(program)
+        refusal = driver("unsupported", app, reason=reason)
+        assert not refusal["patch"]
+        replay(refusal, [app])
+    app.write_bytes(header.replace(b'x:i8', b'x:[u64;1]') + body.replace(b'-1', b'[0]'))
+    driver("rejected", app, reason="declaration_mismatch")
+
+
 def private_guards():
     """Verify guard step and report reject cross-file private redirections and stale source sets."""
     def locate_token(paths, index, needle):
@@ -605,16 +630,16 @@ def private_guards():
     #    before step 0 shrank an earlier file, or a stale edit sha256, or stale final check.
     orig_a, orig_b = Path("orig_ga.oil"), Path("orig_gb.oil")
     copy_a, copy_b = Path("copy_ga.oil"), Path("copy_gb.oil")
-    orig_a.write_bytes(b'private fn take(f:fn()->u64,n:u8)->u64{wrap_add(f(),n)}\n'
-                       b'private fn base()->u64{1}\nfn helper()->u64{take(base,"10")}\n')
-    orig_b.write_bytes(b'private fn take(f:fn()->u64,n:u16)->u64{wrap_add(f(),n)}\n'
-                       b'private fn base()->u64{2}\nfn main()->unit{let r=wrap_add(helper(),take(base,"200"));}\n')
+    orig_a.write_bytes(b'private fn take(x:i64,f:fn()->u64,n:u8)->u64{wrap_add(f(),n)}\n'
+                       b'private fn base()->u64{1}\nfn helper()->u64{take(-1,base,"10")}\n')
+    orig_b.write_bytes(b'private fn take(x:option<bool>,f:fn()->u64,n:u16)->u64{wrap_add(f(),n)}\n'
+                       b'private fn base()->u64{2}\nfn main()->unit{let r=wrap_add(helper(),take(none,base,"200"));}\n')
     originals, copies = [orig_a, orig_b], [copy_a, copy_b]
     initial = run(GUARD, "capture", *copies, *originals).strip().decode()
     journal = []
     for step_idx in range(3):
         key = run(REPAIR, "snapshot", *copies).strip().decode()
-        rep = run(SEED, "check", "--json", "--detail", *copies, status=2 if step_idx < 2 else 0)
+        rep = run(SEED, "check", "--json", "--detail", *STRICT, *copies, status=2 if step_idx < 2 else 0)
         cpath = Path(f"gc{step_idx}")
         cpath.write_bytes(rep)
         prop = run(REPAIR, "propose", key, *copies, data=rep)
@@ -631,7 +656,9 @@ def private_guards():
     base_args = [GUARD, "report", initial, "2", "2", terminal, final_check, *journal, *copies, *originals]
     ok_reply = json.loads(run(*base_args))
     assert ok_reply["status"] == "repaired"
-    replay(ok_reply, originals)
+    after = replay(ok_reply, originals)
+    assert after[str(orig_a)] == orig_a.read_bytes().replace(b'"10"', b'10')
+    assert after[str(orig_b)] == orig_b.read_bytes().replace(b'"200"', b'200')
 
     # Corrupt step 1's check combinedByte (as if from before step 0 shrank copy_a by 2 bytes).
     saved_c1 = journal[3].read_bytes()
@@ -701,22 +728,29 @@ def private_guards():
     assert not Path("next").exists()
 
     # Keep the scalar parameter and call at their real coordinates. Even
-    # with fresh hashes, a malformed callback or ambiguous receiver must
+    # with fresh hashes, a malformed signature or ambiguous receiver must
     # fail both the live guard and replay of a pending budget proposal.
-    header = b'private fn take(f:fn(u64)->u64,n:u8)->u64{f(n)}\n'
-    body = header + b'fn inc(x:u64)->u64{x}\nfn main()->unit{let r=take(inc,"42");}\n'
+    header = b'private fn take(x:i8[-1..=2],y:option<u64>,f:fn(u64)->u64,n:u8)->u64{f(n)}\n'
+    body = header + b'fn inc(x:u64)->u64{x}\nfn main()->unit{let r=take(-1,none,inc,"42");}\n'
     a.write_bytes(body)
     digest = run(REPAIR, "snapshot", a).strip()
-    check.write_bytes(run(SEED, "check", "--json", "--detail", a, status=2))
+    check.write_bytes(run(SEED, "check", "--json", "--detail", *STRICT, a, status=2))
     plan = json.loads(run(REPAIR, "propose", digest, a, data=check.read_bytes()))
-    for bad in (body.replace(b'fn(u64)', b'fn(i64)'), body + header):
+    proposal.write_text(json.dumps(plan))
+    assert run(GUARD, "step", digest, "stop", check, a, data=proposal.read_bytes()) == b"done\n"
+    pending = json.loads(run(GUARD, "report", digest, "0", "0", proposal, check, a, a))
+    assert pending["status"] == "budget" and not pending["patch"]
+    for bad in (body.replace(b'fn(u64)', b'fn(i64)'), body.replace(b'option<u64>', b'option<i64>'),
+                body.replace(b'i8[-1', b'u8[-1'), body.replace(b'i8[-1', b'i8[+1'),
+                body.replace(b'n:u8', b'n:i8'), body + header):
         a.write_bytes(bad)
         digest = run(REPAIR, "snapshot", a).strip().decode()
         plan["snapshot"] = digest
         plan["edits"][0]["sha256"] = sha256(bad).hexdigest()
         proposal.write_text(json.dumps(plan))
-        rejected = run(GUARD, "step", digest, "apply", check, a, data=proposal.read_bytes(), status=2)
-        assert json.loads(rejected)["reason"] == "declaration_mismatch" and not Path("next").exists()
+        for action in ("apply", "stop"):
+            rejected = run(GUARD, "step", digest, action, check, a, data=proposal.read_bytes(), status=2)
+            assert json.loads(rejected)["reason"] == "declaration_mismatch" and not Path("next").exists()
         rejected = run(GUARD, "report", digest, "0", "0", proposal, check, a, a, status=2)
         assert json.loads(rejected)["reason"] == "declaration_mismatch"
 
@@ -732,6 +766,7 @@ with tempfile.TemporaryDirectory() as tmp:
         narrow()
         guards()
         private_repairs()
+        signed_and_option_repairs()
         print("Verified original-range patches, budgets, refusals, private visibility, import isolation and untouched inputs")
     protocol()
     narrow_guards()

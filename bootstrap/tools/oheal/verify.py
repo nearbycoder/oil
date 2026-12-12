@@ -318,23 +318,58 @@ def callback_calls():
     assert failure["appliedEdits"] == 0 and "before" not in failure
 
 
-def rejected_call():
-    # A signed parameter before the callback is still outside the scanner.
-    # Retain the exact checker result even without a fix.
+def signed_and_option_calls():
+    # The inner call has a signed parameter and a callback. Its edit shifts
+    # the outer boolean argument, which follows an option.
     body = (b'private fn inc(x:u64)->u64{wrap_add(x,1)}\n'
-            b'private fn call(i:i64,f:fn(u64)->u64,n:u64)->u64{f(n)}\n'
-            b'fn test_call()->bool{call(0,inc,"0")==1}\nfn main()->unit{}')
-    app = single("signed prefix", body)
+            b'private fn call(i:i64,f:fn(u64)->u64,n:u64)->u64{if i<0{f(n)}else{n}}\n'
+            b'private fn show(v:option<u64>,flag:bool)->bool{match v{some(x){flag && x==42} none{false}}}\n'
+            b'fn test_call()->bool{show(some(call(-1,inc,"41")),"true")}\nfn main()->unit{}')
+    app = single("signed and option", body)
+    first = heal(app, "diagnose", *BOTH, stage="diagnose")
+    issue, = first["diagnosis"]["remaining"]["diagnostics"]
+    assert first["status"] == "repairable" and (issue["parameter"], issue["argumentIndex"]) == ("n", 2)
+    token = first["snapshot"]
+    partial = reject(app, token, "repair", *BOTH, "--max-edits", "1", code=1)
+    assert partial["reason"] == "edit_limit" and partial["appliedEdits"] == 1
+    intermediate = body.replace(b'"41"', b'41')
+    issue, = partial["remaining"]["diagnostics"]
+    assert (issue["parameter"], issue["argumentIndex"], issue["byte"]) == ("flag", 1, intermediate.index(b'"true"'))
+    expected = {"main.oil": intermediate.replace(b'"true"', b'true')}
+    data, _ = replay(app, token, ["main.oil"], expected, 2, BOTH)
+    assert [(e["step"], e["rule"]) for e in data["fix"]["patch"]] == [(2, "unquote.bool"), (1, "unquote.u64")]
+    assert data["after"]["suite"]["passed"] == 1
+
+    # A later borrow conflict still blocks publication of both edits.
+    bad = single("borrow conflict", body + b'\nfn conflict()->result needs{native}{'
+                 b'let s=packed_slice(0,1); borrow view=s; slice_put(s,0,1)}')
+    failed = reject(bad, diagnose(bad, flags=BOTH), "repair", *BOTH, code=1)
+    assert failed["status"] == "unsupported" and failed["appliedEdits"] == 2 and "after" not in failed
+    assert failed["remaining"]["diagnostics"][0]["message"] == "cannot write to slice while borrowed"
+
+
+def rejected_call():
+    # An earlier array parameter is outside the declaration scanner.
+    body = (b'private fn inc(x:u64)->u64{wrap_add(x,1)}\n'
+            b'private fn call(a:[u64;1],f:fn(u64)->u64,n:u64)->u64{f(n)}\n'
+            b'fn test_call()->bool{call([0],inc,"0")==1}\nfn main()->unit{}')
+    app = single("array prefix", body)
     failed = heal(app, "diagnose", *BOTH, stage="diagnose", code=2)
     assert failed["reason"] == "declaration_mismatch" and failed["appliedEdits"] == 0
     seed = CHAIN / "seeds" / f"oil-{TARGET}"
     direct = run(seed, "check", "--json", "--detail", *BOTH, "main.oil", cwd=app, code=2)
     assert failed["remaining"] == json.loads(direct)
+
+    # Discovery also rejects array signatures. Use an array expression
+    # with an unrecognized comma to reach a refusal after one valid edit.
+    body = body.replace(b'a:[u64;1]', b'a:u64').replace(b'call([0],', b'call([0,1][0],')
+    app = single("array expression", body)
+    direct = run(seed, "check", "--json", "--detail", *BOTH, "main.oil", cwd=app, code=2)
     (app / "main.oil").write_bytes(body.replace(b"wrap_add(x,1)", b'wrap_add(x,"1")'))
     relock(app)
     later = reject(app, diagnose(app, flags=BOTH), "repair", *BOTH)
-    assert later["reason"] == failed["reason"] and later["appliedEdits"] == 1
-    assert later["remaining"] == failed["remaining"] and "after" not in later
+    assert later["reason"] == "argument_mismatch" and later["appliedEdits"] == 1
+    assert later["remaining"] == json.loads(direct) and "after" not in later
 
 
 def mixer_sources(app):
@@ -643,8 +678,9 @@ with tempfile.TemporaryDirectory() as directory:
     app, token = example()
     private_dependencies()
     callback_calls()
+    signed_and_option_calls()
     rejected_call()
-    print(f"Verified {TARGET} transitive private edits, prior test names, callbacks and refused calls", flush=True)
+    print(f"Verified {TARGET} private edits, prior tests, callbacks, signed and option parameters and refusals", flush=True)
     policies()
     policy_failures()
     missing_enforcement(app)

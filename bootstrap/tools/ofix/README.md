@@ -82,12 +82,12 @@ establish intended behavior.
   verifies that snapshot, the file digest, the exact span, the literal and
   both strings from the proposal. It checks the rule and full source-set
   coordinates (`file`, `byte`, `endByte`, `combinedByte`, `line` and `column`)
-  against the compiler diagnostic, confirms parameter ownership in the unique
-  top-level `fn` header for `callee` at `argumentIndex`, rejects generic or
-  bounded parameters and enforces file-local `private fn` visibility (a
-  `private fn` declaration is accepted only for calls in the same file, split
-  `private` modifiers across files are rejected, and a cross-file declaration
-  cannot override a same-file `fn` of the same name).
+  against the compiler diagnostic and confirms parameter ownership in the
+  unique top-level `fn` header for `callee` at `argumentIndex`. It rejects
+  generic functions and bounded targets. A `private fn` is visible only
+  to calls in the same file. The guard rejects `private` modifiers split
+  across files and prevents a cross-file declaration from overriding a
+  same-file `fn` of the same name.
 * Under the [orepair rules](../orepair/#supported-repairs-and-limits),
   canonical decimal literals must fit the declared `u8`, `u16`, `u32` or
   `u64`. A `u8` accepts `"255"` and refuses `"256"`. Bracketed ranges
@@ -98,8 +98,10 @@ establish intended behavior.
 * For `fn apply(f: fn(u64) -> u64, n: u8) -> u64 { f(n) }`, a call
   `apply(inc, "42")` can become `apply(inc, 42)` when the seed accepts
   `inc`. The proposer, splice guard and replay each count the entire
-  callback signature as one parameter. An unsupported earlier parameter
-  such as `i64` or `option<u64>` still causes `rejected` with
+  callback signature as one parameter. The same checks allow earlier
+  signed integers and scalar options. For `x: i8[-1..=2], y: option<u64>, n: u8`,
+  only the last argument of `take(-1, none, "42")` changes. An unsupported
+  earlier type such as `[u64; 1]` still causes `rejected` with
   `declaration_mismatch` and an empty patch.
 * Before publishing, the Oil helper rereads the originals, checks freshness,
   revalidates every journaled proposal and saved diagnostic (including
