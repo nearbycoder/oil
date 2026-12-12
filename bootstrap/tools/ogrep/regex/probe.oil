@@ -1,5 +1,5 @@
 // Three arguments per probe. The last contains single-digit values for
-// the pattern skip, initial offset, case mode and boundary mode.
+// the pattern skip, initial offset, case mode, boundary mode and byte mode.
 fn probe_rejected(start: u64, size: u64) -> bool needs { native } {
     match regex_find(start, size, 0) {
         ok(position) { false }
@@ -28,6 +28,7 @@ fn main() -> unit needs { native, args, stdout } {
         let from = sat_sub(byte_or(options, 1, 48), 48);
         let insensitive = put_cell(15, sat_sub(byte_or(options, 2, 48), 48));
         let boundary = put_cell(10, sat_sub(byte_or(options, 3, 48), 48));
+        let byte_mode = put_cell(88, sat_sub(byte_or(options, 4, 48), 48));
         let start = 5242883;
         for j in range(len(text)) {
             let saved = packed_set(wrap_add(start, j), byte_or(text, j, 0));
