@@ -161,6 +161,20 @@ def unicode_names():
     ])
 
 
+def boundaries():
+    for name in ["foo", "FOO", "x-foo-bar", "foo_", "foo2", "FOO1", "Foo.Bar",
+                 "éfoo", "éFOO", "fooé", "🙂foo", "e\u0301foo", "中", "٣",
+                 "foo\udcfe", "\udcfefoo", "\udcfe", "a\nfoo\n", "src/foo.rs"]:
+        write(name)
+    compare([[pattern] for pattern in [
+        r"\Afoo\z", r"\bfoo\b", r"\Bfoo", r"foo\B", r"\<foo\>",
+        r"\b{start}foo", r"foo\b{end}", r"\b{start-half}foo", r"foo\b{end-half}",
+        r"\b{2}foo", r"(\b|\B)*foo", r"^\B", r"\B$", r"^\b", r"\b$",
+        r"(?-u:\b)foo", r"foo(?-u:\B)", r"(?-u:^\B)", r"\b{other}", r"\Z",
+    ]])
+    compare([["-p", r"\bsrc\b", "--and", r"foo\.rs\z"], ["-s", r"\bfoo\b"]])
+
+
 def classes():
     for name in ["abc", "abc123", "123", "café", "δ", "文", "٣", "a_b", "Q", "A",
                  "M", "m", "4", "a", " ", "tab\t", "line\nbreak", "punct-uation", "%$!",
@@ -489,7 +503,7 @@ def benchmark():
 
 if __name__ == "__main__":
     for check in [
-        interface, regular, matching, unicode_names, classes, formatting, path_modes,
+        interface, regular, matching, unicode_names, boundaries, classes, formatting, path_modes,
         roots, dates, durations, owners, sizes, ignores, ignore_alternatives,
         ancestor_ignores, global_ignores, worktrees,
         ordering, batches, many_stats, benchmark,

@@ -372,17 +372,52 @@ fn literal_op(c: u64, sensitive: bool) -> unit needs { native } {
     append_op(if sensitive { 11 } else { 12 }, if sensitive { c } else { fold_scalar(c) })
 }
 
-fn escaped_op(c: u64, sensitive: bool, glob: bool) -> unit needs { native } {
-    let base = lower(c);
-    if !glob && (base == 100 || base == 119 || base == 115) {
-        let ascii = cell(wrap_add(cell(103), 4)) >= 2;
-        append_op(if ascii { 18 } else { 15 }, c)
+// Opcode 7 is a zero-width word assertion. Bit 3 selects ASCII words.
+// Keep a numeric repetition such as \b{2} for the ordinary repeat parser.
+fn boundary_kind(c: u64) -> u64 needs { native } {
+    let open = wrap_add(cell(104), 1);
+    let start = wrap_add(open, 1);
+    let limit = cell(105);
+    if c == 98 && start < limit && cell(open) == 123 && !decimal_digit(cell(start)) {
+        set(104, start);
+        while cell(104) < limit && cell(cell(104)) != 125 {
+            syntax(cell(cell(104)) < 128);
+            inc(104)
+        };
+        syntax(cell(104) < limit);
+        let name = bytes_from_cells(start, wrap_sub(cell(104), start));
+        if equal(name, "start") { 2 } else {
+            if equal(name, "end") { 3 } else {
+                if equal(name, "start-half") { 4 } else { syntax(equal(name, "end-half")); 5 }
+            }
+        }
     } else {
-        if !glob && (c == 110 || c == 114 || c == 116) {
-            literal_op(if c == 110 { 10 } else { if c == 114 { 13 } else { 9 } }, true)
+        if c == 98 { 0 } else { if c == 66 { 1 } else { if c == 60 { 2 } else { 3 } } }
+    }
+}
+
+fn escaped_literal(c: u64, sensitive: bool) -> unit needs { native } {
+    let base = lower(c);
+    if c == 110 || c == 114 || c == 116 {
+        literal_op(if c == 110 { 10 } else { if c == 114 { 13 } else { 9 } }, true)
+    } else {
+        syntax(!((base >= 97 && base <= 122) || decimal_digit(c)));
+        literal_op(c, sensitive)
+    }
+}
+
+fn escaped_op(c: u64, sensitive: bool) -> unit needs { native } {
+    let base = lower(c);
+    let ascii = (cell(wrap_add(cell(103), 4)) & 2) != 0;
+    if c == 65 || c == 122 {
+        append_op(if c == 65 { 3 } else { 4 }, 0)
+    } else {
+        if base == 98 || c == 60 || c == 62 {
+            append_op(7, wrap_add(boundary_kind(c), if ascii { 8 } else { 0 }))
         } else {
-            syntax(glob || !((base >= 97 && base <= 122) || (c >= 48 && c <= 57)));
-            literal_op(c, sensitive)
+            if base == 100 || base == 119 || base == 115 {
+                append_op(if ascii { 18 } else { 15 }, c)
+            } else { escaped_literal(c, sensitive) }
         }
     }
 }
@@ -425,7 +460,9 @@ fn compile_atom(c: u64, regex: bool, glob: bool) -> unit needs { native } {
             let escaped = cell(cell(104));
             if regex && (escaped == 112 || escaped == 80) {
                 property_op(escaped == 80)
-            } else { escaped_op(escaped, sensitive, glob) };
+            } else {
+                if glob { literal_op(escaped, sensitive) } else { escaped_op(escaped, sensitive) }
+            };
             inc(104)
         } else {
             if glob && c == 63 { append_op(9, 0) } else {
@@ -502,9 +539,9 @@ fn smart_case(start: u64, n: u64) -> unit needs { native } {
             if uppercase_class(first) { set(23, 1) }
         } else {
             if (c >= 65 && c <= 90) || (cell(8) != 3 && c >= 128 && utf8_is_uppercase(c)) { set(23, 1) };
-            if c == 92 && cell(8) == 3 && cell(104) < end {
+            if c == 92 && (cell(8) == 3 || cell(8) == 0) && cell(104) < end {
                 let escaped = cell(cell(104));
-                if escaped >= 65 && escaped <= 90 { set(23, 1) };
+                if cell(8) == 3 && escaped >= 65 && escaped <= 90 { set(23, 1) };
                 inc(104)
             }
         }
@@ -617,12 +654,28 @@ fn activate(pc: u64) -> unit needs { native } {
     }
 }
 
+fn word_assertion(tag: u64, previous: u64, current: u64) -> bool {
+    let ascii = tag >= 8;
+    let kind = tag & 7;
+    let left = shorthand(119, previous, ascii);
+    let right = shorthand(119, current, ascii);
+    // A malformed byte is non-word for a boundary but cannot prove a
+    // Unicode non-boundary or the absence of a word on its own side.
+    let valid_left = ascii || previous <= 1114111;
+    let valid_right = ascii || current <= 1114111;
+    (kind == 0 && left != right) ||
+        (kind == 1 && left == right && valid_left && valid_right) ||
+        (kind == 2 && !left && right) || (kind == 3 && left && !right) ||
+        (kind == 4 && !left && valid_left) || (kind == 5 && !right && valid_right)
+}
+
 fn execute(start: u64, n: u64, entry_pc: u64) -> bool needs { native } {
     let search = cell(8) <= 1;
     set(38, 1462000);
     set(108, 0);
     set(112, 0);
     set(115, 0);
+    set(207, 0);
     while cell(115) <= n && cell(112) == 0 {
         let i = cell(115);
         let raw = if i < n { cell(wrap_add(start, i)) } else { 0 };
@@ -645,6 +698,7 @@ fn execute(start: u64, n: u64, entry_pc: u64) -> bool needs { native } {
             let next = wrap_add(pc, 1);
             if op == 1 || op == 2 { activate(val) };
             if op == 2 || op == 6 || (op == 3 && i == 0) || (op == 4 && i == n) { activate(next) };
+            if op == 7 && word_assertion(val, cell(207), c) { activate(next) };
             if op == 5 { set(112, 1) };
             if op >= 8 && i < n && c <= 1114111 && consumes(op, val, c) {
                 set(wrap_add(other, cell(110)), next);
@@ -653,6 +707,7 @@ fn execute(start: u64, n: u64, entry_pc: u64) -> bool needs { native } {
             inc(111)
         };
         set(38, other);
+        set(207, c);
         set(108, cell(110));
         set(115, wrap_add(i, if decode && c <= 1114111 { utf8_width(c) } else { 1 }))
     };

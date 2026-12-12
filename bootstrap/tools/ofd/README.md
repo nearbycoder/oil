@@ -71,7 +71,9 @@ has a broader set of options. Timings for that command do not apply here.
 - Patterns use Unicode smart case with `-i` and `-s` overrides.
   `-F` selects literal substring matching, `--exact` matches the full basename,
   and `-g` supports `?`, `*`, character ranges and brace alternatives. Add
-  required patterns with `--and`. Regex searches support anchors, groups,
+  required patterns with `--and`. Regex searches support anchors (`^`, `$`,
+  `\A`, `\z`), word boundaries (`\b`, `\B`, `\<`, `\>` and the named
+  `\b{start}`, `\b{end}`, `\b{start-half}`, `\b{end-half}` forms), groups,
   alternation, ASCII POSIX classes, class intersection, escapes such as `\d`, and counted or unbounded
   repetitions. A Thompson state machine visits each instruction at most
   once per input position. Regex and fixed-string matching use Unicode
