@@ -109,6 +109,18 @@ For example, in the [frame protocol](../../tests/const/protocol/),
 lists. Signatures retain the type and initializer with normalized
 spacing. The session does not evaluate constant expressions.
 
+In the [checked array update](../../tests/array-set/update.oil), a
+`deps` query on `revise` returns `SIZE`, `mark`, `trace` and `revise`.
+The return type keeps `result<[u64; SIZE], u64>`. A cursor on `SIZE` in
+a parameter, return type or local result annotation selects the constant.
+Calls inside all three operands of `array_set` contribute dependencies.
+
+The builtin itself has no source declaration. Selecting it at line 14,
+byte column 20 gives `unresolved_reference`. A visible function named
+`array_set` takes precedence, even if declared later. To select a private
+helper, use a call or definition in its own file. A call through a
+callback parameter named `array_set` gives `no_symbol`.
+
 Signatures include [option](../../tests/option/) payloads and
 [callback](../../tests/callbacks/) parameter types. In `apply(increment, 41)`,
 the caller depends on both `apply` and the function `increment`. A cursor on

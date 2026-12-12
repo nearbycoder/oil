@@ -22,7 +22,10 @@ fn load_sources() -> bytes needs { native, fs, args, stdout } {
         if length == 0 || length > 4096 || wrap_sub(begin, base) > 300000 + 524288 {
             input_error("path_limit", base)
         };
-        let copied = bytes_to_cells(path, at, length);
+        match bytes_to_cells(path, at, length) {
+            ok(n) {}
+            err(code) { input_error("path_limit", base) }
+        };
         set(wrap_sub(begin, 1), 0);
         let capacity = wrap_sub(2097152, base);
         let n = match file_read(path, begin, capacity) {

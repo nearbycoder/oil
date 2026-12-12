@@ -381,6 +381,135 @@ def private_cases(tmp):
                                     declarations=rows, tests=tests)
 
 
+def array_set_cases(tmp):
+    # Compare against one-shot context on the compiler's checked update example.
+    example = ["tests/array-set/update.oil"]
+    revise, _, _, width = compare(example, [
+        (named("revise", "deps"), None), (position(0, 14, 20), "unresolved_reference"),
+        (named("array_set"), "missing_root"), (named("SIZE"), None),
+    ])
+    assert [r["name"] for r in revise["declarations"]] == ["SIZE", "mark", "trace", "revise"]
+    assert [(r["name"], r["distance"]) for r in width["declarations"]] == [
+        ("SIZE", 0), ("trace", 1), ("revise", 1), ("main", 1)]
+
+    # Three distinct operands, a qualified variant and a compact local result
+    # annotation. The other files give array_set two different private targets.
+    native = """const WIDTH:u64=2;
+enum Slot { At(u64) }
+fn base()->[u64;2]{[10,20]}
+fn offset(s:Slot)->u64{match s{Slot.At(i){i}}}
+fn value()->u64{42}
+fn revise()->result<[u64;(WIDTH+0)],u64>{
+    let label="é😀"; let r:result<[u64;WIDTH],u64>=array_set(base(),offset(Slot.At(1)),value(),);
+    r
+}
+fn check(r:result<[u64;WIDTH],u64>)->bool{match r{ok(a){a[1]==42}err(i){false}}}
+fn test_update()->bool{check(revise())}
+fn test_other()->bool{let array_set=[1,2,3,4,5,6,7,8];array_set[7]==8}
+""".encode()
+    files = [tmp / name for name in ("checked.oil", "west.oil", "east.oil")]
+    parts = [native]
+    for side, delta in (("west", 2), ("east", 3)):
+        expected = 40 + delta
+        parts.append((f'fn test_{side}()->bool{{\r\n'
+                      f'    let label="é😀"; array_set(40)=={expected} && apply(array_set)=={expected}\r\n'
+                      '}\r\nprivate fn apply(array_set:fn(u64)->u64)->u64{array_set(40)}\r\n'
+                      f'private fn array_set(n:u64)->u64{{wrap_add(n,{delta})}}\r\n').encode())
+    for path, data in zip(files, parts):
+        path.write_bytes(data)
+
+    with live_session(files) as (_, ask, guard):
+        def query(mode, **fields):
+            return ask(dict(mode=mode, snapshot=guard, **fields))
+
+        def reference(file, start, name, owner, mode="impact"):
+            # Select the last byte of the token after multibyte text. The
+            # cursor records both the requested byte and the full token span.
+            data = parts[file]
+            line = data.count(b"\n", 0, start) + 1
+            column = start - data.rfind(b"\n", 0, start)
+            base = sum(len(p) + 1 for p in parts[:file])
+            end = start + len(name)
+            doc = query(mode, file=file, byte=end - 1)
+            assert doc == query(mode, file=file, line=line, column=column + len(name) - 1)
+            assert doc.pop("cursor") == {
+                "kind": "reference", "name": name, "owner": owner, "combinedByte": base + end - 1,
+                "location": {"file": file, "byte": start, "endByte": end, "combinedByte": base + start,
+                             "line": line, "column": column}}
+            root, = [r for r in doc["declarations"] if r["distance"] == 0]
+            assert query(mode, id=root["id"]) == doc
+            return doc
+
+        def graph(doc):
+            rows = doc["declarations"]
+            root, = [r for r in rows if "source" in r]
+            assert root["distance"] == 0 and root["name"] == doc["root"]
+            assert root["source"].encode() == parts[root["file"]][root["start"]:root["end"]]
+            return [(r["id"], r["distance"]) for r in rows]
+
+        assert query("snapshot")["files"] == list(map(str, files))
+        deps = query("deps", name="test_update")
+        assert graph(deps) == [(0, 2), (1, 2), (2, 2), (3, 2), (4, 2), (5, 1), (6, 1), (7, 0)]
+        assert deps["declarations"][5]["signature"] == "fn revise() -> result<[u64; (WIDTH + 0)], u64>"
+        assert deps["declarations"][6]["signature"] == "fn check(r: result<[u64; WIDTH], u64>) -> bool"
+        revise = reference(0, native.rindex(b"revise"), "revise", 7, "deps")
+        assert graph(revise) == [(0, 1), (1, 1), (2, 1), (3, 1), (4, 1), (5, 0)]
+        expected = native[native.index(b"fn revise"):native.index(b"\nfn check")]
+        assert revise["declarations"][-1]["source"].encode() == expected
+        assert graph(query("deps", name="test_other")) == [(8, 0)]
+        assert query("deps", file=0, byte=native.rindex(b"array_set"))["error"]["code"] == "no_symbol"
+        builtin = native.index(b"array_set")
+        assert query("deps", file=0, byte=builtin)["error"]["code"] == "unresolved_reference"
+        for i, name in enumerate(("base", "offset", "value"), 2):
+            hit = reference(0, native.index(name.encode(), builtin), name, 5)
+            assert graph(hit) == [(i, 0), (5, 1), (7, 2)] and hit["tests"] == ["test_update"]
+        slot = reference(0, native.index(b"Slot.At", builtin), "Slot", 5)
+        assert reference(0, native.index(b"At(", builtin), "At", 5) == slot
+        assert graph(slot) == [(1, 0), (3, 1), (5, 1), (7, 2)]
+        width = query("impact", name="WIDTH")
+        assert graph(width) == [(0, 0), (5, 1), (6, 1), (7, 2)]
+        for marker, owner in ((b"WIDTH+", 5), (b"WIDTH],u64>=", 5), (b"WIDTH],u64>)", 6)):
+            assert reference(0, native.index(marker), "WIDTH", owner) == width
+
+        for file, side, caller in ((1, "west", 9), (2, "east", 12)):
+            data = parts[file]
+            for mode in ("deps", "impact"):
+                assert query(mode, name="array_set", offset=0, limit=1)["error"]["code"] == "ambiguous_name"
+            # Direct and callback argument sites select the same private
+            # function. The parameter call in apply has no global target.
+            hit = reference(file, data.index(b"array_set"), "array_set", caller)
+            assert reference(file, data.index(b"array_set)"), "array_set", caller) == hit
+            assert graph(hit) == [(caller, 1), (caller + 2, 0)] and hit["tests"] == ["test_" + side]
+            assert hit["declarations"][-1]["source"].encode() == data.splitlines()[-1]
+            assert graph(reference(file, data.index(b"apply"), "apply", caller, "deps")) == [(caller + 1, 0)]
+            assert query("impact", file=file, byte=data.rindex(b"array_set(40)"))["error"]["code"] == "no_symbol"
+            assert graph(query("deps", id=caller)) == [(caller, 0), (caller + 1, 1), (caller + 2, 1)]
+
+        # Swapping the two files reuses the same IDs and positions for
+        # different helpers. Neither process should accept the other's guard.
+        swapped = [files[0], files[2], files[1]]
+        other = digest(swapped)
+        stale, fresh = batch(swapped, [dict(mode="impact", id=11, snapshot=s) for s in (guard, other)])
+        assert stale["error"]["code"] == "stale_snapshot" and fresh["tests"] == ["test_east"]
+        assert ask(dict(mode="impact", id=11, snapshot=other))["error"]["code"] == "stale_snapshot"
+        assert query("impact", id=11)["tests"] == ["test_west"]
+        assert query("deps", name="test_update") == deps
+
+    # The same three-argument call binds to a later shared declaration.
+    # The unrelated local array and its subscript are still ordinary values.
+    shared = tmp / "shared.oil"
+    shared.write_bytes(b"fn array_set(a:[u64;2],i:u64,x:u64)->result<[u64;2],u64>{ok(array_with(a,1,x))}")
+    impact, call, local = batch([files[0], shared], [
+        named("array_set"), {"mode": "impact", "file": 0, "byte": builtin},
+        {"mode": "deps", "file": 0, "byte": native.rindex(b"array_set")},
+    ])
+    assert call.pop("cursor")["owner"] == 5 and call == impact
+    assert [(r["name"], r["distance"]) for r in impact["declarations"]] == [
+        ("revise", 1), ("test_update", 2), ("array_set", 0)]
+    assert impact["declarations"][-1]["source"].encode() == shared.read_bytes()
+    assert local["error"]["code"] == "no_symbol"
+
+
 def source_cases(tmp):
     path = tmp / 'café "quotes"\\\t\n.oil'
     live_edits(path)
@@ -415,10 +544,12 @@ def source_cases(tmp):
     assert json.loads(run(SESSION, "--help"))["requestBytes"] == 4096
     for args in ([], ["--"], ["-"], ["--unknown", path]):
         assert json.loads(run(SESSION, *args, exit_code=2))["error"]["code"] == "usage"
+    assert json.loads(run(SESSION, "x" * 4097, exit_code=2))["error"]["code"] == "path_limit"
     path.unlink()
     assert json.loads(run(SESSION, path, exit_code=2))["error"]["code"] == "read_source"
     for source in (b"fn bad()->unit {", b"fn f()->unit {}\0", b"fn f()->unit {} fn f()->unit {}",
-                   b"fn f(x:option<>)->unit{}", b"fn f(x:fn(Missing)->u64)->unit{}"):
+                   b"fn f(x:option<>)->unit{}", b"fn f(x:fn(Missing)->u64)->unit{}",
+                   b"fn f()->result<[u64;8],u64>{}", b"fn f(r:result<[u64;2],bool>)->unit{}"):
         path.write_bytes(source)
         expected = run(CONTEXT, "--deps", "f", path, exit_code=2)
         assert run(SESSION, path, data=encode(SNAPSHOT), exit_code=2) == expected
@@ -479,6 +610,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         source_cases(Path(directory))
         private_cases(Path(directory))
+        array_set_cases(Path(directory))
         option_callback_cases(Path(directory) / "callbacks.oil")
         limits(Path(directory))
-    print("osession stream, snapshot, private navigation, limits and one-shot parity tests passed")
+    print("osession stream, snapshot, private navigation, array_set, limits and one-shot parity tests passed")
