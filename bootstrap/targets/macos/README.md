@@ -223,22 +223,69 @@ registers, binary I/O, EOF, exit status, interrupted calls, short writes,
 capture overflow, input restoration, failed redirects, seeks past 4 GiB
 and I/O errors.
 
-**Platform validation remains open.** Linux cannot verify Apple's loader,
-the Darwin syscall ABI or acceptance of the embedded signature.
-For native testing, copy the six suite executables (`hello`, `args`,
-`mirror`, `stream`, `packed-stream`, `wc`) with their execute bits to
-an Apple silicon Mac along with
-[verify-macos.sh](verify-macos.sh) and [verify-samples.sh](verify-samples.sh). Keep the scripts together and run the following
-in a native ARM64 shell.
+### Native Apple silicon verification
+
+Use the Linux cross-compiler to prepare a portable directory of executables,
+binary test input and expected output. From the repository root, choose a
+new directory and run the following commands.
 
 ```sh
-sh verify-macos.sh --suite ./samples
+bootstrap/targets/macos/verify.sh --bundle oil-mac-tests
+tar -czf oil-mac-tests.tar.gz oil-mac-tests
+sha256sum oil-mac-tests.tar.gz
 ```
 
-The script invokes Apple's `codesign --verify --strict` for each image,
-then checks exact output, binary input and exit status. A smaller smoke
-test needs only the hello executable and `verify-macos.sh`.
+Copy the archive to an Apple silicon Mac. Check its digest against the
+Linux output before extracting. Only run bundles from a trusted build.
+In a native ARM64 shell with Python 3, use a fresh directory.
 
 ```sh
-sh verify-macos.sh ./hello
+shasum -a 256 oil-mac-tests.tar.gz
+tar -xzf oil-mac-tests.tar.gz
+sh oil-mac-tests/verify-macos.sh --suite ./oil-mac-tests
 ```
+
+[The sample checks](verify-samples.sh) cover six programs, including
+a multi-file word counter and byte streams containing NULs.
+[The replay harness](native_suite.py) sends the remaining inputs through
+pipes, compares stdout and stderr byte for byte and requires exact exit
+codes, including deliberate failures. A temporary directory holds the
+redirect fixtures. The suite also tests argument and environment handling,
+signed image loading, large file offsets, bounded capture, pixel storage,
+records, enum matching and full-width results. The test scripts use
+Apple's `codesign --verify --strict` to check the original signatures.
+They do not sign the programs again.
+
+For a smoke test without Python, copy just `hello` and
+[verify-macos.sh](verify-macos.sh) and run `sh verify-macos.sh ./hello`.
+The six samples also work without the manifest if both shell scripts are
+present. A native run exercises the generated executables. Building the
+compiler itself still requires Linux.
+
+### Repeating the suite over SSH
+
+[verify-ssh.sh](verify-ssh.sh) builds a fresh bundle on Linux and streams
+it to a preconfigured Mac destination. It requires an existing host key
+pin and uses non-interactive authentication. For example, with the local
+SSH alias `oil-mac`, run the following from the repository root.
+
+```sh
+ssh -T oil-mac oil-darwin-info
+bootstrap/targets/macos/verify-ssh.sh oil-mac
+```
+
+The Mac needs native ARM64 Python 3.9 or newer. Keep [receive.py](receive.py),
+[native_suite.py](native_suite.py) and both verification shell scripts in
+the same private folder on the Mac. Run the receiver as an SSH forced
+command using an absolute path to Python and `-IB`. The two requests are
+`oil-darwin-info` for the platform and `oil-darwin-check` for the suite.
+The latter reads an uncompressed tar stream limited to 32 MiB. It accepts
+a flat list of ARM64 images, the test manifest and the known script names.
+It always uses the Mac's installed copies of the scripts. The working
+directory is temporary.
+
+**Trust the build host as a code publisher.** Each uploaded program
+executes with the test user's access. An ad hoc signature checks image
+integrity and does not establish who built it. Use a dedicated key,
+restrict the source address, disable interactive access and forwarding,
+and keep the private key and host-specific configuration out of Git.

@@ -1,6 +1,5 @@
 """Compare the Darwin backend against the standard Linux backend."""
 from pathlib import Path
-import os
 import runpy
 import struct
 import subprocess
@@ -8,15 +7,8 @@ import sys
 import json
 import shutil
 
+from native_suite import Bundle, test_environment
 from verify import expect, verify_image, verify_sha, verify_tampering
-
-
-def probe_environment():
-    # Preserve loader settings for the emulator while making absent names
-    # and case sensitivity independent of the user's shell.
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("OIL_TEST_")}
-    env.update(OIL_TEST_AB="longer", OIL_TEST_A="a=b λ", OIL_TEST_EMPTY="")
-    return env
 
 
 def branch(start, end, link=False):
@@ -110,10 +102,10 @@ def execute(tmp, runner, image, args=(), data=b"", mode="normal", *, pixels=Fals
     path.write_bytes(test)
     path.chmod(0o700)
     return subprocess.run([*runner, path, *args], input=data, capture_output=True,
-                          env=probe_environment(), timeout=60 if pixels else 10)
+                          env=test_environment(), timeout=60 if pixels else 10)
 
 
-def verify_pixel_program(tmp, arch, runner, command, seed, source, output, flags=()):
+def verify_pixel_program(bundle, tmp, arch, runner, command, seed, source, output, flags=()):
     native = tmp / f"{source.stem}-reference-{arch}"
     apple = tmp / f"{source.stem}-target-{arch}"
     subprocess.run([*seed, "build", source, "-o", native], check=True, timeout=15)
@@ -126,6 +118,7 @@ def verify_pixel_program(tmp, arch, runner, command, seed, source, output, flags
     for flag in ("", *flags):
         args = (flag,) if flag else ()
         expected = (2, b"", b"") if flag else (0, output, b"")
+        bundle.add(apple, expected[0], args, expected[1])
         actual = subprocess.run([*runner, native, *args], capture_output=True, timeout=60)
         expect((actual.returncode, actual.stdout, actual.stderr), expected)
         if arch == "arm64":
@@ -133,9 +126,9 @@ def verify_pixel_program(tmp, arch, runner, command, seed, source, output, flags
             expect((actual.returncode, actual.stdout, actual.stderr), expected)
 
 
-def verify_pixels(tmp, arch, runner, command, seed):
+def verify_pixels(bundle, tmp, arch, runner, command, seed):
     # The Linux example checks every pixel, the cell workspace and snapshots.
-    verify_pixel_program(tmp, arch, runner, command, seed, Path("../../tests/targets/pixels.oil"),
+    verify_pixel_program(bundle, tmp, arch, runner, command, seed, Path("../../tests/targets/pixels.oil"),
                          b"A\n16777216\n", ("load", "store", "huge", "huge-store", "color", "cell"))
     # Fill both arenas to their final byte and keep a marker at pixel
     # zero. An overlap at either edge of the capture buffer is observable.
@@ -158,7 +151,7 @@ fn main() -> unit needs { native, stdout } {
     print(pixel_load(0))
 }
 """)
-    verify_pixel_program(tmp, arch, runner, command, seed, source, b"4194304\n251\n4095\n4294967295\n")
+    verify_pixel_program(bundle, tmp, arch, runner, command, seed, source, b"4194304\n251\n4095\n4294967295\n")
 
 
 def verify_checks(tmp, seed, command):
@@ -202,7 +195,7 @@ def verify_checks(tmp, seed, command):
     expect(json.loads(result.stdout)["diagnostics"][0]["message"], "macOS constant data too large")
 
 
-def verify_imports(tmp, arch, runner, command):
+def verify_imports(bundle, tmp, arch, runner, command):
     # The import traversal reuses storage for the literal pool. Check
     # both the runtime empty string and the first source literal.
     root = tmp / "root.oil"
@@ -236,9 +229,11 @@ def verify_imports(tmp, arch, runner, command):
     other = tmp / f"imports-ordered-{'x64' if arch == 'arm64' else 'arm64'}"
     if other.exists():
         expect(other.read_bytes(), image)
+    imported = b"\n<imported before after>\n"
+    bundle.add(ordered, 0, stdout=imported)
     if arch == "arm64":
         actual = execute(tmp, runner, image)
-        expect((actual.returncode, actual.stdout, actual.stderr), (0, b"\n<imported before after>\n", b""))
+        expect((actual.returncode, actual.stdout, actual.stderr), (0, imported, b""))
     leaf.write_text("use root;")
     failed = subprocess.run([*command, "check", root, "--json"], capture_output=True, timeout=10)
     expect(failed.returncode, 2)
@@ -251,8 +246,9 @@ def verify(tmp, arch, runner):
     seed = [*runner, f"../../seeds/oil-linux-{arch}"]
     verify_sha(tmp, [*runner, tmp / f"sha-{arch}"])
     verify_checks(tmp, seed, command)
-    verify_pixels(tmp, arch, runner, command, seed)
-    verify_imports(tmp, arch, runner, command)
+    bundle = Bundle(tmp / "suite" if (tmp / "suite").exists() and not runner else None)
+    verify_pixels(bundle, tmp, arch, runner, command, seed)
+    verify_imports(bundle, tmp, arch, runner, command)
     # Reuse the independent byte oracle, including the randomized child
     # views and sentinels that detect writes outside a slice.
     slices, observations = runpy.run_path("../../tests/slices.py")["program"]()
@@ -469,6 +465,12 @@ def verify(tmp, arch, runner):
     for size in (15536, 15537, 65535):
         cases.append((b'fn main()->unit needs{stdout}{write("' + b'a' * size + b'")}',
                       0, (), b'a' * size))
+    cases.extend([
+        (Path("../../../examples/variants.oil").read_bytes(), 0, (), b"true\nfalse\n"),
+        (b"record Pair(lo:u64,hi:u64);fn upper(p:Pair,)->result{ok(p.hi)}"
+         b"fn main()->unit needs{stdout}{let p=Pair(1,18446744073709551615,);"
+         b"match upper(p){ok(n){print(n)}err(e){print(0)}}}", 0, (), b"18446744073709551615\n"),
+    ])
     for i, (source, expected, *options) in enumerate(cases):
         args = options[0] if options else ()
         stdout = options[1] if len(options) > 1 else b""
@@ -481,11 +483,12 @@ def verify(tmp, arch, runner):
         apple = tmp / f"target-{arch}-{i}"
         subprocess.run([*seed, "build", src, "-o", native], check=True, timeout=10)
         oracle = subprocess.run([*runner, native, *args], input=data, capture_output=True,
-                                env=probe_environment(), timeout=10)
+                                env=test_environment(), timeout=10)
         expect((oracle.returncode, oracle.stdout, oracle.stderr), (expected, stdout, stderr))
         subprocess.run([*command, src, "-o", apple], check=True, timeout=10)
         image = apple.read_bytes()
         start, pool = verify_image(image)
+        bundle.add(apple, expected, args, stdout, data, stderr)
         if i == 0:
             verify_tampering(image)
         # Each ADR x0 must point inside the separate NUL-terminated pool.
@@ -521,15 +524,18 @@ def verify(tmp, arch, runner):
     other = tmp / f"packed-{'x64' if arch == 'arm64' else 'arm64'}"
     if other.exists():
         expect(other.read_bytes(), image)
-    if arch == "arm64":
-        actual = execute(tmp, runner, image, data=bytes(range(8)))
-        expect((actual.returncode, actual.stdout, actual.stderr), (0, bytes(range(7)) + b"\xff", b""))
-        for flag in ("get", "word", "set", "value", "dynamic", "dest", "src", "count", "find",
-                     "pair", "mask", "byte", "tail", "last-pair", "last", "invalid-pair", "count-end",
-                     "bad-byte", "remove-past", "remove-wrap", "remove-table", "remove-left",
-                     "remove-right", "remove-alias", "wide-mask", "wide-count", "wide-symbol"):
-            actual = execute(tmp, runner, image, args=(flag,))
-            expect((actual.returncode, actual.stdout, actual.stderr), (2, b"", b""))
+    flags = ("get", "word", "set", "value", "dynamic", "dest", "src", "count", "find",
+             "pair", "mask", "byte", "tail", "last-pair", "last", "invalid-pair", "count-end",
+             "bad-byte", "remove-past", "remove-wrap", "remove-table", "remove-left",
+             "remove-right", "remove-alias", "wide-mask", "wide-count", "wide-symbol")
+    for flag in ("", *flags):
+        args = (flag,) if flag else ()
+        data = b"" if flag else bytes(range(8))
+        expected = (2, b"", b"") if flag else (0, bytes(range(7)) + b"\xff", b"")
+        bundle.add(packed, expected[0], args, expected[1], data)
+        if arch == "arm64":
+            actual = execute(tmp, runner, image, args=args, data=data)
+            expect((actual.returncode, actual.stdout, actual.stderr), expected)
     sources = ["counts.oil", "wc.oil"]
     native = tmp / f"counts-reference-{arch}"
     apple = tmp / f"counts-target-{arch}"
@@ -549,6 +555,7 @@ def verify(tmp, arch, runner):
         expect(other.read_bytes(), image)
     for data in (b"", b"two words\n", b"a" * 4097 + b"\r\nlong\tword\0!"):
         expected = f"{data.count(bytes([10]))} {len(data.split())} {len(data)}\n".encode()
+        bundle.add(apple, 0, stdout=expected, data=data, name="wc")
         actual = subprocess.run([*runner, native], input=data, capture_output=True, timeout=10)
         expect((actual.returncode, actual.stdout, actual.stderr), (0, expected, b""))
         if arch == "arm64":
@@ -654,6 +661,7 @@ def verify(tmp, arch, runner):
         for symbol in ("_main", "__mh_execute_header", "svc", "ret"):
             if symbol not in listing:
                 raise AssertionError(f"missing {symbol} in llvm-objdump")
+    bundle.save()
     print(f"Verified signatures, {len(cases) + 5} compiled Darwin programs and checker errors from linux-{arch}")
 
 

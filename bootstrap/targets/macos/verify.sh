@@ -1,6 +1,19 @@
 #!/usr/bin/env bash
 # Validation uses Python's independent SHA-256 and binary decoders.
 set -euo pipefail
+destination=
+if (( $# )); then
+    if [[ $# != 2 || $1 != --bundle || -z ${2:-} ]]; then
+        echo "Usage: $0 [--bundle NEW_DIRECTORY]" >&2
+        exit 2
+    fi
+    destination=$2
+    if [[ $destination != /* ]]; then destination="$PWD/$destination"; fi
+    if [[ -e $destination || -L $destination ]]; then
+        echo "Refusing to overwrite $destination" >&2
+        exit 2
+    fi
+fi
 cd "$(dirname "$0")"
 case "$(uname -sm)" in
     "Linux x86_64") host=x64; other=arm64; emulator=${QEMU_AARCH64:-} ;;
@@ -25,6 +38,8 @@ build() {
 
 # Exercise the sample assertions on the host before using them on Darwin.
 sh -n verify-macos.sh
+bash -n verify-ssh.sh
+python3 -B test_receive.py
 for example in hello args mirror stream packed-stream; do
     "$host_seed" build "$example.oil" -o "$tmp/$example"
 done
@@ -46,9 +61,20 @@ check() {
     python3 -B verify_shared.py "$tmp" "$target" "$@"
 }
 
+if [[ -n $destination ]]; then mkdir "$tmp/suite"; fi
 check "$host"
 if [[ -n $emulator ]]; then
     check "$other" "$emulator"
 else
     echo "SKIP linux-$other execution (no emulator configured)"
+fi
+
+if [[ -n $destination ]]; then
+    for example in hello args mirror stream packed-stream; do
+        "$tmp/shared-$host" "$example.oil" -o "$tmp/suite/$example"
+    done
+    cp verify-macos.sh verify-samples.sh native_suite.py "$tmp/suite/"
+    mkdir "$destination"
+    cp -R "$tmp/suite/." "$destination/"
+    echo "Mac verification bundle written to $destination"
 fi

@@ -12,6 +12,9 @@ if [ "$#" = 2 ] && [ "$1" = --suite ]; then
     done
     sh "$(dirname "$0")/verify-samples.sh" "$dir"
     echo 'Verified six signatures and sample programs on macOS arm64'
+    if [ -f "$dir/cases.json" ]; then
+        python3 -IB "$dir/native_suite.py"
+    fi
     exit 0
 fi
 if [ "$#" -ne 1 ]; then
