@@ -7,11 +7,42 @@ fn j_help() -> unit needs { stdout } {
     print("  -R raw input, -s slurp, -n null input, -e exit status");
     print("  -r raw strings, -c compact JSON, -j join raw outputs, --raw-output0");
     print("  -S sort keys, -a ASCII, -M monochrome, -b binary, --unbuffered");
-    print("  -f, --from-file FILTER, -- ends options")
+    print("  --tab or --indent N for -1 through 7, -- ends options");
+    print("  -f, --from-file FILTER")
 }
 
 fn j_opt_flag(bits: u64) -> unit needs { native } {
     j_set(8, cell(8) | bits)
+}
+
+fn j_opt_take() -> bytes needs { native, args } {
+    let index = cell(12067);
+    j_require(index < argc(), "J606 missing option operand at byte");
+    j_inc(12067);
+    arg(index)
+}
+
+// The last of -c, --tab, and --indent wins. Width zero keeps pretty
+// line breaks and a space after each colon, unlike compact output.
+fn j_opt_format(bits: u64, width: u64) -> unit needs { native } {
+    let format = 2 | 1024 | 2048;
+    j_set(8, (cell(8) & (18446744073709551615 ^ format)) | bits);
+    j_set(12066, width)
+}
+
+fn j_opt_indent(value: bytes) -> unit needs { native } {
+    let first = byte_or(value, 0, 0);
+    let negative = first == 45;
+    let start = if negative || first == 43 { 1 } else { 0 };
+    let size = len(value);
+    j_require(size > start, "J607 invalid indentation at byte");
+    let width = fold i in range(wrap_sub(size, start)) with n = 0 {
+        let c = byte_or(value, wrap_add(start, i), 0);
+        j_require(n == 0 && c >= 48 && c <= 55, "J607 invalid indentation at byte");
+        wrap_sub(c, 48)
+    };
+    j_require(!negative || width <= 1, "J607 invalid indentation at byte");
+    if negative && width == 1 { j_opt_format(1024, 0) } else { j_opt_format(2048, width) }
 }
 
 // Long and clustered short options share one dispatcher. Codes above
@@ -20,11 +51,11 @@ fn j_opt_alias(word: bytes, name: bytes, code: u64) -> unit needs { native } {
     if equal(word, name) { j_set(12086, code) }
 }
 
-fn j_opt_letter(c: u64) -> unit needs { native, stdout } {
+fn j_opt_letter(c: u64) -> unit needs { native, args, stdout } {
     if c == 104 { j_help(); process_exit(0) };
     if c == 102 { j_set(12070, 1) };
     if c == 114 { j_opt_flag(1) };
-    if c == 99 { j_opt_flag(2) };
+    if c == 99 { j_opt_format(2, 0) };
     if c == 106 { j_opt_flag(5) };
     if c == 101 { j_opt_flag(16) };
     if c == 82 { j_opt_flag(32) };
@@ -34,12 +65,14 @@ fn j_opt_letter(c: u64) -> unit needs { native, stdout } {
     if c == 97 { j_opt_flag(512) };
     if c == 256 { j_opt_flag(9) };
     if c == 257 { j_opt_flag(4096) };
+    if c == 258 { j_opt_format(1024, 0) };
+    if c == 259 { j_opt_indent(j_opt_take()) };
     j_require(c == 114 || c == 99 || c == 106 || c == 101 || c == 77 || c == 98
         || c == 82 || c == 115 || c == 110 || c == 102 || c == 83 || c == 97 || c >= 256,
         "J602 unknown short option at byte")
 }
 
-fn j_opt_long(option: bytes) -> unit needs { native, stdout } {
+fn j_opt_long(option: bytes) -> unit needs { native, args, stdout } {
     j_set(12086, 0);
     j_opt_alias(option, "--help", 104);
     j_opt_alias(option, "--from-file", 102);
@@ -56,6 +89,8 @@ fn j_opt_long(option: bytes) -> unit needs { native, stdout } {
     j_opt_alias(option, "--ascii-output", 97);
     j_opt_alias(option, "--raw-output0", 256);
     j_opt_alias(option, "--unbuffered", 257);
+    j_opt_alias(option, "--tab", 258);
+    j_opt_alias(option, "--indent", 259);
     j_require(cell(12086) != 0, "J601 unknown long option at byte");
     j_opt_letter(cell(12086))
 }

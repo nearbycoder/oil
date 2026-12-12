@@ -77,6 +77,13 @@ def verify(executable, runner):
         compare(["--sort-keys", "--ascii-output", "."], nested)
         compare(["-ca", ".z"], nested)
         compare(["--unbuffered", "-r", ".v", "part one"])
+        for width in ("-1", "0", "+3", "7", "-00", "-01", "008", "-2", "2x", ""):
+            compare(["--indent", width, "."], nested)
+        compare(["-c", "--tab", "."], nested)
+        compare(["--tab", "--indent", "4", "."], nested)
+        compare(["--indent", "0", "-c", "."], nested)
+        compare(["-c", ".", "--indent", "1"], nested)
+        compare([".", "--indent"], nested)
         compare(["--bad-option", "."], b"0")
         compare(["-rsz", "."], b"true")
 
