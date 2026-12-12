@@ -1,0 +1,15 @@
+fn show(borrow view: slice) -> unit needs { native, stdout } {
+    match slice_get(view, 2) {
+        ok(n) { print(n) }
+        err(e) { process_exit(e) }
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    let init = packed_set(16, 65);
+    let buf = packed_slice(14, 4);
+    borrow view = buf;
+    show(view);
+    let changed = put_cell(2, 66);
+    show(view)
+}

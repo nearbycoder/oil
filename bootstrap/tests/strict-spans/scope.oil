@@ -1,0 +1,30 @@
+fn show(borrow view: slice) -> unit needs { native, stdout } {
+    match slice_get(view, 0) {
+        ok(n) { print(n) }
+        err(e) { process_exit(e) }
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    let base = packed_slice(10, 8);
+    let alias: slice = base;
+    let other = packed_slice(16, 4);
+    if true {
+        // Both arms select bytes 14..17. The initializer runs before the loan.
+        borrow view = if true {
+            let init = packed_set(14, 65);
+            subslice(alias, 4, 4)
+        } else { packed_slice(14, 4) };
+        show(view);
+        let left = packed_put_word(6, 0);
+        let _discard_right = slice_put(other, 2, 66);
+        if true {
+            borrow inner = packed_slice(18, 1);
+            show(inner);
+        };
+        let again = packed_set(18, 67);
+        show(view);
+    };
+    let after = packed_set(14, 68);
+    show(subslice(base, 4, 1))
+}
