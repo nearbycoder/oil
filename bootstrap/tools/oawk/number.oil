@@ -573,8 +573,46 @@ fn an_decimal_render(v: u64, first: u64, kind: u64, precision: u64, alt: bool) -
     }
 }
 
+// Integer radices truncate toward zero, wrapping negative signed
+// magnitudes into their 64-bit unsigned representation.
+fn an_unsigned_render(v: u64, first: u64, kind: u64, precision: u64) -> u64 needs { native } {
+    an_set(3400000, 0);
+    let limit = if an_negative(v) { an_uint(9223372036854775808) }
+                else { an_uint(18446744073709551615) };
+    if first > 4193920 || (first < 3410000 && wrap_add(first, 384) > 3400000) { an_bad(4) } else {
+        if precision > 18 { an_bad(3) } else {
+            if an_abs(v) > limit {
+                an_decimal_render(v, first, 103, precision, false)
+            } else {
+                let base = if kind == 117 { 10 } else { if kind == 111 { 8 } else { 16 } };
+                let integer = an_index(an_abs(v));
+                let n = if an_negative(v) { wrap_sub(0, integer) } else { integer };
+                an_set(3400013, first);
+                an_set(3400014, n);
+                an_set(3400015, 0);
+                if base > 0 {
+                    while cell(3400014) != 0 {
+                        let digit = cell(3400014) % base;
+                        let offset = if digit < 10 { 48 } else { if kind == 88 { 55 } else { 87 } };
+                        an_set(wrap_add(3402000, cell(3400015)), wrap_add(offset, digit));
+                        an_set(3400015, wrap_add(cell(3400015), 1));
+                        an_set(3400014, cell(3400014) / base)
+                    }
+                };
+                let needed = if an_abs(v) != 0 && precision == 0 { 1 } else { precision };
+                let count = cell(3400015);
+                for i in range(sat_sub(needed, count)) { an_emit(48) };
+                for i in range(count) { an_emit(cell(wrap_add(3402000, wrap_sub(count, wrap_add(i, 1))))) };
+                wrap_sub(cell(3400013), first)
+            }
+        }
+    }
+}
+
 fn an_render(v: u64, first: u64, kind: u64, precision: u64) -> u64 needs { native } {
-    an_decimal_render(v, first, kind, precision, false)
+    if kind == 117 || kind == 111 || kind == 120 || kind == 88 {
+        an_unsigned_render(v, first, kind, precision)
+    } else { an_decimal_render(v, first, kind, precision, false) }
 }
 fn an_render_alt(v: u64, first: u64, kind: u64, precision: u64) -> u64 needs { native } {
     an_decimal_render(v, first, kind, precision, true)

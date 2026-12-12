@@ -130,9 +130,12 @@ def formatting():
               "9007199254740993", "1.7976931348623157e308"]
     for _ in range(50):
         corpus.append(f"{rng.uniform(-1, 1):.16g}e{rng.randint(-309, 308)}")
+    corpus.extend(["-1", "255", "-2.5", "65535", "123456789", "9223372036854775808",
+                   "-9223372036854775808", "18446744073709551616"])
     calls, lines = [], []
     directives = [("d", 1), ("d", 0), ("d", 5), ("f", 0), ("f", 2), ("f", 18),
                   ("E", 6), ("e", 0), ("e", 17), ("G", 4), ("g", 0), ("g", 6), ("g", 17)]
+    directives += [("u", 1), ("u", 0), ("o", 3), ("x", 0), ("x", 6), ("X", 16)]
     directives += [("#f", 0), ("#F", 2), ("#e", 0), ("#E", 4), ("#g", 0), ("#g", 3), ("#G", 6)]
     for specifier, precision in directives + [("", 0)]:
         kind = specifier.lstrip("#")
@@ -283,3 +286,21 @@ native_numeric("trig", [
     ("cos($1)", angles, lambda x: f"an_math(99,{x})"),
     ("atan2($1,$2)", points, lambda y, x: f"an_atan2({y},{x})"),
 ])
+
+
+def output_bounds():
+    for call, code in [
+        ("an_format(0,4193920)", 0),
+        ("an_format(0,4193921)", 4),
+        ("an_format(0,3399999)", 4),
+        ("an_render(0,3400000,120,1)", 4),
+        ("an_render(0,0,106,1)", 3),
+        ("an_render(0,0,102,19)", 3),
+        ("an_render(0,0,120,19)", 3),
+        ("an_render(0,0,103,6)", 0),
+    ]:
+        yield call, 0 if code else 1
+        yield "an_error()", code
+
+
+build("bounds", output_bounds())
