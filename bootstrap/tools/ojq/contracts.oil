@@ -465,6 +465,20 @@ fn j_mod_variable(name: u64) -> u64 needs { native } {
     if cell(12094) == 0 { 0 } else { j_get(cell(12094), 2) }
 }
 
+// Reading each metadata value advances the decoder's object generation.
+// Replace existing keys in place even when their original hash has expired.
+fn j_mod_put(owner: u64, key: u64, value: u64) -> unit needs { native } {
+    j_set(12109, j_get(owner, 1));
+    while cell(12109) != 0 && !j_text_equal(key, j_get(cell(12109), 2)) {
+        j_set(12109, cell(cell(12109)))
+    };
+    if cell(12109) == 0 {
+        j_attach(owner, key, value)
+    } else {
+        j_put(cell(12109), 1, value)
+    }
+}
+
 // A jq module may start with a metadata object. Accept bare or quoted
 // property names and parse each value using the normal JSON decoder.
 fn j_mod_object() -> u64 needs { native, stdin } {
@@ -475,7 +489,7 @@ fn j_mod_object() -> u64 needs { native, stdin } {
             let key = if j_peek() == 34 { j_string() } else { j_bare() };
             j_mod_check(j_mod_space() == 58 && j_eat(58));
             let first = j_mod_space();
-            j_attach(props, key, j_read(cell(4)));
+            j_mod_put(props, key, j_read(cell(4)));
             if j_mod_space() != 125 { j_mod_check(j_eat(44)) }
         };
         j_inc(0)
@@ -494,6 +508,43 @@ fn j_mod_header() -> u64 needs { native, stdin } {
     }
 }
 
+// Report dependencies without initializing them. A module can advertise
+// optional search paths even if those dependencies are absent at runtime.
+fn j_mod_dependencies() -> u64 needs { native, stdin } {
+    let deps = j_empty(5);
+    while j_mod_prefix() {
+        let path = j_read_string(j_mod_space());
+        let include = cell(12093) != 0;
+        if !include {
+            j_mod_check(j_mod_space() == 97 && j_eat(97) && j_eat(115));
+            let first_name = j_mod_space();
+        };
+        let data = !include && j_eat(36);
+        let name = if include { 0 } else { j_bare() };
+        let dep = j_mod_object();
+        j_mod_check(j_mod_space() == 59 && j_eat(59));
+        if !include { j_mod_put(dep, j_text("as"), j_scalar(4, name)) };
+        j_mod_put(dep, j_text("is_data"), if data { 26 } else { 25 });
+        j_mod_put(dep, j_text("relpath"), j_scalar(4, path));
+        j_attach(deps, 0, dep)
+    };
+    deps
+}
+
+// Keep the first occurrence of each exported name/arity in source order.
+fn j_mod_export() -> unit needs { native } {
+    let arity = j_get(j_int(cell(12107)), 1);
+    let key = j_alloc(1);
+    j_mod_copy(cell(12106), 0);
+    j_append(47);
+    j_mod_copy(arity, 0);
+    let signature = j_end_text(key);
+    if j_lookup(cell(12108), signature) == 0 {
+        j_attach(cell(12108), signature, 24);
+        j_attach(cell(12105), 0, j_scalar(4, signature))
+    }
+}
+
 // Only complete definitions may be spliced into the main program. Record
 // the offsets of exported names and local calls while lexing the module.
 // Quoted strings, comments, fields, variables and filter parameters retain
@@ -504,6 +555,13 @@ fn j_mod_names(source: u64) -> u64 needs { native, stdin } {
     };
     j_input(false, cell(source));
     j_set(12103, j_mod_header());
+    if cell(12104) != 0 {
+        let deps = j_mod_dependencies();
+        j_set(12105, j_empty(5));
+        j_set(12108, j_empty(6));
+        j_mod_put(cell(12103), j_text("deps"), deps);
+        j_mod_put(cell(12103), j_text("defs"), cell(12105))
+    };
     j_set(12102, cell(0));
     let names = j_empty(6);
     let offsets = j_empty(5);
@@ -520,14 +578,20 @@ fn j_mod_names(source: u64) -> u64 needs { native, stdin } {
             j_set(12098, 1)
         } else {
             if phase == 1 {
-                j_attach(names, j_bare(), 24);
+                let symbol = j_bare();
+                j_set(12106, symbol);
+                j_set(12107, 0);
+                j_attach(names, symbol, 24);
                 j_attach(offsets, 0, at);
                 j_set(12100, j_empty(6));
                 j_set(12098, 2)
             } else {
                 if ascii_is_alpha(c) || c == 95 {
                     let name = j_bare();
-                    if phase == 2 && prev != 36 { j_attach(cell(12100), name, 24) };
+                    if phase == 2 {
+                        j_inc(12107);
+                        if prev != 36 { j_attach(cell(12100), name, 24) }
+                    };
                     if phase == 3 && prev != 46 && prev != 36 && prev != 64 && j_mod_space() != 58
                         && j_lookup(names, name) != 0 && j_lookup(cell(12100), name) == 0 {
                         j_attach(offsets, 0, at)
@@ -543,7 +607,10 @@ fn j_mod_names(source: u64) -> u64 needs { native, stdin } {
                             j_set(12097, wrap_sub(cell(12097), 1))
                         };
                         if cell(12097) == 0 {
-                            if c == 58 { j_set(12098, 3) };
+                            if c == 58 {
+                                if phase == 2 && cell(12104) != 0 { j_mod_export() };
+                                j_set(12098, 3)
+                            };
                             if c == 59 { j_mod_check(phase == 3); j_set(12098, 0) }
                         }
                     }
@@ -554,6 +621,68 @@ fn j_mod_names(source: u64) -> u64 needs { native, stdin } {
     };
     j_mod_check(cell(12098) == 0 && cell(12097) == 0);
     offsets
+}
+
+// Runtime metadata lookups use independent file reads. The active source
+// may itself have parked stdin for a later "-" operand.
+fn j_mod_file(name: bytes) -> u64 needs { native, fs } {
+    let text = cell(4);
+    j_require(text < 4190208, "J001 document exceeds workspace at byte");
+    match file_read(name, wrap_add(text, 1), 4096) {
+        ok(n) {
+            let reserved = j_alloc(wrap_add(n, 1));
+            j_end_text(text)
+        }
+        err(code) { 0 }
+    }
+}
+
+fn j_mod_metadata(source: u64) -> u64 needs { native, stdin } {
+    // Only the first source-length bytes of the packed page are borrowed.
+    let at = cell(0);
+    let size = cell(1);
+    let base = cell(2);
+    let stream = cell(3);
+    let mode = cell(16);
+    let lines = cell(12082);
+    let count = if size < cell(source) { size } else { cell(source) };
+    let saved = wrap_mul(j_alloc(wrap_add(count, 7) / 8), 8);
+    let copied = packed_copy(saved, 256, count);
+    j_set(16, 0);
+    j_set(12104, 1);
+    let offsets = j_mod_names(source);
+    j_set(12104, 0);
+    let restored = packed_copy(256, saved, count);
+    j_set(0, at);
+    j_set(1, size);
+    j_set(2, base);
+    j_set(3, stream);
+    j_set(16, mode);
+    j_set(12082, lines);
+    cell(12103)
+}
+
+fn j_modulemeta(name: u64) -> u64 needs { native, fs, stdin, args } {
+    if cell(name) != 4 || cell(12088) == 0 {
+        0
+    } else {
+        let path = j_get(name, 1);
+        let tail = j_mod_tail(path);
+        j_set(12091, j_get(cell(12088), 1));
+        j_set(12092, 0);
+        while cell(12092) == 0 && cell(12091) != 0 {
+            let entry = cell(12091);
+            let root = j_get(entry, 1);
+            let direct = j_mod_file(j_mod_path(root, path, tail, false, false));
+            j_set(12092, if direct == 0 {
+                j_mod_file(j_mod_path(root, path, tail, true, false))
+            } else {
+                direct
+            });
+            j_set(12091, cell(entry))
+        };
+        if cell(12092) == 0 { 0 } else { j_mod_metadata(cell(12092)) }
+    }
 }
 
 fn j_mod_qualify(source: u64, name: u64) -> u64 needs { native, stdin } {
