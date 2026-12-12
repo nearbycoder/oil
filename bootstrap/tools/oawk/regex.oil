@@ -141,14 +141,75 @@ fn ar_atom(c: u64) -> unit needs { native } {
     }
 }
 
+// The entry of each parenthesized expression jumps into its alternatives.
+// While parsing, branch-end jumps form a list to resolve on ')'.
+fn ar_frame() -> u64 needs { native } {
+    wrap_add(3410200, wrap_mul(cell(3410006), 4))
+}
+
+fn ar_open(group: u64) -> unit needs { native } {
+    if group > 32 { ar_fail(3) } else {
+        if group != 0 { ar_inc(3410006) };
+        let frame = ar_frame();
+        ar_put(frame, group);
+        ar_put(wrap_add(frame, 1), ar_pc());
+        if group != 0 { ar_emit(6, group) };
+        ar_put(wrap_add(frame, 2), ar_pc());
+        ar_emit(8, 2);
+        ar_put(wrap_add(frame, 3), 0);
+        ar_put(3410007, 0)
+    }
+}
+
+fn ar_alternate() -> unit needs { native } {
+    let head = cell(wrap_add(ar_frame(), 2));
+    let pending = wrap_add(ar_frame(), 3);
+    let previous = wrap_add(head, cell(wrap_add(head, 1)));
+    let end = ar_pc();
+    ar_emit(8, cell(pending));
+    ar_put(pending, end);
+    ar_put(wrap_add(head, 1), wrap_sub(ar_pc(), head));
+    ar_emit(10, wrap_sub(previous, ar_pc()));
+    ar_put(3410007, 0)
+}
+
+fn ar_close() -> unit needs { native } {
+    let frame = ar_frame();
+    let pending = wrap_add(frame, 3);
+    while cell(pending) != 0 {
+        let end = cell(pending);
+        ar_put(pending, cell(wrap_add(end, 1)));
+        ar_put(wrap_add(end, 1), wrap_sub(ar_pc(), end))
+    };
+    if cell(frame) != 0 {
+        let start = cell(wrap_add(frame, 1));
+        ar_put(wrap_add(start, 1), wrap_add(cell(frame), wrap_mul(256, ar_count())));
+        ar_emit(7, cell(frame));
+        ar_put(3410007, start);
+        ar_put(3410006, wrap_sub(cell(3410006), 1))
+    }
+}
+
+fn ar_decode(c: u64) -> unit needs { native } {
+    if c == 40 {
+        if ar_count() == 32 { ar_fail(3) } else { ar_inc(3410001); ar_open(ar_count()) }
+    } else {
+        if c == 41 && cell(3410006) != 0 { ar_close() } else {
+            if c == 124 { ar_alternate() } else { ar_atom(c) }
+        }
+    }
+}
+
 fn ar_compile() -> unit needs { native } {
     ar_put(3410004, 0);
     ar_put(3410005, 3411000);
-    ar_put(3410007, 0);
+    ar_put(3410006, 0);
+    ar_open(0);
     while ar_peek() != 256 && ar_error() == 0 {
-        ar_atom(ar_get())
+        ar_decode(ar_get())
     };
     if ar_error() == 0 {
+        if cell(3410006) != 0 { ar_fail(2) } else { ar_close() };
         ar_emit(11, 0);
         let stride = wrap_add(3, wrap_mul(2, ar_count()));
         let instructions = wrap_sub(ar_pc(), 3411000) / 2;
@@ -206,6 +267,19 @@ fn ar_transition(thread: u64, pc: u64, c: u64, pos: u64, length: u64) -> unit ne
         if (op == 4 && pos == 0) || (op == 5 && pos == length) {
             ar_put(thread, next)
         } else { ar_drop() }
+    };
+    if op == 6 {
+        let group = v & 255;
+        let base = wrap_add(thread, wrap_add(1, wrap_mul(group, 2)));
+        // A new iteration resets nested groups that its alternatives skip.
+        let width = wrap_mul(2, wrap_add(1, wrap_sub(v / 256, group)));
+        for i in range(width) { ar_put(wrap_add(base, i), ar_none()) };
+        ar_put(base, pos);
+        ar_put(thread, next)
+    };
+    if op == 7 {
+        ar_put(wrap_add(thread, wrap_add(2, wrap_mul(v, 2))), pos);
+        ar_put(thread, next)
     };
     if op == 8 { ar_put(thread, target) };
     if op == 9 { ar_branch(thread, next, target) };
