@@ -261,6 +261,36 @@ assert diff(private, a, "--all")["changes"][0]["reasons"] == ["export_added"]
 change, = diff(a, fx("stdout"), "--rename", "a", "show", "--all", status=1)["changes"]
 assert change["reasons"] == ["effect_added", "renamed", "export_removed"]
 assert diff(b"// alpha\n// beta\n" + a, b"  /// alpha\r\n //! beta\r\n" + a)["changes"] == []
+# The regression gate distinguishes compatibility, unchanged coverage debt,
+# lost text, and a previously private function becoming part of the API.
+gate = "--no-doc-regressions"
+covered = b"// A documented API\n" + a
+release = diff(covered, b"///  \t\n" + a + b, gate, status=1)
+assert release["compatible"] and release["breakingCount"] == 0
+assert release["documentationCheck"] == {"passed": False, "regressions": 2}
+assert [(c["kind"], c["documentationIssue"]) for c in release["changes"]] == [
+    ("changed", "documentation_lost"), ("added", "undocumented_addition")]
+assert "documentationCheck" not in diff(covered, a + b)
+assert diff(a, a, gate)["documentationCheck"] == {"passed": True, "regressions": 0}
+assert diff(a, covered, gate)["documentationCheck"]["passed"]
+assert diff(a, a + b"\n// Added\n" + b, gate)["documentationCheck"]["passed"]
+assert diff(a, b"fn a()->unit{}", gate, status=1)["documentationCheck"]["passed"]
+assert diff(a, b, gate, "--rename", "a", "b", status=1)["documentationCheck"]["passed"]
+lost = diff(covered, b, gate, "--rename", "a", "b", status=1)
+assert lost["changes"][0]["documentationIssue"] == "documentation_lost"
+assert lost["breakingCount"] == 1 and lost["documentationCheck"]["regressions"] == 1
+published = diff(private, a, gate, "--all", status=1)
+assert published["changes"][0]["documentationIssue"] == "undocumented_export"
+assert diff(a, a + c, gate)["documentationCheck"]["passed"]
+assert docs(b"", gate, status=2)["error"]["code"] == "expected_diff"
+assert docs(b"", "--diff", gate, gate, status=2)["error"]["code"] == "duplicate_option"
+with tempfile.TemporaryDirectory() as tmp:
+    old, new = Path(tmp)/"old", Path(tmp)/"new"
+    old.write_bytes(covered)
+    new.write_bytes(a)
+    report = run(b"", "--diff", "--markdown", gate, old, new, status=1)
+    assert b"1 documentation regression." in report and b"`documentation_lost`" in report
+    assert b"0 breaking, 1 advisory." in report
 for n in [0, 7, 8, 15, 16, 65536]:
     base = b"// " + b"q" * n
     changed = diff(base + b"A\n" + a, base + b"B\n" + a)

@@ -80,7 +80,7 @@ fn differences(a: u64, b: u64) -> u64 needs { native } {
     }
 }
 fn change_kind(flags: u64) -> bytes {
-    if flags == 1 { "removed" } else { if flags == 2 { "added" } else { if (flags & 256) != 0 { "renamed" } else { "changed" } } }
+    if (flags & 1) != 0 { "removed" } else { if (flags & 2) != 0 { "added" } else { if (flags & 256) != 0 { "renamed" } else { "changed" } } }
 }
 fn breaks(flags: u64) -> bool { (flags & (1 | 4 | 8 | 32 | 64 | 256 | 512)) != 0 }
 fn reason(flags: u64, bit: u64, label: bytes) -> unit needs { native, stdout } {
@@ -114,13 +114,32 @@ fn reasons(flags: u64) -> unit needs { native, stdout } {
     reason(flags, 1024, "export_added");
     reason(flags, 2048, "documentation")
 }
+// Keep the documentation gate independent of source compatibility. A
+// pre-existing gap survives a rename, a signature change or a body edit.
+// Newly exported undocumented functions also fail under --all, where
+// private and public versions pair by name.
+fn doc_regression(a: u64, b: u64) -> u64 needs { native } {
+    if b == 0 || has_text(b) { 0 } else {
+        if a == 0 { 4096 } else {
+            if has_text(a) { 8192 } else { if export_delta(a, b) == 1024 { 16384 } else { 0 } }
+        }
+    }
+}
+fn regression_label(flags: u64) -> bytes {
+    if (flags & 4096) != 0 { "undocumented_addition" } else {
+        if (flags & 8192) != 0 { "documentation_lost" } else { "undocumented_export" }
+    }
+}
+fn has_regression(flags: u64) -> bool { (flags & (4096 | 8192 | 16384)) != 0 }
 fn collect_changes() -> unit needs { native } {
     for i in range(cell(8)) {
         let flags = differences(before(i), after(i));
         if flags != 0 {
             inc(54);
             if breaks(flags) { inc(55) };
-            put(2925000, i, flags)
+            let issue = if cell(76) == 1 { doc_regression(before(i), after(i)) } else { 0 };
+            if issue != 0 { inc(77) };
+            put(2925000, i, flags | issue)
         }
     }
 }
@@ -144,6 +163,13 @@ fn diff_json() -> unit needs { native, args, stdout } {
     out(if cell(55) == 0 { "true" } else { "false" });
     out(",\"breakingCount\":");
     number(cell(55));
+    if cell(76) == 1 {
+        out(",\"documentationCheck\":{\"passed\":");
+        out(if cell(77) == 0 { "true" } else { "false" });
+        out(",\"regressions\":");
+        number(cell(77));
+        out("}")
+    };
     out(",\"changes\":[");
     for i in range(cell(8)) {
         let flags = get(2925000, i);
@@ -160,6 +186,11 @@ fn diff_json() -> unit needs { native, args, stdout } {
             diff_function(before(i));
             out(",\"after\":");
             diff_function(after(i));
+            if has_regression(flags) {
+                out(",\"documentationIssue\":\"");
+                out(regression_label(flags));
+                out("\"")
+            };
             if (flags & (64 | 128)) != 0 {
                 out(",\"addedEffects\":[");
                 cap_list(after(i), before(i));
@@ -192,6 +223,11 @@ fn md_change(a: u64, b: u64, flags: u64) -> unit needs { native, stdout } {
     out(" · ");
     reasons(flags);
     out("\n\n");
+    if has_regression(flags) {
+        out("**Documentation check failed** · `");
+        out(regression_label(flags));
+        out("`\n\n")
+    };
     md_version("Before", a);
     md_version("After", b)
 }
@@ -207,6 +243,10 @@ fn diff_markdown() -> unit needs { native, args, stdout } {
     out(" breaking, ");
     number(wrap_sub(cell(54), cell(55)));
     out(" advisory.\n\n");
+    if cell(76) == 1 {
+        number(cell(77));
+        out(if cell(77) == 1 { " documentation regression.\n\n" } else { " documentation regressions.\n\n" })
+    };
     out("The first ");
     number(cell(43));
     out(if cell(43) == 1 { " source is" } else { " sources are" });

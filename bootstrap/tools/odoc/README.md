@@ -135,6 +135,21 @@ follow the old declaration order, then additions in the new source order.
 Moving a function, reordering effect names or editing only a body produces
 no interface change.
 
+### Preventing documentation regressions
+
+Use `--diff --no-doc-regressions` to require documentation for additions
+and preserve existing coverage one function at a time. This check allows
+pre-existing gaps, including across an explicit rename. It ignores removed
+declarations and counts blank comments as missing. New documentation on
+one function cannot compensate for a loss on another.
+
+The JSON `documentationCheck` reports `passed` and a `regressions` count.
+Affected changes have a `documentationIssue` of `undocumented_addition`
+or `documentation_lost`. Under `--all`, a previously undocumented internal
+function gaining export also fails with `undocumented_export`. Markdown
+marks each affected change. A regression exits 1 independently of the
+`compatible` flag, which still describes source compatibility alone.
+
 Compatibility covers the declared source surface. Behavior, ABI and
 runtime semantics require separate verification. This tool shares
 oindex's structural checks and accepts partial bundles. Run `oil check`
