@@ -53,15 +53,19 @@ def check(compiler, paths):
     return report
 
 
+def other_worker(paths, requests, base, before, after, status=0):
+    args = [word for req in requests for word in req]
+    before.mkdir()
+    after.mkdir()
+    return run(emulator, work / "other", str(before) + "/", str(after) + "/", base,
+               str(len(requests)), *args, *paths, status=status)
+
+
 def cross_check(paths, requests, base, target, doc):
     # Independently inspect both private bundles produced by the other CPU.
-    args = [word for req in requests for word in req]
     with tempfile.TemporaryDirectory(dir=work) as tmp:
         a, b = (Path(tmp) / side for side in ("before", "after"))
-        a.mkdir()
-        b.mkdir()
-        raw = run(emulator, work / "other", str(a) + "/", str(b) + "/", base,
-                  str(len(requests)), *args, *paths)
+        raw = other_worker(paths, requests, base, a, b)
         assert json.loads(b"{" + raw + b"}") == {
             k: doc[k] for k in ("snapshot", "candidateSnapshot", "edits")}
         for directory, contents in ((a, [p.read_bytes() for p in paths]), (b, target)):
@@ -193,6 +197,33 @@ def repository_examples():
     print("Verified checked-in narrow and immutable update programs")
 
 
+def unsupported_bounds():
+    types, app = work / "bounds.oil", work / "make.oil"
+    paths = [types, app]
+    source = b"fn make()->Row{Row(step:3,ready:false)} fn main()->unit{}"
+    app.write_bytes(source)
+    safe = ("make", "Row", "ready", "false", "true")
+    # All these intervals are [2, 4]. Even an in-range change to step
+    # must refuse the entire batch, including the valid first edit.
+    for interval in ("LO..=4", "2..=HI", "(2)..=4", "2..=(4)", "2..=12-8"):
+        types.write_text(f"const LO:u64=2;const HI:u64=4;record Row(step:u8[{interval}],ready:bool);")
+        verified(paths, [safe], ["bool"], [types.read_bytes(), source.replace(b"false", b"true")])
+        base = snapshot(paths)
+        for new in ("4", "8"):
+            request = ("make", "Row", "step", "3", new)
+            refused("unsupported_bound", *proposal(base, paths, [safe, request]))
+            single = json.loads(run(ofield, "propose", base, *request, *paths, status=2))
+            assert single == {"schema": "oil.field.v1", "status": "rejected",
+                              "reason": "unsupported_bound", "edits": []}
+            if emulator:
+                with tempfile.TemporaryDirectory(dir=work) as tmp:
+                    before, after = Path(tmp) / "before", Path(tmp) / "after"
+                    raw = other_worker(paths, [safe, request], base, before, after, status=2)
+                    assert json.loads(raw) == single and not any(after.iterdir())
+        assert snapshot(paths) == base
+    print("Verified atomic refusals for named, grouped and computed range endpoints")
+
+
 def guards():
     p, q = work / "source", work / "tail"
     good = b"record R(a:u8,b:bool);fn make()->R{R(a:3,b:true)}"
@@ -307,6 +338,7 @@ def capacity():
 
 multiple()
 repository_examples()
+unsupported_bounds()
 guards()
 never_run()
 late_failures()

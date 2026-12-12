@@ -45,6 +45,9 @@ Use regular files and keep the inputs stable throughout verification.
 * `OLD` must be the entire literal. Both spellings must be distinct and
   fit the declared `bool`, `u8`, `u16`, `u32` or `u64` and any inclusive
   range. Use `true`, `false` or canonical unsigned decimal digits.
+  Each range endpoint on a selected field must be one decimal literal.
+  A named constant, parenthesized value or arithmetic expression rejects
+  the entire batch with `unsupported_bound` and no edits.
 * The worker copies untouched bytes verbatim, then indexes the complete
   candidate again. Each selector must resolve to the replacement at the
   calculated file and byte offset, with the same type declaration.
@@ -90,10 +93,9 @@ Paths must be valid UTF-8 up to 4,096 bytes. Source NULs are rejected.
 System argument and path limits, the [indexer's limits](../oindex/)
 including 524,288 tokens, and compiler limits also apply.
 
-The Bash driver builds a private Oil worker on each invocation. Since
-`ofield` keeps its selectors and CLI in one source, [build.sh](build.sh)
-uses `sed` to compile the definitions before its proposal formatter.
-The script also links the unchanged `ofield` snapshot code.
+The Bash driver builds a private Oil worker on each invocation.
+[build.sh](build.sh) compiles the same [snapshot](../ofield/snapshot.oil)
+and [field selection](../ofield/select.oil) modules as `ofield`.
 
 Run [verify.sh](verify.sh) with Python 3. It compares the patches with
 standalone `ofield`, reconstructs and rechecks candidates independently,

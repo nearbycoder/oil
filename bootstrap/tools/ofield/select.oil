@@ -1,0 +1,130 @@
+// Query a declaration by exact name. Even a model with the same spelling
+// as a function makes an unqualified selection ambiguous.
+fn declaration(name: bytes, kind: u64) -> u64 needs { native, stdout } {
+    let d = fold n in range(cell(8)) with found = 0 {
+        let item = decl(n);
+        if is_name(cell(item), name) {
+            if found != 0 { reject("ambiguous_declaration") };
+            item
+        } else { found }
+    };
+    if d == 0 || get(d, 10) != kind {
+        reject(if kind == 0 { "function_not_found" } else { "record_not_found" })
+    };
+    d
+}
+
+fn declared_field(d: u64, name: bytes) -> u64 needs { native, stdout } {
+    let key = fold n in range(get(d, 4)) with found = 0 {
+        let field = parameter_token(d, n);
+        if is_name(field, name) { field } else { found }
+    };
+    if key == 0 { reject("field_not_found") };
+    key
+}
+
+// oindex also resolves labels in unfinished buffers. Check the shape of
+// the selected call, skipping nested argument lists and blocks via its
+// delimiter links. Cells 64..79 remember distinct labels in this call.
+fn check_constructor(owner: u64, d: u64, callee: u64) -> unit needs { native, stdout } {
+    body_pairs(owner);
+    let end = cell(link(wrap_add(callee, 1)));
+    set(42, wrap_add(callee, 2));
+    set(43, 0);
+    while cell(42) < end {
+        let a = cell(42);
+        let base = first(a) == 46 && first(wrap_add(a, 1)) == 46;
+        if !base {
+            if label_callee(a) != callee || role(a) != 7 || target(a) != d { reject("invalid_constructor") };
+            for i in range(cell(43)) {
+                if same_name(a, get(64, i)) { reject("invalid_constructor") }
+            };
+            put(64, cell(43), a);
+            inc(43)
+        };
+        let value = wrap_add(a, 2);
+        set(42, value);
+        while cell(42) < end && (first(cell(42)) != 44 || loop_comma(cell(42), end)) {
+            let t = cell(42);
+            let c = first(t);
+            if c == 58 || c == 59 || (c == 46 && (t == value || !alpha(first(wrap_add(t, 1))))) {
+                reject("invalid_constructor")
+            };
+            if c == 40 || c == 123 { set(42, cell(link(t))) };
+            inc(42)
+        };
+        if cell(42) == value { reject("invalid_constructor") };
+        if cell(42) < end { inc(42) };
+        if base {
+            if cell(42) != end { reject("invalid_constructor") };
+            // A final base supplies every remaining field.
+            set(43, get(d, 4))
+        }
+    };
+    if cell(43) != get(d, 4) { reject("invalid_constructor") }
+}
+
+// Count every matching label before looking at the old literal. A field
+// projection has the same role and target but no enclosing label colon.
+fn select_value(owner: u64, d: u64, key: u64) -> u64 needs { native, stdout } {
+    let label = fold j in range(body_length(owner)) with found = 0 {
+        let t = wrap_add(body_start(owner), j);
+        if role(t) == 7 && target(t) == d && same_name(t, key) &&
+            label_callee(t) != 0 && constructor_target(label_callee(t)) == d {
+            if found != 0 { reject("ambiguous_label") };
+            t
+        } else { found }
+    };
+    if label == 0 { reject("label_not_found") };
+    check_constructor(owner, d, label_callee(label));
+    let value = wrap_add(label, 2);
+    let after = first(wrap_add(value, 1));
+    if (after != 44 && after != 41) ||
+        (!digit(first(value)) && !is_name(value, "true") && !is_name(value, "false")) {
+        reject("not_literal")
+    };
+    value
+}
+
+fn decimal(text: bytes) -> u64 needs { native, stdout } {
+    if len(text) > 20 || (len(text) > 1 && byte_or(text, 0, 0) == 48) { reject("invalid_u64") };
+    match parse_decimal_u64(text) {
+        ok(n) { n }
+        err(code) { reject("invalid_u64"); 0 }
+    }
+}
+
+// The indexer accepts constant expressions. Only a single decimal token
+// has a value we can check locally. Leading zeroes in annotations are legal.
+fn bound(t: u64, end: u64, limit: u64) -> u64 needs { native, stdout } {
+    if end != wrap_add(t, 1) || size(t) == 0 { reject("unsupported_bound") };
+    let cutoff = limit / 10;
+    let last = limit % 10;
+    fold i in range(size(t)) with n = 0 {
+        let d = wrap_sub(src(wrap_add(start(t), i)), 48);
+        if d > 9 { reject("unsupported_bound") };
+        if n > cutoff || (n == cutoff && d > last) { reject("invalid_range") };
+        wrap_add(wrap_mul(n, 10), d)
+    }
+}
+
+fn check_literals(t: u64, old: bytes, new: bytes) -> unit needs { native, stdout } {
+    if is_name(t, "bool") {
+        if (!equal(old, "true") && !equal(old, "false")) ||
+            (!equal(new, "true") && !equal(new, "false")) { reject("invalid_bool") }
+    } else {
+        let limit = unsigned_limit_at(t);
+        if limit == 0 { reject("unsupported_type") };
+        let bounded = first(wrap_add(t, 1)) == 91;
+        let dots = range_separator(t);
+        if bounded && (dots == 0 || start(wrap_add(dots, 2)) != wrap_add(start(dots), 2)) {
+            reject("invalid_range")
+        };
+        let low = if bounded { bound(wrap_add(t, 2), dots, limit) } else { 0 };
+        let high = if bounded { bound(wrap_add(dots, 3), wrap_sub(after_type(t), 1), limit) } else { limit };
+        if low > high { reject("invalid_range") };
+        let before = decimal(old);
+        let after = decimal(new);
+        if before < low || before > high || after < low || after > high { reject("out_of_range") }
+    }
+}

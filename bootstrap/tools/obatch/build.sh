@@ -14,12 +14,7 @@ target=${2:-$host}
 set -- -o "$output"
 if [[ $target != "$host" ]]; then set -- "$@" --target "$target"; fi
 
-# ofield defines its selectors and CLI together. Take the definitions
-# before its single-edit formatter, without modifying the source tree.
-tmp=$(mktemp -d)
-trap 'rm -rf -- "$tmp"' EXIT
-sed '/^fn proposal(/,$d' "$root/tools/ofield/main.oil" > "$tmp/select.oil"
-"$root/seeds/oil-$host" build "$root/tools/oindex/"{scan,declarations,links,query}.oil \
+exec "$root/seeds/oil-$host" build "$root/tools/oindex/"{scan,declarations,links,query}.oil \
     "$root/lib/"{ascii,parse_u64}.oil "$root/targets/macos/sha256.oil" \
-    "$root/tools/ofield/snapshot.oil" "$tmp/select.oil" \
+    "$root/tools/ofield/"{snapshot,select}.oil \
     "$root/tools/obatch/"{plan,bundle}.oil "$@"

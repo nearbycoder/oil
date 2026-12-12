@@ -5,6 +5,8 @@ literal in a labeled record constructor or update. It uses
 [oindex](../oindex/) to resolve the field inside a named function, then
 prints a guarded byte edit. The freestanding Oil tool never writes a file
 or runs the input program.
+For several edits at once, [obatch](../obatch/) uses the same
+[snapshot](snapshot.oil) and [field selection](select.oil) modules.
 
 ## Example
 
