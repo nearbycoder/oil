@@ -1,0 +1,6 @@
+// Check workspace bounds before adding endpoints. An empty span may be
+// located anywhere in the workspace, including inside the other span.
+export fn utf8_disjoint(a: u64, n: u64, b: u64, m: u64) -> bool {
+    utf8_span(a, n) && utf8_span(b, m)
+        && (n == 0 || m == 0 || wrap_add(a, n) <= b || wrap_add(b, m) <= a)
+}

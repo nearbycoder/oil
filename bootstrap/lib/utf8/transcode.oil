@@ -1,0 +1,110 @@
+// Byte counts throughout, even on the UTF-16 side. Preserve U+FEFF.
+// A UTF-8 byte expands to at most two UTF-16 bytes.
+fn utf8_to_utf16_size(base: u64, size: u64) -> result needs { native } {
+    match utf8_utf16_index(base, size, size) {
+        ok(units) { ok(wrap_mul(units, 2) & 16777215) }
+        err(code) { err(code) }
+    }
+}
+
+fn utf8_put_unit(p: u64, value: u64, big: bool) -> unit needs { native } {
+    let a = put_cell(p, if big { value / 256 } else { value & 255 });
+    let b = put_cell(wrap_add(p, 1), if big { value & 255 } else { value / 256 });
+}
+
+fn utf8_to_utf16(base: u64, size: u64, out: u64, capacity: u64, big: bool) -> result needs { native } {
+    if !utf8_disjoint(base, size, out, capacity) { err(1) } else {
+        match utf8_to_utf16_size(base, size) {
+            ok(total) {
+                if total > capacity { err(1) } else {
+                    let end = fold i in range(size) with p = out {
+                        if utf8_continuation(cell(wrap_add(base, i))) { p } else {
+                            match utf8_decode(base, size, i) {
+                                ok(c) {
+                                    if c < 65536 {
+                                        utf8_put_unit(p, c, big);
+                                        wrap_add(p, 2)
+                                    } else {
+                                        let n = wrap_sub(c, 65536);
+                                        utf8_put_unit(p, 55296 | (n / 1024), big);
+                                        utf8_put_unit(wrap_add(p, 2), 56320 | (n & 1023), big);
+                                        wrap_add(p, 4)
+                                    }
+                                }
+                                err(code) { p }
+                            }
+                        }
+                    };
+                    ok(total)
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+// 65536 marks a non-byte cell in a complete two-cell unit.
+fn utf8_read_unit(p: u64, big: bool) -> u64 needs { native } {
+    let a = cell(p);
+    let b = cell(wrap_add(p, 1));
+    if a > 255 || b > 255 { 65536 } else {
+        if big { wrap_mul(a, 256) | b } else { wrap_mul(b, 256) | a }
+    }
+}
+
+// Walk full units. The low bit records a low surrogate already consumed
+// by the preceding high surrogate. A standalone low surrogate is an error.
+fn utf8_read_utf16(base: u64, size: u64, big: bool, out: u64, emit: bool) -> result needs { native } {
+    if !utf8_span(base, size) { err(1) } else {
+        if (size & 1) != 0 { err(2) } else {
+            let state = fold i in range(size / 2) with prior = ok(0) {
+                match prior {
+                    ok(cursor) {
+                        if (cursor & 1) != 0 { ok(cursor ^ 1) } else {
+                            let p = wrap_add(base, wrap_mul(i, 2));
+                            let a = utf8_read_unit(p, big);
+                            let pair = a >= 55296 && a < 56320;
+                            let b = if pair && wrap_add(i, 1) < size / 2 {
+                                utf8_read_unit(wrap_add(p, 2), big)
+                            } else { 0 };
+                            if a == 65536 || (a >= 56320 && a < 57344)
+                                || (pair && (b < 56320 || b >= 57344)) { err(2) } else {
+                                let c = if pair {
+                                    wrap_add(65536, wrap_mul(a & 1023, 1024) | (b & 1023))
+                                } else { a };
+                                let width = utf8_width(c);
+                                if emit {
+                                    let encoded = utf8_encode(wrap_add(out, cursor / 2), width, c);
+                                };
+                                let next = wrap_add(cursor, wrap_mul(width, 2));
+                                ok((next & 16777215) | if pair { 1 } else { 0 })
+                            }
+                        }
+                    }
+                    err(code) { prior }
+                }
+            };
+            match state {
+                ok(value) { ok(value / 2) }
+                err(code) { err(code) }
+            }
+        }
+    }
+}
+
+fn utf8_from_utf16_size(base: u64, size: u64, big: bool) -> result needs { native } {
+    utf8_read_utf16(base, size, big, 0, false)
+}
+
+fn utf8_from_utf16(base: u64, size: u64, out: u64, capacity: u64, big: bool) -> result needs { native } {
+    if !utf8_disjoint(base, size, out, capacity) { err(1) } else {
+        match utf8_from_utf16_size(base, size, big) {
+            ok(total) {
+                if total > capacity { err(1) } else {
+                    utf8_read_utf16(base, size, big, out, true)
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}

@@ -137,6 +137,7 @@ public API. Helpers may assume already validated inputs.
 | Folded text or equality | Full case fold, then `transform.oil` or `compare.oil` |
 | UTF-16 positions | `utf16.oil positions.oil` |
 | Indexed document positions | UTF-16 positions, then `unicode/classify.oil ranges.oil lines.oil` |
+| UTF-16 transcoding | `utf16.oil buffers.oil transcode.oil` |
 | Packed UTF-8 | `packed.oil packed_scan.oil` |
 | Lossy recovery | `repair.oil` |
 
@@ -226,6 +227,27 @@ Keep the table and input intact for all subsequent queries.
 For example, with `A\r\n🙂` in cells 10–16, `utf8_line_map(10, 7, 20, 2)`
 returns `ok(2)`. Then `utf8_indexed_offset(10, 7, 20, 2, 1, 2)` returns
 `ok(7)`. Column 1 on the same line returns `err(2)`.
+
+#### UTF-16 wire formats
+
+Use one cell per **byte**, including on the UTF-16 side. Pass `big` as
+`true` for big-endian or `false` for little-endian. U+FEFF is ordinary
+content. These functions neither detect byte order nor add a BOM.
+
+| Call | Successful payload |
+| --- | --- |
+| `utf8_to_utf16_size(base, size)` | Required UTF-16 bytes |
+| `utf8_to_utf16(base, size, out, capacity, big)` | UTF-16 bytes written |
+| `utf8_from_utf16_size(base, size, big)` | Required UTF-8 bytes |
+| `utf8_from_utf16(base, size, out, capacity, big)` | UTF-8 bytes written |
+
+For example, `utf8_to_utf16(0, 4, 4, 4, false)` on `🙂` writes
+`3D D8 42 DE`. Odd UTF-16 lengths, unpaired surrogates, non-byte cells
+and malformed UTF-8 give `err(2)`. Invalid or overlapping spans and
+short destinations give `err(1)`. Both writers preflight before writing.
+Output can require twice the UTF-8 size or 1.5 times the UTF-16 size.
+The pure `utf8_disjoint(a, n, b, m)` from `buffers.oil` checks that two
+spans are in bounds and share no cells. Empty spans never overlap.
 
 ### Searching, comparing and trimming
 

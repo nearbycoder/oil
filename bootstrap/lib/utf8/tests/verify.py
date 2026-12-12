@@ -160,7 +160,7 @@ NAMES = ["alias", "unicode/category_names", "unicode/script_names"]
 QUERIES = NAMES + ["unicode/technical", "unicode/category", "unicode/script", "unicode/extensions",
                    "unicode/query_names", "property"]
 ALL = LABEL + QUERIES + ["identifier", "index", "word", "edit", "packed", "packed_scan", "repair", "utf16", "positions",
-               "unicode/fold_data", "unicode/full_data", "casefold", "transform", "compare", "lines"]
+               "unicode/fold_data", "unicode/full_data", "casefold", "transform", "compare", "lines", "buffers", "transcode"]
 
 
 def grapheme_cases(folder):

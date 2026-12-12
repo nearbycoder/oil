@@ -1,0 +1,52 @@
+fn check_bytes(a: u64, b: u64, size: u64) -> unit needs { native } {
+    for i in range(size) {
+        if cell(wrap_add(a, i)) != cell(wrap_add(b, i)) {
+            let failed = fault("transcode mismatch", wrap_add(a, i));
+        }
+    }
+}
+
+fn main() -> unit needs { native, args, fs } {
+    let last = 4194304;
+    expect(utf8_to_utf16(last, 0, last, 0, true), 0);
+    expect(utf8_from_utf16(last, 0, last, 0, false), 0);
+    reject(utf8_from_utf16(0, 2, 1, 6, false), 1);
+    reject(utf8_to_utf16(4, 1, 0, 6, false), 1);
+    reject(utf8_from_utf16(last, 1, 0, 6, true), 1);
+    reject(utf8_to_utf16(1, 1, last, 18446744073709551615, true), 1);
+    let bad = put_cell(3, 256);
+    let guard = put_cell(16, 12345);
+    reject(utf8_to_utf16(0, 4, 16, 8, true), 2);
+    reject(utf8_from_utf16(0, 4, 16, 8, false), 2);
+    reject(utf8_from_utf16(0, 4, 16, 8, true), 2);
+    if cell(16) != 12345 { let failed = fault("non-byte input", 0); };
+    let limit = wrap_add(512, get(file_read(arg(0), 512, 4193792)));
+    let init = put_cell(0, 512);
+    while cell(0) < limit {
+        let p = cell(0);
+        let big = cell(p) == 1;
+        let n = cell(wrap_add(p, 1));
+        let m = cell(wrap_add(p, 2));
+        let raw = wrap_add(p, 3);
+        let text = wrap_add(raw, n);
+        let reset = put_cell(16, 12345);
+        if m == 255 {
+            reject(utf8_from_utf16_size(raw, n, big), 2);
+            reject(utf8_from_utf16(raw, n, 16, 256, big), 2);
+            if cell(16) != 12345 { let failed = fault("malformed prefix leaked", p); }
+        } else {
+            expect(utf8_from_utf16_size(raw, n, big), m);
+            expect(utf8_to_utf16_size(text, m), n);
+            if n > 0 {
+                reject(utf8_to_utf16(text, m, 16, wrap_sub(n, 1), big), 1);
+                reject(utf8_from_utf16(raw, n, 16, wrap_sub(m, 1), big), 1);
+                if cell(16) != 12345 { let failed = fault("partial result", p); }
+            };
+            expect(utf8_from_utf16(raw, n, 16, m, big), m);
+            check_bytes(text, 16, m);
+            expect(utf8_to_utf16(text, m, 16, n, big), n);
+            check_bytes(raw, 16, n)
+        };
+        let next = put_cell(0, wrap_add(text, if m == 255 { 0 } else { m }));
+    }
+}
