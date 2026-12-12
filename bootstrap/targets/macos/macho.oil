@@ -43,7 +43,7 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     let checking = equal(arg(0), "check");
     // The optional map driver may already have parsed a build command.
     if cell(1718805) == 0 {
-        driver_options(if checking || equal(arg(0), "build") { 1 } else { 0 }, checking, false)
+        driver_options(if checking || equal(arg(0), "build") { 1 } else { 0 }, checking, false, false)
     };
     let first = cell(1718804);
     if checking { set(24, 2) };

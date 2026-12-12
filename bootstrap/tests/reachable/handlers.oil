@@ -1,0 +1,21 @@
+// The function f is shadowed by callback parameters in both receivers.
+fn f(n: u64) -> u64 { wrap_add(n, 900) }
+fn apply(n: u64, f: fn(u64) -> u64) -> u64 { f(n) }
+fn relay(f: fn(u64) -> u64, n: u64) -> u64 { apply(n, f) }
+
+fn finish(n: u64, enabled: bool) -> result { ok(relay(twice, n)) }
+fn twice(n: u64) -> u64 { wrap_add(n, n) }
+
+fn start(n: u64, enabled: bool) -> result {
+    if enabled { ok(n) } else { err(6) }
+}
+
+fn repair(code: u64, enabled: bool) -> result { ok(wrap_add(code, 1)) }
+fn dormant(n: u64, enabled: bool) -> result { ok(n) }
+
+fn unused() -> unit needs { stdout, native } {
+    print(unused_label());
+    print(pixel_load(0))
+}
+
+fn unused_label() -> bytes { "discard this literal" }

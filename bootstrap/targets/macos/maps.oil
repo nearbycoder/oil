@@ -101,7 +101,7 @@ fn mapped_build() -> unit needs { native, args, fs, stdin, stdout } {
 }
 
 fn main() -> unit needs { native, args, fs, stdin, stdout } {
-    if equal(arg(0), "build") { driver_options(1, false, true) };
+    if equal(arg(0), "build") { driver_options(1, false, true, false) };
     if cell(122) != 0 {
         mapped_build()
     } else {

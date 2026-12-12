@@ -1,0 +1,16 @@
+use handlers;
+
+fn main() -> unit needs { stdout } {
+    let pending = defer(dormant, 0);
+    let job = recover(and_then(defer(start, 21), finish), repair);
+    show(run(job, true));
+    show(run(job, false))
+}
+
+fn show(r: result) -> unit needs { stdout } {
+    match r { ok(n) { print(n) } err(e) { print("failed") } }
+}
+
+// No call from main reaches either of these.
+export fn label() -> bytes { text() }
+fn text() -> bytes { "retained by export" }

@@ -12,6 +12,7 @@
 // must-use state 1718800..1718803, driver options 1718804..1718806,
 // guard paths 1718820..1719331, slot bits 1719332..1719395,
 // constant initials 1719400..1719527, known local outcomes 1719528..1719591,
+// reachable build flag, retained count and forward edge flag 1719601..1719603,
 // locals 1720000..1720447, pending enum guard branches 1720448..1720959,
 // frames 1721000..1729999, plans 1730000..1927199,
 // call loans 1927200..1928735, arm paths 1928736..1929247,
@@ -5215,17 +5216,12 @@ fn call_dependency(t: u64, first: u64, ch: u64) -> u64 needs { native } {
 
 // Each step advances the cursor of a body or finishes it. Mark a body
 // before entering so each token is visited at most once, even on cycles.
-fn order_functions(first: u64, limit: u64) -> unit needs { native, args, stdout } {
-    let prefix = cell(6);
-    index_functions(first, limit);
-    if cell(126) != 0 { index_callbacks(prefix) };
-    set(93, 0);
-    set(94, 0);
-    let n = sub(cell(6), prefix);
+fn visit_functions(prefix: u64, n: u64, roots_only: bool) -> unit needs { native, args, stdout } {
     let initial = fnbase(prefix);
     for i in range(n) {
         let root = fnbase(wrap_add(prefix, i));
-        if cell(wrap_add(root, 5)) == 0 {
+        if cell(wrap_add(root, 5)) == 0 &&
+            (!roots_only || is_at(cell(root), "main") || is_at(getn(root, 1) % 2097152, "export")) {
             let marked = put_cell(wrap_add(root, 5), 1);
             let started = put_cell(90, root);
         };
@@ -5242,6 +5238,7 @@ fn order_functions(first: u64, limit: u64) -> unit needs { native, args, stdout 
                 if (entry & 58720256) == 8388608 && cell(wrap_add(1950000, ch)) != 0 {
                     let next = call_dependency(t, initial, ch);
                     if next != 0 {
+                        if roots_only && next > d { set(1719603, 1) };
                         let mark = cell(wrap_add(next, 5));
                         if mark == 1 { stop("recursive call cycle", wrap_sub(pos(t), 10000)) };
                         if mark == 0 {
@@ -5260,7 +5257,37 @@ fn order_functions(first: u64, limit: u64) -> unit needs { native, args, stdout 
                 let resumed = put_cell(90, cell(wrap_add(d, 4)));
             }
         }
+    }
+}
+
+fn order_functions(first: u64, limit: u64) -> unit needs { native, args, stdout } {
+    let prefix = cell(6);
+    index_functions(first, limit);
+    if cell(126) != 0 { index_callbacks(prefix) };
+    set(93, 0);
+    set(94, 0);
+    let n = sub(cell(6), prefix);
+    // Visit main, exports and all their dependencies first. Keep the DFS
+    // marks so the remaining bodies can only depend on the prefix or each
+    // other. No retained call or callback address needs to be relocated.
+    if cell(1719601) != 0 {
+        visit_functions(prefix, n, true);
+        // With no forward edge in the live graph, source order already
+        // satisfies every dependency. Preserve locality and literal padding
+        // just as if the unused declarations had been removed by hand.
+        if cell(1719603) == 0 {
+            set(94, 0);
+            for i in range(n) {
+                let d = fnbase(add(prefix, i));
+                if getn(d, 5) == 2 {
+                    put(4160000, cell(94), getn(d, 1));
+                    inc(94)
+                }
+            }
+        };
+        set(1719602, cell(94))
     };
+    visit_functions(prefix, n, false);
     must(cell(94) == n, "incomplete function order");
     // Pop in reverse registration order to restore the original chains.
     let last = wrap_sub(cell(6), 1);
@@ -5901,7 +5928,7 @@ fn attempt_body(index: u64, end: u64) -> unit needs { native, args, stdout } {
 
 fn declarations(user: bool) -> unit needs { native, args, stdout } {
     let limit = cell(4);
-    set(96, if cell(114) != 0 { 1 } else { 0 });
+    set(96, if cell(114) != 0 || cell(1719601) != 0 { 1 } else { 0 });
     while cell(96) == 0 && cursor() < limit && (!user || !at_word("model")) {
         attempt_body(0, limit)
     };
@@ -5912,7 +5939,20 @@ fn declarations(user: bool) -> unit needs { native, args, stdout } {
             let bounds = getn(4160000, i);
             let end = bounds / 2097152;
             set(5, bounds % 2097152);
-            if cell(114) != 0 { attempt_body(i, end) } else { compile_body(end) };
+            if cell(1719601) != 0 && i >= cell(1719602) {
+                // Check and register even discarded functions, including
+                // their signatures for later callers and model validation.
+                // Reuse the image tail for each body. Neither its statements
+                // nor its pixel workspace belong to the executable.
+                let address = pc();
+                let pixels = cell(45);
+                set(122, 0);
+                compile_body(end);
+                set(1, address);
+                set(45, pixels)
+            } else {
+                if cell(114) != 0 { attempt_body(i, end) } else { compile_body(end) }
+            };
             must(cursor() == end, "incomplete program")
         };
         if cell(115) != 0 { finish_errors() };
@@ -5923,11 +5963,15 @@ fn declarations(user: bool) -> unit needs { native, args, stdout } {
 
 // Consume flags only at the edges of the input list. A map filename
 // belongs to --map even if it happens to look like a compiler flag.
-fn driver_option(i: u64, checking: bool, maps: bool) -> bool needs { native, args, stdout } {
+fn driver_option(i: u64, checking: bool, maps: bool, reachable: bool) -> bool needs { native, args, stdout } {
     let flag = arg(i);
     if equal(flag, "--strict-borrows") { inc(1718784); true } else {
         if cell(24) != 1 && equal(flag, "--must-use") { inc(1718800); true } else {
-            if maps && equal(flag, "--map") {
+            if reachable && equal(flag, "--reachable") {
+                require(cell(1719601) == 0, "duplicate --reachable", 0);
+                set(1719601, 1);
+                true
+            } else { if maps && equal(flag, "--map") {
                 require(cell(122) == 0, "duplicate --map", 0);
                 set(122, 1);
                 inc(1718804);
@@ -5939,19 +5983,19 @@ fn driver_option(i: u64, checking: bool, maps: bool) -> bool needs { native, arg
                         if checking && equal(flag, "--all") { inc(114); true } else { false }
                     }
                 }
-            }
+            } }
         }
     }
 }
 
 // 1718804..1718805 delimit the remaining arguments; 1718806 is the map
 // path index. Set the first source ID before reporting any JSON error.
-fn driver_options(first: u64, checking: bool, maps: bool) -> unit needs { native, args, stdout } {
+fn driver_options(first: u64, checking: bool, maps: bool, reachable: bool) -> unit needs { native, args, stdout } {
     set(1718804, first);
     set(1718805, argc());
-    while cell(1718804) < argc() && driver_option(cell(1718804), checking, maps) { inc(1718804) };
+    while cell(1718804) < argc() && driver_option(cell(1718804), checking, maps, reachable) { inc(1718804) };
     if checking {
-        while cell(1718805) > cell(1718804) && driver_option(sub(cell(1718805), 1), true, false) { dec(1718805) };
+        while cell(1718805) > cell(1718804) && driver_option(sub(cell(1718805), 1), true, false, false) { dec(1718805) };
         let json = cell(26);
         if json != 0 { set(26, cell(1718804)) };
         require(json <= 1 && add(cell(111), cell(114)) <= json, "expected --json [--detail|--all]", 0)
@@ -6024,13 +6068,14 @@ fn write_map() -> unit needs { native, args, stdout } {
         wrap_mul(h ^ packed_get(add(16000000, i)), 1099511628211)
     };
     let length = sub(cell(3), 1);
+    let count = if cell(1719601) != 0 { cell(1719602) } else { sub(cell(6), cell(29)) };
     write("oil.map1");
     map_word(if arm() { 183 } else { 62 });
     map_word(pc());
     map_word(hash);
     map_word(length);
     map_word(sub(cell(82), cell(80)));
-    map_word(sub(cell(6), cell(29)));
+    map_word(count);
     map_word(cell(123));
     for i in range(sub(cell(82), cell(80))) {
         let id = add(cell(80), i);
@@ -6051,7 +6096,7 @@ fn write_map() -> unit needs { native, args, stdout } {
     // Function names occupy disjoint token spans in at most 4 MiB of
     // source. Even 16,384 rows add only 384 KiB of fixed fields. Reuse
     // the 16 MiB image workspace and write this whole table in one call.
-    let end = fold i in range(sub(cell(6), cell(29))) with p = 16000000 {
+    let end = fold i in range(count) with p = 16000000 {
         let d = fnbase(add(cell(29), i));
         let name = cell(d);
         let address = packed_put_word(p, add(4194304, getn(d, 1)));
@@ -6082,14 +6127,14 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
         set(24, 2)
     };
     let build = equal(arg(0), "build");
-    driver_options(1, checking, build);
+    driver_options(1, checking, build, build);
     let first = cell(1718804);
     let mapping = cell(122) != 0;
     let map_path = cell(1718806);
     let building = build || cell(24) == 1;
     let explicit = building && equal(arg(sub(argc(), 2)), "--target");
     let end = if explicit { sub(argc(), 2) } else { cell(1718805) };
-    require(argc() == 0 || (checking && end > first) || (building && end >= add(first, 3) && equal(arg(sub(end, 2)), "-o")), "usage: oil build [--strict-borrows] [--must-use] [--map file]|model [--strict-borrows] sources... -o destination [--target linux-x64|linux-arm64] or oil check [--strict-borrows] [--must-use] [--json [--detail|--all]] sources...", 0);
+    require(argc() == 0 || (checking && end > first) || (building && end >= add(first, 3) && equal(arg(sub(end, 2)), "-o")), "usage: oil build [--strict-borrows] [--must-use] [--reachable] [--map file]|model [--strict-borrows] sources... -o destination [--target linux-x64|linux-arm64] or oil check [--strict-borrows] [--must-use] [--json [--detail|--all]] sources...", 0);
     if explicit {
         let target = arg(add(end, 1));
         require(equal(target, "linux-x64") || equal(target, "linux-arm64"), "unsupported target", 0);
