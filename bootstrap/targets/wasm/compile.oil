@@ -1085,35 +1085,59 @@ fn product_fits(a: u64, b: u64) -> bool {
     if b > 0 { a <= max_u64() / b } else { true }
 }
 
-// A guard stores x > y for its strict arm. The opposite arm proves
-// y >= x, which permits a direct difference but no extra decrement.
-// Only active bodies contribute facts, never a condition or a join.
-fn ordered(larger: u64, smaller: u64, strict: bool) -> bool needs { native } {
-    fold i in range(cell(6)) with proven = false {
-        let base = parser_frame(add(i, 1));
-        // While (24) and guarded variant (29) bodies take the true arm.
-        let state = cell(base);
+// Bit 0 rules out underflow, bit 1 also proves a positive difference.
+// Bit 2 blocks positivity for a reverse order or a changing loop binding.
+fn order_fact(base: u64, left: u64, right: u64, bare: bool, small: bool) -> u64 needs { native } {
+    let state = cell(base);
+    if state == 15 {
+        let index = get(base, 2);
+        let acc = get(base, 5);
+        if left == index || right == index ||
+            (get(base, 10) == 1 && (left == acc || right == acc)) { 4 } else { 0 }
+    } else {
+        // While and variant guards still prove safe subtraction and
+        // decrements. Only an active if arm contributes a positive bound.
         let arm = if state == 24 || state == 29 { 8 } else { state };
         let strict_arm = get(base, 10);
-        proven || ((arm == 8 || arm == 9) && strict_arm != 0 && if arm == strict_arm {
-            get(base, 8) == larger && (smaller == 0 || get(base, 9) == smaller)
-        } else {
-            !strict && get(base, 9) == larger && get(base, 8) == smaller
-        })
+        if (arm == 8 || arm == 9) && strict_arm != 0 {
+            let strict = arm == strict_arm;
+            let high = get(base, if strict { 8 } else { 9 });
+            let low = get(base, if strict { 9 } else { 8 });
+            let pair = left == high && right == low;
+            // x > y also permits x - 1 and (x - 1) - y. Either
+            // result can be zero, even under a strict comparison.
+            if pair && bare && state == strict_arm { 3 } else {
+                if (pair && (bare || strict)) || (left == high && strict && small) { 1 } else {
+                    if left == low && right == high { 4 } else { 0 }
+                }
+            }
+        } else { 0 }
     }
 }
 
-// Slots 19 and 20 describe a bare binding or a binding minus one. If
-// x > y then both x - y and (x - 1) - y are representable. Never
-// apply this proof after another arithmetic operation or a branch join.
-fn subtraction_safe(low: u64, high: u64) -> bool needs { native } {
-    low >= high || (field(8) != 0 && (
-        (field(9) == 0 && high <= 1 && ordered(field(8), 0, true)) ||
-        (cell(19) != 0 && cell(20) == 0 && ordered(field(8), cell(19), field(9) != 0))))
+// Return 0 for no proof, 1 for >= and 2 for >. Gather all active
+// comparisons so a nested weak guard cannot erase a stronger one.
+fn subtraction_order(ll: u64, rh: u64) -> u64 needs { native } {
+    // Slots 19..20 identify a binding or a binding minus one. Only a
+    // bare right operand can match the low side of an ordered pair.
+    let left = field(8);
+    let right = if cell(20) == 0 { cell(19) } else { 0 };
+    let bare = field(9) == 0;
+    let small = bare && rh <= 1;
+    let bounds = if ll >= rh { 1 } else { 0 };
+    if ll > rh || left == 0 || (right == 0 && !small) { bounds } else {
+        let facts = fold i in range(cell(6)) with seen = bounds {
+            seen | order_fact(parser_frame(add(i, 1)), left, right, bare, small)
+        };
+        if facts == 3 { 2 } else { facts & 1 }
+    }
 }
 
-fn difference(ll: u64, lh: u64, rl: u64, rh: u64) -> unit needs { native } {
-    value(126, sat_sub(ll, rh), sat_sub(lh, rl));
+fn difference(ll: u64, lh: u64, rl: u64, rh: u64, strict: bool) -> unit needs { native } {
+    // Keep stronger interval bounds and [0,0] in an impossible arm.
+    let lo = sat_sub(ll, rh);
+    let hi = sat_sub(lh, rl);
+    value(126, if strict && lo == 0 && hi > 0 { 1 } else { lo }, hi);
     if field(8) != 0 && field(9) == 0 && rl == 1 && rh == 1 {
         set(19, field(8));
         set(20, 1)
@@ -1127,7 +1151,7 @@ fn arithmetic_call(opcode: u64) -> unit needs { native } {
     let lh = field(7);
     let rl = cell(9);
     let rh = cell(10);
-    let safe = opcode == 125 && subtraction_safe(ll, rh);
+    let safe = opcode == 125 && subtraction_order(ll, rh) != 0;
     unknown(126);
     if opcode == 1 {
         saturating(true);
@@ -1142,7 +1166,7 @@ fn arithmetic_call(opcode: u64) -> unit needs { native } {
         if opcode == 124 && lh <= sub(max_u64(), rh) {
             value(126, add(ll, rl), add(lh, rh))
         };
-        if safe { difference(ll, lh, rl, rh) };
+        if safe { difference(ll, lh, rl, rh, false) };
         if opcode == 126 && product_fits(lh, rh) {
             value(126, mul(ll, rl), mul(lh, rh))
         }
@@ -2631,15 +2655,15 @@ fn arithmetic(op: u64) -> unit needs { native } {
     let lh = field(5);
     let rl = cell(9);
     let rh = cell(10);
-    let safe = op == 125 && subtraction_safe(ll, rh);
+    let order = if op == 125 { subtraction_order(ll, rh) } else { 0 };
     unknown(126);
     if op == 124 {
         require(lh <= sub(max_u64(), rh), "possible addition overflow", field(6));
         value(126, add(ll, rl), add(lh, rh))
     };
     if op == 125 {
-        require(safe, "possible subtraction underflow", field(6));
-        difference(ll, lh, rl, rh)
+        require(order != 0, "possible subtraction underflow", field(6));
+        difference(ll, lh, rl, rh, order == 2)
     };
     if op == 126 {
         require(product_fits(lh, rh),

@@ -98,7 +98,7 @@ memoryTests(compile, reject);
 libraryTests(compile, run, runners, join(tmp, "expected-lib"));
 forwardTests(compile, reject);
 privateTests(compile, reject, tmp);
-rangeTests(compile, reject, join(tmp, "timing"));
+rangeTests(compile, reject, tmp);
 signedTests(compile, reject, tmp);
 constantTests(compile, reject, tmp);
 loopControlTests(compile, reject, tmp);

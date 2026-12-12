@@ -610,15 +610,22 @@ in the true arm. The false arm of `b <= a` or `b < a` gives the same
 guarantee. Reversing the operands and the comparison sign also works.
 
 ```oil
-fn width(a:u64,b:u64) -> u64 {
-    if b > a { b - a } else { 0 }
+fn share(a:u64,b:u64) -> u64 {
+    if a <= b { 0 } else { 42 / (a - b) }
 }
 ```
 
-Only strict order also proves `b - 1 - a`. The proof applies to the
-same bindings inside the selected arm, including nested blocks. It ends
-when the arm ends. A copy or a later binding with the same name gets
-no such proof.
+In the example the `else` arm proves `a > b`, so `a - b` is at least one.
+The same lower bound holds in the true arm of `if a > b`. This permits
+division, remainder and `a - b - 1`. Under `a >= b`, the difference can
+be zero. A strict comparison also permits `a - 1 - b`, which can be zero
+even when `a > b`.
+
+The positive bound requires a direct subtraction of the two immutable
+bindings compared by an active `if`. It survives nested blocks and ends
+with the arm. A copy or a later binding with the same name gets no such
+proof. A loop index, a fold accumulator, a `while` condition or an enum
+arm guard can prove a subtraction safe without giving it a positive bound.
 
 An annotated local keeps any tighter bounds from its initializer. Calls
 to a function with a restricted return type use its declared interval.
@@ -973,6 +980,12 @@ It also covers [both result ABIs](verify-wide.mjs),
 [forward calls and cycles](verify-forward.mjs), signed LEB128 boundaries,
 long names and sections, scope, type and arithmetic errors, resource limits
 and file creation.
+
+The [range tests](verify-ranges.mjs) use the [rebuilt native compiler](../../oil.oil)
+for the [strict difference cases](../../tests/order-ranges/). Both Wasm
+modes compare division, remainder and decrement results across eight guard
+spellings and 36 pairs of unsigned endpoints. They also check overlapping
+and touching ranges, nested guards and the locations of rejected operations.
 
 The [constant tests](verify-const.mjs) use the [native arithmetic
 oracle](../../tests/constant-folding/) to check all 468 exact unsigned

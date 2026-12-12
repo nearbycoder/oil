@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 const max = (1n << 64n) - 1n;
 
@@ -182,6 +183,50 @@ function differences(compile, args, rejectAt) {
   }
 }
 
+function strictDifferences(compile, args, rejectAt, corpus) {
+  // The native matrix divides and takes remainders across all eight
+  // orientations. Its narrow cases check both endpoints of the result.
+  for (const { path, output } of corpus.programs) {
+    const bytes = [];
+    compile("", b => bytes.push(b), [...args, path]).api.main();
+    assert.equal(Buffer.from(bytes).toString(), output, path);
+  }
+  for (const { marked, message } of corpus.rejected) {
+    if (marked.includes("while ") && !args.includes("--runtime")) {
+      rejectAt(marked.replace("@", "").replace("while ", "while @"), "while requires --runtime");
+    } else rejectAt(marked, message);
+  }
+
+  const source = `
+    export fn direct(a:u64,b:u64)->u64 {
+      if a>b {42/(a-b)} else {0}
+    }
+    export fn reversed(a:u64,b:u64)->u64 {
+      if a<=b {0} else {42/(a-b)}
+    }`;
+  const { api } = compile(source, undefined, args);
+  for (const f of Object.values(api)) {
+    assert.equal(f(9n, 2n), 6n);
+    assert.equal(f(2n, 9n), 0n);
+    assert.equal(f(7n, 7n), 0n);
+    assert.equal(f(max, max - 1n), 42n);
+  }
+
+  // A strict guard can justify the decrement without proving that
+  // anything remains afterwards. The proof belongs to this pair alone.
+  const zero = "possible division by zero";
+  for (const body of [
+    "if a>b {42@/(a-1-b)} else {0}",
+    "if a>b {42@/(a-1)} else {0}",
+    "if a>b {42@/(a-c)} else {0}",
+    "if a>b {42@/wrap_sub(a,b)} else {0}",
+    "if a>b {if b>a {42@/(a-b)} else {0}} else {0}",
+    "if a>b {let d=a-b;}; if a>=b {42@/(a-b)} else {0}",
+  ]) rejectAt(`fn f(a:u64,b:u64,c:u8[0..=1])->u64{${body}} fn main()->unit{}`, zero);
+  rejectAt(`enum N{V(u64)}
+    export fn f(a:u64,b:u64)->u64{match N.V(a){N.V(n) if n>b {42@/(n-b)} _{0}}}`, zero);
+}
+
 // Fill all 16 parameter slots and the return slot of the last descriptor.
 // Annotations must leave the normal function and parameter limits intact.
 function capacity(compile, reject, args, count) {
@@ -229,9 +274,10 @@ function workspace(compile, reject) {
   }
 }
 
-export function rangeTests(compile, reject, nativeOutput) {
+export function rangeTests(compile, reject, tmp) {
   workspace(compile, reject);
-  const expected = readFileSync(nativeOutput);
+  const expected = readFileSync(join(tmp, "timing"));
+  const order = JSON.parse(readFileSync(join(tmp, "order.json")));
   const take = "fn take(x:u64[2..=4])->u64[2..=4]{x}";
   for (const [args, count] of [[[], 256], [["--runtime"], 1024]]) {
     const output = [];
@@ -269,6 +315,7 @@ ${take}`, undefined, args);
     );
     narrow(compile, reject, args, rejectAt);
     differences(compile, args, rejectAt);
+    strictDifferences(compile, args, rejectAt, order);
     for (const [source, message] of [
       ["fn f(n:u64[9..=@8])->unit{}", "empty integer range"],
       [`fn f()->u64[0..=@${max + 1n}]{0}`, "integer overflow"],

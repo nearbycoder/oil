@@ -21,11 +21,11 @@ for target in "$host" "$guest"; do
     fi
 done
 
-# The checked-in seeds can build the current compiler even before they
-# understand private declarations themselves.
+# Use the current checker for features newer than the checked-in seeds.
 "$seed" build ../../oil.oil -o "$tmp/native-oil"
 "$tmp/native-oil" build ../../tests/private-functions/main.oil -o "$tmp/native-private"
 "$tmp/native-private" > "$tmp/private"
+python3 -IB prepare-order.py "$tmp" "$tmp/native-oil" "$host" > "$tmp/order.json"
 "$seed" build output.oil -o "$tmp/native-output"
 "$tmp/native-output" > "$tmp/stdout"
 "$seed" build ../../slices.oil -o "$tmp/native-slices"
