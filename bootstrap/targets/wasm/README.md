@@ -108,6 +108,15 @@ unaligned words must fit in full. The checker rejects unbounded indices
 and values above 255 for byte stores. Mask or clamp external inputs
 before indexing. State persists between calls to `main()`.
 
+## Packed pixels
+
+`pixel_load` and `pixel_store` also require `native`. They reserve a separate
+64 MiB pixel region after the 32 MiB workspace. Inspect it with
+`new DataView(instance.exports.memory.buffer, 33685504)`. Each pixel is
+an unsigned 32-bit little-endian word. Prove the index is below 16,777,216
+and the value fits 32 bits. The pure `pixel_capacity()` returns 16,777,216
+without requiring or allocating memory.
+
 ## Byte strings
 
 `bytes` literals are UTF-8 source bytes. The compiler accepts `\n`, `\r`,

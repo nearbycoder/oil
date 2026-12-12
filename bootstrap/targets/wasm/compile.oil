@@ -81,7 +81,8 @@ fn intrinsic(name: u64) -> u64 needs { native } {
     named(name, "byte_or", 6) | named(name, "equal", 7) |
     named(name, "cell", 8) | named(name, "put_cell", 9) |
     named(name, "packed_get", 10) | named(name, "packed_set", 11) |
-    named(name, "packed_word", 12) |
+    named(name, "packed_word", 12) | named(name, "pixel_capacity", 13) |
+    named(name, "pixel_load", 14) | named(name, "pixel_store", 15) |
     named(name, "leading_zeros", 121) | named(name, "trailing_zeros", 122) |
     named(name, "count_ones", 123) | named(name, "wrap_add", 124) |
     named(name, "wrap_sub", 125) | named(name, "wrap_mul", 126)
@@ -92,9 +93,11 @@ fn bit_count(opcode: u64) -> bool { opcode >= 121 && opcode <= 123 }
 fn result_tag(opcode: u64) -> bool { opcode == 3 || opcode == 4 }
 
 fn arity(opcode: u64) -> u64 {
-    if bit_count(opcode) || result_tag(opcode) || opcode == 5 ||
-            opcode == 8 || opcode == 10 || opcode == 12 { 1 } else {
-        if opcode == 6 { 3 } else { 2 }
+    if opcode == 13 { 0 } else {
+        if bit_count(opcode) || result_tag(opcode) || opcode == 5 || opcode == 14 ||
+                opcode == 8 || opcode == 10 || opcode == 12 { 1 } else {
+            if opcode == 6 { 3 } else { 2 }
+        }
     }
 }
 
@@ -397,37 +400,46 @@ fn arithmetic_call(opcode: u64) -> unit needs { native } {
     }
 }
 
-fn workspace_op(opcode: u64) -> bool { opcode >= 8 && opcode <= 12 }
+fn workspace_op(opcode: u64) -> bool {
+    (opcode >= 8 && opcode <= 12) || opcode == 14 || opcode == 15
+}
 
 // Reject an unproved range before emitting any address narrowing.
 // Flags are static. Declaring native alone never allocates workspace.
 fn workspace(opcode: u64) -> unit needs { native } {
     let cells = opcode == 8 || opcode == 9;
-    let store = opcode == 9 || opcode == 11;
+    let pixels = opcode == 14 || opcode == 15;
+    let store = opcode == 9 || opcode == 11 || opcode == 15;
     let limit = if cells { 4194303 } else {
-        if opcode == 12 { 33554424 } else { 33554431 }
+        if pixels { 16777215 } else {
+            if opcode == 12 { 33554424 } else { 33554431 }
+        }
     };
     must(field(7) <= limit, "unproved workspace index");
     must(opcode != 11 || cell(10) <= 255, "unproved byte value");
+    must(opcode != 15 || cell(10) <= 4294967295, "unproved pixel value");
     set(16, 1);
     set(18, 1);
-    set(21, 1);
+    if pixels { set(22, 1) } else { set(21, 1) };
     if store { emit(33); unsigned(scratch(0)) };
     emit(167);
-    if cells { emit(65); emit(3); emit(116) };
+    let shift = if cells { 3 } else { if pixels { 2 } else { 0 } };
+    if shift != 0 { emit(65); emit(shift); emit(116) };
     if store {
         emit(32); unsigned(scratch(0));
-        emit(if cells { 55 } else { 60 })
+        emit(if cells { 55 } else { if pixels { 62 } else { 60 } })
     } else {
-        emit(if cells || opcode == 12 { 41 } else { 49 })
+        emit(if cells || opcode == 12 { 41 } else { if pixels { 53 } else { 49 } })
     };
-    emit(if cells { 3 } else { 0 });
-    unsigned(131072);
+    emit(shift);
+    unsigned(if pixels { 33685504 } else { 131072 });
     if store {
         emit(32); unsigned(scratch(0));
         value(126, cell(9), cell(10))
     } else {
-        value(126, 0, if opcode == 10 { 255 } else { max_u64() })
+        value(126, 0, if opcode == 10 { 255 } else {
+            if pixels { 4294967295 } else { max_u64() }
+        })
     }
 }
 
@@ -445,6 +457,7 @@ fn builtin_call(opcode: u64) -> unit needs { native } {
     if opcode == 6 { byte_lookup() };
     if opcode == 7 { equal_spans() };
     if workspace_op(opcode) { workspace(opcode) };
+    if opcode == 13 { constant(16777216); value(126, 16777216, 16777216) };
     if opcode < 3 || opcode >= 124 { arithmetic_call(opcode) };
     if bit_count(opcode) { emit(opcode); value(126, 0, 64) }
 }

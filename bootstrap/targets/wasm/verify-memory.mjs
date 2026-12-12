@@ -1,6 +1,42 @@
 import assert from "node:assert/strict";
 
 export function memoryTests(compile, reject) {
+  const pure = compile("export fn n()->u64{pixel_capacity()}").api;
+  assert.equal(pure.memory, undefined);
+  assert.equal(pure.n(), 16777216n);
+  const surface = compile(`
+fn main()->unit needs{native}{
+  let a=pixel_store(0,4294967295);
+  let b=put_cell(4194303,a);
+  let c=pixel_store(pixel_capacity()-1,pixel_load(0));
+  let d=pixel_store(1,305419896);
+  let e=put_cell(0,pixel_load(pixel_capacity()-1));
+}
+  `).api;
+  assert.equal(surface.memory.buffer.byteLength, 1538 * 65536);
+  const pixels = new DataView(surface.memory.buffer, 33685504);
+  assert.equal(pixels.getUint32(0, true), 0);
+  surface.main();
+  assert.equal(pixels.getUint32(0, true), 4294967295);
+  assert.equal(pixels.getUint32(4, true), 305419896);
+  assert.equal(pixels.getUint32(4 * 16777215, true), 4294967295);
+  const cells = new DataView(surface.memory.buffer, 131072);
+  assert.equal(cells.getBigUint64(0, true), 4294967295n);
+  assert.equal(cells.getBigUint64(8 * 4194303, true), 4294967295n);
+  reject("fn main()->unit{let x=pixel_load(1);}", /missing effect/);
+  reject(
+    "fn main()->unit needs{native}{let x=pixel_store(0,4294967296);}",
+    /pixel value/,
+  );
+  reject(
+    "fn main()->unit needs{native}{let x=pixel_load(pixel_capacity());}",
+    /workspace index/,
+  );
+  reject(
+    "fn main()->unit needs{native}{let x=pixel_store(18446744073709551615,1);}",
+    /workspace index/,
+  );
+  reject("fn main()->unit{let x=pixel_capacity(2);}", /wrong argument count/);
   const { api } = compile(`
 fn increment() -> unit needs {native} {
     let count=put_cell(0,wrap_add(cell(0),1));

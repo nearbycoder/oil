@@ -104,7 +104,9 @@ fn signatures() -> unit needs { native } {
 fn memory_section() -> unit needs { native } {
     if cell(16) != 0 {
         section_start();
-        let pages = if cell(21) != 0 { 514 } else { 2 };
+        let pages = if cell(22) != 0 { 1538 } else {
+            if cell(21) != 0 { 514 } else { 2 }
+        };
         emit(1); emit(1); unsigned(pages); unsigned(pages);
         section_end(5)
     }
