@@ -611,6 +611,30 @@ def test_pipe():
     print(f"{ARCH}: pipe output available before EOF across split Unicode and number tokens")
 
 
+def test_gap_flush():
+    command = [*RUNNER, OUT / f"ojq-{ARCH}", "-r", ".x"]
+    with subprocess.Popen(command, env=ENV, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, bufsize=0) as process:
+        try:
+            for prefix, gap in ((b"", b"\r"), (b"\n", b"\r\n"), (b"", b"\t  \r\n ")):
+                chunk = prefix + b'{"x":"a"}\r\n{"x":"b"}' + gap
+                assert process.stdin.write(chunk) == len(chunk)
+                result = bytearray()
+                while len(result) < 4:
+                    ready, _, _ = select.select([process.stdout], [], [], 5)
+                    assert ready, "pending results waited for input after whitespace"
+                    fragment = os.read(process.stdout.fileno(), 64)
+                    assert fragment, process.stderr.read()
+                    result.extend(fragment)
+                assert result == b"a\nb\n"
+            out, error = process.communicate(timeout=5)
+            assert (out, error, process.returncode) == (b"", b"", 0)
+        finally:
+            if process.poll() is None:
+                process.kill()
+    print(f"{ARCH}: packed output flushes before a refill across split CRLF and tabs")
+
+
 def test_packed():
     # Establish a pattern on the first record, then repeatedly change token
     # widths, spelling, paths, nesting and key order. No offsets are assumed.
@@ -662,6 +686,20 @@ def test_packed():
         compare(b'{"x":"a"}{"x":"' + b"b" * n + b'"}{"x":"c"}', "-r", ".x")
     for gap in (b" ", b"\t", b"\r\n", b"\n\t  \r\n"):
         compare((b'{"x":"ok"}' + gap) * 5, "-r", ".x")
+    # A whitespace run can be longer than a packed page or split a CRLF
+    # pair across reads. Preserve the last actual result for -e in each case.
+    sample = b'{"x":"yes"}'
+    for gap in (b"\r\n", b"  \t\r\n  ", b"\n" * 3, b"\r", b"\t" * 65539):
+        data = sample * 4 + gap
+        compare(data, "-re", ".x")
+        compare(data + b'{"x":false}', "-re", ".x")
+        compare(data + b'{"x":"done"}', "-j", ".x")
+    prefix = b" " * (65535 - len(sample) * 3) + sample * 3
+    compare(prefix + b"\r\n" + sample, "-re", ".x")
+    for invalid in (b"\v", b"\f", b"\0", b"\xc2\xa0"):
+        prefix = (sample + b"\r\n") * 4 + b"\t "
+        error = f"J302 expected JSON value at byte {len(prefix)}"
+        assert execute("ojq", prefix + invalid + sample, "-r", ".x", error=error) == b"yes\n" * 4
     escaped = br'{"before":"a\u0062","x":"\uD800\uDC00","after":"\n"}'
     compare(escaped * 20, "-r", ".x")
     for cut in range(1, len(escaped), 7):
@@ -781,6 +819,7 @@ if __name__ == "__main__":
     test_arithmetic()
     test_reachable()
     test_pipe()
+    test_gap_flush()
     test_packed()
     test_packed_rejection()
     test_numeric_projections()
