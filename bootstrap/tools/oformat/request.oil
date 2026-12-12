@@ -1,4 +1,4 @@
-// ofmt owns cells 0..30, the delimiter stack at 64..2111, the packed
+// ofmt owns cells 0..31, the delimiter stack at 64..2111, the packed
 // source starting at byte 65536 and tables up to cell 3148576. Keep
 // the JSON tokens and decoded identity below source, raw JSON above
 // the tables. The version and URI tokens remain live through output.
@@ -9,7 +9,7 @@ const EXPECTED_BYTE: u64 = URI_BYTE + URI_LIMIT;
 const HASH_BYTE: u64 = EXPECTED_BYTE + URI_LIMIT;
 const REQUEST_BYTE: u64 = 26000000;
 const REQUEST_LIMIT: u64 = 4194304;
-const REQUEST_SIZE: u64 = 31;
+const REQUEST_SIZE: u64 = 37;
 
 record Document(uri: u64, version: u64);
 

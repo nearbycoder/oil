@@ -124,6 +124,7 @@ def check(source, *flags, version=17, path=uri, ascii=False, again=False):
 
 def examples():
     for source in (
+        b"a+b", b"a ..= = x", b"a  -  > b", b"x ..=== b",
         b"", b"\r\n \t", b"x\n", b"x\r\n", b"x\r", b"\t\r\nx  +   y \r\n",
         b"// keep trailing \t \r\r\n  x\ry\r  //no LF\r",
         b"fn a(){\r\n\t   f( x, // comment  \r\n y )  ; \r\n  }\r\n",
