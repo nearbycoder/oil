@@ -529,6 +529,8 @@ def command_cases(modern):
     for template in ("$1-$2", "${word}_${2}", "$8:$missing:$0", "$10-${1}0", "$$1-${1", "$01"):
         yield ["-no", "-r", template, r"(?P<word>[a-z]+)(?::([0-9]+))?"], sample
     yield ["-r", "<$1:$2>", "-e", "x([0-9]+)", "-e", "y([0-9]+)"], b"x12 y7"
+    # Replay an empty or skipped group between repeated reads of a capture.
+    yield ["-r", "<$2:$1:$2:$0>", r"x(a+)?(b*)!"], b"--xaaabb! x! xb!\n"
     for encoding in ("auto", "none", "utf-8", "utf-16le", "utf-16be", "latin1"):
         data = "the 🌈 cat\n猫 cat\n".encode(encoding if encoding.startswith("utf") else "utf-8")
         yield ["-E", encoding, "-nb", "cat"], data

@@ -330,7 +330,7 @@ fn main() -> unit needs { native, fs, args, stdin, stdout, stderr } {
         };
         if cell(182) >= 4 { timed_inputs() };
         if cell(120) == 2 {
-            let error = write_error("ogrep: could not search one or more inputs\n");
+            let _discard_best_effort_diagnostic = write_error("ogrep: could not search one or more inputs\n");
         };
         process_exit(cell(120))
     }

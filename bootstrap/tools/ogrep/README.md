@@ -7,7 +7,7 @@ a C host, an external search executable or a shared library.
 From this directory, on Linux x64, run
 
 ```sh
-../../seeds/oil-linux-x64 build \
+../../seeds/oil-linux-x64 build --must-use --strict-borrows \
   ../../lib/utf8/codec.oil ../../lib/utf8/packed.oil \
   ../../lib/utf8/unicode/fold_data.oil ../../lib/utf8/unicode/classify.oil \
   ../../lib/utf8/unicode/category.oil options.oil regex.oil search.oil \
@@ -287,8 +287,9 @@ for ignore syntax, external configuration, Unicode or diagnostics.
 
 ## Verification
 
-Run `./verify.sh` with Bash, Python 3 and ripgrep installed. Both targets
-are built and checked as ELF files. On Linux x64 set `QEMU_AARCH64` to
+Run `./verify.sh` with Bash, Python 3 and ripgrep installed. Each available
+compiler checks and builds the full tool with `--must-use --strict-borrows`.
+Both targets get ELF checks. On Linux x64 set `QEMU_AARCH64` to
 a user-mode emulator to run the ARM64 compiler and executable, and compare
 both compilers' builds byte for byte. On ARM64 use `QEMU_X86_64`.
 

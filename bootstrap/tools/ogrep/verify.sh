@@ -16,12 +16,16 @@ sources=(lib/utf8/codec.oil lib/utf8/packed.oil
          tools/ogrep/decode.oil tools/ogrep/multiline.oil
          tools/ogrep/main.oil tools/ogrep/paths.oil tools/ogrep/entry.oil)
 compiler=./seeds/oil-$host
-"$compiler" check "${sources[@]}"
+strict=(--must-use --strict-borrows)
+"$compiler" check --json --all "${strict[@]}" "${sources[@]}"
+if [[ -n $emulator ]]; then
+    "$emulator" "./seeds/oil-$other" check --json --all "${strict[@]}" "${sources[@]}"
+fi
 for target in "$host" "$other"; do
-    "$compiler" build "${sources[@]}" -o "$tmp/$target" --target "$target"
+    "$compiler" build "${strict[@]}" "${sources[@]}" -o "$tmp/$target" --target "$target"
     python3 tests/targets/check_elf.py "$target" "$tmp/$target"
     if [[ -n $emulator ]]; then
-        "$emulator" "./seeds/oil-$other" build "${sources[@]}" -o "$tmp/$target-from-$other" --target "$target"
+        "$emulator" "./seeds/oil-$other" build "${strict[@]}" "${sources[@]}" -o "$tmp/$target-from-$other" --target "$target"
         cmp "$tmp/$target" "$tmp/$target-from-$other"
     fi
 done

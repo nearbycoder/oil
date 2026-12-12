@@ -1743,14 +1743,18 @@ fn regex_capture(index: u64) -> result needs { native } {
                 wrap_mul(cell(slot), 33554432) | cell(wrap_add(slot, 1))
             } else {
                 regex_set(1298385, index);
-                regex_set(1298391, 0);
                 let replay = regex_vm(cell(1298386), cell(1298387), begin);
                 regex_set(1298385, 0);
-                cell(1298391)
+                match replay {
+                    ok(offset) {
+                        if offset == begin && cell(117) == cell(1298389) { cell(1298391) } else { 0 }
+                    }
+                    err(code) { 0 }
+                }
             };
             let left = pair / 33554432;
             let right = pair & 33554431;
-            if left == 0 || right < left || (cell(1298397) == 0 && cell(117) != cell(1298389)) {
+            if left == 0 || right < left {
                 regex_set(100, 0);
                 err(1)
             } else {
