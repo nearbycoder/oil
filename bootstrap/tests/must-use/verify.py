@@ -228,6 +228,70 @@ def local_outcomes(compiler, tmp, host, targets):
     ])
 
 
+def direct_tags(compiler, tmp, host, targets):
+    path = tmp / "tags.oil"
+    head = ("enum Event{A(bool),B(bool)} fn f(r:result)->unit{"
+            "match Event.A(true){Event.A(x){let _discard_x=r;}")
+    tail = "}} fn main()->unit{}"
+    path.write_text(head + "Event.B(y){}" + tail)
+    assert check(compiler, "--must-use", "--json", path) == check(compiler, "--json", path)
+    for target in targets:
+        image = tmp / f"{host}-{target}-tag"
+        side = image.with_suffix(".map")
+        run(compiler, "build", "--map", side, path, "-o", image, "--target", target)
+        original = image.read_bytes(), side.read_bytes()
+        image, side = image.with_suffix(".checked"), image.with_suffix(".checked.map")
+        run(compiler, "build", "--must-use", "--strict-borrows", "--map", side,
+            path, "-o", image, "--target", target)
+        assert original == (image.read_bytes(), side.read_bytes())
+
+    # Impossible arms are still required, type checked and effect checked.
+    for arm, message in [
+        ("", "missing match arm"),
+        ("Event.B(y){true}", "match branches have different types"),
+        ("Event.B(y) if 1{} _{}", "expected bool"),
+        ("Event.B(y){print(1)}", "missing effect"),
+    ]:
+        path.write_text(head + arm + tail)
+        report = check(compiler, "--json", path, ok=False)
+        assert report["diagnostics"][0]["message"] == message, report
+        assert check(compiler, "--must-use", "--json", path, ok=False) == report
+
+    # Enumerate the possible input tags and guard outcomes independently.
+    # Try every subset of arms that reads r, and both forms of fallback.
+    cases = []
+    subjects = [("Action.A(1)", "A"), ("((Action.B(1)))", "B"), ("event", "AB"),
+                ("(if pick{Action.A(1)}else{Action.B(1)})", "AB")]
+    guards = [("true", [True]), ("false", [False]), ("flag", [True, False])]
+    for (subject, tags), (guard, outcomes), wildcard, mask in itertools.product(
+            subjects, guards, range(2), range(8)):
+        yes, other, no = ("use(r)" if mask & bit else "" for bit in (1, 2, 4))
+        missing = any(not (other if t == "B" else yes if g else no)
+                      for t, g in itertools.product(tags, outcomes))
+        fallback = "_" if wildcard else "Action.A(z)"
+        cases.append(f"fn tag{len(cases)}({'@' if missing else ''}r:result,event:Action,"
+                     f"pick:bool,flag:bool)->unit{{match {subject}{{Action.A(x) if {guard}{{{yes}}}"
+                     f"Action.B(y){{{other}}}{fallback}{{{no}}}}}}}")
+    groups(compiler, path, cases)
+    groups(compiler, path, [
+        "fn guard(r:result)->unit{match Action.A(1){Action.A(x) if valid(r){} _{}}}",
+        "fn skip(@r:result)->unit{match Action.B(1){Action.A(x) if valid(r){} _{}}}",
+        "fn unseen(r:result)->unit{match Action.B(1){Action.A(x){} _{use(r)}}}",
+        "fn covered(@r:result)->unit{match Action.A(1){Action.A(x){} _{use(r)}}}",
+        "fn after(r:result)->unit{match Action.A(1){Action.A(x) if false{} "
+        "Action.B(y) if true{} Action.A(z) if valid(r){} _{}}}",
+        "fn dead(@r:result)->unit{if false{match Action.A(1){Action.A(x){use(r)} _{}}}}",
+        "fn nested(r:result)->unit{match Action.A(1){Action.A(x) if false{} "
+        "Action.B(y){match Action.B(2){Action.A(z){} _{}}} _{use(r)}}}",
+        "fn stale(@r:result,t:Action)->unit{match Action.A(1){Action.A(n){} _{}};"
+        "match t{Action.A(x){use(r)} _{}}}",
+        "fn flip(a:Action)->Action{Action.B(1)}",
+        "fn opaque(@r:result)->unit{match flip(Action.A(1)){Action.A(x){use(r)} _{}}}",
+        "fn mixed(@r:result,t:Action)->unit{match (match t{Action.A(n){Action.A(n)} "
+        "_{Action.B(1)}}){Action.B(x){use(r)} _{}}}",
+    ])
+
+
 def branches(compiler, path):
     # Compare joins and early exits against explicit path enumeration.
     actions = ["", "use(r)", "process_exit(0)", "use(r);process_exit(0)"]
@@ -258,7 +322,11 @@ def slots(compiler, path):
     padding = "".join(f"let pad{i}=0;" for i in range(59))
     guarded = "fn high(r:result,t:Last)->unit{" + padding + "match t{" + first + last + "}}"
     # Keep type declarations in the prefix of the source.
-    path.write_text(variants + HEADER + guarded + "fn main()->unit{}")
+    direct = ("fn direct(r:result)->unit{" + padding + "let a=1;let b=2;"
+              "match Last.V7(1){Last.V7(x) if valid(r){} _{}}}")
+    lone = ("fn lone(r:result)->unit{" + padding + "let a=1;let b=2;let c=3;"
+            "match Last.V7(1){_{use(r)}}}")
+    path.write_text(variants + HEADER + guarded + direct + lone + "fn main()->unit{}")
     check(compiler, "--must-use", "--json", path)
     groups(compiler, path, [
         "fn all()->unit{" + full + "if true{use(v31)}}",
@@ -457,6 +525,7 @@ if __name__ == "__main__":
             compiler = [*runner, compilers / f"oil-{host}"]
             bindings(compiler, tmp / "cases.oil")
             local_outcomes(compiler, tmp, host, targets)
+            direct_tags(compiler, tmp, host, targets)
             branches(compiler, tmp / "cases.oil")
             slots(compiler, tmp / "cases.oil")
             diagnostics(compiler, tmp, targets)
@@ -464,4 +533,4 @@ if __name__ == "__main__":
             corpus(compiler)
             compare_images(compiler, tmp, host, targets, images)
             print(f"{host} passed must-use diagnostics, 256 branch combinations, 96 local outcomes, slot limits, "
-                  "corpus and byte-identical builds with maps")
+                  "192 enum outcomes, corpus and byte-identical builds with maps")

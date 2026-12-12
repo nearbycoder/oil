@@ -65,6 +65,12 @@ when every reachable path agrees. A fold with an upper bound of zero
 returns its initializer unchanged. Parameters, pattern payloads and
 changing accumulators start with unknown outcomes.
 
+Matching a direct enum constructor such as `match Event.A(true)` limits
+pending reads to that tag, including through parentheses. A failed guard
+can still reach another arm for the same tag or a final wildcard. Other
+enum expressions, including named locals and calls, keep every tag possible.
+All arms still undergo type, effect and exhaustiveness checks.
+
 The check considers a possible empty range unless the compiler proves
 a positive lower bound. It checks one possible body visit with a fresh
 fold state. An outer result can only lose its pending read during a visit.
@@ -86,4 +92,5 @@ temporary compilers, or accepts a directory of staged Linux compilers as
 its first argument. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64
 to run both hosts. The suite checks diagnostic locations, 256 combinations
 of branches and exits, typed results, guards, loops, slot limits, imports,
-96 local outcome combinations, default behavior, failure before output and byte-identical images and maps.
+96 local outcome combinations, 192 enum outcomes, default behavior, failure
+before output and byte-identical images and maps.

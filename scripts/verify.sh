@@ -33,9 +33,10 @@ examples/pipelines/run.sh --oil --check
 bootstrap/examples/streams/run.sh --check
 python3 bench/report.py --cli
 bootstrap/verify.sh
-for suite in lexing forward imports ranges try services optim records borrows generics variants parametric loop-control labeled updates generic-records match-guards field-guards const option exclusive must-use wildcards composed; do
+for suite in lexing forward imports ranges try services optim records borrows generics variants parametric loop-control labeled updates generic-records match-guards field-guards const option exclusive must-use wildcards composed cycle-trace; do
     bootstrap/tests/"$suite"/verify.sh
 done
+bootstrap/tests/obligations/verify.sh --exact
 python3 -IB bootstrap/tests/narrow/verify.py
 python3 -IB bootstrap/tests/callbacks/verify.py
 python3 -IB bootstrap/tests/reachable/verify.py

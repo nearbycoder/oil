@@ -39,7 +39,7 @@ with both checks off and both on.
 
 Four additional programs expose conservative rejections observed on
 `d853660`. Each of these functions reads `r` on every execution, but
-`--must-use` reports `discarded-result` at its declaration.
+that build of `--must-use` reported `discarded-result` at its declaration.
 
 ```oil
 enum Event { A(bool), B(bool) }
@@ -62,4 +62,5 @@ every disagreement with the checked version. Only the specific rejection
 at `r` is informational for these four probes. A different diagnostic,
 wrong location, disagreement between borrow modes or missing runtime
 read fails the suite. Use `verify.sh --exact` to make any remaining
-conservative rejection fail too.
+conservative rejection fail too. The repository verification script requires
+all four to pass on the current compiler.

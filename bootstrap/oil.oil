@@ -83,9 +83,8 @@ fn path_width(text: bytes, i: u64, c: u64) -> u64 {
     }
 }
 
-fn json_string(text: bytes) -> unit needs { native, stdout } {
-    json_emit(34);
-    let end = fold i in range(len(text)) with skip = 0 {
+fn json_text(text: bytes, length: u64) -> unit needs { native, stdout } {
+    let end = fold i in range(length) with skip = 0 {
         let c = byte_or(text, i, 0);
         if skip != 0 {
             json_emit(c);
@@ -113,6 +112,11 @@ fn json_string(text: bytes) -> unit needs { native, stdout } {
             }
         }
     };
+}
+
+fn json_string(text: bytes) -> unit needs { native, stdout } {
+    json_emit(34);
+    json_text(text, len(text));
     json_emit(34)
 }
 
@@ -144,9 +148,48 @@ fn source_code(message: bytes) -> bytes needs { native } {
     }
 }
 
-// The Darwin shorthand reserves ID 0 and biases file IDs by one.
-fn module_arg(i: u64) -> bytes needs { native, args } {
-    arg(sub(i, cell(89)))
+fn diagnostic_origin() -> unit needs { native } {
+    set(40, cell(26));
+    set(41, 0);
+    set(42, 1);
+    set(43, 1)
+}
+
+fn diagnostic_scan(start: u64, limit: u64) -> unit needs { native } {
+    let begin = add(10000, start);
+    for i in range(sub(limit, start)) {
+        let c = packed_get(add(begin, i));
+        if c == 0 {
+            inc(40);
+            set(41, add(add(start, i), 1));
+            set(42, 1);
+            set(43, 1)
+        } else {
+            if c == 10 {
+                inc(42);
+                set(43, 1)
+            } else {
+                inc(43)
+            }
+        }
+    }
+}
+
+// Only a fatal cycle trace needs random access to coordinates. Save
+// file, file start, line and column every 256 bytes in the abandoned
+// image (2000000..2065539 including EOF at the 4 MiB limit).
+fn diagnostic_checkpoint(off: u64) -> u64 {
+    add(2000000, mul(off / 256, 4))
+}
+
+fn index_locations() -> unit needs { native } {
+    diagnostic_origin();
+    for i in range(add(cell(3), 255) / 256) {
+        let off = mul(i, 256);
+        if i != 0 { diagnostic_scan(sub(off, 256), off) };
+        let row = diagnostic_checkpoint(off);
+        for k in range(4) { put(row, k, getn(40, k)) }
+    }
 }
 
 // File IDs start at the first input argument. Imported paths consist of
@@ -154,6 +197,11 @@ fn module_arg(i: u64) -> bytes needs { native, args } {
 // No token index is needed after declarations have been reordered.
 fn module_slot(file: u64) -> u64 {
     add(4130000, mul(file, 9))
+}
+
+// The Darwin shorthand reserves ID 0 and biases file IDs by one.
+fn module_arg(i: u64) -> bytes needs { native, args } {
+    arg(sub(i, cell(89)))
 }
 
 fn module_length(d: u64) -> u64 needs { native, args } {
@@ -188,44 +236,37 @@ fn source_path(file: u64) -> bytes needs { native, args } {
     }
 }
 
-fn diagnostic_location(off: u64) -> unit needs { native, args, stdout } {
+fn diagnostic_location(off: u64, indexed: bool) -> unit needs { native, args, stdout } {
     // 26 is the first path's argv index. 27 is set only while opening a
     // path, 28 holds errno. Coordinates are byte based, starting at 1.
     let limit = if off > 4194304 { 4194304 } else { off };
     // Later --all errors can often resume at the last source position.
     // A dependency may move us backwards, so restart in that case.
-    let start = if cell(115) == 0 || limit < cell(118) {
-        set(40, cell(26));
-        set(41, 0);
-        set(42, 1);
-        set(43, 1);
+    let start = if indexed {
+        let row = diagnostic_checkpoint(limit);
+        for i in range(4) { put(40, i, getn(row, i)) };
+        sub(limit, limit % 256)
+    } else { if cell(115) == 0 || limit < cell(118) {
+        diagnostic_origin();
         0
-    } else { cell(118) };
+    } else { cell(118) } };
     set(118, limit);
     if cell(27) != 0 {
         set(40, cell(27));
         set(41, off)
     } else {
-        let begin = add(10000, start);
-        for i in range(sub(limit, start)) {
-            let c = packed_get(add(begin, i));
-            if c == 0 {
-                inc(40);
-                set(41, add(add(start, i), 1));
-                set(42, 1);
-                set(43, 1)
-            } else {
-                if c == 10 {
-                    inc(42);
-                    set(43, 1)
-                } else {
-                    inc(43)
-                }
-            }
-        }
+        diagnostic_scan(start, limit)
     };
     write("\"file\":");
-    json_string(source_path(cell(40)));
+    if indexed && cell(40) >= cell(81) && cell(40) < cell(82) {
+        // Thousands of edges can share one import. Stream its escaped
+        // directory and ASCII module name without another path snapshot.
+        let d = module_slot(cell(40));
+        json_emit(34);
+        json_text(source_path(cell(d)), getn(d, 1));
+        for i in range(getn(d, 3)) { json_emit(packed_get(add(getn(d, 2), i))) };
+        write(".oil\"")
+    } else { json_string(source_path(cell(40))) };
     write(",\"byte\":");
     write(sub(off, cell(41)));
     write(",\"combinedByte\":");
@@ -236,7 +277,7 @@ fn diagnostic_location(off: u64) -> unit needs { native, args, stdout } {
     write(cell(43))
 }
 
-fn diagnostic_start(code: bytes, message: bytes, off: u64) -> unit needs { native, args, stdout } {
+fn diagnostic_header(code: bytes, message: bytes) -> unit needs { native, stdout } {
     if cell(115) == 0 {
         write("{\"schema\":\"oil.check.v1\",\"ok\":false,\"diagnostics\":[")
     } else { write(",") };
@@ -244,8 +285,12 @@ fn diagnostic_start(code: bytes, message: bytes, off: u64) -> unit needs { nativ
     json_string(code);
     write(",\"message\":");
     json_string(message);
-    write(",");
-    diagnostic_location(off)
+    write(",")
+}
+
+fn diagnostic_start(code: bytes, message: bytes, off: u64) -> unit needs { native, args, stdout } {
+    diagnostic_header(code, message);
+    diagnostic_location(off, false)
 }
 
 fn diagnostic_end() -> unit needs { native, stdout } {
@@ -2608,8 +2653,8 @@ fn variant_index(d: u64) -> u64 needs { native, args, stdout } {
     i
 }
 
-// A failed guard carries precisely its false paths to the next arm of
-// the same tag. Mirror the existing per-slot branch table.
+// Mirror the per-slot branch table. Each tag starts with its incoming
+// paths. A guard replaces them with its false paths for that tag.
 fn guard_paths(entry: u64) -> u64 {
     add(1718820, sub(entry, 1720448))
 }
@@ -2637,13 +2682,19 @@ fn variant_arm() -> unit needs { native, args, stdout } {
     bind_value(key, ty, slot, f(12));
     if is_record(ty) { reserve_fields(ty) };
     let table = variant_branches(slot);
-    if f(8) == 0 { for j in range(getn(d, 1)) { put(table, j, 0) } };
+    if f(8) == 0 {
+        for j in range(getn(d, 1)) {
+            put(table, j, 0);
+            if must_use() {
+                let reachable = f(9) == 0 || f(9) == add(j, 1);
+                set(guard_paths(add(table, j)), if reachable { pending() } else { 0 })
+            }
+        }
+    };
     let entry = add(table, i);
     let prior = cell(entry);
     require(prior != 1, "duplicate match arm", sub(pos(name), 10000));
-    if must_use() {
-        both_paths(if prior == 0 { f(9) } else { cell(guard_paths(entry)) })
-    };
+    if must_use() { both_paths(cell(guard_paths(entry))) };
     if prior == 0 {
         if f(7) != 0 { resolve(f(7)) };
         save(8, add(f(8), 1));
@@ -2698,18 +2749,17 @@ fn variant_pattern() -> unit needs { native, args, stdout } {
             }
         };
         if must_use() {
-            // Each unseen tag can enter the wildcard without reading
-            // anything. Otherwise only failed guards can reach it.
+            // A lone wildcard inherits every path. Otherwise join just
+            // the reachable unseen tags and failed guards.
             let table = variant_branches(f(2));
-            let pending_reads = if f(8) < count { f(9) } else {
+            let pending_reads = if f(8) == 0 { pending() } else {
                 fold i in range(count) with paths = 0 {
-                    if getn(table, i) > 1 { paths | cell(guard_paths(add(table, i))) } else { paths }
+                    if getn(table, i) == 1 { paths } else { paths | cell(guard_paths(add(table, i))) }
                 }
             };
             both_paths(pending_reads)
         };
-        // A ninth tag is impossible. This marker leaves slot 9 free
-        // for the incoming result obligations until the last arm.
+        // A ninth tag is impossible.
         save(8, 9);
         block(f(15))
     }
@@ -2726,7 +2776,7 @@ fn variant_match(s: u64) -> unit needs { native, args, stdout } {
         save(7, 0);
         save(8, 0); // Distinct tags tested so far.
         save(12, cell(1718785));
-        if must_use() { save(9, pending()); set(arm_path(), 0); save(14, 0) };
+        if must_use() { set(arm_path(), 0); save(14, 0) };
         state(56);
         variant_pattern()
     } else {
@@ -3907,7 +3957,7 @@ fn call_detail(d: u64, failed: u64, actual: u64) -> unit needs { native, args, s
         if sub(cell(82), cell(81)) < 2047 || cell(40) < cell(81) {
             let declaration = sub(pos(name), 10000);
             write(",\"declaration\":{");
-            diagnostic_location(declaration);
+            diagnostic_location(declaration, false);
             write(",\"endByte\":");
             write(add(sub(declaration, cell(41)), size(name)));
             write("}")
@@ -4470,6 +4520,13 @@ fn variant_payload() -> unit needs { native, args, stdout } {
     let origins = cell(1718785);
     result_type(f(2));
     set(1718785, origins);
+    if must_use() {
+        // Only parentheses can separate a direct constructor from its
+        // match. Stop at a call, branch, nested match or any other frame.
+        save(4, sub(cell(8), 16));
+        while cell(f(4)) == 5 { save(4, sub(f(4), 16)) };
+        if cell(f(4)) == 52 { put(f(4), 9, add(i, 1)) }
+    };
     state(2)
 }
 
@@ -4616,6 +4673,9 @@ fn prefix() -> unit needs { native, args, stdout } {
                     expr(1, 0)
                 } else {
                     if c == 109 && eat("match") {
+                        // Zero means any enum tag. A direct constructor
+                        // records its one-based tag in this frame.
+                        if must_use() { save(9, 0) };
                         state(52);
                         expr(1, 0)
                     } else {
@@ -5442,6 +5502,79 @@ fn call_dependency(t: u64, first: u64, ch: u64) -> u64 needs { native } {
     } else { 0 }
 }
 
+// Resolve the spelling of a handler only on the terminal path. A nested
+// plan can contain calls, strings and other chains. Match whole tokens
+// backwards to the nearest unclosed '(' in this function.
+fn cycle_kind(d: u64, t: u64) -> bytes needs { native } {
+    if is_at(add(t, 1), "(") { "call" } else {
+        if cell(126) != 0 && (getn(1970000, t / 64) & callback_bit(t)) != 0 {
+            "callback"
+        } else {
+            set(5, t);
+            set(112, 1);
+            while cursor() > cell(d) && cell(112) != 0 {
+                dec(5);
+                if at_word(")") { inc(112) };
+                if at_word("(") { dec(112) }
+            };
+            let head = sub(cursor(), 1);
+            if is_at(head, "defer") { "defer" } else {
+                if is_at(head, "recover") { "recover" } else { "and_then" }
+            }
+        }
+    }
+}
+
+fn cycle_span(t: u64) -> unit needs { native, args, stdout } {
+    let off = sub(pos(t), 10000);
+    diagnostic_location(off, true);
+    write(",\"endByte\":");
+    write(add(sub(off, cell(41)), size(t)))
+}
+
+// Every active cursor is one past the edge that suspended its caller,
+// including the closing edge. There is no lookup by name or second DFS.
+fn cycle_edge(d: u64, next: u64) -> unit needs { native, args, stdout } {
+    let t = sub(getn(d, 3), 1);
+    cycle_span(t);
+    write(",\"caller\":\"");
+    write_identifier(cell(d));
+    write("\",\"callee\":\"");
+    write_identifier(t);
+    write("\",\"kind\":\"");
+    write(cycle_kind(d, t));
+    write("\",\"declaration\":{");
+    cycle_span(cell(next));
+    write("}")
+}
+
+fn cycle_detail(first: u64) -> unit needs { native, args, stdout } {
+    let last = cell(90);
+    index_locations();
+    diagnostic_header("call.cycle", "recursive call cycle");
+    cycle_edge(last, first);
+    // Reuse the order vector for the active suffix only. Stop at the
+    // repeated ancestor, omitting callers that merely lead into the cycle.
+    set(94, 0);
+    while cell(90) != first {
+        put(4160000, cell(94), cell(90));
+        inc(94);
+        set(90, getn(cell(90), 4))
+    };
+    write(",\"cycle\":[");
+    for i in range(cell(94)) {
+        let next = getn(4160000, sub(cell(94), add(i, 1)));
+        write("{");
+        cycle_edge(cell(90), next);
+        write("},");
+        set(90, next)
+    };
+    write("{");
+    cycle_edge(last, first);
+    write("}]");
+    diagnostic_end()
+}
+
 // Each step advances the cursor of a body or finishes it. Mark a body
 // before entering so each token is visited at most once, even on cycles.
 fn visit_functions(prefix: u64, n: u64, roots_only: bool) -> unit needs { native, args, stdout } {
@@ -5468,7 +5601,10 @@ fn visit_functions(prefix: u64, n: u64, roots_only: bool) -> unit needs { native
                     if next != 0 {
                         if roots_only && next > d { set(1719603, 1) };
                         let mark = cell(wrap_add(next, 5));
-                        if mark == 1 { stop("recursive call cycle", wrap_sub(pos(t), 10000)) };
+                        if mark == 1 {
+                            if cell(111) != 0 { cycle_detail(next) };
+                            stop("recursive call cycle", wrap_sub(pos(t), 10000))
+                        };
                         if mark == 0 {
                             let parent = put_cell(wrap_add(next, 4), d);
                             let marked = put_cell(wrap_add(next, 5), 1);
