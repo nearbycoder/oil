@@ -129,36 +129,16 @@ fn path_note(name: u64) -> unit needs { native } {
     }
 }
 
-// Compact in place to leave stack capacity for children. A directory
-// larger than the cell view can be retried directly into the packed view.
-// Discard any partial records before processing the directory.
-fn path_read_directory(n: u64, first: u64) -> result needs { native, fs } {
-    let capacity = wrap_sub(3500000, first);
-    let start = wrap_mul(first, 8);
-    match dir_read_at(2601000, first, capacity) {
-        ok(size) {
-            for i in range(size) {
-                let stored = packed_set(wrap_add(start, i), cell(wrap_add(first, i)));
-            };
-            ok(size)
-        }
-        err(code) {
-            if code == 27 && n < bytes_remaining() {
-                let path = if n == 0 { "." } else { bytes_from_cells(2601000, n) };
-                packed_dir_read(path, start, wrap_mul(capacity, 8))
-            } else { err(code) }
-        }
-    }
-}
-
 // A frame holds the parent, prefix length, next index, limit and free
 // space offset. Only directory data along the active ancestry is retained.
 fn path_directory(n: u64, frame: u64, depth: u64) -> unit needs { native, fs } {
     let first = wrap_add(frame, 10);
     if first > 3500000 { path_status(2) } else {
-        match path_read_directory(n, first) {
+        // The path is a NUL-terminated cell span. Read records directly
+        // into packed storage with neither a snapshot nor a retry pass.
+        let start = wrap_mul(first, 8);
+        match packed_dir_read_at(2601000, start, wrap_sub(28000000, start)) {
             ok(size) {
-                let start = wrap_mul(first, 8);
                 let stop = wrap_add(start, size);
                 let list = wrap_add(stop, 7) / 8;
                 path_set(2600020, 0);

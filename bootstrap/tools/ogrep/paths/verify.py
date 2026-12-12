@@ -42,7 +42,7 @@ def verify(tmp):
     count = 0
     version = int(run(tmp, ["rg", "--version"]).stdout.split()[1].split(b".")[0])
 
-    def check(*operands, files=None, dirs=(), links=None, expected16=None):
+    def check(*operands, files=None, dirs=(), links=None, expected16=None, exhaust=False):
         nonlocal count
         count += 1
         work = tmp / str(count)
@@ -65,7 +65,8 @@ def verify(tmp):
                 assert expected == (0, expected16)
             expected = (0, expected16)
         for arch, command in engines.items():
-            got = run(work, [*command, *operands])
+            setup = ["--test-no-arena"] if exhaust else []
+            got = run(work, [*command, *setup, *operands])
             assert (got.returncode, got.stdout) == expected, (
                 count, arch, operands, got, ref
             )
@@ -301,6 +302,7 @@ def verify(tmp):
     large["large/.ignore"] = b"*.tmp\n"
     large["large/skipped.tmp"] = b"X"
     check("--files", "-0", "large", files=large)
+    check("--files", "--no-ignore", "large", files=large, exhaust=True)
     # Freestanding limits are local policy. Oversized work must report
     # status 2 instead of silently treating the traversal as complete.
     guarded = tmp / "bounds"
