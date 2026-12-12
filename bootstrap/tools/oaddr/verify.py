@@ -10,9 +10,10 @@ import sys
 sys.path.insert(0, "tests/targets")
 from check_elf import check_elf
 from verify_breaks import imported_batch, large_batch, pinned, reject_breaks, verify_breaks
-from verify_stack import (ARRAY_GET, CALL_SOURCE, PRIVATE_PATHS, SET_OUTPUT, array_set_fixtures, call_target,
-                          frame_limit, invalid_requests, mac_frames, snapshot, source_options,
-                          verify_array_get, verify_array_set, verify_frames, verify_neighbors, verify_private)
+from verify_stack import (ARRAY_GET, CALL_SOURCE, OPTION_OUTPUT, OPTION_PATHS, PRIVATE_PATHS, SET_OUTPUT,
+                          array_set_fixtures, call_target, frame_limit, invalid_requests, mac_frames,
+                          snapshot, source_options, verify_array_get, verify_array_set, verify_frames,
+                          verify_neighbors, verify_options, verify_private)
 
 tmp = Path(sys.argv[1])
 host, other, emulator = sys.argv[2:]
@@ -225,6 +226,11 @@ for target in [host, other]:
         verify_private(query, target, exe, side, rows)
         verify_breaks(query, exe, side, PRIVATE_PATHS, rows, escape)
     print(f"{target} verified same-named private functions in ordinary and reachable builds")
+    exe, side = build("generic-options", target, "--must-use", "--strict-borrows", OPTION_PATHS[0],
+                      compare_seed=False)
+    if target in runners:
+        assert run(*runners[target], exe) == OPTION_OUTPUT
+    verify_options(query, target, exe, side, decode(target, exe, side, OPTION_PATHS))
     exe, side = build("calls", target, calls)
     verify_neighbors(query, target, exe, side, calls, decode(target, exe, side, [calls]))
     # The checked-in seeds predate native array_get and array_set.

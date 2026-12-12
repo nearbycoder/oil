@@ -19,6 +19,18 @@ def snapshot(exe, side, paths):
     return sha256(b"".join(sha256(part).digest() for part in data)).hexdigest()
 
 
+def source_position(source, index, line, column, context):
+    parts = source.split(b"\n")
+    start = sum(len(part) + 1 for part in parts[:line-1])
+    at = start + column - 1
+    where = dict(fileIndex=index, byte=at, line=line, column=column)
+    if context:
+        begin = max(start, at - 80)
+        where["textByte"] = begin
+        where["text"] = source[begin:at+160].split(b"\n")[0].decode()
+    return where
+
+
 def verify_frames(query, target, exe, side, paths, rows, escape=str, base=None):
     """Check every range against the original bytes, including split functions."""
     funcs, lines = rows
@@ -36,16 +48,7 @@ def verify_frames(query, target, exe, side, paths, rows, escape=str, base=None):
     def location(loc, context):
         file, line, column = loc.rsplit(":", 2)
         i = [escape(path) for path in paths].index(file)
-        line, column = int(line), int(column)
-        parts = data[i].split(b"\n")
-        start = sum(len(part) + 1 for part in parts[:line-1])
-        at = start + column - 1
-        where = dict(fileIndex=i, byte=at, line=line, column=column)
-        if context:
-            begin = max(start, at - 80)
-            where["textByte"] = begin
-            where["text"] = data[i][begin:at+160].split(b"\n")[0].decode()
-        return where
+        return source_position(data[i], i, int(line), int(column), context)
 
     frames, entries = [], []
 
@@ -287,6 +290,156 @@ def verify_private(query, target, exe, side, rows):
         bad.write_bytes(content)
         query(*opts, bad, *pcs, status=2, diagnostic=diagnostic)
         query(*opts, "--stack", "-", bad, data=data, status=2, diagnostic=diagnostic)
+
+
+OPTION_PATHS = [Path("tools/oaddr/fixtures/generic-options") / f"{name}.oil" for name in ("main", "west", "east")]
+OPTION_OUTPUT = b"42\n-\nT\nwest\nwest\n42\nF\n-\neast\nold\n0\n9\n"
+
+
+def option_code(x64, east):
+    """Instruction boundaries for the two Row arguments and the updated eight-word return."""
+    if x64:
+        # Payload/tag pairs in rax, rcx, rdx, rsi, rdi, r8, r9, r10.
+        push = "50 51 52 56 57 4150 4151 4152".split()
+        pop = "58 59 5a 5e 5f 4158 4159 415a".split()
+        moves = "4889c8 4889d0 4889f0 4889f8 4c89c0 4c89c8 4c89d0".split()
+        key = ["4c89c8", "4c89d1"]  # r9, r10 -> rax, rcx
+        none = ["31c0", "b901000000"]
+        drop, leave = "4881c480000000", ["c9", "c3"]
+    else:
+        push = [pack("<I", 0xf81f0fe0 + i).hex() for i in range(8)]
+        pop = [pack("<I", 0xf84107e0 + i).hex() for i in range(8)]
+        moves = [pack("<I", 0x91000000 + 32*i).hex() for i in range(1, 8)]
+        key = ["c0000091", "e1000091"]  # x6, x7 -> x0, x1
+        none = ["000080d2", "210080d2"]
+        drop, leave = "ff030491", ["bf030091", "fd7bc1a8", "c0035fd6"]
+
+    def slot(i, store=False):
+        # Positive slots are arguments above the saved frame, negative
+        # slots are locals below it. ARM64 uses 16 bytes per word.
+        if x64:
+            offset = 8 * (i + 1 if i > 0 else i)
+            op = "4889" if store else "488b"
+            if -128 <= offset < 128:
+                return [op + "45" + pack("<b", offset).hex()]
+            return [op + "85" + pack("<i", offset).hex()]
+        if i > 0:
+            return [pack("<I", 0xf94003a0 | (i << 11)).hex()]
+        if i >= -16:
+            return [pack("<I", 0xf84003a0 | ((16*i & 511) << 12)).hex()]
+        return [pack("<I", 0xd10003a9 | (-i << 14)).hex(), "200100f9" if store else "200140f9"]
+
+    def load(first, n=8):
+        ops = []
+        for i in reversed(range(n)):
+            ops += slot(first + i if first > 0 else first - i)
+            if i:
+                ops.append(push[0])
+        return ops + pop[1:n]
+
+    def spill(first, n=8):
+        ops = slot(first, True)
+        for i in range(1, n):
+            ops += [moves[i-1], *slot(first-i, True)]
+        return ops
+
+    # None marks a direct call whose destination must be decoded from the image.
+    w, e = load(-1) + push[::-1], load(-9) + push[::-1]
+    main = (e + w if east else w + e) + [None, drop] + spill(-17 if east else -25)
+    forward = load(9) + push[::-1] + load(1) + push[::-1] + [None, drop] + leave
+    alias = load(9) + spill(-17)
+    saved = load(1) + key + spill(-25, 2)
+    # Both updates evaluate none before saved, but assign opposite fields.
+    overrides = pop[:2] + pop[4:6] if east else pop[4:6] + pop[:2]
+    update = none + push[1::-1] + load(-25, 2) + push[1::-1] + load(-17) + overrides + leave
+    return main, forward, alias, saved, update
+
+
+def verify_options(query, target, exe, side, rows):
+    """Follow main -> east/west -> copy using the actual call destinations."""
+    funcs, lines = rows
+    image = exe.read_bytes()
+    x64 = target == "linux-x64"
+    mach = target == "macos-arm64"
+    bias = 0x10009c000 if mach else 0
+    stamp = snapshot(exe, side, OPTION_PATHS)
+    opts = ["--image", exe, "--expect", stamp, *source_options(OPTION_PATHS)]
+    sources = [p.read_bytes() for p in OPTION_PATHS]
+    breaks, resolved, stack, expected = [], [], [], []
+
+    def statement(path, name, entry, line, code):
+        loc = f"{path}:{line}:5"
+        (start, end, _, _), = [r for r in lines if r[2:] == (name, loc)]
+        (a, b, fn, where), = [r for r in funcs if r[0] == entry]
+        decl, column = {"main": (6, 4), "copy": (5, 12)}.get(name, (1, 4))
+        assert a < start < end <= b and fn == name and where == f"{path}:{decl}:{column}"
+        breaks.extend(["--break", path, f"{line}:5"])
+        resolved.append(f"{start:#x}\tresolved\t1\t{loc}\t{name}\t{loc}\n")
+        index = OPTION_PATHS.index(path)
+        hit = dict(mapped=True, function=name, functionStart=hex(bias+a), functionEnd=hex(bias+b),
+                   rangeStart=hex(bias+start), rangeEnd=hex(bias+end), statement=True,
+                   declaration=source_position(sources[index], index, decl, column, False),
+                   location=source_position(sources[index], index, line, 5, True))
+        pc, dest = start, None
+        instructions = []
+        for raw in code:
+            off = image_offset(target, pc)
+            call = raw is None
+            if call:
+                dest = call_target(target, image, pc)
+                raw = image[off:off+(5 if x64 else 4)].hex()
+            limit = pc + len(raw)//2
+            assert image.startswith(bytes.fromhex(raw), off), (target, loc, hex(pc), raw)
+            instructions.append(dict(address=hex(bias+pc), end=hex(bias+limit), bytes=raw, call=call))
+            pc = limit
+        assert pc == end, (target, loc, pc, end)
+
+        # Probe instruction interiors, both sides of each saved return
+        # and the non-call immediately after it (16 words of stack cleanup).
+        for i, ins in enumerate(instructions):
+            limit = int(ins["end"], 16)
+            probes = [("pc", limit-1)]
+            if ins["call"]:
+                probes += [("return", limit-1), ("return", limit)]
+            if i and instructions[i-1]["call"]:
+                resume = int(ins["address"], 16)
+                probes += [("pc", resume), ("return", resume+1), ("return", limit)]
+            for kind, addr in probes:
+                lookup = addr - int(kind == "return")
+                frame = dict(hit, index=len(stack), kind=kind, address=hex(addr), lookup=hex(lookup),
+                             offset=hex(lookup-bias-entry))
+                if kind == "return":
+                    frame["callReturn"] = ins["call"] and addr == limit
+                stack.append(f"{kind} {addr}\n")
+                expected.append((frame, instructions, i))
+        return dest
+
+    root, west, east = OPTION_PATHS
+    main, = [pc for pc, _, fn, _ in funcs if fn == "main"]
+    for path, line in [(east, 9), (west, 10)]:
+        outer, inner, *body = option_code(x64, path == east)
+        entry = statement(root, "main", main, line, outer)
+        helper = statement(path, path.stem, entry, 2, inner)
+        for n, code in enumerate(body, 6):
+            statement(path, "copy", helper, n, code)
+
+    offsets = ["--load-address", "0"] if mach else []
+    assert query(*opts, *offsets, *breaks, side) == "".join(resolved).encode()
+    slide = ["--load-address", hex(bias)] if mach else []
+    report = json.loads(query(*opts, *slide, "--json", "--neighbors", "--stack", "-", side,
+                              data="".join(stack).encode()))
+    assert report["target"] == target and report["snapshot"] == stamp and report["imageChecked"]
+    assert [f["path"] for f in report["files"]] == list(map(str, OPTION_PATHS))
+    assert len(report["frames"]) == len(expected)
+    for frame, (want, instructions, i) in zip(report["frames"], expected):
+        window = frame.pop("instructions")
+        assert frame == want, (frame, want)
+        assert window["current"] == instructions[i], frame
+        if i:
+            assert window["previous"] == instructions[i-1]
+        if i+1 < len(instructions):
+            assert window["next"] == instructions[i+1]
+    print(f"{target} verified {len(expected)} generic option frames across 16-word calls and private copies")
 
 
 # The movabs immediate 0xd0ff1122e8445566 ends in both E8 rel32 and FF D0.
@@ -666,7 +819,7 @@ def mac_frames(tmp, host, runners, run, query, app, dep, calls, sets):
     run("tools/oaddr/build.sh", darwin, "macos-arm64", env=subprocess_env)
     signed(darwin)
 
-    def query_set(*args, data=b""):
+    def query_mac(*args, data=b""):
         result = query(*args, data=data)
         if "linux-arm64" in runners:
             p = execute(tmp, runners["linux-arm64"], darwin.read_bytes(), args=args, data=data)
@@ -677,14 +830,27 @@ def mac_frames(tmp, host, runners, run, query, app, dep, calls, sets):
         put = tmp / f"mac-{path.stem}"
         put_map = put.with_suffix(".map")
         run(compiler, "build", "--must-use", "--strict-borrows", "--map", put_map, path, "-o", put)
-        verify_array_set(query_set, "macos-arm64", put, put_map, path, decode(reader, put, put_map, [path]))
+        verify_array_set(query_mac, "macos-arm64", put, put_map, path, decode(reader, put, put_map, [path]))
         if "linux-arm64" in runners:
             p = execute(tmp, runners["linux-arm64"], put.read_bytes())
             assert (p.returncode, p.stdout, p.stderr) == (0, SET_OUTPUT, b"")
+    options, option_map = tmp / "mac-options", tmp / "mac-options.map"
+    flags = ["build", "--must-use", "--strict-borrows", "--map"]
+    run(compiler, *flags, option_map, OPTION_PATHS[0], "-o", options)
+    verify_options(query_mac, "macos-arm64", options, option_map, decode(reader, options, option_map, OPTION_PATHS))
     if "linux-arm64" in runners:
+        # Exercise the freshly signed map compiler through the same adapter
+        # as the reader. Both the image and the full source map must agree.
+        guest, guest_map = tmp / "darwin-options", tmp / "darwin-options.map"
+        args = [*flags, guest_map, OPTION_PATHS[0], "-o", guest]
+        p = execute(tmp, runners["linux-arm64"], (bundle / "oil-macos").read_bytes(), args=args)
+        assert (p.returncode, p.stdout, p.stderr) == (0, b"", b"")
+        assert guest.read_bytes() == options.read_bytes() and guest_map.read_bytes() == option_map.read_bytes()
+        p = execute(tmp, runners["linux-arm64"], guest.read_bytes())
+        assert (p.returncode, p.stdout, p.stderr) == (0, OPTION_OUTPUT, b"")
+        print("Verified signed Darwin compiler, generic option program and source-aware reader via Linux adapter")
         p = execute(tmp, runners["linux-arm64"], get.read_bytes())
         assert (p.returncode, p.stdout, p.stderr) == (0, b"42\n7\n", b"")
-        # The Darwin adapter supports I/O but not Darwin fstatat.
         args = ["--stack", "-", "--image", exe, "--json", "--load-address", "0", side]
         data = f"pc {rows[0][0][0]}\nreturn {rows[1][-1][1]}\n0\n".encode()
         for opts in (args, ["--neighbors", *args]):

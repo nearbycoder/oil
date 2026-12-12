@@ -376,6 +376,16 @@ call chains from `main`, check PC and return locations with instruction
 neighbors, and reject swapped declarations against the saved snapshot.
 A separate fixture checks PC and saved-return windows at every byte of
 consecutive calls, a callback, call-like immediate bytes and a string.
+
+The [generic option fixture](fixtures/generic-options/) passes two
+eight-word records through separate imports. Each import has a private
+`copy` at the same source coordinates. The helpers alias a record and an
+optional field, then clear and replace different fields. The verifier
+follows each direct call from `main`, checks all 16 argument slots and
+the returned payload and tag pairs, and compares instruction windows
+with the image. It checks exact breakpoints and source excerpts for both
+copies. Only the start of stack cleanup qualifies as a saved return.
+
 The native array fixtures use compilers rebuilt from [oil.oil](../../oil.oil).
 The [array_get fixture](fixtures/array_get.oil) checks every byte from a
 direct or callback index call through the bounds check, indexed load and
@@ -402,10 +412,12 @@ decoded direct call and checks that pruned functions return no address.
 Set `QEMU_AARCH64` on x64
 or `QEMU_X86_64` on ARM64 to a local user-mode emulator to run the second
 seed, compiler, example and reader and compare both CPUs' results.
-With Linux ARM64 execution, it also tests Darwin stack I/O using the
-syscall adapter, including interrupted and seven-byte reads and writes.
-The adapter lacks Darwin file metadata calls, so source checks on
-Mach-O maps run through the Linux readers.
+With Linux ARM64 execution, the syscall adapter runs the freshly built
+signed Darwin compiler, generic option program and reader. The image and
+map must match the cross-compiler's output byte for byte. The reader
+must match the Linux readers on snapshot-checked breakpoints and stack
+queries. Separate I/O tests cover interrupted and seven-byte reads and
+writes. Native Apple silicon testing requires a Mac.
 
 Run `python3 -B bootstrap/targets/macos/verify_maps.py` on Linux or
 Apple silicon for Mach-O tests. These include a compiler self-build,

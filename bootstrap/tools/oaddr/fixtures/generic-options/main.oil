@@ -1,0 +1,26 @@
+use west;
+use east;
+
+record Row<V, K, F>(key: option<K>, value: option<V>, ready: option<F>, prior: option<V>);
+
+fn main() -> unit needs { stdout } {
+    let w = Row(some("west"), some(0), some(false), some(9));
+    let e = Row(some(42), some("east"), some(true), some("old"));
+    let x = east(e, w);
+    let y = west(w, e);
+    number(x.key); text(x.value); flag(x.ready); text(x.prior);
+    text(y.key); number(y.value); flag(y.ready); number(y.prior);
+    text(e.value); text(e.prior); number(w.value); number(w.prior)
+}
+
+fn text(v: option<bytes>) -> unit needs { stdout } {
+    match v { some(s) { print(s) } none { print("-") } }
+}
+
+fn number(v: option<u64>) -> unit needs { stdout } {
+    match v { some(n) { print(n) } none { print("-") } }
+}
+
+fn flag(v: option<bool>) -> unit needs { stdout } {
+    match v { some(b) { print(if b { "T" } else { "F" }) } none { print("-") } }
+}

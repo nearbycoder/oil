@@ -1,0 +1,9 @@
+fn west(a: Row<u64, bytes, bool>, b: Row<bytes, u64, bool>) -> Row<u64, bytes, bool> {
+    copy(a, b)
+}
+
+private fn copy(a: Row<u64, bytes, bool>, b: Row<bytes, u64, bool>) -> Row<u64, bytes, bool> {
+    let alias = a;
+    let saved = b.key;
+    Row(prior: none, value: saved, ..alias)
+}

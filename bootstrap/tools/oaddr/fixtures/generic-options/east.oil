@@ -1,0 +1,9 @@
+fn east(a: Row<bytes, u64, bool>, b: Row<u64, bytes, bool>) -> Row<bytes, u64, bool> {
+    copy(a, b)
+}
+
+private fn copy(a: Row<bytes, u64, bool>, b: Row<u64, bytes, bool>) -> Row<bytes, u64, bool> {
+    let alias = a;
+    let saved = b.key;
+    Row(value: none, prior: saved, ..alias)
+}
