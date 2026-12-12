@@ -105,8 +105,9 @@ fn path_note(name: u64) -> unit needs { native } {
         if path_named(name, ".rgignore") { path_set(2600020, cell(2600020) | 2) };
         if path_named(name, ".gitignore") { path_set(2600020, cell(2600020) | 4) };
         if path_named(name, ".git") {
-            let directory = cell(wrap_sub(name, 1)) == 4;
-            path_set(2600020, cell(2600020) | (if directory { 40 } else { 8 }))
+            let kind = cell(wrap_sub(name, 1));
+            let flag = if kind == 4 { 40 } else { if kind == 8 { 72 } else { 8 } };
+            path_set(2600020, cell(2600020) | flag)
         };
         if path_named(name, ".jj") { path_set(2600020, cell(2600020) | 16) }
     }
@@ -759,7 +760,7 @@ fn path_type_clear(name: bytes) -> unit needs { native } {
     path_set(wrap_add(row, 2), 0)
 }
 
-fn path_type_separator(first: u64, end: u64, separator: u64) -> u64 needs { native } {
+fn path_separator_at(first: u64, end: u64, separator: u64) -> u64 needs { native } {
     fold i in range(wrap_sub(end, first)) with pos = end {
         let offset = wrap_add(first, i);
         if pos == end && cell(offset) == separator { offset } else { pos }
@@ -773,7 +774,7 @@ fn path_type_include(row: u64, first: u64, end: u64) -> unit needs { native } {
     path_set(2600057, first);
     while cell(2600057) <= end {
         let name = cell(2600057);
-        let comma = path_type_separator(name, end, 44);
+        let comma = path_separator_at(name, end, 44);
         if comma == name { process_exit(2) };
         let source = path_type_lookup(name, wrap_sub(comma, name));
         let head = if source == row { old } else { cell(wrap_add(source, 2)) };
@@ -792,7 +793,7 @@ fn path_type_add(spec: bytes) -> unit needs { native } {
     path_type_defaults();
     let start = path_option_text(spec);
     let end = wrap_add(start, len(spec));
-    let split = path_type_separator(start, end, 58);
+    let split = path_separator_at(start, end, 58);
     let n = wrap_sub(split, start);
     let valid = fold i in range(n) with good = true {
         let c = cell(wrap_add(start, i));
@@ -802,7 +803,7 @@ fn path_type_add(spec: bytes) -> unit needs { native } {
     let glob = wrap_add(split, 1);
     if n == 0 || !valid || reserved || glob >= end { process_exit(2) };
     let row = path_type_lookup(start, n);
-    let second = path_type_separator(glob, end, 58);
+    let second = path_separator_at(glob, end, 58);
     if second == end {
         path_type_pattern(row, glob, wrap_sub(end, glob))
     } else {
@@ -1048,6 +1049,71 @@ fn path_rule_file(frame: u64, name: bytes, priority: u64) -> unit needs { native
     }
 }
 
+// Linked worktrees name a Git directory in a regular .git file.
+// Resolve its commondir, then anchor info/exclude rules at the worktree.
+// Two scratch buffers keep the active search path unmodified.
+fn path_git_file(prefix: u64, suffix: bytes) -> u64 needs { native, fs } {
+    let slash = prefix > 0 && cell(wrap_add(2610999, prefix)) != 47;
+    let start = if slash { wrap_add(prefix, 1) } else { prefix };
+    let total = wrap_add(start, len(suffix));
+    if total > 4095 { 0 } else {
+        if slash { path_set(wrap_add(2611000, prefix), 47) };
+        for i in range(len(suffix)) {
+            path_set(wrap_add(wrap_add(2611000, start), i), byte_or(suffix, i, 0))
+        };
+        path_set(wrap_add(2611000, total), 0);
+        match file_info_at(2611000, 2600120, false) {
+            ok(value) { if ((cell(2600120) / 4096) & 15) == 8 { total } else { 0 } }
+            err(code) { 0 }
+        }
+    }
+}
+
+fn path_git_line(total: u64) -> u64 needs { native, fs } {
+    if total == 0 { 0 } else {
+        if total >= bytes_remaining() { path_set(2600021, 1); 0 } else {
+            match file_read(bytes_from_cells(2611000, total), 2615100, 4095) {
+                ok(n) {
+                    let end = path_separator_at(2615100, wrap_add(2615100, n), 10);
+                    let stop = if end > 2615100 && cell(wrap_sub(end, 1)) == 13 { wrap_sub(end, 1) } else { end };
+                    if path_separator_at(2615100, stop, 0) == stop { wrap_sub(stop, 2615100) } else { 0 }
+                }
+                err(code) { 0 }
+            }
+        }
+    }
+}
+
+fn path_worktree(frame: u64) -> unit needs { native, fs } {
+    let n = cell(wrap_add(frame, 1));
+    for i in range(n) { path_set(wrap_add(2611000, i), cell(wrap_add(2601000, i))) };
+    let git = path_git_line(path_git_file(n, ".git"));
+    let valid = fold i in range(8) with ok_line = git > 8 {
+        ok_line && cell(wrap_add(2615100, i)) == byte_or("gitdir: ", i, 0)
+    };
+    if valid {
+        let width = wrap_sub(git, 8);
+        for i in range(width) { path_set(wrap_add(2611000, i), cell(wrap_add(2615108, i))) };
+        let common = path_git_line(path_git_file(width, "commondir"));
+        if common > 0 {
+            let prefix = if cell(2615100) == 47 { 0 } else { wrap_add(width, 1) };
+            let total = wrap_add(prefix, common);
+            if total <= 4095 {
+                if prefix > 0 { path_set(wrap_add(2611000, width), 47) };
+                for i in range(common) { path_set(wrap_add(wrap_add(2611000, prefix), i), cell(wrap_add(2615100, i))) };
+                let length = path_git_file(total, "info/exclude");
+                if length != 0 {
+                    let sep = n > 0 && cell(wrap_add(2600999, n)) != 47;
+                    let origin = wrap_add(if sep { 2601001 } else { 2601000 }, n);
+                    if length >= bytes_remaining() { path_set(2600021, 1) } else {
+                        path_rule_read(frame, bytes_from_cells(2611000, length), origin, 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn path_ignore_rules(frame: u64) -> unit needs { native, fs } {
     let parent = if cell(frame) == 0 { cell(2600009) } else { cell(frame) };
     let rules = if parent == 0 { 0 } else { cell(wrap_add(parent, 8)) };
@@ -1061,6 +1127,7 @@ fn path_ignore_rules(frame: u64) -> unit needs { native, fs } {
     path_set(wrap_add(frame, 9), repository);
     path_set(2600021, 0);
     if cell(177) == 0 {
+        if cell(179) == 0 && (cell(2600020) & 64) != 0 { path_worktree(frame) };
         if cell(179) == 0 && (cell(2600020) & 32) != 0 { path_rule_file(frame, ".git/info/exclude", 1) };
         if (repository != 0 || cell(180) == 1) && (cell(2600020) & 4) != 0 {
             path_rule_file(frame, ".gitignore", 2)
@@ -1205,7 +1272,7 @@ fn path_ancestor(prefix: u64) -> unit needs { native, fs } {
         path_set(wrap_add(frame, 4), wrap_add(frame, 10));
         let git = path_marker(prefix, ".git");
         let marker = if git == 4 { 40 } else {
-            if git == 8 || path_marker(prefix, ".jj") != 0 { 8 } else { 0 }
+            if git == 8 { 72 } else { if path_marker(prefix, ".jj") != 0 { 8 } else { 0 } }
         };
         path_set(2600020, if cell(176) == 1 { marker & 24 } else { marker | 7 });
         path_ignore_rules(frame);

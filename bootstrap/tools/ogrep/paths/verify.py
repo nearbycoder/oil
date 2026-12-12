@@ -139,6 +139,16 @@ def verify(tmp):
         check("--files", *flags, "r", files=typed)
     for invalid in ["", "noSuchType", "all", "rust,", "rust,,py", "code", "rust,code", "py:rust"]:
         check("--files", "--type-add", "code:include:" + invalid, "r", files=typed)
+    worktree = {"work/.git": b"gitdir: store/tree\n", "store/tree/commondir": b"../common\n",
+                "store/common/info/exclude": b"*.obj\n/src/temp\n", "work/src/temp": b"X",
+                "work/src/good": b"X", "work/keep": b"X", "work/src/cache.obj": b"X"}
+    for flags in [(), ("--no-ignore-exclude",), ("--no-ignore-vcs",), ("--no-ignore",)]:
+        check("--files", *flags, "work", files=worktree)
+    check("--files", "work/src", files=worktree)
+    check("--files", "--no-ignore-parent", "work/src", files=worktree)
+    check("--files", "work", files={**worktree, "work/.gitignore": b"!*.obj\n"})
+    for text in [b"gitdir: store/tree\r\n", b"gitdir: store/tree\nextra", b"gitdir:store/tree", b"gitdir: missing"]:
+        check("--files", "work", files={**worktree, "work/.git": text})
     manual = {"r/ex": b"/src/tmp/\n*.old\n!keep.old\n", "src/tmp/no": b"X", "src/d/tmp/yes": b"X",
               "src/keep.old": b"X", "src/n.old": b"X", "src/t": b"X", "other/n.old": b"X"}
     for flags in [(), ("--no-ignore",), ("--no-ignore-files",), ("--no-ignore-parent",)]:
