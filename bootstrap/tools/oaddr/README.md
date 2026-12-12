@@ -376,6 +376,10 @@ call chains from `main`, check PC and return locations with instruction
 neighbors, and reject swapped declarations against the saved snapshot.
 A separate fixture checks PC and saved-return windows at every byte of
 consecutive calls, a callback, call-like immediate bytes and a string.
+The [array_get fixture](fixtures/array_get.oil) uses compilers rebuilt
+from [oil.oil](../../oil.oil). It checks every byte from a direct or
+callback index call through the bounds check, indexed load and stack
+cleanup. Only the address immediately after each call is a valid return.
 The suite also compares source snapshots with Python, tests corruptions
 and exact limits, and checks file and pipe results byte for byte. Breakpoint
 checks compare TSV and JSON against decoded rows and forward lookups,

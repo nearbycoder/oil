@@ -1,0 +1,14 @@
+fn last() -> u64 { 7 }
+
+fn hit() -> result {
+    array_get([1, 2, 3, 4, 5, 6, 7, 42], last())
+}
+
+fn miss(index: fn() -> u64) -> result {
+    array_get([11], index())
+}
+
+fn main() -> unit needs { stdout } {
+    match hit() { ok(n) { print(n) } err(i) { print(0) } };
+    match miss(last) { ok(n) { print(0) } err(i) { print(i) } }
+}

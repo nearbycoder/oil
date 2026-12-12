@@ -388,6 +388,73 @@ def verify_neighbors(query, target, exe, side, path, rows, base=None):
         print(f"{target} verified PC and return neighbors at every byte across {len(functions)} functions")
 
 
+ARRAY_GET = Path("tools/oaddr/fixtures/array_get.oil")
+
+
+def verify_array_get(query, target, exe, side, rows):
+    """The index call returns directly into the inline bounds check."""
+    funcs, lines = rows
+    image = exe.read_bytes()
+    last, = [pc for pc, _, name, _ in funcs if name == "last"]
+    args = ["--image", exe, "--json", "--neighbors"]
+    bias = 0
+    if target == "macos-arm64":
+        bias = 0x10009c000
+        args += ["--load-address", hex(bias)]
+    for name, line, n in [("hit", 4, 8), ("miss", 8, 1)]:
+        (start, end), = [(a, b) for a, b, fn, loc in lines
+                         if fn == name and loc == f"{ARRAY_GET}:{line}:5"]
+        direct = name == "hit"
+        # Include the instruction before the call and the first epilogue
+        # instruction so even the outermost windows have both neighbors.
+        if target == "linux-x64":
+            before, width = ("4152", 5) if direct else ("488b4510", 2)
+            read = ["31c9", f"4883f8{n:02x}", "0f93c1", "7304", "488b04c4", f"4883c4{8*n:02x}"]
+            after = "c9"
+        else:
+            before = "e70f1ff8" if direct else "a00b40f9"
+            width = 4
+            compare, drop = ("1f2000f1", "ff030291") if n == 8 else ("1f0400f1", "ff430091")
+            read = [compare, "e1379f9a", "62000054", "00ec7cd3", "e06b60f8", drop]
+            after = "bf030091"
+        statement = image[image_offset(target, start):image_offset(target, end)]
+        resume = start + statement.index(bytes.fromhex("".join(read)))
+        call = resume - width
+        opcode = statement[call-start:resume-start].hex()
+        if direct:
+            assert call_target(target, image, call) == last
+        else:
+            assert opcode == ("ffd0" if target == "linux-x64" else "00003fd6")
+
+        pc = call - len(before)//2
+        instructions = []
+        for raw in [before, opcode, *read, after]:
+            assert image.startswith(bytes.fromhex(raw), image_offset(target, pc))
+            limit = pc + len(raw)//2
+            instructions.append(dict(address=hex(bias+pc), end=hex(bias+limit), bytes=raw, call=pc == call))
+            pc = limit
+        windows = {}
+        for prev, ins, following in zip(instructions, instructions[1:], instructions[2:]):
+            for pc in range(int(ins["address"], 16), int(ins["end"], 16)):
+                windows[pc] = dict(previous=prev, current=ins, next=following)
+
+        # Each PC and its paired saved return must select the same byte.
+        stack = "".join(f"pc {pc}\nreturn {pc+1}\n" for pc in windows).encode()
+        report = json.loads(query(*args, "--stack", "-", side, data=stack))
+        pcs = json.loads(query(*args, side, *map(hex, windows)))["frames"]
+        assert len(report["frames"]) == 2 * len(pcs) == 2 * len(windows)
+        for i, (pc, window) in enumerate(windows.items()):
+            frame = pcs[i]
+            assert frame["kind"] == "pc" and frame["address"] == frame["lookup"] == hex(pc)
+            assert frame["instructions"] == window, frame
+            assert frame["function"] == name and frame["location"]["line"] == line
+            current, saved = report["frames"][2*i:2*i+2]
+            assert current == dict(frame, index=2*i)
+            assert saved == dict(frame, index=2*i+1, kind="return", address=hex(pc+1),
+                                 callReturn=pc+1 == bias+resume)
+    print(f"{target} verified array_get neighbors across direct and callback returns")
+
+
 def mac_frames(tmp, host, runners, run, query, app, dep, calls):
     sys.path.insert(0, "targets/macos")
     from verify_maps import decode, signed
@@ -409,12 +476,17 @@ def mac_frames(tmp, host, runners, run, query, app, dep, calls):
     for base in (None, 0, MASK - 3 - call_rows[0][-1][1]):
         verify_neighbors(query, "macos-arm64", sample, sample_map, calls, call_rows, base)
     query("--image", sample, "--neighbors", "--json", "--load-address", "1", sample_map, "0", status=2)
+    get, get_map = tmp / "mac-array-get", tmp / "mac-array-get.map"
+    run(compiler, "build", "--map", get_map, ARRAY_GET, "-o", get)
+    verify_array_get(query, "macos-arm64", get, get_map, decode(reader, get, get_map, [ARRAY_GET]))
     darwin = tmp / "mac-reader"
     subprocess_env = dict(os.environ, OIL_SEED=str(compiler))
     run("tools/oaddr/build.sh", darwin, "macos-arm64", env=subprocess_env)
     signed(darwin)
     if "linux-arm64" in runners:
         from verify_shared import execute
+        p = execute(tmp, runners["linux-arm64"], get.read_bytes())
+        assert (p.returncode, p.stdout, p.stderr) == (0, b"42\n7\n", b"")
         # The Darwin adapter supports I/O but not Darwin fstatat.
         args = ["--stack", "-", "--image", exe, "--json", "--load-address", "0", side]
         data = f"pc {rows[0][0][0]}\nreturn {rows[1][-1][1]}\n0\n".encode()
