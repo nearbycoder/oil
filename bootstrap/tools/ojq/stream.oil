@@ -29,6 +29,16 @@ fn js_event(path: u64, value: u64) -> u64 needs { native } {
     event
 }
 
+fn js_index(value: u64) -> u64 needs { native } {
+    // Avoid the general signed 19-place conversion for small path indices.
+    if value < 10 {
+        let digit = j_alloc(2);
+        j_set(digit, 1);
+        j_put(digit, 1, wrap_add(48, value));
+        j_scalar(3, digit)
+    } else { j_int(value) }
+}
+
 // The materialized tostream filter runs with the regular reader stack idle.
 // Save a container's most recent key or index until its closing event.
 fn js_walk_path() -> u64 needs { native } {
@@ -64,7 +74,7 @@ fn js_tostream(input: u64) -> u64 needs { native } {
                 let segment = if cell(cell(frame)) == 6 {
                     j_scalar(4, j_get(entry, 2))
                 } else {
-                    j_int(j_get(frame, 2))
+                    js_index(j_get(frame, 2))
                 };
                 j_put(frame, 3, segment);
                 j_put(frame, 1, cell(entry));
@@ -100,7 +110,7 @@ fn js_path() -> u64 needs { native } {
         let f = js_frame(i);
         let key = j_get(f, 2);
         let segment = if cell(f) == 5 {
-            j_int(key)
+            js_index(key)
         } else {
             if key == 0 { 24 } else { j_scalar(4, key) }
         };
@@ -300,11 +310,24 @@ fn js_bare_byte(c: u64) -> bool needs { native } {
 
 fn js_bare() -> u64 needs { native, stdin, stdout, fs, args } {
     let start = j_alloc(1);
+    // Canonical nonnegative integers can retain their input spelling.
+    // A fraction, exponent, leading zero or page split uses normalization.
+    let digits = if cell(12272) == 0 && cell(0) < cell(1) && ascii_is_digit(packed_get(wrap_add(256, cell(0)))) {
+        let before = cell(0);
+        j_run(true);
+        let size = wrap_sub(cell(0), before);
+        j_set(12267, wrap_add(cell(12267), size));
+        size
+    } else { 0 };
     while js_bare_byte(js_peek()) { j_append(js_take()) };
     let word = j_end_text(start);
-    let node = if j_is(word, "null") { 24 } else {
-        if j_is(word, "true") { 26 } else {
-            if j_is(word, "false") { 25 } else { jb_special_number(word) }
+    let node = if digits != 0 && digits == cell(word) && (digits == 1 || jb_at(word, 0) != 48) {
+        j_scalar(3, word)
+    } else {
+        if j_is(word, "null") { 24 } else {
+            if j_is(word, "true") { 26 } else {
+                if j_is(word, "false") { 25 } else { jb_special_number(word) }
+            }
         }
     };
     if node == 0 {

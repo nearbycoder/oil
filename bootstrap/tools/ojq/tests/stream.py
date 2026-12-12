@@ -198,6 +198,19 @@ def verify(executable, runner):
                          ["--seq", "--stream-errors"]):
                 compare([*mode, "-c", ".", "first.json", "-", "last.json"], middle)
 
+        # Force every kind of partial lexeme across a packed input page.
+        for token in [b"123456789", b"00001.2500e+3", b"false", br'"\ud83d\udca7"',
+                      b'"\xf0\x9f\x92\xa7"', b'"quoted\\"end"', b"[null,{}]"]:
+            data = b"[" + b" " * 65533 + token + b",42]"
+            compare(["--stream", "-c", "."], data)
+        compare(["--stream", "-c", "."], json.dumps(list(range(128))).encode())
+
+        # The full document is larger than the cell arena. Recycling must
+        # retain outer keys while discarding earlier leaf values and outputs.
+        chunk = b'"' + b"a" * 32768 + b'"'
+        document = b'{"outer":{"deep":[' + b",".join([chunk] * 130) + b']}}'
+        compare(["--stream", "-c", ".[0]"], document)
+
     print(f"{executable.name}: {count} streaming comparisons passed")
 
 
