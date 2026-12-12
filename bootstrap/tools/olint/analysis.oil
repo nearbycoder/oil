@@ -63,8 +63,8 @@ fn inspect_fields(d: u64) -> unit needs { native } {
     }
 }
 
-// Check constant and record declarations in source order. Only functions
-// can see the whole bundle. On constants, fields 11 and 12 are the known
+// Type parameter names see the entire bundle. Constant values remain
+// ordered. On constants, fields 11 and 12 are the known
 // flag and exact value. An invalid declaration never publishes a value.
 fn constants() -> unit needs { native } {
     for n in range(cell(8)) {
@@ -72,7 +72,10 @@ fn constants() -> unit needs { native } {
         let kind = get(d, 10);
         for j in range(type_parameter_count(d)) {
             let key = type_parameter_token(d, j);
-            if kind != 2 || constant_target(key) < d { shadow(key, 0) }
+            let global = resolve(key);
+            if global != 0 && (nominal_declaration(global) || get(global, 10) == 4) {
+                shadow(key, global)
+            }
         };
         if kind == 4 || kind == 2 {
             for j in range(wrap_sub(get(d, 3), cell(d))) {

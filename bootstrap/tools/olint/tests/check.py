@@ -767,7 +767,16 @@ def constants():
         compiler_check(bad + main, "invalid type parameter" if b"<" in decl else "shadowed binding")
         row, = check(bad, [("shadowed-binding", b"ZERO")], ("--context",))["diagnostics"]
         assert row["related"]["byte"] == head.index(b"ZERO")
-    ok = (b"record Box<SIZE>(n:SIZE);" + head + b"record R(SIZE:u8[ZERO..=SIZE]);enum E{SIZE(R)}"
+    # Type parameters cannot shadow a global declared in either order.
+    for global_decl in [b"const SIZE:u64=3;", b"record SIZE(n:u64);", b"enum SIZE{A(u64)}"]:
+        generic = b"record Box<SIZE>(n:SIZE);"
+        for before in (True, False):
+            bad = generic + global_decl if before else global_decl + generic
+            compiler_check(bad + main, "invalid type parameter")
+            row, = check(bad, [("shadowed-binding", b"SIZE")], ("--context",))["diagnostics"]
+            assert row["byte"] == bad.index(b"<SIZE") + 1
+            assert row["related"]["byte"] == bad.index(global_decl) + global_decl.index(b"SIZE")
+    ok = (b"record Box<T>(n:T);" + head + b"record R(SIZE:u8[ZERO..=SIZE]);enum E{SIZE(R)}"
           b"fn f()->E{E.SIZE(R(SIZE:MASK))}")
     compiler_check(ok + main)
     check(ok, [])
@@ -1540,9 +1549,10 @@ def generic_calls():
                  b"first(true)", b"first(true,,)", b"first(true,2,3)"):
         check(head + expr + b";Tag.N(v)}", [])
 
-    # A return parameter need not be first in either list. A different
-    # declaration of the same name as a type parameter is unrelated.
-    src = (b"record T(x:u64);fn h(n:u64,b:bool,t:bytes)->result{ok(n)}"
+    # A return parameter need not be first in either list. A local field
+    # can share its name. A global nominal declaration cannot.
+    check(b"record T(x:u64);" + helpers, [("shadowed-binding", b"T")])
+    src = (b"record Item(T:u64);fn h(n:u64,b:bool,t:bytes)->result{ok(n)}"
            b"fn f()->result{run(defer(h,0),first(true,1),last(true,2,3,4))}"
            b"fn last<A,B,C,T,>(_a:A,_b:B,_c:C,d:T)->T{d}" + helpers)
     row, = check(src, [("service-mismatch", b"run")], strict)["diagnostics"]

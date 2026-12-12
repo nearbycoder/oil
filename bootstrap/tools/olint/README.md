@@ -114,7 +114,7 @@ default status. The default checks favor local evidence.
 | `unsigned-bound` | A known unsigned operand compared with either extreme of the u64 range has a fixed outcome |
 | `remainder-bound` | A comparison is constant for every residue of an unsigned dividend and positive constant divisor |
 | `after-exit` | A statement follows `process_exit`, `break;`, `continue;` or a guaranteed exit in every branch of an if or exhaustive match |
-| `shadowed-binding` | A binding reuses an active name, including a constant hidden by a parameter, type parameter or local |
+| `shadowed-binding` | A binding reuses an active name, including a constant hidden by a parameter or local. A type parameter cannot shadow a constant, record or enum in either declaration order. |
 | `constant-order` | A constant initializer or a constant or record bound refers to the same or a later constant in the same file |
 | `constant-arithmetic` | A constant initializer or unsigned bound has an overflowing literal, overflow, underflow or a zero divisor |
 | `constant-range` | An unsigned range is empty, an endpoint exceeds the width or a known value lies outside the declared range |
