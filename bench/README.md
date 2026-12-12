@@ -52,7 +52,14 @@ This study cannot isolate the cost of parallel traversal. Compare within
 each shuffled round and read the [earlier intervals](results/history/41df415-gaps.md)
 before attributing changes to code.
 
-Reproduce with `python3 bench/run.py --cli --fetch-blood --runs 31 --core 6`
+The hosted command measurements used the version banners in
+[these sources](https://github.com/nearbycoder/oil/tree/f03ddf779dbc9fdb7da9a382167ee15a8ef98e73/tools).
+For ogrep, ofd, odu and ojq, the report verifies the original SHA-256
+after restoring that one line in memory. Other changes still fail the
+source check. The [self-hosted release runs](agent/commands-passes/v0.2.0/)
+verify the actual 0.2.0 binaries separately.
+
+Collect a fresh comparison with `python3 bench/run.py --cli --fetch-blood --runs 31 --core 6`
 using an available logical CPU. Check source identities, arguments and medians
 with `python3 bench/report.py --cli`. Recreate the comparison with
 `python3 bench/gaps.py --baseline bench/results/previous-41df415-3.json --markdown --details`.
