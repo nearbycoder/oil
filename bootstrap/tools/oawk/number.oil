@@ -378,7 +378,13 @@ fn an_parse(first: u64, length: u64) -> u64 needs { native } {
         an_set(3400004, 0);
         an_set(3400005, 0);
         while an_white(an_peek(end)) { an_next() };
-        let negative = an_take_sign(end);
+        let minus = an_take_sign(end);
+        let pos = cell(3400003);
+        // In decimal mode GNU awk rejects a hexadecimal prefix outright,
+        // returning positive zero even for a leading minus.
+        let hex = wrap_add(pos, 1) < end && cell(pos) == 48 &&
+            (cell(wrap_add(pos, 1)) == 88 || cell(wrap_add(pos, 1)) == 120);
+        let negative = minus && !hex;
         let integral = an_scan_digits(end);
         let fractional = if an_peek(end) == 46 { an_next(); an_scan_digits(end) } else { 0 };
         if integral == 0 && fractional == 0 { 0 } else {
@@ -392,6 +398,54 @@ fn an_parse(first: u64, length: u64) -> u64 needs { native } {
                     let kept = if count > 800 { 800 } else { count };
                     let power = wrap_sub(wrap_add(order, 1), kept);
                     an_checked(an_sign(negative, an_decimal(kept, power)))
+                }
+            }
+        }
+    }
+}
+
+fn an_radix_digit(c: u64) -> u64 {
+    if an_digit(c) { wrap_sub(c, 48) } else {
+        if c >= 65 && c <= 70 { wrap_sub(c, 55) } else {
+            if c >= 97 && c <= 102 { wrap_sub(c, 87) } else { 16 }
+        }
+    }
+}
+
+// GNU awk accumulates integer digits in a floating-point register,
+// rounding after each step. Scale the normal binary exponent directly.
+fn an_radix_integer(first: u64, size: u64, shift: u64) -> u64 needs { native } {
+    let scale = wrap_mul(shift, 4503599627370496);
+    let answer = fold i in range(size) with value = 0 {
+        let next = an_radix_digit(cell(wrap_add(first, i)));
+        if value == 0 { an_uint(next) } else {
+            let product = wrap_add(value, scale);
+            if product >= an_infinity() { an_infinity() } else { an_add(product, an_uint(next)) }
+        }
+    };
+    an_checked(answer)
+}
+
+// Apply strtonum to a plain string. A value already tagged as numeric or
+// strnum by the evaluator retains its previously determined numeric value.
+fn an_strtonum(first: u64, length: u64) -> u64 needs { native } {
+    an_set(3400000, 0);
+    an_set(3400001, 0);
+    if !an_span(first, length) { an_bad(4) } else {
+        if length < 2 || cell(first) != 48 { an_parse(first, length) } else {
+            let second = cell(wrap_add(first, 1));
+            let hex = second == 120 || second == 88;
+            let base = if hex { 16 } else { 8 };
+            let start = wrap_add(first, if hex { 2 } else { 1 });
+            let end = wrap_add(first, length);
+            an_set(3400003, start);
+            while an_radix_digit(an_peek(end)) < base { an_next() };
+            let tail = an_peek(end);
+            if !hex && (tail == 56 || tail == 57 || tail == 46 || tail == 101 || tail == 69) {
+                an_parse(first, length)
+            } else {
+                if hex && (tail == 46 || tail == 80 || tail == 112) { an_bad(3) } else {
+                    an_radix_integer(start, wrap_sub(cell(3400003), start), if hex { 4 } else { 3 })
                 }
             }
         }

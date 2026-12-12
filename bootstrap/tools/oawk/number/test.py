@@ -100,7 +100,8 @@ def parsing():
         digits = str(rng.randrange(1, 10 ** rng.randrange(2, 48)))
         samples.append(f"{rng.choice(['-', '+', ''])}0.{digits}e{rng.randint(-325, 308)}")
     prefixes = [("", 0), (" ", 0), ("+", 0), (".", 0), ("e9", 0), ("003x", 3), ("12.e+", 12),
-                ("12e-2 s", 0.12), ("+2e", 2), ("-.4x", -0.4), ("3 4", 3), ("0xFF", 0)]
+                ("12e-2 s", 0.12), ("+2e", 2), ("-.4x", -0.4), ("3 4", 3), ("0xFF", 0),
+                ("  -0xF", 0), ("-0x", 0), ("-00xa", -0.0)]
     values = [(s, float(s)) for s in samples] + prefixes
     flags = gawk('{print (typeof($0) == "strnum")}', [s for s, _ in values])
     for (s, expected), flag in zip(values, flags, strict=True):
@@ -340,3 +341,28 @@ def bitwise():
 
 
 build("bitwise", bitwise())
+
+
+def strtonum():
+    samples = ["", "0", "010", " 010", "010 ", "-010", "+010", "009", "078", "077.2",
+               "012e2", "0xff", "0xg", "0x-1", "0XcaFE", "077bad", "0123x9", "  0xff",
+               "-0xff", "+0xff", "0xff ", "10e-1a", "0xFFFFFFFFFFFFFFFFFF", "0x10000000000000000",
+               "00312", "00x10", "010.", "010psi", "010ex", "010e", "010p", "010x9", "017 .5",
+               "077a99", "077b", "00e5", "012_3", "007e+1x", "012.3hours", "07778a", "0X"]
+    for _ in range(128):
+        n = rng.getrandbits(rng.randrange(1, 1023))
+        samples += [f"0{n:o}", f"0x{n:X}"]
+    expected = gawk('{printf "%.17g\\n",strtonum($0 "")}', samples)
+    for sample, line in zip(samples, expected, strict=True):
+        yield f'parse_radix("{sample}")', bits(float(line))
+        yield "an_error()", 0
+    for sample in ["0x" + "F" * 266, "0" + "7" * 355]:
+        yield f'parse_radix("{sample}")', 0
+        yield "an_error()", 2
+    for start, size, error in [(4194304, 0, 0), (3400000, 1, 4), (4194303, 2, 4)]:
+        yield f"an_strtonum({start},{size})", 0
+        yield "an_error()", error
+
+
+build("radix", strtonum(), parse_helpers.replace("fn parse(", "fn parse_radix(")
+                                      .replace("an_parse(0,n)", "an_strtonum(0,n)"))
