@@ -46,7 +46,13 @@ fn effects(d: u64) -> unit needs { native } {
         if role(i) != 0 {
             // Include callback capabilities even if the plan might not
             // run. Ordinary arguments can also contain nested calls.
-            seen | required(i)
+            let caps = required(i);
+            let absent = (provided ^ 511) & caps & 511;
+            if role(i) == 1 && absent != 0 && ((caps | provided) & 1024) == 0 {
+                note(i, 128);
+                put(token(i), 2, get(token(i), 2) | wrap_mul(absent, 4194304))
+            };
+            seen | caps
         } else {
             // The indexer excludes the reserved range(...) construct.
             // An unrelated spelling outside a range may be a user call.

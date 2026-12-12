@@ -114,7 +114,7 @@ def exits():
     for body in (b'if x{process_exit(1)};print(4)', b'process_exit(1);',
                  b'while x{process_exit(2);};print(0)', b'print("process_exit(0);")'):
         check(head+body+b"}", [])
-    check(b"fn process_exit(x:u64)->unit{}fn f()->unit{process_exit(1);print(0)}", [])
+    check(b"fn process_exit(x:u64)->unit{}fn f()->unit needs{stdout}{process_exit(1);print(0)}", [])
 
 
 def paths():
@@ -146,7 +146,7 @@ def outcomes():
     prefix = b"fn read()->result{ok(1)}fn main()->unit{"
     for expr in (b"ok(1)", b"err(2)", b"(read())", b"run(p,true)", b"file_read(a,0,1)",
                  b"write_error(text)", b"local_accept(fd)", b"monotonic_ms()", b"packed_write(1,0)"):
-        check(prefix+b"let r="+expr+b";}", [("unused-result", b"r")])
+        check(prefix+b"let r="+expr+b";}", [("unused-result", b"r")], ("--only", "unused-result"))
     check(prefix+b"let r:result=if true{ok(1)}else{err(1)};}", [("unused-result", b"r")])
     check(prefix+b"let r=read();let s=r;}", [("unused-result", b"s")])
     check(prefix+b"let r=read();match r{ok(n){}err(e){}}}", [])
@@ -195,6 +195,21 @@ def capabilities():
     check(b"fn f()->unit needs{native,stdout,stdin}{let _r=packed_read(0,1);let _w=packed_write(0,1);}", [], only)
 
 
+def deficits():
+    result = check(b"fn foo()->unit{let r=file_read(x,0,5);print(1)}", [
+        ("unused-result", b"r"), ("missing-effect", b"file_read"), ("missing-effect", b"print")])
+    assert result["diagnostics"][1]["missing"] == ["native", "fs"]
+    assert result["diagnostics"][2]["missing"] == ["stdout"]
+    result = check(b"fn f()->unit needs{native}{let _r=packed_read(0,0);}", [("missing-effect", b"packed_read")])
+    assert result["diagnostics"][0]["missing"] == ["stdin"]
+    all_caps = ["native", "stdin", "stdout", "args", "fs", "local", "clock", "stderr", "env"]
+    source = "fn h()->unit needs{" + ",".join(all_caps) + "}{} fn f()->unit{h()}"
+    result = check(source.encode(), [("missing-effect", b"h")])
+    assert result["diagnostics"][0]["missing"] == all_caps
+    check(b"fn h(n:u64,s:bool)->result needs{stdout}{print(n);ok(1)}"
+          b"fn f()->unit{let p=defer(h,2);}", [])
+
+
 if __name__ == "__main__":
     folder = Path(sys.argv[1])
     COMMANDS = [[sys.argv[2]]]
@@ -212,5 +227,6 @@ if __name__ == "__main__":
     headers()
     private()
     capabilities()
+    deficits()
     fixtures(folder)
     print("Verified olint examples and source spans on", len(COMMANDS), "architectures")

@@ -43,7 +43,7 @@ fn location(i: u64) -> unit needs { native, stdout } {
     out(",\"combinedByte\":");
     number(start(i));
     out(",\"line\":");
-    number(get(token(i), 2));
+    number(get(token(i), 2) & 4194303);
     out(",\"column\":");
     number(get(token(i), 3))
 }
@@ -72,6 +72,32 @@ fn literal_fix(i: u64) -> unit needs { native, stdout } {
     }
 }
 
+// The high bits of the line field store the capability deficit. Source
+// lines never exceed 2 MiB + 1. The original low 22 bits remain intact.
+fn need(mask: u64, bit: u64, key: bytes) -> unit needs { native, stdout } {
+    if (mask & bit) != 0 {
+        if (mask & wrap_sub(bit, 1)) != 0 { out(",") };
+        out("\"");
+        out(key);
+        out("\"")
+    }
+}
+
+fn deficit(i: u64) -> unit needs { native, stdout } {
+    let missing = get(token(i), 2) / 4194304;
+    out(",\"missing\":[");
+    need(missing, 1, "native");
+    need(missing, 2, "stdin");
+    need(missing, 4, "stdout");
+    need(missing, 8, "args");
+    need(missing, 16, "fs");
+    need(missing, 32, "local");
+    need(missing, 64, "clock");
+    need(missing, 128, "stderr");
+    need(missing, 256, "env");
+    out("]")
+}
+
 // One catalogue drives both reporting and rule selection. Bits 0..15
 // are default checks. Higher bits are available with --strict or --only.
 fn finding(i: u64, bit: u64, code: bytes, message: bytes) -> unit needs { native, stdout, args } {
@@ -89,6 +115,7 @@ fn finding(i: u64, bit: u64, code: bytes, message: bytes) -> unit needs { native
             out(if bit >= 65536 { ",\"default\":false" } else { ",\"default\":true" })
         } else {
             location(i);
+            if bit == 128 { deficit(i) };
             if bit == 2 || bit == 8 { literal_fix(i) }
         };
         out("}")
@@ -128,6 +155,9 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
     };
     if (flags & 524288) != 0 {
         finding(i, 524288, "unused-effect", "No call in this function needs the declared capability. Check whether the contract can be narrowed.")
+    };
+    if (flags & 128) != 0 {
+        finding(i, 128, "missing-effect", "This direct call requires capabilities absent from its caller. Supply them or change the call.")
     }
 }
 
