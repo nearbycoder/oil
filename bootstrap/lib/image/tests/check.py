@@ -304,6 +304,23 @@ def indexed():
                     run(["decode"], asset(w, h, depth, 3, interlace, samples, palette), 14)
 
 
+def transparency_keys():
+    for mode in (0, 2):
+        for depth in MODES[mode]:
+            mask = (1 << depth) - 1
+            key = tuple((0xAB32 + j * 13) & mask for j in range(CHANNELS[mode]))
+            samples = [key] + [tuple(n ^ (i == j) for j, n in enumerate(key))
+                               for i in range(CHANNELS[mode])]
+            expected = bytearray()
+            for px in samples:
+                expected.extend(scaled(n, depth) for n in (px * 3 if mode == 0 else px))
+                expected.append(0 if px == key else 255)
+            for extra in (0, 65535 ^ mask):
+                trns = chunk(b"tRNS", b"".join((n | extra).to_bytes(2, "big") for n in key))
+                data = asset(len(samples), 1, depth, mode, 1, samples, trns)
+                run(["decode"], data, expected=expected)
+
+
 def main():
     headers()
     chunks()
@@ -314,6 +331,7 @@ def main():
     truecolor()
     grayscale()
     indexed()
+    transparency_keys()
     print(f"{Path(sys.argv[-1]).name} passed {COUNT} PNG comparisons")
 
 

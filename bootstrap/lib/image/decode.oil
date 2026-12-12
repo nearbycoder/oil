@@ -26,7 +26,13 @@ fn png_sample(p: u64, x: u64, depth: u64) -> u64 needs { native } {
     }
 }
 
-fn png_gray(p: u64, x: u64, mode: u64, depth: u64) -> u64 needs { native } {
+// tRNS keys are 16-bit fields. Compare in the original sample domain,
+// masking unused upper bits for source depths below 16.
+fn png_key(p: u64, depth: u64) -> u64 needs { native } {
+    png_be16(p) & png_sample_max(depth)
+}
+
+fn png_gray(p: u64, x: u64, mode: u64, depth: u64, key: u64) -> u64 needs { native } {
     let sample = png_sample(p, x, depth);
     let gray = if depth >= 8 { png_byte(sample, depth) } else {
         let factor = if depth == 1 { 255 } else { if depth == 2 { 85 } else { 17 } };
@@ -34,18 +40,24 @@ fn png_gray(p: u64, x: u64, mode: u64, depth: u64) -> u64 needs { native } {
     };
     let alpha = if mode == 4 {
         png_byte(png_channel(wrap_add(p, depth / 8), depth), depth)
-    } else { 255 };
+    } else {
+        if key != 0 && sample == png_key(key, depth) { 0 } else { 255 }
+    };
     png_argb(alpha, gray, gray, gray)
 }
 
-fn png_truecolor(p: u64, mode: u64, depth: u64) -> u64 needs { native } {
+fn png_truecolor(p: u64, mode: u64, depth: u64, key: u64) -> u64 needs { native } {
     let step = depth / 8;
     let r = png_channel(p, depth);
     let g = png_channel(wrap_add(p, step), depth);
     let b = png_channel(wrap_add(p, wrap_mul(step, 2)), depth);
     let a = if mode == 6 {
         png_byte(png_channel(wrap_add(p, wrap_mul(step, 3)), depth), depth)
-    } else { 255 };
+    } else {
+        let keyed = key != 0 && r == png_key(key, depth) && g == png_key(wrap_add(key, 2), depth)
+            && b == png_key(wrap_add(key, 4), depth);
+        if keyed { 0 } else { 255 }
+    };
     png_argb(a, png_byte(r, depth), png_byte(g, depth), png_byte(b, depth))
 }
 
@@ -101,6 +113,7 @@ fn png_draw_pass(frame: u64, raw: u64, dst: u64, pass: u64) -> unit needs { nati
     let stride = png_stride(cols, bits);
     let dx = png_step_x(pass);
     let dy = png_step_y(pass);
+    let key = png_meta(frame, 6);
     let x = png_first_x(pass);
     let y = png_first_y(pass);
     if cols > 0 {
@@ -110,10 +123,10 @@ fn png_draw_pass(frame: u64, raw: u64, dst: u64, pass: u64) -> unit needs { nati
             for i in range(cols) {
                 let p = wrap_add(row, wrap_mul(i, bits) / 8);
                 let color = if mode == 0 || mode == 4 {
-                    png_gray(p, i, mode, depth)
+                    png_gray(p, i, mode, depth, key)
                 } else {
                     if mode == 3 { png_indexed(frame, png_sample(p, i, depth)) } else {
-                        png_truecolor(p, mode, depth)
+                        png_truecolor(p, mode, depth, key)
                     }
                 };
                 let saved = pixel_store(wrap_add(start, wrap_mul(i, dx)), color);
@@ -123,9 +136,8 @@ fn png_draw_pass(frame: u64, raw: u64, dst: u64, pass: u64) -> unit needs { nati
 }
 
 fn png_draw(frame: u64, raw: u64, dst: u64) -> result needs { native } {
-    let mode = png_meta(frame, 9);
-    if !png_palette_valid(frame, raw, dst) || (mode != 3 && png_meta(frame, 6) != 0) {
-        if mode == 3 { err(14) } else { err(9) }
+    if !png_palette_valid(frame, raw, dst) {
+        err(14)
     } else {
         let bits = png_bits(frame);
         let start = png_meta(frame, 10);
