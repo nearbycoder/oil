@@ -1,4 +1,5 @@
 """Offline differential tests. Pass module names to select a subset."""
+import itertools
 import random
 import sys
 import tempfile
@@ -8,6 +9,7 @@ from verify import check_program, position_cases
 
 CORE = ["codec", "validate"]
 RANGES = ["unicode/classify", "ranges"]
+GRAPHEME = ["codec", "unicode/grapheme_data", "grapheme", "caret", "buffers"]
 FOLD = ["unicode/fold_data", "unicode/full_data", "casefold"]
 
 
@@ -64,7 +66,47 @@ def search_cases(folder):
     return [([path], b"", b"", 0, b"")]
 
 
+# Concatenating these units preserves the indicated grapheme boundaries.
+CLUSTERS = ["a", "b", "雪", "👩🏽‍💻", "e\u0301", "é", "🇩🇪", "🇯🇵", "क्‍ष", "\0", "\r\n"]
+
+
+def cluster_pairs():
+    rng = random.Random(315)
+    yield list("kitten"), list("sitting")
+    yield [], []
+    yield ["é"], ["e\u0301"]
+    yield ["a", "👩🏽‍💻", "b"], ["a", "🇯🇵", "b"]
+    yield ["a", "b"] * 60, ["b", "a"] * 60
+    words = [list(s) for n in range(5) for s in itertools.product("ab", repeat=n)]
+    yield from itertools.product(words, repeat=2)
+    for _ in range(500):
+        left = rng.choices(CLUSTERS, k=rng.randrange(12))
+        pre, post = sorted(rng.choices(range(len(left) + 1), k=2))
+        right = left[:pre] + rng.choices(CLUSTERS, k=rng.randrange(6)) + left[post:]
+        yield left, right
+
+
+def distance_cases(folder):
+    data = bytearray()
+    for left, right in cluster_pairs():
+        # Full matrix oracle, independent of banding and row reuse.
+        scores = [[i] + [0] * len(right) for i in range(len(left) + 1)]
+        scores[0] = list(range(len(right) + 1))
+        for i, x in enumerate(left, 1):
+            for j, y in enumerate(right, 1):
+                scores[i][j] = min(scores[i-1][j-1] + (x != y),
+                                   scores[i][j-1] + 1, scores[i-1][j] + 1)
+        a = "".join(left).encode()
+        b = "".join(right).encode()
+        data.extend((len(a), len(b), scores[-1][-1]))
+        data.extend(a + b)
+    path = folder / "distance.bin"
+    path.write_bytes(data)
+    return [([path], b"", b"", 0, b"")]
+
+
 TESTS = {
+    "distance": (GRAPHEME + ["pair", "distance"], distance_cases),
     "search": (CORE + RANGES + FOLD + ["buffers", "search"], search_cases),
     "transcode": (CORE + ["utf16", "buffers", "transcode"], transcode_cases),
     "lines": (CORE + RANGES + ["utf16", "positions", "lines"], position_cases),

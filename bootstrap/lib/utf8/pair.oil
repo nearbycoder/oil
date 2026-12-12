@@ -1,0 +1,37 @@
+// Two validated cluster counts fit in a result, using 23 bits each.
+fn utf8_pair_counts(a: u64, n: u64, b: u64, m: u64) -> result needs { native } {
+    if !utf8_span(a, n) || !utf8_span(b, m) { err(1) } else {
+        match utf8_grapheme_count(a, n) {
+            ok(left) {
+                match utf8_grapheme_count(b, m) {
+                    ok(right) { ok((wrap_mul(left, 8388608) | right) & 70368744177663) }
+                    err(at) { err(2) }
+                }
+            }
+            err(at) { err(2) }
+        }
+    }
+}
+
+// Called only after both texts, counts and space for both maps are
+// checked. The second map follows the first map's terminal boundary.
+fn utf8_pair_maps(a: u64, n: u64, b: u64, m: u64, left: u64, right: u64, work: u64) -> u64 needs { native } {
+    let second = wrap_add(work, wrap_add(left, 1));
+    let first_map = utf8_grapheme_map(a, n, work, wrap_add(left, 1));
+    let second_map = utf8_grapheme_map(b, m, second, wrap_add(right, 1));
+    second
+}
+
+// pa and pb point to the respective start entries in two caret maps.
+fn utf8_cluster_equal(a: u64, pa: u64, b: u64, pb: u64) -> bool needs { native } {
+    let first = cell(pa);
+    let other = cell(pb);
+    let length = wrap_sub(cell(wrap_add(pa, 1)), first);
+    if length != wrap_sub(cell(wrap_add(pb, 1)), other) { false } else {
+        let x = wrap_add(a, first);
+        let y = wrap_add(b, other);
+        fold i in range(length) with same = true {
+            same && cell(wrap_add(x, i)) == cell(wrap_add(y, i))
+        }
+    }
+}

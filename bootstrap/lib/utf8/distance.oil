@@ -1,0 +1,67 @@
+// Unit-cost Levenshtein distance on whole extended grapheme clusters.
+// Use a single row, the shorter string along the columns. Only visit
+// cells within k of the diagonal and cap costs at k + 1.
+fn utf8_distance_min(a: u64, b: u64) -> u64 {
+    if a < b { a } else { b }
+}
+
+fn utf8_distance_row(a: u64, ma: u64, rows: u64, b: u64, mb: u64, cols: u64,
+                     k: u64, row: u64) -> u64 needs { native } {
+    let beyond = wrap_add(k, 1);
+    for j in range(wrap_add(cols, 1)) {
+        let init = put_cell(wrap_add(row, j), j);
+    };
+    for r in range(rows) {
+        let i = wrap_add(r, 1);
+        let first = if i > k { wrap_sub(i, k) } else { 1 };
+        let last = utf8_distance_min(cols, wrap_add(i, k));
+        let edge = wrap_add(row, wrap_sub(first, 1));
+        let prior = cell(edge);
+        let left = put_cell(edge, if first == 1 { i } else { beyond });
+        let done = fold step in range(wrap_add(wrap_sub(last, first), 1)) with diagonal = prior {
+            let j = wrap_add(first, step);
+            let p = wrap_add(row, j);
+            // The new rightmost column may not exist in the old band.
+            let up = if j == wrap_add(i, k) { beyond } else { cell(p) };
+            let gap = wrap_add(utf8_distance_min(up, cell(wrap_sub(p, 1))), 1);
+            let equal = utf8_cluster_equal(a, wrap_add(ma, r), b, wrap_add(mb, wrap_sub(j, 1)));
+            let change = if equal { diagonal } else { wrap_add(diagonal, 1) };
+            let score = utf8_distance_min(beyond, utf8_distance_min(gap, change));
+            let saved = put_cell(p, score);
+            up
+        };
+    };
+    cell(wrap_add(row, cols))
+}
+
+fn utf8_grapheme_distance(a: u64, n: u64, b: u64, m: u64, limit: u64, work: u64, capacity: u64) -> result needs { native } {
+    if !utf8_disjoint(a, n, work, capacity) || !utf8_disjoint(b, m, work, capacity) {
+        err(1)
+    } else {
+        match utf8_pair_counts(a, n, b, m) {
+            ok(counts) {
+                let left = counts / 8388608;
+                let right = counts & 8388607;
+                let cols = utf8_distance_min(left, right);
+                let rows = if left < right { right } else { left };
+                let k = utf8_distance_min(limit, rows);
+                if wrap_sub(rows, cols) > k { ok(wrap_add(k, 1) & 8388607) } else {
+                    if cols == 0 { ok(rows & 8388607) } else {
+                        let maps = wrap_add(wrap_add(left, right), 2);
+                        if capacity < wrap_add(maps, wrap_add(cols, 1)) { err(1) } else {
+                            let second = utf8_pair_maps(a, n, b, m, left, right, work);
+                            let row = wrap_add(work, maps);
+                            let score = if left >= right {
+                                utf8_distance_row(a, work, rows, b, second, cols, k, row)
+                            } else {
+                                utf8_distance_row(b, second, rows, a, work, cols, k, row)
+                            };
+                            ok(score & 8388607)
+                        }
+                    }
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}

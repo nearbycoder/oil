@@ -139,6 +139,7 @@ public API. Helpers may assume already validated inputs.
 | Indexed document positions | UTF-16 positions, then `unicode/classify.oil ranges.oil lines.oil` |
 | UTF-16 transcoding | `utf16.oil buffers.oil transcode.oil` |
 | Caseless substring search | Full case fold, then `unicode/classify.oil ranges.oil buffers.oil search.oil` |
+| Grapheme edit distance | Grapheme counting, then `caret.oil buffers.oil pair.oil distance.oil` |
 | Packed UTF-8 | `packed.oil packed_scan.oil` |
 | Lossy recovery | `repair.oil` |
 
@@ -318,6 +319,24 @@ Only whole source scalars match. A single `S` never matches half of
 folding without normalization or locale tailoring. A KMP prefix table
 and a ring of original offsets keep work linear in the folded input
 and pattern lengths, including for repetitive text.
+
+#### Bounded edit distance
+
+`utf8_grapheme_distance(a, n, b, m, limit, work, capacity)` computes
+Levenshtein distance on extended grapheme clusters. Insertions, deletions
+and substitutions each cost one. Comparison uses exact bytes. For example,
+replacing `👩🏽‍💻` with `🇯🇵` costs one, as does replacing decomposed
+`é` with `é`. The return is `ok(distance)` through the inclusive cutoff
+and `ok(limit + 1)` above it. A limit of `max(n, m)` always gives the
+exact distance.
+
+Both inputs are validated. They may overlap each other. Use disjoint
+scratch of `A + B + min(A, B) + 3` cells for inputs with A and B clusters.
+Byte counts are safe upper bounds. Zero scratch suffices when a text is
+empty or the length difference in clusters exceeds the cutoff. On failure
+scratch stays intact. Two caret maps and a single score row let each row
+visit at most `2 * limit + 1` cluster pairs. Individual pair comparisons
+can scan an entire cluster. Exact distance can still take quadratic time.
 
 ### Named property search
 
