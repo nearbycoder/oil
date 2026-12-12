@@ -157,3 +157,31 @@ fn main()->unit needs {native,stdout} {
 
 
 formatting()
+
+
+def roots():
+    samples = [0.0, -0.0, 5e-324, 2.0**-1022, 1, 2, 3, 4, 1.7976931348623157e308]
+    samples += [value(rng.randrange(bits(math.inf))) for _ in range(500)]
+    for v in samples:
+        yield f"an_math(113,{bits(v)})", bits(math.sqrt(v))
+
+
+def operators():
+    for op, a, b, c in [("+", 7, -4, 3), ("-", 1, 2, -1), ("*", -1.25, 2, -2.5),
+                         ("/", 5, 3, 5/3), ("%", -5, 3, -2), ("^", -3, 3, -27),
+                         ("^", 2, -3, 0.125), ("^", 0, 0, 1), ("^", 2, -1074, 5e-324),
+                         ("^", 0, 3, 0), ("^", -2, -4, 1/16)]:
+        yield f"an_binary({ord(op)},{bits(a)},{bits(b)})", bits(c)
+        yield "an_error()", 0
+    for op, a, b, error in [("/", 1, 0, 1), ("%", 1, -0.0, 1), ("^", 0, -2, 1),
+                             ("*", 1e300, 1e20, 2), ("^", 2, 1024, 2), ("?", 1, 1, 3)]:
+        yield f"an_binary({ord(op)},{bits(a)},{bits(b)})", 0
+        yield "an_error()", error
+    yield f"an_math(113,{bits(-1)})", 0
+    yield "an_error()", 3
+    yield f"an_math(105,{bits(-3.5)})", bits(-3)
+    yield "an_error()", 0
+
+
+build("roots", roots())
+build("operators", operators())

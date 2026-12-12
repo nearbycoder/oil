@@ -570,3 +570,73 @@ fn an_format(v: u64, first: u64) -> u64 needs { native } {
     if v == an_int(v) { an_render(v, first, 100, 1) }
     else { an_render(v, first, 103, 6) }
 }
+
+// Restoring integer square root, taking one pair of radicand bits at
+// a time. Compare the final remainder with the root to round correctly.
+fn an_sqrt(v: u64) -> u64 needs { native } {
+    if an_abs(v) == 0 { v } else {
+        if an_negative(v) { an_bad(3) } else {
+            let e = an_exponent(v);
+            let m = an_significand(v);
+            let head = if e % 2 == 0 { wrap_mul(m, 2) } else { m };
+            an_set(3400020, 0);
+            let root = fold i in range(53) with q = 0 {
+                let pair = if i < 27 { an_right(head, wrap_mul(wrap_sub(26, i), 2)) & 3 } else { 0 };
+                let r = wrap_add(wrap_mul(cell(3400020), 4), pair);
+                let trial = wrap_add(wrap_mul(q, 4), 1);
+                if r >= trial {
+                    an_set(3400020, wrap_sub(r, trial));
+                    wrap_add(wrap_mul(q, 2), 1)
+                } else {
+                    an_set(3400020, r);
+                    wrap_mul(q, 2)
+                }
+            };
+            let nearest = if cell(3400020) > root { wrap_add(root, 1) } else { root };
+            an_pack(wrap_add(e, 3071) / 2, wrap_mul(nearest, 8))
+        }
+    }
+}
+
+fn an_integer_power(a: u64, b: u64) -> u64 needs { native } {
+    if an_abs(b) == 0 { an_one() } else {
+        if an_abs(a) == 0 && an_negative(b) { an_bad(1) } else {
+            let count = an_index(an_abs(b));
+            let negative = an_negative(a) && count % 2 != 0 && an_exponent(an_abs(b)) < 3135;
+            let x = if an_negative(b) { an_div(an_one(), an_abs(a)) } else { an_abs(a) };
+            an_set(3400021, x);
+            let mag = fold i in range(wrap_sub(64, leading_zeros(count))) with product = an_one() {
+                let factor = cell(3400021);
+                if factor < an_infinity() { an_set(3400021, an_mul(factor, factor)) };
+                if (an_right(count, i) & 1) == 0 { product } else {
+                    if factor >= an_infinity() || product >= an_infinity() { an_infinity() }
+                    else { an_mul(product, factor) }
+                }
+            };
+            an_sign(negative, mag)
+        }
+    }
+}
+
+fn an_binary(op: u64, a: u64, b: u64) -> u64 needs { native } {
+    an_set(3400000, 0);
+    let value = if op == 43 { an_add(a, b) } else {
+        if op == 45 { an_sub(a, b) } else {
+            if op == 42 { an_mul(a, b) } else {
+                if op == 47 { an_div(a, b) } else {
+                    if op == 37 { an_mod(a, b) } else {
+                        if op == 94 && an_int(b) == b { an_integer_power(a, b) } else { an_bad(3) }
+                    }
+                }
+            }
+        }
+    };
+    an_checked(value)
+}
+
+fn an_math(kind: u64, v: u64) -> u64 needs { native } {
+    an_set(3400000, 0);
+    if kind == 105 { an_int(v) } else {
+        if kind == 113 { an_sqrt(v) } else { an_bad(3) }
+    }
+}
