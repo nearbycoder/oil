@@ -105,13 +105,16 @@ def verify_pass(compiler, runner, host, targets, cases, tmp, images):
             strict_bin.unlink()
 
 
-def verify_fail(compiler, host, targets, cases, tmp):
+def verify_fail(compiler, runner, host, targets, cases, tmp):
     invalid = tmp / f"invalid-{host}"
     for idx, (src, mode, message, offset) in enumerate(cases):
         if mode == "strict-only":
             run_check(compiler, "--json", src, ok=True)
             plain_bin = tmp / f"strict-only-{idx}-{host}"
             run_build(compiler, src, plain_bin, host, strict=False)
+            if src.name == "aliased_params.oil":
+                ordinary = subprocess.run([*runner, plain_bin], check=True, capture_output=True, timeout=15)
+                assert ordinary.stdout == src.with_suffix(".out").read_bytes() and not ordinary.stderr, ordinary
             plain_bin.unlink()
 
             report = run_check(compiler, STRICT, "--json", src, ok=False)
@@ -153,7 +156,7 @@ def verify(compiler_dir):
         for host, runner in runners.items():
             compiler = [*runner, compiler_dir / f"oil-{host}"]
             verify_pass(compiler, runner, host, targets, pass_cases, tmp, images)
-            verify_fail(compiler, host, targets, fail_cases, tmp)
+            verify_fail(compiler, runner, host, targets, fail_cases, tmp)
             print(
                 f"{host} verified {len(pass_cases)} runnable programs, "
                 f"{strict_only_count} strict-only rejections, and "

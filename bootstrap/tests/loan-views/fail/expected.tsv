@@ -14,3 +14,4 @@ same_call_borrow_and_mutable.oil	strict-only	cannot pass borrowed source to muta
 same_call_mutable_then_borrow.oil	strict-only	cannot pass borrowed source to mutable parameter	write_then_inspect(head, buf)
 write_through_borrow.oil	both	cannot write through borrowed slice	slice_put(view, 0, 9)
 pass_borrow_to_plain_param.oil	both	borrowed slice requires borrow parameter	peek_plain(view)
+aliased_params.oil	strict-only	arguments alias during a borrow	aliased_params(shared, shared)

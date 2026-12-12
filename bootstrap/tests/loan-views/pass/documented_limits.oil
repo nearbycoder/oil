@@ -3,21 +3,12 @@
 //    descriptor origins; writing through the second is accepted during a loan.
 // 2. Direct workspace writes (packed_set, packed_put_word, put_cell) are not
 //    tracked against active slice borrows.
-// 3. Separate ordinary slice parameters are checked as distinct inside a
-//    callee even when the caller supplies the same slice to both.
 
 fn show(r: result) -> unit needs { stdout } {
     match r {
         ok(byte) { print(byte) }
         err(code) { write("err "); print(code) }
     }
-}
-
-fn aliased_params(a: slice, b: slice) -> unit needs { native, stdout } {
-    borrow view = a;
-    show(slice_get(view, 0));
-    let w = slice_put(b, 0, 60);
-    show(slice_get(view, 0))
 }
 
 fn main() -> unit needs { native, stdout } {
@@ -39,10 +30,5 @@ fn main() -> unit needs { native, stdout } {
         show(slice_get(view, 0));
         let via_put_cell = put_cell(0, 50);
         show(slice_get(view, 0))
-    };
-
-    // Limit 3: two unmarked parameters receiving the same slice from caller.
-    let shared = packed_slice(8, 4);
-    let init1 = slice_put(shared, 0, 55);
-    aliased_params(shared, shared)
+    }
 }

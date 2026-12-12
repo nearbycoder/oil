@@ -48,6 +48,13 @@ subslice also protects the parent. Reads and additional loans are allowed.
 * A parameter loan lasts for the call. Passing the same source to both a
   borrowed and an unmarked parameter in one call fails in either order.
   After the call the caller can write again if no local loan remains.
+* Two ordinary parameters can share a source when the function only reads
+  them, or when its writes occur outside the loan. If a function borrows
+  one and writes through the other during that loan, the checker records
+  that pair. Passing a common source to the pair reports
+  `arguments alias during a borrow` at the call. The same rule covers
+  passing the second parameter on to a mutable parameter during the loan.
+  Direct calls propagate the requirement through forwarding functions.
 * The compiler follows possible sources through branches, matches, typed
   payloads, folds and returned arguments. It checks a changing fold
   accumulator against later iterations. When alternatives merge, any
@@ -59,11 +66,8 @@ subslice also protects the parent. Reads and additional loans are allowed.
 This is a check on known descriptor origins. Two independent calls to
 `packed_slice` can still describe overlapping bytes. Code can write those
 bytes through the second descriptor or directly through `packed_set`,
-`packed_put_word` or `put_cell`. The compiler also checks separate ordinary
-parameters as distinct inside a function. If a caller supplies the same
-slice to two unmarked parameters, a local loan of one can still miss a
-write through the other. The check gives no general guarantee of byte
-stability, ownership, or safety across arena resets.
+`packed_put_word` or `put_cell`. The check gives no general guarantee of
+byte stability, ownership, or safety across arena resets.
 
 ## Verification
 
@@ -71,6 +75,8 @@ stability, ownership, or safety across arena resets.
 strict builds, including cases where separate descriptors refer to the
 same bytes. Run `bootstrap/tests/loan-views/verify.sh` from the repository
 root to check the examples and exact diagnostic locations.
+Run [the parameter pair suite](../borrow-conflicts/) for forwarding, folds
+and all 120 pairs of a 16-argument function.
 
 Run `bootstrap/tests/exclusive/verify.sh`. It stages compilers in a
 temporary directory, checks strict and legacy diagnostics, compares

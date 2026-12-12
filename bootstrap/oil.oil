@@ -7,7 +7,7 @@
 // nominal widths 548000..548255, record type parameter counts 548256..548511,
 // local field bounds 548512..549535, tokens 550001..1598576,
 // functions 1600000..1714687,
-// failed name buckets 1714688..1718783, borrow state 1718784..1718787,
+// failed name buckets 1714688..1718783, borrow state 1718784..1718788,
 // last integer token and value 1718790..1718791, direct field bounds 1718792,
 // frame of the last local read 1718793,
 // must-use state 1718800..1718803, driver options 1718804..1718806,
@@ -20,7 +20,8 @@
 // locals 1720000..1720447, pending enum guard branches 1720448..1720959,
 // frames 1721000..1729999, plans 1730000..1927199,
 // call loans 1927200..1928735, arm or argument paths 1928736..1929759,
-// code scratch 1930000..1999999,
+// code scratch 1930000..1999999. During strict body checking, reserve
+// 1942000..1950191 for argument origins and 1950800..1999951 for loan pairs,
 // ELF 2000000..4097151, range signatures 4097152..4113535, range pairs
 // 4113536..4129919, imports 4130000..4159115, ordered bodies
 // 4160000..4176383, module prefixes 4176384..4178431, constant expression
@@ -379,7 +380,7 @@ fn emit(b: u64) -> unit needs { native, args, stdout } {
 fn code(s: bytes) -> unit needs { native, args, stdout } {
     // Copy the template once. Repeated byte_or would rescan from the start.
     let begin = cell(1);
-    match bytes_to_cells(s, 1930000, 70000) {
+    match bytes_to_cells(s, 1930000, if cell(1718784) != 0 { 12000 } else { 70000 }) {
         ok(size) {
             let n = size / 2;
             let end = wrap_add(begin, n);
@@ -1376,7 +1377,9 @@ fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
 
 // In --strict-borrows mode (1718784), cell 1718785 and local field 5 hold the
 // possible origins of a slice, one bit per local slot. Cell 1718786 is the
-// union of local loans in scope. Keep these separate from integer bounds,
+// union of local loans in scope. Cell 1718788 is the first descriptor with
+// a published pair table (zero until needed). Earlier functions have no
+// constraints between parameters. Keep these separate from integer bounds,
 // even when a result can contain either a slice or a number.
 fn origin_bit(slot: u64) -> u64 {
     fold i in range(slot) with bit = 1 { mul(bit, 2) }
@@ -2579,8 +2582,9 @@ fn constant_declaration() -> unit needs { native, args, stdout } {
 
 // 96 is 0 during ordinary compilation, 1 when a function needs a later
 // declaration and 2 after indexing the remaining declaration suffix.
-// Suspend the parser only at call sites. No body is registered until it
-// passes all checks, so only the current function needs to be restarted.
+// A call site or the first strict loan pair can request ordering. No body
+// is registered until it passes all checks, so only the current function
+// needs to be restarted.
 fn request_order() -> unit needs { native } {
     if cell(96) == 0 {
         set(96, 1);
@@ -3264,6 +3268,13 @@ fn header() -> unit needs { native, args, stdout } {
     let low = put_cell(wrap_add(root, 6), cell(70));
     let high = put_cell(wrap_add(root, 7), cell(71));
     let body = put_cell(wrap_add(root, 8), wrap_add(cell(5), 1));
+    if cell(1718784) != 0 {
+        // Packed rows of parameter pairs, followed by the formal origin mask.
+        put(root, 9, 0);
+        put(root, 10, 0);
+        put(root, 11, 0);
+        put(root, 12, sub(origin_bit(n), 1))
+    };
     prologue();
     block(ret)
 }
@@ -4448,6 +4459,12 @@ fn call_loans() -> u64 needs { native } {
     add(1927200, mul(sub(cell(8), 1721016) / 16, 3))
 }
 
+// One full 64-bit origin mask per actual, including zero for a fresh
+// descriptor. Frames are 16 cells apart and calls take at most 16 arguments.
+fn argument_origins() -> u64 needs { native } {
+    add(1942000, sub(cell(8), 1721016))
+}
+
 fn slice_argument(d: u64) -> unit needs { native } {
     let p = call_loans();
     let roots = cell(1718785);
@@ -4470,17 +4487,40 @@ fn slice_argument(d: u64) -> unit needs { native } {
     }
 }
 
-// A fold's next value is unknown while checking its body. Remember which
-// outer origins must stay distinct from each changing accumulator (1718787).
-// Only earlier slots can survive the back edge. A nested fold propagates
-// its own requirements to enclosing accumulators when it closes.
+// Store each unordered pair once, in the row of the later parameter.
+// Rows 0..7 need a byte each, rows 8..15 need two bytes each. Three
+// words cover all 120 pairs, independent of the number of calls or loans.
+fn loan_pairs(d: u64) -> u64 {
+    add(1950800, mul(sub(d, fnbase(0)) / 7, 3))
+}
+
+fn pair_row(i: u64) -> u64 {
+    if i < 8 { 0 } else { sub(i / 4, 1) }
+}
+
+fn pair_scale(i: u64) -> u64 {
+    origin_bit(if i < 8 { mul(i, 8) } else { mul(i % 4, 16) })
+}
+
+// A comparison under a live loan can impose a requirement on callers
+// (parameter origins, root slot 12), or on future iterations of a fold
+// (changing accumulators, 1718787). Only earlier slots can survive the
+// back edge. Closing a fold propagates the requirements to outer folds
+// and parameters through this same comparison.
 fn loan_conflict(a: u64, b: u64) -> bool needs { native } {
-    if a != 0 && b != 0 && ((a | b) & cell(1718787)) != 0 {
+    let formals = cell(1721028);
+    let tracked = (a | b) & (formals | cell(1718787));
+    if a != 0 && b != 0 && tracked != 0 {
         let end = fold i in range(cell(7)) with bit = 1 {
-            if (bit & cell(1718787) & (a | b)) != 0 {
-                let other = if (a & bit) != 0 { b } else { a };
-                let q = variable(i);
-                put(q, 6, getn(q, 6) | (other & sub(bit, 1)))
+            if (bit & tracked) != 0 {
+                let earlier = (if (a & bit) != 0 { b } else { a }) & sub(bit, 1);
+                if (bit & formals) != 0 {
+                    let row = add(1721025, pair_row(i));
+                    set(row, cell(row) | mul(earlier, pair_scale(i)))
+                } else {
+                    let q = variable(i);
+                    put(q, 6, getn(q, 6) | earlier)
+                }
             };
             mul(bit, 2)
         };
@@ -4491,6 +4531,28 @@ fn loan_conflict(a: u64, b: u64) -> bool needs { native } {
 fn conflicting_call() -> bool needs { native } {
     let p = call_loans();
     loan_conflict(cell(p), cell(1718786) | getn(p, 1))
+}
+
+// Substitute caller origins for both ends, just as for returned views.
+// Reuse loan_conflict so forwarding functions and fold back edges inherit
+// the same requirements even if the actuals are distinct in this body.
+fn conflicting_parameters(d: u64) -> bool needs { native } {
+    if cell(1718788) == 0 || d < cell(1718788) { false } else {
+        let pairs = loan_pairs(d);
+        if (cell(pairs) | getn(pairs, 1) | getn(pairs, 2)) == 0 { false } else {
+            let args = argument_origins();
+            fold i in range(f(4)) with conflict = false {
+                let scale = pair_scale(i);
+                let mask = getn(pairs, pair_row(i)) & mul(sub(origin_bit(i), 1), scale);
+                if mask == 0 || conflict { conflict } else {
+                    let earlier = fold j in range(i) with roots = 0 {
+                        if (mask & mul(origin_bit(j), scale)) != 0 { roots | getn(args, j) } else { roots }
+                    };
+                    loan_conflict(getn(args, i), earlier)
+                }
+            }
+        }
+    }
 }
 
 fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout } {
@@ -4551,10 +4613,12 @@ fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
                     reject_body(if is_at(f(2), "slice_put") {
                         "cannot write to slice while borrowed"
                     } else { "cannot pass borrowed source to mutable parameter" }, at)
+                } else { if cell(1718784) != 0 && conflicting_parameters(d) {
+                    reject_body("arguments alias during a borrow", at)
                 } else {
                     note_dependency(d);
                     emit_known(d, slots, at)
-                }
+                } }
             }
         }
     }
@@ -4898,6 +4962,9 @@ fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
         if must_use() && f(14) >= fnbase(cell(29)) && call_summary(f(14)) / 64 == add(n, 1) {
             set(arm_path(), cell(1718801));
             put(arm_path(), 512, cell(1718802))
+        };
+        if cell(1718788) != 0 && f(14) >= cell(1718788) {
+            put(argument_origins(), n, cell(1718785))
         };
         if cell(1718785) != 0 {
             let d = f(14);
@@ -5794,6 +5861,10 @@ fn finish_body() -> unit needs { native, args, stdout } {
             reject_body("return outside declared range", wrap_sub(pos(name), 10000))
         } else { if cell(1718803) != 0 {
             reject_body(discard_message(), sub(pos(cell(1718803)), 10000))
+        } else { if cell(1718784) != 0 && cell(96) == 0 && (f(9) | f(10) | f(11)) != 0 {
+            // DFS uses the same scratch. Order the suffix before publishing
+            // its first nonempty summary, as for a forward reference.
+            request_order()
         } else {
             epilogue();
             let params = cell(wrap_add(root, 3));
@@ -5802,10 +5873,18 @@ fn finish_body() -> unit needs { native, args, stdout } {
             // end_block has dropped every root except formal parameters.
             let returned = mul(cell(1718785), 281474976710656);
             let summary = if must_use() { mul(body_summary(), 137438953472) } else { 0 };
+            // Overwrite even empty rows after the first publication. DFS
+            // scratch and rejected bodies must never supply constraints.
+            if cell(1718784) != 0 && (cell(1718788) != 0 || (f(9) | f(10) | f(11)) != 0) {
+                let d = fnbase(cell(6));
+                if cell(1718788) == 0 { set(1718788, d) };
+                let pairs = loan_pairs(d);
+                for i in range(3) { put(pairs, i, f(add(9, i))) }
+            };
             register(name, cell(wrap_add(root, 2)), params, ret, cell(10),
                 slots | cell(125) | wrap_mul(tag, 65536) | summary | returned);
             let done = put_cell(8, 0);
-        } }
+        } } }
     }
 }
 

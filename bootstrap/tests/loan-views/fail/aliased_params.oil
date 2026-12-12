@@ -1,0 +1,21 @@
+// Ordinary mode lets the write through b change what view reads.
+// Strict mode checks the distinctness requirement at the call.
+fn show(r: result) -> unit needs { stdout } {
+    match r {
+        ok(byte) { print(byte) }
+        err(code) { write("err "); print(code) }
+    }
+}
+
+fn aliased_params(a: slice, b: slice) -> unit needs { native, stdout } {
+    borrow view = a;
+    show(slice_get(view, 0));
+    let w = slice_put(b, 0, 60);
+    show(slice_get(view, 0))
+}
+
+fn main() -> unit needs { native, stdout } {
+    let shared = packed_slice(8, 4);
+    let init1 = slice_put(shared, 0, 55);
+    aliased_params(shared, shared)
+}

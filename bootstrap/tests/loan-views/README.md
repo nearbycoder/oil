@@ -29,6 +29,12 @@ helper and inline `if`).
     returned views (source and returned view), bool-selected views (left arm,
     right arm, and merged target), and same-call borrow/mutable parameter
     conflicts in either order.
+  * [Two ordinary parameters](fail/aliased_params.oil) receive the same
+    slice. The ordinary executable prints [55 and 60](fail/aliased_params.out)
+    as the write through `b` changes the borrowed view of `a`. Strict
+    checking rejects the call to `aliased_params`. The
+    [parameter pair tests](../borrow-conflicts/) cover forwarding and cases
+    where the same argument can safely appear twice.
   * `both` cases confirm that baseline read-only borrow rules (writing directly
     through a borrowed view, or passing a borrowed view to a plain `slice`
     parameter) fail identically in ordinary and `--strict-borrows` modes.
@@ -44,15 +50,11 @@ ownership:
    borrowing one does not block `slice_put` through the other.
 2. **Direct workspace primitives**: `packed_set`, `packed_put_word`, and
    `put_cell` can still mutate bytes covered by a live `borrow`.
-3. **Caller-aliased ordinary parameters**: separate unmarked `slice`
-   parameters are checked as distinct inside a function; borrowing one inside
-   the callee does not reject writing the other when the caller passes the same
-   slice to both.
-4. **No general byte-stability or lifetime guarantee**: strict checking does
+3. **No general byte-stability or lifetime guarantee**: strict checking does
    not guarantee byte stability, general ownership, or safety across arena
    resets.
 
-Limits 1–3 are executed directly in
+Limits 1 and 2 are executed directly in
 [`pass/documented_limits.oil`](pass/documented_limits.oil) so the boundary
 between checked descriptor origins and unchecked mutations stays visible.
 
