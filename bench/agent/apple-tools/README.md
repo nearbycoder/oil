@@ -132,3 +132,24 @@ use the [recorded revision](https://github.com/nearbycoder/oil/tree/fbf7c9ff4a06
 with the [first](first.json) and [repeat](repeat.json) raw files.
 `run.py --check` rebuilds its plan from the checkout, so a changed
 compiler or tool can invalidate that comparison.
+
+## Rerunning the three slower workloads
+
+At [e19e7308](https://github.com/nearbycoder/oil/tree/e19e7308934a932ba0c052d56a6b53bb50232f57)
+we ran all 17 workloads twice more on the same Mac. Arguments, input
+bytes, expected outputs, system executable hashes and order seeds matched
+the original study. The Mac compiler and three command implementations
+changed. Each interval compares Oil with its system peer within one run.
+The four runs do not isolate the effect of any individual code change.
+
+| Workload | Updated Oil / system (ms) | Repeat Oil / system (ms) | Paired result in both runs |
+| --- | ---: | ---: | --- |
+| Last 1,000 lines | 1.508 / 1.513 | 1.491 / 1.473 | Inconclusive |
+| Filter and reorder fields | 5.123 / 23.613 | 5.168 / 23.595 | Oil faster |
+| Filter JSON events | 3.061 / 15.758 | 3.091 / 15.928 | Oil faster |
+
+The [updated run](updated.md) and [repeat](updated-repeat.md) each
+favored Oil on 16 workloads. The 95% intervals for the last 1,000 lines
+included zero in both runs. The small difference between separate
+medians changed sign. Verify [run one](updated.json) and [run two](updated-repeat.json)
+with `run.py --check` from the linked revision.
