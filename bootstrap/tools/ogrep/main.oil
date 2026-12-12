@@ -585,7 +585,7 @@ fn scan(path: bytes) -> unit needs { native, stdin, stdout } {
             count_lines()
         }
     } else {
-        let length = if simple && cell(0) == 0 && cell(5) == 0 && cell(6) == 0 && cell(199) == 0 { cell(16) } else { 0 };
+        let length = if simple && cell(0) == 0 && cell(5) == 0 && cell(6) == 0 && cell(199) == 0 && cell(184) == 0 { cell(16) } else { 0 };
         let block = if length > 0 && length <= 32 && cell(31) == 0 && cell(26) == 0 { 65536 } else { 4096 };
         set(42, 5242880);
         set(43, 5242880);

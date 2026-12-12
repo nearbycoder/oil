@@ -144,6 +144,7 @@ fn main() -> unit needs { native, fs, args, stdin, stdout, stderr } {
     } else {
         if cell(126) == 0 && cell(205) == 0 {
             prepare_patterns();
+            if cell(184) == 1 { prepare_replacement(arg(cell(214)), cell(215)) };
             if cell(8) == 0 { process_exit(1) }
         };
         let paths = wrap_sub(cell(90), cell(18));

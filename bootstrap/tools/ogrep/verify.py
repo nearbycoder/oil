@@ -250,6 +250,9 @@ def command_cases(modern):
     yield ["-f", "-", "-n", "repo/a.txt"], b"foo\nbar\n"
     yield ["-f", "repo/empty", "repo/b.txt"], b""
     yield ["-vf", "repo/empty", "repo/b.txt"], b""
+    for mode in ("", "-n", "-o", "-nob --column", "-v --passthru", "-C1"):
+        yield [*mode.split(), "-r", "[$0]$$", "cat|foo"], sample
+    yield ["--replace=", "a"], sample
     for flag in ("", "--binary", "-uuu", "-a"):
         for mode in ("-n", "-c", "-q", "-l", "--files-without-match", "--count-matches"):
             yield [*flag.split(), mode, "foo", "binary"], sample
