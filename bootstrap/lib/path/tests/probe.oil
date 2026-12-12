@@ -40,6 +40,10 @@ fn main() -> unit needs { args, stdout, native } {
             probe_show(path_rooted(text, windows));
             probe_show(path_absolute(text, windows))
         };
+        if equal(mode, "extension") {
+            probe_extract(text, path_stem(text, windows));
+            probe_extract(text, path_extension(text, windows))
+        };
         if equal(mode, "leaf") {
             probe_extract(text, path_basename(text, windows));
             probe_extract(text, path_parent(text, windows))

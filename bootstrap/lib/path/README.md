@@ -59,6 +59,11 @@ literal and leave interior separator spelling unchanged. A root has an
 empty basename and is its own parent. The parent of a single relative
 name is empty. The parent of `C:folder` is `C:`.
 
+`path_stem(text, windows)` and `path_extension(text, windows)` split
+the basename at its final dot, including the dot in the extension.
+Leading dots remain part of the stem. Thus `.config` has no extension,
+`a.tar.gz` has `.gz` and `a.` has `.`.
+
 ## Tests
 
 Run `./verify.sh` for differential tests. Use `QEMU_AARCH64` on x64

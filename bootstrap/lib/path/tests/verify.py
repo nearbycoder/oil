@@ -60,6 +60,7 @@ def main():
             checks += compare(command, 'layout', cases.layouts())
             checks += compare(command, 'anchor', cases.anchors())
             checks += compare(command, 'leaf', cases.leaves())
+            checks += compare(command, 'extension', cases.extensions())
             if subprocess.check_output(spans[cpu], timeout=15) != b'bcd':
                 raise AssertionError('wrong copied span')
             print(f'{checks} lexical path comparisons passed on linux-{cpu}')

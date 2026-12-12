@@ -97,3 +97,34 @@ export fn path_parent(text: bytes, windows: bool) -> result {
         err(code) { err(code) }
     }
 }
+
+// A suffix begins at the final dot after at least one non-dot byte.
+// Keep leading dots in the stem and retain an explicit trailing dot.
+fn path_split_leaf(text: bytes, windows: bool, extension: bool) -> result {
+    match path_basename(text, windows) {
+        ok(leaf) {
+            let start = path_span_start(leaf);
+            let end = path_span_end(leaf);
+            let width = wrap_sub(end, start);
+            let first_name = fold i in range(width) with at = end {
+                let pos = wrap_add(start, i);
+                if at == end && byte_or(text, pos, 0) != 46 { pos } else { at }
+            };
+            let dot = fold j in range(width) with at = end {
+                let pos = wrap_add(start, j);
+                if pos > first_name && byte_or(text, pos, 0) == 46 { pos } else { at }
+            };
+            let span = if extension { path_pack(dot, end) } else { path_pack(start, dot) };
+            ok(span & 67108863)
+        }
+        err(code) { err(code) }
+    }
+}
+
+export fn path_stem(text: bytes, windows: bool) -> result {
+    path_split_leaf(text, windows, false)
+}
+
+export fn path_extension(text: bytes, windows: bool) -> result {
+    path_split_leaf(text, windows, true)
+}

@@ -75,3 +75,14 @@ def leaves():
         yield (mode, source, ''), ('v' + item, 'v' + parent)
     yield ('w', '//host', ''), ('e2', 'e2')
     yield ('p', 'a' * 4097, ''), ('e1', 'e1')
+
+
+def extensions():
+    import posixpath
+    for mode, source, item, _ in leaf_samples():
+        stem, ext = posixpath.splitext(item)
+        yield (mode, source, ''), ('v' + stem, 'v' + ext)
+    for item in ('.a.', '...x.a', '...a.', '.gitignore', '0.0.0', '🍉.水果', 'a...b', '...'):
+        stem, ext = posixpath.splitext(item)
+        yield ('p', 'dir.v1/' + item, ''), ('v' + stem, 'v' + ext)
+    yield ('w', '//host', ''), ('e2', 'e2')
