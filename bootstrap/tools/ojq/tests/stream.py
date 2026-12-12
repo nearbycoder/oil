@@ -67,6 +67,18 @@ def verify(executable, runner):
             for mode in ([], ["--stream"], ["--stream-errors"]):
                 compare(["--seq", *mode, "-ce", "."], data)
 
+        for n in (0, 1, 2, 5):
+            expression = f"{n} | truncate_stream(inputs)"
+            for data in roots[:7]:
+                compare(["-nc", "--stream", expression], data)
+            for data in [
+                b'[[],1]\n[[1,2],null]\n[[1,2]]\n[[1]]',
+                b'[["x",0,1],{},false]\n[["x",0,1]]\n[]',
+                b'["\\ud83d\\udca7error",["k",2]]',
+                b'null\n[null,3]\n[[]]\n',
+            ]:
+                compare(["-nc", expression], data)
+
     print(f"{executable.name}: {count} streaming comparisons passed")
 
 
