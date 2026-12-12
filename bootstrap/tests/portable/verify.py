@@ -26,7 +26,6 @@ GOOD = {
     "labeled": b"14\n23\n23\n14\n14\n",
     "updates": (b"22 14 base visible 14 22\nvisible 7 11\n"
                 b"visible 3 4\n18 15 base hidden 5 6\n42 base 6\n"),
-    "narrow": b"16711425\n4311678720\n16843009\n65535\n",
     "guards": b">A0\n>AC7\n>AD0\n>ACD42\n>B1\n>B7\n",
     "guard-loop": b"42 accepted\n21 accepted\n14 accepted\ndone\n",
     "options": b"0\noff\n0\nno count\nno flag\nno text\n18446744073709551615\non\n5\n",
@@ -78,6 +77,10 @@ BAD = {
     "option argument mismatch":
         "fn take(x:option<u64>)->unit{}fn f()->unit{take(some(false))}",
 }
+NARROW_GOOD = {
+    "narrow": b"16711425\n4311678720\n16843009\n65535\n",
+    "signed-widths": b"65535\n-65535\n2147483774\n-2147483776\n-3\n0\n6\n",
+}
 NARROW_BAD = [
     ("binding outside declared range", "fn f()->unit{let x:u8=256;}"),
     ("argument outside declared range", "fn f()->u16{g(65536)}fn g(x:u16)->u16{x}"),
@@ -90,6 +93,14 @@ NARROW_BAD = [
     ("invalid result payload type", "fn f()->result<u8,u64>{ok(0)}"),
     ("invalid result payload type", "fn f()->result<u64,u32>{err(0)}"),
     ("integer bound exceeds type", "const N:u64=255;fn f()->u8[0..=N+1]{0}"),
+    ("binding outside declared range", "fn f()->unit{let x:i8=-129;}"),
+    ("argument outside declared range", "fn f()->unit{g(32768)}fn g(x:i16)->unit{}"),
+    ("return outside declared range", "fn f(x:i32)->i32{-x}"),
+    ("return outside declared range", "fn f(x:i16)->i8{if x < -128 {-128} else {x}}"),
+    ("integer bound exceeds type", "record R(x:i16[-32769..=0]);"),
+    ("empty integer range", "fn f()->i8[-1..=-2]{-1}"),
+    ("binding type mismatch", "fn f(x:u32)->unit{let y:i32=x;}"),
+    ("invalid option payload type", "fn f()->option<i8>{none}"),
 ]
 # These programs rely on features of the shared Linux and macOS compiler.
 SEED_GOOD = {
@@ -250,8 +261,7 @@ def match_rejections(label):
 
 def cases(label, wide=True, narrow=True):
     seed = label.startswith(("linux-", "macos-"))
-    programs = {name: expected for name, expected in GOOD.items()
-                if (wide or name != "wide") and (narrow or name != "narrow")}
+    programs = {name: expected for name, expected in GOOD.items() if wide or name != "wide"}
     # A diagnostic can be expected by multiple independent cases.
     failures = list(BAD.items())
     failures.extend([
@@ -271,6 +281,7 @@ def cases(label, wide=True, narrow=True):
     failures.extend(match_rejections(label))
     failures.extend(constant_rejections(label))
     if narrow:
+        programs.update(NARROW_GOOD)
         failures.extend(NARROW_BAD)
     if seed:
         programs.update(SEED_GOOD)
@@ -459,7 +470,7 @@ if __name__ == "__main__":
     parser.add_argument("--wide", action=argparse.BooleanOptionalAction, default=True,
                         help="require full-width results on Wasm and PE (default)")
     parser.add_argument("--narrow", action=argparse.BooleanOptionalAction, default=True,
-                        help="check u8, u16 and u32 annotations on every target (default)")
+                        help="check signed and unsigned 8-, 16- and 32-bit annotations (default)")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder:
         if platform.system() == "Linux":

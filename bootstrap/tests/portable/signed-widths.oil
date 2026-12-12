@@ -1,0 +1,28 @@
+// A difference can exceed i16. Clip the step before moving the position.
+fn difference(start: i16, finish: i16) -> i32[-65535..=65535] {
+    finish - start
+}
+
+fn step(delta: i32[-65535..=65535]) -> i8 {
+    if delta < -128 { -128 } else {
+        if delta > 127 { 127 } else { delta }
+    }
+}
+
+fn advance(position: i32, amount: i8) -> i64 {
+    position + amount
+}
+
+fn main() -> unit needs { stdout } {
+    let low: i16 = -32768;
+    let high: i16 = 32767;
+    let forward = difference(low, high);
+    let backward = difference(high, low);
+    print(forward);
+    print(backward);
+    print(advance(2147483647, step(forward)));
+    print(advance(-2147483648, step(backward)));
+    print(step(difference(7, 4)));
+    print(step(difference(7, 7)));
+    print(step(difference(7, 13)))
+}
