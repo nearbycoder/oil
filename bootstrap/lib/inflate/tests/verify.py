@@ -5,10 +5,11 @@ import platform
 import subprocess
 import tempfile
 from pathlib import Path
-import streams
-import differential
+
 import bitstreams
+import differential
 import limits
+import streams
 
 HERE = Path(__file__).resolve().parents[1]
 SOURCES = ["../codec/common.oil", "../codec/checksum.oil", "inflate.oil", "gzip.oil", "dictionary.oil"]
@@ -51,8 +52,9 @@ def main():
         run_test(Path(folder), "tests/matches.oil", [([], b"", b"", 0, b"")])
         run_test(Path(folder), "tests/prefix.oil", list(streams.prefix_cases()), SOURCES[:3])
         cases = [*streams.stored_cases(), *streams.zlib_cases(), *streams.fixed_cases(),
-                 *streams.dynamic_cases(), *streams.gzip_cases(), *streams.member_cases(), *streams.multiblock_cases(),
-                 *bitstreams.malformed_trees(), *bitstreams.window_cases(), *streams.dictionary_cases()]
+                 *streams.dynamic_cases(), *streams.gzip_cases(), *streams.member_cases(),
+                 *streams.multiblock_cases(), *streams.dictionary_cases(), *bitstreams.malformed_trees(),
+                 *bitstreams.window_cases(), *bitstreams.distance_table()]
         run_test(Path(folder), "tests/decode.oil", cases)
         commands = list(streams.command_cases())
         if large:

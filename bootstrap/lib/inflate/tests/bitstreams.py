@@ -107,3 +107,30 @@ def window_cases():
         # still exceed the zlib stream's declared maximum distance.
         small = b"\x08\x1d" + case + struct.pack(">I", zlib.adler32(expected))
         yield error(small, 10, "zlib")
+
+
+def distance_table():
+    # The large fixed block enables prefix lookups. Seed full history with
+    # a stored block, then hit both ends of every distance symbol interval.
+    history = bytes(i % 251 for i in range(32768))
+    bits = Bits()
+    bits.put(3, 3)
+    for i in range(768):
+        bits.code(48 + (i % 144), 8)
+    for sym in range(30):
+        extra = max(0, sym // 2 - 1)
+        for value in (0, (1 << extra) - 1):
+            bits.code(1, 7)  # Length 3
+            bits.code(sym, 5)
+            bits.put(value, extra)
+    prefix = stored(history, False)
+    for sym in (30, 31):
+        clone = Bits()
+        clone.value, clone.length = bits.value, bits.length
+        clone.code(1, 7)
+        clone.code(sym, 5)
+        yield error(prefix + clone.data(), 4)
+    bits.code(0, 7)
+    stream = prefix + bits.data()
+    yield success(stream, zlib.decompress(stream, -15))
+    yield error(stream[:-1], 7)

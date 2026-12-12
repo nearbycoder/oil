@@ -304,6 +304,7 @@ fn inf_codes(b: u64) -> unit needs { native } {
     // both the canonical trees and their prefix table.
     if fast && inf_at(b, 14) != 2 {
         inf_fast_table(b, 512, 2048);
+        inf_fast_table(b, 1280, 2560);
         if inf_at(b, 14) == 1 { inf_set(b, 14, 2) }
     };
     let dst = inf_at(b, 4);
@@ -325,7 +326,9 @@ fn inf_codes(b: u64) -> unit needs { native } {
                 if sym == 256 { inf_set(b, 12, 1) } else {
                     if sym > 285 { inf_fail(b, 4) } else {
                         let length = inf_length(b, sym);
-                        let code = inf_symbol(b, 1280);
+                        let code = if fast && inf_at(b, 7) == 0 {
+                            inf_fast_symbol(b, 1280, 2560)
+                        } else { inf_symbol(b, 1280) };
                         if code > 29 { inf_fail(b, 4) } else {
                             let distance = inf_distance(b, code);
                             inf_copy(b, distance, length)

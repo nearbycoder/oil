@@ -15,9 +15,12 @@ def main():
     rng = random.Random(1511951)
     size = 1024 * 1024
     text = b"records with repeated keys and only a few values 1 2 3\n"
+    labels = [f"record:{i:04d};value={i % 13:02d}\n".encode() for i in range(512)]
+    records = b"".join(rng.choices(labels, k=1 + size // len(labels[0])))[:size]
     workloads = {
         "stored": (rng.randbytes(size), 0, zlib.Z_DEFAULT_STRATEGY),
         "literals": (bytes(rng.randrange(16) for _ in range(size)), 6, zlib.Z_HUFFMAN_ONLY),
+        "records": (records, 6, zlib.Z_DEFAULT_STRATEGY),
         "matches": ((text * (1 + size // len(text)))[:size], 6, zlib.Z_DEFAULT_STRATEGY),
     }
     with tempfile.TemporaryDirectory() as tmp:
