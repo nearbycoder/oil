@@ -35,7 +35,12 @@ COMMON = {
                   "let b=match Switch.On(true){Switch.Off(n){n>0} Switch.On(x){x}};}"),
     "Ordered enum guards": Probe(guarded("V.N(n) if n==1{7} V.N(n) if n>0{84/n} V.N(n){0}")),
     "Final wildcard": Probe(guarded("V.N(n) if n>0{84/n} _{7}")),
+    "Guard failure and uncovered tag": Probe("const ZERO:u64=0; enum V{N(u64),Empty(bool)} "
+                                             "fn f(v:V)->u64{match v{V.N(n) if ZERO<n{84/n} _{0}}} "
+                                             "fn main()->unit{}"),
     "Only wildcard": Probe(guarded("_{42}")),
+    "Duplicate wildcard": Probe(guarded("V.N(n) if n>0{n} _{0} _{1}"), "duplicate wildcard arm", "E024"),
+    "Guard binding in wildcard": Probe(guarded("V.N(n) if n>0{n} _{n}"), "unknown binding", "E014"),
     "Guarded wildcard": Probe(guarded("_ if true{0}"), "wildcard arm cannot have a guard", "E002"),
     "Wildcard payload": Probe(guarded("_(name){0}"), "wildcard arm takes no payload", "E002"),
     "Misplaced wildcard": Probe(guarded("_{0} V.N(n){n}"), "wildcard arm must be last", "E024"),
@@ -96,14 +101,34 @@ COMMON = {
                            "let n=match v{some(x){x} none{7}};}"),
     "Missing none arm": Probe("fn main()->unit{let v:option<u64>=some(0);"
                               "let n=match v{some(x){x}};}", "missing match arm", "E024"),
+    "Checked constants": Probe("const WORD:u64=4; const LIMIT:u64=2*WORD; "
+                               "fn main()->unit{let n:u64[0..=LIMIT]=WORD;}"),
+    "Constant precedence": Probe("const STEP:u64[14..=14]=2+3*4; fn main()->unit{}"),
+    "Imported constant in bounds": Probe("use units; const SIZE:u64=WORD*2; "
+                                         "fn offset(n:u8[WORD..=SIZE])->u8[0..=SIZE-WORD]{n-WORD} "
+                                         "fn main()->unit{let n=offset(SIZE);}"),
+    "Constant and field label": Probe("const N:u64=4; record R(N:u8[0..=N]); fn main()->unit{let r=R(N:N);}"),
+    "Constant guard on field": Probe("const ZERO:u64=0; record R(d:u8); "
+                                     "fn q(r:R)->u64{if ZERO<r.d{84/r.d}else{0}} fn main()->unit{}"),
+    "Guard on different record": Probe("const ZERO:u64=0; record R(d:u8); "
+                                       "fn q(r:R,s:R)->u64{if ZERO<r.d{84/s.d}else{0}} fn main()->unit{}",
+                                       "possible division by zero", "E041"),
+    "Forward constant": Probe("const N:u64=M; const M:u64=1; fn main()->unit{}", "unknown constant", "E014"),
+    "Shadowed constant": Probe("const N:u64=4; fn f(N:u64)->u64{N} fn main()->unit{}",
+                               "shadowed binding", "E010"),
+    "Call in initializer": Probe("const N:u64=wrap_add(1,2); fn main()->unit{}",
+                                 "call in constant expression", "E002"),
+    "Constant outside range": Probe("const N:u64[1..=3]=4; fn main()->unit{}",
+                                    "constant outside declared range", "E020"),
+    "Oversized computed bound": Probe("const N:u64=2; record R(d:u8[0..=128*N]); fn main()->unit{}",
+                                      "integer bound exceeds type", "E002"),
+    "Zero divisor in bound": Probe("const N:u64=2; fn f(x:u8[0..=3/(N-2)])->u8{x} fn main()->unit{}",
+                                   "possible division by zero", "E041"),
+    "Intermediate constant overflow": Probe("const N:u64=(18446744073709551615+1)-1; fn main()->unit{}",
+                                            "possible addition overflow", "E040"),
 }
 
 LINUX = {
-    "Checked constants": Probe("const WORD:u64=4; const LIMIT:u64=2*WORD; "
-                               "fn main()->unit{let n:u64[0..=LIMIT]=WORD;}"),
-    "Forward constant": Probe("const N:u64=M; const M:u64=1; fn main()->unit{}", "unknown constant"),
-    "Intermediate constant overflow": Probe("const N:u64=(18446744073709551615+1)-1; fn main()->unit{}",
-                                            "possible addition overflow"),
     "Record in enum": Probe("record P(x:u64); enum Event{Move(P)} "
                             "fn main()->unit{let x=match Event.Move(P(2)){Event.Move(p){p.x}};}"),
     "Typed result": Probe("record Point(x:u64); fn point()->result<Point,bytes>{ok(Point(1))} "
@@ -129,11 +154,39 @@ LINUX = {
                                         "type argument mismatch"),
     "Changed type in full update": Probe(PAIR + "fn main()->unit{let p=Pair(1,2);"
                                          "let q=Pair(a:true,b:false,..p);}", "record update base type mismatch"),
+    "Reused local type parameter": Probe(PAIR + "record Box<T>(item:T); fn get<T>(b:Box<T>)->T{b.item} "
+                                         "fn main()->unit{let p=Pair(true,false);let n:u64=get(Box(2));}"),
+    "Type parameter before record": Probe(PAIR + "record T(n:u64); fn main()->unit{}", "invalid type parameter"),
+    "Type parameter before enum": Probe(PAIR + "enum T{N(u64)} fn main()->unit{}", "invalid type parameter"),
+    "Type parameter before imported constant": Probe("use pair; use names; fn main()->unit{}",
+                                                     "invalid type parameter"),
+    "Type parameter after imported constant": Probe("use names; use pair; fn main()->unit{}",
+                                                    "invalid type parameter"),
+    "Full-width i64": Probe("fn id(x:i64)->i64{x} fn main()->unit needs{stdout}{"
+                            "print(id(-9223372036854775808));print(id(9223372036854775807))}"),
+    "Checked i64 arithmetic": Probe("fn scale(x:i64[-5..=5])->i64[-1..=3]{(x*2+3)/4} fn main()->unit{}"),
+    "Negative i64 remainder": Probe("fn rem()->i64[-1..=-1]{-7%3} fn main()->unit{}"),
+    "Guarded i64 increment": Probe("fn next(x:i64)->i64{if 9223372036854775807>x{x+1}else{x}} fn main()->unit{}"),
+    "Guarded i64 division": Probe("fn q(d:i64)->i64{if d>0{42/d}else{0}} fn main()->unit{}"),
+    "Guarded i64 field and wildcard": Probe("record R(x:i64); enum E{A(R),B(bool)} "
+                                            "fn f(e:E)->i64{match e{E.A(r) if r.x<0{r.x+1} _{0}}} "
+                                            "fn main()->unit{}"),
+    "Out-of-range i64 argument": Probe("fn f(x:i64[-2..=2])->i64{x} fn main()->unit{let n=f(-3);}",
+                                       "argument outside declared range"),
+    "Below i64 minimum": Probe("fn f()->i64{-9223372036854775809} fn main()->unit{}", "i64 literal out of range"),
+    "Possible i64 overflow": Probe("fn next(x:i64)->i64{x+1} fn main()->unit{}", "possible i64 overflow"),
+    "Minimum i64 divided by -1": Probe("fn f()->i64{-9223372036854775808/-1} fn main()->unit{}",
+                                       "possible i64 overflow"),
+    "Minimum i64 modulo -1": Probe("fn f()->i64{-9223372036854775808%-1} fn main()->unit{}",
+                                    "possible i64 overflow"),
+    "Disjoint i64 divisor range": Probe("fn q(d:i64)->i64{if d!=0{42/d}else{0}} fn main()->unit{}",
+                                        "possible division by zero"),
+    "Mixed i64 and u64": Probe("fn add(x:i64,y:u64)->i64{x+y} fn main()->unit{}", "operator type mismatch"),
 }
 
 OBSERVE = {
-    "Signed integer": Probe("fn identity(x:i32)->i32{x} fn main()->unit{}"),
-    "Float": Probe("fn identity(x:f32)->f32{x} fn main()->unit{}"),
+    "Signed i32": Probe("fn identity(x:i32)->i32{x} fn main()->unit{}"),
+    "Float f32": Probe("fn identity(x:f32)->f32{x} fn main()->unit{}"),
 }
 
 
@@ -171,13 +224,16 @@ def main():
         path = Path(folder) / "app.oil"
         path.with_name("math.oil").write_text("fn seven()->u64{7}\n")
         path.with_name("dep.oil").write_text("fn first()->u8{later()}\n")
+        path.with_name("units.oil").write_text("const WORD:u64=4;\n")
+        path.with_name("pair.oil").write_text(PAIR + "\n")
+        path.with_name("names.oil").write_text("const T:u64=1;\n")
         for name, probe in {**COMMON, **LINUX, **OBSERVE}.items():
             path.write_text(probe.source + "\n")
             diagnostics = [check(command, path) for command in builds.values()]
             outcomes = ["Accept" if issue is None else "Reject" for issue in diagnostics]
             print("|", name, "|", " | ".join(outcomes), "|")
-            if len(set(outcomes[1:])) != 1:
-                raise SystemExit(f"Linux seeds disagree on {name}")
+            if any(issue != diagnostics[1] for issue in diagnostics[2:]):
+                raise SystemExit(f"Linux seeds disagree on {name}: {diagnostics[1:]}")
             for label, issue in zip(builds, diagnostics):
                 if label == "Reference":
                     if name not in COMMON:
