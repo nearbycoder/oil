@@ -1,0 +1,18 @@
+fn main() -> unit needs { native, stdout } {
+    if utf8_script(1114112) != 0 || utf8_script(18446744073709551615) != 0
+        || utf8_script_matches(1114112, 0) || utf8_script_matches(65, utf8_script(945)) {
+        let ignored = fault("invalid script match", 0);
+    };
+    for page in range(1088) {
+        for i in range(1024) {
+            let c = page * 1024 + i;
+            let tag = utf8_script(c);
+            if !utf8_script_matches(c, tag) { let ignored = fault("script mismatch", c); };
+            let a = put_cell(4 * i, tag / 16777216);
+            let b = put_cell(4 * i + 1, (tag / 65536) & 255);
+            let d = put_cell(4 * i + 2, (tag / 256) & 255);
+            let e = put_cell(4 * i + 3, tag & 255);
+        };
+        let sent = write_cells(0, 4096);
+    }
+}

@@ -289,6 +289,38 @@ export fn utf8_category_matches(c: u64, tag: u64) -> bool {
     alias_file('category', aliases(root, 'gc'))
 
 
+def script_data(root):
+    groups = aliases(root, 'sc')
+    tags = sorted(groups)
+    names = {groups[key][1]: i for i, key in enumerate(tags)}
+    slots = bytearray([names['Unknown']]) * 0x110000
+    for span, (value,) in properties(root, 'Scripts.txt'):
+        for cp in span:
+            slots[cp] = names[value]
+    digest = sha256()
+    codes = [int.from_bytes(tag.encode('ascii'), 'big') for tag in tags]
+    for key in slots:
+        digest.update(tags[key].encode('ascii'))
+    (HERE / 'script.sha256').write_text(digest.hexdigest() + '\n')
+    source = HEADER + packed_table('utf8_script_slot', slots)
+    source += '''
+fn utf8_script_tag(c: u64) -> u64 {
+  '''
+    source += tree(list(enumerate(codes))) + '\n}\n'
+    source += '''
+// Return the four ASCII letters of the short Script name, high byte
+// first. Missing assignments have Script=Unknown (Zzzz).
+export fn utf8_script(c: u64) -> u64 {
+    if c > 1114111 { 0 } else { utf8_script_tag(utf8_script_slot(c)) }
+}
+
+export fn utf8_script_matches(c: u64, tag: u64) -> bool {
+    tag != 0 && utf8_script(c) == tag
+}
+'''
+    (HERE / 'script.oil').write_text(source)
+
+
 def classification(root):
     props = [0] * 0x110000
     for span, (category,) in properties(root, 'extracted/DerivedGeneralCategory.txt'):
@@ -346,4 +378,5 @@ if __name__ == '__main__':
     simple_folding(Path(sys.argv[1]))
     classification(Path(sys.argv[1]))
     general_categories(Path(sys.argv[1]))
+    script_data(Path(sys.argv[1]))
     full_folding(Path(sys.argv[1]))
