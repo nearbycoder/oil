@@ -87,6 +87,26 @@ check("-c", r"\0-\377", "")
 check("-c", "", "a")
 check("-d", "--", "-+")
 check("-dt", "aba")
+
+runs = b"\0\0\0aaabbbxxxzzzaa\n\n\t\t\xff\xff\xff"
+check("-s", "a-z", data=runs)
+check("-s", r"\000-\377", data=runs)
+check("-s", "a", "xyz", data=runs)
+check("-s", "a-z", "A-Z", data=b"AaaaAAaabbBBbb")
+check("-cs", "a", data=runs)
+check("--complement", "--squeeze-repeats", "a", "x", data=runs)
+check("-st", "a", "", data=runs)
+check("-s", "", data=runs)
+check("-ds", "", "a", data=runs)
+check("-ds", "a", "", data=runs)
+check("--squeeze-repeats", "--delete", "a", "b-z", data=runs)
+check("-cds", "ab", "a", data=runs)
+check("-s")
+check("-ds", "a")
+check("-s", r"\000", data=b"\0" * 400000 + b"X" + b"\0" * 65536)
+check("-ds", "0-9", "a", data=b"a" + b"1" * 400000 + b"aZa")
+check("-s", r"\t\n ", " ", data=b" \n\t" * 120000 + b" end ")
+
 help_result = subprocess.run([*command, "--help"], capture_output=True, check=True, timeout=10)
 assert b"Usage: otr" in help_result.stdout
 with open("/dev/full", "wb") as full:

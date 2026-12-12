@@ -56,3 +56,16 @@ For a single ascending ASCII interval, the program identifies matches in
 groups of eight bytes. A table for the 256 possible match masks selects
 surviving bytes for shifts by one, two and four places. Partial words and
 other deletion sets use a per-byte lookup. Both compact the input in place.
+
+## Squeezing runs
+
+`otr -s STRING1` collapses consecutive copies of a selected byte to one.
+The long option is `--squeeze-repeats`. With two operands, translation
+runs first, then squeezing uses all of STRING2, including any excess bytes.
+Use `-ds STRING1 STRING2` to delete from STRING1 before squeezing STRING2.
+The previous byte carries across reads even when deletion empties a block.
+
+```sh
+printf 'a\t   b\n' | out/otr -s '\t ' ' '
+printf 'a1a2abbb\n' | out/otr -ds '0-9' 'ab'
+```
