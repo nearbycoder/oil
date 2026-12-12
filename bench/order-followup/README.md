@@ -118,3 +118,31 @@ existing forward, descriptor and capacity suites plus [differential
 checks](check.py) of images, JSON and text diagnostics, including malformed
 headers, nested handlers, a model boundary and the token limit. All
 compiler images stay under the new output directory.
+
+## Integrated compiler
+
+The [integrated run](integrated.json) compares the Linux x64 seed from
+`d511d75` to [`e305475`](https://github.com/nearbycoder/oil/tree/e3054759d8b0ba52b401adb38fde8b24b86e8359),
+including generic results, record variants, loop exits, recovery and the
+forward index. The before and after images for every workload matched.
+Across 41 recorded pairs per case, median build time fell by 1.80% to
+3.22% with callers first and by 0.47% to 1.18% with callees first. The
+paired 95% interval included zero on the direct many-functions build
+targeting ARM64. All other intervals were below zero.
+
+This is a separate run on CPU 8 of the same shared Linux machine. The
+integrated compiler includes changes beyond the indexing patch. The
+earlier direct-order regressions remain relevant when evaluating that
+patch alone. The measurements describe building code on x64, including
+the builds that emit ARM64 binaries.
+
+To repeat from the repository root with QEMU available, run
+
+```sh
+d=$(mktemp -d)
+for rev in d511d75 e305475; do
+    git show "$rev:bootstrap/seeds/oil-linux-x64" > "$d/$rev"
+    chmod +x "$d/$rev"
+done
+python3 -B -m bench.sprint01.run compiler "$d/d511d75" "$d/e305475" --core 8 --runs 41 > "$d/integrated.json"
+```

@@ -395,51 +395,82 @@
         <section id="scaling" class="build-study" aria-labelledby="scaling-title">
           <div class="heading">
             <h3 id="scaling-title">Compiling larger projects</h3>
+            <div class="runs" role="group" aria-label="Compiler study">
+              <button id="latest-builds" aria-controls="latest-builds-view" aria-pressed="true">Latest · 41 pairs</button>
+              <button id="earlier-builds" aria-controls="earlier-builds-view" aria-pressed="false">Earlier · 31 runs</button>
+            </div>
+          </div>
+          <div id="latest-builds-view">
+            <div class="runs" role="group" aria-label="Source order">
+              <button id="latest-callees" aria-controls="latest-callees-view" aria-pressed="true">Callees first</button>
+              <button id="latest-callers" aria-controls="latest-callers-view" aria-pressed="false">Callers first</button>
+            </div>
+            <p>
+              Compare Oil before and after changes to generics, error recovery
+              and function lookup. Both compilers produced identical binaries
+              for each source order and target.
+              Negative percentages mean shorter median build times.
+            </p>
+            <div class="panel" id="latest-callees-view"><!-- latest callees --></div>
+            <div class="panel" id="latest-callers-view" hidden><!-- latest callers --></div>
+            <p class="fine">
+              Each row shows medians from 41 paired builds on Linux x64 and uses
+              its own scale. The labels identify the output CPU. We ran ARM64
+              programs under QEMU outside the timer.
+            </p>
+            <div class="jump">
+              <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/order-followup#integrated-compiler"
+                >Reproduce the study <svg><use href="#out" /></svg></a>
+              <a class="link" href="./integrated.json" download
+                >Raw samples for both orders <svg><use href="#download" /></svg></a>
+            </div>
+          </div>
+          <div id="earlier-builds-view" hidden>
             <div class="runs" role="group" aria-label="Compiler comparison">
               <button id="build-revisions" aria-controls="build-revisions-view" aria-pressed="true">Callees first</button>
               <button id="build-callers" aria-controls="build-callers-view" aria-pressed="false">Callers first</button>
               <button id="build-order" aria-controls="build-order-view" aria-pressed="false">Order cost</button>
             </div>
-          </div>
-          <div id="build-revisions-view">
-            <p>
-              Compare Oil before and after generic functions, faster
-              tokenization and direct emission of common instructions.
-              Both compilers read the same files with each function defined
-              before its first call.
+            <div id="build-revisions-view">
+              <p>
+                Compare Oil before and after generic functions, faster
+                tokenization and direct emission of common instructions.
+                Both compilers read the same files with each function defined
+                before its first call.
+              </p>
+              <div class="panel"><!-- compiler scaling --></div>
+            </div>
+            <div id="build-callers-view" hidden>
+              <p>
+                Compare the same compiler revisions with the entry point first.
+                Both versions must resolve calls to functions defined later
+                in the program.
+              </p>
+              <div class="panel"><!-- caller builds --></div>
+            </div>
+            <div id="build-order-view" hidden>
+              <p>
+                The baseline compiler for the latest study builds each program in two orders.
+                The percentage shows how much build time changes when
+                callers come before the functions they use.
+              </p>
+              <div class="panel"><!-- declaration order --></div>
+            </div>
+            <p class="fine">
+              Each row shows the median of 31 complete builds on Linux x64 and
+              uses its own scale. The labels identify the output CPU.
+              We ran ARM64 programs under QEMU outside the timer.
             </p>
-            <div class="panel"><!-- compiler scaling --></div>
-          </div>
-          <div id="build-callers-view" hidden>
-            <p>
-              Compare the same compiler revisions with the entry point first.
-              Both versions must resolve calls to functions defined later
-              in the program.
-            </p>
-            <div class="panel"><!-- caller builds --></div>
-          </div>
-          <div id="build-order-view" hidden>
-            <p>
-              The current compiler builds each program in two orders.
-              The percentage shows how much build time changes when
-              callers come before the functions they use.
-            </p>
-            <div class="panel"><!-- declaration order --></div>
-          </div>
-          <p class="fine">
-            Each row shows the median of 31 complete builds on Linux x64 and
-            uses its own scale. The labels identify the output CPU.
-            We ran ARM64 programs under QEMU outside the timer.
-          </p>
-          <div class="jump">
-            <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/language"
-              >Reproduce the study <svg><use href="#out" /></svg></a>
-            <a class="link" id="callers-samples" href="./callers.json" download hidden
-              >Caller samples <svg><use href="#download" /></svg></a>
-            <a class="link" id="order-samples" href="./order.json" download hidden
-              >Order samples <svg><use href="#download" /></svg></a>
-            <a class="link" id="build-samples" href="./language.json" download
-              >Build samples <svg><use href="#download" /></svg></a>
+            <div class="jump">
+              <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/language"
+                >Reproduce the study <svg><use href="#out" /></svg></a>
+              <a class="link" id="callers-samples" href="./callers.json" download hidden
+                >Caller samples <svg><use href="#download" /></svg></a>
+              <a class="link" id="order-samples" href="./order.json" download hidden
+                >Order samples <svg><use href="#download" /></svg></a>
+              <a class="link" id="build-samples" href="./language.json" download
+                >Build samples <svg><use href="#download" /></svg></a>
+            </div>
           </div>
         </section>
         <section id="selfhost" class="build-study" aria-labelledby="selfhost-title">
@@ -550,13 +581,14 @@ cmp ./oil ./second
                 >seed provenance</a
               >
               before running a binary. The self-hosted compiler supports
-              <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap/tests/generics"
-                >generic functions</a>, typed results and the
+              <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap/tests/parametric"
+                >generic results</a>, typed recovery and the
               <a class="link" href="https://github.com/nearbycoder/crude"
                 >Crude UI framework</a>. Oil’s
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap/targets/wasm"
-                >WebAssembly generator</a> supports scalar records. The playground
-              uses the separate reference compiler.
+                >WebAssembly generator</a> supports scalar records and typed results.
+              The playground uses the <a class="link" href="./llms-reference.txt">reference compiler</a>.
+              Agents can look up the <a class="link" href="./builtins.json">Linux builtin signatures</a>.
             </p>
           </div>
         </div>

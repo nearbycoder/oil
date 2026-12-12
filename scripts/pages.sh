@@ -11,7 +11,7 @@ mkdir -p out
 dir=$(mktemp -d "$PWD/out/pages.XXXXXX")
 cp site/* "$dir/"
 cp target/wasm32-unknown-unknown/release/oil_lang.wasm "$dir/oil.wasm"
-cp llms.txt assets/icon.svg "$dir/"
+cp llms.txt llms-reference.txt bootstrap/agent/builtins.json assets/icon.svg "$dir/"
 sed '/<rect /d' assets/wordmark.svg > "$dir/logo.svg"
 cp bench/results/previous-*.json bench/results/initial-*.json "$dir/"
 cp bench/results/freestanding.json bench/results/history/freestanding-*.json "$dir/"
@@ -20,6 +20,7 @@ cp bench/results/streams.json bench/results/history/streams-*.json bench/results
 python3 bench/series.py --json > "$dir/series.json"
 cp bench/results/commands.json bench/results/conformance.json bench/results/compiler.json "$dir/"
 cp bench/language/{order,callers}.json "$dir/"
+cp bench/order-followup/integrated.json "$dir/"
 cp bench/language/results.json "$dir/language.json"
 cp bench/compile-apps/results.json "$dir/applications.json"
 cp bench/compile-apps/busy.json "$dir/applications-busy.json"

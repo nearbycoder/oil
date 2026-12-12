@@ -27,7 +27,7 @@ for (const m of metrics.keys()) {
     m === 3 ? 0 : 3 * tasks * environment.runs,
   );
 }
-import { compatibility, highlights, compiler, selfhost, compilerScaling, applicationBuilds } from "../site/charts.mjs";
+import { compatibility, highlights, compiler, selfhost, compilerScaling, integratedBuilds, applicationBuilds } from "../site/charts.mjs";
 const builds = read("bench/results/selfhost.json");
 const bars = selfhost(builds);
 assert.equal(bars.split('class="bar oil"').length - 1, 4);
@@ -96,6 +96,42 @@ for (const row of ordered.results) {
 }
 assert.throws(() => compilerScaling(ordered));
 assert.throws(() => compilerScaling(scaling, true));
+const integrated = read("bench/order-followup/integrated.json");
+const latest = integratedBuilds(integrated, ordered);
+for (const [plot, suffix] of [[latest.callees, ""], [latest.callers, "-forward"]]) {
+  const rows = plot.split('<div class="line">').slice(1);
+  assert.equal(rows.length, 8);
+  assert.doesNotMatch(plot, /NaN|undefined|Infinity|× build speed/);
+  assert.match(plot, /8,193 functions · x64/);
+  assert.match(plot, /33 files · ARM64/);
+  for (const [i, { id, target }] of ordered.results.entries()) {
+    const { before, after } = integrated.results[id + suffix + "/" + target];
+    const delta = 100 * (after.median_ms - before.median_ms) / before.median_ms;
+    assert.ok(rows[i].includes(delta.toFixed(2) + "% build time"));
+    assert.match(rows[i], /class="bar oil"><span>after<\/span>/);
+    assert.match(rows[i], /class="bar earlier"><span>before<\/span>/);
+  }
+}
+const job = "fanout-forward/linux-arm64";
+const slower = structuredClone(integrated);
+slower.results[job].after.samples_ns.fill(10_000_000);
+slower.results[job].after.median_ms = 10;
+slower.results[job].before.samples_ns.fill(8_000_000);
+slower.results[job].before.median_ms = 8;
+assert.match(integratedBuilds(slower, ordered).callers, /\+25\.00% build time/);
+for (const change of [
+  (s) => s.runs--,
+  (s) => s.sha256.after = s.sha256.before,
+  (s) => delete s.results[job],
+  (s) => s.results[job] = s.results["fanout/linux-arm64"],
+  (s) => s.results[job].output_sha256 = "different",
+  (s) => s.results[job].after.samples_ns.pop(),
+  (s) => s.results[job].before.median_ms++,
+]) {
+  const invalid = structuredClone(integrated);
+  change(invalid);
+  assert.throws(() => integratedBuilds(invalid, ordered), /integrated|compiler samples/);
+}
 ordered.compilers.before.sha256 = "wrong";
 assert.throws(() => compilerScaling(ordered, true));
 const timings = compiler(read("bench/results/compiler.json"));
@@ -262,13 +298,14 @@ for (const m of metrics.keys()) {
 }
 
 import { suites, requestedStudy } from "../site/studies.mjs";
-assert.equal(suites.length, 61);
+assert.equal(suites.length, 64);
 assert.equal(suites[0].id, "pure");
 for (const key of ["label", "id", "file"])
   assert.equal(new Set(suites.map((s) => s[key])).size, suites.length);
-assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 31);
+assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 34);
 assert.equal(suites[requestedStudy("?suite=pure-run-1")].file, "./freestanding-values-1.json");
 assert.equal(suites[requestedStudy("?suite=pure-generics-2")].file, "./freestanding-generics-2.json");
+assert.equal(suites[requestedStudy("?suite=pure-recovery-1")].file, "./freestanding-recovery-1.json");
 const latestPipes = read("bench/results/streams.json");
 const latestPure = read("bench/results/freestanding.json");
 const oilImages = new Map();

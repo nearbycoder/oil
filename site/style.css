@@ -1210,6 +1210,15 @@ textarea::selection {
 .build-study .runs button {
   white-space: normal;
 }
+#scaling .runs {
+  flex-wrap: wrap;
+}
+#scaling .runs button {
+  flex-grow: 1;
+}
+#scaling > div:not(.heading) > .runs {
+  margin-bottom: 16px;
+}
 .build-study .heading h3 {
   margin-bottom: 0;
 }

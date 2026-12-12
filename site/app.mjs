@@ -325,12 +325,16 @@ function switchRun(ids, select) {
 }
 const buildViews = ["build-revisions", "build-callers", "build-order"];
 const buildSamples = ["build-samples", "callers-samples", "order-samples"];
-const applications = ["projects", "busy", "early"];
-switchRun(applications, (selected) => {
-  applications.forEach((id, index) => {
-    $(id + "-view").hidden = index !== selected;
+function switchPanels(ids) {
+  switchRun(ids, (selected) => {
+    ids.forEach((id, index) => {
+      $(id + "-view").hidden = index !== selected;
+    });
   });
-});
+}
+switchPanels(["latest-builds", "earlier-builds"]);
+switchPanels(["latest-callees", "latest-callers"]);
+switchPanels(["projects", "busy", "early"]);
 switchRun(buildViews, (selected) => {
   buildViews.forEach((id, index) => {
     $(id + "-view").hidden = index !== selected;

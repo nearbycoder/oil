@@ -21,6 +21,7 @@ import {
   selfhost,
   applicationBuilds,
   compilerScaling,
+  integratedBuilds,
   series,
   metrics,
   compatibility,
@@ -47,6 +48,8 @@ const emulated = standaloneChecks(JSON.parse(read("standalone-arm64.json")), che
 assert.deepEqual(standalone, emulated, "Give divergent target results their own display");
 const timings = JSON.parse(read("compiler.json"));
 const scaling = JSON.parse(read("language.json"));
+const order = JSON.parse(read("order.json"));
+const latest = integratedBuilds(JSON.parse(read("integrated.json")), order);
 const race = raceHTML(
   JSON.parse(read("levenshtein.json")),
   JSON.parse(read("levenshtein-kernel.json")),
@@ -69,7 +72,9 @@ const slots = [
   ['id="chart" aria-live="polite">', first],
   ['id="latency">', compiler(timings)],
   ["<!-- caller builds -->", compilerScaling(JSON.parse(read("callers.json")))],
-  ["<!-- declaration order -->", compilerScaling(JSON.parse(read("order.json")), true)],
+  ["<!-- declaration order -->", compilerScaling(order, true)],
+  ["<!-- latest callees -->", latest.callees],
+  ["<!-- latest callers -->", latest.callers],
   ["<!-- compiler scaling -->", compilerScaling(scaling)],
   ["<!-- application builds -->", applicationBuilds(JSON.parse(read("applications.json")), scaling)],
   ["<!-- busy builds -->", applicationBuilds(JSON.parse(read("applications-busy.json")), scaling)],
@@ -126,6 +131,7 @@ for (const [from, to] of [
   ["index.html", "applications.json"],
   ["index.html", "applications-busy.json"],
   ["index.html", "language.json"],
+  ["index.html", "integrated.json"],
   ["index.html", "order.json"],
   ["index.html", "callers.json"],
   ["index.html", "series.json"],
