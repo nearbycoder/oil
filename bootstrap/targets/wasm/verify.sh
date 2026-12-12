@@ -22,6 +22,8 @@ done
 
 "$seed" build output.oil -o "$tmp/native-output"
 "$tmp/native-output" > "$tmp/stdout"
+"$seed" build ../../slices.oil -o "$tmp/native-slices"
+"$tmp/native-slices" > "$tmp/slices"
 
 # Run the very same example as a native Oil program as well as via Wasm.
 cat > "$tmp/driver.oil" <<'OIL'

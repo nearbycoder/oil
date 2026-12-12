@@ -54,8 +54,9 @@ or a parameterless `fn main() -> unit`. The latter becomes a callable
 called from later functions. [The example](example.oil) shows
 checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
 
-- Parameters, immutable `let` bindings and return values use `u64`, `bool`
-  `bytes` or `result`. Functions can also return `unit`. Separate unit
+- Parameters, immutable `let` bindings and return values use `u64`, `bool`,
+  `bytes` or `result`. Private functions can also use `slice`. Functions
+  can return `unit`. Separate unit
   statements with semicolons. A unit `if` can omit its `else`.
 - Expressions support decimal integers, booleans, parentheses, function calls,
   `if` with `else`, comparisons, `!`, short-circuit `&&` and `||`, bitwise
@@ -80,7 +81,7 @@ checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
 - `for i in range(limit) { ... }` evaluates its limit once. Its body must
   return unit. The index belongs to that body.
 - A `fold i in range(limit) with state = initial { ... }` carries a u64,
-  bool or result. The compiler requires a proved upper bound of 65,536 iterations
+  bool, result or slice. The compiler requires a proved upper bound of 65,536 iterations
   for each range. The index is bounded by the range. The changing accumulator
   has no implied numeric bounds from the initializer. A nested fold has
   its own limit and accumulator. There is no aggregate instruction budget.
@@ -258,6 +259,30 @@ and `packed_pair_mask(start, count, pair)` return a u64 with bit i set for
 a match at `start + i`. They accept at most 64 candidates. Adjacent matches
 can overlap. The same span, pattern and capability checks apply to these
 operations. A mask with a proved maximum width of eight fits in one byte.
+
+### Checked slices
+
+The [native packet example](../../slices.oil) runs unchanged in either
+mode. A `slice` is an opaque view into the packed workspace. A function
+can pass, return or fold a slice internally. Exported function signatures
+cannot carry slices. Creating views and inspecting their length or
+validity are pure and do not allocate memory.
+
+* `packed_slice(start, length)` addresses bytes in the workspace. The
+  compiler rejects ranges proved impossible. Other invalid ranges yield
+  an invalid view, including when the arguments would overflow if added.
+* `subslice(view, offset, length)` must fit the parent. An invalid parent
+  always produces an invalid child. Empty views at the end are valid.
+* `slice_valid(view)` distinguishes an invalid view from an empty one.
+  `slice_len(view)` returns zero for either.
+* `slice_get(view, index)` and `slice_put(view, index, byte)` require
+  `native` and return `ok(byte)` on success. A write is visible through
+  overlapping views. Both operations return `err(22)` for an invalid view
+  or `err(34)` for an out-of-range index or byte without accessing memory.
+
+These operations handle dynamic bounds through validity and result
+checks in both modes. Direct workspace access still requires proof in
+default mode.
 
 ## Drip game model
 
