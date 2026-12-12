@@ -93,6 +93,11 @@ launcher. The server still takes only `--check SOCKET`, and standalone
   a miss the checker validates the replacement. In `array_set([7], 1)`
   it highlights the closing parenthesis. Updates support one through
   seven elements because the result tag takes one of eight words.
+* A result can have an [optional success](../../tests/result-options/)
+  of type `option<u64>`, `option<bool>` or `option<bytes>` with a `u64`
+  error. In `let r:result<option<bool>,u64>=lookup();`, hover on
+  `lookup` to see its signature. A binding such as `let item=try r;`
+  extracts the whole option. Match `some` and `none` on `item`.
 * Recursive calls use the compiler's [detailed cycle diagnostic](../../tests/cycle-trace/).
   The `call.cycle` range covers the entire name at the closing reference.
   Clients that set `capabilities.textDocument.publishDiagnostics.relatedInformation`
@@ -314,3 +319,13 @@ matches a fresh seed check with the corresponding flags. The tests
 verify the first error byte, versioned UTF-16 ranges and recovery through
 the launcher. Three snapshots fail in both modes. Strict checking rejects
 eight more, including six overlapping writes.
+
+The [optional result replay](result_options.py) checks 41 snapshots in
+both ordinary and strict sessions against fresh seed diagnostics. After
+each edit it requests symbols, definitions and hovers in every open
+buffer, then compares the replies with standalone navigation. Two URIs
+share private helper names as their success types change. The tests
+distinguish a constant read from a type with the same spelling and check
+UTF-16 ranges through malformed annotations and repairs. Both modes
+reject 18 snapshots. Strict checking rejects four more when the option
+extracted by `try` selects a slice that overlaps a write.

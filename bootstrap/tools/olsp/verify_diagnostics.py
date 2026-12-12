@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 from verify import changed, closed, finish, init, mib, opened, parse, point, query, rpc, span, uri
+from result_options import option_result_edits
 
 folder, host, emulator, other = sys.argv[1:]
 targets = [(host, [])] + ([(other, [emulator])] if emulator else [])
@@ -566,10 +567,12 @@ def loan_edits(strict):
         yield path, version, text, result
 
 
-def published_edits(server, checker, compiler, edits, encodings=("utf-16",), *, flags=(), launcher=False):
+def published_edits(server, checker, compiler, edits, encodings=("utf-16",), *,
+                    flags=(), launcher=False, navigation=None):
     data = b""
     reports = []
     snapshots = []
+    query_count = 0
     with tempfile.TemporaryDirectory() as tmp:
         for path, version, changes, result in edits:
             # Repeat identical edits as raw UTF-8 and JSON surrogate escapes.
@@ -587,7 +590,14 @@ def published_edits(server, checker, compiler, edits, encodings=("utf-16",), *, 
                     result, byte = result
                     assert issue["byte"] == byte, (path, version, byte, issue)
                 assert issue["message"] == result, (path, version, issue)
-            snapshots.append((path, version, text, issues))
+            answers = []
+            if navigation:
+                for doc, method, position, expected in navigation[path, version]:
+                    request_id = f"nav{query_count}"
+                    data += query(request_id, method, position, doc)
+                    answers.append(dict(jsonrpc="2.0", id=request_id, result=expected))
+                    query_count += 1
+            snapshots.append((path, version, text, issues, answers))
 
     check_listener(checker, reports, flags=flags)
     if strict_borrows in flags:
@@ -607,13 +617,21 @@ def published_edits(server, checker, compiler, edits, encodings=("utf-16",), *, 
                                                input=start + data + finish, timeout=20)
             assert launched == wire, "launcher changed published diagnostics"
         wires.append(wire)
-        ready, *notes, stopped = parse(wire, diagnostics=True)
+        ready, *rows, stopped = parse(wire, diagnostics=True)
         assert ready["result"]["capabilities"]["positionEncoding"] == encoding
-        assert stopped["id"] == 99 and len(notes) == len(snapshots)
-        for note, (path, version, text, issues) in zip(notes, snapshots):
+        assert stopped["id"] == 99 and len(rows) == len(snapshots) + query_count
+        messages = iter(rows)
+        for path, version, text, issues, answers in snapshots:
+            note = next(messages)
             diagnostics = [expected_diagnostic(text, issue, encoding, path, True) for issue in issues]
             params = dict(uri=path, version=version, diagnostics=diagnostics)
             assert note["params"] == params, (encoding, note, params)
+            for expected in answers:
+                reply = next(messages)
+                assert reply == expected, (path, version, reply, expected)
+        if navigation:
+            standalone = subprocess.check_output(server, input=start + data + finish, timeout=20)
+            assert parse(standalone) == [ready] + [r for r in rows if "id" in r] + [stopped]
     return wires
 
 
@@ -747,6 +765,10 @@ for target, runner in targets:
                  published_edits(server, checker, compiler, loan_edits(strict=False), launcher=not runner),
                  published_edits(server, checker, compiler, loan_edits(strict=True),
                                  flags=(strict_borrows,), launcher=not runner))
+    for flags in [(), (strict_borrows,)]:
+        edits, navigation = option_result_edits(strict=bool(flags))
+        published += (published_edits(server, checker, compiler, marked_edits(edits),
+                                      flags=flags, launcher=not runner, navigation=navigation),)
     if edit_reference is None:
         edit_reference = published
     assert published == edit_reference, "edited diagnostics differ between targets"
