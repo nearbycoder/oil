@@ -139,14 +139,33 @@ fn regex_push(id: u64) -> unit needs { native } {
 }
 
 // Encodings above the Unicode scalar limit identify class predicates.
-fn regex_symbol(code: u64, c: u64) -> bool {
+fn regex_posix(code: u64, c: u64) -> bool needs { native } {
+    let upper = c >= 65 && c <= 90;
+    let lower = c >= 97 && c <= 122;
+    let digit = c >= 48 && c <= 57;
+    let alpha = upper || lower;
+    let graph = c >= 33 && c <= 126;
+    let kind = code & 255;
+    let inside = (kind == 1 && (alpha || digit)) || (kind == 2 && alpha) ||
+        (kind == 3 && c < 128) || (kind == 4 && (c == 9 || c == 32)) ||
+        (kind == 5 && (c < 32 || c == 127)) || (kind == 6 && digit) ||
+        (kind == 7 && graph) || (kind == 8 && (lower || (upper && cell(15) == 1))) ||
+        (kind == 9 && (graph || c == 32)) || (kind == 10 && graph && !alpha && !digit) ||
+        (kind == 11 && (c == 32 || (c >= 9 && c <= 13))) ||
+        (kind == 12 && (upper || (lower && cell(15) == 1))) ||
+        (kind == 13 && (alpha || digit || c == 95)) ||
+        (kind == 14 && (digit || (c >= 65 && c <= 70) || (c >= 97 && c <= 102)));
+    inside != (code >= 512)
+}
+
+fn regex_symbol(code: u64, c: u64) -> bool needs { native } {
     let kind = code | 32;
     let yes = if kind == 100 {
         c >= 48 && c <= 57
     } else {
         if kind == 115 { c == 32 || (c >= 9 && c <= 13) } else { regex_word(c) }
     };
-    yes != (code < 97)
+    if code >= 256 { regex_posix(code, c) } else { yes != (code < 97) }
 }
 
 fn regex_range_matches(lo: u64, hi: u64, c: u64) -> bool needs { native } {
@@ -353,6 +372,45 @@ fn regex_literal(c: u64) -> u64 needs { native } {
     regex_emit(1, c, 0, 0)
 }
 
+fn regex_at(offset: u64, word: bytes) -> bool needs { native } {
+    fold i in range(len(word)) with same = true {
+        same && regex_raw(wrap_add(offset, i)) == byte_or(word, i, 256)
+    }
+}
+
+fn regex_consume(word: bytes) -> bool needs { native } {
+    let found = regex_at(cell(105), word);
+    if found { regex_set(105, wrap_add(cell(105), len(word))) };
+    found
+}
+
+fn regex_posix_item() -> u64 needs { native } {
+    let inverted = regex_consume("^");
+    let pos = cell(105);
+    regex_set(109, 0);
+    if regex_at(pos, "alnum:]") { regex_set(109, 1) };
+    if regex_at(pos, "alpha:]") { regex_set(109, 2) };
+    if regex_at(pos, "ascii:]") { regex_set(109, 3) };
+    if regex_at(pos, "blank:]") { regex_set(109, 4) };
+    if regex_at(pos, "cntrl:]") { regex_set(109, 5) };
+    if regex_at(pos, "digit:]") { regex_set(109, 6) };
+    if regex_at(pos, "graph:]") { regex_set(109, 7) };
+    if regex_at(pos, "lower:]") { regex_set(109, 8) };
+    if regex_at(pos, "print:]") { regex_set(109, 9) };
+    if regex_at(pos, "punct:]") { regex_set(109, 10) };
+    if regex_at(pos, "space:]") { regex_set(109, 11) };
+    if regex_at(pos, "upper:]") { regex_set(109, 12) };
+    if regex_at(pos, "word:]") { regex_set(109, 13) };
+    if regex_at(pos, "xdigit:]") { regex_set(109, 14) };
+    if cell(109) == 0 { regex_set(101, 2) } else {
+        while regex_peek() != 93 && cell(101) == 0 {
+            let skipped = regex_take();
+        };
+        let close = regex_take();
+    };
+    wrap_add(if inverted { 1114624 } else { 1114368 }, cell(109))
+}
+
 fn regex_class_item() -> u64 needs { native } {
     let c = regex_take_scalar();
     if c == 92 {
@@ -362,8 +420,10 @@ fn regex_class_item() -> u64 needs { native } {
         if cell(88) != 0 && !raw && value >= 128 && value < 1114112 { regex_set(101, 2) };
         value
     } else {
-        if cell(88) != 0 && c >= 128 { regex_set(101, 2) };
-        c
+        if c == 91 && regex_consume(":") { regex_posix_item() } else {
+            if cell(88) != 0 && c >= 128 { regex_set(101, 2) };
+            c
+        }
     }
 }
 
@@ -391,18 +451,6 @@ fn regex_class() -> u64 needs { native } {
     let close = regex_take();
     let ranges = wrap_mul(first, 8192) | wrap_sub(cell(106), first);
     regex_emit(if negative { 8 } else { 7 }, ranges, 0, 0)
-}
-
-fn regex_at(offset: u64, word: bytes) -> bool needs { native } {
-    fold i in range(len(word)) with same = true {
-        same && regex_raw(wrap_add(offset, i)) == byte_or(word, i, 256)
-    }
-}
-
-fn regex_consume(word: bytes) -> bool needs { native } {
-    let found = regex_at(cell(105), word);
-    if found { regex_set(105, wrap_add(cell(105), len(word))) };
-    found
 }
 
 fn regex_boundary_code(c: u64) -> u64 needs { native } {
