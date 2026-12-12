@@ -47,7 +47,8 @@ Each option field counts as two words toward the eight-word record limit,
 the 16-word parameter budget and the 64 live slots. A record payload of an
 enum or result can use at most seven words. A record inside an enum inside
 a result can use six, as in [parcel.oil](pass/parcel.oil). A generic record
-can include a concrete option field alongside its type parameters.
+can include a concrete option field or an [`option<T>` field](../generic-options/)
+whose parameter resolves to a supported scalar.
 
 ## Representation and limits
 
@@ -59,7 +60,7 @@ indexed parameter table with typed results, nominal types and type variables.
 
 Options and results have distinct types. Use an explicit match to
 [convert between them](pass/mixed.oil). The `try` binding and deferred
-effect handlers still require results. Generic payload variables, slices,
+effect handlers still require results. Unconstrained generic function parameters, slices,
 records, enums, nested options or results, narrow or ranged payload
 annotations, and `unit` are unsupported. Options cannot be exported,
 used directly as enum payloads or passed as generic type arguments.

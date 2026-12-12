@@ -157,8 +157,10 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   `some(value)` or bare `none` and match both cases once. Give `none`
   an expected type, as in `let index: option<u64> = none;`. A
   [record field](tests/record-options/) supplies that type in a constructor
-  or an update. A generic record can mix `T` with `option<u64>` but
-  cannot declare `option<T>`.
+  or an update. In [generic records](tests/generic-options/) a field
+  can use `option<T>` when `T` resolves to one of these three types.
+  See the [four-station cache](examples/reading-cache/) for a container
+  that distinguishes a missing reading from zero, false and empty bytes.
 * [Generic functions](tests/generics/) and [generic records](tests/generic-records/)
   take up to four type parameters. Calls infer these from inputs, including
   record fields and the payloads of [`result<T, E>`](tests/parametric/).
@@ -179,9 +181,11 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   follows aliases and subslices and rejects writes or escapes through
   the loan. With `--strict-borrows`, [direct calls](tests/borrow-conflicts/)
   cannot pass a common tracked origin to two parameters if the function
-  borrows one and might write through the other at the same time. Raw writes
-  and independent overlapping descriptors remain possible. [oloan](tools/oloan/)
-  checks for potential writes through aliases.
+  borrows one and might write through the other at the same time.
+  [Known byte ranges](tests/strict-spans/) also prevent direct writes
+  through independent descriptors or raw addresses during a local loan.
+  Use [oloan](tools/oloan/) to check for writes through helpers. Unknown
+  ranges and arena resets still require review.
 * Declare up to 2,048 [unsigned constants](tests/const/) after imports
   and before functions. They use `u64` with optional bounds. Initializers
   and range endpoints accept checked arithmetic on literals and earlier constants.

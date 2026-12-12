@@ -15,9 +15,9 @@ fn reset(row: Row) -> Row {
 }
 ```
 
-The payload can be `u64`, `bool` or `bytes`. A generic record may declare a
-concrete option field alongside a type variable. The type variable cannot
-itself be the option payload.
+The payload can be `u64`, `bool` or `bytes`. On Linux a [generic record](../generic-options/)
+can use `option<T>` when the constructor or annotation resolves `T` to
+one of those types. A nested option or result cannot fill that slot.
 
 | Limit | What the suite checks |
 | --- | --- |

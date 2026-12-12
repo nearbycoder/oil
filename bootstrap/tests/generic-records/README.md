@@ -23,7 +23,7 @@ This prints `right` and `7`. [Updates](pass/updates.oil) keep the base's
 type arguments even if every field is replaced. A different declaration
 with the same fields is a distinct type. So are `Pair<bool>` and
 `Pair<u64>`. The compiler checks one shared function body and uses one
-register per field for each instance.
+register per scalar field and two per optional field.
 
 ## Limits of this experiment
 
@@ -36,9 +36,13 @@ register per field for each instance.
   unsupported. A generic field instantiated with `u64` has the full range.
 * Write all type arguments in annotations. Constructor calls infer them
   from positional or labeled fields and the optional final update base.
+* An [optional field](../generic-options/) can supply the only occurrence
+  of a parameter. For `record Box<T>(item:option<T>);`, use `Box(some(0))`
+  or `let b: Box<u64> = Box(none);`. The payload must resolve to `u64`,
+  `bool` or `bytes`. Other parameters can still represent slices.
 * Records cannot substitute for scalar type variables. Nested records,
   generic record payloads of results or enums, and record parameters or
-  returns on exports are unsupported. The limits of eight fields and
+  returns on exports are unsupported. The limits of eight record words and
   16 flattened argument slots still apply.
 
 ## Verification

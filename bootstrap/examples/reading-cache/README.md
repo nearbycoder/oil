@@ -6,8 +6,7 @@ row and reports the first bad index. A repeat index takes the second value.
 
 ## Run on Linux
 
-From the repository root in Bash, build the current compiler first. The
-checked-in seeds predate generic option fields.
+From the repository root in Bash, use the compiler for your Linux host.
 
 ```bash
 set -euo pipefail
@@ -19,11 +18,9 @@ tmp=$(mktemp -d)
 app=bootstrap/examples/reading-cache
 seed=bootstrap/seeds/oil-$target
 strict=(--must-use --strict-borrows)
-"$seed" check "${strict[@]}" bootstrap/oil.oil
-"$seed" build "${strict[@]}" bootstrap/oil.oil -o "$tmp/oil" --target "$target"
 inputs=("$app/slots.oil" bootstrap/lib/{ascii,parse_u64}.oil "$app/main.oil")
-"$tmp/oil" check "${strict[@]}" "${inputs[@]}"
-"$tmp/oil" build "${strict[@]}" "${inputs[@]}" -o "$tmp/reading-cache" --target "$target"
+"$seed" check "${strict[@]}" "${inputs[@]}"
+"$seed" build "${strict[@]}" "${inputs[@]}" -o "$tmp/reading-cache" --target "$target"
 "$tmp/reading-cache" count 0 0 3 42
 "$tmp/reading-cache" alarm 0 false 3 true
 "$tmp/reading-cache" note 0 "" 3 hot  3 - 4 cold  3 - 1 cold
