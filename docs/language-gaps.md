@@ -20,10 +20,10 @@ acceptance and rejection.
 | 1. Common language | [Records and multi-file tests](../bootstrap/tests/records/), [forward calls](../bootstrap/tests/forward/), ranges and loops on Linux and the reference compiler | Keep nominal types intact across modules with private names and aliases. |
 | 2. Types and failures | [Typed results](../bootstrap/tests/typed/), [inferred generic functions](../bootstrap/tests/generics/), exhaustive matches and [checked signed arithmetic](../bootstrap/lib/int/) | Pass a record as an enum payload and preserve its type through a generic function. |
 | 3. Memory | [Read-only slice borrows](../bootstrap/tests/borrows/) reject writes and escapes. [Generational ownership](../bootstrap/lib/owned/) checks shared and exclusive loans at runtime. | Reject writes through other aliases and access after an arena reset. |
-| 4. Effects | [Two services](../bootstrap/tests/services/) and a [reactor](../bootstrap/lib/reactor/) for up to 16 nonblocking clients on Linux | Use typed service errors and prove cleanup on cancellation. |
-| 5. Platforms | Linux x64, Linux ARM64 and [Apple silicon](../bootstrap/targets/macos/) self-host. [Wasm](../bootstrap/targets/wasm/) and [Windows](../bootstrap/targets/windows/) preserve full-width results. | Port nominal types, typed results and borrows to Windows and standalone Wasm. Rebuild the compiler on Windows. |
-| 6. Developer tools | [Locked project builds and tests](../bootstrap/tools/oproject/), [rename plans](../bootstrap/tools/oindex/), formatting, linting and API documentation for records, enums and typed results | Support incremental updates and editor queries with the same type checker. |
-| 7. Performance | [Declaration ordering and disk walks](../bench/sprint01/) and [native Apple silicon compilation](../bench/macos/) have paired measurements. | Reduce the remaining 2.2% to 6.0% caller-first overhead in these builds and repeat on other hardware. |
+| 4. Effects | The [binary key/value server](../bootstrap/examples/kv/) handles 16 concurrent local clients with deadlines, typed errors and cancellation on Linux. | Prove cleanup on cancellation and add typed errors to deferred services. |
+| 5. Platforms | Linux x64, Linux ARM64 and [Apple silicon](../bootstrap/targets/macos/) self-host. [Wasm](../bootstrap/targets/wasm/#immutable-records) supports scalar records. [Windows](../bootstrap/targets/windows/) supports 16 scalar result pairs. | Add records to Windows, typed results to Wasm and borrows to both. Rebuild the compiler on Windows. |
+| 6. Developer tools | [Locked projects and opt-in caching](../bootstrap/tools/oproject/), [scoped rename](../bootstrap/tools/oindex/), formatting, linting and API documentation for generic signatures | Recheck only affected declarations and support editor queries with the same type checker. |
+| 7. Performance | [Generated programs](../bench/language/) took 33.1% to 49.2% less time to build on Linux x64. [Disk walks](../bench/du-next/) improved on mixed directories. | Reduce the remaining 4.1% to 8.8% caller-first overhead and the small regressions on deep and five-file directory runs. |
 
 ## Two compilers, different contracts
 
@@ -116,7 +116,7 @@ release test. The examples name observable behavior, independent of syntax.
 | Area | Baseline | Next acceptance test |
 |---|---|---|
 | Targets | [Shared tests](../bootstrap/tests/portable/) compare Linux, Apple silicon, Windows x64 under Wine and two Wasm modes. [Crude](../bootstrap/targets/wasm/) uses the runtime mode for interactive scenes. | Check installation and networking on each OS. Support Windows self-builds and reproduce the Linux ARM64 compiler on native hardware. |
-| Project workflow | [oproject](../bootstrap/tools/oproject/) runs locked builds and pure tests on Linux and Apple silicon, with a Bash driver and Oil helpers. | Cache unchanged declarations, report invalidation across packages and support a single native entry point without a shell driver. |
+| Project workflow | [oproject](../bootstrap/tools/oproject/) runs locked builds and pure tests on Linux and Apple silicon, with a Bash driver and Oil helpers. Its optional whole-project cache always reruns tests. | Cache unchanged declarations, report invalidation across packages and support a single native entry point without a shell driver. |
 | Agent and editor support | JSON checks, [ofmt](../bootstrap/tools/ofmt/), [oindex](../bootstrap/tools/oindex/), [olint](../bootstrap/tools/olint/) and [odoc](../bootstrap/tools/odoc/) exist. The reference tool has incremental `serve`. | Give both agents and editors type queries, multiple precise diagnostics, suggested edits, effect explanations, rename, completion and go-to-definition through the same checker and a language server. Recheck only affected declarations after an edit. |
 | Testing and debugging | Reference tests, seed model replay, assertions and native comparison suites exist. | A single seed command should discover tests, reproduce a failure, print source locations and support coverage. Emit source maps, native debug symbols and useful stack traces. Test a release and a debug build from the same package. |
 | Optimization and scale | Fast direct emission, specialized vector routines and command benchmarks. The seed accepts 4 MiB of combined source, a 16 MiB image and 64 live slots per function. | Measure compile latency, memory, image size and steady-state throughput on large packages. Compare optimization passes against the checked baseline, including ARM64 hardware and Wasm. Verify that observable effects retain their order. |
@@ -125,7 +125,7 @@ release test. The examples name observable behavior, independent of syntax.
 ## Recommended sequence
 
 1. **Agree on one program.** Collect declarations before checking bodies.
-   Port nominal types to the standalone Wasm generator and support private module names. Keep
+   Port enums to the standalone Wasm generator and support private module names. Keep
    negative tests for cycles, field types, arithmetic and effects. Preserve
    byte-identical self-rebuilds on both Linux targets.
 2. **Make invalid application states hard to express.** Add generic containers,

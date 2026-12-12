@@ -154,11 +154,11 @@ The separate [hosted tools](tools/) use C
 engines and external libraries. See the [lab report](bench/README.md) for
 inputs, sample spread, output checks and hardware.
 
-The [compiler scaling study](bench/language/) measured 26.8% to 33.8%
-shorter median build times with dependencies first, and 33.6% to 43.7%
-shorter times with callers first. Each comparison used the same inputs
-for the previous and current x64 seeds, targeting Linux x64 and ARM64.
-The x64 seed grew from 163,532 to 176,800 bytes.
+The [compiler scaling study](bench/language/) measured 33.9% to 49.2%
+shorter median build times with dependencies first and 33.1% to 46.9%
+shorter times with callers first. Linux x64 builds of `56cc08d` and
+`42c141f` produced byte-identical executables for all 16 combinations
+of program, declaration order and target. The x64 compiler grew 1.1%.
 
 In an earlier [compiler study](bench/selfhost.md), the self-hosted compiler
 rebuilt itself in 10.91 ms on Linux x64, down from 16.57 ms. Both versions
@@ -173,8 +173,10 @@ measured programs from the reported Blood chart.
 Both the reference and self-hosted Linux compilers support sibling imports, forward calls and checked integer ranges. The Rust frontend checks integer ranges, branches, calls, effects and byte access. A Rust interpreter runs pure functions. Clang compiles generated GNU C for native or freestanding Wasm. The native runtime handles I/O and traversal. The [safety boundary](docs/language.md#safety-boundary) includes that runtime and the toolchain. Bad input, I/O failures, resource exhaustion and logic mistakes remain possible.
 
 Oil supports numeric results, scoped file reads and a native loopback HTTP listener. Both compilers support [records](bootstrap/examples/records/) and [enums with exhaustive matches](examples/variants.oil).
-The Linux seeds also support full-width results, [owned vectors](bootstrap/lib/owned/),
-[checked signed arithmetic](bootstrap/lib/int/) and a [cooperative stream reactor](bootstrap/lib/reactor/).
+The Linux and Apple silicon seeds support [inferred generic functions](bootstrap/tests/generics/),
+[typed results](bootstrap/tests/typed/) and [read-only slice borrows](bootstrap/tests/borrows/).
+Try the [binary key map](bootstrap/lib/keymap/), [checked signed arithmetic](bootstrap/lib/int/)
+or the [16-client Linux service](bootstrap/examples/kv/).
 Ownership checks run at runtime. Signed integers are still library operations. Rendering, browser APIs and Wasm networking belong to the host.
 
 ## Development

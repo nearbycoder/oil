@@ -19,7 +19,7 @@ else:
     from workloads import generate
 
 ROOT = Path(__file__).resolve().parents[2]
-BASELINE = "b9a0b81f89b5df0abdaed2c3818116baa0cf36b2"
+BASELINE = "56cc08da4080c8060c1c74a2e1f88eb534828881"
 MACHINES = {"linux-x64": 62, "linux-arm64": 183}
 HOST = {"x86_64": "linux-x64", "aarch64": "linux-arm64"}.get(platform.machine())
 SIDES = ("before", "after")

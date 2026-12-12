@@ -7,84 +7,76 @@ foreign executables, outside the compile timer.
 
 ## Recorded builds
 
-[Oil at 7d582fc](https://github.com/nearbycoder/oil/tree/7d582fcc47c9f3654b26102ba0b86a703953107e) and
-[the preceding seed](https://github.com/nearbycoder/oil/tree/b9a0b81f89b5df0abdaed2c3818116baa0cf36b2)
-each compiled four programs for two output targets. The Linux x64 host
-used logical CPU 19 of an AMD Ryzen AI Max+ 395. Every cell is a median
-of 31 builds after two warmups. We checked the executable and stdout
-outside each timed build. The x64 seed grew from 163,532 to 176,800 bytes.
+We compared [Oil at 56cc08d](https://github.com/nearbycoder/oil/tree/56cc08da4080c8060c1c74a2e1f88eb534828881)
+with [Oil at 42c141f](https://github.com/nearbycoder/oil/tree/42c141fb802ee49a345eb1772865084b8089b890)
+on logical CPU 8 of an AMD Ryzen AI Max+ 395 running Linux x64. Each time
+is the median of 31 builds after two warmups. Percentages use the unrounded
+medians. The Linux x64 compiler seed grew from 184,868 to 186,884 bytes
+(+1.1%). Both compilers produced byte-identical executables for all 16
+matched combinations of program, declaration order and target.
 
 ### Callees first
 
-[Raw samples](results.json) show a 26.8% to 33.8% reduction in median
-time. The compiler handles these programs directly. It stops scanning
-a signature at its closing parenthesis, reads packed token positions
-once per comparison and handles common expression states first.
+The [raw samples](results.json) show a 33.9% to 49.2% reduction in median
+build time. The largest drop was for the 8,193-function program targeting
+ARM64. The new compiler limits lexer lookahead to punctuation and emits
+common instructions directly, including function entry and exit code.
+The comparison covers all changes between the revisions, including support
+for inferred generic functions.
 
 | Program | Target | Before (ms) | After (ms) | Time saved |
 |---|---|---:|---:|---:|
-| `many_functions` | linux-x64 | 21.283 | 14.796 | 30.5% |
-| `many_functions` | linux-arm64 | 23.179 | 16.977 | 26.8% |
-| `fanout` | linux-x64 | 18.018 | 11.993 | 33.4% |
-| `fanout` | linux-arm64 | 18.634 | 12.747 | 31.6% |
-| `deep_chain` | linux-x64 | 15.497 | 10.258 | 33.8% |
-| `deep_chain` | linux-arm64 | 16.191 | 10.945 | 32.4% |
-| `repeated_files` | linux-x64 | 15.246 | 10.281 | 32.6% |
-| `repeated_files` | linux-arm64 | 15.771 | 10.745 | 31.9% |
+| `many_functions` | linux-x64 | 14.008 | 8.088 | 42.3% |
+| `many_functions` | linux-arm64 | 15.683 | 7.974 | 49.2% |
+| `fanout` | linux-x64 | 11.874 | 7.552 | 36.4% |
+| `fanout` | linux-arm64 | 12.472 | 7.419 | 40.5% |
+| `deep_chain` | linux-x64 | 10.081 | 6.538 | 35.1% |
+| `deep_chain` | linux-arm64 | 10.582 | 6.443 | 39.1% |
+| `repeated_files` | linux-x64 | 10.027 | 6.625 | 33.9% |
+| `repeated_files` | linux-arm64 | 10.404 | 6.456 | 37.9% |
 
 ### Callers first
 
 The [second comparison](callers.json) reverses declaration and file
 order for both revisions. Each program starts with `main`. The compiler
 indexes dependencies on demand, then visits them before emitting calls.
-Changes to name lookup and graph traversal also apply on this path.
-Median build times fell by 33.6% to 43.7%. The two compiler versions
-produced byte-identical programs for every matched source order and target.
+Median build times fell by 33.1% to 46.9%.
 The [forward call suite](../../bootstrap/tests/forward/) exercises cycles,
 long dependency chains and shared callees.
 
 | Program | Target | Before (ms) | After (ms) | Time saved |
 |---|---|---:|---:|---:|
-| `many_functions` | linux-x64 | 25.559 | 16.053 | 37.2% |
-| `many_functions` | linux-arm64 | 27.455 | 18.226 | 33.6% |
-| `fanout` | linux-x64 | 22.088 | 12.548 | 43.2% |
-| `fanout` | linux-arm64 | 22.655 | 13.317 | 41.2% |
-| `deep_chain` | linux-x64 | 19.191 | 10.802 | 43.7% |
-| `deep_chain` | linux-arm64 | 19.623 | 11.427 | 41.8% |
-| `repeated_files` | linux-x64 | 18.416 | 10.742 | 41.7% |
-| `repeated_files` | linux-arm64 | 18.897 | 11.171 | 40.9% |
+| `many_functions` | linux-x64 | 14.430 | 8.652 | 40.0% |
+| `many_functions` | linux-arm64 | 16.113 | 8.557 | 46.9% |
+| `fanout` | linux-x64 | 12.103 | 7.926 | 34.5% |
+| `fanout` | linux-arm64 | 12.707 | 7.796 | 38.7% |
+| `deep_chain` | linux-x64 | 10.271 | 6.857 | 33.2% |
+| `deep_chain` | linux-arm64 | 10.819 | 6.778 | 37.4% |
+| `repeated_files` | linux-x64 | 10.146 | 6.793 | 33.1% |
+| `repeated_files` | linux-arm64 | 10.517 | 6.638 | 36.9% |
 
 ## Declaration order
 
-The [order study](order.json) compares the two input layouts using
-only the new compiler. It measures the cost of putting callers first.
-The percentage includes indexing, lookup, layout and measurement noise.
+The [order study](order.json) uses only the compiler at `42c141f`.
+Putting callers first increased median build time by 4.1% to 8.8%.
+These samples come from a separate run that pairs the two layouts in
+each round. The difference includes indexing, lookup, code layout and
+measurement noise.
 
 | Program | Target | Callees first (ms) | Callers first (ms) | Change in time |
 |---|---|---:|---:|---:|
-| `many_functions` | linux-x64 | 14.415 | 15.735 | +9.2% |
-| `many_functions` | linux-arm64 | 16.309 | 17.691 | +8.5% |
-| `fanout` | linux-x64 | 11.666 | 12.362 | +6.0% |
-| `fanout` | linux-arm64 | 12.373 | 13.084 | +5.7% |
-| `deep_chain` | linux-x64 | 9.985 | 10.599 | +6.1% |
-| `deep_chain` | linux-arm64 | 10.604 | 11.241 | +6.0% |
-| `repeated_files` | linux-x64 | 9.975 | 10.469 | +4.9% |
-| `repeated_files` | linux-arm64 | 10.431 | 10.904 | +4.5% |
+| `many_functions` | linux-x64 | 7.966 | 8.648 | +8.6% |
+| `many_functions` | linux-arm64 | 7.853 | 8.545 | +8.8% |
+| `fanout` | linux-x64 | 7.497 | 7.940 | +5.9% |
+| `fanout` | linux-arm64 | 7.363 | 7.803 | +6.0% |
+| `deep_chain` | linux-x64 | 6.444 | 6.841 | +6.2% |
+| `deep_chain` | linux-arm64 | 6.388 | 6.788 | +6.3% |
+| `repeated_files` | linux-x64 | 6.512 | 6.777 | +4.1% |
+| `repeated_files` | linux-arm64 | 6.340 | 6.630 | +4.6% |
 
-Before this change the measured overhead was 19.5% to 24.7%. It is now
-4.5% to 9.2% on these inputs. See the previous [revision comparison](previous.json)
-and [order study](previous-order.json). To replay either earlier report,
-use [the earlier runner and seeds](https://github.com/nearbycoder/oil/tree/b9a0b81f89b5df0abdaed2c3818116baa0cf36b2).
-The studies use different samples. The direct comparison of two revisions
-with the same input order above controls for that difference.
-
-Use these commands for a new run. The comparison requires only the
-current seed and the matching emulator. No earlier compiler is used.
-
-```sh
-python3 bench/language/run.py --compare-order --core 19 > order-local.json
-python3 bench/language/run.py --compare-order --check order-local.json
-```
+Reordering declarations preserved executable sizes and stdout in all
+eight cases. It changed the executable bytes for `many_functions` and
+`repeated_files` on both targets.
 
 The `oil.order.v1` report uses `before` for callees first and `after`
 for callers first. `forward_args` and `forward_input_sha256` identify
@@ -96,24 +88,33 @@ with callers first. The table shows the percentage change in time.
 
 Use a Linux x64 or ARM64 host, Python 3.11 or later, an executable temporary
 directory and a local Git checkout containing
-[`b9a0b81f`](https://github.com/nearbycoder/oil/commit/b9a0b81f89b5df0abdaed2c3818116baa0cf36b2).
+[`56cc08d`](https://github.com/nearbycoder/oil/commit/56cc08da4080c8060c1c74a2e1f88eb534828881).
 The runner reads the earlier seed from that commit and the later seed from
 `bootstrap/seeds/` in this checkout. It checks each against its own
-`bootstrap/SHA256SUMS` before running either. Review
+`bootstrap/SHA256SUMS` before running either. The order study uses only
+the checkout seed. To replay the three recorded reports, use this runner
+on Linux x64 with the checkout seed from `42c141f`. Review
 [seed provenance](../../bootstrap/README.md#verification-and-provenance)
 before executing binaries.
 
 Put `qemu-aarch64` on PATH on x64, or `qemu-x86_64` on ARM64. Alternatively
 set `QEMU_AARCH64` or `QEMU_X86_64` to the emulator path. From the project
-root, run the following commands. Choose an allowed logical CPU with
-`--core` or omit it to use the first allowed CPU.
+root, run the tests and replay the published reports.
 
 ```sh
 python3 -m unittest bench.language.test_run
-python3 bench/language/run.py --core 19 > language-local.json
-python3 bench/language/run.py --check language-local.json
-python3 bench/language/run.py --callers-first --core 19 > callers-local.json
-python3 bench/language/run.py --callers-first --check callers-local.json
+python3 -m bench.language.run --check bench/language/results.json
+python3 -m bench.language.run --callers-first --check bench/language/callers.json
+python3 -m bench.language.run --compare-order --check bench/language/order.json
+```
+
+For fresh measurements, choose an allowed logical CPU with `--core`
+or omit it to use the first allowed CPU.
+
+```sh
+python3 -m bench.language.run --core 8 > language-local.json
+python3 -m bench.language.run --callers-first --core 8 > callers-local.json
+python3 -m bench.language.run --compare-order --core 8 > order-local.json
 ```
 
 For a smoke test use `--warmups 0 --runs 1`. The unit tests can run without
@@ -126,9 +127,19 @@ The report records the SHA-256 digest and size of each compiler. Supply the
 same overrides during replay.
 
 ```sh
-python3 bench/language/run.py --before ./old-oil --after ./new-oil > custom.json
-python3 bench/language/run.py --before ./old-oil --after ./new-oil --check custom.json
+python3 -m bench.language.run --before ./old-oil --after ./new-oil > custom.json
+python3 -m bench.language.run --before ./old-oil --after ./new-oil --check custom.json
 ```
+
+### Earlier reports
+
+Use the runner and seeds at the linked revision to replay each set of
+archived reports. Each study has its own samples and compiler digests.
+
+| Revision | Callees first | Callers first | Declaration order |
+|---|---|---|---|
+| [`7d582fc`](https://github.com/nearbycoder/oil/tree/7d582fcc47c9f3654b26102ba0b86a703953107e) | [results](7d582fc-results.json) | [callers](7d582fc-callers.json) | [order](7d582fc-order.json) |
+| [`b9a0b81`](https://github.com/nearbycoder/oil/tree/b9a0b81f89b5df0abdaed2c3818116baa0cf36b2) | [results](previous.json) | — | [order](previous-order.json) |
 
 ## Programs
 
