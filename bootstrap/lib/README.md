@@ -1,28 +1,63 @@
 # Freestanding Oil libraries
 
-Build with a [Linux seed](../README.md). Each guide lists the source files
-to include, the effects required by its operations and how to
-run the tests. Libraries that use the workspace document the ranges a
-caller must reserve.
+Use the [Linux seed](../README.md) for your host CPU. Pass the sources
+listed in each guide and your caller as separate files in the same order
+to `check` and `build`. A leading [`use name;`](../tests/imports/) loads a
+sibling `name.oil`. Ordinary declarations share a namespace. A `private fn`
+is local to its file. For other targets, check the
+[platform matrix](../../docs/platform-bootstrap.md) before using OS effects.
 
 | Task | Libraries |
 |---|---|
-| Decode and classify text | [UTF-8](utf8/), [Unicode properties](utf8/unicode/) |
+| Decode and classify text | [ASCII](#ascii), [UTF-8](utf8/), [Unicode properties](utf8/unicode/) |
 | Read and write data | [Byte codecs](codec/), [CSV](csv/), [DEFLATE](inflate/), [JSON](json/), [Buffered streams](streams/) |
+| Process binary packets | [Length-prefixed frames](frames/), [Signed fields](wire/), [Immutable binary snapshots](snapshot/) |
+| Search and transform values | [Option helpers, slice searches and folds](iter/) |
 | Build commands and manage failures | [CLI options](cli/), [Deferred effects and retries](effect/) |
 | Track state | [Owned storage and loans](owned/), [Arenas](arena/), [Scoped byte regions](regions/), [Collections and vectors](collections/), [Bit sets](bitset/), [Binary key map](keymap/) |
-| Coordinate workers | [Stream reactor](reactor/), [Cooperative tasks](tasks/), [Deadline scheduling](schedule/), [Binary channels](channel/), [UTF-8 workers](../examples/workers/), [Concurrent key/value service](../examples/kv/) |
-| Work with numbers and dates | [Checked arithmetic](checked/), [Native signed integers](../tests/signed-native/), [Signed integer helpers](int/), [Signed decimals](decimal-signed/), [Software binary32](float32/), [Signed statistics](statistics/), [Fixed point](fixed/), [Time](time/) |
+| Coordinate workers | [Stream reactor](reactor/), [Cooperative tasks](tasks/), [Binary channels](channel/), [One local request and reply](session/), [UTF-8 workers](../examples/workers/), [Concurrent key/value service](../examples/kv/) |
+| Track time and schedule work | [Dates and times](time/), [Monotonic deadlines](deadline/), [Task scheduling](schedule/) |
+| Work with integers | [Unsigned parsing](#parsing), [Checked arithmetic](checked/), [Native signed integers](../tests/signed-native/), [Signed arithmetic on bit patterns](int/), [Signed statistics](statistics/) |
+| Work with fractions | [Exact decimals and rounding](decimal/), [Fixed point](fixed/), [Conversions to and from `i64`](decimal-signed/), [Software binary32](float32/) |
 | Handle requests and filenames | [HTTP](http/), [WebSocket frames](websocket/) and [message reassembly](websocket/session.md), [Paths](path/), [Application files](files/) |
 | Draw and exchange pixels | [Checked two-dimensional views](grid/), [Raster operations](raster/), [Images](image/) |
 | Simulate movement and input | [Game simulation and navigation](game/) |
 
+## Read signed fields in binary frames
+
+The [framed sensor](../examples/framed-sensor/) builds with
+[`wire/wire.oil`](wire/wire.oil), [`frames/frames.oil`](frames/frames.oil)
+and [`main.oil`](../examples/framed-sensor/main.oil), in that order.
+`main.oil` loads its sibling `sensor.oil`. Both libraries work independently
+on [checked slices](../README.md#checked-slices). Reads and writes need
+`native`. The caller handles I/O.
+
+1. Pass only initialized bytes to `frame_read(data, at, limit)`. The four-byte
+   big-endian length counts payload bytes. On `err(problem)`, match
+   `problem` and retain partial input for `FrameError.Incomplete(n)`.
+   On `ok(span)`, bind `payload` to `subslice(data, span.payload, span.size)`.
+   The next frame starts at `span.next`.
+2. Read [`i8`, `i16` or `i32` fields](../tests/signed-narrow/) at byte offsets
+   relative to the payload.
+   For example, `wire_read_i16_le(payload, 5)` returns `result<WireI16, u64>`.
+   On `ok(field)`, `field.value` is an `i16`. Construct the same record with
+   a [field label](../tests/labeled/), as in `WireI16(value: -2)`.
+3. Write signed fields with the required byte order. The sensor uses
+   `wire_write_i32_be` for its reply. Use `frame_write` for disjoint slices
+   and `frame_write_within` for overlapping data. Independent slices can
+   alias even with [strict borrow checks](../tests/exclusive/).
+
+For fields addressed by absolute packed byte offsets, include
+[`codec/common.oil`](codec/common.oil) and [`codec/wire.oil`](codec/wire.oil).
+These [codecs](codec/#fixed-width-wire-fields) handle one to eight bytes
+as integer bit patterns. Packed bytes and cells share storage. Cell `i`
+covers bytes `8 * i` through `8 * i + 7`. Reserve scratch space accordingly.
+
 ## Byte and number helpers
 
-The following functions need no capabilities or workspace cells. Pass the
-library sources and the calling program to the [self-hosted compiler](../README.md).
+The following functions need no capabilities or workspace cells.
 [ascii.oil](ascii.oil) and [hex.oil](hex.oil) each work alone.
-[parse.oil](parse.oil) needs `ascii.oil`. All files share one namespace.
+Include `ascii.oil` before [parse.oil](parse.oil) or [parse_u64.oil](parse_u64.oil).
 
 ## Convert decimal to hexadecimal
 
@@ -30,10 +65,12 @@ Run this example from the repository root on Linux x64 or ARM64. Only
 the caller needs permission to read arguments and write output.
 
 ```sh
-cd bootstrap
-case "$(uname -m)" in
-    x86_64) target=linux-x64 ;;
-    aarch64) target=linux-arm64 ;;
+(
+set -eu
+case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64) oil=bootstrap/seeds/oil-linux-x64 ;;
+    Linux-aarch64) oil=bootstrap/seeds/oil-linux-arm64 ;;
+    *) exit 1 ;;
 esac
 d=$(mktemp -d)
 cat >"$d/convert.oil" <<'OIL'
@@ -49,36 +86,40 @@ fn main() -> unit needs { args, native, stdout } {
     }
 }
 OIL
-"./seeds/oil-$target" build lib/ascii.oil lib/parse.oil lib/hex.oil \
-    "$d/convert.oil" -o "$d/convert" --target "$target"
+set -- bootstrap/lib/ascii.oil bootstrap/lib/parse.oil bootstrap/lib/hex.oil \
+    "$d/convert.oil"
+"$oil" check --json --all --must-use --strict-borrows "$@"
+"$oil" build --must-use --strict-borrows "$@" -o "$d/convert"
 "$d/convert" 3735928559
+)
 ```
 
-The program prints `deadbeef`. Use a fresh output path on each build.
+Expect a successful JSON report and then `deadbeef`. Use a fresh output
+path on each build.
 
 ## Parsing
 
 `parse_decimal(input: bytes) -> result` accepts one or more ASCII decimal
 digits. `parse_hex(input: bytes) -> result` also accepts `a` through `f` and
-`A` through `F`. Leading zeros are allowed in either base. Both functions
+`A` through `F`. Leading zeros are allowed in either base. All four parsers
 consume the whole input and report the first error from left to right.
-These portable functions keep the maximum of 9223372036854775807
-(`7fffffffffffffff`) so their results fit the Wasm single-word ABI.
 
-For the full unsigned range on Linux, include [parse_u64.oil](parse_u64.oil)
-alongside `ascii.oil` and use `parse_decimal_u64` or `parse_hex_u64`.
-These functions use a separate tag and return the following values.
+| Include after `ascii.oil` | Decimal | Hex | Maximum value |
+| --- | --- | --- | --- |
+| `parse.oil` | `parse_decimal` | `parse_hex` | 9223372036854775807 (`7fffffffffffffff`) |
+| `parse_u64.oil` | `parse_decimal_u64` | `parse_hex_u64` | 18446744073709551615 (`ffffffffffffffff`) |
 
 | Result | Meaning |
 | --- | --- |
-| `ok(n)` | Unsigned value from 0 through 18446744073709551615 (`ffffffffffffffff` in hex) |
+| `ok(n)` | Unsigned value from 0 through the selected maximum |
 | `err(1)` | Empty input |
 | `err(2)` | Invalid digit, including signs, whitespace, separators and the `x` in `0x` |
-| `err(3)` | Value exceeds the largest `u64` |
+| `err(3)` | Value exceeds the selected maximum |
 
-The parser checks each digit against the remaining range before multiplying
-and adding. A result-valued fold preserves the first error, even if a later
-digit would have caused a different error.
+Use [`--wide-results`](../targets/wasm/README.md#result-abi) when exporting
+full-width results to a Wasm host. A payload above the 63-bit limit traps
+at the default packed export boundary. The flag leaves the 63-bit limit
+in `parse.oil` unchanged.
 
 ## Hex formatting
 
@@ -107,15 +148,17 @@ above 127, including the EOF sentinel 256.
   `ascii_equal_ignore_case(a, b)` compares two whole `bytes` strings of equal
   length. Both fold ASCII letters only. High bytes must match exactly.
 
-Bootstrap strings cannot contain NUL. Its `byte_or` primitive scans from the
-start for each index, so parsing long runs of leading zeros or comparing
-long strings with case differences can take quadratic time.
+Native Oil strings cannot contain NUL. The native `byte_or` primitive scans
+from the start for each index, so parsing long runs of leading zeros or
+comparing long strings with case differences can take quadratic time.
 
 ## Verification
 
-From the repository root, run `bootstrap/tests/lib/verify.sh`. The script
-checks the seed hashes, rebuilds the compiler for the host, checks the
-[tests](../tests/lib/test.oil) with the library, builds both Linux targets
-and runs the host executable. To also run the other target, set
+For the ASCII, parsing and hex helpers, run `bootstrap/tests/lib/verify.sh`
+from the repository root. It checks the seed hashes, rebuilds the
+compiler for the host, checks the [tests](../tests/lib/test.oil) with
+the library, builds both Linux targets and runs the host executable.
+To also run the other target, set
 `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to the absolute path of the
-corresponding user-mode emulator.
+corresponding user-mode emulator. Each library directory has its own
+verification instructions.
