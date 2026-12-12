@@ -1,0 +1,71 @@
+// Stage the write first. Even a bad seat number goes through array_set.
+// The old row still tells us whether another party owns the seat.
+fn hold(row: [u64; SEATS], party: u64, seat: u64) -> result<[u64; SEATS], u64> {
+    let proposed = try array_set(row, seat, party);
+    let owner = try array_get(row, seat);
+    if owner == 0 || owner == party { ok(proposed) } else { err(seat) }
+}
+
+fn reserve(row: [u64; SEATS], party: u64, first: u64, second: u64)
+        -> result<[u64; SEATS], u64> {
+    let pending = try hold(row, party, first);
+    hold(pending, party, second)
+}
+
+fn show(row: [u64; SEATS]) -> unit needs { stdout, native } {
+    write(" |");
+    for seat in range(SEATS) {
+        match array_get(row, seat) {
+            ok(owner) {
+                if owner == 0 { write(" .") } else { write(" "); write(owner) }
+            }
+            err(index) { let stopped = fault("missing seat in row", index); }
+        }
+    };
+    print("")
+}
+
+fn request(row: [u64; SEATS], party: u64, first: u64, second: u64)
+        -> [u64; SEATS] needs { stdout, native } {
+    write("party "); write(party);
+    let next = match reserve(row, party, first, second) {
+        ok(booked) {
+            write(" holds "); write(first); write(" "); write(second);
+            booked
+        }
+        err(seat) {
+            // Look up the first failure in the last committed row.
+            match array_get(row, seat) {
+                ok(owner) {
+                    write(" blocked at "); write(seat); write(" by "); write(owner)
+                }
+                err(index) { write(" invalid seat "); write(index) }
+            };
+            row
+        }
+    };
+    show(next);
+    next
+}
+
+fn usage() -> unit needs { stderr, native } {
+    let _discard_usage = write_error("usage: seat-map PARTY FIRST SECOND [PARTY FIRST SECOND ...]\n");
+    process_exit(2)
+}
+
+fn number(at: u64) -> u64 needs { args, stderr, native } {
+    match parse_decimal_u64(arg(at)) {
+        ok(n) { n }
+        err(code) { usage(); 0 }
+    }
+}
+
+fn main() -> unit needs { args, stdout, stderr, native } {
+    if argc() == 0 || argc() % 3 != 0 { usage() };
+    let final = fold i in range(argc() / 3) with row = empty_row() {
+        let at = wrap_mul(i, 3);
+        let party = number(at);
+        if party == 0 { usage() };
+        request(row, party, number(wrap_add(at, 1)), number(wrap_add(at, 2)))
+    };
+}

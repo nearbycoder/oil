@@ -1,0 +1,5 @@
+const SEATS: u64 = 7;
+
+fn empty_row() -> [u64; SEATS] {
+    [0, 0, 0, 0, 0, 0, 0]
+}
