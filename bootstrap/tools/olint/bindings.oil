@@ -90,11 +90,60 @@ fn schedule_let(i: u64, end: u64) -> unit needs { native } {
     }
 }
 
+// Ranges, fold inputs and match scrutinees are evaluated in the outer
+// scope. Attach up to two new names to the actual opening brace. Neither
+// name is visible until that brace is entered.
+fn enter_names(open: u64, a: u64, b: u64) -> unit needs { native } {
+    set(link(a), 524288);
+    if b != 0 { set(link(b), 524288) };
+    set(link(open), mate(open) | wrap_mul(a, 1048576) | wrap_mul(b, 1099511627776))
+}
+
+fn loop_header(i: u64, end: u64) -> unit needs { native } {
+    let args_start = wrap_add(i, 4);
+    if args_start < end && first(args_start) == 40 && is_name(before(args_start), "range") &&
+        is_name(wrap_add(i, 2), "in") && alpha(first(after(i))) {
+        let next = after(mate(args_start));
+        if first(next) == 123 && is_name(i, "for") { enter_names(next, after(i), 0) };
+        if wrap_add(next, 3) < end && is_name(i, "fold") && is_name(next, "with") &&
+            alpha(first(after(next))) && is_name(wrap_add(next, 2), "=") {
+            // A bare nested control expression can own the next brace.
+            // Decline this header rather than bind names in its initializer.
+            set(68, wrap_add(next, 3));
+            while cell(68) < end && first(cell(68)) != 123 {
+                let j = cell(68);
+                if is_name(j, "if") || is_name(j, "match") || is_name(j, "fold") ||
+                    first(j) == 125 || first(j) == 59 {
+                    set(68, end)
+                } else {
+                    set(68, if first(j) == 40 { after(mate(j)) } else { after(j) })
+                }
+            };
+            if cell(68) < end { enter_names(cell(68), after(i), after(next)) }
+        }
+    }
+}
+
+fn arm_header(i: u64, end: u64) -> unit needs { native } {
+    let open = wrap_add(i, 4);
+    if open < end && first(open) == 123 && first(after(i)) == 40 && first(before(open)) == 41 &&
+        alpha(first(wrap_add(i, 2))) {
+        let boundary = first(before(i));
+        if (boundary == 123 && is_name(i, "ok")) || (boundary == 125 && is_name(i, "err")) {
+            enter_names(open, wrap_add(i, 2), 0)
+        }
+    }
+}
+
 fn local_token(i: u64, end: u64) -> unit needs { native } {
     let c = first(i);
     if c == 123 {
         put(4050000, cell(62), cell(61));
-        inc(62)
+        inc(62);
+        let a = (cell(link(i)) / 1048576) & 1048575;
+        let b = cell(link(i)) / 1099511627776;
+        if a != 0 { bind(a, 0) };
+        if b != 0 { bind(b, 0) }
     };
     if c == 125 {
         set(62, before(cell(62)));
@@ -105,11 +154,13 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         bind(key, cell(link(key)))
     };
     if alpha(c) {
+        if c == 102 && (is_name(i, "for") || is_name(i, "fold")) { loop_header(i, end) };
+        if c == 111 || c == 101 { arm_header(i, end) };
         let prev = before(i);
         if is_name(i, "let") && (first(prev) == 123 || first(prev) == 59) {
             schedule_let(i, end)
         } else {
-            if role(i) == 0 && !is_name(prev, "let") && first(prev) != 58 {
+            if cell(link(i)) == 0 && !is_name(prev, "let") && first(prev) != 58 {
                 let p = lookup(i);
                 if p != 0 { put(p, 2, 1) }
             }

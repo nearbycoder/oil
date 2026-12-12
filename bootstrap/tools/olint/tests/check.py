@@ -154,6 +154,18 @@ def outcomes():
     check(b"fn read()->u64{3}fn main()->unit{let r=read();}", [])
 
 
+def headers():
+    check(b"fn f(x:u64)->unit{for x in range(1){}}", [("shadowed-binding", b"x")])
+    check(b"fn f()->unit{for x in range(1){let x=0;}}", [("shadowed-binding", b"x")])
+    check(b"fn f()->u64{fold i in range(2)with s=0{let i=s;s}}", [("shadowed-binding", b"i")])
+    check(b"fn f(x:u64)->u64{fold i in range(2)with x=wrap_add(x,1){x}}", [("shadowed-binding", b"x")])
+    check(b"fn f()->unit{for i in range(2){};let i=3;}", [])
+    check(b"fn f()->u64{match ok(2){ok(k){k}err(k){k}}}", [])
+    check(b"fn f(q:u64)->u64{match ok(q){ok(q){q}err(e){e}}}", [("shadowed-binding", b"q")])
+    check(b"fn f()->unit{match ok(2){ok(n){}err(e){let e=1;}}}", [("shadowed-binding", b"e")])
+    check(b"fn f()->u64{let n=2;fold i in range(n)with s=(if true{1}else{2}){s}}", [], ("--strict",))
+
+
 if __name__ == "__main__":
     folder = Path(sys.argv[1])
     COMMANDS = [[sys.argv[2]]]
@@ -168,5 +180,6 @@ if __name__ == "__main__":
     paths()
     bindings()
     outcomes()
+    headers()
     fixtures(folder)
     print("Verified olint examples and source spans on", len(COMMANDS), "architectures")
