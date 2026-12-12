@@ -3,7 +3,8 @@
 // active bindings, parser depth, output cursor. 8..10 expression type and bounds.
 // In --runtime mode source uses 10000..272143 plus one lookahead.
 // Descriptors start at 274000, plans at 350000, code at 400000..924287.
-// Scratch locals use 925000, provenance 935000, bindings 940000, frames
+// Scratch locals use 925000, provenance 935000, free local lists
+// 939200..939265 (two heads and 64 links), bindings 940000, frames
 // 941000..947155, type tables 948000/950000/952000 and local runs 954000.
 // Section scratch starts at 1000000, completed module at 2000000, decoded
 // literals at 3000000. At most 262144 tokens plus EOF each take one handle

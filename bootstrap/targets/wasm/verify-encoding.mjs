@@ -64,6 +64,24 @@ fn main()->unit needs{stdout,native}{log(true)}`,
   assert.equal(uint(), 3);
   assert.deepEqual(Array.from({ length: 6 }, uint), [3, 126, 2, 127, 2, 126]);
 
+  // Repeating a completed scope must not grow the function's local vector.
+  const nested = `for y in range(2) {
+    for x in range(3) {
+      let high = x > y;
+      let n = if high { let a=x+y; a } else { let a=y; a };
+    };
+  };`;
+  const reused = compile(`export fn draw(base:u64)->u64 {
+    ${nested.repeat(90)}
+    base
+  }`);
+  assert.equal(reused.api.draw(811n), 811n);
+  const local = section(reused.bytes, 10);
+  assert.equal(local(), 1);
+  local();
+  assert.equal(local(), 3);
+  assert.deepEqual(Array.from({ length: 6 }, local), [4, 126, 1, 127, 1, 126]);
+
   // Cross the 127 -> 128 signature index boundary using distinct types.
   const unique = Array.from({ length: 129 }, (_, i) => {
     const params = Array.from(

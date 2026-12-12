@@ -36,13 +36,45 @@ fn lookup(name: u64) -> u64 needs { native } {
     }
 }
 
+// Locals have a fixed Wasm representation. Keep separate free lists
+// for i32 and i64, with slot + 1 as the link and zero as the end.
+// Oil types, bounds and names always come from the new binding.
+fn reset_locals() -> unit needs { native } {
+    set(939200, 0);
+    set(939201, 0)
+}
+
+fn free_head(t: u64) -> u64 {
+    if wasm_type(t) == 127 { 939200 } else { 939201 }
+}
+
+fn release_local(slot: u64) -> unit needs { native } {
+    let head = free_head(slot_type(current_fn(), slot));
+    put(939202, slot, cell(head));
+    set(head, add(slot, 1))
+}
+
+fn end_scope(depth: u64) -> unit needs { native } {
+    while cell(5) > depth {
+        set(5, sub(cell(5), 1));
+        release_local(get(binding(cell(5)), 2))
+    }
+}
+
 fn reserve(t: u64) -> u64 needs { native } {
     let d = current_fn();
-    let slot = get(d, 4);
-    must(slot < 64, "too many local slots");
-    put(d, add(8, slot), t);
-    put(d, 4, add(slot, 1));
-    slot
+    let head = free_head(t);
+    if cell(head) != 0 {
+        let reused = sub(cell(head), 1);
+        set(head, get(939202, reused));
+        reused
+    } else {
+        let slot = get(d, 4);
+        must(slot < 64, "too many local slots");
+        put(d, add(8, slot), t);
+        put(d, 4, add(slot, 1));
+        slot
+    }
 }
 
 // All scratch slots are i64 and only used after evaluating every
@@ -204,6 +236,7 @@ fn capabilities() -> u64 needs { native } {
 }
 
 fn header() -> unit needs { native } {
+    reset_locals();
     let visible = eat("export");
     need("fn");
     let name = ident();
@@ -266,7 +299,7 @@ fn finish_function() -> unit needs { native } {
 }
 
 fn close_block() -> unit needs { native } {
-    set(5, field(1));
+    end_scope(field(1));
     leave()
 }
 
@@ -540,6 +573,7 @@ fn writer(t: u64) -> u64 needs { native } {
 }
 
 fn append_writer(t: u64) -> unit needs { native } {
+    reset_locals();
     let d = current_fn();
     put(d, 2, 64);
     put(d, 3, 1);
@@ -1001,6 +1035,7 @@ fn perform(base: u64) -> unit needs { native } {
         emit(16); unsigned(function_index(sub(get(step, 3), descriptor(0)) / 72));
         if i != 0 { emit(5); emit(32); unsigned(output); emit(11) }
     };
+    release_local(service);
     unknown(5)
 }
 
@@ -1178,7 +1213,8 @@ fn reduction(p: u64) -> unit needs { native } {
             emit(33); unsigned(field(8));
             emit(12); emit(0); emit(11); emit(11);
             if fold_loop { emit(32); unsigned(field(7)) };
-            set(5, field(3));
+            end_scope(field(3));
+            release_local(field(9));
             unknown(if fold_loop { field(6) } else { 64 });
             phase(2)
         }
@@ -1266,13 +1302,14 @@ fn match_result(p: u64) -> unit needs { native } {
         phase(17);
         payload(true)
     } else {
-        set(5, field(2));
+        end_scope(field(2));
         if p == 17 {
             first_arm();
             phase(18);
             payload(false)
         } else {
             need("}");
+            release_local(field(3));
             second_arm()
         }
     }

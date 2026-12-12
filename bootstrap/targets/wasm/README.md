@@ -86,11 +86,17 @@ checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
   has no implied numeric bounds from the initializer. A nested fold has
   its own limit and accumulator. There is no aggregate instruction budget.
 - Default limits include 65,536 source bytes, 256 functions, 16
-  parameters per function, 64 total slots per function, 512 parser frames,
-  524,288 instruction bytes and 1,000,000 module bytes. Slots include both
-  branches, two per `for`, three per fold, three per result match, one
-  service slot per `run` and up to five shared temporaries. Identifiers use ASCII letters, digits and
-  underscores. Line comments start with `//`.
+  parameters per function, 64 physical slots per function, 512 parser
+  frames, 524,288 instruction bytes and 1,000,000 module bytes. Both
+  modes recycle slots at lexical scope boundaries. The 64-slot budget
+  includes parameters and shared temporaries. It covers the sum of the
+  peak i32 and i64 slot counts, which can occur in different scopes.
+  A `for` loop needs an index and a limit. A fold also needs an accumulator.
+  A match keeps its tag until both arms finish, reusing the payload slot.
+  A `run` releases its service slot after its last handler. Bindings in a
+  single block remain allocated through its end, even after their last use.
+  Identifiers use ASCII letters, digits and underscores. Line comments
+  start with `//`.
 - This is a separate subset compiler. Neither mode implements records
   or recursion. The Linux compiler still emits ELF directly.
 

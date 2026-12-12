@@ -416,6 +416,29 @@ reject(longName.padEnd(65537, " "), /source too large 65536/);
 const locals = Array.from({ length: 64 }, (_, i) => `let v${i} = ${i};`).join(
   "",
 );
+// Exercise branches, loop limits, result tags and handler services after
+// repeated slot reuse. Outer parameters and scratch locals must survive.
+const repeated = compile(`
+fn step(x:u64, enabled:bool)->result { if enabled { ok(x & 255) } else { err(7) } }
+fn main()->unit needs {native} {
+  let bias=cell(1);
+  ${`for row in range(2) {
+    let limit=row+2;
+    let sum=fold col in range(limit) with acc=0 {
+      let result_value=run(defer(step,col),col>0);
+      let weight=match result_value {ok(n){n} err(e){e}};
+      wrap_add(acc,weight)
+    };
+    let sent=put_cell(0,wrap_add(cell(0),wrap_add(sum,bias)));
+  };`.repeat(80)}
+}
+`, undefined, ["--runtime"]).api;
+const state = new BigUint64Array(repeated.memory.buffer, 131072, 2);
+state[1] = 5n;
+repeated.main();
+assert.deepEqual([...state], [80n * (8n + 10n + 10n), 5n]);
+reject("export fn f()->u64 { if true {let a=1;}; let x=false; a }", /unknown binding/);
+reject("export fn f(n:u64)->u64 { if true {let k=2;}; let k=n; 1/k }", /division by zero/);
 assert.equal(compile(`export fn f()->u64{${locals}v63}`).api.f(), 63n);
 reject(
   `export fn f()->u64{${locals}let overflow = 1; v63}`,
