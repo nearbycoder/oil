@@ -1,0 +1,8 @@
+use left;
+
+const FACTOR: u64 = 2;
+
+fn right(x: u64) -> u64 { apply(adjust, x) }
+
+private fn adjust(x: u64) -> u64 { pick(x, wrap_mul(x, FACTOR)) }
+private fn pick<T>(a: T, b: T) -> T { b }

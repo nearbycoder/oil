@@ -89,7 +89,7 @@ fn main() -> unit needs { native, fs, stdout, args } {
     let local = boundary(tokens, end, "fn local_runtime(");
     let binary = boundary(local, end, "fn binary(");
     let literals = boundary(binary, end, "fn literal(");
-    let symbols = boundary(literals, end, "fn find_fn(");
+    let symbols = boundary(literals, end, "fn same_source_file(");
     let pixels = boundary(symbols, end, "fn pixel_access(");
     let scalar = boundary(pixels, end, "fn scalar_call(");
     let models = boundary(scalar, end, "fn sim_byte(");

@@ -1,0 +1,7 @@
+fn private(private: u64) -> u64 { wrap_add(private, 1) }
+fn apply(f: fn(u64) -> u64, x: u64) -> u64 { f(x) }
+
+private fn pick<T>(a: T, b: T) -> T { a }
+private fn adjust(x: u64) -> u64 { pick(wrap_add(x, 1), x) }
+
+fn left(x: u64) -> u64 { apply(adjust, x) }

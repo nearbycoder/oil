@@ -1,0 +1,8 @@
+use left;
+use right;
+
+fn main() -> unit needs { stdout } {
+    let private = private(20);
+    print(left(private));
+    print(right(private))
+}

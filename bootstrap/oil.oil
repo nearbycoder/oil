@@ -1249,10 +1249,44 @@ fn literal(t: u64) -> unit needs { native, args, stdout } {
     immediate(address)
 }
 
-fn find_fn(name: u64) -> u64 needs { native } {
+// The descriptor keeps the original name token in both lookup passes.
+// Reordered declarations retain their source offsets. Compare offsets
+// against the file ends, which are still in input order. Up to 2,048
+// files need eleven binary lifting steps and no new token storage.
+fn same_source_file(a: u64, b: u64) -> bool needs { native } {
+    if cell(82) <= wrap_add(cell(80), 1) { true } else {
+        let pa = pos(a);
+        let pb = pos(b);
+        let first = if pa < pb { pa } else { pb };
+        let last = if pa < pb { pb } else { pa };
+        // Carry the step above the low 32 bits holding the candidate ID.
+        let state = fold i in range(11) with search = cell(80) | wrap_mul(1024, 4294967296) {
+            let lo = search & 4294967295;
+            let step = search / 4294967296;
+            let mid = wrap_add(lo, step);
+            let id = if mid < cell(82) && getn(module_slot(wrap_sub(mid, 1)), 4) < first { mid } else { lo };
+            id | wrap_mul(step / 2, 4294967296)
+        };
+        last <= getn(module_slot(state), 4)
+    }
+}
+
+fn private_helper(name: u64) -> bool needs { native } {
+    name > 2 && pos(name) >= 10000 && is_at(wrap_sub(name, 2), "private")
+}
+
+// A shared declaration conflicts with either kind of helper. Only two
+// private declarations in distinct files can reuse a name.
+fn helper_visible(known: u64, name: u64, declaring: bool) -> bool needs { native } {
+    !private_helper(known) ||
+        (declaring && !private_helper(name)) || same_source_file(known, name)
+}
+
+fn find_fn(name: u64, declaring: bool) -> u64 needs { native } {
     let bucket = name_bucket(name);
     fold i in range(cell(bucket)) with d = getn(bucket, 1) {
-        if same(cell(d), name) {
+        if same(cell(d), name) && (cell(82) <= wrap_add(cell(80), 1) ||
+            helper_visible(cell(d), name, declaring)) {
             d
         } else {
             getn(d, 6)
@@ -1960,7 +1994,7 @@ fn nominal_declaration(variant: bool) -> u64 needs { native, args, stdout } {
     let at = sub(pos(name), 10000);
     require(c >= 65 && c <= 90, if variant { "enum name must start with an uppercase letter" } else { "record name must start with an uppercase letter" }, at);
     require(find_constant(name) == 0, "duplicate constant", at);
-    require(record_find(name) == 0 && find_fn(name) == 0, "duplicate record", at);
+    require(record_find(name) == 0 && find_fn(name, false) == 0, "duplicate record", at);
     require(cell(97) < 256, "too many records", at);
     let d = record_slot(cell(97));
     set(d, name);
@@ -2374,7 +2408,8 @@ fn failed_bucket(name: u64) -> u64 needs { native } {
 fn failed_name(name: u64) -> bool needs { native } {
     if cell(115) == 0 { false } else {
         set(92, cell(failed_bucket(name)));
-        while cell(92) != 0 && !same(cell(cell(92)) % 2097152, name) {
+        while cell(92) != 0 && !(same(cell(cell(92)) % 2097152, name) &&
+            helper_visible(cell(cell(92)) % 2097152, name, false)) {
             set(92, cell(cell(92)) / 2097152)
         };
         cell(92) != 0
@@ -2392,7 +2427,7 @@ fn constant_declaration() -> unit needs { native, args, stdout } {
         !is_at(name, "fold") && !is_at(name, "match") && !is_at(name, "let") &&
         !is_at(name, "try") && !is_at(name, "break") && !is_at(name, "continue"),
         "invalid constant name", at);
-    require(find_constant(name) == 0 && record_find(name) == 0 && find_fn(name) == 0 &&
+    require(find_constant(name) == 0 && record_find(name) == 0 && find_fn(name, false) == 0 &&
         !is_at(name, "print") && !is_at(name, "write"), "duplicate constant", at);
     require(cell(119) < 2048, "too many constants", at);
     need(":");
@@ -2448,7 +2483,7 @@ fn callback_binding(name: u64) -> u64 needs { native } {
 fn handler(input: u64) -> u64 needs { native, args, stdout } {
     let name = ident();
     require(callback_binding(name) == 0, "callback cannot be a deferred handler", sub(pos(name), 10000));
-    let d = find_fn(name);
+    let d = find_fn(name, false);
     if d == 0 && (cell(96) == 0 || failed_name(name)) {
         0
     } else {
@@ -2962,17 +2997,24 @@ fn uses_variable(t: u64, v: u64) -> bool needs { native } {
 
 fn header() -> unit needs { native, args, stdout } {
     let exported = eat("export");
+    let local = !exported && eat("private");
     if !eat("fn") {
         must(!at_word("const"), "constants must precede functions");
         stop("fn", offset())
     };
     let name = ident();
+    if local {
+        let at = sub(pos(name), 10000);
+        require(!is_at(name, "main"), "private main", at);
+        require(cell(82) != 0 || argc() <= 2048, "too many private inputs", at);
+        require(same_source_file(sub(name, 2), name), "split private function", at)
+    };
     let c = token_byte(name, 0);
     if cell(119) != 0 && find_constant(name) != 0 { stop("duplicate constant", sub(pos(name), 10000)) };
     if cell(97) != 0 && c >= 65 && c <= 90 && record_find(name) != 0 { stop("duplicate function", sub(pos(name), 10000)) };
     if special(name, c) || (c == 115 && is_at(name, "some")) || (c == 110 && is_at(name, "none")) ||
         (c == 109 && is_at(name, "match")) || (c == 112 && is_at(name, "print")) ||
-        (c == 119 && is_at(name, "write")) || find_fn(name) != 0 {
+        (c == 119 && is_at(name, "write")) || find_fn(name, true) != 0 {
         stop("duplicate function", offset())
     };
     if eat("<") {
@@ -4424,7 +4466,7 @@ fn callback_argument(expected: u64) -> unit needs { native, args, stdout } {
             result_type(expected)
         }
     } else {
-        let d = find_fn(t);
+        let d = find_fn(t, false);
         if d == 0 && (cell(96) == 0 || failed_name(t)) { request_order() } else {
             let message = callback_error(d, expected);
             if len(message) != 0 { reject_body(message, at) } else {
@@ -4478,7 +4520,7 @@ fn argument_expr(record_type: u64) -> unit needs { native, args, stdout } {
 fn begin_call(t: u64, c: u64) -> unit needs { native, args, stdout } {
     let callback = callback_binding(t);
     let record_type = if callback != 0 || cell(97) == 0 || c < 65 || c > 90 { 0 } else { record_find(t) };
-    let d = if record_type == 0 && callback == 0 { find_fn(t) } else { 0 };
+    let d = if record_type == 0 && callback == 0 { find_fn(t, false) } else { 0 };
     if d == 0 && record_type == 0 && callback == 0 && (cell(96) == 0 || cell(114) != 0) &&
         !is_at(t, "print") && !is_at(t, "write") {
         // In --all, dependencies are already ordered. Report an unknown
@@ -5413,6 +5455,9 @@ fn finish_body() -> unit needs { native, args, stdout } {
     let root = cell(8);
     let name = cell(wrap_add(root, 1));
     let ret = cell(wrap_add(root, 4));
+    if cell(82) > wrap_add(cell(80), 1) && private_helper(name) {
+        require(same_source_file(name, sub(cursor(), 1)), "split private function", sub(pos(name), 10000))
+    };
     if must_use() { let parameters = leave_results(0, pending()); };
     if cell(9) != ret { reject_body("return type mismatch", wrap_sub(pos(name), 10000)) } else {
         if integer_type(ret) && !fits_bounds(cell(wrap_add(root, 6)), cell(wrap_add(root, 7))) {
@@ -5437,9 +5482,10 @@ fn finish_body() -> unit needs { native, args, stdout } {
 // state. Link temporary names at the bucket heads without changing counts.
 // Every link points to an earlier descriptor or zero. Check the whole chain
 // for duplicates, but stop at the compiled prefix when looking for edges.
-fn graph_lookup(name: u64, bucket: u64, first: u64) -> u64 needs { native } {
+fn graph_lookup(name: u64, bucket: u64, first: u64, declaring: bool) -> u64 needs { native } {
     let head = put_cell(92, cell(wrap_add(bucket, 1)));
-    while cell(92) >= first && !same(cell(cell(92)), name) {
+    while cell(92) >= first && !(same(cell(cell(92)), name) &&
+        helper_visible(cell(cell(92)), name, declaring)) {
         let next = put_cell(92, cell(wrap_add(cell(92), 6)));
     };
     if cell(92) >= first { cell(92) } else { 0 }
@@ -5463,6 +5509,7 @@ fn discover_header(t: u64) -> unit needs { native, args, stdout } {
         } else {
             set(5, t);
             let exported = eat("export");
+            let local = !exported && eat("private");
             must(!at_word("const"), "constants must precede functions");
             need("fn");
             ident()
@@ -5471,7 +5518,7 @@ fn discover_header(t: u64) -> unit needs { native, args, stdout } {
         let bucket = name_bucket(name);
         // A nonempty bucket can include the compiled prefix.
         let previous = cell(wrap_add(bucket, 1));
-        if previous != 0 && graph_lookup(name, bucket, fnbase(0)) != 0 {
+        if previous != 0 && graph_lookup(name, bucket, fnbase(0), true) != 0 {
             stop("duplicate function", offset())
         };
         if cell(6) >= 16384 { stop("too many functions", offset()) };
@@ -5595,7 +5642,7 @@ fn mark_callback_edges(d: u64) -> unit needs { native, args, stdout } {
         if ch == 40 || ch == 123 {
             let head = sub(t, 1);
             let callee = if ch == 40 && kind(head) == 1 && direct_call(head, token_byte(head, 0)) {
-                graph_lookup(head, name_bucket(head), fnbase(cell(29)))
+                graph_lookup(head, name_bucket(head), fnbase(cell(29)), false)
             } else { 0 };
             let mask = if callee == 0 { 0 } else { callback_mask(callee) };
             require(cell(127) < 512, "nesting limit", sub(pos(t), 10000));
@@ -5646,7 +5693,7 @@ fn call_dependency(t: u64, first: u64, ch: u64) -> u64 needs { native } {
     if (next == 40 && direct_call(t, ch)) || reference || (before == 40 && is_at(wrap_sub(t, 2), "defer")) ||
         (cell(93) != 0 && next == 41 && before == 44 &&
             (getn(1930000, wrap_sub(cell(93), 1) / 64) & 1) != 0) {
-        let d = graph_lookup(t, name_bucket(t), first);
+        let d = graph_lookup(t, name_bucket(t), first, false);
         if d != 0 && cell(126) != 0 && shadows_function(cell(90), t) { 0 } else { d }
     } else { 0 }
 }
@@ -5898,7 +5945,7 @@ fn sim_number(key: bytes, bound: bool) -> u64 needs { native, args, stdout } {
 fn sim_callback(key: bytes, args: u64, ret: u64) -> u64 needs { native, args, stdout } {
     need(key);
     let t = ident();
-    let d = find_fn(t);
+    let d = find_fn(t, false);
     let where = sub(pos(t), 10000);
     require(d != 0, "unknown model callback", where);
     require(!is_at(t, "true") && !is_at(t, "false") && !is_at(t, "if") && !is_at(t, "while") && !is_at(t, "for") && !is_at(t, "fold"), "reserved model callback name", where);
@@ -5907,6 +5954,28 @@ fn sim_callback(key: bytes, args: u64, ret: u64) -> u64 needs { native, args, st
     require(getn(d, 4) == 0, "model callback must be pure", where);
     need(";");
     t
+}
+
+// Remember the source token for each call copied into the generated
+// model. Reuse four idle DFS slots between declaration passes. The
+// second pass resolves these names in the file that supplied each hook.
+fn sim_bind(slot: u64, t: u64) -> unit needs { native, args, stdout } {
+    put(1950000, slot, cell(23) | wrap_mul(t, 4294967296));
+    sim_copy(t)
+}
+
+fn sim_bindings(start: u64) -> unit needs { native, args, stdout } {
+    let next = fold i in range(4) with cursor_at = start {
+        let link = getn(1950000, i);
+        if link == 0 { cursor_at } else {
+            let generated = link & 4294967295;
+            set(20, cursor_at);
+            while cell(20) < cell(4) && pos(cell(20)) < generated { inc(20) };
+            must(cell(20) < cell(4) && pos(cell(20)) == generated, "missing model hook");
+            set(token(cell(20)), cell(token(link / 4294967296)));
+            add(cell(20), 1)
+        }
+    };
 }
 
 fn sim_hooks() -> unit needs { native, args, stdout } {
@@ -5950,18 +6019,19 @@ fn sim_hooks() -> unit needs { native, args, stdout } {
     sim_copy(actions);
     sim_text("}");
     sim_text("fn $step(s:u64,a:u64,i:u64,t:u64)->u64{");
-    sim_copy(impl);
+    sim_bind(0, impl);
     sim_text("(s,a,i,t)}");
     sim_text("fn $reference(s:u64,a:u64,i:u64,t:u64)->u64{");
-    sim_copy(spec);
+    sim_bind(1, spec);
     sim_text("(s,a,i,t)}");
     sim_text("fn $observe(s:u64)->u64{");
+    put(1950000, 2, 0);
     if view != 0 {
-        sim_copy(view)
+        sim_bind(2, view)
     };
     sim_text("(s)}");
     sim_text("fn $invariant(s:u64)->bool{");
-    sim_copy(check);
+    sim_bind(3, check);
     sim_text("(s)}")
 }
 
@@ -6390,7 +6460,7 @@ fn finish_module(d: u64, copy: bool, validate: bool) -> unit needs { native, arg
         stop(if c == 123 { "unclosed {" } else { if c == 40 { "unclosed (" } else { "unclosed [" } }, sub(p, 10000))
     };
     let pending = cell(104);
-    if validate && pending < end && (is_at(pending, "fn") || is_at(pending, "export")) {
+    if validate && pending < end && (is_at(pending, "fn") || is_at(pending, "export") || is_at(pending, "private")) {
         stop("incomplete function declaration", sub(pos(pending), 10000))
     }
 }
@@ -6622,6 +6692,7 @@ fn compile() -> unit needs { native, args, fs, stdin, stdout } {
             dec(4);
             lex_span(4210000, cell(23));
             tok(cell(23), 0, 0);
+            sim_bindings(cursor());
             must(add(cell(4), cell(85)) <= 1048576, "too many tokens");
             // User constants have already been inlined. Keep them out
             // of the private driver's local namespace (e.g. i and n).
