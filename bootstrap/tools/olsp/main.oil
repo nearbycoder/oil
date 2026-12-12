@@ -26,9 +26,45 @@ fn notification(params: u64) -> unit needs { native, local, clock, stdout } {
     }
 }
 
-fn initialize() -> unit needs { native, stdout } {
+fn string_is(doc: u64, id: u64, value: bytes) -> bool needs { native } {
+    json_kind(doc, id) == 5 && json_matches(json_token(doc, id), value, false, 0, len(value))
+}
+
+// Follow client preference order. Absent or unsupported capabilities
+// keep the existing UTF-16 default and disable related information.
+fn preferred_encoding(params: u64) -> result needs { native } {
+    let caps = try json_member(JSON, params, "capabilities");
+    let general = try json_member(JSON, caps, "general");
+    let list = try json_member(JSON, general, "positionEncodings");
+    let n = try json_children(JSON, list);
+    if json_kind(JSON, list) != 6 || n == 0 { err(1) } else {
+        let first = try json_first(JSON, list);
+        // A supported string ends the search. Skip entire unknown values.
+        let id = fold i in range(n) with item = first {
+            if string_is(JSON, item, "utf-8") || string_is(JSON, item, "utf-16") ||
+                string_is(JSON, item, "utf-32") { item } else { json_after(JSON, item) }
+        };
+        if id == json_after(JSON, list) { err(1) } else {
+            ok(if string_is(JSON, id, "utf-8") { 8 } else { if string_is(JSON, id, "utf-32") { 32 } else { 16 } })
+        }
+    }
+}
+
+fn related_information(params: u64) -> result needs { native } {
+    let caps = try json_member(JSON, params, "capabilities");
+    let doc = try json_member(JSON, caps, "textDocument");
+    let publish = try json_member(JSON, doc, "publishDiagnostics");
+    let related = try json_member(JSON, publish, "relatedInformation");
+    if json_kind(JSON, related) == 3 { ok(1) } else { err(1) }
+}
+
+fn initialize(params: u64) -> unit needs { native, stdout } {
     set(LIFECYCLE, 1);
-    out("{\"capabilities\":{\"positionEncoding\":\"utf-16\",");
+    set(POSITION_ENCODING, match preferred_encoding(params) { ok(bits) { bits } err(code) { 16 } });
+    set(RELATED_INFORMATION, match related_information(params) { ok(yes) { yes } err(code) { 0 } });
+    out("{\"capabilities\":{\"positionEncoding\":\"utf-");
+    number(cell(POSITION_ENCODING));
+    out("\",");
     out("\"textDocumentSync\":{\"openClose\":true,\"change\":1},");
     out("\"documentSymbolProvider\":true,\"definitionProvider\":true,\"hoverProvider\":true},");
     out("\"serverInfo\":{\"name\":\"olsp\"}}")
@@ -67,7 +103,7 @@ fn request(id: u64, params: u64) -> unit needs { native, stdout } {
             if method("initialize") {
                 if params == 0 || json_kind(JSON, params) == 7 {
                     result_start(id);
-                    initialize();
+                    initialize(params);
                     out("}")
                 } else { rpc_error(id, 32602, "Invalid params") }
             } else { rpc_error(id, 32002, "Server not initialized") }

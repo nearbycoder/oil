@@ -1,10 +1,13 @@
 // Zero means absent. Duplicate keys, including escape-equivalent keys,
 // propagate as errors rather than silently selecting a value.
-fn optional(obj: u64, key: bytes) -> result needs { native } {
-    match json_member(JSON, obj, key) {
+fn optional_member(table: u64, obj: u64, key: bytes) -> result needs { native } {
+    match json_member(table, obj, key) {
         ok(id) { ok(id) }
         err(code) { if json_error_code(code) == 15 { ok(0) } else { err(1) } }
     }
+}
+fn optional(obj: u64, key: bytes) -> result needs { native } {
+    optional_member(JSON, obj, key)
 }
 
 // LSP integers are signed 32-bit decimals. Bias by 2^31 + 1 so versions

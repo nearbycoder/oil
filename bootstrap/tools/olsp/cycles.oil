@@ -1,0 +1,106 @@
+// Row zero is the primary (closing) call. Rows 1..n retain the compiler's
+// traversal order. Each row stores the byte, width, kind token and target
+// declaration byte. Only validated ASCII source names enter LSP messages.
+fn edge_row(i: u64) -> u64 { wrap_add(EDGE_ROWS, wrap_mul(i, 4)) }
+
+fn edge_kind(id: u64) -> bytes needs { native } {
+    if string_is(CHECK_JSON, id, "call") { "call" } else {
+        if string_is(CHECK_JSON, id, "callback") { "callback" } else {
+            if string_is(CHECK_JSON, id, "defer") { "defer" } else {
+                if string_is(CHECK_JSON, id, "and_then") { "and_then" } else {
+                    if string_is(CHECK_JSON, id, "recover") { "recover" } else { "" }
+                }
+            }
+        }
+    }
+}
+
+fn edge_width(d: u64, site: u64, off: u64) -> result needs { native } {
+    let file = try json_member(CHECK_JSON, site, "file");
+    let end = try checker_number(site, "endByte", get(d, 1));
+    if !string_is(CHECK_JSON, file, "<editor>") || end <= off { err(1) } else {
+        let p = wrap_add(text_address(d), off);
+        let width = wrap_sub(end, off);
+        let valid = fold i in range(width) with yes = true {
+            let c = packed_get(wrap_add(p, i));
+            yes && (alpha(c) || (i != 0 && digit(c)))
+        };
+        if valid { ok(width) } else { err(1) }
+    }
+}
+
+fn edge_matches(base: u64, row: u64, id: u64) -> bool needs { native } {
+    json_kind(CHECK_JSON, id) == 5 &&
+        json_matches(json_token(CHECK_JSON, id), "", true, wrap_add(base, cell(row)), get(row, 1))
+}
+
+// Each caller is the previous edge's callee, including the first caller
+// reached by the closing edge. Never interpret a checker label as a URI.
+fn read_edge(d: u64, site: u64, previous: u64, row: u64) -> result needs { native } {
+    let off = try checker_number(site, "byte", get(d, 1));
+    let width = try edge_width(d, site, off);
+    let caller = try json_member(CHECK_JSON, site, "caller");
+    let callee = try json_member(CHECK_JSON, site, "callee");
+    let kind = try json_member(CHECK_JSON, site, "kind");
+    let decl = try json_member(CHECK_JSON, site, "declaration");
+    let target = try checker_number(decl, "byte", get(d, 1));
+    let length = try edge_width(d, decl, target);
+    let base = text_address(d);
+    set(row, off);
+    put(row, 1, width);
+    put(row, 2, kind);
+    put(row, 3, target);
+    if length != width || !packed_equal(wrap_add(base, target), wrap_add(base, off), width) ||
+        !edge_matches(base, previous, caller) || !edge_matches(base, row, callee) ||
+        len(edge_kind(kind)) == 0 { err(1) } else { ok(row) }
+}
+
+// Validate the complete trace before writing any part of the diagnostic.
+// A missing array is valid only for the listener's over-limit response.
+fn check_cycle(d: u64, issue: u64, off: u64) -> result needs { native } {
+    let width = try edge_width(d, issue, off);
+    let list = try optional_member(CHECK_JSON, issue, "cycle");
+    let omitted = try optional_member(CHECK_JSON, issue, "cycleOmitted");
+    if list == 0 {
+        if json_kind(CHECK_JSON, omitted) == 3 { ok(width) } else { err(1) }
+    } else {
+        let n = try json_children(CHECK_JSON, list);
+        if omitted != 0 || json_kind(CHECK_JSON, list) != 6 || n == 0 || n > CYCLE_LIMIT { err(1) } else {
+            set(EDGE_ROWS, off);
+            put(EDGE_ROWS, 1, width);
+            let first = try json_first(CHECK_JSON, list);
+            let end = try fold i in range(n) with state = ok(first) {
+                let site = try state;
+                let row = try read_edge(d, site, edge_row(i), edge_row(wrap_add(i, 1)));
+                json_next(CHECK_JSON, site)
+            };
+            let primary = try read_edge(d, issue, edge_row(wrap_sub(n, 1)), EDGE_ROWS);
+            let last = edge_row(n);
+            if cell(last) != off || get(last, 1) != width || get(last, 3) != get(primary, 3) ||
+                !equal(edge_kind(get(last, 2)), edge_kind(get(primary, 2))) { err(1) } else {
+                set(CHECK_EDGES, n);
+                ok(width)
+            }
+        }
+    }
+}
+
+fn edge_name(base: u64, row: u64) -> unit needs { native, stdout } {
+    flush();
+    send(wrap_add(base, cell(row)), get(row, 1))
+}
+
+fn cycle_related(d: u64, uri: u64) -> unit needs { native, stdout } {
+    let base = text_address(d);
+    out(",\"relatedInformation\":[");
+    for i in range(cell(CHECK_EDGES)) {
+        let row = edge_row(wrap_add(i, 1));
+        if i != 0 { out(",") };
+        out("{\"location\":{\"uri\":"); raw_token(uri);
+        out(",\"range\":"); check_range(d, cell(row), get(row, 1));
+        out("},\"message\":\""); edge_name(base, edge_row(i));
+        out(" -> "); edge_name(base, row);
+        out(" ("); out(edge_kind(get(row, 2))); out(")\"}")
+    };
+    out("]")
+}

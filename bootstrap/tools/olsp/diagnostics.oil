@@ -41,7 +41,7 @@ fn send_source(p: u64, size: u64, deadline: u64) -> result needs { native, local
     while cell(CHECK_PROGRESS) < n {
         let offset = cell(CHECK_PROGRESS);
         let left = wrap_sub(n, offset);
-        let count = if left < 4096 { left } else { 4096 };
+        let count = if left < CHECK_CHUNK { left } else { CHECK_CHUNK };
         for i in range(count) {
             let j = wrap_add(offset, i);
             let base = if j < 4 { CHECK_REPLY_BYTE } else { wrap_sub(p, 4) };
@@ -57,7 +57,8 @@ fn checker_reply(deadline: u64) -> result needs { native, local, clock } {
     set(CHECK_PROGRESS, 0);
     while cell(CHECK_PROGRESS) < CHECK_REPLY_LIMIT {
         let offset = cell(CHECK_PROGRESS);
-        let n = match read_page(wrap_sub(CHECK_REPLY_LIMIT, offset), deadline) {
+        let left = wrap_sub(CHECK_REPLY_LIMIT, offset);
+        let n = match read_page(if left < CHECK_CHUNK { left } else { CHECK_CHUNK }, deadline) {
             ok(count) { count } err(code) { 0 }
         };
         if n == 0 { break };
@@ -69,7 +70,7 @@ fn checker_reply(deadline: u64) -> result needs { native, local, clock } {
     let size = cell(CHECK_PROGRESS);
     let lf = packed_find(CHECK_REPLY_BYTE, size, 10);
     if size != 0 && wrap_add(lf, 1) == wrap_add(CHECK_REPLY_BYTE, size) {
-        json_parse(CHECK_JSON, 64, 8, CHECK_REPLY_BYTE, size)
+        json_parse(CHECK_JSON, CHECK_JSON_LIMIT, 8, CHECK_REPLY_BYTE, size)
     } else { err(1) }
 }
 fn checker_number(obj: u64, key: bytes, size: u64) -> result needs { native } {
@@ -93,16 +94,17 @@ fn check_document(d: u64) -> result needs { native, local, clock } {
     let deadline = wrap_add(now, 5000);
     let sent = try send_source(text_address(d), size, deadline);
     let tokens = try checker_reply(deadline);
+    // Only a cycle can exceed the original ocheck reply budgets.
+    let large = tokens > 64 || cell(CHECK_PROGRESS) > 3072;
     let schema = try json_member(CHECK_JSON, 1, "schema");
     let success = try json_member(CHECK_JSON, 1, "ok");
     let errors = try json_member(CHECK_JSON, 1, "diagnostics");
     let n = try json_children(CHECK_JSON, errors);
-    if json_kind(CHECK_JSON, schema) != 5 ||
-        !json_matches(json_token(CHECK_JSON, schema), "oil.check.v1", false, 0, len("oil.check.v1")) ||
+    if !string_is(CHECK_JSON, schema, "oil.check.v1") ||
         json_kind(CHECK_JSON, errors) != 6 { err(1) } else {
         if json_kind(CHECK_JSON, success) == 3 && n == 0 {
             let bytes_read = try checker_number(1, "sourceBytes", size);
-            if bytes_read == size { ok(0) } else { err(1) }
+            if !large && bytes_read == size { ok(0) } else { err(1) }
         } else {
             if json_kind(CHECK_JSON, success) != 2 || n != 1 { err(1) } else {
                 let issue = try json_first(CHECK_JSON, errors);
@@ -112,6 +114,11 @@ fn check_document(d: u64) -> result needs { native, local, clock } {
                 if json_kind(CHECK_JSON, code) != 5 || json_kind(CHECK_JSON, message) != 5 {
                     err(1)
                 } else {
+                    set(CHECK_EDGES, 0);
+                    let width = try if string_is(CHECK_JSON, code, "call.cycle") {
+                        check_cycle(d, issue, off)
+                    } else { if large { err(1) } else { ok(0) } };
+                    set(CHECK_WIDTH, width);
                     set(CHECK_CODE, code);
                     set(CHECK_MESSAGE, message);
                     ok(wrap_add(off, 1))
@@ -125,34 +132,50 @@ fn check_point(width: u64) -> unit needs { native, stdout } {
     out("{\"line\":"); number(cell(CHECK_LINE));
     out(",\"character\":"); number(wrap_add(cell(CHECK_COLUMN), width)); out("}")
 }
-// Use the exact bytes sent to the checker even when the document does
-// not parse. Count UTF-16 units and highlight one scalar, or a point at
-// a line break or EOF. Treat CRLF as a single line boundary.
-fn check_range(d: u64, off: u64) -> unit needs { native, stdout } {
-    let base = text_address(d);
-    let end = wrap_add(base, get(d, 1));
-    set(CHECK_LINE, 0);
-    set(CHECK_COLUMN, 0);
-    set(CHECK_PROGRESS, wrap_add(base, off));
-    while cell(CHECK_PROGRESS) > base && cell(CHECK_PROGRESS) < end &&
-        utf8_continuation(packed_get(cell(CHECK_PROGRESS))) {
-        set(CHECK_PROGRESS, wrap_sub(cell(CHECK_PROGRESS), 1))
-    };
-    let point = cell(CHECK_PROGRESS);
-    for i in range(wrap_sub(point, base)) {
-        let p = wrap_add(base, i);
+
+// Edges arrive in dependency order. Remember the line and column every
+// 256 bytes so moving backwards need not rescan the document. Count a
+// whole scalar on its first byte even if a checkpoint splits it.
+fn check_position(base: u64, off: u64) -> unit needs { native } {
+    let block = off / 256;
+    let from = if block < cell(CHECK_BLOCKS) { block } else { cell(CHECK_BLOCKS) };
+    let row = wrap_add(CHECK_POINTS, wrap_mul(from, 2));
+    set(CHECK_LINE, if from == 0 { 0 } else { cell(row) });
+    set(CHECK_COLUMN, if from == 0 { 0 } else { get(row, 1) });
+    let start = wrap_mul(from, 256);
+    for i in range(wrap_sub(off, start)) {
+        let j = wrap_add(start, i);
+        let p = wrap_add(base, j);
         let c = packed_get(p);
         if c == 13 || c == 10 {
-            if c == 13 || i == 0 || packed_get(wrap_sub(p, 1)) != 13 { inc(CHECK_LINE) };
+            if c == 13 || j == 0 || packed_get(wrap_sub(p, 1)) != 13 { inc(CHECK_LINE) };
             set(CHECK_COLUMN, 0)
         } else {
-            if !utf8_continuation(c) { inc(CHECK_COLUMN) };
-            if c >= 240 { inc(CHECK_COLUMN) }
+            if !utf8_continuation(c) { set(CHECK_COLUMN, wrap_add(cell(CHECK_COLUMN), position_units(c))) }
+        };
+        if j % 256 == 255 {
+            inc(CHECK_BLOCKS);
+            let next = wrap_add(CHECK_POINTS, wrap_mul(cell(CHECK_BLOCKS), 2));
+            set(next, cell(CHECK_LINE));
+            put(next, 1, cell(CHECK_COLUMN))
         }
+    }
+}
+
+// Cycle spans cover validated ASCII names. Other errors select one
+// scalar in the exact submitted text, or a point at a line break or EOF.
+fn check_range(d: u64, off: u64, width: u64) -> unit needs { native, stdout } {
+    let base = text_address(d);
+    let end = wrap_add(base, get(d, 1));
+    let point = fold i in range(3) with p = wrap_add(base, off) {
+        if p > base && p < end && utf8_continuation(packed_get(p)) { wrap_sub(p, 1) } else { p }
     };
+    check_position(base, wrap_sub(point, base));
     let c = if point == end { 10 } else { packed_get(point) };
     out("{\"start\":"); check_point(0);
-    out(",\"end\":"); check_point(if c == 10 || c == 13 { 0 } else { if c >= 240 { 2 } else { 1 } });
+    out(",\"end\":"); check_point(if width != 0 { width } else {
+        if c == 10 || c == 13 { 0 } else { position_units(c) }
+    });
     out("}")
 }
 fn check_token(id: u64) -> unit needs { native, stdout } {
@@ -164,7 +187,7 @@ fn check_warning(code: bytes, message: bytes) -> unit needs { native, stdout } {
     out("\"severity\":2,\"source\":\"ocheck\",\"code\":\""); out(code);
     out("\",\"message\":\""); out(message); out("\"}")
 }
-fn diagnostics(d: u64) -> unit needs { native, stdout, local, clock } {
+fn diagnostics(d: u64, uri: u64) -> unit needs { native, stdout, local, clock } {
     if get(d, 3) != 0 || get(d, 1) > CHECK_LIMIT {
         check_warning("source_limit", "Document exceeds the editor storage or 65536-byte checker limit.")
     } else {
@@ -172,9 +195,12 @@ fn diagnostics(d: u64) -> unit needs { native, stdout, local, clock } {
             match check_document(d) {
                 ok(value) {
                     if value != 0 {
-                        out("{\"range\":"); check_range(d, wrap_sub(value, 1));
+                        set(CHECK_BLOCKS, 0);
+                        out("{\"range\":"); check_range(d, wrap_sub(value, 1), cell(CHECK_WIDTH));
                         out(",\"severity\":1,\"source\":\"ocheck\",\"code\":"); check_token(cell(CHECK_CODE));
-                        out(",\"message\":"); check_token(cell(CHECK_MESSAGE)); out("}")
+                        out(",\"message\":"); check_token(cell(CHECK_MESSAGE));
+                        if cell(RELATED_INFORMATION) != 0 && cell(CHECK_EDGES) != 0 { cycle_related(d, uri) };
+                        out("}")
                     }
                 }
                 err(code) {
@@ -202,7 +228,7 @@ fn publish(params: u64, d: u64, closing: bool) -> unit needs { native, stdout, l
         out(",\"version\":"); raw_token(io_count(json_member(JSON, doc, "version")))
     };
     out(",\"diagnostics\":[");
-    if !closing { diagnostics(d) };
+    if !closing { diagnostics(d, uri) };
     out("]}}");
     respond(0)
 }

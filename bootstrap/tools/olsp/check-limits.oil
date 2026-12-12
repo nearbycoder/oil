@@ -1,0 +1,8 @@
+// Shared bounds for the private checker stream. The names in one cycle
+// occupy disjoint declaration and reference spans of the single input.
+// Allow a second copy for the closing edge, plus 32 KiB for the envelope
+// and at most 65 fixed-size edge records with the <editor> label.
+const CHECK_LIMIT: u64 = 65536;
+const CYCLE_LIMIT: u64 = 64;
+const CHECK_REPLY_LIMIT: u64 = CHECK_LIMIT * 2 + 32768;
+const CHECK_CHUNK: u64 = 4096;

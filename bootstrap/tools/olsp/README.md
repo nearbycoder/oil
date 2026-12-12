@@ -59,10 +59,19 @@ Running `olsp` alone preserves navigation without checking.
   `textDocument/publishDiagnostics` with the original URI and the accepted
   version when supplied. A stale or invalid change produces no notification.
   Success and `didClose` each send an empty list to clear earlier problems.
-* The first [ocheck](../ocheck/) error supplies the code and message. The
-  range starts at the reported byte converted to UTF-16 and covers one
-  Unicode scalar, or an empty position at a line break or EOF. The checker
-  receives the exact decoded text, including line endings.
+* The first [ocheck](../ocheck/) error supplies the code and message.
+  The checker receives the exact decoded text, including line endings.
+  The server converts byte offsets to the negotiated position encoding.
+  Ordinary errors cover one Unicode scalar, or an empty position at a
+  line break or EOF.
+* Recursive calls use the compiler's [detailed cycle diagnostic](../../tests/cycle-trace/).
+  The `call.cycle` range covers the entire name at the closing reference.
+  Clients that set `capabilities.textDocument.publishDiagnostics.relatedInformation`
+  to `true` also receive a `relatedInformation` entry for each edge, in
+  compiler order, including the closing edge. Each entry points to the
+  reference in the submitted URI and names the caller, callee and kind
+  (`call`, `callback`, `defer`, `and_then` or `recover`). Cycles longer
+  than 64 edges keep the primary diagnostic and omit the list.
 * Each check requires a complete program with `main`. Imports, models and
   multi-file projects are outside the checker protocol. Incomplete library
   buffers can therefore report missing names or a missing entry point.
@@ -76,11 +85,24 @@ Running `olsp` alone preserves navigation without checking.
   edits receive a `checker_unavailable` warning and navigation continues.
   Restart the launcher to reconnect.
 
+For example, this program highlights the call to `first` on the last
+line. The two related messages are `first -> second (call)` and
+`second -> first (call)`. The call from `main` only leads into the cycle.
+
+```oil
+fn main()->unit{first()}
+fn first()->unit{second()}
+fn second()->unit{first()}
+```
+
 ## Editor behavior
 
-* `initialize` advertises UTF-16 positions, open/close notifications,
-  full synchronization, document symbols, hover and definition. Send it
-  once. The server accepts requests immediately after replying.
+* `initialize` selects the first supported entry in
+  `capabilities.general.positionEncodings` (`utf-8`, `utf-16` or `utf-32`),
+  defaulting to UTF-16. It advertises that encoding, open/close
+  notifications, full synchronization, document symbols, hover and
+  definition. Send it once. The server accepts requests immediately
+  after replying.
 * `textDocument/didOpen`, `textDocument/didChange` and
   `textDocument/didClose` manage snapshots by exact decoded URI. A full
   change list must contain one or more objects with string `text` and no
@@ -97,10 +119,10 @@ Running `olsp` alone preserves navigation without checking.
   as plaintext and highlights the name at the cursor. Both use exact
   [oindex](../oindex/) sites such as calls, callback arguments, constant
   reads, resolved types, generic function and record type parameters,
-  fields and variants. Positions are
-  zero-based, count UTF-16 units and treat CRLF, CR and LF as line breaks.
+  fields and variants. Positions are zero-based, count code units in
+  the selected encoding and treat CRLF, CR and LF as line breaks.
   Ends are exclusive. Unresolved names, ordinary local variables, comments,
-  spaces, split surrogate pairs and positions past the line return `null`.
+  spaces, positions inside a scalar and positions past the line return `null`.
 * `shutdown` responds with `null`. The `exit` notification exits 0 after
   shutdown or 1 otherwise. EOF between frames exits 0.
 
@@ -136,6 +158,8 @@ Batch requests are unsupported.
 | Request ID | Signed 32-bit decimal integer or JSON string token up to 65,536 bytes including quotes |
 | Open documents | 32, each with a nonempty NUL-free URI up to 4,096 UTF-8 bytes |
 | Decoded text | 2 MiB per document, 4 MiB combined |
+| Checked snapshot | 65,536 UTF-8 bytes, one diagnostic, up to 64 related locations |
+| Private checker reply | 3,072 bytes and 64 JSON tokens, extended to 160 KiB and 2,304 tokens for cycles only. Maximum depth 8 |
 | Per-document index | 262,144 tokens plus EOF, 16,384 declarations, 8,192 nested delimiters and the other oindex limits |
 | Response body | 2 MiB |
 
@@ -175,7 +199,14 @@ The temporary builder emits the real listener executable. The listener
 counts instruction template bytes during checks and uses the same
 buffered success report as the stdio checker.
 [listener.oil](listener.oil) replaces its stdio driver. The private stream
-carries the same little-endian request lengths and JSON lines. A successful
+carries the same little-endian request lengths and JSON lines. Detail is
+enabled only during dependency ordering. The listener checks the active
+parent chain before emitting the compiler's trace. For longer cycles it
+sends the closing span with `cycleOmitted` set to `true`.
+[cycles.oil](cycles.oil) validates the edge names, byte spans, labels,
+kinds, order and closing reference against the current snapshot before
+publishing. The server remembers source positions at 256-byte intervals
+to handle edges that arrive out of source order. A successful
 check retains ocheck's eligible body cache. The listener captures each
 reply outside the compiler workspace. On an error the reset restores the
 stack and branches directly to the compiler's existing call to `main`,
@@ -196,6 +227,7 @@ with the oindex CLI on the compiler and example programs, including
 [constants](../../tests/const/), [options](../../tests/option/),
 [callbacks](../../tests/callbacks/) and [signed ranges](../../tests/signed-native/).
 The diagnostic tests compare the listener byte for byte with
-`ocheck --stats` on each target. They also
-exercise the launcher, stale updates, size limits, retries, malformed
-replies and recovery after losing the checker.
+`ocheck --stats` for ordinary replies and `oil check --json --detail`
+for bounded cycle traces on each target. They also exercise the launcher,
+all three position encodings, client opt-in, stale updates, size limits,
+retries, malformed traces and recovery after losing the checker.

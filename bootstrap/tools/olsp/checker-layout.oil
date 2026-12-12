@@ -1,7 +1,7 @@
 // Single-client transport for ocheck. The 65,536-byte source ends before
-// byte 75,536. PEER survives restart_check immediately below RETRY. The
-// transfer page follows NONSCALAR and ends before OLD_LENGTH at cell 20000.
+// byte 75,536. PEER survives restart_check immediately below RETRY.
+// Transfer one byte per cell in the unused image, above the compiler's
+// diagnostic checkpoints. capture_end fills it after any restart.
 const PEER: u64 = 16382;
-const TRANSFER: u64 = 16400;
-const PAGE: u64 = 3072;
-const PROGRESS: u64 = 19472;
+const PROGRESS: u64 = 16400;
+const TRANSFER: u64 = 2100000;

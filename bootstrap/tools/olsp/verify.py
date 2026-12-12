@@ -184,14 +184,37 @@ def protocol():
     assert rows[-1]["id"] == "valid" and rows[-1]["result"] is None
 
 
-def point(text, i):
+def point(text, i, encoding="utf-16"):
     lines = re.split(r"\r\n|\r|\n", text[:i])
-    return {"line": len(lines) - 1, "character": len(lines[-1].encode("utf-16-le")) // 2}
+    codec, unit = {"utf-8": ("utf-8", 1), "utf-16": ("utf-16-le", 2),
+                   "utf-32": ("utf-32-le", 4)}[encoding]
+    return {"line": len(lines) - 1, "character": len(lines[-1].encode(codec)) // unit}
 
 
-def span(text, token, at=0):
+def span(text, token, at=0, encoding="utf-16"):
     begin = text.index(token, at)
-    return {"start": point(text, begin), "end": point(text, begin + len(token))}
+    return {"start": point(text, begin, encoding), "end": point(text, begin + len(token), encoding)}
+
+
+def encodings():
+    text = 'fn tag()->bytes{"λ🌱中"} fn start()->unit{let s="α🍋β";start()}'
+    for offered, encoding in [(["unknown", "utf-8", "utf-16"], "utf-8"),
+                              (["utf-32", "utf-8"], "utf-32"),
+                              (["utf-16", "utf-8"], "utf-16"),
+                              ([], "utf-16"), (["unsupported"], "utf-16"), ("utf-8", "utf-16")]:
+        caps = {"general": {"positionEncodings": offered},
+                "textDocument": {"publishDiagnostics": {"relatedInformation": True}}}
+        definition = span(text, "start", encoding=encoding)
+        site = span(text, "start", text.rindex("start"), encoding)
+        # Standalone mode must stay silent on open, even for a cycle.
+        ready, symbols, target, hover, stopped = run(
+            rpc("initialize", 0, {"capabilities": caps}) + opened(text) + query(1)
+            + query(2, "definition", site["start"]) + query(3, "hover", site["start"]) + finish)
+        assert ready["result"]["capabilities"]["positionEncoding"] == encoding
+        assert symbols["result"][1]["selectionRange"] == definition
+        assert target["result"] == {"uri": uri, "range": definition}
+        assert hover["result"]["range"] == site
+        assert stopped["id"] == 99
 
 
 def navigation():
@@ -368,6 +391,6 @@ def limits():
 if __name__ == "__main__":
     index, native, emulator, other = sys.argv[1:]
     commands = [[native]] + ([[emulator, other]] if emulator else [])
-    for test in [protocol, navigation, declarations, edits, recovery, corpus, limits]:
+    for test in [protocol, encodings, navigation, declarations, edits, recovery, corpus, limits]:
         test()
         print(f"olsp {test.__name__} passed on {len(commands)} target(s)", flush=True)

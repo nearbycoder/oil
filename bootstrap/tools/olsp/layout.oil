@@ -31,8 +31,8 @@ const LIFECYCLE: u64 = 48;
 const METHOD_LENGTH: u64 = 49;
 const NO_LENGTH: u64 = 18446744073709551615;
 
-// Diagnostics use cells 50..59 and the gap after METHOD_BYTE, before
-// token(0) at cell 300000. Keep the request and cached index intact.
+// Diagnostics and session preferences use cells 50..64. The transfer
+// page and cycle rows fit between METHOD_BYTE and token(0).
 const CHECK_ENABLED: u64 = 50;
 const CHECK_PEER: u64 = 51;
 const CHECK_PROGRESS: u64 = 52;
@@ -41,8 +41,16 @@ const CHECK_CODE: u64 = 56;
 const CHECK_MESSAGE: u64 = 57;
 const CHECK_LINE: u64 = 58;
 const CHECK_COLUMN: u64 = 59;
+const POSITION_ENCODING: u64 = 60;
+const RELATED_INFORMATION: u64 = 61;
+const CHECK_WIDTH: u64 = 62;
+const CHECK_EDGES: u64 = 63;
+const CHECK_BLOCKS: u64 = 64;
 const CHECK_PAGE: u64 = 282000;
-const CHECK_REPLY_BYTE: u64 = 2290000;
-const CHECK_JSON: u64 = 290000;
-const CHECK_LIMIT: u64 = 65536;
-const CHECK_REPLY_LIMIT: u64 = 3072;
+const EDGE_ROWS: u64 = 287000;
+const CHECK_POINTS: u64 = 288000;
+// The checker reply and token table use the gap between the request
+// JSON (ends at 2896618) and decl(0) at 3000000. Keep both live.
+const CHECK_REPLY_BYTE: u64 = 2900000 * 8;
+const CHECK_JSON: u64 = 2921000;
+const CHECK_JSON_LIMIT: u64 = 2304;

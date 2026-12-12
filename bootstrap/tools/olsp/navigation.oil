@@ -35,16 +35,25 @@ fn load_text(d: u64) -> unit needs { native } {
     }
 }
 
-// Replace one-based byte columns with zero-based UTF-16 columns in one
-// forward pass. Only ASCII name and delimiter token widths are used for
-// range ends. Supplementary scalars take two units and tabs take one.
+// Both navigation and diagnostics count a validated scalar at its lead
+// byte. UTF-8 counts bytes, UTF-16 uses surrogate pairs, UTF-32 counts one.
+fn position_units(c: u64) -> u64 needs { native } {
+    if c < 128 { 1 } else {
+        if cell(POSITION_ENCODING) == 8 { utf8_lead_width(c) } else {
+            if c >= 240 && cell(POSITION_ENCODING) == 16 { 2 } else { 1 }
+        }
+    }
+}
+
+// Replace one-based byte columns with zero-based editor columns in one
+// forward pass. Only ASCII names and delimiters supply range end widths.
 fn editor_columns() -> unit needs { native } {
     let end = fold t in range(cell(1)) with column = 0 {
         let begin = if t == 0 { 0 } else { start(wrap_sub(t, 1)) };
         let units = fold i in range(wrap_sub(start(t), begin)) with col = column {
             let c = src(wrap_add(begin, i));
             if c == 10 { 0 } else {
-                if utf8_continuation(c) { col } else { wrap_add(col, if c >= 240 { 2 } else { 1 }) }
+                if utf8_continuation(c) { col } else { wrap_add(col, position_units(c)) }
             }
         };
         put(token(t), 3, units);
@@ -75,7 +84,7 @@ fn coordinate(position: u64, key: bytes) -> result needs { native } {
 }
 
 // A position past the end of a line has no identifier under it. Never
-// advance over its line break or round half a surrogate pair to a name.
+// advance over its line break or round part of a scalar to a name.
 fn cursor_offset(line: u64, character: u64) -> u64 needs { native } {
     let end = wrap_add(SOURCE_BYTE, cell(4));
     set(46, SOURCE_BYTE);
@@ -89,7 +98,7 @@ fn cursor_offset(line: u64, character: u64) -> u64 needs { native } {
         let c = packed_get(cell(46));
         if c == 13 || c == 10 { break };
         set(46, wrap_add(cell(46), utf8_lead_width(c)));
-        set(47, wrap_add(cell(47), if c >= 240 { 2 } else { 1 }))
+        set(47, wrap_add(cell(47), position_units(c)))
     };
     if cell(47) == character { wrap_sub(cell(46), SOURCE_BYTE) } else { cell(4) }
 }

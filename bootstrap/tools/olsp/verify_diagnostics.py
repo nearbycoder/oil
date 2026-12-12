@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 
-from verify import changed, closed, finish, init, mib, opened, parse, point, query, rpc, uri
+from verify import changed, closed, finish, init, mib, opened, parse, point, query, rpc, span, uri
 
 folder, host, emulator, other = sys.argv[1:]
 targets = [(host, [])] + ([(other, [emulator])] if emulator else [])
@@ -58,7 +58,10 @@ def stream(checker, regular):
              signed_param.replace("f(-2)", "f(-3)"), signed_param,
              chain, chain, chain[chain.index("fn f3576"):], 'fn main()->unit{let n=len("ab");}',
              unknown, "", "fn", "use dep;" + valid, "model Demo{}", valid,
-             "fn main()->unit{\0}", valid.ljust(65536), valid]
+             "fn main()->unit{\0}", valid.ljust(65536), valid,
+             # --detail would change these unrelated diagnostics.
+             "fn f()->unit{}fn main()->unit{f(1)}",
+             "fn main()->unit{f(false)}fn f(n:u64)->unit{}", valid]
     messages = [packet(text) for text in cases]
     expected = subprocess.check_output([*regular, "--stats", label], input=b"".join(messages),
                                        timeout=15).splitlines(keepends=True)
@@ -119,11 +122,140 @@ def verify_wire(wire):
     assert issues[11]["range"]["start"] == issues[11]["range"]["end"] == point("", 0)
 
 
-def broken_peer(server):
+def ring(count):
+    names = ["main"] + [f"loop_{i}" for i in range(1, count)]
+    return "".join(f"fn {name}()->unit{{{target}()}}\n"
+                   for name, target in zip(names, names[1:] + names[:1]))
+
+
+def cycle_reports(compiler):
+    # Force a checkpoint inside a scalar, non-monotonic positions, an
+    # entry path outside the cycle, and a repeated call to the same name.
+    prefix = 'fn main()->unit{entry()}\r\nfn entry()->unit{first()}\rfn first()->unit{let label="'
+    mixed = (prefix.ljust(255) + '🌱α";finish();finish()}\n' + " " * 300
+             + 'fn middle()->unit{let k="🍋α";first()}\r' + " " * 300
+             + 'fn finish()->unit{let s="😀";middle()}')
+    callback = ("fn apply(x:u64,f:fn(u64)->u64)->u64{f(x)}fn main()->unit{}"
+                "fn left(x:u64)->u64{right(x)}fn right(x:u64)->u64{apply(wrap_add(1,x),left)}")
+    handlers = (valid + "fn a(n:u64,s:bool)->result{let p=defer(b,n);ok(n)}"
+                "fn b(n:u64,s:bool)->result{let p=and_then(defer(okay,n),c);ok(n)}"
+                "fn c(n:u64,s:bool)->result{let p=recover(defer(okay,n),a);ok(n)}"
+                "fn okay(n:u64,s:bool)->result{ok(n)}")
+    name = "x" * 32740
+    long = (valid + f"fn {name}()->unit{{{name}()}}").ljust(65536)
+    reports = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for text in [mixed, ring(1), callback, handlers, long, ring(64)]:
+            Path(tmp, label).write_bytes(text.encode())
+            p = subprocess.run([*compiler, "check", "--json", "--detail", label], cwd=tmp,
+                               capture_output=True, timeout=10)
+            assert p.returncode == 2 and not p.stderr
+            issue, = json.loads(p.stdout)["diagnostics"]
+            assert issue["code"] == "call.cycle"
+            reports[text] = p.stdout
+    return reports
+
+
+def expected_cycle(text, report, encoding, path, related):
+    issue, = json.loads(report)["diagnostics"]
+    data = text.encode()
+
+    def site(edge):
+        return {key: point(text, len(data[:edge[field]].decode()), encoding)
+                for key, field in [("start", "byte"), ("end", "endByte")]}
+
+    expected = dict(code=issue["code"], message=issue["message"], source="ocheck",
+                    severity=1, range=site(issue))
+    if related:
+        expected["relatedInformation"] = [
+            dict(location=dict(uri=path, range=site(edge)),
+                 message=f"{edge['caller']} -> {edge['callee']} ({edge['kind']})")
+            for edge in issue["cycle"]]
+    return expected
+
+
+def cycles(server, checker, reports):
+    # The listener must use the compiler's actual edge order, spans, kinds
+    # and declarations. Large replies require multiple transfer pages.
+    with listener(checker) as path, socket.socket(socket.AF_UNIX) as sock:
+        sock.settimeout(5)
+        sock.connect(path)
+        with sock.makefile("rb") as reply:
+            for text, report in reports.items():
+                sock.sendall(packet(text))
+                assert reply.readline() == report
+
+    scalar = 'fn main()->unit{let value="€☀🌱";🌱}'
+    wires = []
+    for encoding, related in [("utf-8", True), ("utf-16", True), ("utf-32", True),
+                              ("utf-16", False), ("utf-16", None)]:
+        caps = {"general": {"positionEncodings": ["other", encoding]}}
+        if related is not None:
+            caps["textDocument"] = {"publishDiagnostics": {"relatedInformation": related}}
+        # Exercise maximum URI expansion across all 64 locations once.
+        path = "\x01" * 4096 if encoding == "utf-8" else uri
+        data = rpc("initialize", 0, {"capabilities": caps}) + opened(valid, "other")
+        cases = list(reports) if related else [next(iter(reports))]
+        data += opened(cases[0], path)
+        for version, text in enumerate(cases[1:], 2):
+            data += changed(text, version, path)
+        version = len(cases)
+        # Ignore a stale correction. An over-limit cycle still has a
+        # closing call, and neither it nor a later error leaks old edges.
+        large = ring(65)
+        data += (changed(valid, version, path) + changed(large, version + 1, path)
+                 + changed(scalar, version + 2, path) + changed(valid, version + 3, path)
+                 + closed(path) + finish)
+        with listener(checker) as sock:
+            wire = subprocess.check_output([*server, "--check", sock], input=data, timeout=20)
+        wires.append(wire)
+        ready, initial, *notes, over, ordinary, fixed, close, stopped = parse(wire, diagnostics=True)
+        assert ready["result"]["capabilities"]["positionEncoding"] == encoding
+        assert stopped["id"] == 99
+        assert len(notes) == len(cases)
+        for version, (note, text) in enumerate(zip(notes, cases), 1):
+            expected = expected_cycle(text, reports[text], encoding, path, related)
+            assert note["params"] == dict(uri=path, version=version, diagnostics=[expected])
+        issue, = over["params"]["diagnostics"]
+        assert issue == dict(code="call.cycle", severity=1, source="ocheck", message="recursive call cycle",
+                             range=span(large, "main", large.rindex("main"), encoding))
+        issue, = ordinary["params"]["diagnostics"]
+        assert issue["range"] == span(scalar, "🌱", scalar.rindex("🌱"), encoding)
+        assert "relatedInformation" not in issue and issue["code"] == "check"
+        for note in [initial, fixed, close]:
+            assert note["params"]["diagnostics"] == []
+    return wires
+
+
+def bad_replies(reports):
+    for answer in (b"", b"{}\n", b"!" * 163840,
+                   b'{"schema":"oil.check.v1","ok":true,"sourceBytes":0,"diagnostics":[]}\n'):
+        yield valid, answer
+    # Ordinary replies still have a 3 KiB / 64-token budget.
+    success = dict(schema="oil.check.v1", ok=True, sourceBytes=len(valid), diagnostics=[])
+    for extra in ["x" * 3072, [0] * 65]:
+        yield valid, json.dumps(dict(success, extra=extra)).encode() + b"\n"
+    text = next(iter(reports))
+    report = json.loads(reports[text])
+    issue, = report["diagnostics"]
+    first, *rest = issue["cycle"]
+    changes = [dict(endByte=issue["byte"]), dict(cycle=[]), dict(cycle=None),
+               dict(cycleOmitted=True), dict(cycle=[first] * 65), dict(cycle=rest),
+               dict(kind="defer"), dict(cycle=list(reversed(issue["cycle"])))]
+    for patch in [dict(byte=-1), dict(endByte=len(text.encode()) + 1), dict(byte=255),
+                  dict(file="other"), dict(kind='call"'), dict(callee="wrong"),
+                  dict(caller="wrong"), dict(declaration={})]:
+        changes.append(dict(cycle=[dict(first, **patch), *rest]))
+    for change in changes:
+        bad = dict(report, diagnostics=[dict(issue, **change)])
+        yield text, json.dumps(bad).encode() + b"\n"
+    yield text, reports[text].replace(b'"cycle":', b'"cycle":[],"cycle":')
+
+
+def broken_peer(server, reports):
     # A broken, malformed or stale reply cannot clear diagnostics as a
     # successful check. Navigation still works and the stream stays retired.
-    for answer in (b"", b"{}\n", b"!" * 3072,
-                   b'{"schema":"oil.check.v1","ok":true,"sourceBytes":0,"diagnostics":[]}\n'):
+    for text, answer in bad_replies(reports):
         with tempfile.TemporaryDirectory(dir="/tmp") as tmp, socket.socket(socket.AF_UNIX) as sock:
             path = os.path.join(tmp, "bad")
             sock.bind(path)
@@ -133,10 +265,10 @@ def broken_peer(server):
                 try:
                     with sock.accept()[0] as peer:
                         peer.settimeout(5)
-                        p.stdin.write(init + opened(valid))
+                        p.stdin.write(init + opened(text))
                         p.stdin.flush()
                         with peer.makefile("rb") as source:
-                            assert source.read(len(packet(valid))) == packet(valid)
+                            assert source.read(len(packet(text))) == packet(text)
                         if answer:
                             peer.sendall(answer)
                     out, err = p.communicate(changed(unknown, 2) + query(9) + finish, timeout=8)
@@ -152,6 +284,7 @@ def broken_peer(server):
 
 data = traffic()
 reference = None
+cycle_reference = None
 for target, runner in targets:
     server = [*runner, Path(folder, target)]
     checker = [*runner, Path(folder, "checker-" + target)]
@@ -163,5 +296,10 @@ for target, runner in targets:
         reference = subprocess.check_output(["tools/olsp/checked.sh", server[-1], checker[-1]],
                                             input=data, timeout=30)
     assert wire == reference, "diagnostics differ between launcher and targets"
-    broken_peer(server)
-print(f"olsp persistent diagnostics passed on {len(targets)} target(s)")
+    reports = cycle_reports([*runner, Path("seeds", "oil-" + target).resolve()])
+    checked = cycles(server, checker, reports)
+    if cycle_reference is None:
+        cycle_reference = checked
+    assert checked == cycle_reference, "cycle diagnostics differ between targets"
+    broken_peer(server, reports)
+print(f"olsp persistent diagnostics and cycle traces passed on {len(targets)} target(s)")

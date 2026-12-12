@@ -24,7 +24,7 @@ compiler=( "${runner[@]}" "${OIL_SEED:-$dir/../../seeds/oil-$host}" )
 "${runner[@]}" "$tmp/prepare" "$index"/{scan,declarations,query,buffer}.oil \
     "$tmp"/{parser,cursor,buffer}.oil
 
-"${compiler[@]}" build "$dir/layout.oil" "$lib/ascii.oil" "$lib"/streams/{page,input,records}.oil \
+"${compiler[@]}" build "$dir"/{layout,check-limits}.oil "$lib/ascii.oil" "$lib"/streams/{page,input,records}.oil \
     "$lib"/json/{strings,parse,navigation,quote}.oil "$lib/utf8/codec.oil" \
     "$tmp/parser.oil" "$index/links.oil" "$tmp"/{cursor,buffer}.oil \
-    "$dir"/{transport,documents,navigation,diagnostics,main}.oil -o "$1" --target "${2:-$host}"
+    "$dir"/{transport,documents,navigation,cycles,diagnostics,main}.oil -o "$1" --target "${2:-$host}"
