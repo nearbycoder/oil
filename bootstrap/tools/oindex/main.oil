@@ -8,6 +8,7 @@ fn main() -> unit needs { native, fs, args, stdin, stdout } {
     if cell(19) != 0 || cell(20) != 0 || cell(10) >= 5 { references() };
     if cell(10) == 5 || cell(10) == 6 || cell(10) == 8 { closure() };
     if cell(10) == 8 { trace_path() };
+    if cell(10) == 9 { index_cycles() };
     if cell(10) == 7 { locate() };
     out("{\"schema\":\"oil.index.v1\",\"ok\":true,\"bytes\":");
     number(cell(4));
@@ -29,6 +30,7 @@ fn main() -> unit needs { native, fs, args, stdin, stdout } {
     if cell(20) != 0 { graph() };
     if cell(10) == 7 { cursor() };
     if cell(10) == 8 { index_path() };
+    if cell(10) == 9 { out(",\"cyclicComponents\":"); number(cell(27)) };
     out("}\n");
     flush()
 }

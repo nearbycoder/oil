@@ -156,6 +156,12 @@ fn signature(d: u64) -> unit needs { native, stdout } {
     number(symbol_id(d));
     location(cell(d));
     if get(d, 13) != 0 { out(",\"distance\":"); number(wrap_sub(get(d, 13), 1)) };
+    if cell(10) == 9 {
+        out(",\"component\":");
+        number(symbol_id(get(d, 12)));
+        out(",\"componentSize\":");
+        number(get(d, 15))
+    };
     out(",\"start\":");
     number(start(get(d, 1)));
     out(",\"bodyStart\":");

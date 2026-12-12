@@ -1,6 +1,6 @@
 // A single selector keeps query results stable and argument errors explicit.
 fn synopsis() -> bytes {
-    "oindex --graph [--locals] [--] [FILE ...] or oindex [--calls | --external] [--locals] [--name NAME | --prefix TEXT | --effect CAP | --refs NAME | --deps NAME | --impact NAME | --path FROM TO | --at BYTE | --position FILE_INDEX LINE COLUMN] [--] [FILE ...]"
+    "oindex --graph [--locals] [--] [FILE ...] or oindex [--calls | --external] [--locals] [--name NAME | --prefix TEXT | --effect CAP | --refs NAME | --deps NAME | --impact NAME | --path FROM TO | --cycles | --at BYTE | --position FILE_INDEX LINE COLUMN] [--] [FILE ...]"
 }
 fn usage() -> unit needs { native, stdout } {
     write("{\"schema\":\"oil.index.v1\",\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"");
@@ -78,8 +78,9 @@ fn options() -> unit needs { args, native, stdout } {
     if equal(flag, "--at") { set(10, 7) };
     if equal(flag, "--position") { set(10, 7); set(34, 1) };
     if equal(flag, "--path") { set(10, 8) };
-    if cell(10) != 0 {
-        if cell(20) != 0 { usage() };
+    if equal(flag, "--cycles") { set(10, 9); inc(6) };
+    if cell(20) != 0 && cell(10) != 0 { usage() };
+    if cell(10) != 0 && cell(10) <= 8 {
         let text = arg(wrap_add(cell(6), 1));
         if cell(10) == 7 {
             if cell(34) == 0 {
@@ -184,6 +185,74 @@ fn trace_path() -> unit needs { native } {
         set(24, if site == 0 { 0 } else { decl(cell(link(site)) / 17592186044416) })
     }
 }
+// Kosaraju's first pass. The DFS stack and finish order each have 16,384
+// entries. Field 11 is the next site to explore, 12 records a self-edge.
+fn dfs_enter(d: u64) -> unit needs { native } {
+    put(d, 11, body_start(d));
+    put(4060000, cell(22), d);
+    inc(22)
+}
+fn finish_order() -> unit needs { native } {
+    for n in range(cell(8)) {
+        if get(decl(n), 11) == 0 { dfs_enter(decl(n)) };
+        while cell(22) != 0 {
+            let top = wrap_sub(cell(22), 1);
+            let d = get(4060000, top);
+            let site = get(d, 11);
+            if site == get(d, 3) {
+                set(22, top);
+                put(4076384, cell(23), d);
+                inc(23)
+            } else {
+                put(d, 11, wrap_add(site, 1));
+                let to = target(site);
+                if to == d { put(d, 12, 1) };
+                if to != 0 && get(to, 11) == 0 { dfs_enter(to) }
+            }
+        }
+    }
+}
+// Flood the transpose in decreasing finish order. The finished stack is
+// now a queue. Field 15 marks assigned vertices and finally holds size.
+fn component_add(d: u64) -> unit needs { native } {
+    if get(d, 15) == 0 {
+        put(d, 15, 1);
+        if d < cell(25) { set(25, d) };
+        put(4060000, cell(22), d);
+        inc(22)
+    }
+}
+fn component(root: u64) -> unit needs { native } {
+    set(22, 0);
+    set(25, root);
+    set(26, 0);
+    component_add(root);
+    while cell(26) < cell(22) {
+        set(24, get(get(4060000, cell(26)), 14));
+        inc(26);
+        while cell(24) != 0 {
+            let entry = cell(link(cell(24)));
+            component_add(decl(entry / 17592186044416));
+            set(24, (entry / 33554432) & 524287)
+        }
+    };
+    if cell(22) > 1 || get(root, 12) != 0 {
+        inc(27);
+        for i in range(cell(22)) {
+            let d = get(4060000, i);
+            put(d, 12, cell(25));
+            put(d, 15, cell(22))
+        }
+    }
+}
+fn index_cycles() -> unit needs { native } {
+    finish_order();
+    while cell(23) != 0 {
+        set(23, wrap_sub(cell(23), 1));
+        let root = get(4076384, cell(23));
+        if get(root, 15) == 0 { component(root) }
+    }
+}
 fn under_cursor(i: u64) -> bool needs { native } {
     start(i) <= cell(25) && cell(25) < wrap_add(start(i), size(i))
 }
@@ -214,7 +283,9 @@ fn selected(d: u64) -> bool needs { native } {
         d == cell(26)
     } else {
         if cell(10) == 8 { get(d, 11) != 0 } else {
-            if cell(10) >= 5 { get(d, 13) != 0 } else { direct_selection(d) }
+            if cell(10) == 9 { get(d, 12) != 0 } else {
+                if cell(10) >= 5 { get(d, 13) != 0 } else { direct_selection(d) }
+            }
         }
     }
 }

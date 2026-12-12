@@ -1,5 +1,6 @@
 """Run from bootstrap via verify.sh. Only the test driver needs Python."""
 import json
+import random
 import re
 import tempfile
 from pathlib import Path
@@ -220,6 +221,31 @@ assert distances(calls, "--deps", "none") == {}
 cycle = b"""fn a()->unit{b(); c()} fn b()->unit{a(); c()} fn c()->unit{c()} fn d()->unit{a()}"""
 assert distances(cycle, "--deps", "a") == {"a": 0, "b": 1, "c": 1}
 assert distances(cycle, "--impact", "c") == {"a": 1, "b": 1, "c": 0, "d": 2}
+assert query(compiler, "--cycles")["cyclicComponents"] == 0
+assert query(b"", "--cycles")["declarations"] == []
+query(cycle, "--graph", "--cycles", error="usage")
+groups = query(cycle, "--calls", "--cycles")
+assert groups["cyclicComponents"] == 2
+assert [(f["id"], f["component"], f["componentSize"]) for f in groups["declarations"]] == [
+    (0, 0, 2), (1, 0, 2), (2, 2, 1)
+]
+callback_loop = b"fn a()->unit{defer(b, 0)} fn b()->unit{recover(t, a)} model C{step b;}"
+assert query(callback_loop, "--cycles")["matched"] == 2
+# Obtain strongly connected groups independently by closing a relation.
+rng = random.Random(5381)
+for probability in (0.015, 0.035, 0.055, 0.2):
+    ids = range(40)
+    edges = [{j for j in ids if rng.random() < probability} for _ in ids]
+    source = "".join(f"fn n{i}()->unit{{" + "".join(f"n{j}();" for j in sorted(edges[i])) + "}" for i in ids)
+    for k in ids:
+        for i in ids:
+            if k in edges[i]:
+                edges[i].update(edges[k])
+    mutually = {i: [j for j in edges[i] if i in edges[j]] for i in ids if i in edges[i]}
+    expected = {i: (min(group), len(group)) for i, group in mutually.items()}
+    groups = query(source.encode(), "--cycles")
+    assert groups["cyclicComponents"] == len(set(expected.values()))
+    assert {f["id"]: (f["component"], f["componentSize"]) for f in groups["declarations"]} == expected
 # A BFS witness uses the first call site per edge and first source-order
 # discovery to break ties. A back edge and a longer detour come first.
 routes = b"""fn sink()->unit{}
@@ -333,6 +359,10 @@ dist = distances(chain, "--impact", "f0")
 assert len(dist) == 16384 and dist["f16383"] == 16383
 doc = query(chain, "--path", "f16383", "f0")
 assert doc["path"] == list(reversed(range(16384))) and len(doc["steps"]) == 16383
+ring = chain.replace(b"{}", b"{f16383()}", 1)
+doc = query(ring, "--cycles")
+assert doc["matched"] == 16384 and doc["cyclicComponents"] == 1
+assert all(f["component"] == 0 and f["componentSize"] == 16384 for f in doc["declarations"])
 assert query(chain, "--calls", "--name", "f16383")["declarations"][0]["calls"][0]["target"] == 16382
 query(chain + b"fn extra()->unit{}", error="declaration_limit")
 info = query(b"bad input ignored", "--help")
