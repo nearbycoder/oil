@@ -1,0 +1,29 @@
+fn main() -> unit needs { native, stdout } {
+    if utf8_script_extension_matches(1114112, utf8_script(65))
+        || utf8_script_extension_matches(0, 0)
+        || utf8_script_extension_matches(12540, utf8_script(12540)) {
+        let ignored = fault("invalid script extension", 0);
+    };
+    let total = fold c in range(1114112) with offset = 1114112 {
+        let group = utf8_extension_slot(c);
+        if group == 0 {
+            if !utf8_script_extension_matches(c, utf8_script(c)) {
+                let ignored = fault("default script missing", c);
+            };
+            let saved = put_cell(c, 0);
+            offset
+        } else {
+            let saved = put_cell(c, 1);
+            for i in range(179) {
+                let member = utf8_script_extension_matches(c, utf8_script_tag(i));
+                let written = put_cell(wrap_add(offset, i), if member { 1 } else { 0 });
+            };
+            wrap_add(offset, 179)
+        }
+    };
+    for page in range(wrap_add(total, 4095) / 4096) {
+        let start = wrap_mul(page, 4096);
+        let left = wrap_sub(total, start);
+        let sent = write_cells(start, if left < 4096 { left } else { 4096 });
+    }
+}

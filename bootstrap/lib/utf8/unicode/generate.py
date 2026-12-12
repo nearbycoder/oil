@@ -6,6 +6,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 FILES = {
+    'ScriptExtensions.txt': '5c9d34a922f687726f2a8bcf57d49f905987e51f1b21b58c95a00fbe255cec23',
     'PropertyValueAliases.txt': '06c4c8eaf7b0bf34abe73b113da1215bd784ac254d4c223600b90267caa4bbbd',
     'Scripts.txt': '0071fd81b6aeae25f6e8bce8efec3066a6476a91b49bdb2f52dc76e817862a6a',
     'extracted/DerivedGeneralCategory.txt': 'd6b151d2d40ee9b1876d26f417980f45ffae47b6055ccf7203cb31f07a030f94',
@@ -322,6 +323,48 @@ export fn utf8_script_matches(c: u64, tag: u64) -> bool {
     alias_file('script', groups)
 
 
+def script_extensions(root):
+    tags = sorted(aliases(root, 'sc'))
+    groups = [()]
+    slots = bytearray(0x110000)
+    for span, (value,) in properties(root, 'ScriptExtensions.txt'):
+        members = tuple(value.split())
+        assert set(members).issubset(tags)
+        if members not in groups:
+            groups.append(members)
+        for cp in span:
+            assert slots[cp] == 0
+            slots[cp] = groups.index(members)
+    # A marker per code point, then one membership byte per script for
+    # every explicitly listed code point, in scalar and short-name order.
+    digest = sha256(bytes(bool(n) for n in slots))
+    for n in slots:
+        if n:
+            digest.update(bytes(tag in groups[n] for tag in tags))
+    (HERE / 'extensions.sha256').write_text(digest.hexdigest() + '\n')
+    source = HEADER + packed_table('utf8_extension_slot', slots)
+    expressions = []
+    for n, members in enumerate(groups[1:], 1):
+        codes = [int.from_bytes(tag.encode('ascii'), 'big') for tag in members]
+        expressions.append((n, '||'.join(f'tag=={code}' for code in codes)))
+    source += '''
+fn utf8_extension_member(c: u64, tag: u64) -> bool {
+  '''
+    source += tree(expressions) + '\n}\n'
+    source += '''
+// Explicit Script_Extensions sets replace the Script property. They
+// can omit the character's default script, including Common or Inherited.
+export fn utf8_script_extension_matches(c: u64, tag: u64) -> bool {
+    if c > 1114111 || tag == 0 { false } else {
+        let group = utf8_extension_slot(c);
+        if group == 0 { utf8_script_matches(c, tag) }
+        else { utf8_extension_member(group, tag) }
+    }
+}
+'''
+    (HERE / 'extensions.oil').write_text(source)
+
+
 def classification(root):
     props = [0] * 0x110000
     for span, (category,) in properties(root, 'extracted/DerivedGeneralCategory.txt'):
@@ -380,4 +423,5 @@ if __name__ == '__main__':
     classification(Path(sys.argv[1]))
     general_categories(Path(sys.argv[1]))
     script_data(Path(sys.argv[1]))
+    script_extensions(Path(sys.argv[1]))
     full_folding(Path(sys.argv[1]))
