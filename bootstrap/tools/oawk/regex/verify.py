@@ -9,6 +9,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+FLAGS = ("--must-use", "--strict-borrows")
 ORACLE = r"""
 BEGIN {
     for (i=1;i<ARGC;i+=4) {
@@ -265,14 +266,14 @@ def verify(after_tests=None):
         for host, runner in runners.items():
             seed = path / f"oil-linux-{host}"
             binary = path / host
-            run(*runner, seed, "build", path / "regex.oil", path / "driver.oil", "-o", binary)
+            run(*runner, seed, "build", *FLAGS, path / "regex.oil", path / "driver.oil", "-o", binary)
             if host != arch:
                 cross = path / f"cross-{host}"
-                run(path / f"oil-linux-{arch}", "build", path / "regex.oil",
+                run(path / f"oil-linux-{arch}", "build", *FLAGS, path / "regex.oil",
                     path / "driver.oil", "-o", cross, "--target", f"linux-{host}")
                 assert cross.read_bytes() == binary.read_bytes(), "cross-build output differs"
             bounds = path / f"{host}-bounds"
-            run(*runner, seed, "build", path / "regex.oil", path / "bounds.oil", "-o", bounds)
+            run(*runner, seed, "build", *FLAGS, path / "regex.oil", path / "bounds.oil", "-o", bounds)
             assert run(*runner, bounds) == b""
             compare([*runner, binary], cases())
             compare([*runner, binary], simple_runs())

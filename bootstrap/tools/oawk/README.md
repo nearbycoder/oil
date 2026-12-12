@@ -1,18 +1,20 @@
 # Freestanding oawk
 
-This AWK interpreter builds directly with a [Linux Oil seed](../../README.md).
-The executable needs only the kernel. It covers a subset of the
+This AWK interpreter builds directly with a [native Oil seed](../../README.md).
+The Linux executable needs only the kernel. It covers a subset of the
 [general oawk CLI](../../../tools/oawk/main.oil) in pure Oil.
 
 From the repository root with Bash on Linux x64, choose a new output filename.
 
 ```sh
-./bootstrap/seeds/oil-linux-x64 build bootstrap/tools/oawk/{number,regex,records,engine,main}.oil -o ./oawk
+./bootstrap/seeds/oil-linux-x64 build --must-use --strict-borrows \
+  bootstrap/tools/oawk/{number,regex,records,engine,main}.oil -o ./oawk
 printf 'art,blue,2\nink,green,3' | ./oawk -F, -v OFS=: print NR 2 1
 printf 'a\t3\taction\nb\t7\n' | ./oawk -F '\t' print 1 2
 ```
 
-On ARM64 substitute `oil-linux-arm64`.
+On Linux ARM64 substitute `oil-linux-arm64`. On Apple silicon use
+[`oil-macos-arm64`](../../targets/macos/README.md) with the same flags and sources.
 
 ## Records and fields
 
@@ -105,7 +107,8 @@ The limit is 1,048,576
 bytes per record excluding the separator. A selector can address at most
 1,048,577 fields. Larger records or invalid arguments stop with
 status 2 and a one-based diagnostic on stderr. Earlier records may
-already have been printed. The script parser reports syntax errors with status 1.
+already have been printed. A syntax error stops the parser before input
+processing with status 1, or status 2 if writing the diagnostic fails.
 
 ## Column totals
 
@@ -245,9 +248,10 @@ printf 'one---two--end' | ./oawk -v 'RS=--+' '{print NR, $0, length(RT)}'
 
 ## Verification
 
-Run `bootstrap/tools/oawk/verify.sh` with a CSV-capable GNU awk, Python 3,
-readelf and Bash. This exercises the CLI, record edits, generated programs,
-number formatting and the regex matcher.
+Run `bootstrap/tools/oawk/verify.sh` on Linux with a CSV-capable GNU awk,
+Python 3, readelf and Bash. It enables `--must-use` and `--strict-borrows`
+for the CLI, record edits, generated programs, number formatting and the
+regex matcher.
 Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to check both targets and
 compare cross-compiled images with the other seed's output. The tests
 compare stdout and status in the C locale, including generated records,

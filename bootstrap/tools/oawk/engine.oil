@@ -11,7 +11,12 @@ fn ae_inc(p: u64) -> unit needs { native } { ae_set(p, wrap_add(cell(p), 1)) }
 fn ae_at(p: u64, i: u64) -> u64 needs { native } { cell(wrap_add(p, i)) }
 fn ae_put(p: u64, i: u64, v: u64) -> unit needs { native } { ae_set(wrap_add(p, i), v) }
 fn ae_require(okay: bool) -> unit needs { native, stderr } {
-    if !okay { let diagnostic = write_error("oawk: invalid program\n"); process_exit(1) }
+    if !okay {
+        match write_error("oawk: invalid program\n") {
+            ok(written) { process_exit(1) }
+            err(code) { process_exit(2) }
+        }
+    }
 }
 
 fn ae_digit(c: u64) -> bool { c >= 48 && c <= 57 }

@@ -903,8 +903,15 @@ def main():
         'BEGIN{switch(x){case y:print x}}',
         'BEGIN{switch(x){print x}}',
     ]:
-        result = run([*sys.argv[1:], invalid], b"")
-        assert result.returncode != 0 and result.stderr, (invalid, result)
+        result = run([*sys.argv[1:], invalid], b"one two 95\n")
+        assert (result.returncode, result.stdout, result.stderr) == (
+            1, b"", b"oawk: invalid program\n"), (invalid, result)
+    # A read-only descriptor makes the parser's diagnostic write fail.
+    with open(os.devnull, "rb") as unwritable:
+        result = subprocess.run([*sys.argv[1:], "$3 >= 95 {print $2,$1,}"],
+                                input=b"one two 95\n", stdout=subprocess.PIPE,
+                                stderr=unwritable, timeout=5)
+        assert (result.returncode, result.stdout) == (2, b""), result
     reject(["{print $1}" + " " * 4096], b"program exceeds 4096")
     reject(["-F,", "sum", "1"], b"sum overflow at record 2", b"9223372036854775807\n1")
     reject(["-F,", "sum", "2"], b"numeric overflow at record 2", b"\n," + b" " * 4090 + b"9223372036854775808")

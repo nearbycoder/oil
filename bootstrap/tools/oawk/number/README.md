@@ -18,7 +18,8 @@ fn main() -> unit needs { native, stdout } {
 Save the caller as `ratio.oil`. From the repository root, build with the seed matching your CPU.
 
 ~~~sh
-./bootstrap/seeds/oil-linux-x64 build bootstrap/tools/oawk/number.oil ratio.oil -o ./ratio
+./bootstrap/seeds/oil-linux-x64 build --must-use --strict-borrows \
+    bootstrap/tools/oawk/number.oil ratio.oil -o ./ratio
 ./ratio
 ~~~
 
@@ -88,8 +89,8 @@ On ARM64, set `QEMU_X86_64` to the x64 emulator. With no emulator configured the
 ~~~sh
 dir=$(mktemp -d)
 for name in parse format; do
-    ./bootstrap/seeds/oil-linux-x64 build bootstrap/tools/oawk/number.oil \
-        "bootstrap/tools/oawk/number/$name"_bench.oil -o "$dir/$name"
+    ./bootstrap/seeds/oil-linux-x64 build --must-use --strict-borrows \
+        bootstrap/tools/oawk/number.oil "bootstrap/tools/oawk/number/$name"_bench.oil -o "$dir/$name"
     time "$dir/$name"
 done
 ~~~

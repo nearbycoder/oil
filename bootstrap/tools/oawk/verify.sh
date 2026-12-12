@@ -16,8 +16,9 @@ cp tools/oawk/engine/test.py "$d/engine.py"
 cp "seeds/oil-linux-$host" "$d/"
 if [[ -n $runner ]]; then cp "seeds/oil-linux-$other" "$d/"; fi
 seed="$d/oil-linux-$host"
+flags=(--must-use --strict-borrows)
 src=("$d"/{number,regex,records,engine,main}.oil)
-"$seed" check "${src[@]}"
+"$seed" check "${flags[@]}" "${src[@]}"
 cat > "$d/record.expected" <<'EOF'
 3|a:bc:def|a|bc|def
 5|a:bc:def|a|bc|def||
@@ -29,13 +30,13 @@ cat > "$d/record.expected" <<'EOF'
 2|a:bc:def->|a:bc:def|
 EOF
 for cpu in "$host" "$other"; do
-    "$seed" build "$d/regex.oil" "$d/records.oil" "$d/test_records.oil" -o "$d/edit-$cpu" --target "linux-$cpu"
+    "$seed" build "${flags[@]}" "$d"/{regex,records,test_records}.oil -o "$d/edit-$cpu" --target "linux-$cpu"
     if [[ $cpu == "$host" ]]; then
         "$d/edit-$cpu" | cmp - "$d/record.expected"
     elif [[ -n $runner ]]; then
         "$runner" "$d/edit-$cpu" | cmp - "$d/record.expected"
     fi
-    "$seed" build "${src[@]}" -o "$d/$cpu" --target "linux-$cpu"
+    "$seed" build "${flags[@]}" "${src[@]}" -o "$d/$cpu" --target "linux-$cpu"
     if readelf -l "$d/$cpu" | grep -Eq 'INTERP|DYNAMIC|RWE'; then
         echo "unexpected executable segment on $cpu" >&2
         exit 1
@@ -44,7 +45,7 @@ done
 python3 "$d/cli.py" "$d/$host"
 python3 "$d/engine.py" "$d/$host"
 if [[ -n $runner ]]; then
-    "$runner" "$d/oil-linux-$other" build "${src[@]}" -o "$d/from-$other"
+    "$runner" "$d/oil-linux-$other" build "${flags[@]}" "${src[@]}" -o "$d/from-$other"
     cmp "$d/$other" "$d/from-$other"
     python3 "$d/cli.py" "$runner" "$d/$other"
     python3 "$d/engine.py" "$runner" "$d/$other"

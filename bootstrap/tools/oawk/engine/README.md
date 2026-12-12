@@ -8,7 +8,7 @@ Build from the repository root in Bash. Choose an unused output path.
 On Linux ARM64, substitute the ARM64 seed in the first line.
 
 ```sh
-./bootstrap/seeds/oil-linux-x64 build \
+./bootstrap/seeds/oil-linux-x64 build --must-use --strict-borrows \
   bootstrap/tools/oawk/{number,regex,records,engine,main}.oil -o ./oawk
 printf 'west 2\neast 3\nwest 7\n' | ./oawk '
   { total[$1] += $2 }
@@ -115,8 +115,9 @@ custom comparison callbacks, external commands or redirected output.
 Unspecified iteration order and ties between mixed sparse keys can differ
 from GNU awk. Nonfinite arithmetic and some GNU format extensions are
 outside the supported subset. See the [regex notes](../regex/README.md)
-for pattern and capture limits. A syntax failure exits with status 1.
-Runtime failures such as division by zero exit with status 2.
+for pattern and capture limits. A syntax failure exits with status 1
+if the parser can write its diagnostic. A failed diagnostic write or
+a runtime failure such as division by zero exits with status 2.
 
 ## Verification
 
