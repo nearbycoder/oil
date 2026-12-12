@@ -1,0 +1,883 @@
+{
+  "study": "odu",
+  "environment": {
+    "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+    "platform": "Linux-7.2.10-1-cachyos-x86_64-with-glibc2.44",
+    "core": 27,
+    "python": "3.14.8",
+    "filesystem": "tmpfs",
+    "oracle": "du (GNU coreutils) 9.12",
+    "loadavg_start": [
+      2.3525390625,
+      1.9365234375,
+      2.4443359375
+    ],
+    "loadavg_end": [
+      2.3525390625,
+      1.9365234375,
+      2.4443359375
+    ]
+  },
+  "sha256": {
+    "before": "4eb5328985c9dfda023364fa0b3bebd91d6df62bb213f0d66017767b056cffa2",
+    "after": "51c12ec42b627782a7817795461be2c86e0839f05a3884174641b292a1737cb7"
+  },
+  "clock": "perf_counter_ns",
+  "random_seed": 73547,
+  "warmups": 2,
+  "runs": 31,
+  "pair_order_first_side": [
+    [
+      "allocated/suffix/before",
+      "apparent/suffix/after",
+      "allocated/glob/after",
+      "apparent/glob/after",
+      "apparent/all/after",
+      "allocated/all/after"
+    ],
+    [
+      "allocated/all/before",
+      "allocated/suffix/before",
+      "allocated/glob/after",
+      "apparent/all/after",
+      "apparent/glob/before",
+      "apparent/suffix/before"
+    ],
+    [
+      "allocated/glob/after",
+      "allocated/all/after",
+      "allocated/suffix/before",
+      "apparent/all/before",
+      "apparent/suffix/after",
+      "apparent/glob/after"
+    ],
+    [
+      "apparent/suffix/before",
+      "allocated/glob/after",
+      "apparent/all/before",
+      "apparent/glob/after",
+      "allocated/suffix/before",
+      "allocated/all/after"
+    ],
+    [
+      "apparent/suffix/before",
+      "apparent/all/before",
+      "allocated/glob/after",
+      "apparent/glob/before",
+      "allocated/all/after",
+      "allocated/suffix/after"
+    ],
+    [
+      "apparent/glob/before",
+      "allocated/suffix/after",
+      "allocated/all/after",
+      "apparent/all/after",
+      "allocated/glob/after",
+      "apparent/suffix/after"
+    ],
+    [
+      "apparent/suffix/before",
+      "apparent/all/after",
+      "allocated/all/after",
+      "allocated/suffix/before",
+      "allocated/glob/before",
+      "apparent/glob/after"
+    ],
+    [
+      "apparent/all/after",
+      "allocated/suffix/before",
+      "allocated/glob/before",
+      "apparent/suffix/after",
+      "allocated/all/before",
+      "apparent/glob/before"
+    ],
+    [
+      "apparent/glob/before",
+      "allocated/all/after",
+      "allocated/suffix/after",
+      "apparent/suffix/before",
+      "apparent/all/before",
+      "allocated/glob/after"
+    ],
+    [
+      "allocated/all/before",
+      "allocated/glob/before",
+      "allocated/suffix/before",
+      "apparent/all/after",
+      "apparent/suffix/before",
+      "apparent/glob/before"
+    ],
+    [
+      "allocated/glob/before",
+      "apparent/suffix/after",
+      "allocated/all/after",
+      "apparent/glob/after",
+      "apparent/all/after",
+      "allocated/suffix/after"
+    ],
+    [
+      "apparent/glob/after",
+      "allocated/suffix/before",
+      "allocated/glob/before",
+      "apparent/suffix/after",
+      "allocated/all/after",
+      "apparent/all/after"
+    ],
+    [
+      "allocated/glob/after",
+      "allocated/suffix/after",
+      "allocated/all/after",
+      "apparent/suffix/after",
+      "apparent/all/before",
+      "apparent/glob/before"
+    ],
+    [
+      "apparent/glob/before",
+      "allocated/all/before",
+      "allocated/suffix/before",
+      "allocated/glob/before",
+      "apparent/suffix/before",
+      "apparent/all/before"
+    ],
+    [
+      "allocated/suffix/after",
+      "apparent/suffix/before",
+      "apparent/all/before",
+      "apparent/glob/before",
+      "allocated/glob/after",
+      "allocated/all/after"
+    ],
+    [
+      "allocated/suffix/before",
+      "allocated/glob/before",
+      "apparent/glob/before",
+      "apparent/suffix/after",
+      "apparent/all/before",
+      "allocated/all/before"
+    ],
+    [
+      "allocated/suffix/after",
+      "allocated/glob/before",
+      "apparent/glob/after",
+      "apparent/suffix/after",
+      "apparent/all/before",
+      "allocated/all/after"
+    ],
+    [
+      "apparent/glob/before",
+      "allocated/glob/after",
+      "apparent/suffix/before",
+      "allocated/suffix/before",
+      "apparent/all/before",
+      "allocated/all/before"
+    ],
+    [
+      "apparent/all/before",
+      "allocated/glob/after",
+      "allocated/suffix/after",
+      "apparent/suffix/before",
+      "allocated/all/before",
+      "apparent/glob/after"
+    ],
+    [
+      "apparent/suffix/before",
+      "apparent/all/after",
+      "allocated/all/before",
+      "apparent/glob/before",
+      "allocated/glob/before",
+      "allocated/suffix/after"
+    ],
+    [
+      "apparent/suffix/after",
+      "apparent/all/before",
+      "allocated/glob/before",
+      "allocated/all/before",
+      "apparent/glob/before",
+      "allocated/suffix/after"
+    ],
+    [
+      "apparent/glob/after",
+      "allocated/all/before",
+      "allocated/suffix/before",
+      "apparent/all/before",
+      "apparent/suffix/after",
+      "allocated/glob/before"
+    ],
+    [
+      "apparent/suffix/after",
+      "allocated/glob/after",
+      "apparent/glob/before",
+      "apparent/all/after",
+      "allocated/all/before",
+      "allocated/suffix/after"
+    ],
+    [
+      "allocated/suffix/after",
+      "allocated/glob/after",
+      "apparent/glob/before",
+      "apparent/suffix/after",
+      "allocated/all/after",
+      "apparent/all/before"
+    ],
+    [
+      "apparent/all/after",
+      "apparent/suffix/after",
+      "allocated/suffix/before",
+      "allocated/all/before",
+      "allocated/glob/before",
+      "apparent/glob/before"
+    ],
+    [
+      "allocated/suffix/after",
+      "allocated/all/before",
+      "apparent/suffix/after",
+      "allocated/glob/after",
+      "apparent/all/after",
+      "apparent/glob/before"
+    ],
+    [
+      "allocated/suffix/after",
+      "allocated/all/after",
+      "apparent/suffix/before",
+      "apparent/glob/after",
+      "apparent/all/after",
+      "allocated/glob/before"
+    ],
+    [
+      "apparent/all/before",
+      "apparent/suffix/after",
+      "apparent/glob/before",
+      "allocated/glob/before",
+      "allocated/suffix/before",
+      "allocated/all/after"
+    ],
+    [
+      "apparent/all/after",
+      "allocated/suffix/after",
+      "apparent/glob/after",
+      "allocated/all/before",
+      "allocated/glob/before",
+      "apparent/suffix/before"
+    ],
+    [
+      "allocated/all/after",
+      "apparent/all/after",
+      "apparent/suffix/after",
+      "allocated/suffix/before",
+      "apparent/glob/before",
+      "allocated/glob/before"
+    ],
+    [
+      "apparent/suffix/after",
+      "apparent/all/before",
+      "apparent/glob/before",
+      "allocated/glob/before",
+      "allocated/all/after",
+      "allocated/suffix/after"
+    ],
+    [
+      "allocated/glob/before",
+      "allocated/all/after",
+      "allocated/suffix/before",
+      "apparent/suffix/after",
+      "apparent/glob/before",
+      "apparent/all/after"
+    ],
+    [
+      "allocated/suffix/after",
+      "allocated/glob/before",
+      "apparent/glob/after",
+      "apparent/all/after",
+      "allocated/all/after",
+      "apparent/suffix/before"
+    ]
+  ],
+  "results": {
+    "allocated/all": {
+      "args": [
+        "-skl",
+        "."
+      ],
+      "stdout": "65024\t.\n",
+      "before": {
+        "warmups_ns": [
+          5208499,
+          4576448
+        ],
+        "samples_ns": [
+          4498100,
+          3813560,
+          4651496,
+          5799772,
+          4726974,
+          4763183,
+          3761942,
+          4081532,
+          3993595,
+          3750362,
+          4002875,
+          3796530,
+          3851578,
+          3782741,
+          3725622,
+          3811150,
+          8165164,
+          4387293,
+          6396375,
+          6323827,
+          6492333,
+          4289037,
+          7551723,
+          5454943,
+          4798302,
+          3935307,
+          4321916,
+          4896119,
+          3900687,
+          3798231,
+          5001566
+        ],
+        "median_ms": 4.321916
+      },
+      "after": {
+        "warmups_ns": [
+          6011067,
+          4956027
+        ],
+        "samples_ns": [
+          5888120,
+          3996835,
+          5008545,
+          5963568,
+          4599787,
+          4046823,
+          3869598,
+          4022244,
+          4543689,
+          3902237,
+          4201169,
+          3739352,
+          4265337,
+          3810790,
+          3758222,
+          3802841,
+          5503102,
+          4264387,
+          5068714,
+          7755387,
+          5605288,
+          5426753,
+          6836532,
+          4835310,
+          4625386,
+          4894808,
+          4439881,
+          5932718,
+          4240458,
+          3881408,
+          4587578
+        ],
+        "median_ms": 4.543689
+      },
+      "paired_after_minus_before": {
+        "wins": 13,
+        "ties": 0,
+        "losses": 18,
+        "median_ms": 0.08317700000000006,
+        "interval_95_ms": [
+          -0.12290599999999952,
+          0.19829399999999975
+        ]
+      }
+    },
+    "allocated/suffix": {
+      "args": [
+        "-skl",
+        "--exclude=*.tmp",
+        "."
+      ],
+      "stdout": "48640\t.\n",
+      "before": {
+        "warmups_ns": [
+          12551278,
+          14153862
+        ],
+        "samples_ns": [
+          11876337,
+          11549937,
+          13010334,
+          12680494,
+          13583818,
+          12477380,
+          11359532,
+          11388232,
+          11366382,
+          11403771,
+          11496558,
+          11464069,
+          11376722,
+          11404981,
+          11477059,
+          11389842,
+          13479701,
+          12824520,
+          12450680,
+          15861622,
+          14492342,
+          14144752,
+          13253657,
+          12355263,
+          11805109,
+          11830058,
+          11501148,
+          11801300,
+          11722292,
+          11529548,
+          11438510
+        ],
+        "median_ms": 11.8013
+      },
+      "after": {
+        "warmups_ns": [
+          4510440,
+          5220059
+        ],
+        "samples_ns": [
+          3777661,
+          3647485,
+          4199019,
+          5138312,
+          5501341,
+          4245598,
+          3579837,
+          3618925,
+          3767451,
+          3642315,
+          3608446,
+          3631456,
+          3569807,
+          3701153,
+          3678854,
+          3771041,
+          3692444,
+          3727212,
+          4933498,
+          7708608,
+          4939667,
+          6597150,
+          6768685,
+          4467111,
+          3745622,
+          3823670,
+          3790091,
+          4109191,
+          3642775,
+          3867638,
+          3600826
+        ],
+        "median_ms": 3.771041
+      },
+      "paired_after_minus_before": {
+        "wins": 31,
+        "ties": 0,
+        "losses": 0,
+        "median_ms": -7.832613,
+        "interval_95_ms": [
+          -8.059487,
+          -7.711057
+        ]
+      }
+    },
+    "allocated/glob": {
+      "args": [
+        "-skl",
+        "--exclude=part???.tmp",
+        "."
+      ],
+      "stdout": "48640\t.\n",
+      "before": {
+        "warmups_ns": [
+          10617054,
+          7385227
+        ],
+        "samples_ns": [
+          7664149,
+          6403376,
+          6076435,
+          7835724,
+          6936160,
+          5879291,
+          5715455,
+          5640767,
+          5592568,
+          5627127,
+          5592118,
+          5595289,
+          6147783,
+          5755814,
+          5826222,
+          5550680,
+          5849431,
+          5827481,
+          10309523,
+          8609301,
+          5802422,
+          7492794,
+          8847755,
+          6750846,
+          7595421,
+          6144772,
+          7310749,
+          5641077,
+          5886911,
+          5771304,
+          6262429
+        ],
+        "median_ms": 5.886911
+      },
+      "after": {
+        "warmups_ns": [
+          9594003,
+          6662997
+        ],
+        "samples_ns": [
+          6066055,
+          5487541,
+          5797213,
+          8416157,
+          7001558,
+          5625437,
+          5500342,
+          5491111,
+          5512371,
+          5556930,
+          5472832,
+          5428583,
+          5668896,
+          5568309,
+          5507441,
+          5462683,
+          5722615,
+          5811903,
+          8772616,
+          6881482,
+          5753374,
+          8593112,
+          7964631,
+          7200063,
+          7660279,
+          5879751,
+          6666948,
+          5526981,
+          5904130,
+          5560219,
+          6053036
+        ],
+        "median_ms": 5.753374
+      },
+      "paired_after_minus_before": {
+        "wins": 25,
+        "ties": 0,
+        "losses": 6,
+        "median_ms": -0.16670600000000046,
+        "interval_95_ms": [
+          -0.26502099999999995,
+          -0.08019700000000007
+        ]
+      }
+    },
+    "apparent/all": {
+      "args": [
+        "-sbl",
+        "."
+      ],
+      "stdout": "1040384\t.\n",
+      "before": {
+        "warmups_ns": [
+          6519052,
+          5218079
+        ],
+        "samples_ns": [
+          3980115,
+          4598098,
+          4176590,
+          7897072,
+          5428053,
+          5592529,
+          4285486,
+          3752701,
+          4145080,
+          3722503,
+          3885878,
+          3843369,
+          3850139,
+          3912757,
+          3960556,
+          4079792,
+          3816780,
+          4599047,
+          14016566,
+          8494605,
+          4988587,
+          4243188,
+          3991804,
+          4318735,
+          5257388,
+          5693605,
+          3814520,
+          5029165,
+          4704395,
+          3795280,
+          4602127
+        ],
+        "median_ms": 4.243188
+      },
+      "after": {
+        "warmups_ns": [
+          6752695,
+          6076365
+        ],
+        "samples_ns": [
+          3845389,
+          4192919,
+          4205998,
+          8012039,
+          6988529,
+          5879120,
+          3941537,
+          3824580,
+          4409463,
+          3718252,
+          3750461,
+          3754242,
+          3752392,
+          3826610,
+          3834120,
+          3866678,
+          3872098,
+          5843681,
+          12605437,
+          6822323,
+          5145942,
+          4183289,
+          4058803,
+          5191181,
+          5795923,
+          5354836,
+          3812131,
+          4946837,
+          3916417,
+          3909197,
+          5580599
+        ],
+        "median_ms": 4.183289
+      },
+      "paired_after_minus_before": {
+        "wins": 17,
+        "ties": 0,
+        "losses": 14,
+        "median_ms": -0.004251000000000005,
+        "interval_95_ms": [
+          -0.126436,
+          0.11391699999999982
+        ]
+      }
+    },
+    "apparent/suffix": {
+      "args": [
+        "-sbl",
+        "--exclude=*.tmp",
+        "."
+      ],
+      "stdout": "778240\t.\n",
+      "before": {
+        "warmups_ns": [
+          12121480,
+          11568376
+        ],
+        "samples_ns": [
+          11568336,
+          11586466,
+          11392382,
+          12905758,
+          12984305,
+          11456139,
+          12521329,
+          11291924,
+          11766550,
+          11314474,
+          11626085,
+          11293474,
+          11449680,
+          11428540,
+          11247676,
+          11317844,
+          16786036,
+          12562038,
+          16505994,
+          14970738,
+          11935506,
+          12594686,
+          12076352,
+          14567330,
+          13939218,
+          13894439,
+          12482260,
+          12259757,
+          11544356,
+          11454629,
+          12423572
+        ],
+        "median_ms": 11.935506
+      },
+      "after": {
+        "warmups_ns": [
+          4186929,
+          3837809
+        ],
+        "samples_ns": [
+          3605136,
+          3633615,
+          3954836,
+          5536710,
+          5290678,
+          3722603,
+          4182429,
+          3764342,
+          3725013,
+          3624185,
+          3640885,
+          3653075,
+          3650094,
+          3619816,
+          3655814,
+          3618385,
+          8124795,
+          4946757,
+          6624959,
+          5221039,
+          4148420,
+          4960567,
+          3843779,
+          4187889,
+          5133512,
+          4795851,
+          5650357,
+          5314116,
+          3702144,
+          3606566,
+          4466861
+        ],
+        "median_ms": 3.954836
+      },
+      "paired_after_minus_before": {
+        "wins": 31,
+        "ties": 0,
+        "losses": 0,
+        "median_ms": -7.808724,
+        "interval_95_ms": [
+          -7.9852,
+          -7.690289
+        ]
+      }
+    },
+    "apparent/glob": {
+      "args": [
+        "-sbl",
+        "--exclude=part???.tmp",
+        "."
+      ],
+      "stdout": "778240\t.\n",
+      "before": {
+        "warmups_ns": [
+          8719238,
+          6301578
+        ],
+        "samples_ns": [
+          5801282,
+          5642597,
+          7012198,
+          7076785,
+          6426524,
+          5582889,
+          5621128,
+          5744624,
+          5866511,
+          5654657,
+          5558200,
+          5619678,
+          5643027,
+          5658287,
+          5548370,
+          5717775,
+          6101284,
+          5998997,
+          6729296,
+          7085805,
+          5729805,
+          7086385,
+          7200663,
+          5933709,
+          7434225,
+          6807754,
+          5694965,
+          6015266,
+          5807263,
+          5679746,
+          7061366
+        ],
+        "median_ms": 5.807263
+      },
+      "after": {
+        "warmups_ns": [
+          9749809,
+          5960038
+        ],
+        "samples_ns": [
+          5557670,
+          5609748,
+          6273579,
+          6821684,
+          6714087,
+          5591088,
+          5438443,
+          5503841,
+          5614788,
+          5470252,
+          5622288,
+          5526001,
+          5541520,
+          5453963,
+          5435543,
+          5640787,
+          6180152,
+          5720665,
+          6969229,
+          7526203,
+          5845381,
+          7238131,
+          6589820,
+          5692696,
+          7143714,
+          6290518,
+          5673907,
+          5548280,
+          5690536,
+          5629828,
+          6577980
+        ],
+        "median_ms": 5.673907
+      },
+      "paired_after_minus_before": {
+        "wins": 23,
+        "ties": 0,
+        "losses": 8,
+        "median_ms": -0.11672700000000003,
+        "interval_95_ms": [
+          -0.24361199999999972,
+          -0.03284900000000057
+        ]
+      }
+    }
+  }
+}
