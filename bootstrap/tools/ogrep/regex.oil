@@ -313,8 +313,15 @@ fn regex_class_step(state: u64, token: u64, c: u64, insensitive: bool) -> u64 ne
 fn regex_class_matches(value: u64, c: u64, insensitive: bool) -> bool needs { native } {
     let start = wrap_add(1273800, (value / 8192) & 8191);
     if value < 67108864 {
-        fold i in range(value & 8191) with found = false {
-            found || regex_class_member(cell(wrap_add(start, i)), c, insensitive)
+        if (value & 8191) == 1 {
+            let pair = cell(start);
+            let low = pair / 2097152;
+            if !insensitive && low < 1114112 { low <= c && c <= (pair & 2097151) }
+            else { regex_class_member(pair, c, insensitive) }
+        } else {
+            fold i in range(value & 8191) with found = false {
+                found || regex_class_member(cell(wrap_add(start, i)), c, insensitive)
+            }
         }
     } else {
         let result_bits = fold i in range(value & 8191) with state = 0 {
@@ -330,7 +337,7 @@ fn regex_accepts(code: u64, value: u64, c: u64) -> bool needs { native } {
     if op == 7 || op == 8 { regex_class_matches(value, c, insensitive) != (op == 8) } else {
         if op == 1 || op == 10 {
             if value >= 1114112 { regex_symbol(wrap_sub(value, 1114112), c, insensitive) }
-            else { regex_case(c, insensitive) == regex_case(value, insensitive) }
+            else { c == value || (insensitive && regex_case(c, true) == regex_case(value, true)) }
         } else { op == 11 || (op == 2 && c != 10) }
     }
 }
@@ -423,7 +430,14 @@ fn regex_visit(base: u64, size: u64, pos: u64, c: u64, origin: u64, id: u64) -> 
 
 fn regex_expand(base: u64, size: u64, pos: u64, c: u64, thread: u64) -> unit needs { native } {
     regex_set(114, 0);
-    regex_push(thread & 8191, thread / 8192);
+    // Expand the incoming edge directly. Only successors need the
+    // temporary stack, and duplicate seeds perform no stack writes.
+    let first = thread & 8191;
+    let marker = wrap_add(1241000, first);
+    if first != 0 && cell(marker) != cell(115) {
+        regex_set(marker, cell(115));
+        regex_visit(base, size, pos, c, thread / 8192, first)
+    };
     while cell(114) != 0 && cell(118) == 0 {
         let index = wrap_sub(cell(114), 1);
         regex_set(114, index);
@@ -470,7 +484,8 @@ fn regex_vm(base: u64, size: u64, from: u64) -> result needs { native } {
     while cell(110) <= limit && ((cell(116) == 0 && (!anchored || cell(110) == 0)) || cell(112) > 0) {
         let pos = if anchored { cell(110) } else { regex_candidate(base, size, cell(110)) };
         let unit_value = if pos < size {
-            if cell(88) != 0 { 2097152 | packed_get(wrap_add(base, pos)) }
+            let byte = packed_get(wrap_add(base, pos));
+            if byte < 128 || cell(88) != 0 { 2097152 | byte }
             else { regex_unit(false, base, size, pos) }
         } else { 3211264 };
         let c = unit_value & 2097151;
