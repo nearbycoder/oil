@@ -1,0 +1,21 @@
+fn count_frames() -> unit needs { native, stdin, stdout, stderr } {
+    let total = fold i in range(18446744073709551615) with count = 0 {
+        let length = read_byte();
+        if length == 256 {
+            print(count);
+            process_exit(0);
+            count
+        } else {
+            for j in range(length) {
+                if read_byte() == 256 {
+                    match write_error("truncated") {
+                        ok(written) { process_exit(3) }
+                        err(code) { process_exit(3) }
+                    }
+                }
+            };
+            sat_add(count, 1)
+        }
+    };
+    print(total)
+}

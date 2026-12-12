@@ -1,0 +1,41 @@
+{
+  "schema": "oil.trial.v1",
+  "model": "gpt-6.3-astra",
+  "tools": "none",
+  "maxOutputTokens": null,
+  "seconds": null,
+  "orderSeed": "oil02first",
+  "order": [
+    "parcel",
+    "batches",
+    "slug",
+    "stamp",
+    "frames"
+  ],
+  "suiteSha256": "9df6c0a688510961e532bce6b9b0adea34c31204f4463da94128f1a1f90ae2bc",
+  "seedSha256": "28ec00b4cf90a3e6438a79a08e390c3cca6f2e7e9d3353c796edde48e1cddb7d",
+  "guideSha256": "8ecdb6a97ac9a89091c6d27086d4adc09522da309960d1b7d200fbf10eb0e2d6",
+  "prepareSha256": "1b5cf35efa96ff09089fc6ea3515fdbf9b152d6cf3572d9632b78d27b5198d61",
+  "prompts": {
+    "parcel": {
+      "sha256": "639d352bf152a8f7e683f07ba7e5fd070a62b53c4a32fc564875a75194bd657f",
+      "bytes": 8704
+    },
+    "batches": {
+      "sha256": "d831536e0c3f9878d5c2aa0aec9003bdf7a27ad58d80bd5f55ee907c12294a59",
+      "bytes": 8081
+    },
+    "slug": {
+      "sha256": "4e4dfd264f5cfbcbedb848154a7a58600db367f1490e6b691199fe9a35c233f2",
+      "bytes": 8066
+    },
+    "stamp": {
+      "sha256": "2c6a34da727092c6229409f58c65bb6c40bcc33451e7321f1acbc3184f69ce7a",
+      "bytes": 8780
+    },
+    "frames": {
+      "sha256": "39e48a407b8e2a7ed46aeb2116ae3198696958b754a1c2ea627ff074eecbd57f",
+      "bytes": 8006
+    }
+  }
+}

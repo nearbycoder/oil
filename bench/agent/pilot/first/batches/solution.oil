@@ -1,0 +1,11 @@
+fn batches(items: u64, capacity: u64) -> result<u64, bytes> {
+    if capacity != 0 {
+        if items >= 1 {
+            ok(sat_add((items - 1) / capacity, 1))
+        } else {
+            ok(0)
+        }
+    } else {
+        err("capacity")
+    }
+}

@@ -1,0 +1,11 @@
+{
+  "trialSha256": "7081fa70c03ffec67ecb7c7c1fab9584b13e2f1e63c66b0a2961dd19559bf6a1",
+  "task": "parcel",
+  "promptSha256": "639d352bf152a8f7e683f07ba7e5fd070a62b53c4a32fc564875a75194bd657f",
+  "answerSha256": "8a97fa6c39b3d4e4a2935c3ce1fecc6e13ab057f097f9e8f5d05e87a07a0b02a",
+  "bytes": 275,
+  "missing": false,
+  "elapsedMs": null,
+  "inputTokens": null,
+  "outputTokens": null
+}
