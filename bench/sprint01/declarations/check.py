@@ -5,7 +5,6 @@ import tempfile
 from pathlib import Path
 
 from bootstrap.tests.forward import verify
-from bootstrap.tests.limits import BUILTINS
 
 from ...language import run as language
 
@@ -13,7 +12,15 @@ from ...language import run as language
 def check(folder, compilers, runners):
     # Fill the descriptor table exactly. The two widget names share a bucket
     # across the boundary between the compiled prefix and the pending suffix.
-    count = 16384 - BUILTINS
+    # Query the pinned compilers. The active checkout can register more
+    # primitives than the two historical versions in this experiment.
+    paths = verify.sources(folder, "probe", ["fn main()->unit{}"])
+    counts = set()
+    for command in compilers.values():
+        report = verify.check(command, paths, True)
+        counts.add(report["tokenSlots"] - report["tokens"] - 1)  # omit EOF
+    assert len(counts) == 1, "the comparison requires matching builtin tables"
+    count = 16384 - counts.pop()
     prefix = "fn widget0018()->u64{18}"
     caller = "fn main()->unit needs{stdout}{print(widget0102())}"
     leaf = "export fn widget0102()->u64{wrap_add(widget0018(),84)}"
