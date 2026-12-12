@@ -1,0 +1,29 @@
+record Packet(kind: u8, count: u16, length: u32);
+
+fn main() -> unit needs { stdout } {
+    let first = Packet(length: 4294967295, count: 65535, kind: 255);
+    let next = Packet(kind: advance_kind(first.kind), ..first);
+    let divisor: u8 = 7;
+    print(total(first.kind, first.count, first.length));
+    print(total(next.kind, next.count, next.length));
+    print(quotient(next.length, divisor));
+    print(first.length * next.length);
+    match checked(first.kind) {
+        ok(value) { print(value) }
+        err(message) { print(message) }
+    }
+}
+
+fn advance_kind(kind: u8) -> u8 {
+    if kind < 255 { kind + 1 } else { 0 }
+}
+
+fn total(kind: u8, count: u16, length: u32) -> u64 {
+    kind + count + length
+}
+
+fn quotient(n: u32, d: u8[1..=255]) -> u32 { n / d }
+
+fn checked(kind: u8) -> result<u64, bytes> {
+    if kind == 0 { err("unknown") } else { ok(kind) }
+}

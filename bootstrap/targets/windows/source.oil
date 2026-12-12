@@ -254,10 +254,27 @@ fn result_annotation() -> u64 needs { native } {
     } else { 5 }
 }
 
-fn integer_bound() -> u64 needs { native } {
+// Narrow unsigned types share the u64 register and scalar ID. Keep them
+// out of scalar_type() because result payload IDs have no range slots.
+fn scalar_annotation() -> u64 needs { native } {
+    let ty = scalar_type();
+    if ty != 0 { ty } else {
+        let limit = if eat("u8") { 255 } else {
+            if eat("u16") { 65535 } else { if eat("u32") { 4294967295 } else { 0 } }
+        };
+        require(limit != 0, "unknown type");
+        bounds(0, limit);
+        1
+    }
+}
+
+fn integer_bound(limit: u64) -> u64 needs { native } {
     skip();
     require(decimal(peek(0)), "expected integer bound");
-    number()
+    let start = cell(0);
+    let n = number();
+    require_at(n <= limit, "integer bound exceeds type", start);
+    n
 }
 
 // Keep uppercase type references as source addresses until every file's
@@ -273,12 +290,12 @@ fn type_reference() -> u64 needs { native } {
 }
 
 fn builtin_type() -> u64 needs { native } {
-    let ty = if eat("result") { result_annotation() } else { scalar_type() };
-    require(ty != 0, "unknown type");
+    let ty = if eat("result") { result_annotation() } else { scalar_annotation() };
     if ty == 1 && eat("[") {
-        let lo = integer_bound();
+        let limit = cell(24);
+        let lo = integer_bound(limit);
         require(eat("..="), "expected ..=");
-        let hi = integer_bound();
+        let hi = integer_bound(limit);
         require(lo <= hi, "empty integer range");
         need("]");
         bounds(lo, hi)

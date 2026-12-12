@@ -220,6 +220,26 @@ def range_guards():
     return program.encode(), expected, 0
 
 
+def narrow_rejections():
+    for width in (8, 16, 32):
+        ty = f"u{width}"
+        past = 1 << width
+        yield f"fn f(x:{ty}[{past}..={past}])->unit{{}}", "integer bound exceeds type"
+        yield f"fn f()->{ty}[0..={past}]{{0}}", "integer bound exceeds type"
+        yield f"fn f()->unit{{let n:{ty}={past};}}", "binding outside declared range"
+        yield f"fn f(x:{ty})->{ty}{{x+1}}", "return outside declared range"
+        yield (f"fn f()->unit{{take({past})}}fn take(x:{ty})->unit{{}}",
+               "argument outside declared range")
+        yield f"record P(n:{ty});fn f(p:P)->P{{P(n:{past},..p)}}", "outside declared range"
+        yield f"fn f()->result<{ty},bytes>{{ok(0)}}", "invalid result payload type"
+        yield f"fn f()->result<bool,{ty}>{{err(0)}}", "invalid result payload type"
+    yield "fn f(x:u16)->u8{x}", "return outside declared range"
+    yield "fn f(x:u8)->u64{1/x}", "possible division by zero"
+    yield "fn f(x:u32)->u64{x*x*2}", "possible multiplication overflow"
+    yield "fn f(x:u64)->u8{if x<=256{x}else{0}}", "return outside declared range"
+    yield "fn f()->unit{let x:u8=plain();}fn plain()->u64{1}", "binding outside declared range"
+
+
 def abi_cases():
     # A wide signature can also require the extended frame without a
     # record declaration. The last argument must retain its typed tag.
@@ -989,8 +1009,12 @@ def run(folder, host):
     env.pop("DISPLAY", None)
     env.pop("WAYLAND_DISPLAY", None)
     full_scope = b"".join(f"let x{i}={i};".encode() for i in range(64))
+    narrow = (HERE / "narrow.oil").read_bytes()
+    maximum = (1 << 32) - 1
+    values = [255 + 65535 + maximum, 65535 + maximum, maximum // 7, maximum**2, 255]
     fixed = [
         range_guards(),
+        (narrow, b"".join(f"{n}\n".encode() for n in values), 0),
         ((HERE / "ranges.oil").read_bytes(), b"0\n25\n50\n75\n100\n100\n", 0),
         ((HERE / "../../tests/ranges/timing.oil").read_bytes(),
          b"1000\n10\n10\n25\n3000\n10\n100\n10\n20\n30\n", 0),
@@ -1374,6 +1398,7 @@ def run(folder, host):
         # Require a specific diagnostic, so a parser that rejects all range
         # syntax cannot pass the argument, return or binding checks.
         failures = [
+            *narrow_rejections(),
             ("fn f(x:u64[4..=3])->unit{}", "empty integer range"),
             ("fn f()->u64[0..=18446744073709551616]{0}", "integer overflow"),
             ("fn f()->u64[x..=3]{1}", "expected integer bound"),
@@ -1488,6 +1513,15 @@ def run(folder, host):
             compile_image(command, 2, paths)
             assert artifact.read_bytes() == images[0]
             artifact.unlink()
+            if program == narrow:
+                # Width annotations cannot change code generation or truncate values.
+                explicit = re.sub(rb"\bu(8|16|32)\b(?!\[)",
+                                  lambda m: f"u64[0..={(1 << int(m[1])) - 1}]".encode(), narrow)
+                reference = folder / "explicit.oil"
+                reference.write_bytes(re.sub(rb"\bu(8|16|32)\[", b"u64[", explicit))
+                assert not compile_image(command, 0, [reference])
+                assert artifact.read_bytes() == images[0]
+                artifact.unlink()
         artifact.write_bytes(images[0])
         quoted = program == arg_example and args == ["", "two words"]
         if suite.is_dir() and (not args or quoted):

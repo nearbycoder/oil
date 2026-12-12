@@ -16,6 +16,7 @@ bootstrap/seeds/oil-linux-x64 build "$p/source.oil" "$p/expressions.oil" "$p/sta
 "$d/oil-pe" check "$p/word-count.oil" "$p/words.oil"
 "$d/oil-pe" build "$p/word-count.oil" "$p/words.oil" -o "$d/count.exe"
 "$d/oil-pe" build "$p/ranges.oil" -o "$d/ranges.exe"
+"$d/oil-pe" build "$p/narrow.oil" -o "$d/narrow.exe"
 "$d/oil-pe" build "$p/try.oil" -o "$d/pairs.exe"
 "$d/oil-pe" build "$p/wide-results.oil" -o "$d/wide-results.exe"
 "$d/oil-pe" build "$p/typed-results.oil" -o "$d/typed-results.exe"
@@ -56,8 +57,8 @@ Parameters use Win64 registers and stack slots. Each call gets its own frame.
 A helper may declare effects. The caller must declare all of them as well.
 A helper returning `unit` accepts statements and is called as a statement.
 
-Immutable `let` bindings accept `u64`, `bool`, `bytes`, `slice`, `result` and
-records, either inferred or declared. A function has 64 local slots,
+Immutable `let` bindings accept unsigned integers, `bool`, `bytes`, `slice`,
+`result` and records, either inferred or declared. A function has 64 local slots,
 including parameters. Each record field uses one slot. Binding a name
 twice, using an undeclared name or printing a boolean is a compile-time
 error.
@@ -80,6 +81,14 @@ local and a literal, in either order, can narrow both `if` arms or the
 body of a `while`. The previous bounds apply again after the block.
 The [percentage example](ranges.oil) uses these rules to prove that
 the divisor is positive and the output lies between 0 and 100.
+
+`u8`, `u16` and `u32` are checked `u64` ranges starting at zero and ending
+at 255, 65535 and 4294967295 respectively. Use them on parameters, helper
+returns, local bindings and record fields. Each still occupies one word.
+The compiler rejects values that could exceed the limit and never truncates
+them. Both endpoints of a narrower range must fit the type. The
+[packet example](narrow.oil) uses `u8[1..=255]` for a nonzero divisor and
+multiplies two `u32` fields to produce a full-width product.
 
 Bounds include full-width products that fit in u64, quotients, remainders
 and the highest possible bit of OR and XOR. The pure `count_ones`,
@@ -140,8 +149,8 @@ fn swap(s: Sample) -> Sample {
 }
 ```
 
-Use one to eight distinct field names. Each field is a `bool`, a `u64` or
-a bounded `u64`. Supply each field exactly once when constructing a record
+Use one to eight distinct field names. Each field is a `bool` or an unsigned
+integer with an optional range. Supply each field exactly once when constructing a record
 from scratch. Use either positional arguments or labels throughout.
 
 To copy a record with changes, put `..` and a base expression after the
@@ -340,8 +349,9 @@ column, and zero-based byte offset within that file.
 ## Limits
 
 Results have one payload word. Records, enums, borrowed slices, nested
-results, `unit` and range annotations such as `result<u64[0..=9], bool>`
-are unsupported as payload types. Native slice and stream operations keep
+results, `unit`, narrow integers and range annotations such as
+`result<u64[0..=9], bool>` are unsupported as payload types.
+Native slice and stream operations keep
 their numeric result types.
 
 Pass source files explicitly. This target lacks `use` imports, `export`,
@@ -432,7 +442,9 @@ For labeled constructors and updates it runs equivalent positional programs
 on Linux with explicit bindings to preserve evaluation order. It compares both
 checkers on direct divisor guards, range errors and calls across files. The
 [range oracle](../../tests/ranges/verify.py) covers 768 outcomes near
-zero, an interior interval and the maximum u64. Tests also exercise
+zero, an interior interval and the maximum u64. The verifier compares
+the packet example's PE image byte for byte with the image built using
+explicit `u64` ranges. Tests also exercise
 256 nested helper calls, both tags of all 16 supported payload pairs,
 the [shared Linux typed result diagnostics](../../tests/typed/fail/expected.tsv)
 for this subset, all eight combinations of three result tags,
