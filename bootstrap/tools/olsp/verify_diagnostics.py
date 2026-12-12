@@ -44,29 +44,52 @@ def packet(text):
     return struct.pack("<I", len(data)) + data
 
 
-def stream(checker, regular):
+def stream(checker, regular, compiler):
     # Force both body reuse and a speculative failure followed by a full
     # retry. The exact statistics and error locations must match stdio.
     signed_local = "fn f()->bool{let x:i64=-4;x/2<0}fn main()->unit{let x=f();}"
     signed_param = "fn f(n:i64[-2..=3])->bool{n<1}fn main()->unit{let x=f(-2);}"
+    unicode_param = signed_param.replace("let x=", '\r\nlet s="α🌱";let x=')
     # The two user names collide with len's bucket. The success reset must
     # keep the builtin while dropping the now-absent forward declaration.
     chain = 'fn f1035()->u64{f3576()}fn f3576()->u64{len("ab")}fn main()->unit{let n=f1035();}'
-    cases = [edit, edit.replace("/2", "/3"), edit.replace("/2", "/3"), failure,
-             signed_local, signed_local, signed_local.replace("/2", "/3"),
-             signed_local.replace("/2", "/0"), signed_param, signed_param,
-             signed_param.replace("f(-2)", "f(-3)"), signed_param,
-             chain, chain, chain[chain.index("fn f3576"):], 'fn main()->unit{let n=len("ab");}',
-             unknown, "", "fn", "use dep;" + valid, "model Demo{}", valid,
-             "fn main()->unit{\0}", valid.ljust(65536), valid,
-             # --detail would change these unrelated diagnostics.
-             "fn f()->unit{}fn main()->unit{f(1)}",
-             "fn main()->unit{f(false)}fn f(n:u64)->unit{}", valid]
+    edits = [
+        (edit, 0), (edit.replace("/2", "/3"), 1), (edit.replace("/2", "/3"), 2), (failure, None),
+        (signed_local, 0), (signed_local, 2), (signed_local.replace("/2", "/3"), 1),
+        (signed_local.replace("/2", "/0"), None),
+        # Reusing f must preserve its signed bounds for an edited caller.
+        # A range error clears the cache before the next valid frame.
+        (signed_param, 0), (signed_param, 2), (signed_param.replace("f(-2)", "f(-3)"), None),
+        (signed_param, 0),
+        (chain, 0), (chain, 3), (chain[chain.index("fn f3576"):], None),
+        ('fn main()->unit{let n=len("ab");}', 0),
+        (unicode_param, 0), (unicode_param, 2), (unicode_param.replace("f(-2)", "f(-1)"), 1),
+        (unicode_param.replace("f(-2)", "f(-3)"), None), (unicode_param, 0), (unknown, None),
+    ]
+    cases = [text for text, _ in edits] + [
+        "", "fn", "use dep;" + valid, "model Demo{}", valid,
+        "fn main()->unit{\0}", valid.ljust(65536), valid,
+        # --detail would change these unrelated diagnostics.
+        "fn f()->unit{}fn main()->unit{f(1)}",
+        "fn main()->unit{f(false)}fn f(n:u64)->unit{}", valid,
+    ]
     messages = [packet(text) for text in cases]
     expected = subprocess.check_output([*regular, "--stats", label], input=b"".join(messages),
                                        timeout=15).splitlines(keepends=True)
-    assert [json.loads(row).get("reused") for row in expected[:16]] == [
-        0, 1, 2, None, 0, 2, 1, None, 0, 0, None, 0, 0, 3, None, 0]
+    assert len(expected) == len(cases)
+    # The listener and stdio checker share reuse code. Compare each edit
+    # with an independent compiler process, allowing only the exact hit count.
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, (text, reused) in enumerate(edits):
+            Path(tmp, label).write_bytes(text.encode())
+            p = subprocess.run([*compiler, "check", "--json", label], cwd=tmp,
+                               capture_output=True, timeout=10)
+            assert p.returncode == (2 if reused is None else 0) and not p.stderr, (i, p)
+            assert json.loads(expected[i]).get("reused") == reused, (i, text, reused, expected[i])
+            fresh = p.stdout
+            if reused is not None:
+                fresh = fresh.replace(b'"reused":0', f'"reused":{reused}'.encode())
+            assert expected[i] == fresh, (i, text, expected[i], fresh)
     with listener(checker) as path, socket.socket(socket.AF_UNIX) as sock:
         sock.settimeout(5)
         sock.connect(path)
@@ -288,7 +311,8 @@ cycle_reference = None
 for target, runner in targets:
     server = [*runner, Path(folder, target)]
     checker = [*runner, Path(folder, "checker-" + target)]
-    stream(checker, [*runner, Path(folder, "ocheck-" + target)])
+    compiler = [*runner, Path("seeds", "oil-" + target).resolve()]
+    stream(checker, [*runner, Path(folder, "ocheck-" + target)], compiler)
     with listener(checker) as path:
         wire = subprocess.check_output([*server, "--check", path], input=data, timeout=30)
     verify_wire(wire)
@@ -296,7 +320,7 @@ for target, runner in targets:
         reference = subprocess.check_output(["tools/olsp/checked.sh", server[-1], checker[-1]],
                                             input=data, timeout=30)
     assert wire == reference, "diagnostics differ between launcher and targets"
-    reports = cycle_reports([*runner, Path("seeds", "oil-" + target).resolve()])
+    reports = cycle_reports(compiler)
     checked = cycles(server, checker, reports)
     if cycle_reference is None:
         cycle_reference = checked

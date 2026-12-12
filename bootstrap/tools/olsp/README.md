@@ -228,6 +228,8 @@ with the oindex CLI on the compiler and example programs, including
 [callbacks](../../tests/callbacks/) and [signed ranges](../../tests/signed-native/).
 The diagnostic tests compare the listener byte for byte with
 `ocheck --stats` for ordinary replies and `oil check --json --detail`
-for bounded cycle traces on each target. They also exercise the launcher,
+for bounded cycle traces on each target. They check exact reuse counts
+and compare signed range errors in ASCII and Unicode sources with fresh
+`oil check --json` runs. They also exercise the launcher,
 all three position encodings, client opt-in, stale updates, size limits,
 retries, malformed traces and recovery after losing the checker.
