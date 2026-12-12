@@ -60,12 +60,13 @@ another. This constraint follows direct calls, wrappers and fold state.
 On Linux and Apple silicon, strict checking also rejects direct writes
 when the compiler can prove that two byte ranges overlap. It tracks
 known slice fields, selected match and try payloads and decoded literal
-lengths through immutable locals. A helper can expose one fixed-width
-store or packed_copy. A result can carry a separate slice descriptor
+lengths through immutable locals. A helper can expose up to two
+fixed-width stores or a packed_copy. A result can carry a separate slice descriptor
 covering the same bytes. End loans before capture_end commits output
-or run invokes a deferred writer. Strict checks cover known local
-commits and the first unconditional handler. Dynamic offsets, later
-stores and captures spanning functions can still escape the check.
+or run invokes a deferred writer. Strict checks cover the first
+unconditional handler and selected capture commits across calls.
+Unknown addresses, variable output lengths and further stores can
+still escape the check.
 Run oloan --deny-unknown on the same sources and review gaps.
 End the borrow before reusing a buffer. For a stable binary copy include
 bootstrap/lib/snapshot/snapshot.oil. snapshot_take_packed takes a start
@@ -252,7 +253,15 @@ at a runtime index, use array_set on one through seven u64 elements.
 revise([10, 41], 1) gives ok([10, 42]). A miss gives err(i).
 array_set evaluates the array, index and replacement in that order,
 once each, even on a miss. The tag takes the eighth return word.
-For option or record elements, lower with bootstrap/tools/oarray first.
+Arrays can also hold one through four options of u64, bool or bytes.
+    fn reading(a: [option<u64>; 2], i: u64) -> result<option<u64>, u64> {
+        array_get(a, i)
+    }
+With [none, some(0)] the three outcomes are ok(none), ok(some(0)) and
+err(i) for an invalid index. A leading none needs an expected type.
+array_with accepts up to four options. The extra result tag limits
+array_set to three. See bootstrap/examples/charge-board.
+For record elements or local fixed-index aliases, lower with bootstrap/tools/oarray first.
 See bootstrap/examples/loadout and bootstrap/examples/packet-log.
 Static protocols also require lowering with bootstrap/tools/oprotocol.
 
