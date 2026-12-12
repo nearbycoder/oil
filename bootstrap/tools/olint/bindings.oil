@@ -86,23 +86,29 @@ fn join_results(left: u64, right: u64) -> u64 {
     }
 }
 
-fn branch_result(i: u64, close: u64) -> u64 needs { native } {
-    let open = mate(close);
-    if is_name(i, "if") && open > wrap_add(i, 2) && is_name(before(open), "else") {
-        join_results(block_result(wrap_sub(open, 2)), block_result(close))
+fn match_result(open: u64, close: u64) -> u64 needs { native } {
+    if variant_binding(wrap_add(open, 5)) {
+        block_result(close)
     } else {
-        if is_name(i, "match") && wrap_add(open, 13) <= close && is_name(after(open), "ok") &&
+        if wrap_add(open, 13) <= close && is_name(after(open), "ok") &&
             first(before(close)) == 125 && mate(before(close)) > wrap_add(open, 10) {
             let arm = mate(before(close));
             if is_name(wrap_sub(arm, 4), "err") && mate(wrap_sub(arm, 5)) == wrap_add(open, 5) {
                 join_results(block_result(wrap_sub(arm, 5)), block_result(before(close)))
             } else { 0 }
-        } else {
-            if is_name(i, "fold") {
-                let acc = cell(link(open)) / 1099511627776;
-                if acc != 0 { join_results(cell(link(acc)) ^ 524288, block_result(close)) } else { 0 }
-            } else { 0 }
-        }
+        } else { 0 }
+    }
+}
+
+fn branch_result(i: u64, close: u64) -> u64 needs { native } {
+    let open = mate(close);
+    if is_name(i, "if") && open > wrap_add(i, 2) && is_name(before(open), "else") {
+        join_results(block_result(wrap_sub(open, 2)), block_result(close))
+    } else {
+        if is_name(i, "fold") {
+            let acc = cell(link(open)) / 1099511627776;
+            if acc != 0 { join_results(cell(link(acc)) ^ 524288, block_result(close)) } else { 0 }
+        } else { if is_name(i, "match") { match_result(open, close) } else { 0 } }
     }
 }
 
@@ -124,14 +130,23 @@ fn expression_result(value: u64, stop: u64) -> u64 needs { native } {
     }
 }
 
-// Scalar service types occupy 1..3. A resolved record is also known to
-// be a non-result, but it is never a scalar service in a handler signature.
+// Scalar service types occupy 1..3. Nominal values have both low bits
+// clear so they never masquerade as a service. Keep the declaration for
+// enum values to check matches on parameters, calls and local aliases.
 fn binding_type(i: u64) -> u64 needs { native } {
-    if role(i) == 6 && target(i) != 0 { 4 } else { service_type(i) }
+    if role(i) == 6 && target(i) != 0 {
+        if get(target(i), 10) == 3 { wrap_mul(target(i), 4) } else { 4 }
+    } else { service_type(i) }
 }
 
 fn constructor(i: u64) -> bool needs { native } {
     role(i) == 1 && target(i) != 0 && get(target(i), 10) == 2
+}
+
+fn variant_call(i: u64, stop: u64) -> bool needs { native } {
+    wrap_add(i, 4) < stop && role(i) == 6 && get(target(i), 10) == 3 &&
+        role(wrap_add(i, 2)) == 7 && first(wrap_add(i, 3)) == 40 &&
+        after(mate(wrap_add(i, 3))) == stop
 }
 
 // Only a complete projection has the type of its field. For example,
@@ -139,7 +154,7 @@ fn constructor(i: u64) -> bool needs { native } {
 fn projection_type(i: u64, stop: u64) -> u64 needs { native } {
     let key = before(stop);
     let close = wrap_sub(stop, 3);
-    if wrap_add(i, 3) <= stop && role(key) == 7 && target(key) != 0 &&
+    if wrap_add(i, 3) <= stop && role(key) == 7 && target(key) != 0 && get(target(key), 10) == 2 &&
         (close == i || (first(close) == 41 && (mate(close) == i ||
             (mate(close) == after(i) && role(i) == 1)))) {
         let field = field_token(target(key), key);
@@ -160,7 +175,7 @@ fn value_service(i: u64, stop: u64) -> u64 needs { native } {
     } else {
         if alpha(first(i)) && role(i) == 1 && target(i) != 0 && after(mate(after(i))) == stop {
             if constructor(i) { 4 } else { binding_type(get(target(i), 5)) }
-        } else { projection_type(i, stop) }
+        } else { if variant_call(i, stop) { binding_type(i) } else { projection_type(i, stop) } }
     }
 }
 
@@ -235,7 +250,7 @@ fn argument_end(start_at: u64, close: u64) -> u64 needs { native } {
     cell(83)
 }
 
-fn record_arity(i: u64) -> unit needs { native } {
+fn argument_count(i: u64) -> u64 needs { native } {
     let close = mate(after(i));
     set(87, wrap_add(i, 2));
     set(88, 0);
@@ -244,9 +259,14 @@ fn record_arity(i: u64) -> unit needs { native } {
         if end > cell(87) { inc(88) };
         set(87, after(end))
     };
-    if cell(88) != get(target(i), 4) {
+    cell(88)
+}
+
+fn record_arity(i: u64) -> unit needs { native } {
+    let count = argument_count(i);
+    if count != get(target(i), 4) {
         note(i, 32768);
-        put(token(i), 3, get(token(i), 3) | wrap_mul(cell(88), 4194304))
+        put(token(i), 3, get(token(i), 3) | wrap_mul(count, 4194304))
     }
 }
 
@@ -316,7 +336,8 @@ fn bind_value(key: u64, value: u64, semi: u64) -> unit needs { native } {
         if call && plan_call(rhs) { plan_caps(rhs, stop) } else { unknown_flag() }
     };
     let disposition = if result_kind != 0 { result_kind } else {
-        if simple || (call && constructor(rhs)) || (wrap_add(rhs, 3) == stop && simple_projection(rhs)) {
+        if simple || (call && constructor(rhs)) || variant_call(rhs, stop) ||
+            (wrap_add(rhs, 3) == stop && simple_projection(rhs)) {
             65536
         } else { 0 }
     };
@@ -488,7 +509,12 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         let b = cell(link(i)) / 1099511627776;
         let initial = if b == 0 { 0 } else { expression_result(wrap_add(b, 2), i) };
         let state_type = if b == 0 { 0 } else { value_service(cell(66), cell(67)) };
-        if a != 0 { bind(a, 0) };
+        if a != 0 {
+            bind(a, 0);
+            if cell(63) == 0 && variant_binding(a) && role(wrap_sub(a, 2)) == 7 {
+                put(local_slot(before(cell(61))), 5, variant_type(wrap_sub(a, 2)))
+            }
+        };
         if b != 0 {
             bind(b, 0);
             if cell(63) == 0 {
@@ -500,7 +526,10 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
     };
     if c == 125 {
         check_try_block(i, false);
-        let kind = expression_result(get(4070000, cell(62)), i);
+        let open = mate(i);
+        let kind = if variant_binding(wrap_add(open, 5)) || after(open) == i {
+            enum_match(open, i, end)
+        } else { expression_result(get(4070000, cell(62)), i) };
         set(link(i), cell(link(i)) | wrap_mul(kind, 2097152));
         set(62, before(cell(62)));
         set(79, get(4060000, cell(62)));
@@ -516,6 +545,14 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         if c == 108 && role(i) == 1 && target(i) == 0 && handle_call(i) { handle_use(i) };
         if c == 102 && (is_name(i, "for") || is_name(i, "fold")) { loop_header(i, end) };
         if c == 111 || c == 101 { arm_header(i, end) };
+        if record_name(i) {
+            let key = wrap_add(i, 4);
+            let pattern = variant_binding(key);
+            if pattern { enter_names(wrap_add(key, 2), key, 0) };
+            if role(i) == 6 && first(after(i)) == 46 && get(target(i), 10) == 3 {
+                check_variant(wrap_add(i, 2), pattern)
+            }
+        };
         let prev = before(i);
         if is_name(i, "let") && (first(prev) == 123 || first(prev) == 59) {
             schedule_let(i, end)
@@ -567,7 +604,9 @@ fn scopes(d: u64) -> unit needs { native } {
         if is_name(wrap_add(key, 2), "result") { put(local_slot(p), 8, 64) }
     };
     for j in range(body_length(d)) {
-        if cell(63) == 0 { local_token(wrap_add(body_start(d), j), get(d, 3)) }
+        let i = wrap_add(body_start(d), j);
+        flow(i, get(d, 3));
+        if cell(63) == 0 { local_token(i, get(d, 3)) }
     };
     if cell(63) == 0 { check_try_block(get(d, 3), !is_name(get(d, 5), "result")) };
     finish_scope(0)

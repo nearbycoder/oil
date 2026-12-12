@@ -1,0 +1,14 @@
+// The same local name can bind payloads of different types in sibling arms.
+enum Reading { Count(u64), Flag(bool) }
+
+fn value(reading: Reading) -> u64 {
+    match reading {
+        Reading.Count(n) { n }
+        Reading.Flag(n) { if n { 1 } else { 0 } }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    print(value(Reading.Count(12)));
+    print(value(Reading.Flag(true)))
+}

@@ -27,6 +27,12 @@ def verify(temp, command, emulator, other):
         (b"record point(x:u64);", "invalid_record_name"),
         (b"record Point();", "expected_field"),
         (b"record Point(x:u64,x:bool);", "duplicate_field"),
+        (b"fn f()->bool{x==x}enum E{}", "expected_variant"),
+        (b"enum E{A(u64),A(bool)}", "duplicate_variant"),
+        (b"enum E{A(result)}", "expected_variant_type"),
+        (b"enum E{A(u64[0..=2])}", "expected_close"),
+        (b"enum E{A(bool)}record E(x:u64);", "duplicate_declaration"),
+        (b"enum E{" + b",".join(f"V{i}(bool)".encode() for i in range(9)) + b"}", "variant_limit"),
         (b"fn f()->unit needs{native,native}{}", "duplicate_effect"),
         (b"fn f()->bool{x==x}fn f()->unit{}", "duplicate_declaration"),
         (b"fn f()->unit{(}", "mismatched_delimiter"),
@@ -57,6 +63,10 @@ def verify(temp, command, emulator, other):
     hit = invoke(late, 1, ["--context"])["diagnostics"]
     assert len(hit) == 1 and hit[0]["related"]["byte"] == late.index(b"q")
     assert hit[0]["column"] == late.rindex(b"q") + 1
+    late = b"enum E{A(u64),B(bool)}fn f(x:E)->unit{" + b";" * 520000 + b"match x{E.A(a){}E.A(b){}}}"
+    hit, = invoke(late, 1, ["--context"])["diagnostics"]
+    assert hit["code"] == "duplicate-arm" and hit["related"]["byte"] == late.index(b"A(a)")
+    assert hit["column"] == late.rindex(b"A(b)") + 1
     source = b"fn f()->bool{x==x}"
     exact = b"\n" * (2**21 - len(source)) + source
     row = invoke(exact, 1)["diagnostics"][0]

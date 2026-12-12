@@ -17,7 +17,7 @@ fn cycles() -> unit needs { native } {
                 } else {
                     put(d, 12, after(i));
                     let to = target(i);
-                    // A record type, constructor or projection has no body.
+                    // A nominal type, constructor or projection has no body.
                     if to != 0 && get(to, 10) == 0 {
                         if get(to, 12) == 0 {
                             put(to, 12, body_start(to));
@@ -46,13 +46,121 @@ fn inspect_fields(d: u64) -> unit needs { native } {
     }
 }
 
+fn variant_type(i: u64) -> u64 needs { native } {
+    service_type(wrap_add(field_token(target(i), i), 2))
+}
+
+// A resolved qualifier survives a misspelled variant. The name to its
+// right is never a call to a same-named function in the global namespace.
+fn check_variant(key: u64, pattern: bool) -> unit needs { native } {
+    if role(key) != 7 {
+        note(key, 8388608)
+    } else {
+        if !pattern {
+            let count = if first(after(key)) == 40 { argument_count(key) } else { 0 };
+            if count != 1 {
+                note(key, 16777216);
+                put(token(key), 3, get(token(key), 3) | wrap_mul(count, 4194304))
+            } else {
+                let value = wrap_add(key, 2);
+                // expression_result also strips outer parentheses. Reserve
+                // type 5 locally for a known result passed as a payload.
+                let result_kind = expression_result(value, argument_end(value, mate(after(key))));
+                let actual = if result_kind != 0 { 5 } else { value_service(cell(66), cell(67)) };
+                let expected = variant_type(key);
+                if actual != 0 && actual != expected {
+                    note(key, 33554432);
+                    put(token(key), 3, get(token(key), 3) | wrap_mul(actual, 4194304))
+                }
+            }
+        }
+    }
+}
+
+// Trace only a whole, simple match subject. Complex expressions can
+// still be checked for coverage against the first resolved arm.
+fn match_subject(open: u64) -> u64 needs { native } {
+    let last = before(open);
+    let begin = if first(last) == 41 {
+        let args_start = mate(last);
+        let fn_name = before(args_start);
+        if is_name(fn_name, "match") { args_start } else {
+            if role(fn_name) == 7 { wrap_sub(fn_name, 2) } else { fn_name }
+        }
+    } else { last };
+    if is_name(before(begin), "match") { begin } else { 0 }
+}
+
+// Visit the immediate arms once, after their payload scopes have closed.
+// Cell 89 is the arm cursor. Slots 90..97 remember up to eight first
+// occurrences. Cells 98..100 track validity, result kind and termination.
+// Do not propagate facts through an incomplete or unresolved match.
+fn enum_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
+    let subject = match_subject(open);
+    let t = if subject == 0 { 0 } else {
+        inner_expression(subject, open);
+        value_service(cell(66), cell(67))
+    };
+    let first_arm = after(open);
+    let d = if t > 4 { t / 4 } else { if role(first_arm) == 6 { target(first_arm) } else { 0 } };
+    if d == 0 || get(d, 10) != 3 { 0 } else {
+        for j in range(get(d, 4)) { put(90, j, 0) };
+        set(89, first_arm);
+        set(98, 1);
+        set(99, 1048576);
+        set(100, 1);
+        while cell(89) < close {
+            let arm = cell(89);
+            let key = wrap_add(arm, 2);
+            if !variant_binding(wrap_add(arm, 4)) {
+                set(98, 0);
+                set(89, close)
+            } else {
+                if target(arm) != d {
+                    note(arm, 268435456);
+                    put(token(arm), 3, get(token(arm), 3) | wrap_mul(cell(d), 4194304));
+                    set(98, 0)
+                } else {
+                    if role(key) != 7 { set(98, 0) } else {
+                        let variant = field_token(d, key);
+                        for j in range(get(d, 4)) {
+                            if variant_token(d, j) == variant {
+                                let previous = get(90, j);
+                                if previous == 0 { put(90, j, key) } else {
+                                    note(key, 67108864);
+                                    put(token(key), 3, get(token(key), 3) | wrap_mul(previous, 4194304));
+                                    set(98, 0)
+                                }
+                            }
+                        }
+                    }
+                };
+                let last = mate(wrap_add(arm, 6));
+                set(99, join_results(cell(99), block_result(last)));
+                if !terminates(last) { set(100, 0) };
+                set(89, after(last))
+            }
+        };
+        for j in range(get(d, 4)) {
+            if cell(98) != 0 && get(90, j) == 0 {
+                note(close, 134217728);
+                put(token(close), 3, get(token(close), 3) | wrap_mul(variant_token(d, j), 4194304));
+                set(98, 0)
+            }
+        };
+        if cell(98) == 0 { 0 } else {
+            if cell(100) == 1 && subject != 0 && statement_start(before(subject)) { following(close, end) };
+            cell(99)
+        }
+    }
+}
+
 fn inspect(d: u64) -> unit needs { native } {
     pair_delimiters(d);
     effects(d);
     let end = get(d, 3);
     for j in range(body_length(d)) {
         let i = wrap_add(body_start(d), j);
-        flow(i, end);
         if j > 0 && after(i) < end && comparison(i) {
             compare(i);
             bounded_check(body_start(d), end, i);

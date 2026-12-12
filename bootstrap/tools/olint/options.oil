@@ -25,7 +25,9 @@ fn select_rules(flag: bytes, include: bool, all: u64) -> unit needs { native, ar
     }
 }
 
-fn default_rules() -> u64 { 65535 | 4194304 }
+fn default_rules() -> u64 {
+    65535 | 4194304 | 8388608 | 16777216 | 33554432 | 67108864 | 134217728 | 268435456 | 536870912
+}
 
 fn options() -> unit needs { native, args, stdout } {
     let all = 4294967295;

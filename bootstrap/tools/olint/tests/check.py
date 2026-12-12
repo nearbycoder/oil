@@ -38,6 +38,8 @@ def options():
         assert "empty-range" in codes and len(codes) == len(info["rules"])
         defaults = {rule["code"] for rule in info["rules"] if rule["default"]}
         assert {"record-arity", "record-field-type"} <= defaults
+        assert {"unknown-variant", "unqualified-variant", "variant-arity", "variant-payload",
+                "missing-arm", "duplicate-arm", "wrong-enum"} <= defaults
         for args, code in [(("--only",), "missing_rule"), (("--only", "maybe"), "unknown_rule"),
                            (("--only", "unused-result", "--only", "typo"), "unknown_rule"),
                            (("--exclude", "empty-range", "--exclude"), "missing_rule"),
@@ -606,6 +608,96 @@ fn choose(r:result,p:Point)->u64{(match r{ok(n){Point(n,1,p.on)}err(e){p}}).x}
     check(source, [], strict)
 
 
+def enums():
+    example = Path(__file__).resolve().parents[1] / "examples" / "readings.oil"
+    check(example.read_bytes(), [], ("--strict",))
+    for command in COMMANDS:
+        cpu = Path(command[-1]).name
+        exe = folder / f"readings-{cpu}"
+        subprocess.run([folder / "compiler", "build", example, "-o", exe, "--target", f"linux-{cpu}"],
+                       check=True, timeout=10)
+        assert subprocess.check_output([*command[:-1], exe], timeout=10) == b"12\n1\n"
+
+    types = b"enum Reading{Count(u64),Flag(bool),}\nenum Level{Count(u64)}\n"
+    main = b"fn main()->unit{}"
+    head = b"fn make(r:Reading)->Reading{"
+    a, b = folder / "readings.oil", folder / "use-readings.oil"
+    a.write_bytes(types)
+    for expr, rule, token, message, related in [
+            (b"Reading(1)", "unqualified-variant", b"Reading", "expected qualified variant", b"Reading"),
+            (b"Reading.New(0)", "unknown-variant", b"New", "unknown variant", b"Reading"),
+            (b"Reading.Count()", "variant-arity", b"Count", "expected expression", b"Count"),
+            (b"Reading.Count(1,2)", "variant-arity", b"Count", ")", b"Count"),
+            (b"Reading.Flag((1))", "variant-payload", b"Flag", "variant payload type mismatch", b"Flag"),
+            (b"match r{Reading.Flag(x){r}}", "missing-arm", b"}", "missing match arm", b"Count"),
+            (b"match r{Level.Count(n){r}}", "wrong-enum", b"Level", "wrong enum in match", b"Reading"),
+            (b"match r{Reading.New(n){r}}", "unknown-variant", b"New", "unknown variant", b"Reading")]:
+        body = head + expr + b"}" + main
+        compiler_check(types + body, message)
+        b.write_bytes(body)
+        row, = check(b"", [(rule, token)], ("--context", a, b))["diagnostics"]
+        assert row["file"] == 1 and row["owner"]["byte"] == body.index(b"make")
+        assert row["related"]["file"] == 0 and row["related"]["byte"] == types.index(related)
+        check(types + body, [], ("--exclude", rule))
+        if rule == "variant-arity":
+            assert (row["expected"], row["actual"]) == (1, 0 if b"()" in expr else 2)
+        if rule == "variant-payload":
+            assert (row["expected"], row["actual"]) == ("bool", "u64")
+
+    src = types + head + b"match r{Reading.Count(n){r}Reading.Count(k){r}}}" + main
+    compiler_check(src, "duplicate match arm")
+    row, = check(src, [("duplicate-arm", b"Count")], ("--context",))["diagnostics"]
+    assert row["byte"] == src.index(b"Count(k)") and row["related"]["byte"] == src.index(b"Count(n)")
+    check(types + head + b"match r{}}", [("missing-arm", b"}")])
+    check(types + head + b"let s=(r);match s{Level.Count(n){r}}}", [("wrong-enum", b"Level")])
+    check(types + head + b"match Reading.Count(1){Level.Count(n){r}}}", [("wrong-enum", b"Level")])
+    check(types + head + b"Reading.Count(external(1,2),)}", [])
+    check(types + head + b"Reading.Flag(r)}", [("variant-payload", b"Flag")])
+    row, = check(types + head + b"Reading.Flag(ok(1))}", [("variant-payload", b"Flag")],
+                 ("--only", "variant-payload"))["diagnostics"]
+    assert (row["expected"], row["actual"]) == ("bool", "result")
+    check(types + head + b"Reading.Flag(Reading.Count(2))}", [("variant-payload", b"Flag")])
+    check(types + head + b"Reading.Count(1,)}", [])
+    check(types + b"fn f()->Reading{Reading.Count(read())}fn read()->u64 needs{stdout}{print(0);1}",
+          [("missing-effect", b"read")])
+    check(types + b"fn f()->unit{let copy=Reading.Count(3);}", [("unused-binding", b"copy")], ("--strict",))
+    check(types + b"fn f()->result{let x=try Reading.Count(2);ok(x)}", [("invalid-try", b"try")])
+    check(types + b"fn f()->Reading needs{native}{process_exit(2);Reading.Count(0)}", [])
+    check(types + b"fn f()->Reading needs{native}{process_exit(2);Reading.Count(cell(0))}",
+          [("after-exit", b"Reading")])
+
+    # Arm locals have payload types and do not leak into adjacent arms.
+    src = types + b"fn f(r:Reading,n:u64)->u64{match r{Reading.Count(n){n}Reading.Flag(on){n}}}"
+    compiler_check(src + main, "shadowed binding")
+    check(src, [("shadowed-binding", b"n")], ("--strict",))
+    check(types + b"fn f(r:Reading)->Reading{match r{Reading.Count(n){Reading.Flag(n)}Reading.Flag(n){r}}}",
+          [("variant-payload", b"Flag")])
+    service = b"fn h(x:u64,b:bool)->result{ok(1)}fn f(r:Reading)->result{match r{"
+    check(types + service + b"Reading.Count(n){run(defer(h,1),n)}Reading.Flag(n){run(defer(h,1),n)}}}",
+          [("service-mismatch", b"run")])
+    # An uppercase binding can shadow a qualifier. An unresolved module
+    # cannot supply enough evidence to infer payload types or coverage.
+    check(types + b"record Point(Count:u64);fn f(Reading:Point)->u64{Reading.Count}", [], ("--strict",))
+    check(b"fn f(r:External)->u64{match r{External.Tag(n){n}}}", [], ("--strict",))
+    check(b"fn enum(n:u64)->u64{n}fn f()->u64{enum(0)}", [], ("--strict",))
+
+    start = types + b"fn f(r:Reading)->unit{let dropped=match r{Reading.Count(n){ok(1)}"
+    check(start + b"Reading.Flag(n){err(2)}};}", [("unused-result", b"dropped")])
+    check(start + b"Reading.Flag(n){unknown()}};}", [])
+    check(start + b"};}", [("missing-arm", b"}")])
+    src = types + b"fn f(r:Reading)->unit needs{native,stdout}{match r{Reading.Count(n){process_exit(n)}"
+    check(src + b"Reading.Flag(n){process_exit(0)}};print(1)}", [("after-exit", b"print")])
+    check(src + b"Reading.Flag(n){print(0)}};print(1)}", [])
+    check(src + b"};print(1)}", [("missing-arm", b"}")])
+    # The outer summary must survive a nested exhaustive match.
+    eight = b"enum E{" + b",".join(f"V{i}(u64)".encode() for i in range(8)) + b"}"
+    arms = b"".join(f"E.V{i}(n){{ok(0)}}".encode() for i in reversed(range(8)))
+    nested = b"match e{" + arms.replace(b"(n)", b"(m)") + b"}"
+    src = eight + b"fn f(e:E)->unit{let dropped=match e{" + arms.replace(b"ok(0)", nested, 1) + b"};}"
+    compiler_check(src + main)
+    check(src, [("unused-result", b"dropped")])
+
+
 def handles():
     head = b"fn f(fd:u64,other:u64)->unit needs{native,local,network}{"
     only = ("--context", "--only", "stale-handle")
@@ -788,6 +880,7 @@ if __name__ == "__main__":
     forward_calls()
     ranged_parameters()
     records()
+    enums()
     handles()
     result_branches()
     intentional()

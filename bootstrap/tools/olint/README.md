@@ -18,6 +18,7 @@ bootstrap/seeds/oil-linux-x64 build \
     -o out/olint
 out/olint --help
 out/olint bootstrap/effects.oil
+out/olint --strict bootstrap/tools/olint/examples/readings.oil
 out/olint --strict bootstrap/models/fixed.oil bootstrap/models/counter.oil
 ```
 
@@ -65,14 +66,20 @@ byte length. A diagnostic carries a rule `code`, a `message` and these fields.
   or to the declaration of a resolved direct call or handler in an
   effect, service or recursion diagnostic. For `record-arity`, it points
   to the record declaration. For `stale-handle`, it points to the handle
-  argument at the first close. Both contain the same six location fields
+  argument at the first close. Enum diagnostics link to the variant
+  declaration for payload or arity errors, the expected enum declaration
+  for unknown, unqualified or wrong-enum references, the first occurrence
+  for duplicate arms and the first uncovered variant for missing arms.
+  Both contain the same six location fields
   as the primary diagnostic, so they can refer to other files. Builtins
   have no source declaration.
 - `missing` lists each absent capability for a direct call or `run`.
 - `service-mismatch` includes the one-based `service` position and its
   `expected` and `actual` types. For `service-count`, `expected` and
   `actual` are the numbers of services. For `record-arity`, they are
-  the field count and supplied argument count.
+  the field count and supplied argument count. For `variant-arity`, they
+  are one and the supplied count. For `variant-payload`, they are the
+  declared and inferred types. Nominal payloads use `record` or `enum`.
 - An optional `fix` has its own file-local `byte`, exclusive `endByte`
   and `replacement`. Only direct self-comparisons and unsigned bound
   comparisons have suggested replacements. Spans crossing file boundaries
@@ -95,7 +102,7 @@ default status. The default checks favor local evidence.
 | `impossible-mask` | An AND or OR mask cannot produce the compared constant |
 | `unsigned-bound` | An inequality against either extreme of the u64 range has a fixed outcome |
 | `remainder-bound` | A comparison with a remainder is constant for all residues of a positive literal divisor |
-| `after-exit` | A statement follows direct process exit or two exiting branches of an if or result match |
+| `after-exit` | A statement follows a direct exit or a guaranteed exit in every branch of an if or exhaustive match |
 | `shadowed-binding` | A new binding reuses a name still active in the enclosing scope |
 | `unused-result` | An unread binding holds a known result, including one produced by a branch or fold |
 | `missing-effect` | A direct call or `run` requires capabilities absent from the caller |
@@ -107,12 +114,19 @@ default status. The default checks favor local evidence.
 | `try-block` | A block containing `try` cannot propagate an error as a result |
 | `record-arity` | A resolved record constructor has too few or too many positional arguments |
 | `record-field-type` | A field declaration uses a type other than `u64`, a `u64` range or `bool` |
+| `unknown-variant` | A resolved enum has no variant with this name |
+| `unqualified-variant` | A bare call uses the name of an enum |
+| `variant-arity` | A variant constructor has zero or multiple payload arguments |
+| `variant-payload` | A known argument type disagrees with the variant declaration |
+| `duplicate-arm` | A variant appears twice in the same match |
+| `missing-arm` | A match omits one or more declared variants |
+| `wrong-enum` | An arm uses a different enum from the subject or the first resolved arm |
 
 `--strict` enables the default rules and the following additional checks.
 
 | Code | Evidence |
 | --- | --- |
-| `unused-binding` | An unread simple value, alias, record constructor or direct field access |
+| `unused-binding` | An unread simple value, alias, record or variant constructor or direct field access |
 | `unused-parameter` | An unread private parameter outside exported and callback signatures |
 | `unused-function` | A private helper has no incoming calls or callback references in an application or model bundle |
 | `unused-effect` | No resolved direct call or executed plan accounts for a declared capability |
@@ -122,7 +136,7 @@ default status. The default checks favor local evidence.
 Use a leading underscore for intentionally unread bindings. The conventional
 local name `ignored` also suppresses unread binding warnings. Final
 placeholders after an exit may be necessary for type checking. The
-unreachable-statement rule allows simple values and record constructors
+unreachable-statement rule allows simple values and nominal constructors
 with literal or named arguments in this position.
 
 ## Scope and verification
@@ -144,6 +158,29 @@ printf '%s\n' 'record Point(x:u64,y:u64[0..=10],on:bool);' \
 Record construction itself requires no capabilities. Calls inside its
 arguments still contribute effects. Use the compiler to validate field
 names and ensure arguments match their declared types and ranges.
+
+[The readings example](examples/readings.oil) exercises both variants of
+an enum. This smaller example omits `Flag`. The diagnostic points to the
+closing brace of the match, with a related span on the declaration of
+`Flag` when using `--context`.
+
+```bash
+printf '%s\n' 'enum Reading { Count(u64), Flag(bool) }' \
+    'fn read(r:Reading)->u64{match r{Reading.Count(n){n}}}' | out/olint --context
+```
+
+Pass the enum declaration with its users. Invalid declarations, including
+payloads other than `bool` or `u64`, produce a shared reader error even if
+all enum rules are disabled. Payload checks recognize simple literals,
+typed bindings, aliases, direct calls and field projections. Each pattern
+introduces a local payload binding in that arm only. A nested call inside
+a constructor still contributes effects.
+
+The coverage check uses a simple subject's declared or inferred enum
+when available. Otherwise it checks against the enum of the first arm
+if resolved. After an unknown, duplicate or mismatched arm, the linter
+skips missing-arm and control-flow conclusions for that match. Unresolved
+types, malformed expressions and complex subjects still require `oil check`.
 
 In `p.x`, only `p` is a local read. The comparison checks can suggest
 edits for `p.x == p.x` and `0 > p.y`. They leave calls such as
@@ -179,8 +216,8 @@ expression, a known non-result value or an incompatible function return
 type. Complex expressions with uncertain types are left to the compiler.
 
 The unread-result check follows calls, constructors, `run`, type annotations,
-parameters and simple aliases. An `if` or `match` contributes a result
-only when both final arm expressions are known results. A fold requires
+parameters and simple aliases. An `if` or exhaustive `match` contributes
+a result only when all final arm expressions are known results. A fold requires
 a known result in both the initializer and the body. If every path returns
 a best-effort `write_error`, only `unchecked-diagnostic` applies.
 

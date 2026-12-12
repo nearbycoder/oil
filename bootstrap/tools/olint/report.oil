@@ -58,11 +58,16 @@ fn context(i: u64, bit: u64) -> unit needs { native, stdout } {
         location(cell(decl(cell(55))));
         out("}")
     };
-    let related = if bit == 32 || bit == 2097152 {
+    let related = if bit == 32 || bit == 2097152 || bit == 67108864 || bit == 134217728 ||
+        bit == 268435456 || bit == 536870912 {
         get(token(i), 3) / 4194304
     } else {
-        if (bit == 128 || bit == 512 || bit == 1024 || bit == 2048 || bit == 4096 || bit == 32768) &&
-            target(i) != 0 { cell(target(i)) } else { 0 }
+        if bit == 8388608 { cell(target(wrap_sub(i, 2))) } else {
+            if bit == 16777216 || bit == 33554432 { field_token(target(i), i) } else {
+                if (bit == 128 || bit == 512 || bit == 1024 || bit == 2048 || bit == 4096 || bit == 32768) &&
+                    target(i) != 0 { cell(target(i)) } else { 0 }
+            }
+        }
     };
     if related != 0 {
         out(",\"related\":{");
@@ -128,6 +133,12 @@ fn service_name(t: u64) -> bytes {
     if t == 1 { "u64" } else { if t == 2 { "bool" } else { "bytes" } }
 }
 
+fn payload_name(t: u64) -> bytes {
+    if t <= 3 { service_name(t) } else {
+        if t == 4 { "record" } else { if t == 5 { "result" } else { "enum" } }
+    }
+}
+
 fn service_details(i: u64, count: bool) -> unit needs { native, stdout } {
     let pair = get(token(i), 3) / 4194304;
     if count {
@@ -166,11 +177,19 @@ fn finding(i: u64, bit: u64, code: bytes, message: bytes) -> unit needs { native
             if cell(52) != 0 { context(i, bit) };
             if bit == 128 { deficit(i) };
             if bit == 1024 || bit == 4096 { service_details(i, bit == 4096) };
-            if bit == 32768 {
+            if bit == 32768 || bit == 16777216 {
                 out(",\"expected\":");
-                number(get(target(i), 4));
+                number(if bit == 32768 { get(target(i), 4) } else { 1 });
                 out(",\"actual\":");
                 number(get(token(i), 3) / 4194304)
+            };
+            if bit == 33554432 {
+                let actual = get(token(i), 3) / 4194304;
+                out(",\"expected\":\"");
+                out(service_name(variant_type(i)));
+                out("\",\"actual\":\"");
+                out(payload_name(actual));
+                out("\"")
             };
             if bit == 2 || bit == 8 { literal_fix(i) }
         };
@@ -238,6 +257,27 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
     };
     if (flags & 4194304) != 0 {
         finding(i, 4194304, "record-field-type", "A record field must be bool, u64 or a bounded u64.")
+    };
+    if (flags & 8388608) != 0 {
+        finding(i, 8388608, "unknown-variant", "The enum has no variant with this name.")
+    };
+    if (flags & 16777216) != 0 {
+        finding(i, 16777216, "variant-arity", "Supply exactly one payload to the variant constructor.")
+    };
+    if (flags & 33554432) != 0 {
+        finding(i, 33554432, "variant-payload", "The payload type must match the variant declaration.")
+    };
+    if (flags & 67108864) != 0 {
+        finding(i, 67108864, "duplicate-arm", "This variant already has an arm in the same match.")
+    };
+    if (flags & 134217728) != 0 {
+        finding(i, 134217728, "missing-arm", "Add a match arm for each uncovered variant.")
+    };
+    if (flags & 268435456) != 0 {
+        finding(i, 268435456, "wrong-enum", "Every arm must use the same enum as the match subject.")
+    };
+    if (flags & 536870912) != 0 {
+        finding(i, 536870912, "unqualified-variant", "Use Enum.Variant(payload) to construct an enum.")
     };
     if (flags & 2097152) != 0 {
         finding(i, 2097152, "stale-handle", "An earlier local_close invalidates this handle and its aliases. Use a live handle or move the close after the last operation.")
