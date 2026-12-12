@@ -258,6 +258,59 @@ def test_comparison():
     print(f"{ARCH}: {len(pairs)} structural comparisons, JSON captures and sorted ASCII outputs match jq")
 
 
+def test_comparison_operands():
+    # Keep numeric tokens literal to exercise equality above binary64's
+    # exact-integer range, signed zeros and decimal scale differences.
+    pairs = (
+        b'[0,-0.00] [1.000,1e0] [9007199254740992,9007199254740993] '
+        b'["a","a\\u0000"] [null,false] [true,true] [[1,2],[1,2,3]] '
+        b'[{"a":0,"b":2},{"b":2,"a":0}] [1] [] null'
+    )
+    for op in ("==", "!=", "<", ">", "<=", ">="):
+        compare(pairs, "-ce", f".[0] {op} .[1]")
+    records = [
+        {"metrics": [{"value": x}, {"value": y}], "limit": y, "a.b": x}
+        for x, y in ((0, 0), (7, 9), (9, 7), (False, True), (None, None))
+    ] + [{"metrics": []}, {"limit": 1}, {}, None]
+    data = json.dumps(records).encode()
+    for query in (
+        'map(.metrics[0].value >= .limit)', 'map(.["a.b"] == .metrics[0].value)',
+        'map(select(.metrics[1].value == .limit))', '[.[] | select(.limit < 8) | .limit]',
+        'map(if .limit != 7 then .limit else 0 end)', 'map("x" < .limit)',
+        'map(.limit == (7, 9))', 'map((.limit, .["a.b"]) != .limit)',
+        'map((.limit, 7) == (9, .limit))', 'map(.limit == .[.key // "limit"])',
+        'map(.metrics[]?.value == .limit)', 'map(.metrics[-1].value == .limit)',
+        'path(.[] | select(.limit == 7))', 'map(. == .)',
+    ):
+        compare(data, "-c", query)
+    compare(b'{"v":3}\n{"v":4}\n', "-c", '.v == 3 | [., input_line_number]')
+    # A failed lookup can mean an empty stream, a caught error or an
+    # uncaught error. None may turn into a comparison with null.
+    bad = b'[{"v":3},0,[],null,"text",{"v":0}]'
+    compare(bad, "-c", 'map(try (.v == 3) catch "caught")')
+    compare(bad, "-c", 'map(try (3 == .v) catch "caught")')
+    compare(bad, "-c", 'map(.v? == 3)')
+    compare(bad, "-c", 'map(try (.[0] < 5) catch "caught")')
+    command = [*RUNNER, OUT / f"ojq-{ARCH}", "-ce", ".v == 3"]
+    for data, status in ((b'{"v":3} 4', 5), (b'4 {"v":3}', 0), (b'4 {"v":0}', 1)):
+        run = subprocess.run(command, input=data, capture_output=True, timeout=10, env=ENV)
+        assert run.returncode == status, (data, run)
+        assert run.stdout == (b"false\n" if status == 1 else b"true\n"), (data, run)
+        assert run.stderr == b"ojq: error: invalid filter input\n", (data, run)
+    # A 257th access falls back to the evaluator. At the depth limit,
+    # count the comparison frame, the 256 fields and the root dot.
+    query = ".a" * 256 + " == ."
+    compare(b"null", "-c", ".a" + query)
+    compare(b"null", "-c", "(" * 766 + query + ")" * 766)
+    assert not execute("ojq", b"null", "-c", "(" * 767 + query + ")" * 767,
+                       error="J701 expression depth exceeded at byte 4")
+    # The document fits, but the normal comparison would run out of space.
+    full = b'"' + b"x" * 4145050 + b'"'
+    assert not execute("ojq", full, "-c", ". == .",
+                       error=f"J001 document exceeds workspace at byte {len(full)}")
+    print(f"{ARCH}: static comparison paths, key streams, precision and runtime errors passed")
+
+
 def test_ordering():
     # Adjacent numbers can share all cached digits. Mix complete and
     # incomplete equal keys, and both sides of the decimal power cutoffs.
@@ -1137,6 +1190,7 @@ if __name__ == "__main__":
     test_reader()
     test_output()
     test_comparison()
+    test_comparison_operands()
     test_ordering()
     test_packed_ordering()
     test_cli()

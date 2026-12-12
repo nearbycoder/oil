@@ -381,19 +381,27 @@ fn x_op(n: u64, op: u64, a: u64, b: u64, c: u64) -> unit needs { native } {
     j_put(n, 3, c)
 }
 
+fn x_comparison(op: u64) -> bool {
+    op == 60 || op == 62 || (op >= 315 && op <= 318)
+}
+
+// These operators take the Cartesian product of their operand streams.
+// The evaluator can recognize them without checking lower precedences.
+fn x_binary_rank(op: u64) -> u64 {
+    if x_comparison(op) { 7 } else {
+        if op == 43 || op == 45 { 8 } else {
+            if op == 42 || op == 47 || op == 37 { 9 } else { 100 }
+        }
+    }
+}
+
 fn x_rank(op: u64) -> u64 {
     if op == 124 { 1 } else {
         if op == 44 { 2 } else {
             if x_assignment(op) { 3 } else {
                 if op == 314 { 4 } else {
                     if op == 307 { 5 } else {
-                        if op == 306 { 6 } else {
-                            if op == 60 || op == 62 || (op >= 315 && op <= 318) { 7 } else {
-                                if op == 43 || op == 45 { 8 } else {
-                                    if op == 42 || op == 47 || op == 37 { 9 } else { 100 }
-                                }
-                            }
-                        }
+                        if op == 306 { 6 } else { x_binary_rank(op) }
                     }
                 }
             }
@@ -699,6 +707,44 @@ fn x_decode(n: u64, start: u64, end: u64) -> unit needs { native, stdin } {
     }
 }
 
+// Comparisons with two single-valued operands need no intermediate
+// streams. For a static path, link its field and literal subscript
+// instructions in execution order through their unused third slots.
+// Keep the original instructions and operands intact for the evaluator.
+fn x_operand_plan(code: u64) -> u64 needs { native } {
+    if cell(code) == 46 || cell(code) == 48 { code } else {
+        j_set(12227, code);
+        j_set(12228, 0);
+        for i in range(256) {
+            let step = cell(12227);
+            let op = cell(step);
+            if op != 501 && !(op == 503 && cell(x_right(step)) == 48) { break };
+            j_put(step, 3, cell(12228));
+            j_set(12228, step);
+            j_set(12227, x_arg(step))
+        };
+        if cell(cell(12227)) == 46 { cell(12228) } else { 0 }
+    }
+}
+
+// The depth counter holds pending comparisons until their children
+// have been decoded. Path tracking requires the original stream entries.
+fn x_prepare_comparisons() -> unit needs { native } {
+    while cell(12210) != 0 {
+        let code = cell(12210);
+        j_set(12210, x_third(code));
+        let left = if cell(12224) == 0 { x_operand_plan(x_arg(code)) } else { 0 };
+        let right = if left != 0 { x_operand_plan(x_right(code)) } else { 0 };
+        j_put(code, 3, if right != 0 { left } else { 0 });
+        if right != 0 {
+            j_put(code, 4, right);
+            // The decode and delimiter stacks are empty now. Mark root
+            // and nested comparisons separately to skip repeated checks.
+            if code == cell(12197) { j_set(12198, 1) } else { j_set(12199, 1) }
+        }
+    }
+}
+
 fn x_compile(filter: bytes) -> unit needs { native, stdin } {
     j_set(12197, 0);
     j_require(len(filter) <= 4096, "J405 filter exceeds 4096 bytes at byte");
@@ -716,6 +762,10 @@ fn x_compile(filter: bytes) -> unit needs { native, stdin } {
             j_set(12198, x_third(node));
             j_set(12223, wrap_sub(x_arg(node), first) / 4);
             x_decode(node, x_arg(node), x_right(node));
+            if x_comparison(cell(node)) {
+                j_put(node, 3, cell(12210));
+                j_set(12210, node)
+            };
             if cell(node) == 65 {
                 let key = x_signature(node);
                 let opcode = x_call_opcode(x_arg(node), wrap_sub(key, 1));
@@ -727,6 +777,7 @@ fn x_compile(filter: bytes) -> unit needs { native, stdin } {
             }
         };
         x_validate();
+        x_prepare_comparisons();
         j_set(9, cell(4))
     }
 }
@@ -999,7 +1050,7 @@ fn x_difference(a: u64, b: u64) -> u64 needs { native } {
 }
 
 fn x_binary(op: u64, a: u64, b: u64) -> u64 needs { native } {
-    if op == 60 || op == 62 || (op >= 315 && op <= 318) {
+    if x_comparison(op) {
         let order = j_cmp(a, b);
         x_bool((op == 60 && order == 0) || (op == 62 && order == 2)
             || (op == 315 && order == 1) || (op == 316 && order != 1)
@@ -2231,8 +2282,7 @@ fn x_resume(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, s
             }
         }
     };
-    let rank = x_rank(op);
-    if op == 503 || (rank >= 7 && rank <= 9) {
+    if op == 503 || (op < 501 && x_binary_rank(op) != 100) {
         if state == 1 {
             j_put(f, 6, stream);
             x_eval(f, x_right(code), input, 2)
@@ -2654,6 +2704,39 @@ fn x_reduce(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } 
     }
 }
 
+fn x_operand_value(head: u64, input: u64) -> u64 needs { native } {
+    if cell(head) == 46 { input } else {
+        if cell(head) == 48 { x_arg(head) } else {
+            j_set(12227, head);
+            j_set(12228, input);
+            while cell(12227) != 0 && cell(12228) != 0 {
+                let step = cell(12227);
+                let value = cell(12228);
+                j_set(12228, if cell(step) == 501 { x_field(value, x_right(step)) } else {
+                    x_at(value, x_arg(x_right(step)))
+                });
+                j_set(12227, x_third(step))
+            };
+            cell(12228)
+        }
+    }
+}
+
+// A zero result delegates to the normal evaluator, preserving empty
+// streams and errors. Near the VM limits, leave its checks in charge.
+// A path can have 256 subscripts plus the root. A frame, stream and
+// single result cost 24 cells per instruction, including each index.
+fn x_direct_compare(code: u64, input: u64) -> u64 needs { native } {
+    let room = 24 * (1 + 2 * (1 + 2 * 256));
+    if cell(12210) >= 1024 - 256 || cell(4) > 4194304 - room { 0 } else {
+        let left = x_operand_value(x_third(code), input);
+        if left == 0 { 0 } else {
+            let right = x_operand_value(j_get(code, 4), input);
+            if right == 0 { 0 } else { x_binary(cell(code), left, right) }
+        }
+    }
+}
+
 fn x_step(f: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
     j_set(12225, j_get(f, 14));
     let code = x_arg(f);
@@ -2708,7 +2791,12 @@ fn x_step(f: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
             };
             if !edit && op != 46 && op != 48 && op != 36 && op != 64 && !call && op != 506
                     && op != 310 && op != 311 && op != 312 && op != 313 && op != 325 && !(op == 505 && x_arg(code) == 0) {
-                if state == 0 { x_eval(f, x_arg(code), input, 1) } else { x_resume(f, code, input, state) }
+                if state == 0 {
+                    let direct = if cell(12199) != 0 && x_comparison(op) && x_third(code) != 0 {
+                        x_direct_compare(code, input)
+                    } else { 0 };
+                    if direct == 0 { x_eval(f, x_arg(code), input, 1) } else { x_emit(f, direct) }
+                } else { x_resume(f, code, input, state) }
             }
         }
     };
@@ -2725,12 +2813,18 @@ fn x_query(input: u64) -> unit needs { native, stdin, stdout, stderr, fs, args }
     } else {
         j_set(12209, 0);
         if cell(12084) != 0 { x_origin() };
-        x_push(cell(12197), input, 0);
-        while cell(12207) != 0 { x_step(cell(12207)) };
-        let stream = cell(12208);
-        let unused = fold i in range(x_third(stream)) with entry = x_arg(stream) {
-            j_output(x_arg(entry));
-            cell(entry)
+        let code = cell(12197);
+        let direct = if cell(12198) != 0 { x_direct_compare(code, input) } else { 0 };
+        if direct != 0 {
+            j_output(direct)
+        } else {
+            x_push(code, input, 0);
+            while cell(12207) != 0 { x_step(cell(12207)) };
+            let stream = cell(12208);
+            let unused = fold i in range(x_third(stream)) with entry = x_arg(stream) {
+                j_output(x_arg(entry));
+                cell(entry)
+            };
         };
         j_flush();
         if cell(12209) != 0 { x_diagnostic(cell(12209), false) };
