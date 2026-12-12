@@ -151,6 +151,10 @@ fn select_local(d: u64) -> unit needs { native, stdout, args } {
     let at = cell(782);
     let key = if scope_key(at) { at } else { cell(link(at)) };
     if key == 0 || key >= cell(1) || !scope_key(key) { rename_error("rename_not_found") };
+    let indirect = key < get(d, 2) && callback_type_at(wrap_add(key, 2));
+    if indirect && (is_name(replacement(), "some") || is_name(replacement(), "none")) {
+        rename_error("reserved_name")
+    };
     set(28, key);
     for j in range(wrap_sub(get(d, 3), lo)) {
         let i = wrap_add(lo, j);
@@ -164,8 +168,11 @@ fn select_local(d: u64) -> unit needs { native, stdout, args } {
             !borrow_statement(i) && !payload_annotation(i) && !option_marker(i) {
             syntax(i, "rename_conflict")
         };
-        if i > scope_start(key) && i < scope_end(key) && role(i) == 6 &&
-            first(wrap_add(i, 1)) == 46 && same_name(i, replacement()) {
+        // A value shadows a bare callback argument or enum qualifier.
+        // A callback parameter additionally shadows calls and handlers.
+        if i > scope_start(key) && i < scope_end(key) && !scope_key(i) && same_name(i, replacement()) &&
+            ((role(i) == 6 && (first(wrap_add(i, 1)) == 46 || callback_reference(i))) ||
+             (indirect && role(i) >= 1 && role(i) <= 4)) {
             syntax(i, "rename_conflict")
         }
     }
@@ -190,14 +197,15 @@ fn check_type_parameter(d: u64, key: u64) -> unit needs { native, stdout, args }
     };
     set(28, key)
 }
-// A value binding takes precedence over an enum constructor qualifier.
-// Refuse a new enum name shadowed in a function using a qualified variant.
-fn check_qualifiers(d: u64) -> unit needs { native, stdout, args } {
+// Check functions using the declaration as a qualified enum or a bare
+// callback argument. A value binding takes precedence in both positions.
+fn check_value_capture(d: u64) -> unit needs { native, stdout, args } {
     for n in range(cell(8)) {
         let owner = decl(n);
         if get(owner, 10) == 0 && fold j in range(body_length(owner)) with found = false {
             let i = wrap_add(body_start(owner), j);
-            found || (target(i) == d && role(i) == 6 && first(wrap_add(i, 1)) == 46)
+            found || (target(i) == d && role(i) == 6 &&
+                (first(wrap_add(i, 1)) == 46 || callback_reference(i)))
         } {
             for p in range(get(owner, 4)) {
                 let key = parameter_token(owner, p);
@@ -239,8 +247,8 @@ fn check_global(d: u64) -> unit needs { native, stdout, args } {
     if get(d, 10) == 2 && !record_name(replacement()) { rename_error("invalid_record_name") };
     if get(d, 10) == 3 {
         if !record_name(replacement()) { rename_error("invalid_enum_name") };
-        check_qualifiers(d)
     };
+    if get(d, 10) == 0 || get(d, 10) == 3 { check_value_capture(d) };
     if get(d, 10) == 1 {
         if size(replacement()) > 64 { rename_error("invalid_model_name") }
     } else {
@@ -254,6 +262,11 @@ fn check_global(d: u64) -> unit needs { native, stdout, args } {
         // Any unresolved site with NEW would acquire a different target.
         for i in range(cell(1)) {
             if role(i) != 0 && target(i) == 0 && same_name(i, replacement()) { syntax(i, "rename_conflict") };
+            if get(d, 10) == 0 && target(i) == d && role(i) >= 1 && role(i) <= 4 {
+                let owner = decl(cell(link(i)) / 17592186044416);
+                let parameter = callback_parameter(owner, replacement());
+                if parameter != 0 { syntax(parameter, "rename_conflict") }
+            };
             if nominal_declaration(d) && same_name(i, replacement()) && annotation_name(i) {
                 syntax(i, "rename_conflict")
             };

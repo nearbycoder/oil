@@ -61,10 +61,12 @@ fn nominal_declaration(d: u64) -> bool needs { native } {
     get(d, 10) == 2 || get(d, 10) == 3
 }
 // All sixteen declaration fields are in use during graph and doc queries.
-// Keep one count per declaration in 3263000..3279383, before the file table.
+// Cells 3263000..3279383 hold one word per declaration. The low three
+// bits count type parameters. The next 16 mark callback positions.
 // The token links cannot hold this data because odoc reuses them for text.
 fn type_parameter_slot(d: u64) -> u64 { wrap_add(3263000, symbol_id(d)) }
-fn type_parameter_count(d: u64) -> u64 needs { native } { cell(type_parameter_slot(d)) }
+fn type_parameter_count(d: u64) -> u64 needs { native } { cell(type_parameter_slot(d)) & 7 }
+fn callback_mask(d: u64) -> u64 needs { native } { cell(type_parameter_slot(d)) / 8 }
 fn type_parameter_token(d: u64, index: u64) -> u64 needs { native } {
     wrap_add(wrap_add(cell(d), 2), wrap_mul(index, 2))
 }
@@ -107,6 +109,33 @@ fn typed_result_at(i: u64) -> bool needs { native } {
 fn typed_option_at(i: u64) -> bool needs { native } {
     i < cell(1) && wrap_add(i, 3) < cell(1) && is_name(i, "option") && is_name(wrap_add(i, 1), "<") &&
         alpha(first(wrap_add(i, 2))) && first(wrap_add(i, 3)) == 62
+}
+fn callback_scalar_at(t: u64, output: bool) -> bool needs { native } {
+    is_name(t, "u64") || is_name(t, "bool") || is_name(t, "bytes") || is_name(t, "slice") ||
+        (output && is_name(t, "unit"))
+}
+// A callback has its own bounded parameter list. Return the exclusive
+// end, or zero for an incomplete or unsupported signature.
+fn callback_type_end(t: u64) -> u64 needs { native } {
+    if t >= cell(1) || !is_name(t, "fn") || first(wrap_add(t, 1)) != 40 { 0 } else {
+        let close = fold p in range(16) with i = wrap_add(t, 2) {
+            if i == 0 || i >= cell(1) || first(i) == 41 { i } else {
+                let next = first(wrap_add(i, 1));
+                if callback_scalar_at(i, false) && (next == 44 || next == 41) {
+                    wrap_add(i, if next == 44 { 2 } else { 1 })
+                } else { 0 }
+            }
+        };
+        if close != 0 && wrap_add(close, 2) < cell(1) && first(close) == 41 &&
+            is_name(wrap_add(close, 1), "->") && callback_scalar_at(wrap_add(close, 2), true) {
+            wrap_add(close, 3)
+        } else { 0 }
+    }
+}
+fn callback_type_at(t: u64) -> bool needs { native } { callback_type_end(t) != 0 }
+fn callback_trailing_comma(t: u64) -> u64 needs { native } {
+    let end = callback_type_end(t);
+    if end != 0 && first(wrap_sub(end, 4)) == 44 { wrap_sub(end, 4) } else { 0 }
 }
 // A record instance carries one to four scalar names. Recognize the
 // annotation even when its declaration is in a later file. As with
@@ -187,7 +216,10 @@ fn after_type(i: u64) -> u64 needs { native } {
         if close != 0 && close < cell(1) && first(close) == 93 { wrap_add(close, 1) } else { wrap_add(i, 1) }
     } else {
         let count = annotation_arguments(i);
-        if count == 0 { wrap_add(i, 1) } else { wrap_add(i, wrap_add(2, wrap_mul(count, 2))) }
+        if count == 0 {
+            let end = callback_type_end(i);
+            if end != 0 { end } else { wrap_add(i, 1) }
+        } else { wrap_add(i, wrap_add(2, wrap_mul(count, 2))) }
     }
 }
 // Each variant is Name ( type ) with a comma between adjacent variants.
@@ -210,6 +242,18 @@ fn parameter_token(d: u64, index: u64) -> u64 needs { native } {
     if get(d, 10) == 3 { variant_token(d, index) } else {
         fold j in range(index) with t = parameter_name_token(d, parameters_start(d)) {
             parameter_name_token(d, wrap_add(after_type(wrap_add(t, 2)), 1))
+        }
+    }
+}
+// Only a callback parameter shadows the global name in a direct call.
+fn callback_parameter(d: u64, i: u64) -> u64 needs { native } {
+    if d == 0 || callback_mask(d) == 0 { 0 } else {
+        fold p in range(get(d, 4)) with pos = parameters_start(d) {
+            let key = parameter_name_token(d, pos);
+            let t = wrap_add(key, 2);
+            if is_name(t, "fn") && same_name(key, i) { key } else {
+                if wrap_add(p, 1) == get(d, 4) { 0 } else { wrap_add(after_type(t), 1) }
+            }
         }
     }
 }
@@ -243,13 +287,17 @@ fn inference_slot(t: u64, key: u64) -> u64 needs { native } {
 }
 fn signature_type(d: u64) -> u64 needs { native, stdout, args } {
     let t = ident();
+    let end = after_type(t);
+    if is_name(t, "fn") && (get(d, 10) != 0 || first(wrap_sub(t, 1)) != 58 ||
+        end == wrap_add(t, 1) || is_name(end, "needs")) {
+        syntax(t, "expected_callback_type")
+    };
     if is_name(t, "option") && (!typed_option_at(t) || size(wrap_add(t, 3)) != 1) {
         syntax(t, "expected_option_type")
     };
     if typed_result_at(t) && size(wrap_add(t, 5)) != 1 {
         syntax(wrap_add(t, 5), "expected_result_close")
     };
-    let end = after_type(t);
     if record_name(t) && end != wrap_add(t, 1) && size(wrap_sub(end, 1)) != 1 {
         syntax(wrap_sub(end, 1), "expected_record_close")
     };
@@ -277,6 +325,11 @@ fn parameters(d: u64) -> unit needs { native, stdout, args } {
         };
         expect(":", "expected_colon");
         let t = signature_type(d);
+        if is_name(t, "fn") {
+            let bit = fold j in range(get(d, 4)) with mask = 8 { wrap_mul(mask, 2) };
+            let slot = type_parameter_slot(d);
+            set(slot, cell(slot) | bit)
+        };
         inc(wrap_add(d, 4));
         if !here(")") { expect(",", "expected_comma") }
     };

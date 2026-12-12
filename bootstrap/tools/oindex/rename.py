@@ -110,6 +110,25 @@ plan("cost", "cost_2", "function", ["definition", "call", "call", "call"],
 plan("v", "data", "parameter", ["definition", "read", "read"],
      b"fn v(@v:u64)->u64{ if @v==0 {0} else {@v} }",
      b"fn main()->unit needs{stdout}{let v=1;print(v(v))}")
+# Calls and forwarded uses of the callback parameter stay local even when
+# the argument is a global target of the same spelling in another file.
+apply = b"fn apply(f:fn(u64)->u64,x:u64)->u64{f(x)}"
+plan("inc", "grow", "function", ["callback", "call", "definition"],
+     b"fn main()->unit{let n=relay(@inc,@inc(1));}", apply,
+     b"fn relay(inc:fn(u64,)->u64,x:u64)->u64{apply(inc,inc(x))}",
+     b"fn @inc(x:u64)->u64{x}")
+plan("inc", "step", "parameter", ["definition", "read", "read"],
+     b"fn main()->unit{let n=relay(inc,inc(1));}", apply,
+     b"fn relay(@inc:fn(u64,)->u64,x:u64)->u64{apply(@inc,@inc(x))}",
+     b"fn inc(x:u64)->u64{x}")
+capture = apply + b"fn id(y:u64)->u64{y}fn relay(cb:fn(u64)->u64,x:u64)->u64{apply(id,cb(id(x)))}"
+query("--rename", "id", "cb", source=capture, error="rename_conflict")
+query("--rename", "apply", "cb", source=capture, error="rename_conflict")
+query("--rename-at", capture.index(b"cb:"), "apply", source=capture, error="rename_conflict")
+query("--rename-at", capture.index(b"cb:"), "some", source=capture, error="reserved_name")
+query("--rename-at", capture.rindex(b"x:"), "id", source=capture, error="rename_conflict")
+for name in ("id", "cb"):
+    query("--rename-at", capture.rindex(name.encode()), "none", source=capture, error="reserved_name")
 plan("n", "answer", "let", ["definition", "read"],
      b"fn main()->unit needs{stdout}{let @n:u64=if true{let n=4;n}else{2}; print(@n)}")
 # Scalar spellings can also name functions, fields and locals. Preserve

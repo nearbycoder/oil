@@ -122,7 +122,37 @@ fn callback(i: u64) -> u64 needs { native } {
     }
 }
 // Roles 6 and 7 link types and members to their nominal declaration.
-// Role 6 also links a constant read to its declaration (kind 4).
+// Role 6 also links constants (kind 4) and callback arguments (kind 0).
+// Only callback arguments may lack a target here. The unresolved summary
+// later replaces zero with a token index, also below the declaration table.
+fn callback_reference(i: u64) -> bool needs { native } {
+    role(i) == 6 && (target(i) < decl(0) || get(target(i), 10) == 0)
+}
+// Reuse the parser's delimiter stack during the call pass. At each
+// argument boundary the low bit identifies a callback parameter. A nested
+// call has its own mask. A block hides commas in local annotations.
+fn callback_boundary(i: u64, end: u64) -> unit needs { native } {
+    let c = first(i);
+    if c == 41 || c == 125 { set(12, wrap_sub(cell(12), 1)) };
+    if c == 40 || c == 123 {
+        let head = wrap_sub(i, 1);
+        let mask = if c == 40 && role(head) == 1 && target(head) != 0 { callback_mask(target(head)) } else { 0 };
+        inc(12);
+        put(4050000, cell(12), mask)
+    };
+    if c == 40 || (c == 44 && cell(12) != 0 && !loop_comma(i, end)) {
+        let slot = wrap_add(4050000, cell(12));
+        if c == 44 { set(slot, cell(slot) / 2) };
+        let name = wrap_add(i, 1);
+        let next = first(wrap_add(i, 2));
+        if (cell(slot) & 1) != 0 && (next == 41 || next == 44) && alpha(first(name)) &&
+            !is_name(name, "true") && !is_name(name, "false") {
+            // Temporary tag below type parameters and site roles. Resolve
+            // only when the lexical bindings at this position are known.
+            set(link(name), 1048576)
+        }
+    }
+}
 // Enum.Variant links both identifiers. Record constructors use role 1.
 fn add_site(i: u64, kind: u64, caller: u64, to: u64) -> unit needs { native } {
     let entry = wrap_add(wrap_mul(kind, 4194304), to);
@@ -481,10 +511,20 @@ fn nominal_step(i: u64, caller: u64) -> unit needs { native } {
         }
     };
     if alpha(c) {
-        if c == 105 && is_name(i, "if") && guarded_binding(wrap_sub(i, 2)) {
-            nominal_guard(wrap_sub(i, 2));
+        if cell(link(i)) == 1048576 {
+            set(link(i), 0);
+            let local = nominal_lookup(i);
+            if cell(796) == 0 {
+                let d = resolve(i);
+                add_site(i, 6, caller, if d != 0 && get(d, 10) == 0 { d } else { 0 })
+            };
             set(790, 0)
-        } else { nominal_word(i, caller) }
+        } else {
+            if c == 105 && is_name(i, "if") && guarded_binding(wrap_sub(i, 2)) {
+                nominal_guard(wrap_sub(i, 2));
+                set(790, 0)
+            } else { nominal_word(i, caller) }
+        }
     } else {
         if c != 46 && c != 41 && c != 125 { set(790, 0) }
     }
@@ -507,7 +547,8 @@ fn nominal_sites(d: u64, caller: u64) -> unit needs { native } {
     nominal_pop(0)
 }
 fn references() -> unit needs { native } {
-    let nominals = fold n in range(cell(8)) with found = false { found || get(decl(n), 10) >= 2 };
+    let callbacks = fold n in range(cell(8)) with found = false { found || callback_mask(decl(n)) != 0 };
+    let scoped = callbacks || fold n in range(cell(8)) with found = false { found || get(decl(n), 10) >= 2 };
     set(789, if fold n in range(cell(8)) with found = false { found || get(decl(n), 10) == 4 } { 1 } else { 0 });
     for n in range(cell(8)) {
         let d = decl(n);
@@ -524,6 +565,7 @@ fn references() -> unit needs { native } {
         if get(d, 10) < 2 {
             for j in range(body_length(d)) {
                 let i = wrap_add(body_start(d), j);
+                if callbacks && get(d, 10) == 0 { callback_boundary(i, get(d, 3)) };
                 // Even in partial code such as p.x(), only the projection
                 // pass may link x. Linking a token twice can cycle its
                 // incoming chain if the field and record share a name.
@@ -534,14 +576,14 @@ fn references() -> unit needs { native } {
                     } else {
                         if call_syntax(i) { 1 } else { callback(i) }
                     };
-                    if kind > 0 {
+                    if kind > 0 && callback_parameter(d, i) == 0 {
                         let to = resolve(i);
                         // Neither an enum nor a constant is callable.
                         add_site(i, kind, n, if to != 0 && get(to, 10) >= 3 { 0 } else { to })
                     }
                 }
             };
-            if nominals && get(d, 10) == 0 { nominal_sites(d, n) }
+            if scoped && get(d, 10) == 0 { nominal_sites(d, n) }
         }
     }
 }

@@ -110,6 +110,60 @@ for fixture in sorted(Path("tests/option/pass").glob("*.oil")):
     doc = query(fixture.read_bytes(), "--external", "--locals")
     assert all(c["name"] not in ("some", "none") for row in doc["declarations"] for c in row.get("calls", []))
 
+# Callback signature commas, local calls and forwarded parameters do not
+# create extra references. Only bare names in the receiver's callback slots
+# contribute dependency edges, even with other calls or blocks nested first.
+callbacks = b"""fn main()->unit{
+    let n=relay(identify,if true{let r:result<u64,bytes>=ok(1);1}else{0},add);
+    let m=apply(missing,apply(missing,n));
+    let k=unknown(identify,n);
+}
+fn relay(identify:fn( u64, )->u64,x:u64,combine:fn(u64,u64)->u64)->u64{
+    combine(apply(identify,x),identify(x))
+}
+fn apply(f:fn(u64)->u64,x:u64)->u64{f(x)}
+fn identify(x:u64)->u64{x}
+fn add(a:u64,b:u64)->u64{a}
+"""
+doc = query(callbacks, "--external", "--unresolved", "--arguments")
+main, relay, apply, identify, add = doc["declarations"]
+assert [p["type"] for p in relay["parameters"]] == ["fn(u64,)->u64", "u64", "fn(u64,u64)->u64"]
+assert [c["name"] for c in relay["calls"]] == ["apply"] and not apply["calls"]
+refs = [c for c in main["calls"] if c["kind"] == "callback"]
+assert [(c["name"], c["target"]) for c in refs] == [
+    ("identify", 3), ("add", 4), ("missing", None), ("missing", None)
+]
+assert all("arguments" not in c and "callEnd" not in c for c in refs)
+assert [(u["name"], u["sites"], u["first"]["kind"]) for u in doc["unresolved"]] == [
+    ("missing", 2, "callback"), ("unknown", 1, "call")
+]
+assert query(callbacks, "--path", "main", "identify")["steps"][0]["kind"] == "callback"
+assert query(callbacks, "--at", str(callbacks.index(b"identify")))["declarations"] == [
+    query(callbacks, "--name", "identify")["declarations"][0]
+]
+assert query(callbacks, "--refs", "identify")["matched"] == 1
+shadow = b"""fn f()->u64{1}fn apply(g:fn()->u64)->u64{g()}
+fn run(x:option<u64>)->u64{
+    let before=apply(f);
+    let during=match x{some(f){apply(f)}none{apply(f)}};
+    let f=apply(f);
+    apply(f)
+}"""
+calls = query(shadow, "--refs", "f")["declarations"][0]["calls"]
+assert [c["location"]["byte"] for c in calls] == [
+    shadow.index(b"apply(f)") + 6, shadow.index(b"none{apply(f)") + 11, shadow.index(b"let f=apply(f)") + 12
+]
+for ty in (b"fn", b"fn(unit)->u64", b"fn(u8)->u64", b"fn(u64)->Missing", b"fn(u64)->u64 needs{}",
+           b"fn(fn()->unit)->unit", b"fn(" + b"bool," * 17 + b")->unit"):
+    query(b"fn f(cb:" + ty + b")->unit{}", error="expected_callback_type")
+wide = b"fn f(" + b"".join(b"x%d:u64," % i for i in range(15)) + b"g:fn(" + b"bool," * 16 + b")->unit)->unit{}"
+wide += b"fn run()->unit{f(" + b"0," * 15 + b"handler)}"
+assert query(wide, "--external", "--refs", "handler")["declarations"][0]["calls"][0]["kind"] == "callback"
+mixed = query(Path("tests/callbacks/mixed.oil").read_bytes(), "--calls")["declarations"]
+assert [c["name"] for c in mixed[1]["calls"] if c["kind"] == "callback"] == [
+    "numeric", "join", "done", "message", "nonempty", "narrow"
+]
+
 # The type list has its own limit. References to its names are scoped to
 # the function and contribute neither dependency edges nor unresolved sites.
 generic = b"""fn choose<T>(flag:bool,a:T,b:T)->T{if flag{a}else{b}}

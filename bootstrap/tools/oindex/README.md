@@ -271,6 +271,29 @@ kind `some`. A rename at either occurrence of `n` edits both. The same
 rules apply with the arms reversed. A local can itself be named `some`
 or `none`. Renaming it leaves constructors and pattern markers untouched.
 
+## Pure callback parameters
+
+In [apply.oil](../../tests/callbacks/apply.oil), `apply` takes a parameter
+`f` with type `fn(u64)->u64`. Callback signatures retain a trailing comma
+when present. The index accepts zero to sixteen scalar arguments and a
+scalar or `unit` return. The compiler checks purity and compatibility.
+
+```sh
+callbacks=bootstrap/tests/callbacks/apply.oil
+out/oindex --arguments --refs increment "$callbacks"
+out/oindex --path main increment "$callbacks"
+out/oindex --rename increment increase "$callbacks"
+```
+
+In `apply(increment, 41)`, the call to `apply` and the bare reference to
+`increment` both link from the caller. The latter has kind `callback`.
+The index needs the receiving function's declaration to identify callback
+positions. An unknown target in a known position appears in `--external`
+and `--unresolved`. A call through `f` or a direct forward of `f` stays
+local, even when a global function shares its name. Renaming the parameter
+updates both forms as reads. A global rename is conservatively rejected
+if a function passing the target also binds the proposed name.
+
 ## Typed results and borrowed slices
 
 A signature such as `fn parse(borrow input: slice) -> result<Head, Failure>`
@@ -356,8 +379,8 @@ mark, primitive type or unresolved reference produces `rename_not_found`.
 The response selects the declaration that owns the definition. Its
 top-level `rename` object contains `name`, `newName`, `kind`, the definition's
 `location` and an `edits` array. Each edit has `newText`, a `location` in the
-original source and a `kind` of `definition`, `read`, `call`, `defer`,
-`and_then`, `recover`, `model`, `type`, `typeParameter`, `field`, `variant` or `pattern`. This command returns one
+original source and a `kind` of `definition`, `read`, `call`, `callback`, `defer`,
+`and_then`, `recover`, `model`, `const`, `type`, `typeParameter`, `field`, `variant` or `pattern`. This command returns one
 definition edit and one read edit for the parameter `x`.
 
 ```sh
@@ -378,7 +401,7 @@ the model name embedded in generated traces. Adding or removing the
 Functions and record constructors share a namespace. Bare reads resolve
 to parameters and local bindings in the enclosing function.
 A `let` or `borrow` takes effect after its initializer. Iteration variables and fold
-accumulators are visible only in the loop body. Each `ok` or `err`
+accumulators are visible only in the loop body. Each `ok`, `err` or `some`
 binding belongs to its own arm. Sibling scopes may reuse a name.
 
 Renaming a record updates the declaration, its constructors and its type
@@ -424,7 +447,7 @@ assigned in source order before filtering, and meaningful within this bundle.
   with the same `name`, `type` and `location` as parameters. Its `bodyStart`
   points to `(` and `end` follows `;`. A model lists its `fields`, preserving
   decimal values as strings.
-* A call has a `name`, `location`, `target` ID and `kind` of `call`,
+* A call has a `name`, `location`, `target` ID and `kind` of `call`, `callback`,
   `defer`, `and_then`, `recover`, `model`, `const`, `type`, `typeParameter`, `field`, `variant` or `pattern`. Dependency edges
   include callback references. They describe potential dependencies, including
   deferred work, without predicting whether a call executes.

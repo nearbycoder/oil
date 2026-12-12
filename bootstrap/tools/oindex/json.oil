@@ -29,7 +29,9 @@ fn site_fields(i: u64) -> unit needs { native, stdout } {
     if role(i) == 3 { out("and_then") };
     if role(i) == 4 { out("recover") };
     if role(i) == 5 { out("model") };
-    if role(i) == 6 { out(if get(target(i), 10) == 4 { "const" } else { "type" }) };
+    if role(i) == 6 {
+        out(if callback_reference(i) { "callback" } else { if get(target(i), 10) == 4 { "const" } else { "type" } })
+    };
     if role(i) == 7 {
         if variant_site(i) {
             out(if variant_binding(wrap_add(i, 2)) { "pattern" } else { "variant" })
