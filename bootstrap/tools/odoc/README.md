@@ -1,0 +1,138 @@
+# odoc
+
+Generate documentation from freestanding Oil source, search public interfaces
+and check a proposed release for breaking changes. The program shares the
+[oindex parser](../oindex/) and the [Oil UTF-8 decoder](../../lib/utf8/).
+It reads source text without executing the input program.
+
+## Build and explore
+
+Use Bash from the repository root and a new destination path. Use the
+`oil-linux-arm64` seed on an ARM64 machine.
+
+```sh
+mkdir -p out
+bootstrap/seeds/oil-linux-x64 build \
+  bootstrap/lib/utf8/{codec,packed}.oil \
+  bootstrap/tools/oindex/{scan,declarations,links,query,buffer,json}.oil \
+  bootstrap/tools/odoc/{search,options,comments,render,markdown,versions,diff,main}.oil \
+  -o out/odoc
+out/odoc --help
+out/odoc --json --search digit bootstrap/lib/ascii.oil
+out/odoc --markdown --name ascii_hex_value bootstrap/lib/ascii.oil
+out/odoc --all --effect fs bootstrap/oil.oil
+out/odoc --missing bootstrap/lib/{ascii,parse}.oil
+out/odoc --require-docs < bootstrap/tools/odoc/examples/v1.oil
+```
+
+By default, odoc lists `export fn` declarations in source order. Pass
+`--all` to include internal functions, including effectful host APIs.
+Model declarations are outside the function surface. Supply paths in
+compiler order. With no paths, documentation mode reads stdin. Put `--`
+before a first path that starts with a dash.
+
+## Documentation and search
+
+A function inherits the consecutive whole-line `//`, `///` or `//!`
+comments immediately above its declaration. Indentation before the comment,
+the marker and one optional space are removed. A blank source line, code
+or a file boundary stops attachment. Empty comment lines preserve paragraphs.
+A trailing comment on a previous declaration stays separate. CRLF line
+endings are normalized to LF. Each malformed UTF-8 byte in a comment becomes
+a replacement character when rendered.
+
+| Option | Behavior |
+| --- | --- |
+| `--json` | Return a single JSON object. This is the default. |
+| `--markdown` | Emit Oil signatures, escaped comment text and numbered source locations. |
+| `--name ID`, `--prefix ID`, `--effect ID` | Choose at most one case-sensitive identifier selector. |
+| `--search TEXT` | Also require a substring in the name, argument names, types, effects or normalized documentation. ASCII comparisons ignore case. Other bytes match exactly. |
+| `--missing` | List only functions lacking documentation. The coverage totals still include all functions matching the search. |
+| `--require-docs` | Exit 1 if any matched function lacks a comment with a byte greater than ASCII space. |
+
+The `oil.doc.v1` object contains `files`, `scope`, `functions`, `matched`
+and `coverage`. Each function records its name, visibility, parameters,
+return type, declared effects and documentation. A null `doc` means no
+comment block. An empty string means an empty block was attached.
+
+* `location.file` indexes `files`. `byte` and exclusive `endByte` delimit
+  the identifier within that file. Lines and byte columns start at 1.
+* All other offsets use zero-based combined bytes. Join inputs with one LF,
+  including between old and new bundles in diff mode. File `start` plus
+  local `byte` equals `combinedByte`.
+* `start`, `bodyStart` and exclusive `end` delimit the declaration and
+  its body. `docStart` and exclusive `docEnd` cover the original comment
+  block from the first slash to the last line's content.
+* `spans` records pairs of start and exclusive end offsets for `export`,
+  `parameterTypes`, `returns` and `effects`. The export span is null on
+  an internal function. Type and effect spans follow signature order.
+
+## Compare releases
+
+Try the executable [first](examples/v1.oil) and [second](examples/v2.oil)
+examples. The first command exits 1. It identifies a rename, a removal
+and a new function. The second command includes changes to the host
+capabilities required by `report` and `main`.
+
+```sh
+out/odoc --diff --rename admit allow bootstrap/tools/odoc/examples/{v1,v2}.oil
+out/odoc --markdown --all --diff --rename admit allow bootstrap/tools/odoc/examples/{v1,v2}.oil
+```
+
+Pass two paths in order, old then new. For multi-file releases, provide
+`--before-files N` and list the N previous files followed by all new
+files. Both bundles need at least one path. Each has its own namespace.
+For example, this self-comparison exits 0.
+
+```sh
+out/odoc --diff --before-files 2 bootstrap/lib/{ascii,parse}.oil bootstrap/lib/{ascii,parse}.oil
+```
+
+Functions are paired by exact name. A rename requires an explicit
+`--rename OLD NEW`. Repeat for up to 64 distinct, unmatched pairs. Missing
+or conflicting mappings exit 2. Without a mapping, the old name is removed
+and the new name is added. Search and coverage flags are unavailable in
+diff mode to avoid hiding removals.
+
+| Breaking changes | Advisory changes |
+| --- | --- |
+| Removal, rename or loss of export | Addition or gain of export |
+| Different parameter count, positional type or return type | Parameter name change |
+| Additional required capability | Removed capability |
+| | Normalized documentation edit |
+
+The JSON report contains `compatible`, `changeCount`, `breakingCount` and
+`changes`. Each changed function has a `kind`, `breaking` flag, ordered
+`reasons` and complete `before` and `after` records. A missing side is null.
+Changed effect sets include `addedEffects` and `removedEffects`. Changes
+follow the old declaration order, then additions in the new source order.
+Moving a function, reordering effect names or editing only a body produces
+no interface change.
+
+Compatibility covers the declared source surface. Behavior, ABI and
+runtime semantics require separate verification. This tool shares
+oindex's structural checks and accepts partial bundles. Run `oil check`
+for type, capability, binding and range checks.
+
+## Status and limits
+
+* **0** means the query succeeded without a failed check. An empty match
+  or a diff containing only advisory changes succeeds.
+* **1** means a compatibility or required-documentation check failed.
+  The complete report is still written. In JSON, `ok: true` indicates
+  the comparison itself completed.
+* **2** indicates invalid options, malformed source or an I/O failure.
+  Option errors use `oil.doc.v1` and source diagnostics use
+  `oil.index.v1`, including in Markdown mode. A failed write may leave
+  partial output.
+
+Both sides of a comparison share limits of 2 MiB of input, 16,384 files,
+524,288 tokens and 16,384 declarations. The indexer allows 8,192 nested
+delimiters, 16 arguments and 256 effects per declaration. Identifiers used
+as CLI arguments and search text accept 1–256 bytes.
+
+Run `bootstrap/tools/odoc/verify.sh` to verify executable images, limit
+handling, compatibility and documentation. Only the verification harness
+needs Bash and Python. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on
+ARM64 for cross-seed compilation and byte-identical JSON and Markdown
+checks on both CPUs.
