@@ -1,0 +1,23 @@
+// Each input pair occupies cells 0 and 1. Cell 2 tracks partial reads.
+fn main() -> unit needs { native, stdin, stdout } {
+    while true {
+        let used = cell(2);
+        if used < 16 {
+            match packed_read(used, 16 - used) {
+                ok(n) {
+                    // EOF succeeds only between pairs.
+                    if n == 0 { process_exit(used) };
+                    let next = put_cell(2, wrap_add(used, n));
+                }
+                err(code) { process_exit(2) }
+            }
+        } else {
+            let left = cell(0);
+            let right = cell(1);
+            print(first_tile(left));
+            print(past_last_tile(right));
+            print(visible_tiles(left, right));
+            let reset = put_cell(2, 0);
+        }
+    }
+}
