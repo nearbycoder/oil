@@ -263,7 +263,9 @@ if [[ $cache_hit != true ]]; then
             IFS= read -r -d '' path || finish 2 'incomplete snapshot'
             if [[ -z $path ]]; then break; fi
             IFS= read -r -d '' source || finish 2 'incomplete source'
-            if [[ $path == */* ]]; then mkdir -p -- "${path%/*}"; fi
+            # Earlier files may already have created this parent, even
+            # as an ancestor of a deeper directory in the private copy.
+            if [[ $path == */* && ! -d ${path%/*} ]]; then mkdir -p -- "${path%/*}"; fi
             printf '%s' "$source" > "$path"
             sources+=("$path")
         done

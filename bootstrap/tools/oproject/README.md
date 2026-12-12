@@ -278,6 +278,45 @@ image exceeds 8 MiB on Linux or 512 KiB on macOS. The latter also falls
 back above 10,000 token slots to leave space for string relocations.
 Libraries already include the generated driver in their check.
 
+### Directory creation during edits
+
+When unpacking a snapshot, the driver runs `mkdir -p` only if the
+source's parent is missing from the fresh private tree. It still
+writes every file in resolved order with its original bytes. A guarded
+test unpacks even on a hit because discovery and comparison run every
+time. A build hit skips unpacking.
+
+These counts are **source directory `mkdir` processes per unpack** on
+Linux x64 with Bash 5.3.20. They exclude workspace and cache creation.
+
+| Locked inputs | At `6166a08f` | With the directory check |
+| --- | ---: | ---: |
+| [Stock counter](../../examples/project/) | 3 | 2 |
+| [Tiles](../../examples/tiles/) | 3 | 1 |
+| Counter with an empty file in `vendor/` | 4 | 2 |
+| Same four files plus 28 helpers alternating between `src/` and `vendor/stock/` | 32 | 2 |
+| Four files at the project root | 0 | 0 |
+
+Three runs per fixture gave identical counts. Each driver had its own
+cache. Both used `--must-use --strict-borrows` for builds and guarded
+tests on the original inputs, a repeat, a stale lock, a relocked edit,
+its repeat and a revert. The entry edit changed the counter output
+from 12 to 13 or the tile count from 3 to 2. Cache hits agreed and
+reports matched after removing the driver-specific keys. Published
+images matched direct seed builds byte for byte and printed the
+expected output.
+Stale locks and build hits made zero source directory calls in both
+drivers. Projects with a different missing parent for every file still
+start the same number of processes and pay an extra directory check.
+These counts do not measure elapsed time.
+
+The `snapshot_directories` case in [verify.py](verify.py) traces the
+four-file example with a temporary `mkdir` wrapper. Its first source
+creates `vendor/stock`, the second creates `src`, the third uses
+`vendor` and the last returns to `src`. For the larger case, append
+`extra0.oil` through `extra27.oil` in alternating directories, starting
+in `src/`. File number N contains `fn extraN()->u64{N}` followed by LF.
+
 ### Local timings
 
 The [image measurement study](../../../bench/agent/project-edits-tail/)

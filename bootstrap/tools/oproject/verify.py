@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import time
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -756,6 +757,58 @@ def caching(folder):
     for _ in range(2):
         rejected = cached("check", "--unlocked", status=2)
         assert not rejected.exists()
+
+
+def snapshot_directories(folder):
+    # Interleave files in two directories, including an ancestor already
+    # created for a nested source. Count actual mkdir calls during unpack.
+    paths = [*PATHS[:2], "vendor/empty.oil", PATHS[-1]]
+    (folder / "Oil.pack").write_text("root app\npackage app\n" + "".join(f"source {p}\n" for p in paths))
+    (folder / paths[2]).write_bytes(b"")
+    lock = folder / "Oil.lock"
+    lock.write_bytes(run(folder, DRIVER, "lock"))
+    flags = ("--must-use", "--strict-borrows")
+    baseline = project(folder, "test", *flags)
+    (folder / "before").write_text(json.dumps(baseline))
+    trace = folder / "directories"
+    wrapper = folder / "bin/mkdir"
+    wrapper.parent.mkdir()
+    wrapper.write_text(f'''#!/bin/sh
+if [ "$1" = -p ] && [ "$2" = -- ]; then
+    case "$3" in /*) ;; *) echo "$3" >> {shlex.quote(str(trace))} ;; esac
+fi
+exec {shlex.quote(shutil.which("mkdir"))} "$@"
+''')
+    wrapper.chmod(0o755)
+
+    def cached(command, *args, hit=False, status=0, stage=None):
+        trace.write_text("")
+        with patch.dict(os.environ, PATH=str(wrapper.parent) + os.pathsep + os.environ["PATH"]):
+            data = project(folder, command, *flags, "--cache-dir", "cache", *args, status=status, stage=stage)
+        unpack = stage != "pack" and (command == "test" or not hit)
+        assert trace.read_text().splitlines() == (["vendor/stock", "src"] if unpack else []), trace.read_text()
+        if stage != "pack":
+            assert data.pop("cache")["hit"] is hit
+        return data
+
+    for remaining in (12, 13):
+        if remaining == 13:
+            main = folder / paths[-1]
+            main.write_text(main.read_text().replace("20, 8", "21, 8", 1))
+            stale = cached("test", "--baseline", "before", status=2, stage="pack")
+            assert "Oil.lock mismatch" in stale["message"] and "cache" not in stale
+            lock.write_bytes(run(folder, DRIVER, "lock"))
+        clean = project(folder, "test", *flags, "--baseline", "before")
+        assert clean["suite"] == baseline["suite"] and clean["baseline"]["ok"]
+        direct = folder / f"direct-{remaining}"
+        run(folder, SEED, "build", *flags, *paths, "-o", direct)
+        for hit in (False, True):
+            assert cached("test", "--baseline", "before", hit=hit) == clean
+            image = folder / f"image-{remaining}-{hit}"
+            cached("build", "-o", image, hit=hit)
+            assert image.read_bytes() == direct.read_bytes()
+            assert run(folder, image) == f"Remaining stock: {remaining}\n".encode()
+    print("Verified snapshot directory creation across guarded tests, build misses and hits")
 
 
 def concurrent(folder):
@@ -1750,7 +1803,7 @@ baselines(shutil.copytree(EXAMPLE, TMP / "baselines"))
 print("Verified successful test baselines, rejection of missing tests and invalid reports")
 deadlines(TMP / "deadlines")
 print("Verified cold and cached test deadlines, cancellation and child cleanup")
-for verify in (caching, concurrent, compiler_identity):
+for verify in (caching, snapshot_directories, concurrent, compiler_identity):
     verify(shutil.copytree(EXAMPLE, TMP / verify.__name__))
 print("Verified cache hits, invalidation, integrity checks, concurrent publication and fresh test execution")
 targets = f"{HOST} and {OTHER}" if OTHER else HOST
