@@ -105,6 +105,14 @@ def verify(executable, runner):
         ]:
             compare(["-nc", "try fromstream(inputs) catch type"], data)
 
+        for data in [
+            b'\xef\xbb\xbf{"nested":[1,2]}', b'\xef\xbb\xbf[1,]', b'\xef\xbb\xbf',
+            b'\xef', b'\xef\xbb', b'\xef\xbbx', b'\xef\xa1\x96[1]',
+            b' \xef\xbb\xbf3', b'\xef\xbb\xbf12\n\xef\xbb\xbf3',
+            b'{"x":1:2}', b'{"a":"k":2}',
+        ]:
+            compare(["--stream-errors", "-ce", "."], data)
+
     print(f"{executable.name}: {count} streaming comparisons passed")
 
 
