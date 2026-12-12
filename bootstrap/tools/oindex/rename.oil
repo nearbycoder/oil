@@ -126,6 +126,14 @@ fn local_links(d: u64) -> unit needs { native, stdout, args } {
             open_binding(get(4060000, slot), i, get(4050000, slot));
             put(4060000, slot, 0)
         };
+        // A guarded pattern is in scope throughout its predicate and
+        // body, even when the predicate itself contains nested blocks.
+        if alpha(c) && guarded_binding(i) {
+            let body = variant_body(i);
+            if body == 0 { syntax(i, "invalid_scope") };
+            open_binding(i, wrap_add(i, 1), cell(link(body)));
+            continue
+        };
         // Unknown labels are still member names, never local reads.
         if alpha(c) && role(i) == 0 && !projection_member(i) && label_callee(i) == 0 { local_word(i) }
     };
@@ -287,17 +295,17 @@ fn plan_rename() -> unit needs { native, stdout, args } {
     }
 }
 fn rename_kind(d: u64, key: u64) -> bytes needs { native } {
-    if get(d, 10) >= 2 {
-        if get(d, 10) == 3 {
-            if key == cell(d) { "enum" } else { "variant" }
+    if type_parameter_definition(d, key) { "typeParameter" } else {
+        if get(d, 10) >= 2 {
+            if get(d, 10) == 3 {
+                if key == cell(d) { "enum" } else { "variant" }
+            } else {
+                if key == cell(d) { "record" } else { "field" }
+            }
         } else {
-            if key == cell(d) { "record" } else { "field" }
-        }
-    } else {
-        if key == cell(d) {
-            if get(d, 10) == 1 { "model" } else { "function" }
-        } else {
-            if type_parameter_definition(d, key) { "typeParameter" } else {
+            if key == cell(d) {
+                if get(d, 10) == 1 { "model" } else { "function" }
+            } else {
                 if key < get(d, 2) { "parameter" } else { binding(key) }
             }
         }
@@ -307,8 +315,8 @@ fn rename_site(i: u64) -> bool needs { native } {
     let d = cell(26);
     let key = cell(28);
     let global = key == cell(d);
-    let field = get(d, 10) >= 2 && !global;
     let generic = type_parameter_definition(d, key);
+    let field = get(d, 10) >= 2 && !global && !generic;
     let use_site = if global || field {
         target(i) == d && if field { role(i) == 7 && same_name(key, i) } else { role(i) != 7 }
     } else {

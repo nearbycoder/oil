@@ -133,6 +133,30 @@ assert len(keep["calls"]) == 3
 assert [(e["from"], e["to"]) for e in query(pair, "--graph")["edges"]] == [(3, 0)]
 cursor = query(pair, "--at", str(pair.index(b"E>=")))["cursor"]
 assert (cursor["kind"], cursor["name"], cursor["owner"]) == ("reference", "E", echo["id"])
+
+# Every record argument can independently supply a type parameter. The
+# record's names and a function's names have disjoint scopes.
+boxes = b"""record Quad<A,B,C,D,>(z:D, x:B, y:C, w:A);
+fn copy<D,C,B,A>(p:Quad<A, B, // tail
+ C,D>)->Quad<A,B,C,D>{let q:Quad<A,B,C,D>=Quad(z:p.z,..p);q}
+fn main()->unit{let a=copy(Quad(1,2,false,"w")).w;}"""
+doc = query(boxes, "--external", "--unresolved", "--arguments", "--locals")
+quad, copy, main = doc["declarations"]
+assert not doc["unresolved"]
+assert boxes[quad["bodyStart"]:].startswith(b"(z:D,")
+assert [p["name"] for p in quad["typeParameters"]] == list("ABCD")
+assert [p["type"] for p in quad["fields"]] == list("DBCA")
+assert [(s["kind"], s["name"], s["target"]) for s in quad["calls"]] == [
+    ("typeParameter", name, 0) for name in "DBCA"]
+assert copy["returns"] == copy["parameters"][0]["type"] == "Quad<A,B,C,D>"
+assert [s["name"] for s in copy["calls"] if s["kind"] == "typeParameter"] == list("ABCD") * 3
+assert [(s["kind"], s["name"]) for s in copy["calls"] if s["target"] == 0] == [
+    ("type", "Quad")] * 3 + [("call", "Quad"), ("field", "z"), ("field", "z")]
+assert main["calls"][-1]["kind"] == "field" and main["calls"][-1]["target"] == 0
+assert [(e["from"], e["to"], e["sites"]) for e in query(boxes, "--graph")["edges"]] == [
+    (1, 0, 6), (2, 1, 1), (2, 0, 2)]
+for pos, owner in [(boxes.index(b"D,"), 0), (boxes.index(b"D, x"), 0), (boxes.index(b"D>="), 1)]:
+    assert query(boxes, "--at", str(pos))["cursor"]["owner"] == owner
 for bad, code in [
     (b"fn f<>(x:T)->T{x}", "expected_type_parameter"),
     (b"fn f<t>(x:t)->t{x}", "invalid_type_parameter"),
@@ -146,7 +170,12 @@ for bad, code in [
     (b"fn f<T,E>(x:result<T,T>)->result<T,E>{x}", "unused_type_parameter"),
     (b"fn f<T>(x:result<result<T,u64>,u64>)->T{}", "expected_comma"),
     (b"fn f<T>(x:box<T>)->T{}", "expected_comma"),
-    (b"record Box<T>(x:T);", "expected_parameters"),
+    (b"record Box<T,T>(x:T);", "duplicate_type_parameter"),
+    (b"record Box<T,U>(x:T);", "unused_type_parameter"),
+    (b"record Box<A,B,C,D,E>(x:A);", "type_parameter_limit"),
+    (b"record Box<T>(x:T);enum E{A(Box)}", "expected_variant_type"),
+    (b"fn f(x:Box<T,>)->unit{}", "expected_comma"),
+    (b"fn f()->Box<T>={}", "expected_record_close"),
     (b"enum Box<T>{Item(T)}", "expected_body"),
 ]:
     query(bad, error=code)
@@ -466,6 +495,27 @@ assert [(s["kind"], s["name"]) for s in read["calls"] if s["target"] == point["i
 hit = query(events, "--at", str(events.rindex(b"Point")))
 assert hit["cursor"]["owner"] == event["id"] and hit["declarations"][0]["name"] == "Point"
 assert query(events, "--path", "E", "Point")["path"] == [1, 0]
+# The guard's nested match and calls resolve with the outer pattern in
+# scope. A later same-spelled binding can own another record's field.
+guards = b"""record Point(x:u64); record Other(x:u64);
+enum Event{Move(Point),Wait(Other)} enum Flag{Move(bool)}
+fn positive(n:u64)->bool{n>0}
+fn value(e:Event,flag:Flag)->u64{match e{
+ Event.Move(p) if match flag{Flag.Move(on) if on{positive(p.x)} Flag.Move(on){on}} {p.x}
+ Event.Wait(p) if if p.x==1{true}else{false} {p.x}
+ Event.Move(p){p.x}
+ Event.Wait(p){p.x}
+}}"""
+doc = query(guards, "--external", "--unresolved", "--arguments", "--locals")
+value = doc["declarations"][-1]
+assert not doc["unresolved"]
+assert [(b["name"], b["kind"]) for b in value["locals"]] == [
+    (name, "pattern") for name in ["p", "on", "on", "p", "p", "p"]]
+assert [s["target"] for s in value["calls"] if s["kind"] == "field"] == [0, 0, 1, 1, 0, 1]
+patterns = [s for s in value["calls"] if s["kind"] == "pattern"]
+assert [s["target"] for s in patterns] == [2, 3, 3, 2, 2, 2]
+assert all("arguments" not in s for s in patterns)
+assert query(guards, "--path", "value", "positive")["path"] == [5, 4]
 seven = b",".join(f"x{i}:u64".encode() for i in range(7))
 assert query(b"record R(" + seven + b");enum E{A(R)}")["matched"] == 2
 query(b"record R(" + seven + b",last:bool);enum E{A(R)}", error="expected_variant_type")

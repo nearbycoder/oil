@@ -34,7 +34,7 @@ fn field_token(d: u64, i: u64) -> u64 needs { native } {
     } else {
         // Walk the list once per field use, stopping at ')' or ';' on a miss.
         let end = wrap_sub(get(d, 3), 1);
-        set(794, wrap_add(cell(d), 2));
+        set(794, parameters_start(d));
         while cell(794) < end && !same_name(cell(794), i) {
             set(794, wrap_add(after_type(wrap_add(cell(794), 2)), 1))
         };
@@ -79,7 +79,12 @@ fn result_annotation(t: u64) -> bool needs { native } {
     t > 0 && (annotation_colon(wrap_sub(t, 1)) || is_name(wrap_sub(t, 1), "->")) && typed_result_at(t)
 }
 fn payload_annotation(i: u64) -> bool needs { native } {
-    (i >= 3 && result_annotation(wrap_sub(i, 2))) || (i >= 5 && result_annotation(wrap_sub(i, 4)))
+    fold j in range(4) with found = false {
+        let step = wrap_mul(wrap_add(j, 1), 2);
+        let t = wrap_sub(i, step);
+        found || (i > step && (annotation_colon(wrap_sub(t, 1)) || is_name(wrap_sub(t, 1), "->")) &&
+            annotation_arguments(t) > j)
+    }
 }
 // Only a direct unannotated let initializer introduces propagation.
 // The same spelling in other expressions can still name a function.
@@ -205,11 +210,46 @@ fn nominal_call(i: u64) -> u64 needs { native } {
 // A match's subject can itself be Enum.Variant(name) followed by '{'.
 // Only an arm starts immediately after the match's '{' or a sibling's '}'.
 fn variant_binding(i: u64) -> bool needs { native } {
-    i >= 5 && wrap_add(i, 2) < cell(1) &&
+    i >= 5 && i < cell(1) && wrap_add(i, 2) < cell(1) &&
         (first(wrap_sub(i, 5)) == 123 || first(wrap_sub(i, 5)) == 125) &&
         record_name(wrap_sub(i, 4)) && first(wrap_sub(i, 3)) == 46 &&
         record_name(wrap_sub(i, 2)) && first(wrap_sub(i, 1)) == 40 &&
-        alpha(first(i)) && first(wrap_add(i, 1)) == 41 && first(wrap_add(i, 2)) == 123
+        alpha(first(i)) && first(wrap_add(i, 1)) == 41 &&
+        (first(wrap_add(i, 2)) == 123 || is_name(wrap_add(i, 2), "if"))
+}
+fn guarded_binding(i: u64) -> bool needs { native } {
+    variant_binding(i) && is_name(wrap_add(i, 2), "if")
+}
+// A guard can itself contain an if, fold or match. Each nested header
+// consumes one block, which can then be skipped using the delimiter link.
+// Return zero if the guard has no body before the enclosing block ends.
+fn variant_body(i: u64) -> u64 needs { native } {
+    if !variant_binding(i) { 0 } else {
+        let next = wrap_add(i, 2);
+        if first(next) == 123 { next } else {
+            set(797, wrap_add(next, 1));
+            set(798, 0);
+            while cell(797) < cell(1) {
+                let t = cell(797);
+                if first(t) == 125 || first(t) == 59 { break };
+                if first(t) == 123 {
+                    if cell(798) == 0 { break };
+                    set(798, wrap_sub(cell(798), 1));
+                    let end = cell(link(t)) & 524287;
+                    if end <= t { break };
+                    set(797, end)
+                } else {
+                    if alpha(first(t)) && !projection_member(t) && label_callee(t) == 0 &&
+                        (is_name(t, "if") || is_name(t, "else") || is_name(t, "match") ||
+                         is_name(t, "for") || is_name(t, "fold") || is_name(t, "while")) {
+                        inc(798)
+                    }
+                };
+                inc(797)
+            };
+            if cell(798) == 0 && first(cell(797)) == 123 { cell(797) } else { 0 }
+        }
+    }
 }
 fn arm_binding(i: u64) -> bool needs { native } {
     let boundary = first(wrap_sub(i, 3));
@@ -219,13 +259,35 @@ fn arm_binding(i: u64) -> bool needs { native } {
         first(wrap_add(i, 2)) == 123 && (is_name(keyword, "ok") || is_name(keyword, "err")) ||
         variant_binding(i)
 }
+// Activate the payload before evaluating the guard. Stash the enclosing
+// scope and any previous branch result above the body's 19-bit closer.
+// Nested matches in the guard may change both before the body opens.
+fn nominal_guard(arm: u64) -> unit needs { native } {
+    let open = variant_body(arm);
+    if open != 0 {
+        let saved = wrap_mul(wrap_add(cell(791), 1), 524288);
+        let join = if first(wrap_sub(arm, 5)) == 125 { wrap_add(cell(795), 1) } else { 0 };
+        set(link(open), cell(link(open)) | saved | wrap_mul(join, 549755813888));
+        nominal_bind(arm, variant_receiver(wrap_sub(arm, 2)))
+    } else {
+        // In a partial guard, hide any same-named outer receiver until
+        // the match closes. A projection here cannot authorize a rename.
+        nominal_bind(arm, 0)
+    }
+}
 fn nominal_enter(i: u64) -> unit needs { native } {
     let depth = cell(793);
     put(4050000, depth, cell(791));
     put(4080000, depth, 0);
     inc(793);
     let arm = wrap_sub(i, 2);
-    if arm_binding(arm) {
+    let pending = cell(link(i));
+    if pending >= 524288 {
+        set(link(i), pending & 524287);
+        put(4050000, depth, wrap_sub((pending / 524288) & 1048575, 1));
+        put(4080000, depth, pending / 549755813888)
+    };
+    if pending < 524288 && arm_binding(arm) {
         let variant = variant_binding(arm);
         let subject = get(4050000, wrap_sub(depth, 1)) / 274877906944;
         let tag = wrap_sub(i, 4);
@@ -234,7 +296,7 @@ fn nominal_enter(i: u64) -> unit needs { native } {
             put(4080000, depth, wrap_add(cell(795), 1))
         }
     } else {
-        if cell(792) != 0 {
+        if pending < 524288 && cell(792) != 0 {
             set(792, wrap_sub(cell(792), 1));
             let header = get(4060000, cell(792));
             let key = header & 524287;
@@ -333,7 +395,12 @@ fn nominal_step(i: u64, caller: u64) -> unit needs { native } {
             put(4050000, slot, state & 524287)
         }
     };
-    if alpha(c) { nominal_word(i, caller) } else {
+    if alpha(c) {
+        if c == 105 && is_name(i, "if") && guarded_binding(wrap_sub(i, 2)) {
+            nominal_guard(wrap_sub(i, 2));
+            set(790, 0)
+        } else { nominal_word(i, caller) }
+    } else {
         if c != 46 && c != 41 && c != 125 { set(790, 0) }
     }
 }

@@ -95,6 +95,23 @@ fn typed_result_at(i: u64) -> bool needs { native } {
         alpha(first(wrap_add(i, 2))) && first(wrap_add(i, 3)) == 44 &&
         alpha(first(wrap_add(i, 4))) && first(wrap_add(i, 5)) == 62
 }
+// A record instance carries one to four scalar names. Recognize the
+// annotation even when its declaration is in a later file. As with
+// result<T,E>, a local binding may end the list with a single >= token.
+fn record_argument_count(t: u64) -> u64 needs { native } {
+    if t >= cell(1) || wrap_add(t, 3) >= cell(1) || !record_name(t) || !is_name(wrap_add(t, 1), "<") { 0 } else {
+        let count = fold i in range(4) with found = 0 {
+            let name = wrap_add(wrap_add(t, 2), wrap_mul(i, 2));
+            if found == i && name < cell(1) && alpha(first(name)) &&
+                (i == 0 || first(wrap_sub(name, 1)) == 44) { wrap_add(found, 1) } else { found }
+        };
+        let end = wrap_add(wrap_add(t, 1), wrap_mul(count, 2));
+        if end < cell(1) && first(end) == 62 { count } else { 0 }
+    }
+}
+fn annotation_arguments(t: u64) -> u64 needs { native } {
+    if typed_result_at(t) { 2 } else { record_argument_count(t) }
+}
 // Only interpret these spellings at a type position. Zero distinguishes
 // other identifiers from unsigned types, even when a bound is omitted.
 fn unsigned_limit_at(i: u64) -> u64 needs { native } {
@@ -107,15 +124,16 @@ fn unsigned_limit_at(i: u64) -> u64 needs { native } {
     }
 }
 fn unsigned_type_at(i: u64) -> bool needs { native } { unsigned_limit_at(i) != 0 }
-// Always retain the base type token. Skip both payload names and their
-// separators for results, or the entire range for an unsigned type.
+// Retain the base type token, skipping argument names and punctuation
+// or the entire range for an unsigned type.
 fn after_type(i: u64) -> u64 needs { native } {
     if wrap_add(i, 7) < cell(1) && first(wrap_add(i, 1)) == 91 && unsigned_type_at(i) &&
         digit(first(wrap_add(i, 2))) && first(wrap_add(i, 3)) == 46 && first(wrap_add(i, 4)) == 46 &&
         is_name(wrap_add(i, 5), "=") && digit(first(wrap_add(i, 6))) && first(wrap_add(i, 7)) == 93 {
         wrap_add(i, 8)
     } else {
-        if typed_result_at(i) { wrap_add(i, 6) } else { wrap_add(i, 1) }
+        let count = annotation_arguments(i);
+        if count == 0 { wrap_add(i, 1) } else { wrap_add(i, wrap_add(2, wrap_mul(count, 2))) }
     }
 }
 // Each variant is Name ( type ) with a comma between adjacent variants.
@@ -141,7 +159,7 @@ fn parameter_token(d: u64, index: u64) -> u64 needs { native } {
         }
     }
 }
-// A type parameter reference is local to one function. Bit 21 tags its
+// A type parameter reference is local to one declaration. Bit 21 tags its
 // definition token below the graph's role bits, above delimiter links.
 fn link(i: u64) -> u64 { wrap_add(3500000, i) }
 fn type_parameter_ref(i: u64) -> u64 needs { native } {
@@ -153,19 +171,18 @@ fn bind_type_name(d: u64, t: u64) -> unit needs { native } {
     if key != 0 { set(link(t), 2097152 | key) }
 }
 fn bind_type_parameter(d: u64, t: u64) -> unit needs { native } {
-    if typed_result_at(t) {
-        bind_type_name(d, wrap_add(t, 2));
-        bind_type_name(d, wrap_add(t, 4))
+    let count = annotation_arguments(t);
+    if count != 0 {
+        for j in range(count) { bind_type_name(d, wrap_add(wrap_add(t, 2), wrap_mul(j, 2))) }
     } else { bind_type_name(d, t) }
 }
-// Identify the first input position that supplies a type argument.
-// The two sides of result<T,E> can infer different parameters.
+// Slot 1 is the entire input. Slots 2..5 identify the first occurrence
+// within a record instance or the two sides of result<T,E>.
 fn inference_slot(t: u64, key: u64) -> u64 needs { native } {
     if type_parameter_ref(t) == key { 1 } else {
-        if !typed_result_at(t) { 0 } else {
-            if type_parameter_ref(wrap_add(t, 2)) == key { 2 } else {
-                if type_parameter_ref(wrap_add(t, 4)) == key { 3 } else { 0 }
-            }
+        fold j in range(annotation_arguments(t)) with slot = 0 {
+            let arg_token = wrap_add(wrap_add(t, 2), wrap_mul(j, 2));
+            if slot == 0 && type_parameter_ref(arg_token) == key { wrap_add(j, 2) } else { slot }
         }
     }
 }
@@ -174,8 +191,12 @@ fn signature_type(d: u64) -> u64 needs { native, stdout, args } {
     if typed_result_at(t) && size(wrap_add(t, 5)) != 1 {
         syntax(wrap_add(t, 5), "expected_result_close")
     };
+    let end = after_type(t);
+    if record_name(t) && end != wrap_add(t, 1) && size(wrap_sub(end, 1)) != 1 {
+        syntax(wrap_sub(end, 1), "expected_record_close")
+    };
     if type_parameter_count(d) != 0 { bind_type_parameter(d, t) };
-    set(7, after_type(t));
+    set(7, end);
     t
 }
 fn parameters(d: u64) -> unit needs { native, stdout, args } {
@@ -212,6 +233,7 @@ fn record_body(d: u64) -> unit needs { native, args, stdout } {
     set(d, ident());
     if !record_name(cell(d)) { syntax(cell(d), "invalid_record_name") };
     register(d);
+    if here("<") { type_parameters(d) };
     put(d, 2, cell(7));
     parameters(d);
     put(d, 3, cell(7));
@@ -223,7 +245,7 @@ fn record_body(d: u64) -> unit needs { native, args, stdout } {
 fn variant_payload(i: u64) -> bool needs { native } {
     let d = if record_name(i) { resolve(i) } else { 0 };
     is_name(i, "u64") || is_name(i, "bool") || is_name(i, "bytes") || is_name(i, "slice") ||
-        (d != 0 && get(d, 10) == 2 && get(d, 4) <= 7)
+        (d != 0 && get(d, 10) == 2 && type_parameter_count(d) == 0 && get(d, 4) <= 7)
 }
 fn enum_body(d: u64) -> unit needs { native, args, stdout } {
     inc(7);
@@ -270,8 +292,8 @@ fn requirements(d: u64) -> unit needs { native, stdout, args } {
         inc(7)
     }
 }
-// Closing parentheses keep their matching opener in the same table
-// later used by identifier tokens for links. The stack has 8,192 entries.
+// Keep the opener on ')' for calls and the closer on '{' so a guard
+// can skip nested blocks. The delimiter stack has 8,192 entries.
 fn push_open(i: u64) -> unit needs { native, args, stdout } {
     if cell(12) == 8192 { syntax(i, "nesting_limit") };
     put(4050000, cell(12), i);
@@ -281,7 +303,7 @@ fn close(i: u64, wanted: u64) -> unit needs { native, args, stdout } {
     set(12, wrap_sub(cell(12), 1));
     let opener = get(4050000, cell(12));
     if first(opener) != wanted { syntax(i, "mismatched_delimiter") };
-    if wanted == 40 { set(link(i), opener) }
+    if wanted == 40 { set(link(i), opener) } else { set(link(opener), i) }
 }
 // Save the enclosing callee on a label's colon. Its token index fits
 // below the role bits, and the declaration may be in a later file.

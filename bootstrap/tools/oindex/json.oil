@@ -232,6 +232,7 @@ fn typed_members(d: u64) -> unit needs { native, stdout } {
     out("]")
 }
 fn record_fields(d: u64) -> unit needs { native, stdout } {
+    type_parameter_fields(d);
     out(",\"fields\":[");
     typed_members(d)
 }
@@ -239,9 +240,7 @@ fn enum_fields(d: u64) -> unit needs { native, stdout } {
     out(",\"variants\":[");
     typed_members(d)
 }
-fn function_fields(d: u64) -> unit needs { native, stdout } {
-    out(",\"exported\":");
-    out(if get(d, 8) == 1 { "true" } else { "false" });
+fn type_parameter_fields(d: u64) -> unit needs { native, stdout } {
     if type_parameter_count(d) != 0 {
         out(",\"typeParameters\":[");
         for j in range(type_parameter_count(d)) {
@@ -253,7 +252,12 @@ fn function_fields(d: u64) -> unit needs { native, stdout } {
             out("}")
         };
         out("]")
-    };
+    }
+}
+fn function_fields(d: u64) -> unit needs { native, stdout } {
+    out(",\"exported\":");
+    out(if get(d, 8) == 1 { "true" } else { "false" });
+    type_parameter_fields(d);
     out(",\"parameters\":[");
     typed_members(d);
     out(",\"returns\":");

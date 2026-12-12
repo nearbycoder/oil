@@ -256,6 +256,28 @@ plan("Count", "Level", "variant", ["definition", "variant", "pattern"],
 plan("n", "level", "pattern", ["definition", "read"],
      b"enum E{A(u64),B(u64)} fn f(x:u64)->u64{match E.A(x){E.A(@n){@n}E.B(n){n}}}"
      b"fn main()->unit needs{stdout}{print(f(1))}")
+# A payload's lifetime includes its guard. Nested matches and repeated
+# patterns can use the same variant and binding names independently.
+plan("p", "point", "pattern", ["definition", "read", "read"],
+     b"record P(x:u64);enum E{Move(P)}enum Flag{Move(bool)}",
+     b"fn f(e:E,b:Flag)->u64{match e{E.Move(@p) if match b{Flag.Move(k) if k{@p.x>0}"
+     b"Flag.Move(k){k}}{@p.x}E.Move(p){p.x}}}"
+     b"fn main()->unit{let n=f(E.Move(P(1)),Flag.Move(true));}")
+plan("Move", "Step", "variant", ["definition", "pattern", "pattern", "variant"],
+     b"enum E{@Move(u64)}enum F{Move(bool)}"
+     b"fn f(e:E,b:F)->u64{match e{E.@Move(n) if match b{F.Move(k){k}}{n}E.@Move(n){0}}}"
+     b"fn main()->unit{let n=f(E.@Move(3),F.Move(true));}")
+plan("x", "distance", "field", ["definition", "field", "field", "field"],
+     b"record P(@x:u64);record Q(x:u64);enum E{Move(P),Wait(Q)}",
+     b"fn f(e:E)->u64{match e{E.Move(p) if if p.@x==0{false}else{true}{p.@x}"
+     b"E.Wait(p) if p.x==1{p.x}E.Move(p){p.@x}E.Wait(p){0}}}fn main()->unit{}")
+partial = b"enum E{Move(u64)}fn f(e:E)->u64{match e{E.Move(n) if missing.Move(n){n}E.Move(n){0}}}"
+query("--rename-at", partial.index(b"Move"), "Step", source=partial, error="rename_conflict")
+query("--rename-at", partial.index(b"n) if"), "missing", source=partial, error="rename_conflict")
+broken = b"enum E{Move(u64)}fn f(e:E)->u64{match e{E.Move(n) if n==1}}"
+query("--rename-at", broken.index(b"n) if"), "v", source=broken, error="invalid_scope")
+broken = b"record P(x:u64);enum E{Move(u64)}fn f(e:E,p:P)->u64{match e{E.Move(p) if p.x==1}}"
+query("--rename-at", broken.index(b"x:"), "length", source=broken, error="rename_conflict")
 enum = b"enum E{A(u64),B(u64)} fn f(x:u64)->E{E.A(x)}"
 query("--rename", "E", "lower", source=enum, error="invalid_enum_name")
 query("--rename-at", enum.index(b"A"), "lower", source=enum, error="invalid_variant_name")
@@ -330,6 +352,27 @@ for annotation in (b"result<Missing,u64>", b"result<bool,Missing>"):
 borrowed = b"fn f(s:slice)->unit{borrow b=s;let n=slice_len(b);}"
 query("--rename-at", borrowed.index(b"b="), "s", source=borrowed, error="rename_conflict")
 query("--rename-at", borrowed.index(b"borrow"), "v", source=borrowed, error="rename_not_found")
+
+# Record parameters, function parameters and values have separate scopes.
+# Different instances of a record share the same field declaration.
+plan("T", "Item", "typeParameter", ["definition", "typeParameter", "typeParameter"],
+     b"record Pair<@T>(first:@T,second:@T);",
+     b"fn copy<T>(p:Pair<T>)->Pair<T>{p}fn main()->unit{let a=copy(Pair(1,2));}")
+plan("T", "Value", "typeParameter", ["definition"] + ["typeParameter"] * 3,
+     b"record Box<T>(value:T);fn copy<@T>(T:Box<@T>)->Box<@T>{let x:Box<@T>=T;x}"
+     b"fn main()->unit{let a=copy(Box(true));}")
+plan("Box", "Container", "record", ["definition", "type", "type", "type", "call"],
+     b"record @Box<T>(x:T);fn copy<T>(v:@Box<T>)->@Box<T>{let b:@Box<T>=v;b}"
+     b"fn main()->unit{let n=copy(@Box(3)).x;}")
+plan("x", "item", "field", ["definition"] + ["field"] * 4,
+     b"record Box<T>(@x:T);record Other<T>(x:T);",
+     b"fn copy<T>(b:Box<T>)->Box<T>{Box(@x:b.@x,..b)}"
+     b"fn main()->unit{let x=Other(1).x;let n=copy(Box(x)).@x;let v:Box<bool>=Box(true);let b=v.@x;}")
+plan("u64", "n", "parameter", ["definition", "read"],
+     b"record Box<T>(x:T);fn f(@u64:u64)->u64{let a:Box<u64>=Box(@u64);a.x}fn main()->unit{}")
+partial = b"record Box<T>(x:T);fn read(p:Missing<u64>)->u64{p.x}"
+query("--rename-at", partial.index(b"x:"), "item", source=partial, error="rename_conflict")
+query("--rename-at", partial.index(b"T"), "Box", source=partial, error="rename_conflict")
 
 # Type parameters, value parameters and adjacent functions can share names.
 # The seed compiling the indexer need not itself accept this new syntax.

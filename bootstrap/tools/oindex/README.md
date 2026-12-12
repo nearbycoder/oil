@@ -177,6 +177,30 @@ It indexes recognized labels in incomplete calls, including repeated
 labels. Use `oil check` with a compiler that supports record updates to
 validate argument order, completeness, uniqueness and types.
 
+## Generic records
+
+In a [generic record](../../tests/generic-records/), field types can refer
+to the declaration's own type parameters. For example, try
+
+```sh
+pairs=bootstrap/tests/generic-records/pass/pairs.oil
+out/oindex --calls --name Pair "$pairs"
+out/oindex --refs T "$pairs"
+out/oindex --rename-position 0 1 13 Item "$pairs"
+```
+
+The first query returns the `typeParameters` and `fields` of
+`record Pair<T>(first: T, second: T);`. Each field's `T` links to
+the record. The `T` in `fn reverse<T>(p: Pair<T>) -> Pair<T>` links
+to the function. The rename changes only the record's type parameter
+and its two uses. A field rename reaches the corresponding labels and
+projections across all instances of that record.
+
+Annotations preserve the supplied arguments, including their order.
+For example, `Entry<B, A>` appears as `Entry<B,A>`. Constructors infer
+their arguments, so a call to `Pair` links to the record without any
+explicit argument types. Use `oil check` to verify substitutions.
+
 ## Generic functions
 
 ```oil
@@ -190,8 +214,9 @@ fn unwrap<T, E>(r: result<T, E>, fallback: T) -> T {
 
 A private function can declare one to four distinct type parameters.
 Each name starts with an uppercase ASCII letter. A final comma is optional.
-Each type parameter must occur as an input type or as either payload of
-a `result` input. In `unwrap`, the success type must agree with the fallback
+Each type parameter must occur as an input type, as an argument of a
+generic record input or as either payload of a `result` input.
+In `unwrap`, the success type must agree with the fallback
 and the error type comes from `r` alone. Calls infer `u64`, `bool`, `bytes`
 or `slice`. Generic exports and other containers are unsupported.
 Use `oil check` to validate argument types and the function body.
@@ -254,6 +279,13 @@ link to the owning enum and count as separate graph sites. The `target`
 IDs distinguish `Signal.Count` from `Event.Count`. An unknown member is
 omitted, while its known qualifier remains navigable. The local payload
 binding in an arm has kind `pattern` and is scoped to that arm.
+
+In [guarded arms](../../tests/match-guards/), the payload binding is
+visible in both the condition and the body. Renaming `p` in
+`Event.Move(p) if p.x > 0 { p.x }` reaches both reads and leaves
+same-named bindings in subsequent arms unchanged. Renaming the variant
+reaches every guarded pattern, the unconditional pattern and its
+constructors. Calls inside guards contribute ordinary dependency edges.
 
 Each variant carries one `u64`, `bool`, `bytes`, `slice` or a record
 declared earlier in the supplied files with at most seven fields.
