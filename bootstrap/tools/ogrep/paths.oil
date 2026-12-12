@@ -17,9 +17,20 @@ fn path_status(code: u64) -> unit needs { native } {
     }
 }
 
+// Compare counted filename-pattern spans when listing file types. The
+// shared heapsort uses the same ordering for names and for their globs.
+fn path_text_before(a: u64, m: u64, b: u64, n: u64) -> bool needs { native } {
+    path_set(2600002, 0);
+    while cell(2600002) < m && cell(2600002) < n && cell(wrap_add(a, cell(2600002))) == cell(wrap_add(b, cell(2600002))) {
+        path_next(2600002)
+    };
+    let i = cell(2600002);
+    if i == m || i == n { m < n } else { cell(wrap_add(a, i)) < cell(wrap_add(b, i)) }
+}
+
 // Compare directory entries as unsigned filename bytes, never path strings.
 // Entries start with a type byte and end with a NUL after the name.
-fn path_before(a: u64, b: u64) -> bool needs { native } {
+fn path_filename_before(a: u64, b: u64) -> bool needs { native } {
     path_set(2600002, 1);
     while cell(wrap_add(a, cell(2600002))) != 0 && cell(wrap_add(a, cell(2600002))) == cell(wrap_add(b, cell(2600002))) {
         path_next(2600002)
@@ -27,6 +38,16 @@ fn path_before(a: u64, b: u64) -> bool needs { native } {
     let left = cell(wrap_add(a, cell(2600002)));
     let right = cell(wrap_add(b, cell(2600002)));
     if cell(182) == 1 { left > right } else { left < right }
+}
+
+fn path_before(a: u64, b: u64) -> bool needs { native } {
+    if cell(2600059) == 0 { path_filename_before(a, b) } else {
+        if cell(2600059) == 1 {
+            path_text_before(wrap_add(a, 3), cell(wrap_add(a, 1)), wrap_add(b, 3), cell(wrap_add(b, 1)))
+        } else {
+            path_text_before(cell(wrap_add(a, 1)), cell(wrap_add(a, 2)), cell(wrap_add(b, 1)), cell(wrap_add(b, 2)))
+        }
+    }
 }
 
 fn path_swap(a: u64, b: u64) -> unit needs { native } {
@@ -846,6 +867,43 @@ fn path_types_ready() -> unit needs { native } {
             };
             path_set(2600053, cell(request))
         }
+    }
+}
+
+// Before walking, the directory arena is free for two arrays of offsets.
+// Each list has at most as many nodes as cells in the 80000-cell option area.
+fn path_type_order(head: u64, list: u64, mode: u64) -> u64 needs { native } {
+    path_set(2600060, head);
+    path_set(2600061, 0);
+    while cell(2600060) != 0 {
+        let node = cell(2600060);
+        if mode == 2 || cell(wrap_add(node, 2)) != 0 {
+            path_set(wrap_add(list, cell(2600061)), node);
+            path_next(2600061)
+        };
+        path_set(2600060, cell(node))
+    };
+    path_set(2600059, mode);
+    path_order(list, cell(2600061));
+    path_set(2600059, 0);
+    cell(2600061)
+}
+
+fn path_type_list() -> unit needs { native, stdout } {
+    path_type_defaults();
+    path_types_ready();
+    let count = path_type_order(cell(2600044), 2700000, 1);
+    for i in range(count) {
+        let row = cell(wrap_add(2700000, i));
+        let name = write_cells(wrap_add(row, 3), cell(wrap_add(row, 1)));
+        write(": ");
+        let globs = path_type_order(cell(wrap_add(row, 2)), 2780000, 2);
+        for j in range(globs) {
+            if j != 0 { write(", ") };
+            let item = cell(wrap_add(2780000, j));
+            let pattern = write_cells(cell(wrap_add(item, 1)), cell(wrap_add(item, 2)));
+        };
+        write("\n")
     }
 }
 

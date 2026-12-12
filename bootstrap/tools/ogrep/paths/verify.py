@@ -70,6 +70,19 @@ def verify(tmp):
                 count, arch, operands, got, ref
             )
 
+    # The set of built-in extensions is versioned. Compare the complete
+    # database only when the installed oracle supplies the targeted catalog.
+    if version == 16:
+        for flags in [(), ("--type-add", "AAA:*.x"), ("--type-clear", "rust"),
+                      ("--type-add", "code:include:rust,py", "--type-add", "code:*.rs"),
+                      ("--type-add", "custom:*.z", "--type-add", "custom:*.a"),
+                      ("--type-clear", "rust", "--type-add", "rust:*.oil"), ("-t", "notARealLanguage")]:
+            args = ["--type-list", *flags]
+            ref = run(tmp, ["rg", "--no-config", *args])
+            for command in engines.values():
+                got = run(tmp, [*command, *args])
+                assert (got.returncode, got.stdout) == (ref.returncode, ref.stdout), args
+            count += 1
     tree = {"data/b/z": b"X", "data/b/a": b"X", "data/b_.txt": b"X",
             "data/a": b"X", "data/c": b"none", "data/d": b"", "data/q/t": b"X",
             "data/Ä": b"X", "data/a b": b"X", "data/new\nline": b"X"}

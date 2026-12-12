@@ -35,7 +35,8 @@ fn test_path_option(operand: bytes) -> unit needs { native, fs, stdin, stdout } 
     let manual = test_path_switch(operand, "--ignore-file", 150, 186) || test_path_switch(operand, "--no-ignore-files", 186, 1);
     let types = test_path_switch(operand, "-t", 150, 190) || test_path_switch(operand, "-T", 150, 191);
     let define = test_path_switch(operand, "--type-add", 150, 192) || test_path_switch(operand, "--type-clear", 150, 193);
-    if !define && !types && !manual && !separators && !folding && !parents && !extra && !vcs && !repo && !ignore_case && !glob && !output && !mode && !limits && !hidden { walk_paths(operand) }
+    let listing = test_path_switch(operand, "--type-list", 194, 1);
+    if !listing && !define && !types && !manual && !separators && !folding && !parents && !extra && !vcs && !repo && !ignore_case && !glob && !output && !mode && !limits && !hidden { walk_paths(operand) }
 }
 
 fn test_path_arg(operand: bytes) -> unit needs { native, fs, stdin, stdout } {
@@ -53,5 +54,6 @@ fn test_path_arg(operand: bytes) -> unit needs { native, fs, stdin, stdout } {
 fn main() -> unit needs { args, fs, native, stdin, stdout } {
     path_set(120, 1);
     for i in range(argc()) { test_path_arg(arg(i)) };
+    if cell(194) == 1 { path_type_list(); process_exit(0) };
     process_exit(cell(120))
 }
