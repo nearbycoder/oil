@@ -86,6 +86,12 @@ def verify(tmp):
                   ("-g", r"\?.c"), ("-g", "no-match"), ("-g", "!dir"),
                   ("-g", "*", "-g", "!*.rs", "-g", "x.rs"), ("-g", ".d", "-g", "*.rs")]:
         check("--files", *flags, "src", files=globs)
+    globs["src/sub/dir/t.rs"] = b"X"
+    globs["src/dir/deep/file.rs"] = b"X"
+    for pattern in ("src/*.rs", "/src/*.rs", "src/**/x.rs", "src/**/f.rs", "src/**/dir/**",
+                    "dir/*.rs", "!**/dir/**", "!dir/", "!src/sub/", "**/*.rs", "src/*/*.rs"):
+        check("--files", "-g", pattern, "src", files=globs)
+    check("--files", "-g", "src/*.rs", "./src", files=globs)
     check("-g", "*.c", "src", files=globs)
     check("data/", files=tree)
     check("./data", files=tree)
