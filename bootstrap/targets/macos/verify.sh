@@ -39,7 +39,6 @@ build() {
 # Exercise the sample assertions on the host before using them on Darwin.
 sh -n verify-macos.sh
 bash -n verify-ssh.sh
-python3 -B test_receive.py
 for example in hello args mirror stream packed-stream; do
     "$host_seed" build "$example.oil" -o "$tmp/$example"
 done

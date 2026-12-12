@@ -276,28 +276,16 @@ compiler itself still requires Linux.
 
 ### Repeating the suite over SSH
 
-[verify-ssh.sh](verify-ssh.sh) builds a fresh bundle on Linux and streams
-it to a preconfigured Mac destination. It requires an existing host key
-pin and uses non-interactive authentication. For example, with the local
-SSH alias `oil-mac`, run the following from the repository root.
+With an existing SSH connection to a trusted Apple silicon Mac, run
+[verify-ssh.sh](verify-ssh.sh) from the Linux checkout. Use the hostname
+or alias you normally pass to SSH.
 
 ```sh
-ssh -T oil-mac oil-darwin-info
 bootstrap/targets/macos/verify-ssh.sh oil-mac
 ```
 
-The Mac needs native ARM64 Python 3.9 or newer. Keep [receive.py](receive.py),
-[native_suite.py](native_suite.py) and both verification shell scripts in
-the same private folder on the Mac. Run the receiver as an SSH forced
-command using an absolute path to Python and `-IB`. The two requests are
-`oil-darwin-info` for the platform and `oil-darwin-check` for the suite.
-The latter reads an uncompressed tar stream limited to 32 MiB. It accepts
-a flat list of ARM64 images, the test manifest and the known script names.
-It always uses the Mac's installed copies of the scripts. The working
-directory is temporary.
-
-**Trust the build host as a code publisher.** Each uploaded program
-executes with the test user's access. An ad hoc signature checks image
-integrity and does not establish who built it. Use a dedicated key,
-restrict the source address, disable interactive access and forwarding,
-and keep the private key and host-specific configuration out of Git.
+The command builds a new bundle on Linux, streams it over SSH and runs
+the signature and execution checks in a temporary directory on the Mac.
+The Mac needs a native ARM64 shell, Python 3 and `codesign`. The script
+uses non-interactive SSH and returns a failure if either verification
+step fails. Both hosts clean up the temporary test files on exit.
