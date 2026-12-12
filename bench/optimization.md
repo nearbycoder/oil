@@ -4,12 +4,15 @@ On Linux x86-64, the [prior CLI run](results/previous-cli.json) had four
 losses in eleven workloads. We changed two engines and ran the full suite
 three times. Oil had the lower median wall time than Blood on all eleven
 in each run. The native command won one comparison out of 33, GNU du on
-allocated space in [run 2](results/previous-run2.json).
+allocated space in [run 2](results/previous-dec11-2.json).
 
 These figures cover five Oil frontends with C engines and their dependencies.
 They measure end-to-end commands on specific inputs. They cannot rank
 the languages in general. We profiled our own code. Blood was a pinned
 executable in each test, with no assumptions about its internal algorithms.
+
+This investigation describes the earlier build. The [current measurements](README.md)
+retain that build as a separate comparison.
 
 ## Measurements
 
@@ -27,10 +30,10 @@ comparisons preserve duplicates and normalize order.
 
 All three new runs used identical executable hashes, arguments and inputs.
 The [graphs](https://nearbycoder.github.io/oil/#benchmarks) open on the last
-complete run. Inspect [run 1](results/previous-run1.json),
-[run 2](results/previous-run2.json) and [run 3](results/commands.json)
+complete run. Inspect [run 1](results/previous-dec11-1.json),
+[run 2](results/previous-dec11-2.json) and [run 3](results/previous-dec11-3.json)
 for individual samples and resource costs. No per-task selection or pooling
-was used. The [paired report](results/command-gaps.md) compares run 3
+was used. The [paired report](results/history/dec11-gaps.md) compares run 3
 with the previous build.
 
 ## What changed in oawk
