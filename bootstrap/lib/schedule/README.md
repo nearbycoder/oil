@@ -5,7 +5,9 @@ exclusive [deadline](../deadline/) for each job. The driver supplies
 nondecreasing millisecond ticks and decides how many actions to allow
 before returning to other work. Time advances only on `schedule_begin`.
 The library needs `native` for workspace cells. It never samples a clock,
-waits, performs I/O or calls a job handler.
+waits, performs I/O or calls a job handler. One call can cancel the
+group. With [task scopes](scope.oil), check each job's resource release
+separately from its outcome.
 
 ## Run a replica race
 
@@ -20,22 +22,27 @@ esac
 d=$(mktemp -d)
 "../../seeds/oil-$target" build --strict-borrows --map "$d/read.map" \
     ../tasks/tasks.oil ../deadline/deadline.oil schedule.oil \
+    ../owned/table.oil ../owned/owner.oil ../tasks/scope.oil scope.oil \
     ../codec/common.oil ../codec/checksum.oil example.oil \
     -o "$d/read" --target "$target"
 "$d/read"
 ```
 
-[The example](example.oil) races four simulated replicas of a block.
-Each turn reads four bytes and updates a CRC-32. The driver jumps to
-the next event and grants two actions at a time. At tick 3 the origin
-times out just as its next chunk is due. A stale replica finishes with
-a bad checksum. At tick 6 the first valid block wins, and the driver
-cancels the remaining backup. The program checks every outcome, joins
-all four jobs and exits silently on success.
+[The example](example.oil) races five simulated replicas of a block.
+Each replica owns a byte count and a running CRC-32. Each turn reads
+four bytes. The driver jumps to the next event and grants two actions
+at a time. At tick 3 the origin times out just as its next chunk is due.
+A stale replica finishes with a bad checksum. At tick 6 the first valid
+block wins. The driver cancels both remaining backups in one call.
+One ran a turn and went back to sleep. The other never ran. The program
+checks all five releases and outcomes in completion order, joins every
+job and reallocates the entire payload without resetting the table.
+It exits silently on success.
 
 For your own program, supply `../tasks/tasks.oil ../deadline/deadline.oil
 schedule.oil` before the caller. The scheduler imports [queue.oil](queue.oil)
-from its own directory. Only the example needs the codec sources.
+from its own directory. The second source line adds optional resource
+scopes. Only the example needs the codec sources.
 
 ## Reserve storage and submit jobs
 
@@ -121,31 +128,87 @@ continuously yielding job cannot monopolize turns.
   earlier timeout keeps reason 110. Cancellation uses 125. Settlement
   returns one and repeating it before join returns zero. Prior outcomes
   are preserved.
+* `schedule_cancel_all(s)` settles the entire active group at the current
+  sample and returns the number newly settled. This includes ready jobs,
+  sleepers and an open turn, even with no credits. Stop executing the
+  turn. Existing completions stay first. New completions follow in order
+  of their **previous** cutoffs, with the same tie rules as polling.
+  An earlier timeout still reports 110. Cancellation wins a tie at the
+  current tick. Repeating the call returns zero until more jobs arrive.
+  Later submissions can run normally.
 * `schedule_completed(s)` peeks at the oldest unjoined completion.
-  `schedule_join(s, job)` consumes any terminal job exactly once and
-  returns `ScheduleOutcome.Success(value)`, `Failure(code)` or
-  `Stopped(reason)`. Application errors can use 110 or 125 without
-  ambiguity. Joining frees the slot and invalidates every copy of the
-  reference.
+  `schedule_completed_after(s, job)` peeks at the next one. Both give
+  error 11 at the end. Read the successor before joining the current job.
+* `schedule_outcome(s, job)` reads a terminal job's
+  `ScheduleOutcome.Success(value)`, `Failure(code)` or `Stopped(reason)`.
+  Application errors can use 110 or 125 without ambiguity.
+  `schedule_join(s, job)` returns that same outcome and consumes the
+  job exactly once, freeing its slot and invalidating every copy of
+  the reference. Release a scoped job before joining it.
+
+## Release each job's resources
+
+Add `../owned/table.oil ../owned/owner.oil ../tasks/scope.oil scope.oil`
+after `schedule.oil`. This adapter uses the existing [task scopes](../tasks/#task-scopes-for-owned-storage).
+Ordinary and scoped jobs can share one scheduler.
+
+1. Create an [ownership table](../owned/) with `own_new`. For each
+   scoped job, reserve `task_scope_cells(capacity)` cells, equal to
+   `5 + capacity` for 1 through 1,023 handles. Start with a zero first
+   cell. Pass `ScheduleScope(start, table, capacity)` as the last argument
+   to `schedule_after_scoped` or `schedule_at_scoped`, following the
+   usual submission arguments. The scheduler checks the table and scope
+   against each other and its entire workspace. Keep separate scopes and
+   unrelated storage disjoint, including packed bytes.
+2. For an active job, `schedule_alloc(s, job, words)` creates an owner
+   and `schedule_borrow(s, job, owner, exclusive)` creates a shared
+   (`false`) or mutable (`true`) loan. Each success uses one scope entry
+   and one table descriptor. Use the returned handle with the table's
+   accessors. Keep the table live. Leave release of those handles to
+   the scheduler and avoid moving owners or resetting the table.
+3. Finish, expire or cancel the job. Check `schedule_outcome(s, job)`
+   and `schedule_release(s, job)` independently. Release visits all
+   entries in reverse acquisition order and reports the first error
+   for **that job**. A clean pass returns `ok(0)`, detaches the scope
+   and permits immediate scope reuse. Repeating release before join
+   returns `ok(0)`, as does releasing an ordinary terminal job.
+4. A failed release keeps the original outcome, tag and queue position.
+   Join clean jobs and continue to other completions with
+   `schedule_completed_after`. For error 6, end any outstanding loan on
+   the busy owner and retry release. Error 4 reports a handle consumed
+   outside the scope. A retry skips stale entries and prior successes,
+   leaving replacements alone. Join after a clean pass.
+
+The [group tests](tests/group.oil) show a failed write and a blocked
+release on the same job. A peer expires and reports a stale handle in
+the same drain. Cleanup is explicit. A trap, process exit or early
+return can skip it. The driver remains responsible for resources
+acquired outside these calls.
+
+## Work bounds and errors
 
 The budget covers automatic scheduling actions. Explicit calls such as
-submission, early wake, cancellation and join consume no credits. The
+submission, early wake, cancellation, release and join consume no credits. The
 driver must bound these calls and its own handler work. Scheduling is
 cooperative and cannot interrupt a handler. Initialization is linear in
 capacity. Inserting a new wake or cutoff scans backward over later
 entries, taking constant time for nondecreasing insertions and linear
-time in the worst case. Polling, immediate cancellation, completion,
-joining and deadline queries take constant time. The adapter in
+time in the worst case. Polling, immediate single-job cancellation,
+completion, joining and deadline queries take constant time.
+Group cancellation takes one iteration per unjoined job, at most
+419,428, with no extra storage. Each release scans only that job's
+recorded handles. The adapter in
 [queue.oil](queue.oil) uses the task slot layout and queue helpers to
 park a new job and promote just one due timer per credit.
 
 | Error | Meaning |
 | ---: | --- |
-| 11 | Full scheduler, empty completion queue or no next deadline |
-| 16 | Occupied storage, open turn during begin, poll or deadline query, or incompatible job state |
+| 4, 6 | Stale owned handle or busy owner during release. Acquisitions also propagate [owned errors](../owned/). |
+| 11 | Full scheduler or scope, no more completions or no next deadline |
+| 16 | Occupied storage, open turn during begin, poll or deadline query, pending scope on join, or incompatible job state |
 | 22 | Invalid scheduler, layout or capacity, backward sample or backdated cancellation |
 | 75 | Out-of-range tick, duration sum, work count, tag or outcome, or exhausted generation |
-| 115 | Join before completion |
+| 115 | Outcome, successor, release or join requested before completion |
 | 116 | Unknown, foreign or already joined job |
 
 ## Verify
@@ -159,8 +222,12 @@ seeds byte for byte.
 
 The [boundary suite](tests/core.oil) includes counter exhaustion, clock
 overflow, stale references, cancellation races and 10,000 single-credit
-turns. The [capacity test](tests/capacity.oil) fills all 419,428 slots and
-drains a simultaneous expiry. The [calendar replay](tests/replay.oil)
+turns. The [capacity test](tests/capacity.oil) fills all 419,428 slots,
+drains a simultaneous expiry, then refills and cancels the entire group.
+The [group tests](tests/group.oil) cover cancellation before, during and
+after a turn, cutoff order, separate release errors, partial retries,
+workspace boundaries and reuse of scopes, owners, slots and schedulers.
+The [calendar replay](tests/replay.oil)
 checks 49,152 polls against a linear scan near zero and the maximum tick,
 including early wakes, changing cutoffs, replenishment and slot reuse.
 All inputs and time samples are deterministic.

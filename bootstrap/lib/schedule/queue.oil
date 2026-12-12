@@ -22,13 +22,17 @@ fn _schedule_put(at: u64, offset: u64, value: u64) -> unit needs { native } {
     let stored = put_cell(wrap_add(at, offset), value);
 }
 
+fn _schedule_size(g: u64) -> result needs { native } {
+    schedule_cells(_task_get(g, 1))
+}
+
 fn _schedule_group(s: u64) -> result needs { native } {
     let base = _schedule_base(s);
     let g = wrap_add(base, SCHEDULE_HEADER);
     if s / 281474976710656 != 21315 || cell(base) != s || !_task_valid(g) {
         err(22)
     } else {
-        let size = try schedule_cells(_task_get(g, 1));
+        let size = try _schedule_size(g);
         if base > wrap_sub(4194304, size) { err(22) } else { ok(g) }
     }
 }
@@ -56,6 +60,19 @@ fn schedule_new(start: u64, capacity: u64) -> result needs { native } {
 
 fn _schedule_now(g: u64) -> u64 needs { native } { _task_get(g, 4) }
 fn _schedule_busy(g: u64) -> bool needs { native } { _task_get(g, 5) != 0 }
+
+// The caller has already checked this handle and its terminal state.
+fn _schedule_payload(task: u64) -> u64 needs { native } {
+    _task_get(task & 4194303, 3)
+}
+
+fn _schedule_successor(g: u64, task: u64) -> result needs { native } {
+    let p = try _task_lookup(g, task);
+    if _task_get(p, 2) < 4 { err(115) } else {
+        let next = _task_get(p, 5);
+        if next == 0 { err(11) } else { ok(cell(next)) }
+    }
+}
 
 fn schedule_begin(s: u64, now_ms: u64, work: u64) -> result needs { native } {
     let g = try _schedule_group(s);

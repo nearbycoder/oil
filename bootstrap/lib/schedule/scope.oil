@@ -1,0 +1,56 @@
+// Optional adapter for ../tasks/scope.oil and ../owned/{table,owner}.oil.
+// Reserve task_scope_cells(capacity) cells at start, outside the whole
+// scheduler, and keep the ownership table live through a clean release.
+record ScheduleScope(start: u64, table: u64, capacity: u64);
+
+fn _schedule_add_scoped(s: u64, g: u64, tag: u64, wake_ms: u64, d: Deadline, scope: ScheduleScope)
+    -> result<ScheduleRef, u64> needs { native } {
+    let size = try task_scope_cells(scope.capacity);
+    let base = _schedule_base(s);
+    let cells = try _schedule_size(g);
+    let end = wrap_add(base, cells);
+    // task_spawn_scoped checks the embedded group. Also protect the
+    // scheduler header and the stop list on either side of that group.
+    if !_own_valid(scope.table) ||
+       (scope.start < end && base < sat_add(scope.start, size)) ||
+       (_own_base(scope.table) < end && base < _own_end(scope.table)) {
+        err(22)
+    } else {
+        let task = try task_spawn_scoped(g, tag, scope.start, scope.table, scope.capacity);
+        ok(_schedule_register(s, g, task, wake_ms, d))
+    }
+}
+
+fn schedule_at_scoped(s: u64, tag: u64, wake_ms: u64, limit: Deadline, scope: ScheduleScope)
+    -> result<ScheduleRef, u64> needs { native } {
+    let g = try _schedule_group(s);
+    let d = try deadline_advance(limit, _schedule_now(g));
+    if wake_ms > DEADLINE_MAX_MS { err(75) } else {
+        _schedule_add_scoped(s, g, tag, wake_ms, d, scope)
+    }
+}
+
+fn schedule_after_scoped(s: u64, tag: u64, delay_ms: u64, timeout_ms: u64, scope: ScheduleScope)
+    -> result<ScheduleRef, u64> needs { native } {
+    let g = try _schedule_group(s);
+    let wake = try deadline_after(_schedule_now(g), delay_ms);
+    let d = try deadline_after(_schedule_now(g), timeout_ms);
+    _schedule_add_scoped(s, g, tag, wake.stop_ms, d, scope)
+}
+
+fn schedule_alloc(s: u64, job: ScheduleRef, words: u64) -> result needs { native } {
+    let g = try _schedule_group(s);
+    task_alloc(g, _schedule_task(s, job), words)
+}
+
+fn schedule_borrow(s: u64, job: ScheduleRef, owner: u64, exclusive: bool) -> result needs { native } {
+    let g = try _schedule_group(s);
+    task_borrow(g, _schedule_task(s, job), owner, exclusive)
+}
+
+// Check this result independently of schedule_outcome. A failed cleanup
+// keeps the scope attached and the completion queued for a later retry.
+fn schedule_release(s: u64, job: ScheduleRef) -> result needs { native } {
+    let g = try _schedule_group(s);
+    task_cleanup(g, _schedule_task(s, job))
+}

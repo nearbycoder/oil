@@ -1,9 +1,10 @@
-// Race four replicas of a 12-byte block. Chunks arrive at simulated
+// Race five replicas of a 12-byte block. Chunks arrive at simulated
 // intervals. Validate the assembled block against a manifest CRC before
 // accepting a winner. No clock, sockets, files or other I/O are needed.
 //
-// Cells 0..56: scheduler. 60..63: byte counts. 64..67: running CRCs.
-// Packed bytes 640..703 (cells 80..87): one 16-byte buffer per replica.
+// Cells 0..66: scheduler. 70..74: handles to owned byte counts and CRCs.
+// Packed bytes 640..719 (cells 80..89): one 16-byte buffer per replica.
+// Cells 90..119: five scopes. 120..163: descriptor table and payloads.
 const MANIFEST_CRC: u64 = 4156179483;
 
 fn checked(r: result) -> u64 needs { native } {
@@ -12,18 +13,19 @@ fn checked(r: result) -> u64 needs { native } {
 
 // Consume exactly one chunk. A successful turn returns the byte offset
 // of a verified block, or zero if the race is still open.
-fn receive_chunk(s: u64, job: ScheduleRef) -> u64 needs { native } {
+fn receive_chunk(s: u64, table: u64, job: ScheduleRef) -> u64 needs { native } {
     let id = checked(schedule_tag(s, job));
     let source = if id == 1 { "oil:frame-16" } else { "oil:frame-17" };
     let base = wrap_add(640, wrap_mul(id, 16));
-    let offset = cell(wrap_add(60, id));
+    let progress = cell(wrap_add(70, id));
+    let offset = checked(own_get(table, progress, 0));
     let dst = wrap_add(base, offset);
     for i in range(4) {
         let byte = packed_set(wrap_add(dst, i), byte_or(source, wrap_add(offset, i), 0));
     };
-    let used = put_cell(wrap_add(60, id), wrap_add(offset, 4));
-    let crc_at = wrap_add(64, id);
-    let crc = put_cell(crc_at, checked(codec_crc32(dst, 4, cell(crc_at))));
+    let used = checked(own_set(table, progress, 0, wrap_add(offset, 4)));
+    let previous = checked(own_get(table, progress, 1));
+    let crc = checked(own_set(table, progress, 1, checked(codec_crc32(dst, 4, previous))));
     if used < 12 {
         let delay = if id == 0 { 3 } else { if id == 3 { 4 } else { id } };
         let asleep = checked(schedule_sleep_for(s, job, delay));
@@ -41,7 +43,7 @@ fn receive_chunk(s: u64, job: ScheduleRef) -> u64 needs { native } {
 
 // Jump directly to the next event. A burst takes more than one batch
 // at the same tick. Even timer admissions and timeouts count as work.
-fn read_batch(s: u64, now: u64) -> u64 needs { native } {
+fn read_batch(s: u64, table: u64, now: u64) -> u64 needs { native } {
     let work = checked(schedule_begin(s, now, 2));
     fold i in range(work) with winner = 0 {
         if winner != 0 { winner } else {
@@ -49,7 +51,7 @@ fn read_batch(s: u64, now: u64) -> u64 needs { native } {
                 err(e) { fault("poll", e) }
                 ok(event) {
                     match event {
-                        ScheduleEvent.Run(job) { receive_chunk(s, job) }
+                        ScheduleEvent.Run(job) { receive_chunk(s, table, job) }
                         ScheduleEvent.Ready(job) { 0 }
                         ScheduleEvent.Stopped(job) { 0 }
                         ScheduleEvent.Idle(tick) { 0 }
@@ -61,7 +63,14 @@ fn read_batch(s: u64, now: u64) -> u64 needs { native } {
     }
 }
 
-fn check_outcome(s: u64, job: ScheduleRef, expected: u64) -> unit needs { native } {
+fn check_replica(s: u64, job: ScheduleRef, id: u64, expected: u64, release: result)
+    -> unit needs { native } {
+    let tag = checked(schedule_tag(s, job));
+    if tag != id { let failed = fault("unexpected completion order", tag); };
+    match release {
+        ok(n) { if n != 0 { let failed = fault("unexpected release value", n); } }
+        err(code) { let failed = fault("replica release failed", code); }
+    };
     match schedule_join(s, job) {
         err(e) { let failed = fault("join", e); }
         ok(outcome) {
@@ -75,18 +84,46 @@ fn check_outcome(s: u64, job: ScheduleRef, expected: u64) -> unit needs { native
     }
 }
 
+// Release leaves completion order intact. Save each result so an error
+// on one replica cannot prevent the others from giving back their storage.
+fn collect_all(s: u64) -> result needs { native } {
+    let origin = try schedule_completed(s);
+    let origin_release = schedule_release(s, origin);
+    let stale = try schedule_completed_after(s, origin);
+    let stale_release = schedule_release(s, stale);
+    let mirror = try schedule_completed_after(s, stale);
+    let mirror_release = schedule_release(s, mirror);
+    let backup = try schedule_completed_after(s, mirror);
+    let backup_release = schedule_release(s, backup);
+    let spare = try schedule_completed_after(s, backup);
+    let spare_release = schedule_release(s, spare);
+    check_replica(s, origin, 0, 110, origin_release);
+    check_replica(s, stale, 1, 74, stale_release);
+    check_replica(s, mirror, 2, 672, mirror_release);
+    check_replica(s, backup, 3, 125, backup_release);
+    check_replica(s, spare, 4, 125, spare_release);
+    schedule_count(s)
+}
+
 fn race() -> result needs { native } {
-    let s = try schedule_new(0, 4);
-    for i in range(8) { let reset = put_cell(60 + i, 0); };
-    let origin = try schedule_after(s, 0, 0, 3);
-    let stale = try schedule_after(s, 1, 1, 12);
-    let mirror = try schedule_after(s, 2, 2, 12);
-    let backup = try schedule_after(s, 3, 5, 12);
+    let s = try schedule_new(0, 5);
+    let size = try own_size(5, 10);
+    let table = try own_new(120, size, 5);
+    let startup = fold id in range(5) with previous = ok(0) {
+        let ready = try previous;
+        let scope = ScheduleScope(90 + 6 * id, table, 1);
+        let delay = if id < 3 { id } else { if id == 3 { 5 } else { 8 } };
+        let timeout = if id == 0 { 3 } else { 12 };
+        let job = try schedule_after_scoped(s, id, delay, timeout, scope);
+        let progress = try schedule_alloc(s, job, 2);
+        ok(put_cell(70 + id, progress))
+    };
+    let started = try startup;
     // Bound the replay even if a handler fails to make progress.
     let result_at = fold batch in range(24) with at = 0 {
         if at != 0 { at } else {
             let now = checked(schedule_deadline(s));
-            let winner = read_batch(s, now);
+            let winner = read_batch(s, table, now);
             if winner == 0 { 0 } else {
                 if winner != 672 { let failed = fault("incorrect block", winner); };
                 now
@@ -94,16 +131,17 @@ fn race() -> result needs { native } {
         }
     };
     if result_at != 6 { let failed = fault("wrong winning tick", result_at); };
-    // Cancelling all four preserves the winner and earlier errors.
-    let a = checked(schedule_cancel(s, origin));
-    let b = checked(schedule_cancel(s, stale));
-    let c = checked(schedule_cancel(s, mirror));
-    let d = checked(schedule_cancel(s, backup));
-    check_outcome(s, origin, 110);
-    check_outcome(s, stale, 74);
-    check_outcome(s, mirror, 672);
-    check_outcome(s, backup, 125);
-    schedule_count(s)
+    // The first backup slept after one turn. The second never ran.
+    let started_backup = try own_get(table, cell(73), 0);
+    let waiting_backup = try own_get(table, cell(74), 0);
+    if started_backup != 4 || waiting_backup != 0 { let failed = fault("backup turns", started_backup); };
+    let stopped = try schedule_cancel_all(s);
+    if stopped != 2 { let failed = fault("backup count", stopped); };
+    let unjoined = try collect_all(s);
+    // The entire table must be available again without a reset.
+    let fresh = try own_alloc(table, 10);
+    let freed = try own_release(table, fresh);
+    ok(unjoined)
 }
 
 fn main() -> unit needs { native } {

@@ -11,12 +11,13 @@ trap 'rm -rf -- "$d"' EXIT
 host_seed="../../seeds/oil-$host"
 guest_seed="../../seeds/oil-$guest"
 lib=(../tasks/tasks.oil ../deadline/deadline.oil schedule.oil)
+scope=(../owned/table.oil ../owned/owner.oil ../tasks/scope.oil scope.oil)
 checks=(../deadline/tests/assert.oil tests/check.oil)
 
 reject() {
     local message=$1 status=0
     shift
-    "$@" check --strict-borrows --json "${lib[@]}" "$d/bad.oil" >"$d/check" || status=$?
+    "$@" check --strict-borrows --json "${lib[@]}" "${scope[@]}" "$d/bad.oil" >"$d/check" || status=$?
     [[ $status == 2 ]]
     grep -Fq "\"message\":\"$message\"" "$d/check"
     grep -Fq 'bad.oil"' "$d/check"
@@ -30,7 +31,11 @@ check_contract() {
 
 check_contract '' 'schedule_new(0, 1)' 'missing effect'
 check_contract '' 'schedule_next(0)' 'missing effect'
+check_contract '' 'schedule_cancel_all(0)' 'missing effect'
+check_contract '' 'schedule_release(0, ScheduleRef(0, 0))' 'missing effect'
 check_contract 'needs { native }' 'schedule_cancel(0, 1)' 'record argument mismatch'
+check_contract 'needs { native }' 'schedule_release(0, 1)' 'record argument mismatch'
+check_contract 'needs { native }' 'schedule_after_scoped(0, 1, 2, 3, 4)' 'record argument mismatch'
 check_contract 'needs { native }' 'schedule_at(0, 1, 2, 3)' 'record argument mismatch'
 check_contract 'needs { native }' 'schedule_at(0, 1, 2, Deadline(0, 9223372036854775808, false))' \
     'field outside declared range'
@@ -52,7 +57,8 @@ for target in "$host" "$guest"; do
     build core "${checks[@]}" tests/core.oil
     build capacity "${checks[@]}" tests/capacity.oil
     build replay "${checks[@]}" tests/replay.oil
-    build replicas ../codec/common.oil ../codec/checksum.oil example.oil
+    build group "${scope[@]}" "${checks[@]}" tests/group.oil
+    build replicas "${scope[@]}" ../codec/common.oil ../codec/checksum.oil example.oil
     runner=()
     if [[ $target == "$guest" ]]; then
         if [[ -z $emulator ]]; then
@@ -61,9 +67,9 @@ for target in "$host" "$guest"; do
         fi
         runner=("$emulator")
     fi
-    for program in core capacity replay replicas; do
+    for program in core capacity replay group replicas; do
         "${runner[@]}" "$d/$program-$target" | cmp /dev/null -
     done
-    echo "Verified 419,428 slots, 10,000 fair turns, 49,152 calendar polls and replicas on $target"
+    echo "Verified 419,428 expiries and cancellations, 10,000 fair turns, 49,152 calendar polls, scoped releases and replicas on $target"
 done
 if [[ -n $emulator ]]; then echo 'Both seeds produced identical images and maps for each target.'; fi

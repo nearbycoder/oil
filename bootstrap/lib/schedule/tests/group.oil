@@ -1,0 +1,265 @@
+fn observed(s: u64, job: ScheduleRef, wanted: ScheduleOutcome) -> unit needs { native } {
+    match schedule_outcome(s, job) {
+        ok(outcome) {
+            same_number(outcome_kind(outcome), outcome_kind(wanted));
+            same_number(outcome_value(outcome), outcome_value(wanted))
+        }
+        err(e) { let failed = fault("missing outcome", e); }
+    }
+}
+
+fn no_outcome(s: u64, job: ScheduleRef, code: u64) -> unit needs { native } {
+    match schedule_outcome(s, job) {
+        ok(outcome) { let failed = fault("unexpected outcome", job._key); }
+        err(e) { same_number(e, code) }
+    }
+}
+
+fn drain(s: u64, job: ScheduleRef, wanted: ScheduleOutcome) -> unit needs { native } {
+    observed(s, job, wanted);
+    no_join(s, job, 16);
+    expect(schedule_release(s, job), 0);
+    expect(schedule_release(s, job), 0);
+    joined(s, job, wanted);
+    reject(schedule_release(s, job), 116);
+    no_outcome(s, job, 116);
+    no_job(schedule_completed_after(s, job), 116)
+}
+
+// The first job stays queued until its external loan ends. Each join
+// below must expose the next completion without moving the blocked one.
+fn drain_peer(s: u64, first: ScheduleRef, job: ScheduleRef, wanted: ScheduleOutcome)
+    -> unit needs { native } {
+    same_number(issued(schedule_completed(s))._key, first._key);
+    same_number(issued(schedule_completed_after(s, first))._key, job._key);
+    drain(s, job, wanted)
+}
+
+fn submit(s: u64, table: u64, data: u64, tag: u64, delay: u64, timeout: u64)
+    -> ScheduleRef needs { native } {
+    let scope = ScheduleScope(wrap_add(2200, wrap_mul(tag, 8)), table, 3);
+    let job = issued(schedule_after_scoped(s, tag, delay, timeout, scope));
+    let loan = value(schedule_borrow(s, job, data, false));
+    expect(own_get(table, loan, 0), 42);
+    job
+}
+
+fn failing_write(table: u64, owner: u64) -> result needs { native } {
+    let first = try own_set(table, owner, 0, 17);
+    let second = try own_set(table, owner, 1, 23);
+    ok(second)
+}
+
+fn test_mixed(s: u64, table: u64) -> unit needs { native } {
+    let data = value(own_alloc(table, 1));
+    expect(own_set(table, data, 0, 42), 42);
+    let failed = submit(s, table, data, 0, 0, 9);
+    let success = submit(s, table, data, 1, 0, 9);
+    let yielded = submit(s, table, data, 2, 0, 8);
+    let sleeper = submit(s, table, data, 3, 0, 8);
+    let expired = submit(s, table, data, 4, 8, 2);
+    let discarded = value(schedule_alloc(s, expired, 1));
+    expect(own_release(table, discarded), 0);
+    let late = submit(s, table, data, 5, 8, 3);
+    let tie = submit(s, table, data, 6, 8, 4);
+    let revised = submit(s, table, data, 7, 8, 10);
+    expect(schedule_cancel_at(s, revised, 3), 1);
+    expect(schedule_begin(s, 0, 4), 4);
+    event(s, ScheduleEvent.Run(failed));
+    let stuck = value(schedule_alloc(s, failed, 1));
+    let held = value(own_borrow(table, stuck));
+    let spare = value(schedule_alloc(s, failed, 1));
+    expect(schedule_finish(s, failed, failing_write(table, spare)), 0);
+    event(s, ScheduleEvent.Run(success));
+    expect(schedule_finish(s, success, ok(125)), 0);
+    event(s, ScheduleEvent.Run(yielded));
+    expect(schedule_yield(s, yielded), 0);
+    event(s, ScheduleEvent.Run(sleeper));
+    expect(schedule_sleep_for(s, sleeper, 20), 0);
+    expect(schedule_begin(s, 4, 1), 1);
+    event(s, ScheduleEvent.Stopped(expired));
+    event(s, ScheduleEvent.Exhausted(4));
+    expect(schedule_cancel_all(s), 5);
+    expect(schedule_cancel_all(s), 0);
+    expect(schedule_count(s), 8);
+    expect(schedule_budget(s), 0);
+    reject(schedule_deadline(s), 11);
+    expect(schedule_begin(s, 30, 1), 1);
+    event(s, ScheduleEvent.Idle(30));
+
+    // The failed write and the busy owner have separate error codes.
+    // Both the later allocation and the earlier shared loan must end.
+    observed(s, failed, ScheduleOutcome.Failure(5));
+    reject(schedule_release(s, failed), 6);
+    observed(s, failed, ScheduleOutcome.Failure(5));
+    expect(schedule_tag(s, failed), 0);
+    no_join(s, failed, 16);
+    reject(own_len(table, spare), 4);
+    let replacement = value(own_alloc(table, 1));
+    expect(own_set(table, replacement, 0, 63), 63);
+    reject(schedule_release(s, failed), 6);
+    reject(own_release(table, data), 6);
+    drain_peer(s, failed, success, ScheduleOutcome.Success(125));
+    // Another job reports a different release error in the same drain.
+    // Its expired outcome survives, and the first job remains blocked.
+    reject(schedule_release(s, expired), 4);
+    observed(s, expired, ScheduleOutcome.Stopped(110));
+    reject(schedule_release(s, failed), 6);
+    drain_peer(s, failed, expired, ScheduleOutcome.Stopped(110));
+    // Pending stops keep their prior cutoff order. A late timeout wins,
+    // an earlier cancellation stays cancelled and a tie cancels now.
+    drain_peer(s, failed, late, ScheduleOutcome.Stopped(110));
+    drain_peer(s, failed, revised, ScheduleOutcome.Stopped(125));
+    drain_peer(s, failed, tie, ScheduleOutcome.Stopped(125));
+    drain_peer(s, failed, yielded, ScheduleOutcome.Stopped(125));
+    drain_peer(s, failed, sleeper, ScheduleOutcome.Stopped(125));
+    no_job(schedule_completed_after(s, failed), 11);
+    expect(schedule_count(s), 1);
+    expect(own_release(table, data), 0);
+    expect(own_end(table, held), 0);
+    drain(s, failed, ScheduleOutcome.Failure(5));
+    reject(own_len(table, stuck), 4);
+    expect(own_get(table, replacement, 0), 63);
+    expect(own_release(table, replacement), 0);
+    expect(schedule_count(s), 0);
+    no_job(schedule_completed(s), 11)
+}
+
+// No poll is needed to cancel a group. Even a timeout at the current
+// sample is still a tie until the scheduler has settled it.
+fn test_before_turn(table: u64) -> unit needs { native } {
+    let s = value(schedule_new(100, 2));
+    let other = value(schedule_new(200, 1));
+    let foreign = issued(schedule_after(other, 7, 0, 10));
+    expect(schedule_begin(other, 0, 1), 1);
+    event(other, ScheduleEvent.Run(foreign));
+    expect(schedule_cancel_all(s), 0);
+    let a = issued(schedule_after_scoped(s, 7, 0, 10, ScheduleScope(300, table, 2)));
+    let b = issued(schedule_at_scoped(s, 7, 10, Deadline(0, 0, false), ScheduleScope(310, table, 1)));
+    let owner = value(schedule_alloc(s, a, 1));
+    let loan = value(schedule_borrow(s, a, owner, true));
+    let extra = value(schedule_alloc(s, b, 1));
+    reject(schedule_release(s, a), 115);
+    no_outcome(s, a, 115);
+    no_job(schedule_completed_after(s, b), 115);
+    reject(schedule_release(other, a), 116);
+    reject(schedule_alloc(s, foreign, 1), 116);
+    no_job(schedule_completed_after(s, foreign), 116);
+    expect(schedule_cancel_all(s), 2);
+    expect(schedule_cancel_all(s), 0);
+    expect(own_set(table, loan, 0, 91), 91);
+    expect(own_len(table, extra), 1);
+    same_number(issued(schedule_completed(s))._key, b._key);
+    same_number(issued(schedule_completed_after(s, b))._key, a._key);
+    drain(s, b, ScheduleOutcome.Stopped(125));
+    drain(s, a, ScheduleOutcome.Stopped(125));
+    reject(own_len(table, extra), 4);
+    reject(own_len(table, owner), 4);
+    reject(own_end(table, loan), 4);
+    expect(schedule_finish(other, foreign, err(125)), 0);
+    expect(schedule_release(other, foreign), 0);
+    joined(other, foreign, ScheduleOutcome.Failure(125))
+}
+
+fn test_running(table: u64) -> unit needs { native } {
+    let s = value(schedule_new(400, 2));
+    let scope = ScheduleScope(500, table, 1);
+    let running = issued(schedule_after_scoped(s, 0, 0, 8, scope));
+    let waiting = issued(schedule_after(s, 0, 1, 4));
+    expect(schedule_begin(s, 0, 2), 2);
+    event(s, ScheduleEvent.Run(running));
+    let old = value(schedule_alloc(s, running, 1));
+    expect(schedule_cancel_all(s), 2);
+    expect(schedule_budget(s), 1);
+    reject(schedule_finish(s, running, ok(42)), 16);
+    reject(schedule_sleep_for(s, running, 1), 16);
+    reject(schedule_alloc(s, running, 1), 16);
+    event(s, ScheduleEvent.Idle(0));
+    same_number(issued(schedule_completed(s))._key, waiting._key);
+    joined(s, waiting, ScheduleOutcome.Stopped(125));
+    // Simulate external misuse. A stale entry is reported once and the
+    // resource occupying its old descriptor must survive every retry.
+    expect(own_release(table, old), 0);
+    let replacement = value(own_alloc(table, 1));
+    expect(own_set(table, replacement, 0, 41), 41);
+    reject(schedule_release(s, running), 4);
+    observed(s, running, ScheduleOutcome.Stopped(125));
+    no_join(s, running, 16);
+    no_job(schedule_after_scoped(s, 0, 0, 1, scope), 16);
+    expect(schedule_release(s, running), 0);
+    // Scope reuse is safe even before joining the old task.
+    let peer = issued(schedule_after_scoped(s, 0, 0, 8, scope));
+    let owner = value(schedule_alloc(s, peer, 1));
+    expect(schedule_release(s, running), 0);
+    expect(own_set(table, owner, 0, 42), 42);
+    joined(s, running, ScheduleOutcome.Stopped(125));
+    let reused = issued(schedule_after_scoped(s, 0, 0, 8, ScheduleScope(510, table, 1)));
+    let newer = value(schedule_alloc(s, reused, 1));
+    reject(schedule_cancel(s, running), 116);
+    reject(schedule_release(s, running), 116);
+    reject(schedule_borrow(s, running, newer, false), 116);
+    no_outcome(s, running, 116);
+    event(s, ScheduleEvent.Run(peer));
+    expect(own_get(table, owner, 0), 42);
+    expect(schedule_finish(s, peer, ok(110)), 0);
+    expect(schedule_cancel_all(s), 1);
+    drain(s, peer, ScheduleOutcome.Success(110));
+    reject(schedule_release(s, running), 116);
+    expect(own_len(table, newer), 1);
+    drain(s, reused, ScheduleOutcome.Stopped(125));
+    expect(own_get(table, replacement, 0), 41);
+    expect(own_release(table, replacement), 0);
+    let fresh = value(schedule_new(400, 1));
+    let job = issued(schedule_after_scoped(fresh, 0, 0, 8, scope));
+    reject(schedule_cancel_all(s), 22);
+    reject(schedule_release(s, job), 22);
+    reject(schedule_release(fresh, peer), 116);
+    expect(schedule_cancel_all(fresh), 1);
+    drain(fresh, job, ScheduleOutcome.Stopped(125))
+}
+
+fn test_storage(table: u64) -> unit needs { native } {
+    // The scheduler owns [600,637). Its embedded group owns [604,629).
+    let s = value(schedule_new(600, 2));
+    let scope = ScheduleScope(594, table, 1);
+    let high = DEADLINE_MAX_MS + 1;
+    no_job(schedule_after_scoped(s, 0, 0, 1, ScheduleScope(start: 595, ..scope)), 22);
+    no_job(schedule_after_scoped(s, 0, 0, 1, ScheduleScope(start: 629, ..scope)), 22);
+    no_job(schedule_after_scoped(s, 0, 0, 1, ScheduleScope(start: 636, ..scope)), 22);
+    no_job(schedule_after_scoped(s, 0, 0, 1, ScheduleScope(start: 4194299, ..scope)), 22);
+    no_job(schedule_after_scoped(s, 0, 0, 1, ScheduleScope(capacity: 1024, ..scope)), 22);
+    no_job(schedule_after_scoped(s, 0, 0, 1, ScheduleScope(table: 4194303, ..scope)), 22);
+    no_job(schedule_after_scoped(s, high, 0, 1, scope), 75);
+    no_job(schedule_after_scoped(s, 0, 0, high, scope), 75);
+    no_job(schedule_at_scoped(s, 0, high, Deadline(0, 1, false), scope), 75);
+    no_job(schedule_at_scoped(s, 0, 0, Deadline(1, 1, false), scope), 22);
+    expect(schedule_count(s), 0);
+    same_number(cell(594), 0);
+    let a = issued(schedule_after_scoped(s, DEADLINE_MAX_MS, 1, 2, scope));
+    let b = issued(schedule_after_scoped(s, 1, 0, 1, ScheduleScope(start: 4194298, ..scope)));
+    no_job(schedule_after_scoped(s, 2, 0, 1, ScheduleScope(start: 637, ..scope)), 11);
+    same_number(cell(637), 0);
+    reject(schedule_alloc(s, a, 0), 1);
+    let owner = value(schedule_alloc(s, a, 1));
+    reject(schedule_borrow(s, a, owner, true), 11);
+    expect(schedule_cancel_all(s), 2);
+    expect(schedule_tag(s, a), DEADLINE_MAX_MS);
+    drain(s, b, ScheduleOutcome.Stopped(125));
+    drain(s, a, ScheduleOutcome.Stopped(125));
+    // An otherwise valid table can overlap just the last stop entry.
+    let other = value(schedule_new(700, 2));
+    let overlaps = value(own_new(736, value(own_size(1, 1)), 1));
+    no_job(schedule_after_scoped(other, 0, 0, 1, ScheduleScope(table: overlaps, ..scope)), 22);
+    expect(schedule_count(other), 0);
+    same_number(cell(736), overlaps)
+}
+
+fn main() -> unit needs { native } {
+    let table = value(own_new(2000, value(own_size(16, 32)), 16));
+    test_mixed(value(schedule_new(1000, 8)), table);
+    test_before_turn(table);
+    test_running(table);
+    test_storage(table);
+    let all = value(own_alloc(table, 32));
+    expect(own_release(table, all), 0)
+}

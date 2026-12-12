@@ -39,14 +39,21 @@ fn schedule_limit(s: u64, job: ScheduleRef) -> result<Deadline, u64> needs { nat
     if state >= 4 { err(16) } else { ok(_schedule_limit(g, _schedule_entry(g, task))) }
 }
 
-fn _schedule_add(s: u64, g: u64, tag: u64, wake_ms: u64, d: Deadline)
-    -> result<ScheduleRef, u64> needs { native } {
-    let task = try task_spawn(g, tag);
+// Both ordinary and scoped spawns validate all inputs before taking a
+// slot. Registering the new task in the two calendars cannot fail.
+fn _schedule_register(s: u64, g: u64, task: u64, wake_ms: u64, d: Deadline)
+    -> ScheduleRef needs { native } {
     let p = _schedule_entry(g, task);
     _schedule_put(p, 0, task);
     _schedule_insert(s, p, d);
     _schedule_park(g, task, wake_ms);
-    ok(_schedule_ref(s, task))
+    _schedule_ref(s, task)
+}
+
+fn _schedule_add(s: u64, g: u64, tag: u64, wake_ms: u64, d: Deadline)
+    -> result<ScheduleRef, u64> needs { native } {
+    let task = try task_spawn(g, tag);
+    ok(_schedule_register(s, g, task, wake_ms, d))
 }
 
 // A cutoff may precede the first wake. Such a job stops without running.
@@ -101,6 +108,25 @@ fn schedule_cancel_at(s: u64, job: ScheduleRef, at_ms: u64) -> result needs { na
 fn schedule_cancel(s: u64, job: ScheduleRef) -> result needs { native } {
     let g = try _schedule_group(s);
     _schedule_cancel(s, g, job, _schedule_now(g))
+}
+
+// The stop list contains every active task exactly once, including an
+// open turn. Drain in its existing order, after any prior completions.
+// Settle at one sample so earlier timeouts survive and cancellation wins
+// ties. No handler, release or join can add work during the traversal.
+fn schedule_cancel_all(s: u64) -> result needs { native } {
+    let g = try _schedule_group(s);
+    let count = try task_count(g);
+    let now = _schedule_now(g);
+    fold i in range(count) with total = ok(0) {
+        let n = try total;
+        let p = _schedule_head(s);
+        if p == 0 { ok(n) } else {
+            let d = try deadline_cancel_at(_schedule_limit(g, p), now);
+            let changed = try _schedule_settle(s, g, p, d);
+            ok(wrap_add(n, changed))
+        }
+    }
 }
 
 // Independent of remaining credits. Include every live stop, even when
@@ -193,14 +219,33 @@ fn schedule_completed(s: u64) -> result<ScheduleRef, u64> needs { native } {
     if task == 0 { err(11) } else { ok(_schedule_ref(s, task)) }
 }
 
+// Peek at a successor before joining the current completion. A blocked
+// release can then stay queued without holding up its peers.
+fn schedule_completed_after(s: u64, job: ScheduleRef) -> result<ScheduleRef, u64> needs { native } {
+    let g = try _schedule_group(s);
+    let next = try _schedule_successor(g, _schedule_task(s, job));
+    ok(_schedule_ref(s, next))
+}
+
+fn _schedule_outcome(state: u64, payload: u64) -> ScheduleOutcome {
+    if state == 4 { ScheduleOutcome.Success(payload) } else {
+        if state == 5 { ScheduleOutcome.Failure(payload) } else {
+            ScheduleOutcome.Stopped(payload)
+        }
+    }
+}
+
+fn schedule_outcome(s: u64, job: ScheduleRef) -> result<ScheduleOutcome, u64> needs { native } {
+    let g = try _schedule_group(s);
+    let task = _schedule_task(s, job);
+    let state = try task_state(g, task);
+    if state < 4 { err(115) } else { ok(_schedule_outcome(state, _schedule_payload(task))) }
+}
+
 fn schedule_join(s: u64, job: ScheduleRef) -> result<ScheduleOutcome, u64> needs { native } {
     let g = try _schedule_group(s);
     let task = _schedule_task(s, job);
     let state = try task_state(g, task);
     let payload = try task_join(g, task);
-    if state == 4 { ok(ScheduleOutcome.Success(payload)) } else {
-        if state == 5 { ok(ScheduleOutcome.Failure(payload)) } else {
-            ok(ScheduleOutcome.Stopped(payload))
-        }
-    }
+    ok(_schedule_outcome(state, payload))
 }

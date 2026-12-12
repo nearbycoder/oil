@@ -26,5 +26,23 @@ fn main() -> unit needs { native } {
     };
     expect(schedule_count(s), 0);
     expect(schedule_budget(s), 0);
+    // Refill every slot. Leave one turn open among ready and sleeping
+    // peers. Group cancellation keeps the insertion order of equal stops
+    // even though slot allocation now runs in the opposite direction.
+    for i in range(CAP) {
+        let job = issued(schedule_after(s, i, i % 2, 10));
+    };
+    expect(schedule_begin(s, 2, 1), 1);
+    same_number(event_kind(poll(s)), 4);
+    expect(schedule_cancel_all(s), CAP);
+    expect(schedule_cancel_all(s), 0);
+    expect(schedule_budget(s), 0);
+    reject(schedule_deadline(s), 11);
+    for i in range(CAP) {
+        let job = issued(schedule_completed(s));
+        expect(schedule_tag(s, job), i);
+        joined(s, job, ScheduleOutcome.Stopped(125))
+    };
+    expect(schedule_count(s), 0);
     same_number(cell(6), guard)
 }
