@@ -105,6 +105,17 @@ fn regex_push(id: u64) -> unit needs { native } {
     }
 }
 
+// Encodings above the Unicode scalar limit identify class predicates.
+fn regex_symbol(code: u64, c: u64) -> bool {
+    let kind = code | 32;
+    let yes = if kind == 100 {
+        c >= 48 && c <= 57
+    } else {
+        if kind == 115 { c == 32 || (c >= 9 && c <= 13) } else { regex_word(c) }
+    };
+    yes != (code < 97)
+}
+
 fn regex_range_matches(lo: u64, hi: u64, c: u64) -> bool needs { native } {
     if lo <= c && c <= hi { true } else {
         let folded = regex_fold(c);
@@ -117,13 +128,18 @@ fn regex_class_matches(value: u64, c: u64) -> bool needs { native } {
     let start = wrap_add(1273800, value / 8192);
     fold i in range(value & 8191) with found = false {
         let pair = cell(wrap_add(start, i));
-        found || regex_range_matches(pair / 2097152, pair & 2097151, c)
+        let low = pair / 2097152;
+        found || (if low >= 1114112 { regex_symbol(wrap_sub(low, 1114112), c) }
+                 else { regex_range_matches(low, pair & 2097151, c) })
     }
 }
 
 fn regex_accepts(op: u64, value: u64, c: u64) -> bool needs { native } {
     if op == 7 || op == 8 { regex_class_matches(value, c) != (op == 8) } else {
-        if op == 1 { regex_fold(c) == regex_fold(value) } else { op == 2 && c != 10 }
+        if op == 1 {
+            if value >= 1114112 { regex_symbol(wrap_sub(value, 1114112), c) }
+            else { regex_fold(c) == regex_fold(value) }
+        } else { op == 2 && c != 10 }
     }
 }
 
@@ -219,12 +235,40 @@ fn regex_take() -> u64 needs { native } {
     c
 }
 
+fn regex_escape(c: u64) -> u64 needs { native } {
+    let kind = c | 32;
+    if kind == 100 || kind == 115 || kind == 119 {
+        wrap_add(1114112, c)
+    } else {
+        if c == 116 { 9 } else {
+            if c == 110 { 10 } else {
+                if c == 114 { 13 } else {
+                    if c == 97 { 7 } else {
+                        if c == 102 { 12 } else {
+                            if c == 118 { 11 } else {
+                                if regex_word(c) && c != 95 { regex_set(101, 2) };
+                                c
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn regex_literal(c: u64) -> u64 needs { native } {
+    if (c == 10 && cell(13) != 2) || (c == 13 && cell(13) == 1) ||
+       (c == 0 && (cell(13) == 2 || cell(14) == 0)) {
+        regex_set(101, 2)
+    };
+    regex_emit(1, c, 0, 0)
+}
+
 fn regex_class_item() -> u64 needs { native } {
     let c = regex_take();
     if c == 92 {
-        let escaped = regex_take();
-        if regex_word(escaped) && escaped != 95 { regex_set(101, 2) };
-        escaped
+        regex_escape(regex_take())
     } else { c }
 }
 
@@ -238,7 +282,9 @@ fn regex_class() -> u64 needs { native } {
         let low = regex_class_item();
         let high = if regex_peek() == 45 && regex_raw(wrap_add(cell(105), 1)) != 93 {
             let dash = regex_take();
-            regex_class_item()
+            let end = regex_class_item();
+            if low >= 1114112 || end >= 1114112 { regex_set(101, 2) };
+            end
         } else { low };
         if high < low || cell(106) >= 8191 {
             regex_set(101, 2)
@@ -257,15 +303,13 @@ fn regex_atom(c: u64) -> u64 needs { native } {
         if c == 94 { regex_emit(3, 0, 0, 0) } else {
             if c == 36 { regex_emit(4, 0, 0, 0) } else {
                 if c == 92 {
-                    let escaped = regex_take();
-                    if regex_word(escaped) && escaped != 95 { regex_set(101, 2) };
-                    regex_emit(1, escaped, 0, 0)
+                    regex_literal(regex_escape(regex_take()))
                 } else {
                     if c == 42 || c == 43 || c == 63 || c == 40 || c == 41 ||
                        c == 123 || c == 91 || c == 124 {
                         regex_set(101, 2)
                     };
-                    regex_emit(1, c, 0, 0)
+                    regex_literal(c)
                 }
             }
         }
@@ -308,7 +352,7 @@ fn regex_compile() -> unit needs { native } {
     regex_set(115, 0);
     let plain = fold i in range(cell(102)) with literal = true {
         let c = regex_raw(i);
-        literal && c != 46 && c != 94 && c != 36 && c != 92 && c != 42 && c != 43 &&
+        literal && c != 10 && c != 13 && c != 46 && c != 94 && c != 36 && c != 92 && c != 42 && c != 43 &&
             c != 63 && c != 40 && c != 41 && c != 123 && c != 91 && c != 124
     };
     if !plain || cell(10) != 0 {
