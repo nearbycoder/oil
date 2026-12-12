@@ -37,6 +37,7 @@ for suite in lexing forward imports ranges try services optim records borrows ge
     bootstrap/tests/"$suite"/verify.sh
 done
 python3 -IB bootstrap/tests/narrow/verify.py
+python3 -IB bootstrap/tests/callbacks/verify.py
 python3 -IB bootstrap/tests/multi/verify.py
 bootstrap/tests/typed-effects/verify.sh bootstrap/seeds
 case "$(uname -m)" in

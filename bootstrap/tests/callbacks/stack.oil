@@ -1,0 +1,13 @@
+fn repeat(next: fn(u64, u64) -> u64, n: u64) -> u64 {
+    fold i in range(n) with acc = 0 {
+        next(next(acc, 2), 1)
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    print(repeat(sum, 1000000));
+    print(repeat(difference, 3))
+}
+
+fn sum(a: u64, b: u64) -> u64 { wrap_add(a, b) }
+fn difference(a: u64, b: u64) -> u64 { wrap_sub(a, b) }

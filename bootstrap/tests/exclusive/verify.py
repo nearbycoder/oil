@@ -19,6 +19,8 @@ PAIR = "fn pair(borrow a:slice,b:slice)->unit{}"
 IDENTITY = "fn keep<T>(x:T)->T{x}"
 SECOND = "fn second(a:slice,b:slice)->slice{subslice(b,0,1)}"
 RECORD = "record Row<A,B>(left:A,right:B);"
+CALLBACK = ("fn relay(f:fn(slice)->slice, x:slice)->slice{f(x)}"
+            "fn echo(s:slice)->slice{s}")
 LEFT = "fn left<A,B>(p:Row<A,B>)->A{p.left}"
 
 
@@ -28,6 +30,7 @@ def program(body, helpers=""):
 
 
 def accepted():
+    yield program("let alias=relay(echo,s); borrow view=t; mutate(alias)", CALLBACK + MUTATE)
     # Both the source and its aliases remain readable. Nested loans end
     # independently even when the outer and inner loan share a root.
     yield program(LOAN + """
@@ -64,6 +67,8 @@ def accepted():
     yield program("let a=keep(second(s,t)); borrow b=a; mutate(s)", IDENTITY + SECOND + MUTATE)
     yield program("let a=keep(s); let n=slice_len(a); borrow b=t; mutate(a)", IDENTITY + MUTATE)
     # The scalar field of a mixed record cannot borrow its slice sibling.
+    yield RECORD + program("let row=Row(0,t); read(left(row),t)",
+                           LEFT + "fn read(index:u64,borrow data:slice)->unit{}")
     yield RECORD + program("let row=Row(0,t); borrow b=subslice(s,left(row),1); mutate(t)",
                            LEFT + MUTATE)
     yield RECORD + program("let row=Row(s,0); borrow b=row.left; let w=slice_put(t,0,row.right);")
@@ -75,6 +80,16 @@ def accepted():
 
 def rejected():
     # @ marks the first byte of the conflicting call.
+    yield program("let alias=relay(echo,s); borrow view=s; @mutate(alias)", CALLBACK + MUTATE), PASS
+    yield program("let alias=relay(echo,s); borrow view=alias; @mutate(s)", CALLBACK + MUTATE), PASS
+    yield program("let alias=relay(echo,relay(echo,s)); borrow view=s; @mutate(alias)",
+                  CALLBACK + MUTATE), PASS
+    yield ("fn apply(f:fn(slice)->slice,x:slice)->slice{borrow view=x; @f(x)}"
+           "fn main()->unit{}"), PASS
+    for root in ("s", "t"):
+        yield program(f"let out=run2(second,s,t); borrow view={root}; @mutate(out)",
+                      "fn run2(f:fn(slice,slice)->slice,x:slice,y:slice)->slice{f(x,y)}"
+                      "fn second(x:slice,y:slice)->slice{y}" + MUTATE), PASS
     yield program(LOAN + "let before=slice_get(v,0); let w=@slice_put(s,0,42);"
                   "let after=slice_get(v,0);"), WRITE
     for setup, target in [
@@ -234,6 +249,13 @@ def diagnostics(compiler, folder):
         assert p.stderr == f"{WRITE} {app.read_text().index('slice_put')}\n".encode(), p
 
     # Strictness changes only admission, including when writing a map.
+    baseline_map = folder / "baseline.map"
+    baseline_image = folder / "baseline"
+    subprocess.run([*compiler, "build", "--map", baseline_map, HERE / "scoped.oil",
+                    "-o", baseline_image], check=True, timeout=15)
+    expected = baseline_image.read_bytes(), baseline_map.read_bytes()
+    baseline_image.unlink()
+    baseline_map.unlink()
     for i in range(2):
         mapping = folder / f"scoped-{i}.map"
         flags = [STRICT, "--map", mapping] if i == 0 else ["--map", mapping, STRICT]
@@ -245,10 +267,7 @@ def diagnostics(compiler, folder):
         subprocess.run([*compiler, "build", *flags, HERE / "scoped.oil", "-o", image],
                        check=True, timeout=15)
         actual = image.read_bytes(), mapping.read_bytes()
-        if i:
-            assert actual == expected
-        else:
-            expected = actual
+        assert actual == expected
         image.unlink()
         mapping.unlink()
 

@@ -1,7 +1,7 @@
 // Oil's freestanding compiler. Dependency-ordered declarations. All locations are
 // byte offsets and all patching happens before opening the destination.
 // Cell addresses: header 0..116, 118..121 (117 reserved by ocheck), map flag and
-// row count 122..123, packed text 128..529999 (byte ranges
+// row count 122..123, callback state 124..127, packed text 128..529999 (byte ranges
 // 1024..9999 builtins, 10000..4204303 input, 4210000..4239997 driver),
 // nominal descriptors 530000..538703, parameters 539001..547192,
 // enum widths 548000..548255, record type parameter counts 548256..548511,
@@ -117,7 +117,7 @@ fn source_code(message: bytes) -> bytes needs { native } {
             equal(message, "unknown constant") || equal(message, "duplicate constant") || equal(message, "invalid constant name") {
             "name"
         } else {
-            if equal(message, "missing effect") || equal(message, "missing effect for run") {
+            if equal(message, "missing effect") || equal(message, "missing effect for run") || equal(message, "callback must be pure") {
                 "effect"
             } else {
                 if equal(message, "possible division by zero") || equal(message, "possible addition overflow") || equal(message, "possible underflow") || equal(message, "possible multiplication overflow") || equal(message, "slice outside workspace") ||
@@ -690,8 +690,9 @@ fn name_bucket(name: u64) -> u64 needs { native } {
 
 // Descriptors contain name token, address, packed parameter types, result,
 // required effects, packed arity and the next descriptor in the same bucket.
-// Arity uses one byte each for arguments and extra stack slots, then
-// 32 bits for a forwarded arithmetic token and 16 for returned parameters.
+// Arity uses one byte for arguments, seven bits for extra slots and
+// bit 15 for callback dependencies. Bits 16..47 identify a forwarded
+// arithmetic token and 48..63 mark parameters reaching a returned view.
 fn fnbase(id: u64) -> u64 {
     wrap_add(1600000, wrap_mul(id, 7))
 }
@@ -1279,7 +1280,9 @@ fn is_plan(t: u64) -> bool {
 
 fn is_record(t: u64) -> bool {
     let d = record_base(t);
-    d >= 530000 && d < 538704
+    // A generic record uses at most 21 descriptor bits and four nibbles.
+    // Callback signatures can match a descriptor in their low bits.
+    d >= 530000 && d < 538704 && t < 137438953472
 }
 
 fn is_enum(t: u64) -> bool needs { native } {
@@ -1440,7 +1443,7 @@ fn type_parameters() -> unit needs { native, args, stdout } {
 }
 
 // Keep the ordinary decimal signature for scalar parameters. Digit 7
-// indexes a nominal type, specialized result, option or type variable. Digit 9
+// indexes a nominal type, specialized result, option, callback or type variable. Digit 9
 // denotes a borrowed slice. The top 16 bits of the signature metadata
 // index the exact types in parameter order.
 fn parameter_digit(t: u64) -> u64 needs { native, args, stdout } {
@@ -1647,6 +1650,42 @@ fn result_pair(success: u64, error: u64) -> u64 {
 // token narrow types here so a constructor can never drop a constraint.
 fn plain_payload(start: u64) -> bool needs { native } {
     cursor() == add(start, 1) && cell(71) == 18446744073709551615
+}
+
+// A leading 1 above sixteen parameter digits and one result digit keeps
+// callback types distinct from all ordinary values and deferred plans.
+// Only formal parameters can introduce these types. The exact signature
+// travels in the existing side table, and the runtime value uses one slot.
+fn is_callback(t: u64) -> bool {
+    t >= 100000000000000000
+}
+
+fn callback_scalar(output: bool) -> u64 needs { native, args, stdout } {
+    let start = cursor();
+    let t = typename();
+    require((t == 1 || t == 2 || t == 3 || t == 6 || (output && t == 4)) && plain_payload(start),
+        "expected unrestricted callback scalar", sub(pos(start), 10000));
+    t
+}
+
+fn callback_type() -> u64 needs { native, args, stdout } {
+    need("(");
+    let params = fold i in range(16) with sig = 0 {
+        if at_word(")") { sig } else {
+            let t = callback_scalar(false);
+            if !at_word(")") { need(",") };
+            add(mul(sig, 10), t)
+        }
+    };
+    must(eat(")"), "too many callback parameters");
+    need("->");
+    let ret = callback_scalar(true);
+    must(!at_word("needs"), "callback must be pure");
+    add(100000000000000000, add(mul(params, 10), ret))
+}
+
+fn callback_params(t: u64) -> u64 {
+    sub(t, 100000000000000000) / 10
 }
 
 fn payload_annotation(optional: bool) -> u64 needs { native, args, stdout } {
@@ -2092,8 +2131,24 @@ fn request_order() -> unit needs { native } {
     }
 }
 
+// A callback target must never lead back to a callback receiver, even
+// via a helper or a deferred handler. Propagate the bit in dependency
+// order. This keeps the ordinary acyclic call graph sufficient for both
+// sides of every indirect call, including forwarded callback parameters.
+fn note_dependency(d: u64) -> unit needs { native } {
+    if (getn(d, 5) & 32768) != 0 { set(125, 32768) }
+}
+
+fn callback_binding(name: u64) -> u64 needs { native } {
+    if cell(124) == 0 { 0 } else {
+        let v = lookup(name);
+        if v != 0 && is_callback(getn(v, 1)) { v } else { 0 }
+    }
+}
+
 fn handler(input: u64) -> u64 needs { native, args, stdout } {
     let name = ident();
+    require(callback_binding(name) == 0, "callback cannot be a deferred handler", sub(pos(name), 10000));
     let d = find_fn(name);
     if d == 0 && (cell(96) == 0 || failed_name(name)) {
         0
@@ -2119,6 +2174,7 @@ fn handler(input: u64) -> u64 needs { native, args, stdout } {
             must(getn(539000, index) == input, "recovery handler input type mismatch")
         };
         must(!constrained(d), "handler requires unrestricted parameters");
+        note_dependency(d);
         d
     }
 }
@@ -2161,7 +2217,7 @@ fn plan(prev: u64, d: u64, on_error: bool) -> u64 needs { native, args, stdout }
     });
     // Slots 3..66 hold all 32 steps. Slot 67 counts extra argument
     // words needed only if a recovery takes a multiword error.
-    put(base, 67, if on_error { (getn(d, 5) / 256) & 255 } else {
+    put(base, 67, if on_error { (getn(d, 5) / 256) & 127 } else {
         if prev == 0 { 0 } else { getn(prev, 67) }
     });
     base
@@ -2557,6 +2613,8 @@ fn header() -> unit needs { native, args, stdout } {
     set(1718787, 0);
     set(73, 1);
     set(99, 0);
+    set(124, 0); // Callback parameters in this header.
+    set(125, 0); // Transitive callback dependency in this body.
     // Scratch is private to header parsing. Stop at the actual arity.
     set(105, 0);
     while cell(7) < 16 && !at_word(")") {
@@ -2568,7 +2626,16 @@ fn header() -> unit needs { native, args, stdout } {
         };
         let key = ident();
         need(":");
-        let declared = annotation(false);
+        let declared = if eat("fn") {
+            require(!special(key) && !is_at(key, "some") && !is_at(key, "none") &&
+                !is_at(key, "match") && !is_at(key, "if") && !is_at(key, "while") &&
+                !is_at(key, "for") && !is_at(key, "fold") && !is_at(key, "true") && !is_at(key, "false") &&
+                !is_at(key, "let") && !is_at(key, "try"), "reserved callback name", sub(pos(key), 10000));
+            set(124, 1);
+            set(125, 32768);
+            set(126, 1);
+            callback_type()
+        } else { annotation(false) };
         let t = if borrowed {
             require(declared == 6, "borrow requires slice", sub(pos(key), 10000));
             9
@@ -3308,6 +3375,31 @@ fn write_identifier(t: u64) -> unit needs { native, stdout } {
     for i in range(size(t)) { json_emit(token_byte(t, i)) }
 }
 
+fn write_scalar_type(t: u64) -> unit needs { native, stdout } {
+    if t == 1 { write("u64") };
+    if t == 2 { write("bool") };
+    if t == 3 { write("bytes") };
+    if t == 4 { write("unit") };
+    if t == 5 { write("result") };
+    if t == 6 { write("slice") };
+    if t == 9 { write("borrow slice") }
+}
+
+fn write_callback_type(t: u64) -> unit needs { native, stdout } {
+    let params = callback_params(t);
+    write("fn(");
+    let rest = fold i in range(16) with scale = 1000000000000000 {
+        if scale != 0 {
+            let digits = params / scale;
+            if digits >= 10 { write(",") };
+            if digits != 0 { write_scalar_type(digits % 10) }
+        };
+        scale / 10
+    };
+    write(")->");
+    write_scalar_type(t % 10)
+}
+
 fn write_value_type(t: u64, d: u64) -> unit needs { native, stdout } {
     let bound = if d != 0 && type_variable(t) { substitution(t) } else { t };
     if bound == 0 {
@@ -3318,14 +3410,9 @@ fn write_value_type(t: u64, d: u64) -> unit needs { native, stdout } {
     } else { if is_record(bound) {
         write_identifier(cell(record_base(bound)))
     } else {
-        if bound == 1 { write("u64") };
-        if bound == 2 { write("bool") };
-        if bound == 3 { write("bytes") };
-        if bound == 4 { write("unit") };
-        if bound == 5 { write("result") };
-        if bound == 6 { write("slice") };
-        if bound == 9 { write("borrow slice") };
-        if is_plan(bound) { write("deferred effect") }
+        if is_callback(bound) { write_callback_type(bound) } else {
+            if is_plan(bound) { write("deferred effect") } else { write_scalar_type(bound) }
+        }
     } } }
 }
 
@@ -3602,7 +3689,7 @@ fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout 
             push_value()
         };
         jump(getn(d, 1), true);
-        discard(add(f(4), (slots / 256) & 255))
+        discard(add(f(4), (slots / 256) & 127))
     };
     result_type(if ret >= 10 && ret < 14 { substitution(ret) } else {
         if ret >= 512 && ret < 262144 { resolve_pair(ret) } else {
@@ -3644,7 +3731,10 @@ fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
                     reject_body(if is_at(f(2), "slice_put") {
                         "cannot write to slice while borrowed"
                     } else { "cannot pass borrowed source to mutable parameter" }, at)
-                } else { emit_known(d, slots, at) }
+                } else {
+                    note_dependency(d);
+                    emit_known(d, slots, at)
+                }
             }
         }
     }
@@ -3663,6 +3753,28 @@ fn labeled_fields(n: u64, order: u64) -> unit needs { native, args, stdout } {
     };
 }
 
+// The target lives above the saved frame. Load it only after evaluating
+// and pushing all operands, so nested calls cannot clobber it. Digits
+// are nonzero and scalar-only, so equality checks arity and layout too.
+fn invoke_callback(v: u64) -> unit needs { native, args, stdout } {
+    let t = getn(v, 1);
+    if callback_params(t) != f(3) {
+        reject_body("invalid callback arguments", sub(pos(f(2)), 10000))
+    } else { if cell(1718784) != 0 && conflicting_call() {
+        reject_body("cannot pass borrowed source to mutable parameter", sub(pos(f(2)), 10000))
+    } else {
+        if f(4) != 0 { push_value() };
+        local(getn(v, 2), false);
+        ins("ffd0", "00003fd6"); // call rax | blr x0
+        discard(f(4));
+        result_type(t % 10);
+        // The target is unknown in the receiver's shared body. Any slice
+        // argument can reach a returned slice, even through forwarding.
+        if cell(1718784) != 0 && cell(9) == 6 { set(1718785, cell(call_loans())) };
+        state(2)
+    } }
+}
+
 fn invoke() -> unit needs { native, args, stdout } {
     if f(13) != 0 {
         let d = f(13);
@@ -3677,7 +3789,7 @@ fn invoke() -> unit needs { native, args, stdout } {
         if cell(1718784) != 0 { set(1718785, getn(call_loans(), 2)) };
         state(2)
     } else {
-        invoke_known(callee())
+        if f(14) == 0 && f(11) != 0 { invoke_callback(f(11)) } else { invoke_known(callee()) }
     }
 }
 
@@ -3696,6 +3808,61 @@ fn record_label(d: u64) -> unit needs { native, args, stdout } {
         require((f(9) & bit) == 0, "duplicate record field", at);
         save(9, f(9) | bit);
         save(10, mul(f(10), 8) | i)
+    }
+}
+
+// Materialize only compiler-verified entry points, relative to the current
+// instruction. The ARM64 distance can exceed the 1 MiB reach of ADR.
+fn function_address(entry: u64) -> unit needs { native, args, stdout } {
+    if arm() {
+        let distance = sub(pc(), entry);
+        code("00000010"); // adr x0, .
+        arm_immediate(distance, 1);
+        code("000001cb") // sub x0, x0, x1
+    } else {
+        code("488d05"); // lea rax, [rip + disp32]
+        word(sub(entry, add(pc(), 4)))
+    }
+}
+
+fn callback_error(d: u64, expected: u64) -> bytes needs { native } {
+    if d == 0 { "unknown function" } else { if getn(d, 4) != 0 {
+        "callback must be pure"
+    } else { if d < fnbase(cell(29)) || getn(d, 1) == 0 {
+        "callback requires a user function"
+    } else { if getn(d, 2) != callback_params(expected) || getn(d, 3) != expected % 10 {
+        "callback type mismatch"
+    } else { if constrained(d) {
+        "callback requires unrestricted parameters"
+    } else { if (getn(d, 5) & 32768) != 0 {
+        "callback target depends on callbacks"
+    } else { "" } } } } } }
+}
+
+// Consume a bare name directly in the call continuation. No expression
+// can construct, inspect, return or otherwise store a code address.
+fn callback_argument(expected: u64) -> unit needs { native, args, stdout } {
+    let at = offset();
+    let t = cursor();
+    let next = add(t, 1);
+    must(kind(t) == 1 && (is_at(next, ",") || is_at(next, ")")) && !at_word("true") && !at_word("false"),
+        "expected callback name");
+    inc(5);
+    let v = lookup(t);
+    if v != 0 {
+        if getn(v, 1) != expected { reject_body("callback type mismatch", at) } else {
+            local(getn(v, 2), false);
+            result_type(expected)
+        }
+    } else {
+        let d = find_fn(t);
+        if d == 0 && (cell(96) == 0 || failed_name(t)) { request_order() } else {
+            let message = callback_error(d, expected);
+            if len(message) != 0 { reject_body(message, at) } else {
+                function_address(getn(d, 1));
+                result_type(expected)
+            }
+        }
     }
 }
 
@@ -3721,14 +3888,17 @@ fn argument_expr() -> unit needs { native, args, stdout } {
             if sig % 10 == 7 { getn(539000, f(12)) } else { 0 }
         } else { 0 };
         save(11, expected);
-        expr(1, if is_result(expected) { resolve_pair(expected) } else { expected })
+        if is_callback(expected) { callback_argument(expected) } else {
+            expr(1, if is_result(expected) { resolve_pair(expected) } else { expected })
+        }
     }
 }
 
 fn begin_call(t: u64) -> unit needs { native, args, stdout } {
-    let record_type = if cell(97) == 0 { 0 } else { record_find(t) };
-    let d = if record_type == 0 { find_fn(t) } else { 0 };
-    if d == 0 && record_type == 0 && (cell(96) == 0 || failed_name(t)) && !is_at(t, "print") && !is_at(t, "write") {
+    let callback = callback_binding(t);
+    let record_type = if cell(97) == 0 || callback != 0 { 0 } else { record_find(t) };
+    let d = if record_type == 0 && callback == 0 { find_fn(t) } else { 0 };
+    if d == 0 && record_type == 0 && callback == 0 && (cell(96) == 0 || failed_name(t)) && !is_at(t, "print") && !is_at(t, "write") {
         // A forward call needs the signature even for its first argument.
         request_order()
     } else {
@@ -3737,7 +3907,10 @@ fn begin_call(t: u64) -> unit needs { native, args, stdout } {
         save(3, 0);
         save(4, 0);
         // Record constructors infer their own substitutions in slot 15.
+        // When there is no descriptor, slot 11 distinguishes an indirect
+        // call from print/write or an unknown name. No indexed args then.
         let index = if cell(98) == 0 || d == 0 { 0 } else { range_signature(d) / 281474976710656 };
+        if d == 0 { save(11, callback) };
         save(12, index);
         save(13, record_type);
         save(14, d);
@@ -3811,8 +3984,13 @@ fn no_parameter() -> bool needs { native } {
 }
 
 fn function_argument() -> unit needs { native, args, stdout } {
-    if cell(1718785) != 0 && f(14) != 0 && f(4) < (getn(f(14), 5) & 255) {
-        slice_argument(f(14))
+    if cell(1718785) != 0 {
+        if f(14) != 0 {
+            if f(4) < (getn(f(14), 5) & 255) { slice_argument(f(14)) }
+        } else { if f(11) != 0 {
+            let p = call_loans();
+            set(p, cell(p) | cell(1718785))
+        } }
     };
     if cell(72) != 0 {
         if f(4) == 0 {
@@ -3934,6 +4112,7 @@ fn simple(t: u64) -> unit needs { native, args, stdout } {
                                 // still has the value in rax/x0. Match the token too,
                                 // as loop condition entry can share the same PC.
                                 let ty = getn(v, 1);
+                                if is_callback(ty) { stop("callback requires a call or callback parameter", sub(pos(t), 10000)) };
                                 if is_product(ty) {
                                     load_product(cell(49), ty)
                                 } else {
@@ -4492,7 +4671,7 @@ fn finish_body() -> unit needs { native, args, stdout } {
             let tag = if params == 11 && ret == 1 { forwarded_arithmetic(cell(wrap_add(root, 8))) } else { 0 };
             // end_block has dropped every root except formal parameters.
             let returned = mul(cell(1718785), 281474976710656);
-            register(name, cell(wrap_add(root, 2)), params, ret, cell(10), slots | wrap_mul(tag, 65536) | returned);
+            register(name, cell(wrap_add(root, 2)), params, ret, cell(10), slots | cell(125) | wrap_mul(tag, 65536) | returned);
             let done = put_cell(8, 0);
         }
     }
@@ -4575,6 +4754,7 @@ fn index_functions(first: u64, limit: u64) -> unit needs { native, args, stdout 
                 let raw = cell(wrap_add(base, i));
                 if (raw & 67108863) == 33554433 {
                     let ch = packed_get(raw / 67108864);
+                    if ch == 58 && cell(91) == 0 && is_at(add(t, 1), "fn") { set(126, 1) };
                     if ch == 123 {
                         if cell(91) == 0 && !is_at(wrap_sub(t, 1), "needs") {
                             let body = put_cell(wrap_add(cell(90), 3), wrap_add(t, 1));
@@ -4622,21 +4802,104 @@ fn chain_parenthesis(t: u64, ch: u64) -> unit needs { native } {
     }
 }
 
-fn call_dependency(t: u64, first: u64, ch: u64) -> u64 needs { native } {
+fn direct_call(t: u64, ch: u64) -> bool needs { native } {
     let prev = wrap_sub(t, 1);
     let before = packed_get(cell(wrap_add(550000, prev)) / 67108864);
-    let next = packed_get(cell(wrap_add(550001, t)) / 67108864);
     // No paired operator begins with a parenthesis or comma.
     // A single dot qualifies a variant. Two introduce an update base,
     // whose first token may be a forward call or part of a cycle.
-    let direct = next == 40 && (before != 46 || is_at(wrap_sub(t, 2), ".")) &&
+    (before != 46 || is_at(wrap_sub(t, 2), ".")) &&
         !(ch == 105 && is_at(t, "if")) && !(ch == 119 && is_at(t, "while")) &&
         !(ch == 114 && is_at(t, "range") && is_at(prev, "in")) &&
-        !(ch == 116 && is_at(t, "try") && is_at(prev, "=") && is_at(wrap_sub(t, 3), "let"));
-    if direct || (before == 40 && is_at(wrap_sub(t, 2), "defer")) ||
+        !(ch == 116 && is_at(t, "try") && is_at(prev, "=") && is_at(wrap_sub(t, 3), "let"))
+}
+
+// If any header contains a callback (126), mark only bare names at
+// callback positions before DFS. Treating every
+// identifier between separators as a reference would invent cycles for
+// unrelated locals. Scratch holds masks per descriptor (1951000..1967383),
+// one bit per token (1970000..1986383) and a per-body delimiter stack
+// (1990000..1990512, depth in 127). Braces hide commas in local types.
+fn callback_mask(d: u64) -> u64 needs { native } {
+    getn(1951000, sub(d, fnbase(0)) / 7)
+}
+
+fn callback_bit(t: u64) -> u64 {
+    fold i in range(t & 63) with bit = 1 { mul(bit, 2) }
+}
+
+fn shadows_function(d: u64, name: u64) -> bool needs { native } {
+    if callback_mask(d) == 0 { false } else {
+        set(5, add(cell(d), 1));
+        while cursor() < cell(4) && !at_word("{") &&
+            !(at_word(":") && is_at(add(cursor(), 1), "fn") && same(sub(cursor(), 1), name)) { inc(5) };
+        at_word(":")
+    }
+}
+
+fn mark_callback_edges(d: u64) -> unit needs { native, args, stdout } {
+    let start = getn(d, 3);
+    let end = getn(d, 1) / 2097152;
+    set(127, 0);
+    set(1990000, 0);
+    for i in range(sub(end, start)) {
+        let t = add(start, i);
+        let ch = token_byte(t, 0);
+        if ch == 40 || ch == 123 {
+            let head = sub(t, 1);
+            let callee = if ch == 40 && kind(head) == 1 && direct_call(head, token_byte(head, 0)) {
+                graph_lookup(head, name_bucket(head), fnbase(cell(29)))
+            } else { 0 };
+            let mask = if callee == 0 { 0 } else { callback_mask(callee) };
+            require(cell(127) < 512, "nesting limit", sub(pos(t), 10000));
+            inc(127);
+            put(1990000, cell(127), if mask != 0 && shadows_function(d, head) { 0 } else { mask })
+        };
+        if (ch == 41 || ch == 125) && cell(127) != 0 { dec(127) };
+        if ch == 44 || ch == 40 {
+            let slot = add(1990000, cell(127));
+            if ch == 44 { set(slot, cell(slot) / 2) };
+            let name = add(t, 1);
+            if (cell(slot) & 1) != 0 && kind(name) == 1 &&
+                (is_at(add(name, 1), ",") || is_at(add(name, 1), ")")) {
+                let row = add(1970000, name / 64);
+                set(row, cell(row) | callback_bit(name))
+            }
+        }
+    }
+}
+
+fn index_callbacks(prefix: u64) -> unit needs { native, args, stdout } {
+    // A compiled prefix may itself take a forward callback. Include its
+    // headers too. Only top-level parameter names precede a colon.
+    for i in range(sub(cell(6), cell(29))) {
+        let id = add(cell(29), i);
+        set(5, add(cell(fnbase(id)), 1));
+        set(73, 1);
+        let row = add(1951000, id);
+        set(row, 0);
+        while cursor() < cell(4) && !at_word("{") {
+            if at_word(":") {
+                if is_at(add(cursor(), 1), "fn") { set(row, cell(row) | cell(73)) };
+                set(73, mul(cell(73), 2))
+            };
+            inc(5)
+        }
+    };
+    for i in range(add(cell(4), 63) / 64) { put(1970000, i, 0) };
+    for i in range(sub(cell(6), prefix)) { mark_callback_edges(fnbase(add(prefix, i))) }
+}
+
+fn call_dependency(t: u64, first: u64, ch: u64) -> u64 needs { native } {
+    let before = token_byte(sub(t, 1), 0);
+    let next = token_byte(add(t, 1), 0);
+    let reference = cell(126) != 0 && (before == 40 || before == 44) &&
+        (getn(1970000, t / 64) & callback_bit(t)) != 0;
+    if (next == 40 && direct_call(t, ch)) || reference || (before == 40 && is_at(wrap_sub(t, 2), "defer")) ||
         (cell(93) != 0 && next == 41 && before == 44 &&
             (getn(1930000, wrap_sub(cell(93), 1) / 64) & 1) != 0) {
-        graph_lookup(t, name_bucket(t), first)
+        let d = graph_lookup(t, name_bucket(t), first);
+        if d != 0 && cell(126) != 0 && shadows_function(cell(90), t) { 0 } else { d }
     } else { 0 }
 }
 
@@ -4645,6 +4908,7 @@ fn call_dependency(t: u64, first: u64, ch: u64) -> u64 needs { native } {
 fn order_functions(first: u64, limit: u64) -> unit needs { native, args, stdout } {
     let prefix = cell(6);
     index_functions(first, limit);
+    if cell(126) != 0 { index_callbacks(prefix) };
     set(93, 0);
     set(94, 0);
     let n = sub(cell(6), prefix);

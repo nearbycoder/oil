@@ -1,0 +1,16 @@
+fn main() -> unit needs { stdout } {
+    print(apply(increment, 41));
+    print(apply(double, 21));
+    print(compose(double, increment, 20))
+}
+
+fn apply(f: fn(u64) -> u64, x: u64) -> u64 {
+    f(x)
+}
+
+fn compose(after: fn(u64) -> u64, before: fn(u64) -> u64, x: u64) -> u64 {
+    apply(after, before(x))
+}
+
+fn increment(x: u64) -> u64 { wrap_add(x, 1) }
+fn double(x: u64) -> u64 { wrap_add(x, x) }

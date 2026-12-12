@@ -1,0 +1,36 @@
+record Pair(left: u8, right: u8);
+
+fn main() -> unit needs { stdout } {
+    let input: result<Pair, bytes> = ok(Pair(19, 23));
+    let name = dispatch("sum", numeric, input, join, 7, done);
+    print(name);
+    print(describe(message, nonempty, packed_slice(1, 3)));
+    print(apply(narrow, 7))
+}
+
+fn dispatch<T>(tag: T, format: fn(u64) -> bytes, input: result<Pair, bytes>,
+               combine: fn(u64, u64) -> u64, flag: u8, finish: fn() -> unit) -> T needs { stdout } {
+    match input {
+        ok(p) {
+            let sum = combine(p.left, p.right);
+            print(format(sum));
+            print(sum)
+        }
+        err(problem) { print(problem) }
+    };
+    print(flag);
+    finish();
+    tag
+}
+
+fn describe(text: fn() -> bytes, keep: fn(bytes, slice) -> bool, view: slice) -> bytes {
+    if keep(text(), view) { text() } else { "empty" }
+}
+
+fn apply(f: fn(u64) -> u64, x: u8) -> u64 { f(x) }
+fn narrow(x: u64) -> u8 { x & 255 }
+fn numeric(n: u64) -> bytes { if n == 42 { "answer" } else { "unexpected" } }
+fn join(a: u64, b: u64) -> u64 { wrap_add(a, b) }
+fn done() -> unit {}
+fn message() -> bytes { "ready" }
+fn nonempty(text: bytes, view: slice) -> bool { len(text) != 0 && slice_len(view) != 0 }
