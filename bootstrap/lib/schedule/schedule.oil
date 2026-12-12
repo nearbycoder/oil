@@ -1,0 +1,206 @@
+use queue;
+
+// Treat references as opaque. The key has a distinct representation
+// from a task handle. The task group checks ownership and generation.
+record ScheduleRef(_owner: u64, _key: u64);
+enum ScheduleEvent {
+    Idle(u64), Exhausted(u64), Ready(ScheduleRef), Run(ScheduleRef), Stopped(ScheduleRef)
+}
+enum ScheduleOutcome { Success(u64), Failure(u64), Stopped(u64) }
+
+fn _schedule_ref(s: u64, task: u64) -> ScheduleRef { ScheduleRef(s, task | SCHEDULE_HIGH_BIT) }
+
+// Zero is always stale in tasks.oil. Reject a different scheduler even
+// if a new group happens to place a task at the same absolute address.
+fn _schedule_task(s: u64, job: ScheduleRef) -> u64 {
+    if job._owner == s { job._key ^ SCHEDULE_HIGH_BIT } else { 0 }
+}
+
+fn schedule_count(s: u64) -> result needs { native } {
+    let g = try _schedule_group(s);
+    task_count(g)
+}
+
+fn schedule_budget(s: u64) -> result needs { native } {
+    let g = try _schedule_group(s);
+    ok(_schedule_get(_schedule_base(s), 1))
+}
+
+fn schedule_tag(s: u64, job: ScheduleRef) -> result needs { native } {
+    let g = try _schedule_group(s);
+    task_tag(g, _schedule_task(s, job))
+}
+
+// Snapshot the effective cutoff for retry planning during a turn.
+fn schedule_limit(s: u64, job: ScheduleRef) -> result<Deadline, u64> needs { native } {
+    let g = try _schedule_group(s);
+    let task = _schedule_task(s, job);
+    let state = try task_state(g, task);
+    if state >= 4 { err(16) } else { ok(_schedule_limit(g, _schedule_entry(g, task))) }
+}
+
+fn _schedule_add(s: u64, g: u64, tag: u64, wake_ms: u64, d: Deadline)
+    -> result<ScheduleRef, u64> needs { native } {
+    let task = try task_spawn(g, tag);
+    let p = _schedule_entry(g, task);
+    _schedule_put(p, 0, task);
+    _schedule_insert(s, p, d);
+    _schedule_park(g, task, wake_ms);
+    ok(_schedule_ref(s, task))
+}
+
+// A cutoff may precede the first wake. Such a job stops without running.
+fn schedule_at(s: u64, tag: u64, wake_ms: u64, limit: Deadline)
+    -> result<ScheduleRef, u64> needs { native } {
+    let g = try _schedule_group(s);
+    let d = try deadline_advance(limit, _schedule_now(g));
+    if wake_ms > DEADLINE_MAX_MS { err(75) } else { _schedule_add(s, g, tag, wake_ms, d) }
+}
+
+fn schedule_after(s: u64, tag: u64, delay_ms: u64, timeout_ms: u64)
+    -> result<ScheduleRef, u64> needs { native } {
+    let g = try _schedule_group(s);
+    let wake = try deadline_after(_schedule_now(g), delay_ms);
+    let d = try deadline_after(_schedule_now(g), timeout_ms);
+    _schedule_add(s, g, tag, wake.stop_ms, d)
+}
+
+fn _schedule_settle(s: u64, g: u64, p: u64, d: Deadline) -> result needs { native } {
+    match deadline_check(d) {
+        ok(left) { err(115) }
+        err(reason) {
+            let changed = try task_cancel(g, cell(p), reason);
+            _schedule_unlink(s, p);
+            ok(changed)
+        }
+    }
+}
+
+// Return one for a newly requested cancellation or an immediate settlement.
+// A late request cannot turn a timeout at an earlier tick into cancellation.
+fn _schedule_cancel(s: u64, g: u64, job: ScheduleRef, at_ms: u64) -> result needs { native } {
+    let task = _schedule_task(s, job);
+    let state = try task_state(g, task);
+    let p = _schedule_entry(g, task);
+    let d = _schedule_limit(g, p);
+    let next = try deadline_cancel_at(d, at_ms);
+    if at_ms < d.now_ms { err(22) } else {
+        if state >= 4 { ok(0) } else {
+            if at_ms == d.now_ms { _schedule_settle(s, g, p, next) } else {
+                ok(_schedule_revise(s, p, d, next))
+            }
+        }
+    }
+}
+
+fn schedule_cancel_at(s: u64, job: ScheduleRef, at_ms: u64) -> result needs { native } {
+    let g = try _schedule_group(s);
+    _schedule_cancel(s, g, job, at_ms)
+}
+
+fn schedule_cancel(s: u64, job: ScheduleRef) -> result needs { native } {
+    let g = try _schedule_group(s);
+    _schedule_cancel(s, g, job, _schedule_now(g))
+}
+
+// Independent of remaining credits. Include every live stop, even when
+// its task sleeps until a later tick. Clamp overdue timers to the sample.
+fn schedule_deadline(s: u64) -> result needs { native } {
+    let g = try _schedule_group(s);
+    let wake = try task_deadline(g);
+    let stop = _schedule_stop(_schedule_head(s));
+    let first = if stop < wake { stop } else { wake };
+    let now = _schedule_now(g);
+    ok(if first < now { now } else { first })
+}
+
+fn _schedule_charge(s: u64, work: u64, event: ScheduleEvent)
+    -> result<ScheduleEvent, u64> needs { native } {
+    _schedule_put(_schedule_base(s), 1, wrap_sub(work, 1));
+    ok(event)
+}
+
+fn _schedule_step(s: u64, g: u64, work: u64) -> result<ScheduleEvent, u64> needs { native } {
+    let p = _schedule_head(s);
+    let now = _schedule_now(g);
+    if p != 0 && _schedule_stop(p) <= now {
+        let stopped = try _schedule_settle(s, g, p, _schedule_limit(g, p));
+        _schedule_charge(s, work, ScheduleEvent.Stopped(_schedule_ref(s, cell(p))))
+    } else {
+        let due = _schedule_due(g);
+        if due != 0 {
+            let woken = try task_wake(g, due);
+            _schedule_charge(s, work, ScheduleEvent.Ready(_schedule_ref(s, due)))
+        } else {
+            let task = try task_next(g, now);
+            if task == 0 { ok(ScheduleEvent.Idle(now)) } else {
+                _schedule_charge(s, work, ScheduleEvent.Run(_schedule_ref(s, task)))
+            }
+        }
+    }
+}
+
+// A poll never scans a backlog. Expire one job, admit one sleeper, or
+// dispatch one ready job. Only Run opens a turn. Idle costs nothing.
+fn schedule_next(s: u64) -> result<ScheduleEvent, u64> needs { native } {
+    let g = try _schedule_group(s);
+    let work = _schedule_get(_schedule_base(s), 1);
+    if _schedule_busy(g) { err(16) } else {
+        if work == 0 { ok(ScheduleEvent.Exhausted(_schedule_now(g))) } else {
+            _schedule_step(s, g, work)
+        }
+    }
+}
+
+fn schedule_sleep_until(s: u64, job: ScheduleRef, at_ms: u64) -> result needs { native } {
+    let g = try _schedule_group(s);
+    if at_ms > DEADLINE_MAX_MS { err(75) } else {
+        task_sleep_until(g, _schedule_task(s, job), at_ms)
+    }
+}
+
+fn schedule_sleep_for(s: u64, job: ScheduleRef, delay_ms: u64) -> result needs { native } {
+    let g = try _schedule_group(s);
+    let wake = try deadline_after(_schedule_now(g), delay_ms);
+    task_sleep_until(g, _schedule_task(s, job), wake.stop_ms)
+}
+
+fn schedule_yield(s: u64, job: ScheduleRef) -> result needs { native } {
+    let g = try _schedule_group(s);
+    task_yield(g, _schedule_task(s, job))
+}
+
+fn schedule_wake(s: u64, job: ScheduleRef) -> result needs { native } {
+    let g = try _schedule_group(s);
+    task_wake(g, _schedule_task(s, job))
+}
+
+fn schedule_finish(s: u64, job: ScheduleRef, outcome: result) -> result needs { native } {
+    let g = try _schedule_group(s);
+    let task = _schedule_task(s, job);
+    // task_join returns a 63-bit payload. Reject loss before ending the turn.
+    let payload = match outcome { ok(value) { value } err(code) { code } };
+    if payload > DEADLINE_MAX_MS { err(75) } else {
+        let done = try task_finish(g, task, outcome);
+        _schedule_unlink(s, _schedule_entry(g, task));
+        ok(done)
+    }
+}
+
+fn schedule_completed(s: u64) -> result<ScheduleRef, u64> needs { native } {
+    let g = try _schedule_group(s);
+    let task = try task_completed(g);
+    if task == 0 { err(11) } else { ok(_schedule_ref(s, task)) }
+}
+
+fn schedule_join(s: u64, job: ScheduleRef) -> result<ScheduleOutcome, u64> needs { native } {
+    let g = try _schedule_group(s);
+    let task = _schedule_task(s, job);
+    let state = try task_state(g, task);
+    let payload = try task_join(g, task);
+    if state == 4 { ok(ScheduleOutcome.Success(payload)) } else {
+        if state == 5 { ok(ScheduleOutcome.Failure(payload)) } else {
+            ok(ScheduleOutcome.Stopped(payload))
+        }
+    }
+}

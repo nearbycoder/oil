@@ -1,0 +1,92 @@
+// Helpers value, expect, reject and budget come from the deadline tests.
+fn same_number(actual: u64, wanted: u64) -> unit needs { native } {
+    if actual != wanted { let failed = fault("wrong value", actual); }
+}
+
+fn issued(r: result<ScheduleRef, u64>) -> ScheduleRef needs { native } {
+    match r {
+        ok(job) { job }
+        err(e) { let failed = fault("expected job", e); ScheduleRef(0, 0) }
+    }
+}
+
+fn no_job(r: result<ScheduleRef, u64>, code: u64) -> unit needs { native } {
+    match r {
+        ok(job) { let failed = fault("unexpected job", job._key); }
+        err(e) { same_number(e, code) }
+    }
+}
+
+fn no_join(s: u64, job: ScheduleRef, code: u64) -> unit needs { native } {
+    match schedule_join(s, job) {
+        ok(outcome) { let failed = fault("unexpected join", job._key); }
+        err(e) { same_number(e, code) }
+    }
+}
+
+fn no_poll(s: u64, code: u64) -> unit needs { native } {
+    match schedule_next(s) {
+        ok(event) { let failed = fault("unexpected poll", s); }
+        err(e) { same_number(e, code) }
+    }
+}
+
+fn poll(s: u64) -> ScheduleEvent needs { native } {
+    match schedule_next(s) {
+        ok(event) { event }
+        err(e) { let failed = fault("poll failed", e); ScheduleEvent.Idle(0) }
+    }
+}
+
+fn event(s: u64, wanted: ScheduleEvent) -> unit needs { native } {
+    let actual = poll(s);
+    same_number(event_kind(actual), event_kind(wanted));
+    same_number(event_value(actual), event_value(wanted))
+}
+
+fn event_kind(e: ScheduleEvent) -> u64 {
+    match e {
+        ScheduleEvent.Idle(now) { 1 }
+        ScheduleEvent.Exhausted(now) { 2 }
+        ScheduleEvent.Ready(job) { 3 }
+        ScheduleEvent.Run(job) { 4 }
+        ScheduleEvent.Stopped(job) { 5 }
+    }
+}
+
+fn event_value(e: ScheduleEvent) -> u64 {
+    match e {
+        ScheduleEvent.Idle(now) { now }
+        ScheduleEvent.Exhausted(now) { now }
+        ScheduleEvent.Ready(job) { job._key }
+        ScheduleEvent.Run(job) { job._key }
+        ScheduleEvent.Stopped(job) { job._key }
+    }
+}
+
+fn joined(s: u64, job: ScheduleRef, wanted: ScheduleOutcome) -> unit needs { native } {
+    match schedule_join(s, job) {
+        ok(outcome) {
+            same_number(outcome_kind(outcome), outcome_kind(wanted));
+            same_number(outcome_value(outcome), outcome_value(wanted))
+        }
+        err(e) { let failed = fault("join failed", e); }
+    };
+    no_join(s, job, 116)
+}
+
+fn outcome_kind(outcome: ScheduleOutcome) -> u64 {
+    match outcome {
+        ScheduleOutcome.Success(n) { 1 }
+        ScheduleOutcome.Failure(n) { 2 }
+        ScheduleOutcome.Stopped(n) { 3 }
+    }
+}
+
+fn outcome_value(outcome: ScheduleOutcome) -> u64 {
+    match outcome {
+        ScheduleOutcome.Success(n) { n }
+        ScheduleOutcome.Failure(n) { n }
+        ScheduleOutcome.Stopped(n) { n }
+    }
+}

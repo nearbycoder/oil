@@ -1,0 +1,164 @@
+// An unordered calendar, independent of the task queues and stop list.
+// Each job has a key, cutoff, reason, cutoff sequence, wake (zero when
+// already ready) and enqueue sequence. Scan all jobs for every decision.
+const JOBS: u64 = 13;
+record Choice(kind: u64, tick: u64, order: u64, row: u64);
+
+fn row(i: u64) -> u64 { wrap_add(1000, wrap_mul(i, 6)) }
+fn read_field(p: u64, n: u64) -> u64 needs { native } { cell(wrap_add(p, n)) }
+fn store_field(p: u64, n: u64, value: u64) -> unit needs { native } {
+    let written = put_cell(wrap_add(p, n), value);
+}
+
+fn sequence() -> u64 needs { native } { put_cell(999, wrap_add(cell(999), 1)) }
+
+fn enqueue(p: u64, wake: u64) -> unit needs { native } {
+    store_field(p, 4, wake);
+    store_field(p, 5, sequence())
+}
+
+fn insert_job(s: u64, p: u64, now: u64, sample: u64) -> unit needs { native } {
+    let delay = (sample / 32) % 10;
+    let timeout = (sample / 65536) % 40;
+    let job = issued(schedule_after(s, p, delay, timeout));
+    store_field(p, 0, job._key);
+    store_field(p, 1, wrap_add(now, timeout));
+    store_field(p, 2, 110);
+    store_field(p, 3, sequence());
+    enqueue(p, if delay == 0 { 0 } else { wrap_add(now, delay) })
+}
+
+fn recycle(s: u64, p: u64, now: u64, sample: u64, wanted: ScheduleOutcome) -> unit needs { native } {
+    let old = ScheduleRef(s, cell(p));
+    same_number(issued(schedule_completed(s))._key, old._key);
+    joined(s, old, wanted);
+    insert_job(s, p, now, sample);
+    reject(schedule_cancel(s, old), 116)
+}
+
+fn choose(now: u64) -> Choice needs { native } {
+    fold i in range(JOBS) with best = Choice(5, DEADLINE_MAX_MS, 0, 0) {
+        let p = row(i);
+        let stop = read_field(p, 1);
+        let wake = read_field(p, 4);
+        let next = if stop <= now { Choice(1, stop, read_field(p, 3), p) } else {
+            if wake == 0 { Choice(3, now, read_field(p, 5), p) } else {
+                if wake <= now { Choice(2, wake, read_field(p, 5), p) } else {
+                    Choice(4, if stop < wake { stop } else { wake }, 0, p)
+                }
+            }
+        };
+        let earlier = next.tick < best.tick || (next.tick == best.tick && next.order < best.order);
+        if next.kind < best.kind || (next.kind == best.kind && earlier) { next } else { best }
+    }
+}
+
+fn run_step(s: u64, p: u64, now: u64, sample: u64) -> unit needs { native } {
+    let job = ScheduleRef(s, cell(p));
+    event(s, ScheduleEvent.Run(job));
+    let delay = (sample / 256) % 10;
+    if delay == 0 {
+        expect(schedule_finish(s, job, ok(now)), 0);
+        recycle(s, p, now, sample, ScheduleOutcome.Success(now))
+    } else {
+        if delay < 4 {
+            expect(schedule_yield(s, job), 0);
+            enqueue(p, 0)
+        } else {
+            expect(schedule_sleep_for(s, job, delay), 0);
+            enqueue(p, wrap_add(now, delay))
+        }
+    }
+}
+
+// Inject early wakeups, cancellation requests and immediate cancellation
+// between arbitrary polls, including when some jobs are already overdue.
+fn external(s: u64, now: u64, sample: u64) -> unit needs { native } {
+    let p = row((sample / 4096) % JOBS);
+    let job = ScheduleRef(s, cell(p));
+    let stop = read_field(p, 1);
+    let action = (sample / 16777216) % 12;
+    if action == 0 {
+        expect(schedule_wake(s, job), if read_field(p, 4) == 0 { 0 } else { 1 });
+        if read_field(p, 4) != 0 { enqueue(p, 0) }
+    };
+    if action == 1 {
+        let reason = if stop < now { read_field(p, 2) } else { 125 };
+        expect(schedule_cancel(s, job), 1);
+        recycle(s, p, now, sample, ScheduleOutcome.Stopped(reason))
+    };
+    if action == 2 {
+        let at = wrap_add(now, 1 + (sample / 1048576) % 12);
+        let change = at < stop || (at == stop && read_field(p, 2) == 110);
+        expect(schedule_cancel_at(s, job, at), if change { 1 } else { 0 });
+        if change {
+            if at < stop { store_field(p, 3, sequence()) };
+            store_field(p, 1, at);
+            store_field(p, 2, 125)
+        }
+    }
+}
+
+fn compare_poll(s: u64, now: u64, sample: u64) -> unit needs { native } {
+    let next = choose(now);
+    let p = next.row;
+    let job = ScheduleRef(s, cell(p));
+    expect(schedule_count(s), JOBS);
+    no_job(schedule_completed(s), 11);
+    expect(schedule_tag(s, job), p);
+    expect(schedule_deadline(s), if next.kind == 4 { next.tick } else { now });
+    let left = value(schedule_budget(s));
+    if left == 0 { event(s, ScheduleEvent.Exhausted(now)) } else {
+        if next.kind == 1 {
+            event(s, ScheduleEvent.Stopped(job));
+            recycle(s, p, now, sample, ScheduleOutcome.Stopped(read_field(p, 2)))
+        };
+        if next.kind == 2 {
+            event(s, ScheduleEvent.Ready(job));
+            enqueue(p, 0)
+        };
+        if next.kind == 3 { run_step(s, p, now, sample) };
+        if next.kind == 4 { event(s, ScheduleEvent.Idle(now)) }
+    };
+    expect(schedule_budget(s), if next.kind == 4 { left } else { sat_sub(left, 1) });
+    external(s, now, sample)
+}
+
+fn random_word(seed: u64) -> u64 { wrap_add(wrap_mul(seed, 6364136223846793005), 1) }
+
+fn replay(base: u64) -> unit needs { native } {
+    let s = value(schedule_new(0, JOBS));
+    expect(schedule_begin(s, base, 0), 0);
+    for i in range(JOBS) { insert_job(s, row(i), base, random_word(i)) };
+    let last = fold i in range(4096) with seed = 67823 {
+        let sample = random_word(seed);
+        let now = wrap_add(base, i / 3);
+        let credits = (sample / 4096) % 6;
+        expect(schedule_begin(s, now, credits), credits);
+        fold j in range(6) with step = sample {
+            compare_poll(s, now, step);
+            random_word(step)
+        }
+    };
+    // Every remaining cutoff is in range, including in the last replay.
+    expect(schedule_begin(s, DEADLINE_MAX_MS, JOBS), JOBS);
+    for i in range(JOBS) {
+        match poll(s) {
+            ScheduleEvent.Stopped(job) {
+                let p = value(schedule_tag(s, job));
+                same_number(job._key, cell(p));
+                joined(s, job, ScheduleOutcome.Stopped(read_field(p, 2)))
+            }
+            ScheduleEvent.Idle(tick) { let failed = fault("idle drain", tick); }
+            ScheduleEvent.Exhausted(tick) { let failed = fault("short drain", tick); }
+            ScheduleEvent.Ready(job) { let failed = fault("late wake", job._key); }
+            ScheduleEvent.Run(job) { let failed = fault("late dispatch", job._key); }
+        }
+    };
+    expect(schedule_count(s), 0)
+}
+
+fn main() -> unit needs { native } {
+    replay(0);
+    replay(DEADLINE_MAX_MS - 1500)
+}

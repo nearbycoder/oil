@@ -1,0 +1,301 @@
+const FULL: u64 = 18446744073709551615;
+const HIGH: u64 = DEADLINE_MAX_MS + 1;
+
+fn test_capacity() -> unit needs { native } {
+    reject(schedule_cells(0), 22);
+    expect(schedule_cells(1), 27);
+    expect(schedule_cells(419428), 4194297);
+    reject(schedule_cells(419429), 22);
+    reject(schedule_cells(FULL), 22);
+    reject(schedule_new(8, 419428), 22);
+    reject(schedule_new(4194278, 1), 22);
+    reject(schedule_new(FULL, 1), 22);
+    reject(schedule_new(1, FULL), 22);
+    reject(schedule_count(0), 22);
+    reject(schedule_begin(FULL, 1, 1), 22);
+    no_poll(4194304, 22);
+    no_job(schedule_after(FULL, 1, 1, 1), 22);
+    let guard = put_cell(4194276, 1);
+    reject(schedule_new(4194276, 1), 16);
+    let s = value(schedule_new(4194277, 1));
+    let other = value(schedule_new(0, 1));
+    let foreign = issued(schedule_after(other, 8, 0, 1));
+    event(s, ScheduleEvent.Exhausted(0));
+    expect(schedule_begin(s, 0, 1), 1);
+    event(s, ScheduleEvent.Idle(0));
+    expect(schedule_budget(s), 1);
+    reject(schedule_deadline(s), 11);
+    no_job(schedule_completed(s), 11);
+    no_job(schedule_after(s, HIGH, 0, 0), 75);
+    let a = issued(schedule_after(s, DEADLINE_MAX_MS, 0, 1));
+    expect(schedule_tag(s, a), DEADLINE_MAX_MS);
+    reject(schedule_cancel(s, foreign), 116);
+    reject(schedule_cancel_at(other, a, 0), 116);
+    reject(schedule_cancel(s, ScheduleRef(s, 0)), 116);
+    reject(schedule_cancel(s, ScheduleRef(s, FULL)), 116);
+    reject(schedule_cancel(s, ScheduleRef(other, a._key)), 116);
+    reject(schedule_cancel(s, ScheduleRef(s, foreign._key)), 116);
+    reject(schedule_cancel(s, ScheduleRef(s, a._key ^ 1)), 116);
+    reject(schedule_cancel(s, ScheduleRef(s, a._key ^ HIGH)), 116);
+    reject(schedule_cancel(s, ScheduleRef(s, a._key ^ 4194304)), 116);
+    reject(schedule_new(4194277, 1), 16);
+    no_job(schedule_after(s, 3, 0, 1), 11);
+    expect(schedule_count(s), 1);
+    no_join(s, a, 115);
+    reject(schedule_finish(s, a, ok(5)), 16);
+    reject(schedule_yield(s, a), 16);
+    event(s, ScheduleEvent.Run(a));
+    no_poll(s, 16);
+    reject(schedule_begin(s, 9, 100), 16);
+    reject(schedule_deadline(s), 16);
+    expect(schedule_budget(s), 0);
+    reject(schedule_wake(s, a), 16);
+    reject(schedule_sleep_until(s, a, HIGH), 75);
+    reject(schedule_finish(s, a, ok(HIGH)), 75);
+    reject(schedule_finish(s, a, err(FULL)), 75);
+    expect(schedule_finish(s, a, err(110)), 0);
+    reject_budget(schedule_limit(s, a), 16);
+    expect(schedule_cancel(s, a), 0);
+    expect(schedule_cancel_at(s, a, 1), 0);
+    no_job(schedule_after(s, 5, 0, 1), 11);
+    same_number(issued(schedule_completed(s))._key, a._key);
+    joined(s, a, ScheduleOutcome.Failure(110));
+    let b = issued(schedule_after(s, 5, 0, 1));
+    reject(schedule_cancel(s, a), 116);
+    reject(schedule_sleep_for(s, a, 0), 116);
+    reject(schedule_wake(s, a), 116);
+    reject(schedule_tag(s, a), 116);
+    reject_budget(schedule_limit(s, a), 116);
+    expect(schedule_begin(s, 0, 1), 1);
+    event(s, ScheduleEvent.Run(b));
+    reject(schedule_finish(s, a, ok(2)), 116);
+    expect(schedule_cancel(s, b), 1);
+    expect(schedule_cancel(s, b), 0);
+    reject(schedule_finish(s, b, ok(2)), 16);
+    joined(s, b, ScheduleOutcome.Stopped(125));
+    let fresh = value(schedule_new(4194277, 1));
+    reject(schedule_count(s), 22);
+    let c = issued(schedule_after(fresh, 6, 0, 1));
+    reject(schedule_cancel(fresh, a), 116);
+    reject(schedule_cancel(fresh, b), 116);
+    expect(schedule_cancel(fresh, c), 1);
+    joined(fresh, c, ScheduleOutcome.Stopped(125));
+    expect(schedule_cancel(other, foreign), 1);
+    joined(other, foreign, ScheduleOutcome.Stopped(125));
+    same_number(cell(4194276), guard)
+}
+
+// Move the two issuance counters to their penultimate values. Neither
+// may recycle a key. Exercise the last valid key through normal calls.
+fn test_serial() -> unit needs { native } {
+    let s = value(schedule_new(50, 1));
+    let g = value(_schedule_group(s));
+    let serial = put_cell(wrap_add(g, 2), 2199023255550);
+    let f = issued(schedule_after(s, 0, 0, 10));
+    expect(schedule_cancel(s, f), 1);
+    joined(s, f, ScheduleOutcome.Stopped(125));
+    no_job(schedule_after(s, 1, 0, 10), 75);
+    let after = value(schedule_new(50, 1));
+    no_job(schedule_after(after, 1, 0, 10), 75);
+    let marker = put_cell(50, SCHEDULE_MAGIC | (67108862 * 4194304) | 50);
+    let last = value(schedule_new(50, 1));
+    reject(schedule_new(50, 1), 75);
+    expect(schedule_count(last), 0)
+}
+
+fn test_clock() -> unit needs { native } {
+    let s = value(schedule_new(100, 3));
+    let max = DEADLINE_MAX_MS;
+    expect(schedule_begin(s, max - 3, 0), 0);
+    event(s, ScheduleEvent.Exhausted(max - 3));
+    reject(schedule_begin(s, max - 4, 10), 22);
+    reject(schedule_begin(s, HIGH, 9), 75);
+    reject(schedule_begin(s, max, FULL), 75);
+    no_job(schedule_after(s, 0, FULL, 3), 75);
+    no_job(schedule_after(s, 0, 0, 4), 75);
+    no_job(schedule_at(s, 0, HIGH, Deadline(0, max, false)), 75);
+    no_job(schedule_at(s, 0, 0, Deadline(max, max, false)), 22);
+    expect(schedule_count(s), 0);
+    let a = issued(schedule_after(s, 1, 0, 3));
+    let b = issued(schedule_after(s, 2, 3, 3));
+    let c = issued(schedule_at(s, 3, max, Deadline(0, max, true)));
+    reject(schedule_cancel_at(s, a, max - 4), 22);
+    reject(schedule_cancel_at(s, a, HIGH), 75);
+    event(s, ScheduleEvent.Exhausted(max - 3));
+    expect(schedule_begin(s, max - 3, max), max);
+    event(s, ScheduleEvent.Run(a));
+    reject(schedule_sleep_for(s, a, 4), 75);
+    reject(schedule_sleep_for(s, a, FULL), 75);
+    expect(schedule_sleep_for(s, a, 2), 0);
+    expect(schedule_budget(s), max - 1);
+    expect(schedule_deadline(s), max - 1);
+    expect(schedule_begin(s, max - 1, 2), 2);
+    reject(schedule_begin(s, max - 2, 0), 22);
+    event(s, ScheduleEvent.Ready(a));
+    event(s, ScheduleEvent.Run(a));
+    expect(schedule_finish(s, a, ok(max)), 0);
+    expect(schedule_deadline(s), max);
+    expect(schedule_begin(s, max, 2), 2);
+    event(s, ScheduleEvent.Stopped(b));
+    event(s, ScheduleEvent.Stopped(c));
+    reject(schedule_begin(s, 0, 2), 22);
+    reject(schedule_deadline(s), 11);
+    joined(s, a, ScheduleOutcome.Success(max));
+    joined(s, b, ScheduleOutcome.Stopped(110));
+    joined(s, c, ScheduleOutcome.Stopped(125));
+    no_job(schedule_after(s, 0, 1, 0), 75);
+    let immediate = issued(schedule_after(s, 0, 0, 0));
+    expect(schedule_begin(s, max, 1), 1);
+    event(s, ScheduleEvent.Stopped(immediate));
+    joined(s, immediate, ScheduleOutcome.Stopped(110))
+}
+
+fn test_stops() -> unit needs { native } {
+    let s = value(schedule_new(200, 6));
+    let a = issued(schedule_after(s, 1, 20, 10));
+    let b = issued(schedule_after(s, 2, 10, 10));
+    let c = issued(schedule_after(s, 3, 0, 15));
+    let d = issued(schedule_after(s, 4, 9, 22));
+    let e = issued(schedule_after(s, 5, 4, 4));
+    let f = issued(schedule_after(s, 6, 4, 12));
+    expect(schedule_cancel_at(s, a, 11), 0);
+    expect(schedule_cancel_at(s, a, 10), 1);
+    expect(schedule_cancel_at(s, a, 10), 0);
+    expect(schedule_cancel_at(s, c, 11), 1);
+    expect(schedule_cancel_at(s, c, 12), 0);
+    expect(schedule_cancel_at(s, c, 10), 1);
+    expect(schedule_cancel_at(s, d, 3), 1);
+    expect(schedule_deadline(s), 0);
+    let original = budget(schedule_limit(s, b));
+    expect(deadline_check(original), 10);
+    reject(deadline_retry_at(original, 1, 2, 10), 110);
+    expect(schedule_begin(s, 0, 1), 1);
+    event(s, ScheduleEvent.Run(c));
+    let limit = budget(schedule_limit(s, c));
+    expect(deadline_retry_at(limit, 1, 2, 9), 9);
+    reject(deadline_retry_at(limit, 1, 2, 10), 125);
+    expect(schedule_sleep_for(s, c, 30), 0);
+    expect(schedule_deadline(s), 3);
+    // Skip every cutoff and wake. Settle one stop per credit in order,
+    // including the earlier cancellation and the two kinds of tie.
+    expect(schedule_begin(s, 20, 2), 2);
+    expect(schedule_deadline(s), 20);
+    event(s, ScheduleEvent.Stopped(d));
+    event(s, ScheduleEvent.Stopped(e));
+    event(s, ScheduleEvent.Exhausted(20));
+    reject(deadline_check(budget(schedule_limit(s, a))), 125);
+    reject(deadline_check(budget(schedule_limit(s, b))), 110);
+    expect(deadline_check(original), 10);
+    no_join(s, a, 115);
+    expect(schedule_begin(s, 20, 3), 3);
+    event(s, ScheduleEvent.Stopped(a));
+    event(s, ScheduleEvent.Stopped(b));
+    event(s, ScheduleEvent.Stopped(c));
+    expect(schedule_cancel(s, f), 1);
+    expect(schedule_cancel(s, e), 0);
+    reject(schedule_deadline(s), 11);
+    same_number(issued(schedule_completed(s))._key, d._key);
+    joined(s, a, ScheduleOutcome.Stopped(125));
+    joined(s, d, ScheduleOutcome.Stopped(125));
+    same_number(issued(schedule_completed(s))._key, e._key);
+    joined(s, e, ScheduleOutcome.Stopped(110));
+    joined(s, b, ScheduleOutcome.Stopped(110));
+    joined(s, c, ScheduleOutcome.Stopped(125));
+    joined(s, f, ScheduleOutcome.Stopped(110));
+    no_job(schedule_completed(s), 11);
+    let instant = issued(schedule_after(s, 0, 0, 0));
+    expect(schedule_cancel(s, instant), 1);
+    joined(s, instant, ScheduleOutcome.Stopped(125))
+}
+
+fn test_fairness() -> unit needs { native } {
+    let guard = put_cell(357, 987);
+    let s = value(schedule_new(300, 4));
+    let a = issued(schedule_after(s, 1, 7, 20000));
+    let b = issued(schedule_after(s, 2, 0, 20000));
+    let c = issued(schedule_after(s, 3, 5, 20000));
+    let d = issued(schedule_after(s, 4, 7, 20000));
+    expect(schedule_begin(s, 0, 1), 1);
+    event(s, ScheduleEvent.Run(b));
+    expect(schedule_yield(s, b), 0);
+    for i in range(3) {
+        expect(schedule_begin(s, 10, 1), 1);
+        let due = if i == 0 { c } else { if i == 1 { a } else { d } };
+        event(s, ScheduleEvent.Ready(due));
+        event(s, ScheduleEvent.Exhausted(10))
+    };
+    // A continuously yielding job cannot exclude the admitted sleepers,
+    // even if the driver replenishes just one unit at a time.
+    for i in range(10000) {
+        let tick = 10 + i;
+        let job = if i % 4 == 0 { b } else {
+            if i % 4 == 1 { c } else { if i % 4 == 2 { a } else { d } }
+        };
+        expect(schedule_begin(s, tick, 1), 1);
+        expect(schedule_deadline(s), tick);
+        event(s, ScheduleEvent.Run(job));
+        expect(schedule_sleep_for(s, job, 0), 0);
+        event(s, ScheduleEvent.Exhausted(tick))
+    };
+    expect(schedule_begin(s, 10010, 5), 5);
+    event(s, ScheduleEvent.Run(b));
+    expect(schedule_sleep_until(s, b, 15000), 0);
+    expect(schedule_wake(s, b), 1);
+    expect(schedule_wake(s, b), 0);
+    for i in range(4) {
+        let job = if i == 0 { c } else {
+            if i == 1 { a } else { if i == 2 { d } else { b } }
+        };
+        event(s, ScheduleEvent.Run(job));
+        expect(schedule_finish(s, job, ok(i)), 0);
+        joined(s, job, ScheduleOutcome.Success(i))
+    };
+    expect(schedule_count(s), 0);
+    same_number(cell(357), guard)
+}
+
+// Submit from a running turn and reuse the now-empty group at a
+// different capacity. A child's copy of the cutoff remains independent.
+fn test_submit() -> unit needs { native } {
+    let s = value(schedule_new(400, 3));
+    expect(schedule_begin(s, 10, 3), 3);
+    let parent = issued(schedule_after(s, 0, 0, 8));
+    event(s, ScheduleEvent.Run(parent));
+    let d = budget(schedule_limit(s, parent));
+    let first = issued(schedule_at(s, 0, 12, d));
+    let second = issued(schedule_at(s, 0, 9, d));
+    expect(schedule_cancel_at(s, parent, 12), 1);
+    expect(schedule_sleep_until(s, parent, 12), 0);
+    event(s, ScheduleEvent.Run(second));
+    expect(schedule_sleep_for(s, second, 2), 0);
+    event(s, ScheduleEvent.Idle(10));
+    expect(schedule_budget(s), 1);
+    expect(schedule_begin(s, 12, 5), 5);
+    event(s, ScheduleEvent.Stopped(parent));
+    event(s, ScheduleEvent.Ready(first));
+    event(s, ScheduleEvent.Ready(second));
+    event(s, ScheduleEvent.Run(first));
+    expect(schedule_finish(s, first, ok(0)), 0);
+    event(s, ScheduleEvent.Run(second));
+    expect(schedule_cancel_at(s, second, 12), 1);
+    joined(s, parent, ScheduleOutcome.Stopped(125));
+    joined(s, first, ScheduleOutcome.Success(0));
+    joined(s, second, ScheduleOutcome.Stopped(125));
+    let fresh = value(schedule_new(400, 1));
+    let new = issued(schedule_after(fresh, 0, 0, 1));
+    reject(schedule_cancel(fresh, second), 116);
+    reject(schedule_begin(s, 12, 3), 22);
+    expect(schedule_begin(fresh, 0, 1), 1);
+    event(fresh, ScheduleEvent.Run(new));
+    expect(schedule_finish(fresh, new, ok(42)), 0);
+    joined(fresh, new, ScheduleOutcome.Success(42))
+}
+
+fn main() -> unit needs { native } {
+    test_capacity();
+    test_serial();
+    test_clock();
+    test_stops();
+    test_fairness();
+    test_submit()
+}

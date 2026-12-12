@@ -1,0 +1,30 @@
+// Fill the largest possible scheduler, right up to the workspace end.
+// A simultaneous wake storm must consume just the one granted credit.
+// Jump over the entire ready backlog and check every expiry in order.
+const CAP: u64 = 419428;
+
+fn main() -> unit needs { native } {
+    let guard = put_cell(6, 123);
+    let s = value(schedule_new(7, CAP));
+    for i in range(CAP) {
+        let job = issued(schedule_after(s, i, 1, 2));
+    };
+    no_job(schedule_after(s, 0, 1, 2), 11);
+    expect(schedule_count(s), CAP);
+    expect(schedule_begin(s, 1, 1), 1);
+    let first = poll(s);
+    same_number(event_kind(first), 3);
+    event(s, ScheduleEvent.Exhausted(1));
+    expect(schedule_begin(s, 2, CAP), CAP);
+    for i in range(CAP) {
+        let stopped = poll(s);
+        let job = issued(schedule_completed(s));
+        same_number(event_kind(stopped), 5);
+        same_number(event_value(stopped), job._key);
+        expect(schedule_tag(s, job), i);
+        joined(s, job, ScheduleOutcome.Stopped(110))
+    };
+    expect(schedule_count(s), 0);
+    expect(schedule_budget(s), 0);
+    same_number(cell(6), guard)
+}

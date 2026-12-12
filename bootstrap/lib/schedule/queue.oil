@@ -1,0 +1,142 @@
+// The scheduler owns a task group. Keep all dependencies on the group's
+// internal layout here. Four prefix cells hold the scheduler handle, work
+// left and the head/tail of a separate list of exclusive stops. After
+// the group each slot has four cells: task, encoded stop, prev, next.
+const SCHEDULE_HEADER: u64 = 4;
+const SCHEDULE_MAGIC: u64 = 21315 * 281474976710656;
+const SCHEDULE_HIGH_BIT: u64 = 9223372036854775808;
+
+fn schedule_cells(capacity: u64) -> result {
+    let group = try task_cells(capacity);
+    let total = wrap_add(group, SCHEDULE_HEADER + 4 * (capacity & 1048575));
+    if total > 4194304 { err(22) } else { ok(total) }
+}
+
+fn _schedule_base(s: u64) -> u64 { s & 4194303 }
+
+fn _schedule_get(at: u64, offset: u64) -> u64 needs { native } {
+    cell(wrap_add(at, offset))
+}
+
+fn _schedule_put(at: u64, offset: u64, value: u64) -> unit needs { native } {
+    let stored = put_cell(wrap_add(at, offset), value);
+}
+
+fn _schedule_group(s: u64) -> result needs { native } {
+    let base = _schedule_base(s);
+    let g = wrap_add(base, SCHEDULE_HEADER);
+    if s / 281474976710656 != 21315 || cell(base) != s || !_task_valid(g) {
+        err(22)
+    } else {
+        let size = try schedule_cells(_task_get(g, 1));
+        if base > wrap_sub(4194304, size) { err(22) } else { ok(g) }
+    }
+}
+
+// Reopen only an empty scheduler. The group keeps its task serial, and
+// the scheduler handle itself changes. Neither counter may wrap.
+fn schedule_new(start: u64, capacity: u64) -> result needs { native } {
+    let size = try schedule_cells(capacity);
+    if start > wrap_sub(4194304, size) { err(22) } else {
+        let old = cell(start);
+        if old != 0 && (old / 281474976710656 != 21315 || _schedule_base(old) != start) {
+            err(16)
+        } else {
+            let generation = (old / 4194304) & 67108863;
+            if generation == 67108863 { err(75) } else {
+                let g = try task_group(wrap_add(start, SCHEDULE_HEADER), capacity);
+                let s = SCHEDULE_MAGIC | ((generation + 1) * 4194304) | start;
+                _schedule_put(start, 0, s);
+                for i in range(3) { _schedule_put(start, 1 + i, 0) };
+                ok(s)
+            }
+        }
+    }
+}
+
+fn _schedule_now(g: u64) -> u64 needs { native } { _task_get(g, 4) }
+fn _schedule_busy(g: u64) -> bool needs { native } { _task_get(g, 5) != 0 }
+
+fn schedule_begin(s: u64, now_ms: u64, work: u64) -> result needs { native } {
+    let g = try _schedule_group(s);
+    if now_ms > DEADLINE_MAX_MS || work > DEADLINE_MAX_MS { err(75) } else {
+        let advanced = try _task_advance(g, now_ms);
+        _schedule_put(_schedule_base(s), 1, work);
+        ok(work)
+    }
+}
+
+// Call only for a freshly issued or checked task. A slot in tasks.oil is
+// six words. Reuse its index, with no second free list or serial.
+fn _schedule_entry(g: u64, task: u64) -> u64 needs { native } {
+    let i = wrap_sub(task & 4194303, _task_end(g, 0)) / 6;
+    wrap_add(_task_end(g, _task_get(g, 1)), wrap_mul(i, 4))
+}
+
+// A fresh spawn is at the ready tail. Park it without dispatching some
+// other job or consuming a turn. Never expose the group to the caller.
+fn _schedule_park(g: u64, task: u64, wake_ms: u64) -> unit needs { native } {
+    if wake_ms > _schedule_now(g) {
+        let p = task & 4194303;
+        _task_remove(g, 7, p);
+        _task_timer(g, p, wake_ms)
+    }
+}
+
+// task_next promotes every due timer. Admit one per credit first, then
+// call task_next only when its promotion loop will have zero iterations.
+fn _schedule_due(g: u64) -> u64 needs { native } {
+    if _task_due(g, _schedule_now(g)) { cell(_task_get(g, 9)) } else { 0 }
+}
+
+fn _schedule_head(s: u64) -> u64 needs { native } {
+    _schedule_get(_schedule_base(s), 2)
+}
+
+fn _schedule_stop(p: u64) -> u64 needs { native } {
+    _schedule_get(p, 1) & DEADLINE_MAX_MS
+}
+
+fn _schedule_limit(g: u64, p: u64) -> Deadline needs { native } {
+    Deadline(_schedule_now(g) & DEADLINE_MAX_MS, _schedule_stop(p) & DEADLINE_MAX_MS,
+             _schedule_get(p, 1) >= SCHEDULE_HIGH_BIT)
+}
+
+fn _schedule_link(s: u64, left: u64, right: u64) -> unit needs { native } {
+    if left == 0 { _schedule_put(_schedule_base(s), 2, right) } else { _schedule_put(left, 3, right) };
+    if right == 0 { _schedule_put(_schedule_base(s), 3, left) } else { _schedule_put(right, 2, left) }
+}
+
+fn _schedule_unlink(s: u64, p: u64) -> unit needs { native } {
+    _schedule_link(s, _schedule_get(p, 2), _schedule_get(p, 3))
+}
+
+// Insertion after the last equal stop is stable even when slots are
+// reused. Changing only the cause of an existing stop keeps its place.
+fn _schedule_insert(s: u64, p: u64, d: Deadline) -> unit needs { native } {
+    let flag = if d.cancel_at_stop { SCHEDULE_HIGH_BIT } else { 0 };
+    _schedule_put(p, 1, d.stop_ms | flag);
+    _schedule_put(p, 2, _schedule_get(_schedule_base(s), 3));
+    while _schedule_get(p, 2) != 0 && _schedule_stop(_schedule_get(p, 2)) > d.stop_ms {
+        _schedule_put(p, 2, _schedule_get(_schedule_get(p, 2), 2))
+    };
+    let left = _schedule_get(p, 2);
+    let right = if left == 0 { _schedule_head(s) } else { _schedule_get(left, 3) };
+    _schedule_link(s, left, p);
+    _schedule_link(s, p, right)
+}
+
+// A strictly earlier stop gets a new position. A cancellation tie
+// changes the cause in place. Later or repeated requests do nothing.
+fn _schedule_revise(s: u64, p: u64, d: Deadline, next: Deadline) -> u64 needs { native } {
+    if next.stop_ms < d.stop_ms {
+        _schedule_unlink(s, p);
+        _schedule_insert(s, p, next);
+        1
+    } else {
+        if next.cancel_at_stop && !d.cancel_at_stop {
+            _schedule_put(p, 1, d.stop_ms | SCHEDULE_HIGH_BIT);
+            1
+        } else { 0 }
+    }
+}

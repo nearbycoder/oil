@@ -1,0 +1,112 @@
+// Race four replicas of a 12-byte block. Chunks arrive at simulated
+// intervals. Validate the assembled block against a manifest CRC before
+// accepting a winner. No clock, sockets, files or other I/O are needed.
+//
+// Cells 0..56: scheduler. 60..63: byte counts. 64..67: running CRCs.
+// Packed bytes 640..703 (cells 80..87): one 16-byte buffer per replica.
+const MANIFEST_CRC: u64 = 4156179483;
+
+fn checked(r: result) -> u64 needs { native } {
+    match r { ok(n) { n } err(e) { fault("unexpected scheduler error", e) } }
+}
+
+// Consume exactly one chunk. A successful turn returns the byte offset
+// of a verified block, or zero if the race is still open.
+fn receive_chunk(s: u64, job: ScheduleRef) -> u64 needs { native } {
+    let id = checked(schedule_tag(s, job));
+    let source = if id == 1 { "oil:frame-16" } else { "oil:frame-17" };
+    let base = wrap_add(640, wrap_mul(id, 16));
+    let offset = cell(wrap_add(60, id));
+    let dst = wrap_add(base, offset);
+    for i in range(4) {
+        let byte = packed_set(wrap_add(dst, i), byte_or(source, wrap_add(offset, i), 0));
+    };
+    let used = put_cell(wrap_add(60, id), wrap_add(offset, 4));
+    let crc_at = wrap_add(64, id);
+    let crc = put_cell(crc_at, checked(codec_crc32(dst, 4, cell(crc_at))));
+    if used < 12 {
+        let delay = if id == 0 { 3 } else { if id == 3 { 4 } else { id } };
+        let asleep = checked(schedule_sleep_for(s, job, delay));
+        0
+    } else {
+        if crc == MANIFEST_CRC {
+            let done = checked(schedule_finish(s, job, ok(base)));
+            base
+        } else {
+            let bad_block = checked(schedule_finish(s, job, err(74)));
+            0
+        }
+    }
+}
+
+// Jump directly to the next event. A burst takes more than one batch
+// at the same tick. Even timer admissions and timeouts count as work.
+fn read_batch(s: u64, now: u64) -> u64 needs { native } {
+    let work = checked(schedule_begin(s, now, 2));
+    fold i in range(work) with winner = 0 {
+        if winner != 0 { winner } else {
+            match schedule_next(s) {
+                err(e) { fault("poll", e) }
+                ok(event) {
+                    match event {
+                        ScheduleEvent.Run(job) { receive_chunk(s, job) }
+                        ScheduleEvent.Ready(job) { 0 }
+                        ScheduleEvent.Stopped(job) { 0 }
+                        ScheduleEvent.Idle(tick) { 0 }
+                        ScheduleEvent.Exhausted(tick) { fault("early exhaustion", tick) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn check_outcome(s: u64, job: ScheduleRef, expected: u64) -> unit needs { native } {
+    match schedule_join(s, job) {
+        err(e) { let failed = fault("join", e); }
+        ok(outcome) {
+            let valid = match outcome {
+                ScheduleOutcome.Success(base) { expected == 672 && base == expected }
+                ScheduleOutcome.Failure(code) { expected == 74 && code == expected }
+                ScheduleOutcome.Stopped(reason) { (expected == 110 || expected == 125) && reason == expected }
+            };
+            if !valid { let failed = fault("wrong outcome, expected", expected); }
+        }
+    }
+}
+
+fn race() -> result needs { native } {
+    let s = try schedule_new(0, 4);
+    for i in range(8) { let reset = put_cell(60 + i, 0); };
+    let origin = try schedule_after(s, 0, 0, 3);
+    let stale = try schedule_after(s, 1, 1, 12);
+    let mirror = try schedule_after(s, 2, 2, 12);
+    let backup = try schedule_after(s, 3, 5, 12);
+    // Bound the replay even if a handler fails to make progress.
+    let result_at = fold batch in range(24) with at = 0 {
+        if at != 0 { at } else {
+            let now = checked(schedule_deadline(s));
+            let winner = read_batch(s, now);
+            if winner == 0 { 0 } else {
+                if winner != 672 { let failed = fault("incorrect block", winner); };
+                now
+            }
+        }
+    };
+    if result_at != 6 { let failed = fault("wrong winning tick", result_at); };
+    // Cancelling all four preserves the winner and earlier errors.
+    let a = checked(schedule_cancel(s, origin));
+    let b = checked(schedule_cancel(s, stale));
+    let c = checked(schedule_cancel(s, mirror));
+    let d = checked(schedule_cancel(s, backup));
+    check_outcome(s, origin, 110);
+    check_outcome(s, stale, 74);
+    check_outcome(s, mirror, 672);
+    check_outcome(s, backup, 125);
+    schedule_count(s)
+}
+
+fn main() -> unit needs { native } {
+    let unjoined = checked(race());
+    if unjoined != 0 { let failed = fault("unjoined replicas", unjoined); }
+}
