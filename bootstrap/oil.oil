@@ -5080,6 +5080,17 @@ fn comparison_guard() -> unit needs { native } {
             // checked by project_field. Its literal peer cannot replace it.
             let bounds = if field { cell(1718792) } else { add(cell(49), 3) };
             let bits = cell(1718791);
+            // On a full traversal without jumps, a top-level if sees
+            // every index below the limit's lower bound. Match the
+            // enclosing for's own binding in either operand order.
+            if must_use() && f(0) == 7 && f(14) == 0 && is_at(op, "==") {
+                let body = sub(cell(8), 16);
+                let loop = sub(body, 16);
+                if cell(body) == 12 && cell(loop) == 22 && getn(loop, 4) == 0 &&
+                    bounds == add(variable(getn(loop, 3)), 3) && bits < getn(loop, 12) {
+                    save(9, loop)
+                }
+            };
             split_guard(bounds, op, if f(6) == 8 { signed_key(bits) } else { bits }, reversed)
         }
     }
@@ -5146,11 +5157,13 @@ fn loop_transfer() -> unit needs { native, args, stdout } {
 fn conditional(s: u64) -> unit needs { native, args, stdout } {
     if s == 7 || s == 57 {
         must(cell(9) == 2, "expected bool");
+        // Slot 9 holds a while's scope boundary or the for frame whose
+        // normal completion requires this if's true arm.
+        if must_use() && s == 7 { save(9, if f(14) != 0 { cell(7) } else { 0 }) };
         comparison_guard();
         if f(2) == 0 { save(2, condition(false)) };
         if must_use() {
             if s == 57 { set(guard_paths(f(3)), cell(1718802)) } else {
-                save(9, cell(7));
                 save(13, cell(1718802))
             };
             both_paths(cell(1718801))
@@ -5176,6 +5189,12 @@ fn conditional(s: u64) -> unit needs { native, args, stdout } {
                 result_type(4);
                 state(2)
             } else {
+                if must_use() && f(9) != 0 {
+                    // Intersect only obligations. Keep both reachability
+                    // bits for later bindings and function summaries.
+                    let loop = f(9);
+                    put(loop, 14, getn(loop, 14) & (pending() | 1 | cell(1718809)))
+                };
                 if eat("else") {
                     if must_use() { next_arm() };
                     if f(12) != 0 { guard_arm(true, f(7), f(8)) };
@@ -5488,6 +5507,9 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
             state(21);
             expr(1, f(15))
         } else {
+            // Slot 14 keeps outer obligations that can survive every
+            // guaranteed visit. Check fresh body locals before using it.
+            if must_use() { save(14, pending()) };
             loop_start()
         }
     } else {
@@ -5504,6 +5526,10 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
                 } else { local(add(index, 2), true) }
             } else {
                 must(cell(9) == 4, "for requires unit");
+                // Only a full traversal benefits from guaranteed visits.
+                // Slot 13 adds empty ranges, breaks and continues back
+                // separately below. Exiting calls checked their own paths.
+                if must_use() { both_paths(pending() & f(14)) };
                 if f(11) != 0 { resolve(f(11)) }
             };
             local(index, false);
