@@ -1,0 +1,34 @@
+// The result tag, enum tag and three independent option tags share one return.
+record Entry(n: option<u64>, active: option<bool>, title: option<bytes>);
+enum Item { Full(Entry), Unavailable(bool) }
+
+fn relay(input: result<Item, Item>) -> result<Item, Item> {
+    let item = try input;
+    ok(item)
+}
+
+fn describe(item: Item) -> unit needs { stdout } {
+    match item {
+        Item.Full(row) {
+            match row.n { none { write("-") } some(n) { write(n) } };
+            match row.active { none { write("-") } some(flag) { write(if flag { "+" } else { "!" }) } };
+            match row.title { none { print("-") } some(s) { print(s) } }
+        }
+        Item.Unavailable(flag) { print(if flag { "absent" } else { "offline" }) }
+    }
+}
+
+// Top-level option and result tags are outside the argument word budget.
+// Each seven-word result payload includes all three embedded option tags.
+fn combine(a: result<Item, Item>, b: result<Item, Item>, n: u64, flag: option<bool>) -> unit needs { stdout } {
+    match relay(a) { ok(item) { describe(item) } err(item) { describe(item) } };
+    match relay(b) { ok(item) { describe(item) } err(item) { describe(item) } };
+    match flag { none { print("-") } some(show) { if show { print(n) } } }
+}
+
+fn main() -> unit needs { stdout } {
+    let a = Item.Full(Entry(some(0), some(false), some("")));
+    let b = Item.Full(Entry(none, some(true), some("ready")));
+    combine(err(a), ok(b), 42, some(true));
+    combine(ok(Item.Unavailable(false)), err(Item.Full(Entry(none, none, none))), 7, none)
+}

@@ -36,6 +36,7 @@ bootstrap/verify.sh
 for suite in lexing forward imports module-graph ranges try services optim records borrows generics variants parametric loop-control labeled updates generic-records match-guards field-guards const option exclusive must-use wildcards composed cycle-trace; do
     bootstrap/tests/"$suite"/verify.sh
 done
+bootstrap/tests/record-options/verify.sh
 bootstrap/tests/obligations/verify.sh --exact
 bootstrap/tests/layout/verify.sh
 python3 -IB bootstrap/tests/narrow/verify.py

@@ -1,0 +1,39 @@
+record Trace(first: option<u64>, serial: u64, second: option<u64>, last: option<u64>);
+
+fn mark(n: u64) -> u64 needs { stdout } {
+    write(n);
+    n
+}
+
+fn clear(tag: bytes) -> option<u64> needs { stdout } {
+    write(tag);
+    none
+}
+
+fn base(tag: bytes) -> Trace needs { stdout } {
+    write(tag);
+    Trace(some(6), 7, none, some(9))
+}
+
+fn render(item: option<u64>) -> unit needs { stdout } {
+    match item { none { write("-") } some(n) { write(n) } }
+}
+
+fn show(row: Trace) -> unit needs { stdout } {
+    write("="); render(row.first); write(row.serial); render(row.second); render(row.last);
+    print("")
+}
+
+fn main() -> unit needs { stdout } {
+    show(Trace(some(mark(1)), mark(2), clear("C"), some(mark(4))));
+    show(Trace(last: some(mark(1)), second: some(mark(2)), serial: mark(3), first: clear("A")));
+    show(Trace(last: clear("D"), first: Trace(second: some(mark(5)), ..base("B")).second, ..base("E")));
+    // Projection still evaluates discarded fields and the base exactly once.
+    print(Trace(second: clear("F"), last: some(mark(1)), ..base("G")).serial);
+    show(Trace(second: clear("H"), first: some(mark(2)), last: some(mark(3)),
+               serial: mark(4), ..base("I")));
+    match Trace(first: clear("J"), ..base("K")).first {
+        some(n) { print(n) }
+        none { print("-") }
+    }
+}

@@ -64,6 +64,25 @@ def compare_tags(compiler, tmp, host, target):
         assert images[0] == images[1], (host, target, kind)
 
 
+def compare_native_tags(compiler, tmp, host, target):
+    compare_tags(compiler, tmp, host, target)
+    source = tmp / "wrap.oil"
+    for kind, value in [("u64", "18446744073709551615"), ("bool", "false"), ("bytes", '"x"')]:
+        # A one-field record already has the same two words, in the same
+        # order, as its standalone option. Projection needs no shuffle.
+        images = []
+        for i, (ret, value_expr) in enumerate([("Wrap", "w"), (f"option<{kind}>", "w.item")]):
+            source.write_text(
+                f"record Wrap(item:option<{kind}>);"
+                f"fn get(w:Wrap)->{ret}{{{value_expr}}}"
+                f"fn main()->unit{{let a=get(Wrap(some({value})));let b=get(Wrap(none));}}"
+            )
+            dest = tmp / f"wrap-{host}-{target}-{kind}-{i}"
+            build(compiler, source, dest, target)
+            images.append(dest.read_bytes())
+        assert images[0] == images[1], (host, target, kind)
+
+
 def diagnostics(compiler, tmp):
     for name, expected, actual in [
         ("call", "option<bytes>", "option<bool>"),
@@ -113,7 +132,7 @@ if __name__ == "__main__":
             seed = root / "seeds" / f"oil-{native}"
             for target in runners:
                 build([seed], root / "oil.oil", tmp / f"oil-{target}", target)
-        verify(tmp, compilers, HERE, slots, compare_tags)
+        verify(tmp, compilers, HERE, slots, compare_native_tags)
         for host, runner in runners.items():
             diagnostics([*runner, compilers / f"oil-{host}"], tmp)
             print(f"{host} verified option diagnostics and matching result layouts")

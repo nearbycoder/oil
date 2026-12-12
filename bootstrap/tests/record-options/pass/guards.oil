@@ -1,0 +1,40 @@
+// Seven payload words plus the enclosing enum or result tag.
+record Reading(level: option<u64>, count: u8[1..=8], valid: option<bool>, label: option<bytes>);
+enum Event { Data(Reading), Stop(bool) }
+
+fn report(event: Event) -> unit needs { stdout } {
+    match event {
+        Event.Data(row) if match row.valid {
+            some(flag) { flag && match row.level { some(n) { n > 0 } none { false } } }
+            none { false }
+        } {
+            match row.label { some(name) { print(name) } none { print("unnamed") } };
+            match row.level { some(n) { print(n) } none { print("-") } }
+        }
+        Event.Data(row) if row.count > 1 { print(8 / (row.count - 1)) }
+        Event.Data(row) { print("empty") }
+        _ { print("stop") }
+    }
+}
+
+fn rename(input: result<Reading, Reading>) -> result<Reading, Reading> {
+    let row = try input;
+    ok(Reading(label: some("updated"), ..row))
+}
+
+fn show(input: result<Reading, Reading>) -> unit needs { stdout } {
+    match rename(input) {
+        ok(row) { report(Event.Data(row)) }
+        err(old) { report(Event.Data(old)) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let full = Reading(some(18446744073709551615), 5, some(true), some("original"));
+    show(ok(full));
+    show(err(full));
+    report(Event.Data(Reading(level: none, ..full)));
+    report(Event.Data(Reading(valid: some(false), count: 3, ..full)));
+    report(Event.Data(Reading(none, 1, none, none)));
+    report(Event.Stop(true))
+}

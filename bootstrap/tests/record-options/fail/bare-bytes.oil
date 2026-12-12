@@ -1,0 +1,2 @@
+record Entry(text: bytes);
+fn main() -> unit {}

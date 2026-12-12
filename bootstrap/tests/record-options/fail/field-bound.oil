@@ -1,0 +1,5 @@
+record Row(limit: u8, value: option<u64>, minimum: u8);
+fn narrow(row: Row) -> u8 {
+    match row.value { some(n) { n } none { row.limit } }
+}
+fn main() -> unit {}

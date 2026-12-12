@@ -150,6 +150,14 @@ LINUX = {
                                    "type argument mismatch"),
     "Generic record": Probe(PAIR + "fn main()->unit{let p:Pair<bool>=Pair(true,false);}"),
     "Generic record update": Probe(PAIR + "fn main()->unit{let p=Pair(1,2);let q=Pair(b:4,..p);}"),
+    "Optional record field": Probe("record A(n:option<u64>);fn main()->unit{let a=A(some(4));"
+                                   "let b=A(n:none,..a);let n=match b.n{some(x){x}none{0}};}"),
+    "Optional field in generic record": Probe("record Box<T>(val:T,n:option<bool>);"
+                                              "fn main()->unit{let b=Box(true,none);}"),
+    "Wrong optional field type": Probe("record A(n:option<bool>);fn main()->unit{let a=A(some(1));}",
+                                       "record field type mismatch"),
+    "Ninth record word": Probe("record A(a:option<bool>,b:option<u64>,c:option<bytes>,d:option<bool>,e:u8);"
+                               "fn main()->unit{}", "too many record words"),
     "Conflicting generic fields": Probe(PAIR + "fn main()->unit{let p=Pair(1,false);}",
                                         "type argument mismatch"),
     "Changed type in full update": Probe(PAIR + "fn main()->unit{let p=Pair(1,2);"

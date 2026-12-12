@@ -1,0 +1,38 @@
+// The record uses six words. The enum and the outer result each add a tag.
+record Parcel(note: option<bytes>, delta: i64, count: u8, paid: option<bool>);
+enum Shipment { Pending(u64), Ready(Parcel) }
+
+fn relay(value: result<Shipment, Shipment>) -> result<Shipment, Shipment> {
+    let item = try value;
+    ok(item)
+}
+
+fn show(item: Shipment) -> unit needs { stdout } {
+    match item {
+        Shipment.Ready(p) {
+            print(match p.note { some(note) { note } none { "-" } });
+            print(p.delta);
+            if p.count > 0 { print(100 / p.count) };
+            print(match p.paid {
+                some(flag) { if flag { "paid" } else { "unpaid" } }
+                none { "unknown" }
+            })
+        }
+        Shipment.Pending(n) { print(n) }
+    }
+}
+
+fn display(value: result<Shipment, Shipment>) -> unit needs { stdout } {
+    match relay(value) {
+        ok(item) { show(item) }
+        err(item) { show(item) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let p = Parcel(none, -7, 5, some(false));
+    display(ok(Shipment.Ready(p)));
+    let updated = Parcel(paid: none, delta: 3, note: some("late"), ..p);
+    display(err(Shipment.Ready(updated)));
+    display(ok(Shipment.Pending(99)))
+}

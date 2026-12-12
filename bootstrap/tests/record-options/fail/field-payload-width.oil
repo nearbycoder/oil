@@ -1,0 +1,4 @@
+record Row(a: option<u64>, b: option<bool>, c: option<bytes>, d: u64);
+enum Entry { RowData(Row), Empty(u64) }
+fn consume(item: result<Entry, u64>) -> unit {}
+fn main() -> unit {}

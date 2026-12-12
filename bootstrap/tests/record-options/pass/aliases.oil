@@ -1,0 +1,26 @@
+record View<T>(caption: option<bytes>, data: T, enabled: option<bool>, index: option<u64>);
+
+fn rename<T>(row: View<T>) -> View<T> {
+    View(index: some(0), caption: none, ..row)
+}
+
+fn main() -> unit needs { native, stdout } {
+    let source = packed_slice(64, 1);
+    let other = packed_slice(128, 1);
+    let before = View(some("old"), source, none, some(42));
+    let after = rename(before);
+    let alias = after.data;
+    if slice_valid(alias) {
+        borrow view = source;
+        print(slice_len(view));
+        let _discard_other = slice_put(other, 0, 11);
+    };
+    let _discard_saved = slice_put(alias, 0, 33);
+    match slice_get(source, 0) { ok(n) { print(n) } err(e) { print("error") } };
+    match before.caption { some(s) { print(s) } none { print("-") } };
+    match after.caption { some(s) { print(s) } none { print("-") } };
+    match before.index { some(n) { print(n) } none { print("-") } };
+    match after.index { some(n) { print(n) } none { print("-") } };
+    let text = rename(View(none, "shared", some(false), none));
+    print(text.data)
+}

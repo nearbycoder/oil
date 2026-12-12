@@ -86,13 +86,14 @@ cannot share a name with any global constant, record or enum.
 Label each field once in any order. Positional calls risk silent swaps
 after reordering. Never mix forms. Updates evaluate labeled overrides
 in order, then the same-type base once, preserving its type arguments.
-Records hold up to eight integer, bool or generic fields. Constructors
+Records hold eight words at most. Integer, bool and generic fields use
+one word each. Concrete option fields use two, even for none. Constructors
 infer type arguments. Spell them out in annotations. No nested records.
 
 Qualify enum constructors and patterns. Guards for the selected variant
 run in order until one succeeds. Give each variant an unguarded fallback
 or end an enum match with _ { ... } for all remaining paths. Payloads can be u64, bool, bytes, slice or an earlier
-nongeneric record of up to seven fields. Result arms cannot have guards.
+nongeneric record of up to seven words. Result arms cannot have guards.
 
 Blocks yield their last expression. End let and nonfinal statements with
 semicolons. Arm types must agree. Omit else only for unit.
@@ -127,6 +128,9 @@ Each intermediate must fit u64. Calls and forward references fail.
 Use option<u64>, option<bool> or option<bytes> for absence. Annotate
 let x: option<u64> = none; or infer from some(0). Match both arms
 exactly once, e.g. match x { some(n) { n } none { 7 } }.
+Use record Item(label: option<bytes>); and Item(label: none, ..item)
+to clear a field. Generic records can mix T with option<bool>, but
+option<T> is unsupported.
 For callbacks use fn apply(f: fn(u64) -> u64, x: u64) -> u64 { f(x) }.
 Pass a named pure function or forward an identical callback parameter.
 

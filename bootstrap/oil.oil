@@ -4,7 +4,7 @@
 // row count 122..123, callback state 124..127, packed text 128..529999 (byte ranges
 // 1024..9999 builtins, 10000..4204303 input, 4210000..4239997 driver),
 // nominal descriptors 530000..538703, parameters 539001..547192,
-// enum widths 548000..548255, record type parameter counts 548256..548511,
+// nominal widths 548000..548255, record type parameter counts 548256..548511,
 // local field bounds 548512..549535, tokens 550001..1598576,
 // functions 1600000..1714687,
 // failed name buckets 1714688..1718783, borrow state 1718784..1718787,
@@ -1358,16 +1358,18 @@ fn is_record(t: u64) -> bool {
     d >= 530000 && d < 538704 && t < 137438953472
 }
 
+// The low nibble stores an enum width including its tag. A record
+// instead stores its physical word count in the next nibble.
 fn is_enum(t: u64) -> bool needs { native } {
-    is_record(t) && getn(548000, sub(record_base(t), 530000) / 34) != 0
+    is_record(t) && (getn(548000, sub(record_base(t), 530000) / 34) & 15) != 0
 }
 
 fn record_arity(t: u64) -> u64 needs { native } {
     if is_record(t) { getn(548256, sub(record_base(t), 530000) / 34) } else { 0 }
 }
 
-// Each descriptor has a name, count and up to eight rows of name, scalar
-// type and field bounds. Records lower to one register per field.
+// Each descriptor has a name, logical count and up to eight rows of
+// field name, type and bounds. An option field occupies two registers.
 fn record_slot(i: u64) -> u64 {
     add(530000, mul(i, 34))
 }
@@ -1510,7 +1512,7 @@ fn value_width(t: u64) -> u64 needs { native } {
     if is_record(t) {
         let d = record_base(t);
         let width = getn(548000, sub(d, 530000) / 34);
-        if width == 0 { getn(d, 1) } else { width }
+        if width < 16 { width } else { width / 16 }
     } else { 1 }
 }
 
@@ -2002,8 +2004,18 @@ fn record_declaration() -> unit needs { native, args, stdout } {
         require(n < 8, "too many record fields", position);
         require(field_index(d, key) == 8, "duplicate field", position);
         need(":");
-        let t = typename();
-        require(integer_type(t) || t == 2 || type_variable(t), "expected integer or bool field", position);
+        let raw = typename();
+        let t = if raw == 16 {
+            need("<");
+            let payload = payload_annotation(true);
+            need(">");
+            add(16, payload)
+        } else { raw };
+        require(integer_type(t) || t == 2 || type_variable(t) || is_option(t),
+            "expected integer, bool, option or type parameter field", position);
+        let words = add(value_width(d), type_width(t));
+        require(words <= 8, "too many record words", position);
+        put(548000, sub(cell(97), 1), mul(words, 16));
         let p = field_slot(d, n);
         set(p, key);
         put(p, 1, t);
@@ -2025,7 +2037,21 @@ fn record_declaration() -> unit needs { native, args, stdout } {
     set(106, 0)
 }
 
-// Last field in rax/x0, earlier fields in reverse order in volatile
+// Register zero holds the last word. Each following field contributes
+// one word, plus a tag for an option. Its payload precedes its tag in
+// register order, exactly as for a standalone option.
+fn field_register(d: u64, i: u64) -> u64 needs { native } {
+    let count = getn(d, 1);
+    let last = sub(count, 1);
+    let after = sub(last, i);
+    if value_width(d) == count { after } else {
+        fold j in range(after) with index = after {
+            if is_option(getn(field_slot(d, sub(last, j)), 1)) { add(index, 1) } else { index }
+        }
+    }
+}
+
+// Last word in rax/x0, earlier words in reverse order in volatile
 // registers rcx, rdx, rsi, rdi, r8..r10 or x1..x7. Each argument is
 // saved on the expression stack before evaluation of the next argument.
 fn record_reg(r: u64) -> u64 {
@@ -3122,8 +3148,11 @@ fn project_field() -> unit needs { native, args, stdout } {
     let i = field_index(d, key);
     require(i < getn(d, 1), "unknown field", at);
     let p = field_slot(d, i);
-    read_field(sub(sub(getn(d, 1), i), 1));
     let field = getn(p, 1);
+    let src = field_register(d, i);
+    // Payload first, in case it lives in the destination tag register.
+    read_field(src);
+    if src != 0 && is_option(field) { move_field(add(src, 1), 1) };
     let roots = cell(1718785);
     result_type(if type_variable(field) { record_argument(t, field) } else { field });
     if roots != 0 && slice_payload(cell(9)) { set(1718785, roots) };
@@ -4226,16 +4255,18 @@ fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
     }
 }
 
-// Record arguments are evaluated in source order, with the last value
-// still in register 0. Pop earlier values straight into their ABI registers.
-// The low three bits of order name the last field supplied by the caller.
-fn labeled_fields(n: u64, order: u64) -> unit needs { native, args, stdout } {
-    let last = sub(n, 1);
-    let dest = sub(last, order & 7);
-    if dest != 0 { move_field(0, dest) };
-    let rest = fold i in range(last) with remaining = order / 8 {
-        stack_field(sub(last, remaining & 7), false);
-        remaining / 8
+// Pop overrides in reverse evaluation order. In a complete constructor
+// the last payload is still in register zero. An update has saved every
+// override before evaluating its base. Each option tag is on the stack.
+fn labeled_fields(d: u64, update: bool) -> unit needs { native, args, stdout } {
+    let rest = fold i in range(f(4)) with order = f(10) {
+        let label = order & 7;
+        let dest = field_register(d, label);
+        if i == 0 && !update {
+            if dest != 0 { move_field(0, dest) }
+        } else { stack_field(dest, false) };
+        if is_option(getn(field_slot(d, label), 1)) { stack_field(add(dest, 1), false) };
+        order / 8
     };
 }
 
@@ -4266,10 +4297,10 @@ fn invoke() -> unit needs { native, args, stdout } {
         let d = f(13);
         if f(9) == 0 {
             require(f(4) == getn(d, 1), "wrong record field count", sub(pos(f(2)), 10000));
-            pop_fields(f(4))
+            pop_fields(value_width(d))
         } else {
             require(f(4) == getn(d, 1), "missing record field", sub(pos(f(2)), 10000));
-            labeled_fields(f(4), f(10))
+            labeled_fields(d, false)
         };
         result_type(record_instance(d, f(15)));
         if cell(1718784) != 0 { set(1718785, getn(call_loans(), 2)) };
@@ -4366,8 +4397,8 @@ fn argument_expr(record_type: u64) -> unit needs { native, args, stdout } {
             save(11, cursor())
         } else { record_label(record_type) };
         let n = if f(9) == 0 { f(4) } else { f(10) & 7 };
-        let signed = f(11) == 0 && n < getn(record_type, 1) && getn(field_slot(record_type, n), 1) == 8;
-        expr(1, if signed { 8 } else { 0 })
+        let field = if f(11) == 0 && n < getn(record_type, 1) { getn(field_slot(record_type, n), 1) } else { 0 };
+        expr(1, if field == 8 || is_option(field) { field } else { 0 })
     } else {
         let d = f(14);
         let arity = getn(d, 5) & 255;
@@ -4448,7 +4479,8 @@ fn constructor_argument(d: u64) -> unit needs { native, args, stdout } {
     let field = getn(p, 1);
     if type_variable(field) { infer_argument(field, cell(9)) } else {
         require(cell(9) == field, "record field type mismatch", at);
-        require(!integer_type(field) || fits_bounds(getn(p, 2), getn(p, 3)), "field outside declared range", at)
+        require(!integer_type(field) || fits_bounds(getn(p, 2), getn(p, 3)), "field outside declared range", at);
+        if is_option(field) { stack_field(1, true) }
     }
 }
 
@@ -4469,11 +4501,7 @@ fn record_update() -> unit needs { native, args, stdout } {
     };
     let trailing = eat(",");
     must(eat(")"), "record update base must be last");
-    let last = sub(getn(d, 1), 1);
-    let unused = fold i in range(f(4)) with order = f(10) {
-        stack_field(sub(last, order & 7), false);
-        order / 8
-    };
+    labeled_fields(d, true);
     let roots = cell(1718785);
     result_type(base);
     if cell(1718784) != 0 { set(1718785, roots | getn(call_loans(), 2)) };

@@ -1,0 +1,6 @@
+bare-bytes.oil	expected integer, bool, option or type parameter field
+field-alias.oil	invalid option payload type
+field-bound.oil	return outside declared range
+field-guard.oil	possible division by zero
+field-payload-width.oil	invalid result payload type
+field-tag-budget.oil	too many argument slots

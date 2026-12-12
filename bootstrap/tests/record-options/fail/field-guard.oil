@@ -1,0 +1,7 @@
+record Row(divisor: u8, value: option<u64>, minimum: u8);
+fn divide(row: Row) -> u64 {
+    if row.divisor > 0 {
+        match row.value { some(n) { 100 / n } none { 0 } }
+    } else { 0 }
+}
+fn main() -> unit {}

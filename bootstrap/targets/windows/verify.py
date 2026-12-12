@@ -845,7 +845,6 @@ def option_rejections(source):
     for text, reason in [
         ("fn some(x:u64)->u64{x}", "duplicate function"),
         ("fn none()->u64{0}", "duplicate function"),
-        ("record R(x:option<u64>);", "expected integer or bool field"),
         ("enum E{V(option<bool>)}", "invalid variant payload type"),
         ("fn f()->option<u64>{some(none)}", "cannot infer option payload"),
         ("fn f()->unit{let x=if false{some(1)}else{none};}", "cannot infer option payload"),
@@ -2600,6 +2599,11 @@ def run(folder, host, sources):
             offset = int(rejected.split(b" at byte ")[-1])
             assert path.read_bytes()[offset:].startswith(b"try "), rejected
         rejected_pairs += 1
+    # The shared Linux compiler accepts an option field. The PE emitter
+    # currently accepts standalone options only.
+    source.write_text("record R(x:option<u64>);fn main()->unit{let r=R(none);}")
+    check_source([seed], 0, [source])
+    assert b"expected integer or bool field" in reject_sources([source])
     rejected_options = matched_options = 0
     for path, message in option_rejections(source):
         linux = check_source([seed], 2, [path])

@@ -153,7 +153,10 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   bounds. Bare `result` means `result<u64, u64>`.
 * [Options](tests/option/) carry a `u64`, `bool` or `bytes` value. Use
   `some(value)` or bare `none` and match both cases once. Give `none`
-  an expected type, as in `let index: option<u64> = none;`.
+  an expected type, as in `let index: option<u64> = none;`. A
+  [record field](tests/record-options/) supplies that type in a constructor
+  or an update. A generic record can mix `T` with `option<u64>` but
+  cannot declare `option<T>`.
 * [Generic functions](tests/generics/) and [generic records](tests/generic-records/)
   take up to four type parameters. Calls infer these from inputs, including
   record fields and the payloads of [`result<T, E>`](tests/parametric/).
@@ -194,9 +197,10 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   **16 MiB** executable including ELF headers, runtime and literals. Generated
   model code shares the token, function and image budgets. Each limit is
   checked independently before creating the destination.
-* Functions accept up to 16 parameter words and 64 live slots. Record
-  fields each take a word. An enum reserves its widest payload plus a tag.
-  An option or numeric result takes one parameter word plus a separate
+* Functions accept up to 16 parameter words and 64 live slots. Count two
+  words per option field and one per other field, up to eight per record.
+  An enum reserves its widest payload plus a tag.
+  A standalone option or numeric result takes one parameter word plus a separate
   tag and occupies two live slots. Typed results reserve the larger
   payload width plus one tag slot. For example, 32 simultaneous numeric
   results fill a function's local storage. A 33rd result
@@ -259,8 +263,8 @@ Only enum arms accept guards.
 
 [Records](examples/records/) and [enums](../examples/variants.oil)
 can cross internal calls, return from a branch or accumulate in a fold.
-The Linux seeds support 256 nominal types combined, eight fields or
-variants per type and a shared limit of 8,192 function parameters that
+The Linux seeds support 256 nominal types combined, eight words per record,
+eight variants per enum and a shared limit of 8,192 function parameters that
 require a nominal type, specialized result, option or type variable.
 Names of types and variants start with an uppercase letter. Exported
 signatures cannot expose nominal types. A variant cannot directly contain

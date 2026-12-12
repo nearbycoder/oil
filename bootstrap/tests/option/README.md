@@ -16,8 +16,8 @@ fn find(input: bytes, target: u64) -> option<u64> {
 ```
 
 `some(expr)` infers the payload type from its operand. Bare `none` needs
-an expected option type from a function return, a parameter or an annotated
-local such as `let label: option<bytes> = none;`. That context flows through
+an expected option type from a function return, a parameter, a record field
+or an annotated local such as `let label: option<bytes> = none;`. It flows through
 parentheses, `if` branches, match arms and fold initializers. A fold body
 uses its accumulator's type. For a local initialized by a conditional with
 a `none` arm, annotate the local. The compiler checks each arm independently.
@@ -28,12 +28,33 @@ both arms must yield the same type. Bare references to existing locals
 named `some` or `none` retain their ordinary meaning. Both function names
 are reserved.
 
+## Record fields
+
+A field can have any of the three concrete option types. Both positional
+and labeled constructors provide the expected type for `none`. An update
+can clear a field with `none` or leave it unchanged by omitting the label.
+
+```oil
+record Item(id: u64, label: option<bytes>);
+fn rename(item: Item) -> Item { Item(label: some("new"), ..item) }
+fn clear(item: Item) -> Item { Item(label: none, ..item) }
+fn name(item: Item) -> bytes {
+    match item.label { some(text) { text } none { "-" } }
+}
+```
+
+Each option field counts as two words toward the eight-word record limit,
+the 16-word parameter budget and the 64 live slots. A record payload of an
+enum or result can use at most seven words. A record inside an enum inside
+a result can use six, as in [parcel.oil](pass/parcel.oil). A generic record
+can include a concrete option field alongside its type parameters.
+
 ## Representation and limits
 
 The payload retains all 64 bits in rax or x0. The tag in rcx or x1 is
 zero for `some` and one for `none`. The absent payload word is initialized
-to zero. Each option occupies two live slots and uses one of the 16
-parameter words plus a tag. Option parameters share the 8,192-entry
+to zero. A standalone option parameter uses one of the 16 parameter
+words plus a tag. Option parameters share the 8,192-entry
 indexed parameter table with typed results, nominal types and type variables.
 
 Options and results have distinct types. Use an explicit match to
@@ -41,7 +62,7 @@ Options and results have distinct types. Use an explicit match to
 effect handlers still require results. Generic payload variables, slices,
 records, enums, nested options or results, narrow or ranged payload
 annotations, and `unit` are unsupported. Options cannot be exported,
-stored in records or enum variants, or passed as generic type arguments.
+used directly as enum payloads or passed as generic type arguments.
 
 ## Verification
 
@@ -55,3 +76,4 @@ The runner checks stdout, [rejections](fail/expected.tsv) in check and
 build modes, detailed call errors and independent body diagnostics.
 Generated tests fill all 64 slots and compare the binaries for option
 construction and forwarding with equivalent full-width result operations.
+A single option field also has the same two-word layout as its record.
