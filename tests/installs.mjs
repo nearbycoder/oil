@@ -53,6 +53,9 @@ for (const [id, file] of Object.entries({
   assert.deepEqual(artifact.buildArgs, ["build", "hello.oil", "-o", id === "windows" ? "hello.exe" : "./hello"]);
   assert.ok(site.includes(`download href="${url}"`));
   assert.match(script, /print\(42\)/);
+  const panel = site.split(`id="setup-${id}"`)[1].split('<div id="setup-')[0];
+  const checkFile = (id === "windows" ? ".\\oil-demo\\oil.exe" : "./oil-demo/oil") + " check --json main.oil";
+  assert.ok(panel.includes(`<code>${checkFile}</code>`));
   if (id === "windows") {
     const verify = script.indexOf("Get-FileHash $oil -Algorithm SHA256");
     assert.ok(verify >= 0 && verify < script.indexOf("& $oil check"));
@@ -74,7 +77,18 @@ for (const [id, file] of Object.entries({
     assert.equal(good.status, 0, good.stderr);
     assert.equal(JSON.parse(good.stdout.split("\n")[1]).ok, true);
     assert.match(good.stdout, /\n42\n$/);
+    // Follow the published guide with only the verified download on disk.
+    const guide = read("AGENTS.md").split("```sh\n")[1].split("```")[0];
+    const next = run(guide);
+    assert.equal(next.status, 0, next.stderr);
+    const [check, ...output] = next.stdout.trimEnd().split("\n");
+    assert.equal(JSON.parse(check).ok, true);
+    assert.deepEqual(output, ["42"]);
     const compiler = join(work, "oil-demo", "oil");
+    writeFileSync(join(work, "main.oil"), manifest.example + "\n");
+    const fileCheck = run(checkFile);
+    assert.equal(fileCheck.status, 0, fileCheck.stderr);
+    assert.equal(JSON.parse(fileCheck.stdout).ok, true);
     writeFileSync(join(work, "hello.oil"), manifest.example + "\n");
     const invoke = args => spawnSync(compiler, args, {cwd: work, encoding: "utf8"});
     const checked = invoke(artifact.checkArgs);

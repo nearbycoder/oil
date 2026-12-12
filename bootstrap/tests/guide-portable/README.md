@@ -19,6 +19,10 @@ The guide program prints `42`. The first Oil block in the
 to zero should print `0`. Each successful JSON check must predict the built
 image size. Removing the guard must give exit 2 and a division-by-zero
 diagnostic at the slash. The test stops before building that input.
+It also checks the guide's [lookup example](../result-options/lookup.oil)
+with the same arguments. On execution its seven output lines must match
+the [expected trace](../result-options/lookup.out), including a missing
+value, an empty string and an error with the largest unsigned index.
 
 * Linux x64 and ARM64 run the host seed and its outputs. Set
   `QEMU_AARCH64` or `QEMU_X86_64` to the other CPU's emulator if it is

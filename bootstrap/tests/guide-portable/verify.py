@@ -67,8 +67,11 @@ def examples():
     guard = r"if\s+requests\s*==\s*0\s*\{[^{}]*\}\s*else\s*\{([^{}]*)\}"
     unguarded, count = re.subn(guard, r"\1", average)
     assert count == 1, "Expected one zero-request guard"
+    lookup = BOOT / "tests/result-options/lookup.oil"
+    assert f"]({lookup.relative_to(BOOT.parent).as_posix()})" in guide
     return args, [("hello", hello + "\n", b"42\n"), ("average", average, b"128\n"),
-                  ("zero", zero, b"0\n"), ("unguarded", unguarded, None)]
+                  ("zero", zero, b"0\n"), ("unguarded", unguarded, None),
+                  ("lookup", lookup.read_text(encoding="utf-8"), lookup.with_suffix(".out").read_bytes())]
 
 
 def native(*command):
@@ -110,12 +113,12 @@ def exercise(tmp, label, compiler, flags, programs, run=native, *, validate=None
         assert output == b"", (image, output)
         assert report["imageBytes"] == image.stat().st_size > 0, report
         if validate:
-            validate(image.read_bytes(), report["count"])
+            validate(image.read_bytes(), report["count"], name)
         else:
             actual = invoke(image)
             assert actual == expected, (image, expected, actual)
     action = "validated images only" if validate else "executed"
-    print(f"{label}: hello, average and zero {action}, unguarded division rejected")
+    print(f"{label}: hello, average, zero and lookup {action}, unguarded division rejected")
 
 
 def verify(tmp):
@@ -144,8 +147,10 @@ def verify(tmp):
     sources = [WINDOWS / f"{s}.oil" for s in "source expressions statements pe x64 main".split()]
     subprocess.run([seed, "build", *sources, "-o", pe], check=True, timeout=30)
     check_pe = runpy.run_path(str(WINDOWS / "verify.py"))["check_pe"]
+    # Lookup passes tagged values, so PE uses its extended frame and unwind record.
     exercise(tmp, "windows-x64", pe, flags["windows-x64"], programs,
-             validate=lambda data, count: check_pe(data, False, helpers=count - 1))
+             validate=lambda data, count, name: check_pe(
+                 data, False, helpers=count - 1, extended=name == "lookup"))
 
     sys.path.insert(0, str(MAC))
     from verify_shared import execute, verify_image
@@ -162,7 +167,7 @@ def verify(tmp):
         subprocess.run([MAC / "rebuild.sh", cross], env=dict(os.environ, OIL_SEED=str(seed)),
                        check=True, timeout=60)
         exercise(tmp, "macos-arm64-cross", cross / "oil-cross", flags["macos-arm64"], programs,
-                 validate=lambda data, count: verify_image(data))
+                 validate=lambda data, count, name: verify_image(data))
 
 
 if __name__ == "__main__":

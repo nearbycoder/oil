@@ -58,7 +58,7 @@ export function installation(dir, revision) {
   const tabs = [], panels = [], artifacts = [];
   for (const [id, label, file, target, docs] of platforms) {
     const win = id === "windows";
-    let commands, links;
+    let commands, links, next = "";
     if (file) {
       const binary = readFileSync(join(dir, file));
       const hash = createHash("sha256").update(binary).digest("hex");
@@ -74,6 +74,9 @@ export function installation(dir, revision) {
       });
       links = `<a class="link" download href="${url}">Download compiler</a>
         <a class="link" href="./SHA256SUMS">SHA-256</a>`;
+      const compiler = win ? ".\\oil-demo\\oil.exe" : "./oil-demo/oil";
+      next = `<p class="fine">To check your own file, save <code>main.oil</code> beside
+        <code>oil-demo</code> and run <code>${compiler} check --json main.oil</code>.</p>`;
     } else {
       commands = [
         "git clone https://github.com/nearbycoder/oil.git &&",
@@ -98,7 +101,7 @@ export function installation(dir, revision) {
       </div>
       <div class="install-links">${links}
         <a class="link" href="${source}${docs}">${file ? "Build from source" : "Reference source"}</a>
-      </div>
+      </div>${next}
     </div>`);
   }
   const manifest = { schema: "oil.install.v1", revision, example: hello, artifacts };

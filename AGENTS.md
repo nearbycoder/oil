@@ -20,8 +20,8 @@ Stop on a failed check. Save the report with the compiler revision.
 
 | Target | Compiler in a checkout or download | Feedback |
 | --- | --- | --- |
-| Linux x64 or ARM64 | `bootstrap/seeds/oil-linux-x64` or `bootstrap/seeds/oil-linux-arm64` | [Native syntax, effects and diagnostics](llms.txt), [builtin signatures](bootstrap/agent/builtins.json) |
-| macOS on Apple silicon | `bootstrap/seeds/oil-macos-arm64` | Structured checks and native ARM64 Mach-O. Check the [Darwin runtime subset](bootstrap/targets/macos/README.md) before using an OS operation. |
+| Linux [x64](https://nearbycoder.github.io/oil/?platform=x64#start) or [ARM64](https://nearbycoder.github.io/oil/?platform=arm64#start) | `./oil-demo/oil` or the matching `bootstrap/seeds/oil-linux-*` | [Native syntax, effects and diagnostics](llms.txt), [builtin signatures](bootstrap/agent/builtins.json) |
+| [macOS on Apple silicon](https://nearbycoder.github.io/oil/?platform=macos#start) | `./oil-demo/oil` or `bootstrap/seeds/oil-macos-arm64` | Structured checks and native ARM64 Mach-O. Check the [Darwin runtime subset](bootstrap/targets/macos/README.md) before using an OS operation. |
 | Windows x64 | [PowerShell install](https://nearbycoder.github.io/oil/?platform=windows#start) gives `oil-demo\oil.exe` | The [PE console subset](bootstrap/targets/windows/README.md) accepts `check --json`. Read the first diagnostic and exit status. Omit `--all`, `--detail` and Linux safety flags. |
 | Browser | [Oil Wasm generator](bootstrap/targets/wasm/README.md) | Standalone and `--runtime` have different memory, input and host contracts. Validate the generated module with its intended imports. |
 | Rust CLI or playground | `target/release/oil` or the web editor | [Reference guide](llms-reference.txt). Use this profile for `describe`, `run`, `eval` and the reference formatter. |
@@ -38,19 +38,25 @@ Run the target compiler to verify the combination you plan to use.
 
 ## Check and run a first program
 
-On Linux or Apple silicon the following uses a fresh directory. Expect
-a successful JSON report and then `42`.
+On Linux or Apple silicon, run this from the folder where you pasted
+the install commands, alongside `oil-demo`. It also works at the root
+of an Oil checkout, where it uses the matching seed. Expect a successful
+JSON report and then `42`.
 
 ```sh
 (
   set -eu
-  case "$(uname -s)-$(uname -m)" in
-    Linux-x86_64) oil=bootstrap/seeds/oil-linux-x64 ;;
-    Linux-aarch64) oil=bootstrap/seeds/oil-linux-arm64 ;;
-    Darwin-arm64) oil=bootstrap/seeds/oil-macos-arm64 ;;
-    *) exit 1 ;;
-  esac
+  oil=./oil-demo/oil
+  if [ -d bootstrap/seeds ]; then
+    case "$(uname -s)-$(uname -m)" in
+      Linux-x86_64) oil=bootstrap/seeds/oil-linux-x64 ;;
+      Linux-aarch64) oil=bootstrap/seeds/oil-linux-arm64 ;;
+      Darwin-arm64) oil=bootstrap/seeds/oil-macos-arm64 ;;
+      *) exit 1 ;;
+    esac
+  fi
   out=$(mktemp -d)
+  trap 'rm -rf "$out"' EXIT
   echo 'fn main() -> unit needs { stdout } { print(42) }' > "$out/main.oil"
   "$oil" check --json --all --must-use --strict-borrows "$out/main.oil"
   "$oil" build --must-use --strict-borrows "$out/main.oil" -o "$out/app"
@@ -69,8 +75,12 @@ already created `hello.oil`. Use a fresh executable name.
   .\oil-demo\oil.exe build .\oil-demo\hello.oil -o $app
   if ($LASTEXITCODE) { throw 'Build failed' }
   & $app
+  if ($LASTEXITCODE) { throw 'Program failed' }
 }
 ```
+
+The download includes the compiler. For the libraries, examples and
+project tools below, use an Oil source checkout at the same revision.
 
 ## Edit a project without losing coverage
 
@@ -109,7 +119,7 @@ work=$(mktemp -d)
 For repeated builds of the same snapshot, pass `--cache-dir "$work/cache"`
 to [oproject](bootstrap/tools/oproject/README.md) and inspect `cache.hit`
 in its JSON. Tests still execute on a hit. For a first build after an edit,
-the [measured projects](bench/agent/project-edits-next/README.md) built
+the [measured projects](bench/agent/project-edits-tail/README.md) built
 faster without a cache.
 
 ## Pick a tool for the next edit
