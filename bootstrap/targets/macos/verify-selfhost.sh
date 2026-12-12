@@ -21,6 +21,7 @@ cmp "$tmp/first/prepare" "$tmp/second/prepare"
 cmp "$tmp/first/src/before.oil" "$tmp/second/src/before.oil"
 cmp "$tmp/first/src/after.oil" "$tmp/second/src/after.oil"
 echo 'Verified two byte-identical native compiler rebuilds and source preparation'
+python3 -B verify_private.py "$previous" "$tmp"
 python3 -B verify_maps.py
 # An oversized body must fail before relocation or creation of an image.
 python3 -IB - "$previous" "$tmp" <<'CHECK'

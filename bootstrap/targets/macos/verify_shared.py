@@ -9,6 +9,7 @@ import shutil
 
 from native_suite import Bundle, test_environment
 from verify import expect, verify_image, verify_sha, verify_tampering
+import verify_private
 
 
 # Insert a full 16 KiB page for syscall adapters, preserving every relative
@@ -260,6 +261,11 @@ def verify(tmp, arch, runner):
     bundle = Bundle(tmp / "suite" if (tmp / "suite").exists() and not runner else None)
     verify_pixels(bundle, tmp, arch, runner, command, seed)
     verify_imports(bundle, tmp, arch, runner, command)
+    private = verify_private.verify(command, tmp / f"private-{arch}")
+    bundle.add(private, 0, stdout=verify_private.OUTPUT, name="private-functions")
+    if arch == "arm64":
+        actual = execute(tmp, runner, private.read_bytes())
+        expect((actual.returncode, actual.stdout, actual.stderr), (0, verify_private.OUTPUT, b""))
     # Reuse the independent byte oracle, including the randomized child
     # views and sentinels that detect writes outside a slice.
     slices, observations = runpy.run_path("../../tests/slices.py")["program"]()
@@ -681,7 +687,7 @@ def verify(tmp, arch, runner):
             if symbol not in listing:
                 raise AssertionError(f"missing {symbol} in llvm-objdump")
     bundle.save()
-    print(f"Verified signatures, {len(cases) + 5} compiled Darwin programs and checker errors from linux-{arch}")
+    print(f"Verified signatures, {len(cases) + 6} compiled Darwin programs and checker errors from linux-{arch}")
 
 
 if __name__ == "__main__":
