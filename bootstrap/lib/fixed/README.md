@@ -274,6 +274,16 @@ the point against the closed triangle ABC in either winding order. A
 zero-area triangle returns error 4. Both calls return `ok(1)` or `ok(0)`
 using exact orientation signs even for subpixel areas.
 
+`fixed_line_intersection_axis(ax, ay, bx, by, cx, cy, dx, dy)` returns
+the x coordinate of the crossing of infinite lines AB and CD. Swap
+all x and y pairs for the y component. Parallel or degenerate lines
+return error 3. An unrepresentable component returns error 2.
+`fixed_segment_intersection_axis` with the same arguments restricts
+both lines to their closed segments. Disjoint segments return error 10.
+A collinear overlap of positive length returns error 3. A unique shared
+point succeeds, including contact at a single collinear endpoint or
+with a point segment. Both functions round only the final coordinate.
+
 ### Reflecting a velocity
 
 `fixed_reflect_axis(vx, vy, nx, ny)` returns the horizontal component of a

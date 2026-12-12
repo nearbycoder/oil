@@ -545,3 +545,55 @@ export fn fixed_segment_distance(ax: u64, ay: u64, bx: u64, by: u64, x: u64, y: 
 export fn fixed_capsule_hit(x: u64, y: u64, ax: u64, ay: u64, bx: u64, by: u64, radius: u64) -> result {
     fixed_stroke(ax, ay, bx, by, x, y, radius, true)
 }
+
+// A + t*(B-A) intersects line CD at
+// t = cross(C-A, D-C) / cross(B-A, D-C). Never round t.
+export fn fixed_line_intersection_axis(ax: u64, ay: u64, bx: u64, by: u64, cx: u64, cy: u64, dx: u64, dy: u64) -> result {
+    let ab = fixed_valid(ax) && fixed_valid(ay) && fixed_valid(bx) && fixed_valid(by);
+    let cd = fixed_valid(cx) && fixed_valid(cy) && fixed_valid(dx) && fixed_valid(dy);
+    if !ab || !cd {
+        err(1)
+    } else {
+        let u = wrap_sub(bx, ax);
+        let v = wrap_sub(by, ay);
+        let p = wrap_sub(dx, cx);
+        let q = wrap_sub(dy, cy);
+        let nh = fixed_difference_product(wrap_sub(cx, ax), q, wrap_sub(cy, ay), p, true);
+        let nl = fixed_difference_product(wrap_sub(cx, ax), q, wrap_sub(cy, ay), p, false);
+        let dh = fixed_difference_product(u, q, v, p, true);
+        let dl = fixed_difference_product(u, q, v, p, false);
+        fixed_ratio_axis(ax, u, nh, nl, dh, dl)
+    }
+}
+
+// The lower bound is max(min(a,b),min(c,d)). Reverse both
+// comparisons for the upper bound.
+fn fixed_overlap_bound(a: u64, b: u64, c: u64, d: u64, upper: bool) -> u64 {
+    let first = if (a > b) == upper { a } else { b };
+    let second = if (c > d) == upper { c } else { d };
+    if (first < second) == upper { first } else { second }
+}
+
+// A collinear contact is unique iff its extent is zero on both axes.
+// This includes point segments in the interior of the other segment.
+export fn fixed_segment_intersection_axis(ax: u64, ay: u64, bx: u64, by: u64, cx: u64, cy: u64, dx: u64, dy: u64) -> result {
+    match fixed_segments_touch(ax, ay, bx, by, cx, cy, dx, dy) {
+        ok(hit) {
+            if hit == 0 {
+                err(10)
+            } else {
+                match fixed_line_intersection_axis(ax, ay, bx, by, cx, cy, dx, dy) {
+                    ok(n) { ok(n) }
+                    err(reason) {
+                        let x = fixed_overlap_bound(ax, bx, cx, dx, false);
+                        let y = fixed_overlap_bound(ay, by, cy, dy, false);
+                        let point = x == fixed_overlap_bound(ax, bx, cx, dx, true) &&
+                            y == fixed_overlap_bound(ay, by, cy, dy, true);
+                        if reason == 3 && point { ok(x & 9223372036854775807) } else { err(reason) }
+                    }
+                }
+            }
+        }
+        err(code) { err(code) }
+    }
+}

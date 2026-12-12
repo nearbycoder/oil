@@ -469,6 +469,21 @@ def intersections():
             return int(contains(a,b,c) or contains(a,b,d) or contains(c,d,a) or contains(c,d,b))
         return int(0 <= Fraction(cross(t, s), determinant) <= 1
                    and 0 <= Fraction(cross(t, r), determinant) <= 1)
+    def intersection(a, b, c, d):
+        # Solve the two implicit line equations as an independent check.
+        def implicit(p, q):
+            return p[1]-q[1], q[0]-p[0], cross(p, q)
+        u, v, w = implicit(a, b)
+        i, j, k = implicit(c, d)
+        det = u*j-v*i
+        if not det:
+            shared = {tuple(p) for p in (a, b, c, d) if contains(a,b,p) and contains(c,d,p)}
+            segment = next(iter(shared)) if len(shared) == 1 else ("e3" if shared else "e10",)*2
+            return "e3", "e3", *segment
+        point = Fraction(v*k-w*j, det), Fraction(w*i-u*k, det)
+        line = tuple(encoded((n-Z)/S) for n in point)
+        segment = line if contains(a,b,point) and contains(c,d,point) else ("e10", "e10")
+        return (*line, *segment)
     def triangle(a, b, c, d):
         r, s, t = diff(b, a), diff(c, a), diff(d, a)
         determinant = cross(r, s)
@@ -483,16 +498,23 @@ def intersections():
         samples.append([(rng.randint(0,2*Z), rng.randint(0,2*Z)) for _ in range(4)])
     samples.extend([((0,0), (Z,Z-1), (Z-1,Z-2), (Z-1,Z-1)),
                     ((Z,0), (0,0), (Z+1,0), (2*Z,0)),
-                    ((Z,0), (0,0), (Z,0), (2*Z,0))])
+                    ((Z,0), (0,0), (Z,0), (2*Z,0)),
+                    ((0,0), (2*Z,0), (Z,0), (Z,0)),
+                    ((0,0), (2*Z,2*Z), (Z-1,Z), (Z,Z-1)),
+                    ((2*Z,0), (0,2*Z), (Z+1,Z), (Z,Z-1)),
+                    ((0,0), (2*Z,2*Z-1), (0,1), (2*Z-1,2*Z-1)),
+                    ((0,0), (2*Z,2*Z-1), (0,1), (2*Z,2*Z-1))])
     for i in range(4):
         points = list(grid[:4])
         points[i] = (MAX_U64, 0)
         samples.append(points)
     for points in samples:
         args = tuple(component for p in points for component in p)
+        lx, ly, sx, sy = intersection(*points) if valid(*args) else ("e1",)*4
         yield args, {
             "crossing": hit(*points) if valid(*args) else "e1",
             "triangle": triangle(*points) if valid(*args) else "e1",
+            "line x": lx, "line y": ly, "segment x": sx, "segment y": sy,
         }
 
 

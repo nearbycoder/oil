@@ -92,7 +92,11 @@ fn main() -> unit needs { args, stdout } {
         };
         if equal(group, "intersections") {
             probe_emit(fixed_segments_touch(a, b, c, d, e, f, g, h));
-            probe_emit(fixed_triangle_hit(g, h, a, b, c, d, e, f))
+            probe_emit(fixed_triangle_hit(g, h, a, b, c, d, e, f));
+            probe_emit(fixed_line_intersection_axis(a, b, c, d, e, f, g, h));
+            probe_emit(fixed_line_intersection_axis(b, a, d, c, f, e, h, g));
+            probe_emit(fixed_segment_intersection_axis(a, b, c, d, e, f, g, h));
+            probe_emit(fixed_segment_intersection_axis(b, a, d, c, f, e, h, g))
         };
         if equal(group, "reflection") {
             probe_emit(fixed_reflect_axis(a, b, c, d));
