@@ -1,0 +1,69 @@
+const MAX: u64 = 18446744073709551615;
+
+fn mark(label: bytes, x: u64) -> u64 needs { stdout } {
+    write(label);
+    x
+}
+
+fn row(a: [u64; 7]) -> [u64; 7] needs { stdout } {
+    write("R");
+    a
+}
+
+// Both later arguments make calls with the receiver live. The inner
+// update must run even if the outer index has already missed.
+fn revise(a: [u64; 7], i: u64, j: u64) -> result<[u64; 7], u64> needs { stdout } {
+    let alias = a;
+    let positions = [7, 6, 5, 4, 3, 2, i, i];
+    let r = array_set(
+        a,
+        match array_get(positions, mark("I", j)) {
+            ok(k) { mark("h", k) }
+            err(e) { mark("m", i) }
+        },
+        match array_set(row(alias), mark("J", j), mark("V", MAX)) {
+            ok(b) { mark("H", b[6]) }
+            err(e) { mark("M", e) }
+        },
+    );
+    write(a[0]);
+    write(alias[6]);
+    let b = try r;
+    write("!");
+    ok(b)
+}
+
+// Keep a whole result live across the next argument. The tags are
+// additional to the sixteen payload words.
+fn pair(left: result<[u64; 7], u64>, right: result<[u64; 7], u64>, ends: [u64; 2]) -> unit needs { stdout } {
+    match left {
+        ok(a) { write(" L "); write(a[0]); write(" "); write(a[6]) }
+        err(e) { write(" l "); write(e) }
+    };
+    match right {
+        ok(b) { write(" R "); write(b[0]); write(" "); write(b[6]) }
+        err(e) { write(" r "); write(e) }
+    };
+    write(" ");
+    write(ends[0]);
+    print(ends[1])
+}
+
+fn main() -> unit needs { stdout } {
+    let a = [1, 2, 3, 4, 5, 6, 7];
+    pair(revise(a, 0, 6), revise(a, MAX, 8), [a[0], a[6]]);
+    pair(revise(a, 7, 6), revise(a, 6, 42), [a[0], a[6]]);
+    let _discard_trace = array_set(a, mark("I", MAX), mark("V", 42));
+    print(".");
+
+    // Reuse the same frame on both edges. A leaked stack word on
+    // either edge would eventually exhaust an ordinary Linux stack.
+    let final = fold i in range(2400000) with current = a {
+        match array_set(current, (i % 2) * 7, wrap_add(current[0], 1)) {
+            ok(b) { b }
+            err(e) { array_with(current, 6, wrap_add(current[6], e)) }
+        }
+    };
+    print(final[0]);
+    print(final[6])
+}
