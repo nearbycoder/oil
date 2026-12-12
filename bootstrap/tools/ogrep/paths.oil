@@ -142,10 +142,90 @@ fn path_list(n: u64) -> unit needs { native, stdout } {
     path_status(0)
 }
 
+// One cell per subject boundary records whether the pattern prefix can
+// reach it. A wildcard propagates left to right; a literal updates from
+// the end. No recursive backtracking or allocation depends on the match.
+fn path_byte(c: u64, insensitive: bool) -> u64 {
+    if insensitive && c >= 65 && c <= 90 { wrap_add(c, 32) } else { c }
+}
+
+fn path_star(start: u64, n: u64) -> unit needs { native } {
+    for i in range(n) {
+        if cell(wrap_add(2606000, i)) == 1 && cell(wrap_add(start, i)) != 47 {
+            path_set(wrap_add(2606001, i), 1)
+        }
+    }
+}
+
+fn path_match(start: u64, n: u64, pattern: u64, size: u64, insensitive: bool) -> bool needs { native } {
+    path_set(2606000, 1);
+    for i in range(n) { path_set(wrap_add(2606001, i), 0) };
+    path_set(2600012, pattern);
+    let limit = wrap_add(pattern, size);
+    while cell(2600012) < limit {
+        let pos = cell(2600012);
+        let c = cell(pos);
+        path_next(2600012);
+        if c == 42 {
+            path_star(start, n)
+        } else {
+            let escaped = c == 92 && cell(2600012) < limit;
+            let token = if escaped { cell(cell(2600012)) } else { c };
+            if escaped { path_next(2600012) };
+            for i in range(n) {
+                let index = wrap_sub(wrap_sub(n, i), 1);
+                let b = cell(wrap_add(start, index));
+                let same = if c == 63 { b != 47 } else { path_byte(b, insensitive) == path_byte(token, insensitive) };
+                path_set(wrap_add(2606001, index), if same { cell(wrap_add(2606000, index)) } else { 0 })
+            };
+            path_set(2606000, 0)
+        }
+    };
+    cell(wrap_add(2606000, n)) == 1
+}
+
+// Command-line globs are ordered. A positive match also permits a hidden
+// component. An unmatched directory can still contain selected children.
+fn path_glob(pattern: bytes, insensitive: bool) -> unit needs { native } {
+    let n = len(pattern);
+    let offset = cell(2600010);
+    let base = wrap_add(2620000, offset);
+    if n > 4095 || wrap_add(offset, wrap_add(n, 2)) > 80000 {
+        process_exit(2)
+    };
+    let excluded = byte_or(pattern, 0, 0) == 33;
+    let first = if excluded { 1 } else { 0 };
+    let size = wrap_sub(n, first);
+    path_set(base, size);
+    path_set(wrap_add(base, 1), (if excluded { 2 } else { 1 }) | (if insensitive { 4 } else { 0 }));
+    for i in range(size) {
+        path_set(wrap_add(wrap_add(base, 2), i), byte_or(pattern, wrap_add(first, i), 0))
+    };
+    path_set(2600010, wrap_add(offset, wrap_add(size, 2)));
+    if !excluded { path_set(2600011, 1) }
+}
+
+fn path_filter(name: u64, count: u64, directory: bool) -> bool needs { native } {
+    path_set(2600013, 2620000);
+    path_set(2600014, 0);
+    while cell(2600013) < wrap_add(2620000, cell(2600010)) {
+        let base = cell(2600013);
+        let size = cell(base);
+        let mode = cell(wrap_add(base, 1));
+        let pattern = wrap_add(base, 2);
+        if path_match(name, count, pattern, size, (mode & 4) != 0) {
+            path_set(2600014, mode & 3)
+        };
+        path_set(2600013, wrap_add(pattern, size))
+    };
+    let decision = cell(2600014);
+    decision == 1 || (decision == 0 && (directory || cell(2600011) == 0) && (cell(name) != 46 || cell(121) == 1))
+}
+
 fn path_visit(frame: u64, row: u64) -> unit needs { native, fs, stdin, stdout } {
     let name = wrap_add(row, 1);
     let kind = cell(row);
-    if (kind == 4 || kind == 8 || kind == 0 || (kind == 10 && cell(122) == 1)) && (cell(name) != 46 || cell(121) == 1) {
+    if kind == 4 || kind == 8 || kind == 0 || (kind == 10 && cell(122) == 1) {
         let n = cell(wrap_add(frame, 1));
         let slash = n > 0 && cell(wrap_add(2600999, n)) != 47;
         let prefix = if slash { wrap_add(n, 1) } else { n };
@@ -157,16 +237,21 @@ fn path_visit(frame: u64, row: u64) -> unit needs { native, fs, stdin, stdout } 
             if slash { path_set(wrap_add(2601000, n), 47) };
             let dest = wrap_add(2601000, prefix);
             for i in range(count) { path_set(wrap_add(dest, i), cell(wrap_add(name, i))) };
-            // Known regular files in listing mode need no path snapshot.
-            if kind == 8 && cell(126) == 1 && cell(125) == 0 { path_list(total) } else {
-                if total >= bytes_remaining() { path_status(2) } else {
-                    let full = bytes_from_cells(2601000, total);
-                    let actual = path_type(full, kind);
-                    if actual == 4 {
-                        path_push(full, total, cell(wrap_add(frame, 4)))
-                    } else {
-                        if actual == 8 && (cell(125) == 0 || cell(2600101) < cell(125)) {
-                            if cell(126) == 1 { path_list(total) } else { path_status(search_file(full)) }
+            let known = kind == 4 || kind == 8;
+            if !known || path_filter(dest, count, kind == 4) {
+                // Known regular files in listing mode need no path snapshot.
+                if kind == 8 && cell(126) == 1 && cell(125) == 0 { path_list(total) } else {
+                    if total >= bytes_remaining() { path_status(2) } else {
+                        let full = bytes_from_cells(2601000, total);
+                        let actual = path_type(full, kind);
+                        if known || path_filter(dest, count, actual == 4) {
+                            if actual == 4 {
+                                path_push(full, total, cell(wrap_add(frame, 4)))
+                            } else {
+                                if actual == 8 && (cell(125) == 0 || cell(2600101) < cell(125)) {
+                                    if cell(126) == 1 { path_list(total) } else { path_status(search_file(full)) }
+                                }
+                            }
                         }
                     }
                 }

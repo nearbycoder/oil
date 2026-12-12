@@ -80,6 +80,13 @@ def verify(tmp):
     for size in ("0", "1", "3", "4"):
         check("--files", "--max-filesize", size, "s", files=sizes)
     check("-L", "--max-filesize", "3", "s", files=sizes, links={"s/z": "large", "s/b": "exact"})
+    globs = {"src/f.rs": b"X", "src/ab.rs": b"X", "src/X.RS": b"X", "src/file.c": b"X",
+             "src/.a.rs": b"X", "src/dir/x.rs": b"X", "src/.d/y.rs": b"X", "src/?.c": b"X"}
+    for flags in [("-g", "*.rs"), ("--iglob", "*.rs"), ("-g", "?.rs"), ("-g", "!?*.c"),
+                  ("-g", r"\?.c"), ("-g", "no-match"), ("-g", "!dir"),
+                  ("-g", "*", "-g", "!*.rs", "-g", "x.rs"), ("-g", ".d", "-g", "*.rs")]:
+        check("--files", *flags, "src", files=globs)
+    check("-g", "*.c", "src", files=globs)
     check("data/", files=tree)
     check("./data", files=tree)
     check(".", files=tree)
