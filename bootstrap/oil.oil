@@ -4278,18 +4278,20 @@ fn unsigned_bounds(op: u64, symbol: u64, lo: u64, hi: u64, strict: bool) -> unit
     }
 }
 
+fn comparison_tag(op: u64, symbol: u64, left: u64, right: u64) -> u64 needs { native } {
+    let yes = if symbol == 61 { left == right } else { if symbol == 33 { left != right } else {
+        (left == right && size(op) == 2) || (if symbol == 60 { left < right } else { left > right })
+    } };
+    tagged_loan(if yes { 1 } else { 2 }, 0)
+}
+
 // An earlier guard can consume the selected tag before a later writer.
 // Compare a scalar loan fact with an exact peer in either order. Unknown
 // and clamped addresses cannot prove a comparison between positions.
 fn position_test(op: u64, symbol: u64) -> u64 needs { native } {
     let left = if f(5) == f(6) { f(5) } else { sub(f(9), 1) };
     let right = sub(position_fact(), 1);
-    if left > 33554432 || right > 33554432 { 0 } else {
-        let yes = if symbol == 61 { left == right } else { if symbol == 33 { left != right } else {
-            (left == right && size(op) == 2) || (if symbol == 60 { left < right } else { left > right })
-        } };
-        tagged_loan(if yes { 1 } else { 2 }, 0)
-    }
+    if left > 33554432 || right > 33554432 { 0 } else { comparison_tag(op, symbol, left, right) }
 }
 
 fn apply_operator(op: u64, priority: u64, symbol: u64, strict: bool) -> unit needs { native, args, stdout } {
@@ -4311,9 +4313,17 @@ fn apply_operator(op: u64, priority: u64, symbol: u64, strict: bool) -> unit nee
         let lo = cell(17);
         let hi = cell(18);
         if priority <= 4 {
-            let outcome = if cell(1718784) != 0 && f(3) == 1 && (f(9) | cell(1718794)) != 0 {
-                position_test(op, symbol)
-            } else { 0 };
+            let outcome = if cell(1718784) == 0 { 0 } else {
+                // Skip impossible output arms. Exact integer keys retain
+                // their full width, including signed comparisons.
+                if cell(1927200) >= 3 && integer_type(f(3)) && f(5) == f(6) && lo == hi {
+                    comparison_tag(op, symbol, f(5), lo)
+                } else { if cell(1927200) >= 3 && f(3) == 2 && f(9) != 0 && cell(1718794) != 0 {
+                    comparison_tag(op, symbol, f(9), cell(1718794))
+                } else { if f(3) == 1 && (f(9) | cell(1718794)) != 0 {
+                    position_test(op, symbol)
+                } else { 0 } } }
+            };
             result_type(2);
             set(1718794, outcome);
             comparison(op, if f(3) == 8 { signed_key(lo) } else { lo })
@@ -5210,14 +5220,15 @@ fn store_operand(t: u64) -> u64 needs { native } {
 }
 
 // Only eager paths (1) can begin or commit a capture. Local output can
-// also reach an if join (2) or a counted back edge (3). A short circuit,
-// while, prior try or unsupported continuation loses the proof (0).
+// also reach an if join (2) or a counted back edge (3). A possible short
+// circuit, while, prior try or unsupported continuation loses the proof (0).
 fn capture_path() -> u64 needs { native } {
     fold i in range(sub(cell(8), 1721048) / 16) with path = if cell(1721039) == 0 { 1 } else { 0 } {
         let p = add(1721048, mul(i, 16));
         let s = cell(p);
         if path == 0 || s == 4 || s == 5 || s == 6 || s == 50 || s == 51 || s == 52 ||
-            (s == 7 && getn(p, 14) == 0) || (s == 3 && getn(p, 4) >= 3) {
+            (s == 7 && getn(p, 14) == 0) || (s == 3 && (getn(p, 4) >= 3 ||
+                (getn(p, 9) != 0 && getn(p, 9) != getn(p, 4)))) {
             path
         } else { if s == 22 { 3 } else {
             if s == 9 || (s == 8 && getn(p, 14) == 0) ||
@@ -5402,7 +5413,7 @@ fn commit_capture(d: u64, extra: u64, local: bool) -> bool needs { native } {
 fn capture_overlap(d: u64) -> bool needs { native } {
     let state = cell(1927200);
     let name = cell(d);
-    if state == 2 { false } else { if d >= fnbase(cell(29)) {
+    if state == 2 || skipped_position() { false } else { if d >= fnbase(cell(29)) {
         let row = loan_pairs(d);
         let tag = if cell(1718788) != 0 && d >= cell(1718788) { cell(row) } else { 0 };
         // An active capture makes the helper's begin fail. Use only the
