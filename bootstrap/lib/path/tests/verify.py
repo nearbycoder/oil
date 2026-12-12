@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 
 import cases
+import checker
 import cli
 import laws
 import normalize
@@ -83,6 +84,8 @@ def main():
             checks += cli.examples(examples[cpu])
             checks += compare(paths[cpu], 'extension', cases.replacements())
             checks += laws.verify(law[cpu])
+            compiler = [*RUNNERS[cpu], SEEDS / f'oil-linux-{cpu}']
+            checks += checker.verify(compiler, [ROOT / name for name in library], directory / 'consumer.oil')
             print(f'{checks} lexical path comparisons passed on linux-{cpu}')
         if GUEST not in RUNNERS:
             print(f'Built linux-{GUEST}. Set {KEY} to compare both seeds and run the other target.')

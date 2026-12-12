@@ -177,6 +177,9 @@ Run `./verify.sh` for differential checks against Python's `posixpath`
 and `ntpath`, explicit edge cases and workspace canaries. The generated
 [round-trip tests](tests/laws.oil) repeat normalization, resolve relative
 paths and verify shared components across 2000 pairs of absolute paths.
+The compiler checks that syntax and source-span queries need no effects,
+and that transformations need only `native` for the caller's workspace.
+All file and environment access stays outside the library.
 Tests use Python. The library and command require only Oil.
 
 Use `QEMU_AARCH64` on x64
