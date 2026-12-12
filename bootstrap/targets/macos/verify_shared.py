@@ -191,6 +191,17 @@ def verify(tmp, arch, runner):
                       '{ok(n){process_exit(n)}err(e){process_exit(e)}}}'.encode(), status))
     for data in (b"", bytes(range(256)) * 257 + b"\0"):
         cases.append((Path("packed-stream.oil").read_bytes(), 0, (), data, data))
+    for call in ("packed_mask(0,65,0)", "packed_find(0,1,256)", "packed_find2(0,0,65536)",
+                 "packed_count(1,18446744073709551615,0)", "packed_find_pair(33554431,1,0)",
+                 "packed_pair_mask(33554431,1,0)", "packed_find_special(0,0,65536)"):
+        cases.append((f"fn main()->unit needs{{native}}{{let v={call};}}".encode(), 2))
+    cases.append((b'fn main()->unit needs{native,stdout}{for i in range(130){let b=packed_set(i,97);};'
+                  b'let c=packed_set(63,98);let d=packed_set(119,255);print(packed_count(0,130,97));'
+                  b'print(packed_find(1,100,98));print(packed_find2(70,50,65280));'
+                  b'print(packed_find_special(71,59,0));print(packed_find_pair(0,129,25185));'
+                  b'print(packed_pair_mask(0,64,24930));print(packed_mask(0,64,98));'
+                  b'print(packed_pair_mask(33554432,0,99));print(packed_find_pair(33554432,0,1))}',
+                  0, (), b"128\n63\n119\n119\n62\n9223372036854775808\n9223372036854775808\n0\n33554432\n"))
     # Fill the snapshot arena exactly, then attempt one additional terminator.
     for tail, status in [(b'process_exit(bytes_remaining())', 0),
                          (b'let v=bytes_from_cells(0,0);', 2)]:

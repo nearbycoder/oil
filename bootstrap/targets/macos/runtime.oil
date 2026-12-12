@@ -144,12 +144,41 @@ fn darwin_packed_io() -> unit needs { native, args, stdout } {
     code("60f97fd3c0035fd6600180d2c0035fd6a00580d2c0035fd6")
 }
 
+// ARM64 byte-scanning kernels follow the bootstrap argument layout.
+// Load start, count and key in x0..x2, subtract the count from 32 MiB
+// with flags and use x24 as the workspace base. Each kernel sends its
+// invalid span, key or candidate count to the shared status-2 return.
+fn darwin_scan(name: bytes, body: bytes) -> unit needs { native, args, stdout } {
+    let scanner = builtin_type(name, 111, 1, 1, pc());
+    code("e01340f9e10b40f9e20340f90340a0d2630001eb");
+    code(body);
+    jump(cell(44), false)
+}
+
+fn darwin_scans() -> unit needs { native, args, stdout } {
+    // Stop at the first occurrence or the exclusive end.
+    darwin_scan("packed_find", "c30100541f0003eb8801005443fc48d3430100b5e30318aae10000b4646860389f00026b8000005400040091210400d1faffff17c0035fd6");
+    // Match either byte of a 16-bit key.
+    darwin_scan("packed_find2", "430200541f0003eb0802005443fc50d3c30100b5e30318aa46fc48d3421c4092210100b4646860389f00026bc00000549f00066b8000005400040091210400d1f8ffff17c0035fd6");
+    // Also stop at control bytes and high-bit bytes.
+    darwin_scan("packed_find_special", "c30200541f0003eb8802005443fc50d3430200b5e30318aa46fc48d3421c4092a10100b4646860389f00026b400100549f00066b000100549f800071c30000549f0002718200005400040091210400d1f4ffff17c0035fd6");
+    // A nonempty search needs one extra byte for the adjacent test.
+    darwin_scan("packed_find_pair", "230300541f0003ebe802005443fc50d3a30200b5e30318aa410200b40500018b0440a0d2bf0004ebe201005446fc48d3421c4092610100b4646860389f00026ba100005405040091646865389f00066b8000005400040091210400d1f6ffff17c0035fd6");
+    // Shift a single bit for each of at most 64 candidates.
+    darwin_scan("packed_mask", "e30200541f0003eba802005443fc48d3630200b5e30318aa3f0001f108020054040080d2250080d2210100b467686038ff00026ba7009f9a840007aaa5f87fd300040091210400d1f8ffff17e00304aac0035fd6000080d2c0035fd6");
+    // Check the trailing byte and the 64-bit mask bound.
+    darwin_scan("packed_pair_mask", "230400541f0003ebe803005443fc50d3a30300b5e30318aa3f0001f148030054e10200b40500018b0440a0d2bf0004eba2020054040080d2250080d246fc48d3421c4092810100b467686038ff00026b0704009167686738e000467aa7009f9a840007aaa5f87fd300040091210400d1f5ffff17e00304aac0035fd6000080d2c0035fd6");
+    // Compare 16 bytes at a time with NEON, then scan the tail.
+    darwin_scan("packed_count", "430300541f0003eb080300545ffc03f1c8020054e30318aa6300008b000080d2400c014e3f4000f1230100546104c13c218c206e2104096f21b8314e243c010e0000048b214000d1f7ffff17c10000b4641440389f00026b0014809a210400d1fbffff17c0035fd6")
+}
+
 fn darwin_runtime() -> unit needs { native, args, stdout } {
     darwin_entry();
     darwin_write();
     darwin_cells();
     darwin_packed();
     darwin_packed_io();
+    darwin_scans();
     darwin_snapshots();
     darwin_read_byte();
     darwin_read_cells();

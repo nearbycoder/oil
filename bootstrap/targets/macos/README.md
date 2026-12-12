@@ -64,6 +64,8 @@ conditionals share the bootstrap language rules.
 | `bytes_from_cells`, `bytes_remaining` | `native` |
 | `packed_read` with short reads and EOF | `native, stdin` |
 | `packed_write` with interrupted and short writes retried | `native, stdout` |
+| `packed_find`, `packed_find2`, `packed_find_special`, `packed_find_pair` | `native` |
+| `packed_mask`, `packed_pair_mask`, `packed_count` | `native` |
 | `packed_get`, `packed_word`, `packed_set`, `packed_copy` | `native` |
 | `cell`, `put_cell` with indices 0 through 4,194,303 | `native` |
 | `process_exit` with the low eight bits of the status | `native` |
@@ -71,7 +73,9 @@ conditionals share the bootstrap language rules.
 
 The packed byte view aliases the same 32 MiB of cells in little-endian
 order. Unaligned word loads and overlapping byte copies are supported.
-All memory operations check the full span before accessing it.
+All memory operations check the full span before accessing it. Search and
+mask operations follow the [bootstrap packed byte rules](../../README.md#packed-workspace-bytes).
+`packed_count` compares 16 bytes at a time using ARM64 NEON instructions.
 
 `bytes_from_cells(start, count)` copies cells with values 1 through 255
 into an immutable string. An 8 MiB arena holds all snapshots for the life
