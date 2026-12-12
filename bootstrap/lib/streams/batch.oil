@@ -1,0 +1,45 @@
+// The caller reserves max_count + 1 cells for boundaries. Each entry
+// is relative to the final unread start, because refills may compact.
+fn stream_batch(h: u64, delimiter: u64, ends: u64, max_count: u64, budget: u64) -> result needs { native, stdin } {
+    let slots = wrap_add(max_count, 1);
+    if !stream_reader(h) || delimiter > 255 || budget == 0 || budget >= stream_get(h, 1) ||
+        max_count == 0 || max_count >= 4194304 || ends > wrap_sub(4194304, slots) ||
+        !stream_outside(h, wrap_mul(ends, 8), wrap_mul(slots, 8)) {
+        err(1)
+    } else {
+        stream_put(ends, 0, 0);
+        // Between probes, slots 6 and 7 hold count and stop reason.
+        // stream_probe borrows both. Save count locally across the call.
+        stream_put(h, 6, 0);
+        stream_put(h, 7, 0);
+        while stream_get(h, 7) == 0 {
+            let count = stream_get(h, 6);
+            let used = stream_get(ends, count);
+            let room = wrap_sub(budget, used);
+            match stream_probe(h, delimiter, used, room) {
+                ok(n) {
+                    if n == 0 || n > room {
+                        stream_put(h, 6, count);
+                        stream_put(h, 7, if n > room && count == 0 { 3 } else { 1 })
+                    } else {
+                        let next = wrap_add(count, 1);
+                        stream_put(ends, next, wrap_add(used, n));
+                        stream_put(h, 6, next);
+                        stream_put(h, 7, if next == max_count || n == room { 1 } else { 0 })
+                    }
+                }
+                err(code) {
+                    // Make completed records available before an oversized
+                    // record or an incomplete read on a nonblocking pipe.
+                    stream_put(h, 6, count);
+                    if count != 0 && (code == 3 || code == 267) {
+                        stream_put(h, 7, 1)
+                    } else { stream_put(h, 7, code) }
+                }
+            }
+        };
+        if stream_get(h, 7) == 1 { ok(stream_get(h, 6) & 4194303) } else {
+            err(stream_get(h, 7) & 65535)
+        }
+    }
+}

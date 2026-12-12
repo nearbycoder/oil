@@ -1,0 +1,57 @@
+fn next_group(h: u64, ends: u64) -> bool needs { native, stdin, stdout } {
+    let n = checked(stream_batch(h, 0, ends, 3, 12));
+    if n == 0 { false } else {
+        expect(cell(ends), 0);
+        print(n);
+        let start = stream_start(h);
+        for i in range(n) {
+            let prev = stream_get(ends, i);
+            let next = stream_get(ends, wrap_add(i, 1));
+            let count = wrap_sub(next, prev);
+            print(count);
+            expect(checked(packed_write(wrap_add(start, prev), count)), count)
+        };
+        let bytes_read = stream_get(ends, n);
+        expect(checked(stream_consume(h, bytes_read)), bytes_read);
+        true
+    }
+}
+
+fn main() -> unit needs { native, args, stdin, stdout } {
+    let h = 2;
+    let ends = 4194300;
+    let big = 18446744073709551615;
+    expect(checked(stream_input(h, 13)), 10);
+    let saved = put_cell(ends, 88);
+    reject(stream_batch(h, 0, 10, 2, 1), 1);
+    reject(stream_batch(h, 0, 0, 2, 1), 1);
+    reject(stream_batch(h, 0, ends, 4, 1), 1);
+    reject(stream_batch(h, 0, big, 1, 1), 1);
+    reject(stream_batch(h, 0, ends, big, 1), 1);
+    reject(stream_batch(h, 0, ends, 0, 1), 1);
+    reject(stream_batch(h, 0, ends, 1, 0), 1);
+    reject(stream_batch(h, 0, ends, 1, 13), 1);
+    reject(stream_batch(h, 0, ends, 1, big), 1);
+    reject(stream_batch(h, 256, ends, 1, 1), 1);
+    expect(cell(ends), 88);
+    if equal(arg(0), "again") {
+        expect(checked(stream_batch(h, 0, ends, 3, 12)), 2);
+        expect(cell(4194302), 3);
+        expect(checked(stream_consume(h, 3)), 3);
+        reject(stream_batch(h, 0, ends, 3, 12), 267);
+        expect(stream_available(h), 2);
+        expect(stream_offset(h), 3);
+        process_exit(0)
+    };
+    if equal(arg(0), "over") {
+        expect(checked(stream_batch(h, 0, ends, 3, 12)), 1);
+        expect(checked(stream_consume(h, 2)), 2);
+        reject(stream_batch(h, 0, ends, 3, 12), 3);
+        expect(stream_offset(h), 2);
+        expect(checked(stream_fragment(h, 0)), 13);
+        expect(packed_get(stream_start(h)), 65);
+        process_exit(0)
+    };
+    while next_group(h, ends) {};
+    expect(checked(stream_batch(h, 0, ends, 3, 12)), 0)
+}

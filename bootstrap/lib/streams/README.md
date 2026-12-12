@@ -97,3 +97,25 @@ overlapping prefixes.
    only when true. This flag remains meaningful until the next search
    with the pattern. Process the payload at `stream_start(h)`, then
    pass the raw count to `stream_consume`.
+
+## Batches without copying records
+
+Add [batch.oil](batch.oil) after input and records. Call
+`stream_batch(h, delimiter, ends, max_count, budget)` with stdin. It
+returns the number of complete byte-delimited records ready for use,
+up to `max_count`, or zero at EOF. The last record may be unterminated.
+`budget` counts raw bytes **including** delimiters. Both limits must
+be positive. Reserve a reader page of at least `budget + 1` bytes.
+
+Reserve a separate table of `max_count + 1` **cells** starting at
+`ends`. On success with count `k`, the first entry is zero. Record
+`i` begins at `stream_start(h) + cell(ends + i)` and ends just before
+`stream_start(h) + cell(ends + i + 1)`. Process all records before
+calling `stream_consume(h, cell(ends + k))`. On error, disregard the
+table. No probe advances the reader.
+
+This call may wait for enough input to decide whether the next record
+fits. A record crossing the budget stays unread. Error 3 means the very
+first record already exceeds the budget. On nonblocking stdin a would-block
+condition returns any complete records so far, or error 267 when none
+are ready. Other I/O errors fail the probe.

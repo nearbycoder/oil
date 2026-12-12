@@ -80,4 +80,29 @@ for cmd in builds("tests/patterns", "page", "input", "patterns", "tests/assert")
         run(cmd, "limit", data=header + tail,
             output=str(len(tail)).encode() + b"\n" + tail)
 
+def batches(data):
+    records = [raw + b"\0" for raw in data.split(b"\0")[:-1]]
+    if data and not data.endswith(b"\0"):
+        records.append(data.rsplit(b"\0", 1)[-1])
+    groups = []
+    for raw in records:
+        if not groups or len(groups[-1]) == 3 or sum(map(len, groups[-1])) + len(raw) > 12:
+            groups.append([])
+        groups[-1].append(raw)
+    result = bytearray()
+    for group in groups:
+        result.extend(f"{len(group)}\n".encode())
+        for raw in group:
+            result.extend(f"{len(raw)}\n".encode() + raw)
+    return bytes(result)
+
+
+for cmd in builds("tests/batch", "page", "input", "records", "batch", "tests/assert"):
+    partial(cmd, b"a\0\0xy")
+    for long_record in (b"A" * 12 + b"\0", b"A" * 13):
+        run(cmd, "over", data=b"x\0" + long_record)
+    mixed = b"".join(b"z" * ((i * 5) % 12) + b"\0" for i in range(100))
+    for data in (b"", b"\0" * 20, mixed, mixed + b"x" * 12, b"y" * 12):
+        run(cmd, data=data, output=batches(data))
+
 print("streams passed")
