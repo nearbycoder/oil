@@ -29,6 +29,7 @@ done
 "$seed" build ../../tests/ranges/timing.oil -o "$tmp/native-timing"
 "$tmp/native-timing" > "$tmp/timing"
 python3 -IB prepare-const.py "$tmp" "$seed" "$host" > "$tmp/constants.json"
+python3 -IB prepare-folding.py "$tmp" > "$tmp/folding.json"
 python3 -IB prepare-record-options.py "$tmp" "$seed" > "$tmp/record-options.json"
 python3 -IB prepare-wildcards.py "$tmp" "$seed" "$host" > "$tmp/wildcards.json"
 python3 -IB prepare-signed.py "$tmp" "$seed" "$host" > "$tmp/signed.json"

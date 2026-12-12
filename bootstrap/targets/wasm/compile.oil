@@ -2628,17 +2628,23 @@ fn arithmetic(op: u64) -> unit needs { native } {
                 "possible multiplication overflow", field(6));
         value(126, mul(ll, rl), mul(lh, rh))
     };
-    if op == 128 || op == 130 {
-        require(rl > 0, "possible division by zero", field(6));
-        if op == 130 {
-            set(10, if lh < rh { lh } else { sub(rh, 1) })
-        } else {
+    // Remainder and bitwise interval bounds can lose precision even
+    // for two singletons. Refine the proof without folding either operand.
+    if op >= 130 && ll == lh && rl == rh {
+        let exact = constant_binary(op, ll, rl, field(6));
+        value(126, exact, exact)
+    } else {
+        if op == 128 || op == 130 {
+            require(rl > 0, "possible division by zero", field(6))
+        };
+        if op == 128 {
             if rl > 0 {
                 if rh > 0 { value(126, ll / rh, lh / rl) }
             }
-        }
+        };
+        if op == 130 { set(10, if lh < rh { lh } else { sub(rh, 1) }) };
+        if op == 131 { set(10, if lh < rh { lh } else { rh }) }
     };
-    if op == 131 { set(10, if lh < rh { lh } else { rh }) };
     emit(op)
 }
 

@@ -28,6 +28,40 @@ function shared(compile, reject, args, tmp, corpus) {
   }
 }
 
+function folding(compile, reject, args, corpus) {
+  const runtime = args.includes("--runtime");
+  const limit = runtime ? 262144 : 65536;
+  const tooLarge = `source too large ${limit}\n`;
+  for (const { name, paths, literal, output, batches } of corpus.programs) {
+    if (name === "flat" || (!runtime && (name.startsWith("graph-") || name === "deep"))) {
+      reject("", tooLarge, [...args, ...paths]);
+      continue;
+    }
+    const bytes = [];
+    const compare = (source, plain, inputs) => {
+      const mod = compile(source, b => bytes.push(b), inputs);
+      assert.deepEqual(mod.bytes, compile(plain, () => {}, args).bytes, name);
+      mod.api.main();
+    };
+    if (batches && !runtime) {
+      reject("", /^too many functions /, [...args, ...paths]);
+      for (const [source, plain] of batches) compare(source, plain, args);
+    } else {
+      compare("", literal, [...args, ...paths]);
+    }
+    assert.equal(Buffer.from(bytes).toString(), output, name);
+  }
+
+  for (const { path, size, reason, offset } of corpus.rejected) {
+    reject("", size > limit ? tooLarge : `${reason} ${offset}\n`, [...args, path]);
+  }
+  const { source, output } = corpus.flat[limit];
+  const bytes = [];
+  compile(source, b => bytes.push(b), args).api.main();
+  assert.equal(Buffer.from(bytes).toString(), output);
+  reject(source + " ", tooLarge, args);
+}
+
 function widths(compile, reject, args) {
   for (const bits of [8, 16, 32]) {
     const t = "u" + bits;
@@ -160,10 +194,13 @@ function files(compile, reject, args, tmp) {
 function limits(compile, reject, args) {
   const runtime = args.includes("--runtime");
   const max = runtime ? 16777216 : 65536;
-  const loop = "fn main()->unit{for i in range(N){break}}";
-  compile(`const N:u64=${max / 2}*2;` + loop, undefined, args).api.main();
-  reject(`const N:u64=${max}+1;` + loop,
-    runtime ? /range exceeds runtime limit/ : /range must be bounded by 65536/, args);
+  const loop = n => `fn main()->unit{for i in range(${n}){break}}`;
+  const tooMany = runtime ? /range exceeds runtime limit/ : /range must be bounded by 65536/;
+  compile(`const N:u64=${max / 2}*2;` + loop("N"), undefined, args).api.main();
+  reject(`const N:u64=${max}+1;` + loop("N"), tooMany, args);
+  // A known oversized count must fail even with runtime checks.
+  compile(loop(`${max}|0`), undefined, args).api.main();
+  reject(loop(`${max}|1`), tooMany, args);
 
   // Simultaneously fill all three declaration tables and the constant
   // stack while a function body is active. The plus counts as one entry.
@@ -181,8 +218,10 @@ function limits(compile, reject, args) {
 
 export function constantTests(compile, reject, tmp) {
   const corpus = JSON.parse(readFileSync(join(tmp, "constants.json")));
+  const expressions = JSON.parse(readFileSync(join(tmp, "folding.json")));
   for (const args of [[], ["--runtime"]]) {
     shared(compile, reject, args, tmp, corpus);
+    folding(compile, reject, args, expressions);
     widths(compile, reject, args);
     guards(compile, reject, args);
     files(compile, reject, args, tmp);

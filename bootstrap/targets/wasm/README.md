@@ -525,6 +525,15 @@ A single value is valid. The compiler checks the entire inferred interval
 of every argument, return and initializer against its annotation. These
 checks happen at compile time and keep the existing i64 representation.
 
+When each unsigned operand has just one possible value, both modes infer
+the exact result of `+`, `-`, `*`, `/`, `%`, `&`, `^` and `|`. For example,
+`1 / (3 % 2)` has divisor one and can return `u8[1..=1]`. Operands can
+also be calls with single-value return ranges. The generated code still
+evaluates each operand once, left to right, and performs the operation.
+Every intermediate must fit. With `x: u8[1..=3]`, the checker rejects
+`1 / (x % 2)` because `x` can be two. Bounds for varying operands remain
+conservative, particularly for bitwise operators.
+
 ```oil
 export fn period(input: result) -> result {
     let hz = try input;
@@ -912,6 +921,24 @@ It also covers [both result ABIs](verify-wide.mjs),
 [forward calls and cycles](verify-forward.mjs), signed LEB128 boundaries,
 long names and sections, scope, type and arithmetic errors, resource limits
 and file creation.
+
+The [constant tests](verify-const.mjs) use the [native arithmetic
+oracle](../../tests/constant-folding/) to check all 468 exact unsigned
+returns on operands from 0 to 7, the 44 invalid pairs, varying operands
+and the order of calls with effects. They compare module bytes with
+literal versions that retain the runtime operations. The
+[fixture generator](prepare-folding.py) supplies imports as explicit
+files. Standalone mode runs the 937-function program in four batches.
+Only `--runtime` fits the whole program, the shared constant graph and the
+deep dependency chain. The native flat sum exceeds both source limits.
+The tests check that rejection and run sums of 32,741 and 131,045 additions
+that fill the respective 64 KiB and 256 KiB buffers.
+
+Both modes check all 280 native rejection cases. Oversized sources fail
+at the Wasm byte limit before parsing. Wasm reports subtraction underflow
+in function bodies as `possible subtraction underflow` and points to the
+first digit of an overflowing decimal. Shifts (`<<`, `>>`) are unsupported.
+In a function body the second character triggers `expected identifier`.
 
 The [signed checks](verify-signed.mjs) share the native
 [arithmetic](../../tests/signed-native/verify.py) and
