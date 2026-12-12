@@ -236,3 +236,41 @@ fn arena_reset(a: u64) -> result needs { native } {
         ok(reserved & 33554431)
     }
 }
+
+// Return only the most recent allocation. A live mark also occupies a
+// stack position. Rewind it before freeing an earlier buffer.
+fn arena_free(a: u64, h: u64) -> result needs { native } {
+    match _arena_lookup(a, h, false) {
+        ok(pos) {
+            let slot = _arena_slot(h);
+            if slot != _arena_read(a, 3) { err(6) } else { _arena_drop(a, slot, pos) }
+        }
+        err(e) { err(e) }
+    }
+}
+
+// Change the last reservation in place without exposing uninitialized
+// bytes or discarding live content. All capacity checks precede writes.
+fn buf_reserve(a: u64, h: u64, capacity: u64) -> result needs { native } {
+    match _arena_lookup(a, h, false) {
+        ok(pos) {
+            let start = _arena_read(a, wrap_add(pos, 1));
+            if _arena_slot(h) != _arena_read(a, 3) {
+                err(6)
+            } else {
+                if capacity == 0 || capacity < _buf_len(a, pos) {
+                    err(1)
+                } else {
+                    if capacity > wrap_sub(_arena_capacity(a), start) {
+                        err(3)
+                    } else {
+                        _arena_write(a, wrap_add(pos, 2), capacity);
+                        _arena_write(a, 4, wrap_add(start, capacity));
+                        ok(capacity & 33554431)
+                    }
+                }
+            }
+        }
+        err(e) { err(e) }
+    }
+}

@@ -83,3 +83,41 @@ fn test_marks() -> unit needs { native } {
     expect(arena_remaining(b), 16);
     expect(arena_close(b), 0)
 }
+
+fn test_reuse() -> unit needs { native } {
+    let a = must_value(arena_new(400, 22, 3));
+    let x = must_value(arena_alloc(a, 8));
+    let y = must_value(arena_alloc(a, 7));
+    reject(arena_free(a, x), 6);
+    reject(buf_reserve(a, x, 5), 6);
+    reject(buf_reserve(a, y, 0), 1);
+    reject(buf_reserve(a, y, 18446744073709551615), 3);
+    expect(buf_capacity(a, y), 7);
+    expect(arena_remaining(a), 17);
+    expect(buf_reserve(a, y, 24), 24);
+    expect(arena_remaining(a), 0);
+    expect(buf_reserve(a, y, 1), 1);
+    let guard = must_value(arena_mark(a));
+    reject(arena_free(a, guard), 4);
+    reject(arena_free(a, y), 6);
+    expect(arena_rewind(a, guard), 0);
+    expect(arena_free(a, y), 1);
+    reject(arena_free(a, y), 4);
+    let z = must_value(arena_alloc(a, 1));
+    reject(buf_reserve(a, y, 7), 4);
+    expect(buf_capacity(a, z), 1);
+    expect(arena_free(a, z), 1);
+    expect(buf_reserve(a, x, 32), 32);
+    expect(arena_free(a, x), 32);
+    expect(arena_close(a), 0);
+    let last_lifetime = put_cell(450, 9223372036988993533);
+    let b = must_value(arena_new(450, 20, 2));
+    let final = must_value(arena_alloc(b, 1));
+    reject(arena_alloc(b, 1), 7);
+    expect(arena_free(b, final), 1);
+    reject(arena_mark(b), 7);
+    reject(arena_alloc(b, 1), 7);
+    expect(arena_remaining(b), 48);
+    expect(arena_close(b), 0);
+    reject(arena_new(450, 20, 2), 7)
+}

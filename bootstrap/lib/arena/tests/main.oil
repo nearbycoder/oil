@@ -1,5 +1,6 @@
 fn main() -> unit needs { native } {
     test_owner();
     test_slots();
-    test_marks()
+    test_marks();
+    test_reuse()
 }
