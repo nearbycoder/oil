@@ -19,7 +19,7 @@ fn cli_usage(c: u64, program: bytes, operands: bytes) -> result needs { native, 
             let short = _cli_short(row);
             let width = _cli_width(row);
             let meta = _cli_label(row);
-            let doc = cell(wrap_add(row, 4)) / 65536;
+            let doc = cell(wrap_add(row, 7)) / 65536;
             write("  ");
             if short > 0 {
                 write("-");

@@ -66,3 +66,24 @@ def compare_getopt(command):
                 observed.append((key, value))
         if observed != [(keys[name], value) for name, value in opts] or positional != rest or result.stderr:
             raise AssertionError(f'CLI differs from {reference.__name__}')
+
+
+def rules(check, command):
+    cases = [
+        ([], 'E18 1 0 0 0 0 0 0'),
+        (['in'], 'E18 4 1 0 1@0+0 0 0 0'),
+        (['-voout'], 'E18 1 1 0 0 1 0 1@0+3'),
+        (['in', '-q', '--output=out'], 'ok 0 3 0 1@0+0 0 1 1@2+9'),
+        (['-vvo', '', 'a', 'b', '-oc'], 'ok 0 5 0 2@3+0 2 0 2@4+2'),
+        (['--output=', '--', '-v', '--'], 'ok 0 4 0 2@3+0 0 0 1@0+9'),
+        (['a', 'b', 'c'], 'E19 1 2 0 2@1+0 0 0 0'),
+        (['-vvv'], 'E19 2 0 3 0 2 0 0'),
+        (['-v', '--quiet'], 'E20 3 1 2 0 1 0 0'),
+        (['-qv'], 'E20 2 0 2 0 0 1 0'),
+        (['-oa', '--output', 'b', '-oc'], 'E19 4 3 1 0 0 0 2@2+0'),
+        (['-v', '-o'], 'E7 4 1 1 0 1 0 0'),
+        (['--quiet=1'], 'E8 3 0 7 0 0 0 0'),
+        (['-vX'], 'E6 0 0 2 0 1 0 0'),
+    ]
+    for args, line in cases:
+        check(command, args, (line + '\n').encode() * 2)

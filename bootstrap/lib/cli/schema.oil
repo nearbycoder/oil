@@ -1,7 +1,7 @@
 // The handle contains a base and capacity. Check both before reading
 // caller-owned memory. Keys zero and one are reserved for scan events.
 export fn cli_cells(slots: u64) -> result {
-    if slots > 256 { err(1) } else { ok(12 + 33 * (slots & 511)) }
+    if slots > 256 { err(1) } else { ok(17 + 36 * (slots & 511)) }
 }
 
 fn _cli_base(c: u64) -> u64 { c & 4194303 }
@@ -20,13 +20,25 @@ fn _cli_fits(start: u64, slots: u64) -> bool {
     }
 }
 
+// Shared fields across the operand record and every option:
+// key, short byte, occurrence count, last value, minimum, maximum, group.
+fn _cli_operand(c: u64) -> u64 { wrap_add(_cli_base(c), 10) }
+
+fn _cli_record(row: u64, key: u64, short: u64) -> unit needs { native } {
+    let k = put_cell(row, key);
+    let s = put_cell(wrap_add(row, 1), short);
+    for i in range(5) { let saved = put_cell(wrap_add(row, i + 2), 0); };
+    let max = put_cell(wrap_add(row, 5), 9223372036854775807);
+}
+
 fn cli_new(start: u64, slots: u64) -> result needs { native } {
     if !_cli_fits(start, slots) {
         err(1)
     } else {
         let c = start | wrap_mul(slots, 4194304);
         _cli_set(c, 0, wrap_add(c, 1));
-        for i in range(11) { _cli_set(c, i + 1, 0) };
+        for i in range(9) { _cli_set(c, i + 1, 0) };
+        _cli_record(_cli_operand(c), 1, 0);
         ok(c & 2147483647)
     }
 }
@@ -36,16 +48,16 @@ fn _cli_valid(c: u64) -> bool needs { native } {
     _cli_get(c, 0) == wrap_add(c, 1) && _cli_get(c, 1) <= _cli_slots(c)
 }
 
-// Each record has key, short byte, occurrence count, last value,
+// Option records extend the common fields with
 // packed field widths and three fixed byte regions of 64, 32 and 128.
 fn _cli_row(c: u64, i: u64) -> u64 {
-    wrap_add(wrap_add(_cli_base(c), 12), wrap_mul(i, 33))
+    wrap_add(wrap_add(_cli_base(c), 17), wrap_mul(i, 36))
 }
-fn _cli_name(row: u64) -> u64 { wrap_mul(wrap_add(row, 5), 8) }
+fn _cli_name(row: u64) -> u64 { wrap_mul(wrap_add(row, 8), 8) }
 fn _cli_meta(row: u64) -> u64 { wrap_add(_cli_name(row), 64) }
 fn _cli_doc(row: u64) -> u64 { wrap_add(_cli_name(row), 96) }
-fn _cli_width(row: u64) -> u64 needs { native } { cell(wrap_add(row, 4)) & 255 }
-fn _cli_label(row: u64) -> u64 needs { native } { (cell(wrap_add(row, 4)) / 256) & 255 }
+fn _cli_width(row: u64) -> u64 needs { native } { cell(wrap_add(row, 7)) & 255 }
+fn _cli_label(row: u64) -> u64 needs { native } { (cell(wrap_add(row, 7)) / 256) & 255 }
 fn _cli_short(row: u64) -> u64 needs { native } { cell(wrap_add(row, 1)) }
 
 fn _cli_letter(b: u64) -> bool {
@@ -88,30 +100,93 @@ fn cli_add(c: u64, key: u64, short: bytes, name: bytes, meta: bytes, doc: bytes)
     if !_cli_valid(c) {
         err(1)
     } else {
-        if key < 2 || key > 9223372036854775807 || !_cli_names(short, name) || len(meta) > 32 || len(doc) > 128 {
-            err(2)
-        } else {
-            if _cli_conflict(c, key, b, name) {
-                err(3)
+        if _cli_get(c, 4) != 0 { err(21) } else {
+            if key < 2 || key > 9223372036854775807 || !_cli_names(short, name) || len(meta) > 32 || len(doc) > 128 {
+                err(2)
             } else {
-                let count = _cli_get(c, 1);
-                if count == _cli_slots(c) {
-                    err(4)
+                if _cli_conflict(c, key, b, name) {
+                    err(3)
                 } else {
-                    let row = _cli_row(c, count);
-                    let k = put_cell(row, key);
-                    let s = put_cell(wrap_add(row, 1), b);
-                    let seen = put_cell(wrap_add(row, 2), 0);
-                    let last = put_cell(wrap_add(row, 3), 0);
-                    let lengths = len(name) | wrap_mul(len(meta), 256) | wrap_mul(len(doc), 65536);
-                    let saved = put_cell(wrap_add(row, 4), lengths);
-                    _cli_save(_cli_name(row), name);
-                    _cli_save(_cli_meta(row), meta);
-                    _cli_save(_cli_doc(row), doc);
-                    _cli_set(c, 1, wrap_add(count, 1));
+                    let count = _cli_get(c, 1);
+                    if count == _cli_slots(c) {
+                        err(4)
+                    } else {
+                        let row = _cli_row(c, count);
+                        _cli_record(row, key, b);
+                        let lengths = len(name) | wrap_mul(len(meta), 256) | wrap_mul(len(doc), 65536);
+                        let saved = put_cell(wrap_add(row, 7), lengths);
+                        _cli_save(_cli_name(row), name);
+                        _cli_save(_cli_meta(row), meta);
+                        _cli_save(_cli_doc(row), doc);
+                        _cli_set(c, 1, wrap_add(count, 1));
+                        ok(key & 9223372036854775807)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Ordinal zero is the operand record. Options follow in declaration order.
+fn _cli_at(c: u64, index: u64) -> u64 {
+    if index == 0 { _cli_operand(c) } else { _cli_row(c, sat_sub(index, 1)) }
+}
+
+fn _cli_lookup(c: u64, key: u64) -> u64 needs { native } {
+    fold i in range(wrap_add(_cli_get(c, 1), 1)) with hit = 0 {
+        let row = _cli_at(c, i);
+        if cell(row) == key { row } else { hit }
+    }
+}
+
+fn cli_rule(c: u64, key: u64, low: u64, high: u64, group: u64) -> result needs { native } {
+    if !_cli_valid(c) {
+        err(1)
+    } else {
+        let row = _cli_lookup(c, key);
+        if _cli_get(c, 4) != 0 {
+            err(21)
+        } else {
+            if row == 0 {
+                err(16)
+            } else {
+                if low > high || high > 9223372036854775807 || (key == 1 && group != 0) {
+                    err(17)
+                } else {
+                    let min = put_cell(wrap_add(row, 4), low);
+                    let max = put_cell(wrap_add(row, 5), high);
+                    let id = put_cell(wrap_add(row, 6), group);
                     ok(key & 9223372036854775807)
                 }
             }
         }
+    }
+}
+
+fn _cli_query(c: u64, key: u64, field: u64) -> result needs { native } {
+    if !_cli_valid(c) {
+        err(1)
+    } else {
+        let row = _cli_lookup(c, key);
+        if row == 0 { err(16) } else { ok(cell(wrap_add(row, field)) & 9223372036854775807) }
+    }
+}
+
+fn cli_count(c: u64, key: u64) -> result needs { native } { _cli_query(c, key, 2) }
+fn cli_last(c: u64, key: u64) -> result needs { native } { _cli_query(c, key, 3) }
+
+fn _cli_missing(c: u64) -> u64 needs { native } {
+    fold i in range(wrap_add(_cli_get(c, 1), 1)) with missing = 0 {
+        let row = _cli_at(c, i);
+        if missing == 0 && cell(wrap_add(row, 2)) < cell(wrap_add(row, 4)) {
+            cell(row)
+        } else { missing }
+    }
+}
+
+fn _cli_incompatible(c: u64, row: u64, group: u64) -> bool needs { native } {
+    fold i in range(_cli_get(c, 1)) with conflict = false {
+        let other = _cli_row(c, i);
+        conflict || (other != row && cell(wrap_add(other, 6)) == group && cell(wrap_add(other, 2)) > 0)
     }
 }

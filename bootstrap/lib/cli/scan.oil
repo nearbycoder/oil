@@ -1,7 +1,8 @@
 // State cells after the handle and size:
 //   2 next argv index, 3 next short byte (zero starts a fresh word),
 //   4 mode (0 unstarted, 1 mixed, 2 options first, 3 literal),
-//   5 source argument, 6 source byte, 7 current value, 8 sticky error.
+//   5 source argument, 6 source byte, 7 current value, 8 sticky error,
+//   9 current key, 10..16 operand record.
 fn cli_start(c: u64, first: u64, mixed: bool) -> result needs { args, native } {
     if !_cli_valid(c) {
         err(1)
@@ -9,7 +10,12 @@ fn cli_start(c: u64, first: u64, mixed: bool) -> result needs { args, native } {
         if first > argc() {
             err(5)
         } else {
-            for i in range(10) { _cli_set(c, i + 2, 0) };
+            for i in range(8) { _cli_set(c, i + 2, 0) };
+            for j in range(wrap_add(_cli_get(c, 1), 1)) {
+                let row = _cli_at(c, j);
+                let seen = put_cell(wrap_add(row, 2), 0);
+                let last = put_cell(wrap_add(row, 3), 0);
+            };
             _cli_set(c, 2, first);
             _cli_set(c, 4, if mixed { 1 } else { 2 });
             ok(0)
@@ -19,6 +25,7 @@ fn cli_start(c: u64, first: u64, mixed: bool) -> result needs { args, native } {
 
 fn cli_arg(c: u64) -> u64 needs { native } { if _cli_valid(c) { _cli_get(c, 5) } else { 0 } }
 fn cli_byte(c: u64) -> u64 needs { native } { if _cli_valid(c) { _cli_get(c, 6) } else { 0 } }
+fn cli_key(c: u64) -> u64 needs { native } { if _cli_valid(c) { _cli_get(c, 9) } else { 0 } }
 fn cli_value(c: u64) -> u64 needs { native } { if _cli_valid(c) { _cli_get(c, 7) } else { 0 } }
 
 // Linux argv strings and their indices fit in 32 bits. Bias the low
@@ -35,14 +42,29 @@ fn _cli_error(c: u64, code: u64) -> result needs { native } {
 }
 
 fn _cli_option(c: u64, row: u64, view: u64) -> result needs { native } {
-    _cli_set(c, 7, view);
-    ok(cell(row) & 9223372036854775807)
+    let n = cell(wrap_add(row, 2));
+    let group = cell(wrap_add(row, 6));
+    let key = cell(row);
+    _cli_set(c, 9, key);
+    if n >= cell(wrap_add(row, 5)) {
+        _cli_error(c, 19)
+    } else {
+        if group != 0 && _cli_incompatible(c, row, group) {
+            _cli_error(c, 20)
+        } else {
+            let seen = put_cell(wrap_add(row, 2), wrap_add(n, 1));
+            let last = put_cell(wrap_add(row, 3), view);
+            _cli_set(c, 7, view);
+            ok(key & 9223372036854775807)
+        }
+    }
 }
 
 // The next word is a value even if it looks like an option or "--".
 fn _cli_separate(c: u64, row: u64) -> result needs { native, args } {
     let next = _cli_get(c, 2);
     if next >= argc() {
+        _cli_set(c, 9, cell(row));
         _cli_error(c, 7)
     } else {
         _cli_set(c, 2, wrap_add(next, 1));
@@ -103,6 +125,7 @@ fn _cli_long(c: u64, index: u64, word: bytes) -> result needs { native, args } {
         if byte_or(word, wrap_add(width, 2), 0) == 61 {
             if _cli_label(row) == 0 {
                 _cli_set(c, 6, wrap_add(width, 2));
+                _cli_set(c, 9, cell(row));
                 _cli_error(c, 8)
             } else {
                 _cli_option(c, row, _cli_view(index, wrap_add(width, 3)))
@@ -120,15 +143,19 @@ fn _cli_step(c: u64) -> result needs { native, args } {
     _cli_set(c, 5, index);
     _cli_set(c, 6, 0);
     _cli_set(c, 7, 0);
+    _cli_set(c, 9, 0);
     if index >= argc() {
-        ok(0)
+        let missing = _cli_missing(c);
+        if missing == 0 { ok(0) } else {
+            _cli_set(c, 9, missing);
+            _cli_error(c, 18)
+        }
     } else {
         let word = arg(index);
         if mode == 3 || byte_or(word, 0, 0) != 45 || byte_or(word, 1, 0) == 0 {
             if mode == 2 { _cli_set(c, 4, 3) };
             _cli_set(c, 2, wrap_add(index, 1));
-            _cli_set(c, 7, _cli_view(index, 0));
-            ok(1)
+            _cli_option(c, _cli_operand(c), _cli_view(index, 0))
         } else {
             if byte_or(word, 1, 0) == 45 {
                 _cli_long(c, index, word)
@@ -157,5 +184,24 @@ fn cli_next(c: u64) -> result needs { native, args } {
                 _cli_step(c)
             }
         }
+    }
+}
+
+// Validate all words before consuming any results. Error locations
+// and counts of the successfully parsed prefix remain available.
+fn cli_parse(c: u64, first: u64, mixed: bool) -> result needs { native, args } {
+    match cli_start(c, first, mixed) {
+        ok(started) {
+            let first_event = cli_next(c);
+            while _cli_get(c, 8) == 0 && _cli_get(c, 9) != 0 {
+                let event = cli_next(c);
+            };
+            if _cli_get(c, 8) == 0 {
+                cli_count(c, 1)
+            } else {
+                err(_cli_get(c, 8) & 255)
+            }
+        }
+        err(code) { err(code) }
     }
 }

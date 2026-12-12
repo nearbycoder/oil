@@ -6,7 +6,7 @@ Build [schema.oil](schema.oil) before the other sources with the
 ## Declare options once
 
 `cli_cells(slots)` is pure and returns the required number of workspace
-cells, 12 + 33 per slot. Pass 0–256 slots. Reserve this many cells in a
+cells, 17 + 36 per slot. Pass 0–256 slots. Reserve this many cells in a
 disjoint region and pass the **cell index** to
 `cli_new(start, slots) -> result`. The success payload is the parser
 handle. No zeroing is needed. Keep the region private until finished.
@@ -85,6 +85,41 @@ bytes are the suffix of `arg(cli_index(view))` starting at
 | 7 | Required value missing |
 | 8 | Value supplied to a flag |
 | 9 | Short option cluster too long |
+
+## Check the complete command line
+
+Use `cli_rule(c, key, low, high, group)` after registration and before
+the first start. Call with key 1 for operands. The inclusive occurrence
+bounds default to 0 and 9223372036854775807. Options with the same nonzero
+group ID exclude one another. An option can repeat within its own limit.
+Operands require group zero. Each call replaces that key's rule and
+returns `ok(key)`. The first successful start freezes the definitions.
+
+`cli_parse(c, first, mixed)` starts a fresh scan and consumes every
+event through end or the first error. Success returns the operand
+count. It needs `args, native`. The same checks apply to `cli_next`.
+A maximum or exclusion violation points at the offending option or
+operand. Minimums are checked at end, operands first and then options in
+declaration order.
+
+* `cli_key(c)` gives the current key, including on a scan error where
+  the key is known. It returns 0 for an unknown key, end or bad handle.
+* `cli_count(c, key)` and `cli_last(c, key)` return the count and last
+  value view for that key. Both start at `ok(0)` and reset on restart.
+  Flags always have a zero view. Errors preserve results for the
+  successfully scanned prefix and exclude the rejected event.
+* Rule setup and queries need `native`. Key lookups scan the table.
+  For a command that changes behavior based on late options, save
+  the query results before restarting to process operands.
+
+| Error | Meaning |
+| --- | --- |
+| 16 | Unregistered key |
+| 17 | Invalid bounds or an operand exclusion group |
+| 18 | Too few occurrences |
+| 19 | Too many occurrences |
+| 20 | Mutually exclusive options |
+| 21 | Definition or rule change after start |
 
 ## Work with a value
 

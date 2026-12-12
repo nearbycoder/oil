@@ -38,6 +38,8 @@ def verify(directory, target):
     numbers = build(directory, target, 'numbers',
                     ['schema.oil', 'scan.oil', 'values.oil', 'numbers.oil',
                      'tests/check.oil', 'tests/numbers.oil'])
+    rules = build(directory, target, 'rules',
+                  ['schema.oil', 'scan.oil', 'tests/check.oil', 'tests/rules.oil'])
     if target == GUEST and not os.environ.get(EMULATOR):
         print(f'Built linux-{target}. Set {EMULATOR} to execute it.')
         return
@@ -46,6 +48,7 @@ def verify(directory, target):
         b'usage: none\nusage: list [options] FILE...\n'
         b'  -a, --all\n      include hidden files\n'
         b'  -A N\n  --max-count COUNT\n      limit results\n'))
+    scan.rules(check, [*run, rules])
     scan.events(check, [*run, scanner])
     scan.compare_getopt([*run, scanner])
     name = '--' + '12345678' * 8
