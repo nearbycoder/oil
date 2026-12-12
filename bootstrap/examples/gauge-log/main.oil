@@ -1,0 +1,52 @@
+const MAX: u64 = 18446744073709551615;
+const DIGITS: u64 = 20;
+
+// Cell 0 counts retained bytes. Keep one byte past the width limit so
+// even an overlong row of zeros fails, then drain through the next LF.
+const USED: u64 = 0;
+const ROW: u64 = 8;
+const INPUT: u64 = ROW + DIGITS + 1;
+
+// A bad prefix keeps its first error offset through the rest of the fold.
+fn append_digit(state: result<option<u64>, u64>, byte: u64, at: u64) -> result<option<u64>, u64> {
+    let previous = try state;
+    let n = match previous { none { 0 } some(value) { value } };
+    // Bytes below ASCII '0' wrap to values above 9.
+    let digit = wrap_sub(byte, 48);
+    if at >= DIGITS || digit > 9 || n > (MAX - digit) / 10 {
+        err(at)
+    } else { ok(some(wrap_add(wrap_mul(n, 10), digit))) }
+}
+
+private fn finish_row() -> unit needs { native, stdout } {
+    let empty: result<option<u64>, u64> = ok(none);
+    let reading = fold i in range(cell(USED)) with state = empty {
+        append_digit(state, packed_get(sat_add(ROW, i)), i)
+    };
+    match reading {
+        err(at) { write("invalid at byte "); print(at) }
+        ok(sample) { match sample { none { print("missing") } some(value) { print(value) } } }
+    };
+    let reset = put_cell(USED, 0);
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    while true {
+        let count = match packed_read(INPUT, 4096) {
+            ok(n) { n }
+            err(code) { fault_status("stdin error", code, 2) }
+        };
+        if count == 0 { break };
+        for i in range(count) {
+            let byte = packed_get(sat_add(INPUT, i));
+            let used = cell(USED);
+            if byte == 10 { finish_row() } else {
+                if used <= DIGITS {
+                    let saved = packed_set(ROW + used, byte);
+                    let size = put_cell(USED, used + 1);
+                }
+            }
+        }
+    };
+    if cell(USED) > 0 { finish_row() }
+}
