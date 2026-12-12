@@ -17,6 +17,8 @@ printf 'one\nOil and oil\n' | ./ogrep -Fino --column oil
 ./ogrep -n '^fn (search|scan)' main.oil entry.oil
 ./ogrep -g '*.oil' --sort path -- '-> u64' .
 ./ogrep --files -g '*.oil' .
+printf 'name=oil\n' | ./ogrep -r '$2:$1' '(\w+)=(\w+)'
+printf 'first\nsecond\n' | ./ogrep -Un 'first\nsecond'
 ./ogrep --help
 ```
 
@@ -26,29 +28,35 @@ the output path.
 
 ## Interface
 
-`ogrep [OPTIONS] [--] PATTERN [PATH|-]...` searches for one regular
-expression. Use `-F` to interpret punctuation literally. A pattern without
-regex syntax also takes the literal fast path. Supply the pattern
-positionally or with `-e`. Short options can be combined (`-in`) and
-operands can be attached (`-m2`, `--max-count=2`).
+`ogrep [OPTIONS] [--] PATTERN [PATH|-]...` searches for regular
+expressions by default. Use `-F` to interpret punctuation literally.
+Supply a positional pattern or repeat `-e PATTERN` and `-f FILE` in
+priority order. Pattern files accept LF and CRLF, including blank
+patterns. Use `-f -` to read patterns from stdin and search named
+paths or the current directory. Short options can be combined (`-in`)
+and operands can be attached (`-m2`, `--max-count=2`).
 
 The default input is stdin. Mix one `-` operand with other paths to
 read a pipe at that point in the argument list. Each file starts with
 fresh line numbers, byte offsets, context and match limits. Multiple
 paths and directory searches show filenames by default. The command
 `ogrep --files [PATH]...` lists paths, defaulting to the current directory.
-The exit status
-is 0 for selection, 1 for no selection, and 2 for invalid options,
+The exit status is 0 for selection, 1 for no selection, and 2 for invalid options,
 unsupported inputs, limit violations or I/O errors. A successful quiet
 search stops immediately and overrides earlier input errors.
 
 | Controls | Effect |
 | --- | --- |
 | `-F`, `--no-fixed-strings`, `-e PATTERN`, `--` | Literal or regex mode, explicit pattern, end options |
-| `-i`, `-s`, `-S` | ASCII insensitive, sensitive, or smart case |
-| `-w`, `-x`, `-v` | ASCII word, whole record, or inverted selection |
+| `-i`, `-s`, `-S` | Ignore case, match case or use smart case |
+| `-w`, `-x`, `-v` | Word boundaries, whole record, or inverted selection |
 | `-n`, `-N`, `-b`, `--column` | Show or hide line numbers, byte offsets and byte columns |
 | `-o`, `--trim`, `--passthru` | Non-overlapping hits, trim leading whitespace, or include nonmatching records |
+| `-U`, `--multiline-dotall` | Allow spans across lines and optionally let dot consume separators |
+| `-r TEXT`, `--replace=TEXT` | Substitute matches using `$0`, `$1`, `$name`, `${name}` and `$$` |
+| `--heading`, `--vimgrep` | Print one heading per visible file or one located row per match |
+| `-M N`, `--max-columns-preview` | Omit long lines or show a UTF-8 preview |
+| `--field-match-separator`, `--field-context-separator`, `--context-separator` | Change result, context or group separators, including escaped bytes like `\x00` |
 | `-m N`, `-q` | Stop after N selected records or report only a status |
 | `-A N`, `-B N`, `-C N` | Show N lines after, before or on both sides of each match |
 | `--no-context-separator` | Omit the separator between disjoint groups |
@@ -58,18 +66,43 @@ search stops immediately and overrides earlier input errors.
 | `-a`, `--binary`, `--crlf`, `--null-data` | Print raw text, search discovered binary files, recognize CRLF, or split at NUL |
 | `--files`, `--hidden`, `-L`, `--one-file-system` | List paths, include hidden entries, follow symlinks, restrict device crossings |
 | `-g GLOB`, `--iglob GLOB` | Ordered include and exclude rules, optionally ignoring ASCII case |
+| `-t NAME`, `-T NAME`, `--type-list`, `--type-add`, `--type-clear` | Select, exclude, list or redefine file types |
+| `--ignore-file PATH`, `--no-ignore-files`, `--glob-case-insensitive` | Load or suppress explicit ignores and change glob case handling |
 | `--no-ignore`, `-u`, `-uu`, `-uuu` | Disable ignore rules, then also include hidden and binary files |
 | `-d N`, `--max-filesize N[K\|M\|G]` | Limit depth or file size during traversal |
 | `--sort path`, `--sortr path`, `-j1` | Sort each directory forward or backward, single-threaded |
 
 ## Matching and streaming
 
-The [regex engine](regex/README.md) supports anchors, alternation, groups, classes, escaped
-characters, word boundaries and greedy or lazy repetitions, including
+The [regex engine](regex/README.md) supports anchors, alternation,
+groups, classes, escapes, word boundaries and greedy or lazy repetitions, including
 bounded repetitions. It scans UTF-8 scalars by default. Use
 `--no-unicode` for byte mode. Empty matches advance one byte. Regex
-programs must fit in 8,191 instructions. Unsupported syntax, including
-backreferences and lookaround, gives status 2.
+programs must fit in 8,191 instructions. `-P`, `--engine=pcre2` and
+`--engine=auto` enable a subset of extended syntax in the Oil matcher,
+including fixed-width lookaround and backreferences. No PCRE2 library
+is loaded. See the matcher limits before relying on extensions.
+
+`-E` or `--encoding` selects `auto`, `none`, UTF-8, UTF-16LE, UTF-16BE
+or Windows-1252. `latin1` is an alias for Windows-1252. Automatic mode
+recognizes UTF-8 and UTF-16 byte-order marks. `--encoding=none` preserves
+the original bytes. A decoder keeps incomplete scalars across reads and
+replaces malformed sequences with U+FFFD. Binary detection and offsets
+use the resulting stream.
+
+With `-U`, patterns that can cross a line boundary or use whole-input
+anchors read through EOF before matching. This mode accepts up to
+4,000,000 decoded bytes per input. It also handles lookaround,
+backreferences and non-LF record endings. For ordinary LF input, a
+pattern confined to one record still streams and `-c` counts each
+selected line once. Combining `-Uov` with `\A` or `(?-m)^` can print
+additional inverted lines compared with ripgrep.
+
+Output preserves physical line numbers and the start of each matched span.
+A transformed record or multiline group must fit in 4 MiB, including its
+terminator. Adjacent rewritten lines have their own rendered numbering.
+Length-changing replacements can change columns and offsets for `-o` on
+that row. The original input files are never modified.
 
 The packed scanner checks case-sensitive, unanchored literals of 1–32
 bytes. It locates candidate bytes or adjacent pairs and compares up to
@@ -103,27 +136,31 @@ allows hits in its last after-context window, without extending it again.
 Some inverted combinations of `-m`, `-B` and `--stop-on-nonmatch` can
 differ from ripgrep near that limit.
 
-The pattern limit is 8,192 bytes. The general reader supports records of at
-most 4,000,000 bytes, excluding the LF or NUL terminator. Earlier output
-may already have been written when a later record exceeds the bound.
-There is no overall file-size limit. Option and literal setup uses the
-seed's byte access by index and can be expensive on long arguments.
-Word and case rules are ASCII. There is no transcoding. The timing of binary notices
-and the first inverted run with `--stop-on-nonmatch` can differ from
-ripgrep when blocks split differently. Use `-a` for
-byte-preserving output or `--null-data` to split at NUL.
+The pattern and replacement limits are each 8,192 bytes. A combined
+pattern includes the grouping and escapes needed for ordered alternatives.
+Each pattern file must fit in 8,192 bytes and contain no NUL bytes.
+The general reader accepts up to 4,000,000 bytes per record, excluding
+the LF or NUL terminator. Earlier output may already have been written
+when a later record exceeds the bound. Single-line mode streams input
+without an overall file-size limit. Option and literal setup can be
+expensive on long arguments because the seed reads bytes by index.
+
+The timing of binary notices and the first inverted run with
+`--stop-on-nonmatch` can differ from ripgrep when blocks split differently.
+Use `-a --encoding=none` for raw text or `--null-data` to split at NUL.
 
 ## Paths and limits
 
-Directory walks are deterministic and single-threaded. Each explicit
-root is processed in argument order. Recursive searches skip hidden
+[Directory walks](paths/README.md) are deterministic and single-threaded.
+Each explicit root is processed in argument order. Recursive searches skip hidden
 entries, ignored files and binary inputs by default. Explicit files are
 searched directly. Use `--no-ignore-parent`, `--no-ignore-dot`,
 `--no-ignore-vcs`, `--no-ignore-exclude`, `--no-require-git` or
 `--ignore-file-case-insensitive` to adjust ignore handling. Parent
 rules are limited to named relative ancestors under the current directory.
 
-The parser accepts 4,096 positional arguments and 1,024 glob options.
+The parser accepts 4,096 positional arguments, 1,024 pattern sources and
+1,024 combined glob, ignore-file and type options.
 Individual glob strings and walked paths are limited to 4,095 bytes.
 Directory entries and ignore rules share 800,000 cells along the active
 path. Expanded globs use at most 80,000 cells.
@@ -138,7 +175,7 @@ are built and checked as ELF files. On Linux x64 set `QEMU_AARCH64` to
 a user-mode emulator to run the ARM64 compiler and executable, and compare
 both compilers' builds byte for byte. On ARM64 use `QEMU_X86_64`.
 
-The test compares exact stdout and statuses with `rg --no-config`,
+The test compares exact stdout and statuses with `rg --no-config -j1`,
 adding `-F` for the literal suite and explicit path sorting for tree cases.
 Diagnostic wording differs. Set `RG` to select a reference binary and
 `OGREP_MIXED=2500` to extend the seeded combinations. The target is
@@ -147,5 +184,6 @@ for NUL-delimited line anchors and inverted passthru at the match limit.
 The verification script also runs traversal checks. With an emulator it
 runs the standalone regex checks using both compilers. Run
 `python3 regex/verify.py --oracle` to add seeded generated patterns.
-This implementation is separate from the [hosted CLI](../../../tools/ogrep)
-measured in the published benchmarks.
+Run `python3 bench/standalone_parity.py --tool ogrep --gaps` from the
+repository root for the shared comparison suite. This executable is
+separate from the [hosted CLI](../../../tools/ogrep).

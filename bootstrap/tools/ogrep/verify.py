@@ -312,18 +312,23 @@ def invoke(command, args, data):
 def live(command):
     # The upstream writer stays open. A command with a satisfied limit
     # must finish without a further read or an EOF from the producer.
-    for args, expected in [
+    cases = [
         (["-c", "-m1", "abcd"], b"1\n"),
         (["-q", "abcd"], b""),
         (["-l", "abcd"], b"<stdin>\n"),
         (["-m1", "-n", "abcd"], b"1:abcd\n"),
+        (["-Eutf-16le", "-m1", "-n", "abcd"], b"1:abcd\n"),
+        (["-Um1", "-n", "abcd"], b"1:abcd\n"),
+        (["-Um1", "-n", "abc[d]"], b"1:abcd\n"),
         (["--stop-on-nonmatch", "-c", "abcd"], b"1\n"),
         (["--stop-on-nonmatch", "-n", "abcd"], b"1:abcd\n"),
-    ]:
+    ]
+    for args, expected in cases:
         with subprocess.Popen([*command, *args], stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
             try:
-                proc.stdin.write(b"abcd\n" if "--stop-on-nonmatch" not in args else b"abcd\ngap\nabcd\n")
+                payload = "abcd\ngap\nabcd\n" if "--stop-on-nonmatch" in args else "abcd\n"
+                proc.stdin.write(payload.encode("utf-16le" if "-Eutf-16le" in args else "utf-8"))
                 proc.stdin.flush()
                 status = proc.wait(timeout=5)
                 output = proc.stdout.read()
@@ -352,6 +357,8 @@ def live(command):
             if proc.poll() is None:
                 proc.kill()
 
+    return len(cases) + 1
+
 
 def verify(command):
     # Multiple file operands must produce deterministic output in argument
@@ -374,7 +381,7 @@ def verify(command):
             raise AssertionError((j, args, expected[0], expected[1][:100],
                                   actual[0], actual[1][:100], actual[2][:200]))
 
-    for args, data, error in (
+    limits = (
         (["a" * 8193], b"", b"literal exceeds"),
         (["-e", "a"] * 1025, b"a\n", b"more than 1024 patterns"),
         (["--files", "-g", "a" * 4096], b"", b"glob too long"),
@@ -382,12 +389,17 @@ def verify(command):
         (["needle"], b"x" * 4000001 + b"\nneedle\n", b"record exceeds"),
         (["-B4097", "x"], b"x", b"before-context exceeds"),
         (["-B2", "x"], b"q" * 2500000 + b"\n" + b"q" * 2000000, b"exceed window"),
-    ):
+        (["-U", r"x\ny"], b"x" * 4000001, b"multiline input exceeds"),
+        (["-r", "y" * 8193, "x"], b"x\n", b"replacement exceeds"),
+        (["-r", "y" * 8192, "x"], b"x" * 513 + b"\n", b"expanded row exceeds"),
+    )
+    for args, data, error in limits:
         status, out, err = invoke(command, args, data)
         if status != 2 or out or error not in err:
             raise AssertionError((args[:1], status, out[:100], err[:100]))
-    live(command)
-    print(f"ogrep {Path(command[-1]).name}: {i} literal and {j} CLI comparisons against rg {version}, 7 limit and 7 live pipe checks passed")
+    pipes = live(command)
+    print(f"ogrep {Path(command[-1]).name}: {i} literal and {j} CLI comparisons against rg {version}, "
+          f"{len(limits)} limit and {pipes} live pipe checks passed")
 
 
 if __name__ == "__main__":

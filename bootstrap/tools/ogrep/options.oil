@@ -13,7 +13,13 @@
 // 92..93 regex iteration, 95 preserve stdin, 96 prior context, 97 recursive,
 // 98 search binary, 99 skipped binary, 100..119 regex engine,
 // 120 aggregate status, 121 hidden, 122 follow, 123 no-ignore, 124 depth + 1,
-// 125 file size + 1, 126 list files. Paths at 35000, glob triples at 40000.
+// 125 file size + 1, 126 list files, 176..183 path controls, 184 replacements,
+// 185..187 path options, 188 engine, 189 multiline, 190 dotall, 191..195 separators,
+// 196..198 headings, 199 vimgrep, 200..201 long lines, 202..204 patterns, 205 catalog,
+// 206..209 formatting, 210..213 pattern files, 214..221 replacements, 222..229 decoder,
+// 230..247 multiline. Positional arguments at 35000, path option triples at 40000,
+// digit pairs at 50000, pattern sources at 51000, joined pattern at 70000,
+// pattern file at 90000, replacement tokens at 100000.
 fn set(index: u64, value: u64) -> unit needs { native } {
     let saved = put_cell(index, value);
 }
@@ -396,16 +402,25 @@ fn options() -> unit needs { native, args } {
 
 fn usage() -> unit needs { stdout } {
     print("Usage: ogrep [OPTIONS] [--] PATTERN [PATH|-]...");
+    print("       ogrep [OPTIONS] (-e PATTERN | -f FILE)... [PATH|-]...");
+    print("       ogrep --files [OPTIONS] [PATH]...");
     print("Search stdin, files or directory trees. Use -F for fixed strings.");
-    print("  -F  literal   -e PATTERN   -i  ignore ASCII case   -s  sensitive   -S  smart");
-    print("  -w  ASCII word   -x  whole line   -v  invert   -m N  limit selected lines");
+    print("  -F  literal   -e PATTERN   -f FILE   -i  ignore case   -s  sensitive   -S  smart");
+    print("  -w  word   -x  whole line   -v  invert   -m N  limit selected records");
+    print("  -E ENCODING  auto, none, UTF-8, UTF-16LE, UTF-16BE, windows-1252 or latin1");
+    print("  -U  multiline   --multiline-dotall   --no-unicode   --engine=default|auto|pcre2");
+    print("  -P  enable limited extensions in the Oil matcher   -r TEXT  replace with captures");
     print("  -n  numbered   -b  byte offsets   --column   -o  only matches   --trim");
+    print("  -M N  omit long lines   --max-columns-preview   --vimgrep   --heading");
     print("  -c  count lines   --count-matches   --include-zero   -q  quiet   --passthru");
     print("  -H  filename   -I  hide name   -0  NUL after name   -l  list matching file");
-    print("  --files-without-match   -a  text   --null-data   --crlf");
+    print("  --files-without-match   -a  text   --binary   --null-data   --crlf");
     print("  -A N  after   -B N  before   -C N  both   --no-context-separator");
-    print("  --stop-on-nonmatch  stop after the first run of selected records");
-    print("  --files   --hidden   -L  follow links   --no-ignore   -g GLOB   --iglob GLOB");
+    print("  --field-match-separator TEXT   --field-context-separator TEXT");
+    print("  --context-separator TEXT   --path-separator BYTE   --stop-on-nonmatch");
+    print("  --files   --hidden   -L  follow links   --no-ignore   --ignore-file FILE");
+    print("  -g GLOB   --iglob GLOB   --glob-case-insensitive   --one-file-system");
+    print("  -t TYPE   -T TYPE   --type-list   --type-add SPEC   --type-clear TYPE");
     print("  -d N  maximum depth   --max-filesize N[K|M|G]   --sort path   --sortr path   -j1");
-    print("  -u  include ignored files   -uu  also hidden   -uuu  also binary   --one-file-system")
+    print("  -u  include ignored files   -uu  also hidden   -uuu  also binary")
 }
