@@ -125,6 +125,23 @@ def sorting(rng):
     yield ['BEGIN{a[10]=7;a[2]=3;a[1]=9;for(i in a) print i,a[i]}'], b""
 
 
+def ignorecase():
+    data = rows(["AXxB", "zoo", "A", "a", "AXb", "[abc]", "word", "Zoo", "APPLE"])
+    for script in [
+        '{print ($1=="a"),($1<"["),($1>"Z"),index($1,"Xb"),($1~/xb/)}',
+        '{m[$1]++} END{print length(m),m["A"],m["a"],("Apple" in m)}',
+        '{print split($0,a,"x"),split($0,a,/x/),split($0,a,"[x]")}',
+        '{a[$0]=$0} END{n=asort(a,b);asorti(a,c);for(i=1;i<=n;i++)print b[i],c[i]}',
+        '{a[$0]=1} END{PROCINFO["sorted_in"]="@ind_str_desc";for(k in a)print k}',
+        'BEGIN{IGNORECASE="0"; print ("A"=="a"); IGNORECASE=0; print ("A"=="a")}',
+    ]:
+        yield ["-v", "IGNORECASE=1", script], data
+    for sep in ["x", "[x]"]:
+        yield ["-v", "IGNORECASE=1", "-F", sep, "{print NF,$1,$2,$3}"], data
+        yield ["-v", "RS=" + sep, "BEGIN{IGNORECASE=1} {print NR,$0,RT}"], b"aXbxCxD"
+    yield ['BEGIN{FS="[x]"} {print NF,$1,$2; IGNORECASE=!IGNORECASE}'], b"oneXtwo\n" * 6
+
+
 def patterns(rng):
     data = rows("".join(t) for n in range(5) for t in itertools.product("ab1", repeat=n))
     for pattern in ["a*", "^", "a+", "a?b*", "([ab]+)([0-9]?)", "[[:digit:]]+",
@@ -180,7 +197,7 @@ def check(command):
     rng = random.Random(6533)
     env = dict(os.environ, LC_ALL="C")
     count = 0
-    for args, data in itertools.chain(expressions(rng), edited_fields(), types(), numbers(rng), composite_keys(), flow(), patterns(rng), formatting(rng), sorting(rng)):
+    for args, data in itertools.chain(expressions(rng), edited_fields(), types(), numbers(rng), composite_keys(), flow(), ignorecase(), patterns(rng), formatting(rng), sorting(rng)):
         expected = subprocess.run(["gawk", *args], input=data, capture_output=True, timeout=15, env=env)
         actual = subprocess.run([*command, *args], input=data, capture_output=True, timeout=20,
                                 env=dict(env, PATH=""))

@@ -34,6 +34,9 @@ specialized projection and column-total paths.
   comparisons, regular-expression matching, short-circuit Boolean
   operations and conditional expressions. A field assigned a number retains
   the original binary64 value after rebuilding the printable record.
+* `IGNORECASE` folds ASCII letters for string comparisons, `index`, regular
+  expressions (including regex field and record separators) and sorting.
+  Array keys and one-byte string delimiters remain case sensitive.
 * Scalar associative arrays, `in`, `delete`, composite keys joined with
   `SUBSEP`, `length`, `isarray`, `typeof`, `asort` and `asorti`. Test a
   composite key with `if ((region, month) in sales)`. Missing keys stay

@@ -334,11 +334,13 @@ fn ae_store(dest: u64, v: u64) -> unit needs { native } {
     ae_put(dest,3,size)
 }
 
-fn ae_compare(s: u64, n: u64, t: u64, m: u64) -> u64 needs { native } {
+fn ae_compare(s: u64, n: u64, t: u64, m: u64, ignore: bool) -> u64 needs { native } {
     let first = fold i in range(if n < m { n } else { m }) with result = 1 {
-        if result != 1 || ae_at(s,i) == ae_at(t,i) { result } else {
-            if ae_at(s,i) < ae_at(t,i) { 0 } else { 2 }
-        }
+        let a = ae_at(s,i);
+        let b = ae_at(t,i);
+        let left = if ignore { ar_lower(a) } else { a };
+        let right = if ignore { ar_lower(b) } else { b };
+        if result != 1 || left == right { result } else { if left < right { 0 } else { 2 } }
     };
     if first != 1 || n == m { first } else { if n < m { 0 } else { 2 } }
 }
@@ -391,7 +393,7 @@ fn ae_lookup(owner: u64, p: u64, n: u64, create: bool) -> u64 needs { native } {
     ae_set(2300014,0);
     while cell(2300013) != 0 && cell(2300014) == 0 {
         let item = cell(2300013);
-        if ae_at(item,9) == owner && ae_at(item,8) == n && ae_compare(ae_at(item,7),n,p,n) == 1 {
+        if ae_at(item,9) == owner && ae_at(item,8) == n && ae_compare(ae_at(item,7),n,p,n,false) == 1 {
             ae_set(2300014,item)
         };
         ae_set(2300013,ae_at(item,6))
@@ -468,10 +470,17 @@ fn ae_initialize() -> unit needs { native } {
     }
 }
 
+// Refresh the matcher when IGNORECASE changes. FS and RS may run
+// before any expression has requested a regular expression match.
+fn ae_store_symbol(dest: u64, value: u64) -> unit needs { native } {
+    ae_store(dest,value);
+    if dest == ae_builtin(19) { ar_ignorecase(ae_truth(value)) }
+}
+
 fn awk_assign_span(name: bytes, p: u64, n: u64) -> unit needs { native } {
     ae_initialize();
     ae_reset();
-    ae_store(ae_symbol(name),ae_input(p,n))
+    ae_store_symbol(ae_symbol(name),ae_input(p,n))
 }
 
 fn awk_assign(name: bytes, value: bytes) -> unit needs { native } {
@@ -988,7 +997,7 @@ fn ae_commit(place: u64, value: u64) -> unit needs { native, stdout } {
                     if ae_len(text) > 4096 { ae_bad("oawk filename too long at record") };
                     ae_copy(30000,ae_ptr(text),ae_len(text));
                     ae_set(329,ae_len(text))
-                } else { ae_store(place,value) }
+                } else { ae_store_symbol(place,value) }
             }
         }
     }
@@ -1008,7 +1017,7 @@ fn ae_order(a: u64, b: u64) -> u64 needs { native } {
     if ae_numeric(a) && ae_numeric(b) { an_cmp(ae_at(a,1),ae_at(b,1)) } else {
         let left = ae_text(a);
         let right = ae_text(b);
-        ae_compare(ae_ptr(left),ae_len(left),ae_ptr(right),ae_len(right))
+        ae_compare(ae_ptr(left),ae_len(left),ae_ptr(right),ae_len(right),ae_truth(ae_builtin(19)))
     }
 }
 fn ae_compare_op(op: u64, order: u64) -> bool {
@@ -1020,7 +1029,6 @@ fn ae_compare_op(op: u64, order: u64) -> bool {
 fn ae_regex(source: u64, pattern: u64, offset: u64) -> bool needs { native, stdout } {
     let text = ae_text(source);
     let re = ae_text(pattern);
-    ar_ignorecase(ae_truth(ae_builtin(19)));
     let matched = ar_match(ae_ptr(text),ae_len(text),ae_ptr(re),ae_len(re),offset);
     if !matched && ar_error() != 0 { ae_bad(ar_error_text()) };
     matched
@@ -1119,7 +1127,8 @@ fn ae_find_text(text: u64, needle: u64) -> u64 needs { native } {
     let n = ae_len(text);
     let m = ae_len(needle);
     ae_set(2300080,0);
-    while wrap_add(cell(2300080),m) <= n && ae_compare(wrap_add(p,cell(2300080)),m,q,m) != 1 {
+    let ignore = ae_truth(ae_builtin(19));
+    while wrap_add(cell(2300080),m) <= n && ae_compare(wrap_add(p,cell(2300080)),m,q,m,ignore) != 1 {
         ae_inc(2300080)
     };
     if wrap_add(cell(2300080),m) <= n { wrap_add(cell(2300080),1) } else { 0 }
@@ -1693,12 +1702,20 @@ fn ae_tuple(entry: u64, mode: u64, indexed: bool) -> u64 needs { native } {
     ae_put(row,5,index);
     row
 }
+// Sorting uses the original byte spelling to break folded ties.
+// Array lookup itself is always case sensitive.
+fn ae_sort_compare(s: u64, n: u64, t: u64, m: u64) -> u64 needs { native } {
+    let ignore = ae_truth(ae_builtin(19));
+    let common = if n < m { n } else { m };
+    let order = if ignore { ae_compare(s,common,t,common,true) } else { 1 };
+    if order == 1 { ae_compare(s,n,t,m,false) } else { order }
+}
 fn ae_before(a: u64, b: u64, desc: bool) -> bool needs { native } {
     let number = if ae_at(a,1) != ae_at(b,1) {
         if ae_at(a,1) < ae_at(b,1) { 0 } else { 2 }
     } else { an_cmp(ae_at(a,2),ae_at(b,2)) };
     let value = if number == 1 {
-        ae_compare(ae_at(a,3),ae_at(a,4),ae_at(b,3),ae_at(b,4))
+        ae_sort_compare(ae_at(a,3),ae_at(a,4),ae_at(b,3),ae_at(b,4))
     } else { number };
     if value != 1 { (value == 0) != desc } else {
         let left = ae_at(a,5);
@@ -1709,7 +1726,7 @@ fn ae_before(a: u64, b: u64, desc: bool) -> bool needs { native } {
         } else {
             let x = cell(a);
             let y = cell(b);
-            let index = ae_compare(ae_at(x,7),ae_at(x,8),ae_at(y,7),ae_at(y,8));
+            let index = ae_sort_compare(ae_at(x,7),ae_at(x,8),ae_at(y,7),ae_at(y,8));
             (index == 0) != desc
         }
     }
