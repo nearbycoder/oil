@@ -1,0 +1,44 @@
+// Use an independent process so the entire workspace is available.
+fn main() -> unit needs { native } {
+    let capacity = 33554352;
+    let a = must_value(arena_new(0, 4194304, 1));
+    let h = must_value(arena_alloc(a, capacity));
+    expect(arena_remaining(a), 0);
+    reject(buf_reserve(a, h, 33554353), 3);
+    expect(buf_resize(a, h, capacity, 255), capacity);
+    expect(buf_count(a, h, 0, capacity, 255), capacity);
+    expect(buf_set(a, h, 33554351, 0), 0);
+    expect(buf_find(a, h, 0, capacity, 0), 33554351);
+    reject(buf_set(a, h, capacity, 0), 5);
+    reject(buf_get(a, h, capacity), 5);
+    reject(buf_push(a, h, 0), 3);
+    expect(buf_clear(a, h), 0);
+    reject(buf_get(a, h, 0), 5);
+    expect(buf_resize(a, h, capacity, 0), capacity);
+    expect(buf_count(a, h, 0, capacity, 0), capacity);
+    expect(arena_close(a), 0);
+
+    // The largest descriptor table places its final metadata past cell
+    // 65,535. A truncated descriptor index would corrupt the first slot.
+    let b = must_value(arena_new(0, 4194304, 16383));
+    let first = must_value(arena_alloc(b, 1));
+    expect(buf_push(b, first, 231), 1);
+    reject(buf_get(b, h, 0), 4);
+    for i in range(16380) {
+        let reserved = must_value(arena_alloc(b, 1));
+        expect(buf_push(b, reserved, i % 256), 1)
+    };
+    let mark = must_value(arena_mark(b));
+    let last = must_value(arena_alloc(b, 2));
+    expect(buf_push(b, last, 241), 1);
+    expect(buf_push(b, last, 242), 2);
+    expect(arena_slots_left(b), 0);
+    reject(arena_alloc(b, 1), 3);
+    expect(arena_check(b), 16383);
+    expect(buf_get(b, last, 1), 242);
+    expect(buf_get(b, first, 0), 231);
+    expect(arena_rewind(b, mark), 2);
+    reject(buf_get(b, last, 0), 4);
+    expect(arena_check(b), 16381);
+    expect(arena_close(b), 0)
+}

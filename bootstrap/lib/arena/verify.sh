@@ -32,7 +32,7 @@ verify_program() {
             continue
         fi
         case "$name" in
-            allocator)
+            allocator|limits)
                 "${run[@]}" </dev/null >"$d/output"
                 cmp /dev/null "$d/output"
                 ;;
@@ -62,6 +62,7 @@ verify_program() {
 }
 
 verify_program allocator "${tests[@]}"
+verify_program limits tests/check.oil tests/limits.oil
 verify_program streams tests/check.oil tests/streams.oil
 verify_program hex examples/hex.oil
 verify_program manifest examples/manifest.oil
