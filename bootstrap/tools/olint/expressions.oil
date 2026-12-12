@@ -92,7 +92,7 @@ fn compare(i: u64) -> unit needs { native } {
 
 // Parse a decimal token in full. A value outside the compiler's u64 range
 // must never be mistaken for its wrapped low bits.
-fn integer(i: u64) -> bool needs { native } {
+fn decimal_value(i: u64) -> bool needs { native } {
     set(60, 0);
     digit(first(i)) && fold j in range(size(i)) with valid = true {
         let n = cell(60);
@@ -100,6 +100,158 @@ fn integer(i: u64) -> bool needs { native } {
         let fits = n < 1844674407370955161 || (n == 1844674407370955161 && digit_value <= 5);
         if valid && fits { set(60, wrap_add(wrap_mul(n, 10), digit_value)) };
         valid && fits
+    }
+}
+
+// A resolved constant has the same scalar type as a decimal literal.
+// Follow only reader links so a label, projection or shadow never acquires
+// the value of a constant with the same spelling.
+fn constant_read_target(i: u64) -> u64 needs { native } {
+    let d = target(i);
+    if role(i) == 6 && d != 0 && get(d, 10) == 4 { d } else { 0 }
+}
+
+fn integer(i: u64) -> bool needs { native } {
+    if digit(first(i)) { decimal_value(i) } else {
+        let d = constant_read_target(i);
+        if d != 0 && get(d, 11) != 0 {
+            set(60, get(d, 12));
+            true
+        } else { false }
+    }
+}
+
+fn constant_rank(i: u64) -> u64 needs { native } {
+    let c = first(i);
+    if !constant_operator(i) { 0 } else {
+        if c == 124 { 1 } else { if c == 94 { 2 } else {
+            if c == 38 { 3 } else { if c == 43 || c == 45 { 4 } else { 5 } }
+        } }
+    }
+}
+
+// Cell 60 holds the right operand, then the result. Verify each
+// intermediate before accepting it, even if a later operation masks it.
+fn reduce_constant(i: u64, left: u64) -> bool needs { native } {
+    let c = first(i);
+    let right = cell(60);
+    if c == 43 { set(60, wrap_add(left, right)) };
+    if c == 45 { set(60, wrap_sub(left, right)) };
+    if c == 42 { set(60, wrap_mul(left, right)) };
+    if right != 0 {
+        if c == 47 { set(60, left / right) };
+        if c == 37 { set(60, left % right) }
+    };
+    if c == 38 { set(60, left & right) };
+    if c == 94 { set(60, left ^ right) };
+    if c == 124 { set(60, left | right) };
+    (c != 43 || cell(60) >= left) && (c != 45 || left >= right) &&
+        (c != 42 || if right == 0 { true } else { left <= 18446744073709551615 / right }) &&
+        ((c != 47 && c != 37) || right != 0)
+}
+
+// The compiler permits 512 pending operators and opening parentheses.
+// Each frame stores the token and left operand. A chain of constant
+// references uses cached values and never consumes frames.
+fn constant_frame(depth: u64) -> u64 { wrap_add(2924000, wrap_mul(depth, 2)) }
+
+fn checked_value(begin: u64, end: u64, diagnose: bool) -> bool needs { native } {
+    set(129, 0);
+    set(130, begin);
+    set(131, 1);
+    while cell(130) < end || cell(129) != 0 {
+        let t = cell(130);
+        let depth = cell(129);
+        let c = if t < end { first(t) } else { 0 };
+        if cell(131) != 0 {
+            if t >= end { break };
+            if c == 40 {
+                if depth == 512 { break };
+                set(constant_frame(depth), t);
+                inc(129)
+            } else {
+                if !integer(t) {
+                    if diagnose && digit(c) { note(t, constant_arithmetic()) };
+                    break
+                };
+                set(131, 0)
+            };
+            inc(130)
+        } else {
+            let top = if depth == 0 { 0 } else { constant_frame(before(depth)) };
+            let rank = if t == end { 0 } else { constant_rank(t) };
+            if c == 41 && top != 0 && first(cell(top)) == 40 {
+                set(129, before(depth));
+                inc(130)
+            } else {
+                if rank != 0 && (top == 0 || rank > constant_rank(cell(top))) {
+                    if depth == 512 { break };
+                    set(constant_frame(depth), t);
+                    put(constant_frame(depth), 1, cell(60));
+                    inc(129);
+                    inc(130);
+                    set(131, 1)
+                } else {
+                    if top == 0 || first(cell(top)) == 40 { break };
+                    if !reduce_constant(cell(top), get(top, 1)) {
+                        if diagnose { note(cell(top), constant_arithmetic()) };
+                        break
+                    };
+                    set(129, before(depth))
+                }
+            }
+        }
+    };
+    cell(130) == end && cell(129) == 0 && cell(131) == 0
+}
+
+// Return the inclusive endpoints in cells 132 and 133. An unresolved
+// bound cannot prove that a handler rejects a valid service value.
+fn checked_bounds(t: u64) -> bool needs { native } {
+    let limit = unsigned_limit_at(t);
+    set(132, 0);
+    set(133, limit);
+    if first(after(t)) != 91 { true } else {
+        let dots = range_separator(t);
+        let end = after_type(t);
+        if dots == 0 || end == after(t) { false } else {
+            let low = wrap_add(t, 2);
+            let high = wrap_add(dots, 3);
+            let a = checked_value(low, dots, true);
+            set(132, cell(60));
+            let b = checked_value(high, before(end), true);
+            set(133, cell(60));
+            if a && cell(132) > limit { note(low, constant_range()) };
+            if b && (cell(133) > limit || (a && cell(132) > cell(133))) { note(high, constant_range()) };
+            a && b && cell(132) <= cell(133) && cell(133) <= limit
+        }
+    }
+}
+
+// Cache checked signature bounds on punctuation outside function bodies.
+// The '[' points to '..', with each dot holding one endpoint. A failed
+// check leaves the pointer zero. Calls never re-evaluate a long bound.
+fn signature_bounds(t: u64) -> unit needs { native } {
+    if first(after(t)) == 91 && unsigned_type_at(t) && checked_bounds(t) {
+        let dots = range_separator(t);
+        set(link(after(t)), dots);
+        set(link(dots), cell(132));
+        set(link(after(dots)), cell(133))
+    }
+}
+
+fn exact_use(t: u64, key: u64, begin: u64, end: u64) -> unit needs { native } {
+    let limit = unsigned_limit_at(t);
+    if limit != 0 && (first(after(t)) == 91 || limit != 18446744073709551615) &&
+        checked_value(begin, end, false) {
+        let dots = cell(link(after(t)));
+        if first(after(t)) == 91 {
+            if dots != 0 && (cell(60) < cell(link(dots)) || cell(60) > cell(link(after(dots)))) {
+                note(key, constant_range())
+            }
+        } else {
+            if cell(60) > limit { note(key, constant_range()) }
+        }
     }
 }
 
@@ -114,7 +266,7 @@ fn masked(operator: u64, i: u64, value: u64) -> unit needs { native } {
     }
 }
 
-// For an unsigned dividend and positive literal divisor d the only
+// For an unsigned dividend and positive constant divisor d the only
 // possible residues are 0 through d-1, even for the largest u64 literal.
 // Swap comparison direction when the residue is on the right.
 fn bounded_comparison(operator: u64, i: u64, value: u64) -> unit needs { native } {
@@ -169,8 +321,8 @@ fn unsigned_bound(i: u64) -> unit needs { native } {
     let left = comparison_start(i);
     let right = comparison_end(i);
     if left_boundary(before(left)) && right_boundary(after(right)) {
-        let reversed = alpha(first(right));
-        if (reversed && integer(left)) || (alpha(first(left)) && integer(right)) {
+        let reversed = alpha(first(right)) && integer(left);
+        if reversed || (alpha(first(left)) && integer(right)) {
             let zero_bound = (first(i) == 60) != reversed;
             let zero_case = (size(i) == 1) == zero_bound;
             if (zero_case && cell(60) == 0) || (!zero_case && cell(60) == 18446744073709551615) {

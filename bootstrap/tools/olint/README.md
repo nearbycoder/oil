@@ -64,9 +64,9 @@ byte length. A diagnostic carries a rule `code`, a `message` and these fields.
 - `file` indexes the files array. `byte` and exclusive `endByte` are
   zero-based offsets in that file. `combinedByte` includes the file start.
 - `line` and `column` count from 1. Columns count bytes.
-- With `--context`, `owner` points to the enclosing function or record.
-  An optional `related` points to the previous binding for `shadowed-binding`
-  or to the declaration of a resolved direct call or handler in an
+- With `--context`, `owner` points to the enclosing declaration.
+  An optional `related` points to the previous binding for `shadowed-binding`,
+  the referenced constant for `constant-order` or the declaration of a resolved direct call or handler in an
   effect, service or recursion diagnostic. For `record-arity`,
   `record-update-base` and `positional-record`, it points to the record
   declaration. For `stale-handle`, it points to the handle
@@ -104,13 +104,16 @@ default status. The default checks favor local evidence.
 
 | Code | Evidence |
 | --- | --- |
-| `empty-range` | A literal zero bound in a range loop or fold |
+| `empty-range` | A constant zero bound in a range loop or fold |
 | `self-comparison` | The same bare identifier or direct field access on both sides of a comparison |
 | `impossible-mask` | An AND or OR mask cannot produce the compared constant |
 | `unsigned-bound` | An inequality against either extreme of the u64 range has a fixed outcome |
-| `remainder-bound` | A comparison with a remainder is constant for all residues of a positive literal divisor |
+| `remainder-bound` | A comparison with a remainder is constant for all residues of a positive constant divisor |
 | `after-exit` | A statement follows `process_exit`, `break;`, `continue;` or a guaranteed exit in every branch of an if or exhaustive match |
-| `shadowed-binding` | A new binding reuses a name still active in the enclosing scope |
+| `shadowed-binding` | A binding reuses an active name, including a constant hidden by a parameter, type parameter or local |
+| `constant-order` | A constant initializer or a constant or record bound refers to the same or a later constant in the same file |
+| `constant-arithmetic` | A constant initializer or unsigned bound has an overflowing literal, overflow, underflow or a zero divisor |
+| `constant-range` | An unsigned range is empty, an endpoint exceeds the width or a known value lies outside the declared range |
 | `unused-result` | An unread binding holds a known result, including one produced by a branch or fold |
 | `missing-effect` | A direct call or `run` requires capabilities absent from the caller |
 | `invalid-handler` | A resolved deferred handler has the wrong parameter types, ranges, arity or return type |
@@ -237,6 +240,30 @@ Run the compiler's `check` command for complete syntax, type and range
 checking. The linter accepts partial bundles. Pass the entire project for
 cross-file result types, private references and effects. Unknown calls
 suppress capability overdeclaration checks.
+
+[Constants](../../tests/const/) carry their exact checked `u64` values
+through later initializers, unsigned bounds and direct reads. For example,
+this command reports `constant-range` at the argument `SIZE`.
+
+```bash
+printf '%s\n' 'const SIZE:u64=2*4;record Slot(index:u8[0..=SIZE-1]);' \
+    'fn first()->Slot{Slot(index:SIZE)}' | out/olint --context
+```
+
+The linter checks unsigned arithmetic in initializers and bounds with
+the compiler's precedence and a stack of up to 512 pending operators
+and parentheses. It also compares constant expressions with the declared
+ranges of local bindings, direct return values, arguments and record
+fields. The mask, remainder and unsigned comparison rules recognize
+constant names in the same positions as decimal literals. Field labels
+and qualified variant names are independent.
+
+Supply dependencies before importers so their values are available when
+checking subsequent constants and record fields. Functions see all
+successfully evaluated constants. Missing definitions, unavailable
+cross-file values, overdeep expressions and invalid initializers leave
+the value unknown. Use `oil check` to validate imports, expression
+limits, runtime arithmetic and bounds that depend on local control flow.
 
 [Checked widths](../../tests/narrow/) such as `u8`, `u16`, `u32` and
 refinements such as `u8[1..=127]` constrain a `u64` value. The linter

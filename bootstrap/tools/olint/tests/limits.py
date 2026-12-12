@@ -20,6 +20,8 @@ def verify(temp, command, emulator, other):
         return json.loads(seen[0])
 
     for src, code in [
+        (b"const N:bool=1;", "expected_constant_type"),
+        (b"const N:u64=(1+);", "expected_constant_expression"),
         (b"fn f()->unit{/*", "unclosed_body"),
         (b'fn f()->bytes{"\\q"}', "unsupported_escape"),
         (b"// bad\0comment", "nul"),
@@ -49,6 +51,14 @@ def verify(temp, command, emulator, other):
     assert error["code"] == "open" and error["file"] == str(missing) and error["errno"] == 2
 
     # Exact nested limit and high token indices in the final function.
+    # Referencing a previous declaration never consumes an operator frame.
+    chain = b"const C0:u64=1;" + b"".join(
+        f"const C{i}:u64=C{i-1}+1;".encode() for i in range(1, 2048))
+    bound = b"(" * 512 + b"C2047" + b")" * 512
+    src = chain + b"fn f()->u64[0..=" + bound + b"]{2049}"
+    row, = invoke(src, 1)["diagnostics"]
+    assert row["code"] == "constant-range" and row["byte"] == src.index(b"f()")
+    assert not invoke(src.replace(b"{2049}", b"{2048}"), 0)["diagnostics"]
     nested = b"fn f()->u64{" + b"(" * 8191 + b"1" + b")" * 8191 + b"}"
     assert not invoke(nested, 0)["diagnostics"]
     # Nested generic return inference also works at the delimiter limit.

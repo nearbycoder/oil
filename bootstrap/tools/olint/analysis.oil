@@ -6,7 +6,7 @@ fn argument_call(i: u64, caller: u64) -> unit needs { native } {
     if (argument_label(prefix) || lint_update_start(prefix)) && alpha(first(i)) && call_syntax(i) {
         if cell(link(i)) == 0 {
             let to = resolve(i);
-            add_site(i, 1, symbol_id(caller), if to != 0 && get(to, 10) == 3 { 0 } else { to })
+            add_site(i, 1, symbol_id(caller), if to != 0 && get(to, 10) >= 3 { 0 } else { to })
         } else {
             // A nested constructor already has an incoming type link.
             // Change role 6 to 1 in place, preserving the incoming chain.
@@ -53,17 +53,64 @@ fn cycles() -> unit needs { native } {
     }
 }
 
-fn zero(i: u64) -> bool needs { native } {
-    size(i) != 0 && fold j in range(size(i)) with all = true {
-        all && src(wrap_add(start(i), j)) == 48
-    }
-}
-
 fn inspect_fields(d: u64) -> unit needs { native } {
     for p in range(get(d, 4)) {
         let t = wrap_add(parameter_token(d, p), 2);
+        signature_bounds(t);
         if !is_name(t, "bool") && !unsigned_type_at(t) && type_parameter_ref(t) == 0 { note(t, 4194304) }
     }
+}
+
+// Check constant and record declarations in source order. Only functions
+// can see the whole bundle. On constants, fields 11 and 12 are the known
+// flag and exact value. An invalid declaration never publishes a value.
+fn constants() -> unit needs { native } {
+    for n in range(cell(8)) {
+        let d = decl(n);
+        let kind = get(d, 10);
+        for j in range(type_parameter_count(d)) {
+            let key = type_parameter_token(d, j);
+            if kind != 2 || constant_target(key) < d { shadow(key, 0) }
+        };
+        if kind == 4 || kind == 2 {
+            for j in range(wrap_sub(get(d, 3), cell(d))) {
+                let i = wrap_add(cell(d), j);
+                let to = constant_read_target(i);
+                // File order alone cannot establish import order.
+                if to != 0 && to >= d && file_id(cell(to)) == file_id(cell(d)) {
+                    note(i, constant_order())
+                }
+            };
+            if kind == 2 { inspect_fields(d) } else {
+                let valid = checked_bounds(get(d, 5));
+                if checked_value(body_start(d), get(d, 3), true) && valid {
+                    if cell(60) < cell(132) || cell(60) > cell(133) {
+                        note(cell(d), constant_range())
+                    } else {
+                        put(d, 11, 1);
+                        put(d, 12, cell(60))
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn call_bounds(i: u64) -> unit needs { native } {
+    let d = target(i);
+    let close = mate(after(i));
+    let next = fold j in range(get(d, 4)) with start_at = wrap_add(i, 2) {
+        if start_at >= close { start_at } else {
+            let end = argument_end(start_at, close);
+            let named = get(d, 10) == 2 && argument_label(start_at);
+            let param = if named { field_token(d, start_at) } else { parameter_token(d, j) };
+            let value = if named { wrap_add(start_at, 2) } else { start_at };
+            if param != 0 && value < end && !lint_update_start(value) {
+                exact_use(wrap_add(param, 2), value, value, end)
+            };
+            after(end)
+        }
+    };
 }
 
 fn variant_type(i: u64) -> u64 needs { native } {
@@ -189,6 +236,7 @@ fn inspect(d: u64) -> unit needs { native } {
     let end = get(d, 3);
     for j in range(body_length(d)) {
         let i = wrap_add(body_start(d), j);
+        if alpha(first(i)) && role(i) == 1 && target(i) != 0 { call_bounds(i) };
         // A compact let p:Pair<T>=value annotation can otherwise look like
         // an unsigned comparison if T and value share their spelling.
         if j > 0 && after(i) < end && comparison(i) &&
@@ -199,7 +247,7 @@ fn inspect(d: u64) -> unit needs { native } {
         };
         if j >= 3 && wrap_add(i, 3) < end && is_name(i, "range") && is_name(wrap_sub(i, 1), "in") &&
             (is_name(wrap_sub(i, 3), "for") || is_name(wrap_sub(i, 3), "fold")) &&
-            first(wrap_add(i, 1)) == 40 && zero(wrap_add(i, 2)) && first(wrap_add(i, 3)) == 41 {
+            first(after(i)) == 40 && checked_value(wrap_add(i, 2), mate(after(i)), false) && cell(60) == 0 {
             note(wrap_add(i, 2), 1)
         }
     };

@@ -17,14 +17,18 @@ fn lookup(i: u64) -> u64 needs { native } {
     }
 }
 
-fn bind(i: u64, disposition: u64) -> unit needs { native } {
-    let outer = lookup(i);
+fn shadow(i: u64, local: u64) -> unit needs { native } {
+    let outer = if local != 0 { local } else { constant_target(i) };
     if outer != 0 {
         note(i, 32);
         // The low 22 bits retain the column. Keep the outer name token for
         // --context even after its live slot is reused by another block.
         put(token(i), 3, get(token(i), 3) | wrap_mul(cell(outer), 4194304))
-    };
+    }
+}
+
+fn bind(i: u64, disposition: u64) -> unit needs { native } {
+    shadow(i, lookup(i));
     if cell(61) == 64 {
         // The compiler diagnoses the live-slot limit. Avoid guessing
         // about subsequent references in this malformed function.
@@ -293,7 +297,7 @@ fn projection_type(i: u64, stop: u64) -> u64 needs { native } {
 fn simple_type(i: u64, stop: u64) -> u64 needs { native } {
     if after(i) == stop {
         if first(i) == 34 { 3 } else {
-            if digit(first(i)) { 1 } else {
+            if digit(first(i)) || constant_read_target(i) != 0 { 1 } else {
                 if is_name(i, "true") || is_name(i, "false") { 2 } else {
                     let p = lookup(i);
                     if p == 0 { 0 } else { get(p, 5) }
@@ -803,6 +807,11 @@ fn bind_value(key: u64, value: u64, semi: u64) -> unit needs { native } {
 
 fn bind_let(key: u64, semi: u64) -> unit needs { native } {
     let value = after(let_equal(key));
+    if first(after(key)) == 58 {
+        let t = wrap_add(key, 2);
+        if unsigned_type_at(t) && checked_bounds(t) && checked_value(value, semi, false) &&
+            (cell(60) < cell(132) || cell(60) > cell(133)) { note(key, constant_range()) }
+    };
     if is_name(value, "try") {
         bind_try(key, value, semi)
     } else { bind_value(key, value, semi) }
@@ -1126,5 +1135,6 @@ fn scopes(d: u64) -> unit needs { native } {
         if cell(63) == 0 { local_token(i, get(d, 3)) }
     };
     if cell(63) == 0 { check_try_block(get(d, 3), !is_name(get(d, 5), "result")) };
+    exact_use(get(d, 5), cell(d), cell(4070000), get(d, 3));
     finish_scope(0)
 }

@@ -38,6 +38,8 @@ def verify(compiler, program, emulator, other, *project):
     for suite in ("generic-records", "match-guards"):
         core.extend([str(path)] for path in sorted(Path("tests", suite, "pass").glob("*.oil")))
     core.append(["tests/generic-records/pass/imports/boxes.oil", "tests/generic-records/pass/imports/main.oil"])
+    protocol = [f"tests/const/protocol/{name}.oil" for name in ("units", "frame", "checksum", "main")]
+    core.extend([protocol, [protocol[-1], *protocol[:-1]]])
     for files in core:
         subprocess.run([compiler, "check", *files], check=True, timeout=15)
         report = compare(files, b"")

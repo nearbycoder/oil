@@ -65,7 +65,7 @@ fn context(i: u64, bit: u64) -> unit needs { native, stdout } {
         if bit == 8388608 { cell(target(wrap_sub(i, 2))) } else {
             if bit == 16777216 || bit == 33554432 { field_token(target(i), i) } else {
                 if (bit == 128 || bit == 512 || bit == 1024 || bit == 2048 || bit == 4096 || bit == 32768 ||
-                    bit == positional_record() || bit == update_base_type()) &&
+                    bit == positional_record() || bit == update_base_type() || bit == constant_order()) &&
                     target(i) != 0 { cell(target(i)) } else { 0 }
             }
         }
@@ -227,6 +227,15 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
     };
     if (flags & 32) != 0 {
         finding(i, 32, "shadowed-binding", "This name is already active in the enclosing scope. Choose a different name.")
+    };
+    if (flags & constant_arithmetic()) != 0 {
+        finding(i, constant_arithmetic(), "constant-arithmetic", "This constant expression exceeds the u64 range or divides by zero. Check each intermediate value.")
+    };
+    if (flags & constant_range()) != 0 {
+        finding(i, constant_range(), "constant-range", "Check that both bounds fit the unsigned type and the inclusive range contains the declared value.")
+    };
+    if (flags & constant_order()) != 0 {
+        finding(i, constant_order(), "constant-order", "Only earlier constants are available here. Check for a forward reference or a cycle.")
     };
     if (flags & 65536) != 0 {
         finding(i, 65536, "unused-binding", "This simple binding is never read in its scope. Remove it if unneeded.")

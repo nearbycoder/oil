@@ -42,6 +42,7 @@ def options():
         assert {"discarded-result", "swallowed-error", "positional-record"} <= codes - defaults
         assert {"record-arity", "record-field-type", "record-update", "record-update-base",
                 "mixed-record-arguments"} <= defaults
+        assert {"constant-order", "constant-arithmetic", "constant-range"} <= defaults
         assert {"unknown-variant", "unqualified-variant", "variant-arity", "variant-payload",
                 "missing-arm", "duplicate-arm", "wrong-enum"} <= defaults
         for args, code in [(("--only",), "missing_rule"), (("--only", "maybe"), "unknown_rule"),
@@ -657,6 +658,96 @@ def narrow_unsigned():
     check(b"record Bad(valid:u8[1..=127],unsupported:u24);", [("record-field-type", b"u24")])
     check(b"fn f(n:u8)->result{let x=try n;ok(x)}", [("invalid-try", b"try")])
     check(b"fn f()->unit{let x:u32[0..=10]=1;}", [("unused-binding", b"x")], ("--strict",))
+
+
+def constants():
+    main = b"fn main()->unit{}"
+    head = (b"const ZERO:u64=1-1;const MAX:u64=6148914691236517205*3;"
+            b"const SIZE:u64[ZERO..=MAX]=2*(1+3);const MASK:u64=SIZE-1;")
+    # The exact initializer wins over a broader declared range.
+    src = head + (b"fn f(x:u64)->bool{for i in range(ZERO){};for j in range(SIZE-(MASK+1)){};"
+                  b"x<ZERO || MAX<x || ZERO<=x || x<=MAX || x & MASK == SIZE || x % SIZE >= SIZE}")
+    compiler_check(src + main)
+    rows = check(src, [("empty-range", b"ZERO"), ("empty-range", b"SIZE"),
+                       ("unsigned-bound", b"<"), ("unsigned-bound", b"<"),
+                       ("unsigned-bound", b"<="), ("unsigned-bound", b"<="),
+                       ("impossible-mask", b"=="), ("remainder-bound", b">=")])["diagnostics"]
+    assert [r["fix"]["replacement"] for r in rows[2:6]] == ["false", "false", "true", "true"]
+    check(head + b"fn f(x:u64)->bool{x>ZERO || MAX>x || x>=SIZE || (x & MASK)==MASK}", [])
+    check(head + b"fn f()->result{let n=try SIZE;ok(n)}", [("invalid-try", b"try")])
+
+    # Constants flow through generic constructors and aliases as u64.
+    source = head + (b"record Box<T>(item:T);enum Tag{Flag(bool),Number(u64)}"
+                     b"fn h(n:u64[ZERO..=MAX],s:u64[SIZE-SIZE..=MAX-0])->result{ok(n)}"
+                     b"fn f()->result{let b=Box(SIZE);let _t=Tag.Number(b.item);run(defer(h,ZERO),MASK)}")
+    compiler_check(source + main)
+    check(source, [], ("--strict",))
+    for a, b, code, word, reason in [
+        (b"Tag.Number", b"Tag.Flag", "variant-payload", b"Flag", "variant payload type mismatch"),
+        (b"s:u64[SIZE-SIZE..=MAX-0]", b"s:bool", "service-mismatch", b"run", "wrong service type"),
+        (b"MAX-0", b"MAX-1", "invalid-handler", b"h", "handler requires unrestricted parameters"),
+    ]:
+        bad = source.replace(a, b)
+        compiler_check(bad + main, reason)
+        row, = check(bad, [(code, word)])["diagnostics"]
+        if code != "invalid-handler":
+            assert (row["expected"], row["actual"]) == ("bool", "u64")
+
+    for expr, token, reason in [
+        (b"18446744073709551616", b"18446744073709551616", "integer overflow"),
+        (b"(MAX+1)*ZERO", b"+", "possible addition overflow"),
+        (b"ZERO-1+SIZE", b"-", "possible underflow"),
+        (b"MAX*2", b"*", "possible multiplication overflow"),
+        (b"SIZE/(MASK+1-SIZE)", b"/", "possible division by zero"),
+        (b"SIZE%ZERO", b"%", "possible division by zero"),
+    ]:
+        bad = head + b"const BAD:u64=" + expr + b";"
+        compiler_check(bad + main, reason)
+        row, = check(bad, [("constant-arithmetic", token)], ("--context",))["diagnostics"]
+        assert row["owner"]["byte"] == bad.index(b"BAD")
+        # A failed initializer never contributes a wrapped zero.
+        check(bad + b"fn f()->unit{for i in range(BAD){}}", [], ("--exclude", "constant-arithmetic"))
+
+    for decl, code, token, reason in [
+        (b"const BAD:u64[ZERO..=MASK]=SIZE;", "constant-range", b"BAD", "constant outside declared range"),
+        (b"record R(n:u64[SIZE..=MASK]);", "constant-range", b"MASK", "empty integer range"),
+        (b"fn f(n:u8[0..=SIZE*32])->u64{n}", "constant-range", b"SIZE", "integer bound exceeds type"),
+        (b"fn f()->u64[0..=1/ZERO]{0}", "constant-arithmetic", b"/", "possible division by zero"),
+        (b"fn f()->unit{let n:u64[SIZE..=MAX]=MASK;}", "constant-range", b"n", "binding outside declared range"),
+        (b"fn f()->u64[SIZE..=MAX]{MASK}", "constant-range", b"f", "return outside declared range"),
+        (b"record R(n:u64[0..=MASK]);fn f()->R{R(n:SIZE)}", "constant-range", b"SIZE", "field outside declared range"),
+        (b"fn f(n:u8[0..=MASK])->u64{n}fn g()->u64{f(SIZE)}", "constant-range", b"SIZE", "argument outside declared range"),
+        (b"const N:u64=N;", "constant-order", b"N", "unknown constant"),
+        (b"const F:u64=N;const N:u64=3;", "constant-order", b"N", "unknown constant"),
+    ]:
+        bad = head + decl
+        compiler_check(bad + main, reason)
+        row, = check(bad, [(code, token)], ("--context",))["diagnostics"]
+        if code == "constant-order":
+            assert row["related"]["byte"] == bad.index(b"const N") + 6
+
+    for decl in [b"fn f(ZERO:u64)->unit{for i in range(ZERO){}}",
+                 b"fn f()->unit{let ZERO=2;for i in range(ZERO){}}",
+                 b"fn f()->unit{for ZERO in range(SIZE){}}",
+                 b"fn f<ZERO>(x:ZERO)->ZERO{x}", b"record R<ZERO>(n:ZERO);"]:
+        bad = head + decl
+        compiler_check(bad + main, "invalid type parameter" if b"<" in decl else "shadowed binding")
+        row, = check(bad, [("shadowed-binding", b"ZERO")], ("--context",))["diagnostics"]
+        assert row["related"]["byte"] == head.index(b"ZERO")
+    ok = (b"record Box<SIZE>(n:SIZE);" + head + b"record R(SIZE:u8[ZERO..=SIZE]);enum E{SIZE(R)}"
+          b"fn f()->E{E.SIZE(R(SIZE:MASK))}")
+    compiler_check(ok + main)
+    check(ok, [])
+    # Partial bundles can omit imported values. A missing endpoint
+    # cannot prove an invalid callback or a zero-length loop.
+    check(b"const UNKNOWN:u64=IMPORTED-1;fn h(n:u64[0..=LIMIT],s:u64)->result{ok(n)}"
+          b"fn f()->unit{for i in range(UNKNOWN){};let _p=defer(h,UNKNOWN);}", [])
+    a, b = folder / "constants.oil", folder / "users.oil"
+    a.write_bytes(head)
+    b.write_bytes(b"fn f()->unit{for i in range(ZERO){};let SIZE=2;}")
+    hits = check(b"", [("empty-range", b"ZERO"), ("shadowed-binding", b"SIZE")],
+                 ("--context", a, b))["diagnostics"]
+    assert hits[0]["file"] == hits[1]["file"] == 1 and hits[1]["related"]["file"] == 0
 
 
 def records():
@@ -1389,6 +1480,7 @@ if __name__ == "__main__":
     forward_calls()
     ranged_parameters()
     narrow_unsigned()
+    constants()
     records()
     record_updates()
     enums()

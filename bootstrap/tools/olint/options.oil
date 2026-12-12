@@ -31,10 +31,14 @@ fn positional_record() -> u64 { 4294967296 }
 fn invalid_update() -> u64 { 8589934592 }
 fn update_base_type() -> u64 { 17179869184 }
 fn mixed_record_arguments() -> u64 { 34359738368 }
+fn constant_arithmetic() -> u64 { 68719476736 }
+fn constant_range() -> u64 { 137438953472 }
+fn constant_order() -> u64 { 274877906944 }
 
 fn default_rules() -> u64 {
     65535 | 4194304 | 8388608 | 16777216 | 33554432 | 67108864 | 134217728 | 268435456 | 536870912 |
-        invalid_update() | update_base_type() | mixed_record_arguments()
+        invalid_update() | update_base_type() | mixed_record_arguments() |
+        constant_arithmetic() | constant_range() | constant_order()
 }
 
 fn take_option(flag: bytes) -> bool needs { native, args } {
