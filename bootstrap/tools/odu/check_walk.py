@@ -353,6 +353,35 @@ def time_modifiers(root):
             compare(root, "-bc", "--time", "--time-style=+" + style, *names, env={"TZ": zone})
 
 
+def transition_files(root, points):
+    paths = []
+    for seconds in points:
+        for t in (seconds - 1, seconds):
+            name = f"transition-{t}"
+            paths.append(name)
+            ns = t * 10**9 + 987654321
+            (root / name).write_bytes(b"abc")
+            os.utime(root / name, ns=(ns, ns))
+    return paths
+
+
+def recurring_zones(root):
+    # Nonmonotonic years exercise the one-year transition cache. Test
+    # seconds on both sides of actual changes, including the leap day
+    # difference between J60 and 59 and a southern hemisphere winter.
+    points = [-45000000, 0, 1710054000, 1730613600, 1709164800, 1709251200,
+              1712419200, 1728144000, 1711846800, 1729990800, 1677628800, 1704067200]
+    paths = transition_files(root, points)
+    for zone in ["EST5EDT,M3.2.0,M11.1.0", "EST5EDT,M3.2.0/2,M11.1.0/2",
+                 "AEST-10AEDT-11,M10.1.0,M4.1.0/3", "<+10>-10<+11>,M10.1.0,M4.1.0/3",
+                 "AAA0BBB,J60/0,J300/1", "AAA0BBB,59/0,300/1",
+                 "CET-1CEST,M3.5.0,M10.5.0/3", "ABC-0:30DEF-1:00,59/0,300/0",
+                 "AAA0BBB,200/26,360/-1", "AAA0BBB,0/0,365/25",
+                 "AAA-1BBB,M3.5.0/26,M10.5.0/-1:30:15"]:
+        compare(root, "-bc0", "--time", "--time-style=+%F %T.%N %s %Z %::z", *paths, env={"TZ": zone})
+        compare(root, "-b", "--time", "--time-style=full-iso", *paths, env={"TZ": zone})
+
+
 def zones(root):
     paths = []
     # Both sides of US spring-forward and fall-back and a fractional
@@ -377,7 +406,10 @@ def zones(root):
     # Reject absolute paths and traversal even when the destination is
     # a real, readable TZif file. Compare against UTC fallback.
     for zone in ["/usr/share/zoneinfo/Asia/Kolkata", "Etc/../Asia/Kolkata",
-                 ":/usr/share/zoneinfo/Asia/Kolkata", "x" * 256, "UTC-9999", "UTC-01:60"]:
+                 ":/usr/share/zoneinfo/Asia/Kolkata", "x" * 256, "UTC-9999", "UTC-01:60",
+                 "XXX2YYY,M13.1.0,M3.1.0", "XXX2YYY,M1.6.0,M3.1.0", "XXX2YYY,M1.1.7,2",
+                 "XXX2YYY,J0,J123", "XXX2YYY,366,1", "XXX2YYY,1/168,2",
+                 "XXX2YYY,1/1:60,2", "XXX2YYY,1,2/1:00:60", "XXX2YYY,1,2junk", "XXX2YYY,1,"]:
         proc = subprocess.run([*sys.argv[1:], "-b", "--time", "--time-style=+%z %Z", "clock-0"],
                               capture_output=True, cwd=root, env={**os.environ, "TZ": zone}, timeout=10)
         assert proc.returncode == 0 and proc.stdout == b"1\t+0000 UTC\tclock-0\n", (zone, proc)
@@ -527,5 +559,6 @@ if __name__ == "__main__":
         calendar_fields(Path(tmp))
         time_modifiers(Path(tmp))
         zones(Path(tmp))
+        recurring_zones(Path(tmp))
     lab_cases()
     print(f"Verified {CHECKS} comparisons with GNU du")

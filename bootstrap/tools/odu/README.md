@@ -113,6 +113,15 @@ limited to 255 bytes. Absolute paths, dot components and empty components
 are rejected. Missing, unsupported or malformed zone data falls back to
 UTC. Set `TZ=UTC` to skip zone files.
 
+Explicit POSIX daylight-saving rules work without a zone file, for
+example `TZ=EST5EDT,M3.2.0,M11.1.0`. Use `Mmonth.week.weekday` (week 5
+means last), `Jn` (1–365, skipping leap day) or a zero-based day including
+leap day. Transition times default to 02:00 in the preceding offset and
+accept a sign and hours through 167. The default daylight offset is one
+hour ahead. Both transition rules are required for a daylight setting.
+Explicit rules use the UTC year, anchored at 1970 for earlier dates to
+match GNU du on glibc.
+
 Zone files may use TZif versions 1–4 and occupy up to 16,384 cells in
 the listing workspace. Recorded transitions cover summer time and
 historical offsets. Outside the recorded range the walker uses the

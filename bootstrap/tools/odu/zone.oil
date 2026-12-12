@@ -179,57 +179,120 @@ fn du_zone_named(text: bytes, first: u64, end: u64) -> bool needs { native, fs }
     }
 }
 
-// Parse one or two decimal digits. 99 is outside every valid field.
-fn du_zone_number(text: bytes, end: u64) -> u64 needs { native } {
-    let first = cell(4232);
-    let next = wrap_add(first, 1);
-    if first >= end || !du_zone_digit(byte_or(text, first, 0)) {
-        99
+// The rule parser owns cursor 4232, signed seconds 4233, transition
+// specs 4237..4244, two offsets 4245..4246 and labels 4247..4248.
+// Cell 4249 commits a complete fixed (1) or recurring (2) setting.
+// The walker caches converted transitions at 4250..4252.
+fn du_zone_take(text: bytes, c: u64) -> bool needs { native } {
+    let pos = cell(4232);
+    if byte_or(text, pos, 0) != c {
+        false
     } else {
-        let digit = wrap_sub(byte_or(text, first, 0), 48);
-        if next < end && du_zone_digit(byte_or(text, next, 0)) {
-            odu_store(4232, wrap_add(next, 1));
-            wrap_add(wrap_mul(digit, 10), wrap_sub(byte_or(text, next, 0), 48))
-        } else {
-            odu_store(4232, next);
-            digit
-        }
+        odu_store(4232, wrap_add(pos, 1));
+        true
     }
 }
 
-fn du_zone_part(text: bytes, end: u64) -> u64 needs { native } {
-    if cell(4232) < end && byte_or(text, cell(4232), 0) == 58 {
-        odu_store(4232, wrap_add(cell(4232), 1));
-        du_zone_number(text, end)
-    } else { 0 }
+// A missing field returns 1000, outside all accepted ranges.
+fn du_zone_number(text: bytes, digits: u64) -> u64 needs { native } {
+    let first = cell(4232);
+    let n = fold i in range(digits) with n = 0 {
+        let c = byte_or(text, cell(4232), 0);
+        if du_zone_digit(c) {
+            odu_store(4232, wrap_add(cell(4232), 1));
+            wrap_add(wrap_mul(n, 10), wrap_sub(c, 48))
+        } else { n }
+    };
+    if first == cell(4232) { 1000 } else { n }
 }
 
-// POSIX signs give the amount to add to local time to obtain UTC.
-// The formatter stores the opposite sign, seconds east of UTC.
-fn du_zone_fixed(text: bytes, start: u64, end: u64) -> bool needs { native } {
-    let quoted = byte_or(text, start, 0) == 60;
-    let first = if quoted { wrap_add(start, 1) } else { start };
-    let stop = fold i in range(end) with pos = first {
+fn du_zone_clock(text: bytes, transition: bool) -> bool needs { native } {
+    let minus = du_zone_take(text, 45);
+    let plus = !minus && du_zone_take(text, 43);
+    let hours = du_zone_number(text, if transition { 3 } else { 2 });
+    let minutes = if du_zone_take(text, 58) { du_zone_number(text, 2) } else { 0 };
+    let seconds = if du_zone_take(text, 58) { du_zone_number(text, 2) } else { 0 };
+    let total = wrap_add(wrap_mul(hours, 3600), wrap_add(wrap_mul(minutes, 60), seconds));
+    // POSIX offset signs are opposite to displayed UTC offsets. Times
+    // on a transition date have ordinary signs and may cross midnight.
+    odu_store(4233, if minus == transition { wrap_sub(0, total) } else { total });
+    hours <= (if transition { 167 } else { 24 }) && minutes < 60 && seconds < 60
+}
+
+fn du_zone_label(text: bytes, dest: u64) -> u64 needs { native } {
+    let quoted = du_zone_take(text, 60);
+    let first = cell(4232);
+    let stop = fold i in range(len(text)) with pos = first {
         let c = byte_or(text, i, 0);
         let symbol = quoted && (du_zone_digit(c) || c == 43 || c == 45);
         if i == pos && (symbol || du_zone_letter(c)) { wrap_add(pos, 1) } else { pos }
     };
     let n = wrap_sub(stop, first);
-    let valid = !quoted || byte_or(text, stop, 0) == 62;
-    let pos = if quoted { wrap_add(stop, 1) } else { stop };
-    let sign = byte_or(text, pos, 0);
-    odu_store(4232, if sign == 43 || sign == 45 { wrap_add(pos, 1) } else { pos });
-    let hours = if pos == end { 0 } else { du_zone_number(text, end) };
-    let minutes = du_zone_part(text, end);
-    let seconds = du_zone_part(text, end);
-    if valid && n >= 3 && n <= 255 && hours <= 24 && minutes < 60 && seconds < 60 && cell(4232) == end {
-        let amount = wrap_add(wrap_add(wrap_mul(hours, 3600), wrap_mul(minutes, 60)), seconds);
-        odu_store(96, if sign == 45 { amount } else { wrap_sub(0, amount) });
-        for i in range(n) { odu_store(wrap_add(4300, i), byte_or(text, wrap_add(first, i), 0)) };
-        odu_store(wrap_add(4300, n), 0);
-        odu_store(97, 4300);
-        true
-    } else { false }
+    odu_store(4232, stop);
+    if n < 3 || (quoted && !du_zone_take(text, 62)) {
+        0
+    } else {
+        for i in range(n) { odu_store(wrap_add(dest, i), byte_or(text, wrap_add(first, i), 0)) };
+        odu_store(wrap_add(dest, n), 0);
+        n
+    }
+}
+
+// Four cells per rule. Month 1..12 stores an Mmonth.week.weekday
+// selector, 13 a one-based Julian date skipping leap day, and 0 a
+// zero-based day of year including leap day.
+fn du_zone_rule(text: bytes, slot: u64) -> bool needs { native } {
+    let valid = if du_zone_take(text, 77) {
+        let month = du_zone_number(text, 2);
+        let week = if du_zone_take(text, 46) { du_zone_number(text, 1) } else { 0 };
+        let day = if du_zone_take(text, 46) { du_zone_number(text, 1) } else { 7 };
+        odu_store(slot, month);
+        odu_store(wrap_add(slot, 1), week);
+        odu_store(wrap_add(slot, 2), day);
+        month >= 1 && month <= 12 && week >= 1 && week <= 5 && day <= 6
+    } else {
+        let julian = du_zone_take(text, 74);
+        let day = du_zone_number(text, 3);
+        odu_store(slot, if julian { 13 } else { 0 });
+        odu_store(wrap_add(slot, 1), day);
+        day <= 365 && (!julian || day != 0)
+    };
+    odu_store(4233, 7200);
+    let clock = !du_zone_take(text, 47) || du_zone_clock(text, true);
+    odu_store(wrap_add(slot, 3), cell(4233));
+    valid && clock
+}
+
+// Parse a complete POSIX setting. The two labels together, including
+// terminators, fit in 4300..4556 because the entire input is bounded.
+fn du_zone_parse(text: bytes, start: u64) -> bool needs { native } {
+    let end = len(text);
+    odu_store(4232, start);
+    odu_store(4249, 0);
+    odu_store(4233, 0);
+    let n = if end <= 255 { du_zone_label(text, 4300) } else { 0 };
+    if n == 0 || (cell(4232) != end && !du_zone_clock(text, false)) {
+        false
+    } else {
+        odu_store(4245, cell(4233));
+        odu_store(4247, 4300);
+        if cell(4232) == end {
+            odu_store(4249, 1);
+            true
+        } else {
+            let dest = wrap_add(4301, n);
+            let label = du_zone_label(text, dest);
+            let default = byte_or(text, cell(4232), 0) == 44;
+            let offset = default || du_zone_clock(text, false);
+            odu_store(4246, if default { wrap_add(cell(4245), 3600) } else { cell(4233) });
+            odu_store(4248, dest);
+            if label != 0 && offset && du_zone_take(text, 44) && du_zone_rule(text, 4237)
+                && du_zone_take(text, 44) && du_zone_rule(text, 4241) && cell(4232) == end {
+                odu_store(4249, 2);
+                true
+            } else { false }
+        }
+    }
 }
 
 fn du_zone_init() -> unit needs { native, fs, env } {
@@ -241,7 +304,7 @@ fn du_zone_init() -> unit needs { native, fs, env } {
         if n != 0 && n <= 255 && !equal(text, "UTC") && !equal(text, "UTC0") {
             let start = if byte_or(text, 0, 0) == 58 { 1 } else { 0 };
             if !du_zone_named(text, start, n) {
-                let found = du_zone_fixed(text, start, n);
+                let found = du_zone_parse(text, start);
             }
         }
     }

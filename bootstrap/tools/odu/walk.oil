@@ -1074,11 +1074,70 @@ fn du_iso_time(source: u64, kind: u64, changed: bool) -> unit needs { native, st
     }
 }
 
+fn du_transition_day(year: u64, slot: u64) -> u64 needs { native, stderr } {
+    let month = cell(slot);
+    let n = cell(wrap_add(slot, 1));
+    if month == 0 || month == 13 {
+        let january = du_calendar(time_date(year, 1, 1));
+        let skip = month == 13 && (n <= 59 || !time_leap(year));
+        wrap_add(january, if skip { wrap_sub(n, 1) } else { n })
+    } else {
+        let first = du_calendar(time_date(year, month, 1));
+        let weekday = du_calendar(time_weekday(first));
+        let wanted = cell(wrap_add(slot, 2));
+        let delta = wrap_sub(wrap_add(wanted, 7), weekday) % 7;
+        let day = wrap_add(wrap_mul(wrap_sub(n, 1), 7), delta);
+        // Week 5 always means the last occurrence in this month.
+        let length = du_calendar(time_month_days(year, month));
+        wrap_add(first, if day < length { day } else { wrap_sub(day, 7) })
+    }
+}
+
+// Transition times are local wall clocks in the offset immediately
+// before the change. Convert to UTC before comparing with statx.
+fn du_transition(year: u64, daylight: bool) -> u64 needs { native, stderr } {
+    let slot = if daylight { 4237 } else { 4241 };
+    let offset = if daylight { cell(4245) } else { cell(4246) };
+    let day = du_transition_day(year, slot);
+    let local = wrap_add(wrap_mul(day, 86400), cell(wrap_add(slot, 3)));
+    wrap_sub(local, offset)
+}
+
+fn du_daylight(raw: u64) -> u64 needs { native, stderr } {
+    let stamp = du_calendar(time_from_unix(raw));
+    // GNU du on glibc uses the UTC year's pair of transition rules.
+    // For dates before 1970 it anchors the rules at the epoch year.
+    let year = if stamp < time_epoch() { 1970 } else { du_calendar(time_fields(stamp / 86400)) / 10000 };
+    if cell(4250) != year {
+        odu_store(4251, du_transition(year, true));
+        odu_store(4252, du_transition(year, false));
+        odu_store(4250, year)
+    };
+    let start = cell(4251);
+    let end = cell(4252);
+    let summer = if start > end {
+        stamp >= start || stamp < end
+    } else {
+        stamp >= start && stamp < end
+    };
+    if summer { 1 } else { 0 }
+}
+
+fn du_local_zone(raw: u64) -> unit needs { native, stderr } {
+    if cell(4249) == 0 {
+        du_zone_select(raw)
+    } else {
+        let daylight = if cell(4249) == 2 { du_daylight(raw) } else { 0 };
+        odu_store(96, cell(wrap_add(4245, daylight)));
+        odu_store(97, cell(wrap_add(4247, daylight)))
+    }
+}
+
 fn du_timestamp(source: u64) -> unit needs { native, stdout, stderr } {
     let raw = cell(source);
     let changed = cell(4608) == 0 || cell(4609) != raw;
     if changed {
-        du_zone_select(raw);
+        du_local_zone(raw);
         let stamp = du_calendar(time_from_unix(wrap_add(raw, cell(96))));
         odu_store(4608, 1);
         odu_store(4609, raw);
