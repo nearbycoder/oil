@@ -1,0 +1,151 @@
+// The blocking local_connect slot stands in for a test peer. Only use
+// it with tiny writes and after checking readiness for reads.
+fn value(actual: result) -> u64 needs { native } {
+    match actual {
+        ok(n) { n }
+        err(code) { fault("unexpected error", code) }
+    }
+}
+
+fn expect(n: u64, wanted: u64) -> unit needs { native } {
+    if n != wanted { let failed = fault("unexpected value", n); }
+}
+
+fn reject(actual: result, wanted: u64) -> unit needs { native } {
+    match actual {
+        ok(n) { let failed = fault("unexpected success", n); }
+        err(code) { expect(code, wanted) }
+    }
+}
+
+// Read up to limit bytes or EOF, allowing short reads on the test side.
+fn receive(client: u64, limit: u64) -> u64 needs { native, local } {
+    let reset = put_cell(4096, 0);
+    let clear = put_cell(4097, 0);
+    while cell(4096) < limit && cell(4097) == 0 {
+        expect(value(local_wait(client, 1000)), 1);
+        let used = cell(4096);
+        let n = value(local_read(client, used, wrap_sub(limit, used)));
+        if n == 0 { let end = put_cell(4097, 1); } else {
+            let count = put_cell(4096, wrap_add(used, n));
+        }
+    };
+    cell(4096)
+}
+
+fn connect_peer(r: u64, path: bytes) -> u64 needs { native, local, clock } {
+    let client = value(local_connect(path));
+    expect(value(reactor_step(r, 0)), 1);
+    client
+}
+
+fn cancel_header(r: u64, path: bytes) -> u64 needs { native, local, clock } {
+    let client = connect_peer(r, path);
+    let peer = reactor_peer(r);
+    expect(value(local_write(client, 0, 2)), 2);
+    expect(value(reactor_step(r, 0)), 0);
+    expect(value(reactor_cancel(r, peer)), 1);
+    expect(reactor_reason(r), 125);
+    expect(reactor_peer(r), 0);
+    reject(reactor_cancel(r, peer), 116);
+    expect(receive(client, 1), 0);
+    expect(value(local_close(client)), 0);
+    peer
+}
+
+// Queue a reply larger than a single turn. Cancel it from a running
+// task after one send and prove the pending suffix is discarded.
+fn cancel_reply(r: u64, path: bytes, previous: u64) -> unit needs { native, local, clock } {
+    let client = connect_peer(r, path);
+    let peer = reactor_peer(r);
+    reject(reactor_cancel(r, previous), 116);
+    expect(value(local_write(client, 0, 4)), 4);
+    expect(value(reactor_step(r, 0)), 2);
+    expect(reactor_size(r), 0);
+    reject(reactor_step(r, 0), 16);
+    reject(reactor_reply(r, 4097), 90);
+    for i in range(4096) {
+        let saved = put_cell(wrap_add(reactor_data(r), i), i & 255);
+    };
+    expect(value(reactor_reply(r, 4096)), 4096);
+    expect(reactor_data(r), 0);
+    reject(reactor_reply(r, 0), 16);
+    let g = reactor_tasks(r);
+    let worker = value(task_spawn(g, peer));
+    expect(value(reactor_step(r, 0)), worker);
+    expect(value(task_yield(g, worker)), 0);
+    expect(value(reactor_step(r, 0)), 0);
+    expect(value(reactor_step(r, 0)), worker);
+    expect(value(reactor_cancel(r, value(task_tag(g, worker)))), 1);
+    expect(value(task_finish(g, worker, ok(42))), 0);
+    expect(value(task_join(g, worker)), 42);
+    let sent = receive(client, 4096);
+    if sent == 0 || sent > 4096 { let failed = fault("wrong partial length", sent); };
+    for i in range(sent) {
+        let header = if i == 2 { 16 } else { 0 };
+        expect(cell(i), if i < 4 { header } else { wrap_sub(i, 4) & 255 })
+    };
+    expect(receive(client, 1), 0);
+    expect(value(local_close(client)), 0)
+}
+
+fn shutdown_active(r: u64, path: bytes) -> u64 needs { native, local, clock } {
+    let client = connect_peer(r, path);
+    let peer = reactor_peer(r);
+    let g = reactor_tasks(r);
+    for i in range(5) { let saved = put_cell(i, if i < 3 { 0 } else { 1 }); };
+    expect(value(local_write(client, 0, 5)), 5);
+    expect(value(reactor_step(r, 0)), 0);
+    expect(value(reactor_step(r, 0)), 2);
+    expect(reactor_size(r), 1);
+    expect(cell(reactor_data(r)), 1);
+    let changed = put_cell(reactor_data(r), 254);
+    expect(value(reactor_reply(r, 1)), 1);
+    expect(value(reactor_step(r, 0)), 3);
+    expect(receive(client, 5), 5);
+    for i in range(4) { expect(cell(i), if i == 3 { 1 } else { 0 }) };
+    expect(cell(4), 254);
+
+    // Shutdown must release sleeping, running and already completed slots.
+    let sleeper = value(task_spawn(g, 10));
+    let running = value(task_spawn(g, 11));
+    let done = value(task_spawn(g, 12));
+    expect(value(task_cancel(g, done, 13)), 1);
+    expect(value(reactor_step(r, 0)), sleeper);
+    expect(value(task_sleep_until(g, sleeper, 9223372036854775807)), 0);
+    expect(value(reactor_step(r, 0)), 0);
+    expect(value(reactor_step(r, 0)), running);
+    reject(reactor_step(r, 0), 16);
+    expect(value(reactor_shutdown(r)), 0);
+    expect(value(task_count(g)), 0);
+    reject(local_wait(peer, 0), 9);
+    expect(receive(client, 1), 0);
+    expect(value(local_close(client)), 0);
+    sleeper
+}
+
+fn main() -> unit needs { native, args, local, clock } {
+    let path = arg(0);
+    let listener = value(local_listen(path));
+    let start = wrap_sub(4194304, value(reactor_cells(4096, 3)));
+    reject(reactor_start(start, 0, 4096, 5000, 3), 9);
+    reject(reactor_start(wrap_add(start, 1), listener, 4096, 5000, 3), 22);
+    reject(reactor_start(start, listener, 4096, 0, 3), 22);
+    let r = value(reactor_start(start, listener, 4096, 5000, 3));
+    reject(reactor_start(start, listener, 4096, 5000, 3), 16);
+    reject(reactor_cancel(r, 0), 116);
+    let old = cancel_header(r, path);
+    cancel_reply(r, path, old);
+    let previous = shutdown_active(r, path);
+    reject(local_wait(listener, 0), 9);
+    reject(reactor_step(r, 0), 22);
+    reject(reactor_shutdown(r), 22);
+    expect(reactor_data(r), 0);
+    expect(reactor_peer(18446744073709551615), 0);
+    let next = value(reactor_start(r, value(local_listen(path)), 0, 100, 3));
+    let g = reactor_tasks(next);
+    let fresh = value(task_spawn(g, 10));
+    expect(previous & 4194303, fresh & 4194303);
+    reject(task_cancel(g, previous, 125), 116);
+    expect(value(reactor_shutdown(next)), 0)
+}

@@ -1,0 +1,44 @@
+// Use absolute monotonic milliseconds throughout, including tick zero.
+// A deadline must fit in both an Oil result and the task group's clock.
+fn reactor_deadline(now: u64, delay: u64) -> result {
+    if now > 9223372036854775807 || delay > wrap_sub(9223372036854775807, now) {
+        err(75)
+    } else {
+        ok(wrap_add(now, delay) & 9223372036854775807)
+    }
+}
+
+fn reactor_expired(now: u64, deadline: u64) -> bool {
+    now >= deadline
+}
+
+// An overdue deadline always polls immediately. local_wait accepts at
+// most 60 seconds, even if the caller has a longer idle budget.
+fn reactor_timeout(now: u64, deadline: u64, cap: u64) -> u64 {
+    let remaining = sat_sub(deadline, now);
+    let limit = if cap < 60000 { cap } else { 60000 };
+    if remaining < limit { remaining } else { limit }
+}
+
+// A sleeping task is its own cancellable timer. A zero delay yields to
+// the next task when now is the current dispatch tick. Overflow leaves
+// the caller's turn open, so it can still finish or cancel the task.
+fn reactor_sleep(g: u64, task: u64, now: u64, delay: u64) -> result needs { native } {
+    match reactor_deadline(now, delay) {
+        ok(at) { task_sleep_until(g, task, at) }
+        err(e) { err(e) }
+    }
+}
+
+// Call between turns. task_deadline returns the last poll tick for ready
+// tasks and err(11) when no task is runnable or asleep. Supply the maximum
+// 63-bit tick for io_deadline when only the task queue limits the wait.
+fn reactor_wait_ms(g: u64, now: u64, io_deadline: u64, cap: u64) -> result needs { native } {
+    if now > 9223372036854775807 || io_deadline > 9223372036854775807 { err(22) } else {
+        let budget = reactor_timeout(now, io_deadline, cap);
+        match task_deadline(g) {
+            ok(at) { ok(reactor_timeout(now, at, budget) & 65535) }
+            err(e) { if e == 11 { ok(budget & 65535) } else { err(e) } }
+        }
+    }
+}

@@ -1,0 +1,176 @@
+// Virtual ticks and a stale stream keep these checks independent of wall time.
+fn value(actual: result) -> u64 needs { native } {
+    match actual {
+        ok(n) { n }
+        err(e) { fault("unexpected error", e) }
+    }
+}
+
+fn assert_equal(actual: u64, wanted: u64) -> unit needs { native } {
+    if actual != wanted { let failed = fault("wrong value", actual); }
+}
+
+fn expect(actual: result, wanted: u64) -> unit needs { native } {
+    assert_equal(value(actual), wanted)
+}
+
+fn reject(actual: result, wanted: u64) -> unit needs { native } {
+    match actual {
+        ok(n) { let failed = fault("unexpected success", n); }
+        err(e) { if e != wanted { let failed = fault("wrong error", e); } }
+    }
+}
+
+fn test_storage() -> unit needs { native } {
+    expect(reactor_cells(0, 1), 42);
+    expect(reactor_cells(4194262, 1), 4194304);
+    reject(reactor_cells(4194263, 1), 22);
+    reject(reactor_cells(18446744073709551615, 1), 22);
+    reject(reactor_cells(0, 0), 22);
+    reject(reactor_cells(0, 699048), 22);
+    reject(reactor_cells(0, 18446744073709551615), 22)
+}
+
+fn test_turns() -> unit needs { native } {
+    reject(reactor_schedule_cells(0), 22);
+    reject(reactor_schedule_cells(699049), 22);
+    expect(reactor_schedule_cells(699048), 4194304);
+    let start = wrap_sub(4194304, value(reactor_schedule_cells(2)));
+    reject(reactor_schedule(wrap_add(start, 1), 2), 22);
+    reject(reactor_schedule(18446744073709551615, 1), 22);
+    let guard = put_cell(wrap_sub(start, 1), 55);
+    let s = value(reactor_schedule(start, 2));
+    let g = reactor_group(s);
+    let a = value(task_spawn(g, 10));
+    let b = value(task_spawn(g, 11));
+    reject(task_spawn(g, 12), 11);
+    reject(reactor_schedule(start, 2), 16);
+
+    // Keep both tasks runnable. Every second turn must still service I/O.
+    for i in range(64) {
+        let task = if i % 2 == 0 { a } else { b };
+        expect(reactor_turn(s, i), task);
+        reject(reactor_turn(s, i), 16);
+        expect(task_yield(g, task), 0);
+        expect(reactor_turn(s, i), 0)
+    };
+    reject(reactor_turn(s, 62), 22);
+    expect(reactor_turn(s, 64), a);
+    expect(task_cancel(g, a, 42), 1);
+    expect(task_join(g, a), 42);
+    reject(reactor_turn(s, 63), 22);
+    expect(reactor_turn(s, 65), 0);
+    expect(reactor_turn(s, 65), b);
+    expect(task_finish(g, b, ok(7)), 0);
+    expect(task_join(g, b), 7);
+    expect(reactor_turn(s, 66), 0);
+    expect(reactor_turn(s, 67), 0);
+    reject(reactor_turn(s, 9223372036854775808), 22);
+    reject(reactor_turn(4194304, 68), 22);
+    assert_equal(cell(wrap_sub(start, 1)), guard)
+}
+
+fn test_timers() -> unit needs { native } {
+    let max = 9223372036854775807;
+    expect(reactor_deadline(max, 0), max);
+    reject(reactor_deadline(max, 1), 75);
+    reject(reactor_deadline(1, 18446744073709551615), 75);
+    if reactor_expired(9, 10) || !reactor_expired(10, 10) || !reactor_expired(1, 0) {
+        let failed = fault("deadline boundary", 0);
+    };
+    assert_equal(reactor_timeout(3, max, max), 60000);
+    assert_equal(reactor_timeout(30, 20, max), 0);
+
+    let s = value(reactor_schedule(0, 2));
+    let g = reactor_group(s);
+    expect(reactor_wait_ms(g, 10, 50, 100), 40);
+    reject(reactor_wait_ms(g, 10, 9223372036854775808, 1), 22);
+    let a = value(task_spawn(g, 1));
+    let b = value(task_spawn(g, 2));
+    expect(reactor_wait_ms(g, 10, 50, 100), 0);
+    expect(reactor_turn(s, 10), a);
+    reject(reactor_wait_ms(g, 10, 50, 100), 16);
+    reject(reactor_sleep(g, a, 10, max), 75);
+    expect(reactor_sleep(g, a, 10, 10), 0);
+    expect(reactor_turn(s, 10), 0);
+    expect(reactor_turn(s, 10), b);
+    expect(reactor_sleep(g, b, 10, 20), 0);
+
+    // Earliest timer, I/O deadline and caller's cap can each win.
+    expect(reactor_wait_ms(g, 13, 50, 100), 7);
+    expect(reactor_wait_ms(g, 13, 17, 100), 4);
+    expect(reactor_wait_ms(g, 13, 50, 2), 2);
+    expect(task_cancel(g, a, 8), 1);
+    expect(task_join(g, a), 8);
+    expect(reactor_wait_ms(g, 13, 50, 100), 17);
+    expect(reactor_turn(s, 29), 0);
+    expect(reactor_wait_ms(g, 30, 50, 100), 0);
+
+    // A ready task goes first. Yielding puts it behind the newly due timer.
+    let hot = value(task_spawn(g, 3));
+    reject(task_cancel(g, a, 9), 116);
+    expect(reactor_turn(s, 30), hot);
+    expect(task_yield(g, hot), 0);
+    expect(reactor_turn(s, 30), 0);
+    expect(reactor_turn(s, 30), b);
+    expect(task_finish(g, b, ok(0)), 0);
+    expect(task_join(g, b), 0);
+    expect(task_cancel(g, hot, 9), 1);
+    expect(task_join(g, hot), 9);
+    expect(task_count(g), 0)
+}
+
+fn test_frames() -> unit needs { native, local } {
+    let stale = 1;
+    let huge = 18446744073709551615;
+    reject(reactor_writer(4194297, 0), 22);
+    reject(reactor_writer(0, huge), 22);
+    let w = value(reactor_writer(100, 258));
+    let h = wrap_sub(reactor_out(w), 4);
+    reject(reactor_write(w, stale, 0), 22);
+    reject(reactor_queue(w, 1, huge), 22);
+    reject(reactor_queue(w, 259, 10), 90);
+    expect(reactor_queue(w, 258, 10), 258);
+    reject(reactor_queue(w, 0, 99), 11);
+    assert_equal(cell(h), 0);
+    assert_equal(cell(wrap_add(h, 1)), 0);
+    assert_equal(cell(wrap_add(h, 2)), 1);
+    assert_equal(cell(wrap_add(h, 3)), 2);
+
+    // The reader must not consume a second frame or call local_read after expiry.
+    if reactor_complete(h, 3) || reactor_complete(h, 261) || !reactor_complete(h, 262) {
+        let failed = fault("frame boundary", 0);
+    };
+    expect(reactor_read(stale, h, 258, 262, 9, 10), 262);
+    reject(reactor_read(stale, h, 258, 261, 9, 10), 9);
+    reject(reactor_read(stale, h, 258, 261, 10, 10), 110);
+    reject(reactor_read(stale, h, 257, 4, 9, 10), 90);
+    reject(reactor_read(stale, h, 259, 263, 9, 10), 22);
+    reject(reactor_read(stale, huge, 0, 0, 9, 10), 22);
+    reject(reactor_read(stale, h, huge, 0, 9, 10), 22);
+    reject(reactor_read(stale, h, 258, 0, 9, huge), 22);
+
+    // Neither failure nor a second enqueue may lose or replace pending bytes.
+    reject(reactor_write(w, stale, huge), 22);
+    reject(reactor_write(w, stale, 9), 9);
+    reject(reactor_write(w, stale, 10), 110);
+    assert_equal(reactor_remaining(w), 262);
+    reactor_discard(w);
+    if reactor_pending(w) { let failed = fault("discard left bytes", w); };
+
+    // A 32-bit length plus its header must not wrap into a small frame.
+    for i in range(4) { let byte = put_cell(wrap_add(h, i), 255); };
+    reject(reactor_read(stale, h, 258, 4, 9, 10), 90);
+    let empty = value(reactor_writer(4194296, 0));
+    expect(reactor_queue(empty, 0, 5), 0);
+    assert_equal(reactor_remaining(empty), 4);
+    expect(reactor_read(stale, 4194300, 0, 4, 4, 5), 4);
+    reactor_discard(empty)
+}
+
+fn main() -> unit needs { native, local } {
+    test_storage();
+    test_turns();
+    test_timers();
+    test_frames()
+}

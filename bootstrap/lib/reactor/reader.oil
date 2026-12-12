@@ -1,0 +1,58 @@
+// Same four-byte big-endian length prefix as streams/frames.oil. Local
+// sockets use one cell per byte, including the header. Call only after
+// checking that all four header cells are in bounds and have been read.
+fn _reactor_wire_size(h: u64) -> u64 needs { native } {
+    let size = fold i in range(4) with n = 0 {
+        wrap_mul(n, 256) | (cell(wrap_add(h, i)) & 255)
+    };
+    wrap_add(4, size)
+}
+
+fn reactor_complete(h: u64, used: u64) -> bool needs { native } {
+    h <= 4194300 && used >= 4 && used <= wrap_sub(4194304, h) &&
+        used == _reactor_wire_size(h)
+}
+
+// Read only up to the next boundary. In particular a pipelined request
+// stays in the socket until the caller releases the current frame.
+fn _reactor_receive(stream: u64, h: u64, used: u64, left: u64, capacity: u64) -> result needs { native, local } {
+    let count = if left > 4096 { 4096 } else { left };
+    match local_read(stream, wrap_add(h, used), count) {
+        ok(n) {
+            if n == 0 {
+                if used == 0 { err(4096) } else { err(74) }
+            } else {
+                let next = wrap_add(used, n);
+                if next == 4 && _reactor_wire_size(h) > capacity { err(90) } else {
+                    ok(next & 8388607)
+                }
+            }
+        }
+        err(code) {
+            if code == 11 || code == 4 { ok(used & 8388607) } else { err(code) }
+        }
+    }
+}
+
+// Pass a stream from local_try_accept, reserve 4 + limit cells at h and
+// start with used = 0. Retain the returned wire count and the same absolute
+// deadline across turns. A completed frame is stable until the caller resets
+// used. On an error discard the partial frame and close the stream.
+fn reactor_read(stream: u64, h: u64, limit: u64, used: u64, now: u64, deadline: u64) -> result needs { native, local } {
+    let capacity = wrap_add(4, limit);
+    if limit > 4194300 || h > wrap_sub(4194304, capacity) || used > capacity ||
+       now > 9223372036854775807 || deadline > 9223372036854775807 {
+        err(22)
+    } else {
+        if reactor_expired(now, deadline) { err(110) } else {
+            let target = if used < 4 { 4 } else { _reactor_wire_size(h) };
+            if target > capacity { err(90) } else {
+                if used > target { err(22) } else {
+                    if used == target { ok(used & 8388607) } else {
+                        _reactor_receive(stream, h, used, wrap_sub(target, used), capacity)
+                    }
+                }
+            }
+        }
+    }
+}

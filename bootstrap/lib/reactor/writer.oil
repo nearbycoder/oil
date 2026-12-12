@@ -1,0 +1,101 @@
+// Reserve 8 + capacity cells. The first four hold a tagged capacity,
+// sent count, wire size and absolute deadline. The wire image follows:
+// four big-endian length bytes, then one payload byte per cell.
+// The tag binds the header to its address above the 22 capacity bits.
+fn _reactor_writer_tag(w: u64) -> u64 {
+    wrap_add(9223372036854775808, wrap_mul(w, 4194304))
+}
+
+fn _reactor_writer_capacity(w: u64) -> u64 needs { native } {
+    wrap_sub(cell(w), _reactor_writer_tag(w))
+}
+
+fn _reactor_writer_valid(w: u64) -> bool needs { native } {
+    if w > 4194296 { false } else {
+        let capacity = _reactor_writer_capacity(w);
+        let sent = cell(wrap_add(w, 1));
+        let size = cell(wrap_add(w, 2));
+        capacity <= wrap_sub(4194296, w) && cell(wrap_add(w, 3)) <= 9223372036854775807 &&
+            ((size == 0 && sent == 0) ||
+             (size >= 4 && size <= wrap_add(capacity, 4) && sent < size))
+    }
+}
+
+fn _reactor_writer_clear(w: u64) -> unit needs { native } {
+    let sent = put_cell(wrap_add(w, 1), 0);
+    let size = put_cell(wrap_add(w, 2), 0);
+    let deadline = put_cell(wrap_add(w, 3), 0);
+}
+
+fn reactor_writer(w: u64, capacity: u64) -> result needs { native } {
+    if w > 4194296 || capacity > wrap_sub(4194296, w) { err(22) } else {
+        let tag = put_cell(w, wrap_add(_reactor_writer_tag(w), capacity));
+        _reactor_writer_clear(w);
+        ok(w & 4194303)
+    }
+}
+
+// Fill this area only while the initialized writer is idle. The reader
+// may share the entire wire image when the two operations alternate.
+fn reactor_out(w: u64) -> u64 { sat_add(w, 8) }
+
+fn reactor_remaining(w: u64) -> u64 needs { native } {
+    if !_reactor_writer_valid(w) { 0 } else {
+        wrap_sub(cell(wrap_add(w, 2)), cell(wrap_add(w, 1)))
+    }
+}
+
+fn reactor_pending(w: u64) -> bool needs { native } {
+    reactor_remaining(w) != 0
+}
+
+// Discard after disconnect. A partially sent frame cannot be replaced
+// on a live stream without corrupting its framing.
+fn reactor_discard(w: u64) -> unit needs { native } {
+    if _reactor_writer_valid(w) { _reactor_writer_clear(w) }
+}
+
+fn reactor_queue(w: u64, count: u64, deadline: u64) -> result needs { native } {
+    if !_reactor_writer_valid(w) || deadline > 9223372036854775807 { err(22) } else {
+        if cell(wrap_add(w, 2)) != 0 { err(11) } else {
+            if count > _reactor_writer_capacity(w) { err(90) } else {
+                let last = wrap_add(w, 7);
+                let rest = fold i in range(4) with left = count {
+                    let saved = put_cell(wrap_sub(last, i), left & 255);
+                    left / 256
+                };
+                let size = put_cell(wrap_add(w, 2), wrap_add(count, 4));
+                let due = put_cell(wrap_add(w, 3), deadline);
+                ok(count & 4194303)
+            }
+        }
+    }
+}
+
+// Pass a stream from local_try_accept. One send per turn, returning
+// ok(1) when drained or ok(0) when more turns are needed. Short sends,
+// interrupts and backpressure leave the unsent suffix queued.
+fn reactor_write(w: u64, stream: u64, now: u64) -> result needs { local, native } {
+    let left = reactor_remaining(w);
+    if left == 0 || now > 9223372036854775807 { err(22) } else {
+        if reactor_expired(now, cell(wrap_add(w, 3))) { err(110) } else {
+            let sent = cell(wrap_add(w, 1));
+            let start = wrap_add(wrap_add(w, 4), sent);
+            let n = if left > 4096 { 4096 } else { left };
+            match local_write(stream, start, n) {
+                ok(written) {
+                    if written == 0 { err(32) } else {
+                        if written == left {
+                            _reactor_writer_clear(w);
+                            ok(1)
+                        } else {
+                            let saved = put_cell(wrap_add(w, 1), wrap_add(sent, written));
+                            ok(0)
+                        }
+                    }
+                }
+                err(code) { if code == 11 || code == 4 { ok(0) } else { err(code) } }
+            }
+        }
+    }
+}

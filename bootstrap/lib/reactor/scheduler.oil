@@ -1,0 +1,48 @@
+// Three cells before the task group hold the marker, last turn time
+// and previous dispatch (zero for I/O, otherwise a task handle).
+fn reactor_schedule_cells(capacity: u64) -> result {
+    let cells = try task_cells(capacity);
+    if cells > 4194301 { err(22) } else { ok(cells + 3) }
+}
+
+// Use the group's spawn, sleep, wake, cancel, finish and join operations
+// directly. Only reactor_turn should dispatch tasks from this group.
+fn reactor_group(s: u64) -> u64 { sat_add(s, 3) }
+
+fn reactor_schedule(start: u64, capacity: u64) -> result needs { native } {
+    let cells = try reactor_schedule_cells(capacity);
+    if start > wrap_sub(4194304, cells) { err(22) } else {
+        let _group = try task_group(reactor_group(start), capacity);
+        let marker = put_cell(start, wrap_add(4611686018427387904, start));
+        let time = put_cell(wrap_add(start, 1), 0);
+        let previous = put_cell(wrap_add(start, 2), 0);
+        ok(start & 4194303)
+    }
+}
+
+// Check the running state even when I/O is owed the next turn. An
+// empty queue (no task deadline) also allows I/O.
+fn _reactor_dispatch(g: u64, now: u64, io: bool) -> result needs { native } {
+    if io {
+        match task_deadline(g) {
+            ok(at) { ok(0) }
+            err(code) { if code == 11 { ok(0) } else { err(code) } }
+        }
+    } else { task_next(g, now) }
+}
+
+// One call permits one bounded I/O step (zero) or one FIFO task step.
+// Alternation guarantees progress under both continuous input and a
+// task that always yields. An idle group gives every turn to I/O.
+fn reactor_turn(s: u64, now: u64) -> result needs { native } {
+    if s > 4194282 || cell(s) != wrap_add(4611686018427387904, s) ||
+       now > 9223372036854775807 || now < cell(wrap_add(s, 1)) {
+        err(22)
+    } else {
+        let io = cell(wrap_add(s, 2)) != 0;
+        let task = try _reactor_dispatch(reactor_group(s), now, io);
+        let time = put_cell(wrap_add(s, 1), now);
+        let previous = put_cell(wrap_add(s, 2), task);
+        ok(task)
+    }
+}

@@ -1,0 +1,89 @@
+// Binary echo on a caller-supplied private Unix socket. Cells 0..3 hold
+// the number of replies sent, a one-shot timer flag, a fatal errno and
+// a timeout report flag. The reactor owns the listener after startup.
+fn example_alarm(group: u64, delay: u64) -> result needs { native, clock } {
+    let now = try monotonic_ms();
+    let at = try reactor_deadline(now, delay);
+    task_spawn(group, at)
+}
+
+// Store the absolute deadline in the task tag so time waiting for the
+// first turn counts against the timer, too.
+fn example_timer(group: u64, task: u64, stop: u64) -> result needs { native, clock, stdout } {
+    let at = try task_tag(group, task);
+    let now = try monotonic_ms();
+    if now < at { task_sleep_until(group, task, at) } else {
+        if task == stop { err(110) } else {
+            let _done = try task_finish(group, task, ok(0));
+            print("tick");
+            task_join(group, task)
+        }
+    }
+}
+
+fn example_turn(r: u64, group: u64, stop: u64) -> result needs { native, local, clock, stdout } {
+    let event = try reactor_step(r, 1000);
+    if event == 3 { let sent = put_cell(0, wrap_add(cell(0), 1)); };
+    // Keep synchronous stdout bounded even under repeated timeouts.
+    if event == 4 && reactor_reason(r) == 110 && cell(3) == 0 {
+        let reported = put_cell(3, 1);
+        print("timeout")
+    };
+    if event == 1 && cell(1) == 0 {
+        let _tick = try example_alarm(group, 50);
+        let armed = put_cell(1, 1);
+        ok(0)
+    } else {
+        // Reuse the received payload until the writer drains it.
+        if event == 2 { reactor_reply(r, reactor_size(r)) } else {
+            if event > 4 { example_timer(group, event, stop) } else { ok(0) }
+        }
+    }
+}
+
+fn example_run(r: u64, count: u64) -> result needs { native, local, clock, stdout } {
+    let group = reactor_tasks(r);
+    let stop = try example_alarm(group, 10000);
+    print("ready");
+    while cell(0) < count && cell(2) == 0 {
+        match example_turn(r, group, stop) {
+            ok(done) { }
+            err(code) { let failed = put_cell(2, code); }
+        }
+    };
+    if cell(2) == 0 { ok(0) } else { err(cell(2) & 9223372036854775807) }
+}
+
+fn example_serve(path: bytes, count: u64, frame_ms: u64) -> result needs { native, local, clock, stdout } {
+    let listener = try local_listen(path);
+    match reactor_start(4, listener, 262144, frame_ms, 2) {
+        ok(r) {
+            let outcome = example_run(r, count);
+            let _closed = try reactor_shutdown(r);
+            outcome
+        }
+        err(code) {
+            let _closed = try local_close(listener);
+            err(code)
+        }
+    }
+}
+
+fn example_number(text: bytes, limit: u64, message: bytes) -> u64 needs { native } {
+    let parsed = if len(text) > 5 { err(22) } else { parse_decimal(text) };
+    let n = match parsed { ok(value) { value } err(code) { 0 } };
+    if n == 0 || n > limit { fault_status(message, limit, 2) } else { n }
+}
+
+fn main() -> unit needs { native, args, local, clock, stdout, stderr } {
+    if argc() != 3 {
+        let _usage = write_error("usage: example PRIVATE_SOCKET REQUEST_COUNT FRAME_TIMEOUT_MS\n");
+        process_exit(2)
+    };
+    let count = example_number(arg(1), 65536, "REQUEST_COUNT must be 1 to");
+    let frame_ms = example_number(arg(2), 60000, "FRAME_TIMEOUT_MS must be 1 to");
+    match example_serve(arg(0), count, frame_ms) {
+        ok(done) { }
+        err(code) { let failed = fault_status("reactor error", code, 2); }
+    }
+}
