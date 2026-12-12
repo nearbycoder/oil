@@ -26,9 +26,9 @@ separate line, then returns status 2.
 
 The [example](hello.oil) uses a parameterless `fn main() -> unit`.
 Declare `stdout` to use `write` and `print` with unsigned decimal u64
-literals and NUL-free strings. Supported escapes are newline, carriage
+expressions and NUL-free strings. Supported escapes are newline, carriage
 return, tab, quote and backslash. With the `args` effect, both operations
-also accept `argc()` and `arg(n)` for a decimal index. The program name
+also accept `argc()` and `arg(n)` for a u64 index. The program name
 is excluded. Missing arguments yield an empty string. Use `len(s)`,
 `equal(a,b)` and `byte_or(s,index,fallback)` on strings. All lengths
 and indices count UTF-8 bytes.
@@ -48,10 +48,14 @@ The [expression checker](expressions.oil) accepts nested parentheses and
 the integer operators `+`, `-`, `*`, `/`, `%`, `&`, `^` and `|`. It tracks
 unsigned bounds through immutable locals, rejects possible overflow or a
 zero divisor, and offers explicit `wrap_add`, `wrap_sub`, `wrap_mul`,
-`sat_add` and `sat_sub` calls. Expressions use at most 64 parser frames.
+`sat_add` and `sat_sub` calls. Use a direct comparison with zero to prove
+a variable divisor safe, e.g. `if step > 0 { n / step } else { 0 }`.
+The proof applies only to the relevant arm. Compound conditions do not
+establish a proof. Expressions use at most 64 parser frames.
 
 Compare unsigned integers with the six relational operators. Booleans
-support `==`, `!=`, prefix `!` and short-circuit `&&` and `||`. Use a boolean `if` condition with optional `else` to select a statement
+support `==`, `!=`, prefix `!` and short-circuit `&&` and `||`. Use
+a boolean `if` condition with optional `else` to select a statement
 block. Locals belong to the block that declares them. Up to 64 blocks
 can nest, and a `process_exit` can terminate a branch. A value-producing
 `if` expression requires one expression per arm and the same type on
@@ -77,7 +81,7 @@ The [byte histogram](histogram.oil) shares state through `cell(i)` and
 4,194,304 zero-filled u64 cells in their own writable range. An index
 outside the workspace terminates with status 2 before access.
 
-A final `process_exit` accepts a decimal u64 or `argc()` and requires
+A final `process_exit` accepts a u64 expression and requires
 `native`. It uses the low eight bits. Ordinary return exits with zero.
 The generator accepts line comments. It rejects other
 syntax and missing effects before creating the executable. Both source
@@ -107,7 +111,8 @@ raw bytes, including when redirected. Terminal display depends on the
 console encoding.
 
 Plain images import only GetStdHandle, WriteFile and ExitProcess from
-KERNEL32. Input programs also use ReadFile and GetLastError. Programs that access arguments additionally use GetCommandLineW,
+KERNEL32. Input programs also use ReadFile and GetLastError. Programs
+that access arguments additionally use GetCommandLineW,
 [CommandLineToArgvW](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-commandlinetoargvw)
 from SHELL32, [WideCharToMultiByte](https://learn.microsoft.com/en-us/windows/win32/api/stringapiset/nf-stringapiset-widechartomultibyte)
 for UTF-8 conversion and LocalFree. They reserve 128 KiB of zero-filled

@@ -54,6 +54,9 @@ fn conditional(repeat: bool) -> unit needs { native } {
     require(expression() == 2, if repeat { "while requires bool" } else { "if requires bool" });
     need("{");
     enter(if repeat { 4 } else { 1 });
+    let proof = add(scope(), 4);
+    divisor_guard(start, proof);
+    guarded_bound(proof, 1, 1);
     set(add(scope(), 3), start);
     set(add(scope(), 2), forward_jump(12))
 }
@@ -87,8 +90,11 @@ fn close_scope() -> unit needs { native } {
     let jump = cell(add(base, 2));
     set(6, 0);
     set(16, cell(add(base, 1)));
+    let proof = add(base, 4);
+    if cell(base) != 3 { guarded_bound(proof, if cell(base) == 2 { 2 } else { 1 }, 0) };
     if cell(base) == 1 && eat("else") {
         need("{");
+        guarded_bound(proof, 2, 1);
         set(base, 2);
         set(add(base, 2), forward_jump(11));
         finish_jump(jump)

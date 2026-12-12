@@ -1,9 +1,11 @@
 """Offline structural checks. Optionally execute generated images in a temporary Wine prefix."""
 import os
+import operator
 import shutil
 import struct
 import subprocess
 import sys
+from itertools import product
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -160,6 +162,22 @@ def reject_damaged(blob, uses_args, uses_stdin, helpers, cells):
     return len(mutations) + 5
 
 
+def guards():
+    # A valid guard must select the division arm for positive inputs only.
+    # The six comparisons against zero partition u64 into zero and positive.
+    relations = {"==": operator.eq, "!=": operator.ne, ">=": operator.ge,
+                 ">": operator.gt, "<=": operator.le, "<": operator.lt}
+    for (op, compare), rev, then, arith in product(relations.items(), [False, True],
+                                                   [False, True], ["/", "%"]):
+        guard = f"0{op}d" if rev else f"d{op}0"
+        positive = compare(0, 1) if rev else compare(1, 0)
+        accepted = compare(0, 0) != then and positive == then
+        expr = f"12{arith}d"
+        a, b = (expr, "0") if then else ("0", expr)
+        yield (f"fn safe(d:u64)->u64{{if {guard}{{{a}}}else{{{b}}}}} fn main()->unit{{}}",
+               0 if accepted else 2)
+
+
 def run(folder, host):
     runners = {host: [folder / ("pe-" + host)]}
     if host == "x64" and os.getenv("QEMU_AARCH64"):
@@ -201,6 +219,16 @@ def run(folder, host):
             b'if n==1{write("d")};if n!=1{write("e")};if !(full<n) == true{write("f")}}',
             ["x"] * size, [b"nonebcef", b"xabcdf", b"xaef", b"xaef", b"xaef"][size], 0))
     good += [
+        (b'fn ticks(n:u64,d:u64)->u64{if d!=0{n/d}else{0}}'
+         b'fn rem(n:u64,d:u64)->u64{if 0>=d{0}else{n%d}}'
+         b'fn main()->unit needs{stdout,args}{let step=argc();'
+         b'print(ticks(9,step));print(ticks(9,0));print(rem(9,step));print(rem(9,0));'
+         b'if 0<step{if step>0{print(9%step)};print(9/step)};'
+         b'if step==0{print(0)}else{print(12/step)}}',
+         ["a","b"], b"4\n0\n1\n0\n1\n4\n6\n", 0),
+        (b'fn main()->unit needs{stdout,args,native}{let step=argc();'
+         b'while step>0{print(10/step);process_exit(0)}}',
+         ["a","b"], b"5\n", 0),
         (b'fn take()->u64 needs{native,stdin}{read_byte()}'
          b'fn main()->unit needs{args,native,stdin,stdout}{let s=arg(0);'
          b'let first=put_cell(4194303,take());'
@@ -290,6 +318,15 @@ def run(folder, host):
          ["item"] * 257, b"", 1),
     ]
     bad = [
+        b'fn f(d:u64)->u64{if d==0{42/d}else{0}} fn main()->unit{}',
+        b'fn f(d:u64)->u64{if 0<d{0}else{42%d}} fn main()->unit{}',
+        b'fn f(d:u64)->u64{if d>0 || true{42/d}else{0}} fn main()->unit{}',
+        b'fn f(d:u64)->u64{if d!=1{42%d}else{0}} fn main()->unit{}',
+        b'fn f(d:u64)->u64{if 0<=d{42/d}else{0}} fn main()->unit{}',
+        b'fn f(d:u64)->u64{if d!=0{42/wrap_sub(d,d)}else{0}} fn main()->unit{}',
+        b'fn main()->unit needs{args}{let d=argc();if d>0{};let n=42/d;}',
+        b'fn main()->unit needs{args}{let d=argc();while d!=0{};let n=42/d;}',
+        b'fn main()->unit needs{args}{let d=argc();let n=if d>0{42/d}else{0};let m=2%d;}',
         b'fn main()->unit {let n=fold i in range(false) with v=1{v};}',
         b'fn main()->unit {let n=fold i in range(1) with v=1{true};}',
         b'fn main()->unit {let n=fold i in range(1) with i=0{i};}',
@@ -402,6 +439,12 @@ def run(folder, host):
         return result.stderr
 
     seed = HERE.parents[1] / "seeds" / ("oil-linux-" + host)
+    for program, expected in guards():
+        source.write_text(program)
+        for command in runners.values():
+            check_source(command, expected)
+        result = subprocess.run([seed, "check", source], capture_output=True, timeout=15)
+        assert (result.returncode == 0) == (expected == 0), (program, result)
     damaged = {}
     for index, (program, args, output, status, *streams) in enumerate(good):
         data = streams[0] if streams else b""
@@ -450,6 +493,7 @@ def run(folder, host):
         if server.exists():
             subprocess.run([server, "-w"], env=env, check=True, timeout=30)
     print(f"Verified {len(good)} Windows x64 images and {len(bad)} rejections on {', '.join(runners)}")
+    print(f"Checked {len(list(guards()))} guard variants against the Linux compiler")
     print(f"Rejected {sum(damaged.values())} damaged PE images without execution")
     print("Windows x64 execution passed under Wine" if wine else "SKIP Wine execution (set WINE)")
 

@@ -219,7 +219,8 @@ fn input_or_primary() -> unit needs { native } {
 
 fn operand() -> unit needs { native } {
     if eat("if") {
-        push(60, 0)
+        push(60, 0);
+        save(11, cell(3))
     } else {
         if eat("fold") {
             push(61, 0);
@@ -316,19 +317,56 @@ fn finish_regular() -> unit needs { native } {
     }
 }
 
+// Match the entire condition in the intermediate representation. Only
+// a local load, temporary store, zero literal (or its reverse) and a
+// comparison qualify. A helper result or compound test cannot qualify.
+// Store the local lower bound address and which arm proves it positive.
+fn divisor_guard(start: u64, proof: u64) -> unit needs { native } {
+    let arm = add(proof, 1);
+    set(arm, 0);
+    if cell(3) == add(start, 4) && cell(descriptor(add(start, 1))) == 9 {
+        let lhs = descriptor(start);
+        let rhs = descriptor(add(start, 2));
+        let op = cell(descriptor(add(start, 3)));
+        let reversed = cell(lhs) == 4;
+        let local = if reversed { rhs } else { lhs };
+        let literal_op = if reversed { lhs } else { rhs };
+        if cell(local) == 8 && cell(literal_op) == 4 && cell(add(literal_op, 1)) == 0 {
+            let v = variable(cell(add(local, 1)));
+            let lo = add(v, 2);
+            if cell(add(v, 1)) == 1 && cell(lo) == 0 && cell(add(v, 3)) > 0 {
+                set(proof, lo);
+                if op == 31 || op == (if reversed { 32 } else { 34 }) { set(arm, 1) };
+                if op == 30 || op == (if reversed { 35 } else { 33 }) { set(arm, 2) }
+            }
+        }
+    }
+}
+
+// Only lower bounds of zero qualify. Restoring zero on arm exit keeps
+// inner guards from widening bounds already proved by an outer branch.
+fn guarded_bound(proof: u64, arm: u64, low: u64) -> unit needs { native } {
+    if cell(add(proof, 1)) == arm { set(cell(proof), low) }
+}
+
 // Both branches are type checked. The result interval contains every
 // possible value from either branch, even if one path returns a constant.
 fn conditional_value() -> unit needs { native } {
     let phase = field(6);
+    let proof = add(frame(), 9);
     if phase == 0 {
         require(cell(20) == 2, "if requires bool");
+        divisor_guard(field(11), proof);
+        guarded_bound(proof, 1, 1);
         need("{");
         save(5, forward_jump(12));
         save(6, 1);
         set(20, 0)
     } else {
         need("}");
+        guarded_bound(proof, phase, 0);
         if phase == 1 {
+            guarded_bound(proof, 2, 1);
             need("else"); need("{");
             save(2, cell(20)); save(3, cell(23)); save(4, cell(24));
             let skip_else = forward_jump(11);
