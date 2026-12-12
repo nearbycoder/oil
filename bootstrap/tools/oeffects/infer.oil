@@ -1,0 +1,312 @@
+// Refuse the entire proposal on uncertainty. olint reuses the high bits of
+// each token's location, so use its masked location reader after analysis.
+fn reject(i: u64, code: bytes) -> unit needs { native, stdout } {
+    out("{\"schema\":\"oil.effects.v1\",\"ok\":false,\"error\":{\"code\":\"");
+    out(code);
+    out("\",");
+    location(i);
+    if alpha(first(i)) { out(",\"name\":"); name(i) };
+    out("}}\n");
+    flush();
+    process_exit(2)
+}
+
+fn known_type(i: u64) -> bool needs { native } {
+    role(i) == 6 || type_parameter_ref(i) != 0 || is_name(i, "u64") || is_name(i, "bool") ||
+        is_name(i, "unit") || is_name(i, "slice") || is_name(i, "bytes") || is_name(i, "result")
+}
+
+fn check_type(i: u64) -> unit needs { native, stdout } {
+    if !known_type(i) { reject(i, "unknown_type") };
+    if typed_result_at(i) {
+        if !known_type(wrap_add(i, 2)) { reject(wrap_add(i, 2), "unknown_type") };
+        if !known_type(wrap_add(i, 4)) { reject(wrap_add(i, 4), "unknown_type") }
+    }
+}
+
+// The compiler allows non-inline primitives as deferred handlers. Give
+// olint a temporary descriptor in the gap between local slots and decl(0).
+// Mark it finished and remove the temporary target after tracing run.
+fn primitive_handler(i: u64) -> unit needs { native, stdout } {
+    let shape = primitive_shape(i);
+    let caps = builtin(i);
+    if shape == unknown_flag() || caps == unknown_flag() { reject(i, "unknown_handler") };
+    if shape / 4 == 0 { reject(i, "invalid_handler") };
+    let d = wrap_add(2923000, wrap_mul(cell(914), 16));
+    put(d, 11, caps & effect_bits());
+    put(d, 12, 1);
+    // result<u64,u64>, usable as either a start or a recovery.
+    put(d, 15, 64 | 32 | 16 | (shape / 4));
+    set(link(i), cell(link(i)) | d)
+}
+
+// Only a qualified enum variant is callable after a single dot. Ordinary
+// calls inside labels and ..bases still contribute their full requirements.
+fn check_site(d: u64, i: u64) -> unit needs { native, stdout } {
+    if first(before(i)) == 58 || first(before(i)) == 46 { argument_call(i, d) };
+    let kind = role(i);
+    let to = target(i);
+    if kind >= 2 && kind <= 4 {
+        if cell(914) == 2900 { reject(i, "plan_limit") };
+        if to == 0 { primitive_handler(i) } else {
+            if get(to, 10) != 0 { reject(i, "invalid_handler") }
+        };
+        inc(914);
+        if handler_service(i) == 0 { reject(i, "invalid_handler") }
+    };
+    if first(after(i)) == 40 {
+        if projection_member(i) && (kind != 7 || get(to, 10) != 3) { reject(i, "unknown_call") };
+        if kind == 1 && !constructor(i) {
+            let arity = if to == 0 {
+                let shape = primitive_shape(i);
+                if shape == unknown_flag() || builtin(i) == unknown_flag() { reject(i, "unknown_call") };
+                shape & 3
+            } else { get(to, 4) };
+            if argument_count(i) != arity { reject(i, "call_arity") }
+        };
+        if plan_call(i) {
+            let h = if is_name(i, "defer") { wrap_add(i, 2) } else { before(mate(after(i))) };
+            if argument_count(i) != 2 || role(h) < 2 || role(h) > 4 ||
+                first(before(mate(after(i)))) == 44 { reject(i, "invalid_plan") }
+        };
+        if is_name(i, "run") {
+            let count = argument_count(i);
+            if count < 2 || count > 3 || first(before(mate(after(i)))) == 44 { reject(i, "invalid_run") }
+        }
+    }
+}
+
+fn check_body(d: u64) -> unit needs { native, stdout } {
+    pair_delimiters(d);
+    for j in range(body_length(d)) {
+        let i = wrap_add(body_start(d), j);
+        let c = first(i);
+        let prev = first(before(i));
+        if alpha(c) {
+            check_site(d, i);
+            if (prev == 123 || prev == 59) && (is_name(i, "let") || borrow_statement(i)) {
+                set(64, 0);
+                schedule_let(i, get(d, 3));
+                if cell(64) == 0 || mate(cell(64)) != after(i) { reject(i, "invalid_binding") }
+            }
+        } else {
+            if digit(c) {
+                if !integer(i) { reject(i, "invalid_integer") }
+            } else {
+                let punctuation = "!%&()*+,-./:;<=>[]^{|}";
+                if c != 34 && !fold n in range(len(punctuation)) with found = false {
+                    found || byte_or(punctuation, n, 0) == c
+                } { reject(i, "unexpected_token") }
+            }
+        };
+        if annotation_colon(i) { check_type(after(i)) };
+        if c == 44 && (prev == 40 || prev == 44) { reject(i, "empty_argument") }
+    }
+}
+
+fn validate() -> unit needs { native, stdout } {
+    let stop = fold n in range(cell(8)) with next = 0 {
+        let d = decl(n);
+        let key = cell(d);
+        if next != get(d, 1) { reject(next, "unresolved_import") };
+        if file_id(get(d, 1)) != file_id(get(d, 3)) { reject(key, "cross_file_declaration") };
+        if get(d, 10) == 0 {
+            if builtin(key) != unknown_flag() || plan_call(key) || is_name(key, "run") ||
+                is_name(key, "ok") || is_name(key, "err") || is_name(key, "match") {
+                reject(key, "reserved_function")
+            };
+            for j in range(get(d, 7)) {
+                let i = effect_token(d, j);
+                if capability(i) == unknown_flag() { reject(i, "unknown_effect") }
+            };
+            for p in range(get(d, 4)) { check_type(wrap_add(parameter_token(d, p), 2)) };
+            check_type(get(d, 5));
+            check_body(d)
+        } else {
+            if get(d, 10) == 2 {
+                for j in range(get(d, 4)) {
+                    let t = wrap_add(parameter_token(d, j), 2);
+                    if !is_name(t, "u64") && !is_name(t, "bool") { reject(t, "unknown_type") }
+                }
+            }
+        };
+        after(get(d, 3))
+    };
+    if stop != cell(1) { reject(stop, "unresolved_import") }
+}
+
+// With an empty supplied set, olint's per-site deficits are exactly the
+// requirements. Keep those bits for ordinary calls. Replace run's aggregate
+// with its individual handler sites and remember the activating run.
+fn site_caps(i: u64) -> u64 needs { native } { get(token(i), 2) / 4194304 }
+fn mark_caps(i: u64, caps: u64) -> unit needs { native } {
+    put(token(i), 2, (get(token(i), 2) & 4194303) | wrap_mul(caps, 4194304))
+}
+
+// olint has already resolved the services and the aggregate mask. Walk
+// back through immutable aliases to preserve the actual handler names,
+// including when a different plan in this function uses the same effects.
+// Each step removes a wrapper or goes back to a strictly earlier let.
+fn trace_run(i: u64) -> unit needs { native, stdout } {
+    let begin = wrap_add(i, 2);
+    inner_expression(begin, argument_end(begin, mate(after(i))));
+    set(910, 0);
+    set(911, 0);
+    while cell(66) < cell(67) {
+        let key = cell(66);
+        let end = cell(67);
+        if after(key) == end && alpha(first(key)) {
+            let p = lookup(key);
+            if p == 0 || get(p, 1) == 0 || get(p, 1) >= key { reject(key, "unknown_plan") };
+            inner_expression(after(let_equal(cell(p))), get(p, 1))
+        } else {
+            if !plan_call(key) || first(after(key)) != 40 || after(mate(after(key))) != end {
+                reject(i, "unknown_plan")
+            };
+            let base = is_name(key, "defer");
+            let h = if base { wrap_add(key, 2) } else { wrap_sub(end, 2) };
+            inc(910);
+            if cell(910) > 32 { reject(key, "plan_limit") };
+            let mask = handler_caps(h);
+            set(911, cell(911) | mask);
+            if mask != 0 && site_caps(h) == 0 {
+                mark_caps(h, mask);
+                put(token(h), 3, get(token(h), 3) | wrap_mul(i, 4194304))
+            };
+            if base { set(66, end) } else { inner_expression(wrap_add(key, 2), before(h)) }
+        }
+    };
+    if cell(910) == 0 || cell(911) != site_caps(i) { reject(i, "unknown_plan") };
+    mark_caps(i, 0)
+}
+
+// Replay olint's block and semicolon links in its now empty local slots.
+// Parameters, loop and arm bindings have no plan initializer.
+fn remember(key: u64, semi: u64) -> unit needs { native, stdout } {
+    if key != 0 {
+        if cell(61) == 64 { reject(key, "local_limit") };
+        let p = local_slot(cell(61));
+        set(p, key);
+        put(p, 1, semi);
+        inc(61)
+    }
+}
+
+fn syntax_word(i: u64) -> bool needs { native } {
+    let prev = before(i);
+    annotation_colon(prev) || payload_annotation(i) || is_name(prev, "let") ||
+        borrow_statement(i) || borrow_statement(prev) || try_initializer(i) ||
+        is_name(i, "true") || is_name(i, "false") || is_name(i, "let") ||
+        is_name(i, "if") || is_name(i, "else") || is_name(i, "while") || is_name(i, "match") ||
+        is_name(i, "for") || is_name(i, "fold") || is_name(i, "in") || is_name(i, "with") ||
+        loop_keyword(i) || (first(after(i)) == 40 && (plan_call(i) || is_name(i, "run") ||
+            is_name(i, "ok") || is_name(i, "err") || is_name(i, "range")))
+}
+
+fn witnesses(d: u64) -> unit needs { native, stdout } {
+    set(61, 0);
+    set(62, 0);
+    for j in range(get(d, 4)) { remember(parameter_token(d, j), 0) };
+    for j in range(body_length(d)) {
+        let i = wrap_add(body_start(d), j);
+        let c = first(i);
+        let flags = get(token(i), 4) / 16384;
+        if (flags & 32) != 0 { reject(i, "shadowed_binding") };
+        if (flags & (512 | 1024 | 4096)) != 0 { reject(i, "invalid_plan") };
+        if (flags & (32768 | invalid_update() | mixed_record_arguments() | update_base_type())) != 0 {
+            reject(i, "invalid_record")
+        };
+        if c == 123 {
+            put(4050000, cell(62), cell(61));
+            inc(62);
+            let names = cell(link(i)) / 1048576;
+            remember(names & 1048575, 0);
+            remember(names / 1048576, 0)
+        };
+        if c == 125 { set(62, before(cell(62))); set(61, get(4050000, cell(62))) };
+        if c == 59 { remember(mate(i), i) };
+        if alpha(c) && cell(link(i)) == 0 {
+            if projection_member(i) || label_callee(i) != 0 { reject(i, "unknown_member") };
+            if !syntax_word(i) && lookup(i) == 0 { reject(i, "unknown_binding") }
+        };
+        if c == 114 && is_name(i, "run") && first(after(i)) == 40 && !projection_member(i) { trace_run(i) }
+    };
+    // One source-order witness for each bit keeps a shared call suffix
+    // linear in the number of declarations, even on very deep graphs.
+    let seen = fold j in range(body_length(d)) with mask = 0 {
+        let i = wrap_add(body_start(d), j);
+        let caps = site_caps(i);
+        let to = target(i);
+        if alpha(first(i)) && to != 0 && to < decl(0) && role(i) >= 2 && role(i) <= 4 {
+            set(link(i), cell(link(i)) ^ to)
+        };
+        if caps != 0 { mark_caps(i, caps & (effect_bits() ^ mask)) };
+        mask | caps
+    };
+    if seen != cell(73) { reject(cell(d), "unknown_effects") }
+}
+
+fn infer(d: u64) -> unit needs { native, stdout } {
+    let declared = get(d, 11);
+    put(d, 11, 0);
+    effects(d);
+    scopes(d);
+    if cell(63) != 0 { reject(cell(d), "local_limit") };
+    witnesses(d);
+    let inferred = cell(73);
+    if get(d, 8) != 0 && inferred != 0 { reject(cell(d), "impure_export") };
+    if inferred != declared {
+        if get(d, 6) != 0 && !plain_gap(after_type(get(d, 5)), before(get(d, 2))) {
+            reject(cell(d), "commented_needs")
+        };
+        inc(900)
+    };
+    put(d, 11, inferred);
+    put(d, 12, 1);
+    put(d, 13, declared)
+}
+
+// Each callee must have its body-derived mask in field 11 before the
+// caller is inspected. Visit handler declarations even for dormant plans,
+// but charge their effects only through run. An active frame uses field
+// 12 as its cursor and 13 as its parent. No machine recursion or rescans.
+fn analyze() -> unit needs { native, stdout } {
+    signatures();
+    validate();
+    for n in range(cell(8)) {
+        let root = decl(n);
+        if get(root, 10) == 0 && get(root, 12) == 0 {
+            set(912, root);
+            put(root, 12, body_start(root));
+            while cell(912) != 0 {
+                let d = cell(912);
+                let i = get(d, 12);
+                if i == get(d, 3) {
+                    set(912, get(d, 13));
+                    infer(d)
+                } else {
+                    put(d, 12, after(i));
+                    let to = target(i);
+                    if to != 0 && get(to, 10) == 0 {
+                        if get(to, 12) > 1 { reject(i, "recursive_call") };
+                        if get(to, 12) == 0 {
+                            put(to, 12, body_start(to));
+                            put(to, 13, d);
+                            set(912, to)
+                        }
+                    }
+                }
+            }
+        };
+        if get(root, 10) == 1 {
+            for j in range(body_length(root)) {
+                let i = wrap_add(body_start(root), j);
+                if role(i) == 5 {
+                    let to = target(i);
+                    if to == 0 || get(to, 10) != 0 { reject(i, "unknown_callback") };
+                    if get(to, 11) != 0 { reject(i, "impure_callback") }
+                }
+            }
+        }
+    }
+}

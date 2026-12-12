@@ -1,0 +1,206 @@
+// Workspace beyond oindex/olint metadata: 900 counts changes, 901..902
+// hold selection options, 903..907 track output rows and paths. Inference
+// uses 910..911 for a plan, 912 for DFS and 913..914 for builtin handlers.
+fn effects_usage(success: bool) -> unit needs { native, stdout } {
+    write("{\"schema\":\"oil.effects.v1\",\"ok\":");
+    write(if success { "true" } else { "false,\"error\":{\"code\":\"usage\"}" });
+    print(",\"usage\":\"oeffects [--json] [--all | --explain NAME] [--] [FILE ...]\"}");
+    process_exit(if success { 0 } else { 2 })
+}
+
+fn effects_options() -> unit needs { native, stdout, args } {
+    if argc() == 1 && equal(arg(0), "--help") { effects_usage(true) };
+    let json = take_option("--json");
+    if take_option("--all") { set(901, 1) } else {
+        if take_option("--explain") {
+            let key = arg(cell(6));
+            if !alpha(byte_or(key, 0, 0)) { effects_usage(false) };
+            for j in range(len(key)) {
+                let c = byte_or(key, j, 0);
+                if !alpha(c) && !digit(c) { effects_usage(false) }
+            };
+            set(902, cell(6));
+            inc(6)
+        }
+    };
+    if !take_option("--") && cell(6) < argc() && byte_or(arg(cell(6)), 0, 0) == 45 { effects_usage(false) }
+}
+
+fn effect_list(mask: u64, json: bool) -> unit needs { native, stdout } {
+    if json { out("[") };
+    let end = fold j in range(effect_width()) with bit = 1 {
+        if (mask & bit) != 0 {
+            if (mask & before(bit)) != 0 { out(if json { "," } else { ", " }) };
+            if json { out_byte(34) };
+            out(effect_name(bit));
+            if json { out_byte(34) }
+        };
+        wrap_mul(bit, 2)
+    };
+    if json { out("]") }
+}
+
+// A replacement span contains only validated effect tokens and whitespace.
+// A comment inside a changed clause was refused before starting output.
+fn old_clause(begin: u64, end: u64) -> unit needs { native, stdout } {
+    for j in range(wrap_sub(end, begin)) {
+        let c = src(wrap_add(begin, j));
+        if c == 10 { out("\\n") } else {
+            if c == 13 { out("\\r") } else {
+                if c == 9 { out("\\t") } else { out_byte(c) }
+            }
+        }
+    }
+}
+
+fn proposal(d: u64) -> unit needs { native, stdout } {
+    let inferred = get(d, 11);
+    let declared = get(d, 13);
+    out(",\"missing\":");
+    effect_list(inferred & (effect_bits() ^ declared), true);
+    out(",\"excess\":");
+    effect_list(declared & (effect_bits() ^ inferred), true);
+    let existing = get(d, 6) != 0;
+    let next = after_type(get(d, 5));
+    let insert = wrap_add(start(before(next)), size(before(next)));
+    let end = if existing { after(start(before(get(d, 2)))) } else { insert };
+    // Removing a clause between two spaces should leave just one. Never
+    // trim a line break, indentation or an intervening comment.
+    let trim = inferred == 0 && start(next) == after(insert) && src(insert) == 32 && src(end) == 32;
+    let begin = if existing && !trim { start(next) } else { insert };
+    let base = cell(file(file_id(cell(d))));
+    out(",\"fix\":{\"byte\":"); number(wrap_sub(begin, base));
+    out(",\"endByte\":"); number(wrap_sub(end, base));
+    out(",\"expected\":\""); old_clause(begin, end);
+    out("\",\"replacement\":\"");
+    if inferred != 0 {
+        if !existing { out(" ") };
+        out("needs { "); effect_list(inferred, false); out(" }");
+        if src(end) == 123 { out(" ") }
+    };
+    out("\"}")
+}
+
+// Queue only changed functions and their witnesses by default. Field 12
+// changes from finished (1) to selected (2). The former parser stack holds
+// up to 16,384 entries and no longer overlaps any active scope data.
+fn include_row(d: u64) -> unit needs { native } {
+    if d != 0 && get(d, 12) == 1 {
+        put(d, 12, 2);
+        put(4050000, cell(903), d);
+        inc(903)
+    }
+}
+
+fn choose_rows() -> unit needs { native, stdout, args } {
+    for n in range(cell(8)) {
+        let d = decl(n);
+        if get(d, 10) == 0 {
+            inc(904);
+            if cell(901) != 0 || get(d, 11) != get(d, 13) { include_row(d) };
+            if cell(902) != 0 && is_name(cell(d), arg(cell(902))) {
+                set(905, d);
+                include_row(d)
+            }
+        }
+    };
+    if cell(902) != 0 && cell(905) == 0 {
+        print("{\"schema\":\"oil.effects.v1\",\"ok\":false,\"error\":{\"code\":\"unknown_function\"}}");
+        process_exit(2)
+    };
+    while cell(906) < cell(903) {
+        let d = get(4050000, cell(906));
+        inc(906);
+        for j in range(body_length(d)) {
+            let i = wrap_add(body_start(d), j);
+            if site_caps(i) != 0 { include_row(target(i)) }
+        }
+    }
+}
+
+fn evidence_rows(d: u64) -> unit needs { native, stdout } {
+    out(",\"via\":[");
+    let printed = fold j in range(body_length(d)) with any = false {
+        let i = wrap_add(body_start(d), j);
+        let mask = site_caps(i);
+        if mask == 0 { any } else {
+            if any { out(",") };
+            out("{\"effects\":"); effect_list(mask, true);
+            out(",\"byte\":"); number(offset(i));
+            out(if target(i) == 0 { ",\"builtin\":" } else { ",\"call\":" });
+            name(i);
+            if role(i) != 1 {
+                out(",\"runByte\":"); number(offset(get(token(i), 3) / 4194304))
+            };
+            out("}");
+            true
+        }
+    };
+    out("]")
+}
+
+// Expand only one requested root. The shared via rows are sufficient to
+// reconstruct the same paths for every other function in the report.
+fn chains(d: u64) -> unit needs { native, stdout } {
+    out(",\"chains\":{");
+    let mask = get(d, 11);
+    let end = fold n in range(effect_width()) with bit = 1 {
+        if (mask & bit) != 0 {
+            if (mask & before(bit)) != 0 { out(",") };
+            out("\""); out(effect_name(bit)); out("\":[");
+            name(cell(d));
+            set(907, d);
+            while cell(907) != 0 {
+                let owner = cell(907);
+                let i = fold j in range(body_length(owner)) with found = 0 {
+                    let key = wrap_add(body_start(owner), j);
+                    if (site_caps(key) & bit) != 0 { key } else { found }
+                };
+                out(","); name(i);
+                set(907, target(i))
+            };
+            out("]")
+        };
+        wrap_mul(bit, 2)
+    };
+    out("}")
+}
+
+fn effects_report() -> unit needs { native, stdout, args } {
+    out("{\"schema\":\"oil.effects.v1\",\"ok\":true");
+    files();
+    out(",\"total\":"); number(cell(904));
+    out(",\"changes\":"); number(cell(900));
+    out(",\"functions\":[");
+    let printed = fold j in range(cell(8)) with any = false {
+        let d = decl(j);
+        if get(d, 12) != 2 { any } else {
+            if any { out(",") };
+            out("{\"name\":"); name(cell(d));
+            out(",\"file\":"); number(file_id(cell(d)));
+            out(",\"byte\":"); number(offset(cell(d)));
+            out(",\"declared\":"); effect_list(get(d, 13), true);
+            out(",\"inferred\":"); effect_list(get(d, 11), true);
+            if get(d, 11) != get(d, 13) { proposal(d) };
+            evidence_rows(d);
+            if cell(905) == d { chains(d) };
+            out("}");
+            true
+        }
+    };
+    out("]}\n");
+    flush();
+    if cell(900) != 0 { process_exit(1) }
+}
+
+fn main() -> unit needs { native, args, fs, stdin, stdout } {
+    set(2, 1);
+    set(3, 1);
+    effects_options();
+    inputs();
+    parse();
+    references();
+    analyze();
+    choose_rows();
+    effects_report()
+}
