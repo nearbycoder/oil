@@ -59,6 +59,10 @@ oagent rename-position PROJECT FILE_INDEX LINE COLUMN NEW --snapshot HASH -o PAT
   range bound or function. A `const` row shows the declared type and
   initializer in its signature. Use `--deps` to see which other constants
   it depends on.
+* Signatures preserve option payloads and callback types. Use
+  `context-position` on a function passed as a callback to select its
+  definition. Indirect calls through a parameter and the `some` and
+  `none` markers return `no_symbol`.
 * At stage `context`, check `detail.error.code` on failure. An invalid
   coordinate gives `invalid_position`. A comment or a local value gives
   `no_symbol`. A reference without a target in the project, including

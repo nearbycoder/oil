@@ -134,6 +134,52 @@ def constant_cases():
     assert {r["name"] for r in docs[3]["declarations"]} == {"MAX_BODY", "payload", "LIMIT", "main", "words"}
 
 
+def option_callback_cases(path):
+    docs = compare(["tests/option/pass/mixed.oil"], [
+        (named("report", "deps"), None), (position(0, 15, 20), "no_symbol"),
+        (position(0, 15, 38), "no_symbol"), (position(0, 20, 12, "impact"), None),
+    ])
+    rows = docs[0]["declarations"]
+    assert [row["name"] for row in rows] == ["convert", "report"]
+    assert rows[1]["signature"] == ("fn report(value: option<u64>, status: result<u64, u64>, "
+                                    "flag: option<bool>, typed: result<u64, bool>, text: option<bytes>) -> unit")
+    assert docs[-1]["root"] == "convert"
+
+    # Preserve the full prototype across effects filtering and generic
+    # signatures with nested commas. Named targets are edges from main.
+    source = ["tests/callbacks/mixed.oil"]
+    main, effects, impact = batch(source, [
+        named("main", "deps"), named("stdout", "effect"), named("join"),
+    ])
+    rows = {row["name"]: row for row in main["declarations"]}
+    assert rows["dispatch"]["signature"] == (
+        "fn dispatch<T>(tag: T, format: fn(u64) -> bytes, input: result<Pair, bytes>, "
+        "combine: fn(u64, u64) -> u64, flag: u8, finish: fn() -> unit) -> T")
+    assert all(rows[name]["distance"] == 1 for name in ("numeric", "join", "done", "message", "nonempty", "narrow"))
+    assert [row["signature"] for row in effects["declarations"]] == [
+        rows["main"]["signature"], rows["dispatch"]["signature"]]
+    assert [row["name"] for row in impact["declarations"]] == ["main", "join"]
+
+    # A named target in a later argument follows a nested call. In the
+    # receiver, a call through the parameter stays local despite a global
+    # declaration of the same name.
+    path.write_bytes(b"fn apply(x:u64,f:fn(u64)->u64)->u64{f(x)}\n"
+                     b"fn f(x:u64)->u64{x}\nfn inc(x:u64)->u64{wrap_add(x,1)}\n"
+                     b"fn test_ok()->bool{apply(wrap_add(40,1),inc)==42}\n"
+                     b"fn broken()->u64{apply(1,absent)}\nmodel inc{}")
+    deps = named("test_ok", "deps")
+    docs = compare([path], [
+        (deps, None), (named("inc"), "ambiguous_name"), (position(0, 1, 37), "no_symbol"),
+        (position(0, 4, 42, "impact"), None), (position(0, 5, 28), "unresolved_reference"),
+        (deps, None),
+    ])
+    assert docs[0] == docs[-1]
+    rows = docs[0]["declarations"]
+    assert [r["name"] for r in rows] == ["apply", "inc", "test_ok"]
+    assert rows[0]["signature"] == "fn apply(x: u64, f: fn(u64) -> u64) -> u64"
+    assert docs[3]["root"] == "inc" and docs[3]["tests"] == ["test_ok"]
+
+
 def protocol_cases():
     # Each bad record is followed by the same guarded request. Unknown
     # fields, even if spelled with escapes, must never weaken a guard.
@@ -246,7 +292,8 @@ def source_cases(tmp):
         assert json.loads(run(SESSION, *args, exit_code=2))["error"]["code"] == "usage"
     path.unlink()
     assert json.loads(run(SESSION, path, exit_code=2))["error"]["code"] == "read_source"
-    for source in (b"fn bad()->unit {", b"fn f()->unit {}\0", b"fn f()->unit {} fn f()->unit {}"):
+    for source in (b"fn bad()->unit {", b"fn f()->unit {}\0", b"fn f()->unit {} fn f()->unit {}",
+                   b"fn f(x:option<>)->unit{}", b"fn f(x:fn(Missing)->u64)->unit{}"):
         path.write_bytes(source)
         expected = run(CONTEXT, "--deps", "f", path, exit_code=2)
         assert run(SESSION, path, data=encode(SNAPSHOT), exit_code=2) == expected
@@ -295,5 +342,6 @@ if __name__ == "__main__":
     protocol_cases()
     with tempfile.TemporaryDirectory() as directory:
         source_cases(Path(directory))
+        option_callback_cases(Path(directory) / "callbacks.oil")
         limits(Path(directory))
     print("osession stream, snapshot, limits and one-shot parity tests passed")

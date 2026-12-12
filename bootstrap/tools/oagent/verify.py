@@ -143,6 +143,26 @@ def constant_context(folder):
         ("REQUESTED", 1), ("AVAILABLE", 0)]
 
 
+def callback_context(folder):
+    source = folder / FILES[2]
+    helpers = (b"fn keep(x:u64)->u64{x}\nfn apply(f:fn(u64)->u64,x:option<u64>)->u64{\n"
+               b"    match x{some(n){f(n)}none{0}}\n}\n\n")
+    body = source.read_bytes().replace(b"fn main", helpers + b"fn main")
+    source.write_bytes(body.replace(b"order(20, 8)", b"order(20, apply(keep, some(8)))"))
+    relock(folder)
+    result = agent(folder, "context", "main", "--deps")
+    rows = {r["name"]: r for r in result["context"]["declarations"]}
+    assert rows["apply"]["signature"] == "fn apply(f: fn(u64) -> u64, x: option<u64>) -> u64"
+    assert rows["keep"]["distance"] == rows["apply"]["distance"] == 1
+    target = agent(folder, "context-position", "2", "9", "41")
+    assert target["snapshot"] == result["snapshot"]
+    assert target["context"]["root"] == "keep" and target["context"]["tests"] == ["test_remaining"]
+    # The receiver's indirect call and the option pattern are local.
+    for col in ("14", "21"):
+        error = agent(folder, "context-position", "2", "5", col, failure="context")
+        assert error["detail"]["error"]["code"] == "no_symbol"
+
+
 def verify_patch(folder, snapshot, name, expected, *args):
     patch = WORK / (name + " changes.diff")
     data = agent(folder, *args, "--snapshot", snapshot, "-o", patch.name)
@@ -342,6 +362,7 @@ with tempfile.TemporaryDirectory() as tmp:
     app = shutil.copytree(EXAMPLE, WORK / "stock counter $(false)")
     snapshot = context(app)
     constant_context(shutil.copytree(EXAMPLE, WORK / "constants"))
+    callback_context(shutil.copytree(EXAMPLE, WORK / "callbacks"))
     invalid_edits(app, snapshot)
     bad_candidates(app, snapshot)
     edits(app, snapshot)

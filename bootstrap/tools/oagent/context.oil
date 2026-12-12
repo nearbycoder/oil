@@ -98,7 +98,8 @@ fn context_signature(d: u64) -> unit needs { native, stdout } {
         let t = wrap_add(begin, j);
         if j != 0 {
             let prev = wrap_sub(t, 1);
-            if is_name(t, "->") || is_name(prev, "->") || is_name(prev, ":") || is_name(prev, ",") ||
+            if is_name(t, "->") || is_name(prev, "->") || is_name(prev, ":") ||
+                (is_name(prev, ",") && !is_name(t, ")") && !is_name(t, ">")) ||
                 is_name(prev, "{") || is_name(prev, ";") || is_name(t, "{") || is_name(t, "}") ||
                 constant_operator(t) || constant_operator(prev) ||
                 (get(d, 10) == 4 && (t == get(d, 2) || prev == get(d, 2))) ||

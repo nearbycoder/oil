@@ -65,6 +65,25 @@ kind `const` and an empty effects list. Its signature keeps the declared
 type and initializer with normalized spacing. The indexer leaves
 evaluation and range checking to the compiler.
 
+For a [callback parameter](../../tests/callbacks/), a bare function
+argument adds a dependency on the supplied function. For example,
+
+```sh
+out/ocontext --deps main bootstrap/tests/callbacks/apply.oil
+```
+
+This selects `apply`, `compose`, `increment` and `double` along with
+`main`. The signature for `apply` reads
+`fn apply(f: fn(u64) -> u64, x: u64) -> u64`. A cursor on `increment`
+in `apply(increment, 41)` selects its definition. The parameter call
+`f(x)` inside `apply` has no single target. A cursor on that `f` or on
+a forwarded callback parameter returns `no_symbol`.
+
+[Option](../../tests/option/) signatures retain their payload type, such
+as `option<bytes>`. The `some` and `none` markers and local match bindings
+also return `no_symbol`. A function called inside `some(...)` remains a
+dependency.
+
 File indexes start at zero. Lines and UTF-8 byte columns start at one.
 Each byte counts, including tabs and CR. LF starts the next line. The
 cursor may land anywhere in the identifier. Coordinates take up to seven

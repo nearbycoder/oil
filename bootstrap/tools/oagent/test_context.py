@@ -158,6 +158,60 @@ def constant_cases(definitions, users):
         position("impact", [definitions], 0, 1, col, "unresolved_reference")
 
 
+def option_cases(path):
+    files = [bootstrap / "tests/option/pass/find.oil"]
+    _, rows = query("deps", "main", files)
+    assert set(rows) == {"main", "starts_with", "find", "describe", "show"}
+    assert rows["describe"]["signature"] == "fn describe(flag: option<bool>) -> option<bytes>"
+    assert rows["find"]["signature"] == "fn find(input: bytes, target: u64) -> option<u64>"
+    assert position("impact", files, 0, 34, 13)["root"] == "describe"
+    # An option annotation, a pattern, its binding and constructor syntax
+    # have no global targets. A call inside a constructor still does.
+    for line, col in ((18, 20), (20, 10), (20, 15), (20, 24), (21, 10), (38, 32)):
+        position("deps", files, 0, line, col, "no_symbol")
+    # A matching record name cannot turn an unsupported option payload
+    # into a nominal dependency in partially checked source.
+    path.write_bytes(b"record Missing(x:u64);\nfn get()->u64{2}\n"
+                     b"fn read(x:option<Missing>)->option<u64>{some(get())}")
+    position("impact", [path], 0, 3, 19, "unresolved_reference")
+    assert position("impact", [path], 0, 3, 46)["root"] == "get"
+    assert set(query("deps", "read", [path])[1]) == {"read", "get"}
+
+
+def callback_cases(path):
+    # The global f shares its spelling with the local callback. A model
+    # shares a name with a real target, so only a cursor selects it exactly.
+    lines = [
+        b"fn invoke(f:fn(u64,bool,)->u64,n:u64)->u64{f(n,true)}",
+        b"fn relay(f:fn(u64,bool)->u64,seed:fn()->u64)->u64{invoke(f,seed())}",
+        b"fn answer()->u64{relay(add,base)}",
+        b"fn test_answer()->bool{answer()==42}",
+        b"fn f(x:u64,b:bool)->u64{x}",
+        b"fn add(x:u64,b:bool)->u64{if b{wrap_add(x,1)}else{x}}",
+        b"fn base()->u64{41}",
+        b"fn broken()->u64{relay(absent,base)}",
+        b"model add{}",
+    ]
+    path.write_bytes(b"\n".join(lines))
+    _, rows = query("deps", "answer", [path])
+    assert {name: row["distance"] for name, row in rows.items()} == {
+        "answer": 0, "relay": 1, "invoke": 2, "add": 1, "base": 1}
+    assert rows["relay"]["signature"] == "fn relay(f: fn(u64, bool) -> u64, seed: fn() -> u64) -> u64"
+    assert rows["invoke"]["signature"] == "fn invoke(f: fn(u64, bool,) -> u64, n: u64) -> u64"
+    run(sys.argv[1], "--impact", "add", path, error="ambiguous_name")
+    target = position("impact", [path], 0, 3, lines[2].index(b"add") + 1)
+    assert target["root"] == "add" and target["cursor"]["kind"] == "reference"
+    assert target["tests"] == ["test_answer"]
+    assert all(row["kind"] == "function" for row in target["declarations"])
+    for line, marker in [(1, b"f(n"), (2, b"f,seed"), (2, b"seed()")]:
+        position("deps", [path], 0, line, lines[line - 1].index(marker) + 1, "no_symbol")
+    position("deps", [path], 0, 8, lines[7].index(b"absent") + 1, "unresolved_reference")
+    for annotation, code in [(b'option<"bad">', "expected_option_type"),
+                             (b'fn("bad")->u64', "expected_callback_type")]:
+        path.write_bytes(b"fn bad(f:" + annotation + b")->unit{}")
+        run(sys.argv[1], "--deps", "bad", path, error=code)
+
+
 def main():
     help_doc, _ = run(sys.argv[1], "--help")
     assert "--position" in help_doc["usage"] and help_doc["coordinates"]["columnUnit"] == "byte"
@@ -227,6 +281,8 @@ def main():
         run(sys.argv[1], "--deps", "split", path, other, error="cross_file_declaration")
         position_cases(path)
         constant_cases(path, other)
+        option_cases(path)
+        callback_cases(path)
 
     # Compare a large transitive closure as well as the small project fixtures.
     doc, rows = query("impact", "emit", [bootstrap / "oil.oil"])

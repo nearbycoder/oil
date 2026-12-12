@@ -67,6 +67,13 @@ For example, in the [frame protocol](../../tests/const/protocol/),
 lists. Signatures retain the type and initializer with normalized
 spacing. The session does not evaluate constant expressions.
 
+Signatures include [option](../../tests/option/) payloads and
+[callback](../../tests/callbacks/) parameter types. In `apply(increment, 41)`,
+the caller depends on both `apply` and the function `increment`. A cursor on
+`increment` selects that function. Calling or forwarding the parameter
+inside `apply` has no single target. Selecting the local parameter, an
+option marker (`some` or `none`) or a match binding returns `no_symbol`.
+
 Every mode accepts one optional `snapshot` field. All other keys and
 duplicate keys are rejected, including duplicates using JSON escapes.
 Every reply includes `schema` set to `oil.session.v1`, `ok` and the actual
