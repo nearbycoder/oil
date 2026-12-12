@@ -38,7 +38,7 @@ static struct {
     o_bool only, column, hide_number, heading, vimgrep, printed;
     char *replacement;
     o_bytes group_sep, context_sep, match_sep;
-    o_bool trim, preview, multiline, dotall, pcre, automatic;
+    o_bool trim, preview, multiline, dotall, pcre, automatic, search_binary;
     o_num columns;
     o_num before, after;
     o_bool passthru, no_separator, text, stop;
@@ -446,11 +446,10 @@ static o_num o_search_option(o_bytes name, o_bytes value) {
         og.crlf = 1;
     else if (OG_OPT("no-crlf"))
         og.crlf = 0;
-    else if (OG_OPT("text"))
-        og.text = 1;
-    else if (OG_OPT("binary") || OG_OPT("no-text"))
-        og.text = 0;
-    else if (OG_OPT("passthru"))
+    else if (OG_OPT("text") || OG_OPT("binary") || OG_OPT("no-binary") || OG_OPT("no-text")) {
+        og.text = OG_OPT("text");
+        og.search_binary = OG_OPT("binary");
+    } else if (OG_OPT("passthru"))
         og.passthru = 1;
     else if (OG_OPT("no-passthru"))
         og.passthru = 0;
@@ -1097,12 +1096,20 @@ static void og_path(o_bytes path, int sep) {
     putchar_unlocked(og.nul ? 0 : sep);
 }
 
-static void og_binary_notice(o_bytes path, o_num offset) {
+static void og_binary_message(o_bytes path, o_num offset, o_bool stopped) {
     if (og.filename) {
         o_put_bytes(path, 0);
         fputs(": ", stdout);
     }
-    printf("binary file matches (found \"\\0\" byte around offset %llu)\n", offset);
+    if (stopped)
+        fputs("WARNING: stopped searching binary file after match", stdout);
+    else
+        fputs("binary file matches", stdout);
+    printf(" (found \"\\0\" byte around offset %llu)\n", offset);
+}
+
+static void og_binary_notice(o_bytes path, o_num offset) {
+    og_binary_message(path, offset, 0);
 }
 
 static void og_prefix(o_bytes path, o_num number, o_num offset, o_num column, int sep) {
@@ -2038,7 +2045,7 @@ static void og_multiline_rows(o_bytes text, o_bytes path, o_num *selected, o_num
 // Unbounded multiline expressions can span the whole input. Buffer only when
 // -U is requested, then walk records and match offsets together in one pass.
 static void og_multiline(og_reader *input, o_bytes path, o_num *selected, o_num *count, o_num *searched,
-                         o_bool *binary, o_num *binary_offset) {
+                         o_bool *binary, o_num *binary_offset, o_bool discovered, o_bool *excluded) {
     size_t cap = 0, n = 0;
     FILE *f = input->stream;
     unsigned char *data = NULL;
@@ -2081,6 +2088,10 @@ static void og_multiline(og_reader *input, o_bytes path, o_num *selected, o_num 
         if (nul) {
             *binary = 1;
             *binary_offset = nul - data;
+            if (discovered && !og.search_binary) {
+                *excluded = 1;
+                goto done;
+            }
         }
     }
     og_multiline_rows((o_bytes){data, n}, path, selected, count, searched,
@@ -2111,12 +2122,13 @@ static o_bool og_can_filter(FILE *f) {
 // shifted loads stay inside the input. At least one trailing byte remains
 // to close a final unterminated row, even after a full vector of starts.
 __attribute__((target("avx512bw,popcnt"))) static o_num
-og_count_short(FILE *f, unsigned char *p, size_t cap, o_bytes pattern) {
+og_count_short(FILE *f, unsigned char *p, size_t cap, o_bytes pattern, o_bool discovered,
+               o_bool *excluded) {
     const __m512i first = _mm512_set1_epi8(pattern.p[0]);
     const __m512i second = _mm512_set1_epi8(pattern.p[1]);
     const __m512i third = _mm512_set1_epi8(pattern.n >= 3 ? pattern.p[2] : 0);
     const __m512i fourth = _mm512_set1_epi8(pattern.n >= 4 ? pattern.p[3] : 0);
-    const o_bool split_nul = !og.text && f == stdin;
+    const o_bool split_nul = !og.text && (f == stdin || discovered);
     o_num rows = 0;
     uint64_t carry = 0;
     size_t kept = 0;
@@ -2125,6 +2137,10 @@ og_count_short(FILE *f, unsigned char *p, size_t cap, o_bytes pattern) {
         if (ferror(f)) {
             og_error("input read failed");
             return rows;
+        }
+        if (discovered && !og.text && !og.search_binary && memchr(p + kept, 0, n - kept)) {
+            *excluded = 1;
+            return 0;
         }
         size_t i = 0;
         for (; n - i >= 63 + pattern.n; i += 64) {
@@ -2206,7 +2222,7 @@ static void og_plain_line(unsigned char *start, unsigned char *tail, o_bool term
     o_put_bytes((o_bytes){start, (size_t)(tail - start) + terminated}, !terminated);
 }
 
-static void og_filter(FILE *f, o_bytes path, o_num *count) {
+static void og_filter(FILE *f, o_bytes path, o_num *count, o_bool discovered, o_bool *excluded) {
     const o_bytes pattern = {og.patterns[0].text, og.patterns[0].size};
     const o_bool display = og.mode == OG_LINES;
     const o_bool plain = !og.filename && !og.match_sep.p && !og.trim && !og.columns;
@@ -2229,7 +2245,7 @@ static void og_filter(FILE *f, o_bytes path, o_num *count) {
     (void)setvbuf(f, NULL, _IONBF, 0);
 #ifdef __x86_64__
     if (!display && pattern.n <= 4 && wide) {
-        *count += og_count_short(f, storage, cap, pattern);
+        *count += og_count_short(f, storage, cap, pattern, discovered, excluded);
         goto done;
     }
 #endif
@@ -2242,8 +2258,16 @@ static void og_filter(FILE *f, o_bytes path, o_num *count) {
         }
         // Explicit files follow rg's mapped-file count semantics. On stdin
         // a detected NUL acts as a record boundary even for regular input.
-        if (!og.text && (display || f == stdin)) {
+        if (!og.text && (display || f == stdin || discovered)) {
             unsigned char *nul = memchr(buf + kept, 0, n - kept);
+            if (nul && discovered && !og.search_binary) {
+                *excluded = 1;
+                if (display && *count)
+                    og_binary_message(path, offset + (nul - buf), 1);
+                if (!display)
+                    *count = 0;
+                goto done;
+            }
             while (nul) {
                 if (!binary)
                     binary_offset = offset + (nul - buf);
@@ -2314,7 +2338,7 @@ done:
 
 // Open the original path. Tree traversal may use a different separator
 // for display, which must never change the path passed to the filesystem.
-static o_num o_search_file_as(o_bytes source, o_bytes path) {
+static o_num og_search_source(o_bytes source, o_bytes path, o_bool discovered) {
     if (!og.initialized)
         return og_error("call search_init first");
     if (!og.max || (og.quiet && og.hit && og.mode != OG_JSON))
@@ -2332,7 +2356,7 @@ static o_num o_search_file_as(o_bytes source, o_bytes path) {
     o_num count = 0, selected = 0, offset = 0, number = 0;
     og_context ctx = {0};
     o_bool displaying = og.mode == OG_LINES && !og.quiet;
-    o_bool binary = 0, started = 0;
+    o_bool binary = 0, started = 0, excluded = 0;
     o_num binary_offset = 0;
     size_t unread = 0;
     unsigned char *data = NULL;
@@ -2351,12 +2375,30 @@ static o_num o_search_file_as(o_bytes source, o_bytes path) {
     }
     if (!filtered && og.encoding != OG_RAW)
         og_detect_bom(&input);
+    // Unlike explicit operands, directory inputs default to skipping
+    // binary files. Probe before displaying a match or taking an early
+    // exit. Never classify a UTF-16 stream by its raw code-unit bytes.
+    o_bool check_binary = discovered && !og.search_binary && !og.text && !og.null_data;
+    if ((discovered || (displaying && f != stdin)) && !filtered && !og.multiline &&
+        !og.text && !og.null_data &&
+        input.encoding != OG_UTF16LE && input.encoding != OG_UTF16BE &&
+        (og.quiet || og.limited || og.stop || (og.mode != OG_COUNT && og.mode != OG_OCCURRENCES))) {
+        unsigned char probe[65536];
+        ssize_t got = pread(fileno(f), probe, sizeof probe, 0);
+        unsigned char *nul = got > 0 ? memchr(probe, 0, (size_t)got) : NULL;
+        if (nul) {
+            binary = 1;
+            binary_offset = nul - probe;
+            excluded = check_binary;
+        }
+    }
     if (filtered) {
-        og_filter(f, path, &count);
+        og_filter(f, path, &count, discovered, &excluded);
         selected = count;
     } else if (og.multiline && !og.failed)
-        og_multiline(&input, path, &selected, &count, &offset, &binary, &binary_offset);
-    while (!og.failed && !og.multiline && !filtered &&
+        og_multiline(&input, path, &selected, &count, &offset, &binary, &binary_offset,
+                     discovered, &excluded);
+    while (!og.failed && !og.multiline && !filtered && !excluded &&
            (selected < og.max || ctx.remaining || ((displaying || json) && og.passthru))) {
         if (!unread) {
             ssize_t got = input.encoding <= OG_RAW ? getdelim(&buf, &cap, og_delimiter(), f)
@@ -2373,13 +2415,21 @@ static o_num o_search_file_as(o_bytes source, o_bytes path) {
         // rg treats detected NULs as a one-byte line break
         // and reports the first offset. -a and --null-data keep raw bytes.
         if (!og.null_data && !og.text &&
-            (f == stdin || (og.mode != OG_COUNT && og.mode != OG_OCCURRENCES))) {
+            (discovered || f == stdin || (og.mode != OG_COUNT && og.mode != OG_OCCURRENCES))) {
             unsigned char *nul = memchr(data, 0, n);
             if (nul) {
                 n = (size_t)(nul - data) + 1;
                 if (!binary)
                     binary_offset = offset + n - 1;
                 binary = 1;
+                if (discovered && !og.search_binary) {
+                    excluded = 1;
+                    if (displaying && selected)
+                        og_binary_message(path, binary_offset, 1);
+                    if (!displaying && !json)
+                        selected = 0;
+                    break;
+                }
                 *nul = '\n';
             }
         }
@@ -2393,7 +2443,9 @@ static o_num o_search_file_as(o_bytes source, o_bytes path) {
         number++;
         og_row row = {text, number, offset, terminated};
         o_bool trailing = selected >= og.max && ctx.remaining && !og.passthru;
-        o_bool scan = selected < og.max || trailing;
+        // A later binary marker changes --files-without-match status for
+        // a discovered file, but a second regex hit cannot change it.
+        o_bool scan = (selected < og.max || trailing) && !(og.mode == OG_WITHOUT && selected);
         og_pattern *match = scan ? og_find(line, 0) : NULL;
         if (og.failed)
             break;
@@ -2417,7 +2469,7 @@ static o_num o_search_file_as(o_bytes source, o_bytes path) {
                 else
                     og_flush_before(&ctx, path, row);
                 og_json_row(path, row, line, match, 0);
-            } else if (og.quiet || og.mode == OG_FILES || og.mode == OG_WITHOUT)
+            } else if (og.quiet || og.mode == OG_FILES || (og.mode == OG_WITHOUT && !check_binary))
                 break;
             if (displaying) {
                 if (binary) {
@@ -2451,7 +2503,7 @@ static o_num o_search_file_as(o_bytes source, o_bytes path) {
     }
     o_bool hit = og.mode == OG_WITHOUT ? !selected : selected != 0;
     o_num status = og.failed ? 2 : hit ? 0 : 1;
-    if (!og.failed && !og.quiet) {
+    if (!og.failed && !og.quiet && !excluded) {
         if ((og.mode == OG_FILES || og.mode == OG_WITHOUT) && hit)
             og_path(path, '\n');
         if ((og.mode == OG_COUNT || og.mode == OG_OCCURRENCES) && (count || og.include_zero)) {
@@ -2466,6 +2518,7 @@ static o_num o_search_file_as(o_bytes source, o_bytes path) {
     return status;
 }
 
+static o_num o_search_file_as(o_bytes source, o_bytes path) { return og_search_source(source, path, 0); }
 static o_num o_search_file(o_bytes path) { return o_search_file_as(path, path); }
 
 static o_num o_search_finish(void) {

@@ -251,7 +251,7 @@ typedef struct {
     char *path;
     struct timespec time;
     size_t index;
-    o_bool timed, implicit, filename;
+    o_bool timed, implicit, filename, discovered;
 } ot_operand;
 
 typedef struct ot_list {
@@ -284,7 +284,7 @@ static struct {
     o_bool files, hidden, follow, limited, initialized;
     int filename, sort, buffering;
     unsigned unrestricted, workers;
-    o_bool batching;
+    o_bool batching, discovered;
     o_bool same_device;
     o_bool checked_output, regular_output;
     dev_t output_device;
@@ -1222,7 +1222,7 @@ static o_num ot_visit(o_bytes source, o_bool implicit) {
             og_path(path, '\n');
         og.hit = 1;
     } else {
-        status = o_search_file_as(source, path);
+        status = og_search_source(source, path, ot.discovered);
     }
     free(display);
     return status;
@@ -1231,17 +1231,19 @@ static o_num ot_visit(o_bytes source, o_bool implicit) {
 // Pending operands own their names and keep the display policy in effect
 // when they were selected. A range never changes its caller's policy.
 static o_num ot_visit_range(size_t start, size_t end) {
-    o_bool filename = og.filename;
+    o_bool filename = og.filename, discovered = ot.discovered;
     o_num status = 1;
     for (size_t i = start; i < end && !(og.quiet && og.hit); i++) {
         const ot_operand *item = ot.operands + i;
         og.filename = item->filename;
+        ot.discovered = item->discovered;
         o_bytes path = {(unsigned char *)item->path, strlen(item->path)};
         o_num code = ot_visit(path, item->implicit);
         if (status == 1 || code == 2)
             status = code;
     }
     og.filename = filename;
+    ot.discovered = discovered;
     return status;
 }
 
@@ -1269,7 +1271,8 @@ static o_num ot_collect(o_bytes path, o_bool implicit, const struct stat *st) {
     char *name = og_copy(path);
     if (!name)
         return og_error("allocation failed");
-    ot_operand item = {.path = name, .index = ot.length, .implicit = implicit, .filename = og.filename};
+    ot_operand item = {.path = name, .index = ot.length, .implicit = implicit,
+                       .filename = og.filename, .discovered = ot.discovered};
     if (abs(ot.sort) != OT_PATH && st) {
         item.timed = 1;
         item.time = ot_timestamp(st);
@@ -1357,6 +1360,7 @@ static o_num ot_walk(o_bytes path, o_bool implicit) {
                 }
             }
             og.filename = ot.filename >= 0;
+            ot.discovered = 1;
             if (!e->fts_level && (ot.sort == OT_UNSORTED || ot.sort == OT_PATH))
                 ot.batching = ot_can_batch();
             if (ot.limited && (o_num)e->fts_level >= ot.depth) {
@@ -1415,6 +1419,7 @@ static o_num ot_walk(o_bytes path, o_bool implicit) {
     }
     free(root);
     og.filename = old_filename;
+    ot.discovered = 0;
     return status;
 }
 

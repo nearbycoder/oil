@@ -348,6 +348,41 @@ def sorted_paths(check, root):
         check(["files", "sortr=created"], ".", cwd=root, exact=True)
 
 
+def binary_inputs(check, root):
+    root.mkdir()
+    # Directory files skip binary data by default, but an explicit path
+    # still participates in counts and reports a binary match for display.
+    (root / "hit").write_bytes(b"one\0one\n")
+    (root / "early").write_bytes(b"one\nzzz\0xxx\n")
+    (root / "absent").write_bytes(b"zzz\0xxx\n")
+    (root / "utf16").write_bytes(b"\xff\xfe" + "one\n".encode("utf-16le"))
+    (root / "text").write_bytes(b"one\n")
+    common = ["regexp=one", "sort=path"]
+    for extra in [
+        [], ["fixed-strings"], ["count"], ["count-matches"], ["count", "fixed-strings"],
+        ["count", "include-zero"], ["files-with-matches"], ["files-without-match"],
+        ["count", "multiline"], ["count", "null-data"], ["count", "text"],
+        ["binary"], ["binary", "count"], ["binary", "count", "fixed-strings"],
+        ["binary", "files-without-match"], ["text", "binary", "count"],
+        ["binary", "text", "count"], ["binary", "no-text", "count"],
+        ["text", "no-binary", "count"], ["unrestricted"] * 3 + ["count"],
+    ]:
+        check([*common, *extra], ".", cwd=root, exact=True)
+        check([*common, "with-filename", *extra], "hit", "early", "absent", cwd=root, exact=True)
+    for order in ["sort=path", "sortr=path"]:
+        for flags in [["count"], ["files-with-matches"], ["count", "binary"]]:
+            check(["regexp=one", order, "threads=4", "with-filename", *flags], "early", ".", "early", cwd=root, exact=True)
+    late = root / "late"
+    late.mkdir()
+    for offset in [65_535, 65_536, 70_000]:
+        (late / "data").write_bytes(b"one\n" + b"z" * (offset - 4) + b"\0one\n")
+        for flags in [
+            [], ["fixed-strings"], ["count"], ["count", "fixed-strings"], ["quiet"],
+            ["files-with-matches"], ["files-without-match"], ["count", "binary"],
+        ]:
+            check([*common, *flags], "late", cwd=root, exact=True)
+
+
 def parallel_counts(check, root):
     root.mkdir()
     for i in range(32):
@@ -566,6 +601,7 @@ def verify():
         custom_types(check, Path(tmp) / "types")
         sorted_paths(check, Path(tmp) / "sort")
         parallel_counts(check, Path(tmp) / "parallel")
+        binary_inputs(check, Path(tmp) / "binary")
         redirection(check, Path(tmp) / "redirection")
         ignore_messages(check, Path(tmp) / "diagnostics")
         global_rules(check, Path(tmp))
