@@ -29,15 +29,15 @@ fn argument_context() -> u64 needs { native } {
 }
 
 // Only value positions inherit the enclosing type (field 16).
-// An ok payload can get the option type for none from its result.
+// An ok payload can get the option or array type for none from its result.
 // Conditions, match subjects and range limits start fresh.
 fn expected_type() -> u64 needs { native } {
     let op = field(0);
-    if op == 50 {
+    if op == 55 || op == 57 || op == 59 || op == 99 { field(7) } else { if op == 50 {
         argument_context()
     } else { if op == 63 && is_result(field(16)) {
         let ty = payload_type(field(16), true);
-        if is_option(ty) { ty } else { 0 }
+        if is_option(ty) || is_array(ty) { ty } else { 0 }
     } else {
         if op == 65 { field(8) } else {
             if op == 18 || (field(1) != 0 && field(2) == I64) { I64 } else {
@@ -46,7 +46,7 @@ fn expected_type() -> u64 needs { native } {
                 } else { 0 }
             }
         }
-    } }
+    } } }
 }
 
 fn push(op: u64, priority: u64) -> unit needs { native, stdout } {
@@ -577,8 +577,7 @@ fn user_call(name: u64, ty: u64) -> unit needs { native, stdout } {
             need("(");
             skip();
             require(peek(0) != 41, "expected an array argument");
-            push(op, 0);
-            save(16, cell(0))
+            start_array(op)
         } else { if eat("is_arm64") {
             need("("); need(")");
             // This always describes the generated Windows x64 program.
@@ -603,9 +602,7 @@ fn primary() -> unit needs { native, stdout } {
     if eat("[") {
         skip();
         require(peek(0) != 93, "empty array literal");
-        push(55, 0);
-        save(5, cell(68));
-        save(16, cell(0))
+        start_array(55)
     } else { if eat("(") { push(1, 0) } else {
         let at = cell(0);
         let op = named_operation();
@@ -760,22 +757,43 @@ fn stage_words(words: u64) -> u64 needs { native, stdout } {
     add(argument_base(), base)
 }
 
+// Field 7 supplies context for a leading none, including [none][0].
+// The first actual element fixes the type of all subsequent elements.
+fn start_array(op: u64) -> unit needs { native, stdout } {
+    let expected = expected_type();
+    let ty = if op == 55 || op == 57 { expected } else {
+        if is_result(expected) { payload_type(expected, true) } else { 0 }
+    };
+    push(op, 0);
+    save(5, cell(68));
+    save(16, cell(0));
+    if op != 59 && is_array(ty) {
+        save(7, if op == 55 { array_item(ty) } else { ty })
+    } else { save(7, if op != 99 && is_option(ty) { ty } else { 0 }) }
+}
+
 // Field 5 saves the argument depth. Field 17 counts completed elements
 // and prevents a loop transfer from skipping past pending operands.
 fn array_element() -> unit needs { native, stdout } {
-    require_at(cell(20) == 1, "array element must be u64", field(16));
-    enqueue(9, stage_words(1), 1);
+    let item = cell(20);
+    if field(17) == 0 { save(7, item) };
+    if is_option(field(7)) {
+        require_at(item == field(7), "mixed array element types", field(16))
+    } else { require_at(item == 1, "array element must be u64", field(16)) };
+    embedded_access(stage_words(field_width(item)), item, true);
     let n = add(field(17), 1);
     let comma = eat(",");
     if eat("]") {
         set(68, field(5));
-        set(20, array_type(n));
+        set(20, array_type(item, n));
         enqueue(8, add(argument_base(), cell(68)), cell(20));
         unknown();
         pop()
     } else {
         require(comma, "expected , or ] in array literal");
-        require(n < 8, "array literal exceeds 8 elements");
+        if is_option(item) { require(n < 4, "option array literal exceeds 4 elements") } else {
+            require(n < 8, "array literal exceeds 8 elements")
+        };
         save(17, n);
         save(16, cell(0));
         set(20, 0)
@@ -798,14 +816,17 @@ fn array_operation(op: u64) -> unit needs { native, stdout } {
         require_at(is_array(ty), "expected an array", field(16));
         require(eat(","), "expected array index argument");
         let n = width(ty);
-        require_at(op != 99 || n <= 7, "array_set result supports at most 7 elements", field(16));
+        let item = array_item(ty);
+        require_at(op != 99 || n <= 7, if is_option(item) {
+            "array_set result supports at most 3 option elements"
+        } else { "array_set result supports at most 7 elements" }, field(16));
         save(2, ty);
-        save(5, cell(68));
+        save(7, if op == 57 { item } else { 0 });
         if op == 57 {
             let index = array_index(ty, true);
-            save(3, add(mul(n, 8), index));
-            save(17, sub(n, 1));
-            if n > 1 { enqueue(57, stage_words(field(17)), field(3)) }
+            save(3, add(mul(ty, 8), index));
+            save(17, sub(n, field_width(item)));
+            if field(17) != 0 { enqueue(57, stage_words(field(17)), field(3)) }
         } else {
             save(17, n);
             enqueue(9, stage_words(n), ty)
@@ -813,12 +834,14 @@ fn array_operation(op: u64) -> unit needs { native, stdout } {
         next_array_argument()
     } else {
         let index = op == 59 || (op == 99 && field(6) == 0);
-        require_at(cell(20) == 1,
+        let item = array_item(field(2));
+        require_at(cell(20) == (if index { 1 } else { item }),
             if index { "array index must be u64" } else { "array replacement type mismatch" }, field(16));
         if index && op == 99 {
             require(eat(","), "expected replacement element");
             enqueue(9, stage_words(1), 1);
             save(6, 1);
+            save(7, item);
             next_array_argument()
         } else {
             let comma = eat(",");
@@ -829,8 +852,8 @@ fn array_operation(op: u64) -> unit needs { native, stdout } {
                 enqueue(58, slot, field(3));
                 set(20, field(2))
             } else { if op == 59 {
-                enqueue(59, slot, field(17));
-                set(20, 5)
+                enqueue(59, slot, field(2));
+                set(20, result_type(item, 1))
             } else {
                 enqueue(99, slot, field(2));
                 set(20, result_type(field(2), 1))

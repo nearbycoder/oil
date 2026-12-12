@@ -40,9 +40,10 @@ const IMAGE_LIMIT: u64 = 16 * 1024 * 1024;
 // Keep signed words outside the scalar and option (65..67) IDs.
 const I64: u64 = 68;
 const SIGN_BIT: u64 = 9223372036854775808;
-// Length is part of the type, even for one word. IDs 129..136 need
-// neither a nominal descriptor nor a source reference.
+// IDs 129..136 encode one to eight u64s. The next three groups of
+// four encode one to four options with payloads u64, bool and bytes.
 const ARRAY_BASE: u64 = 128;
+const OPTION_ARRAY_BASE: u64 = ARRAY_BASE + 8;
 // Typed results sit above nominal descriptors.
 // Each nine-bit payload ID names a scalar, an option, an array or a nominal type.
 const RESULT_BASE: u64 = 1048576;
@@ -327,11 +328,20 @@ fn is_result(ty: u64) -> bool { ty == 5 || (ty >= RESULT_BASE && ty < INSTANCE_S
 fn is_option(ty: u64) -> bool { ty >= 65 && ty <= 67 }
 fn has_tag_byte(ty: u64) -> bool { is_result(ty) || is_option(ty) }
 
-fn is_array(ty: u64) -> bool { ty > ARRAY_BASE && ty <= ARRAY_BASE + 8 }
+fn is_array(ty: u64) -> bool { ty > ARRAY_BASE && ty <= OPTION_ARRAY_BASE + 12 }
 
-fn array_type(n: u64) -> u64 needs { native } {
+fn array_type(item: u64, n: u64) -> u64 needs { native } {
     set(66, 1); // Even a standalone literal needs the extended frame.
-    add(ARRAY_BASE, n)
+    let base = if item == 1 { ARRAY_BASE } else { add(OPTION_ARRAY_BASE, mul(sub(item, 65), 4)) };
+    add(base, n)
+}
+
+fn array_item(ty: u64) -> u64 {
+    if ty <= OPTION_ARRAY_BASE { 1 } else { add(65, sub(ty, OPTION_ARRAY_BASE + 1) / 4) }
+}
+
+fn array_length(ty: u64) -> u64 {
+    if ty <= OPTION_ARRAY_BASE { sub(ty, ARRAY_BASE) } else { add(1, sub(ty, OPTION_ARRAY_BASE + 1) % 4) }
 }
 
 fn option_type(payload: u64, at: u64) -> u64 needs { native, stdout } {
@@ -354,7 +364,7 @@ fn is_enum(ty: u64) -> bool needs { native } {
 }
 fn plain_width(ty: u64) -> u64 needs { native } {
     if is_nominal(ty) { cell(add(declaration(ty), 34)) & 15 } else {
-        if is_array(ty) { sub(ty, ARRAY_BASE) } else { 1 }
+        if is_array(ty) { mul(array_length(ty), field_width(array_item(ty))) } else { 1 }
     }
 }
 
@@ -501,14 +511,19 @@ fn scalar_type() -> u64 needs { native } {
 }
 
 fn array_annotation() -> u64 needs { native, stdout } {
-    require(eat("u64"), "array element type must be u64");
+    let item = if eat("option") { option_annotation(false) } else {
+        require(eat("u64"), "array element type must be u64");
+        1
+    };
     require(eat(";"), "expected ; before array length");
     skip();
     let at = cell(0);
     let n = constant_expression(false);
     require(eat("]"), "expected ] after array length");
-    require_at(n >= 1 && n <= 8, "array length must be 1..8", at);
-    array_type(n)
+    if is_option(item) {
+        require_at(n >= 1 && n <= 4, "option array length must be 1..4", at)
+    } else { require_at(n >= 1 && n <= 8, "array length must be 1..8", at) };
+    array_type(item, n)
 }
 
 fn result_payload(success: bool) -> u64 needs { native, stdout } {
@@ -969,7 +984,7 @@ fn array_index(ty: u64, update: bool) -> u64 needs { native, stdout } {
         skip();
         require(peek(0) != 61 || peek(1) == 61, "arrays are immutable")
     };
-    require_at(i < width(ty), "array index out of bounds", at);
+    require_at(i < array_length(ty), "array index out of bounds", at);
     i
 }
 
@@ -980,8 +995,11 @@ fn project_element(ty: u64, slot: u64) -> u64 needs { native, stdout } {
     // A read has the full u64 range. Keep it distinct from a direct
     // binding load (8), which can participate in comparison proofs.
     unknown();
-    enqueue(56, add(slot, i), 1);
-    1
+    let item = array_item(ty);
+    if is_option(item) { embedded_access(add(slot, mul(i, 2)), item, false) } else {
+        enqueue(56, add(slot, i), 1)
+    };
+    item
 }
 
 fn integer_literal(n: u64) -> u64 needs { native, stdout } {
