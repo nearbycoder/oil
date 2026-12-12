@@ -354,6 +354,25 @@
         <a class="link" id="samples-link" href="./compiler.json" download
           >Raw samples <svg><use href="#download" /></svg
         ></a>
+        <section id="selfhost" aria-labelledby="selfhost-title">
+          <h3 id="selfhost-title">Oil compiling Oil</h3>
+          <p>
+            We changed how Oil writes machine code. Two versions of the
+            self-hosted compiler ran the same four builds on Linux x64.
+            Every pair of executables matched byte for byte.
+          </p>
+          <div class="panel"><!-- self-hosted compiler --></div>
+          <p class="fine">
+            Each bar shows the median of 31 complete builds before and after
+            the change. Each row has its own scale. The ARM64 build ran on x64.
+          </p>
+          <div class="jump">
+            <a class="link" href="https://github.com/nearbycoder/oil/blob/main/bench/selfhost.md"
+              >Reproduce the builds <svg><use href="#out" /></svg></a>
+            <a class="link" href="./selfhost.json" download
+              >Build samples <svg><use href="#download" /></svg></a>
+          </div>
+        </section>
       </section>
       <section id="start" class="wrap block">
         <div class="setup">

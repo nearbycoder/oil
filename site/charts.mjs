@@ -307,8 +307,31 @@ export function compiler(data) {
     .join("");
 }
 
-// Each segment spans a tool's share of the test set. Its bright part
-// indicates passing cases. Leave a narrow gap between adjacent arcs.
+export function selfhost(study) {
+  const titles = {
+    smoke: "Small program",
+    levenshtein: "Levenshtein",
+    compiler_x64: "Oil for x64",
+    compiler_arm64: "Oil for ARM64",
+  };
+  return study.results
+    .map(({ id, before, after }) => {
+      const ratio = before.median_ms / after.median_ms;
+      if (!titles[id] || !Number.isFinite(ratio) || ratio <= 0)
+        throw new Error("Invalid compiler measurement for " + id);
+      return graph(
+        titles[id],
+        [
+          { role: "oil", name: "after", value: after.median_ms },
+          { role: "earlier", name: "before", value: before.median_ms },
+        ],
+        "ms",
+        { note: ratio.toFixed(2) + "× build speed" },
+      );
+    })
+    .join("");
+}
+
 // Both builds use the same native fixtures. Keep an incomplete run visible
 // as an error in the site build instead of counting unrun cases as matches.
 export function standaloneChecks(study, hosted) {
@@ -343,6 +366,8 @@ export function standaloneChecks(study, hosted) {
   return summary;
 }
 
+// Each segment spans a tool's share of the test set. Its bright part
+// indicates passing cases. Leave a narrow gap between adjacent arcs.
 export function compatibility(rows) {
   const counts = new Map();
   for (const [name, row] of Object.entries(rows)) {

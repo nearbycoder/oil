@@ -18,6 +18,7 @@ import { suites } from "../site/studies.mjs";
 import {
   laboratory,
   compiler,
+  selfhost,
   metrics,
   compatibility,
   standaloneChecks,
@@ -63,6 +64,7 @@ const slots = [
   ['id="measure">', measurement(study.environment)],
   ['id="chart" aria-live="polite">', first],
   ['id="latency">', compiler(timings)],
+  ["<!-- self-hosted compiler -->", selfhost(JSON.parse(read("selfhost.json")))],
 ];
 
 for (const name of ["ogrep", "ofd", "odu", "ojq", "oawk"])
@@ -110,6 +112,7 @@ for (const [from, to] of [
   ["index.html", "race.css"],
   ["index.html", "levenshtein.json"],
   ["index.html", "levenshtein-kernel.json"],
+  ["index.html", "selfhost.json"],
   ["app.mjs", "replay.mjs"],
   ["replay.mjs", "race.mjs"],
   ["index.html", "app.mjs"],

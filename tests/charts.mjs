@@ -14,7 +14,20 @@ for (const m of metrics.keys()) {
     m === 3 ? 0 : 3 * tasks * environment.runs,
   );
 }
-import { compatibility, highlights, compiler } from "../site/charts.mjs";
+import { compatibility, highlights, compiler, selfhost } from "../site/charts.mjs";
+const builds = read("bench/results/selfhost.json");
+const bars = selfhost(builds);
+assert.equal(bars.split('class="bar oil"').length - 1, 4);
+assert.equal(bars.split('class="bar earlier"').length - 1, 4);
+assert.doesNotMatch(bars, /NaN|undefined|Infinity/);
+for (const row of builds.results) {
+  assert.ok(bars.includes(row.speedup.toFixed(2) + "× build speed"));
+  for (const side of [row.before, row.after]) {
+    assert.equal(side.samples_ms.length, builds.environment.runs);
+    assert.equal([...side.samples_ms].sort((a, b) => a - b)[15], side.median_ms);
+  }
+}
+assert.throws(() => selfhost({ results: [{ ...builds.results[0], after: { median_ms: 0 } }] }));
 const timings = compiler(read("bench/results/compiler.json"));
 assert.equal(timings.split('class="trace panel"').length - 1, 4);
 assert.equal(timings.split("data-ms=").length - 1, 104);
