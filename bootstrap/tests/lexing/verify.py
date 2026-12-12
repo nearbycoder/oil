@@ -59,10 +59,14 @@ def verify(folder, compiler, runner):
         assert not plain.stdout and plain.stderr == f"{message} {combined}\n".encode(), plain
 
     head = b'// comment\r\nfn main()->unit{\tlet x='
-    for token in (b"$private", b"@", b"[", b"`", b":", b"\v", b"\f", b"\xff", b"\xed\xa0\x80"):
+    for token in (b"$private", b"@", b"]", b"`", b":", b"\v", b"\f", b"\xff", b"\xed\xa0\x80"):
         main.write_bytes(head + token + b";}")
         reject([main], main, len(head), "expected expression")
     for suffix, offset, message in [
+        # An opening bracket consumes a token. Point to the missing element.
+        (b"[;}", 1, "expected expression"),
+        (b"[1,;}", 3, "expected expression"),
+        (b"[];}", 1, "empty array literal"),
         (b"\0", 0, "invalid or oversized source"),
         (b"123_abc;}", 3, ";"),
         (b"123Z;}", 3, ";"),
@@ -80,6 +84,7 @@ def verify(folder, compiler, runner):
 
     # An implicit LF must separate identifiers, numbers and punctuation.
     for left, right, offset, message in [
+        (b"[", b";}", 0, "expected expression"),
         (b"true", b"9;}", 0, ";"),
         (b"4", b"2;}", 0, ";"),
         (b"2<", b"=3;}", 0, "expected expression"),
