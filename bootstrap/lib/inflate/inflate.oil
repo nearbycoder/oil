@@ -165,6 +165,52 @@ fn inf_symbol(b: u64, root: u64) -> u64 needs { native } {
     } else { wrap_sub(leaf, 1) }
 }
 
+// A match can extend beyond its initial history. Each copy takes only
+// already-produced bytes, then makes the new prefix available for reuse.
+fn inf_copy(b: u64, distance: u64, length: u64) -> unit needs { native } {
+    let written = inf_at(b, 6);
+    if distance == 0 || distance > written || distance > inf_at(b, 8) { inf_fail(b, 10) };
+    if length > wrap_sub(inf_at(b, 5), written) { inf_fail(b, 2) };
+    if inf_at(b, 7) == 0 {
+        let out = wrap_add(inf_at(b, 4), written);
+        let src = wrap_sub(out, distance);
+        if distance >= length {
+            let moved = packed_copy(out, src, length);
+        } else {
+            inf_set(b, 11, 0);
+            while inf_at(b, 11) < length {
+                let done = inf_at(b, 11);
+                let available = wrap_add(distance, done);
+                let remaining = wrap_sub(length, done);
+                let count = if remaining < available { remaining } else { available };
+                let moved = packed_copy(wrap_add(out, done), src, count);
+                inf_set(b, 11, wrap_add(done, moved))
+            }
+        };
+        inf_set(b, 6, wrap_add(written, length))
+    }
+}
+
+fn inf_length(b: u64, sym: u64) -> u64 needs { native } {
+    if sym < 265 { wrap_sub(sym, 254) } else {
+        if sym == 285 { 258 } else {
+            let extra = wrap_sub(sym, 261) / 4;
+            let scale = inf_at(b, wrap_add(32, extra));
+            let factor = 4 + (wrap_sub(sym, 265) % 4);
+            wrap_add(wrap_add(3, wrap_mul(factor, scale)), inf_take(b, extra))
+        }
+    }
+}
+
+fn inf_distance(b: u64, sym: u64) -> u64 needs { native } {
+    if sym < 4 { wrap_add(sym, 1) } else {
+        let extra = wrap_sub(sym / 2, 1);
+        let scale = inf_at(b, wrap_add(32, extra));
+        let factor = 2 + (sym % 2);
+        wrap_add(wrap_add(1, wrap_mul(factor, scale)), inf_take(b, extra))
+    }
+}
+
 fn inf_blocks(b: u64) -> unit needs { native } {
     while inf_at(b, 9) == 0 && inf_at(b, 7) == 0 {
         let header = inf_take(b, 3);
