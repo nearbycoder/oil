@@ -168,9 +168,21 @@ fn bit_or_numeric() -> u64 needs { native } {
     }
 }
 
+fn packed_operation() -> u64 needs { native } {
+    if eat("packed_get") { 70 } else {
+        if eat("packed_word") { 71 } else {
+            if eat("packed_set") { 72 } else {
+                if eat("packed_put_word") { 73 } else {
+                    if eat("packed_copy") { 74 } else { bit_or_numeric() }
+                }
+            }
+        }
+    }
+}
+
 fn named_operation() -> u64 needs { native } {
     if eat("cell") { 44 } else {
-        if eat("put_cell") { 45 } else { bit_or_numeric() }
+        if eat("put_cell") { 45 } else { packed_operation() }
     }
 }
 
@@ -259,6 +271,27 @@ fn operand() -> unit needs { native } {
     }
 }
 
+// Retain the first and second values in disjoint temporary banks so
+// nested calls can evaluate all arguments exactly once, left to right.
+fn packed_argument(op: u64) -> bool needs { native } {
+    require(cell(20) == 1, "packed operation requires u64");
+    if op >= 72 && field(2) == 0 {
+        need(",");
+        left_operand();
+        true
+    } else {
+        if op >= 74 && field(6) == 0 {
+            need(",");
+            enqueue(9, add(temporary(), 64), 0);
+            save(6, 1);
+            set(20, 0);
+            true
+        } else {
+            false
+        }
+    }
+}
+
 fn builtin_argument(op: u64) -> bool needs { native } {
     if field(1) == 0 && field(2) == 0 && ((op >= 20 && op <= 29) || op == 42 || op == 43 || op == 45) {
         need(",");
@@ -293,7 +326,7 @@ fn more_arguments(op: u64) -> bool needs { native } {
             false
         }
     } else {
-        builtin_argument(op)
+        if op >= 70 { packed_argument(op) } else { builtin_argument(op) }
     }
 }
 
@@ -322,6 +355,12 @@ fn finish_regular() -> unit needs { native } {
         if op >= 46 && op <= 48 {
             require(cell(20) == 1, "bit count requires u64");
             enqueue(op, 0, 0);
+            unknown()
+        };
+        if op >= 70 {
+            require((cell(2) & 2) != 0, "packed operation requires native");
+            set(30, 1);
+            enqueue(op, temporary(), 0);
             unknown()
         };
         if op == 39 {

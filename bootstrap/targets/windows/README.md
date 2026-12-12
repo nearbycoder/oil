@@ -86,6 +86,14 @@ The [byte histogram](histogram.oil) shares state through `cell(i)` and
 4,194,304 zero-filled u64 cells in their own writable range. An index
 outside the workspace terminates with status 2 before access.
 
+The same workspace exposes 33,554,432 little-endian bytes through
+`packed_get(i)`, `packed_set(i,byte)`, `packed_word(i)` and
+`packed_put_word(i,value)`. Stores return their input. Unaligned words
+are legal when all eight bytes fit. `packed_copy(dest,start,count)` handles
+overlapping spans and returns the count. Empty spans may start one past
+the end. All five operations require `native`. Invalid ranges or bytes
+above 255 exit with status 2 before the operation touches memory.
+
 A final `process_exit` accepts a u64 expression and requires
 `native`. It uses the low eight bits. Ordinary return exits with zero.
 The generator accepts line comments. It rejects other

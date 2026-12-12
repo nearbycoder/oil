@@ -307,6 +307,63 @@ fn bit_count(op: u64) -> unit needs { native } {
     }
 }
 
+fn checked(condition: bytes) -> unit needs { native } {
+    let valid = branch(condition);
+    exit_code(2);
+    resolve(valid)
+}
+
+fn packed_base() -> unit needs { native } {
+    // R9 = address of the first byte, also the low byte of cell zero.
+    code("4c8d0d"); relative(add(add(rva(2), 1024), argument_space()))
+}
+
+fn first_two(slot: u64) -> unit needs { native } {
+    code("488b8c24"); word(add(120, mul(slot, 8)));
+    code("488b9424"); word(add(120, mul(add(slot, 64), 8)))
+}
+
+fn packed_access(op: u64, slot: u64) -> unit needs { native } {
+    if op < 72 { code("4889c1") } else {
+        code("488b8c24"); word(add(120, mul(slot, 8)))
+    };
+    let wide = op == 71 || op == 73;
+    code("4881f9"); word(if wide { 33554424 } else { 33554431 });
+    checked("0f86");
+    packed_base();
+    if op == 70 { code("410fb60409") };
+    if op == 71 { code("498b0409") };
+    if op == 72 {
+        code("483dff000000"); checked("0f86");
+        code("41880409")
+    };
+    if op == 73 { code("49890409") }
+}
+
+fn packed_move(slot: u64) -> unit needs { native } {
+    first_two(slot);
+    // R8 = capacity minus count. Validate both spans before adding the base.
+    code("41b8000000024929c0"); checked("0f83");
+    code("4c39c1"); checked("0f86");
+    code("4c39c2"); checked("0f86");
+    code("4885c0");
+    let empty = branch("0f84");
+    packed_base();
+    code("4c01c94c01ca4839d1");
+    let forward = branch("0f82");
+    // Copy from the end whenever dest >= src. RAX remains the count.
+    code("4989c0");
+    let back = pc();
+    code("49ffc8468a0c0246880c014d85c00f85"); relative(back);
+    let done = branch("e9");
+    resolve(forward);
+    code("4531c0");
+    let next = pc();
+    code("468a0c0246880c0149ffc04939c00f82"); relative(next);
+    resolve(done);
+    resolve(empty)
+}
+
 fn lower(i: u64) -> unit needs { native } {
     let d = descriptor(i);
     let op = cell(d);
@@ -353,7 +410,9 @@ fn lower(i: u64) -> unit needs { native } {
     if op == 44 || op == 45 { workspace(op == 45, value) };
     if op >= 46 && op <= 48 { bit_count(op) };
     if op == 50 { call_helper(cell(add(d, 2)), value) };
-    if op == 51 { code("4881c478060000c3") }
+    if op == 51 { code("4881c478060000c3") };
+    if op >= 70 && op <= 73 { packed_access(op, value) };
+    if op == 74 { packed_move(value) }
 }
 
 fn lower_range(start: u64, end: u64) -> unit needs { native } {

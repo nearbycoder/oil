@@ -178,6 +178,36 @@ def guards():
                0 if accepted else 2)
 
 
+def packed_cases():
+    full = 2**64 - 1
+    # Python snapshots the RHS before assigning an overlapping byte range.
+    data = bytearray(range(1, 33))
+    source = "fn main()->unit needs{native,stdout}{"
+    output = []
+    for i in range(0, len(data), 8):
+        value = int.from_bytes(data[i:i+8], "little")
+        source += f"print(packed_put_word({i},{value}));print(cell({i//8}));"
+        output += [value, value]
+    for dest, start, n in [(4, 2, 22), (0, 6, 22), (8, 8, 2), (33554432, 33554432, 0)]:
+        data[dest:dest+n] = data[start:start+n]
+        source += f"print(packed_copy({dest},{start},{n}));"
+        output.append(n)
+        for offset in (0, 5, 15, 24):
+            source += f"print(packed_word({offset}));"
+            output.append(int.from_bytes(data[offset:offset+8], "little"))
+    source += f"""print(put_cell(4194303,{full}));
+        print(packed_set(33554431,0));print(packed_word(33554424));
+        print(packed_get(33554430));print(packed_get(33554431));
+        print(packed_copy(32,33554424,packed_set(100,8)));print(cell(4))}}"""
+    output += [full, 0, 2**56-1, 255, 0, 8, 2**56-1]
+    yield source.encode(), "".join(f"{n}\n" for n in output).encode(), 0
+    for expr in ["packed_word(33554425)", "packed_put_word(33554425,1)",
+                 f"packed_get({full})", "packed_set(0,256)", "packed_set(33554432,1)",
+                 f"packed_copy(0,0,{full})", "packed_copy(0,33554431,2)",
+                 f"packed_copy({full},0,1)"]:
+        yield f"fn main()->unit needs{{native}}{{let x={expr};}}".encode(), b"", 2
+
+
 def bit_counts():
     values = [0, (1 << 64) - 1, 0xFF0103FF00F0F0FF] + [1 << i for i in range(64)]
     source = """fn show(n:u64)->unit needs{stdout}{
@@ -201,6 +231,7 @@ def run(folder, host):
     env.pop("DISPLAY", None)
     env.pop("WAYLAND_DISPLAY", None)
     fixed = [
+        *packed_cases(),
         bit_counts(),
         (b'fn main()->unit needs{args,stdout}{let d=if argc()==0{4}else{5};'
          b'print((22/d)-4);print((3%d)-3);print((argc()/2)*2);'
@@ -337,6 +368,11 @@ def run(folder, host):
          ["item"] * 257, b"", 1),
     ]
     bad = [
+        b'fn main()->unit{let x=packed_get(0);}',
+        b'fn main()->unit needs{native}{let x=packed_put_word(1,true);}',
+        b'fn main()->unit needs{native}{let x=packed_copy("x",1,2);}',
+        b'fn main()->unit needs{native}{let x=packed_copy(1,2);}',
+        b'fn main()->unit needs{native}{let x=packed_set(1,0,2);}',
         b'fn main()->unit{let x=count_ones(true);}',
         b'fn main()->unit{let x=trailing_zeros("1");}',
         b'fn main()->unit{let x=leading_zeros(1,2);}',
@@ -487,7 +523,7 @@ def run(folder, host):
             images.append(artifact.read_bytes())
             uses_args = b"arg(" in program or b"argc(" in program
             profile = (uses_args, b"read_byte(" in program, program.count(b"fn ") - 1,
-                       b"cell(" in program)
+                       b"cell(" in program or b"packed_" in program)
             check_pe(images[-1], *profile)
             if profile not in damaged:
                 damaged[profile] = reject_damaged(images[-1], *profile)
