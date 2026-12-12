@@ -42,6 +42,7 @@ bootstrap/tests/record-options/verify.sh
 bootstrap/tests/container-updates/verify.sh
 python3 -IB bootstrap/tests/native-arrays/verify.py
 python3 -IB bootstrap/tests/array-with/verify.py
+python3 -IB bootstrap/tests/array-cross/verify.py
 bootstrap/tests/obligations/verify.sh --exact
 bootstrap/tests/layout/verify.sh
 python3 -IB bootstrap/tests/narrow/verify.py
@@ -52,6 +53,7 @@ bootstrap/tests/signed-narrow/verify.sh bootstrap/seeds
 bootstrap/tests/private-functions/verify.sh
 bootstrap/tests/private-graph/verify.sh
 bootstrap/tests/tile-project/verify.sh
+bootstrap/tests/project-cache-replay/verify.sh
 bootstrap/tests/loan-views/verify.sh
 bootstrap/tests/borrow-conflicts/verify.sh
 bootstrap/tests/fold-truth/verify.sh
@@ -79,6 +81,8 @@ python3 -IB bench/agent/replay.py --seed "bootstrap/seeds/oil-linux-$host"
 python3 -IB bench/agent/tasks/evaluate.py --self-test
 python3 -IB bench/agent/trials/test.py
 python3 -IB -m unittest discover -s bench/agent/external -p 'test*.py'
+python3 -B -m unittest bench.agent.project-edits.test_edits
+python3 -B -m bench.agent.project-edits.verify
 python3 -B -m unittest bench.agent.compiler-cost.test_cost bench.agent.compiler-cost.test_batch
 python3 -B -m bench.agent.suffix.check
 python3 -B -m unittest bench.agent.regression.test_compare bench.agent.commands.test_run bench.agent.incremental.test_replay
