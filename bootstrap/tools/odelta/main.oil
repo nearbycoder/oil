@@ -1,0 +1,277 @@
+// Compare two Oil bundles in one oindex workspace. Retain the first source,
+// tokens and incoming links. Append the second at the old EOF, reusing the
+// parser's file, declaration and symbol tables. No file is reread.
+//
+// 900/901 are the path counts, 902 the first AFTER path. 903..906 save
+// BEFORE's declaration count, model row, source length and token count.
+// 907/908 record imports and unresolved dependencies in either bundle.
+fn usage(success: bool) -> unit needs { native, stdout } {
+    write("{\"schema\":\"oil.delta.v1\",\"ok\":");
+    if success { write("true") } else { write("false,\"error\":{\"code\":\"usage\"}") };
+    print(",\"usage\":\"odelta BEFORE AFTER | odelta BEFORE... -- AFTER...\"}");
+    process_exit(if success { 0 } else { 2 })
+}
+fn options() -> unit needs { native, stdout, args } {
+    if argc() == 1 && equal(arg(0), "--help") { usage(true) };
+    for i in range(argc()) {
+        if equal(arg(i), "--help") { usage(false) };
+        if equal(arg(i), "--") {
+            if i == 0 || cell(902) != 0 || wrap_add(i, 1) == argc() { usage(false) };
+            set(900, i);
+            set(902, wrap_add(i, 1))
+        }
+    };
+    if cell(902) == 0 {
+        if argc() != 2 { usage(false) };
+        set(900, 1);
+        set(902, 1)
+    };
+    set(901, wrap_sub(argc(), cell(902)))
+}
+
+// oindex omits unknown annotations and projections from its graph. Catch
+// those here as well as explicit external sites. Builtins have no source
+// declaration and are assumed fixed across this invocation.
+fn known_type(t: u64) -> bool needs { native } {
+    role(t) == 6 || type_parameter_ref(t) != 0 ||
+        is_name(t, "u64") || is_name(t, "bool") || is_name(t, "bytes") ||
+        is_name(t, "slice") || is_name(t, "unit") || is_name(t, "result")
+}
+fn inspect_type(t: u64) -> unit needs { native } {
+    if typed_result_at(t) {
+        if !known_type(wrap_add(t, 2)) || !known_type(wrap_add(t, 4)) { set(908, 1) }
+    } else {
+        if !known_type(t) { set(908, 1) }
+    }
+}
+fn inspect(d: u64) -> unit needs { native } {
+    for j in range(get(d, 7)) {
+        if capability(wrap_add(get(d, 6), wrap_mul(j, 2))) == unknown_flag() { set(908, 1) }
+    };
+    for j in range(sites_length(d)) {
+        let i = wrap_add(sites_start(d), j);
+        if annotation_colon(i) || is_name(i, "->") {
+            let t = wrap_add(i, 1);
+            // The indexer links nominal annotations in functions and enum
+            // payloads. Include record field annotations in the plan too.
+            if get(d, 10) == 2 { type_site(t, symbol_id(d)) };
+            inspect_type(t)
+        };
+        if role(i) != 0 && target(i) == 0 && builtin(i) == unknown_flag() { set(908, 1) };
+        if role(i) == 0 && alpha(first(i)) &&
+            (projection_member(i) || label_callee(i) != 0) { set(908, 1) }
+    }
+}
+
+// Like oindex inputs(), with an explicit end of the path list. Scan a
+// file before reading its successor so final // comments stop at EOF.
+fn bundle(base: u64, count: u64) -> unit needs { native, fs, args, stdin, stdout } {
+    set(6, base);
+    if count > 16384 {
+        set(file(0), cell(4));
+        fail("file_limit", 0, cell(4), 1, 1)
+    };
+    let first_token = cell(1);
+    for i in range(count) {
+        if i > 0 {
+            if cell(4) == 2097152 { error("source_limit") };
+            let separator = packed_set(wrap_add(8192, cell(4)), 10);
+            inc(4);
+            inc(0)
+        };
+        set(5, i);
+        set(2, 1);
+        set(3, 1);
+        set(file(i), cell(4));
+        match redirect_input(arg(wrap_add(base, i))) {
+            ok(fd) {}
+            err(code) { set(14, code); error("open") }
+        };
+        read_input();
+        scan()
+    };
+    parse();
+    references();
+    // Only use directives occupy tokens outside declaration boundaries.
+    let end = fold i in range(cell(8)) with next = first_token {
+        let d = decl(i);
+        if get(d, 1) != next { set(907, 1) };
+        inspect(d);
+        wrap_add(get(d, 3), 1)
+    };
+    if end != cell(1) { set(907, 1) }
+}
+
+// A compact BEFORE row stores the name token, first and exclusive last
+// byte, hash-chain link and incoming-site head. 16,384 rows start above
+// the output buffer and end at cell 4191919. A separate table above the
+// parser buckets maps BEFORE ordinals to AFTER addresses, zero if removed.
+fn old_row(i: u64) -> u64 { wrap_add(4110000, wrap_mul(i, 5)) }
+fn peer(i: u64) -> u64 { wrap_add(3466000, i) }
+fn old_peer(row: u64) -> u64 { peer(wrap_sub(row, old_row(0)) / 5) }
+fn end_byte(d: u64) -> u64 needs { native } {
+    let last = get(d, 3);
+    wrap_add(start(last), size(last))
+}
+// The 65,536 BEFORE buckets fit between the token and declaration tables.
+fn old_bucket(t: u64) -> u64 needs { native } { wrap_sub(bucket(t), 478000) }
+fn save_before() -> unit needs { native } {
+    set(903, cell(8));
+    set(905, cell(4));
+    set(906, cell(1));
+    for i in range(cell(8)) {
+        let d = decl(i);
+        let row = old_row(i);
+        set(row, cell(d));
+        put(row, 1, start(get(d, 1)));
+        put(row, 2, end_byte(d));
+        put(row, 4, get(d, 14));
+        if get(d, 10) == 1 {
+            // Models have a separate namespace and may share a spelling.
+            set(904, row)
+        } else {
+            let slot = old_bucket(cell(d));
+            put(row, 3, cell(slot));
+            set(slot, row);
+            set(bucket(cell(d)), 0)
+        };
+        set(type_parameter_slot(d), 0);
+        for field in range(16) { put(d, field, 0) }
+    };
+    set(8, 0)
+}
+fn previous(d: u64) -> u64 needs { native } {
+    let model = get(d, 10) == 1;
+    set(909, if model { cell(904) } else { cell(old_bucket(cell(d))) });
+    while cell(909) != 0 && !same_name(cell(d), cell(cell(909))) {
+        set(909, get(cell(909), 3))
+    };
+    cell(909)
+}
+// Hashing only locates candidate names. Compare every byte of the two
+// declaration spans, including whitespace, comments and literal contents.
+fn identical(row: u64, d: u64) -> bool needs { native } {
+    let a = get(row, 1);
+    let b = start(get(d, 1));
+    let n = wrap_sub(get(row, 2), a);
+    n == wrap_sub(end_byte(d), b) && fold j in range(n) with same = true {
+        same && src(wrap_add(a, j)) == src(wrap_add(b, j))
+    }
+}
+
+// Fields 11,12,13 of an AFTER declaration store its BEFORE row, status
+// (0 unchanged, 1 changed, 2 added) and visited bit. The parser stack is
+// now free for one queue entry per current declaration. Removed nodes
+// are all roots, so an old edge from another removed node needs no visit.
+fn visit(d: u64) -> unit needs { native } {
+    if d != 0 && get(d, 13) == 0 {
+        put(d, 13, 1);
+        put(4050000, cell(911), d);
+        inc(911)
+    }
+}
+fn callers(head: u64, before: bool) -> unit needs { native } {
+    set(912, head);
+    while cell(912) != 0 {
+        let entry = cell(link(cell(912)));
+        let caller = entry / 17592186044416;
+        visit(if before { cell(peer(caller)) } else { decl(caller) });
+        set(912, (entry / 33554432) & 524287)
+    }
+}
+fn full() -> bool needs { native } { cell(907) != 0 || cell(908) != 0 }
+fn plan() -> unit needs { native } {
+    for i in range(cell(8)) {
+        let d = decl(i);
+        let row = previous(d);
+        if row == 0 {
+            put(d, 12, 2)
+        } else {
+            set(old_peer(row), d);
+            put(d, 11, row);
+            if !identical(row, d) { put(d, 12, 1) }
+        };
+        if full() || get(d, 12) != 0 { visit(d) }
+    };
+    if !full() {
+        for j in range(cell(903)) {
+            if cell(peer(j)) == 0 { callers(get(old_row(j), 4), true) }
+        };
+        while cell(910) < cell(911) {
+            let d = get(4050000, cell(910));
+            inc(910);
+            callers(get(d, 14), false);
+            if get(d, 11) != 0 { callers(get(get(d, 11), 4), true) }
+        }
+    }
+}
+
+fn emit_name(t: u64, model: bool) -> unit needs { native, stdout } {
+    if model {
+        out("\"model ");
+        for i in range(size(t)) { out_byte(src(wrap_add(start(t), i))) };
+        out_byte(34)
+    } else { name(t) }
+}
+fn selected(d: u64, group: u64) -> bool needs { native } {
+    if group < 3 { get(d, 12) == group } else {
+        get(d, 13) != 0 && (group == 3 || project_test(d))
+    }
+}
+fn names(group: u64) -> unit needs { native, stdout } {
+    set(913, 0);
+    for i in range(cell(8)) {
+        let d = decl(i);
+        if selected(d, group) {
+            if cell(913) != 0 { out(",") };
+            emit_name(cell(d), get(d, 10) == 1);
+            inc(913)
+        }
+    }
+}
+fn removed() -> unit needs { native, stdout } {
+    set(913, 0);
+    for i in range(cell(903)) {
+        if cell(peer(i)) == 0 {
+            if cell(913) != 0 { out(",") };
+            emit_name(cell(old_row(i)), old_row(i) == cell(904));
+            inc(913)
+        }
+    }
+}
+fn summary(files: u64, bytes_count: u64, tokens: u64, count: u64) -> unit needs { native, stdout } {
+    out("{\"files\":"); number(files);
+    out(",\"bytes\":"); number(bytes_count);
+    out(",\"tokens\":"); number(tokens);
+    out(",\"declarations\":"); number(count);
+    out("}")
+}
+fn report() -> unit needs { native, stdout } {
+    out("{\"schema\":\"oil.delta.v1\",\"ok\":true,\"before\":");
+    summary(cell(900), cell(905), cell(906), cell(903));
+    out(",\"after\":");
+    summary(cell(901), wrap_sub(cell(4), cell(905)), wrap_sub(cell(1), cell(906)), cell(8));
+    out(",\"full\":"); out(if full() { "true" } else { "false" });
+    out(",\"reasons\":[");
+    if cell(907) != 0 { out("\"imports\"") };
+    if cell(908) != 0 {
+        if cell(907) != 0 { out(",") };
+        out("\"unresolved\"")
+    };
+    out("],\"unchanged\":["); names(0);
+    out("],\"changed\":["); names(1);
+    out("],\"added\":["); names(2);
+    out("],\"removed\":["); removed();
+    out("],\"affected\":["); names(3);
+    out("],\"tests\":["); names(4);
+    out("]}\n");
+    flush()
+}
+fn main() -> unit needs { native, fs, args, stdin, stdout } {
+    options();
+    bundle(0, cell(900));
+    save_before();
+    bundle(cell(902), cell(901));
+    plan();
+    report()
+}

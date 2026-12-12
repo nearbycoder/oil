@@ -1,0 +1,9 @@
+fn delivery_cost(items: u64) -> u64 {
+    if free_shipping(items) { 0 } else { 4 }
+}
+
+fn test_large_order() -> bool { delivery_cost(6) == 0 }
+
+fn test_sku() -> bool { len("ABC") == 3 }
+
+fn main() -> unit needs { stdout } { print(delivery_cost(5)) }

@@ -1,0 +1,1 @@
+fn free_shipping(items: u64) -> bool { items >= 6 }
