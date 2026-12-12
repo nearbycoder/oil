@@ -244,6 +244,17 @@ fn main()->unit{
     assert rows["main"]["chains"]["args"] == ["main", "load", "ready", "argc"]
     assert rows["main"]["inferred"] == ["native", "stdin", "stdout", "args", "stderr"]
     assert rows["load"]["fix"]["byte"] == guarded.index(b"{\n    match E")
+    # Boolean and scalar arm summaries share the line-number word with
+    # effect evidence. A closing brace must never stand in for a call.
+    assert [step.get("builtin") for step in rows["load"]["via"]] == [None, "read_byte"]
+    signed = b"""record Reading(x:i64[-4..=4]);
+enum Event{A(u64),B(bool)}
+fn value(r:Reading)->i64{match Event.B(true){Event.A(n) if n>0{r.x} _{-4}}}
+fn main()->unit{let n:i64=value(Reading(-2));print(n)}"""
+    rows = roundtrip([signed], "--all")
+    assert rows["value"]["inferred"] == [] and rows["value"]["via"] == []
+    assert rows["main"]["via"] == [
+        {"effects": ["stdout"], "byte": signed.index(b"print"), "builtin": "print"}]
 
     # The indirect call shadows a builtin even in a labeled field. Count
     # effects in its operands, in the receiver and at the original caller.
@@ -450,6 +461,7 @@ def failures():
         (b"fn f()->unit{let x=match some(1){some(n){n}};}", "invalid_option"),
         (b"enum E{A(u64)}fn f()->u64{match E.A(1){E.A(n) if n>0{n}E.A(x){n}}}", "unknown_binding"),
         (b"enum E{A(u64)}fn f()->u64{match E.A(1){E.A(n) if n>0{n}}}", "invalid_match"),
+        (b"enum E{A(u64)}fn f()->u64{match E.A(1){E.A(n){n} _{0}}}", "invalid_match"),
         (call, "unknown_callback"),
         (call + b"fn target(x:u64)->u64{read_byte()}", "impure_callback"),
         (call + b"fn target(x:u64)->u64{helper()}fn helper()->u64{argc()}", "impure_callback"),

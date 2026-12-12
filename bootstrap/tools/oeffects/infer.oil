@@ -16,7 +16,7 @@ fn nominal_annotation(i: u64) -> bool needs { native } {
 }
 
 fn check_type(i: u64) -> unit needs { native, stdout } {
-    if !nominal_annotation(i) && type_parameter_ref(i) == 0 && !unsigned_type_at(i) &&
+    if !nominal_annotation(i) && type_parameter_ref(i) == 0 && !unsigned_type_at(i) && !signed_type_at(i) &&
         !callback_scalar_at(i, true) && !is_name(i, "result") && !typed_option_at(i) {
         reject(i, "unknown_type")
     };
@@ -179,7 +179,7 @@ fn validate() -> unit needs { native, stdout } {
             if get(d, 10) == 2 {
                 for j in range(get(d, 4)) {
                     let t = wrap_add(parameter_token(d, j), 2);
-                    if !unsigned_type_at(t) && !is_name(t, "bool") && type_parameter_ref(t) == 0 {
+                    if !unsigned_type_at(t) && !signed_type_at(t) && !is_name(t, "bool") && type_parameter_ref(t) == 0 {
                         reject(t, "unknown_type")
                     };
                     check_type(t)
@@ -195,7 +195,12 @@ fn validate() -> unit needs { native, stdout } {
 // With an empty supplied set, olint's per-site deficits are exactly the
 // requirements. Keep those bits for ordinary calls. Replace run's aggregate
 // with its individual handler sites and remember the activating run.
-fn site_caps(i: u64) -> u64 needs { native } { get(token(i), 2) / 4194304 }
+// Only identifiers can witness effects. The shared linter stores a match
+// arm's return type in the same bits on its closing brace.
+fn site_caps(i: u64) -> u64 needs { native } {
+    let bits = get(token(i), 2) / 4194304;
+    if bits != 0 && alpha(first(i)) { bits } else { 0 }
+}
 fn mark_caps(i: u64, caps: u64) -> unit needs { native } {
     put(token(i), 2, (get(token(i), 2) & 4194303) | wrap_mul(caps, 4194304))
 }
@@ -256,7 +261,7 @@ fn syntax_word(i: u64) -> bool needs { native } {
         is_name(i, "true") || is_name(i, "false") || is_name(i, "let") ||
         is_name(i, "if") || is_name(i, "else") || is_name(i, "while") || is_name(i, "match") ||
         is_name(i, "for") || is_name(i, "fold") || is_name(i, "in") || is_name(i, "with") ||
-        loop_keyword(i) || option_marker(i) || is_name(i, "none") ||
+        loop_keyword(i) || option_marker(i) || wildcard_marker(i) || is_name(i, "none") ||
         (first(after(i)) == 40 && (plan_call(i) || is_name(i, "run") ||
             is_name(i, "ok") || is_name(i, "err") || is_name(i, "range")))
 }
@@ -292,7 +297,8 @@ fn witnesses(d: u64) -> unit needs { native, stdout } {
         };
         if (flags & (callback_mismatch() | callback_arguments())) != 0 { reject(i, "invalid_callback") };
         if (flags & (option_payload_error() | option_arms())) != 0 { reject(i, "invalid_option") };
-        if (flags & (67108864 | 134217728 | 268435456)) != 0 { reject(i, "invalid_match") };
+        if (flags & (67108864 | 134217728 | 268435456 | invalid_wildcard() |
+            unreachable_wildcard() | match_arm_type())) != 0 { reject(i, "invalid_match") };
         if (flags & 32) != 0 { reject(i, "shadowed_binding") };
         if (flags & (512 | 1024 | 4096)) != 0 { reject(i, "invalid_plan") };
         if (flags & (32768 | invalid_update() | mixed_record_arguments() | update_base_type())) != 0 {

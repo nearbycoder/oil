@@ -112,9 +112,12 @@ pure caller without granting it filesystem access.
   circuits, loop headers and bodies, even for constant conditions or empty
   ranges. An enum payload is visible in its guard and its body. For
   [options](../../tests/option/), the operand of `some` and both arms of
-  the match contribute their own effects.
+  the match contribute their own effects. A final wildcard arm also
+  contributes its effects. Only identifiers can witness an effect.
 * [Constants](../../tests/const/) supply values for unsigned bounds.
-  Constants, records and enums have no function rows. Constructing or
+  Signed arithmetic and concrete `i64` fields are pure. Recheck signed
+  intervals with the compiler. Constants, records and enums have no
+  function rows. Constructing or
   projecting a [generic record](../../tests/generic-records/) adds no
   permission beyond the expressions it evaluates.
 * [Callback parameters](../../tests/callbacks/) are pure. A receiver
