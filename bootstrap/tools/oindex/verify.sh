@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+staged=${1:-}
+if [[ -n $staged ]]; then staged=$(cd -- "$staged" && pwd); fi
 cd -- "$(dirname -- "$0")/../.."
 case "$(uname -sm)" in
   "Linux x86_64") host=linux-x64; other=linux-arm64; emulator=${QEMU_AARCH64:-} ;;
@@ -33,7 +35,7 @@ for target in "$host" "$other"; do
         "./seeds/oil-$target" "${runner[@]}"
     tools/osession/build.sh "$tmp/session-$target" "$target"
     python3 -IB tools/oindex/tests/native_arrays.py "$tmp/$target" "$tmp/session-$target" "$tmp/rewrite-$target" \
-        "./seeds/oil-$target" "$tmp/lowered.oil" "${runner[@]}"
+        "./seeds/oil-$target" "$tmp/lowered.oil" "${staged:+$staged/oil-$target}" "${runner[@]}"
     ./seeds/oil-"$host" build oil.oil -o "$tmp/oil-$target" --target "$target"
     python3 -IB tools/oindex/tests/private_functions.py "$tmp/$target" "$tmp/context-$target" "$tmp/rewrite-$target" \
         "$tmp/oil-$target" "${runner[@]}"

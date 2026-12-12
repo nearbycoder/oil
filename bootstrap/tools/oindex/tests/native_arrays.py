@@ -1,4 +1,4 @@
-"""Navigate a two-module array program, its snapshot and a lowered frame."""
+"""Navigate native arrays, optional readings, snapshots and a lowered frame."""
 import hashlib
 import json
 from pathlib import Path
@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 
-index, session, rewrite, compiler, lowered, *runner = sys.argv[1:]
+index, session, rewrite, compiler, lowered, staged, *runner = sys.argv[1:]
 
 
 def run(tool, *args, data=b""):
@@ -61,24 +61,70 @@ assert deps["declarations"][2]["signature"] == "fn rotate(pair: [u64; WIDTH], f:
 assert [row["root"] for row in impacts] == ["WIDTH", "LAST", "WIDTH", "LAST"]
 assert [[d["id"] for d in row["declarations"]] for row in impacts] == [[1, 2, 4], [0, 1, 2, 4]] * 2
 
+
+def check_programs(oil, files, expected, *versions):
+    with tempfile.TemporaryDirectory() as tmp:
+        copies = [Path(tmp, p.name) for p in files]
+        images = []
+        for version, contents in enumerate(versions):
+            for path, content in zip(copies, contents):
+                path.write_bytes(content)
+            image = Path(tmp, f"program-{version}")
+            flags = ["--must-use", "--strict-borrows"]
+            assert json.loads(run(oil, "check", "--json", "--all", *flags, *copies))["ok"]
+            run(oil, "build", *flags, *copies, "-o", image)
+            assert run(image) == expected
+            images.append(image.read_bytes())
+        assert len(set(images)) == 1
+
+
 # Rebuild the proposed cross-file edit on the same target that planned it.
 loc = rotate["calls"][-1]["location"]
 edited = run(rewrite, "--rename-position", 1, loc["line"], loc["column"], "END", *files).split(b"\0")
 assert edited[1:-2:2] == [part.replace(b"LAST", b"END") for part in parts]
 assert [p.read_bytes() for p in files] == parts
-with tempfile.TemporaryDirectory() as tmp:
-    copies = [Path(tmp, p.name) for p in files]
-    images = []
-    for version, contents in enumerate((parts, edited[1:-2:2])):
-        for path, content in zip(copies, contents):
-            path.write_bytes(content)
-        image = Path(tmp, f"program-{version}")
-        flags = ["--must-use", "--strict-borrows"]
-        assert json.loads(run(compiler, "check", "--json", *flags, *copies))["ok"]
-        run(compiler, "build", *flags, *copies, "-o", image)
-        assert run(image) == b"42\n"
-        images.append(image.read_bytes())
-    assert images[0] == images[1]
+check_programs(compiler, files, b"42\n", parts, edited[1:-2:2])
+
+checked = [files[0], files[1].with_name("checked.oil")]
+trace = b"array index value 42\n20\narray index value 18446744073709551615\n20\n"
+check_programs(compiler, checked, trace, [p.read_bytes() for p in checked])
+
+# Keep array lengths, all three optional successes and an ordinary second
+# parameter navigable together. A call in show should resolve in osession too.
+files = [files[0], files[1].with_name("optional.oil")]
+parts = [p.read_bytes() for p in files]
+source = b"\n".join(parts)
+_, width, reading, above, label, show, main = query("--external", "--arguments", "--locals")["declarations"]
+assert [f["returns"] for f in (reading, above, label)] == [
+    f"result<option<{item}>,u64>" for item in ("u64", "bool", "bytes")]
+assert [p["type"] for p in above["parameters"]] == [reading["returns"], "u64"]
+assert label["parameters"][0]["type"] == above["returns"]
+assert [s["target"] for s in show["calls"]] == [width["id"], reading["id"], above["id"], label["id"], None, None, None]
+site = show["calls"][2]
+assert [source[a:b] for a, b in site["arguments"]] == [b"sample", b"40"]
+assert query("--path", "main", "above")["path"] == [main["id"], show["id"], above["id"]]
+loc = site["location"]
+hit, = query("--position", 1, loc["line"], loc["column"])["declarations"]
+assert hit["id"] == above["id"]
+request = {"mode": "impact", "file": 1, "byte": loc["byte"]}
+impact = json.loads(run(session, *files, data=json.dumps(request).encode() + b"\n"))
+assert [d["name"] for d in impact["declarations"]] == ["above", "show", "main"]
+assert impact["declarations"][0]["signature"] == (
+    "fn above(input: result<option<u64>, u64>, limit: u64) -> result<option<bool>, u64>")
+
+# The two value bindings belong to different arms. Renaming the outer
+# success must leave the error payload and the nested some binding alone.
+assert [(s["kind"], s["name"]) for s in show["locals"]] == [
+    ("let", "sample"), ("let", "flag"), ("let", "status"), ("ok", "value"), ("some", "text"), ("err", "value")]
+loc = show["locals"][3]["location"]
+edited = run(rewrite, "--rename-position", 1, loc["line"], loc["column"], "item", *files).split(b"\0")[1:-2:2]
+assert edited == [parts[0], parts[1].replace(b"ok(value)", b"ok(item)").replace(b"match value", b"match item")]
+assert [p.read_bytes() for p in files] == parts
+if staged:
+    check_programs(staged, checked, trace, [p.read_bytes() for p in checked])
+    compact = [parts[0], parts[1].replace(b"> = ", b">=")]
+    check_programs(staged, files, b"missing\nhigh\nnormal\n18446744073709551615\n", parts, edited, compact)
+    print("Verified byte-identical optional readings after a scoped rename and compact bindings with", staged)
 
 # oarray still emits ordinary record, field and helper references.
 rows = json.loads(run(index, "--arguments", lowered))["declarations"]

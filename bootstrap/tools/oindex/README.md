@@ -463,6 +463,31 @@ out/oindex --locals --name main "$packet"
 out/oindex --rename DecodeError PacketError "$packet"
 ```
 
+### An optional reading or an index error
+
+In the [readings example](examples/arrays/optional.oil), `reading` returns
+`result<option<u64>, u64>`. A zero in the array gives `ok(none)`. A missed
+index gives `err(index)`. The `try` bindings in `above` and `label` forward
+that error and leave the option for a separate match.
+
+```bash
+files=(bootstrap/tools/oindex/examples/arrays/{width,optional}.oil)
+out/oindex --arguments --locals --name show "${files[@]}"
+out/oindex --path main above "${files[@]}"
+out/oindex --rename-position 1 30 12 item "${files[@]}"
+```
+
+The rename follows `ok(value)` to the subject of the nested match.
+The sibling `err(value)` keeps its own binding. A compact local such as
+`let flag:result<option<bool>,u64>=above(sample, 40);` also keeps the
+type names separate from local or constant reads.
+
+Only `option<u64>`, `option<bool>` and `option<bytes>` can occupy this
+success position. The error must be `u64`. Use this form on internal
+function parameters, returns and locals. The array in the example
+contains ordinary unsigned words. Arrays of options still require
+[oarray](../oarray/).
+
 ## Navigating enums
 
 The [signals example](examples/signals.oil) has two enums with a variant
@@ -671,7 +696,13 @@ The [file-local checks](tests/private_functions.py) compile the native
 example before and after a cursor rename using a temporary compiler
 built from `bootstrap/oil.oil`. The [array checks](tests/native_arrays.py)
 compare snapshot queries, recompile a cross-file constant rename and
-check references in a lowered frame.
+check references in a lowered frame. To also execute the readings example,
+pass a directory of native compilers supporting optional successes as
+the first argument to `verify.sh`. Name them `oil-linux-x64` and
+`oil-linux-arm64` for the targets being run. The suite checks and builds
+the original, a scoped rename and a version with compact bindings. All
+three images must match byte for byte on each target and print
+`missing`, `high`, `normal` and `18446744073709551615` on separate lines.
 The [wildcard checks](tests/wildcards.py) exercise agent context selection,
 repair rejected bindings under `--strict-borrows` and verify the 2 MiB
 candidate limit in the agent's rewrite helper.

@@ -1,0 +1,46 @@
+use width;
+
+// Zero marks a missing reading. A missed index is a separate error.
+fn reading(row: [u64; WIDTH], i: u64) -> result<option<u64>, u64> {
+    let value = try array_get(row, i);
+    if value == 0 { ok(none) } else { ok(some(value)) }
+}
+
+fn above(input: result<option<u64>, u64>, limit: u64) -> result<option<bool>, u64> {
+    let item = try input;
+    match item {
+        some(value) { ok(some(value > limit)) }
+        none { ok(none) }
+    }
+}
+
+fn label(input: result<option<bool>, u64>) -> result<option<bytes>, u64> {
+    let item = try input;
+    match item {
+        some(high) { ok(some(if high { "high" } else { "normal" })) }
+        none { ok(none) }
+    }
+}
+
+fn show(row: [u64; WIDTH], i: u64) -> unit needs { stdout } {
+    let sample: result<option<u64>, u64> = reading(row, i);
+    let flag: result<option<bool>, u64> = above(sample, 40);
+    let status: result<option<bytes>, u64> = label(flag);
+    match status {
+        ok(value) {
+            match value {
+                some(text) { print(text) }
+                none { print("missing") }
+            }
+        }
+        err(value) { print(value) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let row = [0, 42];
+    show(row, 0);
+    show(row, LAST);
+    show(array_with(row, LAST, 40), LAST);
+    show(row, 18446744073709551615)
+}

@@ -247,6 +247,26 @@ for operand in ("receive", "offset", "replacement"):
     assert [(c["name"], c["site"]["name"], c["distance"]) for c in report["impact"]["callers"]] == [
         ("show", operand, 1), ("main", "show", 2)]
 
+# Read through all three optional successes. The inner name belongs to
+# the return type, and a change to it reaches both callers of the old API.
+optional = [arrays[0], arrays[1].with_name("optional.oil")]
+query = ["--all", "--signature", "result<option<u64>, u64>, u64 -> result<option<bool>, u64>"]
+assert not json.loads(output(*optional))["matched"]
+row, = json.loads(output("--contract", *query, *optional))["functions"]
+assert row == {"name": "above", "parameterTypes": ["result<option<u64>,u64>", "u64"],
+               "returns": "result<option<bool>,u64>", "exported": False, "effects": []}
+assert b"fn above(input: result<option<u64>,u64>, limit: u64) -> result<option<bool>,u64>" in output(
+    "--markdown", *query, *optional)
+revised = Path(temp) / "optional.oil"
+revised.write_text(optional[1].read_text().replace("-> result<option<bool>", "-> result<option<bytes>"))
+report = json.loads(output("--all", "--diff", "--impact", "--before-files", "2",
+                           *optional, optional[0], revised, status=1))
+change, = report["changes"]
+assert change["breaking"] and change["reasons"] == ["return_type"]
+assert change["before"]["name"] == "above" and change["after"]["returns"] == "result<option<bytes>,u64>"
+assert [(c["name"], c["site"]["name"], c["distance"]) for c in report["impact"]["callers"]] == [
+    ("show", "above", 1), ("main", "show", 2)]
+
 # Use the same selectors on both CPUs, including a callback next to a
 # typed result and two arrows separated only by a scalar return type.
 options = Path("tests/option/pass/find.oil")

@@ -143,16 +143,15 @@ fn typed_result_end(i: u64) -> u64 needs { native } {
         let array = first(value) == 91;
         let optional = is_name(value, "option");
         let comma = if array { array_type_end(value) } else {
-            if optional {
-                if typed_option_at(value) && size(wrap_add(value, 3)) == 1 && option_scalar_at(wrap_add(value, 2)) {
-                    wrap_add(value, 4)
-                } else { 0 }
-            } else { wrap_add(value, 1) }
+            wrap_add(value, if optional { 4 } else { 1 })
         };
         let error_type = wrap_add(comma, 1);
         if comma == 0 || wrap_add(comma, 2) >= cell(1) || first(comma) != 44 ||
             first(wrap_add(comma, 2)) != 62 { 0 } else {
-            let valid = if array || optional { is_name(error_type, "u64") } else {
+            let valid = if array || optional {
+                is_name(error_type, "u64") && (!optional || (typed_option_at(value) &&
+                    is_name(wrap_add(value, 3), ">") && option_scalar_at(wrap_add(value, 2))))
+            } else {
                 alpha(first(value)) && alpha(first(error_type)) && !is_name(error_type, "option")
             };
             if valid { wrap_add(comma, 3) } else { 0 }
@@ -366,13 +365,14 @@ fn check_annotation(t: u64) -> unit needs { native, stdout, args } {
             if is_name(t, "result") && first(wrap_add(t, 3)) == 44 && first(wrap_add(t, 4)) == 91 {
                 syntax(wrap_add(t, 4), "unsupported_array_payload")
             };
-            if is_name(t, "result") && !typed_result_at(t) {
+            let count = annotation_arguments(t);
+            if count == 0 && is_name(t, "result") {
                 if is_name(wrap_add(t, 2), "option") { syntax(wrap_add(t, 2), "unsupported_option_payload") };
                 if first(wrap_add(t, 3)) == 44 && is_name(wrap_add(t, 4), "option") {
                     syntax(wrap_add(t, 4), "unsupported_option_payload")
                 }
             };
-            for j in range(annotation_arguments(t)) {
+            for j in range(count) {
                 let arg = annotation_argument(t, j);
                 if signed_type_at(arg) { syntax(arg, "unsupported_signed_payload") }
             }
@@ -636,11 +636,17 @@ fn body_colon(d: u64, i: u64) -> unit needs { native, stdout, args } {
         let t = wrap_add(i, 1);
         if first(t) == 91 && array_type_end(t) == 0 { syntax(t, "expected_array_type") };
         check_annotation(t);
-        if is_name(t, "result") && is_name(wrap_add(t, 1), "<") {
+        if is_name(t, "option") && !typed_option_at(t) { syntax(t, "expected_option_type") };
+        if is_name(t, "result") && !is_name(wrap_add(t, 1), "=") {
             let end = typed_result_end(t);
             if end == 0 { syntax(t, "expected_result_type") };
-            if typed_option_at(wrap_add(t, 2)) && !is_name(wrap_sub(end, 1), ">=") && !is_name(end, "=") {
-                syntax(end, "expected_assignment")
+            if typed_option_at(wrap_add(t, 2)) {
+                let compact = is_name(wrap_sub(end, 1), ">=");
+                if !compact && !is_name(end, "=") { syntax(end, "expected_assignment") };
+                let rhs = if compact { end } else { wrap_add(end, 1) };
+                if rhs >= cell(1) || first(rhs) == 61 || first(rhs) == 59 || first(rhs) == 125 {
+                    syntax(rhs, "expected_initializer")
+                }
             }
         };
         if type_parameter_count(d) != 0 { bind_type_parameter(d, t) }

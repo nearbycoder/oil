@@ -215,6 +215,21 @@ and `option<bytes>`. A generic record can use its own type parameter
 as the payload. In a draft function parameter or return type the reader also
 accepts an unknown payload name, which creates no public dependency.
 
+A result can carry a concrete `option<u64>`, `option<bool>` or
+`option<bytes>` on success with `u64` on error. In the
+[readings example](../oindex/examples/arrays/optional.oil), `above`
+compares a present reading with a limit and preserves a missing one.
+
+```bash
+files=(bootstrap/tools/oindex/examples/arrays/{width,optional}.oil)
+out/odoc --all --contract --signature 'result<option<u64>, u64>, u64 -> result<option<bool>, u64>' "${files[@]}"
+```
+
+The first parameter occupies one span through the outer `>`. Its contract
+spelling is `result<option<u64>,u64>`. Changing the inner scalar or removing
+the option breaks compatibility. `--all --diff --impact` reports
+`parameter_type` or `return_type` and traces calls through `show` to `main`.
+
 Use `--search 'note:option<bytes>'` to find the [delivery record](examples/attempt.oil).
 Record searches compare each field as `name:type`, ignoring spaces and
 comments between source tokens. Each option occupies one entry in `fields`

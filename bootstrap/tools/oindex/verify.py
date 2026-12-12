@@ -235,13 +235,40 @@ for item in ("u64", "bool", "bytes"):
     assert [e["location"]["byte"] for e in edits] == [example.index(b"u64:")]
 for ty in (b"result<option,u64>", b"result<option<>,u64>", b"result<option<u64>=,u64>",
            b"result<option<u64>,bool>", b"result<u64,option<u64>>", b"result<option<slice>,u64>",
+           b"result<option<u8>,u64>", b"result<option<i64>,u64>", b"result<option<u64>,u64[0..=7]>",
            b"result<option<T>,u64>", b"result<option<option<bool>>,u64>", b"result<option<bool>,u64"):
+    query(b"fn f(r:" + ty + b")->unit{}", error="unsupported_option_payload")
     query(b"fn f()->" + ty + b"{}", error="unsupported_option_payload")
     query(b"fn f()->unit{let x:" + ty + b"=r;}", error="unsupported_option_payload")
 query(b"record R(x:result<option<u64>,u64>);", error="unsupported_result_field")
 query(b"export fn f()->result<option<u64>,u64>{}", error="unsupported_result_export")
 query(b"fn f(r:result<option<u64>,u64>=x)->unit{}", error="expected_result_close")
 query(b"fn f()->unit{let x:result<option<u64>,u64>>=r;}", error="expected_assignment")
+query(b"fn f()->unit{let x:option<result<option<u64>,u64>>=r;}", error="expected_option_type")
+for suffix in (b"==r;", b"=;", b" = "):
+    query(b"fn f()->unit{let x:result<option<u64>,u64>" + suffix + b"}", error="expected_initializer")
+
+# Follow the annotated result through a copy and try. When a parameter or
+# constant shares a type spelling, only the value reads belong to it.
+aliases = b"""fn relay(result:u64,option:u64,u64:u64,bool:u64,r:result<option<bool>,u64>)->result<option<bool>,u64>{
+    let alias:result<option<bool>,u64>=r;
+    let copy=alias;
+    let item=try copy;
+    let i=wrap_add(wrap_add(result,option),wrap_add(u64,bool));
+    match item {some(n){ok(some(n))} none{err(i)}}
+}"""
+for name in (b"result", b"option", b"u64", b"bool", b"alias", b"copy", b"item"):
+    start = aliases.index(name + (b"=" if name in (b"copy", b"item") else b":"))
+    read = aliases.rindex(name)
+    plan = query(aliases, "--rename-at", str(read), "new_name")["rename"]
+    assert [e["location"]["byte"] for e in plan["edits"]] == [start, read]
+for name in (b"result", b"option", b"bool", b"u64"):
+    token = aliases.index(name, aliases.index(b"alias:"))
+    query(aliases, "--rename-at", str(token), "new_name", error="rename_not_found")
+    const = (b"const " + name + b":u64=1;fn f()->result<option<bool>,u64>{"
+             b"let x:result<option<bool>,u64>=ok(some(" + name + b">0));x}")
+    edits = query(const, "--rename", name.decode(), "WORD")["rename"]["edits"]
+    assert [e["location"]["byte"] for e in edits] == [6, const.rindex(name)]
 
 # The type list has its own limit. References to its names are scoped to
 # the function and contribute neither dependency edges nor unresolved sites.
