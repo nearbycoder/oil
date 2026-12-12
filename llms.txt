@@ -22,6 +22,8 @@ Functions may refer to later definitions. The last expression is the result.
 Use "let name = expr;" and terminate nonfinal unit expressions with a
 semicolon. An empty block returns unit. Both branches must agree. An omitted
 else returns unit. If a block contains only one expression, omit its semicolon.
+Use while condition { ... } for a unit loop with a boolean condition. The
+reference interpreter enforces a step budget. Native loops can run indefinitely.
 Bindings cannot shadow other bindings. String literals are bytes with JSON
 escapes. An unsigned decimal literal must fit u64. Conditions are bool.
 

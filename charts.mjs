@@ -416,22 +416,50 @@ export function selfhost(study) {
     compiler_x64: "Oil for x64",
     compiler_arm64: "Oil for ARM64",
   };
-  return study.results
-    .map(({ id, before, after }) => {
-      const ratio = before.median_ms / after.median_ms;
-      if (!titles[id] || !Number.isFinite(ratio) || ratio <= 0)
-        throw new Error("Invalid compiler measurement for " + id);
-      return graph(
-        titles[id],
-        [
-          { role: "oil", name: "after", value: after.median_ms },
-          { role: "earlier", name: "before", value: before.median_ms },
-        ],
-        "ms",
-        { note: ratio.toFixed(2) + "× build speed" },
-      );
-    })
-    .join("");
+  return study.results.map((row) => buildBars(titles[row.id], row)).join("");
+}
+
+function buildBars(title, { id, before, after }) {
+  const ratio = before.median_ms / after.median_ms;
+  if (!title || !Number.isFinite(ratio) || ratio <= 0 || before.median_ms <= 0)
+    throw new Error("Invalid compiler measurement for " + id);
+  return graph(
+    title,
+    [
+      { role: "oil", name: "after", value: after.median_ms },
+      { role: "earlier", name: "before", value: before.median_ms },
+    ],
+    "ms",
+    { note: ratio.toFixed(2) + "× build speed" },
+  );
+}
+
+export function compilerScaling(study) {
+  const programs = new Map([
+    ["many_functions", "8,193 functions"],
+    ["fanout", "2,048 callees"],
+    ["deep_chain", "2,048 calls deep"],
+    ["repeated_files", "33 files"],
+  ]);
+  const targets = new Map([["linux-x64", "x64"], ["linux-arm64", "ARM64"]]);
+  const seen = new Set();
+  if (study.schema !== "oil.language.v1" || study.runs !== 31 ||
+      study.results.length !== programs.size * targets.size)
+    throw new Error("Incomplete compiler study");
+  return study.results.map((row) => {
+    const { id, target, before, after } = row;
+    const key = id + "/" + target;
+    if (!programs.has(id) || !targets.has(target) || seen.has(key))
+      throw new Error("Unexpected compile job " + key);
+    seen.add(key);
+    for (const side of [before, after]) {
+      const ns = [...side.samples_ns].sort((a, b) => a - b);
+      if (ns.length !== study.runs || ns.some((n) => !Number.isSafeInteger(n) || n <= 0) ||
+          ns[15] / 1e6 !== side.median_ms)
+        throw new Error("Inconsistent compiler samples for " + key);
+    }
+    return buildBars(programs.get(id) + " · " + targets.get(target), row);
+  }).join("");
 }
 
 // Both builds use the same native fixtures. Keep an incomplete run visible
