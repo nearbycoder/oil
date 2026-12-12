@@ -36,6 +36,11 @@ symlinks are never replaced. Shell redirection can supply an open file.
   Combining `-D` with `-u` omits the final line of each repeated group,
   as in GNU uniq. Combining `-D` with `-c` is an error.
 * `-u`, `--unique` select singleton groups. Combining `-du` selects none.
+* `--group[=METHOD]` print all records, including singletons, with an
+  empty record between groups. The default `separate` adds nothing at
+  the edges. `prepend` adds a leading separator, `append` a trailing
+  one and `both` adds both. Empty input always produces empty output.
+  This option conflicts with `-c`, `-d`, `-D` and `-u`.
 * `-i`, `--ignore-case` compare ASCII letters without regard to case.
   Bytes above 127 are unchanged. Locale-specific folding is unsupported.
 * `-z`, `--zero-terminated` read and write NUL-delimited records.
@@ -56,8 +61,9 @@ be combined, with a numeric option last in its cluster.
 
 Each record can contain up to 15 MiB before its delimiter. The total
 input and group lengths can exceed the workspace. The scanner reads
-up to 64 KiB at a time and retains one representative and an unfinished
-record across reads. It preserves carriage returns and other raw
+up to 64 KiB at a time, locates delimiters with 64-byte masks, and
+retains one pending record and an unfinished record across reads.
+It preserves carriage returns and other raw
 bytes, and adds a missing LF (or NUL with `-z`) to a final nonempty record.
 Output is buffered. Invalid arguments, input and write errors, and
 oversized lines exit 1. Exclusive output creation errors exit 2 in the

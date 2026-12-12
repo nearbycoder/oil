@@ -106,6 +106,22 @@ compare(sample, "--all-repeated=prepend", "-D")
 compare(sample, "-D", "--all-repeated=prepend")
 for args in [("-cD",), ("-Du", "--count"), ("--all-repeated=append",), ("--all-repeated=",)]:
     compare(sample, *args)
+for option in ("--group", "--group=separate", "--group=append", "--group=prepend", "--group=both"):
+    for data in (b"", b"one", b"\n", b"\n\n", sample):
+        compare(data, option)
+    compare(mixed, option, "-if1")
+    compare(mixed.replace(b"\n", b"\x00"), "-izf1", option)
+    compare(binary, "-izw0", option)
+compare((b"a\nA\nb\n" * 20000) + b"z", "--group=both", "-i")
+compare(b"b" * 65535 + b"\n\nz", "--group=both")
+compare(b"\x00" * 129 + b"x" * 63 + b"\x00" + b"y" * 64, "--group=append", "-z")
+compare(sample, "--group=prepend", "--group")
+compare(sample, "--group", "--group=append")
+for option in ("-c", "-u", "-d", "-D", "--all-repeated=separate"):
+    compare(sample, option, "--group")
+    compare(sample, "--group=both", option)
+compare(sample, "--group=none")
+compare(sample, "--group=")
 compare(b"", "--invalid")
 compare(b"", "-q")
 compare(b"", "one", "two", "three")

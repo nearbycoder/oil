@@ -1,8 +1,9 @@
-// Cell 0 holds the output fill. Cells 1..3 hold the pending group's
-// pending row, its length excluding the separator, and the group size.
+// Cell 0 holds the output fill. Cells 1..3 hold the pending row address,
+// its length excluding the separator, and the current group size.
 // Options: 4 repeated, 5 unique, 6 count, 7 delimiter, 8 ignore case,
-// 13..14 file argument + 1, 15 end of options. Cells 9..12 and 16 track
+// 13..14 file argument + 1, 15 end of options. Cells 9..12 track
 // scanning. Cell 30 selects --all-repeated (1 none, 2 prepend, 3 separate).
+// Cell 33 selects --group (1 separate, 2 prepend, 3 append, 4 both).
 fn uq_set(slot: u64, value: u64) -> unit needs { native } {
     let saved = put_cell(slot, value);
 }
@@ -25,6 +26,7 @@ fn uq_help() -> unit needs { stdout } {
     print("  -c, --count       prefix each selected line with its group size");
     print("  -d, --repeated    print only groups with multiple lines");
     print("  -D, --all-repeated[=none|prepend|separate]  print all repeated lines");
+    print("      --group[=separate|prepend|append|both]  separate all groups");
     print("  -u, --unique      print only lines that occur singly");
     print("  -i, --ignore-case     fold ASCII letters in comparisons");
     print("  -z, --zero-terminated use NUL as input and output delimiter");
@@ -92,6 +94,10 @@ fn uq_flag(c: u64, word: bytes) -> unit needs { native, stdout, stderr } {
     if c == 68 || equal(word, "--all-repeated") || equal(word, "--all-repeated=none") { uq_enable(30, 1) };
     if equal(word, "--all-repeated=prepend") { uq_enable(30, 2) };
     if equal(word, "--all-repeated=separate") { uq_enable(30, 3) };
+    if equal(word, "--group") || equal(word, "--group=separate") { uq_enable(33, 1) };
+    if equal(word, "--group=prepend") { uq_enable(33, 2) };
+    if equal(word, "--group=append") { uq_enable(33, 3) };
+    if equal(word, "--group=both") { uq_enable(33, 4) };
     if equal(word, "--help") { uq_help(); process_exit(0) };
     if cell(31) == 0 { uq_fail("ouniq: unknown option or method\n") }
 }
@@ -138,5 +144,8 @@ fn uq_options() -> unit needs { native, args, stdout, stderr } {
     if cell(30) != 0 {
         if cell(6) != 0 { uq_fail("ouniq: --count conflicts with --all-repeated\n") };
         uq_set(4, 1)
+    };
+    if cell(33) != 0 && (cell(4) != 0 || cell(5) != 0 || cell(6) != 0) {
+        uq_fail("ouniq: --group conflicts with -c, -d, -D and -u\n")
     }
 }
