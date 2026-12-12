@@ -25,7 +25,14 @@ BOOT = run.ROOT / "bootstrap"
 TARGET = "linux-x64"
 # Declaration order matters. Paths and their hashes are relative to bootstrap/.
 SOURCES = {
-    "ogrep": ["tools/ogrep/options.oil", "tools/ogrep/search.oil", "tools/ogrep/main.oil"],
+    "ogrep": [
+        "tools/ogrep/options.oil",
+        "tools/ogrep/regex.oil",
+        "tools/ogrep/search.oil",
+        "tools/ogrep/main.oil",
+        "tools/ogrep/paths.oil",
+        "tools/ogrep/entry.oil",
+    ],
     "ofd": [
         "lib/time/calendar.oil",
         "lib/time/arithmetic.oil",
