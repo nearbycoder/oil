@@ -13,13 +13,19 @@ fn duration_show(value: result) -> unit needs { stdout } {
 }
 
 fn main() -> unit needs { args, stdout } {
+    let elapsed = equal(arg(0), "elapsed");
     for i in range(sat_sub(argc(), 1) / 4) {
         let start = wrap_mul(i, 4);
         let a = duration_get(wrap_add(start, 1));
         let b = duration_get(wrap_add(start, 2));
         let c = duration_get(wrap_add(start, 3));
         let d = duration_get(wrap_add(start, 4));
-        duration_show(time_elapsed_seconds(a, b, c, d));
-        duration_show(time_elapsed_nanos(a, b, c, d))
+        if elapsed {
+            duration_show(time_elapsed_seconds(a, b, c, d));
+            duration_show(time_elapsed_nanos(a, b, c, d))
+        } else {
+            duration_show(time_shifted_stamp(a, b, c != 0, d));
+            duration_show(time_shifted_nanos(a, b, c != 0, d))
+        }
     }
 }

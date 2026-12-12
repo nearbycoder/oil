@@ -238,6 +238,7 @@ def main():
             checks += example.examples(cli[cpu])
             checks += example.roundtrips(cli[cpu])
             checks += compare(duration[cpu], 'elapsed', duration_cases.intervals())
+            checks += compare(duration[cpu], 'shift', duration_cases.shifts())
             digest = int(subprocess.check_output(cycles[cpu], timeout=20))
             if digest != reference:
                 raise AssertionError(f'Gregorian cycle mismatch on {cpu}')

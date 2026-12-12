@@ -30,3 +30,32 @@ export fn time_elapsed_seconds(first: u64, first_ns: u64, last: u64, last_ns: u6
 export fn time_elapsed_nanos(first: u64, first_ns: u64, last: u64, last_ns: u64) -> result {
     time_elapsed(first, first_ns, last, last_ns, true)
 }
+
+// Split the requested duration first, so even a full u64 of nanoseconds
+// can be shifted without multiplying a stamp by a billion.
+fn time_shift_fraction(stamp: u64, nanos: u64, backward: bool, count: u64, fraction: bool) -> result {
+    if nanos >= 1000000000 {
+        err(6)
+    } else {
+        let ticks = count % 1000000000;
+        let total = if backward {
+            wrap_sub(wrap_add(nanos, 1000000000), ticks)
+        } else {
+            wrap_add(nanos, ticks)
+        };
+        let carry = if backward { total < 1000000000 } else { total >= 1000000000 };
+        let seconds = wrap_add(count / 1000000000, if carry { 1 } else { 0 });
+        match time_shift_seconds(stamp, backward, seconds) {
+            ok(whole) { if fraction { ok(total % 1000000000) } else { ok(whole) } }
+            err(code) { err(code) }
+        }
+    }
+}
+
+export fn time_shifted_stamp(stamp: u64, nanos: u64, backward: bool, count: u64) -> result {
+    time_shift_fraction(stamp, nanos, backward, count, false)
+}
+
+export fn time_shifted_nanos(stamp: u64, nanos: u64, backward: bool, count: u64) -> result {
+    time_shift_fraction(stamp, nanos, backward, count, true)
+}

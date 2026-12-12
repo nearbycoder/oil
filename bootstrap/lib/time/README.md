@@ -72,6 +72,13 @@ in 0–999,999,999. For example, from 10.8 s to 12.2 s the pair is
 1 second and 400,000,000 nanoseconds. A negative interval produces
 `err(8)`. This representation handles the entire calendar range.
 
+To add or subtract a `u64` count of nanoseconds, call
+`time_shifted_stamp(stamp, nanos, backward, count)` and
+`time_shifted_nanos(stamp, nanos, backward, count)` with the same original
+values. Both validate the shifted instant before returning their part.
+A one-nanosecond shift from the final instant in year 9999 returns
+`err(3)` in both functions.
+
 ## Fixed offsets
 
 `time_zone(west, hours, minutes)` returns the code for an explicit
