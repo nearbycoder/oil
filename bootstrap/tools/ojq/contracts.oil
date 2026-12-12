@@ -8,7 +8,7 @@ fn j_help() -> unit needs { stdout } {
     print("  -r raw strings, -c compact JSON, -j join raw outputs, --raw-output0");
     print("  -S sort keys, -a ASCII, -M monochrome, -b binary, --unbuffered");
     print("  --tab or --indent N for -1 through 7, -- ends options");
-    print("  -f, --from-file FILTER");
+    print("  -f, --from-file FILTER   -L, --library-path DIR");
     print("  --stream, --stream-errors or --seq for JSON sequences");
     print("  --arg NAME STRING or --argjson NAME JSON");
     print("  --rawfile NAME FILE or --slurpfile NAME FILE");
@@ -189,6 +189,17 @@ fn j_opt_named(kind: u64) -> unit needs { native, args, fs, stdin } {
     }
 }
 
+// Keep user-supplied module roots in command order. The suffix of a
+// clustered -L is an operand, including letters normally parsed as flags.
+fn j_opt_library(value: bytes, first: u64) -> unit needs { native } {
+    if cell(12088) == 0 { j_set(12088, j_empty(5)) };
+    let path = j_alloc(1);
+    for i in range(wrap_sub(len(value), first)) {
+        j_append(byte_or(value, wrap_add(first, i), 0))
+    };
+    j_attach(cell(12088), 0, j_end_text(path))
+}
+
 // Long and clustered short options share one dispatcher. Codes above
 // 255 are long-only actions and cannot be produced by a byte in a cluster.
 fn j_opt_alias(word: bytes, name: bytes, code: u64) -> unit needs { native } {
@@ -200,6 +211,7 @@ fn j_opt_letter(c: u64) -> unit needs { native, args, fs, stdin, stdout } {
     if c == 86 { print("ojq (Oil 0.1, freestanding)"); process_exit(0) };
     if c == 266 { print("ojq: freestanding Oil, Linux system calls, no linked libraries"); process_exit(0) };
     if c == 102 { j_set(12070, 1) };
+    if c == 76 { j_opt_library(j_opt_take(), 0) };
     if c == 114 { j_opt_flag(1) };
     if c == 99 { j_opt_format(2, 0) };
     if c == 106 { j_opt_flag(5) };
@@ -222,8 +234,22 @@ fn j_opt_letter(c: u64) -> unit needs { native, args, fs, stdin, stdout } {
         j_set(12071, c)
     };
     j_require(c == 114 || c == 99 || c == 106 || c == 101 || c == 77 || c == 98
-        || c == 82 || c == 115 || c == 110 || c == 102 || c == 83 || c == 97 || c >= 256,
+        || c == 82 || c == 115 || c == 110 || c == 102 || c == 76 || c == 83 || c == 97 || c >= 256,
         "J602 unknown short option at byte")
+}
+
+fn j_opt_short(word: bytes) -> unit needs { native, args, fs, stdin, stdout } {
+    j_set(12089, 1);
+    while cell(12089) < len(word) {
+        let c = byte_or(word, cell(12089), 0);
+        j_inc(12089);
+        if c == 76 && cell(12089) < len(word) {
+            j_opt_library(word, cell(12089));
+            j_set(12089, len(word))
+        } else {
+            j_opt_letter(c)
+        }
+    }
 }
 
 fn j_opt_long(option: bytes) -> unit needs { native, args, fs, stdin, stdout } {
@@ -232,6 +258,7 @@ fn j_opt_long(option: bytes) -> unit needs { native, args, fs, stdin, stdout } {
     j_opt_alias(option, "--version", 86);
     j_opt_alias(option, "--build-configuration", 266);
     j_opt_alias(option, "--from-file", 102);
+    j_opt_alias(option, "--library-path", 76);
     j_opt_alias(option, "--raw-output", 114);
     j_opt_alias(option, "--compact-output", 99);
     j_opt_alias(option, "--join-output", 106);
@@ -313,9 +340,7 @@ fn j_cli() -> bytes needs { args, native, fs, stdin, stdout } {
                     j_opt_long(word)
                 }
             } else {
-                for i in range(wrap_sub(len(word), 1)) {
-                    j_opt_letter(byte_or(word, wrap_add(i, 1), 0))
-                }
+                j_opt_short(word)
             }
         } else {
             if cell(12068) == argc() {

@@ -163,6 +163,12 @@ def verify(executable, runner):
         compare(["-nc", "--slurpfile", "x", "many", "$x"])
         compare(["-c", "--slurpfile", "rows", "part one", "$rows[1].v", "end", "-"], b"1\n2\n")
         compare(["-c", "--argjson", "x", '{"k":1}', "[$x.k,.v]", "part one"])
+        compare(["-L", "missing dir", "-r", ".v", "part one"])
+        compare(["-crLfoo", ".v", "part one"])
+        compare(["--library-path", "-n", "."], b"true")
+        compare(["--library-path", "root", "-L.", ".", "end"])
+        compare(["-L"])
+        compare([".", "--library-path"], b"1")
         compare(["--bad-option", "."], b"0")
         compare(["-rsz", "."], b"true")
 
