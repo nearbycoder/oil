@@ -51,6 +51,20 @@ Using `--position 1 6 16` on the variant `Filled` selects its enum `Order`.
 Fields and constructor labels select their record. A generic type parameter
 selects its function.
 
+Select a constant by name or place the cursor on its definition or a
+resolved read. The graph follows reads in initializers, range bounds
+and function bodies. For example, query the
+[frame protocol](../../tests/const/protocol/) from Bash with
+
+```sh
+out/ocontext --deps MAX_BODY bootstrap/tests/const/protocol/{units,frame,checksum,main}.oil
+```
+
+The result includes `MAX_BODY`, `WORD`, `HEADER` and `CAPACITY`. Each has
+kind `const` and an empty effects list. Its signature keeps the declared
+type and initializer with normalized spacing. The indexer leaves
+evaluation and range checking to the compiler.
+
 File indexes start at zero. Lines and UTF-8 byte columns start at one.
 Each byte counts, including tabs and CR. LF starts the next line. The
 cursor may land anywhere in the identifier. Coordinates take up to seven
@@ -82,7 +96,7 @@ diagnostics.
 | `ambiguous_name` | A model and another declaration share a name. Select one by position. |
 | `invalid_position` | A coordinate is malformed or outside the specified file or line. |
 | `no_symbol` | The cursor is on a comment, literal, local value or other text without a declaration link. |
-| `unresolved_reference` | A call, callback, nominal type or member lacks a resolved target. This includes calls to builtins. |
+| `unresolved_reference` | A call, callback, nominal type, member or read in a constant declaration lacks a resolved target. This includes calls to builtins. |
 | `cross_file_declaration` | A selected declaration spans files and has no single file-local range. |
 
 Results cover only references resolved in the supplied files. Missing

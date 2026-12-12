@@ -10,6 +10,8 @@ fn session_signature(d: u64) -> unit needs { native, stdout } {
             let prev = wrap_sub(t, 1);
             if is_name(t, "->") || is_name(prev, "->") || is_name(prev, ":") || is_name(prev, ",") ||
                 is_name(prev, "{") || is_name(prev, ";") || is_name(t, "{") || is_name(t, "}") ||
+                constant_operator(t) || constant_operator(prev) ||
+                (get(d, 10) == 4 && (t == get(d, 2) || prev == get(d, 2))) ||
                 (alpha(first(prev)) && (alpha(first(t)) || digit(first(t)))) { out(" ") }
         };
         for k in range(size(t)) { out_byte(src(wrap_add(start(t), k))) }
@@ -69,6 +71,7 @@ fn session_row(d: u64) -> unit needs { native, stdout } {
     if get(d, 10) == 1 { out("model") };
     if get(d, 10) == 2 { out("record") };
     if get(d, 10) == 3 { out("enum") };
+    if get(d, 10) == 4 { out("const") };
     out("\",\"file\":");
     number(index);
     out(",\"start\":");

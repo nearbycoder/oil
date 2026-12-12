@@ -124,6 +124,40 @@ def position_cases(path):
     position("deps", [path], 0, 3, len(body) + 1, "no_symbol")
 
 
+def constant_cases(definitions, users):
+    # MIN occurs only in a range. UNIT occurs both in a bound and the
+    # initializer. Neither a comment nor a field named LIMIT is a read.
+    source = (b"const MIN:u64=1;\r\nconst UNIT:u64=4;\r\n"
+              b"const LIMIT:u64[MIN..=UNIT*8]= // \"unused\"\r\n (UNIT+2)*3;")
+    definitions.write_bytes(source)
+    users.write_bytes(b"record Span(n:u64[0..=LIMIT]);\n"
+                      b"record Independent(LIMIT:u64); // MIN\n"
+                      b"fn size()->u64[0..=LIMIT]{LIMIT}\n"
+                      b"fn test_size()->bool{size()==18}")
+    paths = [definitions, users]
+    deps, rows = query("deps", "LIMIT", paths)
+    assert [(r["name"], r["distance"]) for r in rows.values()] == [("MIN", 1), ("UNIT", 1), ("LIMIT", 0)]
+    assert all(r["kind"] == "const" and not r["effects"] for r in rows.values())
+    assert rows["LIMIT"]["signature"] == "const LIMIT: u64[MIN..=UNIT * 8] = (UNIT + 2) * 3;"
+    assert rows["LIMIT"]["source"].encode() == source[source.index(b"const LIMIT"):]
+    impact, rows = query("impact", "MIN", paths)
+    assert {name: row["distance"] for name, row in rows.items()} == {
+        "MIN": 0, "LIMIT": 1, "Span": 2, "size": 2, "test_size": 3}
+    assert impact["tests"] == ["test_size"]
+    for file, line, col, kind in [(0, 3, 8, "definition"), (1, 1, 24, "reference"),
+                                  (1, 3, 21, "reference"), (1, 3, 28, "reference")]:
+        doc = position("deps", paths, file, line, col)
+        assert doc.pop("cursor")["kind"] == kind and doc == deps
+    assert position("impact", paths, 0, 3, 18)["root"] == "MIN"
+    assert position("impact", paths, 0, 4, 4)["root"] == "UNIT"
+    assert position("impact", paths, 1, 2, 22)["root"] == "Independent"
+    position("deps", paths, 0, 4, 8, "no_symbol")
+    definitions.write_bytes(b"const A:u64[0..=missing]=absent;")
+    position("deps", [definitions], 0, 1, 10, "no_symbol")
+    for col in (17, 26):
+        position("impact", [definitions], 0, 1, col, "unresolved_reference")
+
+
 def main():
     help_doc, _ = run(sys.argv[1], "--help")
     assert "--position" in help_doc["usage"] and help_doc["coordinates"]["columnUnit"] == "byte"
@@ -192,6 +226,7 @@ def main():
         other.write_bytes(b"}")
         run(sys.argv[1], "--deps", "split", path, other, error="cross_file_declaration")
         position_cases(path)
+        constant_cases(path, other)
 
     # Compare a large transitive closure as well as the small project fixtures.
     doc, rows = query("impact", "emit", [bootstrap / "oil.oil"])

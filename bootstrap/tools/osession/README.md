@@ -59,6 +59,14 @@ on a definition or resolved reference. Fields, constructor labels and
 variants select the owning type. Type parameters select their function.
 A local binding, comment or literal has no declaration link.
 
+Constant definitions and resolved reads select the constant. Queries
+follow references in initializers, range bounds and function bodies.
+For example, in the [frame protocol](../../tests/const/protocol/),
+`{"mode":"deps","name":"MAX_BODY"}` selects `MAX_BODY`, `WORD`,
+`CAPACITY` and `HEADER`. The rows have kind `const` and empty effects
+lists. Signatures retain the type and initializer with normalized
+spacing. The session does not evaluate constant expressions.
+
 Every mode accepts one optional `snapshot` field. All other keys and
 duplicate keys are rejected, including duplicates using JSON escapes.
 Every reply includes `schema` set to `oil.session.v1`, `ok` and the actual

@@ -123,6 +123,26 @@ def context(folder):
     return first["snapshot"]
 
 
+def constant_context(folder):
+    source = folder / FILES[2]
+    definitions = b"use receipt;\nconst REQUESTED:u64=8;\nconst AVAILABLE:u64=REQUESTED+12;"
+    body = source.read_bytes().replace(b"use receipt;", definitions)
+    source.write_bytes(body.replace(b"order(20, 8)", b"order(AVAILABLE, REQUESTED)"))
+    relock(folder)
+    impact = agent(folder, "context", "AVAILABLE")
+    rows = impact["context"]["declarations"]
+    assert [(r["name"], r["distance"]) for r in rows] == [
+        ("AVAILABLE", 0), ("main", 1), ("test_remaining", 1)]
+    assert rows[0]["kind"] == "const" and rows[0]["signature"] == "const AVAILABLE: u64 = REQUESTED + 12;"
+    assert impact["context"]["tests"] == ["test_remaining"]
+    call = agent(folder, "context-position", "2", "6", "31")
+    assert call["context"].pop("cursor")["kind"] == "reference" and call == impact
+    deps = agent(folder, "context", "AVAILABLE", "--deps")
+    assert deps["snapshot"] == impact["snapshot"]
+    assert [(r["name"], r["distance"]) for r in deps["context"]["declarations"]] == [
+        ("REQUESTED", 1), ("AVAILABLE", 0)]
+
+
 def verify_patch(folder, snapshot, name, expected, *args):
     patch = WORK / (name + " changes.diff")
     data = agent(folder, *args, "--snapshot", snapshot, "-o", patch.name)
@@ -321,6 +341,7 @@ with tempfile.TemporaryDirectory() as tmp:
     SCRATCH.mkdir()
     app = shutil.copytree(EXAMPLE, WORK / "stock counter $(false)")
     snapshot = context(app)
+    constant_context(shutil.copytree(EXAMPLE, WORK / "constants"))
     invalid_edits(app, snapshot)
     bad_candidates(app, snapshot)
     edits(app, snapshot)

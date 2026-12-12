@@ -111,6 +111,29 @@ def project_cases():
     assert again == docs[0]
 
 
+def constant_cases():
+    files = ["tests/const/protocol/" + name + ".oil" for name in ("units", "frame", "checksum", "main")]
+    root = named("MAX_BODY", "deps")
+    # A definition, another constant's initializer and a function's return
+    # bound all select the same root. Interleave directions and a bad cursor.
+    docs = compare(files, [
+        (root, None), (position(1, 5, 8), None), (position(3, 4, 22), None),
+        (named("MAX_BODY"), None), (position(0, 2, 19), "no_symbol"),
+        (position(1, 8, 38), None), (root, None),
+    ])
+    assert docs[0] == docs[-1]
+    rows = docs[0]["declarations"]
+    assert [(r["name"], r["distance"]) for r in rows] == [
+        ("WORD", 1), ("HEADER", 1), ("CAPACITY", 1), ("MAX_BODY", 0)]
+    assert all(r["kind"] == "const" and not r["effects"] for r in rows)
+    assert rows[-1]["signature"] == rows[-1]["source"] == (
+        "const MAX_BODY: u64[WORD..=CAPACITY - HEADER] = CAPACITY - (HEADER + WORD);")
+    for i in (1, 2, 5):
+        assert docs[i].pop("cursor")["kind"] == ("definition" if i == 1 else "reference")
+        assert docs[i] == docs[0]
+    assert {r["name"] for r in docs[3]["declarations"]} == {"MAX_BODY", "payload", "LIMIT", "main", "words"}
+
+
 def protocol_cases():
     # Each bad record is followed by the same guarded request. Unknown
     # fields, even if spelled with escapes, must never weaken a guard.
@@ -190,6 +213,9 @@ def live_session(path):
 def source_cases(tmp):
     path = tmp / 'café "quotes"\\\t\n.oil'
     live_session(path)
+    path.write_bytes(b"const A:u64[0..=missing]=absent;")
+    compare([path], [(position(0, 1, 17), "unresolved_reference"), (position(0, 1, 10), "no_symbol"),
+                     (position(0, 1, 26), "unresolved_reference"), (named("A"), None)])
     path.write_bytes(b"fn score()->u64 { 1 }\nfn work()->u64 { score() }\nmodel score { step work; }")
     compare([path], [(named("score"), "ambiguous_name"), (position(0, 2, 22, "impact"), None),
                      (position(0, 3, 7), None), (named("score", "deps"), "ambiguous_name"),
@@ -265,6 +291,7 @@ def limits(tmp):
 
 if __name__ == "__main__":
     project_cases()
+    constant_cases()
     protocol_cases()
     with tempfile.TemporaryDirectory() as directory:
         source_cases(Path(directory))

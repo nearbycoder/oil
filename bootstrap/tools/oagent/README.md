@@ -55,6 +55,10 @@ oagent rename-position PROJECT FILE_INDEX LINE COLUMN NEW --snapshot HASH -o PAT
   The response adds `context.cursor` with the spelling and location.
   A field or variant selects its owning record or enum. A position on
   `Filled` at `1 6 16` selects `Order`.
+* Select a constant by its name, definition or a read in an initializer,
+  range bound or function. A `const` row shows the declared type and
+  initializer in its signature. Use `--deps` to see which other constants
+  it depends on.
 * At stage `context`, check `detail.error.code` on failure. An invalid
   coordinate gives `invalid_position`. A comment or a local value gives
   `no_symbol`. A reference without a target in the project, including

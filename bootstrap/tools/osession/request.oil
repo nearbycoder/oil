@@ -61,9 +61,9 @@ fn coordinate(key: bytes) -> result<u64, bytes> needs { native } {
 
 // As in ocontext, distinguish a missing member/type from an ordinary
 // local. Never fall back to the enclosing function on a failed lookup.
-fn unlinked(i: u64) -> bool needs { native } {
+fn unlinked(i: u64, owner: u64) -> bool needs { native } {
     let prev = wrap_sub(i, 1);
-    projection_member(i) || label_callee(i) != 0 ||
+    (get(owner, 10) == 4 && i > get(owner, 5)) || projection_member(i) || label_callee(i) != 0 ||
         (record_name(i) && (annotation_colon(prev) || is_name(prev, "->") ||
                             payload_annotation(i) || first(wrap_add(i, 1)) == 46))
 }
@@ -74,7 +74,7 @@ fn position_root() -> result<u64, bytes> needs { native } {
     if cell(28) == 0 {
         let missing = owner != 0 && fold j in range(sites_length(owner)) with found = false {
             let i = wrap_add(sites_start(owner), j);
-            found || (under_cursor(i) && alpha(first(i)) && unlinked(i))
+            found || (under_cursor(i) && alpha(first(i)) && unlinked(i, owner))
         };
         err(if missing { "unresolved_reference" } else { "no_symbol" })
     } else {

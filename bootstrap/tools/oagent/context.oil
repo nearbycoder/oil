@@ -57,9 +57,10 @@ fn context_options() -> unit needs { native, stdout, args } {
     if cell(6) >= argc() { context_usage() }
 }
 
-fn context_unlinked_site(i: u64) -> bool needs { native } {
+fn context_unlinked_site(i: u64, owner: u64) -> bool needs { native } {
     let prev = wrap_sub(i, 1);
-    projection_member(i) || label_callee(i) != 0 ||
+    // Every identifier after a constant's type is a constant read.
+    (get(owner, 10) == 4 && i > get(owner, 5)) || projection_member(i) || label_callee(i) != 0 ||
         (record_name(i) && (annotation_colon(prev) || is_name(prev, "->") ||
                             payload_annotation(i) || first(wrap_add(i, 1)) == 46))
 }
@@ -74,7 +75,7 @@ fn context_position(line: u64) -> unit needs { native, stdout, args } {
         if owner != 0 {
             for j in range(sites_length(owner)) {
                 let i = wrap_add(sites_start(owner), j);
-                if under_cursor(i) && alpha(first(i)) && context_unlinked_site(i) {
+                if under_cursor(i) && alpha(first(i)) && context_unlinked_site(i, owner) {
                     syntax(i, "unresolved_reference")
                 }
             }
@@ -99,6 +100,8 @@ fn context_signature(d: u64) -> unit needs { native, stdout } {
             let prev = wrap_sub(t, 1);
             if is_name(t, "->") || is_name(prev, "->") || is_name(prev, ":") || is_name(prev, ",") ||
                 is_name(prev, "{") || is_name(prev, ";") || is_name(t, "{") || is_name(t, "}") ||
+                constant_operator(t) || constant_operator(prev) ||
+                (get(d, 10) == 4 && (t == get(d, 2) || prev == get(d, 2))) ||
                 (alpha(first(prev)) && (alpha(first(t)) || digit(first(t)))) { out(" ") }
         };
         for k in range(size(t)) { out_byte(src(wrap_add(start(t), k))) }
@@ -139,6 +142,7 @@ fn context_row(d: u64) -> unit needs { native, stdout, args } {
     if get(d, 10) == 1 { out("model") };
     if get(d, 10) == 2 { out("record") };
     if get(d, 10) == 3 { out("enum") };
+    if get(d, 10) == 4 { out("const") };
     out("\",\"file\":");
     number(index);
     out(",\"start\":");
