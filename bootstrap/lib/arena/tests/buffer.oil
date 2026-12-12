@@ -145,6 +145,8 @@ fn test_snapshot() -> unit needs { native } {
     let copy = must_value(buf_snapshot(a, source, 6, 8, 23));
     let empty = must_value(buf_snapshot(a, source, 14, 0, 1));
     expect(buf_len(a, empty), 0);
+    expect(buf_len(a, copy), 8);
+    reject(buf_get(a, copy, 8), 5);
     expect(buf_get(a, copy, 0), 0);
     expect(buf_set(a, copy, 1, 80), 80);
     expect(buf_get(a, source, 7), 112);
@@ -154,6 +156,9 @@ fn test_snapshot() -> unit needs { native } {
     expect(buf_append(a, copy, "!"), 9);
     expect(arena_rewind(a, mark), 24);
     reject(buf_get(a, copy, 0), 4);
+    reject(buf_snapshot(a, copy, 0, 1, 1), 4);
+    expect(arena_remaining(a), 24);
+    expect(arena_slots_left(a), 3);
     expect(buf_len(a, source), 14);
     expect(arena_close(a), 0)
 }

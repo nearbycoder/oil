@@ -16,10 +16,11 @@ Choose `oil-linux-arm64` on ARM64.
 cd bootstrap/lib/arena
 d=$(mktemp -d)
 oil=../../seeds/oil-linux-x64
+flags=(--must-use --strict-borrows)
 lib=(arena.oil buffer.oil io.oil)
-"$oil" build "${lib[@]}" examples/manifest.oil -o "$d/manifest"
+"$oil" build "${flags[@]}" "${lib[@]}" examples/manifest.oil -o "$d/manifest"
 "$d/manifest"
-"$oil" build "${lib[@]}" examples/hex.oil -o "$d/hex"
+"$oil" build "${flags[@]}" "${lib[@]}" examples/hex.oil -o "$d/hex"
 printf '\000V\377abc' | "$d/hex"
 ```
 
@@ -169,11 +170,14 @@ stream effects.
 
 ## Verification
 
-Run [verify.sh](verify.sh) from this directory. It builds both target
-images and runs the host suite. Set `QEMU_AARCH64` on x64 or
-`QEMU_X86_64` on ARM64 to execute the other seed and compare both
-compilers' generated binaries byte for byte. The suite includes a
+Run [verify.sh](verify.sh) from this directory. It checks and builds the
+complete library with each test program and example using
+`--must-use --strict-borrows`. It builds both Linux targets and runs the
+host suite. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to run
+the other seed and suite and compare both compilers' generated binaries
+byte for byte. The suite includes a
 [16,384-step independent reference model](tests/model.oil), [alignment and
 rewind cases](tests/alignment.oil), full-workspace and descriptor limits,
 malformed metadata, closed descriptors, short reads, both examples,
-public API drift and invalid effect/type calls.
+public API drift, invalid effect/type calls and discarded results from
+`buf_snapshot` and `buf_read`.

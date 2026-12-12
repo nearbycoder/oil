@@ -7,7 +7,8 @@ fn main() -> unit needs { native, stdin, stdout, args } {
     if equal(arg(0), "closed") {
         reject(buf_read(a, h, 1), 4105);
         reject(buf_write(a, h, 0, 1), 4105);
-        expect(buf_len(a, h), 1)
+        expect(buf_len(a, h), 1);
+        expect(buf_get(a, h, 0), 90)
     } else {
         reject(buf_read(a, old, 1), 4);
         reject(buf_read(a, h, 0), 1);
@@ -16,8 +17,12 @@ fn main() -> unit needs { native, stdin, stdout, args } {
         reject(buf_write(a, old, 0, 1), 4);
         reject(buf_write(a, h, 0, 2), 5);
         reject(buf_write(a, h, 18446744073709551615, 3), 5);
+        expect(buf_len(a, h), 1);
         expect(buf_read(a, h, 2), 2);
+        expect(buf_len(a, h), 3);
         expect(buf_read(a, h, 5), 3);
+        expect(buf_len(a, h), 6);
+        reject(buf_get(a, h, 6), 5);
         expect(buf_read(a, h, 1), 0);
         expect(buf_len(a, h), 6);
         expect(buf_get(a, h, 0), 90);

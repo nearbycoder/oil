@@ -5,8 +5,14 @@ fn _buf_start(a: u64, pos: u64) -> u64 needs { native } {
     wrap_add(_arena_payload(a), _arena_start(a, layout))
 }
 
+// Publish the initialized length after validation and the payload write.
+// Snapshots return a handle and reads return a byte count instead of n.
+fn _buf_set_length(a: u64, pos: u64, n: u64) -> unit needs { native } {
+    _arena_write(a, wrap_add(pos, 3), n)
+}
+
 fn _buf_length(a: u64, pos: u64, n: u64) -> result needs { native } {
-    _arena_write(a, wrap_add(pos, 3), n);
+    _buf_set_length(a, pos, n);
     ok(n & 33554431)
 }
 
@@ -214,7 +220,7 @@ fn buf_snapshot(a: u64, h: u64, start: u64, count: u64, capacity: u64) -> result
                         let dst = _arena_desc(_arena_slot(copy));
                         let from = wrap_add(_buf_start(a, src), start);
                         let n = packed_copy(_buf_start(a, dst), from, count);
-                        let initialized = _buf_length(a, dst, n);
+                        _buf_set_length(a, dst, n);
                         ok(copy)
                     }
                     err(e) { err(e) }

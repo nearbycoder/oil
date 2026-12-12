@@ -8,6 +8,9 @@ case "$(uname -sm)" in
 esac
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
+seed="../../seeds/oil-$host"
+other=("$emulator" "../../seeds/oil-$guest")
+flags=(--must-use --strict-borrows)
 sources=(arena.oil buffer.oil io.oil)
 tests=(tests/check.oil tests/owner.oil tests/slots.oil tests/alignment.oil
     tests/buffer.oil tests/malformed.oil tests/model.oil tests/main.oil)
@@ -17,11 +20,15 @@ verify_program() {
     shift
     local target binary
     local -a run
+    "$seed" check "${flags[@]}" "${sources[@]}" "$@"
+    if [[ -n $emulator ]]; then
+        "${other[@]}" check "${flags[@]}" "${sources[@]}" "$@"
+    fi
     for target in "$host" "$guest"; do
         binary="$d/$name-$target"
-        "../../seeds/oil-$host" build "${sources[@]}" "$@" -o "$binary" --target "$target"
+        "$seed" build "${flags[@]}" "${sources[@]}" "$@" -o "$binary" --target "$target"
         if [[ -n $emulator ]]; then
-            "$emulator" "../../seeds/oil-$guest" build "${sources[@]}" "$@" -o "$binary-cross" --target "$target"
+            "${other[@]}" build "${flags[@]}" "${sources[@]}" "$@" -o "$binary-cross" --target "$target"
             cmp "$binary" "$binary-cross"
         fi
         if [[ $target == "$host" ]]; then
@@ -77,14 +84,14 @@ reject_call() {
     printf 'fn main()->unit needs{%s}{let result_value=%s;}\n' "$capabilities" "$expression" >"$d/bad.oil"
     for arch in "$host" "$guest"; do
         if [[ $arch == "$host" ]]; then
-            compiler=("../../seeds/oil-$host")
+            compiler=("$seed")
         elif [[ -n $emulator ]]; then
-            compiler=("$emulator" "../../seeds/oil-$guest")
+            compiler=("${other[@]}")
         else
             continue
         fi
         status=0
-        "${compiler[@]}" check --json "${sources[@]}" "$d/bad.oil" >"$d/check" || status=$?
+        "${compiler[@]}" check --json "${flags[@]}" "${sources[@]}" "$d/bad.oil" >"$d/check" || status=$?
         if [[ $status != 2 ]] || ! grep -Fq "\"message\":\"$expected\"" "$d/check" ||
             ! grep -Fq 'bad.oil"' "$d/check"; then
             echo "Unexpected compiler response for $expression on $arch" >&2
@@ -97,6 +104,7 @@ reject_call stdout 'arena_new(0,100,1)' 'missing effect'
 reject_call stdout 'arena_padding(1,8)' 'missing effect'
 reject_call stdout 'arena_alloc_aligned(1,4,8)' 'missing effect'
 reject_call stdout 'buf_pad_to(1,2,4,0)' 'missing effect'
+reject_call stdout 'buf_snapshot(1,2,0,1,1)' 'missing effect'
 reject_call native 'buf_read(1,2,1)' 'missing effect'
 reject_call stdin 'buf_read(1,2,1)' 'missing effect'
 reject_call native 'buf_write(1,2,0,1)' 'missing effect'
@@ -106,4 +114,7 @@ reject_call native 'arena_alloc_aligned(1,4,false)' 'invalid arguments'
 reject_call native 'buf_pad_to(1,2,8)' 'invalid arguments'
 reject_call native 'buf_edit(1,2,0,0,1)' 'invalid arguments'
 reject_call native 'arena_free(1)' 'invalid arguments'
-echo "Verified public arena signatures, effects and argument checks"
+discarded='discarded result (use it on every path or bind with let _discard_REASON)'
+reject_call native 'buf_snapshot(1,2,0,1,1)' "$discarded"
+reject_call native,stdin 'buf_read(1,2,1)' "$discarded"
+echo "Verified public arena signatures, effects, arguments and result use"
