@@ -1,12 +1,13 @@
-"""Use the native i64 oracle without duplicating its arithmetic or test data."""
+"""Share the native signed arithmetic and width oracles with both Wasm modes."""
 import json
 from pathlib import Path
 import re
 import runpy
 import sys
 
-HERE = Path(__file__).resolve().parent
-native = runpy.run_path(str(HERE.parents[1] / "tests/signed-native/verify.py"))
+TESTS = Path(__file__).resolve().parents[2] / "tests"
+native = runpy.run_path(str(TESTS / "signed-native/verify.py"))
+narrow = runpy.run_path(str(TESTS / "signed-narrow/verify.py"))
 
 
 def batches(source):
@@ -28,14 +29,17 @@ def batches(source):
 
 
 def prepare(folder, seed, host):
-    source, output, rejected = native["arithmetic"]()
-    programs = []
-    for label, text, expected in [*native["programs"](), ("arithmetic", source, output)]:
+    def compare_native(label, text, expected):
         path = folder / f"signed-{label}.oil"
         path.write_text(text)
         exe = path.with_suffix("")
         native["build"]([seed], path, exe, host)
         assert native["run"]([exe]) == expected, label
+
+    source, output, rejected = native["arithmetic"]()
+    programs = []
+    for label, text, expected in [*native["programs"](), ("arithmetic", source, output)]:
+        compare_native(label, text, expected)
         if label == "flow":
             # Native capture immediately replays the exact bytes. Wasm
             # delivers them directly to the host's emit_byte import.
@@ -45,9 +49,15 @@ def prepare(folder, seed, host):
         parts = list(batches(text)) if label in ("arithmetic", "guards") else [text]
         programs.append(dict(label=label, parts=parts, expected=expected.decode()))
 
+    for label, text, values in narrow["programs"]():
+        expected = native["decimal_lines"](values)
+        compare_native("narrow-" + label, text, expected)
+        programs.append(dict(label="narrow-" + label, parts=[text], expected=expected.decode(),
+                             expanded=narrow["explicit"](text)))
+
     # Wasm has no indexed-parameter or range side tables. Its own signature
     # boundaries are exercised separately, including the last return pair.
-    for marked, message in native["failures"]():
+    for marked, message in (*native["failures"](), *narrow["failures"]()):
         if message not in ("too many indexed parameters (limit 8192)", "too many signature ranges"):
             rejected.append((marked, message))
     return dict(programs=programs, rejected=rejected)

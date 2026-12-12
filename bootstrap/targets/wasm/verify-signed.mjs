@@ -6,6 +6,17 @@ import { compile as rebuild } from "../../examples/wasm-compiler/host.mjs";
 const min = -(1n << 63n);
 const max = -min - 1n;
 
+function standaloneSource(label, source) {
+  // Only the last row is called. The complete native table exceeds
+  // standalone's 256 functions, even before expanding the widths.
+  if (label === "capacity" || label === "narrow-capacity")
+    return source.slice(source.lastIndexOf("fn row"));
+  // Both loops have an unconditional break on their first iteration.
+  if (label === "flow" || label === "narrow-proofs")
+    return source.replace("while ", "if ").replace("; break }", " }");
+  return source;
+}
+
 function oracle(compile, reject, tmp) {
   const { programs, rejected } = JSON.parse(readFileSync(join(tmp, "signed.json")));
   const runtime = ["--runtime"];
@@ -15,34 +26,36 @@ function oracle(compile, reject, tmp) {
   assert.deepEqual(Buffer.from(image), initial);
   const compiler = new WebAssembly.Module(image);
 
-  for (const { label, parts, expected } of programs) {
+  for (const { label, parts, expected, expanded } of programs) {
     const output = [], standaloneOutput = [];
     for (const source of parts) {
       const { api, bytes } = compile(source, b => output.push(b), runtime);
       assert.deepEqual(Buffer.from(rebuild(compiler, Buffer.from(source))), bytes, label);
       api.main();
-      // The native capacity test needs more than 256 functions. The
-      // one-trip while in flow is equivalent to an if in standalone mode.
-      if (label === "capacity") continue;
-      const plain = source.replace("while x < -1 { print(x+1); break }", "if x < -1 { print(x+1) }");
+      const plain = standaloneSource(label, source);
       const standalone = compile(plain, b => standaloneOutput.push(b));
       if (plain === source) assert.deepEqual(standalone.bytes, bytes, label);
+      if (expanded) {
+        assert.deepEqual(compile(expanded, () => {}, runtime).bytes, bytes, label);
+        assert.deepEqual(compile(standaloneSource(label, expanded), () => {}).bytes, standalone.bytes, label);
+      }
       standalone.api.main();
     }
     assert.equal(Buffer.from(output).toString(), expected, label);
-    if (label !== "capacity") assert.deepEqual(standaloneOutput, output, label);
+    assert.deepEqual(standaloneOutput, output, label);
   }
 
   for (const [marked, message] of rejected) {
     const source = marked.replace("@", "") + " fn main()->unit{}";
     // Generics and function-typed parameters fail at their syntax in Wasm.
-    const error = message === "invalid type argument" ? `( ${source.indexOf("<")}`
-      : message === "expected unrestricted callback scalar" ? `expected identifier ${source.indexOf("(i64")}`
-      : `${message} ${marked.indexOf("@")}`;
+    const [reason, offset] = message === "invalid type argument" ? ["(", source.indexOf("<")]
+      : message === "expected unrestricted callback scalar" ? ["expected identifier", source.indexOf("fn(") + 2]
+      : [message, marked.indexOf("@")];
+    const error = `${reason} ${offset}`;
     reject(source, error + "\n");
     reject(source, error + "\n", runtime);
     assert.throws(() => rebuild(compiler, Buffer.from(source)),
-      e => e instanceof SyntaxError && e.message === error);
+      e => e instanceof SyntaxError && e.message === error && e.offset === offset);
   }
 }
 
@@ -86,6 +99,47 @@ function intervals(compile, reject, args) {
     }
   }
   compile(valid.join("") + main, undefined, args);
+}
+
+function narrowGuards(compile, reject, args, tmp) {
+  const path = join(tmp, "narrow.oil");
+  const dest = join(tmp, "narrow.wasm");
+  for (const width of [8, 16, 32]) {
+    const t = `i${width}`;
+    const lo = -(2 ** (width - 1)), hi = -lo - 1;
+    const row = `record R(flag:option<bool>,x:${t});`;
+    // The false arm excludes the minimum. Negating the same value
+    // outside the guard still needs a wider destination.
+    const source = `${row}
+      fn flip(r:R)->${t}{if ${lo}==r.x {${hi}} else {-r.x}}
+      fn main()->unit needs{stdout}{
+        let r=R(none,${lo});
+        print(flip(r)); print(flip(R(x:${hi},..r))); print(-r.x)
+      }`;
+    const out = [];
+    compile(source, b => out.push(b), args).api.main();
+    assert.equal(Buffer.from(out).toString(), `${hi}\n${-hi}\n${-lo}\n`);
+
+    const prefix = `// ${t}\n`;
+    const call = `fn take(a:i8,b:u8,x:${t}[-1..=1])->unit{}`;
+    for (const [marked, reason] of [
+      [`fn @f(x:${t})->${t}{if x!=${lo}{let n:${t}=-x;};-x}`, "return outside declared range"],
+      [`fn @f(x:${t})->${t}{if x!=${lo} || true{-x}else{0}}`, "return outside declared range"],
+      [row + `fn f(a:R,b:R)->R{if a.x>${lo}{R(x:@-b.x,..b)}else{a}}`, "field outside declared range"],
+      [`fn f(x:${t})->unit{if x!=${lo}{@print(-x)}}`, "missing effect"],
+      [`fn f(x:${t})->unit{let n=some(@x);}`, "invalid option payload type"],
+      [`fn f(x:${t})->result{@ok(x)}`, "argument type mismatch: result requires a u64 payload"],
+      [`enum E{X(u64)}fn f(x:${t})->E{E.X(@x)}`, "variant payload type mismatch"],
+      [`fn f()->unit{take(-1,0,@true)}` + call, "expected i64 argument"],
+      [`fn f()->unit{take(-1,0,)@}` + call, "wrong argument count"],
+    ]) {
+      const at = marked.indexOf("@");
+      writeFileSync(path, prefix + marked.replace("@", "") + " fn main()->unit{}");
+      const error = `input 1:2:${at + 1}: ${reason} ${prefix.length + at}\n`;
+      reject("", error, [...args, "--locations", path, "-o", dest]);
+      assert(!existsSync(dest));
+    }
+  }
 }
 
 function interactions(compile, reject, args, tmp) {
@@ -140,6 +194,7 @@ export function signedTests(compile, reject, tmp) {
   for (const [args, count] of [[[], 256], [["--runtime"], 1024]]) {
     capacity(compile, reject, args, count);
     intervals(compile, reject, args);
+    narrowGuards(compile, reject, args, tmp);
     interactions(compile, reject, args, tmp);
   }
 }

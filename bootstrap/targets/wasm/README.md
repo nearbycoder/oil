@@ -452,14 +452,28 @@ is wider. Constants use no Wasm functions, locals or runtime storage.
 
 ### Signed integers
 
-Both modes accept `i64` from `-9223372036854775808` through
-`9223372036854775807`. Use it on private parameters and returns, local
-bindings, fold accumulators and record fields. Each value occupies one
-Wasm i64 slot. Inclusive bounds take decimal literals with an optional
-minus sign. A call uses the declared return interval, including the full
-signed range for a plain `i64`.
+Both modes accept `i8`, `i16`, `i32` and `i64` on private parameters and
+returns, local bindings and record fields. Each value occupies one Wasm
+i64 slot. The narrower annotations generate the same module as their
+explicit inclusive intervals.
+
+| Annotation | Equivalent interval |
+| --- | --- |
+| `i8` | `i64[-128..=127]` |
+| `i16` | `i64[-32768..=32767]` |
+| `i32` | `i64[-2147483648..=2147483647]` |
+
+An explicit interval can further restrict any width. Each endpoint must
+be a decimal literal with an optional minus sign. A call uses the declared
+return interval, including the full range from `-9223372036854775808` to
+`9223372036854775807` for plain `i64`. A local retains tighter bounds from
+its initializer. A changing fold accumulator starts with the full range.
 
 ```oil
+fn difference(a: i8, b: i8) -> i16 { a - b }
+
+fn negate(x: i8[-127..=127]) -> i8 { -x }
+
 fn adjust(x: i64[-500..=500], delta: i64[-20..=20]) -> i64[-520..=520] {
     x + delta
 }
@@ -478,8 +492,11 @@ the sign of a bare decimal in either arm from the other arm. Give compound
 expressions context before the first operation, as in `let n:i64 = 1 - 2;`.
 Unsigned bindings, constants and computed values never convert implicitly.
 
-The checker proves every intermediate fits, even with `--runtime`.
-Negation must exclude the minimum. Division truncates toward zero and a
+The checker proves every intermediate fits `i64`, even with `--runtime`.
+For example, negating `-128` produces `128`, so `negate` excludes that input
+to keep its return value within `i8`. The [sample program](../../tests/signed-narrow/samples.oil)
+uses guards to fit a sum into `i16` and update an `i32` field safely.
+Negation must exclude the `i64` minimum. Division truncates toward zero and a
 nonzero remainder has the dividend's sign. Both `/` and `%` must exclude
 zero divisors and the minimum divided by `-1`. All six comparisons support
 the [direct guard proofs](#checked-ranges-and-fallible-bindings) below.
@@ -896,14 +913,16 @@ It also covers [both result ABIs](verify-wide.mjs),
 long names and sections, scope, type and arithmetic errors, resource limits
 and file creation.
 
-The [signed checks](verify-signed.mjs) run the [native oracle](../../tests/signed-native/verify.py)
-in batches that fit the source limits. They compare decimal output with
-Python and native Oil, check rejection messages and offsets, and rebuild
-the [Wasm compiler](../../examples/wasm-compiler/) to compare its output
-with the Linux generators. Wasm sends output directly to the host in
-the native capture example. Only runtime mode runs its one-trip `while`
-and the 513-function native capacity case. Both modes test their own last
-parameter and return bounds.
+The [signed checks](verify-signed.mjs) share the native
+[arithmetic](../../tests/signed-native/verify.py) and
+[width](../../tests/signed-narrow/verify.py) cases. They compare decimal
+output with Python and native Oil, check diagnostic messages and locations,
+and compare module bytes with explicit `i64` intervals and with the
+[rebuilt Wasm compiler](../../examples/wasm-compiler/). Wasm sends output
+directly to the host in the native capture example. Standalone mode uses
+`if` for single-iteration `while` loops and keeps only the called row from
+each 513-function fixture. Runtime mode runs those fixtures in full.
+Both modes test their own last parameter and return bounds.
 
 The [WebAssembly binary format](https://www.w3.org/TR/wasm-core/#binary-format)
 defines the sections and integer encodings used by this generator.

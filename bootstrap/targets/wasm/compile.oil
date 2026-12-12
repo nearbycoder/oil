@@ -104,20 +104,22 @@ fn constant_expression(bound: bool) -> u64 needs { native } {
     cell(46)
 }
 
-// Narrow unsigned types use the same i64 as u64. Only type_name has a
-// bounds pair, so keep their spellings out of scalar_type (payloads).
-fn narrow_limit() -> u64 needs { native } {
-    if at_word("u8") { 255 } else {
-        if at_word("u16") { 65535 } else {
-            if at_word("u32") { 4294967295 } else { max_u64() }
+// Maximum minus minimum is the same for both signs of a given width.
+// Zero means the token is not an integer type.
+fn integer_span() -> u64 needs { native } {
+    if at_word("u64") || at_word("i64") { max_u64() } else {
+        if at_word("u8") || at_word("i8") { 255 } else {
+            if at_word("u16") || at_word("i16") { 65535 } else {
+                if at_word("u32") || at_word("i32") { 4294967295 } else { 0 }
+            }
         }
     }
 }
 
-fn endpoint(limit: u64) -> u64 needs { native } {
+fn endpoint(signed: bool, lo: u64, hi: u64) -> u64 needs { native } {
     let start = pos(cursor());
-    let n = constant_expression(true);
-    require(n <= limit, "integer bound exceeds type", start);
+    let n = if signed { signed_decimal(eat("-")) } else { constant_expression(true) };
+    require(n >= lo && n <= hi, "integer bound exceeds type", start);
     n
 }
 
@@ -190,20 +192,25 @@ fn option_annotation() -> u64 needs { native } {
 // Store bounds in the owning signature or block frame so a nested
 // declaration cannot overwrite an outer binding's annotation.
 fn type_name(bounds: u64) -> u64 needs { native } {
-    let limit = narrow_limit();
-    set(bounds, 0);
-    put(bounds, 1, limit);
-    let scalar = if eat("i64") { SIGNED } else {
-        if limit != max_u64() { inc(2); 126 } else { scalar_type() }
-    };
+    let span = integer_span();
+    let signed = span != 0 && source(pos(cursor())) == 105;
+    // A narrower signed interval removes equally many keys at each end.
+    let lower = if signed { sub(max_u64(), span) / 2 } else { 0 };
+    let upper = if span == 0 { max_u64() } else { add(lower, span) };
+    set(bounds, lower);
+    put(bounds, 1, upper);
+    let scalar = if span != 0 {
+        inc(2);
+        if signed { SIGNED } else { 126 }
+    } else { scalar_type() };
     if scalar != 0 {
-        if integer_type(scalar) && eat("[") {
-            let lo = if scalar == SIGNED { signed_decimal(eat("-")) } else { endpoint(limit) };
+        if span != 0 && eat("[") {
+            let lo = endpoint(signed, lower, upper);
             let dots = pos(cursor());
             must(eat(".") && eat(".") && eat("=") &&
                 pos(sub(cursor(), 1)) == add(dots, 2), "expected ..=");
             let high = pos(cursor());
-            let hi = if scalar == SIGNED { signed_decimal(eat("-")) } else { endpoint(limit) };
+            let hi = endpoint(signed, lower, upper);
             require(lo <= hi, "empty integer range", high);
             need("]");
             set(bounds, lo);
@@ -311,8 +318,7 @@ fn nominal_declaration() -> unit needs { native } {
             if words > get(t, 2) { put(t, 2, words) }
         } else {
             need(":");
-            must(at_word("u64") || at_word("i64") || at_word("bool") || at_word("option") ||
-                 narrow_limit() != max_u64(), "expected scalar field");
+            must(integer_span() != 0 || at_word("bool") || at_word("option"), "expected scalar field");
             let field_type = type_name(add(f, 2));
             let start = get(t, 4);
             let words = add(start, width(field_type));
