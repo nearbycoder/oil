@@ -244,6 +244,18 @@ def verify(executable, runner):
         compare(["-ncLprimary", '"missing" | modulemeta'])
         compare(["-ncL.", '"empty" | modulemeta'])
         compare(["-ncLprimary", 'null | modulemeta'])
+        (folder / "scripts/lib").mkdir(parents=True)
+        (folder / "local.jq").write_text("def converted: . + 10;")
+        (folder / "scripts/local.jq").write_text("def converted: . + 5;")
+        (folder / "scripts/lib/local.jq").write_text("def converted: . + 6;")
+        (folder / "scripts/lib/items.json").write_text("41\n42\n")
+        script = folder / "scripts/filter.jq"
+        for search in ('"./"', '"lib"', '"."', '["absent","lib"]', '"absent"', '[]'):
+            script.write_text('include "local" {search:' + search + '}; .v | converted')
+            compare(["-cf", "scripts/filter.jq"], b'{"v":3}\n{"v":5}')
+        script.write_text('import "items" as $items {search:"lib"}; $items[1]')
+        compare(["-ncf", "scripts/filter.jq"])
+        compare(["-nc", 'import "local" as calc {search:"scripts"}; 3 | calc::converted'])
         compare(["--bad-option", "."], b"0")
         compare(["-rsz", "."], b"true")
 

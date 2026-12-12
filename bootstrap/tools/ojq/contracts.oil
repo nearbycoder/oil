@@ -397,15 +397,15 @@ fn j_mod_source() -> u64 needs { native, stdin } {
     j_end_text(text)
 }
 
-fn j_mod_load(path: u64, data: bool) -> u64 needs { native, fs, stdin } {
+fn j_mod_load(path: u64, data: bool, search: u64) -> u64 needs { native, fs, stdin } {
     let tail = j_mod_tail(path);
     match stdin_save() {
         ok(unused) {}
         err(code) { let failed = fault("J603 save stdin failed, errno", code); }
     };
-    let roots = cell(12088);
+    let roots = if search == 0 { cell(12088) } else { search };
     j_set(12091, if roots == 0 { 0 } else { j_get(roots, 1) });
-    j_set(12092, if j_mod_find(0, path, tail, data) { 1 } else { 0 });
+    j_set(12092, if search == 0 && j_mod_find(0, path, tail, data) { 1 } else { 0 });
     while cell(12092) == 0 && cell(12091) != 0 {
         let entry = cell(12091);
         if j_mod_find(j_get(entry, 1), path, tail, data) { j_set(12092, 1) };
@@ -716,6 +716,50 @@ fn j_mod_qualify(source: u64, name: u64) -> u64 needs { native, stdin } {
     }
 }
 
+// An explicit search list replaces the default roots for this declaration.
+// jq resolves "./" against the filter's directory and "." against cwd.
+fn j_mod_root(roots: u64, directory: u64) -> unit needs { native, args } {
+    j_mod_check(cell(directory) == 4);
+    let path = j_get(directory, 1);
+    let root = j_alloc(1);
+    if cell(12070) != 0 && !j_is(path, ".") && (cell(path) == 0 || j_get(path, 1) != 47) {
+        let script = arg(cell(12068));
+        let prefix = fold i in range(len(script)) with pos = 0 {
+            if byte_or(script, i, 0) == 47 { wrap_add(i, 1) } else { pos }
+        };
+        for i in range(prefix) { j_append(byte_or(script, i, 0)) }
+    };
+    for i in range(cell(path)) {
+        let c = j_get(path, wrap_add(i, 1));
+        j_mod_check(c != 0);
+        j_append(c)
+    };
+    j_attach(roots, 0, j_end_text(root))
+}
+
+fn j_mod_search() -> u64 needs { native, args, stdin } {
+    if j_mod_space() != 123 {
+        0
+    } else {
+        let search = j_lookup(j_mod_object(), j_text("search"));
+        if search == 0 {
+            0
+        } else {
+            let roots = j_empty(5);
+            if cell(search) == 5 {
+                j_set(12110, j_get(search, 1));
+                while cell(12110) != 0 {
+                    j_mod_root(roots, j_get(cell(12110), 1));
+                    j_set(12110, cell(cell(12110)))
+                }
+            } else {
+                j_mod_root(roots, search)
+            };
+            roots
+        }
+    }
+}
+
 // Load each declaration with the regular JSON decoder. It borrows the
 // scanner page, so restore the immutable filter suffix before continuing.
 fn j_mod_scan(filter: bytes, start: u64) -> unit needs { native } {
@@ -727,7 +771,7 @@ fn j_mod_scan(filter: bytes, start: u64) -> unit needs { native } {
     j_set(0, start)
 }
 
-fn j_mod_imports(filter: bytes) -> bytes needs { native, stdin, fs } {
+fn j_mod_imports(filter: bytes) -> bytes needs { native, stdin, fs, args } {
     let first = byte_or(filter, 0, 0);
     if len(filter) <= 4096 && (first == 105 || first == 35 || j_space(first)) {
         let status = cell(12222);
@@ -742,9 +786,10 @@ fn j_mod_imports(filter: bytes) -> bytes needs { native, stdin, fs } {
             };
             let data = !include && j_eat(36);
             let name = if include { 0 } else { j_bare() };
+            let search = j_mod_search();
             j_mod_check(j_mod_space() == 59 && j_eat(59));
             let start = cell(0);
-            let value = j_mod_load(path, data);
+            let value = j_mod_load(path, data, search);
             if !data {
                 if cell(12095) == 0 { j_set(12095, j_empty(5)) };
                 j_attach(cell(12095), 0, j_mod_qualify(value, name))
