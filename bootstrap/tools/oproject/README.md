@@ -161,14 +161,20 @@ keys distinguish all four combinations of compiler checks. Reordering
 the two flags preserves both keys. A snapshot hit reuses the successful
 check and its compiler probes for that mode and compiler.
 
-Cached tests also keep one pair of helper executables, `opack` and
-`suite`. Before packing a project, the driver hashes private copies and
-compares them with the `helpers` file alongside them. The comparison
-covers the host, seed, driver scripts and Oil inputs to both helper builds.
-Missing or mismatched files trigger a fresh build. Helpers use the same
-options for every project and policy. Only self-contained helpers can be
-reused. Check, build, lock and uncached test commands build their helpers
-as usual.
+Cached builds reuse the compiled `opack` helper across projects and edits.
+Before packing, the driver checks a private executable copy against
+`pack-hashes`. This covers the host, seed, driver scripts, packager build
+script and all of its Oil inputs. The build key also includes these hashes.
+The first successful compilation can populate the helper cache. A helper
+hit still requires a fresh snapshot, lock verification in locked mode and
+a full compiler check on every changed snapshot. A failed check saves
+neither a project entry nor a newly compiled build helper.
+
+Cached tests verify `opack` and `suite` together against their own
+`helpers` file, which also covers the suite sources. A build needs no
+suite files. Missing or mismatched helpers trigger a fresh build. Only
+self-contained helpers can be reused. Check, lock and uncached commands
+build their helpers as usual.
 
 Use a **trusted local directory** outside the project and keep the
 toolchain and cache path stable. The driver creates `DIR/oproject-v1`
@@ -261,6 +267,16 @@ back above 10,000 token slots to leave space for string relocations.
 Libraries already include the generated driver in their check.
 
 ### Local timings
+
+The [locked build comparison](../../../bench/agent/project-edits/) pairs
+clean, empty-cache, first-after-edit and repeated builds with the parent
+driver. After an imported constant changed in Protocol, the first cached
+build took 28.26 ms versus 30.58 ms on the parent. A clean build took
+23.79 ms and a warm hit took 15.61 ms with the updated driver. These
+are medians of 24 Linux x64 rounds with the same seed. Every accepted
+image matched a direct build and ran with the expected output.
+
+#### Test timings
 
 Run `python3 -B bootstrap/tools/oproject/benchmark.py --edits --rounds 15`
 to pair a clean command with the first cached request after each edit.
@@ -525,6 +541,9 @@ seed wrapper records checks, helper builds, runner builds and executions across 
 Full-suite cases compare cached and clean reports and application bytes
 after body, signature, imported constant, test membership and policy
 changes. They also exercise damaged helpers and helper source changes.
+Build cases trace packager reuse, check emitted bytes and stdout across
+a transitive constant change and a test rename, and verify repeated
+compiler rejection with empty and populated caches.
 A three-package project compares clean, newly checked and warm runs
 after swapping a helper's parameters, redirecting a transitive call,
 reordering or repeating imports and adding a shared dependency. It checks

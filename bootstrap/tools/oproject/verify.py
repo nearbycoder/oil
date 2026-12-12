@@ -770,7 +770,7 @@ def concurrent(folder):
         assert (folder / name).read_bytes() == (TMP / f"direct-{HOST}").read_bytes()
     key, = keys
     assert project(folder, "build", *args[2:], "-o", "warm")["cache"] == {"key": key, "hit": True}
-    assert [p.name for p in (folder / "concurrent/oproject-v1").iterdir()] == [key]
+    assert {p.name for p in (folder / "concurrent/oproject-v1").iterdir()} == {key, "opack", "pack-hashes"}
 
     # Concurrent checks of different snapshots can publish the same
     # focused runner. Every reader must receive a complete, runnable copy.
@@ -1144,6 +1144,98 @@ def graph_edits(host, runner):
     (entries / "opack").symlink_to(entries / "suite")
     project(folder, "test", *options, driver=driver, host=host, stage="cache", status=2)
     print(f"Verified clean and cached checks, images and full test runner reuse across edits on {host}")
+
+
+def build_edits(host, runner):
+    root = TMP / f"build edits {host}"
+    driver, compiler, wrapper, trace = mode_driver(root, host, runner)
+    helpers = root / "helper-builds"
+    folder = root / "project"
+    folder.mkdir()
+    (folder / "Oil.pack").write_text("root app\npackage app\ndep middle\nsource main.oil\n"
+                                     "package middle\ndep base\nsource mid.oil\npackage base\nsource leaf.oil\n")
+    leaf = folder / "leaf.oil"
+    leaf.write_text("const VALUE:u64=2;\n")
+    (folder / "mid.oil").write_text("use leaf;\nfn read_value()->u64{VALUE}\n")
+    main = folder / "main.oil"
+    main.write_text("use mid;\nfn main()->unit needs{stdout}{print(read_value())}\nfn test_value()->bool{true}\n")
+    image = folder / "output"
+    lock = folder / "Oil.lock"
+    cache = root / "cache & \\ \n"
+    entries = cache / "oproject-v1"
+    paths = ["leaf.oil", "mid.oil", "main.oil"]
+    options = ("--cache-dir", cache)
+    calls = ["check --json " + " ".join(paths), "build " + " ".join(paths)]
+
+    def build(*args, **kwargs):
+        trace.write_text("")
+        helpers.write_text("")
+        return project(folder, "build", "-o", image, *args, driver=driver, host=host, **kwargs)
+
+    def pair(expected, cold=False):
+        lock.write_bytes(run(folder, driver, "lock"))
+        clean = build()
+        reference = image.read_bytes()
+        image.unlink()
+        run(folder, *compiler, "build", *paths, "-o", image)
+        assert image.read_bytes() == reference
+        image.unlink()
+        for warm in (False, True):
+            actual = build(*options)
+            info = actual.pop("cache")
+            assert info["hit"] is warm and actual == clean
+            assert helpers.read_text().splitlines() == (["opack"] if cold and not warm else [])
+            assert trace.read_text().splitlines() == ([] if warm else calls)
+            assert image.read_bytes() == reference and run(folder, *runner, image) == expected
+            image.unlink()
+        return clean
+
+    first = pair(b"2\n", cold=True)
+    leaf.write_text("const VALUE:u64=3;\n")
+    stale = build(*options, status=2, stage="pack")
+    assert "Oil.lock mismatch: leaf.oil" in stale["message"] and "cache" not in stale
+    assert not helpers.read_text() and not trace.read_text() and not image.exists()
+    changed = pair(b"3\n")
+    assert first["check"] == changed["check"] and first["artifact"] != changed["artifact"]
+    main.write_text(main.read_text().replace("test_value", "test_renamed"))
+    pair(b"3\n")
+
+    # Damage must trigger a rebuild before executing the private opack.
+    # Rebuilding identical bytes still permits the same project hit.
+    for part in (entries / "opack", entries / "pack-hashes"):
+        good = part.read_bytes()
+        part.write_bytes(b"#!/bin/sh\nexit 32\n")
+        assert build(*options)["cache"]["hit"] and not trace.read_text()
+        assert helpers.read_text() == "opack\n" and part.read_bytes() == good
+        image.unlink()
+    # The suite is not an input to a build. Even a missing suite source
+    # must leave build reuse intact.
+    (root / "tools/oproject/suite.oil").unlink()
+    assert build(*options)["cache"]["hit"] and not helpers.read_text()
+    image.unlink()
+    for source in (root / "tools/opack/imports.oil", root / "tools/opack/build.sh", wrapper):
+        comment = "//" if source.suffix == ".oil" else "#"
+        source.write_text(source.read_text() + f"\n{comment} edited\n")
+        pair(b"3\n", cold=True)
+
+    leaf.write_text("const VALUE:u64=missing;\n")
+    lock.write_bytes(run(folder, driver, "lock"))
+    clean = build(status=2, stage="check")
+    cold = root / "rejected"
+    bad = build("--cache-dir", cold, status=2, stage="check")
+    assert not bad.pop("cache")["hit"] and bad == clean
+    assert not list((cold / "oproject-v1").iterdir()) and not image.exists()
+    for _ in range(2):
+        bad = build(*options, status=2, stage="check")
+        info = bad.pop("cache")
+        assert bad == clean and not info["hit"] and not image.exists()
+        assert not (entries / info["key"]).exists() and not helpers.read_text()
+        assert trace.read_text().splitlines() == calls[:1]
+    (entries / "opack").unlink()
+    (entries / "opack").symlink_to(entries / "pack-hashes")
+    build(*options, status=2, stage="cache")
+    assert not image.exists() and not trace.read_text()
+    print(f"Verified build helper integrity, transitive invalidation and rejected edits on {host}")
 
 
 def transitive_edits(host, runner):
@@ -1525,11 +1617,13 @@ private_projects(HOST, [])
 modes(HOST, [])
 graph_edits(HOST, [])
 transitive_edits(HOST, [])
+build_edits(HOST, [])
 if EMULATOR:
     private_projects(OTHER, [EMULATOR])
     modes(OTHER, [EMULATOR])
     graph_edits(OTHER, [EMULATOR])
     transitive_edits(OTHER, [EMULATOR])
+    build_edits(OTHER, [EMULATOR])
 rename(app)
 errors(shutil.copytree(EXAMPLE, TMP / "errors"))
 cases(TMP / "cases")

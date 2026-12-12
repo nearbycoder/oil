@@ -1,8 +1,18 @@
 # Private local cache. Checksums only protect against accidental damage.
 cache_dir=$cache_dir/oproject-v1
 cache_ready=false
+cache_private() {
+    local permissions
+    if [[ $host == macos-arm64 ]]; then
+        permissions=$(stat -f %Lp "$cache_dir")
+    else
+        permissions=$(stat -c %a "$cache_dir")
+    fi
+    [[ ! -L $cache_dir && -O $cache_dir && $permissions == 700 ]]
+}
+
 cache_setup() {
-    local parent permissions
+    local parent
     stage=cache
     if [[ $cmd == build ]]; then
         if [[ ! -d ${output%/*}/ || -d $output ]]; then
@@ -21,22 +31,24 @@ cache_setup() {
     if [[ ! -d $cache_dir ]]; then
         (umask 077 && mkdir -p -- "$cache_dir") || finish 2 'cannot create cache directory'
     fi
-    if [[ $host == macos-arm64 ]]; then
-        permissions=$(stat -f %Lp "$cache_dir")
-    else
-        permissions=$(stat -c %a "$cache_dir")
-    fi
-    [[ ! -L $cache_dir && -O $cache_dir && $permissions == 700 ]] || finish 2 'expected a private cache directory'
+    cache_private || finish 2 'expected a private cache directory'
     if [[ $cmd == build && ${output%/*}/ -ef $cache_dir ]]; then
         finish 2 'cannot build into cache storage'
     fi
     cache_ready=true
 }
 
-# A test always needs both helpers. Keep one replaceable pair, independent
-# of project and check flags. Bind their private copies to the host, pinned
-# seed, drivers and every input to opack/build.sh and the suite compiler.
-# The project and runner keys use this same list of hashes.
+# Builds need only opack. Tests verify the pair together, using their own
+# stamp. A build does not depend on the suite tool or its sources.
+helper_names=(opack)
+helper_stamp=pack-hashes
+if [[ $cmd == test ]]; then
+    helper_names+=(suite)
+    helper_stamp=helpers
+fi
+
+# Bind the private copies to the host, pinned seed, drivers and every
+# input to the helper builds. Reuse these hashes in the project key.
 cache_helper_hashes() {
     local hashes pack=$tools/opack
     local -a sources
@@ -47,30 +59,50 @@ cache_helper_hashes() {
     if [[ ! $pack/../../seeds/oil-$host -ef $tools/../seeds/oil-$host ]]; then
         sources+=("$pack/../../seeds/oil-$host")
     fi
-    hashes=$(cd -- "$tmp" && "${sha[@]}" seed opack suite "$tools/oproject"/{oproject,cache.sh} \
-        "${sources[@]}" "${suite_sources[@]}") || finish 2 'cannot hash test helpers'
+    if [[ $cmd == test ]]; then sources+=("${suite_sources[@]}"); fi
+    hashes=$(cd -- "$tmp" && "${sha[@]}" "$@" seed "${helper_names[@]}" "$tools/oproject"/{oproject,cache.sh} \
+        "${sources[@]}") || finish 2 'cannot hash project helpers'
+    # On a cold build we already have the snapshot. Hash it in the
+    # same invocation, keeping it outside the reusable helper stamp.
+    if [[ ${1:-} == snapshot ]]; then
+        snapshot_hash=${hashes%%$'\n'*}
+        hashes=${hashes#*$'\n'}
+    fi
     helper_hashes=$host$'\n'$hashes
 }
 
 cache_load_helpers() {
     local part
-    for part in opack suite helpers; do
+    local -a copies
+    stage=cache
+    for part in "${helper_names[@]}" "$helper_stamp"; do
         [[ ! -L $cache_dir/$part && ( ! -e $cache_dir/$part || -f $cache_dir/$part ) ]] ||
             finish 2 'expected a regular helper entry'
     done
-    [[ -f $cache_dir/helpers && -f $cache_dir/opack && -f $cache_dir/suite ]] || return 0
-    cp "$cache_dir"/{opack,suite} "$tmp/" || finish 2 'cannot copy test helpers'
+    [[ -f $cache_dir/$helper_stamp ]] || return 0
+    for part in "${helper_names[@]}"; do
+        [[ -f $cache_dir/$part ]] || return 0
+        copies+=("$cache_dir/$part")
+    done
+    cp "${copies[@]}" "$tmp/" || finish 2 'cannot copy project helpers'
     cache_helper_hashes
-    if [[ -x $tmp/opack && -x $tmp/suite && $helper_hashes == "$(<"$cache_dir/helpers")" ]]; then
+    if [[ -x $tmp/opack && ( $cmd != test || -x $tmp/suite ) && $helper_hashes == "$(<"$cache_dir/$helper_stamp")" ]]; then
         helpers_hit=true
     else
-        rm -f -- "$tmp"/{opack,suite} || finish 2 'cannot discard damaged test helpers'
+        rm -f -- "$tmp"/{opack,suite} || finish 2 'cannot discard damaged project helpers'
+    fi
+}
+
+# One private staging directory for all atomic renames in this invocation.
+cache_stage() {
+    if [[ -z $staging ]]; then
+        staging=$(mktemp -d "$cache_dir/.pending.XXXXXXXX") || finish 2 'cannot stage cache entry'
     fi
 }
 
 cache_store_helpers() {
-    local companion
-    cache_helper_hashes
+    local companion part previous=$stage
+    local -a files staged
     # An emulator launcher may need a sibling image. Only persist builds
     # that produced standalone helpers.
     for companion in "$tmp"/{opack,suite}.*; do
@@ -78,14 +110,16 @@ cache_store_helpers() {
     done
     stage=cache
     # Publish each complete file by rename. A reader that saw files from
-    # two different builds will get a mismatch and build a fresh pair.
-    staging=$(mktemp -d "$cache_dir/.helpers.XXXXXXXX") || finish 2 'cannot stage test helpers'
-    cp "$tmp"/{opack,suite} "$staging/" || finish 2 'cannot stage test helpers'
-    printf '%s\n' "$helper_hashes" > "$staging/helpers" || finish 2 'cannot write test helper hashes'
-    mv -f -- "$staging"/{opack,suite,helpers} "$cache_dir/" || finish 2 'cannot publish test helpers'
-    rmdir "$staging"
-    staging=
-    stage=discover
+    # two different builds will get a mismatch and build fresh helpers.
+    cache_stage
+    for part in "${helper_names[@]}"; do
+        files+=("$tmp/$part")
+        staged+=("$staging/$part")
+    done
+    cp "${files[@]}" "$staging/" || finish 2 'cannot stage project helpers'
+    printf '%s\n' "$helper_hashes" > "$staging/$helper_stamp" || finish 2 'cannot write project helper hashes'
+    mv -f -- "${staged[@]}" "$staging/$helper_stamp" "$cache_dir/" || finish 2 'cannot publish project helpers'
+    stage=$previous
 }
 
 # The same compiler options must partition both checks and standalone
@@ -119,27 +153,37 @@ cache_read() {
 }
 
 cache_publish() {
-    local previous=$stage key=$1 digest report=
+    local previous=$stage key=$1 digest
     shift
     stage=cache
-    # The common edit path stores just one validated line. Keep that
-    # small record in Bash and reserve binary copies for actual images.
-    if [[ $# == 1 && $1 == "$tmp/check" ]]; then
-        report=$(<"$tmp/check")
-        digest=$("${sha[@]}" <<< "$key"$'\n'"$report") || finish 2 'cannot hash compilation'
-    else
-        digest=$(cache_digest "$key" "$@") || finish 2 'cannot hash compilation'
-    fi
-    pending=$(mktemp "$cache_dir/.pending.XXXXXXXX") || finish 2 'cannot stage cache entry'
-    {
-        if [[ -n $report ]]; then
-            printf '%s\n' "${digest%% *}" "$report"
+    cache_stage
+    local pending=$staging/$key
+    # Stage exactly the bytes covered by the digest. Both the key and its
+    # replacement are 64 hex digits. Overwrite just that field, without
+    # truncating the file or copying the binary image a second time.
+    (
+        umask 077
+        if [[ $# == 1 && $1 == "$tmp/check" ]]; then
+            printf '%s\n' "$key" "$(<"$tmp/check")" > "$pending"
         else
-            printf '%s\n' "${digest%% *}" && cat "$@"
+            { printf '%s\n' "$key" && exec cat "$@"; } > "$pending"
         fi
-    } > "$pending" || finish 2 'cannot write cache entry'
+    ) || finish 2 'cannot write cache entry'
+    if [[ $cmd == build ]]; then
+        # Hash the exact output inode too. Only fixed-format names appear
+        # in the result, even if a caller path contains newlines.
+        digest=$(cd -P -- "$staging" && "${sha[@]}" - "$key" < "$publish/image") ||
+            finish 2 'cannot hash compilation'
+        artifact_sha=${digest%% *}
+        [[ $artifact_sha =~ ^[0-9a-f]{64}$ && $digest == *$'\n'* ]] || finish 2 'cannot hash build output'
+        digest=${digest#*$'\n'}
+    else
+        digest=$("${sha[@]}" < "$pending") || finish 2 'cannot hash compilation'
+    fi
+    digest=${digest%% *}
+    [[ $digest =~ ^[0-9a-f]{64}$ ]] && printf '%s' "$digest" 1<> "$pending" ||
+        finish 2 'cannot seal cache entry'
     mv -f -- "$pending" "$cache_dir/$key" || finish 2 'cannot publish cache entry'
-    pending=
     stage=$previous
 }
 
@@ -159,17 +203,26 @@ cache_lookup() {
         elif [[ -f .focused.oil ]]; then focused=.focused.oil
         fi
         if [[ -n $focused ]]; then inputs+=("project/$focused"); fi
+    elif [[ $cmd == build ]]; then
+        inputs=(snapshot)
     else
         inputs=("$tools/oproject"/{oproject,cache.sh} seed opack snapshot)
     fi
-    hashes=$(cd -- "$tmp" && "${sha[@]}" "${inputs[@]}") ||
-        finish 2 'cannot hash compiler inputs'
-    if [[ $cmd == test ]]; then hashes=$hashes$'\n'$helper_hashes; fi
+    if [[ $cmd == build && $helpers_hit == false ]]; then
+        cache_helper_hashes snapshot
+        hashes=$snapshot_hash
+    else
+        hashes=$(cd -- "$tmp" && "${sha[@]}" "${inputs[@]}") ||
+            finish 2 'cannot hash compiler inputs'
+    fi
+    if [[ $cmd != check ]]; then hashes=$hashes$'\n'$helper_hashes; fi
     if [[ -n $focused ]]; then
         runner_hashes=${hashes#*$'\n'}
         runner_hashes=${runner_hashes#*$'\n'}
     fi
-    cache_key=$(printf '%s\n' oproject-v1 "${cache_context[@]}" "$cmd" "$hashes" | "${sha[@]}") ||
+    local context
+    printf -v context '%s\n' oproject-v1 "${cache_context[@]}" "$cmd"
+    cache_key=$("${sha[@]}" <<< "$context$hashes") ||
         finish 2 'cannot compute cache key'
     cache_key=${cache_key%% *}
     cache_hit=false

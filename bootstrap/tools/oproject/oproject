@@ -54,7 +54,6 @@ cache_dir=
 cache_hit=
 runner_hashes=
 runner_hit=
-pending=
 staging=
 helpers_hit=false
 timeout=
@@ -65,7 +64,8 @@ timed_out=false
 runner=
 timer=
 cleanup() {
-    local child
+    local child dir
+    local -a workdirs
     trap '' HUP INT TERM
     for child in "$timer" "$runner"; do
         if [[ -n $child ]]; then
@@ -73,10 +73,11 @@ cleanup() {
             wait "$child" 2>/dev/null || :
         fi
     done
-    if [[ -n $pending ]]; then rm -f -- "$pending"; fi
-    if [[ -n $staging ]]; then rm -rf -- "$staging"; fi
-    if [[ -n $tmp ]]; then rm -rf -- "$tmp"; fi
-    if [[ -n $publish ]]; then rm -rf -- "$publish"; fi
+    workdirs=()
+    for dir in "$staging" "$tmp" "$publish"; do
+        if [[ -n $dir ]]; then workdirs+=("$dir"); fi
+    done
+    if (( ${#workdirs[@]} )); then rm -rf -- "${workdirs[@]}"; fi
 }
 trap cleanup EXIT
 
@@ -186,7 +187,9 @@ if [[ $cmd == build ]]; then
 fi
 
 stage=bootstrap
-tools=$(cd -- "$(dirname "$0")/.." && pwd -P)
+driver_dir=${0%/*}
+if [[ $0 != */* ]]; then driver_dir=.; fi
+tools=$(cd -- "$driver_dir/.." && pwd -P)
 seed=$tools/../seeds/oil-$host
 # With no template, some versions of mktemp choose a system directory
 # instead of TMPDIR. Use the caller's requested workspace on both hosts.
@@ -214,6 +217,10 @@ if [[ -n $cache_dir ]]; then
     source "$tools/oproject/cache.sh"
     if [[ $cmd == test && -d $cache_dir ]]; then
         cache_setup
+        cache_load_helpers
+    elif [[ $cmd == build && -d $cache_dir ]] && cache_private; then
+        # Reuse only a verified packager here. Defer all output checks,
+        # cache creation and project lookup until packaging has succeeded.
         cache_load_helpers
     fi
 fi
@@ -262,7 +269,10 @@ if [[ $cmd == test ]]; then
     stage=discover
     if [[ $helpers_hit == false ]]; then
         "$seed" build "${suite_sources[@]}" -o "$tmp/suite"
-        if [[ -n $cache_dir ]]; then cache_store_helpers; fi
+        if [[ -n $cache_dir ]]; then
+            cache_helper_hashes
+            cache_store_helpers
+        fi
     fi
     if [[ -n $cache_dir ]]; then suite_args[0]=graph; fi
     status=0
@@ -387,11 +397,15 @@ if [[ $cmd == build ]]; then
         "$seed" "${build[@]}" || finish 2 'compiler build failed'
     fi
     require_image "$publish/image"
-    if [[ $cache_hit == false ]]; then cache_store "$publish/image"; fi
+    if [[ -n $cache_dir && $helpers_hit == false ]]; then cache_store_helpers; fi
     # Measure the exact inode to be published, including on cache hits and
-    # cross-builds. The compiler check describes the host image.
-    artifact_sha=$("${sha[@]}" < "$publish/image") || finish 2 'cannot hash build output'
-    artifact_sha=${artifact_sha%% *}
+    # cross-builds. On a miss cache_store hashes both files together.
+    if [[ $cache_hit == false ]]; then
+        cache_store "$publish/image"
+    else
+        artifact_sha=$("${sha[@]}" < "$publish/image") || finish 2 'cannot hash build output'
+        artifact_sha=${artifact_sha%% *}
+    fi
     artifact_bytes=$(wc -c < "$publish/image") || finish 2 'cannot measure build output'
     # POSIX link takes two exact paths, including when the second is a directory.
     link "$publish/image" "$output" || finish 2 'cannot create new output file'
