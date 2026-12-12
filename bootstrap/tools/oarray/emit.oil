@@ -1,8 +1,8 @@
 // The discovery records go into the unused model driver area. After
 // discovery the image is dead, so use its first 4 MiB to assemble Oil.
-const OutPos: u64 = 4130300;
-const OutLimit: u64 = 4130301;
-const CopiedTo: u64 = 4130302;
+const OutPos: u64 = 4130500;
+const OutLimit: u64 = 4130501;
+const CopiedTo: u64 = 4130502;
 const Output: u64 = 16000000;
 const Templates: u64 = 4210000;
 
@@ -25,17 +25,17 @@ fn digit(n: u64) -> unit needs { native, args, stdout } {
 }
 
 fn scalar(shape: u64) -> unit needs { native, args, stdout } {
-    text(if element(shape) == 1 { "u64" } else { "bool" })
+    text(if element(shape) == 1 { "u64" } else { if element(shape) == 8 { "i64" } else { "bool" } })
 }
 
 fn suffix(shape: u64) -> unit needs { native, args, stdout } {
-    text(if element(shape) == 1 { "U" } else { "B" });
+    text(if element(shape) == 1 { "U" } else { if element(shape) == 8 { "I" } else { "B" } });
     digit(width(shape))
 }
 
 fn nominal(shape: u64) -> unit needs { native, args, stdout } {
     text("Oarray");
-    suffix(shape)
+    if shape == SignedPayload { text("Signed") } else { suffix(shape) }
 }
 
 fn field_name(i: u64) -> unit needs { native, args, stdout } {
@@ -57,6 +57,9 @@ fn records(all: bool) -> unit needs { native, args, stdout } {
             };
             text(");\n")
         }
+    };
+    if all || cell(used_slot(TypeName, SignedPayload)) != 0 {
+        text("record OarraySigned(OarrayValue: i64);\n")
     }
 }
 
@@ -93,7 +96,10 @@ fn helper(op: u64, shape: u64) -> unit needs { native, args, stdout } {
         update(shape, sub(op, WithElement))
     } else {
         text("result<");
-        if op == GetElement { scalar(shape) } else { nominal(shape) };
+        let boxed = op == GetElement && element(shape) == 8;
+        if boxed { nominal(SignedPayload) } else {
+            if op == GetElement { scalar(shape) } else { nominal(shape) }
+        };
         text(", u64> {\n");
         for i in range(width(shape)) {
             indent(add(i, 1));
@@ -101,8 +107,10 @@ fn helper(op: u64, shape: u64) -> unit needs { native, args, stdout } {
             digit(i);
             text(" { ok(");
             if op == GetElement {
+                if boxed { text("OarraySigned(") };
                 text("OarrayBase.");
-                field_name(i)
+                field_name(i);
+                if boxed { text(")") }
             } else { update(shape, i) };
             text(") } else {\n")
         };
@@ -136,6 +144,9 @@ fn replacement(start: u64, end: u64, op: u64, shape: u64) -> unit needs { native
         if op == OpenLiteral { text("(") }
     };
     if op == CloseLiteral { text(")") };
+    if op == OpenSigned { text("(OarraySigned(") };
+    if op == CloseSigned { text("))") };
+    if op == ReadSigned { copy_to(end); text(".OarrayValue") };
     if op == ReadIndex { text("."); field_name(shape) };
     if op >= GetElement && op < RemoveIndex { helper_name(op, shape) };
     if (op == TypeName || op == ReadIndex) && word_byte(after) { text(" ") };
@@ -151,8 +162,8 @@ fn render(first: u64) -> u64 needs { native, args, stdout } {
         let t = add(first, i);
         let row = cell(edit_slot(t));
         if row != 0 {
-            let last = sub(row / 256, 1);
-            replacement(pos(t), add(pos(last), size(last)), (row / 16) & 15, row & 15)
+            let last = sub(row / 1024, 1);
+            replacement(pos(t), add(pos(last), size(last)), (row / 32) & 31, row & 31)
         }
     };
     copy_to(add(9999, cell(3)));

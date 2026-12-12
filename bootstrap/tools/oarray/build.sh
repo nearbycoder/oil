@@ -17,10 +17,11 @@ compiler=${OIL_SEED:-$dir/../../seeds/oil-$host}
 runner=()
 if [[ -n ${OIL_RUNNER:-} ]]; then runner=( "$OIL_RUNNER" ); fi
 "${runner[@]}" "$compiler" build "$dir/../ocheck/prepare.oil" -o "$tmp/prepare"
-# Give five parser entry points and the error reporter private names in
+# Give parser entry points and the error reporter private names in
 # this temporary copy. The final check dispatches to the original parser.
 "${runner[@]}" "$tmp/prepare" < "$dir/../../oil.oil" |
     "${runner[@]}" "$tmp/prepare" 'fn stop(' 'fn typename(' 'fn plain_payload(' \
-        'fn infix(' 'fn argument(' 'fn prefix(' > "$tmp/check.oil"
+        'fn payload_annotation(' 'fn special_call(' 'fn tagged_constructor(' \
+        'fn infix(' 'fn argument(' 'fn read_name(' 'fn prefix(' 'fn comparison_guard(' > "$tmp/check.oil"
 "${runner[@]}" "$compiler" build "$tmp/check.oil" "$dir"/../ocheck/{single,oneshot}.oil \
     "$dir"/{arrays,emit,main}.oil -o "$1" --target "${2:-$host}"

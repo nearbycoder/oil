@@ -1,4 +1,4 @@
-const Rechecking: u64 = 4130303;
+const Rechecking: u64 = 4130503;
 
 // The checker is linked as a library. It never reads imports, runs the
 // submitted source, or opens an output file. Use ordinary stderr diagnostics.
@@ -31,7 +31,7 @@ fn reserved(t: u64) -> bool needs { native } {
 
 fn discover() -> u64 needs { native, args, stdout } {
     init_check();
-    // Register the 16 shapes in a fixed order before the user's tokens.
+    // Register the 24 shapes and the signed payload before the user's tokens.
     set(OutPos, Templates);
     set(OutLimit, 4239998);
     records(true);
@@ -39,7 +39,7 @@ fn discover() -> u64 needs { native, args, stdout } {
     lex_span(Templates, cell(OutPos));
     tok(cell(OutPos), 0, 0);
     group_prefixes(cursor());
-    must(cell(97) == ShapeCount && cursor() == cell(4), "invalid array templates");
+    must(cell(97) == add(ShapeCount, 1) && cursor() == cell(4), "invalid array templates");
     dec(4);
     lex();
     let first = cursor();

@@ -9,6 +9,8 @@ from check_elf import check_elf
 
 
 MAX = 2**64 - 1
+MIN_I64, MAX_I64 = -(2**63), 2**63 - 1
+SIGNED = (HERE / "signed.oil").read_bytes()
 TMP = Path(sys.argv[1])
 HOST, OTHER, EMULATOR = sys.argv[2:]
 RUNNERS = {HOST: []}
@@ -42,10 +44,11 @@ def program(name, source, expected):
     images = {}
     for host, runner in RUNNERS.items():
         compiler = [*runner, f"../../seeds/oil-{host}"]
-        assert not run([*compiler, "check", file])
+        flags = ["--strict-borrows", "--must-use"]
+        assert not run([*compiler, "check", *flags, file])
         for target in (HOST, OTHER):
             exe = TMP / f"{name}-{host}-{target}"
-            assert not run([*compiler, "build", file, "-o", exe, "--target", target])
+            assert not run([*compiler, "build", *flags, file, "-o", exe, "--target", target])
             data = exe.read_bytes()
             check_elf(data, target)
             assert images.setdefault(target, data) == data, (name, target)
@@ -56,21 +59,24 @@ def program(name, source, expected):
 
 
 def matrix():
-    """All 72 slots. Compare whole arrays to a separate copy after each edit."""
+    """All 108 slots. Compare whole arrays to a separate copy after each edit."""
     functions, calls, lines = [], [], []
-    for ty in ("u64", "bool"):
+    for ty, scalar, values, replacements, new in [
+        ("u64", "number", [MAX - i for i in range(8)], list(range(8)), "i"),
+        ("bool", "flag", [True, False] * 4, [False, True] * 4, "i % 2 == 1"),
+        ("i64", "signed", [MIN_I64, MAX_I64, -1, 0, -(2**40), 2**40, -23, 17],
+         [MAX_I64, MIN_I64] * 4, f"if i % 2 == 0 {{ {MAX_I64} }} else {{ {MIN_I64} }}"),
+    ]:
         for n in range(1, 9):
             tag = ty + str(n)
-            base = [MAX - i if ty == "u64" else i % 2 == 0 for i in range(n)]
+            base = values[:n]
             literal = ", ".join(str(x).lower() for x in base)
-            new = "i" if ty == "u64" else "i % 2 == 1"
             show = f"dump{tag}"
-            scalar = "number" if ty == "u64" else "flag"
             projections = " ".join(f"{scalar}(v[{i}]);" for i in range(n))
             functions.append(f"fn {show}(v: [{ty}; {n}])->unit needs{{stdout}}{{{projections}}}")
             body = [f"let a: [{ty}; {n}] = [{literal},];"]
             for i in range(n):
-                val = i if ty == "u64" else not base[i]
+                val = replacements[i]
                 body.append(f"{show}(array_with(a, {i}, {str(val).lower()}));")
                 lines.extend([*base[:i], val, *base[i + 1:]])
             body.append(f"for i in range({n+1}) {{")
@@ -82,7 +88,7 @@ def matrix():
                 lines.append(base[i] if i < n else f"miss {i}")
                 if n < 8:
                     if i < n:
-                        val = i if ty == "u64" else not base[i]
+                        val = replacements[i]
                         lines.extend([*base[:i], val, *base[i + 1:]])
                     else:
                         lines.append(f"miss {i}")
@@ -99,21 +105,24 @@ def matrix():
         'fn miss(i:u64)->unit needs{stdout}{write("miss ");print(i)}',
         'fn flag(b:bool)->unit needs{stdout}{print(if b {1} else {0})}',
         'fn number(x:u64)->unit needs{stdout}{print(x)}',
+        'fn signed(x:i64)->unit needs{stdout}{print(x)}',
         *functions, "fn main()->unit needs{stdout}{", *calls, "}",
     ])
     expected = "".join(f"{int(x) if isinstance(x, bool) else x}\n" for x in lines)
     output = program("matrix", source.encode(), expected.encode())
-    assert output.count(b"record Oarray") == 16
-    assert output.count(b"fn OarrayWith") == 72
-    assert output.count(b"fn OarrayGet") == 16
-    assert output.count(b"fn OarraySet") == 14
+    assert output.count(b"record Oarray") == 25
+    assert output.count(b"record OarraySigned(") == 1
+    assert output.count(b"fn OarrayWith") == 108
+    assert output.count(b"fn OarrayGet") == 24
+    assert output.count(b"fn OarraySet") == 21
     assert b"native" not in output and b"cell(" not in output and b"slice" not in output
 
 
 def applications():
     # Surface syntax is deliberately absent from the checked-in seeds.
     for host, runner in RUNNERS.items():
-        run([*runner, f"../../seeds/oil-{host}", "check", "example.oil"], status=2)
+        for name in ("example.oil", "signed.oil"):
+            run([*runner, f"../../seeds/oil-{host}", "check", name], status=2)
     out = program("channels", Path("example.oil").read_bytes(),
                   b"11 15 0 2\n11 15 65 2\ninvalid channel 4\n")
     assert out.count(b"record Oarray") == 3
@@ -169,14 +178,95 @@ fn main()->unit needs{stdout}{
     assert lower(compiler) == compiler
 
 
+def signed_arrays():
+    out = program("signed", SIGNED, b"-3\n9223372036854775806\n-9223372036854775807\n"
+                  b"invalid channel 3\n0\n-9223372036854775808\n")
+    assert b"result<OarraySigned, u64>" in out and b"result<i64" not in out
+    assert b"record OarrayI3(" in out and out.count(b"record Oarray") == 2
+
+    # No scalar payload record is needed for constant reads and copies.
+    # The proof for a local field follows its constant slot in either order.
+    out = program("signed-guards", b"""
+const N: u64 = 2;
+enum Row { Data([i64; N]), Missing(bool) }
+fn shift(a:[i64;N])->[i64;N] {
+    let b = if a[N-1] < 0 { array_with(a,1,a[1]+1) } else { a };
+    if -1 < b[0] { array_with(b,0,b[0]-1) } else { b }
+}
+fn show(row:Row)->unit needs{stdout}{
+    match row {
+        Row.Data(x) if x[0] > -9223372036854775808 { print(x[0]-1) }
+        _ { print("minimum") }
+    }
+}
+fn main()->unit needs{stdout}{
+    let a = [9223372036854775807, -9223372036854775808];
+    let b = shift(a);
+    print(b[0]); print(b[1]); print(a[0]); print(a[1]);
+    let c:[i64;2] = array_with([1,2],1,0-5);
+    print(c[1]); print(shift([1,2])[0]);
+    let d = fold i in range(2) with state = c { shift(state) };
+    print(d[1]);
+    show(Row.Data([0,2])); show(Row.Data([a[1],-0]))
+}
+""", b"9223372036854775806\n-9223372036854775807\n9223372036854775807\n"
+     b"-9223372036854775808\n-5\n0\n-3\n-1\nminimum\n")
+    assert b"OarraySigned" not in out
+
+    # Exercise the full signed result boundary, including forwarding,
+    # an explicitly constructed ok, a same-named error binding, a
+    # failed update with effects, and a successful read used twice.
+    program("signed-results", b"""
+fn main()->unit needs{stdout}{
+    let a:result<[i64;2],u64> = ok([1, 2]);
+    let r:result<i64,u64> = array_get([0, 9],1);
+    report(r); report(ok(9223372036854775807)); report(err(18446744073709551615));
+    report(replace(a,0)); report(replace(a,2));
+    report(replace(err(47),1));
+    match array_set([tick("A",-1),tick("B",2)],index(),tick("V",-3)){
+        ok(x){print(x[0])} err(x){print(x)}
+    };
+    let v = [-0,0-1,9223372036854775807];
+    print(v[0]);print(v[1]);print(v[2])
+}
+fn tick(tag:bytes,n:i64)->i64 needs{stdout}{write(tag);n}
+fn index()->u64 needs{stdout}{write("I");18446744073709551615}
+fn report(r:result<i64,u64>)->unit needs{stdout}{
+    match r {
+        err(x){print(x)}
+        ok(x){let y:i64=x;write(y);write(" ");print(x)}
+    }
+}
+fn replace(r:result<[i64;2],u64>,i:u64)->result<i64,u64>{
+    let a = try r;
+    let b = try array_set(a,i,-9223372036854775808);
+    let x = try array_get(b,i);
+    ok(x)
+}
+""", b"9 9\n9223372036854775807 9223372036854775807\n18446744073709551615\n"
+     b"-9223372036854775808 -9223372036854775808\n2\n47\nABIV18446744073709551615\n"
+     b"0\n-1\n9223372036854775807\n")
+
+
+def refused(marked, message):
+    """Demand the entire diagnostic at the marked input byte, with no output."""
+    source = marked.encode()
+    assert source.count(b"@") == 1, marked
+    at = source.index(b"@")
+    stderr = lower(source.replace(b"@", b""), 2)
+    assert stderr == f"{message} {at}\n".encode(), (marked, at, message, stderr)
+
+
 def rejections():
     # An @ marks the exact diagnostic byte, before any text is rewritten.
+    constant = "expected constant array index (use array_get or array_set for dynamic access)"
+    immutable = "arrays are immutable (use array_with or array_set)"
     cases = [
         ("let a:[u64; @0]=[0];", "array length must be 1..8"),
         ("let a:[bool; @9]=[false];", "array length must be 1..8"),
         ("let a:[u64; @18446744073709551615]=[1];", "array length must be 1..8"),
-        ("let a:[@u8; 2]=[1,2];", "array element type must be u64 or bool"),
-        ("let a:[@[u64;1]; 1]=[[1]];", "array element type must be u64 or bool"),
+        ("let a:[@u8; 2]=[1,2];", "array element type must be u64, i64 or bool"),
+        ("let a:[@[u64;1]; 1]=[[1]];", "array element type must be u64, i64 or bool"),
         ("let a:[u64@, 1]=[1];", "expected ; before array length"),
         ("let a:[u64; @]=[1];", "expected constant expression"),
         ("let a:[u64; @unknown]=[1];", "unknown constant"),
@@ -188,9 +278,9 @@ def rejections():
         ("let a=[0,1,2,3,4,5,6,7,@8];", "array literal exceeds 8 elements"),
         ("let a=[true,@0];", "mixed array element types"),
         ("let a=[0,@false];", "mixed array element types"),
-        ("let a=[@[1]];", "array elements must be u64 or bool"),
-        ('let a=[@"bytes"];', "array elements must be u64 or bool"),
-        ("let a=[@array_get([0], 0)];", "array elements must be u64 or bool"),
+        ("let a=[@[1]];", "array elements must be u64, i64 or bool"),
+        ('let a=[@"bytes"];', "array elements must be u64, i64 or bool"),
+        ("let a=[@array_get([0], 0)];", "array elements must be u64, i64 or bool"),
         ("let a=[1 @2];", "expected , or ] in array literal"),
         ("let a=[1,2@;", "expected , or ] in array literal"),
         ("let a=[1,@,2];", "expected expression"),
@@ -203,11 +293,11 @@ def rejections():
         ("let a=[1][@];", "expected constant expression"),
         ("let a=[1][0]@[0];", "expected an array"),
         ("let a=0@[0];", "expected an array"),
-        ("let i=0;let v=[0][@i];", "expected constant array index"),
-        ("let a=[true];a[0] @= false;", "arrays are immutable"),
+        ("let i=0;let v=[0][@i];", constant),
+        ("let a=[true];a[0] @= false;", immutable),
         ("let a=array_with([1], @1, 0);", "array index out of bounds"),
-        ("let i=0;let a=array_with([1],@i,0);", "expected constant array index"),
-        ("let a=array_with([1], @put_cell(0,0), 0);", "expected constant array index"),
+        ("let i=0;let a=array_with([1],@i,0);", constant),
+        ("let a=array_with([1], @put_cell(0,0), 0);", constant),
         ("let a=array_with([1],0,@true);", "array replacement type mismatch"),
         ("let a=array_with([1],0@);", "expected replacement element"),
         ("let a=array_set([true],0,@0);", "array replacement type mismatch"),
@@ -225,42 +315,108 @@ def rejections():
         ("let a=[0];let b=a.@OarrayItem0;", "Oarray prefix is reserved"),
         ("let @OarrayBase=0;", "Oarray prefix is reserved"),
         ("let a=[@put_cell(0,1)];", "missing effect"),
+        ("let a:[i64;@0]=[-1];", "array length must be 1..8"),
+        ("let a:[i64;@9]=[-1];", "array length must be 1..8"),
+        ("let a=[-@9223372036854775809];", "i64 literal out of range"),
+        ("let a=[-@18446744073709551616];", "integer overflow"),
+        ("let a=[-1,@9223372036854775808];", "i64 literal out of range"),
+        ("let a=[0,@9223372036854775808,-1];", "i64 literal out of range"),
+        ("let a:[i64;1]=[@18446744073709551615];", "i64 literal out of range"),
+        ("let a:[i64;1]=[9223372036854775807 @+ 1];", "possible i64 overflow"),
+        ("let a=[-9223372036854775808 @- 1];", "possible i64 overflow"),
+        ("let a=[@-(-9223372036854775808)];", "possible i64 overflow"),
+        ("let a=[-1,@true];", "mixed array element types"),
+        ("let n=1;let a=[n,@-1];", "mixed array element types"),
+        ("let n=1;let a=[-1,@n];", "mixed array element types"),
+        ("let a=[1+2,@-1];", "mixed array element types"),
+        ("let a:[u64;1]=[-0]@;", "binding type mismatch"),
+        ("let n=0;let a:[i64;1]=[n]@;", "binding type mismatch"),
+        ("let a=[-1][@-1];", "array index must be u64"),
+        ("let a=[-1][@1];", "array index out of bounds"),
+        ("let a=[-1];let b=a[18446744073709551615 @+ 1];", "possible addition overflow"),
+        ("let i=0;let a=[-1];let b=a[@i];", constant),
+        ("let a=[-1];let b=a;b[0] @= 1;", immutable),
+        ("let i=0;let a=[-1];a[i] @= 1;", immutable),
+        ("let a=[-1];a[[0][0]] @= -2;", immutable),
+        ("let a=array_get([-1],@-1);", "array index must be u64"),
+        ("let i:i64=0;let a=array_set([-1],@i,2);", "array index must be u64"),
+        ("let a=array_with([-1],@-1,0);", "array index must be u64"),
+        ("let a=array_with([-1],0,@9223372036854775808);", "i64 literal out of range"),
+        ("let a=array_set([-1],0,-@9223372036854775809);", "i64 literal out of range"),
+        ("let a=array_set(@[-1,2,3,4,5,6,7,8],0,9);", "array_set result supports at most 7 elements"),
+        ("let a=array_set([1],0,@-1);", "array replacement type mismatch"),
+        ("let n=1;let a=array_with([-1],0,@n);", "array replacement type mismatch"),
+        ("let a=array_set([-1],0,@true);", "array replacement type mismatch"),
+        ("let a:result<[i64;1],u64>=array_get([-1],0)@;", "binding type mismatch"),
+        ("let a:result<i64,u64>=array_set([-1],0,1)@;", "binding type mismatch"),
+        ("let a:result<i64,u64>=array_get([true],0)@;", "binding type mismatch"),
+        ("let a:result<i64,u64>=ok(@9223372036854775808);", "i64 literal out of range"),
+        ("let n=1;let a:result<i64,u64>=ok(@n);", "result payload type mismatch"),
+        ("let a:result<@i64,bool>=ok(-1);", "invalid result payload type"),
+        ("let a:result<@i64,u8>=ok(-1);", "invalid result payload type"),
+        ("let a:result<u64,@i64>=err(-1);", "invalid result payload type"),
+        ("let a:result<@i64[-5..=5],u64>=ok(-1);", "invalid result payload type"),
+        ("let a:result<@[i64;8],u64>=err(0);", "invalid result payload type"),
+        ("let a:option<@i64>=some(-1);", "invalid option payload type"),
+        ("let x=@OarraySigned(-1);", "Oarray prefix is reserved"),
+        ("let a=[-1];let x=a[0] @+ 1;", "possible i64 overflow"),
+        ("let a=[-1];if a[0]<0 {};let n=a[0] @+ 1;", "possible i64 overflow"),
+        ("let a=[-1,2];if a[0]<0 {let n=a[1] @+ 1;}", "possible i64 overflow"),
+        ("let a=[-1];let b=a;if a[0]<0 {let n=b[0] @+ 1;}", "possible i64 overflow"),
+        ("let a=[-1];if a[0]<0 && true {let n=a[0] @+ 1;}", "possible i64 overflow"),
+        ("let a=[-1];if 0>a[0]+0 {let n=a[0] @+ 1;}", "possible i64 overflow"),
+        ("match array_get([-1],0){ok(v){let x=v @- 1;} err(i){}}", "possible i64 overflow"),
     ]
     failures = [
-        ("use other; fn main()->unit{}", "oarray requires a single program"),
-        ("fn array_get()->unit{} fn main()->unit{}", "reserved array operation"),
-        ("record OarrayU1(x:u64);fn main()->unit{}", "Oarray prefix is reserved"),
-        ("fn main()->unit{let a=[1,2];let b=a.unknown;}", "unknown field"),
-        ("fn main()->unit{let a=[1];let b=[1,2];let c=if true{a}else{b};}", "branches have different types"),
-        ("fn main()->unit{let a=array_get([1],0);match a{ok(v){}}}", "missing match arm"),
-        ("fn main()->unit{array_get([0],0);}", "unused expression"),
-        ("fn main()->unit{let a=1;let b=1/a;let c=1/[a][0];}", "possible division by zero"),
-        ("fn main()->unit{let a=fold i in range(2) with s=[1]{[true]};}", "fold type changed"),
-        ("fn f(a:[u64;3])->unit{}fn main()->unit{f([1,2])}", "record argument mismatch"),
-        ("fn f()->[u64;2]{[false,false]}fn main()->unit{}", "return type mismatch"),
-        ("fn main()->unit{for i in range(1){let a=[1,if true{break;1}else{1}];}}",
+        ("@use other; fn main()->unit{}", "oarray requires a single program without imports"),
+        ("fn @array_get()->unit{} fn main()->unit{}", "reserved array operation"),
+        ("record @OarrayU1(x:u64);fn main()->unit{}", "Oarray prefix is reserved"),
+        ("fn main()->unit{let a=[1,2];let b=a.@unknown;}", "unknown field"),
+        ("fn main()->unit{let a=[1];let b=[1,2];let c=if true{a}else{b}@;}", "branches have different types"),
+        ("fn main()->unit{let a=array_get([1],0);match a{ok(v){}@}}", "missing match arm"),
+        ("fn main()->unit{array_get([0],0);@}", "unused expression"),
+        ("fn main()->unit{let a=1;let b=1/a;let c=1@/[a][0];}", "possible division by zero"),
+        ("fn main()->unit{let a=fold i in range(2) with s=[1]{[true]}@;}", "fold type changed"),
+        ("fn f(a:[u64;3])->unit{}fn main()->unit{@f([1,2])}", "record argument mismatch"),
+        ("fn @f()->[u64;2]{[false,false]}fn main()->unit{}", "return type mismatch"),
+        ("fn main()->unit{for i in range(1){let a=[1,if true{@break;1}else{1}];}}",
          "loop control with pending operands"),
-        ("fn main()->unit{let x=[0];}\0", "invalid or oversized source"),
-        ('fn main()->unit{let x=["];}', "unterminated string"),
-        ("fn f()->[u64;1]{[0]}", "missing main"),
+        ("fn main()->unit{let x=[0];}@\0", "invalid or oversized source"),
+        ('fn main()->unit{let x=[@"];}', "unterminated string"),
+        ("fn f()->[u64;1]{[0]}@", "missing main"),
+        ("const U:u64=1;fn main()->unit{let a=[U,@-1];}", "mixed array element types"),
+        ("fn f(x:[i64;1])->unit{}fn main()->unit{let a=[1];@f(a)}", "record argument mismatch"),
+        ("fn f(x:[i64;1])->unit{}fn main()->unit{f([@9223372036854775808])}", "i64 literal out of range"),
+        ("fn f()->result<i64,u64>{ok(@false)}fn main()->unit{}", "result payload type mismatch"),
+    ]
+    mutations = [
+        ("old + 1", "old @- 1", "possible i64 overflow"),
+        ("old - 1", "old @+ 1", "possible i64 overflow"),
+        ("readings, channel, next", "readings, channel, @channel", "array replacement type mismatch"),
+        ("array_get(updated, channel)", "array_get(updated, @old)", "array index must be u64"),
+        ("original, 0, -4", "original, @COUNT, -4", "array index out of bounds"),
+        ("original, 0, -4", "original, 0, @false", "array replacement type mismatch"),
+        ("calibrated[COUNT - 1]", "calibrated[@COUNT]", "array index out of bounds"),
+        ("print(original[0]);", "original[0] @= -4;", immutable),
+        ("-9223372036854775808", "-@9223372036854775809", "i64 literal out of range"),
+        ("9223372036854775807", "@9223372036854775808", "i64 literal out of range"),
     ]
     for snippet, message in cases:
-        source = ("// UTF-8 π\r\nfn main()->unit{" + snippet + "}").encode()
-        at = source.index(b"@")
-        stderr = lower(source.replace(b"@", b""), 2)
-        assert stderr.startswith(message.encode()) and stderr.endswith(f" {at}\n".encode()), (
-            snippet, at, message, stderr)
+        refused("// UTF-8 π\r\nfn main()->unit{" + snippet + "}", message)
     for snippet, message in failures:
-        stderr = lower(snippet.encode(), 2)
-        assert stderr.startswith(message.encode()), (snippet, message, stderr)
-    return len(cases) + len(failures)
+        refused(snippet, message)
+    for old, new, message in mutations:
+        assert SIGNED.count(old.encode()) == 1, old
+        refused(SIGNED.decode().replace(old, new), message)
+    return len(cases) + len(failures) + len(mutations)
 
 
 def limits():
     assert b"Usage: oarray" in lower(b"", args=("--help",))
     assert b"usage: oarray" in lower(b"", 2, args=("bad",))
-    assert b"too many records" in lower(
-        b"".join(f"record R{i}(v:u64);".encode() for i in range(241)) + b"fn main()->unit{}", 2)
+    records = b"".join(f"record R{i}(v:u64);".encode() for i in range(231))
+    assert lower(records + b"fn main()->unit{let a=[-1];let r=array_get(a,0);}")
+    assert b"too many records" in lower(records + b"record R231(v:u64);fn main()->unit{}", 2)
     assert b"oarray input exceeds 262144 tokens" in lower(b"(" * 262145, 2)
     # Exactly 8192 nominal parameters fit the discovery pass. Only the
     # emitted update helper needs another one. Check the second gate too.
@@ -278,9 +434,10 @@ def limits():
 
 
 applications()
+signed_arrays()
 matrix()
 count = rejections()
 limits()
-print(f"oarray passed 5 programs, all 72 slots, {count} rejections and limit checks")
+print(f"oarray passed 8 programs, all 108 slots, {count} rejections and limit checks")
 if EMULATOR:
     print("Both Linux targets executed. Both seeds produced identical images per target.")

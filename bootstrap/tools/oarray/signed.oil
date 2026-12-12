@@ -1,0 +1,25 @@
+// Move one sensor reading a single step toward zero, including at either
+// signed limit. An invalid channel reports its full unsigned index.
+const COUNT: u64 = 3;
+
+fn adjust(readings: [i64; COUNT], channel: u64) -> result<i64, u64> {
+    let old = try array_get(readings, channel);
+    let next = if old < 0 { old + 1 } else {
+        if old > 0 { old - 1 } else { 0 }
+    };
+    let updated = try array_set(readings, channel, next);
+    array_get(updated, channel)
+}
+
+fn main() -> unit needs { stdout } {
+    let original = [0, 9223372036854775807, -9223372036854775808];
+    let calibrated = array_with(original, 0, -4);
+    for i in range(COUNT + 1) {
+        match adjust(calibrated, i) {
+            ok(value) { print(value) }
+            err(index) { write("invalid channel "); print(index) }
+        }
+    };
+    print(original[0]);
+    print(calibrated[COUNT - 1])
+}

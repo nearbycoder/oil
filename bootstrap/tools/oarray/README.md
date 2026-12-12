@@ -62,7 +62,7 @@ same scalar type. A final comma is allowed.
 
 | Form | Result | Check |
 | --- | --- | --- |
-| `[T; N]` | Array type | `T` is `u64` or `bool`, `N` is 1 through 8 |
+| `[T; N]` | Array type | `T` is `u64`, `i64` or `bool`, `N` is 1 through 8 |
 | `[x, y, z]` | `[T; 3]` | One to eight homogeneous elements |
 | `a[K]` | `T` | Constant `K` must be less than `N` |
 | `array_with(a, K, x)` | `[T; N]` | Same bound, replacement must have type `T` |
@@ -82,6 +82,36 @@ arguments run once in source order. This includes the replacement value
 on a failed dynamic update. Use `match` or `try` to handle a dynamic result.
 The prototype adds no implicit fallback or mutation.
 
+## Signed elements
+
+[The signed example](signed.oil) moves a sensor reading one step toward
+zero on a copy and returns the new reading. Use `signed.oil` in place of
+`example.oil` in the commands above. Both signed limits fit in one word.
+
+```oil
+let original = [0, 9223372036854775807, -9223372036854775808];
+let calibrated = array_with(original, 0, -4);
+let sample: result<i64, u64> = array_get(calibrated, 2);
+```
+
+- A negative decimal, including `-0`, supplies signed context. Earlier
+  bare decimals in the same literal can take that type. All-positive
+  literals default to `u64` unless a type such as `[i64; 3]` supplies the
+  context. A signed array also gives its replacement value signed context.
+  Unsigned locals, named constants and computed unsigned values never
+  convert implicitly. Every signed decimal must fit the
+  [native range](../../tests/signed-native/).
+- A direct comparison such as `if a[0] < 0` proves that `a[0] + 1` fits
+  in that branch. The proof applies only to that slot of that binding.
+  For dynamic reads, guard the value bound by `match` or `try`. An
+  unguarded read has the full element range. Indices remain unsigned.
+- The seeds accept a signed record field but reject a direct signed
+  result payload. For `result<i64, u64>`, the lowerer wraps successful
+  values in a private one-field record and projects the field wherever
+  the success binding is read. This preserves the full `i64` and keeps
+  `err(index)` unsigned. The record is distinct from `[i64; 1]`.
+  Other signed scalar result and option payloads remain unsupported.
+
 ## Checks and limits
 
 - Input is a single self-contained program with `fn main() -> unit`.
@@ -99,7 +129,8 @@ The prototype adds no implicit fallback or mutation.
   whole-array equality, generic type arguments containing arrays and
   exported array signatures are unsupported.
 - Input and output each fit in 4 MiB. Input has a 262,144-token limit.
-  Discovery reserves 16 of 256 nominal slots, leaving 240 user types.
+  Discovery reserves 24 array types and one signed payload record out
+  of 256 nominal slots, leaving 231 user types.
   The usual 16 flattened argument words, 64 live slots and other
   compiler budgets still apply. Generated declarations count in the
   final check.
@@ -115,7 +146,7 @@ The prototype adds no implicit fallback or mutation.
 [build.sh](build.sh) uses Bash, the host seed and
 [ocheck's extractor](../ocheck/prepare.oil) to build a private copy of
 the single-program checker from [the compiler](../../oil.oil). It renames
-five parser functions and the error reporter in temporary build input.
+parser functions and the error reporter in temporary build input.
 Only the resulting executable is needed to lower a program. It runs no
 subprocesses and never executes submitted code.
 
@@ -132,16 +163,19 @@ layout in sync with the compiler when changing the checker.
 
 ## Verify
 
-Run `bootstrap/tools/oarray/verify.sh` with Bash, awk and Python 3. It
+Run `bootstrap/tools/oarray/verify.sh` with Bash and Python 3. It
 builds both Linux targets, compares the tool images from the seed and
 a fresh compiler build, checks ELF layouts, and builds and runs the
 examples. On x64 set `QEMU_AARCH64` to a local user-mode emulator to run
 ARM64 as well. On ARM64 use `QEMU_X86_64`. With an emulator it compares
 both seeds' images for each target and both tools' output and diagnostics.
 
-[The tests](verify.py) cover all 72 slots across 16 array types, dynamic
+[The tests](verify.py) cover all 108 slots across 24 array types, dynamic
 misses at the length and the largest `u64`, evaluation order, immutable
-copies, guarded matches, folds, invalid programs and resource limits.
+copies, signed limits, guarded matches, folds and resource limits.
+The lowered programs pass `--strict-borrows --must-use`. Rejection tests
+check the full diagnostic and byte offset, including changes to the
+signed example, and require empty stdout.
 They also check that the compiler's source passes through byte for byte,
-confirm the raw example is rejected by the seeds and force a failure
+confirm the raw examples are rejected by the seeds and force a failure
 during the final plain Oil check.
