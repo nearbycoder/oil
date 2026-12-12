@@ -270,7 +270,15 @@ class Discovery(unittest.TestCase):
                 ["["], ["--version=1"],
             ):
                 with self.subTest(args=args):
-                    self.assertEqual(result(exe, args), result("fd", args))
+                    actual = result(exe, args)
+                    expected = result("fd", args)
+                    if "--prune" in args:
+                        # Parallel fd can stream these paths in discovery order.
+                        # Keep checking our small sorted output, including all
+                        # duplicates and terminators, against the complete set.
+                        status, paths = expected
+                        expected = status, b"".join(sorted(paths.splitlines(keepends=True)))
+                    self.assertEqual(actual, expected)
 
 
 if __name__ == "__main__":
