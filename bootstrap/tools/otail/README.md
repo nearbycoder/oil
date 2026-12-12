@@ -62,9 +62,14 @@ modes handle short reads.
   non-ASCII bytes. Other locales assume printable non-ASCII filenames.
 * Follow mode and its related options are unsupported. Invalid options
   and counts return status 1. An open failure sets status 1 and processing
-  continues with later files. A read error in byte mode or while streaming
-  after a prefix skip stops processing, as does a write error. Diagnostics
-  use otail's own wording.
+  continues with later files. A failed suffix read or incomplete prefix
+  skip also continues with the next operand. Errors while copying the rest
+  after a skip and write errors stop processing. Diagnostics use otail's
+  own wording.
+* On filesystems that support seeks on a directory, GNU tail can seek in
+  byte mode and then stop on the directory read error. Oil always reads
+  sequentially. The tests report this difference separately and check
+  recovery against GNU's sequential mode (`---presume-input-pipe`).
 
 ## Verification
 

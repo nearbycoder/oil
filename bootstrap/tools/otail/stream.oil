@@ -28,9 +28,9 @@ fn read_block(name: bytes, at: u64, request: u64) -> u64 needs { native, stdin, 
             n
         }
         err(code) {
-            // GNU tail stops on read failure in byte mode or while
-            // copying the remainder after a successful prefix skip.
-            if cell(1) == 1 || (cell(4) == 1 && cell(13) == 0) {
+            // A failed sequential suffix or prefix skip abandons this
+            // input. A read failure while copying the rest is fatal.
+            if cell(4) == 1 && cell(13) == 0 {
                 invalid("error reading ", name)
             };
             input_error("error reading ", name);

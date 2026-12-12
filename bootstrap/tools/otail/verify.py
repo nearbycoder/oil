@@ -19,9 +19,9 @@ def run(command, args, data, cwd=None):
                           timeout=15, env=ENV, cwd=cwd)
 
 
-def check(args, data=b"", status=0, cwd=None):
+def check(args, data=b"", status=0, cwd=None, *, sequential=False):
     global cases
-    reference = run(["tail"], args, data, cwd)
+    reference = run(["tail", "---presume-input-pipe"] if sequential else ["tail"], args, data, cwd)
     actual = run(COMMAND, args, data, cwd)
     if (reference.returncode != status or actual.returncode != status
             or actual.stdout != reference.stdout
@@ -175,10 +175,26 @@ def file_cases():
         for args in (["missing"], [""], ["."], [".", "second"], ["-v", "missing"],
                      ["missing", "second"], ["second", "missing", "first"],
                      ["missing", "-", "second"], ["-c+1", ".", "empty"],
-                     ["-c1", ".", "second"], ["-n+2", ".", "second"],
+                     ["-c1", "."], ["-n+2", ".", "second"],
                      ["-n+1", ".", "first"], ["-n+2", "missing", "second"],
                      ["-q", "missing", "second"], ["first", "-n", "bad"]):
             check(args, pipe, 1, cwd=root)
+
+        # Force GNU's sequential path when comparing recovery after a byte
+        # read error. Its seek path depends on directory SEEK_END support
+        # (e.g. btrfs and tmpfs differ). Exercise the default too, and report
+        # the known mismatch instead of counting it as a successful comparison.
+        for flag in ("-c1", "-c+2", "-c+1"):
+            args = [flag, ".", "second"]
+            check(args, pipe, 1, cwd=root, sequential=True)
+            native = run(["tail"], args, pipe, root)
+            actual = run(COMMAND, args, pipe, root)
+            if native.returncode != 1 or not native.stderr:
+                raise AssertionError(f"unexpected GNU directory error with {flag}")
+            if native.stdout != actual.stdout:
+                if flag == "-c+1" or native.stdout != b"==> . <==\n":
+                    raise AssertionError(f"unexpected GNU directory output with {flag}")
+                print(f"Known difference for {flag} on a directory: GNU stopped after seeking")
 
 
 def option_cases():
