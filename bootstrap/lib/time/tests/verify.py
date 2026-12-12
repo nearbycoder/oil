@@ -233,6 +233,7 @@ def main():
             checks += compare(fmt[cpu], 'zone', format_cases.zones())
             checks += compare(fmt[cpu], 'stamp', format_cases.stamps())
             checks += example.examples(cli[cpu])
+            checks += example.roundtrips(cli[cpu])
             digest = int(subprocess.check_output(cycles[cpu], timeout=20))
             if digest != reference:
                 raise AssertionError(f'Gregorian cycle mismatch on {cpu}')
