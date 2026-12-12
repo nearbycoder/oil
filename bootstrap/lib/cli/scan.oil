@@ -82,6 +82,37 @@ fn _cli_cluster(c: u64, index: u64, pos: u64) -> result needs { native, args } {
     }
 }
 
+// Look at most one byte beyond the longest registered spelling.
+// An equals sign is a delimiter even when followed by an empty value.
+fn _cli_long(c: u64, index: u64, word: bytes) -> result needs { native, args } {
+    let width = fold i in range(65) with n = 65 {
+        if n < 65 { n } else {
+            let b = byte_or(word, i + 2, 0);
+            if b == 0 || b == 61 { i } else { n }
+        }
+    };
+    let row = fold j in range(_cli_get(c, 1)) with hit = 0 {
+        let r = _cli_row(c, j);
+        if _cli_matches(r, word, 2, width) { r } else { hit }
+    };
+    _cli_set(c, 6, 2);
+    if row == 0 {
+        _cli_error(c, 6)
+    } else {
+        _cli_set(c, 2, wrap_add(index, 1));
+        if byte_or(word, wrap_add(width, 2), 0) == 61 {
+            if _cli_label(row) == 0 {
+                _cli_set(c, 6, wrap_add(width, 2));
+                _cli_error(c, 8)
+            } else {
+                _cli_option(c, row, _cli_view(index, wrap_add(width, 3)))
+            }
+        } else {
+            if _cli_label(row) == 0 { _cli_option(c, row, 0) } else { _cli_separate(c, row) }
+        }
+    }
+}
+
 fn _cli_step(c: u64) -> result needs { native, args } {
     let index = _cli_get(c, 2);
     let pos = _cli_get(c, 3);
@@ -99,7 +130,11 @@ fn _cli_step(c: u64) -> result needs { native, args } {
             _cli_set(c, 7, _cli_view(index, 0));
             ok(1)
         } else {
-            _cli_cluster(c, index, if pos == 0 { 1 } else { pos })
+            if byte_or(word, 1, 0) == 45 {
+                _cli_long(c, index, word)
+            } else {
+                _cli_cluster(c, index, if pos == 0 { 1 } else { pos })
+            }
         }
     }
 }

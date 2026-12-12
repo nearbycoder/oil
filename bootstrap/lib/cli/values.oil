@@ -1,0 +1,49 @@
+// A view refers to an immutable argv suffix. Empty values are valid.
+// Reject synthetic out-of-range views before doing any offset arithmetic.
+fn cli_has_value(view: u64) -> bool needs { args } {
+    (view & 4294967295) != 0 && cli_index(view) < argc() &&
+    cli_offset(view) <= len(arg(cli_index(view)))
+}
+
+fn cli_length(view: u64) -> u64 needs { args } {
+    if (view & 4294967295) == 0 { 0 } else {
+        sat_sub(len(arg(cli_index(view))), cli_offset(view))
+    }
+}
+
+fn cli_byte_or(view: u64, index: u64, fallback: u64) -> u64 needs { args } {
+    if (view & 4294967295) == 0 { fallback } else {
+        byte_or(arg(cli_index(view)), sat_add(cli_offset(view), index), fallback)
+    }
+}
+
+fn cli_equal(view: u64, text: bytes) -> bool needs { args } {
+    if !cli_has_value(view) {
+        false
+    } else {
+        if cli_offset(view) == 0 {
+            equal(arg(cli_index(view)), text)
+        } else {
+            let n = len(text);
+            n == cli_length(view) && fold i in range(n) with same = true {
+                same && cli_byte_or(view, i, 0) == byte_or(text, i, 0)
+            }
+        }
+    }
+}
+
+fn cli_copy(view: u64, dest: slice) -> result needs { args, native } {
+    if !cli_has_value(view) {
+        err(10)
+    } else {
+        let n = cli_length(view);
+        if !slice_valid(dest) || n > slice_len(dest) {
+            err(11)
+        } else {
+            for i in range(n) {
+                let saved = slice_put(dest, i, cli_byte_or(view, i, 0));
+            };
+            ok(n & 33554431)
+        }
+    }
+}

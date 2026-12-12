@@ -1,0 +1,55 @@
+fn verify_view(view: u64, expected: bytes) -> unit needs { native, args } {
+    let n = len(expected);
+    let max = 18446744073709551615;
+    if !cli_has_value(view) || !cli_equal(view, expected) || cli_length(view) != n ||
+       cli_byte_or(view, n, 333) != 333 || cli_byte_or(view, max, 444) != 444 {
+        let ignored = fault("invalid view", view);
+    };
+    let dest = 33554419;
+    for i in range(14) { let set = packed_set(33554418 + i, 55); };
+    if n != 0 {
+        reject(cli_copy(view, packed_slice(dest, sat_sub(n, 1))), 11);
+        for i in range(14) {
+            if packed_get(33554418 + i) != 55 { let ignored = fault("partial copy", i); }
+        }
+    };
+    expect(cli_copy(view, packed_slice(dest, n)), n);
+    for i in range(n) {
+        if packed_get(wrap_add(dest, i)) != byte_or(expected, i, 0) {
+            let ignored = fault("wrong value byte", i);
+        }
+    };
+    if packed_get(33554418) != 55 || (n < 13 && packed_get(wrap_add(dest, n)) != 55) {
+        let ignored = fault("overran slice", n);
+    }
+}
+
+fn main() -> unit needs { native, args } {
+    let c = checked(cli_new(0, 2));
+    expect(cli_add(c, 2, "x", "text", "STR", ""), 2);
+    expect(cli_add(c, 3, "", "1234567812345678123456781234567812345678123456781234567812345678", "", ""), 3);
+    expect(cli_start(c, 0, true), 0);
+    expect(cli_next(c), 1);
+    let first = cli_value(c);
+    expect(cli_next(c), 2);
+    verify_view(cli_value(c), "");
+    expect(cli_next(c), 2);
+    verify_view(cli_value(c), "left=right");
+    expect(cli_next(c), 2);
+    verify_view(cli_value(c), "1234567890123");
+    expect(cli_next(c), 2);
+    verify_view(cli_value(c), "--");
+    expect(cli_next(c), 3);
+    if cli_has_value(cli_value(c)) || cli_equal(0, "") || cli_byte_or(0, 0, 777) != 777 {
+        let ignored = fault("absent flag value", 0);
+    };
+    reject(cli_copy(0, packed_slice(0, 0)), 10);
+    reject(cli_copy(18446744073709551615, packed_slice(0, 0)), 10);
+    reject(cli_copy(4294967295, packed_slice(0, 0)), 10);
+    let bad = wrap_add(argc(), 33554432);
+    reject(cli_copy(first, packed_slice(bad, 1)), 11);
+    expect(cli_next(c), 1);
+    verify_view(cli_value(c), arg(7));
+    verify_view(first, "");
+    reject(cli_next(c), 6)
+}

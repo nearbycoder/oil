@@ -32,6 +32,8 @@ def verify(directory, target):
                    ['schema.oil', 'usage.oil', 'tests/check.oil', 'tests/schema.oil'])
     scanner = build(directory, target, 'scan',
                     ['schema.oil', 'scan.oil', 'tests/check.oil', 'tests/scan.oil'])
+    values = build(directory, target, 'values',
+                   ['schema.oil', 'scan.oil', 'values.oil', 'tests/check.oil', 'tests/values.oil'])
     if target == GUEST and not os.environ.get(EMULATOR):
         print(f'Built linux-{target}. Set {EMULATOR} to execute it.')
         return
@@ -41,6 +43,10 @@ def verify(directory, target):
         b'  -a, --all\n      include hidden files\n'
         b'  -A N\n  --max-count COUNT\n      limit results\n'))
     scan.events(check, [*run, scanner])
+    scan.compare_getopt([*run, scanner])
+    name = '--' + '12345678' * 8
+    check([*run, values], ['', '--text=', '--text=left=right', '-x1234567890123',
+                           '--text', '--', name, b'\xff\n', name + '9'])
     print(f'CLI tests passed on linux-{target}')
 
 

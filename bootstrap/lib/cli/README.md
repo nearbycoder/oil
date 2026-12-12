@@ -43,7 +43,7 @@ Use an empty operand string when none are accepted.
 | 3 | Duplicate key or spelling |
 | 4 | No free slot |
 
-## Scan short options and operands
+## Scan options and operands
 
 Add [scan.oil](scan.oil). Call `cli_start(c, first, mixed)` after
 registering options. `first` is a zero-based index into Oil's arguments
@@ -59,6 +59,9 @@ for an operand or `ok(key)` for an option.
   `false`, the first operand makes all subsequent words literal.
 * A lone `-` and an empty word are operands. In option mode `--`
   switches to literal operands without producing an event.
+* Long names require an exact match. Use `--name=value` or
+  `--name value`. Only the first equals sign separates the name, so
+  `--name=` is an explicit empty value. Flags reject any equals sign.
 * Short flags cluster. A value-taking option consumes the entire rest
   of its word, or the next word even if empty, option-like or `--`.
   For example `-abp=x` supplies `=x` to `p` after flags `a` and `b`.
@@ -67,7 +70,8 @@ for an operand or `ok(key)` for an option.
 
 `cli_arg(c)` and `cli_byte(c)` identify the current event or error with
 zero-based argument and byte indices. Operands start at byte 0. Short
-options point to their letter. End points to argument `argc()`.
+options point to their letter, long options to their first name byte,
+and error 8 to the unexpected equals sign. End points to argument `argc()`.
 `cli_value(c)` returns zero for a flag, error or end, otherwise a nonzero
 view of the value or operand. These three queries need `native` and
 return zero for an invalid handle. A view survives later scans. Its
@@ -79,11 +83,34 @@ bytes are the suffix of `arg(cli_index(view))` starting at
 | 5 | Start index out of range or scan not started |
 | 6 | Unknown option |
 | 7 | Required value missing |
+| 8 | Value supplied to a flag |
 | 9 | Short option cluster too long |
+
+## Work with a value
+
+Add [values.oil](values.oil) after the scanner. These operations accept
+views from `cli_value`. A whole argument is available as
+`arg(cli_index(view))` when the offset is zero. Oil has no conversion
+from an attached suffix to a standalone `bytes` string.
+
+* `cli_has_value(view)` recognizes a valid suffix, including an empty
+  one. `cli_equal(view, text)` compares a valid view byte for byte.
+* `cli_length(view)` gives the byte count. `cli_byte_or(view, i, fallback)`
+  reads one byte at a relative index. Invalid views have length zero,
+  compare unequal to all strings and return the fallback on every read.
+* `cli_copy(view, dest)` copies into a checked packed `slice` with no
+  terminator and returns `ok(length)`. An absent or invalid view gives
+  error 10, an invalid or short destination error 11. No partial copies.
+  Use a destination outside the live parser region.
+
+All need `args`, with `native` also required for copying. Bulk copies and
+comparison of attached suffixes can take quadratic time because of Oil's
+`byte_or`. Whole-argument equality uses the native linear comparison.
 
 ## Tests
 
 Run `./verify.sh` from this directory. The Python tests build both Linux
 targets and run the native one. Set `QEMU_AARCH64` on x64 or
 `QEMU_X86_64` on ARM64 to an absolute user-mode emulator path to run
-both. Builds take place in a temporary directory.
+both. The scanner is compared with Python’s `getopt` and `gnu_getopt`
+on their shared syntax. Builds take place in a temporary directory.
