@@ -346,11 +346,13 @@ def live(command):
 
 
 def verify(command):
-    reference = [os.getenv("RG", "rg"), "--no-config", "-F"]
+    # Multiple file operands must produce deterministic output in argument
+    # order, including --heading and mixed stdin/file invocations.
+    reference = [os.getenv("RG", "rg"), "--no-config", "-j1"]
     version = subprocess.check_output([reference[0], "--version"]).split()[1].decode()
     modern = int(version.split(".")[0]) >= 16
     for i, (args, data) in enumerate(cases(modern), 1):
-        expected = invoke(reference, args, data)
+        expected = invoke([*reference, "-F"], args, data)
         actual = invoke([*command, "-F"], args, data)
         if actual[:2] != expected[:2] or (actual[0] == 2 and not actual[2]):
             raise AssertionError((i, args, data[:100], expected[0], expected[1][:100],
@@ -358,7 +360,7 @@ def verify(command):
 
     command_fixtures()
     for j, (args, data) in enumerate(command_cases(modern), 1):
-        expected = invoke(reference[:2], args, data)
+        expected = invoke(reference, args, data)
         actual = invoke(command, args, data)
         if actual[:2] != expected[:2] or (actual[0] == 2 and not actual[2]):
             raise AssertionError((j, args, expected[0], expected[1][:100],
