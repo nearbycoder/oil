@@ -6,19 +6,24 @@ buffered output. It reads packed names with `packed_dir_read` and asks
 `file_info` for metadata only when required. No external program, C runtime
 or regex library is linked into the executable.
 
-Build from the repository root on Linux x64. Replace `oil-linux-x64` with
-`oil-linux-arm64` to build on ARM64. The output path must be new.
+Check and build the full command from the repository root in Bash on Linux
+x64. Replace `oil-linux-x64` with `oil-linux-arm64` to build on ARM64.
+The output path must be new.
 
-```sh
-bootstrap/seeds/oil-linux-x64 build \
-  bootstrap/lib/time/calendar.oil bootstrap/lib/time/arithmetic.oil \
-  bootstrap/lib/time/parse.oil bootstrap/lib/utf8/codec.oil bootstrap/lib/utf8/unicode/fold_data.oil \
-  bootstrap/lib/utf8/unicode/classify.oil \
-  bootstrap/tools/ofd/options.oil bootstrap/tools/ofd/filter.oil \
-  bootstrap/tools/ofd/walk.oil bootstrap/tools/ofd/main.oil -o ./ofd
-./ofd -j 1 -H -I -t f '' .
-./ofd -j 1 -H -I -t f -e rs '' .
-./ofd --glob -I -tf '*.oil' bootstrap
+```bash
+(
+  set -eu
+  oil=bootstrap/seeds/oil-linux-x64
+  sources=(bootstrap/lib/time/{calendar,arithmetic,parse}.oil
+           bootstrap/lib/utf8/codec.oil bootstrap/lib/utf8/unicode/{fold_data,classify}.oil
+           bootstrap/tools/ofd/{options,filter,walk,main}.oil)
+  strict=(--must-use --strict-borrows)
+  "$oil" check --json --all "${strict[@]}" "${sources[@]}"
+  "$oil" build "${strict[@]}" "${sources[@]}" -o ./ofd
+  ./ofd -j 1 -H -I -t f '' .
+  ./ofd -j 1 -H -I -t f -e rs '' .
+  ./ofd --glob -I -tf '*.oil' bootstrap
+)
 ```
 
 The first two searches use the arguments in the [three-way CLI
@@ -143,6 +148,12 @@ has a broader set of options. Timings for that command do not apply here.
   failures exit 2. `--max-results` and `-1` stop at a discovery-order limit.
   `--show-errors` prints directory read failures and symlink cycles to stderr.
   Diagnostic text is specific to Oil.
+- If a write to stdout or stderr returns an error, ofd stops immediately
+  with status 2. This includes help, version and warning messages. A closed
+  descriptor has no effect until ofd writes to it. If a later diagnostic
+  fails during `--stream`, the first flushed record remains visible and ofd
+  discards any pending output. With default signal handling, a broken pipe
+  can terminate ofd with `SIGPIPE` before the write returns.
 
 For a full option summary, run `./ofd --help`. External command execution
 and parallel traversal are unsupported.
@@ -190,10 +201,14 @@ Detailed listings use a separate batch limit of 32,768 results and
 and its storage reused. For detailed batches and result limits, entries
 within each directory are visited in reverse kernel order as in `fd -j1`.
 
-Run `bootstrap/tools/ofd/verify.sh` with Python 3 and fd available. Set
-`QEMU_AARCH64` to a user-mode emulator for Linux ARM64 execution on x64.
-The checks compare executable bytes across seeds, output and status on
-private trees, nested patterns and ignore rules, the ordering transition,
+Run `bootstrap/tools/ofd/verify.sh` with Python 3 and fd available. It checks
+the linked sources and builds both Linux targets with `--must-use` and
+`--strict-borrows`, then validates both ELF images. Set `QEMU_AARCH64` on
+x64 or `QEMU_X86_64` on ARM64 to a user-mode emulator to repeat the check
+and builds with the other seed, compare executable bytes and run both
+targets. The tests cover closed descriptors, broken pipes, diagnostic text
+and which records reach stdout before a write failure. They compare output
+and status on private trees, nested patterns and ignore rules, the ordering transition,
 raw Unix filenames, link cycles and the 16,384-file fixture. The fixture
 checks file and extension listings, anchored regexes, alternation, character
 classes, a glob and a literal substring. Detailed output is compared with

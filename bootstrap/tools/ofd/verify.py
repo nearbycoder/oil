@@ -71,6 +71,68 @@ def interface():
     compare([["--show-errors"], ["-IL", "--show-errors"], ["-L", "--show-errors", "-tf"]])
 
 
+def write_failures():
+    write("a/first")
+    write("b/second")
+    Path("loop").mkdir()
+    Path("loop/back").symlink_to(".")
+    for runner in targets():
+        def check(args, status, out=b"", err=b"", closed=None):
+            result = subprocess.run([*runner, "-I", *args], capture_output=True, timeout=15,
+                                    preexec_fn=None if closed is None else lambda: os.close(closed))
+            assert (result.returncode, result.stdout, result.stderr) == (status, out, err), result
+
+        for args in (["--help"], ["--version"], ["", "a"], ["-l", "", "a"],
+                     ["--stream", "-0", "", "a", "missing"]):
+            check(args, 2, closed=1)
+        # Closing an unused descriptor must not turn a search into a write error.
+        check(["--stream", "-q", "", "a"], 0, closed=1)
+        check(["--stream", "absent", "a"], 0, closed=1)
+        check(["", "a"], 0, b"a/first\n", closed=2)
+
+        def diagnostic(args, status, message, out=b"", flushed=b""):
+            check(args, status, out, message)
+            check(args, 2, flushed, closed=2)
+
+        missing = b"ofd: invalid search root\n"
+        diagnostic(["-Cmissing"], 1, b"ofd: invalid base directory\n")
+        diagnostic(["-a", "", "missing"], 1, missing)
+        diagnostic(["-q", "", "missing", "a"], 0, missing)
+        diagnostic(["-L", "--show-errors", "", "loop"], 0, b"ofd skipped symlink cycle at loop/back\n")
+        # Both rewritten paths fail the metadata lookup. Report only the first.
+        diagnostic(["-l", "--path-separator=::", "", "a", "b"], 1,
+                   b"ofd: cannot access detailed listing path\n")
+        roots = ["", "a", "b", "missing", "a"]
+        diagnostic(roots, 0, missing, b"a/first\na/first\nb/second\n")
+        # A failed diagnostic leaves the first complete record visible and
+        # stops before the buffered second record or the last root can appear.
+        stream = ["--stream", "-0", *roots]
+        diagnostic(stream, 0, missing,
+                   b"a/first\0b/second\0a/first\0", flushed=b"a/first\0")
+
+        # Inherit Python's ignored SIGPIPE so the write returns EPIPE.
+        reader, writer = os.pipe()
+        os.close(reader)
+        with os.fdopen(writer, "wb") as broken:
+            command = [*runner, "-I", *stream]
+            result = subprocess.run(command, stdout=broken, stderr=subprocess.PIPE,
+                                    restore_signals=False, timeout=15)
+            assert (result.returncode, result.stderr) == (2, b""), result
+            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=broken,
+                                    restore_signals=False, timeout=15)
+            assert (result.returncode, result.stdout) == (2, b"a/first\0"), result
+
+        # Force getcwd to fail without relying on directory permissions.
+        parent = Path.cwd()
+        Path("gone").mkdir()
+        os.chdir("gone")
+        try:
+            (parent / "gone").rmdir()
+            diagnostic(["-a"], 1, b"ofd: cannot read working directory\n")
+        finally:
+            os.chdir(parent)
+
+
 def regular():
     write("c/aaa.rs", b"abc")
     write("c/bb.RS")
@@ -780,8 +842,8 @@ def benchmark():
 
 if __name__ == "__main__":
     for check in [
-        interface, regular, matching, literal_basenames, literal_words, cached_patterns, unicode_names,
-        regex_escapes, boundaries, regex_modes, dot_names, classes,
+        interface, write_failures, regular, matching, literal_basenames, literal_words, cached_patterns,
+        unicode_names, regex_escapes, boundaries, regex_modes, dot_names, classes,
         formatting, details, colors, custom_colors, path_modes,
         roots, dates, durations, owners, sizes, ignores, ignore_alternatives,
         ancestor_ignores, global_ignores, worktrees,

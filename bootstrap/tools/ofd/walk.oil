@@ -84,7 +84,7 @@ fn prepare_paths() -> unit needs { native, fs, stderr } {
         match cwd(1482000, 4096) {
             ok(n) { set(119, n) }
             err(code) {
-                let message = write_error("ofd: cannot read working directory\n");
+                diagnostic("ofd: cannot read working directory\n");
                 process_exit(1)
             }
         };
@@ -795,10 +795,19 @@ fn info(path: bytes, follow: bool) -> bool needs { native, fs } {
     }
 }
 
-fn report(problem: bytes, path: bytes) -> unit needs { stderr } {
-    let message = write_error(problem);
-    let name = write_error(path);
-    let newline = write_error("\n");
+// A later valid root or quiet match can still succeed after a warning.
+// Stop on a failed write, just as flush does for stdout.
+fn diagnostic(text: bytes) -> unit needs { native, stderr } {
+    match write_error(text) {
+        ok(sent) {}
+        err(code) { process_exit(2) }
+    }
+}
+
+fn report(problem: bytes, path: bytes) -> unit needs { native, stderr } {
+    diagnostic(problem);
+    diagnostic(path);
+    diagnostic("\n")
 }
 
 // With one worker, fd pushes the entries in kernel order and processes
@@ -1322,7 +1331,7 @@ fn traverse(path: bytes) -> unit needs { native, fs, stdout, stderr } {
             }
         }
     } else {
-        let msg = write_error("ofd: invalid search root\n");
+        diagnostic("ofd: invalid search root\n")
     }
 }
 
@@ -1362,7 +1371,7 @@ fn walk(root: bytes) -> unit needs { native, fs, stdout, stderr } {
         let size = canonical(30000, length);
         set(95, 0);
         if size == 0 {
-            let msg = write_error("ofd: invalid search root\n");
+            diagnostic("ofd: invalid search root\n")
         } else { traverse(bytes_from_cells(1486100, size)) }
     }
 }
@@ -1617,7 +1626,7 @@ fn list_result(size: u64, directory: bool) -> unit needs { native, fs, stdout, s
         let meta = wrap_add(start, n);
         match file_info_at(1416000, meta, false) {
             err(code) {
-                if cell(250) == 0 { let msg = write_error("ofd: cannot access detailed listing path\n"); };
+                if cell(250) == 0 { diagnostic("ofd: cannot access detailed listing path\n") };
                 set(250, 1)
             }
             ok(value) {
