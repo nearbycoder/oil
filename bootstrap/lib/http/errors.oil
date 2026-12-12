@@ -1,0 +1,49 @@
+// Optional plain language diagnostics. Transport errors preserve their
+// positive Linux errno as code - 256. No request content is reflected.
+fn http_error_text(code: u64) -> bytes {
+    if code <= 5 {
+        if code == 1 { "invalid workspace, handle or argument" } else {
+            if code == 2 { "invalid state or field index" } else {
+                if code == 3 { "invalid or overflowing number" } else {
+                    if code == 4 { "invalid HTTP/1.1 request line" } else {
+                        if code == 5 { "malformed HTTP field" } else { "unknown HTTP error" }
+                    }
+                }
+            }
+        }
+    } else {
+        if code <= 10 {
+            if code == 6 { "field count limit exceeded" } else {
+                if code == 7 { "missing, duplicate or invalid Host" } else {
+                    if code == 8 { "invalid or conflicting body framing" } else {
+                        if code == 9 { "decoded body limit exceeded" } else { "unsupported HTTP feature" }
+                    }
+                }
+            }
+        } else {
+            if code <= 15 {
+                if code == 11 { "metadata byte limit exceeded" } else {
+                    if code == 12 { "name not found" } else {
+                        if code == 13 { "duplicate name" } else {
+                            if code == 14 { "expected CRLF" } else { "premature end of input" }
+                        }
+                    }
+                }
+            } else {
+                if code <= 20 {
+                    if code == 16 { "invalid chunk size or extension" } else {
+                        if code == 17 { "invalid or undeclared trailer" } else {
+                            if code == 18 { "invalid percent escape" } else {
+                                if code == 19 { "output capacity exceeded" } else { "invalid or reserved response field" }
+                            }
+                        }
+                    }
+                } else {
+                    if code == 366 { "input wait timed out" } else {
+                        if code > 256 { "stream I/O failure" } else { "unknown HTTP error" }
+                    }
+                }
+            }
+        }
+    }
+}

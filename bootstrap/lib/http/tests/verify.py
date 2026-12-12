@@ -62,6 +62,7 @@ def main():
         check(folder, "headers", "core", "request", "headers")
         check(folder, "framing", "core", "request", "headers", "trailers", "framing")
         check(folder, "parser", *REQUEST)
+        check(folder, "partials", *REQUEST, "errors")
         check(folder, "chunks", *REQUEST)
         check(folder, "trailers", *REQUEST)
         check(folder, "query", *REQUEST, "query")

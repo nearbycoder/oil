@@ -1,0 +1,40 @@
+// For each invalid request, report the same class and position whether
+// the offending byte arrives in the first or second span.
+fn all_splits(text: bytes, code: u64) -> unit needs { native } {
+    let reader = 128;
+    let n = http_size(fixture(0, text));
+    let init = value(http_request_init(reader, 4, 512, 8));
+    reject(http_feed(reader, 0, n, true), code);
+    let offset = http_offset(reader);
+    for split in range(wrap_add(n, 1)) {
+        let reset = value(http_reset(reader));
+        match http_feed(reader, 0, split, false) {
+            ok(used) {
+                expect(used, split);
+                reject(http_feed(reader, split, wrap_sub(n, split), true), code)
+            }
+            err(first) { expect(first, code) }
+        };
+        expect(http_offset(reader), offset);
+        require_true(!http_ready(reader));
+        reject(http_feed(reader, 0, 0, true), code)
+    }
+}
+
+fn main() -> unit needs { native } {
+    for i in range(20) {
+        let message = http_error_text(i + 1);
+        require_true(len(message) > 0 && !equal(message, "unknown HTTP error"))
+    };
+    require_true(equal(http_error_text(366), "input wait timed out"));
+    all_splits("GET /%G2 HTTP/1.1\r\nHost: t\r\n\r\n", 4);
+    all_splits("GET / HTTP/1.1\r\n bad\r\n\r\n", 5);
+    all_splits("GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n", 7);
+    all_splits("POST / HTTP/1.1\r\nHost: t\r\nContent-Length: 1\r\nTransfer-Encoding: chunked\r\n\r\n", 8);
+    all_splits("POST / HTTP/1.1\r\nHost: t\r\nContent-Length: 9\r\n\r\n", 9);
+    all_splits("GET / HTTP/1.1\r\nHost: t\r\nConnection: upgrade\r\n\r\n", 10);
+    all_splits("GET / HTTP/1.1\r\nHost: t\n\n", 14);
+    all_splits("POST / HTTP/1.1\r\nHost: t\r\nContent-Length: 4\r\n\r\nxy", 15);
+    all_splits("POST / HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n", 16);
+    all_splits("POST / HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nX: y\r\n\r\n", 17)
+}
