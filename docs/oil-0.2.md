@@ -445,6 +445,16 @@ including a reader that never releases a loan.
 
 ## 4. Compiler and runtime performance
 
+At `69977683` the [checked-read study](../bench/agent/array-reads/)
+compared native `array_get` with the same programs lowered by `oarray`.
+The fare calculation with 62 hits in 64 requests took 2.68% longer
+over 64 pairs and 3.30% longer in a fresh 32-pair run. The other five
+traces took less time in both runs. Native builds saved 5.33–8.11%
+against already lowered source and over 94% when counting the separate
+lowering step. Timings cover whole programs on one shared Linux x64
+host. Both Linux targets matched the independent oracle on all six
+traces and 89 individual requests. ARM64 ran under QEMU.
+
 The [paired build study](../bench/updates/) compared 07b14d6 with cfef96e
 on one shared Linux x64 host. Median application build times fell 28–34%.
 Both targets produced byte-identical images for each workload. The
