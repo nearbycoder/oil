@@ -43,6 +43,7 @@ python3 -IB prepare-arrays.py "$tmp" "$tmp/native-oil" "$host" "$seed" > "$tmp/a
 python3 -IB prepare-const.py "$tmp" "$seed" "$host" > "$tmp/constants.json"
 python3 -IB prepare-folding.py "$tmp" > "$tmp/folding.json"
 python3 -IB prepare-record-options.py "$tmp" "$seed" > "$tmp/record-options.json"
+python3 -IB prepare-generics.py "$tmp" "$tmp/native-oil" > "$tmp/generics.json"
 python3 -IB prepare-wildcards.py "$tmp" "$seed" "$host" > "$tmp/wildcards.json"
 python3 -IB prepare-signed.py "$tmp" "$seed" "$host" > "$tmp/signed.json"
 node ../../examples/wasm-compiler/prepare.mjs > "$tmp/compiler.oil"

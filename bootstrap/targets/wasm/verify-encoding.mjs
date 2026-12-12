@@ -130,6 +130,37 @@ export fn probe(b:bool, r:result)->result {
     assert.equal(many.api.probe(0, 85n), 85n);
   }
 
+  // Substitutions can produce every 2..8-word block signature using just
+  // 33 declarations. Fill the table, then look up a shape again while a
+  // labeled constructor has live field-order scratch.
+  const generic = [], blocks = [];
+  for (let size = 2; size <= 8; size++) {
+    const vars = [..."ABCD"].slice(0, size);
+    const fixed = size - vars.length;
+    for (let prefix = 0; prefix < 2 ** fixed; prefix++) {
+      const name = "G" + size + "_" + prefix;
+      const fields = Array.from({ length: size }, (_, j) =>
+        "x" + j + ":" + (j < fixed ? ((prefix >> j) & 1 ? "bool" : "u64") : vars[j - fixed]));
+      generic.push(`record ${name}<${vars}>(${fields});`);
+      for (let bits = 0; bits < 2 ** vars.length; bits++) {
+        const mask = prefix | (bits << fixed);
+        const args = fields.map((_, j) => (mask >> j) & 1 ? "b" : "42");
+        const row = `${name}(${args})`;
+        blocks.push(`if b{let x=if b{${row}}else{${row}};};`);
+      }
+    }
+  }
+  const all = generic.join("") + `export fn last(b:bool)->u64{
+    ${blocks.join("")}
+    G2_0(x1:b,x0:(if b{G2_0(42,b)}else{G2_0(23,b)}).x0).x0
+  }`;
+  for (const mode of [[], ["--runtime"]]) {
+    const { bytes, api } = compile(all, undefined, mode);
+    assert.equal(section(bytes, 1)(), 509);
+    assert.equal(api.last(1), 42n);
+    assert.equal(api.last(0), 23n);
+  }
+
   // Fill all 1,024 source slots. Distinct packed adapters, three writers
   // and all 22 array helpers coexist with the import and main.
   const exports = Array.from({ length: 1023 }, (_, i) => {

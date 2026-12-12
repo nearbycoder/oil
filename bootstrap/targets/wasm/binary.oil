@@ -12,9 +12,10 @@ fn current_fn() -> u64 needs { native } { descriptor(cell(3)) }
 // slots. Each row holds a name, field slot (variant payload type for
 // enums) and two bounds. An option occupies a tag slot and an i64 slot.
 fn nominal(i: u64) -> u64 { add(275000, mul(i, NOMINAL_SIZE)) }
-// One descriptor per declaration. The upper four bytes of an instance
-// above bit 20 hold scalar IDs in parameter order. Zero means unbound
-// during inference. All other Oil types and descriptors fit below INSTANCE.
+
+// One descriptor per declaration. Bits 0..20 hold its address. The next
+// four bytes hold scalar IDs in parameter order. Zero means unbound during
+// inference. All other Oil types and descriptors fit below INSTANCE.
 fn record_base(t: u64) -> u64 { t % INSTANCE }
 fn instance(d: u64, types: u64) -> u64 { add(d, mul(types, INSTANCE)) }
 fn type_parameter(t: u64) -> bool { t >= 10 && t < 14 }
@@ -27,6 +28,8 @@ fn substitution(types: u64, v: u64) -> u64 {
 }
 
 fn is_nominal(t: u64) -> bool { t >= nominal(0) && t < nominal(256) }
+fn generic_record(d: u64) -> bool needs { native } { is_nominal(d) && get(d, 1) != 0 }
+fn is_plan(t: u64) -> bool { t >= 350000 && t < INSTANCE }
 fn is_enum(t: u64) -> bool needs { native } { is_nominal(t) && get(t, 2) != 0 }
 fn is_record(t: u64) -> bool needs { native } {
     let d = record_base(t);

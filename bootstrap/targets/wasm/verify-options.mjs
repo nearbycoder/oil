@@ -16,8 +16,8 @@ function shared(compile, reject, args, tmp) {
   // Exports and slot limits have target-specific diagnostics.
   const diagnostics = new Map([
     ["borrow.oil", /^: /],
-    ["generic.oil", /^\( /],
-    ["type-variable.oil", /^\( /],
+    ["generic.oil", /^generic functions are unsupported /],
+    ["type-variable.oil", /^generic functions are unsupported /],
     ["export.oil", /cannot export option/],
     ["slots.oil", /too many local slots/],
   ]);

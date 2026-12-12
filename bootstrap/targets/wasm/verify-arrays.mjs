@@ -86,8 +86,9 @@ function shared(compile, reject, tmp, compiler) {
       for (const args of modes) compile(source, undefined, args).api.main();
       continue;
     }
-    // Generic declarations and borrow statements stop at their syntax.
-    const [reason, offset] = message === "invalid type argument" ? ["(", source.indexOf("<")]
+    // Generic functions and borrow statements stop at their syntax.
+    const [reason, offset] = message === "invalid type argument"
+      ? ["generic functions are unsupported", source.indexOf("<")]
       : message === "cannot write to slice while borrowed" ? ["unknown binding", source.indexOf("borrow")]
       : [message, marked.indexOf("@")];
     const error = `${reason} ${offset}`;

@@ -119,7 +119,7 @@ constantTests(compile, reject, tmp);
 loopControlTests(compile, reject, tmp);
 recordTests(compile, reject);
 recordOptionTests(compile, reject, tmp);
-genericTests(compile, reject, compiler);
+genericTests(compile, reject, compiler, tmp);
 enumTests(compile, reject, tmp);
 guardTests(compile, reject, tmp);
 wildcardTests(compile, reject, tmp);

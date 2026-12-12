@@ -166,7 +166,7 @@ fn payload_name(allow_enum: bool) -> u64 needs { native } {
         require(is_nominal(d), "unknown type", start);
         d
     } else { scalar_type() };
-    require(t != 0 && !at_word("[") && (!is_nominal(t) || get(t, 1) == 0) &&
+    require(t != 0 && !at_word("[") && !generic_record(t) &&
         (allow_enum || !is_enum(t)) && value_width(t) <= 7,
         if allow_enum { "invalid result payload type" } else { "invalid variant payload type" }, start);
     t
@@ -237,6 +237,15 @@ fn check_substitution(d: u64, v: u64, t: u64, at: u64) -> unit needs { native } 
     require(t != 6 || (get(d, 5) & type_scale(v)) == 0, "invalid option payload type", at)
 }
 
+// Keep an out-of-scope type parameter distinct from a known nominal
+// type that cannot be used as a scalar argument or a nested field.
+fn check_type_scope() -> unit needs { native } {
+    let c = source(pos(cursor()));
+    if c >= 65 && c <= 90 {
+        must(is_nominal(cell(function_slot(cursor(), true))), "unknown type")
+    }
+}
+
 fn record_annotation(d: u64) -> u64 needs { native } {
     must(eat("<"), "expected record type arguments");
     let types = fold i in range(get(d, 1)) with packed = 0 {
@@ -244,6 +253,7 @@ fn record_annotation(d: u64) -> u64 needs { native } {
         must(!at_word(">") && !at_word(">="), "wrong record type argument count");
         let at = pos(cursor());
         let v = add(10, i);
+        check_type_scope();
         let t = scalar_type();
         require(!at_word("["), "invalid type argument", at);
         check_substitution(d, v, t, at);
@@ -299,7 +309,7 @@ fn type_name(bounds: u64) -> u64 needs { native } {
                     let name = ident();
                     let t = cell(function_slot(name, true));
                     require(is_nominal(t), "unknown type", pos(name));
-                    if get(t, 1) != 0 { record_annotation(t) } else {
+                    if generic_record(t) { record_annotation(t) } else {
                         must(!at_word("<"), "unexpected record type arguments");
                         t
                     }
@@ -365,6 +375,7 @@ fn record_field(d: u64, bounds: u64) -> u64 needs { native } {
         put(bounds, 1, max_u64());
         v
     } else { if eat("option") { option_annotation(d) } else {
+        check_type_scope();
         must(integer_span() != 0 || at_word("bool"), "expected scalar field");
         type_name(bounds)
     } }
@@ -619,7 +630,7 @@ fn frame() -> u64 needs { native } { parser_frame(cell(6)) }
 fn field(i: u64) -> u64 needs { native } { get(frame(), i) }
 fn save(i: u64, x: u64) -> unit needs { native } { put(frame(), i, x) }
 fn phase(n: u64) -> unit needs { native } { save(0, n) }
-fn frame_slots() -> u64 needs { native } { add(300000, mul(cell(6), 8)) }
+fn frame_slots() -> u64 needs { native } { add(300000, mul(cell(6), 9)) }
 
 fn enter(n: u64) -> unit needs { native } {
     must(cell(6) < 512, "nesting limit");
@@ -814,6 +825,7 @@ fn declaration() -> unit needs { native } {
     let local = !visible && eat("private");
     need("fn");
     let name = ident();
+    must(!at_word("<"), "generic functions are unsupported");
     if local {
         require(!is_at(name, "main"), "private main", pos(name));
         mark_private(name)
@@ -894,7 +906,7 @@ fn header() -> unit needs { native } {
         if integer_type(t) { value(t, cell(bounds), get(bounds, 1)) } else { unknown(t) };
         must(cell(8) != 64, "unit argument");
         if visible {
-            must(t != SIGNED && !is_array(t), "export requires scalar parameters");
+            must(t != SIGNED && !is_array(t) && t < INSTANCE, "export requires scalar parameters");
             check_export(t, at)
         };
         let b = bind(param);
@@ -912,7 +924,7 @@ fn header() -> unit needs { native } {
     let result_at = pos(cursor());
     put(d, 2, type_name(signature_bounds(d, 16)));
     if visible {
-        must(get(d, 2) != SIGNED && !is_array(get(d, 2)), "export requires scalar return");
+        must(get(d, 2) != SIGNED && !is_array(get(d, 2)) && get(d, 2) < INSTANCE, "export requires scalar return");
         check_export(get(d, 2), result_at)
     };
     require(!entry || (!visible && cell(5) == 0 && get(d, 2) == 64),
@@ -929,7 +941,8 @@ fn header() -> unit needs { native } {
 fn finish_function() -> unit needs { native } {
     let d = current_fn();
     require(cell(8) == get(d, 2), "return type mismatch",
-            if cell(8) == SIGNED || get(d, 2) == SIGNED || is_array(cell(8)) || is_array(get(d, 2)) {
+            if cell(8) == SIGNED || get(d, 2) == SIGNED || is_array(cell(8)) || is_array(get(d, 2)) ||
+                    cell(8) >= INSTANCE || get(d, 2) >= INSTANCE {
                 pos(cell(d))
             } else { pos(cursor()) });
     let bounds = signature_bounds(d, 16);
@@ -1853,7 +1866,10 @@ fn has_field(order: u64, count: u64, index: u64) -> bool needs { native } {
 
 fn record_argument(d: u64, i: u64) -> u64 needs { native } {
     let labeled = kind(cursor()) == 1 && is_at(add(cursor(), 1), ":");
-    if i == 0 && labeled { save(9, frame_slots()) };
+    if i == 0 && labeled {
+        save(9, frame_slots());
+        put(field(9), 8, cell(7))
+    };
     let order = field(9);
     must(labeled == (order != 0), "mixed positional and labeled fields");
     if labeled {
@@ -1901,6 +1917,34 @@ fn arrange_fields(d: u64, order: u64, count: u64) -> unit needs { native } {
     reload_fields(parameter_slot(d, prefix), width(d))
 }
 
+// If the entire update consists of local.get instructions, load just
+// the selected slots in declaration order. The 64-slot limit makes each
+// index a single byte. Any other instruction keeps the usual stack path,
+// including all calls, traps and writes, even to fully replaced fields.
+fn local_update(t: u64, order: u64, count: u64) -> bool needs { native } {
+    let start = get(order, 8);
+    let overrides = fold i in range(count) with words = 0 {
+        add(words, width(parameter_type(t, get(order, i))))
+    };
+    let total = add(overrides, width(t));
+    let loads = sub(cell(7), start) == mul(2, total) &&
+        fold i in range(total) with valid = true { valid && get(start, mul(i, 2)) == 32 };
+    if loads {
+        let first = add(start, 1);
+        for i in range(width(t)) { put(35, i, get(first, mul(2, add(overrides, i)))) };
+        let end = fold i in range(count) with at = first {
+            let index = get(order, i);
+            let slot = parameter_slot(t, index);
+            let n = width(parameter_type(t, index));
+            for j in range(n) { put(35, add(slot, j), get(at, mul(j, 2))) };
+            add(at, mul(n, 2))
+        };
+        set(7, start);
+        for i in range(width(t)) { emit(32); unsigned(get(35, i)) }
+    };
+    loads
+}
+
 // Constructor frame slot 11 holds fresh substitutions. The enclosing
 // annotation is only a hint for absence, never evidence that a present
 // value has the right type. An earlier field takes precedence over it.
@@ -1940,10 +1984,10 @@ fn finish_update() -> unit needs { native } {
     if eat(",") { must(at_word(")"), "record update base must be last") };
     need(")");
     // The entire base is above the overrides on the stack. With no
-    // overrides it is already the answer. Otherwise pop it in reverse,
-    // saving only the fields that were not supplied explicitly.
+    // overrides it is already the answer. If we cannot select local
+    // loads directly, pop it in reverse and save the inherited fields.
     let count = field(3);
-    if count != 0 {
+    if count != 0 && !local_update(d, field(9), count) {
         let order = field(9);
         let n = get(field(2), 3);
         for i in range(n) {
@@ -2050,7 +2094,8 @@ fn call(name: u64) -> unit needs { native } {
 }
 
 fn argument_mismatch(expected: u64) -> unit needs { native } {
-    require(expected < INSTANCE && cell(8) < INSTANCE, "record argument mismatch", field(6));
+    require(!generic_record(field(2)), "record field type mismatch", field(6));
+    require(expected < INSTANCE && cell(8) < INSTANCE, "record argument mismatch", pos(field(10)));
     require(!is_array(expected) && !is_array(cell(8)), "array argument mismatch", pos(field(10)));
     let signed = expected == SIGNED || cell(8) == SIGNED;
     let optional = is_option(expected) || is_option(cell(8));
@@ -2077,7 +2122,7 @@ fn argument() -> unit needs { native } {
         } else { if cell(8) != expected { argument_mismatch(expected) } };
         if integer_type(expected) {
             require(fits_bounds(signature_bounds(field(2), field(8))),
-                    if is_record(field(2)) && (expected == SIGNED || get(field(2), 1) != 0) {
+                    if generic_record(field(2)) || (expected == SIGNED && is_record(field(2))) {
                         "field outside declared range"
                     } else { "argument outside declared range" }, field(6))
         }
@@ -2215,7 +2260,7 @@ fn action_step(p: u64) -> unit needs { native } {
             must(t == 126, "expected u64 input");
             plan(0, field(3), false)
         } else {
-            must(t >= 350000 && t < INSTANCE, "expected a deferred effect");
+            must(is_plan(t), "expected a deferred effect");
             if is_at(name, "run") {
                 must(eat(",") && !at_word(")") && !at_word(","), "missing service");
                 save(3, t);
@@ -2589,8 +2634,7 @@ fn reduction(p: u64) -> unit needs { native } {
         }
     } else {
         if p == 14 {
-            must(cell(8) != ABSENT, "cannot infer option payload");
-            must(cell(8) != 3 && cell(8) != 64 && (cell(8) < 350000 || cell(8) >= INSTANCE), "invalid accumulator");
+            must(cell(8) != 3 && cell(8) != 64 && cell(8) != ABSENT && !is_plan(cell(8)), "invalid accumulator");
             save(6, cell(8));
             // The initial value's bounds need not hold on later iterations.
             unknown(cell(8));

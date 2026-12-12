@@ -364,8 +364,9 @@ handlers are unsupported.
 
 ### Generic records
 
-Both modes accept one to four distinct uppercase type parameters. Each
-must appear in a field, either directly or as the payload of an option.
+Both modes accept one to four distinct type parameters. Their names
+start with an uppercase ASCII letter and belong to the declaration.
+Each must appear in a field, either directly or as the payload of an option.
 Type arguments are concrete `u64`, `bool`, `bytes` or `slice`. A parameter
 used in any option cannot be a slice, even in a plain field. An unsigned
 parameter field has the full `u64` range. Concrete integer fields can
@@ -398,17 +399,20 @@ An isolated `let x = Entry(42, none);` fails with
 The declaration and ordered arguments determine equality. Every override
 must agree with the base, even when all fields are supplied. All instances
 share one declaration slot. Functions taking instantiated records use the
-[16-word argument limit](capacity.md). Generic functions, narrow or ranged
-type arguments, nested options, record arguments to type parameters and
-generic records in result or enum payloads are unsupported.
+[16-word argument limit](capacity.md). A declaration such as `fn copy<T>`
+fails with `generic functions are unsupported`. Use concrete substitutions
+in function signatures. Signed, narrow and ranged type arguments, nested
+options, records as type arguments and generic records in result or enum
+payloads are unsupported.
 
 ### Enums
 
 Declare an enum before the functions in its file. Give it one to eight
 distinct variants. Enum and variant names start with an uppercase ASCII
 letter. Each variant carries exactly one `u64`, `bool`, `bytes`, `slice` or
-previously declared record of up to seven words. Use a record for checked
-field bounds. A variant cannot directly carry a result or another enum.
+previously declared non-generic record of up to seven words. Use a record
+for checked field bounds. A variant cannot directly carry a result or
+another enum.
 
 ```oil
 record Sample(total: u64, count: u64[1..=8]);
@@ -483,7 +487,8 @@ export fn first_or(input: bytes, fallback: u64) -> u64 {
 an option type from the return signature, a call parameter, a record field
 or an annotated local such as `let flag: option<bool> = none;`. That type
 flows through parentheses, `if` branches, match arms and fold initializers.
-Each branch is checked independently. A fold body uses the accumulator's type.
+Only a [generic option field](#generic-records) can defer the payload type
+of `none` to another branch. A fold body uses the accumulator's type.
 The function names `some` and `none` are reserved. Bare references to
 locals with these names still work.
 
@@ -497,16 +502,16 @@ Options use an i32 tag (0 for `some`, 1 for `none`) and an i64 payload,
 zeroed for `none`. This keeps all 64 bits and distinguishes `some(0)`,
 `some(false)` and `some("")` from absence. Options and results are distinct
 types. Use an [explicit match](../../tests/option/pass/mixed.oil) to convert
-between them. `try` and deferred handlers require results. A record with
-option fields can be an enum or result payload. An option cannot be the
+between them. `try` and deferred handlers require results. A non-generic
+record with option fields can be an enum or result payload. An option cannot be the
 direct payload of another option, enum or result, or appear in an exported
 signature, even with `--wide-results`.
 
 ### Typed results
 
 In both modes, each side of `result<Success, Error>` can be `u64`, `bool`,
-`bytes`, `slice`, a record or an enum. Each side can use up to seven words,
-including an enum's tag. This leaves room for six record words inside
+`bytes`, `slice`, a non-generic record or an enum. Each side can use up to
+seven words, including an enum's tag. This leaves room for six record words inside
 an enum carried by a result. The [nested example](../../tests/record-options/pass/nested.oil)
 uses all six for three options and forwards both result arms through `try`.
 An [array](#fixed-arrays) can also be the success type when the error
@@ -1118,6 +1123,7 @@ It also covers [both result ABIs](verify-wide.mjs),
 [record layouts, labeled arguments, updates and evaluation order](verify-records.mjs),
 [fixed array calls, projections, checked reads, updates and limits](verify-arrays.mjs),
 [all 79 layouts with option fields, projection slots and tagged payloads](verify-record-options.mjs),
+[generic record substitutions, inference and layout](verify-generics.mjs),
 [enum matches, nominal results and typed recovery](verify-enums.mjs),
 [guard order, fallbacks and payload bindings](verify-guards.mjs),
 [final wildcards and native diagnostic locations](verify-wildcards.mjs),
@@ -1130,13 +1136,30 @@ It also covers [both result ABIs](verify-wide.mjs),
 long names and sections, scope, type and arithmetic errors, resource limits
 and file creation.
 
+The [generic record tests](verify-generics.mjs) run the native
+[box](../../tests/generic-options/pass/box.oil) and
+[inference](../../tests/generic-options/pass/inference.oil) examples
+unchanged. The [fixture generator](prepare-generics.py) checks all 256
+ordered scalar and 81 optional substitutions in the final declaration
+slot against native Oil. Both modes compare module bytes with the rebuilt
+Wasm compiler and compare all 16 four-field `u64` and `bool` layouts with
+concrete records. The original native generic option matrix uses 66,401
+source bytes and runs only in runtime mode. Its module matches the
+81 concrete declarations byte for byte, including updates with 64 live slots.
+
+Of the 93 native [record](../../tests/generic-records/) and
+[option field](../../tests/generic-options/) rejection cases, 70 match
+both message and byte offset. Three projections have different offsets.
+Wasm rejects 15 generic functions and four uses of borrow syntax earlier.
+One unused result parameter is accepted because Wasm has no `--must-use`.
+
 The [array tests](verify-arrays.mjs) share the [native fixtures](../../tests/native-arrays/).
 They compare all 36 positions with known values and equivalent positional
 records, including byte-for-byte module checks. The native window example
 runs unchanged on Linux. Wasm uses a direct call to its sole callback.
 Of the 70 native rejection cases, 67 have matching messages and byte
-offsets. Wasm rejects generic and borrow syntax earlier and accepts an
-unused result binding that native `--must-use` rejects.
+offsets. Wasm rejects generic functions and borrow syntax earlier and
+accepts an unused result binding that native `--must-use` rejects.
 
 The [native update fixtures](../../tests/array-with/) check every word
 of the original and the copy for all 36 positions. Literal and computed

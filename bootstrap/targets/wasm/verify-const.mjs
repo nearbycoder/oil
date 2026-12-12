@@ -12,11 +12,11 @@ function shared(compile, reject, args, tmp, corpus) {
   assert.deepEqual(image("named"), image("plain"));
 
   // Keep the established Wasm wording for runtime subtraction and
-  // record arguments. Generic declarations fail at the '<' in Wasm.
+  // record arguments. Generic functions fail at the '<' in Wasm.
   for (const { marked, message } of corpus.rejected) {
     let reason = message;
     if (message === "invalid type parameter") {
-      reject(marked.replace("@", ""), new RegExp(`^\\( ${marked.indexOf("<")}\\n$`), args);
+      reject(marked.replace("@", ""), `generic functions are unsupported ${marked.indexOf("<")}\n`, args);
       continue;
     }
     if (message === "possible underflow" && marked.split("@")[0].includes("fn ")) {

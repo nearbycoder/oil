@@ -6,7 +6,8 @@
 // Nominal descriptors use 275000..287287. Wasm signatures use 290000..297745
 // (2074 functions/imports plus up to 508 block types, three cells each).
 // Block descriptors use 297800..299835, including one candidate for lookup.
-// Field order or saved payload slots use 300000..304103 (eight per frame).
+// Field order and code start or saved payload slots use 300000..304616
+// (nine per frame).
 // Constant lookup uses 305000..309095, name/value pairs 309096..313191
 // and the independent expression stack 313192..314727 (512 triples).
 // Record field bounds use 315000..315127 (one pair per physical slot).
@@ -44,6 +45,7 @@
 
 const NOMINAL_SIZE: u64 = 48;
 const INSTANCE: u64 = 2097152;
+// Option flag without a payload ID, only while inferring an option field.
 const ABSENT: u64 = 128;
 const CONSTANT_LIMIT: u64 = 2048;
 const CONSTANT_MASK: u64 = 2 * CONSTANT_LIMIT - 1;
@@ -250,7 +252,7 @@ fn string_token(start: u64) -> unit needs { native } {
 // Split ">=" after one through four scalar arguments of a record annotation.
 // Check the let prefix to leave comparisons in labeled arguments alone.
 fn closes_record(i: u64) -> bool needs { native } {
-    let open = fold j in range(4) with end = i {
+    let open = fold j in range(3) with end = i {
         if end >= 6 && kind(sub(end, 1)) == 1 && is_at(sub(end, 2), ",") {
             sub(end, 2)
         } else { end }

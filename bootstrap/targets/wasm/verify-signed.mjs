@@ -42,8 +42,9 @@ function oracle(compile, reject, tmp, compiler) {
 
   for (const [marked, message] of rejected) {
     const source = marked.replace("@", "") + " fn main()->unit{}";
-    // Generics and function-typed parameters fail at their syntax in Wasm.
-    const [reason, offset] = message === "invalid type argument" ? ["(", source.indexOf("<")]
+    // Generic functions and function-typed parameters fail at their syntax.
+    const [reason, offset] = message === "invalid type argument" && source.startsWith("fn ")
+      ? ["generic functions are unsupported", source.indexOf("<")]
       : message === "expected unrestricted callback scalar" ? ["expected identifier", source.indexOf("fn(") + 2]
       : [message, marked.indexOf("@")];
     const error = `${reason} ${offset}`;
