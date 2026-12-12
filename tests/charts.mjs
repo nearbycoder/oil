@@ -56,6 +56,21 @@ const altered = structuredClone(scaling);
 altered.results[0].before.median_ms++;
 assert.throws(() => compilerScaling(altered));
 const ordered = read("bench/language/order.json");
+const callers = read("bench/language/callers.json");
+assert.equal(compilerScaling(callers).split('class="bar oil"').length - 1, 8);
+assert.deepEqual(callers.compilers, scaling.compilers);
+assert.deepEqual(ordered.compilers.after, scaling.compilers.after);
+for (const [i, row] of ordered.results.entries()) {
+  const direct = scaling.results[i], reverse = callers.results[i];
+  for (const key of ["id", "target", "stdout"]) {
+    assert.equal(row[key], direct[key]);
+    assert.equal(row[key], reverse[key]);
+  }
+  assert.equal(row.input_sha256, direct.input_sha256);
+  assert.equal(row.forward_input_sha256, reverse.input_sha256);
+  assert.equal(row.before.output_sha256, direct.after.output_sha256);
+  assert.equal(row.after.output_sha256, reverse.after.output_sha256);
+}
 const orderPlot = compilerScaling(ordered, true);
 assert.equal(orderPlot.split("<span>caller</span>").length - 1, 8);
 assert.equal(orderPlot.split("<span>callee</span>").length - 1, 8);

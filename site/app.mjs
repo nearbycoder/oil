@@ -323,11 +323,13 @@ function switchRun(ids, select) {
     };
   });
 }
-switchRun(["build-revisions", "build-order"], (order) => {
-  $("build-revisions-view").hidden = !!order;
-  $("build-order-view").hidden = !order;
-  $("build-samples").hidden = !!order;
-  $("order-samples").hidden = !order;
+const buildViews = ["build-revisions", "build-callers", "build-order"];
+const buildSamples = ["build-samples", "callers-samples", "order-samples"];
+switchRun(buildViews, (selected) => {
+  buildViews.forEach((id, index) => {
+    $(id + "-view").hidden = index !== selected;
+    $(buildSamples[index]).hidden = index !== selected;
+  });
 });
 const pureMarkup = $("checks").innerHTML;
 const pureScope = $("check-scope").textContent;

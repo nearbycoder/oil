@@ -7,62 +7,76 @@ foreign executables, outside the compile timer.
 
 ## Recorded builds
 
-[Source at 0a601d1](https://github.com/nearbycoder/oil/tree/0a601d12e49d5dbe08aec7f9464b38ed13d37e15)
-and [raw samples](results.json) cover 31 timed builds per cell on an
-AMD Ryzen AI Max+ 395 running Linux x64, pinned to logical CPU 19.
-Both compiler versions produced the expected output on each target.
-Each cell reports a median. The image change refers to the generated
-executable. The x64 seed itself grew from 151,140 to 163,532 bytes.
+[Oil at 7d582fc](https://github.com/nearbycoder/oil/tree/7d582fcc47c9f3654b26102ba0b86a703953107e) and
+[the preceding seed](https://github.com/nearbycoder/oil/tree/b9a0b81f89b5df0abdaed2c3818116baa0cf36b2)
+each compiled four programs for two output targets. The Linux x64 host
+used logical CPU 19 of an AMD Ryzen AI Max+ 395. Every cell is a median
+of 31 builds after two warmups. We checked the executable and stdout
+outside each timed build. The x64 seed grew from 163,532 to 176,800 bytes.
 
-| Program | Target | Before (ms) | After (ms) | Time saved | Image change (bytes) |
-|---|---|---:|---:|---:|---:|
-| `many_functions` | linux-x64 | 21.731 | 20.594 | 5.2% | -3 |
-| `many_functions` | linux-arm64 | 23.667 | 22.694 | 4.1% | 0 |
-| `fanout` | linux-x64 | 18.324 | 17.428 | 4.9% | -351 |
-| `fanout` | linux-arm64 | 18.998 | 18.050 | 5.0% | 0 |
-| `deep_chain` | linux-x64 | 15.972 | 14.969 | 6.3% | -6,395 |
-| `deep_chain` | linux-arm64 | 16.425 | 15.542 | 5.4% | 0 |
-| `repeated_files` | linux-x64 | 15.659 | 14.802 | 5.5% | -4,099 |
-| `repeated_files` | linux-arm64 | 16.021 | 15.277 | 4.6% | 0 |
+### Callees first
 
-The compiler takes the direct path for programs that declare dependencies
-first. It builds a call graph on demand when a call precedes its definition.
-These fixtures exercise the direct path. They cannot isolate the impact of
-a particular optimization or predict timings for forward calls. The
-[forward call suite](../../bootstrap/tests/forward/) covers correctness
-including long chains, cycles and shared callees.
+[Raw samples](results.json) show a 26.8% to 33.8% reduction in median
+time. The compiler handles these programs directly. It stops scanning
+a signature at its closing parenthesis, reads packed token positions
+once per comparison and handles common expression states first.
 
-To replay the checked-in snapshot, check out the compiler and sources
-at the revision linked above and pass the saved JSON path to `--check`.
-The runner validates source, compiler, program and sample integrity.
-Replays do not require identical wall times.
+| Program | Target | Before (ms) | After (ms) | Time saved |
+|---|---|---:|---:|---:|
+| `many_functions` | linux-x64 | 21.283 | 14.796 | 30.5% |
+| `many_functions` | linux-arm64 | 23.179 | 16.977 | 26.8% |
+| `fanout` | linux-x64 | 18.018 | 11.993 | 33.4% |
+| `fanout` | linux-arm64 | 18.634 | 12.747 | 31.6% |
+| `deep_chain` | linux-x64 | 15.497 | 10.258 | 33.8% |
+| `deep_chain` | linux-arm64 | 16.191 | 10.945 | 32.4% |
+| `repeated_files` | linux-x64 | 15.246 | 10.281 | 32.6% |
+| `repeated_files` | linux-arm64 | 15.771 | 10.745 | 31.9% |
+
+### Callers first
+
+The [second comparison](callers.json) reverses declaration and file
+order for both revisions. Each program starts with `main`. The compiler
+indexes dependencies on demand, then visits them before emitting calls.
+Changes to name lookup and graph traversal also apply on this path.
+Median build times fell by 33.6% to 43.7%. The two compiler versions
+produced byte-identical programs for every matched source order and target.
+The [forward call suite](../../bootstrap/tests/forward/) exercises cycles,
+long dependency chains and shared callees.
+
+| Program | Target | Before (ms) | After (ms) | Time saved |
+|---|---|---:|---:|---:|
+| `many_functions` | linux-x64 | 25.559 | 16.053 | 37.2% |
+| `many_functions` | linux-arm64 | 27.455 | 18.226 | 33.6% |
+| `fanout` | linux-x64 | 22.088 | 12.548 | 43.2% |
+| `fanout` | linux-arm64 | 22.655 | 13.317 | 41.2% |
+| `deep_chain` | linux-x64 | 19.191 | 10.802 | 43.7% |
+| `deep_chain` | linux-arm64 | 19.623 | 11.427 | 41.8% |
+| `repeated_files` | linux-x64 | 18.416 | 10.742 | 41.7% |
+| `repeated_files` | linux-arm64 | 18.897 | 11.171 | 40.9% |
 
 ## Declaration order
 
-The [order study](order.json) uses the same x64 seed from
-[0a601d1](https://github.com/nearbycoder/oil/tree/0a601d12e49d5dbe08aec7f9464b38ed13d37e15)
-for both sides. It reverses whole function declarations within each
-fixture and reverses input file order for the 33-file project. The
-caller-first programs start with `main`. Each CPU label identifies the
-output target. All builds ran on the same x64 host and core as the
-compiler comparison, with 31 timed rounds after two warmups.
+The [order study](order.json) compares the two input layouts using
+only the new compiler. It measures the cost of putting callers first.
+The percentage includes indexing, lookup, layout and measurement noise.
 
 | Program | Target | Callees first (ms) | Callers first (ms) | Change in time |
 |---|---|---:|---:|---:|
-| `many_functions` | linux-x64 | 20.693 | 24.870 | +20.2% |
-| `many_functions` | linux-arm64 | 22.744 | 27.183 | +19.5% |
-| `fanout` | linux-x64 | 17.220 | 21.354 | +24.0% |
-| `fanout` | linux-arm64 | 18.084 | 22.191 | +22.7% |
-| `deep_chain` | linux-x64 | 14.874 | 18.546 | +24.7% |
-| `deep_chain` | linux-arm64 | 15.555 | 19.212 | +23.5% |
-| `repeated_files` | linux-x64 | 14.704 | 17.879 | +21.6% |
-| `repeated_files` | linux-arm64 | 15.340 | 18.392 | +19.9% |
+| `many_functions` | linux-x64 | 14.415 | 15.735 | +9.2% |
+| `many_functions` | linux-arm64 | 16.309 | 17.691 | +8.5% |
+| `fanout` | linux-x64 | 11.666 | 12.362 | +6.0% |
+| `fanout` | linux-arm64 | 12.373 | 13.084 | +5.7% |
+| `deep_chain` | linux-x64 | 9.985 | 10.599 | +6.1% |
+| `deep_chain` | linux-arm64 | 10.604 | 11.241 | +6.0% |
+| `repeated_files` | linux-x64 | 9.975 | 10.469 | +4.9% |
+| `repeated_files` | linux-arm64 | 10.431 | 10.904 | +4.5% |
 
-Executable sizes and observed program outputs stayed the same. Function
-layout changed the executable hashes for `many_functions` and
-`repeated_files`. The current compiler builds the dependency graph only
-when needed. The timing difference includes changes in declaration order,
-lookup and layout, so it cannot be attributed to a single function.
+Before this change the measured overhead was 19.5% to 24.7%. It is now
+4.5% to 9.2% on these inputs. See the previous [revision comparison](previous.json)
+and [order study](previous-order.json). To replay either earlier report,
+use [the earlier runner and seeds](https://github.com/nearbycoder/oil/tree/b9a0b81f89b5df0abdaed2c3818116baa0cf36b2).
+The studies use different samples. The direct comparison of two revisions
+with the same input order above controls for that difference.
 
 Use these commands for a new run. The comparison requires only the
 current seed and the matching emulator. No earlier compiler is used.
@@ -82,7 +96,7 @@ with callers first. The table shows the percentage change in time.
 
 Use a Linux x64 or ARM64 host, Python 3.11 or later, an executable temporary
 directory and a local Git checkout containing
-[`77dbeced`](https://github.com/nearbycoder/oil/commit/77dbeced14d787101510725139bdbab8c230981d).
+[`b9a0b81f`](https://github.com/nearbycoder/oil/commit/b9a0b81f89b5df0abdaed2c3818116baa0cf36b2).
 The runner reads the earlier seed from that commit and the later seed from
 `bootstrap/seeds/` in this checkout. It checks each against its own
 `bootstrap/SHA256SUMS` before running either. Review
@@ -98,6 +112,8 @@ root, run the following commands. Choose an allowed logical CPU with
 python3 -m unittest bench.language.test_run
 python3 bench/language/run.py --core 19 > language-local.json
 python3 bench/language/run.py --check language-local.json
+python3 bench/language/run.py --callers-first --core 19 > callers-local.json
+python3 bench/language/run.py --callers-first --check callers-local.json
 ```
 
 For a smoke test use `--warmups 0 --runs 1`. The unit tests can run without
@@ -116,7 +132,7 @@ python3 bench/language/run.py --before ./old-oil --after ./new-oil --check custo
 
 ## Programs
 
-The default inputs place callees before callers so both seeds accept the same bytes.
+The default inputs put callees first. With `--callers-first`, both compilers read the same reordered source files.
 Counts include `main` and exclude builtins. Each program must exit zero, keep
 stderr empty and print exactly the decimal value shown plus one newline.
 
