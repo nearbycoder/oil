@@ -99,9 +99,13 @@ def parsing():
     for _ in range(220):
         digits = str(rng.randrange(1, 10 ** rng.randrange(2, 48)))
         samples.append(f"{rng.choice(['-', '+', ''])}0.{digits}e{rng.randint(-325, 308)}")
+    for width in range(1, 21):
+        samples.extend(["9" * width, "0" * width, "1" + "0" * (width - 1)])
     prefixes = [("", 0), (" ", 0), ("+", 0), (".", 0), ("e9", 0), ("003x", 3), ("12.e+", 12),
                 ("12e-2 s", 0.12), ("+2e", 2), ("-.4x", -0.4), ("3 4", 3), ("0xFF", 0),
-                ("  -0xF", 0), ("-0x", 0), ("-00xa", -0.0)]
+                ("  -0xF", 0), ("-0x", 0), ("-00xa", -0.0),
+                ("1X23456789012345678", 1), ("999999999999999999x", float("9" * 18)),
+                ("99e++12", 99), ("123.45.67", 123.45)]
     values = [(s, float(s)) for s in samples] + prefixes
     flags = gawk('{print (typeof($0) == "strnum")}', [s for s, _ in values])
     for (s, expected), flag in zip(values, flags, strict=True):

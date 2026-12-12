@@ -13,6 +13,8 @@ seed="./seeds/oil-linux-$host"
 python3 "$tests/test.py" "$d"
 cp "$tests/format_bench.oil" "$d/format_bench.oil"
 echo 58888885 >"$d/format_bench.expected"
+cp "$tests/parse_bench.oil" "$d/parse_bench.oil"
+echo 11431138452847993 >"$d/parse_bench.expected"
 for source in "$d"/*.oil; do
     path=${source%.oil}
     for cpu in "$host" "$other"; do

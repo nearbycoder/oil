@@ -367,39 +367,56 @@ fn an_span(first: u64, length: u64) -> bool {
         (length == 0 || first >= 3410000 || wrap_add(first, length) <= 3400000)
 }
 
+fn an_parse_decimal(first: u64, length: u64) -> u64 needs { native } {
+    let end = wrap_add(first, length);
+    an_set(3400003, first);
+    an_set(3400004, 0);
+    an_set(3400005, 0);
+    while an_white(an_peek(end)) { an_next() };
+    let minus = an_take_sign(end);
+    let pos = cell(3400003);
+    // In decimal mode GNU awk rejects a hexadecimal prefix outright,
+    // returning positive zero even for a leading minus.
+    let hex = wrap_add(pos, 1) < end && cell(pos) == 48 &&
+        (cell(wrap_add(pos, 1)) == 88 || cell(wrap_add(pos, 1)) == 120);
+    let negative = minus && !hex;
+    let integral = an_scan_digits(end);
+    let fractional = if an_peek(end) == 46 { an_next(); an_scan_digits(end) } else { 0 };
+    if integral == 0 && fractional == 0 { 0 } else {
+        let exponent = an_scan_exponent(end, 69);
+        while an_white(an_peek(end)) { an_next() };
+        if cell(3400003) == end { an_set(3400001, 1) };
+        let count = cell(3400004);
+        let order = wrap_sub(wrap_add(exponent, count), wrap_add(fractional, 1));
+        if count == 0 || order < 999999676 { an_sign(negative, 0) } else {
+            if order > 1000000308 { an_bad(2) } else {
+                let kept = if count > 800 { 800 } else { count };
+                let power = wrap_sub(wrap_add(order, 1), kept);
+                an_checked(an_sign(negative, an_decimal(kept, power)))
+            }
+        }
+    }
+}
+
+// Up to 19 unsigned decimal digits fit exactly in a u64. Numeric fields
+// matching this common case need no scanner state or decimal scratch.
 fn an_parse(first: u64, length: u64) -> u64 needs { native } {
     an_set(3400000, 0);
     an_set(3400001, 0);
-    if !an_span(first, length) {
-        an_bad(4)
-    } else {
-        let end = wrap_add(first, length);
-        an_set(3400003, first);
-        an_set(3400004, 0);
-        an_set(3400005, 0);
-        while an_white(an_peek(end)) { an_next() };
-        let minus = an_take_sign(end);
-        let pos = cell(3400003);
-        // In decimal mode GNU awk rejects a hexadecimal prefix outright,
-        // returning positive zero even for a leading minus.
-        let hex = wrap_add(pos, 1) < end && cell(pos) == 48 &&
-            (cell(wrap_add(pos, 1)) == 88 || cell(wrap_add(pos, 1)) == 120);
-        let negative = minus && !hex;
-        let integral = an_scan_digits(end);
-        let fractional = if an_peek(end) == 46 { an_next(); an_scan_digits(end) } else { 0 };
-        if integral == 0 && fractional == 0 { 0 } else {
-            let exponent = an_scan_exponent(end, 69);
-            while an_white(an_peek(end)) { an_next() };
-            if cell(3400003) == end { an_set(3400001, 1) };
-            let count = cell(3400004);
-            let order = wrap_sub(wrap_add(exponent, count), wrap_add(fractional, 1));
-            if count == 0 || order < 999999676 { an_sign(negative, 0) } else {
-                if order > 1000000308 { an_bad(2) } else {
-                    let kept = if count > 800 { 800 } else { count };
-                    let power = wrap_sub(wrap_add(order, 1), kept);
-                    an_checked(an_sign(negative, an_decimal(kept, power)))
-                }
-            }
+    if !an_span(first, length) { an_bad(4) } else {
+        if length == 0 { 0 } else {
+            if length <= 19 && an_digit(cell(first)) {
+                let n = fold i in range(length) with v = 0 {
+                    let c = cell(wrap_add(first, i));
+                    if an_digit(c) && v != 18446744073709551615 {
+                        wrap_add(wrap_mul(v, 10), wrap_sub(c, 48))
+                    } else { 18446744073709551615 }
+                };
+                if n != 18446744073709551615 {
+                    an_set(3400001, 1);
+                    an_uint(n)
+                } else { an_parse_decimal(first, length) }
+            } else { an_parse_decimal(first, length) }
         }
     }
 }

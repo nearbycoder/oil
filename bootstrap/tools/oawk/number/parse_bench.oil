@@ -1,0 +1,12 @@
+// Parse one million unsigned fields of lengths 1..12. Consume every
+// numeric value in a checksum rather than printing individual fields.
+fn main() -> unit needs { native, stdout } {
+    for i in range(12) {
+        let stored = put_cell(i, wrap_add(49, i % 9));
+    };
+    let checksum = fold i in range(1000000) with total = 0 {
+        let n = an_parse(0, wrap_add(i % 12, 1));
+        wrap_add(total, an_index(n))
+    };
+    print(checksum)
+}
