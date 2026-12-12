@@ -94,6 +94,77 @@ fn inf_stored(b: u64) -> unit needs { native } {
     }
 }
 
+// Canonical Huffman trees. Slots 65..79 count symbols at each width,
+// 81..95 are insertion cursors, and 97..111 record available prefixes.
+// A leaf stores symbol + 1, zero is invalid, and a branch points at the
+// relative slot of its two children. All roots start at or above 512.
+fn inf_tree(b: u64, lengths: u64, n: u64, root: u64, kind: u64) -> unit needs { native } {
+    for i in range(16) { inf_set(b, 64 + i, 0) };
+    for i in range(n) {
+        let width = inf_at(b, wrap_add(lengths, i));
+        if width > 15 { inf_fail(b, 9) } else {
+            let slot = wrap_add(64, width);
+            inf_set(b, slot, wrap_add(inf_at(b, slot), 1))
+        }
+    };
+    let open = fold i in range(15) with previous = 1 {
+        let available = wrap_mul(previous, 2);
+        let used = inf_at(b, 65 + i);
+        inf_set(b, 97 + i, available);
+        if used > available { inf_fail(b, 9); 0 } else { wrap_sub(available, used) }
+    };
+    let active = wrap_sub(n, inf_at(b, 64));
+    if open != 0 {
+        // Only a single one-bit data code or an empty distance alphabet
+        // may leave unused prefixes. A code-length tree must be complete.
+        if kind == 0 || !((active == 1 && inf_at(b, 65) == 1) || (kind == 2 && active == 0)) {
+            inf_fail(b, 9)
+        };
+        inf_set(b, root, 0);
+        inf_set(b, wrap_add(root, 1), 0);
+        inf_set(b, 81, root)
+    } else {
+        if inf_at(b, 7) == 0 {
+            // Only complete trees reach this pass. A tree with n leaves
+            // uses exactly 2*(n-1) child slots, irrespective of depth.
+            let end = fold i in range(15) with pos = root {
+                let used = inf_at(b, 65 + i);
+                let count = inf_at(b, 97 + i);
+                let next = wrap_add(pos, count);
+                inf_set(b, 81 + i, pos);
+                for j in range(wrap_sub(count, used)) {
+                    inf_set(b, wrap_add(pos, wrap_add(used, j)), wrap_add(next, wrap_mul(j, 2)))
+                };
+                next
+            };
+        }
+    };
+    if inf_at(b, 7) == 0 {
+        for i in range(n) {
+            let width = inf_at(b, wrap_add(lengths, i));
+            if width != 0 {
+                let cursor = wrap_add(80, width);
+                let pos = inf_at(b, cursor);
+                inf_set(b, pos, wrap_add(i, 1));
+                inf_set(b, cursor, wrap_add(pos, 1))
+            }
+        }
+    }
+}
+
+fn inf_symbol(b: u64, root: u64) -> u64 needs { native } {
+    inf_set(b, 10, root);
+    while inf_at(b, 10) >= 512 && inf_at(b, 7) == 0 {
+        let branch = inf_take(b, 1);
+        inf_set(b, 10, inf_at(b, wrap_add(inf_at(b, 10), branch)))
+    };
+    let leaf = inf_at(b, 10);
+    if leaf == 0 || inf_at(b, 7) != 0 {
+        inf_fail(b, 9);
+        0
+    } else { wrap_sub(leaf, 1) }
+}
+
 fn inf_blocks(b: u64) -> unit needs { native } {
     while inf_at(b, 9) == 0 && inf_at(b, 7) == 0 {
         let header = inf_take(b, 3);

@@ -1,0 +1,38 @@
+fn expect(x: u64, y: u64) -> unit needs { native } {
+    if x != y { let ignored = fault("tree invariant", x); }
+}
+
+fn main() -> unit needs { native } {
+    let b = 128;
+    // Codes for symbols 0..3 are 110, 0, 10, 111 in canonical order.
+    let first = packed_set(0, 211);
+    let second = packed_set(1, 1);
+    inf_init(b, 0, 2, 16, 16, 32768);
+    inf_set(b, 128, 3);
+    inf_set(b, 129, 1);
+    inf_set(b, 130, 2);
+    inf_set(b, 131, 3);
+    inf_tree(b, 128, 4, 512, 1);
+    for i in range(4) { expect(inf_symbol(b, 512), i) };
+    expect(inf_at(b, 7), 0);
+    inf_set(b, 128, 1);
+    inf_tree(b, 128, 4, 512, 1);
+    expect(inf_at(b, 7), 9);
+    inf_set(b, 7, 0);
+    inf_set(b, 128, 4);
+    inf_tree(b, 128, 4, 512, 1);
+    expect(inf_at(b, 7), 9);
+    inf_set(b, 7, 0);
+    inf_tree(b, 129, 1, 512, 0);
+    expect(inf_at(b, 7), 9);
+    inf_init(b, 0, 1, 16, 16, 32768);
+    inf_tree(b, 129, 1, 512, 1);
+    expect(inf_at(b, 7), 0);
+    let bad = inf_symbol(b, 512);
+    expect(inf_at(b, 7), 9);
+    inf_init(b, 0, 1, 16, 16, 32768);
+    inf_tree(b, 150, 2, 1280, 2);
+    expect(inf_at(b, 7), 0);
+    let empty = inf_symbol(b, 1280);
+    expect(inf_at(b, 7), 9)
+}
