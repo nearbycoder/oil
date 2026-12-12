@@ -122,6 +122,15 @@ A delimiter exceeding the field limit is rejected at the end of the
 last permitted field. Parse failures persist until reset. A rejected
 input span leaves an existing complete record intact.
 
+To enforce a schema, call `csv_set_width(reader, width)` before the first
+feed or while a row is ready. It returns the configured width. For example,
+pass `csv_fields(reader)` after a nonempty header to require the same width
+on all subsequent records. A positive width must fit the field limit.
+Zero or a reset restores variable widths. Blank lines count as zero fields.
+A short row fails at its terminator or EOF. A long row fails at the first
+excess delimiter. Both errors preserve the last active field position,
+exclude the rejected row from the row count and persist until reset.
+
 For stdin, add [stream.oil](stream.oil). Immediately after initializing
 the reader, call `csv_attach(stream, reader, capacity)` to reserve a page.
 `csv_next(stream)` needs `native, stdin` and returns `ok(1)` with a ready
@@ -186,6 +195,8 @@ the previous destination record intact.
 | 10 | Header name ambiguous |
 | 11 | Literal name exceeds the lookup limit |
 | 12 | Projected field absent |
+| 13 | Too few fields for configured width |
+| 14 | Too many fields for configured width |
 | 256 + errno | Linux stream or sink I/O failure |
 
 ## Verification and profiling

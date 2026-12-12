@@ -1,0 +1,61 @@
+fn width_text(s: bytes) -> u64 needs { native } {
+    for i in range(len(s)) { let saved = packed_set(i, byte_or(s, i, 0)); };
+    len(s)
+}
+
+fn wrong_width(text: bytes, expected: u64, code: u64, at: u64, col: u64, field: u64) -> unit needs { native } {
+    let r = 32;
+    let size = width_text(text);
+    for split in range(wrap_add(at, 1)) {
+        let cleared = value(csv_reset(r));
+        expect(value(csv_set_width(r, expected)), expected);
+        expect(value(csv_feed(r, 0, split, false)), split);
+        if split > 0 { reject(csv_set_width(r, 0), 2) };
+        reject(csv_feed(r, split, wrap_sub(size, split), true), code);
+        expect(csv_rows(r), 0);
+        expect(csv_offset(r), at);
+        expect(value(csv_error_column(r)), col);
+        expect(csv_error_field_offset(r), field);
+        reject(csv_set_width(r, expected), 2);
+        reject(csv_feed(r, 0, 0, true), code);
+        let lf = packed_set(128, 10);
+        reject(csv_feed(r, 128, 1, true), code);
+        expect(csv_offset(r), at)
+    }
+}
+
+fn main() -> unit needs { native, stdin } {
+    let r = 32;
+    let page = 96;
+    reject(csv_set_width(r, 1), 1);
+    let cells = value(csv_init(r, 44, 3, 32));
+    reject(csv_set_width(r, 4), 1);
+    wrong_width("a,b\r\n", 3, 13, 3, 1, 2);
+    wrong_width("a,", 3, 13, 2, 1, 2);
+    wrong_width("\n", 1, 13, 0, 0, 0);
+    wrong_width("\"a\nb\"", 2, 13, 5, 0, 0);
+    wrong_width(",b,more", 2, 14, 2, 1, 1);
+    wrong_width(",,,", 3, 14, 2, 2, 2);
+    wrong_width("\"open", 2, 7, 5, 0, 0);
+    expect(value(csv_reset(r)), cells);
+    expect(value(csv_set_width(r, 2)), 2);
+    expect(value(csv_feed(r, 0, width_text(",\n"), true)), 2);
+    expect(csv_fields(r), 2);
+    expect(value(csv_set_width(r, 0)), 0);
+    expect(value(csv_feed(r, 0, width_text("1,2,3"), true)), 5);
+    expect(csv_fields(r), 3);
+    expect(value(csv_feed(r, 0, 0, true)), 0);
+    reject(csv_set_width(r, 1), 2);
+    expect(value(csv_reset(r)), cells);
+    let attached = value(csv_attach(page, r, 1));
+    expect(value(csv_next(page)), 1);
+    expect(value(csv_set_width(r, csv_fields(r))), 2);
+    expect(value(csv_next(page)), 1);
+    expect(csv_fields(r), 2);
+    reject(csv_next(page), 14);
+    reject(csv_next(page), 14);
+    expect(csv_rows(r), 2);
+    expect(csv_row_offset(r), 14);
+    expect(csv_offset(r), 17);
+    expect(csv_error_field_offset(r), 16)
+}
