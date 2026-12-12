@@ -1,0 +1,134 @@
+// Words occupy cells starting at 4096. The first two banks of 2048
+// cells store slices (offset, length). Reserve a result list after the
+// input in file mode. The remaining workspace is the local row arena.
+fn descriptor(index: u64, start: u64, size: u64) -> unit needs { native } {
+    if index >= 2048 { let ignored = fault("too many words at index", index); };
+    if size > 65535 { let ignored = fault("word too long at index", index); };
+    let offset = put_cell(index, start);
+    let length = put_cell(wrap_add(2048, index), size);
+}
+
+fn read_words(size: u64) -> u64 needs { native } {
+    // Skip empty lines like the reference C reader. A sentinel handles
+    // the final unterminated line without touching memory past the input.
+    let cursor = put_cell(wrap_add(4096, size), 4096);
+    fold pos in range(wrap_add(size, 1)) with count = 0 {
+        let here = wrap_add(4096, pos);
+        let c = if pos == size { 10 } else { cell(here) };
+        if c == 0 { let ignored = fault("embedded NUL at byte", pos); };
+        if c == 10 {
+            let start = cell(wrap_add(4096, size));
+            let next = put_cell(wrap_add(4096, size), wrap_add(here, 1));
+            if here > start {
+                descriptor(count, start, wrap_sub(here, start));
+                wrap_add(count, 1)
+            } else { count }
+        } else { count }
+    }
+}
+
+fn read_args(count: u64) -> u64 needs { args, native } {
+    fold index in range(count) with start = 4096 {
+        let word = arg(index);
+        let size = len(word);
+        if size > wrap_sub(1052672, start) { let ignored = fault("argument storage exceeded at index", index); };
+        descriptor(index, start, size);
+        for j in range(size) {
+            let saved = put_cell(wrap_add(start, j), byte_or(word, j, 0));
+        };
+        wrap_add(start, size)
+    }
+}
+
+// Wagner-Fischer. Reserve two rows of exactly n + 1 cells each for
+// this call. Swap their roles on each iteration. No state survives a pair.
+fn rows(a: u64, n: u64, b: u64, m: u64, arena: u64) -> u64 needs { native } {
+    let width = wrap_add(n, 1);
+    let second = wrap_add(arena, width);
+    for j in range(width) { let saved = put_cell(wrap_add(arena, j), j); };
+    for i in range(m) {
+        let prev = if (i & 1) == 0 { arena } else { second };
+        let curr = if (i & 1) == 0 { second } else { arena };
+        let first = put_cell(curr, wrap_add(i, 1));
+        let above = wrap_add(prev, 1);
+        let out = wrap_add(curr, 1);
+        let c = cell(wrap_add(b, i));
+        let tail = fold j in range(n) with left = first {
+            let up = cell(wrap_add(above, j));
+            let diag = cell(wrap_add(prev, j));
+            let cost = if cell(wrap_add(a, j)) == c { 0 } else { 1 };
+            let substitute = wrap_add(diag, cost);
+            let edit = wrap_add(if up < left { up } else { left }, 1);
+            put_cell(wrap_add(out, j), if substitute < edit { substitute } else { edit })
+        };
+    };
+    let last = if (m & 1) == 0 { arena } else { second };
+    cell(wrap_add(last, n))
+}
+
+fn distance(i: u64, j: u64, arena: u64) -> u64 needs { native } {
+    let a = cell(i);
+    let b = cell(j);
+    let n = cell(wrap_add(2048, i));
+    let m = cell(wrap_add(2048, j));
+    if n <= m { rows(a, n, b, m, arena) } else { rows(b, m, a, n, arena) }
+}
+
+fn ordered(count: u64, arena: u64) -> unit needs { native, stdout } {
+    let best = fold i in range(count) with minimum = 65536 {
+        fold j in range(count) with current = minimum {
+            if i == j { current } else {
+                let d = distance(i, j, arena);
+                if d < current { d } else { current }
+            }
+        }
+    };
+    write("times: ");
+    print(wrap_mul(count, wrap_sub(count, 1)));
+    write("min_distance: ");
+    print(best)
+}
+
+fn distances(count: u64, list: u64) -> u64 needs { native } {
+    let pairs = wrap_mul(count, sat_sub(count, 1)) / 2;
+    let arena = wrap_add(list, pairs);
+    fold i in range(count) with end = list {
+        let begin = wrap_add(i, 1);
+        fold offset in range(wrap_sub(count, begin)) with index = end {
+            let saved = put_cell(index, distance(i, wrap_add(begin, offset), arena));
+            wrap_add(index, 1)
+        }
+    }
+}
+
+fn now_ns() -> u64 needs { native, clock } {
+    match monotonic_ns() {
+        ok(ns) { ns }
+        err(code) { fault("clock errno", code) }
+    }
+}
+
+fn main() -> unit needs { args, native, fs, stdout, clock } {
+    let count = argc();
+    if count == 0 { let ignored = fault("expected a file or multiple words, received", count); };
+    if count > 1 {
+        let arena = read_args(count);
+        ordered(count, arena)
+    } else {
+        let size = match file_read(arg(0), 4096, 1048576) {
+            ok(n) { n }
+            err(code) { fault("input errno", code) }
+        };
+        let words = read_words(size);
+        let list = wrap_add(4096, size);
+        let before = now_ns();
+        let end = distances(words, list);
+        let after = now_ns();
+        let checksum = fold i in range(wrap_sub(end, list)) with total = 0 {
+            wrap_add(total, cell(wrap_add(list, i)))
+        };
+        write(checksum);
+        write(" ");
+        print(wrap_sub(after, before))
+    }
+}
