@@ -194,4 +194,11 @@ for count in ("0", "-1", "16384", "a"):
     assert docs(b"", "--diff", "--before-files", count, status=2)["error"]["code"] == "invalid_file_count"
 public = ["lib/ascii.oil", "lib/hex.oil", "lib/parse.oil"]
 assert docs(b"", "--diff", "--before-files", "3", *public, *public)["changes"] == []
+private = b"fn a()->unit{}"
+assert diff(a, private, status=1)["changes"][0]["kind"] == "removed"
+assert diff(private, a)["changes"][0]["kind"] == "added"
+assert diff(a, private, "--all", status=1)["changes"][0]["reasons"] == ["export_removed"]
+assert diff(private, a, "--all")["changes"][0]["reasons"] == ["export_added"]
+change, = diff(a, fx("stdout"), "--rename", "a", "show", "--all", status=1)["changes"]
+assert change["reasons"] == ["effect_added", "renamed", "export_removed"]
 print(f"Verified odoc on {command[-1]}")

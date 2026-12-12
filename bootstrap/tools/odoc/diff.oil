@@ -45,6 +45,9 @@ fn cap_list(d: u64, other: u64) -> unit needs { native, stdout } {
         }
     };
 }
+fn export_delta(a: u64, b: u64) -> u64 needs { native } {
+    if get(a, 8) == get(b, 8) { 0 } else { if get(a, 8) != 0 { 512 } else { 1024 } }
+}
 fn differences(a: u64, b: u64) -> u64 needs { native } {
     if a == 0 {
         if b == 0 { 0 } else { 2 }
@@ -54,14 +57,14 @@ fn differences(a: u64, b: u64) -> u64 needs { native } {
             let added = if extra_caps(b, a) { 64 } else { 0 };
             let dropped = if extra_caps(a, b) { 128 } else { 0 };
             let renamed = if same_name(cell(a), cell(b)) { 0 } else { 256 };
-            parameters_delta(a, b) | ret | added | dropped | renamed
+            parameters_delta(a, b) | ret | added | dropped | renamed | export_delta(a, b)
         }
     }
 }
 fn change_kind(flags: u64) -> bytes {
     if flags == 1 { "removed" } else { if flags == 2 { "added" } else { if (flags & 256) != 0 { "renamed" } else { "changed" } } }
 }
-fn breaks(flags: u64) -> bool { (flags & (1 | 4 | 8 | 32 | 64 | 256)) != 0 }
+fn breaks(flags: u64) -> bool { (flags & (1 | 4 | 8 | 32 | 64 | 256 | 512)) != 0 }
 fn reason(flags: u64, bit: u64, label: bytes) -> unit needs { native, stdout } {
     if (flags & bit) != 0 {
         comma(cell(66));
@@ -81,7 +84,9 @@ fn reasons(flags: u64) -> unit needs { native, stdout } {
     reason(flags, 32, "return_type");
     reason(flags, 64, "effect_added");
     reason(flags, 128, "effect_removed");
-    reason(flags, 256, "renamed")
+    reason(flags, 256, "renamed");
+    reason(flags, 512, "export_removed");
+    reason(flags, 1024, "export_added")
 }
 fn collect_changes() -> unit needs { native } {
     for i in range(cell(8)) {
