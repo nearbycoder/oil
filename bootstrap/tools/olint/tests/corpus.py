@@ -35,8 +35,9 @@ def verify(compiler, program, emulator, other, *project):
             ["result-fold.oil"], ["while.oil"], ["snapshots.oil"], ["models/fixed.oil", "models/counter.oil"],
             ["tests/try/bindings.oil"], ["tests/services/plan.oil"], ["tests/ranges/timing.oil"],
             ["tests/narrow/widths.oil"], ["tools/olint/examples/readings.oil"], ["../examples/variants.oil"]]
-    for suite in ("generic-records", "match-guards"):
+    for suite in ("generic-records", "match-guards", "option"):
         core.extend([str(path)] for path in sorted(Path("tests", suite, "pass").glob("*.oil")))
+    core.extend([str(path)] for path in sorted(Path("tests/callbacks").glob("*.oil")))
     core.append(["tests/generic-records/pass/imports/boxes.oil", "tests/generic-records/pass/imports/main.oil"])
     protocol = [f"tests/const/protocol/{name}.oil" for name in ("units", "frame", "checksum", "main")]
     core.extend([protocol, [protocol[-1], *protocol[:-1]]])

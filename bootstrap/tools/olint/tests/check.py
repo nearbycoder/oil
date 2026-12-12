@@ -40,6 +40,8 @@ def options():
         defaults = {rule["code"] for rule in info["rules"] if rule["default"]}
         assert "--must-use" in info["usage"] and "--require-labels" in info["usage"]
         assert {"discarded-result", "swallowed-error", "positional-record"} <= codes - defaults
+        assert {"discarded-option", "redundant-option-match"} <= codes - defaults
+        assert {"option-payload", "option-arms", "callback-arguments", "callback-mismatch"} <= defaults
         assert {"record-arity", "record-field-type", "record-update", "record-update-base",
                 "mixed-record-arguments"} <= defaults
         assert {"constant-order", "constant-arithmetic", "constant-range"} <= defaults
@@ -748,6 +750,113 @@ def constants():
     hits = check(b"", [("empty-range", b"ZERO"), ("shadowed-binding", b"SIZE")],
                  ("--context", a, b))["diagnostics"]
     assert hits[0]["file"] == hits[1]["file"] == 1 and hits[1]["related"]["file"] == 0
+
+
+def option_values():
+    for file in sorted(Path("tests/option/pass").glob("*.oil")):
+        check(file.read_bytes(), [], ("--must-use",))
+    failures = Path("tests/option/fail")
+    errors = dict(line.split("\t") for line in (failures / "expected.tsv").read_text().splitlines())
+    for case, word in [
+        ("binding", b"value"), ("call", b"some"), ("return", b"bad"), ("from-result", b"ok"),
+        ("slice", b"slice"), ("narrow", b"u8"), ("type-variable", b"T"), ("record", b"Point"),
+        ("result-payload", b"some"), ("none-call", b"none"), ("none-pattern", b"none"),
+        ("borrow", b"some"), ("unit", b"unit"),
+    ]:
+        file = failures / f"{case}.oil"
+        compiler_check(file.read_bytes(), errors[file.name])
+        check(file.read_bytes(), [("option-payload", word)])
+    for case, word in [("missing-none", b"}"), ("missing-some", b"}"), ("mixed-arms", b"err"),
+                       ("duplicate-some", b"some"), ("duplicate-none", b"none")]:
+        file = failures / f"{case}.oil"
+        compiler_check(file.read_bytes(), errors[file.name])
+        check(file.read_bytes(), [("option-arms", word)])
+    check((failures / "try.oil").read_bytes(), [("invalid-try", b"try")])
+    check((failures / "try-block.oil").read_bytes(), [("try-block", b"}")])
+    check(b"fn f()->result{let x=some(false);let y=x;let z=try y;ok(z)}", [("invalid-try", b"try")])
+    check(b"fn f(n:option<bool>)->unit{match n{none{}some(x){let x=1;}}}", [("shadowed-binding", b"x")])
+    check(b"fn f(some:u64,none:u64)->unit{match some(0){some(n){}none{}}}",
+          [("unused-parameter", b"some"), ("unused-parameter", b"none")], ("--strict",))
+    check(b"fn f(some:u64,none:u64)->u64{match some(some){some(n){n}none{none}}}", [], ("--strict",))
+    for arms in (b"some(n){Tag.Flag(n)}none{Tag.Flag(false)}", b"none{Tag.Flag(false)}some(n){Tag.Flag(n)}"):
+        src = b"enum Tag{Flag(bool)}fn f(v:option<u64>)->Tag{let alias=v;match alias{" + arms + b"}}"
+        row, = check(src, [("variant-payload", b"Flag")])["diagnostics"]
+        assert (row["expected"], row["actual"]) == ("bool", "u64")
+    check(b"fn f()->unit needs{stdout}{match read(){some(n){print(n)}none{}}}", [])
+    check(b"fn f(v:option<u64>)->unit needs{args}{match v{some(n){process_exit(n)}none{process_exit(0)}};f2()}",
+          [("after-exit", b"f2")], ("--only", "after-exit"))
+    check(b"fn f()->option<bool>{unknown()}", [])
+
+    mode = ("--must-use",)
+    drop = "discarded-option"
+    prefix = b"fn read()->option<u64>{some(7)}"
+    src = prefix + (b"fn main()->unit{let a=read();let ignored=a;let x:option<bool>=none;"
+                    b"let _copy=if true{some(false)}else{some(true)};"
+                    b"let _discard_missing=read();}")
+    compiler_check(src)
+    check(src, [])
+    check(src, [("unused-binding", b"x")], ("--strict",))
+    hits = [(drop, b"ignored"), (drop, b"x"), (drop, b"_copy")]
+    check(src, hits, mode)
+    check(src, hits, ("--strict", *mode))
+    check(src, [], (*mode, "--exclude", drop))
+    check(src, [], ("--only", "discarded-result"))
+    check(prefix + b"fn f(p:option<u64>)->unit{read();}", [(drop, b"p"), (drop, b"read")], mode)
+    check(prefix + b"fn f()->unit{let x=fold i in range(2) with a=read(){a};}", [(drop, b"x")], mode)
+    check(prefix + b"fn f()->unit{let x=match read(){none{some(1)}some(n){some(n)}};}", [(drop, b"x")], mode)
+    check(prefix + b"fn f()->unit{let x=match read(){none{err(1)}some(n){ok(n)}};}",
+          [("discarded-result", b"x")], mode)
+    check(prefix + b"fn f()->unit{let x=if true{read()}else{unknown()};}", [], mode)
+    for arms, second in [(b"some(n){(1)}none{1}", b"none"), (b'none{"x"}some(n){"x"}', b"some")]:
+        src = prefix + b'fn main()->unit needs{stdout}{print(match read(){' + arms + b'})}'
+        compiler_check(src)
+        check(src, [])
+        row, = check(src, [("redundant-option-match", second)], mode)["diagnostics"]
+        assert "fix" not in row
+    for arms in (b"some(n){n}none{1}", b"none{1}some(n){2}", b"none{1}some(n){let x=work();1}"):
+        check(prefix + b"fn f()->u64{match read(){" + arms + b"}}", [], mode)
+
+
+def pure_callbacks():
+    for file in sorted(Path("tests/callbacks").glob("*.oil")):
+        check(file.read_bytes(), [], ("--strict", "--must-use"))
+    apply = b"fn apply(f:fn(u64)->u64,x:u64)->u64{f(x)}"
+    main = b"fn main()->unit{let _x=apply(target,2);}"
+    target = b"fn target(x:u64)->u8{x&255}"
+    compiler_check(main + apply + target)
+    check(main + apply + target, [], ("--strict",))
+    for impl, error in [
+        (b"fn target(x:bool)->u64{0}", "callback type mismatch"),
+        (b"fn target()->u64{0}", "callback type mismatch"),
+        (b"fn target(x:u64)->bool{true}", "callback type mismatch"),
+        (b"fn target<T>(x:T)->T{x}", "callback type mismatch"),
+        (b"fn target(x:u8)->u64{x}", "callback requires unrestricted parameters"),
+        (b"fn target(x:u64[1..=2])->u64{x}", "callback requires unrestricted parameters"),
+        (b"fn target(x:u64)->u64 needs{stdout}{print(x);x}", "callback must be pure"),
+    ]:
+        src = main + apply + impl
+        compiler_check(src, error)
+        row, = check(src, [("callback-mismatch", b"target")], ("--context",))["diagnostics"]
+        assert row["related"]["byte"] == src.rindex(b"target")
+    for args in (b"", b"1,2", b"false", b'some(1)'):
+        src = b"fn f(g:fn(u64)->u64)->u64{g(" + args + b")}"
+        compiler_check(src + b"fn main()->unit{}", "option argument mismatch" if args == b"some(1)"
+                       else "invalid callback arguments")
+        row, = check(src, [("callback-arguments", b"g")], ("--context",))["diagnostics"]
+        assert row["related"]["byte"] == src.index(b"g:")
+    forward = b"fn forward(g:fn(bool)->u64)->u64{apply(g,1)}"
+    compiler_check(apply + forward + b"fn main()->unit{}", "callback type mismatch")
+    check(apply + forward, [("callback-mismatch", b"g")])
+    check(apply + forward.replace(b"bool", b"u64"), [], ("--strict",))
+    check(apply + b"fn loop(x:u64)->u64{apply(loop,x)}", [("recursive-call", b"loop")])
+    check(apply + b"fn f()->u64{apply(imported,0)}", [], ("--strict",))
+    check(b"fn f(cb:fn(u64)->u64)->u64{cb(mark())}fn mark()->u64 needs{stdout}{print(1);1}",
+          [("missing-effect", b"mark")])
+    # A callback shadows a builtin even in a labeled field initializer.
+    check(b"record R(x:u64);fn f(write_error:fn(u64)->u64)->R needs{stdout}{R(x:write_error(1))}",
+          [("unused-effect", b"stdout")], ("--strict", "--must-use"))
+    check(b"enum E{Flag(bool)}fn f(g:fn()->u64)->E{E.Flag(g())}", [("variant-payload", b"Flag")])
+    check(b"fn f(g:fn()->u64)->result{let n=try g();ok(n)}", [("invalid-try", b"try")])
 
 
 def records():
@@ -1481,6 +1590,8 @@ if __name__ == "__main__":
     ranged_parameters()
     narrow_unsigned()
     constants()
+    option_values()
+    pure_callbacks()
     records()
     record_updates()
     enums()

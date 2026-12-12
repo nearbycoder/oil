@@ -3,7 +3,8 @@
 // already linked by the reader, including its place in the incoming list.
 fn argument_call(i: u64, caller: u64) -> unit needs { native } {
     let prefix = wrap_sub(i, 2);
-    if (argument_label(prefix) || lint_update_start(prefix)) && alpha(first(i)) && call_syntax(i) {
+    if (argument_label(prefix) || lint_update_start(prefix)) && alpha(first(i)) && call_syntax(i) &&
+        callback_parameter(caller, i) == 0 {
         if cell(link(i)) == 0 {
             let to = resolve(i);
             add_site(i, 1, symbol_id(caller), if to != 0 && get(to, 10) >= 3 { 0 } else { to })
@@ -96,6 +97,102 @@ fn constants() -> unit needs { native } {
     }
 }
 
+// Calls through a callback have no global call link. Only the containing
+// function can supply their signature, even if a builtin shares its name.
+fn indirect_parameter(i: u64) -> u64 needs { native } {
+    if role(i) == 0 && alpha(first(i)) && first(after(i)) == 40 {
+        callback_parameter(cell(134), i)
+    } else { 0 }
+}
+
+fn callback_count(t: u64) -> u64 needs { native } {
+    wrap_sub(callback_type_end(t), wrap_add(t, 4)) / 2
+}
+
+fn callback_output(t: u64) -> u64 needs { native } {
+    if is_name(t, "unit") { 4 } else { binding_type(t) }
+}
+
+fn callback_input(t: u64, j: u64) -> u64 needs { native } {
+    binding_type(wrap_add(wrap_add(t, 2), wrap_mul(j, 2)))
+}
+
+// A target may return a narrowed integer, but it must accept the whole
+// parameter range. Unresolved bounds leave this part of the check open.
+fn compatible_callback(t: u64, d: u64) -> bool needs { native } {
+    get(d, 7) == 0 && type_parameter_count(d) == 0 && get(d, 4) == callback_count(t) &&
+        callback_output(get(d, 5)) == callback_output(before(callback_type_end(t))) &&
+        fold j in range(get(d, 4)) with valid = true {
+            let key = parameter_token(d, j);
+            let expected = callback_input(t, j);
+            valid && !borrowed_parameter(key) && binding_type(wrap_add(key, 2)) == expected &&
+                (expected != 1 || handler_parameter(d, j) != 0)
+        }
+}
+
+fn callback_problem(i: u64, key: u64, rule: u64) -> unit needs { native } {
+    note(i, rule);
+    put(token(i), 3, get(token(i), 3) | wrap_mul(key, 4194304))
+}
+
+fn check_callback(t: u64, i: u64) -> unit needs { native } {
+    let d = target(i);
+    if callback_reference(i) && d != 0 {
+        if !compatible_callback(t, d) { callback_problem(i, cell(d), callback_mismatch()) }
+    } else {
+        let key = callback_parameter(cell(134), i);
+        if key != 0 {
+            let other = wrap_add(key, 2);
+            if callback_count(t) != callback_count(other) ||
+                !same_name(before(callback_type_end(t)), before(callback_type_end(other))) ||
+                fold j in range(callback_count(t)) with differs = false {
+                    differs || callback_input(t, j) != callback_input(other, j)
+                } {
+                callback_problem(i, key, callback_mismatch())
+            }
+        }
+    }
+}
+
+// Check operands with lexical bindings live. Calls inside the operands
+// are still visited separately for effects and for their own arguments.
+fn check_indirect_call(i: u64, key: u64) -> unit needs { native } {
+    let t = wrap_add(key, 2);
+    let close = mate(after(i));
+    if argument_count(i) != callback_count(t) {
+        callback_problem(i, key, callback_arguments())
+    } else {
+        let next = fold j in range(callback_count(t)) with start_at = wrap_add(i, 2) {
+            let end = argument_end(start_at, close);
+            let actual = argument_type(start_at, end);
+            if actual != 0 && actual != callback_input(t, j) { callback_problem(i, key, callback_arguments()) };
+            after(end)
+        };
+    }
+}
+
+// An unresolved expression may still supply the expected option. An
+// explicit annotation provides its payload type for subsequent reads.
+fn check_option_value(t: u64, key: u64, actual: u64) -> u64 needs { native } {
+    let expected = declared_option(t);
+    if (actual == 0 && value_service(cell(66), cell(67)) != 0) ||
+        (actual != 0 && !option_kind(actual)) ||
+        (actual > 128 && option_kind(actual) && expected > 128 && actual != expected) {
+        note(key, option_payload_error())
+    };
+    expected
+}
+
+fn check_option_constructor(i: u64) -> unit needs { native } {
+    if is_name(i, "none") || argument_count(i) != 1 {
+        note(i, option_payload_error())
+    } else {
+        let begin = wrap_add(i, 2);
+        let actual = argument_type(begin, argument_end(begin, mate(after(i))));
+        if actual > 3 { note(i, option_payload_error()) }
+    }
+}
+
 fn call_bounds(i: u64) -> unit needs { native } {
     let d = target(i);
     let close = mate(after(i));
@@ -106,7 +203,13 @@ fn call_bounds(i: u64) -> unit needs { native } {
             let param = if named { field_token(d, start_at) } else { parameter_token(d, j) };
             let value = if named { wrap_add(start_at, 2) } else { start_at };
             if param != 0 && value < end && !lint_update_start(value) {
-                exact_use(wrap_add(param, 2), value, value, end)
+                let t = wrap_add(param, 2);
+                exact_use(t, value, value, end);
+                if typed_option_at(t) {
+                    let kind = expression_result(value, end);
+                    let checked = check_option_value(t, value, kind);
+                };
+                if callback_type_at(t) && after(value) == end { check_callback(t, value) }
             };
             after(end)
         }
@@ -117,11 +220,11 @@ fn variant_type(i: u64) -> u64 needs { native } {
     binding_type(wrap_add(field_token(target(i), i), 2))
 }
 
-// expression_result strips outer parentheses. Reserve type 5 locally
-// for a known result used as a variant payload or update base.
+// expression_result strips outer parentheses. Reserve types 5 and 6
+// locally for a known result or option used as an argument.
 fn argument_type(value: u64, end: u64) -> u64 needs { native } {
     let result_kind = expression_result(value, end);
-    if result_kind != 0 { 5 } else { value_service(cell(66), cell(67)) }
+    if result_kind != 0 { if option_kind(result_kind) { 6 } else { 5 } } else { value_service(cell(66), cell(67)) }
 }
 
 // A resolved qualifier survives a misspelled variant. The name to its
@@ -211,7 +314,7 @@ fn enum_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
                     }
                 };
                 let last = mate(body);
-                set(99, join_results(cell(99), block_result(last)));
+                set(99, if arm == first_arm { block_result(last) } else { join_results(cell(99), block_result(last)) });
                 if !terminates(last) { set(100, 0) };
                 set(89, after(last))
             }
@@ -231,12 +334,12 @@ fn enum_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
 }
 
 fn inspect(d: u64) -> unit needs { native } {
+    set(134, d);
     pair_delimiters(d);
     effects(d);
     let end = get(d, 3);
     for j in range(body_length(d)) {
         let i = wrap_add(body_start(d), j);
-        if alpha(first(i)) && role(i) == 1 && target(i) != 0 { call_bounds(i) };
         // A compact let p:Pair<T>=value annotation can otherwise look like
         // an unsigned comparison if T and value share their spelling.
         if j > 0 && after(i) < end && comparison(i) &&

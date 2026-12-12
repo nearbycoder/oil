@@ -66,8 +66,11 @@ byte length. A diagnostic carries a rule `code`, a `message` and these fields.
 - `line` and `column` count from 1. Columns count bytes.
 - With `--context`, `owner` points to the enclosing declaration.
   An optional `related` points to the previous binding for `shadowed-binding`,
-  the referenced constant for `constant-order` or the declaration of a resolved direct call or handler in an
-  effect, service or recursion diagnostic. For `record-arity`,
+  the referenced constant for `constant-order` or the declaration of a
+  resolved direct call or handler in an effect, service or recursion
+  diagnostic. For `callback-mismatch`, it points to the named target or
+  forwarded parameter. For `callback-arguments`, it points to the
+  callback parameter being invoked. For `record-arity`,
   `record-update-base` and `positional-record`, it points to the record
   declaration. For `stale-handle`, it points to the handle
   argument at the first close. Enum diagnostics link to the variant
@@ -114,6 +117,10 @@ default status. The default checks favor local evidence.
 | `constant-order` | A constant initializer or a constant or record bound refers to the same or a later constant in the same file |
 | `constant-arithmetic` | A constant initializer or unsigned bound has an overflowing literal, overflow, underflow or a zero divisor |
 | `constant-range` | An unsigned range is empty, an endpoint exceeds the width or a known value lies outside the declared range |
+| `callback-mismatch` | A named callback target declares effects, restricts a parameter or differs from the expected signature, or a forwarded callback has a different signature |
+| `callback-arguments` | A call through a callback parameter supplies the wrong count or a known incompatible type |
+| `option-payload` | An option payload is unsupported, a constructor has the wrong arity or a known value disagrees with an option annotation |
+| `option-arms` | A match starting with an option arm fails to cover `some(value)` and `none` exactly once each |
 | `unused-result` | An unread binding holds a known result, including one produced by a branch or fold |
 | `missing-effect` | A direct call or `run` requires capabilities absent from the caller |
 | `invalid-handler` | A resolved deferred handler has the wrong parameter types, ranges, arity or return type |
@@ -179,16 +186,18 @@ This reports one finding at `Point(0,0)`. Use `Point(x:0,y:0)` to name
 the fields. Updates such as `Point(y:1,..p)` also pass the rule. Each
 nested constructor is checked separately.
 
-### Checking result handling
+### Checking result and option handling
 
-`--must-use` adds two rules to the default checks. Neither runs under
-`--strict` alone. Use `--only discarded-result --only swallowed-error`
-to isolate them.
+`--must-use` adds four rules to the default checks. These checks remain
+disabled under `--strict` alone. Use `--only discarded-result --only swallowed-error`
+to isolate the result checks.
 
 | Code | Evidence |
 | --- | --- |
 | `discarded-result` | An unread result binding, parameter or fold accumulator, or a result expression followed by a semicolon |
 | `swallowed-error` | A complete result match has an empty error arm, only copies its error into an unread local, returns `ok(literal)` on failure or returns the same literal in both arms |
+| `discarded-option` | An unread option binding, parameter or fold accumulator, or a known option expression followed by a semicolon |
+| `redundant-option-match` | The complete bodies of both option arms are the same literal, allowing outer parentheses |
 
 For example, this [failed write](../../../docs/agent-review.md) passes
 the type checker. The value 256 cannot fit in a byte. The following
@@ -218,6 +227,20 @@ no longer suppresses them. To deliberately drop a result, give the
 The linter checks the `_discard_` prefix and a nonempty suffix starting
 with a letter or digit. Reviewers judge the reason. This convention
 applies only to local bindings.
+
+The same discard convention applies to options. For example, this
+command reports the unread alias `ignored`.
+
+```bash
+printf '%s\n' 'fn first()->option<u64>{some(7)}' \
+    'fn main()->unit{let ignored=first();}' | out/olint --must-use
+```
+
+A match such as `match first() { some(n) { 0 } none { 0 } }` produces
+`redundant-option-match`. Check whether one arm should return the
+payload. The linter proposes no replacement because the subject can
+have effects. Distinct literals, named fallbacks and arms containing
+other statements are left alone.
 
 Returning a result, passing it as an argument, matching it or using
 `try` counts as a read. A `try` propagates to the closest block, so
@@ -264,6 +287,28 @@ successfully evaluated constants. Missing definitions, unavailable
 cross-file values, overdeep expressions and invalid initializers leave
 the value unknown. Use `oil check` to validate imports, expression
 limits, runtime arithmetic and bounds that depend on local control flow.
+
+For [scalar options](../../tests/option/), the linter recognizes
+`option<u64>`, `option<bool>` and `option<bytes>`. It follows declared
+types, direct `some` constructors, aliases and resolved calls into
+matches in either arm order. Only `some` introduces a payload binding.
+Locals named `some` and `none` retain their meaning as bare values.
+Known options cannot be propagated with `try`. The must-use checks
+follow branches, complete matches and folds that consistently produce
+options. Unresolved calls and complex expressions can leave the payload
+unknown. Use the compiler for full contextual inference of `none`,
+payload bounds and consistency across branches.
+
+Pass the receiver and target declarations together for
+[pure callbacks](../../tests/callbacks/). A named target counts as a
+function use. Calling a callback parameter or forwarding it counts as
+a read, including when its name matches a builtin. Calls through these
+parameters are pure. The linter still checks effects in their operands
+and in the receiver. It compares known signatures, permits a narrow
+unsigned return to widen to `u64` and checks simple arguments against
+the parameter's declared types. Unresolved targets or unknown argument
+types can leave the check incomplete. Use the compiler for restrictions
+on escaping callbacks, borrowing and transitive callback dependencies.
 
 [Checked widths](../../tests/narrow/) such as `u8`, `u16`, `u32` and
 refinements such as `u8[1..=127]` constrain a `u64` value. The linter

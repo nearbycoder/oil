@@ -58,7 +58,8 @@ fn context(i: u64, bit: u64) -> unit needs { native, stdout } {
         location(cell(decl(cell(55))));
         out("}")
     };
-    let related = if bit == 32 || bit == 2097152 || bit == 67108864 || bit == 134217728 ||
+    let related = if bit == 32 || bit == callback_mismatch() || bit == callback_arguments() ||
+        bit == 2097152 || bit == 67108864 || bit == 134217728 ||
         bit == 268435456 || bit == 536870912 {
         get(token(i), 3) / 4194304
     } else {
@@ -139,9 +140,9 @@ fn record_type(t: u64) -> bool needs { native } {
 }
 
 fn payload_name(t: u64) -> bytes needs { native } {
-    if t <= 3 { service_name(t) } else {
+    if t == 6 { "option" } else { if t <= 3 { service_name(t) } else {
         if record_type(t) { "record" } else { if t == 5 { "result" } else { if t == 8 { "slice" } else { "enum" } } }
-    }
+    } }
 }
 
 fn service_details(i: u64, count: bool) -> unit needs { native, stdout } {
@@ -236,6 +237,24 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
     };
     if (flags & constant_order()) != 0 {
         finding(i, constant_order(), "constant-order", "Only earlier constants are available here. Check for a forward reference or a cycle.")
+    };
+    if (flags & callback_mismatch()) != 0 {
+        finding(i, callback_mismatch(), "callback-mismatch", "Pass a pure function or callback of the declared signature with unrestricted parameters.")
+    };
+    if (flags & callback_arguments()) != 0 {
+        finding(i, callback_arguments(), "callback-arguments", "Check the number and types of arguments against the callback parameter.")
+    };
+    if (flags & option_payload_error()) != 0 {
+        finding(i, option_payload_error(), "option-payload", "Use some(value) with the expected u64, bool or bytes payload, or bare none.")
+    };
+    if (flags & option_arms()) != 0 {
+        finding(i, option_arms(), "option-arms", "Match some(value) and none exactly once each.")
+    };
+    if (flags & discarded_option()) != 0 {
+        finding(i, discarded_option(), "discarded-option", "This option is discarded. Match it, forward it or document an intentional discard with let _discard_REASON.")
+    };
+    if (flags & redundant_option_match()) != 0 {
+        finding(i, redundant_option_match(), "redundant-option-match", "Both option arms yield the same literal. Check the fallback and preserve any effects of evaluating the subject.")
     };
     if (flags & 65536) != 0 {
         finding(i, 65536, "unused-binding", "This simple binding is never read in its scope. Remove it if unneeded.")

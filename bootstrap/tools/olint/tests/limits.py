@@ -61,6 +61,12 @@ def verify(temp, command, emulator, other):
     assert not invoke(src.replace(b"{2049}", b"{2048}"), 0)["diagnostics"]
     nested = b"fn f()->u64{" + b"(" * 8191 + b"1" + b")" * 8191 + b"}"
     assert not invoke(nested, 0)["diagnostics"]
+    # Indirect calls use the declared return type. Only the innermost
+    # application has an incompatible operand, even at full depth.
+    nested = b"g(" * 8191 + b"false" + b")" * 8191
+    src = b"fn f(g:fn(u64)->u64)->u64{" + nested + b"}"
+    row, = invoke(src, 1)["diagnostics"]
+    assert row["code"] == "callback-arguments" and row["byte"] == src.index(b"g(false")
     # Nested generic return inference also works at the delimiter limit.
     nested = b"id(" * 8190 + b"false" + b")" * 8190
     src = b"enum Tag{N(u64)}fn id<T>(x:T)->T{x}fn f()->Tag{Tag.N(" + nested + b")}"
@@ -93,6 +99,9 @@ def verify(temp, command, emulator, other):
     assert row["code"] == "unused-result" and row["byte"] == deep.index(b"dropped")
     row, = invoke(deep, 1, ["--must-use"])["diagnostics"]
     assert row["code"] == "discarded-result" and row["byte"] == deep.index(b"dropped")
+    options = deep.replace(b"ok(0)", b"some(0)").replace(b"err(1)", b"some(1)")
+    row, = invoke(options, 1, ["--must-use"])["diagnostics"]
+    assert row["code"] == "discarded-option" and row["byte"] == options.index(b"dropped")
     late = b"fn f()->unit{" + b";" * 520000 + b"if x==x{}}"
     hit = invoke(late, 1)["diagnostics"]
     assert len(hit) == 1 and hit[0]["byte"] == late.index(b"==")

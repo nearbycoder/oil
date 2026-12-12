@@ -1,7 +1,7 @@
 // Up to 64 live slots in a type-correct program. Use the indexer's
 // former delimiter stack to remember the live count at each block.
 // Each slot holds the name token, disposition, read flag, plan effects,
-// expected plan service, value type, root slot, first close, result kind
+// expected plan service, value type, root slot, first close, result or option kind
 // and the two inferred payload types for a result. The last cell packs
 // up to four scalar record arguments in four bits each, zero if unknown.
 // Three 8192-cell stacks at 4060000, 4070000 and 4080000 save the handle
@@ -61,6 +61,14 @@ fn explained_discard(i: u64) -> bool needs { native } {
         }
 }
 
+// Option kinds use 128 plus the scalar payload (zero if unknown).
+// Their possible range is disjoint from both result dispositions.
+fn option_kind(kind: u64) -> bool { kind >= 128 && kind <= 131 }
+
+fn discard_rule(kind: u64) -> u64 {
+    if kind == 0 { 0 } else { if option_kind(kind) { discarded_option() } else { discarded_result() } }
+}
+
 fn finish_scope(saved: u64) -> unit needs { native } {
     while cell(61) > saved {
         set(61, before(cell(61)));
@@ -69,8 +77,9 @@ fn finish_scope(saved: u64) -> unit needs { native } {
         if get(p, 2) == 0 && cell(63) == 0 {
             // Report once, including for result parameters, fold states
             // and stderr writes. A try binding holds only the payload.
-            if (cell(53) & discarded_result()) != 0 && get(p, 8) != 0 {
-                if (cell(104) == 0 || i < cell(104)) && !explained_discard(i) { note(i, discarded_result()) }
+            let rule = discard_rule(get(p, 8));
+            if (cell(53) & rule) != 0 {
+                if (cell(104) == 0 || i < cell(104)) && !explained_discard(i) { note(i, rule) }
             } else {
                 if get(p, 1) != 0 && first(i) != 95 && !is_name(i, "ignored") {
                     note(i, get(p, 1))
@@ -85,7 +94,8 @@ fn returns_result(i: u64) -> bool needs { native } {
     if d != 0 {
         get(d, 10) == 0 && is_name(get(d, 5), "result")
     } else {
-        is_name(i, "ok") || is_name(i, "err") || is_name(i, "run") || (builtin(i) & result_flag()) != 0
+        indirect_parameter(i) == 0 &&
+            (is_name(i, "ok") || is_name(i, "err") || is_name(i, "run") || (builtin(i) & result_flag()) != 0)
     }
 }
 
@@ -107,9 +117,13 @@ fn block_result(close: u64) -> u64 needs { native } {
 }
 
 fn join_results(left: u64, right: u64) -> u64 {
-    if left == 0 || right == 0 { 0 } else {
-        // Only uniformly best-effort writes stay in the strict category.
-        if left == 1048576 && right == 1048576 { 1048576 } else { 64 }
+    if left == 0 || right == 0 || option_kind(left) != option_kind(right) { 0 } else {
+        if option_kind(left) {
+            if left == right { left } else { 128 }
+        } else {
+            // Only uniformly best-effort writes stay in the strict category.
+            if left == 1048576 && right == 1048576 { 1048576 } else { 64 }
+        }
     }
 }
 
@@ -158,7 +172,8 @@ fn ignores_error(success: u64, failure: u64) -> bool needs { native } {
 fn result_match(open: u64, close: u64) -> u64 needs { native } {
     let left = after(open);
     let right = after(mate(wrap_add(left, 4)));
-    if wrap_add(right, 5) < close && arm_binding(wrap_add(right, 2)) &&
+    if wrap_add(right, 5) < close && (is_name(right, "ok") || is_name(right, "err")) &&
+        arm_binding(wrap_add(right, 2)) &&
         mate(wrap_add(right, 4)) == before(close) && !same_name(left, right) {
         if (cell(53) & swallowed_error()) != 0 && cell(104) == 0 {
             let success = if is_name(left, "ok") { left } else { right };
@@ -167,6 +182,36 @@ fn result_match(open: u64, close: u64) -> u64 needs { native } {
         };
         join_results(block_result(before(right)), block_result(before(close)))
     } else { 0 }
+}
+
+fn option_arm_open(tag: u64) -> u64 needs { native } {
+    if none_pattern(tag) { after(tag) } else {
+        if is_name(tag, "some") && arm_binding(wrap_add(tag, 2)) { wrap_add(tag, 4) } else { 0 }
+    }
+}
+
+// A none arm has no parameter list. Identify both arms from their own
+// opening braces and never apply result recovery rules to their bodies.
+fn option_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
+    let left = after(open);
+    let a = option_arm_open(left);
+    let right = after(mate(a));
+    let b = if right >= close { 0 } else { option_arm_open(right) };
+    if b == 0 || same_name(left, right) || mate(b) != before(close) {
+        note(if b != 0 && mate(b) < before(close) { after(mate(b)) } else { right }, option_arms());
+        0
+    } else {
+        if (cell(53) & redundant_option_match()) != 0 && cell(104) == 0 {
+            let x = lone_literal(after(a), mate(a));
+            let y = lone_literal(after(b), mate(b));
+            if x != 0 && y != 0 && same_name(x, y) { note(right, redundant_option_match()) }
+        };
+        if terminates(mate(a)) && terminates(mate(b)) {
+            let subject = match_subject(open);
+            if subject != 0 && statement_start(before(subject)) { following(close, end) }
+        };
+        join_results(block_result(mate(a)), block_result(mate(b)))
+    }
 }
 
 fn branch_result(i: u64, close: u64) -> u64 needs { native } {
@@ -181,6 +226,21 @@ fn branch_result(i: u64, close: u64) -> u64 needs { native } {
     }
 }
 
+fn declared_option(t: u64) -> u64 needs { native } {
+    let payload = wrap_add(t, 2);
+    let kind = service_type(payload);
+    if kind == 0 { note(payload, option_payload_error()) };
+    128 | kind
+}
+
+fn option_constructor(i: u64, end: u64) -> u64 needs { native } {
+    inner_expression(wrap_add(i, 2), before(end));
+    let kind = if cell(66) < cell(67) { value_service(cell(66), cell(67)) } else { 0 };
+    set(66, i);
+    set(67, end);
+    if kind <= 3 { 128 | kind } else { 128 }
+}
+
 fn expression_result(value: u64, stop: u64) -> u64 needs { native } {
     inner_expression(value, stop);
     let i = cell(66);
@@ -188,10 +248,20 @@ fn expression_result(value: u64, stop: u64) -> u64 needs { native } {
     if i >= end || !alpha(first(i)) { 0 } else {
         if after(i) == end {
             let p = lookup(i);
-            if p == 0 { 0 } else { get(p, 8) }
+            if p != 0 { get(p, 8) } else {
+                if is_name(i, "none") && constant_read_target(i) == 0 { 128 } else { 0 }
+            }
         } else {
-            if first(after(i)) == 40 && after(mate(after(i))) == end && returns_result(i) {
-                if target(i) == 0 && is_name(i, "write_error") { 1048576 } else { 64 }
+            if first(after(i)) == 40 && after(mate(after(i))) == end {
+                if is_name(i, "some") { option_constructor(i, end) } else {
+                    if target(i) != 0 && typed_option_at(get(target(i), 5)) {
+                        declared_option(get(target(i), 5))
+                    } else {
+                        if returns_result(i) {
+                            if target(i) == 0 && is_name(i, "write_error") { 1048576 } else { 64 }
+                        } else { 0 }
+                    }
+                }
             } else {
                 if first(before(end)) == 125 { branch_result(i, before(end)) } else { 0 }
             }
@@ -307,7 +377,12 @@ fn simple_type(i: u64, stop: u64) -> u64 needs { native } {
     } else {
         if alpha(first(i)) && role(i) == 1 && target(i) != 0 && after(mate(after(i))) == stop {
             if constructor(i) { wrap_mul(target(i), 4) } else { binding_type(get(target(i), 5)) }
-        } else { if variant_call(i, stop) { binding_type(i) } else { projection_type(i, stop) } }
+        } else {
+            let key = indirect_parameter(i);
+            if key != 0 && after(mate(after(i))) == stop {
+                binding_type(before(callback_type_end(wrap_add(key, 2))))
+            } else { if variant_call(i, stop) { binding_type(i) } else { projection_type(i, stop) } }
+        }
     }
 }
 
@@ -735,12 +810,13 @@ fn run_effects(i: u64) -> unit needs { native } {
 // Only reject a known non-result. A call outside the supplied bundle or
 // a compound expression may still produce a result.
 fn non_result(value: u64, stop: u64) -> bool needs { native } {
-    inner_expression(value, stop);
+    let kind = expression_result(value, stop);
     let i = cell(66);
     let end = cell(67);
-    i >= end || value_service(i, end) != 0 || role(before(end)) == 7 ||
+    i >= end || option_kind(kind) || value_service(i, end) != 0 || role(before(end)) == 7 ||
         (alpha(first(i)) && first(after(i)) == 40 && after(mate(after(i))) == end &&
-         !returns_result(i) && (target(i) != 0 || plan_call(i) || (builtin(i) & unknown_flag()) == 0))
+         !returns_result(i) && (target(i) != 0 || indirect_parameter(i) != 0 ||
+            plan_call(i) || (builtin(i) & unknown_flag()) == 0))
 }
 
 fn let_equal(key: u64) -> u64 needs { native } {
@@ -770,14 +846,16 @@ fn bind_value(key: u64, value: u64, semi: u64) -> unit needs { native } {
     let stop = cell(67);
     let simple = after(rhs) == stop;
     let annotated = first(after(key)) == 58 && is_name(wrap_add(key, 2), "result");
+    let annotation = if first(after(key)) == 58 { wrap_add(key, 2) } else { 0 };
     let call = alpha(first(rhs)) && first(after(rhs)) == 40 && after(mate(after(rhs))) == stop;
     let alias = if simple && alpha(first(rhs)) { lookup(rhs) } else { 0 };
-    let result_kind = if inferred == 0 && annotated { 64 } else { inferred };
+    let result_kind = if annotation != 0 && typed_option_at(annotation) {
+        check_option_value(annotation, key, inferred)
+    } else { if inferred == 0 && annotated { 64 } else { inferred } };
     let origin = if annotated { declared_result(wrap_add(key, 2)) } else {
-        if result_kind != 0 { result_types(rhs, stop) } else { 0 }
+        if result_kind != 0 && !option_kind(result_kind) { result_types(rhs, stop) } else { 0 }
     };
     let borrowed = borrow_statement(before(key));
-    let annotation = if first(after(key)) == 58 { wrap_add(key, 2) } else { 0 };
     let value_type = if borrowed { 8 } else {
         if annotation != 0 { binding_type(annotation) } else { value_service(rhs, stop) }
     };
@@ -786,7 +864,7 @@ fn bind_value(key: u64, value: u64, semi: u64) -> unit needs { native } {
     let plan = if alias != 0 { get(alias, 3) } else {
         if call && plan_call(rhs) { plan_caps(rhs, stop) } else { unknown_flag() }
     };
-    let disposition = if result_kind != 0 { result_kind } else {
+    let disposition = if result_kind != 0 { if option_kind(result_kind) { 65536 } else { result_kind } } else {
         if borrowed || simple || (call && constructor(rhs)) || variant_call(rhs, stop) ||
             (wrap_add(rhs, 3) == stop && simple_projection(rhs)) {
             65536
@@ -878,7 +956,7 @@ fn arm_header(i: u64, end: u64) -> unit needs { native } {
     if open < end && first(open) == 123 && first(after(i)) == 40 && first(before(open)) == 41 &&
         alpha(first(wrap_add(i, 2))) {
         let boundary = first(before(i));
-        if (boundary == 123 || boundary == 125) && (is_name(i, "ok") || is_name(i, "err")) {
+        if (boundary == 123 || boundary == 125) && (is_name(i, "ok") || is_name(i, "err") || is_name(i, "some")) {
             enter_names(open, wrap_add(i, 2), 0)
         }
     }
@@ -889,11 +967,18 @@ fn arm_header(i: u64, end: u64) -> unit needs { native } {
 fn arm_type(key: u64) -> u64 needs { native } {
     let tag = wrap_sub(key, 2);
     let prev = before(tag);
-    let open = if first(prev) == 125 { wrap_sub(mate(prev), 5) } else { prev };
+    let open = if first(prev) == 125 {
+        wrap_sub(mate(prev), if is_name(tag, "some") { 2 } else { 5 })
+    } else { prev };
     let subject = match_subject(open);
     if subject == 0 { 0 } else {
-        inner_expression(subject, open);
-        payload_type(result_types(cell(66), cell(67)), is_name(tag, "ok"))
+        if is_name(tag, "some") {
+            let kind = expression_result(subject, open);
+            if option_kind(kind) { kind & 3 } else { 0 }
+        } else {
+            inner_expression(subject, open);
+            payload_type(result_types(cell(66), cell(67)), is_name(tag, "ok"))
+        }
     }
 }
 
@@ -988,7 +1073,7 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         let initial = if b == 0 { 0 } else { expression_result(wrap_add(b, 2), i) };
         let state_type = if b == 0 { 0 } else { value_service(cell(66), cell(67)) };
         let slots = record_slots(state_type, 0, cell(66), cell(67));
-        let origin = if initial != 0 && !is_name(cell(66), "ok") && !is_name(cell(66), "err") {
+        let origin = if initial != 0 && !option_kind(initial) && !is_name(cell(66), "ok") && !is_name(cell(66), "err") {
             result_types(cell(66), cell(67))
         } else { 0 };
         if a != 0 && !guarded {
@@ -996,7 +1081,7 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
             let t = if variant_binding(a) {
                 if role(key) == 7 { variant_type(key) } else { 0 }
             } else {
-                if is_name(key, "ok") || is_name(key, "err") { arm_type(a) } else { 0 }
+                if is_name(key, "ok") || is_name(key, "err") || is_name(key, "some") { arm_type(a) } else { 0 }
             };
             bind(a, 0);
             if cell(63) == 0 { put(local_slot(before(cell(61))), 5, t) }
@@ -1015,13 +1100,15 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
     if c == 125 {
         check_try_block(i, false);
         let open = mate(i);
-        let kind = if wrap_add(open, 13) <= i && arm_binding(wrap_add(open, 3)) {
+        let kind = if option_arm_open(after(open)) != 0 {
+            option_match(open, i, end)
+        } else { if wrap_add(open, 13) <= i && arm_binding(wrap_add(open, 3)) {
             result_match(open, i)
         } else {
             if variant_binding(wrap_add(open, 5)) || after(open) == i {
                 enum_match(open, i, end)
             } else { expression_result(get(4070000, cell(62)), i) }
-        };
+        } };
         set(link(i), cell(link(i)) | wrap_mul(kind, 2097152));
         set(62, before(cell(62)));
         set(79, get(4060000, cell(62)));
@@ -1032,19 +1119,25 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         if mate(i) != 0 { bind_let(mate(i), i) } else {
             // In a partial bundle a result may also be a bare statement.
             // Only the semicolon discards it. A block tail forwards it.
-            if (cell(53) & discarded_result()) != 0 && cell(104) == 0 &&
-                expression_result(get(4070000, cell(62)), i) != 0 {
-                note(cell(66), discarded_result())
+            if (cell(53) & (discarded_result() | discarded_option())) != 0 && cell(104) == 0 {
+                let rule = discard_rule(expression_result(get(4070000, cell(62)), i));
+                if (cell(53) & rule) != 0 { note(cell(66), rule) }
             }
         };
         put(4070000, cell(62), after(i))
     };
     // Fields and labels are never reads. A name after two dots is a value.
     if alpha(c) && (first(before(i)) != 46 || lint_update_start(wrap_sub(i, 2))) && !argument_label(i) {
+        let indirect = indirect_parameter(i);
+        if indirect != 0 { check_indirect_call(i, indirect) };
+        if role(i) == 1 && target(i) != 0 { call_bounds(i) };
+        if option_marker(i) && first(after(i)) == 40 && !arm_binding(wrap_add(i, 2)) {
+            check_option_constructor(i)
+        };
         if is_name(i, "run") && first(after(i)) == 40 { run_effects(i) };
         if c == 108 && role(i) == 1 && target(i) == 0 && handle_call(i) { handle_use(i) };
         if c == 102 && (is_name(i, "for") || is_name(i, "fold")) { loop_header(i, end) };
-        if c == 111 || c == 101 { arm_header(i, end) };
+        if c == 111 || c == 101 || c == 115 { arm_header(i, end) };
         if record_name(i) {
             let key = wrap_add(i, 4);
             let pattern = variant_binding(key);
@@ -1071,9 +1164,10 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         } else {
             let payload = (first(prev) == 60 || first(prev) == 44) && payload_annotation(i);
             if cell(link(i)) == 0 && !is_name(prev, "let") && !borrow_statement(prev) &&
-                (first(prev) != 58 || argument_label(before(prev))) && !payload && !try_initializer(i) {
+                (first(prev) != 58 || argument_label(before(prev))) && !payload && !try_initializer(i) &&
+                !option_marker(i) {
                 let p = lookup(i);
-                if p != 0 && (cell(104) == 0 || get(p, 8) == 0 || (cell(53) & discarded_result()) == 0) {
+                if p != 0 && (cell(104) == 0 || (cell(53) & discard_rule(get(p, 8))) == 0) {
                     put(p, 2, 1)
                 }
             }
@@ -1125,7 +1219,8 @@ fn scopes(d: u64) -> unit needs { native } {
         if is_name(wrap_add(key, 2), "result") {
             put(local_slot(p), 8, 64);
             put(local_slot(p), 9, declared_result(wrap_add(key, 2)))
-        }
+        };
+        if typed_option_at(annotation) { put(local_slot(p), 8, declared_option(annotation)) }
     };
     for j in range(body_length(d)) {
         let i = wrap_add(body_start(d), j);
@@ -1135,6 +1230,10 @@ fn scopes(d: u64) -> unit needs { native } {
         if cell(63) == 0 { local_token(i, get(d, 3)) }
     };
     if cell(63) == 0 { check_try_block(get(d, 3), !is_name(get(d, 5), "result")) };
+    if typed_option_at(get(d, 5)) && cell(63) == 0 {
+        let kind = expression_result(cell(4070000), get(d, 3));
+        let checked = check_option_value(get(d, 5), cell(d), kind);
+    };
     exact_use(get(d, 5), cell(d), cell(4070000), get(d, 3));
     finish_scope(0)
 }
