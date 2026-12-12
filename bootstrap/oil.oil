@@ -5,7 +5,8 @@
 // 1024..9999 builtins, 10000..4204303 input, 4210000..4239997 driver),
 // nominal descriptors 530000..538703, parameters 539001..547192,
 // nominal widths 548000..548255, record type parameter counts 548256..548511,
-// local field bounds 548512..549535, tokens 550001..1598576,
+// local field bounds 548512..549535, immutable field origins and spans
+// 549536..549663, tokens 550001..1598576,
 // functions 1600000..1714687,
 // failed name buckets 1714688..1718783, borrow state 1718784..1718788,
 // last integer token and value 1718790..1718791, direct field bounds 1718792,
@@ -1366,6 +1367,7 @@ fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
     let high = put_cell(wrap_add(q, 4), 18446744073709551615);
     let roots = put_cell(wrap_add(q, 5), 0);
     if t == 3 || t == 6 || t == 9 { put(1719744, index, 0) };
+    if cell(1718784) != 0 && loan_product(t) { put(1719744, index, 0) };
     if cell(1718800) != 0 { put(1719528, index, 0) };
     if t >= 530000 && is_record(t) && !is_enum(t) {
         let d = record_base(t);
@@ -1721,6 +1723,101 @@ fn slice_payload(t: u64) -> bool needs { native } {
 fn carries_slice(t: u64) -> bool needs { native } {
     slice_payload(t) || (is_result(t) &&
         (slice_payload(payload_type(t, true)) || slice_payload(payload_type(t, false))))
+}
+
+// Only a generic record can contain a slice. A parameter of a shared
+// generic body may itself stand for one. Option fields cannot.
+fn slice_record(t: u64) -> bool needs { native } {
+    t >= 2097152 && is_record(t) && slice_payload(t)
+}
+
+fn loan_product(t: u64) -> bool needs { native } {
+    t == 2 || t == 16 || is_option(t) || is_result(t) || is_record(t)
+}
+
+// Exact nonempty spans occupy at most 57 bits (start < 2^25).
+// A tagged value uses the top six bits for a one-based tag, zero if
+// unknown. A result can hold an enum, so its two-bit tag goes first.
+// These facts are independent of the optional must-use path analysis.
+fn loan_tag(fact: u64) -> u64 {
+    fact / 288230376151711744
+}
+
+fn tag_loan(tag: u64, payload: u64) -> unit needs { native } {
+    let fact = cell(1718794);
+    let nested = is_enum(payload);
+    let inner = if nested { mul(loan_tag(fact), 4) } else { 0 };
+    let span = if payload == 6 || nested { fact & 288230376151711743 } else { 0 };
+    set(1718794, mul(add(tag, inner), 288230376151711744) | span)
+}
+
+fn payload_loan(fact: u64, ty: u64) -> u64 needs { native } {
+    let span = fact & 288230376151711743;
+    if ty == 6 { span } else { if is_enum(ty) {
+        mul(loan_tag(fact) / 4, 288230376151711744) | span
+    } else { 0 } }
+}
+
+// Branches reuse the three call-loan words of their own continuation.
+// Word zero selects the previous (1) or current (2) arm, or neither.
+// A match keeps its input fact in word one while checking the arms.
+fn joined_span(prior: u64, current: u64) -> u64 needs { native } {
+    let choice = cell(call_loans());
+    if choice == 1 || prior == current { prior } else { if choice == 2 { current } else { 0 } }
+}
+
+// For a record, the span word points to (origins, span) pairs in logical
+// field order. Zero denotes an opaque value, e.g. a parameter or a call.
+// Intersect with the surviving roots after restore_locals drops a scope.
+fn field_origins(i: u64) -> u64 needs { native } {
+    let row = cell(1718794);
+    let roots = cell(1718785);
+    if row == 0 { roots } else { roots & getn(row, mul(i, 2)) }
+}
+
+fn field_span(i: u64) -> u64 needs { native } {
+    let row = cell(1718794);
+    if row == 0 { 0 } else { getn(row, add(mul(i, 2), 1)) }
+}
+
+// Copy only the base fields that were not replaced. At a join each
+// field keeps its own possible origins and only an agreed exact span.
+fn copy_field_loans(dest: u64, replaced: u64, join: bool) -> u64 needs { native } {
+    let t = cell(9);
+    let d = record_base(t);
+    fold i in range(getn(d, 1)) with roots = 0 {
+        let field = getn(field_slot(d, i), 1);
+        if type_variable(field) && slice_payload(record_argument(t, field)) {
+            let p = add(dest, mul(i, 2));
+            if (replaced & origin_bit(i)) == 0 {
+                let span = field_span(i);
+                set(p, field_origins(i) | if join { cell(p) } else { 0 });
+                put(p, 1, if join { joined_span(getn(p, 1), span) } else { span })
+            };
+            roots | cell(p)
+        } else { roots }
+    }
+}
+
+// Only immutable lets use these rows. Every logical field occupies at
+// least one of the binding's checked slots, including option neighbors.
+// Give each freshly constructed descriptor its own bit before copying it.
+fn bind_fields(slot: u64) -> unit needs { native } {
+    let dest = add(549536, mul(slot, 2));
+    let t = cell(9);
+    let d = record_base(t);
+    let saved = copy_field_loans(dest, 0, false);
+    let roots = fold i in range(getn(d, 1)) with roots = saved {
+        let field = getn(field_slot(d, i), 1);
+        let p = add(dest, mul(i, 2));
+        if type_variable(field) && slice_payload(record_argument(t, field)) && cell(p) == 0 {
+            let bit = origin_bit(add(slot, i));
+            set(p, bit);
+            roots | bit
+        } else { roots }
+    };
+    put(variable(slot), 5, roots);
+    put(1719744, slot, dest)
 }
 
 // A new descriptor gets its own identity. Copies keep the original bits,
@@ -2482,8 +2579,8 @@ fn arm_path() -> u64 needs { native } {
 }
 
 // Each call has one word per argument. User calls save origins and
-// builtins save exact operands. Branches reuse the first word for the
-// prior arm's slice span. These continuations never share a frame.
+// builtins save exact operands. Constructors and branches can instead
+// save eight field pairs. These continuations never share a frame.
 fn argument_origins() -> u64 needs { native } {
     add(1942000, sub(cell(8), 1721016))
 }
@@ -2829,6 +2926,7 @@ fn absent_option(t: u64) -> unit needs { native, args, stdout } {
         immediate(0);
         emit_tag(false);
         result_type(f(15));
+        if cell(1718784) != 0 { tag_loan(2, 0) };
         if must_use() { known_path(false) }
     }
 }
@@ -2855,6 +2953,7 @@ fn tagged_constructor(t: u64, ty: u64) -> unit needs { native, args, stdout } {
         emit_tag(success);
         set(9, pair)
     };
+    if cell(1718784) != 0 { tag_loan(if is_at(t, "err") { 2 } else { 1 }, ty) };
     if must_use() && cell(8) != 0 { known_path(!is_at(t, "err")) }
 }
 
@@ -2937,6 +3036,12 @@ fn match_arm(success: bool) -> unit needs { native, args, stdout } {
         let slot = cell(7);
         let ty = if optional { option_payload(f(8)) } else { payload_type(f(8), success) };
         bind_value(name, ty, slot, f(12));
+        if cell(1718784) != 0 {
+            let fact = getn(call_loans(), 1);
+            if (loan_tag(fact) & 3) == (if success { 1 } else { 2 }) {
+                put(1719744, slot, payload_loan(fact, ty))
+            }
+        };
         put(variable(slot), 3, f(6));
         put(variable(slot), 4, f(7));
         if is_record(ty) || is_fixed_array(ty) {
@@ -2951,6 +3056,11 @@ fn match_arm(success: bool) -> unit needs { native, args, stdout } {
 // A value after a branch must be safe for both possible outcomes.
 fn save_bounds() -> unit needs { native } {
     if cell(1718784) != 0 && cell(9) == 6 { set(argument_origins(), cell(1718794)) };
+    if cell(1718784) != 0 && loan_product(cell(9)) {
+        if slice_record(cell(9)) {
+            let saved = copy_field_loans(argument_origins(), 0, false);
+        } else { set(argument_origins(), cell(1718794)) }
+    };
     save(10, cell(17));
     save(11, cell(18));
     save(13, cell(1718785))
@@ -2958,7 +3068,16 @@ fn save_bounds() -> unit needs { native } {
 
 fn merge_bounds() -> unit needs { native } {
     // Never fill the gap between two different descriptors.
-    if cell(9) == 6 && cell(1718794) != 0 && cell(1718794) != cell(argument_origins()) { set(1718794, 0) };
+    if cell(1718784) != 0 {
+        if cell(9) == 6 && cell(call_loans()) == 0 {
+            if cell(9) == 6 && cell(1718794) != 0 && cell(1718794) != cell(argument_origins()) { set(1718794, 0) }
+        } else { if slice_record(cell(9)) {
+            let saved = copy_field_loans(argument_origins(), 0, true);
+            set(1718794, argument_origins())
+        } else { if cell(9) == 6 || loan_product(cell(9)) {
+            set(1718794, joined_span(cell(argument_origins()), cell(1718794)))
+        } } }
+    };
     set(1718785, cell(1718785) | f(13));
     if f(10) < cell(17) {
         set(17, f(10))
@@ -3029,6 +3148,15 @@ fn variant_arm() -> unit needs { native, args, stdout } {
     let entry = add(table, i);
     let prior = cell(entry);
     require(prior != 1, "duplicate match arm", sub(pos(name), 10000));
+    if cell(1718784) != 0 {
+        let loans = call_loans();
+        let fact = getn(loans, 1);
+        if loan_tag(fact) == add(i, 1) {
+            if ty == 6 { put(1719744, slot, payload_loan(fact, ty)) };
+            // A failed guard can reach another arm for this very tag.
+            if at_word("if") { put(loans, 1, 0) } else { set(loans, 2) }
+        }
+    };
     if must_use() {
         both_paths(cell(guard_paths(entry)));
         if ty == 2 && (f(9) & 15) == add(i, 1) { put(1719528, slot, f(9) / 16) }
@@ -3098,6 +3226,9 @@ fn variant_pattern() -> unit needs { native, args, stdout } {
             both_paths(pending_reads)
         };
         // A ninth tag is impossible.
+        if cell(1718784) != 0 && cell(call_loans()) == 0 && loan_tag(getn(call_loans(), 1)) != 0 {
+            set(call_loans(), 2)
+        };
         save(8, 9);
         block(f(15))
     }
@@ -3114,6 +3245,10 @@ fn variant_match(s: u64) -> unit needs { native, args, stdout } {
         save(7, 0);
         save(8, 0); // Distinct tags tested so far.
         save(12, cell(1718785));
+        if cell(1718784) != 0 {
+            set(call_loans(), 0);
+            put(call_loans(), 1, cell(1718794))
+        };
         if must_use() { save(9, cell(1718807)); set(arm_path(), 0); save(14, 0) };
         state(56);
         variant_pattern()
@@ -3125,6 +3260,7 @@ fn variant_match(s: u64) -> unit needs { native, args, stdout } {
         };
         save(6, cell(9));
         save_bounds();
+        if cell(1718784) != 0 && cell(call_loans()) == 2 { set(call_loans(), 1) };
         if must_use() { join_arms(); save_arm() };
         if at_word("}") {
             must(f(8) == 9 || f(4) == getn(f(3), 1), "missing match arm");
@@ -3156,6 +3292,11 @@ fn match_step(s: u64) -> unit needs { native, args, stdout } {
         save(8, cell(9));
         save(9, if success { 1 } else { 0 });
         save(12, cell(1718785));
+        if cell(1718784) != 0 {
+            let tag = loan_tag(cell(1718794)) & 3;
+            set(call_loans(), if success || tag == 0 { tag } else { sub(3, tag) });
+            put(call_loans(), 1, cell(1718794))
+        };
         if must_use() {
             save(13, if success { cell(1718802) } else { cell(1718801) });
             both_paths(if success { cell(1718801) } else { cell(1718802) })
@@ -3477,11 +3618,16 @@ fn project_field() -> unit needs { native, args, stdout } {
     // Payload first, in case it lives in the destination tag register.
     read_field(src);
     if src != 0 && field >= 17 { move_field(add(src, 1), 1) };
-    let roots = cell(1718785);
-    result_type(if field >= 32 { add(16, record_argument(t, sub(field, 32))) } else {
+    let ty = if field >= 32 { add(16, record_argument(t, sub(field, 32))) } else {
         if type_variable(field) { record_argument(t, field) } else { field }
-    });
-    if roots != 0 && slice_payload(cell(9)) { set(1718785, roots) };
+    };
+    if cell(1718784) != 0 && slice_payload(ty) {
+        let roots = field_origins(i);
+        let span = field_span(i);
+        result_type(ty);
+        set(1718785, roots);
+        set(1718794, span)
+    } else { result_type(ty) };
     // Only a direct local projection can use that binding's proof.
     // Calls, constructors and other expressions keep the declared bounds.
     let bounds = if cell(48) == sub(key, 2) {
@@ -4878,7 +5024,10 @@ fn invoke(record_type: u64) -> unit needs { native, args, stdout } {
         };
         if positional { pop_fields(record_words(record_type)) } else { labeled_fields(record_type, false) };
         result_type(record_instance(record_type, f(15)));
-        if cell(1718784) != 0 { set(1718785, getn(call_loans(), 2)) };
+        if cell(1718784) != 0 && slice_record(cell(9)) {
+            set(1718785, getn(call_loans(), 2));
+            set(1718794, argument_origins())
+        };
         state(2)
     } else {
         let function = f(14);
@@ -5073,14 +5222,18 @@ fn begin_call(t: u64, c: u64) -> unit needs { native, args, stdout } {
 }
 
 fn constructor_argument() -> unit needs { native, args, stdout } {
-    // A generic record may contain multiple slices. Conservatively retain
-    // the union of their origins for both construction and field updates.
-    if cell(1718785) != 0 {
-        let p = call_loans();
-        put(p, 2, getn(p, 2) | cell(1718785))
-    };
     let p = cell(wrap_add(cell(8), 12));
     if p == 0 { stop("too many record fields", argument_offset()) };
+    if cell(1718784) != 0 && (cell(9) == 6 || type_variable(cell(9))) {
+        // The row was checked before the operand ran. The most recent
+        // label is in the low three bits, regardless of evaluation order.
+        let i = if f(9) == 0 { f(4) } else { f(10) & 7 };
+        let dest = add(argument_origins(), mul(i, 2));
+        set(dest, cell(1718785));
+        put(dest, 1, if cell(9) == 6 { cell(1718794) } else { 0 });
+        let loans = call_loans();
+        put(loans, 2, getn(loans, 2) | cell(1718785))
+    };
     let field = cell(wrap_add(p, 1));
     if field >= 32 {
         if cell(9) != 16 {
@@ -5115,9 +5268,13 @@ fn record_update() -> unit needs { native, args, stdout } {
     let trailing = eat(",");
     must(eat(")"), "record update base must be last");
     labeled_fields(d, true);
-    let roots = cell(1718785);
+    let tracked = cell(1718784) != 0 && slice_record(base);
+    let roots = if tracked { copy_field_loans(argument_origins(), f(9), false) } else { 0 };
     result_type(base);
-    if cell(1718784) != 0 { set(1718785, roots | getn(call_loans(), 2)) };
+    if tracked {
+        set(1718785, roots);
+        set(1718794, argument_origins())
+    };
     state(2)
 }
 
@@ -5246,8 +5403,13 @@ fn variant_payload() -> unit needs { native, args, stdout } {
     if arm() { arm_immediate(i, 1) } else { emit(185); word(i) };
     let flag = if must_use() && cell(9) == 2 { single_outcome() } else { 0 };
     let origins = cell(1718785);
+    let span = if cell(9) == 6 { cell(1718794) } else { 0 };
     result_type(f(2));
     set(1718785, origins);
+    if cell(1718784) != 0 {
+        set(1718794, span);
+        tag_loan(add(i, 1), 6)
+    };
     if must_use() { set(1718807, add(i, 1) | mul(flag, 16)) };
     state(2)
 }
@@ -5287,6 +5449,9 @@ fn read_name(t: u64) -> unit needs { native, args, stdout } {
         let actual = put_cell(9, ty);
         let origins = put_cell(1718785, getn(v, 5));
         if ty == 6 || ty == 9 { set(1718794, getn(1719744, sub(v, variable(0)) / 7)) };
+        if cell(1718784) != 0 && loan_product(ty) {
+            set(1718794, getn(1719744, sub(v, variable(0)) / 7))
+        };
         let low = put_cell(17, getn(v, 3));
         let high = put_cell(18, getn(v, 4));
         if must_use() { read_outcome(v, ty) }
@@ -5309,6 +5474,7 @@ fn simple(t: u64, c: u64, k: u64) -> unit needs { native, args, stdout } {
         } else { if (c == 116 && is_at(t, "true")) || (c == 102 && is_at(t, "false")) {
             immediate(if c == 116 { 1 } else { 0 });
             result_type(2);
+            if cell(1718784) != 0 { tag_loan(if c == 116 { 1 } else { 2 }, 0) };
             if must_use() { known_path(c == 116) }
         } else { if d != 0 && is_enum(d) && lookup(t) == 0 {
             save(2, d);
@@ -5748,6 +5914,7 @@ fn remember_order() -> unit needs { native } {
 fn conditional(s: u64) -> unit needs { native, args, stdout } {
     if s == 7 || s == 57 {
         must(cell(9) == 2, "expected bool");
+        if cell(1718784) != 0 && s == 7 { set(call_loans(), loan_tag(cell(1718794))) };
         // Slot 9 holds a while's scope boundary or the for frame whose
         // normal completion requires this if's true arm.
         if must_use() && s == 7 { save(9, if f(14) != 0 { cell(7) } else { 0 }) };
@@ -5859,6 +6026,10 @@ fn try_binding() -> unit needs { native, args, stdout } {
     let success = payload_type(cell(9), true);
     shift_payload(success, false);
     if !slice_payload(success) { set(1718785, 0) };
+    if cell(1718784) != 0 {
+        let fact = cell(1718794);
+        set(1718794, if (loan_tag(fact) & 3) == 1 { payload_loan(fact, success) } else { 0 })
+    };
     set(9, success)
 }
 
@@ -5966,6 +6137,11 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
                     if cell(9) == 9 {
                         put(1719808, cell(1718795), cell(1718794));
                         inc(1718795)
+                    }
+                };
+                if cell(1718784) != 0 && cell(1718794) != 0 && loan_product(cell(9)) {
+                    if slice_record(cell(9)) { bind_fields(slot) } else {
+                        put(1719744, slot, cell(1718794))
                     }
                 };
                 if must_use() {
@@ -6218,6 +6394,7 @@ fn other_step(s: u64) -> unit needs { native, args, stdout } {
     };
     if s == 4 {
         must(cell(9) == 2, "negation expects bool");
+        if cell(1718784) != 0 && cell(1718794) != 0 { tag_loan(sub(3, loan_tag(cell(1718794))), 0) };
         if must_use() { paths(cell(1718802), cell(1718801)) };
         ins("4883f001", "000040d2");
         state(2)
