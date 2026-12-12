@@ -190,3 +190,43 @@ root with the pinned bawk and bdu on PATH.
 python3 -B -m bench.agent.commands.run \
   --before cfef96e --after ea3d089 --core 8 --runs 31 > command-followup.json
 ```
+
+## All five command peers at 8d822e8
+
+[Raw rounds](commands-8d822e8.json) compare `ea3d089` and `8d822e8` with
+the five native commands and all five pinned Blood executables on the
+[original inputs](../agent/commands/#matched-workloads). The runner checked
+output and status before and during timing. Each of the ten paired 95%
+intervals for Oil minus its peer fell below zero. **All five intervals
+against the earlier Oil build included zero.** The data establish no
+speedup between these two Oil versions.
+
+Each time is the median wall time in milliseconds. The last two columns
+count rounds with a smaller time for the newer Oil command.
+
+| Workload | ea3d089 | 8d822e8 | Blood | Native | vs Blood | vs native |
+|---|---:|---:|---:|---:|---:|---:|
+| ofd glob | 3.653 | 3.642 | bfd 5.068 | fd 9.227 | 51/61 | 61/61 |
+| ogrep fixed count | 1.010 | 1.068 | bgrep 1.401 | rg 2.028 | 49/61 | 61/61 |
+| oawk column sum | 3.111 | 3.107 | bawk 3.525 | GNU awk 14.602 | 60/61 | 61/61 |
+| ojq projection | 3.439 | 3.433 | bjq 5.834 | jq 64.492 | 61/61 | 61/61 |
+| odu exclusion | 9.385 | 9.458 | bdu 10.763 | GNU du 10.398 | 51/61 | 51/61 |
+
+These are five narrowly defined tasks on logical CPU 9 of a shared Ryzen
+AI Max+ 395 Linux x64 system with tmpfs. The runner discarded two warmup
+rounds. Results vary across workloads and host conditions. In separate
+runs [jq won every ordering pair](ojq-followup/) and both GNU awk and
+bawk were faster on [interpreted filters](oawk-followup/).
+
+Replay the archived medians, wins, and paired intervals offline with
+`python3 -IB bench/updates/check-peers.py`. For a new run, supply a
+directory of [pinned binaries](../blood-linux-x86_64.json), an executable
+tmpfs and an available CPU. The checker validates known builds and the
+saved archives against pinned hashes. New revisions receive structural
+checks until their builds are independently verified.
+
+```sh
+python3 -B -m bench.agent.commands.run --before ea3d089 --after 8d822e8 \
+  --blood-dir "$BLOOD_DIR" --core 9 --runs 61 > peers.json
+python3 -IB bench/updates/check-peers.py peers.json
+```
