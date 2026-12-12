@@ -213,6 +213,78 @@ fn x_make(op: u64, a: u64, b: u64, c: u64, d: u64) -> u64 needs { native } {
     n
 }
 
+// Binding keys use zero for values and 1 + arity for filters. Different
+// arities with the same name can coexist in the captured environment.
+fn x_signature(code: u64) -> u64 needs { native } {
+    let extra = j_get(code, 4);
+    if extra > 1 {
+        if cell(extra) == 510 {
+            j_set(12218, 1);
+            while j_get(extra, cell(12218)) != 0 { j_inc(12218) };
+            wrap_add(cell(12218), 2)
+        } else { 4 }
+    } else {
+        if x_right(code) == 0 { 1 } else { if x_third(code) == 0 { 2 } else { 3 } }
+    }
+}
+
+fn x_math_kind(name: u64) -> u64 needs { native } {
+    j_set(12227, 0);
+    if j_is(name, "floor") { j_set(12227, 1) };
+    if j_is(name, "ceil") { j_set(12227, 2) };
+    if j_is(name, "round") { j_set(12227, 3) };
+    if j_is(name, "trunc") { j_set(12227, 4) };
+    if j_is(name, "abs") || j_is(name, "fabs") { j_set(12227, 5) };
+    if j_is(name, "atan2") { j_set(12227, 6) };
+    if j_is(name, "pow") { j_set(12227, 94) };
+    if j_is(name, "sqrt") { j_set(12227, 113) };
+    if j_is(name, "log") { j_set(12227, 108) };
+    if j_is(name, "exp") { j_set(12227, 101) };
+    if j_is(name, "sin") { j_set(12227, 115) };
+    if j_is(name, "cos") { j_set(12227, 99) };
+    cell(12227)
+}
+
+// Test arity before dispatch. A local definition can also supply a new
+// arity of a builtin. In that case it is checked with the other definitions.
+fn x_registered(name: u64, key: u64) -> bool needs { native } {
+    let one = j_is(name, "in") || j_is(name, "has") || j_is(name, "join")
+        || j_is(name, "index") || j_is(name, "split") || j_is(name, "inside")
+        || j_is(name, "rindex") || j_is(name, "bsearch") || j_is(name, "indices")
+        || j_is(name, "contains") || j_is(name, "endswith") || j_is(name, "startswith")
+        || j_is(name, "ltrimstr") || j_is(name, "rtrimstr") || j_is(name, "trimstr");
+    if key == 1 {
+        let math = x_math_kind(name);
+        (j_builtin_exists(name) && !one) || (math != 0 && math != 6 && math != 94)
+            || j_is(name, "true") || j_is(name, "false") || j_is(name, "null")
+            || j_is(name, "input") || j_is(name, "inputs") || j_is(name, "input_filename")
+            || j_is(name, "input_line_number") || j_is(name, "fromjson") || j_is(name, "add")
+            || j_is(name, "modulemeta") || j_is(name, "tostream") || j_is(name, "paths")
+            || j_is(name, "halt") || j_is(name, "halt_error") || j_is(name, "error")
+            || j_is(name, "recurse") || j_is(name, "combinations")
+    } else {
+        let regex = j_is(name, "test") || j_is(name, "match") || j_is(name, "scan")
+            || j_is(name, "splits") || j_is(name, "capture");
+        let either = regex || j_is(name, "recurse") || j_is(name, "all") || j_is(name, "any")
+            || j_is(name, "INDEX") || j_is(name, "range");
+        if key == 2 {
+            one || either || j_is(name, "map") || j_is(name, "map_values") || j_is(name, "select")
+                || j_is(name, "getpath") || j_is(name, "flatten") || j_is(name, "halt_error")
+                || j_is(name, "error") || j_is(name, "path") || j_is(name, "paths")
+                || j_is(name, "group_by") || j_is(name, "sort_by") || j_is(name, "unique_by")
+                || j_is(name, "min_by") || j_is(name, "max_by") || j_is(name, "walk")
+                || j_is(name, "combinations") || j_is(name, "delpaths")
+                || j_is(name, "fromstream") || j_is(name, "truncate_stream")
+        } else {
+            let sub = j_is(name, "sub") || j_is(name, "gsub");
+            (key == 3 && (either || sub || j_is(name, "atan2") || j_is(name, "pow")
+                || j_is(name, "setpath") || j_is(name, "limit") || j_is(name, "split")))
+                || (key == 4 && (sub || j_is(name, "range")))
+                || (key <= 5 && j_is(name, "JOIN"))
+        }
+    }
+}
+
 // Check unresolved variables before consuming the first byte of stdin.
 // A branch that shadows a binding is still resolved by the runtime scope.
 fn x_note(slot: u64, name: u64) -> unit needs { native } {
@@ -220,6 +292,21 @@ fn x_note(slot: u64, name: u64) -> unit needs { native } {
 }
 
 fn x_validate() -> unit needs { native } {
+    // During compilation the frame and result slots hold call sites and
+    // declared signatures. Forward references are collected in any order.
+    while cell(12207) != 0 {
+        let call = cell(12207);
+        j_set(12218, cell(12208));
+        while cell(12218) != 0 && (x_right(cell(12218)) != x_right(call)
+                || !j_text_equal(x_arg(cell(12218)), x_arg(call))) {
+            j_set(12218, cell(cell(12218)))
+        };
+        if cell(12218) == 0 {
+            let ignored = fault_status("J704 undefined filter or arity near token", x_third(call), 3);
+        };
+        j_set(12207, cell(call))
+    };
+    j_set(12208, 0);
     while cell(12237) != 0 {
         let reference = cell(12237);
         let name = x_arg(reference);
@@ -364,8 +451,10 @@ fn x_definition(n: u64, start: u64, end: u64) -> unit needs { native } {
     let body = fold i in range(count) with tail = expression {
         let formal = wrap_sub(x_prev(x_prev(colon)), wrap_mul(i, 8));
         let id = x_arg(formal);
+        j_set(12208, x_make(cell(12208), id, 1, 0, 0));
         if cell(formal) == 36 { x_make(305, x_make(65, id, 0, 0, 0), tail, id, 0) } else { tail }
     };
+    j_set(12208, x_make(cell(12208), x_arg(name), wrap_add(count, 1), 0, 0));
     x_op(n, 312, x_arg(name), if count == 0 { 0 } else { x_next(params) }, body);
     j_put(n, 4, x_build(x_next(semi), end))
 }
@@ -583,7 +672,13 @@ fn x_compile(filter: bytes) -> unit needs { native, stdin } {
             let node = cell(12198);
             j_set(12198, x_third(node));
             j_set(12223, wrap_sub(x_arg(node), first) / 4);
-            x_decode(node, x_arg(node), x_right(node))
+            x_decode(node, x_arg(node), x_right(node));
+            if cell(node) == 65 {
+                let key = x_signature(node);
+                if !x_registered(x_arg(node), key) {
+                    j_set(12207, x_make(cell(12207), x_arg(node), key, cell(12223), 0))
+                }
+            }
         };
         x_validate();
         j_set(9, cell(4))
@@ -737,23 +832,6 @@ fn x_arithmetic(op: u64, a: u64, b: u64) -> u64 needs { native } {
     } else {
         x_number(op, a, b)
     }
-}
-
-fn x_math_kind(name: u64) -> u64 needs { native } {
-    j_set(12227, 0);
-    if j_is(name, "floor") { j_set(12227, 1) };
-    if j_is(name, "ceil") { j_set(12227, 2) };
-    if j_is(name, "round") { j_set(12227, 3) };
-    if j_is(name, "trunc") { j_set(12227, 4) };
-    if j_is(name, "abs") || j_is(name, "fabs") { j_set(12227, 5) };
-    if j_is(name, "atan2") { j_set(12227, 6) };
-    if j_is(name, "pow") { j_set(12227, 94) };
-    if j_is(name, "sqrt") { j_set(12227, 113) };
-    if j_is(name, "log") { j_set(12227, 108) };
-    if j_is(name, "exp") { j_set(12227, 101) };
-    if j_is(name, "sin") { j_set(12227, 115) };
-    if j_is(name, "cos") { j_set(12227, 99) };
-    cell(12227)
 }
 
 fn x_members(dest: u64, src: u64) -> unit needs { native } {
@@ -976,21 +1054,6 @@ fn x_splice(f: u64, stream: u64) -> unit needs { native } {
 
 fn x_bind(env: u64, name: u64, value: u64) -> u64 needs { native } {
     x_make(env, name, value, 0, 0)
-}
-
-// Binding keys use zero for values and 1 + arity for filters. Different
-// arities with the same name can coexist in the captured environment.
-fn x_signature(code: u64) -> u64 needs { native } {
-    let extra = j_get(code, 4);
-    if extra > 1 {
-        if cell(extra) == 510 {
-            j_set(12218, 1);
-            while j_get(extra, cell(12218)) != 0 { j_inc(12218) };
-            wrap_add(cell(12218), 2)
-        } else { 4 }
-    } else {
-        if x_right(code) == 0 { 1 } else { if x_third(code) == 0 { 2 } else { 3 } }
-    }
 }
 
 fn x_argument(code: u64, position: u64) -> u64 needs { native } {

@@ -443,6 +443,17 @@ def test_expressions():
     for invalid in (". +", "(.missing", "{a:1, b = 2}", "[1,2}", "map("):
         run = subprocess.run([*RUNNER, OUT / f"ojq-{ARCH}", "-n", invalid], capture_output=True, timeout=5)
         assert run.returncode == 3 and not run.stdout, (invalid, run)
+    for query in (
+        "undeclared", "try undeclared catch .", "if false then missing else 1 end",
+        "def f(x): x; f", "def name: .; name(1)", "length(1)", "map", "select(.;.)",
+        'text', "sqrt(.)", "max_by", "regex(1;2;3;4;5)",
+    ):
+        for data in (b"", b"{bad", b"null"):
+            ref = native(data, "-c", query)
+            run = subprocess.run([*RUNNER, OUT / f"ojq-{ARCH}", "-c", query], input=data,
+                                 capture_output=True, timeout=5)
+            assert ref.returncode == run.returncode == 3 and not run.stdout, (query, run, ref)
+            assert run.stderr.startswith(b"J704 "), (query, run)
     print(f"{ARCH}: expressions, pipelines, bindings, collection operators and invalid programs passed")
 
 
