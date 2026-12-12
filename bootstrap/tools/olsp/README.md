@@ -55,6 +55,23 @@ starts `olsp --check SOCKET`. The checker accepts one connection and
 removes its socket name. Only the language server speaks to the editor.
 Running `olsp` alone preserves navigation without checking.
 
+The launcher uses ordinary checking by default. To enable the native
+[strict borrow checks](../../tests/field-spans/) for every document in
+the session, append `--strict-borrows` to the launcher's arguments.
+
+```bash
+bootstrap/tools/olsp/checked.sh "$d/olsp" "$d/checker" --strict-borrows
+```
+
+For example, after `let row=Pair(b:packed_slice(22,4),..old);` and
+`borrow v=row.b;`, strict checking highlights `packed_set(23,1)` with
+`write overlaps borrowed slice`. Changing the destination to byte 26
+clears that diagnostic. Unknown spans can still escape detection.
+Strict sessions recheck the whole buffer on each edit. The launcher
+accepts no other flags, including `--must-use`. Keep the option on the
+launcher. The server still takes only `--check SOCKET`, and standalone
+`ocheck [--stats] [LABEL]` treats a lone `--strict-borrows` as a label.
+
 * After a valid `didOpen` or full `didChange`, the server sends
   `textDocument/publishDiagnostics` with the original URI and the accepted
   version when supplied. A stale or invalid change produces no notification.
@@ -218,7 +235,7 @@ sends the closing span with `cycleOmitted` set to `true`.
 [cycles.oil](cycles.oil) validates the edge names, byte spans, labels,
 kinds, order and closing reference against the current snapshot before
 publishing. The server remembers source positions at 256-byte intervals
-to handle edges that arrive out of source order. A successful
+to handle edges that arrive out of source order. A successful ordinary
 check retains ocheck's eligible body cache. The listener captures each
 reply outside the compiler workspace. On an error the reset restores the
 stack and branches directly to the compiler's existing call to `main`,
@@ -226,6 +243,13 @@ preserving both the stream and capture registers. The restarted driver
 finishes the capture before clearing the header. A speculative retry
 must have an empty capture and rechecks the original frame in full.
 The editor's document store stays in the server process.
+
+The private listener accepts `[--stats] '<editor>' SOCKET [--strict-borrows]`.
+The trailing option preserves the label position and the existing frame
+format. The listener applies the compiler's option parser on startup and
+after each restart. Strict checks use the full reset even on success
+because the ordinary cache and selective reset omit loan summaries.
+The connection survives and `reused` stays zero even with `--stats`.
 
 Run `bootstrap/tools/olsp/verify.sh` from the repository root. Verification
 uses Python 3 as a black-box client. It builds and checks both ELF targets
@@ -280,3 +304,13 @@ errors in `try`, both match arms and updates to eight-element arrays.
 They check each versioned notification in UTF-16, UTF-8 and UTF-32,
 including the range of an extra emoji argument sent literally and as
 JSON escapes.
+
+The slice loan replay sends the same 34 snapshots across two URIs in
+each mode. It starts with ordinary body reuse, swaps generic field types
+and order without changing the function bodies, and exercises original,
+retained and replaced fields, independent alias groups, nested result
+and enum tags, `try` and aliased helper arguments. Each listener reply
+matches a fresh seed check with the corresponding flags. The tests
+verify the first error byte, versioned UTF-16 ranges and recovery through
+the launcher. Three snapshots fail in both modes. Strict checking rejects
+eight more, including six overlapping writes.

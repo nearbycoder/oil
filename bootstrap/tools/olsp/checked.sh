@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Start exactly one private checker and hand the editor's stdio to olsp.
 set -euo pipefail
-if (( $# != 2 )); then
-    echo "Usage: $0 PATH_TO_OLSP PATH_TO_CHECKER" >&2
+if (( $# != 2 )) && [[ $# != 3 || $3 != --strict-borrows ]]; then
+    echo "Usage: $0 PATH_TO_OLSP PATH_TO_CHECKER [--strict-borrows]" >&2
     exit 2
 fi
 if [[ ! -x $1 || ! -x $2 ]]; then
@@ -22,7 +22,7 @@ stop_olsp_session() {
 }
 trap stop_olsp_session EXIT
 trap 'exit 2' HUP TERM INT
-coproc OIL_CHECKER { exec "$2" '<editor>' "$tmp/checker"; }
+coproc OIL_CHECKER { exec "$2" '<editor>' "$tmp/checker" "${@:3}"; }
 if ! read -r -t 10 ready <&"${OIL_CHECKER[0]}" || [[ "$ready" != ready ]]; then
     echo "Cannot start olsp checker" >&2
     exit 2

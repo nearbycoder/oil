@@ -78,15 +78,21 @@ fn finish_capture(peer: u64, retry: bool) -> unit needs { native, local, stdout 
         }
     }
 }
-fn check_one(peer: u64, n: u64) -> unit needs { native, args, stdout, local } {
+fn check_one(peer: u64, n: u64, strict: bool) -> unit needs { native, args, stdout, local } {
     let started = checked_io(capture_begin(TRANSFER, CHECK_REPLY_LIMIT));
     check_frame(n);
+    // The ordinary cache and selective reset do not cover strict loan
+    // summaries. Deliver a strict success through the same full reset as
+    // a diagnostic. The capture and peer both survive restart_check.
+    if strict { restart_check() };
     finish_capture(peer, false);
     clear_request()
 }
 fn main() -> unit needs { native, args, stdout, local } {
     let label = if show_stats() { 1 } else { 0 };
-    if argc() != add(label, 2) || !equal(arg(label), "<editor>") { process_exit(2) };
+    let option = add(label, 2);
+    let strict = argc() == add(option, 1) && equal(arg(option), "--strict-borrows");
+    if (!strict && argc() != option) || !equal(arg(label), "<editor>") { process_exit(2) };
     let restarting = cell(117) != 0;
     let peer = if restarting { cell(PEER) } else { accept_peer(arg(add(label, 1))) };
     let pending = cell(RETRY);
@@ -96,15 +102,16 @@ fn main() -> unit needs { native, args, stdout, local } {
     };
     set(PEER, peer);
     set(RETRY, 0);
+    if strict && !driver_option(option, true, false, false) { process_exit(2) };
     remember_runtime();
-    if pending != 0 { check_one(peer, sub(pending, 1)) };
+    if pending != 0 { check_one(peer, sub(pending, 1), strict) };
     while receive(peer, 4, true) {
         let size = packed_word(10000) & 4294967295;
         if size > CHECK_LIMIT { process_exit(2) };
         // The header temporarily occupied the beginning of the input.
         let cleared = packed_put_word(10000, 0);
         let complete = receive(peer, size, false);
-        check_one(peer, size)
+        check_one(peer, size, strict)
     };
     let closed = checked_io(local_close(peer));
 }

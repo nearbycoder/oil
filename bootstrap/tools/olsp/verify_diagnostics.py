@@ -19,13 +19,14 @@ edit = "fn f(x:u64)->u64{x/2}fn main()->unit{let n=f(7);}"
 failure = edit.replace("/2", "/0")
 unknown = 'fn main()->unit{\r\nlet s="α🌱"; missing()}'
 label = "<editor>"
+strict_borrows = "--strict-borrows"
 
 
 @contextmanager
-def listener(command, status=0):
+def listener(command, status=0, *, flags=()):
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         path = os.path.join(tmp, "stream")
-        with subprocess.Popen([*command, label, path], stdin=subprocess.DEVNULL,
+        with subprocess.Popen([*command, label, path, *flags], stdin=subprocess.DEVNULL,
                               stdout=-1, stderr=-1) as p:
             try:
                 assert select.select([p.stdout], [], [], 5)[0]
@@ -44,10 +45,11 @@ def packet(text):
     return struct.pack("<I", len(data)) + data
 
 
-def fresh_report(compiler, tmp, text, reused=None, *, detail=False):
+def fresh_report(compiler, tmp, text, reused=None, *, detail=False, flags=()):
     # Only a successful --stats reply can differ from a fresh seed check.
     Path(tmp, label).write_bytes(text.encode())
-    flags = ["--detail"] if detail else []
+    if detail:
+        flags = [*flags, "--detail"]
     p = subprocess.run([*compiler, "check", "--json", *flags, label], cwd=tmp,
                        capture_output=True, timeout=10)
     assert p.returncode == (2 if reused is None else 0) and not p.stderr, (text[:200], p)
@@ -57,8 +59,8 @@ def fresh_report(compiler, tmp, text, reused=None, *, detail=False):
     return p.stdout.replace(b'"reused":0', f'"reused":{reused}'.encode())
 
 
-def check_listener(checker, reports):
-    with listener(checker) as path, socket.socket(socket.AF_UNIX) as sock:
+def check_listener(checker, reports, *, flags=()):
+    with listener(checker, flags=flags) as path, socket.socket(socket.AF_UNIX) as sock:
         sock.settimeout(5)
         sock.connect(path)
         with sock.makefile("rb") as reply:
@@ -68,6 +70,19 @@ def check_listener(checker, reports):
                     sock.sendall(chunk)
                 actual = reply.readline()
                 assert actual == report, (i, text[:80], actual[:300], report[:300])
+
+
+def rejected_flags(server, checker, launcher):
+    # Unsupported or duplicated flags must fail before announcing readiness.
+    with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+        commands = [[*checker, label, os.path.join(tmp, "stream")]]
+        if launcher:
+            commands.append(["tools/olsp/checked.sh", server[-1], checker[-1]])
+        for command in commands:
+            for flags in [("--must-use",), ("--stats",), ("--strict-borrow",),
+                          (strict_borrows, strict_borrows)]:
+                p = subprocess.run([*command, *flags], input=b"", capture_output=True, timeout=5)
+                assert p.returncode == 2 and not p.stdout, (command, flags, p)
 
 
 def stream(checker, regular, compiler):
@@ -103,10 +118,15 @@ def stream(checker, regular, compiler):
     ]
     cases.extend(text for _, _, text, _ in array_get_edits())
     cases.extend(text for _, _, text, _ in array_set_edits())
+    warm = len(cases)
+    cases.extend(text for _, _, text, _ in loan_edits(strict=False))
     messages = [packet(text) for text in cases]
     expected = subprocess.check_output([*regular, "--stats", label], input=b"".join(messages),
                                        timeout=15).splitlines(keepends=True)
     assert len(expected) == len(cases)
+    # Establish actual body reuse before the record prefix arrives. Later
+    # reuse counts may change, but every reply must still agree with stdio.
+    assert [json.loads(line)["reused"] for line in expected[warm:warm + 3]] == [0, 2, 1]
     # The listener and stdio checker share reuse code. Compare each edit
     # with an independent compiler process, allowing only the exact hit count.
     with tempfile.TemporaryDirectory() as tmp:
@@ -474,7 +494,79 @@ def generic_option_edits():
     ])
 
 
-def published_edits(server, checker, compiler, edits, encodings=("utf-16",)):
+def loan_edits(strict):
+    other = uri.replace("🌱", "🌲")
+    overlap = "write overlaps borrowed slice"
+    origin = "cannot write to slice while borrowed"
+    conflict = "arguments alias during a borrow"
+    prefix = "record Pair<L,R>(a:L,b:R);\r\n"
+    body = ('fn main()->unit needs{native}{\r\n'
+            'let old=Pair(packed_slice(14,4),packed_slice(30,4));'
+            'let row=Pair(b:packed_slice(22,4),..old);\r')
+    store = 'let s="α🌱";let n=packed_set(31,1);}'
+    retained = prefix + body + 'borrow v=row.a;' + store
+    replaced = retained.replace("row.a", "row.b")
+    original = replaced.replace("row.b", "old.b")
+    reordered = retained.replace("a:L,b:R", "b:R,a:L")
+    typed = (prefix + valid + '\rprivate fn read(row:Pair<slice,u64>)->unit needs{native}{'
+             'let s="α🌱";borrow v=row.a;}')
+    swapped = typed.replace("a:L,b:R", "a:R,b:L").replace("borrow v", "borrow @v")
+
+    def write_error(text):
+        return text.replace("packed_set", "@packed_set")
+
+    # Only err(B) selects the updated field. A different result arm or
+    # enum variant selects the retained field at the same write site.
+    tagged = (prefix + 'enum Packet{A(slice),B(slice)}\n' + body
+              + 'let r:result<Packet,Packet>=err(Packet.B(row.b));'
+              'let e=match r{ok(p){Packet.A(row.a)}err(q){q}};'
+              'let x=match e{Packet.A(a){row.a}Packet.B(b){b}};'
+              'borrow v=x;' + store.replace("31", "23"))
+    via_try = (prefix + body.replace("main()->unit", "work()->result<u64,slice>")
+               + 'let r:result<slice,slice>=ok(row.b);let x=try r;borrow v=x;'
+               'let s="λ🍋";ok(packed_set(23,1))}\n' + valid)
+
+    # The locals expire at the end of each arm. The two groups of aliases
+    # remain independent, and replacing g breaks its connection to h.
+    arm = "{let x=packed_slice(i,1);let y=packed_slice(19,1);Wide(x,x,s,s,s,s,y,y)}"
+    group = f"if i==0{arm}else{arm}"
+    wide = ('record Wide<T>(a:T,b:T,c:T,d:T,e:T,f:T,g:T,h:T);\r\n'
+            'fn main()->unit needs{native}{let i=cell(0);let s=packed_slice(1,1);'
+            f'let row={group};\rborrow v=row.g;let m="λ🍋";let n=slice_put(row.h,i,1);}}')
+    split = wide.replace(group, f"Wide(g:s,..{group})")
+    helper = (prefix + 'private fn protect(a:slice,b:slice)->result needs{native}{'
+              'borrow v=a;slice_put(b,0,1)}\n' + body + 'let m="λ🍋";let n=protect(row.a,row.b);}')
+
+    edits = [
+        (uri, 1, edit, 0), (uri, 2, edit, 0), (uri, 3, edit.replace("/2", "/3"), 0),
+        # Equal-width prefix edits change the projection without touching the body.
+        (uri, 4, typed, 0), (uri, 5, typed, 0),
+        (uri, 6, swapped, "borrow requires slice"), (uri, 7, swapped, "borrow requires slice"),
+        (uri, 8, typed, 0), (other, 1, retained, 0), (other, 2, retained, 0),
+        (uri, 9, write_error(reordered), overlap), (other, 3, retained, 0),
+        (uri, 10, retained, 0), (other, 4, replaced, 0),
+        (other, 5, write_error(replaced.replace("31", "23")), overlap),
+        (other, 6, write_error(original), overlap), (other, 7, replaced, 0),
+        (uri, 11, tagged.replace("err(Packet.B", "ok(Packet.B"), 0),
+        (uri, 12, write_error(tagged), overlap), (uri, 13, write_error(tagged), overlap),
+        (uri, 14, tagged.replace("err(Packet.B", "err(Packet.A"), 0),
+        (other, 8, via_try.replace("ok(row.b)", "err(row.b)"), 0),
+        (other, 9, write_error(via_try), overlap), (other, 10, via_try.replace("23", "26"), 0),
+        (uri, 15, wide.replace("row.g", "row.a"), 0),
+        (uri, 16, wide.replace("slice_put", "@slice_put"), origin),
+        (uri, 17, split, 0),
+        (uri, 18, split.replace("slice_put(row.h", "@slice_put(v"), "cannot write through borrowed slice"),
+        (uri, 19, split, 0), (other, 11, helper, 0),
+        (other, 12, helper.replace("=protect(row.a,row.b)", "=@protect(row.a,row.a)"), conflict),
+        (other, 13, helper, 0), (uri, 20, edit, 0), (uri, 21, edit, 0),
+    ]
+    for path, version, text, result in marked_edits(edits):
+        if not strict and isinstance(result, tuple) and result[0] in (overlap, origin, conflict):
+            result = 0
+        yield path, version, text, result
+
+
+def published_edits(server, checker, compiler, edits, encodings=("utf-16",), *, flags=(), launcher=False):
     data = b""
     reports = []
     snapshots = []
@@ -485,7 +577,8 @@ def published_edits(server, checker, compiler, edits, encodings=("utf-16",)):
                      changed(changes, version, path, ascii=version % 2 == 0))
             text = changes[-1]["text"] if isinstance(changes, list) else changes
             reused = result if isinstance(result, int) else None
-            report = fresh_report(compiler, tmp, text, reused, detail=result == "recursive call cycle")
+            report = fresh_report(compiler, tmp, text, reused, flags=flags,
+                                  detail=result == "recursive call cycle")
             reports.append((text, report))
             issues = json.loads(report)["diagnostics"]
             if reused is None:
@@ -496,16 +589,23 @@ def published_edits(server, checker, compiler, edits, encodings=("utf-16",)):
                 assert issue["message"] == result, (path, version, issue)
             snapshots.append((path, version, text, issues))
 
-    check_listener(checker, reports)
+    check_listener(checker, reports, flags=flags)
+    if strict_borrows in flags:
+        # Even identical scalar programs start fresh in a strict session.
+        check_listener([*checker, "--stats"], reports, flags=flags)
     wires = []
     for encoding in encodings:
         caps = {"textDocument": {"publishDiagnostics": {"relatedInformation": True}}}
         if encoding != "utf-16":
             caps["general"] = {"positionEncodings": [encoding]}
         start = rpc("initialize", 0, {"capabilities": caps})
-        with listener(checker) as sock:
+        with listener(checker, flags=flags) as sock:
             wire = subprocess.check_output([*server, "--check", sock],
                                            input=start + data + finish, timeout=20)
+        if launcher:
+            launched = subprocess.check_output(["tools/olsp/checked.sh", server[-1], checker[-1], *flags],
+                                               input=start + data + finish, timeout=20)
+            assert launched == wire, "launcher changed published diagnostics"
         wires.append(wire)
         ready, *notes, stopped = parse(wire, diagnostics=True)
         assert ready["result"]["capabilities"]["positionEncoding"] == encoding
@@ -629,6 +729,7 @@ for target, runner in targets:
     checker = [*runner, Path(folder, "checker-" + target)]
     compiler = [*runner, Path("seeds", "oil-" + target).resolve()]
     stats_checker = [*checker, "--stats"]
+    rejected_flags(server, checker, launcher=not runner)
     stream(stats_checker, [*runner, Path(folder, "ocheck-" + target)], compiler)
     with listener(stats_checker) as path:
         wire = subprocess.check_output([*server, "--check", path], input=data, timeout=30)
@@ -642,7 +743,10 @@ for target, runner in targets:
                  published_edits(server, stats_checker, compiler, generic_option_edits()),
                  published_edits(server, stats_checker, compiler, array_get_edits()),
                  published_edits(server, stats_checker, compiler, array_set_edits(),
-                                 ("utf-16", "utf-8", "utf-32")))
+                                 ("utf-16", "utf-8", "utf-32")),
+                 published_edits(server, checker, compiler, loan_edits(strict=False), launcher=not runner),
+                 published_edits(server, checker, compiler, loan_edits(strict=True),
+                                 flags=(strict_borrows,), launcher=not runner))
     if edit_reference is None:
         edit_reference = published
     assert published == edit_reference, "edited diagnostics differ between targets"
