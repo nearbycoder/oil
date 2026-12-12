@@ -2,6 +2,8 @@
 
 On **Apple silicon**, use [the macOS seed and rebuild instructions](targets/macos/).
 The Mac compiler shares this frontend and emits signed ARM64 Mach-O files.
+It can also [reproduce both Linux seeds](targets/macos/#rebuild-the-linux-compilers-on-a-mac)
+without running Linux binaries.
 
 ## Linux bootstrap
 

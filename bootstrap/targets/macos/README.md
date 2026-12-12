@@ -57,6 +57,26 @@ on failure. A successful check reports the combined source bytes, user token
 count, occupied slots including target builtins, and the size of the signed
 Mach-O image. Success returns 0 and errors return 2.
 
+## Rebuild the Linux compilers on a Mac
+
+The same Apple silicon seed can compile the complete Linux driver
+without selecting Darwin declarations. The result is a signed Mac
+executable that writes ELF files. From the repository root, run
+
+```sh
+cd bootstrap
+tmp=$(mktemp -d)
+./seeds/oil-macos-arm64 build oil.oil -o "$tmp/linux-cross"
+for target in linux-x64 linux-arm64; do
+    "$tmp/linux-cross" build oil.oil -o "$tmp/$target" --target "$target"
+    cmp "seeds/oil-$target" "$tmp/$target"
+done
+```
+
+Both comparisons passed on Apple silicon. The Mac never executes either
+Linux image. Use the generated cross-compiler with other Linux programs
+by supplying their source paths in place of `oil.oil` inside the loop.
+
 ## Source subset
 
 The shared frontend checks [typed result payloads](../../tests/typed/)

@@ -21,6 +21,15 @@ cmp "$tmp/first/prepare" "$tmp/second/prepare"
 cmp "$tmp/first/src/before.oil" "$tmp/second/src/before.oil"
 cmp "$tmp/first/src/after.oil" "$tmp/second/src/after.oil"
 echo 'Verified two byte-identical native compiler rebuilds and source preparation'
+# Compiling the entire unmodified Linux driver on Darwin creates an
+# Apple silicon program that emits ELF. Neither Linux seed is executed.
+env -i "$previous" build ../../oil.oil -o "$tmp/linux-cross"
+codesign --verify --strict "$tmp/linux-cross"
+for target in linux-x64 linux-arm64; do
+    env -i "$tmp/linux-cross" build ../../oil.oil -o "$tmp/$target" --target "$target"
+    cmp "../../seeds/oil-$target" "$tmp/$target"
+done
+echo 'Reproduced both Linux seeds byte for byte using only the native Mac compiler'
 env -i "$previous" build hello.oil -o "$tmp/hello"
 sh verify-macos.sh "$tmp/hello"
 ../../tests/typed/run.sh "$previous"
