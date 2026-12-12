@@ -1,0 +1,90 @@
+// Produce shared.oil in a fresh build directory. The input files are the
+// trusted compiler sources only. Abort if any required marker is missing.
+fn load(path: bytes) -> unit needs { native, fs } {
+    let start = put_cell(1, 1024);
+    match file_read(path, 1024, 1048576) {
+        ok(size) { let limit = put_cell(2, wrap_add(1024, size)); }
+        err(code) { let failed = fault(path, code); }
+    }
+}
+
+fn copy_to(end: u64) -> unit needs { native, stdout } {
+    let start = cell(1);
+    let size = wrap_sub(end, start);
+    for i in range(wrap_add(size, 4095) / 4096) {
+        let off = wrap_mul(i, 4096);
+        let left = wrap_sub(size, off);
+        let sent = write_cells(wrap_add(start, off), if left > 4096 { 4096 } else { left });
+    };
+    let next = put_cell(1, end);
+}
+
+fn find(marker: bytes) -> u64 needs { native } {
+    let width = len(marker);
+    let first = byte_or(marker, 0, 0);
+    let start = put_cell(3, cell(1));
+    let found = put_cell(4, 0);
+    while cell(4) == 0 && wrap_add(cell(3), width) <= cell(2) {
+        let p = cell(3);
+        if cell(p) == first {
+            let same = fold i in range(width) with ok_so_far = true {
+                ok_so_far && cell(wrap_add(p, i)) == byte_or(marker, i, 0)
+            };
+            if same { let match_at = put_cell(4, p); }
+        };
+        let next = put_cell(3, wrap_add(p, 1));
+    };
+    if cell(4) == 0 { let failed = fault(marker, cell(1)); };
+    cell(4)
+}
+
+fn skip_to(marker: bytes) -> unit needs { native } {
+    let next = put_cell(1, find(marker));
+}
+
+fn replace(marker: bytes, text: bytes) -> unit needs { native, stdout } {
+    copy_to(find(marker));
+    write(text);
+    let next = put_cell(1, wrap_add(cell(1), len(marker)));
+}
+
+fn main() -> unit needs { native, fs, stdout, args } {
+    // Keep packed code below the relocation tables even during an
+    // unsuccessful compilation. Limit all three shared emission paths.
+    load(arg(0));
+    replace("require(p < 16777216, \"output too large\", p)",
+            "must(p < 1048576, \"macOS code too large\")");
+    replace("require(end <= 16777216, \"output too large\", 16777216)",
+            "must(end <= 1048576, \"macOS code too large\")");
+    replace("require(p <= 16777212, \"output too large\", 16777216)",
+            "must(p <= 1048572, \"macOS code too large\")");
+    copy_to(cell(2));
+
+    // Share literal decoding and escapes. Only the instructions and
+    // displacement rules differ between the two Darwin targets.
+    load("../macos/literals.oil");
+    skip_to("fn constant_byte(");
+    copy_to(find("fn literal_address("));
+    skip_to("fn literal(");
+    copy_to(find("fn resolve_literals("));
+
+    // Retain the load commands, export trie, UUID, signing and save path.
+    // Intel uses 4 KiB pages and this runtime only needs the cell array.
+    load("../macos/image.oil");
+    replace("mach_word(16777228); // CPU_TYPE_ARM64\n    mach_word(0);",
+            "mach_word(16777223); // CPU_TYPE_X86_64\n    mach_word(3); // CPU_SUBTYPE_X86_64_ALL");
+    copy_to(find("// Zero-fill the 32 MiB"));
+    skip_to("let data = ");
+    copy_to(find("let workspace = "));
+    write("let bss = 33554432;\n    let data_size = bss;\n    ");
+    skip_to("segment(\"__DATA\"");
+    replace("oil.macos.arm64", "oil.macos.x64");
+    replace("wrap_add(end, 16383) / 16384, 16384", "wrap_add(end, 4095) / 4096, 4096");
+    copy_to(cell(2));
+
+    load("../macos/macho.oil");
+    skip_to("fn main(");
+    replace("oil-macos [build]", "oil-macos-x64 [build]");
+    replace("oil-macos check", "oil-macos-x64 check");
+    copy_to(cell(2))
+}

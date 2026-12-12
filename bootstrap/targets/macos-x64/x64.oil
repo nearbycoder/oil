@@ -1,0 +1,57 @@
+// Code is packed at byte 16000000 with a 1 MiB limit including the header.
+// Reuse the Darwin literal pool and the two tables that declarations()
+// rolls back together when a forward call restarts a function.
+fn literal_address() -> unit needs { native, args, stdout } {
+    must(cell(51) < 15000, "too many macOS string literals");
+    code("488d05"); // lea rax, [rip + disp32]
+    put(2200000, cell(51), pc());
+    put(2215000, cell(51), cell(50));
+    inc(51);
+    word(0)
+}
+
+fn resolve_literals() -> unit needs { native, args, stdout } {
+    // Pad only the end of __text to the shared writer's four-byte boundary.
+    while pc() % 4 != 0 { emit(144) };
+    for i in range(cell(51)) {
+        // link on x64 writes target - (site + 4), also correct for LEA.
+        link(getn(2200000, i), add(pc(), getn(2215000, i)), false)
+    };
+    let data = mul(add(add(pc(), cell(50)), 4095) / 4096, 4096);
+    link(cell(54), data, false)
+}
+
+// The shared inline dispatcher requires this hook. Do not register any
+// pixel intrinsics or fall back to Linux's absolute workspace addresses.
+fn pixel_access(store: bool) -> unit needs { native, args, stdout } {
+    stop("pixels unavailable on macOS x64", offset())
+}
+
+fn darwin_compile() -> unit needs { native, args, fs, stdin, stdout } {
+    set(2, 0); // Select x64 independent of the compiler's host CPU.
+    set(1, 1024);
+    darwin_runtime();
+    set(29, cell(6));
+    lex();
+    load_imports();
+    // Import traversal uses the literal pool as scratch. arg() reserved
+    // its first address for a missing argument before loading user code.
+    constant_byte(0);
+    declarations(true);
+    must(!at_word("model"), "models unavailable on macOS x64");
+    must(cell(11) != 0, "missing main");
+    link(cell(15), cell(11), true);
+    resolve_literals()
+}
+
+fn darwin_image() -> unit needs { native, args, stdout } {
+    // After checking, the flat writer can reuse the source and token area.
+    // Copy code before constants, which may extend into packed code storage.
+    for i in range(sub(pc(), 1024)) {
+        put(201024, i, packed_get(add(16001024, i)))
+    };
+    for i in range(cell(50)) {
+        put(add(200000, pc()), i, getn(3000000, i))
+    };
+    image(sub(pc(), 1024), cell(50))
+}

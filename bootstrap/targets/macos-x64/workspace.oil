@@ -1,0 +1,38 @@
+// Exercise aliasing and the last valid access in each view.
+fn show(r: result) -> unit needs { stdout } {
+    match r {
+        ok(n) { print(n) }
+        err(code) { write("err "); print(code) }
+    }
+}
+
+fn main() -> unit needs { native, args, stdin, stdout, stderr } {
+    let last = 33554431;
+    if equal(arg(0), "cell") { print(cell(4194304)) };
+    if equal(arg(0), "store") { print(put_cell(18446744073709551615, 0)) };
+    if equal(arg(0), "byte") { print(packed_set(last, 256)) };
+    if equal(arg(0), "get") { print(packed_get(33554432)) };
+    if equal(arg(0), "word") { print(packed_word(33554425)) };
+    if equal(arg(0), "put") { print(packed_put_word(18446744073709551615, 0)) };
+    if equal(arg(0), "write") { print(write_cells(4194303, 2)) };
+    if equal(arg(0), "large") { print(write_cells(0, 4097)) };
+    print(cell(4194303));
+    print(packed_put_word(33554424, 18446744073709551615));
+    print(cell(4194303));
+    let view = packed_slice(last, 1);
+    show(slice_put(view, 0, 42));
+    print(packed_get(last));
+    show(slice_get(view, 0));
+    show(slice_get(view, 1));
+    show(slice_put(view, 0, 256));
+    show(slice_get(subslice(view, 1, 1), 0));
+    let value = packed_set(last, 0);
+    print(packed_word(33554424));
+    show(packed_write(33554432, 0));
+    show(packed_write(last, 2));
+    show(packed_read(0, 0));
+    show(packed_read(1, 18446744073709551615));
+    show(read_cells(4194304, 1));
+    show(read_cells(0, 4097));
+    show(write_error("diagnostic\n"))
+}

@@ -1,0 +1,9 @@
+fn main() -> unit needs { stdout } {
+    print("Oil on macOS x64");
+    write("Answer ");
+    print(product(6, 7))
+}
+
+fn product(a: u64[0..=100], b: u64[0..=100]) -> u64 {
+    a * b
+}
