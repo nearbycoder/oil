@@ -69,3 +69,25 @@ The previous byte carries across reads even when deletion empties a block.
 printf 'a\t   b\n' | out/otr -s '\t ' ' '
 printf 'a1a2abbb\n' | out/otr -ds '0-9' 'ab'
 ```
+
+## C locale character classes
+
+Class names are `[:alnum:]`, `[:alpha:]`, `[:blank:]`, `[:cntrl:]`,
+`[:digit:]`, `[:graph:]`, `[:lower:]`, `[:print:]`, `[:punct:]`,
+`[:space:]`, `[:upper:]` and `[:xdigit:]`. They expand in ASCII order.
+The program always works with bytes and ignores locale settings.
+
+```sh
+printf 'Oil\n' | out/otr '[:lower:]' '[:upper:]'
+printf 'a 1\tb!\n' | out/otr -cd '[:alpha:]\n'
+```
+
+In translation targets, only upper and lower classes are allowed. Each must
+align with an upper or lower class in the source. A final class cannot
+supply implicit padding. A complemented source containing a class must
+translate all selected bytes to one byte. These restrictions do not apply
+to the squeeze set following `-ds`.
+
+The interval deletion path also covers ordered classes such as `[:digit:]`.
+For one deleted run in a word, it loads the surviving suffix at its final
+alignment and joins it with the prefix. Multiple runs use the shift tables.

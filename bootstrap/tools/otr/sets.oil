@@ -67,6 +67,112 @@ fn otr_append(base: u64, c: u64) -> unit needs { native, stderr } {
     otr_set(9, wrap_add(cell(9), 1))
 }
 
+// Look for an unescaped marker followed by ']'. Cache a failed
+// search per marker so an operand full of openers stays linear.
+fn otr_close(at: u64, n: u64, marker: u64, missing: u64) -> u64 needs { native } {
+    if cell(missing) == 1 { n } else {
+        otr_set(14, wrap_add(at, 2));
+        while wrap_add(cell(14), 1) < n &&
+              (otr_char(cell(14)) != marker || otr_char(wrap_add(cell(14), 1)) != 93) {
+            otr_set(14, wrap_add(cell(14), 1))
+        };
+        if wrap_add(cell(14), 1) >= n { otr_set(missing, 1); n } else { cell(14) }
+    }
+}
+
+fn otr_class_id(start: u64, stop: u64) -> u64 needs { native, stderr } {
+    let length = wrap_sub(stop, start);
+    if length == 0 || length > 6 { otr_fail("otr: invalid character class\n") };
+    for i in range(length) {
+        let c = otr_char(wrap_add(start, i)) & 255;
+        if c == 0 { otr_fail("otr: invalid character class\n") };
+        otr_set(wrap_add(32, i), c)
+    };
+    let name = bytes_from_cells(32, length);
+    otr_set(19, 0);
+    if equal(name, "lower") { otr_set(19, 1) };
+    if equal(name, "upper") { otr_set(19, 2) };
+    if equal(name, "alpha") { otr_set(19, 3) };
+    if equal(name, "alnum") { otr_set(19, 4) };
+    if equal(name, "digit") { otr_set(19, 5) };
+    if equal(name, "xdigit") { otr_set(19, 6) };
+    if equal(name, "cntrl") { otr_set(19, 7) };
+    if equal(name, "space") { otr_set(19, 8) };
+    if equal(name, "blank") { otr_set(19, 9) };
+    if equal(name, "graph") { otr_set(19, 10) };
+    if equal(name, "print") { otr_set(19, 11) };
+    if equal(name, "punct") { otr_set(19, 12) };
+    if cell(19) == 0 { otr_fail("otr: unknown character class\n") };
+    cell(19)
+}
+
+fn otr_member(kind: u64, c: u64) -> bool {
+    let upper = c >= 65 && c <= 90;
+    let lower = c >= 97 && c <= 122;
+    let digit = c >= 48 && c <= 57;
+    let alnum = lower || upper || digit;
+    let graph = c > 32 && c <= 126;
+    (kind == 1 && lower) || (kind == 2 && upper) ||
+    (kind == 3 && (lower || upper)) || (kind == 4 && alnum) ||
+    (kind == 5 && digit) ||
+    (kind == 6 && (digit || ((c | 32) >= 97 && (c | 32) <= 102))) ||
+    (kind == 7 && (c < 32 || c == 127)) ||
+    (kind == 8 && (c == 32 || (c >= 9 && c <= 13))) ||
+    (kind == 9 && (c == 32 || c == 9)) ||
+    (kind == 10 && graph) || (kind == 11 && (graph || c == 32)) ||
+    (kind == 12 && graph && !alnum)
+}
+
+fn otr_class(at: u64, n: u64, base: u64) -> bool needs { native, stderr } {
+    let end = otr_close(at, n, 58, 15);
+    if end == n { false } else {
+        let kind = otr_class_id(wrap_add(at, 2), end);
+        let source = base == 2097152;
+        if source {
+            otr_set(17, 1);
+            if kind <= 2 {
+                let marker = packed_set(wrap_add(4194304, cell(9)), 1);
+            }
+        } else {
+            if cell(6) == 0 {
+                if kind > 2 { otr_fail("otr: invalid class in translation target\n") };
+                let marker = packed_set(wrap_add(5242880, cell(9)), 1);
+            }
+        };
+        for c in range(128) {
+            if otr_member(kind, c) { otr_append(base, c) }
+        };
+        if !source { otr_set(18, cell(9)) };
+        otr_set(8, wrap_add(end, 2));
+        true
+    }
+}
+
+// Target case classes must start at the same expanded positions as
+// source case classes. A final class cannot provide implicit padding.
+fn otr_validate_classes(n: u64, m: u64) -> unit needs { native, stderr } {
+    if cell(18) != 0 {
+        if m == cell(18) && n > m && cell(2) == 0 {
+            otr_fail("otr: cannot extend a final character class\n")
+        };
+        for i in range(m) {
+            if packed_get(wrap_add(5242880, i)) != 0 &&
+               (cell(7) != 0 || packed_get(wrap_add(4194304, i)) == 0) {
+                otr_fail("otr: misaligned case classes\n")
+            }
+        }
+    };
+    if cell(17) == 1 && cell(7) == 1 {
+        let first = packed_get(3145728);
+        let same = fold i in range(m) with good = true {
+            good && packed_get(wrap_add(3145728, i)) == first
+        };
+        if m == 0 || m > n || (m < n && cell(2) == 1) || !same {
+            otr_fail("otr: complemented class must translate to a single byte\n")
+        }
+    }
+}
+
 fn otr_expand(word: bytes, base: u64) -> u64 needs { native, stderr } {
     let n = match bytes_to_cells(word, 131072, 131072) {
         ok(size) { otr_decode(size) }
@@ -77,19 +183,24 @@ fn otr_expand(word: bytes, base: u64) -> u64 needs { native, stderr } {
     };
     otr_set(8, 0);
     otr_set(9, 0);
+    otr_set(15, 0);
     while cell(8) < n {
         let at = cell(8);
         let c = otr_char(at) & 255;
-        if wrap_add(at, 2) < n && otr_char(wrap_add(at, 1)) == 45 {
-            let end = otr_char(wrap_add(at, 2)) & 255;
-            if end < c { otr_fail("otr: descending byte range\n") };
-            for j in range(wrap_add(wrap_sub(end, c), 1)) {
-                otr_append(base, wrap_add(c, j))
-            };
-            otr_set(8, wrap_add(at, 3))
-        } else {
-            otr_append(base, c);
-            otr_set(8, wrap_add(at, 1))
+        let special = otr_char(at) == 91 && wrap_add(at, 1) < n &&
+                      otr_char(wrap_add(at, 1)) == 58 && otr_class(at, n, base);
+        if !special {
+            if wrap_add(at, 2) < n && otr_char(wrap_add(at, 1)) == 45 {
+                let end = otr_char(wrap_add(at, 2)) & 255;
+                if end < c { otr_fail("otr: descending byte range\n") };
+                for j in range(wrap_add(wrap_sub(end, c), 1)) {
+                    otr_append(base, wrap_add(c, j))
+                };
+                otr_set(8, wrap_add(at, 3))
+            } else {
+                otr_append(base, c);
+                otr_set(8, wrap_add(at, 1))
+            }
         }
     };
     cell(9)

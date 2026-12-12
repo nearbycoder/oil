@@ -22,21 +22,29 @@ fn otr_pack_tables() -> unit needs { native } {
         wrap_mul(lane, 256)
     };
     for mask in range(256) {
+        let dropped = count_ones(mask);
+        otr_set(wrap_add(2304, mask), dropped);
+        if mask != 0 {
+            let first = trailing_zeros(mask);
+            let contiguous = wrap_add(wrap_add(first, dropped), leading_zeros(mask)) == 64;
+            let prefix = wrap_sub(cell(wrap_add(2048, first)) / 255, 1);
+            otr_set(wrap_add(2560, mask), if contiguous { prefix } else { 18446744073709551615 })
+        };
         let bits = fold i in range(8) with bit = 1 {
             if (mask & bit) == 0 {
                 let gap = count_ones(mask & wrap_sub(bit, 1));
                 let lane = cell(wrap_add(2048, i));
-                otr_set(wrap_add(1024, mask), cell(wrap_add(1024, mask)) | lane);
+                otr_set(wrap_add(1024, mask), cell(mask | 1024) | lane);
                 if (gap & 1) != 0 {
-                    otr_set(wrap_add(1280, mask), cell(wrap_add(1280, mask)) | lane)
+                    otr_set(wrap_add(1280, mask), cell(mask | 1280) | lane)
                 };
                 if (gap & 2) != 0 {
                     let shifted = cell(wrap_sub(wrap_add(2048, i), gap & 1));
-                    otr_set(wrap_add(1536, mask), cell(wrap_add(1536, mask)) | shifted)
+                    otr_set(wrap_add(1536, mask), cell(mask | 1536) | shifted)
                 };
                 if (gap & 4) != 0 {
                     let shifted = cell(wrap_sub(wrap_add(2048, i), gap & 3));
-                    otr_set(wrap_add(1792, mask), cell(wrap_add(1792, mask)) | shifted)
+                    otr_set(wrap_add(1792, mask), cell(mask | 1792) | shifted)
                 }
             };
             wrap_mul(bit, 2)
@@ -69,24 +77,36 @@ fn otr_delete_words(size: u64) -> u64 needs { native } {
     let upper = cell(11);
     let high = 9259542123273814144;
     fold i in range(size / 8) with out = 524288 {
-        let word = packed_word(wrap_add(524288, wrap_mul(i, 8)));
+        // The aligned 128 KiB input window is cells 65536..81919.
+        let word = cell((i & 16383) | 65536);
         let ascii = word & 9187201950435737471;
-        let hits = (wrap_add(ascii, lower) ^ wrap_add(ascii, upper)) & high & (word ^ high);
+        let eligible = (word & high) ^ high;
+        let hits = (wrap_add(ascii, lower) ^ wrap_add(ascii, upper)) & eligible;
         if hits == 0 {
             let saved = packed_put_word(out, word);
             wrap_add(out, 8)
         } else {
             // Gather bit 7 of each byte into a one-byte table index.
             let mask = wrap_mul(hits, 567382630219905) / 72057594037927936;
-            let kept = word & cell(wrap_add(1024, mask));
-            let a = kept & cell(wrap_add(1280, mask));
-            let once = (kept ^ a) | (a / 256);
-            let b = once & cell(wrap_add(1536, mask));
-            let twice = (once ^ b) | (b / 65536);
-            let c = twice & cell(wrap_add(1792, mask));
-            // Output never overtakes the input word just read.
-            let saved = packed_put_word(out, (twice ^ c) | (c / 4294967296));
-            wrap_sub(wrap_add(out, 8), count_ones(mask))
+            let dropped = cell(mask | 2304);
+            let prefix = cell(mask | 2560);
+            if prefix != 18446744073709551615 {
+                // With a single hole, read the suffix already aligned
+                // by advancing the load by the number of dropped bytes.
+                // At most eight unused bytes lie past the read window.
+                let suffix = packed_word(wrap_add(wrap_mul(i, 8) | 524288, dropped));
+                let saved = packed_put_word(out, ((word ^ suffix) & prefix) ^ suffix);
+            } else {
+                let kept = word & cell(mask | 1024);
+                let a = kept & cell(mask | 1280);
+                let once = (kept ^ a) | (a / 256);
+                let b = once & cell(mask | 1536);
+                let twice = (once ^ b) | (b / 65536);
+                let c = twice & cell(mask | 1792);
+                // Output never overtakes the input word just read.
+                let saved = packed_put_word(out, (twice ^ c) | (c / 4294967296));
+            };
+            wrap_sub(wrap_add(out, 8), dropped)
         }
     }
 }

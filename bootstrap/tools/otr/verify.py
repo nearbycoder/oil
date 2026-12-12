@@ -107,6 +107,38 @@ check("-s", r"\000", data=b"\0" * 400000 + b"X" + b"\0" * 65536)
 check("-ds", "0-9", "a", data=b"a" + b"1" * 400000 + b"aZa")
 check("-s", r"\t\n ", " ", data=b" \n\t" * 120000 + b" end ")
 
+for name in ("alnum", "alpha", "blank", "cntrl", "digit", "graph", "lower",
+             "print", "punct", "space", "upper", "xdigit"):
+    cls = f"[:{name}:]"
+    check("-d", cls, data=sample * 3)
+    check(cls, r"\000-\377")
+    check("-s", cls, data=b"".join(bytes([c]) * 3 for c in sample))
+check("[:lower:]", "[:upper:]", data=sample * 21)
+check("[:upper:]", "[:lower:]")
+check("[:lower:][:upper:]", "[:upper:][:lower:]")
+check("[:lower:]", "[:lower:]")
+check("a[:lower:]", "X[:upper:]")
+check("[:upper:]a", "[:lower:]")
+check("-t", "[:upper:]a", "[:lower:]")
+check("[:alpha:]", "[:upper:]")
+check("a-z", "[:upper:]")
+check("", "[:lower:]")
+check("[:digit:]", "[:digit:]")
+check("[:lower:]", "A-Z")
+check("[:digit:]", "0")
+check("-cd", "[:digit:]")
+check("-cs", "[:alpha:]", r"\n", data=b"a ,a.13b")
+check("-c", "[:alpha:]", "xy")
+check("-ct", "[:digit:]", "x")
+check("-ds", "[:digit:]", "[:space:]", data=b"a  12 b")
+check("-d", "[[:digit:]]")
+check("-d", r"[:\144igit:]")
+check("-d", r"\[:digit:]")
+check("-d", r"[:digit:\]")
+check("-d", "[:invalid:]")
+check("-d", "[::]")
+check("-d", "[:digit:")
+
 help_result = subprocess.run([*command, "--help"], capture_output=True, check=True, timeout=10)
 assert b"Usage: otr" in help_result.stdout
 with open("/dev/full", "wb") as full:
