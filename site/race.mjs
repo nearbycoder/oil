@@ -100,16 +100,19 @@ export function duration(ms, digits = 2) {
 function lane(row, i, first, external) {
   const [code, color] = badges[row.id];
   const ms = row.median_ms;
-  const formatted = external
-    ? ms < 1000
-      ? ms.toFixed(1) + " ms"
-      : (ms / 1000).toFixed(2) + " s"
-    : duration(ms);
+  const formatted =
+    external && row.id !== "oil"
+      ? ms < 1000
+        ? ms.toFixed(1) + " ms"
+        : (ms / 1000).toFixed(2) + " s"
+      : duration(ms);
   const mark =
     row.id === "oil"
       ? '<img src="./icon.svg" alt="" width="24" height="24">'
-      : code;
-  return `<li class="racer${row.id === "oil" ? " is-oil" : ""}" data-ms="${ms}" style="--tint:${color}">
+      : row.id === "blood"
+        ? '<svg viewBox="0 0 20 22"><path fill="currentColor" stroke="none" d="M10 1C7 7 2.8 11.3 2.8 14.4a7.2 7.2 0 1 0 14.4 0C17.2 11.3 13 7 10 1Z"/></svg>'
+        : code;
+  return `<li class="racer${row.id === "oil" ? " is-oil" : ""}" data-origin="${external && row.id !== "oil" ? "reported" : "measured"}" data-ms="${ms}" style="--tint:${color}">
     <span class="race-id"><span class="race-rank" aria-hidden="true">${String(i + 1).padStart(2, "0")}</span>
     <span class="race-badge" aria-hidden="true">${mark}</span>${escapeHTML(row.name.toLowerCase())}</span>
     <span class="race-path" aria-hidden="true" style="--done:${progress(first, ms)}"><i><b></b></i></span>
@@ -130,7 +133,7 @@ function icon(key) {
 function board(rows, tag, caption, external = false) {
   const first = rows[0].median_ms;
   const last = rows.at(-1).median_ms;
-  return `<figure class="race-board panel" data-course="${tag}" ${tag === "modern" ? "hidden" : ""}>
+  return `<figure class="race-board panel" data-course="${tag}" ${external ? "" : "hidden"}>
     <figcaption>
       <span>${caption}</span>
       <span class="race-timer" aria-hidden="true">${duration(first)}</span>
@@ -142,8 +145,8 @@ function board(rows, tag, caption, external = false) {
       <button type="button" class="race-first" title="Pause at the first finish" disabled>${icon("photo")}First finish</button>
     </div>
     <div class="race-lanes">
-      <div class="race-axis" aria-hidden="true"><span>Language</span><span class="race-scale"><span>Start</span><span>25%</span><span>50%</span><span>75%</span>${icon("flag")}</span><span>${external ? "Reported" : "Median"}</span></div>
-      <ol aria-label="${external ? "Reported times from the original graphic" : "Median time by language"}">${rows.map((r, i) => lane(r, i, first, external)).join("")}</ol>
+      <div class="race-axis" aria-hidden="true"><span>Language</span><span class="race-scale"><span>Start</span><span>25%</span><span>50%</span><span>75%</span>${icon("flag")}</span><span>${external ? "Time" : "Median"}</span></div>
+      <ol aria-label="${external ? "Oil measured separately alongside the original reported times" : "Median time by language"}">${rows.map((r, i) => lane(r, i, first, external)).join("")}</ol>
     </div>
   </figure>`;
 }
@@ -152,39 +155,49 @@ export function raceHTML(legacy, modern) {
     throw Error("Levenshtein files swapped");
   const full = field(legacy),
     kernel = field(modern);
+  const oil = full.find((r) => r.id === "oil");
+  // This illustrative view must never enter same-machine ranks or exports.
+  const illustrated = [...reference, oil].sort(
+    (a, b) => a.median_ms - b.median_ms,
+  );
   const caption = (s) =>
-    `<strong>${s.workload.words} words</strong><span class="race-dot"> · </span>${s.workload.pairs.toLocaleString("en-US")} pairs`;
-  const note = (
+    `<strong>${s.workload.words} words</strong> · ${s.workload.pairs.toLocaleString("en-US")} pairs`;
+  const summary = (s, kernel) =>
+    `<p class="race-summary" data-note="${s.suite}" hidden>${
+      kernel
+        ? "Only the calculation is timed. Each program checked each pair once and produced a sum of 554,324."
+        : "Timing includes startup and every ordered pair. All programs reported 7,656 comparisons and a minimum distance of 7."
+    }</p>`;
+  const measured = (
     s,
-    hidden,
-  ) => `<div class="race-description" data-note="${s.suite}" ${hidden ? "hidden" : ""}>
-    <p class="fine">${
-      s.suite === "legacy"
-        ? "Timing includes startup and every ordered pair. Each program checked 7,656 pairs and reported a minimum distance of 7."
-        : "Timing covers the distance calculation only. Each program checked each pair once and produced a sum of 554,324."
-    }
-    Medians from ${s.environment.runs} runs on one ${escapeHTML(s.environment.cpu)} core. Oil packs up to six cells into one integer and reuses reserved memory.</p>
-    <div class="jump">
+    kernel,
+  ) => `<div class="race-description" data-note="${s.suite}" hidden>
+       <p class="fine">Medians from ${s.environment.runs} runs on one ${escapeHTML(s.environment.cpu)} core. Oil packs up to six cells into one integer and reuses reserved memory.</p>
+       ${resources(kernel)}
+     </div>`;
+  function resources(kernel) {
+    return `<div class="jump">
       <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/levenshtein">Reproduce the race <svg><use href="#out"/></svg></a>
-      <a class="link" href="${hidden ? "./levenshtein-kernel.json" : "./levenshtein.json"}" download>Raw samples <svg><use href="#download"/></svg></a>
-    </div></div>`;
+      <a class="link" href="${kernel ? "./levenshtein-kernel.json" : "./levenshtein.json"}" download>${kernel ? "Kernel samples" : "Full run samples"} <svg><use href="#download"/></svg></a>
+    </div>`;
+  }
   return `<div class="heading">
     <h2 id="race-title">Levenshtein <em>distance</em></h2>
     <div class="race-tabs" role="group" aria-label="Levenshtein workload">
-      <button type="button" data-race="legacy" aria-pressed="true" disabled>Full run</button>
+      <button type="button" data-race="reference" aria-pressed="true" disabled>Blood + Oil</button>
+      <button type="button" data-race="legacy" aria-pressed="false" disabled>Full run</button>
       <button type="button" data-race="modern" aria-pressed="false" disabled>Calculation only</button>
     </div>
   </div>
-  <p>How many single-character edits turn one word into another? Watch each language solve the same set of word pairs.</p>
+  <p class="race-summary" data-note="reference">Oil’s measured time joins the 15 times from Blood’s original chart. Its hardware and inputs are unknown. Choose <strong>Full run</strong> for a same-machine comparison.</p>
+  ${summary(legacy, false)}${summary(modern, true)}
+  ${board(illustrated, "reference", '<span class="race-origin"><strong>oil</strong> measured <span>·</span> others reported</span>', true)}
   ${board(full, "legacy", caption(legacy))}
   ${board(kernel, "modern", caption(modern))}
-  <p class="race-key">Drops show estimated progress from the recorded times. Press play at the first finish to follow the rest on an accelerated clock.</p>
-  ${note(legacy, false)}${note(modern, true)}
-  <details class="race-source"><summary>
-    <span>Original race <span>15 languages</span></span>
-    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
-  </summary>
-    <p class="fine">This replay uses the times shown in the original graphic, including Blood at 304.9 ms. Its machine and input are unknown. Oil’s runs above were measured separately. We couldn’t verify a Blood build for this test.</p>
-    ${board(reference, "reference", "<strong>Original graphic</strong> · Reference only", true)}
-  </details>`;
+  <p class="race-key">Each drop moves at a steady pace on a shared clock. Playback speeds up after the first finish and repeats.</p>
+  <div class="race-description" data-note="reference">
+    <p class="fine">Oil’s ${duration(oil.median_ms)} is the median of ${legacy.environment.runs} full runs on ${legacy.workload.words} words. Blood’s 304.9 ms and the other reported times are shown as published. We couldn’t verify a Blood executable for this workload.</p>
+    ${resources(false)}
+  </div>
+  ${measured(legacy, false)}${measured(modern, true)}`;
 }

@@ -90,19 +90,30 @@ const boards = markup
 assert.equal(boards.length, 3);
 for (const [i, study] of [legacy, modern].entries()) {
   const lanes = [
-    ...boards[i].matchAll(/class="racer[^"]*" data-ms="([^"]+)"/g),
+    ...boards[i + 1].matchAll(
+      /class="racer[^"]*" data-origin="measured" data-ms="([^"]+)"/g,
+    ),
   ];
   assert.equal(lanes.length, study.results.length);
   assert.deepEqual(
     lanes.map((x) => Number(x[1])),
     field(study).map((r) => r.median_ms),
   );
-  assert.equal(boards[i].match(/is-oil/g).length, 1);
-  assert.ok(!boards[i].includes("blood"));
+  assert.equal(boards[i + 1].match(/is-oil/g).length, 1);
+  assert.ok(!boards[i + 1].includes("blood"));
 }
-assert.equal(boards.at(-1).match(/class="racer"/g).length, 15);
-assert.ok(!boards.at(-1).includes("is-oil"));
-assert.match(markup, /Reference only/);
+assert.equal(boards[0].match(/data-origin="reported"/g).length, 15);
+assert.equal(boards[0].match(/data-origin="measured"/g).length, 1);
+assert.match(boards[0], /is-oil/);
+assert.ok(boards[0].includes("304.9 ms"));
+assert.ok(
+  boards[0].includes(
+    duration(legacy.results.find((r) => r.id === "oil").median_ms),
+  ),
+);
+assert.match(boards[0], /data-course="reference"\s*>/);
+assert.match(markup, /data-race="reference" aria-pressed="true"/);
+assert.match(markup, /same-machine comparison/);
 
 // Run the actual replay controller on a manual frame clock, including visibility
 // and a live OS motion preference change, without a browser dependency.
@@ -188,16 +199,27 @@ assert.ok(!t.scheduled());
 t.see(true);
 t.frame(30000);
 t.frame(31800);
-assert.ok(!t.scheduled());
+assert.ok(t.scheduled());
 assert.deepEqual(
   t.marks.map((m) => m.style["--done"]),
   [1, 0.25],
 );
-t.controls[".race-toggle"].click();
-t.frame(32000);
-t.frame(37400);
-assert.equal(t.controls[".race-toggle"]["aria-label"], "Replay race");
-assert.ok(!t.scheduled());
+t.frame(37200);
+assert.equal(t.controls[".race-toggle"]["aria-label"], "Pause race");
+assert.deepEqual(
+  t.marks.map((m) => m.style["--done"]),
+  [1, 1],
+);
+t.frame(38000);
+assert.equal(t.controls.input.value, 1000);
+t.frame(38101);
+assert.equal(t.controls.input.value, 0);
+t.frame(39901);
+assert.equal(t.controls.input.value, 200);
+t.frame(47101);
+t.frame(48101);
+assert.equal(t.controls.input.value, 0);
+assert.ok(t.scheduled());
 t.controls[".race-again"].click();
 t.frame(40000);
 t.frame(41000);
@@ -223,3 +245,8 @@ quiet.see(true);
 assert.ok(!quiet.scheduled());
 quiet.controls[".race-again"].click();
 assert.ok(quiet.scheduled());
+
+quiet.frame(0);
+quiet.frame(9000);
+assert.equal(quiet.controls.input.value, 1000);
+assert.ok(!quiet.scheduled());

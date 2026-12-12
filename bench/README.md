@@ -89,9 +89,9 @@ The [race](https://nearbycoder.github.io/oil/#levenshtein) uses a separate
 [reproducible study](levenshtein/README.md). The full program and the
 distance calculation use different input files. Raw observations, builds,
 source hashes and exclusions are in the [process](levenshtein/results.json)
-and [kernel](levenshtein/modern.json) reports. The optional original race
-replays the graphic supplied by the project owner. It has no verified host
-or input and never enters either measured ranking.
+and [kernel](levenshtein/modern.json) reports. The illustrative Blood + Oil view overlays Oil’s process median on the 15
+times from the supplied graphic. The host and input for that graphic are
+unknown. The reported times never enter either measured ranking.
 
 ## Focused programs
 
