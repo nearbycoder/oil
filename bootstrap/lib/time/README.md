@@ -146,13 +146,31 @@ otherwise. Supply at most 999,999,999 nanoseconds, or receive `err(6)`.
 Fractional trailing zeros are removed. A capacity of 35 cells is enough
 for any supported stamp with its fraction and offset.
 
+## Monthly schedules
+
+Build with `calendar.oil arithmetic.oil schedule.oil`. Both functions are
+pure and need no workspace. Weekdays run from Monday 1 to Sunday 7.
+Count an occurrence from 1 to 5, starting at the end of the month when
+`from_end` is true.
+
+- `time_month_weekday(year, month, weekday, nth, from_end)` returns a
+  day number. For example, `time_month_weekday(2024, 2, 4, 1, true)`
+  selects the last Thursday, February 29.
+- `time_find_month_weekday(day, weekday, nth, from_end, backward)`
+  searches strictly before or after `day`, skipping months without that
+  occurrence. From February 29, 2024, the next fifth Thursday is May 30.
+  At most 13 months are inspected.
+
+Invalid inputs, absent occurrences and searches beyond the calendar
+return `err(1)`.
+
 ## Tests
 
 Run `./verify.sh` for differential checks against Python's standard
 library. The tests cover every day across one 400-year cycle, including
 ISO week-year boundaries, all supported minute offsets and an unknown
 offset. They check timestamp normalization against UTC and reparse both
-UTC and local canonical output. Compiler checks build all five modules
+UTC and local canonical output. Compiler checks build all time modules
 together and verify that pure callers can use calendar math, parsing
 and intervals. Reading multiple fields into cells and formatting require
 the explicit `native` effect.

@@ -1,0 +1,53 @@
+// Find a weekday counted from the first or last day of a month.
+// Day zero is a Monday. A requested fifth occurrence may not exist.
+export fn time_month_weekday(year: u64, month: u64, weekday: u64, nth: u64, from_end: bool) -> result {
+    if !time_valid_month(year, month) || weekday == 0 || weekday > 7 || nth == 0 || nth > 5 {
+        err(1)
+    } else {
+        let length = time_month_length(year, month);
+        let edge = time_day_number(year, month, if from_end { length } else { 1 });
+        let source = if from_end { weekday } else { 1 + edge % 7 };
+        let target = if from_end { 1 + edge % 7 } else { weekday };
+        let distance = wrap_sub(wrap_add(7, target), source) % 7;
+        let offset = wrap_add(wrap_mul(wrap_sub(nth, 1), 7), distance);
+        if offset >= length {
+            err(1)
+        } else {
+            ok(time_displace(edge, from_end, offset) & 4194303)
+        }
+    }
+}
+
+fn time_month_candidate(day: u64, weekday: u64, nth: u64, from_end: bool, backward: bool, i: u64) -> result {
+    match time_shift_months(day, backward, i, true) {
+        ok(shifted) {
+            let period = time_split_day(shifted);
+            time_month_weekday(period / 10000, period / 100 % 100, weekday, nth, from_end)
+        }
+        err(code) { err(code) }
+    }
+}
+
+// Search strictly before or after the starting day. Twelve full months
+// contain at least 52 of every weekday, so even a fifth occurrence must
+// be found within those months if the calendar extends that far.
+export fn time_find_month_weekday(day: u64, weekday: u64, nth: u64, from_end: bool, backward: bool) -> result {
+    if day >= time_day_limit() || weekday == 0 || weekday > 7 || nth == 0 || nth > 5 {
+        err(1)
+    } else {
+        fold i in range(13) with found = err(1) {
+            match found {
+                ok(previous) { ok(previous) }
+                err(missing) {
+                    match time_month_candidate(day, weekday, nth, from_end, backward, i) {
+                        ok(candidate) {
+                            let accept = if backward { candidate < day } else { candidate > day };
+                            if accept { ok(candidate) } else { err(1) }
+                        }
+                        err(code) { err(code) }
+                    }
+                }
+            }
+        }
+    }
+}

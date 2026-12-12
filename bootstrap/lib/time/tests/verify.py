@@ -11,6 +11,7 @@ import tempfile
 import checker
 import duration_cases
 import example
+import extra_cases
 import format_cases
 import text_cases
 
@@ -208,8 +209,11 @@ def main():
                                                   'format.oil', 'example.oil'])
         duration = programs(directory, 'duration', ['calendar.oil', 'arithmetic.oil', 'duration.oil',
                                                       'tests/duration.oil'])
+        additions = ['schedule.oil']
+        extras = programs(directory, 'extras', ['calendar.oil', 'arithmetic.oil', *additions,
+                                                 'tests/extras.oil'])
         modules = [ROOT / file for file in ('calendar.oil', 'arithmetic.oil', 'duration.oil',
-                                            'parse.oil', 'format.oil')]
+                                            'parse.oil', 'format.oil', *additions)]
         reference = cycle_digest()
         for cpu, command in builds.items():
             compiler = [*RUNNERS[cpu], SEEDS / f'oil-linux-{cpu}']
@@ -242,6 +246,8 @@ def main():
             checks += example.roundtrips(cli[cpu])
             checks += compare(duration[cpu], 'elapsed', duration_cases.intervals())
             checks += compare(duration[cpu], 'shift', duration_cases.shifts())
+            checks += compare(extras[cpu], 'nth', extra_cases.nth())
+            checks += compare(extras[cpu], 'find', extra_cases.find())
             digest = int(subprocess.check_output(cycles[cpu], timeout=20))
             if digest != reference:
                 raise AssertionError(f'Gregorian cycle mismatch on {cpu}')

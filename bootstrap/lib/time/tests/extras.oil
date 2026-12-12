@@ -1,0 +1,33 @@
+// Trusted test inputs include values outside the 63-bit result range.
+fn test_get(pos: u64) -> u64 needs { args } {
+    let text = arg(pos);
+    fold i in range(len(text)) with n = 0 {
+        wrap_add(wrap_mul(n, 10), wrap_sub(byte_or(text, i, 0), 48))
+    }
+}
+
+fn test_show(value: result) -> unit needs { stdout } {
+    match value {
+        ok(n) { print(n) }
+        err(code) { write("e"); print(code) }
+    }
+}
+
+fn main() -> unit needs { args, stdout } {
+    let kind = arg(0);
+    for i in range(sat_sub(argc(), 1) / 4) {
+        let start = wrap_mul(i, 4);
+        let a = test_get(wrap_add(start, 1));
+        let b = test_get(wrap_add(start, 2));
+        let c = test_get(wrap_add(start, 3));
+        let d = test_get(wrap_add(start, 4));
+        if equal(kind, "nth") {
+            test_show(time_month_weekday(a, b, c, d, false));
+            test_show(time_month_weekday(a, b, c, d, true))
+        };
+        if equal(kind, "find") {
+            test_show(time_find_month_weekday(a, b, c, false, d != 0));
+            test_show(time_find_month_weekday(a, b, c, true, d != 0))
+        }
+    }
+}
