@@ -65,6 +65,18 @@ def comparisons():
     check(b'fn f()->unit needs{stdout}{print("x==x") // if b!=b\n}', [])
 
 
+def masks():
+    for mask, value in [(b"7", b"8"), (b"12", b"6"), (b"9223372036854775807", b"9223372036854775808")]:
+        for expr in (b"x&" + mask, mask + b"&x", b"(x&" + mask + b")"):
+            for op in (b"==", b"!="):
+                for left, right in ((expr, value), (value, expr)):
+                    check(b"fn f(x:u64)->bool{" + left + op + right + b"}", [("impossible-mask", op)])
+    check(b"fn f(x:u64)->bool{(x|7)==1}", [("impossible-mask", b"==")])
+    for expr in (b"(x&7)==6", b"x|7==15", b"1==x&7", b"(x&18446744073709551616)==4",
+                 b"x&7==8+1", b"3+8==x&7", b"1==x&7|1", b"x&7==x&7"):
+        check(b"fn f(x:u64)->bool{" + expr + b"}", [])
+
+
 if __name__ == "__main__":
     folder = Path(sys.argv[1])
     COMMANDS = [[sys.argv[2]]]
@@ -72,5 +84,6 @@ if __name__ == "__main__":
         COMMANDS.append(sys.argv[3:5])
     options()
     comparisons()
+    masks()
     fixtures(folder)
     print("Verified olint examples and source spans on", len(COMMANDS), "architectures")

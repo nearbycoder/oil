@@ -76,6 +76,9 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
     };
     if (flags & 2) != 0 {
         finding(i, 2, "self-comparison", "Both operands are the same value. Check whether the other side should use a different binding.")
+    };
+    if (flags & 4) != 0 {
+        finding(i, 4, "impossible-mask", "The constant requests a bit pattern that this mask cannot produce.")
     }
 }
 

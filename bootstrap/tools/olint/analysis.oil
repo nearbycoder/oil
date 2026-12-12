@@ -9,7 +9,10 @@ fn inspect(d: u64) -> unit needs { native } {
     let end = get(d, 3);
     for j in range(body_length(d)) {
         let i = wrap_add(body_start(d), j);
-        if j > 0 && after(i) < end && comparison(i) { compare(i) };
+        if j > 0 && after(i) < end && comparison(i) {
+            compare(i);
+            if first(i) == 61 || first(i) == 33 { mask_check(body_start(d), end, i) }
+        };
         if j >= 3 && wrap_add(i, 3) < end && is_name(i, "range") && is_name(wrap_sub(i, 1), "in") &&
             (is_name(wrap_sub(i, 3), "for") || is_name(wrap_sub(i, 3), "fold")) &&
             first(wrap_add(i, 1)) == 40 && zero(wrap_add(i, 2)) && first(wrap_add(i, 3)) == 41 {
