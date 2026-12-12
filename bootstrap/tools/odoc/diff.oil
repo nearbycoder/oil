@@ -26,20 +26,41 @@ fn parameters_delta(a: u64, b: u64) -> u64 needs { native } {
         flags | names | types
     }
 }
+fn cap_at(d: u64, i: u64) -> u64 needs { native } {
+    wrap_add(get(d, 6), wrap_mul(i, 2))
+}
+fn has_cap(d: u64, token_id: u64) -> bool needs { native } {
+    fold j in range(get(d, 7)) with found = false { found || same_name(cap_at(d, j), token_id) }
+}
+fn extra_caps(d: u64, other: u64) -> bool needs { native } {
+    fold i in range(get(d, 7)) with changed = false { changed || !has_cap(other, cap_at(d, i)) }
+}
+fn cap_list(d: u64, other: u64) -> unit needs { native, stdout } {
+    let count = fold i in range(get(d, 7)) with n = 0 {
+        let t = cap_at(d, i);
+        if has_cap(other, t) { n } else {
+            comma(n);
+            name(t);
+            wrap_add(n, 1)
+        }
+    };
+}
 fn differences(a: u64, b: u64) -> u64 needs { native } {
     if a == 0 {
         if b == 0 { 0 } else { 2 }
     } else {
         if b == 0 { 1 } else {
             let ret = if same_name(get(a, 5), get(b, 5)) { 0 } else { 32 };
-            parameters_delta(a, b) | ret
+            let added = if extra_caps(b, a) { 64 } else { 0 };
+            let dropped = if extra_caps(a, b) { 128 } else { 0 };
+            parameters_delta(a, b) | ret | added | dropped
         }
     }
 }
 fn change_kind(flags: u64) -> bytes {
     if flags == 1 { "removed" } else { if flags == 2 { "added" } else { "changed" } }
 }
-fn breaks(flags: u64) -> bool { (flags & (1 | 4 | 8 | 32)) != 0 }
+fn breaks(flags: u64) -> bool { (flags & (1 | 4 | 8 | 32 | 64)) != 0 }
 fn reason(flags: u64, bit: u64, label: bytes) -> unit needs { native, stdout } {
     if (flags & bit) != 0 {
         comma(cell(66));
@@ -56,7 +77,9 @@ fn reasons(flags: u64) -> unit needs { native, stdout } {
     reason(flags, 4, "parameter_count");
     reason(flags, 8, "parameter_type");
     reason(flags, 16, "parameter_name");
-    reason(flags, 32, "return_type")
+    reason(flags, 32, "return_type");
+    reason(flags, 64, "effect_added");
+    reason(flags, 128, "effect_removed")
 }
 fn collect_changes() -> unit needs { native } {
     for i in range(cell(8)) {
@@ -100,6 +123,13 @@ fn diff_json() -> unit needs { native, args, stdout } {
             diff_function(before(i));
             out(",\"after\":");
             diff_function(after(i));
+            if (flags & (64 | 128)) != 0 {
+                out(",\"addedEffects\":[");
+                cap_list(after(i), before(i));
+                out("],\"removedEffects\":[");
+                cap_list(before(i), after(i));
+                out("]")
+            };
             out("}")
         }
     };

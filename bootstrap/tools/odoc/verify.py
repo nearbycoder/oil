@@ -151,4 +151,20 @@ for new, reasons, breaking in [
     change, = diff(simple, new, status=int(breaking))["changes"]
     assert change["kind"] == "changed" and change["reasons"] == reasons
     assert change["breaking"] is breaking
+def fx(*effects):
+    needs = " needs {" + ",".join(effects) + "}" if effects else ""
+    return ("fn show()->unit" + needs + "{}").encode()
+
+
+assert diff(fx("args", "stdout"), fx("stdout", "args"), "--all")["changes"] == []
+assert diff(fx(), fx("native"))["changes"] == []
+for old, new, added, removed in [
+    (fx(), fx("args"), ["args"], []),
+    (fx("stdout"), fx(), [], ["stdout"]),
+    (fx("fs", "stdin", "native"), fx("stderr", "native", "clock"), ["stderr", "clock"], ["fs", "stdin"]),
+]:
+    change, = diff(old, new, "--all", status=int(bool(added)))["changes"]
+    assert change["breaking"] == bool(added)
+    assert change["addedEffects"] == added and change["removedEffects"] == removed
+    assert change["reasons"] == (["effect_added"] if added else []) + (["effect_removed"] if removed else [])
 print(f"Verified odoc on {command[-1]}")
