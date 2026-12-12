@@ -6,7 +6,7 @@ fn visible_tiles(left: u64, right: u64) -> u64 {
     let first = first_tile(left);
     let end = past_last_tile(right);
     if left >= right { 0 } else {
-        if end > first { wrap_sub(end, first) } else { 0 }
+        if end > first { end - first } else { 0 }
     }
 }
 

@@ -22,7 +22,6 @@ bootstrap/tools/oproject/oproject test "$app" --only test_clipped
 ```
 
 Tests include empty and reversed windows and the highest possible
-unsigned endpoint. The explicit comparison before `wrap_sub` guarantees
-the subtraction cannot wrap. The range checker currently tracks bounds
-on individual values and cannot prove this relationship between two
-function results.
+unsigned endpoint. The compiler proves `end - first` is safe inside the
+`end > first` branch. Store the two calls in immutable bindings so the
+guard and subtraction refer to exactly the same values.
