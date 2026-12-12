@@ -1080,6 +1080,57 @@ fn jb_broken_time(input: u64) -> bool needs { native } {
     }
 }
 
+// Break an integral timestamp down without a platform timezone or libc.
+fn jb_utc(seconds: u64) -> unit needs { native } {
+    let shifted = wrap_add(seconds, wrap_mul(jb_january(400001970), 86400));
+    let days = shifted / 86400;
+    j_set(12148, 0);
+    j_set(12149, 1000000000);
+    while wrap_add(cell(12148), 1) < cell(12149) {
+        let mid = wrap_add(cell(12148), cell(12149)) / 2;
+        j_set(if jb_january(mid) <= days { 12148 } else { 12149 }, mid)
+    };
+    let year = cell(12148);
+    let doy = wrap_sub(days, jb_january(year));
+    j_set(12140, wrap_sub(year, 400000000));
+    j_set(12141, 0);
+    j_set(12142, doy);
+    while cell(12142) >= jb_month_days(year, cell(12141)) {
+        j_set(12142, wrap_sub(cell(12142), jb_month_days(year, cell(12141))));
+        j_inc(12141)
+    };
+    j_inc(12142);
+    j_set(12143, (shifted / 3600) % 24);
+    j_set(12144, (shifted / 60) % 60);
+    j_set(12145, shifted % 60);
+    j_set(12146, wrap_add(days, 6) % 7);
+    j_set(12147, doy)
+}
+
+fn jb_date_text() -> u64 needs { native } {
+    let year = j_int(cell(12140));
+    let text = j_alloc(1);
+    jb_copy(j_get(year, 1));
+    for i in range(5) {
+        let value = wrap_add(j_get(12141, i), if i == 0 { 1 } else { 0 });
+        j_append(byte_or("--T::", i, 0));
+        j_append(wrap_add(48, value / 10));
+        j_append(wrap_add(48, value % 10))
+    };
+    j_append(90);
+    j_scalar(4, j_end_text(text))
+}
+
+fn jb_todate(input: u64) -> u64 needs { native } {
+    let seconds = if cell(input) == 5 {
+        if jb_broken_time(input) { jb_epoch() } else { 9223372036854775808 }
+    } else { jb_time_value(input) };
+    if seconds == 9223372036854775808 { 0 } else {
+        jb_utc(seconds);
+        jb_date_text()
+    }
+}
+
 fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { native, stdin, stdout } {
     j_set(12120, 0);
     if first == 0 && second == 0 {
@@ -1215,6 +1266,9 @@ fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { nati
     };
     if first == 0 && second == 0 && cell(input) == 5 && j_is(name, "mktime") && jb_broken_time(input) {
         j_set(12120, jb_mktime_result())
+    };
+    if first == 0 && second == 0 && (j_is(name, "todate") || j_is(name, "todateiso8601")) {
+        j_set(12120, jb_todate(input))
     };
     cell(12120)
 }

@@ -166,6 +166,12 @@ def cases():
     calendar.extend([[year, month, 1, 12, 30, 45] for year in (1900, 1970, 2000, 2024, 2100)
                      for month in range(-2, 14)])
     yield "mktime", [[v] for v in values + calendar]
+    stamps = [-62167219200, -62135596800, -2208988800, -86401, -86400, -86399, -3, -2, -1, 0,
+              -1.25, -0.125, 0.001, 59.875, 1e9, 86400, 951782400, 1582934400, 2147483647,
+              2147483648, 253402300799, 253402300800]
+    stamps.extend(range(-1893456000, 4102444800, 31234567))
+    for name in ("todateiso8601", "todate"):
+        yield name, [[v] for v in values + calendar + stamps]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)
