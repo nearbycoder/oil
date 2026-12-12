@@ -22,9 +22,12 @@ for your CPU. Each invocation processes one path or pair.
 # ..\..\out
 ```
 
-Use `normalize PATH` or `join`, `resolve`, `relative`, `common` with a
-left and right operand. A successful command writes the path followed by
-a newline. Invalid input produces a diagnostic on stderr and exits 2.
+Single-path commands are `normalize`, `components`, `anchor`, `volume`,
+`basename`, `parent`, `stem` and `extension`. Use `join`, `resolve`,
+`relative` and `common` with two paths, or `replace-extension` with a
+path and a suffix. Results end in a newline. The `components` operation
+returns one line per component after the anchor. Invalid input produces
+a diagnostic on stderr and exits 2.
 
 ## Roots
 
@@ -56,10 +59,11 @@ namespaces such as `\\?\` and `\\.\` are unsupported.
 
 Error 1 means an oversized input and error 2 an unsupported or malformed
 Windows anchor. The library treats component names as opaque bytes.
+
 ## Byte spans
 
-Add [parts.oil](parts.oil) after the layout file. `path_anchor_end(text,
-windows)` counts the volume plus the root separator when present. A
+Add [parts.oil](parts.oil) after the layout file.
+`path_anchor_end(text, windows)` counts the volume plus the root separator when present. A
 POSIX double root counts two separators. A bare UNC volume needs no
 trailing separator.
 

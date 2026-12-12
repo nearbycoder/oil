@@ -1,8 +1,9 @@
 // Command-line example. Reserve cells 0..8195 for scratch and
 // 8196..18434 for the longest possible relative path.
 fn opath_usage() -> unit needs { native, stderr } {
-    let first = write_error("usage: opath posix|windows normalize PATH\n");
-    let next = write_error("       opath posix|windows join|resolve|relative|common LEFT RIGHT\n");
+    let first = write_error("usage: opath posix|windows OP PATH [OTHER]\n");
+    let one = write_error("  normalize, components, anchor, volume, basename, parent, stem, extension\n");
+    let two = write_error("  join, resolve, relative, common, replace-extension\n");
     process_exit(2)
 }
 
@@ -37,15 +38,72 @@ fn opath_write(size: u64) -> unit needs { native, stdout } {
     print("")
 }
 
+fn opath_show(value: result) -> unit needs { native, stdout } {
+    match value {
+        ok(width) { opath_write(width) }
+        err(code) { let unused = fault("path error", code); }
+    }
+}
+
+fn opath_span(mode: bytes, text: bytes, windows: bool) -> result {
+    if equal(mode, "basename") {
+        path_basename(text, windows)
+    } else {
+        if equal(mode, "parent") {
+            path_parent(text, windows)
+        } else {
+            if equal(mode, "stem") {
+                path_stem(text, windows)
+            } else {
+                if equal(mode, "extension") {
+                    path_extension(text, windows)
+                } else {
+                    let end = if equal(mode, "volume") { path_volume_end(text, windows) } else { path_anchor_end(text, windows) };
+                    match end {
+                        ok(n) { path_span(text, 0, n) }
+                        err(code) { err(code) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn opath_parts(text: bytes, windows: bool) -> unit needs { native, stdout } {
+    match path_index(text, windows, 0, 2048) {
+        ok(count) {
+            for i in range(count) { opath_show(path_copy(text, cell(i), path_workspace(), 4096)) }
+        }
+        err(code) { let unused = fault("path error", code); }
+    }
+}
+
 fn main() -> unit needs { native, args, stderr, stdout } {
     let windows = equal(arg(0), "windows");
     let mode = arg(1);
-    let one = equal(mode, "normalize");
-    let two = equal(mode, "join") || equal(mode, "resolve") || equal(mode, "relative") || equal(mode, "common");
+    let text = arg(2);
+    let other = arg(3);
+    let split = equal(mode, "stem") || equal(mode, "extension") || equal(mode, "anchor") || equal(mode, "volume") || equal(mode, "parent") || equal(mode, "basename");
+    let parts = equal(mode, "components");
+    let replace = equal(mode, "replace-extension");
+    let one = split || parts || equal(mode, "normalize");
+    let two = replace || equal(mode, "join") || equal(mode, "resolve") || equal(mode, "relative") || equal(mode, "common");
     if !windows && !equal(arg(0), "posix") { opath_usage() };
     if !((one && argc() == 3) || (two && argc() == 4)) { opath_usage() };
-    match opath_apply(mode, windows, arg(2), arg(3)) {
-        ok(width) { opath_write(width) }
-        err(code) { let unused = fault("path error", code); }
+    if split {
+        match opath_span(mode, text, windows) {
+            ok(span) { opath_show(path_copy(text, span, path_workspace(), 4096)) }
+            err(code) { let unused = fault("path error", code); }
+        }
+    } else {
+        if parts {
+            opath_parts(text, windows)
+        } else {
+            if replace {
+                opath_show(path_replace_extension(text, other, windows, path_workspace(), 8192))
+            } else {
+                opath_show(opath_apply(mode, windows, text, other))
+            }
+        }
     }
 }

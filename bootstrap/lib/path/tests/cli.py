@@ -10,6 +10,17 @@ def run(command, args, output=b'', status=0, error=b''):
 
 def examples(command):
     cases = [
+        (['posix', 'stem', 'dir.v1/.config.toml'], b'.config\n'),
+        (['posix', 'extension', '.env'], b'\n'),
+        (['posix', 'replace-extension', 'dir/name.o', '.oil'], b'dir/name.oil\n'),
+        (['windows', 'replace-extension', 'dir/name.o', ''], b'dir/name\n'),
+        (['windows', 'anchor', '//host/share/path'], b'//host/share/\n'),
+        (['windows', 'volume', '//host/share/path'], b'//host/share\n'),
+        (['windows', 'components', 'C:/path/to/../x//'], b'path\nto\n..\nx\n'),
+        (['windows', 'components', '//host/share'], b''),
+        (['posix', 'basename', '//host/share'], b'share\n'),
+        (['windows', 'parent', 'e:doc.txt'], b'e:\n'),
+        (['posix', 'components', 'a/' * 2048], b'a\n' * 2048),
         (['posix', 'normalize', '/src/lib/../tests/'], b'/src/tests\n'),
         (['posix', 'normalize', b'other/../\xff'], b'\xff\n'),
         (['posix', 'normalize', ''], b'.\n'),
@@ -24,6 +35,9 @@ def examples(command):
     for args, output in cases:
         run(command, args, output)
     errors = [
+        (['windows', 'components', '//host'], 2),
+        (['windows', 'stem', '//host'], 2),
+        (['posix', 'replace-extension', 'dir/', '.bad'], 7),
         (['posix', 'normalize', 'a' * 4097], 1),
         (['windows', 'normalize', '//host'], 2),
         (['windows', 'resolve', 'C:/', 'D:foo'], 5),
