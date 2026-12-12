@@ -5,6 +5,7 @@ import platform
 import subprocess
 import tempfile
 
+import numeric
 import scan
 
 HOST = {'x86_64': 'x64', 'aarch64': 'arm64'}[platform.machine()]
@@ -34,6 +35,9 @@ def verify(directory, target):
                     ['schema.oil', 'scan.oil', 'tests/check.oil', 'tests/scan.oil'])
     values = build(directory, target, 'values',
                    ['schema.oil', 'scan.oil', 'values.oil', 'tests/check.oil', 'tests/values.oil'])
+    numbers = build(directory, target, 'numbers',
+                    ['schema.oil', 'scan.oil', 'values.oil', 'numbers.oil',
+                     'tests/check.oil', 'tests/numbers.oil'])
     if target == GUEST and not os.environ.get(EMULATOR):
         print(f'Built linux-{target}. Set {EMULATOR} to execute it.')
         return
@@ -47,6 +51,7 @@ def verify(directory, target):
     name = '--' + '12345678' * 8
     check([*run, values], ['', '--text=', '--text=left=right', '-x1234567890123',
                            '--text', '--', name, b'\xff\n', name + '9'])
+    numeric.cases(check, [*run, numbers])
     print(f'CLI tests passed on linux-{target}')
 
 

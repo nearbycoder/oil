@@ -107,10 +107,40 @@ All need `args`, with `native` also required for copying. Bulk copies and
 comparison of attached suffixes can take quadratic time because of Oil's
 `byte_or`. Whole-argument equality uses the native linear comparison.
 
+## Validate numeric operands and values
+
+Add [numbers.oil](numbers.oil) after the view helpers.
+`cli_number(view, low, high)` accepts one or more ASCII decimal digits,
+including leading zeros. It rejects signs, spaces, separators and any
+trailing characters. Use `cli_size(view, low, high)` for a byte count
+with an optional, case-sensitive suffix.
+
+| Suffix | Multiplier |
+| --- | --- |
+| None, `B` | 1 |
+| `kB`, `MB`, `GB`, `TB`, `PB`, `EB` | Successive powers 1–6 of 1000 |
+| `KiB`, `MiB`, `GiB`, `TiB`, `PiB`, `EiB` | Successive powers 1–6 of 1024 |
+
+Both functions need only `args`. They accept option values and operands
+alike, return `ok(n)` for an inclusive in-range result and leave scanner
+state unchanged. Overflow is checked before multiplication. Bad syntax
+takes precedence over overflow. For example `4KiB` gives 4096 while
+`4KB` is rejected. Numeric inputs are limited to 4096 bytes including
+any suffix because of repeated `byte_or` scans.
+
+| Error | Meaning |
+| --- | --- |
+| 10 | Absent or invalid view |
+| 12 | Reversed bounds or maximum above 9223372036854775807 |
+| 13 | Invalid number or suffix |
+| 14 | Outside requested range |
+| 15 | Numeric input longer than 4096 bytes |
+
 ## Tests
 
 Run `./verify.sh` from this directory. The Python tests build both Linux
 targets and run the native one. Set `QEMU_AARCH64` on x64 or
 `QEMU_X86_64` on ARM64 to an absolute user-mode emulator path to run
 both. The scanner is compared with Python’s `getopt` and `gnu_getopt`
-on their shared syntax. Builds take place in a temporary directory.
+on their shared syntax. Numeric tests compare decimal and scaled values
+against Python integers at both sides of each limit. Builds take place in a temporary directory.

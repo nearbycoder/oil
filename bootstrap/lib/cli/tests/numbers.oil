@@ -1,0 +1,32 @@
+fn show_number(value: result) -> unit needs { stdout } {
+    match value {
+        ok(n) { print(n) }
+        err(code) { write("E"); print(code) }
+    }
+}
+
+// Only argv reads are needed by numeric conversion.
+fn numbers(view: u64) -> unit needs { args, stdout } {
+    show_number(cli_number(view, 0, 9223372036854775807));
+    show_number(cli_number(view, 2, 255));
+    show_number(cli_size(view, 0, 9223372036854775807));
+    show_number(cli_size(view, 1000, 4096))
+}
+
+fn main() -> unit needs { native, args, stdout } {
+    reject(cli_number(0, 0, 0), 10);
+    reject(cli_size(18446744073709551615, 0, 1), 10);
+    reject(cli_number(0, 2, 1), 12);
+    reject(cli_size(0, 0, 9223372036854775808), 12);
+    let c = checked(cli_new(0, 1));
+    expect(cli_add(c, 2, "n", "number", "N", ""), 2);
+    expect(cli_start(c, 0, true), 0);
+    while cell(100) == 0 {
+        let key = checked(cli_next(c));
+        if key == 0 {
+            let done = put_cell(100, 1);
+        } else {
+            numbers(cli_value(c))
+        }
+    }
+}

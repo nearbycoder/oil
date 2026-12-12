@@ -1,0 +1,88 @@
+// The result tag reserves bit 63. Mark overflow in that bit and keep
+// scanning for malformed digits so syntax errors take precedence.
+fn _cli_digits(view: u64, count: u64, limit: u64) -> result needs { args } {
+    let overflow = 9223372036854775808;
+    let invalid = 9223372036854775809;
+    let cutoff = limit / 10;
+    let last = limit % 10;
+    let value = fold i in range(count) with n = 0 {
+        let b = cli_byte_or(view, i, 0);
+        let digit = sat_sub(b, 48);
+        if b < 48 || b > 57 || n == invalid {
+            invalid
+        } else {
+            if n > cutoff || (n == cutoff && digit > last) {
+                overflow
+            } else {
+                wrap_add(wrap_mul(n, 10), digit)
+            }
+        }
+    };
+    if value == invalid || count == 0 {
+        err(13)
+    } else {
+        if value == overflow { err(14) } else { ok(value & 9223372036854775807) }
+    }
+}
+
+fn _cli_power(prefix: u64, binary: bool) -> u64 {
+    let letters = if binary { "KMGTPE" } else { "kMGTPE" };
+    let scale = if binary { 1024 } else { 1000 };
+    let exponent = fold i in range(6) with e = 0 {
+        if prefix == byte_or(letters, i, 0) { i + 1 } else { e }
+    };
+    if exponent == 0 { 0 } else {
+        fold j in range(exponent) with power = 1 { wrap_mul(power, scale) }
+    }
+}
+
+fn _cli_scaled(view: u64, digits: u64, scale: u64, low: u64, high: u64) -> result needs { args } {
+    if scale == 0 {
+        err(13)
+    } else {
+        match _cli_digits(view, digits, high / scale) {
+            ok(n) {
+                let scaled = wrap_mul(n, scale);
+                if scaled < low { err(14) } else { ok(scaled & 9223372036854775807) }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn _cli_number(view: u64, low: u64, high: u64, sizes: bool) -> result needs { args } {
+    let n = cli_length(view);
+    if low > high || high > 9223372036854775807 {
+        err(12)
+    } else {
+        if !cli_has_value(view) {
+            err(10)
+        } else {
+            if n > 4096 {
+                err(15)
+            } else {
+                if sizes && n > 1 && cli_byte_or(view, sat_sub(n, 1), 0) == 66 {
+                    let prev = cli_byte_or(view, sat_sub(n, 2), 0);
+                    if prev >= 48 && prev <= 57 {
+                        _cli_scaled(view, sat_sub(n, 1), 1, low, high)
+                    } else {
+                        let binary = prev == 105;
+                        let digits = sat_sub(n, if binary { 3 } else { 2 });
+                        let scale = _cli_power(cli_byte_or(view, digits, 0), binary);
+                        _cli_scaled(view, digits, scale, low, high)
+                    }
+                } else {
+                    _cli_scaled(view, n, 1, low, high)
+                }
+            }
+        }
+    }
+}
+
+fn cli_number(view: u64, low: u64, high: u64) -> result needs { args } {
+    _cli_number(view, low, high, false)
+}
+
+fn cli_size(view: u64, low: u64, high: u64) -> result needs { args } {
+    _cli_number(view, low, high, true)
+}
