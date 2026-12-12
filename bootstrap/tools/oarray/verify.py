@@ -268,7 +268,7 @@ def limits():
     full = "record R(x:u64);" + "".join(f"fn f{i}({params})->unit{{}}" for i in range(512))
     assert lower((full + "fn main()->unit{let a=[1];}").encode())
     error = lower((full + "fn main()->unit{let a=array_with([1],0,2);}").encode(), 2)
-    assert error.startswith(b"lowered Oil: too many record parameters or typed results"), error
+    assert error.startswith(b"lowered Oil: too many indexed parameters (limit 8192)"), error
     limit = 4194304
     plain = b"fn main()->unit{}//".ljust(limit, b" ")
     assert lower(plain) == plain
