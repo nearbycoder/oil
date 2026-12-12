@@ -3182,11 +3182,60 @@ fn comparison_guard() -> unit needs { native, args, stdout } {
     }
 }
 
+// Only loop bodies are targets. Walk out through the active continuations,
+// stopping at the first while or for, even inside a larger expression.
+// No jump may leave a fold (including its limit and initializer), a saved
+// left operand, earlier call arguments or a run input on the stack.
+fn loop_target() -> u64 needs { native, args, stdout } {
+    let target = fold i in range(sub(cell(8), 1)) with found = 0 {
+        if found != 0 { found } else {
+            let p = sub(frame(), mul(add(i, 1), 16));
+            let s = cell(p);
+            let n = getn(p, 4);
+            must(s < 20 || s > 22 || n == 0, "loop control cannot cross fold");
+            must(!((s == 3 && n >= 3) || (s == 6 && n != 0) || s == 51), "loop control with pending operands");
+            if s == 22 || (s == 8 && getn(p, 14) != 0) { p } else { 0 }
+        }
+    };
+    must(target != 0, "loop control outside loop");
+    target
+}
+
+// Recognize only standalone statements. Calls and references to existing
+// bindings named break or continue keep their ordinary meaning.
+fn loop_control() -> bool needs { native } {
+    let t = cursor();
+    (is_at(t, "break") || is_at(t, "continue")) &&
+        (is_at(add(t, 1), ";") || is_at(add(t, 1), "}")) && lookup(t) == 0
+}
+
+// Slot 10 holds the first break, 11 the first for-continue. Later jumps
+// share that unconditional branch, whose x64 opcode precedes its patch.
+// A while-continue already knows the start of the complete condition.
+fn loop_transfer() -> unit needs { native, args, stdout } {
+    let target = loop_target();
+    let exiting = at_word("break");
+    if !exiting && cell(target) == 8 {
+        jump(getn(target, 14), false)
+    } else {
+        let slot = add(target, if exiting { 10 } else { 11 });
+        let first = cell(slot);
+        if first == 0 {
+            set(slot, branch(false))
+        } else {
+            jump(if arm() { first } else { sub(first, 1) }, false)
+        }
+    };
+    inc(5);
+    result_type(4)
+}
+
 fn conditional(s: u64) -> unit needs { native, args, stdout } {
     if s == 7 {
         must(cell(9) == 2, "expected bool");
         comparison_guard();
         if f(2) == 0 { save(2, condition(false)) };
+        if f(14) != 0 { save(10, 0) };
         state(8);
         block(f(15))
     } else {
@@ -3197,6 +3246,7 @@ fn conditional(s: u64) -> unit needs { native, args, stdout } {
                 must(cell(9) == 4, "while requires unit");
                 jump(f(14), false);
                 resolve(f(2));
+                if f(10) != 0 { resolve(f(10)) };
                 result_type(4);
                 state(2)
             } else {
@@ -3298,7 +3348,7 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
                 expr(1, f(3))
             } else {
                 state(12);
-                expr(1, f(15))
+                if loop_control() { loop_transfer() } else { expr(1, f(15)) }
             }
         }
     } else {
@@ -3361,6 +3411,8 @@ fn loop_start() -> unit needs { native, args, stdout } {
     local(add(index, 1), false);
     save(7, condition(false));
     save(6, pc());
+    save(10, 0);
+    save(11, 0);
     state(22);
     block(if f(4) == 1 { f(8) } else { 4 })
 }
@@ -3399,7 +3451,8 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
                     store_product(add(index, 2), cell(9))
                 } else { local(add(index, 2), true) }
             } else {
-                must(cell(9) == 4, "for requires unit")
+                must(cell(9) == 4, "for requires unit");
+                if f(11) != 0 { resolve(f(11)) }
             };
             local(index, false);
             ins("48ffc0", "00040091");
@@ -3417,6 +3470,7 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
                 link(site, f(6), false)
             };
             resolve(f(7));
+            if f(10) != 0 { resolve(f(10)) };
             if f(4) == 1 {
                 if is_product(cell(9)) {
                     load_product(add(index, 2), cell(9))

@@ -1,0 +1,44 @@
+fn main() -> unit needs { native, stdout } {
+    for i in range(4) {
+        if i == 1 { continue };
+        let reset = put_cell(0, 0);
+        while cell(0) < 4 {
+            let j = cell(0);
+            let advanced = put_cell(0, wrap_add(j, 1));
+            match ok(j) {
+                ok(v) {
+                    if v == 0 { continue };
+                    if v == 2 { break };
+                    print(wrap_add(i * 10, v))
+                }
+                err(e) { break }
+            };
+            print(100)
+        };
+        if i == 2 { break };
+        print(200)
+    };
+
+    // A pending argument and a fold surround the inner loop. Neither
+    // is crossed by the jumps. The forward call restarts this body.
+    print(wrap_add(40, fold k in range(2) with total = 0 {
+        for j in range(3) {
+            if j == 0 { continue };
+            if next(j) { break };
+            print("unexpected")
+        };
+        wrap_add(total, 1)
+    }));
+    // Neither a binding initializer nor a short-circuit condition has
+    // saved a temporary on the stack when these statements execute.
+    for i in range(4) {
+        let n = if i == 0 { continue; 0 } else { i };
+        if n > 0 && if n == 2 { break; false } else { true } { print(n) }
+    };
+    let more = 7;
+    print(continue(break(more)))
+}
+
+fn next(n: u64) -> bool { n == 1 }
+fn break(continue: u64) -> u64 { continue }
+fn continue(break: u64) -> u64 { break }

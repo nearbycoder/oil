@@ -1,0 +1,47 @@
+fn poll(limit: u64) -> bool needs { native } {
+    let counted = put_cell(1, wrap_add(cell(1), 1));
+    cell(0) < limit
+}
+
+fn bound(limit: u64) -> u64 needs { native } {
+    let counted = put_cell(2, wrap_add(cell(2), 1));
+    limit
+}
+
+fn main() -> unit needs { native, stdout } {
+    while poll(0) { print("unexpected"); break };
+    print(cell(1));
+    while poll(8) {
+        let step = cell(0);
+        let advanced = put_cell(0, wrap_add(step, 1));
+        if step == 0 { continue };
+        if step == 3 { break; };
+        print(step)
+    };
+    print(cell(0));
+    print(cell(1));
+    while cell(0) < 6 && poll(8) {
+        let step = cell(0);
+        let advanced = put_cell(0, wrap_add(step, 1));
+        if step == 0 { break };
+        if step == 4 { continue };
+        break
+    };
+    print(cell(1));
+
+    for i in range(bound(0)) { print("unexpected"); continue };
+    for i in range(bound(7)) {
+        if i == 0 { continue; };
+        if i == 2 { continue };
+        if i == 6 { break };
+        if i == 5 { break; };
+        print(i)
+    };
+    print(cell(2));
+    for i in range(18446744073709551615) {
+        if i < 2 { continue };
+        print(i);
+        break;
+        print("unexpected")
+    }
+}

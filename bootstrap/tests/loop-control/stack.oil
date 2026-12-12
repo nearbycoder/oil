@@ -1,0 +1,16 @@
+fn main() -> unit needs { native, stdout } {
+    while cell(0) < 2000000 {
+        let advanced = put_cell(0, wrap_add(cell(0), 1));
+        for i in range(3) {
+            if i == 0 { continue };
+            break
+        };
+        continue
+    };
+    print(cell(0));
+    for i in range(2000000) {
+        if i < 1999999 { continue };
+        print(i);
+        continue
+    }
+}
