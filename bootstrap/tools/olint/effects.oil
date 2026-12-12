@@ -9,7 +9,9 @@ fn capability(i: u64) -> u64 needs { native } {
                         if is_name(i, "local") { 32 } else {
                             if is_name(i, "clock") { 64 } else {
                                 if is_name(i, "stderr") { 128 } else {
-                                    if is_name(i, "env") { 256 } else { unknown_flag() }
+                                    if is_name(i, "env") { 256 } else {
+                                        if is_name(i, "network") { 512 } else { unknown_flag() }
+                                    }
                                 }
                             }
                         }

@@ -202,7 +202,7 @@ def deficits():
     assert result["diagnostics"][2]["missing"] == ["stdout"]
     result = check(b"fn f()->unit needs{native}{let _r=packed_read(0,0);}", [("missing-effect", b"packed_read")])
     assert result["diagnostics"][0]["missing"] == ["stdin"]
-    all_caps = ["native", "stdin", "stdout", "args", "fs", "local", "clock", "stderr", "env"]
+    all_caps = ["native", "stdin", "stdout", "args", "fs", "local", "clock", "stderr", "env", "network"]
     source = "fn h()->unit needs{" + ",".join(all_caps) + "}{} fn f()->unit{h()}"
     result = check(source.encode(), [("missing-effect", b"h")])
     assert result["diagnostics"][0]["missing"] == all_caps
@@ -252,6 +252,27 @@ def clock_directory():
           [], ("--strict",))
 
 
+def loopback_files():
+    for name in (b"loopback_listen", b"loopback_port"):
+        call = name + b"(1)"
+        doc = check(b"fn f()->unit{let r=" + call + b";}",
+                    [("unused-result", b"r"), ("missing-effect", name)])
+        assert doc["diagnostics"][1]["missing"] == ["local", "network"]
+        for have, need in ((b"local", "network"), (b"network", "local")):
+            doc = check(b"fn f()->unit needs{" + have + b"}{let _r=" + call + b";}",
+                        [("missing-effect", name)])
+            assert doc["diagnostics"][0]["missing"] == [need]
+        check(b"fn f()->unit needs{local,network}{let _r=" + call + b";}", [], ("--strict",))
+    check(b"fn f()->unit needs{network,local}{let _r=local_connect(path);}",
+          [("unused-effect", b"network")], ("--strict",))
+    for name in (b"file_read_at", b"file_write_new_at", b"file_replace_at", b"file_remove_at"):
+        call = name + (b"(1)" if name == b"file_remove_at" else b"(1,2,3)")
+        doc = check(b"fn f()->unit{let r=" + call + b";}",
+                    [("unused-result", b"r"), ("missing-effect", name)])
+        assert doc["diagnostics"][1]["missing"] == ["native", "fs"]
+        check(b"fn f()->unit needs{native,fs}{let _r=" + call + b";}", [], ("--strict",))
+
+
 if __name__ == "__main__":
     folder = Path(sys.argv[1])
     COMMANDS = [[sys.argv[2]]]
@@ -273,5 +294,6 @@ if __name__ == "__main__":
     intentional()
     remainders()
     clock_directory()
+    loopback_files()
     fixtures(folder)
     print("Verified olint examples and source spans using", "both targets" if len(COMMANDS) == 2 else "the host")

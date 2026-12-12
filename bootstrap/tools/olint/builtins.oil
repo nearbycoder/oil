@@ -27,6 +27,9 @@ fn builtin(i: u64) -> u64 needs { native } {
     if is_name(i, "env") || is_name(i, "has_env") { set(65, 256) };
     if is_name(i, "packed_read") || is_name(i, "read_cells") { set(65, result_flag() | 3) };
     if is_name(i, "capture_begin") || is_name(i, "capture_end") || is_name(i, "packed_write") { set(65, result_flag() | 5) };
+    if is_name(i, "file_read_at") || is_name(i, "file_write_new_at") ||
+        is_name(i, "file_remove_at") || is_name(i, "file_replace_at") { set(65, result_flag() | 17) };
+    if is_name(i, "loopback_listen") || is_name(i, "loopback_port") { set(65, result_flag() | 544) };
     if is_name(i, "cwd") || is_name(i, "dir_read") || is_name(i, "dir_read_at") ||
         is_name(i, "file_info") || is_name(i, "file_info_at") || is_name(i, "file_read") ||
         is_name(i, "file_write_new") || is_name(i, "packed_dir_read") || is_name(i, "packed_dir_read_at") ||

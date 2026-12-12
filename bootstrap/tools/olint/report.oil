@@ -95,6 +95,7 @@ fn deficit(i: u64) -> unit needs { native, stdout } {
     need(missing, 64, "clock");
     need(missing, 128, "stderr");
     need(missing, 256, "env");
+    need(missing, 512, "network");
     out("]")
 }
 

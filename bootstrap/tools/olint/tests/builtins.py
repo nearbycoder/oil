@@ -5,7 +5,7 @@ import re
 import subprocess
 import sys
 
-EFFECTS = ["native", "stdin", "stdout", "args", "fs", "local", "clock", "stderr", "env"]
+EFFECTS = ["native", "stdin", "stdout", "args", "fs", "local", "clock", "stderr", "env", "network"]
 SAMPLE = {"1": "0", "2": "false", "3": '"text"'}
 
 
