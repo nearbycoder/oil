@@ -32,9 +32,38 @@ fn finish_scope(saved: u64) -> unit needs { native } {
         set(61, before(cell(61)));
         let p = local_slot(cell(61));
         let i = cell(p);
-        if get(p, 2) == 0 && get(p, 1) != 0 && first(i) != 95 && cell(63) == 0 {
+        if get(p, 2) == 0 && get(p, 1) != 0 && first(i) != 95 && !is_name(i, "ignored") && cell(63) == 0 {
             note(i, get(p, 1))
         }
+    }
+}
+
+fn returns_result(i: u64) -> bool needs { native } {
+    let d = target(i);
+    if d != 0 {
+        is_name(get(d, 5), "result")
+    } else {
+        is_name(i, "ok") || is_name(i, "err") || is_name(i, "run") || (builtin(i) & 512) != 0
+    }
+}
+
+fn disposition(key: u64, value: u64, semi: u64) -> u64 needs { native } {
+    set(66, value);
+    set(67, semi);
+    while first(cell(66)) == 40 && after(mate(cell(66))) == cell(67) {
+        inc(66);
+        set(67, before(cell(67)))
+    };
+    let rhs = cell(66);
+    let stop = cell(67);
+    let simple = after(rhs) == stop;
+    let annotated = first(after(key)) == 58 && is_name(wrap_add(key, 2), "result");
+    let call = alpha(first(rhs)) && first(after(rhs)) == 40 && after(mate(after(rhs))) == stop;
+    let alias = if simple && alpha(first(rhs)) { lookup(rhs) } else { 0 };
+    if annotated || (call && returns_result(rhs)) || (alias != 0 && get(alias, 1) == 64) {
+        64
+    } else {
+        if simple { 65536 } else { 0 }
     }
 }
 
@@ -55,8 +84,7 @@ fn schedule_let(i: u64, end: u64) -> unit needs { native } {
         };
         let semi = cell(64);
         if semi < end && first(semi) == 59 && value < semi {
-            let simple = after(value) == semi;
-            set(link(key), if simple { 65536 } else { 0 });
+            set(link(key), disposition(key, value, semi));
             set(link(semi), key)
         }
     }

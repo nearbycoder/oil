@@ -116,6 +116,9 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
     };
     if (flags & 65536) != 0 {
         finding(i, 65536, "unused-binding", "This simple binding is never read in its scope. Remove it if unneeded.")
+    };
+    if (flags & 64) != 0 {
+        finding(i, 64, "unused-result", "An unread result can discard an error. Match it, return it or name an intentional discard with a leading underscore.")
     }
 }
 

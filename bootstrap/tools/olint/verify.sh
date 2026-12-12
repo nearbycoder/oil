@@ -8,7 +8,7 @@ case "$(uname -sm)" in
 esac
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
-sources=(tools/oindex/{scan,declarations,links,buffer}.oil tools/olint/{report,options,expressions,flow,bindings,analysis,main}.oil)
+sources=(tools/oindex/{scan,declarations,links,buffer}.oil tools/olint/{report,options,expressions,flow,builtins,bindings,analysis,main}.oil)
 cp "seeds/oil-linux-$host" "$d/compiler"
 "$d/compiler" check "${sources[@]}"
 for cpu in "$host" "$other"; do

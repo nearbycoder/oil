@@ -142,6 +142,18 @@ def bindings():
     check(b"fn f()->unit needs{native}{let q=put_cell(1,2);}", [], strict)
 
 
+def outcomes():
+    prefix = b"fn read()->result{ok(1)}fn main()->unit{"
+    for expr in (b"ok(1)", b"err(2)", b"(read())", b"run(p,true)", b"file_read(a,0,1)",
+                 b"write_error(text)", b"local_accept(fd)", b"monotonic_ms()", b"packed_write(1,0)"):
+        check(prefix+b"let r="+expr+b";}", [("unused-result", b"r")])
+    check(prefix+b"let r:result=if true{ok(1)}else{err(1)};}", [("unused-result", b"r")])
+    check(prefix+b"let r=read();let s=r;}", [("unused-result", b"s")])
+    check(prefix+b"let r=read();match r{ok(n){}err(e){}}}", [])
+    check(prefix+b"let ignored=read();let _r=read();let n=unknown();}", [])
+    check(b"fn read()->u64{3}fn main()->unit{let r=read();}", [])
+
+
 if __name__ == "__main__":
     folder = Path(sys.argv[1])
     COMMANDS = [[sys.argv[2]]]
@@ -155,5 +167,6 @@ if __name__ == "__main__":
     exits()
     paths()
     bindings()
+    outcomes()
     fixtures(folder)
     print("Verified olint examples and source spans on", len(COMMANDS), "architectures")
