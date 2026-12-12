@@ -60,3 +60,52 @@ fn stack_sort_pairs(keys: u64, values: u64) -> result needs { native } {
 }
 
 fn stack_sort(h: u64) -> result needs { native } { stack_sort_pairs(h, h) }
+
+// Partition in two passes. First move the smaller values to the left,
+// then gather the equal values immediately after them.
+fn _order_partition(h: u64, start: u64, stop: u64, pivot: u64, equal: bool) -> u64 needs { native } {
+    fold i in range(wrap_sub(stop, start)) with dest = start {
+        let pos = wrap_add(start, i);
+        let v = _order_value(h, pos);
+        let move = if equal { v == pivot } else { v < pivot };
+        if move {
+            if dest != pos { _order_swap(h, dest, pos) };
+            wrap_add(dest, 1)
+        } else { dest }
+    }
+}
+
+// A search interval fits in two 22-bit indices. Zero means that the
+// requested rank is already within the middle (equal) partition.
+fn _order_narrow(h: u64, index: u64, interval: u64) -> u64 needs { native } {
+    let start = interval & 4194303;
+    let stop = interval / 4194304;
+    let pivot = _order_value(h, wrap_add(start, stop) / 2);
+    let first = _order_partition(h, start, stop, pivot, false);
+    let after = _order_partition(h, first, stop, pivot, true);
+    if index < first {
+        wrap_add(start, wrap_mul(first, 4194304))
+    } else {
+        if index >= after { wrap_add(after, wrap_mul(stop, 4194304)) } else { 0 }
+    }
+}
+
+fn stack_select(h: u64, index: u64) -> result needs { native } {
+    if !_coll_is(h, 2) {
+        err(2)
+    } else {
+        let n = _coll_count(h);
+        if index >= n {
+            err(4)
+        } else {
+            // Two partitions per bit of length before falling back to
+            // heapsort. An adversarial sequence cannot force quadratic time.
+            let rounds = wrap_mul(2, wrap_sub(64, leading_zeros(n)));
+            let remaining = fold i in range(rounds) with interval = wrap_mul(n, 4194304) {
+                if interval == 0 { 0 } else { _order_narrow(h, index, interval) }
+            };
+            if remaining != 0 { let length = stack_sort(h); };
+            stack_at(h, index)
+        }
+    }
+}

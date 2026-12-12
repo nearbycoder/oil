@@ -13,6 +13,7 @@ fn main() -> unit needs { native } {
     test_ranges();
     test_differential();
     test_sort();
+    test_select();
     test_plan();
     test_errors()
 }

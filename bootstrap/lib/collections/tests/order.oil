@@ -38,3 +38,61 @@ fn test_sort() -> unit needs { native } {
     expect(stack_sort(vals), 257);
     for i in range(257) { expect(stack_at(vals, i), i) }
 }
+
+fn test_select() -> unit needs { native } {
+    let a = value(coll_arena(4194169, 135));
+    let h = value(stack_new(a, 129));
+    failure(stack_select(a, 0), 2);
+    failure(stack_select(h, 0), 4);
+    // Replay every rank over the same duplicate-heavy data. Compare
+    // against a histogram and subtract every output to check permutation.
+    for rank in range(129) {
+        expect(stack_truncate(h, 0), 0);
+        for i in range(8) { let zero = put_cell(i, 0); };
+        let last = fold i in range(129) with seed = 7 {
+            let r = trace_random(seed);
+            let bin = (r / 65536) % 8;
+            let inc = put_cell(bin, wrap_add(cell(bin), 1));
+            expect(stack_push(h, order_symbol(bin)), i + 1);
+            r
+        };
+        let selected = value(stack_select(h, rank));
+        let total = fold i in range(8) with base = 0 {
+            let end = wrap_add(base, cell(i));
+            if base <= rank && rank < end {
+                expect(stack_at(h, rank), order_symbol(i));
+                if selected != order_symbol(i) { let bad = fault("wrong rank", rank); }
+            };
+            end
+        };
+        for i in range(129) {
+            let v = value(stack_at(h, i));
+            if (i < rank && v > selected) || (i > rank && v < selected) {
+                let bad = fault("partition violated", i);
+            };
+            let bin = if v == 9223372036854775807 { 7 } else { v };
+            if bin >= 8 || cell(bin) == 0 { let bad = fault("unexpected symbol", v); };
+            let dec = put_cell(bin, wrap_sub(cell(bin), 1));
+        }
+    };
+    // Undo the pivot swaps in reverse. Each successive middle element
+    // is now the minimum, exhausting the partition budget on a high rank.
+    for i in range(129) { let init = put_cell(i, i); };
+    for i in range(129) {
+        let start = 128 - i;
+        let mid = (start + 129) / 2;
+        let saved = cell(start);
+        let swap = put_cell(start, cell(mid));
+        let restore = put_cell(mid, saved);
+    };
+    expect(stack_truncate(h, 0), 0);
+    for i in range(129) { expect(stack_push(h, cell(i)), i + 1) };
+    failure(stack_select(h, 129), 4);
+    failure(stack_select(h, 18446744073709551615), 4);
+    for i in range(129) { expect(stack_at(h, i), cell(i)) };
+    expect(stack_select(h, 128), 128);
+    for i in range(129) { expect(stack_at(h, i), i) };
+    expect(stack_truncate(h, 0), 0);
+    for i in range(129) { expect(stack_push(h, 91), i + 1) };
+    expect(stack_select(h, 64), 91)
+}

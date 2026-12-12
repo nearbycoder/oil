@@ -110,6 +110,19 @@ available for reuse inside the collection.
 Both return the live length. They use in-place heapsort with constant
 scratch space, no extra reservation and O(n log n) worst-case time.
 
+### Selecting a rank
+
+Use `stack_select(h, index)` to find the value at a zero-based rank
+without requiring a full sort. For example, rank 4 gives the median of
+nine samples. The call rearranges the stack in place. Entries before
+the rank are at most the returned value and entries after it are at
+least that value. Their relative order is unspecified. An index at or
+past the live length returns error 4 and leaves the stack untouched.
+
+Three-way partitioning places all copies of the pivot together. After
+at most `2 × (1 + floor(log2(n)))` partition rounds, a heapsort
+fallback bounds worst-case time to O(n log n). Scratch space is constant.
+
 ### Priority queue
 
 * `heap_push(h, priority, value)` inserts an entry. Smaller priorities come

@@ -63,3 +63,4 @@ fn bitset_insert_range(h: u64, start: u64, stop: u64) -> result needs { native }
 fn bitset_remove_range(h: u64, start: u64, stop: u64) -> result needs { native }
 fn stack_sort_pairs(keys: u64, values: u64) -> result needs { native }
 fn stack_sort(h: u64) -> result needs { native }
+fn stack_select(h: u64, index: u64) -> result needs { native }
