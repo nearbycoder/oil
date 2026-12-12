@@ -1,0 +1,71 @@
+// Drip, a deterministic catching game. Cell 0 holds the host input bitmask.
+// 1..8 hold tick, catcher center, drop center, drop height, score, lives,
+// spawn number and state (0 = new, 1 = playing, 2 = game over).
+fn save(i: u64, n: u64) -> unit needs { native } {
+    let stored = put_cell(i & 15, n);
+}
+
+export fn move_catcher(center: u64, keys: u64) -> u64 {
+    let axis = keys & 3;
+    let next = if axis == 1 {
+        sat_sub(center, 3)
+    } else {
+        if axis == 2 { sat_add(center, 3) } else { center }
+    };
+    if next < 12 { 12 } else { if next > 115 { 115 } else { next } }
+}
+
+export fn spawn(round: u64) -> u64 {
+    8 + (((round % 112) * 43 + 56) % 112)
+}
+
+export fn caught(center: u64, x: u64) -> bool {
+    sat_sub(center, x) <= 10 && sat_sub(x, center) <= 10
+}
+
+fn reset() -> unit needs { native } {
+    save(1, 0);
+    save(2, 64);
+    save(3, spawn(0));
+    save(4, 12);
+    save(5, 0);
+    save(6, 3);
+    save(7, 0);
+    save(8, 1)
+}
+
+fn fall(center: u64) -> unit needs { native } {
+    let y = cell(4);
+    let score = cell(5);
+    let speed = if y < 36 { 1 } else { if score < 5 { 2 } else { 3 } };
+    let next = sat_add(y, speed);
+    if next < 78 {
+        save(4, next)
+    } else {
+        if caught(center, cell(3)) {
+            save(5, sat_add(score, 1))
+        } else {
+            let lives = sat_sub(cell(6), 1);
+            save(6, lives);
+            if lives == 0 { save(8, 2) }
+        };
+        let round = wrap_add(cell(7), 1);
+        save(7, round);
+        save(3, spawn(round));
+        save(4, 12)
+    }
+}
+
+fn step() -> unit needs { native } {
+    let keys = cell(0);
+    if cell(8) == 0 || (keys & 4) != 0 {
+        reset()
+    } else {
+        if cell(8) == 1 && (keys & 8) == 0 {
+            let center = move_catcher(cell(2), keys);
+            save(1, wrap_add(cell(1), 1));
+            save(2, center);
+            fall(center)
+        }
+    }
+}

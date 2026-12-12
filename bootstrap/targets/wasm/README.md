@@ -108,6 +108,16 @@ unaligned words must fit in full. The checker rejects unbounded indices
 and values above 255 for byte stores. Mask or clamp external inputs
 before indexing. State persists between calls to `main()`.
 
+## Drip game model
+
+[Drip](drip.oil) uses a deterministic falling drop, three lives, bounded
+motion, increasing speed and a 112-position spawn cycle. Cell 0 holds
+the input bits. Use 1 for left, 2 for right, 4 for restart and 8 for pause.
+Cells 1 through 8 expose the tick, catcher x, drop x and y, score, lives,
+spawn counter and phase. Phase 0 initializes on the next step, phase 1 is
+playing and phase 2 stays frozen until restart. The verifier compares all
+eight fields to the native Oil program for 240 ticks.
+
 ## Packed pixels
 
 `pixel_load` and `pixel_store` also require `native`. They reserve a separate

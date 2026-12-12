@@ -54,6 +54,17 @@ fn main() -> unit needs { stdout } {
 OIL
 "$seed" build ../../lib/{ascii,parse,hex}.oil "$tmp/lib-driver.oil" -o "$tmp/native-lib"
 "$tmp/native-lib" > "$tmp/expected-lib"
+cat > "$tmp/game-driver.oil" <<'OIL'
+fn main() -> unit needs { native, stdout } {
+    for i in range(240) {
+        save(0, if i<60 {0} else { if i<120 {1} else {if i<180 {2} else {0}} });
+        step();
+        for k in range(8) { print(cell(k + 1)) }
+    }
+}
+OIL
+"$seed" build drip.oil "$tmp/game-driver.oil" -o "$tmp/native-game"
+"$tmp/native-game" > "$tmp/game"
 args=("$tmp" "$tmp/$host")
 if [[ -n $emulator ]]; then
     args+=("$emulator" "$tmp/$guest")

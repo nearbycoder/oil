@@ -1,3 +1,4 @@
+import { dripTests } from "./verify-drip.mjs";
 import { memoryTests } from "./verify-memory.mjs";
 import { bytesTests } from "./verify-bytes.mjs";
 import { libraryTests } from "./verify-library.mjs";
@@ -53,6 +54,7 @@ function reject(source, message) {
 }
 
 bytesTests(compile, reject);
+dripTests(compile, join(tmp,"game"));
 memoryTests(compile, reject);
 libraryTests(compile, run, runners, join(tmp, "expected-lib"));
 
