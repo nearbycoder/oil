@@ -22,6 +22,6 @@ if [[ -z $emulator ]]; then
 else
     echo 'Both Linux seeds produced byte-identical adapters for each target'
 fi
-"seeds/oil-$host" build tools/ofmt/{io,lex,groups,layout,main}.oil -o "$tmp/ofmt"
+"seeds/oil-$host" build --must-use --strict-borrows tools/ofmt/{io,lex,groups,layout,main}.oil -o "$tmp/ofmt"
 for file in tools/oformat/*.oil; do "$tmp/ofmt" --check < "$file"; done
 python3 -B tools/oformat/verify.py "$tmp/ofmt" "$tmp/$host" "$emulator" "$tmp/$other"

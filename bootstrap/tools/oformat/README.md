@@ -9,8 +9,9 @@ run a language server or use JSON-RPC framing.
 ## Try it
 
 From the repository root on Linux x64 or ARM64, use Bash, awk and the host
-seed to build to a fresh path. An optional second build argument selects
-`linux-x64` or `linux-arm64`.
+seed to build to a fresh path. The script enables `--must-use` and
+`--strict-borrows` for the entire adapter. An optional second build
+argument selects `linux-x64` or `linux-arm64`.
 
 ```sh
 work=$(mktemp -d)
@@ -85,8 +86,9 @@ bytes against the complete formatted output.
 ## Failures and limits
 
 A rejected request exits 2 with `schema`, `ok: false` and `code`, without an
-edit. Invalid CLI flags print usage to stderr instead. Discard partial
-output on an I/O failure.
+edit. Invalid CLI flags print usage to stderr, leave stdout empty and
+exit 2 even if the write returns an error. A broken pipe can still
+terminate the process via `SIGPIPE`. Discard partial output on an I/O failure.
 
 | Code | Meaning |
 | --- | --- |

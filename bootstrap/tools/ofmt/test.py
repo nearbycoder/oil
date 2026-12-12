@@ -552,6 +552,11 @@ def formatting():
 
     for options in [("--unknown",), ("--check", "-"), ("file.oil",), ("--edits", "--edits")]:
         check(b"", args=options, status=2, stderr=USAGE)
+    # A read-only stderr forces EBADF even when the source is valid.
+    with open(os.devnull, "rb") as readonly:
+        result = subprocess.run([*COMMAND, "--json", "--width", "241"], input=b"a+b",
+                                stdout=subprocess.PIPE, stderr=readonly, timeout=5)
+        assert (result.returncode, result.stdout) == (2, b""), result
     for flags in [("--compact",), ("--json", "--json"), ("--check",), ("--edits",), ("--crlf",),
                   ("--width", "96"), ("--help",), ("source.oil",)]:
         for args in [("--compact", *flags), (*flags, "--compact"), ("--json", "--compact", *flags)]:

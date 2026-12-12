@@ -2,11 +2,6 @@ fn usage() -> bytes {
     "Usage: oformat [--width N] [--crlf] < request.json\n"
 }
 
-fn invalid_options() -> unit needs { native, stderr } {
-    let written = write_error(usage());
-    process_exit(2)
-}
-
 fn options() -> unit needs { native, args, stdout, stderr } {
     if argc() == 1 && equal(arg(0), "--help") {
         write(usage());

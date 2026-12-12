@@ -1,6 +1,7 @@
 """Exercise both adapters against the real ofmt CLI from the bootstrap directory."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import random
 import re
@@ -208,12 +209,18 @@ def errors():
         assert 0 <= problem["byte"] <= len(source)
     source = "let a:[u64;2]=[[1,2] // 🌱 ]\r\n[0),3];".encode()
     assert refused(request(source), "groups")["byte"] == source.index(b")")
-    for flags in (["--check"], ["file"], ["--width"], ["--width", "039"], ["--width", "241"],
-                  ["--width", "4x"], ["--width", "80"] * 2, ["--crlf", "--crlf"]):
-        for cmd in commands:
+    usage = b"Usage: oformat [--width N] [--crlf] < request.json\n"
+    for cmd in commands:
+        for flags in (["--check"], ["file"], ["--width"], ["--width", "039"], ["--width", "241"],
+                      ["--width", "4x"], ["--width", "80"] * 2, ["--crlf", "--crlf"]):
             p = subprocess.run([*cmd, *flags], input=body, capture_output=True, timeout=10)
-            assert p.returncode == 2 and not p.stdout and p.stderr.startswith(b"Usage: oformat")
-    print("Rejected stale URI, version and content, malformed JSON, invalid source and unsupported flags")
+            assert (p.returncode, p.stdout, p.stderr) == (2, b"", usage), p
+        # A failed usage write must leave the JSON channel empty.
+        with open(os.devnull, "rb") as readonly:
+            p = subprocess.run([*cmd, "--width", "241"], input=body, stdout=subprocess.PIPE,
+                               stderr=readonly, timeout=5)
+            assert (p.returncode, p.stdout) == (2, b""), p
+    print("Rejected stale snapshots, malformed JSON, invalid source and unsupported flags even with unwritable stderr")
 
 
 def bounds():

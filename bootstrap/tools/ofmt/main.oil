@@ -260,8 +260,15 @@ fn usage() -> bytes {
 }
 
 fn invalid_options() -> unit needs { native, stderr } {
-    let ignored = write_error(usage());
-    process_exit(2)
+    // A failed diagnostic also exits 2. Never retry it on stdout.
+    match write_error(usage()) {
+        ok(n) {
+            process_exit(2)
+        }
+        err(code) {
+            process_exit(2)
+        }
+    }
 }
 
 fn read_width(text: bytes) -> u64 needs { native, stderr } {

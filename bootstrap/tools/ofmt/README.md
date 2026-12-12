@@ -12,7 +12,8 @@ every build, as the compiler refuses to replace an existing file.
 
 ```bash
 mkdir -p out
-bootstrap/seeds/oil-linux-x64 build bootstrap/tools/ofmt/{io,lex,groups,layout,main}.oil -o out/ofmt-cli
+bootstrap/seeds/oil-linux-x64 build --must-use --strict-borrows \
+    bootstrap/tools/ofmt/{io,lex,groups,layout,main}.oil -o out/ofmt-cli
 printf '%s' 'fn main()->unit needs{stdout}{print("Oil")}' | out/ofmt-cli
 ```
 
@@ -56,9 +57,11 @@ width excludes the terminator. For example, `ofmt --crlf --json` checks
 for CRLF and reports the first changed byte in the original input.
 
 Formatting errors exit 2. Plain modes send diagnostics to stderr. JSON
-mode reports errors on stdout. Invalid options print usage to stderr
-and return 2. The formatter validates the entire input and output size
-before emitting source. An OS write failure can leave partial output.
+mode reports errors on stdout. Invalid options print usage to stderr,
+leave stdout empty and exit 2 even if the write returns an error.
+A broken pipe can still terminate the process via `SIGPIPE`.
+The formatter validates the entire input and output size before emitting
+source. An OS write failure can leave partial output.
 
 For the one-line function above, `--json` returns status 1 and prints
 
@@ -252,7 +255,8 @@ with schema `oil.compact.v1` and omit `tokens`.
 ## Verification
 
 Run `bootstrap/tools/ofmt/verify.sh`. The script uses Bash, Python 3 and
-`readelf` for testing. It always builds both targets. For emulated execution
+`readelf` for testing. It builds the formatter for both targets with
+`--must-use` and `--strict-borrows`. For emulated execution
 set `QEMU_AARCH64` on Linux x64 or `QEMU_X86_64` on Linux ARM64 to a
 user-mode emulator path.
 
