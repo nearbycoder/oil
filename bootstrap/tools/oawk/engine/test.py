@@ -56,6 +56,19 @@ def edited_fields():
         yield ["{" + action + "}"], data
 
 
+def types():
+    for script in [
+        'BEGIN{print typeof(x),isarray(x),typeof(x);v=x; print typeof(v),typeof(x)}',
+        'BEGIN{print isarray(a[1]),typeof(a[1]),typeof(a),isarray(a),length(a)}',
+        'BEGIN{print typeof(1),typeof("3"),typeof(1<2),typeof(123 ""),typeof(++n),n}',
+        'BEGIN{print PROCINFO["FS"],typeof(ARGV),typeof(ARGC),OFMT,CONVFMT,RLENGTH,RSTART}',
+        '{print typeof($0),typeof($1),typeof($2),typeof($3),($3==0),($3=="")}',
+        '{$1=1/3; $2="123";print typeof($1),typeof($2),typeof($0),typeof(NF)}',
+        '{split($0,a);print typeof(a),typeof(a[1]),typeof(a[2]),length(a)}',
+    ]:
+        yield [script], b"0007 x\n2\n\nfoo 1.5\n"
+
+
 def numbers(rng):
     data = rows(f"{rng.randrange(10**8)} {rng.randrange(1, 25)} {rng.randrange(2**29)}" for _ in range(120))
     yield ["{print and($1,$3),or($1,$2,$3),xor($1,$3,$2,$1)}"], data
@@ -138,7 +151,7 @@ def check(command):
     rng = random.Random(6533)
     env = dict(os.environ, LC_ALL="C")
     count = 0
-    for args, data in itertools.chain(expressions(rng), edited_fields(), numbers(rng), flow(), patterns(rng), formatting(rng)):
+    for args, data in itertools.chain(expressions(rng), edited_fields(), types(), numbers(rng), flow(), patterns(rng), formatting(rng)):
         expected = subprocess.run(["gawk", *args], input=data, capture_output=True, timeout=15, env=env)
         actual = subprocess.run([*command, *args], input=data, capture_output=True, timeout=20,
                                 env=dict(env, PATH=""))

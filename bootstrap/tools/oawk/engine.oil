@@ -229,8 +229,9 @@ fn ae_lex(program: bytes) -> u64 needs { native, stderr } {
 }
 
 // Typed scalar values hold a kind, numeric value, string start and size.
-// 0 is unassigned, 1 numeric, 2 string, 3 numeric input retaining its
+// 0 is untyped, 1 numeric, 2 string, 3 numeric input retaining its
 // spelling. 4 denotes an array and 5 a regular expression literal.
+// 6 is an unassigned scalar and 7 a missing field (string comparison).
 fn ae_allocate(cursor: u64, end: u64, count: u64) -> u64 needs { native } {
     let start = cell(cursor);
     if count > wrap_sub(end,start) { fail("oawk workspace exhausted at record",cell(6)) };
@@ -255,13 +256,18 @@ fn ae_num(n: u64) -> u64 needs { native } { ae_value(1,n,0,0) }
 fn ae_count(n: u64) -> u64 needs { native } { ae_num(an_uint(n)) }
 fn ae_bool(b: bool) -> u64 needs { native } { ae_count(if b { 1 } else { 0 }) }
 fn ae_string(p: u64, n: u64) -> u64 needs { native } { ae_value(2,0,p,n) }
+fn ae_word_value(text: bytes) -> u64 needs { native } {
+    let p = ae_temp(len(text));
+    ae_literal(p,text);
+    ae_string(p,len(text))
+}
 fn ae_input(p: u64, n: u64) -> u64 needs { native } {
     let number = an_parse(p,n);
     ae_value(if an_strnum() { 3 } else { 2 },number,p,n)
 }
 fn ae_ptr(v: u64) -> u64 needs { native } { ae_at(v,2) }
 fn ae_len(v: u64) -> u64 needs { native } { ae_at(v,3) }
-fn ae_numeric(v: u64) -> bool needs { native } { cell(v) <= 1 || cell(v) == 3 }
+fn ae_numeric(v: u64) -> bool needs { native } { cell(v) <= 1 || cell(v) == 3 || cell(v) == 6 }
 fn ae_number(v: u64) -> u64 needs { native } {
     if ae_numeric(v) { ae_at(v,1) } else { an_parse(ae_ptr(v),ae_len(v)) }
 }
@@ -419,7 +425,10 @@ fn ae_bind(name: bytes, index: u64) -> unit needs { native } {
     ae_put(2300100,index,sym)
 }
 fn ae_map(v: u64) -> u64 needs { native } {
-    if cell(v) != 0 && cell(v) != 4 { fail("oawk scalar used as array at record",cell(6)) };
+    let tag = ae_at(v,11);
+    if (cell(v) != 0 && cell(v) != 4) || (tag != 0 && tag != 12 && tag != 13) {
+        fail("oawk scalar used as array at record",cell(6))
+    };
     ae_set(v,4);
     v
 }
@@ -445,6 +454,14 @@ fn ae_initialize() -> unit needs { native } {
         ae_bind("IGNORECASE",19);
         let argv = ae_map(ae_builtin(12));
         let proc = ae_map(ae_builtin(13));
+        let fs_name = ae_word_value("FS");
+        ae_store(ae_key(proc,fs_name,true),fs_name);
+        ae_store(ae_builtin(15),ae_count(0));
+        ae_store(ae_builtin(16),ae_count(0));
+        let default_format = ae_word_value("%.6g");
+        ae_store(ae_builtin(17),default_format);
+        ae_store(ae_builtin(18),default_format);
+        ae_store(ae_builtin(19),ae_count(0));
         let p = ae_temp(1);
         ae_set(p,28);
         ae_store(ae_builtin(14),ae_string(p,1))
@@ -870,7 +887,9 @@ fn ae_field(index: u64) -> u64 needs { native } {
     let start = field_start(index);
     let size = field_size(index);
     let slot = ae_field_position(index);
-    if cell(2300077) == cell(2300078) { ae_input(start,size) } else {
+    if cell(2300077) == cell(2300078) {
+        if start == 0 && size == 0 { ae_value(7,0,0,0) } else { ae_input(start,size) }
+    } else {
         let kind = ae_at(slot,1);
         let number = ae_at(slot,2);
         if kind == 1 { ae_num(number) } else { ae_value(kind,number,start,size) }
@@ -903,7 +922,10 @@ fn ae_load(place: u64) -> u64 needs { native, stdout } {
     if place >= 5000000 { ae_field(wrap_sub(place,5000000)) } else {
         if cell(place) == 4 { ae_bad("oawk array used as scalar at record") };
         let tag = ae_at(place,11);
-        if tag == 0 || tag > 10 { ae_clone(place) } else {
+        if tag == 0 || tag > 10 {
+            if cell(place) == 0 { ae_set(place,6) };
+            ae_clone(place)
+        } else {
             if tag <= 5 {
                 let i = wrap_sub(tag,1);
                 ae_clone(ae_string(sep_start(i),sep_size(i)))
@@ -1034,12 +1056,21 @@ fn ae_return(value: u64) -> unit needs { native } {
     ae_set(2300051,value);
     ae_set(2300050,wrap_sub(cell(2300050),1))
 }
+fn ae_read(place: u64, mode: u64) -> u64 needs { native, stdout } {
+    if mode == 1 || mode == 4 { place } else {
+        if (mode == 3 || mode == 5) && cell(place) == 4 { place } else {
+            if mode == 5 && cell(place) == 0 && ae_at(place,11) == 0 {
+                ae_value(0,0,0,0)
+            } else { ae_load(place) }
+        }
+    }
+}
 fn ae_operand_value(expr: u64, mode: u64) -> u64 needs { native, stdout } {
     let token = ae_at(expr,5);
     let op = cell(expr);
     if op == 256 {
         let place = ae_location(expr);
-        if mode == 1 || mode == 4 || (mode == 3 && cell(place) == 4) { place } else { ae_load(place) }
+        ae_read(place,mode)
     } else {
         if op == 257 { ae_num(ae_location(expr)) } else {
             let text = ae_value(if op == 259 { 5 } else { 2 },0,ae_first(token),ae_size(token));
@@ -1052,7 +1083,9 @@ fn ae_arg(args: u64, i: u64) -> u64 needs { native } {
     if node == 0 { 0 } else { cell(node) }
 }
 fn ae_call_mode(t: u64, i: u64) -> u64 needs { native } {
-    if ae_is(t,"length") { 3 } else {
+    if ae_is(t,"length") || ae_is(t,"typeof") || ae_is(t,"isarray") {
+        if ae_is(t,"length") { 3 } else { 5 }
+    } else {
         if ae_is(t,"split") {
             if i == 1 || i == 3 { 1 } else { if i == 2 { 2 } else { 0 } }
         } else {
@@ -1139,6 +1172,15 @@ fn ae_bit_fn(kind: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
     }
 }
 
+fn ae_type_name(k: u64) -> bytes {
+    if k == 0 { "untyped" } else {
+        if k == 1 { "number" } else {
+            if k == 2 { "string" } else {
+                if k == 3 { "strnum" } else { if k == 4 { "array" } else { "unassigned" } }
+            }
+        }
+    }
+}
 fn ae_scalar_fn(t: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
     let first = ae_arg(args,0);
     if count == 0 { ae_bad("oawk missing argument at record") };
@@ -1154,6 +1196,8 @@ fn ae_scalar_fn(t: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
         ae_set(2300081,ae_num(value))
     };
     if count == 1 {
+        if ae_is(t,"typeof") { ae_set(2300081,ae_word_value(ae_type_name(cell(first)))) };
+        if ae_is(t,"isarray") { ae_set(2300081,ae_bool(cell(first) == 4)) };
         let kind = ae_math_kind(t);
         if kind != 0 {
             let answer = an_math(kind,ae_number(first));
@@ -1623,7 +1667,7 @@ fn ae_list_value(frame: u64, expr: u64, mode: u64, state: u64) -> unit needs { n
     } else {
         if array {
             let place = ae_key(ae_location(expr),ae_at(frame,7),mode != 4);
-            ae_return(if mode == 1 || mode == 4 { place } else { ae_load(place) })
+            ae_return(ae_read(place,mode))
         } else {
             ae_return(ae_call(token,ae_at(frame,7),ae_at(frame,6)))
         }
