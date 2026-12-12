@@ -88,9 +88,10 @@ def mac_backups(m, c, flat, limit, rounding, linkedit):
     m.cells("second map backup", high, limit + pad + extra - split, "save copy sign")
 
 
-def intel_limits(c, special, limit):
-    # specialize.oil rewrites the four Linux guards as source text.
-    changes = re.findall(r'\breplace\((' + QUOTED + r'),\s*(' + QUOTED + r')\)', special.clean)
+def darwin_limits(c, prep, limit):
+    prep.expect("main", "darwin_guards(elf)", "include_declarations(1024, elf)")
+    prep.expect("replace_guard", "byte_or(text, i, 32)", "fault(marker, cell(2))")
+    changes = re.findall(r'\breplace_guard\((' + QUOTED + r'),\s*(' + QUOTED + r')\)', prep.clean)
     replacements = {json.loads(a): json.loads(b) for a, b in changes}
     for condition, operand, replacement in [
         (f"p >= {c.image_size}", "p", f"p < {limit}"),
@@ -101,7 +102,12 @@ def intel_limits(c, special, limit):
         marker = f'if {condition} {{ stop("output too large", {operand}) }}'
         require(marker in c.source.clean and
                 replacements.get(marker) == f'must({replacement}, "macOS code too large")',
-                f"macos-x64: missing emission guard {replacement}")
+                f"macOS: missing emission guard {replacement}")
+
+
+def intel_alignment(special):
+    changes = re.findall(r'\breplace\((' + QUOTED + r'),\s*(' + QUOTED + r')\)', special.clean)
+    replacements = {json.loads(a): json.loads(b) for a, b in changes}
     require(replacements.get("wrap_add(end, 16383) / 16384, 16384") ==
             "wrap_add(end, 4095) / 4096, 4096", "macos-x64: unexpected image alignment")
 
@@ -125,6 +131,7 @@ def mac(c, root, arm):
     m.cells("literal sites", sites, count, FRONTEND)
     m.cells("literal offsets", offsets, count, FRONTEND)
     limit = literals.number("resolve_literals", "must(add(pc(), cell(50)) <= #,")
+    darwin_limits(c, Source(root, "targets/macos/prepare.oil"), limit)
     flat = image.number("octet", "put_cell(wrap_add(#, mach_pos()),")
     image.expect("image", f"code_size <= {limit} && constants <= {max_pool}",
                  "wrap_add(wrap_add(1024, code_size), constants)",
@@ -138,7 +145,7 @@ def mac(c, root, arm):
         driver.expect("darwin_image", f"getn({c.image // CELL}, start / 8)", f"add({flat}, start)")
         end, page = limit, 16384
     else:
-        intel_limits(c, Source(root, "targets/macos-x64/specialize.oil"), limit)
+        intel_alignment(Source(root, "targets/macos-x64/specialize.oil"))
         driver.expect("darwin_image", f"put({flat + 1024}, i, packed_get(add({c.image + 1024}, i)))")
         end, page = limit + max_pool, 4096
     driver.expect("darwin_image", f"put(add({flat}, pc()), i, getn({pool}, i))",
@@ -188,7 +195,7 @@ def check_reset(c, m, s):
         f"{c.scratch}, 1024", f"{base('pending name initials')}, 256",
         f"{base('callback masks')}, cell(6)", f"{base('callback bits')}, wrap_add(cell(4), 63) / 64",
         f"{base('callback delimiter stack')}, {size('callback delimiter stack')}",
-        f"{c.image // CELL}, wrap_add(pc(), 7) / 8", "4097152, wrap_add(cell(6), 1)",
+        "4097152, wrap_add(cell(6), 1)",
         "4113536, wrap_mul(cell(72), 2)", "4160000, cell(94)", "1719400, 128",
         "4188192, wrap_add(1024, wrap_mul(cell(119), 2))",
     ]
@@ -247,20 +254,25 @@ def stream(c, root):
     s.expect("main", reset)
     listener.expect("main", reset, f"packed_word({c.text})", f"if size > {frame} {{")
     listener.expect("receive", "local_read(peer, TRANSFER, if left < PAGE", f"packed_set(add(add({c.text}, pos), j)")
-    runtime = s.number("remember_runtime", "if pc() > # {")
-    for name, src, length in [("header", "0", c.names),
-                              ("buckets", "wrap_mul(4180000, 8)", 8192 * CELL),
-                              ("image", str(c.image), "pc()")]:
-        dest = s.number("remember_runtime", f"let {name} = packed_copy(wrap_mul(#, 8), {src}, {length})")
-        s.expect("clear_request", f"packed_copy({src}, wrap_mul({dest}, 8), {length})")
-        m.packed("saved " + name, dest * CELL, runtime if name == "image" else length, FRONTEND)
+    # The streaming checker counts emitted bytes and restores the header.
+    # Function buckets roll back in reverse registration order.
+    s.expect("code", f"if size > {c.capacity}", f"if end > {c.image_size}", "put_cell(1, end)")
+    dest = s.number("remember_runtime", f"let header = packed_copy(wrap_mul(#, 8), 0, {c.names})")
+    m.packed("saved header", dest * CELL, c.names, FRONTEND)
+    s.expect("clear_request", "let d = fnbase(wrap_sub(last, i))", "let bucket = name_bucket(cell(d))",
+             "put(bucket, 1, getn(d, 6))", "dec(bucket)", f"packed_copy(0, wrap_mul({dest}, 8), {c.names})")
+    m.cells("response", reuse.constant("REPORT"), 256, FRONTEND)
+    require("constREPORT_END:u64=REPORT+256;" in "".join(reuse.code.split()), "ocheck: report limit")
+    s.expect("report_text", "bytes_to_cells(text, at, wrap_sub(REPORT_END, at))")
+    s.expect("report_value", "if start > REPORT_END - 20")
+    s.expect("check_report", "report_value(REPORT,", "write_cells(REPORT, sub(end, REPORT))")
     blank = s.number("clear_slots", "wrap_mul(#, 8), wrap_mul(count, 8)")
     chunk = s.number("clear_slots", "let j = wrap_mul(i, #)")
     s.expect("clear_slots", f"wrap_add(n, {chunk - 1}) / {chunk}",
              f"if left < {chunk} {{ left }} else {{ {chunk} }}")
     m.cells("zero source", blank, chunk, FRONTEND)
     check_reset(c, m, s)
-    require(frame <= 64 * 1024 and runtime >= 32768, "ocheck: review frame or runtime snapshot budget")
+    require(frame <= 64 * 1024, "ocheck: review frame budget")
     return m
 
 
@@ -284,8 +296,11 @@ def arrays(c, root):
     m.cells("token edits", a.number("edit_slot", "add(#, t)") + 1, bound, "order emit render")
     shapes = a.constant("ShapeCount")
     ops = a.constant("RemoveIndex")
-    m.cells("used shapes", a.number("used_slot", f"add(#, add(mul({shapes}, op), shape))"),
-            ops * shapes, "order emit render")
+    stride = a.number("used_slot", "add(mul(#, op), shape)")
+    require(stride > shapes and "constSignedPayload:u64=ShapeCount;" in "".join(a.code.split()),
+            "oarray: missing shape slot for signed payload")
+    m.cells("used shapes", a.number("used_slot", f"add(#, add(mul({stride}, op), shape))"),
+            ops * stride, "order emit render")
     for name in ("OutPos", "OutLimit", "CopiedTo"):
         m.cells(name, e.constant(name), 1, "order emit render")
     m.cells("recheck flag", s.constant("Rechecking"), 1, "order emit recheck")
@@ -324,23 +339,15 @@ def check(root=ROOT):
         require(Source(root, path).templates() <= c.capacity, f"{path}: template exceeds decoder capacity")
     arm = mac(c, root, True)
     layouts = [linux(c), arm, mac(c, root, False), stream(c, root), arrays(c, root)]
-    # Unlike Intel's specialization, the ARM64 selector inherits the Linux
-    # emission guards. Report the unsafe transient range even on a clean tree.
-    warnings = []
-    sites = arm.regions["literal sites"]
-    if c.image + c.image_size > sites.start:
-        warnings.append(f"macos-arm64: before resolve_literals the {c.image_size}-byte emission limit "
-                        f"can overwrite {sites} after {sites.start - c.image} bytes of code")
-    return layouts, warnings
+    return layouts
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--list", action="store_true", help="show half-open byte ranges and lifetimes")
-    parser.add_argument("--strict", action="store_true", help="fail also on the known transient Mac overlap")
     args = parser.parse_args()
     try:
-        layouts, warnings = check()
+        layouts = check()
     except (LayoutError, OSError) as exc:
         sys.exit(f"layout error: {exc}")
     for m in layouts:
@@ -348,10 +355,6 @@ def main():
         if args.list:
             for r in sorted(m.regions.values(), key=lambda r: r.start):
                 print(f"  {str(r):56} {' '.join(sorted(r.phases))}")
-    for warning in warnings:
-        print(f"warning: {warning}", file=sys.stderr)
-    if args.strict and warnings:
-        sys.exit(1)
 
 
 if __name__ == "__main__":

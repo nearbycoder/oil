@@ -45,7 +45,7 @@ return status 2. A successful JSON check reports the signed image size.
 
 [Preparation](../macos/prepare.oil) selects the lexer, checker, dependency
 ordering and instruction emitter from [the bootstrap source](../../oil.oil).
-[Specialization](specialize.oil) limits code emission, selects the shared
+The preparer limits code emission. [Specialization](specialize.oil) selects the shared
 literal decoder and command driver, and adapts the existing Mach-O writer
 for Intel. It expects specific markers in those trusted Oil sources and
 fails if they change. All generated source stays in the build directory.

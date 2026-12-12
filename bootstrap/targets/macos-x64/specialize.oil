@@ -49,17 +49,8 @@ fn replace(marker: bytes, text: bytes) -> unit needs { native, stdout } {
 }
 
 fn main() -> unit needs { native, fs, stdout, args } {
-    // Keep packed code below the relocation tables even during an
-    // unsuccessful compilation. Limit byte, template, halfword and word emission.
+    // The shared Darwin preparer has already bounded code emission.
     load(arg(0));
-    replace("if p >= 16777216 { stop(\"output too large\", p) }",
-            "must(p < 1048576, \"macOS code too large\")");
-    replace("if end > 16777216 { stop(\"output too large\", 16777216) }",
-            "must(end <= 1048576, \"macOS code too large\")");
-    replace("if p > 16777214 { stop(\"output too large\", 16777216) }",
-            "must(p <= 1048574, \"macOS code too large\")");
-    replace("if p > 16777212 { stop(\"output too large\", 16777216) }",
-            "must(p <= 1048572, \"macOS code too large\")");
     copy_to(cell(2));
 
     // Share literal decoding and escapes. Only the instructions and

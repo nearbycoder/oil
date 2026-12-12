@@ -22,6 +22,33 @@ cmp "$tmp/first/src/before.oil" "$tmp/second/src/before.oil"
 cmp "$tmp/first/src/after.oil" "$tmp/second/src/after.oil"
 echo 'Verified two byte-identical native compiler rebuilds and source preparation'
 python3 -B verify_maps.py
+# An oversized body must fail before relocation or creation of an image.
+python3 -IB - "$previous" "$tmp" <<'CHECK'
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+compiler, directory = sys.argv[1:]
+root = Path(directory)
+large = root / "large.oil"
+large.write_bytes(b"fn main()->unit{" + b"for i in range(0){};" * 40000 + b"}")
+leaf = root / "leaf.oil"
+leaf.write_bytes(b"fn get()->u64 needs{stdout}")
+caller = root / "caller.oil"
+caller.write_bytes(b"use leaf;{42} fn main()->unit{}")
+for source, origin, message in [
+        (large, large, "macOS code too large"),
+        (caller, leaf, "incomplete function declaration")]:
+    checked = subprocess.run([compiler, "check", "--json", source], capture_output=True, timeout=15)
+    assert checked.returncode == 2 and not checked.stderr, checked
+    issue, = json.loads(checked.stdout)["diagnostics"]
+    assert issue["message"] == message and issue["file"] == str(origin), issue
+    out = root / "unexpected"
+    built = subprocess.run([compiler, "build", source, "-o", out], capture_output=True, timeout=15)
+    assert built.returncode == 2 and message.encode() in built.stderr and not out.exists(), built
+print("Verified native code limit and incomplete import rejection before image creation")
+CHECK
 # Compiling the entire unmodified Linux driver on Darwin creates an
 # Apple silicon program that emits ELF. Neither Linux seed is executed.
 env -i "$previous" build ../../oil.oil -o "$tmp/linux-cross"

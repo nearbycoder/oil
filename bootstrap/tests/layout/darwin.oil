@@ -1,6 +1,16 @@
 // Link with the --maps selection. Observe the first live relocation
 // across declarations, before resolve_literals enforces the ADR limit.
 fn main() -> unit needs { native, args, stdin, stdout, fs } {
+    if argc() == 2 {
+        let mode = arg(0);
+        let delta = if equal(arg(1), "1") { 1 } else { 0 };
+        if equal(mode, "byte") { set(1, add(1048575, delta)); emit(0) };
+        if equal(mode, "template") { set(1, add(1048573, delta)); code("010203") };
+        if equal(mode, "half") { set(1, add(1048574, delta)); half(0) };
+        if equal(mode, "word") { set(1, add(1048572, delta)); word(0) };
+        print(pc());
+        process_exit(0)
+    };
     read_input();
     set(2, 1);
     set(32, 1);

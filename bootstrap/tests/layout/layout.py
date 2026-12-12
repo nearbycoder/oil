@@ -246,7 +246,7 @@ class Compiler:
         arena = m.cells("template decoder", self.scratch, self.capacity, "emit")
         if not single:
             depth = s.number("module_delimiter", "require(depth < #,")
-            stack = s.number("module_delimiter", "put(#, depth, p)")
+            stack = s.number("module_delimiter", "put(#, depth, index)")
             s.expect("module_delimiter", f"getn({stack}, sub(depth, 1))")
             s.expect("finish_module", f"getn({stack}, sub(depth, 1))")
             m.cells("module delimiters", stack, depth, "load")

@@ -26,7 +26,7 @@ class LayoutTests(unittest.TestCase):
             m.packed("overrun", WORKSPACE - 1, 2)
 
     def test_active_layouts(self):
-        layouts, warnings = check()
+        layouts = check()
         tables = {m.target: m.regions for m in layouts}
         linux = tables["linux"]
         self.assertEqual(linux["ELF"].end, linux["range signatures"].start)
@@ -36,11 +36,9 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(tables["macos-x64"]["signed image"].end, (200000 + 2097152 + 16656) * CELL)
         self.assertEqual(tables["ocheck+olsp"]["retry length"].end, 131072)
         self.assertEqual(tables["oarray discovery"]["lowered source"].end, 16000000 + 4194304)
-        self.assertEqual(len(warnings), 1)
-        self.assertIn("1600000 bytes", warnings[0])
-        strict = subprocess.run([sys.executable, "-IB", HERE / "check.py", "--strict"], capture_output=True)
-        self.assertEqual(strict.returncode, 1)
-        self.assertIn(warnings[0].encode(), strict.stderr)
+        for cpu in ("macos-arm64", "macos-x64"):
+            areas = tables[cpu]
+            self.assertLessEqual(areas["packed Mach-O code"].end, areas["literal sites"].start)
 
     def test_source_mutations(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -56,7 +54,7 @@ class LayoutTests(unittest.TestCase):
             # when every reader, writer and reset site moves together.
             for file in [root / "oil.oil", root / "tools/ocheck/checker.oil"]:
                 file.write_text(file.read_text().replace("1970000", "1967384"))
-            layouts, _ = check(root)
+            layouts = check(root)
             linux = layouts[0].regions
             self.assertEqual(linux["callback bits"].start, linux["callback masks"].end)
             for file in [root / "oil.oil", root / "tools/ocheck/checker.oil"]:
@@ -99,8 +97,8 @@ class LayoutTests(unittest.TestCase):
             stream = "tools/ocheck/checker.oil"
             reuse = "tools/ocheck/reuse.oil"
             mutate(stream, "clear_slots(1990000, 513)", "clear_slots(1990000, 512)", "clear_request")
-            mutate(stream, "wrap_mul(4130400, 8)", "wrap_mul(4130327, 8)", "saved buckets.*overlaps")
-            mutate(stream, "pc() > 32768", "pc() > 40001", "zero source.*overlaps saved image")
+            mutate(reuse, "REPORT: u64 = 4130400", "REPORT: u64 = 4130327", "response.*overlaps")
+            mutate(stream, "wrap_mul(4145000, 8)", "wrap_mul(4130600, 8)", "zero source.*overlaps response")
             mutate(stream, "wrap_mul(4130200, 8), 1024", "wrap_mul(4130201, 8), 1024", "clear_request")
             mutate(stream, "size > 65536", "size > 121073", "retry length.*overlaps request")
             mutate(reuse, "21000 * 8", "21000 * 1", "OLD_TEXT")
@@ -119,7 +117,8 @@ class LayoutTests(unittest.TestCase):
             mutate(mac + "maps.oil", "mul(n, 8)", "mul(n, 1)", "preserve_cells")
             mutate(mac + "image.oil", "sha256(hashes, wrap_mul(pages, 32), 272)",
                    "sha256(hashes, wrap_mul(pages, 32), 271)", "identify")
-            mutate("targets/macos-x64/specialize.oil", "p <= 1048572", "p <= 1048573", "emission guard")
+            for guard in ("p < 1048576", "end <= 1048576", "p <= 1048574", "p <= 1048572"):
+                mutate(mac + "prepare.oil", guard, guard + "1", "emission guard")
 
 
 @unittest.skipUnless(platform.system() == "Linux" and platform.machine() in ("x86_64", "aarch64"),
@@ -128,7 +127,7 @@ class EmitterTests(unittest.TestCase):
     def test_measured_sizes(self):
         host = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
         c = Compiler(ROOT)
-        layouts, _ = check()
+        layouts = check()
         tables = {m.target: m.regions for m in layouts}
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
@@ -148,8 +147,8 @@ class EmitterTests(unittest.TestCase):
             for arch in ("x64", "arm64"):
                 prefix, names, count = map(int, run(d / "linux", arch).stdout.split())
                 self.assertEqual((names, count), (sum(map(len, c.builtins)), len(c.builtins)))
-                for area in (tables["linux"]["runtime before imports"], tables["ocheck+olsp"]["saved image"]):
-                    self.assertTrue(0 < prefix <= area.end - area.start, (arch, prefix, area))
+                area = tables["linux"]["runtime before imports"]
+                self.assertTrue(0 < prefix <= area.end - area.start, (arch, prefix, area))
                 print(f"linux-{arch} prefix {prefix} bytes, {count} builtin names in {names} bytes")
 
             mac = Path("targets/macos")
@@ -164,15 +163,19 @@ class EmitterTests(unittest.TestCase):
             self.assertTrue(0 < site == saved < prefix < end <= 32768)
             self.assertTrue(0 < count <= names <= c.text - c.names)
             print(f"macos-arm64 prefix {prefix} bytes, {count} builtin names in {names} bytes")
-            # A reproducer, never run as a user program. Keep this separate
-            # from the valid-image checks so a fix forces review of the warning.
+            # No write beyond the last available byte, including an
+            # instruction or template that starts in bounds but cannot fit.
+            for path in ("byte", "template", "half", "word"):
+                fit = run(d / "darwin", path, "0")
+                self.assertEqual(fit.stdout, b"1048576\n")
+                fail = run(d / "darwin", path, "1", status=2)
+                self.assertIn(b"macOS code too large", fail.stderr)
+                self.assertEqual(fail.stdout, b"")
             large = b"fn main()->unit{" + b"for i in range(0){};" * 40000 + b"}"
             failure = run(d / "darwin", source=large, status=2)
-            self.assertIn(b"macOS image exceeds ADR range", failure.stderr)
-            _, _, _, original, pc, changed = map(int, failure.stdout.split())
-            self.assertGreater(c.image + pc, tables["macos-arm64"]["literal sites"].start)
-            self.assertNotEqual(original, changed)
-            print(f"Reproduced Mac ARM64 relocation overwrite before rejection at {pc} bytes")
+            self.assertIn(b"macOS code too large", failure.stderr)
+            self.assertEqual(list(map(int, failure.stdout.split())), [prefix, names, count, site])
+            print("Verified Darwin emitter boundaries and rejection before literal relocation")
 
 
 if __name__ == "__main__":

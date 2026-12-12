@@ -35,6 +35,47 @@ fn read_source(path: bytes) -> u64 needs { native, fs } {
     }
 }
 
+// Both Darwin drivers reserve less than the Linux image budget. Limit
+// every emission path before it can reach the live literal tables. Keep
+// offsets stable for the declaration ranges selected from the same input.
+fn replace_guard(marker: bytes, text: bytes) -> unit needs { native } {
+    if len(text) > len(marker) { let failed = fault("long guard", len(text)); };
+    let reset = put_cell(4, 0);
+    while wrap_add(cell(2), len(marker)) <= cell(3) {
+        let p = cell(2);
+        if cell(p) == byte_or(marker, 0, 0) {
+            let same = fold i in range(len(marker)) with ok_so_far = true {
+                ok_so_far && cell(wrap_add(p, i)) == byte_or(marker, i, 0)
+            };
+            if same {
+                for i in range(len(marker)) {
+                    let stored = put_cell(wrap_add(p, i), byte_or(text, i, 32));
+                };
+                let next = put_cell(2, wrap_add(p, len(marker)));
+                let matched = put_cell(4, 1);
+                break
+            }
+        };
+        let step = put_cell(2, wrap_add(p, 1));
+    };
+    if cell(4) == 0 {
+        let failed = fault(marker, cell(2));
+    }
+}
+
+fn darwin_guards(end: u64) -> unit needs { native } {
+    let start = put_cell(2, 1024);
+    let limit = put_cell(3, end);
+    replace_guard("if p >= 16777216 { stop(\"output too large\", p) }",
+            "must(p < 1048576, \"macOS code too large\")");
+    replace_guard("if end > 16777216 { stop(\"output too large\", 16777216) }",
+            "must(end <= 1048576, \"macOS code too large\")");
+    replace_guard("if p > 16777214 { stop(\"output too large\", 16777216) }",
+            "must(p <= 1048574, \"macOS code too large\")");
+    replace_guard("if p > 16777212 { stop(\"output too large\", 16777216) }",
+            "must(p <= 1048572, \"macOS code too large\")");
+}
+
 fn main() -> unit needs { native, fs, stdout, args } {
     if argc() != 3 && argc() != 5 {
         let failed = fault("usage: prepare oil.oil before.oil after.oil [macho.oil driver.oil]", 0);
@@ -54,6 +95,7 @@ fn main() -> unit needs { native, fs, stdout, args } {
     let models = boundary(scalar, end, "fn sim_byte(");
     let declarations = boundary(models, end, "fn module_bucket(");
     let driver = boundary(declarations, end, "fn compile(");
+    darwin_guards(elf);
     let first = redirect(arg(1), 2);
     include_declarations(1024, elf);
     include_declarations(tokens, local);

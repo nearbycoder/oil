@@ -258,7 +258,10 @@ even for status zero. Diagnostic write failure forces status 2.
 
 Normal return yields zero. The combined source limit is 4 MiB.
 Instructions, header and literal data must fit in 1 MiB for ARM64
-PC-relative addressing. At most 14,999 user string references fit beside
+PC-relative addressing. [Source preparation](prepare.oil) bounds byte,
+halfword, word and template writes before emission. Both Darwin targets
+use this check. ARM64 also checks the combined size at relocation.
+At most 14,999 user string references fit beside
 the runtime empty string. Unsupported builtins, model drivers and source
 errors fail compilation before creating the destination.
 

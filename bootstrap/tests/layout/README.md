@@ -14,19 +14,13 @@ may touch. They may share bytes only if their modeled lifetimes are disjoint.
 The checker exits nonzero for missing source anchors, inconsistent bounds,
 out-of-workspace regions and unexpected simultaneous overlaps.
 
-**One known overlap remains in the ARM64 Mac compiler.** By default the
-checker prints a warning. Run `python3 -IB bootstrap/tests/layout/check.py --strict`
-to fail on it too. The normal image fits the combined 1 MiB limit in
-[resolve_literals](../../targets/macos/literals.oil). The shared emitter
-can write up to 16 MiB **before** that check. At byte 1,600,000 relative
-to the packed image it reaches the live relocation sites at cell 2,200,000.
-The [probe](darwin.oil) observes the first site before and after generating
-40,000 empty loops. On the current sources it changes before the compiler
-rejects the 2,245,760-byte emission. This demonstrates an internal overwrite
-on a rejected input. It does not establish corruption of a published image.
-Intel Mac already specializes all four emission guards. When ARM64 acquires
-early guards, update the model and replace the reproducer with an early
-rejection check.
+Both Darwin drivers restrict each code write to the first 1 MiB of
+the packed image. [Source preparation](../../targets/macos/prepare.oil)
+specializes all four Linux output guards before either driver is built.
+The [probe](darwin.oil) checks exact fit and one byte over for single
+bytes, halfwords, words and instruction templates. A 40,000-loop input
+must stop during emission, before literal relocation. The ARM64 driver
+also checks the combined size of code and constants at relocation.
 
 ## What the regions cover
 
@@ -47,7 +41,7 @@ rejection check.
   larger flat output can overwrite the packed copy.
 - The single-file adapters omit the import loader. The ocheck model includes
   the 65,536-byte request, preserved retry state, cached text, tokens and
-  rows, pristine snapshots, zero source and reset spans. It also reserves
+  rows, saved header, response buffer, zero source and reset spans. It also reserves
   olsp's peer and transfer cells. The oarray model checks discovery edits,
   template and output bounds, and reuse of the token table on recheck.
 
@@ -57,7 +51,7 @@ rejection check.
 overruns and a legal move to adjacent storage. On Linux x64 or ARM64 it
 builds a fresh stage with the host seed and links probes with the real
 ocheck and Mac selectors. [linux.oil](linux.oil) measures both Linux
-runtime prefixes against ocheck's 32 KiB snapshot. The host can generate
+runtime prefixes against the 32 KiB pre-import reservation. The host can generate
 either instruction set. No emulator or native Mac execution is required.
 Other hosts skip the emitter probes.
 
