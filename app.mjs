@@ -1,13 +1,15 @@
-import { picker } from "./picker.mjs?v=f61f44cf37d7";
-import { samples } from "./samples.mjs?v=f61f44cf37d7";
+import { initRaces } from "./replay.mjs?v=01f5b8fe2bc1";
+import { picker } from "./picker.mjs?v=01f5b8fe2bc1";
+import { samples } from "./samples.mjs?v=01f5b8fe2bc1";
 const $ = (id) => document.getElementById(id);
+if ($("levenshtein")) initRaces($("levenshtein"));
 const editor = $("source");
 const example = picker(
   $("example"),
   samples.map(([label]) => label),
   load,
 );
-import { gutter, highlight, checked, measurement } from "./view.mjs?v=f61f44cf37d7";
+import { gutter, highlight, checked, measurement } from "./view.mjs?v=01f5b8fe2bc1";
 function color() {
   document.querySelector(".gutter").textContent = gutter(editor.value);
   $("color").innerHTML = highlight(editor.value);
@@ -58,7 +60,7 @@ function resetWorker() {
 function run(action = "eval", initial = false) {
   clearTimeout(timer);
   if (timer) resetWorker();
-  if (!worker) worker = new Worker("./worker.mjs?v=f61f44cf37d7", { type: "module" });
+  if (!worker) worker = new Worker("./worker.mjs?v=01f5b8fe2bc1", { type: "module" });
   if (!initial) $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
@@ -158,8 +160,8 @@ if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();
-import { metrics, laboratory, chartCsv } from "./charts.mjs?v=f61f44cf37d7";
-import { suites } from "./studies.mjs?v=f61f44cf37d7";
+import { metrics, laboratory, chartCsv } from "./charts.mjs?v=01f5b8fe2bc1";
+import { suites } from "./studies.mjs?v=01f5b8fe2bc1";
 
 async function benchmarks() {
   const studies = await Promise.all(suites.map(({ file }) => loadData(file)));
@@ -244,7 +246,7 @@ benchmarks().catch(
     ($("measure").textContent =
       "Showing the most recent saved wall times. Interactive data unavailable."),
 );
-import { compiler } from "./charts.mjs?v=f61f44cf37d7";
+import { compiler } from "./charts.mjs?v=01f5b8fe2bc1";
 async function loadData(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error("Cannot load " + url);
@@ -258,10 +260,20 @@ function switchRun(ids, select) {
     };
   });
 }
+const hostedMarkup = $("checks").innerHTML;
+const hostedScope = $("check-scope").textContent;
+switchRun(["hosted-checks", "pure-checks"], (pure) => {
+  $("checks").innerHTML = pure ? $("pure-results").innerHTML : hostedMarkup;
+  $("check-scope").textContent = pure
+    ? "Self-hosted Oil, using Linux system calls. Native x64 and emulated ARM64 matched the same number of cases. Includes expected errors."
+    : hostedScope;
+  $("case-results").href = pure ? "./standalone-x64.json?v=01f5b8fe2bc1" : "./conformance.json?v=01f5b8fe2bc1";
+  $("arm-results").hidden = !pure;
+});
 const sources = [
-  "./compiler.json?v=f61f44cf37d7",
-  "./previous-compiler.json?v=f61f44cf37d7",
-  "./initial-compiler.json?v=f61f44cf37d7",
+  "./compiler.json?v=01f5b8fe2bc1",
+  "./previous-compiler.json?v=01f5b8fe2bc1",
+  "./initial-compiler.json?v=01f5b8fe2bc1",
 ];
 Promise.all(sources.map(loadData))
   .then((data) => {

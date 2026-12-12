@@ -1,0 +1,516 @@
+/* The entire board, including the first-finish frame, renders at build time. */
+#levenshtein {
+  --race-border: #ffffff15;
+  --race-type: "DM Sans", system-ui, sans-serif;
+}
+#race-title em {
+  font:
+    italic 400 1.16em/0.95 "Instrument Serif",
+    Georgia,
+    serif;
+  letter-spacing: -0.024em;
+  color: #ffd694;
+}
+.race-tabs {
+  display: inline-flex;
+  padding: 4px;
+  gap: 2px;
+  border-radius: 13px;
+  background: #141415;
+  border: 1px solid var(--edge);
+}
+.race-tabs button {
+  border: 1px solid transparent;
+  font-size: 14px;
+  font-weight: 550;
+  padding: 8px 15px;
+  border-radius: 9px;
+  color: var(--sub);
+}
+.race-tabs button:hover {
+  color: white;
+}
+.race-tabs button[aria-pressed="true"] {
+  color: #ffda99;
+  border-color: #76512d;
+  background: linear-gradient(175deg, #49301b, #2f2113);
+  box-shadow:
+    inset 0 1px 1px #ffdc8a22,
+    0 2px 7px #0005;
+}
+.race-board {
+  --rim-pad: clamp(16px, 3vw, 36px);
+  --orb: 22px;
+  --identity: 196px;
+  --reading: 110px;
+  --lane: 44px;
+  --gap: 20px;
+  display: grid;
+  grid-template-columns: minmax(min-content, 1fr) minmax(340px, 47%);
+  align-items: center;
+  background:
+    radial-gradient(75% 75% at 0% 0%, #45291267, transparent 64%),
+    radial-gradient(70% 55% at 93% 100%, #2720354f, transparent),
+    linear-gradient(130deg, #151413, #0d0d0e 64%);
+  border-color: #40382e;
+  margin-top: 30px;
+  padding-bottom: 16px;
+}
+.race-board figcaption,
+.race-controls {
+  padding: 18px var(--rim-pad);
+  display: flex;
+  align-items: center;
+  gap: clamp(15px, 2vw, 32px);
+}
+.race-board figcaption {
+  padding-right: 0;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--sub);
+}
+.race-board strong {
+  color: var(--text);
+  font-weight: 650;
+}
+.race-timer {
+  color: var(--gold);
+  font: 500 14px/1.4 var(--mono);
+  font-variant-numeric: tabular-nums;
+  border-left: 1px solid #ffffff25;
+  padding-left: clamp(14px, 2vw, 32px);
+  white-space: nowrap;
+}
+.race-controls {
+  gap: 6px;
+  padding-left: 0;
+}
+.race-controls button {
+  display: inline-flex;
+  height: 40px;
+  justify-content: center;
+  align-items: center;
+  flex: none;
+  color: #d9d5cc;
+  border-radius: 11px;
+}
+.race-controls .race-toggle {
+  width: 40px;
+  color: #2c1904;
+  border: 1px solid #ffd58e;
+  background: linear-gradient(165deg, #ffe6a5, #ffbe59 65%, #e69534);
+  box-shadow:
+    0 3px 19px #ffb94320,
+    inset 0 1px 1px #fffa;
+}
+.race-toggle:hover {
+  filter: brightness(1.09);
+}
+.race-toggle .race-pause,
+.playing .race-play {
+  display: none;
+}
+.playing .race-pause {
+  display: block;
+}
+.race-again {
+  width: 36px;
+}
+.race-controls .race-first {
+  font-weight: 560;
+  font-size: 13px;
+  gap: 7px;
+  padding-inline: 9px;
+}
+.race-controls button:hover:not(.race-toggle) {
+  color: var(--gold);
+  background: #ffffff0b;
+}
+.race-controls input {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+  height: 36px;
+  border: 0;
+  border-radius: 4px;
+  margin: 0 6px;
+  background: linear-gradient(
+      to right,
+      var(--gold) var(--time),
+      #3a3837 var(--time)
+    )
+    no-repeat left center/100% 3px;
+}
+.race-controls input::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(at 40% 22%, #fffcdd, #ffbf58 60%, #ae601e);
+  box-shadow: 0 0 0 4px #ffbb5520;
+}
+.race-controls input::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: none;
+  background: radial-gradient(at 40% 22%, #fffcdd, #ffbf58 60%, #ae601e);
+  box-shadow: 0 0 0 4px #ffbb5520;
+}
+.race-lanes {
+  grid-column: 1/-1;
+  border-top: 1px solid var(--race-border);
+  min-width: 0;
+}
+.race-lanes ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.racer,
+.race-axis {
+  display: grid;
+  grid-template-columns: var(--identity) minmax(0, 1fr) var(--reading);
+  align-items: center;
+  gap: var(--gap);
+  padding-inline: var(--rim-pad);
+  height: var(--lane);
+}
+.race-axis {
+  height: 47px;
+  font: 500 11px/1.2 var(--mono);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #a9a49d;
+}
+.race-axis > span:last-child,
+.race-result {
+  text-align: right;
+}
+.race-scale {
+  display: flex;
+  align-items: center;
+  position: relative;
+  height: 100%;
+}
+.race-scale > * {
+  position: absolute;
+}
+.race-scale > span:nth-child(n + 2) {
+  transform: translateX(-50%);
+}
+.race-scale > span:nth-child(2) {
+  left: 25%;
+}
+.race-scale > span:nth-child(3) {
+  left: 50%;
+}
+.race-scale > span:nth-child(4) {
+  left: 75%;
+}
+.race-scale .race-flag {
+  right: 0;
+  transform: translateX(50%);
+  width: 15px;
+  color: #e0bc86;
+}
+.racer {
+  position: relative;
+}
+.racer:hover {
+  background: #ffffff04;
+}
+.racer.is-oil {
+  background: linear-gradient(90deg, #ffaf361e, #ffb65006 63%, #ffb6500c);
+  box-shadow: inset 3px 0 #ffbe58;
+  color: #ffda91;
+}
+.race-id {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 1.18;
+}
+.race-rank {
+  font: 450 11px var(--mono);
+  color: #96928e;
+  margin-right: 4px;
+}
+.race-badge {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--tint) 10%, #141414);
+  color: var(--tint);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 24%, transparent);
+  font: 680 11px/1 var(--mono);
+  letter-spacing: -0.06em;
+}
+.race-result {
+  font: 500 14px/1 var(--mono);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.race-path {
+  position: relative;
+  height: var(--lane);
+  display: grid;
+  align-items: center;
+  background:
+    linear-gradient(90deg, #ffffff18 1px, transparent 1px) 0 0/25% 100%,
+    linear-gradient(90deg, #ffffff19, #ffffff0e) left center/100% 2px no-repeat;
+}
+.race-path::after {
+  content: "";
+  position: absolute;
+  right: -3px;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: repeating-conic-gradient(#eabcd04a 0 25%, transparent 0 50%) 0
+    0/6px 6px;
+}
+.race-path::before {
+  content: "";
+  transform-origin: left;
+  transform: scaleX(var(--done));
+  height: 4px;
+  position: relative;
+  z-index: 1;
+  border-radius: 4px;
+  background: linear-gradient(
+    90deg,
+    transparent 1%,
+    color-mix(in srgb, var(--tint) 20%, transparent) 57%,
+    var(--tint)
+  );
+}
+.race-path i {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  transform: translateX(calc((var(--done) - 1) * 100%));
+}
+.playing .race-path::before,
+.playing .race-path i {
+  will-change: transform;
+}
+.race-path::before {
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--tint) 35%, transparent));
+}
+.race-path b {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  top: 50%;
+  transform: translate(50%, -50%);
+  width: var(--orb);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(
+      ellipse 28% 18% at 32% 25%,
+      white 2%,
+      #ffffff9a 33%,
+      transparent 93%
+    ),
+    radial-gradient(ellipse 53% 31% at 42% 23%, #ffffff42, transparent 98%),
+    radial-gradient(
+      circle at 43% 37%,
+      var(--tint) 15%,
+      color-mix(in srgb, var(--tint) 91%, black) 40%,
+      color-mix(in srgb, var(--tint) 26%, black) 74%,
+      var(--tint) 86%
+    );
+  box-shadow:
+    inset 0 -1px 1px var(--tint),
+    inset 0.5px 0.6px 0.5px #fff8,
+    0 3px 5px #000a,
+    0 0 14px color-mix(in srgb, var(--tint) 26%, transparent);
+}
+.race-key {
+  margin-top: 16px;
+  font-size: 14px;
+  color: var(--sub);
+  max-width: none;
+}
+.race-description .fine {
+  margin-top: 6px;
+}
+.race-description .jump {
+  margin-top: 14px;
+}
+.race-source {
+  margin-top: 28px;
+  border-top: 1px solid var(--line);
+}
+.race-source summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 18px 0 2px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.race-source summary::-webkit-details-marker {
+  display: none;
+}
+.race-source summary span span {
+  color: var(--dim);
+  font-size: 14px;
+  margin-left: 10px;
+  font-weight: 400;
+}
+.race-source summary:hover,
+.race-source summary svg {
+  color: var(--gold);
+}
+.race-source[open] summary svg {
+  transform: rotate(180deg);
+}
+.race-source .fine {
+  margin-top: 10px;
+}
+.race-source .race-board {
+  margin-top: 20px;
+}
+@media (max-width: 1000px) {
+  .race-board {
+    --identity: 164px;
+    --reading: 96px;
+    --gap: 16px;
+    --lane: 42px;
+  }
+  .race-id {
+    gap: 9px;
+    font-size: 14px;
+  }
+  .race-rank {
+    margin-right: 0;
+  }
+  .race-controls .race-first {
+    padding-inline: 4px;
+  }
+}
+@media (max-width: 810px) {
+  .race-board {
+    display: block;
+    --rim-pad: 20px;
+    --orb: 19px;
+    --identity: 140px;
+    --reading: 84px;
+    --lane: 40px;
+  }
+  .race-board figcaption {
+    justify-content: space-between;
+    padding: 16px var(--rim-pad) 0;
+    gap: 8px;
+    font-size: 14px;
+  }
+  .race-timer {
+    border: 0;
+    padding: 0;
+  }
+  .race-controls {
+    padding: 10px var(--rim-pad) 15px;
+  }
+  .race-controls .race-toggle {
+    height: 36px;
+    width: 36px;
+  }
+  .race-result {
+    font-size: 13px;
+  }
+  .race-rank {
+    display: none;
+  }
+  .race-id {
+    gap: 8px;
+  }
+  .race-axis {
+    height: 40px;
+  }
+  .race-scale > span:nth-child(even) {
+    display: none;
+  }
+}
+@media (max-width: 590px) {
+  .race-board {
+    --rim-pad: 14px;
+    --identity: 100px;
+    --reading: 72px;
+    --gap: 13px;
+    --orb: 16px;
+    --lane: 39px;
+    margin-top: 20px;
+    padding-bottom: 10px;
+  }
+  .race-badge,
+  .race-badge img {
+    width: 20px;
+    height: 20px;
+    font-size: 9px;
+  }
+  .race-id {
+    font-size: 13px;
+    gap: 6px;
+  }
+  .race-result {
+    font-size: 11px;
+  }
+  .race-scale > span:nth-child(3) {
+    display: none;
+  }
+  .race-tabs button {
+    font-size: 13px;
+    padding: 7px 12px;
+  }
+  .race-axis {
+    font-size: 10px;
+  }
+  .race-controls .race-first {
+    font-size: 12px;
+    gap: 5px;
+  }
+  .race-first svg {
+    width: 15px;
+  }
+}
+@media (max-width: 410px) {
+  .race-board {
+    --identity: 87px;
+    --rim-pad: 10px;
+    --reading: 68px;
+    --gap: 11px;
+  }
+  .race-board figcaption,
+  .race-timer {
+    font-size: 12px;
+  }
+  .race-first svg {
+    display: none;
+  }
+  .race-id {
+    font-size: 12px;
+  }
+  .race-controls {
+    gap: 3px;
+  }
+  .race-scale .race-flag {
+    width: 12px;
+  }
+}
+
+@media (max-width: 345px) {
+  .race-board {
+    --identity: 64px;
+  }
+  .race-badge {
+    display: none;
+  }
+}

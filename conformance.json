@@ -1,4 +1,11 @@
 {
+  "oawk-edge": {
+    "cases_sha256": "b8b8c161258cf9ff338ee1f72e9981871cbf15cc188c6ac783664ea710dd6bc4",
+    "reference": "gawk",
+    "total": 90,
+    "passed": 90,
+    "failures": {}
+  },
   "oawk-state": {
     "cases_sha256": "b4faade8203ac650134f0c0dc12fe75f370430a87afb9e5460745762b2bdbc1b",
     "reference": "gawk",
@@ -13,6 +20,13 @@
     "passed": 30,
     "failures": {}
   },
+  "odu-edge": {
+    "cases_sha256": "97d85b30e43533b346668e6bf0cfe4794233fcd15310a22eab077b0e0e76f5cd",
+    "reference": "du",
+    "total": 80,
+    "passed": 80,
+    "failures": {}
+  },
   "odu-sizes": {
     "cases_sha256": "3a4547817004d87f4044ccdbff852096ed8ba2338904d5b00dabd6579d1d7996",
     "reference": "du",
@@ -20,11 +34,25 @@
     "passed": 30,
     "failures": {}
   },
+  "ofd-edge": {
+    "cases_sha256": "d74562f2fd1b965b88d574f4d0b793f3f1e8ee0fb08d1ec1b236addaadbca7d1",
+    "reference": "fd",
+    "total": 80,
+    "passed": 80,
+    "failures": {}
+  },
   "ofd-paths": {
     "cases_sha256": "070b89d394c0edb899585822c7e48d2e7aa988c65feb6703b94e0efa4e7b2ab5",
     "reference": "fd",
     "total": 30,
     "passed": 30,
+    "failures": {}
+  },
+  "ogrep-edge": {
+    "cases_sha256": "fa64e84ca5efbb16762014358f52149eedc49b6bdb90ff6a738b9fe36484cd79",
+    "reference": "rg",
+    "total": 90,
+    "passed": 90,
     "failures": {}
   },
   "ogrep-files": {
@@ -46,6 +74,13 @@
     "reference": "rg",
     "total": 36,
     "passed": 36,
+    "failures": {}
+  },
+  "ojq-edge": {
+    "cases_sha256": "ce16b932b668741689ff41ed16d2d74644baebb18bbfeebc1f83bc1e4934e5ab",
+    "reference": "jq",
+    "total": 90,
+    "passed": 90,
     "failures": {}
   },
   "ojq-filters": {

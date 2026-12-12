@@ -1,4 +1,4 @@
-import { escapeHTML } from "./view.mjs?v=f61f44cf37d7";
+import { escapeHTML } from "./view.mjs?v=01f5b8fe2bc1";
 const glyphs = {
   "Wall time (ms)": "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-5v5l4 2",
   "CPU time (ms)":
