@@ -49,14 +49,91 @@ fn jr_take(text: u64) -> u64 needs { native } {
     }
 }
 
-fn jr_hex(text: u64, digits: u64) -> u64 needs { native } {
-    let value = fold i in range(digits) with n = 0 {
-        let c = ascii_hex_value(jr_take(text));
-        if c > 15 { jr_bad() };
-        wrap_add(wrap_mul(n, 16), c)
+fn jr_codepoint(text: u64, base: u64) -> u64 needs { native } {
+    let braced = jr_peek(text) == 123;
+    if braced { j_inc(12242) } else { if base != 16 { jr_bad() } };
+    let start = cell(12242);
+    j_set(12245, 0);
+    let limit = if braced { 8 } else { 2 };
+    while ascii_hex_value(jr_peek(text)) < base && wrap_sub(cell(12242), start) < limit {
+        j_set(12245, wrap_add(wrap_mul(cell(12245), base), ascii_hex_value(jr_take(text))))
     };
-    if value >= 1114112 || (value >= 55296 && value <= 57343) { jr_bad() };
-    value
+    let value = cell(12245);
+    if start == cell(12242) || (braced && jr_take(text) != 125) { jr_bad() };
+    // jq accepts non-scalar escape values below 0x140000. Such a value
+    // can never match a checked UTF-8 character. Keep it out of class IDs.
+    if value >= 1310720 { jr_bad() };
+    if value >= 1114112 { 1114112 } else { value }
+}
+
+// Single uppercase letters and two-letter tags are the identifiers used by
+// utf8_category_matches. Lowercase letters represent POSIX predicates.
+fn jr_category(name: u64) -> u64 needs { native } {
+    let major = ascii_to_upper(jb_at(name, 0));
+    if cell(name) == 1 {
+        let codes = "CLMNPSZ";
+        fold i in range(len(codes)) with tag = 0 {
+            if byte_or(codes, i, 0) == major { major } else { tag }
+        }
+    } else {
+        let codes = "CcCfCnCoCsLCLlLmLoLtLuMcMeMnNdNlNoPcPdPePfPiPoPsScSkSmSoZlZpZs";
+        let minor = jb_at(name, 1);
+        fold i in range(len(codes) / 2) with tag = 0 {
+            let first = byte_or(codes, wrap_mul(i, 2), 0);
+            let second = byte_or(codes, wrap_add(wrap_mul(i, 2), 1), 0);
+            if first == major && ascii_to_lower(second) == minor { wrap_add(wrap_mul(major, 256), second) } else { tag }
+        }
+    }
+}
+
+fn jr_property_name(name: u64) -> u64 needs { native } {
+    j_set(12245, 0);
+    if cell(name) == 1 || cell(name) == 2 { j_set(12245, jr_category(name)) };
+    if j_is(name, "alpha") || j_is(name, "alphabetic") { j_set(12245, 97) };
+    if j_is(name, "blank") { j_set(12245, 98) };
+    if j_is(name, "cntrl") || j_is(name, "control") { j_set(12245, 99) };
+    if j_is(name, "digit") || j_is(name, "decimalnumber") { j_set(12245, 100) };
+    if j_is(name, "graph") { j_set(12245, 103) };
+    if j_is(name, "xdigit") { j_set(12245, 104) };
+    if j_is(name, "ascii") { j_set(12245, 105) };
+    if j_is(name, "greek") || j_is(name, "grek") { j_set(12245, 107) };
+    if j_is(name, "lower") || j_is(name, "lowercase") { j_set(12245, 108) };
+    if j_is(name, "alnum") { j_set(12245, 110) };
+    if j_is(name, "punct") { j_set(12245, 112) };
+    if j_is(name, "print") { j_set(12245, 114) };
+    if j_is(name, "space") || j_is(name, "whitespace") { j_set(12245, 115) };
+    if j_is(name, "upper") || j_is(name, "uppercase") { j_set(12245, 117) };
+    if j_is(name, "word") { j_set(12245, 119) };
+    if j_is(name, "letter") { j_set(12245, 76) };
+    if j_is(name, "mark") { j_set(12245, 77) };
+    if j_is(name, "number") { j_set(12245, 78) };
+    if j_is(name, "punctuation") { j_set(12245, 80) };
+    if j_is(name, "symbol") { j_set(12245, 83) };
+    if j_is(name, "separator") { j_set(12245, 90) };
+    if j_is(name, "other") { j_set(12245, 67) };
+    if j_is(name, "uppercaseletter") { j_set(12245, 19573) };
+    if j_is(name, "lowercaseletter") { j_set(12245, 19564) };
+    if cell(12245) == 0 { jr_bad() };
+    cell(12245)
+}
+
+fn jr_property(text: u64, posix: bool, invert: bool) -> u64 needs { native } {
+    let caret = jr_peek(text) == 94;
+    if caret { j_inc(12242) };
+    let close = if posix { 58 } else { 125 };
+    let name = j_alloc(1);
+    while cell(12242) < cell(text) && jr_peek(text) != close && cell(12240) == 0 {
+        let c = jr_take(text);
+        if ascii_is_alpha(c) { j_append(ascii_to_lower(c)) } else {
+            if c != 95 && c != 45 && c != 32 { jr_bad() }
+        }
+    };
+    if jr_take(text) != close || (posix && jr_take(text) != 93) { jr_bad() };
+    let id = jr_property_name(j_end_text(name));
+    let code = if posix && id == 119 { 120 } else { id };
+    // Reclaim the temporary spelling so enclosing class ranges stay adjacent.
+    j_set(4, name);
+    wrap_add(1114112, if invert != caret { code | 32768 } else { code })
 }
 
 fn jr_quoted(c: u64) -> u64 {
@@ -71,25 +148,37 @@ fn jr_escape(text: u64) -> u64 needs { native } {
     let c = jr_take(text);
     let lower = ascii_to_lower(c);
     if lower == 100 || lower == 119 || lower == 115 {
-        wrap_add(1114112, c)
+        wrap_add(1114112, if c == lower { lower } else { lower | 32768 })
     } else {
-        if c == 120 { jr_hex(text, 2) } else {
-            // Do not silently turn a backreference or unsupported class into a literal.
-            if (ascii_is_digit(c) && c != 48) || c == 80 || c == 112 || c == 107 || c == 103 || c == 82 || c == 88 { jr_bad() };
-            if c == 48 { 0 } else { if c == 101 { 27 } else { jr_quoted(c) } }
+        if c == 120 || c == 111 { jr_codepoint(text, if c == 120 { 16 } else { 8 }) } else {
+            if lower == 112 && jr_peek(text) == 123 {
+                j_inc(12242);
+                jr_property(text, false, c == 80)
+            } else {
+                if (ascii_is_digit(c) && c != 48) || c == 107 || c == 103 || c == 82 || c == 88 { jr_bad() };
+                if c == 48 { 0 } else { if c == 101 { 27 } else { jr_quoted(c) } }
+            }
         }
     }
 }
 
 fn jr_class_char(text: u64) -> u64 needs { native } {
     let c = jr_take(text);
-    if c == 92 { jr_escape(text) } else { c }
+    if c == 91 && jr_peek(text) == 58 {
+        j_inc(12242);
+        jr_property(text, true, false)
+    } else {
+        if c == 92 {
+            let escaped = jr_escape(text);
+            // Inside brackets jq excludes Other_Number from its word set.
+            if escaped >= 1114112 && (escaped & 32767) == 119 { wrap_add(escaped, 1) } else { escaped }
+        } else { c }
+    }
 }
 
 // Instructions hold opcode, payload, successor, next alternative, min, max,
 // quantifier mode, class end (or current alternative), capture and options.
-// Groups point to
-// their closing instruction and closing instructions back to their group.
+// Groups and closing instructions point back to one another.
 fn jr_emit(op: u64, value: u64) -> u64 needs { native } {
     let pc = j_alloc(10);
     j_set(pc, op);
@@ -397,23 +486,62 @@ fn jr_char(i: u64) -> u64 needs { native } {
 }
 
 fn jr_lower(c: u64) -> u64 {
-    if (c >= 192 && c <= 222 && c != 215) || (c >= 913 && c <= 939 && c != 930) || (c >= 1040 && c <= 1071) {
-        wrap_add(c, 32)
-    } else {
-        ascii_to_lower(c)
+    if c < 128 { ascii_to_lower(c) } else { utf8_simple_fold(c) }
+}
+
+fn jr_word_kind(c: u64, bracket: bool) -> bool {
+    if c < 128 { ascii_is_alnum(c) || c == 95 } else {
+        let tag = utf8_general_category(c);
+        let major = tag / 256;
+        // Letters, marks, numbers and connector punctuation.
+        major == 76 || major == 77 || (major == 78 && (!bracket || tag != 20079)) || tag == 20579
     }
 }
 
-fn jr_word(c: u64) -> bool {
-    ascii_is_alnum(c) || c == 95 || (c >= 192 && c <= 687 && c != 215 && c != 247) || (c >= 768 && c <= 1327) || (c >= 12353 && c <= 12543) || (c >= 13312 && c <= 40959) || (c >= 44032 && c <= 55203)
+fn jr_posix(c: u64, code: u64) -> bool needs { native } {
+    if code == 97 || code == 110 {
+        utf8_is_alphabetic(c) || (code == 110 && utf8_is_decimal(c))
+    } else {
+        if code == 117 || code == 108 {
+            let upper = code == 117 || jr_flag(2);
+            let lower = code == 108 || jr_flag(2);
+            (upper && utf8_is_uppercase(c)) || (lower && utf8_is_lowercase(c))
+        } else {
+            let tag = utf8_general_category(c);
+            if code == 112 { tag / 256 == 80 || tag / 256 == 83 } else {
+                if code == 98 || code == 99 {
+                    if code == 98 { c == 9 || tag == 23155 } else { tag == 17251 }
+                } else {
+                    let graphic = !utf8_is_whitespace(c) && tag != 17251 && tag != 17262 && tag != 17267;
+                    graphic || (code == 114 && tag == 23155)
+                }
+            }
+        }
+    }
+}
+
+fn jr_class_test(c: u64, code: u64) -> bool needs { native } {
+    if code < 97 || code > 122 { utf8_category_matches(c, code) } else {
+        if code == 100 || code == 119 || code == 120 {
+            if code == 100 { if c < 128 { ascii_is_digit(c) } else { utf8_is_decimal(c) } } else { jr_word_kind(c, code == 120) }
+        } else {
+            if code == 115 || code == 107 {
+                if code == 115 { utf8_is_whitespace(c) } else { utf8_is_greek(c) }
+            } else {
+                if code == 104 || code == 105 {
+                    if code == 104 { ascii_is_hex_digit(c) } else { c < 128 }
+                } else {
+                    jr_posix(c, code)
+                }
+            }
+        }
+    }
 }
 
 fn jr_in(c: u64, lo: u64, hi: u64) -> bool needs { native } {
     if lo >= 1114112 {
         let kind = wrap_sub(lo, 1114112);
-        let code = ascii_to_lower(kind);
-        let yes = if code == 100 { ascii_is_digit(c) } else { if code == 119 { jr_word(c) } else { jb_whitespace(c) } };
-        yes != ascii_is_upper(kind)
+        jr_class_test(c, kind & 32767) != ((kind & 32768) != 0)
     } else {
         (c >= lo && c <= hi) || (jr_flag(2) && jr_lower(c) >= jr_lower(lo) && jr_lower(c) <= jr_lower(hi))
     }
@@ -443,8 +571,8 @@ fn jr_accept(pc: u64, index: u64) -> bool needs { native } {
 
 fn jr_anchor(kind: u64, index: u64) -> bool needs { native } {
     if kind == 98 || kind == 66 {
-        let left = index > 0 && jr_word(jr_char(wrap_sub(index, 1)));
-        (left != jr_word(jr_char(index))) == (kind == 98)
+        let left = index > 0 && jr_word_kind(jr_char(wrap_sub(index, 1)), false);
+        (left != jr_word_kind(jr_char(index), false)) == (kind == 98)
     } else {
         if kind == 65 || kind == 94 {
             index == 0 || (kind == 94 && jr_flag(64) && index < cell(12263) && jr_char(wrap_sub(index, 1)) == 10)

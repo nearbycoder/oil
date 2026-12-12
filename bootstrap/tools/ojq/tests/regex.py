@@ -100,6 +100,26 @@ def cases():
         ("aa", "a++a"), ("aa", "a?+a"), ("aaa", "a{1,2}+a"),
         ("aab", "(a|aa)++a"), ("aab", "(aa|a)++b"), ("aab", "(aa|a)++a|aa"),
     ]
+    basic += [
+        ("أ١٢ हिन्दी ３４", r"\d+"), ("अंग्रेज़ी Русский 日本語", r"\w+"),
+        ("aAßÁK", r"[[:upper:]]+", "i"), ("Aa", r"[[:lower:]]+", "i"),
+        ("AΩ猫.☺12", r"[\p{L}\d]+"), ("abc١２", r"[[:alpha:][:digit:]]+"),
+        ("Kelvin", "kelvin", "i"), ("Σςσ", "σ+", "i"), ("Ångström", "ångström", "i"),
+        ("🪔油A", r"\x{1fa94}"), ("bcA", r"\o{101}"), ("a\x0f", r"\xf"),
+        ("abc", r"\p{NotAProperty}"), ("bad", "[[:bogus:]]"), ("abc", r"\x{110000}"),
+        ("abc", r"\x{d800}"), ("abc", r"\x{140000}"),
+        ("½٢²あß", r"[\w]+"), ("½٢²あß", r"\w+"), ("½٢²あß", r"[\p{Word}]+"),
+        ("abc", r"\p{^L}"), ("abc", r"\P{L}"), ("12Ω.3", r"\p{Greek}"),
+    ]
+    symbols = "Aaά猫.\n \t_!\u00a0ß0²٢５😁₿@<>é♀\u200d"
+    for kind in ("alpha", "alnum", "word", "space", "blank", "digit", "xdigit", "lower",
+                 "upper", "cntrl", "punct", "print", "graph", "ascii", "^ascii"):
+        yield ["scan", symbols, f"[[:{kind}:]]+"]
+        yield ["scan", symbols, f"[^[:{kind}:]]+"]
+    for prop in ("L", "Lu", "Ll", "Letter", "Lowercase_Letter", "M", "Mn", "N", "Nd", "No",
+                 "P", "Pc", "S", "Sc", "Z", "C", "Greek", "ASCII", "Alphabetic", "Word"):
+        yield ["scan", symbols, rf"\p{{{prop}}}+"]
+        yield ["scan", symbols, rf"\P{{{prop}}}+"]
     for name in ("test", "match", "capture"):
         for pattern in (["ab"], ["ab", "ig"], ["ab", None], ["ab", "g", "i"], ["a", False], []):
             yield [name, "abAB", pattern]
@@ -192,7 +212,9 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         driver = Path(directory) / "main.oil"
         driver.write_text(DRIVER)
-        files = [BOOTSTRAP / "lib/ascii.oil", *(HERE / f"{source}.oil" for source in
+        files = [BOOTSTRAP / "lib/ascii.oil",
+                 *(BOOTSTRAP / f"lib/utf8/unicode/{source}.oil" for source in ("category", "classify", "fold_data")),
+                 *(HERE / f"{source}.oil" for source in
                  ("scan", "read", "output", "query", "builtins", "regex")), driver]
         for arch, runner in targets:
             binary = driver.with_name("regex-" + arch)
