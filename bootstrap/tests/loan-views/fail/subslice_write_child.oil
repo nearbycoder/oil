@@ -1,0 +1,7 @@
+// Parent borrowed: writing through a derived subslice is rejected under --strict-borrows.
+fn main() -> unit needs { native } {
+    let buf = packed_slice(0, 4);
+    let head = subslice(buf, 0, 2);
+    borrow view = buf;
+    let w = slice_put(head, 0, 9);
+}

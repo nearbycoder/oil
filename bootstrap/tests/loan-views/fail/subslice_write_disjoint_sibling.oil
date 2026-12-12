@@ -1,0 +1,9 @@
+// Disjoint sibling subslices share the same origin: borrowing head blocks
+// writing tail under --strict-borrows even though byte ranges do not overlap.
+fn main() -> unit needs { native } {
+    let buf = packed_slice(0, 4);
+    let head = subslice(buf, 0, 2);
+    let tail = subslice(buf, 2, 2);
+    borrow view = head;
+    let w = slice_put(tail, 0, 9);
+}

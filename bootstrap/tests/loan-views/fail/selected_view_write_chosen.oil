@@ -1,0 +1,10 @@
+// Alternative view selected inline by a bool: borrowing either possible source
+// blocks writing through the merged view under --strict-borrows.
+fn main() -> unit needs { native } {
+    let left = packed_slice(0, 4);
+    let right = packed_slice(8, 4);
+    let flag = true;
+    let chosen = if flag { left } else { right };
+    borrow view = right;
+    let w = slice_put(chosen, 0, 9);
+}

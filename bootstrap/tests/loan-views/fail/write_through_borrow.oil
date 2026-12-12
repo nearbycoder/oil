@@ -1,0 +1,7 @@
+// Baseline borrow rule: writing directly through a borrowed view fails in both
+// ordinary mode and --strict-borrows mode.
+fn main() -> unit needs { native } {
+    let buf = packed_slice(0, 4);
+    borrow view = buf;
+    let w = slice_put(view, 0, 9);
+}

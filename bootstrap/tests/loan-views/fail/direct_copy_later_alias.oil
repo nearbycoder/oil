@@ -1,0 +1,8 @@
+// Source borrowed: writing through a later direct copy created while the
+// borrow is already live is rejected under --strict-borrows.
+fn main() -> unit needs { native } {
+    let buf = packed_slice(0, 4);
+    borrow view = buf;
+    let later_copy: slice = buf;
+    let w = slice_put(later_copy, 0, 9);
+}

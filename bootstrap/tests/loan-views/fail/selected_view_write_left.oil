@@ -1,0 +1,13 @@
+// Alternative view selected by a bool: borrowing the merged view protects the
+// left branch even when the flag selects the right branch.
+fn choose_view(use_left: bool, left: slice, right: slice) -> slice {
+    if use_left { left } else { right }
+}
+
+fn main() -> unit needs { native } {
+    let left = packed_slice(0, 4);
+    let right = packed_slice(8, 4);
+    let chosen = choose_view(false, left, right);
+    borrow view = chosen;
+    let w = slice_put(left, 0, 9);
+}

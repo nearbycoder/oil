@@ -1,0 +1,11 @@
+// Baseline borrow rule: passing a borrowed view directly to an ordinary slice
+// parameter fails in both ordinary mode and --strict-borrows mode.
+fn peek_plain(data: slice) -> result needs { native } {
+    slice_get(data, 0)
+}
+
+fn main() -> unit needs { native } {
+    let buf = packed_slice(0, 4);
+    borrow view = buf;
+    let r = peek_plain(view);
+}

@@ -1,0 +1,12 @@
+// Passing a protected source to an ordinary slice parameter fails under
+// --strict-borrows even when the helper only reads the slice.
+fn peek_plain(data: slice) -> result needs { native } {
+    slice_get(data, 0)
+}
+
+fn main() -> unit needs { native } {
+    let buf = packed_slice(0, 4);
+    let copy = buf;
+    borrow view = copy;
+    let r = peek_plain(buf);
+}

@@ -1,0 +1,119 @@
+// Valid slice-borrow patterns across direct copies, subslices, returned views,
+// and bool-selected views: reads during loans, writes to distinct buffers, and
+// writes after local or parameter borrow scopes end.
+
+fn fetch_byte(borrow data: slice, index: u64) -> result needs { native } {
+    slice_get(data, index)
+}
+
+fn show(r: result) -> unit needs { stdout } {
+    match r {
+        ok(byte) { print(byte) }
+        err(code) { write("err "); print(code) }
+    }
+}
+
+fn take_head(data: slice) -> slice {
+    subslice(data, 0, 2)
+}
+
+fn second_head(first: slice, second: slice) -> slice {
+    subslice(second, 0, 2)
+}
+
+fn choose_view(use_left: bool, left: slice, right: slice) -> slice {
+    if use_left { left } else { right }
+}
+
+fn main() -> unit needs { native, stdout } {
+    let left = packed_slice(0, 4);
+    let right = packed_slice(8, 4);
+    let scratch = packed_slice(16, 4);
+
+    let init0 = slice_put(left, 0, 11);
+    let init1 = slice_put(left, 2, 12);
+    let init2 = slice_put(right, 0, 21);
+    let init3 = slice_put(right, 2, 22);
+    let init4 = slice_put(scratch, 0, 31);
+
+    // 1. Direct copy: read through borrow and source, write distinct buffer,
+    //    then write through both source and copy after the borrow block ends.
+    let left_copy: slice = left;
+    if slice_valid(left_copy) {
+        borrow view = left_copy;
+        show(fetch_byte(view, 0));
+        show(fetch_byte(left, 0));
+        if slice_len(view) == 4 {
+            borrow nested = subslice(left, 0, 2);
+            show(fetch_byte(nested, 0))
+        };
+        let w_distinct = slice_put(scratch, 0, 32);
+    };
+    let w_left = slice_put(left, 0, 15);
+    let w_copy = slice_put(left_copy, 2, 16);
+    show(fetch_byte(left, 0));
+    show(fetch_byte(left, 2));
+    show(fetch_byte(scratch, 0));
+
+    // 2. Subslices: borrow head, read head and disjoint tail, write distinct
+    //    buffer, then write tail after the borrow block ends.
+    let head = subslice(left, 0, 2);
+    let tail = subslice(left, 2, 2);
+    if slice_valid(head) {
+        borrow head_view = head;
+        show(fetch_byte(head_view, 0));
+        show(fetch_byte(tail, 0));
+        let w_right = slice_put(right, 0, 25);
+    };
+    let w_tail = slice_put(tail, 0, 18);
+    show(fetch_byte(left, 2));
+    show(fetch_byte(right, 0));
+
+    // 3. Returned view: second_head depends only on its second parameter, so
+    //    borrowing its result still permits writing the first argument.
+    let right_head = second_head(left, right);
+    if slice_valid(right_head) {
+        borrow returned_loan = right_head;
+        show(fetch_byte(returned_loan, 0));
+        show(fetch_byte(right, 0));
+        let w_first = slice_put(left, 0, 19);
+    };
+    let w_returned = slice_put(right_head, 0, 29);
+    show(fetch_byte(left, 0));
+    show(fetch_byte(right, 0));
+
+    // 4. Alternative views selected by a bool (helper and inline if): borrowing
+    //    the merged view permits reads and writes to a third distinct buffer,
+    //    and both inputs become writable again after the borrow scope ends.
+    let picked_left = choose_view(true, left, right);
+    let picked_right = if false { left } else { right };
+    if slice_valid(picked_left) {
+        borrow alt_loan = picked_left;
+        show(fetch_byte(alt_loan, 0));
+        show(fetch_byte(picked_right, 0));
+        let w_third = slice_put(scratch, 0, 39);
+    };
+    let w_after_left = slice_put(left, 0, 41);
+    let w_after_right = slice_put(right, 0, 42);
+    show(fetch_byte(picked_left, 0));
+    show(fetch_byte(picked_right, 0));
+    show(fetch_byte(scratch, 0));
+
+    // 5. Parameter loan ends when the call returns, so the caller can write
+    //    immediately afterward and inspect through a freshly returned view.
+    show(fetch_byte(left, 0));
+    let w_after_call = slice_put(left, 0, 50);
+    show(fetch_byte(take_head(left), 0));
+
+    // 6. Local loan starts after its initializer, so a write inside the
+    //    initializer itself is valid before the borrow takes effect.
+    if slice_valid(left) {
+        borrow after_init = if true {
+            let w_init = slice_put(left, 0, 51);
+            left
+        } else {
+            right
+        };
+        show(fetch_byte(after_init, 0))
+    }
+}

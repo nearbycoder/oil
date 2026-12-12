@@ -1,0 +1,9 @@
+// Direct copy borrowed: writing the original source is rejected under --strict-borrows.
+fn main() -> unit needs { native } {
+    let buf = packed_slice(0, 4);
+    let copy: slice = buf;
+    borrow view = copy;
+    let before = slice_get(view, 0);
+    let w = slice_put(buf, 0, 9);
+    let after = slice_get(view, 0);
+}

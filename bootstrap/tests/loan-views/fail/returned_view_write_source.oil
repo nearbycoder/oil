@@ -1,0 +1,12 @@
+// Returned view borrowed: writing the underlying source is rejected under --strict-borrows.
+fn second_head(first: slice, second: slice) -> slice {
+    subslice(second, 0, 2)
+}
+
+fn main() -> unit needs { native } {
+    let other = packed_slice(0, 4);
+    let buf = packed_slice(8, 4);
+    let returned = second_head(other, buf);
+    borrow view = returned;
+    let w = slice_put(buf, 0, 9);
+}

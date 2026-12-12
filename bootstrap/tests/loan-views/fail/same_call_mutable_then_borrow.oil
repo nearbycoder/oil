@@ -1,0 +1,12 @@
+// Parameter loan conflict in reverse order (mutable parameter before borrow
+// parameter) fails in the same call under --strict-borrows.
+fn write_then_inspect(writer: slice, borrow reader: slice) -> result needs { native } {
+    let ignored = slice_get(reader, 0);
+    slice_put(writer, 0, 9)
+}
+
+fn main() -> unit needs { native } {
+    let buf = packed_slice(0, 4);
+    let head = subslice(buf, 0, 2);
+    let r = write_then_inspect(head, buf);
+}

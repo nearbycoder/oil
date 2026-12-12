@@ -1,0 +1,17 @@
+// Parameter loan lasts for the call: passing a slice to a borrow parameter
+// together with a bool-selected view that may alias it fails in the same call.
+fn choose_view(use_left: bool, left: slice, right: slice) -> slice {
+    if use_left { left } else { right }
+}
+
+fn inspect_and_write(borrow reader: slice, writer: slice) -> result needs { native } {
+    let ignored = slice_get(reader, 0);
+    slice_put(writer, 0, 9)
+}
+
+fn main() -> unit needs { native } {
+    let left = packed_slice(0, 4);
+    let right = packed_slice(8, 4);
+    let chosen = choose_view(false, left, right);
+    let r = inspect_and_write(left, chosen);
+}
