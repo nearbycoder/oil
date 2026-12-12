@@ -1,0 +1,166 @@
+// The discovery records go into the unused model driver area. After
+// discovery the image is dead, so use its first 4 MiB to assemble Oil.
+const OutPos: u64 = 4130300;
+const OutLimit: u64 = 4130301;
+const CopiedTo: u64 = 4130302;
+const Output: u64 = 16000000;
+const Templates: u64 = 4210000;
+
+fn reserve(n: u64) -> u64 needs { native, args, stdout } {
+    let p = cell(OutPos);
+    require(n <= sub(cell(OutLimit), p), "oarray output exceeds 4 MiB", sub(cell(3), 1));
+    set(OutPos, add(p, n));
+    p
+}
+
+fn text(s: bytes) -> unit needs { native, args, stdout } {
+    let dest = reserve(len(s));
+    for i in range(len(s)) {
+        let wrote = packed_set(add(dest, i), byte_or(s, i, 0));
+    }
+}
+
+fn digit(n: u64) -> unit needs { native, args, stdout } {
+    let wrote = packed_set(reserve(1), add(48, n));
+}
+
+fn scalar(shape: u64) -> unit needs { native, args, stdout } {
+    text(if element(shape) == 1 { "u64" } else { "bool" })
+}
+
+fn suffix(shape: u64) -> unit needs { native, args, stdout } {
+    text(if element(shape) == 1 { "U" } else { "B" });
+    digit(width(shape))
+}
+
+fn nominal(shape: u64) -> unit needs { native, args, stdout } {
+    text("Oarray");
+    suffix(shape)
+}
+
+fn field_name(i: u64) -> unit needs { native, args, stdout } {
+    text("OarrayItem");
+    digit(i)
+}
+
+fn records(all: bool) -> unit needs { native, args, stdout } {
+    for shape in range(ShapeCount) {
+        if all || cell(used_slot(TypeName, shape)) != 0 {
+            text("record ");
+            nominal(shape);
+            text("(");
+            for i in range(width(shape)) {
+                if i != 0 { text(", ") };
+                field_name(i);
+                text(": ");
+                scalar(shape)
+            };
+            text(");\n")
+        }
+    }
+}
+
+fn helper_name(op: u64, shape: u64) -> unit needs { native, args, stdout } {
+    text(if op == GetElement { "OarrayGet" } else {
+        if op == SetElement { "OarraySet" } else { "OarrayWith" }
+    });
+    suffix(shape);
+    if op >= WithElement { text("_"); digit(sub(op, WithElement)) }
+}
+
+fn update(shape: u64, index: u64) -> unit needs { native, args, stdout } {
+    nominal(shape);
+    text("(");
+    field_name(index);
+    text(": OarrayValue, ..OarrayBase)")
+}
+
+fn indent(n: u64) -> unit needs { native, args, stdout } {
+    for i in range(n) { text("    ") }
+}
+
+fn helper(op: u64, shape: u64) -> unit needs { native, args, stdout } {
+    text("\nfn ");
+    helper_name(op, shape);
+    text("(OarrayBase: ");
+    nominal(shape);
+    if op < WithElement { text(", OarrayIndex: u64") };
+    if op != GetElement { text(", OarrayValue: "); scalar(shape) };
+    text(") -> ");
+    if op >= WithElement {
+        nominal(shape);
+        text(" {\n    ");
+        update(shape, sub(op, WithElement))
+    } else {
+        text("result<");
+        if op == GetElement { scalar(shape) } else { nominal(shape) };
+        text(", u64> {\n");
+        for i in range(width(shape)) {
+            indent(add(i, 1));
+            text("if OarrayIndex == ");
+            digit(i);
+            text(" { ok(");
+            if op == GetElement {
+                text("OarrayBase.");
+                field_name(i)
+            } else { update(shape, i) };
+            text(") } else {\n")
+        };
+        indent(add(width(shape), 1));
+        text("err(OarrayIndex)");
+        for i in range(width(shape)) {
+            text("\n");
+            indent(sub(width(shape), i));
+            text("}")
+        }
+    };
+    text("\n}\n")
+}
+
+fn copy_to(p: u64) -> unit needs { native, args, stdout } {
+    let start = cell(CopiedTo);
+    let n = sub(p, start);
+    let moved = packed_copy(reserve(n), start, n);
+    set(CopiedTo, p)
+}
+
+fn replacement(start: u64, end: u64, op: u64, shape: u64) -> unit needs { native, args, stdout } {
+    // Avoid joining identifiers when a bracket touches a keyword, e.g.
+    // match[1] or ]needs. Keep other trivia as written.
+    let before = packed_get(sub(start, 1));
+    let after = packed_get(end);
+    copy_to(if op == RemoveIndex && before == 32 && after == 32 { sub(start, 1) } else { start });
+    if op == TypeName || op == OpenLiteral {
+        if word_byte(before) { text(" ") };
+        nominal(shape);
+        if op == OpenLiteral { text("(") }
+    };
+    if op == CloseLiteral { text(")") };
+    if op == ReadIndex { text("."); field_name(shape) };
+    if op >= GetElement && op < RemoveIndex { helper_name(op, shape) };
+    if (op == TypeName || op == ReadIndex) && word_byte(after) { text(" ") };
+    set(CopiedTo, end)
+}
+
+fn render(first: u64) -> u64 needs { native, args, stdout } {
+    set(OutPos, Output);
+    set(OutLimit, add(Output, 4194304));
+    records(false);
+    set(CopiedTo, 10000);
+    for i in range(sub(cell(4), first)) {
+        let t = add(first, i);
+        let row = cell(edit_slot(t));
+        if row != 0 {
+            let last = sub(row / 256, 1);
+            replacement(pos(t), add(pos(last), size(last)), (row / 16) & 15, row & 15)
+        }
+    };
+    copy_to(add(9999, cell(3)));
+    for shape in range(ShapeCount) {
+        for i in range(sub(RemoveIndex, GetElement)) {
+            let op = add(GetElement, i);
+            if cell(used_slot(op, shape)) != 0 { helper(op, shape) }
+        }
+    };
+    sub(cell(OutPos), Output)
+}

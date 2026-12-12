@@ -1,0 +1,103 @@
+const Rechecking: u64 = 4130303;
+
+// The checker is linked as a library. It never reads imports, runs the
+// submitted source, or opens an output file. Use ordinary stderr diagnostics.
+fn diagnostic_end() -> unit needs { native, stdout } { process_exit(2) }
+
+// A generated helper can push a previously valid program past a compiler
+// limit. Distinguish its lowered byte offset from an input diagnostic.
+fn stop(message: bytes, off: u64) -> unit needs { native, args, stdout } {
+    if cell(Rechecking) != 0 && len(message) < 1024 {
+        let label = "lowered Oil: ";
+        for i in range(len(label)) { put(4155000, i, byte_or(label, i, 0)) };
+        for i in range(len(message)) { put(4155000, add(len(label), i), byte_or(message, i, 0)) };
+        oil_stop(bytes_from_cells(4155000, add(len(label), len(message))), off)
+    } else { oil_stop(message, off) }
+}
+
+fn init_check() -> unit needs { native, args, stdout } {
+    set(2, is_arm64());
+    set(24, 2);
+    elf();
+    runtime();
+    finish_runtime()
+}
+
+fn reserved(t: u64) -> bool needs { native } {
+    size(t) >= 6 && fold i in range(6) with yes = true {
+        yes && token_byte(t, i) == byte_or("Oarray", i, 0)
+    }
+}
+
+fn discover() -> u64 needs { native, args, stdout } {
+    init_check();
+    // Register the 16 shapes in a fixed order before the user's tokens.
+    set(OutPos, Templates);
+    set(OutLimit, 4239998);
+    records(true);
+    set(5, add(cell(4), 1));
+    lex_span(Templates, cell(OutPos));
+    tok(cell(OutPos), 0, 0);
+    group_prefixes(cursor());
+    must(cell(97) == ShapeCount && cursor() == cell(4), "invalid array templates");
+    dec(4);
+    lex();
+    let first = cursor();
+    require(sub(cell(4), first) <= 262144, "oarray input exceeds 262144 tokens", 0);
+    set(117, 1);
+    for i in range(sub(cell(4), first)) {
+        let t = add(first, i);
+        if kind(t) == 1 {
+            require(!reserved(t), "Oarray prefix is reserved", sub(pos(t), 10000));
+            if operation(t) != 0 {
+                require(is_at(add(t, 1), "(") && !is_at(sub(t, 1), "fn"),
+                    "reserved array operation", sub(pos(t), 10000))
+            }
+        }
+    };
+    must(!at_word("use"), "oarray requires a single program without imports");
+    group_prefixes(first);
+    declarations(true);
+    must(!at_word("model"), "oarray does not support models");
+    must(cell(11) != 0, "missing main");
+    render(first)
+}
+
+// Reset the checker completely, retaining only the exact source we will
+// publish. The import loader is absent, so cells 4131000..4150999 remain
+// zero. Copy in chunks rather than clearing millions of individual cells.
+fn clear(start: u64, end: u64) -> unit needs { native } {
+    for i in range(add(sub(end, start), 19999) / 20000) {
+        let pos = add(start, mul(i, 20000));
+        let left = sub(end, pos);
+        let n = if left < 20000 { left } else { 20000 };
+        let zeroed = packed_copy(mul(pos, 8), mul(4131000, 8), mul(n, 8));
+    }
+}
+
+fn recheck(n: u64) -> unit needs { native, args, stdout } {
+    let copied = packed_copy(10000, Output, n);
+    let sentinel = packed_set(add(10000, n), 0);
+    clear(0, 1250);
+    clear(530000, 4131000);
+    clear(4151000, 4194304);
+    set(Rechecking, 1);
+    set(3, add(n, 1));
+    init_check();
+    single_source()
+}
+
+fn main() -> unit needs { native, args, stdin, stdout } {
+    if argc() == 1 && equal(arg(0), "--help") {
+        print("Usage: oarray < program.oil > lowered.oil");
+        process_exit(0)
+    };
+    require(argc() == 0, "usage: oarray < program.oil > lowered.oil", 0);
+    read_input();
+    let n = discover();
+    recheck(n);
+    match packed_write(10000, n) {
+        ok(written) { if written != n { process_exit(2) } }
+        err(code) { let ignored = fault("oarray write error", code); }
+    }
+}

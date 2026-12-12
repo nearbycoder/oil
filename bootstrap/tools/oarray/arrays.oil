@@ -1,0 +1,203 @@
+// Shape 0..7 is [u64; 1..8], 8..15 is [bool; 1..8]. During discovery
+// the first 16 nominal slots have exactly this layout. The ordinary Oil
+// check of the rendered program uses only the shapes actually referenced.
+const ShapeCount: u64 = 16;
+const TypeName: u64 = 1;
+const OpenLiteral: u64 = 2;
+const CloseLiteral: u64 = 3;
+const ReadIndex: u64 = 4;
+const GetElement: u64 = 5;
+const SetElement: u64 = 6;
+const WithElement: u64 = 7; // plus the constant index
+const RemoveIndex: u64 = 15;
+
+fn width(shape: u64) -> u64 { 1 + shape % 8 }
+fn element(shape: u64) -> u64 { if shape < 8 { 1 } else { 2 } }
+fn shape_id(ty: u64, count: u64) -> u64 {
+    add(if ty == 1 { 0 } else { 8 }, sub(count, 1))
+}
+fn array_shape(ty: u64, at: u64) -> u64 needs { native, args, stdout } {
+    let shape = sub(ty, record_slot(0)) / 34;
+    require(shape < ShapeCount && record_slot(shape) == ty, "expected an array", at);
+    shape
+}
+
+// One edit per first token, with an exclusive token end. A forward call
+// may restart a body. Repeating the same edits and used bits is harmless.
+// The upper token table is free under the discovery token limit. Used
+// bits live in the absent import loader's workspace.
+fn edit_slot(t: u64) -> u64 { add(1100000, t) }
+fn used_slot(op: u64, shape: u64) -> u64 { add(4130000, add(mul(16, op), shape)) }
+fn edit(t: u64, end: u64, op: u64, shape: u64) -> unit needs { native } {
+    set(edit_slot(t), mul(end, 256) | mul(op, 16) | shape);
+    if op != RemoveIndex && op != ReadIndex && op != CloseLiteral {
+        set(used_slot(TypeName, shape), 1);
+        set(used_slot(op, shape), 1)
+    }
+}
+
+fn typename() -> u64 needs { native, args, stdout } {
+    if cell(117) == 0 || !at_word("[") { oil_typename() } else {
+        let start = cursor();
+        inc(5);
+        let ty = if eat("u64") { 1 } else {
+            must(eat("bool"), "array element type must be u64 or bool");
+            2
+        };
+        must(eat(";"), "expected ; before array length");
+        let at = offset();
+        let n = constant_expression(false);
+        require(n >= 1 && n <= 8, "array length must be 1..8", at);
+        must(eat("]"), "expected ] after array length");
+        let shape = shape_id(ty, n);
+        edit(start, cursor(), TypeName, shape);
+        set(70, 0);
+        set(71, 18446744073709551615);
+        record_slot(shape)
+    }
+}
+
+// An array is a single nominal payload despite its multi-token spelling.
+// Keep the compiler's independent payload width and type checks.
+fn plain_payload(start: u64) -> bool needs { native } {
+    (cell(117) != 0 && is_at(start, "[")) || oil_plain_payload(start)
+}
+
+fn operation(t: u64) -> u64 needs { native } {
+    if is_at(t, "[") { OpenLiteral } else {
+        if is_at(t, "array_get") { GetElement } else {
+            if is_at(t, "array_set") { SetElement } else {
+                if is_at(t, "array_with") { WithElement } else { 0 }
+            }
+        }
+    }
+}
+
+// Use the compiler's normal expression continuations. State 6 evaluates
+// arguments in order and exposes pending operands to loop control checks.
+// No expression is run here. Only the second check emits real helper calls.
+fn array_operand() -> unit needs { native, args, stdout } {
+    save(6, cursor());
+    expr(1, 0)
+}
+
+fn prefix() -> unit needs { native, args, stdout } {
+    let t = cursor();
+    let op = if cell(117) == 0 { 0 } else { operation(t) };
+    if op == 0 { oil_prefix() } else {
+        inc(5);
+        if op == OpenLiteral {
+            must(!at_word("]"), "empty array literal")
+        } else {
+            must(eat("("), "expected ( after array operation");
+            must(!at_word(")"), "expected an array argument")
+        };
+        state(6);
+        save(2, t);
+        save(4, 0);
+        save(13, 0);
+        array_operand()
+    }
+}
+
+fn constant_index(shape: u64) -> u64 needs { native, args, stdout } {
+    let at = offset();
+    if kind(cursor()) == 1 && integer_source(cursor()) == 0 {
+        stop("expected constant array index (use array_get or array_set for dynamic access)", at)
+    };
+    let index = constant_expression(false);
+    require(index < width(shape), "array index out of bounds", at);
+    index
+}
+
+fn infix() -> unit needs { native, args, stdout } {
+    if cell(117) != 0 && at_word("[") {
+        let start = cursor();
+        let shape = array_shape(cell(9), offset());
+        inc(5);
+        let index = constant_index(shape);
+        must(eat("]"), "expected ] after array index");
+        must(!at_word("="), "arrays are immutable (use array_with or array_set)");
+        must(!at_word("["), "expected an array");
+        edit(start, cursor(), ReadIndex, index);
+        result_type(element(shape))
+    };
+    oil_infix()
+}
+
+fn finish_array(ty: u64) -> unit needs { native } {
+    result_type(ty);
+    state(2)
+}
+
+fn literal_item() -> unit needs { native, args, stdout } {
+    let at = sub(pos(f(6)), 10000);
+    let ty = cell(9);
+    require(ty == 1 || ty == 2, "array elements must be u64 or bool", at);
+    if f(4) == 0 { save(3, ty) };
+    require(ty == f(3), "mixed array element types", at);
+    let n = add(f(4), 1);
+    let comma = eat(",");
+    if at_word("]") {
+        let shape = shape_id(ty, n);
+        edit(f(2), add(f(2), 1), OpenLiteral, shape);
+        edit(cursor(), add(cursor(), 1), CloseLiteral, 0);
+        inc(5);
+        finish_array(record_slot(shape))
+    } else {
+        must(comma, "expected , or ] in array literal");
+        must(n < 8, "array literal exceeds 8 elements");
+        save(4, n);
+        array_operand()
+    }
+}
+
+// The first argument may be any array expression. Select the helper by
+// its checked type, including aliases, branch joins and fold accumulators.
+// A constant update drops only the pure index and its following comma.
+fn array_argument(op: u64) -> unit needs { native, args, stdout } {
+    let at = sub(pos(f(6)), 10000);
+    if f(4) == 0 {
+        let shape = array_shape(cell(9), at);
+        require(op != SetElement || width(shape) <= 7, "array_set result supports at most 7 elements", at);
+        save(3, shape);
+        must(eat(","), "expected array index argument");
+        let helper = if op == WithElement {
+            let start = cursor();
+            let i = constant_index(shape);
+            must(eat(","), "expected replacement element");
+            edit(start, cursor(), RemoveIndex, 0);
+            add(op, i)
+        } else { op };
+        edit(f(2), add(f(2), 1), helper, shape);
+        save(4, 1);
+        array_operand()
+    } else {
+        let shape = f(3);
+        let index = op != WithElement && f(4) == 1;
+        if index {
+            require(cell(9) == 1, "array index must be u64", at)
+        } else {
+            require(cell(9) == element(shape), "array replacement type mismatch", at)
+        };
+        if op == SetElement && index {
+            must(eat(","), "expected replacement element");
+            save(4, 2);
+            array_operand()
+        } else {
+            let comma = eat(",");
+            must(eat(")"), "expected ) after array operation");
+            let array = record_slot(shape);
+            finish_array(if op == WithElement { array } else {
+                result_pair(if op == GetElement { element(shape) } else { array }, 1)
+            })
+        }
+    }
+}
+
+fn argument() -> unit needs { native, args, stdout } {
+    let op = if cell(117) == 0 { 0 } else { operation(f(2)) };
+    if op == 0 { oil_argument() } else {
+        if op == OpenLiteral { literal_item() } else { array_argument(op) }
+    }
+}
