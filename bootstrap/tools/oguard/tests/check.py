@@ -433,11 +433,105 @@ fn abort()->bool needs{native}{let x=fault("bad",0);true}
     print("Argument order, nested calls, reachable bindings and contextual names matched --must-use")
 
 
-def compare_location(compiler, paths, row):
-    out = run([*compiler, "check", "--json", "--all", "--must-use", *paths], status=2)
-    issue, = json.loads(out)["diagnostics"]
-    assert issue["file"] == str(paths[row["file"]]) and issue["code"] == "discarded-result"
-    assert all(issue[k] == row[k] for k in ("byte", "combinedByte", "line", "column"))
+def compare_locations(compiler, paths, rows):
+    out = run([*compiler, "check", "--json", "--all", "--must-use", *paths], status=2 if rows else 0)
+    for issue, row in zip(json.loads(out)["diagnostics"], rows, strict=True):
+        assert issue["file"] == str(paths[row["file"]]) and issue["code"] == "discarded-result"
+        assert all(issue[k] == row[k] for k in ("byte", "combinedByte", "line", "column")), (issue, row)
+
+
+def native_arrays():
+    # Check the public driver and compare locations with the very same
+    # seed used to check the input, in addition to the rebuilt compiler.
+    def compare_seed(path, report):
+        rows = report["diagnostics"]
+        assert json.loads(run([driver, path], status=int(bool(rows)))) == report
+        for _, _, compiler in machines:
+            compare_locations(compiler, [path], rows)
+
+    for path in (Path("tests/native-arrays/window.oil"), Path("tests/array-with/copy.oil")):
+        report = checked([path], 0)
+        assert report["tracked"] == report["discards"] == 0
+        compare_seed(path, report)
+
+    header = """const N:u64=2;
+fn read(r:result)->u64{match r{ok(v){v}err(e){e}}}
+fn pick(a:[u64;N],b:[u64;N])->u64{a[0]}
+fn gate(stop:bool)->u64 needs{native}{if stop{process_exit(23)};7}
+"""
+    # Neither the projected slot nor the overwritten slot determines
+    # which operands execute. A possible exit still permits a later read.
+    forms = [
+        "[%s,%s,][0]",
+        "pick([0,%s],[%s,0])",
+        "array_with([%s,0],(N-2),%s,)[1]",
+        "array_with([0,1],0,[%s,%s][0])[1]",
+    ]
+    steps = [
+        ("read(ticket)", "gate(true)", None),
+        ("gate(false)", "read(ticket)", None),
+        ("gate(true)", "read(ticket)", ("gate", False)),
+        ("gate(b)", "read(ticket)", ("gate", True)),
+        ("0", "gate(true)", ("gate", False)),
+        ("0", "1", ("scope-end", False)),
+    ]
+    cases, expected = [], []
+    for form, (first, second, drop) in product(forms, steps):
+        if drop:
+            expected.append(drop)
+        cases.append(f"fn order{len(cases)}({'@' if drop else ''}ticket:result,b:bool)->u64 needs{{native}}"
+                     "{" + form % (first, second) + "}")
+    report = marked_cases("array-order", header, cases)
+    assert report["tracked"] == len(cases) + 1  # read's parameter
+    assert [(r["exit"].get("callee", r["exit"]["kind"]), bool(r["firstUse"]))
+            for r in report["diagnostics"]] == expected
+    compare_seed(scratch / "array-order.oil", report)
+
+    branches = [
+        "fn choose(b:bool,@ticket:result)->u64{(if b{[0,read(ticket)]}else{[0,0]})[0]}",
+        "fn used(ticket:result)->u64{[0,match ticket{ok(v){v}err(e){e}},][0]}",
+        "fn local(b:bool)->u64{[if b{let @ticket=ok(0);1}else{0},0][1]}",
+        "fn update(b:bool)->u64{array_with([0,0],0,match some(b){some(x){let @ticket=ok(2);1}none{0}})[1]}",
+        "fn dead()->u64 needs{native}{[gate(true),if true{let ticket=ok(1);2}else{3}][0]}",
+        "fn consumed(b:bool)->u64{array_with([1],0,if b{let ticket=ok(2);read(ticket)}else{0})[0]}",
+        "fn discard()->u64{[if true{let _discard_ticket=ok(1);2}else{3}][0]}",
+        "fn forward(@ticket:result)->u64 needs{native}{[row()[0],read(ticket)][0]}",
+        "fn row()->[u64;N] needs{native}{[1,gate(true)]}",
+        "fn skip(ticket:result)->u64 needs{native}{array_with(if false{row()}else{[1,0]},0,read(ticket))[1]}",
+        "fn split(b:bool,@ticket:result)->u64 needs{native}{"
+        "array_with(if b{row()}else{[1,0]},0,read(ticket))[1]}",
+        "fn bind()->unit{let @ticket=issue([0,1]);}",
+        "fn issue(row:[u64;N])->result{ok(row[0])}",
+        "fn callback(array_with:fn(u64)->u64,ticket:result)->u64{[array_with(read(ticket))][0]}",
+        "fn alias(@array_with:result)->u64{array_with([1],0,0)[0]}",
+        "fn folded(ticket:result)->u64{let x=fold i in range(2) with a=[0]{array_with(a,0,read(ticket))};x[0]}",
+        "fn empty(@ticket:result)->u64{let x=fold i in range(0) with a=[0]{array_with(a,0,read(ticket))};x[0]}",
+    ]
+    report = marked_cases("array-flow", header, branches)
+    assert (report["tracked"], report["discards"]) == (14, 1)
+    assert [(r["exit"].get("callee"), bool(r["firstUse"])) for r in report["diagnostics"]] == [
+        (None, True), (None, False), (None, False), ("row", False),
+        ("row", True), (None, False), (None, False), (None, False)]
+    compare_seed(scratch / "array-flow.oil", report)
+
+    # A forward declaration wins over the operation. Evaluate the second
+    # argument as an ordinary expression and track the returned result.
+    report = marked_cases("array-name", header, [
+        "fn f(ticket:result)->unit{let @lost=array_with([0],read(ticket),1);}",
+        "fn array_with(a:[u64;1],i:u64,v:u64)->result{ok(i)}",
+    ])
+    compare_seed(scratch / "array-name.oil", report)
+
+    # Both analyses leave projected u64 bounds unknown. Some of these
+    # loops always execute, others are empty despite a final operand of 1.
+    limits = ["[1][0]", "[0,1][0]", "array_with([0],0,1)[0]", "array_with([0,0],1,1)[0]"]
+    report = marked_cases("array-bounds", header, [
+        f"fn bound{i}(@ticket:result)->unit{{for j in range({limit}){{let n=read(ticket);}}}}"
+        for i, limit in enumerate(limits)
+    ])
+    assert all(r["firstUse"] for r in report["diagnostics"])
+    compare_seed(scratch / "array-bounds.oil", report)
+    print(f"Native array examples, {len(cases)} evaluation orders, branches, names and conservative bounds passed")
 
 
 def deferred_handlers():
@@ -513,7 +607,7 @@ fn main()->unit{}
         assert row["exit"]["callee"] == "run" and row["exit"]["byte"] == left.read_bytes().rindex(b"run(")
         assert report["discards"] == 2
         for cpu, prefix, _ in machines:
-            compare_location([*prefix, scratch / f"current-{cpu}"], paths, row)
+            compare_locations([*prefix, scratch / f"current-{cpu}"], paths, [row])
     print("Same-named private handlers and local binding matched in both file orders")
 
 
@@ -552,7 +646,7 @@ private fn gate(cancel:bool)->unit{}
         assert row["firstUse"]["byte"] == src.rindex(b"ticket")
         for cpu, prefix, _ in machines:
             compiler = [*prefix, scratch / f"current-{cpu}"]
-            compare_location(compiler, paths, row)
+            compare_locations(compiler, paths, [row])
             image = scratch / f"private-{cpu}-{cancel}"
             run([*compiler, "build", *paths, "-o", image, "--target", f"linux-{cpu}"])
             assert run([*prefix, image], status=status) == trace
@@ -776,6 +870,8 @@ fn main()->unit{
         assert not error["ok"] and error["error"]["code"] == code
     for data in (b"fn main()->unit{let x:result=1;}", b"fn main()->unit{",
                  b"use producer;fn main()->unit{}", b"fn main()->unit{}\x00",
+                 b"fn main()->unit{let x=[1][1];}",
+                 b"fn main()->unit{let i=0;let x=array_with([1],i,2);}",
                  b"enum E{A(u64)}fn main()->unit{let _=ok(0);match E.A(1){E.A(_){} }}",
                  *(Path(f"tests/wildcards/fail/{name}.oil").read_bytes()
                    for name in ("scope", "unbound", "misplaced", "payload", "guarded", "option", "result"))):
@@ -823,6 +919,7 @@ def limits():
         (b"fn f()->unit{" + b"let x=ok(1);" * 64 + b"}", "guard_binding_limit"),
         (b"fn f()->unit{(}", "mismatched_delimiter"),
         (b"fn f()->unit{let lost=new_builtin();}", "guard_unknown_call"),
+        (b"fn f()->unit{let x=array_with([1],,2);}", "guard_expected_index"),
         (b"fn f()->unit{let p=defer(new_handler,1);}", "guard_unknown_call"),
         (b"fn f()->unit{let p=defer(len,1);}", "guard_expected_handler"),
         (b"fn f()->unit{let r=run(0,1);}", "guard_expected_plan"),
@@ -870,6 +967,7 @@ if __name__ == "__main__":
     result_paths()
     loop_evidence()
     call_summaries()
+    native_arrays()
     deferred_handlers()
     private_calls()
     wildcards()

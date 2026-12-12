@@ -84,13 +84,18 @@ fn atom(f: u64) -> unit needs { native, args, stdout } {
                 // process_exit. Its signature rules out either behavior.
                 let direct = variant == 0 && callback_parameter(cell(44), key) == 0;
                 let d = if direct { resolve(key) } else { 0 };
-                let function = d != 0 && get(d, 10) == 0;
-                put(f, 4, if direct && (function || d == 0) { key } else { 0 });
-                put(f, 8, if d == 0 { 0 } else { callback_mask(d) });
-                put(f, 9, variant);
-                put(f, 10, if function { d } else { 0 });
-                put(f, 6, 0);
-                argument(f)
+                if direct && d == 0 && is_name(key, "array_with") {
+                    set(f, 6);
+                    push(1)
+                } else {
+                    let function = d != 0 && get(d, 10) == 0;
+                    put(f, 4, if direct && (function || d == 0) { key } else { 0 });
+                    put(f, 8, if d == 0 { 0 } else { callback_mask(d) });
+                    put(f, 9, variant);
+                    put(f, 10, if function { d } else { 0 });
+                    put(f, 6, 0);
+                    argument(f)
+                }
             } else {
                 set(43, if is_name(i, "true") { 4 } else {
                     if is_name(i, "false") { 5 } else { read_name(i) }
@@ -106,8 +111,10 @@ fn operand(f: u64) -> unit needs { native, args, stdout } {
     // Unary minus evaluates its operand even when the value is a call
     // or a match. Its signed result carries no known boolean or tag.
     while take("-") { put(f, 3, 1) };
-    if take("(") {
-        set(f, 3);
+    let c = first(cell(7));
+    if c == 40 || c == 91 {
+        set(f, if c == 91 { 5 } else { 3 });
+        inc(7);
         push(1)
     } else {
         if here("if") || here("while") || here("match") {
@@ -123,6 +130,28 @@ fn operand(f: u64) -> unit needs { native, args, stdout } {
                 expect("(", "guard_expected_range");
                 push(1)
             } else { atom(f) }
+        }
+    }
+}
+
+// A projection or update cannot skip a literal element, even the one
+// being replaced. Only the index is a compile-time expression. Keep the
+// paths left by each operand, but never inherit its bounds or outcome.
+fn array_operand(f: u64, state: u64) -> unit needs { native, args, stdout } {
+    if state == 6 {
+        expect(",", "guard_expected_comma");
+        let end = constant_expression_end(cell(7));
+        if end == 0 { syntax(cell(7), "guard_expected_index") };
+        set(7, end);
+        expect(",", "guard_expected_comma");
+        set(f, 7);
+        push(1)
+    } else {
+        let comma = take(",");
+        if state == 5 && comma && !here("]") { push(1) } else {
+            expect(if state == 5 { "]" } else { ")" }, "guard_expected_close");
+            set(43, 0);
+            set(f, 2)
         }
     }
 }
@@ -174,13 +203,20 @@ fn expression(f: u64, state: u64) -> unit needs { native, args, stdout } {
         if !here(")") { expect(",", "guard_expected_comma") };
         argument(f)
     };
+    if state >= 5 { array_operand(f, state) };
     if state == 2 {
         let c = first(cell(7));
-        if take(".") {
-            let member = ident();
+        if c == 91 || c == 46 {
+            if c == 91 {
+                // The indexer linked '[' to the end of the checked index.
+                set(7, wrap_add(cell(link(cell(7))), 1))
+            } else {
+                inc(7);
+                let member = ident();
+            };
             set(43, 0)
         } else {
-            if c == 41 || c == 44 || c == 59 || c == 123 || c == 125 || here("&&") || here("||") {
+            if c == 41 || c == 44 || c == 59 || c == 93 || c == 123 || c == 125 || here("&&") || here("||") {
                 logical(f, here("&&"), here("||"))
             } else {
                 if cell(7) >= cell(1) || alpha(c) { syntax(cell(7), "guard_expected_operator") };

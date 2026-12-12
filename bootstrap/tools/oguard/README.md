@@ -128,6 +128,25 @@ fold preserves the initializer's outcomes. Parameters, values extracted
 from results and changing fold states start with unknown enum tags.
 Options introduce no result obligation.
 
+### Native arrays
+
+The worker visits [array literal](../../tests/native-arrays/) elements
+from left to right, even when the program uses only one slot.
+[`array_with`](../../tests/array-with/) evaluates the whole receiver,
+including the slot being replaced, before evaluating the replacement.
+The index in `a[K]` or `array_with(a, K, value)` is a compile-time
+constant. A visible function or callback named `array_with` keeps its
+ordinary call semantics.
+
+For example, `array_with([read(ticket), 0], 0, stop())[1]` reads
+`ticket` before calling `stop`. In `array_with([stop(), 0], 0, read(ticket))[1]`,
+an exit through `stop` skips the read. If `stop` never returns, the
+diagnostic has a null `firstUse`.
+
+Like the Linux seed, the worker gives an indexed read the full `u64`
+range. A loop over `range([1][0])` can therefore trigger a conservative
+finding if the loop body contains the only read of a result.
+
 ### Calls that can exit
 
 The worker checks every function, including unused private helpers.
@@ -285,7 +304,12 @@ shadowed names. A limit test binds a known boolean payload in the last
 of 64 live slots while matching the eighth variant.
 It checks deferred inputs, service evaluation, typed recovery, private
 handlers in both file orders and both paths of a multi-file program with
-a forwarded callback. Hidden calls and callback references must fail at
+a forwarded callback. It runs the driver on [window.oil](../../tests/native-arrays/window.oil)
+and [copy.oil](../../tests/array-with/copy.oil) and compares array findings
+with the same seed's `--must-use` locations. The suite checks evaluation
+order in 24 cases and covers branches, fold states, shadowed names and
+conservative loop bounds.
+Hidden calls and callback references must fail at
 the compiler check. Set `QEMU_AARCH64` on
 x64 or `QEMU_X86_64` on ARM64 to also check programs with the other seed,
 compare both target images byte for byte and require identical reports

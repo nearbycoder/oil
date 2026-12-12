@@ -5,6 +5,7 @@
 // declaration and the two outcomes of the selected argument).
 // Cell 43 returns the kind.
 // 1..4 operand, operator, grouped value, call argument
+// 5..7 array element, array_with receiver, replacement
 // 10..12 next statement, binding initializer, statement value
 // 20..22 condition, then arm, else arm
 // 23..26 range limit, loop body, while condition, fold initializer
