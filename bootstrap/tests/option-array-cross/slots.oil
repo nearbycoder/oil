@@ -1,0 +1,46 @@
+const MAX: u64 = 18446744073709551615;
+
+fn show(x: option<u64>) -> unit needs { stdout } {
+    match x { some(n) { write("<"); write(n); write(">") } none { write("-") } }
+}
+
+fn dump(a: [option<u64>; 4]) -> unit needs { stdout } {
+    show(a[0]); show(a[1]); show(a[2]); show(a[3]); print("")
+}
+
+// 16 parameter words plus six eight-word copies fill 64 slots.
+fn full(a: [option<u64>; 4], b: [option<u64>; 4]) -> unit needs { stdout } {
+    let c = a; let d = b; let e = c; let f = d; let g = e; let h = f;
+    dump(array_with(g, 3, h[0])); dump(g); dump(h)
+}
+
+fn report(r: result<[option<u64>; 3], u64>) -> unit needs { stdout } {
+    match r {
+        err(i) { write("!"); print(i) }
+        ok(row) { show(row[0]); show(row[1]); show(row[2]); print("") }
+    }
+}
+
+// Outer tags are free in the argument budget but use live slots.
+// 16 + 2 tags + 6 * 7 + 4 = 64 at the calls.
+fn pair(a: result<[option<u64>; 3], u64>, b: result<[option<u64>; 3], u64>,
+        tail: [u64; 4]) -> unit needs { stdout } {
+    let c = a; let d = b; let e = c; let f = d; let g = e; let h = f;
+    let copy = tail;
+    report(g); report(h); print(copy[0]); print(copy[3])
+}
+
+fn main() -> unit needs { stdout } {
+    let x = [some(0), none, some(2), some(MAX)];
+    full(x, [none, some(11), none, some(13)]);
+    let a = [some(MAX), none, some(0)];
+    pair(array_set(a, 1, some(42)), array_set(a, MAX, none), [7, 8, 9, MAX]);
+    pair(array_set(a, 3, some(0)), array_set(a, 2, none), [MAX, 2, 3, 4]);
+    let words = try_words([1, 2, 3, 4, 5, 6, MAX], 6);
+    match words { ok(v) { print(v) } err(i) { print(i) } }
+}
+
+fn try_words(a: [u64; 7], i: u64) -> result {
+    let b = try array_set(a, i, 123);
+    array_get([a[6], 1, 2, 3, 4, 5, b[6], 7], i)
+}

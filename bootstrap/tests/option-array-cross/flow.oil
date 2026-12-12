@@ -1,0 +1,77 @@
+const MAX: u64 = 18446744073709551615;
+
+fn mark(label: bytes, value: option<bytes>) -> option<bytes> needs { stdout } {
+    write(label);
+    value
+}
+
+fn index(i: u64) -> u64 needs { stdout } {
+    write("I");
+    i
+}
+
+fn row() -> [option<bytes>; 3] needs { stdout } {
+    write("R");
+    [mark("A", none), mark("B", some("")), mark("C", some("old"))]
+}
+
+fn revise(i: u64, j: u64) -> result<option<bytes>, u64> needs { stdout } {
+    // The receiver stays live through both inner operations.
+    let b = try array_set(
+        row(),
+        match array_get([0, 1, 2, 3, 4, 5, 6, index(i)], index(7)) {
+            ok(n) { write("N"); n }
+            err(e) { e }
+        },
+        array_with(row(), 2, mark("W", some("new")))[2],
+    );
+    write("S");
+    let x = try array_get(array_with(b, 0, mark("Z", none)), index(j));
+    write("G");
+    ok(x)
+}
+
+fn fill(n: u64[0..=5]) -> result<[option<bytes>; 3], u64> needs { stdout } {
+    fold i in range(n) with state = ok([none, none, none]) {
+        write(".");
+        let a = try state;
+        array_set(a, index(i), mark("V", if i == 0 { none } else { some("set") }))
+    }
+}
+
+fn last(r: result<[option<bytes>; 3], u64>) -> result<option<bytes>, u64> {
+    let a = try r;
+    array_get(a, 2)
+}
+
+fn show(r: result<option<bytes>, u64>) -> unit needs { stdout } {
+    match r {
+        ok(x) {
+            match x {
+                some(s) { write("<"); write(s); print(">") }
+                none { print("-") }
+            }
+        }
+        err(k) { write("!"); print(k) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    show(revise(2, 0)); show(revise(2, 1)); show(revise(2, 2));
+    show(revise(2, MAX)); show(revise(3, 2)); show(revise(MAX, 1));
+    let _discard_trace = array_set(row(), MAX, mark("X", none));
+    print("D");
+
+    // The expected type reaches even the first absent element.
+    let blank: [option<bytes>; 2] = [none, none];
+    let r: result<option<bytes>, u64> = array_get([none, some("")], 0);
+    show(r); show(ok([none][0]));
+    show(last(array_set([none, none, none], 2, blank[1])));
+    show(last(ok(array_with([none, none, none], 2, some("end")))));
+    show(last(fill(0))); show(last(fill(3))); show(last(fill(5)));
+    show(last(err(MAX)));
+    let none = some("named");
+    let some = blank[1];
+    let shadow = [none, some];
+    show(array_get(shadow, 0)); show(array_get(shadow, 1))
+}
