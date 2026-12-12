@@ -1,0 +1,121 @@
+// Each connection owns the same workspace in turn. Request, JSON and
+// response handles count cells. Socket scratch offsets and sizes count bytes.
+const RESPONSE: u64 = (JSON_START + JSON_CAPACITY + 7) / 8;
+const WIRE_CAPACITY: u64 = 512;
+const SCRATCH: u64 = (RESPONSE + 8) * 8 + WIRE_CAPACITY;
+const SCRATCH_SIZE: u64 = 8 * (4 + 4096);
+
+fn reply(stream: u64, status: u64, score: Score) -> result<Score, u64> needs { native, local } {
+    let payload = if status == 200 || status == 409 { Payload.Board(score) } else { Payload.Problem(status) };
+    let body = try score_body(payload);
+    let cells = try http_response_init(RESPONSE, status, true, http_is_head(REQUEST), WIRE_CAPACITY);
+    let kind = try http_header_text(RESPONSE, "Content-Type", "application/json");
+    let cache = try http_header_text(RESPONSE, "Cache-Control", "no-store");
+    let allow = try if status == 405 {
+        http_header_text(RESPONSE, "Allow", "GET, HEAD, POST")
+    } else { ok(0) };
+    let wire = try http_finish(RESPONSE, body);
+    // The update is committed even if the client goes away during the send.
+    match http_send(stream, wire, SCRATCH, SCRATCH_SIZE) {
+        ok(sent) { ok(score) }
+        err(code) { if code >= 256 { ok(score) } else { err(code) } }
+    }
+}
+
+fn proposal(body: u64) -> result<Score, u64> needs { native } {
+    // http_receive has validated the decimal length, rejected conflicting
+    // framing and read exactly that many bytes. Require fixed framing here.
+    let length = try http_header(REQUEST, "Content-Length");
+    let kind = try http_header(REQUEST, "Content-Type");
+    if http_is(kind, "application/json") { decode_score(body) } else { err(400) }
+}
+
+fn post(stream: u64, score: Score, body: u64) -> result<Score, u64> needs { native, local } {
+    match proposal(body) {
+        err(code) { reply(stream, 400, score) }
+        ok(next) {
+            let revision = next.revision;
+            if revision == 255 { reply(stream, 409, score) } else {
+                if revision != score.revision { reply(stream, 409, score) } else {
+                    reply(stream, 200, Score(revision: revision + 1, ..next))
+                }
+            }
+        }
+    }
+}
+
+fn dispatch(stream: u64, score: Score) -> result<Score, u64> needs { native, local } {
+    let target = try http_target(REQUEST);
+    let method = try http_method(REQUEST);
+    let body = try http_body(REQUEST);
+    if !http_is(target, "/score") { reply(stream, 404, score) } else {
+        if http_is(method, "POST") { post(stream, score, body) } else {
+            if http_is(method, "GET") || http_is_head(REQUEST) {
+                let status = if http_chunked(REQUEST) || http_size(body) != 0 { 400 } else { 200 };
+                reply(stream, status, score)
+            } else { reply(stream, 405, score) }
+        }
+    }
+}
+
+fn input_status(code: u64) -> u64 {
+    if code == 9 { 413 } else {
+        if code == 6 || code == 11 { 431 } else {
+            if code == 10 { 501 } else { 400 }
+        }
+    }
+}
+
+fn exchange(stream: u64, score: Score) -> result<Score, u64> needs { native, local } {
+    let cells = try http_request_init(REQUEST, FIELDS, METADATA, BODY);
+    match http_receive(stream, REQUEST, SCRATCH, SCRATCH_SIZE) {
+        ok(ready) { if ready == 0 { ok(score) } else { dispatch(stream, score) } }
+        err(code) {
+            // A read error or timeout ends just this connection.
+            if code >= 256 { ok(score) } else { reply(stream, input_status(code), score) }
+        }
+    }
+}
+
+fn serve(listener: u64, limit: u8) -> result<Score, u64> needs { network, local, native, stdout } {
+    let port = try loopback_port(listener);
+    print(port);
+    let initial: result<Score, u64> = ok(Score(home: 0, away: 0, revision: 0));
+    fold i in range(limit) with state = initial {
+        let score = try state;
+        let stream = try local_accept(listener);
+        let next = exchange(stream, score);
+        let closed = try local_close(stream);
+        next
+    }
+}
+
+fn run_api(limit: u8) -> result<Score, u64> needs { network, local, native, stdout } {
+    let listener = try loopback_listen(0);
+    let outcome = serve(listener, limit);
+    let closed = try local_close(listener);
+    outcome
+}
+
+fn connection_limit() -> u8 needs { args } {
+    if argc() == 0 { 64 } else {
+        if argc() != 1 || len(arg(0)) > 3 { 0 } else {
+            match parse_decimal(arg(0)) {
+                ok(n) { if n > 255 { 0 } else { n } }
+                err(code) { 0 }
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { args, network, local, native, stdout } {
+    let limit = connection_limit();
+    if limit == 0 {
+        let bad = fault("Expected one optional connection count from 1 through", 255);
+    } else {
+        match run_api(limit) {
+            ok(final) { }
+            err(code) { let bad = fault("Local API failed", code); }
+        }
+    }
+}

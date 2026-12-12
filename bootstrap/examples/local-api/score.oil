@@ -1,0 +1,66 @@
+// Only this value survives a connection. No pointers into request storage.
+record Score(home: u8, away: u8, revision: u8);
+record ScoreField(value: u8);
+enum Payload { Board(Score), Problem(u64) }
+
+// Lay out the checked HTTP and JSON allocations in cells, then packed
+// bytes. The request reserves 32 header cells and two cells per field.
+const REQUEST: u64 = 0;
+const FIELDS: u64 = 16;
+const METADATA: u64 = 2048;
+const BODY: u64 = 256;
+const DOC: u64 = REQUEST + 32 + 2 * FIELDS + (METADATA + BODY + 7) / 8;
+const TOKENS: u64 = 7;
+const DEPTH: u64 = 1;
+const WRITER: u64 = DOC + 10 + 6 * TOKENS;
+const JSON_START: u64 = (WRITER + 6 + DEPTH) * 8;
+const JSON_CAPACITY: u64 = 128;
+
+fn score_number(name: bytes) -> result<ScoreField, u64> needs { native } {
+    let id = try json_member(DOC, 1, name);
+    let value = try json_uint(DOC, id);
+    if value > 255 { err(18) } else { ok(ScoreField(value)) }
+}
+
+fn decode_score(body: u64) -> result<Score, u64> needs { native } {
+    // One object and three key/value pairs fill the token budget. Unique
+    // decoded-key lookups also reject missing, repeated and unknown names.
+    let tokens = try json_parse(DOC, TOKENS, DEPTH, http_start(body), http_size(body));
+    let home = try score_number("home");
+    let away = try score_number("away");
+    let revision = try score_number("revision");
+    ok(Score(home: home.value, away: away.value, revision: revision.value))
+}
+
+fn write_number(name: bytes, value: u8) -> result needs { native } {
+    let key = try json_write_key(WRITER, name);
+    json_write_uint(WRITER, value)
+}
+
+fn write_score(score: Score) -> result needs { native } {
+    let home = try write_number("home", score.home);
+    let away = try write_number("away", score.away);
+    write_number("revision", score.revision)
+}
+
+fn write_problem(message: bytes) -> result needs { native } {
+    let key = try json_write_key(WRITER, "error");
+    json_write_string(WRITER, message)
+}
+
+fn score_body(payload: Payload) -> result needs { native } {
+    let cells = try json_writer_init(WRITER, DEPTH, JSON_START, JSON_CAPACITY);
+    let start = try json_open_object(WRITER);
+    let fields = try match payload {
+        Payload.Board(score) { write_score(score) }
+        Payload.Problem(s) if s == 404 { write_problem("not found") }
+        Payload.Problem(s) if s == 405 { write_problem("method not allowed") }
+        Payload.Problem(s) if s == 413 { write_problem("body too large") }
+        Payload.Problem(s) if s == 431 { write_problem("headers too large") }
+        Payload.Problem(s) if s == 501 { write_problem("unsupported request") }
+        Payload.Problem(s) { write_problem("bad request") }
+    };
+    let end = try json_end(WRITER);
+    let size = try json_writer_done(WRITER);
+    http_span(JSON_START, size)
+}
