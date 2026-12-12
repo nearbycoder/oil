@@ -712,6 +712,7 @@ fn packed_runtime() -> unit needs { native, args, stdout } {
     builtin("count_ones", 1, 1, 0, "4889c248d1ea48b955555555555555554821ca4829d048b933333333333333334889c248c1ea024821c84821ca4801d04889c248c1ea044801d048b90f0f0f0f0f0f0f0f4821c848b90101010101010101480fafc148c1e838", "0000679e0058200e00b8310e003c010e");
     inline_builtin("packed_get", 1, 1, 1);
     inline_builtin("packed_word", 1, 1, 1);
+    inline_builtin("packed_put_word", 11, 1, 1);
     inline_builtin("packed_set", 11, 1, 1);
     inline_builtin("leading_zeros", 1, 1, 0);
     inline_builtin("trailing_zeros", 1, 1, 0);
@@ -1790,40 +1791,51 @@ fn scalar_call(name: u64) -> bool needs { native, args, stdout } {
 
 
 fn packed_call(name: u64) -> bool needs { native, args, stdout } {
-    if is_at(name, "packed_set") {
+    if is_at(name, "packed_put_word") {
+        // Check the last legal start directly, so i + 8 cannot wrap.
         pop_left();
-        if f(5) >= 33554432 {
-            ins("4881f9000000027205", "0240a0d23f0002eb43000054");
+        if f(5) > 33554424 {
+            ins("4881f9f8ffff017605", "0240a0d2422000d13f0002eb49000054");
             jump(cell(44), false)
         };
-        if cell(18) >= 256 {
-            ins("483d000100007205", "1f0004f143000054");
-            jump(cell(44), false)
-        };
-        ins("888100000010", "0200a2d240682138");
+        ins("48898100000010", "0200a2d2406821f8");
         true
     } else {
-        if is_at(name, "packed_get") {
-            ins("483d000000027205", "0240a0d21f0002eb43000054");
-            jump(cell(44), false);
-            ins("0fb68000000010", "0200a2d240686038");
+        if is_at(name, "packed_set") {
+            pop_left();
+            if f(5) >= 33554432 {
+                ins("4881f9000000027205", "0240a0d23f0002eb43000054");
+                jump(cell(44), false)
+            };
+            if cell(18) >= 256 {
+                ins("483d000100007205", "1f0004f143000054");
+                jump(cell(44), false)
+            };
+            ins("888100000010", "0200a2d240682138");
             true
         } else {
-            if is_at(name, "packed_word") {
-                ins("483df8ffff017605", "0240a0d2422000d11f0002eb49000054");
+            if is_at(name, "packed_get") {
+                ins("483d000000027205", "0240a0d21f0002eb43000054");
                 jump(cell(44), false);
-                ins("488b8000000010", "0200a2d2406860f8");
+                ins("0fb68000000010", "0200a2d240686038");
                 true
             } else {
-                if is_at(name, "leading_zeros") {
-                    ins("480fbdc07505b87f00000083f03f", "0010c0da");
+                if is_at(name, "packed_word") {
+                    ins("483df8ffff017605", "0240a0d2422000d11f0002eb49000054");
+                    jump(cell(44), false);
+                    ins("488b8000000010", "0200a2d2406860f8");
                     true
                 } else {
-                    if is_at(name, "trailing_zeros") {
-                        ins("480fbcc0ba40000000480f44c2", "0000c0da0010c0da");
+                    if is_at(name, "leading_zeros") {
+                        ins("480fbdc07505b87f00000083f03f", "0010c0da");
                         true
                     } else {
-                        false
+                        if is_at(name, "trailing_zeros") {
+                            ins("480fbcc0ba40000000480f44c2", "0000c0da0010c0da");
+                            true
+                        } else {
+                            false
+                        }
                     }
                 }
             }

@@ -21,6 +21,21 @@ def oracle(source):
         statements.append(f"print({expr});")
         expected.append(f"{value}\n")
 
+    for offset in range(8):
+        start = 1024 + offset
+        for word in (0, 2**64-1, rng.getrandbits(64)):
+            check(f"packed_set({start-1},123)", 123)
+            check(f"packed_set({start+8},45)", 45)
+            check(f"packed_put_word(wrap_add({start},0),{word})", word)
+            check(f"packed_word({start})", word)
+            for i, byte in enumerate(word.to_bytes(8, "little")):
+                check(f"packed_get({start+i})", byte)
+            check(f"packed_get({start-1})", 123)
+            check(f"packed_get({start+8})", 45)
+    check("packed_put_word(0,packed_put_word(16,987))", 987)
+    check("cell(2)", 987)
+    check("cell(0)", 987)
+    check("packed_put_word(33554424,packed_word(33554424))", int.from_bytes(data[-8:], "little"))
     for n in [0, 2**64 - 1] + [1 << i for i in range(64)] + [rng.getrandbits(64) for _ in range(64)]:
         check(f"count_ones({n})", bin(n).count("1"))
         check(f"leading_zeros({n})", 64 - n.bit_length())
@@ -89,6 +104,8 @@ def verify():
                 ("native", "packed_read(0,1)", b"missing effect"),
                 ("stdin", "packed_read(0,1)", b"missing effect"),
                 ("stdout", "packed_set(0,1)", b"missing effect"),
+                ("stdout", "packed_put_word(0,1)", b"missing effect"),
+                ("native", "packed_put_word(7,true)", b"invalid arguments"),
                 ("stdout", "packed_copy(0,0,1)", b"missing effect"),
                 ("native", "packed_get(false)", b"invalid arguments"),
                 ("native", "packed_mask(0,true,1)", b"invalid arguments"),
@@ -112,7 +129,7 @@ def verify():
                     output = subprocess.check_output([*runner, exe], input=data, timeout=15)
                     assert output == expected
                     continue
-                for case in "get word set value dynamic dest src count find pair mask byte tail last last-pair invalid-pair count-end bad-byte".split():
+                for case in "get word put-end put-wrap set value dynamic dest src count find pair mask byte tail last last-pair invalid-pair count-end bad-byte".split():
                     r = subprocess.run([*runner, exe, case], capture_output=True, timeout=5)
                     assert (r.returncode, r.stdout) == (2, b""), (case, r)
                 small = bytes(range(8))

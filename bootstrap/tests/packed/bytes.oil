@@ -22,6 +22,8 @@ fn main() -> unit needs { native, args, stdin, stdout } {
     let huge = 18446744073709551615;
     if equal(arg(0), "get") { print(packed_get(end)) };
     if equal(arg(0), "word") { print(packed_word(33554425)) };
+    if equal(arg(0), "put-end") { print(packed_put_word(33554425, 0)) };
+    if equal(arg(0), "put-wrap") { print(packed_put_word(huge, 7)) };
     if equal(arg(0), "set") { print(packed_set(end, 7)) };
     if equal(arg(0), "value") { print(packed_set(0, 256)) };
     if equal(arg(0), "dynamic") { print(packed_set(0, wrap_add(huge, 258))) };

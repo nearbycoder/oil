@@ -213,6 +213,7 @@ Only the first two require additional effects and return a `result`.
 | `packed_write(start, count)` | Also needs `stdout`. Retry short writes. Return `ok(count)` on completion. A failed write may have emitted a prefix. |
 | `packed_get(i)`, `packed_set(i, value)` | Load a byte or store and return a byte in 0–255. |
 | `packed_word(i)` | Read exactly eight bytes at any alignment, starting at i. |
+| `packed_put_word(i, value)` | Store and return a full little-endian word at any byte offset from 0 through 33,554,424. The entire eight-byte span is checked before writing. |
 | `packed_copy(dest, start, count)` | Copy count bytes, including overlapping spans. Return count. |
 | `packed_count(start, count, byte)` | Count matching bytes across any valid span. |
 | `packed_find(start, count, byte)` | Return the first absolute matching offset or start + count. |
