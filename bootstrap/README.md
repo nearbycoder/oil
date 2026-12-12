@@ -327,7 +327,8 @@ To query many children, call `packed_dir_select(path_byte)` with a
 NUL-terminated packed path. It opens one directory for metadata queries,
 returning `ok(0)` or a Linux error. A second selection returns `err(16)`.
 `packed_file_info_in(name_byte, output_cell, follow)` returns the same
-16 fields relative to the pinned directory. It takes one NUL-terminated
+16 fields relative to the pinned directory. On success it returns
+`ok(name_length)` in bytes, excluding the NUL. It takes one NUL-terminated
 name and rejects empty names, slashes, `.` and `..` with `err(22)`.
 Following a symbolic link can still reach outside that directory.
 Neither call changes the working directory. Always finish a successful

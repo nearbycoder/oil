@@ -48,7 +48,7 @@ fn pin_test(dir: bytes) -> unit needs { native, fs, local, args } {
     let last = packed_set(33554431, 97);
     failure(packed_file_info_in(33554431, 12, true), 22);
     path_bytes("hard", 33554427);
-    expect(success(packed_file_info_in(33554427, 12, false)), 0);
+    expect(success(packed_file_info_in(33554427, 12, false)), 4);
     expect(cell(13), 8589934639);
     failure(packed_file_info_in(33554427, 4194289, true), 22);
     expect(success(local_close(listener)), 0);
@@ -68,7 +68,7 @@ fn main() -> unit needs { args, fs, native, stdin, stdout, stderr, local, clock,
         for i in range(16) {
             path_bytes(arg(2), i);
             let after = packed_set(wrap_add(wrap_add(i, len(arg(2))), 1), 47);
-            expect(success(packed_file_info_in(i, 0, follow)), 0);
+            expect(success(packed_file_info_in(i, 0, follow)), len(arg(2)));
             for j in range(16) { expect(cell(j), cell(4096 + j)) }
         };
         expect(success(dir_release()), 0);
