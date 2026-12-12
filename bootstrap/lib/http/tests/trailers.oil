@@ -1,0 +1,32 @@
+fn trail(declaration: bytes, ending: bytes, limit: u64, error: u64) -> unit needs { native } {
+    let req = 128;
+    let init = value(http_request_init(req, limit, 512, 32));
+    let head = http_size(fixture(0, "POST / HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n"));
+    let next = wrap_add(head, http_size(fixture(head, declaration)));
+    let total = wrap_add(next, http_size(fixture(next, ending)));
+    let parsed = http_feed(req, 0, total, true);
+    if error == 0 {
+        expect(value(parsed), total);
+        require_true(http_ready(req))
+    } else { reject(parsed, error) }
+}
+
+fn main() -> unit needs { native } {
+    let fields = "Trailer: X-Note, Content-Digest\r\n";
+    let tail = "\r\n1\r\nx\r\n0\r\nx-note: ok\r\nContent-Digest: test\r\n\r\n";
+    trail(fields, tail, 5, 0);
+    require_true(http_is(value(http_trailer(128, "X-NOTE")), "ok"));
+    require_true(http_is(value(http_trailer(128, "content-digest")), "test"));
+    reject(http_header(128, "x-note"), 12);
+    reject(http_trailer(128, "host"), 12);
+    expect(http_fields(128), 3);
+    trail(fields, tail, 4, 6);
+    trail("", tail, 5, 17);
+    trail("Trailer: X-other\r\n", tail, 5, 17);
+    trail("Trailer: X-note,\r\n", tail, 5, 17);
+    trail("Trailer: Host\r\n", tail, 5, 17);
+    trail("Trailer: x-a\r\nTrailer: x-b\r\n", tail, 5, 17);
+    trail(fields, "\r\n0\r\nContent-Length: 4\r\n\r\n", 5, 17);
+    trail(fields, "\r\n0\r\nx-note: a\r\nX-Note:b\r\n\r\n", 5, 0);
+    reject(http_trailer(128, "x-note"), 13)
+}

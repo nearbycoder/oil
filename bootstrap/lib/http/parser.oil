@@ -11,7 +11,7 @@ fn http_line(req: u64, start: u64, n: u64) -> unit needs { native } {
             }
         } else {
             if mode == 3 { http_chunk_size(req, start, n) } else {
-                if n == 0 { http_put(req, 6, 8) } else { http_fail(req, 17) }
+                http_trailer_line(req, start, n)
             }
         }
     }

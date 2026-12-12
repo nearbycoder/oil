@@ -47,7 +47,11 @@ fn http_policy(req: u64, name: u64, value: u64) -> unit needs { native } {
     if http_ci(name, "transfer-encoding") { http_transfer_encoding(req, value) };
     if http_ci(name, "connection") { http_connection_value(req, value) };
     if http_ci(name, "expect") || http_ci(name, "upgrade") { http_fail(req, 10) };
-    if http_ci(name, "trailer") { http_put(req, 23, 1) }
+    if http_ci(name, "trailer") {
+        if http_get(req, 23) != 0 || !http_declares(value, 0) { http_fail(req, 17) } else {
+            http_put(req, 23, value)
+        }
+    }
 }
 
 fn http_begin_content(req: u64) -> unit needs { native } {

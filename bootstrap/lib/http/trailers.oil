@@ -1,0 +1,64 @@
+// Only explicitly declared extension fields and digest metadata may
+// appear in trailers. They never modify headers, routing or framing.
+fn http_trailer_name(span: u64) -> bool needs { native } {
+    let start = http_start(span);
+    let n = http_size(span);
+    n <= 256 && http_token(start, n) &&
+        (http_ci(span, "digest") || http_ci(span, "content-digest") ||
+        (n > 2 && http_lower(packed_get(start)) == 120 && http_byte(start, 1) == 45))
+}
+
+fn http_equal_names(left: u64, right: u64) -> bool needs { native } {
+    if http_size(left) != http_size(right) { false } else {
+        fold i in range(http_size(left)) with same = true {
+            same && http_lower(http_byte(http_start(left), i)) == http_lower(http_byte(http_start(right), i))
+        }
+    }
+}
+
+// Validate one comma-separated declaration and optionally find a name.
+// The low bit of the accumulator records a match. Higher bits track
+// the first byte of the next name between separators.
+fn http_declares(list: u64, wanted: u64) -> bool needs { native } {
+    let n = http_size(list);
+    let start = http_start(list);
+    if n == 0 || n > 2048 { false } else {
+        let checked = fold i in range(wrap_add(n, 1)) with state = ok(0) {
+            match state {
+                ok(bits) {
+                    if i == n || http_byte(start, i) == 44 {
+                        let begin = bits / 2;
+                        let name = http_trim(wrap_add(start, begin), wrap_sub(i, begin));
+                        if !http_trailer_name(name) { err(17) } else {
+                            let found = (bits & 1) != 0 || http_equal_names(name, wanted);
+                            let next = wrap_mul(wrap_add(i, 1), 2);
+                            ok((next | (if found { 1 } else { 0 })) & 8191)
+                        }
+                    } else { state }
+                }
+                err(code) { state }
+            }
+        };
+        match checked {
+            ok(bits) { wanted == 0 || (bits & 1) == 1 }
+            err(code) { false }
+        }
+    }
+}
+
+fn http_trailer_line(req: u64, start: u64, n: u64) -> unit needs { native } {
+    if n == 0 { http_put(req, 6, 8) } else {
+        let index = wrap_add(http_get(req, 11), http_get(req, 12));
+        http_field_line(req, start, n, true);
+        if http_get(req, 6) != 9 {
+            let name = http_get(req, http_field_slot(index));
+            if !http_declares(http_get(req, 23), name) { http_fail(req, 17) }
+        }
+    }
+}
+
+fn http_trailer(req: u64, name: bytes) -> result needs { native } {
+    if !http_ready(req) { err(2) } else {
+        http_lookup(req, http_get(req, 11), http_get(req, 12), name)
+    }
+}
