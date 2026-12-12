@@ -123,6 +123,37 @@ the best hit to 0 and replace it whenever
 obstacle. This tests one linear translation without rotation or resizing.
 The caller chooses how to resolve overlap or respond to contact.
 
+## Tile navigation
+
+[nav.oil](nav.oil) computes shortest four-way routes to the nearest goal.
+`game_nav_cells(width, height)` is a pure storage planner. Reserve its
+success value in consecutive workspace cells starting at `start`. Both
+dimensions must be positive. There are three cells per tile, so at most
+1,398,101 tiles fit when starting at zero. All other calls need `native`.
+
+For N tiles, fill the first N cells in row-major order with 0 (floor),
+1 (wall) or 2 (goal). Tile indices are relative to `start` and range
+from 0 through N − 1. Leave the following 2N cells for distances and
+queue storage.
+
+* `game_nav_build(start, width, height)` checks the map and returns the
+  number of reachable tiles, including goals. No goals gives zero.
+  This takes linear time. Rebuild after any map change and keep both
+  dimensions fixed between rebuilds.
+* `game_nav_distance(start, width, height, tile)` returns the minimum
+  number of steps to a goal. `game_nav_step` with the same arguments
+  returns the next tile on a shortest path or the tile itself on a goal.
+  Both queries take constant time and require a successful build.
+* `game_nav_move(start, width, height, tile, direction)` tests one manual
+  move and returns its destination. It reads only the original map and
+  works before building. Directions 0 through 3 mean north, east, south,
+  west. This is also the order used to break shortest-path ties.
+
+Results use `err(1)` for invalid dimensions or workspace bounds, `err(2)`
+for invalid map values, tile indices or directions, and `err(3)` for
+blocked moves and unreachable routes. A failed build leaves the workspace
+untouched.
+
 ## Verify
 
 Run `bootstrap/lib/game/verify.sh` from the repository root. Bash and Python 3
@@ -133,3 +164,4 @@ both targets. The clock oracle uses unbounded integer arithmetic. Random streams
 modular exponentiation, including the seed-1 state after 10,000 draws.
 Input tests track simultaneous transitions with independent Python sets.
 Sweeps are compared with exact intersections of open time intervals.
+Navigation tests compare the shared field to a fresh search from every tile.

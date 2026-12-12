@@ -1,0 +1,140 @@
+// Reserve consecutive map, distance and queue arrays of width*height cells.
+// Map values are 0 for open ground, 1 for a wall and 2 for a destination.
+fn _game_nav_fits(start: u64, width: u64, height: u64) -> bool {
+    start <= 4194304 && width > 0 && width <= 1398101 && height > 0 && height <= 1398101
+        && wrap_mul(width, height) <= wrap_sub(4194304, start) / 3
+}
+
+export fn game_nav_cells(width: u64, height: u64) -> result {
+    if !_game_nav_fits(0, width, height) {
+        err(1)
+    } else {
+        ok(wrap_mul(3, wrap_mul(width, height)) & 4194303)
+    }
+}
+
+// Return size at the boundary. Direction order also breaks route ties.
+fn _game_neighbor(tile: u64, direction: u64, width: u64, size: u64) -> u64 {
+    if width == 0 {
+        size
+    } else {
+        if direction == 0 {
+            if tile >= width { wrap_sub(tile, width) } else { size }
+        } else {
+            if direction == 1 {
+                if wrap_add(tile, 1) % width == 0 { size } else { wrap_add(tile, 1) }
+            } else {
+                if direction == 2 {
+                    if wrap_add(tile, width) >= size { size } else { wrap_add(tile, width) }
+                } else {
+                    if tile % width == 0 { size } else { wrap_sub(tile, 1) }
+                }
+            }
+        }
+    }
+}
+
+// A manual move reads only the original map.
+fn game_nav_move(start: u64, width: u64, height: u64, tile: u64, direction: u64) -> result needs { native } {
+    let size = wrap_mul(width, height);
+    if !_game_nav_fits(start, width, height) {
+        err(1)
+    } else {
+        if tile >= size || direction >= 4 || cell(wrap_add(start, tile)) > 2 {
+            err(2)
+        } else {
+            let next = _game_neighbor(tile, direction, width, size);
+            if next == size || cell(wrap_add(start, tile)) == 1 || cell(wrap_add(start, next)) == 1 {
+                err(3)
+            } else {
+                if cell(wrap_add(start, next)) > 2 { err(2) } else { ok(next & 4194303) }
+            }
+        }
+    }
+}
+
+// Every goal enters the queue at distance 0. Mark each floor tile when
+// enqueued so that even converging searches cannot exceed size entries.
+fn _game_flood(start: u64, width: u64, size: u64) -> u64 needs { native } {
+    let distances = wrap_add(start, size);
+    let queue = wrap_add(distances, size);
+    let goals = fold tile in range(size) with count = 0 {
+        let target = cell(wrap_add(start, tile)) == 2;
+        let mark = put_cell(wrap_add(distances, tile), if target { 0 } else { size });
+        if target {
+            let store = put_cell(wrap_add(queue, count), tile);
+            wrap_add(count, 1)
+        } else {
+            count
+        }
+    };
+    fold head in range(size) with tail = goals {
+        if head >= tail {
+            tail
+        } else {
+            let from = cell(wrap_add(queue, head));
+            let cost = wrap_add(cell(wrap_add(distances, from)), 1);
+            fold d in range(4) with end = tail {
+                let dest = _game_neighbor(from, d, width, size);
+                let free = dest < size && cell(wrap_add(start, dest)) == 0;
+                if free && cell(wrap_add(distances, dest)) == size {
+                    let seen = put_cell(wrap_add(distances, dest), cost);
+                    let save = put_cell(wrap_add(queue, end), dest);
+                    wrap_add(end, 1)
+                } else {
+                    end
+                }
+            }
+        }
+    }
+}
+
+fn game_nav_build(start: u64, width: u64, height: u64) -> result needs { native } {
+    if !_game_nav_fits(start, width, height) {
+        err(1)
+    } else {
+        let size = wrap_mul(width, height);
+        let valid = fold i in range(size) with good = true {
+            good && cell(wrap_add(start, i)) <= 2
+        };
+        if !valid { err(2) } else { ok(_game_flood(start, width, size) & 4194303) }
+    }
+}
+
+fn game_nav_distance(start: u64, width: u64, height: u64, tile: u64) -> result needs { native } {
+    if !_game_nav_fits(start, width, height) {
+        err(1)
+    } else {
+        let size = wrap_mul(width, height);
+        if tile >= size || cell(wrap_add(start, tile)) > 2 {
+            err(2)
+        } else {
+            let steps = cell(wrap_add(wrap_add(start, size), tile));
+            if steps >= size { err(3) } else { ok(steps & 4194303) }
+        }
+    }
+}
+
+// A single distance map serves any number of actors until the map changes.
+fn game_nav_step(start: u64, width: u64, height: u64, tile: u64) -> result needs { native } {
+    match game_nav_distance(start, width, height, tile) {
+        ok(steps) {
+            let size = wrap_mul(width, height);
+            let distances = wrap_add(start, size);
+            let found = fold d in range(4) with choice = size {
+                let neighbor = _game_neighbor(tile, d, width, size);
+                if choice == size && neighbor < size && cell(wrap_add(distances, neighbor)) == wrap_sub(steps, 1) {
+                    neighbor
+                } else {
+                    choice
+                }
+            };
+            if steps == 0 {
+                ok(tile & 4194303)
+            } else {
+                if found == size { err(3) } else { ok(found & 4194303) }
+            }
+        }
+        err(code) { err(code) }
+    }
+}

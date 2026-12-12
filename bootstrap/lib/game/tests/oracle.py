@@ -180,6 +180,48 @@ def sweeps(program):
         assert next(values, None) is None
 
 
+def neighbors(width, tiles, tile):
+    x, y = tile % width, tile // width
+    for cx, cy in ((x, y-1), (x+1, y), (x, y+1), (x-1, y)):
+        if tiles[tile] == "1" or not (0 <= cx < width and 0 <= cy < len(tiles) // width):
+            yield "e3"
+        else:
+            target = cy * width + cx
+            yield "e3" if tiles[target] == "1" else target
+
+
+def shortest(width, tiles, start):
+    # Independent forward search per actor. Visit moves in tie-break order.
+    seen = {start}
+    paths = [(start,)]
+    for path in paths:
+        if tiles[path[-1]] == "2":
+            return len(path) - 1, path[1] if len(path) > 1 else start
+        for pos in neighbors(width, tiles, path[-1]):
+            if pos != "e3" and pos not in seen:
+                seen.add(pos)
+                paths.append((*path, pos))
+    return "e3", "e3"
+
+
+def navigation(program):
+    rng = random.Random(765)
+    grids = [(1, "2"), (1, "1"), (1, "0"), (1, "200010200"),
+             (8, "01000002"), (3, "020202020"), (4, "22222222"),
+             (3, "200111000")]
+    for _ in range(48):
+        w, h = rng.randrange(1, 11), rng.randrange(1, 11)
+        grids.append((w, "".join(rng.choices("000001112", k=w*h))))
+    expected = [4194303] + ["e1"] * 5 + ["e2"] * 3 + [47]
+    for width, tiles in grids:
+        routes = [shortest(width, tiles, pos) for pos in range(len(tiles))]
+        expected.append(sum(distance != "e3" for distance, _ in routes))
+        for pos, (distance, step) in enumerate(routes):
+            expected.extend((tiles[pos], distance, step, *neighbors(width, tiles, pos)))
+        expected.append(103)
+    check(program, [x for grid in grids for x in grid], expected)
+
+
 if __name__ == "__main__":
     {"clock": clock, "random": random_stream, "input": inputs,
-     "sweep": sweeps}[sys.argv[1]](sys.argv[2:])
+     "sweep": sweeps, "nav": navigation}[sys.argv[1]](sys.argv[2:])

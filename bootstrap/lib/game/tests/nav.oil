@@ -1,0 +1,35 @@
+fn main() -> unit needs { args, native, stdout } {
+    probe_show(game_nav_cells(1398101, 1));
+    probe_show(game_nav_cells(1398102, 1));
+    probe_show(game_nav_build(0, 0, 1));
+    probe_show(game_nav_build(0, 18446744073709551615, 2));
+    probe_show(game_nav_build(4194299, 1, 2));
+    probe_show(game_nav_distance(4194304, 1, 1, 0));
+    probe_show(game_nav_step(0, 1, 1, 1));
+    probe_show(game_nav_move(0, 1, 1, 0, 4));
+    let bad = put_cell(1, 3);
+    let guard = put_cell(2, 47);
+    probe_show(game_nav_build(0, 1, 2));
+    print(cell(2));
+    for i in range(argc() / 2) {
+        let width = probe_number(wrap_mul(i, 2));
+        let text = arg(wrap_add(wrap_mul(i, 2), 1));
+        let size = len(text);
+        let height = if width == 0 { 0 } else { size / width };
+        let start = wrap_sub(4194304, wrap_mul(3, size));
+        let marker = put_cell(wrap_sub(start, 1), 103);
+        for j in range(size) {
+            let saved = put_cell(wrap_add(start, j), wrap_sub(byte_or(text, j, 48), 48));
+        };
+        probe_show(game_nav_build(start, width, height));
+        for tile in range(size) {
+            print(cell(wrap_add(start, tile)));
+            probe_show(game_nav_distance(start, width, height, tile));
+            probe_show(game_nav_step(start, width, height, tile));
+            for direction in range(4) {
+                probe_show(game_nav_move(start, width, height, tile, direction))
+            }
+        };
+        print(cell(wrap_sub(start, 1)))
+    }
+}
