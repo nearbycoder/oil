@@ -1166,6 +1166,38 @@ fn jb_tonumber(input: u64) -> u64 needs { native } {
     }
 }
 
+// Compare the normalized coefficient to a binary64 rounding boundary.
+// Only the two transition exponents require this many significant digits.
+fn jb_significand_ge(boundary: bytes) -> bool needs { native } {
+    let cmp = fold i in range(len(boundary)) with order = 1 {
+        if order == 1 { j_order(j_sig_digit(12170, i), byte_or(boundary, i, 0)) } else { order }
+    };
+    cmp != 0
+}
+
+// 0 nonnumber, 1 zero/subnormal, 2 normal, 3 infinity, 4 NaN.
+// jq's isfinite specifically excludes infinities, but includes NaN.
+fn jb_category(input: u64) -> u64 needs { native } {
+    if cell(input) != 3 { 0 } else {
+        let text = j_get(input, 1);
+        if j_is(text, "nan") { 4 } else {
+            if j_is(text, "inf") || j_is(text, "-inf") { 3 } else {
+                j_magnitude(text, 12170);
+                let exponent = cell(12171);
+                if cell(12170) == 1 || exponent < 19999999693
+                    || (exponent == 19999999693 && !jb_significand_ge("22250738585072011361")) {
+                    1
+                } else {
+                    if exponent > 20000000309
+                        || (exponent == 20000000309 && jb_significand_ge("17976931348623158080")) {
+                        3
+                    } else { 2 }
+                }
+            }
+        }
+    }
+}
+
 fn jb_zero(name: u64, input: u64) -> unit needs { native, stdout } {
     let tag = cell(input);
     let n = cell(name);
@@ -1186,6 +1218,7 @@ fn jb_zero(name: u64, input: u64) -> unit needs { native, stdout } {
     if n == 5 {
         if j_is(name, "empty") { j_set(12120, 1) };
         if j_is(name, "first") { j_set(12120, jb_endpoint(input, false)) };
+        if j_is(name, "isnan") { j_set(12120, jb_bool(jb_category(input) == 4)) };
         if j_is(name, "ltrim") && tag == 4 { j_set(12120, jb_trim(j_get(input, 1), true, false)) };
         if j_is(name, "nulls") { j_set(12120, jb_select(input, tag == 0)) };
         if j_is(name, "rtrim") && tag == 4 { j_set(12120, jb_trim(j_get(input, 1), false, true)) }
@@ -1202,9 +1235,10 @@ fn jb_zero(name: u64, input: u64) -> unit needs { native, stdout } {
     };
     if n == 7 {
         if j_is(name, "explode") && tag == 4 { j_set(12120, jb_explode(j_get(input, 1))) };
-        if j_is(name, "finites") { j_set(12120, jb_select(input, tag == 3)) };
+        if j_is(name, "finites") { j_set(12120, jb_select(input, tag == 3 && jb_category(input) != 3)) };
         if j_is(name, "flatten") { j_set(12120, jb_flatten(input, 0)) };
         if j_is(name, "implode") && tag == 5 { j_set(12120, jb_implode(input)) };
+        if j_is(name, "normals") { j_set(12120, jb_select(input, jb_category(input) == 2)) };
         if j_is(name, "numbers") { j_set(12120, jb_select(input, tag == 3)) };
         if j_is(name, "objects") { j_set(12120, jb_select(input, tag == 6)) };
         if j_is(name, "reverse") { j_set(12120, jb_reverse(input)) };
@@ -1214,6 +1248,8 @@ fn jb_zero(name: u64, input: u64) -> unit needs { native, stdout } {
     if n == 8 {
         if j_is(name, "booleans") { j_set(12120, jb_select(input, tag == 1 || tag == 2)) };
         if j_is(name, "fromdate") && tag == 4 { j_set(12120, jb_fromdate(j_get(input, 1))) };
+        if j_is(name, "isfinite") { j_set(12120, jb_bool(tag == 3 && jb_category(input) != 3)) };
+        if j_is(name, "isnormal") { j_set(12120, jb_bool(jb_category(input) == 2)) };
         if j_is(name, "tonumber") { j_set(12120, jb_tonumber(input)) };
         if j_is(name, "tostring") { j_set(12120, j_scalar(4, jb_string(input))) }
     };
@@ -1223,6 +1259,7 @@ fn jb_zero(name: u64, input: u64) -> unit needs { native, stdout } {
         if j_is(name, "transpose") && tag >= 5 { j_set(12120, jb_transpose(input)) }
     };
     if n == 10 {
+        if j_is(name, "isinfinite") { j_set(12120, jb_bool(jb_category(input) == 3)) };
         if j_is(name, "to_entries") && tag >= 5 { j_set(12120, jb_entries(input)) }
     };
     if n == 12 {
@@ -1324,21 +1361,22 @@ fn j_builtin_exists(name: u64) -> bool needs { native } {
         || (n == 4 && (j_is(name, "join") || j_is(name, "keys") || j_is(name, "last")
             || j_is(name, "sort") || j_is(name, "trim") || j_is(name, "type")))
         || (n == 5 && (j_is(name, "empty") || j_is(name, "first") || j_is(name, "index")
-            || j_is(name, "ltrim") || j_is(name, "nulls") || j_is(name, "rtrim")
-            || j_is(name, "split")))
+            || j_is(name, "isnan") || j_is(name, "ltrim") || j_is(name, "nulls")
+            || j_is(name, "rtrim") || j_is(name, "split")))
         || (n == 6 && (j_is(name, "arrays") || j_is(name, "gmtime") || j_is(name, "inside")
             || j_is(name, "length") || j_is(name, "mktime") || j_is(name, "rindex")
             || j_is(name, "todate") || j_is(name, "tojson") || j_is(name, "unique")
             || j_is(name, "values")))
         || (n == 7 && (j_is(name, "bsearch") || j_is(name, "explode") || j_is(name, "finites")
             || j_is(name, "flatten") || j_is(name, "implode") || j_is(name, "indices")
-            || j_is(name, "numbers") || j_is(name, "objects") || j_is(name, "reverse")
-            || j_is(name, "scalars") || j_is(name, "strings")))
+            || j_is(name, "normals") || j_is(name, "numbers") || j_is(name, "objects")
+            || j_is(name, "reverse") || j_is(name, "scalars") || j_is(name, "strings")))
         || (n == 8 && (j_is(name, "booleans") || j_is(name, "contains") || j_is(name, "endswith")
-            || j_is(name, "fromdate") || j_is(name, "ltrimstr") || j_is(name, "rtrimstr")
-            || j_is(name, "tonumber") || j_is(name, "tostring")))
+            || j_is(name, "fromdate") || j_is(name, "isfinite") || j_is(name, "isnormal")
+            || j_is(name, "ltrimstr") || j_is(name, "rtrimstr") || j_is(name, "tonumber")
+            || j_is(name, "tostring")))
         || (n == 9 && (j_is(name, "iterables") || j_is(name, "toboolean") || j_is(name, "transpose")))
-        || (n == 10 && (j_is(name, "startswith") || j_is(name, "to_entries")))
+        || (n == 10 && (j_is(name, "isinfinite") || j_is(name, "startswith") || j_is(name, "to_entries")))
         || (n == 12 && (j_is(name, "ascii_upcase") || j_is(name, "from_entries")))
         || (n == 13 && (j_is(name, "keys_unsorted") || j_is(name, "todateiso8601")))
         || (n == 14 && (j_is(name, "ascii_downcase") || j_is(name, "utf8bytelength")))

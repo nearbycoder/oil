@@ -184,6 +184,11 @@ def cases():
     yield "gmtime", [[v] for v in values + calendar + stamps + [
         -62.75, -1.875, -0.001, -0.00001, 0.00001, 1.125, 59.25, 60.5, 1000000000.125]]
 
+    for name in ("isfinite", "isinfinite", "isnan", "isnormal", "normals"):
+        yield name, [[v] for v in values + [-1e-320, 1e-310, 2.2250738585072014e-308,
+                                            1e-300, 1e-30, 1, 1e308, 1.7976931348623157e308]]
+
+
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)
     assert result.returncode == 0 and not result.stderr, (command, result.stderr)
