@@ -1,0 +1,5 @@
+fn main() -> unit needs { native, stdin, stdout } {
+    let n = bounded_input();
+    let size = checked_number(codec_zlib_store(0, n, 8388608, 16777216), "zlib error");
+    let sent = checked_number(packed_write(8388608, size), "output error");
+}

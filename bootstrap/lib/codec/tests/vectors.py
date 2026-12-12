@@ -263,3 +263,11 @@ def wire_vectors(v):
             v.case(op, bytes([width]) + bytes(8), 1)
         v.case(f"codec_u32_read(33554431,2,{big})", b"", 1)
         v.case(f"codec_u32_write(0,33554431,2,{big})", b"", 1)
+
+
+def zlib_vectors(v):
+    from examples import stored
+    for raw in samples():
+        v.valid("codec_zlib_store(s,n,d,c)", raw, stored(raw))
+    v.case("codec_zlib_store(0,1,0,20)", b"", 3)
+    v.case("codec_zlib_store(0,0,33554432,1)", b"", 1)

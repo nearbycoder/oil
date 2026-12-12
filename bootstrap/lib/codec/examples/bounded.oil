@@ -1,0 +1,19 @@
+// Example I/O helpers. Read up to 8 MiB and probe for a trailing byte.
+// Cells 4194302 and 4194303 hold length and EOF outside the image buffers.
+fn checked_number(value: result, label: bytes) -> u64 needs { native } {
+    match value {
+        ok(n) { n }
+        err(code) { fault(label, code) }
+    }
+}
+
+fn bounded_input() -> u64 needs { native, stdin } {
+    while cell(4194303) == 0 {
+        let pos = cell(4194302);
+        let got = checked_number(packed_read(pos, wrap_sub(8388609, pos)), "input error");
+        let total = put_cell(4194302, wrap_add(pos, got));
+        if total > 8388608 { let ignored = fault("input exceeds", 8388608); };
+        if got == 0 { let eof = put_cell(4194303, 1); }
+    };
+    cell(4194302)
+}

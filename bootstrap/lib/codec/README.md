@@ -137,3 +137,19 @@ including 24-bit values at unaligned offsets. Use
 `codec_u32_write(value, dst, width, big)` to write exactly `width` bytes.
 Set `big` for big-endian order. Widths outside 1–4 fail with code 1.
 Values too wide for the requested field fail with code 6 without writing.
+
+## Stored zlib streams
+
+Combine [wire.oil](wire.oil), [checksum.oil](checksum.oil) and
+[zlib.oil](zlib.oil) after the common declarations. Use
+`codec_zlib_stored_size(n)` to plan space, then
+`codec_zlib_store(src, n, dst, cap)` to create a complete zlib stream.
+It uses uncompressed DEFLATE blocks of at most 65,535 bytes and appends
+an Adler-32 trailer. The [stdin example](examples/zlib.oil) accepts up to
+8 MiB.
+
+```sh
+../../seeds/oil-linux-x64 build common.oil wire.oil checksum.oil zlib.oil \
+  examples/bounded.oil examples/zlib.oil -o ./zlib-store
+printf 'hello' | ./zlib-store > hello.zlib
+```
