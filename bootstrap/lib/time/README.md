@@ -152,7 +152,10 @@ Run `./verify.sh` for differential checks against Python's standard
 library. The tests cover every day across one 400-year cycle, including
 ISO week-year boundaries, all supported minute offsets and an unknown
 offset. They check timestamp normalization against UTC and reparse both
-UTC and local canonical output.
+UTC and local canonical output. Compiler checks build all five modules
+together and verify that pure callers can use calendar math, parsing
+and intervals. Reading multiple fields into cells and formatting require
+the explicit `native` effect.
 
 On Linux x64 set `QEMU_AARCH64` to a user-mode emulator for
 execution on ARM64 and byte-for-byte cross checks. On ARM64 set

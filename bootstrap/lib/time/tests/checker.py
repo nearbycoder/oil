@@ -1,0 +1,43 @@
+"""Compile all calendar modules together and audit their effect boundaries."""
+
+import json
+import subprocess
+
+
+def check_api(directory, compiler, modules):
+    source = directory / 'consumer.oil'
+    command = [*compiler, 'check', '--json', *modules, source]
+    pure = [
+        'time_from_unix(0)',
+        'time_shift_months(0, false, 1, true)',
+        'time_parse_stamp("2030-01-01T00:00:00Z")',
+        'time_elapsed_seconds(0, 0, 1, 0)',
+    ]
+    native = [
+        'time_read_stamp("2030-01-01T00:00:00Z", 0)',
+        'time_format_stamp(0, 1, time_utc(), 0, 35)',
+        'time_format_zone(0, 0, 6)',
+        'time_format_date(0, 0, 10)',
+        'time_format_week(0, 0, 10)',
+        'time_format_ordinal(0, 0, 8)',
+        'time_format_clock(0, 0, 8)',
+    ]
+    tests = [(pure, '', None), (pure + native, 'needs { native }', None)]
+    tests.extend(([call], '', 'missing effect') for call in native)
+    tests.extend(([call], 'needs { native }', 'invalid arguments') for call in [
+        'time_date(2000, 2, true)',
+        'time_parse_stamp(1234)',
+        'time_shift_days(0, 1, 1)',
+        'time_format_stamp(0, 0, 0, 0, false)',
+    ])
+    for calls, effects, expected in tests:
+        statements = [f'let field{i} = {call};' for i, call in enumerate(calls)]
+        source.write_text(f'fn main() -> unit {effects} {{\n' + '\n'.join(statements) + '\n}\n')
+        output = subprocess.run(command, capture_output=True, text=True, timeout=15)
+        result = json.loads(output.stdout)
+        if expected is None:
+            if output.returncode != 0 or not result['ok']:
+                raise AssertionError((calls, output))
+        elif output.returncode != 2 or result['ok'] or result['diagnostics'][0]['message'] != expected:
+            raise AssertionError((calls, expected, output))
+    return len(tests)

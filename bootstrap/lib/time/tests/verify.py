@@ -8,6 +8,7 @@ import platform
 import subprocess
 import tempfile
 
+import checker
 import duration_cases
 import example
 import format_cases
@@ -17,6 +18,11 @@ ROOT = Path(__file__).resolve().parents[1]
 SEEDS = ROOT.parents[1] / 'seeds'
 MAX = 2**64 - 1
 LIMIT = date.max.toordinal()
+HOST = {'x86_64': 'x64', 'aarch64': 'arm64'}[platform.machine()]
+GUEST, QEMU_KEY = ('arm64', 'QEMU_AARCH64') if HOST == 'x64' else ('x64', 'QEMU_X86_64')
+RUNNERS = {HOST: []}
+if os.environ.get(QEMU_KEY):
+    RUNNERS[GUEST] = [os.environ[QEMU_KEY]]
 
 
 def dates():
@@ -179,23 +185,16 @@ def compare(command, mode, cases):
 
 
 def programs(directory, name, sources):
-    host = {'x86_64': 'x64', 'aarch64': 'arm64'}[platform.machine()]
-    other, key = ('arm64', 'QEMU_AARCH64') if host == 'x64' else ('x64', 'QEMU_X86_64')
-    runners = {host: []}
-    if os.environ.get(key):
-        runners[other] = [os.environ[key]]
     images = {}
-    for cpu, runner in runners.items():
-        for target in (host, other):
+    for cpu, runner in RUNNERS.items():
+        for target in (HOST, GUEST):
             path = directory / f'{name}-{cpu}-{target}'
             subprocess.run([*runner, SEEDS / f'oil-linux-{cpu}', 'build', *sources, '-o',
                             path, '--target', f'linux-{target}'], cwd=ROOT, timeout=20, check=True)
             if target in images and path.read_bytes() != images[target].read_bytes():
                 raise AssertionError(f'{name} images for {target} differ between seeds')
             images[target] = path
-    if other not in runners:
-        print(f'Built linux-{other}. Set {key} for cross-seed and execution checks.')
-    return {cpu: [*runner, images[cpu]] for cpu, runner in runners.items()}
+    return {cpu: [*runner, images[cpu]] for cpu, runner in RUNNERS.items()}
 
 
 def main():
@@ -209,9 +208,13 @@ def main():
                                                   'format.oil', 'example.oil'])
         duration = programs(directory, 'duration', ['calendar.oil', 'arithmetic.oil', 'duration.oil',
                                                       'tests/duration.oil'])
+        modules = [ROOT / file for file in ('calendar.oil', 'arithmetic.oil', 'duration.oil',
+                                            'parse.oil', 'format.oil')]
         reference = cycle_digest()
         for cpu, command in builds.items():
-            checks = compare(command, 'date', dates())
+            compiler = [*RUNNERS[cpu], SEEDS / f'oil-linux-{cpu}']
+            checks = checker.check_api(directory, compiler, modules)
+            checks += compare(command, 'date', dates())
             checks += compare(command, 'fields', fields())
             checks += compare(command, 'ordinal', ordinals())
             checks += compare(command, 'clock', clock())
@@ -244,6 +247,8 @@ def main():
                 raise AssertionError(f'Gregorian cycle mismatch on {cpu}')
             checks += 146097
             print(f'{checks} Oil calendar comparisons passed on linux-{cpu}')
+        if GUEST not in RUNNERS:
+            print(f'Built linux-{GUEST}. Set {QEMU_KEY} for cross-seed and execution checks.')
 
 
 if __name__ == '__main__':
