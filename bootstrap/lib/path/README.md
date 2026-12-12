@@ -1,0 +1,36 @@
+# Lexical paths in Oil
+
+The caller selects the syntax with a `windows: bool` argument. Use
+`false` for POSIX paths on Linux or macOS and `true` for Windows.
+Processing is independent of the host OS and uses no filesystem calls.
+A lexical comparison cannot establish filesystem identity or enforce
+directory containment. Symlinks, junctions, mount points and case rules
+can all affect real lookup.
+
+## Roots
+
+Build [layout.oil](layout.oil) before the caller. Pass NUL-free
+`bytes` of at most `path_limit()` (4096 bytes). This is a library
+limit. It does not imply the host will open a name of this length.
+`path_kind(text, windows)` returns a checked numeric kind.
+
+| Kind | Example | Rooted | Absolute |
+| --- | --- | --- | --- |
+| 0 | `tmp/log`, empty input | No | No |
+| 1 | `/tmp`, `///tmp` | Yes | Yes |
+| 2 | `//tmp` on POSIX | Yes | Yes |
+| 3 | `C:tmp` | No | No |
+| 4 | `\tmp` on Windows | Yes | No |
+| 5 | `C:\tmp` | Yes | Yes |
+
+`path_rooted` and `path_absolute` have the same arguments and return
+`ok(1)` or `ok(0)`. `path_volume_end` returns the byte length of
+the drive prefix, zero for a path with no volume. `path_separator(windows)`
+returns the canonical separator byte and `path_is_separator(byte, windows)`
+recognizes separators. Windows accepts slash and backslash.
+
+Error 1 means an oversized input and error 2 an unsupported or malformed
+Windows anchor. The library treats component names as opaque bytes.
+Run `./verify.sh` for differential tests. Use `QEMU_AARCH64` on x64
+or `QEMU_X86_64` on ARM64 to execute the other target as well and
+check byte-identical compiler output.

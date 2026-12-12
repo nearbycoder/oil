@@ -1,0 +1,29 @@
+"""Lexical path contracts. No filesystem calls or host path abstractions."""
+MAX = 2**64 - 1
+
+
+def separators():
+    for mode in ('p', 'w'):
+        for code in (*range(256), 256, 303, MAX):
+            valid = code == 47 or (mode == 'w' and code == 92)
+            yield (mode, '', code), (92 if mode == 'w' else 47, int(valid))
+
+
+def layouts():
+    for mode in ('p', 'w'):
+        for text in ('', '.', '..', 'x', 'ä/文', 'a/b', r'a\b', 'a' * 4096):
+            yield (mode, text, ''), (0, 0, 0, 0)
+        yield (mode, 'x' * 4097, ''), ('e1',) * 4
+    for n in range(1, 7):
+        for part in ('', 'data', 'etc/bin', '../file'):
+            yield ('p', '/' * n + part, ''), (2 if n == 2 else 1, 0, 1, 1)
+    for text in (r'\abc', 'C:', 'E:/x', '9:a'):
+        yield ('p', text, ''), (0, 0, 0, 0)
+    for sep in ('/', '\\'):
+        for tail in ('', 'folder', 'folder/sub'):
+            yield ('w', sep + tail, ''), (4, 0, 1, 0)
+            for drive in ('a:', 'C:', 'D:', 'z:'):
+                yield ('w', drive + sep + tail, ''), (5, 2, 1, 1)
+                yield ('w', drive + tail, ''), (3, 2, 0, 0)
+    for text in ('1:foo', '!:x', '?:/abc', '::', '//host'):
+        yield ('w', text, ''), ('e2',) * 4

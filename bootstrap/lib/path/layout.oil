@@ -1,0 +1,78 @@
+// The caller selects the syntax independently of the machine running Oil.
+// The input limit is a library bound, not an operating system path limit.
+export fn path_limit() -> u64 { 4096 }
+export fn path_separator(windows: bool) -> u64 { if windows { 92 } else { 47 } }
+export fn path_is_separator(byte: u64, windows: bool) -> bool {
+    byte == 47 || (windows && byte == 92)
+}
+
+// The low 13 bits carry the volume length. The remaining bits classify
+// the anchor. Kind 0 is relative, 1 is / and 2 is exactly // on POSIX.
+fn path_posix_layout(text: bytes) -> result {
+    if byte_or(text, 0, 0) != 47 {
+        ok(0)
+    } else {
+        if byte_or(text, 1, 0) == 47 && byte_or(text, 2, 0) != 47 {
+            ok(16384)
+        } else { ok(8192) }
+    }
+}
+
+fn path_drive_letter(byte: u64) -> bool {
+    (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122)
+}
+
+// Windows kinds 3, 4 and 5 are drive-relative, root-relative and
+// fully qualified drive paths. A drive letter alone is drive-relative.
+fn path_windows_layout(text: bytes) -> result {
+    let first = byte_or(text, 0, 0);
+    let second = byte_or(text, 1, 0);
+    if path_is_separator(first, true) {
+        if path_is_separator(second, true) { err(2) } else { ok(32768) }
+    } else {
+        if second == 58 {
+            if path_drive_letter(first) {
+                if path_is_separator(byte_or(text, 2, 0), true) { ok(40962) } else { ok(24578) }
+            } else { err(2) }
+        } else { ok(0) }
+    }
+}
+
+fn path_layout(text: bytes, windows: bool) -> result {
+    if len(text) > path_limit() {
+        err(1)
+    } else {
+        if windows { path_windows_layout(text) } else { path_posix_layout(text) }
+    }
+}
+
+export fn path_kind(text: bytes, windows: bool) -> result {
+    match path_layout(text, windows) {
+        ok(layout) { ok((layout / 8192) & 7) }
+        err(code) { err(code) }
+    }
+}
+
+export fn path_volume_end(text: bytes, windows: bool) -> result {
+    match path_layout(text, windows) {
+        ok(layout) { ok(layout & 8191) }
+        err(code) { err(code) }
+    }
+}
+
+fn path_has_root(kind: u64) -> bool { kind != 0 && kind != 3 }
+fn path_complete(kind: u64) -> bool { path_has_root(kind) && kind != 4 }
+
+export fn path_rooted(text: bytes, windows: bool) -> result {
+    match path_kind(text, windows) {
+        ok(kind) { if path_has_root(kind) { ok(1) } else { ok(0) } }
+        err(code) { err(code) }
+    }
+}
+
+export fn path_absolute(text: bytes, windows: bool) -> result {
+    match path_kind(text, windows) {
+        ok(kind) { if path_complete(kind) { ok(1) } else { ok(0) } }
+        err(code) { err(code) }
+    }
+}
