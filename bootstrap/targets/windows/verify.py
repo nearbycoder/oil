@@ -1,4 +1,4 @@
-"""Offline structural checks. Optionally execute generated images in a temporary Wine prefix."""
+"""Check Windows images, optionally run under Wine and prepare a Windows test bundle."""
 import os
 import operator
 import re
@@ -107,18 +107,20 @@ def check_pe(blob, uses_args, uses_stdin=False, helpers=0, cells=False, output_p
     records = 12 * (2 + helpers)
     assert entry(3) == (unwind, records) and length == records
     current = code
-    for i, frame in enumerate([1656] * (1 + helpers) + [72]):
+    # 120 service/scratch bytes, 192 payloads and 192 independent tags.
+    oil_frame = 120 + 192 * 8 + 192
+    for i, frame in enumerate([oil_frame] * (1 + helpers) + [72]):
         begin, end, info = unpack("III", offset + 12 * i)
         assert current == begin < end <= code + size
         assert info == recipes + (8 if frame == 72 else 0)
         recipe = unpack("8B", ro_raw + info - readonly)
         pc = start + begin - code
         stop = start + end - code
-        if frame == 1656:
-            assert blob[pc:pc + 7] == bytes.fromhex("4881ec78060000")
-            assert recipe == (1, 7, 2, 0, 7, 1, 207, 0)
+        if frame == oil_frame:
+            assert blob[pc:pc + 7] == bytes.fromhex("4881ec") + struct.pack("<I", frame)
+            assert recipe == (1, 7, 2, 0, 7, 1, frame // 8, 0)
             if i:
-                assert blob[stop - 8:stop] == bytes.fromhex("4881c478060000c3")
+                assert blob[stop - 8:stop] == bytes.fromhex("4881c4") + struct.pack("<I", frame) + b"\xc3"
             else:
                 # movzx ecx, al; call [rip + disp32]; int3. Wine's Unix exit
                 # status alone cannot distinguish a full DWORD from the low byte.
@@ -414,6 +416,69 @@ def bit_counts():
     return (source + "}").encode(), "".join(f"{n}\n" for n in output).encode(), 0
 
 
+def wide_result_cases():
+    yield ((HERE / "wide-results.oil").read_bytes(),
+           b"ok 18446744073709551615\nerr 18446744073709551615\nerr 9223372036854775808\n", 0)
+
+    # Vary all three tags independently. Each nested call must preserve the
+    # earlier arguments, including when a scalar occupies the middle register.
+    source = """fn show(r:result)->unit needs{stdout}{
+        match r {ok(n){write("ok ");print(n)} err(e){write("err ");print(e)}}
+    }
+    fn choose(a:result,b:u64,c:result)->result{if b==0{a}else{c}}
+    fn visit(a:result,b:result,c:result)->result needs{stdout}{
+        show(choose(a,0,c)); show(b); choose(a,18446744073709551615,c)
+    }
+    fn main()->unit needs{stdout}{"""
+    expected = []
+    for tags in product(("ok", "err"), repeat=3):
+        args = []
+        for tag, n in zip(tags, (0, 1 << 63, (1 << 64) - 1)):
+            args.append(f"choose(err(17),1,{tag}({n}))")
+            expected.append(f"{tag} {n}\n")
+        source += f"show(visit({','.join(args)}));"
+    yield (source + "}").encode(), "".join(expected).encode(), 0
+
+    # At depth 64 the second argument uses the last tag byte in the frame.
+    yield (b"fn second(a:result,b:result,c:result)->result{b}"
+           b"fn main()->unit needs{stdout}{let a=ok(17);let b=err(18446744073709551615);"
+           b"let x=" + b"(" * 63 + b"second(a,b,a)" + b")" * 63 +
+           b";match x{ok(n){print(0)}err(e){print(e)}}}", b"18446744073709551615\n", 0)
+
+    # A native result can occupy an argument slot between full-width values.
+    # Preserve the earliest error, even if the last argument also fails.
+    yield (b"""
+        fn combine(a:result,b:result,c:result)->result{
+            let x=try a; let y=try b; let z=try c;
+            ok(x | y | z)
+        }
+        fn show(r:result)->unit needs{stdout}{
+            match r{ok(n){print(n)}err(e){write("E");print(e)}}
+        }
+        fn main()->unit needs{native,stdout}{
+            let s=packed_slice(0,1);
+            let stored=packed_put_word(8,18446744073709551615);
+            let full=packed_word(8);
+            show(combine(ok(full),slice_put(s,0,255),slice_get(s,0)));
+            show(combine(ok(full),slice_get(s,1),err(full)));
+            show(combine(err(full),slice_get(s,0),ok(0)))
+        }""", b"18446744073709551615\nE34\nE18446744073709551615\n", 0)
+
+    # A known constructor retains its payload bounds through let, match
+    # and try. The checked increments below reach exactly UINT64_MAX.
+    yield (b"""
+        fn last()->result{
+            let x=try ok(18446744073709551613);
+            let r:result=err(x+1);
+            match r {ok(n){err(n)} err(e){ok(e+1)}}
+        }
+        fn main()->unit needs{stdout}{
+            match last(){ok(n){print(n)}err(e){print(0)}};
+            let empty=fold i in range(0) with r=err(9223372036854775808){ok(i)};
+            match empty{ok(n){print(0)}err(e){print(e)}}
+        }""", b"18446744073709551615\n9223372036854775808\n", 0)
+
+
 def try_cases(good, bad):
     good.append((b"""
         fn read_digits(limit:u64[0..=9])->result needs{stdout,stdin,native}{
@@ -465,7 +530,7 @@ def try_cases(good, bad):
     good.append(((HERE / "try.oil").read_bytes(), [], b"42\nmarker\n258\nmarker\n", 0,
                  b"\x00\x2a\xff\x01\x02\x00\xff\x01"))
     # Failures leave only the innermost arm. The enclosing match still
-    # observes the original payload, including both ends of the 63-bit range.
+    # observes the original payload, including both ends of the u64 range.
     good.append((b"""
         fn recover_arm(r:result,first:bool)->u64 {
             let arm=if first {let x=try r; ok(x)} else {let x=try r; err(x)};
@@ -483,25 +548,25 @@ def try_cases(good, bad):
         }
         fn main()->unit needs{stdout}{
             print(recover_arm(err(0),true));
-            print(recover_arm(err(9223372036854775807),false));
-            print(recover_arm(ok(9223372036854775807),true));
-            show(invert(ok(0),err(41))); show(invert(err(0),err(42)));
+            print(recover_arm(err(9223372036854775808),false));
+            print(recover_arm(ok(18446744073709551615),true));
+            show(invert(ok(0),err(18446744073709551615))); show(invert(err(0),err(42)));
             show(invert(ok(0),ok(43))); show(invert(err(0),ok(44)))
-        }""", [], b"1\n9223372036854775808\n9223372036854775807\n41\n42\nE43\n44\n", 0))
+        }""", [], b"1\n9223372036854775809\n18446744073709551615\n18446744073709551615\n42\nE43\n44\n", 0))
     # The next iteration sees the error as its accumulator. It must still
     # execute the first store, but neither failed iteration reaches the last.
     good.append((b"""
         fn main()->unit needs{native,stdout}{
-            let r=fold i in range(3) with state=ok(5) {
+            let r=fold i in range(3) with state=ok(9223372036854775808) {
                 let visit=put_cell(i,1);
                 let n=try state;
-                let step=try if i==1 {err(9)} else {ok(n)};
+                let step=try if i==1 {err(n | 9223372036854775807)} else {ok(n)};
                 let keep=put_cell(i,2);
                 ok(step)
             };
-            match r {ok(value){print(value)} err(code){print(code)}};
+            match r {ok(value){print(value)} err(code){write("E");print(code)}};
             print(cell(0)); print(cell(1)); print(cell(2))
-        }""", [], b"9\n2\n1\n1\n", 0))
+        }""", [], b"E18446744073709551615\n2\n1\n1\n", 0))
     bad.extend(helper + b"fn main()->unit{}" for helper in [
         b"fn f()->result{let x=try err(1);print(x);ok(x)}",
         b"fn f()->u64 needs{stdout}{write(1) 2}",
@@ -523,6 +588,9 @@ def try_cases(good, bad):
         b"fn f(x:result)->result{let x=try x;ok(x)}",
         b"fn f()->result{let r=if true{let x=try ok(1);ok(x)}else{err(2)};ok(x)}",
         b"fn f(r:result)->result{let x=try r;ok(x+1)}",
+        # An early error bypasses the narrow final expression of the arm.
+        b"fn f()->u64{let t=if true{let x=try err(18446744073709551615);ok(0)}else{ok(0)};"
+        b"match t{ok(v){v}err(e){e+1}}}",
         b"fn f()->result{let x=try packed_read(0,1);ok(x)}",
         b"fn f()->result{let x=try err(0);let y=read_byte();ok(x)}",
     ])
@@ -548,6 +616,43 @@ def forward_cases():
            b"fn step255()->u64{42}"), [], b"42\n", 0
 
 
+def write_bundle(folder, cases):
+    """Replay the no-argument cases with just cmd.exe and Windows file comparison."""
+    commands = [
+        "@echo off",
+        "setlocal EnableExtensions DisableDelayedExpansion",
+        "set errorlevel=",
+        'pushd "%~dp0" || exit /b 1',
+        "mkdir actual || exit /b 1",
+    ]
+    for name, image, data, output, status in cases:
+        (folder / (name + ".exe")).write_bytes(image)
+        (folder / (name + ".in")).write_bytes(data)
+        (folder / (name + ".bin")).write_bytes(output)
+        # .bin makes Windows fc.exe compare raw bytes. Do not pass the
+        # test input or output through the command interpreter as text.
+        commands.extend([
+            f"set test={name}",
+            fr".\{name}.exe <{name}.in >actual\output.bin",
+            f'if not "%errorlevel%"=="{status}" goto failed',
+            fr"fc.exe {name}.bin actual\output.bin >nul",
+            "if errorlevel 1 goto failed",
+        ])
+    commands.extend([
+        r"del actual\output.bin",
+        "rmdir actual",
+        "popd",
+        f"echo Passed {len(cases)} Windows x64 cases",
+        "exit /b 0",
+        ":failed",
+        r"echo Failed %test%. Check the exit status and actual\output.bin.",
+        "popd",
+        "exit /b 1",
+    ])
+    (folder / "verify.cmd").write_bytes(("\r\n".join(commands) + "\r\n").encode("ascii"))
+    shutil.copyfile(HERE / "wide-results.oil", folder / "wide-results.oil")
+
+
 def run(folder, host):
     runners = {host: [folder / ("pe-" + host)]}
     if host == "x64" and os.getenv("QEMU_AARCH64"):
@@ -564,6 +669,7 @@ def run(folder, host):
         ((HERE / "../../tests/ranges/timing.oil").read_bytes(),
          b"1000\n10\n10\n25\n3000\n10\n100\n10\n20\n30\n", 0),
         *slice_cases(),
+        *wide_result_cases(),
         ((HERE / "../../result-fold.oil").read_bytes(),
          b"ok 0\nerr 9223372036854775807\nok 42\nerr 2\nerr 7\n", 0),
         ((HERE / "../../bounds.oil").read_bytes(),
@@ -746,9 +852,17 @@ def run(folder, host):
         b'fn main()->unit needs{native}{let x=slice_put(packed_slice(0,0),0,false);}',
         b'fn main()->unit{let x=packed_slice(0,0);let y=x==x;}',
         b'fn main()->unit{let x=ok(packed_slice(0,0));}',
-        b'fn main()->unit{let x=ok(9223372036854775808);}',
+        b'fn main()->unit{let x=ok(18446744073709551616);}',
+        b'fn main()->unit{let x=err(18446744073709551615+1);}',
+        b'fn main()->unit{let x=ok("text");}',
         b'fn main()->unit{let x=err(true);}',
         b'fn main()->unit{let x=ok(err(1));}',
+        b'fn main()->unit{let x:u64=ok(18446744073709551615);}',
+        b'fn main()->unit{let x:result=18446744073709551615;}',
+        b'fn main()->unit needs{stdout}{print(err(1))}',
+        b'fn f(a:result,b:u64,c:result)->result{a}fn main()->unit{let x=f(ok(1),err(2),ok(3));}',
+        b'fn f()->result{18446744073709551615}fn main()->unit{}',
+        b'fn f()->u64{err(18446744073709551615)}fn main()->unit{}',
         b'fn main()->unit{let x=match true{ok(n){1}err(e){2}};}',
         b'fn main()->unit{let x=match ok(0){ok(n){1}err(e){false}};}',
         b'fn main()->unit{let x=match ok(0){ok(n){1}err(e){0}};let y=2/x;}',
@@ -758,7 +872,8 @@ def run(folder, host):
         b'fn main()->unit{match ok(1){ok(n){}err(e){}};let x=e;}',
         b'fn main()->unit{match ok(0){ok(n){}err(e){print(e)}}}',
         b'fn main()->unit{let x=fold i in range(1) with r=ok(0){0};}',
-        b'fn main()->unit{let x=match ok(1){ok(n){ok(n+1)}err(e){err(e)}};}',
+        b'fn main()->unit{let x=match ok(18446744073709551615){ok(n){ok(n+1)}err(e){err(e)}};}',
+        b'fn f(r:result)->u64{match r{ok(n){n}err(e){e+1}}}fn main()->unit{}',
         b'fn main()->unit{let x=ok(1)==ok(1);}',
         b'fn main()->unit{let x=packed_find(0,0,0);}',
         b'fn main()->unit needs{native}{let x=packed_count(0,true,0);}',
@@ -948,6 +1063,10 @@ def run(folder, host):
             ("fn f(x:u64[0..=8])->u64{if x>0{let q=1/x;};1/x}", "possible division by zero"),
             ("fn f(x:u64)->u64{while x>0{let q=1/x;};1/x}", "possible division by zero"),
             ("fn f(x:u64[1..=18446744073709551615])->u64{x+1}", "possible addition overflow"),
+            ("fn f(x:result)->u64[0..=9223372036854775807]{match x{ok(n){n}err(e){0}}}",
+             "return outside declared range"),
+            ("fn f(x:result)->result{let n=try x;let small:u64[0..=9223372036854775807]=n;ok(small)}",
+             "binding outside declared range"),
             ("fn call()->u64{mix(1,true,3)} fn mix(a:u64[1..=1],b:bool,c:u64[4..=5])->u64{a+c}",
              "argument outside declared range"),
         ]
@@ -981,6 +1100,9 @@ def run(folder, host):
         result = subprocess.run([seed, "check", source], capture_output=True, timeout=15)
         assert (result.returncode == 0) == (expected == 0), (program, result)
     damaged = {}
+    suite = folder / "suite"
+    wide_example = (HERE / "wide-results.oil").read_bytes()
+    cases = []
     for index, (program, args, output, status, *streams) in enumerate(good):
         data = streams[0] if streams else b""
         paths, program = write_sources(program)
@@ -1006,6 +1128,9 @@ def run(folder, host):
             assert artifact.read_bytes() == images[0]
             artifact.unlink()
         artifact.write_bytes(images[0])
+        if suite.is_dir() and not args:
+            name = "wide-results" if program == wide_example else f"case-{index:03d}"
+            cases.append((name, images[0], data, output, status))
         if shutil.which("llvm-readobj"):
             parsed = subprocess.run(["llvm-readobj", "--coff-imports", "--unwind", artifact],
                                     check=True, capture_output=True, timeout=10)
@@ -1055,6 +1180,13 @@ def run(folder, host):
     source.unlink()
     for command in runners.values():
         assert b"in file.oil: source read errno 2" in check_source(command, 2)
+    if suite.is_dir():
+        write_bundle(suite, cases)
+        if wine:
+            replay = subprocess.run([wine, "cmd", "/d", "/c", "verify.cmd"], cwd=suite,
+                                    env=env, capture_output=True, timeout=120)
+            message = f"Passed {len(cases)} Windows x64 cases".encode()
+            assert replay.returncode == 0 and message in replay.stdout, replay
     if wine:
         server = Path(shutil.which(wine)).with_name("wineserver")
         if server.exists():

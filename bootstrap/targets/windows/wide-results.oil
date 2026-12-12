@@ -1,0 +1,19 @@
+// Preserve the offending value on overflow and propagate earlier errors.
+fn increment(input: result) -> result {
+    let n = try input;
+    if n == 18446744073709551615 { err(n) } else { ok(n + 1) }
+}
+
+fn report(status: result) -> unit needs { stdout } {
+    match status {
+        ok(n) { write("ok "); print(n) }
+        err(e) { write("err "); print(e) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let last: result = increment(ok(18446744073709551614));
+    report(last);
+    report(increment(last));
+    report(increment(err(9223372036854775808)))
+}

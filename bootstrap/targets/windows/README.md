@@ -17,6 +17,7 @@ bootstrap/seeds/oil-linux-x64 build "$p/source.oil" "$p/expressions.oil" "$p/sta
 "$d/oil-pe" build "$p/word-count.oil" "$p/words.oil" -o "$d/count.exe"
 "$d/oil-pe" build "$p/ranges.oil" -o "$d/ranges.exe"
 "$d/oil-pe" build "$p/try.oil" -o "$d/pairs.exe"
+"$d/oil-pe" build "$p/wide-results.oil" -o "$d/wide-results.exe"
 ```
 
 On an ARM64 Linux host use `oil-linux-arm64` to build the same generator.
@@ -48,7 +49,7 @@ Declare exactly one entry point, `main`, anywhere among up to 256
 parameters and may call one another in any declaration order. The checker
 rejects duplicate names and direct or indirect recursion, including in
 unused helpers. Only helpers are callable.
-Parameters use Win64 registers and each call gets its own stack frame.
+Parameters use Win64 registers and stack slots. Each call gets its own frame.
 A helper may declare effects. The caller must declare all of them as well.
 A helper returning `unit` accepts statements and is called as a statement.
 
@@ -109,8 +110,19 @@ fn ticks(n: u64, step: u64) -> u64 {
 }
 ```
 
-A `result` carries an `ok(n)` or `err(n)` tag and an unsigned payload
-proven to fit 63 bits. A `match` evaluates its input once and requires
+A `result` carries an `ok(n)` or `err(n)` tag and a full `u64` payload.
+Run the [increment example](wide-results.oil) as `wide-results.exe`
+without arguments. It exits with status 0 and writes three lines to
+stdout, each ending in LF. The first two show the same payload with
+different tags. The third preserves an earlier error with bit 63 set.
+
+```text
+ok 18446744073709551615
+err 18446744073709551615
+err 9223372036854775808
+```
+
+A `match` evaluates its input once and requires
 both arms, success first. The bound payload is local to its arm. Use
 statement blocks or value blocks with matching result types.
 The [result fold](../../result-fold.oil) preserves the first error.
@@ -121,6 +133,13 @@ of the innermost block and returns the original tagged error. That block
 must produce a `result`. In a fold, a failed iteration passes the error
 to the next iteration as its accumulator. Skipped statements still need
 their effects and must type-check.
+
+Constructors preserve the numeric bounds of their input through local
+bindings, `match` and successful `try` bindings. Parameters, calls and
+fold results can carry any `u64`. A block containing `try` can also return
+an earlier error outside the bounds of its final expression. The checker
+uses the full range for that block's result. Guard arithmetic on such
+payloads as in the increment example.
 
 The [pair reader](try.oil) combines two input bytes into a big-endian
 number. A byte of 255 marks an error and ends the current pair immediately.
@@ -223,9 +242,9 @@ write failure may leave a partial file.
 and recording typed operations. It walks helper calls to reject cycles.
 The [instruction emitter](x64.oil) measures code, then resolves addresses
 after [PE layout](pe.oil). Oil writes all headers, sections, imports and
-unwind records directly. Generated code uses the
+unwind records directly. Calls to Windows system APIs use the
 [Win64 calling convention](https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention?view=msvc-170)
-and Windows system APIs. Main, each helper and the output routine have
+with 32 bytes of shadow space. Main, each helper and the output routine have
 separate `RUNTIME_FUNCTION` entries in `.pdata`. These point to aligned
 unwind records after the literals in `.rdata`. The generator requires
 no linker or Windows SDK.
@@ -244,6 +263,30 @@ for UTF-8 conversion and LocalFree. They reserve 128 KiB of zero-filled
 memory in the writable section for stable UTF-8 copies of all arguments.
 Command-line quoting follows Windows conventions.
 
+### Oil result ABI
+
+This convention is private to one generated image. Constructors, Oil
+helpers and the native slice and stream operations return the payload
+in RAX and a separate tag in RDX (0 for `ok`, 1 for `err`). Both `match`
+and `try` test EDX without changing the payload. An early error therefore
+reaches its block exit with both registers intact.
+
+At a helper call, RCX, RDX and R8 carry the three possible argument
+values or payloads. R9 carries the caller's frame address for effectful
+helpers. Result arguments use the low byte of the corresponding extra
+stack argument at caller RSP + 32, 40 or 48. The caller writes these
+tags after evaluating every argument. The callee saves all payloads
+before reusing RDX to copy tags into its own frame.
+
+Main and every helper allocate 1,848 bytes, keeping RSP aligned to 16
+bytes at calls. The first 120 bytes hold outgoing arguments, service
+state and scratch space. The next 1,536 bytes hold 64 local values and
+two banks of 64 temporaries. The final 192 bytes hold one tag per slot,
+used only for results. A result still counts as one local. The shared
+writer uses a separate 72-byte frame.
+
+### Tests
+
 Run `bootstrap/targets/windows/verify.sh` with Python 3 and Linux Oil.
 The independent verifier checks [PE32+](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)
 sections, file and page alignment, directory bounds, import names,
@@ -256,8 +299,9 @@ the [while loop stress test](../../while.oil). It compares both checkers
 on direct divisor guards, range errors and calls across files. The
 [range oracle](../../tests/ranges/verify.py) covers 768 outcomes near
 zero, an interior interval and the maximum u64. Tests also exercise
-256 nested helper calls, error propagation through nested value blocks
-and diagnostic positions in later files. Python models bit counts,
+256 nested helper calls, all eight combinations of three result tags,
+the last temporary tag slot, early errors in nested value blocks and
+folds, and diagnostic positions in later files. Python models bit counts,
 overlapping copies, scan results and slice mutations.
 When `/dev/full` is available, the suite forces output failures and
 checks the platform-specific error codes as well.
@@ -265,5 +309,24 @@ When available, `llvm-readobj` also checks the number of runtime functions
 in each image. Set `QEMU_AARCH64` to a user-mode emulator on x64 to rebuild
 both generators with both Linux seeds and compare the resulting PE bytes.
 With `wine` on PATH or `WINE` set to the executable, the verifier runs
-the images in a temporary prefix and checks output and status. Native
-Windows execution and a compiler hosted on Windows remain unverified.
+the images in a temporary prefix and checks output and status.
+
+To prepare a self-contained suite for Windows x64, choose a new directory
+on Linux and run the following command from the repository root.
+
+```sh
+bootstrap/targets/windows/verify.sh --bundle oil-windows-tests
+```
+
+Copy that directory to a writable location on Windows. In Command Prompt,
+run `verify.cmd`. The script checks each exit code and uses `fc.exe` to
+compare stdout with the expected bytes. It exits with status 0 on success.
+On a mismatch it exits with status 1 and leaves `actual\output.bin` for
+inspection. Remove the `actual` directory before retrying.
+
+The bundle includes `wide-results.exe`, its source and its expected
+output in `wide-results.bin`. It covers all cases that take no command-line
+arguments, including the full-width result tests. Argument quoting and
+Linux device errors such as `/dev/full` stay in the Linux suite. With
+Wine enabled, the Linux verifier also runs the generated command file.
+Native Windows execution and a compiler hosted on Windows remain unverified.

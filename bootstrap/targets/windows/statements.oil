@@ -52,7 +52,7 @@ fn range_loop() -> unit needs { native } {
     let limit = cell(16);
     require(limit <= 62, "no slots for range");
     set(variable(limit), 262144);
-    enqueue(9, limit, 0);
+    enqueue(9, limit, 1);
     inc(16);
     let high = cell(24);
     if high > 0 { bounds(0, sub(high, 1)) } else { unknown() };
@@ -60,7 +60,7 @@ fn range_loop() -> unit needs { native } {
     bind(name, 1);
     let loop = cell(3);
     set(add(scope(), 3), loop);
-    enqueue(8, limit, 0);
+    enqueue(8, limit, 1);
     enqueue(32, add(limit, 1), 0);
     set(add(scope(), 2), forward_jump(12))
 }
@@ -70,7 +70,7 @@ fn match_statement() -> unit needs { native } {
     need("{");
     enter(5);
     set(add(scope(), 2), forward_jump(14));
-    match_arm(true)
+    match_arm(true, add(scope(), 4))
 }
 
 fn close_scope() -> unit needs { native } {
@@ -85,7 +85,7 @@ fn close_scope() -> unit needs { native } {
         finish_jump(jump);
         if kind == 5 {
             set(base, 6);
-            match_arm(false)
+            match_arm(false, proof)
         } else {
             need("{");
             restore_guard(proof, true);

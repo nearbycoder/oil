@@ -31,6 +31,16 @@ fn exit_code(n: u64) -> unit needs { native } {
     emit(204)
 }
 
+// Oil results leave the entire payload in RAX and the tag in RDX.
+fn result_tag(error: bool) -> unit needs { native } {
+    code(if error { "ba01000000" } else { "31d2" })
+}
+
+fn native_error(n: u64) -> unit needs { native } {
+    emit(184); word(n);
+    result_tag(true)
+}
+
 // Win64 arguments are RCX = handle, RDX = bytes and R8D = length.
 // Keep all three in local slots across WriteFile. Never spin on zero progress.
 fn writer() -> unit needs { native } {
@@ -54,11 +64,14 @@ fn writer() -> unit needs { native } {
     code("0f87"); relative(loop);
     let excessive = branch("0f82");
     resolve(empty);
-    code("8b44244048d1e04883c448c3");
+    code("8b442440");
+    result_tag(false);
+    code("4883c448c3");
     resolve(failed);
     resolve(stalled);
     resolve(excessive);
-    code("b80b0000004883c448c3")
+    native_error(5);
+    code("4883c448c3")
 }
 
 fn try_send() -> unit needs { native } {
@@ -68,7 +81,7 @@ fn try_send() -> unit needs { native } {
 
 fn send() -> unit needs { native } {
     try_send();
-    code("a801");
+    code("85d2");
     let success = branch("0f84");
     exit_code(2);
     resolve(success)
@@ -148,10 +161,25 @@ fn write_string() -> unit needs { native } {
 }
 
 // Slots 0..63 are local bindings and 64..191 hold expression temporaries.
-fn local(slot: u64, store: bool) -> unit needs { native } {
+// One byte per slot after the payloads keeps the frame under a page.
+fn tag_offset(slot: u64) -> u64 { add(1656, slot) }
+fn frame_bytes() -> u64 { tag_offset(192) }
+
+fn load_tag(offset: u64) -> unit needs { native } {
+    code("0fb69424"); word(offset) // movzx edx, byte [rsp+offset]
+}
+
+fn store_tag(slot: u64) -> unit needs { native } {
+    code("889424"); word(tag_offset(slot))
+}
+
+fn local(slot: u64, store: bool, ty: u64) -> unit needs { native } {
     require(slot < 192, "slot limit");
     code(if store { "48898424" } else { "488b8424" });
-    word(add(120, mul(slot, 8)))
+    word(add(120, mul(slot, 8)));
+    if ty == 5 {
+        if store { store_tag(slot) } else { load_tag(tag_offset(slot)) }
+    }
 }
 
 // The left operand is in a temporary slot. The right is in RAX.
@@ -266,7 +294,19 @@ fn byte_lookup(slot: u64) -> unit needs { native } {
     resolve(missing)
 }
 
+// Win64 stack arguments 5..7 carry the tags for result parameters 0..2.
+fn argument_tag(i: u64) -> u64 { add(32, mul(i, 8)) }
+
 fn call_helper(d: u64, slot: u64) -> unit needs { native } {
+    // Copy tags only after all nested calls. Save the last argument's DL
+    // first, before loading earlier tags or moving a payload into RDX.
+    for j in range(arity(d)) {
+        let i = sub(arity(d), add(j, 1));
+        if cell(add(add(d, 8), i)) == 5 {
+            if j != 0 { load_tag(tag_offset(add(slot, mul(i, 64)))) };
+            code("885424"); emit(argument_tag(i))
+        }
+    };
     // The last argument is in RAX. Earlier operands have independent
     // scratch slots so nested calls cannot disturb their callers.
     if arity(d) == 1 { code("4889c1") };
@@ -456,7 +496,7 @@ fn view_byte(store: bool, slot: u64) -> unit needs { native } {
         code("4889c2488b8c24"); word(add(120, mul(slot, 8)))
     };
     // RCX holds the descriptor. Check the full index and byte before
-    // addressing the workspace. Errors are tagged 22 and 34.
+    // addressing the workspace. Error payloads are 22 and 34.
     code("4885c9");
     let invalid = branch("0f84");
     code("4189c84c39c2");
@@ -467,15 +507,16 @@ fn view_byte(store: bool, slot: u64) -> unit needs { native } {
     packed_base();
     code("48c1e9204801d1");
     code(if store { "41884409ff" } else { "410fb64409ff" });
-    code("48d1e0");
+    result_tag(false);
     let done = branch("e9");
     resolve(invalid);
-    code("b82d000000");
+    native_error(22);
     let error = branch("e9");
     resolve(outside);
     if store { resolve(too_large) };
-    code("b845000000");
-    resolve(error); resolve(done)
+    native_error(34);
+    resolve(error);
+    resolve(done)
 }
 
 // Drain any bytes prefetched by read_byte before calling ReadFile.
@@ -500,7 +541,7 @@ fn block_read(cells: bool) -> unit needs { native } {
     let closed = branch("0f84");
     code("83f826");
     let eof = branch("0f84");
-    code("b80b000000");
+    native_error(5);
     let failed = branch("e9");
     resolve(success);
     code("8b442460");
@@ -523,11 +564,12 @@ fn block_read(cells: bool) -> unit needs { native } {
     code("49ffc0e9"); relative(loop);
     resolve(done);
     if !cells { resolve(fresh) };
-    code("48d1e0");
     let returned = branch("e9");
     resolve(closed); resolve(eof);
     code("31c0");
-    resolve(failed); resolve(returned)
+    resolve(returned);
+    result_tag(false);
+    resolve(failed)
 }
 
 fn block_write(cells: bool) -> unit needs { native } {
@@ -567,7 +609,7 @@ fn block_io(op: u64, slot: u64) -> unit needs { native } {
     if reading { resolve(zero) };
     if cells { resolve(oversized) };
     resolve(too_long); resolve(outside);
-    if op == 91 { exit_code(2) } else { code("b82d000000") };
+    if op == 91 { exit_code(2) } else { native_error(22) };
     resolve(done)
 }
 
@@ -586,7 +628,7 @@ fn lower(i: u64) -> unit needs { native } {
     if op == 5 { code("488d05"); relative(add(rva(1), value)) };
     if op == 6 { code("8b442448ffc8") };
     if op == 7 { read_arg() };
-    if op == 8 || op == 9 { local(value, op == 9) };
+    if op == 8 || op == 9 { local(value, op == 9, cell(add(d, 2))) };
     if op == 10 {
         if cell(29) == 0 {
             emit(233); relative(cell(17))
@@ -594,21 +636,15 @@ fn lower(i: u64) -> unit needs { native } {
             code("0fb6c8"); win_call(2); emit(204)
         }
     };
-    if op >= 11 && op <= 14 {
+    if op >= 11 && op <= 15 {
         require(value <= cell(3), "unknown branch destination");
         if op == 11 { emit(233) } else {
-            if op == 14 { code("48d1e80f82") } else {
+            // Both match and try jump on err, preserving RAX and RDX.
+            if op >= 14 { code("85d20f85") } else {
                 code(if op == 12 { "4885c00f84" } else { "4885c00f85" })
             }
         };
         relative(cell(add(400000, value)))
-    };
-    if op == 15 {
-        // try preserves a tagged error in RAX on the way out of this
-        // block. Only success falls through to unpack the u64 payload.
-        require(value <= cell(3), "unknown branch destination");
-        code("a8010f85"); relative(cell(add(400000, value)));
-        code("48d1e8")
     };
     if op >= 20 && op <= 29 { arithmetic(op, value) };
     if op >= 30 && op <= 35 { comparison(op, value) };
@@ -626,11 +662,8 @@ fn lower(i: u64) -> unit needs { native } {
     if op == 44 || op == 45 { workspace(op == 45, value) };
     if op >= 46 && op <= 48 { bit_count(op) };
     if op == 50 { call_helper(cell(add(d, 2)), value) };
-    if op == 51 { code("4881c478060000c3") };
-    if op == 63 || op == 64 {
-        code("48d1e0");
-        if op == 64 { code("4883c801") }
-    };
+    if op == 51 { code("4881c4"); word(frame_bytes()); emit(195) };
+    if op == 63 || op == 64 { result_tag(op == 64) };
     if op >= 70 && op <= 73 { packed_access(op, value) };
     if op == 74 { packed_move(value) };
     if op >= 75 && op <= 81 { packed_scan_code(op, value) };
@@ -656,10 +689,18 @@ fn copy_service(offset: u64) -> unit needs { native } {
 
 fn emit_helper(d: u64) -> unit needs { native } {
     set(add(d, 7), pc());
-    code("4881ec78060000");
+    code("4881ec"); word(frame_bytes());
     if arity(d) >= 1 { code("48894c2478") };
     if arity(d) >= 2 { code("4889942480000000") };
     if arity(d) >= 3 { code("4c89842488000000") };
+    // RDX is free after saving the payloads. Skip the return address
+    // and read each tag from the caller's outgoing argument area.
+    for i in range(arity(d)) {
+        if cell(add(add(d, 8), i)) == 5 {
+            load_tag(add(add(frame_bytes(), 8), argument_tag(i)));
+            store_tag(i)
+        }
+    };
     let caps = cell(add(d, 4));
     if (caps & 1) != 0 { copy_service(64) };
     // An effect may be declared without using it. In that case startup
@@ -671,7 +712,7 @@ fn emit_helper(d: u64) -> unit needs { native } {
 
 fn program() -> unit needs { native } {
     seek(raw(0));
-    code("4881ec78060000");
+    code("4881ec"); word(frame_bytes());
     // GetStdHandle(STD_OUTPUT_HANDLE), retained above the caller home area.
     code("b9f5ffffff"); win_call(0);
     code("4889442440");

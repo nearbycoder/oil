@@ -1,5 +1,6 @@
 // Source occupies cells 1024..263167. Descriptors at 300000 hold each
-// operation, operand and length. The literal pool starts at 500000.
+// operation, operand and auxiliary value (type for slot loads/stores).
+// The literal pool starts at 500000.
 // Cells 0..6 track the cursor, input size, effects, operations, pool,
 // reserved state and whether the last statement terminates the program.
 fn add(x: u64, y: u64) -> u64 { wrap_add(x, y) }
@@ -249,7 +250,7 @@ fn declare(name: u64, ty: u64) -> unit needs { native } {
 fn bind(name: u64, ty: u64) -> unit needs { native } {
     let slot = cell(16);
     declare(name, ty);
-    enqueue(9, slot, 0)
+    enqueue(9, slot, ty)
 }
 
 fn bounds(lo: u64, hi: u64) -> unit needs { native } {
@@ -315,8 +316,9 @@ fn leaf() -> u64 needs { native } {
                         let slot = lookup(identifier());
                         require(slot < 64, "unknown binding");
                         bounds(cell(add(variable(slot), 2)), cell(add(variable(slot), 3)));
-                        enqueue(8, slot, 0);
-                        cell(add(variable(slot), 1))
+                        let ty = cell(add(variable(slot), 1));
+                        enqueue(8, slot, ty);
+                        ty
                     }
                 }
             }

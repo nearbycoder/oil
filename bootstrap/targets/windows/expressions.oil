@@ -1,7 +1,7 @@
 // The parser is iterative. Cell 19 counts expression frames, 20 is the
 // current type (0 requests another operand), 23 and 24 hold u64 bounds.
 // A nonzero binding power marks an infix operator. Zero denotes a call
-// or a parenthesized subexpression. Each frame gets one temporary slot.
+// or a parenthesized subexpression. Each frame gets two temporary slots.
 fn frame() -> u64 needs { native } { add(271000, mul(cell(19), 16)) }
 fn field(i: u64) -> u64 needs { native } { cell(add(frame(), i)) }
 fn save(i: u64, x: u64) -> unit needs { native } { set(add(frame(), i), x) }
@@ -19,7 +19,7 @@ fn pop() -> unit needs { native } { set(19, sub(cell(19), 1)) }
 fn left_operand() -> unit needs { native } {
     save(2, cell(20));
     save(3, cell(23)); save(4, cell(24));
-    enqueue(9, temporary(), 0);
+    enqueue(9, temporary(), cell(20));
     set(20, 0)
 }
 
@@ -353,7 +353,7 @@ fn packed_argument(op: u64) -> bool needs { native } {
     } else {
         if ternary && field(6) == 0 {
             need(",");
-            enqueue(9, add(temporary(), 64), 0);
+            enqueue(9, add(temporary(), 64), cell(20));
             save(6, 1);
             set(20, 0);
             true
@@ -372,7 +372,7 @@ fn builtin_argument(op: u64) -> bool needs { native } {
         if op == 43 && field(6) == 0 {
             require(cell(20) == 1, "byte_or index requires u64");
             need(",");
-            enqueue(9, add(temporary(), 64), 0);
+            enqueue(9, add(temporary(), 64), cell(20));
             save(6, 1);
             set(20, 0);
             true
@@ -390,7 +390,7 @@ fn more_arguments(op: u64) -> bool needs { native } {
         check_signature_range(d, i);
         if add(i, 1) < arity(d) {
             need(",");
-            enqueue(9, add(temporary(), mul(i, 64)), 0);
+            enqueue(9, add(temporary(), mul(i, 64)), cell(20));
             save(8, add(i, 1));
             set(20, 0);
             true
@@ -455,10 +455,10 @@ fn finish_regular() -> unit needs { native } {
             unknown()
         };
         if op == 63 || op == 64 {
-            require(cell(20) == 1 && cell(24) <= 9223372036854775807, "result requires a proven 63-bit payload");
+            require(cell(20) == 1, "result requires a u64 payload");
+            // Construction preserves the payload's checked interval.
             enqueue(op, 0, 0);
-            set(20, 5);
-            unknown()
+            set(20, 5)
         };
         if op == 66 || op == 67 {
             require(cell(20) == 1 || cell(20) == 3, "output requires u64 or bytes");
@@ -568,12 +568,13 @@ fn try_binding(actual: u64) -> unit needs { native } {
     require(field(15) != 0, "block containing try must return result");
     let site = cell(3);
     enqueue(15, field(15), 0);
-    save(15, add(site, 2));
-    bounds(0, 9223372036854775807)
+    save(15, add(site, 2))
 }
 
 fn end_try_block(ty: u64) -> unit needs { native } {
     require(field(15) == 1 || ty == 5, "block containing try must return result");
+    // An earlier error can bypass the final expression and its bounds.
+    if field(15) > 1 { unknown() };
     while field(15) > 1 {
         let site = sub(field(15), 2);
         save(15, cell(add(descriptor(site), 1)));
@@ -619,14 +620,18 @@ fn value_body() -> unit needs { native } {
     }
 }
 
-// Operation 14 removes the tag and branches on carry. Either path has
-// the numeric payload in RAX. Its local only lives inside that arm.
-fn match_arm(success: bool) -> unit needs { native } {
+// Operation 14 tests the tag, leaving the numeric payload in RAX.
+// Save the subject's bounds for the second arm before checking the first.
+fn match_arm(success: bool, proof: u64) -> unit needs { native } {
     need(if success { "ok" } else { "err" });
     need("(");
     let name = identifier();
     need(")"); need("{");
-    bounds(0, 9223372036854775807);
+    if success {
+        set(proof, cell(23)); set(add(proof, 1), cell(24))
+    } else {
+        bounds(cell(proof), cell(add(proof, 1)))
+    };
     bind(name, 1)
 }
 
@@ -643,7 +648,7 @@ fn conditional_value() -> unit needs { native } {
             require(cell(20) == 5, "match requires result");
             need("{");
             save(5, forward_jump(14));
-            match_arm(true)
+            match_arm(true, proof)
         } else {
             require(cell(20) == 2, if repeat { "while requires bool" } else { "if requires bool" });
             comparison_guard(field(14), proof);
@@ -664,7 +669,7 @@ fn conditional_value() -> unit needs { native } {
             let skip_else = forward_jump(11);
             finish_jump(field(5));
             save(5, skip_else);
-            if matching { match_arm(false) } else { need("{") };
+            if matching { match_arm(false, proof) } else { need("{") };
             save(6, 2);
             start_try_block();
             value_body()
@@ -687,7 +692,7 @@ fn conditional_value() -> unit needs { native } {
 fn range_advance(index: u64) -> unit needs { native } {
     enqueue(4, 1, 0);
     enqueue(20, index, 0);
-    enqueue(9, index, 0)
+    enqueue(9, index, 1)
 }
 
 // Store the range limit, accumulator and index in consecutive locals.
@@ -702,7 +707,7 @@ fn fold_value() -> unit needs { native } {
         require(cell(16) <= 61, "no slots for fold");
         save(9, cell(16)); save(10, cell(24));
         set(variable(cell(16)), 262144);
-        enqueue(9, cell(16), 0);
+        enqueue(9, cell(16), 1);
         inc(16);
         save(6, 1);
         set(20, 0)
@@ -720,7 +725,7 @@ fn fold_value() -> unit needs { native } {
             if field(10) > 0 { bounds(0, sub(field(10), 1)) };
             bind(field(7), 1);
             save(11, cell(3));
-            enqueue(8, base, 0);
+            enqueue(8, base, 1);
             enqueue(32, add(base, 2), 0);
             save(5, forward_jump(12));
             save(6, 2);
@@ -730,11 +735,11 @@ fn fold_value() -> unit needs { native } {
             end_try_block(cell(20));
             need("}");
             require(field(2) == cell(20), "fold result type mismatch");
-            enqueue(9, add(base, 1), 0);
+            enqueue(9, add(base, 1), field(2));
             range_advance(add(base, 2));
             enqueue(11, field(11), 0);
             finish_jump(field(5));
-            enqueue(8, add(base, 1), 0);
+            enqueue(8, add(base, 1), field(2));
             set(16, base);
             unknown();
             pop()
