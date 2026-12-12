@@ -1,0 +1,41 @@
+use protocol;
+
+// Cells 0 and 1 hold the count and EOF flag. The next 258 bytes are
+// reserved for a frame and one byte to detect oversized input.
+fn receive() -> u64 needs { native, stdin } {
+    while cell(1) == 0 && cell(0) < 258 {
+        let n = cell(0);
+        match packed_read(wrap_add(16, n), wrap_sub(258, n)) {
+            ok(count) {
+                if count == 0 {
+                    let eof = put_cell(1, 1);
+                } else {
+                    let total = put_cell(0, wrap_add(n, count));
+                }
+            }
+            err(code) { process_exit(2) }
+        }
+    };
+    cell(0)
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    let n = receive();
+    borrow frame = packed_slice(16, n);
+    match decode(frame) {
+        ok(header) {
+            write("channel ");
+            write(header.channel);
+            write(" bytes ");
+            print(header.size)
+        }
+        err(problem) {
+            match problem {
+                FrameError.MissingByte(offset) { write("missing byte "); print(offset) }
+                FrameError.BadChannel(channel) { write("invalid channel "); print(channel) }
+                FrameError.BadLength(count) { write("invalid payload length "); print(count) }
+            };
+            process_exit(1)
+        }
+    }
+}

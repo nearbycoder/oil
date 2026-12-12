@@ -6,7 +6,7 @@ the remaining quantity or a shortfall. [receipt.oil](src/receipt.oil)
 turns either variant into a record. [main.oil](src/main.oil) imports
 that sibling, takes eight items from twenty and prints the receipt.
 
-Run these commands at the repository root on Linux x64 or ARM64.
+Run these commands at the repository root on Linux x64, Linux ARM64 or Apple silicon.
 
 ```bash
 set -euo pipefail

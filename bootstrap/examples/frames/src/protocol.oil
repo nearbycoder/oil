@@ -1,0 +1,61 @@
+/// One binary frame contains a channel byte, a length byte and that many payload bytes.
+record Header(channel: u64[1..=15], size: u64[0..=255]);
+enum FrameError { MissingByte(u64), BadChannel(u64), BadLength(u64) }
+
+fn validate(channel: u64, size: u64, available: u64) -> result<Header, FrameError> {
+    if channel == 0 {
+        err(FrameError.BadChannel(channel))
+    } else {
+        if channel > 15 {
+            err(FrameError.BadChannel(channel))
+        } else {
+            if size > 255 {
+                err(FrameError.BadLength(size))
+            } else {
+                if size != available {
+                    err(FrameError.BadLength(available))
+                } else { ok(Header(channel, size)) }
+            }
+        }
+    }
+}
+
+fn octet(borrow frame: slice, offset: u64) -> result<u64, FrameError> needs { native } {
+    match slice_get(frame, offset) {
+        ok(byte) { ok(byte) }
+        err(code) { err(FrameError.MissingByte(offset)) }
+    }
+}
+
+fn decode(borrow frame: slice) -> result<Header, FrameError> needs { native } {
+    let channel = try octet(frame, 0);
+    let size = try octet(frame, 1);
+    validate(channel, size, wrap_sub(slice_len(frame), 2))
+}
+
+fn test_empty_payload() -> bool {
+    match validate(1, 0, 0) {
+        ok(header) { header.channel == 1 && header.size == 0 }
+        err(problem) { false }
+    }
+}
+
+fn test_maximum_payload() -> bool {
+    match validate(15, 255, 255) {
+        ok(header) { header.channel == 15 && header.size == 255 }
+        err(problem) { false }
+    }
+}
+
+fn test_wrong_length() -> bool {
+    match validate(2, 5, 4) {
+        ok(header) { false }
+        err(problem) {
+            match problem {
+                FrameError.BadLength(actual) { actual == 4 }
+                FrameError.BadChannel(channel) { false }
+                FrameError.MissingByte(offset) { false }
+            }
+        }
+    }
+}

@@ -1,4 +1,4 @@
-# Typed results on Linux
+# Typed results on Linux and Apple silicon
 
 The self-hosted compiler checks both arguments of `result<Success, Error>`.
 [decoder.oil](pass/decoder.oil) parses one-digit coordinates such as
@@ -68,6 +68,9 @@ result tag. Specialized results and nominal types share the compiler's
 8,192-entry parameter type table. Plain numeric results use no table entry.
 
 ## Run
+
+On Apple silicon, use `bootstrap/tests/typed/run.sh bootstrap/seeds/oil-macos-arm64`
+from the repository root. The native compiler verification also runs these tests.
 
 From `bootstrap/` on Linux x64, rebuild into a fresh temporary directory.
 The runner executes every [positive example](pass/), compares stdout and

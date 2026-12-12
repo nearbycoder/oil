@@ -45,6 +45,17 @@ and the reference toolchain currently support different features.
 
 The [project command](bootstrap/tools/oproject/) checks, builds and tests
 [a locked two-package project](bootstrap/examples/project/) offline.
+Run a [binary frame decoder](bootstrap/examples/frames/) on Linux or Apple
+silicon from the repository root.
+
+```bash
+project=bootstrap/examples/frames
+out=$(mktemp -d)
+bootstrap/tools/oproject/oproject test "$project"
+bootstrap/tools/oproject/oproject build "$project" -o "$out/frames"
+printf '\003\003A\000B' | "$out/frames"  # channel 3 bytes 3
+```
+
 Try [typed results](bootstrap/tests/typed/) for a decoder that returns
 a point or a named error, [borrowed slices](bootstrap/tests/borrows/)
 for read-only packet inspection, or the [multi-client server](bootstrap/examples/multiplex/)

@@ -651,6 +651,11 @@ both seeds and compare their generated clients byte for byte.
 
 ## Additional checks
 
+Run [the portable corpus](tests/portable/) for byte-exact output and
+diagnostics across the Linux, macOS, Wasm and Windows backends. The
+[frame decoder](examples/frames/) combines typed errors, read-only packet
+views and a locked project with pure tests.
+
 * [Freestanding libraries](lib/README.md) include ASCII classification,
   case-insensitive comparison, decimal and hex parsing, and hex formatting.
   Run `bootstrap/tests/lib/verify.sh` from the project root.

@@ -5,7 +5,10 @@ Each tool uses only Oil source and system calls in the resulting executable.
 On Linux ARM64 change the compiler path to `bootstrap/seeds/oil-linux-arm64`.
 The five destination paths must be new. For offline projects, [opack](opack/)
 orders vendored dependencies, resolves declared sibling imports and verifies
-the SHA-256 lock before writing a bundle to stdout.
+the SHA-256 lock before writing a bundle to stdout. On Linux and Apple
+silicon, [oproject](oproject/) uses the local seed to check, test and build
+projects. Try the [binary decoder](../examples/frames/) or the
+[two-package inventory example](../examples/project/).
 
 ```sh
 compiler=bootstrap/seeds/oil-linux-x64
