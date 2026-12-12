@@ -1,0 +1,63 @@
+// Left and right have already been validated. The right cursor packs a
+// byte offset and a two-bit index within a full case-fold expansion.
+// 16777217 is larger than the largest end cursor (4194304 * 4).
+fn utf8_compare_one(base: u64, size: u64, cursor: u64, scalar: u64) -> u64 needs { native } {
+    let pos = cursor / 4;
+    let index = cursor & 3;
+    if pos >= size { 16777217 } else {
+        match utf8_decode(base, size, pos) {
+            ok(c) {
+                match utf8_fold_at(c, index) {
+                    ok(other) {
+                        if scalar != other { 16777217 } else {
+                            if wrap_add(index, 1) == utf8_fold_count(c) {
+                                wrap_mul(wrap_add(pos, utf8_width(c)), 4)
+                            } else { wrap_add(cursor, 1) }
+                        }
+                    }
+                    err(code) { 16777217 }
+                }
+            }
+            err(code) { 16777217 }
+        }
+    }
+}
+
+fn utf8_compare_valid(left: u64, n: u64, right: u64, m: u64) -> bool needs { native } {
+    if !utf8_span(left, n) || !utf8_span(right, m) { false } else {
+        let end = fold i in range(n) with cursor = 0 {
+            if cursor == 16777217 || utf8_continuation(cell(wrap_add(left, i))) { cursor } else {
+                match utf8_decode(left, n, i) {
+                    ok(c) {
+                        fold j in range(utf8_fold_count(c)) with state = cursor {
+                            match utf8_fold_at(c, j) {
+                                ok(folded) { utf8_compare_one(right, m, state, folded) }
+                                err(code) { 16777217 }
+                            }
+                        }
+                    }
+                    err(code) { 16777217 }
+                }
+            }
+        };
+        end == wrap_mul(m, 4)
+    }
+}
+
+// Full default case-fold equality. No normalization, allocation or writes.
+// Both inputs must be valid even if their first scalars already differ.
+fn utf8_caseless_equal(left: u64, n: u64, right: u64, m: u64) -> result needs { native } {
+    if !utf8_span(left, n) || !utf8_span(right, m) { err(1) } else {
+        match utf8_validate(left, n) {
+            ok(a) {
+                match utf8_validate(right, m) {
+                    ok(b) {
+                        if utf8_compare_valid(left, n, right, m) { ok(1) } else { ok(0) }
+                    }
+                    err(at) { err(2) }
+                }
+            }
+            err(at) { err(2) }
+        }
+    }
+}

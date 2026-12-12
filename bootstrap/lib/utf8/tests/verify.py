@@ -159,6 +159,24 @@ def transform_cases(folder):
     return result
 
 
+def compare_cases(folder):
+    rng = random.Random(179)
+    data = bytearray()
+    pairs = [("", ""), ("", "a"), ("A", "a\0"), ("é", "e\u0301"), ("İ", "i\u0307"),
+             ("Straße", "STRASSE"), ("ς", "σ"), ("I", "ı"), ("ß", "s"), ("ﬃ", "ff"),
+             ("a" * 250 + "ẞ", "A" * 250 + "ss")]
+    for _ in range(1500):
+        text = "".join(rng.choices("ABCẞßΩKΣςİ𐐨雪\0ﬃﬄſ", k=rng.randrange(30)))
+        pairs.extend(((text, text.casefold()), (text, text.upper()), (text, text.casefold()[:-1])))
+    for a, b in pairs:
+        left, right = a.encode(), b.encode()
+        data.extend((len(left), len(right), a.casefold() == b.casefold()))
+        data.extend(left + right)
+    path = folder / "compare.bin"
+    path.write_bytes(data)
+    return [([path], b"", b"", 0, b"")]
+
+
 def utf16_cases(folder):
     data = bytearray()
     rng = random.Random(888)
@@ -236,6 +254,7 @@ def main():
         folding = ["codec", "unicode/fold_data", "unicode/full_data", "casefold"]
         check_program(folder, "full", folding, [([], full, b"", 0, b"")])
         check_program(folder, "transform", folding + ["validate", "transform"], transform_cases(folder))
+        check_program(folder, "compare", folding + ["validate", "compare"], compare_cases(folder))
         check_program(folder, "utf16", ["codec", "validate", "utf16"], utf16_cases(folder))
         check_program(folder, "packed", packed, [([], b"", b"", 0, b"")])
         check_program(folder, "positions", ["codec", "validate", "utf16", "positions"], position_cases(folder))

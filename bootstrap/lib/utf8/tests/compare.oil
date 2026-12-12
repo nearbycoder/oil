@@ -1,0 +1,40 @@
+fn get(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { fault("unexpected compare error", code) }
+    }
+}
+
+fn reject(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let ignored = fault("unexpected compare success", n); }
+        err(code) { if code != expected { let ignored = fault("wrong error", code); } }
+    }
+}
+
+fn main() -> unit needs { native, fs, args } {
+    let a = put_cell(2, 65);
+    let b = put_cell(3, 66);
+    let c = put_cell(4, 128);
+    reject(utf8_caseless_equal(2, 1, 3, 2), 2);
+    reject(utf8_caseless_equal(3, 2, 2, 1), 2);
+    reject(utf8_caseless_equal(3, 2, 2, 18446744073709551615), 1);
+    reject(utf8_caseless_equal(4194304, 1, 2, 1), 1);
+    if get(utf8_caseless_equal(4194304, 0, 4194304, 0)) != 1 { let ignored = fault("empty", 0); };
+    let end = wrap_add(32, get(file_read(arg(0), 32, 4194272)));
+    let start = put_cell(0, 32);
+    while cell(0) < end {
+        let p = cell(0);
+        let n = cell(p);
+        let m = cell(wrap_add(p, 1));
+        let expected = cell(wrap_add(p, 2));
+        let left = wrap_add(p, 3);
+        let right = wrap_add(left, n);
+        if get(utf8_caseless_equal(left, n, right, m)) != expected
+            || get(utf8_caseless_equal(right, m, left, n)) != expected
+            || get(utf8_caseless_equal(left, n, left, n)) != 1 {
+            let ignored = fault("case fold mismatch", p);
+        };
+        let next = put_cell(0, wrap_add(right, m));
+    }
+}
