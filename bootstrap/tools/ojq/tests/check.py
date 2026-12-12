@@ -352,6 +352,19 @@ def test_expressions():
     compare(b'[[1,2],["a","b"],[false,null]]', "-c", "[combinations]")
     compare(b'[1,2,3]', "-c", "[combinations(3)]")
     compare(b'[2,9,10]', "-c", "def mark($before): . + 1 | [$before,.]; map(mark(. * 10))")
+    for query in (
+        "def pair($x;$y): [$x,$y]; pair((1,2);(3,4))",
+        "def f($x): [$x, (5|x)]; f(.+1)",
+        "def f($x): $x; f(empty)",
+        "def f($x; y): [$x, y]; f(.+1; .+2)",
+        "def f($x): $x; def f: 12; f(1),f",
+        "def f: 12; def f(a): a * 2; f(1),f",
+        "def f(a;b;c;d;e): [a,b,c,d,e]; f(.+1;.*2;11;3;.-3)",
+        "def f($a;$b;$c;$d): [$a,$b,$c,$d]; f(1;2;3;(4,5))",
+        "def outer(f): def inner: f*2; [inner,f]; outer(.+1)",
+        "def outer(f): def g: def h: f+1; h*2; g+1; outer(.)",
+    ):
+        compare(b"1 2 3", "-c", query)
     compare(b'1 2 3', "-c", "def scale($v;f): $v * f; scale(2; .+1)")
     compare(b'[{"a":0},{"a":1}]', "-c", "def f(g): map(g); f(.a)")
     compare(b'[["x","x"], ["x","x"]]', "-c", "[path(.[][])]")

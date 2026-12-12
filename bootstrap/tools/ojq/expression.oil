@@ -334,8 +334,17 @@ fn x_definition(n: u64, start: u64, end: u64) -> unit needs { native } {
     x_check(params < end && cell(name) == 65);
     let colon = if cell(params) == 40 { x_right(params) } else { params };
     x_check(colon < end && cell(colon) == 58);
-    let semi = x_find(x_next(colon), end, 59, 59);
-    x_check(semi < end);
+    // A nested definition has its own terminating semicolon.
+    j_set(12204, x_next(colon));
+    j_set(12205, 1);
+    while cell(12205) != 0 {
+        let token = x_find(cell(12204), end, 312, 59);
+        x_check(token < end);
+        if cell(token) == 312 { j_inc(12205) } else { j_set(12205, wrap_sub(cell(12205), 1)) };
+        j_set(12204, x_next(token))
+    };
+    let semi = x_prev(cell(12204));
+    let expression = x_build(x_next(colon), semi);
     if colon != params {
         let stop = x_prev(colon);
         j_set(12204, x_next(params));
@@ -348,7 +357,16 @@ fn x_definition(n: u64, start: u64, end: u64) -> unit needs { native } {
             j_set(12204, x_next(sep))
         }
     };
-    x_op(n, 312, x_arg(name), if colon == params { 0 } else { x_next(params) }, x_build(x_next(colon), semi));
+    // jq's $parameter is shorthand for a filter parameter followed by
+    // "parameter as $parameter | ...". Lowering it here retains the
+    // original filter and binds every value, including empty streams.
+    let count = if colon == params { 0 } else { wrap_sub(x_prev(colon), params) / 8 };
+    let body = fold i in range(count) with tail = expression {
+        let formal = wrap_sub(x_prev(x_prev(colon)), wrap_mul(i, 8));
+        let id = x_arg(formal);
+        if cell(formal) == 36 { x_make(305, x_make(65, id, 0, 0, 0), tail, id, 0) } else { tail }
+    };
+    x_op(n, 312, x_arg(name), if count == 0 { 0 } else { x_next(params) }, body);
     j_put(n, 4, x_build(x_next(semi), end))
 }
 
@@ -505,8 +523,21 @@ fn x_decode(n: u64, start: u64, end: u64) -> unit needs { native, stdin } {
             if stop < last {
                 let extra = x_find(x_next(stop), last, 59, 59);
                 if extra < last {
-                    x_check(j_is(x_arg(start), "JOIN"));
-                    j_put(n, 4, x_make(510, x_build(x_next(stop), extra), x_build(x_next(extra), last), 0, 0))
+                    // Four or more arguments use a zero-terminated vector
+                    // containing the third and subsequent filter pointers.
+                    let vector = j_alloc(wrap_add(2, wrap_sub(last, stop) / 4));
+                    j_set(vector, 510);
+                    j_put(n, 4, vector);
+                    j_set(12204, x_next(stop));
+                    j_set(12205, 1);
+                    while cell(12204) < last {
+                        let sep = x_find(cell(12204), last, 59, 59);
+                        j_put(vector, cell(12205), x_build(cell(12204), sep));
+                        j_inc(12205);
+                        x_check(sep == last || x_next(sep) != last);
+                        j_set(12204, x_next(sep))
+                    };
+                    j_put(vector, cell(12205), 0)
                 } else {
                     j_put(n, 4, x_build(x_next(stop), last))
                 }
@@ -947,25 +978,48 @@ fn x_bind(env: u64, name: u64, value: u64) -> u64 needs { native } {
     x_make(env, name, value, 0, 0)
 }
 
-// A function binding captures the environment at definition time. Filter
-// arguments are closures over the caller's environment. A $parameter is
-// instead evaluated on the caller's input before entering the function.
-fn x_local(env: u64, name: u64, function: bool) -> u64 needs { native } {
+// Binding keys use zero for values and 1 + arity for filters. Different
+// arities with the same name can coexist in the captured environment.
+fn x_signature(code: u64) -> u64 needs { native } {
+    let extra = j_get(code, 4);
+    if extra > 1 {
+        if cell(extra) == 510 {
+            j_set(12218, 1);
+            while j_get(extra, cell(12218)) != 0 { j_inc(12218) };
+            wrap_add(cell(12218), 2)
+        } else { 4 }
+    } else {
+        if x_right(code) == 0 { 1 } else { if x_third(code) == 0 { 2 } else { 3 } }
+    }
+}
+
+fn x_argument(code: u64, position: u64) -> u64 needs { native } {
+    let extra = j_get(code, 4);
+    if position <= 2 { j_get(code, wrap_add(position, 1)) } else {
+        if cell(extra) == 510 { j_get(extra, wrap_sub(position, 2)) } else { extra }
+    }
+}
+
+fn x_local(env: u64, name: u64, signature: u64) -> u64 needs { native } {
     j_set(12218, env);
-    while cell(12218) != 0 && ((x_third(cell(12218)) != 0) != function || !j_text_equal(name, x_arg(cell(12218)))) {
+    while cell(12218) != 0 && (x_third(cell(12218)) != signature || !j_text_equal(name, x_arg(cell(12218)))) {
         j_set(12218, cell(cell(12218)))
     };
     cell(12218)
 }
 
 fn x_var(env: u64, name: u64) -> u64 needs { native } {
-    let binding = x_local(env, name, false);
+    let binding = x_local(env, name, 0);
     if binding == 0 { j_variable(name) } else { x_right(binding) }
 }
 
 fn x_define(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } {
     if state == 0 {
-        let closure = x_make(x_third(f), x_arg(code), code, 1, 0);
+        let count = if x_right(code) == 0 { 0 } else {
+            let open = x_prev(x_right(code));
+            wrap_sub(x_third(open), open) / 8
+        };
+        let closure = x_make(x_third(f), x_arg(code), code, wrap_add(count, 1), 1);
         j_put(f, 5, 1);
         x_push(j_get(code, 4), input, closure)
     } else {
@@ -973,51 +1027,25 @@ fn x_define(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } 
     }
 }
 
+// A definition closes over its own declaration and preceding definitions.
+// Each filter argument separately closes over the caller's environment.
+// Environment pointers are zero or arena addresses, leaving 1 for definitions.
 fn x_invoke(f: u64, code: u64, input: u64, state: u64, closure: u64) -> unit needs { native } {
-    if state == 2 {
+    if state != 0 {
         x_splice(f, cell(12208))
     } else {
+        j_put(f, 5, 1);
         let definition = x_right(closure);
-        if x_third(closure) == 2 {
-            x_check(x_right(code) == 0);
-            j_put(f, 5, 2);
+        if j_get(closure, 4) != 1 {
             x_push(definition, input, j_get(closure, 4))
         } else {
-            if state == 0 {
-                j_put(f, 6, closure);
-                j_put(f, 7, x_right(definition));
-                j_put(f, 8, 2)
-            } else {
-                let param = j_get(f, 7);
-                let value = x_first(cell(12208));
-                if value == 0 {
-                    j_put(f, 9, 1)
-                } else {
-                    j_put(f, 6, x_bind(j_get(f, 6), x_arg(param), value));
-                    j_put(f, 7, x_third(param));
-                    j_put(f, 8, wrap_add(j_get(f, 8), 1))
-                }
-            };
-            while j_get(f, 9) == 0 && j_get(f, 7) != 0 && cell(j_get(f, 7)) == 65 {
+            j_put(f, 7, x_right(definition));
+            let env = fold i in range(wrap_sub(x_third(closure), 1)) with scope = closure {
                 let formal = j_get(f, 7);
-                let position = j_get(f, 8);
-                x_check(position <= 4 && j_get(code, position) > 1);
-                let fn_arg = x_make(j_get(f, 6), x_arg(formal), j_get(code, position), 2, x_third(f));
-                j_put(f, 6, fn_arg);
                 j_put(f, 7, x_third(formal));
-                j_put(f, 8, wrap_add(position, 1))
+                x_make(scope, x_arg(formal), x_argument(code, wrap_add(i, 1)), 1, x_third(f))
             };
-            if j_get(f, 9) == 0 {
-                let position = j_get(f, 8);
-                if j_get(f, 7) == 0 {
-                    x_check(position > 4 || j_get(code, position) <= 1);
-                    j_put(f, 5, 2);
-                    x_push(x_third(definition), input, j_get(f, 6))
-                } else {
-                    x_check(position <= 4 && j_get(code, position) > 1);
-                    x_eval(f, j_get(code, position), input, 1)
-                }
-            }
+            x_push(x_third(definition), input, env)
         }
     }
 }
@@ -2167,7 +2195,7 @@ fn x_walk(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } {
 
 fn x_dispatch(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
     let name = x_arg(code);
-    let closure = x_local(x_third(f), name, true);
+    let closure = if x_third(f) == 0 { 0 } else { x_local(x_third(f), name, x_signature(code)) };
     if closure != 0 {
         x_invoke(f, code, input, state, closure)
     } else {
