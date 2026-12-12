@@ -1,0 +1,45 @@
+record Bid(price: u64);
+record Route(minutes: u16, open: bool);
+
+protocol Ranked {
+    fn ahead(candidate: Self, current: Self) -> bool;
+    fn announce(winner: Self) -> unit needs { stdout };
+}
+
+impl Ranked for Bid {
+    ahead = higher_bid;
+    announce = show_bid;
+}
+impl Ranked for Route {
+    announce = show_route;
+    ahead = faster_open_route;
+}
+
+fn best_of_three<T: Ranked>(a: T, b: T, c: T) -> T needs { stdout } {
+    let leader: T = if T::ahead(b, a) { b } else { a };
+    let winner: T = if T::ahead(c, leader) { c } else { leader };
+    T::announce(winner);
+    winner
+}
+
+instantiate best_of_three<Bid> as best_bid;
+instantiate best_of_three<Route> as best_route;
+
+fn higher_bid(a: Bid, b: Bid) -> bool { a.price > b.price }
+fn show_bid(b: Bid) -> unit needs { stdout } {
+    write(if b.price >= 40 { "High bid " } else { "Bid " })
+}
+
+fn faster_open_route(a: Route, b: Route) -> bool {
+    a.open && (!b.open || a.minutes < b.minutes)
+}
+fn show_route(r: Route) -> unit needs { stdout } {
+    write(if r.open { "Open route in minutes " } else { "Closed route in minutes " })
+}
+
+fn main() -> unit needs { stdout } {
+    let bid = best_bid(Bid(15), Bid(42), Bid(21));
+    print(bid.price);
+    let route = best_route(Route(4, false), Route(18, true), Route(9, true));
+    print(route.minutes)
+}

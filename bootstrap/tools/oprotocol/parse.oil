@@ -1,0 +1,255 @@
+// Share oindex's scanner, cursor (7), declaration count (8), name table
+// and delimiter stack. Row fields 0..7 and 9..10 follow declarations.oil.
+// 8 is the first formal, 11 the capability mask, 15 the first non-flat
+// part of a signature. A template stores its variable, protocol and use
+// count in 12..14. An instance stores its template and record tokens in
+// 12..13 and the resolved template and implementation rows in 14..15.
+// Scratch 40..46 holds prefix state, implementation and instance counts,
+// argument cursor and count, output size and the trailing newline cursor.
+// The 16 formal names at 100..115 are local to a single signature.
+const FUNCTION: u64 = 0;
+const RECORD: u64 = 2;
+const ENUM: u64 = 3;
+const CONSTANT: u64 = 4;
+const PROTOCOL: u64 = 5;
+const METHOD: u64 = 6;
+const IMPLEMENTATION: u64 = 7;
+const TEMPLATE: u64 = 8;
+const INSTANCE: u64 = 9;
+const METHOD_LIMIT: u64 = 16;
+
+fn fail(code: bytes, index: u64, off: u64, line: u64, col: u64) -> unit needs { native } {
+    let stopped = fault_status(code, if cell(14) == 0 { off } else { cell(14) }, 2);
+}
+
+fn next_token(t: u64) -> u64 { wrap_add(t, 1) }
+fn previous(t: u64) -> u64 { wrap_sub(t, 1) }
+
+fn new_row(kind: u64) -> u64 needs { native, stdout, args } {
+    if cell(8) == 16384 { syntax(cell(7), "declaration_limit") };
+    let d = decl(cell(8));
+    inc(8);
+    put(d, 1, cell(7));
+    put(d, 10, kind);
+    d
+}
+
+fn upper_name() -> u64 needs { native, args, stdout } {
+    let key = ident();
+    if !record_name(key) { syntax(key, "expected_uppercase_name") };
+    key
+}
+
+fn declare(d: u64, key: u64) -> unit needs { native, stdout, args } {
+    if is_name(key, "Self") { syntax(key, "reserved_self") };
+    set(d, key);
+    register(d)
+}
+
+// Record forward links so nested calls, blocks and lists take one step
+// when counting arguments. An opening delimiter always owns its link.
+fn group(open: bytes) -> unit needs { native, stdout, args } {
+    let begin = cell(7);
+    expect(open, "expected_group");
+    push_open(begin);
+    while cell(12) != 0 {
+        let i = cell(7);
+        if i == cell(1) { syntax(i, "unclosed_group") };
+        let c = first(i);
+        if c == 123 || c == 40 || c == 91 { push_open(i) };
+        if c == 125 || c == 41 || c == 93 {
+            let opener = get(4050000, previous(cell(12)));
+            close(i, if c == 41 { 40 } else { wrap_sub(c, 2) });
+            set(link(opener), i)
+        };
+        inc(7)
+    }
+}
+
+fn braced(d: u64) -> unit needs { native, stdout, args } {
+    put(d, 2, cell(7));
+    group("{");
+    put(d, 3, previous(cell(7)))
+}
+
+fn nonflat(d: u64, t: u64) -> unit needs { native } {
+    if get(d, 15) == 0 { put(d, 15, t) }
+}
+
+// Ordinary declarations can use ranges, typed results and generic
+// records. Never compare just the base token of one of these types.
+fn read_type(d: u64) -> u64 needs { native, args, stdout } {
+    let t = ident();
+    if here("[") || here("<") {
+        nonflat(d, t);
+        if here("[") { group("[") } else {
+            inc(7);
+            let arg1 = ident();
+            while here(",") { inc(7); let argn = ident(); };
+            expect(">", "expected_type_close")
+        }
+    };
+    t
+}
+
+fn read_formals(d: u64) -> unit needs { native, args, stdout } {
+    expect("(", "expected_parameters");
+    put(d, 8, cell(7));
+    while !here(")") {
+        if get(d, 4) == 16 { syntax(cell(7), "parameter_limit") };
+        if here("borrow") && alpha(first(next_token(cell(7)))) {
+            nonflat(d, cell(7));
+            inc(7)
+        };
+        let key = ident();
+        for i in range(get(d, 4)) {
+            if same_name(key, get(100, i)) { syntax(key, "duplicate_parameter") }
+        };
+        put(100, get(d, 4), key);
+        expect(":", "expected_colon");
+        let t = read_type(d);
+        inc(wrap_add(d, 4));
+        if !here(")") { expect(",", "expected_comma") }
+    };
+    inc(7)
+}
+
+fn signature(d: u64) -> unit needs { native, args, stdout } {
+    read_formals(d);
+    expect("->", "expected_arrow");
+    put(d, 5, read_type(d));
+    requirements(d);
+    let mask = fold i in range(get(d, 7)) with bits = 0 {
+        let t = wrap_add(get(d, 6), wrap_mul(i, 2));
+        let bit = capability(t);
+        if bit == unknown_flag() { syntax(t, "unknown_effect") };
+        bits | bit
+    };
+    put(d, 11, mask)
+}
+
+// Methods immediately follow their owner. They have no global binding.
+fn method_at(p: u64, i: u64) -> u64 {
+    decl(wrap_add(wrap_add(symbol_id(p), 1), i))
+}
+
+fn find_method(p: u64, key: u64) -> u64 needs { native } {
+    fold i in range(get(p, 4)) with found = 0 {
+        let m = method_at(p, i);
+        if same_name(cell(m), key) { m } else { found }
+    }
+}
+
+fn read_protocol(d: u64) -> unit needs { native, args, stdout } {
+    put(d, 10, PROTOCOL);
+    inc(7);
+    declare(d, upper_name());
+    expect("{", "expected_body");
+    while !here("}") {
+        if get(d, 4) == METHOD_LIMIT { syntax(cell(7), "method_limit") };
+        let m = new_row(METHOD);
+        expect("fn", "expected_method");
+        let key = ident();
+        if find_method(d, key) != 0 { syntax(key, "duplicate_method") };
+        set(m, key);
+        signature(m);
+        expect(";", "expected_semicolon");
+        inc(wrap_add(d, 4))
+    };
+    if get(d, 4) == 0 { syntax(cell(7), "empty_protocol") };
+    put(d, 3, cell(7));
+    inc(7)
+}
+
+fn read_impl(d: u64) -> unit needs { native, args, stdout } {
+    put(d, 10, IMPLEMENTATION);
+    inc(7);
+    set(d, upper_name());
+    expect("for", "expected_for");
+    put(d, 13, upper_name());
+    braced(d)
+}
+
+fn read_instance(d: u64) -> unit needs { native, args, stdout } {
+    put(d, 10, INSTANCE);
+    inc(7);
+    put(d, 12, ident());
+    expect("<", "expected_type_argument");
+    put(d, 13, upper_name());
+    expect(">", "expected_type_close");
+    expect("as", "expected_as");
+    declare(d, ident());
+    put(d, 3, cell(7));
+    expect(";", "expected_semicolon")
+}
+
+fn read_function(d: u64) -> unit needs { native, args, stdout } {
+    let exported = here("export");
+    if exported { inc(7) };
+    expect("fn", "expected_declaration");
+    declare(d, ident());
+    if here("<") {
+        if exported { syntax(cell(7), "generic_export") };
+        if wrap_add(cell(7), 2) < cell(1) && is_name(wrap_add(cell(7), 2), ":") {
+            put(d, 10, TEMPLATE);
+            inc(7);
+            put(d, 12, upper_name());
+            expect(":", "expected_colon");
+            put(d, 13, upper_name());
+            expect(">", "expected_constraint_close")
+        } else {
+            nonflat(d, cell(7));
+            type_parameters(d)
+        }
+    };
+    signature(d);
+    braced(d)
+}
+
+fn read_prefix(d: u64) -> unit needs { native, args, stdout } {
+    if cell(40) != 0 { syntax(cell(7), "types_must_precede_functions") };
+    if here("const") {
+        put(d, 10, CONSTANT);
+        inc(7);
+        declare(d, ident());
+        expect(":", "expected_colon");
+        let t = read_type(d);
+        expect("=", "expected_assignment");
+        while !here(";") {
+            if cell(7) == cell(1) || here("{") || here("}") || here(":") {
+                syntax(cell(7), "expected_semicolon")
+            };
+            inc(7)
+        };
+        inc(7)
+    } else {
+        let record_type = here("record");
+        put(d, 10, if record_type { RECORD } else { ENUM });
+        inc(7);
+        declare(d, upper_name());
+        if record_type {
+            if here("<") { type_parameters(d) };
+            read_formals(d);
+            if get(d, 4) == 0 { syntax(cell(7), "empty_record") };
+            expect(";", "expected_semicolon")
+        } else { braced(d) }
+    }
+}
+
+fn collect() -> unit needs { native, args, stdout } {
+    while cell(7) < cell(1) {
+        if here("use") { syntax(cell(7), "unsupported_import") };
+        if here("model") { syntax(cell(7), "unsupported_model") };
+        let d = new_row(FUNCTION);
+        if here("record") || here("enum") || here("const") {
+            read_prefix(d)
+        } else { if here("protocol") {
+            read_protocol(d)
+        } else { if here("impl") {
+            read_impl(d)
+        } else {
+            set(40, 1);
+            if here("instantiate") { read_instance(d) } else { read_function(d) }
+        } } }
+    }
+}

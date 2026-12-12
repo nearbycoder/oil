@@ -1,0 +1,89 @@
+// Validation is complete. Reuse the delimiter link table as a packed
+// 4 MiB output buffer (cells 3500000..4024287). No partial program leaves
+// the process on a parse, resolution or expansion failure.
+fn copy_span(begin: u64, end: u64) -> unit needs { native } {
+    let n = wrap_sub(end, begin);
+    if n > wrap_sub(4194304, cell(45)) {
+        let stopped = fault_status("output_limit", begin, 2);
+    };
+    let copied = packed_copy(wrap_add(28000000, cell(45)), wrap_add(8192, begin), n);
+    set(45, wrap_add(cell(45), copied))
+}
+
+fn end_of(t: u64) -> u64 needs { native } { wrap_add(start(t), size(t)) }
+fn copy_token(t: u64) -> unit needs { native } { copy_span(start(t), end_of(t)) }
+
+// A whole removed declaration at the start of a line takes its following
+// empty lines with it. Keep trailing comments and all other source intact.
+fn after_removed(d: u64) -> u64 needs { native } {
+    let begin = start(get(d, 1));
+    set(46, end_of(get(d, 3)));
+    if begin == 0 || src(previous(begin)) == 10 {
+        while src(cell(46)) == 10 || src(cell(46)) == 13 { inc(46) }
+    };
+    cell(46)
+}
+
+fn specialize(instance: u64) -> unit needs { native } {
+    let d = get(instance, 14);
+    let row = get(instance, 15);
+    copy_span(start(get(d, 1)), start(cell(d)));
+    copy_token(cell(instance));
+    // Skip the template name and <T: Protocol>. Preserve trivia after '>'.
+    let close_angle = wrap_add(cell(d), 5);
+    let begin = next_token(close_angle);
+    let end = get(d, 3);
+    let tail = fold j in range(wrap_sub(end, begin)) with at = end_of(close_angle) {
+        let t = wrap_add(begin, j);
+        let slot = get(token(t), 4);
+        if slot == 0 { at } else {
+            copy_span(at, start(t));
+            if slot == 1 {
+                copy_token(get(instance, 13));
+                end_of(t)
+            } else {
+                // Keep comments between the four tokens of T::method.
+                for k in range(3) {
+                    let part = wrap_add(t, k);
+                    let gap = end_of(part);
+                    let stop = start(next_token(part));
+                    if gap != stop { copy_span(gap, stop) }
+                };
+                copy_token(get(row, slot));
+                end_of(wrap_add(t, 3))
+            }
+        }
+    };
+    copy_span(tail, end_of(end))
+}
+
+fn lower() -> unit needs { native, stdout } {
+    let tail = fold i in range(cell(8)) with at = 0 {
+        let d = decl(i);
+        let kind = get(d, 10);
+        if kind == PROTOCOL || kind == IMPLEMENTATION || kind == TEMPLATE || kind == INSTANCE {
+            copy_span(at, start(get(d, 1)));
+            if kind == INSTANCE {
+                specialize(d);
+                end_of(get(d, 3))
+            } else { after_removed(d) }
+        } else { at }
+    };
+    copy_span(tail, cell(4));
+    match packed_write(28000000, cell(45)) {
+        ok(n) {}
+        err(code) { let stopped = fault_status("write", code, 2); }
+    }
+}
+
+fn main() -> unit needs { native, stdout, args, fs, stdin } {
+    if argc() == 1 && equal(arg(0), "--help") {
+        print("usage: oprotocol [FILE]");
+        process_exit(0)
+    };
+    if argc() > 1 { let stopped = fault_status("expected at most one file, got", argc(), 2); };
+    inputs();
+    collect();
+    validate();
+    lower()
+}

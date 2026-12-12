@@ -1,0 +1,40 @@
+const DELTA: u64[1..=4] = 2;
+record Box<U>(value: U);
+record Counter(value: u64);
+enum Event { Start(Counter), Stop(bool) }
+
+// Both protocols use the same method name on the same concrete record.
+instantiate twice<Counter> as increment_twice;
+instantiate once<Counter> as decrement;
+impl Increase for Counter { step = add; show = report; }
+impl Decrease for Counter { step = subtract; }
+
+fn twice<Item: Increase>(item: Item, by: u8) -> Item needs { stdout, native } {
+    // Item::step and Item in comments must not become code.
+    let first: Item = Item::step(item, by);
+    let last: Item = Item :: step(Item::step(first, 0), by,);
+    Item::show(last);
+    last
+}
+fn once<V: Decrease>(v: V) -> V { V::step(v, DELTA) }
+
+protocol Increase {
+    fn step(value: Self, amount: u8) -> Self;
+    fn show(value: Self) -> unit needs { native, stdout };
+}
+protocol Decrease {
+    fn step(value: Self, amount: u8) -> Self;
+}
+fn add(v: Counter, by: u8) -> Counter { Counter(value: wrap_add(v.value, by), ..v) }
+fn subtract(v: Counter, by: u8) -> Counter { Counter(sat_sub(v.value, by)) }
+fn report(v: Counter) -> unit needs { stdout, native } { print(wrap_add(v.value, cell(0))) }
+fn unbox<U>(v: Box<U>) -> U { v.value }
+fn main() -> unit needs { stdout, native } {
+    let start = match Event.Start(Counter(40)) {
+        Event.Start(c) if c.value != 0 { c }
+        Event.Start(other) { Counter(0) }
+        Event.Stop(done) { Counter(1) }
+    };
+    let result = decrement(increment_twice(start, DELTA));
+    print(unbox(Box(result.value)))
+}

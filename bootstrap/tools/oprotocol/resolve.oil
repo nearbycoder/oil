@@ -1,0 +1,271 @@
+// Check contracts against the complete, closed declaration table. Only
+// functions with flat signatures can participate. This makes the offset
+// to the i-th formal independent of the particular names and types.
+fn formal(d: u64, i: u64) -> u64 needs { native } {
+    wrap_add(get(d, 8), wrap_mul(i, 4))
+}
+fn formal_type(d: u64, i: u64) -> u64 needs { native } {
+    wrap_add(formal(d, i), 2)
+}
+fn require_flat(d: u64) -> unit needs { native, args, stdout } {
+    if get(d, 15) != 0 { syntax(get(d, 15), "unsupported_signature") }
+}
+
+fn concrete(d: u64) -> bool needs { native } {
+    d != 0 && get(d, 10) == RECORD && type_parameter_count(d) == 0
+}
+
+fn record_for(key: u64) -> u64 needs { native, args, stdout } {
+    let d = resolve(key);
+    if !concrete(d) { syntax(key, "expected_concrete_record") };
+    d
+}
+
+fn protocol_for(key: u64) -> u64 needs { native, args, stdout } {
+    let p = resolve(key);
+    if p == 0 || get(p, 10) != PROTOCOL { syntax(key, "unknown_protocol") };
+    p
+}
+
+// A generated call must reach an ordinary function, including when its
+// position could otherwise be parsed as a special form or a statement.
+fn check_callable(t: u64) -> unit needs { native, args, stdout } {
+    if builtin(t) != unknown_flag() || is_name(t, "main") ||
+        is_name(t, "ok") || is_name(t, "err") || is_name(t, "defer") ||
+        is_name(t, "and_then") || is_name(t, "recover") || is_name(t, "run") ||
+        is_name(t, "true") || is_name(t, "false") || is_name(t, "if") ||
+        is_name(t, "while") || is_name(t, "for") || is_name(t, "fold") || is_name(t, "range") ||
+        is_name(t, "match") || is_name(t, "let") || is_name(t, "try") ||
+        is_name(t, "borrow") || is_name(t, "break") || is_name(t, "continue") {
+        syntax(t, "reserved_function")
+    }
+}
+
+fn variable_at(d: u64, t: u64) -> bool needs { native } {
+    if get(d, 10) == METHOD { is_name(t, "Self") } else { same_name(get(d, 12), t) }
+}
+
+fn check_type(d: u64, t: u64, output: bool) -> unit needs { native, args, stdout } {
+    if !variable_at(d, t) && !unsigned_type_at(t) && !is_name(t, "bool") &&
+        !is_name(t, "bytes") && !is_name(t, "slice") && !(output && is_name(t, "unit")) &&
+        !concrete(resolve(t)) { syntax(t, "unsupported_contract_type") }
+}
+
+// The only rewritten tokens are marked explicitly. Reuse the file index
+// field of this single input after scanning. 1 denotes the concrete type,
+// 2..17 a method slot in the selected implementation.
+fn mark_edit(t: u64, slot: u64) -> unit needs { native } {
+    put(token(t), 4, slot)
+}
+
+fn check_contract(d: u64) -> unit needs { native, args, stdout } {
+    require_flat(d);
+    let method = get(d, 10) == METHOD;
+    if !method {
+        check_callable(cell(d));
+        let key = get(d, 12);
+        if is_name(key, "Self") || resolve(key) != 0 { syntax(key, "ambiguous_type_parameter") };
+        put(d, 13, protocol_for(get(d, 13)))
+    };
+    let used = fold i in range(get(d, 4)) with seen = false {
+        let name = formal(d, i);
+        if variable_at(d, name) { syntax(name, "ambiguous_type_use") };
+        let t = formal_type(d, i);
+        check_type(d, t, false);
+        if variable_at(d, t) {
+            if !method { mark_edit(t, 1) };
+            true
+        } else { seen }
+    };
+    if method {
+        if get(d, 4) == 0 || !is_name(formal_type(d, 0), "Self") {
+            syntax(cell(d), "expected_self_parameter")
+        }
+    } else {
+        if !used { syntax(get(d, 12), "unused_type_parameter") }
+    };
+    let t = get(d, 5);
+    check_type(d, t, true);
+    if !method && variable_at(d, t) { mark_edit(t, 1) }
+}
+
+// Methods may choose different formal names. Compare the full ordered
+// type list, return and declared effect set, even for an unused mapping.
+fn substituted(t: u64, r: u64) -> u64 needs { native } {
+    if is_name(t, "Self") { cell(r) } else { t }
+}
+
+fn check_target(m: u64, r: u64, key: u64) -> unit needs { native, args, stdout } {
+    check_callable(key);
+    let d = resolve(key);
+    if d == 0 || get(d, 10) != FUNCTION { syntax(key, "expected_method_function") };
+    require_flat(d);
+    if get(d, 4) != get(m, 4) { syntax(key, "method_arity_mismatch") };
+    for i in range(get(m, 4)) {
+        if !same_name(substituted(formal_type(m, i), r), formal_type(d, i)) {
+            syntax(formal_type(d, i), "method_parameter_mismatch")
+        }
+    };
+    if !same_name(substituted(get(m, 5), r), get(d, 5)) {
+        syntax(get(d, 5), "method_return_mismatch")
+    };
+    if get(m, 11) != get(d, 11) { syntax(key, "method_effect_mismatch") }
+}
+
+// After the scanner's EOF row, 256 rows of 18 cells hold the protocol,
+// record and up to 16 function name tokens. Keys are resolved declaration
+// addresses. Neither source order nor a spelling prefix can break a tie.
+fn impl_row(i: u64) -> u64 { wrap_add(2922000, wrap_mul(METHOD_LIMIT + 2, i)) }
+fn method_slot(p: u64, m: u64) -> u64 {
+    wrap_add(1, wrap_sub(symbol_id(m), symbol_id(p)))
+}
+fn lookup_impl(p: u64, r: u64) -> u64 needs { native } {
+    fold i in range(cell(41)) with found = 0 {
+        let row = impl_row(i);
+        if cell(row) == p && get(row, 1) == r { row } else { found }
+    }
+}
+
+fn check_impl(d: u64) -> unit needs { native, args, stdout } {
+    let p = protocol_for(cell(d));
+    let r = record_for(get(d, 13));
+    if lookup_impl(p, r) != 0 { syntax(get(d, 13), "duplicate_impl") };
+    if cell(41) == 256 { syntax(cell(d), "impl_limit") };
+    let row = impl_row(cell(41));
+    inc(41);
+    set(row, p);
+    put(row, 1, r);
+    set(7, next_token(get(d, 2)));
+    while cell(7) < get(d, 3) {
+        let key = ident();
+        let m = find_method(p, key);
+        if m == 0 { syntax(key, "unknown_method") };
+        let slot = method_slot(p, m);
+        if get(row, slot) != 0 { syntax(key, "duplicate_mapping") };
+        expect("=", "expected_assignment");
+        let target = ident();
+        expect(";", "expected_semicolon");
+        check_target(m, r, target);
+        put(row, slot, target)
+    };
+    for i in range(get(p, 4)) {
+        if get(row, wrap_add(i, 2)) == 0 { syntax(get(d, 3), "missing_method") }
+    }
+}
+
+fn check_instance(d: u64) -> unit needs { native, args, stdout } {
+    check_callable(cell(d));
+    let generic = resolve(get(d, 12));
+    if generic == 0 || get(generic, 10) != TEMPLATE { syntax(get(d, 12), "unknown_template") };
+    let r = record_for(get(d, 13));
+    let row = lookup_impl(get(generic, 13), r);
+    if row == 0 { syntax(get(d, 13), "missing_impl") };
+    if cell(42) == 256 { syntax(cell(d), "instance_limit") };
+    for i in range(cell(42)) {
+        let other = get(2927000, i);
+        if get(other, 14) == generic && get(other, 15) == row {
+            syntax(cell(d), "duplicate_instance")
+        }
+    };
+    put(2927000, cell(42), d);
+    inc(42);
+    put(d, 14, generic);
+    put(d, 15, row);
+    inc(wrap_add(generic, 14))
+}
+
+// Count top-level arguments exactly once per call, skipping complete
+// nested groups. Oil permits one trailing comma.
+fn argument_count(open: u64) -> u64 needs { native, args, stdout } {
+    let end = cell(link(open));
+    set(43, next_token(open));
+    set(44, 0);
+    while cell(43) < end {
+        if first(cell(43)) == 44 { syntax(cell(43), "empty_argument") };
+        inc(44);
+        while cell(43) < end && first(cell(43)) != 44 {
+            let pair = cell(link(cell(43)));
+            if pair > cell(43) { set(43, pair) };
+            inc(43)
+        };
+        if cell(43) < end { inc(43) }
+    };
+    cell(44)
+}
+
+fn member_name(i: u64) -> bool needs { native } {
+    first(previous(i)) == 46 && first(wrap_sub(i, 2)) != 46
+}
+
+fn dispatch(d: u64, i: u64) -> unit needs { native, args, stdout } {
+    let p = get(d, 13);
+    let name = wrap_add(i, 3);
+    let open = next_token(name);
+    if open >= get(d, 3) || !alpha(first(name)) || !is_name(open, "(") {
+        syntax(i, "expected_method_call")
+    };
+    if member_name(i) { syntax(i, "ambiguous_type_use") };
+    let m = find_method(p, name);
+    if m == 0 { syntax(name, "unknown_method") };
+    if argument_count(open) != get(m, 4) { syntax(name, "call_arity_mismatch") };
+    if (get(m, 11) & get(d, 11)) != get(m, 11) { syntax(name, "missing_method_effect") };
+    mark_edit(i, method_slot(p, m))
+}
+
+fn qualifier(i: u64) -> bool needs { native } {
+    is_name(i, ":") && is_name(next_token(i), ":")
+}
+
+fn call_at(i: u64, end: u64) -> bool needs { native } {
+    first(next_token(i)) == 40 ||
+        (is_name(next_token(i), "<") && wrap_add(i, 4) < end &&
+         alpha(first(wrap_add(i, 2))) && is_name(wrap_add(i, 3), ">") && first(wrap_add(i, 4)) == 40)
+}
+
+fn check_body(d: u64) -> unit needs { native, args, stdout } {
+    let generic = get(d, 10) == TEMPLATE;
+    if generic && get(d, 14) == 0 { syntax(cell(d), "missing_instantiation") };
+    let begin = next_token(get(d, 2));
+    for j in range(wrap_sub(get(d, 3), begin)) {
+        let i = wrap_add(begin, j);
+        if generic && same_name(i, get(d, 12)) {
+            if qualifier(next_token(i)) {
+                dispatch(d, i)
+            } else {
+                if j < 3 || !is_name(wrap_sub(i, 3), "let") || !alpha(first(wrap_sub(i, 2))) ||
+                    !is_name(previous(i), ":") || !is_name(next_token(i), "=") {
+                    syntax(i, "ambiguous_type_use")
+                };
+                mark_edit(i, 1)
+            }
+        } else {
+            if qualifier(i) && get(token(previous(i)), 4) < 2 { syntax(i, "unknown_qualifier") };
+            // Skip variant constructors and qualified methods, but still
+            // check a plain call after a record label or update prefix.
+            if alpha(first(i)) && call_at(i, get(d, 3)) && !member_name(i) &&
+                !qualifier(wrap_sub(i, 2)) {
+                let callee = resolve(i);
+                if callee != 0 && get(callee, 10) == TEMPLATE { syntax(i, "use_named_instance") }
+            }
+        }
+    }
+}
+
+fn validate() -> unit needs { native, args, stdout } {
+    for i in range(cell(8)) {
+        let d = decl(i);
+        if get(d, 10) == METHOD || get(d, 10) == TEMPLATE { check_contract(d) }
+    };
+    for i in range(cell(8)) {
+        let d = decl(i);
+        if get(d, 10) == IMPLEMENTATION { check_impl(d) }
+    };
+    for i in range(cell(8)) {
+        let d = decl(i);
+        if get(d, 10) == INSTANCE { check_instance(d) }
+    };
+    for i in range(cell(8)) {
+        let d = decl(i);
+        if get(d, 10) == FUNCTION || get(d, 10) == TEMPLATE { check_body(d) }
+    }
+}
