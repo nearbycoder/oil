@@ -1,0 +1,151 @@
+// Reference model stores eight independent 64-cell arrays. It models
+// reservation totals but has no packed layout, offsets or generation math.
+fn model_put(i: u64, n: u64) -> unit needs { native } { let ignored = put_cell(i, n); }
+fn model_slot(i: u64) -> u64 { wrap_add(10000, wrap_mul(67, i)) }
+fn model_handle(i: u64) -> u64 needs { native } { cell(model_slot(i)) }
+fn model_cap(i: u64) -> u64 needs { native } { cell(wrap_add(model_slot(i), 1)) }
+fn model_len(i: u64) -> u64 needs { native } { cell(wrap_add(model_slot(i), 2)) }
+fn model_byte(i: u64, j: u64) -> u64 { wrap_add(wrap_add(model_slot(i), 3), j) }
+
+fn model_total(depth: u64) -> u64 needs { native } {
+    fold i in range(depth) with total = 0 { wrap_add(total, model_cap(i)) }
+}
+
+fn model_check(a: u64) -> unit needs { native } {
+    let depth = cell(9000);
+    expect(arena_check(a), depth);
+    expect(arena_remaining(a), wrap_sub(64, model_total(depth)));
+    expect(arena_slots_left(a), wrap_sub(8, depth));
+    for i in range(depth) {
+        let h = model_handle(i);
+        if model_cap(i) == 0 {
+            reject(buf_len(a, h), 4)
+        } else {
+            expect(buf_capacity(a, h), model_cap(i));
+            expect(buf_len(a, h), model_len(i));
+            for j in range(model_len(i)) {
+                expect(buf_get(a, h, j), cell(model_byte(i, j)))
+            }
+        }
+    };
+    let stale = cell(9001);
+    if stale != 0 {
+        reject(buf_push(a, stale, 255), 4);
+        reject(arena_rewind(a, stale), 4)
+    };
+    require_test(cell(1999) == 123 && cell(2046) == 127, "workspace canaries")
+}
+
+fn model_alloc(a: u64, capacity: u64) -> unit needs { native } {
+    let depth = cell(9000);
+    let r = if capacity == 0 { arena_mark(a) } else { arena_alloc(a, capacity) };
+    if depth == 8 || wrap_add(model_total(depth), capacity) > 64 {
+        reject(r, 3)
+    } else {
+        let base = model_slot(depth);
+        model_put(base, must_value(r));
+        model_put(wrap_add(base, 1), capacity);
+        model_put(wrap_add(base, 2), 0);
+        model_put(9000, wrap_add(depth, 1))
+    }
+}
+
+fn model_drop(a: u64, i: u64) -> unit needs { native } {
+    let depth = cell(9000);
+    let h = model_handle(i);
+    if model_cap(i) == 0 {
+        expect(arena_rewind(a, h), wrap_sub(model_total(depth), model_total(i)));
+        model_put(9001, h);
+        model_put(9000, i)
+    } else {
+        if wrap_add(i, 1) != depth {
+            reject(arena_free(a, h), 6)
+        } else {
+            expect(arena_free(a, h), model_cap(i));
+            model_put(9001, h);
+            model_put(9000, i)
+        }
+    }
+}
+
+fn model_reserve(a: u64, i: u64, n: u64) -> unit needs { native } {
+    let r = buf_reserve(a, model_handle(i), n);
+    if wrap_add(i, 1) != cell(9000) {
+        reject(r, 6)
+    } else {
+        if n == 0 || n < model_len(i) {
+            reject(r, 1)
+        } else {
+            if wrap_add(model_total(i), n) > 64 {
+                reject(r, 3)
+            } else {
+                expect(r, n);
+                model_put(wrap_add(model_slot(i), 1), n)
+            }
+        }
+    }
+}
+
+fn model_resize(a: u64, i: u64, n: u64, byte: u64) -> unit needs { native } {
+    let r = buf_resize(a, model_handle(i), n, byte);
+    if n > model_cap(i) {
+        reject(r, 3)
+    } else {
+        expect(r, n);
+        for j in range(n) {
+            if j >= model_len(i) { model_put(model_byte(i, j), byte) }
+        };
+        model_put(wrap_add(model_slot(i), 2), n)
+    }
+}
+
+fn model_push(a: u64, i: u64, byte: u64) -> unit needs { native } {
+    let r = buf_push(a, model_handle(i), byte);
+    let n = model_len(i);
+    if n == model_cap(i) {
+        reject(r, 3)
+    } else {
+        expect(r, wrap_add(n, 1));
+        model_put(model_byte(i, n), byte);
+        model_put(wrap_add(model_slot(i), 2), wrap_add(n, 1))
+    }
+}
+
+fn model_step(a: u64, r: u64) -> unit needs { native } {
+    let depth = cell(9000);
+    let i = if depth > 0 { (r / 1024) % depth } else { 0 };
+    let action = (r / 268435456) % 16;
+    let n = (r / 4294967296) % 19;
+    let byte = r / 72057594037927936;
+    if depth == 0 || action < 5 {
+        model_alloc(a, if action == 0 { 0 } else { wrap_add(n, 1) })
+    } else {
+        if action < 7 || model_cap(i) == 0 {
+            model_drop(a, i)
+        } else {
+            if action == 7 { model_reserve(a, i, n) };
+            if action == 8 || action == 9 { model_resize(a, i, n, byte) };
+            if action >= 10 && action < 15 { model_push(a, i, byte) };
+            if action == 15 {
+                expect(arena_reset(a), model_total(depth));
+                model_put(9001, model_handle(i));
+                model_put(9000, 0)
+            }
+        }
+    };
+    model_check(a)
+}
+
+fn test_model() -> unit needs { native } {
+    model_put(1999, 123);
+    model_put(2046, 127);
+    model_put(9000, 0);
+    model_put(9001, 0);
+    let a = must_value(arena_new(2000, 46, 8));
+    let last = fold step in range(16384) with seed = 627 {
+        let r = wrap_add(wrap_mul(seed, 6364136223846793005), 1442695040888963407);
+        model_step(a, r);
+        r
+    };
+    expect(arena_close(a), 0)
+}

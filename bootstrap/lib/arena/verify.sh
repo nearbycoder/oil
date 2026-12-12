@@ -9,7 +9,7 @@ esac
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 sources=(arena.oil buffer.oil io.oil)
-tests=(tests/check.oil tests/owner.oil tests/slots.oil tests/buffer.oil tests/malformed.oil tests/main.oil)
+tests=(tests/check.oil tests/owner.oil tests/slots.oil tests/buffer.oil tests/malformed.oil tests/model.oil tests/main.oil)
 
 verify_program() {
     local name=$1
