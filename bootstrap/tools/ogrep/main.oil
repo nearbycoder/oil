@@ -219,17 +219,25 @@ fn skip_rows(base: u64, end: u64, sep: u64) -> unit needs { native } {
     let rows = packed_count(base, size, sep);
     if rows != 0 {
         let skip_count = put_cell(32, wrap_add(cell(32), rows));
-        let scan_start = put_cell(74, end);
-        while cell(74) > base {
-            let size_left = wrap_sub(cell(74), base);
-            let width = if size_left > 64 { 64 } else { size_left };
-            let at = wrap_sub(cell(74), width);
-            let mask = packed_mask(at, width, sep);
-            if mask != 0 {
-                let current_start = put_cell(63, wrap_sub(wrap_add(at, 64), leading_zeros(mask)));
-                let finish_scan = put_cell(74, base);
-            } else {
-                let earlier = put_cell(74, at);
+        // Resolve the common case with one mask. Only long prefixes
+        // without a separator in their last 64 bytes need the cursor.
+        let tail = if size > 64 { wrap_sub(end, 64) } else { base };
+        let last_mask = packed_mask(tail, wrap_sub(end, tail), sep);
+        if last_mask != 0 {
+            let current_start = put_cell(63, wrap_sub(wrap_add(tail, 64), leading_zeros(last_mask)));
+        } else {
+            let scan_start = put_cell(74, tail);
+            while cell(74) > base {
+                let size_left = wrap_sub(cell(74), base);
+                let width = if size_left > 64 { 64 } else { size_left };
+                let at = wrap_sub(cell(74), width);
+                let mask = packed_mask(at, width, sep);
+                if mask != 0 {
+                    let current_start = put_cell(63, wrap_sub(wrap_add(at, 64), leading_zeros(mask)));
+                    let finish_scan = put_cell(74, base);
+                } else {
+                    let earlier = put_cell(74, at);
+                }
             }
         }
     }

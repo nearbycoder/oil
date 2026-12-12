@@ -156,6 +156,13 @@ def cases(modern):
                                        b"z" * 270000 + b"a" + sep + b"a")
         yield [*flags, "-nb", "a", "staged.txt"], b""
 
+    # Find the prior separator directly or in an earlier mask word.
+    # The intervening nonmatches keep the search on the sparse path.
+    for sep, flags in ((b"\n", []), (b"\0", ["--null-data"])):
+        sample = b"".join(b"-" * 320 + sep + b"." * start + b"needle" + sep
+                          for start in (*range(65), 65, 127, 128, 129, 4096, 65536))
+        yield [*flags, "-nb", "needle"], sample
+
     # Interleaved count cursors split at a real terminator. Exercise
     # mismatched candidate pairs, unequal halves, an earlier hit carried
     # through a read and the transition to a finite match budget.
