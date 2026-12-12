@@ -1,13 +1,20 @@
 # Oil 0.2 development ledger
 
 These are six workstreams with open acceptance tests. Evidence below
-names the compiler or study that produced it. Use the [agent guide](../llms.txt)
+names the compiler or study that produced it. Use the [agent guide](../AGENTS.md)
 for commands and the [platform matrix](platform-bootstrap.md) for target
 boundaries. A successful check covers the selected language rules. It
 cannot guarantee successful system calls, valid external data or enough
 memory at runtime.
 
 ## Changes for existing programs
+
+* At `2e2fd1ef`, the Linux checker accepts [guarded subtraction](../bootstrap/tests/ordered-sub/)
+  on two immutable unsigned locals in either arm of an order comparison.
+  The [locked tile example](../bootstrap/examples/tiles/) now uses ordinary
+  subtraction. [Independent tests](../bootstrap/tests/tile-project/) compare
+  53,819 spans per Linux target including reversed and maximum endpoints.
+  A successful subtraction proof can still include zero.
 
 * As of `df7a2bd4`, Linux checks `--must-use` through calls that can end the
   process. Match a pending result **before** calling an assertion or helper
@@ -252,15 +259,17 @@ including a direct enum constructor and a zero-trip fold. Immutable
 aliases retain known enum tags when all reachable arms agree. A changing
 fold or a call returning an enum leaves the tag unknown.
 
-[Execution traces](../bootstrap/tests/result-paths/) at `480db0b7`
-agreed with `--must-use` on 450 functions, with 8,257 executions on
+[Execution traces](../bootstrap/tests/result-paths/) at `2e2fd1ef`
+agreed with `--must-use` on 456 functions, with 8,269 executions on
 each Linux target. The original missed drop through an exiting helper
 and extra rejection through a generic identity now have required tests.
 The compiler summarizes exit and return paths for the first boolean,
 option or result parameter. It can lose correlations among arguments.
 The guard test now follows a known boolean enum payload across aliases.
-Two extra rejections remain in the fold and loop index probes. Run `bootstrap/tests/result-paths/verify.sh --exact` to require
-agreement on those as well.
+The former [fold outcome](../bootstrap/tests/fold-truth/) and
+[loop index](../bootstrap/tests/index-reads/) discrepancies now pass
+the required suite. These proofs cover invariant boolean outcomes and
+specific guaranteed indices. General loop reasoning remains open.
 
 [oguard](../bootstrap/tools/oguard/) and [olint](../bootstrap/tools/olint/)
 can flag lost errors. [oloan](../bootstrap/tools/oloan/) can trace overlapping
@@ -503,15 +512,15 @@ at `e17bd323` scales `i16` samples by `i8` gains, sums in `i32` and
 clips to `i16`. Tests cover all 65,536 sample values per channel and
 split or incomplete frames.
 
-At `480db0b7`, Apple silicon rebuilt its signed compiler twice,
+At `2e2fd1ef`, Apple silicon rebuilt its signed compiler twice,
 reproduced both Linux seeds and five tool builds, and rejected an
 incomplete import and oversized code without creating output. The
 [Windows suite](../bootstrap/targets/windows/README.md#native-windows-verification-over-ssh)
-at `480db0b7` passed 222 cases on Windows x64 and rebuilt the PE compiler twice.
+at `2e2fd1ef` passed 224 cases on Windows x64 and rebuilt the PE compiler twice.
 The rebuilt compiler generated the Windows-hosted Linux compiler,
 which reproduced both Linux seeds. The Intel Mac compiler rebuilt
 twice using a Linux syscall adapter. The [locked project suite](../bootstrap/targets/macos/tests/projects/)
-at `82e45d17` checked 19 tests across five applications and matched the
+at `6c118c2a` checked 19 tests across five applications and matched the
 12 cross-built images on Apple silicon.
 
 The [portable suite](../bootstrap/tests/portable/) at `480db0b7` ran 27 programs
