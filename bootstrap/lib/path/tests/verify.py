@@ -52,11 +52,15 @@ def builds(directory, name, sources):
 def main():
     with tempfile.TemporaryDirectory() as temp:
         directory = Path(temp)
-        library = ['layout.oil']
+        library = ['layout.oil', 'parts.oil']
         probes = builds(directory, 'probe', [*library, 'tests/probe.oil'])
+        spans = builds(directory, 'spans', [*library, 'tests/spans.oil'])
         for cpu, command in probes.items():
             checks = compare(command, 'separator', cases.separators())
             checks += compare(command, 'layout', cases.layouts())
+            checks += compare(command, 'anchor', cases.anchors())
+            if subprocess.check_output(spans[cpu], timeout=15) != b'bcd':
+                raise AssertionError('wrong copied span')
             print(f'{checks} lexical path comparisons passed on linux-{cpu}')
         if GUEST not in RUNNERS:
             print(f'Built linux-{GUEST}. Set {KEY} to compare both seeds and run the other target.')

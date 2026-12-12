@@ -24,6 +24,7 @@ fn main() -> unit needs { args, stdout } {
             probe_show(path_rooted(text, windows));
             probe_show(path_absolute(text, windows))
         };
+        if equal(mode, "anchor") { probe_show(path_anchor_end(text, windows)) };
         if equal(mode, "separator") {
             print(path_separator(windows));
             print(if path_is_separator(probe_number(extra), windows) { 1 } else { 0 })

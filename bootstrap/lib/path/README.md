@@ -37,6 +37,24 @@ namespaces such as `\\?\` and `\\.\` are unsupported.
 
 Error 1 means an oversized input and error 2 an unsupported or malformed
 Windows anchor. The library treats component names as opaque bytes.
+## Byte spans
+
+Add [parts.oil](parts.oil) after the layout file. `path_anchor_end(text,
+windows)` counts the volume plus the root separator when present. A
+POSIX double root counts two separators. A bare UNC volume needs no
+trailing separator.
+
+`path_span(text, first, end)` checks a half-open byte range and returns
+one compact value. Recover the byte offsets with `path_span_start(span)`
+and `path_span_end(span)`. There is no Unicode boundary check.
+`path_copy(text, span, start, capacity)` needs `native` and writes one
+byte per cell without a terminator. It checks the span against the supplied
+text and checks the entire destination before writing. The returned count
+may be zero. Error 3 indicates a bad source range. Error 4 indicates a
+short or invalid destination.
+
+## Tests
+
 Run `./verify.sh` for differential tests. Use `QEMU_AARCH64` on x64
 or `QEMU_X86_64` on ARM64 to execute the other target as well and
 check byte-identical compiler output.

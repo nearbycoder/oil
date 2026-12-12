@@ -1,0 +1,33 @@
+fn span_check(actual: result, good: bool, expected: u64) -> u64 needs { native } {
+    match actual {
+        ok(n) {
+            if !good || n != expected { let unused = fault("wrong span value", n); };
+            n
+        }
+        err(code) {
+            if good || code != expected { let unused = fault("wrong span error", code); };
+            0
+        }
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    let text = "a/bcd";
+    let top = 18446744073709551615;
+    let span = span_check(path_span(text, 2, 5), true, 16389);
+    let bad_order = span_check(path_span(text, 3, 2), false, 3);
+    let bad_first = span_check(path_span(text, top, 3), false, 3);
+    let bad_end = span_check(path_span(text, 0, top), false, 3);
+    let empty = span_check(path_span(text, 5, 5), true, 40965);
+    let at_end = span_check(path_copy(text, empty, 4194304, 0), true, 0);
+    let sentinel = put_cell(4194301, 999);
+    let forged = span_check(path_copy(text, top, 4194301, 3), false, 3);
+    let wrong = span_check(path_copy("abc", span, 4194301, 3), false, 3);
+    let short = span_check(path_copy(text, span, 4194301, 2), false, 4);
+    let too_far = span_check(path_copy(text, span, 4194301, 4), false, 4);
+    let overflow = span_check(path_copy(text, span, top, 4), false, 4);
+    let huge = span_check(path_copy(text, span, 1, top), false, 4);
+    if cell(4194301) != 999 { let unused = fault("partial copy", 0); };
+    let n = span_check(path_copy(text, span, 4194301, 3), true, 3);
+    let output = write_cells(4194301, n);
+}

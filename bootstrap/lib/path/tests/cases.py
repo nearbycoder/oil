@@ -37,3 +37,13 @@ def layouts():
         for invalid in ('', 'host', 'host/', 'host//share', '/server/share',
                         '?/C:/dir', './pipe/name', '../share', 'host/./q', 'host/..'):
             yield ('w', prefix + invalid, ''), ('e2',) * 4
+
+def anchors():
+    for (mode, text, _), (kind, size, rooted, _) in layouts():
+        if isinstance(kind, str):
+            end = kind
+        elif kind == 2:
+            end = 2
+        else:
+            end = size + int(rooted and size < len(text.encode()))
+        yield (mode, text, ''), (end,)
