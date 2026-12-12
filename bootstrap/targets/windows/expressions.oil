@@ -168,12 +168,33 @@ fn bit_or_numeric() -> u64 needs { native } {
     }
 }
 
+fn packed_search() -> u64 needs { native } {
+    if eat("packed_find") { 75 } else {
+        if eat("packed_find2") { 76 } else {
+            if eat("packed_find_special") { 77 } else {
+                if eat("packed_find_pair") { 78 } else { 0 }
+            }
+        }
+    }
+}
+
+fn packed_scan() -> u64 needs { native } {
+    if eat("packed_count") { 79 } else {
+        if eat("packed_mask") { 80 } else {
+            if eat("packed_pair_mask") { 81 } else { packed_search() }
+        }
+    }
+}
+
 fn packed_operation() -> u64 needs { native } {
     if eat("packed_get") { 70 } else {
         if eat("packed_word") { 71 } else {
             if eat("packed_set") { 72 } else {
                 if eat("packed_put_word") { 73 } else {
-                    if eat("packed_copy") { 74 } else { bit_or_numeric() }
+                    if eat("packed_copy") { 74 } else {
+                        let scan = packed_scan();
+                        if scan != 0 { scan } else { bit_or_numeric() }
+                    }
                 }
             }
         }

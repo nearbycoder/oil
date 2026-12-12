@@ -364,6 +364,54 @@ fn packed_move(slot: u64) -> unit needs { native } {
     resolve(empty)
 }
 
+fn packed_scan_code(op: u64, slot: u64) -> unit needs { native } {
+    first_two(slot);
+    let pair = op == 78 || op == 81;
+    let either = op == 76 || op == 77;
+    // RCX = start, RDX = candidate count, RAX = match byte or pair.
+    code("483d"); word(if pair || either { 65535 } else { 255 });
+    checked("0f86");
+    if op >= 80 { code("4883fa40"); checked("0f86") };
+    code("41b8000000024929d0"); checked("0f83");
+    code("4c39c1"); checked("0f86");
+    if pair {
+        // Every nonempty adjacent-pair search needs one extra byte.
+        code("4885d2");
+        let empty = branch("0f84");
+        code("4c39c1"); checked("0f82");
+        resolve(empty)
+    };
+    packed_base();
+    code("4901c94189c2");
+    if either { code("4189c341c1eb08") };
+    // R8 indexes candidates relative to the start. RAX holds a count or
+    // mask, or is replaced by the absolute offset at the search exit.
+    code("4531c031c0");
+    let loop = pc();
+    code("4939d0");
+    let end = branch("0f83");
+    let high = if either {
+        code("47381c01"); branch("0f84")
+    } else { 0 };
+    let special = if op == 77 {
+        // Signed byte < 32 covers both ASCII controls and all high bytes.
+        code("43803c0120"); branch("0f8c")
+    } else { 0 };
+    code(if pair { "6647391401" } else { "47381401" });
+    let match_site = branch(if op < 79 { "0f84" } else { "0f85" });
+    if op == 79 { code("48ffc0") };
+    if op >= 80 { code("4c0fabc0") };
+    if op >= 79 { resolve(match_site) };
+    code("49ffc0e9"); relative(loop);
+    resolve(end);
+    if op < 79 {
+        resolve(match_site);
+        if either { resolve(high) };
+        if op == 77 { resolve(special) };
+        code("4a8d0401")
+    }
+}
+
 fn lower(i: u64) -> unit needs { native } {
     let d = descriptor(i);
     let op = cell(d);
@@ -412,7 +460,8 @@ fn lower(i: u64) -> unit needs { native } {
     if op == 50 { call_helper(cell(add(d, 2)), value) };
     if op == 51 { code("4881c478060000c3") };
     if op >= 70 && op <= 73 { packed_access(op, value) };
-    if op == 74 { packed_move(value) }
+    if op == 74 { packed_move(value) };
+    if op >= 75 && op <= 81 { packed_scan_code(op, value) }
 }
 
 fn lower_range(start: u64, end: u64) -> unit needs { native } {

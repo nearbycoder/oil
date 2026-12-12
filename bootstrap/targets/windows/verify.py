@@ -178,6 +178,42 @@ def guards():
                0 if accepted else 2)
 
 
+def scan_cases():
+    data = bytearray(b"A" * 80)
+    data[10:20] = bytes([66, 65, 66, 66, 127, 128, 255, 0, 31, 32])
+    data[66:68] = b"AB"
+    source = "fn main()->unit needs{native,stdout}{"
+    for i in range(0, len(data), 8):
+        value = int.from_bytes(data[i:i+8], "little")
+        source += f"let s{i}=packed_put_word({i},{value});"
+    output = []
+    for start, count in [(3, 64), (3, 0), (10, 7), (13, 5), (14, 5), (18, 2),
+                         (33554432, 0), (33554367, 64)]:
+        chunk = data[start:start+count+1].ljust(count+1, b"\x00")
+        hits = [i for i in range(count) if chunk[i] == 65]
+        pairs = [i for i in hits if chunk[i+1] == 66]
+        either = [i for i in range(count) if chunk[i] in (31, 255)]
+        special = [i for i in range(count) if chunk[i] in (67, 68) or not 32 <= chunk[i] < 128]
+        for name, needle, expected in [
+            ("find", 65, start + min(hits, default=count)),
+            ("find2", 31 + 256 * 255, start + min(either, default=count)),
+            ("find_special", 67 + 256 * 68, start + min(special, default=count)),
+            ("find_pair", 65 + 256 * 66, start + min(pairs, default=count)),
+            ("count", 65, len(hits)),
+            ("mask", 65, sum(1 << i for i in hits)),
+            ("pair_mask", 65 + 256 * 66, sum(1 << i for i in pairs)),
+        ]:
+            source += f"print(packed_{name}({start},{count},{needle}));"
+            output.append(expected)
+    source += "print(packed_count(80,33554352,0))}"
+    output.append(33554352)
+    yield source.encode(), "".join(f"{n}\n" for n in output).encode(), 0
+    for expr in ["find(0,18446744073709551615,0)", "count(33554431,2,0)",
+                 "find2(0,0,65536)", "find_special(0,1,65536)", "find_pair(33554431,1,0)",
+                 "mask(0,65,0)", "mask(0,0,256)", "pair_mask(33554368,64,1)"]:
+        yield f"fn main()->unit needs{{native}}{{let x=packed_{expr};}}".encode(), b"", 2
+
+
 def packed_cases():
     full = 2**64 - 1
     # Python snapshots the RHS before assigning an overlapping byte range.
@@ -231,6 +267,7 @@ def run(folder, host):
     env.pop("DISPLAY", None)
     env.pop("WAYLAND_DISPLAY", None)
     fixed = [
+        *scan_cases(),
         *packed_cases(),
         bit_counts(),
         (b'fn main()->unit needs{args,stdout}{let d=if argc()==0{4}else{5};'
@@ -368,6 +405,9 @@ def run(folder, host):
          ["item"] * 257, b"", 1),
     ]
     bad = [
+        b'fn main()->unit{let x=packed_find(0,0,0);}',
+        b'fn main()->unit needs{native}{let x=packed_count(0,true,0);}',
+        b'fn main()->unit needs{native}{let x=packed_pair_mask(0,64,false);}',
         b'fn main()->unit{let x=packed_get(0);}',
         b'fn main()->unit needs{native}{let x=packed_put_word(1,true);}',
         b'fn main()->unit needs{native}{let x=packed_copy("x",1,2);}',

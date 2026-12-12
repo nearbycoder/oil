@@ -94,6 +94,15 @@ overlapping spans and returns the count. Empty spans may start one past
 the end. All five operations require `native`. Invalid ranges or bytes
 above 255 exit with status 2 before the operation touches memory.
 
+The scalar scans `packed_find`, `packed_find2`, `packed_find_special`,
+`packed_find_pair`, `packed_count`, `packed_mask` and `packed_pair_mask`
+take a byte offset, a candidate count and a byte or 16-bit pair. All
+require `native`. Find returns the absolute offset or start plus count.
+`find2` accepts either byte, and `find_special` also stops below 32 or
+above 127. Adjacent pairs match low byte first and require one extra
+readable byte for a nonempty scan. Masks accept at most 64 candidates
+and set bit i for a match at start plus i. Out-of-range arguments exit 2.
+
 A final `process_exit` accepts a u64 expression and requires
 `native`. It uses the low eight bits. Ordinary return exits with zero.
 The generator accepts line comments. It rejects other
