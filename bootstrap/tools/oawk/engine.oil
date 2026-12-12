@@ -1309,7 +1309,13 @@ fn ae_fmt_string(v: u64, kind: u64, width: u64, precision: u64) -> unit needs { 
     } else { ae_append(ae_ptr(text),n) };
     if cell(2300303) != 0 { ae_repeat(32,pad) }
 }
-fn ae_fmt_number(v: u64, kind: u64, width: u64, precision: u64) -> unit needs { native, stdout } {
+fn ae_fmt_number(v: u64, requested: u64, width: u64, precision: u64) -> unit needs { native, stdout } {
+    let value = ae_number(v);
+    // GNU awk switches an out-of-range unsigned conversion to %g,
+    // including its default precision and alternate-form padding.
+    let unsigned = requested == 111 || requested == 117 || requested == 120 || requested == 88;
+    let limit = if an_negative(value) { an_uint(9223372036854775808) } else { an_uint(18446744073709551615) };
+    let kind = if unsigned && an_cmp(an_abs(value),limit) == 2 { 103 } else { requested };
     let hex_real = kind == 97 || kind == 65;
     let floating = hex_real || (kind >= 101 && kind <= 103) || (kind >= 69 && kind <= 71);
     let hex = kind == 120 || kind == 88;
@@ -1319,7 +1325,6 @@ fn ae_fmt_number(v: u64, kind: u64, width: u64, precision: u64) -> unit needs { 
         if hex_real { 19 } else { if floating { 6 } else { 1 } }
     };
     if cell(2300310) != 0 && places > 18 { ae_bad("oawk excessive numeric precision at record") };
-    let value = ae_number(v);
     let out = ae_temp(384);
     let alt = cell(2300307) != 0;
     let size = if alt && floating { an_render_alt(value,out,kind,places) } else { an_render(value,out,kind,places) };
