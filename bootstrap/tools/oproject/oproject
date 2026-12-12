@@ -8,13 +8,15 @@ unset CDPATH
 
 usage() {
     cat <<'HELP'
-Usage: oproject check [DIRECTORY] [--json] [--locked|--unlocked]
-       oproject build [DIRECTORY] -o FILE [--target TARGET] [--json] [--locked|--unlocked]
-       oproject test  [DIRECTORY] [--json] [--locked|--unlocked]
+Usage: oproject check [DIRECTORY] [--json] [--locked|--unlocked] [--cache-dir DIR]
+       oproject build [DIRECTORY] -o FILE [--target TARGET] [--json] [--locked|--unlocked] [--cache-dir DIR]
+       oproject test  [DIRECTORY] [--json] [--locked|--unlocked] [--cache-dir DIR]
        oproject lock  [DIRECTORY]
 Use the current directory by default. Check, build and test verify Oil.lock
 and print one JSON report. Use --unlocked while editing. Build requires a
 new output path. Test runs pure test_*() -> bool functions on the host.
+Use --cache-dir with a trusted private directory to reuse successful
+checks and compiled images. Test always runs the test executable.
 Lock prints a candidate Oil.lock to stdout and leaves the project unchanged.
 Targets default to the host. Linux supports linux-x64 and linux-arm64.
 Apple silicon supports macos-arm64.
@@ -35,7 +37,11 @@ locked=true
 stage=usage
 tmp=
 publish=
+cache_dir=
+cache_hit=
+pending=
 cleanup() {
+    if [[ -n $pending ]]; then rm -f -- "$pending"; fi
     if [[ -n $tmp ]]; then rm -rf -- "$tmp"; fi
     if [[ -n $publish ]]; then rm -rf -- "$publish"; fi
 }
@@ -50,9 +56,12 @@ finish() {
     if [[ $status == 0 ]]; then ok=true; fi
     printf '{"schema":"oil.project.v1","command":"%s","locked":%s,"target":"%s","ok":%s,"stage":"%s"' \
         "$cmd" "$locked" "$target" "$ok" "$stage"
+    if [[ -n $cache_hit ]]; then
+        printf ',"cache":{"key":"%s","hit":%s}' "$cache_key" "$cache_hit"
+    fi
     if [[ -n $message ]]; then
-        message=${message//\\/\\\\}
-        message=${message//\"/\\\"}
+        # Bash versions disagree on backslashes in replacement strings.
+        message=$(printf '%s\n' "$message" | sed 's/\\/\\\\/g; s/"/\\"/g')
         printf ',"message":"%s"' "$message"
     fi
     if [[ -n $field ]]; then
@@ -72,6 +81,11 @@ json=
 while (( $# )); do
     case $1 in
         --json) [[ $cmd != lock && -z $json ]] || finish 2 'unexpected --json'; json=yes ;;
+        --cache-dir)
+            [[ $cmd != lock && -z $cache_dir && -n ${2:-} && $2 != -* ]] || finish 2 'expected one cache directory'
+            cache_dir=$2
+            if [[ $cache_dir != /* ]]; then cache_dir=$PWD/$cache_dir; fi
+            shift ;;
         --locked|--unlocked)
             [[ $cmd != lock && -z $mode ]] || finish 2 'unexpected lock mode'
             mode=$1
@@ -114,21 +128,36 @@ fi
 stage=pack
 action=snapshot-locked
 if [[ $locked == false ]]; then action=snapshot; fi
-if ! "$tmp/opack" "$action" "$directory" > "$tmp/snapshot" 2> "$tmp/error"; then
+pack=("$tmp/opack" "$action" "$directory")
+if [[ -n $cache_dir ]]; then pack+=(--manifest-digest); fi
+if ! "${pack[@]}" > "$tmp/snapshot" 2> "$tmp/error"; then
     finish 2 "$(<"$tmp/error")"
 fi
-mkdir "$tmp/project"
-cd -- "$tmp/project"
-sources=()
-while :; do
-    IFS= read -r -d '' path || finish 2 'incomplete snapshot'
-    if [[ -z $path ]]; then break; fi
-    IFS= read -r -d '' source || finish 2 'incomplete source'
-    if [[ $path == */* ]]; then mkdir -p -- "${path%/*}"; fi
-    printf '%s' "$source" > "$path"
-    sources+=("$path")
-done < "$tmp/snapshot"
-(( ${#sources[@]} > 0 )) || finish 2 'empty snapshot'
+
+if [[ -n $cache_dir ]]; then
+    source "$tools/oproject/cache.sh"
+    # A test key also needs the generated module and replacement path.
+    if [[ $cmd != test ]]; then cache_lookup; fi
+fi
+
+if [[ $cache_hit != true ]]; then
+    stage=pack
+    mkdir "$tmp/project"
+    cd -- "$tmp/project"
+    sources=()
+    {
+        if [[ -n $cache_dir ]]; then IFS= read -r digest || finish 2 'missing manifest digest'; fi
+        while :; do
+            IFS= read -r -d '' path || finish 2 'incomplete snapshot'
+            if [[ -z $path ]]; then break; fi
+            IFS= read -r -d '' source || finish 2 'incomplete source'
+            if [[ $path == */* ]]; then mkdir -p -- "${path%/*}"; fi
+            printf '%s' "$source" > "$path"
+            sources+=("$path")
+        done
+    } < "$tmp/snapshot"
+    (( ${#sources[@]} > 0 )) || finish 2 'empty snapshot'
+fi
 
 if [[ $cmd == test ]]; then
     stage=discover
@@ -140,45 +169,58 @@ if [[ $cmd == test ]]; then
         finish 2 'cannot generate test driver'
     fi
     entry=$(<"$tmp/entry")
+    if [[ -n $cache_dir ]]; then cache_lookup suite entry project/.suite.oil; fi
     # A library has no main until we add the test driver.
     if [[ $entry == - ]]; then sources+=(.suite.oil); fi
 fi
 
 stage=check
-if ! "$seed" check --json "${sources[@]}" > "$tmp/check"; then
+if [[ $cache_hit != true ]] && ! "$seed" check --json "${sources[@]}" > "$tmp/check"; then
     [[ -s $tmp/check ]] || finish 2 'compiler check failed'
     finish 2 'compiler rejected project' check "$tmp/check"
 fi
-if [[ $cmd == check ]]; then finish 0 '' check "$tmp/check"; fi
+if [[ $cmd == check ]]; then
+    if [[ $cache_hit == false ]]; then cache_store; fi
+    finish 0 '' check "$tmp/check"
+fi
 
 if [[ $cmd == build ]]; then
     stage=build
-    # Compile beside the destination, then publish the complete inode
+    # Stage beside the destination, then publish the complete inode
     # without clobbering an existing path (even a dangling symlink).
     publish=$(mktemp -d "${output%/*}/.oproject.XXXXXXXX")
-    build=(build "${sources[@]}" -o "$publish/image")
-    # The Mach-O compiler emits only macos-arm64 and requires -o FILE last.
-    if [[ $host != macos-arm64 ]]; then build+=(--target "$target"); fi
-    "$seed" "${build[@]}" || finish 2 'compiler build failed'
+    if [[ $cache_hit == true ]]; then
+        cache_image "$publish/image"
+    else
+        build=(build "${sources[@]}" -o "$publish/image")
+        # The Mach-O compiler emits only macos-arm64 and requires -o FILE last.
+        if [[ $host != macos-arm64 ]]; then build+=(--target "$target"); fi
+        "$seed" "${build[@]}" || finish 2 'compiler build failed'
+        if [[ $cache_hit == false ]]; then cache_store "$publish/image"; fi
+    fi
     # POSIX link takes two exact paths, including when the second is a directory.
     link "$publish/image" "$output" || finish 2 'cannot create new output file'
     finish 0 '' check "$tmp/check"
 fi
 
 stage=test-build
-if [[ $entry != - ]]; then
-    mv -- "$entry" .original
-    mv -- .suite.oil "$entry"
-fi
-if ! "$seed" build "${sources[@]}" -o "$tmp/tests"; then
-    if ! "$seed" check --json "${sources[@]}" > "$tmp/check" && [[ -s $tmp/check ]]; then
-        finish 2 'compiler rejected test driver' check "$tmp/check"
-    fi
-    finish 2 'cannot compile test driver'
-fi
-if [[ $entry != - ]]; then
-    mv -- .original "$entry"
+if [[ $cache_hit == true ]]; then
+    cache_image "$tmp/tests"
 else
+    if [[ $entry != - ]]; then
+        mv -- "$entry" .original
+        mv -- .suite.oil "$entry"
+    fi
+    if ! "$seed" build "${sources[@]}" -o "$tmp/tests"; then
+        if ! "$seed" check --json "${sources[@]}" > "$tmp/check" && [[ -s $tmp/check ]]; then
+            finish 2 'compiler rejected test driver' check "$tmp/check"
+        fi
+        finish 2 'cannot compile test driver'
+    fi
+    if [[ $entry != - ]]; then mv -- .original "$entry"; fi
+    if [[ $cache_hit == false ]]; then cache_store "$tmp/tests"; fi
+fi
+if [[ $entry == - ]]; then
     # Negative array indices are unavailable in the system Bash on macOS.
     unset "sources[${#sources[@]}-1]"
 fi

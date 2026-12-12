@@ -30,7 +30,12 @@ def snapshot(project, paths):
     expected = b"".join(
         path.encode() + b"\0" + (project / path).read_bytes() + b"\0" for path in paths
     ) + b"\0"
-    assert run(project, "snapshot") == run(project, "snapshot-locked") == expected
+    digest = sha256((project / "Oil.pack").read_bytes()).hexdigest().encode()
+    for command in ("snapshot", "snapshot-locked"):
+        assert run(project, command) == expected
+        assert run(project.parent, command, project.name, "--manifest-digest") == (
+            digest + b"  Oil.pack\n" + expected
+        )
 
 
 def graph(project):
@@ -223,6 +228,9 @@ def diagnostics(project):
     run(project, error="usage")
     run(project, "build", error="usage")
     run(project, "list", ".", ".", error="usage")
+    run(project, "list", ".", "--manifest-digest", error="usage")
+    run(project, "snapshot", "--manifest-digest", error="usage")
+    run(project, "snapshot-locked", ".", "--unknown", error="usage")
     assert b"bundle" in run(project, "--help")
     run(project, "bundle", error="missing file: Oil.pack")
     first = "root a\npackage a\n"
@@ -301,14 +309,21 @@ def locks(project):
     lock.write_bytes(entries + b"\n")
     run(project, "locked", error="unexpected data")
     run(project, "snapshot-locked", error="unexpected data")
+    run(project, "snapshot-locked", ".", "--manifest-digest", error="unexpected data")
     lock.write_bytes(entries[:-1])
     run(project, "locked", error="Oil.lock mismatch: a.oil")
     lock.write_bytes(entries)
     source.write_text("// changed")
     run(project, "locked", error="Oil.lock mismatch: a.oil")
     run(project, "snapshot-locked", error="Oil.lock mismatch: a.oil")
+    run(project, "snapshot-locked", ".", "--manifest-digest", error="Oil.lock mismatch: a.oil")
     manifest.write_text(manifest.read_text() + "# edited")
     run(project, "locked", error="Oil.lock mismatch: Oil.pack")
+    run(project, "snapshot-locked", ".", "--manifest-digest", error="Oil.lock mismatch: Oil.pack")
+    digest = sha256(manifest.read_bytes()).hexdigest().encode()
+    assert run(project, "snapshot", ".", "--manifest-digest") == (
+        digest + b"  Oil.pack\na.oil\0// changed\0\0"
+    )
     lock.write_bytes(run(project, "lock"))
     assert run(project, "locked") == source.read_bytes()
 

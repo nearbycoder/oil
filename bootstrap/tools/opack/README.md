@@ -130,6 +130,15 @@ the exit status and final marker before using the stream. For example,
 the project driver can compile copies of exactly the checked bytes without
 reopening the original files or losing their names in diagnostics.
 
+For a cache key that includes the exact manifest bytes, use
+`opack snapshot-locked DIRECTORY --manifest-digest` or
+`opack snapshot DIRECTORY --manifest-digest`. Specify `.` for the current
+directory. The flag prefixes the binary stream with the first line of
+the candidate lock, consisting of the SHA-256 digest in lowercase hex,
+two spaces, `Oil.pack` and LF. The digest covers the same bytes the
+packager parsed, including comments and line endings. The locked form
+still verifies the entire lock before writing any output.
+
 For a new project or an intentional update, run the following from the
 project directory with `opack` on your PATH. Review and commit `Oil.lock`
 with the source changes.

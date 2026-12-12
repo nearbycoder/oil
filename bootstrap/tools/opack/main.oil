@@ -116,10 +116,10 @@ fn snapshot() -> unit needs { native } {
     inc(10)
 }
 
-fn assemble(list: bool, lock: bool, verify: bool) -> unit needs { native, fs, stderr, stdout } {
+fn assemble(list: bool, lock: bool, verify: bool, manifest_digest: bool) -> unit needs { native, fs, stderr, stdout } {
     let size = read_project("Oil.pack", 10000, 131072);
     if verify { set(15, read_project("Oil.lock", 200000, 200000)) };
-    if lock || verify { sha256(10000, size, 400000) };
+    if lock || verify || manifest_digest { sha256(10000, size, 400000) };
     parse_manifest(size);
     resolve();
     stage(lock || verify);
@@ -131,6 +131,7 @@ fn assemble(list: bool, lock: bool, verify: bool) -> unit needs { native, fs, st
         if list || lock || verify { metadata(text(source_token(id)), id, !list, verify) }
     };
     if verify && cell(11) != cell(15) { fail("unexpected data after final Oil.lock entry", "") };
+    if manifest_digest { metadata("Oil.pack", 0, true, false) };
     if cell(22) != 0 { snapshot() };
     match packed_write(8388608, cell(10)) {
         ok(count) {}
@@ -139,7 +140,7 @@ fn assemble(list: bool, lock: bool, verify: bool) -> unit needs { native, fs, st
 }
 
 fn main() -> unit needs { args, native, fs, stderr, stdout } {
-    let usage = "usage: opack bundle|list|lock|locked|snapshot|snapshot-locked [DIRECTORY]";
+    let usage = "usage: opack bundle|list|lock|locked [DIRECTORY] or opack snapshot|snapshot-locked [DIRECTORY [--manifest-digest]]";
     let command = arg(0);
     if argc() == 1 && equal(command, "--help") {
         print(usage);
@@ -150,13 +151,17 @@ fn main() -> unit needs { args, native, fs, stderr, stdout } {
         print("  locked   verify Oil.lock before emitting the bundle");
         print("  snapshot         NUL-delimited path and original source pairs");
         print("  snapshot-locked  verify Oil.lock before emitting the snapshot");
+        print("  --manifest-digest  prefix a snapshot with the Oil.pack SHA-256 line");
         process_exit(0)
     };
     let list = equal(command, "list");
     let lock = equal(command, "lock");
     let verify = equal(command, "locked") || equal(command, "snapshot-locked");
     if equal(command, "snapshot") || equal(command, "snapshot-locked") { set(22, 1) };
-    if argc() > 2 || !(list || lock || verify || cell(22) != 0 || equal(command, "bundle")) { fail(usage, "") };
-    project_dir(if argc() == 2 { arg(1) } else { "." });
-    assemble(list, lock, verify)
+    let digest = cell(22) != 0 && argc() == 3 && equal(arg(2), "--manifest-digest");
+    if argc() > 2 && !digest { fail(usage, "") };
+    if cell(22) != 0 && argc() == 2 && equal(arg(1), "--manifest-digest") { fail(usage, "") };
+    if !(list || lock || verify || cell(22) != 0 || equal(command, "bundle")) { fail(usage, "") };
+    project_dir(if argc() >= 2 { arg(1) } else { "." });
+    assemble(list, lock, verify, digest)
 }

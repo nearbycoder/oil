@@ -3,6 +3,7 @@
 from pathlib import Path
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -27,8 +28,8 @@ def run(cwd, *args, status=0, stderr=False):
     return proc.stdout
 
 
-def project(cwd, command, *args, status=0, stage=None, stderr=False):
-    raw = run(cwd, DRIVER, command, *args, status=status, stderr=stderr)
+def project(cwd, command, *args, status=0, stage=None, stderr=False, driver=DRIVER):
+    raw = run(cwd, driver, command, *args, status=status, stderr=stderr)
     assert raw.count(b"\n") == 1, raw
     data = json.loads(raw)
     assert data["schema"] == "oil.project.v1" and data["command"] == command, data
@@ -130,8 +131,11 @@ def rename(folder):
 def errors(folder):
     for args in [("check", "--bad"), ("test", "--target", HOST), ("check", ".", "."),
                  ("build", "-o"), ("build", "-o", "--json"), ("build", "--target", "bsd"),
-                 ("test", "--locked", "--unlocked"), ("check", "-o", "output")]:
+                 ("test", "--locked", "--unlocked"), ("check", "-o", "output"),
+                 ("check", "--cache-dir"), ("test", "--cache-dir", "--json"),
+                 ("check", "--cache-dir", "a", "--cache-dir", "b")]:
         project(folder, *args, stage="usage", status=2)
+    run(folder, DRIVER, "lock", "--cache-dir", "a", status=2, stderr=True)
     dest = folder / "output"
     unsupported = ("linux-x64", "linux-arm64") if HOST == "macos-arm64" else ("macos-arm64",)
     for target in (*unsupported, f"invalid:{HOST}"):
@@ -194,6 +198,9 @@ def cases(folder):
     assert result["tests"][-1]["ok"] and result["tests"][-1]["name"] == "test_true"
     source.write_text("fn test_library()->bool{true}")
     assert project(folder, "test", "--unlocked")["suite"]["passed"] == 1
+    for hit in (False, True):
+        data = project(folder, "test", "--unlocked", "--cache-dir", "library")
+        assert data["cache"]["hit"] is hit and data["suite"]["passed"] == 1
     source.write_text("fn main()->unit{undefined()} fn test_library()->bool{true}")
     assert project(folder, "test", "--unlocked", stage="check", status=2)["check"]["ok"] is False
     source.write_text("fn main()->unit{}")
@@ -207,12 +214,176 @@ def cases(folder):
     assert limit["index"]["error"]["code"] == "source_limit"
 
 
+def caching(folder):
+    cache = folder / "my cache $(false)"
+    entries = cache / "oproject-v1"
+    options = ["--cache-dir", cache.name]
+
+    def cached(command, *args, hit=False, **kwargs):
+        data = project(folder, command, *options, *args, **kwargs)
+        assert data["cache"]["hit"] is hit, data
+        key = data["cache"]["key"]
+        assert len(key) == 64 and key == bytes.fromhex(key).hex()
+        return entries / key
+
+    keys = {}
+    for cmd in ("check", "test"):
+        expected = project(folder, cmd)
+        assert "cache" not in expected
+        keys[cmd] = cached(cmd)
+        warm = project(folder, cmd, *options, "--locked", "--json")
+        assert warm.pop("cache") == {"key": keys[cmd].name, "hit": True}
+        assert warm == expected
+    assert cached("check", "--unlocked") != keys["check"]
+    for target in filter(None, (HOST, OTHER)):
+        direct = (TMP / f"direct-{target}").read_bytes()
+        output = folder / target
+        args = ["--target", target, "-o", output]
+        keys[target] = cached("build", *args)
+        output.write_bytes(b"keep")
+        project(folder, "build", *options, *args, status=2, stderr=True)
+        assert output.read_bytes() == b"keep"
+        output.unlink()
+        output.symlink_to("missing")
+        project(folder, "build", *options, *args, status=2, stderr=True)
+        assert output.is_symlink() and not output.exists()
+        output.unlink()
+        assert cached("build", *args, hit=True) == keys[target]
+        assert output.read_bytes() == direct and os.access(output, os.X_OK)
+        if target == "macos-arm64":
+            run(folder, "/usr/bin/codesign", "--verify", "--strict", output)
+    assert len(set(keys.values())) == len(keys)
+    project(folder, "build", "--cache-dir", "./new/subdir", "-o", "new", status=2, stage="cache")
+    assert not (folder / "new").exists()
+    entries.chmod(0o755)
+    project(folder, "check", *options, status=2, stage="cache")
+    entries.chmod(0o700)
+
+    # Truncated, damaged and intact but misplaced records must all be misses.
+    keys["check"].write_bytes(b"short")
+    assert cached("check") == keys["check"]
+    keys["test"].write_bytes(keys[HOST].read_bytes())
+    assert cached("test") == keys["test"]
+    image = keys[HOST]
+    good = image.read_bytes()
+    image.write_bytes(good[:-1] + bytes([good[-1] ^ 1]))
+    project(folder, "build", *options, "-o", image, status=2, stage="cache")
+    assert image.read_bytes() != good
+    assert cached("build", "-o", "repaired") == image
+    assert image.read_bytes() == good
+    assert run(folder, folder / "repaired") == b"Remaining stock: 12\n"
+    image.unlink()
+    image.symlink_to(keys["test"])
+    project(folder, "build", *options, "-o", "unsafe", status=2, stage="cache")
+    assert image.is_symlink() and not (folder / "unsafe").exists()
+    image.unlink()
+    image.write_bytes(good)
+
+    lock = folder / "Oil.lock"
+    original = lock.read_bytes()
+    lock.write_bytes(original + b"\n")
+    cached("check", "--unlocked", hit=True)
+    for cmd, args in [("check", []), ("test", []), ("build", ["-o", "stale"])]:
+        data = project(folder, cmd, *options, *args, status=2, stage="pack")
+        assert "cache" not in data and "unexpected data" in data["message"]
+    assert not (folder / "stale").exists()
+    lock.write_bytes(original)
+    for name, edit in [("Oil.pack", "# comment"), (PATHS[-1], "// main"), (PATHS[0], "// vendor")]:
+        path = folder / name
+        path.write_text(path.read_text() + edit + "\n")
+        stale = project(folder, "check", *options, status=2, stage="pack")
+        assert f"Oil.lock mismatch: {name}" in stale["message"]
+        cached("check", "--unlocked")
+        lock.write_bytes(run(folder, DRIVER, "lock"))
+        cached("check")
+        cached("test")
+    main = folder / PATHS[-1]
+    main.write_text(main.read_text().replace("20, 8", "21, 8"))
+    cached("build", "-o", "edited", "--unlocked")
+    assert run(folder, folder / "edited") == b"Remaining stock: 13\n"
+    main.write_text("fn main()->unit{missing()}")
+    for _ in range(2):
+        rejected = cached("check", "--unlocked", status=2)
+        assert not rejected.exists()
+
+
+def concurrent(folder):
+    # Several cold producers may compile. Each destination has one winner.
+    outputs = ["same", "same", "a", "b", "c", "d"]
+    args = [DRIVER, "build", "--cache-dir", "concurrent"]
+    processes = [subprocess.Popen([*args, "-o", name], cwd=folder, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE) for name in outputs]
+    keys = set()
+    for name, proc in zip(outputs, processes):
+        raw, error = proc.communicate(timeout=30)
+        data = json.loads(raw)
+        keys.add(data["cache"]["key"])
+        if proc.returncode:
+            assert name == "same" and proc.returncode == 2
+            assert "cannot create new output" in data["message"]
+        else:
+            assert data["ok"] and not error
+    assert sum(p.returncode == 0 for p in processes) == len(set(outputs))
+    for name in set(outputs):
+        assert (folder / name).read_bytes() == (TMP / f"direct-{HOST}").read_bytes()
+    key, = keys
+    assert project(folder, "build", *args[2:], "-o", "warm")["cache"] == {"key": key, "hit": True}
+    assert [p.name for p in (folder / "concurrent/oproject-v1").iterdir()] == [key]
+
+
+def compiler_identity(folder):
+    # A temporary seed wrapper supplies a test runner whose result we can
+    # change independently of the Oil inputs, even on a compilation hit.
+    root = TMP / "toolchain"
+    tools = root / "tools"
+    shutil.copytree(DRIVER.parent, tools / "oproject")
+    for tool in ("opack", "oindex"):
+        (tools / tool).symlink_to(ROOT / "tools" / tool)
+    wrapper = root / "seeds" / SEED.name
+    wrapper.parent.mkdir()
+    stream = folder / "stream"
+    wrapper.write_text(f'''#!/usr/bin/env bash
+set -eu
+if [[ $1 == build && ${{!#}} == */tests ]]; then
+    cat > "${{!#}}" <<'RUNNER'
+#!/usr/bin/env bash
+cat {shlex.quote(str(stream))}
+RUNNER
+    chmod +x "${{!#}}"
+else
+    exec {shlex.quote(str(SEED))} "$@"
+fi
+''')
+    wrapper.chmod(0o755)
+
+    def test(status=0):
+        return project(folder, "test", "--cache-dir", "cache",
+                       driver=tools / "oproject/oproject", status=status)
+
+    stream.write_bytes(b"111")
+    first = test()
+    assert not first["cache"]["hit"] and first["suite"]["passed"] == 3
+    stream.write_bytes(b"010")
+    warm = test(status=1)
+    assert warm["cache"]["hit"] and warm["suite"]["failed"] == 2
+    stream.write_bytes(b"111")
+    wrapper.write_text(wrapper.read_text() + "# new seed identity\n")
+    second = test()
+    assert not second["cache"]["hit"] and first["cache"]["key"] != second["cache"]["key"]
+    suite = tools / "oproject/suite.oil"
+    suite.write_text(suite.read_text().replace("fn main()->unit needs{stdout}", "fn main() -> unit needs{stdout}"))
+    assert not test()["cache"]["hit"]
+
+
 assert b"Usage:" in run(TMP, DRIVER, "--help")
 app = TMP / "stock counter $(false)"
 example(shutil.copytree(EXAMPLE, app))
 rename(app)
 errors(shutil.copytree(EXAMPLE, TMP / "errors"))
 cases(TMP / "cases")
+for verify in (caching, concurrent, compiler_identity):
+    verify(shutil.copytree(EXAMPLE, TMP / verify.__name__))
+print("Verified cache hits, invalidation, integrity checks, concurrent publication and fresh test execution")
 targets = f"{HOST} and {OTHER}" if OTHER else HOST
 print(f"Verified locked builds on {targets}, exclusive outputs, diagnostic locations, enum rename and pure tests")
 if OTHER and not EMULATOR:

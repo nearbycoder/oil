@@ -66,12 +66,81 @@ oproject test
 Review and commit the source and lock together. A lock covers the exact
 manifest and source bytes. It excludes the compiler and build target.
 Use a trusted lock, a stable project tree and an executable temporary
-filesystem. The driver unpacks one [snapshot](../opack/#commands-and-locks)
-into a private directory, preserving relative paths and original bytes.
+filesystem. When compiling, the driver unpacks one
+[snapshot](../opack/#commands-and-locks) into a private directory,
+preserving relative paths and original bytes.
 The seed and test generator read only those copies. Build publishes the
 completed image with the system `link` command in the output directory.
 Its parent must already exist and support hard links. Existing files,
 directories and symlinks stay untouched.
+
+## Reuse previous compilations
+
+Check, build and test accept `--cache-dir DIR`. Omit the flag to disable
+persistent caching, the default. Relative cache paths start at the caller's
+working directory. Try two builds with the same cache and fresh output names.
+
+```bash
+set -euo pipefail
+oil=bootstrap/tools/oproject/oproject
+project=bootstrap/examples/project
+out=$(mktemp -d)
+cache=$out/cache
+"$oil" build "$project" --cache-dir "$cache" -o "$out/first"
+"$oil" build "$project" --cache-dir "$cache" -o "$out/second"
+cmp "$out/first" "$out/second"
+"$oil" test "$project" --cache-dir "$cache"
+"$oil" test "$project" --cache-dir "$cache"
+```
+
+After lookup, the JSON report includes `cache.key` (SHA-256) and
+`cache.hit` (boolean). Each command gets a separate entry. A check hit
+reuses the successful compiler report. A build hit also copies the
+executable to a fresh inode before the usual exclusive publication.
+A test hit reuses the compiled runner. **Tests always run**, including
+after a previous failure. The driver generates the test module and reports
+fresh results on every invocation. It never caches test outcomes or
+compiler failures. The seed's own `check.reused` count stays unchanged.
+
+Every request rebuilds the Oil helpers it needs and obtains a fresh
+snapshot. Locked requests verify the full lock before lookup. Unlocked
+requests ignore the lock and use a separate key. The key covers the
+manifest digest, ordered paths and original bytes of every source across
+all dependencies, host, target, command, lock policy, driver scripts,
+seed executable and compiled packager. Test keys also cover the compiled
+suite helper, replacement path and generated source. Even a comment edit
+invalidates a whole project entry. Changing only the output name or
+adding `--json` preserves the key.
+
+Use a **trusted local directory** outside the project and keep the
+toolchain and cache path stable. The driver creates `DIR/oproject-v1`
+with mode 0700 and requires that directory to belong to the current
+user. Reserve it for cache entries. Concurrent writers may duplicate work
+and publish complete entries by atomic rename without lock files. The
+driver checks a private copy against a digest covering its key and bytes,
+then rebuilds on a checksum mismatch. SHA-256 detects accidental damage.
+Anyone who can rewrite entries and digests can supply executable code.
+Avoid shared or downloaded caches. Entries persist without eviction.
+Remove `DIR/oproject-v1` between runs to clear them.
+
+### Local timings
+
+These Linux x64 measurements are median milliseconds for 11 locked
+invocations after one warmup, including process startup. Each cold run
+used a new directory and each hit reused it with a fresh output path.
+The larger project declared [oil.oil](../../oil.oil) as its only source.
+
+| Project and command | Cache disabled | Cold | Hit |
+| --- | ---: | ---: | ---: |
+| Two-package example, check | 8.9 | 13.8 | 11.1 |
+| Two-package example, build | 11.0 | 16.9 | 13.8 |
+| Two-package example, test | 14.6 | 21.1 | 18.4 |
+| Compiler, check | 24.4 | 31.0 | 15.4 |
+| Compiler, build | 36.9 | 44.7 | 17.2 |
+
+Hashing and copying can cost more than recompiling a small project.
+The cache uses the system `sha256sum` on Linux and `shasum -a 256` on
+macOS. Times vary with machine, filesystem and tool versions.
 
 ## Tests
 
@@ -129,7 +198,7 @@ envelope includes `command`, `locked` (requested policy), `target` and
   with code `E080` for invalid signatures or `E081` for false. An empty
   suite reports `E082` in `diagnostics`.
 - On infrastructure or input failures, inspect `stage` and `message`.
-  The stages are `usage`, `bootstrap`, `pack`, `discover`, `check`, `build`,
+  The stages are `usage`, `bootstrap`, `pack`, `cache`, `discover`, `check`, `build`,
   `test-build` and `test`. A discovery error can include an `index`
   object with [oil.index.v1](../oindex/#reading-the-response) coordinates.
   Diagnostics at `test-build` can point into generated code.
@@ -137,7 +206,7 @@ envelope includes `command`, `locked` (requested policy), `target` and
 Check and build follow [opack's bounds](../opack/#bounds-and-verification)
 and the native compiler limits. Test discovery additionally uses the
 indexer's 2 MiB and 524,288-token limits. Generated code also consumes
-compiler space. No build or result cache is shared across invocations.
+compiler space.
 
 ## Verification
 
@@ -149,6 +218,9 @@ seed build and verifies ELF headers on Linux or signatures on macOS.
 The tests also exercise stale locks, duplicate builds, dangling symlinks,
 directory targets, unsupported cross-builds, byte locations, invalid and
 effectful tests, corrupted result streams and the discovery limit.
+Cache cases cover cold and warm builds, invalidation across the package
+graph and toolchain, damaged or misplaced entries, concurrent builds and
+a test runner that changes its output between runs.
 An integration case uses [odoc](../odoc/) coordinates for an oindex rename
 across the vendor and application, checks lock invalidation, recompiles
 and tests the edits, compares executable bytes, then verifies that
