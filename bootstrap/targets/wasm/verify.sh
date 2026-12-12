@@ -32,6 +32,8 @@ done
 "$tmp/native-try" > "$tmp/try"
 "$seed" build ../../tests/portable/typed.oil -o "$tmp/native-typed"
 "$tmp/native-typed" > "$tmp/typed"
+"$seed" build loop-control.oil -o "$tmp/native-loops"
+"$tmp/native-loops" > "$tmp/loops"
 
 # Run the very same example as a native Oil program as well as via Wasm.
 cat > "$tmp/driver.oil" <<'OIL'

@@ -96,7 +96,8 @@ fn group_size() -> u64 { 4 }
   18,446,744,073,709,551,615. Use `match r { ok(v) { v } err(e) { 0 } }`
   to handle a result in Oil.
 - `for i in range(limit) { ... }` evaluates its limit once. Its body must
-  return unit. The index belongs to that body.
+  return unit. The index belongs to that body. Both modes support
+  [`break` and `continue`](#loop-control).
 - A `fold i in range(limit) with state = initial { ... }` carries a u64,
   bool, result, slice, record or enum. Default mode requires a proved upper bound
   of 65,536 iterations for each range. The index is bounded by the range.
@@ -119,6 +120,34 @@ fn group_size() -> u64 { 4 }
   start with `//`.
 - This is a separate subset compiler. Neither mode implements recursion.
   The Linux compiler still emits ELF directly.
+
+### Loop control
+
+`break` exits the nearest enclosing loop body. `continue` skips the rest
+of the iteration. In a `for`, it increments the index once and tests the
+saved limit. In a [runtime `while`](#runtime-checks-and-crude-integration),
+it evaluates the entire condition again. The usual range limits apply
+even if the first iteration always exits.
+
+```oil
+fn main() -> unit needs { stdout } {
+    for i in range(10) {
+        if i == 4 { break };
+        if i % 2 == 0 { continue };
+        print(i)
+    }
+}
+```
+
+This prints 1 and 3. Both statements have type `unit` and work inside
+`if` and `match` arms. Calls and references to bindings named `break` or
+`continue` keep their usual meaning. The compiler still checks types,
+effects and ranges after a jump.
+
+A jump cannot cross a `fold`, including its limit or initializer. It also
+cannot abandon a saved left operand, an earlier argument, a record override
+or the input to `run`. An inner loop can still use both statements in
+those contexts. See [the bounded example](loop-control.oil).
 
 ### Immutable records
 
@@ -686,6 +715,7 @@ It also covers [both result ABIs](verify-wide.mjs),
 [record layouts, labeled arguments, updates and evaluation order](verify-records.mjs),
 [enum matches, nominal results and typed recovery](verify-enums.mjs),
 [range proofs](verify-ranges.mjs), [try bindings](verify-try.mjs),
+[loop control and the native loop fixtures](verify-loop-control.mjs),
 [multi-file diagnostics](verify-modules.mjs),
 [forward calls and cycles](verify-forward.mjs), signed LEB128 boundaries,
 long names and sections, scope, type and arithmetic errors, resource limits

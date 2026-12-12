@@ -1,0 +1,69 @@
+// Compare the same bounded program with native Oil in both Wasm modes.
+enum Action { Skip(bool), Show(u64), Note(bytes), Stop(u64) }
+
+fn main() -> unit needs { stdout } {
+    for i in range(bound(0)) { print("unexpected"); break };
+    for i in range(bound(8)) {
+        match action(i) {
+            Action.Skip(flag) { if flag { continue } }
+            Action.Show(n) { print(n) }
+            Action.Note(text) { write(text); continue; }
+            Action.Stop(n) { print(n); break }
+        };
+        print("shown")
+    };
+
+    // Inferred and explicitly typed result blocks open different numbers
+    // of Wasm labels. Jump both during and after a try initializer.
+    for i in range(8) {
+        let first = if true {
+            let n = try if i == 0 { continue; ok(0) } else { ok(i) };
+            ok(if n == 1 { continue; 0 } else { n })
+        } else { err(0) };
+        let second: result<u64, bytes> = if true {
+            let n = try read(i);
+            if n == 5 { break; };
+            ok(n)
+        } else { err("unexpected") };
+        match first { ok(v) { write(v); write("/") } err(e) { break } };
+        match second { err(e) { print(e); continue } ok(v) { print(v) } }
+    };
+
+    // The inner loop may jump with an outer fold and a saved operand.
+    print(wrap_add(40, fold k in range(2) with total = 0 {
+        for j in range(3) {
+            if j == 0 { continue };
+            if j == 1 { break };
+            print("unexpected")
+        };
+        wrap_add(total, 1)
+    }));
+
+    // The inner limit still belongs to the outer body.
+    for i in range(6) {
+        for j in range(if i == 1 { continue; 0 } else { 2 }) {
+            if j == 0 { continue };
+            break
+        };
+        if false || if i == 3 { break; false } else { true } { print(i) }
+    };
+    for break in range(2) {
+        let continue = break + 10;
+        print(if break == 0 { continue } else { break })
+    };
+    print(continue(break(7)))
+}
+
+fn bound(limit: u8) -> u8 needs { stdout } { write("bound "); print(limit); limit }
+fn action(i: u64) -> Action {
+    if i == 0 { Action.Skip(true) } else {
+        if i == 1 { Action.Show(i) } else {
+            if i == 2 { Action.Note("stop ") } else { Action.Stop(i) }
+        }
+    }
+}
+fn read(n: u64) -> result<u64, bytes> {
+    if n == 3 { err("missing") } else { ok(n) }
+}
+fn break(continue: u64) -> u64 { continue }
+fn continue(break: u64) -> u64 { break }

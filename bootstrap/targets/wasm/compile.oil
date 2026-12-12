@@ -346,6 +346,19 @@ fn block(expected: u64) -> unit needs { native } {
     save(12, expected)
 }
 
+// Count labels that stay open while parsing nested source. A single
+// expression can open several (enum arms, inferred try) or none at all.
+// Instructions emitted entirely inside a primitive need no tracking.
+fn open_label(opcode: u64) -> unit needs { native } {
+    emit(opcode);
+    inc(43)
+}
+
+fn end_label() -> unit needs { native } {
+    emit(11);
+    set(43, sub(cell(43), 1))
+}
+
 // The high 32 bits are a length and the low 32 bits a byte offset.
 // Adding both as i64 before narrowing is essential. Invalid host spans
 // become empty strings. Statically typed calls may also pass literals.
@@ -576,13 +589,13 @@ fn close_block() -> unit needs { native } {
         if !is_result(field(12)) {
             // An inferred block only now knows its success width. Skip
             // the shared error exit on success, and pad on failure.
-            emit(12); emit(1); emit(11);
+            emit(12); emit(1); end_label();
             pad_payload(cell(8), field(7));
             patch_block(field(9), cell(8))
         };
         // Earlier errors can bypass the final expression's interval.
         unknown(cell(8));
-        emit(11)
+        end_label()
     };
     need("}");
     end_scope(field(1));
@@ -684,6 +697,44 @@ fn try_binding() -> unit needs { native } {
     release_payload(pair, b)
 }
 
+// Calls, projections and references to bindings with these names keep
+// their ordinary meaning. Only an unbound, complete statement can jump.
+fn loop_control() -> bool needs { native } {
+    let t = cursor();
+    (is_at(t, "break") || is_at(t, "continue")) &&
+        (is_at(add(t, 1), ";") || is_at(add(t, 1), "}")) && lookup(t) == 0
+}
+
+fn advance_index(slot: u64) -> unit needs { native } {
+    emit(32); unsigned(slot);
+    constant(1); emit(124);
+    emit(33); unsigned(slot)
+}
+
+// Only bodies are targets. Stop at the nearest one before checking any
+// surrounding fold or saved operands. Slot 11 records the loop label's
+// depth. The next outer label is its exit block.
+fn loop_transfer() -> unit needs { native } {
+    for i in range(cell(6)) {
+        let f = parser_frame(sub(cell(6), i));
+        let p = cell(f);
+        must(p != 20, "loop control outside loop");
+        must(p < 13 || p > 15 || get(f, 10) == 0, "loop control cannot cross fold");
+        // Nonlogical binary operators, earlier arguments (including
+        // record overrides) and both service positions of run.
+        must(!((p == 3 && get(f, 2) >= 3) || ((p == 6 || p == 19) && get(f, 3) != 0) ||
+            p == 22 || p == 27), "loop control with pending operands");
+        if p != 15 && p != 24 { continue };
+        let exiting = at_word("break");
+        if !exiting && p == 15 { advance_index(get(f, 8)) };
+        emit(12);
+        unsigned(add(sub(cell(43), get(f, 11)), if exiting { 1 } else { 0 }));
+        break
+    };
+    inc(2);
+    unknown(64)
+}
+
 fn statements(p: u64) -> unit needs { native } {
     if p == 10 {
         if at_word("}") {
@@ -697,14 +748,14 @@ fn statements(p: u64) -> unit needs { native } {
                 save(6, if at_word("try") {
                     must(field(3) == 0, "try binding cannot have a type annotation");
                     if field(7) == 0 {
-                        emit(2);
+                        open_label(2);
                         if is_result(field(12)) {
                             block_type(field(12))
                         } else {
                             // Outer block yields the inferred result, inner
                             // block carries just the tag and error words.
                             save(9, cell(7)); emit(0);
-                            emit(2); save(10, cell(7)); emit(0)
+                            open_label(2); save(10, cell(7)); emit(0)
                         }
                     };
                     ident()
@@ -713,7 +764,7 @@ fn statements(p: u64) -> unit needs { native } {
                 expression(1, field(3))
             } else {
                 phase(12);
-                expression(1, field(12))
+                if loop_control() { loop_transfer() } else { expression(1, field(12)) }
             }
         }
     } else {
@@ -1771,26 +1822,37 @@ fn prefix_value() -> unit needs { native } {
     }
 }
 
+fn begin_loop() -> unit needs { native } {
+    open_label(2); emit(64);
+    open_label(3); emit(64);
+    save(11, cell(43))
+}
+
+fn end_loop() -> unit needs { native } {
+    emit(12); emit(0);
+    end_label(); end_label()
+}
+
 fn prefix() -> unit needs { native } {
     phase(2);
     if eat("while") {
         must(cell(27) != 0, "while requires --runtime");
         // Reenter at the beginning of the condition on each back edge.
-        emit(2); emit(64); emit(3); emit(64);
+        begin_loop();
         save(2, cursor());
         phase(23);
         expression(1, 0)
     } else { prefix_value() }
 }
 
-// A counted loop stores its limit once. The two branches are local to
-// the generated block and loop, even inside another fold or conditional.
+// A counted loop stores its limit once. Both fallthrough and continue
+// advance the index before returning to this test.
 fn loop_body() -> unit needs { native } {
     value(126, 0, if field(4) > 0 { sub(field(4), 1) } else { max_u64() });
     save(8, local_slot(bind(field(2)), 0));
     constant(0);
     emit(33); unsigned(field(8));
-    emit(2); emit(64); emit(3); emit(64);
+    begin_loop();
     emit(32); unsigned(field(8));
     emit(32); unsigned(field(9));
     emit(90); emit(13); emit(1);
@@ -1837,10 +1899,8 @@ fn reduction(p: u64) -> unit needs { native } {
             } else {
                 must(cell(8) == 64, "for requires unit")
             };
-            emit(32); unsigned(field(8));
-            constant(1); emit(124);
-            emit(33); unsigned(field(8));
-            emit(12); emit(0); emit(11); emit(11);
+            advance_index(field(8));
+            end_loop();
             if fold_loop { load_binding(field(7)) };
             end_scope(field(3));
             release_local(field(9));
@@ -1944,7 +2004,7 @@ fn merge_arm() -> unit needs { native } {
 
 fn second_arm() -> unit needs { native } {
     merge_arm();
-    emit(11);
+    end_label();
     phase(2)
 }
 
@@ -1981,7 +2041,7 @@ fn variant_arm() -> unit needs { native } {
     if field(10) < get(d, 3) {
         if get(d, 3) > 2 { emit(32); unsigned(field(3)) };
         emit(65); emit(i); emit(70);
-        emit(4); save(4, cell(7)); emit(0)
+        open_label(4); save(4, cell(7)); emit(0)
     };
     unknown(get(member(d, i), 1));
     bind_payload()
@@ -1997,7 +2057,7 @@ fn finish_variant_arm() -> unit needs { native } {
     } else {
         must(at_word("}"), "too many match arms");
         need("}");
-        for i in range(sub(count, 1)) { emit(11) };
+        for i in range(sub(count, 1)) { end_label() };
         if count > 2 { release_local(field(3)) };
         release_payload(field(8), 0);
         value(cell(8), cell(9), cell(10));
@@ -2028,7 +2088,7 @@ fn match_step(p: u64) -> unit needs { native } {
             let success = !at_word("err");
             save(11, if success { 1 } else { 0 });
             if success { emit(69) };
-            emit(4); save(4, cell(7)); emit(0);
+            open_label(4); save(4, cell(7)); emit(0);
             phase(17);
             payload(success)
         }
@@ -2051,7 +2111,7 @@ fn conditional(p: u64) -> unit needs { native } {
     if p == 7 {
         must(cell(8) == 127, "expected bool condition");
         guard(field(2));
-        emit(4);
+        open_label(4);
         save(4, cell(7));
         emit(0);
         phase(8);
@@ -2067,7 +2127,7 @@ fn conditional(p: u64) -> unit needs { native } {
             } else {
                 must(cell(8) == 64, "missing else");
                 set(field(4), 64);
-                emit(11);
+                end_label();
                 phase(2)
             }
         } else {
@@ -2113,7 +2173,7 @@ fn infix() -> unit needs { native } {
         inc(2);
         if rank < 3 {
             must(cell(8) == 127, "expected bool operand");
-            emit(4); emit(127);
+            open_label(4); emit(127);
             if op == 1 { emit(65); emit(1); emit(5) }
         };
         phase(3);
@@ -2160,7 +2220,7 @@ fn apply_operator() -> unit needs { native } {
     require(field(3) == cell(8), "operand type mismatch", field(6));
     if op < 3 {
         if op == 2 { emit(5); emit(65); emit(0) };
-        emit(11);
+        end_label();
         unknown(127)
     } else {
         if op <= 90 {
@@ -2206,7 +2266,7 @@ fn step() -> unit needs { native } {
     if p == 24 {
         if field(2) != 0 { guard_arm(true, field(8), field(9)) };
         must(cell(8) == 64, "while requires unit");
-        emit(12); emit(0); emit(11); emit(11);
+        end_loop();
         unknown(64); phase(2)
     };
     if p == 25 { variant_payload() };

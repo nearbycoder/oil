@@ -28,6 +28,7 @@
 // 32 counts interned Wasm signatures. 33 selects wide host results.
 // 34 counts nominal declarations. 35..42 hold temporary slot indices
 // while reordering a completed constructor or widening its payload.
+// 43 counts open Wasm labels enclosing source expressions.
 // 100 enables --locations, 101 identifies a path being opened. Diagnostics
 // use 102..106 for coordinates and formatting, 128..456 for the message.
 
