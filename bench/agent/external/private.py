@@ -9,7 +9,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from run import FILES, checked, decode, digest, read
+from run import FILES, TRIALS, checked, decode, digest, read
 
 PINS = {"seedSha256", "scorerSha256", "runnerSha256", "modelSnapshotSha256"}
 PLAN = PINS | {"suiteId", "runId", "observationRunId", "model", "order", "seconds", "maxOutputTokens"}
@@ -104,6 +104,7 @@ def versions():
     return {"schema": "oil.private.trial.v1", "tools": "none",
             "prepareSha256": digest(read(HERE / "private.py")),
             "controllerSha256": digest(read(HERE / "run.py")),
+            "trialHelperSha256": digest(read(TRIALS / "prepare.py")),
             "collectorSha256": digest(read(HERE / "collect.py"))}
 
 

@@ -69,6 +69,9 @@ independent time-stamped custodian **before collection begins**. The
 digest covers the draft manifest including IDs, order, budgets, tool
 versions, exact prompt hashes and a commitment to all case files. It
 also pins the audit logic and [comparison policy](observations.py).
+The controller imports the task IDs and digest function from
+[the shared trial helper](../trials/prepare.py). The collection host
+checks its exact bytes against `trialHelperSha256` before collecting.
 Keep this checkout for replay. Changes to those files invalidate the pin.
 The case commitment hashes a domain prefix, a random 32-byte salt and
 the canonical map of task IDs to exact case-file digests. Keep the salt

@@ -97,10 +97,16 @@ class PrivatePackage(PackageFixture, unittest.TestCase):
             (detached / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(HERE.parent / name, detached / name)
         shutil.copytree(draft, detached / "draft")
-        subprocess.run([sys.executable, "-IB", "-c",
-                        "import sys; sys.path.insert(0,'external'); from pathlib import Path; "
-                        "from private import load_draft; load_draft(Path('draft'),sys.argv[1])", self.pin],
-                       cwd=detached, check=True, timeout=5)
+        load = [sys.executable, "-IB", "-c",
+                "import sys; sys.path.insert(0,'external'); from pathlib import Path; "
+                "from private import load_draft; load_draft(Path('draft'),sys.argv[1])", self.pin]
+        subprocess.run(load, cwd=detached, check=True, timeout=5)
+        # The importer uses this module even when no public tasks are run.
+        with (detached / "trials/prepare.py").open("ab") as f:
+            f.write(b"\n# another revision\n")
+        changed = subprocess.run(load, cwd=detached, capture_output=True, timeout=5)
+        self.assertNotEqual(changed.returncode, 0)
+        self.assertIn(b"private protocol or tool mismatch", changed.stderr)
 
     def test_reject_invalid_ids_files_and_cases(self):
         for order in (["id-a", "id-a"], ["../escape"], ["slug"], []):
