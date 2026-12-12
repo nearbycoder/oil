@@ -1657,10 +1657,20 @@ fn option_scalar(t: u64) -> bool {
     t >= 1 && t <= 3
 }
 
-// IDs 21..28 hold 1..8 unsigned words. IDs 29..40 hold 1..4 inline
-// options per scalar type. All fit a result payload ID without a descriptor.
+// Keep this predicate specific to u64 arrays. The scalar type printer
+// and ocheck's reusable signatures both rely on the one-word elements.
 fn is_fixed_array(t: u64) -> bool {
-    t >= 21 && t <= 40
+    t >= 21 && t <= 28
+}
+
+// IDs 29..40 hold 1..4 inline options per scalar type. All fit a result
+// payload ID without a descriptor.
+fn is_option_array(t: u64) -> bool {
+    t >= 29 && t <= 40
+}
+
+fn is_array_value(t: u64) -> bool {
+    is_fixed_array(t) || is_option_array(t)
 }
 
 fn fixed_type(item: u64, n: u64) -> u64 {
@@ -1676,7 +1686,7 @@ fn fixed_length(t: u64) -> u64 {
 }
 
 fn is_product(t: u64) -> bool {
-    t >= 5 && (is_result(t) || is_option(t) || is_fixed_array(t) || is_record(t))
+    t >= 5 && (is_result(t) || is_option(t) || is_array_value(t) || is_record(t))
 }
 
 fn payload_type(t: u64, success: bool) -> u64 {
@@ -1691,9 +1701,9 @@ fn value_width(t: u64) -> u64 needs { native } {
         let d = record_base(t);
         let width = getn(548000, sub(d, 530000) / 34);
         if width < 16 { width } else { width / 16 }
-    } else { if is_fixed_array(t) {
-        if t <= 28 { sub(t, 20) } else { mul(2, fixed_length(t)) }
-    } else { if is_option(t) { 2 } else { 1 } } }
+    } else { if is_option_array(t) { mul(2, fixed_length(t)) } else {
+        if is_fixed_array(t) { sub(t, 20) } else { if is_option(t) { 2 } else { 1 } }
+    } }
 }
 
 fn type_width(t: u64) -> u64 needs { native } {
@@ -2271,7 +2281,7 @@ fn payload_annotation(optional: bool) -> u64 needs { native, args, stdout } {
         // A 9-bit nominal payload ID cannot carry record type arguments.
         // Arrays and options require a u64 error. Its own annotation
         // still rejects a bracketed range after the u64 token.
-        let success = (is_fixed_array(t) || is_option(t)) && at_word(",") && is_at(add(cursor(), 1), "u64");
+        let success = (is_array_value(t) || is_option(t)) && at_word(",") && is_at(add(cursor(), 1), "u64");
         require(t != 4 && t != 5 && t != 8 && record_arity(t) == 0 &&
             value_width(t) <= 7 && (plain_payload(start) || success),
             "invalid result payload type", sub(pos(start), 10000));
@@ -3017,7 +3027,7 @@ fn special_call(t: u64) -> unit needs { native, args, stdout } {
         state(50);
         // A success can supply the context for none or an array of options.
         let ty = if is_result(f(15)) && is_at(t, "ok") { payload_type(f(15), true) } else { 0 };
-        expr(1, if is_option(ty) || is_fixed_array(ty) { ty } else { 0 })
+        expr(1, if is_option(ty) || is_option_array(ty) { ty } else { 0 })
     }
 }
 
@@ -3744,7 +3754,7 @@ fn array_register(update: bool) -> u64 needs { native, args, stdout } {
 }
 
 fn project_element() -> unit needs { native, args, stdout } {
-    must(is_fixed_array(cell(9)), "expected an array");
+    must(is_array_value(cell(9)), "expected an array");
     inc(5);
     let src = array_register(false);
     let item = fixed_item(cell(9));
@@ -4534,6 +4544,7 @@ fn write_scalar_type(t: u64) -> unit needs { native, stdout } {
     if t == 6 { write("slice") };
     if t == 8 { write("i64") };
     if t == 9 { write("borrow slice") };
+    if is_fixed_array(t) { write("[u64;"); write(sub(t, 20)); write("]") }
 }
 
 fn write_callback_type(t: u64) -> unit needs { native, stdout } {
@@ -4560,14 +4571,12 @@ fn write_value_type(t: u64, d: u64) -> unit needs { native, stdout } {
         write_identifier(getn(107, sub(bound, 10)))
     } else { if is_record(bound) {
         write_identifier(cell(record_base(bound)))
-    } else { if is_option(bound) || is_fixed_array(bound) {
-        let array = is_fixed_array(bound);
+    } else { if is_option(bound) || is_option_array(bound) {
+        let array = is_option_array(bound);
         let item = if array { write("["); fixed_item(bound) } else { bound };
-        if is_option(item) {
-            write("option<");
-            write_scalar_type(option_payload(item));
-            write(">")
-        } else { write_scalar_type(item) };
+        write("option<");
+        write_scalar_type(option_payload(item));
+        write(">");
         if array { write(";"); write(fixed_length(bound)); write("]") }
     } else {
         if is_callback(bound) { write_callback_type(bound) } else {
@@ -4777,7 +4786,7 @@ fn product_argument(expected: u64, actual: u64) -> unit needs { native, args, st
             "option argument mismatch"
         } else { if is_result(expected) || is_result(actual) {
             "result argument mismatch"
-        } else { if is_fixed_array(expected) || is_fixed_array(actual) {
+        } else { if is_array_value(expected) || is_array_value(actual) {
             "array argument mismatch"
         } else { "record argument mismatch" } } }, sub(pos(f(2)), 10000))
     } } }
@@ -5821,7 +5830,7 @@ fn begin_call(t: u64, c: u64) -> unit needs { native, args, stdout } {
             let ty = if f(0) == 61 { f(15) } else {
                 if is_result(f(15)) { payload_type(f(15), true) } else { 0 }
             };
-            expr(1, if (f(0) != 63 && is_option(ty)) || (f(0) != 62 && is_fixed_array(ty)) { ty } else { 0 })
+            expr(1, if (f(0) != 63 && is_option(ty)) || (f(0) != 62 && is_option_array(ty)) { ty } else { 0 })
         } else {
             // Without a signature a callback argument or constructor label
             // would be misread as a binding. Diagnose the callee first.
@@ -6338,7 +6347,7 @@ fn fixed_operation(s: u64) -> unit needs { native, args, stdout } {
     let at = sub(pos(f(6)), 10000);
     if f(4) == 0 {
         let ty = cell(9);
-        require(is_fixed_array(ty), "expected an array", at);
+        require(is_array_value(ty), "expected an array", at);
         must(eat(","), "expected array index argument");
         let item = fixed_item(ty);
         let n = value_width(ty);
@@ -6434,7 +6443,7 @@ fn prefix() -> unit needs { native, args, stdout } {
         save(4, 0);
         save(6, cursor());
         let ty = f(15);
-        expr(1, if is_fixed_array(ty) { fixed_item(ty) } else { if is_option(ty) { ty } else { 1 } })
+        expr(1, if is_option_array(ty) { fixed_item(ty) } else { if is_option(ty) { ty } else { 1 } })
     } else { if c == 33 && eat("!") {
         state(4);
         expr(10, 0)
