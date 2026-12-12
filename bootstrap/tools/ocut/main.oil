@@ -25,9 +25,9 @@ fn cut_append(start: u64, size: u64) -> unit needs { native, stdout } {
     }
 }
 
-fn cut_end() -> unit needs { native, stdout } {
+fn cut_byte(value: u64) -> unit needs { native, stdout } {
     if cell(16) == 33554432 { cut_flush() };
-    let written = packed_set(cell(16), cell(5));
+    let written = packed_set(cell(16), value);
     cut_set(16, wrap_add(cell(16), 1))
 }
 
@@ -42,7 +42,46 @@ fn cut_bytes(start: u64, end: u64) -> unit needs { native, stdout } {
         cut_append(wrap_add(start, offset), wrap_sub(last, offset));
         cut_set(23, wrap_add(at, 2))
     };
-    cut_end()
+    cut_byte(cell(5))
+}
+
+// Cells 23..27 track the current range, field number, start, end,
+// and whether a field has already been emitted (even an empty one).
+fn cut_fields(start: u64, end: u64) -> unit needs { native, stdout } {
+    let fs = cell(3);
+    let first = packed_find(start, wrap_sub(end, start), fs);
+    if first == end {
+        if cell(4) == 0 {
+            cut_append(start, wrap_add(wrap_sub(end, start), 1))
+        }
+    } else {
+        cut_set(23, 64);
+        cut_set(24, 1);
+        cut_set(25, start);
+        cut_set(26, first);
+        cut_set(27, 0);
+        while cell(23) < cell(1) && cell(25) <= end {
+            let range_at = cell(23);
+            let field = cell(24);
+            let at = cell(25);
+            let stop = cell(26);
+            if field >= cell(range_at) {
+                if cell(27) == 1 { cut_byte(fs) };
+                cut_append(at, wrap_sub(stop, at));
+                cut_set(27, 1);
+                if field == cell(wrap_add(range_at, 1)) {
+                    cut_set(23, wrap_add(range_at, 2))
+                }
+            };
+            let next = wrap_add(stop, 1);
+            cut_set(24, wrap_add(field, 1));
+            cut_set(25, next);
+            if next <= end && cell(23) < cell(1) {
+                cut_set(26, packed_find(next, wrap_sub(end, next), fs))
+            }
+        };
+        cut_byte(cell(5))
+    }
 }
 
 fn cut_records(start: u64, end: u64) -> unit needs { native, stdout } {
@@ -51,7 +90,7 @@ fn cut_records(start: u64, end: u64) -> unit needs { native, stdout } {
     while cell(20) < end {
         let row = cell(20);
         let stop = packed_find(row, wrap_sub(end, row), rs);
-        cut_bytes(row, stop);
+        if cell(0) == 102 { cut_fields(row, stop) } else { cut_bytes(row, stop) };
         cut_set(20, wrap_add(stop, 1))
     }
 }

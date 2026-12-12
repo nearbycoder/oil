@@ -46,6 +46,29 @@ def lists():
         compare(["-b", value])
 
 
+def fields():
+    table = b"nomatch\n\na,b,c,d\n,:,,x,\n,,\na,\n,b\n,\na,b,c,d,e,f"
+    for value in ["1", "2", "3", "-3", "6-", "2-4", "3,1-2,5-", "1-"]:
+        compare(["-d,", "-f" + value], table)
+        compare(["-sf" + value, "--delimiter", ","], table)
+        if value != "1-":
+            compare(["--complement", "--fields=" + value, "--delimiter=,"], table)
+    # GNU cut 9.12 gives input-dependent output when the complement
+    # is empty. Use the documented row rules as the oracle here.
+    for flags, expected in [([], b"plain\n\n\n"), (["-s"], b"\n\n")]:
+        got = subprocess.check_output(COMMAND + ["--complement", "-f1-", "-d,", *flags],
+                                      input=b"plain\na,b\n,", env=ENV, timeout=10)
+        assert got == expected
+    compare(["-f", "2-"], b"a\tb\tc\nempty\n\t\n")
+    compare(["--only-delimited", "-sd=", "-f2"], b"key=val\nno\nx=y=z")
+    compare(["-d,", "-d:", "-f2"], b"x,y:b\n")
+    compare(["-d,", "-f2"], b"x" * 131071 + b"," + b"y" * 150000 + b",z")
+    compare(["-d,", "-f65537"], b"," * 65536 + b"found")
+    for args in [["-d,"], ["-d,,", "-f1"], ["-sb1"], ["-b1", "-d,", "-f1"],
+                 ["--fields="], ["--fields", "4,0"], ["-f1", "-d"], ["-b1", "-d,"]]:
+        compare(args)
+
+
 def size_limit():
     record = b"x" * (16 * 1024 * 1024)
     compare(["-b16777216"], record + b"\ny\n")
@@ -57,5 +80,6 @@ def size_limit():
 
 byte_cases()
 lists()
+fields()
 size_limit()
 print(f"ocut: {checks} GNU cut comparisons passed ({COMMAND[-1]})")

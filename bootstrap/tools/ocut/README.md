@@ -1,11 +1,12 @@
 # ocut
 
-Select bytes from standard input with a freestanding Linux executable.
+Select bytes or fields from standard input with a freestanding Linux executable.
 From the repository root, choose a new output path and run
 
 ```sh
 bootstrap/tools/ocut/build.sh out/ocut linux-x64
 printf '2026-02-11 sale\n' | out/ocut -b 1-10
+printf '42,apple,green\n' | out/ocut -d, -f2
 bootstrap/tools/ocut/verify.sh
 ```
 
@@ -31,3 +32,21 @@ in input order. `--complement` selects the gaps in that union.
 For example, `ocut --complement -b2-4,8-` keeps bytes 1 and 5 through 7.
 The list is sorted once in O(n log n) time. Space usage depends on the
 number of ranges, independently of their largest position.
+
+## Fields
+
+`-f LIST` or `--fields=LIST` numbers fields from 1, using the same list
+and complement rules. The delimiter defaults to tab. Set it with
+`-d BYTE` or `--delimiter=BYTE`. An empty argument means NUL. Empty and
+trailing fields count, and output fields are joined with one delimiter.
+An undelimited record passes through unchanged unless `-s` or
+`--only-delimited` suppresses it. Delimited records where no fields match
+still produce a record terminator.
+
+This is literal splitting with a single byte. Quoting, escaped delimiters,
+and using the record terminator itself as a field delimiter are unsupported.
+
+The same record rules apply when a complement selects no fields.
+GNU cut 9.12 can differ on `--complement -f1-` with undelimited or
+unterminated input and with `-s`. Tests specify the expected bytes
+directly for that case.
