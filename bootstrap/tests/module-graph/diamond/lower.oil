@@ -1,0 +1,6 @@
+use sample;
+use inspect;
+
+fn lower() -> u8[LOW..=HIGH] {
+    inspect(sample("", LOW))
+}

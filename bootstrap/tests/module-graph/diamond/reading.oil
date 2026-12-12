@@ -1,0 +1,3 @@
+use limits;
+
+record Reading(value: u8[LOW..=HIGH], tagged: bool);

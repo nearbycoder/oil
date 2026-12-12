@@ -1,0 +1,4 @@
+use limits;
+
+const WIDTH: u64[1..=HIGH] = HIGH - LOW;
+const LIMIT: u64 = LOW + WIDTH;

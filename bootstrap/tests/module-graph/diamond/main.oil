@@ -1,0 +1,9 @@
+use lower;
+use upper;
+use lower;
+
+fn main() -> unit needs { stdout } {
+    print(lower());
+    print(upper());
+    print(WIDTH)
+}

@@ -1,0 +1,6 @@
+use reading;
+use window;
+
+fn sample(tag: bytes, value: u64[LOW..=LIMIT]) -> Reading {
+    Reading(value, len(tag) != 0)
+}

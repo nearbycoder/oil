@@ -1,0 +1,6 @@
+use window;
+use reading;
+
+fn inspect(item: Reading) -> u16[LOW..=LIMIT] {
+    if item.tagged { item.value } else { LOW }
+}

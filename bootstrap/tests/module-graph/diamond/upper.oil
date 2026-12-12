@@ -1,0 +1,9 @@
+use inspect;
+use sample;
+use inspect;
+
+fn upper() -> u8[LOW..=HIGH] {
+    let row = sample("µ🌡", LIMIT);
+    let value: u64[LOW..=HIGH] = inspect(row);
+    value
+}

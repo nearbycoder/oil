@@ -1,0 +1,2 @@
+const LOW: u64 = 2;
+const HIGH: u64 = LOW * 21;
