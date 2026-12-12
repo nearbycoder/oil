@@ -1,5 +1,5 @@
-// The low nine bits follow the bootstrap compiler. Unknown declarations
-// and calls contribute bit 10, which disables overdeclaration guesses.
+// The capability bits follow the bootstrap compiler. Unknown declarations
+// and calls set a separate flag, which disables overdeclaration guesses.
 fn capability(i: u64) -> u64 needs { native } {
     if is_name(i, "native") { 1 } else {
         if is_name(i, "stdin") { 2 } else {
@@ -9,7 +9,7 @@ fn capability(i: u64) -> u64 needs { native } {
                         if is_name(i, "local") { 32 } else {
                             if is_name(i, "clock") { 64 } else {
                                 if is_name(i, "stderr") { 128 } else {
-                                    if is_name(i, "env") { 256 } else { 1024 }
+                                    if is_name(i, "env") { 256 } else { unknown_flag() }
                                 }
                             }
                         }
@@ -36,7 +36,7 @@ fn signatures() -> unit needs { native } {
 
 fn required(i: u64) -> u64 needs { native } {
     let to = target(i);
-    if to != 0 { get(to, 11) } else { builtin(i) & 1535 }
+    if to != 0 { get(to, 11) } else { builtin(i) & (effect_bits() | unknown_flag()) }
 }
 
 fn effects(d: u64) -> unit needs { native } {
@@ -47,8 +47,8 @@ fn effects(d: u64) -> unit needs { native } {
             // Include callback capabilities even if the plan might not
             // run. Ordinary arguments can also contain nested calls.
             let caps = required(i);
-            let absent = (provided ^ 511) & caps & 511;
-            if role(i) == 1 && absent != 0 && ((caps | provided) & 1024) == 0 {
+            let absent = (provided ^ effect_bits()) & caps & effect_bits();
+            if role(i) == 1 && absent != 0 && ((caps | provided) & unknown_flag()) == 0 {
                 note(i, 128);
                 put(token(i), 2, get(token(i), 2) | wrap_mul(absent, 4194304))
             };
@@ -57,11 +57,11 @@ fn effects(d: u64) -> unit needs { native } {
             // The indexer excludes the reserved range(...) construct.
             // An unrelated spelling outside a range may be a user call.
             if is_name(i, "range") && first(after(i)) == 40 && !is_name(before(i), "in") {
-                seen | 1024
+                seen | unknown_flag()
             } else { seen }
         }
     };
-    if ((used | provided) & 1024) == 0 {
+    if ((used | provided) & unknown_flag()) == 0 {
         for j in range(get(d, 7)) {
             let key = effect_token(d, j);
             if (used & capability(key)) == 0 { note(key, 524288) }

@@ -1,7 +1,11 @@
-// Match the compiler effect bits. Bit 9 records a result return type.
-// Bit 10 means unknown, so partial bundles are handled conservatively.
+// The compiler owns the low 32 bits. The two lint tags live above them.
+// The largest missing-effect set still fits above a 22-bit source line.
+fn effect_bits() -> u64 { 4294967295 }
+fn result_flag() -> u64 { 4294967296 }
+fn unknown_flag() -> u64 { 8589934592 }
+
 fn builtin(i: u64) -> u64 needs { native } {
-    set(65, 1024);
+    set(65, unknown_flag());
     if is_name(i, "byte_or") || is_name(i, "count_ones") || is_name(i, "equal") ||
         is_name(i, "is_arm64") || is_name(i, "leading_zeros") || is_name(i, "len") ||
         is_name(i, "pixel_capacity") || is_name(i, "sat_add") || is_name(i, "sat_sub") ||
@@ -21,18 +25,18 @@ fn builtin(i: u64) -> u64 needs { native } {
     if is_name(i, "arg") || is_name(i, "argc") { set(65, 8) };
     if is_name(i, "redirect") { set(65, 17) };
     if is_name(i, "env") || is_name(i, "has_env") { set(65, 256) };
-    if is_name(i, "packed_read") || is_name(i, "read_cells") { set(65, 515) };
-    if is_name(i, "capture_begin") || is_name(i, "capture_end") || is_name(i, "packed_write") { set(65, 517) };
+    if is_name(i, "packed_read") || is_name(i, "read_cells") { set(65, result_flag() | 3) };
+    if is_name(i, "capture_begin") || is_name(i, "capture_end") || is_name(i, "packed_write") { set(65, result_flag() | 5) };
     if is_name(i, "cwd") || is_name(i, "dir_read") || is_name(i, "dir_read_at") ||
         is_name(i, "file_info") || is_name(i, "file_info_at") || is_name(i, "file_read") ||
         is_name(i, "file_write_new") || is_name(i, "packed_dir_read") || is_name(i, "packed_dir_read_at") ||
         is_name(i, "read_link") ||
-        is_name(i, "redirect_input") { set(65, 529) };
-    if is_name(i, "stdin_restore") || is_name(i, "stdin_save") { set(65, 531) };
+        is_name(i, "redirect_input") { set(65, result_flag() | 17) };
+    if is_name(i, "stdin_restore") || is_name(i, "stdin_save") { set(65, result_flag() | 19) };
     if is_name(i, "local_accept") || is_name(i, "local_close") || is_name(i, "local_connect") ||
-        is_name(i, "local_listen") || is_name(i, "local_wait") { set(65, 544) };
-    if is_name(i, "local_read") || is_name(i, "local_write") { set(65, 545) };
-    if is_name(i, "monotonic_ms") || is_name(i, "monotonic_ns") || is_name(i, "unix_ms") { set(65, 576) };
-    if is_name(i, "write_error") { set(65, 640) };
+        is_name(i, "local_listen") || is_name(i, "local_wait") { set(65, result_flag() | 32) };
+    if is_name(i, "local_read") || is_name(i, "local_write") { set(65, result_flag() | 33) };
+    if is_name(i, "monotonic_ms") || is_name(i, "monotonic_ns") || is_name(i, "unix_ms") { set(65, result_flag() | 64) };
+    if is_name(i, "write_error") { set(65, result_flag() | 128) };
     cell(65)
 }

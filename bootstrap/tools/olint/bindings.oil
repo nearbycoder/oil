@@ -43,7 +43,7 @@ fn returns_result(i: u64) -> bool needs { native } {
     if d != 0 {
         is_name(get(d, 5), "result")
     } else {
-        is_name(i, "ok") || is_name(i, "err") || is_name(i, "run") || (builtin(i) & 512) != 0
+        is_name(i, "ok") || is_name(i, "err") || is_name(i, "run") || (builtin(i) & result_flag()) != 0
     }
 }
 
