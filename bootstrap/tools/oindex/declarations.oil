@@ -50,29 +50,52 @@ fn register(d: u64) -> unit needs { native, args, stdout } {
     put(d, 9, cell(index));
     set(index, d)
 }
-// Ranges add seven tokens to a u64 annotation. The scanner keeps both
-// dots separate, and the type token itself remains the base type name.
+// The two payloads are names. The scanner combines the closing '>' with
+// '=' for a compact local binding such as let v:result<u64,bool>=ok(1).
+fn typed_result_at(i: u64) -> bool needs { native } {
+    wrap_add(i, 5) < cell(1) && is_name(i, "result") && is_name(wrap_add(i, 1), "<") &&
+        alpha(first(wrap_add(i, 2))) && first(wrap_add(i, 3)) == 44 &&
+        alpha(first(wrap_add(i, 4))) && first(wrap_add(i, 5)) == 62
+}
+// Always retain the base type token. Skip both payload names and their
+// separators for results, or the entire range for a bounded u64.
 fn after_type(i: u64) -> u64 needs { native } {
     if wrap_add(i, 7) < cell(1) && is_name(i, "u64") && first(wrap_add(i, 1)) == 91 &&
         digit(first(wrap_add(i, 2))) && first(wrap_add(i, 3)) == 46 && first(wrap_add(i, 4)) == 46 &&
         is_name(wrap_add(i, 5), "=") && digit(first(wrap_add(i, 6))) && first(wrap_add(i, 7)) == 93 {
         wrap_add(i, 8)
-    } else { wrap_add(i, 1) }
+    } else {
+        if typed_result_at(i) { wrap_add(i, 6) } else { wrap_add(i, 1) }
+    }
 }
 // Each variant is Name ( type ) with a comma between adjacent variants.
 // Its type is two tokens after its name, as with parameters and fields.
 fn variant_token(d: u64, index: u64) -> u64 needs { native } {
     wrap_add(wrap_add(get(d, 2), 1), wrap_mul(index, 5))
 }
+// A function parameter may itself be named borrow. Only skip the marker
+// when another identifier follows, both while parsing and when revisiting.
+fn parameter_name_token(d: u64, i: u64) -> u64 needs { native } {
+    let next = wrap_add(i, 1);
+    if get(d, 10) == 0 && next < cell(1) && is_name(i, "borrow") && alpha(first(next)) {
+        next
+    } else { i }
+}
+fn borrowed_parameter(t: u64) -> bool needs { native } {
+    t != 0 && is_name(wrap_sub(t, 1), "borrow")
+}
 fn parameter_token(d: u64, index: u64) -> u64 needs { native } {
     if get(d, 10) == 3 { variant_token(d, index) } else {
-        fold j in range(index) with t = wrap_add(cell(d), 2) {
-            wrap_add(after_type(wrap_add(t, 2)), 1)
+        fold j in range(index) with t = parameter_name_token(d, wrap_add(cell(d), 2)) {
+            parameter_name_token(d, wrap_add(after_type(wrap_add(t, 2)), 1))
         }
     }
 }
 fn signature_type() -> u64 needs { native, stdout, args } {
     let t = ident();
+    if typed_result_at(t) && size(wrap_add(t, 5)) != 1 {
+        syntax(wrap_add(t, 5), "expected_result_close")
+    };
     set(7, after_type(t));
     t
 }
@@ -83,6 +106,7 @@ fn parameters(d: u64) -> unit needs { native, stdout, args } {
     if fields && here(")") { syntax(cell(7), "expected_field") };
     while !here(")") {
         if get(d, 4) == 16 { syntax(cell(7), if fields { "field_limit" } else { "parameter_limit" }) };
+        set(7, parameter_name_token(d, cell(7)));
         let name = ident();
         for i in range(get(d, 4)) {
             if same_name(name, parameter_token(d, i)) {

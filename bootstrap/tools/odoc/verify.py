@@ -501,6 +501,68 @@ def check_spans(data, fn):
 
 for fn in docs(source, "--all")["functions"]:
     check_spans(source, fn)
+# Type arguments and borrow markers are part of a signature, even with
+# intervening comments. Plain "borrow" is still a legal parameter name.
+packet = (b"fn decode(borrow data:slice,n:result<Header,bytes>,borrow:u64,borrow rest:slice)"
+          b"->result<bool,Problem>{ok(true)}")
+spaced = packet.replace(b"Header,bytes", b" Header, // hidden ```\n bytes ").replace(
+    b"<bool,Problem>", b" < bool , Problem >")
+decode, = docs(spaced, "--all")["functions"]
+assert [(p["name"], p["type"], p.get("borrowed")) for p in decode["parameters"]] == [
+    ("data", "slice", True), ("n", "result<Header,bytes>", None), ("borrow", "u64", None),
+    ("rest", "slice", True)]
+assert decode["returns"] == "result<bool,Problem>"
+assert spaced[slice(*decode["spans"]["returns"])] == b"result < bool , Problem >"
+assert spaced[slice(*decode["spans"]["parameterTypes"][1])] == b"result< Header, // hidden ```\n bytes >"
+assert [None if span is None else spaced[slice(*span)] for span in decode["spans"]["borrows"]] == [
+    b"borrow", None, None, b"borrow"]
+md = run(spaced, "--all", "--markdown")
+assert b"fn decode(borrow data: slice, n: result<Header,bytes>, borrow: u64, borrow rest: slice)" in md
+assert b"-> result<bool,Problem>" in md and b"hidden" not in md
+for text in ("result<Header,bytes>", "BOOL,PROBLEM"):
+    assert docs(spaced, "--all", "--search", text)["matched"] == 1
+assert docs(b"fn f(borrow v:slice)->unit{}", "--all", "--search", "BORROW")["matched"] == 1
+pattern = "borrow slice, result < Header , bytes >, u64, borrow\tslice -> result<bool, Problem>"
+assert docs(spaced, "--all", "--signature", pattern)["functions"] == [decode]
+assert docs(spaced, "--all", "--signature", "*,result<Header,bytes>,...->*")["matched"] == 1
+for mismatch in ("slice,...->*", "*,result,...->*", "...->result", "...->result<Problem,bool>"):
+    assert docs(spaced, "--all", "--signature", mismatch)["matched"] == 0
+for invalid in ("borrow bytes->*", "->borrow slice", "->result<,bool>", "->result<bool>",
+                "result<u64,>->*", "other<a,b>->*", "->result<bool,result<u64,bytes>>"):
+    assert docs(packet, "--all", "--signature", invalid, status=2)["error"]["code"] == "invalid_signature"
+contract = run(spaced, "--all", "--contract", "--signature", pattern)
+assert contract == run(packet, "--all", "--contract")
+row, = json.loads(contract)["functions"]
+assert row["parameterTypes"] == ["borrow slice", "result<Header,bytes>", "u64", "borrow slice"]
+assert row["returns"] == decode["returns"]
+assert diff(packet, spaced, "--all")["changes"] == []
+for left, right, reason, breaking in [
+    (b"borrow data", b"data", "borrow_removed", True),
+    (b"Header,bytes", b"Header,bool", "parameter_type", True),
+    (b"bool,Problem", b"bool,bytes", "return_type", True),
+    (b"borrow data", b"borrow first", "parameter_name", False)
+]:
+    edited = packet.replace(left, right)
+    change, = diff(packet, edited, "--all", status=int(breaking))["changes"]
+    assert change["reasons"] == [reason] and change["breaking"] is breaking
+    assert (contract != run(edited, "--all", "--contract")) == breaking
+    check_spans(packet + b"\n" + edited, change["after"])
+plain = packet.replace(b"borrow data", b"data")
+change, = diff(plain, packet, "--all")["changes"]
+assert not change["breaking"] and change["reasons"] == ["borrow_added"]
+# As with public nominal types, these synthetic exports are for checking
+# a proposed interface. The native compiler restricts actual exports.
+types = b"record Header(n:u64);enum Problem{Missing(u64)}record Hidden(value:u64);"
+for signature in [b"(v:result<Header,Problem>)->bool", b"()->result<Problem,Header>"]:
+    api = docs(types + b"export fn f" + signature + b"{}", "--contract")
+    assert [t["name"] for t in api["records"]] == ["Header"]
+    assert [t["name"] for t in api["enums"]] == ["Problem"]
+    old = types + b"export fn f" + signature + b"{}"
+    for original, replacement, name in [(b"n:u64", b"n:bool", "Header"), (b"Missing", b"Bad", "Problem")]:
+        report = diff(old, old.replace(original, replacement), "--impact", status=1)
+        caller, = report["impact"]["callers"]
+        assert caller["name"] == "f" and caller["site"]["name"] == name
+        assert caller["site"]["location"]["byte"] == old.rindex(name.encode())
 # Record declarations remain separate from functions. Constructor calls and
 # typed locals in an exported body do not expose the types to callers.
 records = Path("tools/odoc/examples/records.oil").read_bytes()

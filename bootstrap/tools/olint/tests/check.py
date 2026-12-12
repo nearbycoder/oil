@@ -790,6 +790,75 @@ def result_branches():
           + b'if x{write_error("log")}else{read()}' + tail, [("unused-result", b"dropped")])
 
 
+def typed_bindings():
+    main = b"fn main()->unit{}"
+    strict = ("--strict",)
+    root = Path(__file__).resolve().parents[3] / "tests"
+    for source in sorted((root / "typed/pass").glob("*.oil")) + [root / "portable/packet.oil"]:
+        compiler_check(source.read_bytes())
+        check(source.read_bytes(), [], strict)
+
+    head = b"fn f(input:result<bool,u64>)->unit{"
+    for arms in [b"err(e){err(e)}ok(b){ok(if b{1}else{0})}", b"ok(b){ok(if b{1}else{0})}err(e){err(e)}"]:
+        src = head + b"let lost=match input{" + arms + b"};}"
+        compiler_check(src + main)
+        check(src, [("unused-result", b"lost")], strict)
+    check(head + b"match input{err(e){let e=1;}ok(b){let b=1;}}}",
+          [("shadowed-binding", b"e"), ("shadowed-binding", b"b")])
+    check(head.replace(b"unit", b"unit needs{native}") +
+          b"match input{err(e){process_exit(e)}ok(b){process_exit(1)}};let n=1;}",
+          [("after-exit", b"let")])
+    # The compact closing token is >=. Type names must never become
+    # comparisons, implicit reads of parameters or executable effects.
+    src = b'fn f(bytes:result<u64,bytes>)->unit{let x:result<u64,bytes>=bytes;}'
+    compiler_check(src + main)
+    check(src, [("unused-result", b"x")], strict)
+    check(b'fn f(bytes:u64)->unit{let x:result<bool,bytes>=err("no");}',
+          [("unused-parameter", b"bytes"), ("unused-result", b"x")], strict)
+
+    for separator in (b"=", b" = "):
+        src = (b"fn close(fd:u64)->result needs{local}{let _c:result<u64,u64>" + separator +
+               b"local_close(fd);local_wait(fd,0)}")
+        compiler_check(src + main)
+        check(src, [("stale-handle", b"fd")], strict)
+
+    # The success type follows a parameter, a direct call or a local alias.
+    h = b"fn h(n:u64,s:bool)->result<u64,u64>{ok(n)}"
+    for operand in (b"r", b"(read(r))", b"(alias)"):
+        src = h + b"fn read(value:result<bool,u64>)->result<bool,u64>{value}"
+        src += b"fn trial(r:result<bool,u64>)->result{"
+        if operand == b"(alias)":
+            src += b"let first=read(r);let alias=first;"
+        src += b"let x=try " + operand + b";run(defer(h,0),x)}"
+        compiler_check(src + main)
+        check(src, [], strict)
+        bad = src.replace(b"s:bool", b"s:u64")
+        compiler_check(bad + main, "wrong service type")
+        row, = check(bad, [("service-mismatch", b"run")])["diagnostics"]
+        assert (row["expected"], row["actual"]) == ("u64", "bool")
+    bad = h.replace(b"u64,u64", b"u64,bool") + b"fn trial()->result{run(defer(h,0),true)}"
+    compiler_check(bad + main, "handler must accept u64 and one or two services and return result")
+    check(bad, [("invalid-handler", b"h")])
+    enum = b"enum Tag { A(u64), B(bool) }"
+    check(enum + b"fn f(r:result<u64,bool>)->Tag{match r{err(flag){Tag.B(flag)}ok(n){Tag.A(n)}}}", [])
+    check(enum + b"fn f(r:result<u64,bool>)->Tag{match r{err(flag){Tag.A(flag)}ok(n){Tag.B(n)}}}",
+          [("variant-payload", b"A"), ("variant-payload", b"B")])
+
+    src = b"fn f(borrow input:slice)->unit{borrow view=subslice(input,0,1);let lost=slice_get(view,0);}"
+    compiler_check(src + main, "missing effect")
+    report = check(src, [("unused-result", b"lost"), ("missing-effect", b"slice_get")], strict)
+    assert report["diagnostics"][1]["missing"] == ["native"]
+    check(b"fn f(input:slice)->unit{borrow view:slice=input;borrow blank=subslice(view,0,1);}",
+          [("unused-binding", b"blank")], strict)
+    check(b"fn f(input:slice)->unit{borrow view=input;let view=input;}",
+          [("shadowed-binding", b"view")])
+    check(b"fn f(input:slice)->unit{borrow view=input;let x=try view;}",
+          [("invalid-try", b"try")])
+    check(b"fn f(borrow:u64)->u64{borrow}", [], strict)
+    check(b"fn f(borrow:u64)->unit{borrow alias=packed_slice(0,1);}",
+          [("unused-parameter", b"borrow"), ("unused-binding", b"alias")], strict)
+
+
 def intentional():
     diag = b'fn main()->unit needs{stderr}{let prefix=write_error("bad input");}'
     check(diag, [])
@@ -883,6 +952,7 @@ if __name__ == "__main__":
     enums()
     handles()
     result_branches()
+    typed_bindings()
     intentional()
     remainders()
     clock_directory()

@@ -202,6 +202,46 @@ query("--rename", "E", "Missing", source=partial, error="rename_conflict")
 query("--rename-at", enum.index(b"A"), "Other", source=partial, error="rename_conflict")
 query("--rename-at", partial.rindex(b"A"), "Other", source=partial, error="rename_not_found")
 
+# Nominal names in either result position are type references, even when
+# an ordinary read has the same spelling. Compact locals tokenize >= together.
+plan("Head", "Header", "record", ["definition", "type", "type", "type", "call"],
+     b"record @Head(tag:u64); enum Fail{Oops(u64)}",
+     b"fn pass(Head:u64,h:result<@Head,Fail>)->result<@Head,Fail>{"
+     b"let a:result<@Head,Fail>=ok(@Head(Head));a}fn main()->unit{}")
+plan("Fail", "Fault", "enum", ["definition", "type", "type", "type", "type"],
+     b"enum @Fail{Oops(u64)}",
+     b"fn pass(x:result<u64,@Fail>)->result<u64,@Fail>{"
+     b"let a:result<u64,@Fail> = err(@Fail.Oops(9));a}fn main()->unit{}")
+plan("tag", "kind", "field", ["definition"] + ["field"] * 4,
+     b"record Head(@tag:u64);record Bad(tag:u64);",
+     b"fn parse()->result<Head,Bad>{ok(Head(3))}"
+     b"fn check(x:result<Head,Bad>)->result<u64,Bad>{let a=try x;let b=try parse();ok(a.@tag ^ b.@tag)}"
+     b"fn main()->unit needs{stdout}{let x:result<Head,Bad>=parse();"
+     b"match x{err(a){print(a.tag)}ok(a){print(a.@tag)}};"
+     b"match parse(){ok(a){print(a.@tag)}err(a){print(a.tag)}}}")
+plan("code", "number", "field", ["definition", "field", "field"],
+     b"record Good(@code:u64);record Bad(code:u64);"
+     b"fn next()->result<Good,Bad>{ok(Good(0))}fn prev()->result<Good,Bad>{err(Bad(0))}"
+     b"fn joined(b:bool)->result<u64,Bad>{let x=try if b{next()}else{prev()};ok(x.@code)}"
+     b"fn main()->unit needs{stdout}{let y=if true{next()}else{prev()};"
+     b"match y{ok(x){print(x.@code)}err(x){print(x.code)}}}")
+plan("input", "source", "parameter", ["definition", "read"],
+     b"fn count(r:result<bool,bytes>,borrow @input:slice)->u64{"
+     b"borrow view:slice=@input;slice_len(view)}fn main()->unit{}")
+plan("packet", "head", "borrow", ["definition", "read", "read"],
+     b"fn main()->unit{borrow @packet=packed_slice(0,1);"
+     b"let a=slice_len(@packet);let b=slice_valid(@packet);}")
+plan("borrow", "source", "parameter", ["definition", "read"],
+     b"fn length(@borrow:slice)->u64{borrow view=@borrow;slice_len(view)}fn main()->unit{}")
+plan("u64", "value", "parameter", ["definition", "read"],
+     b"fn copy(@u64:u64)->result<u64,bool>{let x:result<u64,bool>=ok(@u64);x}fn main()->unit{}")
+for annotation in (b"result<Missing,u64>", b"result<bool,Missing>"):
+    query("--rename", "Head", "Missing", source=b"record Head(n:u64);fn f()->" + annotation + b"{}",
+          error="rename_conflict")
+borrowed = b"fn f(s:slice)->unit{borrow b=s;let n=slice_len(b);}"
+query("--rename-at", borrowed.index(b"b="), "s", source=borrowed, error="rename_conflict")
+query("--rename-at", borrowed.index(b"borrow"), "v", source=borrowed, error="rename_not_found")
+
 # Partial inputs remain navigable, including nested shadowing that a
 # compiler will diagnose. Initializers must still resolve in the old scope.
 plan("x", "outer", "parameter", ["definition", "read", "read"],

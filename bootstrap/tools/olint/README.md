@@ -202,13 +202,20 @@ plan deficit and the enclosing function's unused-effect check.
 
 A handler takes a `u64` input and one or two services. Each service can
 be `u64`, `bool` or `bytes`. The handler must accept each parameter's full
-range and return `result`. The service check recognizes literals,
+range and return `result` or its equivalent `result<u64, u64>`. Other
+typed results cannot serve as deferred handler returns. The service
+check recognizes literals,
 parameters, annotated locals, simple aliases, resolved field accesses
 and calls to declared functions. When the counts agree, it reports the
 first proven type mismatch in argument order. An unresolved expression
 in one position does not prevent checking the other.
 
-`let x = try read();` consumes the result and binds a `u64` on success.
+`let x = try read();` consumes the result and binds its success payload.
+For [typed results](../../tests/typed/), the linter follows a declared
+payload through a simple call, local annotation, parameter or alias.
+Both `ok` and `err` arms introduce payload bindings in either order. The
+linter checks known payloads used as services or enum arguments. It leaves
+unknown payloads from complex expressions to the compiler.
 An unread payload can trigger `unused-binding` in strict mode. On failure,
 the error becomes the value of the immediately enclosing block, which
 may be a branch or fold body. The linter checks for a missing final
@@ -220,6 +227,11 @@ parameters and simple aliases. An `if` or exhaustive `match` contributes
 a result only when all final arm expressions are known results. A fold requires
 a known result in both the initializer and the body. If every path returns
 a best-effort `write_error`, only `unchecked-diagnostic` applies.
+
+[Borrowed slice](../../tests/borrows/) parameters and local views participate
+in the same scope, shadowing and unread-binding checks as ordinary names.
+Calls using views still require the underlying effects. Use `oil check`
+to reject writes through a view and loans that escape their scope.
 
 The strict handle check follows bare names and immutable aliases in the
 same function. A close in a direct statement, a binding initializer

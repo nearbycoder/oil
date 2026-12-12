@@ -108,7 +108,9 @@ markdown = output("--markdown", *args, status=1)
 assert b"enum Pulse { Count(u64), Toggle(bool) }" in markdown
 assert b"enum Pulse { Count(u64), Paused(bool), Toggle(bool) }" in markdown
 total = 0
-for bundle in [["oil.oil"], project, ["lib/ascii.oil", "lib/parse.oil", "lib/hex.oil", "smoke.oil"]]:
+bundles = [["oil.oil"], project, ["lib/ascii.oil", "lib/parse.oil", "lib/hex.oil", "smoke.oil"],
+           ["tests/typed/pass/borrow.oil"], ["tests/typed/pass/decoder.oil"]]
+for bundle in bundles:
     api = json.loads(output("--all", *bundle))
     oracle = subprocess.check_output([compiler, "check", "--json", *bundle], timeout=15)
     assert json.loads(oracle)["count"] == len(api["functions"])
@@ -119,18 +121,19 @@ for bundle in [["oil.oil"], project, ["lib/ascii.oil", "lib/parse.oil", "lib/hex
                                    and f["parameters"] and f["parameters"][0]["type"] == "u64"]
     contract = json.loads(output("--contract", "--all", *bundle))
     expected = [{"name": f["name"], "exported": f["exported"],
-                 "parameterTypes": [p["type"] for p in f["parameters"]],
+                 "parameterTypes": [("borrow " if p.get("borrowed") else "") + p["type"]
+                                    for p in f["parameters"]],
                  "returns": f["returns"], "effects": sorted(f["effects"])}
                 for f in sorted(api["functions"], key=lambda f: f["name"])]
     assert contract["functions"] == expected
     raw = b"\n".join(Path(p).read_bytes() for p in bundle)
     for f in api["functions"]:
         a, b = f["spans"]["returns"]
-        assert raw[a:b].decode() == f["returns"]
+        assert "".join(raw[a:b].decode().split()) == f["returns"]
         assert raw[f["bodyStart"]] == ord("{") and raw[f["end"] - 1] == ord("}")
         if f["doc"] is not None:
             assert raw[f["docStart"]:f["docEnd"]].startswith(b"//")
     md = output("--all", "--markdown", *bundle)
     assert md.count(b"\n```oil\n") == api["matched"]
     total += api["matched"]
-print(f"Checked {total} functions across three programs, API releases, records and enums")
+print(f"Checked {total} functions across {len(bundles)} programs, API releases, records, enums and typed results")

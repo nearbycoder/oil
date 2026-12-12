@@ -128,8 +128,11 @@ fn doc_options() -> unit needs { native, args, stdout } {
 // names it. A constructor in a function body alone stays an implementation
 // detail. Mark each bundle before diff mode replaces its name table.
 fn expose_type(t: u64) -> unit needs { native } {
-    let d = nominal_type(t);
-    if d != 0 { put(d, 8, 1) }
+    // Both the success and error type can be public through a result.
+    for i in range(wrap_sub(after_type(t), t)) {
+        let d = nominal_type(wrap_add(t, i));
+        if d != 0 { put(d, 8, 1) }
+    }
 }
 fn parse_surface() -> unit needs { native, stdout, args } {
     let begin = cell(8);

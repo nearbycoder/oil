@@ -41,7 +41,9 @@ fn handler_parameter(d: u64, index: u64) -> u64 needs { native } {
 // Pack the two ordered service types into successive two-bit fields.
 // A zero signature denotes an invalid or unresolved handler.
 fn handler_signature(d: u64) -> u64 needs { native } {
-    if (get(d, 4) == 2 || get(d, 4) == 3) && is_name(get(d, 5), "result") &&
+    let t = get(d, 5);
+    if (get(d, 4) == 2 || get(d, 4) == 3) && is_name(t, "result") &&
+        (after_type(t) == after(t) || (is_name(wrap_add(t, 2), "u64") && is_name(wrap_add(t, 4), "u64"))) &&
         handler_parameter(d, 0) == 1 {
         let a = handler_parameter(d, 1);
         if a == 0 || get(d, 4) == 2 { a } else {

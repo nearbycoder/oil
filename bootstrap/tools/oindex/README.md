@@ -67,7 +67,7 @@ lists give `[]`. A missing argument around a comma gives `null` in that
 slot. Constructors include these spans. Callbacks, match patterns, type
 annotations and field projections have neither field.
 
-`--locals` includes sites of `let` bindings, `for` and `fold` variables,
+`--locals` includes sites of `let` and `borrow` bindings, `for` and `fold` variables,
 accumulators, and `ok`, `err` and enum pattern bindings. Function parameters
 are always included. The rename selectors also resolve local reads.
 
@@ -148,6 +148,28 @@ The indexer follows parameter and local types, constructor calls, function
 results, grouped expressions, matching branches and fold states. It omits
 unresolved annotations and projections even with `--external`.
 
+## Typed results and borrowed slices
+
+A signature such as `fn parse(borrow input: slice) -> result<Head, Failure>`
+reports `"borrowed": true` on the `input` parameter and
+`"returns": "result<Head,Failure>"`. The marker is absent on ordinary
+parameters, including one named `borrow`. A local `borrow view = input;`
+appears as a `borrow` binding in `--locals`. Renaming a view updates only
+its binding and reads within scope.
+
+Payload annotations in parameters, returns and local bindings resolve
+as `type` references. Renaming a record or enum updates those names.
+The indexer follows record projections through `try` bindings and either
+arm of a result match when the input has a known result annotation.
+For example, run these queries from the repository root.
+
+```sh
+packet=bootstrap/tests/portable/packet.oil
+out/oindex --refs Header "$packet"
+out/oindex --locals --name main "$packet"
+out/oindex --rename DecodeError PacketError "$packet"
+```
+
 ## Navigating enums
 
 The [signals example](examples/signals.oil) has two enums with a variant
@@ -216,7 +238,7 @@ the model name embedded in generated traces.
 
 Functions and record constructors share a namespace. Bare reads resolve
 to parameters and local bindings in the enclosing function.
-A `let` takes effect after its initializer. Iteration variables and fold
+A `let` or `borrow` takes effect after its initializer. Iteration variables and fold
 accumulators are visible only in the loop body. Each `ok` or `err`
 binding belongs to its own arm. Sibling scopes may reuse a name.
 

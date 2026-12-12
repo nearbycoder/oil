@@ -59,7 +59,7 @@ fn json_comment(d: u64) -> unit needs { native, stdout } {
 }
 // Compact half-open combined-byte spans let a tool highlight the changed
 // type or effect itself, even on a signature spread over multiple files.
-// Only a ranged type spans multiple tokens. Include any intervening trivia.
+// Include intervening trivia in ranged and typed result annotations.
 fn signature_span(t: u64) -> unit needs { native, stdout } {
     let last = wrap_sub(after_type(t), 1);
     out("[");
@@ -81,6 +81,16 @@ fn signature_spans(d: u64) -> unit needs { native, stdout } {
         signature_span(wrap_add(parameter_token(d, i), 2))
     };
     if get(d, 10) == 0 {
+        if fold j in range(get(d, 4)) with found = false {
+            found || borrowed_parameter(parameter_token(d, j))
+        } {
+            out("],\"borrows\":[");
+            for j in range(get(d, 4)) {
+                comma(j);
+                let t = parameter_token(d, j);
+                if borrowed_parameter(t) { signature_span(wrap_sub(t, 1)) } else { out("null") }
+            }
+        };
         out("],\"returns\":");
         signature_span(get(d, 5));
         out(",\"effects\":[");
@@ -227,7 +237,12 @@ fn contract_function(d: u64) -> unit needs { native, stdout } {
     out(",\"parameterTypes\":[");
     for j in range(get(d, 4)) {
         comma(j);
-        type_name(wrap_add(parameter_token(d, j), 2))
+        let t = parameter_token(d, j);
+        if borrowed_parameter(t) {
+            out("\"borrow ");
+            raw_type(wrap_add(t, 2));
+            out_byte(34)
+        } else { type_name(wrap_add(t, 2)) }
     };
     out("],\"returns\":");
     type_name(get(d, 5));

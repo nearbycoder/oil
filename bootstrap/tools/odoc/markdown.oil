@@ -46,6 +46,7 @@ fn md_signature(d: u64) -> unit needs { native, stdout } {
     for i in range(get(d, 4)) {
         if i != 0 { out(", ") };
         let t = parameter_token(d, i);
+        if kind == 0 && borrowed_parameter(t) { out("borrow ") };
         raw_token(t);
         out(if kind == 3 { "(" } else { ": " });
         raw_type(wrap_add(t, 2));

@@ -135,7 +135,7 @@ fn service_name(t: u64) -> bytes {
 
 fn payload_name(t: u64) -> bytes {
     if t <= 3 { service_name(t) } else {
-        if t == 4 { "record" } else { if t == 5 { "result" } else { "enum" } }
+        if t == 4 { "record" } else { if t == 5 { "result" } else { if t == 8 { "slice" } else { "enum" } } }
     }
 }
 

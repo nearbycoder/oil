@@ -54,7 +54,8 @@ fn flow(i: u64, end: u64) -> unit needs { native } {
         if is_name(before(open), "else") && terminates(wrap_sub(open, 2)) {
             following(i, end)
         };
-        if open >= 5 && is_name(wrap_sub(open, 4), "err") && terminates(wrap_sub(open, 5)) &&
+        if open >= 5 && (is_name(wrap_sub(open, 4), "err") || is_name(wrap_sub(open, 4), "ok")) &&
+            terminates(wrap_sub(open, 5)) &&
             first(after(i)) == 125 && after(i) < end {
             following(after(i), end)
         }

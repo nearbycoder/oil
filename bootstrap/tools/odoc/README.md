@@ -25,6 +25,7 @@ out/odoc --markdown --all --name Point bootstrap/tools/odoc/examples/records.oil
 out/odoc --all --signature 'Point -> Point' bootstrap/tools/odoc/examples/records.oil
 out/odoc --all --markdown --search Toggle bootstrap/tools/odoc/examples/enums.oil
 out/odoc --all --contract --name Pulse bootstrap/tools/odoc/examples/enums.oil
+out/odoc --all --signature 'result<Header,bytes>,borrow slice,...->*' bootstrap/tests/typed/pass/borrow.oil
 out/odoc --all --effect fs bootstrap/oil.oil
 out/odoc --missing --by-file bootstrap/lib/{ascii,parse}.oil
 out/odoc --require-docs < bootstrap/tools/odoc/examples/v1.oil
@@ -81,6 +82,14 @@ matches only an unbounded annotation. JSON, Markdown, contracts and text
 search use the compact spelling `u64[1..=6]`, omitting comments and
 whitespace inside the type while preserving the decimal digits.
 
+The [packet example](../../tests/typed/pass/borrow.oil) combines a
+`borrow` parameter with typed results. A type such as `result<Header,bytes>`
+counts as one parameter. The query matches both payload names in order,
+ignoring spaces and tabs around punctuation. Bare `result` matches that
+exact spelling. Use `borrow slice` to require a read-only parameter,
+`slice` for an ordinary slice or `*` for either. A parameter named
+`borrow` remains an ordinary parameter unless separately marked.
+
 The `oil.doc.v1` object contains `files`, `scope`, `functions`, `matched`
 and `coverage`. Each function records its name, visibility, parameters,
 return type, declared effects and documentation. A null `doc` means no
@@ -108,6 +117,10 @@ functions, records and enums.
   `parameterTypes`, `returns` and `effects`. The export span is null on
   an internal function. Type and effect spans follow signature order.
   A range span includes the original source from `u64` through `]`.
+  Typed results span `result` through `>`, including comments. A borrowed
+  parameter has `"borrowed":true` and keeps its base type `slice`.
+  Functions with any borrowed parameters include `spans.borrows`, an
+  array of keyword spans with null for each ordinary parameter.
   For a record, `bodyStart` points at `(`, `end` follows the semicolon,
   and `spans.fieldTypes` holds a pair of offsets per field.
   For an enum, `bodyStart` points at `{`, `end` follows `}` and
@@ -142,6 +155,10 @@ function's effect names are sorted by ASCII bytes. Rows preserve `name`,
 declaration order, parameter names, documentation and bodies do not affect
 the bytes. A byte comparison detects additions and removals alike. Use
 `--diff` to distinguish compatible edits from breaking ones.
+
+The contract uses `"borrow slice"` in `parameterTypes` for a read-only
+parameter and compact type strings such as `"result<Header,bytes>"`.
+In a proposed export, either result payload can expose a record or enum.
 
 If a record matches, the contract includes a `records` array sorted by name.
 Each entry preserves the record's name and the ordered names and types of
@@ -185,6 +202,7 @@ diff mode to avoid hiding removals.
 | --- | --- |
 | Removal, rename or loss of export | Addition or gain of export |
 | Different parameter count, positional type or return type | Parameter name change |
+| Removed `borrow` on a slice parameter | Added `borrow` on a slice parameter |
 | Different field count, positional type or field name | |
 | Variant added, removed, renamed or given a different payload type | Variant order change |
 | Additional required capability | Removed capability |
@@ -197,7 +215,10 @@ Changed effect sets include `addedEffects` and `removedEffects`. Changes
 follow the old declaration order, then additions in the new source order.
 Moving a function, reordering effect names or editing only a body produces
 no interface change. A change to either bound of a range counts as a type
-change. Whitespace and comments inside the annotation do not affect the diff.
+change, as does changing either result payload. Whitespace and comments
+inside the annotation do not affect the diff. Adding `borrow` lets a
+function accept both ordinary and read-only views (`borrow_added`).
+Removing it invalidates calls using a borrowed view (`borrow_removed`).
 
 Changing the variant count (`variant_count`) breaks exhaustive matches,
 even when the change only adds a variant. With the same count, a different

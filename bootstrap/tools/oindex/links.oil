@@ -34,6 +34,18 @@ fn loop_comma(i: u64, close: u64) -> bool needs { native } {
     i >= 2 && wrap_add(i, 2) < close && is_name(wrap_add(i, 2), "in") &&
         (is_name(wrap_sub(i, 2), "fold") || is_name(wrap_sub(i, 2), "for"))
 }
+// The same spelling can be a function or ordinary binding. Only a
+// statement marker is followed by an identifier after a block boundary.
+fn borrow_statement(i: u64) -> bool needs { native } {
+    i > 0 && is_name(i, "borrow") && alpha(first(wrap_add(i, 1))) &&
+        (first(wrap_sub(i, 1)) == 123 || first(wrap_sub(i, 1)) == 59)
+}
+fn result_annotation(t: u64) -> bool needs { native } {
+    t > 0 && (first(wrap_sub(t, 1)) == 58 || is_name(wrap_sub(t, 1), "->")) && typed_result_at(t)
+}
+fn payload_annotation(i: u64) -> bool needs { native } {
+    (i >= 3 && result_annotation(wrap_sub(i, 2))) || (i >= 5 && result_annotation(wrap_sub(i, 4)))
+}
 // Only a direct unannotated let initializer introduces propagation.
 // The same spelling in other expressions can still name a function.
 fn try_initializer(i: u64) -> bool needs { native } {
@@ -78,9 +90,24 @@ fn nominal_type(i: u64) -> u64 needs { native } {
         if d != 0 && get(d, 10) >= 2 { d } else { 0 }
     } else { 0 }
 }
-fn type_site(i: u64, caller: u64) -> unit needs { native } {
+fn payload_site(i: u64, caller: u64) -> unit needs { native } {
     let d = nominal_type(i);
     if d != 0 { add_site(i, 6, caller, d) }
+}
+
+fn type_site(i: u64, caller: u64) -> unit needs { native } {
+    if typed_result_at(i) {
+        payload_site(wrap_add(i, 2), caller);
+        payload_site(wrap_add(i, 4), caller)
+    } else { payload_site(i, caller) }
+}
+// A nominal receiver is a declaration address. For a result, keep its
+// annotation token (always below decl(0)) until a match or try unwraps it.
+fn receiver_type(i: u64) -> u64 needs { native } {
+    if typed_result_at(i) { i } else { nominal_type(i) }
+}
+fn payload_receiver(t: u64, success: bool) -> u64 needs { native } {
+    if t != 0 && t < decl(0) { nominal_type(wrap_add(t, if success { 2 } else { 4 })) } else { 0 }
 }
 
 // Keep a scoped name table only while scanning a function in a bundle
@@ -121,7 +148,7 @@ fn nominal_call(i: u64) -> u64 needs { native } {
     if role(callee) == 1 {
         let d = target(callee);
         if d == 0 { 0 } else {
-            if get(d, 10) >= 2 { d } else { nominal_type(get(d, 5)) }
+            if get(d, 10) >= 2 { d } else { receiver_type(get(d, 5)) }
         }
     } else {
         if role(callee) == 7 && get(target(callee), 10) == 3 { target(callee) } else { cell(790) }
@@ -157,8 +184,10 @@ fn nominal_enter(i: u64) -> unit needs { native } {
     inc(793);
     let arm = wrap_sub(i, 2);
     if arm_binding(arm) {
-        nominal_bind(arm, 0);
-        if is_name(wrap_sub(i, 4), "err") || (variant_binding(arm) && first(wrap_sub(i, 7)) == 125) {
+        let variant = variant_binding(arm);
+        let subject = get(4050000, wrap_sub(depth, 1)) / 274877906944;
+        nominal_bind(arm, if variant { 0 } else { payload_receiver(subject, is_name(wrap_sub(i, 4), "ok")) });
+        if first(wrap_sub(i, if variant { 7 } else { 5 })) == 125 {
             put(4080000, depth, wrap_add(cell(795), 1))
         }
     } else {
@@ -166,6 +195,11 @@ fn nominal_enter(i: u64) -> unit needs { native } {
             set(792, wrap_sub(cell(792), 1));
             let header = get(4060000, cell(792));
             let key = header & 524287;
+            // Top bits in the match frame preserve the result type for
+            // either arm order, including nested matches.
+            if is_name(key, "match") && cell(790) < decl(0) {
+                put(4050000, depth, cell(791) | wrap_mul(cell(790), 274877906944))
+            };
             if is_name(key, "fold") || is_name(key, "for") {
                 nominal_bind(wrap_add(key, 1), 0);
                 if first(wrap_add(key, 2)) == 44 { nominal_bind(wrap_add(key, 3), 0) };
@@ -179,12 +213,19 @@ fn nominal_enter(i: u64) -> unit needs { native } {
     };
     set(790, 0)
 }
+// Two branches can call distinct functions returning the same result pair.
+// Compare payload names when their annotation tokens differ.
+fn same_receiver(a: u64, b: u64) -> bool needs { native } {
+    a == b || (a > 0 && a < decl(0) && b > 0 && b < decl(0) &&
+        same_name(wrap_add(a, 2), wrap_add(b, 2)) && same_name(wrap_add(a, 4), wrap_add(b, 4)))
+}
 fn nominal_leave(i: u64) -> unit needs { native } {
     set(793, wrap_sub(cell(793), 1));
     nominal_pop(get(4050000, cell(793)) & 524287);
     let join = get(4080000, cell(793));
-    if join != 0 && join != wrap_add(cell(790), 1) { set(790, 0) };
-    if is_name(wrap_add(i, 1), "else") || is_name(wrap_add(i, 1), "err") || variant_binding(wrap_add(i, 5)) {
+    if join != 0 && !same_receiver(wrap_sub(join, 1), cell(790)) { set(790, 0) };
+    if is_name(wrap_add(i, 1), "else") || is_name(wrap_add(i, 1), "err") ||
+        is_name(wrap_add(i, 1), "ok") || variant_binding(wrap_add(i, 5)) {
         set(795, cell(790))
     }
 }
@@ -194,13 +235,13 @@ fn nominal_word(i: u64, caller: u64) -> unit needs { native } {
         let name = wrap_sub(i, 2);
         let owner = target(name);
         let d = if role(name) == 6 && get(owner, 10) == 3 { owner } else {
-            if cell(790) != 0 && get(cell(790), 10) == 2 { cell(790) } else { 0 }
+            if cell(790) >= decl(0) && get(cell(790), 10) == 2 { cell(790) } else { 0 }
         };
         if d != 0 && field_token(d, i) != 0 { add_site(i, 7, caller, d) };
         set(790, 0)
     } else {
         if prev == 58 { type_site(i, caller) };
-        if is_name(i, "let") && (prev == 123 || prev == 59) {
+        if borrow_statement(i) || (is_name(i, "let") && (prev == 123 || prev == 59)) {
             let slot = wrap_sub(cell(793), 1);
             put(4050000, slot, (get(4050000, slot) & 524287) | wrap_mul(wrap_add(i, 1), 524288))
         };
@@ -236,10 +277,13 @@ fn nominal_step(i: u64, caller: u64) -> unit needs { native } {
     if c == 59 {
         let slot = wrap_sub(cell(793), 1);
         let state = get(4050000, slot);
-        let key = state / 524288;
+        let key = (state / 524288) & 524287;
         if key != 0 {
             let typed = first(wrap_add(key, 1)) == 58;
-            nominal_bind(key, if typed { target(wrap_add(key, 2)) } else { cell(790) });
+            let annotation = wrap_add(key, 2);
+            nominal_bind(key, if typed { receiver_type(annotation) } else {
+                if try_initializer(annotation) { payload_receiver(cell(790), true) } else { cell(790) }
+            });
             put(4050000, slot, state & 524287)
         }
     };
@@ -256,7 +300,7 @@ fn nominal_sites(d: u64, caller: u64) -> unit needs { native } {
         let key = parameter_token(d, p);
         let t = wrap_add(key, 2);
         type_site(t, caller);
-        nominal_bind(key, target(t))
+        nominal_bind(key, receiver_type(t))
     };
     type_site(get(d, 5), caller);
     for j in range(body_length(d)) {

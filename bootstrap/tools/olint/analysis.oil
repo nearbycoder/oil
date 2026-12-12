@@ -102,7 +102,7 @@ fn enum_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
         value_service(cell(66), cell(67))
     };
     let first_arm = after(open);
-    let d = if t > 4 { t / 4 } else { if role(first_arm) == 6 { target(first_arm) } else { 0 } };
+    let d = if t > 8 { t / 4 } else { if role(first_arm) == 6 { target(first_arm) } else { 0 } };
     if d == 0 || get(d, 10) != 3 { 0 } else {
         for j in range(get(d, 4)) { put(90, j, 0) };
         set(89, first_arm);
@@ -161,7 +161,10 @@ fn inspect(d: u64) -> unit needs { native } {
     let end = get(d, 3);
     for j in range(body_length(d)) {
         let i = wrap_add(body_start(d), j);
-        if j > 0 && after(i) < end && comparison(i) {
+        // A compact result<T,E>=value annotation can otherwise look like
+        // an unsigned comparison if E and value share their spelling.
+        if j > 0 && after(i) < end && comparison(i) &&
+            !(first(i) == 62 && i >= 5 && result_annotation(wrap_sub(i, 5))) {
             compare(i);
             bounded_check(body_start(d), end, i);
             if first(i) == 60 || first(i) == 62 { unsigned_bound(i) }

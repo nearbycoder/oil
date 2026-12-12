@@ -69,6 +69,22 @@ for bad, code in [
     (b"fn a()->unit{}", None), (b"fn a()->unit needs{stdout args}{}", "expected_comma")
 ]:
     query(bad, error=code)
+# Preserve the borrow marker without changing ordinary parameter objects.
+typed = b"""record Head(k:u64); enum Failure{Bad(bool)}
+fn read(r:result<Head, Failure>,borrow input:slice,borrow:u64)->result<Head,Failure>{
+    borrow view:slice=input;
+    let out:result<Head,Failure>=r;out
+}"""
+typed_doc = query(typed, "--calls", "--locals")["declarations"][-1]
+assert typed_doc["returns"] == "result<Head,Failure>"
+assert [(p["name"], p["type"], p.get("borrowed")) for p in typed_doc["parameters"]] == [
+    ("r", "result<Head,Failure>", None), ("input", "slice", True), ("borrow", "u64", None)
+]
+assert [(l["kind"], l["name"]) for l in typed_doc["locals"]] == [("borrow", "view"), ("let", "out")]
+assert [(c["kind"], c["target"]) for c in typed_doc["calls"]] == [("type", 0), ("type", 1)] * 3
+assert [e["sites"] for e in query(typed, "--graph")["edges"]] == [3, 3]
+assert query(typed, "--at", str(typed.rindex(b"Failure")))["declarations"][0]["name"] == "Failure"
+
 # Independently recover every top-level declaration and name position from the compiler.
 compiler = Path("oil.oil").read_bytes()
 symbols = query(compiler)["declarations"]

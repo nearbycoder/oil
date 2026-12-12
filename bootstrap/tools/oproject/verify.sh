@@ -39,6 +39,7 @@ done
 # through the updated lock, linter, native compiler and pure test suite.
 index=(tools/oindex/{scan,declarations,links,query,buffer,json}.oil)
 "$seed" build "${index[@]}" tools/olint/builtins.oil tools/oindex/{rename,main}.oil -o "$tmp/oindex"
+python3 -B tools/oindex/tests/signatures.py "$seed" "$tmp/oindex" "$tmp/$host"
 "$seed" build lib/utf8/{codec,packed}.oil "${index[@]}" \
     tools/odoc/{search,options,comments,render,markdown,versions,diff,main}.oil -o "$tmp/odoc"
 "$seed" build tools/oindex/{scan,declarations,links,buffer}.oil \

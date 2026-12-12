@@ -37,7 +37,7 @@ fn search_bytes(at: u64, size: u64, prefix: u64) -> u64 needs { native } {
 fn token_contains(t: u64) -> bool needs { native } {
     search_bytes(wrap_add(8192, start(t)), size(t), 0) == cell(46)
 }
-// Carry a partial match across range tokens, skipping spaces and comments.
+// Carry a partial match across type tokens, skipping spaces and comments.
 fn type_contains(t: u64) -> bool needs { native } {
     let found = fold i in range(wrap_sub(after_type(t), t)) with prefix = 0 {
         let part = wrap_add(t, i);
@@ -48,7 +48,8 @@ fn type_contains(t: u64) -> bool needs { native } {
 fn found_text(d: u64) -> bool needs { native } {
     let parameters_match = fold i in range(get(d, 4)) with hit = false {
         let t = parameter_token(d, i);
-        hit || token_contains(t) || type_contains(wrap_add(t, 2))
+        hit || token_contains(t) || type_contains(wrap_add(t, 2)) ||
+            (borrowed_parameter(t) && token_contains(wrap_sub(t, 1)))
     };
     let effects_match = fold i in range(get(d, 7)) with hit = false {
         hit || token_contains(wrap_add(get(d, 6), wrap_mul(i, 2)))
@@ -60,7 +61,8 @@ fn found_text(d: u64) -> bool needs { native } {
 // Signature queries use cells 69..72 for enabled, fixed arity, trailing
 // ellipsis and cursor. Cell 89 tracks the compact pattern at 2942000.
 // At most 16 parameters and a result have byte ranges in this 256-byte
-// buffer. Zero length denotes a wildcard.
+// buffer. Zero length denotes a wildcard. Cells 2942500..2942515
+// mark parameters whose signature requires a read-only borrow.
 fn sig_char(text: bytes) -> u64 needs { native } { byte_or(text, cell(72), 0) }
 fn sig_space(text: bytes) -> unit needs { native } {
     while sig_char(text) == 32 || sig_char(text) == 9 { inc(72) }
@@ -80,17 +82,38 @@ fn sig_bound(text: bytes) -> unit needs { native, stdout } {
     while digit(sig_char(text)) { sig_take(text) };
     sig_space(text)
 }
-fn sig_type(text: bytes) -> unit needs { native, stdout } {
+fn sig_ident(text: bytes) -> unit needs { native, stdout } {
+    if !alpha(sig_char(text)) { doc_error("invalid_signature") };
+    while alpha(sig_char(text)) || digit(sig_char(text)) { sig_take(text) };
+    sig_space(text)
+}
+fn sig_type(text: bytes, parameter: bool) -> unit needs { native, stdout } {
     if sig_char(text) == 42 {
         inc(72)
     } else {
-        if !alpha(sig_char(text)) { doc_error("invalid_signature") };
         let begin = cell(89);
-        let base = wrap_add(2942000, begin);
-        while alpha(sig_char(text)) || digit(sig_char(text)) { sig_take(text) };
-        sig_space(text);
+        sig_ident(text);
+        let word = bytes_from_cells(wrap_add(2942000, begin), wrap_sub(cell(89), begin));
+        let borrowed = parameter && equal(word, "borrow") && alpha(sig_char(text));
+        let start_at = if borrowed { cell(89) } else { begin };
+        let base = wrap_add(2942000, start_at);
+        if borrowed {
+            sig_ident(text);
+            if !equal(bytes_from_cells(base, wrap_sub(cell(89), start_at)), "slice") { doc_error("invalid_signature") };
+            put(2942500, cell(70), 1)
+        };
+        if sig_char(text) == 60 {
+            if !equal(word, "result") { doc_error("invalid_signature") };
+            sig_take(text);
+            sig_space(text);
+            sig_ident(text);
+            sig_consume(text, 44);
+            sig_space(text);
+            sig_ident(text);
+            sig_consume(text, 62)
+        };
         if sig_char(text) == 91 {
-            if !equal(bytes_from_cells(base, wrap_sub(cell(89), begin)), "u64") { doc_error("invalid_signature") };
+            if !equal(word, "u64") { doc_error("invalid_signature") };
             sig_take(text);
             sig_bound(text);
             sig_consume(text, 46);
@@ -100,7 +123,7 @@ fn sig_type(text: bytes) -> unit needs { native, stdout } {
             sig_consume(text, 93)
         };
         put(2942300, cell(70), base);
-        put(2942400, cell(70), wrap_sub(cell(89), begin))
+        put(2942400, cell(70), wrap_sub(cell(89), start_at))
     };
     sig_space(text)
 }
@@ -117,14 +140,14 @@ fn signature_query(text: bytes) -> unit needs { native, stdout } {
             sig_space(text)
         } else {
             if cell(70) == 16 { doc_error("invalid_signature") };
-            sig_type(text);
+            sig_type(text, true);
             inc(70)
         }
     };
     sig_consume(text, 45);
     sig_consume(text, 62);
     sig_space(text);
-    sig_type(text);
+    sig_type(text, false);
     if cell(72) != len(text) { doc_error("invalid_signature") };
     inc(6)
 }
@@ -143,6 +166,8 @@ fn signature_matches(d: u64) -> bool needs { native } {
     let count = get(d, 4);
     (count == n || (cell(71) == 1 && count > n)) && sig_matches(get(d, 5), n) &&
         fold i in range(n) with matched = true {
-            matched && sig_matches(wrap_add(parameter_token(d, i), 2), i)
+            let t = parameter_token(d, i);
+            matched && (get(2942400, i) == 0 || borrowed_parameter(t) == (get(2942500, i) == 1)) &&
+                sig_matches(wrap_add(t, 2), i)
         }
 }

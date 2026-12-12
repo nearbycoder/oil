@@ -31,7 +31,12 @@ fn parameters_delta(a: u64, b: u64) -> u64 needs { native } {
         let y = parameter_token(b, j);
         let names = if same_name(x, y) { 0 } else { if fields { 131072 } else { 16 } };
         let types = if same_type(wrap_add(x, 2), wrap_add(y, 2)) { 0 } else { if fields { 65536 } else { 8 } };
-        flags | names | types
+        // Accepting a loan broadens the set of valid calls. Dropping
+        // the marker invalidates callers that pass a borrowed view.
+        let access = if fields || borrowed_parameter(x) == borrowed_parameter(y) { 0 } else {
+            if borrowed_parameter(y) { 4194304 } else { 8388608 }
+        };
+        flags | names | types | access
     }
 }
 // Match by name so reordering two unlike payloads does not invent type
@@ -116,7 +121,7 @@ fn change_kind(flags: u64) -> bytes {
     if (flags & 1) != 0 { "removed" } else { if (flags & 2) != 0 { "added" } else { if (flags & 256) != 0 { "renamed" } else { "changed" } } }
 }
 fn breaks(flags: u64) -> bool {
-    (flags & (1 | 4 | 8 | 32 | 64 | 256 | 512 | 32768 | 65536 | 131072 | 262144 | 524288 | 1048576)) != 0
+    (flags & (1 | 4 | 8 | 32 | 64 | 256 | 512 | 32768 | 65536 | 131072 | 262144 | 524288 | 1048576 | 8388608)) != 0
 }
 // Resolve old references before opening the new version. Walk every
 // incoming edge at most once, starting from all breaking declarations.
@@ -238,6 +243,8 @@ fn reasons(flags: u64) -> unit needs { native, stdout } {
     reason(flags, 4, "parameter_count");
     reason(flags, 8, "parameter_type");
     reason(flags, 16, "parameter_name");
+    reason(flags, 4194304, "borrow_added");
+    reason(flags, 8388608, "borrow_removed");
     reason(flags, 32768, "field_count");
     reason(flags, 65536, "field_type");
     reason(flags, 131072, "field_name");

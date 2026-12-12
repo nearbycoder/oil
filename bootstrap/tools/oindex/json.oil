@@ -167,8 +167,12 @@ fn calls(d: u64) -> unit needs { native, stdout } {
 fn binding(i: u64) -> bytes needs { native } {
     let prev = wrap_sub(i, 1);
     let next = wrap_add(i, 1);
-    if is_name(next, "=") || (first(next) == 58 && is_name(prev, "let")) {
-        if is_name(prev, "let") { "let" } else { if is_name(prev, "with") { "accumulator" } else { "" } }
+    if is_name(next, "=") || first(next) == 58 {
+        if borrow_statement(prev) { "borrow" } else {
+            if is_name(prev, "let") { "let" } else {
+                if is_name(prev, "with") && is_name(next, "=") { "accumulator" } else { "" }
+            }
+        }
     } else {
         if is_name(next, "in") || (first(next) == 44 && loop_comma(next, cell(1))) {
             let head = if first(prev) == 44 { wrap_sub(i, 3) } else { prev };
@@ -201,7 +205,7 @@ fn locals(d: u64) -> unit needs { native, stdout } {
     };
     out("]")
 }
-// Normalize whitespace and comments in ranged annotations.
+// Normalize whitespace and comments in ranges and typed result annotations.
 fn raw_type(i: u64) -> unit needs { native, stdout } {
     for j in range(wrap_sub(after_type(i), i)) {
         let t = wrap_add(i, j);
@@ -222,6 +226,7 @@ fn typed_members(d: u64) -> unit needs { native, stdout } {
         location(t);
         out(",\"type\":");
         type_name(wrap_add(t, 2));
+        if get(d, 10) == 0 && borrowed_parameter(t) { out(",\"borrowed\":true") };
         out("}")
     };
     out("]")
