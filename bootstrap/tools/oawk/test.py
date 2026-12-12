@@ -185,6 +185,20 @@ def regex_field_cases():
     yield args, b"a::b\nc:d\n\nx::y\nz", args
 
 
+def assignment_cases():
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "key=value"
+        path.write_bytes(b"a:b,c\nx:3,7")
+        for order in [
+            ["FS=,", str(path), "FS=:", "OFS=|", str(path)],
+            ["FS=:", "-", "FS=,", str(path), "ORS=!"],
+            ["FS=,", "OFS=/"], ["OFS=", "ORS=:", "FS=:"],
+        ]:
+            for script in ("{print ARGIND,FILENAME,NR,$1,$2}", "{s+=$2}END{print s}"):
+                args = [script, *order]
+                yield args, b"z:9,1\nw:10,2", args
+
+
 def projection_cases():
     samples = [
         ([], b""),
@@ -450,7 +464,7 @@ def streaming():
 def main():
     streaming()
     count = 0
-    for cases in [regex_field_cases, metadata_cases, csv_cases, paragraph_cases, separator_cases, source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
+    for cases in [assignment_cases, regex_field_cases, metadata_cases, csv_cases, paragraph_cases, separator_cases, source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
         for args, data, expression in cases():
             reference(args, data, expression)
             count += 1

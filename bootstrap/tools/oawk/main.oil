@@ -911,14 +911,29 @@ fn source_path(path: bytes, index: u64) -> unit needs { native } {
     for i in range(n) { store(wrap_add(30000, i), byte_or(path, i, 0)) }
 }
 
+// A bare assignment operand takes effect at its position in the file
+// list. A path such as ./key=value is a filename, not an assignment.
+fn assignment_operand(word: bytes) -> bool needs { native } {
+    store(348, 0);
+    if cell(344) == 0 && letter(byte_or(word, 0, 0)) {
+        advance(348);
+        while letter(byte_or(word, cell(348), 0)) || digit(byte_or(word, cell(348), 0)) {
+            if cell(348) > 4096 { invalid("oawk argument too long at argument") };
+            advance(348)
+        }
+    };
+    cell(348) != 0 && byte_or(word, cell(348), 0) == 61
+}
+
 fn inputs() -> unit needs { args, native, fs, stdin, stdout } {
     let first = cell(10);
-    if first == argc() {
-        source_path("-", 0);
-        scan()
-    } else {
-        for i in range(wrap_sub(argc(), first)) {
-            let path = arg(wrap_add(first, i));
+    for i in range(wrap_sub(argc(), first)) {
+        store(10, wrap_add(first, i));
+        let path = arg(cell(10));
+        if assignment_operand(path) {
+            assignment(path, 0)
+        } else {
+            store(349, 1);
             source_path(path, wrap_add(i, 1));
             if equal(path, "-") {
                 scan()
@@ -937,6 +952,10 @@ fn inputs() -> unit needs { args, native, fs, stdin, stdout } {
                 }
             }
         }
+    };
+    if cell(349) == 0 {
+        source_path("-", wrap_sub(argc(), first));
+        scan()
     }
 }
 
