@@ -7,15 +7,17 @@ boundaries. A successful check covers the selected language rules. It
 cannot guarantee successful system calls, valid external data or enough
 memory at runtime.
 
-**Oil 0.2 remains open.** Before tagging, repeat the
-[checked command comparison](../bench/agent/commands-checked/) on the
-integrated binaries. Require wins against both Blood and the native
+**Oil 0.2 remains open.** The [performance requirement](../bench/agent/commands-passes/)
+passed at `47016264`. Keep it as a condition for tagging and repeat it
+if the binaries change. Require wins against both Blood and the native
 tools for JSON `.status == 200`, CSV `$3+0 >= 95` and `$3 >= 95`,
-and both allocated and apparent disk usage. In each of two independent
+and both allocated and apparent disk usage. In each of two fresh
 order-balanced runs, the paired 95% interval for Oil time minus peer
 time must lie below zero for each comparison. Check outputs and exit
 status, report ties and launch order, and check for regressions on the
-other workloads. An interval touching zero is inconclusive.
+other workloads. An interval touching zero is inconclusive. The
+[candidate check](../bench/agent/commands-passes/#check-a-candidate-before-tagging)
+fails on a changed tool image or a missing win.
 
 The [native seeds](../bootstrap/SHA256SUMS) added fixed arrays and
 stricter slice checks at `873b4686`, constant-index updates at `be93fe4b`,
@@ -33,7 +35,7 @@ cases** identified at `335f9f8e`. The same targets agree on all 277
 programs across the three suites. This is bounded evidence. Dynamic
 ranges and later commits can still escape the checks.
 The default [verification script](../scripts/verify.sh) passed on a clean
-Linux x64 archive of `66b949f3`. The coverage audit found 485 default
+Linux x64 archive of `8db4cf58`. The coverage audit found 507 default
 checks, nine conditional checks and no missing required checks. Separate
 runs covered both Linux compiler hosts, Windows x64 and Apple silicon.
 The [guide checks](../bootstrap/tests/guide-portable/)
@@ -1018,6 +1020,28 @@ reads. It lost all 72 against each for JSON comparison and CSV arithmetic.
 The latter took about 33 ms versus 3 ms for bawk and 6.5 ms for GNU awk.
 All eight disk usage intervals included zero. Inputs were warm and other
 tests ran concurrently. These timings cover whole programs.
+
+At `47016264`, [two new runs](../bench/agent/commands-passes/nine/results.md)
+used the same commands, peers and inputs, with 360 rounds each. All
+20 required paired intervals favored Oil. The JSON reader now replays
+numeric comparisons on validated input shapes. Both CSV filters share
+the same packed scanner but preserve different conversions for fields
+such as `3kg`. Median JSON comparison time was 1.66 ms in both runs.
+CSV arithmetic took 1.15 ms in each. Oil also beat bawk in 717 of 720
+rounds on the simpler filter.
+
+For compact listings, odu checks the path limit once per eligible batch.
+The [order splits](../bench/agent/commands-passes/nine/orders.md) still
+showed a disadvantage when Oil ran before GNU du. The paired median was
+0.84–1.01 ms slower in that order and 2.11–2.34 ms faster in reverse.
+Both modes favored Oil overall against both peers. The longer runs
+cannot establish how much the walker edit contributed.
+
+The other four workloads and [six larger stream controls](../bench/agent/commands-passes/streams/results.md)
+also favored Oil against both peers in both runs. The 15 workloads
+produced 12,467 winning pairs, 1,357 losses and no ties. Individual
+intervals assume independent pairs and have no adjustment for multiple
+comparisons. Timing was on shared Linux x64 CPU 9 only.
 
 Two follow-ups paired the `e3054759` and `caa5c363` builds on warm inputs.
 The [stream repeat](../bench/agent/stream-controls/) used 256 pairs per
