@@ -236,6 +236,20 @@ def test_comparison():
     ]
     pairs = [json.dumps([a, b], ensure_ascii=False).encode() for a in values for b in values]
     pairs += [b"[1.101000e-3, 0.001101]", b"[1.000000001, 1.0000000001]", b"[0.0e5, -0]"]
+    # Keep literal spellings intact for decimal alignment, signed zeros
+    # and values that would round to the same binary64 number.
+    numbers = (
+        b"0 -0 0.000 -0.00 -0e+1 1e-8 0.00000001 -0.00001 1 1.00 1e0 "
+        b"1.2 1.200 1.20001 1.0200 12e-1 -1 -1.000 -1.0001 9 10 10.00 "
+        b"1.2E1 9007199254740992 9007199254740993 -99999999999999999999999"
+    ).split()
+    pairs.extend(b"[" + a + b"," + b + b"]" for a in numbers for b in numbers)
+    compare(b"[" + b",".join(numbers) + b"]", "-c", "[sort, unique, min, max, group_by(.)]")
+    compare(b'["001","+.5","-.500","000.000","010.","1.00","000.0100","1e2","002"]',
+            "-c", "map(tonumber) | sort")
+    prefix = "/region/" * 64
+    paths = ["", "a", "z", prefix, prefix + "\x00", prefix + "é", prefix + "ê", prefix + "😃"]
+    compare(json.dumps(paths[::-1] + paths).encode(), "-c", "[sort, unique, min, max]")
     stream = b"\n".join(pairs)
     expected = native(stream, "-caS", "[(if .[0] < .[1] then -1 elif .[0] > .[1] then 1 else 0 end), (.[0] | tojson), .[1]]")
     got = execute("compare", stream).splitlines()

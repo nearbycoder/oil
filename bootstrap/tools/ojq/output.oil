@@ -223,16 +223,23 @@ fn j_order(a: u64, b: u64) -> u64 {
     if a < b { 0 } else { if a == b { 1 } else { 2 } }
 }
 
+// Compare equal-length spans of decoded bytes. A mismatch in the
+// first byte avoids walking the rest of two unrelated strings.
+fn j_prefix_order(x: u64, y: u64, size: u64) -> u64 needs { native } {
+    if size > 0 && cell(x) != cell(y) { j_order(cell(x), cell(y)) } else {
+        fold i in range(size) with prev = 1 {
+            if prev != 1 { prev } else {
+                let left = cell(wrap_add(x, i));
+                let right = cell(wrap_add(y, i));
+                if left == right { 1 } else { if left < right { 0 } else { 2 } }
+            }
+        }
+    }
+}
+
 fn j_compare_text(a: u64, b: u64) -> u64 needs { native } {
     let size = if cell(a) < cell(b) { cell(a) } else { cell(b) };
-    let cmp = fold i in range(size) with prev = 1 {
-        if prev == 1 {
-            let k = wrap_add(i, 1);
-            j_order(j_get(a, k), j_get(b, k))
-        } else {
-            prev
-        }
-    };
+    let cmp = j_prefix_order(wrap_add(a, 1), wrap_add(b, 1), size);
     if cmp == 1 { j_order(cell(a), cell(b)) } else { cmp }
 }
 

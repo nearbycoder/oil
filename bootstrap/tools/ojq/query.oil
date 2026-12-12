@@ -280,16 +280,27 @@ fn j_whole(node: u64) -> bool needs { native } {
     j_parse_int(node) != 18446744073709551615
 }
 
+// Scan a validated number once for its decimal point and exponent.
+// The point defaults to the end of the coefficient. Scratch cell 12
+// holds the exponent marker, or end when there is no exponent.
+fn j_decimal_point(start: u64, end: u64) -> u64 needs { native } {
+    j_set(12, end);
+    let point = fold i in range(wrap_sub(end, start)) with pos = end {
+        let at = wrap_add(start, i);
+        let c = cell(at);
+        if c == 46 { at } else {
+            if (c | 32) == 101 { j_set(12, at) };
+            pos
+        }
+    };
+    if point < cell(12) { point } else { cell(12) }
+}
+
 // Normalize the sign, leading decimal power and significant digit span
 // without converting a decimal coefficient through binary floating point.
 // Scratch layout is sign (0 negative, 1 zero, 2 positive), biased exponent,
 // whole digit count, digit start, first significant index and digit count.
-fn j_magnitude(text: u64, state: u64) -> unit needs { native } {
-    let negative = j_get(text, 1) == 45;
-    let start = wrap_add(text, if negative { 2 } else { 1 });
-    let end = wrap_add(text, wrap_add(cell(text), 1));
-    let marker = j_marker(start, end, 101, 69);
-    let dot = j_marker(start, marker, 46, 46);
+fn j_decimal_parts(negative: bool, start: u64, end: u64, dot: u64, marker: u64, state: u64) -> unit needs { native } {
     let before = wrap_sub(dot, start);
     let count = wrap_add(before, sat_sub(marker, wrap_add(dot, 1)));
     let sign = if marker < end { j_get(marker, 1) } else { 0 };
@@ -311,6 +322,14 @@ fn j_magnitude(text: u64, state: u64) -> unit needs { native } {
     j_put(state, 5, wrap_sub(count, first))
 }
 
+fn j_magnitude(text: u64, state: u64) -> unit needs { native } {
+    let negative = j_get(text, 1) == 45;
+    let start = wrap_add(text, if negative { 2 } else { 1 });
+    let end = wrap_add(text, wrap_add(cell(text), 1));
+    let dot = j_decimal_point(start, end);
+    j_decimal_parts(negative, start, end, dot, cell(12), state)
+}
+
 fn j_sig_digit(state: u64, i: u64) -> u64 needs { native } {
     if i < j_get(state, 5) {
         j_digit(j_get(state, 3), j_get(state, 2), wrap_add(j_get(state, 4), i))
@@ -319,9 +338,7 @@ fn j_sig_digit(state: u64, i: u64) -> u64 needs { native } {
     }
 }
 
-fn j_compare_finite(a: u64, b: u64) -> u64 needs { native } {
-    j_magnitude(a, 12182);
-    j_magnitude(b, 12188);
+fn j_compare_scaled() -> u64 needs { native } {
     if cell(12182) != cell(12188) || cell(12182) == 1 {
         j_order(cell(12182), cell(12188))
     } else {
@@ -330,6 +347,51 @@ fn j_compare_finite(a: u64, b: u64) -> u64 needs { native } {
             if prev == 1 { j_order(j_sig_digit(12182, i), j_sig_digit(12188, i)) } else { prev }
         };
         if cell(12182) == 0 { wrap_sub(2, cmp) } else { cmp }
+    }
+}
+
+// Equal-width whole parts put both decimal points at the same
+// position. After an equal prefix only a nonzero digit in the
+// longer fractional tail changes the ordering (1 == 1.00).
+fn j_plain_digits(x: u64, left: u64, y: u64, right: u64) -> u64 needs { native } {
+    let short = if left < right { left } else { right };
+    let cmp = j_prefix_order(x, y, short);
+    if cmp != 1 || left == right { cmp } else {
+        let rest = wrap_add(if left > right { x } else { y }, short);
+        let more = wrap_sub(if left > right { left } else { right }, short);
+        let larger = fold i in range(more) with yes = false { yes || cell(wrap_add(rest, i)) > 48 };
+        if larger { j_order(left, right) } else { 1 }
+    }
+}
+
+fn j_compare_finite(a: u64, b: u64) -> u64 needs { native } {
+    let neg_x = j_get(a, 1) == 45;
+    let neg_y = j_get(b, 1) == 45;
+    let x = wrap_add(a, if neg_x { 2 } else { 1 });
+    let y = wrap_add(b, if neg_y { 2 } else { 1 });
+    let end_x = wrap_add(a, wrap_add(cell(a), 1));
+    let end_y = wrap_add(b, wrap_add(cell(b), 1));
+    if neg_x != neg_y && (cell(x) != 48 || cell(y) != 48) {
+        if neg_x { 0 } else { 2 }
+    } else {
+        let dot_x = j_decimal_point(x, end_x);
+        let marker_x = cell(12);
+        let dot_y = j_decimal_point(y, end_y);
+        let marker_y = cell(12);
+        // Preserve exact exponent alignment and the equality of signed
+        // zero. Plain numbers have no redundant leading whole digits.
+        if marker_x != end_x || marker_y != end_y || neg_x != neg_y {
+            j_decimal_parts(neg_x, x, end_x, dot_x, marker_x, 12182);
+            j_decimal_parts(neg_y, y, end_y, dot_y, marker_y, 12188);
+            j_compare_scaled()
+        } else {
+            let left = wrap_sub(dot_x, x);
+            let right = wrap_sub(dot_y, y);
+            let cmp = if left != right { j_order(left, right) } else {
+                j_plain_digits(x, wrap_sub(end_x, x), y, wrap_sub(end_y, y))
+            };
+            if neg_x { wrap_sub(2, cmp) } else { cmp }
+        }
     }
 }
 
