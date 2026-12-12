@@ -1,0 +1,38 @@
+const LIMIT: u64 = 3;
+record Reply<T>(body:T, tries:u8[0..=LIMIT]);
+record Box<T>(value:T);
+
+fn bump<T>(r:Reply<T>)->Reply<T> {
+    if r.tries < LIMIT { Reply(tries:r.tries + 1, ..r) } else { r }
+}
+
+fn remaining(r:Reply<bytes>)->u8[0..=LIMIT] {
+    if LIMIT > r.tries {
+        if r.tries == 0 {
+            let zero:u8[0..=0] = r.tries;
+        } else {
+            let middle:u8[1..=2] = r.tries;
+        };
+        let low:u8[0..=2] = r.tries;
+        LIMIT - r.tries
+    } else {
+        let high:u8[LIMIT..=LIMIT] = r.tries;
+        0
+    }
+}
+
+fn divide(b:Box<u64>)->u64 {
+    if b.value != 0 { 42 / b.value } else { 0 }
+}
+
+fn main()->unit needs{stdout} {
+    let r = Reply("ok", 0);
+    let last = fold i in range(5) with current = r {
+        print(remaining(current));
+        bump(current)
+    };
+    print(last.body);
+    print(last.tries);
+    print(divide(Box(7)));
+    print(divide(Box(0)))
+}

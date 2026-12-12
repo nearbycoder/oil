@@ -1,0 +1,6 @@
+const LIMIT: u64 = 3;
+record Reply<T>(body:T, tries:u8[0..=LIMIT]);
+fn bad(r:Reply<bytes>)->Reply<bytes> {
+    if r.tries <= LIMIT { Reply(tries:r.tries + 1, ..r) } else { r }
+}
+fn main()->unit {}

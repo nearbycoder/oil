@@ -1,0 +1,10 @@
+record Pair(a:u64, b:u64);
+fn bad(x:Pair, y:Pair)->unit {
+    if x.a > 0 {
+        let last = fold i in range(2) with r = x {
+            let n = 1 / r.a;
+            y
+        };
+    }
+}
+fn main()->unit {}

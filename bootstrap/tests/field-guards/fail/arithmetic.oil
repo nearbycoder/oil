@@ -1,0 +1,5 @@
+record Pair(a:u8, b:u8);
+fn bad(x:Pair, y:Pair)->unit {
+    if 0 < x.a + 1 { let n = 1 / x.a; }
+}
+fn main()->unit {}

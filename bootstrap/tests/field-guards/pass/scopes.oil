@@ -1,0 +1,25 @@
+record Pair(first:u64, second:u64);
+enum Item { Value(Pair) }
+
+fn report(item:Item, y:Pair)->unit needs{stdout} {
+    match item {
+        Item.Value(x) if x.first > 0 {
+            if x.second > 0 {
+                if y.first > 0 { print(24 / y.first) };
+                print(24 / x.second)
+            };
+            while x.first != 0 { print(24 / x.first); break }
+        }
+        Item.Value(x) { print(0) }
+    }
+}
+
+fn main()->unit needs{stdout} {
+    let p = Pair(6, 4);
+    report(Item.Value(p), Pair(3, 0));
+    report(Item.Value(Pair(0, 1)), p);
+    let last = fold i in range(3) with current = p {
+        if current.first > 0 { Pair(first:current.first - 1, ..current) } else { current }
+    };
+    print(last.first)
+}

@@ -1,0 +1,6 @@
+record Pair(a:u64, b:u64);
+fn clear(x:Pair)->Pair { Pair(a:0, ..x) }
+fn bad(x:Pair)->unit {
+    if x.a > 0 { let n = 1 / clear(x).a; }
+}
+fn main()->unit {}

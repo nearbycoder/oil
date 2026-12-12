@@ -1,0 +1,18 @@
+abstract.oil	operator type mismatch
+after-loop.oil	possible division by zero
+after.oil	possible division by zero
+arithmetic.oil	possible division by zero
+boolean.oil	operator type mismatch
+call.oil	possible division by zero
+compound.oil	possible division by zero
+endpoint.oil	field outside declared range
+fold.oil	possible division by zero
+match.oil	possible division by zero
+nested.oil	possible underflow
+other-binding.oil	possible division by zero
+other-field.oil	possible division by zero
+reused.oil	possible division by zero
+shadow.oil	shadowed binding
+specialization.oil	possible division by zero
+update.oil	possible division by zero
+wrong-arm.oil	possible division by zero

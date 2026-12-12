@@ -1,0 +1,5 @@
+record Pair<T>(a:T);
+fn bad(x:Pair<bool>)->unit {
+    if x.a > 0 { let n = 1 / x.a; }
+}
+fn main()->unit {}

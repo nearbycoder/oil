@@ -5,7 +5,8 @@
 // 1024..9999 builtins, 10000..4204303 input, 4210000..4239997 driver),
 // nominal descriptors 530000..538703, parameters 539001..547192,
 // enum widths 548000..548255, record type parameter counts 548256..548511,
-// tokens 550001..1598576, functions 1600000..1714687,
+// local field bounds 548512..549535, tokens 550001..1598576,
+// functions 1600000..1714687,
 // failed name buckets 1714688..1718783, borrow state 1718784..1718787,
 // locals 1720000..1720447, pending enum guard branches 1720448..1720959,
 // frames 1721000..1729999, plans 1730000..1927199,
@@ -1227,6 +1228,13 @@ fn lookup(name: u64) -> u64 needs { native } {
     }
 }
 
+// Each of the 64 local descriptors owns eight field intervals. Parameter
+// positions and anonymous storage slots need not follow descriptor order.
+fn field_bounds(v: u64, i: u64) -> u64 {
+    let index = sub(v, variable(0)) / 7;
+    add(548512, add(mul(index, 16), mul(i, 2)))
+}
+
 fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
     if name != 0 && (lookup(name) != 0 || find_constant(name) != 0) {
         stop("shadowed binding", sub(pos(name), 10000))
@@ -1245,6 +1253,15 @@ fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
     put(q, 3, 0);
     put(q, 4, 18446744073709551615);
     put(q, 5, 0);
+    if is_record(t) && !is_enum(t) {
+        let d = record_base(t);
+        for i in range(getn(d, 1)) {
+            let p = field_slot(d, i);
+            let bounds = field_bounds(q, i);
+            set(bounds, getn(p, 2));
+            put(bounds, 1, getn(p, 3))
+        }
+    };
     inc(7)
 }
 
@@ -2740,8 +2757,11 @@ fn project_field() -> unit needs { native, args, stdout } {
     let roots = cell(1718785);
     result_type(if type_variable(field) { record_argument(t, field) } else { field });
     if roots != 0 && slice_payload(cell(9)) { set(1718785, roots) };
-    set(17, getn(p, 2));
-    set(18, getn(p, 3))
+    // Only a direct local projection can use that binding's proof.
+    // Calls, constructors and other expressions keep the declared bounds.
+    let bounds = if cell(48) == sub(key, 2) { field_bounds(cell(49), i) } else { add(p, 2) };
+    set(17, cell(bounds));
+    set(18, getn(bounds, 1))
 }
 
 fn infix() -> unit needs { native, args, stdout } {
@@ -3019,7 +3039,7 @@ fn compact_operand(op: u64, token_index: u64, value: u64, site: u64) -> bool nee
     } else {
         if cell(48) == token_index {
             set(1, site);
-            combine_slot(op, cell(49));
+            combine_slot(op, getn(cell(49), 2));
             true
         } else {
             false
@@ -4105,18 +4125,19 @@ fn simple(t: u64) -> unit needs { native, args, stdout } {
                                     reject_body("unknown binding", sub(pos(t), 10000))
                                 }
                             } else {
-                                // Cache the verified slot for a one-token right operand.
+                                // Cache the exact binding for a one-token operand or field access.
                                 set(48, t);
-                                set(49, getn(v, 2));
+                                set(49, v);
+                                let slot = getn(v, 2);
                                 // A direct read immediately following its own binding
                                 // still has the value in rax/x0. Match the token too,
                                 // as loop condition entry can share the same PC.
                                 let ty = getn(v, 1);
                                 if is_callback(ty) { stop("callback requires a call or callback parameter", sub(pos(t), 10000)) };
                                 if is_product(ty) {
-                                    load_product(cell(49), ty)
+                                    load_product(slot, ty)
                                 } else {
-                                    if t != cell(56) || cell(49) != cell(57) { local(cell(49), false) }
+                                    if t != cell(56) || slot != cell(57) { local(slot, false) }
                                 };
                                 result_type(ty);
                                 set(1718785, getn(v, 5));
@@ -4194,18 +4215,18 @@ fn prefix() -> unit needs { native, args, stdout } {
 // bounds, so unreachable code can never introduce an inverted interval.
 fn guard_arm(first: bool, lo: u64, hi: u64) -> unit needs { native } {
     if first {
-        put(f(12), 3, lo);
-        put(f(12), 4, hi)
+        set(f(12), lo);
+        put(f(12), 1, hi)
     } else {
         save(7, lo);
         save(8, hi)
     }
 }
 
-fn split_guard(v: u64, op: u64, n: u64, reversed: bool) -> unit needs { native } {
-    let lo = getn(v, 3);
-    let hi = getn(v, 4);
-    save(12, v);
+fn split_guard(bounds: u64, op: u64, n: u64, reversed: bool) -> unit needs { native } {
+    let lo = cell(bounds);
+    let hi = getn(bounds, 1);
+    save(12, bounds);
     save(5, lo);
     save(6, hi);
     guard_arm(false, lo, hi);
@@ -4230,22 +4251,29 @@ fn split_guard(v: u64, op: u64, n: u64, reversed: bool) -> unit needs { native }
     }
 }
 
-// Only a whole three-token comparison proves a bound. A term of an
-// arbitrary compound condition may not hold on entry to either arm.
+// Only a whole comparison against an integer literal or constant proves
+// a bound. The other operand must be one local or its direct field.
+// The checked integer operand forces the other side to be u64, including
+// when it comes from a specialized generic field.
 fn comparison_guard() -> unit needs { native, args, stdout } {
     let start = f(12);
     save(12, 0);
-    if cursor() == add(start, 3) {
-        let right = add(start, 2);
+    let field = cursor() == add(start, 5);
+    if field || cursor() == add(start, 3) {
         let left = integer_source(start);
         let reversed = left != 0;
-        let name = if reversed { right } else { start };
-        let value = if reversed { left } else { integer_source(right) };
-        if kind(name) == 1 && value != 0 {
-            let v = lookup(name);
-            if v != 0 && getn(v, 1) == 1 {
-                split_guard(v, add(start, 1), integer_value(value), reversed)
-            }
+        let name = if reversed { add(start, 2) } else { start };
+        let value = if reversed { left } else { integer_source(sub(cursor(), 1)) };
+        // The integer doesn't touch the last local read. Match its exact
+        // token on either side and exclude compound expressions like x+1.
+        if value != 0 && cell(48) == name && (!field || is_at(add(name, 1), ".")) {
+            let v = cell(49);
+            let bounds = if field {
+                let d = record_base(getn(v, 1));
+                field_bounds(v, field_index(d, add(name, 2)))
+            } else { add(v, 3) };
+            let op = if reversed { add(start, 1) } else { sub(cursor(), 2) };
+            split_guard(bounds, op, integer_value(value), reversed)
         }
     }
 }
