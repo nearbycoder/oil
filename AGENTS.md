@@ -140,11 +140,12 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
   `--must-use` and `--strict-borrows` where supported. Strict checking follows
   known origins. If a helper borrows one parameter while writing through
   another, pass [distinct origins](bootstrap/tests/borrow-conflicts/README.md).
-  On Linux and Apple silicon, the compiler also checks [direct writes to
-  known byte ranges](bootstrap/tests/strict-spans/README.md). For example,
-  a loan of bytes 14 through 17 prevents a direct write to cell 2, which
-  covers bytes 16 through 23. Unknown offsets and writes inside helpers
-  can still slip through.
+  On Linux and Apple silicon, the compiler also rejects [direct writes
+  when it can determine both byte ranges](bootstrap/tests/strict-spans/README.md).
+  For example, after `borrow v = packed_slice(14, 4);`, `put_cell(2, 66)`
+  would write bytes 16 through 23 and overlap the loan. The compiler
+  can lose track of a range through a record field, a helper call,
+  a dynamic offset or an unknown write length.
 - A borrow reads the current bytes. End it before reusing the buffer.
   For an immutable copy, include [snapshot.oil](bootstrap/lib/snapshot/snapshot.oil)
   and call `snapshot_take_packed(start, size, scratch, capacity)`.

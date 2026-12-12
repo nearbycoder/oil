@@ -57,9 +57,10 @@ exit the process. Mark an intentional local discard with
 `let _discard_REASON = expr;`. Strict borrows track aliases of a loan.
 Pass distinct origins if a callee borrows one parameter while mutating
 another. This constraint follows direct calls, wrappers and fold state.
-Strict checking also rejects direct writes to known overlapping byte
-ranges. Dynamic offsets, helpers and captured output can bypass this
-check. Run oloan --deny-unknown on the same sources and review gaps.
+Strict checking also rejects direct writes when the compiler can prove
+that two byte ranges overlap. It can lose track of ranges through record
+fields, dynamic offsets, unknown write lengths, helpers and captured
+output. Run oloan --deny-unknown on the same sources and review gaps.
 End the borrow before reusing a buffer. For a stable binary copy include
 bootstrap/lib/snapshot/snapshot.oil. snapshot_take_packed takes a start
 and size in bytes, then a scratch start and capacity in cells. Reserve
