@@ -1,0 +1,74 @@
+// The only payload is immutable bytes. Store each nibble as A through P,
+// high first, so even a run of zeroes survives bytes_from_cells.
+enum Snapshot { Encoded(bytes) }
+
+// The source and the two scratch cells per byte must fit side by side.
+fn snapshot_cells(size: u64) -> result {
+    if size > 1973790 { err(27) } else { ok(size * 2) }
+}
+
+// Caller reserves scratch in cells, disjoint from the borrowed source.
+fn snapshot_take(borrow source: slice, scratch: u64, capacity: u64) -> result<Snapshot, u64> needs { native } {
+    if !slice_valid(source) || scratch > 4194304 || capacity > sat_sub(4194304, scratch) {
+        err(22)
+    } else {
+        let needed = try snapshot_cells(slice_len(source));
+        if needed > capacity { err(27) } else {
+            // bytes_from_cells also needs a terminator in the private arena.
+            if needed >= bytes_remaining() { err(28) } else {
+                let encoded = fold i in range(slice_len(source)) with state = ok(scratch) {
+                    let at = try state;
+                    let byte = try slice_get(source, i);
+                    let high = put_cell(at, 65 + byte / 16);
+                    let low = put_cell(wrap_add(at, 1), 65 + (byte & 15));
+                    ok(wrap_add(at, 2))
+                };
+                let end = try encoded;
+                ok(Snapshot.Encoded(bytes_from_cells(scratch, sat_sub(end, scratch))))
+            }
+        }
+    }
+}
+
+fn _snapshot_text(value: Snapshot) -> bytes {
+    match value { Snapshot.Encoded(text) { text } }
+}
+
+fn _snapshot_size(count: u64) -> result {
+    if count % 2 != 0 { err(22) } else { ok(count / 2) }
+}
+
+fn snapshot_len(value: Snapshot) -> result {
+    _snapshot_size(len(_snapshot_text(value)))
+}
+
+fn _snapshot_decode(high: u64, low: u64) -> result {
+    if high < 65 || high > 80 || low < 65 || low > 80 { err(22) }
+    else { ok((wrap_sub(high, 65) & 15) * 16 + (wrap_sub(low, 65) & 15)) }
+}
+
+fn snapshot_get(value: Snapshot, index: u64) -> result {
+    let n = try snapshot_len(value);
+    if index >= n { err(34) } else {
+        let text = _snapshot_text(value);
+        let at = wrap_mul(index, 2);
+        _snapshot_decode(byte_or(text, at, 0), byte_or(text, wrap_add(at, 1), 0))
+    }
+}
+
+// Decode in linear time. Read two whole cells before writing one packed
+// byte into their consumed prefix. The returned slice aliases scratch.
+fn snapshot_unpack(value: Snapshot, scratch: u64, capacity: u64) -> result<slice, u64> needs { native } {
+    let count = try bytes_to_cells(_snapshot_text(value), scratch, capacity);
+    let n = try _snapshot_size(count);
+    let base = wrap_mul(scratch, 8);
+    let decoded = fold i in range(n) with state = ok(base) {
+        let dest = try state;
+        let at = wrap_add(scratch, wrap_mul(i, 2));
+        let byte = try _snapshot_decode(cell(at), cell(wrap_add(at, 1)));
+        let stored = packed_set(dest, byte);
+        ok(wrap_add(dest, 1))
+    };
+    let end = try decoded;
+    ok(packed_slice(base, sat_sub(end, base)))
+}

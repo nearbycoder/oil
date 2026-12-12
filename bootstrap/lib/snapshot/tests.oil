@@ -1,0 +1,145 @@
+fn check(pass: bool, line: u64) -> unit needs { native } {
+    if !pass { let failed = fault("snapshot assertion failed", line); }
+}
+
+fn expect(r: result, wanted: u64) -> unit needs { native } {
+    match r {
+        ok(n) { check(n == wanted, wanted) }
+        err(code) { let failed = fault("unexpected error", code); }
+    }
+}
+
+fn reject(r: result, wanted: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let failed = fault("unexpected success", n); }
+        err(code) { check(code == wanted, code) }
+    }
+}
+
+fn take_length(r: result<Snapshot, u64>) -> result {
+    let saved = try r;
+    snapshot_len(saved)
+}
+
+fn unpack_length(r: result<slice, u64>) -> result {
+    let data = try r;
+    if slice_valid(data) { ok(slice_len(data)) } else { err(1) }
+}
+
+fn invalid(start: u64) -> slice { packed_slice(start, 1) }
+
+fn boundaries() -> result needs { native } {
+    let huge = 18446744073709551615;
+    expect(snapshot_cells(0), 0);
+    expect(snapshot_cells(1973790), 3947580);
+    reject(snapshot_cells(1973791), 27);
+    reject(snapshot_cells(huge), 27);
+
+    let end = packed_slice(33554432, 0);
+    let empty = try snapshot_take(end, 4194304, 0);
+    expect(snapshot_len(empty), 0);
+    reject(snapshot_get(empty, 0), 34);
+    expect(unpack_length(snapshot_unpack(empty, 4194304, 0)), 0);
+    check(bytes_remaining() == 8388607, 1);
+
+    let source = packed_slice(0, 2);
+    let guard = put_cell(4194303, 42);
+    reject(take_length(snapshot_take(invalid(33554432), 0, 0)), 22);
+    reject(take_length(snapshot_take(subslice(source, 3, 0), 0, 0)), 22);
+    reject(take_length(snapshot_take(end, huge, 0)), 22);
+    reject(take_length(snapshot_take(end, 1, huge)), 22);
+    reject(take_length(snapshot_take(source, 4194303, 4)), 22);
+    reject(take_length(snapshot_take(source, 4194301, 3)), 27);
+    reject(take_length(snapshot_take(packed_slice(0, 1973791), 0, 4194304)), 27);
+    reject(unpack_length(snapshot_unpack(empty, 4194303, 2)), 22);
+    reject(unpack_length(snapshot_unpack(empty, huge, 0)), 22);
+    reject(unpack_length(snapshot_unpack(empty, 1, huge)), 22);
+    check(cell(4194303) == 42 && bytes_remaining() == 8388607, 2);
+
+    // Nominal types keep plain strings out of the API, but an explicit
+    // constructor can still supply an incomplete or invalid pair.
+    reject(snapshot_len(Snapshot.Encoded("A")), 22);
+    reject(snapshot_get(Snapshot.Encoded("A"), 0), 22);
+    reject(snapshot_get(Snapshot.Encoded("AQ"), 0), 22);
+    reject(snapshot_get(Snapshot.Encoded("@A"), 0), 22);
+    reject(unpack_length(snapshot_unpack(Snapshot.Encoded("AAA"), 0, 4)), 22);
+    reject(unpack_length(snapshot_unpack(Snapshot.Encoded("AAZZ"), 0, 4)), 22);
+    ok(0)
+}
+
+fn save_payload(borrow frame: slice) -> result<Snapshot, u64> needs { native } {
+    borrow payload = subslice(frame, 1, 257);
+    snapshot_take(payload, 4193790, 514)
+}
+
+fn all_bytes() -> result needs { native } {
+    let frame = packed_slice(6, 259);
+    let guard = put_cell(4193789, 42);
+    for i in range(257) {
+        expect(slice_put(frame, 1 + i, i & 255), i & 255)
+    };
+    let before = bytes_remaining();
+    let saved = try save_payload(frame);
+    let copy = saved;
+    expect(snapshot_len(saved), 257);
+    check(cell(4193789) == 42 && bytes_remaining() == sat_sub(before, 515), 3);
+    reject(snapshot_get(copy, 257), 34);
+    reject(snapshot_get(copy, 18446744073709551615), 34);
+    reject(unpack_length(snapshot_unpack(copy, 4193790, 513)), 27);
+
+    // Reuse both the original packet and all the staging cells.
+    for i in range(257) {
+        expect(slice_get(frame, 1 + i), i & 255);
+        expect(slice_put(frame, 1 + i, 7), 7)
+    };
+    for i in range(514) { let cleared = put_cell(4193790 + i, 0); };
+    let changed = try save_payload(frame);
+    let view = try snapshot_unpack(copy, 4193790, 514);
+    check(slice_len(view) == 257 && cell(4193789) == 42, 4);
+    for i in range(257) {
+        expect(snapshot_get(changed, i), 7);
+        expect(snapshot_get(saved, i), i & 255);
+        expect(slice_get(view, i), i & 255)
+    };
+    expect(slice_put(view, 0, 123), 123);
+    expect(snapshot_get(copy, 0), 0);
+    expect(snapshot_get(saved, 255), 255);
+    expect(snapshot_get(copy, 256), 0);
+    ok(0)
+}
+
+fn limits() -> result needs { native } {
+    // End the source at the last packed byte. Exactly two bytes separate
+    // its start from the end of the largest usable scratch reservation.
+    let source = packed_slice(31580642, 1973790);
+    expect(slice_put(source, 0, 0), 0);
+    expect(slice_put(source, 1973789, 255), 255);
+    let first = try snapshot_take(source, 0, 3947580);
+    expect(slice_put(source, 1973789, 1), 1);
+    let second = try snapshot_take(source, 0, 3947580);
+    expect(snapshot_len(first), 1973790);
+    expect(snapshot_get(first, 1973789), 255);
+    expect(snapshot_get(second, 1973789), 1);
+
+    // Scratch still holds the second encoding. Leave exactly four bytes
+    // free so a two-byte snapshot would overflow by its terminator.
+    let fill = bytes_from_cells(0, sat_sub(bytes_remaining(), 5));
+    let guard = put_cell(0, 123);
+    reject(take_length(snapshot_take(subslice(source, 0, 2), 0, 4)), 28);
+    check(bytes_remaining() == 4 && cell(0) == 123, 5);
+    expect(take_length(snapshot_take(subslice(source, 0, 1), 0, 2)), 1);
+    expect(take_length(snapshot_take(subslice(source, 0, 0), 0, 0)), 0);
+    check(bytes_remaining() == 0, 6);
+    reject(take_length(snapshot_take(subslice(source, 0, 0), 0, 0)), 28);
+    let view = try snapshot_unpack(first, 0, 3947580);
+    expect(slice_get(view, 0), 0);
+    expect(slice_get(view, 1973789), 255);
+    expect(snapshot_get(second, 1973789), 1);
+    ok(0)
+}
+
+fn main() -> unit needs { native } {
+    expect(boundaries(), 0);
+    expect(all_bytes(), 0);
+    expect(limits(), 0)
+}
