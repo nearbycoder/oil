@@ -1,0 +1,84 @@
+fn usage() -> bytes {
+    "Usage: oformat [--width N] [--crlf] < request.json\n"
+}
+
+fn invalid_options() -> unit needs { native, stderr } {
+    let written = write_error(usage());
+    process_exit(2)
+}
+
+fn options() -> unit needs { native, args, stdout, stderr } {
+    if argc() == 1 && equal(arg(0), "--help") {
+        write(usage());
+        print("Format one guarded Oil textDocument as UTF-16 LSP edits. Width 40..240, default 96 and LF.");
+        process_exit(0)
+    };
+    while cell(21) < argc() {
+        let option = arg(cell(21));
+        add_to(21, 1);
+        if equal(option, "--width") && cell(22) == 0 && cell(21) < argc() {
+            set(22, read_width(arg(cell(21))));
+            add_to(21, 1)
+        } else {
+            if !equal(option, "--crlf") || cell(24) != 0 {
+                invalid_options()
+            };
+            set(24, 1)
+        }
+    };
+    if cell(22) == 0 {
+        set(22, 96)
+    }
+}
+
+fn send(start: u64, size: u64) -> unit needs { native, stdout } {
+    match packed_write(start, size) {
+        ok(n) {}
+        err(code) {
+            process_exit(2)
+        }
+    }
+}
+
+// Only the checked URI string and signed version token can be echoed.
+fn raw_token(id: u64) -> unit needs { native, stdout } {
+    let start = require(json_start(JSON, id), "invalid_request");
+    let size = require(json_length(JSON, id), "invalid_request");
+    send(start, size)
+}
+
+fn response(doc: Document) -> unit needs { native, stdout } {
+    write("{\"schema\":\"oil.format.v1\",\"ok\":true,\"sha256\":\"");
+    send(HASH_BYTE, 64);
+    write("\",\"inputBytes\":");
+    write(cell(0));
+    write(",\"outputBytes\":");
+    write(cell(2));
+    write(",\"changed\":");
+    write(if cell(EDIT_COUNT) != 0 {
+        "true"
+    } else {
+        "false"
+    });
+    write(",\"positionEncoding\":\"utf-16\",\"edit\":{\"textDocument\":{\"uri\":");
+    raw_token(doc.uri);
+    write(",\"version\":");
+    raw_token(doc.version);
+    write("},\"edits\":[");
+    for i in range(cell(EDIT_COUNT)) {
+        text_edit(i)
+    };
+    flush_edits();
+    print("]}}")
+}
+
+fn main() -> unit needs { native, args, stdin, stdout, stderr } {
+    options();
+    let doc = request();
+    scan();
+    groups();
+    layout();
+    collect_edits();
+    verify_edits();
+    response(doc)
+}

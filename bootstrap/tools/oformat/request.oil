@@ -1,0 +1,199 @@
+// ofmt owns cells 0..30, the delimiter stack at 64..2111, the packed
+// source starting at byte 65536 and tables up to cell 3148576. Keep
+// the JSON tokens and decoded identity below source, raw JSON above
+// the tables. The version and URI tokens remain live through output.
+const JSON: u64 = 2200;
+const URI_BYTE: u64 = 24000;
+const URI_LIMIT: u64 = 4096;
+const EXPECTED_BYTE: u64 = URI_BYTE + URI_LIMIT;
+const HASH_BYTE: u64 = EXPECTED_BYTE + URI_LIMIT;
+const REQUEST_BYTE: u64 = 26000000;
+const REQUEST_LIMIT: u64 = 4194304;
+const REQUEST_SIZE: u64 = 31;
+
+record Document(uri: u64, version: u64);
+
+fn failure(code: bytes) -> unit needs { stdout } {
+    write("{\"schema\":\"oil.format.v1\",\"ok\":false,\"code\":\"");
+    write(code);
+    write("\"")
+}
+
+fn reject(code: bytes) -> unit needs { native, stdout } {
+    failure(code);
+    print("}");
+    process_exit(2)
+}
+
+// ofmt calls stop only before the edit response has started.
+fn stop(code: bytes, message: bytes, at: u64) -> unit needs { native, stdout } {
+    failure(code);
+    write(",\"message\":\"");
+    write(message);
+    write(if equal(code, "output") {
+        "\",\"limit\":"
+    } else {
+        "\",\"byte\":"
+    });
+    write(at);
+    print("}");
+    process_exit(2)
+}
+
+fn require(value: result, problem: bytes) -> u64 needs { native, stdout } {
+    match value {
+        ok(n) {
+            n
+        }
+        err(code) {
+            reject(problem);
+            0
+        }
+    }
+}
+
+fn read_request() -> unit needs { native, stdin, stdout } {
+    while true {
+        let used = cell(REQUEST_SIZE);
+        let n = require(
+            packed_read(wrap_add(REQUEST_BYTE, used), wrap_sub(REQUEST_LIMIT + 1, used)),
+            "io"
+        );
+        if n == 0 {
+            break
+        };
+        add_to(REQUEST_SIZE, n);
+        if cell(REQUEST_SIZE) > REQUEST_LIMIT {
+            reject("request_limit")
+        }
+    };
+    let parsed = require(
+        json_parse(JSON, 32, 3, REQUEST_BYTE, cell(REQUEST_SIZE)),
+        "invalid_json"
+    );
+}
+
+// Counting members plus unique decoded-key lookup rejects extra, missing
+// and duplicate keys, including escape-equivalent spellings.
+fn fields(obj: u64, count: u64) -> unit needs { native, stdout } {
+    if json_kind(JSON, obj) != 7 ||
+        require(json_children(JSON, obj), "invalid_request") != count {
+        reject("invalid_request")
+    }
+}
+
+fn member(obj: u64, key: bytes) -> u64 needs { native, stdout } {
+    require(json_member(JSON, obj, key), "invalid_request")
+}
+
+fn uri_length(id: u64, destination: u64) -> u64 needs { native, stdout } {
+    let n = require(json_decode(JSON, id, destination, URI_LIMIT), "invalid_uri");
+    if n == 0 || packed_count(destination, n, 0) != 0 {
+        reject("invalid_uri")
+    };
+    n
+}
+
+// Bias signed 32-bit LSP versions for comparison in an unsigned word.
+// json_parse already rejected leading zeroes. Disallow fractions/exponents.
+fn revision(id: u64) -> u64 needs { native, stdout } {
+    let start = require(json_start(JSON, id), "invalid_version");
+    let n = require(json_length(JSON, id), "invalid_version");
+    if json_kind(JSON, id) != 4 || n > 11 {
+        reject("invalid_version")
+    };
+    let sign = if packed_get(start) == 45 {
+        1
+    } else {
+        0
+    };
+    let magnitude = fold i in range(wrap_sub(n, sign)) with total = 0 {
+        let c = packed_get(wrap_add(start, wrap_add(sign, i)));
+        if !digit(c) {
+            reject("invalid_version")
+        };
+        wrap_add(wrap_mul(total, 10), wrap_sub(c, 48))
+    };
+    if magnitude > 2147483647 + sign {
+        reject("invalid_version")
+    };
+    if sign == 1 {
+        wrap_sub(2147483648, magnitude)
+    } else {
+        wrap_add(2147483648, magnitude)
+    }
+}
+
+fn hash_digit(i: u64) -> u64 needs { native } {
+    let c = packed_get(wrap_add(HASH_BYTE, i));
+    if digit(c) {
+        wrap_sub(c, 48)
+    } else {
+        wrap_sub(c, 87)
+    }
+}
+
+fn check_digest(id: u64) -> unit needs { native, stdout } {
+    let n = require(json_decode(JSON, id, HASH_BYTE, 64), "invalid_snapshot");
+    if n != 64 {
+        reject("invalid_snapshot")
+    };
+    for i in range(64) {
+        let c = packed_get(HASH_BYTE + i);
+        if !digit(c) && (c < 97 || c > 102) {
+            reject("invalid_snapshot")
+        }
+    };
+    // SHA uses a byte per cell. Borrow the unused tables before scanning,
+    // then restore zero lookahead and initial delimiter metadata. SHA's
+    // scratch in cells 128..303 is dead before the first group opens.
+    for i in range(cell(0)) {
+        set(wrap_add(1000000, i), source_byte(i))
+    };
+    sha256(1000000, cell(0), 272);
+    for i in range(cell(0)) {
+        set(wrap_add(1000000, i), 0)
+    };
+    for i in range(32) {
+        let high = hash_digit(i * 2);
+        let low = hash_digit(i * 2 + 1);
+        if cell(272 + i) != wrap_add(wrap_mul(high, 16), low) {
+            reject("stale_snapshot")
+        }
+    }
+}
+
+fn request() -> Document needs { native, stdin, stdout } {
+    read_request();
+    fields(1, 2);
+    let doc = member(1, "textDocument");
+    let guard = member(1, "snapshot");
+    fields(doc, 3);
+    fields(guard, 3);
+    let uri = member(doc, "uri");
+    let version = member(doc, "version");
+    let length = uri_length(uri, URI_BYTE);
+    let expected = uri_length(member(guard, "uri"), EXPECTED_BYTE);
+    let current = revision(version);
+    let wanted = revision(member(guard, "version"));
+    let text = member(doc, "text");
+    if json_kind(JSON, text) != 5 {
+        reject("invalid_text")
+    };
+    set(0, require(json_decode(JSON, text, input_base(), limit()), "source_limit"));
+    let zero = packed_find(input_base(), cell(0), 0);
+    if zero < wrap_add(input_base(), cell(0)) {
+        stop("lex", "ofmt NUL at byte", wrap_sub(zero, input_base()))
+    };
+    let digest = member(guard, "sha256");
+    if current != wanted || length != expected {
+        reject("stale_snapshot")
+    };
+    for i in range(length) {
+        if packed_get(wrap_add(URI_BYTE, i)) != packed_get(wrap_add(EXPECTED_BYTE, i)) {
+            reject("stale_snapshot")
+        }
+    };
+    check_digest(digest);
+    Document(uri, version)
+}

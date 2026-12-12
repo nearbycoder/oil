@@ -1,0 +1,242 @@
+"""Exercise both adapters against the real ofmt CLI from the bootstrap directory."""
+import hashlib
+import json
+from pathlib import Path
+import random
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, "tools/ofmt/tests")
+from corpus import tokens
+
+formatter, native, emulator, other = sys.argv[1:]
+commands = [[native]] + ([[emulator, other]] if emulator else [])
+uri = 'file:///work/"α"/🌱.oil'
+schema = "oil.format.v1"
+limit = 1 << 21
+
+
+def request(source, path=uri, version=17):
+    doc = dict(uri=path, version=version)
+    return dict(textDocument=dict(doc, text=source.decode()),
+                snapshot=dict(doc, sha256=hashlib.sha256(source).hexdigest()))
+
+
+def encode(value, ascii=False):
+    return json.dumps(value, ensure_ascii=ascii, separators=(",", ":")).encode()
+
+
+def run(data, flags=(), status=0):
+    wire = None
+    for cmd in commands:
+        result = subprocess.run([*cmd, *flags], input=data, capture_output=True, timeout=45)
+        assert (result.returncode, result.stderr) == (status, b""), (
+            cmd, result.returncode, result.stderr, result.stdout[:512])
+        if wire is not None:
+            assert wire == result.stdout, "target responses differ"
+        wire = result.stdout
+    assert wire.endswith(b"\n") and wire.count(b"\n") == 1
+    reply = json.loads(wire)
+    assert reply["schema"] == schema and reply["ok"] is (status == 0)
+    return reply
+
+
+def minimal(source, edit):
+    """Treat each CRLF as one indivisible unit in both ofmt gap strings."""
+    start, end = edit["start"], edit["end"]
+    old = source[start:end].replace(b"\r\n", b"\0")
+    new = edit["text"].encode().replace(b"\r\n", b"\0")
+    first = 0
+    while first < min(len(old), len(new)) and old[first] == new[first]:
+        first += 1
+    last = 0
+    while last < min(len(old), len(new)) - first and old[-last-1] == new[-last-1]:
+        last += 1
+    return (start + first + old[:first].count(0),
+            end - last - old[len(old)-last:].count(0),
+            new[first:len(new)-last].replace(b"\0", b"\r\n"))
+
+
+def apply(source, edits):
+    """Resolve LSP positions in a UTF-16 buffer and reconstruct UTF-8 bytes."""
+    text = source.decode()
+    utf16 = text.encode("utf-16-le")
+    lines = []
+    byte = char = 0
+    for br in re.finditer(r"\r\n?|\n|\Z", text):
+        size = len(text[char:br.start()].encode("utf-16-le"))
+        lines.append((byte, size // 2))
+        byte += size + 2 * len(br.group())
+        char = br.end()
+
+    def offset(point):
+        line, col = point["line"], point["character"]
+        assert set(point) == {"line", "character"}
+        assert type(line) is type(col) is int and 0 <= line < len(lines)
+        start, width = lines[line]
+        assert 0 <= col <= width
+        return start + 2 * col
+
+    cursor = local = 0
+    patches = []
+    result = bytearray()
+    for edit in edits:
+        assert set(edit) == {"range", "newText"} and set(edit["range"]) == {"start", "end"}
+        a, b = (offset(edit["range"][key]) for key in ("start", "end"))
+        assert cursor <= a <= b and (not patches or cursor < a)
+        # Strict decoding fails at an endpoint inside a surrogate pair.
+        kept = utf16[cursor:a].decode("utf-16-le").encode()
+        old = utf16[a:b].decode("utf-16-le").encode()
+        new = edit["newText"].encode()
+        assert old != new and not old.strip(b" \t\r\n") and not new.strip(b" \r\n")
+        local += len(kept)
+        patches.append((local, local + len(old), new))
+        local += len(old)
+        result.extend(kept)
+        result.extend(new)
+        cursor = b
+    result.extend(utf16[cursor:].decode("utf-16-le").encode())
+    return bytes(result), patches
+
+
+def check(source, *flags, version=17, path=uri, ascii=False, again=False):
+    message = request(source, path, version)
+    reply = run(encode(message, ascii), flags)
+    expected = subprocess.check_output([formatter, *flags], input=source, timeout=30)
+    report = subprocess.run([formatter, "--edits", *flags], input=source, capture_output=True, timeout=30)
+    assert report.returncode == int(expected != source) and not report.stderr
+    gaps = json.loads(report.stdout)["edits"]
+    edits = reply["edit"]["edits"]
+    assert reply == dict(schema=schema, ok=True, sha256=message["snapshot"]["sha256"],
+                         inputBytes=len(source), outputBytes=len(expected), changed=bool(edits),
+                         positionEncoding="utf-16",
+                         edit=dict(textDocument=dict(uri=path, version=version), edits=edits))
+    actual, patches = apply(source, edits)
+    assert patches == [minimal(source, gap) for gap in gaps]
+    assert actual == expected and bool(edits) == (source != actual)
+    assert tokens(source) == tokens(actual)
+    if again:
+        clean = run(encode(request(actual)), flags)
+        assert clean["changed"] is False and clean["edit"]["edits"] == []
+    return len(edits)
+
+
+def examples():
+    for source in (
+        b"", b"\r\n \t", b"x\n", b"x\r\n", b"x\r", b"\t\r\nx  +   y \r\n",
+        b"// keep trailing \t \r\r\n  x\ry\r  //no LF\r",
+        b"fn a(){\r\n\t   f( x, // comment  \r\n y )  ; \r\n  }\r\n",
+        'fn view()->bytes{"é中💡𝄞e\u0301"+ "👩\u200d🔬"}// π🙂  \t\r\n'.encode(),
+        '"A\\n//\\\"🌱"+  "é"\r+ "中"// 🍵\r\n  "🎈"'.encode(),
+        'record Pair<T>(x:T,y:T);fn f(p:Pair<u8>)->Pair<u8>{Pair(x:2,. //🌻\r\n. p)}'.encode(),
+        b"fn invoke(f:fn(u64,u64)->u64,n:u8[1..=127])->u64{f(n,n)}",
+        b"match e{E.V(n)if n<p.y{some(n)}E// fallback\n.V(n){none}}",
+    ):
+        check(source, version=-(1 << 31), again=True)
+        check(source, "--width", "40", "--crlf", version=(1 << 31)-1, ascii=True, again=True)
+    check(b"a+b", "--crlf", "--width", "240", version=0, path="x" * 4096)
+    # Escapes in identity fields and keys must compare by decoded value.
+    raw = encode(request(b"x", version=0)).replace(b'"uri"', b'"ur\\u0069"', 1)
+    raw = raw.replace("🌱".encode(), b"\\ud83c\\udf31", 1).replace(b'"version":0', b'"version":-0', 1)
+    assert run(raw)["edit"]["textDocument"] == dict(uri=uri, version=0)
+
+    rng = random.Random(273)
+    gaps = [" ", "  ", "", "\t", "\r", "\r\n", "\n", "  \r\n ", "\r\r\n", "\n\n", "\n\t  "]
+    samples = ['"🙂"', "+", '"ℝ🌻"', ";", "x", "=", "1", ";"] * 500
+    shuffled = "".join(rng.choice(gaps) + token for token in samples).encode()
+    check(shuffled, again=True)
+    check(shuffled, "--crlf", again=True)
+    print("Verified minimal LSP edits, UTF-16 boundaries, CRLF, trivia and empty second passes")
+
+
+def refused(data, code, *flags):
+    reply = run(data if isinstance(data, bytes) else encode(data), flags, status=2)
+    assert reply["code"] == code and "edit" not in reply and "edits" not in reply, reply
+    return reply
+
+
+def errors():
+    message = request('x\r\n// 🌱 '.encode())
+    body = encode(message)
+    for data in (b"", b"{", body + body, b"\xef\xbb\xbf" + body, b"[[[[]]]]", b"[0," * 40 + b"0" + b"]" * 40,
+                 b"[" + b"0," * 32 + b"0]", b'{"version":01}'):
+        refused(data, "invalid_json")
+    for bad in (b"\xff", b"\xed\xa0\x80", b"\xf4\x90\x80\x80", b"\xc0\x80", b"\x00",
+                b"\\ud800", b"\\udc00", b"\\udfff\\ud800", b"\\uFFFF\\u", b"\\x"):
+        refused(body.replace("🌱".encode(), bad), "invalid_json")
+    for data in ([], None, {}, {"textDocument": message["textDocument"]}, dict(message, extra=True),
+                 dict(message, snapshot=None), dict(message, textDocument="not an object"),
+                 body.replace(b'"text":', b'"t\\u0065xt":"x","text":'),
+                 body.replace(b'"snapshot":', b'"snap\\u0073hot":{},"snapshot":'),
+                 body.replace(b'"text":', b'"ver\\u0073ion":')):
+        refused(data, "invalid_request")
+    for key in message:
+        for field in message[key]:
+            data = request(b"abc")
+            del data[key][field]
+            refused(data, "invalid_request")
+        for field, code, values in (
+            ("uri", "invalid_uri", [None, True, "", "\0", "x" * 4097, "中" * 1366]),
+            ("version", "invalid_version", [None, True, "1", 0.5, -1.0, 1 << 31, -(1 << 31)-1, 10**80]),
+            ("uri", "stale_snapshot", [uri + "x", uri.replace("α", "β")]),
+            ("version", "stale_snapshot", [16, 18]),
+        ):
+            for value in values:
+                data = request(b"abc")
+                data[key][field] = value
+                refused(data, code)
+    refused(body.replace(b'"version":17', b'"version":17e0'), "invalid_version")
+    for digest in (None, 17, "a" * 63, "f" * 65, "Z" * 64, "A" * 64, "0" * 63 + "\0"):
+        refused(dict(message, snapshot=dict(message["snapshot"], sha256=digest)), "invalid_snapshot")
+    for stale in ("x\n// 🌱 ", "y\r\n// 🌱 ", "x\r\n// 🌱", "x\r\n// 🌲 ", "x("):
+        refused(dict(message, textDocument=dict(message["textDocument"], text=stale)), "stale_snapshot")
+    for text in (None, True, [], 4):
+        refused(dict(message, textDocument=dict(message["textDocument"], text=text)), "invalid_text")
+    for source, code in ((b'"bad\\x"', "lex"), (b'"unterminated', "lex"), (b"//\0", "lex"),
+                         (b"@", "lex"), (b"(}", "groups"), (b"fn foo(){", "groups"),
+                         (b"f(a,b);" * 6000 + b"(", "groups")):
+        problem = refused(request(source), code)
+        assert 0 <= problem["byte"] <= len(source)
+    for flags in (["--check"], ["file"], ["--width"], ["--width", "039"], ["--width", "241"],
+                  ["--width", "4x"], ["--width", "80"] * 2, ["--crlf", "--crlf"]):
+        for cmd in commands:
+            p = subprocess.run([*cmd, *flags], input=body, capture_output=True, timeout=10)
+            assert p.returncode == 2 and not p.stdout and p.stderr.startswith(b"Usage: oformat")
+    print("Rejected stale URI, version and content, malformed JSON, invalid source and unsupported flags")
+
+
+def bounds():
+    raw = encode(request(b"x"))
+    exact = raw.ljust(2 * limit, b" ")
+    assert run(exact) == run(raw)
+    refused(exact + b" ", "request_limit")
+    check(b"//" + b"x" * (limit - 3) + b"\n")
+    check(b"x" * (limit - 1))  # seven-digit UTF-16 column
+    refused(request(b"x" * (limit + 1)), "source_limit")
+    assert refused(request(b"x" * (limit - 1)), "output", "--crlf")["limit"] == limit
+    refused(request(b"{" * 800 + b"}" * 800), "output")
+    check(b"(" * 2048 + b"x" + b")" * 2048)
+    refused(request(b"(" * 2049 + b")" * 2049), "groups")
+    check(b"!" * (1 << 20))
+    refused(request(b"!" * ((1 << 20) + 1)), "lex")
+    print("Verified request, source, output, token and nesting limits")
+
+
+def corpus():
+    paths = sorted(Path(".").rglob("*.oil"))
+    assert Path("oil.oil") in paths
+    count = 0
+    for path in paths:
+        try:
+            count += check(path.read_bytes(), path=path.resolve().as_uri())
+        except Exception as exc:
+            raise AssertionError(path) from exc
+    print(f"Reconstructed ofmt bytes and checked {count} edits across {len(paths)} bootstrap sources")
+
+
+if __name__ == "__main__":
+    examples()
+    errors()
+    bounds()
+    corpus()

@@ -1,0 +1,198 @@
+// Layout is complete. Reuse each consumed token slot for one input span
+// and the corresponding metadata slot for its replacement span. Even an
+// offset at the 2 MiB limit fits in 22 bits. The EOF gap gets slot zero
+// if it is the only change, or at most slot token_count otherwise.
+const EDIT_COUNT: u64 = 28;
+const GAP_END: u64 = 30;
+const PREFIX: u64 = 32;
+const SUFFIX: u64 = 33;
+const OFFSET: u64 = 34;
+const LINE: u64 = 35;
+const COLUMN: u64 = 36;
+const STRIDE: u64 = 4194304;
+
+record Cursor(input: u64, output: u64);
+
+fn split_pair(base: u64, at: u64) -> bool needs { native } {
+    let p = wrap_add(base, at);
+    at != 0 && packed_get(wrap_sub(p, 1)) == 13 && packed_get(p) == 10
+}
+
+fn splits_line(at: Cursor) -> bool needs { native } {
+    split_pair(input_base(), at.input) || split_pair(output_base(), at.output)
+}
+
+fn advance(p: Cursor, n: u64) -> Cursor {
+    Cursor(wrap_add(p.input, n), wrap_add(p.output, n))
+}
+
+fn retreat(p: Cursor, n: u64) -> Cursor {
+    Cursor(wrap_sub(p.input, n), wrap_sub(p.output, n))
+}
+
+fn same_byte(p: Cursor) -> bool needs { native } {
+    source_byte(p.input) == output_byte(p.output)
+}
+
+fn span(begin: u64, end: u64) -> u64 {
+    wrap_mul(begin, STRIDE) | end
+}
+
+// Keep common ends of a changed gap in the document. Neither side of
+// a CRLF is independently addressable, including when changing LF to CRLF.
+fn stage_gap(begin: Cursor, end: Cursor) -> unit needs { native } {
+    let old = wrap_sub(end.input, begin.input);
+    let new = wrap_sub(end.output, begin.output);
+    let shorter = if old < new {
+        old
+    } else {
+        new
+    };
+    set(PREFIX, 0);
+    while cell(PREFIX) < shorter && same_byte(advance(begin, cell(PREFIX))) {
+        add_to(PREFIX, 1)
+    };
+    if cell(PREFIX) != old || cell(PREFIX) != new {
+        if cell(PREFIX) > 0 && splits_line(advance(begin, cell(PREFIX))) {
+            set(PREFIX, wrap_sub(cell(PREFIX), 1))
+        };
+        let first = advance(begin, cell(PREFIX));
+        let left = wrap_sub(shorter, cell(PREFIX));
+        set(SUFFIX, 0);
+        while cell(SUFFIX) < left && same_byte(retreat(end, wrap_add(cell(SUFFIX), 1))) {
+            add_to(SUFFIX, 1)
+        };
+        if cell(SUFFIX) > 0 && splits_line(retreat(end, cell(SUFFIX))) {
+            set(SUFFIX, wrap_sub(cell(SUFFIX), 1))
+        };
+        let last = retreat(end, cell(SUFFIX));
+        let slot = cell(EDIT_COUNT);
+        set(wrap_add(1000000, slot), span(first.input, last.input));
+        set(metadata(slot), span(first.output, last.output));
+        add_to(EDIT_COUNT, 1)
+    }
+}
+
+// Walk the same gaps as ofmt --edits, skipping whole tokens by width.
+fn collect_edits() -> unit needs { native, stdout } {
+    let final = fold t in range(cell(4)) with cursor = Cursor(0, 0) {
+        let i = wrap_add(t, 1);
+        let start = start_of(i);
+        let size = width(i);
+        set(GAP_END, cursor.output);
+        while cell(GAP_END) < cell(2) && whitespace(output_byte(cell(GAP_END))) {
+            add_to(GAP_END, 1)
+        };
+        let formatted = cell(GAP_END);
+        if start < cursor.input || wrap_add(formatted, size) > cell(2) {
+            reject("layout_mismatch")
+        };
+        stage_gap(cursor, Cursor(start, formatted));
+        advance(Cursor(start, formatted), size)
+    };
+    stage_gap(final, Cursor(cell(0), cell(2)))
+}
+
+// Replay the stored spans against the layout before publishing any edits.
+// All unchanged runs must have the same length and bytes. Replacements
+// come directly from the layout and must fit the whitespace JSON encoder.
+fn unchanged(a: Cursor, b: Cursor) -> unit needs { native, stdout } {
+    let n = wrap_sub(b.input, a.input);
+    if b.input < a.input || n != wrap_sub(b.output, a.output) {
+        reject("layout_mismatch")
+    };
+    for i in range(n) {
+        if !same_byte(advance(a, i)) {
+            reject("layout_mismatch")
+        }
+    }
+}
+
+fn verify_edits() -> unit needs { native, stdout } {
+    let tail = fold i in range(cell(EDIT_COUNT)) with cursor = Cursor(0, 0) {
+        let old = token(i);
+        let new = cell(metadata(i));
+        let a = Cursor(old / STRIDE, new / STRIDE);
+        let b = Cursor(old % STRIDE, new % STRIDE);
+        if a.input > b.input || b.input > cell(0) || a.output > b.output ||
+            b.output > cell(2) || splits_line(a) || splits_line(b) ||
+            (source_byte(a.input) & 192) == 128 {
+            reject("layout_mismatch")
+        };
+        unchanged(cursor, a);
+        for j in range(wrap_sub(b.input, a.input)) {
+            if !whitespace(source_byte(wrap_add(a.input, j))) {
+                reject("layout_mismatch")
+            }
+        };
+        for j in range(wrap_sub(b.output, a.output)) {
+            let c = output_byte(wrap_add(a.output, j));
+            if c != 32 && c != 13 && c != 10 {
+                reject("layout_mismatch")
+            }
+        };
+        b
+    };
+    unchanged(tail, Cursor(cell(0), cell(2)))
+}
+
+// JSON decoding already validated the entire UTF-8 string. Visit each
+// original byte at most once across all endpoints. A supplementary lead
+// counts twice and continuation bytes count zero. Count CRLF at the CR.
+fn position(at: u64) -> unit needs { native, stdout } {
+    let start = cell(OFFSET);
+    for i in range(wrap_sub(at, start)) {
+        let p = wrap_add(start, i);
+        let c = source_byte(p);
+        if c == 13 || c == 10 {
+            if c == 13 || p == 0 || source_byte(wrap_sub(p, 1)) != 13 {
+                add_to(LINE, 1)
+            };
+            set(COLUMN, 0)
+        } else {
+            if (c & 192) != 128 {
+                add_to(
+                    COLUMN,
+                    if c >= 240 {
+                        2
+                    } else {
+                        1
+                    }
+                )
+            }
+        }
+    };
+    set(OFFSET, at);
+    edit_text("{\"line\":");
+    edit_offset(cell(LINE));
+    edit_text(",\"character\":");
+    edit_offset(cell(COLUMN));
+    edit_byte(125)
+}
+
+fn text_edit(i: u64) -> unit needs { native, stdout } {
+    let original = token(i);
+    let replacement = cell(metadata(i));
+    if i != 0 {
+        edit_byte(44)
+    };
+    edit_text("{\"range\":{\"start\":");
+    position(original / STRIDE);
+    edit_text(",\"end\":");
+    position(original % STRIDE);
+    edit_text("},\"newText\":\"");
+    let start = replacement / STRIDE;
+    for j in range(wrap_sub(replacement % STRIDE, start)) {
+        let c = output_byte(wrap_add(start, j));
+        if c == 32 {
+            edit_byte(c)
+        } else {
+            edit_text(if c == 13 {
+                "\\r"
+            } else {
+                "\\n"
+            })
+        }
+    };
+    edit_text("\"}")
+}
