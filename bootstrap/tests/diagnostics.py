@@ -58,6 +58,25 @@ def verify(compiler, folder):
     path.write_text("fn main()->unit {let x=support();}")
     assert check([*command, "--json", *previous, path], True) == 2
     assert check([*command, ROOT / "oil.oil", "--json"], True) > 100
+    # The last result must fit both its payload and tag. If it cannot,
+    # identify the declaration even when only the hidden tag would overflow.
+    pairs = "".join(f"let v{i}=ok(0);" for i in range(31))
+    full = pairs + "let v31=ok(0);"
+    head = "fn main()->unit{"
+    path.write_text(head + full + "}")
+    assert check([*command, "--json", path], True) == 1
+    capacity = "too many local slots (limit 64)"
+    for before, declaration, message, code in [
+        (full, "let v32=ok(0);", capacity, "check"),
+        (pairs + "let n=1;", "let last=err(1);", capacity, "check"),
+        (full, "let v0=0;", "shadowed binding", "name"),
+        ("let x=1;", "let x=2;", "shadowed binding", "name"),
+    ]:
+        path.write_text(head + before + "\n" + declaration + "}")
+        issue = check([*command, "--json", *previous, path])
+        byte = len(head + before + "\nlet ")
+        assert issue == dict(code=code, message=message, file=str(path), byte=byte,
+                             combinedByte=base+byte, line=2, column=5), issue
     # Reconcile the checker's budget report with a real binary, accounting
     # for multibyte characters, empty files, comments and virtual separators.
     path.write_text('// λ is UTF-8\nfn main() -> unit {}')

@@ -107,7 +107,7 @@ fn source_code(message: bytes) -> bytes needs { native } {
     if cell(28) != 0 {
         "io"
     } else {
-        if equal(message, "recursive call cycle") || equal(message, "unknown binding") || equal(message, "unknown function") {
+        if equal(message, "recursive call cycle") || equal(message, "unknown binding") || equal(message, "shadowed binding") || equal(message, "unknown function") {
             "name"
         } else {
             if equal(message, "missing effect") || equal(message, "missing effect for run") {
@@ -1150,7 +1150,14 @@ fn lookup(name: u64) -> u64 needs { native } {
 }
 
 fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
-    must(cell(7) < 64 && (name == 0 || lookup(name) == 0), "invalid or shadowed binding");
+    if name != 0 && lookup(name) != 0 {
+        stop("shadowed binding", sub(pos(name), 10000))
+    };
+    // Check the whole value before reserve_fields adds anonymous slots.
+    // A result with room for only its payload still points to its name.
+    if add(cell(7), type_width(t)) > 64 {
+        stop("too many local slots (limit 64)", if name == 0 { offset() } else { sub(pos(name), 10000) })
+    };
     let q = variable(cell(7));
     set(q, name);
     put(q, 1, t);

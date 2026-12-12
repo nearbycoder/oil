@@ -137,8 +137,11 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   checked independently before creating the destination.
 * Functions accept up to 16 parameter words and 64 live slots. Record
   fields each take a word. An enum takes two. A result takes one parameter
-  word plus a separate tag, and occupies two live slots. The parser has
-  512 frames. The zeroed workspace remains 4,194,304 words. The compiler
+  word plus a separate tag, and occupies two live slots. For example,
+  32 simultaneous results fill a function's local storage. A 33rd result
+  reports `too many local slots (limit 64)` at its name. Reusing a live
+  name reports `shadowed binding` with JSON code `name`.
+  The parser has 512 frames. The zeroed workspace remains 4,194,304 words. The compiler
   packs eight source or image bytes per word. A token uses a single word
   for its byte position, 23-bit length and kind. Invalid workspace accesses terminate.
   Capability checks are not an OS sandbox. Keep native effects in trusted code.
