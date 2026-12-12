@@ -75,7 +75,7 @@ def plan(old, new, kind, roles, *marked, build="build"):
         loc = expected[-1]
         doc = query("--rename-position", loc["file"], loc["line"], loc["column"], new, "--", *paths)
         assert doc == query("--rename-at", expected[0]["combinedByte"] + len(old) - 1, new, *paths)
-        if kind in ("function", "model", "record"):
+        if kind in ("function", "model", "record", "enum"):
             assert doc == query("--rename", old, new, *paths)
         assert doc["matched"] == 1
         assert doc["rename"] == dict(
@@ -174,6 +174,30 @@ query("--rename-at", mixed.rindex(b"x"), "width", source=mixed, error="rename_no
 query("--rename-at", mixed.index(b"x"), "width", source=mixed, error="rename_conflict")
 if reference:
     print("Checked record fixtures before and after applying rename plans with the reference compiler")
+
+# Compile edits with both seeds. A same-spelled variant in another enum
+# and a same-spelled binding in the next arm must stay unchanged.
+plan("Signal", "Reading", "enum", ["definition"] + ["type"] * 5,
+     b"enum @Signal{Count(u64),Switch(bool)}",
+     b"fn value(s:@Signal)->u64{match s{@Signal.Count(n){n}@Signal.Switch(n){if n{1}else{0}}}}"
+     b"fn main()->unit needs{stdout}{let s:@Signal=@Signal.Count(5);print(value(s))}")
+plan("Count", "Level", "variant", ["definition", "variant", "pattern"],
+     b"enum Signal{@Count(u64)} enum Event{Count(u64)}",
+     b"fn main()->unit needs{stdout}{match Signal.@Count(2){Signal.@Count(n){print(n)}};"
+     b"match Event.Count(5){Event.Count(n){print(n)}}}")
+plan("n", "level", "pattern", ["definition", "read"],
+     b"enum E{A(u64),B(u64)} fn f(x:u64)->u64{match E.A(x){E.A(@n){@n}E.B(n){n}}}"
+     b"fn main()->unit needs{stdout}{print(f(1))}")
+enum = b"enum E{A(u64),B(u64)} fn f(x:u64)->E{E.A(x)}"
+query("--rename", "E", "lower", source=enum, error="invalid_enum_name")
+query("--rename-at", enum.index(b"A"), "lower", source=enum, error="invalid_variant_name")
+query("--rename-at", enum.rindex(b"A"), "B", source=enum, error="rename_conflict")
+query("--rename-at", enum.index(b"x"), "E", source=enum, error="rename_conflict")
+query("--rename", "E", "X", source=enum.replace(b"x", b"X"), error="rename_conflict")
+partial = enum + b"fn g()->E{Missing.A(5)}"
+query("--rename", "E", "Missing", source=partial, error="rename_conflict")
+query("--rename-at", enum.index(b"A"), "Other", source=partial, error="rename_conflict")
+query("--rename-at", partial.rindex(b"A"), "Other", source=partial, error="rename_not_found")
 
 # Partial inputs remain navigable, including nested shadowing that a
 # compiler will diagnose. Initializers must still resolve in the old scope.

@@ -21,7 +21,7 @@ fn help() -> unit needs { native, stdout } {
     write("\",\"input\":\"paths in order, or stdin when omitted\"");
     write(",\"coordinates\":{\"fileBase\":0,\"byteBase\":0,\"lineBase\":1,\"columnBase\":1,\"columnUnit\":\"byte\",\"endExclusive\":true}");
     write(",\"limits\":{\"bytes\":2097152,\"tokens\":524288,\"files\":16384,\"declarations\":16384,\"nesting\":8192");
-    print(",\"parameters\":16,\"effects\":256,\"queryBytes\":256}}");
+    print(",\"parameters\":16,\"effects\":256,\"variants\":8,\"queryBytes\":256}}");
     process_exit(0)
 }
 fn index_number(text: bytes, limit: u64) -> u64 needs { native, stdout } {
@@ -318,7 +318,7 @@ fn locate() -> unit needs { native } {
             if under_cursor(cell(d)) {
                 set(28, cell(d))
             } else {
-                if get(d, 10) == 2 {
+                if get(d, 10) >= 2 {
                     for j in range(get(d, 4)) {
                         let field = parameter_token(d, j);
                         if under_cursor(field) { set(28, field) }

@@ -19,6 +19,9 @@ fn location(i: u64) -> unit needs { native, stdout } {
     out("}")
 }
 fn symbol_id(d: u64) -> u64 { wrap_sub(d, 3000000) / 16 }
+fn variant_site(i: u64) -> bool needs { native } {
+    role(i) == 7 && get(target(i), 10) == 3
+}
 fn site_fields(i: u64) -> unit needs { native, stdout } {
     out(",\"kind\":\"");
     if role(i) == 1 { out("call") };
@@ -27,7 +30,11 @@ fn site_fields(i: u64) -> unit needs { native, stdout } {
     if role(i) == 4 { out("recover") };
     if role(i) == 5 { out("model") };
     if role(i) == 6 { out("type") };
-    if role(i) == 7 { out("field") };
+    if role(i) == 7 {
+        if variant_site(i) {
+            out(if variant_binding(wrap_add(i, 2)) { "pattern" } else { "variant" })
+        } else { out("field") }
+    };
     out("\"");
     location(i)
 }
@@ -147,7 +154,8 @@ fn calls(d: u64) -> unit needs { native, stdout } {
             out(",\"target\":");
             if to == 0 { out("null") } else { number(symbol_id(to)) };
             site_fields(i);
-            if cell(776) != 0 && role(i) == 1 { argument_spans(i) };
+            if cell(776) != 0 && (role(i) == 1 || (variant_site(i) && first(wrap_add(i, 1)) == 40 &&
+                !variant_binding(wrap_add(i, 2)))) { argument_spans(i) };
             out("}");
             wrap_add(n, 1)
         } else { n }
@@ -167,7 +175,9 @@ fn binding(i: u64) -> bytes needs { native } {
             if is_name(head, "fold") { "fold" } else { if is_name(head, "for") { "for" } else { "" } }
         } else {
             if arm_binding(i) {
-                if is_name(wrap_sub(i, 2), "ok") { "ok" } else { "err" }
+                if variant_binding(i) { "pattern" } else {
+                    if is_name(wrap_sub(i, 2), "ok") { "ok" } else { "err" }
+                }
             } else { "" }
         }
     }
@@ -220,6 +230,10 @@ fn record_fields(d: u64) -> unit needs { native, stdout } {
     out(",\"fields\":[");
     typed_members(d)
 }
+fn enum_fields(d: u64) -> unit needs { native, stdout } {
+    out(",\"variants\":[");
+    typed_members(d)
+}
 fn function_fields(d: u64) -> unit needs { native, stdout } {
     out(",\"exported\":");
     out(if get(d, 8) == 1 { "true" } else { "false" });
@@ -251,7 +265,10 @@ fn model_fields(d: u64) -> unit needs { native, stdout } {
 }
 fn signature(d: u64) -> unit needs { native, stdout } {
     out("{\"kind\":\"");
-    out(if get(d, 10) == 1 { "model" } else { if get(d, 10) == 2 { "record" } else { "function" } });
+    if get(d, 10) == 0 { out("function") };
+    if get(d, 10) == 1 { out("model") };
+    if get(d, 10) == 2 { out("record") };
+    if get(d, 10) == 3 { out("enum") };
     out("\",\"name\":");
     name(cell(d));
     out(",\"id\":");
@@ -272,6 +289,7 @@ fn signature(d: u64) -> unit needs { native, stdout } {
     number(wrap_add(start(get(d, 3)), 1));
     if get(d, 10) == 1 { model_fields(d) };
     if get(d, 10) == 2 { record_fields(d) };
+    if get(d, 10) == 3 { enum_fields(d) };
     if get(d, 10) == 0 { function_fields(d) };
     if cell(19) != 0 { calls(d) };
     out("}")

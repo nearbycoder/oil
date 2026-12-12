@@ -217,6 +217,64 @@ for source, code in [
     (b"record P(x:u64)", "expected_semicolon"), (b"record P(x:u64);fn P()->unit{}", "duplicate_declaration")
 ]:
     query(source, error=code)
+# Enum qualifiers and members are independently navigable, even when
+# two enums use the same variant spelling. Only constructors have spans.
+signals = Path("tools/oindex/examples/signals.oil").read_bytes()
+doc = query(signals, "--external", "--unresolved", "--arguments", "--locals")
+signal, event, sample, value, entry = doc["declarations"]
+assert [(d["kind"], d["name"]) for d in (signal, event)] == [("enum", "Signal"), ("enum", "Event")]
+assert [(v["name"], v["type"]) for v in signal["variants"]] == [("Count", "u64"), ("Switch", "bool")]
+for d in (signal, event):
+    assert signals[d["bodyStart"]:d["end"]].startswith(b"{") and signals[d["end"] - 1] == ord("}")
+    assert d["calls"] == []
+    for variant in d["variants"]:
+        loc = variant["location"]
+        assert signals[loc["byte"]:loc["endByte"]] == variant["name"].encode()
+        hit = query(signals, "--position", "0", str(loc["line"]), str(loc["column"]))
+        assert hit["cursor"]["kind"] == "definition" and hit["cursor"]["owner"] == d["id"]
+assert [c["kind"] for c in sample["calls"]] == ["type", "type", "variant", "type", "variant"]
+assert [c["kind"] for c in value["calls"]] == ["type", "type", "pattern", "type", "pattern"]
+assert [(b["kind"], b["name"]) for b in value["locals"]] == [("pattern", "n"), ("pattern", "on")]
+refs = query(signals, "--arguments", "--refs", "Count")["declarations"]
+sites = [site for d in refs for site in d["calls"]]
+assert [(s["kind"], s["target"]) for s in sites] == [
+    ("variant", 0), ("pattern", 0), ("variant", 1), ("pattern", 1)]
+for site in sites:
+    at = site["location"]["byte"]
+    cursor = query(signals, "--at", str(at))
+    assert cursor["cursor"]["kind"] == "reference" and cursor["declarations"][0]["id"] == site["target"]
+    assert ("arguments" in site) == ("callEnd" in site) == (site["kind"] == "variant")
+    if site["kind"] == "variant":
+        (a, b), = site["arguments"]
+        assert signals[a:b] == (b"3" if site["target"] else b"n") and signals[b:site["callEnd"]] == b")"
+assert [(e["from"], e["to"], e["sites"]) for e in query(signals, "--graph")["edges"]] == [
+    (2, 0, 5), (3, 0, 5), (4, 0, 1), (4, 2, 1), (4, 3, 1), (4, 1, 4)]
+assert [d["name"] for d in query(signals, "--impact", "Signal")["declarations"]] == [
+    "Signal", "sample", "value", "main"]
+assert query(signals, "--cycles")["matched"] == query(signals, "--unreachable")["matched"] == 0
+# A local can shadow the constructor qualifier. The qualified pattern
+# still names the enum, and the arm binding hides an outer record.
+shadow = b"""enum E { X(u64) } record R(X:u64);
+fn f(E:R, p:R)->u64 {match E.X {E.X(p){p.X}}}"""
+sites = query(shadow, "--refs", "X")["declarations"][0]["calls"]
+assert [(s["kind"], s["target"]) for s in sites] == [("field", 1), ("pattern", 0)]
+partial = b"enum E{X(bool)} fn f()->E{E.Unknown(true)}"
+assert query(partial, "--refs", "Unknown")["matched"] == 0
+assert len(query(partial, "--refs", "E")["declarations"][0]["calls"]) == 2
+assert query(b"enum E{E(u64)} fn f()->E{E.E(1)}", "--impact", "E")["matched"] == 2
+variants = b",".join(f"V{i}(u64)".encode() for i in range(8))
+assert len(query(b"enum E{" + variants + b",}")["declarations"][0]["variants"]) == 8
+query(b"enum E{" + variants + b",Last(bool)}", error="variant_limit")
+for source, code in [
+    (b"enum lower{A(u64)}", "invalid_enum_name"), (b"enum E{}", "expected_variant"),
+    (b"enum E{a(u64)}", "invalid_variant_name"), (b"enum E{A(u64),A(bool)}", "duplicate_variant"),
+    (b"enum E{A}", "expected_payload"), (b"enum E{A()}", "expected_variant_type"),
+    (b"enum E{A(bytes)}", "expected_variant_type"), (b"enum E{A(u64[0..=1])}", "expected_close"),
+    (b"enum E{A(u64) B(bool)}", "expected_comma"), (b"enum E{A(u64),", "expected_identifier"),
+    (b"enum E{A(u64)} record E(n:u64);", "duplicate_declaration"),
+    (b"enum E{A(u64)} fn E()->unit{}", "duplicate_declaration")
+]:
+    assert "declarations" not in query(source, "--graph", error=code)
 context, = query(b"fn f()->result{let n=try(get());try(n)}", "--external")["declarations"]
 assert [site["name"] for site in context["calls"]] == ["get", "try"]
 query(b"fn f()->unit needs{args,stdout,args}{}", error="duplicate_effect")
@@ -355,12 +413,13 @@ for flags in [[], ["--name", "main"], ["--impact", "set"], ["--deps", "main"]]:
     assert [(g["name"], g["sites"], g["callers"]) for g in actual] == [
         (name, len(ids), len(set(ids))) for name, ids in by_name.items()
     ]
-# Resolved compiler calls all point back to the right indexed function.
+# The compiler uses forward calls as well as calls to earlier functions.
+# Check the full graph for recursion, independently of declaration order.
 compiler_links = query(compiler, "--calls")["declarations"]
+assert query(compiler, "--cycles")["matched"] == 0
 for function in compiler_links:
     for call in function["calls"]:
         assert compiler_links[call["target"]]["name"] == call["name"]
-        assert call["target"] < function["id"]
         loc = call["location"]
         assert compiler[loc["byte"]:loc["endByte"]] == call["name"].encode()
 graph = query(calls, "--graph")

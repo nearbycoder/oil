@@ -18,6 +18,7 @@ fn prepare_replacement() -> unit needs { native } {
     }
 }
 fn reserved_name(i: u64) -> bool needs { native } {
+    is_name(i, "enum") || is_name(i, "record") ||
     is_name(i, "fn") || is_name(i, "export") || is_name(i, "extern") || is_name(i, "model") || is_name(i, "use") ||
     is_name(i, "needs") || is_name(i, "let") || is_name(i, "if") || is_name(i, "else") ||
     is_name(i, "while") || is_name(i, "match") || is_name(i, "ok") || is_name(i, "err") ||
@@ -150,6 +151,30 @@ fn select_local(d: u64) -> unit needs { native, stdout, args } {
         if i > scope_start(key) && i < scope_end(key) && cell(link(i)) == 0 &&
             first(wrap_sub(i, 1)) != 58 && first(wrap_sub(i, 1)) != 46 && same_name(i, replacement()) {
             syntax(i, "rename_conflict")
+        };
+        if i > scope_start(key) && i < scope_end(key) && role(i) == 6 &&
+            first(wrap_add(i, 1)) == 46 && same_name(i, replacement()) {
+            syntax(i, "rename_conflict")
+        }
+    }
+}
+// A value binding takes precedence over an enum constructor qualifier.
+// Refuse a new enum name shadowed in a function using a qualified variant.
+fn check_qualifiers(d: u64) -> unit needs { native, stdout, args } {
+    for n in range(cell(8)) {
+        let owner = decl(n);
+        if get(owner, 10) == 0 && fold j in range(body_length(owner)) with found = false {
+            let i = wrap_add(body_start(owner), j);
+            found || (target(i) == d && role(i) == 6 && first(wrap_add(i, 1)) == 46)
+        } {
+            for p in range(get(owner, 4)) {
+                let key = parameter_token(owner, p);
+                if same_name(key, replacement()) { syntax(key, "rename_conflict") }
+            };
+            for j in range(body_length(owner)) {
+                let i = wrap_add(body_start(owner), j);
+                if same_name(i, replacement()) && len(binding(i)) != 0 { syntax(i, "rename_conflict") }
+            }
         }
     }
 }
@@ -157,6 +182,10 @@ fn check_global(d: u64) -> unit needs { native, stdout, args } {
     let key = cell(d);
     set(28, key);
     if get(d, 10) == 2 && !record_name(replacement()) { rename_error("invalid_record_name") };
+    if get(d, 10) == 3 {
+        if !record_name(replacement()) { rename_error("invalid_enum_name") };
+        check_qualifiers(d)
+    };
     if get(d, 10) == 1 {
         if size(replacement()) > 64 { rename_error("invalid_model_name") }
     } else {
@@ -170,8 +199,11 @@ fn check_global(d: u64) -> unit needs { native, stdout, args } {
         // Any unresolved site with NEW would acquire a different target.
         for i in range(cell(1)) {
             if role(i) != 0 && target(i) == 0 && same_name(i, replacement()) { syntax(i, "rename_conflict") };
-            if get(d, 10) == 2 && i != 0 && same_name(i, replacement()) &&
+            if get(d, 10) >= 2 && i != 0 && same_name(i, replacement()) &&
                 (first(wrap_sub(i, 1)) == 58 || is_name(wrap_sub(i, 1), "->")) {
+                syntax(i, "rename_conflict")
+            };
+            if get(d, 10) == 3 && first(wrap_add(i, 1)) == 46 && same_name(i, replacement()) {
                 syntax(i, "rename_conflict")
             }
         }
@@ -181,9 +213,10 @@ fn check_global(d: u64) -> unit needs { native, stdout, args } {
         if same_name(other, replacement()) { syntax(other, "rename_conflict") }
     }
 }
-// A field belongs to a single nominal record. Reject a partial plan when
+// A field or variant belongs to a single type. Reject a partial plan when
 // an unresolved receiver could hide an old use or capture a new spelling.
 fn check_field(d: u64) -> unit needs { native, stdout, args } {
+    if get(d, 10) == 3 && !record_name(replacement()) { rename_error("invalid_variant_name") };
     let key = field_token(d, cell(28));
     let other = field_token(d, replacement());
     if other != 0 { syntax(other, "rename_conflict") };
@@ -210,7 +243,7 @@ fn plan_rename() -> unit needs { native, stdout, args } {
     let d = cell(26);
     if d == 0 { rename_error("rename_not_found") };
     if cell(10) == 11 || cell(28) != 0 {
-        if get(d, 10) == 2 && cell(28) != 0 && cell(28) != cell(d) &&
+        if get(d, 10) >= 2 && cell(28) != 0 && cell(28) != cell(d) &&
             (role(cell(28)) == 0 || role(cell(28)) == 7) {
             check_field(d)
         } else { check_global(d) }
@@ -220,8 +253,12 @@ fn plan_rename() -> unit needs { native, stdout, args } {
     }
 }
 fn rename_kind(d: u64, key: u64) -> bytes needs { native } {
-    if get(d, 10) == 2 {
-        if key == cell(d) { "record" } else { "field" }
+    if get(d, 10) >= 2 {
+        if get(d, 10) == 3 {
+            if key == cell(d) { "enum" } else { "variant" }
+        } else {
+            if key == cell(d) { "record" } else { "field" }
+        }
     } else {
         if key == cell(d) {
             if get(d, 10) == 1 { "model" } else { "function" }
@@ -232,7 +269,7 @@ fn rename_edits() -> unit needs { native, stdout } {
     let d = cell(26);
     let key = cell(28);
     let global = key == cell(d);
-    let field = get(d, 10) == 2 && !global;
+    let field = get(d, 10) >= 2 && !global;
     out(",\"rename\":{\"kind\":\"");
     out(rename_kind(d, key));
     out("\",\"name\":");

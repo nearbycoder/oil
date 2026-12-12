@@ -1,0 +1,25 @@
+enum Signal {
+    Count(u64),
+    Switch(bool),
+}
+
+enum Event { Count(u64) }
+
+fn sample(n: u64) -> Signal {
+    if n == 0 { Signal.Switch(false) } else { Signal.Count(n) }
+}
+
+fn value(signal: Signal) -> u64 {
+    match signal {
+        Signal.Count(n) { n }
+        Signal.Switch(on) { if on { 1 } else { 0 } }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let next: Signal = sample(7);
+    print(value(next));
+    match Event.Count(3) {
+        Event.Count(n) { print(n) }
+    }
+}

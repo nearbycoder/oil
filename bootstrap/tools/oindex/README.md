@@ -46,7 +46,7 @@ every declaration.
 
 | Output modifier | Additional data |
 | --- | --- |
-| `--calls` | Resolved references in each declaration, including nested calls, callbacks, record types and fields |
+| `--calls` | Resolved references in each declaration, including nested calls, callbacks, nominal types, fields and variants |
 | `--external` | All of the above plus unresolved names with a null target, including builtins |
 | `--graph` | Whole-bundle `edges` array with one row per distinct source and target pair. Takes no selector. |
 
@@ -64,11 +64,11 @@ exclusive `callEnd` after the closing parenthesis, plus `arguments` with one
 `[start, end)` combined byte span per argument. Spans run from the first
 token through the last, keeping interior comments and whitespace. Empty
 lists give `[]`. A missing argument around a comma gives `null` in that
-slot. Constructors include these spans. Callbacks, type annotations and
-field projections have neither field.
+slot. Constructors include these spans. Callbacks, match patterns, type
+annotations and field projections have neither field.
 
 `--locals` includes sites of `let` bindings, `for` and `fold` variables,
-accumulators, and `ok` and `err` pattern bindings. Function parameters
+accumulators, and `ok`, `err` and enum pattern bindings. Function parameters
 are always included. The rename selectors also resolve local reads.
 
 | Selector | Result |
@@ -148,6 +148,36 @@ The indexer follows parameter and local types, constructor calls, function
 results, grouped expressions, matching branches and fold states. It omits
 unresolved annotations and projections even with `--external`.
 
+## Navigating enums
+
+The [signals example](examples/signals.oil) has two enums with a variant
+named `Count`. Run these queries from the repository root.
+
+```sh
+source_file=bootstrap/tools/oindex/examples/signals.oil
+out/oindex --name Signal "$source_file"
+out/oindex --arguments --refs Count "$source_file"
+out/oindex --locals --name value "$source_file"
+out/oindex --rename-position 0 2 5 Level "$source_file"
+```
+
+An enum's `variants` array lists each name, location and payload `type` in
+source order. Its `bodyStart` points to `{` and its `end` follows `}`.
+In `Signal.Count(n)` the qualifier has kind `type` and the member has kind
+`variant` for a constructor or `pattern` for a match arm. Both identifiers
+link to the owning enum and count as separate graph sites. The `target`
+IDs distinguish `Signal.Count` from `Event.Count`. An unknown member is
+omitted, while its known qualifier remains navigable. The local payload
+binding in an arm has kind `pattern` and is scoped to that arm.
+
+The last command renames only `Signal.Count`, including its constructor
+and match arm. Use `--rename Signal Reading` to change the enum name,
+annotations and qualifiers together. Enum and variant names must begin
+with an uppercase ASCII letter. Invalid replacements give
+`invalid_enum_name` or `invalid_variant_name`. The planner conservatively
+rejects a new enum spelling that could be shadowed by a binding in a
+function using the enum's qualified variants.
+
 ## Planning a rename
 
 Use one of these selectors without any output modifiers. Add paths after
@@ -155,12 +185,12 @@ the operands or pipe a single source file into stdin.
 
 | Selector | Target |
 | --- | --- |
-| `--rename OLD NEW` | Unique function, record or model named OLD |
+| `--rename OLD NEW` | Unique function, record, enum or model named OLD |
 | `--rename-at BYTE NEW` | Identifier containing the combined byte offset |
 | `--rename-position FILE_INDEX LINE COLUMN NEW` | Identifier at a file-local position, using the same coordinates as `--position` |
 
 The cursor may point anywhere in the name of a definition, call, callback,
-local read, record annotation or field projection. Renaming requires an
+local read, type annotation, field projection or qualified variant. Renaming requires an
 exact identifier hit. A comment, string, punctuation mark, primitive type
 or unresolved reference produces `rename_not_found`.
 
@@ -168,7 +198,7 @@ The response selects the declaration that owns the definition. Its
 top-level `rename` object contains `name`, `newName`, `kind`, the definition's
 `location` and an `edits` array. Each edit has `newText`, a `location` in the
 original source and a `kind` of `definition`, `read`, `call`, `defer`,
-`and_then`, `recover`, `model`, `type` or `field`. This command returns one
+`and_then`, `recover`, `model`, `type`, `field`, `variant` or `pattern`. This command returns one
 definition edit and one read edit for the parameter `x`.
 
 ```sh
@@ -231,7 +261,7 @@ assigned in source order before filtering, and meaningful within this bundle.
   points to `(` and `end` follows `;`. A model lists its `fields`, preserving
   decimal values as strings.
 * A call has a `name`, `location`, `target` ID and `kind` of `call`,
-  `defer`, `and_then`, `recover`, `model`, `type` or `field`. Dependency edges
+  `defer`, `and_then`, `recover`, `model`, `type`, `field`, `variant` or `pattern`. Dependency edges
   include callback references. They describe potential dependencies, including
   deferred work, without predicting whether a call executes.
 * Each graph edge contains `from` and `to` IDs, `sites` and `firstByte`
@@ -244,16 +274,17 @@ include Linux `errno`. An interrupted output stream can leave partial JSON.
 
 ## Scope and verification
 
-The scanner understands the self-hosted declaration grammar, nominal records,
+The scanner understands the self-hosted declaration grammar, records, enums,
 line comments, byte strings and a trailing model. It checks signature
 punctuation, duplicate names, delimiters and string escapes. It accepts incomplete bundles,
 unknown named types, forward references and cycles to support navigation
-while editing. Use `oil check --json` for type, order, range and effect
+while editing. Use `oil check --json` for type, match coverage, range and effect
 checks. Hosted modules, macro expansion and runtime dispatch are
 outside the supported subset.
 
 Limits are 2 MiB of combined input, 524,288 source tokens, 16,384 files,
 16,384 declarations, 8,192 nested delimiters, 16 fields per record,
+8 variants per enum (each with one `u64` or `bool` payload),
 16 parameters and 256 effect names per function. Identifier operands
 accept 1–256 ASCII bytes each.
 The `--at` decimal offset can be up to 2,097,152. Builtins and generated
@@ -271,7 +302,7 @@ call spans against declared arities, compares cycle membership to an
 independent reachability calculation and tests a 16,384-node cycle.
 The rename suite compares plans byte for byte across CPUs, applies the
 edits to temporary copies and checks for identical executable bytes before
-and after function, callback and local renames with both available seeds.
+and after function, callback, local, enum and variant renames with both available seeds.
 Set `OIL_REFERENCE` to the absolute path of the reference compiler to
 check record fixtures before and after applying each rename. Set
 `OIL_SEED` to a record-capable native compiler's absolute path to

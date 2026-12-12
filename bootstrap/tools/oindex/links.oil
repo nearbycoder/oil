@@ -13,13 +13,20 @@ fn sites_start(d: u64) -> u64 needs { native } {
 }
 fn sites_length(d: u64) -> u64 needs { native } { wrap_sub(get(d, 3), sites_start(d)) }
 fn field_token(d: u64, i: u64) -> u64 needs { native } {
-    // Walk the list once per projection, stopping at ')' or ';' on a miss.
-    let end = wrap_sub(get(d, 3), 1);
-    set(794, wrap_add(cell(d), 2));
-    while cell(794) < end && !same_name(cell(794), i) {
-        set(794, wrap_add(after_type(wrap_add(cell(794), 2)), 1))
-    };
-    if cell(794) < end { cell(794) } else { 0 }
+    if get(d, 10) == 3 {
+        fold j in range(get(d, 4)) with found = 0 {
+            let key = variant_token(d, j);
+            if same_name(key, i) { key } else { found }
+        }
+    } else {
+        // Walk the list once per projection, stopping at ')' or ';' on a miss.
+        let end = wrap_sub(get(d, 3), 1);
+        set(794, wrap_add(cell(d), 2));
+        while cell(794) < end && !same_name(cell(794), i) {
+            set(794, wrap_add(after_type(wrap_add(cell(794), 2)), 1))
+        };
+        if cell(794) < end { cell(794) } else { 0 }
+    }
 }
 // A two-name loop over lines can contain a comma at the top level of a
 // call argument. Both argument spans and lint arity checks skip this one.
@@ -52,8 +59,8 @@ fn callback(i: u64) -> u64 needs { native } {
         } else { 0 }
     }
 }
-// Resolved annotations (role 6) and field projections (7) depend on the
-// owning record. Its positional constructors use the normal call role.
+// Roles 6 and 7 link types and members to their nominal declaration.
+// Enum.Variant links both identifiers. Record constructors use role 1.
 fn add_site(i: u64, kind: u64, caller: u64, to: u64) -> unit needs { native } {
     let entry = wrap_add(wrap_mul(kind, 4194304), to);
     if to == 0 {
@@ -68,7 +75,7 @@ fn add_site(i: u64, kind: u64, caller: u64, to: u64) -> unit needs { native } {
 fn nominal_type(i: u64) -> u64 needs { native } {
     if record_name(i) {
         let d = resolve(i);
-        if d != 0 && get(d, 10) == 2 { d } else { 0 }
+        if d != 0 && get(d, 10) >= 2 { d } else { 0 }
     } else { 0 }
 }
 fn type_site(i: u64, caller: u64) -> unit needs { native } {
@@ -77,7 +84,7 @@ fn type_site(i: u64, caller: u64) -> unit needs { native } {
 }
 
 // Keep a scoped name table only while scanning a function in a bundle
-// containing records. Binding tokens temporarily store type address + 1
+// containing nominal types. Binding tokens temporarily store type address + 1
 // above two 19-bit links (previous in bucket, previous in scope). Pop in
 // reverse order to restore outer bindings and leave no temporary links.
 fn local_bucket(i: u64) -> u64 needs { native } { wrap_add(4070000, bucket(i) & 8191) }
@@ -106,7 +113,7 @@ fn nominal_lookup(i: u64) -> u64 needs { native } {
     if cell(796) == 0 { 0 } else { wrap_sub(cell(link(cell(796))) / 274877906944, 1) }
 }
 
-// 790 is the record type of the most recently completed expression.
+// 790 is the nominal type of the most recently completed expression.
 // A closing parenthesis either preserves a grouped value or replaces the
 // argument's type with the declared result of a call or constructor.
 fn nominal_call(i: u64) -> u64 needs { native } {
@@ -114,9 +121,11 @@ fn nominal_call(i: u64) -> u64 needs { native } {
     if role(callee) == 1 {
         let d = target(callee);
         if d == 0 { 0 } else {
-            if get(d, 10) == 2 { d } else { nominal_type(get(d, 5)) }
+            if get(d, 10) >= 2 { d } else { nominal_type(get(d, 5)) }
         }
-    } else { cell(790) }
+    } else {
+        if role(callee) == 7 && get(target(callee), 10) == 3 { target(callee) } else { cell(790) }
+    }
 }
 
 // Stack 4050000 saves the visible bindings and pending let per block.
@@ -124,12 +133,22 @@ fn nominal_call(i: u64) -> u64 needs { native } {
 // whose initial state is itself a control expression). Pattern arms do
 // not consume a pending header. Stack 4080000 checks joins in branches
 // and folds so disagreeing receiver types stay unresolved.
+// A match's subject can itself be Enum.Variant(name) followed by '{'.
+// Only an arm starts immediately after the match's '{' or a sibling's '}'.
+fn variant_binding(i: u64) -> bool needs { native } {
+    i >= 5 && wrap_add(i, 2) < cell(1) &&
+        (first(wrap_sub(i, 5)) == 123 || first(wrap_sub(i, 5)) == 125) &&
+        record_name(wrap_sub(i, 4)) && first(wrap_sub(i, 3)) == 46 &&
+        record_name(wrap_sub(i, 2)) && first(wrap_sub(i, 1)) == 40 &&
+        alpha(first(i)) && first(wrap_add(i, 1)) == 41 && first(wrap_add(i, 2)) == 123
+}
 fn arm_binding(i: u64) -> bool needs { native } {
     let boundary = first(wrap_sub(i, 3));
     let keyword = wrap_sub(i, 2);
     (boundary == 123 || boundary == 125) && alpha(first(i)) &&
         first(wrap_sub(i, 1)) == 40 && first(wrap_add(i, 1)) == 41 &&
-        first(wrap_add(i, 2)) == 123 && (is_name(keyword, "ok") || is_name(keyword, "err"))
+        first(wrap_add(i, 2)) == 123 && (is_name(keyword, "ok") || is_name(keyword, "err")) ||
+        variant_binding(i)
 }
 fn nominal_enter(i: u64) -> unit needs { native } {
     let depth = cell(793);
@@ -139,7 +158,9 @@ fn nominal_enter(i: u64) -> unit needs { native } {
     let arm = wrap_sub(i, 2);
     if arm_binding(arm) {
         nominal_bind(arm, 0);
-        if is_name(wrap_sub(i, 4), "err") { put(4080000, depth, wrap_add(cell(795), 1)) }
+        if is_name(wrap_sub(i, 4), "err") || (variant_binding(arm) && first(wrap_sub(i, 7)) == 125) {
+            put(4080000, depth, wrap_add(cell(795), 1))
+        }
     } else {
         if cell(792) != 0 {
             set(792, wrap_sub(cell(792), 1));
@@ -163,12 +184,18 @@ fn nominal_leave(i: u64) -> unit needs { native } {
     nominal_pop(get(4050000, cell(793)) & 524287);
     let join = get(4080000, cell(793));
     if join != 0 && join != wrap_add(cell(790), 1) { set(790, 0) };
-    if is_name(wrap_add(i, 1), "else") || is_name(wrap_add(i, 1), "err") { set(795, cell(790)) }
+    if is_name(wrap_add(i, 1), "else") || is_name(wrap_add(i, 1), "err") || variant_binding(wrap_add(i, 5)) {
+        set(795, cell(790))
+    }
 }
 fn nominal_word(i: u64, caller: u64) -> unit needs { native } {
     let prev = first(wrap_sub(i, 1));
     if prev == 46 {
-        let d = cell(790);
+        let name = wrap_sub(i, 2);
+        let owner = target(name);
+        let d = if role(name) == 6 && get(owner, 10) == 3 { owner } else {
+            if cell(790) != 0 && get(cell(790), 10) == 2 { cell(790) } else { 0 }
+        };
         if d != 0 && field_token(d, i) != 0 { add_site(i, 7, caller, d) };
         set(790, 0)
     } else {
@@ -191,7 +218,14 @@ fn nominal_word(i: u64, caller: u64) -> unit needs { native } {
                 put(4060000, slot, header | wrap_mul(wrap_add(i, 1), 524288))
             }
         };
-        set(790, if role(i) == 0 { nominal_lookup(i) } else { 0 })
+        set(790, if role(i) == 0 { nominal_lookup(i) } else { 0 });
+        // A local of the same name shadows a constructor qualifier, even
+        // when its type is unknown. Match patterns always name the enum.
+        if role(i) == 0 && first(wrap_add(i, 1)) == 46 && record_name(i) &&
+            (cell(796) == 0 || variant_binding(wrap_add(i, 4))) {
+            let d = nominal_type(i);
+            if d != 0 && get(d, 10) == 3 { add_site(i, 6, caller, d) }
+        }
     }
 }
 fn nominal_step(i: u64, caller: u64) -> unit needs { native } {
@@ -231,10 +265,10 @@ fn nominal_sites(d: u64, caller: u64) -> unit needs { native } {
     nominal_pop(0)
 }
 fn references() -> unit needs { native } {
-    let records = fold n in range(cell(8)) with found = false { found || get(decl(n), 10) == 2 };
+    let nominals = fold n in range(cell(8)) with found = false { found || get(decl(n), 10) >= 2 };
     for n in range(cell(8)) {
         let d = decl(n);
-        if get(d, 10) != 2 {
+        if get(d, 10) < 2 {
             for j in range(body_length(d)) {
                 let i = wrap_add(body_start(d), j);
                 // Even in partial code such as p.x(), only the projection
@@ -247,10 +281,14 @@ fn references() -> unit needs { native } {
                     } else {
                         if call_syntax(i) { 1 } else { callback(i) }
                     };
-                    if kind > 0 { add_site(i, kind, n, resolve(i)) }
+                    if kind > 0 {
+                        let to = resolve(i);
+                        // Only a qualified variant constructs an enum.
+                        add_site(i, kind, n, if to != 0 && get(to, 10) == 3 { 0 } else { to })
+                    }
                 }
             };
-            if records && get(d, 10) == 0 { nominal_sites(d, n) }
+            if nominals && get(d, 10) == 0 { nominal_sites(d, n) }
         }
     }
 }
