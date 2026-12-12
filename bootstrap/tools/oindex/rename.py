@@ -140,6 +140,20 @@ plan("i", "j", "fold", ["definition", "read"],
      b"fn main()->unit needs{stdout}{print(fold @i in range(2) with a=if true{let i=1;i}else{0}{wrap_add(a,@i)})}")
 plan("a", "sum", "accumulator", ["definition", "read"],
      b"fn main()->unit needs{stdout}{print(fold i in range(2) with @a=fold j in range(1) with a=2{a}{wrap_add(@a,i)})}")
+plan("v", "value", "some", ["definition", "read"],
+     b"fn f(x:option<u64>)->u64{match x{none{0}some(@v){@v}}}fn main()->unit{let n=f(some(1));}")
+plan("none", "count", "let", ["definition", "read", "read"],
+     b"fn main()->unit{let @none=8;let z=match some(@none){some(n){n}none{@none}};}")
+plan("some", "x", "parameter", ["definition", "read"],
+     b"fn f(@some:u64)->option<u64>{some(@some)}fn main()->unit{}")
+plan("n", "some", "accumulator", ["definition", "read"],
+     b"fn f(v:option<u64>)->u64{fold i in range(2) with @n=match v{none{0}some(x){x}}"
+     b"{@n}}fn main()->unit{}")
+capture = b"fn value(x:u64)->option<u64>{if x==0{none}else{some(x)}}"
+query("--rename-at", capture.index(b"x:"), "none", source=capture, error="rename_conflict")
+for name in ("some", "none"):
+    query("--rename", "value", name, source=capture, error="reserved_name")
+    query("--rename-at", capture.index(name.encode()), "new", source=capture, error="rename_not_found")
 for role in ("ok", "err"):
     pattern = b"@v" if role == "ok" else b"v"
     other = b"@v" if role == "err" else b"v"

@@ -104,6 +104,10 @@ fn typed_result_at(i: u64) -> bool needs { native } {
         alpha(first(wrap_add(i, 2))) && first(wrap_add(i, 3)) == 44 &&
         alpha(first(wrap_add(i, 4))) && first(wrap_add(i, 5)) == 62
 }
+fn typed_option_at(i: u64) -> bool needs { native } {
+    i < cell(1) && wrap_add(i, 3) < cell(1) && is_name(i, "option") && is_name(wrap_add(i, 1), "<") &&
+        alpha(first(wrap_add(i, 2))) && first(wrap_add(i, 3)) == 62
+}
 // A record instance carries one to four scalar names. Recognize the
 // annotation even when its declaration is in a later file. As with
 // result<T,E>, a local binding may end the list with a single >= token.
@@ -119,7 +123,7 @@ fn record_argument_count(t: u64) -> u64 needs { native } {
     }
 }
 fn annotation_arguments(t: u64) -> u64 needs { native } {
-    if typed_result_at(t) { 2 } else { record_argument_count(t) }
+    if typed_result_at(t) { 2 } else { if typed_option_at(t) { 1 } else { record_argument_count(t) } }
 }
 // Only interpret these spellings at a type position. Zero distinguishes
 // other identifiers from unsigned types, even when a bound is omitted.
@@ -222,7 +226,8 @@ fn bind_type_name(d: u64, t: u64) -> unit needs { native } {
 }
 fn bind_type_parameter(d: u64, t: u64) -> unit needs { native } {
     let count = annotation_arguments(t);
-    if count != 0 {
+    // Options accept scalar payloads only, with no inference slot.
+    if count != 0 && !typed_option_at(t) {
         for j in range(count) { bind_type_name(d, wrap_add(wrap_add(t, 2), wrap_mul(j, 2))) }
     } else { bind_type_name(d, t) }
 }
@@ -238,6 +243,9 @@ fn inference_slot(t: u64, key: u64) -> u64 needs { native } {
 }
 fn signature_type(d: u64) -> u64 needs { native, stdout, args } {
     let t = ident();
+    if is_name(t, "option") && (!typed_option_at(t) || size(wrap_add(t, 3)) != 1) {
+        syntax(t, "expected_option_type")
+    };
     if typed_result_at(t) && size(wrap_add(t, 5)) != 1 {
         syntax(wrap_add(t, 5), "expected_result_close")
     };

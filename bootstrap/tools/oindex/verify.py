@@ -85,6 +85,31 @@ assert [(c["kind"], c["target"]) for c in typed_doc["calls"]] == [("type", 0), (
 assert [e["sites"] for e in query(typed, "--graph")["edges"]] == [3, 3]
 assert query(typed, "--at", str(typed.rindex(b"Failure")))["declarations"][0]["name"] == "Failure"
 
+# Both option arm orders preserve a common receiver. Only some binds a
+# payload. Neither the constructor nor the two patterns are graph sites.
+options = b"""record Row(n:u64);
+fn pick(input:option < bytes >, flag:bool)->option<bool>{
+    let empty:option<bytes>=none;
+    let x=match input {none{Row(0)}some(s){Row(2)}};
+    let y=match empty {some(s){Row(1)}none{Row(2)}};
+    some(x.n==y.n)
+}"""
+doc = query(options, "--external", "--unresolved", "--arguments", "--locals")
+pick = doc["declarations"][-1]
+assert [p["type"] for p in pick["parameters"]] == ["option<bytes>", "bool"]
+assert pick["returns"] == "option<bool>" and not doc["unresolved"]
+assert [(l["kind"], l["name"]) for l in pick["locals"]] == [
+    ("let", "empty"), ("let", "x"), ("some", "s"), ("let", "y"), ("some", "s")
+]
+assert [(c["kind"], c["name"]) for c in pick["calls"]] == [("call", "Row")] * 4 + [("field", "n")] * 2
+for ty in (b"option", b"option<>", b"option<u64,bool>", b"option<u64>="):
+    query(b"fn f(v:" + ty + b")->unit{}", error="expected_option_type")
+partial = query(b"record R(x:u64); fn f()->option<R>{none}", "--calls")
+assert not partial["declarations"][-1]["calls"]
+for fixture in sorted(Path("tests/option/pass").glob("*.oil")):
+    doc = query(fixture.read_bytes(), "--external", "--locals")
+    assert all(c["name"] not in ("some", "none") for row in doc["declarations"] for c in row.get("calls", []))
+
 # The type list has its own limit. References to its names are scoped to
 # the function and contribute neither dependency edges nor unresolved sites.
 generic = b"""fn choose<T>(flag:bool,a:T,b:T)->T{if flag{a}else{b}}

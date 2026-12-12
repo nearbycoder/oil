@@ -78,7 +78,7 @@ fn enter_scope(i: u64, end: u64) -> unit needs { native, stdout, args } {
     if arm_binding(arm) {
         open_binding(arm, i, end)
     } else {
-        if cell(785) != 0 {
+        if cell(785) != 0 && !none_pattern(wrap_sub(i, 1)) {
             set(785, wrap_sub(cell(785), 1));
             let header = get(4070000, cell(785));
             if is_name(header, "for") || is_name(header, "fold") { loop_bindings(header, i) }
@@ -102,7 +102,7 @@ fn local_word(i: u64) -> unit needs { native, stdout, args } {
         inc(785)
     };
     if cell(783) != 0 && !annotation_colon(wrap_sub(i, 1)) && same_name(i, cell(782)) &&
-        !borrow_statement(i) && !payload_annotation(i) { set(link(i), cell(783)) }
+        !borrow_statement(i) && !payload_annotation(i) && !option_marker(i) { set(link(i), cell(783)) }
 }
 fn local_links(d: u64) -> unit needs { native, stdout, args } {
     let end = get(d, 3);
@@ -161,7 +161,7 @@ fn select_local(d: u64) -> unit needs { native, stdout, args } {
         if i > scope_start(key) && i < scope_end(key) && cell(link(i)) == 0 &&
             !annotation_colon(wrap_sub(i, 1)) && !projection_member(i) && label_callee(i) == 0 &&
             same_name(i, replacement()) &&
-            !borrow_statement(i) && !payload_annotation(i) {
+            !borrow_statement(i) && !payload_annotation(i) && !option_marker(i) {
             syntax(i, "rename_conflict")
         };
         if i > scope_start(key) && i < scope_end(key) && role(i) == 6 &&
@@ -232,6 +232,9 @@ fn check_constant_name() -> unit needs { native, stdout, args } {
 fn check_global(d: u64) -> unit needs { native, stdout, args } {
     let key = cell(d);
     set(28, key);
+    if (get(d, 10) == 0 || get(d, 10) == 4) &&
+        (is_name(replacement(), "some") || is_name(replacement(), "none") ||
+         is_name(key, "some") || is_name(key, "none")) { rename_error("reserved_name") };
     if get(d, 10) == 4 { check_constant_name() };
     if get(d, 10) == 2 && !record_name(replacement()) { rename_error("invalid_record_name") };
     if get(d, 10) == 3 {

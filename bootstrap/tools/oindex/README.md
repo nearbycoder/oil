@@ -71,7 +71,7 @@ after a record argument adds no slot. Callbacks, match patterns, type annotation
 and field references have neither field.
 
 `--locals` includes sites of `let` and `borrow` bindings, `for` and `fold` variables,
-accumulators, and `ok`, `err` and enum pattern bindings. Function parameters
+accumulators, and `ok`, `err`, `some` and enum pattern bindings. Function parameters
 are always included. The rename selectors also resolve local reads.
 
 | Selector | Result |
@@ -258,6 +258,18 @@ The plan leaves value names, calls and other functions' type parameters
 unchanged. A replacement must start with an
 uppercase letter and avoid other type parameters in that function,
 record and enum names, and unresolved annotations it would capture.
+
+## Options
+
+The index prints [option](../../tests/option/) annotations as
+`option<u64>`, `option<bool>` or `option<bytes>`. The compiler checks payload
+types. A draft such as `option<Missing>` preserves the spelling without
+creating a nominal reference. Neither `some(value)` nor `none` adds a call.
+
+In `match value { none { 0 } some(n) { n } }`, `--locals` reports `n` with
+kind `some`. A rename at either occurrence of `n` edits both. The same
+rules apply with the arms reversed. A local can itself be named `some`
+or `none`. Renaming it leaves constructors and pattern markers untouched.
 
 ## Typed results and borrowed slices
 

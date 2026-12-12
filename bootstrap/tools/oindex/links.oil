@@ -84,6 +84,9 @@ fn constructor_target(i: u64) -> u64 needs { native } {
 fn result_annotation(t: u64) -> bool needs { native } {
     t > 0 && (annotation_colon(wrap_sub(t, 1)) || is_name(wrap_sub(t, 1), "->")) && typed_result_at(t)
 }
+fn option_annotation(t: u64) -> bool needs { native } {
+    t > 0 && (annotation_colon(wrap_sub(t, 1)) || is_name(wrap_sub(t, 1), "->")) && typed_option_at(t)
+}
 fn payload_annotation(i: u64) -> bool needs { native } {
     fold j in range(4) with found = false {
         let step = wrap_mul(wrap_add(j, 1), 2);
@@ -103,7 +106,8 @@ fn call_syntax(i: u64) -> bool needs { native } {
     first(wrap_add(i, 1)) == 40 && !is_name(i, "if") && !is_name(i, "while") && !is_name(i, "match") &&
         !is_name(i, "defer") && !is_name(i, "and_then") && !is_name(i, "recover") && !is_name(i, "run") &&
         !(is_name(i, "range") && is_name(wrap_sub(i, 1), "in")) &&
-        !is_name(i, "ok") && !is_name(i, "err") && !try_initializer(i)
+        !is_name(i, "ok") && !is_name(i, "err") && !is_name(i, "some") && !is_name(i, "none") &&
+        !try_initializer(i)
 }
 fn callback(i: u64) -> u64 needs { native } {
     let before = wrap_sub(i, 1);
@@ -223,7 +227,9 @@ fn nominal_call(i: u64) -> u64 needs { native } {
             if nominal_declaration(d) { d } else { receiver_type(get(d, 5)) }
         }
     } else {
-        if role(callee) == 7 && get(target(callee), 10) == 3 { target(callee) } else { cell(790) }
+        if role(callee) == 7 && get(target(callee), 10) == 3 { target(callee) } else {
+            if is_name(callee, "some") { 0 } else { cell(790) }
+        }
     }
 }
 
@@ -281,8 +287,17 @@ fn arm_binding(i: u64) -> bool needs { native } {
     let keyword = wrap_sub(i, 2);
     (boundary == 123 || boundary == 125) && alpha(first(i)) &&
         first(wrap_sub(i, 1)) == 40 && first(wrap_add(i, 1)) == 41 &&
-        first(wrap_add(i, 2)) == 123 && (is_name(keyword, "ok") || is_name(keyword, "err")) ||
+        first(wrap_add(i, 2)) == 123 &&
+        (is_name(keyword, "ok") || is_name(keyword, "err") || is_name(keyword, "some")) ||
         variant_binding(i)
+}
+fn none_pattern(i: u64) -> bool needs { native } {
+    let before = first(wrap_sub(i, 1));
+    (before == 123 || before == 125) && is_name(i, "none") && first(wrap_add(i, 1)) == 123
+}
+// Bare locals named some and none remain ordinary reads.
+fn option_marker(i: u64) -> bool needs { native } {
+    none_pattern(i) || (first(wrap_add(i, 1)) == 40 && (is_name(i, "some") || is_name(i, "none")))
 }
 // Local declaration sites only. Match arms require the preceding block
 // boundary so result constructors inside a match expression stay distinct.
@@ -302,7 +317,8 @@ fn binding(i: u64) -> bytes needs { native } {
         } else {
             if arm_binding(i) {
                 if variant_binding(i) { "pattern" } else {
-                    if is_name(wrap_sub(i, 2), "ok") { "ok" } else { "err" }
+                    let tag = wrap_sub(i, 2);
+                    if is_name(tag, "some") { "some" } else { if is_name(tag, "ok") { "ok" } else { "err" } }
                 }
             } else { "" }
         }
@@ -340,12 +356,16 @@ fn nominal_enter(i: u64) -> unit needs { native } {
         let variant = variant_binding(arm);
         let subject = get(4050000, wrap_sub(depth, 1)) / 274877906944;
         let tag = wrap_sub(i, 4);
-        nominal_bind(arm, if variant { variant_receiver(tag) } else { payload_receiver(subject, is_name(tag, "ok")) });
+        nominal_bind(arm, if variant { variant_receiver(tag) } else {
+            if is_name(tag, "some") { 0 } else { payload_receiver(subject, is_name(tag, "ok")) }
+        });
         if first(wrap_sub(i, if variant { 7 } else { 5 })) == 125 {
             put(4080000, depth, wrap_add(cell(795), 1))
         }
     } else {
-        if pending < 524288 && cell(792) != 0 {
+        let absent = none_pattern(wrap_sub(i, 1));
+        if absent && first(wrap_sub(i, 2)) == 125 { put(4080000, depth, wrap_add(cell(795), 1)) };
+        if pending < 524288 && !absent && cell(792) != 0 {
             set(792, wrap_sub(cell(792), 1));
             let header = get(4060000, cell(792));
             let key = header & 524287;
@@ -379,7 +399,8 @@ fn nominal_leave(i: u64) -> unit needs { native } {
     let join = get(4080000, cell(793));
     if join != 0 && !same_receiver(wrap_sub(join, 1), cell(790)) { set(790, 0) };
     if is_name(wrap_add(i, 1), "else") || is_name(wrap_add(i, 1), "err") ||
-        is_name(wrap_add(i, 1), "ok") || variant_binding(wrap_add(i, 5)) {
+        is_name(wrap_add(i, 1), "ok") || is_name(wrap_add(i, 1), "some") ||
+        none_pattern(wrap_add(i, 1)) || variant_binding(wrap_add(i, 5)) {
         set(795, cell(790))
     }
 }
