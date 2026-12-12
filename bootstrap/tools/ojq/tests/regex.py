@@ -1,0 +1,165 @@
+"""Byte-compare the freestanding regex streams with native jq (including errors)."""
+
+import json
+import os
+import platform
+import subprocess
+import tempfile
+from collections import defaultdict
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parents[1]
+BOOTSTRAP = HERE.parents[1]
+DRIVER = r"""
+fn jr_arg(entry: u64) -> u64 needs { native } {
+    if entry == 0 { 0 } else { j_get(entry, 1) }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    j_init();
+    j_input(true, 0);
+    j_set(8, 2);
+    while j_nonspace() != 256 {
+        let row = j_read(49152);
+        let name = j_get(row, 1);
+        let subject = cell(name);
+        let pattern = cell(subject);
+        let second = cell(pattern);
+        let flags = if second == 0 { 0 } else { cell(second) };
+        let result = jr_filter(j_get(jr_arg(name), 1), jr_arg(subject), jr_arg(pattern), jr_arg(second), jr_arg(flags));
+        if result == 0 {
+            j_fixed("\"!\"\n")
+        } else {
+            j_json(result);
+            j_emit(10)
+        }
+    };
+    j_flush()
+}
+"""
+
+
+def cases():
+    basic = [
+        ("oil", "oi"), ("oil", "Oil"), ("Oil", "oil", "i"), ("", "^$"),
+        ("a\nb", "^b"), ("a\nb", "a$"), ("a\n", "a$"), ("a\nb", "a.b", "m"),
+        ("a\nb", "a.b", "s"), ("a\nb", "a.b", "p"), ("a\nb", r"\Aa.b\z", "mp"),
+        ("ab", "a # comment\n b", "x"), ("a b", r"a\ b", "x"),
+        ("a.b?", r"\.\w\?"), ("a\x00b", "\x00"), ("a\x00b", r"\x00"),
+        ("~!\n\t\b", r"\x7e!\n\t[\b]"), ("λ字🪔", "字."), ("àÖ", "ö", "i"),
+        ("λβπ", "[Α-Ω]+", "i"), ("a🪔b", "a.b"), ("東京", r"^\w+$"),
+        ("one two three", r"\btwo\b"), ("twoletters", r"\Bwo\B"),
+        ("12_45abc", r"\D+"), (" 123", r"\S+"), ("!&x", r"\W+"), ("ff zz", r"\h+"),
+        ("acb", "[a-z]+"), ("a-z_#", "[^a-z]+"), ("-a]", "[]a-]+"),
+        ("x0A1", r"[\dA-C]+"), ("αβγ", "[β-γ]+"), ("x,y;z", "[,;]"),
+        ("a \u00a0\tb", r"\s+"), ("a\nb\n", r"\Z"), ("aaab", "a+ab"),
+        ("ababab", "(ab)+"), ("abab", "(?:ab)+ab"), ("abab", "(ab){1,2}?"),
+        ("abbb", "a(b*)"), ("aabc", "a{2}b?"), ("aaab", "a{2,}"),
+        ("aaa", "a{1,2}"), ("baaa", "a+?"), ("baaac", "a+?c"),
+        ("a,b,c", "a.*,"), ("a,b,c", "a.*?,"), ("aaa", "a*?a"),
+        ("foobar", "foo|foobar"), ("foobar", "foo|foobar", "l"), ("a bbbb", "a|b+", "l"),
+        ("ab", "(a|ab)c|ab"), ("ab", "((a)b|a)c|ab"), ("abcd", "(?:abc|a|ab)cd"),
+        ("ab", "((ab)|a)b"), ("aba", "(a|b)+"), ("aaa", "(a?)*"),
+        ("aba", "((a)|(b))+"), ("ab", "(?<left>a)(b)"), ("ab", "(?'named'ab)"),
+        ("ab b", "(?<x>a)?b"), ("a", "(?<x>a)(?<y>b)?"), ("abc", "(?<x>a)(?<x>b)"),
+        ("aaa", "(a|aa)*b"), ("1122 abc", r"(?<digits>\d{4})\s+(?<name>\w+)"),
+        ("🪔猫a", "(?<lamp>🪔)(?<pet>猫)(.)"), ("a\x00b", "(.)(.)(.)"),
+        ("", ""), ("abc", ""), ("ba", "a*"), ("abc", "a*", "n"),
+        ("ab", "^|$"), ("bb", "a?|b", "n"), ("", "a+", None),
+    ]
+    for name in ("test", "match", "capture", "scan", "splits"):
+        for row in basic:
+            yield [name, *row]
+    for name in ("match", "capture", "scan", "splits"):
+        for subject, pattern, flags in [
+            ("red=1 blue=22", r"(?<key>[a-z]+)=(?<num>\d+)", "g"),
+            ("ab b", "(?<x>a)?b", "g"), ("A A a", "(a)", "ig"),
+            ("a\x00b ", ".", "g"), ("a🪔🪔Q", "(.)", "g"), ("αβ🌅", ".", "g"),
+            ("a123b45c", r"\d+", "g"), ("a1b2", r"([a-z])(\d)", "g"),
+            ("one", "xyz", "g"), ("abc", "", "g"), ("", "", "g"),
+            ("a,b,,c,", ",", "g"), ("aaa", "a*", "gn"), (" a ", r"\b", "g"),
+        ]:
+            yield [name, subject, pattern, flags]
+    for name in ("sub", "gsub"):
+        for row in basic:
+            yield [name, *row[:2], "$1👋\x00", *row[2:]]
+        for subject, pattern, replacement, flags in [
+            ("ab b", "(?<x>a)?b", r"[\(.x)]", "g"),
+            ("apple pear", r"(?<word>\w+)", r"[\(.word)]", ""),
+            ("abc abc", "abc", r"[\(.missing)]", ""),
+            ("one=1 two=22", r"(?<key>\w+)=(?<val>\d+)", r"\(.val):\(.key)", ""),
+            ("aaBBaa", "b+", "", "i"), ("ab", "ab", "$&", ""),
+            ("a\nb", ".", "😃", "m"), ("a\\b", r"\\", "\\", ""),
+            ("aaa", "a", "xy", "g"), ("aaa", "a", "", "g"),
+            ("a b c", " ", "\n", None), ("abc", "z", "\n", None),
+            ("", "", "X", "g"), ("abc", "a*", "!", "g"),
+            ("猫🪔", "(?<x>.)", r"\(.x)\(.x)", ""),
+        ]:
+            yield [name, subject, pattern, replacement, flags]
+    for name in ("test", "match", "capture", "scan", "splits", "sub", "gsub"):
+        for subject, pattern, flag in [
+            (None, "x", ""), (1, "x", ""), ([], "x", ""), ({}, "x", ""),
+            ("abc", 1, ""), ("abc", None, ""), ("abc", "[", ""), ("abc", "(", ""),
+            ("abc", "a)", ""), ("abc", "[z-a]", ""), ("abc", "a\\", ""),
+            ("abc", "*", ""), ("abc", "a", "q"), ("abc", "a", 2),
+        ]:
+            yield [name, subject, pattern, *(["x"] if name in ("sub", "gsub") else []), flag]
+
+
+def query(row):
+    name = row[0]
+    parts = ["$p"]
+    if name in ("sub", "gsub"):
+        # jq interpolation belongs to the replacement filter, not a variable.
+        parts.append(json.dumps(row[3]).replace(r"\\(", r"\(") if r"\(" in row[3] else "$a")
+        if len(row) == 5:
+            parts.append("$b")
+    elif len(row) == 4:
+        parts.append("$a")
+    return f'.[2] as $p | .[3] as $a | .[4] as $b | .[1] | try [{name}({";".join(parts)})] catch "!"'
+
+
+def run(command, data):
+    result = subprocess.run(command, input=data, capture_output=True, timeout=45)
+    assert result.returncode == 0 and not result.stderr, (command, result.stderr)
+    return result.stdout.splitlines(keepends=True)
+
+
+def fixtures():
+    groups = defaultdict(list)
+    for row in cases():
+        groups[query(row)].append(json.dumps(row, separators=(",", ":")).encode() + b"\n")
+    inputs, expected = [], []
+    for program, rows in groups.items():
+        output = run(["jq", "-cM", program], b"".join(rows))
+        assert len(rows) == len(output), (program, len(rows), len(output))
+        inputs.extend(rows)
+        expected.extend(output)
+    return inputs, expected
+
+
+def main():
+    host = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
+    other, emulator = ("arm64", "QEMU_AARCH64") if host == "x64" else ("x64", "QEMU_X86_64")
+    targets = [(host, [])]
+    if os.environ.get(emulator):
+        targets.append((other, [os.environ[emulator]]))
+    inputs, expected = fixtures()
+    with tempfile.TemporaryDirectory() as directory:
+        driver = Path(directory) / "main.oil"
+        driver.write_text(DRIVER)
+        files = [BOOTSTRAP / "lib/ascii.oil", *(HERE / f"{source}.oil" for source in
+                 ("scan", "read", "output", "query", "builtins", "regex")), driver]
+        for arch, runner in targets:
+            binary = driver.with_name("regex-" + arch)
+            seed = BOOTSTRAP / "seeds" / ("oil-linux-" + arch)
+            subprocess.run([*runner, seed, "build", *files, "-o", binary], check=True, timeout=60)
+            actual = run([*runner, binary], b"".join(inputs))
+            assert len(actual) == len(expected), (len(actual), len(expected))
+            for row, got, want in zip(inputs, actual, expected):
+                assert got == want, (arch, row[:160], got[:240], want[:240])
+            print(f"Verified {len(inputs)} freestanding ojq regex cases on linux-{arch}")
+
+
+if __name__ == "__main__":
+    main()
