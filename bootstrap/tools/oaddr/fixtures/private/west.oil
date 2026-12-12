@@ -1,0 +1,8 @@
+fn west() -> unit needs { stdout } { helper() }
+private fn helper() -> unit needs { stdout } {
+    note();
+    print(12)
+}
+private fn note() -> unit needs { stdout } {
+    print(11)
+}

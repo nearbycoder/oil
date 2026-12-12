@@ -1,0 +1,7 @@
+use west;
+use east;
+
+fn main() -> unit needs { stdout } {
+    east();
+    west()
+}

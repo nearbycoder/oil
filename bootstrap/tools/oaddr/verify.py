@@ -10,8 +10,8 @@ import sys
 sys.path.insert(0, "tests/targets")
 from check_elf import check_elf
 from verify_breaks import imported_batch, large_batch, pinned, reject_breaks, verify_breaks
-from verify_stack import (CALL_SOURCE, frame_limit, invalid_requests, mac_frames, snapshot, source_options,
-                          verify_frames, verify_neighbors)
+from verify_stack import (CALL_SOURCE, PRIVATE_PATHS, call_target, frame_limit, invalid_requests, mac_frames,
+                          snapshot, source_options, verify_frames, verify_neighbors, verify_private)
 
 tmp = Path(sys.argv[1])
 host, other, emulator = sys.argv[2:]
@@ -135,27 +135,18 @@ def decode(target, exe, side, paths):
 
 
 def boundaries(side, functions, lines):
-    starts = {name: pc for pc, end, name, loc in functions}
+    starts = [pc for pc, *_ in functions]
     addresses, expected = [], []
     for begin, end, name, loc in lines:
+        start = starts[bisect_right(starts, begin) - 1]
         for pc in (begin, end - 1):
             addresses.append(str(pc) if pc == begin else hex(pc).upper())
-            expected.append(f"{pc:#x}\t{name}+{pc-starts[name]:#x}\t{loc}\n")
+            expected.append(f"{pc:#x}\t{name}+{pc-start:#x}\t{loc}\n")
     assert query(side, *addresses) == "".join(expected).encode()
     for pc in (0, BASE, BASE + 176, lines[0][0] - 1, lines[-1][1], MASK):
         # A miss must neither suppress later answers nor borrow a neighboring row.
         assert query(side, str(pc), addresses[0], status=1) == (
             f"{pc:#x}\t??\t??:0:0\n" + expected[0]).encode()
-
-
-def call_target(target, image, pc):
-    p = pc - BASE
-    if target == "linux-x64":
-        assert image[p] == 0xe8
-        return pc + 5 + unpack_from("<i", image, p+1)[0]
-    word, = unpack_from("<I", image, p)
-    assert word >> 26 == 0b100101
-    return pc + (((word & 0x3ffffff) ^ 0x2000000) - 0x2000000) * 4
 
 
 def source(name, data):
@@ -220,6 +211,15 @@ blank = source("blank.oil", b"fn main()->unit{}")
 simple = source("simple.oil", b"fn main()->unit needs{stdout}{print(1);print(2)}")
 calls = source("calls.oil", CALL_SOURCE)
 for target in [host, other]:
+    for tag, flags in [("private", []), ("private-reachable", ["--reachable"])]:
+        exe, side = build(tag, target, *flags, PRIVATE_PATHS[0])
+        if target in runners:
+            assert run(*runners[target], exe) == b"21\n22\n11\n12\n"
+        rows = decode(target, exe, side, PRIVATE_PATHS)
+        boundaries(side, *rows)
+        verify_private(query, target, exe, side, rows)
+        verify_breaks(query, exe, side, PRIVATE_PATHS, rows, escape)
+    print(f"{target} verified same-named private functions in ordinary and reachable builds")
     exe, side = build("calls", target, calls)
     verify_neighbors(query, target, exe, side, calls, decode(target, exe, side, [calls]))
     exe, side = build("app", target, app)

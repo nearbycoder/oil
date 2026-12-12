@@ -76,6 +76,11 @@ oaddr --image EXE --snapshot --source FILE [--source FILE ...] [--] MAP
   start address, exclusive end address, function and location. Lines and
   byte columns start at one. Only LF starts a new line. Backslashes and
   bytes outside printable ASCII in paths become `\xHH`.
+* Different files can declare a `private fn` with the same name. The
+  reader prints the original name for each. Within a build, use the
+  function start address to identify a function and the declaration path
+  to find its source. JSON exposes these as `functionStart` and
+  `files[declaration.fileIndex].path`.
 * `--image` checks executable type, machine, length, a 64-bit FNV-1a
   fingerprint and every mapped function's prologue and epilogue before
   printing. For ELF it checks the entire header and both load segments,
@@ -365,10 +370,14 @@ Run `bootstrap/tools/oaddr/verify.sh` from the repository root on Linux.
 It uses Bash, standard command-line tools and Python 3. It builds both
 Linux targets and a signed Mach-O reader, compares mapped and ordinary
 images, independently decodes maps and checks real call destinations.
-It compares PC and saved-return windows at every byte of a fixture with
+The [private function fixture](fixtures/private/) declares `helper` and
+`note` at matching positions in two imports. The tests follow both
+call chains from `main`, check PC and return locations with instruction
+neighbors, and reject swapped declarations against the saved snapshot.
+A separate fixture checks PC and saved-return windows at every byte of
 consecutive calls, a callback, call-like immediate bytes and a string.
-It also compares source snapshots with Python, tests corruptions and
-exact limits, and checks file and pipe results byte for byte. Breakpoint
+The suite also compares source snapshots with Python, tests corruptions
+and exact limits, and checks file and pipe results byte for byte. Breakpoint
 checks compare TSV and JSON against decoded rows and forward lookups,
 including split functions, identical images with different maps, repeated
 paths, Mach-O slides and 8,192 queries on a single line of over 200,000

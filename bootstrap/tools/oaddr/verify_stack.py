@@ -2,6 +2,7 @@
 from hashlib import sha256
 import json
 import os
+from pathlib import Path
 from struct import pack_into, unpack_from
 import sys
 
@@ -201,6 +202,93 @@ def frame_limit(query, exe, side, rows):
         query(*opts, data=data, status=2)
 
 
+PRIVATE_PATHS = [Path("tools/oaddr/fixtures/private") / f"{name}.oil" for name in ("main", "west", "east")]
+
+
+def image_offset(target, pc):
+    return pc if target == "macos-arm64" else pc - 0x400000
+
+
+def call_target(target, image, pc):
+    p = image_offset(target, pc)
+    if target == "linux-x64":
+        assert image[p] == 0xe8
+        return pc + 5 + unpack_from("<i", image, p+1)[0]
+    word, = unpack_from("<I", image, p)
+    assert word >> 26 == 0b100101
+    return pc + (((word & 0x3ffffff) ^ 0x2000000) - 0x2000000) * 4
+
+
+def verify_private(query, target, exe, side, rows):
+    """Follow main -> east/west -> helper -> note independently of the private map rows."""
+    funcs, lines = rows
+    image = exe.read_bytes()
+    prologue, width = (11, 5) if target == "linux-x64" else (12, 4)
+    mach = target == "macos-arm64"
+    bias = (1 << 32) if mach else 0
+    main, = [pc for pc, _, name, _ in funcs if name == "main"]
+    places = {pc: (name, loc) for pc, _, name, loc in lines}
+    calls = []
+    # Both files have identical local names, declaration offsets and statement
+    # coordinates. Main calls them in reverse import order.
+    for i, path in enumerate(reversed(PRIVATE_PATHS[1:])):
+        entry = call_target(target, image, main + prologue + i * width)
+        helper = call_target(target, image, entry + prologue)
+        call = helper + prologue
+        note = call_target(target, image, call)
+        assert places[entry] == (path.stem, f"{path}:1:4")
+        assert places[helper] == ("helper", f"{path}:2:12")
+        assert places[call] == ("helper", f"{path}:3:5")
+        assert places[call + width] == ("helper", f"{path}:4:5")
+        assert places[note] == ("note", f"{path}:6:12")
+        assert places[note + prologue] == ("note", f"{path}:7:5")
+        calls.append((path, call))
+    verify_frames(query, target, exe, side, PRIVATE_PATHS, rows)
+
+    # The same address names the next statement as a PC and the previous
+    # call as a saved return. Check the actual call bytes in both windows.
+    opts = ["--image", exe, "--expect", snapshot(exe, side, PRIVATE_PATHS),
+            *source_options(PRIVATE_PATHS), "--json", "--neighbors"]
+    pcs = [hex(bias + call + width) for _, call in calls]
+    data = "".join(f"return {pc}\n" for pc in pcs).encode()
+    assert query("--image", exe, side, *pcs) == query(side, *pcs)
+    expected = "".join(f"{pc}\thelper+{prologue+width-1:#x}\t{path}:3:5\n"
+                       for pc, (path, _) in zip(pcs, calls))
+    assert query("--image", exe, "--stack", "-", side, data=data) == expected.encode()
+    positional = json.loads(query(*opts, side, *pcs))["frames"]
+    stack = json.loads(query(*opts, "--stack", "-", side, data=data))["frames"]
+    for i, (path, call) in enumerate(calls):
+        pc, saved = positional[i], stack[i]
+        file = PRIVATE_PATHS.index(path)
+        source = path.read_text().splitlines()
+        for frame, line in [(pc, 4), (saved, 3)]:
+            assert frame["function"] == "helper" and frame["functionStart"] == hex(bias + call - prologue)
+            assert frame["declaration"]["fileIndex"] == frame["location"]["fileIndex"] == file
+            assert frame["location"]["line"] == line and frame["location"]["text"] == source[line-1]
+        offset = image_offset(target, call)
+        ins = dict(address=hex(bias + call), end=pcs[i], bytes=image[offset:offset+width].hex(), call=True)
+        assert saved["callReturn"] and saved["instructions"]["current"] == pc["instructions"]["previous"] == ins
+        assert saved["instructions"]["next"] == pc["instructions"]["current"]
+
+    # Swapping the two declarations still passes the image, name and LF
+    # checks. Only the pinned map digest can detect the changed ownership.
+    raw = bytearray(side.read_bytes())
+    row = (80 if mach else 64) + sum(16 + len(os.fsencode(p)) for p in PRIVATE_PATHS)
+    offsets = []
+    for _, _, name, _ in funcs:
+        if name == "helper":
+            offsets.append(row + 8)
+        row += 24 + len(name)
+    a, b = offsets
+    raw[a:a+8], raw[b:b+8] = raw[b:b+8], raw[a:a+8]
+    bad = side.with_suffix(".swapped")
+    for content, diagnostic in [(raw, b"oaddr: snapshot mismatch\n"),
+                                (raw[:-1], b"oaddr: invalid or truncated map\n")]:
+        bad.write_bytes(content)
+        query(*opts, bad, *pcs, status=2, diagnostic=diagnostic)
+        query(*opts, "--stack", "-", bad, data=data, status=2, diagnostic=diagnostic)
+
+
 # The movabs immediate 0xd0ff1122e8445566 ends in both E8 rel32 and FF D0.
 CALL_SOURCE = b"""fn tick() -> unit {}
 fn id(x: u64) -> u64 { x }
@@ -309,6 +397,9 @@ def mac_frames(tmp, host, runners, run, query, app, dep, calls):
     exe, side = tmp / "mac-app", tmp / "mac-app.map"
     run(compiler, "build", "--map", side, app, "-o", exe)
     reader = tmp / f"oaddr-{host}"
+    private, private_map = tmp / "mac-private", tmp / "mac-private.map"
+    run(compiler, "build", "--map", private_map, PRIVATE_PATHS[0], "-o", private)
+    verify_private(query, "macos-arm64", private, private_map, decode(reader, private, private_map, PRIVATE_PATHS))
     rows = decode(reader, exe, side, [app, dep])
     for base in (None, 0, MASK - rows[1][-1][1]):
         verify_frames(query, "macos-arm64", exe, side, [app, dep], rows, base=base)

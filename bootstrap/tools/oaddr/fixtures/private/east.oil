@@ -1,0 +1,8 @@
+fn east() -> unit needs { stdout } { helper() }
+private fn helper() -> unit needs { stdout } {
+    note();
+    print(22)
+}
+private fn note() -> unit needs { stdout } {
+    print(21)
+}
