@@ -33,8 +33,9 @@ after the selectors, for example `./oawk -F, sum 2 -- a.txt b.txt`.
 With a quoted AWK program, append the paths directly after the program.
 Use `-` anywhere among the filenames to read stdin. Processing a named
 file preserves the original stdin position. An input boundary ends an unterminated
-record, and column totals carry over across files. Bare assignments to FS,
-RS, OFS or ORS in the file list apply at their position. Prefix filenames
+record, and column totals carry over across files. Use `-v NAME=VALUE` to set
+a variable before `BEGIN`. Bare assignments in the file list apply at
+their position, even between the last record and `END`. Prefix filenames
 containing an equals sign with `./` to avoid assignment syntax.
 
 The default field separator collapses spaces and tabs and ignores leading

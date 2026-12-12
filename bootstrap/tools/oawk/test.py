@@ -272,6 +272,32 @@ def interpreter_cases():
         assert actual.returncode == expected.returncode == code and actual.stdout == expected.stdout
 
 
+def variable_cases():
+    for args in [
+        ["-v", "n=03", "-vtag=unit price", 'BEGIN {print n,tag} {print tag,$1*n}'],
+        ["--assign=tag=part=one", "--assign", "ORS=;", "BEGIN { print tag } {print tag,$1}"],
+        ["-vtag=alpha\\tbeta", 'BEGIN {print "["tag"]"}'],
+        ["-vempty=", 'BEGIN {print "[" empty "]"}'],
+        ["-vtag=a\\0b", 'BEGIN {print tag}'],
+        ["-v", "seed=5", "BEGIN {print seed; z=seed} {z+=seed*$1} END{print seed,z}", "seed=2"],
+        ["{s+=$1}END{print s}", "s=17"],
+        ["-vs=17", "{s+=$1}END{print s}"],
+        ["BEGIN {ARGV[1]=\"\"} {print ARGIND,$0}", "unused"],
+        ["BEGIN {ARGV[2]=\"\"} {print ARGIND,$0}", "x=3", "unused"],
+    ]:
+        yield args, b"3 a\n-1 b", args
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "records"
+        path.write_bytes(b"5\n8")
+        args = ['BEGIN {ARGV[2]="rate=3"} {print ARGIND,rate*$1}', "rate=2", "unused", str(path)]
+        yield args, b"", args
+        args = ["-vtag=initial", 'BEGIN{print tag} {print tag,$1} END{print tag,NR}',
+                "tag=first", str(path), "tag=second", str(path), "tag=end"]
+        yield args, b"", args
+    reject(["-v", "=1", "BEGIN{print 1}"], b"assignment")
+    reject(["-v", "7x=1", "BEGIN{print 1}"], b"assignment")
+
+
 def projection_cases():
     samples = [
         ([], b""),
@@ -537,7 +563,7 @@ def streaming():
 def main():
     streaming()
     count = 0
-    for cases in [interpreter_cases, regex_record_cases, assignment_cases, regex_field_cases, metadata_cases, csv_cases, paragraph_cases, separator_cases, source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
+    for cases in [variable_cases, interpreter_cases, regex_record_cases, assignment_cases, regex_field_cases, metadata_cases, csv_cases, paragraph_cases, separator_cases, source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
         for args, data, expression in cases():
             reference(args, data, expression)
             count += 1
@@ -568,7 +594,7 @@ def main():
     reject(["-F"], b"missing option value")
     reject(["-Z", "print"], b"unknown option")
     reject(["-F", "(z", "print"], b"invalid FS regex")
-    reject(["-v", "foo=1", "print"], b"assignment")
+    reject(["-v", "bad-name=1", "print"], b"assignment")
     reject(["print", "-1"], b"invalid field number")
     reject(["print", "1048578"], b"field number too large")
     reject(["print", *["3"] * 65], b"over 64 selectors")

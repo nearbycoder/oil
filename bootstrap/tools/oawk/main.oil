@@ -1,14 +1,62 @@
 // Freestanding command options, optimized AWK projections and sums.
-fn assignment(word: bytes, start: u64) -> unit needs { native } {
-    let output = byte_or(word, start, 0) == 79;
-    let at = if output { wrap_add(start, 1) } else { start };
-    let key = byte_or(word, at, 0);
-    if (key != 70 && key != 82) || byte_or(word, wrap_add(at, 1), 0) != 83 || byte_or(word, wrap_add(at, 2), 0) != 61 {
-        invalid("oawk expected FS, RS, OFS or ORS assignment at argument")
+fn digit(c: u64) -> bool {
+    c >= 48 && c <= 57
+}
+
+fn letter(c: u64) -> bool {
+    (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+}
+
+// A bare assignment operand takes effect at its position in the file
+// list. A path such as ./key=value is a filename, not an assignment.
+fn assignment_operand(word: bytes) -> bool needs { native } {
+    store(348, 0);
+    if cell(344) == 0 && letter(byte_or(word, 0, 0)) {
+        advance(348);
+        while letter(byte_or(word, cell(348), 0)) || digit(byte_or(word, cell(348), 0)) {
+            if cell(348) > 4096 { invalid("oawk argument too long at argument") };
+            advance(348)
+        }
     };
-    let index = if output { 2 } else { 0 };
-    let slot = if key == 82 { index + 1 } else { index };
-    separator(slot, word, wrap_add(at, 3), len(word))
+    cell(348) != 0 && byte_or(word, cell(348), 0) == 61
+}
+
+fn assignment(word: bytes, start: u64) -> unit needs { native } {
+    let end = len(word);
+    if wrap_sub(end, start) > 4096 { invalid("oawk assignment exceeds 4096 bytes at argument") };
+    if !letter(byte_or(word, start, 0)) { invalid("oawk invalid variable assignment at argument") };
+    store(352, start);
+    while letter(byte_or(word, cell(352), 0)) || digit(byte_or(word, cell(352), 0)) {
+        store(wrap_add(40000, wrap_sub(cell(352), start)), byte_or(word, cell(352), 0));
+        advance(352)
+    };
+    if byte_or(word, cell(352), 0) != 61 { invalid("oawk invalid variable assignment at argument") };
+    let name = bytes_from_cells(40000, wrap_sub(cell(352), start));
+    let value = wrap_add(cell(352), 1);
+    let input = equal(name, "FS") || equal(name, "RS");
+    let output = equal(name, "OFS") || equal(name, "ORS");
+    if input || output || equal(name, "RT") {
+        let slot = if input { if equal(name, "FS") { 0 } else { 1 } } else {
+            if output { if equal(name, "OFS") { 2 } else { 3 } } else { 4 }
+        };
+        separator(slot, word, value, end)
+    } else {
+        store(350, 1);
+        store(323, value);
+        store(352, 0);
+        while cell(323) < end {
+            store(wrap_add(45000, cell(352)), decoded(word, end));
+            advance(352)
+        };
+        let length = cell(352);
+        awk_assign_span(name, 45000, length);
+        if equal(name, "NR") || equal(name, "FNR") || equal(name, "NF") {
+            let number = an_index(an_parse(45000, length));
+            if equal(name, "NR") { store(6, number) };
+            if equal(name, "FNR") { store(22, wrap_sub(cell(6), number)) };
+            if equal(name, "NF") { set_nf(number) }
+        }
+    }
 }
 
 // Return the inline value offset, or zero for a separate option argument.
@@ -170,10 +218,6 @@ fn selector(word: bytes) -> u64 needs { native } {
     }
 }
 
-fn digit(c: u64) -> bool {
-    c >= 48 && c <= 57
-}
-
 fn space(c: u64) -> bool {
     c == 32 || (c >= 9 && c <= 13)
 }
@@ -205,10 +249,6 @@ fn take(program: bytes, code: u64) -> bool needs { native } {
 
 fn expect(program: bytes, code: u64) -> unit needs { native } {
     if !take(program, code) { generic_program() }
-}
-
-fn letter(c: u64) -> bool {
-    (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
 }
 
 fn identifier(program: bytes) -> bytes needs { native } {
@@ -299,8 +339,12 @@ fn try_simple_program(program: bytes) -> unit needs { native } {
     if look(program) != 0 { generic_program() }
 }
 
-fn script(program: bytes) -> unit needs { native, stderr } {
+fn script(program: bytes) -> unit needs { args, native, stderr } {
     if len(program) > 4096 { invalid("oawk program exceeds 4096 bytes at argument") };
+    // An operand can supply an accumulator before its first use.
+    for i in range(wrap_sub(argc(), cell(10))) {
+        if assignment_operand(arg(wrap_add(cell(10), i))) { generic_program() }
+    };
     if cell(350) == 0 { try_simple_program(program) };
     if cell(350) != 0 {
         store(4, 3);
@@ -338,8 +382,8 @@ fn configure() -> unit needs { args, native, fs, stdin, stderr } {
                 if cell(10) == argc() { invalid("oawk missing input file at argument") }
             }
         } else {
-            script(operation);
-            advance(10)
+            advance(10);
+            script(operation)
         }
     }
 }
@@ -1009,20 +1053,6 @@ fn source_path(path: bytes, index: u64) -> unit needs { native } {
     for i in range(n) { store(wrap_add(30000, i), byte_or(path, i, 0)) }
 }
 
-// A bare assignment operand takes effect at its position in the file
-// list. A path such as ./key=value is a filename, not an assignment.
-fn assignment_operand(word: bytes) -> bool needs { native } {
-    store(348, 0);
-    if cell(344) == 0 && letter(byte_or(word, 0, 0)) {
-        advance(348);
-        while letter(byte_or(word, cell(348), 0)) || digit(byte_or(word, cell(348), 0)) {
-            if cell(348) > 4096 { invalid("oawk argument too long at argument") };
-            advance(348)
-        }
-    };
-    cell(348) != 0 && byte_or(word, cell(348), 0) == 61
-}
-
 fn scan_opened(error: u64) -> unit needs { native, stdin, stdout } {
     let interpreting = cell(4) == 3;
     if interpreting {
@@ -1087,6 +1117,7 @@ fn inputs() -> unit needs { args, native, fs, stdin, stdout } {
             let path = if interpreting { awk_arg(i) } else { arg(cell(10)) };
             if !equal(path, "") {
                 if assignment_operand(path) {
+                    store(354, i);
                     assignment(path, 0)
                 } else {
                     store(349, 1);
@@ -1095,7 +1126,7 @@ fn inputs() -> unit needs { args, native, fs, stdin, stdout } {
             };
             advance(353)
         };
-        if cell(349) == 0 && cell(351) == 0 { read_path("-", wrap_sub(cell(353), 1)) }
+        if cell(349) == 0 && cell(351) == 0 { read_path("-", cell(354)) }
     };
     if interpreting {
         run_phase(2);
@@ -1115,6 +1146,7 @@ fn main() -> unit needs { args, native, fs, stdin, stdout, stderr } {
         print("oawk [options] '{ print $1, $2 }' or '{ s += $1 } END { print s }'");
         print("Use -k or --csv to read quoted CSV records, -v RS= to read paragraphs.");
         print("Use -f - for source on stdin. -E PATH (--exec) ends option processing.");
+        print("Use -v NAME=VALUE to assign before BEGIN, or NAME=VALUE between inputs.");
         print("Combine -e PROGRAM (--source) and -f PATH (--file) before input paths.");
         print("Use --field-separator for -F and --assign for -v. Fields always count bytes (-b).");
         print("Append filenames directly after a program, or after -- with print or sum.");
