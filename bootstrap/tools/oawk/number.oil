@@ -101,3 +101,52 @@ fn an_cmp(a: u64, b: u64) -> u64 {
         } else { if an_negative(b) || a > b { 2 } else { 0 } }
     }
 }
+
+// Align the smaller operand and retain a sticky low bit. Exact cancellation
+// produces positive zero, except for the sum of two negative zeroes.
+fn an_sum_ordered(a: u64, b: u64) -> u64 {
+    let x = an_abs(a);
+    let y = an_abs(b);
+    let same = an_negative(a) == an_negative(b);
+    if x == y && !same { 0 } else {
+        if y == 0 { a } else {
+            let e = an_exponent(x);
+            let left = wrap_mul(an_significand(x), 8);
+            let right = an_jam(wrap_mul(an_significand(y), 8), wrap_sub(e, an_exponent(y)));
+            let result = if same { wrap_add(left, right) } else { wrap_sub(left, right) };
+            an_sign(an_negative(a), an_pack(e, result))
+        }
+    }
+}
+
+fn an_add(a: u64, b: u64) -> u64 {
+    if an_abs(a) >= an_abs(b) { an_sum_ordered(a, b) } else { an_sum_ordered(b, a) }
+}
+
+fn an_sub(a: u64, b: u64) -> u64 { an_add(a, an_neg(b)) }
+
+// A 53 by 53 bit product needs 106 bits. Split each input into 26 high
+// and 27 low bits, combining the high 57 product bits before rounding.
+fn an_mul(a: u64, b: u64) -> u64 {
+    let x = an_abs(a);
+    let y = an_abs(b);
+    let negative = an_negative(a) != an_negative(b);
+    if x == 0 || y == 0 { an_sign(negative, 0) } else {
+        let e = wrap_sub(wrap_add(an_exponent(x), an_exponent(y)), 3071);
+        let u = an_significand(x);
+        let v = an_significand(y);
+        let uh = u / 134217728;
+        let vh = v / 134217728;
+        let ul = u & 134217727;
+        let vl = v & 134217727;
+        let low = wrap_mul(ul, vl);
+        let mid = wrap_add(wrap_add(wrap_mul(uh, vl), wrap_mul(vh, ul)), low / 134217728);
+        let high = wrap_add(wrap_mul(wrap_mul(uh, vh), 32), mid / 4194304);
+        let rounded = if (low & 134217727) != 0 || (mid & 4194303) != 0 { high | 1 } else { high };
+        an_sign(negative, an_pack(e, rounded))
+    }
+}
+
+fn an_checked(v: u64) -> u64 needs { native } {
+    if an_abs(v) >= an_infinity() { an_bad(2) } else { v }
+}

@@ -47,3 +47,23 @@ def constructors():
 
 
 build("conversions", constructors())
+
+
+def arithmetic(op, operation):
+    near = [0.0, -0.0, 5e-324, 1e-307, 2.0**-1022, 1.0, -1.5, 0.1, 1e100, 1.79e308]
+    pairs = [(a, b) for a in near for b in near]
+    pairs += [(1.0, 2.0**-53), (1.0 + 2.0**-52, 2.0**-53),
+              (1.0, -(1.0 - 2.0**-53)), (1.234567891, -1.23456789)]
+    for _ in range(400):
+        a, b = (value(rng.randrange(bits(math.inf))) * rng.choice((-1, 1)) for i in range(2))
+        pairs.append((a, b))
+    for a, b in pairs:
+        if b == 0 and op in ("div", "mod"):
+            continue
+        result = operation(a, b)
+        yield f"an_{op}({bits(a)},{bits(b)})", bits(result)
+
+
+build("add", arithmetic("add", lambda a, b: a + b))
+build("sub", arithmetic("sub", lambda a, b: a - b))
+build("mul", arithmetic("mul", lambda a, b: a * b))
