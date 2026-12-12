@@ -231,6 +231,20 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "set(argument_origins(), cell(1718794))", "put(argument_origins(), 16, cell(1718794))",
                    "save_bounds: expected")
             mutate(oil, "!= cell(argument_origins())", "!= cell(arm_path())", "merge_bounds: expected")
+            mutate(oil, "t == 1 || t == 2 || t == 16", "t == 2 || t == 16", "loan_product: expected")
+            mutate(oil, "let fact = put_cell(1718794, 0)", "let fact = put_cell(1718795, 0)",
+                   "integer_literal: expected")
+            mutate(oil, "cell(17) <= 33554432 { add(cell(17), 1)", "cell(17) < 33554432 { add(cell(17), 1)",
+                   "position_fact: expected")
+            mutate(oil, "else { 33554434 }", "else { 33554433 }", "position_fact: expected")
+            mutate(oil, "sub(position_fact(), 1)", "position_fact()", "span_operand: expected")
+            mutate(oil, "set(argument_origins(), if cell(9) == 1", "put(argument_origins(), 16, if cell(9) == 1",
+                   "save_bounds: expected")
+            mutate(oil, "let fact = if cell(9) == 1 { position_fact()", "let fact = if cell(9) == 1 { cell(17)",
+                   "merge_bounds: expected")
+            mutate(oil, "joined_span(cell(argument_origins()), fact)", "joined_span(cell(call_loans()), fact)",
+                   "merge_bounds: expected")
+            mutate(oil, "choice == 1 || prior == current", "choice == 1", "joined_span: expected")
             mutate(oil, "f(14) < fnbase(cell(29)) {", "f(14) <= fnbase(cell(29)) {", "argument: expected")
             mutate(oil, "cell(loan_pairs(f(14)))", "cell(loan_pairs(f(15)))", "argument: expected")
             mutate(oil, "n, store_operand(t)", "add(n, 1), store_operand(t)", "argument: expected")
@@ -549,6 +563,19 @@ class EmitterTests(unittest.TestCase):
         probe(main + aliases + "}", False, [0] * 64)
         probe(main + aliases + "}", True, [1, 3] * 32, length=2)
 
+        # A selected u64 keeps its position when the integer interval
+        # widens. Unknown, zero, one-past-end and MAX must stay distinct.
+        positions = ("fn flag()->bool{true}" + main +
+                     "let zero=if true {0} else {9};"
+                     f"let last=if false {{0}} else {{{WORKSPACE - 1}}};"
+                     f"let edge=if true {{{WORKSPACE}}} else {{0}};"
+                     "let huge=if true {18446744073709551615} else {0};"
+                     "let unknown=if flag(){last}else{zero};"
+                     "let same=if flag(){last}else{last};"
+                     "let fresh=7;" + "".join(f"let a{i}=same;" for i in range(57)) + "}")
+        probe(positions, False, [42] * 64)
+        probe(positions, True, [1, WORKSPACE, WORKSPACE + 1, WORKSPACE + 2, 0, WORKSPACE, 0] + [WORKSPACE] * 57)
+
         # Eight records fill all 128 cells. The final origin is bit 63
         # of an origin word, independent of alias bits in a temporary span.
         row = "record Row<T>(a:T,b:T,c:T,d:T,e:T,f:T,g:T,h:T);"
@@ -574,7 +601,7 @@ class EmitterTests(unittest.TestCase):
         for mask in masks:
             grouped.extend([mask << 56, rows[1 if mask & 1 else 2]])
         probe(source, False, [42] * 56 + [0, 0] + [42] * 6)
-        probe(source, True, [42] * 56 + [549648, rows[2]] + [42] * 6, fields=[42] * 112 + grouped)
+        probe(source, True, [0] * 56 + [549648, rows[2]] + [42] * 6, fields=[42] * 112 + grouped)
 
         # With 508 groups the constructor runs in frame 511, its final
         # operand in 512. A separate nullary call can itself use frame 512.
@@ -597,7 +624,7 @@ class EmitterTests(unittest.TestCase):
         formals = ",".join(f"p{i}:u64" for i in range(16))
         writer = f"fn last({formals})->u64 needs{{native}}{{packed_set(p15,p0)}}"
         deep = "let x=" + "(" * 508 + f"last({args})" + ")" * 508 + ";"
-        probe(writer + main + deep + "}", True, [42] * 64, caller=operands, ordered=True)
+        probe(writer + main + deep + "}", True, [0] * 16 + [42] * 48, caller=operands, ordered=True)
 
         # Root, block, print, 507 eager calls, mover and its arguments
         # use 512 frames. Grouping parentheses would prevent staging.
@@ -627,10 +654,12 @@ class EmitterTests(unittest.TestCase):
               [34 * tag | end, 42, 42, 2 * tag, 42, tag, 42] + [tag] * 54 + [8 * tag | end, 42, end])
 
         # An option nested in ok also carries its tag through a result match.
+        # A later err binding reuses the same slot and clears its fact.
         for payload, inner in [("some(42)", 1), ("none", 2)]:
-            source = (main + f"let r:result<option<u64>,u64>=ok({payload});"
-                      "match r{ok(p){match p{some(n){print(n)}none{}}}err(e){}}}")
-            probe(source, True, [(4 * inner + 1) * tag, 42, 42, inner * tag] + [42] * 60)
+            source = main + f"let r:result<option<u64>,u64>=ok({payload});match r{{"
+            success = "ok(p){match p{some(n){print(n)}none{}}}"
+            for arms, fact in [(success + "err(e){}", 0), ("err(e){}" + success, inner * tag)]:
+                probe(source + arms + "}}", True, [(4 * inner + 1) * tag, 42, 42, fact, 42, 0] + [42] * 58)
 
         # The two-word option uses one logical field. Both views of s
         # outlive its slot and share a bit, with distinct exact spans.
@@ -683,6 +712,8 @@ class EmitterTests(unittest.TestCase):
              "too many record fields", "too many record fields"),
         ]
         for body, strict in [
+            ("let at=if false {7} else {0};let copy=at;borrow v=packed_slice(0,1);print(packed_set(copy,1))", overlap),
+            ("let at=if true {7} else {0};let copy=at;borrow v=packed_slice(0,1);print(packed_set(copy,1))", None),
             (full + "print(packed_set(64,1))", None),
             (full + "print(packed_set(63,1))", overlap),
             (full + "borrow extra=packed_slice(64,1);", limit),

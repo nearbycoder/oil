@@ -294,7 +294,7 @@ class Compiler:
                  f"if cell(1718784) != 0 && loan_product(t) {{ put({local}, index, 0) }}",
                  "put_cell(7, wrap_add(index, 1))")
         s.expect("bind_value", "bind(name, t, slot)")
-        s.expect("loan_product", "t == 2 || t == 16 || is_option(t) || is_result(t) || is_record(t)")
+        s.expect("loan_product", "t == 1 || t == 2 || t == 16 || is_option(t) || is_result(t) || is_record(t)")
         read = f"set({span}, getn({local}, sub(v, variable(0)) / 7))"
         s.expect("read_name", "let v = lookup(t)", "let ty = getn(v, 1)",
                  f"if ty == 6 || ty == 9 {{ {read} }}",
@@ -330,7 +330,14 @@ class Compiler:
         s.expect("byte_extent", f"if kind(token_id) == 3 {{ add(cell({length}), 1) }}",
                  "let v = lookup(token_id)", "if v != 0 && getn(v, 1) == 3 {"
                  f"getn({local}, sub(v, variable(0)) / 7) }}")
+        # Positions use zero for unknown and a distinct sentinel above
+        # one-past-end, even for a literal whose successor would wrap.
+        s.expect("position_fact", "if cell(17) == cell(18) {"
+                 f"if cell(17) <= {WORKSPACE} {{ add(cell(17), 1) }} else {{ {WORKSPACE + 2} }}"
+                 f"}} else {{ cell({span}) }}")
+        s.expect("integer_literal", f"put_cell({span}, 0)", "put_cell(17, value)", "put_cell(18, value)")
         s.expect("span_operand", f"if t == 6 || t == 9 {{ cell({span}) }}",
+                 "if t == 1 { sub(position_fact(), 1) }",
                  "if t == 3 && f(4) == 0 { wrap_sub(byte_extent(add(f(2), 2)), 1) }")
         self.field_facts(span, local)
         self.tagged_facts(span, local)
@@ -419,12 +426,15 @@ class Compiler:
         s.expect("conditional", f"set(call_loans(), loan_tag(cell({span})))")
         s.expect("match_step", "set(call_loans(), if success", f"put(call_loans(), 1, cell({span}))")
         s.expect("variant_match", "set(call_loans(), 0)", f"put(call_loans(), 1, cell({span}))")
-        s.expect("joined_span", "let choice = cell(call_loans())")
+        s.expect("joined_span", "let choice = cell(call_loans())",
+                 "if choice == 1 || prior == current { prior } else { if choice == 2 { current } else { 0 } }")
+        fact = f"if cell(9) == 1 {{ position_fact() }} else {{ cell({span}) }}"
         s.expect("save_bounds", "if cell(1718784) != 0 && loan_product(cell(9))",
                  "copy_field_loans(argument_origins(), 0, false)", f"set({span}, argument_origins())",
-                 f"set(argument_origins(), cell({span}))")
+                 f"set(argument_origins(), {fact})")
         s.expect("merge_bounds", "if cell(1718784) != 0", "copy_field_loans(argument_origins(), 0, true)",
-                 f"set({span}, argument_origins())", f"set({span}, joined_span(cell(argument_origins()), cell({span})))")
+                 f"set({span}, argument_origins())", f"let fact = {fact}",
+                 f"set({span}, joined_span(cell(argument_origins()), fact))")
 
     def store_summaries(self, origins):
         s = self.source

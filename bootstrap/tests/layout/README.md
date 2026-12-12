@@ -71,12 +71,17 @@ field pairs and active loans can all be live at once.
 
 The descriptor type determines how to read a local fact. Binding a slice
 or bytes clears the entry in both modes. Strict checking also clears it
-for booleans, options, results, enums and records before storing a fact.
+for unsigned words, booleans, options, results, enums and records before
+storing a fact.
 
 - A slice span packs the byte start above a 32-bit length. Zero means
   unknown or empty. For bytes, `byte_extent` stores the decoded length
   plus one, so a known empty literal is distinct from an unknown length.
   An immutable alias can carry this length across later literals.
+- A selected unsigned position uses the value plus one through the
+  one-past-end position. Larger values, including the largest unsigned
+  word, use 33,554,434. Zero means unknown. A branch can keep a selected
+  position even when the ordinary integer bounds cover both arms.
 - For a tagged value, the high six bits hold a one-based tag or zero
   for unknown. A result uses the low two of those bits and can carry
   an enum or option tag above them. The low 58 bits can hold the exact
@@ -184,8 +189,10 @@ probes under emulation as well. Other hosts skip the emitter probes.
 The Darwin driver runs on Linux and emits ARM64 code without executing it.
 
 The Linux probe fills the tables and neighboring cells with a marker.
-It checks all 64 loans, byte lengths and field pairs in ordinary and
-strict mode. It checks both option tags inside a successful result
+It checks all 64 loans, byte lengths, scalar slots and field pairs in
+ordinary and strict mode. It distinguishes zero, the last byte, the end
+of the workspace, an out-of-range value and an unknown position. It
+checks both option tags inside a successful result in either arm order
 and unpacks the eighth enum variant inside an error into
 the last local slot, with the slice at the last workspace byte. A
 reverse-labeled constructor fills frame 511's operand row while its
