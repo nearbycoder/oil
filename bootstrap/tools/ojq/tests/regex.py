@@ -90,6 +90,16 @@ def cases():
         ("abcd", "(?=(..))"), ("aaa", "(?=(aa))"), ("abc", "(?=.(?<x>.))", "g"),
         ("abc", "(?<=([ab]))", "g"), ("abc", "(?=(?<x>b)?)", "g"),
     ]
+    basic += [
+        ("oil OIL", "(?i)oil"), ("Oil", "(?i:O)IL"), ("Oil", "(?i:O)il"),
+        ("ABab", "(?i)a(?-i:b)"), ("AbC", "(?i)(a)(?-i)(b)(?i:c)"),
+        ("ABab", "(?i:ab)|cd"), ("ABC", "(?i:a(?-i:B))C"),
+        ("aa", "(?x) a # note\n a"), ("a b", "(?x:a) b"), ("Oil", "(?#hello)O"),
+        ("x\nA\na\n", "(?im)^a"), ("x\nA\na\n", "(?m)$"), ("x\nA\na\n", "(?m)^"),
+        ("a\nb", "(?s)a.b"), ("a\nb", "(?m)a.b"), ("a\nb", "(?-s)a.b", "m"),
+        ("aa", "a++a"), ("aa", "a?+a"), ("aaa", "a{1,2}+a"),
+        ("aab", "(a|aa)++a"), ("aab", "(aa|a)++b"), ("aab", "(aa|a)++a|aa"),
+    ]
     for name in ("test", "match", "capture"):
         for pattern in (["ab"], ["ab", "ig"], ["ab", None], ["ab", "g", "i"], ["a", False], []):
             yield [name, "abAB", pattern]
