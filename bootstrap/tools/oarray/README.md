@@ -20,7 +20,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 dir=bootstrap/tools/oarray
 oil=bootstrap/seeds/oil-$target
 "$dir/build.sh" "$tmp/oarray" "$target"
-for name in example frame signed options; do
+for name in example frame signed options records; do
     "$tmp/oarray" < "$dir/$name.oil" > "$tmp/$name.oil"
     "$oil" check --strict-borrows --must-use "$tmp/$name.oil"
     "$oil" build --strict-borrows --must-use "$tmp/$name.oil" -o "$tmp/$name" --target "$target"
@@ -75,6 +75,17 @@ invalid channel 3
 original 18446744073709551615
 ```
 
+[The batch example](records.oil) seals a copy of each selected batch and
+reports its average. The record's count is always positive. The original
+last batch remains open and retains its earlier total and count.
+
+```text
+sealed 12
+sealed 8
+invalid batch 2
+open 7
+```
+
 ## Array expressions
 
 ```oil
@@ -103,10 +114,11 @@ be copied into new bindings, and accumulate in a fold. A literal infers
 its type and length from its expressions. Every element must have the
 same type. A final comma is allowed.
 
-| Element type `T` | Words per slot | Lengths for literals, fixed access and `array_get` | Lengths for `array_set` |
-| --- | --- | --- | --- |
-| `u64`, `i64`, `bool` | 1 | 1–8 | 1–7 |
-| `option<u64>`, `option<bool>`, `option<bytes>` | 2 | 1–4 | 1–3 |
+| Element type `T` | Words per slot | Literals and fixed access | `array_get` | `array_set` |
+| --- | --- | --- | --- | --- |
+| `u64`, `i64`, `bool` | 1 | 1–8 | 1–8 | 1–7 |
+| `option<u64>`, `option<bool>`, `option<bytes>` | 2 | 1–4 | 1–4 | 1–3 |
+| Nongeneric record of width `W` | 1–8 | `N × W ≤ 8` | `N × W ≤ 8` and `W ≤ 7` | `N × W ≤ 7` |
 
 | Form | Result | Check |
 | --- | --- | --- |
@@ -125,6 +137,40 @@ Both updates leave the original unchanged. Literal elements and call
 arguments run once in source order. This includes the replacement value
 on a failed dynamic update. Use `match` or `try` to handle a dynamic result.
 The prototype adds no implicit fallback or mutation.
+
+## Record elements
+
+```oil
+record Batch(total: u64, count: u16[1..=1000], sealed: bool);
+
+fn average(batches: [Batch; 2], index: u64) -> result {
+    let batch = try array_get(batches, index);
+    ok(batch.total / batch.count)
+}
+```
+
+Each batch occupies three words. Both `batches[0].count` and the checked
+read above preserve the declared range 1 through 1000. For additional
+guard proofs, bind the record once and compare a field of that binding.
+Repeated fixed reads are separate helper calls.
+
+- Declare the record before using it. Its integer fields can be signed,
+  narrow or ranged. Booleans occupy one word and each scalar option
+  occupies two, including its tag. A pair of four-word records fills
+  the array and allows fixed updates and dynamic reads. A single
+  eight-word record permits only fixed reads and updates.
+- The exact record name and length determine the array type. For
+  `record A(v: u64);` and `record B(v: u64);`, the types `[A; 1]`,
+  `[B; 1]`, `[u64; 1]` and `A` are all distinct. Both update forms
+  require the original record type. A successful `array_get` returns
+  that record directly.
+- The seeds accept only simple fields in a nongeneric record. The
+  lowerer gives each array type a private storage record with the
+  element fields repeated in order. It emits the checked numeric
+  bounds so storage declarations can precede named constants. Typed
+  helpers receive complete values, copy fields from their parameters
+  and reconstruct the declared record on reads. Generic records,
+  enums and arrays as elements remain unsupported.
 
 ## Inline option elements
 
@@ -210,12 +256,12 @@ fn latest(raw: [u64; HEADER + SAMPLES * FIELDS + 1], check: u64) -> u64 {
   Subtraction below zero, multiplication overflow, and division or
   remainder by zero also fail at the operator. An oversized decimal
   fails at its first digit.
-- The final value must be 1 through 8 for a scalar array length,
-  1 through 4 for an option array length and 0 through
-  `N - 1` for a fixed index. Bounds errors point to the first token
+- The final length must be positive and fit the element type's
+  eight-word storage budget. A fixed index must be 0 through
+  `N - 1`. Bounds errors point to the first token
   of the expression. For example, `a[(N - 1) + 1]` fails at `(`.
-  Equivalent expressions select the same field and share the same
-  update helper. Each fixed read or update uses the selected field
+  Equivalent expressions select the same slot and share the same
+  update helper. Fixed reads and updates use the selected fields
   directly, with no runtime index argument.
 - A program can declare 2,048 constants. Each expression can have 512
   pending operators and opening parentheses combined. Referencing an
@@ -255,23 +301,25 @@ let sample: result<i64, u64> = array_get(calibrated, 2);
 - Input is a single self-contained program with `fn main() -> unit`.
   Bundle dependencies first. Imports and models are unsupported. The
   operation names and identifiers beginning with `Oarray` are reserved.
-- Each array becomes a concrete record with one field per element.
-  A constant read becomes a field projection. An update helper applies
+- Each array becomes a concrete record. A constant read projects one
+  field or reconstructs a record from its fields. An update helper applies
   a labeled record update to the evaluated base. Dynamic helpers compare
   the index to each valid slot, then return `err(index)` on a miss.
   Generated code needs no workspace storage, slices or native effects.
 - The [record and payload limits](../../README.md#implementation-boundaries)
   allow eight words in a record and seven in a result or enum payload.
-  A full eight-word array supports `array_get` and `array_with`. It
-  cannot be returned by `array_set` or carried in a result or enum.
+  A full eight-word array supports `array_with` and, for elements of
+  up to seven words, `array_get`. It cannot be returned by `array_set`
+  or carried in a result or enum.
   Nested arrays, array fields inside records,
   whole-array equality, generic type arguments containing arrays and
   exported array signatures are unsupported.
 - Input and output each fit in 4 MiB. Input has a 262,144-token limit.
   Discovery reserves 24 array types and one signed payload record out
-  of 256 nominal slots, leaving 231 user types. Input containing the
+  of 256 nominal slots, leaving 231 slots. Input containing the
   token pairs `option <` or `some (` also reserves 12 option array types
-  and three payload records, leaving 216 user types.
+  and three payload records, leaving 216 slots. User records, enums
+  and each distinct record array type share the remaining slots.
   The usual 16 flattened argument words, 64 live slots and other
   compiler budgets still apply. Generated declarations count in the
   final check.
@@ -292,15 +340,22 @@ Only the resulting executable is needed to lower a program. It runs no
 subprocesses and never executes submitted code.
 
 [The first pass](arrays.oil) uses the compiler's lexer, scopes, constant
-evaluator, expression stack and type checks. It records edits by token
-span, using a fixed nominal slot per array type. This lets the receiver
-be any array expression, including a call, match payload or fold state.
+evaluator, expression stack and type checks. Edits use token spans so
+the receiver can be any array expression, including a call, match
+payload or fold state. The pass allocates nominal slots from the high
+end of the table for each new pair of record type and length.
+The compiler allocates user declarations from the low end, including
+an enum whose variants are still being checked.
 After Oil checks an unsigned `let`, the pass evaluates a constant
 initializer once and saves its value alongside the declaration token.
 The 64 pairs occupy cells 4130604 through 4130731 during discovery.
-Cell 4130732 holds the index of the first private result record.
 Only live entries participate in index lookup. Every new binding clears
 the entry for its slot, including on a forward-call restart.
+Cells 4130732 through 4130734 track the first private result record,
+the record array count and the end of the user declaration slots.
+The unused upper token table holds edits, record array layouts,
+expression starts and helper usage. A fixed record read can insert a
+helper prefix at the same token as a literal or update edit.
 [The renderer](emit.oil) copies untouched source spans and emits only the
 types and helpers the program uses. Comments inside replaced type or
 constant-index spans can disappear. [The driver](main.oil) discards the
@@ -324,12 +379,16 @@ independently in Python, run the program and compare its lowered source
 byte for byte with the literal version. They exercise chains of 64 local
 bindings, slot reuse across scopes, the constant table and nesting
 limits, intermediate overflow, and mutations of the weather station frame.
-They also cover all 138 slots across 36 array types, dynamic
+They also cover all 138 slots across 36 scalar and option array types, dynamic
 misses at the length and the largest `u64`, evaluation order, immutable
 copies, signed limits, guarded matches, folds and resource limits.
 They test all eight presence patterns of three optional booleans inside
 an enum in both result arms. They also distinguish a missing value from
 zero, false, empty bytes and an invalid index.
+For records they compare all fields after updating each of 56 slots
+across the 20 possible width and length pairs. They check same-layout
+type mismatches, signed and unsigned endpoints, option fields inside
+an enum and result, and collisions at the last nominal slot.
 The lowered programs pass `--strict-borrows --must-use`. Rejection tests
 check the full diagnostic and byte offset, including changes to the
 signed example, and require empty stdout.

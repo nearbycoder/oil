@@ -8,6 +8,8 @@ const TemplateCount: u64 = ShapeCount + 4;
 // Without option syntax, skip the twelve option arrays and three option
 // payloads. The signed payload then immediately follows the scalar arrays.
 const FirstBox: u64 = 4130732;
+const RecordShapes: u64 = 4130733;
+const UserLimit: u64 = 4130734;
 const TypeName: u64 = 1;
 const OpenLiteral: u64 = 2;
 const CloseLiteral: u64 = 3;
@@ -19,6 +21,9 @@ const RemoveIndex: u64 = 15;
 const OpenBox: u64 = 16;
 const CloseBox: u64 = 17;
 const ReadBox: u64 = 18;
+const ReadRecord: u64 = 19; // plus the constant index
+const OpScale: u64 = 512;
+const EndScale: u64 = OpScale * 32;
 
 // Cell 117 is zero during the plain Oil check and one during discovery.
 // While the compiler evaluates a constant, remember which delimiter and
@@ -28,21 +33,83 @@ const ReadSlot: u64 = 3;
 const UpdateSlot: u64 = 4;
 const AliasInitializer: u64 = 5;
 
-fn width(shape: u64) -> u64 {
-    if shape < ScalarShapes { 1 + shape % 8 } else { 1 + shape % 4 }
+// The compiler allocates user declarations upward. Intern record arrays
+// downward from slot 255, outside name lookup but inside the 9-bit payload
+// ID space. An enum owns its slot even while parsing its first variant,
+// before the compiler increments cell 97.
+fn nominal_declaration(variant: bool) -> u64 needs { native, args, stdout } {
+    if cell(117) != 0 {
+        must(add(cell(97), cell(RecordShapes)) < 256, "too many records");
+        set(UserLimit, add(cell(97), 1))
+    };
+    oil_nominal_declaration(variant)
 }
-fn element(shape: u64) -> u64 {
-    if shape >= ShapeCount {
+
+fn array_type(shape: u64) -> u64 {
+    record_slot(if shape < TemplateCount { shape } else { sub(255, sub(shape, TemplateCount)) })
+}
+fn shape_row(shape: u64) -> u64 { add(1400000, mul(shape, 2)) }
+fn width(shape: u64) -> u64 needs { native } {
+    if shape >= TemplateCount { getn(shape_row(shape), 1) } else {
+        if shape < ScalarShapes { 1 + shape % 8 } else { 1 + shape % 4 }
+    }
+}
+fn element(shape: u64) -> u64 needs { native } {
+    if shape >= TemplateCount { cell(shape_row(shape)) } else { if shape >= ShapeCount {
         if shape == SignedPayload { 8 } else { add(16, sub(shape, SignedPayload)) }
     } else { if shape >= ScalarShapes { add(17, sub(shape, ScalarShapes) / 4) } else {
         if shape < 8 { 1 } else { if shape < 16 { 2 } else { 8 } }
-    } }
+    } } }
 }
-fn shape_id(ty: u64, count: u64) -> u64 {
-    let base = if is_option(ty) { add(ScalarShapes, mul(sub(ty, 17), 4)) } else {
-        if ty == 1 { 0 } else { if ty == 2 { 8 } else { 16 } }
+fn record_element(ty: u64) -> bool needs { native } {
+    ty >= record_slot(template_count()) && ty < record_slot(cell(97)) &&
+        !is_enum(ty) && record_arity(ty) == 0 && value_width(ty) != 0
+}
+fn capacity(ty: u64) -> u64 needs { native } {
+    let words = type_width(ty);
+    if words == 0 { 0 } else { 8 / words }
+}
+
+// Only the storage is flat. Keep the element's nominal ID and length as
+// the key, and copy every field's type and both endpoints. Field names
+// come from the reserved eight-slot template, never from the user record.
+fn record_shape(ty: u64, count: u64, at: u64) -> u64 needs { native, args, stdout } {
+    let known = fold i in range(cell(RecordShapes)) with found = 0 {
+        let shape = add(TemplateCount, i);
+        if element(shape) == ty && width(shape) == count { shape } else { found }
     };
-    add(base, sub(count, 1))
+    if known != 0 { known } else {
+        require(add(cell(UserLimit), cell(RecordShapes)) < 256, "too many records", at);
+        let shape = add(TemplateCount, cell(RecordShapes));
+        let d = array_type(shape);
+        let fields = getn(ty, 1);
+        let words = mul(count, value_width(ty));
+        require(words <= 8 && fields != 0 && fields <= value_width(ty), "invalid record array layout", at);
+        set(shape_row(shape), ty);
+        put(shape_row(shape), 1, count);
+        put(548000, sub(d, 530000) / 34, mul(words, 16));
+        put(d, 1, mul(count, fields));
+        for i in range(count) {
+            for j in range(fields) {
+                let index = add(mul(i, fields), j);
+                let p = field_slot(d, index);
+                let source = field_slot(ty, j);
+                set(p, cell(field_slot(record_slot(7), index)));
+                for k in range(3) { put(p, add(k, 1), getn(source, add(k, 1))) }
+            }
+        };
+        inc(RecordShapes);
+        shape
+    }
+}
+
+fn shape_id(ty: u64, count: u64, at: u64) -> u64 needs { native, args, stdout } {
+    if is_record(ty) { record_shape(ty, count, at) } else {
+        let base = if is_option(ty) { add(ScalarShapes, mul(sub(ty, 17), 4)) } else {
+            if ty == 1 { 0 } else { if ty == 2 { 8 } else { 16 } }
+        };
+        add(base, sub(count, 1))
+    }
 }
 fn box_shape(ty: u64) -> u64 {
     if ty == 8 { SignedPayload } else { add(SignedPayload, option_payload(ty)) }
@@ -58,26 +125,35 @@ fn is_box(ty: u64) -> bool needs { native } {
     ty >= record_slot(cell(FirstBox)) && ty < record_slot(template_count())
 }
 fn is_array(ty: u64) -> bool needs { native } {
-    ty >= record_slot(0) && ty < record_slot(cell(FirstBox))
+    (ty >= record_slot(0) && ty < record_slot(cell(FirstBox))) ||
+        (ty >= record_slot(sub(256, cell(RecordShapes))) && ty < record_slot(256))
+}
+fn shape_of(ty: u64) -> u64 needs { native } {
+    let slot = sub(ty, record_slot(0)) / 34;
+    if slot < cell(FirstBox) { slot } else { add(TemplateCount, sub(255, slot)) }
 }
 fn item_type_id(ty: u64) -> u64 needs { native } {
-    getn(field_slot(ty, 0), 1)
+    if is_array(ty) { element(shape_of(ty)) } else { getn(field_slot(ty, 0), 1) }
 }
 fn array_shape(ty: u64, at: u64) -> u64 needs { native, args, stdout } {
-    let shape = sub(ty, record_slot(0)) / 34;
-    require(shape < cell(FirstBox) && record_slot(shape) == ty, "expected an array", at);
+    let shape = shape_of(ty);
+    require(is_array(ty) && array_type(shape) == ty, "expected an array", at);
     shape
 }
 
 // One edit per first token, with an exclusive token end. A forward call
 // may restart a body. Repeating the same edits and used bits is harmless.
-// The upper token table is free under the discovery token limit. Used
-// bits live in the absent import loader's workspace. Each edit stores
-// six shape bits and five op bits. Used rows end before cell 4130600.
+// The upper token table is free under the discovery token limit. Store
+// nine shape bits and five op bits. A read helper can wrap an expression
+// whose first token already has an edit, so keep its prefix separately.
+fn read_slot(t: u64) -> u64 { add(830000, t) }
 fn edit_slot(t: u64) -> u64 { add(1100000, t) }
-fn used_slot(op: u64, shape: u64) -> u64 { add(4130000, add(mul(40, op), shape)) }
+fn expression_start() -> u64 needs { native } { add(1401000, sub(cell(8), 1721016) / 16) }
+fn used_slot(op: u64, shape: u64) -> u64 { add(1402000, add(mul(OpScale, op), shape)) }
+fn edit_op(row: u64) -> u64 { (row / OpScale) & 31 }
+fn edit_shape(row: u64) -> u64 { row & (OpScale - 1) }
 fn edit(t: u64, end: u64, op: u64, shape: u64) -> unit needs { native } {
-    set(edit_slot(t), mul(end, 2048) | mul(op, 64) | shape);
+    set(edit_slot(t), mul(end, EndScale) | mul(op, OpScale) | shape);
     if op == TypeName || op == OpenLiteral || (op >= GetElement && op < RemoveIndex) {
         set(used_slot(TypeName, shape), 1);
         set(used_slot(op, shape), 1);
@@ -154,7 +230,9 @@ fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
     }
 }
 
-fn array_constant(context: u64, limit: u64) -> u64 needs { native, args, stdout } {
+// The second argument is the element type for a length, or the actual
+// length for an index. Compare before multiplying even for a MAX length.
+fn array_constant(context: u64, bound: u64) -> u64 needs { native, args, stdout } {
     let at = offset();
     set(117, context);
     let n = constant_expression(false);
@@ -169,12 +247,14 @@ fn array_constant(context: u64, limit: u64) -> u64 needs { native, args, stdout 
     // Check the complete expression at full width before encoding a shape
     // or field number. A write still takes priority over a bad read index.
     if context == ArrayLength {
-        require(n >= 1 && n <= limit, if limit == 4 {
+        require(n >= 1 && n <= capacity(bound), if is_record(bound) {
+            "record array length must fit in 1..8 words"
+        } else { if is_option(bound) {
             "option array length must be 1..4"
-        } else { "array length must be 1..8" }, at)
+        } else { "array length must be 1..8" } }, at)
     } else {
         if context == ReadSlot { must(!at_word("="), immutable_message()) };
-        require(n < limit, "array index out of bounds", at)
+        require(n < bound, "array index out of bounds", at)
     };
     n
 }
@@ -239,17 +319,22 @@ fn typename() -> u64 needs { native, args, stdout } {
         inc(5);
         let ty = if at_word("option") { option_element() } else {
             if eat("u64") { 1 } else { if eat("i64") { 8 } else {
-                must(eat("bool"), "array element type must be u64, i64, bool or a scalar option");
-                2
+                if eat("bool") { 2 } else {
+                    let d = record_find(cursor());
+                    must(record_element(d),
+                        "array element type must be u64, i64, bool, a scalar option or a nongeneric record");
+                    inc(5);
+                    d
+                }
             } }
         };
         must(eat(";"), "expected ; before array length");
-        let n = array_constant(ArrayLength, if is_option(ty) { 4 } else { 8 });
-        let shape = shape_id(ty, n);
+        let n = array_constant(ArrayLength, ty);
+        let shape = shape_id(ty, n, sub(pos(start), 10000));
         edit(start, cursor(), TypeName, shape);
         set(70, 0);
         set(71, 18446744073709551615);
-        record_slot(shape)
+        array_type(shape)
     }
 }
 
@@ -344,6 +429,7 @@ fn receiver_context(op: u64, expected: u64) -> u64 needs { native } {
 
 fn prefix() -> unit needs { native, args, stdout } {
     let t = cursor();
+    if cell(117) != 0 { set(expression_start(), t) };
     let op = if cell(117) == 0 { 0 } else { operation(t) };
     let parent = sub(cell(8), 16);
     // Block state 11 awaits a let initializer. Keep its first token in
@@ -378,12 +464,20 @@ fn infix() -> unit needs { native, args, stdout } {
         inc(5);
         let index = array_constant(ReadSlot, width(shape));
         must(!at_word("["), "expected an array");
-        edit(start, cursor(), ReadIndex, index);
         result_type(element(shape));
-        if cell(48) == sub(start, 1) {
-            let bounds = field_bounds(sub(cell(49), variable(0)) / 7, index);
-            set(17, cell(bounds));
-            set(18, getn(bounds, 1))
+        if shape >= TemplateCount {
+            // Reconstruct one typed value from an evaluated receiver. Do
+            // not apply the flat storage's field intervals to a whole item.
+            set(read_slot(cell(expression_start())), mul(shape, 8) | index);
+            set(used_slot(add(ReadRecord, index), shape), 1);
+            edit(start, cursor(), CloseLiteral, 0)
+        } else {
+            edit(start, cursor(), ReadIndex, index);
+            if cell(48) == sub(start, 1) {
+                let bounds = field_bounds(sub(cell(49), variable(0)) / 7, index);
+                set(17, cell(bounds));
+                set(18, getn(bounds, 1))
+            }
         }
     };
     oil_infix()
@@ -404,10 +498,10 @@ fn comparison_guard() -> unit needs { native } {
         let first = if reversed { start } else { add(op, 1) };
         let last = sub(if reversed { op } else { cursor() }, 1);
         let negative = f(6) == 8 && last == add(first, 1) && is_at(first, "-");
-        if cell(48) == name && (row / 64) & 31 == ReadIndex && row / 2048 == end &&
+        if cell(48) == name && edit_op(row) == ReadIndex && row / EndScale == end &&
             (first == last || negative) && cell(1718790) == last {
             let bits = cell(1718791);
-            let bounds = field_bounds(sub(cell(49), variable(0)) / 7, row & 63);
+            let bounds = field_bounds(sub(cell(49), variable(0)) / 7, edit_shape(row));
             split_guard(bounds, op, if f(6) == 8 { signed_key(bits) } else { bits }, reversed)
         }
     }
@@ -421,8 +515,8 @@ fn finish_array(ty: u64) -> unit needs { native } {
 fn literal_item() -> unit needs { native, args, stdout } {
     let at = sub(pos(f(6)), 10000);
     let ty = cell(9);
-    require(integer_type(ty) || ty == 2 || is_option(ty),
-        "array elements must be u64, i64, bool or a scalar option", at);
+    require(integer_type(ty) || ty == 2 || is_option(ty) || record_element(ty),
+        "array elements must be u64, i64, bool, a scalar option or a nongeneric record", at);
     if f(4) == 0 { save(3, ty) };
     // A later signed element can give earlier bare decimals their type.
     // Never reinterpret a computed unsigned value, constant or binding.
@@ -440,16 +534,18 @@ fn literal_item() -> unit needs { native, args, stdout } {
     let n = add(f(4), 1);
     let comma = eat(",");
     if at_word("]") {
-        let shape = shape_id(ty, n);
+        let shape = shape_id(ty, n, sub(pos(f(2)), 10000));
         edit(f(2), add(f(2), 1), OpenLiteral, shape);
         edit(cursor(), add(cursor(), 1), CloseLiteral, 0);
         inc(5);
-        finish_array(record_slot(shape))
+        finish_array(array_type(shape))
     } else {
         must(comma, "expected , or ] in array literal");
-        if is_option(ty) {
-            must(n < 4, "option array literal exceeds 4 elements")
-        } else { must(n < 8, "array literal exceeds 8 elements") };
+        must(n < capacity(ty), if is_record(ty) {
+            "record array literal exceeds 8 words"
+        } else { if is_option(ty) {
+            "option array literal exceeds 4 elements"
+        } else { "array literal exceeds 8 elements" } });
         save(4, n);
         array_operand(ty)
     }
@@ -462,10 +558,15 @@ fn array_argument(op: u64) -> unit needs { native, args, stdout } {
     let at = sub(pos(f(6)), 10000);
     if f(4) == 0 {
         let shape = array_shape(cell(9), at);
+        if op == GetElement {
+            require(type_width(element(shape)) <= 7, "array_get result supports at most 7 record words", at)
+        };
         if op == SetElement {
-            require(value_width(cell(9)) <= 7, if is_option(element(shape)) {
+            require(value_width(cell(9)) <= 7, if is_record(element(shape)) {
+                "array_set result supports at most 7 record words"
+            } else { if is_option(element(shape)) {
                 "array_set result supports at most 3 option elements"
-            } else { "array_set result supports at most 7 elements" }, at)
+            } else { "array_set result supports at most 7 elements" } }, at)
         };
         save(3, shape);
         must(eat(","), "expected array index argument");
@@ -493,7 +594,7 @@ fn array_argument(op: u64) -> unit needs { native, args, stdout } {
         } else {
             let comma = eat(",");
             must(eat(")"), "expected ) after array operation");
-            let array = record_slot(shape);
+            let array = array_type(shape);
             finish_array(if op == WithElement { array } else {
                 let ty = element(shape);
                 let item = if needs_box(ty) { box_type(box_shape(ty)) } else { ty };

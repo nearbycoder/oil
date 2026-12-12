@@ -15,6 +15,9 @@ MIN_I64, MAX_I64 = -(2**63), 2**63 - 1
 SIGNED = (HERE / "signed.oil").read_bytes()
 FRAME = (HERE / "frame.oil").read_bytes()
 OPTIONS = (HERE / "options.oil").read_bytes()
+RECORDS = (HERE / "records.oil").read_bytes()
+BAD_ELEMENT = "array elements must be u64, i64, bool, a scalar option or a nongeneric record"
+BAD_TYPE = "array element type must be u64, i64, bool, a scalar option or a nongeneric record"
 TMP = Path(sys.argv[1])
 HOST, OTHER, EMULATOR = sys.argv[2:]
 RUNNERS = {HOST: []}
@@ -139,7 +142,7 @@ def matrix():
 def applications():
     # Surface syntax is deliberately absent from the checked-in seeds.
     for host, runner in RUNNERS.items():
-        for name in ("example.oil", "signed.oil", "frame.oil", "options.oil"):
+        for name in ("example.oil", "signed.oil", "frame.oil", "options.oil", "records.oil"):
             run([*runner, f"../../seeds/oil-{host}", "check", name], status=2)
     out = program("channels", Path("example.oil").read_bytes(),
                   b"11 15 0 2\n11 15 65 2\ninvalid channel 4\n")
@@ -521,6 +524,126 @@ fn main()->unit needs{stdout}{
     program("option-tags", source.encode(), ("\n".join(expected) + "\n").encode())
 
 
+def record_matrix():
+    """Read every field of all 56 slots across the 20 fitting (width, length) pairs."""
+    types, functions, calls, expected = [], [], [], []
+    for words in range(1, 9):
+        ty = f"Row{words}"
+        fields = ",".join(f"f{j}:u64" for j in range(words))
+        types.append(f"record {ty}({fields});")
+        prints = "".join(f"print(v.f{j});" for j in range(words))
+        functions.append(f"fn show{ty}(v:{ty})->unit needs{{stdout}}{{{prints}}}")
+        for n in range(1, 8 // words + 1):
+            tag = f"{words}_{n}"
+            show = f"dump{tag}"
+            reads = "".join(f"show{ty}(a[{i}]);" for i in range(n))
+            functions.append(f"fn {show}(a:[{ty};{n}])->unit needs{{stdout}}{{{reads}}}")
+            base = [list(range(i * words, (i + 1) * words)) for i in range(n)]
+            replacement = [MAX - j for j in range(words)]
+            items = [ty + "(" + ",".join(map(str, row)) + ")" for row in [*base, replacement]]
+            body = [f"let a=[{','.join(items[:-1])},];let new={items[-1]};"]
+            for i in range(n):
+                body.append(f"{show}(array_with(a,{i},new));")
+                expected.extend([*base[:i], replacement, *base[i+1:]])
+            for i in [*range(n + 1), MAX]:
+                if words <= 7:
+                    body.append(f"match array_get(a,{i}){{ok(v){{show{ty}(v)}}err(k){{print(k)}}}};")
+                    expected.append(base[i] if i < n else [i])
+                if words * n <= 7:
+                    body.append(f"match array_set(a,{i},new){{ok(b){{{show}(b)}}err(k){{print(k)}}}};")
+                    if i < n:
+                        expected.extend([*base[:i], replacement, *base[i+1:]])
+                    else:
+                        expected.append([i])
+            body.append(f"{show}(a)")
+            expected.extend(base)
+            functions.append(f"fn test{tag}()->unit needs{{stdout}}{{" + "\n".join(body) + "}")
+            calls.append(f"test{tag}();")
+    source = "\n".join([*types, *functions, "fn main()->unit needs{stdout}{", *calls, "}"])
+    output = program("record-matrix", source.encode(),
+                     "".join(f"{v}\n" for row in expected for v in row).encode())
+    assert output.count(b"record OarrayR") == output.count(b"fn OarrayMakeR") == 20
+    assert output.count(b"fn OarrayReadR") == output.count(b"fn OarrayWithR") == 56
+    assert output.count(b"fn OarrayGetR") == 19
+    assert output.count(b"fn OarraySetR") == 16
+    assert b"native" not in output and b"cell(" not in output and b"slice" not in output
+
+
+def record_arrays():
+    out = program("records", RECORDS, b"sealed 12\nsealed 8\ninvalid batch 2\nopen 7\n")
+    assert out.count(b"record OarrayR2_Batch(") == 1
+    assert out.count(b"u64[1..=1000]") == 2
+    assert b"-> result<Batch, u64>" in out and b"-> result<OarrayR2_Batch, u64>" in out
+
+    # Recheck a forward call after a fixed read. A projection may start
+    # at another edit. Trace receivers, ignored items and failed updates.
+    out = program("record-effects", b"""
+record Sample(label:option<bytes>,value:i64);
+enum Batch { Row([Sample;2]), Empty(bool) }
+fn main()->unit needs{stdout}{
+    let last=1;
+    print([Sample(none,0),Sample(some(""),-1)][last].value);
+    show([item("A",none,0),item("B",some(""),-1)][0]);
+    show(array_with(base(),last,item("V",some("new"),-2))[last]);
+    match array_set(base(),index(),item("W",some("bad"),1)){
+        ok(a){show(a[0])} err(k){print(k)}
+    };
+    match array_get(base(),index()){ok(v){show(v)} err(k){print(k)}};
+    let b=Batch.Row(base());
+    match revise(ok(b),0){
+        ok(batch){match batch{Batch.Row(a){show(a[0]);show(a[1])} Batch.Empty(x){}}}
+        err(k){print(k)}
+    };
+    match revise(ok(b),2){ok(batch){print("bad")} err(k){print(k)}};
+    show((if true{base()}else{base()})[0])
+}
+fn item(mark:bytes,label:option<bytes>,v:i64)->Sample needs{stdout}{write(mark);Sample(label,v)}
+fn base()->[Sample;2]needs{stdout}{
+    [item("C",some(""),-9223372036854775808),item("D",none,9223372036854775807)]
+}
+fn index()->u64 needs{stdout}{write("I");18446744073709551615}
+fn show(v:Sample)->unit needs{stdout}{
+    match v.label{none{write("-")} some(s){write("<");write(s);write(">")}};
+    print(v.value)
+}
+fn revise(r:result<Batch,u64>,i:u64)->result<Batch,u64>{
+    let batch=try r;
+    match batch{
+        Batch.Row(a){
+            let old=try array_get(a,i);
+            let b=try array_set(a,i,Sample(label:some("ok"),..old));
+            ok(Batch.Row(b))
+        }
+        Batch.Empty(x){err(i)}
+    }
+}
+""", b"-1\nAB-0\nCDV<new>-2\nCDIW18446744073709551615\nCDI18446744073709551615\n"
+     b"CD<ok>-9223372036854775808\n-9223372036854775807\n2\nCD<>-9223372036854775808\n")
+    assert out.count(b"record OarrayR2_Sample(") == 1
+    assert b"OarrayReadR2_Sample_1(OarrayWithR2_Sample_1(" in out
+
+    # The private declarations precede these constants. Reproduce exact
+    # signed and unsigned endpoints, including extreme and narrow ranges.
+    out = program("record-bounds", b"""
+const N:u64=2;
+const MAX:u64=18446744073709551615;
+record Scale(n:u8[1..=N*2],shift:i8[-11..=7],enabled:bool);
+record Limit(low:i64[-9223372036854775808..=-1],high:u64[MAX-1..=MAX]);
+fn main()->unit needs{stdout}{
+    let a=[Scale(2,-11,true),Scale(4,7,false)];
+    let b=fold i in range(N) with row=a{array_with(row,0,row[1])};
+    print(40/b[0].n);print(b[1].shift+1);
+    if[a[0],b[0]][0].enabled{print(a[0].shift)};
+    let v=[Limit(-9223372036854775808,MAX),Limit(-1,MAX-1)];
+    match array_get(v,0){ok(p){print(p.low+1);print(p.high-1)}err(k){print(k)}};
+    print((match array_set(a,0,a[1]){ok(c){c}err(k){a}})[0].shift)
+}
+""", b"10\n8\n-11\n-9223372036854775807\n18446744073709551614\n7\n")
+    for field in (b"u64[1..=4]", b"i64[-11..=7]", b"i64[-9223372036854775808..=-1]",
+                  b"u64[18446744073709551614..=18446744073709551615]"):
+        assert out.split(b"const N:")[0].count(field) == 2, field
+
+
 def refused(marked, message):
     """Demand the entire diagnostic at the marked input byte, with no output."""
     source = marked.encode()
@@ -680,8 +803,7 @@ def option_rejections(fixed, immutable):
             for op in ["array_set", "array_with"]:
                 yield base + f"let r={op}(a,0,@{replacement});}}", "array replacement type mismatch"
         for item in [plain, wrong]:
-            message = ("array elements must be u64, i64, bool or a scalar option"
-                       if ty == "bytes" and item == plain else "mixed array element types")
+            message = BAD_ELEMENT if ty == "bytes" and item == plain else "mixed array element types"
             yield base + f"let b=[a[0],@{item}];}}", message
             yield base + f"let r:result<{opt},u64>=ok(@{item});}}", "result payload type mismatch"
         # These all have overlapping layouts. The private result payload
@@ -751,6 +873,64 @@ def option_rejections(fixed, immutable):
            "let @extra=0;}"), "too many local slots (limit 64)"
 
 
+def record_rejections(fixed, immutable):
+    # Same representation across different nominal types, an unwrapped
+    # record, a one-element array of records and a scalar array.
+    records = ("record A(v:u64);record B(v:u64);record Pair(x:u64,y:u64);"
+               "record Box<T>(x:T);enum E{One(A)}")
+    start = records + "fn main()->unit{let a=[A(1),A(2)];"
+    for binding in [
+        "b:[B;2]=a", "b:[u64;2]=a", "b:Pair=a", "b:[Pair;1]=a", "b:[A;1]=a",
+        "b:A=[A(1)]", "b:[A;1]=A(1)", "b:B=a[0]", "b:u64=a[0]",
+        "b:result<B,u64>=array_get(a,0)", "b:result<[A;1],u64>=array_get(a,0)",
+        "b:result<[B;2],u64>=array_set(a,0,A(0))", "b:result<Pair,u64>=array_set(a,0,A(0))",
+    ]:
+        yield start + "let " + binding + "@;}", "binding type mismatch"
+    for replacement in ["B(1)", "1", "[A(1)]", "Pair(1,2)"]:
+        for op in ["array_set", "array_with"]:
+            yield start + f"let r={op}(a,0,@{replacement});}}", "array replacement type mismatch"
+    for snippet, message in [
+        ("let v=[a[0],@B(0)];", "mixed array element types"),
+        ("let v=[a[0],@0];", "mixed array element types"),
+        ("let v=if true{a}else{[B(1),B(2)]}@;", "branches have different types"),
+        ("let v=a.@v;", "unknown field"),
+        ("let v=a[0].@bad;", "unknown field"),
+        ("let v=a[0]@[0];", "expected an array"),
+        ("let v=array_get(@a[0],0);", "expected an array"),
+        ("let v=array_set(a,@a[0],A(0));", "array index must be u64"),
+        ("let k=a[0].v;let v=a[@k];", fixed),
+        ("a[1] @= A(5);", immutable),
+        ("let v=a[@1+1];", "array index out of bounds"),
+        ("let v=array_with(a,@2,A(0));", "array index out of bounds"),
+        ("let v=[@a];", BAD_ELEMENT),
+        ("let v=[@E.One(A(0))];", BAD_ELEMENT),
+        ("let v=[@Box(0)];", BAD_ELEMENT),
+        ("let v:[@Box<u64>;1]=[Box(1)];", BAD_TYPE),
+        ("let v:[@E;1]=[E.One(A(1))];", BAD_TYPE),
+        ("let v=@OarrayMakeR2_A(A(0),A(1));", "Oarray prefix is reserved"),
+        ("let v=1@/a[0].v;", "possible division by zero"),
+        ("let x=a[0];if x.v>0{let v=1@/a[0].v;}", "possible division by zero"),
+        ("match array_get(a,0){ok(v){let x=v.v @+ 1;}err(k){}}", "possible addition overflow"),
+        ("let v=[Pair(1,2),Pair(3,4),Pair(5,6),Pair(7,8),@Pair(9,0)];",
+         "record array literal exceeds 8 words"),
+        ("let r=array_set(@[Pair(1,2),Pair(3,4),Pair(5,6),Pair(7,8)],0,Pair(1,1));",
+         "array_set result supports at most 7 record words"),
+        ("let r:result<@[Pair;4],u64>=err(0);", "invalid result payload type"),
+    ]:
+        yield start + snippet + "}", message
+    for length in ("0", "2+3", str(2**63 + 1), str(MAX)):
+        yield start + f"let v:[Pair;@{length}]=a;}}", "record array length must fit in 1..8 words"
+    yield records + "fn f(b:[B;2])->unit{}fn main()->unit{@f([A(1),A(2)])}", "record argument mismatch"
+    yield records + "enum Bad{Big(@[Pair;4])}fn main()->unit{}", "invalid variant payload type"
+    yield ("record Full(a:option<bool>,b:option<u64>,c:option<bytes>,d:option<bool>);"
+           "fn main()->unit{let a=[Full(none,none,none,none)];let v=array_get(@a,0);}"), \
+        "array_get result supports at most 7 record words"
+    yield ("record Item(x:option<bool>,y:bool);fn main()->unit{"
+           "let x=Item(none,true);let a=[x,x,@x];}"), "record array literal exceeds 8 words"
+    for old, new in [("36, 3", "36, @0"), ("32, 4", "32, @1001")]:
+        yield RECORDS.decode().replace(old, new), "field outside declared range"
+
+
 def rejections():
     # An @ marks the exact diagnostic byte, before any text is rewritten.
     constant = "expected constant array index (use array_get or array_set for dynamic access)"
@@ -759,8 +939,8 @@ def rejections():
         ("let a:[u64; @0]=[0];", "array length must be 1..8"),
         ("let a:[bool; @9]=[false];", "array length must be 1..8"),
         ("let a:[u64; @18446744073709551615]=[1];", "array length must be 1..8"),
-        ("let a:[@u8; 2]=[1,2];", "array element type must be u64, i64, bool or a scalar option"),
-        ("let a:[@[u64;1]; 1]=[[1]];", "array element type must be u64, i64, bool or a scalar option"),
+        ("let a:[@u8; 2]=[1,2];", BAD_TYPE),
+        ("let a:[@[u64;1]; 1]=[[1]];", BAD_TYPE),
         ("let a:[u64@, 1]=[1];", "expected ; before array length"),
         ("let a:[u64; @]=[1];", "expected constant expression"),
         ("let a:[u64; @unknown]=[1];", "unknown constant"),
@@ -772,9 +952,9 @@ def rejections():
         ("let a=[0,1,2,3,4,5,6,7,@8];", "array literal exceeds 8 elements"),
         ("let a=[true,@0];", "mixed array element types"),
         ("let a=[0,@false];", "mixed array element types"),
-        ("let a=[@[1]];", "array elements must be u64, i64, bool or a scalar option"),
-        ('let a=[@"bytes"];', "array elements must be u64, i64, bool or a scalar option"),
-        ("let a=[@array_get([0], 0)];", "array elements must be u64, i64, bool or a scalar option"),
+        ("let a=[@[1]];", BAD_ELEMENT),
+        ('let a=[@"bytes"];', BAD_ELEMENT),
+        ("let a=[@array_get([0], 0)];", BAD_ELEMENT),
         ("let a=[1 @2];", "expected , or ] in array literal"),
         ("let a=[1,2@;", "expected , or ] in array literal"),
         ("let a=[1,@,2];", "expected expression"),
@@ -900,6 +1080,7 @@ def rejections():
     failures.extend(constant_rejections(constant, immutable))
     failures.extend(alias_rejections(constant))
     failures.extend(option_rejections(constant, immutable))
+    failures.extend(record_rejections(constant, immutable))
     for snippet, message in failures:
         refused(snippet, message)
     for old, new, message in mutations:
@@ -916,6 +1097,22 @@ def limits():
         main = f"fn main()->unit{{let a={literal};let r=array_get(a,0);}}"
         assert lower((records + main).encode())
         refused(records + f"record @R{limit}(v:u64);" + main, "too many records")
+    # The last two slots hold an enum being parsed and its array payload.
+    # Repeated references to the same shape must not consume another slot.
+    prefix = "".join(f"record R{i}(v:u64);" for i in range(229))
+    enum = "enum E{A([R0;1]),B([R0;1])}"
+    main = "fn main()->unit{let a:[R0;1]=[R0(42)];let v=a[0];}"
+    assert lower((prefix + enum + main).encode()).count(b"record OarrayR") == 1
+    refused(prefix + enum + "record @More(v:u64);" + main, "too many records")
+    refused(prefix + "record More(v:u64);enum E{A(@[R0;1])}" + main, "too many records")
+    refused(prefix + enum + "fn main()->unit{let b=@[R1(1)];}", "too many records")
+    # Force shape IDs past the original six-bit edit field, with many
+    # layout-identical types and a projection of the last array.
+    prefix = "".join(f"record R{i}(v:u64);" for i in range(115))
+    fns = "".join(f"fn get{i}(a:[R{i};1])->R{i}{{a[0]}}" for i in range(115))
+    output = lower((prefix + fns + "fn main()->unit{let v=get114([R114(42)]);}").encode())
+    assert output.count(b"record OarrayR") == output.count(b"fn OarrayReadR") == 115
+    assert b"OarrayReadR1_R114_0(a)" in output
     assert b"oarray input exceeds 262144 tokens" in lower(b"(" * 262145, 2)
     # Exactly 8192 nominal parameters fit the discovery pass. Only the
     # emitted update helper needs another one. Check the second gate too.
@@ -935,13 +1132,15 @@ def limits():
 applications()
 signed_arrays()
 option_arrays()
+record_arrays()
+record_matrix()
 matrix()
 pairs = constant_operators()
 index_aliases()
 constant_limits()
 count = rejections()
 limits()
-print(f"oarray passed 19 programs, all 138 slots, {pairs} constant expressions, "
+print(f"oarray passed 23 programs, 138 scalar/option and 56 record slots, {pairs} constant expressions, "
       f"{count} rejections and limit checks")
 if EMULATOR:
     print("Both Linux targets executed. Both seeds produced identical images per target.")

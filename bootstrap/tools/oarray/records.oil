@@ -1,0 +1,31 @@
+// Seal a batch on a copy. A nonzero sample count makes division safe
+// after either a fixed projection or a successful checked read.
+const LIMIT: u64 = 1000;
+record Batch(total: u64, count: u16[1..=LIMIT], sealed: bool);
+
+fn seal(batches: [Batch; 2], i: u64) -> result<[Batch; 2], u64> {
+    let old = try array_get(batches, i);
+    array_set(batches, i, Batch(sealed: true, ..old))
+}
+
+fn report(batch: Batch) -> unit needs { stdout } {
+    write(if batch.sealed { "sealed " } else { "open " });
+    print(batch.total / batch.count)
+}
+
+fn main() -> unit needs { stdout } {
+    let raw = [Batch(36, 3, false), Batch(14, 2, false)];
+    let ready = array_with(raw, 1, Batch(32, 4, false));
+    for i in range(3) {
+        match seal(ready, i) {
+            ok(copy) {
+                match array_get(copy, i) {
+                    ok(batch) { report(batch) }
+                    err(index) { print(index) }
+                }
+            }
+            err(index) { write("invalid batch "); print(index) }
+        }
+    };
+    report(raw[1])
+}

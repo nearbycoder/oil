@@ -22,7 +22,7 @@ if [[ -n ${OIL_RUNNER:-} ]]; then runner=( "$OIL_RUNNER" ); fi
 "${runner[@]}" "$tmp/prepare" < "$dir/../../oil.oil" |
     "${runner[@]}" "$tmp/prepare" 'fn stop(' 'fn find_constant(' 'fn bind(' \
         'fn typename(' 'fn plain_payload(' \
-        'fn payload_annotation(' 'fn special_call(' 'fn tagged_constructor(' \
+        'fn payload_annotation(' 'fn nominal_declaration(' 'fn special_call(' 'fn tagged_constructor(' \
         'fn infix(' 'fn argument(' 'fn read_name(' 'fn prefix(' 'fn comparison_guard(' > "$tmp/check.oil"
 "${runner[@]}" "$compiler" build "$tmp/check.oil" "$dir"/../ocheck/{single,oneshot}.oil \
     "$dir"/{arrays,emit,main}.oil -o "$1" --target "${2:-$host}"
