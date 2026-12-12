@@ -362,13 +362,64 @@ fn ar_repeat(c: u64) -> unit needs { native } {
     }
 }
 
+// Intervals repeat the complete preceding atom, preserving capture IDs.
+// Bound expansion before copying so nested intervals cannot hit other state.
+fn ar_interval_value() -> u64 needs { native } {
+    ar_put(3410027, 0);
+    while ar_digit(ar_peek()) && ar_error() == 0 {
+        let n = wrap_add(wrap_mul(cell(3410027), 10), wrap_sub(ar_get(), 48));
+        if n > 32767 { ar_fail(2) };
+        ar_put(3410027, n)
+    };
+    cell(3410027)
+}
+
+fn ar_expand(start: u64, low: u64, high: u64) -> unit needs { native } {
+    let unbounded = high == ar_none();
+    let copies = if unbounded { low } else { high };
+    let size = wrap_sub(ar_pc(), start);
+    let slots = wrap_add(wrap_mul(copies, size), wrap_mul(wrap_sub(copies, low), 2));
+    if copies == 0 {
+        if unbounded { ar_repeat(42) } else {
+            ar_put(3410005, start);
+            ar_emit(8, 2)
+        }
+    } else {
+        if wrap_add(start, slots) > 3419192 { ar_fail(3) } else {
+            if low == 0 { ar_optional(start) };
+            let source = if low == 0 { wrap_add(start, 2) } else { start };
+            for i in range(wrap_sub(copies, 1)) {
+                if wrap_add(i, 1) >= low { ar_emit(9, wrap_add(size, 2)) };
+                ar_copy(ar_pc(), source, size);
+                ar_put(3410005, wrap_add(ar_pc(), size))
+            };
+            if unbounded { ar_emit(10, wrap_sub(0, size)) }
+        }
+    }
+}
+
+fn ar_interval() -> unit needs { native } {
+    let low = ar_interval_value();
+    let high = if ar_peek() == 44 {
+        ar_inc(3410004);
+        if ar_peek() == 125 { ar_none() } else { ar_interval_value() }
+    } else { low };
+    if ar_get() != 125 || high < low || cell(3410007) == 0 {
+        ar_fail(2)
+    } else {
+        if ar_error() == 0 { ar_expand(cell(3410007), low, high) }
+    }
+}
+
 fn ar_decode(c: u64) -> unit needs { native } {
     if c == 40 {
         if ar_count() == 32 { ar_fail(3) } else { ar_inc(3410001); ar_open(ar_count()) }
     } else {
         if c == 41 && cell(3410006) != 0 { ar_close() } else {
             if c == 124 { ar_alternate() } else {
-                if c == 42 || c == 43 || c == 63 { ar_repeat(c) } else { ar_atom(c) }
+                if c == 42 || c == 43 || c == 63 { ar_repeat(c) } else {
+                    if c == 123 && ar_digit(ar_peek()) { ar_interval() } else { ar_atom(c) }
+                }
             }
         }
     }
