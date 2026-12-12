@@ -40,12 +40,17 @@ fn option_payload_error() -> u64 { 2199023255552 }
 fn option_arms() -> u64 { 4398046511104 }
 fn discarded_option() -> u64 { 8796093022208 }
 fn redundant_option_match() -> u64 { 17592186044416 }
+fn invalid_wildcard() -> u64 { 35184372088832 }
+fn unreachable_wildcard() -> u64 { 70368744177664 }
+fn redundant_enum_arm() -> u64 { 140737488355328 }
+fn match_arm_type() -> u64 { 281474976710656 }
 
 fn default_rules() -> u64 {
     65535 | 4194304 | 8388608 | 16777216 | 33554432 | 67108864 | 134217728 | 268435456 | 536870912 |
         invalid_update() | update_base_type() | mixed_record_arguments() |
         constant_arithmetic() | constant_range() | constant_order() |
-        callback_mismatch() | callback_arguments() | option_payload_error() | option_arms()
+        callback_mismatch() | callback_arguments() | option_payload_error() | option_arms() |
+        invalid_wildcard() | unreachable_wildcard() | match_arm_type()
 }
 
 fn take_option(flag: bytes) -> bool needs { native, args } {
@@ -57,7 +62,8 @@ fn take_option(flag: bytes) -> bool needs { native, args } {
 
 fn options() -> unit needs { native, args, stdout } {
     let strict = 65536 | 131072 | 262144 | 524288 | 1048576 | 2097152;
-    let must_use = discarded_result() | swallowed_error() | discarded_option() | redundant_option_match();
+    let must_use = discarded_result() | swallowed_error() | discarded_option() | redundant_option_match() |
+        redundant_enum_arm();
     let all = default_rules() | strict | must_use | positional_record();
     set(53, default_rules());
     if argc() == 1 && equal(arg(0), "--help") {

@@ -59,6 +59,7 @@ fn context(i: u64, bit: u64) -> unit needs { native, stdout } {
         out("}")
     };
     let related = if bit == 32 || bit == callback_mismatch() || bit == callback_arguments() ||
+        bit == redundant_enum_arm() ||
         bit == 2097152 || bit == 67108864 || bit == 134217728 ||
         bit == 268435456 || bit == 536870912 {
         get(token(i), 3) / 4194304
@@ -329,7 +330,19 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
         finding(i, 67108864, "duplicate-arm", "This variant already has an unconditional arm in the same match.")
     };
     if (flags & 134217728) != 0 {
-        finding(i, 134217728, "missing-arm", "Add an unconditional arm for each uncovered variant.")
+        finding(i, 134217728, "missing-arm", "Cover each remaining variant with an unconditional arm or a final _ arm.")
+    };
+    if (flags & invalid_wildcard()) != 0 {
+        finding(i, invalid_wildcard(), "invalid-wildcard", "Only an enum match can end with _ { ... }. Use it once, without a guard or payload.")
+    };
+    if (flags & unreachable_wildcard()) != 0 {
+        finding(i, unreachable_wildcard(), "unreachable-wildcard", "Unconditional arms already cover every variant. The wildcard cannot run.")
+    };
+    if (flags & redundant_enum_arm()) != 0 {
+        finding(i, redundant_enum_arm(), "redundant-enum-arm", "This unconditional arm returns the same literal as the final wildcard. Check whether it needs a distinct value.")
+    };
+    if (flags & match_arm_type()) != 0 {
+        finding(i, match_arm_type(), "match-arm-type", "The wildcard and an explicit arm return different types. All arms must agree.")
     };
     if (flags & 268435456) != 0 {
         finding(i, 268435456, "wrong-enum", "Every arm must use the same enum as the match subject.")

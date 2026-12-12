@@ -265,68 +265,171 @@ fn match_subject(open: u64) -> u64 needs { native } {
     if is_name(before(begin), "match") { begin } else { 0 }
 }
 
+// Only an arm marker is special. A local named _ in the subject, bound
+// by an explicit variant, or read inside the fallback has its usual scope.
+fn wildcard_marker(i: u64) -> bool needs { native } {
+    i > 0 && after(i) < cell(1) && is_name(i, "_") && first(after(i)) == 123 &&
+        (first(before(i)) == 123 || first(before(i)) == 125)
+}
+
+fn wildcard_start(i: u64) -> bool needs { native } {
+    wildcard_marker(i) || (is_name(i, "_") && (is_name(after(i), "if") ||
+        (first(after(i)) == 40 && first(after(mate(after(i)))) == 123)))
+}
+
+// Compress a nominal declaration address into its 14-bit declaration
+// index. This leaves room for two payloads above a closing brace's line.
+fn arm_type_code(t: u64) -> u64 {
+    if t <= 8 { t } else { wrap_add(symbol_id(t / 4), 9) }
+}
+fn arm_value_type(code: u64) -> u64 {
+    if code <= 8 { code } else { wrap_mul(decl(wrap_sub(code, 9)), 4) }
+}
+fn arm_summary(close: u64) -> u64 needs { native } {
+    get(token(close), 2) / 4194304
+}
+fn save_arm_summary(close: u64, summary: u64) -> unit needs { native } {
+    put(token(close), 2, (get(token(close), 2) & 4194303) | wrap_mul(summary, 4194304))
+}
+
+// Capture the type while payload and local bindings are still visible.
+// Results carry two type codes. Options already include a payload in
+// their disposition. Neither is a plain scalar or nominal value.
+fn summarize_arm(close: u64, kind: u64) -> unit needs { native } {
+    let begin = cell(66);
+    let end = cell(67);
+    if begin < end && !option_kind(kind) {
+        if kind == 0 {
+            save_arm_summary(close, arm_type_code(value_service(begin, end)))
+        } else {
+            let pair = result_types(begin, end);
+            let good = arm_type_code(payload_type(pair, true));
+            let bad = arm_type_code(payload_type(pair, false));
+            save_arm_summary(close, good | wrap_mul(bad, 32768))
+        }
+    }
+}
+
+fn whole_match(i: u64, stop: u64) -> bool needs { native } {
+    stop > after(i) && is_name(i, "match") && first(before(stop)) == 125 &&
+        match_subject(mate(before(stop))) == after(i)
+}
+
+fn variant_coverage(d: u64, arm: u64, binding: u64) -> unit needs { native } {
+    let key = wrap_add(arm, 2);
+    if target(arm) != d {
+        note(arm, 268435456);
+        put(token(arm), 3, get(token(arm), 3) | wrap_mul(cell(d), 4194304));
+        set(98, 0)
+    } else {
+        if role(key) != 7 { set(98, 0) } else {
+            let variant = field_token(d, key);
+            for j in range(get(d, 4)) {
+                if variant_token(d, j) == variant {
+                    let previous = get(90, j);
+                    if previous == 0 {
+                        if !guarded_binding(binding) { put(90, j, key) }
+                    } else {
+                        note(key, 67108864);
+                        put(token(key), 3, get(token(key), 3) | wrap_mul(previous, 4194304));
+                        set(98, 0)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Only an unconditional arm whose entire body is a matching literal can
+// fall through to the wildcard without losing guard effects or other work.
+fn redundant_arms(d: u64, fallback: u64) -> unit needs { native } {
+    let value = lone_literal(wrap_add(fallback, 2), mate(after(fallback)));
+    if value != 0 {
+        for j in range(get(d, 4)) {
+            let key = get(90, j);
+            if key != 0 {
+                let body = wrap_add(key, 4);
+                let other = lone_literal(after(body), mate(body));
+                if other != 0 && same_name(value, other) {
+                    note(key, redundant_enum_arm());
+                    put(token(key), 3, get(token(key), 3) | wrap_mul(fallback, 4194304))
+                }
+            }
+        }
+    }
+}
+
 // Visit the immediate arms once, after their payload scopes have closed.
 // Cell 89 is the arm cursor. Slots 90..97 remember the unconditional
 // arms. Cells 98..100 track validity, result kind and termination.
-// Do not propagate facts through an incomplete or unresolved match.
+// Cells 136 and 137 record the wildcard and the common return type.
 fn enum_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
     let subject = match_subject(open);
-    let t = if subject == 0 { 0 } else {
-        inner_expression(subject, open);
-        value_service(cell(66), cell(67))
-    };
+    let kind = if subject == 0 { 0 } else { expression_result(subject, open) };
+    let t = if subject == 0 { 0 } else { value_service(cell(66), cell(67)) };
     let first_arm = after(open);
     let d = if t > 8 { t / 4 } else { if role(first_arm) == 6 { target(first_arm) } else { 0 } };
-    if d == 0 || get(d, 10) != 3 { 0 } else {
+    if d == 0 || get(d, 10) != 3 {
+        if wildcard_start(first_arm) && (kind != 0 || t != 0) { note(first_arm, invalid_wildcard()) };
+        0
+    } else {
         for j in range(get(d, 4)) { put(90, j, 0) };
         set(89, first_arm);
         set(98, 1);
-        set(99, 1048576);
+        set(99, 0);
         set(100, 1);
+        set(136, 0);
+        set(137, 0);
         while cell(89) < close {
             let arm = cell(89);
-            let key = wrap_add(arm, 2);
             let binding = wrap_add(arm, 4);
-            let body = if variant_binding(binding) { variant_body(binding) } else { 0 };
+            let fallback = is_name(arm, "_");
+            let body = if fallback { after(arm) } else { variant_body(binding) };
+            if fallback && (first(body) != 123 || mate(body) != before(close)) {
+                let next = after(mate(body));
+                note(if first(body) == 123 && is_name(next, "_") { next } else { arm }, invalid_wildcard());
+                set(98, 0);
+                break
+            };
             if body == 0 || body >= close || mate(body) <= body || mate(body) >= close {
                 set(98, 0);
-                set(89, close)
+                break
+            };
+            if fallback { set(136, arm) } else { variant_coverage(d, arm, binding) };
+            let last = mate(body);
+            let summary = arm_summary(last);
+            if arm == first_arm {
+                set(99, block_result(last));
+                set(137, summary)
             } else {
-                if target(arm) != d {
-                    note(arm, 268435456);
-                    put(token(arm), 3, get(token(arm), 3) | wrap_mul(cell(d), 4194304));
-                    set(98, 0)
-                } else {
-                    if role(key) != 7 { set(98, 0) } else {
-                        let variant = field_token(d, key);
-                        for j in range(get(d, 4)) {
-                            if variant_token(d, j) == variant {
-                                let previous = get(90, j);
-                                if previous == 0 {
-                                    if !guarded_binding(binding) { put(90, j, key) }
-                                } else {
-                                    note(key, 67108864);
-                                    put(token(key), 3, get(token(key), 3) | wrap_mul(previous, 4194304));
-                                    set(98, 0)
-                                }
-                            }
-                        }
-                    }
+                if cell(137) != summary {
+                    if fallback && cell(98) != 0 && cell(137) != 0 && summary != 0 &&
+                        cell(99) == 0 && block_result(last) == 0 { note(arm, match_arm_type()) };
+                    set(137, 0)
                 };
-                let last = mate(body);
-                set(99, if arm == first_arm { block_result(last) } else { join_results(cell(99), block_result(last)) });
-                if !terminates(last) { set(100, 0) };
-                set(89, after(last))
-            }
+                set(99, join_results(cell(99), block_result(last)))
+            };
+            if !terminates(last) { set(100, 0) };
+            set(89, after(last))
         };
-        for j in range(get(d, 4)) {
-            if cell(98) != 0 && get(90, j) == 0 {
-                note(close, 134217728);
-                put(token(close), 3, get(token(close), 3) | wrap_mul(variant_token(d, j), 4194304));
-                set(98, 0)
-            }
+        let missing = fold j in range(get(d, 4)) with found = 0 {
+            if found == 0 && get(90, j) == 0 { variant_token(d, j) } else { found }
+        };
+        if cell(98) != 0 && cell(136) == 0 && missing != 0 {
+            note(close, 134217728);
+            put(token(close), 3, get(token(close), 3) | wrap_mul(missing, 4194304));
+            set(98, 0)
+        };
+        if cell(98) != 0 && cell(136) != 0 && missing == 0 {
+            note(cell(136), unreachable_wildcard());
+            set(98, 0)
         };
         if cell(98) == 0 { 0 } else {
+            if (cell(53) & discarded_result()) != 0 { join_enum_reads(d, open, cell(136)) };
+            if cell(136) != 0 && (cell(53) & redundant_enum_arm()) != 0 && cell(104) == 0 {
+                redundant_arms(d, cell(136))
+            };
+            save_arm_summary(close, cell(137));
             if cell(100) == 1 && subject != 0 && statement_start(before(subject)) { following(close, end) };
             cell(99)
         }

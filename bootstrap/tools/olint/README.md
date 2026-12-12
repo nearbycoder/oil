@@ -77,6 +77,7 @@ byte length. A diagnostic carries a rule `code`, a `message` and these fields.
   declaration for payload or arity errors, the expected enum declaration
   for unknown, unqualified or wrong-enum references, the first unconditional
   arm for duplicate arms and the first uncovered variant for missing arms.
+  For `redundant-enum-arm`, the related span identifies the wildcard.
   Both contain the same six location fields
   as the primary diagnostic, so they can refer to other files. Builtins
   have no source declaration.
@@ -139,7 +140,10 @@ default status. The default checks favor local evidence.
 | `variant-arity` | A variant constructor has zero or multiple payload arguments |
 | `variant-payload` | A known argument type disagrees with the variant declaration |
 | `duplicate-arm` | An arm for a variant follows its unconditional arm |
-| `missing-arm` | A variant has no unconditional arm, even if a guard is always true |
+| `missing-arm` | A variant has no unconditional arm or final wildcard, even if a guard is always true |
+| `invalid-wildcard` | A wildcard has a guard or payload, precedes another arm or appears in a known result or option match |
+| `unreachable-wildcard` | All variants already have an unconditional arm before the wildcard |
+| `match-arm-type` | An explicit arm and the final wildcard return different known scalar or nominal types |
 | `wrong-enum` | An arm uses a different enum from the subject or the first resolved arm |
 
 `--strict` enables the default rules and the following additional checks.
@@ -188,7 +192,7 @@ nested constructor is checked separately.
 
 ### Checking result and option handling
 
-`--must-use` adds four rules to the default checks. These checks remain
+`--must-use` adds five rules to the default checks. These checks remain
 disabled under `--strict` alone. Use `--only discarded-result --only swallowed-error`
 to isolate the result checks.
 
@@ -198,6 +202,7 @@ to isolate the result checks.
 | `swallowed-error` | A complete result match has an empty error arm, only copies its error into an unread local, returns `ok(literal)` on failure or returns the same literal in both arms |
 | `discarded-option` | An unread option binding, parameter or fold accumulator, or a known option expression followed by a semicolon |
 | `redundant-option-match` | The complete bodies of both option arms are the same literal, allowing outer parentheses |
+| `redundant-enum-arm` | An unconditional named arm and the final wildcard have the same literal as their complete body |
 
 For example, this [failed write](../../../docs/agent-review.md) passes
 the type checker. The value 256 cannot fit in a byte. The following
@@ -241,6 +246,13 @@ A match such as `match first() { some(n) { 0 } none { 0 } }` produces
 payload. The linter proposes no replacement because the subject can
 have effects. Distinct literals, named fallbacks and arms containing
 other statements are left alone.
+
+For enum matches with a final wildcard, the result check accounts for
+which variants can reach each guard. A read in one guard can discharge
+the obligation for that tag. An unseen tag reaches the wildcard with
+no guard reads. Reads before or after the match also count. This check
+tracks direct reads in the supplied source. Use `oil check --must-use`
+for the complete analysis of conditional expressions and loop paths.
 
 Returning a result, passing it as an argument, matching it or using
 `try` counts as a read. A `try` propagates to the closest block, so
@@ -373,15 +385,38 @@ declared by `Move`. A nested call inside a constructor still contributes effects
 An enum arm can have a [guard](../../tests/match-guards/) such as
 `Reading.Count(n) if n != 0 { 84 / n }`. The payload binding is visible
 in the guard and body. Both contribute effects. Several guards for the
-same variant can precede its unconditional arm. Coverage requires that
-final arm for every variant. The compiler checks guard types and any
-range facts needed in the body.
+same variant can precede its unconditional arm. The compiler checks
+guard types and any range facts needed in the body.
+
+A [final wildcard](../../tests/wildcards/) covers every variant still
+missing an unconditional arm, including failed guards. It can be the only
+arm. It binds no payload, so a bare `_` in its body can still refer to an
+outer local. Result and option matches require the two named arms.
+
+```oil
+enum Reading { Count(u64), Flag(bool), Missing(bool) }
+fn score(r: Reading) -> u64 {
+    match r {
+        Reading.Count(n) if n > 0 { n }
+        Reading.Flag(on) { 0 }
+        _ { 0 }
+    }
+}
+```
+
+Here `--must-use` reports `redundant-enum-arm` on `Flag`. Check whether a
+distinct value was intended. The rule skips guarded arms, calls, bindings
+and other statements, and never rewrites the match. Evaluating its
+subject or a guard can have effects.
 
 The coverage check uses a simple subject's declared or inferred enum
 when available. Otherwise it checks against the enum of the first arm
 if resolved. After an unknown, duplicate or mismatched arm, the linter
 skips missing-arm and control-flow conclusions for that match. Unresolved
 types, malformed expressions and complex subjects still require `oil check`.
+For an exhaustive match the linter follows a common simple value type
+or typed result across arms, including the wildcard. Inconsistent or
+unknown evidence prevents subsequent checks that depend on that type.
 
 In `p.x`, only `p` is a local read. The comparison checks can suggest
 edits for `p.x == p.x` and `0 > p.y`. They leave calls such as

@@ -41,6 +41,8 @@ def options():
         assert "--must-use" in info["usage"] and "--require-labels" in info["usage"]
         assert {"discarded-result", "swallowed-error", "positional-record"} <= codes - defaults
         assert {"discarded-option", "redundant-option-match"} <= codes - defaults
+        assert "redundant-enum-arm" in codes - defaults
+        assert {"invalid-wildcard", "unreachable-wildcard", "match-arm-type"} <= defaults
         assert {"option-payload", "option-arms", "callback-arguments", "callback-mismatch"} <= defaults
         assert {"record-arity", "record-field-type", "record-update", "record-update-base",
                 "mixed-record-arguments"} <= defaults
@@ -403,10 +405,10 @@ def deficits():
           b"fn f()->unit{let p=defer(h,2);}", [])
 
 
-def compiler_check(source, error=None):
+def compiler_check(source, error=None, args=()):
     probe = folder / "lint-probe.oil"
     probe.write_bytes(source)
-    result = subprocess.run([folder / "compiler", "check", "--json", probe],
+    result = subprocess.run([folder / "compiler", "check", "--json", *args, probe],
                             capture_output=True, timeout=10)
     report = json.loads(result.stdout)
     assert report["ok"] == (error is None) and (result.returncode == 0) == report["ok"], report
@@ -1189,6 +1191,94 @@ def guarded_arms():
     check(result.replace(b"ok(n)", b"external(n)"), [])
 
 
+def wildcard_arms():
+    root = Path("tests/wildcards")
+    mode = ("--must-use",)
+    for path in sorted((root / "pass").glob("*.oil")):
+        source = path.read_bytes()
+        compiler_check(source)
+        check(source, [], ("--strict", *mode))
+    errors = dict(line.split("\t") for line in (root / "fail/expected.tsv").read_text().splitlines())
+    for name in ("complete-result", "duplicate", "guard-after", "guarded", "misplaced", "option-only",
+                 "option", "payload", "result", "typed-result", "unreachable", "type", "incomplete", "effect"):
+        file = root / f"fail/{name}.oil"
+        compiler_check(file.read_bytes(), errors[file.name])
+        expected = {"unreachable": ("unreachable-wildcard", b"_"), "type": ("match-arm-type", b"_"),
+                    "incomplete": ("missing-arm", b"}"), "effect": ("missing-effect", b"print")}
+        check(file.read_bytes(), [expected.get(name, ("invalid-wildcard", b"_"))])
+
+    enum = b"enum E{A(u64),B(bool)}"
+    take = b"fn take(r:result)->u64{match r{ok(n){n}err(e){e}}}"
+    main = b"fn main()->unit{}"
+    message = "discarded result (use it on every path or bind with let _discard_REASON)"
+    # The fallback neither reads nor shadows an outer _. Inside the
+    # body the same spelling is still a normal local reference.
+    unread = enum + take + b"fn f(e:E)->u64{let _=ok(1);match e{_{1}}}" + main
+    compiler_check(unread, message, mode)
+    check(unread, [("discarded-result", b"_")], mode)
+    used = unread.replace(b"_{1}", b"_{take(_)}")
+    compiler_check(used, args=mode)
+    check(used, [], mode)
+    check(enum + b"fn f(e:E)->E{let _=true;match e{_{E.B(_)}}}", [])
+    check(enum + b"fn f(e:E)->E{match e{E.A(_){E.B(_)}_{E.B(false)}}}", [("variant-payload", b"B")])
+    check(enum + b"fn f(e:E)->E{match e{E.A(n) if n>0{e}_{E.B(n)}}}", [])
+
+    prefix = enum + b"fn f(e:E)->unit{let lost=match e{"
+    check(prefix + b"_{ok(1)}};}", [("unused-result", b"lost")])
+    check(prefix + b"E.A(n) if n>0{ok(n)}_{err(0)}};}", [("discarded-result", b"lost")], mode)
+    check(prefix + b"E.A(n){ok(n)}_{unknown()}};}", [], mode)
+    check(prefix + b"E.A(n){some(n)}_{some(0)}};}", [("discarded-option", b"lost")], mode)
+    check(prefix + b"E.A(n){ok(n)}E.B(b){ok(0)}_{ok(1)}};}", [("unreachable-wildcard", b"_")], mode)
+    check(b"fn f(e:External)->unit{let lost=match e{_{ok(0)}};}", [], mode)
+    check(enum + b"fn f(e:E)->result{let x=try match e{_{1}};ok(x)}", [("invalid-try", b"try")])
+    check(enum + b"fn f(e:E)->E{let x=match e{E.A(n){n}_{0}};E.B(x)}", [("variant-payload", b"B")])
+    check(enum + b"fn f(e:E)->E{let x=match e{E.A(n){n}_{unknown()}};E.B(x)}", [])
+    check(enum + b"fn f(e:E)->E{let x=match e{_{1}}==match e{_{2}};E.B(x)}", [])
+    typed = (enum + b"fn fetch()->result<bool,bytes>{ok(true)}"
+             b"fn f(e:E)->result{let r=match e{E.A(n){fetch()}_{match e{_{fetch()}}}};"
+             b"let flag=try r;let _v=E.A(flag);ok(0)}")
+    hit, = check(typed, [("variant-payload", b"A")])["diagnostics"]
+    assert hit["actual"] == "bool"
+    flow = enum + b"fn f(e:E)->unit needs{native,stdout}{match e{E.A(n)if n>0{process_exit(n)}"
+    check(flow + b"_{process_exit(1)}};print(2)}", [("after-exit", b"print")])
+    check(flow + b"_{print(1)}};print(2)}", [])
+
+    # Compare only complete literal bodies. Removing a guard, an effect
+    # or the subject evaluation would change a valid program.
+    head = enum + b"fn f(e:E)->u64{match e{"
+    same = head + b"E.A(n){(1)}_{1}}}" + main
+    compiler_check(same)
+    check(same, [])
+    row, = check(same, [("redundant-enum-arm", b"A")], ("--context", *mode))["diagnostics"]
+    assert "fix" not in row and row["related"]["byte"] == same.index(b"_{1}")
+    for arm in (b"E.A(n){n}", b"E.A(n){0}", b"E.A(n) if n>0{1}", b"E.A(n){let x=n;1}"):
+        src = head + arm + b"_{1}}}" + main
+        compiler_check(src)
+        check(src, [], mode)
+    effect = (enum + b"fn log()->bool needs{stdout}{print(1);true}"
+              b"fn f(e:E)->u64 needs{stdout}{match e{E.A(n) if log(){1}_{1}}}" + main)
+    compiler_check(effect)
+    check(effect, [], mode)
+
+    # Check all 32 combinations from the compiler's wildcard path suite.
+    # A skipped tag enters the fallback without running another tag's guards.
+    for mask in range(32):
+        arms = b""
+        for tag, bit in ((b"A", 2), (b"B", 4)):
+            if tag == b"B" and not mask & 1:
+                continue
+            guard = b"take(status)" if mask & bit else b"n"
+            value = b"take(status)" if mask & 8 else b"n"
+            arms += b"E." + tag + b"(n) if " + guard + b">0{" + value + b"}"
+        fallback = b"take(status)" if mask & 16 else b"0"
+        src = (b"enum E{A(u64),B(u64)}" + take + b"fn pick(e:E,status:result)->u64{match e{" +
+               arms + b"_{" + fallback + b"}}}" + main)
+        all_guards = mask & 2 and (not mask & 1 or mask & 4)
+        used = (all_guards or mask & 8) and ((mask & 1 and all_guards) or mask & 16)
+        compiler_check(src, None if used else message, mode)
+        check(src, [] if used else [("discarded-result", b"status")], mode)
+
+
 def enum_payloads():
     types = (b"record Point(x:u64);record Other(x:u64);"
              b"enum Event{Move(Point),Data(bytes),Region(slice),Count(u64),Flag(bool)}")
@@ -1596,6 +1686,7 @@ if __name__ == "__main__":
     record_updates()
     enums()
     guarded_arms()
+    wildcard_arms()
     enum_payloads()
     handles()
     result_branches()

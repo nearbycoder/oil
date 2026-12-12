@@ -1,6 +1,6 @@
 // Up to 64 live slots in a type-correct program. Use the indexer's
 // former delimiter stack to remember the live count at each block.
-// Each slot holds the name token, disposition, read flag, plan effects,
+// Each slot holds the name token, disposition, first read token, plan effects,
 // expected plan service, value type, root slot, first close, result or option kind
 // and the two inferred payload types for a result. The last cell packs
 // up to four scalar record arguments in four bits each, zero if unknown.
@@ -172,6 +172,11 @@ fn ignores_error(success: u64, failure: u64) -> bool needs { native } {
 fn result_match(open: u64, close: u64) -> u64 needs { native } {
     let left = after(open);
     let right = after(mate(wrap_add(left, 4)));
+    if right < close && wildcard_start(right) { note(right, invalid_wildcard()) };
+    if wrap_add(right, 5) < close && arm_binding(wrap_add(right, 2)) {
+        let extra = after(mate(wrap_add(right, 4)));
+        if extra < close && wildcard_start(extra) { note(extra, invalid_wildcard()) }
+    };
     if wrap_add(right, 5) < close && (is_name(right, "ok") || is_name(right, "err")) &&
         arm_binding(wrap_add(right, 2)) &&
         mate(wrap_add(right, 4)) == before(close) && !same_name(left, right) {
@@ -198,7 +203,8 @@ fn option_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
     let right = after(mate(a));
     let b = if right >= close { 0 } else { option_arm_open(right) };
     if b == 0 || same_name(left, right) || mate(b) != before(close) {
-        note(if b != 0 && mate(b) < before(close) { after(mate(b)) } else { right }, option_arms());
+        let bad = if b != 0 && mate(b) < before(close) { after(mate(b)) } else { right };
+        note(bad, if wildcard_start(bad) { invalid_wildcard() } else { option_arms() });
         0
     } else {
         if (cell(53) & redundant_option_match()) != 0 && cell(104) == 0 {
@@ -325,12 +331,15 @@ fn run_result(i: u64) -> u64 needs { native } {
 }
 
 fn known_result(i: u64, stop: u64, t: u64) -> u64 needs { native } {
-    if after(i) == stop {
+    if whole_match(i, stop) && block_result(before(stop)) != 0 {
+        let pair = arm_summary(before(stop));
+        result_pair(arm_value_type(pair & 32767), arm_value_type(pair / 32768))
+    } else { if after(i) == stop {
         let p = lookup(i);
         if p == 0 { 0 } else { get(p, 9) }
     } else { if t == 0 { 0 } else {
         if is_name(t, "run") { run_result(i) } else { declared_result(t) }
-    } }
+    } } }
 }
 
 fn constructor(i: u64) -> bool needs { native } {
@@ -365,7 +374,9 @@ fn projection_type(i: u64, stop: u64) -> u64 needs { native } {
 }
 
 fn simple_type(i: u64, stop: u64) -> u64 needs { native } {
-    if after(i) == stop {
+    if whole_match(i, stop) && block_result(before(stop)) == 0 {
+        arm_value_type(arm_summary(before(stop)) & 32767)
+    } else { if after(i) == stop {
         if first(i) == 34 { 3 } else {
             if digit(first(i)) || constant_read_target(i) != 0 { 1 } else {
                 if is_name(i, "true") || is_name(i, "false") { 2 } else {
@@ -383,7 +394,7 @@ fn simple_type(i: u64, stop: u64) -> u64 needs { native } {
                 binding_type(before(callback_type_end(wrap_add(key, 2))))
             } else { if variant_call(i, stop) { binding_type(i) } else { projection_type(i, stop) } }
         }
-    }
+    } }
 }
 
 fn generic_return(i: u64, stop: u64) -> bool needs { native } {
@@ -1050,6 +1061,64 @@ fn start_block(i: u64) -> unit needs { native } {
     put(4080000, cell(62), 0)
 }
 
+// The result-read mask in cell 135 follows the active block. Stack
+// 4090000..4098191 saves its parent. Each enum match gets one row at
+// 2926000..2999727, indexed by nesting depth. The first eight cells
+// accumulate guard reads by variant. The ninth intersects arm paths.
+fn enum_reads(depth: u64) -> u64 { wrap_add(2926000, wrap_mul(depth, 9)) }
+
+fn finish_reads(open: u64) -> unit needs { native } {
+    let a = (cell(link(open)) / 1048576) & 1048575;
+    let parent = get(4090000, cell(62));
+    if a != 0 && variant_binding(a) {
+        let row = enum_reads(cell(62));
+        let tag = wrap_sub(a, 2);
+        let d = target(tag);
+        if first(wrap_sub(a, 5)) == 123 {
+            for j in range(8) { put(row, j, 0) };
+            put(row, 8, 18446744073709551615)
+        };
+        if role(tag) == 7 && d != 0 && get(d, 10) == 3 {
+            let key = field_token(d, tag);
+            for j in range(get(d, 4)) {
+                if variant_token(d, j) == key {
+                    // A later guard for this tag follows every earlier
+                    // failed guard. No other tag takes those paths.
+                    let guards = get(row, j) | parent;
+                    put(row, 8, get(row, 8) & (guards | cell(135)));
+                    put(row, j, if guarded_binding(a) { guards } else { 18446744073709551615 })
+                }
+            }
+        };
+        set(135, 0)
+    } else {
+        set(135, cell(135) | parent)
+    }
+}
+
+fn join_enum_reads(d: u64, open: u64, fallback: u64) -> unit needs { native } {
+    if fallback != after(open) {
+        let row = enum_reads(cell(62));
+        let incoming = fold j in range(get(d, 4)) with common = 18446744073709551615 {
+            common & get(row, j)
+        };
+        // Unseen tags bypass all guards. A completely covered tag has
+        // an all-ones mask and cannot constrain entry to the wildcard.
+        set(135, get(row, 8) & (incoming | cell(135)))
+    };
+    if fallback != 0 {
+        for j in range(cell(61)) {
+            let p = local_slot(j);
+            if get(p, 2) > open && discard_rule(get(p, 8)) == discarded_result() &&
+                (cell(135) & argument_bit(j)) == 0 {
+                // An earlier read or a later use can still discharge the
+                // obligation. Only undo a first read inside this match.
+                put(p, 2, 0)
+            }
+        }
+    }
+}
+
 // Errors skip the remainder of the immediate block, including a nested
 // arm whose surrounding function may itself return a different type.
 fn check_try_block(close: u64, wrong_return: bool) -> unit needs { native } {
@@ -1067,6 +1136,8 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         let guarded = a != 0 && guarded_binding(a);
         put(4050000, cell(62), if guarded { before(cell(61)) } else { cell(61) });
         put(4060000, cell(62), cell(79));
+        put(4090000, cell(62), cell(135));
+        set(135, 0);
         inc(62);
         start_block(i);
         let b = cell(link(i)) / 1099511627776;
@@ -1102,15 +1173,23 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         let open = mate(i);
         let kind = if option_arm_open(after(open)) != 0 {
             option_match(open, i, end)
-        } else { if wrap_add(open, 13) <= i && arm_binding(wrap_add(open, 3)) {
+        } else { if wrap_add(open, 6) <= i && arm_binding(wrap_add(open, 3)) {
             result_match(open, i)
         } else {
-            if variant_binding(wrap_add(open, 5)) || after(open) == i {
+            if variant_binding(wrap_add(open, 5)) || wildcard_start(after(open)) || after(open) == i {
                 enum_match(open, i, end)
-            } else { expression_result(get(4070000, cell(62)), i) }
+            } else {
+                let outcome = expression_result(get(4070000, cell(62)), i);
+                let key = (cell(link(open)) / 1048576) & 1048575;
+                if (key != 0 && variant_binding(key)) || wildcard_marker(before(open)) {
+                    summarize_arm(i, outcome)
+                };
+                outcome
+            }
         } };
         set(link(i), cell(link(i)) | wrap_mul(kind, 2097152));
         set(62, before(cell(62)));
+        if (cell(53) & discarded_result()) != 0 { finish_reads(open) };
         set(79, get(4060000, cell(62)));
         finish_scope(get(4050000, cell(62)));
         if cell(104) > open { set(104, 0) }
@@ -1165,10 +1244,14 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
             let payload = (first(prev) == 60 || first(prev) == 44) && payload_annotation(i);
             if cell(link(i)) == 0 && !is_name(prev, "let") && !borrow_statement(prev) &&
                 (first(prev) != 58 || argument_label(before(prev))) && !payload && !try_initializer(i) &&
-                !option_marker(i) {
+                !option_marker(i) && !wildcard_marker(i) {
                 let p = lookup(i);
                 if p != 0 && (cell(104) == 0 || (cell(53) & discard_rule(get(p, 8))) == 0) {
-                    put(p, 2, 1)
+                    if get(p, 2) == 0 { put(p, 2, i) };
+                    if (cell(53) & discarded_result()) != 0 && discard_rule(get(p, 8)) == discarded_result() {
+                        let index = wrap_sub(p, local_slot(0)) / 11;
+                        set(135, cell(135) | argument_bit(index))
+                    }
                 }
             }
         }
@@ -1207,6 +1290,7 @@ fn scopes(d: u64) -> unit needs { native } {
     set(63, 0);
     set(79, 0);
     set(104, 0);
+    set(135, 0);
     start_block(get(d, 2));
     let check = parameter_check(d);
     for p in range(get(d, 4)) {
