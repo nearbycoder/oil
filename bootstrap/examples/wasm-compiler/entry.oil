@@ -1,0 +1,27 @@
+// Reserve the native CLI's diagnostic scratch cells for an in-memory reply.
+// A trap without a message signals a runtime failure outside require().
+fn require(valid: bool, reason: bytes, offset: u64) -> unit needs { native } {
+    if !valid {
+        set(103, offset);
+        match bytes_to_cells(reason, 128, 256) {
+            ok(n) { set(102, n) }
+            err(code) {}
+        };
+        let stopped = fault(reason, offset);
+    }
+}
+
+// One compilation per fresh instance. No host I/O or callbacks.
+// Source and module use the same one-byte-per-cell layout as the native CLI.
+fn main() -> unit needs { native } {
+    let n = cell(0);
+    require(n <= 262144, "source too large", 262144);
+    for i in range(n) {
+        let b = get(10000, i);
+        require(b != 0, "zero byte in source", i);
+        require(b <= 255, "invalid source byte", i)
+    };
+    set(27, 1);
+    compile();
+    set(101, sub(cell(7), 2000000))
+}
