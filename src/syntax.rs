@@ -4,6 +4,9 @@ use std::fmt;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Type {
     Num(u64, u64),
+    // Declared width and inclusive endpoints. Only annotations need the
+    // spelling. Inferred values use the same intervals as ordinary u64.
+    Narrow(u8, u64, u64),
     Bool,
     Bytes,
     Unit,
@@ -16,11 +19,29 @@ pub enum Type {
     Enum(usize),
 }
 pub const U64: Type = Type::Num(0, u64::MAX);
+fn unsigned_max(bits: u8) -> u64 {
+    u64::MAX >> (64 - bits)
+}
+impl Type {
+    pub fn expanded(self) -> Self {
+        match self {
+            Type::Narrow(_, lo, hi) => Type::Num(lo, hi),
+            other => other,
+        }
+    }
+}
 impl fmt::Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             &U64 => "u64",
             Type::Num(a, b) => return write!(f, "u64[{a}..={b}]"),
+            Type::Narrow(bits, lo, hi) => {
+                write!(f, "u{bits}")?;
+                if *lo != 0 || *hi != unsigned_max(*bits) {
+                    write!(f, "[{lo}..={hi}]")?;
+                }
+                return Ok(());
+            }
             Type::Bool => "bool",
             Type::Bytes => "bytes",
             Type::Unit => "unit",
@@ -362,7 +383,8 @@ impl<'a> Parser<'a> {
             let field = self.name()?;
             self.need(":")?;
             let ty = self.ty()?;
-            if fields.iter().any(|(n, _)| *n == field) || !matches!(ty, Type::Bool | Type::Num(..))
+            if fields.iter().any(|(n, _)| *n == field)
+                || !matches!(ty.expanded(), Type::Bool | Type::Num(..))
             {
                 return Err(self.err("record fields need distinct names and scalar types"));
             }
@@ -420,21 +442,42 @@ impl<'a> Parser<'a> {
         self.enums.push(EnumDef { name, variants });
         Ok(())
     }
-    fn ty(&mut self) -> Result<Type> {
-        if self.eat("u64") {
-            if !self.eat("[") {
-                return Ok(U64);
-            }
-            let lo = self.num()?;
+    fn endpoint(&mut self, limit: u64) -> Result<u64> {
+        let at = self.at();
+        let value = self.num()?;
+        if value > limit {
+            return Err(Error::new(at, "E002", "integer bound exceeds type"));
+        }
+        Ok(value)
+    }
+    fn unsigned(&mut self, bits: u8) -> Result<Type> {
+        self.i += 1;
+        let limit = unsigned_max(bits);
+        let (lo, hi) = if self.eat("[") {
+            let lo = self.endpoint(limit)?;
             self.need("..=")?;
-            let hi = self.num()?;
+            let at = self.at();
+            let hi = self.endpoint(limit)?;
             if lo > hi {
-                return Err(self.err("empty integer range"));
+                return Err(Error::new(at, "E002", "empty integer range"));
             }
             self.need("]")?;
-            return Ok(Type::Num(lo, hi));
-        }
+            (lo, hi)
+        } else {
+            (0, limit)
+        };
+        Ok(if bits == 64 {
+            Type::Num(lo, hi)
+        } else {
+            Type::Narrow(bits, lo, hi)
+        })
+    }
+    fn ty(&mut self) -> Result<Type> {
         let t = match self.t() {
+            "u8" => return self.unsigned(8),
+            "u16" => return self.unsigned(16),
+            "u32" => return self.unsigned(32),
+            "u64" => return self.unsigned(64),
             "bool" => Type::Bool,
             "bytes" => Type::Bytes,
             "unit" => Type::Unit,

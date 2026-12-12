@@ -5,7 +5,7 @@ fn ty(t: Type) -> String {
     match t {
         Type::Record(id) => return format!("row_{id}"),
         Type::Enum(id) => return format!("sum_{id}"),
-        Type::Num(..) => "o_num",
+        Type::Num(..) | Type::Narrow(..) => "o_num",
         Type::Bool => "o_bool",
         Type::Bytes => "o_bytes",
         Type::Unit => "o_unit",

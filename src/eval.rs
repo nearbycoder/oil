@@ -44,7 +44,9 @@ pub fn run(module: &Module, name: &str, args: &[String]) -> Result<Vec<u8>> {
     let mut scope = Scope::new();
     for ((key, ty), arg) in f.params.iter().zip(args) {
         let value = match ty {
-            Type::Num(lo, hi) => arg.parse().ok().filter(|n| (*lo..=*hi).contains(n)).map(N),
+            Type::Num(lo, hi) | Type::Narrow(_, lo, hi) => {
+                arg.parse().ok().filter(|n| (*lo..=*hi).contains(n)).map(N)
+            }
             Type::Bool => arg.parse().ok().map(B),
             Type::Bytes => Some(S(arg.as_bytes())),
             Type::Enum(id) => {

@@ -110,7 +110,9 @@ pub fn check(fs: &Module, cache: &mut Cache) -> Result<Checked> {
                 .hint("Declare needs { native } and validate native results in Oil. Implement main in Oil."));
         }
         if f.name == "main"
-            && (!f.params.is_empty() || !matches!(f.ret, Unit | Num(_, 0..=255)) || f.export)
+            && (!f.params.is_empty()
+                || !matches!(f.ret.expanded(), Unit | Num(_, 0..=255))
+                || f.export)
         {
             return Err(Error::new(
                 f.at,
@@ -121,7 +123,7 @@ pub fn check(fs: &Module, cache: &mut Cache) -> Result<Checked> {
         if f.export
             && (!f.needs.is_empty()
                 || f.params.iter().any(|p| p.1 != U64)
-                || !matches!(f.ret, Num(..) | Bool)
+                || !matches!(f.ret.expanded(), Num(..) | Bool)
                 || f.name == "memory")
         {
             return Err(Error::new(
@@ -181,7 +183,7 @@ fn visit<'a>(
     } else {
         let mut env = Env::default();
         for (name, ty) in &f.params {
-            env.bind(name, *ty, f.at)?
+            env.bind(name, ty.expanded(), f.at)?
         }
         let ctx = Context {
             module,
@@ -317,7 +319,9 @@ impl Context<'_> {
         Ok(a)
     }
     fn expect(&self, found: Type, want: Type, at: usize) -> Result<()> {
-        if found == want || matches!((found,want),(Num(a,b),Num(lo,hi)) if lo<=a && b<=hi) {
+        if found == want
+            || matches!((found, want.expanded()), (Num(a, b), Num(lo, hi)) if lo <= a && b <= hi)
+        {
             return Ok(());
         }
         Err(Error::new(
@@ -397,7 +401,7 @@ impl Context<'_> {
                     .fields
                     .iter()
                     .find(|(n, _)| n == key)
-                    .map(|(_, t)| *t)
+                    .map(|(_, t)| t.expanded())
                     .ok_or_else(|| Error::new(at, "E023", format!("unknown field '{key}'")))
             }
             Kind::Unit => Ok(Unit),
@@ -709,6 +713,6 @@ impl Context<'_> {
         for (arg, (_, want)) in args.iter().zip(&f.params) {
             self.expect(self.infer(arg, env)?, *want, arg.at)?
         }
-        Ok(f.ret)
+        Ok(f.ret.expanded())
     }
 }
