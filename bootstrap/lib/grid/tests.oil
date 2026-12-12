@@ -1,0 +1,167 @@
+fn check(condition: bool, test: u64) -> unit needs { native } {
+    if !condition { let ignored = fault("grid test", test); }
+}
+
+fn expect(r: result, value: u64) -> unit needs { native } {
+    match r {
+        ok(v) { check(v == value, value) }
+        err(code) { let ignored = fault("unexpected error", code); }
+    }
+}
+
+fn reject(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(v) { let ignored = fault("unexpected success", v); }
+        err(code) { check(code == expected, code) }
+    }
+}
+
+fn view(r: result<GridView, u64>) -> GridView needs { native } {
+    match r {
+        ok(g) { g }
+        err(code) { let ignored = fault("unexpected layout error", code); GridView(0,0,0,0,0,false) }
+    }
+}
+
+fn bad_view(r: result<GridView, u64>, expected: u64) -> unit needs { native } {
+    match r {
+        ok(g) { let ignored = fault("unexpected layout", g.base); }
+        err(code) { check(code == expected, code) }
+    }
+}
+
+fn boundaries() -> unit needs { native } {
+    let max = 18446744073709551615;
+    bad_view(grid_cells(0, 1, 0, 1, 1), 22);
+    bad_view(grid_cells(0, 1, 1, 0, 1), 22);
+    bad_view(grid_cells(0, 1, 1, 1, 0), 22);
+    bad_view(grid_cells(0, 6, 3, 2, 2), 22);
+    bad_view(grid_cells(0, 6, 3, 2, 4), 22);
+    bad_view(grid_cells(4194303, 2, 1, 1, 1), 22);
+    bad_view(grid_pixels(16777216, 1, 1, 1, 1), 22);
+    bad_view(grid_cells(max, 2, 1, 1, 1), 22);
+    bad_view(grid_pixels(1, max, 1, 1, 1), 22);
+    bad_view(grid_cells(0, 2, max, 1, 1), 22);
+    bad_view(grid_cells(0, 8, 1, 9223372036854775809, 2), 22);
+    bad_view(grid_pixels(0, 4, 1, 2, max), 22);
+    let wide = view(grid_cells(0, 4194304, 4194304, 1, 4194304));
+    let tall = view(grid_pixels(0, 16777216, 1, 16777216, 1));
+    expect(grid_put(wide, 4194303, 0, max), max);
+    expect(grid_put(tall, 0, 16777215, 4294967295), 4294967295);
+    expect(grid_get(wide, 4194303, 0), max);
+    expect(grid_get(tall, 0, 16777215), 4294967295);
+    reject(grid_get(wide, 4194304, 0), 34);
+    reject(grid_put(tall, 0, 16777216, 8), 34);
+    let broken = GridView(max, 1, 1, 1, 1, false);
+    reject(grid_index(broken, 0, 0), 22);
+    reject(grid_get(broken, 0, 0), 22);
+    reject(grid_put(broken, 0, 0, 1), 22);
+    reject(grid_fill(broken, 0), 22);
+    reject(grid_copy(broken, broken), 22);
+    bad_view(grid_subview(broken, 0, 0, 1, 1), 22)
+}
+
+fn subviews() -> unit needs { native } {
+    let max = 18446744073709551615;
+    for i in range(32) { let init = put_cell(i, 99); };
+    let g = view(grid_cells(1, 29, 5, 4, 8));
+    expect(grid_fill(g, 7), 20);
+    let inset = view(grid_subview(g, 1, 1, 4, 3));
+    let corner = view(grid_subview(inset, 2, 1, 2, 2));
+    check(corner.pitch == 8 && corner.base == 20 && corner.capacity == 10, 1);
+    expect(grid_index(corner, 1, 1), 29);
+    expect(grid_fill(corner, 11), 4);
+    expect(grid_get(g, 4, 3), 11);
+    expect(grid_put(g, 3, 2, max), max);
+    expect(grid_get(corner, 0, 0), max);
+    reject(grid_put(corner, 2, 0, 0), 34);
+    reject(grid_put(corner, 0, max, 0), 34);
+    reject(grid_get(g, max, 0), 34);
+    bad_view(grid_subview(inset, 0, 0, 0, 1), 34);
+    bad_view(grid_subview(inset, 0, 0, 1, 0), 34);
+    bad_view(grid_subview(inset, 3, 1, 2, 1), 34);
+    bad_view(grid_subview(inset, 0, 2, 1, 2), 34);
+    bad_view(grid_subview(inset, max, 0, 2, 1), 34);
+    bad_view(grid_subview(inset, 0, 0, 1, max), 34);
+    reject(grid_copy(g, corner), 22);
+    for i in range(32) {
+        let visible = i % 8 >= 1 && i % 8 <= 5;
+        let initial = if visible { 7 } else { 99 };
+        let expected = if i >= 20 && i % 8 >= 4 && i % 8 <= 5 { 11 } else { initial };
+        check(cell(i) == if i == 20 { max } else { expected }, i)
+    }
+}
+
+fn conversions() -> unit needs { native } {
+    let src = view(grid_cells(0, 6, 2, 2, 4));
+    let dst = view(grid_pixels(0, 5, 2, 2, 3));
+    let pad = pixel_store(2, 17);
+    expect(grid_fill(src, 4294967295), 4);
+    expect(grid_fill(dst, 23), 4);
+    reject(grid_put(dst, 1, 1, 4294967296), 34);
+    reject(grid_fill(dst, 18446744073709551615), 34);
+    expect(grid_put(src, 1, 1, 4294967296), 4294967296);
+    reject(grid_copy(dst, src), 34);
+    for i in range(5) { check(pixel_load(i) == if i == 2 { 17 } else { 23 }, i) };
+    expect(grid_put(src, 1, 1, 42), 42);
+    let skip = put_cell(2, 18446744073709551615);
+    expect(grid_copy(dst, src), 4);
+    expect(grid_get(dst, 0, 1), 4294967295);
+    expect(grid_get(dst, 1, 1), 42);
+    let other = view(grid_pixels(1, 6, 2, 2, 4));
+    reject(grid_copy(other, dst), 16);
+    let tile = view(grid_pixels(5, 4, 2, 2, 2));
+    expect(grid_copy(tile, dst), 4);
+    expect(grid_fill(src, 0), 4);
+    expect(grid_copy(src, tile), 4);
+    expect(grid_get(src, 1, 1), 42);
+    expect(grid_get(src, 1, 0), 4294967295);
+    check(cell(2) == 18446744073709551615 && pixel_load(2) == 17, 2)
+}
+
+// Enumerate the visible addresses of both views independently.
+fn contains_index(g: GridView, i: u64) -> bool {
+    fold y in range(g.height) with inside = false {
+        let row = wrap_add(g.base, wrap_mul(y, g.pitch));
+        inside || (i >= row && i < wrap_add(row, g.width))
+    }
+}
+
+// Initial cell values equal their address, so every output is predictable.
+fn reference_copy(src: GridView, dst: GridView) -> unit needs { native } {
+    for i in range(48) { let init = put_cell(i, i); };
+    let conflict = fold i in range(48) with found = false {
+        found || (contains_index(src, i) && contains_index(dst, i))
+    };
+    let identity = src.base == dst.base && (src.pitch == dst.pitch || src.height == 1);
+    let rejected = conflict && !identity;
+    let result_code = grid_copy(dst, src);
+    if rejected { reject(result_code, 16) } else { expect(result_code, wrap_mul(src.width, src.height)) };
+    for i in range(48) {
+        let expected = fold y in range(dst.height) with prior = i {
+            let to = wrap_add(dst.base, wrap_mul(y, dst.pitch));
+            let from = wrap_add(src.base, wrap_mul(y, src.pitch));
+            if !rejected && i >= to && i < wrap_add(to, dst.width) {
+                wrap_add(from, wrap_sub(i, to))
+            } else { prior }
+        };
+        check(cell(i) == expected, i)
+    }
+}
+
+fn main() -> unit needs { native } {
+    boundaries();
+    subviews();
+    conversions();
+    for w in range(4) {
+        for h in range(3) {
+            let src = view(grid_cells(8, 40, w + 1, h + 1, 8));
+            for pad in range(8) {
+                for start in range(21) {
+                    let dst = view(grid_cells(start, 28, w + 1, h + 1, w + 1 + pad));
+                    reference_copy(src, dst)
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,40 @@
+// Convert eight single-digit readings to a framed PPM bar chart.
+// Cells [0, 648) hold the plot. Raster output uses the next 108 bytes.
+fn chart_bar(plot: GridView, column: u64[0..=7], sample: u64) -> result needs { native } {
+    if sample < 48 || sample > 57 { err(34) } else {
+        let height = wrap_mul(sat_sub(sample, 48), 2);
+        if height == 0 { ok(0) } else {
+            let bar = try grid_subview(plot, column * 4, sat_sub(plot.height, height), 3, height);
+            let color = try raster_argb(255, 33, 174, 153);
+            grid_fill(bar, color)
+        }
+    }
+}
+
+fn chart_draw(readings: bytes) -> result needs { native, stdout } {
+    if len(readings) != 8 { err(22) } else {
+        let plot = try grid_cells(0, 648, 32, 18, 36);
+        let cleared = try grid_fill(plot, 0);
+        let bars = fold i in range(8) with result_so_far = ok(0) {
+            let previous = try result_so_far;
+            chart_bar(plot, i, byte_or(readings, i, 0))
+        };
+        let drawn = try bars;
+        let image = try grid_pixels(0, 880, 36, 22, 40);
+        let frame = try grid_fill(image, 4294967295);
+        let inset = try grid_subview(image, 2, 2, plot.width, plot.height);
+        let copied = try grid_copy(inset, plot);
+        let surface = try raster_surface(image.base, image.width, image.height, image.pitch);
+        raster_ppm(surface, 0, 5184)
+    }
+}
+
+fn main() -> unit needs { args, native, stdout, stderr } {
+    match chart_draw(arg(0)) {
+        ok(size) {}
+        err(code) {
+            let sent = write_error("Expected eight digits and a writable output stream.\n");
+            process_exit(1)
+        }
+    }
+}

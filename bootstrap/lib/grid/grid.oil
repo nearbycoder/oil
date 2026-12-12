@@ -1,0 +1,144 @@
+// A row-major view into caller-owned cells or pixels. All offsets and
+// lengths count elements. A parent and its subviews share their data.
+record GridView(base: u64, capacity: u64, width: u64, height: u64, pitch: u64, pixels: bool);
+
+// Check the final visible row by division before computing any address.
+// The last row needs no trailing padding.
+fn grid_valid(g: GridView) -> bool {
+    let limit = if g.pixels { pixel_capacity() } else { 4194304 };
+    let pitch = g.pitch;
+    if pitch == 0 { false } else {
+        g.base < limit && g.capacity <= sat_sub(limit, g.base) &&
+        g.width > 0 && g.width <= pitch && pitch <= limit &&
+        g.width <= g.capacity && g.height > 0 &&
+        sat_sub(g.height, 1) <= sat_sub(g.capacity, g.width) / pitch
+    }
+}
+
+fn _grid_checked(g: GridView) -> result<GridView, u64> {
+    if grid_valid(g) { ok(g) } else { err(22) }
+}
+
+fn grid_cells(base: u64, capacity: u64, width: u64, height: u64, pitch: u64) -> result<GridView, u64> {
+    _grid_checked(GridView(base, capacity, width, height, pitch, false))
+}
+
+fn grid_pixels(base: u64, capacity: u64, width: u64, height: u64, pitch: u64) -> result<GridView, u64> {
+    _grid_checked(GridView(base, capacity, width, height, pitch, true))
+}
+
+// Internal callers have proved y*pitch + x < capacity <= limit - base.
+fn _grid_at(g: GridView, x: u64, y: u64) -> u64 {
+    wrap_add(g.base, wrap_add(wrap_mul(y, g.pitch), x))
+}
+
+fn grid_index(g: GridView, x: u64, y: u64) -> result {
+    if !grid_valid(g) { err(22) } else {
+        if x >= g.width || y >= g.height { err(34) } else { ok(_grid_at(g, x, y)) }
+    }
+}
+
+fn grid_subview(g: GridView, x: u64, y: u64, width: u64, height: u64) -> result<GridView, u64> {
+    if !grid_valid(g) { err(22) } else {
+        if width == 0 || height == 0 || width > sat_sub(g.width, x) || height > sat_sub(g.height, y) {
+            err(34)
+        } else {
+            let span = wrap_add(wrap_mul(wrap_sub(height, 1), g.pitch), width);
+            ok(GridView(_grid_at(g, x, y), span, width, height, g.pitch, g.pixels))
+        }
+    }
+}
+
+fn _grid_load(pixels: bool, at: u64) -> u64 needs { native } {
+    if pixels { pixel_load(at) } else { cell(at) }
+}
+
+fn _grid_store(pixels: bool, at: u64, value: u64) -> u64 needs { native } {
+    if pixels { pixel_store(at, value) } else { put_cell(at, value) }
+}
+
+fn grid_get(g: GridView, x: u64, y: u64) -> result needs { native } {
+    let at = try grid_index(g, x, y);
+    ok(_grid_load(g.pixels, at))
+}
+
+fn grid_put(g: GridView, x: u64, y: u64, value: u64) -> result needs { native } {
+    let at = try grid_index(g, x, y);
+    if g.pixels && value > 4294967295 { err(34) } else { ok(_grid_store(g.pixels, at, value)) }
+}
+
+fn grid_fill(g: GridView, value: u64) -> result needs { native } {
+    if !grid_valid(g) { err(22) } else {
+        if g.pixels && value > 4294967295 { err(34) } else {
+            for y in range(g.height) {
+                let row = _grid_at(g, 0, y);
+                for x in range(g.width) {
+                    let stored = _grid_store(g.pixels, wrap_add(row, x), value);
+                }
+            };
+            ok(wrap_mul(g.width, g.height))
+        }
+    }
+}
+
+// Does any visible row of a touch b? Between b's first and last element,
+// a row starts either inside b or in padding before its next visible row.
+fn _grid_overlap(a: GridView, b: GridView) -> bool {
+    let pitch = b.pitch;
+    let last_a = _grid_at(a, wrap_sub(a.width, 1), wrap_sub(a.height, 1));
+    let last_b = _grid_at(b, wrap_sub(b.width, 1), wrap_sub(b.height, 1));
+    if last_a < b.base || last_b < a.base { false } else {
+        if pitch == 0 { true } else {
+            fold y in range(a.height) with found = false {
+                let start = _grid_at(a, 0, y);
+                let offset = sat_sub(start, b.base) % pitch;
+                found || (start <= last_b && wrap_add(start, a.width) > b.base &&
+                          (offset < b.width || a.width > wrap_sub(pitch, offset)))
+            }
+        }
+    }
+}
+
+// Reject a narrowing conversion before writing even the first pixel.
+fn _grid_fits_pixels(src: GridView) -> bool needs { native } {
+    fold y in range(src.height) with fits = true {
+        let row = _grid_at(src, 0, y);
+        fold x in range(src.width) with good = fits {
+            good && cell(wrap_add(row, x)) <= 4294967295
+        }
+    }
+}
+
+fn _grid_copy_rows(dest: GridView, src: GridView) -> unit needs { native } {
+    for y in range(src.height) {
+        let to = _grid_at(dest, 0, y);
+        let from = _grid_at(src, 0, y);
+        if !dest.pixels && !src.pixels {
+            let copied = packed_copy(wrap_mul(to, 8), wrap_mul(from, 8), wrap_mul(src.width, 8));
+        } else {
+            for x in range(src.width) {
+                let value = _grid_load(src.pixels, wrap_add(from, x));
+                let stored = _grid_store(dest.pixels, wrap_add(to, x), value);
+            }
+        }
+    }
+}
+
+fn grid_copy(dest: GridView, src: GridView) -> result needs { native } {
+    if !grid_valid(dest) || !grid_valid(src) || dest.width != src.width || dest.height != src.height {
+        err(22)
+    } else {
+        let same = dest.pixels == src.pixels;
+        let count = wrap_mul(src.width, src.height);
+        if same && dest.base == src.base && (dest.pitch == src.pitch || src.height == 1) {
+            ok(count)
+        } else {
+            if same && _grid_overlap(dest, src) { err(16) } else {
+                if dest.pixels && !src.pixels && !_grid_fits_pixels(src) { err(34) } else {
+                    _grid_copy_rows(dest, src);
+                    ok(count)
+                }
+            }
+        }
+    }
+}
