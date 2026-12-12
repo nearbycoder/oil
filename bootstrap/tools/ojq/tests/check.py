@@ -500,6 +500,17 @@ def test_array_operators():
     compare(b"", "-nc", '[range(2000)] - [range(0; 2000; 2)]')
 
 
+def test_assignments():
+    compare(b'{} {"x":false} {"x":null} {"x":0} {"x":""} {"x":[]}', "-c", '.x //= (false, "default")')
+    compare(b'{"a":null,"b":false,"default":8}', "-c", '(.a,.b,.nested.c) //= .default + 1')
+    compare(b'{"a":19,"b":-12}', "-c", '(.a,.b) %= (4,5)')
+    compare(b'{"a":1,"b":2}', "-c", '[(.a += empty), ((.a,.a,.b) += (1,2)), (.a //= empty)]')
+    compare(b'{"a":1}', "-c", 'try (.a %= 0) catch "invalid"')
+    compare(b'[0,1,2,3]', "-c", '(.[0:1],.[2:3]) += [8]')
+    compare(b'[1,2,3] 0 1 2 3', "-nc", 'input | (.[input] += (1,2)), [inputs]')
+    compare(b'[1,2,3] 0 1 2 3', "-nc", 'input | (.[input] = input), [inputs]')
+
+
 def test_arithmetic():
     rng = random.Random(4590)
     pairs = [
@@ -835,6 +846,7 @@ if __name__ == "__main__":
     test_expressions()
     test_string_operators()
     test_array_operators()
+    test_assignments()
     test_arithmetic()
     test_reachable()
     test_pipe()

@@ -2,7 +2,7 @@
 // the document reset mark. Paths retain the original streaming projector.
 // Other expressions compose streams of JSON nodes, including the empty stream.
 // Single-byte operators use their ASCII values. x_keyword and x_symbol
-// assign 300..325 to other operators and keywords. Internal opcodes are
+// assign 300..327 to other operators and keywords. Internal opcodes are
 // 501 field, 502 iteration, 503 subscript, 504 slice, 505 array, 506 object,
 // 507 member, 508 group, 509 negate, 510 extra arguments, 511 destructure.
 fn x_path(source: bytes) -> bool needs { native } {
@@ -85,8 +85,13 @@ fn x_symbol(c: u64) -> u64 needs { native, stdin } {
     if c == 43 && j_eat(61) { j_set(12200, 320) };
     if c == 45 && j_eat(61) { j_set(12200, 321) };
     if c == 42 && j_eat(61) { j_set(12200, 322) };
-    if c == 47 && cell(12200) == 47 && j_eat(61) { j_set(12200, 323) };
+    if c == 47 && j_eat(61) { j_set(12200, if cell(12200) == 314 { 327 } else { 323 }) };
+    if c == 37 && j_eat(61) { j_set(12200, 326) };
     cell(12200)
+}
+
+fn x_assignment(op: u64) -> bool {
+    op == 61 || (op >= 319 && op <= 323) || op == 326 || op == 327
 }
 
 // Module aliases use qualified identifiers in both definitions and calls.
@@ -180,7 +185,7 @@ fn x_token(t: u64, first: u64, c: u64) -> unit needs { native, stdin } {
         }
     };
     let op = cell(t);
-    if op == 61 || (op >= 319 && op <= 323) { j_set(12224, 1) };
+    if x_assignment(op) { j_set(12224, 1) };
     if op == 40 || op == 91 || op == 123 || op == 300 {
         j_put(t, 3, cell(12199));
         j_set(12199, t)
@@ -349,7 +354,7 @@ fn x_op(n: u64, op: u64, a: u64, b: u64, c: u64) -> unit needs { native } {
 fn x_rank(op: u64) -> u64 {
     if op == 124 { 1 } else {
         if op == 44 { 2 } else {
-            if op == 61 || (op >= 319 && op <= 323) { 3 } else {
+            if x_assignment(op) { 3 } else {
                 if op == 314 { 4 } else {
                     if op == 307 { 5 } else {
                         if op == 306 { 6 } else {
@@ -728,7 +733,10 @@ fn x_math(op: u64, a: u64, b: u64) -> u64 needs { native } {
     if op < 5 { x_round(op, a) } else {
         if op == 5 { an_abs(a) } else {
             if op == 6 { an_atan2(a, b) } else {
-                if op == 37 { an_binary(37, an_int(a), an_int(b)) } else {
+                if op == 37 {
+                    let remainder = an_binary(37, an_int(a), an_int(b));
+                    if an_abs(remainder) == 0 { 0 } else { remainder }
+                } else {
                     if op <= 94 { an_binary(op, a, b) } else { an_math(op, a) }
                 }
             }
@@ -1491,7 +1499,14 @@ fn x_getpath(input: u64, keys: u64) -> u64 needs { native } {
         fold i in range(x_third(keys)) with node = input {
             let key = cell(12220);
             j_set(12220, cell(key));
-            if node == 0 { 0 } else { x_at(node, x_arg(key)) }
+            if node == 0 { 0 } else {
+                let part = x_arg(key);
+                if cell(part) == 6 {
+                    let first = j_lookup(part, j_text("start"));
+                    let last = j_lookup(part, j_text("end"));
+                    if first == 0 && last == 0 { 0 } else { x_slice(node, first, last) }
+                } else { x_at(node, part) }
+            }
         }
     }
 }
@@ -2019,54 +2034,67 @@ fn x_continue_update(f: u64, code: u64) -> unit needs { native } {
     } else {
         let path = x_keys(j_get(item, 4));
         j_put(f, 9, path);
-        x_eval(f, x_right(code), if cell(code) == 319 { x_arg(item) } else { x_right(f) }, 3)
+        x_eval(f, x_right(code), x_arg(item), 2)
+    }
+}
+
+// The right filter of a compound assignment runs on the original input.
+// Each result starts a fresh edit and is shared by all selected locations.
+fn x_assign(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } {
+    let op = cell(code);
+    if state == 0 {
+        x_eval(f, x_right(code), input, 1)
+    } else {
+        if state == 1 {
+            j_put(f, 6, x_arg(cell(12208)))
+        } else {
+            let choice = j_get(f, 6);
+            let targets = cell(12208);
+            let operator = byte_or("+-*/  %", wrap_sub(op, 320), 0);
+            j_put(f, 7, x_arg(targets));
+            let edited = fold k in range(x_third(targets)) with base = input {
+                let target = j_get(f, 7);
+                j_put(f, 7, cell(target));
+                let path = x_keys(j_get(target, 4));
+                let value = if op == 61 { x_arg(choice) } else {
+                    let old = if k == 0 { x_arg(target) } else { x_getpath(base, path) };
+                    if old == 0 { 0 } else {
+                        if op == 327 {
+                            if cell(old) <= 1 { x_arg(choice) } else { old }
+                        } else { x_binary(operator, old, x_arg(choice)) }
+                    }
+                };
+                if value == 0 { x_error("invalid update operands"); base } else { x_setpath(base, path, value) }
+            };
+            if cell(12209) == 0 { x_emit(f, edited) };
+            j_put(f, 6, cell(choice))
+        };
+        if j_get(f, 6) != 0 && cell(12209) == 0 {
+            j_set(12225, 0);
+            x_eval(f, x_arg(code), input, 2)
+        }
     }
 }
 
 fn x_update(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } {
-    let op = cell(code);
     if state == 0 {
         j_set(12225, 0);
         x_eval(f, x_arg(code), input, 1)
     };
     if state == 1 {
-        let targets = cell(12208);
-        if op == 61 {
-            j_put(f, 6, targets);
-            x_eval(f, x_right(code), input, 2)
-        } else {
-            j_put(f, 6, x_arg(targets));
-            j_put(f, 7, input);
-            j_put(f, 8, j_empty(5));
-            x_continue_update(f, code)
-        }
+        j_put(f, 6, x_arg(cell(12208)));
+        j_put(f, 7, input);
+        j_put(f, 8, j_empty(5));
+        x_continue_update(f, code)
     };
     if state == 2 {
-        let targets = j_get(f, 6);
-        let choices = cell(12208);
-        let unused = fold i in range(x_third(choices)) with choice = x_arg(choices) {
-            j_put(f, 7, x_arg(targets));
-            let edited = fold k in range(x_third(targets)) with base = input {
-                let target = j_get(f, 7);
-                j_put(f, 7, cell(target));
-                x_setpath(base, x_keys(j_get(target, 4)), x_arg(choice))
-            };
-            x_emit(f, edited);
-            cell(choice)
-        };
-    };
-    if state == 3 {
         let item = j_get(f, 6);
         let path = j_get(f, 9);
         let value = x_first(cell(12208));
         if value == 0 {
             j_attach(j_get(f, 8), 0, path)
         } else {
-            let operator = if op == 320 { 43 } else { if op == 321 { 45 } else { if op == 322 { 42 } else { 47 } } };
-            let child = if op == 319 { value } else { x_binary(operator, x_arg(item), value) };
-            if child == 0 { x_error("invalid update operands") } else {
-                j_put(f, 7, x_setpath(j_get(f, 7), path, child))
-            }
+            j_put(f, 7, x_setpath(j_get(f, 7), path, value))
         };
         j_put(f, 6, cell(item));
         if cell(12209) == 0 { x_continue_update(f, code) }
@@ -2607,8 +2635,9 @@ fn x_step(f: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
                 }
             };
             if op == 65 { x_dispatch(f, code, input, state) };
-            let edit = op == 61 || (op >= 319 && op <= 323);
-            if edit { x_update(f, code, input, state) };
+            let edit = x_assignment(op);
+            if op == 319 { x_update(f, code, input, state) };
+            if edit && op != 319 { x_assign(f, code, input, state) };
             if op == 310 || op == 311 { x_reduce(f, code, input, state) };
             if op == 312 { x_define(f, code, input, state) };
             if op == 506 { x_object_step(f, code, input, state) };

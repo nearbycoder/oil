@@ -122,6 +122,12 @@ remaining elements. An array subscript can itself be an array to find
 matching positions, including overlaps. For example, `[1,1,1] | .[[1,1]]`
 returns `[0,1]`.
 
+Assignments with `=`, `+=`, `-=`, `*=`, `/=`, `%=` and `//=` evaluate the
+right filter on the original input. Each result produces a separate
+edited document. For example, `(.a,.b) //= .default` fills missing,
+null or false fields, preserving zero and empty strings. The `|=`
+operator evaluates its filter on each selected value instead.
+
 The evaluator uses bounded stacks for syntax and execution. General filters
 materialize intermediate results in the arena. A raw path can process an
 unbounded stream of small objects. Explicit `inputs`, including the summary
