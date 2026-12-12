@@ -27,7 +27,7 @@
 // arm or argument paths 1928736..1929759,
 // code scratch 1930000..1999999. During strict body checking, reserve
 // 1942000..1950191 for argument origins or operands and 1950800..1999951
-// for loan pairs or a straight-line store per function,
+// for loan pairs, a straight-line store or a returned enum slice per function,
 // ELF 2000000..4097151, range signatures 4097152..4113535, range pairs
 // 4113536..4129919, imports 4130000..4159115, ordered bodies
 // 4160000..4176383, module prefixes 4176384..4178431, constant expression
@@ -1756,6 +1756,13 @@ fn position_fact() -> u64 needs { native } {
 }
 
 // Exact nonempty spans occupy at most 57 bits (start < 2^25).
+// Lengths fit in 26 bits. A pure enum wrapper can use bits 26..30
+// for a one-based slice parameter, with zero length for the whole
+// argument. A nonzero length makes the start relative to that parameter.
+fn slice_parameter(span: u64) -> u64 {
+    (span / 67108864) & 31
+}
+
 // A tagged value uses the top six bits for a one-based tag, zero if
 // unknown. A result can hold an enum or option, so its two-bit tag goes first.
 // These facts are independent of the optional must-use path analysis.
@@ -3487,6 +3494,11 @@ fn header() -> unit needs { native, args, stdout } {
     let low = put_cell(wrap_add(root, 6), cell(70));
     let high = put_cell(wrap_add(root, 7), cell(71));
     let body = put_cell(wrap_add(root, 8), wrap_add(cell(5), 1));
+    if cell(1718784) != 0 && caps == 0 && is_enum(ret) {
+        for i in range(n) {
+            if getn(variable(i), 1) == 6 { put(1719744, i, mul(add(i, 1), 67108864)) }
+        }
+    };
     if cell(1718784) != 0 {
         // Packed rows of parameter pairs, followed by the formal origin mask.
         put(root, 9, 0);
@@ -4734,7 +4746,7 @@ fn slice_argument(d: u64) -> unit needs { native } {
 // Rows 0..7 need a byte each, rows 8..15 need two bytes each. Three
 // words cover all 120 pairs, independent of the number of calls or loans.
 // Row zero is always empty. A nonzero low byte instead marks a store
-// summary, published only if there are no pairs at all.
+// or a returned enum slice (128), published only if there are no pairs.
 fn loan_pairs(d: u64) -> u64 {
     add(1950800, mul(sub(d, fnbase(0)) / 7, 3))
 }
@@ -4854,6 +4866,23 @@ fn span_fits(start: u64, count: u64, limit: u64) -> bool {
     start <= limit && count <= sub(limit, start)
 }
 
+// Defer the first narrowing of a formal until its caller supplies the
+// parent extent. A second symbolic narrowing could hide an invalid first
+// one, so drop it. A concrete parent always checks the entire request.
+fn narrow_span(parent: u64, start: u64, count: u64) -> u64 {
+    let length = parent & 67108863;
+    let param = slice_parameter(parent);
+    if param != 0 {
+        if length == 0 && count != 0 && span_fits(start, count, 33554432) {
+            parent | mul(start, 4294967296) | count
+        } else { 0 }
+    } else {
+        if count != 0 && span_fits(start, count, length) {
+            mul(add(parent / 4294967296, start), 4294967296) | count
+        } else { 0 }
+    }
+}
+
 fn slice_span(name: u64) -> u64 needs { native } {
     let args = argument_origins();
     let a = cell(args);
@@ -4861,11 +4890,25 @@ fn slice_span(name: u64) -> u64 needs { native } {
     if is_at(name, "packed_slice") {
         if b != 0 && span_fits(a, b, 33554432) { mul(a, 4294967296) | b } else { 0 }
     } else {
-        // subslice narrows its parent, including an already narrowed view.
-        let n = getn(args, 2);
-        if n != 0 && span_fits(b, n, a & 4294967295) {
-            mul(add(a / 4294967296, b), 4294967296) | n
-        } else { 0 }
+        narrow_span(a, b, getn(args, 2))
+    }
+}
+
+// A wrapper uses the same per-call operands as a store. A store's bare
+// formal (zero low word) is not an exact view. Keep the constructor tag
+// separate from the start when applying the relative bounds.
+fn wrapped_loan(d: u64) -> u64 needs { native } {
+    let row = loan_pairs(d);
+    if cell(1718788) == 0 || d < cell(1718788) || cell(row) != 128 { 0 } else {
+        let fact = getn(row, 1);
+        let span = payload_loan(fact, 6);
+        let param = slice_parameter(span);
+        if param == 0 { fact } else {
+            let parent = getn(argument_origins(), sub(param, 1));
+            let count = span & 67108863;
+            let view = if count == 0 { parent } else { narrow_span(parent, span / 4294967296, count) };
+            if (view & 4294967295) == 0 { 0 } else { (fact ^ span) | view }
+        }
     }
 }
 
@@ -5367,7 +5410,8 @@ fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout 
     // carries a slice in a different field. Only a slice can retain roots.
     if cell(1718784) != 0 && carries_slice(cell(9)) {
         set(1718785, getn(call_loans(), 2));
-        if ret == 6 && d < fnbase(cell(29)) { set(1718794, slice_span(f(2))) }
+        if ret == 6 && d < fnbase(cell(29)) { set(1718794, slice_span(f(2))) };
+        if is_enum(ret) && getn(d, 4) == 0 { set(1718794, wrapped_loan(d)) }
     };
     if cell(9) == 5 && d < fnbase(cell(29)) { unpack_host_result() };
     if must_use() { invoke_paths(d) };
@@ -6610,6 +6654,8 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
             if f(3) == 9 {
                 require(cell(9) == 6 || cell(9) == 9, "borrow requires slice", sub(pos(f(2)), 10000));
                 set(1718786, cell(1718786) | cell(1718785));
+                // A relative return span cannot witness a local overlap.
+                if slice_parameter(cell(1718794)) != 0 { set(1718794, 0) };
                 set(9, 9)
             };
             // An annotation may check the slice type but cannot erase a loan.
@@ -6951,6 +6997,16 @@ fn finish_body() -> unit needs { native, args, stdout } {
     // Publish a copy only if neither a pair nor a fixed store used the row.
     if cell(1718784) != 0 && (f(9) | f(10) | f(11)) == 0 && cell(argument_origins()) != 0 {
         for i in range(3) { save(add(9, i), getn(argument_origins(), i)) }
+    };
+    // Only a known slice variant can supply a return span. Pair constraints
+    // take precedence and the usual ordering gate protects publication.
+    if cell(1718784) != 0 && cell(10) == 0 && cell(9) == ret && is_enum(ret) && (f(9) | f(10) | f(11)) == 0 {
+        let fact = cell(1718794);
+        let tag = loan_tag(fact);
+        if tag != 0 && getn(field_slot(ret, sub(tag, 1)), 1) == 6 && payload_loan(fact, 6) != 0 {
+            save(9, 128);
+            save(10, fact)
+        }
     };
     if cell(9) != ret { reject_body("return type mismatch", wrap_sub(pos(name), 10000)) } else {
         if integer_type(ret) && !fits_bounds(cell(wrap_add(root, 6)), cell(wrap_add(root, 7))) {
