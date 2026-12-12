@@ -55,4 +55,10 @@ with tempfile.TemporaryDirectory() as d:
     a.write_text("// alone")
     b.write_text("export fn no_leak()->unit{}")
     assert docs(b"", a, b)["functions"][0]["doc"] is None
+for bad in [b"\xff", b"\xc0\x80", b"\xf0\x90", b"\xed\xa0\x80", b"\xf4\x90\x80\x80"]:
+    mixed = b"// " + bad + "😀".encode() + b"\x07" + bad + b"\nexport fn f()->unit{}"
+    text = docs(mixed)["functions"][0]["doc"]
+    assert text == "�" * len(bad) + "😀\x07" + "�" * len(bad)
+text = ("a" * 65534 + "🚀" + "\t" * 32768)
+assert docs(("// " + text + "\nexport fn long()->unit{}").encode())["functions"][0]["doc"] == text
 print(f"Verified odoc on {command[-1]}")
