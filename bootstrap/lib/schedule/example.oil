@@ -63,12 +63,19 @@ fn read_batch(s: u64, table: u64, now: u64) -> u64 needs { native } {
     }
 }
 
-fn check_replica(s: u64, job: ScheduleRef, id: u64, expected: u64, release: result)
-    -> unit needs { native } {
-    match release {
-        ok(n) { if n != 0 { let failed = fault("unexpected release value", n); } }
-        err(code) { let failed = fault("replica release failed", code); }
-    };
+// Always attempt this release before propagating a previous error. Keep
+// the first error, or the first unexpected nonzero success value.
+fn release_replica(s: u64, job: ScheduleRef, previous: result) -> result needs { native } {
+    match schedule_release(s, job) {
+        ok(n) {
+            let prior = try previous;
+            ok(if prior == 0 { n } else { prior })
+        }
+        err(code) { let prior = try previous; err(code) }
+    }
+}
+
+fn check_replica(s: u64, job: ScheduleRef, id: u64, expected: u64) -> unit needs { native } {
     let tag = checked(schedule_tag(s, job));
     if tag != id { let failed = fault("unexpected completion order", tag); };
     match schedule_join(s, job) {
@@ -84,8 +91,7 @@ fn check_replica(s: u64, job: ScheduleRef, id: u64, expected: u64, release: resu
     }
 }
 
-// Find every job before saving any release results. Attempt all releases
-// before checking one so a failure cannot strand another replica's storage.
+// Find every job first. Finish all releases before any check can exit.
 fn collect_all(s: u64) -> result needs { native } {
     let origin = try schedule_completed(s);
     let stale = try schedule_completed_after(s, origin);
@@ -93,15 +99,18 @@ fn collect_all(s: u64) -> result needs { native } {
     let backup = try schedule_completed_after(s, mirror);
     let spare = try schedule_completed_after(s, backup);
     let origin_release = schedule_release(s, origin);
-    let stale_release = schedule_release(s, stale);
-    let mirror_release = schedule_release(s, mirror);
-    let backup_release = schedule_release(s, backup);
-    let spare_release = schedule_release(s, spare);
-    check_replica(s, origin, 0, 110, origin_release);
-    check_replica(s, stale, 1, 74, stale_release);
-    check_replica(s, mirror, 2, 672, mirror_release);
-    check_replica(s, backup, 3, 125, backup_release);
-    check_replica(s, spare, 4, 125, spare_release);
+    let stale_release = release_replica(s, stale, origin_release);
+    let mirror_release = release_replica(s, mirror, stale_release);
+    let backup_release = release_replica(s, backup, mirror_release);
+    match release_replica(s, spare, backup_release) {
+        ok(n) { if n != 0 { let failed = fault("unexpected release value", n); } }
+        err(code) { let failed = fault("replica release failed", code); }
+    };
+    check_replica(s, origin, 0, 110);
+    check_replica(s, stale, 1, 74);
+    check_replica(s, mirror, 2, 672);
+    check_replica(s, backup, 3, 125);
+    check_replica(s, spare, 4, 125);
     schedule_count(s)
 }
 
