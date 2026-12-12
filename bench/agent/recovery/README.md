@@ -54,6 +54,35 @@ d=bench/agent/recovery
 python3 -B -m bench.agent.recovery.check --candidate "$candidate" --replay --markdown "$d/record-options.json" | diff -u "$d/record-options.md" -
 ```
 
+## Record checking at `b1a49514`
+
+The merged compiler retains optional fields and reuses record layout and
+bound checks. Both runs used the same 17 inputs, two targets and shared
+Linux x64 host on CPU 6. All 34 images matched their pinned bytes.
+ARM64 is a cross-build. These are compiler timings.
+
+| Pairs per job | Baseline | Faster | Uncertain | Slower | Records x64 | Records ARM64 |
+|---|---|---:|---:|---:|---:|---:|
+| [61](record-checks-first.md) | `1462112e` | 19 | 6 | 9 | −4.46% | −5.00% |
+| [201](record-checks.md) | `1462112e` | 34 | 0 | 0 | −8.30% | −7.60% |
+| [61](record-checks-first.md) | `15cafea7` | 34 | 0 | 0 | −8.72% | −9.25% |
+| [201](record-checks.md) | `15cafea7` | 34 | 0 | 0 | −12.10% | −11.37% |
+
+We repeated the study after seeing nine slowdowns against `1462112e`.
+Two examples illustrate how much the runs varied. Compiling ofd and ojq
+for x64 took 3.78% and 3.60% longer on the first run, then 2.66% and
+3.14% less time on the repeat. Each interval describes pairs within
+one run. Neither sample establishes a stable improvement for those tools.
+Keep the [first samples](record-checks-first.json) and
+[repeat samples](record-checks.json) separate.
+
+```sh
+candidate=b1a4951444b296f18ebd6a9e76b06e5aaf37b568
+for file in bench/agent/recovery/record-checks{,-first}; do
+    python3 -B -m bench.agent.recovery.check --candidate "$candidate" --replay --markdown "$file.json" | diff -u "$file.md" -
+done
+```
+
 ## Requirements
 
 Run from the repository root with Python 3.11+ and Git. Local Git history
