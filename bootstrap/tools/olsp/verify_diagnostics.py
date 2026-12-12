@@ -99,6 +99,7 @@ def stream(checker, regular, compiler):
         "fn f()->unit{}fn main()->unit{f(1)}",
         "fn main()->unit{f(false)}fn f(n:u64)->unit{}", valid,
     ]
+    cases.extend(text for _, _, text, _ in array_get_edits())
     messages = [packet(text) for text in cases]
     expected = subprocess.check_output([*regular, "--stats", label], input=b"".join(messages),
                                        timeout=15).splitlines(keepends=True)
@@ -299,6 +300,45 @@ def array_edits():
     ]
 
 
+def array_get_edits():
+    def read(args):
+        return ('fn main()->unit{let x=pick(1);}\r\n'
+                'private fn pick(i:u64)->u64{let s="α🌱";let a=[4,5];'
+                f'let r:result=array_get({args});'
+                'match r{ok(v){v}err(e){e/1}}}')
+
+    hit = read("a,i")
+    miss = hit.replace("pick(1)", "pick(2)")
+    one = read("a")
+    extra = read("a,i,🍋")
+    other_uri = uri.replace("🌱", "🌲")
+    shadow = "\nprivate fn array_get(a:[u64;2])->result{ok(a[0])}"
+    return [
+        # A miss is a valid result. Reuse pick, then edit its error arm.
+        (uri, 1, hit, 0), (uri, 2, hit, 2), (uri, 3, miss, 1),
+        (uri, 4, miss.replace("e/1", "e/0"), "possible division by zero"),
+        (uri, 5, miss, 0), (uri, 6, read("a,18446744073709551615,"), 0),
+        (uri, 7, hit.replace("r:result", "r:u64"), "binding type mismatch"),
+        (uri, 8, read(""), "expected an array argument"),
+        # A forward declaration reverses which arity is valid in the peer.
+        (other_uri, 1, one + shadow, 0),
+        (uri, 9, one, "expected array index argument"),
+        (uri, 10, one, "expected array index argument"),
+        (other_uri, 2, hit + shadow, "invalid arguments"),
+        (uri, 11, hit, 0), (other_uri, 3, one + shadow, 0),
+        (other_uri, 4, one, "expected array index argument"),
+        (other_uri, 5, hit, 0),
+        (uri, 12, read("a,"), "expected expression"),
+        (uri, 13, read("a,true"), "array index must be u64"),
+        (uri, 14, read("a,i,1"), "expected ) after array operation"),
+        (uri, 15, hit, 0), (uri, 16, hit, 2),
+        # The extra argument spans two UTF-16 units, raw and escaped.
+        (uri, 17, extra, "expected ) after array operation"),
+        (uri, 18, extra, "expected ) after array operation"),
+        (uri, 19, hit, 0), (uri, 20, hit, 2),
+    ]
+
+
 def published_edits(server, checker, compiler, edits):
     caps = {"textDocument": {"publishDiagnostics": {"relatedInformation": True}}}
     data = rpc("initialize", 0, {"capabilities": caps})
@@ -452,7 +492,8 @@ for target, runner in targets:
                                             input=data, timeout=30)
     assert wire == reference, "diagnostics differ between launcher and targets"
     published = (published_edits(server, stats_checker, compiler, document_edits()),
-                 published_edits(server, checker, compiler, array_edits()))
+                 published_edits(server, checker, compiler, array_edits()),
+                 published_edits(server, stats_checker, compiler, array_get_edits()))
     if edit_reference is None:
         edit_reference = published
     assert published == edit_reference, "edited diagnostics differ between targets"

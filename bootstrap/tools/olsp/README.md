@@ -68,6 +68,9 @@ Running `olsp` alone preserves navigation without checking.
   of one through eight `u64` elements directly. For example, `[7][1]`
   highlights the index `1`. A negative length such as `[u64;-1]` highlights
   the minus sign because lengths require unsigned constant expressions.
+  A [checked read](../../tests/array-get/) such as `array_get([7], 1)`
+  is valid and returns `err(1)` at runtime. Omitting the index in
+  `array_get([7])` highlights the closing parenthesis.
 * Recursive calls use the compiler's [detailed cycle diagnostic](../../tests/cycle-trace/).
   The `call.cycle` range covers the entire name at the closing reference.
   Clients that set `capabilities.textDocument.publishDiagnostics.relatedInformation`
@@ -247,3 +250,9 @@ A second pair of interleaved documents exercises native array indices,
 lengths, literals and calls. This replay uses the launcher's normal mode
 without `--stats` and compares each listener reply and published UTF-16
 range with a fresh compiler check, independent of body reuse.
+
+The `array_get` replay compares the listener with `ocheck --stats` and
+fresh compiler checks. It edits a matched result after body reuse and
+switches between the native read and a private function that takes one
+argument. Repeated arity errors check the UTF-16 range of a closing
+parenthesis and an extra emoji argument, followed by successful repairs.
