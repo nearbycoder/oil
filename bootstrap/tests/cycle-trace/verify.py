@@ -124,6 +124,20 @@ def cases(compiler, folder):
         fn #c(n:u64,s:bool)->result{let p=recover(and_then(defer(okay,len(")")),okay),@a);ok(n)}
         fn okay(n:u64,s:bool)->result{ok(n)}
     """)], [("a", "defer"), ("b", "and_then"), ("c", "recover")])
+    # Each caller suspends inside a chain, then revisits the finished leaf.
+    # The closing reference must come from the live scan, not the position
+    # saved when again descended into other.
+    trace(compiler, folder, [("resume", """
+        fn main()->unit{let p=defer(start,0);}
+        fn #start(n:u64,s:bool)->result{
+            let p=and_then(recover(defer(leaf,n),leaf),@again);ok(n)
+        }
+        fn #again(n:u64,s:bool)->result{
+            let p=recover(and_then(defer(other,n),leaf),@start);ok(n)
+        }
+        fn leaf(n:u64,s:bool)->result{ok(n)}
+        fn other(n:u64,s:bool)->result{leaf(n,s)}
+    """)], [("start", "and_then"), ("again", "recover")])
     trace(compiler, folder, [("update", """
         record Row(n:u64);
         enum Event { Step(Row) }
