@@ -107,12 +107,17 @@ A useful first agent task is to add a pure function that caps an incoming value,
 
 The [interactive benchmark graphs](https://nearbycoder.github.io/oil/#benchmarks)
 open on five [self-hosted Oil commands](bootstrap/tools/). The Linux x64
-build led Blood on all eleven median wall times in each of three 31-round
-runs. It led the native tools in 32 of 33 comparisons. GNU du was 0.057 ms
-quicker on apparent bytes in run three. **Behind Blood** and **Behind native**
+build had lower median wall times than both Blood and native commands on
+all 11 workloads in each of three 31-round runs. Oil won 939 of 1,023
+paired rounds against Blood and 978 against native commands. All three
+implementations slowed down in run two. **Behind Blood** and **Behind native**
 filter the graphs and CSV. The separate [hosted tools](tools/) use C
 engines and external libraries. See the [lab report](bench/README.md) for
 inputs, sample spread, output checks and hardware.
+
+In a separate [compiler study](bench/selfhost.md), the self-hosted compiler
+rebuilt itself in 10.91 ms on Linux x64, down from 16.57 ms. Both versions
+generated the same bytes across all 264 timed and warmup builds.
 
 The self-hosted build matched stdout and status on all 735 selected native
 cases on [x64](bench/results/standalone-x64.json) and

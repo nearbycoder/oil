@@ -156,11 +156,11 @@ for (const m of metrics.keys()) {
 }
 
 import { suites } from "../site/studies.mjs";
-assert.equal(suites.length, 24);
+assert.equal(suites.length, 27);
 assert.equal(suites[0].id, "pure");
 for (const key of ["label", "id", "file"])
   assert.equal(new Set(suites.map((s) => s[key])).size, suites.length);
-assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 10);
+assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 13);
 const latestPure = read("bench/results/freestanding.json");
 for (const suite of suites) {
   const data = read(

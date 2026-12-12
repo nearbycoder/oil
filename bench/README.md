@@ -52,7 +52,7 @@ Its status is 1 while regression warnings remain active.
 
 ## Freestanding Oil
 
-[The self-hosted command build](https://github.com/nearbycoder/oil/tree/3f00865/bootstrap/tools)
+[The self-hosted command build](https://github.com/nearbycoder/oil/tree/09eb330/bootstrap/tools)
 uses Oil and direct Linux system calls. The [first measurement](results/history/freestanding-first.json)
 is from [5982d60](https://github.com/nearbycoder/oil/tree/5982d60), and
 [the packed-byte measurement](results/history/freestanding-packed.json)
@@ -73,34 +73,44 @@ bgrep in every batch.
 
 ### Self-hosted tools on Linux x64
 
-[3f00865](https://github.com/nearbycoder/oil/tree/3f00865) combines
-wider byte searches, directory-relative lookups, packed JSON projections
-and a sparse workspace. Oil had lower median wall time than Blood on
-all 11 workloads in [run 1](results/history/freestanding-series1.json),
-[run 2](results/history/freestanding-series2.json) and
-[run 3](results/freestanding.json). The same Oil binaries led the native
-tools on 11, 11 and 10 workloads. Each run had 31 shuffled rounds after two
-warmups. Here are the third run’s wall-time medians in milliseconds.
+[09eb330](https://github.com/nearbycoder/oil/tree/09eb330) batches disk
+accounting for sibling entries using the same open directory. The five Oil
+tools had lower median wall times than both Blood and the native tools on
+all 11 tasks in [run 1](results/history/freestanding-batched1.json),
+[run 2](results/history/freestanding-batched2.json) and
+[run 3](results/freestanding.json). Each run used the same binaries, two
+warmups and 31 shuffled rounds per task. Here are run 3 medians in ms.
 
 | Workload | Pure Oil | Blood | Native |
 |---|---:|---:|---:|
-| Count, 1 in 17 | ogrep 2.008 | bgrep 2.968 | rg 3.441 |
-| Count, 1 in 2 | ogrep 2.845 | bgrep 5.131 | rg 6.610 |
-| Numbered lines | ogrep 2.930 | bgrep 3.473 | rg 6.583 |
-| List regular files | ofd 1.347 | bfd 1.720 | fd 5.818 |
-| List .rs files | ofd 1.215 | bfd 1.517 | fd 5.511 |
-| Allocated KiB | odu 7.436 | bdu 8.182 | du 7.465 |
-| Apparent bytes | odu 9.171 | bdu 9.601 | du 9.114 |
-| JSON paths | ojq 10.133 | bjq 14.476 | jq 171.101 |
-| JSON names | ojq 9.710 | bjq 13.500 | jq 168.301 |
-| Sum TSV column 1 | oawk 1.852 | bawk 3.245 | gawk 17.704 |
-| Sum CSV column 3 | oawk 10.978 | bawk 18.129 | gawk 81.595 |
+| Count, 1 in 17 | ogrep 2.109 | bgrep 3.223 | rg 3.774 |
+| Count, 1 in 2 | ogrep 3.054 | bgrep 5.644 | rg 7.298 |
+| Numbered lines | ogrep 3.921 | bgrep 4.368 | rg 8.714 |
+| List regular files | ofd 2.358 | bfd 3.075 | fd 8.948 |
+| List .rs files | ofd 2.177 | bfd 2.780 | fd 8.957 |
+| Allocated KiB | odu 11.473 | bdu 13.146 | du 12.558 |
+| Apparent bytes | odu 13.715 | bdu 14.427 | du 14.148 |
+| JSON paths | ojq 11.344 | bjq 16.372 | jq 184.341 |
+| JSON names | ojq 11.037 | bjq 15.136 | jq 184.142 |
+| Sum TSV column 1 | oawk 2.207 | bawk 3.753 | gawk 19.343 |
+| Sum CSV column 3 | oawk 12.050 | bawk 19.620 | gawk 84.497 |
 
-The closest results were on disk usage. In the third run GNU du was
-0.057 ms ahead on apparent bytes. Over the three runs odu finished sooner
-in 67 of the 93 paired rounds for that workload. Small median gaps are
-sensitive to filesystem activity. All samples are available in the
+Across the three runs, Oil finished first in 939 of 1,023 paired rounds
+against Blood and 978 of 1,023 against native commands. The narrowest median
+leads were on apparent bytes, 4.28% against bdu and 3.06% against GNU du.
+Expect variation on other machines. Run 2 was unusually slow for all three
+implementations, especially for numbered search. We kept all the measurements.
+Compare within each batch using the
 [interactive charts](https://nearbycoder.github.io/oil/#benchmarks).
+
+[3f00865](https://github.com/nearbycoder/oil/tree/3f00865) combined wider
+byte searches, directory-relative lookups, packed JSON projections and a
+sparse workspace. It led Blood on all 11 tasks in
+[run 1](results/history/freestanding-series1.json),
+[run 2](results/history/freestanding-series2.json) and
+[run 3](results/history/freestanding-series3.json). It led native tools in
+32 of 33 comparisons. GNU du finished 0.057 ms sooner on apparent bytes in
+the third run.
 
 An earlier batch stopped when the filesystem reported 65,028 KiB during
 fixture creation and 65,024 KiB at validation. We reproduced that change

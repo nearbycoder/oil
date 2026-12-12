@@ -5,17 +5,19 @@ export const suites = [
     id: "pure",
     label: "Pure Oil · 3",
     file: "./freestanding.json",
-    source: "3f00865c66978f7cb2999bf232327e1351ba1a71/bootstrap/tools",
+    source: "09eb330bc74c8712749ab3202ccea12e31f75da4/bootstrap/tools",
     scope:
       "Self-hosted Oil, Blood and native tools on the same inputs. Oil matched 735 cases on x64 and emulated ARM64. Run 3 of 3.",
   },
-  ...["./freestanding-series2.json", "./freestanding-series1.json"].map((file, i) => ({
+  ...["./freestanding-batched2.json", "./freestanding-batched1.json"].map((file, i) => ({
     id: "pure-run-" + (2 - i),
     label: "Pure Oil · " + (2 - i),
     file,
-    source: "3f00865c66978f7cb2999bf232327e1351ba1a71/bootstrap/tools",
+    source: "09eb330bc74c8712749ab3202ccea12e31f75da4/bootstrap/tools",
     scope:
-      "Same self-hosted binaries, inputs and reference tools. Outputs checked before timing. Run " + (2 - i) + " of 3.",
+      i === 0
+        ? "Run 2 of 3. All three implementations ran unusually slowly. Compare times within this run. All samples are included."
+        : "Run 1 of 3. Same self-hosted binaries, inputs and reference tools. Outputs checked before timing.",
   })),
   {
     id: "general",
@@ -25,6 +27,15 @@ export const suites = [
     scope:
       "Oil frontends with C engines, Blood and native commands. All outputs checked before timing. Run 3 of 3.",
   },
+  ...["./freestanding-series3.json", "./freestanding-series2.json", "./freestanding-series1.json"]
+    .map((file, i) => ({
+      id: "pure-before-batch-" + (3 - i),
+      label: "Before batching · " + (3 - i),
+      file,
+      source: "3f00865c66978f7cb2999bf232327e1351ba1a71/bootstrap/tools",
+      scope:
+        "Before odu batched disk usage for files in the same directory. GNU du led by 0.057 ms on apparent bytes in run 3. Run " + (3 - i) + " of 3.",
+    })),
   ...["./freestanding-tuned3.json", "./freestanding-tuned2.json", "./freestanding-tuned1.json"]
     .map((file, i) => ({
       id: "pure-before-vector-" + (3 - i),
