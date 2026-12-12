@@ -9,6 +9,7 @@ fn inspect(d: u64) -> unit needs { native } {
     let end = get(d, 3);
     for j in range(body_length(d)) {
         let i = wrap_add(body_start(d), j);
+        flow(i, end);
         if j > 0 && after(i) < end && comparison(i) {
             compare(i);
             if first(i) == 61 || first(i) == 33 { mask_check(body_start(d), end, i) } else { unsigned_bound(i) }

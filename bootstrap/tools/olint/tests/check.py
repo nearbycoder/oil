@@ -107,6 +107,16 @@ def edits():
     assert "fix" not in split["diagnostics"][0]
 
 
+def exits():
+    head = b"fn f(x:bool)->unit needs{native,stdout}{"
+    check(head+b'process_exit(1); print("oops")}', [("after-exit", b"print")])
+    check(head+b'print(0);process_exit(wrap_add(0,1)); // stop\nlet x=3;}', [("after-exit", b"let")])
+    for body in (b'if x{process_exit(1)};print(4)', b'process_exit(1);',
+                 b'while x{process_exit(2);};print(0)', b'print("process_exit(0);")'):
+        check(head+body+b"}", [])
+    check(b"fn process_exit(x:u64)->unit{}fn f()->unit{process_exit(1);print(0)}", [])
+
+
 if __name__ == "__main__":
     folder = Path(sys.argv[1])
     COMMANDS = [[sys.argv[2]]]
@@ -117,5 +127,6 @@ if __name__ == "__main__":
     masks()
     bounds()
     edits()
+    exits()
     fixtures(folder)
     print("Verified olint examples and source spans on", len(COMMANDS), "architectures")

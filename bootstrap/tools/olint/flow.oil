@@ -1,0 +1,18 @@
+// Only a whole statement can end the surrounding block. A call in the
+// body of a loop or in one conditional branch cannot kill its successor.
+fn following(last: u64, end: u64) -> unit needs { native } {
+    let next = after(last);
+    if next < end && first(next) == 59 {
+        let statement = after(next);
+        if statement < end && first(statement) != 125 {
+            note(statement, 16)
+        }
+    }
+}
+
+fn flow(i: u64, end: u64) -> unit needs { native } {
+    let prev = first(before(i));
+    if (prev == 123 || prev == 59) && role(i) == 1 && target(i) == 0 && is_name(i, "process_exit") {
+        following(mate(after(i)), end)
+    }
+}
