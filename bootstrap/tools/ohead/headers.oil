@@ -1,0 +1,94 @@
+// Assemble the header in the unused read buffer. Its worst-case escaped
+// size for a Linux path (4095 bytes) fits comfortably in one block.
+fn header_byte(c: u64) -> unit needs { native } {
+    let stored = packed_set(cell(11), c);
+    set(11, wrap_add(cell(11), 1))
+}
+
+fn header_text(text: bytes) -> unit needs { native } {
+    for i in range(len(text)) { header_byte(byte_or(text, i, 0)) }
+}
+
+fn escaped(c: u64, ascii: bool) -> bool {
+    c < 32 || c == 127 || (ascii && c > 127)
+}
+
+fn escape_byte(c: u64) -> unit needs { native } {
+    header_byte(92);
+    if c >= 7 && c <= 13 {
+        header_byte(byte_or("abtnvfr", wrap_sub(c, 7), 0))
+    } else {
+        header_byte(wrap_add(48, c / 64));
+        header_byte(wrap_add(48, (c / 8) % 8));
+        header_byte(wrap_add(48, c % 8))
+    }
+}
+
+// GNU's shell style uses double quotes for simple names containing an
+// apostrophe. Other special characters can require single quotes.
+fn quote_flags(c: u64, first: bool, only: bool, ascii: bool) -> u64 {
+    if c == 39 { 2 } else {
+        if c == 32 || c == 58 { 1 } else {
+            if c == 35 || c == 126 { if first { 5 } else { 4 } } else {
+                if c == 123 || c == 125 { if only { 5 } else { 4 } } else {
+                    let special = "!\"$&()*;<=>?[\\^`|";
+                    let shell = fold j in range(len(special)) with found = false {
+                        found || c == byte_or(special, j, 0)
+                    };
+                    if shell || escaped(c, ascii) { 5 } else { 0 }
+                }
+            }
+        }
+    }
+}
+
+fn ascii_locale() -> bool needs { env } {
+    let locale = if len(env("LC_ALL")) != 0 { env("LC_ALL") } else {
+        if len(env("LC_CTYPE")) != 0 { env("LC_CTYPE") } else { env("LANG") }
+    };
+    len(locale) == 0 || equal(locale, "C") || equal(locale, "POSIX")
+}
+
+fn header_name(label: bytes) -> unit needs { native, env, stderr } {
+    let ascii = ascii_locale();
+    let size = match bytes_to_cells(label, 32768, 4096) {
+        ok(n) { n }
+        err(code) { fail("ohead: header too long\n"); 0 }
+    };
+    let flags = fold i in range(size) with mask = 0 {
+        mask | quote_flags(cell(wrap_add(32768, i)), i == 0, size == 1, ascii)
+    };
+    let quote = if (flags & 3) == 0 { 0 } else {
+        if (flags & 6) == 2 { 34 } else { 39 }
+    };
+    if quote != 0 { header_byte(quote) };
+    let last_escape = fold i in range(size) with escaping = false {
+        let c = cell(wrap_add(32768, i));
+        let special = escaped(c, ascii);
+        if special {
+            if !escaping { header_text("'$'") };
+            escape_byte(c)
+        } else {
+            if c == 39 && quote == 39 {
+                header_text("'\\''")
+            } else {
+                if escaping { header_text("''") };
+                header_byte(c)
+            }
+        };
+        special
+    };
+    if quote != 0 { header_byte(quote) }
+}
+
+fn header(label: bytes) -> unit needs { native, env, stdout, stderr } {
+    if cell(4) == 2 || (cell(4) == 0 && cell(6) > 1) {
+        set(11, 4096);
+        if cell(9) == 1 { header_byte(10) };
+        header_text("==> ");
+        header_name(label);
+        header_text(" <==\n");
+        send(4096, wrap_sub(cell(11), 4096));
+        set(9, 1)
+    }
+}

@@ -1,0 +1,91 @@
+// A packed ring starts at 1 MiB, clear of prefix, path and argument data.
+// Slot 20 is the oldest byte, 21 the number held, 22 the stop flag.
+// Reserve one extra read block so new input never overwrites pending data.
+fn advance(pos: u64, size: u64, end: u64) -> u64 {
+    let next = wrap_add(pos, size);
+    if next < end { next } else { wrap_add(1048576, wrap_sub(next, end)) }
+}
+
+fn release(size: u64, end: u64) -> unit needs { native, stdout, stderr } {
+    let start = cell(20);
+    let first = smaller(size, wrap_sub(end, start));
+    send(start, first);
+    if first < size { send(1048576, wrap_sub(size, first)) };
+    set(20, advance(start, size, end));
+    set(21, wrap_sub(cell(21), size))
+}
+
+// Find the requested delimiter in the oldest data, crossing the wrap
+// point if needed. Start with the incoming block length and double for
+// long records. No scan touches data beyond the ring's live span.
+fn record_bytes(wanted: u64, sep: u64, size: u64, end: u64) -> u64 needs { native } {
+    set(24, wanted);
+    set(25, 0);
+    set(26, size);
+    while cell(24) > 0 {
+        let offset = cell(25);
+        let pos = advance(cell(20), offset, end);
+        let available = smaller(wrap_sub(end, pos), wrap_sub(cell(21), offset));
+        let span = smaller(available, cell(26));
+        let hits = packed_count(pos, span, sep);
+        if hits >= cell(24) {
+            let last = record_end(pos, span, cell(24), sep);
+            set(25, wrap_add(offset, wrap_sub(last, pos)));
+            set(24, 0)
+        } else {
+            set(24, wrap_sub(cell(24), hits));
+            set(25, wrap_add(offset, span));
+            set(26, smaller(131072, wrap_mul(cell(26), 2)))
+        }
+    };
+    cell(25)
+}
+
+// Slot 23 counts only delimiters. A partial record counts toward the
+// suffix as soon as its first byte arrives, but never invents a delimiter.
+// With count >= 1, every released record is therefore complete.
+fn trim_records(pos: u64, size: u64, count: u64, sep: u64, end: u64) -> unit needs { native, stdout, stderr } {
+    let complete = wrap_add(cell(23), packed_count(pos, size, sep));
+    let last = packed_get(wrap_sub(wrap_add(pos, size), 1));
+    let records = if last == sep { complete } else { wrap_add(complete, 1) };
+    let excess = sat_sub(records, count);
+    if excess > 0 { release(record_bytes(excess, sep, size, end), end) };
+    set(23, wrap_sub(complete, excess))
+}
+
+fn omit_suffix(label: bytes, count: u64, by_byte: bool, sep: u64) -> unit needs { native, stdin, stdout, stderr } {
+    let bytes_mode = by_byte || count == 0;
+    let capacity = if bytes_mode { smaller(count, 16777216) } else { 16777216 };
+    let end = wrap_add(1179648, capacity);
+    set(20, 1048576);
+    set(21, 0);
+    set(22, 0);
+    set(23, 0);
+    while cell(22) == 0 {
+        let pos = advance(cell(20), cell(21), end);
+        match packed_read(pos, smaller(131072, wrap_sub(end, pos))) {
+            ok(size) {
+                if size == 0 {
+                    set(22, 1)
+                } else {
+                    let held = put_cell(21, wrap_add(cell(21), size));
+                    if count <= 16777216 {
+                        if bytes_mode {
+                            if held > count { release(wrap_sub(held, count), end) }
+                        } else {
+                            trim_records(pos, size, count, sep, end)
+                        }
+                    };
+                    if cell(21) > 16777216 {
+                        input_error(label, "ohead: pending suffix exceeds 16 MiB in ");
+                        set(22, 1)
+                    }
+                }
+            }
+            err(code) {
+                input_error(label, "ohead: error reading ");
+                set(22, 1)
+            }
+        }
+    }
+}
