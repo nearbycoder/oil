@@ -6,6 +6,7 @@ import resource
 import stat
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -31,6 +32,12 @@ def probe(runner, folder):
         assert invoke("paths", link, folder / "missing") == os.getcwdb() + b"\0" + os.readlink(bytes(link))
     assert invoke("list", empty) == b""
     entries = invoke("list", data)
+    assert invoke("bulk", data) == entries
+    assert invoke("bulk", empty) == b""
+    assert invoke("checks", small) == b""
+    start = time.time_ns() // 1000000
+    clock = int(invoke("time"))
+    assert start <= clock <= time.time_ns() // 1000000
     found = {}
     while entries:
         dtype = entries[0]
@@ -44,6 +51,7 @@ def probe(runner, folder):
     for item in ("link", "hard", ".", "sparse", "fifo", ".hidden", "..test", "λ"):
         path = data / item
         for follow in (False, True):
+            assert invoke("meta", path, "follow" if follow else "self") == b""
             actual = list(map(int, invoke("info", path, "follow" if follow else "self").split()))
             s = os.stat(path, follow_symlinks=follow)
             dev = (os.major(s.st_dev) << 32) | os.minor(s.st_dev)
@@ -89,6 +97,10 @@ def main():
                 ("fs", 'cwd(0,1)'),
                 ("native", 'read_link(".",0,1)'),
                 ("fs", 'read_link(".",0,1)'),
+                ("native", 'file_info_at(0,0,true)'),
+                ("native", 'packed_dir_read(".",0,16)'),
+                ("fs", 'dir_read_at(0,0,16)'),
+                ("native", 'unix_ms()'),
                 ("native", 'file_info(".",0,true)'),
                 ("fs", 'file_info(".",0,true)'),
             ]:

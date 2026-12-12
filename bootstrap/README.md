@@ -266,6 +266,20 @@ See [the executable example](tests/input/environment.oil).
 
 ### Directories and metadata
 
+The following variants all require `native, fs` and return a `result`.
+`packed_dir_read(path, start, capacity)` uses the same directory records
+as `dir_read` in the packed byte view. Its start, capacity and successful
+length count bytes. A too-small buffer yields `err(27)` and may hold
+a partial record. Check the result before reading any entries.
+
+`file_info_at(path_start, output, follow)` and
+`dir_read_at(path_start, output, capacity)` use the same output format
+and units as `file_info` and `dir_read`. Supply the path as one byte per
+cell, terminated by a zero cell. The runtime copies at most 4095 bytes
+before writing outputs, so the path can overlap the output. It consumes
+no string arena space. A missing terminator at the end of the workspace
+or a cell above 255 returns `err(22)`. An overlong path returns `err(36)`.
+
 `cwd(start, capacity)` and `read_link(path, start, capacity)` return a
 `result` and require `needs { native, fs }`. They copy the working directory
 or the literal target of a symbolic link to one byte per cell. The
@@ -367,6 +381,7 @@ pathname has type `bytes` and the other arguments and payloads are `u64`.
 | `local_write(handle, start, count)` | `local, native` | Bytes sent from the low byte of each cell, including zeros |
 | `local_wait(handle, timeout_ms)` | `local` | 1 on input, hangup or socket error, 0 on timeout |
 | `local_close(handle)` | `local` | 0. The handle is invalidated even if the kernel reports a close error. |
+| `unix_ms()` | `clock` | Whole milliseconds since the Unix epoch, subject to wall-clock adjustments |
 | `monotonic_ms()` | `clock` | Whole milliseconds from the monotonic clock for measuring intervals |
 
 Read and write accept 1–4096 cells wholly inside the workspace. Both may

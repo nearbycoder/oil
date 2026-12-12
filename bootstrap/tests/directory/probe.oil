@@ -15,6 +15,50 @@ fn failure(r: result, expected: u64) -> unit needs { native } {
 }
 fn main() -> unit needs { args, fs, native, stdin, stdout, stderr, local, clock, env } {
     let path = arg(1);
+    if equal(arg(0), "time") { print(success(unix_ms())); process_exit(0) };
+    if equal(arg(0), "bulk") {
+        let left = bytes_remaining();
+        let at = wrap_sub(4194303, len(path));
+        for i in range(len(path)) {
+            let byte = put_cell(wrap_add(at, i), byte_or(path, i, 0));
+        };
+        let n = success(dir_read_at(at, 0, 100000));
+        let start = wrap_sub(33554432, n);
+        expect(success(packed_dir_read(path, start, n)), n);
+        for i in range(n) { expect(cell(i), packed_get(wrap_add(start, i))) };
+        let count = success(packed_write(start, n));
+        expect(count, n);
+        expect(bytes_remaining(), left);
+        process_exit(0)
+    };
+    if equal(arg(0), "meta") {
+        for i in range(len(path)) {
+            let byte = put_cell(i, byte_or(path, i, 0));
+        };
+        let follow = equal(arg(2), "follow");
+        expect(success(file_info(path, 4096, follow)), 0);
+        expect(success(file_info_at(0, 0, follow)), 0);
+        for i in range(16) { expect(cell(i), cell(4096 + i)) };
+        process_exit(0)
+    };
+    if equal(arg(0), "checks") {
+        let huge = 18446744073709551615;
+        failure(file_info_at(huge, 0, true), 22);
+        failure(dir_read_at(4194304, 0, 1), 22);
+        failure(packed_dir_read(path, huge, 0), 22);
+        failure(packed_dir_read(path, 0, huge), 22);
+        failure(packed_dir_read(path, 33554431, 2), 22);
+        failure(packed_dir_read(path, 33554432, 0), 27);
+        failure(packed_dir_read(path, 0, 1), 27);
+        let end = put_cell(4194303, 46);
+        failure(file_info_at(4194303, 0, false), 22);
+        let invalid = put_cell(100, 256);
+        failure(dir_read_at(100, 0, 16), 22);
+        for i in range(4096) { let byte = put_cell(i, 65); };
+        failure(file_info_at(0, 0, false), 36);
+        failure(dir_read_at(0, 0, 16), 36);
+        process_exit(0)
+    };
     if equal(arg(0), "paths") {
         let guard = put_cell(4194303, 314159);
         failure(cwd(4194303, 1), 34);
