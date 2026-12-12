@@ -1,0 +1,3290 @@
+{
+  "schema": "oil.apple-build.v1",
+  "system": "27.3",
+  "machine": "arm64",
+  "python": "3.9.6",
+  "drivers": {
+    "new": "53d5b56435a74da8c94012591ee235b53095a5fb7d0c87f057ed6eaac9037b96",
+    "old": "5bdf9ec8ab03ff43d4b0db88718d09bf2fd844e95b60ce963d6aaf79d174bce3",
+    "pre": "372e94f1dc7908f2e952a1cf5c8c48b0f60ff101d1a83ee37068ec041d4ac89e"
+  },
+  "plan_sha256": "968a817d8e39f8fd32e21d6d3fc4aaf99e6e7c08d481bbd9426a55f1b2ff9460",
+  "rounds_ns": [
+    {
+      "records/linux-arm64": {
+        "old": 19104584,
+        "pre": 18033667,
+        "new": 17772417
+      },
+      "records/linux-x64": {
+        "pre": 9116333,
+        "new": 7552792,
+        "old": 6577709
+      },
+      "many_functions-forward/linux-arm64": {
+        "pre": 16899750,
+        "new": 16984917,
+        "old": 17088292
+      },
+      "fanout/linux-x64": {
+        "new": 6461500,
+        "pre": 6311542,
+        "old": 5823375
+      },
+      "oil/linux-x64": {
+        "old": 16193000,
+        "new": 15878500,
+        "pre": 6862375
+      },
+      "fanout/linux-arm64": {
+        "new": 5077333,
+        "old": 4890958,
+        "pre": 4869000
+      },
+      "ojq/linux-arm64": {
+        "new": 20423458,
+        "old": 20527041,
+        "pre": 20548333
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 15065084,
+        "pre": 5761125,
+        "new": 5533292
+      },
+      "ojq/linux-x64": {
+        "new": 20779583,
+        "old": 20720875,
+        "pre": 20875167
+      },
+      "oil/linux-arm64": {
+        "pre": 15410917,
+        "old": 6337250,
+        "new": 6081333
+      }
+    },
+    {
+      "fanout/linux-arm64": {
+        "pre": 13947666,
+        "new": 14451792,
+        "old": 5180083
+      },
+      "oil/linux-x64": {
+        "old": 15356416,
+        "new": 15498292,
+        "pre": 15410291
+      },
+      "fanout/linux-x64": {
+        "new": 6844375,
+        "old": 5287625,
+        "pre": 4713750
+      },
+      "oil/linux-arm64": {
+        "pre": 15147792,
+        "old": 15363542,
+        "new": 15235125
+      },
+      "records/linux-arm64": {
+        "old": 4325333,
+        "pre": 13266125,
+        "new": 4514000
+      },
+      "ojq/linux-arm64": {
+        "new": 20368959,
+        "pre": 20461875,
+        "old": 11468459
+      },
+      "ojq/linux-x64": {
+        "old": 20806459,
+        "new": 20992125,
+        "pre": 11889875
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 5854000,
+        "new": 5937500,
+        "pre": 5641750
+      },
+      "many_functions-forward/linux-arm64": {
+        "pre": 5956250,
+        "new": 14656083,
+        "old": 6114583
+      },
+      "records/linux-x64": {
+        "old": 4436834,
+        "pre": 4526125,
+        "new": 4235708
+      }
+    },
+    {
+      "oil/linux-arm64": {
+        "pre": 6088917,
+        "old": 6096208,
+        "new": 15308375
+      },
+      "oil/linux-x64": {
+        "new": 6744041,
+        "pre": 15324625,
+        "old": 15656041
+      },
+      "records/linux-x64": {
+        "old": 4390208,
+        "pre": 4476041,
+        "new": 4467541
+      },
+      "records/linux-arm64": {
+        "new": 13217834,
+        "pre": 13483042,
+        "old": 13658958
+      },
+      "fanout/linux-x64": {
+        "old": 5432208,
+        "new": 5100834,
+        "pre": 5094625
+      },
+      "ojq/linux-x64": {
+        "old": 20663083,
+        "new": 21165500,
+        "pre": 20897833
+      },
+      "many_functions-forward/linux-arm64": {
+        "old": 15214542,
+        "new": 15264333,
+        "pre": 15429916
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 15168917,
+        "pre": 15125084,
+        "new": 15437125
+      },
+      "fanout/linux-arm64": {
+        "new": 14584750,
+        "pre": 6022000,
+        "old": 14522458
+      },
+      "ojq/linux-arm64": {
+        "pre": 21797375,
+        "old": 20724792,
+        "new": 11601667
+      }
+    },
+    {
+      "ojq/linux-arm64": {
+        "pre": 20631667,
+        "old": 11398750,
+        "new": 20450708
+      },
+      "many_functions-forward/linux-arm64": {
+        "pre": 15177583,
+        "old": 15141167,
+        "new": 15071917
+      },
+      "fanout/linux-x64": {
+        "new": 5279375,
+        "old": 5064041,
+        "pre": 4834458
+      },
+      "records/linux-x64": {
+        "new": 4294750,
+        "pre": 4178291,
+        "old": 4263792
+      },
+      "ojq/linux-x64": {
+        "pre": 20870125,
+        "old": 21041042,
+        "new": 20800000
+      },
+      "oil/linux-arm64": {
+        "pre": 15414958,
+        "old": 15469958,
+        "new": 15538708
+      },
+      "oil/linux-x64": {
+        "pre": 6608458,
+        "new": 15243541,
+        "old": 6530750
+      },
+      "records/linux-arm64": {
+        "pre": 13235833,
+        "old": 4475875,
+        "new": 4247917
+      },
+      "fanout/linux-arm64": {
+        "pre": 4838500,
+        "new": 4861750,
+        "old": 4783042
+      },
+      "many_functions-forward/linux-x64": {
+        "new": 5691000,
+        "old": 5858834,
+        "pre": 5808042
+      }
+    },
+    {
+      "records/linux-arm64": {
+        "old": 4372417,
+        "pre": 4040208,
+        "new": 4239750
+      },
+      "fanout/linux-x64": {
+        "pre": 4921125,
+        "old": 4926833,
+        "new": 5013750
+      },
+      "many_functions-forward/linux-arm64": {
+        "pre": 14864208,
+        "old": 15151542,
+        "new": 14912417
+      },
+      "ojq/linux-arm64": {
+        "pre": 20748291,
+        "new": 20433042,
+        "old": 11484834
+      },
+      "many_functions-forward/linux-x64": {
+        "pre": 5901667,
+        "old": 6064333,
+        "new": 14629792
+      },
+      "oil/linux-x64": {
+        "pre": 6343958,
+        "new": 6194250,
+        "old": 6298834
+      },
+      "ojq/linux-x64": {
+        "new": 20570791,
+        "pre": 20789042,
+        "old": 20655666
+      },
+      "oil/linux-arm64": {
+        "old": 15544750,
+        "new": 15237167,
+        "pre": 15694166
+      },
+      "records/linux-x64": {
+        "new": 4544250,
+        "pre": 4660208,
+        "old": 4335458
+      },
+      "fanout/linux-arm64": {
+        "new": 13969291,
+        "old": 4907833,
+        "pre": 4853333
+      }
+    },
+    {
+      "oil/linux-arm64": {
+        "old": 15140667,
+        "new": 15016791,
+        "pre": 15320583
+      },
+      "many_functions-forward/linux-arm64": {
+        "pre": 14944792,
+        "new": 15252875,
+        "old": 15385916
+      },
+      "ojq/linux-arm64": {
+        "new": 21233000,
+        "pre": 20530167,
+        "old": 20523334
+      },
+      "ojq/linux-x64": {
+        "pre": 20879750,
+        "new": 20762666,
+        "old": 20726166
+      },
+      "records/linux-x64": {
+        "old": 4319125,
+        "new": 4545375,
+        "pre": 4301583
+      },
+      "fanout/linux-x64": {
+        "pre": 4909750,
+        "old": 5081708,
+        "new": 4903333
+      },
+      "fanout/linux-arm64": {
+        "new": 5069583,
+        "pre": 4933625,
+        "old": 5023292
+      },
+      "many_functions-forward/linux-x64": {
+        "new": 5802334,
+        "old": 6053000,
+        "pre": 14765584
+      },
+      "records/linux-arm64": {
+        "old": 13479042,
+        "pre": 13684166,
+        "new": 4797042
+      },
+      "oil/linux-x64": {
+        "new": 6516083,
+        "pre": 15164042,
+        "old": 15521708
+      }
+    },
+    {
+      "fanout/linux-x64": {
+        "new": 5063250,
+        "pre": 5121666,
+        "old": 4936125
+      },
+      "ojq/linux-x64": {
+        "new": 20691500,
+        "pre": 20949958,
+        "old": 20904542
+      },
+      "many_functions-forward/linux-x64": {
+        "pre": 6060542,
+        "new": 5853292,
+        "old": 6049667
+      },
+      "oil/linux-arm64": {
+        "new": 15191083,
+        "old": 6487583,
+        "pre": 15094250
+      },
+      "ojq/linux-arm64": {
+        "old": 20501666,
+        "new": 20537583,
+        "pre": 20711958
+      },
+      "records/linux-arm64": {
+        "new": 4586583,
+        "old": 4424000,
+        "pre": 4264833
+      },
+      "oil/linux-x64": {
+        "new": 6232667,
+        "old": 6409167,
+        "pre": 6470750
+      },
+      "many_functions-forward/linux-arm64": {
+        "old": 15142750,
+        "new": 15163834,
+        "pre": 6147167
+      },
+      "fanout/linux-arm64": {
+        "old": 4935875,
+        "new": 4975291,
+        "pre": 4980667
+      },
+      "records/linux-x64": {
+        "old": 4390917,
+        "pre": 4363959,
+        "new": 4208917
+      }
+    },
+    {
+      "records/linux-x64": {
+        "old": 4318125,
+        "pre": 4315167,
+        "new": 4448084
+      },
+      "fanout/linux-x64": {
+        "old": 5062875,
+        "pre": 5062833,
+        "new": 5006000
+      },
+      "many_functions-forward/linux-arm64": {
+        "old": 6003125,
+        "new": 14935208,
+        "pre": 6091041
+      },
+      "oil/linux-x64": {
+        "pre": 6230083,
+        "new": 6210042,
+        "old": 6449333
+      },
+      "ojq/linux-x64": {
+        "old": 20966584,
+        "new": 20928000,
+        "pre": 20953625
+      },
+      "ojq/linux-arm64": {
+        "old": 20629542,
+        "pre": 20545334,
+        "new": 20669333
+      },
+      "fanout/linux-arm64": {
+        "new": 14079125,
+        "old": 5138792,
+        "pre": 13990041
+      },
+      "records/linux-arm64": {
+        "new": 4351292,
+        "old": 4235292,
+        "pre": 4204375
+      },
+      "oil/linux-arm64": {
+        "new": 15160291,
+        "old": 6347334,
+        "pre": 5986417
+      },
+      "many_functions-forward/linux-x64": {
+        "pre": 5747792,
+        "new": 14701375,
+        "old": 6183583
+      }
+    },
+    {
+      "oil/linux-arm64": {
+        "old": 6400750,
+        "new": 6156708,
+        "pre": 6076583
+      },
+      "many_functions-forward/linux-x64": {
+        "pre": 5582625,
+        "new": 5630250,
+        "old": 5938458
+      },
+      "ojq/linux-arm64": {
+        "new": 20443833,
+        "pre": 20381291,
+        "old": 20589458
+      },
+      "many_functions-forward/linux-arm64": {
+        "pre": 15097666,
+        "new": 15185959,
+        "old": 6515792
+      },
+      "fanout/linux-x64": {
+        "new": 5128375,
+        "pre": 5018375,
+        "old": 5020500
+      },
+      "oil/linux-x64": {
+        "pre": 15152958,
+        "new": 6338542,
+        "old": 15415458
+      },
+      "records/linux-arm64": {
+        "old": 13554250,
+        "pre": 4361750,
+        "new": 13332750
+      },
+      "ojq/linux-x64": {
+        "pre": 20915791,
+        "old": 20919417,
+        "new": 20774167
+      },
+      "records/linux-x64": {
+        "new": 4442125,
+        "old": 4296833,
+        "pre": 4374125
+      },
+      "fanout/linux-arm64": {
+        "old": 5047833,
+        "pre": 13847333,
+        "new": 5166792
+      }
+    },
+    {
+      "ojq/linux-x64": {
+        "pre": 20656917,
+        "new": 20928209,
+        "old": 20796542
+      },
+      "oil/linux-x64": {
+        "pre": 15306791,
+        "old": 15570459,
+        "new": 15656875
+      },
+      "fanout/linux-arm64": {
+        "old": 5510125,
+        "new": 5056625,
+        "pre": 4947958
+      },
+      "oil/linux-arm64": {
+        "new": 15013667,
+        "pre": 15105250,
+        "old": 15856041
+      },
+      "records/linux-x64": {
+        "new": 4840625,
+        "old": 4541667,
+        "pre": 4364083
+      },
+      "many_functions-forward/linux-arm64": {
+        "old": 5947416,
+        "pre": 6019541,
+        "new": 5916500
+      },
+      "records/linux-arm64": {
+        "old": 13294917,
+        "pre": 4287083,
+        "new": 4309375
+      },
+      "ojq/linux-arm64": {
+        "old": 20356625,
+        "pre": 20484000,
+        "new": 20295750
+      },
+      "fanout/linux-x64": {
+        "pre": 4908333,
+        "old": 5082417,
+        "new": 4945916
+      },
+      "many_functions-forward/linux-x64": {
+        "pre": 5695834,
+        "old": 6082292,
+        "new": 5867792
+      }
+    },
+    {
+      "many_functions-forward/linux-x64": {
+        "old": 5842334,
+        "new": 5773125,
+        "pre": 5662833
+      },
+      "fanout/linux-x64": {
+        "pre": 4921417,
+        "old": 5021750,
+        "new": 4982125
+      },
+      "records/linux-x64": {
+        "pre": 4640333,
+        "old": 4407166,
+        "new": 4390542
+      },
+      "ojq/linux-x64": {
+        "old": 20820000,
+        "pre": 11778792,
+        "new": 20576666
+      },
+      "oil/linux-arm64": {
+        "old": 15455041,
+        "pre": 6354583,
+        "new": 5946083
+      },
+      "fanout/linux-arm64": {
+        "new": 4977625,
+        "old": 5121333,
+        "pre": 4992666
+      },
+      "ojq/linux-arm64": {
+        "old": 20476875,
+        "pre": 20740833,
+        "new": 20549875
+      },
+      "records/linux-arm64": {
+        "pre": 13318500,
+        "new": 13280250,
+        "old": 4444791
+      },
+      "oil/linux-x64": {
+        "new": 15443792,
+        "old": 6362000,
+        "pre": 6162917
+      },
+      "many_functions-forward/linux-arm64": {
+        "new": 5637875,
+        "pre": 5880333,
+        "old": 6036250
+      }
+    },
+    {
+      "records/linux-x64": {
+        "pre": 13380084,
+        "old": 4506708,
+        "new": 4530375
+      },
+      "ojq/linux-x64": {
+        "new": 20745625,
+        "pre": 20999709,
+        "old": 20735333
+      },
+      "many_functions-forward/linux-arm64": {
+        "old": 15402041,
+        "pre": 6159083,
+        "new": 5823416
+      },
+      "oil/linux-arm64": {
+        "new": 15155250,
+        "old": 6285958,
+        "pre": 5990875
+      },
+      "fanout/linux-arm64": {
+        "pre": 13949209,
+        "old": 4971291,
+        "new": 4978250
+      },
+      "oil/linux-x64": {
+        "pre": 6129583,
+        "new": 6215292,
+        "old": 6277542
+      },
+      "many_functions-forward/linux-x64": {
+        "pre": 5871583,
+        "new": 5708583,
+        "old": 6045375
+      },
+      "fanout/linux-x64": {
+        "pre": 4841583,
+        "new": 4811875,
+        "old": 7914333
+      },
+      "records/linux-arm64": {
+        "new": 13500167,
+        "pre": 4394167,
+        "old": 4125792
+      },
+      "ojq/linux-arm64": {
+        "old": 20565125,
+        "pre": 20599000,
+        "new": 20538417
+      }
+    },
+    {
+      "oil/linux-arm64": {
+        "pre": 6401167,
+        "new": 15185542,
+        "old": 6383958
+      },
+      "ojq/linux-x64": {
+        "old": 20747166,
+        "new": 20692500,
+        "pre": 20802959
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 15241041,
+        "pre": 14860667,
+        "new": 15453750
+      },
+      "fanout/linux-arm64": {
+        "new": 14281667,
+        "old": 14630584,
+        "pre": 5283792
+      },
+      "records/linux-arm64": {
+        "old": 13753167,
+        "new": 13694375,
+        "pre": 4443583
+      },
+      "fanout/linux-x64": {
+        "old": 5512667,
+        "pre": 5169459,
+        "new": 4895042
+      },
+      "many_functions-forward/linux-arm64": {
+        "new": 14781416,
+        "old": 15285791,
+        "pre": 15274250
+      },
+      "records/linux-x64": {
+        "pre": 4612584,
+        "new": 4564875,
+        "old": 4261709
+      },
+      "oil/linux-x64": {
+        "old": 6355916,
+        "pre": 15279041,
+        "new": 15191875
+      },
+      "ojq/linux-arm64": {
+        "new": 20498250,
+        "old": 20510792,
+        "pre": 20696417
+      }
+    },
+    {
+      "many_functions-forward/linux-x64": {
+        "pre": 5799792,
+        "old": 5962834,
+        "new": 5799875
+      },
+      "records/linux-arm64": {
+        "new": 4334791,
+        "pre": 4434125,
+        "old": 4356041
+      },
+      "oil/linux-arm64": {
+        "new": 15187292,
+        "pre": 6173416,
+        "old": 6202417
+      },
+      "fanout/linux-x64": {
+        "old": 5219917,
+        "new": 4956625,
+        "pre": 5146250
+      },
+      "many_functions-forward/linux-arm64": {
+        "pre": 5986875,
+        "new": 6026250,
+        "old": 5956584
+      },
+      "fanout/linux-arm64": {
+        "old": 5281000,
+        "new": 5298667,
+        "pre": 5179708
+      },
+      "ojq/linux-arm64": {
+        "pre": 20415875,
+        "new": 20563542,
+        "old": 20523750
+      },
+      "ojq/linux-x64": {
+        "pre": 21021333,
+        "old": 21060166,
+        "new": 20820166
+      },
+      "records/linux-x64": {
+        "new": 4701000,
+        "old": 4650459,
+        "pre": 4439292
+      },
+      "oil/linux-x64": {
+        "pre": 15148583,
+        "old": 15613167,
+        "new": 15567500
+      }
+    },
+    {
+      "fanout/linux-x64": {
+        "new": 5466125,
+        "old": 5137000,
+        "pre": 4927708
+      },
+      "many_functions-forward/linux-arm64": {
+        "old": 15235833,
+        "new": 15153708,
+        "pre": 15178708
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 15492417,
+        "new": 6472292,
+        "pre": 5886792
+      },
+      "ojq/linux-arm64": {
+        "old": 20555584,
+        "new": 20711458,
+        "pre": 20600542
+      },
+      "oil/linux-arm64": {
+        "pre": 6383959,
+        "new": 6317541,
+        "old": 6379000
+      },
+      "ojq/linux-x64": {
+        "pre": 20959542,
+        "new": 20941875,
+        "old": 20967750
+      },
+      "records/linux-x64": {
+        "new": 4652208,
+        "pre": 4576292,
+        "old": 4573625
+      },
+      "records/linux-arm64": {
+        "new": 4421875,
+        "pre": 4387208,
+        "old": 4422083
+      },
+      "fanout/linux-arm64": {
+        "new": 4796375,
+        "old": 5174625,
+        "pre": 5125500
+      },
+      "oil/linux-x64": {
+        "old": 15645416,
+        "new": 15396708,
+        "pre": 15618625
+      }
+    },
+    {
+      "fanout/linux-arm64": {
+        "old": 14257667,
+        "pre": 5236750,
+        "new": 5271042
+      },
+      "many_functions-forward/linux-arm64": {
+        "old": 6004583,
+        "new": 15080667,
+        "pre": 6121375
+      },
+      "oil/linux-arm64": {
+        "new": 6177667,
+        "pre": 15204792,
+        "old": 15615500
+      },
+      "oil/linux-x64": {
+        "new": 15483125,
+        "pre": 15829000,
+        "old": 15857250
+      },
+      "records/linux-arm64": {
+        "pre": 4832666,
+        "old": 4367458,
+        "new": 4404959
+      },
+      "records/linux-x64": {
+        "old": 4529375,
+        "new": 4346000,
+        "pre": 4496583
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 6063875,
+        "new": 5783625,
+        "pre": 6057959
+      },
+      "ojq/linux-x64": {
+        "pre": 20974042,
+        "old": 21242416,
+        "new": 21259958
+      },
+      "ojq/linux-arm64": {
+        "new": 15001167,
+        "pre": 20950542,
+        "old": 20882625
+      },
+      "fanout/linux-x64": {
+        "old": 5325125,
+        "pre": 5164375,
+        "new": 5029167
+      }
+    },
+    {
+      "records/linux-x64": {
+        "new": 4635375,
+        "old": 4433416,
+        "pre": 4639084
+      },
+      "ojq/linux-x64": {
+        "new": 20779209,
+        "pre": 20950584,
+        "old": 20914750
+      },
+      "many_functions-forward/linux-arm64": {
+        "pre": 15241250,
+        "old": 6404084,
+        "new": 6045042
+      },
+      "fanout/linux-arm64": {
+        "new": 5139417,
+        "pre": 5136666,
+        "old": 5055208
+      },
+      "fanout/linux-x64": {
+        "pre": 5091541,
+        "new": 5162333,
+        "old": 5229208
+      },
+      "oil/linux-arm64": {
+        "new": 6016584,
+        "pre": 6273125,
+        "old": 6307125
+      },
+      "records/linux-arm64": {
+        "pre": 4448666,
+        "old": 4308375,
+        "new": 4393917
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 11718667,
+        "pre": 5782750,
+        "new": 5751875
+      },
+      "ojq/linux-arm64": {
+        "pre": 20329292,
+        "old": 20391125,
+        "new": 20463625
+      },
+      "oil/linux-x64": {
+        "old": 15688208,
+        "new": 6343334,
+        "pre": 6258875
+      }
+    },
+    {
+      "ojq/linux-arm64": {
+        "old": 20430667,
+        "new": 20489125,
+        "pre": 20612000
+      },
+      "oil/linux-arm64": {
+        "new": 6088250,
+        "old": 15182209,
+        "pre": 5988709
+      },
+      "oil/linux-x64": {
+        "new": 6128209,
+        "old": 6319500,
+        "pre": 15096833
+      },
+      "records/linux-x64": {
+        "pre": 4450500,
+        "new": 4243166,
+        "old": 4449834
+      },
+      "many_functions-forward/linux-arm64": {
+        "old": 6103000,
+        "new": 15063875,
+        "pre": 15013583
+      },
+      "ojq/linux-x64": {
+        "old": 21209542,
+        "new": 20925084,
+        "pre": 20910375
+      },
+      "records/linux-arm64": {
+        "new": 13339042,
+        "pre": 4572542,
+        "old": 4359292
+      },
+      "fanout/linux-arm64": {
+        "pre": 4957875,
+        "new": 4919792,
+        "old": 4998166
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 14951625,
+        "new": 5805750,
+        "pre": 14914542
+      },
+      "fanout/linux-x64": {
+        "new": 6398625,
+        "old": 5707792,
+        "pre": 5463541
+      }
+    },
+    {
+      "ojq/linux-arm64": {
+        "old": 21936125,
+        "new": 20849250,
+        "pre": 20487458
+      },
+      "fanout/linux-x64": {
+        "old": 5320500,
+        "new": 5195375,
+        "pre": 5515917
+      },
+      "fanout/linux-arm64": {
+        "new": 5133375,
+        "old": 4885333,
+        "pre": 14122459
+      },
+      "records/linux-arm64": {
+        "new": 4292125,
+        "old": 4421625,
+        "pre": 4329625
+      },
+      "ojq/linux-x64": {
+        "pre": 20740750,
+        "new": 20708250,
+        "old": 20577416
+      },
+      "many_functions-forward/linux-arm64": {
+        "pre": 14978917,
+        "old": 15245750,
+        "new": 6465125
+      },
+      "oil/linux-x64": {
+        "old": 15348333,
+        "pre": 15302709,
+        "new": 6461834
+      },
+      "oil/linux-arm64": {
+        "old": 15171750,
+        "pre": 15396708,
+        "new": 6803208
+      },
+      "records/linux-x64": {
+        "old": 4294834,
+        "new": 4256333,
+        "pre": 4244417
+      },
+      "many_functions-forward/linux-x64": {
+        "pre": 14741750,
+        "old": 15060459,
+        "new": 14967292
+      }
+    },
+    {
+      "ojq/linux-x64": {
+        "new": 11963917,
+        "pre": 21106250,
+        "old": 20943291
+      },
+      "oil/linux-x64": {
+        "new": 15226500,
+        "old": 15445792,
+        "pre": 15610333
+      },
+      "fanout/linux-x64": {
+        "new": 5332416,
+        "pre": 4975833,
+        "old": 4987292
+      },
+      "many_functions-forward/linux-arm64": {
+        "new": 14973708,
+        "old": 15080708,
+        "pre": 14881500
+      },
+      "many_functions-forward/linux-x64": {
+        "new": 15437792,
+        "old": 15545458,
+        "pre": 15202250
+      },
+      "records/linux-arm64": {
+        "pre": 4758084,
+        "new": 13693042,
+        "old": 13701750
+      },
+      "fanout/linux-arm64": {
+        "new": 5628750,
+        "pre": 5401625,
+        "old": 5267042
+      },
+      "ojq/linux-arm64": {
+        "pre": 20663500,
+        "old": 20483166,
+        "new": 20441417
+      },
+      "records/linux-x64": {
+        "pre": 4458292,
+        "new": 4421208,
+        "old": 4378958
+      },
+      "oil/linux-arm64": {
+        "pre": 15160458,
+        "new": 6015167,
+        "old": 6120958
+      }
+    },
+    {
+      "many_functions-forward/linux-arm64": {
+        "pre": 14947959,
+        "new": 15133125,
+        "old": 15504333
+      },
+      "records/linux-x64": {
+        "new": 4606375,
+        "pre": 4656375,
+        "old": 4193750
+      },
+      "records/linux-arm64": {
+        "pre": 4168000,
+        "old": 4121709,
+        "new": 4283917
+      },
+      "fanout/linux-arm64": {
+        "new": 13827250,
+        "pre": 14145125,
+        "old": 5245667
+      },
+      "oil/linux-arm64": {
+        "new": 15185875,
+        "old": 6349291,
+        "pre": 6107875
+      },
+      "many_functions-forward/linux-x64": {
+        "pre": 14790834,
+        "new": 14978375,
+        "old": 15433875
+      },
+      "ojq/linux-x64": {
+        "old": 21080250,
+        "new": 20819292,
+        "pre": 11899416
+      },
+      "oil/linux-x64": {
+        "pre": 15393375,
+        "old": 15318208,
+        "new": 15332834
+      },
+      "ojq/linux-arm64": {
+        "old": 20545417,
+        "pre": 20511416,
+        "new": 20411459
+      },
+      "fanout/linux-x64": {
+        "old": 5146833,
+        "pre": 4764958,
+        "new": 5000375
+      }
+    },
+    {
+      "oil/linux-x64": {
+        "old": 15245417,
+        "new": 6477291,
+        "pre": 6065666
+      },
+      "fanout/linux-arm64": {
+        "pre": 4779125,
+        "new": 4831625,
+        "old": 4864750
+      },
+      "ojq/linux-arm64": {
+        "old": 20463500,
+        "new": 20631375,
+        "pre": 20457792
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 15274625,
+        "new": 14905208,
+        "pre": 15458291
+      },
+      "ojq/linux-x64": {
+        "pre": 12161833,
+        "new": 20783041,
+        "old": 20837541
+      },
+      "oil/linux-arm64": {
+        "new": 15249834,
+        "pre": 15318916,
+        "old": 15412666
+      },
+      "records/linux-arm64": {
+        "new": 4748666,
+        "old": 4371709,
+        "pre": 13293083
+      },
+      "many_functions-forward/linux-arm64": {
+        "new": 15055916,
+        "pre": 15273458,
+        "old": 15548750
+      },
+      "fanout/linux-x64": {
+        "new": 5382833,
+        "old": 5033333,
+        "pre": 4881667
+      },
+      "records/linux-x64": {
+        "new": 4371625,
+        "old": 4284917,
+        "pre": 4374500
+      }
+    },
+    {
+      "records/linux-x64": {
+        "pre": 4351958,
+        "new": 4372583,
+        "old": 4289875
+      },
+      "oil/linux-x64": {
+        "old": 15317791,
+        "pre": 15478666,
+        "new": 15577750
+      },
+      "fanout/linux-x64": {
+        "new": 5396208,
+        "old": 5052875,
+        "pre": 4726667
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 15043292,
+        "pre": 15017500,
+        "new": 15290291
+      },
+      "ojq/linux-arm64": {
+        "new": 20730208,
+        "pre": 11640417,
+        "old": 20661625
+      },
+      "records/linux-arm64": {
+        "old": 13538125,
+        "pre": 13486541,
+        "new": 13646000
+      },
+      "many_functions-forward/linux-arm64": {
+        "old": 15933583,
+        "pre": 15904625,
+        "new": 16098750
+      },
+      "fanout/linux-arm64": {
+        "new": 6058416,
+        "pre": 5501334,
+        "old": 5361417
+      },
+      "ojq/linux-x64": {
+        "new": 20711167,
+        "pre": 20916125,
+        "old": 20966125
+      },
+      "oil/linux-arm64": {
+        "new": 15314042,
+        "pre": 6429667,
+        "old": 6237292
+      }
+    },
+    {
+      "ojq/linux-x64": {
+        "new": 20970875,
+        "old": 11874583,
+        "pre": 20979333
+      },
+      "fanout/linux-x64": {
+        "pre": 5175208,
+        "new": 5203125,
+        "old": 4948542
+      },
+      "records/linux-x64": {
+        "new": 4402750,
+        "old": 4379458,
+        "pre": 4510916
+      },
+      "many_functions-forward/linux-x64": {
+        "pre": 14805416,
+        "old": 15138291,
+        "new": 6069667
+      },
+      "records/linux-arm64": {
+        "pre": 13381583,
+        "new": 4429791,
+        "old": 4288667
+      },
+      "oil/linux-x64": {
+        "new": 6153125,
+        "pre": 15441541,
+        "old": 15443041
+      },
+      "many_functions-forward/linux-arm64": {
+        "pre": 6002000,
+        "new": 5865916,
+        "old": 15104917
+      },
+      "fanout/linux-arm64": {
+        "new": 13965000,
+        "old": 5392625,
+        "pre": 4920625
+      },
+      "oil/linux-arm64": {
+        "pre": 15154667,
+        "old": 6434541,
+        "new": 15144500
+      },
+      "ojq/linux-arm64": {
+        "old": 20444084,
+        "new": 20460125,
+        "pre": 20400583
+      }
+    },
+    {
+      "fanout/linux-x64": {
+        "old": 5151041,
+        "new": 4944833,
+        "pre": 4772375
+      },
+      "records/linux-x64": {
+        "new": 13208625,
+        "old": 4275833,
+        "pre": 4535917
+      },
+      "ojq/linux-x64": {
+        "pre": 20486250,
+        "old": 20829667,
+        "new": 20842417
+      },
+      "fanout/linux-arm64": {
+        "old": 5218959,
+        "new": 13795750,
+        "pre": 5148416
+      },
+      "ojq/linux-arm64": {
+        "new": 20389958,
+        "old": 20565625,
+        "pre": 20353209
+      },
+      "oil/linux-arm64": {
+        "pre": 15369792,
+        "old": 15410458,
+        "new": 15594041
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 6464166,
+        "pre": 5641917,
+        "new": 14665833
+      },
+      "records/linux-arm64": {
+        "old": 4383917,
+        "new": 4218125,
+        "pre": 4262792
+      },
+      "many_functions-forward/linux-arm64": {
+        "old": 14986541,
+        "new": 6154833,
+        "pre": 5760458
+      },
+      "oil/linux-x64": {
+        "old": 6323584,
+        "new": 6018584,
+        "pre": 6068000
+      }
+    },
+    {
+      "oil/linux-x64": {
+        "old": 6417000,
+        "pre": 6211500,
+        "new": 6227750
+      },
+      "many_functions-forward/linux-arm64": {
+        "new": 15055834,
+        "pre": 15047000,
+        "old": 6635500
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 5901208,
+        "new": 14614792,
+        "pre": 6008625
+      },
+      "ojq/linux-x64": {
+        "pre": 20949292,
+        "old": 21072583,
+        "new": 20893791
+      },
+      "oil/linux-arm64": {
+        "old": 15434458,
+        "new": 5987708,
+        "pre": 15222958
+      },
+      "records/linux-arm64": {
+        "pre": 13398875,
+        "new": 4546125,
+        "old": 4289458
+      },
+      "records/linux-x64": {
+        "old": 4301958,
+        "new": 4535500,
+        "pre": 4453042
+      },
+      "fanout/linux-arm64": {
+        "pre": 4869542,
+        "new": 4858167,
+        "old": 5006625
+      },
+      "fanout/linux-x64": {
+        "old": 14172209,
+        "new": 4997375,
+        "pre": 4964416
+      },
+      "ojq/linux-arm64": {
+        "pre": 20219500,
+        "old": 20442875,
+        "new": 11493208
+      }
+    },
+    {
+      "fanout/linux-x64": {
+        "old": 5022250,
+        "pre": 4767042,
+        "new": 4963084
+      },
+      "oil/linux-x64": {
+        "old": 15495833,
+        "new": 6414209,
+        "pre": 15324083
+      },
+      "records/linux-arm64": {
+        "new": 4395375,
+        "old": 4248084,
+        "pre": 4107875
+      },
+      "records/linux-x64": {
+        "old": 4467042,
+        "pre": 4182792,
+        "new": 4464708
+      },
+      "oil/linux-arm64": {
+        "pre": 6134083,
+        "old": 6289666,
+        "new": 6139792
+      },
+      "ojq/linux-x64": {
+        "new": 20716958,
+        "pre": 11852959,
+        "old": 20704083
+      },
+      "many_functions-forward/linux-x64": {
+        "new": 14903584,
+        "old": 15164041,
+        "pre": 6349084
+      },
+      "fanout/linux-arm64": {
+        "old": 14345750,
+        "pre": 13937833,
+        "new": 14592292
+      },
+      "ojq/linux-arm64": {
+        "old": 21057708,
+        "new": 21310833,
+        "pre": 20467166
+      },
+      "many_functions-forward/linux-arm64": {
+        "new": 15415583,
+        "pre": 6245667,
+        "old": 14940584
+      }
+    },
+    {
+      "records/linux-x64": {
+        "new": 4395958,
+        "old": 4492458,
+        "pre": 4308750
+      },
+      "ojq/linux-arm64": {
+        "pre": 20598000,
+        "new": 11496917,
+        "old": 11364167
+      },
+      "fanout/linux-arm64": {
+        "old": 14020625,
+        "new": 14094500,
+        "pre": 5056625
+      },
+      "oil/linux-x64": {
+        "old": 6489208,
+        "pre": 6230666,
+        "new": 15176875
+      },
+      "many_functions-forward/linux-arm64": {
+        "new": 6109625,
+        "pre": 5900875,
+        "old": 6038625
+      },
+      "fanout/linux-x64": {
+        "pre": 5056250,
+        "new": 4973083,
+        "old": 5013958
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 6084959,
+        "pre": 6057584,
+        "new": 14780667
+      },
+      "oil/linux-arm64": {
+        "new": 6380167,
+        "old": 6065167,
+        "pre": 6093375
+      },
+      "records/linux-arm64": {
+        "pre": 4421375,
+        "old": 13638125,
+        "new": 13490625
+      },
+      "ojq/linux-x64": {
+        "old": 21097500,
+        "pre": 20978500,
+        "new": 20795083
+      }
+    },
+    {
+      "fanout/linux-arm64": {
+        "new": 5064208,
+        "pre": 13884375,
+        "old": 5138000
+      },
+      "ojq/linux-arm64": {
+        "new": 20701583,
+        "pre": 11277959,
+        "old": 20741917
+      },
+      "records/linux-x64": {
+        "old": 4664416,
+        "new": 4556500,
+        "pre": 4508666
+      },
+      "many_functions-forward/linux-x64": {
+        "new": 14903167,
+        "old": 15308792,
+        "pre": 15075042
+      },
+      "records/linux-arm64": {
+        "new": 4435958,
+        "pre": 4261292,
+        "old": 13162666
+      },
+      "fanout/linux-x64": {
+        "old": 4988584,
+        "new": 4739709,
+        "pre": 4926000
+      },
+      "oil/linux-x64": {
+        "new": 15295500,
+        "pre": 6511959,
+        "old": 6434292
+      },
+      "oil/linux-arm64": {
+        "old": 15303375,
+        "new": 6066875,
+        "pre": 6112250
+      },
+      "many_functions-forward/linux-arm64": {
+        "old": 5996166,
+        "new": 14894042,
+        "pre": 14927500
+      },
+      "ojq/linux-x64": {
+        "new": 20813833,
+        "old": 20793417,
+        "pre": 21041042
+      }
+    },
+    {
+      "many_functions-forward/linux-arm64": {
+        "new": 14907291,
+        "old": 6460959,
+        "pre": 5821584
+      },
+      "oil/linux-x64": {
+        "pre": 15140125,
+        "new": 15383042,
+        "old": 15893334
+      },
+      "fanout/linux-x64": {
+        "old": 5545167,
+        "pre": 5023250,
+        "new": 4904584
+      },
+      "records/linux-arm64": {
+        "pre": 4192667,
+        "new": 4173041,
+        "old": 4221208
+      },
+      "many_functions-forward/linux-x64": {
+        "new": 20979375,
+        "old": 16747542,
+        "pre": 15248750
+      },
+      "oil/linux-arm64": {
+        "pre": 15817416,
+        "new": 6946250,
+        "old": 15436709
+      },
+      "records/linux-x64": {
+        "old": 4665584,
+        "pre": 4410833,
+        "new": 4168542
+      },
+      "ojq/linux-arm64": {
+        "new": 20360125,
+        "pre": 11473125,
+        "old": 20538625
+      },
+      "ojq/linux-x64": {
+        "new": 11666167,
+        "old": 21048583,
+        "pre": 21033500
+      },
+      "fanout/linux-arm64": {
+        "old": 14151625,
+        "new": 14078875,
+        "pre": 14301417
+      }
+    },
+    {
+      "records/linux-x64": {
+        "old": 4790292,
+        "pre": 4593958,
+        "new": 4267833
+      },
+      "many_functions-forward/linux-x64": {
+        "pre": 5823625,
+        "old": 5860125,
+        "new": 5702000
+      },
+      "fanout/linux-x64": {
+        "new": 4936666,
+        "old": 4910333,
+        "pre": 5030250
+      },
+      "ojq/linux-x64": {
+        "old": 20985125,
+        "new": 21001875,
+        "pre": 21157625
+      },
+      "oil/linux-x64": {
+        "old": 6764958,
+        "new": 6455250,
+        "pre": 6416750
+      },
+      "many_functions-forward/linux-arm64": {
+        "old": 6239959,
+        "pre": 6208250,
+        "new": 6011583
+      },
+      "ojq/linux-arm64": {
+        "old": 20756875,
+        "pre": 20725541,
+        "new": 20523250
+      },
+      "oil/linux-arm64": {
+        "new": 15640750,
+        "pre": 15567083,
+        "old": 6586000
+      },
+      "fanout/linux-arm64": {
+        "old": 5136500,
+        "new": 5180916,
+        "pre": 5003584
+      },
+      "records/linux-arm64": {
+        "pre": 4527875,
+        "new": 4492584,
+        "old": 4436000
+      }
+    },
+    {
+      "many_functions-forward/linux-arm64": {
+        "old": 6405709,
+        "pre": 6073083,
+        "new": 6027042
+      },
+      "oil/linux-arm64": {
+        "pre": 6602084,
+        "new": 6292334,
+        "old": 6405625
+      },
+      "ojq/linux-x64": {
+        "pre": 21124791,
+        "new": 20956375,
+        "old": 11996459
+      },
+      "records/linux-x64": {
+        "new": 4773958,
+        "pre": 4560084,
+        "old": 4344083
+      },
+      "records/linux-arm64": {
+        "new": 4591541,
+        "old": 4194250,
+        "pre": 4369000
+      },
+      "oil/linux-x64": {
+        "old": 6553000,
+        "pre": 6449458,
+        "new": 15435583
+      },
+      "fanout/linux-arm64": {
+        "pre": 5166917,
+        "old": 5214375,
+        "new": 5057125
+      },
+      "ojq/linux-arm64": {
+        "new": 20622167,
+        "pre": 20609917,
+        "old": 11614750
+      },
+      "fanout/linux-x64": {
+        "new": 5094834,
+        "pre": 5112667,
+        "old": 5267416
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 6219208,
+        "new": 6072417,
+        "pre": 5900334
+      }
+    },
+    {
+      "many_functions-forward/linux-arm64": {
+        "new": 6085584,
+        "pre": 5976000,
+        "old": 15358458
+      },
+      "oil/linux-x64": {
+        "pre": 18822584,
+        "old": 15898167,
+        "new": 6546292
+      },
+      "records/linux-x64": {
+        "old": 4666125,
+        "new": 4547000,
+        "pre": 4337083
+      },
+      "ojq/linux-arm64": {
+        "pre": 20627833,
+        "new": 20517417,
+        "old": 20547208
+      },
+      "records/linux-arm64": {
+        "pre": 4472083,
+        "new": 4469084,
+        "old": 4453708
+      },
+      "fanout/linux-arm64": {
+        "pre": 5073583,
+        "old": 5232250,
+        "new": 14198084
+      },
+      "ojq/linux-x64": {
+        "new": 11770667,
+        "old": 12022250,
+        "pre": 11917042
+      },
+      "many_functions-forward/linux-x64": {
+        "new": 6007292,
+        "pre": 5940083,
+        "old": 6100125
+      },
+      "oil/linux-arm64": {
+        "pre": 6295417,
+        "new": 6407583,
+        "old": 6752209
+      },
+      "fanout/linux-x64": {
+        "old": 5241042,
+        "new": 5057750,
+        "pre": 5175792
+      }
+    },
+    {
+      "many_functions-forward/linux-arm64": {
+        "new": 6048458,
+        "old": 6164459,
+        "pre": 6151708
+      },
+      "oil/linux-x64": {
+        "pre": 6384333,
+        "new": 6253417,
+        "old": 6614042
+      },
+      "ojq/linux-arm64": {
+        "new": 20828000,
+        "pre": 20688666,
+        "old": 20891584
+      },
+      "many_functions-forward/linux-x64": {
+        "new": 15083291,
+        "pre": 6156625,
+        "old": 6128791
+      },
+      "fanout/linux-x64": {
+        "old": 5234708,
+        "new": 4959625,
+        "pre": 4928417
+      },
+      "ojq/linux-x64": {
+        "old": 11944833,
+        "pre": 12043750,
+        "new": 21094042
+      },
+      "records/linux-arm64": {
+        "old": 4545000,
+        "pre": 4480750,
+        "new": 4768459
+      },
+      "records/linux-x64": {
+        "new": 4400792,
+        "old": 4627500,
+        "pre": 4532375
+      },
+      "fanout/linux-arm64": {
+        "old": 5309042,
+        "pre": 5076292,
+        "new": 5168792
+      },
+      "oil/linux-arm64": {
+        "pre": 6442291,
+        "old": 15405000,
+        "new": 6307791
+      }
+    },
+    {
+      "records/linux-arm64": {
+        "old": 4495333,
+        "pre": 4526750,
+        "new": 13363791
+      },
+      "fanout/linux-arm64": {
+        "pre": 5095250,
+        "new": 5057750,
+        "old": 5032917
+      },
+      "ojq/linux-arm64": {
+        "new": 20572000,
+        "pre": 20691084,
+        "old": 20566459
+      },
+      "ojq/linux-x64": {
+        "new": 12044833,
+        "old": 11918083,
+        "pre": 17657375
+      },
+      "records/linux-x64": {
+        "pre": 13341750,
+        "new": 4943917,
+        "old": 4742459
+      },
+      "many_functions-forward/linux-arm64": {
+        "new": 14295250,
+        "pre": 15420250,
+        "old": 6348917
+      },
+      "many_functions-forward/linux-x64": {
+        "new": 5898417,
+        "old": 5812875,
+        "pre": 5936500
+      },
+      "oil/linux-arm64": {
+        "new": 6234292,
+        "pre": 6036667,
+        "old": 6464875
+      },
+      "oil/linux-x64": {
+        "new": 15516875,
+        "pre": 15539667,
+        "old": 6633791
+      },
+      "fanout/linux-x64": {
+        "old": 5127750,
+        "new": 4678292,
+        "pre": 4745667
+      }
+    },
+    {
+      "records/linux-arm64": {
+        "new": 4365167,
+        "old": 4101709,
+        "pre": 4252042
+      },
+      "oil/linux-arm64": {
+        "old": 6196750,
+        "new": 15069042,
+        "pre": 6361875
+      },
+      "ojq/linux-x64": {
+        "pre": 11763834,
+        "new": 21040833,
+        "old": 20980709
+      },
+      "ojq/linux-arm64": {
+        "new": 20739250,
+        "pre": 20444000,
+        "old": 20478833
+      },
+      "fanout/linux-x64": {
+        "new": 5136333,
+        "pre": 4794041,
+        "old": 4936083
+      },
+      "records/linux-x64": {
+        "new": 4503208,
+        "pre": 4249292,
+        "old": 4222666
+      },
+      "many_functions-forward/linux-arm64": {
+        "old": 5992500,
+        "pre": 5801500,
+        "new": 14979125
+      },
+      "fanout/linux-arm64": {
+        "old": 5154417,
+        "new": 13872292,
+        "pre": 5001833
+      },
+      "oil/linux-x64": {
+        "pre": 6372042,
+        "new": 6170625,
+        "old": 6487334
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 6033667,
+        "pre": 5910041,
+        "new": 5757583
+      }
+    },
+    {
+      "many_functions-forward/linux-x64": {
+        "old": 5875333,
+        "pre": 5843084,
+        "new": 5756583
+      },
+      "records/linux-arm64": {
+        "new": 13195500,
+        "old": 4437417,
+        "pre": 4329209
+      },
+      "ojq/linux-x64": {
+        "new": 11716208,
+        "old": 11967500,
+        "pre": 21125500
+      },
+      "oil/linux-x64": {
+        "new": 6296959,
+        "pre": 15454750,
+        "old": 6528584
+      },
+      "many_functions-forward/linux-arm64": {
+        "old": 6072625,
+        "pre": 6035167,
+        "new": 15114208
+      },
+      "ojq/linux-arm64": {
+        "old": 20350375,
+        "pre": 20508834,
+        "new": 20530583
+      },
+      "oil/linux-arm64": {
+        "old": 15587833,
+        "new": 15180708,
+        "pre": 6558167
+      },
+      "fanout/linux-arm64": {
+        "new": 5091834,
+        "old": 5043292,
+        "pre": 4741708
+      },
+      "fanout/linux-x64": {
+        "new": 4868250,
+        "old": 4980125,
+        "pre": 4944750
+      },
+      "records/linux-x64": {
+        "new": 4405125,
+        "old": 4369458,
+        "pre": 4263375
+      }
+    },
+    {
+      "oil/linux-x64": {
+        "old": 6585583,
+        "pre": 6400542,
+        "new": 15637917
+      },
+      "oil/linux-arm64": {
+        "old": 15722667,
+        "new": 15176375,
+        "pre": 6389792
+      },
+      "ojq/linux-x64": {
+        "old": 20931667,
+        "pre": 20848500,
+        "new": 20794459
+      },
+      "records/linux-x64": {
+        "new": 4418333,
+        "pre": 4445042,
+        "old": 4218334
+      },
+      "fanout/linux-x64": {
+        "old": 5189583,
+        "new": 4883833,
+        "pre": 4939833
+      },
+      "many_functions-forward/linux-arm64": {
+        "new": 14985042,
+        "pre": 15040666,
+        "old": 15332417
+      },
+      "many_functions-forward/linux-x64": {
+        "new": 15080958,
+        "old": 15260583,
+        "pre": 6401458
+      },
+      "ojq/linux-arm64": {
+        "pre": 20790459,
+        "new": 20503500,
+        "old": 20665833
+      },
+      "fanout/linux-arm64": {
+        "pre": 4979667,
+        "old": 5023625,
+        "new": 4732417
+      },
+      "records/linux-arm64": {
+        "old": 4210083,
+        "pre": 13235833,
+        "new": 4278542
+      }
+    },
+    {
+      "oil/linux-x64": {
+        "new": 6265959,
+        "pre": 6284083,
+        "old": 15372459
+      },
+      "records/linux-arm64": {
+        "pre": 4281542,
+        "old": 13271375,
+        "new": 4355292
+      },
+      "many_functions-forward/linux-arm64": {
+        "new": 14859708,
+        "pre": 6116042,
+        "old": 5848375
+      },
+      "ojq/linux-x64": {
+        "old": 11650459,
+        "new": 11518958,
+        "pre": 11569042
+      },
+      "ojq/linux-arm64": {
+        "old": 20444750,
+        "new": 20644875,
+        "pre": 20622125
+      },
+      "many_functions-forward/linux-x64": {
+        "new": 14818292,
+        "pre": 6309292,
+        "old": 15087625
+      },
+      "oil/linux-arm64": {
+        "old": 6275250,
+        "pre": 6072250,
+        "new": 5831292
+      },
+      "fanout/linux-arm64": {
+        "old": 5056000,
+        "pre": 5058833,
+        "new": 5047750
+      },
+      "records/linux-x64": {
+        "pre": 4219541,
+        "old": 4434125,
+        "new": 4452125
+      },
+      "fanout/linux-x64": {
+        "old": 5011333,
+        "pre": 5007750,
+        "new": 4802750
+      }
+    },
+    {
+      "ojq/linux-arm64": {
+        "old": 20579750,
+        "new": 20427667,
+        "pre": 20415333
+      },
+      "ojq/linux-x64": {
+        "old": 20729709,
+        "pre": 11843084,
+        "new": 20807417
+      },
+      "records/linux-arm64": {
+        "pre": 4584084,
+        "old": 4207000,
+        "new": 13310209
+      },
+      "many_functions-forward/linux-arm64": {
+        "pre": 14910458,
+        "old": 6274958,
+        "new": 6065084
+      },
+      "many_functions-forward/linux-x64": {
+        "pre": 5840167,
+        "new": 15049958,
+        "old": 6154042
+      },
+      "records/linux-x64": {
+        "pre": 4486584,
+        "new": 4439917,
+        "old": 4251917
+      },
+      "oil/linux-arm64": {
+        "new": 6015667,
+        "pre": 14990125,
+        "old": 6317709
+      },
+      "fanout/linux-x64": {
+        "old": 4886167,
+        "pre": 5002084,
+        "new": 5008167
+      },
+      "fanout/linux-arm64": {
+        "new": 4824750,
+        "pre": 13984416,
+        "old": 5198041
+      },
+      "oil/linux-x64": {
+        "old": 15402875,
+        "pre": 6364583,
+        "new": 6272167
+      }
+    },
+    {
+      "ojq/linux-x64": {
+        "old": 12014375,
+        "pre": 20923583,
+        "new": 20878834
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 5991292,
+        "new": 5759750,
+        "pre": 14683583
+      },
+      "records/linux-arm64": {
+        "pre": 4391833,
+        "new": 4288084,
+        "old": 4282708
+      },
+      "records/linux-x64": {
+        "new": 4394084,
+        "old": 13295709,
+        "pre": 4556500
+      },
+      "oil/linux-arm64": {
+        "new": 6154542,
+        "pre": 15260417,
+        "old": 6343458
+      },
+      "oil/linux-x64": {
+        "old": 6207709,
+        "pre": 6258458,
+        "new": 15204584
+      },
+      "ojq/linux-arm64": {
+        "new": 20441458,
+        "old": 20380500,
+        "pre": 20461083
+      },
+      "fanout/linux-arm64": {
+        "old": 14198792,
+        "new": 5281375,
+        "pre": 5007375
+      },
+      "many_functions-forward/linux-arm64": {
+        "old": 15167000,
+        "pre": 5912167,
+        "new": 5757583
+      },
+      "fanout/linux-x64": {
+        "new": 4970958,
+        "old": 5008667,
+        "pre": 5054916
+      }
+    },
+    {
+      "many_functions-forward/linux-arm64": {
+        "old": 15082459,
+        "new": 6062625,
+        "pre": 5772916
+      },
+      "many_functions-forward/linux-x64": {
+        "new": 5766042,
+        "pre": 5691541,
+        "old": 5982333
+      },
+      "records/linux-x64": {
+        "pre": 4351916,
+        "new": 4328375,
+        "old": 4532000
+      },
+      "ojq/linux-arm64": {
+        "old": 20565375,
+        "pre": 20661084,
+        "new": 20511292
+      },
+      "records/linux-arm64": {
+        "new": 13480083,
+        "pre": 13253500,
+        "old": 4605333
+      },
+      "fanout/linux-arm64": {
+        "new": 5343459,
+        "old": 5076375,
+        "pre": 4800959
+      },
+      "fanout/linux-x64": {
+        "old": 4836417,
+        "pre": 4809166,
+        "new": 4769709
+      },
+      "oil/linux-arm64": {
+        "new": 6097500,
+        "old": 15176667,
+        "pre": 6149625
+      },
+      "oil/linux-x64": {
+        "new": 6301000,
+        "pre": 6377666,
+        "old": 15409750
+      },
+      "ojq/linux-x64": {
+        "pre": 21043375,
+        "old": 11810000,
+        "new": 11720500
+      }
+    },
+    {
+      "oil/linux-arm64": {
+        "pre": 6286375,
+        "new": 6093792,
+        "old": 6280083
+      },
+      "records/linux-arm64": {
+        "pre": 4466833,
+        "old": 4244125,
+        "new": 4444000
+      },
+      "oil/linux-x64": {
+        "new": 6186292,
+        "pre": 6377875,
+        "old": 6456167
+      },
+      "records/linux-x64": {
+        "old": 4354000,
+        "pre": 4364125,
+        "new": 4412875
+      },
+      "ojq/linux-arm64": {
+        "old": 20565500,
+        "pre": 20545000,
+        "new": 20658500
+      },
+      "many_functions-forward/linux-arm64": {
+        "pre": 5991584,
+        "old": 6066042,
+        "new": 5835208
+      },
+      "fanout/linux-arm64": {
+        "pre": 4998833,
+        "new": 14021250,
+        "old": 5152084
+      },
+      "many_functions-forward/linux-x64": {
+        "new": 15006167,
+        "old": 6007625,
+        "pre": 5817083
+      },
+      "fanout/linux-x64": {
+        "old": 4966625,
+        "pre": 5181792,
+        "new": 5112125
+      },
+      "ojq/linux-x64": {
+        "pre": 21254041,
+        "old": 11902750,
+        "new": 20685459
+      }
+    },
+    {
+      "oil/linux-arm64": {
+        "pre": 15298041,
+        "new": 6348583,
+        "old": 6157375
+      },
+      "many_functions-forward/linux-x64": {
+        "pre": 5878750,
+        "old": 6193500,
+        "new": 5818334
+      },
+      "fanout/linux-arm64": {
+        "new": 5050084,
+        "pre": 5061542,
+        "old": 5228625
+      },
+      "ojq/linux-arm64": {
+        "old": 11581667,
+        "new": 20373083,
+        "pre": 20601917
+      },
+      "many_functions-forward/linux-arm64": {
+        "pre": 5817708,
+        "new": 15089125,
+        "old": 15169333
+      },
+      "records/linux-arm64": {
+        "old": 13334042,
+        "pre": 4695750,
+        "new": 4508709
+      },
+      "oil/linux-x64": {
+        "old": 15435708,
+        "pre": 15443750,
+        "new": 6355083
+      },
+      "fanout/linux-x64": {
+        "pre": 4984125,
+        "old": 5045542,
+        "new": 4940959
+      },
+      "records/linux-x64": {
+        "old": 4314958,
+        "new": 4383667,
+        "pre": 4478334
+      },
+      "ojq/linux-x64": {
+        "pre": 21658917,
+        "new": 20618084,
+        "old": 20747333
+      }
+    },
+    {
+      "many_functions-forward/linux-arm64": {
+        "pre": 5965333,
+        "new": 5860833,
+        "old": 6131250
+      },
+      "records/linux-arm64": {
+        "new": 13448542,
+        "pre": 13346542,
+        "old": 4436375
+      },
+      "ojq/linux-x64": {
+        "old": 21121333,
+        "pre": 20684959,
+        "new": 11733708
+      },
+      "records/linux-x64": {
+        "pre": 4261625,
+        "old": 4322792,
+        "new": 4322917
+      },
+      "oil/linux-x64": {
+        "pre": 15078541,
+        "new": 6308416,
+        "old": 6227791
+      },
+      "fanout/linux-x64": {
+        "new": 5004542,
+        "pre": 4964750,
+        "old": 5041208
+      },
+      "oil/linux-arm64": {
+        "old": 6435583,
+        "pre": 6241875,
+        "new": 6405583
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 15287167,
+        "new": 14887333,
+        "pre": 15302208
+      },
+      "ojq/linux-arm64": {
+        "pre": 20688958,
+        "old": 20969084,
+        "new": 20296666
+      },
+      "fanout/linux-arm64": {
+        "new": 14029125,
+        "old": 5394958,
+        "pre": 14013041
+      }
+    },
+    {
+      "oil/linux-x64": {
+        "new": 15319708,
+        "old": 15881625,
+        "pre": 15678667
+      },
+      "many_functions-forward/linux-arm64": {
+        "pre": 15224417,
+        "new": 15395459,
+        "old": 6495458
+      },
+      "ojq/linux-x64": {
+        "new": 21028542,
+        "pre": 20933292,
+        "old": 21085333
+      },
+      "fanout/linux-arm64": {
+        "old": 5190000,
+        "pre": 13867000,
+        "new": 5093041
+      },
+      "records/linux-x64": {
+        "old": 4333625,
+        "pre": 4244125,
+        "new": 4322875
+      },
+      "records/linux-arm64": {
+        "pre": 4322125,
+        "old": 13321375,
+        "new": 4205667
+      },
+      "oil/linux-arm64": {
+        "pre": 15120459,
+        "new": 15342667,
+        "old": 15780000
+      },
+      "many_functions-forward/linux-x64": {
+        "new": 15107375,
+        "old": 15633625,
+        "pre": 15423166
+      },
+      "ojq/linux-arm64": {
+        "pre": 21166083,
+        "new": 20573166,
+        "old": 20523625
+      },
+      "fanout/linux-x64": {
+        "new": 5028709,
+        "pre": 4844208,
+        "old": 5178042
+      }
+    },
+    {
+      "fanout/linux-x64": {
+        "pre": 4806125,
+        "new": 4717375,
+        "old": 4897209
+      },
+      "fanout/linux-arm64": {
+        "old": 4962542,
+        "new": 14043250,
+        "pre": 4991250
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 14932541,
+        "pre": 14949125,
+        "new": 14965042
+      },
+      "ojq/linux-x64": {
+        "old": 21636208,
+        "new": 20792125,
+        "pre": 20965750
+      },
+      "oil/linux-arm64": {
+        "new": 15198375,
+        "pre": 15361833,
+        "old": 15433750
+      },
+      "ojq/linux-arm64": {
+        "new": 20865334,
+        "old": 20652917,
+        "pre": 20420875
+      },
+      "records/linux-arm64": {
+        "old": 13378750,
+        "pre": 13462459,
+        "new": 4777750
+      },
+      "oil/linux-x64": {
+        "pre": 15881458,
+        "old": 15569834,
+        "new": 16013459
+      },
+      "records/linux-x64": {
+        "old": 4756708,
+        "pre": 4724000,
+        "new": 4516875
+      },
+      "many_functions-forward/linux-arm64": {
+        "new": 14892667,
+        "pre": 14903958,
+        "old": 15131541
+      }
+    },
+    {
+      "ojq/linux-arm64": {
+        "new": 20828917,
+        "pre": 20514625,
+        "old": 20518666
+      },
+      "fanout/linux-x64": {
+        "new": 5080959,
+        "pre": 4961125,
+        "old": 5036750
+      },
+      "fanout/linux-arm64": {
+        "old": 5092708,
+        "pre": 13817917,
+        "new": 5010959
+      },
+      "ojq/linux-x64": {
+        "pre": 20888666,
+        "new": 20829084,
+        "old": 20946084
+      },
+      "many_functions-forward/linux-x64": {
+        "pre": 5903625,
+        "new": 5723333,
+        "old": 14828875
+      },
+      "records/linux-arm64": {
+        "pre": 13451541,
+        "old": 13648125,
+        "new": 4212000
+      },
+      "records/linux-x64": {
+        "new": 4581333,
+        "pre": 4403792,
+        "old": 4381459
+      },
+      "many_functions-forward/linux-arm64": {
+        "old": 15177334,
+        "pre": 5887750,
+        "new": 14866791
+      },
+      "oil/linux-arm64": {
+        "new": 15247333,
+        "old": 15674583,
+        "pre": 15502125
+      },
+      "oil/linux-x64": {
+        "pre": 6821833,
+        "old": 6673792,
+        "new": 6426333
+      }
+    },
+    {
+      "oil/linux-x64": {
+        "new": 6325333,
+        "old": 6704500,
+        "pre": 6380000
+      },
+      "many_functions-forward/linux-x64": {
+        "pre": 6155625,
+        "old": 6014916,
+        "new": 5813208
+      },
+      "ojq/linux-arm64": {
+        "pre": 20742166,
+        "old": 20754750,
+        "new": 20664458
+      },
+      "fanout/linux-arm64": {
+        "new": 5155792,
+        "old": 5057666,
+        "pre": 4945041
+      },
+      "many_functions-forward/linux-arm64": {
+        "new": 15041292,
+        "old": 6187750,
+        "pre": 5981875
+      },
+      "ojq/linux-x64": {
+        "new": 20927125,
+        "pre": 21076125,
+        "old": 21222708
+      },
+      "fanout/linux-x64": {
+        "new": 5141917,
+        "old": 4976083,
+        "pre": 5297750
+      },
+      "oil/linux-arm64": {
+        "pre": 6300167,
+        "new": 6237834,
+        "old": 6376875
+      },
+      "records/linux-x64": {
+        "new": 4564084,
+        "pre": 4489625,
+        "old": 4524542
+      },
+      "records/linux-arm64": {
+        "new": 4408750,
+        "pre": 4389625,
+        "old": 4474792
+      }
+    },
+    {
+      "ojq/linux-x64": {
+        "new": 21149417,
+        "old": 20886667,
+        "pre": 20939375
+      },
+      "records/linux-arm64": {
+        "old": 4298625,
+        "new": 4288750,
+        "pre": 4308000
+      },
+      "records/linux-x64": {
+        "old": 4458458,
+        "new": 4384500,
+        "pre": 4566125
+      },
+      "fanout/linux-x64": {
+        "new": 5338084,
+        "old": 5075166,
+        "pre": 5047125
+      },
+      "many_functions-forward/linux-x64": {
+        "new": 14968833,
+        "pre": 15014500,
+        "old": 6319083
+      },
+      "oil/linux-arm64": {
+        "old": 15222500,
+        "new": 15377333,
+        "pre": 6370000
+      },
+      "many_functions-forward/linux-arm64": {
+        "new": 6072208,
+        "pre": 6177083,
+        "old": 6163375
+      },
+      "oil/linux-x64": {
+        "old": 6591750,
+        "pre": 6433708,
+        "new": 6561083
+      },
+      "fanout/linux-arm64": {
+        "new": 5251458,
+        "pre": 5149750,
+        "old": 5322833
+      },
+      "ojq/linux-arm64": {
+        "new": 21991917,
+        "pre": 20712750,
+        "old": 20832958
+      }
+    },
+    {
+      "oil/linux-arm64": {
+        "old": 15538041,
+        "new": 15557709,
+        "pre": 15193958
+      },
+      "records/linux-arm64": {
+        "old": 4829750,
+        "new": 4457667,
+        "pre": 4145250
+      },
+      "fanout/linux-x64": {
+        "old": 5187750,
+        "new": 5012084,
+        "pre": 4993500
+      },
+      "many_functions-forward/linux-x64": {
+        "new": 14985334,
+        "pre": 15040583,
+        "old": 15747625
+      },
+      "ojq/linux-arm64": {
+        "old": 21026000,
+        "pre": 11698834,
+        "new": 11716709
+      },
+      "many_functions-forward/linux-arm64": {
+        "old": 15388625,
+        "pre": 15319541,
+        "new": 6293708
+      },
+      "ojq/linux-x64": {
+        "new": 20916208,
+        "old": 20816458,
+        "pre": 22770625
+      },
+      "oil/linux-x64": {
+        "old": 17501209,
+        "new": 16590500,
+        "pre": 10087167
+      },
+      "records/linux-x64": {
+        "new": 4760792,
+        "old": 4798542,
+        "pre": 4617083
+      },
+      "fanout/linux-arm64": {
+        "pre": 5080167,
+        "old": 5308792,
+        "new": 14487791
+      }
+    },
+    {
+      "many_functions-forward/linux-x64": {
+        "pre": 12094875,
+        "old": 6402250,
+        "new": 6124792
+      },
+      "ojq/linux-x64": {
+        "new": 15342750,
+        "pre": 20940459,
+        "old": 12170750
+      },
+      "many_functions-forward/linux-arm64": {
+        "old": 15481875,
+        "new": 5986250,
+        "pre": 15115375
+      },
+      "records/linux-x64": {
+        "new": 4718250,
+        "pre": 4413625,
+        "old": 4568083
+      },
+      "ojq/linux-arm64": {
+        "new": 20847625,
+        "old": 20703917,
+        "pre": 20739917
+      },
+      "fanout/linux-x64": {
+        "old": 5380625,
+        "pre": 5168708,
+        "new": 5113791
+      },
+      "records/linux-arm64": {
+        "new": 13602875,
+        "old": 4573834,
+        "pre": 4544000
+      },
+      "oil/linux-x64": {
+        "new": 6493416,
+        "pre": 6548625,
+        "old": 6486292
+      },
+      "fanout/linux-arm64": {
+        "pre": 5179375,
+        "old": 5046125,
+        "new": 5235167
+      },
+      "oil/linux-arm64": {
+        "old": 15618125,
+        "new": 15286375,
+        "pre": 15761042
+      }
+    },
+    {
+      "fanout/linux-x64": {
+        "old": 5649417,
+        "pre": 5254417,
+        "new": 5150000
+      },
+      "oil/linux-x64": {
+        "new": 6422458,
+        "pre": 6559500,
+        "old": 6491375
+      },
+      "fanout/linux-arm64": {
+        "pre": 4850583,
+        "new": 5215834,
+        "old": 5203875
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 5952417,
+        "pre": 5786041,
+        "new": 6111041
+      },
+      "records/linux-x64": {
+        "new": 4681083,
+        "old": 4477958,
+        "pre": 4414542
+      },
+      "records/linux-arm64": {
+        "old": 4219459,
+        "pre": 4342875,
+        "new": 13561292
+      },
+      "many_functions-forward/linux-arm64": {
+        "new": 15173417,
+        "pre": 15289625,
+        "old": 15491917
+      },
+      "ojq/linux-arm64": {
+        "new": 21764625,
+        "old": 20808708,
+        "pre": 20793584
+      },
+      "ojq/linux-x64": {
+        "pre": 21038792,
+        "old": 20929791,
+        "new": 20941834
+      },
+      "oil/linux-arm64": {
+        "pre": 15493708,
+        "new": 6290208,
+        "old": 6216625
+      }
+    },
+    {
+      "many_functions-forward/linux-arm64": {
+        "new": 5881625,
+        "pre": 6158500,
+        "old": 6164083
+      },
+      "oil/linux-x64": {
+        "old": 6492375,
+        "pre": 6341917,
+        "new": 6316042
+      },
+      "records/linux-x64": {
+        "new": 4621667,
+        "old": 4493209,
+        "pre": 4583958
+      },
+      "ojq/linux-arm64": {
+        "pre": 20606583,
+        "new": 20684458,
+        "old": 20519792
+      },
+      "oil/linux-arm64": {
+        "pre": 15443750,
+        "old": 6244208,
+        "new": 15169417
+      },
+      "fanout/linux-arm64": {
+        "pre": 14225708,
+        "new": 5319500,
+        "old": 5184208
+      },
+      "fanout/linux-x64": {
+        "old": 4850792,
+        "new": 5152333,
+        "pre": 5127084
+      },
+      "ojq/linux-x64": {
+        "old": 12043833,
+        "new": 22035291,
+        "pre": 18817333
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 15143292,
+        "new": 5984834,
+        "pre": 5876334
+      },
+      "records/linux-arm64": {
+        "new": 4405208,
+        "old": 13202583,
+        "pre": 4481916
+      }
+    },
+    {
+      "many_functions-forward/linux-arm64": {
+        "old": 6159584,
+        "pre": 6001709,
+        "new": 5852125
+      },
+      "records/linux-x64": {
+        "pre": 4379625,
+        "new": 4599166,
+        "old": 4420541
+      },
+      "fanout/linux-x64": {
+        "new": 4905459,
+        "old": 4992042,
+        "pre": 5111250
+      },
+      "ojq/linux-arm64": {
+        "pre": 20691583,
+        "new": 20300959,
+        "old": 21066875
+      },
+      "ojq/linux-x64": {
+        "old": 11827500,
+        "pre": 20845708,
+        "new": 11803458
+      },
+      "many_functions-forward/linux-x64": {
+        "new": 6077709,
+        "pre": 5922500,
+        "old": 15168542
+      },
+      "records/linux-arm64": {
+        "new": 4229625,
+        "pre": 4277709,
+        "old": 4209500
+      },
+      "fanout/linux-arm64": {
+        "old": 13924917,
+        "pre": 4947917,
+        "new": 4819250
+      },
+      "oil/linux-arm64": {
+        "new": 6296833,
+        "old": 6317833,
+        "pre": 6111583
+      },
+      "oil/linux-x64": {
+        "pre": 6334500,
+        "old": 6416834,
+        "new": 6305750
+      }
+    },
+    {
+      "ojq/linux-arm64": {
+        "pre": 20675709,
+        "old": 20649208,
+        "new": 20685250
+      },
+      "oil/linux-arm64": {
+        "new": 15450875,
+        "old": 15782791,
+        "pre": 15567000
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 6425375,
+        "pre": 14808166,
+        "new": 5974459
+      },
+      "records/linux-x64": {
+        "pre": 13541250,
+        "old": 4356833,
+        "new": 4188666
+      },
+      "fanout/linux-x64": {
+        "new": 4756667,
+        "old": 5092417,
+        "pre": 4744667
+      },
+      "many_functions-forward/linux-arm64": {
+        "pre": 5977042,
+        "new": 14993542,
+        "old": 6295375
+      },
+      "ojq/linux-x64": {
+        "new": 11967000,
+        "old": 11745459,
+        "pre": 20817625
+      },
+      "records/linux-arm64": {
+        "new": 4448750,
+        "pre": 13449000,
+        "old": 4376958
+      },
+      "fanout/linux-arm64": {
+        "pre": 5082833,
+        "old": 5036583,
+        "new": 4958167
+      },
+      "oil/linux-x64": {
+        "new": 15202750,
+        "pre": 6250375,
+        "old": 6173583
+      }
+    },
+    {
+      "many_functions-forward/linux-arm64": {
+        "new": 6171125,
+        "pre": 6110250,
+        "old": 6045042
+      },
+      "records/linux-x64": {
+        "pre": 4418583,
+        "new": 4491792,
+        "old": 4265917
+      },
+      "ojq/linux-arm64": {
+        "new": 20790459,
+        "pre": 20587125,
+        "old": 20591750
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 6057958,
+        "pre": 5854875,
+        "new": 14885125
+      },
+      "ojq/linux-x64": {
+        "new": 21010667,
+        "pre": 20827667,
+        "old": 11850958
+      },
+      "fanout/linux-arm64": {
+        "pre": 13814375,
+        "old": 5181916,
+        "new": 4958709
+      },
+      "oil/linux-x64": {
+        "old": 6367708,
+        "pre": 6317667,
+        "new": 6447667
+      },
+      "oil/linux-arm64": {
+        "old": 6348416,
+        "new": 6141833,
+        "pre": 6353292
+      },
+      "fanout/linux-x64": {
+        "new": 4933750,
+        "old": 5166291,
+        "pre": 5049917
+      },
+      "records/linux-arm64": {
+        "new": 13285375,
+        "pre": 4230916,
+        "old": 13145209
+      }
+    },
+    {
+      "records/linux-arm64": {
+        "pre": 4462333,
+        "new": 4256541,
+        "old": 4208542
+      },
+      "many_functions-forward/linux-arm64": {
+        "old": 6096541,
+        "pre": 15027584,
+        "new": 5889583
+      },
+      "oil/linux-x64": {
+        "new": 6281541,
+        "old": 6421917,
+        "pre": 6468542
+      },
+      "oil/linux-arm64": {
+        "new": 15386875,
+        "pre": 6349667,
+        "old": 6358917
+      },
+      "fanout/linux-arm64": {
+        "new": 4988000,
+        "old": 5106416,
+        "pre": 5193959
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 6091709,
+        "pre": 5874625,
+        "new": 15001583
+      },
+      "ojq/linux-arm64": {
+        "new": 21122667,
+        "pre": 20550875,
+        "old": 20632334
+      },
+      "records/linux-x64": {
+        "new": 4554084,
+        "old": 4318167,
+        "pre": 4407083
+      },
+      "fanout/linux-x64": {
+        "pre": 4909417,
+        "old": 5125708,
+        "new": 5116459
+      },
+      "ojq/linux-x64": {
+        "new": 20908875,
+        "old": 20925750,
+        "pre": 12030750
+      }
+    },
+    {
+      "ojq/linux-x64": {
+        "old": 11875791,
+        "pre": 20627792,
+        "new": 20829375
+      },
+      "ojq/linux-arm64": {
+        "old": 20462083,
+        "new": 11421500,
+        "pre": 20604542
+      },
+      "oil/linux-x64": {
+        "new": 15462792,
+        "pre": 6887334,
+        "old": 6520500
+      },
+      "fanout/linux-x64": {
+        "old": 5162500,
+        "pre": 4992875,
+        "new": 4874208
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 6073917,
+        "pre": 5795792,
+        "new": 5838167
+      },
+      "fanout/linux-arm64": {
+        "pre": 14079875,
+        "old": 5402000,
+        "new": 13902917
+      },
+      "oil/linux-arm64": {
+        "pre": 15370209,
+        "new": 15617125,
+        "old": 15573291
+      },
+      "many_functions-forward/linux-arm64": {
+        "pre": 6565417,
+        "new": 15102833,
+        "old": 6046833
+      },
+      "records/linux-arm64": {
+        "old": 13425625,
+        "pre": 13485667,
+        "new": 4399709
+      },
+      "records/linux-x64": {
+        "new": 4552458,
+        "old": 4214459,
+        "pre": 4427792
+      }
+    },
+    {
+      "fanout/linux-arm64": {
+        "old": 14107958,
+        "pre": 4946167,
+        "new": 4811125
+      },
+      "ojq/linux-x64": {
+        "pre": 21080792,
+        "new": 20995334,
+        "old": 11995208
+      },
+      "ojq/linux-arm64": {
+        "old": 20522208,
+        "pre": 20582042,
+        "new": 20671958
+      },
+      "oil/linux-arm64": {
+        "new": 15352833,
+        "pre": 6297334,
+        "old": 15372792
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 15178458,
+        "new": 5814375,
+        "pre": 14962125
+      },
+      "fanout/linux-x64": {
+        "old": 5088875,
+        "new": 4852958,
+        "pre": 4758708
+      },
+      "records/linux-x64": {
+        "pre": 4508125,
+        "old": 4403750,
+        "new": 4237125
+      },
+      "oil/linux-x64": {
+        "old": 6338834,
+        "pre": 6507416,
+        "new": 6122000
+      },
+      "records/linux-arm64": {
+        "new": 4446416,
+        "old": 4474083,
+        "pre": 4329208
+      },
+      "many_functions-forward/linux-arm64": {
+        "pre": 5973083,
+        "new": 15084834,
+        "old": 6213625
+      }
+    },
+    {
+      "many_functions-forward/linux-x64": {
+        "old": 5767250,
+        "new": 5729041,
+        "pre": 5843084
+      },
+      "many_functions-forward/linux-arm64": {
+        "old": 6048250,
+        "pre": 6018541,
+        "new": 5972250
+      },
+      "records/linux-x64": {
+        "pre": 4418916,
+        "old": 11783125,
+        "new": 4392958
+      },
+      "oil/linux-arm64": {
+        "pre": 6175834,
+        "new": 6268792,
+        "old": 6227916
+      },
+      "ojq/linux-arm64": {
+        "new": 20784584,
+        "pre": 11581958,
+        "old": 20631166
+      },
+      "ojq/linux-x64": {
+        "new": 20888209,
+        "old": 12130041,
+        "pre": 20999875
+      },
+      "fanout/linux-x64": {
+        "old": 5212458,
+        "new": 4771583,
+        "pre": 5033167
+      },
+      "oil/linux-x64": {
+        "pre": 6171125,
+        "new": 15415792,
+        "old": 6502708
+      },
+      "records/linux-arm64": {
+        "old": 4407500,
+        "new": 13512791,
+        "pre": 4273208
+      },
+      "fanout/linux-arm64": {
+        "new": 4797291,
+        "old": 5081584,
+        "pre": 4860375
+      }
+    },
+    {
+      "records/linux-arm64": {
+        "old": 4209750,
+        "new": 4240042,
+        "pre": 4309541
+      },
+      "ojq/linux-x64": {
+        "pre": 11695667,
+        "old": 20928209,
+        "new": 11993959
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 6017834,
+        "pre": 5921083,
+        "new": 5876875
+      },
+      "fanout/linux-x64": {
+        "new": 5075083,
+        "pre": 4805709,
+        "old": 5167750
+      },
+      "records/linux-x64": {
+        "new": 4547541,
+        "pre": 4505833,
+        "old": 4398000
+      },
+      "oil/linux-arm64": {
+        "new": 15312875,
+        "pre": 15216125,
+        "old": 6387375
+      },
+      "ojq/linux-arm64": {
+        "new": 11582042,
+        "old": 11498709,
+        "pre": 20584333
+      },
+      "many_functions-forward/linux-arm64": {
+        "old": 15172000,
+        "new": 6413084,
+        "pre": 14941042
+      },
+      "oil/linux-x64": {
+        "new": 6503500,
+        "old": 6393584,
+        "pre": 6283750
+      },
+      "fanout/linux-arm64": {
+        "old": 5103041,
+        "new": 5034458,
+        "pre": 4928583
+      }
+    },
+    {
+      "fanout/linux-x64": {
+        "new": 5107084,
+        "old": 5071792,
+        "pre": 5031417
+      },
+      "ojq/linux-arm64": {
+        "old": 20411208,
+        "pre": 20481917,
+        "new": 11567917
+      },
+      "records/linux-x64": {
+        "new": 4477292,
+        "pre": 4322541,
+        "old": 4481875
+      },
+      "records/linux-arm64": {
+        "pre": 13389541,
+        "old": 4362250,
+        "new": 13408917
+      },
+      "ojq/linux-x64": {
+        "pre": 11816125,
+        "new": 11816083,
+        "old": 21065666
+      },
+      "oil/linux-x64": {
+        "new": 6427250,
+        "old": 6521042,
+        "pre": 6210667
+      },
+      "many_functions-forward/linux-x64": {
+        "old": 6053584,
+        "pre": 14823833,
+        "new": 5942542
+      },
+      "many_functions-forward/linux-arm64": {
+        "pre": 5934250,
+        "new": 5732875,
+        "old": 6049958
+      },
+      "oil/linux-arm64": {
+        "new": 6243167,
+        "old": 6322375,
+        "pre": 6332417
+      },
+      "fanout/linux-arm64": {
+        "pre": 13813750,
+        "new": 5155250,
+        "old": 5290709
+      }
+    }
+  ]
+}
