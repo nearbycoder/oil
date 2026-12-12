@@ -1,0 +1,52 @@
+// Compile after fixed.oil, geometry.oil and motion.oil.
+// Form a signed weighted sum of four terms before the final division.
+// Coordinates and differences fit in 2*10^12 ticks and coefficients
+// in 2*10^18. The numerator is bounded by 16*10^30, well within 128 bits.
+fn fixed_spline_sum(a: u64, b: u64, c: u64, d: u64, w: u64, x: u64, y: u64, z: u64, denominator: u64) -> result {
+    let left = fixed_difference_product(a, w, b, wrap_sub(0, x), false);
+    let right = fixed_difference_product(c, y, d, wrap_sub(0, z), false);
+    let top = fixed_difference_product(a, w, b, wrap_sub(0, x), true);
+    let bottom = fixed_difference_product(c, y, d, wrap_sub(0, z), true);
+    let low = wrap_add(left, right);
+    let carry = if low < left { 1 } else { 0 };
+    fixed_signed_ratio(wrap_add(wrap_add(top, bottom), carry), low, 0, denominator, 2)
+}
+
+// Interpolate from a to b. Tangents m and n are signed counts of half
+// ticks per unit of progress. Uniform Catmull-Rom tangents can therefore
+// use exact differences even when the neighbors are one tick apart.
+fn fixed_spline_position(a: u64, b: u64, m: u64, n: u64, v: u64) -> result {
+    let u = wrap_sub(fixed_scale(), v);
+    let uu = wrap_mul(u, u);
+    let vv = wrap_mul(v, v);
+    let w = wrap_mul(wrap_mul(2, uu), wrap_add(fixed_scale(), wrap_mul(2, v)));
+    let x = wrap_mul(wrap_mul(2, vv), wrap_add(fixed_scale(), wrap_mul(2, u)));
+    let y = wrap_mul(v, uu);
+    let z = wrap_sub(0, wrap_mul(u, vv));
+    fixed_spline_sum(wrap_sub(a, fixed_zero()), wrap_sub(b, fixed_zero()), m, n,
+        w, x, y, z, 2000000000000000000)
+}
+
+fn fixed_spline(a: u64, b: u64, c: u64, d: u64, t: u64, catmull: bool) -> result {
+    if !fixed_valid(a) || !fixed_valid(b) || !fixed_valid(c) || !fixed_valid(d) || !fixed_valid(t) {
+        err(1)
+    } else {
+        if !fixed_progress(t) {
+            err(5)
+        } else {
+            let first = if catmull { b } else { a };
+            let last = if catmull { c } else { b };
+            let m = if catmull { wrap_sub(c, a) } else { wrap_mul(2, wrap_sub(c, fixed_zero())) };
+            let n = if catmull { wrap_sub(d, b) } else { wrap_mul(2, wrap_sub(d, fixed_zero())) };
+            fixed_spline_position(first, last, m, n, fixed_distance(t))
+        }
+    }
+}
+
+export fn fixed_hermite(a: u64, b: u64, tangent_a: u64, tangent_b: u64, t: u64) -> result {
+    fixed_spline(a, b, tangent_a, tangent_b, t, false)
+}
+
+export fn fixed_catmull_rom(a: u64, b: u64, c: u64, d: u64, t: u64) -> result {
+    fixed_spline(a, b, c, d, t, true)
+}

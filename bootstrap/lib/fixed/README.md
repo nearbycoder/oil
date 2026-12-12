@@ -196,6 +196,39 @@ exact comparisons. `fixed_bezier_ease(time, x1, y1, x2, y2)` then evaluates
 y at that parameter. Y controls may overshoot. Very large y controls
 can amplify the half-tick parameter rounding error.
 
+## Cubic splines
+
+Compile [splines.oil](splines.oil) after `fixed.oil`, `geometry.oil` and
+`motion.oil`. These functions use no workspace or heap. Supply one axis
+per call and use the same progress on all axes.
+
+* `fixed_hermite(a, b, tangent_a, tangent_b, t)` interpolates from A
+  to B with prescribed endpoint derivatives. Tangents measure signed
+  displacement per unit of progress. To start and stop at rest, use
+  `fixed_zero()` for both tangents.
+* `fixed_catmull_rom(a, b, c, d, t)` interpolates from B to C along a
+  uniform Catmull–Rom spline. The endpoint tangents are (C−A)/2 and
+  (D−B)/2, including half ticks. Slide the four-point window forward
+  one knot per leg to maintain a continuous tangent for equal durations.
+
+Both paths can overshoot the interval between the endpoints. They round
+only the final coordinate. Error 1 indicates an invalid encoding, 5
+indicates progress outside [0, 1] and 2 indicates overflow.
+
+[The track example](examples/track.oil) follows a spline over one terrain
+triangle and checks contact with a gate from (4, 2) to (4, 3) at a radius
+of 0.5. Each of 17 frames samples the height at the rounded position.
+The example uses cells 0 through 13 for decimal output. Run it from
+the repository root on Linux x64.
+
+```sh
+cd bootstrap/lib/fixed
+d=$(mktemp -d)
+../../seeds/oil-linux-x64 build fixed.oil decimal.oil geometry.oil motion.oil splines.oil \
+    examples/track.oil -o "$d/track"
+"$d/track"
+```
+
 ## Angles and shortest paths
 
 Compile [angles.oil](angles.oil) after `fixed.oil`. Angles are encoded

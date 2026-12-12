@@ -223,6 +223,46 @@ def paths():
         yield (a, b, c, d, t), {"quadratic": q, "cubic": cubic}
 
 
+def spline_inputs():
+    rng = Random(9866)
+    for limit in (1, S, Z):
+        for _ in range(160):
+            yield (*[Z+rng.randint(-limit, limit) for _ in range(4)], Z+rng.randint(0, S))
+    for a, b, c, d in product((0, Z-1, Z+1, 2*Z), repeat=4):
+        for t in (0, 1, S//2, S-1, S):
+            yield a, b, c, d, Z+t
+    for i in range(5):
+        for edge in EDGE + [Z+S+1]:
+            sample = [Z]*5
+            sample[i] = edge
+            yield tuple(sample)
+
+
+def spline_positions(a, b, c, d, t):
+    # Hermite as a cubic Bezier with rational control points.
+    u = 1-t
+    p, q = a+c/3, b-d/3
+    hermite = a*u**3 + 3*p*t*u**2 + 3*q*t*t*u + b*t**3
+    # Recursive affine interpolation between knots -1, 0, 1 and 2.
+    def blend(x, y, f):
+        return x+(y-x)*f
+    left, mid, right = blend(a,b,t+1), blend(b,c,t), blend(c,d,t-1)
+    catmull = blend(blend(left,mid,(t+1)/2), blend(mid,right,t/2), t)
+    return hermite, catmull
+
+
+def splines():
+    for sample in spline_inputs():
+        a, b, c, d, t = (Fraction(value-Z, S) for value in sample)
+        if not valid(*sample):
+            hermite = catmull = "e1"
+        elif not 0 <= t <= 1:
+            hermite = catmull = "e5"
+        else:
+            hermite, catmull = map(encoded, spline_positions(a, b, c, d, t))
+        yield sample, {"Hermite": hermite, "Catmull-Rom": catmull}
+
+
 def timing():
     rng = Random(2915)
     samples = [(Z+rng.randrange(S+1), Z+rng.randrange(S+1), Z+rng.randint(-2*S, 3*S),
@@ -591,6 +631,7 @@ if __name__ == "__main__":
     groups["easing"] = easing
     groups["cycles"] = cycles
     groups["paths"] = paths
+    groups["splines"] = splines
     groups["timing"] = timing
     groups["turns"] = turns
     groups["waves"] = waves

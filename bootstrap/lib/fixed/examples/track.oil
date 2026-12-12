@@ -1,0 +1,47 @@
+// Follow a spline over a triangle and measure clearance from a gate.
+fn track_value(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { let ignored = fault("track error", code); 0 }
+    }
+}
+
+fn track_show(value: u64) -> unit needs { native, stdout } {
+    let n = track_value(fixed_format(value, 0, 14));
+    write(" ");
+    let sent = write_cells(0, n);
+}
+
+fn main() -> unit needs { native, stdout } {
+    let z = fixed_zero();
+    let edge = track_value(fixed_parse("12"));
+    let h0 = track_value(fixed_parse("-1.5"));
+    let h1 = track_value(fixed_parse("4.5"));
+    let h2 = track_value(fixed_parse("1.5"));
+    let ax = track_value(fixed_parse("-2"));
+    let ay = track_value(fixed_parse("5"));
+    let bx = fixed_one();
+    let by = track_value(fixed_parse("2"));
+    let cx = track_value(fixed_parse("7"));
+    let cy = track_value(fixed_parse("3"));
+    let dx = track_value(fixed_parse("10"));
+    let dy = track_value(fixed_parse("-2"));
+    let gate = track_value(fixed_parse("4"));
+    let radius = track_value(fixed_parse("0.5"));
+    print("frame x y height clearance contact");
+    for i in range(17) {
+        let t = track_value(fixed_lerp_ratio(z, fixed_one(), i, 16));
+        let x = track_value(fixed_catmull_rom(ax, bx, cx, dx, t));
+        let y = track_value(fixed_catmull_rom(ay, by, cy, dy, t));
+        let height = track_value(fixed_triangle_sample(x, y, z, z, edge, z, z, edge, h0, h1, h2));
+        let clearance = track_value(fixed_segment_distance(gate, by, gate, cy, x, y));
+        let contact = track_value(fixed_capsule_hit(x, y, gate, by, gate, cy, radius));
+        write(i);
+        track_show(x);
+        track_show(y);
+        track_show(height);
+        track_show(clearance);
+        write(" ");
+        print(contact)
+    }
+}

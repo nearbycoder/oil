@@ -52,6 +52,10 @@ fn main() -> unit needs { args, stdout } {
             probe_emit(fixed_bezier2(a, b, c, e));
             probe_emit(fixed_bezier3(a, b, c, d, e))
         };
+        if equal(group, "splines") {
+            probe_emit(fixed_hermite(a, b, c, d, e));
+            probe_emit(fixed_catmull_rom(a, b, c, d, e))
+        };
         if equal(group, "timing") {
             probe_emit(fixed_bezier_parameter(a, b, d));
             probe_emit(fixed_bezier_ease(a, b, c, d, e))

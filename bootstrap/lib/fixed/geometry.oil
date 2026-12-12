@@ -203,9 +203,9 @@ export fn fixed_box_hit(x: u64, y: u64, left: u64, top: u64, right: u64, bottom:
     }
 }
 
-// Signed differences use two's complement internally. Their magnitudes
-// never exceed 2*10^12 ticks. For a negative factor, subtract its sign
-// extension times the other factor from the unsigned product's high word.
+// Signed factors use two's complement internally. For a negative
+// factor, subtract its sign extension times the other factor from
+// the unsigned product's high word.
 fn fixed_signed_high(a: u64, b: u64) -> u64 {
     let from_a = if a > 9223372036854775807 { b } else { 0 };
     let from_b = if b > 9223372036854775807 { a } else { 0 };
