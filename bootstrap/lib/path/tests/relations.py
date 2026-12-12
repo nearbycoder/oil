@@ -1,0 +1,63 @@
+"""Check lexical component semantics independently from Oil's byte comparison."""
+import ntpath
+from itertools import product
+
+from normalize import canonical
+
+
+def pairs():
+    for mode, choices in [
+        ('p', ['/', '/src', '/src-old/x', '/src/n', '/src/n/..', '/src/n2', '/src/n/x',
+               '/foo/bar/', '//users', '//users/one', '/A', '/a', '/Ü', '/ü', '/./../', '/tmp/../x']),
+        ('w', ['C:/', 'c:/', 'C:/src', 'c:/SRC/dir', 'C:/src-old', 'C:/src/a/../b', 'C:/SRC/c',
+               'D:/other', 'C:/Ü', 'C:/ü', '//h/s', '//H/s/a', '//H/S/A/b', '//h/s2', '//host/s/x',
+               '//HOST/S/X/./z/../', '//h/s/X', 'C:/dir/文', 'c:/dir/文字']),
+    ]:
+        for left, right in product(choices, repeat=2):
+            yield mode, left, right
+
+
+def split(mode, text):
+    normalized = canonical(mode, text)
+    if mode == 'p':
+        root = '//' if normalized.startswith('//') else '/'
+        rest = normalized[len(root):]
+        sep = '/'
+    else:
+        volume, tail = ntpath.splitdrive(normalized)
+        root = volume + '\\'
+        rest = tail[1:]
+        sep = '\\'
+    return root, rest.split(sep) if rest else []
+
+
+def key(mode, value):
+    if mode == 'p':
+        return value
+    return ''.join(c.lower() if c.isascii() else c for c in value)
+
+
+def reference(mode, left, right):
+    root, first = split(mode, left)
+    other, second = split(mode, right)
+    if key(mode, root) != key(mode, other):
+        return None
+    n = 0
+    for a, b in zip(first, second):
+        if key(mode, a) != key(mode, b):
+            break
+        n += 1
+    sep = '/' if mode == 'p' else '\\'
+    common = root + sep.join(first[:n])
+    return common, first[n:], second[n:]
+
+
+def commons():
+    for args in pairs():
+        shared = reference(*args)
+        yield args, ('v' + shared[0] if shared else 'e6',)
+    for args in [('p', 'rel', '/a'), ('w', 'C:/a', 'C:'), ('w', '/root', '/root')]:
+        yield args, ('e5',)
+    yield ('w', '//host', 'c:/'), ('e2',)
+    limit = '//s/' + 'x' * 4092
+    yield ('w', limit, limit), ('v' + canonical('w', limit),)

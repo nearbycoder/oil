@@ -1,0 +1,72 @@
+// Compare canonical absolute paths. Only ASCII letters are folded for
+// Windows syntax. Other bytes, including non-ASCII text, compare exactly.
+fn path_key(byte: u64, windows: bool) -> u64 {
+    if windows && byte >= 65 && byte <= 90 { byte | 32 } else { byte }
+}
+
+fn path_shared_bytes(left: u64, right: u64, width: u64, windows: bool) -> u64 needs { native } {
+    fold i in range(width) with prefix = 0 {
+        if i == prefix && path_key(cell(wrap_add(left, i)), windows) == path_key(cell(wrap_add(right, i)), windows) {
+            wrap_add(i, 1)
+        } else { prefix }
+    }
+}
+
+// A byte prefix can terminate in the middle of a component. Step back
+// to the last separator unless the shorter name ended at a boundary.
+fn path_shared_width(left: u64, right: u64, a: u64, b: u64, prefix: u64, anchor: u64, separator: u64) -> u64 needs { native } {
+    let left_end = prefix == a || cell(wrap_add(left, prefix)) == separator;
+    let right_end = prefix == b || cell(wrap_add(right, prefix)) == separator;
+    if left_end && right_end {
+        prefix
+    } else {
+        fold j in range(wrap_sub(prefix, anchor)) with last = anchor {
+            let at = wrap_add(anchor, j);
+            if cell(wrap_add(left, at)) == separator { at } else { last }
+        }
+    }
+}
+
+// The three widths each occupy 13 bits. Both normalized paths fit in
+// separate halves of the workspace, including the largest UNC anchor.
+fn path_compare_stage(left: bytes, right: bytes, windows: bool, work: u64, a: u64, b: u64) -> result needs { native } {
+    let anchor = path_anchor_width(a);
+    if !path_complete(a / 8192) || !path_complete(b / 8192) {
+        err(5)
+    } else {
+        let second = wrap_add(work, 4098);
+        let wa = path_canonical(left, windows, a, work);
+        let wb = path_canonical(right, windows, b, second);
+        let shorter = if wa < wb { wa } else { wb };
+        let prefix = path_shared_bytes(work, second, shorter, windows);
+        if path_anchor_width(b) != anchor || prefix < anchor {
+            err(6)
+        } else {
+            let common = path_shared_width(work, second, wa, wb, prefix, anchor, path_separator(windows));
+            ok((wa & 8191) * 67108864 + (wb & 8191) * 8192 + (common & 8191))
+        }
+    }
+}
+
+fn path_compare(left: bytes, right: bytes, windows: bool, work: u64) -> result needs { native } {
+    match path_layout(left, windows) {
+        ok(a) {
+            match path_layout(right, windows) {
+                ok(b) { path_compare_stage(left, right, windows, work, a, b) }
+                err(code) { err(code) }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn path_common(left: bytes, right: bytes, windows: bool, work: u64, start: u64, capacity: u64) -> result needs { native } {
+    if !path_buffers(work, start, capacity) {
+        err(4)
+    } else {
+        match path_compare(left, right, windows, work) {
+            ok(pair) { path_deliver(work, pair & 8191, start, capacity) }
+            err(code) { err(code) }
+        }
+    }
+}

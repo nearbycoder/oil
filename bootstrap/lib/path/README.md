@@ -109,6 +109,16 @@ an input like `D:foo` without an explicit base on drive D gives error 5.
 An absolute replacement on another drive is allowed. This is lexical
 resolution only and does not follow links.
 
+## Comparisons
+
+Add [compare.oil](compare.oil) after normalization.
+`path_common(left, right, windows, work, start, capacity)` returns
+the longest shared path in whole components. Both operands must be
+absolute (error 5). Distinct roots give error 6, including `/` versus
+`//` on POSIX or different Windows volumes. Comparison folds ASCII
+letters only on Windows, preserving the left operand’s spelling in
+the result. Non-ASCII text compares byte for byte.
+
 ## Tests
 
 Run `./verify.sh` for differential tests. Use `QEMU_AARCH64` on x64
