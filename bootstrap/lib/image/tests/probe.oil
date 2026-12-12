@@ -40,6 +40,10 @@ fn main() -> unit needs { native, args, stdin, stdout } {
         let total = value(png_inflate(13, n, 5000000, cap));
         if before != value(codec_crc32(13, n, 0)) { process_exit(95) };
         let raw = wrap_add(5000000, png_raw_offset(625000));
+        if equal(arg(1), "unfilter") {
+            let end = value(png_unfilter(625000, raw));
+            if end != wrap_add(raw, total) { process_exit(94) }
+        };
         let wrote = value(packed_write(raw, total));
         process_exit(0)
     };

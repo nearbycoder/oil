@@ -167,12 +167,53 @@ def compressed():
     run(["raw"], image(stream, b"junk"), 108)
 
 
+def filter_row(row, previous, step, method):
+    out = bytearray([method])
+    for i, byte in enumerate(row):
+        a = row[i - step] if i >= step else 0
+        b = previous[i] if previous else 0
+        c = previous[i - step] if previous and i >= step else 0
+        estimate = a + b - c
+        paeth = min((a, b, c), key=lambda v: abs(v - estimate))
+        prediction = [0, a, b, (a + b) // 2, paeth][method]
+        out.append((byte - prediction) % 256)
+    return bytes(out)
+
+
+def filters():
+    for mode, depths in MODES.items():
+        for depth in depths:
+            for interlace in (0, 1):
+                w, h = 19, 22
+                data = header(w, h, depth, mode, interlace=interlace)
+                if mode == 3:
+                    data += chunk(b"PLTE", b"rgb")
+                filtered, expected = bytearray(), bytearray()
+                bits = CHANNELS[mode] * depth
+                for xs, ys in passes(w, h, interlace):
+                    prev = b""
+                    for y in ys:
+                        row = bytes(((i * 71 + y * 31) ^ (y * 53 + 19)) % 256
+                                    for i in range((len(xs) * bits + 7) // 8))
+                        method = (y + 4) % 5
+                        filtered.extend(filter_row(row, prev, (bits + 7) // 8, method))
+                        expected.extend(bytes([method]) + row)
+                        prev = row
+                data += chunk(b"IDAT", zlib.compress(filtered, 0)) + END
+                run(["raw", "unfilter"], data, expected=expected)
+    for pos in (0, 13):
+        invalid = bytearray(26)
+        invalid[pos] = 5 if pos else 255
+        run(["raw", "unfilter"], header() + chunk(b"IDAT", zlib.compress(invalid, 0)) + END, 13)
+
+
 def main():
     headers()
     chunks()
     palettes()
     estimates()
     compressed()
+    filters()
     print(f"{Path(sys.argv[-1]).name} passed {COUNT} PNG comparisons")
 
 

@@ -1,0 +1,70 @@
+// Distances from a + b - c to each neighbor. Avoid signed intermediates
+// by moving the subtractions into absolute differences.
+fn png_delta(a: u64, b: u64) -> u64 {
+    if a > b { wrap_sub(a, b) } else { wrap_sub(b, a) }
+}
+
+fn png_predict(method: u64, a: u64, b: u64, c: u64) -> u64 {
+    if method == 1 { a } else {
+        if method == 2 { b } else {
+            if method == 3 { wrap_add(a, b) / 2 } else {
+                let pa = png_delta(b, c);
+                let pb = png_delta(a, c);
+                let pc = png_delta(wrap_add(a, b), wrap_add(c, c));
+                if pa <= pb && pa <= pc { a } else { if pb <= pc { b } else { c } }
+            }
+        }
+    }
+}
+
+// For decoding, reconstruct left to right. For encoding, visit both
+// axes backwards to preserve neighbors without copying a prior row.
+fn png_filter_row(row: u64, stride: u64, step: u64, first: bool, method: u64, encode: bool) -> unit needs { native } {
+    if method != 0 {
+        let count = wrap_sub(stride, 1);
+        let pixels = wrap_add(row, 1);
+        for i in range(count) {
+            let x = if encode { wrap_sub(wrap_sub(count, 1), i) } else { i };
+            let p = wrap_add(pixels, x);
+            let a = if x < step { 0 } else { packed_get(wrap_sub(p, step)) };
+            let b = if first { 0 } else { packed_get(wrap_sub(p, stride)) };
+            let c = if first || x < step { 0 } else { packed_get(wrap_sub(wrap_sub(p, stride), step)) };
+            let predicted = png_predict(method, a, b, c);
+            let byte = packed_get(p);
+            let adjusted = if encode { wrap_sub(byte, predicted) } else { wrap_add(byte, predicted) };
+            let wrote = packed_set(p, adjusted & 255);
+        }
+    }
+}
+
+fn png_unfilter_pass(raw: u64, shape: u64, pass: u64, bits: u64) -> result needs { native } {
+    let rows = png_pass_height(shape, pass);
+    let cols = png_pass_width(shape, pass);
+    let step = wrap_add(bits, 7) / 8;
+    let stride = png_stride(cols, bits);
+    let count = if cols == 0 { 0 } else { rows };
+    fold i in range(count) with prior = ok(raw & 67108863) {
+        match prior {
+            ok(row) {
+                let method = packed_get(row);
+                if method > 4 { err(13) } else {
+                    png_filter_row(row, stride, step, i == 0, method, false);
+                    ok(wrap_add(row, stride) & 67108863)
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn png_unfilter(frame: u64, raw: u64) -> result needs { native } {
+    let shape = png_meta(frame, 11);
+    let bits = png_bits(frame);
+    let start = png_meta(frame, 10);
+    fold i in range(png_pass_count(frame)) with prior = ok(raw & 67108863) {
+        match prior {
+            ok(offset) { png_unfilter_pass(offset, shape, wrap_add(start, i), bits) }
+            err(code) { err(code) }
+        }
+    }
+}
