@@ -43,6 +43,15 @@ def expressions(rng):
         yield ["{print " + expression + "}"], data
 
 
+def numbers(rng):
+    data = rows(f"{rng.randrange(10**8)} {rng.randrange(1, 25)} {rng.randrange(2**29)}" for _ in range(120))
+    yield ["{print and($1,$3),or($1,$2,$3),xor($1,$3,$2,$1)}"], data
+    yield ["{print lshift($1,$2),rshift($3,$2),compl($1)}"], data
+    yield ["BEGIN{print 010,0077,0xFa,0Xb,08,010e2,000.25}"], b""
+    yield ['BEGIN{print strtonum("0x13"),strtonum("010"),strtonum("0x1.8p2"),strtonum("4.23")}'], b""
+    yield ['{print strtonum($1),strtonum($1 "")}'], b"0123\n045\n08\n0xff\n1.2e3\n"
+
+
 def flow():
     for body in [
         'a[1]=2; a[2]=3; for(k in a){delete a; a["xyz"]=1; total+=k} print total,length(a)',
@@ -108,7 +117,7 @@ def check(command):
     rng = random.Random(6533)
     env = dict(os.environ, LC_ALL="C")
     count = 0
-    for args, data in itertools.chain(expressions(rng), flow(), patterns(rng), formatting(rng)):
+    for args, data in itertools.chain(expressions(rng), numbers(rng), flow(), patterns(rng), formatting(rng)):
         expected = subprocess.run(["gawk", *args], input=data, capture_output=True, timeout=15, env=env)
         actual = subprocess.run([*command, *args], input=data, capture_output=True, timeout=20,
                                 env=dict(env, PATH=""))

@@ -83,7 +83,7 @@ fn ae_operator(a: u64, b: u64) -> u64 needs { native } {
     cell(2300004)
 }
 
-fn ae_numeric_token() -> unit needs { native, stderr } {
+fn ae_decimal_token() -> unit needs { native, stderr } {
     while ae_digit(ae_byte()) { ae_inc(2300000) };
     if ae_byte() == 46 {
         ae_inc(2300000);
@@ -97,6 +97,13 @@ fn ae_numeric_token() -> unit needs { native, stderr } {
     }
 }
 
+fn ae_numeric_token() -> unit needs { native, stderr } {
+    if ae_byte() == 48 && (ae_neighbor() == 120 || ae_neighbor() == 88) {
+        ae_inc(2300000); ae_inc(2300000);
+        ae_require(hex_digit(ae_byte()) < 16);
+        while hex_digit(ae_byte()) < 16 { ae_inc(2300000) }
+    } else { ae_decimal_token() }
+}
 fn ae_delimiter(t: u64, k: u64) -> unit needs { native, stderr } {
     if k == 40 || k == 91 || k == 123 {
         ae_put(2327000,cell(2300002),t);
@@ -826,7 +833,7 @@ fn awk_compile(program: bytes) -> u64 needs { native, stderr } {
         let t = wrap_add(i,1);
         let k = ae_kind(t);
         if k == 256 { ae_put(ae_token(t),4,ae_lookup(0,ae_first(t),ae_size(t),true)) };
-        if k == 257 { ae_put(ae_token(t),4,an_parse(ae_first(t),ae_size(t))) }
+        if k == 257 { ae_put(ae_token(t),4,an_strtonum(ae_first(t),ae_size(t))) }
     };
     ae_set(2300040,1);
     ae_skip();
@@ -935,7 +942,7 @@ fn ae_regex(source: u64, pattern: u64, offset: u64) -> bool needs { native, stdo
     let re = ae_text(pattern);
     ar_ignorecase(ae_truth(ae_builtin(19)));
     let matched = ar_match(ae_ptr(text),ae_len(text),ae_ptr(re),ae_len(re),offset);
-    if !matched && ar_error() != 0 { ae_bad("oawk invalid regular expression at record") };
+    if !matched && ar_error() != 0 { ae_bad(ar_error_text()) };
     matched
 }
 fn ae_arithmetic(op: u64, a: u64, b: u64) -> u64 needs { native, stdout } {
@@ -1051,10 +1058,57 @@ fn ae_math_kind(t: u64) -> u64 needs { native } {
     if ae_is(t,"exp") { ae_set(2300080,101) };
     cell(2300080)
 }
+fn ae_bit_kind(t: u64) -> u64 needs { native } {
+    ae_set(2300082,0);
+    if ae_is(t,"and") { ae_set(2300082,38) };
+    if ae_is(t,"or") { ae_set(2300082,124) };
+    if ae_is(t,"xor") { ae_set(2300082,94) };
+    if ae_is(t,"lshift") { ae_set(2300082,60) };
+    if ae_is(t,"rshift") { ae_set(2300082,62) };
+    if ae_is(t,"compl") { ae_set(2300082,126) };
+    cell(2300082)
+}
+fn ae_bit_fn(kind: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
+    if kind == 126 || kind == 60 || kind == 62 {
+        let arity = if kind == 126 { 1 } else { 2 };
+        if count != arity { ae_bad("oawk incorrect bit function arity at record") };
+        let first = ae_number(ae_arg(args,0));
+        let second = if count == 2 { ae_number(ae_arg(args,1)) } else { 0 };
+        let result = an_bits(kind,first,second);
+        if an_error() != 0 { ae_bad("oawk invalid bit operand at record") };
+        ae_num(result)
+    } else {
+        if count < 2 { ae_bad("oawk missing bit operands at record") };
+        // Keep all operand bits until the final conversion to binary64.
+        ae_set(2300083,args);
+        let word = fold i in range(count) with acc = 0 {
+            let arg = cell(2300083);
+            let v = ae_number(cell(arg));
+            if an_cmp(v,0) == 0 { ae_bad("oawk negative bit operand at record") };
+            let x = an_index(v);
+            ae_set(2300083,ae_at(arg,1));
+            if i == 0 { x } else {
+                if kind == 38 { acc & x } else { if kind == 124 { acc | x } else { acc ^ x } }
+            }
+        };
+        ae_num(an_bit_result(word))
+    }
+}
+
 fn ae_scalar_fn(t: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
     let first = ae_arg(args,0);
     if count == 0 { ae_bad("oawk missing argument at record") };
     ae_set(2300081,0);
+    let bit_kind = ae_bit_kind(t);
+    if bit_kind != 0 { ae_set(2300081,ae_bit_fn(bit_kind,args,count)) };
+    if count == 1 && ae_is(t,"strtonum") {
+        let value = if ae_numeric(first) { ae_number(first) } else {
+            let n = an_strtonum(ae_ptr(first),ae_len(first));
+            if an_error() != 0 { ae_bad("oawk invalid number at record") };
+            n
+        };
+        ae_set(2300081,ae_num(value))
+    };
     if count == 1 {
         let kind = ae_math_kind(t);
         if kind != 0 {
