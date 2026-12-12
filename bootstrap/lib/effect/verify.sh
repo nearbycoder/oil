@@ -49,3 +49,7 @@ reject_effect 'fn main()->unit needs{clock}{let r=run(defer(fx_guard,1),1);}'
 sources+=(schedule.oil)
 python3 tests/schedule.py >"$d/schedule.oil"
 verify schedule "$d/schedule.oil"
+
+sources+=(retry.oil)
+verify retry
+reject_effect 'fn main()->unit{let r=fx_next(1,0);}'

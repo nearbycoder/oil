@@ -98,3 +98,43 @@ gives `err(75)`, checked in that order.
 
 The verifier uses Python 3 to [generate expected ticks](tests/schedule.py)
 with integer arithmetic independent of the bootstrap compiler.
+
+## Driving retries from an application
+
+Pass `failure.oil scope.oil schedule.oil retry.oil` in order. The
+[driver](retry.oil) stores one job in ten cells and requires only
+`native`. Call `fx_retry_new(start, scope, kind, attempts, initial, cap)`
+for a fresh handle. Use a live scope and reserve the job's storage until
+all completions have arrived. Keep the job disjoint from other jobs,
+services and unrelated scopes. Construction checks ancestor overlap,
+configuration and workspace bounds. Handles identify slots and may be
+reused when you reinitialize a slot.
+
+1. Call `fx_next(job, now)`. A positive `ok(attempt)` grants one attempt.
+   `err(11)` means wait until `fx_wake(job)`'s absolute tick. Polling
+   observes cancellation even before that tick. `ok(0)` means finished.
+2. For a granted attempt, evaluate `run(plan, service)` once. Pass the
+   result to `fx_complete(job, attempt, finish_tick, outcome)`. A return
+   of `ok(0)` schedules a retry. `ok(1)` means finished. To use jitter,
+   call `fx_complete_jitter` with one additional sample argument.
+3. Once finished, read `fx_outcome(job)`. The result stays available.
+   Calling this function early gives `err(115)`. Use the completion
+   status to distinguish that case from an application error of 115.
+
+Only errors tagged with the selected kind trigger another attempt.
+Choose operations that are safe to repeat. A success, a different kind
+or the final allowed attempt preserves the application's exact outcome.
+Cancellation and deadlines govern further work. They do not discard a
+completed success. A retry that cannot fit before the deadline settles
+as `err(110)`. An unrepresentable next tick settles as `err(75)`.
+
+Time must be nondecreasing across accepted polls and completions,
+including early polls. Use one clock and consistent units. A backward
+tick, bad handle or invalid configuration gives `err(22)`. Attempt
+limits are positive 63-bit counts. Polling while running or querying
+a wake tick outside the waiting state gives `err(16)`. A stale or
+duplicate completion gives `err(116)` without changing the job.
+
+See [test_live](tests/retry.oil) for a plan that succeeds on the third
+attempt. The application controls the clock, waiting and dispatch.
+There are no background workers or implicit retries.

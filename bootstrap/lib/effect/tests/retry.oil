@@ -1,0 +1,92 @@
+// An ordinary handler can be retried without coupling its service to a job.
+fn fetch(key: u64, counter: u64) -> result needs { native } {
+    let count = put_cell(counter, wrap_add(cell(counter), 1));
+    if count < 3 { fx_fail(7, 11) } else { ok(key & 9223372036854775807) }
+}
+
+fn test_live(scope: u64) -> unit needs { native } {
+    let job = success(fx_retry_new(4194294, scope, 7, 3, 4, 6));
+    let plan = defer(fetch, 123);
+    expect_value(cell(500), 0);
+    expect(fx_wake(job), 0);
+    reject(fx_outcome(job), 115);
+    let first = success(fx_next(job, 1));
+    expect_value(first, 1);
+    reject(fx_next(job, 1), 16);
+    reject(fx_wake(job), 16);
+    reject(fx_complete(job, first, 0, ok(999)), 22);
+    expect(fx_complete(job, first, 2, run(plan, 500)), 0);
+    reject(fx_complete(job, first, 2, ok(43)), 116);
+    expect(fx_wake(job), 6);
+    reject(fx_next(job, 5), 11);
+    reject(fx_next(job, 4), 22);
+    let second = success(fx_next(job, 6));
+    expect_value(second, 2);
+    reject(fx_complete(job, first, 7, ok(999)), 116);
+    expect(fx_complete(job, second, 7, run(plan, 500)), 0);
+    expect(fx_wake(job), 13);
+    let third = success(fx_next(job, 15));
+    expect_value(third, 3);
+    expect(fx_complete(job, third, 16, run(plan, 500)), 1);
+    expect(fx_next(job, 17), 0);
+    expect(fx_outcome(job), 123);
+    reject(fx_complete(job, third, 17, err(9)), 116);
+    expect(fx_outcome(job), 123);
+    expect_value(cell(500), 3)
+}
+
+fn test_stop(scope: u64) -> unit needs { native } {
+    let temporary = fx_fail(7, 2);
+    let permanent = fx_fail(8, 2);
+    let a = success(fx_retry_new(20, scope, 7, 2, 0, 0));
+    let b = success(fx_retry_new(30, scope, 7, 2, 0, 0));
+    expect(fx_next(a, 10), 1);
+    expect(fx_next(b, 10), 1);
+    expect(fx_complete(a, 1, 10, temporary), 0);
+    expect(fx_complete(b, 1, 10, permanent), 1);
+    reject(fx_outcome(b), failure(permanent));
+    expect(fx_next(a, 10), 2);
+    expect(fx_complete(a, 2, 10, fx_fail(7, 9)), 1);
+    reject(fx_outcome(a), failure(fx_fail(7, 9)));
+    let c = success(fx_retry_new(40, scope, 7, 2, 5, 5));
+    expect(fx_next(c, 15), 1);
+    expect(fx_complete(c, 1, 15, temporary), 1);
+    reject(fx_outcome(c), 110);
+    let e = success(fx_retry_new(50, scope, 7, 2, 5, 5));
+    expect(fx_next(e, 20), 0);
+    reject(fx_outcome(e), 110);
+    let child = success(fx_child(60, scope, 0));
+    let f = success(fx_retry_new(70, child, 7, 2, 6, 6));
+    let g = success(fx_retry_new(80, child, 7, 2, 6, 6));
+    let h = success(fx_retry_new(90, child, 7, 2, 6, 6));
+    expect(fx_next(f, 5), 1);
+    expect(fx_next(g, 5), 1);
+    expect(fx_next(h, 5), 1);
+    expect(fx_complete_jitter(f, 1, 5, temporary, 3), 0);
+    expect(fx_wake(f), 8);
+    expect(fx_cancel(child, 125), 125);
+    expect(fx_next(f, 6), 0);
+    reject(fx_outcome(f), 125);
+    expect(fx_complete(g, 1, 6, temporary), 1);
+    reject(fx_outcome(g), 125);
+    expect(fx_complete(h, 1, 6, ok(9223372036854775807)), 1);
+    expect(fx_outcome(h), 9223372036854775807)
+}
+
+fn main() -> unit needs { native } {
+    let scope = success(fx_scope(0, 20));
+    let bad = 18446744073709551615;
+    reject(fx_retry_new(3, scope, 2, 3, 0, 0), 22);
+    reject(fx_retry_new(4, scope, 0, 3, 0, 0), 22);
+    reject(fx_retry_new(4, scope, 1, 0, 0, 0), 22);
+    reject(fx_retry_new(4, scope, 1, 1, 6, 5), 22);
+    reject(fx_retry_new(4194295, scope, 1, 3, 0, 0), 22);
+    reject(fx_retry_new(4, 0, 1, 2, 3, 4), 22);
+    reject(fx_retry_new(4, scope, 1, bad, 3, 4), 22);
+    reject(fx_outcome(scope), 22);
+    reject(fx_next(bad, 0), 22);
+    reject(fx_complete(0, 1, 1, ok(1)), 22);
+    reject(fx_wake(bad), 22);
+    test_live(scope);
+    test_stop(scope)
+}

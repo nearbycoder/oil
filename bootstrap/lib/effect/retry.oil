@@ -1,0 +1,128 @@
+// Retry job at start, handle h=start+1. Offsets relative to h:
+// -1 marker, 0 scope, 1 kind, 2 limit, 3 initial, 4 cap,
+// 5 attempt number, 6 phase (waiting/running/ok/err), 7 wake or payload,
+// 8 last observed tick. All addresses below are relative to checked h.
+fn _fx_job_get(h: u64, offset: u64) -> u64 needs { native } {
+    cell(wrap_add(h, offset))
+}
+
+fn _fx_job_set(h: u64, offset: u64, value: u64) -> unit needs { native } {
+    let stored = put_cell(wrap_add(h, offset), value);
+}
+
+fn _fx_job_valid(h: u64) -> bool needs { native } {
+    h > 0 && h <= 4194295 && cell(wrap_sub(h, 1)) == wrap_add(1179910000, h) &&
+    _fx_job_get(h, 2) > 0 && _fx_job_get(h, 2) <= 9223372036854775807 &&
+    _fx_job_get(h, 5) <= _fx_job_get(h, 2) && _fx_job_get(h, 6) <= 3 &&
+    _fx_job_get(h, 7) <= 9223372036854775807
+}
+
+fn fx_retry_new(start: u64, scope: u64, kind: u64, attempts: u64, initial: u64, cap: u64) -> result needs { native } {
+    if start > 4194294 || scope == 0 || kind == 0 || kind > 65535 ||
+       attempts == 0 || attempts > 9223372036854775807 || initial > cap ||
+       cap > 9223372036854775807 || !_fx_reservable(scope, start, wrap_add(start, 10), 32) {
+        err(22)
+    } else {
+        let h = wrap_add(start, 1);
+        let marker = put_cell(start, wrap_add(1179910000, h));
+        _fx_job_set(h, 0, scope);
+        _fx_job_set(h, 1, kind);
+        _fx_job_set(h, 2, attempts);
+        _fx_job_set(h, 3, initial);
+        _fx_job_set(h, 4, cap);
+        for i in range(4) { _fx_job_set(h, 5 + i, 0) };
+        ok(h & 4194303)
+    }
+}
+
+fn _fx_job_state(h: u64, phase: u64, payload: u64) -> unit needs { native } {
+    _fx_job_set(h, 6, phase);
+    _fx_job_set(h, 7, payload)
+}
+
+// ok(0) is terminal. A positive number claims exactly one attempt.
+// err(11) means not due yet. Claiming another running attempt gives err(16).
+fn fx_next(h: u64, now: u64) -> result needs { native } {
+    if !_fx_job_valid(h) { err(22) } else {
+        let phase = _fx_job_get(h, 6);
+        if phase >= 2 { ok(0) } else {
+            if phase == 1 { err(16) } else {
+                if now < _fx_job_get(h, 8) { err(22) } else {
+                    _fx_job_set(h, 8, now);
+                    match fx_check(_fx_job_get(h, 0), now) {
+                        ok(deadline) {
+                            if now < _fx_job_get(h, 7) { err(11) } else {
+                                let attempt = wrap_add(_fx_job_get(h, 5), 1);
+                                _fx_job_set(h, 5, attempt);
+                                _fx_job_set(h, 6, 1);
+                                ok(attempt & 9223372036854775807)
+                            }
+                        }
+                        err(reason) { _fx_job_state(h, 3, reason); ok(0) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn fx_wake(h: u64) -> result needs { native } {
+    if !_fx_job_valid(h) { err(22) } else {
+        if _fx_job_get(h, 6) != 0 { err(16) } else {
+            ok(_fx_job_get(h, 7) & 9223372036854775807)
+        }
+    }
+}
+
+// Cancellation affects further attempts. Never turn a completed success
+// into a retry or replace a final application failure with a policy error.
+fn _fx_job_failed(h: u64, attempt: u64, now: u64, cause: u64, jitter: bool, sample: u64) -> result needs { native } {
+    let limit = _fx_job_get(h, 2);
+    if fx_kind(cause) != _fx_job_get(h, 1) || attempt >= limit {
+        _fx_job_state(h, 3, cause);
+        ok(1)
+    } else {
+        let wake = match fx_check(_fx_job_get(h, 0), now) {
+            ok(deadline) {
+                _fx_schedule(now, attempt, limit, _fx_job_get(h, 3), _fx_job_get(h, 4), deadline, jitter, sample)
+            }
+            err(reason) { err(reason) }
+        };
+        match wake {
+            ok(at) { _fx_job_state(h, 0, at); ok(0) }
+            err(code) { _fx_job_state(h, 3, code); ok(1) }
+        }
+    }
+}
+
+fn _fx_complete(h: u64, attempt: u64, now: u64, outcome: result, jitter: bool, sample: u64) -> result needs { native } {
+    if !_fx_job_valid(h) { err(22) } else {
+        if _fx_job_get(h, 6) != 1 || _fx_job_get(h, 5) != attempt { err(116) } else {
+            if now < _fx_job_get(h, 8) { err(22) } else {
+                _fx_job_set(h, 8, now);
+                match outcome {
+                    ok(value) { _fx_job_state(h, 2, value); ok(1) }
+                    err(cause) { _fx_job_failed(h, attempt, now, cause, jitter, sample) }
+                }
+            }
+        }
+    }
+}
+
+fn fx_complete(h: u64, attempt: u64, now: u64, outcome: result) -> result needs { native } {
+    _fx_complete(h, attempt, now, outcome, false, 0)
+}
+
+fn fx_complete_jitter(h: u64, attempt: u64, now: u64, outcome: result, sample: u64) -> result needs { native } {
+    _fx_complete(h, attempt, now, outcome, true, sample)
+}
+
+fn fx_outcome(h: u64) -> result needs { native } {
+    if !_fx_job_valid(h) { err(22) } else {
+        let phase = _fx_job_get(h, 6);
+        let payload = _fx_job_get(h, 7) & 9223372036854775807;
+        if phase == 2 { ok(payload) } else {
+            if phase == 3 { err(payload) } else { err(115) }
+        }
+    }
+}
