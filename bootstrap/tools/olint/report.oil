@@ -48,21 +48,31 @@ fn location(i: u64) -> unit needs { native, stdout } {
     number(get(token(i), 3))
 }
 
-fn finding(i: u64, code: bytes, message: bytes) -> unit needs { native, stdout } {
-    if cell(50) != 0 { out(",") };
-    inc(50);
-    out("{\"code\":\"");
-    out(code);
-    out("\",\"message\":\"");
-    out(message);
-    out("\"");
-    location(i);
-    out("}")
+// One catalogue drives both reporting and rule selection. Bits 0..15
+// are default checks. Higher bits are available with --strict or --only.
+fn finding(i: u64, bit: u64, code: bytes, message: bytes) -> unit needs { native, stdout, args } {
+    if cell(51) == 2 {
+        if equal(arg(cell(54)), code) { set(53, bit) }
+    } else {
+        if cell(50) != 0 { out(",") };
+        inc(50);
+        out("{\"code\":\"");
+        out(code);
+        out("\",\"message\":\"");
+        out(message);
+        out("\"");
+        if cell(51) == 1 {
+            out(if bit >= 65536 { ",\"default\":false" } else { ",\"default\":true" })
+        } else {
+            location(i)
+        };
+        out("}")
+    }
 }
 
-fn rules(i: u64, flags: u64) -> unit needs { native, stdout } {
+fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
     if (flags & 1) != 0 {
-        finding(i, "empty-range", "This zero-length loop cannot execute its body.")
+        finding(i, 1, "empty-range", "This zero-length loop cannot execute its body.")
     }
 }
 
@@ -71,7 +81,7 @@ fn report() -> unit needs { native, stdout, args } {
     files();
     out(",\"diagnostics\":[");
     for i in range(cell(1)) {
-        let flags = get(token(i), 4) / 16384;
+        let flags = (get(token(i), 4) / 16384) & cell(53);
         if flags != 0 { rules(i, flags) }
     };
     out("],\"count\":");

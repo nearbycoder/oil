@@ -28,6 +28,19 @@ def check(source, expected, args=()):
     return doc
 
 
+def options():
+    for cmd in COMMANDS:
+        info = json.loads(subprocess.check_output([*cmd, "--help"], timeout=10))
+        codes = {rule["code"] for rule in info["rules"]}
+        assert "empty-range" in codes and len(codes) == len(info["rules"])
+        for args, code in [(("--only",), "missing_rule"), (("--only", "maybe"), "unknown_rule"),
+                           (("--strict", "--only", "empty-range"), "unknown_option")]:
+            r = subprocess.run([*cmd, *args], input=b"", capture_output=True, timeout=10)
+            assert r.returncode == 2 and not r.stderr and json.loads(r.stdout)["error"]["code"] == code
+    check(b"fn run0()->unit{for j in range(0){}}", [("empty-range", b"0")],
+          ("--json", "--only", "empty-range"))
+
+
 def fixtures(work):
     check(b"", [])
     check(b'fn f()->unit{// for i in range(0) {}\nlet x="range(0)";for n in range(1){}}', [])
@@ -45,5 +58,6 @@ if __name__ == "__main__":
     COMMANDS = [[sys.argv[2]]]
     if sys.argv[3]:
         COMMANDS.append(sys.argv[3:5])
+    options()
     fixtures(folder)
     print("Verified olint examples and source spans on", len(COMMANDS), "architectures")
