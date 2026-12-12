@@ -173,6 +173,12 @@ A Windows result starting with a drive-like component gains a leading
 
 ## Tests
 
-Run `./verify.sh` for differential tests. Use `QEMU_AARCH64` on x64
+Run `./verify.sh` for differential checks against Python's `posixpath`
+and `ntpath`, explicit edge cases and workspace canaries. The generated
+[round-trip tests](tests/laws.oil) repeat normalization, resolve relative
+paths and verify shared components across 2000 pairs of absolute paths.
+Tests use Python. The library and command require only Oil.
+
+Use `QEMU_AARCH64` on x64
 or `QEMU_X86_64` on ARM64 to execute the other target as well and
 check byte-identical compiler output.
