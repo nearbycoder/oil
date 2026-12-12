@@ -1,4 +1,8 @@
-Oil | Rust reference compiler and browser playground | target/release/oil
+Oil 0.2.0 | Rust reference compiler and browser playground | target/release/oil
+
+The v0.2.0 release includes several compiler profiles. Fixed arrays and
+generic records from the self-hosted profile are outside this reference
+grammar. See https://github.com/nearbycoder/oil/blob/v0.2.0/docs/language.md
 
 Use oil describe for the reference vocabulary. The standalone seeds have a
 separate language profile in llms.txt and cannot use this guide directly.

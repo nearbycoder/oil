@@ -1,23 +1,21 @@
-# Oil 0.2 development ledger
+# Oil 0.2.0 release ledger
 
-These are six workstreams with open acceptance tests. Evidence below
-names the compiler or study that produced it. Use the [agent guide](../AGENTS.md)
-for commands and the [platform matrix](platform-bootstrap.md) for target
-boundaries. A successful check covers the selected language rules. It
-cannot guarantee successful system calls, valid external data or enough
-memory at runtime.
+The [v0.2.0 release notes](releases/v0.2.0.md) summarize what shipped
+and how to upgrade. These six sections record the evidence and remaining
+limits for each area. Each study identifies its own revision. Use the
+[agent guide](../AGENTS.md) for commands and the [platform matrix](platform-bootstrap.md)
+for target boundaries. A successful check cannot guarantee that system
+calls will succeed or that enough memory will be available at runtime.
 
-**Oil 0.2 remains open.** The [performance requirement](../bench/agent/commands-passes/)
-passed at `47016264`. Keep it as a condition for tagging and repeat it
-if the binaries change. Require wins against both Blood and the native
-tools for JSON `.status == 200`, CSV `$3+0 >= 95` and `$3 >= 95`,
-and both allocated and apparent disk usage. In each of two fresh
-order-balanced runs, the paired 95% interval for Oil time minus peer
-time must lie below zero for each comparison. Check outputs and exit
-status, report ties and launch order, and check for regressions on the
-other workloads. An interval touching zero is inconclusive. The
+**The release binaries passed the [command performance requirement](../bench/agent/commands-passes/v0.2.0/).**
+The five required workloads were JSON `.status == 200`, CSV
+`$3+0 >= 95` and `$3 >= 95`, and allocated and apparent disk usage.
+In both order-balanced runs, each paired 95% interval for Oil time minus
+peer time fell below zero against Blood and native tools. The
 [candidate check](../bench/agent/commands-passes/#check-a-candidate-before-tagging)
-fails on a changed tool image or a missing win.
+checks all five executable hashes and fails if even one required interval
+touches or exceeds zero. The result is specific to this shared Linux x64
+host. Oil lost the disk comparisons when it ran before the other tool.
 
 The [native seeds](../bootstrap/SHA256SUMS) added fixed arrays and
 stricter slice checks at `873b4686`, constant-index updates at `be93fe4b`,
@@ -35,7 +33,7 @@ cases** identified at `335f9f8e`. The same targets agree on all 277
 programs across the three suites. This is bounded evidence. Dynamic
 ranges and later commits can still escape the checks.
 The default [verification script](../scripts/verify.sh) passed on a clean
-Linux x64 archive of `8db4cf58`. The coverage audit found 507 default
+Linux x64 archive of `v0.2.0`. The coverage audit found 507 default
 checks, nine conditional checks and no missing required checks. Separate
 runs covered both Linux compiler hosts, Windows x64 and Apple silicon.
 The [guide checks](../bootstrap/tests/guide-portable/)
@@ -298,7 +296,7 @@ processes. These counts do not measure latency. Both Linux hosts passed
 the [cache replay](../bootstrap/tests/project-cache-replay/), including
 changed test membership and interrupted writes.
 
-**Next acceptance test.** Make the first cached build after a transitive
+**Remaining work.** Make the first cached build after a transitive
 change faster than a clean build. Repeat the cold and warm comparisons
 on larger projects, including renamed tests and failed edits.
 Evaluate an independently collected set of agent submissions with
@@ -489,7 +487,7 @@ slots, five lowered comparisons and 157 rejections. Fixed indices
 still require checked constant expressions. Use the lowerer for local
 index aliases and arrays of nongeneric records.
 
-**Next acceptance test.** Pass a generic container with optional elements
+**Remaining work.** Pass a generic container with optional elements
 through a typed result and support nested array or record fields. Exercise
 private names and independently compiled consumers. Check coherent
 trait resolution, signed and floating-point operations, richer patterns
@@ -740,7 +738,7 @@ pipes per target, with real reads, EOF and deadlines. It checked 273 joins,
 32 stops and 14 recoverable rejections. The driver controlled the
 fragment boundaries and when each writer closed.
 
-**Next acceptance test.** Reject dropped results, escaping references,
+**Remaining work.** Reject dropped results, escaping references,
 write conflicts and use after reset in the compiler, including through
 calls. Check the internal release count at real deadlines. Require a
 bounded response when a reader never releases a loan.
@@ -1043,6 +1041,14 @@ produced 12,467 winning pairs, 1,357 losses and no ties. Individual
 intervals assume independent pairs and have no adjustment for multiple
 comparisons. Timing was on shared Linux x64 CPU 9 only.
 
+Updating the version text changed the ojq, oawk and odu binaries at
+`3e9796e3`. The [release runs](../bench/agent/commands-passes/v0.2.0/)
+repeated the same protocol with the new images. Oil won 12,425 pairs
+and lost 1,399, with no ties. All 20 required and 40 control intervals
+favored Oil. In the [launch-order breakdown](../bench/agent/commands-passes/v0.2.0/nine/orders.md),
+all eight earlier disk intervals favored the other tool and all eight
+later ones favored Oil.
+
 Two follow-ups paired the `e3054759` and `caa5c363` builds on warm inputs.
 The [stream repeat](../bench/agent/stream-controls/) used 256 pairs per
 workload. CSV summation slowed 0.71%, losing 176 pairs. TSV summation
@@ -1084,7 +1090,7 @@ at `68d4afe5` can search directories with up to eight workers. Tests
 compare result sets at one, two and eight workers. Command execution
 stays serial and parallel discovery order can vary.
 
-**Next acceptance test.** Repeat matched builds on newer commits with
+**Remaining work.** Repeat matched builds on newer commits with
 independent compiler copies. Separate cold and warm costs and preserve
 the slow cases. Compare every available Blood and native competitor
 using identical inputs, verified output, paired order and uncertainty.
@@ -1261,7 +1267,7 @@ Both Linux Wasm generators passed 678 modules and 4,692 rejections.
 The [platform matrix](platform-bootstrap.md) distinguishes native,
 emulated and cross-build checks.
 
-**Next acceptance test.** Match compiler capabilities across targets
+**Remaining work.** Match compiler capabilities across targets
 and close standard library and debugger gaps. Rebuild the whole toolchain
 on each supported host. Intel Mac remains experimental and nonblocking.
 Keep Linux bootstrap and application execution independent of external
@@ -1283,7 +1289,7 @@ The separate [Wasm comparison](../bootstrap/targets/wasm/verify-gallery.mjs)
 at `90575699` also matched native frames and trees in 77 scenes,
 including ten at 992 × 736.
 
-**Next acceptance test.** Expand per-input checks to more scenes,
+**Remaining work.** Expand per-input checks to more scenes,
 repeat them on changed generators and test each actual window host.
 Coordinate changes to the independent gallery with its maintainers.
 

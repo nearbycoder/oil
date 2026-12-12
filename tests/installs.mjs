@@ -29,6 +29,11 @@ for (const [, link] of read("AGENTS.md").matchAll(/\]\(([^)]+)\)/g)) {
 assert.ok(site.includes('href="./AGENTS.md?v='));
 const manifest = JSON.parse(read("install.json"));
 assert.equal(manifest.schema, "oil.install.v1");
+const cargo = readFileSync(new URL("../Cargo.toml", import.meta.url), "utf8");
+assert.equal(manifest.version, cargo.match(/^version = "([^"]+)"$/m)[1]);
+assert.ok(site.includes(`Oil v${manifest.version}`));
+assert.ok(site.includes(`/docs/releases/v${manifest.version}.md`));
+assert.ok(commands("reference").includes(`git checkout --detach ${manifest.revision}`));
 assert.equal(manifest.revision, read("version.txt").trim());
 assert.ok(site.includes(`href="./install.json?v=${manifest.revision.slice(0, 12)}"`));
 assert.equal(manifest.artifacts.length, 4);

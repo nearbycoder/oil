@@ -1,4 +1,9 @@
-# Working with Oil
+# Working with Oil 0.2.0
+
+For the experimental release, pin `v0.2.0` and check the compiler against
+the [release hashes](docs/releases/v0.2.0.md). The download manifest
+reports the package version and exact Git revision. Keep the compiler,
+target and flags with any diagnostic or benchmark you report.
 
 Start by identifying the compiler and target. The same `.oil` extension is
 used by several profiles. A successful playground run answers a different
@@ -237,4 +242,4 @@ After changing the compiler, check self-rebuilds, refresh the
 [builtin inventory](bootstrap/agent/README.md) and test successes and
 rejections. Identify which target programs actually ran. Keep benchmark
 inputs, checked outputs, repetitions and regressions with each comparison.
-See the [0.2 ledger](docs/oil-0.2.md) for the remaining acceptance tests.
+See the [0.2 release ledger](docs/oil-0.2.md) for verified cases and open limits.

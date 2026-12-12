@@ -1,6 +1,6 @@
 <img src="assets/wordmark.svg" width="194" alt="Oil">
 
-# Oil
+# Oil 0.2.0
 
 **Oil is a self-hosting systems programming language designed for coding agents.**
 It powers its own [compiler](bootstrap/oil.oil), [command-line tools](bootstrap/tools/),
@@ -13,7 +13,12 @@ locate the problem, edit the source and rerun the affected tests. Oil is
 experimental. The [platform matrix](docs/platform-bootstrap.md) shows what
 works on Linux, macOS, Windows and WebAssembly.
 
-[Live playground](https://nearbycoder.github.io/oil/) · [Language reference](docs/language.md) · [Agent guide](AGENTS.md) · [Benchmark lab](bench/README.md) · [0.2 progress](docs/oil-0.2.md) · [Language gaps](docs/language-gaps.md) · [Research and roadmap](docs/research.md)
+[Release notes](docs/releases/v0.2.0.md) · [Live playground](https://nearbycoder.github.io/oil/) · [Language reference](docs/language.md) · [Agent guide](AGENTS.md) · [Benchmark lab](bench/README.md) · [Language gaps](docs/language-gaps.md) · [Roadmap](docs/roadmap.md)
+
+The experimental **v0.2.0** release adds fixed arrays of numbers and
+optional values, checked reads and updates, and stronger checks for writes
+through borrowed slices. Use the [release notes](docs/releases/v0.2.0.md)
+for migration advice, the four download hashes and the limits of those checks.
 
 ```oil
 fn average(total: u64, requests: u64) -> u64 {
@@ -176,6 +181,11 @@ A useful first agent task is to add a pure function that caps an incoming value,
 
 ## Evidence and limits
 
+For the [v0.2.0 command runs](bench/agent/commands-passes/v0.2.0/),
+five strictly checked commands ran against Blood and native tools on
+shared Linux x64. Compare the paired results and launch order, especially
+for disk usage. The interactive graphs below cover earlier builds.
+
 The [interactive benchmark graphs](https://nearbycoder.github.io/oil/?suite=pure#benchmarks)
 compare five [self-hosted Oil commands](bootstrap/tools/). Across three
 31-round runs on Linux x64, Oil recorded lower median wall time in
@@ -242,10 +252,10 @@ APIs and Wasm networking belong to the host.
 
 ## Development
 
-The [Oil 0.2 ledger](docs/oil-0.2.md) lists six workstreams, their evidence and open tests.
+The [Oil 0.2 release ledger](docs/oil-0.2.md) lists six workstreams, their evidence and remaining gaps.
 See the [language roadmap](docs/language-gaps.md) for differences between compilers.
-The [100-item roadmap](docs/roadmap.md) tracks the next round of compiler,
-library, CLI and website changes. The [paired trial report](bench/results/command-gaps.md)
+The [100-item roadmap](docs/roadmap.md) records earlier compiler,
+library, CLI and website work. The [paired trial report](bench/results/command-gaps.md)
 compares general commands and includes CPU time and peak memory.
 
 ## Verify a checkout

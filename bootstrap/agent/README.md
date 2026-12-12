@@ -1,5 +1,9 @@
 # Linux builtin lookup
 
+For Oil [v0.2.0](../../docs/releases/v0.2.0.md), use the inventory and
+profile from the same checkout as the compiler. The `v1` suffixes
+identify response schemas and stay unchanged across this release.
+
 [builtins.json](builtins.json) lists the signatures and effects registered
 by the [self-hosted compiler](../oil.oil) for `linux-x64` and `linux-arm64`.
 Read it with any JSON parser or build the [profile CLI](profile/) to query

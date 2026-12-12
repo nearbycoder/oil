@@ -1,4 +1,12 @@
-# Oil · next 100
+# Oil roadmap and implementation record
+
+[Oil v0.2.0](releases/v0.2.0.md) is the experimental release baseline.
+The [release ledger](oil-0.2.md) records what shipped and identifies
+open work on reusable containers, lifetime checks, edit latency, agent
+evaluation, platform parity and Crude compatibility. Keep historical
+measurements tied to the revisions that produced them.
+
+## Earlier 100-item plan
 
 This round starts at [04c2886](https://github.com/nearbycoder/oil/commit/04c2886b801c80b3d5663218f284dad97fe6b955).
 The first four items in each section are the initial parallel assignments.

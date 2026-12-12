@@ -1,10 +1,16 @@
-# Oil 0.1 language reference
+# Oil 0.2.0 language reference
 
 Oil is an experimental systems programming language designed for coding
 agents. This guide covers the Rust reference compiler and playground.
 For the self-hosted compiler, start with the [native guide](../bootstrap/)
 and [agent instructions](../llms.txt). The [platform matrix](platform-bootstrap.md)
 tracks the features verified on each target.
+
+In [v0.2.0](releases/v0.2.0.md), the Rust profile supports concrete
+option fields and immutable record updates. For fixed arrays, generic
+records or checked array operations, use the appropriate
+[bootstrap compiler](../bootstrap/README.md). The language version does
+not change the `oil.check.v1` protocol identifier.
 
 A project has a UTF-8 entry file and optional sibling imports. Names are ASCII identifiers, line comments start with `//`, function order is immaterial and recursive cycles are rejected. Use `oil fmt FILE` to write a formatted copy to stdout. The formatter preserves comments and literal spelling.
 

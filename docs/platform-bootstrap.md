@@ -1,4 +1,10 @@
-# Platform bootstrap checks
+# Oil 0.2.0 platform bootstrap checks
+
+The [release notes and checksums](releases/v0.2.0.md) identify the four
+native downloads. Linux x64, Linux ARM64 and Apple silicon provide
+self-hosted compilers. Windows x64 ships the PE console subset. The Wasm
+generators and browser playground have different feature sets. Intel Mac
+is experimental and has no release download.
 
 At `08aa53d3` Apple silicon and Windows x64 each rebuilt the
 [Linux seeds](../bootstrap/SHA256SUMS) byte for byte on hardware.

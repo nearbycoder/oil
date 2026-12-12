@@ -1,6 +1,8 @@
 # What Oil needs for general-purpose development
 
-See the [0.2 development ledger](oil-0.2.md) for current acceptance tests and the [agent review](agent-review.md) for measured source costs and failure cases.
+This is the gap list for [Oil v0.2.0](releases/v0.2.0.md). See the
+[release ledger](oil-0.2.md) for checked cases and the [agent review](agent-review.md)
+for measured source costs and failure cases. The release remains experimental.
 
 The [sensor frame router](../bootstrap/examples/frame-router/) combines
 generic records, named errors and guarded matches. The next milestone is

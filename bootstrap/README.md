@@ -1,4 +1,9 @@
-# Freestanding Oil
+# Freestanding Oil 0.2.0
+
+The [v0.2.0 release notes](../docs/releases/v0.2.0.md) include compiler
+hashes and upgrade checks. The [platform matrix](../docs/platform-bootstrap.md)
+describes target differences. The strict checks are opt-in and cover
+only the cases the compiler can track.
 
 On **Apple silicon**, use [the macOS seed and rebuild instructions](targets/macos/).
 The Mac compiler shares this frontend and emits signed ARM64 Mach-O files.

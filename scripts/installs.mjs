@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { escapeHTML } from "../site/view.mjs";
 
 const root = "https://nearbycoder.github.io/oil/";
-const source = "https://github.com/nearbycoder/oil/tree/main/";
 const hello = "fn main() -> unit needs { stdout } { print(42) }";
 
 function unix(url, hash, mac) {
@@ -47,6 +46,9 @@ function windows(url, hash) {
 
 export function installation(dir, revision) {
   assert.match(revision, /^[a-f0-9]{40}$/);
+  const cargo = readFileSync(new URL("../Cargo.toml", import.meta.url), "utf8");
+  const version = cargo.match(/^version = "([^"]+)"$/m)[1];
+  const source = `https://github.com/nearbycoder/oil/tree/${revision}/`;
   const sums = readFileSync(join(dir, "SHA256SUMS"), "utf8").trim().split("\n");
   const platforms = [
     ["x64", "Linux x64", "oil-linux-x64", "Linux x64 · ELF", "bootstrap"],
@@ -68,7 +70,7 @@ export function installation(dir, revision) {
       artifacts.push({
         target: file.slice("oil-".length).replace(/\.exe$/, ""),
         filename: file, url, bytes: binary.length, sha256: hash,
-        documentation: source.replace("/main/", "/" + revision + "/") + docs,
+        documentation: source + docs,
         checkArgs: ["check", "--json", "hello.oil"],
         buildArgs: ["build", "hello.oil", "-o", win ? "hello.exe" : "./hello"],
       });
@@ -81,6 +83,7 @@ export function installation(dir, revision) {
       commands = [
         "git clone https://github.com/nearbycoder/oil.git &&",
         "cd oil &&",
+        `git checkout --detach ${revision} &&`,
         "cargo build --release --locked &&",
         "./target/release/oil run examples/flight.oil &&",
         "./target/release/oil check examples/server.oil --json",
@@ -104,7 +107,7 @@ export function installation(dir, revision) {
       </div>${next}
     </div>`);
   }
-  const manifest = { schema: "oil.install.v1", revision, example: hello, artifacts };
+  const manifest = { schema: "oil.install.v1", version, revision, example: hello, artifacts };
   writeFileSync(join(dir, "install.json"), JSON.stringify(manifest, null, 2) + "\n");
   return `<div class="runs" role="group" aria-label="Installation">${tabs.join("")}</div>${panels.join("")}`;
 }

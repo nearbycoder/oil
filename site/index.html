@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Oil · A self-hosting systems language for coding agents</title>
+    <title>Oil v0.2.0 · A self-hosting systems language for coding agents</title>
     <meta
       name="description"
       content="Oil is a self-hosting systems language for coding agents. Build native tools, services and WebAssembly apps with checked arithmetic and explicit effects. Try Oil in your browser."
@@ -129,7 +129,7 @@
       <section class="hero">
         <div class="wrap">
           <div class="release">
-            <i></i> Oil v0.1.0 <span></span> Experimental
+            <i></i> Oil v0.2.0 <span></span> Experimental
           </div>
           <h1>A systems language<br />for <em>AI agents.</em></h1>
           <p>
@@ -228,11 +228,11 @@
             </div>
           </div>
           <p class="fine">
-            In <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/commands-passes">two runs at 47016264</a>
+            In <a class="link" href="https://github.com/nearbycoder/oil/tree/v0.2.0/bench/agent/commands-passes/v0.2.0">two Oil v0.2.0 runs</a>
             on shared Linux x64, paired 95% intervals favored Oil against both
             peers on 15 workloads, including the <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/commands-checked">earlier JSON and arithmetic losses</a>.
-            Disk usage depended on <a class="link" href="https://github.com/nearbycoder/oil/blob/main/bench/agent/commands-passes/nine/orders.md">launch order</a>.
-            Oil was slower when it ran before GNU du. The charts below show
+            Disk usage depended on <a class="link" href="https://github.com/nearbycoder/oil/blob/v0.2.0/bench/agent/commands-passes/v0.2.0/nine/orders.md">launch order</a>.
+            Oil was slower when it ran before either peer. The charts below show
             earlier builds and workloads.
           </p>
           <div id="latest-run-view">
@@ -1736,7 +1736,8 @@
           <div class="intro">
             <h2>Get started</h2>
             <p>
-              Choose your platform and paste the commands in a writable
+              Choose your platform for <a class="link" href="https://github.com/nearbycoder/oil/blob/v0.2.0/docs/releases/v0.2.0.md">Oil v0.2.0</a>
+              and paste the commands in a writable
               folder. They verify the native compiler, create a new
               <code>oil-demo</code> folder and run a program that prints
               <code>42</code>. Your system PATH stays unchanged.
@@ -1753,8 +1754,9 @@
           <div class="install">
             <!-- installation -->
             <p class="fine">
-              The macOS build requires Apple silicon. Windows x64 supports
-              a <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap/targets/windows">subset of Oil</a>
+              The macOS download requires Apple silicon. Intel Mac support
+              is experimental. Windows x64 supports
+              a <a class="link" href="https://github.com/nearbycoder/oil/tree/v0.2.0/bootstrap/targets/windows">subset of Oil</a>
               for console programs. No extra compiler or runtime is required
               for native downloads. The playground uses the separate
               <a class="link" href="./llms-reference.txt">Rust reference compiler</a>.

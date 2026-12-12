@@ -1,4 +1,4 @@
-// Only used for the optional independent rebuild with Oil 0.1.
+// Used for the optional independent rebuild with the Rust reference compiler.
 #include <errno.h>
 static o_num o_exit_status(o_num n) {
     exit(n & 255);

@@ -1,4 +1,8 @@
-Oil | Self-hosted Linux compiler
+Oil 0.2.0 | Self-hosted Linux compiler
+
+Pin v0.2.0 for the experimental release. Verify the exact revision and
+per-target SHA-256 in the download manifest. Release notes and limits
+https://github.com/nearbycoder/oil/blob/v0.2.0/docs/releases/v0.2.0.md
 
 Start with AGENTS.md for project workflows and other targets.
 https://nearbycoder.github.io/oil/#start installs a native compiler locally.
