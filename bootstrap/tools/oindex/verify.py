@@ -222,6 +222,27 @@ assert [e["location"]["byte"] for e in edits] == [
     names.index(b"u64:"), names.index(b"u64]"), names.index(b"u64,u64"), names.rindex(b"u64)")]
 query(names, "--rename-at", str(names.index(b"u64>")), "word", error="rename_not_found")
 
+# An optional success occupies one result argument. In a compact binding
+# neither the inner scalar nor the u64 error is a read of a local name.
+for item in ("u64", "bool", "bytes"):
+    ty = f"result<option<{item}>,u64>"
+    example = f"fn relay(r:{ty},u64:u64)->{ty}{{let copy:{ty}=r;copy}}".encode()
+    relay, = query(example, "--external", "--locals")["declarations"]
+    assert [p["type"] for p in relay["parameters"]] == [ty, "u64"]
+    assert relay["returns"] == ty and not relay["calls"]
+    assert [local["name"] for local in relay["locals"]] == ["copy"]
+    edits = query(example, "--rename-at", str(example.index(b"u64:")), "word")["rename"]["edits"]
+    assert [e["location"]["byte"] for e in edits] == [example.index(b"u64:")]
+for ty in (b"result<option,u64>", b"result<option<>,u64>", b"result<option<u64>=,u64>",
+           b"result<option<u64>,bool>", b"result<u64,option<u64>>", b"result<option<slice>,u64>",
+           b"result<option<T>,u64>", b"result<option<option<bool>>,u64>", b"result<option<bool>,u64"):
+    query(b"fn f()->" + ty + b"{}", error="unsupported_option_payload")
+    query(b"fn f()->unit{let x:" + ty + b"=r;}", error="unsupported_option_payload")
+query(b"record R(x:result<option<u64>,u64>);", error="unsupported_result_field")
+query(b"export fn f()->result<option<u64>,u64>{}", error="unsupported_result_export")
+query(b"fn f(r:result<option<u64>,u64>=x)->unit{}", error="expected_result_close")
+query(b"fn f()->unit{let x:result<option<u64>,u64>>=r;}", error="expected_assignment")
+
 # The type list has its own limit. References to its names are scoped to
 # the function and contribute neither dependency edges nor unresolved sites.
 generic = b"""fn choose<T>(flag:bool,a:T,b:T)->T{if flag{a}else{b}}

@@ -85,7 +85,8 @@ fn result_annotation(t: u64) -> bool needs { native } {
     t > 0 && (annotation_colon(wrap_sub(t, 1)) || is_name(wrap_sub(t, 1), "->")) && typed_result_at(t)
 }
 fn option_annotation(t: u64) -> bool needs { native } {
-    t > 0 && (annotation_colon(wrap_sub(t, 1)) || is_name(wrap_sub(t, 1), "->")) && typed_option_at(t)
+    t > 0 && typed_option_at(t) && (annotation_colon(wrap_sub(t, 1)) || is_name(wrap_sub(t, 1), "->") ||
+        (t > 2 && result_annotation(wrap_sub(t, 2))))
 }
 // In [u64; N] the element is a type even when a binding or constant
 // is named u64. The separator does not put a pending let into scope.
@@ -96,13 +97,18 @@ fn statement_end(i: u64) -> bool needs { native } {
     first(i) == 59 && !array_element_type(wrap_sub(i, 1))
 }
 fn payload_annotation(i: u64) -> bool needs { native } {
+    // In result<option<T>,u64> the inner T and the error are both type
+    // names. Anchor them to a real annotation, including in compact lets.
+    let option_value = i > 2 && first(wrap_sub(i, 1)) == 60 && option_annotation(wrap_sub(i, 2));
+    let option_error = i > 7 && first(wrap_sub(i, 1)) == 44 && first(wrap_sub(i, 2)) == 62 &&
+        typed_option_at(wrap_sub(i, 5)) && result_annotation(wrap_sub(i, 7));
     // The error type follows a variable-length array. A comma after
     // an ordinary literal or subscript must still allow a value read.
     let open = if i > 2 && first(wrap_sub(i, 1)) == 44 && first(wrap_sub(i, 2)) == 93 {
         cell(link(wrap_sub(i, 2)))
     } else { 0 };
     let array_error = open > 2 && open < i && result_annotation(wrap_sub(open, 2));
-    array_element_type(i) || array_error || fold j in range(4) with found = false {
+    option_value || option_error || array_element_type(i) || array_error || fold j in range(4) with found = false {
         let step = wrap_mul(wrap_add(j, 1), 2);
         let t = wrap_sub(i, step);
         found || (i > step && (annotation_colon(wrap_sub(t, 1)) || is_name(wrap_sub(t, 1), "->")) &&
@@ -214,17 +220,18 @@ fn type_site(i: u64, caller: u64) -> unit needs { native } {
         let value = wrap_add(i, 2);
         if first(value) == 91 {
             bound_sites(value, caller)
-        } else {
+        } else { if !typed_option_at(value) {
             payload_site(value, caller);
             payload_site(wrap_add(i, 4), caller)
-        }
+        } }
     } else { payload_site(i, caller) }
 }
 // A nominal receiver is a declaration address. For a result, keep its
 // annotation token (always below decl(0)) until a match or try unwraps it.
 fn receiver_type(i: u64) -> u64 needs { native } {
-    // Neither an array nor its u64 error can own a projection.
-    if typed_result_at(i) && first(wrap_add(i, 2)) != 91 { i } else { nominal_type(i) }
+    // Arrays, concrete options and their u64 errors cannot own projections.
+    let value = wrap_add(i, 2);
+    if typed_result_at(i) && first(value) != 91 && !typed_option_at(value) { i } else { nominal_type(i) }
 }
 fn payload_receiver(t: u64, success: bool) -> u64 needs { native } {
     if t != 0 && t < decl(0) { nominal_type(wrap_add(t, if success { 2 } else { 4 })) } else { 0 }

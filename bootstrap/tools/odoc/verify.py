@@ -725,6 +725,31 @@ for old, reason in [(b";W]", "parameter_type"), (b";(W+0)]", "return_type")]:
 for invalid in ("result<[u8;1],u64>", "result<[u64;1],bool>", "result<u64,[u64;1]>", "option<[u64;1]>"):
     assert docs(updated, "--signature", "->" + invalid, status=2)["error"]["code"] == "invalid_signature"
 
+# A nested option is a concrete success type, including in a selector.
+for item in ("u64", "bool", "bytes"):
+    ty = f"result<option<{item}>,u64>"
+    relay = f"fn relay(r:{ty},i:u64)->{ty}{{let copy:{ty}=r;copy}}".encode()
+    expanded = f"result < option < // item\n {item} > , u64 >".encode()
+    spaced = relay.replace(ty.encode(), expanded)
+    pattern = f"result < option < {item} > , u64 > , u64 -> {ty}"
+    row, = docs(spaced, "--all", "--signature", pattern)["functions"]
+    assert spaced[slice(*row["spans"]["parameterTypes"][0])] == expanded
+    assert spaced[slice(*row["spans"]["returns"])] == expanded
+    assert docs(spaced, "--all", "--search", ty.upper())["functions"] == [row]
+    assert run(relay, "--all", "--contract") == run(spaced, "--all", "--contract", "--signature", pattern)
+    assert not diff(relay, spaced, "--all")["changes"]
+    changed = relay.replace(ty.encode(), b"result<u64,u64>", 1)
+    change, = diff(relay, changed, "--all", status=1)["changes"]
+    assert change["breaking"] and change["reasons"] == ["parameter_type"]
+    other = "bool" if item == "bytes" else "bytes"
+    changed = relay.replace(b"->" + ty.encode(), f"->result<option<{other}>,u64>".encode())
+    change, = diff(relay, changed, "--all", status=1)["changes"]
+    assert change["breaking"] and change["reasons"] == ["return_type"]
+for invalid in ("result<option,u64>", "result<option<>,u64>", "result<option<u64>,bool>",
+                "result<option<T>,u64>", "result<option<slice>,u64>", "result<option<u64>,u64",
+                "result<option<option<u64>>,u64>", "result<u64,option<bool>>", "result<option<*>,u64>"):
+    assert docs(b"", "--signature", "->" + invalid, status=2)["error"]["code"] == "invalid_signature"
+
 # Forward declarations override native array operations. Both direct calls
 # and named callback arguments reach the changed function, but the calls
 # through the same-named parameters of apply do not.
