@@ -166,6 +166,13 @@ a variable divisor safe, e.g. `if step > 0 { n / step } else { 0 }`.
 The proof applies only to the relevant arm. Compound conditions do not
 establish a proof. Expressions use at most 64 parser frames.
 
+If each operand has exactly one possible value, the checker uses the
+[constant evaluator](#checked-constants) to prove the exact unsigned result.
+For example, `1 / (3 % 2)` is safe because the remainder is one. For
+`x: u8[1..=3]`, `1 / (x % 2)` fails because two is a possible input.
+This rule also applies to singleton ranges from calls, parameters and
+locals. Both operands still run once, left to right.
+
 An inclusive unsigned range such as `u64[1..=255]` restricts a parameter, a
 helper's return value or a local binding. Both endpoints accept checked
 constant expressions. The checker proves the range at each call, return and
@@ -900,6 +907,17 @@ replaces decimal operands in the
 constants for the comparisons and bounds. It also supplies the
 concrete record types used by that matrix and the option interleave case.
 
+The [constant folding oracle](../../tests/constant-folding/) checks all
+468 valid combinations of the eight unsigned operators and operands from
+0 to 7. Each result must work in a constant, in range bounds and as the
+exact return value of an inline expression. The verifier compares the PE
+bytes with a version that uses literal bounds and keeps the runtime
+operations. Two calls print markers before returning full-width operands
+to check evaluation order. The 173 rejection cases include the 44 invalid
+combinations in both constants and function bodies, unsafe wider ranges,
+and 54 imported failures. The verifier checks the diagnostic and byte
+offset for each failure and ensures a rejected build leaves no executable.
+
 The [option tests](../../tests/option) fill all 64 live slots, exercise
 register and staged arguments, and compare PE images with equivalent
 `ok(value)` and `err(0)` programs. The verifier compares rejection reasons
@@ -938,8 +956,10 @@ Copy that directory to a writable location on Windows. In Command Prompt,
 run `verify.cmd`. The script rebuilds the bundled `oil-pe.exe` twice,
 then reproduces `oil-linux.exe` and both Linux ELF compilers. It compiles
 the temperature, rate, label and portable option field examples, guard
-and wildcard traces, imported protocol and word counter. It also checks
-exclusive output.
+and wildcard traces, imported protocol and word counter. The third stage
+also rebuilds `singletons.oil`, `controls.oil` and `operands.oil`, checks
+the 119 standalone unsigned rejections against the expected diagnostics
+and tests exclusive output.
 It checks each exit code and uses `fc.exe` to compare executables and stdout
 against expected bytes. It exits with status 0 on success. On a mismatch it exits with
 status 1 and leaves the `actual` directory for inspection. Remove that

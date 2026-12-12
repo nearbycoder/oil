@@ -140,14 +140,17 @@ fn bit_ceiling_mask(n: u64) -> u64 {
     e | (e / 4294967296)
 }
 
-fn numeric(op: u64) -> unit needs { native } {
-    require(field(2) == 1 && cell(20) == 1, "operator requires u64");
+fn unsigned_bounds(op: u64) -> unit needs { native } {
     let a = field(3);
     let b = field(4);
     let x = cell(23);
     let y = cell(24);
-    unknown();
-    if field(1) > 0 {
+    if a == b && x == y {
+        // Both operands can be calls with effects. Use the checked
+        // constant evaluator only for the proof and keep emitting the op.
+        let value = constant_binary(op, field(7), a, x);
+        bounds(value, value)
+    } else {
         if op == 20 {
             require_at(add(b, y) >= y, "possible addition overflow", field(7));
             bounds(add(a, x), add(b, y))
@@ -174,7 +177,13 @@ fn numeric(op: u64) -> unit needs { native } {
         if op == 26 || op == 27 {
             bounds(if op == 26 { if a > x { a } else { x } } else { 0 }, bit_ceiling_mask(b | y))
         }
-    };
+    }
+}
+
+fn numeric(op: u64) -> unit needs { native } {
+    require(field(2) == 1 && cell(20) == 1, "operator requires u64");
+    // Only infix operators are checked. Wrapping and saturating calls have zero precedence.
+    if field(1) == 0 { unknown() } else { unsigned_bounds(op) };
     enqueue(op, temporary(), 0)
 }
 

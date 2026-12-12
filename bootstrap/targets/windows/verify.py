@@ -15,6 +15,7 @@ HERE = Path(__file__).resolve().parent
 SOURCE_LIMIT = 512 * 1024
 TYPED_TESTS = HERE / "../../tests/typed"
 CONST_TESTS = HERE / "../../tests/const"
+FOLDING_TESTS = HERE / "../../tests/constant-folding"
 SIGNED_TESTS = HERE / "../../tests/signed-native"
 SIGNED_NARROW = HERE / "../../tests/signed-narrow"
 FIELD_GUARDS = HERE / "../../tests/field-guards"
@@ -414,6 +415,40 @@ def constant_cases(folder, runners, tests):
     yield prefix + re.sub(rb"\b\d+\b", rb"N\g<0>", program), expected, 0
     scopes = FIELD_GUARDS / "pass/scopes.oil"
     yield scopes.read_bytes(), scopes.with_suffix(".out").read_bytes(), 0
+
+
+def unsigned_proofs(tests):
+    tests["self_test"]()
+    # Inspect the complete source for PE features, but compile the original
+    # files so the controls exercise imports as well as inline divisors.
+    programs = [tests[name]() for name in ("singletons", "controls", "operands")]
+    return {"\n".join(p.files.values()).encode(): p for p in programs}
+
+
+def write_proof(folder, program):
+    root = folder / f"{program.name}.oil"
+    for name, text in program.files.items():
+        path = root if name == "main" else folder / f"{name}.oil"
+        path.write_bytes(text.encode())
+    return root
+
+
+def proof_rejections(tests, main):
+    # Include every imported intermediate and the body checks for both
+    # singleton and varying operands. Signed expressions have their own suite.
+    for case in tests["failures"]():
+        if case.imported:
+            yield case.marked, case.message, "use invalid;" + main
+        elif "i64" not in case.marked and case.message in (
+                "possible addition overflow", "possible underflow", "possible multiplication overflow",
+                "possible division by zero", "return outside declared range"):
+            yield case.marked + main, case.message, None
+
+
+def expected_diagnostic(path, before, message):
+    line = before.count(b"\n") + 1
+    column = len(before.rsplit(b"\n", 1)[-1]) + 1
+    return f"{path}:{line}:{column}: {message} at byte {len(before)}\n".encode()
 
 
 def constant_rejections(tests):
@@ -1926,7 +1961,7 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     return damaged
 
 
-def write_bundle(folder, cases, sources):
+def write_bundle(folder, cases, sources, proofs, proof_errors):
     """Replay the portable cases with just cmd.exe and Windows file comparison."""
     commands = [
         "@echo off",
@@ -1971,7 +2006,10 @@ def write_bundle(folder, cases, sources):
             fr"del actual\linux-{arch}.bin",
         ])
     commands.append(r"del actual\oil-linux.exe")
-    for name in ("temperature", "samples", "enums", "guards", "wildcards", "options", *PORTABLE_OPTIONS):
+    for program in proofs:
+        write_proof(folder, program)
+    for name in ("temperature", "samples", "enums", "guards", "wildcards", "options", *PORTABLE_OPTIONS,
+                 *(p.name for p in proofs)):
         commands.extend([
             f"set test={name}",
             fr".\actual\stage3.exe build {name}.oil -o actual\{name}.exe",
@@ -1980,7 +2018,29 @@ def write_bundle(folder, cases, sources):
             "if errorlevel 1 goto failed",
             fr"del actual\{name}.exe",
         ])
+    # Recheck the standalone failures on stage three. Compare the entire
+    # diagnostic stream once, including operator offsets and file names.
+    errors = bytearray()
+    standalone = [(marked, message) for marked, message, caller in proof_errors if not caller]
+    for i, (marked, message) in enumerate(standalone):
+        name = f"invalid-{i}.oil"
+        before, after = marked.encode().split(b"@")
+        (folder / name).write_bytes(before + after)
+        errors.extend(expected_diagnostic(name, before, message))
+        commands.extend([
+            f"set test=reject {name}",
+            fr".\actual\stage3.exe build {name} -o actual\invalid.exe >>actual\errors.bin 2>&1",
+            'if not "%errorlevel%"=="2" goto failed',
+            r"if exist actual\invalid.exe goto failed",
+        ])
+    (folder / "errors.bin").write_bytes(errors)
     commands.extend([
+        "set test=unsigned diagnostics",
+        fr'for %%F in (actual\errors.bin) do if not "%%~zF"=="{len(errors)}" goto failed',
+        r"fc.exe errors.bin actual\errors.bin >nul",
+        "if errorlevel 1 goto failed",
+        r"del actual\errors.bin",
+        f"echo Checked {len(standalone)} unsigned rejections with stage three",
         "set test=protocol",
         r".\actual\stage3.exe build protocol\main.oil -o actual\protocol.exe",
         'if not "%errorlevel%"=="0" goto failed',
@@ -2054,6 +2114,8 @@ def run(folder, host, sources):
     maximum = (1 << 32) - 1
     values = [255 + 65535 + maximum, 65535 + maximum, maximum // 7, maximum**2, 255]
     constants = runpy.run_path(str(CONST_TESTS / "verify.py"))
+    folding = runpy.run_path(str(FOLDING_TESTS / "cases.py"))
+    proofs = unsigned_proofs(folding)
     option_fields = runpy.run_path(str(RECORD_OPTIONS / "cases.py"))
     signed, signed_failures, signed_explicit = signed_cases()
     # Exactly 300,000 literal bytes including the initial LF and both
@@ -2099,6 +2161,11 @@ def run(folder, host, sources):
         """, b"limit 020247\n012\n", 0),
         *signed,
         *constant_cases(folder, runners, constants),
+        *((source, "".join(f"{n}\n" for n in case.output).encode(), 0) for source, case in proofs.items()),
+        (b"fn main()->unit needs{stdout}{let top=18446744073709551615;"
+         b"print(wrap_add(top,1));print(wrap_sub(0,1));print(wrap_mul(top,2));"
+         b"print(sat_add(top,1));print(sat_sub(0,1))}",
+         b"0\n18446744073709551615\n18446744073709551614\n18446744073709551615\n0\n", 0),
         (narrow, b"".join(f"{n}\n".encode() for n in values), 0),
         ((HERE / "ranges.oil").read_bytes(), b"0\n25\n50\n75\n100\n100\n", 0),
         ((HERE / "../../tests/ranges/timing.oil").read_bytes(),
@@ -2516,6 +2583,8 @@ def run(folder, host, sources):
     artifact = folder / "my program.exe"
 
     def write_sources(program):
+        if program in proofs:
+            return [write_proof(folder, proofs[program])], program
         parts = (program,) if isinstance(program, bytes) else program
         paths = [source] + [folder / f"part {i}.oil" for i in range(2, len(parts) + 1)]
         for path, part in zip(paths, parts):
@@ -2591,9 +2660,7 @@ def run(folder, host, sources):
             root = folder / "caller.oil"
             root.write_text(caller)
         base = root.stat().st_size + 1 if caller else 0
-        line = before.count(b"\n") + 1
-        column = len(before.rsplit(b"\n", 1)[-1]) + 1
-        expected = f"{path}:{line}:{column}: {message} at byte {len(before)}\n".encode()
+        expected = expected_diagnostic(path, before, message)
         native = check_source([seed], 2, [root])
         assert native == f"{message} {base + len(before)}\n".encode(), (marked[-150:], native)
         rejected = reject_sources([root])
@@ -2639,6 +2706,9 @@ def run(folder, host, sources):
     print(f"Checked {len(signed_failures) - wider_signatures} signed rejections, {matched_signed} with matching reasons and "
           f"byte offsets on Linux, and {sum(len(out.splitlines()) for _, out, _ in signed)} expected lines")
     main = constants["MAIN"]
+    proof_errors = list(proof_rejections(folding, main))
+    for marked, message, caller in proof_errors:
+        reject_constant(marked, message, caller)
     for rejected_constants, (marked, message) in enumerate(constant_rejections(constants), 1):
         reject_constant(marked + main, message)
     reject_constant("// λ\nconst N:u64=2;\nconst Z:u64=N@-3;", "possible underflow", "use invalid;" + main)
@@ -2759,6 +2829,7 @@ def run(folder, host, sources):
     examples[(SIGNED_NARROW / "samples.oil").read_bytes()] = "samples"
     examples[GUARD_TRACE.read_bytes()] = "guards"
     examples[WILDCARD_TRACE.read_bytes()] = "wildcards"
+    examples.update({source: case.name for source, case in proofs.items()})
     arg_example = (HERE / "args.oil").read_bytes()
     cases = []
     for index, (program, args, output, status, *streams) in enumerate(good):
@@ -2800,8 +2871,8 @@ def run(folder, host, sources):
             compile_image(command, 2, paths)
             assert artifact.read_bytes() == images[0]
             artifact.unlink()
-            # Width annotations cannot change code generation or truncate values.
-            explicit = signed_explicit.get(program)
+            # Exact proofs and width annotations must preserve runtime operations.
+            explicit = proofs[program].literal.encode() if program in proofs else signed_explicit.get(program)
             if examples.get(program) in ("narrow", "enums"):
                 explicit = re.sub(rb"\bu(8|16|32)\b(?!\[)",
                                   lambda m: f"u64[0..={(1 << int(m[1])) - 1}]".encode(), program)
@@ -2869,8 +2940,8 @@ def run(folder, host, sources):
     if suite.is_dir():
         assert {case[0] for case in cases} >= {
             "wide-results", "typed-results", "records", "quoted-args", "narrow", "temperature", "samples",
-            "enums", "guards", "wildcards", "options", *PORTABLE_OPTIONS}
-        write_bundle(suite, cases, sources)
+            "enums", "guards", "wildcards", "options", *PORTABLE_OPTIONS, *(p.name for p in proofs.values())}
+        write_bundle(suite, cases, sources, proofs.values(), proof_errors)
         if wine:
             replay = subprocess.run([wine, "cmd", "/d", "/c", "verify.cmd"], cwd=suite,
                                     env=env, capture_output=True, timeout=120)
@@ -2881,6 +2952,8 @@ def run(folder, host, sources):
         if server.exists():
             subprocess.run([server, "-w"], env=env, check=True, timeout=30)
     print(f"Verified {len(good)} Windows x64 images and {len(bad)} rejections on {', '.join(runners)}")
+    print("Checked 468 exact unsigned returns, inline divisors, operand order and "
+          f"{len(proof_errors)} rejections against Linux")
     print(f"Checked literal-equivalent PE bytes, named field guards, imports and {rejected_constants + 4} "
           "constant and import diagnostics against Linux")
     print(f"Checked {len(list(guards()))} guard variants, {rejected_ranges} range rejections, "
