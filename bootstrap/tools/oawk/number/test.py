@@ -319,3 +319,24 @@ def output_bounds():
 
 
 build("bounds", output_bounds(), parse_helpers)
+
+
+def bitwise():
+    operands = [0, -0.0, 0.5, 1.9, 3, 7, 255, 2**53 - 1, 2**53, 2**63, 2**64, 1e100]
+    pairs = [(x, y) for x in operands for y in (0, 1, 2, 3, 56.5, 63, 64, 65)]
+    pairs += [(rng.getrandbits(64), rng.getrandbits(64)) for _ in range(48)]
+    records = [f"{x} {y}" for x, y in pairs]
+    for symbol, expression in [("&", "and($1,$2)"), ("|", "or($1,$2)"), ("^", "xor($1,$2)"),
+                               ("<", "lshift($1,$2)"), (">", "rshift($1,$2)"), ("~", "compl($1)")]:
+        lines = gawk('{printf "%.17g\\n",' + expression + '}', records)
+        for (x, y), line in zip(pairs, lines, strict=True):
+            yield f"an_bits({ord(symbol)},{bits(x)},{bits(y)})", bits(float(line))
+    for symbol, x, y in [("&", -0.1, 2), ("|", 1, -2), ("^", -2, 4), ("~", -1, 0),
+                         ("<", 1, -3), (">", -5, 2), ("?", 5, 7)]:
+        yield f"an_bits({ord(symbol)},{bits(x)},{bits(y)})", 0
+        yield "an_error()", 3
+    yield f"an_bits(126,0,{bits(-1)})", bits(2**53 - 1)
+    yield "an_error()", 0
+
+
+build("bitwise", bitwise())

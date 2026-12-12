@@ -759,6 +759,40 @@ fn an_binary(op: u64, a: u64, b: u64) -> u64 needs { native } {
     an_checked(value)
 }
 
+// GNU awk discards high bits until the remaining integer is exactly
+// representable. A value ending in k zeroes fits in 53+k bits.
+fn an_bit_result(n: u64) -> u64 {
+    let k = trailing_zeros(n);
+    if k >= 11 { an_uint(n) } else {
+        an_uint(n & wrap_sub(an_two(wrap_add(53, k)), 1))
+    }
+}
+
+// and, or, xor, lshift, rshift and compl use &, |, ^, <, > and ~.
+// Negative operands are an error, except that signed zero is accepted.
+// Complement is unary. Its second argument is ignored.
+fn an_bits(kind: u64, a: u64, b: u64) -> u64 needs { native } {
+    an_set(3400000, 0);
+    if an_cmp(a, 0) == 0 || (kind != 126 && an_cmp(b, 0) == 0) { an_bad(3) } else {
+        let x = an_index(a);
+        let y = an_index(b);
+        let n = if kind == 38 { x & y } else {
+            if kind == 124 { x | y } else {
+                if kind == 94 { x ^ y } else {
+                    if kind == 126 { x ^ 18446744073709551615 } else {
+                        if kind == 62 { an_right(x, y) } else {
+                            if kind == 60 {
+                                if y >= 64 { 0 } else { wrap_mul(x, an_two(y)) }
+                            } else { an_bad(3) }
+                        }
+                    }
+                }
+            }
+        };
+        an_bit_result(n)
+    }
+}
+
 fn an_pi_half() -> u64 { 4609753056924675352 }
 fn an_pi_quarter() -> u64 { 4605249457297304856 }
 
