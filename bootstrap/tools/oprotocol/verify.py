@@ -12,6 +12,7 @@ runners = {host: []}
 if emulator:
     runners[other] = [emulator]
 compilers = [run + [work / f"oil-{cpu}"] for cpu, run in runners.items()]
+strict = ["--strict-borrows", "--must-use"]
 
 
 def execute(args, data=b"", status=0):
@@ -45,15 +46,17 @@ def program(name, raw, expected, manual=None, mapped_names=()):
     for i, compiler in enumerate(compilers):
         report, err = execute(compiler + ["check", "--json", path])
         assert not err and json.loads(report)["ok"]
-        report, err = execute(compiler + ["check", "--strict-borrows", "--must-use", "--json", path])
+        report, err = execute(compiler + ["check", *strict, "--json", path])
         assert not err and json.loads(report)["ok"]
         for target in (host, other):
-            image = work / f"{name}-{i}-{target}"
-            options = ["-o", image, "--target", target]
-            assert execute(compiler + ["build", path, *options]) == (b"", b"")
-            assert images.setdefault(target, image.read_bytes()) == image.read_bytes()
-            if target in runners:
-                assert execute(runners[target] + [image]) == (expected, b""), (name, target)
+            for mode, flags in (("plain", []), ("strict", strict)):
+                image = work / f"{name}-{i}-{mode}-{target}"
+                options = ["-o", image, "--target", target]
+                assert execute(compiler + ["build", *flags, path, *options]) == (b"", b"")
+                data = image.read_bytes()
+                assert images.setdefault(target, data) == data, (name, i, mode, target)
+                if target in runners:
+                    assert execute(runners[target] + [image]) == (expected, b""), (name, target)
     if manual:
         direct = work / f"{name}-direct.oil"
         direct.write_bytes(manual)
@@ -99,6 +102,7 @@ nested = (here / "tests/nested.oprotocol").read_bytes()
 output = program("nested", nested, b"44\n42\n")
 assert b"add(add(first, 0), by,)" in output and b"// Item::step" in output
 for original in ("oil.oil", "tests/generic-records/pass/pairs.oil", "tests/updates/pass/effects.oil",
+                 "tests/generic-options/pass/box.oil", "tests/generic-options/pass/updates.oil",
                  "tests/signed-native/temperature.oil", "tests/callbacks/mixed.oil",
                  "tests/private-functions/left.oil", "examples/dispatch/space.oil"):
     src = Path(original).read_bytes()
@@ -293,6 +297,88 @@ def reject(source, old, new, error, token=None):
     assert source.count(old) == 1, old
     at = source.index(old) + new.index(token) if token is not None else None
     lower(source.replace(old, new), error=error, at=at)
+
+
+defaults = (here / "tests/defaults.oprotocol").read_bytes()
+settings = b"sound off\nsound on\nretries 3\n"
+direct_defaults = defaults.split(b"protocol Defaults")[0] + b"""
+fn flag(row: Setting<bytes, bool>) -> Setting<bytes, bool> {
+    match row.value { some(v) { row } none { enable(row) } }
+}
+fn retries(row: Setting<bytes, u64>) -> Setting<bytes, u64> {
+    match row.value { some(v) { row } none { retry_limit(row) } }
+}
+""" + defaults[defaults.index(b"private fn enable"):]
+out = program("defaults", defaults, settings, direct_defaults, (b"flag", b"retries"))
+assert b"none { enable(s) }" in out and b"none { retry_limit(s) }" in out
+
+# Each declaration owns its parameters. In particular a record's T and
+# a private target's Self are independent of the protocol and template.
+scoped = defaults.replace(b"<Key, Value>(key: Key, value: option<Value>)",
+                          b"<Self, T>(key: Self, value: option<T>)")
+scoped = scoped.replace(b"impl<K> Defaults for Setting<K, bool>", b"impl<T> Defaults for Setting<T, bool>")
+scoped = scoped.replace(b"enable<K>", b"enable<Self>").replace(b"<K, bool>", b"<Self, bool>")
+out = program("scoped", scoped, settings, direct_defaults)
+assert b"record Setting<Self, T>(key: Self, value: option<T>);" in out
+assert b"private fn enable<Self>(s: Setting<Self, bool>) -> Setting<Self, bool>" in out
+
+reject(defaults, b"impl<K> Defaults for Setting<K,", b"impl<Setting> Defaults for Setting<Setting,",
+       "ambiguous_type_parameter", b"Setting")
+reject(defaults, b"<T: Defaults>", b"<Setting: Defaults>", "ambiguous_type_parameter", b"Setting")
+reject(defaults, b"some(value)", b"some(T)", "ambiguous_type_use", b"T")
+reject(defaults, b"enable<K>(s: Setting<K, bool>) -> Setting<K, bool>",
+       b"enable<Setting>(s: Setting<Setting, bool>) -> Setting<Setting, bool>",
+       "ambiguous_type_parameter", b"Setting")
+captured_default = defaults.replace(b"(s: T)", b"(s: T, retry_limit: fn(bool) -> bool)")
+lower(captured_default, error="shadowed_method_target", at=captured_default.index(b"fill(s)"))
+
+# Invalid heads must fail before lookup or coverage. Even a concrete
+# request cannot make a generic target with an abstract option payload valid.
+abstract = b"""record Box<T>(item: option<T>);
+protocol Keep { fn keep(x: Self) -> Self; }
+impl<U> Keep for Box<U> { keep = keep; }
+fn keep<U>(x: Box<U>) -> Box<U> { x }
+fn apply<T: Keep>(x: T) -> T { T::keep(x) }
+instantiate apply<Box<bool>> as keep_flag;
+"""
+lower(abstract, error="invalid_option_argument", at=abstract.index(b"U> { keep"))
+for bad in (b"slice", b"K", b"u8", b"Self"):
+    reject(defaults, b"for Setting<K, bool>", b"for Setting<K, " + bad + b">",
+           "invalid_option_argument", bad + b">")
+    reject(defaults, b"Setting<bytes, bool>>", b"Setting<bytes, " + bad + b">>",
+           "invalid_option_argument", bad + b">")
+reject(defaults, b"option<Value>", b"option<Missing>", "expected_option_payload", b"Missing")
+reject(defaults, b"option<Value>", b"option<slice>", "expected_option_payload", b"slice")
+reject(defaults, b"option<Value>", b"option<option<Value>>", "unsupported_signature", b"option")
+reject(defaults, b"-> Self;", b"-> option<Self>;", "unsupported_contract_type", b"Self")
+reject(defaults, b"-> T {", b"-> option<T> {", "unsupported_contract_type", b"T")
+reject(defaults, b"-> T {", b"-> Setting<bytes, slice> {", "invalid_option_argument", b"slice")
+reject(defaults, b"-> T {", b"-> result<T, bool> {", "generic_record_payload", b"T")
+reject(defaults, b"Setting<bytes, bool>>", b"Setting<bytes, bytes>>", "missing_impl", b"Setting")
+reject(defaults, b"Setting<bytes, u64>> as retries", b"Setting<bytes, bool>> as again",
+       "duplicate_instance", b"again")
+
+# Check unused mappings too. The requested flag would mask an incorrect
+# fixed key in the return type, and no instance requests a slice key.
+unused_defaults = defaults[:defaults.index(b"fn with_default")] + defaults[
+    defaults.index(b"private fn enable"):defaults.index(b"fn show")]
+reject(unused_defaults, b"s: Setting<K, bool>", b"s: Setting<K, K>", "method_parameter_mismatch", b"Setting")
+for result in (b"Setting<K, bytes>", b"Setting<bytes, bool>", b"Setting<K, K>"):
+    reject(unused_defaults, b"-> Setting<K, bool>", b"-> " + result, "method_return_mismatch", result)
+reject(unused_defaults, b"-> Setting<bytes, u64>", b"-> Setting<bytes, bool>", "method_return_mismatch", b"Setting")
+for binder, key, error in [(b"<V>", b"V", "duplicate_impl"), (b"", b"slice", "overlapping_impl")]:
+    extra = b"impl" + binder + b" Defaults for Setting<" + key + b", bool> { fill = enable; }"
+    lower(unused_defaults + extra, error=error, at=len(unused_defaults) + extra.index(b"Setting"))
+
+# An unused protocol disappears entirely. Check its types even when the
+# record comes later and its parameter also occurs in a plain field.
+idle = b"""protocol Idle { fn read(x: Self, y: Entry<bool, slice>) -> Entry<bytes, u64>; }
+record Entry<V, K>(key: K, plain: V, item: option<V>);
+"""
+assert lower(idle) == idle[idle.index(b"record Entry"):]
+reject(idle, b"Entry<bool, slice>", b"Entry<slice, slice>", "invalid_option_argument", b"slice")
+reject(idle, b"Entry<bytes, u64>", b"Entry<slice, u64>", "invalid_option_argument", b"slice")
+lower(idle + b"record V(n: u64);", error="ambiguous_type_parameter", at=idle.index(b"V, K"))
 
 
 # Lower each input separately. The generated read_a and the ordinary
@@ -531,16 +617,16 @@ for i in range(len(caps)):
     lower(effects(caps, missing), error="missing_method_effect")
 
 # Check concrete bodies with Oil, even after a successful lowering.
-def compiler_rejects(source, diagnostic):
+def compiler_rejects(source, diagnostic, flags=()):
     invalid = work / "invalid.oil"
     invalid.write_bytes(lower(source))
     for compiler in compilers:
-        report, _ = execute(compiler + ["check", "--json", invalid], status=2)
+        report, _ = execute(compiler + ["check", *flags, "--json", invalid], status=2)
         info = json.loads(report)
         assert not info["ok"] and info["diagnostics"][0]["message"] == diagnostic, info
         absent = work / "invalid"
         table = work / "invalid.map"
-        execute(compiler + ["build", "--map", table, invalid, "-o", absent], status=2)
+        execute(compiler + ["build", *flags, "--map", table, invalid, "-o", absent], status=2)
         assert not absent.exists() and not table.exists()
 
 
@@ -562,6 +648,44 @@ for old, new, diagnostic in [
     compiler_rejects(tanks.replace(old, new), diagnostic)
 
 compiler_rejects(batches.replace(b"by_name(Batch", b"by_id(Batch"), "record argument mismatch")
+for old, new, diagnostic in [
+    (b"some(true)", b"some(1)", "record update base type mismatch"),
+    (b"flag(quiet)", b'flag(Setting("sound", some(1)))', "record argument mismatch"),
+    (b"let quiet", b'let unset = Setting("sound", none); let quiet', "cannot infer option payload"),
+]:
+    compiler_rejects(defaults.replace(old, new), diagnostic, strict)
+
+
+def optional_substitutions():
+    # The two optional parameters occur out of order, one twice. Each
+    # implementation covers 16 tuples, including two independent slices.
+    values = {"u64": "12", "bool": "false", "bytes": '"key"', "slice": "packed_slice(0,2)"}
+    payloads = ("u64", "bool", "bytes")
+    lines = [
+        "record Row<A,B,C,D>(last:option<D>,a:A,old:option<B>,c:C,next:option<B>);",
+        "protocol Identify { fn tag(x:Self)->u64; }",
+        "fn read<T:Identify>(x:T)->u64{let row:T=x;T::tag(row)}",
+    ]
+    calls, expected = [], []
+    for tag, (b, d) in enumerate(product(payloads, repeat=2)):
+        lines += [
+            f"impl<X,Y> Identify for Row<Y,{b},X,{d}>{{tag=tag{tag};}}",
+            f"fn tag{tag}<K,V>(x:Row<K,{b},V,{d}>)->u64{{match x.next{{some(v){{{tag}}}none{{99}}}}}}",
+        ]
+        for a, c in product(values, repeat=2):
+            name = f"read{len(calls)}"
+            lines.append(f"instantiate read<Row<{a},{b},{c},{d}>> as {name};")
+            args = f"some({values[d]}),{values[a]},none,{values[c]},some({values[b]})"
+            calls.append(f"print({name}(Row({args})));")
+            expected.append(f"{tag}\n")
+    source = "\n".join(lines + ["fn main()->unit needs{stdout}{"] + calls + ["}"])
+    return source.encode(), "".join(expected).encode()
+
+
+optional, tags = optional_substitutions()
+out = program("optional", optional, tags)
+assert out.count(b"let row:Row<") == 144 and out.count(b"fn tag") == 9
+print("Checked generic option fields, shadowing and 144 mixed record instances")
 
 
 def substitutions(shared):

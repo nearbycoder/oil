@@ -7,7 +7,9 @@ highest bid and the fastest open route. The two records have different
 layouts and different comparison rules. The [tank gauges](tanks.oprotocol)
 combine signed measurements, a callback and a fallible method.
 The [batch example](tests/batches.oprotocol) shares one implementation
-across several concrete types of a generic record.
+across several concrete types of a generic record. The
+[settings example](tests/defaults.oprotocol) fills missing values in
+generic option fields.
 
 ## Run the example
 
@@ -180,7 +182,8 @@ oven
 An `impl` can bind one to four distinct type parameters. Each name must
 start with an uppercase letter, avoid `Self` and top-level names, and
 appear in the record arguments. A fixed argument or a concrete instance
-argument must be `u64`, `bool`, `bytes` or `slice`. Repeating a parameter
+argument must be `u64`, `bool`, `bytes` or `slice`. An option field
+restricts its payload further, as described below. Repeating a parameter
 requires equal types in those positions. For example, `Pair<X, X>` covers
 four pairs and `Pair<X, Y>` covers sixteen.
 
@@ -201,6 +204,55 @@ argument must preserve the same record, fixed arguments and repeated
 positions. Each additional `Self` and a `Self` return must match that
 receiver exactly. A fully concrete implementation maps to a non-generic
 function. All targets remain ordinary Oil functions in the output.
+Their scalar parameters and those of records may be named `Self`, but
+cannot shadow a record, enum or constant.
+
+## Fill a missing setting
+
+In [defaults.oprotocol](tests/defaults.oprotocol), an explicit `false`
+turns sound off. Clearing the setting with `none` restores its default.
+The same template supplies a numeric retry limit.
+
+```oil
+record Setting<Key, Value>(key: Key, value: option<Value>);
+
+protocol Defaults { fn fill(setting: Self) -> Self; }
+impl<K> Defaults for Setting<K, bool> { fill = enable; }
+impl Defaults for Setting<bytes, u64> { fill = retry_limit; }
+
+fn with_default<T: Defaults>(s: T) -> T {
+    match s.value {
+        some(value) { s }
+        none { T::fill(s) }
+    }
+}
+
+instantiate with_default<Setting<bytes, bool>> as flag;
+instantiate with_default<Setting<bytes, u64>> as retries;
+```
+
+Any record parameter used in an [option field](../../tests/generic-options/)
+must be fixed to `u64`, `bool` or `bytes` in implementations, instances
+and contract signatures. This applies even if a plain field also uses
+that parameter. Here `Key` can still be generic or take `slice`.
+`impl<K, V> Defaults for Setting<K, V>` fails with
+`invalid_option_argument` at `V`. The mapped Oil function would need an
+abstract option payload, even if the only requested instance used `bool`.
+
+Run with the variables from the first section.
+
+```bash
+"$work/oprotocol" "$dir/tests/defaults.oprotocol" > "$work/defaults.oil"
+"$oil" check --strict-borrows --must-use --json "$work/defaults.oil"
+"$oil" build --strict-borrows --must-use "$work/defaults.oil" -o "$work/defaults"
+"$work/defaults"
+```
+
+```text
+sound off
+sound on
+retries 3
+```
 
 ## Resolution rules
 
@@ -247,7 +299,7 @@ parameters and the return type can use these forms.
 | `i64`, `i64[-20..=20]` | Both inclusive endpoints must match. A bare `i64` spans the full signed domain. |
 | `u8`, `u16`, `u32`, `u64`, `bool`, `bytes`, `slice`, return-only `unit` | Exact type name, including the unsigned width |
 | Non-generic record or enum | Same declaration, even for identical layouts |
-| `Limits<u64, bool>` | Same generic record, arity and ordered arguments from `u64`, `bool`, `bytes`, `slice` |
+| `Limits<u64, bool>` | Same generic record, arity and ordered scalar arguments. Option payload positions exclude `slice`. |
 | `option<bytes>` | Same payload from `u64`, `bool`, `bytes` |
 | `result<Self, Fault>` | Both payloads must agree after substitution. Use unrestricted `u64`, `bool`, `bytes`, `slice`, a non-generic record or an enum. |
 | Parameter-only `fn(u64, bool) -> bool` | Same ordered inputs and return under the [pure callback rules](../../tests/callbacks/). A trailing comma is optional. |
@@ -322,9 +374,9 @@ targets, checks their ELF layouts and runs native tests. Set
 to run both compilers, both lowerers and both generated program targets.
 
 The suite compares source, diagnostics and binary images across CPUs.
-It compares ranking, batch and signed boundary programs with handwritten
-direct calls, checks mapped builds and runs the generated programs
-through `--strict-borrows --must-use`. Tests cover both signed extremes,
+It compares ranking, batch, settings and signed boundary programs with
+handwritten direct calls, checks mapped builds and compares ordinary
+builds with `--strict-borrows --must-use`. Tests cover both signed extremes,
 range mismatches, inactive payloads, callback capture, forward and nested
 dispatch, every published capability and the resource limits. The suite
 compiles two separately lowered files with different private helpers of
@@ -332,5 +384,7 @@ the same name and checks that removing one leaves its caller unresolved.
 It also runs all 256 ordered four-argument types through one shared
 implementation and through 256 distinct implementations. It checks all
 676 ordered pairs of two-argument patterns without requesting an instance.
+Nine implementations cover all 144 argument lists for a record with
+two optional and two unrestricted parameters.
 Invalid concrete calls, overflow and effect violations must fail in the
 compiler without creating an executable or map.

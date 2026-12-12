@@ -65,6 +65,33 @@ fn variable_use(d: u64, t: u64) -> bool needs { native } {
 
 fn type_arg(t: u64, i: u64) -> u64 { wrap_add(wrap_add(t, 2), wrap_mul(i, 2)) }
 
+// Ordinary record and function parameters can be named Self. They cannot
+// hide a nominal type or constant, including one declared later.
+fn check_scalar_parameters(d: u64) -> unit needs { native, args, stdout } {
+    for i in range(type_parameter_count(d)) {
+        let key = type_parameter_token(d, i);
+        let other = resolve(key);
+        if other != 0 && (nominal_declaration(other) || get(other, 10) == CONSTANT) {
+            syntax(key, "ambiguous_type_parameter")
+        }
+    }
+}
+
+// A parameter used by option<T> must already be concrete in every Oil
+// signature. An impl binder would also admit slice and leave its target
+// with an abstract payload, even if all requested instances were valid.
+fn checked_record(t: u64, count: u64, code: bytes) -> u64 needs { native, args, stdout } {
+    let r = resolve(t);
+    if r == 0 || get(r, 10) != RECORD || type_parameter_count(r) != count { syntax(t, code) };
+    for i in range(count) {
+        let arg = type_arg(t, i);
+        if cell(link(type_parameter_token(r, i))) != 0 && !option_scalar(arg) {
+            syntax(arg, "invalid_option_argument")
+        }
+    };
+    r
+}
+
 // Oil's result payload descriptor has no space for record arguments.
 // Remember the first such use on 'fn', including annotated locals.
 fn reject_generic_payload(d: u64) -> unit needs { native, args, stdout } {
@@ -86,16 +113,13 @@ fn check_type(d: u64, t: u64, output: bool) -> bool needs { native, args, stdout
         let pair = typed_result_at(t);
         let optional = typed_option_at(t);
         if !pair && !optional {
-            let record = resolve(t);
-            if record == 0 || get(record, 10) != RECORD || type_parameter_count(record) != count {
-                syntax(t, "unsupported_contract_type")
-            }
+            let record = checked_record(t, count, "unsupported_contract_type");
         };
         fold j in range(count) with used = false {
             let arg = type_arg(t, j);
             let variable = pair && variable_use(d, arg);
             if variable && cell(link(get(d, 1))) == 0 { set(link(get(d, 1)), arg) };
-            let scalar = callback_scalar_at(arg, false) && (!optional || !is_name(arg, "slice"));
+            let scalar = if optional { option_scalar(arg) } else { callback_scalar_at(arg, false) };
             if !variable && !scalar && !(pair && data_type(arg)) { syntax(arg, "unsupported_contract_type") };
             used || variable
         }
@@ -232,10 +256,7 @@ fn argument_digit(code: u64, binding: u64) -> u64 {
 // An instance has no binders and always sets exactly one bit.
 fn prepare_head(d: u64) -> unit needs { native, args, stdout } {
     let head = get(d, 13);
-    let r = resolve(head);
-    if r == 0 || get(r, 10) != RECORD || record_argument_count(head) != type_parameter_count(r) {
-        syntax(head, "expected_concrete_record")
-    };
+    let r = checked_record(head, record_argument_count(head), "expected_concrete_record");
     put(d, 8, r);
     let count = type_parameter_count(r);
     let used = fold i in range(count) with bits = 0 {
@@ -452,7 +473,9 @@ fn check_body(d: u64) -> unit needs { native, args, stdout } {
 fn validate() -> unit needs { native, args, stdout } {
     for i in range(cell(8)) {
         let d = decl(i);
-        if get(d, 10) == METHOD || get(d, 10) == TEMPLATE { check_contract(d) }
+        let kind = get(d, 10);
+        if kind == RECORD || kind == FUNCTION { check_scalar_parameters(d) };
+        if kind == METHOD || kind == TEMPLATE { check_contract(d) }
     };
     for i in range(cell(8)) {
         let d = decl(i);

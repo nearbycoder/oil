@@ -147,6 +147,21 @@ fn callback_named(d: u64, key: u64) -> bool needs { native } {
     cell(47) != 0
 }
 
+fn option_scalar(t: u64) -> bool needs { native } {
+    is_name(t, "u64") || is_name(t, "bool") || is_name(t, "bytes")
+}
+
+// Mark the record's own parameter token, independent of field order and
+// of any plain fields using the same parameter. Repeated uses are harmless.
+fn option_field(d: u64, t: u64) -> unit needs { native, args, stdout } {
+    if !typed_option_at(t) { syntax(t, "expected_option_type") };
+    let payload = wrap_add(t, 2);
+    let key = type_parameter(d, payload);
+    if key != 0 { set(link(key), 1) } else {
+        if !option_scalar(payload) { syntax(payload, "expected_option_payload") }
+    }
+}
+
 fn read_formals(d: u64) -> unit needs { native, args, stdout } {
     expect("(", "expected_parameters");
     put(d, 8, cell(7));
@@ -163,6 +178,7 @@ fn read_formals(d: u64) -> unit needs { native, args, stdout } {
         put(100, get(d, 4), key);
         expect(":", "expected_colon");
         let t = read_type(d);
+        if get(d, 10) == RECORD && is_name(t, "option") { option_field(d, t) };
         if is_name(t, "fn") {
             set(link(key), cell(link(cell(d))));
             set(link(cell(d)), key)
