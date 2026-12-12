@@ -1,0 +1,41 @@
+const MAX: u64 = 18446744073709551615;
+const N: u64 = 1 + 2;
+
+fn main() -> unit needs { stdout } {
+    show(last(fill(3)));
+    show(last(fill(5)));
+    show(last(err(MAX)));
+    show(last(ok([1, 2, MAX])));
+    show(last(widen(ok(0))));
+    show(last(widen(err(MAX))));
+    show(last(widen(ok(MAX))))
+}
+
+// The fourth update fails. The fifth iteration must propagate that same
+// index without printing another step or attempting another update.
+fn fill(limit: u64[0..=5]) -> result<[u64; N], u64> needs { stdout } {
+    fold i in range(limit) with state = array_set([1, 2, 3], 0, 10) {
+        let a = try state;
+        write("step ");
+        array_set(a, i, wrap_add(a[0], a[2]))
+    }
+}
+
+fn widen(r: result) -> result<[u64; N], u64> needs { stdout } {
+    let i = try r;
+    write("widen ");
+    let single = try array_set([0], i, MAX);
+    array_set([4, 5, 6], 2, single[0])
+}
+
+fn last(r: result<[u64; 3], u64>) -> result {
+    let a = try r;
+    array_get(a, N - 1)
+}
+
+fn show(r: result) -> unit needs { stdout } {
+    match r {
+        ok(n) { write("ok "); print(n) }
+        err(i) { write("err "); print(i) }
+    }
+}

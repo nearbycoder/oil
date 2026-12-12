@@ -1,0 +1,51 @@
+const MAX: u64 = 18446744073709551615;
+
+fn mark(n: u64) -> u64 needs { stdout } {
+    write(n);
+    write(" ");
+    n
+}
+
+fn row() -> [u64; 7] needs { stdout } {
+    write("row ");
+    [mark(10), mark(11), mark(12), mark(13), mark(14), mark(15), mark(16)]
+}
+
+// Each later argument computes another wide value while the outer row is live.
+fn revise(i: u64, value: u64) -> result<[u64; 7], u64> needs { stdout } {
+    let copy = try array_set(
+        row(),
+        match array_get([21, 22, 23, 24, 25, 26, 27, mark(i)], mark(7)) {
+            ok(index) { write("index "); index }
+            err(e) { e }
+        },
+        match array_set([31, 32, 33, 34, 35, 36, 37], mark(3), mark(value)) {
+            ok(inner) { write("value "); inner[3] }
+            err(e) { e }
+        },
+    );
+    write("updated ");
+    ok(copy)
+}
+
+fn show(r: result<[u64; 7], u64>) -> unit needs { stdout } {
+    match r {
+        err(i) { write("miss "); print(i) }
+        ok(a) {
+            write("hit ");
+            write(a[0]); write(" "); write(a[1]); write(" "); write(a[2]); write(" ");
+            write(a[3]); write(" "); write(a[4]); write(" "); write(a[5]); write(" ");
+            print(a[6])
+        }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    show(revise(0, 42));
+    show(revise(6, MAX));
+    show(revise(7, 42));
+    show(revise(MAX, 0));
+    // A compile-time miss still evaluates the discarded replacement.
+    let _discard_trace = array_set(row(), 7, mark(99));
+    print("discarded")
+}
