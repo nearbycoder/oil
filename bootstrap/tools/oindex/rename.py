@@ -151,6 +151,12 @@ plan("i64", "value", "field", ["definition", "field", "field"],
      b"fn main()->unit{let n=f(-1);}")
 plan("i64", "LIMIT", "const", ["definition", "const", "const"],
      b"const @i64:u64=4;fn main()->unit{let n:i64[-4..=0]=-1;let m:u64[0..=@i64]=@i64;}")
+plan("u64", "WIDTH", "const", ["definition"] + ["const"] * 4,
+     b"const @u64:u64=2;",
+     b"fn flip(a:[u64;@u64])->[u64;(@u64-1)+1]{let b:[u64;@u64]=[a[@u64-1],a[0]];b}"
+     b"fn main()->unit needs{stdout}{print(flip([1,42])[0])}")
+plan("u64", "value", "parameter", ["definition", "read"],
+     b"fn first(@u64:u64)->u64{let a:[u64;2]=[@u64,1];a[0]}fn main()->unit{let n=first(42);}")
 plan("i8", "delta", "field", ["definition", "field", "field"],
      b"record R(note:option<bytes>,@i8:i8[-128..=-1],ok:option<bool>);"
      b"fn i16(i8:i8[-128..=-1])->i16[-128..=-1]{R(ok:none,@i8:i8,note:none).@i8}",

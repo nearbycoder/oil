@@ -149,11 +149,11 @@ fn body_pairs(d: u64) -> unit needs { native } {
     for j in range(body_length(d)) {
         let i = wrap_add(body_start(d), j);
         let c = first(i);
-        if c == 40 || c == 123 {
+        if opening_delimiter(c) {
             put(4050000, cell(12), i);
             inc(12)
         };
-        if c == 41 || c == 125 {
+        if closing_delimiter(c) {
             set(12, wrap_sub(cell(12), 1));
             set(link(get(4050000, cell(12))), i)
         }

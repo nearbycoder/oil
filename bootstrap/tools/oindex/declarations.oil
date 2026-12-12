@@ -282,8 +282,17 @@ fn range_separator(t: u64) -> u64 needs { native } {
             (!signed_type_at(t) || start(wrap_add(dots, 2)) == wrap_add(start(dots), 2)) { dots } else { 0 }
     }
 }
-// Retain the base type token, skipping argument names and punctuation
-// or the entire range for an integer type.
+// Keep the declared length expression, even when a module supplying a
+// constant is absent. Like ranges, this must work after odoc reuses links.
+fn array_type_end(t: u64) -> u64 needs { native } {
+    if wrap_add(t, 4) >= cell(1) || !is_name(wrap_add(t, 1), "u64") || first(wrap_add(t, 2)) != 59 {
+        0
+    } else {
+        let close = constant_expression_end(wrap_add(t, 3));
+        if close != 0 && close < cell(1) && first(close) == 93 { wrap_add(close, 1) } else { 0 }
+    }
+}
+// Retain the first type token, skipping the complete annotation.
 fn after_type(i: u64) -> u64 needs { native } {
     let dots = range_separator(i);
     if dots != 0 {
@@ -292,7 +301,7 @@ fn after_type(i: u64) -> u64 needs { native } {
     } else {
         let count = annotation_arguments(i);
         if count == 0 {
-            let end = callback_type_end(i);
+            let end = if first(i) == 91 { array_type_end(i) } else { callback_type_end(i) };
             if end != 0 { end } else { wrap_add(i, 1) }
         } else { wrap_add(i, wrap_add(2, wrap_mul(count, 2))) }
     }
@@ -372,10 +381,15 @@ fn inference_slot(t: u64, key: u64) -> u64 needs { native } {
     }
 }
 fn signature_type(d: u64) -> u64 needs { native, stdout, args } {
-    let t = ident();
+    let t = if here("[") { cell(7) } else { ident() };
     check_signed_annotation(t);
     if get(d, 8) != 0 && signed_type_at(t) { syntax(t, "unsupported_signed_export") };
     let end = after_type(t);
+    if first(t) == 91 {
+        if end == wrap_add(t, 1) { syntax(t, "expected_array_type") };
+        if get(d, 10) == 2 { syntax(t, "unsupported_array_field") };
+        if get(d, 8) != 0 { syntax(t, "unsupported_array_export") }
+    };
     if is_name(t, "fn") && (get(d, 10) != 0 || first(wrap_sub(t, 1)) != 58 ||
         end == wrap_add(t, 1) || is_name(end, "needs")) {
         syntax(t, "expected_callback_type")
@@ -525,8 +539,10 @@ fn requirements(d: u64) -> unit needs { native, stdout, args } {
         inc(7)
     }
 }
-// Keep the opener on ')' for calls and the closer on '{' so a guard
-// can skip nested blocks. The delimiter stack has 8,192 entries.
+// Keep the opener on ')' for calls and the closer on '{' and '[' to
+// skip nested blocks and literals. The delimiter stack has 8,192 entries.
+fn opening_delimiter(c: u64) -> bool { c == 40 || c == 91 || c == 123 }
+fn closing_delimiter(c: u64) -> bool { c == 41 || c == 93 || c == 125 }
 fn push_open(i: u64) -> unit needs { native, args, stdout } {
     if cell(12) == 8192 { syntax(i, "nesting_limit") };
     put(4050000, cell(12), i);
@@ -549,8 +565,10 @@ fn body_colon(d: u64, i: u64) -> unit needs { native, stdout, args } {
         alpha(first(wrap_sub(i, 1))) && alpha(first(callee)) {
         set(link(i), callee)
     } else {
-        check_signed_annotation(wrap_add(i, 1));
-        if type_parameter_count(d) != 0 { bind_type_parameter(d, wrap_add(i, 1)) }
+        let t = wrap_add(i, 1);
+        if first(t) == 91 && array_type_end(t) == 0 { syntax(t, "expected_array_type") };
+        check_signed_annotation(t);
+        if type_parameter_count(d) != 0 { bind_type_parameter(d, t) }
     }
 }
 fn body(d: u64) -> unit needs { native, stdout, args } {
@@ -561,9 +579,10 @@ fn body(d: u64) -> unit needs { native, stdout, args } {
         if cell(7) == cell(1) { syntax(cell(7), "unclosed_body") };
         let c = first(cell(7));
         if c == 58 { body_colon(d, cell(7)) };
-        if c == 123 || c == 40 { push_open(cell(7)) };
+        if opening_delimiter(c) { push_open(cell(7)) };
         if c == 125 { close(cell(7), 123) };
         if c == 41 { close(cell(7), 40) };
+        if c == 93 { close(cell(7), 91) };
         inc(7)
     };
     put(d, 3, wrap_sub(cell(7), 1))

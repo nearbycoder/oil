@@ -191,6 +191,35 @@ projections and enum variants alone. For partial bundles the indexer links
 known names in either declaration order. Use `oil check` to enforce
 declaration order, evaluate expressions and check arithmetic and bounds.
 
+## Native fixed arrays
+
+Pass the constants module first in the [two-file example](examples/arrays/main.oil).
+
+```sh
+files=(bootstrap/tools/oindex/examples/arrays/{width,main}.oil)
+out/oindex --arguments --locals "${files[@]}"
+out/oindex --refs LAST "${files[@]}"
+out/oindex --rename WIDTH SIZE "${files[@]}"
+```
+
+The parameter and return of `rotate` retain their declared lengths as
+`[u64;WIDTH]` and `[u64;(LAST+1)]`. Lengths in signatures and local
+annotations, literal elements and indices such as `pair[LAST]` contribute
+ordinary `const` references. A cursor on `LAST` selects its definition
+in [width.oil](examples/arrays/width.oil).
+
+In `rotate([0, inc(40),], inc)` the literal occupies one argument. The
+first `inc` links to a call and the second to a callback. Both still refer
+to the function while the local array named `inc` is being initialized.
+Renaming that local changes its definition and the later indexed read.
+
+The reader accepts native `[u64; N]` annotations on internal parameters,
+returns and locals. It checks bracket pairing and length syntax. Use
+`oil check` for the [native limits](../../tests/native-arrays/), including
+lengths from 1 through 8, element types and constant index bounds. For
+additional forms supported by [oarray](../oarray/), index the lowered
+source to navigate the generated records and helper calls.
+
 ## Navigating records
 
 Given the following contents of `point.oil`, `out/oindex --refs Point point.oil`
@@ -576,7 +605,9 @@ edits to temporary copies and checks for identical executable bytes before
 and after function, callback, local, enum and variant renames with both available seeds.
 The [file-local checks](tests/private_functions.py) compile the native
 example before and after a cursor rename using a temporary compiler
-built from `bootstrap/oil.oil`. The checked-in seeds predate this syntax.
+built from `bootstrap/oil.oil`. The [array checks](tests/native_arrays.py)
+compare snapshot queries, recompile a cross-file constant rename and
+check references in a lowered frame.
 The [wildcard checks](tests/wildcards.py) exercise agent context selection,
 repair rejected bindings under `--strict-borrows` and verify the 2 MiB
 candidate limit in the agent's rewrite helper.

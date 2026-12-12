@@ -122,7 +122,7 @@ fn local_links(d: u64) -> unit needs { native, stdout, args } {
             };
             set(784, slot)
         };
-        if c == 59 && get(4060000, slot) != 0 {
+        if statement_end(i) && get(4060000, slot) != 0 {
             open_binding(get(4060000, slot), i, get(4050000, slot));
             put(4060000, slot, 0)
         };

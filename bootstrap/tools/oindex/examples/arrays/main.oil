@@ -1,0 +1,14 @@
+use width;
+
+// Move the last word to the front and transform it.
+fn rotate(pair: [u64; WIDTH], f: fn(u64) -> u64) -> [u64; (LAST + 1)] {
+    let out: [u64; WIDTH] = [f(pair[LAST]), pair[0],];
+    out
+}
+
+fn inc(n: u64) -> u64 { wrap_add(n, 1) }
+
+fn main() -> unit needs { stdout } {
+    let inc: [u64; WIDTH] = rotate([0, inc(40),], inc);
+    print(inc[WIDTH - 2])
+}

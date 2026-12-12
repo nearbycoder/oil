@@ -164,6 +164,27 @@ assert [c["name"] for c in mixed[1]["calls"] if c["kind"] == "callback"] == [
     "numeric", "join", "done", "message", "nonempty", "narrow"
 ]
 
+# A literal and its postfix index stay inside one argument. All element
+# calls and the callback after a different literal remain navigable.
+window = Path("tests/native-arrays/window.oil").read_bytes()
+doc = query(window, "--external", "--unresolved", "--arguments")
+width, main, sample, apply, increment = doc["declarations"]
+assert [u["name"] for u in doc["unresolved"]] == ["print", "wrap_add"]
+assert [window[a:b] for a, b in main["calls"][0]["arguments"]] == [
+    b"[sample(10), sample(20), sample(30),][WIDTH - 2]"]
+assert [c["target"] for c in main["calls"][1:5]] == [sample["id"]] * 3 + [width["id"]]
+assert [c["target"] for c in main["calls"] if c["kind"] == "callback"] == [increment["id"]]
+assert [p["type"] for p in apply["parameters"]] == ["[u64;WIDTH-1]", "fn(u64)->u64"]
+assert [c["target"] for c in apply["calls"]] == [width["id"]]
+assert query(window, "--path", "main", "increment")["steps"][0]["kind"] == "callback"
+for ty in (b"[u64]", b"[bool;2]", b"[[u64;1];2]", b"[u64;]", b"[u64;N+]", b"[u64;f()]", b"[u64;1"):
+    query(b"fn f(a:" + ty + b")->unit{}", error="expected_array_type")
+    query(b"fn f()->unit{let x:" + ty + b"=[1];}", error="expected_array_type")
+query(b"record R(a:[u64;1]);", error="unsupported_array_field")
+query(b"export fn f()->[u64;1]{[1]}", error="unsupported_array_export")
+query(b"fn f()->unit{g([1,2)}", error="mismatched_delimiter")
+query(b"fn f()->unit{" + b"[" * 8192, error="nesting_limit")
+
 # The type list has its own limit. References to its names are scoped to
 # the function and contribute neither dependency edges nor unresolved sites.
 generic = b"""fn choose<T>(flag:bool,a:T,b:T)->T{if flag{a}else{b}}

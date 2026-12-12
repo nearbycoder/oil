@@ -156,6 +156,7 @@ functions, records, enums and constants.
   `parameterTypes`, `returns` and `effects`. The export span is null on
   an internal function. Type and effect spans follow signature order.
   A range span includes the original source from the integer type through `]`.
+  A fixed array span includes both brackets and the entire length expression.
   Options, typed results and record instances span the type name through `>`.
   Callback spans run from `fn` through the callback return type.
   Spans include intervening comments. A borrowed
@@ -166,6 +167,26 @@ functions, records, enums and constants.
   and `spans.fieldTypes` holds a pair of offsets per field.
   For an enum, `bodyStart` points at `{`, `end` follows `}` and
   `spans.variantTypes` holds a pair of offsets per payload type.
+
+### Native fixed arrays
+
+Use `--all` to include functions with [native array](../../tests/native-arrays/)
+parameters or returns. In the [two-file example](../oindex/examples/arrays/main.oil),
+both arrays have length two. The following selector matches the declared
+expressions, including the parentheses around `LAST + 1`.
+
+```sh
+files=(bootstrap/tools/oindex/examples/arrays/{width,main}.oil)
+out/odoc --all --signature '[u64; WIDTH], fn(u64) -> u64 -> [u64; (LAST + 1)]' "${files[@]}"
+out/odoc --all --contract "${files[@]}"
+```
+
+The contract keeps `[u64;WIDTH]` and `[u64;(LAST+1)]` and lists the
+module constants separately. Searches, contracts and comparisons ignore
+comments and whitespace inside these types. Replacing `WIDTH` with `2`
+changes the parameter type. Changing the initializer of `LAST` alone
+reports `constant_value`. Use `--all --diff --impact` to trace callers
+through array lengths and indices as well as calls inside literals.
 
 ### Options and pure callbacks
 

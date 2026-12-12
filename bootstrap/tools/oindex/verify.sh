@@ -11,6 +11,8 @@ trap 'rm -rf "$tmp"' EXIT
 library=(tools/oindex/{scan,declarations,links,query,buffer,json}.oil)
 planner=(tools/olint/builtins.oil tools/oindex/rename.oil)
 sources=("${library[@]}" "${planner[@]}" tools/oindex/main.oil)
+tools/oarray/build.sh "$tmp/oarray" "$host"
+"$tmp/oarray" < tools/oarray/frame.oil > "$tmp/lowered.oil"
 for target in "$host" "$other"; do
     ./seeds/oil-"$host" build "${sources[@]}" -o "$tmp/$target" --target "$target"
     python3 tests/targets/check_elf.py "$target" "$tmp/$target"
@@ -29,7 +31,9 @@ for target in "$host" "$other"; do
         "./seeds/oil-$target" "${runner[@]}"
     python3 tools/oindex/tests/option_fields.py "$tmp/$target" "$tmp/context-$target" "$tmp/rewrite-$target" \
         "./seeds/oil-$target" "${runner[@]}"
-    # The checked-in seeds can build the tools but predate private fn.
+    tools/osession/build.sh "$tmp/session-$target" "$target"
+    python3 -IB tools/oindex/tests/native_arrays.py "$tmp/$target" "$tmp/session-$target" "$tmp/rewrite-$target" \
+        "./seeds/oil-$target" "$tmp/lowered.oil" "${runner[@]}"
     ./seeds/oil-"$host" build oil.oil -o "$tmp/oil-$target" --target "$target"
     python3 -IB tools/oindex/tests/private_functions.py "$tmp/$target" "$tmp/context-$target" "$tmp/rewrite-$target" \
         "$tmp/oil-$target" "${runner[@]}"

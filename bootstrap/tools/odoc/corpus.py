@@ -204,6 +204,26 @@ change, = report["changes"]
 assert change["reasons"] == ["constant_value"] and change["before"]["name"] == "HEADER"
 assert {"Frame", "MAX_BODY", "payload", "checksum"} <= {r["name"] for r in report["impact"]["callers"]}
 
+# A snapshot preserves the declared expressions in the array signatures
+# and the constants themselves. Only the constant changes in this diff.
+arrays = [Path("tools/oindex/examples/arrays", name + ".oil") for name in ("width", "main")]
+assert not json.loads(output(*arrays))["matched"]
+query = ["--all", "--signature", "[u64; WIDTH], fn(u64) -> u64 -> [u64; (LAST + 1)]"]
+row, = json.loads(output("--contract", *query, *arrays))["functions"]
+assert row["name"] == "rotate" and row["parameterTypes"] == ["[u64;WIDTH]", "fn(u64)->u64"]
+assert row["returns"] == "[u64;(LAST+1)]"
+assert b"fn rotate(pair: [u64;WIDTH], f: fn(u64)->u64) -> [u64;(LAST+1)]" in output("--markdown", *query, *arrays)
+assert json.loads(output("--all", "--contract", *arrays))["constants"] == [
+    {"name": "LAST", "type": "u64", "value": "1"}, {"name": "WIDTH", "type": "u64", "value": "LAST+1"}]
+new = Path(temp) / "width.oil"
+new.write_text(arrays[0].read_text().replace("= 1;", "= 2;"))
+report = json.loads(output("--all", "--diff", "--impact", "--before-files", "2",
+                           *arrays, new, arrays[1], status=1))
+change, = report["changes"]
+assert change["reasons"] == ["constant_value"] and change["before"]["name"] == "LAST"
+assert [(c["name"], c["site"]["name"], c["distance"]) for c in report["impact"]["callers"]] == [
+    ("WIDTH", "LAST", 1), ("rotate", "LAST", 1), ("main", "WIDTH", 2)]
+
 # Use the same selectors on both CPUs, including a callback next to a
 # typed result and two arrows separated only by a scalar return type.
 options = Path("tests/option/pass/find.oil")
@@ -235,6 +255,7 @@ assert caller["name"] == "main" and caller["site"]["name"] == "increment"
 assert caller["distance"] == 1 and caller["site"]["location"]["byte"] == apply.read_bytes().index(b"increment")
 total = 0
 bundles = [["oil.oil"], project, [widths], [temperature], [samples], [entries], protocol, [options], [attempt], [callbacks],
+           arrays, ["tests/native-arrays/window.oil"],
            ["lib/ascii.oil", "lib/parse.oil", "lib/hex.oil", "smoke.oil"],
            ["tests/typed/pass/borrow.oil"], ["tests/typed/pass/decoder.oil"]]
 for bundle in bundles:
@@ -268,4 +289,4 @@ for bundle in bundles:
     assert md.count(b"\n```oil\n") == api["matched"]
     total += api["matched"]
 print(f"Checked {total} declarations across {len(bundles)} programs, API releases, constants, records, enums, "
-      "signed ranges, typed results, options and callbacks")
+      "signed ranges, typed results, options, callbacks and native arrays")

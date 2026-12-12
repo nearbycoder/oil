@@ -181,40 +181,54 @@ fn sig_callback(text: bytes) -> unit needs { native, stdout } {
     sig_space(text);
     sig_callback_scalar(text, true)
 }
+fn sig_array(text: bytes) -> u64 needs { native, stdout } {
+    let begin = cell(89);
+    sig_take(text);
+    sig_space(text);
+    if !equal(sig_word(text), "u64") { doc_error("invalid_signature") };
+    sig_consume(text, 59);
+    sig_unsigned_bound(text);
+    sig_consume(text, 93);
+    begin
+}
+fn sig_named_type(text: bytes, parameter: bool) -> u64 needs { native, stdout } {
+    let begin = cell(89);
+    let word = sig_word(text);
+    let borrowed = parameter && equal(word, "borrow") && alpha(sig_char(text));
+    let start_at = if borrowed { cell(89) } else { begin };
+    let base = wrap_add(2942000, start_at);
+    if borrowed {
+        sig_ident(text);
+        if !equal(bytes_from_cells(base, wrap_sub(cell(89), start_at)), "slice") { doc_error("invalid_signature") };
+        put(2942500, cell(70), 1)
+    };
+    if equal(word, "fn") {
+        if !parameter { doc_error("invalid_signature") };
+        sig_callback(text)
+    } else {
+        if sig_char(text) == 60 || equal(word, "option") { sig_arguments(text, word) }
+    };
+    if sig_char(text) == 91 {
+        let signed = sig_signed(word);
+        if !(signed || equal(word, "u8") || equal(word, "u16") || equal(word, "u32") || equal(word, "u64")) {
+            doc_error("invalid_signature")
+        };
+        sig_take(text);
+        sig_bound(text, signed);
+        sig_consume(text, 46);
+        sig_consume(text, 46);
+        sig_consume(text, 61);
+        sig_bound(text, signed);
+        sig_consume(text, 93)
+    };
+    start_at
+}
 fn sig_type(text: bytes, parameter: bool) -> unit needs { native, stdout } {
     if sig_char(text) == 42 {
         inc(72)
     } else {
-        let begin = cell(89);
-        let word = sig_word(text);
-        let borrowed = parameter && equal(word, "borrow") && alpha(sig_char(text));
-        let start_at = if borrowed { cell(89) } else { begin };
-        let base = wrap_add(2942000, start_at);
-        if borrowed {
-            sig_ident(text);
-            if !equal(bytes_from_cells(base, wrap_sub(cell(89), start_at)), "slice") { doc_error("invalid_signature") };
-            put(2942500, cell(70), 1)
-        };
-        if equal(word, "fn") {
-            if !parameter { doc_error("invalid_signature") };
-            sig_callback(text)
-        } else {
-            if sig_char(text) == 60 || equal(word, "option") { sig_arguments(text, word) }
-        };
-        if sig_char(text) == 91 {
-            let signed = sig_signed(word);
-            if !(signed || equal(word, "u8") || equal(word, "u16") || equal(word, "u32") || equal(word, "u64")) {
-                doc_error("invalid_signature")
-            };
-            sig_take(text);
-            sig_bound(text, signed);
-            sig_consume(text, 46);
-            sig_consume(text, 46);
-            sig_consume(text, 61);
-            sig_bound(text, signed);
-            sig_consume(text, 93)
-        };
-        put(2942300, cell(70), base);
+        let start_at = if sig_char(text) == 91 { sig_array(text) } else { sig_named_type(text, parameter) };
+        put(2942300, cell(70), wrap_add(2942000, start_at));
         put(2942400, cell(70), wrap_sub(cell(89), start_at))
     };
     sig_space(text)

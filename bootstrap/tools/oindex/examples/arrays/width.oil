@@ -1,0 +1,2 @@
+const LAST: u64 = 1;
+const WIDTH: u64 = LAST + 1;

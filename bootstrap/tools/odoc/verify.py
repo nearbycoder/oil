@@ -679,6 +679,27 @@ def check_spans(data, fn):
 for fn in docs(source, "--all")["functions"]:
     check_spans(source, fn)
 
+# Keep the symbolic length even without its defining module. Raw spans
+# retain comments, and an equivalent expression has a distinct spelling.
+array = b"fn copy(a:[u64;(N+01)])->[u64;N+1]{a}"
+spaced = array.replace(b";(N+01)", b" ; (N // slots\n + 01) ").replace(b";N+1", b"; N + 1 ")
+pattern = "[ u64 ; ( N + 01 ) ] -> [u64; N + 1]"
+check_spans(array, docs(array, "--all")["functions"][0])
+row, = docs(spaced, "--all", "--signature", pattern)["functions"]
+assert spaced[slice(*row["spans"]["parameterTypes"][0])] == b"[u64 ; (N // slots\n + 01) ]"
+assert spaced[slice(*row["spans"]["returns"])] == b"[u64; N + 1 ]"
+assert docs(spaced, "--all", "--search", "[u64;(N+01)]")["functions"] == [row]
+assert docs(spaced, "--all", "--signature", "[u64;(N+1)]->*")["matched"] == 0
+assert run(array, "--all", "--contract") == run(spaced, "--all", "--contract", "--signature", pattern)
+assert not diff(array, spaced, "--all")["changes"]
+for old, new, reason in [(b"(N+01)", b"N+1", "parameter_type"), (b"N+1", b"2", "return_type"),
+                         (b"[u64;N+1]", b"u64", "return_type")]:
+    change, = diff(array, array.replace(old, new), "--all", status=1)["changes"]
+    assert change["breaking"] and change["reasons"] == [reason]
+for invalid in ("[u8;1]->*", "[u64 2]->*", "[u64;]->*", "[u64;N()]->*", "[u64;*]->*",
+                "->[u64;-1]", "->[u64;(1+N]", "->[u64;N", "->[[u64;1];2]", "fn([u64;2])->u64->*"):
+    assert docs(array, "--signature", invalid, status=2)["error"]["code"] == "invalid_signature"
+
 # Commas and arrows inside a callback must not split the receiver's
 # signature. Keep original spans for the payload and the entire callback.
 receiver = (b"fn select(flag:option<bool>,cb:fn(bytes,u64,slice,bool)->bytes,"
