@@ -1,0 +1,84 @@
+// The signed two-word integer is the floor of the running sum. The
+// nonnegative fraction is in 10^-18 units. At most 2^21 input pairs fit
+// in the workspace, so even 2^21 copies of -2^63 fit in this accumulator.
+record DecimalTotal(high: u64, low: u64, fraction: u64, scale: u64[0..=DECIMAL_MAX_SCALE]);
+
+fn _decimal_accumulate(total: DecimalTotal, x: Decimal, subtract: bool) -> DecimalTotal {
+    let scale = if x.scale > total.scale { x.scale } else { total.scale };
+    let n = decimal_magnitude(x);
+    let divisor = _decimal_power(x.scale);
+    let whole = n / divisor;
+    // Every divisor divides the base. The scaled remainder stays below it.
+    let fraction = wrap_mul(n % divisor, DECIMAL_BASE / divisor);
+    if decimal_negative(x) != subtract {
+        let borrow = total.fraction < fraction;
+        let left = if borrow { wrap_add(total.fraction, DECIMAL_BASE) } else { total.fraction };
+        let debit = if borrow { wrap_add(whole, 1) } else { whole };
+        let low = wrap_sub(total.low, debit);
+        let high = if low > total.low { wrap_sub(total.high, 1) } else { total.high };
+        DecimalTotal(high, low, wrap_sub(left, fraction), scale)
+    } else {
+        let sum = wrap_add(total.fraction, fraction);
+        let low = wrap_add(total.low, wrap_add(whole, sum / DECIMAL_BASE));
+        let high = if low < total.low { wrap_add(total.high, 1) } else { total.high };
+        DecimalTotal(high, low, sum % DECIMAL_BASE, scale)
+    }
+}
+
+// Only the final answer must fit, at the largest input scale. Convert
+// a negative floor and positive remainder back to a single magnitude.
+fn _decimal_finish(total: DecimalTotal) -> result<Decimal, DecimalError> {
+    let negative = int_negative(64, total.low);
+    let extension = if negative { int_mask(64) } else { 0 };
+    if total.high != extension { err(DecimalError.Overflow(total.scale)) } else {
+        let borrow = negative && total.fraction != 0;
+        let base = int_magnitude(64, total.low);
+        let whole = if borrow { wrap_sub(base, 1) } else { base };
+        let fraction = if borrow { wrap_sub(DECIMAL_BASE, total.fraction) } else { total.fraction };
+        let multiplier = _decimal_power(total.scale);
+        let places = _decimal_power(DECIMAL_MAX_SCALE - total.scale);
+        match checked_mul_add(whole, multiplier, fraction / places) {
+            ok(n) { decimal_from_parts(negative, n, total.scale) }
+            err(code) { err(DecimalError.Overflow(total.scale)) }
+        }
+    }
+}
+
+fn _decimal_pair(a: Decimal, b: Decimal, subtract: bool) -> DecimalTotal {
+    let first = _decimal_accumulate(DecimalTotal(0, 0, 0, 0), a, false);
+    _decimal_accumulate(first, b, subtract)
+}
+
+fn decimal_add(a: Decimal, b: Decimal) -> result<Decimal, DecimalError> {
+    _decimal_finish(_decimal_pair(a, b, false))
+}
+
+fn decimal_sub(a: Decimal, b: Decimal) -> result<Decimal, DecimalError> {
+    _decimal_finish(_decimal_pair(a, b, true))
+}
+
+// Use the wide difference directly so even opposite extrema compare.
+fn decimal_cmp(a: Decimal, b: Decimal) -> u64[0..=2] {
+    let delta = _decimal_pair(a, b, true);
+    if int_negative(64, delta.high) { 0 } else {
+        if delta.high == 0 && delta.low == 0 && delta.fraction == 0 { 1 } else { 2 }
+    }
+}
+
+// Read count consecutive (signed units, scale) cell pairs. Validate each
+// dynamic scale before admitting the value. The empty sum is Decimal(0, 0).
+fn decimal_sum(start: u64, count: u64) -> result<Decimal, DecimalError> needs { native } {
+    if start > 4194304 || count > sat_sub(4194304, start) / 2 {
+        err(DecimalError.Workspace(start))
+    } else {
+        let zero: result<DecimalTotal, DecimalError> = ok(DecimalTotal(0, 0, 0, 0));
+        let sum = fold i in range(count) with state = zero {
+            let running = try state;
+            let pos = wrap_add(start, wrap_mul(i, 2));
+            let value = try decimal_from_units(cell(pos), cell(wrap_add(pos, 1)));
+            ok(_decimal_accumulate(running, value, false))
+        };
+        let total = try sum;
+        _decimal_finish(total)
+    }
+}

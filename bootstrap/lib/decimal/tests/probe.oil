@@ -1,0 +1,147 @@
+fn problem(error: DecimalError) -> unit needs { stdout } {
+    match error {
+        DecimalError.Syntax(n) { write("syntax"); write(n) }
+        DecimalError.TooLong(n) { write("length"); write(n) }
+        DecimalError.Scale(n) { write("scale"); write(n) }
+        DecimalError.Overflow(n) { write("overflow"); write(n) }
+        DecimalError.Inexact(n) { write("inexact"); write(n) }
+        DecimalError.Rounding(n) { write("mode"); write(n) }
+        DecimalError.Workspace(n) { write("span"); write(n) }
+        DecimalError.InvalidFixed(n) { write("fixed"); write(n) }
+    }
+}
+
+fn number(index: u64) -> u64 needs { args, native } {
+    match parse_decimal_u64(arg(index)) {
+        ok(n) { n }
+        err(code) { fault("expected unsigned argument", index) }
+    }
+}
+
+fn value(index: u64) -> Decimal needs { args, native } {
+    match decimal_parse(arg(index)) {
+        ok(x) { x }
+        err(error) { let failed = fault("expected decimal argument", index); Decimal(0, 0) }
+    }
+}
+
+// Return the raw representation as well as the spelling. Every successful
+// result must round-trip with identical coefficient and scale.
+fn show(x: Decimal) -> unit needs { native, stdout } {
+    let width = decimal_len(x);
+    let guard = put_cell(width, 987);
+    match decimal_format(x, 0, DECIMAL_MAX_WIDTH) {
+        ok(n) {
+            if n != width || cell(width) != 987 { let failed = fault("width", width); };
+            match decimal_parse(bytes_from_cells(0, n)) {
+                ok(y) {
+                    if x.units != y.units || x.scale != y.scale { let failed = fault("round trip", n); }
+                }
+                err(error) { let failed = fault("unreadable output", n); }
+            };
+            write(x.units);
+            write("/");
+            write(x.scale);
+            write("/");
+            let count = write_cells(0, n);
+        }
+        err(error) { let failed = fault("unexpected formatting error", width); }
+    }
+}
+
+fn field(r: result<Decimal, DecimalError>) -> unit needs { native, stdout } {
+    match r {
+        ok(x) { show(x) }
+        err(error) { problem(error) }
+    };
+    write(" ")
+}
+
+fn signed_input(index: u64) -> unit needs { args, native, stdout } {
+    match decimal_parse(arg(index)) {
+        ok(x) { show(x); write(" "); show(decimal_trim(x)) }
+        err(error) { problem(error) }
+    }
+}
+
+fn parts(index: u64) -> unit needs { args, native, stdout } {
+    let n = number(index);
+    let scale = number(wrap_add(index, 1));
+    field(decimal_from_units(n, scale));
+    field(decimal_from_parts(false, n, scale));
+    field(decimal_from_parts(true, n, scale))
+}
+
+fn pair(index: u64) -> unit needs { args, native, stdout } {
+    let a = value(index);
+    let b = value(wrap_add(index, 1));
+    write(decimal_cmp(a, b));
+    write(" ");
+    field(decimal_add(a, b));
+    field(decimal_sub(a, b))
+}
+
+fn rounding(index: u64) -> unit needs { args, native, stdout } {
+    let x = value(index);
+    let scale = number(wrap_add(index, 1));
+    for mode in range(6) {
+        field(decimal_round(x, scale, mode))
+    }
+}
+
+fn total(index: u64, count: u64) -> unit needs { args, native, stdout } {
+    for i in range(count) {
+        let x = value(wrap_add(index, i));
+        let pos = wrap_add(32, wrap_mul(i, 2));
+        let units = put_cell(pos, x.units);
+        let scale = put_cell(wrap_add(pos, 1), x.scale);
+    };
+    field(decimal_sum(32, count))
+}
+
+fn coordinates(index: u64) -> unit needs { args, native, stdout } {
+    let x = value(index);
+    for mode in range(6) {
+        match decimal_to_fixed(x, mode) {
+            ok(n) { write(n) }
+            err(error) { problem(error) }
+        };
+        write(" ")
+    }
+}
+
+fn probe(op: bytes, index: u64, stride: u64) -> unit needs { args, native, stdout } {
+    if equal(op, "parse") { signed_input(index) };
+    if equal(op, "parts") { parts(index) };
+    if equal(op, "pair") { pair(index) };
+    if equal(op, "round") { rounding(index) };
+    if equal(op, "sum") { total(index, stride) };
+    if equal(op, "to_fixed") { coordinates(index) };
+    if equal(op, "from_fixed") { field(decimal_from_fixed(number(index))) };
+    print("")
+}
+
+fn main() -> unit needs { args, native, stdout } {
+    let op = arg(0);
+    let stride = number(1);
+    if stride > 0 {
+        match capture_begin(4096, 65536) {
+            ok(start) {
+                for i in range(sat_sub(argc(), 2) / stride) {
+                    probe(op, wrap_add(2, wrap_mul(i, stride)), stride)
+                }
+            }
+            err(code) { let failed = fault("capture", code); }
+        };
+        match capture_end() {
+            ok(n) {
+                for i in range(wrap_add(n, 4095) / 4096) {
+                    let offset = i * 4096;
+                    let left = wrap_sub(n, offset);
+                    let sent = write_cells(wrap_add(4096, offset), if left < 4096 { left } else { 4096 });
+                }
+            }
+            err(code) { let failed = fault("output", code); }
+        }
+    }
+}

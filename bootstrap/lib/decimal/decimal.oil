@@ -1,0 +1,98 @@
+// A signed two's-complement coefficient in units of 10^-scale. Every bit
+// pattern is valid, including -2^63. The scale is part of the display value.
+const DECIMAL_MAX_SCALE: u64 = 18;
+const DECIMAL_BASE: u64 = 1000000000000000000;
+record Decimal(units: u64, scale: u64[0..=DECIMAL_MAX_SCALE]);
+
+enum DecimalError {
+    Syntax(u64), TooLong(u64), Scale(u64), Overflow(u64),
+    Inexact(u64), Rounding(u64), Workspace(u64), InvalidFixed(u64)
+}
+
+const DECIMAL_EXACT: u64 = 0;
+const DECIMAL_TRUNC: u64 = 1;
+const DECIMAL_FLOOR: u64 = 2;
+const DECIMAL_CEIL: u64 = 3;
+const DECIMAL_HALF_AWAY: u64 = 4;
+const DECIMAL_HALF_EVEN: u64 = 5;
+
+fn decimal_from_units(units: u64, scale: u64) -> result<Decimal, DecimalError> {
+    if scale > DECIMAL_MAX_SCALE { err(DecimalError.Scale(scale)) } else {
+        ok(Decimal(units, scale))
+    }
+}
+
+fn decimal_from_parts(negative: bool, magnitude: u64, scale: u64) -> result<Decimal, DecimalError> {
+    if scale > DECIMAL_MAX_SCALE { err(DecimalError.Scale(scale)) } else {
+        let limit = if negative { int_min(64) } else { int_max(64) };
+        if magnitude > limit { err(DecimalError.Overflow(scale)) } else {
+            ok(Decimal(int_encode(64, negative, magnitude), scale))
+        }
+    }
+}
+
+fn decimal_negative(x: Decimal) -> bool { int_negative(64, x.units) }
+fn decimal_magnitude(x: Decimal) -> u64 { int_magnitude(64, x.units) }
+
+// Callers supply a scale or scale difference in 0..18. Split the exponent
+// into groups of nine, groups of three and singles.
+// Each branch gives the checker a positive divisor and a bounded product.
+fn _decimal_power(scale: u64) -> u64[1..=DECIMAL_BASE] {
+    if scale == DECIMAL_MAX_SCALE { DECIMAL_BASE } else {
+        let billions = if scale < 9 { 1 } else { 1000000000 };
+        let groups = scale / 3 % 3;
+        let thousands = if groups == 0 { 1 } else { if groups == 1 { 1000 } else { 1000000 } };
+        let tens = if scale % 3 == 0 { 1 } else { if scale % 3 == 1 { 10 } else { 100 } };
+        billions * thousands * tens
+    }
+}
+
+// The caller has a nonzero remainder and a divisor of at most 10^18.
+fn _decimal_increment(negative: bool, whole: u64, rest: u64, divisor: u64, mode: u64) -> bool {
+    if mode == DECIMAL_FLOOR { negative } else {
+        if mode == DECIMAL_CEIL { !negative } else {
+            let half = divisor / 2;
+            let tie = mode == DECIMAL_HALF_AWAY || whole % 2 == 1;
+            mode != DECIMAL_TRUNC && (rest > half || (rest == half && tie))
+        }
+    }
+}
+
+// Round once, directly to the destination scale. Increasing precision can
+// overflow even when the value fits at its original scale.
+fn decimal_round(x: Decimal, scale: u64, mode: u64) -> result<Decimal, DecimalError> {
+    if scale > DECIMAL_MAX_SCALE { err(DecimalError.Scale(scale)) } else {
+        if mode > DECIMAL_HALF_EVEN { err(DecimalError.Rounding(mode)) } else {
+            let negative = decimal_negative(x);
+            let n = decimal_magnitude(x);
+            if scale >= x.scale {
+                let factor = _decimal_power(wrap_sub(scale, x.scale));
+                match checked_mul(n, factor) {
+                    ok(product) { decimal_from_parts(negative, product, scale) }
+                    err(code) { err(DecimalError.Overflow(scale)) }
+                }
+            } else {
+                let divisor = _decimal_power(wrap_sub(x.scale, scale));
+                let whole = n / divisor;
+                let rest = n % divisor;
+                if rest != 0 && mode == DECIMAL_EXACT { err(DecimalError.Inexact(scale)) } else {
+                    let up = rest != 0 && _decimal_increment(negative, whole, rest, divisor, mode);
+                    decimal_from_parts(negative, if up { wrap_add(whole, 1) } else { whole }, scale)
+                }
+            }
+        }
+    }
+}
+
+// Drop only redundant fractional zeros for compact display.
+fn decimal_trim(x: Decimal) -> Decimal {
+    fold i in range(x.scale) with value = x {
+        let n = decimal_magnitude(value);
+        let scale = value.scale;
+        if scale == 0 { value } else {
+            if n % 10 == 0 {
+                Decimal(int_encode(64, decimal_negative(value), n / 10), scale - 1)
+            } else { value }
+        }
+    }
+}

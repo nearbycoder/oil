@@ -1,0 +1,32 @@
+// Store the invoice in cells 0..5. Reuse a separate span for display.
+fn line_item(index: u64[0..=2], text: bytes) -> result<u64, DecimalError> needs { native } {
+    let item = try decimal_parse(text);
+    let units = put_cell(index * 2, item.units);
+    let scale = put_cell(index * 2 + 1, item.scale);
+    ok(index)
+}
+
+fn display(label: bytes, value: Decimal) -> result<u64, DecimalError> needs { native, stdout } {
+    let width = try decimal_format(value, 6, DECIMAL_MAX_WIDTH);
+    write(label);
+    let sent = write_cells(6, width);
+    print("");
+    ok(width)
+}
+
+fn invoice() -> result<u64, DecimalError> needs { native, stdout } {
+    let price = try line_item(0, "19.95");
+    let rebate = try line_item(1, "-2.50");
+    let charge = try line_item(2, "0.675");
+    let subtotal = try decimal_sum(0, 3);
+    let shown = try display("exact ", subtotal);
+    let payable = try decimal_round(subtotal, 2, DECIMAL_HALF_EVEN);
+    display("payable ", payable)
+}
+
+fn main() -> unit needs { native, stdout } {
+    match invoice() {
+        ok(width) {}
+        err(problem) { let failed = fault("invoice", 0); }
+    }
+}

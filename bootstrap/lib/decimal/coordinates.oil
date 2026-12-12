@@ -1,0 +1,15 @@
+// Optional bridge to the fixed library's biased millionth-unit coordinates.
+fn decimal_from_fixed(coordinate: u64) -> result<Decimal, DecimalError> {
+    match fixed_magnitude(coordinate) {
+        ok(ticks) { decimal_from_parts(coordinate < fixed_zero(), ticks, 6) }
+        err(code) { err(DecimalError.InvalidFixed(coordinate)) }
+    }
+}
+
+fn decimal_to_fixed(x: Decimal, mode: u64) -> result<u64, DecimalError> {
+    let scaled = try decimal_round(x, 6, mode);
+    match fixed_from_ticks(decimal_negative(scaled), decimal_magnitude(scaled)) {
+        ok(coordinate) { ok(coordinate) }
+        err(code) { err(DecimalError.Overflow(6)) }
+    }
+}

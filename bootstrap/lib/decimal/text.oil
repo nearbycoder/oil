@@ -1,0 +1,78 @@
+// Bound byte_or rescans. Validate the entire syntax before deciding whether
+// the scale and signed coefficient fit. A missing digit points at EOF.
+const DECIMAL_MAX_INPUT: u64 = 64;
+const DECIMAL_MAX_WIDTH: u64 = 21;
+
+fn _decimal_point(text: bytes, start: u64, size: u64) -> result<u64, DecimalError> {
+    let scanned: result<u64, DecimalError> = fold i in range(size) with state = ok(size) {
+        let point = try state;
+        let c = byte_or(text, i, 0);
+        if i < start || (c >= 48 && c <= 57) { ok(point) } else {
+            if c == 46 && i > start && point == size { ok(i) } else {
+                err(DecimalError.Syntax(i))
+            }
+        }
+    };
+    let point = try scanned;
+    if size == start || wrap_add(point, 1) == size { err(DecimalError.Syntax(size)) } else {
+        ok(point)
+    }
+}
+
+fn decimal_parse(text: bytes) -> result<Decimal, DecimalError> {
+    let size = len(text);
+    if size > DECIMAL_MAX_INPUT { err(DecimalError.TooLong(size)) } else {
+        let first = byte_or(text, 0, 0);
+        let start = if first == 45 || first == 43 { 1 } else { 0 };
+        let point = try _decimal_point(text, start, size);
+        let scale = if point == size { 0 } else { wrap_sub(size, wrap_add(point, 1)) };
+        if scale > DECIMAL_MAX_SCALE { err(DecimalError.Scale(scale)) } else {
+            let digits = fold i in range(size) with state = ok(0) {
+                let n = try state;
+                if i < start || i == point { ok(n) } else {
+                    checked_mul_add(n, 10, wrap_sub(byte_or(text, i, 0), 48))
+                }
+            };
+            match digits {
+                ok(n) { decimal_from_parts(first == 45, n, scale) }
+                err(code) { err(DecimalError.Overflow(scale)) }
+            }
+        }
+    }
+}
+
+fn decimal_len(x: Decimal) -> u64[1..=DECIMAL_MAX_WIDTH] {
+    let count = int_decimal_digits(decimal_magnitude(x));
+    // Even the magnitude of the signed minimum has only 19 digits.
+    let digits = if count >= 19 { 19 } else { count };
+    let sign = if decimal_negative(x) { 1 } else { 0 };
+    if x.scale == 0 { digits + sign } else {
+        let padded = if digits > x.scale { digits } else { x.scale + 1 };
+        padded + sign + 1
+    }
+}
+
+// One byte per cell, preserving the scale even for zero. Check every
+// possible failure before writing the sign, decimal point or any digit.
+fn decimal_format(x: Decimal, start: u64, capacity: u64) -> result<u64, DecimalError> needs { native } {
+    let width = decimal_len(x);
+    if start > 4194304 || capacity > sat_sub(4194304, start) || width > capacity {
+        err(DecimalError.Workspace(start))
+    } else {
+        let negative = decimal_negative(x);
+        if negative { let minus = put_cell(start, 45); };
+        let end = wrap_add(start, width);
+        let count = wrap_sub(width, if negative { 1 } else { 0 });
+        let rest = fold i in range(count) with n = decimal_magnitude(x) {
+            let pos = wrap_sub(end, wrap_add(i, 1));
+            if x.scale != 0 && i == x.scale {
+                let point = put_cell(pos, 46);
+                n
+            } else {
+                let saved = put_cell(pos, 48 + n % 10);
+                n / 10
+            }
+        };
+        ok(width)
+    }
+}

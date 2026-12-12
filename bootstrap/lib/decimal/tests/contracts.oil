@@ -1,0 +1,105 @@
+fn require(test: bool, where: u64) -> unit needs { native } {
+    if !test { let failed = fault("decimal contract", where); }
+}
+
+fn expect(error: DecimalError, kind: bytes, payload: u64) -> unit needs { native } {
+    let valid = match error {
+        DecimalError.Workspace(n) { equal(kind, "span") && n == payload }
+        DecimalError.Rounding(n) { equal(kind, "mode") && n == payload }
+        DecimalError.Scale(n) { equal(kind, "scale") && n == payload }
+        DecimalError.Syntax(n) { false }
+        DecimalError.TooLong(n) { false }
+        DecimalError.Overflow(n) { false }
+        DecimalError.Inexact(n) { false }
+        DecimalError.InvalidFixed(n) { false }
+    };
+    require(valid, payload)
+}
+
+fn reject(r: result<Decimal, DecimalError>, kind: bytes, payload: u64) -> unit needs { native } {
+    match r {
+        ok(x) { let failed = fault("unexpected decimal", x.units); }
+        err(error) { expect(error, kind, payload) }
+    }
+}
+
+fn accept(r: result<Decimal, DecimalError>, units: u64, scale: u64) -> unit needs { native } {
+    match r {
+        ok(x) { require(x.units == units && x.scale == scale, units) }
+        err(error) { let failed = fault("expected decimal", units); }
+    }
+}
+
+fn reject_format(x: Decimal, start: u64, capacity: u64) -> unit needs { native } {
+    match decimal_format(x, start, capacity) {
+        ok(n) { let failed = fault("unexpected write", n); }
+        err(error) { expect(error, "span", start) }
+    }
+}
+
+fn format_bounds() -> unit needs { native } {
+    let x = Decimal(int_min(64), 18);
+    let start = 4194304 - DECIMAL_MAX_WIDTH;
+    let first = put_cell(0, 5678);
+    for i in range(22) { let saved = put_cell(start - 1 + i, 9876); };
+    reject_format(x, start, 20);
+    reject_format(x, start, 22);
+    reject_format(x, start, int_mask(64));
+    reject_format(x, 4194304, 0);
+    reject_format(x, 4194305, 0);
+    reject_format(x, int_mask(64), 21);
+    reject_format(x, 0, 0);
+    require(cell(0) == 5678, 0);
+    for i in range(22) { require(cell(start - 1 + i) == 9876, i) };
+    match decimal_format(x, start, DECIMAL_MAX_WIDTH) {
+        ok(n) {
+            require(n == 21 && cell(start - 1) == 9876, start);
+            require(equal(bytes_from_cells(start, n), "-9.223372036854775808"), n)
+        }
+        err(error) { let failed = fault("exact fit", start); }
+    };
+    match decimal_format(Decimal(0, 0), start, DECIMAL_MAX_WIDTH) {
+        ok(n) {
+            require(n == 1 && cell(start) == 48, n);
+            require(equal(bytes_from_cells(start + 1, 20), "9.223372036854775808"), start)
+        }
+        err(error) { let failed = fault("excess capacity", start); }
+    }
+}
+
+fn sum_bounds() -> unit needs { native } {
+    accept(decimal_sum(4194304, 0), 0, 0);
+    reject(decimal_sum(4194305, 0), "span", 4194305);
+    reject(decimal_sum(int_mask(64), 0), "span", int_mask(64));
+    reject(decimal_sum(4194303, 1), "span", 4194303);
+    reject(decimal_sum(0, int_mask(64)), "span", 0);
+    reject(decimal_sum(0, 2097153), "span", 0);
+    let units = put_cell(4194302, int_min(64));
+    let scale = put_cell(4194303, 18);
+    accept(decimal_sum(4194302, 1), units, scale);
+    require(cell(4194302) == units && cell(4194303) == scale, 4194302);
+    let bad = put_cell(4194301, 19);
+    let worse = put_cell(4194303, int_mask(64));
+    reject(decimal_sum(4194300, 2), "scale", 19);
+    require(cell(4194301) == bad && cell(4194303) == worse, 4194301)
+}
+
+// Accumulate more than 80 bits of whole units before cancellation.
+fn full_sum() -> unit needs { native } {
+    for i in range(1048576) {
+        let positive = put_cell(2 * i, int_max(64));
+        let negative = put_cell(2097152 + 2 * i, wrap_sub(0, positive));
+        let a = put_cell(2 * i + 1, 0);
+        let b = put_cell(2097153 + 2 * i, 0);
+    };
+    accept(decimal_sum(0, 2097152), 0, 0)
+}
+
+fn main() -> unit needs { native } {
+    format_bounds();
+    sum_bounds();
+    reject(decimal_round(Decimal(0, 0), 0, 6), "mode", 6);
+    reject(decimal_round(Decimal(1, 2), 1, int_mask(64)), "mode", int_mask(64));
+    reject(decimal_round(Decimal(1, 2), 19, 6), "scale", 19);
+    full_sum()
+}
