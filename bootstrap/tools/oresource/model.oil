@@ -196,9 +196,9 @@ fn models() -> unit needs { native } {
         group(n, "_buf_start", 24, 8201818391988521673, 2);
         group(n, "_buf_io_error", 3, 4553701216961646272, 4);
         group(n, "_own_get", 25, 3090477288140294109, 8);
-        group(n, "_own_owner", 16, 5800634117361047486, 16);
+        group(n, "_own_owner", 17, 7901855332554981729, 16);
         group(n, "ovec_cells", 20, 8641903837504232138, 32);
-        group(n, "own_scope_new", 6, 18174565724508922192, 64);
+        group(n, "own_scope_new", 7, 3401858885096329501, 64);
         group(n, "region_capacity", 25, 868772263416110665, 128)
     };
     for n in range(cell(8)) {
