@@ -1,3 +1,13 @@
+fn otr_flag(key: u64) -> unit needs { native, stderr } {
+    if key == 116 { otr_set(2, 1) } else {
+        if key == 100 { otr_set(6, 1) } else {
+            if key == 99 || key == 67 { otr_set(7, 1) } else {
+                otr_fail("otr: unknown option\n")
+            }
+        }
+    }
+}
+
 fn otr_options() -> unit needs { native, args, stderr, stdout } {
     for i in range(argc()) {
         let word = arg(i);
@@ -8,24 +18,34 @@ fn otr_options() -> unit needs { native, args, stderr, stdout } {
             otr_set(0, wrap_add(cell(0), 1))
         } else {
             if equal(word, "--help") {
-                print("Usage: otr [-t] [--] STRING1 STRING2");
-                print("Translate bytes on stdin and write to stdout.");
+                print("Usage: otr [-ct] [--] STRING1 STRING2");
+                print("       otr [-c] -d [--] STRING1");
+                print("Translate or delete bytes on stdin and write to stdout.");
+                print("  -c, -C, --complement  use all bytes outside STRING1");
+                print("  -d, --delete          remove bytes in STRING1");
                 print("  -t, --truncate-set1   truncate STRING1 to the length of STRING2");
                 print("Operands accept ranges like a-z, control escapes and octal bytes.");
                 process_exit(0)
             };
             if equal(word, "--") { otr_set(1, 1) } else {
-                if equal(word, "--truncate-set1") { otr_set(2, 1) } else {
+                let flag = if equal(word, "--truncate-set1") { 116 } else {
+                    if equal(word, "--complement") { 99 } else {
+                        if equal(word, "--delete") { 100 } else { 0 }
+                    }
+                };
+                if flag != 0 { otr_flag(flag) } else {
                     for j in range(wrap_sub(len(word), 1)) {
-                        let opt = byte_or(word, wrap_add(j, 1), 0);
-                        if opt != 116 { otr_fail("otr: unknown option\n") };
-                        otr_set(2, 1)
+                        otr_flag(byte_or(word, wrap_add(j, 1), 0))
                     }
                 }
             }
         }
     };
-    if cell(0) != 2 { otr_fail("otr: expected two operands\n") }
+    if cell(6) == 1 {
+        if cell(0) != 1 { otr_fail("otr: deletion expects one operand\n") }
+    } else {
+        if cell(0) != 2 { otr_fail("otr: translation expects two operands\n") }
+    }
 }
 
 // Later occurrences of a source byte override earlier ones. Leave
@@ -84,7 +104,7 @@ fn otr_stream(first: u64) -> unit needs { native, stdin, stdout, stderr } {
             ok(n) {
                 otr_set(3, n);
                 if n > 0 {
-                    let size = otr_block(n, first);
+                    let size = if cell(6) == 1 { otr_delete_block(n) } else { otr_block(n, first) };
                     if size > 0 {
                         match packed_write(524288, size) {
                             ok(written) {}
@@ -100,8 +120,14 @@ fn otr_stream(first: u64) -> unit needs { native, stdin, stdout, stderr } {
 
 fn main() -> unit needs { native, args, stdin, stdout, stderr } {
     otr_options();
-    let n = otr_expand(arg(cell(4)), 2097152);
-    let m = otr_expand(arg(cell(5)), 3145728);
-    otr_translate(n, m);
-    otr_stream(otr_case_start())
+    let original = otr_expand(arg(cell(4)), 2097152);
+    let n = if cell(7) == 1 { otr_complement(original) } else { original };
+    if cell(6) == 1 {
+        otr_prepare_delete(n);
+        otr_stream(0)
+    } else {
+        let m = otr_expand(arg(cell(5)), 3145728);
+        otr_translate(n, m);
+        otr_stream(otr_case_start())
+    }
 }

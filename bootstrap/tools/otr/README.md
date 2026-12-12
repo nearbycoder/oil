@@ -39,3 +39,20 @@ for usage errors and reported I/O failures. Diagnostic text differs from GNU.
 For ASCII case conversion, the program checks the complete byte table and
 then processes eight bytes at a time with two packed comparisons. All
 other translations use a direct table lookup per byte.
+
+## Deletion and complements
+
+`otr -d STRING1` or `otr --delete STRING1` removes each byte in the
+operand. Use `-c`, `-C` or `--complement` to replace the first operand
+with all absent bytes in ascending order before deletion or translation.
+Options can be combined and must precede the operands.
+
+```sh
+printf 'abc123def456\n' | out/otr -d '0-9'
+printf 'abc123def456\n' | out/otr -cd 'a-z\n'
+```
+
+For a single ascending ASCII interval, the program identifies matches in
+groups of eight bytes. A table for the 256 possible match masks selects
+surviving bytes for shifts by one, two and four places. Partial words and
+other deletion sets use a per-byte lookup. Both compact the input in place.

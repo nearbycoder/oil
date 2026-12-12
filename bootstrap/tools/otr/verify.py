@@ -63,6 +63,30 @@ for suffix in range(8):
     check("A-Z", "a-z", data=sample + b"ABCDEYZ"[:suffix])
 
 
+# Enumerate every placement of dropped bytes in a word. Distinct
+# survivors also detect shuffles that preserve the right output length.
+words = bytes(48 + i if mask & (1 << i) else 65 + i
+              for mask in range(256) for i in range(8))
+for suffix in range(8):
+    check("-d", "0-9", data=words + b"9a8b7c6"[:suffix])
+check("-d", "0-9", data=(sample + b"0123456789") * 1501)
+check("--delete", r"\000-\177", data=sample * 10)
+check("-d", r"\177")
+check("-d", r"\0-\377", data=sample * 65)
+check("-d", r"\0")
+check("-d", "0-9", data=b"0" * 262144 + b"kept")
+check("-d", r"\0\377a-zb-g")
+check("-d", "")
+check("-d")
+check("-d", "ab", "cd")
+check("-cd", "0-9")
+check("--delete", "--complement", r"\0\377")
+check("-C", "aa", "xyz")
+check("-ct", r"\0-\100", "123")
+check("-c", r"\0-\377", "")
+check("-c", "", "a")
+check("-d", "--", "-+")
+check("-dt", "aba")
 help_result = subprocess.run([*command, "--help"], capture_output=True, check=True, timeout=10)
 assert b"Usage: otr" in help_result.stdout
 with open("/dev/full", "wb") as full:
