@@ -441,6 +441,15 @@ CASES = [
     ("([a-z]+)", "xx", "0 2", "000001"),
     ("[a-z]+", "xx3 yy", "4 2", "0001"),
     ("[a-z]+", "xxx", "0 3", "00000-2"),
+    # Distinguish a bounded miss from interpreter exhaustion, then
+    # verify that the next regex can use the same scratch storage.
+    (r"^(a|aa)*b\1$", "a" * 12, "error 1", "00000-2"),
+    (r"^(a|aa)*b\1$", "a" * 36, "error 2", "00000-2"),
+    (r"^(a)\1$", "aa", "0 1", "0000012"),
+    (r"^a+\KX$", "a" * 12000, "error 1", "00000-2"),
+    (r"^a+\KX$", "a" * 13000, "error 2", "00000-2"),
+    (r"^a+\KX$", "aaX", "2 1", "00000-2"),
+    (r"^(?<first>a+)b$", "aaaaab", "0 5", "000001"),
 ]
 
 
