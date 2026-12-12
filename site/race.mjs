@@ -172,7 +172,7 @@ export function raceHTML(legacy, modern) {
     s,
     kernel,
   ) => `<div class="race-description" data-note="${s.suite}" hidden>
-       <p class="fine">Medians from ${s.environment.runs} runs on one ${escapeHTML(s.environment.cpu)} core. Oil packs up to six cells into one integer and reuses reserved memory.</p>
+       <p class="fine">Medians from ${s.environment.runs} runs on one ${escapeHTML(s.environment.cpu)} core. Oil computes up to 32 cells at once by packing the differences between neighboring distances into one 64-bit word.</p>
        ${resources(kernel)}
      </div>`;
   function resources(kernel) {

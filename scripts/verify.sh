@@ -33,6 +33,8 @@ python3 bootstrap/tests/input/verify.py
 python3 bootstrap/tests/components/verify.py
 python3 bootstrap/tests/capture/verify.py
 python3 bootstrap/tests/packed/verify.py
+python3 -m unittest bench.levenshtein.test_study
+bench/levenshtein/oil/verify.sh
 python3 bootstrap/tests/slices.py
 python3 bootstrap/tests/diagnostics.py
 python3 bootstrap/tests/codegen.py
