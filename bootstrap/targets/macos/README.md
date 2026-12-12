@@ -38,7 +38,7 @@ if [ -x "$build/oil-cross" ]; then compiler="$build/oil-cross"; fi
 "$compiler" mirror.oil -o "$build/mirror"
 "$compiler" stream.oil -o "$build/stream"
 "$compiler" packed-stream.oil -o "$build/packed-stream"
-"$compiler" check --json counts.oil wc.oil
+"$compiler" check --json --detail counts.oil wc.oil
 "$compiler" build wc.oil counts.oil -o "$build/wc"
 ```
 

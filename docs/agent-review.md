@@ -12,6 +12,47 @@ and the [saved agent tasks and probes](../bench/agent/). Findings describe
 specific tested paths. The [language matrix](language-gaps.md) tracks
 broader language and platform support.
 
+## Available since the review
+
+The findings below describe the original experiments. The
+[updated probes](../bench/agent/probes.py) replay the old failure modes
+alongside these controls.
+
+* [oagent](../bootstrap/tools/oagent/) resolves a locked application and
+  returns a compact declaration, callers or dependencies, effects and
+  tests. A rename or record migration produces a unified patch after
+  both suites pass, the original test names survive and the host
+  executable stays byte-identical. It refuses stale snapshots. Applying
+  the patch remains a separate operation.
+* [Labeled constructors](../bootstrap/tests/labeled/) keep the telemetry
+  duration at 14 after the field swap. Positional calls remain valid
+  and the same swap still turns 14 into 100. Migrate first. A label
+  cannot catch the wrong expression supplied under the right name.
+* [olint --must-use](../bootstrap/tools/olint/) flags ignored results and
+  common swallowed errors. An intentional discard can use a local named
+  `_discard_REASON`. These optional checks do not prove every error path.
+* [Binary snapshots](../bootstrap/lib/snapshot/) preserve NUL and other
+  bytes across buffer reuse. A copy of n bytes needs 2n disjoint scratch
+  cells and spends 2n + 1 bytes of a finite string arena until exit.
+  Ordinary read-only views can still observe writes through aliases.
+* [own_finish](../bootstrap/lib/owned/) ends an explicit loan after a
+  fallible operation. Pass its result directly, as in
+  `own_finish(t, loan, operation(t, loan))`. A `try` that exits the caller
+  first can still skip cleanup. This is a library helper.
+* [oproject test --baseline](../bootstrap/tools/oproject/) rejects loss
+  of a required file and test name even when the remaining tests pass.
+  It cannot detect a weakened assertion. Successful builds include
+  `artifact.bytes` and `artifact.sha256`.
+* [check --json --detail](../bootstrap/tests/call-diagnostics/) locates
+  ordinary call errors on Linux and Apple silicon. Both the reference
+  checker and the seeds now reject an import with unbalanced delimiters
+  before a caller can close it. The checker still reports one error.
+* [Seven impact queries](../bench/agent/#context-size) used 75.3–96.2%
+  fewer estimated response tokens by omitting individual call sites.
+  [Paired builds](../bench/agent/#compiler-speed) also measured shorter
+  compile times on three applications. Neither experiment measures the
+  success rate of agents using this workflow.
+
 ## What changed during the review
 
 * **Discovery.** The [Linux guide](../llms.txt) now starts with the seed and
@@ -48,10 +89,10 @@ would have missed every issue in the table.
 | Use `try` on a failing write while holding an [exclusive loan](../bootstrap/lib/owned/) | The write returned error 5 and skipped `own_end`. Releasing the owner then returned error 6. | Generate scoped cleanup and test release exactly once on success, error, loop transfer and cancellation. |
 | Rename `test_remaining` to `remaining` and regenerate the lock | Both locked suites passed. The second ran two tests instead of three. | Return a diff of stable test IDs. Unplanned removals or skipped required cases block acceptance even when all remaining tests pass. |
 
-Start with labeled construction, for example
-`Sample(time: time, elapsed: elapsed, success: success)` **as proposed syntax**.
-Resolve labels at check time and preserve the current binary layout.
-Migrate using the original declaration before reordering. For frequently
+Use `Sample(time: time, elapsed: elapsed, success: success)`.
+The compiler resolves the field labels at check time and evaluates
+expressions in written order. Migrate using the original declaration
+before reordering. For frequently
 confused inputs, distinct types for timestamps and durations also catch
 swapped values *at the call site*. Supply a typed record update operation
 so an agent can change one field without reconstructing all its neighbors.
@@ -101,8 +142,9 @@ touching valid code. Retain the existing first-error contract for clients.
 
 ### Make edits conditional and small
 
-The following is an **interface proposal**. None of the operation names
-below is a command in the current seed.
+The following is a **longer-term interface proposal**. The current
+[oagent driver](../bootstrap/tools/oagent/) implements a narrower set
+of edits through CLI arguments. The JSON request below is illustrative.
 
 1. Resolve a task against a locked snapshot. Return the selected function,
    types, contracts, relevant callers, tests and short local handles. List

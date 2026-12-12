@@ -134,6 +134,12 @@ For the self-hosted Linux compiler, start with the [seed guide](llms.txt) and
 `bootstrap/seeds/oil-linux-x64 check --json main.oil` on x64. Read the
 [agent review](docs/agent-review.md) for the current limitations and experiments.
 
+For a locked application, run
+`bootstrap/tools/oagent/oagent context bootstrap/examples/project order`.
+[The edit guide](bootstrap/tools/oagent/) shows how to turn the snapshot
+into a tested rename or record migration patch. The tool checks the test
+identities and application bytes before writing a diff.
+
 For the **reference compiler**, `target/release/oil describe` returns its own
 [guide](llms-reference.txt) and vocabulary. Use `target/release/oil check - --json`
 for signatures, effects, calls and dependency hashes. These two reference

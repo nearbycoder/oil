@@ -64,6 +64,19 @@ of `io`, `name`, `effect`, `range` or `check`. Input errors include a
 Linux `errno`. Non-UTF-8 bytes in a filename become replacement characters
 in JSON. See the [contract tests](tests/diagnostics.py).
 
+Use `./oil check --json --detail library.oil app.oil` for
+[call diagnostics](tests/call-diagnostics/). An ordinary call can report
+`call.missing`, `call.excess` or `call.type`, the argument index and an
+exclusive `endByte`. Use `combinedEndByte` instead when the expression
+crosses files. Declaration locations and parameter names are available
+for source functions. The checker still stops at the first failure.
+
+[Query a locked project](tools/oagent/) to get callers, signatures,
+effects, affected tests and the root declaration. The resulting snapshot
+can authorize a rename or a migration to labeled record constructors.
+For other edits, [compare test membership](tools/oproject/) with
+`oproject test PROJECT --baseline before.json`.
+
 ## Deterministic simulation and model-based testing
 
 `oil model` compiles a [model declaration](models/README.md) into a standalone

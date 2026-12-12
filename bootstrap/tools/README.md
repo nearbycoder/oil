@@ -9,6 +9,8 @@ the SHA-256 lock before writing a bundle to stdout. On Linux and Apple
 silicon, [oproject](oproject/) uses the local seed to check, test and build
 projects. Try the [binary decoder](../examples/frames/) or the
 [two-package inventory example](../examples/project/).
+Use [oagent](oagent/) for a compact impact report and tested patches
+against a locked application. It uses a Bash driver with Oil helpers.
 
 ```sh
 compiler=bootstrap/seeds/oil-linux-x64

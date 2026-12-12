@@ -11,12 +11,14 @@ From the repository root, using a fresh output directory on Linux x64
 
     oil=bootstrap/seeds/oil-linux-x64
     dir=$(mktemp -d)
-    "$oil" check --json main.oil
+    "$oil" check --json --detail main.oil
     "$oil" build main.oil -o "$dir/app"
     "$dir/app"
 
 Pass file paths to check. A successful check reports counts and image size.
 Exit 2 reports the first diagnostic. Use file and byte (zero-based UTF-8).
+With --detail, call.missing, call.excess and call.type report argumentIndex
+(zero-based) and an exclusive endByte or combinedEndByte across files.
 Check again after each repair. Build a new path each time. For Linux ARM64
 output add --target linux-arm64 to build. Check reports the host target.
 
@@ -25,6 +27,14 @@ in bootstrap/agent/builtins.json, published as builtins.json beside this file.
 The seed has no describe, serve, run or fmt command. For a locked project
 use bootstrap/tools/oproject/oproject test PROJECT_DIR. An individual file
 may omit dependencies specified by the project. See bootstrap/README.md.
+
+For a locked application, use bootstrap/tools/oagent/oagent context PROJECT NAME
+to get the source, callers, tests and snapshot. Add --deps for dependencies.
+Before reordering record fields, use oagent label PROJECT RECORD --snapshot HASH
+-o NEW_PATCH with the original declaration. See bootstrap/tools/oagent/README.md.
+For behavior changes, save a passing oproject test report and rerun with
+--baseline REPORT --timeout 5 to catch missing tests. Run olint --must-use
+to flag dropped results and common empty error handlers.
 
 Source is UTF-8. Use ASCII identifiers, // comments and immutable let bindings.
 A module can begin with use math; to load sibling math.oil. Declarations
