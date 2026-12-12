@@ -1,0 +1,25 @@
+fn value(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(e) { fault("unexpected error", e) }
+    }
+}
+
+fn edit(borrow view: slice, base: u64, spare: u64) -> unit needs { native, stdout } {
+    let dest = wrap_add(base, 1);
+    let capacity = spare;
+    let before = value(slice_get(view, 0));
+    let start = value(capture_begin(dest, wrap_add(capacity, 1)));
+    write("!");
+    let size = value(capture_end());
+    print(before);
+    print(value(slice_get(view, 0)));
+    print(size)
+}
+
+fn main() -> unit needs { native, stdout } {
+    let init = packed_set(16, 65);
+    let source = packed_slice(14, 4);
+    let alias = subslice(source, 2, 1);
+    edit(alias, 1, 0)
+}
