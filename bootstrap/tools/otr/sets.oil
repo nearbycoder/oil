@@ -1,7 +1,12 @@
 // Slots 0..5 hold operand count, end of options, truncation, read size
-// and the two argument indexes. Cells 256..511 map each input byte.
+// and the two argument indexes. Slots 6..13 hold delete, complement,
+// parse cursors, interval biases, squeeze and previous byte. Slots
+// 14..23 hold bracket scans, class positions and repeat metadata.
+// Cells 256..511 map input bytes, 512..767 select squeeze bytes,
+// 768..1023 hold the complement bitmap, 1024..2815 deletion tables.
 // Packed stream window starts at byte 524288. Expanded operands start
-// at bytes 2097152 and 3145728 (one MiB each).
+// at bytes 2097152 and 3145728 (one MiB each). Their case-class
+// markers start at bytes 4194304 and 5242880, respectively.
 fn otr_set(slot: u64, value: u64) -> unit needs { native } {
     let saved = put_cell(slot, value);
 }
@@ -155,10 +160,14 @@ fn otr_validate_classes(n: u64, m: u64) -> unit needs { native, stderr } {
         if m == cell(18) && n > m && cell(2) == 0 {
             otr_fail("otr: cannot extend a final character class\n")
         };
-        for i in range(m) {
-            if packed_get(wrap_add(5242880, i)) != 0 &&
-               (cell(7) != 0 || packed_get(wrap_add(4194304, i)) == 0) {
-                otr_fail("otr: misaligned case classes\n")
+        // GNU examines the next target token upon reaching the
+        // end of a non-complemented source, then stops pairing.
+        if cell(7) == 0 {
+            let stop = if m > n { wrap_add(n, 1) } else { m };
+            for i in range(stop) {
+                if packed_get(wrap_add(5242880, i)) != 0 && packed_get(wrap_add(4194304, i)) == 0 {
+                    otr_fail("otr: misaligned case classes\n")
+                }
             }
         }
     };
@@ -173,6 +182,110 @@ fn otr_validate_classes(n: u64, m: u64) -> unit needs { native, stderr } {
     }
 }
 
+fn otr_equivalence(at: u64, n: u64, base: u64) -> bool needs { native, stderr } {
+    let end = otr_close(at, n, 61, 16);
+    if end == n { false } else {
+        if end != wrap_add(at, 3) { otr_fail("otr: expected one equivalence byte\n") };
+        if base == 3145728 && cell(6) == 0 {
+            otr_fail("otr: equivalence expression in translation target\n")
+        };
+        otr_append(base, otr_char(wrap_add(at, 2)) & 255);
+        otr_set(8, wrap_add(end, 2));
+        true
+    }
+}
+
+fn otr_repeat_count(start: u64, stop: u64) -> u64 needs { native, stderr } {
+    if start == stop { 0 } else {
+        let radix = if otr_char(start) == 48 { 8 } else { 10 };
+        otr_set(14, start);
+        while cell(14) < stop && otr_member(8, otr_char(cell(14))) {
+            otr_set(14, wrap_add(cell(14), 1))
+        };
+        if cell(14) < stop && otr_char(cell(14)) == 43 { otr_set(14, wrap_add(cell(14), 1)) };
+        if cell(14) == stop { otr_fail("otr: invalid repeat count\n") };
+        let begin = cell(14);
+        fold j in range(wrap_sub(stop, begin)) with count = 0 {
+            let digit = wrap_sub(otr_char(wrap_add(begin, j)), 48);
+            if digit >= radix { otr_fail("otr: invalid repeat count\n") };
+            let value = wrap_add(wrap_mul(count, radix), digit);
+            if value > 1048576 { otr_fail("otr: repeat exceeds 1 MiB\n") };
+            value
+        }
+    }
+}
+
+fn otr_repeat(at: u64, n: u64, base: u64, raw: u64) -> bool needs { native, stderr } {
+    let start = wrap_add(at, 3);
+    if start < cell(23) { false } else {
+        // Quoted bytes in the count or a missing closing bracket
+        // leave an ordinary literal sequence. Remember the scan end
+        // to avoid rescanning the suffix for nested unmatched openers.
+        otr_set(14, start);
+        while cell(14) < n && otr_char(cell(14)) != 93 && otr_char(cell(14)) < 256 {
+            otr_set(14, wrap_add(cell(14), 1))
+        };
+        let end = cell(14);
+        let marker = raw == 61 || raw == 58;
+        if end == n || otr_char(end) != 93 {
+            otr_set(23, end);
+            false
+        } else {
+            if marker && otr_char(wrap_sub(end, 1)) == raw { false } else {
+                let count = otr_repeat_count(start, end);
+                let c = raw & 255;
+                if count == 0 {
+                    if base == 2097152 || cell(6) == 1 {
+                        otr_fail("otr: [c*] requires a translation target\n")
+                    };
+                    if cell(20) == 1 { otr_fail("otr: multiple [c*] expressions\n") };
+                    otr_set(20, 1);
+                    otr_set(21, cell(9));
+                    otr_set(22, c)
+                } else {
+                    if wrap_add(cell(9), count) > 1048576 {
+                        otr_fail("otr: expanded operand exceeds 1 MiB\n")
+                    };
+                    for i in range(count) { otr_append(base, c) }
+                };
+                otr_set(8, wrap_add(end, 1));
+                true
+            }
+        }
+    }
+}
+
+fn otr_bracket(at: u64, n: u64, base: u64) -> bool needs { native, stderr } {
+    let raw = otr_char(wrap_add(at, 1));
+    let repeat = wrap_add(at, 2) < n && otr_char(wrap_add(at, 2)) == 42;
+    (repeat && otr_repeat(at, n, base, raw)) ||
+    (raw == 58 && otr_class(at, n, base)) ||
+    (raw == 61 && otr_equivalence(at, n, base))
+}
+
+// Resolve the one variable-width repeat after expanding both operands.
+// Preserve any suffix and its case-class positions, even on overlap.
+fn otr_fill(n: u64, m: u64) -> u64 needs { native } {
+    if cell(20) == 0 || n <= m { m } else {
+        let gap = wrap_sub(n, m);
+        let pos = cell(21);
+        let tail = wrap_sub(m, pos);
+        let from = wrap_add(3145728, pos);
+        let copied = packed_copy(wrap_add(from, gap), from, tail);
+        let tags = wrap_add(5242880, pos);
+        if cell(18) > pos {
+            let moved = packed_copy(wrap_add(tags, gap), tags, tail);
+            otr_set(18, wrap_add(cell(18), gap))
+        };
+        let c = cell(22);
+        for i in range(gap) {
+            let saved = packed_set(wrap_add(from, i), c);
+            let cleared = packed_set(wrap_add(tags, i), 0);
+        };
+        n
+    }
+}
+
 fn otr_expand(word: bytes, base: u64) -> u64 needs { native, stderr } {
     let n = match bytes_to_cells(word, 131072, 131072) {
         ok(size) { otr_decode(size) }
@@ -184,11 +297,13 @@ fn otr_expand(word: bytes, base: u64) -> u64 needs { native, stderr } {
     otr_set(8, 0);
     otr_set(9, 0);
     otr_set(15, 0);
+    otr_set(16, 0);
+    otr_set(23, 0);
     while cell(8) < n {
         let at = cell(8);
         let c = otr_char(at) & 255;
         let special = otr_char(at) == 91 && wrap_add(at, 1) < n &&
-                      otr_char(wrap_add(at, 1)) == 58 && otr_class(at, n, base);
+                      otr_bracket(at, n, base);
         if !special {
             if wrap_add(at, 2) < n && otr_char(wrap_add(at, 1)) == 45 {
                 let end = otr_char(wrap_add(at, 2)) & 255;

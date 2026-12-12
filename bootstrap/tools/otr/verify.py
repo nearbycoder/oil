@@ -1,7 +1,9 @@
 """Check bytes and status against GNU tr, with pipes for both streams."""
 import os
+import random
 import subprocess
 import sys
+import tempfile
 
 os.environ["LC_ALL"] = "C"
 command = sys.argv[1:]
@@ -62,7 +64,6 @@ for suffix in range(8):
     check("a-z", "A-Z", data=sample + b"abcdeyz"[:suffix])
     check("A-Z", "a-z", data=sample + b"ABCDEYZ"[:suffix])
 
-
 # Enumerate every placement of dropped bytes in a word. Distinct
 # survivors also detect shuffles that preserve the right output length.
 words = bytes(48 + i if mask & (1 << i) else 65 + i
@@ -122,6 +123,11 @@ check("[:upper:]a", "[:lower:]")
 check("-t", "[:upper:]a", "[:lower:]")
 check("[:alpha:]", "[:upper:]")
 check("a-z", "[:upper:]")
+check("a", "x[:upper:]")
+check("a", "xx[:upper:]")
+check("-ct", "a", "[:upper:]")
+check("-c", "a", "[:upper:]x")
+check("-c", "a", "[:upper:]")
 check("", "[:lower:]")
 check("[:digit:]", "[:digit:]")
 check("[:lower:]", "A-Z")
@@ -139,10 +145,88 @@ check("-d", "[:invalid:]")
 check("-d", "[::]")
 check("-d", "[:digit:")
 
+for target in ("[x*]", "a[x*]b", "[x*]abcdef", "abc[x*]defghij", "a[x*0]b",
+               "a[x*010]b", "a[x*7]b", "[x*+3]y", "[x* 3]y", "[:*2]x",
+               "[=*2]x", "[]*2]x", "[**2]x", "[x*9b", "[x*]b[y*]c",
+               "[x*08]", "[x*foo]", "[x*-2]", r"[\000*3]x", r"[a\*2]x",
+               r"[a*\063]x", r"[a*2\]x", "[x*9999999999999999999999999]"):
+    check("0-9", target)
+check("[x*3]", "abc")
+check("-d", "[x*0]")
+check("-s", "[x*]")
+check("-ds", "a", "[x*]")
+check("-ds", "a", "[x*3]", data=runs)
+check("-s", "a", "[x*]y", data=runs)
+check("-s", "0-9", "[x*]", data=b"0123x45")
+check("-t", "a-z", "A[B*]C")
+check("-ct", "[:digit:]", "[x*]")
+check("0-9[:lower:]", "[x*][:upper:]")
+check("a[:lower:]", "[x*][:upper:]")
+check("[:upper:]a", "[:lower:][x*]")
+check("-d", "[=x=]")
+check("-d", "[=*=]")
+check("-d", "[===]")
+check("-d", "[=xy=]")
+check("-d", "[==]")
+check("-d", "[=x]")
+check("-d", r"[=\000=]")
+check("-s", "[=x=]", data=runs)
+check("-ds", "a", "[=x=]", data=runs)
+check("[=x=]a-c", "0123")
+check("x", "[=a=]")
+check("-c", "[=x=]", "ab")
+check("-d", "[x*1048576]")
+
+# A regular file can fill the entire aligned input window. Include a
+# short tail after two reads, and high bytes adjacent to ASCII matches.
+with tempfile.TemporaryFile() as source:
+    data = (words + words.lower()) * 64 + b"9a\xff0"
+    source.write(data)
+    source.seek(0)
+    actual = subprocess.run([*command, "-d", "0-9"], stdin=source,
+                            capture_output=True, check=True, timeout=10)
+    assert actual.stdout == data.translate(None, b"0123456789")
+    source.seek(0)
+    actual = subprocess.run([*command, "a-z", "A-Z"], stdin=source,
+                            capture_output=True, check=True, timeout=10)
+    assert actual.stdout == data.upper()
+
+# Combine independently valid, partially escaped and malformed tokens.
+rng = random.Random(20261211)
+tokens = ("a", "b", "x", "-", " ", r"\0", r"\400", r"\001", r"\\", r"\377",
+          r"\-", r"\8", r"\r", r"\f", r"\0-\377", "0-9", "a-z", "A-Z",
+          "[=a=]", "[x*5]", "[x*]", "[a*0]", "[a*01]", "[=*2]", "[=*=]",
+          "[:upper:]", "[:lower:]", "[:print:]", "[:digit:]", "[:space:]",
+          "[:alnum:]", "[:punct:]", "[:blank:]", "[:cntrl:]", "[:xdigit:]",
+          "[:alpha:]", "[:graph:]", "[", "]", "[=", "[:", "[x*", "-", "a-")
+for _ in range(int(os.environ.get("OTR_MIXED", "24"))):
+    opt = rng.choice(("-s", "-t", "-c", "-ct", "-st", "-dt", "-cdt", "-cs",
+                      "-cds", "-ds", "-d", "", "", ""))
+    args = ([opt] if opt else []) + ["--", "".join(rng.choices(tokens, k=rng.randrange(1, 7)))]
+    if ("d" in opt and "s" in opt) or ("d" not in opt and ("s" not in opt or rng.randrange(2))):
+        args.append("".join(rng.choices(tokens, k=rng.randrange(1, 7))))
+    check(*args, data=sample + runs)
+
+
+def rejected(*args):
+    result = subprocess.run([*command, *args], input=b"abc", capture_output=True, timeout=10)
+    assert result.returncode == 1 and not result.stdout and b"1 MiB" in result.stderr, args
+
+
+rejected("-d", "[a*1048577]")
+rejected("a", "[a*1048576]b")
+rejected("-d", r"\000-\377" * 4097)
+
 help_result = subprocess.run([*command, "--help"], capture_output=True, check=True, timeout=10)
 assert b"Usage: otr" in help_result.stdout
 with open("/dev/full", "wb") as full:
     failure = subprocess.run([*command, "a", "b"], input=b"a", stdout=full,
                              stderr=subprocess.PIPE, timeout=10)
     assert failure.returncode == 1 and failure.stderr
-print(f"otr: {checks} GNU tr comparisons, help and write failure passed")
+directory = os.open(".", os.O_RDONLY)
+try:
+    failure = subprocess.run([*command, "a", "b"], stdin=directory, capture_output=True, timeout=10)
+    assert failure.returncode == 1 and failure.stderr
+finally:
+    os.close(directory)
+print(f"otr: {checks} GNU tr comparisons, full buffers, limits, help and I/O failures passed")

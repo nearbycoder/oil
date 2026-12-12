@@ -21,6 +21,7 @@ fn otr_named(word: bytes) -> unit needs { native, stderr, stdout } {
         print("  -t, --truncate-set1   truncate STRING1 to the length of STRING2");
         print("Operands accept ranges like a-z, control escapes and octal bytes.");
         print("Use [:lower:] and [:upper:] in pairs for case conversion.");
+        print("Use [c*n] to repeat c or [c*] to fill a translation target.");
         process_exit(0)
     };
     if equal(word, "--") { otr_set(1, 1) } else {
@@ -166,7 +167,8 @@ fn main() -> unit needs { native, args, stdin, stdout, stderr } {
     otr_options();
     let original = otr_expand(arg(cell(4)), 2097152);
     let n = if cell(7) == 1 { otr_complement(original) } else { original };
-    let m = if cell(0) == 2 { otr_expand(arg(cell(5)), 3145728) } else { 0 };
+    let target = if cell(0) == 2 { otr_expand(arg(cell(5)), 3145728) } else { 0 };
+    let m = otr_fill(n, target);
     if cell(12) == 1 {
         if cell(0) == 2 { otr_prepare_squeeze(3145728, m) } else { otr_prepare_squeeze(2097152, n) }
     };

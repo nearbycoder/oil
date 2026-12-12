@@ -1,7 +1,8 @@
 # Freestanding otr
 
-Translate bytes from stdin to stdout. The executable uses Oil and Linux system
-calls, with no runtime dependency on an installed `tr`.
+Translate, delete or squeeze bytes from stdin to stdout. The executable
+uses Oil and Linux system calls, with no runtime dependency on an installed
+`tr`.
 
 From the repository root, choose a new output path and run
 
@@ -15,13 +16,16 @@ Both Linux x64 and Linux ARM64 are supported. Omit the target for the host.
 Verification builds both images, checks their ELF headers and compares the
 native executable with GNU `tr` under `LC_ALL=C` using Python 3. Set
 `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to test both targets.
+Use `OTR_MIXED=5000` to increase the number of seeded operand combinations.
+The tests also check full input buffers, invalid operands, the expansion
+limit, directory reads and writes to `/dev/full`.
 
 ## Usage
 
 `otr [-t] [--] STRING1 STRING2` maps bytes at corresponding positions.
 The last mapping for a repeated byte wins. A short target repeats its last
 byte unless `-t` or `--truncate-set1` truncates the source. Extra target
-bytes have no effect. Use `--` before a source beginning with a dash.
+bytes do not affect translation. Use `--` before a source beginning with a dash.
 
 Ranges such as `a-z` and `\000-\377` expand in ascending byte order. Escape
 a literal dash with `\-`. Operands accept `\a`, `\b`, `\f`, `\n`, `\r`, `\t`,
@@ -82,12 +86,31 @@ printf 'Oil\n' | out/otr '[:lower:]' '[:upper:]'
 printf 'a 1\tb!\n' | out/otr -cd '[:alpha:]\n'
 ```
 
-In translation targets, only upper and lower classes are allowed. Each must
-align with an upper or lower class in the source. A final class cannot
-supply implicit padding. A complemented source containing a class must
-translate all selected bytes to one byte. These restrictions do not apply
-to the squeeze set following `-ds`.
+In translation targets, only upper and lower classes are allowed. Each
+paired class must align with an upper or lower class in the source unless
+using `-c`. A final class cannot supply implicit padding. A complemented
+source containing a class must translate all selected bytes to one byte.
+These restrictions do not apply to the squeeze set following `-ds`.
 
 The interval deletion path also covers ordered classes such as `[:digit:]`.
 For one deleted run in a word, it loads the surviving suffix at its final
 alignment and joins it with the prefix. Multiple runs use the shift tables.
+
+## Repeats and equivalence
+
+`[c*n]` expands to n copies of byte c. Counts beginning with zero use
+octal. A zero or omitted count marks a variable repeat such as `[x*]`.
+Only one can appear, in a translation target. It expands by the amount
+needed to match the source length after including the suffix. When the
+other target bytes already cover the source it expands to zero bytes.
+
+```sh
+printf '0123456789\n' | out/otr '0-9' 'a[x*]b'
+printf 'aabbbcc\n' | out/otr -s '[=b=]'
+```
+
+In the C locale `[=c=]` represents just c and may appear in a source or
+in the squeeze set following `-ds`. A repeat exceeding the expanded size
+limit fails before input is read, even when excess target bytes would
+otherwise be ignored. The supported options are listed by `--help`.
+GNU long-option abbreviations and locale-specific collation are unsupported.
