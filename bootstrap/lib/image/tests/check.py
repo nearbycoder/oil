@@ -344,6 +344,16 @@ def encode():
     run(["encode", "3", "0"], tiny, 9)
 
 
+def encoding_filters():
+    for w, h in [(1, 1), (1, 17), (21, 1), (43, 11)]:
+        rgba = bytes((i * 243 + i // 7) % 256 for i in range(w * h * 4))
+        rows = [rgba[i:i + w * 4] for i in range(0, len(rgba), w * 4)]
+        for method in (1, 2, 3, 4):
+            raw = b"".join(filter_row(row, rows[j - 1] if j else b"", 4, method)
+                           for j, row in enumerate(rows))
+            encoded_image(w, h, 6, method, rgba, raw)
+
+
 def main():
     headers()
     chunks()
@@ -356,6 +366,7 @@ def main():
     indexed()
     transparency_keys()
     encode()
+    encoding_filters()
     print(f"{Path(sys.argv[-1]).name} passed {COUNT} PNG comparisons")
 
 
