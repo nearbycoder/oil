@@ -1,0 +1,48 @@
+// Each option occupies two words. Four slots fill the eight-word record.
+record Slots<T>(a: option<T>, b: option<T>, c: option<T>, d: option<T>);
+
+// Only a checked index reaches the four-way selection below.
+record Slot(index: u64[0..=3]);
+
+fn slot(i: u64) -> result<Slot, u64> {
+    if i < 4 { ok(Slot(index: i)) } else { err(i) }
+}
+
+fn get_u64(s: Slots<u64>, at: Slot) -> option<u64> {
+    if at.index < 2 { if at.index == 0 { s.a } else { s.b } }
+    else { if at.index == 2 { s.c } else { s.d } }
+}
+
+fn get_bool(s: Slots<bool>, at: Slot) -> option<bool> {
+    if at.index < 2 { if at.index == 0 { s.a } else { s.b } }
+    else { if at.index == 2 { s.c } else { s.d } }
+}
+
+fn get_bytes(s: Slots<bytes>, at: Slot) -> option<bytes> {
+    if at.index < 2 { if at.index == 0 { s.a } else { s.b } }
+    else { if at.index == 2 { s.c } else { s.d } }
+}
+
+fn put_u64(s: Slots<u64>, at: Slot, value: option<u64>) -> Slots<u64> {
+    if at.index < 2 {
+        if at.index == 0 { Slots(a: value, ..s) } else { Slots(b: value, ..s) }
+    } else {
+        if at.index == 2 { Slots(c: value, ..s) } else { Slots(d: value, ..s) }
+    }
+}
+
+fn put_bool(s: Slots<bool>, at: Slot, value: option<bool>) -> Slots<bool> {
+    if at.index < 2 {
+        if at.index == 0 { Slots(a: value, ..s) } else { Slots(b: value, ..s) }
+    } else {
+        if at.index == 2 { Slots(c: value, ..s) } else { Slots(d: value, ..s) }
+    }
+}
+
+fn put_bytes(s: Slots<bytes>, at: Slot, value: option<bytes>) -> Slots<bytes> {
+    if at.index < 2 {
+        if at.index == 0 { Slots(a: value, ..s) } else { Slots(b: value, ..s) }
+    } else {
+        if at.index == 2 { Slots(c: value, ..s) } else { Slots(d: value, ..s) }
+    }
+}

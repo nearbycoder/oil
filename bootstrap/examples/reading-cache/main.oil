@@ -1,0 +1,130 @@
+fn usage() -> unit needs { stderr, native } {
+    let _discard_usage = write_error("usage: reading-cache count|alarm|note INDEX VALUE INDEX VALUE ...\n");
+    process_exit(2)
+}
+
+fn number(text: bytes) -> u64 needs { stderr, native } {
+    match parse_decimal_u64(text) { ok(n) { n } err(code) { usage(); 0 } }
+}
+
+fn count(text: bytes) -> option<u64> needs { stderr, native } {
+    if equal(text, "-") { none } else { some(number(text)) }
+}
+
+fn alarm(text: bytes) -> option<bool> needs { stderr, native } {
+    if equal(text, "-") { none } else {
+        if !equal(text, "true") && !equal(text, "false") { usage() };
+        some(equal(text, "true"))
+    }
+}
+
+fn note(text: bytes) -> option<bytes> {
+    if equal(text, "-") { none } else { some(text) }
+}
+
+fn station(index: u64) -> result<Slot, u64> needs { stdout } {
+    match slot(index) {
+        err(bad) { write("invalid "); write(bad); err(bad) }
+        ok(at) { ok(at) }
+    }
+}
+
+// Stage the first reading on a copy. Either failure returns the previous row.
+fn counts() -> unit needs { args, stdout, stderr, native } {
+    let empty: Slots<u64> = Slots(none, none, none, none);
+    let final = fold i in range(argc() / 4) with old = empty {
+        let p = i * 4 + 1;
+        let a = number(arg(p));
+        let x = count(arg(p + 1));
+        let b = number(arg(p + 2));
+        let y = count(arg(p + 3));
+        let next = match station(a) {
+            err(bad) { old }
+            ok(first) {
+                let staged = put_u64(old, first, x);
+                match station(b) {
+                    err(bad) { old }
+                    ok(last) { write("ok"); put_u64(staged, last, y) }
+                }
+            }
+        };
+        write(" |");
+        for k in range(4) {
+            write(" ");
+            match get_u64(next, Slot(k)) { none { write("-") } some(n) { write(n) } }
+        };
+        print("");
+        next
+    };
+}
+
+fn alarms() -> unit needs { args, stdout, stderr, native } {
+    let empty: Slots<bool> = Slots(none, none, none, none);
+    let final = fold i in range(argc() / 4) with old = empty {
+        let p = i * 4 + 1;
+        let a = number(arg(p));
+        let x = alarm(arg(p + 1));
+        let b = number(arg(p + 2));
+        let y = alarm(arg(p + 3));
+        let next = match station(a) {
+            err(bad) { old }
+            ok(first) {
+                let staged = put_bool(old, first, x);
+                match station(b) {
+                    err(bad) { old }
+                    ok(last) { write("ok"); put_bool(staged, last, y) }
+                }
+            }
+        };
+        write(" |");
+        for k in range(4) {
+            write(" ");
+            match get_bool(next, Slot(k)) {
+                none { write("-") }
+                some(on) { write(if on { "true" } else { "false" }) }
+            }
+        };
+        print("");
+        next
+    };
+}
+
+fn notes() -> unit needs { args, stdout, stderr, native } {
+    let empty: Slots<bytes> = Slots(none, none, none, none);
+    let final = fold i in range(argc() / 4) with old = empty {
+        let p = i * 4 + 1;
+        let a = number(arg(p));
+        let x = note(arg(p + 1));
+        let b = number(arg(p + 2));
+        let y = note(arg(p + 3));
+        let next = match station(a) {
+            err(bad) { old }
+            ok(first) {
+                let staged = put_bytes(old, first, x);
+                match station(b) {
+                    err(bad) { old }
+                    ok(last) { write("ok"); put_bytes(staged, last, y) }
+                }
+            }
+        };
+        write(" |");
+        for k in range(4) {
+            write(" ");
+            match get_bytes(next, Slot(k)) {
+                none { write("-") }
+                some(text) { write(len(text)); write(":"); write(text) }
+            }
+        };
+        print("");
+        next
+    };
+}
+
+fn main() -> unit needs { args, stdout, stderr, native } {
+    if argc() < 5 || argc() % 4 != 1 { usage() };
+    if equal(arg(0), "count") { counts() } else {
+        if equal(arg(0), "alarm") { alarms() } else {
+            if equal(arg(0), "note") { notes() } else { usage() }
+        }
+    }
+}
