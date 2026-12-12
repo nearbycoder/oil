@@ -3,7 +3,7 @@
 // DFS state, stack, output order and hash chain. Cells 17..19 are stack
 // depth, resolved count and scanner position. Only listed paths enter
 // the index. No import can cause a new filesystem read. Once a file's
-// imports are resolved its cursor holds the end of its record prefix.
+// imports are resolved its cursor holds the end of its type prefix.
 fn source_token(id: u64) -> u64 needs { native } {
     cell(wrap_add(158999, id))
 }
@@ -79,13 +79,13 @@ fn keyword(at: u64, end: u64, word: bytes) -> bool needs { native } {
         }
 }
 
-// Record headers contain only identifiers, numbers and punctuation.
-// Ignore semicolons in comments. Stop before the first function so its
-// body, strings and uses of names like record() never enter this scan.
-fn record_prefix(start: u64, end: u64, cursor: u64) -> unit needs { native } {
+// The seed groups both kinds of leading type declarations. Ignore
+// terminators in comments and stop before the first function.
+fn type_prefix(start: u64, end: u64, cursor: u64) -> unit needs { native } {
     set(cursor, start);
-    while keyword(cell(19), end, "record") {
-        while cell(19) < end && packed_get(cell(19)) != 59 {
+    while keyword(cell(19), end, "record") || keyword(cell(19), end, "enum") {
+        let terminator = if keyword(cell(19), end, "enum") { 125 } else { 59 };
+        while cell(19) < end && packed_get(cell(19)) != terminator {
             let at = cell(19);
             if comment(at, end) {
                 set(19, packed_find(at, wrap_sub(end, at), 10))
@@ -95,7 +95,7 @@ fn record_prefix(start: u64, end: u64, cursor: u64) -> unit needs { native } {
             inc(19);
             let after = cell(19);
             skip(end);
-            // Keep an inline comment with the record and subsequent
+            // Keep an inline comment with the type and subsequent
             // full-line documentation with its function.
             let line = packed_find(after, wrap_sub(cell(19), after), 10);
             let split = if line < cell(19) { wrap_add(line, 1) } else { after };
@@ -117,7 +117,7 @@ fn next_import(id: u64) -> u64 needs { native, stderr } {
     skip(end);
     let begin = cell(19);
     if !keyword(begin, end, "use") {
-        record_prefix(cell(wrap_add(161000, id)), end, cursor);
+        type_prefix(cell(wrap_add(161000, id)), end, cursor);
         0
     } else {
         let key = source_token(id);
@@ -131,9 +131,12 @@ fn next_import(id: u64) -> u64 needs { native, stderr } {
         let semi = cell(19);
         if semi == end || packed_get(semi) != 59 { fail("expected use name; in ", text(key)) };
         let child = sibling(key, name, n);
-        blank(begin, 3);
-        blank(name, n);
-        blank(semi, 1);
+        // Snapshots keep the original import directives for file mode.
+        if cell(22) == 0 {
+            blank(begin, 3);
+            blank(name, n);
+            blank(semi, 1)
+        };
         set(cursor, wrap_add(semi, 1));
         child
     }

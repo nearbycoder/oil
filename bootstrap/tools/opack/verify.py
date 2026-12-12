@@ -26,6 +26,13 @@ def run(directory, *args, error=None):
     return proc.stdout
 
 
+def snapshot(project, paths):
+    expected = b"".join(
+        path.encode() + b"\0" + (project / path).read_bytes() + b"\0" for path in paths
+    ) + b"\0"
+    assert run(project, "snapshot") == run(project, "snapshot-locked") == expected
+
+
 def graph(project):
     # Reorder declarations without changing the edges. The postorder must
     # stay fixed but the manifest digest must follow its exact spelling.
@@ -63,6 +70,7 @@ def graph(project):
         assert run(project, "lock") == expected
         (project / "Oil.lock").write_bytes(expected)
         assert run(project.parent, "locked", project.name + "/") == bundle
+        snapshot(project, names)
 
 
 def imports(project):
@@ -92,6 +100,7 @@ def imports(project):
         lock.write_bytes(entries)
         bundle = run(project, "locked")
         assert bundle == expected
+        snapshot(project, order)
         image = project / f"direct-{index}"
         subprocess.run([*COMPILER, "build", *paths, "-o", image], cwd=project, check=True, timeout=20)
         piped = subprocess.check_output(COMPILER, input=bundle, cwd=project, timeout=20)
@@ -106,7 +115,7 @@ def imports(project):
     (project / "hidden.oil").write_text("fn other()->unit{}")
     pack.write_text(pack.read_text() + "source hidden.oil\n")
     main.write_bytes(b"use hidden;" + body)
-    for command in ["bundle", "list", "lock", "locked"]:
+    for command in ["bundle", "list", "lock", "locked", "snapshot", "snapshot-locked"]:
         run(project, command, error="unlisted import: src/hidden.oil")
     for invalid in [b"use ../hidden;", b"use 3;", b"use hidden", b'use "hidden";', b"use;"]:
         main.write_bytes(invalid)
@@ -184,6 +193,31 @@ def records(project):
         assert run(project, "bundle") == data
 
 
+def enums(project):
+    paths = ["unused.oil", "types.oil", "main.oil", "empty.oil"]
+    (project / "Oil.pack").write_text(
+        "root a\npackage a\nsource unused.oil\nsource main.oil\nsource types.oil\nsource empty.oil\n"
+    )
+    earlier = b'fn enum_text()->bytes{"enum Fake { }"} // no LF'
+    types = (b"// } enum Fake\r\nenum State { On(bool), // }\r\n Level(u64), }\r\n"
+             b"record Config(limit:u64);enum Other{Ok(bool)} // ; }\r\n")
+    helper = (b"/// State predicate\r\nfn active(s:State)->bool{match s{"
+              b"State.On(value){value} State.Level(n){n>=Config(2).limit}}}")
+    final = b"enum Last{Done(u64)}"
+    main = b"fn main()->unit needs{stdout}{print(if active(State.Level(3)){1}else{0})}"
+    original = [earlier, types + helper, b"use types;" + final + main, b""]
+    for path, contents in zip(paths, original):
+        (project / path).write_bytes(contents)
+    expected = b"\n".join([types, b" " * 10 + final, earlier, helper, main, b""])
+    (project / "Oil.lock").write_bytes(run(project, "lock"))
+    snapshot(project, paths)
+    assert run(project, "bundle") == run(project, "locked") == expected
+    image = project / "direct"
+    subprocess.run([*COMPILER, "build", *paths, "-o", image], cwd=project, check=True, timeout=20)
+    assert subprocess.check_output(COMPILER, input=expected, timeout=20) == image.read_bytes()
+    assert subprocess.check_output([*COMMAND[:-1], image], timeout=20) == b"1\n"
+
+
 def diagnostics(project):
     pack = project / "Oil.pack"
     run(project, error="usage")
@@ -228,6 +262,7 @@ def diagnostics(project):
     pack.write_text(single)
     source.write_bytes(b"a\0b")
     run(project, "bundle", error="NUL byte in source")
+    run(project, "snapshot", error="NUL byte in source")
     source.write_bytes(b"")
     assert run(project, "bundle") == b""
     source.write_bytes(b"a" * (3145728 + 1))
@@ -258,17 +293,20 @@ def locks(project):
     manifest.write_text("root a\npackage a\nsource a.oil\n")
     source.write_text("// fixture")
     run(project, "locked", error="missing file: Oil.lock")
+    run(project, "snapshot-locked", error="missing file: Oil.lock")
     lock.symlink_to(source)
     run(project, "locked", error="symlink in path: Oil.lock")
     lock.unlink()
     entries = run(project, "lock")
     lock.write_bytes(entries + b"\n")
     run(project, "locked", error="unexpected data")
+    run(project, "snapshot-locked", error="unexpected data")
     lock.write_bytes(entries[:-1])
     run(project, "locked", error="Oil.lock mismatch: a.oil")
     lock.write_bytes(entries)
     source.write_text("// changed")
     run(project, "locked", error="Oil.lock mismatch: a.oil")
+    run(project, "snapshot-locked", error="Oil.lock mismatch: a.oil")
     manifest.write_text(manifest.read_text() + "# edited")
     run(project, "locked", error="Oil.lock mismatch: Oil.pack")
     lock.write_bytes(run(project, "lock"))
@@ -294,6 +332,7 @@ def limits(project):
     (project / "0.oil").write_bytes(b"a" * 3145728)
     (project / "1.oil").write_bytes(b"b" * 1048575)
     assert run(project, "bundle") == b"a" * 3145728 + b"\n" + b"b" * 1048575
+    assert run(project, "snapshot") == b"0.oil\0" + b"a" * 3145728 + b"\0" + b"1.oil\0" + b"b" * 1048575 + b"\0\0"
     (project / "1.oil").write_bytes(b"b" * 1048576)
     run(project, "bundle", error="combined source exceeds 4 MiB")
     run(project, "list", error="combined source exceeds 4 MiB")
@@ -319,13 +358,14 @@ def limits(project):
     )
     assert run(project, "lock") == expected
     (project / "Oil.lock").write_bytes(expected)
+    snapshot(project, paths[::-1])
     assert run(project, "locked").splitlines() == [b"// leaf"] + [
         b" " * len(f"use part{i};") for i in range(1023, 0, -1)
     ]
 
 
 with tempfile.TemporaryDirectory(prefix="opack test ") as tmp:
-    for test in [graph, imports, records, diagnostics, locks, limits]:
+    for test in [graph, imports, records, enums, diagnostics, locks, limits]:
         directory = Path(tmp) / test.__name__
         directory.mkdir()
         test(directory)

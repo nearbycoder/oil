@@ -1,4 +1,4 @@
-// Workspace layout in cells. State 0..21, statx 32..47, decimal 64..84,
+// Workspace layout in cells. State 0..22, statx 32..47, decimal 64..84,
 // SHA-256 128..271, digest 272..303, project path 512..4607.
 // Metadata line 5000..6090, import path 6499..7523. Cells 3..7 hold the
 // package count, current package, root, next dependency and source slots.

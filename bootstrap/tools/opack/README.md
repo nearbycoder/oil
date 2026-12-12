@@ -86,22 +86,22 @@ Only leading directives are resolved. In the bundle, spaces replace the
 header, line breaks, comments and string literals. Lock entries always
 hash the original file bytes.
 
-## Record declarations
+## Record and enum declarations
 
-Place records after imports and before functions in each source. For
+Place records and enums after imports and before functions in each source. For
 example, a file can declare `record Point(x: u64, on: bool);` and a
 function returning `Point`. Another file can import it, declare its own
-records and call the function. To make a single valid module, `bundle`
-and `locked` emit the leading record sections of all files first, then
+types such as `enum Event { Move(u64), Toggle(bool) }` and call the function.
+To make a single valid module, `bundle` and `locked` emit the leading type
+sections of all files first, then
 their remaining code. Both passes follow the order shown by `list`.
 Each file appears once in the lock, including files that contribute
-both records and functions.
+both types and functions.
 
 One newline separates parts from different files. Reordering can change
-the offsets of functions in the bundle. The packager leaves name, field
-and type checks to the compiler. Use a record-capable Oil compiler for
-these projects. Older Linux seeds can still build `opack` itself and the
-example above.
+the offsets of functions in the bundle. The packager leaves syntax, name,
+field and type checks to the compiler. Both checked-in Linux seeds support
+these declarations.
 
 ## Commands and locks
 
@@ -113,9 +113,19 @@ partial write.
 | Command | Output |
 |---|---|
 | `list` | One project-relative source path per line in build order |
-| `bundle` | Import-resolved sources with record declarations first, ready for a compiler on stdin |
+| `bundle` | Import-resolved sources with type declarations first, ready for a compiler on stdin |
 | `lock` | SHA-256 of the exact manifest followed by each source in build order, in `sha256sum` format |
 | `locked` | The bundle after an exact check against `Oil.lock`, including line order and final newline |
+| `snapshot` | Original paths and source bytes in build order, for tools that need file-local positions |
+| `snapshot-locked` | The same snapshot after an exact check against `Oil.lock` |
+
+Snapshots use a binary stream. Each entry contains a relative path, NUL,
+the unmodified source (including imports), then NUL. One extra NUL marks
+the end with an empty path. A source may be empty. Both snapshots enforce
+the same graph, import and size checks as `bundle`. Consumers should check
+the exit status and final marker before using the stream. For example,
+the project driver can compile copies of exactly the checked bytes without
+reopening the original files or losing their names in diagnostics.
 
 For a new project or an intentional update, run the following from the
 project directory with `opack` on your PATH. Review and commit `Oil.lock`
@@ -126,7 +136,7 @@ opack lock > Oil.lock.new && mv Oil.lock.new Oil.lock
 sha256sum -c Oil.lock
 ```
 
-Only `locked` requires or checks the lock. Changing a manifest comment
+Only `locked` and `snapshot-locked` require or check the lock. Changing a manifest comment
 changes the lock. Compiler versions, targets, directory names and
 timestamps are excluded. Use a trusted lock and a stable local tree.
 The caller chooses the project directory. Below it, `opack` checks
@@ -144,7 +154,8 @@ NUL-free source can occupy up to 3 MiB and the combined program up to
 
 Run `bootstrap/tools/opack/verify.sh` from the repository root. It checks
 both ELF targets, exercises the graph and lock against independent Python
-oracles and compares piped executables to direct multi-file builds with
+oracles, checks exact snapshot bytes and compares piped executables to
+direct multi-file builds with mixed enums and records and with
 the importer listed both before and after its dependency.
 Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to the absolute path
 of a user-mode emulator to execute both targets and compare both seeds'

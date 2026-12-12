@@ -34,7 +34,7 @@ fn append_part(id: u64, start: u64, end: u64, emit: bool) -> unit needs { native
     set(10, next)
 }
 
-// A module has one record section preceding all functions. Preserve the
+// A module has one type section preceding all functions. Preserve the
 // resolved file order within each section. List and lock check the same
 // size limit, including separators, without copying the program.
 fn bundle(emit: bool) -> unit needs { native, stderr } {
@@ -91,6 +91,31 @@ fn metadata(path: bytes, id: u64, hash: bool, verify: bool) -> unit needs { nati
     }
 }
 
+// Serialize the already validated bytes for a compiler using file mode.
+// Each path and source ends with NUL. An empty path ends the stream.
+// The source limit plus all paths (a subset of the manifest) and 2049
+// separators fit in the output workspace starting at byte 8388608.
+fn snapshot() -> unit needs { native } {
+    for i in range(cell(18)) {
+        let id = cell(wrap_add(171000, i));
+        let key = source_token(id);
+        for j in range(width(key)) {
+            let stored = packed_set(wrap_add(8388608, cell(10)), cell(wrap_add(key, j)));
+            inc(10)
+        };
+        let zero = packed_set(wrap_add(8388608, cell(10)), 0);
+        inc(10);
+        let start = cell(wrap_add(161000, id));
+        let n = wrap_sub(cell(wrap_add(163000, id)), start);
+        let copied = packed_copy(wrap_add(8388608, cell(10)), start, n);
+        set(10, wrap_add(cell(10), n));
+        let end = packed_set(wrap_add(8388608, cell(10)), 0);
+        inc(10)
+    };
+    let last = packed_set(wrap_add(8388608, cell(10)), 0);
+    inc(10)
+}
+
 fn assemble(list: bool, lock: bool, verify: bool) -> unit needs { native, fs, stderr, stdout } {
     let size = read_project("Oil.pack", 10000, 131072);
     if verify { set(15, read_project("Oil.lock", 200000, 200000)) };
@@ -99,13 +124,14 @@ fn assemble(list: bool, lock: bool, verify: bool) -> unit needs { native, fs, st
     resolve();
     stage(lock || verify);
     resolve_imports();
-    bundle(!list && !lock);
+    bundle(!list && !lock && cell(22) == 0);
     if lock || verify { metadata("Oil.pack", 0, true, verify) };
     for i in range(cell(18)) {
         let id = cell(wrap_add(171000, i));
         if list || lock || verify { metadata(text(source_token(id)), id, !list, verify) }
     };
     if verify && cell(11) != cell(15) { fail("unexpected data after final Oil.lock entry", "") };
+    if cell(22) != 0 { snapshot() };
     match packed_write(8388608, cell(10)) {
         ok(count) {}
         err(code) { fail("cannot write output", "") }
@@ -113,7 +139,7 @@ fn assemble(list: bool, lock: bool, verify: bool) -> unit needs { native, fs, st
 }
 
 fn main() -> unit needs { args, native, fs, stderr, stdout } {
-    let usage = "usage: opack bundle|list|lock|locked [DIRECTORY]";
+    let usage = "usage: opack bundle|list|lock|locked|snapshot|snapshot-locked [DIRECTORY]";
     let command = arg(0);
     if argc() == 1 && equal(command, "--help") {
         print(usage);
@@ -122,12 +148,15 @@ fn main() -> unit needs { args, native, fs, stderr, stdout } {
         print("  list     show the ordered source paths");
         print("  lock     print SHA-256 entries for Oil.lock");
         print("  locked   verify Oil.lock before emitting the bundle");
+        print("  snapshot         NUL-delimited path and original source pairs");
+        print("  snapshot-locked  verify Oil.lock before emitting the snapshot");
         process_exit(0)
     };
     let list = equal(command, "list");
     let lock = equal(command, "lock");
-    let verify = equal(command, "locked");
-    if argc() > 2 || !(list || lock || verify || equal(command, "bundle")) { fail(usage, "") };
+    let verify = equal(command, "locked") || equal(command, "snapshot-locked");
+    if equal(command, "snapshot") || equal(command, "snapshot-locked") { set(22, 1) };
+    if argc() > 2 || !(list || lock || verify || cell(22) != 0 || equal(command, "bundle")) { fail(usage, "") };
     project_dir(if argc() == 2 { arg(1) } else { "." });
     assemble(list, lock, verify)
 }
