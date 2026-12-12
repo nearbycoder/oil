@@ -2,20 +2,20 @@
   font-family: DM Sans;
   font-weight: 100 1000;
   font-display: optional;
-  src: url(./dm-sans.woff2?v=23ca7cf19450) format("woff2");
+  src: url(./dm-sans.woff2?v=dcfa2a7754ee) format("woff2");
 }
 @font-face {
   font-family: Instrument Serif;
   font-weight: 400;
   font-style: italic;
   font-display: optional;
-  src: url(./instrument-serif.woff2?v=23ca7cf19450) format("woff2");
+  src: url(./instrument-serif.woff2?v=dcfa2a7754ee) format("woff2");
 }
 @font-face {
   font-family: Geist Mono;
   font-weight: 100 900;
   font-display: optional;
-  src: url(./geist-mono.woff2?v=23ca7cf19450) format("woff2");
+  src: url(./geist-mono.woff2?v=dcfa2a7754ee) format("woff2");
 }
 :root {
   color-scheme: dark;
@@ -279,7 +279,7 @@ footer {
     linear-gradient(to top, var(--bg), transparent 15%),
     linear-gradient(90deg, #070707 1%, #07070748 41%, transparent 67%),
     linear-gradient(180deg, #07070766, transparent 20%),
-    url(./current.webp?v=23ca7cf19450) calc(50% + clamp(0px, 30vw - 370px, 135px)) center/cover
+    url(./current.webp?v=dcfa2a7754ee) calc(50% + clamp(0px, 30vw - 370px, 135px)) center/cover
       no-repeat;
 }
 .release,
@@ -747,6 +747,9 @@ textarea::selection {
 .families {
   gap: clamp(20px, 2.5vw, 38px);
 }
+.families.extended {
+  gap: clamp(10px, 1.65vw, 26px);
+}
 .families button {
   font: 500 14px var(--mono);
   color: var(--sub);
@@ -877,6 +880,11 @@ textarea::selection {
 #rounds strong {
   font-size: 15px;
   font-weight: 550;
+}
+@media (min-width: 761px) {
+  #pipe-rounds li {
+    grid-template-columns: 1fr 1.4fr;
+  }
 }
 #rounds code {
   display: inline-block;
@@ -1485,7 +1493,7 @@ footer a:last-child {
     display: block;
     background:
       linear-gradient(#070707, transparent 30%, transparent 83%, var(--bg)),
-      url(./current.webp?v=23ca7cf19450) right 48%/141% auto no-repeat;
+      url(./current.webp?v=dcfa2a7754ee) right 48%/141% auto no-repeat;
     height: clamp(210px, 55vw, 335px);
     margin-top: 10px;
     z-index: -1;
@@ -1618,6 +1626,14 @@ footer a:last-child {
   .families {
     gap: 0;
     justify-content: space-between;
+  }
+  .families.extended {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0;
+  }
+  .families.extended button {
+    height: 44px;
   }
   .families button {
     font-size: 13px;
@@ -1809,6 +1825,10 @@ footer a:last-child {
   #csv {
     font-size: 11.5px;
     gap: 4px;
+  }
+  .views:has(#losses[hidden]) #spread,
+  .views:has(#losses:not([hidden])):has(#spread[hidden]) #arguments {
+    grid-column: 1 / -1;
   }
   .keys svg {
     width: 11px;

@@ -1,6 +1,6 @@
-import { initRaces } from "./replay.mjs?v=23ca7cf19450";
-import { picker } from "./picker.mjs?v=23ca7cf19450";
-import { samples } from "./samples.mjs?v=23ca7cf19450";
+import { initRaces } from "./replay.mjs?v=dcfa2a7754ee";
+import { picker } from "./picker.mjs?v=dcfa2a7754ee";
+import { samples } from "./samples.mjs?v=dcfa2a7754ee";
 const $ = (id) => document.getElementById(id);
 if ($("levenshtein")) initRaces($("levenshtein"));
 const editor = $("source");
@@ -9,7 +9,7 @@ const example = picker(
   samples.map(([label]) => label),
   load,
 );
-import { gutter, highlight, checked, measurement } from "./view.mjs?v=23ca7cf19450";
+import { gutter, highlight, checked, measurement } from "./view.mjs?v=dcfa2a7754ee";
 function color() {
   document.querySelector(".gutter").textContent = gutter(editor.value);
   $("color").innerHTML = highlight(editor.value);
@@ -60,7 +60,7 @@ function resetWorker() {
 function run(action = "eval", initial = false) {
   clearTimeout(timer);
   if (timer) resetWorker();
-  if (!worker) worker = new Worker("./worker.mjs?v=23ca7cf19450", { type: "module" });
+  if (!worker) worker = new Worker("./worker.mjs?v=dcfa2a7754ee", { type: "module" });
   if (!initial) $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
@@ -160,9 +160,9 @@ if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();
-import { metrics, laboratory, chartCsv } from "./charts.mjs?v=23ca7cf19450";
-import { suites } from "./studies.mjs?v=23ca7cf19450";
-import { onDemand } from "./requests.mjs?v=23ca7cf19450";
+import { metrics, laboratory, chartCsv, chartControls, pipeRounds } from "./charts.mjs?v=dcfa2a7754ee";
+import { suites, requestedStudy } from "./studies.mjs?v=dcfa2a7754ee";
+import { onDemand } from "./requests.mjs?v=dcfa2a7754ee";
 
 function benchmarks() {
   let study,
@@ -180,11 +180,33 @@ function benchmarks() {
           ".";
     },
     display(index, data) {
-      // First paint is already in the document. Only redraw on a change.
-      chart(data, !!study || !$("chart").childElementCount);
+      const piped = data.environment.suite === "streams";
+      const counts = piped ? pipeRounds(data) : "";
+      const available = chartControls(data.results, filter, losses);
+      // The initial HTML contains only the default run. Validate the
+      // requested plot before changing the active filters and controls.
+      chart(data, index !== current || !!study || !$("chart").childElementCount, available);
+      filter = available.filter;
+      losses = available.losses;
+      for (const button of filters) {
+        const name = button.dataset.tool;
+        button.hidden = name !== "all" && !available.tools.has(name);
+        button.setAttribute("aria-pressed", name === filter);
+      }
+      document.querySelector(".families").classList.toggle("extended", available.tools.size > 5);
+      document.querySelector(".legend .keys .blood").hidden = !available.blood;
+      $("losses").hidden = !available.blood;
+      for (const button of comparisons)
+        button.setAttribute("aria-pressed", losses === button.dataset.behind);
       study = data;
       current = index;
       const suite = suites[index];
+      $("pure-rounds").hidden = piped;
+      $("pipe-rounds").hidden = !piped;
+      if (piped) {
+        $("pipe-rounds").querySelector("ol").innerHTML = counts;
+        $("pipe-rounds").querySelector("a").href = suite.file;
+      }
       $("raw").href = suite.file;
       $("tool-source").href =
         "https://github.com/nearbycoder/oil/tree/" + suite.source;
@@ -225,21 +247,21 @@ function benchmarks() {
   let losses = false,
     spread = false,
     commands = false;
-  function chart({ results, environment } = study, redraw = true) {
+  function chart({ results, environment } = study, redraw = true, selection = { filter, losses }) {
     const rows = laboratory(
       results,
       metric(),
       spread,
       commands,
-      filter,
-      losses,
+      selection.filter,
+      selection.losses,
     );
     const caption =
       metric() === 3
         ? "Executable sizes exclude shared libraries. Repeated tasks can use the same binary."
         : measurement(environment, spread);
     if (redraw) {
-      const peer = losses === "native" ? "native tools" : "Blood";
+      const peer = selection.losses === "native" ? "native tools" : "Blood";
       $("chart").innerHTML =
         rows ||
         `<p class="empty-chart">Oil has no higher values than ${peer} in this selection. Clear the filter to see all results.</p>`;
@@ -282,10 +304,12 @@ function benchmarks() {
     chart();
   };
   for (const button of controls) button.disabled = true;
-  selectStudy(0);
+  const initial = requestedStudy(location.search);
+  if (initial) suitePicker.restore(initial);
+  selectStudy(initial);
 }
 benchmarks();
-import { compiler } from "./charts.mjs?v=23ca7cf19450";
+import { compiler } from "./charts.mjs?v=dcfa2a7754ee";
 async function loadData(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error("Cannot load " + url);
@@ -307,14 +331,14 @@ switchRun(["pure-checks", "hosted-checks"], (hosted) => {
     ? "Oil frontends with C engines. Each case compares stdout and exit status against a native command. Coverage is selective."
     : pureScope;
   $("case-results").href = hosted
-    ? "./conformance.json?v=23ca7cf19450"
-    : "./standalone-x64.json?v=23ca7cf19450";
+    ? "./conformance.json?v=dcfa2a7754ee"
+    : "./standalone-x64.json?v=dcfa2a7754ee";
   $("arm-results").hidden = !!hosted;
 });
 const sources = [
-  "./compiler.json?v=23ca7cf19450",
-  "./previous-compiler.json?v=23ca7cf19450",
-  "./initial-compiler.json?v=23ca7cf19450",
+  "./compiler.json?v=dcfa2a7754ee",
+  "./previous-compiler.json?v=dcfa2a7754ee",
+  "./initial-compiler.json?v=dcfa2a7754ee",
 ];
 const speedButtons = ["speed", "prior", "initial"];
 const firstPlot = $("latency").innerHTML;

@@ -43,6 +43,11 @@ export function checked(result) {
   );
 }
 export function measurement(environment, spread = false) {
+  const description = {
+    freestanding: "Oil programs use the self-hosted compiler and Linux system calls.",
+    streams: "Self-hosted Oil and GNU coreutils read identical bytes through a pipe.",
+    commands: "Oil frontends use C engines, including PCRE2 and libjq.",
+  }[environment.suite] ?? "JSON projection uses yyjson.";
   return (
     "Median of " +
     environment.runs +
@@ -50,8 +55,6 @@ export function measurement(environment, spread = false) {
     (spread
       ? "Dots mark individual measurements. Each range shows the minimum and maximum. "
       : "") +
-    (environment.suite === "commands"
-      ? "Oil frontends use C engines, including PCRE2 and libjq."
-      : "JSON projection uses yyjson.")
+    description
   );
 }
