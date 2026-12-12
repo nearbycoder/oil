@@ -13,6 +13,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TYPED_TESTS = HERE / "../../tests/typed"
+CONST_TESTS = HERE / "../../tests/const"
+FIELD_GUARDS = HERE / "../../tests/field-guards"
 OPTION_TESTS = HERE / "../../tests/option"
 RECORD_TESTS = HERE / "../../tests/records"
 VARIANT_TESTS = HERE / "../../tests/variants"
@@ -21,6 +23,7 @@ GUARD_TRACE = MATCH_GUARDS / "pass/order.oil"
 PORTABLE_RECORDS = HERE / "../../tests/portable/records.oil"
 ENUM_OUTPUT = b"42\n21\n18446744073709551615\noffline\n"
 OPTION_OUTPUT = b"[]\n[group]\n[default]\nmissing\n"
+PROTOCOL_OUTPUT = b"253\n0\n65527\n"
 
 if not __debug__:
     raise SystemExit("Enable Python assertions when running the PE verifier")
@@ -267,6 +270,63 @@ def range_guards():
     tests = runpy.run_path(str(HERE / "../../tests/ranges/verify.py"))
     program, expected = tests["guards"]()
     return program.encode(), expected, 0
+
+
+def constant_cases(folder, runners, tests):
+    # The protocol needs its sibling files. Build it intact in verify_rebuild.
+    for path, expected in tests["programs"](folder):
+        if path.parent == folder:
+            yield path.read_bytes(), expected, 0
+        else:
+            assert path == CONST_TESTS.resolve() / "protocol/main.oil"
+            assert expected == PROTOCOL_OUTPUT
+    for arch, command in runners.items():
+        work = folder / f"constants-{arch}"
+        work.mkdir()
+        tests["erasure"](command, "windows-x64", work)
+    yield (work / "named.oil").read_bytes(), b"0\n12\n2\n6\n", 0
+
+    # The two widget names share a hash bucket. Function signatures and
+    # bodies see later files, and explicit fragments can split an initializer.
+    entry = b"fn main()->unit needs{stdout}{print(f(K))}fn f(x:u8[K..=K])->u8[0..=K]{x}"
+    values = b"const widget0018:u64=18;const widget0102:u64=102;const K:u64=widget0102-widget0018;"
+    yield (entry, values), b"84\n", 0
+    yield (b"const K:u64=100- // end fragment", b"16;" + entry), b"84\n", 0
+
+    # Exercise the last constant frame inside an active value block.
+    bound = b"(" * 511 + b"N+1" + b")" * 511
+    yield (b"const N:u64[0..=255]=2*3;fn main()->unit needs{stdout,native}{"
+           b"let n=match some(N){some(v){let x:u8[N..=" + bound + b"]=v;x}none{0}};"
+           b"print(n);process_exit(N)}", b"6\n", 6)
+
+    # Supply the one concrete record type used by the shared field matrix.
+    # Turn every decimal operand and range endpoint into a constant read.
+    source = folder / "fields.oil"
+    expected = runpy.run_path(str(FIELD_GUARDS / "verify.py"))["matrix"](source)
+    program = source.read_bytes().replace(b"Last<T>(v:T)", b"Last(v:u64)")
+    names = sorted(set(re.findall(rb"\b\d+\b", program)))
+    prefix = b"".join(b"const N" + n + b":u64=" + n + b";" for n in names)
+    yield prefix + re.sub(rb"\b\d+\b", rb"N\g<0>", program), expected, 0
+    scopes = FIELD_GUARDS / "pass/scopes.oil"
+    yield scopes.read_bytes(), scopes.with_suffix(".out").read_bytes(), 0
+
+
+def constant_rejections(tests):
+    for marked, reason, _ in tests["invalid"]():
+        yield marked, reason
+    for name in ("ok", "err", "some", "none", "if", "while", "for", "fold", "match", "let",
+                 "try", "break", "continue", "defer", "and_then", "recover", "run"):
+        yield f"const @{name}:u64=1;", "invalid constant name"
+    for name in ("wrap_add", "packed_get", "file_info", "write_error", "env", "local_accept"):
+        yield f"const @{name}:u64=1;", "duplicate constant"
+    yield "const N:u64=@true();", "call in constant expression"
+    yield "const N:u64=255;fn f()->u8[0..=@N+1]{0}", "integer bound exceeds type"
+    yield "const N:u64=0;fn f()->u64[0..=1@%N]{0}", "possible division by zero"
+    yield "const N:u64=1;fn f()->unit{match some(1){some(@N){}none{}}}", "shadowed binding"
+    yield "const N:u64=1;fn f()->u64{fold i in range(1) with @N=0{i}}", "shadowed binding"
+    yield "const N:u64=1;fn f()->u64[0..=@cell(0)]{0}", "call in constant expression"
+    yield "const N:u64=1@&&0;", "expected unsigned constant operator"
+    yield "const N:u64=" + "(" * 511 + "1+@(2)" + ")" * 511 + ";", "constant expression nesting limit"
 
 
 def narrow_rejections():
@@ -582,10 +642,14 @@ def wide_result_cases():
 
 def option_cases(folder, runners):
     yield (HERE / "options.oil").read_bytes(), OPTION_OUTPUT, 0
-    # The interleave fixture also requires generic records and constants.
     for name in ("evaluation", "find", "mixed"):
         src = OPTION_TESTS / "pass" / f"{name}.oil"
         yield src.read_bytes(), src.with_suffix(".out").read_bytes(), 0
+    # Specialize the shared fixture's single Pair instantiation for PE.
+    src = OPTION_TESTS / "pass/interleave.oil"
+    program = src.read_bytes().replace(b"Pair<T, U>(left: T, right: U)", b"Pair(left: bool, right: u64)")
+    program = program.replace(b"Pair<bool, u64>", b"Pair").replace(b"Pair<A, B>", b"Pair")
+    yield program.replace(b"relay<A, B>", b"relay"), src.with_suffix(".out").read_bytes(), 0
 
     # Nested none arms introduce no local. They need distinct match
     # state so the inner exit never patches its parent's branch.
@@ -593,7 +657,7 @@ def option_cases(folder, runners):
         fn pick(a:option<u64>, b:option<u64>, k:Key)->u64{
             match a {
                 none {match b {
-                    none {match k {Key.Use(n) if n>0 {42/n} Key.Use(n){9} Key.Skip(unused){0}}}
+                    none {match k {Key.Use(n) if n>0 {42/n} Key.Use(n){9} Key.Skip(ignored){0}}}
                     some(n){n}
                 }}
                 some(n){n}
@@ -689,7 +753,7 @@ def option_rejections(source):
 
 
 def record_fixtures(group):
-    # The Windows generator takes explicit source paths and has no use imports.
+    # Import cases need their sibling files and run separately.
     for path in sorted((RECORD_TESTS / group).glob("*/*/main.oil")):
         if path.parent.parent.name != "imports":
             yield path
@@ -855,16 +919,16 @@ def record_rejections():
         (b"wide:1,small:2,", b"missing field"),
         # These values would pass if checked by position.
         (b"flag:1,small:2,wide:true", b"argument type mismatch"),
-        (b"small:0,wide:2,flag:true", b"argument outside declared range"),
-        (b"small:5,wide:2,flag:true", b"argument outside declared range"),
-        (b"small:n,wide:2,flag:true", b"argument outside declared range"),
+        (b"small:0,wide:2,flag:true", b"field outside declared range"),
+        (b"small:5,wide:2,flag:true", b"field outside declared range"),
+        (b"small:n,wide:2,flag:true", b"field outside declared range"),
         (b"1,..p", b"mixed record arguments"),
         (b"wide:1,2,..p", b"mixed record arguments"),
         (b"wide:1,wide:2,..p", b"duplicate field"),
         (b"missing:1,..p", b"unknown field"),
         (b"flag:1,..p", b"argument type mismatch"),
-        (b"small:0,..p", b"argument outside declared range"),
-        (b"small:n,..p", b"argument outside declared range"),
+        (b"small:0,..p", b"field outside declared range"),
+        (b"small:n,..p", b"field outside declared range"),
         (b"..n", b"record update base type mismatch"),
         (b"flag:true,small:1,wide:0,..q", b"record update base type mismatch"),
         (b"..p,..p", b"record update base must be last"),
@@ -961,8 +1025,6 @@ def enum_rejections():
         name, message = row.split(b"\t")
         if name.startswith(b"borrow-") or name == b"try-nominal.oil":
             continue
-        if name == b"bound.oil":
-            message = b"argument outside declared range"
         if name == b"local-slots.oil":
             message = b"local slot limit"
         yield (failures / name.decode()).read_bytes(), message
@@ -1004,7 +1066,7 @@ def enum_rejections():
     for value in (b"0", b"61", b"n"):
         yield (b"record R(s:u8[1..=60]);enum E{Timed(R)}"
                b"fn f(r:R,n:u64)->E{E.Timed(R(s:" + value + b",..r))}fn main()->unit{}",
-               b"argument outside declared range")
+               b"field outside declared range")
 
 
 def match_guard_cases(folder):
@@ -1353,6 +1415,7 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     for name in [*sources, *words, "host-io.oil", "narrow.oil", "enums.oil", "options.oil"]:
         shutil.copyfile(HERE / name, work / name)
     shutil.copyfile(GUARD_TRACE, work / "guards.oil")
+    shutil.copytree(CONST_TESTS / "protocol", work / "protocol")
 
     def invoke(command, status=0, data=b"", output=b""):
         result = subprocess.run(command, cwd=work, env=env, input=data,
@@ -1381,6 +1444,30 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     enums = cross_build("enums", ["enums.oil"])
     guards = cross_build("guards", ["guards.oil"])
     options = cross_build("options", ["options.oil"])
+    root, units = "protocol/main.oil", "protocol/units.oil"
+    protocol = cross_build("protocol", [root])
+    check_pe(protocol, False, helpers=3, extended=True)
+    for i, paths in enumerate(([root, units], [units, root])):
+        assert cross_build(f"protocol-{i}", paths) == protocol
+    invoke([seed, "build", root, "-o", "protocol-linux"])
+    invoke(["./protocol-linux"], output=PROTOCOL_OUTPUT)
+    # Exercise the full file and constant tables together, with every
+    # dependency active at once. The final read must lower to one literal.
+    (work / "chain").mkdir()
+    for i in range(2048):
+        prefix = f"use c{i-1};const C{i}:u64=C{i-1}+1;" if i else "const C0:u64=1;"
+        entry = "fn main()->unit needs{stdout}{print(C2047)}" if i == 2047 else ""
+        (work / f"chain/c{i}.oil").write_text(prefix + entry)
+    chain = cross_build("chain", ["chain/c2047.oil"])
+    (work / "literal.oil").write_text("fn main()->unit needs{stdout}{print(2048)}")
+    assert cross_build("literal", ["literal.oil"]) == chain
+    invoke([seed, "build", "chain/c2047.oil", "-o", "chain-linux"])
+    invoke(["./chain-linux"], output=b"2048\n")
+    for path in sorted((RECORD_TESTS / "positive/imports").glob("*/main.oil")):
+        name = "records-" + path.parent.name
+        cross_build(name, [path])
+        invoke([seed, "build", path, "-o", name])
+        invoke(["./" + name], output=path.with_name("stdout").read_bytes())
     helpers = sum(len(re.findall(rb"^fn ", (work / name).read_bytes(), re.M)) for name in sources) - 1
     host_features = dict(uses_args=True, cells=True, output_page=True, file_read=True,
                          redirect=True, snapshots=True)
@@ -1435,6 +1522,19 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     invoke([wine, "rebuilt-enums.exe"], output=ENUM_OUTPUT)
     invoke([wine, "rebuilt-guards.exe"], output=GUARD_TRACE.with_suffix(".out").read_bytes())
     invoke([wine, "rebuilt-options.exe"], output=OPTION_OUTPUT)
+    invoke([*rebuilt, "build", r"protocol\main.oil", "-o", "rebuilt-protocol.exe"])
+    assert (work / "rebuilt-protocol.exe").read_bytes() == protocol
+    invoke([wine, "rebuilt-protocol.exe"], output=PROTOCOL_OUTPUT)
+    invoke([*rebuilt, "build", "chain/c2047.oil", "-o", "rebuilt-chain.exe"])
+    assert (work / "rebuilt-chain.exe").read_bytes() == chain
+    invoke([wine, "rebuilt-chain.exe"], output=b"2048\n")
+    for path in sorted((RECORD_TESTS / "positive/imports").glob("*/main.oil")):
+        invoke([wine, "records-" + path.parent.name + ".exe"], output=path.with_name("stdout").read_bytes())
+    (work / "protocol/invalid.oil").write_text("// λ\nconst N:u64=2;\nconst Z:u64=N-3;")
+    (work / "protocol/caller.oil").write_text("use invalid; fn main()->unit{}")
+    for cmd in (["check", "protocol/caller.oil"], ["build", "protocol/caller.oil", "-o", "invalid.exe"]):
+        assert invoke([*rebuilt, *cmd], 2) == b"protocol/invalid.oil:3:14: possible underflow at byte 34\n"
+        assert not (work / "invalid.exe").exists()
 
     # Fail a different build onto an existing file, an existing alias,
     # a dangling link, and a device. No truncation, following or creation.
@@ -1470,7 +1570,7 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
                              (b"fn f()->option<bool>{\r\n  match some(7){none(n){none}some(x){some(true)}}}",
                               b"none takes no payload"),
                              (b"record R(n:u8);enum E{V(R)}\nfn f()->E{E.V(R(256))}",
-                              b"argument outside declared range"),
+                              b"field outside declared range"),
                              (b"// \0", b"NUL in source"),
                              (b" " * 262144, b"source read errno 27")]:
         if contents is not None:
@@ -1484,7 +1584,7 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     (work / main).write_bytes(b"fn main()->unit{}".ljust(262143))
     (work / part).write_bytes(b"")
     invoke([*rebuilt, "check", main, part])
-    print("Two byte-identical Windows x64 self-rebuilds, narrow integers, guarded enums, options, "
+    print("Two byte-identical Windows x64 self-rebuilds, narrow integers, guarded enums, options, constants, "
           "word counter and host I/O passed under Wine")
     return damaged
 
@@ -1498,8 +1598,10 @@ def write_bundle(folder, cases, sources):
         'pushd "%~dp0" || exit /b 1',
         "mkdir actual || exit /b 1",
     ]
-    for name in [*sources, "oil-pe.exe", "count.exe", "word-count.oil", "words.oil", "guards.oil"]:
+    for name in [*sources, "oil-pe.exe", "count.exe", "word-count.oil", "words.oil", "guards.oil", "protocol.exe"]:
         shutil.copyfile(folder.parent / "rebuild" / name, folder / name)
+    shutil.copytree(CONST_TESTS / "protocol", folder / "protocol")
+    (folder / "protocol.bin").write_bytes(PROTOCOL_OUTPUT)
     (folder / "count.bin").write_bytes(b"2\n0\n1\n")
     inputs = " ".join(sources)
     commands.extend([
@@ -1529,6 +1631,16 @@ def write_bundle(folder, cases, sources):
         'if not "%errorlevel%"=="0" goto failed',
         r"fc.exe options.exe actual\options.exe >nul",
         "if errorlevel 1 goto failed",
+        "set test=protocol",
+        r".\actual\stage3.exe build protocol\main.oil -o actual\protocol.exe",
+        'if not "%errorlevel%"=="0" goto failed',
+        r"fc.exe protocol.exe actual\protocol.exe >nul",
+        "if errorlevel 1 goto failed",
+        r".\actual\protocol.exe >actual\output.bin",
+        'if not "%errorlevel%"=="0" goto failed',
+        r"fc.exe protocol.bin actual\output.bin >nul",
+        "if errorlevel 1 goto failed",
+        r"del actual\protocol.exe",
         "set test=count",
         r".\actual\stage3.exe build word-count.oil words.oil -o actual\count.exe",
         'if not "%errorlevel%"=="0" goto failed',
@@ -1589,8 +1701,10 @@ def run(folder, host, sources):
     narrow = (HERE / "narrow.oil").read_bytes()
     maximum = (1 << 32) - 1
     values = [255 + 65535 + maximum, 65535 + maximum, maximum // 7, maximum**2, 255]
+    constants = runpy.run_path(str(CONST_TESTS / "verify.py"))
     fixed = [
         range_guards(),
+        *constant_cases(folder, runners, constants),
         (narrow, b"".join(f"{n}\n".encode() for n in values), 0),
         ((HERE / "ranges.oil").read_bytes(), b"0\n25\n50\n75\n100\n100\n", 0),
         ((HERE / "../../tests/ranges/timing.oil").read_bytes(),
@@ -2047,8 +2161,45 @@ def run(folder, host, sources):
         assert all(check_source(cmd, 2, paths) == messages[0] for cmd in runners.values())
         return messages[0]
 
+    def reject_constant(marked, message, caller=None):
+        before, after = marked.encode().split(b"@")
+        path = folder / "invalid.oil"
+        path.write_bytes(before + after)
+        root = path
+        if caller:
+            root = folder / "caller.oil"
+            root.write_text(caller)
+        base = root.stat().st_size + 1 if caller else 0
+        line = before.count(b"\n") + 1
+        column = len(before.rsplit(b"\n", 1)[-1]) + 1
+        expected = f"{path}:{line}:{column}: {message} at byte {len(before)}\n".encode()
+        native = check_source([seed], 2, [root])
+        assert native == f"{message} {base + len(before)}\n".encode(), (marked[-150:], native)
+        rejected = reject_sources([root])
+        assert rejected == expected, (marked[-150:], rejected, expected)
+
     seed = HERE.parents[1] / "seeds" / ("oil-linux-" + host)
     damaged_host = verify_rebuild(folder, runners, seed, wine, env, sources)
+    main = constants["MAIN"]
+    for rejected_constants, (marked, message) in enumerate(constant_rejections(constants), 1):
+        reject_constant(marked + main, message)
+    reject_constant("// λ\nconst N:u64=2;\nconst Z:u64=N@-3;", "possible underflow", "use invalid;" + main)
+    reject_constant("@const N:u64=1+", "missing constant terminator", "use invalid; 2;" + main)
+    (folder / "values.oil").write_text("const i:u64=0;")
+    reject_constant("use values; const @i:u64=3;" + main, "duplicate constant")
+    reject_constant("use @caller; const i:u64=0;", "cyclic import", "use invalid;" + main)
+    for root in (RECORD_TESTS / "negative/imports").glob("*/main.oil"):
+        check_source([seed], 2, [root])
+        reject_sources([root])
+    for row in (FIELD_GUARDS / "fail/expected.tsv").read_text().splitlines():
+        name, message = row.split("\t")
+        path = FIELD_GUARDS / "fail" / name
+        assert message.encode() in check_source([seed], 2, [path])
+        if b"<T>" in path.read_bytes():
+            message = "unsupported type parameters"
+        if name == "shadow.oil":
+            message = "duplicate or shadowed local"
+        assert message.encode() in reject_sources([path]), name
     source.write_bytes(b'fn main()->unit{}' + b''.join(
         f'fn f{i}()->unit{{}}'.encode() for i in range(513)))
     assert b"helper limit" in reject_sources([source])
@@ -2219,6 +2370,8 @@ def run(folder, host, sources):
         if server.exists():
             subprocess.run([server, "-w"], env=env, check=True, timeout=30)
     print(f"Verified {len(good)} Windows x64 images and {len(bad)} rejections on {', '.join(runners)}")
+    print(f"Checked literal-equivalent PE bytes, named field guards, imports and {rejected_constants + 4} "
+          "constant and import diagnostics against Linux")
     print(f"Checked {len(list(guards()))} guard variants, {rejected_ranges} range rejections, "
           f"{rejected_records} record, {rejected_enums} enum, {rejected_guards} match guard "
           f"and {rejected_pairs} typed result rejections "

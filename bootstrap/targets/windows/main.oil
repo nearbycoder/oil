@@ -7,12 +7,12 @@ fn input_error(path: bytes, code: u64) -> unit needs { native } {
 fn load_source(path: bytes) -> unit needs { native, fs } {
     // One LF between files ends a trailing line comment and separates tokens.
     if cell(63) != 0 {
-        if cell(1) == 262144 { input_error(path, 27) };
+        if cell(1) == SOURCE_LIMIT { input_error(path, 27) };
         set(add(1024, cell(1)), 10);
         inc(1)
     };
     let start = cell(1);
-    match file_read(path, add(1024, start), sub(262144, start)) {
+    match file_read(path, add(1024, start), sub(SOURCE_LIMIT, start)) {
         ok(size) { set(1, add(start, size)) }
         err(code) { input_error(path, code) }
     };
@@ -27,11 +27,106 @@ fn load_source(path: bytes) -> unit needs { native, fs } {
     set(file, start);
     set(add(file, 1), base);
     set(add(file, 2), length);
-    for i in range(length) {
-        let stored = packed_set(add(base, i), byte_or(path, i, 0));
+    set(add(file, 3), cell(1));
+    set(add(file, 4), start);
+    let hash = fold i in range(length) with h = 5381 {
+        let c = byte_or(path, i, 0);
+        if c == 47 || c == 92 { set(add(file, 6), add(i, 1)) };
+        let stored = packed_set(add(base, i), c);
+        add(mul(h, 33), c)
     };
+    let bucket = add(FILE_BUCKETS, hash % FILE_LIMIT);
+    set(add(file, 7), cell(bucket));
+    set(bucket, file);
     set(64, add(cell(64), length));
-    inc(63)
+    inc(63);
+    // Reject NUL even in a comment, before interpreting any directives.
+    for i in range(sub(cell(1), start)) {
+        let at = add(start, i);
+        if cell(add(1024, at)) == 0 { require_at(false, "NUL in source", at) }
+    }
+}
+
+// Assemble a sibling path in scratch cells. Only a new dependency
+// needs a string snapshot, even for many repeated use directives.
+fn dependency(parent: u64, name: u64, size: u64) -> u64 needs { native, fs } {
+    let directory = cell(add(parent, 6));
+    let length = add(add(directory, size), 4);
+    require_at(length <= 4095, "import path too long", name);
+    let hash = fold i in range(length) with h = 5381 {
+        let c = if i < directory { packed_get(add(cell(add(parent, 1)), i)) } else {
+            let j = sub(i, directory);
+            if j < size { cell(add(add(1024, name), j)) } else { byte_or(".oil", sub(j, size), 0) }
+        };
+        set(add(IMPORT_PATH, i), c);
+        add(mul(h, 33), c)
+    };
+    let bucket = add(FILE_BUCKETS, hash % FILE_LIMIT);
+    set(78, cell(bucket));
+    while cell(78) != 0 {
+        let file = cell(78);
+        let same = if length == cell(add(file, 2)) {
+            fold i in range(length) with yes = true {
+                yes && cell(add(IMPORT_PATH, i)) == packed_get(add(cell(add(file, 1)), i))
+            }
+        } else { false };
+        if same { break };
+        set(78, cell(add(file, 7)))
+    };
+    if cell(78) == 0 {
+        require_at(cell(63) < FILE_LIMIT, "too many import files", name);
+        load_source(bytes_from_cells(IMPORT_PATH, length));
+        cell(bucket)
+    } else { cell(78) }
+}
+
+// Walk imports iteratively. Field 5 is zero when unseen, a parent link
+// while active (self at the root), and one when the file is complete.
+// Cell 77 holds the current file. Leave source bytes in discovery order
+// for diagnostics and append completed files to the declaration order.
+fn visit_source() -> unit needs { native, fs } {
+    let file = cell(77);
+    let total = cell(1);
+    set(1, cell(add(file, 3)));
+    set(0, cell(add(file, 4)));
+    skip();
+    let at = cell(0);
+    if eat("use") {
+        set(76, 1);
+        skip();
+        require_at(name_char(peek(0)) && !decimal(peek(0)), "expected use name;", at);
+        let name = identifier();
+        let size = sub(cell(0), name);
+        require_at(eat(";"), "expected use name;", at);
+        set(add(file, 4), cell(0));
+        set(1, total);
+        let child = dependency(file, name, size);
+        let state = cell(add(child, 5));
+        require_at(state <= 1, "cyclic import", name);
+        if state == 0 {
+            set(add(child, 5), file);
+            set(77, child)
+        }
+    } else {
+        set(1, total);
+        set(add(file, 4), at);
+        set(add(FILE_ORDER, cell(67)), file);
+        inc(67);
+        let parent = cell(add(file, 5));
+        set(77, if parent == file { 0 } else { parent });
+        set(add(file, 5), 1)
+    }
+}
+
+fn load_imports(count: u64) -> unit needs { native, fs } {
+    for i in range(count) {
+        let root = source_file(i);
+        if cell(add(root, 5)) == 0 {
+            set(add(root, 5), root);
+            set(77, root);
+            while cell(77) != 0 { visit_source() }
+        }
+    }
 }
 
 fn main() -> unit needs { args, fs, native, stdout } {
@@ -40,8 +135,9 @@ fn main() -> unit needs { args, fs, native, stdout } {
         let ignored = fault("usage: oil-pe check files... | oil-pe build files... -o image.exe, argument count", argc());
     };
     let count = sub(argc(), if checking { 1 } else { 3 });
-    if count > 2048 { let ignored = fault("too many source files", count); };
+    if count > FILE_LIMIT { let ignored = fault("too many source files", count); };
     for i in range(count) { load_source(arg(add(i, 1))) };
+    load_imports(count);
     parse();
     compile();
     if checking { process_exit(0) };

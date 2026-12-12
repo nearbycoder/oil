@@ -19,6 +19,7 @@ bootstrap/seeds/oil-linux-x64 build "$p/source.oil" "$p/expressions.oil" "$p/sta
 "$d/oil-pe" check "$p/word-count.oil" "$p/words.oil"
 "$d/oil-pe" build "$p/word-count.oil" "$p/words.oil" -o "$d/count.exe"
 "$d/oil-pe" build "$p/ranges.oil" -o "$d/ranges.exe"
+"$d/oil-pe" build bootstrap/tests/const/protocol/main.oil -o "$d/protocol.exe"
 "$d/oil-pe" build "$p/narrow.oil" -o "$d/narrow.exe"
 "$d/oil-pe" build "$p/enums.oil" -o "$d/enums.exe"
 "$d/oil-pe" build bootstrap/tests/match-guards/pass/order.oil -o "$d/guards.exe"
@@ -41,6 +42,14 @@ Running `count.exe "two words" "" café` prints 2, 0 and 1 on separate
 lines. Both `check` and `build` accept either file order. The compiler
 inserts one LF between files, so a trailing line comment ends before the
 next file. All declarations share one namespace.
+
+A leading `use units;` loads `units.oil` from the same directory. The
+compiler visits dependencies in source order before their importers.
+It compares paths byte for byte, visits a shared dependency once even
+when listed explicitly, and rejects cycles. The
+[protocol example](../../tests/const/protocol/main.oil) imports two
+modules that both use the same constants. Running `protocol.exe` prints
+253, 0 and 65527 on separate lines.
 
 ## Rebuild the generator
 
@@ -112,12 +121,13 @@ The proof applies only to the relevant arm. Compound conditions do not
 establish a proof. Expressions use at most 64 parser frames.
 
 An inclusive range such as `u64[1..=255]` restricts a parameter, a
-helper's return value or a local binding. Both endpoints must be unsigned
-decimal literals. The checker proves the range at each call, return and
+helper's return value or a local binding. Both endpoints accept checked
+constant expressions. The checker proves the range at each call, return and
 initializer. A local retains a tighter inferred bound when available.
 Callers see the declared return range. A direct comparison between a
-local and a literal, in either order, can narrow both `if` arms or the
-body of a `while`. The previous bounds apply again after the block.
+local or its field and a literal or named constant, in either order,
+can narrow both `if` arms or the body of a `while`. The previous bounds
+apply again after the block.
 The [percentage example](ranges.oil) uses these rules to prove that
 the divisor is positive and the output lies between 0 and 100.
 
@@ -133,6 +143,37 @@ Bounds include full-width products that fit in u64, quotients, remainders
 and the highest possible bit of OR and XOR. The pure `count_ones`,
 `leading_zeros` and `trailing_zeros` functions use baseline x64 instructions.
 For zero they return 0, 64 and 64 respectively.
+
+### Checked constants
+
+Declare a `u64` constant after any imports and before functions. Constants
+can alternate with records and enums. Optional inclusive bounds constrain
+the initializer. Each read still has the exact value and emits the same
+instructions as a decimal literal, consuming no local slot or runtime storage.
+
+```oil
+const WORD: u64 = 4;
+const HEADER: u64 = WORD * 2;
+const LIMIT: u64[HEADER..=255] = (64 * WORD) - 1;
+
+fn payload(n: u8[HEADER..=LIMIT]) -> u8[0..=LIMIT - HEADER] {
+    n - HEADER
+}
+```
+
+Initializers and range endpoints accept decimal literals, earlier
+constants, parentheses and binary operators. Precedence increases from
+`|` to `^`, `&`, `+ -`, then `* / %`. Equal precedence associates left.
+Division truncates. Every intermediate must fit in `u64`. The checker
+rejects zero divisors, overflow, underflow and calls even in unused
+constants. Local bindings and parameters cannot shadow constants. Field
+labels and qualified variants may share their names.
+
+Functions see the complete set of declarations across files. A constant
+initializer or a record field range sees only earlier constants in
+dependency order. A self-reference or forward reference fails at the name.
+
+### Conditions and value blocks
 
 Compare unsigned integers with the six relational operators. Booleans
 support `==`, `!=`, prefix `!` and short-circuit `&&` and `||`. Use
@@ -167,7 +208,7 @@ fn ticks(n: u64, step: u64) -> u64 {
 Declare up to 256 records and enums combined across the input files.
 Put each declaration before the first function in its file. A function
 can refer to a type defined in a later file. The name must begin with an
-uppercase ASCII letter and be unique among records, enums and functions.
+uppercase ASCII letter and be unique among records, enums, functions and constants.
 
 The [portable example](../../tests/portable/records.oil) swaps two readings
 three times in a fold. Its helper uses the positional constructor
@@ -213,8 +254,10 @@ Constructor arguments run once from left to right as written, including
 fields discarded by a projection. In an update the base runs once after
 the overrides, even when every field is overridden. The checker uses each
 label to look up the field's type and prove its range. Reading a field
-recovers its declared range, so `s.left / s.divisor` is safe. To narrow
-a field further, bind it to a local and test that local.
+recovers its declared range, so `s.left / s.divisor` is safe. A direct
+guard such as `if s.left > 0` further narrows that field of that binding
+inside the guarded arm. Copies and computed records retain their declared
+field ranges.
 
 Records are immutable. Bindings, helper arguments and returns, both arms
 of an `if` or `match`, and fold updates must agree on the record type.
@@ -529,7 +572,7 @@ nested options or results, `unit`, narrow integers and range annotations such as
 An option cannot carry a `slice` or appear as a record field or enum payload.
 Native slice and stream operations keep their numeric result types.
 
-Pass source files explicitly. This target lacks `use` imports, `export`,
+This target lacks generic records and functions, `export`,
 deferred services (`defer`, `run`, `and_then` and `recover`), models,
 network APIs and filesystem operations beyond `file_read` and `redirect`.
 The only effects are `args`, `stdin`, `stdout`, `native` and `fs`.
@@ -537,7 +580,16 @@ Use `for` statements and `process_exit` in
 `main` or unit helpers. These two statements are unavailable in value blocks.
 
 Up to 2,048 files may contribute 262,144 source bytes in total, including
-the LF separators. Input paths may use 131,072 bytes in total.
+imports and LF separators. Input paths may use 131,072 bytes in total.
+Each imported path may use up to 4,095 bytes. Use trusted directories.
+The PE generator uses `file_read` for imports and follows filesystem links.
+With imports, each file must contain complete declarations. Explicit
+inputs without imports may split a declaration across files.
+
+A build accepts up to 2,048 constants across all files. A constant expression
+can have 512 pending operators and opening parentheses combined. Reading
+an earlier constant takes no additional expression depth.
+
 The emitter allows 32,768 intermediate operations, a 300,000-byte
 literal pool and a 3,394,304-byte
 staged image. It writes in 4 KiB pages after checking the program. A
@@ -545,8 +597,10 @@ write failure may leave a partial file.
 
 ## Implementation and verification
 
-[The parser](statements.oil) collects signatures before checking bodies
-and recording typed operations. It walks helper calls to reject cycles.
+[The loader](main.oil) records the dependency order separately from the
+original source positions. [The parser](statements.oil) checks constants
+and nominal types before collecting signatures, checking bodies and
+recording typed operations. It walks helper calls to reject cycles.
 The [instruction emitter](x64.oil) measures code, then resolves addresses
 after [PE layout](pe.oil). Oil writes all headers, sections, imports and
 unwind records directly. Calls to Windows system APIs use the
@@ -659,6 +713,15 @@ case interleaves eight variants with seven-field payloads at the 64-slot
 limit. Extra cases overwrite the value area in a guard and reuse the
 last local slot across successive matches.
 
+The [constant suite](../../tests/const/) covers every pair of operators,
+full-width arithmetic, exact error locations and literal-equivalent PE
+images. A second test loads a chain of 2,048 files with one constant per
+file. Its PE must equal the one built from a single literal. The verifier
+replaces decimal operands in the
+[field guard matrix](../../tests/field-guards/verify.py) with named
+constants for the comparisons and bounds. It also supplies the
+concrete record types used by that matrix and the option interleave case.
+
 The [option tests](../../tests/option) fill all 64 live slots, exercise
 register and staged arguments, and compare PE images with equivalent
 `ok(value)` and `err(0)` programs. The verifier compares rejection reasons
@@ -675,7 +738,7 @@ the images in a temporary prefix and checks output and status. It compares
 two successive Windows self-builds against the Linux-generated PE, then
 uses the last Windows stage to compile the packet example and to compile
 and run the rate and label examples, [guard trace](../../tests/match-guards/pass/order.oil),
-word counter and host I/O test. It checks
+imported protocol, constant chain, word counter and host I/O test. It checks
 exclusive creation, Unicode paths, missing inputs,
 later-file diagnostics and the combined source-size boundary.
 
@@ -688,7 +751,8 @@ bootstrap/targets/windows/verify.sh --bundle oil-windows-tests
 
 Copy that directory to a writable location on Windows. In Command Prompt,
 run `verify.cmd`. The script rebuilds the bundled `oil-pe.exe` twice,
-compiles the rate and label examples, guard trace and word counter and checks exclusive output.
+compiles the rate and label examples, guard trace, imported protocol and
+word counter, and checks exclusive output.
 It checks each exit code and uses `fc.exe` to compare executables and stdout against expected
 bytes. It exits with status 0 on success. On a mismatch it exits with
 status 1 and leaves the `actual` directory for inspection. Remove that

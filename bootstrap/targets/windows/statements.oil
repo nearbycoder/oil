@@ -93,7 +93,7 @@ fn range_loop() -> unit needs { native } {
     enter(3);
     let limit = cell(16);
     require(limit <= 62, "no slots for range");
-    set(variable(limit), 262144);
+    set(variable(limit), SOURCE_LIMIT);
     enqueue(9, limit, 1);
     inc(16);
     let high = cell(24);
@@ -177,11 +177,60 @@ fn body() -> unit needs { native } {
     }
 }
 
-fn reserved_name() -> bool needs { native } {
-    eat("fn") || eat("let") || eat("true") || eat("false") || eat("if") || eat("else") ||
-    eat("match") || eat("fold") || eat("with") || eat("while") || eat("for") || eat("in") || eat("range") || eat("print") || eat("write") ||
+fn builtin_name() -> bool needs { native } {
+    eat("print") || eat("write") ||
     eat("argc") || eat("arg") || eat("process_exit") || eat("read_byte") || eat("emit_byte") ||
     named_operation() != 0
+}
+
+fn reserved_name() -> bool needs { native } {
+    eat("fn") || eat("let") || eat("true") || eat("false") || eat("if") || eat("else") ||
+    eat("match") || eat("fold") || eat("with") || eat("while") || eat("for") || eat("in") || eat("range") ||
+    builtin_name()
+}
+
+fn invalid_constant_name() -> bool needs { native } {
+    eat("ok") || eat("err") || eat("defer") || eat("and_then") || eat("recover") || eat("run") ||
+    eat("some") || eat("none") || eat("true") || eat("false") || eat("if") || eat("while") ||
+    eat("for") || eat("fold") || eat("match") || eat("let") || eat("try") || eat("break") || eat("continue")
+}
+
+// Keep the same constant namespace when compiling shared modules whose
+// callers use additional builtins on Linux.
+fn other_builtin_name() -> bool needs { native } {
+    eat("bytes_remaining") || eat("bytes_to_cells") || eat("capture_begin") || eat("capture_end") ||
+    eat("cwd") || eat("dir_read") || eat("dir_read_at") || eat("dir_release") || eat("env") ||
+    eat("fault_status") || eat("file_info") || eat("file_info_at") || eat("file_read_at") ||
+    eat("file_remove_at") || eat("file_replace_at") || eat("file_write_new") || eat("file_write_new_at") ||
+    eat("has_env") || eat("is_arm64") || eat("local_accept") || eat("local_close") || eat("local_connect") ||
+    eat("local_listen") || eat("local_poll") || eat("local_read") || eat("local_try_accept") ||
+    eat("local_wait") || eat("local_write") || eat("loopback_listen") || eat("loopback_port") ||
+    eat("monotonic_ms") || eat("monotonic_ns") || eat("packed_dir_read") || eat("packed_dir_read_at") ||
+    eat("packed_dir_scan") || eat("packed_dir_select") || eat("packed_file_info_at") ||
+    eat("packed_file_info_in") || eat("packed_remove") || eat("packed_usage_in") ||
+    eat("pixel_capacity") || eat("pixel_load") || eat("pixel_store") || eat("print1") || eat("print3") ||
+    eat("read_link") || eat("redirect_input") || eat("stdin_restore") || eat("stdin_save") ||
+    eat("stdin_seek") || eat("unix_ms") || eat("write1") || eat("write3") || eat("write_error") || eat("yield_cpu")
+}
+
+fn constant_declaration() -> unit needs { native } {
+    skip();
+    let at = cell(0);
+    require_at(!invalid_constant_name(), "invalid constant name", at);
+    require_at(!builtin_name() && !other_builtin_name(), "duplicate constant", at);
+    let name = identifier();
+    require_at(find_constant(name) == 0 && find_nominal(name) == 0, "duplicate constant", name);
+    require_at(cell(72) < CONSTANT_LIMIT, "too many constants", name);
+    need(":");
+    require(eat("u64"), "expected u64 constant");
+    unknown();
+    integer_range();
+    need("=");
+    let value = constant_expression(false);
+    require_at(cell(23) <= value && value <= cell(24), "constant outside declared range", name);
+    require(eat(";"), "missing constant terminator");
+    // A declaration can only refer to previously completed constants.
+    publish_constant(name, value)
 }
 
 // Index every signature before checking any call. Use the ordinary comment
@@ -202,13 +251,22 @@ fn index_body(d: u64) -> unit needs { native } {
         if c == 34 { string_body() };
         if c == 123 { inc(62) };
         if c == 125 { set(62, sub(cell(62), 1)) }
-    };
-    set(67, cell(0))
+    }
 }
 
 // A field doubles as the corresponding positional constructor parameter.
 fn parameters(d: u64) -> unit needs { native } {
     let fields = is_nominal(d);
+    if eat("<") {
+        // Diagnose a shadowed name at its declaration even though generic
+        // functions and records are otherwise outside the PE subset.
+        while !eat(">") {
+            let parameter_name = identifier();
+            require_at(find_constant(parameter_name) == 0, "invalid type parameter", parameter_name);
+            if !eat(",") { require(peek(0) == 62, "expected >") }
+        };
+        require(false, "unsupported type parameters")
+    };
     need("(");
     while !eat(")") {
         let i = arity(d);
@@ -267,21 +325,12 @@ fn variants(d: u64) -> unit needs { native } {
     require(arity(d) != 0, "empty enum")
 }
 
-fn nominal_declaration(at: u64, variant: bool) -> unit needs { native } {
-    // Cell 67 marks the end of the preceding function. A subsequent
-    // type must begin in a different input file.
-    if cell(67) != 0 {
-        let boundary = fold i in range(cell(63)) with found = false {
-            let start = cell(source_file(i));
-            found || (start > cell(67) && start <= at)
-        };
-        require_at(boundary, if variant { "enum must precede functions" } else { "record must precede functions" }, at);
-        set(67, 0)
-    };
+fn nominal_declaration(variant: bool) -> unit needs { native } {
     let name = identifier();
+    require_at(find_constant(name) == 0, "duplicate constant", name);
     require_at(uppercase(name), if variant { "expected uppercase enum name" } else { "expected uppercase record name" }, name);
     require_at(cell(65) < 256, "too many records and enums", name);
-    require_at(find_nominal(name) == 0 && find_helper(name) == 0, "duplicate record or enum", name);
+    require_at(find_nominal(name) == 0, "duplicate record or enum", name);
     let d = nominal_slot(cell(65));
     set(d, name);
     if variant {
@@ -343,7 +392,7 @@ fn helper_body(d: u64) -> unit needs { native } {
         need("{");
         require_at(parse_expression(true, return_type(d)) == return_type(d),
             "function return type mismatch", cell(d));
-        check_signature_range(d, 16);
+        check_signature_range(d, 16, cell(d));
         end_try_block(return_type(d));
         need("}")
     };
@@ -392,33 +441,107 @@ fn check_cycles() -> unit needs { native } {
     }
 }
 
-fn parse() -> unit needs { native } {
-    // A NUL is invalid even when hidden inside a line comment.
-    for i in range(cell(1)) {
-        if cell(add(1024, i)) == 0 {
-            set(0, i);
-            require(false, "NUL in source")
-        }
-    };
-    let entry = helper(helper_limit());
+// Store function spans separately from the source file table. This lets
+// every signature see later files' constants while retaining the original
+// file, line and column for every name and range endpoint.
+fn function_span(i: u64) -> u64 { add(610000, mul(i, 2)) }
+
+fn save_functions(start: u64, end: u64) -> unit needs { native } {
+    if start < end {
+        let span = function_span(cell(79));
+        set(span, start);
+        set(add(span, 1), end);
+        inc(79)
+    }
+}
+
+fn declarations() -> unit needs { native } {
     skip();
     while cell(0) < cell(1) {
         let at = cell(0);
-        let variant = eat("enum");
-        if variant || eat("record") {
-            nominal_declaration(at, variant)
+        if eat("const") {
+            if cell(76) != 0 {
+                // A dependency cannot take a final operand or terminator
+                // from its importer. Point to the incomplete declaration.
+                let start = cell(0);
+                skip();
+                while peek(0) != 59 && peek(0) != 256 { advance(1); skip() };
+                require_at(peek(0) == 59, "missing constant terminator", at);
+                set(0, start)
+            };
+            constant_declaration()
         } else {
-            need("fn");
-            if eat("main") {
-                require(cell(add(entry, 2)) == 0, "duplicate main");
-                need("("); need(")"); need("->"); need("unit");
-                index_body(entry)
-            } else {
-                helper_declaration()
-            }
+            let variant = eat("enum");
+            if !variant && !eat("record") { break };
+            nominal_declaration(variant)
         };
         skip()
+    }
+}
+
+fn collect_declarations() -> unit needs { native } {
+    let total = cell(1);
+    let next = fold i in range(cell(67)) with start = 0 {
+        let file = cell(add(FILE_ORDER, i));
+        let begin = cell(add(file, 4));
+        let end = cell(add(file, 3));
+        if cell(76) != 0 {
+            // Visit each module in dependency order with a private EOF.
+            set(0, begin);
+            set(1, end);
+            declarations();
+            save_functions(cell(0), end);
+            start
+        } else {
+            // Explicit fragments can split a declaration or a function.
+            // A prefix already consumed by an earlier file is skipped.
+            if begin < start || begin == end { start } else {
+                set(0, begin);
+                declarations();
+                if cell(0) == begin { start } else {
+                    save_functions(start, begin);
+                    cell(0)
+                }
+            }
+        }
     };
+    set(1, total);
+    if cell(76) == 0 { save_functions(next, total) }
+}
+
+fn index_functions(entry: u64) -> unit needs { native } {
+    skip();
+    while cell(0) < cell(1) {
+        let at = cell(0);
+        require_at(!eat("const"), "constants must precede functions", at);
+        require_at(!eat("record"), "record must precede functions", at);
+        require_at(!eat("enum"), "enum must precede functions", at);
+        need("fn");
+        skip();
+        let name = cell(0);
+        require_at(find_constant(name) == 0, "duplicate constant", name);
+        if eat("main") {
+            require(cell(add(entry, 2)) == 0, "duplicate main");
+            need("("); need(")"); need("->"); need("unit");
+            index_body(entry)
+        } else {
+            helper_declaration()
+        };
+        skip()
+    }
+}
+
+fn parse() -> unit needs { native } {
+    let entry = helper(helper_limit());
+    let total = cell(1);
+    collect_declarations();
+    for i in range(cell(79)) {
+        let span = function_span(i);
+        set(0, cell(span));
+        set(1, cell(add(span, 1)));
+        index_functions(entry)
+    };
+    set(1, total);
     require(cell(add(entry, 2)) != 0, "missing main");
     // Discard the index pass's string bytes. Keep the existing operation
     // layout of all helpers followed by main, regardless of source order.

@@ -1,3 +1,13 @@
+const SOURCE_LIMIT: u64 = 256 * 1024;
+const FILE_LIMIT: u64 = 2048;
+const FILE_BUCKETS: u64 = 600000;
+const FILE_ORDER: u64 = FILE_BUCKETS + FILE_LIMIT;
+const IMPORT_PATH: u64 = FILE_ORDER + FILE_LIMIT;
+const CONSTANT_LIMIT: u64 = 2048;
+const CONSTANT_BUCKETS: u64 = 560000;
+const CONSTANT_ROWS: u64 = CONSTANT_BUCKETS + CONSTANT_LIMIT;
+const CONSTANT_STACK: u64 = CONSTANT_ROWS + 3 * CONSTANT_LIMIT;
+
 // Source occupies cells 1024..263167. Descriptors at 300000 hold each
 // operation, operand and auxiliary value (type for slot loads/stores).
 // The packed literal pool occupies cells 520000..557499.
@@ -12,9 +22,10 @@ fn set(i: u64, x: u64) -> unit needs { native } {
 }
 fn inc(i: u64) -> unit needs { native } { set(i, add(cell(i), 1)) }
 
-// File records hold combined source start, packed path offset and path length.
+// File records hold source start, packed path offset and length, source end,
+// cursor after imports, DFS parent or mark, directory length and path link.
 // Cells 63 and 64 count input files and path bytes respectively.
-fn source_file(i: u64) -> u64 { add(283000, mul(i, 3)) }
+fn source_file(i: u64) -> u64 { add(580000, mul(i, 8)) }
 
 // Cell 60 advances through a scratch diagnostic at 264000..268999.
 fn append_char(c: u64) -> unit needs { native } {
@@ -119,12 +130,13 @@ fn need(s: bytes) -> unit needs { native } { require(eat(s), s) }
 
 fn number() -> u64 needs { native } {
     skip();
+    let start = cell(0);
     require(decimal(peek(0)), "expected unsigned decimal");
     set(8, 0);
     while decimal(peek(0)) {
         let n = cell(8);
         let d = sub(peek(0), 48);
-        require(n < 1844674407370955161 || (n == 1844674407370955161 && d <= 5), "integer overflow");
+        require_at(n < 1844674407370955161 || (n == 1844674407370955161 && d <= 5), "integer overflow", start);
         set(8, add(mul(n, 10), d));
         advance(1)
     };
@@ -310,9 +322,8 @@ fn scalar_annotation() -> u64 needs { native } {
 
 fn integer_bound(limit: u64) -> u64 needs { native } {
     skip();
-    require(decimal(peek(0)), "expected integer bound");
     let start = cell(0);
-    let n = number();
+    let n = constant_expression(true);
     require_at(n <= limit, "integer bound exceeds type", start);
     n
 }
@@ -333,16 +344,22 @@ fn builtin_type() -> u64 needs { native } {
     let ty = if eat("result") { result_annotation() } else {
         if eat("option") { option_annotation() } else { scalar_annotation() }
     };
-    if ty == 1 && eat("[") {
+    if ty == 1 { integer_range() };
+    ty
+}
+
+fn integer_range() -> unit needs { native } {
+    if eat("[") {
         let limit = cell(24);
         let lo = integer_bound(limit);
         require(eat("..="), "expected ..=");
+        skip();
+        let high = cell(0);
         let hi = integer_bound(limit);
-        require(lo <= hi, "empty integer range");
+        require_at(lo <= hi, "empty integer range", high);
         need("]");
         bounds(lo, hi)
-    };
-    ty
+    }
 }
 
 fn resolve_type(ref: u64) -> u64 needs { native } {
@@ -372,6 +389,117 @@ fn same_name(a: u64, b: u64) -> bool needs { native } {
     !name_char(cell(add(add(1024, a), cell(18)))) && !name_char(cell(add(add(1024, b), cell(18))))
 }
 
+// Bucket heads link (name, value, next) rows in the constant table.
+// Cell 72 counts published constants. Compare the full
+// spelling even on a hash hit. A zero value is distinct from a miss.
+fn constant_bucket(name: u64) -> u64 needs { native } {
+    let start = add(1024, name);
+    set(18, 0);
+    while name_char(cell(add(start, cell(18)))) { inc(18) };
+    let hash = fold i in range(cell(18)) with h = 2166136261 {
+        mul(h ^ cell(add(start, i)), 16777619)
+    };
+    add(CONSTANT_BUCKETS, hash % CONSTANT_LIMIT)
+}
+
+fn find_constant(name: u64) -> u64 needs { native } {
+    if cell(72) == 0 { 0 } else {
+        set(75, cell(constant_bucket(name)));
+        while cell(75) != 0 && !same_name(cell(cell(75)), name) {
+            set(75, cell(add(cell(75), 2)))
+        };
+        cell(75)
+    }
+}
+
+fn publish_constant(name: u64, value: u64) -> unit needs { native } {
+    let bucket = constant_bucket(name);
+    let d = add(CONSTANT_ROWS, mul(cell(72), 3));
+    set(d, name);
+    set(add(d, 1), value);
+    set(add(d, 2), cell(bucket));
+    set(bucket, d);
+    inc(72)
+}
+
+// Range endpoints can occur inside live expression frames. Use a separate
+// stack following the constant table. Each entry holds an arithmetic op
+// (zero for an open parenthesis), its source offset and the left value.
+// Cells 73 and 74 hold the depth and the current exact value.
+fn constant_push(op: u64) -> unit needs { native } {
+    require(cell(73) < 512, "constant expression nesting limit");
+    let p = add(CONSTANT_STACK, mul(cell(73), 3));
+    set(p, op);
+    set(add(p, 1), cell(0));
+    set(add(p, 2), cell(74));
+    inc(73);
+    advance(1)
+}
+
+fn constant_operand(bound: bool) -> u64 needs { native } {
+    skip();
+    while peek(0) == 40 { constant_push(0); skip() };
+    if decimal(peek(0)) { number() } else {
+        let at = cell(0);
+        let word = name_char(peek(0));
+        let d = if word {
+            let name = identifier();
+            skip();
+            require_at(peek(0) != 40, "call in constant expression", at);
+            find_constant(name)
+        } else { 0 };
+        if d == 0 {
+            set(0, at);
+            require(!bound, "expected integer bound");
+            let unknown_name = word && !eat("true") && !eat("false");
+            require_at(false, if unknown_name { "unknown constant" } else { "expected constant expression" }, at)
+        };
+        cell(add(d, 1))
+    }
+}
+
+fn constant_binary(op: u64, at: u64, x: u64, y: u64) -> u64 needs { native } {
+    if op == 20 {
+        require_at(add(x, y) >= y, "possible addition overflow", at);
+        add(x, y)
+    } else { if op == 21 {
+        require_at(x >= y, "possible underflow", at);
+        sub(x, y)
+    } else { if op == 22 {
+        if y > 0 { require_at(x <= 18446744073709551615 / y, "possible multiplication overflow", at) };
+        mul(x, y)
+    } else { if op == 23 || op == 24 {
+        if y > 0 { if op == 23 { x / y } else { x % y } } else {
+            require_at(false, "possible division by zero", at);
+            0
+        }
+    } else {
+        if op == 25 { x & y } else { if op == 26 { x | y } else { x ^ y } }
+    } } } }
+}
+
+fn constant_expression(bound: bool) -> u64 needs { native } {
+    set(73, 0);
+    set(74, constant_operand(bound));
+    // Only arithmetic operators have precedence >= 5. Reduce ties first
+    // to preserve left associativity and check every intermediate value.
+    while cell(73) != 0 || precedence(infix()) >= 5 {
+        let op = infix();
+        let p = add(sub(CONSTANT_STACK, 3), mul(cell(73), 3));
+        if precedence(op) >= 5 && (cell(73) == 0 || precedence(op) > precedence(cell(p))) {
+            constant_push(op);
+            set(74, constant_operand(bound))
+        } else {
+            set(73, sub(cell(73), 1));
+            if cell(p) == 0 { need(")") } else {
+                set(74, constant_binary(cell(p), cell(add(p, 1)), cell(add(p, 2)), cell(74)))
+            }
+        }
+    };
+    require(infix() == 0, "expected unsigned constant operator");
+    cell(74)
+}
+
 // Names point into the source. Scope exit restores the local count in 16.
 fn variable(i: u64) -> u64 { add(270000, mul(i, 4)) }
 
@@ -382,6 +510,7 @@ fn lookup(name: u64) -> u64 needs { native } {
 }
 
 fn declare(name: u64, ty: u64) -> unit needs { native } {
+    require_at(find_constant(name) == 0, "shadowed binding", name);
     let slot = cell(16);
     let end = add(slot, width(ty));
     require(end <= 64, "local slot limit");
@@ -391,7 +520,7 @@ fn declare(name: u64, ty: u64) -> unit needs { native } {
     if end > 32 {
         let tags = fold i in range(slot) with n = if is_option(ty) { 1 } else { 0 } {
             let v = variable(i);
-            if cell(v) != 262144 && is_option(cell(add(v, 1))) { add(n, 1) } else { n }
+            if cell(v) != SOURCE_LIMIT && is_option(cell(add(v, 1))) { add(n, 1) } else { n }
         };
         require_at(add(end, tags) <= 64, "too many local slots (limit 64)", name)
     };
@@ -402,7 +531,17 @@ fn declare(name: u64, ty: u64) -> unit needs { native } {
     set(add(variable(slot), 3), cell(24));
     // Only the first word has a name. Clear stale bindings from a
     // sibling scope that may have used the remaining words as scalars.
-    for i in range(sub(width(ty), 1)) { set(variable(add(add(slot, 1), i)), 262144) };
+    for i in range(sub(width(ty), 1)) { set(variable(add(add(slot, 1), i)), SOURCE_LIMIT) };
+    // Each record word owns its field's interval, including word zero.
+    // A guard can narrow one binding without changing the shared type.
+    if is_nominal(ty) && !is_enum(ty) {
+        for i in range(arity(ty)) {
+            let v = variable(add(slot, i));
+            let pair = signature_range(ty, i);
+            set(add(v, 2), cell(pair));
+            set(add(v, 3), cell(add(pair, 1)))
+        }
+    };
     set(16, end)
 }
 
@@ -446,10 +585,12 @@ fn load_signature_range(d: u64, i: u64) -> unit needs { native } {
     bounds(cell(pair), cell(add(pair, 1)))
 }
 
-fn check_signature_range(d: u64, i: u64) -> unit needs { native } {
+fn check_signature_range(d: u64, i: u64, at: u64) -> unit needs { native } {
     let pair = signature_range(d, i);
-    require(fits_bounds(cell(pair), cell(add(pair, 1))),
-        if i == 16 { "return outside declared range" } else { "argument outside declared range" })
+    require_at(fits_bounds(cell(pair), cell(add(pair, 1))),
+        if i == 16 { "return outside declared range" } else {
+            if is_nominal(d) { "field outside declared range" } else { "argument outside declared range" }
+        }, at)
 }
 
 // Computed records and enums use eight words after the argument slots.
@@ -465,20 +606,26 @@ fn project(ty: u64, slot: u64) -> u64 needs { native } {
     require_at(i < 8, "unknown field", name);
     skip();
     require(peek(0) != 61 || peek(1) == 61, "record fields are immutable");
-    load_signature_range(ty, i);
+    if slot < 64 {
+        let v = variable(add(slot, i));
+        bounds(cell(add(v, 2)), cell(add(v, 3)))
+    } else { load_signature_range(ty, i) };
     let scalar = parameter_type(ty, i);
     enqueue(8, add(slot, i), scalar);
     scalar
+}
+
+fn integer_literal(n: u64) -> u64 needs { native } {
+    bounds(n, n);
+    enqueue(4, n, 0);
+    1
 }
 
 fn leaf() -> u64 needs { native } {
     unknown();
     skip();
     if decimal(peek(0)) {
-        let n = number();
-        bounds(n, n);
-        enqueue(4, n, 0);
-        1
+        integer_literal(number())
     } else {
         if eat("\"") {
             let start = cell(4);
@@ -501,8 +648,8 @@ fn leaf() -> u64 needs { native } {
                         let name = identifier();
                         let slot = lookup(name);
                         require_at(slot < 64, "unknown binding", name);
-                        bounds(cell(add(variable(slot), 2)), cell(add(variable(slot), 3)));
                         let ty = cell(add(variable(slot), 1));
+                        if !is_nominal(ty) { bounds(cell(add(variable(slot), 2)), cell(add(variable(slot), 3))) };
                         if eat(".") { project(ty, slot) } else {
                             enqueue(8, slot, ty);
                             ty
@@ -546,7 +693,7 @@ fn finish_jumps(chain: u64) -> unit needs { native } {
 // effects, operation span and emitted RVA. Slots 8..9 hold return bounds,
 // 10 the flattened parameter count, 11 the call convention and 14..15 the DFS.
 // The last descriptor holds main outside the callable helper table.
-// Together they occupy 274000..282207, before the input files at 283000.
+// Together they occupy 274000..282207.
 fn helper_limit() -> u64 { 512 }
 fn helper(i: u64) -> u64 { add(274000, mul(i, 16)) }
 fn arity(d: u64) -> u64 needs { native } { cell(add(d, 1)) }

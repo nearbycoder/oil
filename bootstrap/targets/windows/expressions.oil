@@ -2,7 +2,7 @@
 // current type (0 requests another operand), 23 and 24 hold u64 bounds.
 // A nonzero binding power marks an infix operator. Zero denotes a call
 // or a parenthesized subexpression. Each frame gets two temporary slots.
-fn expression_frame(depth: u64) -> u64 { add(271400, mul(depth, 18)) }
+fn expression_frame(depth: u64) -> u64 { add(271000, mul(depth, 18)) }
 fn frame() -> u64 needs { native } { expression_frame(cell(19)) }
 fn field(i: u64) -> u64 needs { native } { cell(add(frame(), i)) }
 fn save(i: u64, x: u64) -> unit needs { native } { set(add(frame(), i), x) }
@@ -141,7 +141,7 @@ fn numeric(op: u64) -> unit needs { native } {
             bounds(add(a, x), add(b, y))
         };
         if op == 21 {
-            require_at(a >= y, "possible subtraction underflow", field(7));
+            require_at(a >= y, "possible underflow", field(7));
             bounds(sub(a, y), sub(b, x))
         };
         if op == 22 {
@@ -280,6 +280,7 @@ fn helper_call(d: u64, slot: u64, name: u64) -> unit needs { native } {
 // Call frames hold the declaration, selected parameter, call site and
 // saved argument depth in fields 2..5. For labeled constructors, field 6
 // counts labels and fields 7..14 map declaration indices to staged slots.
+// Field 16 records the current argument expression's first byte.
 fn start_argument(d: u64, position: u64) -> unit needs { native } {
     save(17, position);
     skip();
@@ -312,7 +313,9 @@ fn start_argument(d: u64, position: u64) -> unit needs { native } {
         set(0, at);
         require(position < arity(d) && peek(0) != 41, "wrong argument count");
         save(3, position)
-    }
+    };
+    skip();
+    save(16, cell(0))
 }
 
 // Only some(...) and an unbound bare none construct options. Existing
@@ -362,7 +365,14 @@ fn user_operand() -> bool needs { native } {
             skip(); save(7, cell(0));
             true
         } else {
-            if call { user_call(name, ty) } else { set(0, name); false }
+            let constant = find_constant(name);
+            if constant != 0 {
+                require_at(!call, "constant is not callable", name);
+                set(20, integer_literal(cell(add(constant, 1))));
+                true
+            } else {
+                if call { user_call(name, ty) } else { set(0, name); false }
+            }
         }
     }
 }
@@ -512,7 +522,7 @@ fn stage_argument(d: u64, i: u64) -> bool needs { native } {
             "result argument mismatch"
         } else { "function argument type mismatch" })
     };
-    check_signature_range(d, i);
+    check_signature_range(d, i, field(16));
     let count = if field(6) == 0 { add(i, 1) } else { field(6) };
     if staged(d) {
         let next = add(cell(68), width(expected));
@@ -745,8 +755,8 @@ fn split_guard(proof: u64, v: u64, op: u64, n: u64, reversed: bool) -> unit need
     }
 }
 
-// Require the whole condition to be a comparison of a local and an
-// integer literal, in either order. A compound test cannot qualify.
+// A literal or constant must be compared directly with a scalar local
+// or one immutable field. A computed record uses the separate value area.
 fn comparison_guard(start: u64, proof: u64) -> unit needs { native } {
     set(proof, 0);
     if cell(3) == add(start, 4) && cell(descriptor(add(start, 1))) == 9 {
@@ -756,12 +766,10 @@ fn comparison_guard(start: u64, proof: u64) -> unit needs { native } {
         let reversed = cell(lhs) == 4;
         let local = if reversed { rhs } else { lhs };
         let literal_op = if reversed { lhs } else { rhs };
-        if cell(local) == 8 && cell(add(local, 1)) < 64 &&
+        if cell(local) == 8 && cell(add(local, 1)) < cell(16) && cell(add(local, 2)) == 1 &&
                 cell(literal_op) == 4 && op >= 30 && op <= 35 {
             let v = variable(cell(add(local, 1)));
-            if cell(v) != 262144 && cell(add(v, 1)) == 1 {
-                split_guard(proof, v, op, cell(add(literal_op, 1)), reversed)
-            }
+            split_guard(proof, v, op, cell(add(literal_op, 1)), reversed)
         }
     }
 }
@@ -866,9 +874,8 @@ fn clear_match_jumps(state: u64, count: u64) -> unit needs { native } {
 }
 
 // A none arm has no binding. An inner match can start at the same local
-// count. Expression matches use 269000..269959 by expression depth.
-// Statement matches have no expression frame. Give them a separate
-// stack at 270300..271259 by block depth, before expression frames.
+// count, so index by depth. Statement matches have no expression frame
+// and stay live while expressions in their arms use the other stack.
 // Store incoming bounds, subject type, counts of unseen and uncovered tags,
 // the exit chain, the last tag mismatch and up to eight guard continuations.
 fn start_match(subject: u64) -> u64 needs { native } {
@@ -876,7 +883,7 @@ fn start_match(subject: u64) -> u64 needs { native } {
     need("{");
     require(cell(16) < 64, "local slot limit");
     let state = if cell(19) == 0 {
-        add(270300, mul(sub(cell(22), 1), 15))
+        add(572000, mul(sub(cell(22), 1), 15))
     } else { add(269000, mul(sub(cell(19), 1), 15)) };
     let count = if is_enum(subject) { arity(subject) } else { 2 };
     set(state, cell(23)); set(add(state, 1), cell(24));
@@ -1081,7 +1088,7 @@ fn fold_value() -> unit needs { native } {
         need("=");
         require(cell(16) <= 61, "no slots for fold");
         save(9, cell(16)); save(10, cell(24));
-        set(variable(cell(16)), 262144);
+        set(variable(cell(16)), SOURCE_LIMIT);
         enqueue(9, cell(16), 1);
         inc(16);
         save(6, 1);
