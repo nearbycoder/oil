@@ -72,6 +72,11 @@ def verify(executable, runner):
         compare(["-f", "missing.jq"], b"1")
         compare(["-f", "nul.jq"], b'{"v":42}\n')
         compare(["-f", "blank"], b"false")
+        nested = '{"z":{"ß":"💧","a":1},"b":[{"é":"A","h":false}],"a":null}'.encode()
+        compare(["-cSa", "."], nested)
+        compare(["--sort-keys", "--ascii-output", "."], nested)
+        compare(["-ca", ".z"], nested)
+        compare(["--unbuffered", "-r", ".v", "part one"])
         compare(["--bad-option", "."], b"0")
         compare(["-rsz", "."], b"true")
 
