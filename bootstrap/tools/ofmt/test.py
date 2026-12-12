@@ -47,6 +47,8 @@ def groups():
     for bad in (b"[}", b"{]", b"[)", b"(]"):
         check(bad, status=2, stderr=b"ofmt mismatched closer at byte 1\n")
     check(b"u64[0..=255", status=2, stderr=b"ofmt unclosed delimiter at byte 3\n")
+    check(b"x:result<u64,bool", status=2, stderr=b"ofmt unclosed delimiter at byte 8\n")
+    check(b"x:result<u64,bool]", status=2, stderr=b"ofmt mismatched closer at byte 17\n")
     check(b"{}\n(", status=2, stderr=b"ofmt unclosed delimiter at byte 3\n")
     check(b"(" * 2049, status=2, stderr=b"ofmt too deeply nested at byte 2048\n")
 
@@ -192,12 +194,34 @@ fn test_fold() -> bool {
         canonical(flat, split if size > 40 else flat, args)
 
 
+def typed_results():
+    canonical(b"fn f(borrow b:slice,h:result<u64,bytes>)->result<bool,bytes>{ok(true)}",
+              b"fn f(\n    borrow b: slice,\n    h: result<u64, bytes>\n"
+              b") -> result<bool, bytes> {\n    ok(true)\n}\n", ("--width", "40"))
+    canonical(b"borrow x:slice=input;let a:result < u64 , bytes > = ok(1);"
+              b"let b:result<bool,bytes>=ok(true);",
+              b"borrow x: slice = input;\nlet a: result<u64, bytes> = ok(1);\n"
+              b"let b: result<bool, bytes>= ok(true);\n")
+    canonical(b"let z:result<VeryLengthyTypeName,AnotherLongType>=// assign\nok(x);",
+              b"let z: result<\n    VeryLengthyTypeName,\n    AnotherLongType\n"
+              b">= // assign\n    ok(x);\n", ("--width", "40"))
+    canonical(b"fn f(a:result<u64,// one\nbool>)->result<bool,bytes>{ok(true)}",
+              b"fn f(\n    a: result<\n        u64, // one\n        bool\n    >\n"
+              b") -> result<bool, bytes> {\n    ok(true)\n}\n", ("--width", "40"))
+    canonical(b"fn f(result:u64,borrow:u64)->bool{result<borrow&&borrow>=result}",
+              b"fn f(result: u64, borrow: u64) -> bool {\n    result < borrow && borrow >= result\n}\n")
+    canonical(b"match r{err(e){1}ok(x){n}};match c{C.No(x){0}C.Yes(y){1}}",
+              b"match r {\n    err(e) {\n        1\n    }\n    ok(x) {\n        n\n    }\n};\n"
+              b"match c {\n    C.No(x) {\n        0\n    }\n    C.Yes(y) {\n        1\n    }\n}\n")
+
+
 def formatting():
     literals()
     widths()
     crlf()
     modules_and_bindings()
     records()
+    typed_results()
     report(b"ok(1)\n", 0, changed=False, inputBytes=6, outputBytes=6)
     report(b"x", 1, changed=True, inputBytes=1, outputBytes=2, byte=1, line=1, column=2)
     report(b" ", 1, changed=True, inputBytes=1, outputBytes=0, byte=0, line=1, column=1)
@@ -282,7 +306,8 @@ def formatting():
 
     # A return type or capability list can overflow an otherwise short
     # parameter list. Include the closing brace of an empty body.
-    for tail in (b" -> unit {}", b" -> unit needs { stdout } {}", b" -> u64 {\n    1\n}",
+    for tail in (b" -> result<u64, ParseError> needs { native } {\n    ok(1)\n}",
+                 b" -> unit {}", b" -> unit needs { stdout } {}", b" -> u64 {\n    1\n}",
                  b" -> u64[1..=7] {\n    1\n}", b" -> u64[1..=7] needs { native } {\n    1\n}"):
         for size in (96, 97):
             head = b"export fn render("

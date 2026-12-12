@@ -110,6 +110,14 @@ the full source and layout.
 - Write parameter, binding and return bounds as `u64[0..=255]`. Treat
   `..=` as a single operator and match brackets like other delimiters.
   A comment inside the brackets moves the bounds onto indented lines.
+- Keep typed results together as `result<Header, DecodeError>` in
+  signatures and annotations. The comma separates payloads inside the
+  type, so it never splits a surrounding parameter list. A comparison
+  such as `result < limit` keeps its spaces. For an assignment, prefer
+  `let r: result<bool, bytes> = ok(true);`. If the input joins the
+  closing angle and equals sign as `>=`, the formatter preserves that
+  single token. Use `borrow data: slice` and `borrow view = data;` for
+  a read-only parameter and local binding.
 - Format propagation as `let x = try run(plan, first, second);`. Leave
   a space before a parenthesized operand, as in `let x = try (read());`.
   A function named `try` keeps ordinary call spacing in other contexts.
@@ -151,7 +159,10 @@ rebuilds of the compiler and formatter. All formatted copies stay in memory
 or a temporary directory.
 
 The record tests check typed bindings, constructors, field access and a
-record-valued fold. Set `OIL_REFERENCE` to the absolute path of the reference
+record-valued fold. The [typed examples](../../tests/typed/pass/) and
+[packet decoder](../../tests/portable/packet.oil) also check identical
+executables and expected stdout after formatting with inserted comments,
+narrow widths and CRLF. Set `OIL_REFERENCE` to the absolute path of the reference
 compiler to run the record program's test before and after formatting.
 Set `OIL_SEED` to a record-capable native compiler's absolute path to
 compare the executable bytes produced from both versions.

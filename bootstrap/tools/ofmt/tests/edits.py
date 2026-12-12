@@ -57,6 +57,8 @@ def verify(command):
         case(source)
         case(source, "--crlf")
     case(b"fn f(a:bytes,b:u64)->unit needs{stdout,native}{print(a);print(b)}", "--width", "40")
+    case(b"fn f(borrow x:slice)->result<Header,Problem>{let x:result<bool,bytes>=ok(true);"
+         b"let y:result<bool,bytes> =err(\"bad\");}", "--width", "40", "--crlf")
     case(b"use math ;fn f(x:u64 [ 0 ..= 255 ])->result{let n=try run(plan,x,enabled);ok(n)}",
          "--width", "40", "--crlf")
     case(b"use math;record Point(x:u64,y:u64 [0 ..= 10],on:bool);record Flag(on:bool);"

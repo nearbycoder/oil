@@ -52,15 +52,15 @@ fn capabilities(after: u64) -> u64 needs { native } {
     }
 }
 
-// A function header continues past ')' through the result type (including
-// its bounds), capabilities and opening brace. A comment ends the line.
+// Include the return type's bounds or result payloads, capabilities
+// and opening brace. A comment ends the line.
 fn signature_tail(arrow: u64) -> u64 needs { native } {
     let result_type = wrap_add(arrow, 1);
     if result_type <= cell(4) && kind(arrow) == 259 && source_byte(start_of(arrow)) == 45 &&
         kind(result_type) == 256 {
         let result_bytes = wrap_add(4, width(result_type));
         let after = wrap_add(result_type, 1);
-        let rest = if after <= cell(4) && kind(after) == 91 {
+        let rest = if after <= cell(4) && (kind(after) == 91 || kind(after) == 261) {
             let info = cell(metadata(after));
             if (info & 8388608) != 0 {
                 1
@@ -160,8 +160,9 @@ fn structural_breaks(i: u64, depth: u64) -> u64 needs { native } {
             (kind(i) == 258 || is_word(i, "fn") || is_word(i, "export") || is_word(i, "model")) {
             2
         } else {
-            let statement = opens_block(prev) || kind(prev) == 59 ||
-                (closes_block(prev) && is_word(i, "err"));
+            let arm = kind(prev) == 125 && !effect(prev) && kind(i) == 256 &&
+                (is_word(i, "err") || is_word(i, "ok") || kind(wrap_add(i, 1)) == 46);
+            let statement = opens_block(prev) || kind(prev) == 59 || arm;
             let separator = kind(prev) == 44 && expanded(partner(prev));
             if separator || statement || kind(prev) == 258 || kind(i) == 258 {
                 1
@@ -212,7 +213,7 @@ fn wrap_condition(i: u64, indent: u64) -> bool needs { native } {
             if space_before(j) {
                 add_to(19, 1)
             };
-            if k == 40 || k == 91 {
+            if k == 40 || k == 91 || k == 261 {
                 add_to(19, cell(metadata(j)) / 4294967296);
                 set(18, wrap_add(partner(j), 1))
             } else {
@@ -232,7 +233,7 @@ fn pending_operand(i: u64) -> bool needs { native } {
     let k = kind(i);
     k == 259 || k == 33 || k == 37 || k == 38 || k == 42 || k == 43 || k == 45 || k == 46 ||
         k == 47 || k == 60 || k == 61 || k == 62 || k == 94 || k == 124 ||
-        (k == 256 && propagates(i))
+        (k == 256 && propagates(i)) || (k == 262 && width(i) == 2)
 }
 
 fn layout() -> unit needs { native, stdout } {
@@ -266,7 +267,7 @@ fn layout() -> unit needs { native, stdout } {
                 }
             }
         };
-        if k == 40 || k == 91 || (k == 123 && effect(i)) {
+        if k == 40 || k == 91 || k == 261 || (k == 123 && effect(i)) {
             choose_layout(i)
         };
         copy(start_of(i), width(i));
@@ -276,7 +277,7 @@ fn layout() -> unit needs { native, stdout } {
         if opens_block(i) {
             wrap_add(indent, wrap_add(1, continuation_indent(i)))
         } else {
-            if k == 40 || k == 91 {
+            if k == 40 || k == 91 || k == 261 {
                 wrap_add(indent, continuation_indent(i))
             } else {
                 if continuation_indent(i) == 1 {

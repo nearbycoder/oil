@@ -24,15 +24,33 @@ fn propagates(i: u64) -> bool needs { native } {
 }
 
 fn opening(k: u64) -> bool {
-    k == 40 || k == 91 || k == 123
+    k == 40 || k == 91 || k == 123 || k == 261
 }
 
 fn closing(k: u64) -> bool {
-    k == 41 || k == 93 || k == 125
+    k == 41 || k == 93 || k == 125 || k == 262
 }
 
 fn opener(depth: u64) -> u64 needs { native } {
     cell(wrap_add(63, depth))
+}
+
+// Only a type position introduces a result group. An expression such
+// as result < n still uses ordinary comparison spacing. Keep the lexer's
+// >= token intact when it closes a local annotation before assignment.
+fn result_delimiter(i: u64, k: u64, depth: u64) -> u64 needs { native } {
+    let before = cell(7);
+    let annotation = kind(before) == 58 ||
+        (kind(before) == 259 && source_byte(start_of(before)) == 45);
+    if k == 60 && annotation && is_word(cell(6), "result") {
+        261
+    } else {
+        if depth != 0 && kind(opener(depth)) == 261 && source_byte(start_of(i)) == 62 {
+            262
+        } else {
+            k
+        }
+    }
 }
 
 fn requires_space(i: u64) -> bool needs { native } {
@@ -43,7 +61,7 @@ fn requires_space(i: u64) -> bool needs { native } {
         !is_word(prev, "match") && !propagates(prev);
     let bounds = (a == 256 && b == 91) || a == 91 || a == 260 || b == 260 || b == 93;
     let joined = a == 40 || a == 46 || b == 46 || (a == 33 && b != 61 && b != 259) || call ||
-        (a == 123 && b == 125);
+        (a == 123 && b == 125) || a == 261 || b == 261 || b == 262;
     b == 258 || (!joined && !bounds && b != 41 && b != 44 && b != 58 && b != 59)
 }
 
@@ -86,9 +104,9 @@ fn close_group(depth: u64, i: u64) -> u64 needs { native, stdout } {
         stop("groups", "ofmt unexpected closer at byte", start_of(i))
     };
     let open = opener(depth);
-    // ')' follows '(' by one ASCII code. Both ']' and '}' are two past the opener.
-    let expected = if kind(open) == 40 {
-        41
+    // Parentheses and result tags are consecutive. Brackets and braces differ by two.
+    let expected = if kind(open) == 40 || kind(open) == 261 {
+        wrap_add(kind(open), 1)
     } else {
         wrap_add(kind(open), 2)
     };
@@ -120,7 +138,15 @@ fn groups() -> unit needs { native, stdout } {
     // from identifiers, including a model named needs or a call to try().
     let unclosed = fold t in range(cell(4)) with depth = 0 {
         let i = wrap_add(t, 1);
-        let k = kind(i);
+        let raw = kind(i);
+        let k = if raw == 60 || raw == 62 || raw == 259 {
+            result_delimiter(i, raw, depth)
+        } else {
+            raw
+        };
+        if k != raw {
+            add_to(wrap_add(1000000, i), wrap_mul(wrap_sub(k, raw), 17592186044416))
+        };
         measure(depth, i, k);
         let next = if opening(k) {
             if depth == 2048 {
