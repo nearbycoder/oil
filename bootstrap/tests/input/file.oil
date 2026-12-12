@@ -33,6 +33,17 @@ fn main() -> unit needs { args, fs, native, stdin, stdout } {
     let data = arg(1);
     let missing = arg(2);
     check(read_byte(), 65);
+    error(stdin_restore(), 9);
+    for i in range(128) {
+        check(value(stdin_save()), 0);
+        error(stdin_save(), 16);
+        error(redirect_input(missing), 2);
+        check(value(redirect_input(data)), 0);
+        check(read_byte(), 0);
+        check(read_byte(), 1);
+        check(value(stdin_restore()), 0);
+        error(stdin_restore(), 9)
+    };
     error(file_read(data, 0, 18446744073709551615), 22);
     error(file_read(data, 18446744073709551615, 1), 22);
     error(file_read(data, 4194304, 1), 22);

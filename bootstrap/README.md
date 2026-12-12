@@ -227,6 +227,16 @@ with the low eight bits of the status. Normal return from main exits with
 zero. See the [runnable input checks](tests/input/file.oil) and run
 `python3 tests/input/verify.py` to exercise the file and stream boundaries.
 
+### Saving stdin across redirects
+
+`stdin_save()` and `stdin_restore()` both require
+`needs { native, fs, stdin }`. A successful call returns `ok(0)`. The
+single saved descriptor shares the original input position. Save, use
+`redirect_input(path)`, process the file, then restore to continue the
+original pipe. A second save fails with `err(16)`. Restoring an empty
+slot returns `err(9)`. Failed opens preserve both streams. A successful
+restore consumes and closes the saved descriptor.
+
 ### Environment
 
 `env(name: bytes) -> bytes` and `has_env(name: bytes) -> bool` require

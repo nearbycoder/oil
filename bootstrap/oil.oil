@@ -423,6 +423,8 @@ fn elf() -> unit needs { native, args, stdout } {
     // Preserve argv in r15/x28. r14/x27 is private stream state, initially
     // closed. High 32 bits hold a generation and low 32 bits hold fd + 1.
     ins("4989e74531f6", "fc030091fb031faa");
+    // r13/x26 is zero until stdin_save succeeds.
+    ins("4531ed", "fa031faa");
     set(15, branch(true));
     // Only a model runner returns an exit status. Unit main always exits 0.
     if cell(24) == 1 {
@@ -612,6 +614,10 @@ fn local_runtime() -> unit needs { native, args, stdout } {
 fn input_runtime() -> unit needs { native, args, stdout } {
     // Terminate with the low eight bits as the exit status.
     builtin("process_exit", 1, 4, 1, "0fb6f8b83c0000000f05", "001c4092a80b80d2010000d4");
+    // Keep one F_DUPFD_CLOEXEC descriptor above stderr, private to the runtime.
+    builtin("stdin_save", 0, 5, 19, "4d85ed752531ffbe06040000ba03000000b8480000000f054883f8fc74e74885c0780e4989c531c0eb0748c7c0f0ffffff4885c0790c48f7d8488d044501000000c34801c0", "ba0100b5000080d2c18080d2620080d2280380d2010000d41f1000b140ffff541f0000f1ab000054fa0300aa000080d202000014e00180921f0000f100a480dae1a79f9a2004008b");
+    // Install saved stdin with dup3. Invalidate the slot before closing it.
+    builtin("stdin_restore", 0, 5, 19, "4d85ed74254c89ef31f631d2b8240100000f054883f8fc74f34885c078134531edb8030000000f05eb0748c7c0f7ffffff4885c0790c48f7d8488d044501000000c34801c0", "fa0100b4e0031aaa010080d2020080d2080380d2010000d41f1000b140ffff541f0000f1eb000054e0031aaa1a0080d2280780d2010000d402000014000180921f0000f100a480dae1a79f9a2004008b");
     // Read stdin once, retry EINTR, expand 1..4096 requested bytes into checked cells.
     builtin("read_cells", 11, 5, 3, "4885c974594881f900100000775041b8000040004929c84c39c077424c8d0cc5000000104889ca4881ec001000004889e631ff31c00f054883f8fc74f64885c07e1331c9440fb6040e4d8904c948ffc14839c172ef4881c400100000eb0748c7c0eaffffff4885c0790c48f7d8488d044501000000c34801c0", "610300b43f0440f1280300540908a0d2290101cb1f0009eba80200540900a2d2260d008be20301aaff0740d1e1030091e80780d2000080d2010000d41f1000b1a0ffff541f0000f1ed000054030080d224686338c47823f8630400917f0000eb83ffff54ff07409102000014a00280921f0000f100a480dae1a79f9a2004008b");
     // Open first, replace descriptor zero only on success, close the temporary descriptor.
