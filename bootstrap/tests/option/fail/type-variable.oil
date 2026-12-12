@@ -1,0 +1,3 @@
+fn wrap<T>(x: T) -> option<T> { some(x) }
+
+fn main() -> unit {}

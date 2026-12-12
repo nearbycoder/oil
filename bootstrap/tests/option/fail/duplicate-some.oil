@@ -1,0 +1,3 @@
+fn main() -> unit {
+    match some(1) { some(a) {} none {} some(b) {} }
+}

@@ -1,0 +1,3 @@
+fn get() -> option<unit> { none }
+
+fn main() -> unit {}

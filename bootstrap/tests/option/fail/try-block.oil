@@ -1,0 +1,6 @@
+fn bad(value: result) -> option<u64> {
+    let n = try value;
+    some(n)
+}
+
+fn main() -> unit {}

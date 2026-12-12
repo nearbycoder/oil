@@ -1,0 +1,3 @@
+fn main() -> unit {
+    let value = fold i in range(1) with state = some(true) { some(i) };
+}

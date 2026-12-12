@@ -1,0 +1,28 @@
+// Exercise a forward call with distinct tags interleaved on the stack.
+fn main() -> unit needs { stdout } {
+    let max = 18446744073709551615;
+    let high = some(9223372036854775808);
+    let full = some(max);
+    let off = some(false);
+    let empty = some("");
+    report(full, err(max), off, ok(max), empty);
+    report(high, ok(max), none, err(true), some("abc"));
+    report(none, err(0), some(true), ok(0), none);
+    report(some(0), ok(0), none, err(false), some("x"))
+}
+
+fn convert(value: option<u64>) -> result<u64, bytes> {
+    match value { some(n) { ok(n) } none { err("absent") } }
+}
+
+fn report(value: option<u64>, status: result<u64, u64>, flag: option<bool>,
+          typed: result<u64, bool>, text: option<bytes>) -> unit needs { stdout } {
+    match convert(value) { ok(n) { print(n) } err(message) { print(message) } };
+    match status {
+        ok(n) { write("ok "); print(n) }
+        err(code) { write("err "); print(code) }
+    };
+    match flag { none { print("no flag") } some(b) { print(if b { "on" } else { "off" }) } };
+    match typed { err(b) { print(if b { "retry" } else { "stop" }) } ok(n) { print(n) } };
+    match text { some(s) { print(len(s)) } none { print("no text") } }
+}

@@ -1,0 +1,35 @@
+ambiguous.oil	cannot infer option payload
+binding.oil	binding type mismatch
+borrow.oil	invalid option payload type
+branch.oil	branches have different types
+call.oil	option argument mismatch
+duplicate-none.oil	duplicate match arm
+duplicate-some.oil	duplicate match arm
+export.oil	export requires scalar return
+fold.oil	fold type changed
+from-result.oil	option argument mismatch
+generic.oil	invalid type argument
+match-branches.oil	match branches have different types
+missing-none.oil	missing match arm
+missing-some.oil	missing match arm
+mixed-arms.oil	expected some or none
+narrow.oil	invalid option payload type
+nested.oil	invalid option payload type
+nested-result.oil	invalid result payload type
+none-call.oil	none takes no payload
+none-pattern.oil	none takes no payload
+option-pattern.oil	expected ok or err
+overflow.oil	possible addition overflow
+range.oil	invalid option payload type
+record.oil	invalid option payload type
+result-payload.oil	invalid option payload type
+return.oil	return type mismatch
+scalar.oil	option argument mismatch
+scope.oil	unknown binding
+slice.oil	invalid option payload type
+slots.oil	too many local slots (limit 64)
+to-result.oil	option argument mismatch
+try.oil	try expects result
+try-block.oil	block containing try must return result
+type-variable.oil	invalid option payload type
+unit.oil	invalid option payload type

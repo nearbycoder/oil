@@ -1,0 +1,27 @@
+fn mark(value: u64) -> u64 needs { stdout } {
+    write("payload ");
+    value
+}
+
+fn read(present: bool) -> option<u64> needs { stdout } {
+    write("read ");
+    if present { some(mark(42)) } else { none }
+}
+
+fn show(present: bool) -> unit needs { stdout } {
+    match read(present) {
+        none { print("miss") }
+        some(n) { print(n) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    show(false);
+    show(true);
+    // A direct constructor retains its checked interval for the arm.
+    let count = some(7);
+    print(match count { some(n) { 42 / n } none { 0 } });
+    // Keep an existing local named none usable as a value.
+    let none = 8;
+    match some(none) { some(n) { print(n) } none { print(0) } }
+}

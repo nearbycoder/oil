@@ -1,0 +1,3 @@
+fn bad() -> option<bool> { some("text") }
+
+fn main() -> unit {}

@@ -1,0 +1,17 @@
+record Row(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64);
+
+// Even none needs two slots. Only one remains after 7 rows, 3 options and n.
+fn full(row: Row, n: u64) -> unit {
+    let a = row;
+    let b = row;
+    let c = row;
+    let d = row;
+    let e = row;
+    let f = row;
+    let x = some(n);
+    let y = x;
+    let z = y;
+    let last: option<bool> = none;
+}
+
+fn main() -> unit {}

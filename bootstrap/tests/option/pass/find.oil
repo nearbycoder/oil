@@ -1,0 +1,41 @@
+// Keep the first matching index, including zero. An empty fold returns none.
+fn find(input: bytes, target: u64) -> option<u64> {
+    fold i in range(len(input)) with found = none {
+        match found {
+            some(first) { some(first) }
+            none { if byte_or(input, i, 0) == target { some(i) } else { none } }
+        }
+    }
+}
+
+fn starts_with(input: bytes, target: u64) -> option<bool> {
+    match find(input, target) {
+        none { none }
+        some(index) { some(index == 0) }
+    }
+}
+
+fn describe(flag: option<bool>) -> option<bytes> {
+    match flag {
+        some(first) { some(if first { "first" } else { "later" }) }
+        none { (none) }
+    }
+}
+
+fn show(input: option<bytes>) -> unit needs { stdout } {
+    match input {
+        none { print("absent") }
+        some(label) { write("found "); print(label) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let repeated = starts_with("aba", 97);
+    show(describe(repeated));
+    show(describe(starts_with("ab", 98)));
+    show(describe(starts_with("abc", 100)));
+    show(describe(starts_with("", 0)));
+    let missing:option<bytes>=none;
+    show(missing);
+    show(if false { none } else { some("last") })
+}

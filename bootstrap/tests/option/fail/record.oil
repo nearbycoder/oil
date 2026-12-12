@@ -1,0 +1,4 @@
+record Point(x: u64);
+fn get() -> option<Point> { none }
+
+fn main() -> unit {}

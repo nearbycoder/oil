@@ -1,0 +1,2 @@
+fn accept(x: option<bytes>) -> unit {}
+fn main() -> unit { accept(some(false)) }

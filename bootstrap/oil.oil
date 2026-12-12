@@ -1230,7 +1230,7 @@ fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
         stop("shadowed binding", sub(pos(name), 10000))
     };
     // Check the whole value before reserve_fields adds anonymous slots.
-    // A result with room for only its payload still points to its name.
+    // A tagged value with room for only its payload still points to its name.
     if add(cell(7), type_width(t)) > 64 {
         stop("too many local slots (limit 64)", if name == 0 { offset() } else { sub(pos(name), 10000) })
     };
@@ -1306,8 +1306,22 @@ fn is_result(t: u64) -> bool {
     t == 5 || (t >= 512 && t < 262144)
 }
 
+// 16 marks the option type constructor in annotations. IDs 17..19
+// encode its scalar payload, outside both type variables and result pairs.
+fn is_option(t: u64) -> bool {
+    t >= 17 && t <= 19
+}
+
+fn option_payload(t: u64) -> u64 {
+    sub(t, 16)
+}
+
+fn option_scalar(t: u64) -> bool {
+    t >= 1 && t <= 3
+}
+
 fn is_product(t: u64) -> bool {
-    is_result(t) || is_record(t)
+    is_result(t) || is_option(t) || is_record(t)
 }
 
 fn payload_type(t: u64, success: bool) -> u64 {
@@ -1326,7 +1340,7 @@ fn value_width(t: u64) -> u64 needs { native } {
 }
 
 fn type_width(t: u64) -> u64 needs { native } {
-    if t == 5 { 2 } else {
+    if t == 5 || is_option(t) { 2 } else {
         if is_result(t) {
             let a = value_width(payload_type(t, true));
             let b = value_width(payload_type(t, false));
@@ -1383,12 +1397,12 @@ fn type_parameters() -> unit needs { native, args, stdout } {
 }
 
 // Keep the ordinary decimal signature for scalar parameters. Digit 7
-// indexes a nominal type, specialized result or type variable. Digit 9
+// indexes a nominal type, specialized result, option or type variable. Digit 9
 // denotes a borrowed slice. The top 16 bits of the signature metadata
 // index the exact types in parameter order.
 fn parameter_digit(t: u64) -> u64 needs { native, args, stdout } {
     if t <= 6 || t == 9 { t } else {
-        must(cell(98) < 8192, "too many record parameters or typed results");
+        must(cell(98) < 8192, "too many indexed parameters (limit 8192)");
         inc(98);
         let row = add(4097152, cell(6));
         if cell(row) / 281474976710656 == 0 {
@@ -1562,7 +1576,7 @@ fn typename() -> u64 needs { native, args, stdout } {
                     if eat("slice") {
                         6
                     } else {
-                        if eat("unit") { 4 } else {
+                        if eat("unit") { 4 } else { if eat("option") { 16 } else {
                             let d = if cell(106) == 0 { record_find(cursor()) } else {
                                 let v = variable_type(cursor());
                                 if v == 0 { record_find(cursor()) } else { v }
@@ -1570,7 +1584,7 @@ fn typename() -> u64 needs { native, args, stdout } {
                             must(d != 0, "unknown type");
                             inc(5);
                             d
-                        }
+                        } }
                     }
                 }
             }
@@ -1592,14 +1606,18 @@ fn plain_payload(start: u64) -> bool needs { native } {
     cursor() == add(start, 1) && cell(71) == 18446744073709551615
 }
 
-fn payload_annotation() -> u64 needs { native, args, stdout } {
+fn payload_annotation(optional: bool) -> u64 needs { native, args, stdout } {
     let start = cursor();
     let t = typename();
-    // The tag takes one of the eight product registers. A range annotation
-    // would require a distinct type and proof on both construction paths.
-    // A 9-bit nominal payload ID cannot carry record type arguments.
-    require(t != 4 && t != 5 && record_arity(t) == 0 && value_width(t) <= 7 && plain_payload(start),
-        "invalid result payload type", sub(pos(start), 10000));
+    if optional {
+        require(option_scalar(t) && plain_payload(start),
+            "invalid option payload type", sub(pos(start), 10000))
+    } else {
+        // The tag takes one of the eight product registers.
+        // A 9-bit nominal payload ID cannot carry record type arguments.
+        require(t != 4 && t != 5 && t != 16 && record_arity(t) == 0 && value_width(t) <= 7 && plain_payload(start),
+            "invalid result payload type", sub(pos(start), 10000))
+    };
     t
 }
 
@@ -1629,12 +1647,15 @@ fn record_annotation(d: u64, binding: bool) -> u64 needs { native, args, stdout 
 
 fn annotation(binding: bool) -> u64 needs { native, args, stdout } {
     let t = typename();
-    if t == 5 && eat("<") {
-        let success = payload_annotation();
-        need(",");
-        let error = payload_annotation();
+    if t == 16 || (t == 5 && at_word("<")) {
+        need("<");
+        let first = payload_annotation(t == 16);
+        let ty = if t == 16 { add(16, first) } else {
+            need(",");
+            result_pair(first, payload_annotation(false))
+        };
         end_type_arguments(binding);
-        result_pair(success, error)
+        ty
     } else {
         if record_arity(t) != 0 { record_annotation(t, binding) } else {
             if is_record(t) { must(!at_word("<"), "unexpected record type arguments") };
@@ -1909,7 +1930,7 @@ fn effects() -> u64 needs { native, args, stdout } {
 
 // Cell 8 holds the address of the current 16-cell continuation, or
 // zero between bodies. The root frame starts one stride above 1721000.
-// Slot 15 carries the expected type for result constructors.
+// Slot 15 carries the expected type for result and option constructors.
 // Pop returns the expression type in cell 9 and range in 17..18.
 fn f(k: u64) -> u64 needs { native } {
     cell(wrap_add(cell(8), k))
@@ -1986,6 +2007,7 @@ fn constant_declaration() -> unit needs { native, args, stdout } {
     let name = ident();
     let at = sub(pos(name), 10000);
     require(!special(name) && !is_at(name, "true") && !is_at(name, "false") &&
+        !is_at(name, "some") && !is_at(name, "none") &&
         !is_at(name, "if") && !is_at(name, "while") && !is_at(name, "for") &&
         !is_at(name, "fold") && !is_at(name, "match") && !is_at(name, "let") &&
         !is_at(name, "try") && !is_at(name, "break") && !is_at(name, "continue"),
@@ -2102,6 +2124,10 @@ fn plan(prev: u64, d: u64, on_error: bool) -> u64 needs { native, args, stdout }
 
 // User functions carry the first payload word in rax/x0 and an independent
 // tag in ecx/x1. Only the internal syscall adapters use a packed low bit.
+fn emit_tag(success: bool) -> unit needs { native, args, stdout } {
+    if success { ins("31c9", "010080d2") } else { ins("b901000000", "210080d2") }
+}
+
 fn unpack_host_result() -> unit needs { native, args, stdout } {
     ins("4889c183e10148d1e8", "0100409200fc41d3")
 }
@@ -2178,6 +2204,42 @@ fn constructor_pair(expected: u64, success: bool, actual: u64, at: u64) -> u64 n
     }
 }
 
+// An unbound bare none needs an expected option type. Initialize both
+// words so an absent value is safe to save, forward and return.
+fn absent_option(t: u64) -> unit needs { native, args, stdout } {
+    if !is_option(f(15)) {
+        reject_body("cannot infer option payload", sub(pos(t), 10000))
+    } else {
+        immediate(0);
+        emit_tag(false);
+        result_type(f(15))
+    }
+}
+
+// Keep the checked payload interval across construction. The option's
+// single type argument can be inferred entirely from the operand.
+fn tagged_constructor(t: u64, ty: u64) -> unit needs { native, args, stdout } {
+    need(")");
+    let at = sub(pos(add(t, 2)), 10000);
+    if is_at(t, "some") {
+        if !option_scalar(ty) { reject_body("invalid option payload type", at) } else {
+            emit_tag(true);
+            set(9, add(16, ty))
+        }
+    } else {
+        let success = is_at(t, "ok");
+        let pair = constructor_pair(f(15), success, ty, at);
+        if pair == 5 {
+            must(ty == 1, "result requires a u64 payload")
+        } else {
+            require(ty == payload_type(pair, success), "result payload type mismatch", at);
+            shift_payload(ty, true)
+        };
+        emit_tag(success);
+        set(9, pair)
+    }
+}
+
 fn effects_step(s: u64) -> unit needs { native, args, stdout } {
     let t = f(2);
     let ty = cell(9);
@@ -2200,23 +2262,8 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
             perform(f(3))
         }
     } else {
-        if is_at(t, "ok") || is_at(t, "err") {
-            need(")");
-            let success = is_at(t, "ok");
-            let pair = constructor_pair(f(15), success, ty, sub(pos(add(t, 2)), 10000));
-            if pair == 5 {
-                must(ty == 1, "result requires a u64 payload")
-            } else {
-                require(ty == payload_type(pair, success), "result payload type mismatch", sub(pos(add(t, 2)), 10000));
-                shift_payload(ty, true)
-            };
-            if !success {
-                ins("b901000000", "210080d2")
-            } else {
-                ins("31c9", "010080d2")
-            };
-            // Construction preserves the checked payload interval.
-            set(9, pair)
+        if is_at(t, "ok") || is_at(t, "err") || is_at(t, "some") {
+            tagged_constructor(t, ty)
         } else {
             if is_at(t, "defer") {
                 need(")");
@@ -2249,26 +2296,36 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
     }
 }
 
+fn arm_name(t: u64, success: bool) -> bytes {
+    if is_option(t) {
+        if success { "some" } else { "none" }
+    } else {
+        if success { "ok" } else { "err" }
+    }
+}
+
 fn match_arm(success: bool) -> unit needs { native, args, stdout } {
     must(!at_word("}"), "missing match arm");
-    need(if success {
-        "ok"
+    let optional = is_option(f(8));
+    let pattern = arm_name(f(8), success);
+    must(eat(pattern), if optional { "expected some or none" } else { "expected ok or err" });
+    if optional && !success {
+        must(!at_word("("), "none takes no payload")
     } else {
-        "err"
-    });
-    need("(");
-    let name = ident();
-    need(")");
-    let slot = cell(7);
-    let ty = payload_type(f(8), success);
-    bind(name, ty, slot);
-    put(variable(slot), 3, f(6));
-    put(variable(slot), 4, f(7));
-    if is_record(ty) {
-        shift_payload(ty, false);
-        reserve_fields(ty);
-        store_product(slot, ty)
-    } else { local(slot, true) };
+        need("(");
+        let name = ident();
+        need(")");
+        let slot = cell(7);
+        let ty = if optional { option_payload(f(8)) } else { payload_type(f(8), success) };
+        bind(name, ty, slot);
+        put(variable(slot), 3, f(6));
+        put(variable(slot), 4, f(7));
+        if is_record(ty) {
+            shift_payload(ty, false);
+            reserve_fields(ty);
+            store_product(slot, ty)
+        } else { local(slot, true) }
+    };
     block(f(15))
 }
 
@@ -2390,9 +2447,9 @@ fn variant_match(s: u64) -> unit needs { native, args, stdout } {
 
 fn match_step(s: u64) -> unit needs { native, args, stdout } {
     if s == 52 {
-        must(is_result(cell(9)), "expected result");
+        must(is_result(cell(9)) || is_option(cell(9)), "expected result or option");
         need("{");
-        let success = !at_word("err");
+        let success = !at_word(arm_name(cell(9), false));
         save(2, cell(7));
         save(3, skip_tag(success));
         save(6, cell(17));
@@ -2409,11 +2466,11 @@ fn match_step(s: u64) -> unit needs { native, args, stdout } {
             save(5, branch(false));
             resolve(f(3));
             state(54);
-            must(!at_word(if f(9) == 1 { "ok" } else { "err" }), "duplicate match arm");
+            must(!at_word(arm_name(f(8), f(9) == 1)), "duplicate match arm");
             match_arm(f(9) == 0)
         } else {
             must(cell(9) == f(4), "match branches have different types");
-            must(!at_word("ok") && !at_word("err"), "duplicate match arm");
+            must(!at_word(arm_name(f(8), true)) && !at_word(arm_name(f(8), false)), "duplicate match arm");
             need("}");
             resolve(f(5));
             merge_bounds();
@@ -2436,6 +2493,7 @@ fn header() -> unit needs { native, args, stdout } {
     let name = ident();
     require(find_constant(name) == 0, "duplicate constant", sub(pos(name), 10000));
     if cell(97) != 0 { require(record_find(name) == 0, "duplicate function", sub(pos(name), 10000)) };
+    must(!is_at(name, "some") && !is_at(name, "none"), "duplicate function");
     must(!special(name) && !is_at(name, "match") && find_fn(name) == 0 && !is_at(name, "print") && !is_at(name, "write"), "duplicate function");
     if eat("<") {
         must(!exported, "generic export");
@@ -2469,7 +2527,7 @@ fn header() -> unit needs { native, args, stdout } {
         put(variable(i), 4, cell(71));
         record_bounds(cell(73));
         set(73, mul(cell(73), 2));
-        if is_result(t) { inc(99) };
+        if is_result(t) || is_option(t) { inc(99) };
         if !at_word(")") { need(",") };
         set(105, wrap_add(wrap_mul(cell(105), 10), if t <= 6 { t } else { parameter_digit(t) }))
     };
@@ -2494,7 +2552,7 @@ fn header() -> unit needs { native, args, stdout } {
         put(v, 2, add(128, count));
         add(count, type_width(getn(v, 1)))
     };
-    // The 16-argument budget counts record fields but excludes hidden tags.
+    // The 16-word budget counts record fields but excludes result and option tags.
     must(words <= add(16, cell(99)), "too many argument slots");
     if words > n {
         for j in range(sub(words, n)) { bind(0, 1, cell(7)) }
@@ -3218,7 +3276,11 @@ fn write_value_type(t: u64, d: u64) -> unit needs { native, stdout } {
 
 fn json_type(t: u64, d: u64) -> unit needs { native, stdout } {
     json_emit(34);
-    if is_result(t) && t != 5 {
+    if is_option(t) {
+        write("option<");
+        write_value_type(option_payload(t), d);
+        write(">")
+    } else { if is_result(t) && t != 5 {
         write("result<");
         write_value_type(payload_type(t, true), d);
         write(",");
@@ -3234,7 +3296,7 @@ fn json_type(t: u64, d: u64) -> unit needs { native, stdout } {
             };
             write(">")
         }
-    };
+    } };
     json_emit(34)
 }
 
@@ -3410,9 +3472,11 @@ fn product_argument(expected: u64, actual: u64) -> unit needs { native, args, st
             infer_component(record_argument(expected, v), record_argument(actual, v), "record argument mismatch")
         }
     } else { if expected != actual {
-        argument_error(if is_result(expected) || is_result(actual) {
+        argument_error(if is_option(expected) || is_option(actual) {
+            "option argument mismatch"
+        } else { if is_result(expected) || is_result(actual) {
             "result argument mismatch"
-        } else { "record argument mismatch" }, sub(pos(f(2)), 10000))
+        } else { "record argument mismatch" } }, sub(pos(f(2)), 10000))
     } } }
 }
 
@@ -3520,7 +3584,7 @@ fn record_label(d: u64) -> unit needs { native, args, stdout } {
 
 // Slot 14 holds the resolved function, 13 the record constructor, and
 // 12 the next exact type in the side table. Only a 7 digit consumes one.
-// Look up the parameter before parsing its argument so ok/err have context.
+// Look up the parameter before parsing its argument so constructors have context.
 fn argument_expr() -> unit needs { native, args, stdout } {
     if f(13) != 0 {
         if eat(".") {
@@ -3540,7 +3604,7 @@ fn argument_expr() -> unit needs { native, args, stdout } {
             if sig % 10 == 7 { getn(539000, f(12)) } else { 0 }
         } else { 0 };
         save(11, expected);
-        expr(1, if is_result(expected) { resolve_pair(expected) } else { 0 })
+        expr(1, if is_result(expected) { resolve_pair(expected) } else { expected })
     }
 }
 
@@ -3714,10 +3778,19 @@ fn simple(t: u64) -> unit needs { native, args, stdout } {
                         special_call(t)
                     } else {
                         if eat("(") {
-                            begin_call(t)
+                            // Only the call spelling of some is a constructor.
+                            // Existing bare locals named some or none still resolve.
+                            if is_at(t, "some") { special_call(t) } else {
+                                require(!is_at(t, "none"), "none takes no payload", sub(pos(t), 10000));
+                                begin_call(t)
+                            }
                         } else {
                             let v = lookup(t);
-                            if v == 0 { reject_body("unknown binding", sub(pos(t), 10000)) } else {
+                            if v == 0 {
+                                if is_at(t, "none") { absent_option(t) } else {
+                                    reject_body("unknown binding", sub(pos(t), 10000))
+                                }
+                            } else {
                                 // Cache the verified slot for a one-token right operand.
                                 set(48, t);
                                 set(49, getn(v, 2));

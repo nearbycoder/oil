@@ -1,0 +1,5 @@
+fn bump(value: option<u64>) -> u64 {
+    match value { some(n) { n + 1 } none { 0 } }
+}
+
+fn main() -> unit {}
