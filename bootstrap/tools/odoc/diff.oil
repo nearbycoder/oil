@@ -140,6 +140,8 @@ fn diff_json() -> unit needs { native, args, stdout } {
     number(cell(57));
     out(",\"changeCount\":");
     number(cell(54));
+    out(",\"compatible\":");
+    out(if cell(55) == 0 { "true" } else { "false" });
     out(",\"breakingCount\":");
     number(cell(55));
     out(",\"changes\":[");

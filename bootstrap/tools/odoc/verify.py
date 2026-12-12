@@ -262,4 +262,11 @@ first, second = fx("native", "stderr"), fx("native", "stdout")
 change, = diff(first, second, "--all", status=1)["changes"]
 for part in ["before", "after"]:
     check_spans(first + b"\n" + second, change[part])
+info = docs(b"bad source ignored", "--help")
+assert info["limits"]["renames"] == 64 and info["sourceErrorSchema"] == "oil.index.v1"
+assert docs(b"", "--help", "--all", status=2)["error"]["code"] == "usage"
+assert docs(b"", "--json", "--markdown", status=2)["error"]["code"] == "incompatible_options"
+assert run(comments) == run(comments, "--json")
+assert diff(a, a, "--json")["compatible"]
+assert not diff(a, b, "--json", status=1)["compatible"]
 print(f"Verified odoc on {command[-1]}")
