@@ -1,0 +1,49 @@
+// Deliberate raw writes here exercise the defensive checks. Client code
+// must keep the allocator's metadata private.
+fn test_malformed() -> unit needs { native } {
+    let huge = 18446744073709551615;
+    let owner = must_value(arena_new(1300, 40, 3));
+    let left = must_value(arena_alloc(owner, 7));
+    let middle = must_value(arena_alloc(owner, 15));
+    let right = must_value(arena_alloc(owner, 8));
+    expect(buf_push(owner, left, 123), 1);
+    expect(buf_push(owner, middle, 77), 1);
+    expect(buf_push(owner, right, 255), 1);
+    expect(arena_check(owner), 3);
+    for i in range(6) {
+        let old = cell(1300 + i);
+        let corrupt = put_cell(1300 + i, huge);
+        reject(arena_check(owner), 2);
+        reject(buf_set(owner, middle, 0, 3), 2);
+        reject(arena_reset(owner), 2);
+        let restored = put_cell(1300 + i, old);
+        expect(arena_check(owner), 3)
+    };
+    // Descriptor 1 and 2 disagree when the middle start is damaged.
+    let bad_start = put_cell(1311, 6);
+    reject(arena_check(owner), 65537);
+    reject(buf_set(owner, middle, 0, 3), 2);
+    let restored_start = put_cell(1311, 7);
+    for i in range(4) {
+        let old = cell(1306 + i);
+        let corrupt = put_cell(1306 + i, huge);
+        reject(arena_check(owner), 65537);
+        reject(buf_get(owner, left, 0), 4);
+        let restored = put_cell(1306 + i, old);
+        expect(arena_check(owner), 3)
+    };
+    let bad_length = put_cell(1313, 16);
+    reject(arena_check(owner), 65538);
+    reject(buf_push(owner, middle, 1), 4);
+    let restored_length = put_cell(1313, 1);
+    let bad_last = put_cell(1316, huge);
+    reject(arena_check(owner), 65539);
+    reject(buf_get(owner, right, 0), 2);
+    let restored_last = put_cell(1316, 8);
+    expect(buf_get(owner, left, 0), 123);
+    expect(buf_get(owner, middle, 0), 77);
+    expect(buf_get(owner, right, 0), 255);
+    expect(arena_close(owner), 0);
+    let zero_generation = put_cell(1350, 9223372036854775808);
+    reject(arena_new(1350, 20, 2), 8)
+}

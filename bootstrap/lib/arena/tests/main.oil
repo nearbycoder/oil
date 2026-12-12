@@ -6,5 +6,6 @@ fn main() -> unit needs { native } {
     test_bytes();
     test_resize();
     test_append();
-    test_copy()
+    test_copy();
+    test_malformed()
 }

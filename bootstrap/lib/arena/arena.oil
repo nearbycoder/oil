@@ -66,8 +66,10 @@ fn _arena_record(a: u64, slot: u64) -> bool needs { native } {
     let after = if slot == _arena_read(a, 3) { _arena_read(a, 4) } else {
         _arena_read(a, wrap_add(pos, 5))
     };
+    let previous = if slot == 1 { a } else { _arena_read(a, wrap_sub(pos, 4)) };
     _arena_base(h) == _arena_base(a) && _arena_slot(h) == slot &&
-    _arena_gen(h) > _arena_gen(a) && _arena_gen(h) <= _arena_read(a, 5) &&
+    _arena_gen(h) > _arena_gen(previous) && _arena_gen(h) > _arena_gen(a) &&
+    _arena_gen(h) <= _arena_read(a, 5) &&
     start == before && after <= _arena_read(a, 4) && sat_add(start, cap) == after &&
     _arena_read(a, wrap_add(pos, 3)) <= cap
 }
@@ -89,7 +91,7 @@ fn arena_new(start: u64, cells: u64, slots: u64) -> result needs { native } {
     } else {
         let old = cell(start);
         let last = old & 134217727;
-        if old != 0 && old != (last | 9223372036854775808) {
+        if old != 0 && (last == 0 || old != (last | 9223372036854775808)) {
             err(8)
         } else {
             if last == 134217727 {
@@ -272,5 +274,25 @@ fn buf_reserve(a: u64, h: u64, capacity: u64) -> result needs { native } {
             }
         }
         err(e) { err(e) }
+    }
+}
+
+// Audit every live record in linear time. Return the live count, or
+// 65536 + the first inconsistent one-based descriptor. Normal operations
+// check the header, stack top and target in constant time.
+fn arena_check(a: u64) -> result needs { native } {
+    if !_arena_header(a) {
+        err(2)
+    } else {
+        let live = _arena_read(a, 3);
+        if live == 0 && _arena_read(a, 4) != 0 {
+            err(2)
+        } else {
+            let bad = fold i in range(live) with first = 0 {
+                let slot = wrap_add(i, 1);
+                if first == 0 && !_arena_record(a, slot) { slot } else { first }
+            };
+            if bad == 0 { ok(live & 16383) } else { err(65536 + (bad & 16383)) }
+        }
     }
 }
