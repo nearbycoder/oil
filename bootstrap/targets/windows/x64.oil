@@ -161,9 +161,17 @@ fn write_string() -> unit needs { native } {
 }
 
 // Slots 0..63 are local bindings and 64..191 hold expression temporaries.
-// One byte per slot after the payloads keeps the frame under a page.
-fn tag_offset(slot: u64) -> u64 { add(1656, slot) }
-fn frame_bytes() -> u64 { tag_offset(192) }
+// Wide calls add 128 argument slots and an eight-word record value.
+// Only locals and temporaries can need tags. Both frames fit in a page.
+fn extended_frame() -> bool needs { native } { cell(65) != 0 || cell(66) != 0 }
+fn payload_offset(slot: u64) -> u64 { add(120, mul(slot, 8)) }
+fn payload_slots() -> u64 needs { native } {
+    if extended_frame() { add(record_value(), 8) } else { argument_base() }
+}
+fn tag_offset(slot: u64) -> u64 needs { native } { add(payload_offset(payload_slots()), slot) }
+fn frame_bytes() -> u64 needs { native } {
+    tag_offset(if extended_frame() { record_value() } else { argument_base() })
+}
 
 fn load_tag(offset: u64) -> unit needs { native } {
     code("0fb69424"); word(offset) // movzx edx, byte [rsp+offset]
@@ -173,12 +181,28 @@ fn store_tag(slot: u64) -> unit needs { native } {
     code("889424"); word(tag_offset(slot))
 }
 
+// The value area never aliases a local or a staged argument. A return
+// copies it to the corresponding area in the caller before popping RSP.
+fn copy_record(src: u64, dest: u64, ty: u64) -> unit needs { native } {
+    for i in range(width(ty)) {
+        code("488b8424"); word(add(src, mul(i, 8)));
+        code("48898424"); word(add(dest, mul(i, 8)))
+    }
+}
+
 fn local(slot: u64, store: bool, ty: u64) -> unit needs { native } {
-    require(slot < 192, "slot limit");
-    code(if store { "48898424" } else { "488b8424" });
-    word(add(120, mul(slot, 8)));
-    if is_result(ty) {
-        if store { store_tag(slot) } else { load_tag(tag_offset(slot)) }
+    let offset = payload_offset(slot);
+    if is_record(ty) {
+        require(add(slot, width(ty)) <= record_value(), "record slot limit");
+        let value = payload_offset(record_value());
+        if store { copy_record(value, offset, ty) } else { copy_record(offset, value, ty) }
+    } else {
+        require(slot < payload_slots(), "slot limit");
+        code(if store { "48898424" } else { "488b8424" });
+        word(offset);
+        if is_result(ty) {
+            if store { store_tag(slot) } else { load_tag(tag_offset(slot)) }
+        }
     }
 }
 
@@ -297,7 +321,7 @@ fn byte_lookup(slot: u64) -> unit needs { native } {
 // Win64 stack arguments 5..7 carry the tags for result parameters 0..2.
 fn argument_tag(i: u64) -> u64 { add(32, mul(i, 8)) }
 
-fn call_helper(d: u64, slot: u64) -> unit needs { native } {
+fn register_arguments(d: u64, slot: u64) -> unit needs { native } {
     // Copy tags only after all nested calls. Save the last argument's DL
     // first, before loading earlier tags or moving a payload into RDX.
     for j in range(arity(d)) {
@@ -316,6 +340,16 @@ fn call_helper(d: u64, slot: u64) -> unit needs { native } {
     };
     if arity(d) >= 2 {
         code("488b8c24"); word(add(120, mul(slot, 8)))
+    }
+}
+
+fn call_helper(d: u64, slot: u64) -> unit needs { native } {
+    if staged(d) {
+        // RCX points at the first payload, RDX at its corresponding tag.
+        code("488d8c24"); word(payload_offset(slot));
+        code("488d9424"); word(tag_offset(slot))
+    } else {
+        register_arguments(d, slot)
     };
     // R9 is the fourth (private) argument for effectful helpers. It gives
     // the callee access to the caller's handles and original argument list.
@@ -663,7 +697,14 @@ fn lower(i: u64) -> unit needs { native } {
     if op == 44 || op == 45 { workspace(op == 45, value) };
     if op >= 46 && op <= 48 { bit_count(op) };
     if op == 50 { call_helper(cell(add(d, 2)), value) };
-    if op == 51 { code("4881c4"); word(frame_bytes()); emit(195) };
+    if op == 51 {
+        let ty = cell(add(d, 2));
+        if is_record(ty) {
+            let offset = payload_offset(record_value());
+            copy_record(offset, add(add(frame_bytes(), 8), offset), ty)
+        };
+        code("4881c4"); word(frame_bytes()); emit(195)
+    };
     if op == 63 || op == 64 { result_tag(op == 64) };
     if op >= 70 && op <= 73 { packed_access(op, value) };
     if op == 74 { packed_move(value) };
@@ -688,9 +729,7 @@ fn copy_service(offset: u64) -> unit needs { native } {
     code("498b41"); emit(offset); code("48894424"); emit(offset)
 }
 
-fn emit_helper(d: u64) -> unit needs { native } {
-    set(add(d, 7), pc());
-    code("4881ec"); word(frame_bytes());
+fn register_parameters(d: u64) -> unit needs { native } {
     if arity(d) >= 1 { code("48894c2478") };
     if arity(d) >= 2 { code("4889942480000000") };
     if arity(d) >= 3 { code("4c89842488000000") };
@@ -701,7 +740,31 @@ fn emit_helper(d: u64) -> unit needs { native } {
             load_tag(add(add(frame_bytes(), 8), argument_tag(i)));
             store_tag(i)
         }
+    }
+}
+
+fn staged_parameters(d: u64) -> unit needs { native } {
+    // Copy the flattened words before any nested calls. At most 16
+    // words means all offsets from RCX fit in a signed byte.
+    for i in range(cell(add(d, 10))) {
+        code("488b41"); emit(mul(i, 8));
+        code("48898424"); word(payload_offset(i))
     };
+    let words = fold i in range(arity(d)) with slot = 0 {
+        let ty = parameter_type(d, i);
+        if is_result(ty) {
+            code("8a42"); emit(slot);
+            code("888424"); word(tag_offset(slot))
+        };
+        add(slot, width(ty))
+    };
+    require(words == cell(add(d, 10)), "argument layout mismatch")
+}
+
+fn emit_helper(d: u64) -> unit needs { native } {
+    set(add(d, 7), pc());
+    code("4881ec"); word(frame_bytes());
+    if staged(d) { staged_parameters(d) } else { register_parameters(d) };
     let caps = cell(add(d, 4));
     if (caps & 1) != 0 { copy_service(64) };
     // An effect may be declared without using it. In that case startup

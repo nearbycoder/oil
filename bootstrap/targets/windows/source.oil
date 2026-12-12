@@ -193,7 +193,34 @@ fn uses_args() -> bool needs { native } { cell(14) != 0 }
 // Scalar IDs fit in three bits. Keep 4 for unit, 5 for both spellings
 // of result<u64,u64> and 7 for a try binding. Other pairs encode both
 // payload IDs, including the one absent from a particular constructor.
-fn is_result(ty: u64) -> bool { ty == 5 || ty >= 8 }
+fn is_result(ty: u64) -> bool { ty == 5 || (ty >= 8 && ty < 64) }
+
+// Each nominal type is the address of its declaration. Its name and
+// arity precede up to eight (name, type, low, high) field descriptors.
+fn record_slot(i: u64) -> u64 { add(290000, mul(i, 34)) }
+fn is_record(ty: u64) -> bool { ty >= record_slot(0) && ty < record_slot(256) }
+fn width(ty: u64) -> u64 needs { native } {
+    if is_record(ty) { arity(ty) } else { 1 }
+}
+
+fn uppercase(name: u64) -> bool needs { native } {
+    let first = cell(add(1024, name));
+    first >= 65 && first <= 90
+}
+
+fn find_record(name: u64) -> u64 needs { native } {
+    if uppercase(name) {
+        fold i in range(cell(65)) with found = 0 {
+            if same_name(cell(record_slot(i)), name) { record_slot(i) } else { found }
+        }
+    } else { 0 }
+}
+
+fn field_index(d: u64, name: u64) -> u64 needs { native } {
+    fold i in range(arity(d)) with found = 8 {
+        if same_name(cell(parameter(d, i)), name) { i } else { found }
+    }
+}
 
 fn payload_type(ty: u64, success: bool) -> u64 {
     if ty == 5 { 1 } else { if success { ty / 8 } else { ty & 7 } }
@@ -233,12 +260,21 @@ fn integer_bound() -> u64 needs { native } {
     number()
 }
 
-// A type annotation uses the same interval as an expression. Save it
-// before checking an initializer, which can have annotations of its own.
-fn typename() -> u64 needs { native } {
+// Keep uppercase type references as source addresses until every file's
+// declarations are known. These addresses cannot collide with scalar IDs.
+fn type_reference() -> u64 needs { native } {
+    skip();
+    unknown();
+    if uppercase(cell(0)) {
+        add(1024, identifier())
+    } else {
+        builtin_type()
+    }
+}
+
+fn builtin_type() -> u64 needs { native } {
     let ty = if eat("result") { result_annotation() } else { scalar_type() };
     require(ty != 0, "unknown type");
-    unknown();
     if ty == 1 && eat("[") {
         let lo = integer_bound();
         require(eat("..="), "expected ..=");
@@ -249,6 +285,17 @@ fn typename() -> u64 needs { native } {
     };
     ty
 }
+
+fn resolve_type(ref: u64) -> u64 needs { native } {
+    if ref < 1024 { ref } else {
+        let name = sub(ref, 1024);
+        let d = find_record(name);
+        require_at(d != 0, "unknown type", name);
+        d
+    }
+}
+
+fn typename() -> u64 needs { native } { resolve_type(type_reference()) }
 
 fn identifier() -> u64 needs { native } {
     skip();
@@ -277,13 +324,17 @@ fn lookup(name: u64) -> u64 needs { native } {
 
 fn declare(name: u64, ty: u64) -> unit needs { native } {
     let slot = cell(16);
-    require(slot < 64, "local slot limit");
+    let end = add(slot, width(ty));
+    require(end <= 64, "local slot limit");
     require(lookup(name) == 64, "duplicate or shadowed local");
     set(variable(slot), name);
     set(add(variable(slot), 1), ty);
     set(add(variable(slot), 2), cell(23));
     set(add(variable(slot), 3), cell(24));
-    inc(16)
+    // Only the first word has a name. Clear stale bindings from a
+    // sibling scope that may have used the remaining words as scalars.
+    for i in range(sub(width(ty), 1)) { set(variable(add(add(slot, 1), i)), 262144) };
+    set(16, end)
 }
 
 fn bind(name: u64, ty: u64) -> unit needs { native } {
@@ -302,10 +353,17 @@ fn fits_bounds(lo: u64, hi: u64) -> bool needs { native } {
     lo <= cell(23) && cell(24) <= hi
 }
 
-// Cells 280000..282047 store four pairs for each 16-cell helper
-// descriptor. Pairs 0..2 describe the parameters, 3 the return value.
+// Helper parameters occupy 483000..499383. Constructors use the same
+// layout in their own declarations. Index 16 denotes a helper return.
+fn parameter(d: u64, i: u64) -> u64 {
+    let base = if is_record(d) { add(d, 2) } else {
+        add(483000, mul(sub(d, helper(0)), 4))
+    };
+    add(base, mul(i, 4))
+}
+
 fn signature_range(d: u64, i: u64) -> u64 {
-    add(add(280000, sub(d, helper(0)) / 2), mul(i, 2))
+    if i == 16 { add(d, 8) } else { add(parameter(d, i), 2) }
 }
 
 fn save_signature_range(d: u64, i: u64) -> unit needs { native } {
@@ -322,7 +380,25 @@ fn load_signature_range(d: u64, i: u64) -> unit needs { native } {
 fn check_signature_range(d: u64, i: u64) -> unit needs { native } {
     let pair = signature_range(d, i);
     require(fits_bounds(cell(pair), cell(add(pair, 1))),
-        if i == 3 { "return outside declared range" } else { "argument outside declared range" })
+        if i == 16 { "return outside declared range" } else { "argument outside declared range" })
+}
+
+// A computed record occupies eight scratch words after the 128 argument
+// slots. A projection from a local can load its field directly instead.
+fn argument_base() -> u64 { 192 }
+fn record_value() -> u64 { add(argument_base(), 128) }
+
+fn project(ty: u64, slot: u64) -> u64 needs { native } {
+    require(is_record(ty), "field access requires a record");
+    let name = identifier();
+    let i = field_index(ty, name);
+    require_at(i < 8, "unknown field", name);
+    skip();
+    require(peek(0) != 61 || peek(1) == 61, "record fields are immutable");
+    load_signature_range(ty, i);
+    let scalar = parameter_type(ty, i);
+    enqueue(8, add(slot, i), scalar);
+    scalar
 }
 
 fn leaf() -> u64 needs { native } {
@@ -356,8 +432,10 @@ fn leaf() -> u64 needs { native } {
                         require(slot < 64, "unknown binding");
                         bounds(cell(add(variable(slot), 2)), cell(add(variable(slot), 3)));
                         let ty = cell(add(variable(slot), 1));
-                        enqueue(8, slot, ty);
-                        ty
+                        if eat(".") { project(ty, slot) } else {
+                            enqueue(8, slot, ty);
+                            ty
+                        }
                     }
                 }
             }
@@ -379,12 +457,13 @@ fn finish_jump(site: u64) -> unit needs { native } {
 }
 
 // The signature pass records each name, arity, body position, return type,
-// effects, three parameter types and three parameter names. Slots 5..7
-// hold the operation span and emitted RVA. Slots 14..15 track the DFS.
+// effects, operation span and emitted RVA. Slots 8..9 hold return bounds,
+// 10 the flattened parameter count, 11 the call convention and 14..15 the DFS.
 // Descriptor 256 holds main outside the callable helper table.
 fn helper(i: u64) -> u64 { add(274000, mul(i, 16)) }
 fn arity(d: u64) -> u64 needs { native } { cell(add(d, 1)) }
-fn parameter_type(d: u64, i: u64) -> u64 needs { native } { cell(add(add(d, 8), i)) }
+fn parameter_type(d: u64, i: u64) -> u64 needs { native } { cell(add(parameter(d, i), 1)) }
+fn staged(d: u64) -> bool needs { native } { is_record(d) || cell(add(d, 11)) != 0 }
 fn return_type(d: u64) -> u64 needs { native } { cell(add(d, 3)) }
 fn address(d: u64) -> u64 needs { native } { cell(add(d, 7)) }
 

@@ -12,12 +12,15 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TYPED_TESTS = HERE / "../../tests/typed"
+RECORD_TESTS = HERE / "../../tests/records"
+PORTABLE_RECORDS = HERE / "../../tests/portable/records.oil"
 
 if not __debug__:
     raise SystemExit("Enable Python assertions when running the PE verifier")
 
 
-def check_pe(blob, uses_args, uses_stdin=False, helpers=0, cells=False, output_page=False):
+def check_pe(blob, uses_args, uses_stdin=False, helpers=0, cells=False, output_page=False,
+             extended=False):
     zeroed = 131072 * uses_args + 33554432 * cells + 4112 * uses_stdin + 4096 * output_page
     def unpack(code, offset):
         return struct.unpack_from("<" + code, blob, offset)
@@ -108,8 +111,9 @@ def check_pe(blob, uses_args, uses_stdin=False, helpers=0, cells=False, output_p
     records = 12 * (2 + helpers)
     assert entry(3) == (unwind, records) and length == records
     current = code
-    # 120 service/scratch bytes, 192 payloads and 192 independent tags.
-    oil_frame = 120 + 192 * 8 + 192
+    # An extended frame adds 128 tagged argument slots and an untagged
+    # eight-word value area. The unwind operand spans two bytes.
+    oil_frame = 120 + 192 * 9 + (128 * 9 + 8 * 8 if extended else 0)
     for i, frame in enumerate([oil_frame] * (1 + helpers) + [72]):
         begin, end, info = unpack("III", offset + 12 * i)
         assert current == begin < end <= code + size
@@ -119,7 +123,8 @@ def check_pe(blob, uses_args, uses_stdin=False, helpers=0, cells=False, output_p
         stop = start + end - code
         if frame == oil_frame:
             assert blob[pc:pc + 7] == bytes.fromhex("4881ec") + struct.pack("<I", frame)
-            assert recipe == (1, 7, 2, 0, 7, 1, frame // 8, 0)
+            assert recipe[:6] == (1, 7, 2, 0, 7, 1)
+            assert unpack("H", ro_raw + info - readonly + 6) == (frame // 8,)
             if i:
                 assert blob[stop - 8:stop] == bytes.fromhex("4881c4") + struct.pack("<I", frame) + b"\xc3"
             else:
@@ -146,12 +151,12 @@ def check_pe(blob, uses_args, uses_stdin=False, helpers=0, cells=False, output_p
     assert unpack("3I", offset) == (code, 12, 0)
 
 
-def reject_damaged(blob, uses_args, uses_stdin, helpers, cells, output_page):
+def reject_damaged(blob, uses_args, uses_stdin, helpers, cells, output_page, extended):
     """Exercise the independent checks on bad images without executing them."""
     def u32(pos):
         return struct.unpack_from("<I", blob, pos)[0]
 
-    profile = (uses_args, uses_stdin, helpers, cells, output_page)
+    profile = (uses_args, uses_stdin, helpers, cells, output_page, extended)
     check_pe(blob, *profile)
     pe = u32(60)
     opt = pe + 24
@@ -179,6 +184,7 @@ def reject_damaged(blob, uses_args, uses_stdin, helpers, cells, output_page):
         "import lookup": imports + 160, "import address": imports + 64,
         "exit status mask": main_end - 10, "ExitProcess target": main_end - 5,
         "unwind address": unwind + 8, "allocation size": recipes + 6,
+        "allocation high byte": recipes + 7,
         "writer allocation": recipes + 13, "function boundary": unwind + 4,
         "writer retry": blob.index(bytes.fromhex("294424380f87"), writer) + 6,
         "writer return": text + u32(section + 8) - 1,
@@ -215,6 +221,12 @@ def range_guards():
 
 
 def abi_cases():
+    # A wide signature can also require the extended frame without a
+    # record declaration. The last argument must retain its typed tag.
+    yield (b"fn fourth(a:u64,b:bool,c:u64,r:result<bool,bytes>)->result<bool,bytes>{r}"
+           b'fn main()->unit needs{stdout}{match fourth(0,true,0,err("four")){'
+           b"ok(v){print(0)}err(e){print(e)}}}", [], b"four\n", 0)
+
     # The two unwind recipes push .rdata across a file alignment boundary
     # and then a page boundary. Include the literal terminator in both cases.
     for length in (494, 4093):
@@ -478,6 +490,102 @@ def wide_result_cases():
             let empty=fold i in range(0) with r=err(9223372036854775808){ok(i)};
             match empty{ok(n){print(0)}err(e){print(e)}}
         }""", b"18446744073709551615\n9223372036854775808\n", 0)
+
+
+def record_fixtures(group):
+    # The Windows generator takes explicit source paths and has no use imports.
+    for path in sorted((RECORD_TESTS / group).glob("*/*/main.oil")):
+        if path.parent.parent.name != "imports":
+            yield path
+
+
+def record_table(count):
+    return b"".join(f"record Tag{i}(v:u64);\n".encode() for i in range(count))
+
+
+def record_fold(padding):
+    # Eight accumulator words, the range limit and the index need ten slots.
+    locals_ = b"".join(f"let q{i}={i};".encode() for i in range(padding))
+    return (b"record Block(a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64);"
+            b"fn main()->unit needs{stdout}{" + locals_ +
+            b"print((fold i in range(7) with x=Block(1,2,3,4,5,6,7,8){"
+            b"Block(x.b,x.c,x.d,x.e,x.f,x.g,x.h,x.a)}).a)}")
+
+
+def nested_arguments(depth):
+    # Each suspended call holds 15 words. At depth 8 the final result
+    # payload and its tag occupy the last available argument slot.
+    return (b"record Eight(a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64);"
+            b"record Seven(a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64);"
+            b"fn pass(x:Eight,y:Seven,r:result)->result{if x.h==y.g{r}else{ok(0)}}"
+            b"fn last(y:Seven,r:result)->result{r}"
+            b"fn main()->unit needs{stdout}{let x=Eight(1,2,3,4,5,6,7,8);"
+            b"let y=Seven(2,3,4,5,6,7,8);let r=" + b"pass(x,y," * depth +
+            b"last(y,err(18446744073709551615))" + b")" * depth +
+            b";match r{ok(n){print(0)}err(e){print(e)}}}")
+
+
+def record_cases():
+    yield PORTABLE_RECORDS.read_bytes(), b"swapped 9 42\noriginal 42 9\n", 0
+    for path in record_fixtures("positive"):
+        yield path.read_bytes(), path.with_name("stdout").read_bytes(), 0
+    yield record_fold(54), b"8\n", 0
+    yield nested_arguments(8), b"18446744073709551615\n", 0
+
+    # Reach both the last nominal type and the last parameter slot.
+    params = b",".join(f"p{i}:Tag{i * 17}".encode() for i in range(16))
+    args = b",".join(f"Tag{i * 17}({i})".encode() for i in range(16))
+    yield (record_table(256) + b"fn pick(" + params + b")->Tag255{p15}"
+           b"fn main()->unit needs{stdout}{print(pick(" + args + b").v)}", b"15\n", 0)
+
+    # The signature precedes its record declaration in a later file. Keep
+    # both a record and a typed error live across a nested record return.
+    yield ((b"""
+        fn pick(a:Header,r:result<bool,bytes>,b:Header,n:u64[1..=2],s:result)->Header needs{stdout}{
+            let record=match r {
+                ok(keep){if keep {a} else {b}}
+                err(message){write(message); b}
+            };
+            match s {
+                ok(scale){Header(wrap_add(wrap_add(record.size/record.channel,n),scale),2)}
+                err(e){Header(e,1)}
+            }
+        }
+        fn main()->unit needs{stdout}{
+            let left=Header(120,3);
+            let right=Header(255,15);
+            print(pick(left,ok(true),right,2,ok(0)).size);
+            print(pick(left,ok(false),right,1,ok(2)).size);
+            print(pick(left,err("outer "),pick(right,err("inner "),left,2,ok(10)),1,ok(0)).size);
+            print(pick(left,err("err "),right,1,err(18446744073709551615)).size)
+        }""", b"record Header(size:u64,channel:u64[1..=15]);"),
+        b"42\n20\ninner outer 27\nerr 18446744073709551615\n", 0)
+
+
+def record_rejections():
+    messages = {
+        "unknown-field": b"unknown field", "nominal-return": b"return type mismatch",
+        "above-range": b"outside declared range", "below-range": b"outside declared range",
+        "unproved-range": b"outside declared range", "projection-range": b"outside declared range",
+    }
+    for group in ("negative", "limits"):
+        for path in record_fixtures(group):
+            yield path.read_bytes(), messages.get(path.parent.name)
+    yield record_table(257) + b"fn main()->unit{}", b"too many records"
+    yield record_fold(55), None
+    yield (b"record P(x:u64,y:u64);fn f(p:P,r:result,q:P,n:u64[1..=2])->P{p}"
+           b"fn main()->unit{let p=P(1,2);let q=f(p,ok(0),p,3);}", b"argument outside declared range")
+    for snippet, message in [
+        (b"fn f(a:A)->unit{a.v=2;}", b"immutable"),
+        (b"fn f()->A{A()}", None),
+        (b"record B(x:slice);", None),
+        (b"record B(x:result);", None),
+        (b"fn f(a:A)->result{ok(a)}", None),
+        (b"fn f(a:A)->u64{match a{ok(n){n}err(e){e}}}", None),
+        (b"fn f(a:A)->A{let n=try ok(3);a}", b"block containing try must return result"),
+        (b"fn f(a:A)->A{f(a)}", b"recursive call cycle"),
+    ]:
+        yield b"record A(v:u64);" + snippet + b"fn main()->unit{}", message
 
 
 def typed_result_cases():
@@ -758,6 +866,7 @@ def write_bundle(folder, cases):
     (folder / "verify.cmd").write_bytes(("\r\n".join(commands) + "\r\n").encode("ascii"))
     shutil.copyfile(HERE / "wide-results.oil", folder / "wide-results.oil")
     shutil.copyfile(HERE / "typed-results.oil", folder / "typed-results.oil")
+    shutil.copyfile(PORTABLE_RECORDS, folder / "records.oil")
     shutil.copyfile(HERE / "args.oil", folder / "quoted-args.oil")
 
 
@@ -779,6 +888,7 @@ def run(folder, host):
         *slice_cases(),
         *wide_result_cases(),
         *typed_result_cases(),
+        *record_cases(),
         ((HERE / "../../result-fold.oil").read_bytes(),
          b"ok 0\nerr 9223372036854775807\nok 42\nerr 2\nerr 7\n", 0),
         ((HERE / "../../bounds.oil").read_bytes(),
@@ -1202,6 +1312,15 @@ def run(folder, host):
 
     seed = HERE.parents[1] / "seeds" / ("oil-linux-" + host)
     rejected_ranges = check_ranges()
+    source.write_bytes(nested_arguments(9))
+    assert b"argument temporary limit" in reject_sources([source])
+    rejected_records = 0
+    for program, message in record_rejections():
+        source.write_bytes(program)
+        check_source([seed], 2)
+        rejected = reject_sources([source])
+        assert message is None or message in rejected, (program, rejected)
+        rejected_records += 1
     rejected_pairs = 0
     for path, message in typed_rejections():
         rejected = reject_sources([path])
@@ -1221,6 +1340,7 @@ def run(folder, host):
     suite = folder / "suite"
     examples = {(HERE / (name + ".oil")).read_bytes(): name
                 for name in ("wide-results", "typed-results")}
+    examples[PORTABLE_RECORDS.read_bytes()] = "records"
     arg_example = (HERE / "args.oil").read_bytes()
     cases = []
     for index, (program, args, output, status, *streams) in enumerate(good):
@@ -1238,8 +1358,11 @@ def run(folder, host):
             uses_args = b"arg(" in program or b"argc(" in program
             reads = re.search(rb"(?:read_byte|read_cells|packed_read)\(", program)
             storage = re.search(rb"(?:cell|packed_(?!slice)\w+|slice_get|slice_put|\w+_cells)\(", program)
+            parameters = re.findall(rb"\bfn\s+\w+\s*\(([^()]*)\)", program)
+            extended = bool(re.search(rb"\brecord\s+\w+\s*\(", program)) or any(
+                params.count(b":") > 3 for params in parameters)
             profile = (uses_args, bool(reads), program.count(b"fn ") - 1,
-                       bool(storage), b"write_cells(" in program)
+                       bool(storage), b"write_cells(" in program, extended)
             check_pe(images[-1], *profile)
             if profile not in damaged:
                 damaged[profile] = reject_damaged(images[-1], *profile)
@@ -1302,7 +1425,7 @@ def run(folder, host):
     for command in runners.values():
         assert b"in file.oil: source read errno 2" in check_source(command, 2)
     if suite.is_dir():
-        assert {case[0] for case in cases} >= {"wide-results", "typed-results", "quoted-args"}
+        assert {case[0] for case in cases} >= {"wide-results", "typed-results", "records", "quoted-args"}
         write_bundle(suite, cases)
         if wine:
             replay = subprocess.run([wine, "cmd", "/d", "/c", "verify.cmd"], cwd=suite,
@@ -1314,8 +1437,9 @@ def run(folder, host):
         if server.exists():
             subprocess.run([server, "-w"], env=env, check=True, timeout=30)
     print(f"Verified {len(good)} Windows x64 images and {len(bad)} rejections on {', '.join(runners)}")
-    print(f"Checked {len(list(guards()))} guard variants, {rejected_ranges} range rejections "
-          f"and {rejected_pairs} typed result rejections against the Linux compiler")
+    print(f"Checked {len(list(guards()))} guard variants, {rejected_ranges} range rejections, "
+          f"{rejected_records} record rejections and {rejected_pairs} typed result rejections "
+          "against the Linux compiler")
     print(f"Rejected {sum(damaged.values())} damaged PE images without execution")
     print("Windows x64 execution passed under Wine" if wine else "SKIP Wine execution (set WINE)")
 

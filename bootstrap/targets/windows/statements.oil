@@ -147,7 +147,58 @@ fn index_body(d: u64) -> unit needs { native } {
         if c == 34 { string_body() };
         if c == 123 { inc(62) };
         if c == 125 { set(62, sub(cell(62), 1)) }
+    };
+    set(67, cell(0))
+}
+
+// A field doubles as the corresponding positional constructor parameter.
+fn parameters(d: u64) -> unit needs { native } {
+    let fields = is_record(d);
+    need("(");
+    while !eat(")") {
+        let i = arity(d);
+        if fields {
+            require(i < 8, "too many record fields")
+        } else {
+            require(i < 16, "helper parameter limit");
+            require(!reserved_name(), "reserved parameter name")
+        };
+        let name = identifier();
+        if fields { require_at(field_index(d, name) == 8, "duplicate field", name) };
+        need(":");
+        let ty = type_reference();
+        if fields { require_at(ty == 1 || ty == 2, "expected u64 or bool field", name) };
+        let p = parameter(d, i);
+        set(p, name);
+        set(add(p, 1), ty);
+        save_signature_range(d, i);
+        inc(add(d, 1));
+        skip();
+        if peek(0) != 41 { need(",") }
     }
+}
+
+fn record_declaration(at: u64) -> unit needs { native } {
+    // Cell 67 marks the end of the preceding function. A subsequent
+    // record must begin in a different input file.
+    if cell(67) != 0 {
+        let boundary = fold i in range(cell(63)) with found = false {
+            let start = cell(source_file(i));
+            found || (start > cell(67) && start <= at)
+        };
+        require_at(boundary, "record must precede functions", at);
+        set(67, 0)
+    };
+    let name = identifier();
+    require_at(uppercase(name), "expected uppercase record name", name);
+    require_at(cell(65) < 256, "too many records", name);
+    require_at(find_record(name) == 0 && find_helper(name) == 0, "duplicate record", name);
+    let d = record_slot(cell(65));
+    set(d, name);
+    parameters(d);
+    require(arity(d) != 0, "empty record");
+    need(";");
+    inc(65)
 }
 
 fn helper_declaration() -> unit needs { native } {
@@ -155,31 +206,36 @@ fn helper_declaration() -> unit needs { native } {
     require(!reserved_name(), "reserved function name");
     let d = helper(cell(27));
     let name = identifier();
-    require(find_helper(name) == 0, "duplicate function");
+    require_at(find_helper(name) == 0 && find_record(name) == 0, "duplicate function", name);
     set(d, name);
-    need("(");
-    while !eat(")") {
-        let i = arity(d);
-        require(i < 3, "helper parameter limit");
-        if i != 0 { need(",") };
-        require(!reserved_name(), "reserved parameter name");
-        set(add(add(d, 11), i), identifier());
-        need(":");
-        let ty = typename();
-        save_signature_range(d, i);
-        set(add(add(d, 8), i), ty);
-        inc(add(d, 1))
-    };
+    parameters(d);
     need("->");
-    set(add(d, 3), if eat("unit") { 4 } else { typename() });
-    save_signature_range(d, 3);
+    set(add(d, 3), if eat("unit") { 4 } else { type_reference() });
+    save_signature_range(d, 16);
     index_body(d);
     inc(27)
 }
 
+// Resolve all signatures before checking bodies, including references
+// to a record declared in a later file. Tags do not consume payload slots.
+fn resolve_signature(d: u64) -> unit needs { native } {
+    let words = fold i in range(arity(d)) with n = 0 {
+        let p = parameter(d, i);
+        let ty = resolve_type(parameter_type(d, i));
+        set(add(p, 1), ty);
+        if is_record(ty) || i >= 3 { set(add(d, 11), 1) };
+        let next = add(n, width(ty));
+        require_at(next <= 16, "too many argument slots", cell(p));
+        next
+    };
+    set(add(d, 10), words);
+    set(add(d, 3), resolve_type(return_type(d)));
+    if staged(d) { set(66, 1) }
+}
+
 fn helper_body(d: u64) -> unit needs { native } {
     for i in range(arity(d)) {
-        let name = cell(add(add(d, 11), i));
+        let name = cell(parameter(d, i));
         set(0, name);
         load_signature_range(d, i);
         declare(name, parameter_type(d, i))
@@ -192,13 +248,13 @@ fn helper_body(d: u64) -> unit needs { native } {
     } else {
         need("{");
         require(parse_expression(true, return_type(d)) == return_type(d), "function return type mismatch");
-        check_signature_range(d, 3);
+        check_signature_range(d, 16);
         end_try_block(return_type(d));
         need("}")
     };
     set(2, 0);
     set(6, 0);
-    enqueue(51, 0, 0);
+    enqueue(51, 0, return_type(d));
     set(add(d, 6), cell(3));
     set(16, 0)
 }
@@ -252,13 +308,18 @@ fn parse() -> unit needs { native } {
     let entry = helper(256);
     skip();
     while cell(0) < cell(1) {
-        need("fn");
-        if eat("main") {
-            require(cell(add(entry, 2)) == 0, "duplicate main");
-            need("("); need(")"); need("->"); need("unit");
-            index_body(entry)
+        let at = cell(0);
+        if eat("record") {
+            record_declaration(at)
         } else {
-            helper_declaration()
+            need("fn");
+            if eat("main") {
+                require(cell(add(entry, 2)) == 0, "duplicate main");
+                need("("); need(")"); need("->"); need("unit");
+                index_body(entry)
+            } else {
+                helper_declaration()
+            }
         };
         skip()
     };
@@ -268,6 +329,7 @@ fn parse() -> unit needs { native } {
     set(4, 0);
     literal(10);
     literal(0);
+    for i in range(cell(27)) { resolve_signature(helper(i)) };
     for i in range(cell(27)) { helper_body(helper(i)) };
     check_cycles();
     set(28, cell(3));

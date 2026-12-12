@@ -257,7 +257,7 @@ fn helper_call(d: u64, slot: u64, name: u64) -> unit needs { native } {
     set(add(450000, cell(3)), name);
     enqueue(50, slot, d);
     set(20, return_type(d));
-    load_signature_range(d, 3)
+    load_signature_range(d, 16)
 }
 
 // Look ahead without consuming a local that happens to share a helper
@@ -268,20 +268,25 @@ fn user_operand() -> bool needs { native } {
         false
     } else {
         let name = identifier();
-        let d = find_helper(name);
-        if d != 0 && eat("(") {
-            let required = cell(add(d, 4));
+        let call = eat("(");
+        let record = if call { find_record(name) } else { 0 };
+        let d = if call && record == 0 { find_helper(name) } else { record };
+        if d != 0 {
+            let required = if is_record(d) { 0 } else { cell(add(d, 4)) };
             require((cell(2) & required) == required, "missing effect for helper call");
             if arity(d) == 0 {
                 need(")");
                 helper_call(d, 0, name)
             } else {
                 push(50, 0);
-                save(7, d); save(8, 0); save(9, name)
+                save(7, d); save(8, 0); save(9, name);
+                save(10, cell(68));
+                skip();
+                require(peek(0) != 41, "wrong argument count")
             };
             true
         } else {
-            if d == 0 && eat("(") {
+            if call {
                 set(0, name);
                 // argc() is handled by leaf() alongside local loads.
                 require(eat("argc"), "unknown function")
@@ -398,25 +403,52 @@ fn builtin_argument(op: u64) -> bool needs { native } {
     }
 }
 
-fn more_arguments(op: u64) -> bool needs { native } {
-    if op == 50 {
-        let d = field(7);
-        let i = field(8);
-        let expected = parameter_type(d, i);
-        require(cell(20) == expected, if is_result(expected) || is_result(cell(20)) {
-            "result argument mismatch"
-        } else { "function argument type mismatch" });
-        check_signature_range(d, i);
-        if add(i, 1) < arity(d) {
-            need(",");
-            enqueue(9, add(temporary(), mul(i, 64)), cell(20));
-            save(8, add(i, 1));
-            set(20, 0);
-            true
-        } else {
-            false
-        }
+// Cell 68 counts live argument words for constructors and calls with
+// record or stack parameters. Nested calls use only the unfilled suffix.
+fn user_argument() -> bool needs { native } {
+    let d = field(7);
+    let i = field(8);
+    let expected = parameter_type(d, i);
+    require(cell(20) == expected, if is_result(expected) || is_result(cell(20)) {
+        "result argument mismatch"
+    } else { "function argument type mismatch" });
+    check_signature_range(d, i);
+    let more = add(i, 1) < arity(d);
+    if staged(d) {
+        let next = add(cell(68), width(expected));
+        require(next <= 128, "argument temporary limit");
+        enqueue(9, add(argument_base(), cell(68)), expected);
+        set(68, next)
     } else {
+        if more { enqueue(9, add(temporary(), mul(i, 64)), expected) }
+    };
+    let comma = eat(",");
+    if more {
+        require(comma, "wrong argument count");
+        save(8, add(i, 1));
+        set(20, 0)
+    } else {
+        skip();
+        require(peek(0) == 41, "wrong argument count")
+    };
+    more
+}
+
+fn finish_call() -> unit needs { native } {
+    let d = field(7);
+    set(68, field(10));
+    let slot = if staged(d) { add(argument_base(), cell(68)) } else { temporary() };
+    if is_record(d) {
+        enqueue(8, slot, d);
+        set(20, d);
+        unknown()
+    } else {
+        helper_call(d, slot, field(9))
+    }
+}
+
+fn more_arguments(op: u64) -> bool needs { native } {
+    if op == 50 { user_argument() } else {
         if op >= 70 { packed_argument(op) } else { builtin_argument(op) }
     }
 }
@@ -460,7 +492,7 @@ fn finish_regular() -> unit needs { native } {
     if !more_arguments(op) {
         if op >= 41 && op <= 43 { string_operation(op) };
         if field(1) == 0 { need(")") };
-        if op == 50 { helper_call(field(7), temporary(), field(9)) };
+        if op == 50 { finish_call() };
         if op == 44 || op == 45 {
             require((cell(2) & 2) != 0, "workspace requires native");
             require(cell(20) == 1 && (op == 44 || field(2) == 1), "workspace requires u64");
@@ -559,9 +591,10 @@ fn comparison_guard(start: u64, proof: u64) -> unit needs { native } {
         let reversed = cell(lhs) == 4;
         let local = if reversed { rhs } else { lhs };
         let literal_op = if reversed { lhs } else { rhs };
-        if cell(local) == 8 && cell(literal_op) == 4 && op >= 30 && op <= 35 {
+        if cell(local) == 8 && cell(add(local, 1)) < 64 &&
+                cell(literal_op) == 4 && op >= 30 && op <= 35 {
             let v = variable(cell(add(local, 1)));
-            if cell(add(v, 1)) == 1 {
+            if cell(v) != 262144 && cell(add(v, 1)) == 1 {
                 split_guard(proof, v, op, cell(add(literal_op, 1)), reversed)
             }
         }
@@ -762,7 +795,8 @@ fn fold_value() -> unit needs { native } {
     } else {
         let base = field(9);
         if phase == 1 {
-            require(cell(20) == 1 || cell(20) == 2 || is_result(cell(20)) || cell(20) == 6, "invalid accumulator");
+            require(cell(20) == 1 || cell(20) == 2 || is_result(cell(20)) ||
+                cell(20) == 6 || is_record(cell(20)), "invalid accumulator");
             need("{");
             save(2, cell(20));
             save(16, cell(20)); // The initializer fixes the body's constructor context.
@@ -770,12 +804,13 @@ fn fold_value() -> unit needs { native } {
             // initial bounds cannot justify arithmetic in the body.
             unknown();
             bind(field(8), cell(20));
+            save(12, cell(16)); // Index follows every word of the accumulator.
             enqueue(4, 0, 0);
             if field(10) > 0 { bounds(0, sub(field(10), 1)) };
             bind(field(7), 1);
             save(11, cell(3));
             enqueue(8, base, 1);
-            enqueue(32, add(base, 2), 0);
+            enqueue(32, field(12), 0);
             save(5, forward_jump(12));
             save(6, 2);
             start_try_block();
@@ -785,7 +820,7 @@ fn fold_value() -> unit needs { native } {
             need("}");
             require(field(2) == cell(20), "fold type changed");
             enqueue(9, add(base, 1), field(2));
-            range_advance(add(base, 2));
+            range_advance(field(12));
             enqueue(11, field(11), 0);
             finish_jump(field(5));
             enqueue(8, add(base, 1), field(2));
@@ -824,6 +859,7 @@ fn parse_expression(block: bool, expected: u64) -> u64 needs { native } {
         if cell(20) == 0 {
             operand()
         } else {
+            if eat(".") { set(20, project(cell(20), record_value())) };
             let op = infix();
             let priority = precedence(op);
             if priority > field(1) {

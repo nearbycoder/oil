@@ -19,6 +19,7 @@ bootstrap/seeds/oil-linux-x64 build "$p/source.oil" "$p/expressions.oil" "$p/sta
 "$d/oil-pe" build "$p/try.oil" -o "$d/pairs.exe"
 "$d/oil-pe" build "$p/wide-results.oil" -o "$d/wide-results.exe"
 "$d/oil-pe" build "$p/typed-results.oil" -o "$d/typed-results.exe"
+"$d/oil-pe" build bootstrap/tests/portable/records.oil -o "$d/records.exe"
 ```
 
 On an ARM64 Linux host use `oil-linux-arm64` to build the same generator.
@@ -46,18 +47,20 @@ is excluded. Missing arguments yield an empty string. Use `len(s)`,
 and indices count UTF-8 bytes.
 
 Declare exactly one entry point, `main`, anywhere among up to 256
-[helper functions](functions.oil). Helpers accept zero to three typed
-parameters and may call one another in any declaration order. The checker
-rejects duplicate names and direct or indirect recursion, including in
-unused helpers. Only helpers are callable.
+[helper functions](functions.oil). Helpers accept up to 16 parameter
+words and may call one another in any declaration order. A record
+uses one word per field. Each other parameter, including a `result`,
+uses one word. The checker rejects duplicate names and direct or
+indirect recursion, including in unused helpers. Only helpers are callable.
 Parameters use Win64 registers and stack slots. Each call gets its own frame.
 A helper may declare effects. The caller must declare all of them as well.
 A helper returning `unit` accepts statements and is called as a statement.
 
-Immutable `let` bindings accept `u64`, `bool`, `bytes`, `slice` and `result`,
-either inferred or declared. A function has 64 local slots. Binding a
-name twice, using an undeclared name or printing a boolean is a
-compile-time error.
+Immutable `let` bindings accept `u64`, `bool`, `bytes`, `slice`, `result` and
+records, either inferred or declared. A function has 64 local slots,
+including parameters. Each record field uses one slot. Binding a name
+twice, using an undeclared name or printing a boolean is a compile-time
+error.
 
 The [expression checker](expressions.oil) accepts nested parentheses and
 the integer operators `+`, `-`, `*`, `/`, `%`, `&`, `^` and `|`. It tracks
@@ -109,6 +112,45 @@ fn ticks(n: u64, step: u64) -> u64 {
         0
     }
 }
+```
+
+### Records
+
+Declare up to 256 record types across the input files. Put each declaration
+before the first function in its file. A function can refer to a record
+defined in a later file. The name must begin with an uppercase ASCII
+letter and must be unique among records and functions.
+
+The [portable example](../../tests/portable/records.oil) swaps two readings
+three times in a fold. The helper constructs a new value on each step.
+
+```oil
+record Sample(left: u64, right: u64, divisor: u64[1..=4], swapped: bool);
+
+fn swap(s: Sample) -> Sample {
+    Sample(s.right, s.left, s.divisor, !s.swapped)
+}
+```
+
+Use one to eight distinct field names. Each field is a `bool`, a `u64` or
+a bounded `u64`. Constructor arguments run once in declaration order,
+including fields discarded by a projection such as `swap(s).left`.
+The checker proves every field's range at construction. Reading a field
+recovers its declared range, so `s.left / s.divisor` is safe. To narrow
+a field further, bind it to a local and test that local.
+
+Records are immutable. Bindings, helper arguments and returns, both arms
+of an `if` or `match`, and fold updates must agree on the record type.
+Two different declarations with identical fields are distinct types.
+Compare individual fields to test equality. Nested records and records
+inside results are unsupported.
+
+Running `records.exe` prints the final readings followed by the unchanged
+original readings and exits with status 0.
+
+```text
+swapped 9 42
+original 42 9
 ```
 
 ### Results
@@ -202,9 +244,10 @@ Each loop re-evaluates its boolean condition without growing the stack.
 A `for i in range(n)` loop evaluates its exclusive upper bound once and
 uses two local slots. The checked index can access arguments by number.
 The [checksum example](checksum.oil) uses a `fold` expression. A fold
-uses three slots during evaluation. Its `u64`, `slice`, `result` or `bool`
-accumulator starts at the initializer and takes the body value after each
-step. An empty range returns the initializer.
+uses two slots for the range limit and index. Its accumulator needs one
+additional slot for a `u64`, `slice`, `result` or `bool`, or one per record field.
+The accumulator starts at the initializer and takes the body value after
+each step. An empty range returns the initializer.
 
 The [byte histogram](histogram.oil) shares state through `cell(i)` and
 `put_cell(i,value)`. Programs using these native operations reserve
@@ -312,29 +355,39 @@ for UTF-8 conversion and LocalFree. They reserve 128 KiB of zero-filled
 memory in the writable section for stable UTF-8 copies of all arguments.
 Command-line quoting follows Windows conventions.
 
-### Oil result ABI
+### Private Oil calling convention
 
-This convention is private to one generated image. Constructors, Oil
-helpers and the native slice and stream operations return the payload
-in RAX and a separate tag in RDX (0 for `ok`, 1 for `err`). RAX holds a
+This convention is private to one generated image. For an Oil `result`,
+constructors, helpers and native slice and stream operations return the
+payload in RAX and a separate tag in RDX (0 for `ok`, 1 for `err`). RAX holds a
 full-width integer, boolean, stable string pointer or slice descriptor.
 Passing a slice preserves its alias to the shared workspace. Both `match`
 and `try` test EDX without changing the payload. An early error therefore
 reaches its block exit with both registers intact.
 
-At a helper call, RCX, RDX and R8 carry the three possible argument
+For up to three non-record parameters, RCX, RDX and R8 carry the argument
 values or payloads. R9 carries the caller's frame address for effectful
 helpers. Result arguments use the low byte of the corresponding extra
 stack argument at caller RSP + 32, 40 or 48. The caller writes these
 tags after evaluating every argument. The callee saves all payloads
 before reusing RDX to copy tags into its own frame.
 
-Main and every helper allocate 1,848 bytes, keeping RSP aligned to 16
-bytes at calls. The first 120 bytes hold outgoing arguments, service
-state and scratch space. The next 1,536 bytes hold 64 local values and
-two banks of 64 temporaries. The final 192 bytes hold one tag per slot,
-used only for results. A result still counts as one local. The shared
-writer uses a separate 72-byte frame.
+For any record parameter or more than three parameters, the caller saves
+each argument as it finishes evaluating it. RCX points to the contiguous
+payload words and RDX to the corresponding tag bytes. R9 still passes the
+service context. The callee copies the payloads and any result tags into
+its own locals. A record occupies consecutive words in field order.
+Constructors and these calls share a limit of 128 live argument words
+across nested expressions. A record return copies the fields to a dedicated
+eight-word area in the caller, separate from pending arguments and locals.
+
+Main and every helper use the same frame size. The base frame has 120 bytes
+for outgoing arguments, service state and scratch space, 64 local words,
+two banks of 64 temporaries and 192 tag bytes. Programs declaring records
+or helpers with more than three parameters add 128 argument words and the
+eight-word record area, then reserve 320 tag bytes at the end of the frame.
+Both frame sizes (1,848 and 3,064 bytes) keep RSP aligned to 16 bytes at
+calls. The shared writer uses a separate 72-byte frame.
 
 ### Tests
 
@@ -354,8 +407,11 @@ zero, an interior interval and the maximum u64. Tests also exercise
 the [shared Linux typed result diagnostics](../../tests/typed/fail/expected.tsv)
 for this subset, all eight combinations of three result tags,
 the last temporary tag slot, early errors in nested value blocks and
-folds, and diagnostic positions in later files. Python models bit counts,
-overlapping copies, scan results and slice mutations.
+folds, and diagnostic positions in later files. The
+[shared record fixtures](../../tests/records) cover positional constructors,
+projections with effects, bounded fields, branches, nested calls and folds.
+Additional tests reach the last record, parameter, local and argument slots.
+Python models bit counts, overlapping copies, scan results and slice mutations.
 When `/dev/full` is available, the suite forces output failures and
 checks the platform-specific error codes as well.
 When available, `llvm-readobj` also checks the number of runtime functions
@@ -377,10 +433,10 @@ compare stdout with the expected bytes. It exits with status 0 on success.
 On a mismatch it exits with status 1 and leaves `actual\output.bin` for
 inspection. Remove the `actual` directory before retrying.
 
-The bundle includes `wide-results.exe` and `typed-results.exe`, their
-sources and their expected output in the corresponding `.bin` files.
-The 91 bundled cases cover the no-argument
-programs and `quoted-args.exe "" "two words"`. The latter must preserve
+The bundle includes `records.exe`, `wide-results.exe` and `typed-results.exe`,
+their sources and their expected output in the corresponding `.bin` files.
+The 109 bundled cases cover the no-argument programs and
+`quoted-args.exe "" "two words"`. The latter must preserve
 an empty first argument and a space in the second and exit with status 2.
 The Linux verifier adds Unicode and long arguments and device errors
 such as `/dev/full`. With Wine enabled it also runs the generated command file.
