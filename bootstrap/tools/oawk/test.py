@@ -543,6 +543,42 @@ def packed_sums():
         reject(["-F,", "sum", "1", "--", str(path)], b"exceeds 1 MiB at record 2")
 
 
+def whitespace_sums():
+    # Move the first digit and the preceding run of blanks across each
+    # mask boundary. A nonblank crossing the boundary is still one word.
+    rows = [b"", b" \t ", b"7", b"  8 \t 9   -10", b"2\r3\t4\v5  6\f7"]
+    for n in range(132):
+        rows.extend([
+            b"\t" * n + b"12 \t3 4.5kg",
+            b"x" * n + b" \t -2.5\t\t3",
+            b"1 " + b"0" * n + b"13  \t 4",
+        ])
+    rows.extend([b"2 " * 260 + b"9", b"1" + b" " * 200 + b"23", b"\t 42"])
+    for column in (1, 2, 3, 31, 32, 33, 65, 261, 1048577):
+        args = ["{s+=$" + str(column) + "} END {print s}"]
+        yield args, b"\n".join(rows), args
+
+    # An embedded LF separates words for a custom byte RS, whereas CR,
+    # VT and FF remain in the field. RS itself can also be a tab.
+    for rs in (b"|", b"\0", b"\t"):
+        records = [b"", b"1 \n2 \n3", b" \n  ", b"7\r8 9\v2 6\f4",
+                   b"1\n" * 35 + b"\n3", b"\n4 " + b"0" * 140 + b"15\n6"]
+        for column in (1, 2, 3, 35):
+            args = ["-v", "RS=" + (rs.decode() if rs != b"\0" else r"\0"),
+                    "{s+=$" + str(column) + "} END {print s}"]
+            yield args, rs.join(records), args
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "words"
+        for shift in (-2, -1, 0, 1, 2):
+            path.write_bytes(b"z" * (65536 + shift) + b" \t-2.5\nx 1\n\ny 4")
+            args = ["{s+=$2} END {print s}", str(path)]
+            yield args, b"", args
+    reject(["sum", "2"], b"sum overflow at record 5",
+           b"\n \t\nx 9223372036854775807\n" + b"x" * 192 + b"\ny \t1")
+    reject(["sum", "1"], b"exceeds 1 MiB at record 2", b"1\n2" + b" " * 1048576)
+
+
 def digit_lanes():
     # Sweep byte values through all eight positions, excluding separators
     # and decimal/exponent markers covered by sum_cases. Earlier bytes of
@@ -702,8 +738,8 @@ def main():
         file_hook_cases, option_cases, source_cases, variable_cases, assignment_cases, file_cases,
         projection_cases, metadata_cases, separator_cases, paragraph_cases, csv_cases,
         regex_field_cases, regex_record_cases, changing_rs_cases, regex_edit_cases,
-        sum_cases, paged_sums, packed_sums, digit_lanes, numeric_delimiters, script_cases,
-        interpreter_cases,
+        sum_cases, paged_sums, packed_sums, whitespace_sums, digit_lanes, numeric_delimiters,
+        script_cases, interpreter_cases,
     ]:
         for args, data, expression in cases():
             reference(args, data, expression)

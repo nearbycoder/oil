@@ -126,14 +126,18 @@ Integral totals print exactly. Other totals use six significant digits,
 rounding decimal ties to even. This can differ from GNU awk near rounding
 boundaries, on cancellation and for integers beyond binary64 precision.
 
-For a single numbered total with a literal delimiter, the reader uses
-`packed_read` for blocks up to 64 KiB. Each bit of a 64-byte mask marks
-a delimiter or record end. This lets the scanner locate several rows
-at once and skip unrequested fields. The unfinished row carries over
-to the next block. The record limit applies even to unselected bytes.
+For a single numbered total with distinct one-byte FS and RS, the reader
+uses `packed_read` for blocks up to 64 KiB. A mask marks separators across
+64 bytes at a time. This lets the scanner locate several rows at once and
+skip unrequested fields. The unfinished row carries over to the next
+block. The record limit applies even to unselected bytes.
 
-The first column starts at a known position, so the scanner can check
-up to eight digits in parallel and stop at the field or record separator.
+With the default FS, the scanner marks field starts where a space, tab,
+newline or record boundary is followed by text. Runs of whitespace can
+cross a mask boundary without creating empty fields.
+
+With a literal FS, the first column starts at a known position. The scanner
+checks up to eight digits in parallel and stops at the field or record separator.
 For later columns, it counts delimiters within each row and skips rows
 that lack the requested field. The scanner converts up to 16 unsigned
 digits using two machine words. It also reads short signed decimals

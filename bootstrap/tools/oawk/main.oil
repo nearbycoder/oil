@@ -896,7 +896,7 @@ fn scan_records() -> unit needs { stdin, native, stdout } {
     }
 }
 
-// A single numbered total with a literal delimiter needs no field table.
+// A single numbered total with a byte separator needs no field table.
 // Packed offsets are in bytes. The page and carried row start at 28 MiB
 // (cell 3670016), above all field spans and the decimal scratch record.
 // The ordinary decimal parser handles whitespace, nonfinite spellings
@@ -1186,11 +1186,86 @@ fn sum_later(first: u64, end: u64, fs: u64, rs: u64, target: u64) -> unit needs 
     }
 }
 
+// A space FS counts transitions from gaps to text. Treat each row
+// separator as another gap, even for a custom RS. If the whole window
+// belongs to one long row, carry its last gap and remaining skip count
+// to the next window until we encounter the requested column.
+// Slots 25..27 carry the byte position, previous gap bit and row mask.
+// Slots 37..38 hold unconsumed field starts and fields left to skip.
+fn sum_words(first: u64, end: u64, rs: u64, target: u64) -> unit needs { native } {
+    let skip = wrap_sub(target, 1);
+    let initial_pos = put_cell(25, first);
+    let initial_gap = put_cell(26, 1);
+    let initial_skip = put_cell(38, skip);
+    while cell(25) < end {
+        let pos = cell(25);
+        let left = wrap_sub(end, pos);
+        let width = if left > 64 { 64 } else { left };
+        let rows = packed_mask(pos, width, rs);
+        let blanks = rows | packed_mask(pos, width, 32) | packed_mask(pos, width, 9);
+        let gaps = if rs == 10 { blanks } else { blanks | packed_mask(pos, width, 10) };
+        let starts = (wrap_mul(gaps, 2) | cell(26)) & (gaps ^ 18446744073709551615);
+        if rows == 0 && count_ones(starts) <= cell(38) {
+            let remain = put_cell(38, wrap_sub(cell(38), count_ones(starts)));
+            let gap = put_cell(26, gaps / 9223372036854775808);
+            let next = put_cell(25, wrap_add(pos, width));
+        } else {
+            let words = put_cell(37, starts);
+            let initial_rows = put_cell(27, rows);
+            // Every input span ends with RS. With no row bit set, look
+            // beyond the window for this one long record's terminator.
+            let long_end = if rows == 0 {
+                packed_find(wrap_add(pos, width), wrap_sub(left, width), rs)
+            } else { 0 };
+            let count = if rows == 0 { 1 } else { count_ones(rows) };
+            for i in range(count) {
+                let remaining = cell(27);
+                let bit = remaining & wrap_sub(0, remaining);
+                // When bit is zero all starts belong to the long row.
+                let fields = cell(37) & wrap_sub(bit, 1);
+                let saved = put_cell(37, cell(37) ^ fields);
+                let nr = put_cell(6, wrap_add(cell(6), 1));
+                let need = cell(38);
+                if count_ones(fields) > need {
+                    let selected = fold j in range(need) with bits = fields {
+                        bits & wrap_sub(bits, 1)
+                    };
+                    let start = wrap_add(pos, trailing_zeros(selected));
+                    // Mask out all gaps before the selected field. Only
+                    // a long row can lack an end marker in this window.
+                    let first_bit = selected & wrap_sub(0, selected);
+                    let after = gaps & wrap_sub(0, first_bit);
+                    let stop = if after != 0 {
+                        wrap_add(pos, trailing_zeros(after))
+                    } else {
+                        let at = wrap_add(pos, width);
+                        let next = packed_find2(at, wrap_sub(long_end, at), 32 + 9 * 256);
+                        if rs == 10 { next } else { packed_find(at, wrap_sub(next, at), 10) }
+                    };
+                    add_packed(start, stop)
+                };
+                let reset = put_cell(38, skip);
+                let next = put_cell(27, remaining ^ bit);
+            };
+            // Restart at the first byte after the last complete row.
+            let next = if rows == 0 { wrap_add(long_end, 1) } else {
+                wrap_add(pos, wrap_sub(64, leading_zeros(rows)))
+            };
+            let cursor = put_cell(25, next);
+            let gap = put_cell(26, 1);
+        }
+    }
+}
+
 fn sum_records(first: u64, end: u64, fs: u64, rs: u64, target: u64) -> unit needs { native } {
-    if target == 1 {
-        sum_first(first, end, fs, rs)
+    if fs == 32 {
+        sum_words(first, end, rs, target)
     } else {
-        sum_later(first, end, fs, rs, target)
+        if target == 1 {
+            sum_first(first, end, fs, rs)
+        } else {
+            sum_later(first, end, fs, rs, target)
+        }
     }
 }
 
@@ -1266,7 +1341,7 @@ fn scan() -> unit needs { stdin, native, stdout } {
         if cell(330) != 0 || rs == 256 {
             scan_buffered()
         } else {
-            if cell(374) == 0 && cell(4) != 0 && cell(5) == 1 && column > 0 && column <= 1048577 && fs != 32 && fs < 256 && fs != rs {
+            if cell(374) == 0 && cell(4) != 0 && cell(5) == 1 && column > 0 && column <= 1048577 && fs < 256 && fs != rs {
                 scan_sum(fs, rs, column)
             } else {
                 scan_records()
