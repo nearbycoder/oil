@@ -9,7 +9,8 @@ esac
 sha256sum -c SHA256SUMS
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-sources=(lib/utf8/codec.oil lib/utf8/unicode/fold_data.oil lib/utf8/unicode/classify.oil
+sources=(lib/time/calendar.oil lib/time/arithmetic.oil lib/time/parse.oil
+         lib/utf8/codec.oil lib/utf8/unicode/fold_data.oil lib/utf8/unicode/classify.oil
          tools/ofd/options.oil tools/ofd/filter.oil tools/ofd/walk.oil tools/ofd/main.oil)
 compiler=./seeds/oil-$host
 "$compiler" check "${sources[@]}"

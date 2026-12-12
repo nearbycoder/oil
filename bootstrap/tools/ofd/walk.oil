@@ -543,6 +543,15 @@ fn send_leaf(name: u64, length: u64, prefix: u64, size: u64) -> unit needs { nat
     inc(28)
 }
 
+fn modified_between() -> bool needs { native } {
+    let raw = cell(46008);
+    let seconds = wrap_add(time_epoch(), raw);
+    let nanos = cell(46009);
+    let newer = cell(168) == 0 || seconds > cell(169) || (seconds == cell(169) && nanos > cell(170));
+    let older = cell(171) == 0 || seconds < cell(172) || (seconds == cell(172) && nanos < cell(173));
+    newer && older
+}
+
 fn size_matches(kind: u64, path: bytes) -> bool needs { native, fs } {
     let n = cell(46001);
     if n < cell(91) || n > cell(92) { false } else {
@@ -560,17 +569,18 @@ fn size_matches(kind: u64, path: bytes) -> bool needs { native, fs } {
 fn entry(kind: u64, name: u64, length: u64, prefix: u64, next: u64) -> unit needs { native, fs, stdout } {
     let follow = cell(12) == 1;
     let sized = cell(90) != 0;
-    let stat = kind == 0 || (kind == 4 && (follow || cell(93) != 0)) || (kind == 10 && (follow || sized)) || (kind == 8 && (sized || cell(19) == 1 || cell(20) == 1));
+    let timed = cell(167) != 0;
+    let stat = timed || kind == 0 || (kind == 4 && (follow || cell(93) != 0)) || (kind == 10 && (follow || sized)) || (kind == 8 && (sized || cell(19) == 1 || cell(20) == 1));
     let saved = if stat { path_value(child(name, length, prefix)) } else { "" };
     let actual = if stat {
         if info(saved, follow) { (cell(46000) / 4096) & 15 } else {
-            if kind == 10 { 10 } else { 0 }
+            if kind == 10 && (!timed || (follow && info(saved, false))) { 10 } else { 0 }
         }
     } else { kind };
     let check_rules = cell(80) != 1100000;
     if (check_rules || cell(101) != 0) && !stat { let saved_size = child(name, length, prefix); };
     if !check_rules || allowed(name, length, prefix, actual == 4) {
-        let selected = actual != 0 && cell(30) >= cell(5) && selected_type(actual) && extensions(name, length) && (if cell(101) != 0 { full_match(wrap_add(prefix, length)) } else { matches(name, length) }) && (!sized || size_matches(actual, saved));
+        let selected = actual != 0 && cell(30) >= cell(5) && selected_type(actual) && extensions(name, length) && (if cell(101) != 0 { full_match(wrap_add(prefix, length)) } else { matches(name, length) }) && (!sized || size_matches(actual, saved)) && (!timed || modified_between());
         if actual == 4 {
             let n = wrap_add(prefix, length);
             let path = if stat { saved } else { path_value(child(name, length, prefix)) };

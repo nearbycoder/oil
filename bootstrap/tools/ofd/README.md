@@ -11,7 +11,8 @@ Build from the repository root on Linux x64. Replace `oil-linux-x64` with
 
 ```sh
 bootstrap/seeds/oil-linux-x64 build \
-  bootstrap/lib/utf8/codec.oil bootstrap/lib/utf8/unicode/fold_data.oil \
+  bootstrap/lib/time/calendar.oil bootstrap/lib/time/arithmetic.oil \
+  bootstrap/lib/time/parse.oil bootstrap/lib/utf8/codec.oil bootstrap/lib/utf8/unicode/fold_data.oil \
   bootstrap/lib/utf8/unicode/classify.oil \
   bootstrap/tools/ofd/options.oil bootstrap/tools/ofd/filter.oil \
   bootstrap/tools/ofd/walk.oil bootstrap/tools/ofd/main.oil -o ./ofd
@@ -40,6 +41,10 @@ has a broader set of options. Timings for that command do not apply here.
 - Repeated `-S` bounds intersect. For example, `-S+1k -S-1KiB` includes
   1,000 through 1,024 bytes. Supported units run from bytes to terabytes
   or tebibytes. Overflowing sizes are rejected.
+- `--newer` and `--older` compare modification times with strict bounds.
+  Use `@SECONDS` or an RFC 3339 timestamp for an absolute instant with
+  nanosecond precision. Dates and times without an offset use UTC, which
+  can differ from fd's local timezone.
 - `-L` follows directory links while detecting cycles against the active
   ancestor chain. Multiple paths to the same target remain distinct.
   `--min-depth`, `--exact-depth`, `-d`, `--one-file-system` and `--prune`

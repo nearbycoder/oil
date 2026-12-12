@@ -17,7 +17,7 @@ def compare(cases, unordered=False):
     runners = [[sys.argv[1]]]
     if len(sys.argv) > 2:
         runners.append(sys.argv[2:])
-    env = dict(os.environ, LC_ALL="C", NO_COLOR="1", HOME=os.getcwd(), XDG_CONFIG_HOME=os.getcwd())
+    env = dict(os.environ, LC_ALL="C", TZ="UTC", NO_COLOR="1", HOME=os.getcwd(), XDG_CONFIG_HOME=os.getcwd())
     for args in cases:
         delimiter = b"\0" if "-0" in args or "-I0" in args or "--print0" in args else b"\n"
         def run(command):
@@ -229,6 +229,27 @@ def roots():
     ])
 
 
+def dates():
+    for i, ns in enumerate([0, 1_000_000_000, 1_000_000_001, 1_500_000_000,
+                            2_000_000_000, 86_400_000_000_000]):
+        name = f"f{i}"
+        write(name)
+        os.utime(name, ns=(ns, ns))
+    Path("link").symlink_to("f1")
+    Path("broken").symlink_to("missing")
+    compare([
+        ["-tf", "--newer=@0", "--older=2099-01-01T00:00:00+04:30"],
+        ["--changed-before", "2023-02-29"], ["--changed-before", "2024-02-29"],
+        ["--changed-within=@0"], ["-L", "--newer=@0"], ["--older=@1"],
+        ["--newer=@1", "--newer=@0"], ["--older=@1", "--older=@2"],
+        ["--change-newer-than", "@+1"], ["--change-older-than", "1970-01-02"],
+        ["--changed-after", "1970-01-01 00:00:01"], ["--older=1970-01-01 00:00"],
+        ["--newer=1970-01-01T00:00:01Z"], ["--newer=1970-01-01T01:00:01+01:00"],
+        ["--newer=1970-01-01T00:00:01.000000001Z"], ["--older=1970-01-01T00:00:01.500Z"],
+        ["--newer=@-1"], ["--newer=@1.5"], ["--newer=@"], ["--older=1970-01-02T03:04:60Z"],
+    ])
+
+
 def sizes():
     for name, size in [("empty", 0), ("one", 1), ("below", 999), ("decimal", 1000),
                        ("binary", 1024), ("more", 1025), ("data/sparse", 1 << 32)]:
@@ -305,7 +326,7 @@ def benchmark():
 
 
 if __name__ == "__main__":
-    for check in [regular, matching, unicode_names, classes, formatting, path_modes, roots, sizes, ignores, ordering, benchmark]:
+    for check in [regular, matching, unicode_names, classes, formatting, path_modes, roots, dates, sizes, ignores, ordering, benchmark]:
         with TemporaryDirectory() as temp:
             origin = Path.cwd()
             try:

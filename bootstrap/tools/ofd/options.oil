@@ -202,7 +202,67 @@ fn output_template(value: bytes) -> unit needs { native } {
     };
 }
 
-fn parameter(c: u64, key: bytes) -> u64 {
+// Modification-time bounds store a calendar stamp and an exact nanosecond
+// remainder. Cells 168..170 are the lower bound, 171..173 the upper.
+fn valid_time(parsed: result) -> u64 needs { native } {
+    match parsed {
+        ok(n) { n }
+        err(code) { process_exit(1); 0 }
+    }
+}
+
+fn epoch_time(value: bytes) -> u64 needs { native } {
+    let n = len(value);
+    let start = if byte_or(value, 1, 0) == 43 { 2 } else { 1 };
+    if n <= start { process_exit(1) };
+    let raw = fold i in range(wrap_sub(n, start)) with seconds = 0 {
+        let c = byte_or(value, wrap_add(start, i), 0);
+        let d = wrap_sub(c, 48);
+        if d > 9 || seconds > 922337203685477580 || (seconds == 922337203685477580 && d > 7) { process_exit(1) };
+        wrap_add(wrap_mul(seconds, 10), d)
+    };
+    // The filesystem's dates may exceed the civil library's year 9999.
+    wrap_add(time_epoch(), raw)
+}
+
+fn date_filter(value: bytes, at: u64) -> unit needs { native } {
+    let n = len(value);
+    let nanos = wrap_add(at, 2);
+    set(nanos, 0);
+    let stamp = if byte_or(value, 0, 0) == 64 { epoch_time(value) } else {
+        if n == 10 {
+            let day = valid_time(time_parse_date(value));
+            valid_time(time_at(day, 0))
+        } else {
+            if n < 16 || n > 35 { process_exit(1) };
+            load(19000, value, 0, n);
+            if cell(19010) == 32 { set(19010, 84) };
+            let local = n == 16 || n == 19;
+            if n == 16 { load(19016, ":00", 0, 3) };
+            if local { set(19019, 90) };
+            // fd accepts a leap second as the first second of the next minute.
+            let leap = cell(19017) == 54 && cell(19018) == 48;
+            if leap { set(19017, 53); set(19018, 57) };
+            let text = bytes_from_cells(19000, if local { 20 } else { n });
+            set(nanos, valid_time(time_parse_nanos(text)));
+            let parsed = valid_time(time_parse_stamp(text));
+            if leap { wrap_add(parsed, 1) } else { parsed }
+        }
+    };
+    set(167, 1);
+    set(at, 1);
+    set(wrap_add(at, 1), stamp)
+}
+
+fn time_parameter(key: bytes) -> u64 {
+    if equal(key, "--changed-within") || equal(key, "--newer") || equal(key, "--changed-after") || equal(key, "--change-newer-than") {
+        18
+    } else {
+        if equal(key, "--changed-before") || equal(key, "--older") || equal(key, "--change-older-than") { 19 } else { 0 }
+    }
+}
+
+fn path_parameter(c: u64, key: bytes) -> u64 {
     if equal(key, "--search-path") { 14 } else {
         if c == 67 || equal(key, "--base-directory") { 15 } else {
             if equal(key, "--format") { 16 } else {
@@ -210,6 +270,11 @@ fn parameter(c: u64, key: bytes) -> u64 {
             }
         }
     }
+}
+
+fn parameter(c: u64, key: bytes) -> u64 {
+    let time = if c == 0 { time_parameter(key) } else { 0 };
+    if time != 0 { time } else { path_parameter(c, key) }
 }
 
 fn apply(op: u64, value: bytes) -> unit needs { native } {
@@ -239,6 +304,7 @@ fn apply(op: u64, value: bytes) -> unit needs { native } {
         load(128, value, 0, n)
     };
     if op == 13 { size_filter(value) };
+    if op == 18 || op == 19 { date_filter(value, if op == 18 { 168 } else { 171 }) };
     if op == 16 { output_template(value) };
     if op == 17 {
         let n = len(value);
