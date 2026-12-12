@@ -1,0 +1,26 @@
+use mix;
+
+fn expect(input: i32, expected: i16) -> unit needs { native, stdout } {
+    let actual = clip(input);
+    if actual != expected {
+        write("clip("); write(input); write(") returned "); write(actual);
+        write(", expected "); print(expected);
+        process_exit(1)
+    }
+}
+
+// Probe the entire i32 domain's endpoints, even though the mixer cannot
+// drive its accumulator that far.
+fn main() -> unit needs { native, stdout } {
+    expect(-2147483648, -32768);
+    expect(-32769, -32768);
+    expect(-32768, -32768);
+    expect(-32767, -32767);
+    expect(-1, -1);
+    expect(0, 0);
+    expect(1, 1);
+    expect(32766, 32766);
+    expect(32767, 32767);
+    expect(32768, 32767);
+    expect(2147483647, 32767)
+}

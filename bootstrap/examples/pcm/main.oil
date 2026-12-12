@@ -1,0 +1,92 @@
+use mix;
+use s16le;
+
+// Reserve packed bytes 0..4095 for input. The next cell holds the previous
+// block size so we can carry an incomplete frame across reads.
+const BLOCK: u64 = 4096;
+const PREVIOUS: u64 = BLOCK / 8;
+
+record Gain(value: i8);
+
+fn parse_gain(text: bytes, channel: u64) -> result<Gain, u64> {
+    let negative = byte_or(text, 0, 0) == 45;
+    let start = if negative { 1 } else { 0 };
+    let size = len(text);
+    if size <= start || size > start + 3 { err(channel) } else {
+        let initial: result<Gain, u64> = ok(Gain(0));
+        fold i in range(sat_sub(size, start)) with state = initial {
+            let prefix = try state;
+            let digit = from_byte(byte_or(text, start + i, 0) & 255) - 48;
+            if digit < 0 || digit > 9 { err(channel) } else {
+                // Accumulate with the requested sign so -128 is representable.
+                let next: i16 = prefix.value * 10 + if negative { -digit } else { digit };
+                if next < -128 { err(channel) } else {
+                    if next > 127 { err(channel) } else { ok(Gain(next)) }
+                }
+            }
+        }
+    }
+}
+
+fn settings() -> result<Gains, u64> needs { args } {
+    if argc() == 0 { ok(Gains(32, 32)) } else {
+        let left = try parse_gain(arg(0), 1);
+        let right = try parse_gain(arg(1), 2);
+        ok(Gains(left.value, right.value))
+    }
+}
+
+fn sample_at(at: u64[0..=BLOCK - 2]) -> i16 needs { native } {
+    // packed_get returns one byte as u64. Expose that bound to the checker.
+    decode(packed_get(at) & 255, packed_get(at + 1) & 255)
+}
+
+fn process_block(frames: u64[0..=BLOCK / 4], gains: Gains) -> unit needs { native, stdout } {
+    for i in range(frames) {
+        // Compact in place. Output can only overwrite input already read.
+        let left = sample_at(i * 4);
+        let right = sample_at(i * 4 + 2);
+        let out = encode(mix(left, right, gains));
+        let lo = packed_set(i * 2, out.lo);
+        let hi = packed_set(i * 2 + 1, out.hi);
+    };
+    if frames > 0 {
+        match packed_write(0, frames * 2) {
+            ok(written) { }
+            err(code) { let stopped = fault_status("stdout error", code, 2); }
+        }
+    }
+}
+
+fn stream(gains: Gains) -> unit needs { native, stdin, stdout } {
+    while true {
+        let previous = cell(PREVIOUS);
+        let kept = previous % 4;
+        let copied = packed_copy(0, previous / 4 * 4, kept);
+        match packed_read(kept, BLOCK - kept) {
+            err(code) { let stopped = fault_status("stdin error", code, 2); }
+            ok(n) {
+                if n == 0 {
+                    if kept != 0 { let stopped = fault_status("incomplete frame, bytes received", kept, 1); };
+                    break
+                };
+                if n <= BLOCK {
+                    let size = kept + n;
+                    process_block(size / 4, gains);
+                    let saved = put_cell(PREVIOUS, size);
+                } else { process_exit(2) }
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { args, native, stdin, stdout, stderr } {
+    if argc() != 0 && argc() != 2 {
+        let _discard_usage = write_error("usage: pcm [LEFT RIGHT]\n");
+        process_exit(2)
+    };
+    match settings() {
+        ok(gains) { stream(gains) }
+        err(channel) { let stopped = fault_status("invalid gain for channel", channel, 2); }
+    }
+}

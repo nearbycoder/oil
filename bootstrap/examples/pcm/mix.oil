@@ -1,0 +1,14 @@
+// A gain of 64 passes a channel at its original level.
+record Gains(left: i8, right: i8);
+
+fn clip(x: i32) -> i16 {
+    if x < -32768 { -32768 } else {
+        if x > 32767 { 32767 } else { x }
+    }
+}
+
+fn mix(left: i16, right: i16, gains: Gains) -> i16 {
+    // Keep the fractional bits through the sum so opposite signals cancel.
+    let sum: i32 = left * gains.left + right * gains.right;
+    clip(sum / 64)
+}

@@ -1,0 +1,32 @@
+// Oil has no implicit conversion between signed and unsigned integers.
+// Transfer one low bit at a time to the top of the other byte. After
+// eight steps every bit is back in its original position.
+record Transfer(byte: u8, value: i16[0..=255]);
+record Octets(lo: u8, hi: u8);
+
+fn from_byte(byte: u8) -> i16[0..=255] {
+    let bits = fold i in range(8) with p = Transfer(byte, 0) {
+        let top: i16 = if p.byte % 2 == 0 { 0 } else { 128 };
+        Transfer(p.byte / 2, p.value / 2 + top)
+    };
+    bits.value
+}
+
+fn to_byte(value: i16[0..=255]) -> u8 {
+    let bits = fold i in range(8) with p = Transfer(0, value) {
+        let top = if p.value % 2 == 0 { 0 } else { 128 };
+        Transfer(p.byte / 2 + top, p.value / 2)
+    };
+    bits.byte
+}
+
+fn decode(lo: u8, hi: u8) -> i16 {
+    let high = from_byte(hi);
+    let signed_high: i8 = if high >= 128 { high - 256 } else { high };
+    signed_high * 256 + from_byte(lo)
+}
+
+fn encode(sample: i16) -> Octets {
+    let word: i32[0..=65535] = if sample < 0 { sample + 65536 } else { sample };
+    Octets(to_byte(word % 256), to_byte(word / 256))
+}
