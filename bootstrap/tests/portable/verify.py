@@ -161,7 +161,7 @@ def record_option_rejections(*, wasm=False):
            "offset:i64[-10..=10],label:option<bytes>);")
     copies = "".join(f"let copy{i}=r;" for i in range(7))
     field_range = "argument outside declared range" if wasm else "field outside declared range"
-    local_limit = "too many local slots" if wasm else "too many local slots (limit 64)"
+    local_limit = "too many local slots (limit 64)"
     failures = [
         ("invalid option payload type", "record R(x:option<slice>);"),
         ("record field type mismatch", row + "fn f()->R{R(some(false),1,none,-3,none)}"),

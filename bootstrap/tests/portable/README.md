@@ -121,8 +121,8 @@ field types and bounds, incomplete matches, misuse of `try`, record width,
 enum and result payload width and live slots. Each checks the complete
 diagnostic message. For an invalid field bound, Wasm reports
 `argument outside declared range` and native targets report
-`field outside declared range`. For a 65th local word Wasm reports
-`too many local slots` and native targets add `(limit 64)`.
+`field outside declared range`. All targets report
+`too many local slots (limit 64)` for a 65th local word.
 
 [record-option-arguments.oil](record-option-arguments.oil) passes two
 eight-word records and a final boolean. Calling the same function with
@@ -133,7 +133,7 @@ record and preserves every tag and payload.
   full program with `too many argument slots`. Their limit is 16 words.
 * Both Wasm modes execute the full program. They reject 17 source
   parameters with `too many parameters` and nine parameters occupying
-  65 words with `too many local slots`.
+  65 words with `too many local slots (limit 64)`.
 
 ## Seed-specific cases
 
