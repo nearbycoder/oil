@@ -352,11 +352,22 @@ def strtonum():
     for _ in range(128):
         n = rng.getrandbits(rng.randrange(1, 1023))
         samples += [f"0{n:o}", f"0x{n:X}"]
+    samples += ["0x1p2", "0xA.p0", "0x.1p+8", "0x1.23p-4", "0x1p", "0x1.8p+", "0xp4",
+                "0x1.8p+9suffix", "0x1p-1074", "0X1.8P-1075", "0x1p-1075", "0x1p-8500",
+                "0x1.fffffffffffffp1023", "0x1.00000000000008p0", "0x1.00000000000018p0",
+                "0x1.0000000000000800000000000001p0", "0x" + "A" * 900 + "p-3600",
+                "0x." + "0" * 1000 + "8p4003"]
+    for _ in range(120):
+        n = rng.getrandbits(rng.randrange(1, 200))
+        samples.append(f"0x{n:x}.{rng.getrandbits(64):016x}p{rng.randint(-1200, 800)}")
     expected = gawk('{printf "%.17g\\n",strtonum($0 "")}', samples)
     for sample, line in zip(samples, expected, strict=True):
         yield f'parse_radix("{sample}")', bits(float(line))
         yield "an_error()", 0
-    for sample in ["0x" + "F" * 266, "0" + "7" * 355]:
+    for sample in ("0x1.8", "0xA.", "0X1.23Z"):
+        yield f'parse_radix("{sample}")', 0
+        yield "an_error()", 3
+    for sample in ["0x" + "F" * 266, "0" + "7" * 355, "0x1p1024", "0x1.8p99999999999999"]:
         yield f'parse_radix("{sample}")', 0
         yield "an_error()", 2
     for start, size, error in [(4194304, 0, 0), (3400000, 1, 4), (4194303, 2, 4)]:

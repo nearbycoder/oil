@@ -234,9 +234,9 @@ fn an_scan_digits(end: u64) -> u64 needs { native } {
 
 // An incomplete exponent is not part of the numeric prefix. Bias by
 // 10^9 so signed exponents and a whole workspace of digits fit in u64.
-fn an_scan_exponent(end: u64) -> u64 needs { native } {
+fn an_scan_exponent(end: u64, marker: u64) -> u64 needs { native } {
     let ch = an_peek(end);
-    if ch != 69 && ch != 101 { 1000000000 } else {
+    if ch != marker && ch != wrap_add(marker, 32) { 1000000000 } else {
         let mark = cell(3400003);
         an_next();
         let negative = an_take_sign(end);
@@ -388,7 +388,7 @@ fn an_parse(first: u64, length: u64) -> u64 needs { native } {
         let integral = an_scan_digits(end);
         let fractional = if an_peek(end) == 46 { an_next(); an_scan_digits(end) } else { 0 };
         if integral == 0 && fractional == 0 { 0 } else {
-            let exponent = an_scan_exponent(end);
+            let exponent = an_scan_exponent(end, 69);
             while an_white(an_peek(end)) { an_next() };
             if cell(3400003) == end { an_set(3400001, 1) };
             let count = cell(3400004);
@@ -426,6 +426,40 @@ fn an_radix_integer(first: u64, size: u64, shift: u64) -> u64 needs { native } {
     an_checked(answer)
 }
 
+// Hexadecimal floating-point strings round once. Keep at least 56
+// significant bits and a sticky bit, counting any omitted nibbles.
+fn an_hex_digits(end: u64) -> u64 needs { native } {
+    let start = cell(3400003);
+    while an_radix_digit(an_peek(end)) < 16 {
+        let digit = an_radix_digit(an_peek(end));
+        let mag = cell(3400004);
+        if mag >= 72057594037927936 {
+            if digit != 0 { an_set(3400004, mag | 1) };
+            an_set(3400005, wrap_add(cell(3400005), 1))
+        } else { an_set(3400004, wrap_add(wrap_mul(mag, 16), digit)) };
+        an_next()
+    };
+    wrap_sub(cell(3400003), start)
+}
+
+fn an_hex_real(start: u64, end: u64) -> u64 needs { native } {
+    an_set(3400003, start);
+    an_set(3400004, 0);
+    an_set(3400005, 0);
+    let whole = an_hex_digits(end);
+    let frac = if an_peek(end) == 46 { an_next(); an_hex_digits(end) } else { 0 };
+    if an_peek(end) != 80 && an_peek(end) != 112 { an_bad(3) } else {
+        let exponent = an_scan_exponent(end, 80);
+        let power = wrap_sub(wrap_add(exponent, wrap_mul(cell(3400005), 4)), wrap_mul(frac, 4));
+        let mag = cell(3400004);
+        if mag == 0 || power < 999998860 { 0 } else {
+            if power > 1000001023 { an_bad(2) } else {
+                an_checked(an_pack(wrap_sub(power, 999996874), mag))
+            }
+        }
+    }
+}
+
 // Apply strtonum to a plain string. A value already tagged as numeric or
 // strnum by the evaluator retains its previously determined numeric value.
 fn an_strtonum(first: u64, length: u64) -> u64 needs { native } {
@@ -444,7 +478,7 @@ fn an_strtonum(first: u64, length: u64) -> u64 needs { native } {
             if !hex && (tail == 56 || tail == 57 || tail == 46 || tail == 101 || tail == 69) {
                 an_parse(first, length)
             } else {
-                if hex && (tail == 46 || tail == 80 || tail == 112) { an_bad(3) } else {
+                if hex && (tail == 46 || tail == 80 || tail == 112) { an_hex_real(start, end) } else {
                     an_radix_integer(start, wrap_sub(cell(3400003), start), if hex { 4 } else { 3 })
                 }
             }
