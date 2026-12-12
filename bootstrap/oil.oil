@@ -2572,7 +2572,7 @@ fn handler(input: u64) -> u64 needs { native, args, stdout } {
     let name = ident();
     require(callback_binding(name) == 0, "callback cannot be a deferred handler", sub(pos(name), 10000));
     let d = find_fn(name, false);
-    if d == 0 && (cell(96) == 0 || failed_name(name)) {
+    if d == 0 {
         0
     } else {
         let sig = getn(d, 2);
@@ -2588,7 +2588,7 @@ fn handler(input: u64) -> u64 needs { native, args, stdout } {
         // type. Recovery consumes that exact type, including a slice.
         let valid_result = is_result(ret) && payload_type(ret, true) == 1 && !type_variable(payload_type(ret, false));
         // Inline intrinsics have no entry point for the deferred call.
-        must(d != 0 && getn(d, 1) != 0 && valid_result && valid, if input == 1 {
+        must(getn(d, 1) != 0 && valid_result && valid, if input == 1 {
             "handler must accept u64 and one or two services and return result"
         } else { "recovery handler must accept the plan error and one or two services and return result" });
         if first == 7 {
@@ -2706,11 +2706,19 @@ fn perform(base: u64) -> unit needs { native, args, stdout } {
     discard(add(services, words))
 }
 
+// Only abandon a body after saving its frame. The delimiter after the
+// name may be in another file, so keep the identifier as the anchor.
+fn unresolved_call(name: u64) -> unit needs { native, args, stdout } {
+    if cell(96) == 0 || failed_name(name) { request_order() } else {
+        reject_body("unknown function", sub(pos(name), 10000))
+    }
+}
+
 fn special_call(t: u64) -> unit needs { native, args, stdout } {
     save(2, t);
     if is_at(t, "defer") {
         save(3, handler(1));
-        if f(3) == 0 { request_order() } else { need(",") }
+        if f(3) == 0 { unresolved_call(sub(cursor(), 1)) } else { need(",") }
     };
     if cell(8) != 0 {
         state(50);
@@ -2816,7 +2824,7 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
                     let on_error = is_at(t, "recover");
                     let d = handler(payload_type(plan_result(ty), !on_error));
                     if d == 0 {
-                        request_order()
+                        unresolved_call(sub(cursor(), 1))
                     } else {
                         need(")");
                         result_type(plan(ty, d, on_error))
@@ -4623,13 +4631,11 @@ fn begin_call(t: u64, c: u64) -> unit needs { native, args, stdout } {
     let callback = callback_binding(t);
     let record_type = if callback != 0 || cell(97) == 0 || c < 65 || c > 90 { 0 } else { record_find(t) };
     let d = if record_type == 0 && callback == 0 { find_fn(t, false) } else { 0 };
-    if d == 0 && record_type == 0 && callback == 0 && (cell(96) == 0 || cell(114) != 0) &&
+    if d == 0 && record_type == 0 && callback == 0 &&
         !is_at(t, "print") && !is_at(t, "write") {
-        // In --all, dependencies are already ordered. Report an unknown
-        // callee before a constructor label can be read as a local name.
-        if cell(96) == 0 || failed_name(t) { request_order() } else {
-            reject_body("unknown function", sub(pos(t), 10000))
-        }
+        // Without a signature a callback argument or constructor label
+        // would be misread as a binding. Diagnose the callee first.
+        unresolved_call(t)
     } else {
         let p = cell(8);
         let name = put_cell(wrap_add(p, 2), t);
@@ -4652,7 +4658,7 @@ fn begin_call(t: u64, c: u64) -> unit needs { native, args, stdout } {
             if (meta & 65535) != 0 { save(10, (meta / 65536) & 65535) }
         };
         // With no descriptor, slot 11 distinguishes an indirect call
-        // from print/write or an unknown name. There are no indexed args.
+        // from print/write. There are no indexed args.
         if d == 0 { save(11, callback) };
         if cell(1718784) != 0 {
             let loans = call_loans();
@@ -6035,8 +6041,11 @@ fn sim_text(s: bytes) -> unit needs { native, args, stdout } {
 }
 
 fn sim_copy(t: u64) -> unit needs { native, args, stdout } {
-    for i in range(size(t)) {
-        sim_byte(token_byte(t, i))
+    // sim_number already checked the u64 value. Any digits beyond the
+    // last 20 must be leading zeroes. Preserve model names verbatim.
+    let start = if kind(t) == 2 && size(t) > 20 { sub(size(t), 20) } else { 0 };
+    for i in range(sub(size(t), start)) {
+        sim_byte(token_byte(t, add(start, i)))
     }
 }
 
@@ -6065,12 +6074,20 @@ fn sim_callback(key: bytes, args: u64, ret: u64) -> u64 needs { native, args, st
     t
 }
 
-// Remember the source token for each call copied into the generated
+// Remember the source token for each call inserted into the generated
 // model. Reuse four idle DFS slots between declaration passes. The
 // second pass resolves these names in the file that supplied each hook.
-fn sim_bind(slot: u64, t: u64) -> unit needs { native, args, stdout } {
+fn sim_call(slot: u64, t: u64, arguments: bytes) -> unit needs { native, args, stdout } {
+    // At statement start the contextual name let begins a binding.
+    let wrap = is_at(t, "let");
+    if wrap { sim_text("(") };
     put(1950000, slot, cell(23) | wrap_mul(t, 4294967296));
-    sim_copy(t)
+    // sim_bindings replaces this entire placeholder token. Keep the
+    // bounded driver independent of the length of user identifiers.
+    sim_byte(95);
+    sim_text(arguments);
+    if wrap { sim_text(")") };
+    sim_text("}")
 }
 
 fn sim_bindings(start: u64) -> unit needs { native, args, stdout } {
@@ -6128,20 +6145,16 @@ fn sim_hooks() -> unit needs { native, args, stdout } {
     sim_copy(actions);
     sim_text("}");
     sim_text("fn $step(s:u64,a:u64,i:u64,t:u64)->u64{");
-    sim_bind(0, impl);
-    sim_text("(s,a,i,t)}");
+    sim_call(0, impl, "(s,a,i,t)");
     sim_text("fn $reference(s:u64,a:u64,i:u64,t:u64)->u64{");
-    sim_bind(1, spec);
-    sim_text("(s,a,i,t)}");
+    sim_call(1, spec, "(s,a,i,t)");
     sim_text("fn $observe(s:u64)->u64{");
     put(1950000, 2, 0);
     if view != 0 {
-        sim_bind(2, view)
-    };
-    sim_text("(s)}");
+        sim_call(2, view, "(s)")
+    } else { sim_text("(s)}") };
     sim_text("fn $invariant(s:u64)->bool{");
-    sim_bind(3, check);
-    sim_text("(s)}")
+    sim_call(3, check, "(s)")
 }
 
 // Embed the runner in the compiler so it works in an empty directory.

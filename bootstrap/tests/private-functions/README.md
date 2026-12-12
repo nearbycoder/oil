@@ -17,3 +17,10 @@ Set `QEMU_AARCH64` on Linux x64 or `QEMU_X86_64` on Linux ARM64 to run both.
 The suite checks imports, explicit input order, ordinary and `--reachable`
 builds, name collisions, split declarations, model callbacks and source
 locations in `check --json --all`.
+
+When a handler or callback receiver is inaccessible, the compiler reports
+the name at the call site. This also applies when the rest of the call
+is in a separate input file. Model hooks retain their declaration's
+file and can use contextual names such as `let`. The generated model
+driver has a fixed source budget independent of callback name length
+and leading zeroes in validated decimal values.

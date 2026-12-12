@@ -62,10 +62,39 @@ private fn step(x:u64,s:bool)->result{ok(x)}"""
         for paths in [(owner, caller), (caller, owner)]:
             issue = reject(compiler, *paths)
             assert issue["file"] == str(caller), issue
-            if "hidden" in expr:
-                assert issue["code"] == "name" and issue["byte"] == body.index("hidden"), issue
+            name = "hidden" if "hidden" in expr else "step"
+            assert issue["code"] == "name" and issue["byte"] == body.index(name), issue
         # The same call or handler is valid with an unmarked declaration.
         owner.write_text(helpers.replace("private ", ""))
+        check(compiler, caller, owner, ok=True)
+
+
+def split_calls(compiler, folder):
+    # The handler's closing delimiter and a callback argument can both
+    # belong to a different file than the unresolved callee.
+    for head, tail, name in [
+        ("defer(step", ",4)", "step"),
+        ("and_then(defer(base,4),step", ")", "step"),
+        ("recover(defer(base,4),step", ")", "step"),
+        ("apply(", "plus,2)", "apply"),
+        ("optional(", "none)", "optional"),
+    ]:
+        text = "fn main()->unit{let x=" + head
+        caller = source(folder, "head", text)
+        rest = tail + ";}" + """
+fn base(x:u64,s:bool)->result{ok(x)}
+private fn step(x:u64,s:bool)->result{ok(x)}
+private fn plus(x:u64)->u64{x}
+private fn apply(f:fn(u64)->u64,x:u64)->u64{f(x)}
+private fn optional(x:option<u64>)->u64{0}
+"""
+        owner = source(folder, "owner", rest)
+        issue = reject(compiler, caller, owner)
+        assert (issue["file"], issue["byte"], issue["code"]) == (
+            str(caller), text.index(name), "name"), issue
+        detailed, = check(compiler, caller, owner, flags=("--json", "--detail"))["diagnostics"]
+        assert detailed == issue, detailed
+        owner.write_text(rest.replace("private fn " + name, "fn " + name))
         check(compiler, caller, owner, ok=True)
 
 
@@ -129,13 +158,26 @@ private fn visible(s:u64)->u64{s}
     entry = source(folder, "simulation", helpers + declaration)
     issue = reject(compiler, entry, command="model")
     assert issue["file"] == str(entry) and issue["byte"] == entry.read_bytes().index(b"valid"), issue
-    entry.write_text(helpers + "private fn valid(s:u64)->bool{true}\n" + declaration)
+    program = helpers + "private fn valid(s:u64)->bool{true}\n" + declaration
+    for name in ("next", "let", "x" * 40000):
+        entry.write_text(program.replace("next", name))
+        run_model(compiler, entry, folder)
+    zeros = "0" * 40000
+    entry.write_text(program.replace("initial 0", "initial " + zeros + "18446744073709551615")
+                     .replace("actors 1", "actors " + zeros + "1"))
+    run_model(compiler, entry, folder)
+    entry.write_text(entry.read_text().replace("51615", "51616"))
+    assert reject(compiler, entry, command="model")["message"] == "integer overflow"
+
+
+def run_model(compiler, entry, folder):
     check(compiler, entry, ok=True)
     exe = folder / "simulation"
     run([*compiler, "model", entry, "-o", exe])
     p = run([*compiler[:-1], exe, "--seed", "42", "--runs", "1", "--steps", "2"])
     result = json.loads(p.stdout)
     assert result["ok"] and result["checkedSteps"] == 2, p
+    exe.unlink()
 
 
 def main():
@@ -146,6 +188,7 @@ def main():
             folder = Path(tmp)
             accepted(compiler, folder)
             visibility(compiler, folder)
+            split_calls(compiler, folder)
             declarations(compiler, folder)
             diagnostics(compiler, folder)
             model(compiler, folder)
