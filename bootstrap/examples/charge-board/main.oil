@@ -1,0 +1,70 @@
+fn usage() -> unit needs { stderr, native } {
+    let _discard_usage = write_error("usage: charge-board SLOT PERCENT|get|clear [SLOT PERCENT|get|clear ...]\n");
+    process_exit(2)
+}
+
+fn number(text: bytes) -> u64 needs { stderr, native } {
+    match parse_decimal_u64(text) {
+        ok(n) { n }
+        err(code) { usage(); 0 }
+    }
+}
+
+fn invalid_slot(index: u64) -> unit needs { stdout } {
+    write("invalid slot "); print(index)
+}
+
+fn show(board: [option<u64>; 3], slot: u64) -> unit needs { stdout } {
+    let reading: result<option<u64>, u64> = array_get(board, slot);
+    match reading {
+        err(index) { invalid_slot(index) }
+        ok(level) {
+            let device = if slot == 0 { "phone" } else {
+                if slot == 1 { "watch" } else { "earbuds" }
+            };
+            write(device); write(" ");
+            match level {
+                none { print("no reading") }
+                some(percent) {
+                    write(percent); write("%");
+                    if percent <= 20 { write(" (charge now)") };
+                    print("")
+                }
+            }
+        }
+    }
+}
+
+fn update(board: [option<u64>; 3], slot: u64, level: option<u64>)
+        -> [option<u64>; 3] needs { stdout } {
+    match array_set(board, slot, level) {
+        ok(next) { show(next, slot); next }
+        err(index) { invalid_slot(index); board }
+    }
+}
+
+fn main() -> unit needs { args, stdout, stderr, native } {
+    if argc() == 0 || argc() % 2 != 0 { usage() };
+    let empty: [option<u64>; 3] = [none, none, none];
+    let final = fold i in range(argc() / 2) with board = empty {
+        let at = i * 2;
+        let slot = number(arg(at));
+        let action = arg(at + 1);
+        if equal(action, "get") {
+            show(board, slot);
+            board
+        } else {
+            if equal(action, "clear") {
+                update(board, slot, none)
+            } else {
+                let percent = number(action);
+                if percent > 100 {
+                    write("invalid percentage "); print(percent);
+                    board
+                } else {
+                    update(board, slot, some(percent))
+                }
+            }
+        }
+    };
+}
