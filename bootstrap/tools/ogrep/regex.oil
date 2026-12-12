@@ -464,8 +464,11 @@ fn regex_vm(base: u64, size: u64, from: u64) -> result needs { native } {
     regex_set(116, 0);
     let replay = cell(1298385) != 0;
     let limit = if replay { cell(1298389) } else { size };
-    while cell(110) <= limit && (cell(116) == 0 || cell(112) > 0) {
-        let pos = regex_candidate(base, size, cell(110));
+    // Only byte zero can start a match behind an absolute leading
+    // assertion. Complete the live queue, then stop immediately.
+    let anchored = cell(1298398) == 1;
+    while cell(110) <= limit && ((cell(116) == 0 && (!anchored || cell(110) == 0)) || cell(112) > 0) {
+        let pos = if anchored { cell(110) } else { regex_candidate(base, size, cell(110)) };
         let unit_value = if pos < size {
             if cell(88) != 0 { 2097152 | packed_get(wrap_add(base, pos)) }
             else { regex_unit(false, base, size, pos) }
@@ -479,7 +482,7 @@ fn regex_vm(base: u64, size: u64, from: u64) -> result needs { native } {
                 regex_expand(base, size, pos, c, cell(wrap_add(cell(111), i)))
             }
         };
-        if cell(116) == 0 && (!replay || pos == from) && regex_begin(base, size, pos) {
+        if cell(116) == 0 && (!anchored || pos == 0) && (!replay || pos == from) && regex_begin(base, size, pos) {
             let thread = if replay { cell(104) } else { wrap_mul(pos, 8192) | cell(104) };
             regex_expand(base, size, pos, c, thread)
         };
@@ -1336,6 +1339,7 @@ fn regex_lead(ins: u64) -> u64 needs { native } {
 // exact ASCII byte. A nullable or case-insensitive arm disables skipping.
 fn regex_hint(entry: u64) -> u64 needs { native } {
     let ins = regex_first(entry);
+    if cell(ins) == 3 && cell(wrap_add(ins, 1)) == 0 { regex_set(1298398, 1) };
     if cell(ins) == 5 {
         let left = regex_lead(regex_first(cell(wrap_add(ins, 2))));
         let right = regex_lead(regex_first(cell(wrap_add(ins, 3))));
@@ -1358,6 +1362,7 @@ fn regex_compile(case_mode: u64) -> unit needs { native } {
     regex_set(1298400, 0);
     regex_set(1298384, 0);
     regex_set(1298397, 0);
+    regex_set(1298398, if cell(10) == 2 && cell(189) == 0 { 1 } else { 0 });
     regex_set(104, 0);
     regex_set(105, 0);
     regex_set(106, 0);
@@ -1529,8 +1534,9 @@ fn regex_extended(base: u64, size: u64, from: u64) -> result needs { native } {
     regex_set(113, wrap_add(262144, wrap_mul(64, wrap_sub(size, from))));
     regex_set(114, 0);
     regex_set(116, from);
-    while cell(116) <= size && cell(114) == 0 {
-        let start = regex_candidate(base, size, cell(116));
+    let anchored = cell(1298398) == 1;
+    while cell(116) <= size && cell(114) == 0 && (!anchored || cell(116) == 0) {
+        let start = if anchored { 0 } else { regex_candidate(base, size, cell(116)) };
         regex_set(116, wrap_add(start, 1));
         if regex_begin(base, size, start) {
             regex_set(110, start);
