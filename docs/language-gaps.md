@@ -30,18 +30,19 @@ and the [platform matrix](platform-bootstrap.md).
 ## Two compilers, different contracts
 
 The release [reference compiler](language.md) used Rust sources at
-`c0278ec`. The Linux x64 and ARM64 seeds were from `6272326`.
-All three checkers now support [scalar options](../bootstrap/tests/option/). The reference
+`a89d461`. The Linux x64 and ARM64 seeds were from `1462112`.
+All three checkers support [scalar options](../bootstrap/tests/option/)
+and [enum fallbacks](../bootstrap/tests/wildcards/). The reference
 and x64 seed ran on Linux x64. The ARM64 seed ran under QEMU. These
 probes use `check --json` only. They measure source acceptance and
 diagnostics, with no claim about generated code or other targets.
 
-The Linux seeds agreed on all 56 probes. All three checkers accepted
-17 programs and rejected 30. The remaining 9 passed on both Linux
+The Linux seeds agreed on all 64 probes. All three checkers accepted
+19 programs and rejected 36. The remaining 9 passed on both Linux
 seeds and failed on the reference compiler.
 
-The [runner](../scripts/compare-language.py) enforces 38 common cases
-through **Missing none arm**, including 21 rejections checked by reference
+The [runner](../scripts/compare-language.py) enforces 46 common cases
+through **Missing none arm**, including 27 rejections checked by reference
 diagnostic code and Linux diagnostic message. The next 16 cases check
 Linux behavior and report the reference outcome. A shared rejection
 can have different causes. For example, the reference parser stops at
@@ -52,6 +53,14 @@ rows track built-in numeric types without requiring continued rejection.
 |---|---|---|---|
 | Enum | Accept | Accept | Accept |
 | Ordered enum guards | Accept | Accept | Accept |
+| Final wildcard | Accept | Accept | Accept |
+| Only wildcard | Accept | Accept | Accept |
+| Guarded wildcard | Reject | Reject | Reject |
+| Wildcard payload | Reject | Reject | Reject |
+| Misplaced wildcard | Reject | Reject | Reject |
+| Unreachable wildcard | Reject | Reject | Reject |
+| Wildcard on result | Reject | Reject | Reject |
+| Wildcard on option | Reject | Reject | Reject |
 | Missing fallback | Reject | Reject | Reject |
 | Guard after fallback | Reject | Reject | Reject |
 | Non-boolean guard | Reject | Reject | Reject |

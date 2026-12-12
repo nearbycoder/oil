@@ -69,6 +69,9 @@ e.g. {"id":1,"source":"fn id(x: u64) -> u64 { x }","summary":true}.
 The response echoes id and reports reused definitions. Omit summary to get
 signatures, effects, calls and transitive hashes. No code executes in check.
 
+A final enum wildcard _ { ... } covers any remaining tags after failed
+guards. It takes no payload. Spell out both arms for options and results.
+
 For absence, use option<u64>, option<bool> or option<bytes>. Write
 let v:option<u64>=none; or infer from some(1). Handle both cases with
 match v { some(n){n} none{0} }. Use try only for results.
