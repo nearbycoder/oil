@@ -1,0 +1,64 @@
+// The low nine bits follow the bootstrap compiler. Unknown declarations
+// and calls contribute bit 10, which disables overdeclaration guesses.
+fn capability(i: u64) -> u64 needs { native } {
+    if is_name(i, "native") { 1 } else {
+        if is_name(i, "stdin") { 2 } else {
+            if is_name(i, "stdout") { 4 } else {
+                if is_name(i, "args") { 8 } else {
+                    if is_name(i, "fs") { 16 } else {
+                        if is_name(i, "local") { 32 } else {
+                            if is_name(i, "clock") { 64 } else {
+                                if is_name(i, "stderr") { 128 } else {
+                                    if is_name(i, "env") { 256 } else { 1024 }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn effect_token(d: u64, j: u64) -> u64 needs { native } {
+    wrap_add(get(d, 6), wrap_mul(j, 2))
+}
+
+fn signatures() -> unit needs { native } {
+    for n in range(cell(8)) {
+        let d = decl(n);
+        let mask = fold j in range(get(d, 7)) with bits = 0 {
+            bits | capability(effect_token(d, j))
+        };
+        put(d, 11, mask)
+    }
+}
+
+fn required(i: u64) -> u64 needs { native } {
+    let to = target(i);
+    if to != 0 { get(to, 11) } else { builtin(i) & 1535 }
+}
+
+fn effects(d: u64) -> unit needs { native } {
+    let provided = get(d, 11);
+    let used = fold j in range(body_length(d)) with seen = 0 {
+        let i = wrap_add(body_start(d), j);
+        if role(i) != 0 {
+            // Include callback capabilities even if the plan might not
+            // run. Ordinary arguments can also contain nested calls.
+            seen | required(i)
+        } else {
+            // The indexer excludes the reserved range(...) construct.
+            // An unrelated spelling outside a range may be a user call.
+            if is_name(i, "range") && first(after(i)) == 40 && !is_name(before(i), "in") {
+                seen | 1024
+            } else { seen }
+        }
+    };
+    if ((used | provided) & 1024) == 0 {
+        for j in range(get(d, 7)) {
+            let key = effect_token(d, j);
+            if (used & capability(key)) == 0 { note(key, 524288) }
+        }
+    }
+}

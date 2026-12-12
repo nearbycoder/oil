@@ -180,6 +180,21 @@ def private():
     check(b"fn h(_arg:u64)->u64{0}", [], strict)
 
 
+def capabilities():
+    only = ("--only", "unused-effect")
+    check(b"fn f()->unit needs{native,stdout}{print(1)}", [("unused-effect", b"native")], only)
+    check(b"fn f()->unit needs{stdout}{print(1)}fn g()->unit needs{stdout,fs}{f()}",
+          [("unused-effect", b"fs")], only)
+    check(b"fn f()->unit needs{env,stdin,fs}{let v=env(key);}",
+          [("unused-effect", b"stdin"), ("unused-effect", b"fs")], only)
+    check(b"fn f()->unit needs{stdout}{external()}", [], only)
+    check(b"fn f()->unit needs{stdout,custom}{}", [], only)
+    check(b"fn h(n:u64,s:bool)->result needs{stdout}{print(n);ok(1)}"
+          b"fn f()->unit needs{stdout}{let p=defer(h,2);let _r=run(p,true);}", [], only)
+    check(b"fn f()->unit needs{native,stdout}{print(cell(0))}", [], only)
+    check(b"fn f()->unit needs{native,stdout,stdin}{let _r=packed_read(0,1);let _w=packed_write(0,1);}", [], only)
+
+
 if __name__ == "__main__":
     folder = Path(sys.argv[1])
     COMMANDS = [[sys.argv[2]]]
@@ -196,5 +211,6 @@ if __name__ == "__main__":
     outcomes()
     headers()
     private()
+    capabilities()
     fixtures(folder)
     print("Verified olint examples and source spans on", len(COMMANDS), "architectures")

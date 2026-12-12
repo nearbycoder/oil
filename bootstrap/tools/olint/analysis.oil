@@ -6,6 +6,7 @@ fn zero(i: u64) -> bool needs { native } {
 
 fn inspect(d: u64) -> unit needs { native } {
     pair_delimiters(d);
+    effects(d);
     let end = get(d, 3);
     for j in range(body_length(d)) {
         let i = wrap_add(body_start(d), j);

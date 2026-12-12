@@ -125,6 +125,9 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
     };
     if (flags & 262144) != 0 {
         finding(i, 262144, "unused-function", "No invocation, handler or model reference to this private function was found in this executable bundle.")
+    };
+    if (flags & 524288) != 0 {
+        finding(i, 524288, "unused-effect", "No call in this function needs the declared capability. Check whether the contract can be narrowed.")
     }
 }
 
