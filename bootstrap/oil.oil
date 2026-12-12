@@ -2687,9 +2687,10 @@ fn forget_bytes() -> unit needs { native } {
 // and an optional byte bias in bits 48..55. Bound every component so
 // neither the source addition nor this encoding can wrap.
 fn fill_term() -> u64 needs { native } {
-    if cell(17) == cell(18) {
-        if cell(17) <= 33554432 { add(cell(17), 1) } else { 0 }
-    } else { cell(1942007) }
+    // Even an index whose range is [0,0] is the induction variable.
+    if cell(1942007) != 0 { cell(1942007) } else {
+        if cell(17) == cell(18) && cell(17) <= 33554432 { add(cell(17), 1) } else { 0 }
+    }
 }
 
 fn fill_add(left: u64, right: u64) -> u64 {
@@ -5774,12 +5775,20 @@ fn filled_byte(term: u64, i: u64) -> u64 {
     }
 }
 
+// Require the entire fill to fit the byte store, even if the requested
+// byte precedes an out-of-range iteration.
+fn fill_fits(term: u64, n: u64) -> bool {
+    let scale = (term / 4294967296) & 65535;
+    if scale <= 1 { filled_byte(term, sub(n, 1)) <= 255 } else {
+        add(term / 281474976710656, sub(scale, 1)) <= 256
+    }
+}
+
 fn known_byte(at: u64) -> u64 needs { native } {
     let span = cell(1942008);
     let i = sub(at, span / 4294967296);
     if i < (span & 4294967295) {
-        let b = filled_byte(cell(1942009), i);
-        if b <= 255 { add(b, 1) } else { 0 }
+        add(filled_byte(cell(1942009), i), 1)
     } else {
         fold j in range(3) with fact = 0 {
             let entry = getn(1942010, j);
@@ -5797,7 +5806,7 @@ fn remember_byte() -> unit needs { native } {
         // loop body. Its successive destinations must be disjoint.
         if cell(8) == 1721080 && cell(1721064) == 11 && cell(1942008) == 0 &&
             dest >= 4294967296 && dest < 8589934592 && span_fits(sub(dest, 4294967296), n, 33554432) &&
-            term != 0 {
+            fill_fits(term, n) {
             set(1942008, mul(sub(dest, 4294967296), 4294967296) | n);
             set(1942009, term)
         } else { forget_bytes() }
@@ -6413,6 +6422,7 @@ fn integer_literal(t: u64, value: u64, ty: u64) -> unit needs { native, args, st
     immediate(value);
     let origins = put_cell(1718785, 0);
     let fact = put_cell(1718794, 0);
+    if cell(1942006) != 0 { set(1942007, 0) };
     let actual = put_cell(9, ty);
     let low = put_cell(17, value);
     let high = put_cell(18, value);
