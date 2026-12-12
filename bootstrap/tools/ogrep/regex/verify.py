@@ -9,6 +9,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SEEDS = HERE.parents[2] / "seeds"
+UNICODE = HERE.parents[2] / "lib" / "utf8" / "unicode"
 ARCH = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
 OTHER = "arm64" if ARCH == "x64" else "x64"
 EMULATOR = os.environ.get("QEMU_AARCH64" if OTHER == "arm64" else "QEMU_X86_64")
@@ -245,6 +246,23 @@ CASES = [
     (r"(?:x(\d+))|(?:y(\d+))", "x42;y99", "5 2", "030002"),
     ("(α|油){2}", "xα油", "3 3", "000001"),
     ("a(b)", "ab", "error 1", "000009"),
+    (r"^\d{2}$", "٣４", "0 5", ""),
+    (r"^\d{2}$", "²³", "error 1", ""),
+    (r"^\d{2}$", "1२", "0 4", ""),
+    (r"\d+", "٣4", "2 1", "00001"),
+    (r"^\w+$", "café", "0 6", ""),
+    (r"^\w+$", "油", "0 3", ""),
+    (r"^\w+$", "油", "error 1", "00001"),
+    (r"\b\w+\b", "🇧🇷 Côte ３٢", "9 5", ""),
+    (r"\s+", "\u2000\u00a0 ", "0 6", ""),
+    (r"\S+", " \u2000é", "4 2", ""),
+    (r"\W", "λ😄", "2 4", ""),
+    (r"\B", "é油", "2 0", ""),
+    ("cat", "猫cat cat", "7 3", "0001"),
+    ("cat", "cat́", "error 1", "0001"),
+    ("cat", "écat猫", "error 1", "0001"),
+    ("cat", "écat猫", "2 3", "00011"),
+    (r"[\D]+", "１lá", "3 3", ""),
 ]
 
 
@@ -263,6 +281,7 @@ def run(*cmd):
 def build(root, compiler, target):
     binary = root / f"{compiler}-to-{target}"
     run(*runner(compiler), SEEDS / f"oil-linux-{compiler}", "build",
+        UNICODE / "fold_data.oil", UNICODE / "classify.oil",
         HERE.parent / "regex.oil", HERE / "probe.oil", "-o", binary, "--target", f"linux-{target}")
     return binary
 

@@ -127,15 +127,41 @@ fn regex_word(c: u64) -> bool {
     (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95
 }
 
+fn regex_word_scalar(c: u64) -> bool needs { native } {
+    if c < 128 { regex_word(c) } else { cell(88) == 0 && c < 1114112 && utf8_is_word(c) }
+}
+
+fn regex_left(base: u64, pos: u64) -> u64 needs { native } {
+    if pos == 0 { 1114113 } else {
+        let at = wrap_sub(pos, 1);
+        let last = packed_get(wrap_add(base, at));
+        if last < 128 || cell(88) != 0 { last } else {
+            let first = fold i in range(3) with index = at {
+                let b = packed_get(wrap_add(base, index));
+                if index > 0 && b >= 128 && b < 192 { wrap_sub(index, 1) } else { index }
+            };
+            let decoded = regex_unit(false, base, pos, first);
+            if decoded / 2097152 == wrap_sub(pos, first) { decoded & 2097151 } else { 1114112 }
+        }
+    }
+}
+
+fn regex_right(base: u64, size: u64, pos: u64) -> u64 needs { native } {
+    if pos >= size { 1114113 } else {
+        let c = packed_get(wrap_add(base, pos));
+        if c < 128 || cell(88) != 0 { c } else { regex_unit(false, base, size, pos) & 2097151 }
+    }
+}
+
 fn regex_begin(base: u64, pos: u64) -> bool needs { native } {
     if cell(10) == 2 { pos == 0 } else {
-        cell(10) != 1 || pos == 0 || !regex_word(packed_get(wrap_sub(wrap_add(base, pos), 1)))
+        cell(10) != 1 || pos == 0 || !regex_word_scalar(regex_left(base, pos))
     }
 }
 
 fn regex_end(base: u64, size: u64, pos: u64) -> bool needs { native } {
     if cell(10) == 2 { pos == size } else {
-        cell(10) != 1 || pos == size || !regex_word(packed_get(wrap_add(base, pos)))
+        cell(10) != 1 || pos == size || !regex_word_scalar(regex_right(base, size, pos))
     }
 }
 
@@ -174,10 +200,13 @@ fn regex_posix(code: u64, c: u64, insensitive: bool) -> bool needs { native } {
 
 fn regex_symbol(code: u64, c: u64, insensitive: bool) -> bool needs { native } {
     let kind = code | 32;
+    let unicode = c >= 128 && cell(88) == 0;
     let yes = if kind == 100 {
-        c >= 48 && c <= 57
+        if unicode { utf8_is_decimal(c) } else { c >= 48 && c <= 57 }
     } else {
-        if kind == 115 { c == 32 || (c >= 9 && c <= 13) } else { regex_word(c) }
+        if kind == 115 {
+            if unicode { utf8_is_whitespace(c) } else { c == 32 || (c >= 9 && c <= 13) }
+        } else { regex_word_scalar(c) }
     };
     if code >= 256 { regex_posix(code, c, insensitive) } else { yes != (code < 97) }
 }
@@ -213,9 +242,12 @@ fn regex_accepts(code: u64, value: u64, c: u64) -> bool needs { native } {
 
 fn regex_assert(op: u64, value: u64, base: u64, size: u64, pos: u64) -> bool needs { native } {
     if op == 9 {
-        let left = pos != 0 && regex_word(packed_get(wrap_sub(wrap_add(base, pos), 1)));
-        let right = pos < size && regex_word(packed_get(wrap_add(base, pos)));
-        (value == 0 && left != right) || (value == 1 && left == right) ||
+        let previous = regex_left(base, pos);
+        let current = regex_right(base, size, pos);
+        let left = regex_word_scalar(previous);
+        let right = regex_word_scalar(current);
+        (value == 0 && left != right) ||
+        (value == 1 && left == right && previous != 1114112 && current != 1114112) ||
         (value == 2 && !left && right) || (value == 3 && left && !right) ||
         (value == 4 && !left) || (value == 5 && !right)
     } else {
