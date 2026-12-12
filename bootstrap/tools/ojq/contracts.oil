@@ -9,6 +9,7 @@ fn j_help() -> unit needs { stdout } {
     print("  -S sort keys, -a ASCII, -M monochrome, -b binary, --unbuffered");
     print("  --tab or --indent N for -1 through 7, -- ends options");
     print("  -f, --from-file FILTER");
+    print("  --stream, --stream-errors or --seq for JSON sequences");
     print("  --arg NAME STRING or --argjson NAME JSON");
     print("  --rawfile NAME FILE or --slurpfile NAME FILE");
     print("  --args or --jsonargs after the filter populate $ARGS.positional");
@@ -210,6 +211,9 @@ fn j_opt_letter(c: u64) -> unit needs { native, args, fs, stdin, stdout } {
     if c == 97 { j_opt_flag(512) };
     if c == 256 { j_opt_flag(9) };
     if c == 257 { j_opt_flag(4096) };
+    if c == 267 { j_opt_flag(8192) };
+    if c == 268 { j_opt_flag(24576) };
+    if c == 269 { j_opt_flag(32768) };
     if c == 258 { j_opt_format(1024, 0) };
     if c == 259 { j_opt_indent(j_opt_take()) };
     if c == 260 || c == 261 || c == 264 || c == 265 { j_opt_named(c) };
@@ -249,6 +253,9 @@ fn j_opt_long(option: bytes) -> unit needs { native, args, fs, stdin, stdout } {
     j_opt_alias(option, "--jsonargs", 263);
     j_opt_alias(option, "--rawfile", 264);
     j_opt_alias(option, "--slurpfile", 265);
+    j_opt_alias(option, "--stream", 267);
+    j_opt_alias(option, "--stream-errors", 268);
+    j_opt_alias(option, "--seq", 269);
     j_require(cell(12086) != 0, "J601 unknown long option at byte");
     j_opt_letter(cell(12086))
 }
