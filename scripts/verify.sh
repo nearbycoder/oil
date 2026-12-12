@@ -44,6 +44,7 @@ python3 -IB bootstrap/tests/callbacks/verify.py
 python3 -IB bootstrap/tests/reachable/verify.py
 python3 -IB bootstrap/tests/signed-native/verify.py
 python3 -IB bootstrap/tests/multi/verify.py
+python3 -IB bootstrap/tests/compact/verify.py
 bootstrap/tests/typed-effects/verify.sh bootstrap/seeds
 case "$(uname -m)" in
     x86_64) host=x64 ;;
