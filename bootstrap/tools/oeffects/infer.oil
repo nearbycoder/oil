@@ -11,28 +11,67 @@ fn reject(i: u64, code: bytes) -> unit needs { native, stdout } {
     process_exit(2)
 }
 
-fn known_type(i: u64) -> bool needs { native } {
-    role(i) == 6 || type_parameter_ref(i) != 0 || is_name(i, "u64") || is_name(i, "bool") ||
-        is_name(i, "unit") || is_name(i, "slice") || is_name(i, "bytes") || is_name(i, "result")
+fn nominal_annotation(i: u64) -> bool needs { native } {
+    role(i) == 6 && target(i) != 0 && nominal_declaration(target(i))
 }
 
 fn check_type(i: u64) -> unit needs { native, stdout } {
-    if !known_type(i) { reject(i, "unknown_type") };
+    if !nominal_annotation(i) && type_parameter_ref(i) == 0 && !unsigned_type_at(i) &&
+        !callback_scalar_at(i, true) && !is_name(i, "result") && !typed_option_at(i) {
+        reject(i, "unknown_type")
+    };
+    if unsigned_type_at(i) && !checked_bounds(i) { reject(i, "invalid_bound") };
+    if typed_option_at(i) && service_type(wrap_add(i, 2)) == 0 { reject(wrap_add(i, 2), "unknown_type") };
+    if role(i) == 6 {
+        let count = record_argument_count(i);
+        if count != type_parameter_count(target(i)) { reject(i, "invalid_record_type") };
+        for j in range(count) {
+            let t = argument_token(i, j);
+            if type_parameter_ref(t) == 0 && !callback_scalar_at(t, false) { reject(t, "unknown_type") }
+        }
+    };
     if typed_result_at(i) {
-        if !known_type(wrap_add(i, 2)) { reject(wrap_add(i, 2), "unknown_type") };
-        if !known_type(wrap_add(i, 4)) { reject(wrap_add(i, 4), "unknown_type") }
+        for j in range(2) {
+            let t = argument_token(i, j);
+            if type_parameter_ref(t) == 0 && !callback_scalar_at(t, false) &&
+                !(nominal_annotation(t) && type_parameter_count(target(t)) == 0) { reject(t, "unknown_type") }
+        }
     }
 }
 
+// Match the compiler's restriction to direct calls and bare, forwarded
+// names. Mark only verified forwarding sites on otherwise unused links.
+// olint checks the signatures later with the containing function in 134.
+fn callback_arguments_at(d: u64, i: u64, to: u64) -> unit needs { native, stdout } {
+    let close = mate(after(i));
+    let next = fold j in range(get(to, 4)) with begin = wrap_add(i, 2) {
+        let end = argument_end(begin, close);
+        if (callback_mask(to) & argument_bit(j)) != 0 {
+            if !alpha(first(begin)) || after(begin) != end { reject(begin, "invalid_callback") };
+            let key = callback_parameter(d, begin);
+            if key != 0 && cell(link(begin)) == 0 {
+                set(link(begin), key)
+            } else {
+                if !callback_reference(begin) || target(begin) == 0 { reject(begin, "unknown_callback") }
+            }
+        };
+        after(end)
+    };
+}
+
+// One flag per function after the indexer's type parameter table.
+// A named callback cannot depend on a receiver, even via a dormant plan.
+fn callback_dependency(d: u64) -> u64 { wrap_add(3280000, symbol_id(d)) }
+
 // The compiler allows non-inline primitives as deferred handlers. Give
-// olint a temporary descriptor in the gap between local slots and decl(0).
+// olint a temporary descriptor above its constant expression stack.
 // Mark it finished and remove the temporary target after tracing run.
 fn primitive_handler(i: u64) -> unit needs { native, stdout } {
     let shape = primitive_shape(i);
     let caps = builtin(i);
     if shape == unknown_flag() || caps == unknown_flag() { reject(i, "unknown_handler") };
     if shape / 4 == 0 { reject(i, "invalid_handler") };
-    let d = wrap_add(2923000, wrap_mul(cell(914), 16));
+    let d = wrap_add(2930000, wrap_mul(cell(914), 16));
     put(d, 11, caps & effect_bits());
     put(d, 12, 1);
     // result<u64,u64>, usable as either a start or a recovery.
@@ -62,7 +101,8 @@ fn check_site(d: u64, i: u64) -> unit needs { native, stdout } {
                 if shape == unknown_flag() || builtin(i) == unknown_flag() { reject(i, "unknown_call") };
                 shape & 3
             } else { get(to, 4) };
-            if argument_count(i) != arity { reject(i, "call_arity") }
+            if argument_count(i) != arity { reject(i, "call_arity") };
+            if to != 0 && callback_mask(to) != 0 { callback_arguments_at(d, i, to) }
         };
         if plan_call(i) {
             let h = if is_name(i, "defer") { wrap_add(i, 2) } else { before(mate(after(i))) };
@@ -112,23 +152,40 @@ fn validate() -> unit needs { native, stdout } {
         if file_id(get(d, 1)) != file_id(get(d, 3)) { reject(key, "cross_file_declaration") };
         if get(d, 10) == 0 {
             if builtin(key) != unknown_flag() || plan_call(key) || is_name(key, "run") ||
-                is_name(key, "ok") || is_name(key, "err") || is_name(key, "match") {
+                is_name(key, "ok") || is_name(key, "err") || is_name(key, "match") ||
+                is_name(key, "some") || is_name(key, "none") {
                 reject(key, "reserved_function")
             };
             for j in range(get(d, 7)) {
                 let i = effect_token(d, j);
                 if capability(i) == unknown_flag() { reject(i, "unknown_effect") }
             };
-            for p in range(get(d, 4)) { check_type(wrap_add(parameter_token(d, p), 2)) };
+            for p in range(get(d, 4)) {
+                let name = parameter_token(d, p);
+                let t = wrap_add(name, 2);
+                if callback_type_at(t) {
+                    if get(d, 8) != 0 || borrowed_parameter(name) || plan_call(name) ||
+                        is_name(name, "run") || is_name(name, "some") || is_name(name, "none") ||
+                        is_name(name, "ok") || is_name(name, "err") || is_name(name, "try") ||
+                        is_name(name, "if") || is_name(name, "while") || is_name(name, "match") ||
+                        is_name(name, "for") || is_name(name, "fold") || is_name(name, "let") ||
+                        is_name(name, "true") || is_name(name, "false") { reject(name, "invalid_callback") };
+                    set(callback_dependency(d), 1)
+                } else { check_type(t) }
+            };
             check_type(get(d, 5));
             check_body(d)
         } else {
             if get(d, 10) == 2 {
                 for j in range(get(d, 4)) {
                     let t = wrap_add(parameter_token(d, j), 2);
-                    if !is_name(t, "u64") && !is_name(t, "bool") { reject(t, "unknown_type") }
+                    if !unsigned_type_at(t) && !is_name(t, "bool") && type_parameter_ref(t) == 0 {
+                        reject(t, "unknown_type")
+                    };
+                    check_type(t)
                 }
-            }
+            };
+            if get(d, 10) == 4 && get(d, 11) == 0 { reject(key, "invalid_constant") }
         };
         after(get(d, 3))
     };
@@ -199,35 +256,72 @@ fn syntax_word(i: u64) -> bool needs { native } {
         is_name(i, "true") || is_name(i, "false") || is_name(i, "let") ||
         is_name(i, "if") || is_name(i, "else") || is_name(i, "while") || is_name(i, "match") ||
         is_name(i, "for") || is_name(i, "fold") || is_name(i, "in") || is_name(i, "with") ||
-        loop_keyword(i) || (first(after(i)) == 40 && (plan_call(i) || is_name(i, "run") ||
+        loop_keyword(i) || option_marker(i) || is_name(i, "none") ||
+        (first(after(i)) == 40 && (plan_call(i) || is_name(i, "run") ||
             is_name(i, "ok") || is_name(i, "err") || is_name(i, "range")))
 }
 
 fn witnesses(d: u64) -> unit needs { native, stdout } {
     set(61, 0);
     set(62, 0);
-    for j in range(get(d, 4)) { remember(parameter_token(d, j), 0) };
+    for j in range(get(d, 4)) {
+        let key = parameter_token(d, j);
+        if ((get(token(key), 4) / 16384) & 32) != 0 { reject(key, "shadowed_binding") };
+        remember(key, 0)
+    };
     for j in range(body_length(d)) {
         let i = wrap_add(body_start(d), j);
         let c = first(i);
         let flags = get(token(i), 4) / 16384;
+        if alpha(c) {
+            let to = target(i);
+            if callback_reference(i) {
+                if to == 0 { reject(i, "unknown_callback") };
+                if get(to, 11) != 0 { reject(i, "impure_callback") };
+                if cell(callback_dependency(to)) != 0 { reject(i, "callback_dependency") }
+            };
+            if to >= decl(0) && get(to, 10) == 0 && cell(callback_dependency(to)) != 0 {
+                set(callback_dependency(d), 1)
+            };
+            // The payload is in scope throughout the guard, including
+            // nested blocks, until the matching arm body closes.
+            if guarded_binding(i) {
+                if cell(link(i)) == 0 { reject(i, "invalid_guard") };
+                remember(i, 0)
+            }
+        };
+        if (flags & (callback_mismatch() | callback_arguments())) != 0 { reject(i, "invalid_callback") };
+        if (flags & (option_payload_error() | option_arms())) != 0 { reject(i, "invalid_option") };
+        if (flags & (67108864 | 134217728 | 268435456)) != 0 { reject(i, "invalid_match") };
         if (flags & 32) != 0 { reject(i, "shadowed_binding") };
         if (flags & (512 | 1024 | 4096)) != 0 { reject(i, "invalid_plan") };
         if (flags & (32768 | invalid_update() | mixed_record_arguments() | update_base_type())) != 0 {
             reject(i, "invalid_record")
         };
         if c == 123 {
-            put(4050000, cell(62), cell(61));
-            inc(62);
             let names = cell(link(i)) / 1048576;
-            remember(names & 1048575, 0);
+            let key = names & 1048575;
+            let guarded = key != 0 && guarded_binding(key);
+            if guarded && (cell(61) == 0 || cell(local_slot(before(cell(61)))) != key) {
+                reject(key, "invalid_guard")
+            };
+            put(4050000, cell(62), if guarded { before(cell(61)) } else { cell(61) });
+            inc(62);
+            if !guarded { remember(key, 0) };
             remember(names / 1048576, 0)
         };
         if c == 125 { set(62, before(cell(62))); set(61, get(4050000, cell(62))) };
         if c == 59 { remember(mate(i), i) };
         if alpha(c) && cell(link(i)) == 0 {
             if projection_member(i) || label_callee(i) != 0 { reject(i, "unknown_member") };
-            if !syntax_word(i) && lookup(i) == 0 { reject(i, "unknown_binding") }
+            if !syntax_word(i) {
+                let local = lookup(i);
+                if local == 0 { reject(i, "unknown_binding") };
+                let key = cell(local);
+                if first(after(i)) != 40 && first(after(key)) == 58 && is_name(wrap_add(key, 2), "fn") {
+                    reject(i, "invalid_callback")
+                }
+            }
         };
         if c == 114 && is_name(i, "run") && first(after(i)) == 40 && !projection_member(i) { trace_run(i) }
     };
@@ -249,9 +343,11 @@ fn witnesses(d: u64) -> unit needs { native, stdout } {
 fn infer(d: u64) -> unit needs { native, stdout } {
     let declared = get(d, 11);
     put(d, 11, 0);
+    set(134, d);
     effects(d);
     scopes(d);
     if cell(63) != 0 { reject(cell(d), "local_limit") };
+    if ((get(token(cell(d)), 4) / 16384) & option_payload_error()) != 0 { reject(cell(d), "invalid_option") };
     witnesses(d);
     let inferred = cell(73);
     if get(d, 8) != 0 && inferred != 0 { reject(cell(d), "impure_export") };
@@ -263,7 +359,10 @@ fn infer(d: u64) -> unit needs { native, stdout } {
     };
     put(d, 11, inferred);
     put(d, 12, 1);
-    put(d, 13, declared)
+    put(d, 13, declared);
+    // olint checks the target's effect count when checking a caller.
+    // An excess-only clause disappears in the proposed complete bundle.
+    if inferred == 0 { put(d, 7, 0) }
 }
 
 // Each callee must have its body-derived mask in field 11 before the
@@ -271,6 +370,7 @@ fn infer(d: u64) -> unit needs { native, stdout } {
 // but charge their effects only through run. An active frame uses field
 // 12 as its cursor and 13 as its parent. No machine recursion or rescans.
 fn analyze() -> unit needs { native, stdout } {
+    constants();
     signatures();
     validate();
     for n in range(cell(8)) {

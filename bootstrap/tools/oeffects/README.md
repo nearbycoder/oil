@@ -108,8 +108,21 @@ pure caller without granting it filesystem access.
   and `loopback_listen` needs both `local` and `network`. A result type
   alone implies no permission.
 * All arguments, record overrides and update bases count. The checker
-  inspects both branches, every match arm, both sides of short circuits,
-  loop headers and bodies, even for constant conditions or empty ranges.
+  inspects both branches, every match guard and arm, both sides of short
+  circuits, loop headers and bodies, even for constant conditions or empty
+  ranges. An enum payload is visible in its guard and its body. For
+  [options](../../tests/option/), the operand of `some` and both arms of
+  the match contribute their own effects.
+* [Constants](../../tests/const/) supply values for unsigned bounds.
+  Constants, records and enums have no function rows. Constructing or
+  projecting a [generic record](../../tests/generic-records/) adds no
+  permission beyond the expressions it evaluates.
+* [Callback parameters](../../tests/callbacks/) are pure. A receiver
+  such as `fn apply(f:fn(u64)->u64)->u64{f(argc())}` still needs `args`,
+  and callers inherit it through `apply`. The tool follows bare function
+  names and forwarded callback parameters. It checks each named target
+  against its inferred effects, so a redundant `needs` clause can be
+  removed from an otherwise pure target in the same proposal.
 * Constructing a [deferred plan](../../README.md#deferred-effects)
   evaluates its input. A dormant handler contributes nothing to its
   owner. `run` includes service expressions and all handlers in `defer`,
@@ -121,16 +134,21 @@ pure caller without granting it filesystem access.
 
 No partial plan is emitted for unresolved calls, handlers, effects,
 imports, unsupported plan expressions at `run`, recursive cycles, impure
-exports or impure model callbacks. A declaration spanning files or a
-changed clause containing a comment also stops the plan. Analysis errors
-have `ok: false` and `error.code`. Scanner, I/O and structural failures
-retain the shared `oil.index.v1` schema. Analysis locations use file
-indices, while reader errors use paths.
+exports or impure callbacks. A callback target that depends on another
+callback receiver, even through a helper or dormant deferred handler,
+also stops the plan. The compiler forbids that dependency. Unknown
+callback targets and computed callback arguments are rejected. A
+declaration spanning files or a changed clause containing a comment
+also stops the plan. Analysis errors have `ok: false` and `error.code`.
+Scanner, I/O and structural failures retain the shared `oil.index.v1`
+schema. Analysis locations use file indices, while reader errors use paths.
 
 This is a source analysis. It can reject valid programs when the shared
-resolver cannot determine a field, binding or plan. It can accept partial
-bodies with unrelated syntax, type, range, control-flow or model errors.
-It cannot certify that edits compile. The [indexer limits](../oindex/#scope-and-verification)
+resolver cannot determine a field, binding or plan. For example, a field
+on the error payload of a recovered plan may remain unresolved. It can
+accept partial bodies with unrelated syntax, type, borrow, range,
+control-flow or model errors. Always recheck the complete edited bundle.
+The [indexer limits](../oindex/#scope-and-verification)
 include 2 MiB combined input, 524,288 tokens, 16,384 files and
 declarations, and 8,192 nested delimiters. Scope tracking allows 64 live
 names. The compiler allows 2,900 plan steps in total and 32 per chain.
@@ -143,7 +161,10 @@ and output bytes across CPUs. The suite applies edits to temporary
 copies, rechecks them with the compiler and requires a second analysis
 to propose no changes. It checks every [published signature](../../agent/),
 single-permission omissions, shared call graphs, malformed inputs and
-the maximum declaration depth. No primitive probe is executed.
+the maximum declaration depth. It also checks edits inside nested guards
+and option arms, generic record updates and forwarded callbacks, including
+refusal of indirect dependencies and impure targets. No primitive probe
+is executed.
 
 After changing compiler registrations, first refresh the shared
 [olint contracts](../olint/#updating-compiler-contracts) and

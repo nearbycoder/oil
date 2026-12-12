@@ -174,7 +174,8 @@ fn effects_report() -> unit needs { native, stdout, args } {
     out(",\"functions\":[");
     let printed = fold j in range(cell(8)) with any = false {
         let d = decl(j);
-        if get(d, 12) != 2 { any } else {
+        // For a constant, field 12 stores its exact value, possibly 2.
+        if get(d, 10) != 0 || get(d, 12) != 2 { any } else {
             if any { out(",") };
             out("{\"name\":"); name(cell(d));
             out(",\"file\":"); number(file_id(cell(d)));

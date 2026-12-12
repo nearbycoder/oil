@@ -202,6 +202,70 @@ fn load()->result<u64,u64> // keep this
     print("Checked forward and cross-file chains, purity, branches, nested arguments and updates")
 
 
+def language_features():
+    # Constants share descriptor storage with functions. Neither 1 (done)
+    # nor 2 (selected) is a function state when it is a constant's value.
+    decls = b'''const ONE:u64=1;
+const TWO:u64[ONE..=8]=ONE+1;
+record Row<A,B>(left:A,right:B,count:u8[0..=(TWO+1)]);'''
+    body = b'''fn main()->unit{
+    let row:Row<u64,bool>=Row(left:read_byte(),..base());
+    print(copy(row).left)
+}
+fn copy<A,B>(r:Row<A,B>)->Row<A,B>{Row(right:r.right,..r)}
+fn base()->Row<u64,bool>{Row(argc(),false,TWO)}'''
+    rows = roundtrip([decls, body], "--explain", "main")
+    assert list(rows) == ["main", "base"]
+    assert rows["main"]["chains"]["args"] == ["main", "base", "argc"]
+    assert rows["main"]["inferred"] == ["native", "stdin", "stdout", "args"]
+    assert rows["base"]["fix"]["byte"] == body.index(b"{Row(argc")
+    assert analyze("--all", data=decls)["functions"] == []
+
+    # Both guard payloads are live in the inner condition. Sibling arms
+    # can bind the same names again. Both option arms count as usual.
+    guarded = b'''enum E{N(u64),F(bool)}
+fn ready(n:u64)->bool{n==argc()}
+fn load()->option<u64>{
+    match E.N(2){
+        E.N(n) if match E.F(true){
+            E.F(b) if b {ready(n)}
+            E.F(b) {false}
+            E.N(m) {m==n}
+        } {some(read_byte())}
+        E.N(n) {none}
+        E.F(b) {some(0)}
+    }
+}
+fn main()->unit{
+    let v:option<u64>=load();
+    match v { none {let e=write_error("empty");} some(n) {print(n)} }
+}'''
+    rows = roundtrip([guarded], "--explain", "main")
+    assert rows["main"]["chains"]["args"] == ["main", "load", "ready", "argc"]
+    assert rows["main"]["inferred"] == ["native", "stdin", "stdout", "args", "stderr"]
+    assert rows["load"]["fix"]["byte"] == guarded.index(b"{\n    match E")
+
+    # The indirect call shadows a builtin even in a labeled field. Count
+    # effects in its operands, in the receiver and at the original caller.
+    rows = roundtrip([b'''record Box(n:u64);
+fn main()->unit{print(relay(keep,argc()))}
+fn relay(f:fn(u64)->u64,n:u64)->u64{apply(n,f)}''',
+                      b'''fn apply(n:u64,read_byte:fn(u64,)->u64)->u64{
+    Box(n:read_byte(wrap_add(n,read()))).n
+}
+fn read()->u64{read_byte()}
+fn keep(x:u64)->u64 needs{network}{x}'''], "--explain", "main")
+    assert rows["keep"]["excess"] == ["network"] and rows["keep"]["inferred"] == []
+    assert rows["main"]["chains"]["stdin"] == ["main", "relay", "apply", "read", "read_byte"]
+    assert rows["main"]["inferred"] == ["native", "stdin", "stdout", "args"]
+    rows = roundtrip([b'''fn main()->unit{apply(id)}
+fn apply(f:fn()->unit)->unit{f()}
+fn id()->unit needs{fs}{}'''], "--all")
+    assert rows["id"]["excess"] == ["fs"]
+    assert all(not row["inferred"] for row in rows.values())
+    print("Checked bounded constants, generic records, guarded matches, options and forwarded callbacks")
+
+
 def plans():
     rows = roundtrip([b'''fn main()->unit {
     let idle=defer(unused, argc());
@@ -237,6 +301,11 @@ fn fallback(n:u64,on:bool)->result{ let e=write_error("fail");err(n) }'''], "--e
     let r=run(recover(and_then(defer(packed_read,0),packed_write),local_wait),1);
 }'''])
     assert rows["main"]["missing"] == ["native", "stdin", "stdout", "local"]
+    # The primitive descriptor table must not overlap olint's expression
+    # stack, even when another declaration evaluates a bound afterwards.
+    rows = roundtrip([b"fn main()->unit{" + b"if false{let p=defer(packed_read,0);};" * 62 +
+                      b"let r=run(defer(packed_read,0),1);}fn bound()->u8[0..=(((1+1)))]{1}"])
+    assert rows["main"]["missing"] == ["native", "stdin"]
     print("Checked eager inputs, dormant plans, scoped aliases, repeated runs and recovery")
 
 
@@ -304,6 +373,8 @@ def corpus():
                                 "tests/typed-effects/records.oil", "tests/typed-effects/lookup.oil",
                                 "tests/updates/pass/effects.oil", "tests/updates/pass/preserve.oil")]
     core.append([Path("models/fixed.oil"), Path("models/counter.oil")])
+    for directory in ("generic-records/pass", "match-guards/pass", "field-guards/pass", "option/pass", "callbacks"):
+        core.extend([p] for p in sorted(Path("tests", directory).glob("*.oil")))
     for files in core:
         check(files)
         obj = analyze("--all", *files)
@@ -342,6 +413,8 @@ def failures():
     assert e["name"] == "unknown" and e["byte"] == last.read_bytes().index(b"unknown")
     assert e["combinedByte"] == first.stat().st_size + 1 + e["byte"]
 
+    apply = b"fn apply(f:fn(u64)->u64)->u64{f(1)}"
+    call = apply + b"fn main()->unit needs{fs}{let x=apply(target);}"
     cases = [
         (b"fn main()->unit{", "unclosed_body"),
         (b"fn f()->unit{} fn f()->unit{}", "duplicate_declaration"),
@@ -366,6 +439,32 @@ def failures():
         (b"fn main()->unit needs{fs}{let a=p.q();}", "unknown_call"),
         (b"fn main()->unit needs{fs}{let a=Missing.X(1);}", "unknown_call"),
         (b"fn read(x:Missing)->unit needs{fs}{}", "unknown_type"),
+        (b"const N:u64=1/0;fn main()->unit needs{fs}{}", "invalid_constant"),
+        (b"const N:u64=1;fn f(N:u64)->unit{}", "shadowed_binding"),
+        (b"fn f(x:u8[0..=MISSING])->unit{}", "invalid_bound"),
+        (b"record Pair<T>(x:T);fn f(x:Pair)->unit{}", "invalid_record_type"),
+        (b"record Pair<T>(x:T);fn f(x:Pair<Unknown>)->unit{}", "unknown_type"),
+        (b"fn f()->option<slice>{none}", "unknown_type"),
+        (b"fn f()->option<bool>{some(1)}", "invalid_option"),
+        (b"fn f()->unit{let x=some(1,2);}", "invalid_option"),
+        (b"fn f()->unit{let x=match some(1){some(n){n}};}", "invalid_option"),
+        (b"enum E{A(u64)}fn f()->u64{match E.A(1){E.A(n) if n>0{n}E.A(x){n}}}", "unknown_binding"),
+        (b"enum E{A(u64)}fn f()->u64{match E.A(1){E.A(n) if n>0{n}}}", "invalid_match"),
+        (call, "unknown_callback"),
+        (call + b"fn target(x:u64)->u64{read_byte()}", "impure_callback"),
+        (call + b"fn target(x:u64)->u64{helper()}fn helper()->u64{argc()}", "impure_callback"),
+        (call + b"fn target(x:u64)->u64{apply(target)}", "recursive_call"),
+        (call + b"fn target(x:u8)->u64{x}", "invalid_callback"),
+        (call + b"fn target(x:u64)->u64{helper()}fn helper()->u64{apply(id)}fn id(x:u64)->u64{x}",
+         "callback_dependency"),
+        (call + b"fn target(x:u64)->u64{let p=defer(step,x);x}"
+                b"fn step(n:u64,b:bool)->result{ok(apply(id))}fn id(x:u64)->u64{x}", "callback_dependency"),
+        (call.replace(b"apply(target)", b"apply(argc)"), "unknown_callback"),
+        (call.replace(b"apply(target)", b"apply((target))"), "invalid_callback"),
+        (apply + b"fn relay(g:fn(bool)->u64)->u64{apply(g)}", "invalid_callback"),
+        (b"fn f(g:fn()->u64)->u64{g(0)}", "invalid_callback"),
+        (b"fn f(g:fn()->u64)->unit{let alias=g;}", "invalid_callback"),
+        (b"fn f(g:fn()->u64)->unit{let p=defer(g,0);}", "invalid_plan"),
         (b"fn main()->unit needs{fs,telepathy}{print(1)}", "unknown_effect"),
         (b"fn print(x:u64)->unit{}", "reserved_function"),
         (b"use lib; fn main()->unit{print(1)}", "unresolved_import"),
@@ -413,6 +512,7 @@ def limits():
 
 if __name__ == "__main__":
     examples()
+    language_features()
     plans()
     primitives()
     graph()
