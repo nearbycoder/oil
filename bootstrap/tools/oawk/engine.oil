@@ -414,6 +414,12 @@ fn ae_initialize() -> unit needs { native } {
     }
 }
 
+fn awk_assign_span(name: bytes, p: u64, n: u64) -> unit needs { native } {
+    ae_initialize();
+    ae_reset();
+    ae_store(ae_symbol(name),ae_input(p,n))
+}
+
 fn awk_assign(name: bytes, value: bytes) -> unit needs { native } {
     ae_initialize();
     ae_reset();
@@ -783,6 +789,11 @@ fn ae_rule() -> unit needs { native, stderr } {
 }
 fn awk_compile(program: bytes) -> u64 needs { native, stderr } {
     ae_initialize();
+    if cell(330) != 0 {
+        let field = ae_temp(3);
+        ae_literal(field,"CSV");
+        ae_store(ae_key(ae_builtin(13),ae_string(field,3),true),ae_count(1))
+    };
     let end = ae_lex(program);
     for i in range(wrap_sub(end,1)) {
         let t = wrap_add(i,1);
