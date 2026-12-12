@@ -73,11 +73,6 @@ fn line_count(i: u64, depth: u64) -> u64 needs { native } {
     }
 }
 
-fn logical(i: u64) -> bool needs { native } {
-    let c = source_byte(start_of(i));
-    kind(i) == 259 && (c == 38 || c == 124)
-}
-
 // Look only as far as the next condition or structural boundary. Skip whole
 // parenthesized expressions using their measured widths. This visits a long
 // chain by terms, without rescanning the remaining chain at each operator.

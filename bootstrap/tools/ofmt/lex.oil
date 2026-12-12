@@ -24,7 +24,17 @@ fn kind(i: u64) -> u64 needs { native } {
 }
 
 fn breaks(i: u64) -> u64 needs { native } {
-    token(i) / 9007199254740992
+    (token(i) / 9007199254740992) & 3
+}
+
+// Cache horizontal spacing and logical-operator decisions in bits 55 and
+// 56 for reuse by the layout pass and the conditional lookahead.
+fn space_before(i: u64) -> bool needs { native } {
+    (token(i) & 36028797018963968) != 0
+}
+
+fn logical(i: u64) -> bool needs { native } {
+    (token(i) & 72057594037927936) != 0
 }
 
 fn record(start: u64, end: u64, k: u64, lines: u64) -> unit needs { native, stdout } {

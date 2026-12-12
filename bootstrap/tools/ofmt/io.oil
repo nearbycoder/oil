@@ -89,7 +89,13 @@ fn reserve(n: u64) -> u64 needs { native, stdout } {
 }
 
 fn copy(start: u64, n: u64) -> unit needs { native, stdout } {
-    let copied = packed_copy(reserve(n), wrap_add(input_base(), start), n);
+    let destination = reserve(n);
+    let source = wrap_add(input_base(), start);
+    if n == 1 {
+        let ignored = packed_set(destination, packed_get(source));
+    } else {
+        let copied = packed_copy(destination, source, n);
+    }
 }
 
 fn flush() -> unit needs { native, stdout } {

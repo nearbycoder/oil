@@ -23,7 +23,7 @@ fn opener(depth: u64) -> u64 needs { native } {
     cell(wrap_add(63, depth))
 }
 
-fn space_before(i: u64) -> bool needs { native } {
+fn requires_space(i: u64) -> bool needs { native } {
     let prev = wrap_sub(i, 1);
     let a = kind(prev);
     let b = kind(i);
@@ -37,7 +37,14 @@ fn space_before(i: u64) -> bool needs { native } {
 // of that group. Mark only direct commas so a nested call cannot cause
 // an unrelated parenthesized expression to break across lines.
 fn measure(depth: u64, i: u64, k: u64) -> unit needs { native } {
-    if i > 1 && space_before(i) { add_to(8, 1) };
+    if i > 1 && requires_space(i) {
+        add_to(8, 1);
+        add_to(wrap_add(1000000, i), 36028797018963968)
+    };
+    if k == 259 {
+        let c = source_byte(start_of(i));
+        if c == 38 || c == 124 { add_to(wrap_add(1000000, i), 72057594037927936) }
+    };
     add_to(8, width(i));
     if k == 40 || k == 123 {
         set(metadata(i), wrap_mul(cell(8), 4294967296))
