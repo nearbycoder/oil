@@ -11,7 +11,7 @@ fn inspect(d: u64) -> unit needs { native } {
         let i = wrap_add(body_start(d), j);
         if j > 0 && after(i) < end && comparison(i) {
             compare(i);
-            if first(i) == 61 || first(i) == 33 { mask_check(body_start(d), end, i) }
+            if first(i) == 61 || first(i) == 33 { mask_check(body_start(d), end, i) } else { unsigned_bound(i) }
         };
         if j >= 3 && wrap_add(i, 3) < end && is_name(i, "range") && is_name(wrap_sub(i, 1), "in") &&
             (is_name(wrap_sub(i, 3), "for") || is_name(wrap_sub(i, 3), "fold")) &&

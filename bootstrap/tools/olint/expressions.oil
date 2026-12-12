@@ -101,3 +101,19 @@ fn mask_check(begin: u64, end: u64, i: u64) -> unit needs { native } {
         }
     }
 }
+
+// An inclusive extreme comparison is always true, the strict variant false.
+fn unsigned_bound(i: u64) -> unit needs { native } {
+    let left = before(i);
+    let right = after(i);
+    if left_boundary(before(left)) && right_boundary(after(right)) {
+        let reversed = alpha(first(right));
+        if (reversed && integer(left)) || (alpha(first(left)) && integer(right)) {
+            let zero_bound = (first(i) == 60) != reversed;
+            let zero_case = (size(i) == 1) == zero_bound;
+            if (zero_case && cell(60) == 0) || (!zero_case && cell(60) == 18446744073709551615) {
+                note(i, 8)
+            }
+        }
+    }
+}

@@ -79,6 +79,9 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
     };
     if (flags & 4) != 0 {
         finding(i, 4, "impossible-mask", "The constant requests a bit pattern that this mask cannot produce.")
+    };
+    if (flags & 8) != 0 {
+        finding(i, 8, "unsigned-bound", "An unsigned value is always between zero and 18446744073709551615. Check the comparison direction.")
     }
 }
 

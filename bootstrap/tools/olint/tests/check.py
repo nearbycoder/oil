@@ -77,6 +77,17 @@ def masks():
         check(b"fn f(x:u64)->bool{" + expr + b"}", [])
 
 
+def bounds():
+    maximum = b"18446744073709551615"
+    for expr in (b"x<0", b"x>=00", b"0>x", b"0<=x", b"x>"+maximum, b"x<="+maximum,
+                 maximum+b"<x", maximum+b">=x"):
+        op = expr.strip(b"0123456789x")
+        check(b"fn f(x:u64)->bool{" + expr + b"}", [("unsigned-bound", op)])
+    for expr in (b"x<=0", b"x>0", b"0>=x", b"0<x", b"x>="+maximum, b"x<"+maximum,
+                 maximum+b"<=x", maximum+b">x", b"x<18446744073709551616", b"x<0+1"):
+        check(b"fn f(x:u64)->bool{" + expr + b"}", [])
+
+
 if __name__ == "__main__":
     folder = Path(sys.argv[1])
     COMMANDS = [[sys.argv[2]]]
@@ -85,5 +96,6 @@ if __name__ == "__main__":
     options()
     comparisons()
     masks()
+    bounds()
     fixtures(folder)
     print("Verified olint examples and source spans on", len(COMMANDS), "architectures")
