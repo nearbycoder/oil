@@ -399,6 +399,12 @@ flagged all 2,588 observed mutations and cleared all 4,182 controls.
 operations at known offsets. It leaves hidden writes, partial I/O
 and arena lifetimes open.
 
+At `83ba8fc8`, [oloan](../bootstrap/tools/oloan/#limits-and-verification)
+also checks transfers into cells and captured output. On the separate
+46 mutation probes, it flagged 26 conflicts, reported four unknowns
+and missed 16 writes across function boundaries. None of the 37 stable
+controls raised a conflict. Four still required review.
+
 [oproject](../bootstrap/tools/oproject/) carries both choices through
 its caches. In the [result-use matrix](../bootstrap/tests/obligations/),
 846 functions passed and 1,678 failed as expected with either borrow
@@ -779,7 +785,10 @@ split or incomplete frames.
 The Linux [indexer](../bootstrap/tools/oindex/) follows references in
 array lengths and indices. [odoc](../bootstrap/tools/odoc/#native-fixed-arrays)
 preserves the declared length expression. The [formatters](../bootstrap/tools/ofmt/)
-keep array types and reads together, and [olsp](../bootstrap/tools/olsp/)
+keep array types and reads together. At `3ba95850` they also wrap
+typed `array_set` assignments and indent continued `match` expressions.
+The tests map compact diagnostics back to the original arguments and
+parameters, including UTF-16 edits. [olsp](../bootstrap/tools/olsp/)
 checks diagnostic ranges across interleaved edits. At `03b051c8`
 [odescribe](../bootstrap/tools/odescribe/) read the current compiler
 and two earlier type printers on both Linux targets.

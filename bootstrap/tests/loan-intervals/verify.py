@@ -15,7 +15,8 @@ from programs import DATA, cases, program
 
 SOURCES = [BOOT / "tools" / tool / (name + ".oil") for tool, names in (
     ("oindex", "scan declarations links buffer"),
-    ("oloan", "scopes views report analysis main"),
+    ("olint", "builtins"),
+    ("oloan", "scopes views report writes capture analysis main"),
 ) for name in names.split()]
 
 
@@ -121,7 +122,8 @@ def compare(compiler, target, path, batch, sites, strict):
 def verify(compiler, target, tmp, probes, verbose):
     tool = tmp / "oloan"
     flags = ("--must-use", "--strict-borrows")
-    assert not check(compiler, *SOURCES, flags=flags)
+    issues = check(compiler, *SOURCES, flags=flags)
+    assert not issues, issues
     proc = run(*compiler, "build", *flags, *SOURCES, "-o", tool, "--target", target)
     assert proc.returncode == 0 and not proc.stdout and not proc.stderr, proc
     ordinary, strict = {}, {}
