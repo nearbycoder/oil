@@ -124,10 +124,9 @@ def mac(c, root, arm):
                   "constant_byte(0)", "declarations(true)", "resolve_literals()")
     # Both Darwin generators substitute their own literal decoder. The
     # shared operand reader needs the decoded size before the trailing NUL.
-    live = m.regions["live loan count"].start // CELL
     length = m.regions["decoded literal length"].start // CELL
     literals.expect("literal", "literal_address()", "let start = cell(50)", "constant_byte(c)",
-                    f"if cell({live}) != 0 {{ set({length}, sub(cell(50), start)) }}; constant_byte(0)")
+                    f"if cell(1718784) != 0 {{ set({length}, sub(cell(50), start)) }}; constant_byte(0)")
     pool = literals.number("constant_byte", "put(#, cell(50), c)")
     max_pool = literals.number("constant_byte", "must(cell(50) < #,")
     m.cells("literal pool", pool, max_pool, "order emit copy sign" + (" save" if arm else ""))

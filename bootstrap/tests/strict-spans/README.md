@@ -26,8 +26,9 @@ that share an origin.
 - `packed_copy` checks its destination. `packed_remove` checks the entire
   input range because compaction can write throughout it. Reads and
   directory listings check the requested output capacity, so a short
-  transfer can still be rejected. A direct string literal passed to
-  `bytes_to_cells` uses its decoded byte length. File metadata uses the
+  transfer can still be rejected. For `bytes_to_cells`, the compiler
+  knows the [decoded byte length](../loan-literals/) of a string literal
+  and its immutable local copies. File metadata uses the
   fixed output width and `local_poll` writes only the third cell of each
   triple. [The writer cases](verify.py) list the checked operations.
 

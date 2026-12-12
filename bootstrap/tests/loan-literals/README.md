@@ -7,16 +7,18 @@ through the same loan before and after the write and prints 65, the
 transfer count 1, then 66.
 
 The [checker](../../oil.oil) uses the emitter's decoded length only
-when the complete first argument consists of one string token and
-optional pairs of grouping parentheses. Each decoded byte occupies
+when a complete expression consists of a string token and optional
+pairs of grouping parentheses. A direct `let` binding or a copy of
+that binding keeps the length even if the borrow starts later.
+Each decoded byte occupies
 one cell. For example, `(("λ\n"))` takes three cells. An empty string
 writes nothing, and a transfer that exceeds capacity fails before
 writing any cells.
 
 [The cases](verify.py) include a helper call with a literal at its exact
 token midpoint. That literal says nothing about the returned bytes.
-The checker also leaves stored values, branch results and dynamic
-destinations or capacities unknown. The `local`, `equal-arms`,
+The checker leaves parameter values, branch results and dynamic
+destinations or capacities unknown. The `equal-arms`,
 `dynamic-start` and `dynamic-capacity` controls show accepted mutations
 under strict checking. See the [span limits](../strict-spans/README.md)
 for writes through helpers and other gaps.

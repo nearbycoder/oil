@@ -275,7 +275,7 @@ class Compiler:
         span = s.number("unbounded_type", "let span = put_cell(#, 0)")
         count = s.number("block", "save(13, cell(#))")
         length = s.number("literal", "set(#, sub(add(pc(), 4194304), address))")
-        local = s.number("bind", "if t == 6 || t == 9 { put(#, index, 0) }")
+        local = s.number("bind", "if t == 3 || t == 6 || t == 9 { put(#, index, 0) }")
         loans = s.number("overlaps_loan", "let span = getn(#, i)")
         m.cells("current slice span", span)
         m.cells("live loan count", count)
@@ -291,6 +291,9 @@ class Compiler:
         s.expect("read_name", "let v = lookup(t)", "let ty = getn(v, 1)",
                  f"if ty == 6 || ty == 9 {{ set({span}, getn({local}, sub(v, variable(0)) / 7)) }}")
         s.expect("statements", "let slot = cell(7); bind_value(f(2), cell(9), slot, cell(1718785));"
+                 "if cell(1718784) != 0 && cell(9) == 3 && f(6) == 0 {"
+                 "let start = add(f(2), if f(3) == 3 { 4 } else { 2 });"
+                 f"put({local}, slot, byte_extent(start)) }};"
                  f"if (cell(9) == 6 || cell(9) == 9) && f(6) == 0 && cell({span}) != 0 {{"
                  f"put({local}, slot, cell({span})); if cell(9) == 9 {{"
                  f"put({loans}, cell({count}), cell({span})); inc({count}) }} }}")
@@ -310,9 +313,12 @@ class Compiler:
         s.expect("restore_locals", "set(7, count)")
         s.expect("result_type", "unbounded_type(t)")
         s.expect("literal", "let address = add(pc(), 4194304)", "emit(c)",
-                 f"if cell({count}) != 0 {{ set({length}, sub(add(pc(), 4194304), address)) }}; emit(0)")
-        s.expect("span_operand", f"if t == 6 || t == 9 {{ cell({span}) }}", "let first = add(f(2), 2)",
-                 f"if t == 3 && cursor() == add(first, 1) && kind(first) == 3 {{ cell({length}) }}")
+                 f"if cell(1718784) != 0 {{ set({length}, sub(add(pc(), 4194304), address)) }}; emit(0)")
+        s.expect("byte_extent", f"if kind(token_id) == 3 {{ add(cell({length}), 1) }}",
+                 "let v = lookup(token_id)", "if v != 0 && getn(v, 1) == 3 {"
+                 f"getn({local}, sub(v, variable(0)) / 7) }}")
+        s.expect("span_operand", f"if t == 6 || t == 9 {{ cell({span}) }}",
+                 "if t == 3 && f(4) == 0 { wrap_sub(byte_extent(add(f(2), 2)), 1) }")
 
     def strict_tables(self, m, frames):
         s = self.source

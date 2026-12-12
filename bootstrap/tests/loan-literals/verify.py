@@ -50,7 +50,21 @@ def cases():
     yield "call", 'bytes_to_cells(((pick(text, "B", text,))), 2, 1)', 0, 65
     yield "branch", 'bytes_to_cells((if flag { text } else { "B" }), 2, 1)', 0, 65
     yield "match", 'bytes_to_cells((match some(text) { some(s) { s } none { "B" } }), 2, 1)', 0, 65
-    yield "local", 'bytes_to_cells((saved), 2, 1)', 1, 66
+    yield "local", '@bytes_to_cells((saved), 2, 1)', 1, 66
+    # Preserve the decoded byte length before the loan starts and across
+    # unrelated literals. The third cell of the UTF-8 value holds a newline.
+    yield "early", '@bytes_to_cells(early, 0, 3)', 3, 10
+    yield "alias", '@bytes_to_cells(((copy)), 0, 3)', 3, 10
+    yield "alias-short", 'bytes_to_cells(copy, 0, 2)', "err", 65
+    yield "alias-adjacent", 'bytes_to_cells(copy, 0, 4)', 3, 65, (24, 1, 0)
+    yield "empty-copy", 'bytes_to_cells(blank, 2, 1)', 0, 65
+    yield "local-after", 'bytes_to_cells(saved, 2, 4)', 1, 65, (24, 1, 0)
+    # A retired slot's previous length must not leak into a parameter copy,
+    # match payload or loop local.
+    yield "retired", 'bytes_to_cells(later, 2, 1)', 0, 65
+    yield "payload", 'match some(text) { some(b) { bytes_to_cells(b,2,1) } none { ok(0) } }', 0, 65
+    yield "loop-copy", ('ok(fold i in range(2) with n=0 { let b=text; '
+                        'match bytes_to_cells(b,2,1) { ok(k) { wrap_add(n,k) } err(e) { e } } })'), 0, 65
     yield "equal-arms", 'bytes_to_cells((if flag { "B" } else { "C" }), 2, 1)', 1, 66
     yield "dynamic-start", 'bytes_to_cells(("B"), dest, 1)', 1, 66
     yield "dynamic-capacity", 'bytes_to_cells(("B"), 2, cap)', 1, 66
@@ -81,9 +95,16 @@ def program(call, result, after, view=(16, 8, 0)):
     start, size, index = view
     marked = f"""fn probe(text: bytes, flag: bool, dest: u64, cap: u64) -> unit needs {{ native, stdout }} {{
     let init = packed_set({start + index}, 65);
+    let early:bytes = (("λ\\n"));
+    let a = early;
+    let blank = "";
     borrow v = packed_slice({start}, {size});
     show(v, {index});
-    let saved = "B"; let written = {call};
+    let copy: bytes = (a);
+    let saved = "B";
+    if flag {{ let retired = saved; let retired2 = saved; let retired3 = saved; }};
+    let later: bytes = text;
+    let written = {call};
     match written {{ ok(n) {{ print(n) }} err(e) {{ print("err") }} }};
     show(v, {index})
 }}

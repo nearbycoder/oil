@@ -40,7 +40,7 @@ fn literal(t: u64) -> unit needs { native, args, stdout } {
         }
     };
     // bytes_to_cells writes one cell per decoded byte, excluding the terminator.
-    if cell(1718795) != 0 { set(1718796, sub(cell(50), start)) };
+    if cell(1718784) != 0 { set(1718796, sub(cell(50), start)) };
     constant_byte(0)
 }
 

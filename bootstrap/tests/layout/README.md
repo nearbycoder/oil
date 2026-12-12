@@ -66,11 +66,13 @@ them and the local descriptors above them.
 | --- | --- |
 | 1718794 | Current slice span, zero for an unknown or empty view |
 | 1718795 | Number of active exact loans |
-| 1718796 | Decoded literal length while an exact loan is live |
-| 1719744–1719807 | One span per local descriptor |
+| 1718796 | Most recent decoded literal length in strict mode |
+| 1719744–1719807 | Slice span or decoded byte length plus one, by descriptor type |
 | 1719808–1719871 | Stack of live loan spans |
 
-Every slice binding clears its descriptor's span. After a successful bind,
+Every slice or bytes binding clears its descriptor's entry. For bytes,
+zero means unknown and one means a known empty value. A literal can
+initialize a local before a loan begins. After a successful bind,
 the checker can push at most one loan for that local. The 64-slot local
 limit therefore bounds both tables. A block saves the loan count in frame
 word 13 alongside the local count in word 1. It restores both on exit,
@@ -88,9 +90,9 @@ at the root again.
 The [ocheck reset](../../tools/ocheck/checker.oil) stops just before
 1718794 and 1719744. The stream and listener run in ordinary mode.
 Even a [reused body](../../tools/ocheck/reuse.oil) runs the header.
-Fresh bodies clear each slice slot on binding, and only strict checking
-creates exact spans. With zero live loans the literal length and loan
-stack are unused. The checker flags direct attempts to enable strict
+Fresh bodies clear each slice or bytes slot on binding. Only strict
+checking records exact spans and byte lengths. With zero live loans
+the loan stack is unused. The checker flags direct attempts to enable strict
 mode in these adapters for review.
 
 ## Evidence and limits

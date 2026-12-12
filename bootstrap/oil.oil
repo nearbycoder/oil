@@ -18,7 +18,7 @@
 // constant initials 1719400..1719527, known local outcomes 1719528..1719591,
 // reachable build flag, retained count and forward edge flag 1719601..1719603,
 // boolean fold assumptions excluded by local outcomes 1719616..1719743,
-// exact local slice spans 1719744..1719807, loan spans 1719808..1719871,
+// local slice spans or byte lengths + 1 at 1719744..1719807, loan spans 1719808..1719871,
 // locals 1720000..1720447, pending enum guard branches 1720448..1720959,
 // frames 1721000..1729999, plans 1730000..1927199,
 // call loans 1927200..1928735, arm or argument paths 1928736..1929759,
@@ -1250,7 +1250,7 @@ fn literal(t: u64) -> unit needs { native, args, stdout } {
         }
     };
     // Capture the decoded length before the terminator and alignment.
-    if cell(1718795) != 0 { set(1718796, sub(add(pc(), 4194304), address)) };
+    if cell(1718784) != 0 { set(1718796, sub(add(pc(), 4194304), address)) };
     emit(0);
     for pad in range(sub(4, pc() % 4) % 4) {
         emit(0)
@@ -1365,7 +1365,7 @@ fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
     let low = put_cell(wrap_add(q, 3), 0);
     let high = put_cell(wrap_add(q, 4), 18446744073709551615);
     let roots = put_cell(wrap_add(q, 5), 0);
-    if t == 6 || t == 9 { put(1719744, index, 0) };
+    if t == 3 || t == 6 || t == 9 { put(1719744, index, 0) };
     if cell(1718800) != 0 { put(1719528, index, 0) };
     if t >= 530000 && is_record(t) && !is_enum(t) {
         let d = record_base(t);
@@ -4716,14 +4716,24 @@ fn overlapping_write(name: u64) -> bool needs { native } {
     } }
 }
 
-// The last decoded length belongs to this argument only if its entire
-// token range is one string literal surrounded by grouping parentheses.
-fn literal_operand(first: u64, end: u64) -> bool needs { native } {
-    let n = sub(end, first);
-    first < end && n % 2 == 1 && kind(add(first, n / 2)) == 3 &&
-        fold i in range(n / 2) with grouped = true {
+// Zero means unknown, one means a known empty string. Only use the last
+// decoded length for a single literal. An immutable bytes binding can
+// carry its length into a later loan even after other literals are emitted.
+fn byte_extent(first: u64) -> u64 needs { native } {
+    let end = cursor();
+    let n = if first < end { sub(end, first) } else { 0 };
+    let token_id = add(first, n / 2);
+    if n % 2 == 1 && (kind(token_id) == 3 || kind(token_id) == 1) &&
+        (fold i in range(n / 2) with grouped = true {
             grouped && is_at(add(first, i), "(") && is_at(sub(sub(end, 1), i), ")")
+        }) {
+        if kind(token_id) == 3 { add(cell(1718796), 1) } else {
+            let v = lookup(token_id);
+            if v != 0 && getn(v, 1) == 3 {
+                getn(1719744, sub(v, variable(0)) / 7)
+            } else { 0 }
         }
+    } else { 0 }
 }
 
 // Reserve MAX for unknown scalar operands. Keep a known out-of-bounds
@@ -4733,8 +4743,8 @@ fn span_operand(t: u64) -> u64 needs { native } {
         if t == 1 && cell(17) == cell(18) {
             if cell(17) <= 33554432 { cell(17) } else { 33554433 }
         } else {
-            if t == 3 && f(4) == 0 && literal_operand(add(f(2), 2), cursor()) {
-                cell(1718796)
+            if t == 3 && f(4) == 0 {
+                wrap_sub(byte_extent(add(f(2), 2)), 1)
             } else { 18446744073709551615 }
         }
     }
@@ -5943,6 +5953,11 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
             } else {
                 let slot = cell(7);
                 bind_value(f(2), cell(9), slot, cell(1718785));
+                if cell(1718784) != 0 && cell(9) == 3 && f(6) == 0 {
+                    // Skip the name, optional ": bytes" and "=".
+                    let start = add(f(2), if f(3) == 3 { 4 } else { 2 });
+                    put(1719744, slot, byte_extent(start))
+                };
                 // A successful binding owns one of 64 slots. Push at most
                 // one span per slot, after the initializer. Block slot 13
                 // restores the outer stack, including across sibling arms.

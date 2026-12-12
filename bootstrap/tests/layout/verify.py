@@ -161,8 +161,10 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "n, span_operand(t)", "add(n, 1), span_operand(t)", "argument: expected")
             for value, fn in [("n", "slice_span"), ("c", "overlapping_write")]:
                 mutate(oil, f"let {value} = getn(args, 2)", f"let {value} = getn(args, 16)", f"{fn}: expected")
-            mutate(oil, "cell(1718796)", "cell(1718797)", "span_operand: expected")
-            mutate(oil, "set(1718796, sub(", "set(1718797, sub(", "span_operand: expected")
+            mutate(oil, "cell(1718796)", "cell(1718797)", "byte_extent: expected")
+            mutate(oil, "set(1718796, sub(", "set(1718797, sub(", "byte_extent: expected")
+            mutate(oil, "slot, byte_extent(start)", "index, byte_extent(start)", "statements: expected")
+            mutate(oil, "wrap_sub(byte_extent(", "wrap_add(byte_extent(", "span_operand: expected")
             mutate(oil, "1970000", "1967383", "callback bits.*overlaps callback masks")
             mutate(oil, "getn(1970000, t / 64)", "getn(1970001, t / 64)", "call_dependency")
             mutate(oil, "parent >= 1729192", "parent >= 1729208", "arm paths.*overlaps call loans")
@@ -248,6 +250,16 @@ class EmitterTests(unittest.TestCase):
         ]:
             probe = run(d / "linux", mode, source=source)
             self.assertEqual(list(map(int, probe.stdout.split())), [0, length, 42, *local, *loans, 42], mode)
+
+        # Initialize every bytes slot before any loan. An empty literal has
+        # encoded length one. The adjacent loan stack must remain untouched.
+        aliases = 'let b0:bytes="";let b1="a\\n";' + "".join(
+            f"let b{i}=((b{i-2}));" for i in range(2, 64))
+        for mode, length, expected in [("strict-spans", 2, [1, 3] * 32),
+                                        ("ordinary-spans", 42, [0] * 64)]:
+            probe = run(d / "linux", mode, source=(main + aliases + "}").encode())
+            self.assertEqual(list(map(int, probe.stdout.split())),
+                             [0, length, 42, *expected, *([42] * 64), 42], mode)
 
         # A sibling can write the retired inner span while the outer
         # loan remains live. Nested calls must preserve the first arm.
