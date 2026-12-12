@@ -31,6 +31,8 @@ LOCAL_SLICE = b"fn main()->unit{let n=slice_len(packed_slice(33554432,0));}"
 SIGNED_ARG = b"fn f(n:i64[-2..=3])->bool{n<1}fn main()->unit{let x=f(-2);}"
 SIGNED_RETURN = b"fn f()->i64{-7}fn main()->unit{let x=f();}"
 SIGNED_LOCAL = b"fn f()->bool{let x:i64=-4;x/2<0}fn main()->unit{let x=f();}"
+ARRAY = (b"fn main()->unit{let v=last([1,2,3]);}"
+         b"private fn last(a:[u64;3])->u64{a[3-1]}")
 FIELD = b"record R(n:u64);fn f(r:R)->u64{if r.n>0{6/r.n}else{0}}fn main()->unit{let n=f(R(2));}"
 VALID = [
     TINY,
@@ -54,6 +56,7 @@ VALID = [
     SIGNED_ARG,
     SIGNED_RETURN,
     SIGNED_LOCAL,
+    ARRAY,
     FIELD,
     FORWARD,
     PRIVATE,
@@ -77,6 +80,7 @@ INVALID = [
     LOCAL_SLICE.replace(b"33554432,0", b"33554432,1"),
     SIGNED_ARG.replace(b"f(-2)", b"f(-3)"),
     SIGNED_LOCAL.replace(b"x/2", b"x/0"),
+    ARRAY.replace(b"3-1", b"3-0"),
     FIELD.replace(b"r.n>0", b"r.n<1"),
     b"fn main()->unit{let a=A(1);}",
     b"fn f(x:u8)->u16{x}fn main()->unit{let a=f(256);}",
@@ -227,6 +231,7 @@ def edit_cases(x64):
                     (source.replace(old, new), 0), (base, 0)]
     yield from private_edits()
     yield from signed_edits()
+    yield from array_edits(x64)
     # The final callback receiver leaves cell 124 set. A subsequent
     # diagnostic must not restart the previous frame as a pending retry.
     last_receiver = b"fn main()->unit{}fn apply(f:fn()->unit)->unit{f()}"
@@ -387,7 +392,7 @@ def signed_edits():
     ]:
         yield from [(base, 3), (bad, None), (base, 0)]
 
-    # Other digit-7 parameters and non-scalar returns must stay cold,
+    # Unsupported digit-7 parameters and returns must stay cold,
     # even after a signed parameter in the same row.
     for declaration in [
         b"fn f<T>(x:i8,y:T)->i8{x}", b"fn f(x:i8,y:result<bool,u64>)->i8{x}",
@@ -404,8 +409,89 @@ def signed_edits():
     full = (rows + call).rjust(65536)
     yield from [(full, 0), (full, 513), (full.replace(b"-128", b"-127"), 512),
                 (full.replace(b"-128", b"-129"), None), (full, 0)]
-    for extra in [b"fn more(x:i64)->unit{}", b"fn more()->i8{0}"]:
+    for extra in [b"fn more(x:i64)->unit{}", b"fn more(x:[u64;1])->unit{}", b"fn more()->i8{0}"]:
         yield from [(full, 513), (rows + extra + call, None), (full, 0)]
+
+
+def array_edits(x64):
+    # Replay the exact indexed parameter and return type for all 36 slots.
+    # Even a single word must retain its array identity.
+    for n in range(1, 9):
+        values = ",".join(map(str, range(n)))
+        base = (f"fn echo(a:[u64;{n}])->[u64;{n}]{{a}}"
+                f"fn main()->unit{{let v=echo([{values},])[0];}}").encode()
+        yield from [(base, 0), (base, 2)]
+        for i in range(n):
+            yield base.replace(b")[0]", f")[0+{i}]".encode()), 1
+        yield from [(base.replace(b")[0]", f")[0+{n}]".encode()), None), (base, 0)]
+
+    # Change the last element and the constant index in different bodies.
+    # The signed argument between arrays and the trailing u8 consume range
+    # pairs independently of indexed types and the extra argument words.
+    make = b"private fn make(x:u64)->[u64;1+2]{[x,0,3]}"
+    pick = b"fn pick(a:[u64;2],i:i8[-2..=2],b:[u64;3],k:u8)->u64{wrap_add(a[0],b[1])}"
+    main = b"fn main()->unit{let n=pick([1,2],-2,make(7),255);}"
+    for base in (make + pick + main, main + pick + make):
+        last = base.replace(b",0,3]", b",0,3+4]")
+        index = base.replace(b"b[1]", b"b[1+1]")
+        both = last.replace(b"b[1]", b"b[1+1]")
+        yield from [
+            (base, 0), (base, 3), (last, 2), (index, 1), (index, 3), (both, 2),
+            (both.replace(b"[1,2]", b"[1,2+3]"), 2), (both, 2), (base, 1),
+            (base.replace(b"b[1]", b"b[2]").replace(b",0,3]", b",0,5]"), 1), (base, 1),
+            (base.replace(b";1+2]", b";2+1]"), 0), (base, 0),
+        ]
+        for bad in [
+            base.replace(b"-2,make", b"-3,make"), base.replace(b"255", b"256"),
+            base.replace(b"b[1]", b"b[3]"), index.replace(b"1+1]", b"1+2]"),
+            base.replace(b"b[1]", b"b[1/0]"), base.replace(b"b[1]", b"b[1-2]"),
+            base.replace(b"b[1]", b"b[18446744073709551615+1]"),
+            base.replace(b"b[1]", b"b[k]"), base.replace(b",0,3]", b",0,3/0]"),
+            base.replace(b"[1,2]", b"[1]"), base.replace(b";2]", b";3]"),
+            base.replace(b";1+2]", b";1+8]"), base.replace(b";1+2]", b";1/0]"),
+        ]:
+            yield from [(base, 3), (bad, None), (base, 0)]
+
+    # Keep resized local lengths, range endpoints and structural edits
+    # on the full path even if the new type or value is equivalent.
+    local = b"fn f()->u64{let a:[u64;2]=[7,8];let x:u64[0..=9]=8;a[0]}" + TINY
+    param = b"fn f(a:[u64;2])->u64{a[0]}" + TINY
+    for before, after in [
+        (local, local.replace(b";2]", b";2+0]")),
+        (local, local.replace(b"=9]", b"=9+0]")),
+        (local, local.replace(b"[0..", b"[0+0..")),
+        (local, local.replace(b"[7,8]", b"[7,8,]")),
+        (local, local.replace(b"a[0]", b"a[(0+1)]")),
+        (param, param.replace(b";2]", b";3]")),
+    ]:
+        yield from [(before, 0), (before, 2), (after, 0)]
+    named = b"const N:u64=2;fn f(a:[u64;N])->u64{a[N-1]}" + TINY
+    yield from [(named, 0), (named, 0), (named.replace(b"=2", b"=3"), 0),
+                (named.replace(b"N-1", b"N-0"), None), (named, 0)]
+    for cold in [
+        b"fn f(a:[u64;2],b:option<u64>)->u64{a[0]}" + TINY,
+        b"fn f(a:[u64;2],b:fn()->u64)->u64{a[0]}" + TINY,
+        b"fn f(a:[u64;2])->u64{let b=some(0);a[0]}" + TINY,
+    ]:
+        yield from [(cold, 0), (cold, 0)]
+
+    # A changed projection can change the alignment of the next string.
+    text = pick + b'fn text()->bytes{"pad"}' + TINY
+    yield from [(text, 0), (text.replace(b"a[0]", b"a[1]"), 1 if x64 else 2)]
+    # The first error in source order precedes the forward reference.
+    order = b"fn main()->unit{let a=[1][0];let b=later([2]);}fn later(x:[u64;1])->u64{x[0]}"
+    yield from [(order, 0), (order, 2), (order.replace(b"[0]", b"[0+1]"), None), (order, 0)]
+
+    # Fill all 16 argument words and 64 live slots. Grow the caller to
+    # exactly one full frame and reject each independent slot overflow.
+    wide = (b"fn wide(a:[u64;8],b:[u64;8])->[u64;8]{" +
+            b"".join(f"let c{i}=b;".encode() for i in range(6)) + b"c5}"
+            b"fn main()->unit{let v=wide([0,1,2,3,4,5,6,7],[7,6,5,4,3,2,1,0])[7];}")
+    padded = wide.rjust(65534)
+    limit = padded.replace(b")[7]", b")[7-1]")
+    yield from [(padded, 0), (limit, 1), (limit, 2), (padded, 1),
+                (wide.replace(b";8])", b";8],x:u64)"), None), (padded, 0),
+                (wide.replace(b"c5}", b"let extra=0;c5}"), None), (padded, 0)]
 
 
 def token_count_edits(x64):

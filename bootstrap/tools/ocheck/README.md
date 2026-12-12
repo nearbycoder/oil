@@ -97,11 +97,13 @@ byte-identical and have no string literals.
 
 [reuse.oil](reuse.oil) uses these conservative limits.
 
-- Parameters and results can be signed or unsigned integers, booleans
-  or byte strings. A unit result is also eligible. All four signed
+- Parameters and results can be signed or unsigned integers, booleans,
+  byte strings or [fixed arrays](../../tests/native-arrays/) of one to
+  eight `u64` words. A unit result is also eligible. All four signed
   widths (`i8`, `i16`, `i32` and `i64`) support explicit ranges, declared
   effects and forward calls. Changing a parameter or result width or
-  range forces a full check, even if the edit preserves token positions.
+  range, or editing an array length in a signature, forces a full check
+  even if the edit preserves token positions.
 - Constants, records, enums, generics, deferred effect plans, callback
   parameters and pixel loads or stores prevent caching. The checker also
   skips caching when the program uses options or slices only in local
@@ -122,6 +124,12 @@ byte-identical and have no string literals.
   resize with a fixed-width edit in another function, adding parentheses,
   changing range annotations or resizing two separate runs in one function
   triggers a full check.
+- A resized numeric run ending at `]` can qualify when the whole run
+  starts after `[` or `,`. For example, changing `a[0]` to `a[0+1]` or
+  `[x,3]` to `[x,3+4]` rechecks that body and can skip unchanged bodies.
+  The compiler still evaluates each changed index and checks the bounds.
+  Resizing a direct length in `[u64;2]`, adding an element or changing
+  a delimiter triggers a full check. Module constants still prevent caching.
 - Each skipped declaration matches the stored source byte for byte. The
   compiler still checks its header and registers the current address, bounds,
   effects and any arithmetic forwarding tag. An unchanged caller can reuse
@@ -143,9 +151,11 @@ byte-identical and have no string literals.
 
 The compiler uses signature digit 7 for several indexed parameter types.
 The checker inspects the actual parameter bindings after a successful
-body check. Only signed integers (type 8) qualify among indexed types.
-Each skipped body's header rebuilds the indexed types and range pairs
-in registration order. A signed parameter uses one indexed entry. Each
+body check. Only signed integers (type 8) and fixed arrays (types 21–28)
+qualify among indexed types. Each skipped body's header rebuilds the
+indexed types and range pairs in registration order. A signed or array
+parameter uses one indexed entry. The checker verifies the parameter
+count and extra argument words before reusing the body. Each
 narrow or otherwise constrained integer parameter or result also uses
 one range pair. Both tables retain their independent 8,192-entry limits.
 
@@ -224,6 +234,10 @@ It checks both endpoints of every signed width, edits to mixed signed
 and unsigned calls, and changes to parameter and return ranges. One
 sequence fills both signature tables, edits the last argument after 512
 skipped bodies and checks recovery from each table's overflow.
+It checks all 36 valid array positions, edits to literals and constant
+indices, mixed signed and array signatures and rejected length changes.
+It fills 16 argument words and 64 live slots, then grows an index
+expression to reach the frame limit.
 It checks that callbacks, options, slices and field guards get fresh
 results across retries and edits to otherwise eligible programs.
 It switches between ordinary, private and exported helpers, reuses

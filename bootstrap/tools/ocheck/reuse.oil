@@ -5,6 +5,7 @@
 // The two counters that follow it are discarded by restart_check.
 const RETRY: u64 = 16383;
 const REUSED: u64 = 16384;
+// Flag signatures outside the supported scalars and fixed arrays.
 const NONSCALAR: u64 = 16385;
 const BODY_ROOT: u64 = 1721016;
 
@@ -129,6 +130,15 @@ fn numeric_token(entry: u64, shift: u64) -> bool needs { native } {
     tag / 8388608 == 2 || (tag == 33554433 && arithmetic(packed_get(add(entry / 67108864, shift))))
 }
 
+// For a run ending at ']', trace any unchanged numeric prefix back to
+// the delimiter. '[' or ',' starts an index or literal element. A local
+// length follows ';' and an upper range bound follows '='. Keep both cold.
+fn array_value_run(first: u64, brace: u64) -> bool needs { native } {
+    set(SPLICE, sub(first, 1));
+    while cell(SPLICE) > brace && numeric_token(cell(token(cell(SPLICE))), 0) { dec(SPLICE) };
+    is_at(cell(SPLICE), "[") || is_at(cell(SPLICE), ",")
+}
+
 // A changed body has exactly one resized run of literals and arithmetic
 // operators. Its header, prefix and suffix must match the old declaration.
 // Return the next declaration's token index, or zero for a full check.
@@ -158,7 +168,7 @@ fn numeric_splice(row: u64, start: u64) -> u64 needs { native } {
         let resized = sub(old, prior) != sub(next, first) ||
             ((entry & 58720256) == 16777216 && kind(first) == 2 && (entry & 8388607) != size(first));
         let end = add(next, sub(getn(row, 2), old));
-        if resized && anchored && !is_at(next, ".") && !is_at(next, "]") &&
+        if resized && anchored && !is_at(next, ".") && (!is_at(next, "]") || array_value_run(first, brace)) &&
             same_span(next, end, old, getn(row, 2)) { end } else { 0 }
     }
 }
@@ -205,8 +215,8 @@ fn relocate_program(first: u64) -> bool needs { native } {
             put(row, 1, wrap_add(getn(row, 1), delta));
             put(row, 2, bounds / 2097152);
             let slots = getn(row, 5);
-            // Bits 16..47 refer to the first token of a forwarding
-            // body. No returned views are possible in a scalar cache.
+            // Only a forwarding token can occupy bits above the low
+            // 16 in this cache. Array argument widths stay below it.
             if slots >= 65536 { put(row, 5, wrap_add(slots, wrap_mul(delta, 65536))) }
         };
         // Recopy packed tokens on success even if the totals matched.
@@ -225,22 +235,22 @@ fn compatible_program() -> bool needs { native } {
             }) || relocate_program(first))
 }
 
-// Signature digit 7 is shared by all indexed types. Use the live
-// parameter bindings after the body block to admit only type 8 among
-// them. All signed widths use this one-word type with separate bounds.
-fn scalar_signature() -> bool needs { native } {
+// Among indexed types (signature digit 7), admit only signed integers
+// and fixed arrays. Inspect the live bindings in logical parameter order.
+// header() reserves extra array words after the last parameter.
+fn reusable_signature() -> bool needs { native } {
     let ret = getn(BODY_ROOT, 4);
-    (ret <= 4 || ret == 8) && fold i in range(getn(BODY_ROOT, 5) & 255) with yes = true {
+    (ret <= 4 || ret == 8 || is_fixed_array(ret)) && fold i in range(getn(BODY_ROOT, 5) & 255) with yes = true {
         let t = getn(variable(i), 1);
-        yes && (t <= 3 || t == 8)
+        yes && (t <= 3 || t == 8 || is_fixed_array(t))
     }
 }
 
-// A function with a scalar signature can still construct an option or
-// slice locally. Their only sources without a non-scalar signature are
+// A function with a reusable signature can still construct an option or
+// slice locally. Their only sources with eligible signatures are
 // some/none and packed_slice. Check identifiers only on a cold success.
 // Warm edits preserve every identifier and cannot introduce these forms.
-fn scalar_program() -> bool needs { native } {
+fn reusable_locals() -> bool needs { native } {
     let first = add(cell(29), 1);
     fold i in range(sub(cell(4), first)) with yes = true {
         // Compare kind and length together before inspecting a spelling.
@@ -268,10 +278,13 @@ fn reuse_body(row: u64, address: u64) -> unit needs { native, args, stdout } {
     // Only the length is observable. No image is written or executed.
     header();
     let end = add(address, getn(row, 4));
-    if cursor() != add(getn(row, 1), 1) || end > 16777216 { restart_check() };
+    // Check both logical arity and extra argument words before replay.
+    let slots = getn(row, 5);
+    if cursor() != add(getn(row, 1), 1) || (slots & 65535) != getn(BODY_ROOT, 5) ||
+        end > 16777216 { restart_check() };
     set(1, end);
     set(5, getn(row, 2));
-    register(getn(BODY_ROOT, 1), address, getn(BODY_ROOT, 3), getn(BODY_ROOT, 4), cell(10), getn(row, 5));
+    register(getn(BODY_ROOT, 1), address, getn(BODY_ROOT, 3), getn(BODY_ROOT, 4), cell(10), slots);
     set(8, 0);
     set(106, 0);
     inc(REUSED)
@@ -298,7 +311,7 @@ fn check_or_reuse_body(limit: u64) -> unit needs { native, args, stdout } {
         if cell(96) != 1 {
             let slots = getn(fnbase(id), 5);
             if warm && (getn(row, 2) != cursor() || getn(row, 5) != slots) { restart_check() };
-            if !scalar_signature() { set(NONSCALAR, 1) };
+            if !reusable_signature() { set(NONSCALAR, 1) };
             set(row, start);
             put(row, 1, sub(getn(BODY_ROOT, 8), 1));
             put(row, 2, cursor());
@@ -310,7 +323,7 @@ fn check_or_reuse_body(limit: u64) -> unit needs { native, args, stdout } {
 }
 
 fn compile_body(limit: u64) -> unit needs { native, args, stdout } {
-    // A non-scalar signature or a type/constant prefix rules out
+    // An unsupported signature or a type/constant prefix rules out
     // publication. Skip row bookkeeping, never the compiler's check.
     if cell(NONSCALAR) != 0 || cell(97) != 0 || cell(119) != 0 {
         fresh_compile_body(limit)
@@ -327,7 +340,7 @@ fn remember_program() -> unit needs { native } {
     set(OLD_LENGTH, 0);
     let eligible = cell(NONSCALAR) == 0 && cell(97) == 0 &&
         cell(119) == 0 && cell(126) == 0 && cell(22) == 0 && cell(45) == 0 &&
-        (cell(RETRY) != 0 || scalar_program());
+        (cell(RETRY) != 0 || reusable_locals());
     if cell(RETRY) != 0 && (!eligible || sub(cell(6), cell(29)) != cell(OLD_COUNT)) { restart_check() };
     if eligible {
         let text = packed_copy(OLD_TEXT, 10000, sub(cell(3), 1));
