@@ -11,7 +11,7 @@ sha256sum -c SHA256SUMS
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 "./seeds/oil-$host" build oil.oil -o "$d/oil" --target "$host"
-sources=(lib/ascii.oil lib/parse.oil lib/hex.oil tests/lib/test.oil)
+sources=(lib/ascii.oil lib/parse.oil lib/parse_u64.oil lib/hex.oil tests/lib/test.oil)
 "$d/oil" check "${sources[@]}"
 for target in linux-x64 linux-arm64; do
     "$d/oil" build "${sources[@]}" -o "$d/$target" --target "$target"

@@ -1,0 +1,32 @@
+// Check each prefix before multiplying. An error in the fold is sticky,
+// leaving all 64 bits of the success payload available for digits.
+fn parse_u64_digits(input: bytes, hexadecimal: bool) -> result {
+    let limit = 18446744073709551615;
+    let base = if hexadecimal { 16 } else { 10 };
+    let cutoff = if hexadecimal { limit / 16 } else { limit / 10 };
+    let last = if hexadecimal { limit % 16 } else { limit % 10 };
+    let size = len(input);
+    if size == 0 { err(1) } else {
+        fold i in range(size) with state = ok(0) {
+            let n = try state;
+            let d = ascii_hex_value(byte_or(input, i, 0));
+            if d >= base {
+                err(2)
+            } else {
+                if n > cutoff || (n == cutoff && d > last) {
+                    err(3)
+                } else {
+                    ok(wrap_add(wrap_mul(n, base), d))
+                }
+            }
+        }
+    }
+}
+
+export fn parse_decimal_u64(input: bytes) -> result {
+    parse_u64_digits(input, false)
+}
+
+export fn parse_hex_u64(input: bytes) -> result {
+    parse_u64_digits(input, true)
+}

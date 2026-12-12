@@ -62,6 +62,12 @@ The program prints `deadbeef`. Use a fresh output path on each build.
 digits. `parse_hex(input: bytes) -> result` also accepts `a` through `f` and
 `A` through `F`. Leading zeros are allowed in either base. Both functions
 consume the whole input and report the first error from left to right.
+These portable functions keep the maximum of 9223372036854775807
+(`7fffffffffffffff`) so their results fit the Wasm single-word ABI.
+
+For the full unsigned range on Linux, include [parse_u64.oil](parse_u64.oil)
+alongside `ascii.oil` and use `parse_decimal_u64` or `parse_hex_u64`.
+These functions use a separate tag and return the following values.
 
 | Result | Meaning |
 | --- | --- |
