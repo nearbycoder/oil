@@ -21,9 +21,11 @@ def invoke(cmd, data=b""):
 
 def check(files):
     global checks
-    rc, raw = invoke([tmp / "oil", "check", "--json", *files])
-    assert rc == 0 and json.loads(raw)["ok"], (files, raw)
-    checks += 1
+    for arch, prefix in targets:
+        compiler = tmp / ("oil" if arch == host else "guest")
+        rc, raw = invoke([*prefix, compiler, "check", "--json", *files])
+        assert rc == 0 and json.loads(raw)["ok"], (arch, files, raw)
+        checks += 1
 
 
 def run(*args, data=b"", code=0):
@@ -148,6 +150,31 @@ buffer = "let h=try arena_alloc(a,8);"
 owner = "let h=try own_alloc(t,4);"
 alias = "let copy:u64=((h));"
 probe = "let v=try region_reset(k);"
+
+# A type separator must not finish a binding. Commas in a literal must
+# not change the arity of a resource call or the position of a later key.
+for sample in ["tests/native-arrays/window.oil", "tests/array-with/copy.oil"]:
+    check([sample])
+    assert report([sample], flags=("--deny-unknown",), models=0)["calls"] == 0
+doc = program(key + probe + """
+let offsets: [u64; WIDTH] = [1, 0,];
+region_copy(v, [0, 1][0], v, array_with(offsets, WIDTH - 1, 0)[1], 1)""",
+              extra="const WIDTH: u64 = 1 + 1;")
+assert doc["calls"] == 3
+program(key + "ok(pick([1, 2,], k))", [("unknown-call", "pick", 2)],
+        extra="fn pick(a:[u64;2], key:u64)->u64{a[0]}")
+
+# Even an unselected element and a replacement in an unread slot run
+# before the enclosing call. Keep all three witnesses in evaluation order.
+doc = program(key + probe + """
+region_copy(v, [match region_len(k) {ok(n){n} err(e){e}}, 0,][1],
+            k, array_with([0, 1], 1, match region_get(k, 0) {ok(n){n} err(e){e}})[0], 1)""",
+              [(reset, "region_len", 1), (reset, "region_get", 1), (reset, "region_copy", 3)])
+assert doc["calls"] == 5
+doc = program(key + "region_len([k, 0,][0])", [("unknown-handle", "region_len", 1)])
+begin, end = doc["diagnostics"][0]["argumentSpan"]
+assert end - begin == len("[k, 0,][0]")
+
 program(arena + buffer + alias + "let x=try arena_reset((a));buf_clear(a,((copy)))",
         [(reset, "buf_clear", 2)])
 program(arena + buffer + "let x=try arena_reset(a);let fresh=try arena_alloc(a,1);buf_len(a,fresh)")
@@ -406,6 +433,8 @@ for code, args, data in [
         ("nul", [], b"// hi\x00"),
         ("duplicate_declaration", [], b"fn f()->unit{}fn f()->unit{}"),
         ("unclosed_body", [], b"fn f()->unit{"),
+        ("expected_array_type", [], b"fn f()->unit{let x:[u64;]=[1];}"),
+        ("invalid_binding", [], b"fn f()->unit{let x:[u64;1]=;}"),
         ("binding_limit", [], b"fn f()->unit{" + b"let x=1;" * 65 + b"}"),
         ("resource_limit", [], region + b"fn f()->unit{" + b"region_open(0,8);" * 4097 + b"}"),
         ("diagnostic_limit", [], b"fn f()->unit{" + b"arena_reset(1);" * 8193 + b"}"),

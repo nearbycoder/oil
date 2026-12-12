@@ -104,6 +104,13 @@ copies. Counts, byte values and offsets are excluded. It reports one
 witness per argument, preferring a confirmed invalidation. Branch-local
 effects stay out of sibling bodies and become uncertain at a join.
 
+For [fixed arrays](../../tests/native-arrays/), the pass visits calls in
+every literal element and in the receiver and replacement of
+[`array_with`](../../tests/array-with/), even when a read selects another
+slot. In `region_copy(dest, [0, 1][0], source, 0, 1)`, `source` remains
+argument 3. The pass does not track identities through array slots, so
+`region_len(keys[0])` reports `unknown-handle`.
+
 ## Report
 
 Completed analyses have `schema: "oil.resource.v1"` and `ok: true`.

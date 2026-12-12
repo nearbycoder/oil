@@ -164,7 +164,7 @@ fn analyze(d: u64) -> unit needs { native, args, stdout } {
         let c = first(i);
         if c == 123 { enter(i) };
         if c == 41 { visit_call(i) };
-        if c == 59 { statement(i) };
+        if statement_end(i) { statement(i) };
         if c == 125 { leave(i) };
         inc(7)
     }

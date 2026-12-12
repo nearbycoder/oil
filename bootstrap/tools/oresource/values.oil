@@ -42,11 +42,13 @@ fn expression(begin: u64, end: u64) -> Argument needs { native } {
     }
 }
 
+// Calls inside a block, array or group have already been visited. Skip
+// the whole expression here so its commas cannot shift later arguments.
 fn argument(begin: u64, end: u64) -> Argument needs { native } {
     set(72, begin);
     while cell(72) < end && first(cell(72)) != 44 {
         let i = cell(72);
-        set(72, next(if first(i) == 40 || first(i) == 123 { mate(i) } else { i }))
+        set(72, next(if opening_delimiter(first(i)) { mate(i) } else { i }))
     };
     let label = next(begin) < cell(72) && first(next(begin)) == 58;
     expression(if label { wrap_add(begin, 2) } else { begin }, cell(72))
