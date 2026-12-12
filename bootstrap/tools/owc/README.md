@@ -26,3 +26,8 @@ As with GNU coreutils 9.12 in the C locale, byte 160 also separates words
 unless `POSIXLY_CORRECT` is set. The word counter uses 64-byte masks and carries the
 previous separator bit between reads, even when a word exceeds the buffer.
 NUL is an ordinary nonspace byte.
+
+`-L` or `--max-line-length` measures printable ASCII columns. Tabs advance
+to the next multiple of eight, including when already at a tab stop. LF,
+CR and form feed reset the column. Only LF increments the line count.
+The final unterminated line contributes to the maximum.

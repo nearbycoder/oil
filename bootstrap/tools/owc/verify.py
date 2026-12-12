@@ -63,9 +63,20 @@ def words():
     check(["--li", "--w", "--c"], b"one\ntwo three")
 
 
+def widths():
+    for data in (b"", b"\t", b"\t\t \t", b"\x00\xff\v\x7f\x80", b"abc\rdefgh",
+                 b"ab\vcd\fefg", b"ab\0c\bd\tz\r\nq", b"a\nbbbb", bytes(range(256)),
+                 b"x" * 131071 + b"\t\n" + b"y" * 131080, Random(1537).randbytes(70000)):
+        for args in (["-L"], ["--max-line-length", "-wc"], ["-mLclw"]):
+            check(args, data)
+    for n in range(18):
+        check(["--ma"], b"a" * n + b"\tb")
+
+
 with TemporaryDirectory() as directory:
     os.chdir(directory)
     streams()
     words()
+    widths()
 
 print(f"owc: {cases} GNU wc cases passed on {command[-1]}")
