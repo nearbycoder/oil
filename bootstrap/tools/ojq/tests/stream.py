@@ -40,6 +40,33 @@ def verify(executable, runner):
         for data in roots:
             compare(["-c", "tostream"], data)
 
+        for data in [*roots, b"", b"[1,2]\n[3,4]\n", b'{"a":[{}],"a":4}']:
+            compare(["--stream", "-ce", "."], data)
+        malformed = [
+            b'[1,', b'[1', b'{"a":1', b'["x"', b'[1,]', b'[1 2]', b'[1,,2]', b'[,1]',
+            b'[}', b'{]', b'{"a":}', b'{"a":,}', b'{"a"}', b'{"a":1,}', b'{a:1}',
+            b'{"x" 1}', b'{true:1}', b'{"x":[1,}', b'{', b'[', b'"foo', br'{"a":"bad\g"}',
+            b'{"a":"bad\n"}', b'{"a":tru}', b'[not json]', b'bad\n{"a":1}', b'nope',
+            b']', b'}', b':', b',', b'1,2,3', b'{"a":1}\n{bad\n{"b":2}\n',
+            b'not json\n{"k":2}', br'"abc\uZZ00"', b'{"a": 1e}', b'null x',
+            b'[true false]', b'[true,\nfalse,]', b'{"a":1\n "b":2}', b'[1 2,3]',
+            b'[1,,2] 3\n[4]', b'[{},]', b'[[1],]', b'[{"a":null},]', b'[1] [2] [',
+            b'[oops]\n[2]', b'{"x":1,[]}', b'{"x" [1]}', b'{"x":1,"y":false,}',
+        ]
+        for data in malformed:
+            compare(["--stream", "-ce", "."], data)
+            compare(["--stream-errors", "-ce", "."], data)
+        for data in [
+            b'', b'1\n', b'garbage\n{"ok":true}\n', b'\x1e1', b'\x1e1\n',
+            b'\x1e1\x1e2\n', b'\x1etrue\x1efalse\x1enull', b'\x1e{}\x1e[42]\n',
+            b'\x1enope\n\x1e{}\n', b'\x1e[1,]\n\x1e[2,3]\n',
+            b'\x1e{"bad":\x1e{"good":1}', b'\x1e\x1e\x1e', b'\x1e[1,',
+            b'\x1e[1,\x1e[2]\n', b'\x1e7 8 9\n', b'\x1e"foo" \x1e"bar"',
+            b'\x1efalse', b'\x1e{} 1\n\x1e3\n', b'\x1e{"k":0,"k":1}\n',
+        ]:
+            for mode in ([], ["--stream"], ["--stream-errors"]):
+                compare(["--seq", *mode, "-ce", "."], data)
+
     print(f"{executable.name}: {count} streaming comparisons passed")
 
 

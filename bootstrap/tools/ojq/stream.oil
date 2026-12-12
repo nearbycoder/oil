@@ -52,3 +52,506 @@ fn js_tostream(input: u64) -> u64 needs { native } {
     };
     out
 }
+
+// Streaming parsing survives arbitrary filters between calls. A frame holds
+// container kind, state, path component, pending scalar and optional owner.
+// Unlike the ordinary reader, these frames never overlap the printer.
+// 12264 stack, 12265 depth, 12266 event, 12267 column, 12268 source state,
+// 12269 error, 12270 scratch, 12271 last consumed byte, 12272..73 text input.
+fn js_streaming() -> bool needs { native } { (cell(8) & 8192) != 0 }
+fn js_sequence() -> bool needs { native } { (cell(8) & 32768) != 0 }
+fn js_errors() -> bool needs { native } { (cell(8) & 16384) != 0 }
+
+fn js_frame(i: u64) -> u64 needs { native } {
+    wrap_add(cell(12264), wrap_mul(i, 5))
+}
+
+fn js_top() -> u64 needs { native } {
+    js_frame(wrap_sub(cell(12265), 1))
+}
+
+fn js_path() -> u64 needs { native } {
+    let path = j_empty(5);
+    for i in range(cell(12265)) {
+        let f = js_frame(i);
+        let key = j_get(f, 2);
+        let segment = if cell(f) == 5 {
+            j_int(key)
+        } else {
+            if key == 0 { 24 } else { j_scalar(4, key) }
+        };
+        j_attach(path, 0, segment)
+    };
+    path
+}
+
+fn js_peek() -> u64 needs { native, stdin } {
+    if cell(12272) == 0 { j_peek() } else { jb_peek(cell(12272), cell(12273)) }
+}
+
+fn js_take() -> u64 needs { native, stdin } {
+    let c = js_peek();
+    j_set(12271, c);
+    if c != 256 {
+        j_inc(if cell(12272) == 0 { 0 } else { 12273 });
+        if c == 10 {
+            j_inc(12082);
+            j_set(12267, 0)
+        } else {
+            j_inc(12267)
+        }
+    };
+    c
+}
+
+fn js_literal(s: bytes) -> unit needs { native } {
+    for i in range(len(s)) { j_append(byte_or(s, i, 0)) }
+}
+
+fn js_fail(message: bytes) -> unit needs { native } {
+    if cell(12269) == 0 {
+        let line = j_get(j_int(wrap_add(cell(12082), 1)), 1);
+        let column = j_get(j_int(cell(12267)), 1);
+        let pos = j_alloc(1);
+        js_literal(message);
+        js_literal(" at line ");
+        jb_copy(line);
+        js_literal(", column ");
+        jb_copy(column);
+        if js_sequence() && cell(12271) != 30 && cell(12271) != 256 {
+            js_literal(" (need RS to resync)")
+        };
+        j_set(12269, j_end_text(pos))
+    }
+}
+
+// Decode from the captured lexeme in place. No escape can expand beyond
+// its source spelling. A bad escape is reported at the closing quote.
+fn js_hex(end: u64) -> u64 needs { native } {
+    if wrap_add(cell(12270), 4) > end {
+        js_fail("Invalid \\uXXXX escape");
+        0
+    } else {
+        fold i in range(4) with n = 0 {
+            let digit = ascii_hex_value(cell(cell(12270)));
+            j_inc(12270);
+            if digit == 16 { js_fail("Invalid characters in \\uXXXX escape") };
+            wrap_add(wrap_mul(n, 16), digit)
+        }
+    }
+}
+
+fn js_unicode(end: u64) -> unit needs { native } {
+    let high = js_hex(end);
+    if high >= 55296 && high < 56320 {
+        let pos = cell(12270);
+        if wrap_add(pos, 6) > end || cell(pos) != 92 || j_get(pos, 1) != 117 {
+            js_fail("Invalid \\uXXXX\\uXXXX surrogate pair escape")
+        } else {
+            j_set(12270, wrap_add(pos, 2));
+            let low = js_hex(end);
+            if low >= 56320 && low <= 57343 {
+                j_encode(wrap_add(65536, wrap_add(wrap_mul(high & 1023, 1024), low & 1023)))
+            } else {
+                js_fail("Invalid \\uXXXX\\uXXXX surrogate pair escape")
+            }
+        }
+    } else {
+        j_encode(if high >= 56320 && high <= 57343 { 65533 } else { high })
+    }
+}
+
+fn js_escape(end: u64) -> unit needs { native } {
+    let c = cell(cell(12270));
+    j_inc(12270);
+    if c == 117 {
+        js_unicode(end)
+    } else {
+        if c == 34 || c == 47 || c == 92 { j_append(c) } else {
+            if c == 98 { j_append(8) };
+            if c == 102 { j_append(12) };
+            if c == 110 { j_append(10) };
+            if c == 114 { j_append(13) };
+            if c == 116 { j_append(9) };
+            if c != 98 && c != 102 && c != 110 && c != 114 && c != 116 {
+                js_fail("Invalid escape")
+            }
+        }
+    }
+}
+
+fn js_decode(start: u64) -> u64 needs { native } {
+    let end = cell(4);
+    j_set(12270, wrap_add(start, 1));
+    j_set(4, cell(12270));
+    while cell(12270) < end && cell(12269) == 0 {
+        let c = cell(cell(12270));
+        j_inc(12270);
+        if c == 92 {
+            js_escape(end)
+        } else {
+            if c < 32 {
+                js_fail("Invalid string: control characters from U+0000 through U+001F must be escaped")
+            } else {
+                j_append(c)
+            }
+        }
+    };
+    j_end_text(start)
+}
+
+fn js_string() -> u64 needs { native, stdin } {
+    let quote = js_take();
+    let start = j_alloc(1);
+    j_set(12270, 0);
+    while cell(12270) == 0 {
+        let c = js_take();
+        if c == 34 || c == 256 || (c == 30 && js_sequence()) {
+            j_set(12270, 1)
+        } else {
+            j_append(c);
+            if c == 92 {
+                let escaped = js_take();
+                if escaped == 256 || (escaped == 30 && js_sequence()) {
+                    j_set(12270, 1)
+                } else {
+                    j_append(escaped)
+                }
+            }
+        }
+    };
+    if cell(12271) == 34 {
+        let text = js_decode(start);
+        if cell(12269) == 0 { j_scalar(4, text) } else { 0 }
+    } else {
+        js_fail(if cell(12271) == 256 { "Unfinished string at EOF" } else { "Truncated value" });
+        0
+    }
+}
+
+fn js_bare_byte(c: u64) -> bool needs { native } {
+    c != 256 && c != 34 && c != 44 && c != 58 && c != 91 && c != 93
+        && c != 123 && c != 125 && !j_space(c) && !(c == 30 && js_sequence())
+}
+
+fn js_bare() -> u64 needs { native, stdin } {
+    let start = j_alloc(1);
+    while js_bare_byte(js_peek()) { j_append(js_take()) };
+    let word = j_end_text(start);
+    let node = if j_is(word, "null") { 24 } else {
+        if j_is(word, "true") { 26 } else {
+            if j_is(word, "false") { 25 } else { jb_number(word) }
+        }
+    };
+    if node == 0 {
+        let c = js_take();
+        let first = jb_peek(word, 0);
+        if first == 116 || first == 102 || (first == 110 && jb_peek(word, 1) == 117) {
+            js_fail(if c == 256 { "Invalid literal at EOF" } else { "Invalid literal" })
+        } else {
+            js_fail(if c == 256 { "Invalid numeric literal at EOF" } else { "Invalid numeric literal" })
+        }
+    };
+    node
+}
+
+// States are 0 initial, 1 after comma, 2 after colon, 3 pending scalar,
+// 4 completed child, 5 postponed close. A scalar inside a container is
+// emitted only after its delimiter has been accepted, matching jq's order.
+fn js_open(tag: u64) -> unit needs { native } {
+    let f = js_frame(cell(12265));
+    j_require(cell(12265) < 256, "J301 nesting limit at byte");
+    j_inc(12265);
+    j_set(f, tag);
+    j_put(f, 1, 0);
+    j_put(f, 2, 0);
+    j_put(f, 3, 0);
+    j_put(f, 4, if js_streaming() { 0 } else { j_empty(tag) })
+}
+
+fn js_store(f: u64, node: u64) -> unit needs { native } {
+    j_attach(j_get(f, 4), if cell(f) == 6 { j_get(f, 2) } else { 0 }, node)
+}
+
+fn js_leaf(f: u64) -> unit needs { native } {
+    let node = j_get(f, 3);
+    if js_streaming() {
+        j_set(12266, js_event(js_path(), node))
+    } else {
+        js_store(f, node)
+    }
+}
+
+fn js_end(f: u64) -> unit needs { native } {
+    let empty = j_get(f, 1) == 0;
+    if js_streaming() && !empty { j_set(12266, js_event(js_path(), 0)) };
+    j_set(12265, wrap_sub(cell(12265), 1));
+    if js_streaming() {
+        if empty { j_set(12266, js_event(js_path(), j_empty(cell(f)))) }
+    } else {
+        let owner = j_get(f, 4);
+        if cell(12265) == 0 { j_set(12266, owner) } else { js_store(js_top(), owner) }
+    };
+    if cell(12265) != 0 { j_put(js_top(), 1, 4) }
+}
+
+fn js_comma(f: u64, state: u64) -> unit needs { native } {
+    if state != 3 && state != 4 {
+        js_fail("Expected value before ','")
+    } else {
+        if cell(f) == 6 && j_get(f, 2) == 0 {
+            js_fail("Objects must consist of key:value pairs")
+        } else {
+            if state == 3 { js_leaf(f) };
+            j_put(f, 1, 1);
+            j_put(f, 2, if cell(f) == 5 { wrap_add(j_get(f, 2), 1) } else { 0 })
+        }
+    }
+}
+
+fn js_colon(f: u64, state: u64) -> unit needs { native } {
+    if cell(f) != 6 {
+        js_fail("':' not as part of an object")
+    } else {
+        if state != 3 {
+            js_fail("Expected string key before ':'")
+        } else {
+            let key = j_get(f, 3);
+            if cell(key) != 4 {
+                js_fail("Object keys must be strings")
+            } else {
+                j_put(f, 2, j_get(key, 1));
+                j_put(f, 1, 2)
+            }
+        }
+    }
+}
+
+fn js_close(f: u64, state: u64, array: bool) -> unit needs { native } {
+    if state == 1 {
+        js_fail(if array { "Expected another array element" } else { "Expected another key:value pair" })
+    } else {
+        if (cell(f) == 5) != array {
+            js_fail(if array { "Unmatched ']' in the middle of an object" } else { "Unmatched '}' in the middle of an array" })
+        } else {
+            if state == 2 {
+                js_fail("Missing value in key:value pair")
+            } else {
+                if state == 3 && !array && j_get(f, 2) == 0 {
+                    js_fail("Objects must consist of key:value pairs")
+                } else {
+                    if state == 3 { js_leaf(f) };
+                    if state == 3 && js_streaming() {
+                        j_put(f, 1, 5)
+                    } else {
+                        js_end(f)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn js_separator(c: u64) -> unit needs { native } {
+    if cell(12265) == 0 {
+        if c == 93 { js_fail("Unmatched ']' at the top-level") };
+        if c == 125 { js_fail("Unmatched '}' at the top-level") };
+        if c == 44 { js_fail("Expected value before ','") };
+        if c == 58 { js_fail("':' not as part of an object") }
+    } else {
+        let f = js_top();
+        let state = j_get(f, 1);
+        if c == 44 { js_comma(f, state) };
+        if c == 58 { js_colon(f, state) };
+        if c == 93 || c == 125 { js_close(f, state, c == 93) }
+    }
+}
+
+fn js_begin(c: u64) -> unit needs { native } {
+    if cell(12265) > 0 {
+        let f = js_top();
+        let state = j_get(f, 1);
+        if state >= 3 {
+            js_fail("Expected a separator between values")
+        } else {
+            if cell(f) == 6 && state != 2 {
+                if state == 0 {
+                    js_fail(if c == 91 { "Expected string key after '{', not '['" } else { "Expected string key after '{', not '{'" })
+                } else {
+                    js_fail(if c == 91 { "Expected string key after ',' in object, not '['" } else { "Expected string key after ',' in object, not '{'" })
+                }
+            }
+        }
+    };
+    if cell(12269) == 0 { js_open(if c == 91 { 5 } else { 6 }) }
+}
+
+fn js_scalar(c: u64) -> unit needs { native, stdin } {
+    let value = if c == 34 { js_string() } else { js_bare() };
+    if cell(12269) == 0 {
+        if cell(12265) != 0 {
+            let f = js_top();
+            if j_get(f, 1) >= 3 {
+                if c != 34 { let unused = js_take(); };
+                js_fail("Expected separator between values")
+            } else {
+                j_put(f, 3, value);
+                j_put(f, 1, 3)
+            }
+        } else {
+            if c != 34 {
+                let end = js_peek();
+                if end == 44 || end == 58 || end == 93 || end == 125 {
+                    js_separator(js_take())
+                };
+                if js_sequence() && !js_streaming() {
+                    if end == 30 {
+                        let consumed = js_take();
+                        js_fail(if cell(value) == 3 { "Potentially truncated top-level numeric value" } else { "Truncated value" })
+                    };
+                    if end == 256 && cell(value) == 3 {
+                        j_set(12271, 256);
+                        js_fail("Potentially truncated top-level numeric value at EOF")
+                    }
+                }
+            };
+            if cell(12269) == 0 {
+                j_set(12266, if js_streaming() { js_event(js_path(), value) } else { value })
+            }
+        }
+    }
+}
+
+fn js_step() -> unit needs { native, stdin } {
+    if cell(12265) != 0 && j_get(js_top(), 1) == 5 {
+        js_end(js_top())
+    } else {
+        let c = js_peek();
+        if c == 256 {
+            j_set(12271, 256);
+            if cell(12265) != 0 {
+                js_fail("Unfinished JSON term at EOF")
+            } else {
+                j_set(12266, 1)
+            }
+        } else {
+            if c == 34 || js_bare_byte(c) {
+                js_scalar(c)
+            } else {
+                let punctuation = js_take();
+                if c == 91 || c == 123 { js_begin(c) };
+                if c == 44 || c == 58 || c == 93 || c == 125 { js_separator(c) };
+                if c == 30 && cell(12265) != 0 { js_fail("Truncated value") }
+            }
+        }
+    }
+}
+
+// Drop the previous result and all allocations made by the caller's filter.
+// Live object keys occur in increasing allocation order. Moving each key
+// toward the stack cannot overwrite a later key or an unread source byte.
+// Slurp and inputs deliberately retain their events by omitting this call.
+fn js_recycle() -> unit needs { native } {
+    if cell(12264) != 0 {
+        j_inc(10);
+        j_set(4, js_frame(256));
+        for i in range(cell(12265)) {
+            let f = js_frame(i);
+            let key = j_get(f, 2);
+            if cell(f) == 6 && key != 0 {
+                let size = wrap_add(cell(key), 1);
+                let dest = j_alloc(size);
+                if dest != key {
+                    for k in range(size) { j_put(dest, k, j_get(key, k)) };
+                    j_put(f, 2, dest)
+                }
+            }
+        }
+    }
+}
+
+fn js_warning(text: u64) -> unit needs { native, stderr } {
+    let prefix = write_error(if js_sequence() { "jq: ignoring parse error: " } else { "jq: parse error: " });
+    if bytes_remaining() > cell(text) {
+        let info = write_error(bytes_from_cells(wrap_add(text, 1), cell(text)));
+    } else {
+        let terse = write_error("invalid JSON");
+    };
+    let newline = write_error("\n");
+}
+
+fn js_recover(mark: u64) -> unit needs { native, stderr } {
+    let error = cell(12269);
+    let stop = cell(12271);
+    if js_errors() {
+        j_set(12266, js_event(j_scalar(4, error), js_path()))
+    } else {
+        js_warning(error);
+        if !js_sequence() { process_exit(5) };
+        j_set(4, mark);
+        j_inc(10)
+    };
+    j_set(12269, 0);
+    j_set(12265, 0);
+    if stop == 256 {
+        j_set(12268, 0)
+    } else {
+        if js_sequence() {
+            j_set(12268, if stop == 30 { 1 } else { 4 })
+        } else {
+            j_set(12268, if stop == 10 { 1 } else { 5 })
+        }
+    }
+}
+
+// A sequence starts at RS. Corrupt records are abandoned until the next
+// RS, including embedded newlines. Ordinary --stream-errors resumes on the
+// next input line. Do not wait for that line before returning the error.
+fn js_resync(state: u64) -> unit needs { native, stdin } {
+    if state == 5 {
+        while j_peek() != 10 && j_peek() != 256 { j_inc(0) };
+        let lf = j_eat(10);
+        j_set(12268, 1)
+    } else {
+        while js_peek() != 30 && js_peek() != 256 { let discarded = js_take(); };
+        let c = js_take();
+        if c == 30 {
+            j_set(12268, 1)
+        } else {
+            j_set(12268, 0);
+            if state == 2 { js_fail("Unfinished abandoned text at EOF") }
+        }
+    }
+}
+
+fn js_next() -> u64 needs { native, stdin, stdout, stderr, fs, args } {
+    if cell(12264) == 0 {
+        j_set(12264, j_alloc(1280));
+        j_inc(10)
+    };
+    let mark = cell(4);
+    j_set(12266, 0);
+    while cell(12266) == 0 && cell(12268) != 3 {
+        let state = cell(12268);
+        if state == 0 {
+            if j_source() {
+                j_set(12267, 0);
+                j_set(12268, if js_sequence() { 2 } else { 1 })
+            } else {
+                j_set(12268, 3)
+            }
+        } else {
+            if state == 1 {
+                js_step();
+                if cell(12266) == 1 {
+                    j_set(12268, 0);
+                    j_set(12266, 0)
+                }
+            } else {
+                js_resync(state)
+            };
+            if cell(12269) != 0 { js_recover(mark) }
+        }
+    };
+    cell(12266)
+}
