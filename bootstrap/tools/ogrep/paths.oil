@@ -296,6 +296,76 @@ fn path_rule(first: u64, count: u64, origin: u64, name: u64, n: u64, directory: 
     }
 }
 
+// Expand one innermost brace group per pass. The same bounded table
+// stores pending and completed alternatives. No recursive call stack.
+fn path_alternative(base: u64, open: u64, close: u64, first: u64, stop: u64) -> unit needs { native } {
+    let n = cell(base);
+    let data = wrap_add(base, 2);
+    let left = wrap_sub(open, data);
+    let middle = wrap_sub(stop, first);
+    let right = wrap_sub(wrap_add(data, n), wrap_add(close, 1));
+    let used = wrap_add(left, middle);
+    let size = wrap_add(used, right);
+    let offset = cell(2600010);
+    let end = wrap_add(offset, wrap_add(size, 2));
+    if end > 80000 { process_exit(2) };
+    let dest = wrap_add(2620000, offset);
+    path_set(dest, size);
+    path_set(wrap_add(dest, 1), cell(wrap_add(base, 1)));
+    let target = wrap_add(dest, 2);
+    for i in range(left) { path_set(wrap_add(target, i), cell(wrap_add(data, i))) };
+    for i in range(middle) { path_set(wrap_add(wrap_add(target, left), i), cell(wrap_add(first, i))) };
+    for i in range(right) {
+        path_set(wrap_add(wrap_add(target, used), i), cell(wrap_add(wrap_add(close, 1), i)))
+    };
+    path_set(2600010, end)
+}
+
+fn path_glob_step(limit: u64) -> u64 needs { native } {
+    let c = cell(cell(2600030));
+    path_next(2600030);
+    if c == 92 { path_next(2600030) };
+    if c == 91 {
+        let end = path_class_end(cell(2600030), limit);
+        if end == 0 { process_exit(2) };
+        path_set(2600030, end)
+    };
+    if c == 92 || c == 91 { 0 } else { c }
+}
+
+fn path_expand(base: u64) -> unit needs { native } {
+    let first = wrap_add(base, 2);
+    let end = wrap_add(first, cell(base));
+    path_set(2600030, first);
+    path_set(2600031, 0);
+    path_set(2600032, 0);
+    while cell(2600030) < end && cell(2600032) == 0 {
+        let pos = cell(2600030);
+        let c = path_glob_step(end);
+        if c == 123 { path_set(2600031, pos) };
+        if c == 125 { path_set(2600032, pos) }
+    };
+    let open = cell(2600031);
+    let close = cell(2600032);
+    if (open == 0) != (close == 0) { process_exit(2) };
+    if open != 0 {
+        path_set(2600030, wrap_add(open, 1));
+        path_set(2600033, cell(2600030));
+        let old_size = cell(2600010);
+        while cell(2600030) <= close {
+            let pos = cell(2600030);
+            let c = path_glob_step(end);
+            if c == 44 || c == 125 {
+                let start = cell(2600033);
+                if start < pos { path_alternative(base, open, close, start, pos) };
+                path_set(2600033, cell(2600030))
+            }
+        };
+        if old_size == cell(2600010) { path_alternative(base, open, close, open, open) };
+        path_set(wrap_add(base, 1), 0)
+    }
+}
+
 // Command-line globs are ordered. A positive match also permits a hidden
 // component. An unmatched directory can still contain selected children.
 fn path_glob(pattern: bytes, insensitive: bool) -> unit needs { native } {
@@ -315,6 +385,12 @@ fn path_glob(pattern: bytes, insensitive: bool) -> unit needs { native } {
     };
     if !path_valid(wrap_add(base, 2), size) { process_exit(2) };
     path_set(2600010, wrap_add(offset, wrap_add(size, 2)));
+    path_set(2600034, base);
+    while cell(2600034) < wrap_add(2620000, cell(2600010)) {
+        let pending = cell(2600034);
+        path_expand(pending);
+        path_set(2600034, wrap_add(wrap_add(pending, 2), cell(pending)))
+    };
     if !excluded { path_set(2600011, 1) }
 }
 
@@ -457,7 +533,7 @@ fn path_filter(name: u64, count: u64, directory: bool) -> bool needs { native } 
         let size = cell(base);
         let mode = cell(wrap_add(base, 1));
         let pattern = wrap_add(base, 2);
-        if path_rule(pattern, size, 2601000, name, count, directory, (mode & 4) != 0) {
+        if mode != 0 && path_rule(pattern, size, 2601000, name, count, directory, (mode & 4) != 0) {
             path_set(2600014, mode & 3)
         };
         path_set(2600013, wrap_add(pattern, size))

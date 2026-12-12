@@ -99,6 +99,11 @@ def verify(tmp):
                     "a[b-c]c", "[", "[]", "[z-a]"):
         check("--files", "-g", pattern, "src", files=classes)
     check("--files", "--iglob", "[A-C]", "src", files=classes)
+    braces = {**globs, "src/b.py": b"X", "src/a,b": b"X", "src/{": b"X"}
+    for pattern in ("*.{rs,c}", "!*.{rs,c}", "*.{rs,{py,c}}", "{f,b}.{rs,py}", "src/{dir,sub}/**",
+                    "{a\\,b,f.rs}", "[{]", "f{,.rs}", "{oops", "oops}"):
+        check("--files", "-g", pattern, "src", files=braces)
+    check("--files", "-g", "*.{rs,c}", "-g", "!f.rs", "src", files=braces)
     check("-g", "*.c", "src", files=globs)
     ignored = {"d/.ignore": b"# local rules\r\n*.o\r\n/sealed\ncache/\n!keep.o",
                "d/drop.o": b"X", "d/keep.o": b"X", "d/cache/file": b"X", "d/sealed": b"X",
