@@ -1,0 +1,57 @@
+// Snapshot the result, both readers and three guards in a single write.
+// Each reader owns a count, a scratch cell and 264 bytes of wire storage.
+const FIRST: u64 = 3;
+const SECOND: u64 = FIRST + 2 + 33 + 1;
+const END: u64 = SECOND + 2 + 33 + 1;
+
+private fn exact(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        err(code) { let failed = fault("pipe error", code); }
+        ok(n) {
+            if n != expected { let failed = fault("unexpected transfer", n); }
+        }
+    }
+}
+
+private fn report(tag: u64, value: u64) -> unit needs { native, stdout } {
+    let kind = put_cell(0, tag);
+    let number = put_cell(1, value);
+    exact(packed_write(0, END * 8), END * 8)
+}
+
+private fn step(reader: u64) -> unit needs { native, stdin, stdout } {
+    match frame_next(reader, cell(END + 1), cell(END + 2)) {
+        err(code) { report(2, code) }
+        ok(item) {
+            match item {
+                none { report(0, 0) }
+                some(n) { report(1, n) }
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout, args, fs } {
+    for i in range(END * 8) {
+        let marked = packed_set(i, wrap_add(i, 71) & 255);
+    };
+    let a = put_cell(FIRST, 0);
+    let b = put_cell(SECOND, 0);
+    while true {
+        // One atomic command per reply. Save the original nonblocking
+        // stdin while reading the separate, blocking control pipe.
+        exact(stdin_save(), 0);
+        exact(redirect_input(arg(0)), 0);
+        exact(packed_read(END * 8, 24), 24);
+        let which = cell(END);
+        if which == 1 {
+            exact(redirect_input(arg(1)), 0);
+            step(SECOND);
+            exact(stdin_restore(), 0)
+        } else {
+            exact(stdin_restore(), 0);
+            if which == 2 { break };
+            step(FIRST)
+        }
+    }
+}
