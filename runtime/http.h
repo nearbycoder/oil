@@ -1,5 +1,5 @@
 // Oil's local HTTP transport. One request per connection, with fixed limits on
-// both memory and time. The event loop owns each input until the last send.
+// both memory and time. Each peer owns its buffers until the last send.
 #include <netinet/in.h>
 #include <poll.h>
 #include <signal.h>
@@ -8,7 +8,10 @@
 #include <time.h>
 
 enum { O_HTTP_CLIENTS = 64, O_HTTP_HEADERS = 8192, O_HTTP_BODY = 65536 };
-typedef o_http_response_t (*o_http_handler)(o_http_request_t);
+typedef struct {
+    o_http_response_t (*call)(o_http_request_t);
+    o_bool snapshot;
+} o_http_handler;
 
 typedef struct {
     unsigned char data[O_HTTP_HEADERS + O_HTTP_BODY];
@@ -126,6 +129,8 @@ static const char *o_http_reason(o_num status) {
         return "Not Found";
     case 405:
         return "Method Not Allowed";
+    case 409:
+        return "Conflict";
     case 413:
         return "Content Too Large";
     case 417:
@@ -143,10 +148,23 @@ static const char *o_http_reason(o_num status) {
     }
 }
 
-static o_bool o_http_reply(o_http_peer *p, o_http_response_t reply) {
+static o_bool o_http_reply(o_http_peer *p, o_http_response_t reply, o_bool snapshot) {
+    o_bool head = o_equal(p->req.method, O_BYTES("HEAD"));
     o_bool omit = reply.status == 204 || reply.status == 304;
     if (omit || reply.status == 205)
         reply.body.n = 0;
+    // Effectful handlers can return a host buffer that the next callback
+    // will reuse. Recycle the completed request's body storage before
+    // polling another peer. A request slice may overlap the destination.
+    if (snapshot && !head && reply.body.n) {
+        if (reply.body.n > O_HTTP_BODY) {
+            reply = o_http_text(500, O_BYTES("Internal Server Error"));
+        } else {
+            unsigned char *body = p->data + O_HTTP_HEADERS;
+            memmove(body, reply.body.p, reply.body.n);
+            reply.body.p = body;
+        }
+    }
     char length[48] = "";
     if (!omit)
         snprintf(length, sizeof length, "Content-Length: %llu\r\n", reply.body.n);
@@ -158,7 +176,7 @@ static o_bool o_http_reply(o_http_peer *p, o_http_response_t reply) {
     if (size < 0 || (size_t)size >= sizeof p->header)
         return 0;
     p->output[0] = (o_bytes){(const unsigned char *)p->header, (size_t)size};
-    p->output[1] = o_equal(p->req.method, O_BYTES("HEAD")) ? O_BYTES("") : reply.body;
+    p->output[1] = head ? O_BYTES("") : reply.body;
     return 1;
 }
 
@@ -186,13 +204,13 @@ static o_bool o_http_read(int fd, o_http_peer *p, o_http_handler handle) {
         if (error) {
             const char *message = o_http_reason(error);
             return o_http_reply(
-                p, o_http_text(error, (o_bytes){(const unsigned char *)message, strlen(message)}));
+                p, o_http_text(error, (o_bytes){(const unsigned char *)message, strlen(message)}), 0);
         }
     }
     if (p->used < p->head + p->length)
         return 1;
     p->req.body = (o_bytes){p->data + p->head, p->length};
-    return o_http_reply(p, handle(p->req));
+    return o_http_reply(p, handle.call(p->req), handle.snapshot);
 }
 
 // Return 1 on completion, 0 while waiting for space, -1 on disconnect.

@@ -2,6 +2,7 @@ use oil_lang::{check::Cache, report};
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::{SocketAddr, TcpStream},
+    path::Path,
     process::{Child, Command, Stdio},
     sync::mpsc,
     time::Duration,
@@ -112,11 +113,51 @@ fn handlers_run_without_a_socket_in_the_evaluator_and_wasm() {
     );
 }
 
-struct Server(Child);
+fn build_server(src: &Path, bin: &Path, host: Option<&Path>) {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_oil"));
+    command.arg("build").arg(src).arg("-o").arg(bin);
+    if let Some(header) = host {
+        command.arg("--host").arg(header);
+    }
+    assert!(command.status().unwrap().success());
+}
+
+struct Server {
+    child: Child,
+    log: mpsc::Receiver<String>,
+}
+impl Server {
+    fn start(bin: &Path) -> (Self, SocketAddr) {
+        let mut child = Command::new(bin)
+            .arg("0")
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stderr = child.stderr.take().unwrap();
+        let (tx, log) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        let server = Self { child, log };
+        let ready = server.log.recv_timeout(WAIT).unwrap();
+        let addr: SocketAddr = ready
+            .strip_prefix("Oil listening on http://")
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(addr.ip().is_loopback());
+        (server, addr)
+    }
+}
 impl Drop for Server {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
@@ -142,36 +183,8 @@ fn finish(mut stream: TcpStream, request: &[u8]) -> (String, Vec<u8>) {
 fn native_requests_are_isolated_and_bounded() {
     let dir = tempdir().unwrap();
     let bin = dir.path().join("server");
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_oil"))
-            .args(["build", "examples/http.oil", "-o"])
-            .arg(&bin)
-            .status()
-            .unwrap()
-            .success()
-    );
-    let mut server = Server(
-        Command::new(&bin)
-            .arg("0")
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap(),
-    );
-    let mut log = BufReader::new(server.0.stderr.take().unwrap());
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        let mut ready = String::new();
-        log.read_line(&mut ready).unwrap();
-        let _ = tx.send(ready);
-    });
-    let ready = rx.recv_timeout(WAIT).unwrap();
-    let addr: SocketAddr = ready
-        .trim()
-        .strip_prefix("Oil listening on http://")
-        .unwrap()
-        .parse()
-        .unwrap();
-    assert!(addr.ip().is_loopback());
+    build_server(Path::new("examples/http.oil"), &bin, None);
+    let (_server, addr) = Server::start(&bin);
     let occupied = Command::new(&bin)
         .arg(addr.port().to_string())
         .output()
@@ -242,4 +255,33 @@ fn native_requests_are_isolated_and_bounded() {
         finish(connect(addr), b"GET /health HTTP/1.0\r\n\r\n").1,
         b"ok"
     );
+}
+
+#[test]
+fn pure_handler_can_send_a_large_conflict_reply_without_a_snapshot() {
+    let dir = tempdir().unwrap();
+    let src = dir.path().join("server.oil");
+    let bin = dir.path().join("server");
+    let body = "x".repeat(65537);
+    std::fs::write(
+        &src,
+        format!(
+            r#"
+        fn handle(req:request)->response {{ http_text(409, "{body}") }}
+        fn main()->unit needs {{network}} {{
+            let result = http_serve(0,handle);
+        }}
+    "#
+        ),
+    )
+    .unwrap();
+    build_server(&src, &bin, None);
+    let (_server, addr) = Server::start(&bin);
+    let (headers, received) = finish(connect(addr), b"GET / HTTP/1.0\r\n\r\n");
+    assert!(headers.starts_with("HTTP/1.1 409 Conflict\r\n"));
+    assert!(headers.contains("Content-Length: 65537\r\n"));
+    assert_eq!(received, body.as_bytes());
+    let (headers, received) = finish(connect(addr), b"HEAD / HTTP/1.0\r\n\r\n");
+    assert!(headers.contains("Content-Length: 65537\r\n"));
+    assert!(received.is_empty());
 }

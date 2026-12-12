@@ -1,5 +1,5 @@
 use crate::syntax::*;
-use std::{collections::BTreeSet, fmt::Write};
+use std::{collections::BTreeMap, fmt::Write};
 
 fn ty(t: Type) -> String {
     match t {
@@ -51,10 +51,10 @@ pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result
         ));
     }
     let mut c = Emitter {
-        names: fs
+        functions: fs
             .iter()
             .filter(|f| !f.external)
-            .map(|f| f.name.as_str())
+            .map(|f| (f.name.as_str(), f))
             .collect(),
         json: false,
         serial: 0,
@@ -155,7 +155,7 @@ pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result
 }
 
 struct Emitter<'a> {
-    names: BTreeSet<&'a str>,
+    functions: BTreeMap<&'a str, &'a Function>,
     json: bool,
     serial: usize,
 }
@@ -253,12 +253,16 @@ impl Emitter<'_> {
                     let Kind::Var(handler) = &args[1].kind else {
                         unreachable!()
                     };
-                    return format!("o_http_serve({}, f_{handler})", self.expr(&args[0]));
+                    let snapshot = u8::from(!self.functions[handler.as_str()].needs.is_empty());
+                    return format!(
+                        "o_http_serve({}, (o_http_handler){{f_{handler}, {snapshot}}})",
+                        self.expr(&args[0])
+                    );
                 }
                 if name == "get" || name == "string_or" {
                     self.json = true
                 }
-                let prefix = if self.names.contains(name.as_str()) {
+                let prefix = if self.functions.contains_key(name.as_str()) {
                     "f"
                 } else {
                     "o"
