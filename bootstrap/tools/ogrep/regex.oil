@@ -221,6 +221,34 @@ fn regex_atom(c: u64) -> u64 needs { native } {
     }
 }
 
+// A fragment has one open transition at its tail. Repetition is a
+// split plus a join, so even a nullable body cannot grow a call stack.
+fn regex_fragment(head: u64, tail: u64) -> u64 {
+    wrap_mul(tail, 8192) | head
+}
+
+fn regex_repeat(fragment: u64, q: u64, lazy: bool) -> u64 needs { native } {
+    let head = fragment & 8191;
+    let done = regex_emit(6, 0, 0, 0);
+    let branch = if lazy {
+        regex_emit(5, 0, done, head)
+    } else {
+        regex_emit(5, 0, head, done)
+    };
+    regex_link(fragment / 8192, if q == 63 { done } else { branch });
+    regex_fragment(if q == 43 { head } else { branch }, done)
+}
+
+fn regex_quantify(fragment: u64) -> u64 needs { native } {
+    let q = regex_peek();
+    if q == 42 || q == 43 || q == 63 {
+        let taken = regex_take();
+        let lazy = regex_peek() == 63;
+        if lazy { let marker = regex_take(); };
+        regex_repeat(fragment, q, lazy)
+    } else { fragment }
+}
+
 fn regex_compile() -> unit needs { native } {
     regex_set(103, 0);
     regex_set(104, 0);
@@ -237,8 +265,9 @@ fn regex_compile() -> unit needs { native } {
         regex_set(109, head);
         while cell(105) < cell(102) && cell(101) == 0 {
             let atom = regex_atom(regex_take());
-            regex_link(cell(109), atom);
-            regex_set(109, atom)
+            let part = regex_quantify(regex_fragment(atom, atom));
+            regex_link(cell(109), part & 8191);
+            regex_set(109, part / 8192)
         };
         regex_link(cell(109), regex_emit(0, 0, 0, 0))
     }
