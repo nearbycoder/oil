@@ -31,3 +31,26 @@ NUL is an ordinary nonspace byte.
 to the next multiple of eight, including when already at a tab stop. LF,
 CR and form feed reset the column. Only LF increments the line count.
 The final unterminated line contributes to the maximum.
+
+## Files and totals
+
+```sh
+./owc -lw README.md bootstrap/README.md
+printf 'two words' | ./owc -Lwc README.md - -
+./owc -c -- -filename
+```
+
+A literal `-` uses the original stdin at its current position. Named files
+are opened independently, with stdin restored after each. The default total
+appears for multiple operands, even if one fails. Counts add and display
+widths take the maximum. Column width depends on the sum of regular file
+sizes. Nonregular inputs set a minimum of seven except for one count on
+one input. A missing file produces a diagnostic, a nonzero status and no
+row. A read error also sets failure status and prints counts so far.
+
+Byte and character counts alone can use the size of a freshly opened
+regular file via procfs, including sparse files. Zero sizes, small page
+multiples (up to 64 KiB), streams and inherited stdin use reads instead.
+Use stable files. Virtual files that report other inaccurate positive sizes
+can give inaccurate byte counts. I/O errors use owc diagnostics. The
+command uses unsigned 64-bit counters and assumes counts fit.

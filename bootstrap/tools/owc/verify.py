@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 from subprocess import PIPE, run
+from threading import Thread
 import sys
 from random import Random
 from tempfile import TemporaryDirectory
@@ -14,13 +15,26 @@ command = [str(Path(x).resolve()) for x in sys.argv[1:]]
 cases = 0
 
 
-def check(args, data=b"", *, source=None, sink=None):
+def check(args, data=b"", *, source=None, sink=None, offset=0, closed=False, fifo=False):
     global cases
 
     def invoke(program):
+        if fifo:
+            writer = Thread(target=feed, daemon=True)
+            writer.start()
+        result = call(program)
+        if fifo:
+            writer.join(timeout=5)
+            assert not writer.is_alive()
+        return result
+
+    def call(program):
+        if closed:
+            return run([*program, *args], capture_output=True, timeout=10, preexec_fn=lambda: os.close(0))
         if source is None:
             return run([*program, *args], input=data, stdout=sink or PIPE, stderr=PIPE, timeout=10)
         with open(source, "rb") as stream:
+            stream.seek(offset)
             return run([*program, *args], stdin=stream, stdout=PIPE, stderr=PIPE, timeout=10)
 
     ref = invoke(["wc"])
@@ -73,10 +87,50 @@ def widths():
         check(["--ma"], b"a" * n + b"\tb")
 
 
+def files():
+    for name, data in [("a", b"x\n"), ("b", b"y " * 3), ("empty", b""), ("-l", b"--"),
+                       ("tab", b"\t\t\t"), ("two words", b"W\r\nZ"), ("raw-\udcff", b"\xff"),
+                       ("multi", b"A" * 131071 + b" \tb" * 47131 + b"\nmore")]:
+        Path(name).write_bytes(data)
+    Path("alias").symlink_to("a")
+    Path("broken").symlink_to("missing")
+    Path("loop").symlink_to("loop")
+    with open("sparse", "wb") as stream:
+        stream.truncate(5 * 1024**3)
+    for args in (["a"], ["multi"], ["a", "b"], ["a", "b", "a"], ["a", "empty", "tab"],
+                 ["two words", "raw-\udcff"], ["empty", "alias", "multi"], ["-", "-"],
+                 ["a", "-", "b", "-", "tab"], ["-", "alias"], ["a", "/dev/null"], ["."],
+                 ["a", ".", "b"], ["missing"], ["missing", "broken"], ["loop", "a", "a/more"],
+                 [""], ["a", "", "b"], ["--", "-l", "a"], ["-l", "a", "-w", "multi"]):
+        for fields in ([], ["-l"], ["-Lclwm"], ["-c"]):
+            check(fields + args, b"unread data\n\0a")
+    for args in (["-c", "sparse"], ["-mc", "sparse", "a", "sparse"], ["-m", "sparse", "-"],
+                 ["-c", "/proc/version"], ["-c", "/dev/stdin", "-"], ["--", "-l"],
+                 ["-l", "a", "a", "a", "a", "a"], ["a", "-w", "-"], ["a", "-bad"]):
+        check(args, b"stream")
+    for args in ([], ["-"], ["-c", "-"], ["a", "-"], ["-", "a", "-"], ["a", "b"]):
+        check(args, source="regular", offset=8)
+        check(args, closed=True)
+    os.environ["POSIXLY_CORRECT"] = "1"
+    check(["a", "-l"])
+    del os.environ["POSIXLY_CORRECT"]
+
+    # Both programs must open and drain a named pipe rather than trust st_size.
+    os.mkfifo("fifo")
+    for fields in ("-c", "-lw"):
+        check([fields, "a", "fifo", "b"], fifo=True)
+
+
+def feed():
+    with open("fifo", "wb") as stream:
+        stream.write(b"text \n" * 100000)
+
+
 with TemporaryDirectory() as directory:
     os.chdir(directory)
     streams()
     words()
     widths()
+    files()
 
 print(f"owc: {cases} GNU wc cases passed on {command[-1]}")

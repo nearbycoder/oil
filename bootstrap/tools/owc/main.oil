@@ -1,7 +1,10 @@
 // Cells 0..4 are counts in output order. Cell 5 remembers a preceding separator.
 // Cell 6 tracks the display column, 7 ends the read loop and 14 scans widths.
+// Cells 8..12 total all inputs, 13 records a failure.
 // Cells 16..18 hold selected fields, operand count, and end of options.
+// Cells 24..26 hold size sum, minimum padding and closed-stdin flag.
 // Cells 32..47 hold statx data. Packed output starts at 4096 and input at 65536.
+// Cells 24576..28670 hold a filename. Operand indices start at cell 32768.
 fn set(index: u64, value: u64) -> unit needs { native } {
     let stored = put_cell(index, value);
 }
@@ -9,6 +12,23 @@ fn set(index: u64, value: u64) -> unit needs { native } {
 fn fail(message: bytes) -> unit needs { native, stderr } {
     let sent = write_error(message);
     process_exit(1)
+}
+
+fn problem(path: bytes, code: u64) -> unit needs { native, stderr } {
+    set(13, 1);
+    let prefix = write_error("owc: ");
+    let name = write_error(if len(path) == 0 { "standard input" } else { path });
+    let reason = write_error(
+        if code == 2 { ": No such file or directory\n" } else {
+        if code == 9 { ": Bad file descriptor\n" } else {
+        if code == 13 { ": Permission denied\n" } else {
+        if code == 20 { ": Not a directory\n" } else {
+        if code == 21 { ": Is a directory\n" } else {
+        if code == 36 { ": File name too long\n" } else {
+        if code == 40 { ": Too many levels of symbolic links\n" } else {
+            ": Input/output error\n"
+        } } } } } } }
+    );
 }
 
 fn short_option(c: u64) -> u64 needs { native, stderr } {
@@ -30,7 +50,8 @@ fn prefix(s: bytes, name: bytes) -> bool {
 
 fn option(s: bytes) -> u64 needs { native, stderr, stdout } {
     if equal(s, "--help") {
-        print("Usage: owc [-lwmcL] [-]");
+        print("Usage: owc [-lwmcL] [FILE ...]");
+        print("Count FILEs in order, or standard input when omitted or FILE is -.");
         print("  -l, --lines    count newline bytes");
         print("  -w, --words    count C-locale words");
         print("  -m, --chars    count characters in the C locale");
@@ -50,14 +71,17 @@ fn option(s: bytes) -> u64 needs { native, stderr, stdout } {
     } } } } }
 }
 
-fn options() -> unit needs { native, args, stderr, stdout } {
+fn options(gnu: bool) -> unit needs { native, args, stderr, stdout } {
     for i in range(argc()) {
         let s = arg(i);
         if cell(18) == 0 && byte_or(s, 0, 0) == 45 && len(s) > 1 {
             if equal(s, "--") { set(18, 1) } else { set(16, cell(16) | option(s)) }
         } else {
-            if !equal(s, "-") || cell(17) > 0 { fail("owc: expected standard input\n") };
-            set(17, 1)
+            if !gnu { set(18, 1) };
+            let n = cell(17);
+            if n >= 4161536 { fail("owc: too many operands\n") };
+            set(wrap_add(32768, n), i);
+            set(17, wrap_add(n, 1))
         }
     };
     if cell(16) == 0 { set(16, 11) }
@@ -119,9 +143,34 @@ fn measure_width(n: u64) -> unit needs { native } {
     }
 }
 
-fn count_input(fields: u64, gnu: bool) -> unit needs { native, stdin, stderr } {
+// Stat the descriptor after opening, so a failed open never yields a count.
+// A zero size or a small whole-page size can describe a virtual file.
+// Always read inherited stdin, whose current offset need not be zero.
+fn known_size() -> u64 needs { native, fs } {
+    match file_info("/proc/self/fd/0", 32, true) {
+        ok(info) {
+            let n = cell(33);
+            if (cell(32) & 61440) == 32768 && (n > 65536 || n % 4096 != 0) { n } else { 0 }
+        }
+        err(code) { 0 }
+    }
+}
+
+fn count_input(path: bytes, stream: bool, gnu: bool) -> unit needs { native, fs, stdin, stderr } {
+    let fields = cell(16);
     for i in range(8) { set(i, 0) };
     set(5, 1);
+    if stream && cell(26) == 1 {
+        problem(path, 9);
+        set(7, 1)
+    };
+    if !stream && (fields & 19) == 0 {
+        let size = known_size();
+        if size > 0 {
+            set(3, size);
+            set(7, 1)
+        }
+    };
     while cell(7) == 0 {
         match packed_read(65536, 131072) {
             ok(n) {
@@ -134,7 +183,7 @@ fn count_input(fields: u64, gnu: bool) -> unit needs { native, stdin, stderr } {
                     }
                 }
             }
-            err(code) { fail("owc: standard input: read error\n") }
+            err(code) { problem(path, code); set(7, 1) }
         }
     };
     set(2, cell(3));
@@ -155,12 +204,38 @@ fn digits(n: u64) -> u64 needs { native } {
     wrap_sub(1044, cell(49))
 }
 
-fn field_width(fields: u64) -> u64 needs { native, fs } {
-    if count_ones(fields) == 1 { 1 } else {
-        match file_info("/proc/self/fd/0", 32, true) {
-            ok(info) { if (cell(32) & 61440) == 32768 { digits(cell(33)) } else { 7 } }
-            err(code) { 7 }
+// GNU wc aligns to the number of digits in the sum of regular file
+// sizes. A nonregular input raises the minimum to seven columns.
+fn measure_file(path: bytes) -> unit needs { native, fs } {
+    let stream = equal(path, "-");
+    match file_info(if stream { "/proc/self/fd/0" } else { path }, 32, true) {
+        ok(info) {
+            if (cell(32) & 61440) == 32768 {
+                set(24, sat_add(cell(24), cell(33)))
+            } else { set(25, 7) }
         }
+        err(code) {
+            if stream {
+                match file_info("/proc/self/fd", 32, true) {
+                    ok(info) { set(26, 1) }
+                    err(unavailable) { set(25, 7) }
+                }
+            }
+        }
+    }
+}
+
+fn operand(i: u64) -> bytes needs { native, args } {
+    arg(cell(wrap_add(32768, i)))
+}
+
+fn field_width() -> u64 needs { native, fs, args } {
+    let n = cell(17);
+    if n <= 1 && count_ones(cell(16)) == 1 { 1 } else {
+        if n == 0 { measure_file("-") } else {
+            for i in range(n) { measure_file(operand(i)) }
+        };
+        maximum(digits(cell(24)), cell(25))
     }
 }
 
@@ -175,15 +250,28 @@ fn decimal(at: u64, n: u64, width: u64) -> u64 needs { native } {
     wrap_add(next, packed_copy(next, wrap_sub(1044, size), size))
 }
 
-fn row(fields: u64, width: u64, named: bool) -> unit needs { native, stdout, stderr } {
+fn label(end: u64, path: bytes) -> u64 needs { native, stderr } {
+    match bytes_to_cells(path, 24576, 4095) {
+        ok(n) {
+            if n == 0 { end } else {
+                fold i in range(n) with at = append(end, 32) {
+                    append(at, cell(wrap_add(24576, i)))
+                }
+            }
+        }
+        err(code) { fail("owc: cannot print name\n"); end }
+    }
+}
+
+fn row(base: u64, width: u64, path: bytes) -> unit needs { native, stdout, stderr } {
     let end = fold i in range(5) with pos = 4096 {
         let bit = fold j in range(i) with b = 1 { wrap_mul(b, 2) };
-        if (fields & bit) != 0 {
+        if (cell(16) & bit) != 0 {
             let at = if pos == 4096 { pos } else { append(pos, 32) };
-            decimal(at, cell(i), width)
+            decimal(at, cell(wrap_add(base, i)), width)
         } else { pos }
     };
-    let last = if named { append(append(end, 32), 45) } else { end };
+    let last = label(end, path);
     let size = wrap_sub(append(last, 10), 4096);
     match packed_write(4096, size) {
         ok(n) {}
@@ -191,10 +279,61 @@ fn row(fields: u64, width: u64, named: bool) -> unit needs { native, stdout, std
     }
 }
 
+fn report(path: bytes, width: u64, stream: bool, gnu: bool) -> unit needs { native, fs, stdin, stdout, stderr } {
+    count_input(path, stream, gnu);
+    for i in range(4) {
+        let at = wrap_add(8, i);
+        set(at, sat_add(cell(at), cell(i)))
+    };
+    set(12, maximum(cell(12), cell(4)));
+    row(0, width, path)
+}
+
+fn preserve() -> bool needs { native, fs, stdin, stderr } {
+    match stdin_save() {
+        ok(saved) { true }
+        err(code) {
+            if code != 9 { fail("owc: cannot save standard input\n") };
+            set(26, 1);
+            false
+        }
+    }
+}
+
+fn restore() -> unit needs { native, fs, stdin, stderr } {
+    match stdin_restore() {
+        ok(restored) {}
+        err(code) { fail("owc: cannot restore standard input\n") }
+    }
+}
+
+fn visit(path: bytes, width: u64, gnu: bool) -> unit needs { native, fs, stdin, stdout, stderr } {
+    if equal(path, "-") {
+        report(path, width, true, gnu)
+    } else {
+        if len(path) == 0 {
+            let error = write_error("owc: invalid zero-length file name\n");
+            set(13, 1)
+        } else {
+            let saved = preserve();
+            match redirect_input(path) {
+                ok(opened) { report(path, width, false, gnu) }
+                err(code) { problem(path, code) }
+            };
+            if saved { restore() }
+        }
+    }
+}
+
 fn main() -> unit needs { env, args, native, fs, stdin, stdout, stderr } {
-    options();
-    let fields = cell(16);
-    let width = field_width(fields);
-    count_input(fields, !has_env("POSIXLY_CORRECT"));
-    row(fields, width, cell(17) != 0)
+    let gnu = !has_env("POSIXLY_CORRECT");
+    options(gnu);
+    let width = field_width();
+    if cell(17) == 0 {
+        report("", width, true, gnu)
+    } else {
+        for i in range(cell(17)) { visit(operand(i), width, gnu) }
+    };
+    if cell(17) > 1 { row(8, width, "total") };
+    if cell(13) != 0 { process_exit(1) }
 }
