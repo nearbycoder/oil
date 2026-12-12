@@ -400,6 +400,37 @@ fn main()->unit needs{local,stdout,args}{
         assert output == b"9\n", output
 
 
+def result_branches():
+    head = b"fn read()->result{ok(1)}fn f(x:bool,r:result)->unit{let dropped="
+    tail = b";}fn main()->unit{}"
+    for expr in [
+            b"(r)", b"if x{read()}else{r}", b"if x{let a=read();a}else{err(1)}",
+            b"match r{ok(n){ok(n)}err(e){err(e)}}",
+            b"if x{if x{ok(0)}else{r}}else{match read(){ok(n){r}err(e){err(e)}}}",
+            b"match r{ok(n){let a=ok(n);(a)}err(e){if x{read()}else{err(e)}}}",
+            b"fold i in range(3)with acc=r{acc}",
+            b"fold i in range(2)with acc=(if x{r}else{ok(0)}){if x{acc}else{read()}}",
+            b"fold i in range(2)with acc=read(){match acc{ok(v){acc}err(e){err(e)}}}"]:
+        source = head + expr + tail
+        compiler_check(source)
+        check(source, [("unused-result", b"dropped")])
+        check(head + expr + b";match dropped{ok(v){}err(e){}}}" + b"fn main()->unit{}", [])
+    for expr in [b"if x{read()}else{unknown()}", b"if x{unknown()}else{err(1)}",
+                 b"match r{ok(v){v}err(e){e}}", b"fold i in range(3)with acc=0{acc}",
+                 b"fold i in range(3)with acc=read(){unknown()}",
+                 b"if x{let a=read();match a{ok(n){n}err(e){e}}}else{0}",
+                 b"if x{let r=1;r}else{read()}"]:
+        check(head + expr + tail, [], ("--only", "unused-result"))
+    for op in [b"if x{write_error(\"log\")}else{write_error(\"err\")}",
+               b"match r{ok(v){write_error(\"ok\")}err(e){write_error(\"err\")}}"]:
+        source = head.replace(b"->unit{", b"->unit needs{stderr}{") + op + tail
+        compiler_check(source)
+        check(source, [])
+        check(source, [("unchecked-diagnostic", b"dropped")], ("--only", "unchecked-diagnostic"))
+    check(head.replace(b"->unit{", b"->unit needs{stderr}{")
+          + b'if x{write_error("log")}else{read()}' + tail, [("unused-result", b"dropped")])
+
+
 def intentional():
     diag = b'fn main()->unit needs{stderr}{let prefix=write_error("bad input");}'
     check(diag, [])
@@ -486,6 +517,7 @@ if __name__ == "__main__":
     plan_effects()
     services()
     handles()
+    result_branches()
     intentional()
     remainders()
     clock_directory()

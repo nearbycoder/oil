@@ -41,6 +41,12 @@ def verify(temp, command, emulator, other):
     # Exact nested limit and high token indices in the final function.
     nested = b"fn f()->u64{" + b"(" * 8191 + b"1" + b")" * 8191 + b"}"
     assert not invoke(nested, 0)["diagnostics"]
+    # The innermost constructor reaches the delimiter limit. Result
+    # summaries propagate out through every arm without recursive calls.
+    chain = b"if true{ok(0)}else{" * 8190 + b"err(1)" + b"}" * 8190
+    deep = b"fn f()->unit{let dropped=" + chain + b";}"
+    row, = invoke(deep, 1)["diagnostics"]
+    assert row["code"] == "unused-result" and row["byte"] == deep.index(b"dropped")
     late = b"fn f()->unit{" + b";" * 520000 + b"if x==x{}}"
     hit = invoke(late, 1)["diagnostics"]
     assert len(hit) == 1 and hit[0]["byte"] == late.index(b"==")

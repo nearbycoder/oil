@@ -1,10 +1,11 @@
 // Up to 64 live slots in a type-correct program. Use the indexer's
 // former delimiter stack to remember the live count at each block.
 // Each slot holds the name token, disposition, read flag, plan effects,
-// expected plan service, ordinary value type, root slot and first close.
-// A second 8192-cell stack at 4060000 saves the handle mask per block.
+// expected plan service, value type, root slot, first close and result kind.
+// Two 8192-cell stacks at 4060000 and 4070000 save the handle mask and
+// last statement start for each block.
 fn local_slot(index: u64) -> u64 {
-    wrap_add(2922000, wrap_mul(index, 8))
+    wrap_add(2922000, wrap_mul(index, 9))
 }
 
 fn lookup(i: u64) -> u64 needs { native } {
@@ -36,6 +37,7 @@ fn bind(i: u64, disposition: u64) -> unit needs { native } {
         put(p, 5, 0);
         put(p, 6, p);
         put(p, 7, 0);
+        put(p, 8, 0);
         inc(61)
     }
 }
@@ -68,6 +70,57 @@ fn inner_expression(value: u64, stop: u64) -> unit needs { native } {
     while first(cell(66)) == 40 && after(mate(cell(66))) == cell(67) {
         inc(66);
         set(67, before(cell(67)))
+    }
+}
+
+// A block's last expression is inspected while its names are still live.
+// Store the result kind above the mate index and the flow termination bit.
+fn block_result(close: u64) -> u64 needs { native } {
+    if first(close) == 125 { cell(link(close)) / 2097152 } else { 0 }
+}
+
+fn join_results(left: u64, right: u64) -> u64 {
+    if left == 0 || right == 0 { 0 } else {
+        // Only uniformly best-effort writes stay in the strict category.
+        if left == 1048576 && right == 1048576 { 1048576 } else { 64 }
+    }
+}
+
+fn branch_result(i: u64, close: u64) -> u64 needs { native } {
+    let open = mate(close);
+    if is_name(i, "if") && open > wrap_add(i, 2) && is_name(before(open), "else") {
+        join_results(block_result(wrap_sub(open, 2)), block_result(close))
+    } else {
+        if is_name(i, "match") && wrap_add(open, 13) <= close && is_name(after(open), "ok") &&
+            first(before(close)) == 125 && mate(before(close)) > wrap_add(open, 10) {
+            let arm = mate(before(close));
+            if is_name(wrap_sub(arm, 4), "err") && mate(wrap_sub(arm, 5)) == wrap_add(open, 5) {
+                join_results(block_result(wrap_sub(arm, 5)), block_result(before(close)))
+            } else { 0 }
+        } else {
+            if is_name(i, "fold") {
+                let acc = cell(link(open)) / 1099511627776;
+                if acc != 0 { join_results(cell(link(acc)) ^ 524288, block_result(close)) } else { 0 }
+            } else { 0 }
+        }
+    }
+}
+
+fn expression_result(value: u64, stop: u64) -> u64 needs { native } {
+    inner_expression(value, stop);
+    let i = cell(66);
+    let end = cell(67);
+    if i >= end || !alpha(first(i)) { 0 } else {
+        if after(i) == end {
+            let p = lookup(i);
+            if p == 0 { 0 } else { get(p, 8) }
+        } else {
+            if first(after(i)) == 40 && after(mate(after(i))) == end && returns_result(i) {
+                if target(i) == 0 && is_name(i, "write_error") { 1048576 } else { 64 }
+            } else {
+                if first(before(end)) == 125 { branch_result(i, before(end)) } else { 0 }
+            }
+        }
     }
 }
 
@@ -162,26 +215,20 @@ fn run_effects(i: u64) -> unit needs { native } {
 
 fn bind_let(key: u64, semi: u64) -> unit needs { native } {
     let value = wrap_add(key, if first(after(key)) == 58 { 4 } else { 2 });
-    inner_expression(value, semi);
+    let inferred = expression_result(value, semi);
     let rhs = cell(66);
     let stop = cell(67);
     let simple = after(rhs) == stop;
     let annotated = first(after(key)) == 58 && is_name(wrap_add(key, 2), "result");
     let call = alpha(first(rhs)) && first(after(rhs)) == 40 && after(mate(after(rhs))) == stop;
     let alias = if simple && alpha(first(rhs)) { lookup(rhs) } else { 0 };
-    let inherited = if alias == 0 { 0 } else { get(alias, 1) };
+    let result_kind = if inferred == 0 && annotated { 64 } else { inferred };
     let value_type = if first(after(key)) == 58 { service_type(wrap_add(key, 2)) } else { value_service(rhs, stop) };
     set(77, 0);
     let plan = if alias != 0 { get(alias, 3) } else {
         if call && plan_call(rhs) { plan_caps(rhs, stop) } else { unknown_flag() }
     };
-    let disposition = if annotated || (call && returns_result(rhs)) || inherited == 64 || inherited == 1048576 {
-        // Failure paths often cannot report a diagnostic about stderr
-        // itself. Keep this distinct policy choice in strict mode.
-        if inherited == 1048576 || (call && target(rhs) == 0 && is_name(rhs, "write_error")) {
-            1048576
-        } else { 64 }
-    } else {
+    let disposition = if result_kind != 0 { result_kind } else {
         if simple { 65536 } else { 0 }
     };
     bind(key, disposition);
@@ -190,6 +237,7 @@ fn bind_let(key: u64, semi: u64) -> unit needs { native } {
         put(p, 3, plan);
         put(p, 4, if alias != 0 { get(alias, 4) } else { cell(77) });
         put(p, 5, value_type);
+        put(p, 8, result_kind);
         if alias != 0 { put(p, 6, get(alias, 6)) }
     }
 }
@@ -305,7 +353,7 @@ fn handle_use(i: u64) -> unit needs { native } {
             let p = lookup(key);
             if p != 0 {
                 let root = get(p, 6);
-                let index = wrap_sub(root, local_slot(0)) / 8;
+                let index = wrap_sub(root, local_slot(0)) / 9;
                 let bit = fold n in range(index) with mask = 1 { wrap_mul(mask, 2) };
                 if (cell(79) & bit) != 0 {
                     note(key, 2097152);
@@ -326,19 +374,30 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
     if c == 123 {
         put(4050000, cell(62), cell(61));
         put(4060000, cell(62), cell(79));
+        put(4070000, cell(62), after(i));
         inc(62);
         let a = (cell(link(i)) / 1048576) & 1048575;
         let b = cell(link(i)) / 1099511627776;
+        let initial = if b == 0 { 0 } else { expression_result(wrap_add(b, 2), i) };
         if a != 0 { bind(a, 0) };
-        if b != 0 { bind(b, 0) }
+        if b != 0 {
+            bind(b, 0);
+            if cell(63) == 0 {
+                set(link(b), 524288 | initial);
+                put(local_slot(before(cell(61))), 8, initial)
+            }
+        }
     };
     if c == 125 {
         set(62, before(cell(62)));
+        let kind = expression_result(get(4070000, cell(62)), i);
+        set(link(i), cell(link(i)) | wrap_mul(kind, 2097152));
         set(79, get(4060000, cell(62)));
         finish_scope(get(4050000, cell(62)))
     };
-    if c == 59 && mate(i) != 0 {
-        bind_let(mate(i), i)
+    if c == 59 {
+        if cell(62) != 0 { put(4070000, before(cell(62)), after(i)) };
+        if mate(i) != 0 { bind_let(mate(i), i) }
     };
     if alpha(c) {
         if is_name(i, "run") && first(after(i)) == 40 { run_effects(i) };
@@ -391,7 +450,8 @@ fn scopes(d: u64) -> unit needs { native } {
     for p in range(get(d, 4)) {
         let key = wrap_add(cell(d), wrap_add(2, wrap_mul(p, 4)));
         bind(key, check);
-        put(local_slot(p), 5, service_type(wrap_add(key, 2)))
+        put(local_slot(p), 5, service_type(wrap_add(key, 2)));
+        if is_name(wrap_add(key, 2), "result") { put(local_slot(p), 8, 64) }
     };
     for j in range(body_length(d)) {
         if cell(63) == 0 { local_token(wrap_add(body_start(d), j), get(d, 3)) }

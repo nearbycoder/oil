@@ -93,7 +93,7 @@ default status. The default checks favor local evidence.
 | `remainder-bound` | A comparison with a remainder is constant for all residues of a positive literal divisor |
 | `after-exit` | A statement follows direct process exit or two exiting branches of an if or result match |
 | `shadowed-binding` | A new binding reuses a name still active in the enclosing scope |
-| `unused-result` | An unread binding holds a known result from a call, constructor, run, explicit annotation or simple alias |
+| `unused-result` | An unread binding holds a known result, including one produced by a branch or fold |
 | `missing-effect` | A direct call or `run` requires capabilities absent from the caller |
 | `invalid-handler` | A resolved deferred handler has the wrong parameter types, arity or return type |
 | `service-mismatch` | Adjacent handlers disagree on service type, or `run` supplies a different type |
@@ -118,7 +118,8 @@ excluded from the unreachable-statement rule.
 
 Run the compiler's `check` command for complete syntax, type and range
 checking. The linter accepts partial bundles. Pass the entire project for
-cross-file result types, private references and effects. Unknown calls suppress capability overdeclaration checks.
+cross-file result types, private references and effects. Unknown calls
+suppress capability overdeclaration checks.
 
 For `run(plan, service)`, the linter combines the requirements of all
 handlers in `defer`, `and_then` and `recover`, including handlers that
@@ -132,6 +133,12 @@ then return `result`. The service check recognizes literals, parameters,
 annotated locals, simple aliases and calls to declared functions.
 Unresolved calls and compound service arguments are left to the compiler.
 
+The unread-result check follows calls, constructors, `run`, type annotations,
+parameters and simple aliases. An `if` or `match` contributes a result
+only when both final arm expressions are known results. A fold requires
+a known result in both the initializer and the body. If every path returns
+a best-effort `write_error`, only `unchecked-diagnostic` applies.
+
 The strict handle check follows bare names and immutable aliases in the
 same function. A close in a direct statement, binding initializer or
 direct match scrutinee marks the handle closed in that block and its
@@ -141,10 +148,10 @@ helper functions, arbitrary nested expressions and paths across iterations.
 Deliberate probes for stale-handle errors may trigger this rule.
 
 Control flow and value proofs use local expression shapes. Indirect exits,
-general algebraic reasoning, arbitrary nested fold initializers, result
-propagation through complex branches and whole-program reachability are
-outside this analysis. Scope tracking assumes the compiler's maximum of
-64 live slots. The [indexer's input limits](../oindex/README.md#scope-and-verification)
+general algebraic reasoning, arbitrary nested fold initializers and
+whole-program reachability are outside this analysis. Scope tracking
+assumes the compiler's maximum of 64 live slots.
+The [indexer's input limits](../oindex/README.md#scope-and-verification)
 apply, including a 2 MiB combined source limit. Hosted extern declarations
 are outside the supported grammar.
 
