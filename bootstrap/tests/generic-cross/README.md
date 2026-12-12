@@ -56,5 +56,5 @@ Only targets that compile the corresponding generic program get credit
 for a rejection. Each failed build must exit 2, leave no image, emit no
 stdout and give the expected message and byte location. Linux, Darwin and
 PE must agree with their JSON checks. In [cases.py](cases.py), `@` marks
-the diagnostic and `~` marks the Wasm location when it points to the
-offending argument instead of the call.
+the same diagnostic position across all six targets. Record argument
+mismatches point to the call name.

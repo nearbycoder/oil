@@ -77,12 +77,12 @@ def programs():
 
 
 # Mutate only programs whose unmodified generic form already passed on
-# this target. @ marks the expected diagnostic, ~ a Wasm argument location.
+# this target. @ marks the expected diagnostic on all targets.
 ERRORS = {
     "scalar": [
         ("repeated", "Pair(0, ", "Pair(false, @", "type argument mismatch"),
-        ("nominal", "swap(original)", "@swap(~twin)", "record argument mismatch"),
-        ("argument", "swap(original)", "@swap(~Pair(false, true))", "record argument mismatch"),
+        ("nominal", "swap(original)", "@swap(twin)", "record argument mismatch"),
+        ("argument", "swap(original)", "@swap(Pair(false, true))", "record argument mismatch"),
         ("base", "..p)", "..@Pair(true, false))", "record update base type mismatch"),
     ],
     "box": [
@@ -97,7 +97,7 @@ ERRORS = {
         ("reverse", "key: true, value: none", "key: true, value: @some(0)", "type argument mismatch"),
     ],
     "matrix": [
-        ("order", "merge1(old, fresh)", "@merge1(old, ~Row(some(true), 0, some(0), true, none))",
+        ("order", "merge1(old, fresh)", "@merge1(old, Row(some(true), 0, some(0), true, none))",
          "record argument mismatch"),
         ("partial", "let fresh: Row<bool, u64> = Row(prior: none", "let fresh = @Row(prior: some(0)",
          "cannot infer option payload"),
@@ -105,11 +105,10 @@ ERRORS = {
 }
 
 
-def rejections(name, source, wasm):
+def rejections(name, source):
     for case, old, new, message in ERRORS[name]:
         assert source.count(old) == 1, case
         marked = source.replace(old, new)
-        marker = "~" if wasm and "~" in new else "@"
-        before, after = marked.replace("@" if marker == "~" else "~", "").split(marker)
+        before, after = marked.split("@")
         prefix = before.encode()
         yield case, before + after, (prefix.count(b"\n") + 1, len(prefix) - prefix.rfind(b"\n"), message)

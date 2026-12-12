@@ -103,7 +103,7 @@ def exercise(tmp, target, tool, run, execute, runtime):
         assert image, (target, name, "generic program failed", issue)
         assert image.read_bytes() == control.read_bytes(), f"{target}/{name}: different concrete image"
         passed.append(name)
-        for case, source, expected_issue in rejections(name, generic, target.startswith("wasm")):
+        for case, source, expected_issue in rejections(name, generic):
             path, issue = build(work, target, tool, run, "bad-" + case, source)
             assert not path and issue == expected_issue, (target, case, expected_issue, issue, path)
             rejected += 1
