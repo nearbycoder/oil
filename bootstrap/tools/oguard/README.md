@@ -82,8 +82,8 @@ the gate. `tracked` counts reachable result bindings subject to the rule,
   brace or the token `try`, `process_exit`, `fault`, `fault_status`, `break`
   or `continue`. For an exit inside a helper, `kind` is `call`, `callee`
   names the helper and the location points to its call in the binding's
-  owner. An outer binding that survives a jump may be reported at a later
-  scope end.
+  owner. When a deferred handler exits, the call is `run`. An outer
+  binding that survives a jump may be reported at a later scope end.
 * `file` indexes `files` from zero. Paths retain their original spellings
   and stdin has a null path. `byte` and exclusive `endByte` are file-local.
   `combinedByte` includes separators. Lines and byte columns start at one.
@@ -152,6 +152,36 @@ Calling `gate(false)` would always reach the read. Calling `gate(true)`
 would leave `firstUse` null and make any later bindings unreachable.
 Another file's `private fn gate` has its own return and exit behavior.
 
+### Deferred handlers
+
+`defer` evaluates its input immediately. Building, extending or copying
+a plan leaves its handlers idle. At `run`, the worker evaluates the plan
+and services from left to right, then applies the handlers' possible
+returns and exits to the reads still pending.
+
+```oil
+fn stop(n: u64, code: u64) -> result needs { native } {
+    process_exit(code);
+    ok(n)
+}
+fn finish(ticket: result) -> result needs { native } {
+    let plan = defer(stop, 7);
+    let _discard_attempt = run(plan, 23);
+    ticket
+}
+```
+
+Here the report points to `run` and gives `ticket` a null `firstUse`.
+The handler never returns, so the discard binding never comes into scope.
+Moving the read before `run` covers the exit.
+
+`and_then` replaces only an `ok` outcome and `recover` replaces only an
+`err`. The opposite outcome skips the step and can reach a later read.
+Earlier exits remain possible through the whole chain. Like the compiler,
+the worker treats service values and recovery payloads as unknown, even
+for literal arguments. This can leave both an exit and a later read
+reachable in the analysis when a particular execution takes only one.
+
 ### Matches and loops
 
 Enum guards run in order for each variant. For example, in
@@ -208,17 +238,13 @@ read and an uncovered exit, and can report several bindings in one body.
 The compiler's `--all` mode reports one issue per independent body.
 The following differences remain.
 
-* The worker treats `run` as an opaque result producer. It can miss an
-  exit inside a deferred handler and count a later read that never runs.
-  The compiler follows the handlers selected by `defer`, `and_then` and
-  `recover` at execution of the plan.
 * Both checks remember a direct enum constructor's tag through immutable
   aliases. The worker loses the tag across branch joins and treats
   boolean payloads as unknown. For example, a guard on the payload of
   `Route.Sale(true)` can lead to an extra finding on the fallback path.
 * The compiler can prove numeric bounds for expressions such as
-  `range(1 + 1)`. The worker treats arithmetic in the loop header as
-  unknown, so it can report a possible empty iteration there.
+  `range(1 + 1)`, some invariant boolean folds and reads at a particular
+  loop index. The worker can report extra findings in these cases.
 
 ## Verification
 
@@ -232,11 +258,23 @@ examples, 192 constant expressions and [targeted result checks](tests/check.py).
 It builds temporary compilers from `bootstrap/oil.oil` and compares binding
 locations against `check --json --all --must-use` for 280 wildcard cases,
 96 immutable outcomes, nested matches, transfers and shadowed names.
-It also checks the 36 exit and callee cases from
-[result-paths](../../tests/result-paths/), including three missed deferred
-exits, and runs both paths of a multi-file program with same-named private
-helpers and a forwarded callback. Hidden calls and callback references
-must fail at the compiler check. Set `QEMU_AARCH64` on
+It checks deferred inputs, service evaluation, typed recovery, private
+handlers in both file orders and both paths of a multi-file program with
+a forwarded callback. Hidden calls and callback references must fail at
+the compiler check. Set `QEMU_AARCH64` on
 x64 or `QEMU_X86_64` on ARM64 to also check programs with the other seed,
 compare both target images byte for byte and require identical reports
 from both executables.
+
+The verifier compares all 456 [result-paths](../../tests/result-paths/)
+bodies with the predicted reads and the compiler's binding locations.
+On Linux x64 and QEMU ARM64, modeling `run` raised agreement from 442 to
+445 bodies. All 254 drops were found. The three new findings are in
+`callees`, where `stopService` exits as the initial handler, after a
+success or during recovery. The 11 existing extra findings remain
+unchanged, seven for enum guards and four for folds and loop indices.
+
+Run `bootstrap/tests/result-paths/verify.sh --exact` separately from
+the repository root to execute the probes. Each of the three missed
+reads produced `B` and exit status 23. Reading first produced `BR`
+with the same status.

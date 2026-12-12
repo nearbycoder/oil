@@ -313,26 +313,48 @@ def marked_cases(name, header, cases):
     return compare_native(name, source + "fn main()->unit{}", offsets)
 
 
-def call_summaries():
-    # The compiler suite predicts concrete traces. These two families
-    # start at most one ticket (B) and mark each read with R.
+def result_paths():
+    # Each B starts a fresh ticket. A read (R) in another iteration
+    # cannot discharge this one. Keep the known extra findings explicit
+    # so a missing exit cannot cancel an extra finding in the totals.
     programs = run_path("tests/result-paths/programs.py")
-    for family in ("exits", "callees"):
-        source = programs["HELPERS"]
-        expected, native = [], []
-        probes = list(programs[family]())
-        for i, case in enumerate(probes):
-            body = case.source.replace("probe", f"case{i}")
-            if any("B" in trace and "R" not in trace for _, trace in case.samples):
-                native.append(len(source) + body.index("@ticket"))
-                # A handler can exit during run. The worker still
-                # treats that operation as an opaque result producer.
-                if "run(" not in body:
-                    expected.append(native[-1])
-            source += body.replace("@", "") + "\n"
-        compare_native(f"calls-{family}", source + "fn main()->unit{}", expected, native)
-        print(f"Checked {len(probes)} cases from {family} with {len(native) - len(expected)} deferred exits missed")
+    extras = {
+        "payloads": {1, 3, 7, 11, 14, 15},  # enum tags and payloads across joins
+        "controls": {3, 9, 10, 11, 13},  # literal payload, invariant folds and loop indices
+    }
+    total = drops = additional = 0
+    runs = []
+    for family in programs["FAMILIES"]:
+        name = family.__name__
+        probes = list(family())
+        total += len(probes)
+        for start in range(0, len(probes), 32):
+            source = programs["HELPERS"]
+            expected, native = [], []
+            for i, case in enumerate(probes[start:start + 32], start):
+                body = case.source.replace("probe", f"case{i}")
+                offset = len(source) + body.index("@ticket")
+                if any("R" not in visit for _, trace in case.samples for visit in trace.split("B")[1:]):
+                    native.append(offset)
+                    expected.append(offset)
+                elif i in extras.get(name, ()):
+                    expected.append(offset)
+                source += body.replace("@", "") + "\n"
+            report = compare_native(f"paths-{name}-{start}", source + "fn main()->unit{}", expected, native)
+            drops += len(native)
+            additional += len(expected) - len(native)
+            for row in report["diagnostics"]:
+                if row["exit"].get("callee") == "run":
+                    assert row["exit"]["byte"] == source.index("run(", row["byte"])
+                    runs.append(row["firstUse"] is not None)
+    # stopService never returns. The two conditional steps can be
+    # bypassed because the compiler treats choose's service as unknown.
+    assert runs == [False, True, True], runs
+    print(f"{total} result-paths bodies, {drops} drops including {len(runs)} deferred exits, "
+          f"{additional} known extra findings")
 
+
+def call_summaries():
     header = """
 fn use(r:result)->unit{match r{ok(n){}err(e){}}}
 fn valid(r:result)->bool{match r{ok(n){true}err(e){false}}}
@@ -374,6 +396,90 @@ fn abort()->bool needs{native}{let x=fault("bad",0);true}
     print("Argument order, nested calls, reachable bindings and contextual names matched --must-use")
 
 
+def compare_location(compiler, paths, row):
+    out = run([*compiler, "check", "--json", "--all", "--must-use", *paths], status=2)
+    issue, = json.loads(out)["diagnostics"]
+    assert issue["file"] == str(paths[row["file"]]) and issue["code"] == "discarded-result"
+    assert all(issue[k] == row[k] for k in ("byte", "combinedByte", "line", "column"))
+
+
+def deferred_handlers():
+    # Include forward references at all three handler positions. The
+    # input is evaluated at defer, both services before invoking stopTwo.
+    header = """
+fn use(r:result)->unit{match r{ok(n){}err(e){}}}
+fn number(r:result)->u64{match r{ok(n){n}err(e){e}}}
+fn abort()->u64 needs{native}{fault_status("exit",0,12)}
+fn execute()->result needs{native}{run(defer(halt,0),true)}
+fn good(n:u64,b:bool)->result{ok(n)}
+fn bad(n:u64,b:bool)->result{err(n)}
+fn choose(n:u64,b:bool)->result{if b{ok(n)}else{err(n)}}
+"""
+    cases = [
+        "fn lazy(r:result)->result{let p=defer(halt,0);let q=recover(and_then(p,halt),halt);r}",
+        "fn captured(r:result)->unit needs{native}{use(run(defer(halt,number(r)),true))}",
+        "fn input(@r:result)->result needs{native}{let p=defer(good,abort());r}",
+        "fn service(r:result)->unit needs{native}{use(run(defer(stopTwo,1),2,number(r)==3))}",
+        "fn argument(@r:result)->result needs{native}{use(run(defer(stopTwo,1),abort(),number(r)==3));r}",
+        "fn nested(@r:result)->result needs{native}{use(run(defer(good,1),number(run(defer(halt,2),true))==0));r}",
+        "fn outside(@r:result)->result needs{native}{use(execute());r}",
+        "fn bypass(r:result)->result needs{native}{use(run(and_then(defer(bad,0),halt),true));"
+        "use(run(recover(defer(good,0),halt),false));r}",
+        "fn alias(@r:result,b:bool)->result needs{native}{let p=defer(bad,0);let q=recover((p),good);"
+        "let a=if b{q}else{q};let z=match ok(1){ok(n){a}err(e){q}};use(run(and_then(z,halt),b));r}",
+        "fn reused(r:result)->unit{let p=defer(bad,0);let q=recover(p,good);"
+        "match run(p,true){ok(n){}err(e){match run(q,true){ok(x){use(r)}err(y){}}}}}",
+        "fn propagate(@r:result)->result{let n=try run(and_then(defer(good,0),bad),true);r}",
+        "fn returned(r:result)->result{let n=try run(recover(defer(bad,0),good),true);r}",
+        "fn noReturn()->unit needs{native}{let dead=run(recover(defer(halt,0),good),true);let later=ok(0);}",
+        "fn live(b:bool)->unit needs{native}{let @x=run(recover(defer(choose,0),halt),b);}",
+        "fn both(@r:result,b:bool)->result needs{native}{use(run(and_then(recover(defer(choose,1),halt),halt),b));r}",
+        "fn conditional(@r:result,b:bool)->result needs{native}{use(run(defer(maybe,0),b));r}",
+        "fn builtin(@r:result)->result needs{native,stdin}{use(run(and_then(defer(read_cells,0),stopNum),1));r}",
+        "fn typed(@r:result)->result needs{native}{let _discard_try=run(recover(defer(deny,1),recoverFlag),true);r}",
+        "fn deny(n:u64,b:bool)->result<u64,bool>{err(false)}",
+        "fn recoverFlag(e:bool,b:bool)->result<u64,bool> needs{native}{process_exit(11);err(e)}",
+        "fn maybe(n:u64,b:bool)->result needs{native}{if !b{process_exit(13)};ok(n)}",
+        "fn stopNum(n:u64,s:u64)->result needs{native}{process_exit(s);ok(n)}",
+        "fn stopTwo(n:u64,s:u64,b:bool)->result needs{native}{process_exit(s);ok(n)}",
+        "fn halt(n:u64,b:bool)->result needs{native}{ok(abort())}",
+    ]
+    report = marked_cases("plans", header, cases)
+    assert [(row["exit"].get("callee", row["exit"]["kind"]), bool(row["firstUse"]))
+            for row in report["diagnostics"]] == [
+        ("abort", False), ("abort", False), ("run", False), ("execute", False), ("run", False),
+        ("try", False), ("scope-end", False), ("run", False), ("run", True), ("run", True), ("run", False)]
+    assert report["discards"] == 0
+    print("Deferred inputs, services, aliases, bypass paths, typed recovery and transitive exits matched --must-use")
+
+    # Each reference resolves in its own file, even when a parameter
+    # shares the handler name. Only the second run in cancel can exit.
+    left, right = scratch / "cancel.oil", scratch / "complete.oil"
+    left.write_text("""fn cancel(step:result)->result needs{native}{
+    let p=defer(start,1);
+    let _discard_first=run(p,true);
+    let _discard_second=run(and_then(p,step),true);
+    step
+}
+private fn step(n:u64,b:bool)->result needs{native}{process_exit(23);ok(n)}
+""")
+    right.write_text("""fn start(n:u64,b:bool)->result{ok(n)}
+fn complete(r:result)->result{let _discard_done=run(defer(step,1),true);r}
+private fn step(n:u64,b:bool)->result{ok(n)}
+fn main()->unit{}
+""")
+    for paths in ([left, right], [right, left]):
+        report = checked(paths, 1)
+        assert json.loads(run([driver, *paths], status=1)) == report
+        row, = report["diagnostics"]
+        assert row["file"] == paths.index(left) and row["binding"] == "step" and row["firstUse"] is None
+        assert row["exit"]["callee"] == "run" and row["exit"]["byte"] == left.read_bytes().rindex(b"run(")
+        assert report["discards"] == 2
+        for cpu, prefix, _ in machines:
+            compare_location([*prefix, scratch / f"current-{cpu}"], paths, row)
+    print("Same-named private handlers and local binding matched in both file orders")
+
+
 def private_calls():
     left, right, entry = [scratch / f"{name}.oil" for name in ("left", "right", "entry")]
     left.write_text("""fn left(cancel:bool,ticket:result)->result needs{native,stdout}{
@@ -409,10 +515,7 @@ private fn gate(cancel:bool)->unit{}
         assert row["firstUse"]["byte"] == src.rindex(b"ticket")
         for cpu, prefix, _ in machines:
             compiler = [*prefix, scratch / f"current-{cpu}"]
-            out = run([*compiler, "check", "--json", "--all", "--must-use", *paths], status=2)
-            issue, = json.loads(out)["diagnostics"]
-            assert issue["file"] == str(left) and issue["code"] == "discarded-result"
-            assert all(issue[k] == row[k] for k in ("byte", "combinedByte", "line", "column"))
+            compare_location(compiler, paths, row)
             image = scratch / f"private-{cpu}-{cancel}"
             run([*compiler, "build", *paths, "-o", image, "--target", f"linux-{cpu}"])
             assert run([*prefix, image], status=status) == trace
@@ -633,6 +736,9 @@ def limits():
         (b"fn f()->unit{" + b"let x=ok(1);" * 64 + b"}", "guard_binding_limit"),
         (b"fn f()->unit{(}", "mismatched_delimiter"),
         (b"fn f()->unit{let lost=new_builtin();}", "guard_unknown_call"),
+        (b"fn f()->unit{let p=defer(new_handler,1);}", "guard_unknown_call"),
+        (b"fn f()->unit{let p=defer(len,1);}", "guard_expected_handler"),
+        (b"fn f()->unit{let r=run(0,1);}", "guard_expected_plan"),
         (b"const A:u64=B;", "guard_unknown_constant"),
         (b"fn f()->unit{match x{Unknown.A(n){}}}", "guard_unknown_enum"),
         (b"fn f()->unit{match x{other(n){}}}", "guard_unknown_pattern"),
@@ -658,7 +764,7 @@ def corpus():
                                "tests/services/plan.oil")]
     for root in ("tests/typed/pass", "tests/parametric/pass", "tests/loop-control",
                  "tests/generic-records/pass", "tests/match-guards/pass", "tests/option/pass", "tests/callbacks",
-                 "tests/wildcards/pass"):
+                 "tests/wildcards/pass", "tests/typed-effects"):
         files.extend(sorted(Path(root).glob("*.oil")))
     for path in files:
         wanted = expected.get(str(path), [])
@@ -673,7 +779,9 @@ if __name__ == "__main__":
     branches()
     flow()
     current_flow()
+    result_paths()
     call_summaries()
+    deferred_handlers()
     private_calls()
     wildcards()
     constant_ranges()

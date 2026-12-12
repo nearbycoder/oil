@@ -21,10 +21,15 @@ fn find_slot(i: u64) -> u64 needs { native } {
 // Expression kinds: 0 ordinary, 1 result, 2 ok, 3 err. Keep literal
 // booleans (4/5), zero/positive limits (6/7), and some/none (9/10).
 // 8 and 11 carry separate outcome masks for ordinary values and results.
-// Larger values store a known enum variant's token index plus 12.
+// Enum variants store their token index plus 12. Above the token limit,
+// a deferred plan carries the possible outcomes of running its handlers.
+fn plan_flag() -> u64 { 1048576 }
 fn is_result(kind: u64) -> bool { (kind >= 1 && kind <= 3) || kind == 11 }
 fn joined(kind: u64) -> u64 { if is_result(kind) { 1 } else { 0 } }
-fn split_kind(kind: u64) -> u64 { if is_result(kind) { 11 } else { 8 } }
+fn split_kind(kind: u64) -> u64 {
+    // Checked branches of plan type must refer to the same plan.
+    if kind >= plan_flag() { kind } else { if is_result(kind) { 11 } else { 8 } }
+}
 
 // Masks belong to one evaluation. A local can remember the tag only
 // when all reachable paths agree. True/some and false/none select the
@@ -47,21 +52,17 @@ fn parameter_kind(t: u64) -> u64 needs { native, args, stdout } {
 }
 
 fn builtin_kind(i: u64) -> u64 needs { native, args, stdout } {
-    if is_name(i, "defer") || is_name(i, "and_then") || is_name(i, "recover") { 0 } else {
-        // A newer compiler may know an operation missing from our
-        // catalogue. Its return type cannot be assumed.
-        let flags = builtin(i);
-        if flags == unknown_flag() { syntax(i, "guard_unknown_call") };
-        if (flags & result_flag()) != 0 { 1 } else { 0 }
-    }
+    // A newer compiler may know an operation missing from our
+    // catalogue. Its return type cannot be assumed.
+    let flags = builtin(i);
+    if flags == unknown_flag() { syntax(i, "guard_unknown_call") };
+    if (flags & result_flag()) != 0 { 1 } else { 0 }
 }
 
 fn call_kind(i: u64) -> u64 needs { native, args, stdout } {
     if is_name(i, "ok") { 2 } else {
         if is_name(i, "err") { 3 } else {
-            if is_name(i, "some") { 9 } else {
-                if is_name(i, "run") { 1 } else { builtin_kind(i) }
-            }
+            if is_name(i, "some") { 9 } else { builtin_kind(i) }
         }
     }
 }

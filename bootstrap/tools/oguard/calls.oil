@@ -9,11 +9,24 @@ fn call_site(i: u64) -> bool needs { native } {
         !(is_name(i, "try") && is_name(prev, "=") && is_name(wrap_sub(i, 3), "let"))
 }
 
-// A checked bundle has no recursive calls. Visit direct callees before
-// their callers, without spending expression frames on the call chain.
+fn chained(i: u64) -> bool needs { native } {
+    is_name(i, "and_then") || is_name(i, "recover")
+}
+
+// defer takes the handler first. For a final handler use the matching
+// opener on ')' so nested arguments cannot look like plan steps.
+fn handler_site(i: u64) -> bool needs { native } {
+    let prev = wrap_sub(i, 1);
+    let next = wrap_add(i, 1);
+    alpha(first(i)) && ((first(prev) == 40 && is_name(wrap_sub(i, 2), "defer")) ||
+        (first(prev) == 44 && first(next) == 41 && chained(wrap_sub(cell(link(next)), 1))))
+}
+
+// A checked bundle has no recursive calls. Visit direct callees and
+// handlers first, without spending expression frames on the call chain.
 // Function fields 11 and 12 hold the next token (0 unseen, 1 finished)
 // and the parent. Resolve in the calling file, ignoring variant names,
-// callback parameters and bare names passed as callbacks or handlers.
+// callback parameters and bare names passed as callbacks.
 fn inspect_functions() -> unit needs { native, args, stdout } {
     for n in range(cell(8)) {
         let root = decl(n);
@@ -29,7 +42,7 @@ fn inspect_functions() -> unit needs { native, args, stdout } {
                     set(55, get(d, 12))
                 } else {
                     put(d, 11, wrap_add(i, 1));
-                    if call_site(i) {
+                    if call_site(i) || handler_site(i) {
                         let to = resolve(i);
                         if to != 0 && get(to, 10) == 0 && get(to, 11) == 0 && callback_parameter(d, i) == 0 {
                             put(to, 12, d);
@@ -97,12 +110,7 @@ fn record_exit(i: u64, paths: u64) -> unit needs { native } {
     set(40, 0)
 }
 
-fn invoke(f: u64, i: u64, d: u64) -> unit needs { native, args, stdout } {
-    if get(d, 11) != 1 { syntax(i, "guard_call_order") };
-    let split = get(d, 13) != 0;
-    let yes = if split { remaining(get(f, 11)) } else { cell(40) };
-    let no = if split { remaining(get(f, 12)) } else { 0 };
-    let summary = get(d, 14);
+fn apply_summary(i: u64, summary: u64, yes: u64, no: u64) -> unit needs { native } {
     let exits = select_paths(summary / 16, yes, no);
     if exits != 0 {
         set(link(i), 1); // Distinguish a call site from an exit primitive.
@@ -110,6 +118,37 @@ fn invoke(f: u64, i: u64, d: u64) -> unit needs { native, args, stdout } {
     };
     set(48, select_paths(summary, yes, no));
     set(49, select_paths(summary / 4, yes, no));
-    set(40, cell(48) | cell(49));
+    set(40, cell(48) | cell(49))
+}
+
+fn call_summary(i: u64, d: u64) -> u64 needs { native, args, stdout } {
+    if get(d, 11) != 1 { syntax(i, "guard_call_order") };
+    get(d, 14)
+}
+
+fn invoke(f: u64, i: u64, d: u64) -> unit needs { native, args, stdout } {
+    let split = get(d, 13) != 0;
+    let yes = if split { remaining(get(f, 11)) } else { cell(40) };
+    let no = if split { remaining(get(f, 12)) } else { 0 };
+    apply_summary(i, call_summary(i, d), yes, no);
     set(43, if is_name(get(d, 5), "result") { 11 } else { 8 })
+}
+
+// The compiler treats service values and recovery payloads as unknown.
+// Collapse each pair of input tags to its low bit (ok 1, err 4, exit 16).
+// A builtin handler can return either tag. No handler runs at construction.
+fn plan_step(callee: u64, prior: u64, target: u64) -> u64 needs { native, args, stdout } {
+    let d = resolve(target);
+    let summary = if d == 0 {
+        if builtin_kind(target) != 1 { syntax(target, "guard_expected_handler") };
+        5
+    } else { call_summary(target, d) };
+    let outcomes = (summary | (summary / 2)) & 21;
+    if is_name(callee, "defer") { plan_flag() | outcomes } else {
+        if prior < plan_flag() { syntax(callee, "guard_expected_plan") };
+        // Replace just the selected tag. Earlier exits and the opposite
+        // tag bypass this step, even if the handler never returns.
+        let selected = if is_name(callee, "recover") { 4 } else { 1 };
+        if (prior & selected) == 0 { prior } else { (prior ^ selected) | outcomes }
+    }
 }

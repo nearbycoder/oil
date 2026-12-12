@@ -1,3 +1,23 @@
+fn finish_call(f: u64, callee: u64, d: u64) -> unit needs { native, args, stdout } {
+    let saved = get(f, 9);
+    if d != 0 { invoke(f, callee, d) } else {
+        if callee != 0 && is_name(callee, "run") {
+            // All service arguments have now been evaluated.
+            if saved < plan_flag() { syntax(callee, "guard_expected_plan") };
+            apply_summary(callee, saved ^ plan_flag(), cell(40), 0);
+            set(43, 11)
+        } else {
+            if callee == 0 || saved >= plan_flag() { set(43, saved) } else {
+                if is_name(callee, "process_exit") || is_name(callee, "fault") ||
+                    is_name(callee, "fault_status") {
+                    record_exit(callee, cell(40))
+                };
+                set(43, call_kind(callee))
+            }
+        }
+    }
+}
+
 // A call evaluates its arguments left to right. Labels, field names,
 // variant names and deferred handler references are never local reads.
 fn argument(f: u64) -> unit needs { native, args, stdout } {
@@ -9,25 +29,23 @@ fn argument(f: u64) -> unit needs { native, args, stdout } {
         put(f, 11, cell(48));
         put(f, 12, cell(49))
     };
+    if index == 1 && d == 0 && callee != 0 && is_name(callee, "run") {
+        put(f, 9, cell(43))
+    };
     put(f, 8, callbacks / 2);
     put(f, 6, wrap_add(index, 1));
     set(f, 4);
     if here(")") {
         inc(7);
-        if d != 0 { invoke(f, callee, d) } else {
-            if callee != 0 && (is_name(callee, "process_exit") || is_name(callee, "fault") ||
-                is_name(callee, "fault_status")) {
-                record_exit(callee, cell(40))
-            };
-            set(43, if callee == 0 { get(f, 9) } else { call_kind(callee) })
-        };
+        finish_call(f, callee, d);
         set(f, 2)
     } else {
         let deferred = d == 0 && callee != 0 && ((index == 0 && is_name(callee, "defer")) ||
-            (index == 1 && (is_name(callee, "and_then") || is_name(callee, "recover"))));
+            (index == 1 && chained(callee)));
         if (callbacks & 1) != 0 || deferred {
             let target = ident();
-            if !here(",") && !here(")") { syntax(target, "guard_expected_callback") }
+            if !here(",") && !here(")") { syntax(target, "guard_expected_callback") };
+            if deferred { put(f, 9, plan_step(callee, cell(43), target)) }
         } else {
             if first(wrap_add(cell(7), 1)) == 58 { inc(7); inc(7) };
             if take(".") { expect(".", "guard_expected_update") };
