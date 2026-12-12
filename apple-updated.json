@@ -1,0 +1,4299 @@
+{
+  "schema": "oil.apple-tools.v1",
+  "host": {
+    "machine": "arm64",
+    "system": "Darwin",
+    "cpu": "Apple M6",
+    "macos": "27.3",
+    "kernel": "27.3.0",
+    "python": "3.9.6"
+  },
+  "plan": {
+    "cases": {
+      "accepted": {
+        "native": [
+          "/usr/bin/jq",
+          "-r",
+          "select(.ok) | .user.name"
+        ],
+        "oil": [
+          "ojq",
+          "-r",
+          "select(.ok) | .user.name"
+        ],
+        "stdin": "data/events",
+        "stdout": {
+          "bytes": 131189,
+          "sha256": "629b80e2b78682c3c4791fee3b0de54871c23a05d90745e60d1e576e3508727c"
+        }
+      },
+      "cut_bytes": {
+        "native": [
+          "/usr/bin/cut",
+          "-b",
+          "1-8"
+        ],
+        "oil": [
+          "ocut",
+          "-b",
+          "1-8"
+        ],
+        "stdin": "data/stream",
+        "stdout": {
+          "bytes": 589833,
+          "sha256": "f3e596e63abdee8f79a4d18eb291188b19a006cee4ae49e1c45fe88ea56d1913"
+        }
+      },
+      "cut_field": {
+        "native": [
+          "/usr/bin/cut",
+          "-d,",
+          "-f2"
+        ],
+        "oil": [
+          "ocut",
+          "-d,",
+          "-f2"
+        ],
+        "stdin": "data/stream",
+        "stdout": {
+          "bytes": 655370,
+          "sha256": "e90cf1cab330644c123644145b00976d7d727ded04dbd747a3bf47f87492f61d"
+        }
+      },
+      "delete_digits": {
+        "native": [
+          "/usr/bin/tr",
+          "-d",
+          "0-9"
+        ],
+        "oil": [
+          "otr",
+          "-d",
+          "0-9"
+        ],
+        "stdin": "data/stream",
+        "stdout": {
+          "bytes": 2097184,
+          "sha256": "4073c7ec9b9a4b4736ff268bac918aab14c23fd489f6b2597f9db8f060389642"
+        }
+      },
+      "duplicates": {
+        "native": [
+          "/usr/bin/uniq",
+          "-d"
+        ],
+        "oil": [
+          "ouniq",
+          "-d"
+        ],
+        "stdin": "data/stream",
+        "stdout": {
+          "bytes": 688128,
+          "sha256": "faadd83a82a64d619080d7833b7481ee4ba6560460eb6c90f5e61cf5a337aedc"
+        }
+      },
+      "filter": {
+        "native": [
+          "/usr/bin/awk",
+          "-F,",
+          "$3 >= 95 { print $2, $1 }"
+        ],
+        "oil": [
+          "oawk",
+          "-F,",
+          "$3 >= 95 { print $2, $1 }"
+        ],
+        "stdin": "data/csv",
+        "stdout": {
+          "bytes": 67224,
+          "sha256": "e8c695adc1b46c7086df8f1879fd5ed42b6b7046606c1a7e93563a046bcf5848"
+        }
+      },
+      "first_bytes": {
+        "native": [
+          "/usr/bin/head",
+          "-c",
+          "1048576"
+        ],
+        "oil": [
+          "ohead",
+          "-c",
+          "1048576"
+        ],
+        "stdin": "data/stream",
+        "stdout": {
+          "bytes": 1048576,
+          "sha256": "03bc7f394f76a66b5a0f49607c2f66b3f48b660ef83dfc70a2800db4950ffaa2"
+        }
+      },
+      "first_lines": {
+        "native": [
+          "/usr/bin/head",
+          "-n",
+          "10000"
+        ],
+        "oil": [
+          "ohead",
+          "-n",
+          "10000"
+        ],
+        "stdin": "data/stream",
+        "stdout": {
+          "bytes": 420000,
+          "sha256": "8ad7420a2a3a93dd485b74821343e6a4299096b5a1075de0717a5e7342ccc91b"
+        }
+      },
+      "last_bytes": {
+        "native": [
+          "/usr/bin/tail",
+          "-c",
+          "65536"
+        ],
+        "oil": [
+          "otail",
+          "-c",
+          "65536"
+        ],
+        "stdin": "data/stream",
+        "stdout": {
+          "bytes": 65536,
+          "sha256": "695dc1c30edc288af25e85107b1258d2efb8e675b2da0cf7fa0508e811edb6ae"
+        }
+      },
+      "last_lines": {
+        "native": [
+          "/usr/bin/tail",
+          "-n",
+          "1000"
+        ],
+        "oil": [
+          "otail",
+          "-n",
+          "1000"
+        ],
+        "stdin": "data/stream",
+        "stdout": {
+          "bytes": 42000,
+          "sha256": "5b4dc0d096136bc6c7c4589b5bd05d57605f1a5ccf509b17d7f0f466e2b7c7a3"
+        }
+      },
+      "names": {
+        "native": [
+          "/usr/bin/jq",
+          "-r",
+          ".user.name"
+        ],
+        "oil": [
+          "ojq",
+          "-r",
+          ".user.name"
+        ],
+        "stdin": "data/events",
+        "stdout": {
+          "bytes": 196777,
+          "sha256": "ed08d84a6e9633a06338691d8ec42535c8ffd69e1343df35e32229154072dac4"
+        }
+      },
+      "paste_pairs": {
+        "native": [
+          "/usr/bin/paste",
+          "-",
+          "-"
+        ],
+        "oil": [
+          "opaste",
+          "-",
+          "-"
+        ],
+        "stdin": "data/stream",
+        "stdout": {
+          "bytes": 2752555,
+          "sha256": "7d59d5c9b030a8e1b68c438b412fa86498e0cc2f6bc3ebd20da0359a5b13f546"
+        }
+      },
+      "paste_serial": {
+        "native": [
+          "/usr/bin/paste",
+          "-s",
+          "-d",
+          ",",
+          "-"
+        ],
+        "oil": [
+          "opaste",
+          "-s",
+          "-d",
+          ",",
+          "-"
+        ],
+        "stdin": "data/stream",
+        "stdout": {
+          "bytes": 2752554,
+          "sha256": "fe79d75a3402a0aa39ea02dc22d1c1cfbdd00a618e8059da94168892dd2dc265"
+        }
+      },
+      "paths": {
+        "native": [
+          "/usr/bin/jq",
+          "-r",
+          ".path"
+        ],
+        "oil": [
+          "ojq",
+          "-r",
+          ".path"
+        ],
+        "stdin": "data/events",
+        "stdout": {
+          "bytes": 451422,
+          "sha256": "3fde19dbc80fd41e32b6aca073d8d3af6c05af865632dfa30f0ee86b78419eff"
+        }
+      },
+      "singletons": {
+        "native": [
+          "/usr/bin/uniq",
+          "-u"
+        ],
+        "oil": [
+          "ouniq",
+          "-u"
+        ],
+        "stdin": "data/stream",
+        "stdout": {
+          "bytes": 42,
+          "sha256": "cb1f35be791e2b8bcdb2c32c0f14c096156ae4928e9a638e6dd302aa4a6505c5"
+        }
+      },
+      "sum": {
+        "native": [
+          "/usr/bin/awk",
+          "-F,",
+          "{ s += $3 } END { print s }"
+        ],
+        "oil": [
+          "oawk",
+          "-F,",
+          "{ s += $3 } END { print s }"
+        ],
+        "stdin": "data/csv",
+        "stdout": {
+          "bytes": 8,
+          "sha256": "5d14cabf820dce1f24f3137c14c4e04403f1910ce0238316e086e4646d9f9744"
+        }
+      },
+      "upper": {
+        "native": [
+          "/usr/bin/tr",
+          "a-z",
+          "A-Z"
+        ],
+        "oil": [
+          "otr",
+          "a-z",
+          "A-Z"
+        ],
+        "stdin": "data/stream",
+        "stdout": {
+          "bytes": 2752554,
+          "sha256": "9a2e143bba5e72758947031255bf57f89cab83b93aacf36a03fc4c76b547ef5a"
+        }
+      }
+    },
+    "environment": {
+      "LC_ALL": "C"
+    },
+    "expected_exit": 0,
+    "expected_stderr": "",
+    "files": {
+      "data/csv": {
+        "bytes": 1730667,
+        "sha256": "81c0693ecbab57d2ecb4e401e38da9bbd180c82e96a07b7145081479b06080a7"
+      },
+      "data/events": {
+        "bytes": 1462764,
+        "sha256": "23c2149a907bdce8502f5fe4fabcf802e38ce1b3f8143140734dc14f7884d356"
+      },
+      "data/stream": {
+        "bytes": 2752554,
+        "sha256": "b6641a49b845aecefc775f6da37c1e4b17887609fc44a33c85c4faf9d093c630"
+      },
+      "measure.py": {
+        "bytes": 8623,
+        "sha256": "d8513a863900d342385900dd3b88fcf5737a01469ab61d733ebd2671ec6858f0"
+      },
+      "oil-macos": {
+        "bytes": 214928,
+        "sha256": "105035030599051dead1e6e5d31ede33d5a2aa7952995aca02195feeddac6788"
+      },
+      "src/lib/ascii.oil": {
+        "bytes": 1591,
+        "sha256": "011ab15f89fb7102c3244cd7f94316f069e5e60d4b2dc01597f645c89cf0753b"
+      },
+      "src/lib/streams/bulk.oil": {
+        "bytes": 1255,
+        "sha256": "f0621bfad96f9783c183c6510ee0e627654be899d957032150cfaa2808066ff4"
+      },
+      "src/lib/utf8/codec.oil": {
+        "bytes": 4297,
+        "sha256": "8600ef04d41fe29fbef1a40b970b5ce8d46a3610faae6c2544f2ff2810ff44d0"
+      },
+      "src/lib/utf8/packed.oil": {
+        "bytes": 1288,
+        "sha256": "cbc2e874eaadfa02c4b7ce5435174dfdef17b9c821105ad6997a330ad6cea44a"
+      },
+      "src/lib/utf8/unicode/category.oil": {
+        "bytes": 32980,
+        "sha256": "9e17ae8838125704a22cca68b6fc4c1659b9dde65a004ede67e5f2831514a9db"
+      },
+      "src/lib/utf8/unicode/classify.oil": {
+        "bytes": 25590,
+        "sha256": "041780ebe83dfcc8576a22486a7c42af8f8c22929271045357ac152eb3010689"
+      },
+      "src/lib/utf8/unicode/fold_data.oil": {
+        "bytes": 9261,
+        "sha256": "5147d52fc9579f022b103140c55b7a02c9132bc6f0c1e8b0c18d46944f78c389"
+      },
+      "src/tools/oawk/engine.oil": {
+        "bytes": 108021,
+        "sha256": "3148a758a383d445a11aad6d771996da52c5d732136f6dba63b2933131870063"
+      },
+      "src/tools/oawk/main.oil": {
+        "bytes": 67572,
+        "sha256": "2ef08c7c8cbca20d565d6361e7819903776fce88d2d0de41407cbc4c7c31b9d5"
+      },
+      "src/tools/oawk/number.oil": {
+        "bytes": 46444,
+        "sha256": "9cc4c05a0f13356caa807c2452140936ee983007c95a6cfd14bd5923b6ef33a9"
+      },
+      "src/tools/oawk/records.oil": {
+        "bytes": 20807,
+        "sha256": "b0108880c7a0b7332dd57f34a8a5f8d70e937a6f9bd677ebc56780aaad0c2ff3"
+      },
+      "src/tools/oawk/regex.oil": {
+        "bytes": 38977,
+        "sha256": "10ce36e7e627a6ac7b3bd2ce673ddb95010c95a5d9430ba3066c35932bf0418b"
+      },
+      "src/tools/ocut/main.oil": {
+        "bytes": 16676,
+        "sha256": "19b90c4d0d001b5d2a5b0374220feaae693f1e9adedd35a5b1dccae08c682e02"
+      },
+      "src/tools/ocut/options.oil": {
+        "bytes": 13209,
+        "sha256": "b65dd834e8c979a922b1217fd46022863aca8b62f52f55939a95a0e7ccb49869"
+      },
+      "src/tools/ohead/headers.oil": {
+        "bytes": 3256,
+        "sha256": "d3aac294d27f00679ba7281150ae57ac42cf69f51aa14a923de089dc615c5291"
+      },
+      "src/tools/ohead/main.oil": {
+        "bytes": 1662,
+        "sha256": "bae5d93fdb5cecb2d3cb5733eff8dd74f308b084d42c640d5203bee8d0d02550"
+      },
+      "src/tools/ohead/omit.oil": {
+        "bytes": 6965,
+        "sha256": "245c45c52e53f4a99197b9ecaaf4ab58e08795e14012df53435b24c2911d25f6"
+      },
+      "src/tools/ohead/options.oil": {
+        "bytes": 8197,
+        "sha256": "49841551470510acdbd6c42dafb1f8f030e8d74479273f655dbc659ff86fbe7d"
+      },
+      "src/tools/ohead/stream.oil": {
+        "bytes": 3172,
+        "sha256": "87c7fc30a6266d7f97bd983d6177652652ddf53d9b71b860a2817f38c3c5506f"
+      },
+      "src/tools/ojq/builtins.oil": {
+        "bytes": 75517,
+        "sha256": "75c05141878e32e03fbb87ea03646ea9351d5b8d9d3824ec40f6bffd6796972e"
+      },
+      "src/tools/ojq/contracts.oil": {
+        "bytes": 34878,
+        "sha256": "749b6ad50e292b9d06d1bd09282a48e74883bc6e84f44710b4069e266b82b269"
+      },
+      "src/tools/ojq/expression.oil": {
+        "bytes": 120671,
+        "sha256": "335a7555dab089c6450dfc0a5834ad59b820cc506a84c07fc329db2444cae300"
+      },
+      "src/tools/ojq/main.oil": {
+        "bytes": 32317,
+        "sha256": "c5b3a03a1f39bb3a003332e74f1a39ea23941a609d4fe327b186e6ad6b72552d"
+      },
+      "src/tools/ojq/output.oil": {
+        "bytes": 13302,
+        "sha256": "0d503783a9226c85ae19d8be64608d5445e7ba35f80df268a597e4e738623c59"
+      },
+      "src/tools/ojq/query.oil": {
+        "bytes": 18144,
+        "sha256": "8cd46db395086e5d2714bb1c4d04eccf73feb04c9e6d5838849a5b7f3ca21a82"
+      },
+      "src/tools/ojq/read.oil": {
+        "bytes": 11163,
+        "sha256": "238063dd090a8397f1d632ab9537b99d5e586eed21ac44a2e4e458be6febe29b"
+      },
+      "src/tools/ojq/regex.oil": {
+        "bytes": 42864,
+        "sha256": "544a74dbcda6c255d7f751d166289eb95e859fb015042a60a7b577388e86d3b1"
+      },
+      "src/tools/ojq/scan.oil": {
+        "bytes": 14456,
+        "sha256": "596718e67495f089e1bd5f53160129a330b034097fd3744165553cccb95a70e7"
+      },
+      "src/tools/ojq/stream.oil": {
+        "bytes": 33482,
+        "sha256": "38a636f0aaafa054b14942190d51b3d2dd206d4e9cdb656b8f620241c510c36e"
+      },
+      "src/tools/opaste/main.oil": {
+        "bytes": 14132,
+        "sha256": "0d1d2c9ee4a94dea59bfe999d85134a894506cdead7cccf70d7572e63dc1f2d3"
+      },
+      "src/tools/otail/headers.oil": {
+        "bytes": 2909,
+        "sha256": "8c764cbb4b5db8566b03841949b1482117761ce62bdaa826e593db64927f08bc"
+      },
+      "src/tools/otail/main.oil": {
+        "bytes": 1640,
+        "sha256": "d7833d3f98f67c53644eea26f51be530bde0b03ef59105cc7fed74cbfaf3ad6c"
+      },
+      "src/tools/otail/options.oil": {
+        "bytes": 8483,
+        "sha256": "71f54f91372602377883636f397b087ec32adf647bf35a3c552a0301a03497dd"
+      },
+      "src/tools/otail/stream.oil": {
+        "bytes": 12089,
+        "sha256": "666ab69c1a05eaef4dd3ee6d44e58b4835d5fa7a2de6ac8f532819379163581a"
+      },
+      "src/tools/otr/delete.oil": {
+        "bytes": 853,
+        "sha256": "54661685431a31fedfe8af63c8efaaeb30736043e36a75cea114206b2977509c"
+      },
+      "src/tools/otr/main.oil": {
+        "bytes": 10245,
+        "sha256": "953e82159031554c4cedadfb35e306d77a848293b155990b3382a7a493d83229"
+      },
+      "src/tools/otr/sets.oil": {
+        "bytes": 12728,
+        "sha256": "658c868e583301ffe81452d102118e4fca5b1b170b9960e5b182ceb60b9949ac"
+      },
+      "src/tools/ouniq/main.oil": {
+        "bytes": 9087,
+        "sha256": "e4fba7dc087b2678a44c5b77af2033aee261baaeb6f70d7d65ecc879fbcb5668"
+      },
+      "src/tools/ouniq/options.oil": {
+        "bytes": 7499,
+        "sha256": "ea864d82f6da2e06f1954bc8fa616106bf4337fc841eca8e1ae20050f56c3bba"
+      }
+    },
+    "io": "regular files",
+    "tools": {
+      "oawk": {
+        "image": {
+          "bytes": 214928,
+          "sha256": "0b4281b617bfd93a1b226e501797200c195e9828bb73f53d74c5ea345b05c298"
+        },
+        "sources": [
+          "tools/oawk/number.oil",
+          "tools/oawk/regex.oil",
+          "tools/oawk/records.oil",
+          "tools/oawk/engine.oil",
+          "tools/oawk/main.oil"
+        ]
+      },
+      "ocut": {
+        "image": {
+          "bytes": 33296,
+          "sha256": "b68ab360e8e252cf9eace5a9222829c1af587f7d254dee0eadca974e9dd26b92"
+        },
+        "sources": [
+          "lib/streams/bulk.oil",
+          "lib/utf8/codec.oil",
+          "lib/utf8/packed.oil",
+          "tools/ocut/options.oil",
+          "tools/ocut/main.oil"
+        ]
+      },
+      "ohead": {
+        "image": {
+          "bytes": 33296,
+          "sha256": "aa8d84471b5892a7498919d56e75eefb7e0fbb4dfdfe16bfb5737607f3857cd5"
+        },
+        "sources": [
+          "lib/streams/bulk.oil",
+          "tools/ohead/options.oil",
+          "tools/ohead/stream.oil",
+          "tools/ohead/headers.oil",
+          "tools/ohead/omit.oil",
+          "tools/ohead/main.oil"
+        ]
+      },
+      "ojq": {
+        "image": {
+          "bytes": 413072,
+          "sha256": "4011c5601395433e88dd0b319a88123cdaa81293a6c4c55a8a08b469b2eae835"
+        },
+        "sources": [
+          "lib/ascii.oil",
+          "lib/utf8/unicode/category.oil",
+          "lib/utf8/unicode/classify.oil",
+          "lib/utf8/unicode/fold_data.oil",
+          "tools/oawk/number.oil",
+          "tools/ojq/scan.oil",
+          "tools/ojq/read.oil",
+          "tools/ojq/output.oil",
+          "tools/ojq/query.oil",
+          "tools/ojq/contracts.oil",
+          "tools/ojq/builtins.oil",
+          "tools/ojq/regex.oil",
+          "tools/ojq/stream.oil",
+          "tools/ojq/expression.oil",
+          "tools/ojq/main.oil"
+        ]
+      },
+      "opaste": {
+        "image": {
+          "bytes": 16784,
+          "sha256": "1576a577eaef9ea52cfbe739d75cb4f9c804d59a90908826f5f384d466077ab7"
+        },
+        "sources": [
+          "tools/opaste/main.oil"
+        ]
+      },
+      "otail": {
+        "image": {
+          "bytes": 33296,
+          "sha256": "d6c6ab878f9e9ea8b0bd642926a68ad48b307b076cda0e0fe669b476a4a52ecc"
+        },
+        "sources": [
+          "lib/streams/bulk.oil",
+          "tools/otail/options.oil",
+          "tools/otail/stream.oil",
+          "tools/otail/headers.oil",
+          "tools/otail/main.oil"
+        ]
+      },
+      "otr": {
+        "image": {
+          "bytes": 33296,
+          "sha256": "bc0765f9cd71761ea4f9c57ccf0768cb6ed49997ed4daedce27f929b11e8cd60"
+        },
+        "sources": [
+          "lib/streams/bulk.oil",
+          "tools/otr/sets.oil",
+          "tools/otr/delete.oil",
+          "tools/otr/main.oil"
+        ]
+      },
+      "ouniq": {
+        "image": {
+          "bytes": 33296,
+          "sha256": "04db9348408f9f8e6b43c077041cefec190529e668d7d6fe1db6a503cb7c314b"
+        },
+        "sources": [
+          "lib/ascii.oil",
+          "tools/ouniq/options.oil",
+          "tools/ouniq/main.oil"
+        ]
+      }
+    }
+  },
+  "peers": {
+    "/usr/bin/awk": {
+      "bytes": 465408,
+      "sha256": "67de7f9412f19c12e3077da3c2e2759d9b0afe0d71edbd58f183c8ce941b87a2"
+    },
+    "/usr/bin/cut": {
+      "bytes": 167824,
+      "sha256": "4ac8ccb2fb8269bf9027d4057dccc11db660de921f90234abfc0a3a9ce0632cd"
+    },
+    "/usr/bin/head": {
+      "bytes": 167296,
+      "sha256": "9feed9b78976db58b33576fbffa5c7f052da2a32211d9d080dcec52d05b00a7d"
+    },
+    "/usr/bin/jq": {
+      "bytes": 2225280,
+      "sha256": "6044afc28715100e682f740a0abe6bc2d0e22b100b4a257bd26b711a897df075"
+    },
+    "/usr/bin/paste": {
+      "bytes": 199744,
+      "sha256": "f5bf2b410ce33b56778bca371200baa79fb0fe4b79116a11fcd5701858c505af"
+    },
+    "/usr/bin/tail": {
+      "bytes": 184688,
+      "sha256": "2d800f37154cfb7f482ad00c692134db9b02d287a66e6e38bf0e34c1edeef2df"
+    },
+    "/usr/bin/tr": {
+      "bytes": 216976,
+      "sha256": "52392b640bde1e04eb5871c68048b295b32edb98751fe3cd0f76a0e959df1410"
+    },
+    "/usr/bin/uniq": {
+      "bytes": 167504,
+      "sha256": "3c0df60f95b734fc409ab7ef14b8a33df55da521e79639a500d274808bd094ff"
+    }
+  },
+  "clock": "perf_counter_ns",
+  "warmups": 2,
+  "runs": 31,
+  "seed": 44577,
+  "summary": {
+    "accepted": {
+      "oil_ms": 3.06075,
+      "native_ms": 15.758125,
+      "paired_median_pct": -80.55370536383816,
+      "interval_95_pct": [
+        -81.00107087613533,
+        -80.34479118182855
+      ],
+      "wins": 31,
+      "ties": 0,
+      "losses": 0,
+      "status": "faster"
+    },
+    "cut_bytes": {
+      "oil_ms": 3.347083,
+      "native_ms": 33.261041,
+      "paired_median_pct": -89.97332723305516,
+      "interval_95_pct": [
+        -90.16369934961894,
+        -89.6355608852583
+      ],
+      "wins": 31,
+      "ties": 0,
+      "losses": 0,
+      "status": "faster"
+    },
+    "cut_field": {
+      "oil_ms": 4.558708,
+      "native_ms": 16.261292,
+      "paired_median_pct": -71.92710502367622,
+      "interval_95_pct": [
+        -72.22464222654104,
+        -71.67357594078209
+      ],
+      "wins": 31,
+      "ties": 0,
+      "losses": 0,
+      "status": "faster"
+    },
+    "delete_digits": {
+      "oil_ms": 2.385625,
+      "native_ms": 54.232,
+      "paired_median_pct": -95.53101829370732,
+      "interval_95_pct": [
+        -95.68235898298987,
+        -95.45860250870442
+      ],
+      "wins": 31,
+      "ties": 0,
+      "losses": 0,
+      "status": "faster"
+    },
+    "duplicates": {
+      "oil_ms": 4.902667,
+      "native_ms": 5.498,
+      "paired_median_pct": -11.760371470332606,
+      "interval_95_pct": [
+        -12.756742985189728,
+        -10.065471038441277
+      ],
+      "wins": 31,
+      "ties": 0,
+      "losses": 0,
+      "status": "faster"
+    },
+    "filter": {
+      "oil_ms": 5.122625,
+      "native_ms": 23.612875,
+      "paired_median_pct": -78.2230372201606,
+      "interval_95_pct": [
+        -78.57248187332422,
+        -78.08624391557838
+      ],
+      "wins": 31,
+      "ties": 0,
+      "losses": 0,
+      "status": "faster"
+    },
+    "first_bytes": {
+      "oil_ms": 1.612125,
+      "native_ms": 2.052583,
+      "paired_median_pct": -22.0998892361288,
+      "interval_95_pct": [
+        -23.87004046686368,
+        -19.400083856227322
+      ],
+      "wins": 31,
+      "ties": 0,
+      "losses": 0,
+      "status": "faster"
+    },
+    "first_lines": {
+      "oil_ms": 1.524542,
+      "native_ms": 1.941583,
+      "paired_median_pct": -19.78381717109327,
+      "interval_95_pct": [
+        -21.609739944675454,
+        -17.190239798064788
+      ],
+      "wins": 30,
+      "ties": 0,
+      "losses": 1,
+      "status": "faster"
+    },
+    "last_bytes": {
+      "oil_ms": 1.642667,
+      "native_ms": 2.640209,
+      "paired_median_pct": -37.22812034648496,
+      "interval_95_pct": [
+        -37.90170813891787,
+        -35.656432366225
+      ],
+      "wins": 31,
+      "ties": 0,
+      "losses": 0,
+      "status": "faster"
+    },
+    "last_lines": {
+      "oil_ms": 1.507708,
+      "native_ms": 1.512958,
+      "paired_median_pct": 1.106772862828226,
+      "interval_95_pct": [
+        -1.9881790973365265,
+        5.9798771376390505
+      ],
+      "wins": 14,
+      "ties": 0,
+      "losses": 17,
+      "status": "inconclusive"
+    },
+    "names": {
+      "oil_ms": 3.05125,
+      "native_ms": 14.8705,
+      "paired_median_pct": -79.48623112874483,
+      "interval_95_pct": [
+        -79.69735607158032,
+        -78.89588757446664
+      ],
+      "wins": 31,
+      "ties": 0,
+      "losses": 0,
+      "status": "faster"
+    },
+    "paste_pairs": {
+      "oil_ms": 2.846291,
+      "native_ms": 60.53,
+      "paired_median_pct": -95.2286436242991,
+      "interval_95_pct": [
+        -95.39485819974657,
+        -95.09602696314826
+      ],
+      "wins": 31,
+      "ties": 0,
+      "losses": 0,
+      "status": "faster"
+    },
+    "paste_serial": {
+      "oil_ms": 2.900375,
+      "native_ms": 60.109791,
+      "paired_median_pct": -95.16612891803969,
+      "interval_95_pct": [
+        -95.34268099500564,
+        -95.08285223743101
+      ],
+      "wins": 31,
+      "ties": 0,
+      "losses": 0,
+      "status": "faster"
+    },
+    "paths": {
+      "oil_ms": 3.03875,
+      "native_ms": 14.659417,
+      "paired_median_pct": -79.20338899484476,
+      "interval_95_pct": [
+        -79.51711117719529,
+        -78.46912620034453
+      ],
+      "wins": 31,
+      "ties": 0,
+      "losses": 0,
+      "status": "faster"
+    },
+    "singletons": {
+      "oil_ms": 4.564334,
+      "native_ms": 4.907667,
+      "paired_median_pct": -7.695164049403339,
+      "interval_95_pct": [
+        -10.430256895846167,
+        -5.369930057038509
+      ],
+      "wins": 31,
+      "ties": 0,
+      "losses": 0,
+      "status": "faster"
+    },
+    "sum": {
+      "oil_ms": 3.738875,
+      "native_ms": 23.45425,
+      "paired_median_pct": -84.04748819510323,
+      "interval_95_pct": [
+        -84.3247838540705,
+        -83.88880276850159
+      ],
+      "wins": 31,
+      "ties": 0,
+      "losses": 0,
+      "status": "faster"
+    },
+    "upper": {
+      "oil_ms": 2.7795,
+      "native_ms": 59.934375,
+      "paired_median_pct": -95.28294442205032,
+      "interval_95_pct": [
+        -95.4052742076079,
+        -95.18552191820197
+      ],
+      "wins": 31,
+      "ties": 0,
+      "losses": 0,
+      "status": "faster"
+    }
+  },
+  "columns": [
+    "case",
+    "first",
+    "oil_ns",
+    "native_ns"
+  ],
+  "rounds": [
+    [
+      [
+        "last_lines",
+        "oil",
+        1422500,
+        1413542
+      ],
+      [
+        "accepted",
+        "oil",
+        3041208,
+        15543125
+      ],
+      [
+        "names",
+        "oil",
+        2934958,
+        14838375
+      ],
+      [
+        "singletons",
+        "oil",
+        4695875,
+        4914250
+      ],
+      [
+        "sum",
+        "oil",
+        3622208,
+        24000958
+      ],
+      [
+        "filter",
+        "native",
+        5103542,
+        23297375
+      ],
+      [
+        "upper",
+        "native",
+        2810625,
+        61398125
+      ],
+      [
+        "last_bytes",
+        "oil",
+        1601792,
+        2513333
+      ],
+      [
+        "cut_bytes",
+        "native",
+        3231208,
+        32443084
+      ],
+      [
+        "delete_digits",
+        "oil",
+        2321167,
+        55990583
+      ],
+      [
+        "first_bytes",
+        "oil",
+        1532500,
+        2066209
+      ],
+      [
+        "paste_pairs",
+        "native",
+        2855459,
+        65622625
+      ],
+      [
+        "paste_serial",
+        "native",
+        2906041,
+        59884792
+      ],
+      [
+        "paths",
+        "native",
+        3001042,
+        14470750
+      ],
+      [
+        "duplicates",
+        "native",
+        4747292,
+        5469708
+      ],
+      [
+        "cut_field",
+        "native",
+        4550209,
+        16304000
+      ],
+      [
+        "first_lines",
+        "native",
+        1513042,
+        1717542
+      ]
+    ],
+    [
+      [
+        "sum",
+        "native",
+        4686250,
+        24043709
+      ],
+      [
+        "names",
+        "native",
+        3029542,
+        23866709
+      ],
+      [
+        "delete_digits",
+        "native",
+        2376834,
+        54626708
+      ],
+      [
+        "paste_serial",
+        "oil",
+        2735084,
+        62454208
+      ],
+      [
+        "duplicates",
+        "oil",
+        4843708,
+        5493042
+      ],
+      [
+        "accepted",
+        "native",
+        3135958,
+        15976458
+      ],
+      [
+        "singletons",
+        "native",
+        4615166,
+        4808042
+      ],
+      [
+        "upper",
+        "oil",
+        2691917,
+        61369917
+      ],
+      [
+        "cut_field",
+        "oil",
+        4607792,
+        15959167
+      ],
+      [
+        "paste_pairs",
+        "oil",
+        3238042,
+        65691750
+      ],
+      [
+        "paths",
+        "oil",
+        3706750,
+        15362458
+      ],
+      [
+        "first_lines",
+        "oil",
+        1768458,
+        1964750
+      ],
+      [
+        "filter",
+        "oil",
+        5227666,
+        24771375
+      ],
+      [
+        "last_bytes",
+        "native",
+        1765333,
+        2741458
+      ],
+      [
+        "first_bytes",
+        "native",
+        1688459,
+        2142417
+      ],
+      [
+        "last_lines",
+        "native",
+        1586500,
+        1432292
+      ],
+      [
+        "cut_bytes",
+        "oil",
+        3386917,
+        32163917
+      ]
+    ],
+    [
+      [
+        "filter",
+        "oil",
+        5082500,
+        22846458
+      ],
+      [
+        "accepted",
+        "native",
+        2944834,
+        15754500
+      ],
+      [
+        "delete_digits",
+        "native",
+        2311625,
+        52940792
+      ],
+      [
+        "first_lines",
+        "oil",
+        1482917,
+        1941583
+      ],
+      [
+        "paste_pairs",
+        "native",
+        2876208,
+        58471000
+      ],
+      [
+        "last_lines",
+        "oil",
+        1507708,
+        1538292
+      ],
+      [
+        "last_bytes",
+        "native",
+        1603208,
+        2449500
+      ],
+      [
+        "sum",
+        "oil",
+        3661166,
+        22645834
+      ],
+      [
+        "cut_bytes",
+        "native",
+        3383833,
+        32088959
+      ],
+      [
+        "names",
+        "oil",
+        2942000,
+        14636792
+      ],
+      [
+        "duplicates",
+        "oil",
+        4809042,
+        5356333
+      ],
+      [
+        "paste_serial",
+        "native",
+        2884833,
+        57959750
+      ],
+      [
+        "first_bytes",
+        "native",
+        1543208,
+        2102417
+      ],
+      [
+        "singletons",
+        "native",
+        4505833,
+        4936666
+      ],
+      [
+        "cut_field",
+        "native",
+        4584750,
+        16198500
+      ],
+      [
+        "paths",
+        "native",
+        2934542,
+        14647333
+      ],
+      [
+        "upper",
+        "native",
+        3300750,
+        68548708
+      ]
+    ],
+    [
+      [
+        "sum",
+        "native",
+        3915041,
+        23935708
+      ],
+      [
+        "accepted",
+        "oil",
+        2964250,
+        15841417
+      ],
+      [
+        "singletons",
+        "native",
+        4564125,
+        5147500
+      ],
+      [
+        "delete_digits",
+        "native",
+        2442209,
+        54957042
+      ],
+      [
+        "cut_bytes",
+        "native",
+        3188458,
+        34228125
+      ],
+      [
+        "upper",
+        "oil",
+        2540375,
+        61288750
+      ],
+      [
+        "cut_field",
+        "native",
+        4693666,
+        16484625
+      ],
+      [
+        "duplicates",
+        "native",
+        4783875,
+        5436958
+      ],
+      [
+        "names",
+        "oil",
+        3123042,
+        14848625
+      ],
+      [
+        "first_bytes",
+        "native",
+        1671542,
+        1987125
+      ],
+      [
+        "filter",
+        "oil",
+        5165291,
+        24261708
+      ],
+      [
+        "paste_serial",
+        "native",
+        2909709,
+        62498916
+      ],
+      [
+        "first_lines",
+        "native",
+        1623375,
+        2023750
+      ],
+      [
+        "last_bytes",
+        "native",
+        1579875,
+        2468459
+      ],
+      [
+        "paths",
+        "native",
+        2991500,
+        14507875
+      ],
+      [
+        "paste_pairs",
+        "oil",
+        2709250,
+        59484833
+      ],
+      [
+        "last_lines",
+        "native",
+        1488000,
+        1526542
+      ]
+    ],
+    [
+      [
+        "cut_bytes",
+        "oil",
+        3159375,
+        33763125
+      ],
+      [
+        "first_bytes",
+        "native",
+        1556500,
+        1925417
+      ],
+      [
+        "filter",
+        "oil",
+        5156000,
+        24236000
+      ],
+      [
+        "upper",
+        "native",
+        2535959,
+        61692167
+      ],
+      [
+        "first_lines",
+        "native",
+        1576166,
+        1955083
+      ],
+      [
+        "accepted",
+        "oil",
+        3064500,
+        15699208
+      ],
+      [
+        "duplicates",
+        "oil",
+        4934042,
+        5431958
+      ],
+      [
+        "sum",
+        "native",
+        3673000,
+        24148125
+      ],
+      [
+        "paths",
+        "native",
+        3071209,
+        14760583
+      ],
+      [
+        "last_lines",
+        "oil",
+        1670208,
+        1644958
+      ],
+      [
+        "cut_field",
+        "oil",
+        4548542,
+        16198208
+      ],
+      [
+        "paste_serial",
+        "native",
+        2884583,
+        59489959
+      ],
+      [
+        "paste_pairs",
+        "oil",
+        2794250,
+        67393625
+      ],
+      [
+        "singletons",
+        "native",
+        4357083,
+        5158584
+      ],
+      [
+        "last_bytes",
+        "oil",
+        1600708,
+        2590958
+      ],
+      [
+        "delete_digits",
+        "oil",
+        2185375,
+        53278334
+      ],
+      [
+        "names",
+        "native",
+        2982000,
+        14978166
+      ]
+    ],
+    [
+      [
+        "delete_digits",
+        "oil",
+        2358542,
+        55255500
+      ],
+      [
+        "last_bytes",
+        "native",
+        1528375,
+        2721875
+      ],
+      [
+        "cut_bytes",
+        "native",
+        3235834,
+        34184625
+      ],
+      [
+        "filter",
+        "oil",
+        5082917,
+        24305667
+      ],
+      [
+        "last_lines",
+        "oil",
+        1598917,
+        1355334
+      ],
+      [
+        "duplicates",
+        "native",
+        4906416,
+        5455542
+      ],
+      [
+        "accepted",
+        "oil",
+        3328208,
+        15789250
+      ],
+      [
+        "paste_serial",
+        "native",
+        2820125,
+        60552541
+      ],
+      [
+        "sum",
+        "oil",
+        3765500,
+        23424541
+      ],
+      [
+        "singletons",
+        "oil",
+        4334667,
+        4941167
+      ],
+      [
+        "upper",
+        "native",
+        2552125,
+        59934375
+      ],
+      [
+        "cut_field",
+        "oil",
+        4568167,
+        16126875
+      ],
+      [
+        "first_lines",
+        "oil",
+        1694666,
+        1824042
+      ],
+      [
+        "paste_pairs",
+        "native",
+        2848250,
+        58080458
+      ],
+      [
+        "names",
+        "oil",
+        2970042,
+        14735791
+      ],
+      [
+        "paths",
+        "oil",
+        2983167,
+        14377917
+      ],
+      [
+        "first_bytes",
+        "native",
+        1482250,
+        2026750
+      ]
+    ],
+    [
+      [
+        "cut_bytes",
+        "oil",
+        3083833,
+        32834667
+      ],
+      [
+        "singletons",
+        "oil",
+        4679042,
+        4893041
+      ],
+      [
+        "paste_pairs",
+        "native",
+        2841666,
+        61088875
+      ],
+      [
+        "accepted",
+        "oil",
+        3029417,
+        15572583
+      ],
+      [
+        "last_bytes",
+        "oil",
+        1720417,
+        2646834
+      ],
+      [
+        "last_lines",
+        "oil",
+        1379292,
+        1398917
+      ],
+      [
+        "first_bytes",
+        "native",
+        1545833,
+        1869667
+      ],
+      [
+        "cut_field",
+        "native",
+        4297542,
+        15711416
+      ],
+      [
+        "sum",
+        "native",
+        3626875,
+        23703000
+      ],
+      [
+        "first_lines",
+        "native",
+        1393916,
+        1724834
+      ],
+      [
+        "names",
+        "native",
+        3040583,
+        14952458
+      ],
+      [
+        "filter",
+        "native",
+        4833208,
+        23394625
+      ],
+      [
+        "paths",
+        "oil",
+        3176083,
+        14622583
+      ],
+      [
+        "duplicates",
+        "oil",
+        4847125,
+        5389000
+      ],
+      [
+        "upper",
+        "oil",
+        3061375,
+        60490416
+      ],
+      [
+        "delete_digits",
+        "native",
+        2238333,
+        55079166
+      ],
+      [
+        "paste_serial",
+        "oil",
+        2726709,
+        61117000
+      ]
+    ],
+    [
+      [
+        "last_lines",
+        "oil",
+        1536542,
+        1549000
+      ],
+      [
+        "filter",
+        "oil",
+        5122625,
+        23383708
+      ],
+      [
+        "names",
+        "native",
+        3027375,
+        14765792
+      ],
+      [
+        "upper",
+        "oil",
+        2911584,
+        59998959
+      ],
+      [
+        "paste_pairs",
+        "native",
+        2747916,
+        61203083
+      ],
+      [
+        "accepted",
+        "oil",
+        2972125,
+        15688584
+      ],
+      [
+        "paths",
+        "native",
+        2946625,
+        14847791
+      ],
+      [
+        "cut_bytes",
+        "oil",
+        3249000,
+        33448292
+      ],
+      [
+        "paste_serial",
+        "oil",
+        2842791,
+        58656833
+      ],
+      [
+        "first_lines",
+        "oil",
+        1517709,
+        1922042
+      ],
+      [
+        "last_bytes",
+        "oil",
+        1535167,
+        2663875
+      ],
+      [
+        "singletons",
+        "native",
+        4564334,
+        4941708
+      ],
+      [
+        "first_bytes",
+        "oil",
+        1792000,
+        2041792
+      ],
+      [
+        "cut_field",
+        "oil",
+        4602417,
+        16848167
+      ],
+      [
+        "delete_digits",
+        "native",
+        2592084,
+        57076792
+      ],
+      [
+        "sum",
+        "native",
+        3798833,
+        24926333
+      ],
+      [
+        "duplicates",
+        "oil",
+        4819542,
+        5716833
+      ]
+    ],
+    [
+      [
+        "paths",
+        "native",
+        2964291,
+        14951959
+      ],
+      [
+        "sum",
+        "native",
+        5410583,
+        24323042
+      ],
+      [
+        "first_bytes",
+        "oil",
+        1423125,
+        1811125
+      ],
+      [
+        "last_bytes",
+        "oil",
+        1642667,
+        2603792
+      ],
+      [
+        "cut_bytes",
+        "oil",
+        3313625,
+        33261041
+      ],
+      [
+        "duplicates",
+        "native",
+        4835167,
+        5542167
+      ],
+      [
+        "accepted",
+        "native",
+        3109333,
+        15989334
+      ],
+      [
+        "names",
+        "oil",
+        5495750,
+        14681583
+      ],
+      [
+        "last_lines",
+        "native",
+        1445000,
+        1347000
+      ],
+      [
+        "upper",
+        "native",
+        2855000,
+        60879875
+      ],
+      [
+        "paste_pairs",
+        "native",
+        2790167,
+        61337792
+      ],
+      [
+        "cut_field",
+        "native",
+        4498791,
+        16115667
+      ],
+      [
+        "filter",
+        "native",
+        5089625,
+        23225708
+      ],
+      [
+        "paste_serial",
+        "native",
+        2764625,
+        58880500
+      ],
+      [
+        "first_lines",
+        "native",
+        1465375,
+        1869333
+      ],
+      [
+        "singletons",
+        "oil",
+        4397625,
+        4772833
+      ],
+      [
+        "delete_digits",
+        "native",
+        2345750,
+        52041209
+      ]
+    ],
+    [
+      [
+        "delete_digits",
+        "native",
+        2674084,
+        57559792
+      ],
+      [
+        "last_bytes",
+        "oil",
+        1673042,
+        2689791
+      ],
+      [
+        "cut_bytes",
+        "native",
+        3358875,
+        33346000
+      ],
+      [
+        "duplicates",
+        "native",
+        4917708,
+        5590958
+      ],
+      [
+        "first_lines",
+        "native",
+        1575458,
+        1869333
+      ],
+      [
+        "sum",
+        "oil",
+        3834084,
+        23767333
+      ],
+      [
+        "singletons",
+        "native",
+        4559625,
+        4841125
+      ],
+      [
+        "names",
+        "native",
+        3369416,
+        14870750
+      ],
+      [
+        "last_lines",
+        "native",
+        1750250,
+        1590166
+      ],
+      [
+        "first_bytes",
+        "oil",
+        1724792,
+        2048667
+      ],
+      [
+        "cut_field",
+        "native",
+        4550125,
+        16208250
+      ],
+      [
+        "paths",
+        "native",
+        3210750,
+        14854625
+      ],
+      [
+        "paste_serial",
+        "oil",
+        2948833,
+        60844167
+      ],
+      [
+        "filter",
+        "oil",
+        5251209,
+        23749791
+      ],
+      [
+        "paste_pairs",
+        "oil",
+        2936750,
+        61239500
+      ],
+      [
+        "accepted",
+        "native",
+        3165875,
+        16034708
+      ],
+      [
+        "upper",
+        "native",
+        2885417,
+        59932083
+      ]
+    ],
+    [
+      [
+        "first_bytes",
+        "oil",
+        1748125,
+        2192875
+      ],
+      [
+        "duplicates",
+        "native",
+        4875792,
+        5425125
+      ],
+      [
+        "last_lines",
+        "oil",
+        1596542,
+        1814042
+      ],
+      [
+        "accepted",
+        "native",
+        3072250,
+        15662959
+      ],
+      [
+        "sum",
+        "native",
+        3714458,
+        23696375
+      ],
+      [
+        "cut_field",
+        "oil",
+        4587958,
+        16433125
+      ],
+      [
+        "paste_pairs",
+        "native",
+        2941250,
+        61263541
+      ],
+      [
+        "last_bytes",
+        "oil",
+        1759958,
+        2670542
+      ],
+      [
+        "delete_digits",
+        "native",
+        2435125,
+        53428959
+      ],
+      [
+        "filter",
+        "native",
+        5087250,
+        23741667
+      ],
+      [
+        "names",
+        "native",
+        3930958,
+        15146875
+      ],
+      [
+        "paste_serial",
+        "oil",
+        3437958,
+        59638625
+      ],
+      [
+        "paths",
+        "native",
+        3155834,
+        14657250
+      ],
+      [
+        "singletons",
+        "oil",
+        4758458,
+        5330750
+      ],
+      [
+        "upper",
+        "oil",
+        2734833,
+        58343041
+      ],
+      [
+        "cut_bytes",
+        "native",
+        3495541,
+        33726292
+      ],
+      [
+        "first_lines",
+        "oil",
+        1740541,
+        1923208
+      ]
+    ],
+    [
+      [
+        "last_bytes",
+        "native",
+        1760500,
+        2787458
+      ],
+      [
+        "sum",
+        "oil",
+        3797917,
+        23733291
+      ],
+      [
+        "first_lines",
+        "oil",
+        1694417,
+        1977375
+      ],
+      [
+        "singletons",
+        "native",
+        4553833,
+        4907375
+      ],
+      [
+        "filter",
+        "oil",
+        5118750,
+        23420250
+      ],
+      [
+        "paste_serial",
+        "native",
+        3152209,
+        58523750
+      ],
+      [
+        "delete_digits",
+        "oil",
+        2454083,
+        51023417
+      ],
+      [
+        "upper",
+        "oil",
+        2769292,
+        58132167
+      ],
+      [
+        "last_lines",
+        "oil",
+        1639583,
+        1545500
+      ],
+      [
+        "cut_field",
+        "oil",
+        4672708,
+        16255834
+      ],
+      [
+        "paths",
+        "native",
+        3247166,
+        14676750
+      ],
+      [
+        "cut_bytes",
+        "oil",
+        3402667,
+        32355084
+      ],
+      [
+        "accepted",
+        "oil",
+        2993875,
+        15758125
+      ],
+      [
+        "names",
+        "oil",
+        2983292,
+        14778667
+      ],
+      [
+        "paste_pairs",
+        "oil",
+        2596792,
+        61490875
+      ],
+      [
+        "first_bytes",
+        "oil",
+        1573625,
+        2026375
+      ],
+      [
+        "duplicates",
+        "native",
+        4699125,
+        5385084
+      ]
+    ],
+    [
+      [
+        "sum",
+        "oil",
+        3593750,
+        23674917
+      ],
+      [
+        "names",
+        "native",
+        3050500,
+        14870500
+      ],
+      [
+        "first_bytes",
+        "oil",
+        1636334,
+        2057250
+      ],
+      [
+        "paste_pairs",
+        "oil",
+        2724250,
+        58846541
+      ],
+      [
+        "duplicates",
+        "oil",
+        4850083,
+        5427917
+      ],
+      [
+        "last_lines",
+        "oil",
+        1416209,
+        1535916
+      ],
+      [
+        "paste_serial",
+        "native",
+        2687625,
+        61145166
+      ],
+      [
+        "delete_digits",
+        "oil",
+        2277458,
+        55088750
+      ],
+      [
+        "singletons",
+        "oil",
+        4622458,
+        4759750
+      ],
+      [
+        "last_bytes",
+        "native",
+        1519041,
+        2498375
+      ],
+      [
+        "first_lines",
+        "native",
+        1623250,
+        1969000
+      ],
+      [
+        "accepted",
+        "native",
+        3089167,
+        15950666
+      ],
+      [
+        "cut_field",
+        "oil",
+        4521458,
+        16278667
+      ],
+      [
+        "upper",
+        "native",
+        2726667,
+        60451083
+      ],
+      [
+        "filter",
+        "native",
+        5136667,
+        23761917
+      ],
+      [
+        "paths",
+        "native",
+        2881458,
+        14328333
+      ],
+      [
+        "cut_bytes",
+        "native",
+        3300792,
+        33557250
+      ]
+    ],
+    [
+      [
+        "cut_field",
+        "oil",
+        4589875,
+        16344458
+      ],
+      [
+        "accepted",
+        "native",
+        3024000,
+        15719708
+      ],
+      [
+        "delete_digits",
+        "oil",
+        2315708,
+        53058625
+      ],
+      [
+        "filter",
+        "native",
+        6979958,
+        24214000
+      ],
+      [
+        "first_lines",
+        "native",
+        1483916,
+        1945834
+      ],
+      [
+        "first_bytes",
+        "native",
+        1499375,
+        1954083
+      ],
+      [
+        "upper",
+        "oil",
+        2565125,
+        60036667
+      ],
+      [
+        "paste_pairs",
+        "native",
+        2568792,
+        61393417
+      ],
+      [
+        "sum",
+        "native",
+        3617167,
+        23685333
+      ],
+      [
+        "last_bytes",
+        "oil",
+        1673917,
+        2666667
+      ],
+      [
+        "cut_bytes",
+        "native",
+        3272208,
+        33835292
+      ],
+      [
+        "paths",
+        "native",
+        3065541,
+        14557541
+      ],
+      [
+        "names",
+        "oil",
+        3058459,
+        14567709
+      ],
+      [
+        "duplicates",
+        "native",
+        4689541,
+        5497084
+      ],
+      [
+        "last_lines",
+        "native",
+        1459125,
+        1407458
+      ],
+      [
+        "singletons",
+        "oil",
+        4595875,
+        5188375
+      ],
+      [
+        "paste_serial",
+        "oil",
+        2725875,
+        61687292
+      ]
+    ],
+    [
+      [
+        "cut_bytes",
+        "oil",
+        3352958,
+        33787083
+      ],
+      [
+        "last_bytes",
+        "oil",
+        1605250,
+        2562417
+      ],
+      [
+        "duplicates",
+        "oil",
+        4679375,
+        5497875
+      ],
+      [
+        "paste_serial",
+        "native",
+        2776417,
+        61456458
+      ],
+      [
+        "filter",
+        "oil",
+        5097000,
+        23881917
+      ],
+      [
+        "singletons",
+        "oil",
+        4544417,
+        4767875
+      ],
+      [
+        "names",
+        "oil",
+        3010916,
+        14830167
+      ],
+      [
+        "first_bytes",
+        "native",
+        1488666,
+        1948083
+      ],
+      [
+        "last_lines",
+        "oil",
+        1830750,
+        2013375
+      ],
+      [
+        "paste_pairs",
+        "native",
+        2826542,
+        61377958
+      ],
+      [
+        "delete_digits",
+        "native",
+        2255166,
+        53535667
+      ],
+      [
+        "cut_field",
+        "native",
+        4470542,
+        16297042
+      ],
+      [
+        "upper",
+        "native",
+        2894709,
+        60524208
+      ],
+      [
+        "sum",
+        "oil",
+        3618375,
+        23675000
+      ],
+      [
+        "first_lines",
+        "oil",
+        1383834,
+        1815708
+      ],
+      [
+        "accepted",
+        "oil",
+        2963792,
+        15821750
+      ],
+      [
+        "paths",
+        "oil",
+        2762833,
+        14748000
+      ]
+    ],
+    [
+      [
+        "filter",
+        "native",
+        5042875,
+        24085125
+      ],
+      [
+        "names",
+        "native",
+        3048167,
+        14951291
+      ],
+      [
+        "last_bytes",
+        "native",
+        1565333,
+        2595083
+      ],
+      [
+        "sum",
+        "native",
+        3835542,
+        23861166
+      ],
+      [
+        "paths",
+        "native",
+        2990584,
+        14690916
+      ],
+      [
+        "singletons",
+        "oil",
+        4298542,
+        4819708
+      ],
+      [
+        "first_bytes",
+        "oil",
+        1631375,
+        2052583
+      ],
+      [
+        "last_lines",
+        "oil",
+        1494792,
+        1502209
+      ],
+      [
+        "paste_serial",
+        "oil",
+        2823250,
+        61559333
+      ],
+      [
+        "upper",
+        "oil",
+        2806167,
+        60080875
+      ],
+      [
+        "delete_digits",
+        "oil",
+        2401458,
+        51630709
+      ],
+      [
+        "duplicates",
+        "native",
+        4981458,
+        5507167
+      ],
+      [
+        "cut_bytes",
+        "oil",
+        3347083,
+        32569583
+      ],
+      [
+        "accepted",
+        "oil",
+        3052917,
+        15614916
+      ],
+      [
+        "first_lines",
+        "native",
+        1454625,
+        1772459
+      ],
+      [
+        "cut_field",
+        "oil",
+        4468125,
+        16036500
+      ],
+      [
+        "paste_pairs",
+        "native",
+        2905542,
+        59230209
+      ]
+    ],
+    [
+      [
+        "last_lines",
+        "oil",
+        1583000,
+        1316958
+      ],
+      [
+        "cut_field",
+        "native",
+        4508875,
+        16134167
+      ],
+      [
+        "paste_serial",
+        "native",
+        2679000,
+        57530458
+      ],
+      [
+        "paste_pairs",
+        "oil",
+        2696541,
+        55375417
+      ],
+      [
+        "paths",
+        "native",
+        2973958,
+        14714542
+      ],
+      [
+        "delete_digits",
+        "native",
+        2421917,
+        53445958
+      ],
+      [
+        "duplicates",
+        "native",
+        4815625,
+        5475292
+      ],
+      [
+        "names",
+        "oil",
+        2998417,
+        14959625
+      ],
+      [
+        "first_bytes",
+        "oil",
+        1667750,
+        1950291
+      ],
+      [
+        "upper",
+        "native",
+        2710541,
+        58378000
+      ],
+      [
+        "accepted",
+        "native",
+        2916167,
+        15720000
+      ],
+      [
+        "filter",
+        "oil",
+        5026375,
+        23379958
+      ],
+      [
+        "last_bytes",
+        "oil",
+        1655333,
+        2321084
+      ],
+      [
+        "first_lines",
+        "oil",
+        1461625,
+        1743584
+      ],
+      [
+        "cut_bytes",
+        "native",
+        3268875,
+        32601792
+      ],
+      [
+        "singletons",
+        "native",
+        4743083,
+        4877500
+      ],
+      [
+        "sum",
+        "oil",
+        3623458,
+        23325584
+      ]
+    ],
+    [
+      [
+        "accepted",
+        "native",
+        2902833,
+        15733917
+      ],
+      [
+        "last_bytes",
+        "native",
+        1527750,
+        2512084
+      ],
+      [
+        "names",
+        "native",
+        3016625,
+        14911250
+      ],
+      [
+        "cut_field",
+        "oil",
+        4506500,
+        15983000
+      ],
+      [
+        "sum",
+        "native",
+        3644084,
+        23319292
+      ],
+      [
+        "paste_pairs",
+        "oil",
+        2846291,
+        59653708
+      ],
+      [
+        "delete_digits",
+        "oil",
+        2267792,
+        53780333
+      ],
+      [
+        "cut_bytes",
+        "native",
+        3354625,
+        33109167
+      ],
+      [
+        "paths",
+        "oil",
+        3028541,
+        14562666
+      ],
+      [
+        "last_lines",
+        "oil",
+        1423541,
+        1549000
+      ],
+      [
+        "first_lines",
+        "oil",
+        1524542,
+        1972875
+      ],
+      [
+        "paste_serial",
+        "oil",
+        2920333,
+        59390792
+      ],
+      [
+        "upper",
+        "native",
+        2764625,
+        58609125
+      ],
+      [
+        "filter",
+        "native",
+        5124583,
+        23398333
+      ],
+      [
+        "first_bytes",
+        "oil",
+        1639375,
+        2002917
+      ],
+      [
+        "singletons",
+        "oil",
+        4594750,
+        4683667
+      ],
+      [
+        "duplicates",
+        "oil",
+        4850500,
+        5391959
+      ]
+    ],
+    [
+      [
+        "paste_serial",
+        "oil",
+        2900375,
+        60001083
+      ],
+      [
+        "last_lines",
+        "native",
+        1655833,
+        1454500
+      ],
+      [
+        "filter",
+        "native",
+        5110125,
+        23611958
+      ],
+      [
+        "paste_pairs",
+        "native",
+        2702083,
+        60154542
+      ],
+      [
+        "sum",
+        "native",
+        3628625,
+        23374125
+      ],
+      [
+        "cut_bytes",
+        "native",
+        3253750,
+        33030708
+      ],
+      [
+        "duplicates",
+        "native",
+        4902667,
+        5556083
+      ],
+      [
+        "first_bytes",
+        "oil",
+        1637959,
+        2194292
+      ],
+      [
+        "names",
+        "oil",
+        2939625,
+        14841125
+      ],
+      [
+        "delete_digits",
+        "native",
+        2427333,
+        54315125
+      ],
+      [
+        "cut_field",
+        "oil",
+        4435583,
+        15972875
+      ],
+      [
+        "last_bytes",
+        "oil",
+        1509042,
+        2469709
+      ],
+      [
+        "first_lines",
+        "native",
+        1411834,
+        1784416
+      ],
+      [
+        "paths",
+        "oil",
+        3006666,
+        14487125
+      ],
+      [
+        "singletons",
+        "native",
+        4504500,
+        5029042
+      ],
+      [
+        "accepted",
+        "native",
+        3060083,
+        15970459
+      ],
+      [
+        "upper",
+        "oil",
+        2652792,
+        61264750
+      ]
+    ],
+    [
+      [
+        "accepted",
+        "oil",
+        2934875,
+        15702625
+      ],
+      [
+        "duplicates",
+        "native",
+        4958916,
+        5416500
+      ],
+      [
+        "first_bytes",
+        "native",
+        1624500,
+        1903750
+      ],
+      [
+        "names",
+        "native",
+        2918333,
+        14632459
+      ],
+      [
+        "paths",
+        "oil",
+        2920625,
+        14514583
+      ],
+      [
+        "cut_bytes",
+        "native",
+        3258500,
+        32979500
+      ],
+      [
+        "last_lines",
+        "native",
+        1397875,
+        1366792
+      ],
+      [
+        "first_lines",
+        "oil",
+        1462459,
+        1853834
+      ],
+      [
+        "sum",
+        "native",
+        3713083,
+        23364625
+      ],
+      [
+        "delete_digits",
+        "oil",
+        2208291,
+        54256541
+      ],
+      [
+        "paste_pairs",
+        "oil",
+        2806750,
+        57917291
+      ],
+      [
+        "upper",
+        "native",
+        5413875,
+        58942375
+      ],
+      [
+        "paste_serial",
+        "native",
+        2841708,
+        60143375
+      ],
+      [
+        "filter",
+        "native",
+        5070333,
+        23519375
+      ],
+      [
+        "cut_field",
+        "native",
+        4509375,
+        16294833
+      ],
+      [
+        "last_bytes",
+        "native",
+        1510667,
+        2640209
+      ],
+      [
+        "singletons",
+        "oil",
+        4474083,
+        4777833
+      ]
+    ],
+    [
+      [
+        "first_bytes",
+        "native",
+        1456625,
+        2039417
+      ],
+      [
+        "filter",
+        "native",
+        5046792,
+        23593625
+      ],
+      [
+        "names",
+        "oil",
+        3049292,
+        14699875
+      ],
+      [
+        "paths",
+        "native",
+        3205750,
+        14569542
+      ],
+      [
+        "upper",
+        "oil",
+        2553291,
+        59033125
+      ],
+      [
+        "first_lines",
+        "oil",
+        1596375,
+        1718667
+      ],
+      [
+        "duplicates",
+        "oil",
+        4757125,
+        5498000
+      ],
+      [
+        "cut_bytes",
+        "oil",
+        3201625,
+        32696917
+      ],
+      [
+        "paste_pairs",
+        "oil",
+        2830333,
+        60497083
+      ],
+      [
+        "accepted",
+        "oil",
+        3060750,
+        15572208
+      ],
+      [
+        "paste_serial",
+        "native",
+        3073125,
+        61686375
+      ],
+      [
+        "singletons",
+        "native",
+        4586375,
+        4863209
+      ],
+      [
+        "cut_field",
+        "oil",
+        4422959,
+        16070167
+      ],
+      [
+        "last_bytes",
+        "native",
+        1734291,
+        2578459
+      ],
+      [
+        "sum",
+        "native",
+        3817791,
+        23336292
+      ],
+      [
+        "last_lines",
+        "native",
+        1432125,
+        1487500
+      ],
+      [
+        "delete_digits",
+        "native",
+        3424958,
+        54679833
+      ]
+    ],
+    [
+      [
+        "first_bytes",
+        "native",
+        1528042,
+        2081083
+      ],
+      [
+        "accepted",
+        "oil",
+        3132500,
+        15803667
+      ],
+      [
+        "paths",
+        "oil",
+        3013417,
+        14711875
+      ],
+      [
+        "paste_pairs",
+        "oil",
+        2847625,
+        58000958
+      ],
+      [
+        "first_lines",
+        "native",
+        1471917,
+        2018750
+      ],
+      [
+        "paste_serial",
+        "oil",
+        2727500,
+        60812666
+      ],
+      [
+        "filter",
+        "native",
+        5142167,
+        23612875
+      ],
+      [
+        "cut_field",
+        "native",
+        4644584,
+        19550000
+      ],
+      [
+        "delete_digits",
+        "native",
+        2346834,
+        54354542
+      ],
+      [
+        "sum",
+        "native",
+        3835292,
+        22563875
+      ],
+      [
+        "last_lines",
+        "native",
+        1493750,
+        1566834
+      ],
+      [
+        "duplicates",
+        "native",
+        4837667,
+        5590292
+      ],
+      [
+        "names",
+        "native",
+        3324458,
+        14939542
+      ],
+      [
+        "upper",
+        "oil",
+        2613000,
+        63686333
+      ],
+      [
+        "last_bytes",
+        "oil",
+        1640042,
+        5742084
+      ],
+      [
+        "singletons",
+        "native",
+        4568542,
+        4827791
+      ],
+      [
+        "cut_bytes",
+        "oil",
+        3399625,
+        33321292
+      ]
+    ],
+    [
+      [
+        "paste_pairs",
+        "native",
+        2897417,
+        60957500
+      ],
+      [
+        "filter",
+        "native",
+        5001167,
+        23781916
+      ],
+      [
+        "singletons",
+        "oil",
+        4526667,
+        4904041
+      ],
+      [
+        "cut_bytes",
+        "oil",
+        3161667,
+        33313416
+      ],
+      [
+        "first_bytes",
+        "native",
+        1478042,
+        2154584
+      ],
+      [
+        "paths",
+        "oil",
+        3025792,
+        14496833
+      ],
+      [
+        "paste_serial",
+        "oil",
+        2905583,
+        60376708
+      ],
+      [
+        "accepted",
+        "oil",
+        3270708,
+        15723500
+      ],
+      [
+        "sum",
+        "oil",
+        3697584,
+        23325875
+      ],
+      [
+        "cut_field",
+        "native",
+        4503250,
+        16461667
+      ],
+      [
+        "duplicates",
+        "oil",
+        4915958,
+        5515791
+      ],
+      [
+        "last_lines",
+        "native",
+        1385500,
+        1441458
+      ],
+      [
+        "delete_digits",
+        "oil",
+        2318625,
+        55058333
+      ],
+      [
+        "names",
+        "native",
+        3073333,
+        14834208
+      ],
+      [
+        "first_lines",
+        "native",
+        1575083,
+        1738500
+      ],
+      [
+        "last_bytes",
+        "native",
+        1594417,
+        2418416
+      ],
+      [
+        "upper",
+        "oil",
+        2756833,
+        59792750
+      ]
+    ],
+    [
+      [
+        "first_lines",
+        "native",
+        1506917,
+        1955750
+      ],
+      [
+        "sum",
+        "oil",
+        3718708,
+        23523666
+      ],
+      [
+        "accepted",
+        "oil",
+        3078541,
+        15609959
+      ],
+      [
+        "paste_pairs",
+        "native",
+        3163000,
+        60530000
+      ],
+      [
+        "delete_digits",
+        "oil",
+        2507500,
+        55573459
+      ],
+      [
+        "duplicates",
+        "oil",
+        5480667,
+        5528666
+      ],
+      [
+        "last_bytes",
+        "native",
+        1813416,
+        2818333
+      ],
+      [
+        "cut_field",
+        "native",
+        4558708,
+        16351500
+      ],
+      [
+        "upper",
+        "native",
+        2754792,
+        57564709
+      ],
+      [
+        "paths",
+        "oil",
+        3038750,
+        14421292
+      ],
+      [
+        "paste_serial",
+        "native",
+        2923333,
+        60109791
+      ],
+      [
+        "cut_bytes",
+        "native",
+        3437125,
+        32303375
+      ],
+      [
+        "filter",
+        "oil",
+        5138583,
+        23220542
+      ],
+      [
+        "first_bytes",
+        "oil",
+        1559917,
+        2002458
+      ],
+      [
+        "singletons",
+        "native",
+        4592666,
+        5027833
+      ],
+      [
+        "last_lines",
+        "native",
+        1555167,
+        1332750
+      ],
+      [
+        "names",
+        "native",
+        3029417,
+        14949583
+      ]
+    ],
+    [
+      [
+        "cut_bytes",
+        "native",
+        3445625,
+        33395833
+      ],
+      [
+        "paste_pairs",
+        "oil",
+        2989125,
+        60803084
+      ],
+      [
+        "paths",
+        "native",
+        3435542,
+        14896625
+      ],
+      [
+        "first_bytes",
+        "oil",
+        1700750,
+        2256542
+      ],
+      [
+        "paste_serial",
+        "oil",
+        3061250,
+        58695958
+      ],
+      [
+        "duplicates",
+        "native",
+        4976042,
+        5665708
+      ],
+      [
+        "names",
+        "native",
+        3261334,
+        14867584
+      ],
+      [
+        "singletons",
+        "native",
+        4712709,
+        4923417
+      ],
+      [
+        "first_lines",
+        "oil",
+        1526250,
+        2155583
+      ],
+      [
+        "delete_digits",
+        "oil",
+        2506292,
+        53154041
+      ],
+      [
+        "upper",
+        "native",
+        2977750,
+        58555417
+      ],
+      [
+        "filter",
+        "oil",
+        5133709,
+        22577375
+      ],
+      [
+        "accepted",
+        "oil",
+        2911792,
+        16026209
+      ],
+      [
+        "last_bytes",
+        "oil",
+        1847250,
+        2496750
+      ],
+      [
+        "cut_field",
+        "native",
+        4591125,
+        16200500
+      ],
+      [
+        "last_lines",
+        "native",
+        1736334,
+        1538625
+      ],
+      [
+        "sum",
+        "oil",
+        3930667,
+        23109667
+      ]
+    ],
+    [
+      [
+        "paths",
+        "native",
+        3162542,
+        14659417
+      ],
+      [
+        "first_lines",
+        "oil",
+        1731500,
+        2169791
+      ],
+      [
+        "last_bytes",
+        "oil",
+        1727334,
+        2724458
+      ],
+      [
+        "accepted",
+        "native",
+        3126250,
+        15773959
+      ],
+      [
+        "last_lines",
+        "oil",
+        1488250,
+        1512958
+      ],
+      [
+        "cut_bytes",
+        "native",
+        4661333,
+        33385584
+      ],
+      [
+        "duplicates",
+        "oil",
+        5501333,
+        6055750
+      ],
+      [
+        "singletons",
+        "native",
+        4620459,
+        5653292
+      ],
+      [
+        "paste_serial",
+        "oil",
+        2913125,
+        57621666
+      ],
+      [
+        "sum",
+        "oil",
+        4119583,
+        22691959
+      ],
+      [
+        "names",
+        "native",
+        3307500,
+        15150875
+      ],
+      [
+        "first_bytes",
+        "native",
+        1780083,
+        2208542
+      ],
+      [
+        "cut_field",
+        "oil",
+        4636125,
+        16263834
+      ],
+      [
+        "paste_pairs",
+        "oil",
+        2957041,
+        56084833
+      ],
+      [
+        "delete_digits",
+        "native",
+        2796500,
+        54232000
+      ],
+      [
+        "filter",
+        "native",
+        5219917,
+        23956083
+      ],
+      [
+        "upper",
+        "native",
+        2903666,
+        59511084
+      ]
+    ],
+    [
+      [
+        "first_bytes",
+        "native",
+        1832333,
+        2216000
+      ],
+      [
+        "duplicates",
+        "oil",
+        4955375,
+        5826625
+      ],
+      [
+        "last_bytes",
+        "oil",
+        1882667,
+        2819625
+      ],
+      [
+        "sum",
+        "oil",
+        3825292,
+        22889000
+      ],
+      [
+        "cut_field",
+        "native",
+        4722750,
+        16393583
+      ],
+      [
+        "paste_pairs",
+        "oil",
+        2904917,
+        57617625
+      ],
+      [
+        "accepted",
+        "native",
+        3220458,
+        15935291
+      ],
+      [
+        "paths",
+        "oil",
+        3068750,
+        14833708
+      ],
+      [
+        "paste_serial",
+        "oil",
+        3092667,
+        57583125
+      ],
+      [
+        "names",
+        "oil",
+        3242708,
+        14999750
+      ],
+      [
+        "cut_bytes",
+        "oil",
+        3406292,
+        31558750
+      ],
+      [
+        "upper",
+        "native",
+        2812625,
+        57804083
+      ],
+      [
+        "filter",
+        "native",
+        5128875,
+        22907792
+      ],
+      [
+        "singletons",
+        "oil",
+        4492291,
+        4983167
+      ],
+      [
+        "first_lines",
+        "native",
+        1492375,
+        1931583
+      ],
+      [
+        "last_lines",
+        "native",
+        1502875,
+        1482916
+      ],
+      [
+        "delete_digits",
+        "native",
+        2358209,
+        54057084
+      ]
+    ],
+    [
+      [
+        "sum",
+        "native",
+        3801833,
+        23597458
+      ],
+      [
+        "first_bytes",
+        "oil",
+        1598583,
+        2064750
+      ],
+      [
+        "singletons",
+        "oil",
+        4455625,
+        5116542
+      ],
+      [
+        "paste_serial",
+        "oil",
+        2878541,
+        60019333
+      ],
+      [
+        "last_lines",
+        "native",
+        1556834,
+        1539792
+      ],
+      [
+        "filter",
+        "oil",
+        17384041,
+        23417541
+      ],
+      [
+        "cut_field",
+        "oil",
+        4619875,
+        16261292
+      ],
+      [
+        "paths",
+        "oil",
+        3154500,
+        14633000
+      ],
+      [
+        "first_lines",
+        "native",
+        1583917,
+        1947917
+      ],
+      [
+        "duplicates",
+        "oil",
+        5097666,
+        5845625
+      ],
+      [
+        "names",
+        "native",
+        3257833,
+        15045709
+      ],
+      [
+        "accepted",
+        "native",
+        3089334,
+        15821667
+      ],
+      [
+        "upper",
+        "oil",
+        2791666,
+        57669500
+      ],
+      [
+        "cut_bytes",
+        "oil",
+        3539875,
+        33332667
+      ],
+      [
+        "paste_pairs",
+        "native",
+        3603917,
+        63450708
+      ],
+      [
+        "delete_digits",
+        "oil",
+        2524084,
+        55836375
+      ],
+      [
+        "last_bytes",
+        "oil",
+        1920667,
+        2734875
+      ]
+    ],
+    [
+      [
+        "cut_field",
+        "native",
+        5329666,
+        16781042
+      ],
+      [
+        "names",
+        "oil",
+        3262125,
+        15915583
+      ],
+      [
+        "sum",
+        "oil",
+        3818000,
+        23757000
+      ],
+      [
+        "paste_serial",
+        "native",
+        2932958,
+        58633375
+      ],
+      [
+        "last_lines",
+        "oil",
+        1485000,
+        1471167
+      ],
+      [
+        "accepted",
+        "native",
+        3028500,
+        15956667
+      ],
+      [
+        "filter",
+        "oil",
+        5293834,
+        24026709
+      ],
+      [
+        "upper",
+        "oil",
+        2858166,
+        58126625
+      ],
+      [
+        "cut_bytes",
+        "oil",
+        3140084,
+        32975250
+      ],
+      [
+        "delete_digits",
+        "native",
+        2385625,
+        53270292
+      ],
+      [
+        "paths",
+        "oil",
+        2990667,
+        14812708
+      ],
+      [
+        "paste_pairs",
+        "oil",
+        2752625,
+        60278000
+      ],
+      [
+        "first_lines",
+        "oil",
+        3083458,
+        2261542
+      ],
+      [
+        "duplicates",
+        "native",
+        5098375,
+        6727166
+      ],
+      [
+        "first_bytes",
+        "native",
+        1731291,
+        2311292
+      ],
+      [
+        "last_bytes",
+        "native",
+        1584541,
+        2551666
+      ],
+      [
+        "singletons",
+        "oil",
+        4411916,
+        4907667
+      ]
+    ],
+    [
+      [
+        "last_bytes",
+        "native",
+        1605667,
+        2579667
+      ],
+      [
+        "upper",
+        "native",
+        2644042,
+        60116792
+      ],
+      [
+        "last_lines",
+        "native",
+        1432959,
+        1565708
+      ],
+      [
+        "sum",
+        "oil",
+        3658125,
+        23277333
+      ],
+      [
+        "cut_bytes",
+        "oil",
+        3260708,
+        32882292
+      ],
+      [
+        "duplicates",
+        "oil",
+        5057708,
+        5455833
+      ],
+      [
+        "names",
+        "oil",
+        3108583,
+        14729750
+      ],
+      [
+        "first_bytes",
+        "native",
+        1576334,
+        2070583
+      ],
+      [
+        "accepted",
+        "native",
+        3061209,
+        15752667
+      ],
+      [
+        "paste_serial",
+        "oil",
+        2917375,
+        60515667
+      ],
+      [
+        "singletons",
+        "native",
+        4820875,
+        4888333
+      ],
+      [
+        "paths",
+        "oil",
+        3231000,
+        14594333
+      ],
+      [
+        "delete_digits",
+        "oil",
+        2502458,
+        53842917
+      ],
+      [
+        "cut_field",
+        "oil",
+        4546833,
+        16110000
+      ],
+      [
+        "filter",
+        "native",
+        5100000,
+        23649667
+      ],
+      [
+        "first_lines",
+        "native",
+        1476291,
+        1782750
+      ],
+      [
+        "paste_pairs",
+        "oil",
+        2667334,
+        60819916
+      ]
+    ],
+    [
+      [
+        "last_lines",
+        "oil",
+        1646209,
+        1521333
+      ],
+      [
+        "names",
+        "oil",
+        3194959,
+        15371084
+      ],
+      [
+        "upper",
+        "oil",
+        2779500,
+        57846875
+      ],
+      [
+        "paths",
+        "oil",
+        3073583,
+        15001083
+      ],
+      [
+        "paste_serial",
+        "native",
+        2958167,
+        65448666
+      ],
+      [
+        "first_lines",
+        "oil",
+        1694792,
+        2018333
+      ],
+      [
+        "cut_field",
+        "native",
+        8163291,
+        16071750
+      ],
+      [
+        "delete_digits",
+        "oil",
+        2502875,
+        51909167
+      ],
+      [
+        "duplicates",
+        "native",
+        4773041,
+        5631416
+      ],
+      [
+        "filter",
+        "oil",
+        5229250,
+        22807208
+      ],
+      [
+        "singletons",
+        "oil",
+        4765459,
+        4968292
+      ],
+      [
+        "sum",
+        "native",
+        3667666,
+        23361541
+      ],
+      [
+        "accepted",
+        "oil",
+        3007000,
+        15628500
+      ],
+      [
+        "first_bytes",
+        "native",
+        1564333,
+        2270208
+      ],
+      [
+        "cut_bytes",
+        "oil",
+        3436708,
+        31599208
+      ],
+      [
+        "last_bytes",
+        "native",
+        1647125,
+        2644583
+      ],
+      [
+        "paste_pairs",
+        "oil",
+        2981042,
+        59809792
+      ]
+    ],
+    [
+      [
+        "last_lines",
+        "oil",
+        1530709,
+        1507833
+      ],
+      [
+        "accepted",
+        "native",
+        3167959,
+        15879959
+      ],
+      [
+        "upper",
+        "oil",
+        2844208,
+        61901583
+      ],
+      [
+        "paths",
+        "oil",
+        3499042,
+        14846333
+      ],
+      [
+        "paste_pairs",
+        "native",
+        2880042,
+        60542209
+      ],
+      [
+        "first_bytes",
+        "oil",
+        1612125,
+        2102625
+      ],
+      [
+        "delete_digits",
+        "oil",
+        2368208,
+        54766541
+      ],
+      [
+        "sum",
+        "oil",
+        3738875,
+        23413292
+      ],
+      [
+        "paste_serial",
+        "native",
+        2825625,
+        57556125
+      ],
+      [
+        "first_lines",
+        "oil",
+        1554500,
+        1962375
+      ],
+      [
+        "names",
+        "native",
+        3051250,
+        14938042
+      ],
+      [
+        "filter",
+        "oil",
+        4933666,
+        23643708
+      ],
+      [
+        "cut_field",
+        "oil",
+        4511625,
+        16597458
+      ],
+      [
+        "last_bytes",
+        "oil",
+        1668417,
+        2678459
+      ],
+      [
+        "singletons",
+        "native",
+        4639333,
+        5750500
+      ],
+      [
+        "duplicates",
+        "oil",
+        5004750,
+        5648458
+      ],
+      [
+        "cut_bytes",
+        "native",
+        3514792,
+        33874917
+      ]
+    ],
+    [
+      [
+        "accepted",
+        "oil",
+        3206500,
+        16225792
+      ],
+      [
+        "last_bytes",
+        "native",
+        1764666,
+        2777208
+      ],
+      [
+        "filter",
+        "native",
+        5227125,
+        23958833
+      ],
+      [
+        "paste_serial",
+        "oil",
+        3091500,
+        61575958
+      ],
+      [
+        "paths",
+        "native",
+        3255541,
+        15335584
+      ],
+      [
+        "upper",
+        "native",
+        2880583,
+        60281125
+      ],
+      [
+        "cut_bytes",
+        "oil",
+        3439375,
+        32191250
+      ],
+      [
+        "singletons",
+        "oil",
+        4593084,
+        4810708
+      ],
+      [
+        "first_bytes",
+        "oil",
+        1663750,
+        2096208
+      ],
+      [
+        "names",
+        "oil",
+        3191584,
+        14774167
+      ],
+      [
+        "first_lines",
+        "native",
+        1522292,
+        1961375
+      ],
+      [
+        "paste_pairs",
+        "native",
+        2904667,
+        60729542
+      ],
+      [
+        "duplicates",
+        "native",
+        4906416,
+        5384000
+      ],
+      [
+        "last_lines",
+        "native",
+        1595792,
+        1505750
+      ],
+      [
+        "sum",
+        "native",
+        3741542,
+        23454250
+      ],
+      [
+        "cut_field",
+        "native",
+        4698333,
+        16439167
+      ],
+      [
+        "delete_digits",
+        "native",
+        2228125,
+        54598333
+      ]
+    ]
+  ]
+}

@@ -1,0 +1,43 @@
+#apple-study {
+  margin-top: 32px;
+}
+#apple-study .heading,
+#apple-study .runs {
+  flex-wrap: wrap;
+}
+.apple-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 18px;
+}
+/* The last two workloads share the final row at full width. Reflow from
+   three columns to one without leaving empty cells in the filtered view. */
+#apple-study .panel {
+  display: flex;
+  flex-wrap: wrap;
+}
+#apple-study .line {
+  flex: 1 1 354px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 0;
+  outline: 1px solid var(--line);
+}
+#apple-study .line > strong {
+  padding-left: 37px;
+  min-height: 27px;
+  gap: 2px 8px;
+}
+#apple-study .comparison.uncertain {
+  color: #e6e2dc;
+  font-weight: 500;
+}
+#apple-study .workload {
+  top: -2px;
+  width: 29px;
+  height: 29px;
+  padding: 5px;
+}
