@@ -31,7 +31,8 @@ PROBES = {
 COMMON = {
     "Guarded division": True, "Unguarded division": False, "Undeclared stdout": False,
     "Sibling import": True, "Forward call": True, "Direct recursion": False,
-    "Record": True, "Range parameter": True, "While loop": True, "Try binding": True,
+    "Record": True, "Full-width success": True,
+    "Range parameter": True, "While loop": True, "Try binding": True,
 }
 
 

@@ -142,9 +142,13 @@ def program():
     check("put_cell(0,put_cell(1,27))", 27)
     check("wrap_sub(cell(0),wrap_mul(cell(1),2))", MASK - 26)
     check("argc()", 3)
-    # The checker must prove these fit the tagged result representation.
+    # Successful results retain all 64 bits, including the former tag boundary.
     functions.append("fn unwrap(r:result)->u64{match r{ok(n){n} err(e){e}}}")
     for i, (expr, oracle) in enumerate([
+        ("n/1", lambda n: n),
+        ("n%18446744073709551615", lambda n: n % MASK),
+        ("(n/2)|9223372036854775808", lambda n: n//2 | 1 << 63),
+        ("(n/2)^9223372036854775808", lambda n: n//2 ^ 1 << 63),
         ("n/2", lambda n: n//2),
         ("(n/3)*1", lambda n: n//3),
         ("(n/2)|(n%31)", lambda n: (n//2)|(n%31)),
@@ -180,10 +184,6 @@ def main():
         folder = Path(tmp)
         source = folder / "test.oil"
         for expr, error in [
-            ("n/1", "63-bit payload"),
-            ("n%18446744073709551615", "63-bit payload"),
-            ("(n/2)|9223372036854775808", "63-bit payload"),
-            ("(n/2)^9223372036854775808", "63-bit payload"),
             ("4294967296*4294967296", "multiplication overflow"),
             ("(n/2)*3", "multiplication overflow"),
             ("10/(n/2)", "division by zero"),

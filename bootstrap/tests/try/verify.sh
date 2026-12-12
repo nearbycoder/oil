@@ -49,7 +49,7 @@ for target in "$host" "$guest"; do
     reject 'block containing try must return result' 'fn f()->result { let y=if true { let x=try ok(1); x } else { 0 }; ok(y) }'
     reject 'shadowed binding' 'fn f(x:result)->result { let x=try x; ok(x) }'
     reject 'unknown binding' 'fn f()->result { let r=if true { let x=try ok(1); ok(x) } else { err(2) }; ok(x) }'
-    reject '63-bit payload' 'fn f(r:result)->result { let x=try r; ok(x+1) }'
+    reject 'addition overflow' 'fn f(r:result)->result { let x=try r; ok(x+1) }'
     reject 'missing effect' 'fn f()->result { let x=try write_error("x"); ok(x) }'
     reject 'missing effect for run' 'fn h(x:u64,s:bool)->result needs{stdout} { print(x); ok(1) } fn f()->result { let x=try run(defer(h,0),true); ok(x) }'
     reject 'missing effect' 'fn f()->result { let x=try err(1); print(x); ok(x) }'

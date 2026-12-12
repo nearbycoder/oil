@@ -1183,7 +1183,7 @@ fn field_index(d: u64, name: u64) -> u64 needs { native } {
 }
 
 fn type_width(t: u64) -> u64 needs { native } {
-    if is_record(t) { getn(t, 1) } else { 1 }
+    if t == 5 { 2 } else { if is_record(t) { getn(t, 1) } else { 1 } }
 }
 
 // Keep the ordinary decimal signature for scalar parameters. A digit 7
@@ -1323,8 +1323,8 @@ fn push_fields(n: u64) -> unit needs { native, args, stdout } {
     for i in range(sub(n, 1)) { stack_field(sub(sub(n, 1), i), true) }
 }
 
-fn load_record(slot: u64, d: u64) -> unit needs { native, args, stdout } {
-    let n = getn(d, 1);
+fn load_product(slot: u64, d: u64) -> unit needs { native, args, stdout } {
+    let n = type_width(d);
     for i in range(sub(n, 1)) {
         local(add(slot, sub(sub(n, 1), i)), false);
         push_value()
@@ -1333,8 +1333,8 @@ fn load_record(slot: u64, d: u64) -> unit needs { native, args, stdout } {
     pop_fields(n)
 }
 
-fn store_record(slot: u64, d: u64) -> unit needs { native, args, stdout } {
-    for i in range(getn(d, 1)) {
+fn store_product(slot: u64, d: u64) -> unit needs { native, args, stdout } {
+    for i in range(type_width(d)) {
         read_field(i);
         local(add(slot, i), true)
     }
@@ -1552,18 +1552,20 @@ fn plan(prev: u64, d: u64, on_error: bool) -> u64 needs { native, args, stdout }
     base
 }
 
-// A success has a zero low bit. Branch without disturbing the payload.
-fn skip_tag(on_error: bool) -> u64 needs { native, args, stdout } {
-    if on_error {
-        ins("a8017405", "40000036")
-    } else {
-        ins("a8017505", "40000037")
-    };
-    branch(false)
+// User functions carry a full u64 payload in rax/x0 and an independent
+// tag in ecx/x1. Only the internal syscall adapters use a packed low bit.
+fn unpack_host_result() -> unit needs { native, args, stdout } {
+    ins("4889c183e10148d1e8", "0100409200fc41d3")
 }
 
-fn unwrap_value() -> unit needs { native, args, stdout } {
-    ins("48d1e8", "00fc41d3")
+// Branch on the tag without disturbing either return register.
+fn skip_tag(on_error: bool) -> u64 needs { native, args, stdout } {
+    if on_error {
+        ins("85c97405", "410000b4")
+    } else {
+        ins("85c97505", "410000b5")
+    };
+    branch(false)
 }
 
 fn perform(base: u64) -> unit needs { native, args, stdout } {
@@ -1575,7 +1577,6 @@ fn perform(base: u64) -> unit needs { native, args, stdout } {
     for i in range(sub(cell(base), 1)) {
         let offset = add(5, mul(2, i));
         let bypass = skip_tag(getn(base, add(offset, 1)) == 0);
-        unwrap_value();
         // Replace only the input below the saved services. Argument slots
         // occupy 8 bytes on x64 and 16 bytes on ARM64.
         if pair {
@@ -1626,12 +1627,14 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
     } else {
         if is_at(t, "ok") || is_at(t, "err") {
             need(")");
-            must(ty == 1 && cell(18) <= 9223372036854775807, "result requires a proven 63-bit payload");
-            ins("48d1e0", "00f87fd3");
+            must(ty == 1, "result requires a u64 payload");
             if is_at(t, "err") {
-                ins("4883c801", "000040b2")
+                ins("b901000000", "210080d2")
+            } else {
+                ins("31c9", "010080d2")
             };
-            result_type(5)
+            // Construction preserves the checked payload interval.
+            set(9, 5)
         } else {
             if is_at(t, "defer") {
                 need(")");
@@ -1673,8 +1676,8 @@ fn match_arm(success: bool) -> unit needs { native, args, stdout } {
     need(")");
     let slot = cell(7);
     bind(name, 1, slot);
-    put(variable(slot), 4, 9223372036854775807);
-    unwrap_value();
+    put(variable(slot), 3, f(6));
+    put(variable(slot), 4, f(7));
     local(slot, true);
     block()
 }
@@ -1700,6 +1703,8 @@ fn match_step(s: u64) -> unit needs { native, args, stdout } {
         need("{");
         save(2, cell(7));
         save(3, skip_tag(true));
+        save(6, cell(17));
+        save(7, cell(18));
         state(53);
         match_arm(true)
     } else {
@@ -1731,13 +1736,11 @@ fn header() -> unit needs { native, args, stdout } {
     must(cell(6) < 16384, "too many functions");
     set(7, 0);
     set(73, 1);
+    set(99, 0);
     let signature = fold i in range(16) with sig = 0 {
         if at_word(")") {
             sig
         } else {
-            if i != 0 {
-                need(",")
-            };
             let key = ident();
             need(":");
             let t = typename();
@@ -1747,6 +1750,8 @@ fn header() -> unit needs { native, args, stdout } {
             put(variable(i), 4, cell(71));
             record_bounds(cell(73));
             set(73, mul(cell(73), 2));
+            if t == 5 { inc(99) };
+            if !at_word(")") { need(",") };
             add(mul(sig, 10), if t <= 6 { t } else { parameter_digit(t) })
         }
     };
@@ -1761,9 +1766,10 @@ fn header() -> unit needs { native, args, stdout } {
     let words = fold j in range(n) with count = 0 {
         let v = variable(sub(sub(n, 1), j));
         put(v, 2, add(128, count));
-        add(count, if cell(97) == 0 { 1 } else { type_width(getn(v, 1)) })
+        add(count, type_width(getn(v, 1)))
     };
-    must(words <= 16, "too many argument slots");
+    // The 16-argument budget counts record fields but excludes hidden tags.
+    must(words <= add(16, cell(99)), "too many argument slots");
     if words > n {
         for j in range(sub(words, n)) { bind(0, 1, cell(7)) }
     };
@@ -1777,7 +1783,9 @@ fn header() -> unit needs { native, args, stdout } {
     save(2, pc());
     save(3, signature);
     save(4, ret);
-    save(5, n);
+    // Keep logical arity in the low byte and the additional stack slots
+    // above it. A scalar-only call retains the original descriptor format.
+    save(5, add(n, mul(sub(words, n), 256)));
     save(6, cell(70));
     save(7, cell(71));
     prologue();
@@ -2441,7 +2449,7 @@ fn inline_call(name: u64) -> bool needs { native, args, stdout } {
 
 fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
     require(d != 0, "unknown function", sub(pos(f(2)), 10000));
-    require(getn(d, 2) == f(3) && getn(d, 5) == f(4), "invalid arguments", sub(pos(f(2)), 10000));
+    require(getn(d, 2) == f(3) && (getn(d, 5) & 255) == f(4), "invalid arguments", sub(pos(f(2)), 10000));
     let caps = getn(d, 4);
     require((caps & cell(10)) == caps, "missing effect", sub(pos(f(2)), 10000));
     if getn(d, 3) == 6 && is_at(f(2), "packed_slice") {
@@ -2454,9 +2462,10 @@ fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
             push_value()
         };
         jump(getn(d, 1), true);
-        discard(if cell(97) == 0 { f(4) } else { add(f(4), f(11)) })
+        discard(add(f(4), getn(d, 5) / 256))
     };
     result_type(getn(d, 3));
+    if cell(9) == 5 && d < fnbase(cell(29)) { unpack_host_result() };
     if cell(72) != 0 {
         let index = (range_signature(d) / 4294967296) & 65535;
         if index != 0 {
@@ -2482,8 +2491,8 @@ fn invoke() -> unit needs { native, args, stdout } {
     }
 }
 
-// Call frames store extra physical words in slot 11, the number of
-// nominal arguments in 12 and the constructor descriptor (or 0) in 13.
+// Call frames store the number of nominal arguments in slot 12 and
+// the constructor descriptor (or 0) in 13.
 fn record_argument() -> unit needs { native, args, stdout } {
     let d = find_fn(f(2));
     if d != 0 {
@@ -2492,9 +2501,7 @@ fn record_argument() -> unit needs { native, args, stdout } {
         require(base != 0 && index <= cell(98) && getn(539000, index) == cell(9), "record argument mismatch", sub(pos(f(2)), 10000))
     };
     let width = type_width(cell(9));
-    save(11, add(f(11), sub(width, 1)));
     save(12, add(f(12), 1));
-    must(add(f(4), f(11)) < 16, "too many argument slots");
     push_fields(width)
 }
 
@@ -2531,6 +2538,7 @@ fn argument() -> unit needs { native, args, stdout } {
         save(9, f(9) / 2)
     };
     if cell(9) > 6 { record_argument() };
+    if cell(9) == 5 { stack_field(1, true) };
     if f(4) == 0 { save(5, cell(18)); save(8, cell(17)) };
     save(3, add(mul(f(3), 10), if cell(9) > 6 { 7 } else { cell(9) }));
     save(4, add(f(4), 1));
@@ -2576,7 +2584,6 @@ fn simple(t: u64) -> unit needs { native, args, stdout } {
                         save(3, 0);
                         save(4, 0);
                         if cell(97) != 0 {
-                            save(11, 0);
                             save(12, 0);
                             save(13, record_find(t))
                         };
@@ -2598,8 +2605,8 @@ fn simple(t: u64) -> unit needs { native, args, stdout } {
                         // still has the value in rax/x0. Match the token too,
                         // as loop condition entry can share the same PC.
                         let ty = getn(v, 1);
-                        if cell(97) != 0 && is_record(ty) {
-                            load_record(cell(49), ty)
+                        if ty == 5 || is_record(ty) {
+                            load_product(cell(49), ty)
                         } else {
                             if t != cell(56) || cell(49) != cell(57) { local(cell(49), false) }
                         };
@@ -2780,15 +2787,15 @@ fn try_binding() -> unit needs { native, args, stdout } {
         // the patched displacement by one byte.
         link(site, if arm() { f(7) } else { sub(f(7), 1) }, false)
     };
-    unwrap_value();
-    result_type(1);
-    set(18, 9223372036854775807)
+    set(9, 1)
 }
 
 fn end_block() -> unit needs { native, args, stdout } {
     if f(7) != 0 {
         must(cell(9) == 5, "block containing try must return result");
-        resolve(f(7))
+        resolve(f(7));
+        // An early error may lie outside the final expression's range.
+        result_type(5)
     };
     need("}");
     set(7, f(1));
@@ -2835,9 +2842,9 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
             bind(f(2), cell(9), slot);
             put(variable(slot), 3, cell(17));
             put(variable(slot), 4, cell(18));
-            if cell(97) != 0 && is_record(cell(9)) {
+            if cell(9) == 5 || is_record(cell(9)) {
                 reserve_fields(cell(9));
-                store_record(slot, cell(9))
+                store_product(slot, cell(9))
             } else {
                 local(slot, true)
             };
@@ -2864,13 +2871,13 @@ fn loop_start() -> unit needs { native, args, stdout } {
     };
     bind(0, 1, add(index, 1));
     if f(4) == 1 {
-        // A result carries its tag and bounded payload in one local slot.
+        // Preserve the entire value across both the empty and back edges.
         must(cell(9) == 1 || cell(9) == 2 || cell(9) == 5 || cell(9) == 6 || is_record(cell(9)), "invalid accumulator");
         save(8, cell(9));
         bind(f(5), cell(9), add(index, 2));
-        if is_record(cell(9)) {
+        if cell(9) == 5 || is_record(cell(9)) {
             reserve_fields(cell(9));
-            store_record(add(index, 2), cell(9))
+            store_product(add(index, 2), cell(9))
         } else { local(add(index, 2), true) }
     };
     immediate(0);
@@ -2914,8 +2921,8 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
         } else {
             if f(4) == 1 {
                 must(cell(9) == f(8), "fold type changed");
-                if is_record(cell(9)) {
-                    store_record(add(index, 2), cell(9))
+                if cell(9) == 5 || is_record(cell(9)) {
+                    store_product(add(index, 2), cell(9))
                 } else { local(add(index, 2), true) }
             } else {
                 must(cell(9) == 4, "for requires unit")
@@ -2937,8 +2944,8 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
             };
             resolve(f(7));
             if f(4) == 1 {
-                if is_record(cell(9)) {
-                    load_record(add(index, 2), cell(9))
+                if cell(9) == 5 || is_record(cell(9)) {
+                    load_product(add(index, 2), cell(9))
                 } else { local(add(index, 2), false) }
             };
             result_type(cell(9));

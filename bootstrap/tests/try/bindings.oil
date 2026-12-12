@@ -21,7 +21,7 @@ fn recover_price(use_quote: bool, quote: result) -> u64 {
     };
     match selected {
         ok(price) { price }
-        err(code) { code + 1 }
+        err(code) { sat_add(code, 1) }
     }
 }
 
