@@ -15,7 +15,7 @@ the measurements and remaining gaps for the general commands.
 - [x] 05. Test conflicting nested ignore rules, including negations and escaped leading punctuation.
 - [x] 06. Detect symlink cycles without suppressing distinct paths to a shared directory.
 - [x] 07. Add a long listing mode and compare permissions, sizes and timestamps under a fixed locale.
-- [ ] 08. Execute a user-supplied argument vector per result and test spaces, quotes and leading hyphens.
+- [x] 08. Execute a user-supplied argument vector per result and test spaces, quotes and leading hyphens. [Hosted ofd](../tools/ofd/README.md)
 - [ ] 09. Support bounded parallel traversal and test result sets at one, two and eight workers.
 - [ ] 10. Measure peak memory and first-result latency on a generated million-entry tree.
 
@@ -55,7 +55,7 @@ the measurements and remaining gaps for the general commands.
 - [x] 36. Combine multiline search and before/after context without repeating overlapping records.
 - [x] 37. Test Unicode case-insensitive literal searches for multi-byte and non-ASCII case pairs.
 - [x] 38. Match rg ignore precedence across parent repositories and nested worktrees.
-- [ ] 39. Support parallel directory search with deterministic sorted output on request.
+- [x] 39. Support parallel directory search with deterministic sorted output on request. [Hosted ogrep tests](../tools/ogrep/test_tree_jobs.py)
 - [x] 40. Implement a freestanding Oil literal matcher that handles matches across input buffers.
 
 ## Disk accounting · odu

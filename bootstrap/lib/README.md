@@ -1,6 +1,22 @@
-# Byte and number helpers for freestanding Oil
+# Freestanding Oil libraries
 
-These pure Oil functions need no capabilities or workspace cells. Pass the
+Build with a [Linux seed](../README.md). Each guide lists the source files
+in declaration order, the effects required by its operations and how to
+run the tests. Libraries that use the workspace document the ranges a
+caller must reserve.
+
+| Task | Libraries |
+|---|---|
+| Decode and classify text | [UTF-8](utf8/), [Unicode properties](utf8/unicode/) |
+| Read and write data | [Byte codecs](codec/), [CSV](csv/), [DEFLATE](inflate/) |
+| Track state | [Arenas](arena/), [Collections](collections/) |
+| Work with numbers and dates | [Fixed point](fixed/), [Time](time/) |
+| Handle requests and filenames | [HTTP](http/), [Paths](path/) |
+| Draw and exchange pixels | [Raster operations](raster/), [Images](image/) |
+
+## Byte and number helpers
+
+The following functions need no capabilities or workspace cells. Pass the
 library sources before the calling program to the [self-hosted compiler](../README.md).
 [ascii.oil](ascii.oil) and [hex.oil](hex.oil) each work alone.
 [parse.oil](parse.oil) needs `ascii.oil` first. All files share one namespace.

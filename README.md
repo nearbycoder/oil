@@ -39,9 +39,17 @@ cmp ./oil ./second
 
 The effect example describes actions, supplies a service and handles
 successes and errors. [Crude](https://github.com/nearbycoder/crude)
-uses the same primitives to drive a headless UI and write PNGs. These
+uses the same primitives for headless rendering, PNG output and X11 windows. These
 builds only require a seed and the Linux kernel. The self-hosting subset
 and the full reference toolchain currently support different features.
+
+[Persistent Notes](bootstrap/examples/notes/) is a complete example of
+effectful request handling, file storage and recovery across restarts on
+Linux. The [HTTP parser](bootstrap/lib/http/), storage and server are
+written in Oil. It listens on loopback for local testing. For a smaller
+example using the reference toolchain, see [HTTP effects](examples/http-effects.oil).
+The [library index](bootstrap/lib/) and [developer tools](bootstrap/tools/)
+include build commands and limitations.
 
 ## Try the reference compiler
 
