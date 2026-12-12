@@ -16,7 +16,7 @@ fn glob_value(s: bytes, skip: u64) -> bytes needs { native } {
 fn explicit_file(path: bytes, stream: bool) -> unit needs { native, fs, stdin, stdout } {
     if cell(126) == 1 {
         if cell(9) == 0 {
-            write(path);
+            output_path(path);
             if cell(12) == 1 { nul() } else { write("\n") }
         };
         path_status(0)

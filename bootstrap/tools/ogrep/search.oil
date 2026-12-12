@@ -99,9 +99,23 @@ fn ending() -> unit needs { native, stdout } {
     }
 }
 
+fn output_path(path: bytes) -> unit needs { native, stdout } {
+    if cell(187) == 0 {
+        write(path)
+    } else {
+        let size = len(path);
+        check(size <= 4096, "ogrep: path exceeds 4096 bytes, received", size);
+        for i in range(size) {
+            let c = byte_or(path, i, 0);
+            let saved = packed_set(wrap_add(520000, i), if c == 47 { wrap_sub(cell(187), 1) } else { c });
+        };
+        send(520000, size)
+    }
+}
+
 fn label(path: bytes, sep: bytes) -> unit needs { native, stdout } {
     if cell(11) == 1 {
-        write(path);
+        output_path(path);
         if cell(12) == 1 { nul() } else { write(sep) }
     }
 }

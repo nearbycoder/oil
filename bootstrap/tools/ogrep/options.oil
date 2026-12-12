@@ -83,10 +83,50 @@ fn option_suffix(s: bytes, skip: u64, value: bytes) -> bool {
     }
 }
 
+fn hex_digit(byte: u64) -> u64 {
+    if byte >= 48 && byte <= 57 { wrap_sub(byte, 48) } else {
+        let lower = byte | 32;
+        if lower >= 97 && lower <= 102 { wrap_sub(lower, 87) } else { 16 }
+    }
+}
+
+// Decode common control escapes, preserving unknown sequences literally.
+// Store explicit lengths because separators may contain zero bytes.
+fn separator_option(slot: u64, s: bytes, first: u64) -> unit needs { native } {
+    let size = len(s);
+    check(wrap_sub(size, first) <= 4096, "ogrep: separator exceeds 4096 bytes at", first);
+    let base = wrap_add(500000, wrap_mul(wrap_sub(slot, 191), 4096));
+    set(194, first);
+    set(195, 0);
+    while cell(194) < size {
+        let i = cell(194);
+        let byte = byte_or(s, i, 256);
+        let c = if byte == 92 { byte_or(s, wrap_add(i, 1), 256) } else { 256 };
+        let high = if c == 120 { hex_digit(byte_or(s, wrap_add(i, 2), 256)) } else { 16 };
+        let low = if high < 16 { hex_digit(byte_or(s, wrap_add(i, 3), 256)) } else { 16 };
+        let decoded = if low < 16 { wrap_add(wrap_mul(high, 16), low) } else {
+            if c == 110 { 10 } else { if c == 114 { 13 } else { if c == 116 { 9 } else {
+                if c == 48 { 0 } else { if c == 92 { 92 } else { 256 } }
+            } } }
+        };
+        let saved = packed_set(wrap_add(base, cell(195)), if decoded == 256 { byte } else { decoded });
+        set(195, wrap_add(cell(195), 1));
+        set(194, wrap_add(i, if low < 16 { 4 } else { if decoded == 256 { 1 } else { 2 } }))
+    };
+    if slot == 194 {
+        check(cell(195) <= 1, "ogrep: path separator must fit one byte, received", cell(195));
+        set(187, if cell(195) == 0 { 0 } else { wrap_add(packed_get(base), 1) })
+    } else {
+        set(slot, wrap_add(cell(195), 1));
+        if slot == 193 { set(30, 0) }
+    }
+}
+
 fn operand(key: u64, index: u64, skip: u64) -> unit needs { native, args } {
     check(index < argc(), "ogrep: missing operand at argument", index);
     set(20, wrap_add(index, 1));
     let s = arg(index);
+    if key == 261 { separator_option(194, s, skip) };
     if key == 101 { literal(index, skip) };
     if key == 103 || key == 256 || key == 260 { save_glob(key, index, skip) };
     if key == 257 { set(125, wrap_add(size_option(s, skip), 1)) };
@@ -254,6 +294,7 @@ fn options() -> unit needs { native, args } {
                             !named(word, i, "--max-filesize", 257) && !named(word, i, "--glob", 103) &&
                             !named(word, i, "--iglob", 256) && !named(word, i, "--sort", 258) &&
                             !named(word, i, "--sortr", 259) && !named(word, i, "--ignore-file", 260) &&
+                            !named(word, i, "--path-separator", 261) &&
                             !named(word, i, "--threads", 106) {
                             switch(0, word, i)
                         }

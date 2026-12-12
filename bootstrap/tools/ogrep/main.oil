@@ -605,7 +605,7 @@ fn finish(path: bytes) -> u64 needs { native, stdout } {
     let success = (cell(34) != 0) != (mode == 4);
     if cell(9) == 0 {
         if mode == 0 && success && cell(38) != 0 {
-            if cell(11) == 1 { write(path); write(": ") };
+            if cell(11) == 1 { output_path(path); write(": ") };
             write("binary file matches (found \"\\0\" byte around offset ");
             write(wrap_sub(cell(38), 1));
             print(")")
@@ -616,7 +616,7 @@ fn finish(path: bytes) -> u64 needs { native, stdout } {
             ending()
         };
         if mode >= 3 && success {
-            write(path);
+            output_path(path);
             if cell(12) == 1 { nul() } else { ending() }
         }
     };
