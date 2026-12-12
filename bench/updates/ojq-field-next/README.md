@@ -119,7 +119,9 @@ stdout and stderr, and exit. The raw nanoseconds retain execution order.
 The runner uses the x64 seed and sources at
 `967db0a8d8e8c98d6b6dd7c945b9565d7905783c` for both builds, replacing
 only `tools/ojq/expression.oil` under `bootstrap` with the version at
-`71ed456d3b964775551678beda97016e0dac706a` for the candidate.
+[`838f76b8`](https://github.com/nearbycoder/oil/commit/838f76b80553c4f06debe72b8daeedc8c8677af2)
+for the candidate. The samples retain the original worktree commit
+`71ed456d3b964775551678beda97016e0dac706a` for that same source file.
 The main samples record the compiler, source and executable hashes.
 
 From the repository root, verify the [digests](manifest.json),

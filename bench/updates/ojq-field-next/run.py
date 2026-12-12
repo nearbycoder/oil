@@ -19,6 +19,9 @@ scan = import_module("bench.updates.ojq-scan.run")
 sha = run.selfhost.sha
 BEFORE = "967db0a8d8e8c98d6b6dd7c945b9565d7905783c"
 AFTER = "71ed456d3b964775551678beda97016e0dac706a"
+# The original trial names its isolated commit. Replay from the identical
+# expression.oil on main so a clone needs no local worktree refs.
+PUBLISHED = "838f76b80553c4f06debe72b8daeedc8c8677af2"
 COMPILER = "56823cd69ab0aec7beca90f268cf231594fea8caf2fa254130c84281283b99d3"
 TIMED = ("jobs", "csv", "columns", "indices", "mapped", "caught", "dynamic", "fields", "control", "projection")
 RUNS, WARMUPS, SEED = 15, 2, 97031
@@ -59,7 +62,7 @@ def build(work, tools):
     sources = {}
     for side in run.SIDES:
         if side == "after":
-            run.selfhost.archive(work, AFTER, {"bootstrap/tools/ojq/expression.oil"})
+            run.selfhost.archive(work, PUBLISHED, {"bootstrap/tools/ojq/expression.oil"})
         sources[side] = {p: sha((root / p).read_bytes()) for p in paths}
         for suffix, target in (("", "linux-x64"), ("-arm64", "linux-arm64")):
             image = tools[side + suffix] = work / (side + suffix)
