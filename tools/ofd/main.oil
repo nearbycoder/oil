@@ -1,13 +1,15 @@
 // resume is the first argv index after an option value. It skips the rest
 // of a short cluster and, for separate values, the following argument.
+// In command mode every word up to a standalone ";" is one literal argv
+// element, including short flags, "--" and empty strings.
 // A successful early exit (help or version) must also skip the search.
-record Cli(literal: bool, has_pattern: bool, resume: u64, done: bool, status: u64, quiet: bool, single: bool, limit_end: u64);
+record Cli(literal: bool, has_pattern: bool, resume: u64, done: bool, status: u64, quiet: bool, single: bool, limit_end: u64, command: bool);
 extern fn fd_option(name: bytes, value: bytes) -> u64 needs { native };
 extern fn fd_pattern(pattern: bytes) -> u64 needs { native };
 extern fn fd_input(root: bytes) -> u64 needs { native };
 extern fn fd_finish() -> u64 needs { native };
 fn stop(status: u64) -> Cli {
-    Cli(false, false, 0, true, status, false, false, 0)
+    Cli(false, false, 0, true, status, false, false, 0, false)
 }
 
 fn positional(state: Cli, word: bytes) -> Cli needs { native } {
@@ -16,7 +18,7 @@ fn positional(state: Cli, word: bytes) -> Cli needs { native } {
     } else {
         fd_pattern(word)
     };
-    Cli(state.literal, true, 0, status != 0, status, state.quiet, state.single, state.limit_end)
+    Cli(state.literal, true, 0, status != 0, status, state.quiet, state.single, state.limit_end, false)
 }
 
 fn help() -> Cli needs { stdout } {
@@ -47,7 +49,11 @@ fn help() -> Cli needs { stdout } {
     print("  -j, --threads 1         Use the single-threaded search engine");
     print("  -a, --absolute-path     Print absolute paths");
     print("  -l, --list-details      List permissions, ownership, sizes, timestamps and links");
-    print("      --batch-size N      Sort and align detailed listings in groups of N");
+    print("  -x, --exec CMD [ARG]... Run a fixed program for each match, without a shell");
+    print("  -X, --exec-batch CMD... Run a fixed program with one argument per match");
+    print("      --batch-size N      Limit results per -X invocation or -l listing");
+    print("      End commands with a standalone ; to resume options. Default argument is {}.");
+    print("      Placeholders: {} path, {/} name, {//} parent, {.} stem path, {/.} stem name.");
     print("  -0, --print0            End each result with a NUL byte");
     print("      --format FMT, --path-separator SEP, --strip-cwd-prefix[=WHEN]");
     print("  -c, --color auto|always|never, --hyperlink[=WHEN], --show-errors");
@@ -120,7 +126,7 @@ fn valid_value(name: bytes, value: bytes) -> bool {
 // The last of -1 and --max-results wins. Only -1 is compatible with quiet.
 // Keep the argv position of the winning value instead of borrowing it in a fold.
 fn set_limit(state: Cli, resume: u64) -> Cli {
-    Cli(false, state.has_pattern, resume, false, 0, state.quiet, resume == 0, resume)
+    Cli(false, state.has_pattern, resume, false, 0, state.quiet, resume == 0, resume, false)
 }
 
 fn apply_limit(state: Cli) -> u64 needs { args, native } {
@@ -156,7 +162,7 @@ fn send(state: Cli, name: bytes, raw: bytes, resume: u64) -> Cli needs { native 
         } else {
             let quiet = state.quiet || equal(name, "quiet") || equal(name, "has-results");
             let status = fd_option(name, value);
-            Cli(false, state.has_pattern, resume, status != 0, status, quiet, state.single, state.limit_end)
+            Cli(false, state.has_pattern, resume, status != 0, status, quiet, state.single, state.limit_end, false)
         }
     }
 }
@@ -246,14 +252,47 @@ fn long_name(name: bytes) -> bytes {
     }
 }
 
+fn command_option(state: Cli, name: bytes, suffix: bytes, index: u64) -> Cli needs { args, native } {
+    let next = sat_add(index, 1);
+    if len(suffix) != 0 {
+        // An attached value consumes only that one word.
+        required(state, name, suffix, index)
+    } else {
+        if next >= argc() || equal(arg(next), ";") {
+            stop(2)
+        } else {
+            let status = fd_option(name, arg(next));
+            Cli(false, state.has_pattern, sat_add(next, 1), status != 0, status, state.quiet, state.single, state.limit_end, true)
+        }
+    }
+}
+
+fn command_word(state: Cli, word: bytes) -> Cli needs { native } {
+    let more = !equal(word, ";");
+    let status = if more {
+        fd_option("exec-arg", word)
+    } else {
+        0
+    };
+    Cli(false, state.has_pattern, 0, status != 0, status, state.quiet, state.single, state.limit_end, more)
+}
+
+fn is_command(name: bytes) -> bool {
+    equal(name, "exec") || equal(name, "exec-batch")
+}
+
 fn long_option(state: Cli, word: bytes, index: u64) -> Cli needs { args, native, stdout } {
     let raw = field(word, "=", 0);
     let name = long_name(raw);
     let suffix = skip(word, len(raw));
-    if takes_value(name) {
-        required(state, name, suffix, index)
+    if is_command(name) {
+        command_option(state, name, suffix, index)
     } else {
-        long_flag(state, name, suffix)
+        if takes_value(name) {
+            required(state, name, suffix, index)
+        } else {
+            long_flag(state, name, suffix)
+        }
     }
 }
 
@@ -276,7 +315,7 @@ fn short_name(key: bytes) -> bytes {
     if len(search) != 0 {
         search
     } else {
-        let output = alias(key, "a:absolute-path l:list-details 0:print0 q:quiet h:help V:version");
+        let output = alias(key, "a:absolute-path l:list-details x:exec X:exec-batch 0:print0 q:quiet h:help V:version");
         if len(output) != 0 {
             output
         } else {
@@ -291,10 +330,14 @@ fn short_option(state: Cli, word: bytes, index: u64) -> Cli needs { args, native
         set_limit(state, 0)
     } else {
         let name = short_name(key);
-        if takes_value(name) {
-            required(state, name, skip(word, 1), index)
+        if is_command(name) {
+            command_option(state, name, skip(word, 1), index)
         } else {
-            flag(state, name)
+            if takes_value(name) {
+                required(state, name, skip(word, 1), index)
+            } else {
+                flag(state, name)
+            }
         }
     }
 }
@@ -319,7 +362,7 @@ fn argument(state: Cli, word: bytes, index: u64) -> Cli needs { args, native, st
         positional(state, word)
     } else {
         if equal(word, "--") {
-            Cli(true, state.has_pattern, 0, false, 0, state.quiet, state.single, state.limit_end)
+            Cli(true, state.has_pattern, 0, false, 0, state.quiet, state.single, state.limit_end, false)
         } else {
             option(state, word, index)
         }
@@ -335,11 +378,15 @@ fn exit_code(status: u64) -> u64[0..=255] {
 }
 
 fn main() -> u64[0..=255] needs { args, fs, native, stdout } {
-    let cli = fold i in range(argc()) with state = Cli(false, false, 0, false, 0, false, false, 0) {
+    let cli = fold i in range(argc()) with state = Cli(false, false, 0, false, 0, false, false, 0, false) {
         if state.done || i < state.resume {
             state
         } else {
-            argument(state, arg(i), i)
+            if state.command {
+                command_word(state, arg(i))
+            } else {
+                argument(state, arg(i), i)
+            }
         }
     };
     if cli.done {

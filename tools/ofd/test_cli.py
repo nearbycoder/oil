@@ -109,9 +109,26 @@ class Cli(unittest.TestCase):
         for args in (
             ["--type"], ["--exclude", "--"], ["--extension", "--quiet"], ["--max-depth"],
             ["--hidden="], ["--print0=yes"], ["--strip-cwd-prefix="], ["--version=yes"],
-            ["--=arg"], ["--exec", "echo"],
+            ["--=arg"], ["--exec"], ["--exec-batch", ";"], ["-x"], ["-X", ";"],
         ):
             self.check(args, [], 2)
+
+    def test_command_boundaries(self):
+        for short, long in (("-x", "exec"), ("-X", "exec-batch")):
+            start = ["option", long, "fixture"]
+            for flag in (short, "--" + long):
+                words = ["--help", "--", "a b", "", "{}", "-x", b"bad\xff"]
+                argv = [token for word in words for token in ("option", "exec-arg", word)]
+                self.check([flag, "fixture", *words], [*start, *argv, "finish"])
+                self.check(["foo", flag, "fixture", *words, ";", "-H", "src"],
+                           ["pattern", "foo", *start, *argv, "option", "hidden", "",
+                            "root", "src", "finish"])
+                self.check([flag + "=fixture", "foo"], [*start, "pattern", "foo", "finish"])
+                self.check([flag, "fixture"], start, 9, option=9)
+            self.check(["-H" + short[1] + "fixture", "name"],
+                       ["option", "hidden", "", *start, "pattern", "name", "finish"])
+            self.check([short, "fixture", ";", short, "fixture"],
+                       [*start, *start, "finish"])
 
     def test_short_names(self):
         names = {
