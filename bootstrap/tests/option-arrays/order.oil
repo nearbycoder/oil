@@ -1,0 +1,43 @@
+// The receiver finishes before the index and the replacement. Both try
+// bindings must propagate a full-width miss without inspecting its payload.
+fn mark(label: bytes, item: option<u64>) -> option<u64> needs { stdout } {
+    write(label);
+    item
+}
+
+fn row() -> [option<u64>; 3] needs { stdout } {
+    [mark("A", some(0)), mark("B", none), mark("C", some(42))]
+}
+
+fn index(label: bytes, i: u64) -> u64 needs { stdout } {
+    write(label);
+    i
+}
+
+fn update(i: u64, j: u64) -> result<option<u64>, u64> needs { stdout } {
+    let changed = try array_set(row(), index("I", i), mark("V", row()[2]));
+    let item = try array_get(changed, index("J", j));
+    ok(mark("!", item))
+}
+
+fn report(r: result<option<u64>, u64>) -> unit needs { stdout } {
+    match r {
+        err(k) { write(" err "); print(k) }
+        ok(v) {
+            match v {
+                none { print(" none") }
+                some(x) { write(" some "); print(x) }
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    report(update(1, 1));
+    report(update(2, 0));
+    report(update(0, 1));
+    report(update(18446744073709551615, 0));
+    report(update(0, 9223372036854775808));
+    report(array_get(array_with(row(), 1, mark("W", some(7))), index("K", 1)));
+    report(array_get(row(), index("K", 3)))
+}

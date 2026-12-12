@@ -1,0 +1,30 @@
+// A missing label, an empty label and an invalid slot have different meanings.
+const SIZE: u64 = 1 + 2;
+
+fn clear(labels: [option<bytes>; SIZE], i: u64) -> result<option<bytes>, u64> {
+    let changed = try array_set(labels, i, none);
+    array_get(changed, i)
+}
+
+fn show(read: result<option<bytes>, u64>) -> unit needs { stdout } {
+    match read {
+        ok(label) {
+            match label {
+                some(text) { write("["); write(text); print("]") }
+                none { print("absent") }
+            }
+        }
+        err(index) { write("invalid "); print(index) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let labels: [option<bytes>; SIZE] = [none, some(""), some("draft")];
+    let copy = array_with(labels, SIZE - 1, some("ready"));
+    for i in range(SIZE + 1) {
+        show(array_get(copy, i));
+        show(clear(copy, i))
+    };
+    show(ok(labels[SIZE - 1]));
+    show(ok(copy[SIZE - 1]))
+}
