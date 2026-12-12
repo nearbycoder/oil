@@ -263,6 +263,35 @@ fn replacement_token(token: u64) -> unit needs { native } {
     set(219, wrap_add(cell(219), 1))
 }
 
+// Unbraced references consume the longest identifier. Malformed braces
+// stay literal, whereas an absent but valid capture expands to nothing.
+fn replacement_reference(s: bytes, after: u64) -> unit needs { native } {
+    let braced = byte_or(s, after, 0) == 123;
+    let begin = if braced { wrap_add(after, 1) } else { after };
+    set(221, begin);
+    while word_char(byte_or(s, cell(221), 0)) {
+        set(221, wrap_add(cell(221), 1))
+    };
+    let end = cell(221);
+    if begin == end || (braced && byte_or(s, end, 0) != 125) {
+        replacement_token(36);
+        set(220, after)
+    } else {
+        let size = wrap_sub(end, begin);
+        let index = fold i in range(size) with number = 0 {
+            let d = wrap_sub(byte_or(s, wrap_add(begin, i), 0), 48);
+            if d >= 10 || number >= 8192 { 8192 } else { wrap_add(wrap_mul(number, 10), d) }
+        };
+        if index < 8192 {
+            replacement_token(wrap_add(256, index))
+        } else {
+            let name = regex_name_index(s, begin, size);
+            if name != 0 { replacement_token(wrap_add(256, name)) }
+        };
+        set(220, if braced { wrap_add(end, 1) } else { end })
+    }
+}
+
 fn prepare_replacement(s: bytes, first: u64) -> unit needs { native } {
     let n = len(s);
     check(wrap_sub(n, first) <= 8192, "ogrep: replacement exceeds 8192 bytes at", first);
@@ -272,9 +301,13 @@ fn prepare_replacement(s: bytes, first: u64) -> unit needs { native } {
         let byte = byte_or(s, pos, 256);
         let after = wrap_add(pos, 1);
         let next = byte_or(s, after, 256);
-        if byte == 36 && (next == 36 || next == 48) {
-            replacement_token(if next == 36 { 36 } else { 256 });
-            set(220, wrap_add(after, 1))
+        if byte == 36 {
+            if next == 36 {
+                replacement_token(36);
+                set(220, wrap_add(after, 1))
+            } else {
+                replacement_reference(s, after)
+            }
         } else {
             replacement_token(byte);
             set(220, after)
@@ -296,7 +329,20 @@ fn expand_replacement(start: u64, pos: u64, length: u64) -> unit needs { native 
             let saved = packed_set(cell(216), token);
             set(216, wrap_add(cell(216), 1))
         } else {
-            replacement_copy(wrap_add(start, pos), length)
+            if token == 256 {
+                replacement_copy(wrap_add(start, pos), length)
+            } else {
+                if cell(77) == 1 {
+                    match regex_capture(wrap_sub(token, 256)) {
+                        ok(at) {
+                            let width = cell(100);
+                            check(at <= cell(206) && width <= wrap_sub(cell(206), at), "ogrep: invalid capture at byte", at);
+                            replacement_copy(wrap_add(start, at), width)
+                        }
+                        err(code) { check(code == 1, "ogrep: capture error at byte", pos) }
+                    }
+                }
+            }
         }
     }
 }
@@ -439,7 +485,7 @@ fn inspect(path: bytes, start: u64, size: u64, terminated: bool, render: u64) ->
         set(217, 0);
         set(218, 0)
     };
-    if cell(199) == 1 {
+    if cell(199) == 1 || cell(184) == 1 {
         set(206, size);
         set(207, if terminated { 1 } else { 0 })
     };

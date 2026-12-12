@@ -253,6 +253,9 @@ def command_cases(modern):
     for mode in ("", "-n", "-o", "-nob --column", "-v --passthru", "-C1"):
         yield [*mode.split(), "-r", "[$0]$$", "cat|foo"], sample
     yield ["--replace=", "a"], sample
+    for template in ("$1-$2", "${word}_${2}", "$8:$missing:$0", "$10-${1}0", "$$1-${1", "$01"):
+        yield ["-no", "-r", template, r"(?P<word>[a-z]+)(?::([0-9]+))?"], sample
+    yield ["-r", "<$1:$2>", "-e", "x([0-9]+)", "-e", "y([0-9]+)"], b"x12 y7"
     for flag in ("", "--binary", "-uuu", "-a"):
         for mode in ("-n", "-c", "-q", "-l", "--files-without-match", "--count-matches"):
             yield [*flag.split(), mode, "foo", "binary"], sample
