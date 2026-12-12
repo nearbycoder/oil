@@ -29,7 +29,7 @@ fn layout(data: slice, dst: BitSet, left: BitSet, right: BitSet) -> unit needs {
         for i in range(30) {
             let init = packed_set(17 + i, pattern(i));
         };
-        let result_count = if op == 0 {
+        let combined = if op == 0 {
             bitmap_union(data, dst, left, right)
         } else {
             if op == 1 {
@@ -42,6 +42,7 @@ fn layout(data: slice, dst: BitSet, left: BitSet, right: BitSet) -> unit needs {
                 }
             }
         };
+        let count = number(combined);
         let wanted = fold i in range(240) with total = 0 {
             let actual = digit(packed_get(17 + i / 8), i % 8);
             if i >= dst.start && i < wrap_add(dst.start, dst.bits) {
@@ -60,7 +61,7 @@ fn layout(data: slice, dst: BitSet, left: BitSet, right: BitSet) -> unit needs {
                 total
             }
         };
-        expect(result_count, wanted);
+        check(count == wanted, "multi-byte count");
         expect(bitmap_popcount(data, dst), wanted)
     }
 }

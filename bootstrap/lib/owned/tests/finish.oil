@@ -32,9 +32,9 @@ fn test_loop() -> unit needs { native } {
     for i in range(3) {
         let loan = take(own_borrow_mut(t, v));
         let outcome = own_finish(t, loan, append(t, loan, i == 1));
+        if i == 0 { expect(outcome, 1) } else { reject(outcome, 125) };
         reject(own_end(t, loan), 4);
-        if i == 0 { expect(outcome, 1); continue };
-        reject(outcome, 125);
+        if i == 0 { continue };
         break
     };
     expect(ovec_len(t, v), 1);

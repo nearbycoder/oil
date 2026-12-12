@@ -69,7 +69,7 @@ fn test_full_scope() -> unit needs { native } {
 
 // The middle loan is ended early. Reuse its slot for a new loan on a
 // replacement owner. Both neighbors must still end, even on cleanup error.
-fn test_stale_member(t: u64, outcome: result) -> unit needs { native } {
+fn test_stale_member(t: u64, failed: bool) -> unit needs { native } {
     let h = take(own_alloc(t, 1));
     let old = take(own_alloc(t, 1));
     let scope = take(own_scope_new(t));
@@ -80,6 +80,8 @@ fn test_stale_member(t: u64, outcome: result) -> unit needs { native } {
     expect(own_release(t, old), 0);
     let fresh = take(own_alloc(t, 1));
     let keep = take(own_borrow_mut(t, fresh));
+    let wide = 18446744073709551615;
+    let outcome = if failed { err(wide) } else { ok(wide) };
     reject(own_scope_finish(t, scope, outcome), 4);
     reject(own_scope_finish(t, scope, ok(1)), 4);
     reject(own_end(t, a), 4);
@@ -135,7 +137,7 @@ fn main() -> unit needs { native } {
     test_copy();
     test_full_scope();
     let t = take(own_new(200, 42, 6));
-    test_stale_member(t, ok(18446744073709551615));
-    test_stale_member(t, err(18446744073709551615));
+    test_stale_member(t, false);
+    test_stale_member(t, true);
     test_identity()
 }
