@@ -1,6 +1,7 @@
 """Compare jq streaming modes, path events and JSON sequences on both targets."""
 import json
 import os
+import select
 import subprocess
 import sys
 import tempfile
@@ -156,6 +157,31 @@ def verify(executable, runner):
             data = b'{"' + raw + b'":["prefix' + raw + b'",42]}'
             compare(["--stream", "-c", "."], data)
             compare(["--seq", "-ac", "."], b"\x1e" + data + b"\n")
+
+        def live(command, mode, start, finish):
+            with subprocess.Popen([*command, *mode, "--unbuffered", "-c", "."],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, cwd=folder, env=env, bufsize=0) as p:
+                try:
+                    p.stdin.write(start)
+                    p.stdin.flush()
+                    assert select.select([p.stdout], [], [], 10)[0], (mode, "waited for EOF")
+                    first = p.stdout.readline()
+                    assert first, (mode, "missing first event")
+                    rest, err = p.communicate(finish, timeout=10)
+                    return p.returncode, first, rest, err
+                finally:
+                    if p.poll() is None:
+                        p.kill()
+
+        for mode, start, finish in [
+            (["--stream"], b'[{"a":1,\n', b'"b":2}]\n'),
+            (["--stream-errors"], b'[,1]\n', b'[1,2]\n'),
+            (["--seq"], b'\x1e[1]\n', b'\x1e[2]\n'),
+        ]:
+            expected = live(["jq"], mode, start, finish)
+            assert live([*runner, executable], mode, start, finish) == expected
+            count += 1
 
     print(f"{executable.name}: {count} streaming comparisons passed")
 

@@ -109,11 +109,16 @@ fn js_path() -> u64 needs { native } {
     path
 }
 
-fn js_peek() -> u64 needs { native, stdin } {
-    if cell(12272) == 0 { j_peek() } else { jb_peek(cell(12272), cell(12273)) }
+fn js_peek() -> u64 needs { native, stdin, stdout } {
+    if cell(12272) == 0 {
+        // Never block on another page or finish at EOF with prior events
+        // still in the output staging buffer.
+        if cell(0) >= cell(1) { j_flush() };
+        j_peek()
+    } else { jb_peek(cell(12272), cell(12273)) }
 }
 
-fn js_take() -> u64 needs { native, stdin } {
+fn js_take() -> u64 needs { native, stdin, stdout } {
     let c = js_peek();
     j_set(12271, c);
     if c != 256 {
@@ -224,7 +229,7 @@ fn js_decode(start: u64) -> u64 needs { native } {
     j_end_text(start)
 }
 
-fn js_string_tail(start: u64) -> u64 needs { native, stdin } {
+fn js_string_tail(start: u64) -> u64 needs { native, stdin, stdout } {
     j_set(12270, 0);
     j_set(12277, 0);
     while cell(12270) == 0 {
@@ -257,7 +262,7 @@ fn js_string_tail(start: u64) -> u64 needs { native, stdin } {
     }
 }
 
-fn js_string() -> u64 needs { native, stdin } {
+fn js_string() -> u64 needs { native, stdin, stdout } {
     let quote = js_take();
     let start = j_alloc(1);
     if cell(12272) == 0 && cell(0) < cell(1) {
@@ -280,7 +285,7 @@ fn js_bare_byte(c: u64) -> bool needs { native } {
         && c != 123 && c != 125 && !j_space(c) && !(c == 30 && js_sequence())
 }
 
-fn js_bare() -> u64 needs { native, stdin } {
+fn js_bare() -> u64 needs { native, stdin, stdout } {
     let start = j_alloc(1);
     while js_bare_byte(js_peek()) { j_append(js_take()) };
     let word = j_end_text(start);
@@ -449,7 +454,7 @@ fn js_begin(c: u64) -> unit needs { native } {
     if cell(12269) == 0 { js_open(if c == 91 { 5 } else { 6 }) }
 }
 
-fn js_scalar(c: u64) -> unit needs { native, stdin } {
+fn js_scalar(c: u64) -> unit needs { native, stdin, stdout } {
     let value = if c == 34 { js_string() } else { js_bare() };
     if cell(12269) == 0 {
         if cell(12265) != 0 {
@@ -485,7 +490,7 @@ fn js_scalar(c: u64) -> unit needs { native, stdin } {
     }
 }
 
-fn js_step() -> unit needs { native, stdin } {
+fn js_step() -> unit needs { native, stdin, stdout } {
     if cell(12265) != 0 && j_get(js_top(), 1) == 5 {
         js_end(js_top())
     } else {
@@ -533,7 +538,8 @@ fn js_recycle() -> unit needs { native } {
     }
 }
 
-fn js_warning(text: u64) -> unit needs { native, stderr } {
+fn js_warning(text: u64) -> unit needs { native, stdout, stderr } {
+    j_flush();
     let prefix = write_error(if js_sequence() { "jq: ignoring parse error: " } else { "jq: parse error: " });
     if bytes_remaining() > cell(text) {
         let info = write_error(bytes_from_cells(wrap_add(text, 1), cell(text)));
@@ -543,7 +549,7 @@ fn js_warning(text: u64) -> unit needs { native, stderr } {
     let newline = write_error("\n");
 }
 
-fn js_recover(mark: u64, catching: bool) -> unit needs { native, stderr } {
+fn js_recover(mark: u64, catching: bool) -> unit needs { native, stdout, stderr } {
     let error = cell(12269);
     let stop = cell(12271);
     if js_errors() {
@@ -575,9 +581,9 @@ fn js_recover(mark: u64, catching: bool) -> unit needs { native, stderr } {
 // A sequence starts at RS. Corrupt records are abandoned until the next
 // RS, including embedded newlines. Ordinary --stream-errors resumes on the
 // next input line. Do not wait for that line before returning the error.
-fn js_resync(state: u64) -> unit needs { native, stdin } {
+fn js_resync(state: u64) -> unit needs { native, stdin, stdout } {
     if state == 5 {
-        while j_peek() != 10 && j_peek() != 256 { j_inc(0) };
+        while js_peek() != 10 && js_peek() != 256 { j_inc(0) };
         let lf = j_eat(10);
         j_set(12268, 1)
     } else {
@@ -608,6 +614,8 @@ fn js_read_event(catching: bool) -> u64 needs { native, stdin, stdout, stderr, f
     while cell(12266) == 0 && cell(12268) != 3 {
         let state = cell(12268);
         if state == 0 {
+            // An error event may have been produced directly at EOF.
+            j_flush();
             if j_source() {
                 j_set(12267, 0);
                 j_set(12268, if js_sequence() { 2 } else { 1 });
@@ -836,7 +844,7 @@ fn js_fromstream(stream: u64) -> u64 needs { native } {
 // Parse exactly one decoded text, leaving any live --stream input suspended.
 // A text parser uses its own bounded frames and never reads the packed page,
 // redirects stdin or changes the source location of the containing filter.
-fn js_parse(text: u64) -> u64 needs { native, stdin } {
+fn js_parse(text: u64) -> u64 needs { native, stdin, stdout } {
     let save = j_alloc(10);
     let flags = cell(8);
     let line = cell(12082);
