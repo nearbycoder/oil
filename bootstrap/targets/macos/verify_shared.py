@@ -285,6 +285,10 @@ def verify(tmp, arch, runner):
          b'print(packed_get(7));print(packed_get(8));print(packed_word(7));'
          b'print(packed_put_word(33554424,18446744073709551615));print(packed_get(33554431))}',
          0, (), b"258\n2\n1\n258\n18446744073709551615\n255\n"),
+        (b'fn main()->unit needs{native,stdout}{yield_cpu();let a=packed_set(512,255);'
+         b'let b=packed_set(513,7);let c=packed_set(514,255);let d=packed_set(515,0);'
+         b'let t=packed_set(255,128);print(packed_remove(512,4,0));print(packed_get(512));'
+         b'print(packed_get(513));print(packed_get(255))}', 0, (), b"2\n7\n0\n128\n"),
         (b'fn main()->unit needs{stdout}{print(count_ones(18446744073709551615));'
          b'print(count_ones(0));print(count_ones(129));print(trailing_zeros(0));'
          b'print(leading_zeros(1))}', 0, (), b"64\n0\n2\n64\n63\n"),
@@ -389,7 +393,8 @@ def verify(tmp, arch, runner):
         expect((actual.returncode, actual.stdout, actual.stderr), (0, bytes(range(7)) + b"\xff", b""))
         for flag in ("get", "word", "set", "value", "dynamic", "dest", "src", "count", "find",
                      "pair", "mask", "byte", "tail", "last-pair", "last", "invalid-pair", "count-end",
-                     "bad-byte"):
+                     "bad-byte", "remove-past", "remove-wrap", "remove-table", "remove-left",
+                     "remove-right", "remove-alias", "wide-mask", "wide-count", "wide-symbol"):
             actual = execute(tmp, runner, image, args=(flag,))
             expect((actual.returncode, actual.stdout, actual.stderr), (2, b"", b""))
     sources = ["counts.oil", "wc.oil"]
@@ -429,6 +434,8 @@ def verify(tmp, arch, runner):
         b'fn main()->unit needs{stdout}{print("',
         b'fn main()->unit needs{stdout}{print("\\x00")}',
         b'fn main()->unit needs{stdout}{print("\0")}',
+        b'fn main()->unit{yield_cpu()}',
+        b'fn main()->unit{let n=packed_remove(0,1,512);}',
         b'fn main()->unit needs{native}{let n=packed_read(0,2);}',
         b'fn main()->unit needs{native}{let n=packed_write(0,2);}',
         b'fn main()->unit needs{native}{let n=write_cells(0,2);}',

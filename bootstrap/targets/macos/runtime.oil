@@ -216,6 +216,14 @@ fn darwin_scan(name: bytes, body: bytes) -> unit needs { native, args, stdout } 
 }
 
 fn darwin_scans() -> unit needs { native, args, stdout } {
+    // Offer the ARM64 YIELD hint. Scheduling is up to the host.
+    builtin("yield_cpu", 0, 4, 1, "", "3f2003d5");
+    // The Linux compactor uses x4 for remaining space. Keep the
+    // same register and branch offsets, with x24 as workspace base.
+    let remove = builtin_type("packed_remove", 111, 1, 1, pc());
+    code("e01340f9e10b40f9e20340f90340a0d2640001eb");
+    code("a30300541f0004eb68030054630004d15f0003eb08030054a10200b40400018b9f0002eb89000054440004911f0004eb23020054e30318aa4200038b0000038be30300aae40300aa651440384668653885000039df0000718414849a210400f141ffff54800000cbc0035fd6000080d2c0035fd6");
+    jump(cell(44), false);
     // Stop at the first occurrence or the exclusive end.
     darwin_scan("packed_find", "c30100541f0003eb8801005443fc48d3430100b5e30318aae10000b4646860389f00026b8000005400040091210400d1faffff17c0035fd6");
     // Match either byte of a 16-bit key.

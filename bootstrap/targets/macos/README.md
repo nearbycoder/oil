@@ -73,7 +73,7 @@ loops, folds and conditionals share the bootstrap language rules.
 | `packed_read` with short reads and EOF | `native, stdin` |
 | `packed_write` with interrupted and short writes retried | `native, stdout` |
 | `packed_find`, `packed_find2`, `packed_find_special`, `packed_find_pair` | `native` |
-| `packed_mask`, `packed_pair_mask`, `packed_count` | `native` |
+| `packed_mask`, `packed_pair_mask`, `packed_count`, `packed_remove`, `yield_cpu` | `native` |
 | `packed_get`, `packed_word`, `packed_put_word`, `packed_set`, `packed_copy` | `native` |
 | `packed_slice`, `subslice`, `slice_valid`, `slice_len` | None |
 | `slice_get`, `slice_put` | `native` |
@@ -98,6 +98,9 @@ order. Unaligned word loads and overlapping byte copies are supported.
 All memory operations check the full span before accessing it. Search and
 mask operations follow the [bootstrap packed byte rules](../../README.md#packed-workspace-bytes).
 `packed_count` compares 16 bytes at a time using ARM64 NEON instructions.
+`packed_remove` compacts bytes selected by a disjoint 256-byte table.
+`yield_cpu` emits the ARM64 YIELD hint. It may have no effect and makes
+no scheduling or readiness guarantee.
 
 [Checked slices](../../slices.oil) view the packed bytes without copying.
 A child must fit within its parent. Empty views at the end are valid.
