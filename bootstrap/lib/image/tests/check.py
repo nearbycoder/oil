@@ -354,6 +354,33 @@ def encoding_filters():
             encoded_image(w, h, 6, method, rgba, raw)
 
 
+def lossless_modes():
+    w, h = 19, 16
+    for mode in (0, 2, 4):
+        rgba = bytearray()
+        wire = bytearray()
+        for i in range(w * h):
+            rgb = bytes([(i * 239) % 256]) * 3 if mode != 2 else bytes((i % 256, i % 253, 173))
+            a = i % 256 if mode == 4 else 255
+            rgba.extend(rgb + bytes([a]))
+            wire.extend(rgb if mode == 2 else rgb[:1])
+            if mode == 4:
+                wire.append(a)
+        step = CHANNELS[mode]
+        stride = w * step
+        rows = [wire[i:i + stride] for i in range(0, len(wire), stride)]
+        for method in range(5):
+            raw = b"".join(filter_row(row, rows[j - 1] if j else b"", step, method)
+                           for j, row in enumerate(rows))
+            encoded_image(w, h, mode, method, rgba, raw)
+        if mode in (0, 2):
+            bad = rgba[:-1] + b"\xfe"
+            run(["encode", str(mode), "4"], struct.pack(">HH", w, h) + bad, 15)
+        if mode in (0, 4):
+            rgba[-3] ^= 1
+            run(["encode", str(mode), "0"], struct.pack(">HH", w, h) + rgba, 15)
+
+
 def main():
     headers()
     chunks()
@@ -367,6 +394,7 @@ def main():
     transparency_keys()
     encode()
     encoding_filters()
+    lossless_modes()
     print(f"{Path(sys.argv[-1]).name} passed {COUNT} PNG comparisons")
 
 
