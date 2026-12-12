@@ -259,9 +259,12 @@ fn check_global(d: u64) -> unit needs { native, stdout, args } {
             builtin(replacement()) != unknown_flag() || builtin(key) != unknown_flag() || keyword {
             rename_error("reserved_name")
         };
-        // Any unresolved site with NEW would acquire a different target.
+        // Only an unresolved site where the new name is visible can
+        // acquire a target. Use the site's file even in a split caller.
         for i in range(cell(1)) {
-            if role(i) != 0 && target(i) == 0 && same_name(i, replacement()) { syntax(i, "rename_conflict") };
+            if role(i) != 0 && target(i) == 0 && same_name(i, replacement()) && visible_from(d, i) {
+                syntax(i, "rename_conflict")
+            };
             if get(d, 10) == 0 && target(i) == d && role(i) >= 1 && role(i) <= 4 {
                 let owner = decl(cell(link(i)) / 17592186044416);
                 let parameter = callback_parameter(owner, replacement());
@@ -276,8 +279,10 @@ fn check_global(d: u64) -> unit needs { native, stdout, args } {
         }
     };
     for j in range(cell(8)) {
-        let other = cell(decl(j));
-        if same_name(other, replacement()) { syntax(other, "rename_conflict") }
+        let other = decl(j);
+        if same_name(cell(other), replacement()) && declarations_conflict(d, other) {
+            syntax(cell(other), "rename_conflict")
+        }
     }
 }
 // A field or variant belongs to a single type. Reject a partial plan when

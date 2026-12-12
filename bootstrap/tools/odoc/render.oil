@@ -77,6 +77,7 @@ fn signature_spans(d: u64) -> unit needs { native, stdout } {
     if kind == 0 {
         out("\"export\":");
         if get(d, 8) == 1 { signature_span(get(d, 1)) } else { out("null") };
+        if private_function(d) { out(",\"private\":"); signature_span(get(d, 1)) };
         out(",")
     };
     if type_parameter_count(d) != 0 {

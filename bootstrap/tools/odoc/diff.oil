@@ -354,7 +354,7 @@ fn reasons(flags: u64) -> unit needs { native, stdout } {
 // Keep the documentation gate independent of source compatibility. A
 // pre-existing gap survives a rename, a signature change or a body edit.
 // Newly exported undocumented functions also fail under --all, where
-// private and public versions pair by name.
+// ordinary and exported versions pair by name.
 fn doc_regression(a: u64, b: u64) -> u64 needs { native } {
     if b == 0 || has_text(b) { 0 } else {
         if a == 0 { 4096 } else {

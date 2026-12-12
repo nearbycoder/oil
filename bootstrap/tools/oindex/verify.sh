@@ -29,6 +29,10 @@ for target in "$host" "$other"; do
         "./seeds/oil-$target" "${runner[@]}"
     python3 tools/oindex/tests/option_fields.py "$tmp/$target" "$tmp/context-$target" "$tmp/rewrite-$target" \
         "./seeds/oil-$target" "${runner[@]}"
+    # The checked-in seeds can build the tools but predate private fn.
+    ./seeds/oil-"$host" build oil.oil -o "$tmp/oil-$target" --target "$target"
+    python3 -IB tools/oindex/tests/private_functions.py "$tmp/$target" "$tmp/context-$target" "$tmp/rewrite-$target" \
+        "$tmp/oil-$target" "${runner[@]}"
 done
 python3 tools/oindex/verify.py "$tmp/$host"
 if [[ -n $emulator ]]; then

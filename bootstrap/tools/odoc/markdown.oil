@@ -49,6 +49,7 @@ fn md_callable_or_type(d: u64) -> unit needs { native, stdout } {
     let kind = get(d, 10);
     if kind == 0 {
         if get(d, 8) == 1 { out("export ") };
+        if private_function(d) { out("private ") };
         out("fn ")
     } else {
         out(if kind == 2 { "record " } else { "enum " })

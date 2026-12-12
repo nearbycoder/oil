@@ -32,6 +32,21 @@ fn same_name(a: u64, b: u64) -> bool needs { native } {
         equal_byte && src(wrap_add(start(a), j)) == src(wrap_add(start(b), j))
     }
 }
+// Field 8 remains the export flag. Only the declaration's first token
+// can be the modifier, so an ordinary function can still be named private.
+fn private_function(d: u64) -> bool needs { native } {
+    get(d, 10) == 0 && is_name(get(d, 1), "private")
+}
+fn same_input(a: u64, b: u64) -> bool needs { native } {
+    get(token(a), 4) == get(token(b), 4)
+}
+fn visible_from(d: u64, i: u64) -> bool needs { native } {
+    // Synthetic lookup tokens (e.g. rename replacements) have no file.
+    !private_function(d) || (i < cell(1) && same_input(cell(d), i))
+}
+fn declarations_conflict(a: u64, b: u64) -> bool needs { native } {
+    !private_function(a) || !private_function(b) || same_input(cell(a), cell(b))
+}
 // FNV-1a selects a chain. Identifier bytes decide equality, including
 // collisions. The table stores declaration addresses. Zero ends a chain.
 fn bucket(i: u64) -> u64 needs { native } {
@@ -40,15 +55,19 @@ fn bucket(i: u64) -> u64 needs { native } {
     };
     wrap_add(3400000, h & 65535)
 }
-fn resolve(i: u64) -> u64 needs { native } {
+fn lookup_declaration(i: u64, declaring: bool) -> u64 needs { native } {
     set(18, cell(bucket(i)));
-    while cell(18) != 0 && !same_name(i, cell(cell(18))) {
+    while cell(18) != 0 && !(same_name(i, cell(cell(18))) && (declaring || visible_from(cell(18), i))) {
         set(18, get(cell(18), 9))
     };
     cell(18)
 }
+fn resolve(i: u64) -> u64 needs { native } { lookup_declaration(i, false) }
 fn register(d: u64) -> unit needs { native, args, stdout } {
-    if resolve(cell(d)) != 0 { syntax(cell(d), "duplicate_declaration") };
+    // Registration is in file order. If this file already declared the
+    // name, that declaration is the most recent match in the chain.
+    let prior = lookup_declaration(cell(d), true);
+    if prior != 0 && declarations_conflict(d, prior) { syntax(cell(d), "duplicate_declaration") };
     let index = bucket(cell(d));
     put(d, 9, cell(index));
     set(index, d)
@@ -588,16 +607,20 @@ fn parse() -> unit needs { native, stdout, args } {
             if here("record") || here("enum") {
                 if here("record") { record_body(d) } else { enum_body(d) }
             } else {
-                if here("export") { inc(7); put(d, 8, 1) };
+                let local = here("private");
+                if local { inc(7) } else { if here("export") { inc(7); put(d, 8, 1) } };
                 expect("fn", "expected_declaration");
                 set(d, ident());
+                if local && is_name(cell(d), "main") { syntax(cell(d), "private_main") };
+                if local && !same_input(get(d, 1), cell(d)) { syntax(cell(d), "split_private_function") };
                 register(d);
                 if here("<") { type_parameters(d) };
                 parameters(d);
                 expect("->", "expected_arrow");
                 put(d, 5, signature_type(d));
                 requirements(d);
-                body(d)
+                body(d);
+                if local && !same_input(cell(d), get(d, 3)) { syntax(cell(d), "split_private_function") }
             }
         };
         inc(8);

@@ -10,11 +10,11 @@ fn body_length(d: u64) -> u64 needs { native } { wrap_sub(get(d, 3), body_start(
 fn main_function(d: u64) -> bool needs { native } {
     get(d, 10) == 0 && is_name(cell(d), "main")
 }
-// Mirror oproject/suite.oil's test_case and runnable. Invalid test
-// signatures get a failed row, but the generated runner never calls them.
+// The project runner can call only shared functions with runnable test
+// signatures. A file-local helper is not an independent entry point.
 fn project_test(d: u64) -> bool needs { native } {
     let t = cell(d);
-    get(d, 10) == 0 && get(d, 4) == 0 && get(d, 7) == 0 && is_name(get(d, 5), "bool") &&
+    get(d, 10) == 0 && !private_function(d) && get(d, 4) == 0 && get(d, 7) == 0 && is_name(get(d, 5), "bool") &&
         size(t) >= 5 && fold i in range(5) with yes = true {
             yes && src(wrap_add(start(t), i)) == byte_or("test_", i, 0)
         }

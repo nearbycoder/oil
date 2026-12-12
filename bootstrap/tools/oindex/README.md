@@ -135,6 +135,39 @@ Helpers used only by these tests are reachable. A `test_` function with
 an invalid signature gets a failed test row without a call, so the
 prefix alone does not make it an entry point.
 
+## File-local functions
+
+A plain `fn` or `export fn` is shared across the bundle. A `private fn`
+is visible only in its own input file. Two files may each declare a
+private helper with the same name. A duplicate in one file or a collision
+with a shared declaration in either order gives `duplicate_declaration`.
+The modifier through the closing brace must stay in one file
+(`split_private_function`). A private `main` is invalid (`private_main`).
+The word `private` still works as a function, parameter or local name.
+
+Try the [native example](../../tests/private-functions/) with both
+definitions of `adjust` in the same query.
+
+```sh
+files=(bootstrap/tests/private-functions/{main,right,left}.oil)
+out/oindex --refs adjust "${files[@]}"
+out/oindex --path right pick "${files[@]}"
+out/oindex --rename-position 1 5 33 increase "${files[@]}"
+```
+
+The two callback sites have different `target` IDs. The path follows
+`right` through its own `adjust` to its own generic `pick`. A direct call,
+callback, deferred handler or model hook in a file without a visible
+definition remains unresolved. `--unreachable` treats a private `test_`
+function as a helper, so it needs a caller to be reachable.
+
+Name queries can match multiple declarations. Use the file and ID to
+distinguish them. A name-only rename of either repeated name fails with
+`ambiguous_name`. The cursor above selects the callback in `right.oil`
+and edits just that reference and its definition. The new name may be
+another file's private helper or unresolved call. A shared declaration
+or a call that would become bound in the same file blocks the rename.
+
 ## Navigating constants
 
 The [protocol example](../../tests/const/protocol/) uses checked unsigned
@@ -248,7 +281,7 @@ fn unwrap<T, E>(r: result<T, E>, fallback: T) -> T {
 }
 ```
 
-A private function can declare one to four distinct type parameters.
+A plain or file-local function can declare one to four distinct type parameters.
 Each name starts with an uppercase ASCII letter. A final comma is optional.
 Each type parameter must occur as an input type, as an argument of a
 generic record input or as either payload of a `result` input.
@@ -485,7 +518,9 @@ assigned in source order before filtering, and meaningful within this bundle.
   as in `oil check --json`.
 * Declaration `start`, `bodyStart` and exclusive `end` are combined byte
   offsets. Functions report `exported`, `parameters`, `returns` and
-  declared `effects`. Signed and unsigned ranges retain decimal
+  declared `effects`. Only file-local functions add `"private":true`.
+  Their `start` points at the modifier and `exported` is false.
+  Signed and unsigned ranges retain decimal
   spellings and omit whitespace and comments, as in `u8[0..=9]`. A record lists `fields`
   with the same `name`, `type` and `location` as parameters. Its `bodyStart`
   points to `(` and `end` follows `;`. A model lists its `fields`, preserving
@@ -539,6 +574,9 @@ independent reachability calculation and tests a 16,384-node cycle.
 The rename suite compares plans byte for byte across CPUs, applies the
 edits to temporary copies and checks for identical executable bytes before
 and after function, callback, local, enum and variant renames with both available seeds.
+The [file-local checks](tests/private_functions.py) compile the native
+example before and after a cursor rename using a temporary compiler
+built from `bootstrap/oil.oil`. The checked-in seeds predate this syntax.
 The [wildcard checks](tests/wildcards.py) exercise agent context selection,
 repair rejected bindings under `--strict-borrows` and verify the 2 MiB
 candidate limit in the agent's rewrite helper.

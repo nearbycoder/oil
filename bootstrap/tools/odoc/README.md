@@ -55,6 +55,27 @@ finds the declaration `enum Pulse { Count(u64), Toggle(bool) }`. The
 compiler restricts exports to scalar interfaces. odoc also reads partial
 bundles and proposed signatures that expose a record or enum directly.
 
+### File-local functions
+
+Use `--all` in documentation mode to inspect `private fn` declarations.
+For example, the following command shows the two independent callbacks
+from the [native example](../../tests/private-functions/).
+
+```sh
+out/odoc --all --name adjust --by-file bootstrap/tests/private-functions/{left,right}.oil
+```
+
+Each helper has its own location, comment and coverage entry. Markdown
+retains the modifier. In JSON only these functions include `"private":true`
+and `spans.private`. Their `start` points at the modifier, `exported` is
+false and `spans.export` is null.
+
+Contracts and release comparisons use names shared across files. Even
+with `--all`, they omit file-local functions, which can have different
+signatures under the same name. Changing a shared function to `private fn`
+removes it from any contract that included it. `--diff --impact` still
+follows calls through each old helper in its own file.
+
 ## Documentation and search
 
 A function, record, enum or constant inherits the consecutive whole-line `//`, `///` or `//!`
@@ -205,8 +226,9 @@ at `=` and `end` follows the semicolon.
 
 ### Generic functions
 
-Generic functions are private. Use `--all` to include them in documentation,
-contracts and comparisons. Signature queries match the declared names
+Generic functions cannot be exported. Use `--all` to include ordinary
+generic functions in documentation, contracts and comparisons.
+Signature queries match the declared names
 literally. For example, this query finds a function that returns its first
 argument.
 

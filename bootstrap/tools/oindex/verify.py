@@ -309,6 +309,29 @@ assert query(compiler, "--name", "main")["matched"] == 1
 for args in [("--name",), ("--effect", "1a"), ("--bad",), ("--name", "x" * 257), ("--prefix", "hi", "--effect", "fs")]:
     query(b"", *args, error="usage")
 query(b"fn f()->unit{} fn f()->unit{}", error="duplicate_declaration")
+query(b"private fn main()->unit{}", error="private_main")
+for prefix in (b"private export fn", b"export private fn", b"private private fn", b"private record"):
+    query(prefix + b" f()->unit{}", error="expected_declaration")
+helper = b"private fn F()->unit{}"
+query(helper * 2, error="duplicate_declaration")
+with tempfile.TemporaryDirectory() as tmp:
+    a, b = Path(tmp, "a"), Path(tmp, "b")
+    a.write_bytes(helper)
+    for shared in (b"fn F()->unit{}", b"export fn F()->unit{}", b"record F(x:u64);",
+                   b"enum F{X(bool)}", b"const F:u64=1;"):
+        b.write_bytes(shared)
+        for paths in ((a, b), (b, a)):
+            issue = query(b"", *paths, error="duplicate_declaration")["error"]
+            assert issue["file"] == str(paths[1]) and issue["byte"] == paths[1].read_bytes().index(b"F")
+    for split in (b"private", b"private fn", b"private fn F", b"private fn F()->unit{"):
+        a.write_bytes(split)
+        b.write_bytes(helper[len(split):])
+        query(b"", a, b, error="split_private_function")
+        a.write_bytes(split[len(b"private"):])
+        assert query(b"", a, b)["matched"] == 1
+tests = query(b"private fn test_local()->bool{true} fn test_shared()->bool{true}", "--unreachable")
+assert [d["name"] for d in tests["entryPoints"]] == ["test_shared"]
+assert [d["name"] for d in tests["declarations"]] == ["test_local"]
 query(b"fn f(x:u64,x:bytes)->unit{}", error="duplicate_parameter")
 query(b"fn f(x:u64[0..=1],x:u64)->unit{}", error="duplicate_parameter")
 query(b"use m fn f()->unit{}", error="expected_semicolon")

@@ -244,6 +244,7 @@ fn type_parameter_fields(d: u64) -> unit needs { native, stdout } {
 fn function_fields(d: u64) -> unit needs { native, stdout } {
     out(",\"exported\":");
     out(if get(d, 8) == 1 { "true" } else { "false" });
+    if private_function(d) { out(",\"private\":true") };
     type_parameter_fields(d);
     out(",\"parameters\":[");
     typed_members(d);

@@ -46,6 +46,39 @@ caller, = analysis["impact"]["callers"]
 assert caller["name"] == "main" and caller["site"]["name"] == "reset" and caller["distance"] == 1
 assert analysis["documentationCheck"]["passed"]
 assert b"`main` via `reset`" in output("--markdown", *args, status=1)
+
+# Two local helpers have distinct documentation and only one reaches gone.
+# The old graph can traverse them, but neither is a cross-file API name.
+left, right, revised = (Path(temp, name + ".oil") for name in ("left", "right", "revised"))
+left.write_text("export fn gone()->u64{1}\n// Left only.\nprivate fn help()->u64{gone()}\n"
+                "export fn first()->u64{help()}")
+right.write_text("private fn help<T>(x:T)->T{x}\nexport fn second()->u64{help(2)}\nfn private()->unit{}")
+revised.write_text("private fn help()->u64{1}\nexport fn first()->u64{help()}")
+public = json.loads(output(left, right))
+assert [f["name"] for f in public["functions"]] == ["gone", "first", "second"]
+assert public["coverage"]["total"] == 3 and not json.loads(output("--search", "Left only", left, right))["matched"]
+local = json.loads(output("--all", "--name", "help", "--by-file", left, right))
+assert [f["doc"] for f in local["functions"]] == ["Left only.", None]
+assert [row["documented"] for row in local["coverage"]["byFile"]] == [1, 0]
+combined = left.read_bytes() + b"\n" + right.read_bytes()
+for i, f in enumerate(local["functions"]):
+    assert f["location"]["file"] == i and f["private"] and not f["exported"]
+    assert f["spans"]["export"] is None and f["spans"]["private"] == [f["start"], f["start"] + 7]
+    assert combined[slice(*f["spans"]["private"])] == b"private"
+assert b"private fn help<T>(x: T) -> T" in output("--all", "--markdown", left, right)
+for scope in [(), ("--all",)]:
+    contract = output("--contract", *scope, left, right)
+    assert contract == output("--contract", *scope, right, left)
+    names = [f["name"] for f in json.loads(contract)["functions"]]
+    assert names == (["first", "gone", "private", "second"] if scope else ["first", "gone", "second"])
+    args = ("--diff", *scope, "--impact", "--before-files", "2", left, right)
+    assert not json.loads(output(*args, right, left))["changes"]
+    report = json.loads(output(*args, revised, right, status=1))
+    change, = report["changes"]
+    assert change["kind"] == "removed" and change["before"]["name"] == "gone"
+    caller, = report["impact"]["callers"]
+    assert (caller["name"], caller["site"]["name"], caller["distance"]) == ("first", "help", 2)
+
 # Compare exact reports on both targets for a bound change and its caller.
 old, new = Path(temp) / "old-range.oil", Path(temp) / "new-range.oil"
 old.write_text("export fn pick(n:u64 [1 ..= 6], flag:bool)->u64[0..=255]{n}\n"

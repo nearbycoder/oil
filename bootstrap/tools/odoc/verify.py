@@ -475,6 +475,11 @@ assert diff(a, private, status=1)["changes"][0]["kind"] == "removed"
 assert diff(private, a)["changes"][0]["kind"] == "added"
 assert diff(a, private, "--all", status=1)["changes"][0]["reasons"] == ["export_removed"]
 assert diff(private, a, "--all")["changes"][0]["reasons"] == ["export_added"]
+local = b"private fn a()->unit{}"
+for shared, scope in [(a, ()), (a, ("--all",)), (private, ("--all",))]:
+    assert diff(shared, local, *scope, status=1)["changes"][0]["kind"] == "removed"
+    assert diff(local, shared, *scope)["changes"][0]["kind"] == "added"
+assert diff(local, b"fn b()->unit{}", "--all", "--rename", "a", "b", status=2)["error"]["code"] == "unknown_rename"
 change, = diff(a, fx("stdout"), "--rename", "a", "show", "--all", status=1)["changes"]
 assert change["reasons"] == ["effect_added", "renamed", "export_removed"]
 assert diff(b"// alpha\n// beta\n" + a, b"  /// alpha\r\n //! beta\r\n" + a)["changes"] == []

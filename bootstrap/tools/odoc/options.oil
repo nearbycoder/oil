@@ -183,7 +183,10 @@ fn parse_surface() -> unit needs { native, stdout, args } {
     }
 }
 fn in_scope(d: u64) -> bool needs { native } {
-    get(d, 10) != 1 && (cell(40) != 0 || get(d, 8) == 1)
+    // --all can document local helpers at their source locations. Contracts
+    // and release comparisons use shared names, with no file identity.
+    get(d, 10) != 1 && (cell(40) != 0 || get(d, 8) == 1) &&
+        ((cell(42) == 0 && cell(78) == 0) || !private_function(d))
 }
 fn doc_selected(d: u64) -> bool needs { native } {
     in_scope(d) && direct_selection(d) && (cell(69) == 0 || (get(d, 10) == 0 && signature_matches(d))) &&
