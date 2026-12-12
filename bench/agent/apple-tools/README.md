@@ -1,9 +1,10 @@
 # Freestanding Oil tools on Apple silicon
 
-This suite compares eight unmodified Oil programs with their macOS system
+This suite compares nine unmodified Oil programs with their macOS system
 counterparts. The Mac builds the tools locally from the transferred sources.
-The 17 workloads measure command execution, including launch and regular
-file I/O. The suite makes no network calls.
+The 19 workloads measure command execution, including launch and regular
+file I/O. The suite makes no network calls. The four saved Apple M6 reports
+below cover the original 17 workloads, before the two counts were added.
 
 ## Prepare on Linux
 
@@ -21,7 +22,7 @@ sha256sum "$work/apple-tools.tar.gz"
 [Preparation](run.py) checks both seed hashes, uses the existing
 [Mac rebuild](../../../bootstrap/targets/macos/rebuild.sh) to reproduce
 the Mac seed byte for byte and verifies the Mach-O structure and page
-signatures of the seed and all eight cross-builds. Each Linux Oil build
+signatures of the seed and all nine cross-builds. Each Linux Oil build
 must pass its cases against independently generated reference bytes.
 The bundle includes the Mac seed, ordered sources, inputs, collector and
 a plan with byte counts, SHA-256 digests, commands and expected outputs.
@@ -60,10 +61,11 @@ transfer happen outside the timer.
 | `ouniq` | `/usr/bin/uniq` | Repeated groups or singletons |
 | `opaste` | `/usr/bin/paste` | Pair stdin lines or join serially with commas |
 | `otr` | `/usr/bin/tr` | Uppercase ASCII or delete digits |
+| `owc` | `/usr/bin/wc` | Count LF bytes (`-l`) or all bytes (`-c`) |
 | `oawk` | `/usr/bin/awk` | Sum column three or filter and reorder fields |
 | `ojq` | `/usr/bin/jq` | Extract paths, decoded names or names of accepted events |
 
-The first six tools share the 65,537-line [streams fixture](../../streams.py).
+The first seven tools share the 65,537-line [streams fixture](../../streams.py).
 Serial paste explicitly takes `-`. Singleton selection avoids differences
 in count padding. AWK processes 65,536 CSV records. The JSON fixture has
 16,384 events, including escaped Unicode and quotes. If system jq is
@@ -71,10 +73,20 @@ absent, the three JSON cases still check Oil output and appear as
 `unavailable` with no timings. Any wrong output, diagnostic, timeout
 or nonzero exit aborts collection.
 
-Four other source sets failed to cross-compile with Mac seed
-`3434d670296d`. The first unknown functions were `packed_file_info_at`
-in `owc`, `packed_dir_read_at` in `ogrep`, `unix_ms` in `ofd` and
-`dir_release` in `odu`. No sources were patched to include those tools.
+### Count output checks
+
+The Mac compiler now supports `packed_file_info_at` and builds
+[owc](../../../bootstrap/tools/owc/) unchanged. Both commands receive
+the stream on stdin without a filename.
+`line_count` expects `65537\n` and `byte_count` expects `2752554\n`.
+Oil and the Linux system smoke test must produce those exact bytes.
+
+Only the Mac system commands `/usr/bin/wc -l` and `/usr/bin/wc -c` may add
+leading ASCII spaces, up to an eight-column field before the LF. The plan
+lists the byte length and SHA-256 for each allowed rendering. Preflight
+records the matching raw identity per flag in the report's `wc_stdout`.
+Every later invocation must match that identity, including the padding.
+The offline checker validates both identities against the rebuilt plan.
 
 ## Verify and read results
 
@@ -108,13 +120,20 @@ python3 -IB bench/agent/apple-tools/run.py --check raw.json --json
   zero is inconclusive. All cases remain visible, including losses and ties.
 * The intervals are individual, with no multiple-comparison adjustment.
   Scheduling, thermal state, cache effects and correlated rounds can affect
-  results. Regular files allow seeking. In particular, Oil tail's Linux
-  metadata shortcut depends on procfs and may fall back to scanning.
+  results. Regular files allow seeking and size lookups. The byte count
+  measures the whole command, so it cannot establish read throughput.
+  Without Linux procfs, `owc -c` reads the stream and `otail` may also
+  fall back to scanning.
   These runs cover specific command lines on one host. The verifier can
   check the format of reported system binary hashes but cannot authenticate
   the host or reproduce macOS binaries on Linux.
 
 ## Physical Apple M6 results
+
+Four other source sets failed to cross-compile with the original Mac seed
+`3434d670296d`. The first unknown functions were `packed_file_info_at`
+in `owc`, `packed_dir_read_at` in `ogrep`, `unix_ms` in `ofd` and
+`dir_release` in `odu`. No sources were patched to include those tools.
 
 On macOS 27.3 the Oil commands had lower median elapsed times than the
 system tools on 14 of 17 workloads in both the [first run](first.md)

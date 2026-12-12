@@ -23,7 +23,7 @@ measure = import_module("bench.agent.apple-tools.measure")
 BOOT = ROOT / "bootstrap"
 MAC = BOOT / "targets/macos"
 SOURCES = {name: streams.SOURCES[name] for name in
-           ("ohead", "otail", "ocut", "ouniq", "opaste", "otr")}
+           ("ohead", "otail", "ocut", "ouniq", "opaste", "otr", "owc")}
 SOURCES.update({name: freestanding.SOURCES[name] for name in ("oawk", "ojq")})
 
 
@@ -38,11 +38,19 @@ def fixtures():
                        "stdin": "data/" + source, "stdout": measure.identity(expected)}
 
     for name, (tool, flags) in streams.CASES.items():
-        if tool == "wc" or name == "unique_count":
+        if name == "unique_count":
             continue
         if name == "paste_serial":
             flags = ["-s", "-d", ",", "-"]  # BSD paste needs an explicit operand.
         add(name, tool, flags, "stream", outputs[name])
+        if tool == "wc":
+            # BSD wc pads a single count with leading ASCII spaces. Enumerate
+            # the exact raw outputs through an eight-column field, excluding LF.
+            digits = outputs[name].removesuffix(b"\n")
+            cases[name]["wc_stdout"] = [
+                measure.identity(digits.rjust(width, b" ") + b"\n")
+                for width in range(len(digits), 9)
+            ]
     # The stream ends with exactly one singleton. Avoid GNU/BSD -c padding.
     add("singletons", "uniq", ["-u"], "stream", stream.splitlines(keepends=True)[-1])
 
@@ -170,6 +178,14 @@ def analyze(plan, report):
     peers = report["peers"]
     if peers.keys() != {case["native"][0] for case in plan["cases"].values()}:
         raise ValueError("missing or extra native peers")
+    counts = {spec["native"][1]: spec["wc_stdout"] for spec in plan["cases"].values()
+              if "wc_stdout" in spec}
+    observed = report.get("wc_stdout", {})
+    if not isinstance(observed, dict) or observed.keys() != counts.keys():
+        raise ValueError("missing or extra wc outputs")
+    for flag, choices in counts.items():
+        if not any(identical(observed[flag], expected) for expected in choices):
+            raise ValueError(f"invalid wc {flag} output")
     for path, image in peers.items():
         if path == "/usr/bin/jq" and image is None:
             continue

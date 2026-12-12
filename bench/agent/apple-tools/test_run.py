@@ -27,8 +27,8 @@ class Suite(unittest.TestCase):
         cls.plan = run.prepare(cls.root, self_test=True)
 
     def test_bundle(self):
-        self.assertEqual(len(self.plan["tools"]), 8)
-        self.assertEqual(len(self.plan["cases"]), 17)
+        self.assertEqual(len(self.plan["tools"]), 9)
+        self.assertEqual(len(self.plan["cases"]), 19)
         self.assertEqual(json.loads((self.root / "plan.json").read_bytes()), self.plan)
         self.assertEqual({c["oil"][0] for c in self.plan["cases"].values()}, run.SOURCES.keys())
         # Execute from elsewhere in isolated mode. A Linux run must never time.
@@ -40,6 +40,50 @@ class Suite(unittest.TestCase):
         changed["files"]["data/csv"]["bytes"] += 1
         with self.assertRaisesRegex(ValueError, "bundle file changed"):
             measure.verify_files(self.root, changed)
+
+    def test_count_cases(self):
+        self.assertEqual(self.plan["tools"]["owc"]["sources"],
+                         ["lib/streams/bulk.oil", "tools/owc/main.oil"])
+        data = (self.root / "data/stream").read_bytes()
+        self.assertEqual((data.count(b"\n"), len(data)), (65537, 2752554))
+        for name, flag, count in (("line_count", "-l", data.count(b"\n")),
+                                  ("byte_count", "-c", len(data))):
+            spec = self.plan["cases"][name]
+            self.assertEqual(spec["stdin"], "data/stream")
+            self.assertEqual(spec["oil"], ["owc", flag])
+            self.assertEqual(spec["native"], ["/usr/bin/wc", flag])
+            self.assertEqual(spec["stdout"], measure.identity(b"%d\n" % count))
+            self.assertIn(measure.identity(b"%8d\n" % count), spec["wc_stdout"])
+
+    def test_wc_padding(self):
+        def check(spec, output, seen, side="native"):
+            def emit(command, *, stdout, **kwargs):
+                stdout.write(output)
+                return subprocess.CompletedProcess(command, 0)
+
+            with patch.object(subprocess, "run", side_effect=emit):
+                measure.invoke(self.root, self.root.parent, spec, side, wc_stdout=seen)
+
+        lines = self.plan["cases"]["line_count"]
+        size = self.plan["cases"]["byte_count"]
+        seen = {}
+        for _ in range(2):
+            check(lines, b"   65537\n", seen)
+            check(size, b" 2752554\n", seen)
+        self.assertEqual(seen, {"-l": measure.identity(b"   65537\n"),
+                                "-c": measure.identity(b" 2752554\n")})
+        with self.assertRaises(ValueError):  # Valid padding, changed after preflight.
+            check(lines, b" 65537\n", seen)
+        for output in (b"65538\n", b"    65537\n", b"\t65537\n", b"065537\n", b"+65537\n",
+                       b"65537 \n", b"65537 0\n", b"65537\r\n", b"65537", b"65537\n\n"):
+            with self.subTest(output=output), self.assertRaises(ValueError):
+                check(lines, output, {})
+        with self.assertRaises(ValueError):
+            check(lines, b"   65537\n", {}, "oil")
+        with self.assertRaises(ValueError):
+            check(lines, b"   65537\n", None)  # Linux smoke
+        with self.assertRaises(ValueError):
+            check(dict(lines, native=["/usr/bin/wc", "-w"]), b"   65537\n", {})
 
     def test_native_slice(self):
         for cpu in (0x01000007, 0x0100000C):
@@ -90,8 +134,10 @@ class Suite(unittest.TestCase):
         if missing:
             peers["/usr/bin/jq"] = None
 
-        def invoke(root, work, spec, side):
+        def invoke(root, work, spec, side, *, wc_stdout=None):
             if side == "native":
+                if "wc_stdout" in spec:
+                    wc_stdout[spec["native"][1]] = spec["wc_stdout"][-1]
                 return 100
             return {"ohead": 120, "otail": 80}.get(spec["oil"][0], 100)
 
@@ -115,6 +161,37 @@ class Suite(unittest.TestCase):
             self.assertEqual(results["last_bytes"]["status"], "faster")
             self.assertEqual(results["upper"]["status"], "inconclusive")
             self.assertEqual(results["names"]["status"], "unavailable" if missing else "inconclusive")
+            self.assertEqual(results["line_count"]["ties"], 6)
+            self.assertEqual(results["byte_count"]["ties"], 6)
+
+    def test_original_plans(self):
+        original = {name: spec for name, spec in self.plan["cases"].items()
+                    if spec["oil"][0] != "owc"}
+        for name in ("first", "repeat", "updated", "updated-repeat"):
+            report = json.loads((run.HERE / (name + ".json")).read_bytes())
+            with self.subTest(name=name):
+                self.assertEqual(report["plan"]["cases"], original)
+                self.assertEqual(len(run.analyze(report["plan"], report)), 17)
+                with self.assertRaisesRegex(ValueError, "does not match"):
+                    run.analyze(self.plan, report)
+
+    def test_invalid_wc_reports(self):
+        report = self.synthetic()
+        for change in ("missing", "extra", "wrong", "swapped", "plan"):
+            bad = copy.deepcopy(report)
+            raw = bad["wc_stdout"]
+            if change == "missing":
+                del bad["wc_stdout"]
+            if change == "extra":
+                raw["-w"] = raw["-l"]
+            if change == "wrong":
+                raw["-l"] = measure.identity(b"   65538\n")
+            if change == "swapped":
+                raw["-c"] = raw["-l"]
+            if change == "plan":
+                bad["plan"]["cases"]["line_count"]["wc_stdout"].append(raw["-c"])
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                run.analyze(self.plan, bad)
 
     def test_offline_rebuild(self):
         raw = self.root.parent / "synthetic.json"

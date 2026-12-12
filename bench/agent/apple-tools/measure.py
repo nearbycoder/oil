@@ -153,7 +153,7 @@ def timeout(signum, frame):
     raise TimeoutError("tool exceeded 30 seconds")
 
 
-def invoke(root, work, spec, side):
+def invoke(root, work, spec, side, *, wc_stdout=None):
     command = spec[side]
     if side == "oil":
         command = [work / command[0], *command[1:]]
@@ -173,9 +173,20 @@ def invoke(root, work, spec, side):
         err.seek(0)
         output = out.read()
         diagnostic = err.read(200)
-    if result.returncode or diagnostic or identity(output) != spec["stdout"]:
+    actual = identity(output)
+    expected = [spec["stdout"]]
+    flag = None
+    if wc_stdout is not None and side == "native" and command in (
+            ["/usr/bin/wc", "-l"], ["/usr/bin/wc", "-c"]):
+        # Preflight pins one allowed raw identity per flag. Even a change
+        # between two legal padding widths must fail on subsequent runs.
+        flag = command[1]
+        expected = [wc_stdout[flag]] if flag in wc_stdout else spec["wc_stdout"]
+    if result.returncode or diagnostic or actual not in expected:
         raise ValueError(f"{command} exited {result.returncode}, stderr {diagnostic!r}, "
-                         f"stdout {identity(output)} vs {spec['stdout']}, prefix {output[:100]!r}")
+                         f"stdout {actual} vs {expected}, prefix {output[:100]!r}")
+    if flag:
+        wc_stdout[flag] = actual
     return elapsed
 
 
@@ -193,6 +204,7 @@ def collect(root, runs, seed):
             "macos": platform.mac_ver()[0], "kernel": platform.release(),
             "python": platform.python_version()}
     raw = []
+    wc_stdout = {}
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         native_tools(root, work, plan)
@@ -200,18 +212,19 @@ def collect(root, runs, seed):
         for name, spec in plan["cases"].items():
             invoke(root, work, spec, "oil")
             if name in jobs:
-                invoke(root, work, spec, "native")
+                invoke(root, work, spec, "native", wc_stdout=wc_stdout)
         for pairs in order:
             row = []
             for name, first in pairs:
                 sides = ("oil", "native") if first == "oil" else ("native", "oil")
-                times = {side: invoke(root, work, plan["cases"][name], side) for side in sides}
+                times = {side: invoke(root, work, plan["cases"][name], side, wc_stdout=wc_stdout)
+                         for side in sides}
                 row.append([name, first, times["oil"], times["native"]])
             raw.append(row)
     verify_files(root, plan)
     if peers != system_tools(plan):
         raise ValueError("system tools changed during run")
-    return {"schema": SCHEMA, "host": host, "plan": plan, "peers": peers,
+    return {"schema": SCHEMA, "host": host, "plan": plan, "peers": peers, "wc_stdout": wc_stdout,
             "clock": "perf_counter_ns", "warmups": WARMUPS, "runs": runs, "seed": seed,
             "summary": summarize(plan["cases"], raw),
             "columns": ["case", "first", "oil_ns", "native_ns"], "rounds": raw}
