@@ -1,9 +1,10 @@
 # oloan
 
 Run this optional pass after `oil check` to find writes through other
-descriptors while a [slice borrow](../../tests/borrows/) is in scope.
+descriptors or workspace addresses during a [slice borrow](../../tests/borrows/).
 The freestanding Linux executable uses the [oindex](../oindex/) reader
-and resolver. It never executes or edits the input. Running it has no
+and resolver and the [olint builtin inventory](../olint/builtins.oil).
+It never executes or edits the input. Running it has no
 effect on the compiler, linter or generated program.
 
 ## Try it
@@ -15,7 +16,8 @@ Run from the repository root with Bash on Linux x64. Use
 d=$(mktemp -d)
 compiler=bootstrap/seeds/oil-linux-x64
 "$compiler" build bootstrap/tools/oindex/{scan,declarations,links,buffer}.oil \
-    bootstrap/tools/oloan/{scopes,views,report,analysis,main}.oil -o "$d/oloan"
+    bootstrap/tools/olint/builtins.oil \
+    bootstrap/tools/oloan/{scopes,views,report,writes,capture,analysis,main}.oil -o "$d/oloan"
 example=bootstrap/tools/oloan/examples/alias.oil
 "$compiler" check "$example"
 "$d/oloan" --json "$example"
@@ -119,10 +121,7 @@ leaves the report identical.
   an unknown base address. An empty view cannot conflict. When bounds
   are dynamic, a shared root can produce a conservative conflict.
 - Independently constructed `packed_slice` views can overlap. Known
-  workspace addresses also allow comparison with `packed_set`,
-  `packed_put_word`, `put_cell`, `packed_copy`, `packed_read` and
-  `packed_remove`. One cell spans eight bytes. Comparisons use the
-  possible destination span, including the requested count for a read.
+  workspace addresses also allow comparison with the raw writes below.
 - A direct call taking a possibly overlapping slice is an `unknown-call`
   for a plain slice parameter, a generic parameter or an unresolved
   callee. Supplying the declaration lets the pass recognize a checked
@@ -138,6 +137,47 @@ leaves the report identical.
   helper can still alias the loan. If the relationship cannot be
   established, the pass emits `unknown-alias`. A named result and its
   direct aliases still share an identity even if the producer is opaque.
+
+### Raw workspace writes on Linux
+
+The pass checks these destinations for unshadowed primitives. Cell
+`i` covers bytes `[8*i, 8*i+8)`. For example, a loan of bytes
+`[14,18)` overlaps both `read_cells(1,1)` and `bytes_to_cells("!",2,1)`.
+Either write is disjoint at cell 3. A read can be short or fail. The
+requested range is the possible write span even when only a prefix
+changes. A computed address or count gives `unknown-alias` unless the
+pass can rule out overlap.
+
+| Operation | Destination argument | Possible writes |
+| --- | ---: | --- |
+| `packed_set`, `packed_put_word` | 1 | 1 or 8 bytes |
+| `packed_read`, `packed_remove`, `packed_copy` | 1 | Byte count in argument 2, or 3 for copy |
+| `packed_dir_read`, `packed_dir_read_at`, `packed_dir_scan` | 2 | Byte capacity in argument 3 |
+| `put_cell` | 1 | 1 cell |
+| `read_cells`, `cwd` | 1 | Cell count in argument 2 |
+| `local_read`, `file_read`, `file_read_at`, `dir_read`, `dir_read_at`, `read_link` | 2 | Cell count in argument 3 |
+| `file_info`, `file_info_at`, `packed_file_info_at`, `packed_file_info_in` | 2 | 16 cells |
+| `packed_usage_in` | 2 | 6 cells |
+| `local_poll` | 1 | Only the third cell in each of up to 18 triples |
+| `bytes_to_cells` | 2 | One cell per text byte, bounded by argument 3 |
+| `capture_end` | 1 of `capture_begin` | One cell per captured byte, bounded by the begin capacity |
+
+For text and [stdout capture](../../README.md#capturing-stdout), a known
+empty payload or overflow leaves the destination unchanged. A literal
+uses its decoded UTF-8 byte length. An unknown payload can still be
+disjoint when the entire capacity lies outside the loan. Source ranges
+for file, stream and stdout output are reads. Pixels and immutable
+strings have separate storage.
+
+The pass records a local `capture_begin` even before a borrow starts.
+It counts direct `write` and `print` calls (including the numeric and text
+aliases), `emit_byte`, `write_cells` and `packed_write`. A print adds one
+newline. Only `capture_end()` copies into the workspace, so only loans
+live at that call participate. A helper declaring `stdout` makes the
+length uncertain. If it also declares `native`, it could replace the
+capture. Unresolved calls, `run`, nested begins and conditional pairing
+can also obscure the destination. An end without a known local begin
+gives `unknown-alias` for a live nonempty loan.
 
 ## JSON contract
 
@@ -156,6 +196,10 @@ file records `path` (null for stdin), combined `start` and byte length
   `combinedByte` includes the file start. `line` and `column` count from
   one in bytes. `argument` counts from one. `argumentSpan` gives the
   argument's half-open **combined** byte range, including nested syntax.
+- For `capture_end()`, both argument fields are null. When the begin
+  is known, `accessRoot` points to `capture_begin` and `destinationSpan`
+  gives the combined range of its first argument. Otherwise `accessRoot`
+  points to the end call and the destination span is absent.
 - Related ranges use the same six location fields. `owner` is the
   enclosing function, `borrow` the loan name, `root` its original binding
   and `scopeEnd` the closing brace. `binding` identifies the accessed
@@ -170,14 +214,44 @@ Option errors use `oil.loan.v1`. Input and scope errors use the shared
 `oil.index.v1` error object with `ok: false` and `error.code`. A stream
 failure can leave partial output.
 
+## Coverage on the ownership probes
+
+The [ownership probes](../../tests/ownership-probes/) execute 87 programs.
+The measurements below use the compiler and generator at `ab4b7f42`.
+Native Linux x64 and emulated Linux ARM64 agreed on the execution traces
+and on each tool report. Each program counts once. Only diagnostics at
+a marked operation or call count toward coverage.
+
+| Programs | Before at `ab4b7f42` (conflict / unknown / clear) | Now (conflict / unknown / clear) |
+| --- | ---: | ---: |
+| 46 mutations accepted by strict checking | 20 / 4 / 22 | 26 / 4 / 16 |
+| 37 stable controls | 0 / 4 / 33 | 0 / 4 / 33 |
+| 4 mutations rejected by strict checking | 1 / 3 / 0 | 1 / 3 / 0 |
+
+The six new conflicts cover cells 1 and 2 for each of `read_cells`,
+`bytes_to_cells` and stdout capture. All three cell 3 controls are clear.
+The four unknowns in each of the first two rows involve the same kinds
+of unresolved relationships inside callees — two slice argument orders,
+a cell index parameter and a result payload.
+
+**Sixteen accepted mutations still report clear.** Six use indirect
+writes, six pass a view or offset through a payload, two forward a
+numeric offset from a borrowed parameter's function, and two evaluate
+a writing helper as an argument during an outer loan. In each case
+the write and the live loan are in different functions. Even
+`--deny-unknown` misses these programs.
+
 ## Limits and verification
 
 This is a local, lexical check. A conflict describes a possible write,
 including unreachable code and operations that might fail at runtime.
 A clear result cannot guarantee stable memory. The pass does not trace
 callee bodies back to callers, prove separation of different parameters,
-evaluate arithmetic, follow hidden workspace effects or model every
-native primitive. A borrow parameter constrains only that descriptor.
+evaluate arithmetic, propagate raw destinations through helpers or
+model arena reuse. It does not follow capture state across functions,
+prove which result arm runs or simulate loop iterations. A helper can
+end a capture during a caller's loan without a local end to inspect.
+A borrow parameter constrains only that descriptor.
 Calls without a recognized slice argument can still affect the workspace.
 Branches, loop-carried values, result payloads, enums returned by helpers,
 deferred handlers and callback or generic return values can hide aliases.
@@ -196,9 +270,13 @@ Run `bootstrap/tools/oloan/verify.sh` with Bash and Python 3. Each run
 uses a private temporary directory. The suite builds a local compiler
 from source, compares its two tool images with the host seed's builds,
 validates both ELF layouts, checks example programs and runs the alias
-example. Tests include exact source locations, 168 interval combinations,
-array element, guard and callback diagnostics against strict checking,
-scope boundaries, unknowns, malformed input, large reports and nesting limits.
+and mixed stdout capture examples. Tests include exact source locations,
+168 interval combinations, raw destination edges and gaps, all generated
+ownership probes, scope boundaries, unknowns, malformed input, large
+reports and nesting limits. The suite also compares array element, guard
+and callback diagnostics with strict checking.
 Set `QEMU_AARCH64` on Linux x64 or `QEMU_X86_64` on Linux ARM64
 to a local user-mode emulator for second-seed byte comparisons, compiler
 checks on both hosts and identical tool reports and exits on both targets.
+Run `bootstrap/tests/ownership-probes/verify.sh --both` with the same
+emulator setting to reproduce the underlying strict checks and traces.

@@ -64,6 +64,15 @@ fn related(label: bytes, i: u64) -> unit needs { native, stdout } {
     }
 }
 
+fn byte_range(part: Span) -> unit needs { native, stdout } {
+    out("[");
+    number(start(part.begin));
+    let last = prev(part.end);
+    out(",");
+    number(wrap_add(start(last), size(last)));
+    out("]")
+}
+
 fn diagnostic(call: u64, position: u64, arg_span: Span, v: View, loan: u64, evidence: u64, write_op: bool, formal: u64) -> unit needs { native, stdout } {
     if cell(54) != 0 || cell(55) != 0 { out(",") };
     if write_op && evidence >= 2 {
@@ -85,14 +94,20 @@ fn diagnostic(call: u64, position: u64, arg_span: Span, v: View, loan: u64, evid
     out(if evidence == 3 { "same-root" } else { if evidence == 2 { "packed-overlap" } else { "unknown" } });
     out("\",");
     location(call);
-    out(",\"argument\":");
-    number(position);
-    out(",\"argumentSpan\":[");
-    number(start(arg_span.begin));
-    let last = prev(arg_span.end);
-    out(",");
-    number(wrap_add(start(last), size(last)));
-    out("]");
+    if position == 0 {
+        // capture_end has no argument. Its destination belongs to the
+        // earlier capture_begin, which may even precede the loan.
+        out(",\"argument\":null,\"argumentSpan\":null");
+        if arg_span.begin < arg_span.end {
+            out(",\"destinationSpan\":");
+            byte_range(arg_span)
+        }
+    } else {
+        out(",\"argument\":");
+        number(position);
+        out(",\"argumentSpan\":");
+        byte_range(arg_span)
+    };
     related("owner", cell(cell(57)));
     related("borrow", cell(loan));
     related("scopeEnd", get(loan, 1));

@@ -1,10 +1,15 @@
 """Run from verify.sh. All generated inputs and executables are private to this run."""
 
+from collections import Counter
+from itertools import accumulate
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests" / "ownership-probes"))
+from programs import cases
 
 folder, host, other, emulator, *bundle = sys.argv[1:]
 tmp = Path(folder).resolve()
@@ -39,6 +44,8 @@ def run(*args, data=b"", cwd=None, code=0):
     outputs = [invoke([*runner, tmp / target], *args, cwd=cwd, data=data)
                for target, runner in runners]
     status, raw = outputs[0]
+    if code is None:
+        code = int(json.loads(raw)["status"] == "conflict")
     assert status == code, (args, data[:300], status, raw[:2000])
     assert all(item == outputs[0] for item in outputs), (args, data[:300])
     runs += 1
@@ -81,8 +88,17 @@ def report(conflicts, unknowns, loans, *, source=None, files=(), cwd=None, flags
         assert {"owner", "root", "borrow", "scopeEnd", "accessRoot"} <= d.keys()
         assert spelling(d["scopeEnd"], parts) == b"}"
         assert d["borrow"]["combinedByte"] < d["combinedByte"] < d["scopeEnd"]["combinedByte"]
-        a, b = d["argumentSpan"]
-        assert d["combinedByte"] < a < b <= len(raw) and d["argument"] > 0
+        if d["argument"] is None:
+            assert spelling(d, parts) == b"capture_end" and d["argumentSpan"] is None
+            if "destinationSpan" in d:
+                a, b = d["destinationSpan"]
+                assert spelling(d["accessRoot"], parts) == b"capture_begin"
+                assert d["accessRoot"]["combinedByte"] < a < b < d["combinedByte"]
+            else:
+                assert d["code"] == "unknown-alias"
+        else:
+            a, b = d["argumentSpan"]
+            assert d["combinedByte"] < a < b <= len(raw) and d["argument"] > 0
         for loc in [d, *(v for v in d.values() if isinstance(v, dict))]:
             spelling(loc, parts)
     return findings
@@ -542,6 +558,232 @@ def ranges():
            "slice_put(s,18446744073709551616,1)}")
 
 
+def workspace_writes():
+    # Touch both edges and both adjacent bytes. Several packed_* calls
+    # take byte paths but write cell results. Path and handle are inputs.
+    writers = [
+        ("read_cells((3),2)", 1, 24, 16),
+        ("cwd((3),2)", 1, 24, 16),
+        ('bytes_to_cells(("λ\\n"),(3),8)', 2, 24, 24),
+        ('read_link("a",(3),2)', 2, 24, 16),
+        ('file_read("a",(3),2)', 2, 24, 16),
+        ("file_read_at(5,(3),2)", 2, 24, 16),
+        ('dir_read("a",(3),5)', 2, 24, 40),
+        ("dir_read_at(5,(3),5)", 2, 24, 40),
+        ("local_read(5,(3),2)", 2, 24, 16),
+        ('file_info("a",(3),false)', 2, 24, 128),
+        ("file_info_at(5,(3),false)", 2, 24, 128),
+        ("packed_file_info_at(5,(3),true)", 2, 24, 128),
+        ("packed_file_info_in(5,(3),true)", 2, 24, 128),
+        ("packed_usage_in(5,(3),false)", 2, 24, 48),
+        ('packed_dir_read("a",(3),5)', 2, 3, 5),
+        ("packed_dir_read_at(5,(3),5)", 2, 3, 5),
+        ("packed_dir_scan(5,(3),5)", 2, 3, 5),
+        ("local_poll((3),2,0)", 1, 40, 8),
+        ("local_poll((3),2,0)", 1, 64, 8),
+    ]
+    functions = []
+    expected = []
+    for expr, pos, start, width in writers:
+        for offset in (-1, 0, width - 1, width):
+            name = f"span_{len(functions)}"
+            functions.append(f"""fn {name}()->unit needs{{native,fs,stdin,local}}{{
+                borrow v=packed_slice({start + offset},1);
+                let n={expr};
+            }}""")
+            if 0 <= offset < width:
+                expected.append((name.encode(), expr.split("(")[0].encode(), pos))
+    src = "\n".join([*functions, "fn main()->unit{}"])
+    results = strict_case(src, len(expected), 0, len(functions))
+    raw = src.encode()
+    assert [(spelling(d["owner"], [raw]), spelling(d, [raw]), d["argument"]) for d in results] == expected
+    for d in results:
+        assert d["evidence"] == "packed-overlap" and raw[slice(*d["argumentSpan"])] == b"(3)"
+
+    src = """fn f(i:u64,t:bytes)->unit needs{native,stdin,fs,local}{
+        borrow v=packed_slice(16,1);
+        let a=read_cells(i,1);
+        let b=read_cells(1,i);
+        let c=bytes_to_cells(t,1,2);
+        let d=bytes_to_cells("!",i,1);
+        let e=bytes_to_cells("!",2,i);
+        let f=file_info_at(0,i,true);
+        let g=packed_dir_scan(0,15,i);
+        let h=local_poll(0,i,0);
+        let j=local_poll(i,1,0);
+        let k=read_cells(3,i);
+        let l=read_cells(2,4097);
+        let m=bytes_to_cells("!",1,2);
+        let n=bytes_to_cells("",i,3);
+        let o=bytes_to_cells("!!!",1,2);
+        let p=bytes_to_cells(t,1,1);
+        let q=bytes_to_cells(t,i,0);
+        let r=local_poll(1,i,0);
+        let s=file_read_at(2,3,1);
+    }
+    fn beyond(i:u64)->unit needs{native,stdin}{
+        borrow v=packed_slice(32768,1);
+        let a=read_cells(0,i);
+    }
+    fn main()->unit{}"""
+    issues = strict_case(src, 0, 9, 2)
+    assert issues == report(0, 9, 2, source=src, flags=("--deny-unknown",))
+    assert all(d["code"] == "unknown-alias" for d in issues)
+    assert [src[slice(*d["argumentSpan"])] for d in issues] == ["i", "1", "1", "i", "2", "i", "15", "0", "i"]
+
+    # Even if several results intersect, select only the newest equally
+    # strong loan. A later unknown does not displace a known intersection.
+    src = """fn f(s:slice)->unit needs{native,local}{
+        borrow first=packed_slice(40,4);
+        borrow second=packed_slice(16,1);
+        borrow third=s;
+        let a=local_poll(0,2,0);
+    } fn main()->unit{}"""
+    issue, = strict_case(src, 1, 0, 3)
+    assert spelling(issue["borrow"], [src.encode()]) == b"second"
+
+    strict_case("""fn main()->unit needs{native,stdout,fs,local}{
+        borrow v=packed_slice(0,8);
+        let a=write_cells(0,1);
+        let b=packed_write(0,8);
+        let c=file_write_new("x",0,1);
+        let d=file_write_new_at(0,0,1);
+        let e=file_replace_at(0,0,1);
+        let f=local_write(1,0,1);
+        let g=bytes_from_cells(0,1);
+        let h=pixel_store(0,42);
+    }""", 0, 0, 1)
+    strict_case("""fn f(read_cells:fn(u64,u64)->u64,bytes_to_cells:fn(u64,u64,u64)->u64)->unit{
+        borrow v=packed_slice(16,1);
+        let a=read_cells(2,1);
+        let b=bytes_to_cells(0,2,1);
+    } fn main()->unit{}""", 0, 0, 1)
+
+
+def captures():
+    # The capture starts before the loan. A one-byte loan on the final
+    # cell conflicts only at commit. Check the actual output width,
+    # including newline, escaped bytes, multibyte UTF-8 and decimal digits.
+    outputs = [
+        ('write("λ\\n");', 3), ('print("");', 1), ('write(42);', 2),
+        ('print(18446744073709551615);', 21), ('write1(0); print1(42);', 4),
+        ('write3("a"); print3("b");', 3), ('let x=emit_byte(0);', 1),
+        ('let x=write_cells(0,2);', 2), ('let x=packed_write(0,3);', 3),
+        ('print("!"); let x=emit_byte(0); write(100);', 6),
+    ]
+    functions = []
+    for output, n in outputs:
+        for offset in (-1, 0):
+            functions.append(f"""fn output_{len(functions)}()->unit needs{{native,stdout}}{{
+                let a=capture_begin((2),64);
+                {output}
+                borrow v=packed_slice({16 + n * 8 + offset},1);
+                let b=capture_end();
+            }}""")
+    src = "\n".join([*functions, "fn main()->unit{}"])
+    issues = strict_case(src, len(outputs), 0, len(functions))
+    assert [spelling(d["owner"], [src.encode()]) for d in issues] == [
+        f"output_{i * 2}".encode() for i in range(len(outputs))]
+    for d in issues:
+        assert d["evidence"] == "packed-overlap" and src.encode()[slice(*d["destinationSpan"])] == b"(2)"
+        assert d["accessRoot"]["byte"] < d["borrow"]["byte"]
+
+    strict_case("""fn main()->unit needs{native,stdout,stderr}{
+        if true {
+            borrow early=packed_slice(8,8);
+            let a=capture_begin(1,1); write("x");
+        };
+        let b=capture_end();
+        borrow late=packed_slice(8,8);
+        let c=capture_begin(1,2); write(""); let d=write_error("!");
+        let e=packed_write(33554432,1); let f=capture_end();
+        let g=capture_begin(1,1); print("!"); let h=capture_end();
+        let i=capture_begin(1,0); write("!"); let j=capture_end();
+        let k=capture_begin(2,1); let l=packed_write(8,1); let m=capture_end();
+        let n=capture_begin(1,2); write("!");
+    }""", 0, 0, 2)
+
+    src = """fn output()->unit needs{stdout}{print("a")}
+    fn f(i:u64,t:bytes)->unit needs{native,stdout}{
+        borrow v=packed_slice(16,1);
+        let a=capture_begin(i,1); write("!"); let b=capture_end();
+        let c=capture_begin(2,i); write("!"); let d=capture_end();
+        let e=capture_begin(1,2); write(t); let f=capture_end();
+        let g=capture_begin(1,2); output(); let h=capture_end();
+        let j=capture_begin(2,1); if i==0 {write("!")}; let k=capture_end();
+        let l=capture_begin(1,1); write(t); let m=capture_end();
+        let n=capture_begin(1,2); let o=capture_begin(2,1); write("!"); let p=capture_end();
+    }
+    fn external(borrow v:slice)->result needs{native,stdout}{capture_end()}
+    fn main()->unit{}"""
+    issues = strict_case(src, 0, 7, 2)
+    assert report(0, 7, 2, source=src, flags=("--deny-unknown",)) == issues
+    assert ["destinationSpan" in d for d in issues] == [True] * 5 + [False] * 2
+    strict_case("""fn f(capture_begin:fn(u64,u64)->u64,capture_end:fn()->u64)->unit needs{stdout}{
+        borrow v=packed_slice(16,1);
+        let a=capture_begin(2,1); write("!"); let b=capture_end();
+    } fn main()->unit{}""", 0, 0, 1)
+    report(0, 1, 1, source="""fn f()->unit{
+        borrow v=packed_slice(16,1);
+        let a=capture_begin(2,1); external(); let b=capture_end();
+    }""")
+
+    # Read the last cell before and after committing eight output bytes.
+    # The next cell is inside capacity but outside the committed prefix.
+    src = """fn value(r:result)->u64 needs{native}{
+        match r {ok(n){n} err(e){fault("unexpected error",e)}}
+    }
+    fn main()->unit needs{native,stdout}{
+        let init=put_cell(0,65);
+        let start=value(capture_begin(2,16));
+        write("λ"); print(42);
+        let byte=emit_byte(0);
+        let cells=write_cells(0,1);
+        let bytes=value(packed_write(0,1));
+        borrow last=packed_slice(72,1);
+        borrow spare=packed_slice(80,1);
+        let before=value(slice_get(last,0));
+        let count=value(capture_end());
+        print(before); print(value(slice_get(last,0))); print(value(slice_get(spare,0))); print(count)
+    }"""
+    issue, = strict_case(src, 1, 0, 2)
+    assert spelling(issue["borrow"], [src.encode()]) == b"last"
+    for target, runner in runners:
+        image = tmp / f"capture-{target}"
+        assert invoke([*runner, tmp / f"oil-{target}"], "build", "--must-use", "--strict-borrows",
+                      "input.oil", "-o", image, "--target", target, cwd=tmp) == (0, b"")
+        assert invoke([*runner, image]) == (0, b"0\n65\n0\n8\n")
+
+
+def ownership_probes():
+    # Use the generator's oracle and marked operations. Do not count an
+    # unrelated diagnostic, or treat an unknown as a detected conflict.
+    totals = {key: Counter() for key in ("mutation", "stable", "tracked")}
+    for case in cases():
+        marked = case.program().encode()
+        sites = set(accumulate(map(len, marked.split(b"@")[:-1])))
+        trace = case.trace()
+        group = "tracked" if case.reject else "mutation" if trace[:4] != trace[4:8] else "stable"
+        doc = run(data=marked.replace(b"@", b""), code=None)
+        assert doc["ok"] and doc["schema"] == "oil.loan.v1", (case.name, doc)
+        status = doc["status"]
+        totals[group][status] += 1
+        assert all(d["byte"] in sites for d in doc["diagnostics"]), (case.name, doc)
+        if group == "stable":
+            assert not doc["conflicts"], (case.name, doc)
+            if not case.name.startswith(("call.slice-", "call.cell-", "slice.result-")):
+                assert status == "clear", (case.name, doc)
+        elif case.name.startswith(("raw.", "transfer.", "slice.independent-", "tracked.subslice")):
+            issue, = doc["diagnostics"]
+            assert doc["conflicts"] == 1 and issue["code"] == "write-during-borrow", (case.name, doc)
+            assert issue["evidence"] == ("same-root" if case.reject else "packed-overlap"), (case.name, doc)
+        elif case.name.startswith(("call.slice-", "call.cell-", "slice.result-", "tracked.")):
+            assert status != "clear", (case.name, doc)
+    for group, counts in totals.items():
+        print(f"Ownership probes, {group} ({sum(counts.values())}) "
+              f"{counts['conflict']} conflicts, {counts['unknown']} unknown, {counts['clear']} clear")
+
+
 def limits():
     assert "usage" in run("--help")
     assert run("--bad", code=2)["error"]["code"] == "unknown_option"
@@ -587,6 +829,9 @@ arrays()
 callbacks()
 guards()
 ranges()
+workspace_writes()
+captures()
+ownership_probes()
 limits()
 print(f"Verified {runs} reports on {', '.join(cpu for cpu, _ in runners)}, "
       f"{checked} compiler-checked bundles, 168 interval cases and both ELF images")

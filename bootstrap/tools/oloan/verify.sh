@@ -8,14 +8,18 @@ case "$(uname -sm)" in
 esac
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-sources=(tools/oindex/{scan,declarations,links,buffer}.oil tools/oloan/{scopes,views,report,analysis,main}.oil)
+sources=(
+    tools/oindex/{scan,declarations,links,buffer}.oil
+    tools/olint/builtins.oil
+    tools/oloan/{scopes,views,report,writes,capture,analysis,main}.oil
+)
 seed="seeds/oil-$host"
 compiler="$tmp/oil-$host"
 "$seed" build oil.oil -o "$compiler" --target "$host"
 if [[ -n "$emulator" ]]; then
     "$emulator" "seeds/oil-$other" build oil.oil -o "$tmp/oil-$other" --target "$other"
 fi
-"$compiler" check "${sources[@]}"
+"$compiler" check --must-use --strict-borrows "${sources[@]}"
 for target in "$host" "$other"; do
     "$seed" build "${sources[@]}" -o "$tmp/$target" --target "$target"
     "$compiler" build "${sources[@]}" -o "$tmp/stage-$target" --target "$target"

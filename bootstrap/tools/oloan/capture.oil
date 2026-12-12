@@ -1,0 +1,129 @@
+// Capture is private until capture_end. Track the begin token (71) and
+// output byte count (72) even without a loan. Zero means no local begin.
+// A conditional pairing or unknown count uses unknown() independently.
+// Cell 73 marks a possible short circuit in the enclosing statement.
+fn capture_frame(depth: u64) -> u64 { wrap_add(2923000, wrap_mul(depth, 3)) }
+fn save_capture() -> unit needs { native } {
+    let p = capture_frame(cell(50));
+    set(p, cell(71));
+    put(p, 1, cell(72));
+    put(p, 2, cell(73));
+    set(73, 0)
+}
+
+// A block may be skipped or repeated. Preserve facts that did not change.
+fn join_capture() -> unit needs { native } {
+    let p = capture_frame(cell(50));
+    if cell(p) != cell(71) { set(71, unknown()) };
+    if get(p, 1) != cell(72) { set(72, unknown()) };
+    set(73, get(p, 2))
+}
+
+fn finish_capture(i: u64) -> unit needs { native, stdout } {
+    let begin = cell(71);
+    if cell(58) != 0 {
+        if begin == 0 || begin == unknown() {
+            // A caller or a different control path may have started it.
+            inspect(i, 0, Span(i, i), opaque(i, false), true, 0)
+        } else {
+            let end = mate(next(begin));
+            let dest = argument(wrap_add(begin, 2), end);
+            let cap = literal(argument(next(dest.end), end));
+            copy_cells(i, 0, dest, begin, cap, cell(72))
+        }
+    };
+    set(71, if cell(73) == 0 { 0 } else { unknown() });
+    set(72, 0)
+}
+
+// Numbers are printed in decimal without leading zeros. A literal need
+// not fit the workspace domain to have a known representation length.
+fn display_length(part: Span) -> u64 needs { native } {
+    let a = inner(part);
+    let i = a.begin;
+    if next(i) == a.end && digit(first(i)) {
+        let last = prev(wrap_add(start(i), size(i)));
+        set(74, start(i));
+        while cell(74) < last && src(cell(74)) == 48 { inc(74) };
+        next(wrap_sub(last, cell(74)))
+    } else { text_length(a) }
+}
+
+fn output_length(i: u64, end: u64) -> u64 needs { native } {
+    if is_name(i, "emit_byte") { 1 } else {
+        if is_name(i, "packed_write") || is_name(i, "write_cells") {
+            let a = argument(wrap_add(i, 2), end);
+            let n = literal(argument(next(a.end), end));
+            // An invalid packed_write returns an error without appending.
+            if is_name(i, "packed_write") && n != 0 {
+                let at = literal(a);
+                if !fits(at, n, 33554432) { 0 } else { if at == unknown() { unknown() } else { n } }
+            } else { n }
+        } else {
+            let newline = is_name(i, "print") || is_name(i, "print1") || is_name(i, "print3");
+            if newline || is_name(i, "write") || is_name(i, "write1") || is_name(i, "write3") {
+                let n = display_length(argument(wrap_add(i, 2), end));
+                if newline && n != unknown() { next(n) } else { n }
+            } else { unknown() }
+        }
+    }
+}
+
+// A run or an unresolved call could also replace the destination. Use
+// the lint builtin inventory to distinguish ordinary non-output calls.
+// Its scratch cells 65 and 69 are idle between argument inspections.
+fn capture_effects(i: u64, d: u64) -> u64 needs { native } {
+    if d != 0 {
+        fold j in range(get(d, 7)) with mask = 0 {
+            mask | capability(wrap_add(get(d, 6), wrap_mul(j, 2)))
+        }
+    } else {
+        if is_name(i, "array_get") || is_name(i, "array_with") || is_name(i, "array_set") { 0 } else { builtin(i) }
+    }
+}
+
+fn append_capture(i: u64, end: u64) -> unit needs { native } {
+    let n = output_length(i, end);
+    if n != 0 {
+        let total = wrap_add(cell(72), n);
+        // Saturate above the largest capture before reaching unknown().
+        set(72, if n == unknown() || cell(73) != 0 { unknown() } else {
+            if total > 4194304 { 4194305 } else { total }
+        })
+    }
+}
+
+fn capture_output(i: u64, end: u64, d: u64) -> unit needs { native } {
+    let caps = capture_effects(i, d);
+    let stdout = (caps & 4) != 0;
+    let native = (caps & 1) != 0;
+    if (caps & unknown_flag()) != 0 || (d != 0 && native && stdout) {
+        set(71, unknown())
+    } else {
+        if stdout && cell(72) != unknown() {
+            if d == 0 { append_capture(i, end) } else { set(72, unknown()) }
+        }
+    }
+}
+
+// Visit completed calls so outputs in arguments precede the outer call.
+// The resolver excludes callback parameters and distinguishes user
+// functions from the primitives, including shadowed output names.
+fn capture_call(end: u64) -> unit needs { native, stdout } {
+    let i = prev(mate(end));
+    if alpha(first(i)) && role(i) == 1 {
+        let d = target(i);
+        if d == 0 && is_name(i, "capture_begin") {
+            set(71, if cell(71) == 0 && cell(73) == 0 { i } else { unknown() });
+            set(72, 0)
+        } else {
+            if d == 0 && is_name(i, "capture_end") { finish_capture(i) } else {
+                if cell(71) != 0 && cell(71) != unknown() && (d == 0 || get(d, 10) == 0) {
+                    capture_output(i, end, d)
+                }
+            }
+        }
+    } else {
+        if cell(71) != 0 && is_name(i, "run") { set(71, unknown()) }
+    }
+}
