@@ -28,6 +28,7 @@ done
 "$tmp/native-event" > "$tmp/event"
 "$seed" build ../../tests/ranges/timing.oil -o "$tmp/native-timing"
 "$tmp/native-timing" > "$tmp/timing"
+python3 -IB prepare-const.py "$tmp" "$seed" "$host" > "$tmp/constants.json"
 "$seed" build ../../tests/try/bindings.oil -o "$tmp/native-try"
 "$tmp/native-try" > "$tmp/try"
 "$seed" build ../../tests/portable/typed.oil -o "$tmp/native-typed"

@@ -71,15 +71,17 @@ function guards(compile, reject, args) {
     "!=": (a, b) => a !== b,
   };
   const functions = [];
+  const constants = [];
   const calls = [];
   const expected = [];
   for (const lo of [0n, max - 2n]) {
     const values = [lo, lo + 1n, lo + 2n];
     for (const n of values) {
+      constants.push(`const K${n}:u64=${lo}+${n - lo};`);
       for (const [symbol, compare] of Object.entries(comparisons)) {
         for (const reverse of [false, true]) {
           const name = `g${functions.length}`;
-          const test = reverse ? `${n}${symbol}x` : `x${symbol}${n}`;
+          const test = reverse ? `K${n}${symbol}x` : `x${symbol}K${n}`;
           const result = (x) => (reverse ? compare(n, x) : compare(x, n));
           const arm = (yes) => {
             const xs = values.filter((x) => result(x) === yes);
@@ -101,7 +103,11 @@ function guards(compile, reject, args) {
   }
   const output = [];
   const main = `fn main()->unit needs{stdout}{${calls.join("")}}`;
-  compile(functions.join("\n") + main, (b) => output.push(b), args).api.main();
+  const body = functions.join("\n") + main;
+  const named = compile(constants.join("\n") + body, b => output.push(b), args);
+  const literal = compile(body.replace(/K(\d+)/g, "$1"), () => {}, args);
+  assert.deepEqual(named.bytes, literal.bytes);
+  named.api.main();
   assert.equal(Buffer.from(output).toString(), expected.join("\n") + "\n");
 
   // A proof that is too narrow also passes the positive cases above.

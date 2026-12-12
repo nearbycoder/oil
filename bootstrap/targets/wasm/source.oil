@@ -7,6 +7,9 @@
 // (2051 functions/imports plus up to 263 block types, three cells each).
 // Block descriptors use 298000..299055, including one candidate for lookup.
 // Field order or saved payload slots use 300000..304103 (eight per frame).
+// Constant lookup uses 305000..309095, name/value pairs 309096..313191
+// and the independent expression stack 313192..314727 (512 triples).
+// Record field bounds use 315000..315127 (one pair per physical slot).
 // Plans start at 350000, code at 400000..924287.
 // Scratch locals use 925000, call graph and return bounds 935000, free local lists
 // 939200..939265 (two heads and 64 links), bindings 940000..940767, frames
@@ -24,13 +27,21 @@
 // 24 counts source functions, 25..26 select the private output writers.
 // 27 selects runtime checks. 28 counts deferred plans. 29 enables the
 // snapshot arena and its private cursor. 30 tracks the innermost open
-// parenthesis while indexing a declaration. 31 is the function lookup cursor.
+// parenthesis while indexing a declaration. 31 is the name lookup cursor.
 // 32 counts interned Wasm signatures. 33 selects wide host results.
 // 34 counts nominal declarations. 35..42 hold temporary slot indices
 // while reordering a completed constructor or widening its payload.
 // 43 counts open Wasm labels enclosing source expressions.
+// 44 counts published constants. 45..46 hold the constant expression
+// depth and current value. 47..48 hold a constant's declared bounds.
 // 100 enables --locations, 101 identifies a path being opened. Diagnostics
 // use 102..106 for coordinates and formatting, 128..456 for the message.
+
+const CONSTANT_LIMIT: u64 = 2048;
+const CONSTANT_MASK: u64 = 2 * CONSTANT_LIMIT - 1;
+const CONSTANT_SLOTS: u64 = 305000;
+const CONSTANT_ROWS: u64 = CONSTANT_SLOTS + CONSTANT_MASK + 1;
+const CONSTANT_STACK: u64 = CONSTANT_ROWS + 2 * CONSTANT_LIMIT;
 
 fn add(a: u64, b: u64) -> u64 { wrap_add(a, b) }
 fn sub(a: u64, b: u64) -> u64 { wrap_sub(a, b) }
@@ -289,13 +300,17 @@ fn need(word: bytes) -> unit needs { native } {
     must(eat(word), word)
 }
 
-fn ident() -> u64 needs { native } {
+fn identifier() -> bool needs { native } {
     let t = cursor();
-    must(kind(t) == 1 && !at_word("true") && !at_word("false") &&
+    kind(t) == 1 && !at_word("true") && !at_word("false") &&
         !at_word("if") && !at_word("else") && !at_word("let") &&
         !at_word("fn") && !at_word("export") && !at_word("while") &&
-        !at_word("match") && !at_word("for") && !at_word("fold"),
-        "expected identifier");
+        !at_word("match") && !at_word("for") && !at_word("fold")
+}
+
+fn ident() -> u64 needs { native } {
+    let t = cursor();
+    must(identifier(), "expected identifier");
     inc(2);
     t
 }

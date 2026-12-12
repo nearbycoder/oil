@@ -1,15 +1,107 @@
-// Every call can refer to the whole table. Use linear probing with at
-// most 1024 functions and 256 constructors in 2048 slots. A zero
-// descriptor ends the search.
-fn function_slot(name: u64) -> u64 needs { native } {
+// Linear probing with a separate table for constants. Even at capacity
+// both tables have empty slots. Every descriptor starts with a name token.
+fn name_slot(name: u64, base: u64, mask: u64) -> u64 needs { native } {
     let hash = fold i in range(size(name)) with h = 0 {
         add(mul(h, 131), source(add(pos(name), i)))
     };
-    set(31, hash & 2047);
-    while get(955000, cell(31)) != 0 && !same(cell(get(955000, cell(31))), name) {
-        set(31, add(cell(31), 1) & 2047)
+    set(31, hash & mask);
+    while get(base, cell(31)) != 0 && !same(cell(get(base, cell(31))), name) {
+        set(31, add(cell(31), 1) & mask)
     };
-    add(955000, cell(31))
+    add(base, cell(31))
+}
+
+fn function_slot(name: u64) -> u64 needs { native } {
+    name_slot(name, 955000, 2047)
+}
+
+fn constant_slot(name: u64) -> u64 needs { native } {
+    name_slot(name, CONSTANT_SLOTS, CONSTANT_MASK)
+}
+
+fn find_constant(t: u64) -> u64 needs { native } {
+    if cell(44) == 0 || kind(t) != 1 { 0 } else { cell(constant_slot(t)) }
+}
+
+// A decimal token in an expression is never token zero. Constant
+// descriptors lie above even the last possible runtime token index.
+fn integer_source(t: u64) -> u64 needs { native } {
+    if kind(t) == 2 { t } else { find_constant(t) }
+}
+
+fn integer_value(origin: u64) -> u64 needs { native } {
+    if origin < CONSTANT_ROWS { number(origin) } else { get(origin, 1) }
+}
+
+// Check each intermediate before evaluating it. The operator table is
+// shared with ordinary expressions, but this path never emits code.
+fn constant_binary(op: u64, x: u64, y: u64, at: u64) -> u64 needs { native } {
+    if op == 124 {
+        require(x <= sub(max_u64(), y), "possible addition overflow", at);
+        add(x, y)
+    } else { if op == 125 {
+        require(x >= y, "possible underflow", at);
+        sub(x, y)
+    } else { if op == 126 {
+        require(product_fits(x, y), "possible multiplication overflow", at);
+        mul(x, y)
+    } else { if op == 128 || op == 130 {
+        if y == 0 {
+            require(false, "possible division by zero", at);
+            0
+        } else { if op == 128 { x / y } else { x % y } }
+    } else {
+        if op == 131 { x & y } else { if op == 132 { x | y } else { x ^ y } }
+    } } } }
+}
+
+// Bounds can occur inside a live function parser. Use a separate stack
+// of operator keys, byte offsets and left operands. Zero marks an open '('.
+fn constant_push(key: u64) -> unit needs { native } {
+    must(cell(45) < 512, "constant expression nesting limit");
+    let p = add(CONSTANT_STACK, mul(cell(45), 3));
+    set(p, key);
+    put(p, 1, pos(cursor()));
+    put(p, 2, cell(46));
+    inc(45);
+    inc(2)
+}
+
+fn constant_operand(bound: bool) -> u64 needs { native } {
+    while at_word("(") { constant_push(0) };
+    let t = cursor();
+    must(kind(t) != 1 || !is_at(add(t, 1), "("), "call in constant expression");
+    let origin = integer_source(t);
+    if origin == 0 {
+        let name = kind(t) == 1 && !at_word("true") && !at_word("false");
+        must(false, if bound { "expected integer bound" } else {
+            if name { "unknown constant" } else { "expected constant expression" }
+        })
+    };
+    inc(2);
+    integer_value(origin)
+}
+
+fn constant_expression(bound: bool) -> u64 needs { native } {
+    set(45, 0);
+    set(46, constant_operand(bound));
+    // Reduce ties before pushing to preserve left associativity.
+    while cell(45) != 0 || operator() / 256 >= 5 {
+        let key = operator();
+        let rank = key / 256;
+        let p = sub(add(CONSTANT_STACK, mul(cell(45), 3)), 3);
+        if rank >= 5 && (cell(45) == 0 || rank > cell(p) / 256) {
+            constant_push(key);
+            set(46, constant_operand(bound))
+        } else {
+            set(45, sub(cell(45), 1));
+            if cell(p) == 0 { need(")") } else {
+                set(46, constant_binary(cell(p) & 255, get(p, 2), cell(46), get(p, 1)))
+            }
+        }
+    };
+    must(operator() == 0, "expected unsigned constant operator");
+    cell(46)
 }
 
 // Narrow unsigned types use the same i64 as u64. Only type_name has a
@@ -23,10 +115,9 @@ fn narrow_limit() -> u64 needs { native } {
 }
 
 fn endpoint(limit: u64) -> u64 needs { native } {
-    must(kind(cursor()) == 2, "expected integer bound");
-    let n = number(cursor());
-    must(n <= limit, "integer bound exceeds type");
-    inc(2);
+    let start = pos(cursor());
+    let n = constant_expression(true);
+    require(n <= limit, "integer bound exceeds type", start);
     n
 }
 
@@ -120,19 +211,56 @@ fn member_index(t: u64, name: u64) -> u64 needs { native } {
     }
 }
 
-fn nominal_declaration() -> unit needs { native } {
-    let variants = at_word("enum");
-    // Only a preceding function requires a file boundary. An enum also
-    // ends in '}' and can be followed by another type in the same input.
+// Only a preceding function requires a file boundary. Constants and
+// nominal declarations can alternate in the same input.
+fn before_functions(reason: bytes) -> unit needs { native } {
     if cell(24) != 0 && get(summary(descriptor(sub(cell(24), 1))), 2) == cursor() {
         let start = add(pos(sub(cursor(), 1)), 1);
         let boundary = fold i in range(sub(pos(cursor()), start)) with found = false {
             found || get(10000, add(start, i)) == 266
         };
-        must(boundary, if variants { "enum must precede functions" } else { "record must precede functions" })
-    };
+        must(boundary, reason)
+    }
+}
+
+fn plan_operator(name: u64) -> bool needs { native } {
+    is_at(name, "defer") || is_at(name, "run") || is_at(name, "and_then") || is_at(name, "recover")
+}
+
+fn constant_declaration() -> unit needs { native } {
+    before_functions("constants must precede functions");
+    inc(2);
+    let name = cursor();
+    must(kind(name) == 1, "expected identifier");
+    let op = intrinsic(name);
+    must(identifier() && !tagged_constructor(op) && !at_word("none") && !plan_operator(name) &&
+        !at_word("try") && !at_word("break") && !at_word("continue"), "invalid constant name");
+    let slot = constant_slot(name);
+    must(cell(slot) == 0 && cell(function_slot(name)) == 0 && op == 0, "duplicate constant");
+    must(cell(44) < CONSTANT_LIMIT, "too many constants");
+    inc(2);
+    need(":");
+    must(at_word("u64"), "expected u64 constant");
+    let declared = type_name(47);
+    need("=");
+    let n = constant_expression(false);
+    require(n >= cell(47) && n <= cell(48), "constant outside declared range", pos(name));
+    must(eat(";"), "missing constant terminator");
+    // Publish only after checking the entire declaration. A self-reference
+    // fails in the same way as any other forward reference.
+    let d = add(CONSTANT_ROWS, mul(cell(44), 2));
+    set(d, name);
+    put(d, 1, n);
+    set(slot, d);
+    inc(44)
+}
+
+fn nominal_declaration() -> unit needs { native } {
+    let variants = at_word("enum");
+    before_functions(if variants { "enum must precede functions" } else { "record must precede functions" });
     inc(2);
     let name = ident();
+    require(find_constant(name) == 0, "duplicate constant", pos(name));
     let first = source(pos(name));
     require(first >= 65 && first <= 90,
         if variants { "expected uppercase enum name" } else { "expected uppercase record name" }, pos(name));
@@ -196,6 +324,12 @@ fn unknown(t: u64) -> unit needs { native } {
 fn binding(i: u64) -> u64 { add(940000, mul(i, 12)) }
 fn local_slot(b: u64, i: u64) -> u64 needs { native } { get(b, add(4, i)) }
 
+// A direct field guard belongs to one live binding, never the shared
+// record descriptor. Reset both endpoints whenever its slot is reused.
+fn field_bounds(b: u64, i: u64) -> u64 needs { native } {
+    add(315000, mul(local_slot(b, i), 2))
+}
+
 fn lookup(name: u64) -> u64 needs { native } {
     fold i in range(cell(5)) with found = 0 {
         let b = binding(i);
@@ -254,6 +388,7 @@ fn scratch(i: u64) -> u64 needs { native } {
 }
 
 fn bind(name: u64) -> u64 needs { native } {
+    require(find_constant(name) == 0, "shadowed binding", pos(name));
     require(lookup(name) == 0, "duplicate binding", pos(name));
     let b = binding(cell(5));
     set(b, name);
@@ -262,7 +397,13 @@ fn bind(name: u64) -> u64 needs { native } {
     put(b, 2, cell(9));
     put(b, 3, cell(10));
     for i in range(width(t)) {
-        put(b, add(4, i), reserve(if i == 0 { t } else { component(t, i) }))
+        put(b, add(4, i), reserve(if i == 0 { t } else { component(t, i) }));
+        if is_record(t) {
+            let bounds = field_bounds(b, i);
+            let f = member(t, i);
+            set(bounds, get(f, 2));
+            put(bounds, 1, get(f, 3))
+        }
     };
     inc(5);
     b
@@ -505,24 +646,28 @@ fn declaration() -> unit needs { native } {
     let visible = eat("export");
     need("fn");
     let name = ident();
+    require(find_constant(name) == 0, "duplicate constant", pos(name));
     require(cell(24) < (if cell(27) != 0 { 1024 } else { 256 }), "too many functions", pos(name));
     let slot = function_slot(name);
     require(cell(slot) == 0, "duplicate function", pos(name));
-    require(intrinsic(name) == 0 && !is_at(name, "none") &&
-        !is_at(name, "defer") && !is_at(name, "and_then") && !is_at(name, "recover") &&
-        !is_at(name, "run"), "reserved function name", pos(name));
+    require(intrinsic(name) == 0 && !is_at(name, "none") && !plan_operator(name),
+        "reserved function name", pos(name));
     let d = descriptor(cell(24));
     inc(24);
     set(slot, d);
     set(d, name);
     if visible { put(d, 1, 1) };
-    // Another file can start with a type declaration. Keep "record" and
-    // "enum" usable as ordinary bindings inside a function.
+    // Another file can start with a constant or type declaration. Keep
+    // all three keywords usable as ordinary bindings inside a function.
     let info = summary(d);
     set(30, 0);
     while kind(cursor()) != 0 && !at_word("fn") && !at_word("export") &&
-            !((at_word("record") || at_word("enum")) && is_at(sub(cursor(), 1), "}")) {
-        index_token(info)
+            !((at_word("record") || at_word("enum") || at_word("const")) && is_at(sub(cursor(), 1), "}")) {
+        // Brackets only enclose integer bounds. Leave calls there to
+        // the constant checker, even if they name this function.
+        if eat("[") {
+            while kind(cursor()) != 0 && !eat("]") { inc(2) }
+        } else { index_token(info) }
     };
     put(info, 2, cursor())
 }
@@ -1736,7 +1881,10 @@ fn project(b: u64) -> unit needs { native } {
             release_local(temp)
         }
     };
-    if scalar == 126 { value(126, get(f, 2), get(f, 3)) } else { unknown(127) }
+    if scalar == 126 {
+        let bounds = if b == 0 { add(f, 2) } else { field_bounds(b, i) };
+        value(126, cell(bounds), get(bounds, 1))
+    } else { unknown(127) }
 }
 
 fn variant_index(d: u64) -> u64 needs { native } {
@@ -1789,10 +1937,12 @@ fn reference(name: u64) -> unit needs { native } {
 
 fn atom() -> unit needs { native } {
     let t = cursor();
-    if kind(t) == 2 || kind(t) == 4 {
+    let origin = integer_source(t);
+    if origin != 0 || kind(t) == 4 {
         let text = kind(t) == 4;
-        let n = if text { get(3100000, t) } else { number(t) };
+        let n = if text { get(3100000, t) } else { integer_value(origin) };
         inc(2);
+        require(origin < CONSTANT_ROWS || !at_word("("), "constant is not callable", pos(t));
         constant(n);
         if text {
             value(3, n / 4294967296, n / 4294967296)
@@ -1808,8 +1958,7 @@ fn atom() -> unit needs { native } {
         } else {
             let name = ident();
             if eat("(") {
-                if is_at(name, "defer") || is_at(name, "run") ||
-                        is_at(name, "and_then") || is_at(name, "recover") {
+                if plan_operator(name) {
                     save(2, name);
                     if is_at(name, "defer") { save(3, handler(126)); need(",") };
                     phase(21);
@@ -1944,22 +2093,22 @@ fn reduction(p: u64) -> unit needs { native } {
     }
 }
 
-// For literal guards, slot 2 names the binding, 8..9 save its outer
-// interval and 5..6 hold the else interval until emit_else reuses them.
+// For integer guards, slot 2 points to the binding or field interval.
+// Slots 8..9 save its outer bounds and 5..6 hold the else interval.
 fn guard_arm(first: bool, lo: u64, hi: u64) -> unit needs { native } {
     if first {
-        put(field(2), 2, lo);
-        put(field(2), 3, hi)
+        set(field(2), lo);
+        put(field(2), 1, hi)
     } else {
         save(5, lo);
         save(6, hi)
     }
 }
 
-fn split_guard(b: u64, op: u64, n: u64, reversed: bool) -> unit needs { native } {
-    let lo = get(b, 2);
-    let hi = get(b, 3);
-    save(2, b);
+fn split_guard(bounds: u64, op: u64, n: u64, reversed: bool) -> unit needs { native } {
+    let lo = cell(bounds);
+    let hi = get(bounds, 1);
+    save(2, bounds);
     save(8, lo);
     save(9, hi);
     guard_arm(false, lo, hi);
@@ -1993,12 +2142,28 @@ fn split_guard(b: u64, op: u64, n: u64, reversed: bool) -> unit needs { native }
 fn guard(start: u64) -> unit needs { native } {
     save(2, 0);
     save(10, 0);
-    if cursor() == add(start, 3) {
-        let reversed = kind(start) == 2;
+    let projection = cursor() == add(start, 5);
+    if projection || cursor() == add(start, 3) {
+        let left_value = integer_source(start);
+        let reversed = left_value != 0;
         let name = if reversed { add(start, 2) } else { start };
-        let literal = if reversed { start } else { add(start, 2) };
-        let op = add(start, 1);
-        if kind(start) == 1 && kind(add(start, 2)) == 1 {
+        let origin = if reversed { left_value } else { integer_source(sub(cursor(), 1)) };
+        let op = if reversed { add(start, 1) } else { sub(cursor(), 2) };
+        if origin != 0 {
+            let b = lookup(name);
+            if b != 0 {
+                let t = get(b, 1);
+                if !projection && t == 126 {
+                    split_guard(add(b, 2), op, integer_value(origin), reversed)
+                };
+                if projection && is_record(t) && is_at(add(name, 1), ".") {
+                    let i = member_index(t, add(name, 2));
+                    if i < width(t) && component(t, i) == 126 {
+                        split_guard(field_bounds(b, i), op, integer_value(origin), reversed)
+                    }
+                }
+            }
+        } else { if !projection && kind(start) == 1 && kind(add(start, 2)) == 1 {
             let a = lookup(start);
             let b = lookup(add(start, 2));
             if a != 0 && b != 0 && a != b && get(a, 1) == 126 && get(b, 1) == 126 {
@@ -2008,11 +2173,7 @@ fn guard(start: u64) -> unit needs { native } {
                 if is_at(op, ">") || is_at(op, "<") { save(10, 8) };
                 if is_at(op, ">=") || is_at(op, "<=") { save(10, 9) }
             }
-        };
-        if kind(name) == 1 && kind(literal) == 2 {
-            let b = lookup(name);
-            if b != 0 && get(b, 1) == 126 { split_guard(b, op, number(literal), reversed) }
-        }
+        } }
     }
 }
 
@@ -2457,7 +2618,9 @@ fn append_adapter(i: u64) -> unit needs { native } {
 fn compile() -> unit needs { native } {
     lex();
     while kind(cursor()) != 0 {
-        if at_word("record") || at_word("enum") { nominal_declaration() } else { declaration() }
+        if at_word("const") { constant_declaration() } else {
+            if at_word("record") || at_word("enum") { nominal_declaration() } else { declaration() }
+        }
     };
     select_buffer(400000, 924288);
     for i in range(cell(24)) {

@@ -35,7 +35,7 @@ parameters accept an i32 with zero meaning false. Boolean results are 0 or 1.
 Numeric `result` values carry a full u64 inside the module. To exchange the
 full range with a host, pass [`--wide-results`](#result-abi) when compiling.
 
-The CLI accepts one or more source paths in any order and reads stdin
+The CLI accepts one or more source paths and reads stdin
 when invoked without paths. By default, inputs share a 65,536-byte source budget
 including one newline inserted between files. The module
 goes to stdout unless a new file is requested with `-o`. A syntax or
@@ -63,7 +63,7 @@ The latter becomes a callable `main` export. Instantiation never calls it.
 checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
 
 Both modes accept calls to functions declared later, including in another
-input file. Functions, records and enums share a namespace across
+input file. Functions, records, enums and [constants](#unsigned-constants) share a namespace across
 files. The compiler checks callees before callers and keeps Wasm function
 indices and exports in source order. Duplicate functions, unknown callees
 and recursive cycles are errors, including cycles in unused private functions.
@@ -190,8 +190,9 @@ every field is overridden. For example,
 `Header(size: f(), channel: g(), ..make_header()).size` calls `f()`,
 `g()` and `make_header()` in that order even though only the size is read.
 
-A field read uses the declared bounds. To narrow a field further, bind
-it to a local and guard the local. Records with the same fields but
+A direct comparison such as `if row.count < LIMIT` can narrow the field
+on that binding. Reads from other bindings or computed records keep the
+declared bounds. Records with the same fields but
 different names are distinct types, even if they each have only one field.
 
 Private functions can take and return records. All arms of an `if` or
@@ -376,6 +377,45 @@ console.log(tag, BigInt.asUintN(64, payload)); // 1 18446744073709551615n
 JS
 ```
 
+### Unsigned constants
+
+Both modes accept [checked constants](../../tests/const/) before the
+functions in each input. Constants can alternate with records and enums.
+Supply dependencies as explicit files. Initializers and record field
+bounds can refer to earlier constants. Function signatures and bodies can
+refer to any constant in the build, including one from a later file.
+
+```oil
+const WORD: u64 = 4;
+const HEADER: u64 = 2 * WORD;
+const LIMIT: u64[HEADER..=1024] = 256 * WORD;
+record Frame(length: u16[HEADER..=LIMIT]);
+
+export fn payload(n: u64) -> u16[0..=LIMIT - HEADER] {
+    if HEADER <= n {
+        if n <= LIMIT { Frame(n).length - HEADER } else { 0 }
+    } else { 0 }
+}
+```
+
+Declare a constant as `u64`, optionally with an inclusive range. Its
+initializer and both endpoints accept decimal integers, constants,
+parentheses and the following operators in order of increasing precedence.
+Each group associates left.
+
+1. `|`
+2. `^`
+3. `&`
+4. `+` and `-`
+5. `*`, `/` and `%`
+
+Every intermediate must fit in a u64. Division truncates. Zero divisors,
+calls, local names and comparisons are errors, even in unused declarations.
+Constants cannot shadow builtins or be shadowed by bindings. Field labels
+and qualified variant names remain independent. Each read compiles to the
+same instruction as the exact integer literal, even if the declared range
+is wider. Constants use no Wasm functions, locals or runtime storage.
+
 ### Checked ranges and fallible bindings
 
 Both modes accept `u8`, `u16` and `u32` on parameters, returns, typed
@@ -386,7 +426,8 @@ can return 510. Changing its return type to `u8` fails the range check.
 The compiler rejects narrow types as direct result or option payloads.
 
 An inclusive range such as `u8[1..=100]` can further restrict any unsigned
-type. Both endpoints must be unsigned decimal literals that fit the type.
+type. Both endpoints are [constant expressions](#unsigned-constants)
+whose final values must fit the annotated width.
 A single value is valid. The compiler checks the entire inferred interval
 of every argument, return and initializer against its annotation. These
 checks happen at compile time and keep the existing i64 representation.
@@ -421,8 +462,9 @@ earlier error can bypass its final expression. Guard arithmetic such as
 `value + 1` against overflow or use `sat_add` or `wrap_add` as appropriate.
 
 In `period`, the two guards prove that the argument to `tick_ms` lies
-between 1 and 100. A direct comparison between a binding and a literal
-in either order narrows each `if` arm and the body of a runtime `while`.
+between 1 and 100. A direct comparison of a binding or its field with a
+literal or named constant works in either order. It narrows each `if` arm,
+the selected body of a guarded enum arm and the body of a runtime `while`.
 The checker understands `<`, `<=`, `>`, `>=`, `==` and `!=`. It restores
 the outer bounds on exit. Compound conditions and exclusions of an
 interior value leave the enclosing interval unchanged.
@@ -755,7 +797,7 @@ JS
 
 ## Verification
 
-Run `./verify.sh` with Bash and Node. On x64, set `QEMU_AARCH64` to the
+Run `./verify.sh` with Bash, Node and Python 3. On x64, set `QEMU_AARCH64` to the
 path of an ARM64 user-mode emulator for cross-seed checks. On ARM64,
 set `QEMU_X86_64` for the reverse. The suite compares both builds of
 each generator, checks emitted bytes and diagnostics across both CPUs,
@@ -767,6 +809,7 @@ It also covers [both result ABIs](verify-wide.mjs),
 [record layouts, labeled arguments, updates and evaluation order](verify-records.mjs),
 [enum matches, nominal results and typed recovery](verify-enums.mjs),
 [guard order, fallbacks and payload bindings](verify-guards.mjs),
+[constant evaluation, literal-equivalent code and diagnostics](verify-const.mjs),
 [range proofs](verify-ranges.mjs), [try bindings](verify-try.mjs),
 [loop control and the native loop fixtures](verify-loop-control.mjs),
 [multi-file diagnostics](verify-modules.mjs),

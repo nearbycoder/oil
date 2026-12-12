@@ -10,6 +10,8 @@ with runtime checks, so the caller must handle traps.
 | Combined source bytes | 65,536 | 262,144 |
 | Source functions, including exports | 256 | 1,024 |
 | Record and enum declarations combined | 256 | 256 |
+| Unsigned constants | 2,048 | 2,048 |
+| Pending operators and opening parentheses per constant expression | 512 | 512 |
 | Fields per record | 1–8 | 1–8 |
 | Variants per enum | 1–8 | 1–8 |
 | Words per variant or result payload | 1–7 | 1–7 |
@@ -24,6 +26,11 @@ consume the literal pool.
 
 Each source function has room for inclusive bounds on all 16 parameters
 and its return type. A range annotation uses no additional Wasm local.
+The [constant evaluator](README.md#unsigned-constants) uses a separate
+stack for initializers and range endpoints, including those inside a
+function body. A reference reads a previously evaluated value, so a chain
+of 2,048 declarations adds no nesting. The [constant tests](verify-const.mjs)
+fill the constant, type and function tables together in each mode.
 
 An [option](README.md#scalar-options), [enum](README.md#enums) or
 [result](README.md#typed-results) counts as one Oil parameter.
