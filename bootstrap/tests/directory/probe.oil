@@ -83,9 +83,24 @@ fn main() -> unit needs { args, fs, native, stdin, stdout, stderr, local, clock,
         };
         let n = success(dir_read_at(at, 0, 100000));
         let start = wrap_sub(33554432, n);
+        // The exact-fit output overlaps the path. The runtime must finish
+        // copying the path before it starts to emit directory entries.
         expect(success(packed_dir_read_at(at, start, n)), n);
         for i in range(n) { expect(cell(i), packed_get(wrap_add(start, i))) };
+        let before = packed_set(wrap_sub(start, 1), 170);
+        if n != 0 {
+            for i in range(len(path)) {
+                let saved = put_cell(wrap_add(100000, i), byte_or(path, i, 0));
+            };
+            let after = packed_set(33554431, 187);
+            failure(packed_dir_read_at(100000, start, wrap_sub(n, 1)), 27);
+            expect(packed_get(33554431), 187);
+            failure(packed_dir_read(path, start, wrap_sub(n, 1)), 27);
+            expect(packed_get(33554431), 187)
+        };
+        expect(packed_get(wrap_sub(start, 1)), 170);
         expect(success(packed_dir_read(path, start, n)), n);
+        expect(packed_get(wrap_sub(start, 1)), 170);
         for i in range(n) { expect(cell(i), packed_get(wrap_add(start, i))) };
         let count = success(packed_write(start, n));
         expect(count, n);

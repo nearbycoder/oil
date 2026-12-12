@@ -39,6 +39,11 @@ def probe(runner, folder):
     entries = invoke("list", data)
     assert invoke("bulk", data) == entries
     assert invoke("bulk", empty) == b""
+    lengths = folder / "lengths"
+    assert invoke("bulk", lengths) == invoke("list", lengths)
+    for width in range(1, 34):
+        folder_for_width = folder / f"width-{width}"
+        assert invoke("bulk", folder_for_width)[1:] == b"X" * width + b"\0"
     assert invoke("checks", small) == b""
     start = time.time_ns() // 1000000
     clock = int(invoke("time"))
@@ -81,6 +86,13 @@ def main():
         for root in (data, folder / "empty", folder / "small"):
             root.mkdir()
         (folder / "small/a").touch()
+        (folder / "lengths").mkdir()
+        for width in range(1, 256):
+            (folder / "lengths" / ("x" * width)).touch()
+            if width <= 33:
+                single = folder / f"width-{width}"
+                single.mkdir()
+                (single / ("X" * width)).touch()
         for i in range(2400):
             (data / f"entry-{i:04d}").touch()
         for name in (".hidden", "..test", "...", "x" * 255, "λ", "an\nentry", "\udcff"):
