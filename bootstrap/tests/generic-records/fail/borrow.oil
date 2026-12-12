@@ -1,0 +1,6 @@
+record Box<T>(value: T);
+
+fn main() -> unit {
+    borrow v = packed_slice(0, 3);
+    let p = Box(v);
+}

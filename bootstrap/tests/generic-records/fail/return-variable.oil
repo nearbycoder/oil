@@ -1,0 +1,5 @@
+record Pair<T>(first: T, second: T);
+
+fn wrong<A, B>(a: Pair<A>, b: Pair<B>) -> Pair<A> { b }
+
+fn main() -> unit {}

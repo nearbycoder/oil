@@ -1,0 +1,7 @@
+record Duo<A, B>(a: A, b: B);
+
+fn take<T>(p: Duo<T, T>) -> unit {}
+
+fn main() -> unit {
+    take(Duo(0, true))
+}

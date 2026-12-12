@@ -1,0 +1,4 @@
+record Box<T>(value: T);
+enum Event { Data(Box) }
+
+fn main() -> unit {}

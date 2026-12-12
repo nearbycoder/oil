@@ -1,0 +1,5 @@
+record Duo<A, B>(a: A, b: B);
+
+fn flip<X, Y>(p: Duo<X, Y>) -> Duo<Y, X> { p }
+
+fn main() -> unit {}

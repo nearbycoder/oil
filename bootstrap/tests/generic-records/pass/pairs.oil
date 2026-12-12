@@ -1,0 +1,28 @@
+record Pair<T>(first: T, second: T);
+
+fn main() -> unit needs { stdout } {
+    let numbers:Pair<u64>=Pair(1, 18446744073709551615);
+    let flags: Pair<bool> = Pair(second: false, first: true);
+    let words = Pair("first", "second");
+    let views = Pair(packed_slice(3, 12), packed_slice(30, 24));
+
+    print(reverse(numbers).first);
+    print(if pick(reverse(flags), false) { "on" } else { "off" });
+    print(pick(words, true));
+    print(slice_len(reverse(views).second));
+    print(Pair(pick(numbers, true), reverse(numbers).first).second);
+    print(duplicate("twice").second);
+    print(if duplicate(false).first { "on" } else { "off" });
+    print(pick(Pair(7, 8), false))
+}
+
+fn reverse<T>(p: Pair<T>) -> Pair<T> {
+    let reversed:Pair<T>=Pair(second: p.first, first: p.second);
+    reversed
+}
+
+fn pick<Value>(p: Pair<Value>, first: bool) -> Value {
+    if first { p.first } else { p.second }
+}
+
+fn duplicate<T>(x: T) -> Pair<T> { Pair(x, x) }

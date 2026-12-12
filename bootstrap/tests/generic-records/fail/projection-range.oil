@@ -1,0 +1,5 @@
+record Pair<T>(first: T, second: T);
+
+fn main() -> unit {
+    let n = 10 / Pair(1, 2).first;
+}

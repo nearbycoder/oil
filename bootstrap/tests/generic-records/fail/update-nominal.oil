@@ -1,0 +1,6 @@
+record Pair<T>(first: T, second: T);
+record Other<T>(first: T, second: T);
+
+fn main() -> unit {
+    let p = Pair(..Other(1, 2));
+}

@@ -1,0 +1,3 @@
+record Box<Box>(item: Box);
+
+fn main() -> unit {}

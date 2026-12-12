@@ -1,0 +1,5 @@
+record Pair<T>(first: T, second: T);
+
+export fn get(p: Pair<u64>) -> u64 { p.first }
+
+fn main() -> unit {}

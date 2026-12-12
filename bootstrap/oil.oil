@@ -2,7 +2,8 @@
 // byte offsets and all patching happens before opening the destination.
 // Cell addresses: header 0..116, 118 (117 reserved by ocheck), packed text 128..529999 (byte ranges
 // 1024..9999 builtins, 10000..4204303 input, 4210000..4239997 driver),
-// nominal descriptors 530000..538703, parameters 539001..547192, enum widths 548000..548255,
+// nominal descriptors 530000..538703, parameters 539001..547192,
+// enum widths 548000..548255, record type parameter counts 548256..548511,
 // tokens 550001..1598576, functions 1600000..1714687,
 // failed name buckets 1714688..1718783, locals 1720000..1720319,
 // pending enum guard branches 1720320..1720831,
@@ -1212,17 +1213,36 @@ fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
     inc(7)
 }
 
-// Nominal types share descriptor addresses and a parameter index. Each has
-// a name, count and up to eight rows of name, scalar type and field bounds.
-// Records lower to one register per field. Enums use a payload and a tag.
+// Keep the descriptor in the low 21 bits, above all result pairs and
+// disjoint from effect plans. Each scalar substitution adds one nibble
+// above it. Type equality compares the whole word. Layout uses the base.
+fn record_base(t: u64) -> u64 {
+    t & 2097151
+}
+
+fn record_instance(d: u64, types: u64) -> u64 {
+    d | mul(types, 2097152)
+}
+
+fn is_plan(t: u64) -> bool {
+    t >= 1730000 && t < 1927200
+}
+
 fn is_record(t: u64) -> bool {
-    t >= 530000 && t < 538704
+    let d = record_base(t);
+    d >= 530000 && d < 538704
 }
 
 fn is_enum(t: u64) -> bool needs { native } {
-    is_record(t) && getn(548000, sub(t, 530000) / 34) != 0
+    is_record(t) && getn(548000, sub(record_base(t), 530000) / 34) != 0
 }
 
+fn record_arity(t: u64) -> u64 needs { native } {
+    if is_record(t) { getn(548256, sub(record_base(t), 530000) / 34) } else { 0 }
+}
+
+// Each descriptor has a name, count and up to eight rows of name, scalar
+// type and field bounds. Records lower to one register per field.
 fn record_slot(i: u64) -> u64 {
     add(530000, mul(i, 34))
 }
@@ -1267,8 +1287,9 @@ fn payload_type(t: u64, success: bool) -> u64 {
 
 fn value_width(t: u64) -> u64 needs { native } {
     if is_record(t) {
-        let width = getn(548000, sub(t, 530000) / 34);
-        if width == 0 { getn(t, 1) } else { width }
+        let d = record_base(t);
+        let width = getn(548000, sub(d, 530000) / 34);
+        if width == 0 { getn(d, 1) } else { width }
     } else { 1 }
 }
 
@@ -1283,9 +1304,28 @@ fn type_width(t: u64) -> u64 needs { native } {
 }
 
 // A generic body is checked once. Its abstract values are opaque words
-// with distinct IDs 10..13. Only the current header and body see the names.
+// with distinct IDs 10..13 scoped to the current function or record.
 fn type_variable(t: u64) -> bool {
     t >= 10 && t < 14
+}
+
+fn type_argument(t: u64) -> bool {
+    t == 1 || t == 2 || t == 3 || t == 6 || type_variable(t)
+}
+
+fn substitution_scale(t: u64) -> u64 {
+    if t == 10 { 1 } else { if t == 11 { 16 } else { if t == 12 { 256 } else { 4096 } } }
+}
+
+// Record identities and call frames use the same four slots, in the
+// declaration's parameter order even when the fields appear out of order.
+fn type_binding(types: u64, variable: u64) -> u64 {
+    let scale = substitution_scale(variable);
+    if scale != 0 { (types / scale) & 15 } else { 0 }
+}
+
+fn record_argument(t: u64, variable: u64) -> u64 {
+    type_binding(t / 2097152, variable)
 }
 
 fn variable_type(name: u64) -> u64 needs { native } {
@@ -1412,28 +1452,52 @@ fn plain_payload(start: u64) -> bool needs { native } {
 fn payload_annotation() -> u64 needs { native, args, stdout } {
     let start = cursor();
     let t = typename();
-    // The tag takes one of the eight product registers.
-    require(t != 4 && t != 5 && value_width(t) <= 7 && plain_payload(start),
+    // The tag takes one of the eight product registers. A range annotation
+    // would require a distinct type and proof on both construction paths.
+    // A 9-bit nominal payload ID cannot carry record type arguments.
+    require(t != 4 && t != 5 && record_arity(t) == 0 && value_width(t) <= 7 && plain_payload(start),
         "invalid result payload type", sub(pos(start), 10000));
     t
 }
 
 // A local annotation also consumes its assignment, since the lexer
 // combines the adjacent closing bracket and equals in let r:result<T,E>=...
+fn end_type_arguments(binding: bool) -> unit needs { native, args, stdout } {
+    if !(binding && eat(">=")) {
+        need(">");
+        if binding { need("=") }
+    }
+}
+
+fn record_annotation(d: u64, binding: bool) -> u64 needs { native, args, stdout } {
+    must(eat("<"), "expected record type arguments");
+    let types = fold i in range(record_arity(d)) with packed = 0 {
+        if i != 0 { must(eat(","), "wrong record type argument count") };
+        must(!at_word(">") && !at_word(">="), "wrong record type argument count");
+        let start = cursor();
+        let t = typename();
+        require(type_argument(t) && plain_payload(start), "invalid type argument", sub(pos(start), 10000));
+        packed | mul(t, substitution_scale(add(10, i)))
+    };
+    must(!at_word(","), "wrong record type argument count");
+    end_type_arguments(binding);
+    record_instance(d, types)
+}
+
 fn annotation(binding: bool) -> u64 needs { native, args, stdout } {
     let t = typename();
     if t == 5 && eat("<") {
         let success = payload_annotation();
         need(",");
         let error = payload_annotation();
-        if !(binding && eat(">=")) {
-            need(">");
-            if binding { need("=") }
-        };
+        end_type_arguments(binding);
         result_pair(success, error)
     } else {
-        if binding { need("=") };
-        t
+        if record_arity(t) != 0 { record_annotation(t, binding) } else {
+            if is_record(t) { must(!at_word("<"), "unexpected record type arguments") };
+            if binding { need("=") };
+            t
+        }
     }
 }
 
@@ -1467,7 +1531,7 @@ fn enum_declaration() -> unit needs { native, args, stdout } {
         let t = typename();
         // Reserve one register for the tag. Each arm shares the widest layout.
         require((t == 1 || t == 2 || t == 3 || t == 6 ||
-            (is_record(t) && !is_enum(t) && value_width(t) <= 7)) && plain_payload(start),
+            (is_record(t) && !is_enum(t) && record_arity(t) == 0 && value_width(t) <= 7)) && plain_payload(start),
             "invalid variant payload type", sub(pos(start), 10000));
         let words = add(value_width(t), 1);
         if words > getn(548000, cell(97)) { put(548000, cell(97), words) };
@@ -1485,6 +1549,10 @@ fn enum_declaration() -> unit needs { native, args, stdout } {
 
 fn record_declaration() -> unit needs { native, args, stdout } {
     let d = nominal_declaration(false);
+    // Make the record name visible to the type parameter shadowing check.
+    inc(97);
+    if eat("<") { type_parameters() };
+    put(548256, sub(cell(97), 1), cell(106));
     need("(");
     while !at_word(")") {
         let key = ident();
@@ -1494,7 +1562,7 @@ fn record_declaration() -> unit needs { native, args, stdout } {
         require(field_index(d, key) == 8, "duplicate field", position);
         need(":");
         let t = typename();
-        require(t == 1 || t == 2, "expected u64 or bool field", position);
+        require(t == 1 || t == 2 || type_variable(t), "expected u64 or bool field", position);
         let p = field_slot(d, n);
         set(p, key);
         put(p, 1, t);
@@ -1506,7 +1574,14 @@ fn record_declaration() -> unit needs { native, args, stdout } {
     must(getn(d, 1) > 0, "empty record");
     need(")");
     need(";");
-    inc(97)
+    // A complete constructor must infer every type from its fields.
+    for i in range(cell(106)) {
+        let used = fold j in range(getn(d, 1)) with seen = false {
+            seen || getn(field_slot(d, j), 1) == add(10, i)
+        };
+        require(used, "unused type parameter", sub(pos(getn(107, i)), 10000))
+    };
+    set(106, 0)
 }
 
 // Last field in rax/x0, earlier fields in reverse order in volatile
@@ -1913,10 +1988,6 @@ fn special_call(t: u64) -> unit needs { native, args, stdout } {
     }
 }
 
-fn type_argument(t: u64) -> bool {
-    t == 1 || t == 2 || t == 3 || t == 6 || type_variable(t)
-}
-
 // IDs 14 and 15 occur only in argument context. A constructor can infer
 // the active side, plus the hidden side when both name the same variable.
 fn constructor_pair(expected: u64, success: bool, actual: u64, at: u64) -> u64 needs { native, args, stdout } {
@@ -1977,7 +2048,7 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
                 must(ty == 1, "expected u64 input");
                 result_type(plan(0, f(3), false))
             } else {
-                must(ty >= 1730000, "expected a deferred effect");
+                must(is_plan(ty), "expected a deferred effect");
                 if is_at(t, "run") {
                     must(eat(",") && !at_word(")") && !at_word(","), "missing service");
                     // Reserve any extra recovery words below the input.
@@ -2176,6 +2247,13 @@ fn match_step(s: u64) -> unit needs { native, args, stdout } {
     }
 }
 
+fn uses_variable(t: u64, v: u64) -> bool needs { native } {
+    t == v || (is_result(t) && (payload_type(t, true) == v || payload_type(t, false) == v)) ||
+        fold i in range(record_arity(t)) with seen = false {
+            seen || record_argument(t, add(10, i)) == v
+        }
+}
+
 fn header() -> unit needs { native, args, stdout } {
     let exported = eat("export");
     need("fn");
@@ -2222,9 +2300,7 @@ fn header() -> unit needs { native, args, stdout } {
     need(")");
     for i in range(cell(106)) {
         let used = fold j in range(cell(7)) with seen = false {
-            let t = getn(variable(j), 1);
-            let v = add(10, i);
-            seen || t == v || (is_result(t) && (payload_type(t, true) == v || payload_type(t, false) == v))
+            seen || uses_variable(getn(variable(j), 1), add(10, i))
         };
         require(used, "unused type parameter", sub(pos(getn(107, i)), 10000))
     };
@@ -2329,7 +2405,8 @@ fn valid_arithmetic(op: u64, symbol: u64, lo: u64, hi: u64) -> bool needs { nati
 }
 
 fn project_field() -> unit needs { native, args, stdout } {
-    let d = cell(9);
+    let t = cell(9);
+    let d = record_base(t);
     let key = ident();
     let at = sub(pos(key), 10000);
     require(is_record(d) && !is_enum(d), "field access requires a record", at);
@@ -2337,7 +2414,8 @@ fn project_field() -> unit needs { native, args, stdout } {
     require(i < getn(d, 1), "unknown field", at);
     let p = field_slot(d, i);
     read_field(sub(sub(getn(d, 1), i), 1));
-    result_type(getn(p, 1));
+    let field = getn(p, 1);
+    result_type(if type_variable(field) { record_argument(t, field) } else { field });
     set(17, getn(p, 2));
     set(18, getn(p, 3))
 }
@@ -2934,13 +3012,8 @@ fn inline_call(name: u64) -> bool needs { native, args, stdout } {
 // Ordinary calls no longer need the outer expression's expected type.
 // Reuse slot 15 for four substitutions, one nibble per formal. A callee
 // can bind to a caller's abstract type. Look it up exactly once.
-fn substitution_scale(t: u64) -> u64 {
-    if t == 10 { 1 } else { if t == 11 { 16 } else { if t == 12 { 256 } else { 4096 } } }
-}
-
 fn substitution(t: u64) -> u64 needs { native } {
-    let scale = substitution_scale(t);
-    if scale != 0 { (f(15) / scale) & 15 } else { 0 }
+    type_binding(f(15), t)
 }
 
 // Only --json --detail (111) needs argument spans. Walk the tokens of the
@@ -2986,7 +3059,7 @@ fn write_value_type(t: u64, d: u64) -> unit needs { native, stdout } {
     } else { if type_variable(bound) {
         write_identifier(getn(107, sub(bound, 10)))
     } else { if is_record(bound) {
-        write_identifier(cell(bound))
+        write_identifier(cell(record_base(bound)))
     } else {
         if bound == 1 { write("u64") };
         if bound == 2 { write("bool") };
@@ -2995,7 +3068,7 @@ fn write_value_type(t: u64, d: u64) -> unit needs { native, stdout } {
         if bound == 5 { write("result") };
         if bound == 6 { write("slice") };
         if bound == 9 { write("borrow slice") };
-        if bound >= 1730000 { write("deferred effect") }
+        if is_plan(bound) { write("deferred effect") }
     } } }
 }
 
@@ -3007,7 +3080,17 @@ fn json_type(t: u64, d: u64) -> unit needs { native, stdout } {
         write(",");
         write_value_type(payload_type(t, false), d);
         write(">")
-    } else { write_value_type(t, d) };
+    } else {
+        write_value_type(t, d);
+        if record_arity(t) != 0 {
+            write("<");
+            for i in range(record_arity(t)) {
+                if i != 0 { write(",") };
+                write_value_type(record_argument(t, add(10, i)), d)
+            };
+            write(">")
+        }
+    };
     json_emit(34)
 }
 
@@ -3142,19 +3225,51 @@ fn resolve_pair(t: u64) -> u64 needs { native } {
     result_pair(if success == 0 { missing } else { success }, if error == 0 { missing } else { error })
 }
 
-fn infer_argument(t: u64, actual: u64) -> unit needs { native, args, stdout } {
+fn resolve_record(t: u64) -> u64 needs { native } {
+    let types = fold i in range(record_arity(t)) with packed = 0 {
+        let v = add(10, i);
+        let arg = record_argument(t, v);
+        let resolved = if type_variable(arg) { substitution(arg) } else { arg };
+        packed | mul(resolved, substitution_scale(v))
+    };
+    record_instance(record_base(t), types)
+}
+
+fn argument_offset() -> u64 needs { native } {
     let start = if f(4) == 0 { add(f(2), 2) } else { f(6) };
-    let at = sub(pos(start), 10000);
+    sub(pos(if f(13) != 0 && f(9) != 0 { add(start, 2) } else { start }), 10000)
+}
+
+fn infer_argument(t: u64, actual: u64) -> unit needs { native, args, stdout } {
+    let at = argument_offset();
     if !type_argument(actual) { argument_error("invalid type argument", at) };
     let prior = substitution(t);
     if prior != 0 && prior != actual { argument_error("type argument mismatch", at) };
     if prior == 0 { save(15, f(15) | mul(actual, substitution_scale(t))) }
 }
 
-fn infer_payload(expected: u64, actual: u64) -> unit needs { native, args, stdout } {
+fn infer_component(expected: u64, actual: u64, mismatch: bytes) -> unit needs { native, args, stdout } {
     if type_variable(expected) { infer_argument(expected, actual) } else {
-        if expected != actual { argument_error("result argument mismatch", sub(pos(f(2)), 10000)) }
+        if expected != actual { argument_error(mismatch, sub(pos(f(2)), 10000)) }
     }
+}
+
+fn product_argument(expected: u64, actual: u64) -> unit needs { native, args, stdout } {
+    if is_result(expected) && is_result(actual) {
+        infer_component(payload_type(expected, true), payload_type(actual, true), "result argument mismatch");
+        infer_component(payload_type(expected, false), payload_type(actual, false), "result argument mismatch")
+    } else { if is_record(expected) && record_base(expected) == record_base(actual) {
+        // A caller and callee can use the same variable IDs. Even an
+        // apparently identical pair of types must bind the callee's IDs.
+        for i in range(record_arity(expected)) {
+            let v = add(10, i);
+            infer_component(record_argument(expected, v), record_argument(actual, v), "record argument mismatch")
+        }
+    } else { if expected != actual {
+        argument_error(if is_result(expected) || is_result(actual) {
+            "result argument mismatch"
+        } else { "record argument mismatch" }, sub(pos(f(2)), 10000))
+    } } }
 }
 
 fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout } {
@@ -3175,7 +3290,9 @@ fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout 
         discard(add(f(4), (slots / 256) & 255))
     };
     result_type(if ret >= 10 && ret < 14 { substitution(ret) } else {
-        if ret >= 512 && ret < 262144 { resolve_pair(ret) } else { ret }
+        if ret >= 512 && ret < 262144 { resolve_pair(ret) } else {
+            if ret >= 2097152 { resolve_record(ret) } else { ret }
+        }
     });
     if cell(9) == 5 && d < fnbase(cell(29)) { unpack_host_result() };
     if cell(72) != 0 {
@@ -3232,7 +3349,7 @@ fn invoke() -> unit needs { native, args, stdout } {
             require(f(4) == getn(d, 1), "missing record field", sub(pos(f(2)), 10000));
             labeled_fields(f(4), f(10))
         };
-        result_type(d);
+        result_type(record_instance(d, f(15)));
         state(2)
     } else {
         invoke_known(callee())
@@ -3294,13 +3411,13 @@ fn begin_call(t: u64) -> unit needs { native, args, stdout } {
         save(2, t);
         save(3, 0);
         save(4, 0);
-        // Calls without an indexed signature never read slots 11 or 15.
+        // Record constructors infer their own substitutions in slot 15.
         let index = if cell(98) == 0 || d == 0 { 0 } else { range_signature(d) / 281474976710656 };
         save(12, index);
         save(13, record_type);
         save(14, d);
         if record_type != 0 { save(9, 0); save(10, 0); save(11, 0) };
-        if index != 0 { save(15, 0) };
+        if index != 0 || record_type != 0 { save(15, 0) };
         if eat(")") { invoke() } else {
             save(7, pc());
             state(6);
@@ -3311,12 +3428,14 @@ fn begin_call(t: u64) -> unit needs { native, args, stdout } {
 
 fn constructor_argument(d: u64) -> unit needs { native, args, stdout } {
     let n = if f(9) == 0 { f(4) } else { f(10) & 7 };
-    let start = if f(4) == 0 { add(f(2), 2) } else { f(6) };
-    let at = sub(pos(if f(9) == 0 { start } else { add(start, 2) }), 10000);
+    let at = argument_offset();
     require(n < getn(d, 1), "too many record fields", at);
     let p = field_slot(d, n);
-    require(cell(9) == getn(p, 1), "record field type mismatch", at);
-    require(cell(9) != 1 || fits_bounds(getn(p, 2), getn(p, 3)), "field outside declared range", at)
+    let field = getn(p, 1);
+    if type_variable(field) { infer_argument(field, cell(9)) } else {
+        require(cell(9) == field, "record field type mismatch", at);
+        require(field != 1 || fits_bounds(getn(p, 2), getn(p, 3)), "field outside declared range", at)
+    }
 }
 
 // The final base expression has already filled every result register.
@@ -3324,7 +3443,16 @@ fn constructor_argument(d: u64) -> unit needs { native, args, stdout } {
 // Even a complete set of overrides must preserve the base's effects.
 fn record_update() -> unit needs { native, args, stdout } {
     let d = f(13);
-    require(cell(9) == d, "record update base type mismatch", sub(pos(f(11)), 10000));
+    let base = cell(9);
+    let at = sub(pos(f(11)), 10000);
+    require(record_base(base) == d, "record update base type mismatch", at);
+    // Overrides constrain the base, even when every field is replaced.
+    // Arguments absent from the overrides come directly from the base.
+    for i in range(record_arity(d)) {
+        let v = add(10, i);
+        let known = substitution(v);
+        require(known == 0 || known == record_argument(base, v), "record update base type mismatch", at)
+    };
     let trailing = eat(",");
     must(eat(")"), "record update base must be last");
     let last = sub(getn(d, 1), 1);
@@ -3332,7 +3460,7 @@ fn record_update() -> unit needs { native, args, stdout } {
         stack_field(sub(last, order & 7), false);
         order / 8
     };
-    result_type(d);
+    result_type(base);
     state(2)
 }
 
@@ -3343,12 +3471,8 @@ fn no_parameter() -> bool needs { native } {
     } else { f(4) >= (getn(d, 5) & 255) }
 }
 
-fn argument() -> unit needs { native, args, stdout } {
-    if f(4) >= 16 || cell(9) == 4 || cell(9) >= 1730000 { argument_error("invalid argument", offset()) };
-    if f(13) != 0 {
-        constructor_argument(f(13))
-    };
-    if cell(72) != 0 && f(13) == 0 {
+fn function_argument() -> unit needs { native, args, stdout } {
+    if cell(72) != 0 {
         if f(4) == 0 {
             let d = f(14);
             let ranges = if d == 0 { 0 } else { range_signature(d) };
@@ -3358,8 +3482,7 @@ fn argument() -> unit needs { native, args, stdout } {
         if (f(9) & 1) != 0 {
             let pair = range_pair(f(10));
             if cell(9) == 1 {
-                let start = if f(4) == 0 { add(f(2), 2) } else { f(6) };
-                require(fits_bounds(cell(pair), getn(pair, 1)), "argument outside declared range", sub(pos(start), 10000))
+                require(fits_bounds(cell(pair), getn(pair, 1)), "argument outside declared range", argument_offset())
             };
             save(10, add(f(10), 1))
         };
@@ -3370,26 +3493,24 @@ fn argument() -> unit needs { native, args, stdout } {
     // In --all mode an unknown function or an excess argument has no
     // formal type to compare. Let invoke_known report the call itself
     // and resume at the next body. Neither path can emit a valid call.
-    if indexed && !(cell(114) != 0 && f(13) == 0 && no_parameter()) {
+    if indexed && !(cell(114) != 0 && no_parameter()) {
         if type_variable(expected) {
             infer_argument(expected, cell(9))
         } else {
             if type_variable(cell(9)) { argument_error("type argument mismatch", sub(pos(f(2)), 10000)) };
-            if is_result(expected) && is_result(cell(9)) {
-                infer_payload(payload_type(expected, true), payload_type(cell(9), true));
-                infer_payload(payload_type(expected, false), payload_type(cell(9), false))
-            } else { if expected != cell(9) {
-                argument_error(if is_result(expected) || is_result(cell(9)) {
-                    "result argument mismatch"
-                } else { "record argument mismatch" }, sub(pos(f(2)), 10000))
-            } };
+            product_argument(expected, cell(9));
             push_fields(type_width(cell(9)))
         };
         save(12, add(f(12), 1))
     };
     if cell(9) == 5 && !indexed { stack_field(1, true) };
     if f(4) == 0 { save(5, cell(18)); save(8, cell(17)) };
-    save(3, add(mul(f(3), 10), if indexed { 7 } else { cell(9) }));
+    save(3, add(mul(f(3), 10), if indexed { 7 } else { cell(9) }))
+}
+
+fn argument() -> unit needs { native, args, stdout } {
+    if f(4) >= 16 || cell(9) == 4 || is_plan(cell(9)) { argument_error("invalid argument", offset()) };
+    if f(13) != 0 { constructor_argument(f(13)) } else { function_argument() };
     save(4, add(f(4), 1));
     if eat(",") && !at_word(")") {
         save(6, cursor());

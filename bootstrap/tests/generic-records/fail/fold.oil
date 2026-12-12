@@ -1,0 +1,5 @@
+record Pair<T>(first: T, second: T);
+
+fn main() -> unit {
+    let p = fold i in range(1) with v = Pair(1, 2) { Pair(true, false) };
+}

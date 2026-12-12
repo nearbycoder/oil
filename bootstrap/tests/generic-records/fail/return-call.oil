@@ -1,0 +1,6 @@
+record Pair<T>(first: T, second: T);
+
+fn dup<T>(x: T) -> Pair<T> { Pair(x, x) }
+fn wrong() -> Pair<bool> { dup(1) }
+
+fn main() -> unit {}

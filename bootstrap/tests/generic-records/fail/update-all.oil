@@ -1,0 +1,5 @@
+record Pair<T>(first: T, second: T);
+
+fn main() -> unit {
+    let p = Pair(second: false, first: true, ..Pair(1, 2));
+}

@@ -1,0 +1,7 @@
+record Box<T>(value: T);
+
+fn main() -> unit {
+    let s = packed_slice(0, 3);
+    borrow v = s;
+    let p = Box(value: subslice(v, 0, 1), ..Box(s));
+}

@@ -1,0 +1,5 @@
+record Plain(n: u64);
+
+fn take(p: Plain<u64>) -> unit {}
+
+fn main() -> unit {}

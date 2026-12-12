@@ -1,0 +1,15 @@
+use boxes;
+record Other<T>(item: T);
+
+fn main() -> unit needs { stdout } {
+    let p = from("one", Other("two"));
+    print(replace(p, ok("new")).first);
+    print(replace(p, err(false)).first);
+    print(relay(Box(p.second)));
+    print(relay(Box(42)));
+    print(if relay(Box(true)) { "yes" } else { "no" })
+}
+
+fn from<T>(a: T, b: Other<T>) -> Pair<T> { Pair(a, b.item) }
+
+fn relay<Value>(x: Box<Value>) -> Value { unpack(x) }

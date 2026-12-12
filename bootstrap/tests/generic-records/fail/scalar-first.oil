@@ -1,0 +1,7 @@
+record Pair<T>(first: T, second: T);
+
+fn take<T>(x: T, p: Pair<T>) -> unit {}
+
+fn main() -> unit {
+    take(1, Pair(false, true))
+}

@@ -1,0 +1,52 @@
+argument-nominal.oil	record argument mismatch
+argument-order.oil	record argument mismatch
+argument.oil	record argument mismatch
+bare-payload.oil	invalid result payload type
+bare.oil	expected record type arguments
+binding.oil	binding type mismatch
+borrow-update.oil	invalid type argument
+borrow.oil	invalid type argument
+branch.oil	branches have different types
+duplicate.oil	duplicate type parameter
+effect.oil	expected a deferred effect
+empty.oil	wrong record type argument count
+export.oil	export requires scalar parameters
+fifth.oil	too many type parameters
+fold.oil	fold type changed
+forward.oil	type argument mismatch
+fresh-calls.oil	binding type mismatch
+labeled.oil	type argument mismatch
+mixed.oil	type argument mismatch
+narrow-argument-u16.oil	invalid type argument
+narrow-argument-u32.oil	invalid type argument
+narrow-argument-u8.oil	invalid type argument
+nested-annotation.oil	invalid type argument
+nested.oil	invalid type argument
+opaque.oil	expected u64
+plain-variable.oil	invalid type argument
+plain.oil	unexpected record type arguments
+projection-range.oil	possible division by zero
+projection.oil	return type mismatch
+range-argument.oil	invalid type argument
+repeated.oil	type argument mismatch
+result-payload.oil	invalid result payload type
+result.oil	invalid type argument
+return-call.oil	return type mismatch
+return-order.oil	return type mismatch
+return-variable.oil	return type mismatch
+return.oil	return type mismatch
+scalar-first.oil	type argument mismatch
+scope-function.oil	unknown type
+scope.oil	unknown type
+shadow.oil	invalid type parameter
+shared.oil	type argument mismatch
+too-few.oil	wrong record type argument count
+too-many.oil	wrong record type argument count
+unknown-field.oil	unknown field
+unused.oil	unused type parameter
+update-all.oil	record update base type mismatch
+update-nominal.oil	record update base type mismatch
+update-range.oil	field outside declared range
+update-variable.oil	record update base type mismatch
+update.oil	record update base type mismatch
+variant.oil	invalid variant payload type

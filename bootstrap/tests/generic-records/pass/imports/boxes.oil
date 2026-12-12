@@ -1,0 +1,11 @@
+record Box<Item>(item: Item);
+record Pair<T>(first: T, second: T);
+
+fn unpack<T>(x: Box<T>) -> T { x.item }
+
+fn replace<T>(p: Pair<T>, value: result<T, bool>) -> Pair<T> {
+    match value {
+        ok(x) { Pair(first: x, ..p) }
+        err(reason) { p }
+    }
+}

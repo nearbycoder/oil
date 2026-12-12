@@ -1,0 +1,3 @@
+record Phantom<A, B>(a: A);
+
+fn main() -> unit {}

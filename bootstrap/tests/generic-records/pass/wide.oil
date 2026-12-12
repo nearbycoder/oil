@@ -1,0 +1,19 @@
+record Row<X, Y, Z>(a: X, b: Y, c: Z, d: X, e: Y, f: Z, g: X, h: Y);
+
+fn combine<A, B, C>(a: Row<A, B, C>, b: Row<A, B, C>) -> Row<A, B, C> {
+    Row(h: b.h, c: b.c, e: b.e, g: a.d, ..a)
+}
+
+fn main() -> unit needs { stdout } {
+    let a = Row("one", 2, false, "four", 5, true, "seven", 8);
+    let b = Row("nine", 10, true, "twelve", 13, false, "fifteen", 18446744073709551615);
+    let row: Row<bytes, u64, bool> = combine(a, b);
+    print(row.a);
+    print(row.b);
+    print(if row.c { "c" } else { "bad" });
+    print(row.d);
+    print(row.e);
+    print(if row.f { "f" } else { "bad" });
+    print(row.g);
+    print(row.h)
+}

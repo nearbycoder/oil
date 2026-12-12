@@ -1,0 +1,5 @@
+record Entry<T>(value: T, count: u64[1..=4]);
+
+fn main() -> unit {
+    let p = Entry(count: 0, ..Entry(true, 2));
+}

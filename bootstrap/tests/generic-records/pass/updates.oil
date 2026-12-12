@@ -1,0 +1,33 @@
+record Entry<Value, Key>(key: Key, value: Value, count: u64[1..=4], visible: bool);
+
+fn change<A, B>(old: Entry<B, A>, value: B) -> Entry<B, A> {
+    Entry(value: value, ..old)
+}
+
+fn trace(text: bytes) -> bytes needs { stdout } {
+    write(text);
+    text
+}
+
+fn base() -> Entry<bytes, bytes> needs { stdout } {
+    write("base ");
+    Entry("before", "old", 1, false)
+}
+
+fn main() -> unit needs { stdout } {
+    let start = Entry("key", packed_slice(0, 4), 2, false);
+    let changed = change(start, packed_slice(5, 11));
+    let final = fold i in range(3) with row = Entry(..changed) {
+        Entry(visible: !row.visible, count: 4, ..row)
+    };
+    if final.visible { print(final.key) };
+    print(slice_len(final.value));
+    print(20 / final.count);
+    print(slice_len(start.value));
+    print(20 / start.count);
+
+    let text = Entry(value: trace("v "), key: trace("k "), ..base());
+    print(text.count);
+    print(Entry(visible: true, key: "after", count: 3, value: "new", ..base()).key);
+    print(Entry(..Entry(value: "inner", ..text)).value)
+}

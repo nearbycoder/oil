@@ -1,0 +1,4 @@
+record Pair<T>(first: T, second: T);
+record Leak(value: T);
+
+fn main() -> unit {}
