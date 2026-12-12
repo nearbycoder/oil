@@ -21,6 +21,7 @@ bootstrap/seeds/oil-linux-x64 build "$p/source.oil" "$p/expressions.oil" "$p/sta
 "$d/oil-pe" build "$p/ranges.oil" -o "$d/ranges.exe"
 "$d/oil-pe" build "$p/narrow.oil" -o "$d/narrow.exe"
 "$d/oil-pe" build "$p/enums.oil" -o "$d/enums.exe"
+"$d/oil-pe" build bootstrap/tests/match-guards/pass/order.oil -o "$d/guards.exe"
 "$d/oil-pe" build "$p/try.oil" -o "$d/pairs.exe"
 "$d/oil-pe" build "$p/wide-results.oil" -o "$d/wide-results.exe"
 "$d/oil-pe" build "$p/typed-results.oil" -o "$d/typed-results.exe"
@@ -255,10 +256,32 @@ fn show(reading: Reading) -> unit needs { stdout } {
 The example prints `42`, `21`, `18446744073709551615` and `offline` on
 separate lines. The third value uses all 64 bits of the payload.
 
-Both statement and value matches evaluate the subject once. List every
-variant exactly once in any order. Each arm binds the payload only inside
-its own block. Value arms must agree on their type. The checker combines
-numeric bounds across all arms. An enum can pass through helpers, branches
+Both statement and value matches evaluate the subject once. Each variant
+needs one unconditional arm. You can put any number of guarded arms for
+that variant before it, interleaved with other variants. Only guards for
+the selected variant run, in source order. The first true guard selects
+its body. If all fail, the unconditional arm runs.
+
+```oil
+fn seconds_for_84(reading: Reading) -> u64 {
+    match reading {
+        Reading.Rate(n) if n != 0 { 84 / n }
+        Reading.Timed(sample) if sample.count == 84 { sample.seconds }
+        Reading.Rate(zero) { 0 }
+        Reading.Timed(other) { 0 }
+        Reading.Missing(reason) { 0 }
+    }
+}
+```
+
+The payload binding is visible in its boolean guard and body. A direct
+integer comparison can narrow the bounds of the payload or an outer
+local in that body. Here `n != 0` proves that division is safe. Later
+arms inherit no proof from a failed guard. The checker verifies types
+and effects even in unreachable arms. Value arms must agree on their
+type, and the checker combines numeric bounds across all arms.
+
+An enum can pass through helpers, branches
 and [folds](../../tests/variants/pass/mixed.oil) without changing its type.
 Two enum declarations with identical variants are distinct types. Use
 `match` to inspect a value. Direct field access and comparison are
@@ -316,8 +339,9 @@ err 18446744073709551615
 err 9223372036854775808
 ```
 
-A `match` evaluates its input once and requires both arms exactly once,
-in either order. Each arm binds its own payload type locally. Use
+A result `match` evaluates its input once and requires one `ok` arm and
+one `err` arm in either order. Both must be unguarded.
+Each arm binds its own payload type locally. Use
 statement blocks or value blocks with matching result types.
 The [result fold](../../result-fold.oil) preserves the first error.
 
@@ -360,6 +384,13 @@ additional slot for a `u64`, `slice`, `result` or `bool`, or one per word
 of a record or enum.
 The accumulator starts at the initializer and takes the body value after
 each step. An empty range returns the initializer.
+
+Use `break` or `continue` as a statement inside a `while` or `for` body,
+including in a [nested guard or match arm](../../tests/match-guards/pass/loops.oil).
+`break` leaves the innermost loop. `continue` rechecks a `while` condition
+or advances a range index once. Neither jump can cross a fold, a saved
+operand or an earlier call argument. Calls and references to bindings
+named `break` or `continue` retain their meaning.
 
 The [byte histogram](histogram.oil) shares state through `cell(i)` and
 `put_cell(i,value)`. Programs using these native operations reserve
@@ -533,8 +564,11 @@ service context. The callee copies the payloads and any result tags into
 its own locals. A record occupies consecutive words in field order.
 An enum occupies two to eight consecutive words. The payload starts in
 the first word and the last word holds the zero-based variant index.
-Unused words are zero. A match checks the tag before copying the selected
-payload into local slots. The final arm needs no test.
+Unused words are zero. Dispatch tests each distinct tag at most once.
+The last remaining tag needs no comparison. The first arm for a tag
+copies its payload into local slots. A false guard jumps to the next
+arm for that tag, which reuses the same words even if the guard computed
+another enum in the shared value area.
 Constructors and these calls share a limit of 128 live argument words
 across nested expressions. A record or enum return copies the value to a
 dedicated eight-word area in the caller, separate from pending arguments
@@ -586,6 +620,11 @@ Generated programs exercise one to eight arms in different orders and
 trace the evaluation of each subject. The PE verifier checks tag loads,
 conditional branches and common exits in the rate example. It rejects
 corrupted tags and jumps without running the damaged code.
+The [shared guard suite](../../tests/match-guards) checks evaluation order,
+nested matches, loop transfers, bounds and diagnostics. Its generated
+case interleaves eight variants with seven-field payloads at the 64-slot
+limit. Extra cases overwrite the value area in a guard and reuse the
+last local slot across successive matches.
 Python models bit counts, overlapping copies, scan results and slice mutations.
 When `/dev/full` is available, the suite forces output failures and
 checks the platform-specific error codes as well.
@@ -596,7 +635,8 @@ With `wine` on PATH or `WINE` set to the executable, the verifier runs
 the images in a temporary prefix and checks output and status. It compares
 two successive Windows self-builds against the Linux-generated PE, then
 uses the last Windows stage to compile the packet example and to compile
-and run the rate example, word counter and host I/O test. It checks
+and run the rate example, [guard trace](../../tests/match-guards/pass/order.oil),
+word counter and host I/O test. It checks
 exclusive creation, Unicode paths, missing inputs,
 later-file diagnostics and the combined source-size boundary.
 
@@ -609,13 +649,13 @@ bootstrap/targets/windows/verify.sh --bundle oil-windows-tests
 
 Copy that directory to a writable location on Windows. In Command Prompt,
 run `verify.cmd`. The script rebuilds the bundled `oil-pe.exe` twice,
-compiles the rate example and word counter and checks exclusive output.
+compiles the rate example, guard trace and word counter and checks exclusive output.
 It checks each exit code and uses `fc.exe` to compare executables and stdout against expected
 bytes. It exits with status 0 on success. On a mismatch it exits with
 status 1 and leaves the `actual` directory for inspection. Remove that
 directory before retrying.
 
-The bundle includes `records.exe`, `narrow.exe`, `enums.exe`,
+The bundle includes `records.exe`, `narrow.exe`, `enums.exe`, `guards.exe`,
 `wide-results.exe` and `typed-results.exe`,
 their sources and their expected output in the corresponding `.bin` files.
 The other bundled cases cover the no-argument programs and

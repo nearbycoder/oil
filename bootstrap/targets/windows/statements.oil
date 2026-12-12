@@ -16,19 +16,60 @@ fn statement() -> unit needs { native } {
         enqueue(10, 0, 0);
         set(6, 1)
     } else {
-        require(expression() == 4, "unused value")
+        if !loop_transfer() { require(expression() == 4, "unused value") }
     };
     if !eat(";") { require(peek(0) == 125, "expected semicolon") }
 }
 
 // Block frames hold the kind, saved local count, branches and a guard.
-fn scope() -> u64 needs { native } { add(273000, mul(cell(22), 10)) }
+// In loops the last two cells link pending breaks and continues.
+fn block_frame(depth: u64) -> u64 { add(273000, mul(depth, 12)) }
+fn scope() -> u64 needs { native } { block_frame(cell(22)) }
 
 fn enter(kind: u64) -> unit needs { native } {
     require(cell(22) < 64, "block nesting limit");
     inc(22);
     set(scope(), kind);
-    set(add(scope(), 1), cell(16))
+    set(add(scope(), 1), cell(16));
+    if kind == 3 || kind == 4 {
+        set(add(scope(), 10), 0);
+        set(add(scope(), 11), 0)
+    }
+}
+
+// Search value frames first. Only a while's body, never its condition,
+// is a target. A statement loop may enclose the entire expression.
+fn loop_target(at: u64) -> u64 needs { native } {
+    let inner = fold i in range(cell(19)) with target = 0 {
+        if target != 0 { target } else {
+            let p = expression_frame(sub(cell(19), i));
+            require_at(cell(p) != 61, "loop control cannot cross fold", at);
+            require_at(cell(add(p, 17)) == 0, "loop control with pending operands", at);
+            if cell(p) == 68 && cell(add(p, 6)) != 0 { add(p, 2) } else { 0 }
+        }
+    };
+    let outer = fold i in range(cell(22)) with target = inner {
+        let p = block_frame(sub(cell(22), i));
+        if target == 0 && (cell(p) == 3 || cell(p) == 4) { add(p, 10) } else { target }
+    };
+    require_at(outer != 0, "loop control outside loop", at);
+    outer
+}
+
+// Calls and references to bindings named break or continue stay ordinary
+// expressions. Recognize only a standalone statement at a block boundary.
+fn loop_transfer() -> bool needs { native } {
+    skip();
+    let at = cell(0);
+    let exiting = eat("break");
+    if exiting || eat("continue") {
+        skip();
+        if (peek(0) == 59 || peek(0) == 125) && lookup(at) == 64 {
+            let target = loop_target(at);
+            link_jump(if exiting { target } else { add(target, 1) });
+            true
+        } else { set(0, at); false }
+    } else { false }
 }
 
 fn conditional(repeat: bool) -> unit needs { native } {
@@ -66,10 +107,21 @@ fn range_loop() -> unit needs { native } {
     set(add(scope(), 2), forward_jump(12))
 }
 
+fn statement_arm() -> unit needs { native } {
+    let proof = add(scope(), 4);
+    let entry = match_arm(cell(add(scope(), 2)), proof);
+    if entry != 0 {
+        let start = cell(3);
+        finish_predicate(entry, start, proof, expression())
+    };
+    need("{")
+}
+
 fn match_statement() -> unit needs { native } {
     let subject = expression();
     enter(5);
-    set(add(scope(), 2), start_match(subject, add(scope(), 4)))
+    set(add(scope(), 2), start_match(subject));
+    statement_arm()
 }
 
 fn close_scope() -> unit needs { native } {
@@ -79,9 +131,10 @@ fn close_scope() -> unit needs { native } {
     set(16, cell(add(base, 1)));
     let proof = add(base, 4);
     let kind = cell(base);
-    if (kind == 5 && more_arms(proof)) || (kind == 1 && eat("else")) {
+    if kind == 5 { restore_guard(proof, false) };
+    if (kind == 5 && next_arm(jump)) || (kind == 1 && eat("else")) {
         if kind == 5 {
-            set(add(base, 2), next_arm(proof, jump))
+            statement_arm()
         } else {
             set(add(base, 2), forward_jump(11));
             finish_jump(jump);
@@ -91,9 +144,13 @@ fn close_scope() -> unit needs { native } {
         }
     } else {
         if kind == 1 || kind == 2 || kind == 4 { restore_guard(proof, false) };
-        if kind == 3 { range_advance(add(cell(16), 1)) };
-        if kind == 3 || kind == 4 { enqueue(11, cell(add(base, 3)), 0) };
-        if kind == 5 { end_match(proof) } else { finish_jump(jump) };
+        if kind == 3 || kind == 4 {
+            finish_jumps(add(base, 11));
+            if kind == 3 { range_advance(add(cell(16), 1)) };
+            enqueue(11, cell(add(base, 3)), 0);
+            finish_jumps(add(base, 10))
+        };
+        if kind != 5 { finish_jump(jump) };
         set(22, sub(cell(22), 1));
         if !eat(";") { require(peek(0) == 125, "expected semicolon after block") }
     }

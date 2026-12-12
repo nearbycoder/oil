@@ -492,6 +492,21 @@ fn finish_jump(site: u64) -> unit needs { native } {
     set(add(descriptor(site), 1), cell(3))
 }
 
+// Until the destination is known, each unconditional jump holds the
+// previous site plus one. Zero terminates a match or loop exit chain.
+fn link_jump(chain: u64) -> unit needs { native } {
+    enqueue(11, cell(chain), 0);
+    set(chain, cell(3))
+}
+
+fn finish_jumps(chain: u64) -> unit needs { native } {
+    while cell(chain) != 0 {
+        let site = sub(cell(chain), 1);
+        set(chain, cell(add(descriptor(site), 1)));
+        finish_jump(site)
+    }
+}
+
 // The signature pass records each name, arity, body position, return type,
 // effects, operation span and emitted RVA. Slots 8..9 hold return bounds,
 // 10 the flattened parameter count, 11 the call convention and 14..15 the DFS.

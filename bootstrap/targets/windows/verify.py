@@ -15,6 +15,8 @@ HERE = Path(__file__).resolve().parent
 TYPED_TESTS = HERE / "../../tests/typed"
 RECORD_TESTS = HERE / "../../tests/records"
 VARIANT_TESTS = HERE / "../../tests/variants"
+MATCH_GUARDS = HERE / "../../tests/match-guards"
+GUARD_TRACE = MATCH_GUARDS / "pass/order.oil"
 PORTABLE_RECORDS = HERE / "../../tests/portable/records.oil"
 ENUM_OUTPUT = b"42\n21\n18446744073709551615\noffline\n"
 
@@ -880,7 +882,7 @@ def enum_rejections():
         ("fn f(e:E)->unit{match e{E.B(x){} E.C(t){}}}", "missing match arm"),
         ("fn f(e:E)->unit{match e{E.B(x){} F.A(n){} E.C(t){}}}", "wrong enum in match"),
         ("fn f(e:E)->unit{match e{E.A(x){} E.D(n){} E.C(t){}}}", "unknown variant"),
-        ("fn f(e:E)->unit{match e{E.B(x){} E.A(n){} E.C(t){} E.A(y){}}}", "too many match arms"),
+        ("fn f(e:E)->unit{match e{E.B(x){} E.A(n){} E.C(t){} E.A(y){}}}", "duplicate match arm"),
         ("fn f(e:E)->unit{match e{E.B(x){} E.A(n){print(n)} E.C(t){}}}", "missing stdout effect"),
         ("fn f(e:E)->u64{match e{E.A(n){n} E.B(x){x} E.C(t){0}}}", "different types"),
         ("fn f(e:E)->u64{1/match e{E.A(n){1} E.B(x){0} E.C(t){2}}}", "division by zero"),
@@ -893,6 +895,101 @@ def enum_rejections():
         yield (b"record R(s:u8[1..=60]);enum E{Timed(R)}"
                b"fn f(r:R,n:u64)->E{E.Timed(R(s:" + value + b",..r))}fn main()->unit{}",
                b"argument outside declared range")
+
+
+def match_guard_cases(folder):
+    for path in sorted((MATCH_GUARDS / "pass").glob("*.oil")):
+        yield path.read_bytes(), path.with_suffix(".out").read_bytes(), 0
+    # Keep all eight guard chains open at once, with only seven local
+    # words left for a seven-field payload. The generator supplies the oracle.
+    matrix = runpy.run_path(str(MATCH_GUARDS / "verify.py"))["interleaved"]
+    generated = folder / "interleaved.oil"
+    output = matrix(generated)
+    yield generated.read_bytes(), output, 0
+
+    # The nested subject overwrites the entire value area. Both the
+    # successful body and a later guard must still see the original row.
+    yield (b"""record Row(x:u64,y:u64);
+        enum E { Pair(Row), Number(u64) }
+        fn show(e:E)->unit needs{stdout}{
+            match e {
+                E.Pair(p) if match E.Number(p.x) {
+                    E.Number(x) { x == 0 } E.Pair(other) { false }
+                } { print(p.y) }
+                E.Pair(q) if q.y == 2 { print(q.x) }
+                E.Number(n) if n != 0 { print(84 / n) }
+                E.Pair(row) { print(row.y) }
+                E.Number(n) { print(n) }
+            }
+        }
+        fn main()->unit needs{stdout}{
+            show(E.Pair(Row(0,17))); show(E.Pair(Row(9,2)));
+            show(E.Pair(Row(1,42))); show(E.Number(7)); show(E.Number(0))
+        }""", b"17\n9\n42\n12\n0\n", 0)
+
+    # A loop inside a pending argument may be left from its own guards.
+    # Its exits must bypass the remaining arms and target the inner loop.
+    yield (b"""enum Step { Visit(u64) }
+        fn main()->unit needs{native,stdout}{
+            for i in range(2) {
+                let reset=put_cell(0,0);
+                print(wrap_add(i,if true {
+                    while cell(0) < 9 {
+                        let n=cell(0);
+                        let advanced=put_cell(0,wrap_add(n,1));
+                        match Step.Visit(n) {
+                            Step.Visit(x) if x < 2 { continue }
+                            Step.Visit(x) if if x == 3 { break; false } else { true } { write(x) }
+                            Step.Visit(x) { print(99) }
+                        };
+                        write(" ")
+                    };
+                    cell(0)
+                } else { 0 }))
+            }
+        }""", b"2 4\n2 5\n", 0)
+
+    # Reuse all eight entries at local slot 63 in successive statements.
+    # More than eight arms are legal even when there is only one slot left.
+    tags = range(8)
+    variants = ",".join(f"V{i}(u64)" for i in tags)
+    padding = "".join(f"let v{i}={i};" for i in range(63))
+    arms = "".join(f"E.V{i}(n) if n=={i}{{print(n)}}" for i in tags)
+    arms += "".join(f"E.V{i}(m){{print(wrap_add(m,{i}))}}" for i in reversed(tags))
+    yield (f"enum E{{{variants}}} fn main()->unit needs{{stdout}}{{{padding}"
+           f"match E.V7(7){{{arms}}};match E.V7(8){{{arms}}}}}").encode(), b"7\n15\n", 0
+
+
+def match_guard_rejections():
+    failures = MATCH_GUARDS / "fail"
+    # The PE checker names the missing capability or the kind of binding.
+    diagnostics = {
+        "body-effect.oil": b"missing stdout effect",
+        "guard-effect.oil": b"workspace requires native",
+        "shadow.oil": b"duplicate or shadowed local",
+    }
+    rows = (failures / "expected.tsv").read_text().splitlines()
+    assert {row.split("\t")[0] for row in rows} == {p.name for p in failures.glob("*.oil")}
+    for row in rows:
+        name, message = row.split("\t")
+        yield (failures / name).read_bytes(), message.encode(), diagnostics.get(name, message.encode())
+
+    for body, message in [
+        ("fn f(e:E,d:u64)->unit{match e{E.A(n) if d>0{let x=10/d;}E.A(n){}};let y=10/d;}",
+         b"possible division by zero"),
+        ("fn f(e:E)->bool{match e{E.A(n) if false && f(e){true} E.A(n){false}}}",
+         b"recursive call cycle"),
+        ("fn f(e:E)->unit{match e{E.A(n) if false{break} E.A(n){}}}", b"loop control outside loop"),
+        ("fn f(e:E)->unit{while true{let x=fold i in range(1) with a=0{"
+         "match e{E.A(n) if true{continue; n} E.A(n){0}}};}}", b"loop control cannot cross fold"),
+        ("fn f(e:E)->unit{while true{let x=1+match e{E.A(n) if true{break; 0} E.A(n){0}};}}",
+         b"loop control with pending operands"),
+        ("fn f(e:E)->unit{while true{let x=take(1,match e{E.A(n) if true{break; 0} E.A(n){0}});}}"
+         "fn take(x:u64,y:u64)->u64{y}", b"loop control with pending operands"),
+    ]:
+        yield b"enum E{A(u64)}" + body.encode() + b"fn main()->unit{}", message, message
+    yield (b"fn main()->unit{match ok(1){ok(n) if n>0{} ok(n){} err(e){}}}",
+           b"{", b"result arms cannot have guards")
 
 
 def typed_result_cases():
@@ -1145,6 +1242,7 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     words = ["word-count.oil", "words.oil"]
     for name in [*sources, *words, "host-io.oil", "narrow.oil", "enums.oil"]:
         shutil.copyfile(HERE / name, work / name)
+    shutil.copyfile(GUARD_TRACE, work / "guards.oil")
 
     def invoke(command, status=0, data=b"", output=b""):
         result = subprocess.run(command, cwd=work, env=env, input=data,
@@ -1171,6 +1269,7 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     io = cross_build("host-io", ["host-io.oil"])
     narrow = cross_build("narrow", ["narrow.oil"])
     enums = cross_build("enums", ["enums.oil"])
+    guards = cross_build("guards", ["guards.oil"])
     helpers = sum(len(re.findall(rb"^fn ", (work / name).read_bytes(), re.M)) for name in sources) - 1
     host_features = dict(uses_args=True, cells=True, output_page=True, file_read=True,
                          redirect=True, snapshots=True)
@@ -1218,11 +1317,12 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     invoke([*rebuilt, "build", "host-io.oil", "-o", "io.exe"])
     assert (work / "io.exe").read_bytes() == io
     host_io([wine, "io.exe"], "windows")
-    for name, expected in (("narrow", narrow), ("enums", enums)):
+    for name, expected in (("narrow", narrow), ("enums", enums), ("guards", guards)):
         image = f"rebuilt-{name}.exe"
         invoke([*rebuilt, "build", name + ".oil", "-o", image])
         assert (work / image).read_bytes() == expected
     invoke([wine, "rebuilt-enums.exe"], output=ENUM_OUTPUT)
+    invoke([wine, "rebuilt-guards.exe"], output=GUARD_TRACE.with_suffix(".out").read_bytes())
 
     # Fail a different build onto an existing file, an existing alias,
     # a dangling link, and a device. No truncation, following or creation.
@@ -1253,6 +1353,8 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
                              (b"fn f()->unit{\r\n  print(0)}", b"missing stdout effect"),
                              (b"enum E{A(u64),B(bool)}\nfn f(e:E)->u64{match e{E.A(n){n}}}",
                               b"missing match arm"),
+                             (b"enum E{A(u64)}\nfn f(e:E)->u64{match e{E.A(n) if n{1} E.A(n){0}}}",
+                              b"expected bool"),
                              (b"record R(n:u8);enum E{V(R)}\nfn f()->E{E.V(R(256))}",
                               b"argument outside declared range"),
                              (b"// \0", b"NUL in source"),
@@ -1268,7 +1370,7 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     (work / main).write_bytes(b"fn main()->unit{}".ljust(262143))
     (work / part).write_bytes(b"")
     invoke([*rebuilt, "check", main, part])
-    print("Two byte-identical Windows x64 self-rebuilds, narrow integers, enums, "
+    print("Two byte-identical Windows x64 self-rebuilds, narrow integers, guarded enums, "
           "word counter and host I/O passed under Wine")
     return damaged
 
@@ -1282,7 +1384,7 @@ def write_bundle(folder, cases, sources):
         'pushd "%~dp0" || exit /b 1',
         "mkdir actual || exit /b 1",
     ]
-    for name in [*sources, "oil-pe.exe", "count.exe", "word-count.oil", "words.oil"]:
+    for name in [*sources, "oil-pe.exe", "count.exe", "word-count.oil", "words.oil", "guards.oil"]:
         shutil.copyfile(folder.parent / "rebuild" / name, folder / name)
     (folder / "count.bin").write_bytes(b"2\n0\n1\n")
     inputs = " ".join(sources)
@@ -1303,6 +1405,11 @@ def write_bundle(folder, cases, sources):
         'if not "%errorlevel%"=="0" goto failed',
         r"fc.exe enums.exe actual\enums.exe >nul",
         "if errorlevel 1 goto failed",
+        "set test=guards",
+        r".\actual\stage3.exe build guards.oil -o actual\guards.exe",
+        'if not "%errorlevel%"=="0" goto failed',
+        r"fc.exe guards.exe actual\guards.exe >nul",
+        "if errorlevel 1 goto failed",
         "set test=count",
         r".\actual\stage3.exe build word-count.oil words.oil -o actual\count.exe",
         'if not "%errorlevel%"=="0" goto failed',
@@ -1314,7 +1421,7 @@ def write_bundle(folder, cases, sources):
         'if not "%errorlevel%"=="0" goto failed',
         r"fc.exe count.bin actual\output.bin >nul",
         "if errorlevel 1 goto failed",
-        r"del actual\stage2.exe actual\stage3.exe actual\count.exe actual\enums.exe",
+        r"del actual\stage2.exe actual\stage3.exe actual\count.exe actual\enums.exe actual\guards.exe",
     ])
     for name, image, data, output, status in cases:
         # Keep quoting deterministic across cmd.exe versions and code pages.
@@ -1375,6 +1482,7 @@ def run(folder, host, sources):
         *typed_result_cases(),
         *record_cases(),
         *enum_cases(),
+        *match_guard_cases(folder),
         ((HERE / "../../result-fold.oil").read_bytes(),
          b"ok 0\nerr 9223372036854775807\nok 42\nerr 2\nerr 7\n", 0),
         ((HERE / "../../bounds.oil").read_bytes(),
@@ -1841,6 +1949,13 @@ def run(folder, host, sources):
         rejected = reject_sources([source])
         assert message in rejected, (program, rejected)
         rejected_enums += 1
+    rejected_guards = 0
+    for program, expected, message in match_guard_rejections():
+        source.write_bytes(program)
+        assert expected in check_source([seed], 2), program
+        rejected = reject_sources([source])
+        assert message in rejected, (program, rejected)
+        rejected_guards += 1
     rejected_pairs = 0
     for path, message in typed_rejections():
         rejected = reject_sources([path])
@@ -1861,6 +1976,7 @@ def run(folder, host, sources):
     examples = {(HERE / (name + ".oil")).read_bytes(): name
                 for name in ("wide-results", "typed-results", "narrow", "enums")}
     examples[PORTABLE_RECORDS.read_bytes()] = "records"
+    examples[GUARD_TRACE.read_bytes()] = "guards"
     arg_example = (HERE / "args.oil").read_bytes()
     cases = []
     for index, (program, args, output, status, *streams) in enumerate(good):
@@ -1962,7 +2078,7 @@ def run(folder, host, sources):
         assert b"in file.oil: source read errno 2" in check_source(command, 2)
     if suite.is_dir():
         assert {case[0] for case in cases} >= {
-            "wide-results", "typed-results", "records", "quoted-args", "narrow", "enums"}
+            "wide-results", "typed-results", "records", "quoted-args", "narrow", "enums", "guards"}
         write_bundle(suite, cases, sources)
         if wine:
             replay = subprocess.run([wine, "cmd", "/d", "/c", "verify.cmd"], cwd=suite,
@@ -1975,7 +2091,8 @@ def run(folder, host, sources):
             subprocess.run([server, "-w"], env=env, check=True, timeout=30)
     print(f"Verified {len(good)} Windows x64 images and {len(bad)} rejections on {', '.join(runners)}")
     print(f"Checked {len(list(guards()))} guard variants, {rejected_ranges} range rejections, "
-          f"{rejected_records} record, {rejected_enums} enum and {rejected_pairs} typed result rejections "
+          f"{rejected_records} record, {rejected_enums} enum, {rejected_guards} match guard "
+          f"and {rejected_pairs} typed result rejections "
           "against the Linux compiler")
     print(f"Rejected {damaged_host + sum(damaged.values())} damaged PE images without execution")
     print("Windows x64 execution passed under Wine" if wine else "SKIP Wine execution (set WINE)")

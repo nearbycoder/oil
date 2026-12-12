@@ -2,7 +2,8 @@
 // current type (0 requests another operand), 23 and 24 hold u64 bounds.
 // A nonzero binding power marks an infix operator. Zero denotes a call
 // or a parenthesized subexpression. Each frame gets two temporary slots.
-fn frame() -> u64 needs { native } { add(271000, mul(cell(19), 17)) }
+fn expression_frame(depth: u64) -> u64 { add(271000, mul(depth, 18)) }
+fn frame() -> u64 needs { native } { expression_frame(cell(19)) }
 fn field(i: u64) -> u64 needs { native } { cell(add(frame(), i)) }
 fn save(i: u64, x: u64) -> unit needs { native } { set(add(frame(), i), x) }
 fn temporary() -> u64 needs { native } { add(63, cell(19)) }
@@ -31,12 +32,15 @@ fn push(op: u64, priority: u64) -> unit needs { native } {
     let expected = if op == 1 || (op >= 60 && op <= 64) { expected_type() } else { 0 };
     inc(19);
     save(0, op); save(1, priority);
-    save(2, 0); save(6, 0); save(15, 0); save(16, expected)
+    save(2, 0); save(6, 0); save(15, 0); save(16, expected); save(17, 0)
 }
 
 fn pop() -> unit needs { native } { set(19, sub(cell(19), 1)) }
 
+// Field 17 marks saved operands and earlier call arguments. A transfer
+// out of this expression cannot leave one of them pending.
 fn left_operand() -> unit needs { native } {
+    save(17, 1);
     save(2, cell(20));
     save(3, cell(23)); save(4, cell(24));
     enqueue(9, temporary(), cell(20));
@@ -277,6 +281,7 @@ fn helper_call(d: u64, slot: u64, name: u64) -> unit needs { native } {
 // saved argument depth in fields 2..5. For labeled constructors, field 6
 // counts labels and fields 7..14 map declaration indices to staged slots.
 fn start_argument(d: u64, position: u64) -> unit needs { native } {
+    save(17, position);
     skip();
     let at = cell(0);
     let update = is_nominal(d) && eat(".");
@@ -799,12 +804,10 @@ fn value_body() -> unit needs { native } {
         save(9, cell(0));
         save(3, cell(23)); save(4, cell(24))
     } else {
-        if peek(0) == 125 { set(20, 4) }
+        if peek(0) == 125 || loop_transfer() { set(20, 4) }
     }
 }
 
-// Both match forms share six cells: incoming bounds, subject type,
-// seen tags, remaining arm count and a chain of jumps to the common exit.
 fn match_tag(subject: u64) -> u64 needs { native } {
     skip();
     require(peek(0) != 125, "missing match arm");
@@ -820,68 +823,118 @@ fn match_tag(subject: u64) -> u64 needs { native } {
     }
 }
 
-fn more_arms(proof: u64) -> bool needs { native } { cell(add(proof, 4)) != 0 }
-
-fn match_arm(proof: u64) -> u64 needs { native } {
-    let subject = cell(add(proof, 2));
-    let tag = match_tag(subject);
-    let bit = fold i in range(tag) with mask = 1 { mul(mask, 2) };
-    let seen = cell(add(proof, 3));
-    require((seen & bit) == 0, "duplicate match arm");
-    set(add(proof, 3), seen | bit);
-    set(add(proof, 4), sub(cell(add(proof, 4)), 1));
-    need("(");
-    let name = identifier();
-    need(")"); need("{");
-    // A skipped arm must not execute even its binding. After all other
-    // distinct tags have failed, the last arm always matches.
-    let jump = cell(3);
-    if more_arms(proof) {
-        let op = if is_enum(subject) { 17 } else { if tag == 0 { 14 } else { 16 } };
-        enqueue(op, 0, tag)
-    };
-    if is_enum(subject) {
-        let ty = parameter_type(subject, tag);
-        if !is_nominal(ty) { enqueue(8, value_area(), ty) };
-        unknown();
-        bind(name, ty)
-    } else {
-        bounds(cell(proof), cell(add(proof, 1)));
-        bind(name, payload_type(subject, tag == 0))
-    };
-    jump
+fn clear_match_jumps(state: u64, count: u64) -> unit needs { native } {
+    for i in range(add(count, 2)) { set(add(add(state, 5), i), 0) }
 }
 
-fn start_match(subject: u64, proof: u64) -> u64 needs { native } {
+// A match binds at least one local before it can nest another match.
+// Its first payload slot therefore identifies a private row in 269000..269959.
+// Store incoming bounds, subject type, counts of unseen and uncovered tags,
+// the exit chain, the last tag mismatch and up to eight guard continuations.
+fn start_match(subject: u64) -> u64 needs { native } {
     require(is_result(subject) || is_enum(subject), "match requires result or enum");
     need("{");
-    set(proof, cell(23)); set(add(proof, 1), cell(24));
-    set(add(proof, 2), subject); set(add(proof, 3), 0);
-    set(add(proof, 4), if is_enum(subject) { arity(subject) } else { 2 });
-    set(add(proof, 5), 0);
-    // Keep the tag in RAX until an arm is selected. Its payload stays
-    // in the value area, even when the subject itself was a helper call.
-    if is_enum(subject) && arity(subject) > 1 { enqueue(8, enum_tag(subject), 1) };
-    match_arm(proof)
+    require(cell(16) < 64, "local slot limit");
+    let state = add(269000, mul(cell(16), 15));
+    let count = if is_enum(subject) { arity(subject) } else { 2 };
+    set(state, cell(23)); set(add(state, 1), cell(24));
+    set(add(state, 2), subject);
+    set(add(state, 3), count); set(add(state, 4), count);
+    clear_match_jumps(state, count);
+    if is_enum(subject) && count > 1 { enqueue(8, enum_tag(subject), 1) };
+    state
 }
 
-fn next_arm(proof: u64, jump: u64) -> u64 needs { native } {
-    let exits = add(proof, 5);
-    let site = cell(3);
-    enqueue(11, cell(exits), 0);
-    set(exits, add(site, 1));
-    finish_jump(jump);
-    match_arm(proof)
-}
-
-fn end_match(proof: u64) -> unit needs { native } {
-    require(eat("}"), "too many match arms");
-    let exits = add(proof, 5);
-    while cell(exits) != 0 {
-        let site = sub(cell(exits), 1);
-        set(exits, cell(add(descriptor(site), 1)));
-        finish_jump(site)
+// Only the first arm for a tag tests it and stores its payload. A tag
+// mismatch skips straight to the next new tag, preserving RAX and the
+// value area. A false guard goes directly to the next arm for its own
+// tag, where the original payload is still live even after nested calls.
+fn test_tag(state: u64, subject: u64, tag: u64) -> unit needs { native } {
+    let miss = add(state, 6);
+    if cell(miss) != 0 { finish_jump(cell(miss)) };
+    let unseen = add(state, 3);
+    set(unseen, sub(cell(unseen), 1));
+    if cell(unseen) != 0 {
+        set(miss, cell(3));
+        enqueue(if is_enum(subject) { 17 } else { if tag == 0 { 14 } else { 16 } }, 0, tag)
     }
+}
+
+// A tag entry is zero until seen, one after an unconditional arm,
+// otherwise the pending false branch plus two. Return the entry to fill
+// when the guard expression finishes, or zero for an unguarded body.
+fn match_arm(state: u64, proof: u64) -> u64 needs { native } {
+    set(proof, 0);
+    let subject = cell(add(state, 2));
+    skip();
+    let at = cell(0);
+    let tag = match_tag(subject);
+    let entry = add(add(state, 7), tag);
+    let prior = cell(entry);
+    require_at(prior != 1, "duplicate match arm", at);
+    need("(");
+    let name = identifier();
+    need(")");
+    if prior == 0 { test_tag(state, subject, tag) } else { finish_jump(sub(prior, 2)) };
+    if is_enum(subject) {
+        let ty = parameter_type(subject, tag);
+        unknown();
+        if prior == 0 {
+            if !is_nominal(ty) { enqueue(8, value_area(), ty) };
+            bind(name, ty)
+        } else { declare(name, ty) }
+    } else {
+        bounds(cell(state), cell(add(state, 1)));
+        bind(name, payload_type(subject, tag == 0))
+    };
+    if eat("if") {
+        require(is_enum(subject), "result arms cannot have guards");
+        skip();
+        require(peek(0) != 123, "expected expression");
+        entry
+    } else {
+        set(entry, 1);
+        let remaining = add(state, 4);
+        set(remaining, sub(cell(remaining), 1));
+        0
+    }
+}
+
+fn finish_predicate(entry: u64, start: u64, proof: u64, ty: u64) -> unit needs { native } {
+    require(ty == 2, "expected bool");
+    comparison_guard(start, proof);
+    set(entry, add(forward_jump(12), 2))
+}
+
+fn next_arm(state: u64) -> bool needs { native } {
+    skip();
+    if peek(0) == 125 {
+        require(cell(add(state, 4)) == 0, "missing match arm");
+        advance(1);
+        finish_jumps(add(state, 5));
+        false
+    } else {
+        require(is_enum(cell(add(state, 2))) || cell(add(state, 4)) != 0, "too many match arms");
+        link_jump(add(state, 5));
+        true
+    }
+}
+
+fn start_arm_body() -> unit needs { native } {
+    need("{");
+    start_try_block();
+    value_body()
+}
+
+// A predicate is an ordinary expression without the result context or
+// try exits of its body. Field 7 keeps the tag entry across nested guards.
+fn start_value_arm(matching: bool, proof: u64) -> unit needs { native } {
+    let entry = if matching { match_arm(field(5), proof) } else { 0 };
+    if entry != 0 {
+        save(7, entry);
+        save(14, cell(3));
+        set(20, 0)
+    } else { start_arm_body() }
 }
 
 // Both branches are type checked. The result interval contains every
@@ -894,58 +947,62 @@ fn conditional_value() -> unit needs { native } {
     if phase == 0 {
         save(8, cell(16));
         if matching {
-            save(5, start_match(cell(20), proof))
+            save(5, start_match(cell(20)))
         } else {
             require(cell(20) == 2, if repeat { "while requires bool" } else { "if requires bool" });
             comparison_guard(field(14), proof);
-            need("{");
+            if repeat { save(2, 0); save(3, 0) };
             save(5, forward_jump(12))
         };
         save(6, 1);
-        start_try_block();
-        value_body()
+        start_value_arm(matching, proof)
     } else {
-        end_try_block(cell(20));
-        need("}");
-        set(16, field(8));
-        // Merge every arm before saving the running interval for the
-        // next one. A middle arm may be the only one that includes zero.
-        if phase == 2 {
-            require(field(2) == cell(20), if matching {
-                "match branches have different types"
-            } else { "branches have different types" });
-            if field(3) < cell(23) { set(23, field(3)) };
-            if field(4) > cell(24) { set(24, field(4)) }
+        if matching && field(15) == 0 {
+            finish_predicate(field(7), field(14), proof, cell(20));
+            start_arm_body()
+        } else { finish_value_arm(matching, repeat, phase, proof) }
+    }
+}
+
+fn finish_value_arm(matching: bool, repeat: bool, phase: u64, proof: u64) -> unit needs { native } {
+    end_try_block(cell(20));
+    need("}");
+    set(16, field(8));
+    // Merge every arm before saving the running interval for the
+    // next one. A middle arm may be the only one that includes zero.
+    if phase == 2 {
+        require(field(2) == cell(20), if matching {
+            "match branches have different types"
+        } else { "branches have different types" });
+        if field(3) < cell(23) { set(23, field(3)) };
+        if field(4) > cell(24) { set(24, field(4)) }
+    };
+    let alternative = if matching { next_arm(field(5)) } else {
+        phase == 1 && !repeat && eat("else")
+    };
+    restore_guard(proof, !matching && alternative);
+    if alternative {
+        save(2, cell(20)); save(3, cell(23)); save(4, cell(24));
+        if !matching {
+            let skip_else = forward_jump(11);
+            finish_jump(field(5));
+            save(5, skip_else)
         };
-        let alternative = if matching { more_arms(proof) } else {
-            phase == 1 && !repeat && eat("else")
+        save(6, 2);
+        start_value_arm(matching, proof)
+    } else {
+        if !matching {
+            if phase == 1 {
+                require(cell(20) == 4, if repeat { "while requires unit" } else { "missing else" });
+                if repeat {
+                    finish_jumps(add(frame(), 3));
+                    enqueue(11, field(14), 0);
+                    finish_jumps(add(frame(), 2))
+                }
+            };
+            finish_jump(field(5))
         };
-        if !matching { restore_guard(proof, alternative) };
-        if alternative {
-            save(2, cell(20)); save(3, cell(23)); save(4, cell(24));
-            if matching {
-                save(5, next_arm(proof, field(5)))
-            } else {
-                let skip_else = forward_jump(11);
-                finish_jump(field(5));
-                save(5, skip_else);
-                need("{")
-            };
-            save(6, 2);
-            start_try_block();
-            value_body()
-        } else {
-            if matching {
-                end_match(proof)
-            } else {
-                if phase == 1 {
-                    require(cell(20) == 4, if repeat { "while requires unit" } else { "missing else" });
-                    if repeat { enqueue(11, field(14), 0) }
-                };
-                finish_jump(field(5))
-            };
-            pop()
-        }
+        pop()
     }
 }
 
