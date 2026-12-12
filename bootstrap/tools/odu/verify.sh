@@ -14,6 +14,9 @@ compiler="../../seeds/oil-$host"
 build() {
     local name=$1
     local -a sources=(inodes.oil "$name.oil")
+    if [[ $name == test_zone ]]; then
+        sources=(inodes.oil zone.oil test_zone.oil)
+    fi
     if [[ $name == walk ]]; then
         sources=(../../lib/time/calendar.oil "${sources[@]}")
     fi
@@ -30,6 +33,7 @@ build() {
 build main
 build walk
 build test
+build test_zone
 build million
 verify() {
     local target=$1
@@ -38,6 +42,7 @@ verify() {
     printf 'inode tests passed\n' | cmp - "$d/output"
     timeout 60 "$@" "$d/million-$target" >"$d/output"
     printf '1000000\n500000500000\n3000008\n' | cmp - "$d/output"
+    python3 -B check_zone.py "$@" "$d/test_zone-$target"
     python3 check_cli.py "$@" "$d/main-$target"
     python3 -B check_walk.py "$@" "$d/walk-$target"
     echo "Verified inode accounting and 1,000,000-pair replay on $target"

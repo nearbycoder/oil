@@ -149,6 +149,11 @@ on real directories with nested symlink cycles, FIFOs, non-UTF-8 names,
 hard links, failure paths and 128 levels of nesting. They include all
 [30 general disk usage cases](../../../tests/cases/odu-sizes.json)
 and [80 edge cases](../../../tests/cases/odu-edge.json).
+The [zone parser tests](check_zone.py) use synthetic tables based on
+[RFC 9636 section 3](https://www.rfc-editor.org/rfc/rfc9636.html#section-3)
+to check signed and 64-bit transitions, malformed records, truncated
+headers and invalid type or designation indexes. These checks use a
+[test-only entry point](test_zone.oil) with private files.
 Diagnostic wording differs from GNU du.
 On x64, set
 `QEMU_AARCH64` to an absolute path to run ARM64 and check both compilers'

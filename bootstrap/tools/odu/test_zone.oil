@@ -1,0 +1,33 @@
+// Exercise the binary parser without permitting a CLI-supplied TZ path.
+fn probe_time(raw: u64) -> unit needs { native, stdout } {
+    du_zone_select(raw);
+    write(cell(96));
+    write(" ");
+    odu_store(99, cell(97));
+    while cell(cell(99)) != 0 {
+        let emitted = emit_byte(cell(cell(99)));
+        odu_store(99, wrap_add(cell(99), 1))
+    };
+    print("")
+}
+
+fn main() -> unit needs { native, fs, stdout, args } {
+    if argc() != 1 { process_exit(2) };
+    if !du_zone_path("America/New_York", 0, 16) || du_zone_path("/tmp", 0, 4)
+        || du_zone_path("a/../b", 0, 6) || du_zone_path("a//b", 0, 4)
+        || du_zone_path("etc/", 0, 4) || du_zone_path("x.y", 0, 3) {
+        process_exit(2)
+    };
+    match file_read(arg(0), 74096, 16384) {
+        ok(n) {
+            if !du_tzif(74096, n) { process_exit(1) };
+            probe_time(18446744073709551614);
+            probe_time(18446744073709551615);
+            probe_time(0);
+            probe_time(99);
+            probe_time(100);
+            probe_time(4294967297)
+        }
+        err(code) { process_exit(1) }
+    }
+}

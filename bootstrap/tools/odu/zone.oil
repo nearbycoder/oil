@@ -1,0 +1,248 @@
+// Bounded TZif reader for optional OS time zone data. RFC 9636, section 3.
+// The caller owns 96..99 (offset/label), 4224..4607 (state/path) and
+// cells 26 and 28 bounding the beginning of the directory workspace.
+// A successful read reserves its input between exclusions and listings.
+// Missing or malformed data leaves the zero-initialized UTC default.
+fn du_big_endian(start: u64, width: u64) -> u64 needs { native } {
+    fold i in range(width) with value = 0 {
+        wrap_add(wrap_mul(value, 256), cell(wrap_add(start, i)))
+    }
+}
+
+fn du_signed_word(start: u64, width: u64) -> u64 needs { native } {
+    let raw = du_big_endian(start, width);
+    if width == 4 && raw >= 2147483648 { raw | 18446744069414584320 } else { raw }
+}
+
+// Return the first cell after a complete block. Input fields are at most
+// u32, so the header arithmetic cannot wrap a 64-bit workspace index.
+fn du_tzif_header(first: u64, end: u64, width: u64) -> u64 needs { native } {
+    let data = wrap_add(first, 44);
+    if data > end || du_big_endian(first, 4) != 1415211366 {
+        0
+    } else {
+        let version = cell(wrap_add(first, 4));
+        let ut = du_big_endian(wrap_add(first, 20), 4);
+        let standard = du_big_endian(wrap_add(first, 24), 4);
+        let leaps = du_big_endian(wrap_add(first, 28), 4);
+        let count = du_big_endian(wrap_add(first, 32), 4);
+        let types = du_big_endian(wrap_add(first, 36), 4);
+        let chars = du_big_endian(wrap_add(first, 40), 4);
+        let times = wrap_mul(count, wrap_add(width, 1));
+        let zone = wrap_add(wrap_mul(types, 6), chars);
+        let flags = wrap_add(ut, standard);
+        let finish = wrap_add(data, wrap_add(times, wrap_add(zone, flags)));
+        let supported = (version == 0 && width == 4) || (version >= 50 && version <= 52);
+        // Unix seconds in statx omit leap seconds. Do not silently apply
+        // a leap-aware transition table to this different clock.
+        let valid = supported && leaps == 0 && types != 0 && types <= 256 && chars != 0
+            && (ut == 0 || ut == types) && (standard == 0 || standard == types);
+        if valid && finish <= end { finish } else { 0 }
+    }
+}
+
+fn du_tzif_block(first: u64, width: u64) -> bool needs { native } {
+    let count = du_big_endian(wrap_add(first, 32), 4);
+    let types = du_big_endian(wrap_add(first, 36), 4);
+    let chars = du_big_endian(wrap_add(first, 40), 4);
+    let times = wrap_add(first, 44);
+    let indexes = wrap_add(times, wrap_mul(count, width));
+    let info = wrap_add(indexes, count);
+    let names = wrap_add(info, wrap_mul(types, 6));
+    let end = wrap_add(names, chars);
+    let valid_times = fold i in range(count) with valid = true {
+        let p = wrap_add(times, wrap_mul(i, width));
+        let raw = du_signed_word(p, width);
+        let previous = if i == 0 { 0 } else { du_signed_word(wrap_sub(p, width), width) };
+        let ordered = i == 0 || (previous ^ 9223372036854775808) < (raw ^ 9223372036854775808);
+        valid && ordered && cell(wrap_add(indexes, i)) < types
+    };
+    let valid_types = fold i in range(types) with valid = true {
+        let p = wrap_add(info, wrap_mul(i, 6));
+        let offset = du_signed_word(p, 4);
+        let dst = cell(wrap_add(p, 4));
+        let label = cell(wrap_add(p, 5));
+        valid && dst <= 1 && label < chars && (offset <= 93599 || wrap_sub(0, offset) <= 89999)
+    };
+    let valid_names = fold i in range(chars) with valid = true {
+        let c = cell(wrap_add(names, i));
+        valid && (c == 0 || (c >= 33 && c <= 126))
+    };
+    let ut = du_big_endian(wrap_add(first, 20), 4);
+    let standard = du_big_endian(wrap_add(first, 24), 4);
+    let valid_flags = fold i in range(types) with valid = true {
+        let local = if standard == 0 { 0 } else { cell(wrap_add(end, i)) };
+        let universal = if ut == 0 { 0 } else { cell(wrap_add(wrap_add(end, standard), i)) };
+        valid && local <= 1 && universal <= local
+    };
+    if valid_times && valid_types && valid_flags && valid_names && cell(wrap_sub(end, 1)) == 0 {
+        odu_store(4224, times);
+        odu_store(4225, count);
+        odu_store(4226, width);
+        odu_store(4227, indexes);
+        odu_store(4228, info);
+        odu_store(4229, names);
+        true
+    } else { false }
+}
+
+fn du_tzif(first: u64, size: u64) -> bool needs { native } {
+    if size > 16384 || first > wrap_sub(4194304, size) {
+        false
+    } else {
+        let end = wrap_add(first, size);
+        let next = du_tzif_header(first, end, 4);
+        if next == 0 {
+            false
+        } else {
+            if cell(wrap_add(first, 4)) == 0 {
+                next == end && du_tzif_block(first, 4)
+            } else {
+                let finish = du_tzif_header(next, end, 8);
+                finish != 0 && wrap_add(finish, 2) <= end && cell(wrap_add(first, 4)) == cell(wrap_add(next, 4))
+                    && cell(finish) == 10 && cell(wrap_sub(end, 1)) == 10 && du_tzif_block(next, 8)
+            }
+        }
+    }
+}
+
+// Binary search the signed transition instants. The first local type
+// applies before the first transition. Keep the final recorded type
+// thereafter. POSIX recurrence rules in the footer are not evaluated.
+fn du_zone_select(raw: u64) -> unit needs { native } {
+    if cell(4224) != 0 {
+        let times = cell(4224);
+        let width = cell(4226);
+        odu_store(4230, 0);
+        odu_store(4231, cell(4225));
+        while cell(4230) < cell(4231) {
+            let mid = wrap_add(cell(4230), cell(4231)) / 2;
+            let instant = du_signed_word(wrap_add(times, wrap_mul(mid, width)), width);
+            if (instant ^ 9223372036854775808) <= (raw ^ 9223372036854775808) {
+                odu_store(4230, wrap_add(mid, 1))
+            } else {
+                odu_store(4231, mid)
+            }
+        };
+        let index = if cell(4230) == 0 { 0 } else {
+            cell(wrap_add(cell(4227), wrap_sub(cell(4230), 1)))
+        };
+        let record = wrap_add(cell(4228), wrap_mul(index, 6));
+        odu_store(96, du_signed_word(record, 4));
+        odu_store(97, wrap_add(cell(4229), cell(wrap_add(record, 5))))
+    }
+}
+
+fn du_zone_read(path: bytes) -> bool needs { native, fs } {
+    let first = cell(26);
+    let space = wrap_sub(1194296, first);
+    let capacity = if space < 16384 { space } else { 16384 };
+    match file_read(path, first, capacity) {
+        ok(n) {
+            let valid = du_tzif(first, n);
+            if valid { odu_store(28, wrap_add(first, n)) };
+            valid
+        }
+        err(code) { false }
+    }
+}
+
+fn du_zone_letter(c: u64) -> bool {
+    (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+}
+
+fn du_zone_digit(c: u64) -> bool { c >= 48 && c <= 57 }
+
+// Only relative zoneinfo names with nonempty simple components. Reject
+// dots, control bytes, absolute paths and overlong names before opening.
+fn du_zone_path(text: bytes, start: u64, end: u64) -> bool {
+    if start >= end || end > 255 {
+        false
+    } else {
+        fold i in range(wrap_sub(end, start)) with valid = true {
+            let p = wrap_add(start, i);
+            let c = byte_or(text, p, 0);
+            let separator = c == 47 && p > start && wrap_add(p, 1) < end && byte_or(text, wrap_add(p, 1), 0) != 47;
+            valid && (du_zone_letter(c) || du_zone_digit(c) || c == 45 || c == 43 || c == 95 || separator)
+        }
+    }
+}
+
+fn du_zone_named(text: bytes, first: u64, end: u64) -> bool needs { native, fs } {
+    if !du_zone_path(text, first, end) || bytes_remaining() <= wrap_add(end, 20) {
+        false
+    } else {
+        let n = wrap_sub(end, first);
+        for i in range(20) { odu_store(wrap_add(4300, i), byte_or("/usr/share/zoneinfo/", i, 0)) };
+        for i in range(n) { odu_store(wrap_add(4320, i), byte_or(text, wrap_add(first, i), 0)) };
+        du_zone_read(bytes_from_cells(4300, wrap_add(n, 20)))
+    }
+}
+
+// Parse one or two decimal digits. 99 is outside every valid field.
+fn du_zone_number(text: bytes, end: u64) -> u64 needs { native } {
+    let first = cell(4232);
+    let next = wrap_add(first, 1);
+    if first >= end || !du_zone_digit(byte_or(text, first, 0)) {
+        99
+    } else {
+        let digit = wrap_sub(byte_or(text, first, 0), 48);
+        if next < end && du_zone_digit(byte_or(text, next, 0)) {
+            odu_store(4232, wrap_add(next, 1));
+            wrap_add(wrap_mul(digit, 10), wrap_sub(byte_or(text, next, 0), 48))
+        } else {
+            odu_store(4232, next);
+            digit
+        }
+    }
+}
+
+fn du_zone_part(text: bytes, end: u64) -> u64 needs { native } {
+    if cell(4232) < end && byte_or(text, cell(4232), 0) == 58 {
+        odu_store(4232, wrap_add(cell(4232), 1));
+        du_zone_number(text, end)
+    } else { 0 }
+}
+
+// POSIX signs give the amount to add to local time to obtain UTC.
+// The formatter stores the opposite sign, seconds east of UTC.
+fn du_zone_fixed(text: bytes, start: u64, end: u64) -> bool needs { native } {
+    let quoted = byte_or(text, start, 0) == 60;
+    let first = if quoted { wrap_add(start, 1) } else { start };
+    let stop = fold i in range(end) with pos = first {
+        let c = byte_or(text, i, 0);
+        let symbol = quoted && (du_zone_digit(c) || c == 43 || c == 45);
+        if i == pos && (symbol || du_zone_letter(c)) { wrap_add(pos, 1) } else { pos }
+    };
+    let n = wrap_sub(stop, first);
+    let valid = !quoted || byte_or(text, stop, 0) == 62;
+    let pos = if quoted { wrap_add(stop, 1) } else { stop };
+    let sign = byte_or(text, pos, 0);
+    odu_store(4232, if sign == 43 || sign == 45 { wrap_add(pos, 1) } else { pos });
+    let hours = if pos == end { 0 } else { du_zone_number(text, end) };
+    let minutes = du_zone_part(text, end);
+    let seconds = du_zone_part(text, end);
+    if valid && n >= 3 && n <= 255 && hours <= 24 && minutes < 60 && seconds < 60 && cell(4232) == end {
+        let amount = wrap_add(wrap_add(wrap_mul(hours, 3600), wrap_mul(minutes, 60)), seconds);
+        odu_store(96, if sign == 45 { amount } else { wrap_sub(0, amount) });
+        for i in range(n) { odu_store(wrap_add(4300, i), byte_or(text, wrap_add(first, i), 0)) };
+        odu_store(wrap_add(4300, n), 0);
+        odu_store(97, 4300);
+        true
+    } else { false }
+}
+
+fn du_zone_init() -> unit needs { native, fs, env } {
+    if !has_env("TZ") {
+        let found = du_zone_read("/etc/localtime");
+    } else {
+        let text = env("TZ");
+        let n = len(text);
+        if n != 0 && n <= 255 && !equal(text, "UTC") && !equal(text, "UTC0") {
+            let start = if byte_or(text, 0, 0) == 58 { 1 } else { 0 };
+            if !du_zone_named(text, start, n) {
+                let found = du_zone_fixed(text, start, n);
+            }
+        }
+    }
+}
