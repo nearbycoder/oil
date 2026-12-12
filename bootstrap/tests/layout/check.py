@@ -209,10 +209,11 @@ def stream(c, root):
     reuse = Source(root, "tools/ocheck/reuse.oil")
     builder = Source(root, "tools/ocheck/builder.oil")
     local = Source(root, "tools/olsp/checker-layout.oil")
+    limits = Source(root, "tools/olsp/check-limits.oil")
     listener = Source(root, "tools/olsp/listener.oil")
     m = Layout("ocheck+olsp")
     c.tables(m, single=True)
-    m.packed("ELF", c.image, c.image_size)
+    image = m.packed("ELF", c.image, c.image_size)
     frame = s.number("request", "if size > # {")
     s.expect("request", f"packed_read(wrap_add({c.text}, pos),")
     s.expect("check_frame", "set(117, 1)", "set(3, wrap_add(size, 1))", f"packed_find({c.text}, size, 0)")
@@ -245,15 +246,35 @@ def stream(c, root):
     peer = m.cells("olsp peer", local.constant("PEER"))
     require(max(live.end, peer.end, retry.end) <= preserved <= reused.start,
             "ocheck: frame, PEER and RETRY must survive restart, counters must not")
-    m.cells("olsp transfer", local.constant("TRANSFER"), local.constant("PAGE"))
-    m.cells("olsp progress", local.constant("PROGRESS"))
+    # Only transfer before the check or after emission. The listener can
+    # reuse abandoned image bytes, beyond the diagnostic coordinate table.
+    require(limits.constant("CHECK_LIMIT") == frame, "olsp: request limit differs from ocheck")
+    require("constCHECK_REPLY_LIMIT:u64=CHECK_LIMIT*2+32768;" in "".join(limits.code.split()),
+            "olsp: review capture bound")
+    reply = frame * 2 + 32768
+    chunk = limits.constant("CHECK_CHUNK")
+    require(0 < chunk <= reply, "olsp: invalid transfer chunk")
+    c.source.expect("diagnostic_checkpoint", f"add({c.image // CELL}, mul(off / 256, 4))")
+    c.source.expect("index_locations", "range(add(cell(3), 255) / 256)", "let off = mul(i, 256)",
+                    "let row = diagnostic_checkpoint(off)", "for k in range(4)")
+    m.cells("cycle coordinates", c.image // CELL, (frame // 256 + 1) * 4, "transport")
+    transfer = m.cells("olsp transfer", local.constant("TRANSFER"), reply, "transport")
+    require(image.start <= transfer.start and transfer.end <= image.end,
+            "olsp: transfer must fit in unused image")
+    m.cells("olsp progress", local.constant("PROGRESS"), phases="order emit transport")
     require(min(area.start for area in m.regions.values()
                 if area.name.startswith(("cached ", "OLD_", "olsp transfer", "olsp progress"))) >= preserved,
             "ocheck: cache and transfer cells must be discarded by restart")
     reset = f"clear_slots(0, if pending == 0 {{ {preserved // CELL} }} else {{ {c.text // CELL} }})"
     s.expect("main", reset)
-    listener.expect("main", reset, f"packed_word({c.text})", f"if size > {frame} {{")
-    listener.expect("receive", "local_read(peer, TRANSFER, if left < PAGE", f"packed_set(add(add({c.text}, pos), j)")
+    listener.expect("main", reset, f"packed_word({c.text})", "if size > CHECK_LIMIT {",
+                    "receive(peer, size, false)", "check_one(peer, size)")
+    listener.expect("receive", "local_read(peer, TRANSFER, if left < CHECK_CHUNK { left } else { CHECK_CHUNK })",
+                    f"packed_set(add(add({c.text}, pos), j)")
+    listener.expect("check_one", "capture_begin(TRANSFER, CHECK_REPLY_LIMIT)", "check_frame(n)",
+                    "finish_capture(peer, false)", "clear_request()")
+    listener.expect("finish_capture", "capture_end()", "if left < CHECK_CHUNK { left } else { CHECK_CHUNK }",
+                    "local_write(peer, add(TRANSFER, pos), count)")
     # The streaming checker counts emitted bytes and restores the header.
     # Function buckets roll back in reverse registration order.
     s.expect("code", f"if size > {c.capacity}", f"if end > {c.image_size}", "put_cell(1, end)")

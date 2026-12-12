@@ -42,7 +42,9 @@ also checks the combined size of code and constants at relocation.
 - The single-file adapters omit the import loader. The ocheck model includes
   the 65,536-byte request, preserved retry state, cached text, tokens and
   rows, saved header, response buffer, zero source and reset spans. It also reserves
-  olsp's peer and transfer cells. The oarray model checks discovery edits,
+  olsp's peer and progress cells. The listener reuses image storage outside
+  emission. Its entire reply must fit after the cycle coordinates, including
+  space for the EOF checkpoint. The oarray model checks discovery edits,
   template and output bounds, and reuse of the token table on recheck.
 
 ## Evidence and limits

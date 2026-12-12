@@ -35,6 +35,8 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(tables["macos-arm64"]["signed image"].end, (200000 + 1048576 + 8464) * CELL)
         self.assertEqual(tables["macos-x64"]["signed image"].end, (200000 + 2097152 + 16656) * CELL)
         self.assertEqual(tables["ocheck+olsp"]["retry length"].end, 131072)
+        transfer = tables["ocheck+olsp"]["olsp transfer"]
+        self.assertEqual(transfer.end - transfer.start, 163840 * CELL)
         self.assertEqual(tables["oarray discovery"]["lowered source"].end, 16000000 + 4194304)
         for cpu in ("macos-arm64", "macos-x64"):
             areas = tables[cpu]
@@ -107,7 +109,14 @@ class LayoutTests(unittest.TestCase):
             mutate(reuse, "= 110000;", "= 95000;", "cached declarations.*overlaps cached tokens")
             mutate(reuse, "= 1721016;", "= 1721000;", "stale body frame")
             mutate("tools/ocheck/builder.oil", "bf00000210", "bf00000110", "restart span")
-            mutate("tools/olsp/checker-layout.oil", "= 3072;", "= 3073;", "olsp progress.*overlaps")
+            listener = "tools/olsp/checker-layout.oil"
+            mutate(listener, "= 16400;", "= 16384;", "olsp progress.*overlaps")
+            mutate(listener, "= 2100000;", "= 2001027;", "olsp transfer.*overlaps cycle coordinates")
+            mutate(listener, "= 2100000;", "= 3933313;", "transfer must fit")
+            limits = "tools/olsp/check-limits.oil"
+            mutate(limits, "= 65536;", "= 65537;", "request limit")
+            mutate(limits, "= 4096;", "= 0;", "invalid transfer chunk")
+            mutate(limits, "+ 32768;", "+ 32769;", "capture bound")
             mutate("tools/oarray/arrays.oil", "add(1100000, t)", "add(700000, t)", "token edits.*overlaps")
             mac = "targets/macos/"
             mutate(mac + "literals.oil", "cell(51) < 15000", "cell(51) < 15001", "literal offsets.*overlaps")
