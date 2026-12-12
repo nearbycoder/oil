@@ -48,6 +48,9 @@ class Cli(unittest.TestCase):
         for flag in ["-h", "--help"]:
             run = subprocess.run([self.exe, flag], capture_output=True, check=True, timeout=5)
             self.assertIn(b"Usage: ofd", run.stdout)
+            self.assertIn(b"-x, --exec CMD", run.stdout)
+            self.assertIn(b"-X, --exec-batch CMD", run.stdout)
+            self.assertIn(b"Quote ';'", run.stdout)
             self.assertFalse(run.stderr)
         for flag in ["-V", "--version"]:
             self.check([flag, "ignored"], [], output=b"ofd 0.1.0\n")

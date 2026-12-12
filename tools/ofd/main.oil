@@ -50,10 +50,11 @@ fn help() -> Cli needs { stdout } {
     print("  -a, --absolute-path     Print absolute paths");
     print("  -l, --list-details      List permissions, ownership, sizes, timestamps and links");
     print("  -x, --exec CMD [ARG]... Run a fixed program for each match, without a shell");
-    print("  -X, --exec-batch CMD... Run a fixed program with one argument per match");
+    print("  -X, --exec-batch CMD [ARG]...  Repeat one argument per match in each batch");
     print("      --batch-size N      Limit results per -X invocation or -l listing");
-    print("      End commands with a standalone ; to resume options. Default argument is {}.");
-    print("      Placeholders: {} path, {/} name, {//} parent, {.} stem path, {/.} stem name.");
+    print("      Quote ';' to resume ofd options. The implicit argument is {}.");
+    print("      Use {} for the path, {/} for the name and {//} for the parent.");
+    print("      Use {.} or {/.} to drop the extension. Double braces to escape them.");
     print("  -0, --print0            End each result with a NUL byte");
     print("      --format FMT, --path-separator SEP, --strip-cwd-prefix[=WHEN]");
     print("  -c, --color auto|always|never, --hyperlink[=WHEN], --show-errors");
