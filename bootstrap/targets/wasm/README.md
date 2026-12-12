@@ -91,7 +91,7 @@ checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
   shared temporaries for saturating arithmetic and byte operations. Identifiers use ASCII letters, digits and
   underscores. Line comments start with `//`.
 - This is a separate subset compiler. It does not implement records,
-  recursion or while loops. The Linux
+  recursion or unbounded loops in the default mode. The Linux
   compiler still emits ELF directly.
 
 ## Deferred effects
@@ -115,6 +115,11 @@ to 256 KiB, the function limit to 1,024 and the per-range limit to
 with a `WebAssembly.RuntimeError`. The default compiler still requires
 proofs of these bounds at compile time. Neither mode provides a total
 execution budget. Arithmetic and capability checks remain mandatory.
+
+`while condition { ... }` is available in `--runtime` mode only. The
+condition must be boolean and is evaluated on every visit, including
+the first. The body returns unit and executes on a Wasm loop back edge
+without growing the call stack. Long or infinite loops can block the host.
 
 This mode also enables `fault(message, offset)` requiring `native`, which
 traps without exporting the diagnostic, and `write_cells(start, count)`

@@ -751,8 +751,7 @@ fn atom() -> unit needs { native } {
     }
 }
 
-fn prefix() -> unit needs { native } {
-    phase(2);
+fn prefix_value() -> unit needs { native } {
     if eat("!") {
         phase(4);
         expression(10)
@@ -786,6 +785,17 @@ fn prefix() -> unit needs { native } {
             }
         }
     }
+}
+
+fn prefix() -> unit needs { native } {
+    phase(2);
+    if eat("while") {
+        must(cell(27) != 0, "while requires --runtime");
+        // Reenter at the beginning of the condition on each back edge.
+        emit(2); emit(64); emit(3); emit(64);
+        phase(23);
+        expression(1)
+    } else { prefix_value() }
 }
 
 // A counted loop stores its limit once. The two branches are local to
@@ -1094,7 +1104,17 @@ fn step() -> unit needs { native } {
     if p >= 13 && p <= 15 { reduction(p) };
     if p >= 16 && p <= 18 { match_result(p) };
     if p == 20 { finish_function() };
-    if p == 21 || p == 22 { action_step(p) }
+    if p == 21 || p == 22 { action_step(p) };
+    if p == 23 {
+        must(cell(8) == 127, "expected bool condition");
+        emit(69); emit(13); emit(1);
+        phase(24); block()
+    };
+    if p == 24 {
+        must(cell(8) == 64, "while requires unit");
+        emit(12); emit(0); emit(11); emit(11);
+        unknown(64); phase(2)
+    }
 }
 
 fn compile() -> unit needs { native } {

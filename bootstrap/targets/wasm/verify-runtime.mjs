@@ -2,6 +2,37 @@ import assert from "node:assert/strict";
 
 export function runtimeTests(compile, reject) {
   const runtime = ["--runtime"];
+  const repeated = `
+fn should_continue() -> bool needs { native } {
+  let checks=put_cell(1,wrap_add(cell(1),1));
+  cell(0)<cell(2)
+}
+fn main() -> unit needs { native } {
+  while should_continue() {
+    let counter = put_cell(0,wrap_add(cell(0),1));
+    if counter == 1 {
+      while cell(3)<10 {
+        let inner=put_cell(3,wrap_add(cell(3),1));
+      }
+    }
+  }
+}`;
+  reject(repeated, /while requires --runtime/);
+  const loop = compile(repeated, undefined, runtime).api;
+  const state = new BigUint64Array(loop.memory.buffer, 131072, 4);
+  loop.main();
+  assert.deepEqual(Array.from(state), [0n, 1n, 0n, 0n]);
+  state[2] = 1000000n;
+  loop.main();
+  assert.deepEqual(Array.from(state), [1000000n, 1000002n, 1000000n, 10n]);
+  reject("fn main()->unit{while 1 {}}", /expected bool condition/, runtime);
+  reject("fn main()->unit{while false {2}}", /while requires unit/, runtime);
+  reject("fn main()->unit{while cell(0)>0 {}}", /missing effect/, runtime);
+  reject(
+    "fn main()->unit{while false {let inner=0;};let x=inner;}",
+    /unknown binding/,
+    runtime,
+  );
   const { api } = compile(`
 fn act(n:u64,yes:bool)->result{if yes {ok(n&127)} else {err(7)}}
 fn increment(n:u64,yes:bool)->result{ok((n&127)+1)}
