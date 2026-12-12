@@ -49,6 +49,201 @@ fn regex_literal_find(start: u64, size: u64, from: u64) -> result needs { native
     }
 }
 
+// Instructions are (opcode, operand, successor, alternate), numbered
+// from one. Zero is a safe sink for an exhausted or invalid compiler.
+fn regex_pc(id: u64) -> u64 {
+    wrap_add(1208200, wrap_mul(id, 4))
+}
+
+fn regex_emit(op: u64, value: u64, next: u64, alt: u64) -> u64 needs { native } {
+    let id = wrap_add(cell(103), 1);
+    if id >= 8192 || cell(101) != 0 {
+        regex_set(101, 2);
+        0
+    } else {
+        regex_set(103, id);
+        let ins = regex_pc(id);
+        regex_set(ins, op);
+        regex_set(wrap_add(ins, 1), value);
+        regex_set(wrap_add(ins, 2), next);
+        regex_set(wrap_add(ins, 3), alt);
+        regex_set(wrap_add(1241000, id), 0);
+        id
+    }
+}
+
+fn regex_link(id: u64, next: u64) -> unit needs { native } {
+    regex_set(wrap_add(regex_pc(id), 2), next)
+}
+
+fn regex_word(c: u64) -> bool {
+    (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c == 95
+}
+
+fn regex_begin(base: u64, pos: u64) -> bool needs { native } {
+    if cell(10) == 2 { pos == 0 } else {
+        cell(10) != 1 || pos == 0 || !regex_word(packed_get(wrap_sub(wrap_add(base, pos), 1)))
+    }
+}
+
+fn regex_end(base: u64, size: u64, pos: u64) -> bool needs { native } {
+    if cell(10) == 2 { pos == size } else {
+        cell(10) != 1 || pos == size || !regex_word(packed_get(wrap_add(base, pos)))
+    }
+}
+
+// Two queues alternate. A thread packs the match start above the low
+// thirteen bits of its program counter. Epsilon edges use a LIFO stack.
+fn regex_other(queue: u64) -> u64 {
+    if queue == 1249200 { 1257400 } else { 1249200 }
+}
+
+fn regex_push(id: u64) -> unit needs { native } {
+    if id > 0 {
+        regex_set(wrap_add(1265600, cell(114)), id);
+        regex_set(114, wrap_add(cell(114), 1))
+    }
+}
+
+fn regex_accepts(op: u64, value: u64, c: u64) -> bool needs { native } {
+    if op == 1 { regex_fold(c) == regex_fold(value) } else { op == 2 && c != 10 }
+}
+
+fn regex_assert(op: u64, base: u64, size: u64, pos: u64) -> bool needs { native } {
+    op == 6 || (op == 3 && pos == 0) || (op == 4 && pos == size)
+}
+
+// Visit a state at most once per input position, retaining the first
+// (highest-priority) origin. A successful thread discards only lower
+// priorities. Earlier consuming threads may still produce a better hit.
+fn regex_visit(base: u64, size: u64, pos: u64, c: u64, origin: u64, id: u64) -> unit needs { native } {
+    let ins = regex_pc(id);
+    let op = cell(ins);
+    let value = cell(wrap_add(ins, 1));
+    let next = cell(wrap_add(ins, 2));
+    if op == 0 {
+        if regex_end(base, size, pos) {
+            regex_set(116, wrap_add(origin, 1));
+            regex_set(117, pos);
+            regex_set(118, 1)
+        }
+    } else {
+        if op == 5 {
+            regex_push(cell(wrap_add(ins, 3)));
+            regex_push(next)
+        } else {
+            if regex_assert(op, base, size, pos) {
+                regex_push(next)
+            } else {
+                if pos < size && regex_accepts(op, value, c) {
+                    let queue = regex_other(cell(111));
+                    regex_set(wrap_add(queue, cell(113)), wrap_mul(origin, 8192) | next);
+                    regex_set(113, wrap_add(cell(113), 1))
+                }
+            }
+        }
+    }
+}
+
+fn regex_expand(base: u64, size: u64, pos: u64, c: u64, thread: u64) -> unit needs { native } {
+    let origin = thread / 8192;
+    regex_set(114, 0);
+    regex_push(thread & 8191);
+    while cell(114) != 0 && cell(118) == 0 {
+        let index = wrap_sub(cell(114), 1);
+        regex_set(114, index);
+        let id = cell(wrap_add(1265600, index));
+        let visited = wrap_add(1241000, id);
+        if cell(visited) != cell(115) {
+            regex_set(visited, cell(115));
+            regex_visit(base, size, pos, c, origin, id)
+        }
+    }
+}
+
+fn regex_vm(base: u64, size: u64, from: u64) -> result needs { native } {
+    regex_set(110, from);
+    regex_set(111, 1249200);
+    regex_set(112, 0);
+    regex_set(116, 0);
+    while cell(110) <= size && (cell(116) == 0 || cell(112) > 0) {
+        let pos = cell(110);
+        let c = if pos < size { packed_get(wrap_add(base, pos)) } else { 256 };
+        regex_set(113, 0);
+        regex_set(115, wrap_add(cell(115), 1));
+        regex_set(118, 0);
+        for i in range(cell(112)) {
+            if cell(118) == 0 {
+                regex_expand(base, size, pos, c, cell(wrap_add(cell(111), i)))
+            }
+        };
+        if cell(116) == 0 && regex_begin(base, pos) {
+            regex_expand(base, size, pos, c, wrap_mul(pos, 8192) | cell(104))
+        };
+        regex_set(111, regex_other(cell(111)));
+        regex_set(112, cell(113));
+        regex_set(110, wrap_add(pos, 1))
+    };
+    if cell(116) == 0 { err(1) } else {
+        let offset = wrap_sub(cell(116), 1);
+        regex_set(100, wrap_sub(cell(117), offset));
+        ok(offset & 67108863)
+    }
+}
+
+fn regex_peek() -> u64 needs { native } {
+    regex_raw(cell(105))
+}
+
+fn regex_take() -> u64 needs { native } {
+    let c = regex_peek();
+    if c > 255 { regex_set(101, 2) } else { regex_set(105, wrap_add(cell(105), 1)) };
+    c
+}
+
+fn regex_atom(c: u64) -> u64 needs { native } {
+    if c == 46 { regex_emit(2, 0, 0, 0) } else {
+        if c == 94 { regex_emit(3, 0, 0, 0) } else {
+            if c == 36 { regex_emit(4, 0, 0, 0) } else {
+                if c == 92 {
+                    let escaped = regex_take();
+                    if regex_word(escaped) && escaped != 95 { regex_set(101, 2) };
+                    regex_emit(1, escaped, 0, 0)
+                } else {
+                    if c == 42 || c == 43 || c == 63 || c == 40 || c == 41 ||
+                       c == 123 || c == 91 || c == 124 {
+                        regex_set(101, 2)
+                    };
+                    regex_emit(1, c, 0, 0)
+                }
+            }
+        }
+    }
+}
+
+fn regex_compile() -> unit needs { native } {
+    regex_set(103, 0);
+    regex_set(104, 0);
+    regex_set(105, 0);
+    regex_set(115, 0);
+    let plain = fold i in range(cell(102)) with literal = true {
+        let c = regex_raw(i);
+        literal && c != 46 && c != 94 && c != 36 && c != 92 && c != 42 && c != 43 &&
+            c != 63 && c != 40 && c != 41 && c != 123 && c != 91 && c != 124
+    };
+    if !plain || cell(10) != 0 {
+        let head = regex_emit(6, 0, 0, 0);
+        regex_set(104, head);
+        regex_set(109, head);
+        while cell(105) < cell(102) && cell(101) == 0 {
+            let atom = regex_atom(regex_take());
+            regex_link(cell(109), atom);
+            regex_set(109, atom)
+        };
+        regex_link(cell(109), regex_emit(0, 0, 0, 0))
+    }
+}
+
 fn regex_prepare(pattern: bytes, skip: u64) -> unit needs { native } {
     regex_set(100, 0);
     regex_set(101, 2);
@@ -59,7 +254,8 @@ fn regex_prepare(pattern: bytes, skip: u64) -> unit needs { native } {
         for i in range(n) {
             regex_set(wrap_add(1200000, i), byte_or(pattern, wrap_add(skip, i), 0))
         };
-        regex_set(101, 0)
+        regex_set(101, 0);
+        regex_compile()
     }
 }
 
@@ -68,6 +264,8 @@ fn regex_find(start: u64, size: u64, from: u64) -> result needs { native } {
     if cell(101) != 0 || !regex_input(start, size) {
         err(2)
     } else {
-        if from > size { err(1) } else { regex_literal_find(start, size, from) }
+        if from > size { err(1) } else {
+            if cell(104) == 0 { regex_literal_find(start, size, from) } else { regex_vm(start, size, from) }
+        }
     }
 }
