@@ -1,0 +1,6 @@
+fn wrap<T>(value: T) -> result<T, bool> { ok(value) }
+
+fn main() -> unit {
+    borrow view = packed_slice(0, 8);
+    let result_value = wrap(view);
+}

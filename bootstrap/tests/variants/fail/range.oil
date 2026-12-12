@@ -1,0 +1,2 @@
+enum Step { Custom(u64[1..=4]) }
+fn main() -> unit {}

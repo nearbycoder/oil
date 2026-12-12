@@ -1,0 +1,3 @@
+fn missing<T, E>(value: T) -> result<T, E> { ok(value) }
+
+fn main() -> unit {}

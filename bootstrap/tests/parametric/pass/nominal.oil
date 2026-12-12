@@ -1,0 +1,42 @@
+record Packet(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64);
+enum Fault { Late(u64), Offline(bool) }
+
+// The concrete side keeps its full width, including an enum's own tag.
+fn read<E>(input: result<Packet, E>) -> result<u64, E> {
+    let p = try input;
+    ok(p.g)
+}
+
+fn check<T>(input: result<T, Fault>) -> result<T, Fault> {
+    let x = try input;
+    ok(x)
+}
+
+fn write_back<T>(status: result<T, Packet>) -> result<T, Packet> {
+    let x = try status;
+    ok(x)
+}
+
+fn main() -> unit needs { stdout } {
+    let p = Packet(1, 2, 3, 4, 5, 6, 18446744073709551615);
+    let data: result<Packet, bytes> = ok(p);
+    match read(data) {
+        ok(last) { print(last) }
+        err(text) { print(text) }
+    };
+    let failed: result<bool, Packet> = err(p);
+    match write_back(failed) {
+        ok(flag) { print("unexpected") }
+        err(packet) { print(packet.a); print(packet.g) }
+    };
+    let late: result<bytes, Fault> = err(Fault.Late(42));
+    match check(late) {
+        ok(text) { print(text) }
+        err(problem) {
+            match problem {
+                Fault.Late(n) { print(n) }
+                Fault.Offline(retry) { print("offline") }
+            }
+        }
+    }
+}

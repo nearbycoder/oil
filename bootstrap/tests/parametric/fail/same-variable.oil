@@ -1,0 +1,6 @@
+fn same<T>(input: result<T, T>) -> unit {}
+
+fn main() -> unit {
+    let input: result<bool, u64> = ok(true);
+    same(input)
+}

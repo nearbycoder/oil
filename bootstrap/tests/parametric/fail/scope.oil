@@ -1,0 +1,5 @@
+fn wrap<T>(x: T) -> result<T, u64> { ok(x) }
+
+fn stale(input: result<T, bool>) -> unit {}
+
+fn main() -> unit {}

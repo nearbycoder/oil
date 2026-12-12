@@ -1,0 +1,3 @@
+enum Detail { Text(bytes) }
+enum Event { Message(Detail) }
+fn main() -> unit {}

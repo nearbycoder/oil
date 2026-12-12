@@ -1,0 +1,7 @@
+enum Part { View(slice) }
+
+fn main() -> unit {
+    borrow data = packed_slice(0, 8);
+    let alias: slice = data;
+    let part = Part.View(subslice(alias, 0, 4));
+}

@@ -1,0 +1,6 @@
+enum Failure { Input(slice) }
+
+fn escape(borrow view: slice) -> result<bool, Failure> {
+    err(Failure.Input(subslice(view, 0, 1)))
+}
+fn main() -> unit {}

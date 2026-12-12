@@ -1,0 +1,27 @@
+// The active constructor supplies the missing type. The signature fixes
+// the other payload even when the call is nested inside another call.
+fn accept<T>(value: result<T, bytes>) -> result<T, bytes> { value }
+
+fn reject<E>(value: result<bool, E>) -> result<bool, E> { value }
+
+// Bind the hidden side from an earlier argument. The caller and callee
+// declare their variables in opposite order.
+fn with_error<T, E>(problem: E, input: result<T, E>) -> result<T, E> { input }
+
+fn forward<E, T>(problem: E, value: T) -> result<T, E> {
+    with_error(problem, ok(value))
+}
+
+fn report(input: result<bool, bytes>) -> unit needs { stdout } {
+    match input {
+        ok(flag) { print(if flag { "enabled" } else { "disabled" }) }
+        err(message) { print(message) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    report(accept(ok(true)));
+    report(reject(err("denied")));
+    report(accept(reject(accept(ok(false)))));
+    report(forward("ignored", true))
+}

@@ -1,0 +1,10 @@
+record Point(x: u64, y: u64);
+enum Event { Move(Point), Label(bytes) }
+
+fn position(event: Event) -> u64 {
+    match event {
+        Event.Move(p) { p.x }
+        Event.Label(text) { p.y }
+    }
+}
+fn main() -> unit {}

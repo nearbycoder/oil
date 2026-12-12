@@ -1,0 +1,7 @@
+record Point(x: u64, y: u64);
+record Size(x: u64, y: u64);
+enum Event { Move(Point), Resize(Size) }
+
+fn main() -> unit {
+    let event = Event.Move(Size(2, 3));
+}

@@ -1,0 +1,21 @@
+argument-slots.oil	too many argument slots
+borrow-alias.oil	variant payload type mismatch
+borrow-error.oil	variant payload type mismatch
+borrow-param.oil	variant payload type mismatch
+bound.oil	field outside declared range
+forward.oil	unknown type
+local-slots.oil	too many local slots (limit 64)
+missing-arm.oil	missing match arm
+nested.oil	invalid variant payload type
+nominal.oil	variant payload type mismatch
+projection.oil	possible division by zero
+range.oil	invalid variant payload type
+result.oil	invalid variant payload type
+scalar.oil	variant payload type mismatch
+scope.oil	unknown binding
+slice.oil	variant payload type mismatch
+try-nominal.oil	try error type mismatch
+unit.oil	invalid variant payload type
+wide-error.oil	invalid result payload type
+wide-success.oil	invalid result payload type
+wide.oil	invalid variant payload type

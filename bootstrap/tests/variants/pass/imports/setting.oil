@@ -1,0 +1,7 @@
+use scale;
+
+enum Setting { Custom(Scale), Default(bool) }
+
+fn setting(custom: bool) -> Setting {
+    if custom { Setting.Custom(Scale(8, true)) } else { Setting.Default(true) }
+}

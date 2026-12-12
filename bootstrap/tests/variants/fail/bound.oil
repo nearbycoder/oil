@@ -1,0 +1,6 @@
+record Step(size: u64[1..=4]);
+enum Setting { Custom(Step) }
+
+fn main() -> unit {
+    let bad = Setting.Custom(Step(0));
+}

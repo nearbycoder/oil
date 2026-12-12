@@ -1,0 +1,11 @@
+fn unwrap<T, E>(input: result<T, E>, fallback: T) -> T {
+    match input {
+        ok(value) { value }
+        err(problem) { fallback }
+    }
+}
+
+fn main() -> unit {
+    let input: result<bytes, bool> = ok("text");
+    let value = unwrap(input, true);
+}

@@ -1,0 +1,6 @@
+fn numeric_error<T>(input: result<T, u64>) -> unit {}
+
+fn main() -> unit {
+    let input: result<bool, bytes> = ok(true);
+    numeric_error(input)
+}

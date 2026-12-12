@@ -49,8 +49,6 @@ phantom.oil	unused type parameter
 plan.oil	invalid argument
 record-field.oil	record field type mismatch
 record.oil	invalid type argument
-result-input.oil	invalid result payload type
-result-output.oil	invalid result payload type
 result.oil	invalid type argument
 return-only.oil	unused type parameter
 run.oil	wrong service type

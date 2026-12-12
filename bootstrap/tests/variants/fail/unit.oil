@@ -1,0 +1,2 @@
+enum Event { Stop(unit) }
+fn main() -> unit {}

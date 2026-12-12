@@ -1,0 +1,5 @@
+fn same<T>(input: result<T, T>) -> unit {}
+
+fn different<A, B>(input: result<A, B>) -> unit { same(input) }
+
+fn main() -> unit {}

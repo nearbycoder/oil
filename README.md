@@ -178,7 +178,8 @@ Both the reference and self-hosted Linux compilers support sibling imports, forw
 
 Oil supports numeric results, scoped file reads and a native loopback HTTP listener. Both compilers support [records](bootstrap/examples/records/) and [enums with exhaustive matches](examples/variants.oil).
 The Linux and Apple silicon seeds support [inferred generic functions](bootstrap/tests/generics/),
-[typed results](bootstrap/tests/typed/) and [read-only slice borrows](bootstrap/tests/borrows/).
+[generic results](bootstrap/tests/parametric/), [enums carrying records](bootstrap/tests/variants/)
+and [read-only slice borrows](bootstrap/tests/borrows/).
 Try the [binary key map](bootstrap/lib/keymap/), [checked signed arithmetic](bootstrap/lib/int/)
 or the [16-client Linux service](bootstrap/examples/kv/).
 Ownership checks run at runtime. Signed integers are still library operations. Rendering, browser APIs and Wasm networking belong to the host.

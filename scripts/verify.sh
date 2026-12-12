@@ -33,7 +33,7 @@ examples/pipelines/run.sh --oil --check
 bootstrap/examples/streams/run.sh --check
 python3 bench/report.py --cli
 bootstrap/verify.sh
-for suite in lexing forward imports ranges try services optim records borrows generics; do bootstrap/tests/"$suite"/verify.sh; done
+for suite in lexing forward imports ranges try services optim records borrows generics variants parametric; do bootstrap/tests/"$suite"/verify.sh; done
 case "$(uname -m)" in
     x86_64) host=x64 ;;
     aarch64) host=arm64 ;;

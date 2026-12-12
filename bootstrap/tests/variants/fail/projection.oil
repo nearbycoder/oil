@@ -1,0 +1,7 @@
+record Step(size: u64[0..=4]);
+enum Setting { Custom(Step) }
+
+fn main() -> unit {
+    let s = Setting.Custom(Step(2));
+    let value = match s { Setting.Custom(p) { 16 / p.size } };
+}

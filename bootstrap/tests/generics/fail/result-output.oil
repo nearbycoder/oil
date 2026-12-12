@@ -1,3 +1,0 @@
-fn hide<T>(x: T) -> result<u64, T> { err(x) }
-
-fn main() -> unit {}

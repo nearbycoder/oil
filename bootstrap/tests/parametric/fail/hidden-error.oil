@@ -1,0 +1,7 @@
+fn both<A, B, E>(left: result<A, E>, right: result<B, E>) -> unit {}
+
+fn main() -> unit {
+    let a: result<bool, bytes> = ok(true);
+    let b: result<bytes, u64> = ok("ready");
+    both(a, b)
+}

@@ -1,0 +1,3 @@
+fn nest<T>(value: T) -> result<result<T, u64>, bool> { err(false) }
+
+fn main() -> unit {}

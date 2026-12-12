@@ -1,0 +1,33 @@
+// try changes the success type but keeps the original error and stops
+// before the next effect. All three variables come from result payloads.
+fn then<First, Next, Error>(a: result<First, Error>, b: result<Next, Error>)
+        -> result<Next, Error> needs { stdout } {
+    let x = try a;
+    print("first passed");
+    let y = try b;
+    print("second passed");
+    ok(y)
+}
+
+fn relay<E, T, U>(left: result<T, E>, right: result<U, E>)
+        -> result<U, E> needs { stdout } {
+    let saved:result<U,E>=then(left, right);
+    saved
+}
+
+fn report(value: result<u64, bytes>) -> unit needs { stdout } {
+    match value {
+        ok(n) { print(n) }
+        err(reason) { print(reason) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let start: result<bool, bytes> = ok(true);
+    let stop: result<bool, bytes> = err("first failed");
+    let end: result<u64, bytes> = ok(42);
+    let missed: result<u64, bytes> = err("second failed");
+    report(relay(start, end));
+    report(relay(start, missed));
+    report(relay(stop, missed))
+}

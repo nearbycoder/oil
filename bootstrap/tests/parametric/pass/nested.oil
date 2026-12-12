@@ -1,0 +1,27 @@
+fn flip<T, E>(value: result<T, E>) -> result<E, T> {
+    match value {
+        ok(x) { err(x) }
+        err(y) { ok(y) }
+    }
+}
+
+fn first<A, B, C, D>(a: result<A, B>, b: result<C, D>) -> result<A, B> { a }
+
+// Bind all four variables again in reverse order, and swap the active arm.
+fn reverse<A, B, C, D>(a: result<A, B>, b: result<C, D>) -> result<D, C> {
+    first(flip(b), flip(a))
+}
+
+fn main() -> unit needs { stdout } {
+    let left: result<bytes, bool> = ok("left");
+    let right: result<u64, slice> = err(packed_slice(10, 9));
+    let selected: result<slice, u64> = reverse(left, right);
+    match selected {
+        ok(view) { print(slice_len(view)) }
+        err(code) { print(code) }
+    };
+    match reverse(selected, first(left, right)) {
+        ok(flag) { print(if flag { "yes" } else { "no" }) }
+        err(text) { print(text) }
+    }
+}

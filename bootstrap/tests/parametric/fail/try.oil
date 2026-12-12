@@ -1,0 +1,6 @@
+fn wrong<T, E>(input: result<T, E>) -> result<T, bytes> {
+    let value = try input;
+    ok(value)
+}
+
+fn main() -> unit {}

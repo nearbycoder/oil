@@ -1,0 +1,6 @@
+fn flag<E>(input: result<bool, E>) -> unit {}
+
+fn main() -> unit {
+    let input: result = err(1);
+    flag(input)
+}

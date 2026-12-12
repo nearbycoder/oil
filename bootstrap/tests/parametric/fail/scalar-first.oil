@@ -1,0 +1,6 @@
+fn choose<T>(fallback: T, input: result<T, bytes>) -> T { fallback }
+
+fn main() -> unit {
+    let input: result<bool, bytes> = err("no flag");
+    let value = choose(1, input);
+}

@@ -102,7 +102,7 @@ if [[ -n $destination ]]; then
     cp ../../oil.oil "$boot/"
     cp "$tmp/compiler/oil-macos" "$boot/seeds/oil-macos-arm64"
     cp ../../seeds/oil-linux-{x64,arm64} "$boot/seeds/"
-    cp -R ../../tests/typed ../../tests/generics "$boot/tests/"
+    cp -R ../../tests/{typed,generics,variants,parametric} "$boot/tests/"
     cp ../../tests/input/{file.oil,verify.py} "$boot/tests/input/"
     cp ./*.oil rebuild.sh verify-selfhost.sh verify-macos.sh "$mac/"
     mkdir -p "$mac/tests" "$boot/lib/game/tests" "$boot/lib/raster"

@@ -1,0 +1,5 @@
+record Count(n: u64);
+
+fn consume<E>(input: result<bool, E>) -> unit {}
+
+fn main() -> unit { consume(err(Count(1))) }

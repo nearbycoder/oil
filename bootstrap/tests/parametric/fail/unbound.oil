@@ -1,0 +1,6 @@
+fn keep<T, E>(input: result<T, E>) -> result<T, E> { input }
+
+// The absence of an error cannot bind E to the caller's second variable.
+fn leak<A, B>(x: A, y: B) -> result<A, B> { keep(ok(x)) }
+
+fn main() -> unit {}

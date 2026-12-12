@@ -2,7 +2,7 @@
 // byte offsets and all patching happens before opening the destination.
 // Cell addresses: header 0..110, packed text 128..529999 (byte ranges
 // 1024..9999 builtins, 10000..4204303 input, 4210000..4239997 driver),
-// nominal descriptors 530000..538703, parameters 539001..547192, enum flags 548000..548255,
+// nominal descriptors 530000..538703, parameters 539001..547192, enum widths 548000..548255,
 // tokens 550001..1598576, functions 1600000..1714687, locals 1720000..1720511,
 // frames 1721000..1729999, plans 1730000..1927199, code scratch 1930000..1999999,
 // ELF 2000000..4097151, range signatures 4097152..4113535, range pairs
@@ -1228,7 +1228,10 @@ fn payload_type(t: u64, success: bool) -> u64 {
 }
 
 fn value_width(t: u64) -> u64 needs { native } {
-    if is_record(t) { if is_enum(t) { 2 } else { getn(t, 1) } } else { 1 }
+    if is_record(t) {
+        let width = getn(548000, sub(t, 530000) / 34);
+        if width == 0 { getn(t, 1) } else { width }
+    } else { 1 }
 }
 
 fn type_width(t: u64) -> u64 needs { native } {
@@ -1338,14 +1341,22 @@ fn typename() -> u64 needs { native, args, stdout } {
     }
 }
 
-fn payload_id() -> u64 needs { native, args, stdout } {
+fn payload_id(t: u64) -> u64 {
+    if is_record(t) { add(256, sub(t, 530000) / 34) } else { t }
+}
+
+fn result_pair(success: u64, error: u64) -> u64 {
+    if success == 1 && error == 1 { 5 } else { add(mul(payload_id(success), 512), payload_id(error)) }
+}
+
+fn payload_annotation() -> u64 needs { native, args, stdout } {
     let start = cursor();
     let t = typename();
     // The tag takes one of the eight product registers. A range annotation
     // would require a distinct type and proof on both construction paths.
-    require(t != 4 && t != 5 && !type_variable(t) && value_width(t) <= 7 && cursor() == add(start, 1),
+    require(t != 4 && t != 5 && value_width(t) <= 7 && cursor() == add(start, 1),
         "invalid result payload type", sub(pos(start), 10000));
-    if is_record(t) { add(256, sub(t, 530000) / 34) } else { t }
+    t
 }
 
 // A local annotation also consumes its assignment, since the lexer
@@ -1353,14 +1364,14 @@ fn payload_id() -> u64 needs { native, args, stdout } {
 fn annotation(binding: bool) -> u64 needs { native, args, stdout } {
     let t = typename();
     if t == 5 && eat("<") {
-        let success = payload_id();
+        let success = payload_annotation();
         need(",");
-        let error = payload_id();
+        let error = payload_annotation();
         if !(binding && eat(">=")) {
             need(">");
             if binding { need("=") }
         };
-        if success == 1 && error == 1 { 5 } else { add(mul(success, 512), error) }
+        result_pair(success, error)
     } else {
         if binding { need("=") };
         t
@@ -1377,7 +1388,7 @@ fn nominal_declaration(variant: bool) -> u64 needs { native, args, stdout } {
     let d = record_slot(cell(97));
     set(d, name);
     put(d, 1, 0);
-    put(548000, cell(97), if variant { 1 } else { 0 });
+    put(548000, cell(97), if variant { 2 } else { 0 });
     d
 }
 
@@ -1393,7 +1404,14 @@ fn enum_declaration() -> unit needs { native, args, stdout } {
         require(n < 8, "too many variants", at);
         require(field_index(d, key) == 8, "duplicate variant", at);
         need("(");
-        let t = if eat("u64") { 1 } else { need("bool"); 2 };
+        let start = cursor();
+        let t = typename();
+        // Reserve one register for the tag. Each arm shares the widest layout.
+        require((t == 1 || t == 2 || t == 3 || t == 6 ||
+            (is_record(t) && !is_enum(t) && value_width(t) <= 7)) && cursor() == add(start, 1),
+            "invalid variant payload type", sub(pos(start), 10000));
+        let words = add(value_width(t), 1);
+        if words > getn(548000, cell(97)) { put(548000, cell(97), words) };
         need(")");
         let p = field_slot(d, n);
         set(p, key);
@@ -1774,6 +1792,25 @@ fn special_call(t: u64) -> unit needs { native, args, stdout } {
     }
 }
 
+fn type_argument(t: u64) -> bool {
+    t == 1 || t == 2 || t == 3 || t == 6 || type_variable(t)
+}
+
+// IDs 14 and 15 occur only in argument context. A constructor can infer
+// the active side, plus the hidden side when both name the same variable.
+fn constructor_pair(expected: u64, success: bool, actual: u64, at: u64) -> u64 needs { native, args, stdout } {
+    if !is_result(expected) || expected == 5 { 5 } else {
+        let active = payload_type(expected, success);
+        let hidden = payload_type(expected, !success);
+        require(hidden != 14, "cannot infer result payload", at);
+        if active == 14 || active == 15 {
+            require(type_argument(actual), "invalid type argument", at);
+            let other = if hidden == 15 { actual } else { hidden };
+            if success { result_pair(actual, other) } else { result_pair(other, actual) }
+        } else { expected }
+    }
+}
+
 fn effects_step(s: u64) -> unit needs { native, args, stdout } {
     let t = f(2);
     let ty = cell(9);
@@ -1799,7 +1836,7 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
         if is_at(t, "ok") || is_at(t, "err") {
             need(")");
             let success = is_at(t, "ok");
-            let pair = if is_result(f(15)) { f(15) } else { 5 };
+            let pair = constructor_pair(f(15), success, ty, sub(pos(add(t, 2)), 10000));
             if pair == 5 {
                 must(ty == 1, "result requires a u64 payload")
             } else {
@@ -1914,8 +1951,13 @@ fn variant_arm() -> unit needs { native, args, stdout } {
         save(7, branch(false))
     };
     let slot = cell(7);
-    bind(key, getn(field_slot(d, i), 1), slot);
-    local(slot, true);
+    let ty = getn(field_slot(d, i), 1);
+    bind(key, ty, slot);
+    if is_record(ty) {
+        shift_payload(ty, false);
+        reserve_fields(ty);
+        store_product(slot, ty)
+    } else { local(slot, true) };
     block(f(15))
 }
 
@@ -2034,7 +2076,9 @@ fn header() -> unit needs { native, args, stdout } {
     need(")");
     for i in range(cell(106)) {
         let used = fold j in range(cell(7)) with seen = false {
-            seen || getn(variable(j), 1) == add(10, i)
+            let t = getn(variable(j), 1);
+            let v = add(10, i);
+            seen || t == v || (is_result(t) && (payload_type(t, true) == v || payload_type(t, false) == v))
         };
         require(used, "unused type parameter", sub(pos(getn(107, i)), 10000))
     };
@@ -2767,14 +2811,31 @@ fn substitution(t: u64) -> u64 needs { native } {
     if scale != 0 { (f(15) / scale) & 15 } else { 0 }
 }
 
+// A callee's unbound variables must never become the caller's type IDs.
+// Mark missing arguments in constructor context only. Every variable must
+// occur in a parameter, so a complete call cannot return an unbound type.
+fn resolve_pair(t: u64) -> u64 needs { native } {
+    let a = payload_type(t, true);
+    let b = payload_type(t, false);
+    let success = if type_variable(a) { substitution(a) } else { a };
+    let error = if type_variable(b) { substitution(b) } else { b };
+    let missing = if a == b { 15 } else { 14 };
+    result_pair(if success == 0 { missing } else { success }, if error == 0 { missing } else { error })
+}
+
 fn infer_argument(t: u64, actual: u64) -> unit needs { native, args, stdout } {
     let start = if f(4) == 0 { add(f(2), 2) } else { f(6) };
     let at = sub(pos(start), 10000);
-    require(actual == 1 || actual == 2 || actual == 3 || actual == 6 || type_variable(actual),
-        "invalid type argument", at);
+    require(type_argument(actual), "invalid type argument", at);
     let prior = substitution(t);
     require(prior == 0 || prior == actual, "type argument mismatch", at);
     if prior == 0 { save(15, f(15) | mul(actual, substitution_scale(t))) }
+}
+
+fn infer_payload(expected: u64, actual: u64) -> unit needs { native, args, stdout } {
+    if type_variable(expected) { infer_argument(expected, actual) } else {
+        require(expected == actual, "result argument mismatch", sub(pos(f(2)), 10000))
+    }
 }
 
 fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
@@ -2798,7 +2859,9 @@ fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
         jump(getn(d, 1), true);
         discard(add(f(4), slots / 256))
     };
-    result_type(if ret >= 10 && ret < 14 { substitution(ret) } else { ret });
+    result_type(if ret >= 10 && ret < 14 { substitution(ret) } else {
+        if ret >= 512 && ret < 262144 { resolve_pair(ret) } else { ret }
+    });
     if cell(9) == 5 && d < fnbase(cell(29)) { unpack_host_result() };
     if cell(72) != 0 {
         let index = (range_signature(d) / 4294967296) & 65535;
@@ -2839,7 +2902,7 @@ fn argument_expr() -> unit needs { native, args, stdout } {
             if sig % 10 == 7 { getn(539000, f(12)) } else { 0 }
         } else { 0 };
         save(11, expected);
-        expr(1, expected)
+        expr(1, if is_result(expected) { resolve_pair(expected) } else { 0 })
     }
 }
 
@@ -2907,14 +2970,19 @@ fn argument() -> unit needs { native, args, stdout } {
             infer_argument(expected, cell(9))
         } else {
             require(!type_variable(cell(9)), "type argument mismatch", sub(pos(f(2)), 10000));
-            require(expected == cell(9), if is_result(expected) || is_result(cell(9)) {
-                "result argument mismatch"
-            } else { "record argument mismatch" }, sub(pos(f(2)), 10000));
+            if is_result(expected) && is_result(cell(9)) {
+                infer_payload(payload_type(expected, true), payload_type(cell(9), true));
+                infer_payload(payload_type(expected, false), payload_type(cell(9), false))
+            } else {
+                require(expected == cell(9), if is_result(expected) || is_result(cell(9)) {
+                    "result argument mismatch"
+                } else { "record argument mismatch" }, sub(pos(f(2)), 10000))
+            };
             push_fields(type_width(cell(9)))
         };
         save(12, add(f(12), 1))
     };
-    if cell(9) == 5 { stack_field(1, true) };
+    if cell(9) == 5 && !indexed { stack_field(1, true) };
     if f(4) == 0 { save(5, cell(18)); save(8, cell(17)) };
     save(3, add(mul(f(3), 10), if indexed { 7 } else { cell(9) }));
     save(4, add(f(4), 1));
@@ -2934,6 +3002,7 @@ fn variant_payload() -> unit needs { native, args, stdout } {
     must(cell(9) == getn(field_slot(f(2), i), 1), "variant payload type mismatch");
     let comma = eat(",");
     need(")");
+    if is_record(cell(9)) { shift_payload(cell(9), true) };
     if arm() { arm_immediate(i, 1) } else { emit(185); word(i) };
     result_type(f(2));
     state(2)

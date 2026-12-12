@@ -123,9 +123,11 @@ The self-build requires only a seed, Oil source and a Linux kernel.
 * [Generic functions](tests/generics/) can declare up to four types.
   For example, `fn choose<T>(flag: bool, a: T, b: T) -> T { if flag { a } else { b } }`
   works for `u64`, `bool`, `bytes` and ordinary `slice` arguments. The compiler
-  infers each type from the inputs and checks a single body. Generic types,
-  constraints and nested type arguments such as `result<T, Error>` remain
-  unsupported. A borrowed slice cannot bind to a type parameter.
+  infers each type from the inputs and checks a single body. Either side
+  of [`result<T, E>`](tests/parametric/) can supply a type argument. Give
+  the result a local annotation if an inline constructor leaves the other
+  side unknown. Borrowed slices and nominal types cannot bind to a type
+  parameter. Generic records and constraints remain unsupported.
 * [Read-only borrows](tests/borrows/) use `borrow data = buffer;` or
   `fn size(borrow data: slice) -> u64 { slice_len(data) }`. The checker
   follows aliases and subslices and rejects writes or escapes through
@@ -158,7 +160,8 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   model code shares the token, function and image budgets. Each limit is
   checked independently before creating the destination.
 * Functions accept up to 16 parameter words and 64 live slots. Record
-  fields each take a word. An enum takes two. A numeric result takes one parameter
+  fields each take a word. An enum reserves its widest payload plus a tag.
+  A numeric result takes one parameter
   word plus a separate tag, and occupies two live slots. Typed results
   reserve the larger payload width plus one tag slot. For example,
   32 simultaneous results fill a function's local storage. A 33rd result
@@ -187,17 +190,19 @@ The self-build requires only a seed, Oil source and a Linux kernel.
 
 Declare nominal types before functions in each module. The compiler
 collects the declarations across files, including modules containing
-only types. Field and variant payloads must be `u64` or `bool`. A record
-field can also specify an inclusive unsigned range. Each enum arm binds
+only types. Record fields hold `bool` or `u64`, optionally with an inclusive
+unsigned range. A [variant](tests/variants/) carries one `u64`, `bool`,
+`bytes`, ordinary `slice` or previously declared record of up to seven
+fields. Use a record for a payload with range checks. Each enum arm binds
 its payload locally and every variant must appear exactly once.
 
 ```oil
 record Point(x: u64[0..=800], visible: bool);
-enum Event { Move(u64), Toggle(bool) }
+enum Event { Move(Point), Toggle(bool) }
 
 fn position(point: Point, event: Event) -> u64 {
     match event {
-        Event.Move(x) { x }
+        Event.Move(next) { next.x }
         Event.Toggle(on) { if on { point.x } else { 0 } }
     }
 }
@@ -213,8 +218,8 @@ The Linux seeds support 256 nominal types combined, eight fields or
 variants per type and a shared limit of 8,192 function parameters that
 require a nominal type, specialized result or type variable.
 Names of types and variants start with an uppercase letter. Exported
-signatures cannot expose nominal types. Nested payloads and whole-value
-equality remain unsupported.
+signatures cannot expose nominal types. A variant cannot directly contain
+another enum or a result. Whole-value equality remains unsupported.
 
 ## Deferred effects
 

@@ -1,0 +1,8 @@
+enum Failure { Late(u64), Missing(bool) }
+
+fn consume<E>(input: result<u64, E>) -> unit {}
+
+fn main() -> unit {
+    let input: result<u64, Failure> = ok(1);
+    consume(input)
+}

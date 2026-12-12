@@ -1,0 +1,9 @@
+record Span(offset: u64, size: u64);
+enum ReadError { Invalid(Span) }
+enum WriteError { Invalid(Span) }
+
+fn forward(input: result<u64, ReadError>) -> result<u64, WriteError> {
+    let value = try input;
+    ok(value)
+}
+fn main() -> unit {}

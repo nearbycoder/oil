@@ -129,7 +129,7 @@ fn test_readings() -> bool {
 
 Start type and variant names with an uppercase letter. Variant names must be unique within their enum. Two enums with identical variants are distinct types. Qualify constructors and patterns with the type name. The word `enum` remains available as an identifier outside declarations.
 
-Each variant declares a single `u64` or `bool` payload. A `u64` payload preserves all 64 bits. Variant declarations reject range annotations and nested types.
+The reference compiler accepts one `u64` or `bool` per variant. A `u64` payload preserves all 64 bits. The [self-hosted seeds](../bootstrap/tests/variants/) also accept `bytes`, an ordinary `slice`, or a previously declared record of up to seven fields. Put range annotations on the fields of a record.
 
 `match` evaluates the subject once and executes only the selected arm. List every variant exactly once, in any order. The payload binding has its declared type, is local to the arm and cannot shadow a live name. The checker verifies effects in every arm and joins arm values as for `if`. The built-in `ok` and `err` patterns and `try` binding apply only to `result`.
 

@@ -28,8 +28,9 @@ select it in a branch or carry it through a [fold](pass/folds.oil).
 An unconstrained type parameter cannot be used as a number or a condition.
 [Concrete parameters](pass/mixed.oil) can still include records, typed
 results and borrowed slices. Those types cannot substitute for `T`.
-Explicit type arguments at call sites, generic exports, generic records
-and type parameters inside `result<...>` are outside this subset.
+Both payloads of [`result<T, E>`](../parametric/) can refer to type
+parameters. Explicit type arguments at call sites, generic exports and
+generic records are outside this subset.
 
 ## Verification
 

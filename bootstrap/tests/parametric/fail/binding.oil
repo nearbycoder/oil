@@ -1,0 +1,6 @@
+fn wrap<T>(x: T) -> result<T, u64> { ok(x) }
+
+fn main() -> unit {
+    let x: result<bool, u64> = wrap(true);
+    let y: result<bool, u64> = wrap(1);
+}

@@ -1,0 +1,33 @@
+// Instantiating either spelling with two u64s must preserve the numeric ABI.
+fn success<T>(value: T) -> result<T, u64> { ok(value) }
+
+fn carry<T>(input: result<T, u64>) -> result<T, u64> {
+    let x = try input;
+    success(x)
+}
+
+fn payload<T>(input: result<T, T>) -> T {
+    match input {
+        err(code) { code }
+        ok(value) { value }
+    }
+}
+
+fn number(input: result) -> u64 { payload(carry(input)) }
+
+fn main() -> unit needs { stdout } {
+    let max = 18446744073709551615;
+    let old: result = success(max);
+    let explicit: result<u64, u64> = err(9223372036854775808);
+    print(number(old));
+    print(number(carry(explicit)));
+    print(payload(success(17)));
+    let message: result<bytes, bytes> = err("offline");
+    print(payload(message));
+    print(payload(ok("same type")));
+    print(if payload(err(false)) { "wrong" } else { "same error" });
+    match carry(success("typed")) {
+        ok(text) { print(text) }
+        err(code) { print(code) }
+    }
+}

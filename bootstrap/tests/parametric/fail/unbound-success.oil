@@ -1,0 +1,3 @@
+fn consume<T>(input: result<T, bytes>) -> unit {}
+
+fn main() -> unit { consume(err("missing")) }

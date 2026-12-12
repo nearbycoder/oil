@@ -1,0 +1,16 @@
+use setting;
+use scale;
+
+fn step(setting_value: Setting) -> u64[1..=8] {
+    let scale = match setting_value {
+        Setting.Default(flag) { default_scale() }
+        Setting.Custom(value) { value }
+    };
+    if scale.enabled { scale.step } else { 1 }
+}
+
+fn main() -> unit needs { stdout } {
+    print(64 / step(setting(false)));
+    print(64 / step(setting(true)));
+    print(64 / step(Setting.Custom(Scale(1, false))))
+}

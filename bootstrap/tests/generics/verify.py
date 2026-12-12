@@ -58,15 +58,16 @@ def matrix(source):
     return ("\n".join(output) + "\n").encode()
 
 
-def cases(tmp):
-    good = HERE / "pass"
+def cases(tmp, directory, matrix):
+    good = directory / "pass"
     programs = sorted(good.glob("*.oil")) + sorted(good.glob("*/main.oil"))
     assert programs and set(good.rglob("*.out")) == {p.with_suffix(".out") for p in programs}
     accepted = {p: p.with_suffix(".out").read_bytes() for p in programs}
-    generated = tmp / "matrix.oil"
-    accepted[generated] = matrix(generated)
+    if matrix:
+        generated = tmp / "matrix.oil"
+        accepted[generated] = matrix(generated)
 
-    bad = HERE / "fail"
+    bad = directory / "fail"
     rejected = {}
     for row in (bad / "expected.tsv").read_text().splitlines():
         name, message = row.split("\t")
@@ -121,9 +122,9 @@ def verify_erasure(compiler, tmp, host, target):
         assert generic.read_bytes() == plain.read_bytes(), (host, target, kind)
 
 
-def verify(tmp, seeds):
+def verify(tmp, seeds, directory, matrix=None, erasure=None, extra=""):
     runners, targets = hosts()
-    accepted, rejected = cases(tmp)
+    accepted, rejected = cases(tmp, directory, matrix)
     images = {}
     for host, runner in runners.items():
         compiler = [*runner, seeds / f"oil-{host}"]
@@ -141,17 +142,22 @@ def verify(tmp, seeds):
             check(compiler, source, message)
             for target in targets:
                 build(compiler, source, tmp / "invalid", target, message)
-        for target in targets:
-            verify_erasure(compiler, tmp, host, target)
-        print(f"{host} verified {len(accepted)} programs including 256 substitutions, "
-              f"{len(rejected)} rejections and selector erasure for {', '.join(targets)}")
+        if erasure:
+            for target in targets:
+                erasure(compiler, tmp, host, target)
+        print(f"{host} verified {len(accepted)} programs{extra}, "
+              f"{len(rejected)} rejections for {', '.join(targets)}")
     if len(runners) > 1:
         print("Both Linux compilers produced identical images per target")
 
 
-if __name__ == "__main__":
+def main(directory, matrix=None, erasure=None, extra=""):
     if len(sys.argv) > 2:
         raise SystemExit("usage: verify.sh [SEEDS_DIRECTORY]")
     seeds = Path(sys.argv[1]) if len(sys.argv) == 2 else HERE.parents[1] / "seeds"
     with tempfile.TemporaryDirectory() as folder:
-        verify(Path(folder), seeds)
+        verify(Path(folder), seeds, directory, matrix, erasure, extra)
+
+
+if __name__ == "__main__":
+    main(HERE, matrix, verify_erasure, " including 256 substitutions and selector erasure")

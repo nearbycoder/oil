@@ -1,0 +1,43 @@
+record Block(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64);
+enum Packet { Code(u64), Data(Block) }
+
+fn main() -> unit needs { stdout } {
+    // Eight packets fill all 64 local slots. The first argument must
+    // survive nested evaluation of the second across all eight registers.
+    let left = Packet.Data(Block(1, 2, 3, 4, 5, 6, 7));
+    let right = Packet.Data(Block(8, 9, 10, 11, 12, 13, 18446744073709551615));
+    let third = Packet.Code(77);
+    let fourth = left;
+    let fifth = right;
+    let sixth = third;
+    let seventh = fourth;
+    let eighth = fifth;
+    show(rotate(seventh), shift(rotate(eighth), 1));
+    show(rotate(sixth), shift(seventh, 0))
+}
+
+fn shift(packet: Packet, count: u64) -> Packet {
+    fold i in range(count) with state = packet { rotate(state) }
+}
+
+fn rotate(packet: Packet) -> Packet {
+    match packet {
+        Packet.Data(p) { Packet.Data(Block(p.b, p.c, p.d, p.e, p.f, p.g, p.a)) }
+        Packet.Code(n) { Packet.Code(n) }
+    }
+}
+
+fn show(first: Packet, second: Packet) -> unit needs { stdout } {
+    dump(first);
+    dump(second)
+}
+
+fn dump(packet: Packet) -> unit needs { stdout } {
+    match packet {
+        Packet.Code(n) { write("code "); print(n) }
+        Packet.Data(p) {
+            print(p.a); print(p.b); print(p.c); print(p.d);
+            print(p.e); print(p.f); print(p.g)
+        }
+    }
+}

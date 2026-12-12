@@ -13,9 +13,15 @@ bootstrap/examples/frames for a complete locked package. Run
 bootstrap/tools/oproject/oproject test bootstrap/examples/frames from the root.
 For a shared implementation, declare fn pick<T>(a: T, b: T, left: bool) -> T
 { if left { a } else { b } }. Call pick(1, 2, true) or pick("a", "b", false).
-Declare one to four type parameters, each used directly in an input.
+Declare one to four type parameters, each used in an input either directly
+or as a payload of result<T,E>. For example, fn relay<T,E>(r:result<T,E>)
+->result<T,E> { let x = try r; ok(x) } preserves both types.
 Types are inferred from arguments and must agree at every occurrence.
-Use u64, bool, bytes or an unborrowed slice. Keep result payloads concrete.
+Use u64, bool, bytes or an unborrowed slice as type arguments. If the
+inactive payload of ok or err is unknown, annotate the result first.
+An enum variant can carry one of these types or an earlier record of up
+to seven fields. A result containing that enum leaves six fields for the
+record, one word for the enum tag and one for the result tag.
 
 The examples and commands below target the reference toolchain unless noted.
 

@@ -1,0 +1,28 @@
+// A forward call infers both types from the result, even on the error path.
+fn main() -> unit needs { stdout } {
+    let present: result<bytes, bool> = ok("ready");
+    let absent: result<bytes, bool> = err(false);
+    print(unwrap(present, "unused"));
+    print(unwrap(absent, unwrap(present, "unused")));
+    print(unwrap(absent, "missing"));
+
+    let flag: result<bool, bytes> = ok(false);
+    print(if unwrap(flag, true) { "wrong" } else { "off" });
+    let window: result<slice, u64> = ok(packed_slice(7, 21));
+    print(slice_len(unwrap(window, packed_slice(0, 0))));
+    print(unwrap(failure("no number"), 18446744073709551615));
+    print(prefer(42, failure("ignored")));
+    print(prefer("unused", if true { ok("inline") } else { err("ignored") }));
+    print(if prefer(true, ok(false)) { "wrong" } else { "false" })
+}
+
+fn unwrap<T, E>(r: result<T, E>, fallback: T) -> T {
+    match r {
+        ok(value) { value }
+        err(problem) { fallback }
+    }
+}
+
+fn failure<E>(problem: E) -> result<u64, E> { err(problem) }
+
+fn prefer<T>(x: T, y: result<T, bytes>) -> T { unwrap(y, x) }

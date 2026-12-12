@@ -1,0 +1,5 @@
+record Block(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64);
+enum Packet { Data(Block), Flag(bool) }
+
+fn fetch() -> result<Packet, u64> { ok(Packet.Flag(true)) }
+fn main() -> unit {}

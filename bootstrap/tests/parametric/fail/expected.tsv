@@ -1,0 +1,23 @@
+binding.oil	binding type mismatch
+concrete-error.oil	result argument mismatch
+concrete-success.oil	result argument mismatch
+constructor-loan.oil	invalid type argument
+constructor-record.oil	invalid type argument
+enum.oil	invalid type argument
+forward.oil	type argument mismatch
+hidden-error.oil	type argument mismatch
+loan.oil	invalid type argument
+loan-repeat.oil	invalid type argument
+missing-result.oil	result argument mismatch
+nested.oil	invalid result payload type
+payload.oil	result payload type mismatch
+record.oil	invalid type argument
+return.oil	return type mismatch
+same-variable.oil	type argument mismatch
+scalar-first.oil	type argument mismatch
+scalar-last.oil	type argument mismatch
+scope.oil	unknown type
+try.oil	try error type mismatch
+unbound-success.oil	cannot infer result payload
+unbound.oil	cannot infer result payload
+unused.oil	unused type parameter

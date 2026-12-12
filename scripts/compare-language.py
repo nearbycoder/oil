@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PROBES = {
     "Enum": "enum Switch { On(bool), Off(u64) } fn main()->unit { let b=match Switch.On(true) { Switch.Off(n){n>0} Switch.On(x){x} }; }",
     "Record": "record Point(x: u64, y: u64); fn main() -> unit { let p = Point(2, 4); let x = p.x; }",
+    "Record in enum": "record P(x:u64); enum Event{Move(P)} fn main()->unit{let x=match Event.Move(P(2)){Event.Move(p){p.x}};}",
     "Sibling import": "use math; fn main() -> unit { let x = seven(); }",
     "Forward call": "fn main() -> unit { let x = seven(); } fn seven() -> u64 { 7 }",
     "Direct recursion": "fn next(x: u64) -> u64 { next(x) } fn main() -> unit {}",
@@ -31,13 +32,15 @@ PROBES = {
     "Borrow escape": "fn escape(borrow data:slice)->result<slice,bool>{ok(data)} fn main()->unit{}",
     "Generic function": "fn keep<T,U>(x:T,y:U)->T{x} fn main()->unit{let answer:u64=keep(42,true);}",
     "Generic mismatch": "fn pick<T>(x:T,y:T)->T{x} fn main()->unit{let answer=pick(42,true);}",
+    "Generic result": "fn relay<T,E>(r:result<T,E>)->result<T,E>{let x=try r;ok(x)} fn main()->unit{let r:result<bool,bytes>=ok(true);let s=relay(r);}",
+    "Hidden error mismatch": "fn pair<T,E>(x:result<T,E>,y:result<T,E>)->result<T,E>{x} fn main()->unit{let a:result<bool,bytes>=ok(true);let b:result<bool,u64>=ok(false);let c=pair(a,b);}",
     "Signed integer": "fn identity(x:i32) -> i32 { x } fn main() -> unit {}",
     "Float": "fn identity(x:f32) -> f32 { x } fn main() -> unit {}",
 }
 COMMON = {
     "Guarded division": True, "Unguarded division": False, "Undeclared stdout": False,
     "Sibling import": True, "Forward call": True, "Direct recursion": False,
-    "Borrow escape": False, "Generic mismatch": False,
+    "Borrow escape": False, "Generic mismatch": False, "Hidden error mismatch": False,
     "Record": True, "Enum": True, "Full-width success": True,
     "Range parameter": True, "While loop": True, "Try binding": True,
 }
@@ -81,7 +84,8 @@ def main():
             print("|", name, "|", " | ".join("Accept" if ok else "Reject" for ok in outcomes), "|")
             if len(set(outcomes[1:])) != 1:
                 raise SystemExit(f"Linux seeds disagree on {name}")
-            if name in ("Typed result", "Borrowed slice") and not outcomes[1]:
+            if name in ("Typed result", "Borrowed slice", "Generic function",
+                        "Generic result", "Record in enum") and not outcomes[1]:
                 raise SystemExit(f"self-hosted compiler regression on {name}")
             if name in COMMON and any(ok != COMMON[name] for ok in outcomes):
                 raise SystemExit(f"unexpected checker result for {name}")

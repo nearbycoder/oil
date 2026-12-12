@@ -1,0 +1,3 @@
+enum Event { Move(Point) }
+record Point(x: u64, y: u64);
+fn main() -> unit {}

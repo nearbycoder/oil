@@ -1,0 +1,6 @@
+fn consume<T>(input: result<T, bool>) -> unit {}
+
+fn main() -> unit {
+    borrow view = packed_slice(0, 8);
+    consume(ok(view))
+}

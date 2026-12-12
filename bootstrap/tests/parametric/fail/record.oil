@@ -1,0 +1,8 @@
+record Count(n: u64);
+
+fn consume<T>(input: result<T, bool>) -> unit {}
+
+fn main() -> unit {
+    let input: result<Count, bool> = err(false);
+    consume(input)
+}

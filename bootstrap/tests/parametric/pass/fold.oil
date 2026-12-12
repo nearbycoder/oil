@@ -1,0 +1,17 @@
+// A local annotation also supplies the pair for constructors in both arms.
+fn repeat<T, E>(count: u64, value: T, problem: E) -> result<T, E> {
+    let start: result<T, E> = if count == 0 { err(problem) } else { ok(value) };
+    fold i in range(count) with current = start {
+        let item = try current;
+        if i == 1 { err(problem) } else { ok(item) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    for n in range(4) {
+        match repeat(n, "once", n) {
+            ok(text) { print(text) }
+            err(count) { print(count) }
+        }
+    }
+}

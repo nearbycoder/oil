@@ -1,0 +1,36 @@
+record Sample(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64);
+enum Reading { Missing(bool), Value(Sample) }
+enum Failure { Reason(bytes), Invalid(Sample) }
+
+// Six fields, the variant tag and the result tag fill eight registers.
+// try unwraps the success and forwards either error with its own tag.
+fn extract(input: result<Reading, Failure>) -> result<Sample, Failure> {
+    let reading = try input;
+    match reading {
+        Reading.Value(s) { ok(s) }
+        Reading.Missing(flag) { err(Failure.Reason(if flag { "missing" } else { "empty" })) }
+    }
+}
+
+fn show(s: Sample) -> unit needs { stdout } {
+    print(s.a); print(s.b); print(s.c); print(s.d); print(s.e); print(s.f)
+}
+
+fn report(input: result<Reading, Failure>) -> unit needs { stdout } {
+    match extract(input) {
+        err(problem) {
+            match problem {
+                Failure.Invalid(s) { print("invalid"); show(s) }
+                Failure.Reason(text) { print(text) }
+            }
+        }
+        ok(s) { print("value"); show(s) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    report(ok(Reading.Value(Sample(1, 2, 3, 4, 5, 9223372036854775808))));
+    report(err(Failure.Invalid(Sample(18446744073709551615, 7, 8, 9, 10, 11))));
+    report(err(Failure.Reason("offline")));
+    report(ok(Reading.Missing(true)))
+}

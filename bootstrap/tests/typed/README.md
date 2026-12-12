@@ -51,14 +51,15 @@ copying the borrowed descriptor into the return value.
 
 ## Representation and limits
 
-Each payload may be `u64`, `bool`, `bytes`, `slice`, a declared enum, or a
-record with one to seven fields. Records retain their field range checks.
+Each payload may be `u64`, `bool`, `bytes`, `slice`, a declared enum of at most
+seven words, or a record with one to seven fields. An [enum carrying a
+record](../variants/pass/typed.oil) uses one of those words for its own tag.
+Records retain their field range checks.
 Nested results, direct range arguments such as `result<u64[1..=9], bool>`,
 `unit` and eight-field record payloads are rejected. Only the built-in
-result type takes parameters here. [Generic functions](../generics/) can
-use concrete result types alongside their type parameters, but a result
-payload cannot itself be a type variable. Exports, syscall adapters and deferred
-effect handlers retain their existing numeric result interface.
+result type takes parameters here. [Generic functions](../parametric/) infer
+type variables from either payload. Exports and syscall adapters retain
+their existing numeric result interface.
 
 The first payload word stays in rax on x64 or x0 on ARM64. The result tag
 always has its own register (rcx or x1), so every payload word keeps all

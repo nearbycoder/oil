@@ -1,0 +1,7 @@
+fn replace<T, E>(input: result<T, E>, next: T) -> result<T, E> { ok(next) }
+
+fn main() -> unit {
+    let owned: result<slice, bool> = ok(packed_slice(0, 8));
+    borrow view = packed_slice(8, 8);
+    let result_value = replace(owned, view);
+}

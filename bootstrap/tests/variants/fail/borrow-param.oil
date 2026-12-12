@@ -1,0 +1,4 @@
+enum Part { View(slice) }
+
+fn escape(borrow data: slice) -> Part { Part.View(data) }
+fn main() -> unit {}
