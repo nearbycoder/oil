@@ -1,0 +1,183 @@
+// Optional Chromium regression check. Run against the output of scripts/pages.sh.
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+
+const dir = process.argv[2];
+assert.ok(dir, "Usage: node tests/site-layout/check.mjs <built Pages directory>");
+const files = new Set(
+  readdirSync(dir, { withFileTypes: true }).filter(f => f.isFile()).map(f => f.name),
+);
+const version = readFileSync(join(dir, "version.txt"), "utf8").trim();
+const { chromium } = createRequire(import.meta.url)("playwright");
+const origin = "https://oil.invalid";
+const views = [
+  ["", [".hero h1", ".hero .actions", ".highlights"]],
+  ["#benchmarks", ["#benchmarks h2", "#suite > button", "#command-title", "#latest-peers-view .line"]],
+  // The default command comparison needs no JSON. The first archive also has
+  // prerendered rows, but fetches its data before enabling the controls.
+  ["?suite=pure#benchmarks", ["#benchmarks h2", "#suite > button", "#scope", "#chart .line"]],
+];
+
+function observeShifts() {
+  const shifts = [];
+  function record(entries) {
+    for (const entry of entries) {
+      const { startTime: time, value, hadRecentInput } = entry;
+      const sources = entry.sources.map(({ node }) => node?.id || node?.className || node?.nodeName);
+      shifts.push({ time, value, hadRecentInput, sources });
+    }
+  }
+  const observer = new PerformanceObserver(list => record(list.getEntries()));
+  observer.observe({ type: "layout-shift", buffered: true });
+  window.readShifts = () => {
+    record(observer.takeRecords());
+    return shifts;
+  };
+}
+
+// CLS is the largest session sum. A gap of 1s or a duration of 5s starts a new session.
+function cls(shifts) {
+  let first = 0, previous = 0, sum = 0, largest = 0;
+  for (const { time, value, hadRecentInput } of shifts) {
+    if (hadRecentInput) continue;
+    if (!sum || time - previous >= 1000 || time - first >= 5000) {
+      first = time;
+      sum = 0;
+    }
+    previous = time;
+    sum += value;
+    largest = Math.max(largest, sum);
+  }
+  return largest;
+}
+
+async function frame(selectors) {
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  return selectors.flatMap(selector => {
+    const element = document.querySelector(selector);
+    const rect = element?.getBoundingClientRect();
+    if (!rect?.width || !rect.height || rect.top >= innerHeight || rect.bottom <= 0 ||
+        rect.left >= innerWidth || rect.right <= 0 || !element.textContent.trim() ||
+        !element.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+      throw new Error("Missing or outside the viewport: " + selector);
+    return [rect.x, rect.y, rect.width, rect.height];
+  });
+}
+
+async function measure(context, url, selectors) {
+  const page = await context.newPage();
+  const errors = [];
+  const gates = new Map();
+  const held = new Set();
+  page.on("pageerror", error => errors.push(error.message));
+  context.on("requestfailed", request => errors.push(request.url() + " " + request.failure().errorText));
+  await context.route("**/*", async route => {
+    const request = route.request();
+    const target = new URL(request.url());
+    const file = target.pathname.match(/^\/oil\/([\w.-]*)$/)?.[1];
+    const name = file === "" ? "index.html" : file;
+    if (target.origin !== origin || request.method() !== "GET" || !files.has(name))
+      return route.abort("blockedbyclient");
+    const kind = /\.(json|wasm)$/.test(name) ? "data" : request.resourceType();
+    if (gates.has(kind)) {
+      held.add(name);
+      await gates.get(kind).promise;
+    }
+    await route.fulfill({ path: join(dir, name), headers: { "cache-control": "no-store" } });
+  });
+
+  // Warm up the actual URL, including its fragment and scroll position. Only
+  // measure the reload. Routing disables the HTTP cache for both navigations.
+  await page.goto(url, { waitUntil: "networkidle" });
+  assert.deepEqual(errors, []);
+  await page.addInitScript(observeShifts);
+  for (const kind of ["font", "data", "image"]) gates.set(kind, Promise.withResolvers());
+  await page.reload({ waitUntil: "domcontentloaded" });
+  // Let the fallback text paint and the mobile viewport settle before release.
+  await page.waitForFunction(() => {
+    const [paint] = performance.getEntriesByName("first-contentful-paint");
+    return paint && performance.now() - paint.startTime >= 600;
+  });
+  const archive = url.includes("?suite=pure");
+  const required = [
+    "dm-sans.woff2", "instrument-serif.woff2", "geist-mono.woff2",
+    "current.webp", "logo.svg", "oil.wasm",
+  ];
+  if (archive) required.push("freestanding.json");
+  for (const file of required) assert.ok(held.has(file), "No delayed request for " + file);
+  await page.evaluate(() => {
+    if (!PerformanceObserver.supportedEntryTypes.includes("layout-shift") ||
+        performance.getEntriesByType("navigation")[0].type !== "reload")
+      throw new Error("Expected a reload with Layout Instability API support");
+    // The worker repeats the prerendered result. Wait for its actual update.
+    const status = document.querySelector("#status");
+    new MutationObserver(() => { window.workerStatus = status.textContent; })
+      .observe(status, { childList: true });
+  });
+  if (archive) assert.equal(await page.getAttribute("#chart", "aria-busy"), "true");
+  const before = await page.evaluate(frame, selectors);
+  let delta = 0, changed = "";
+  for (const [kind, gate] of gates) {
+    gate.resolve();
+    if (kind === "font") {
+      const loaded = await page.evaluate(async () =>
+        [...await document.fonts.ready].every(f => f.status === "loaded"),
+      );
+      assert.ok(loaded, "A web font failed to load");
+    } else if (kind === "data") {
+      await page.waitForFunction(() => window.workerStatus);
+      assert.match(await page.evaluate(() => window.workerStatus), /Checked/);
+      if (archive) {
+        await page.waitForSelector('#chart[aria-busy="false"] .line');
+        assert.ok(await page.isEnabled("#csv"), "Archive failed to load");
+      }
+    } else {
+      await page.waitForLoadState("load");
+    }
+    const after = await page.evaluate(frame, selectors);
+    after.forEach((value, i) => {
+      const difference = Math.abs(value - before[i]);
+      if (difference > delta) {
+        delta = difference;
+        changed = ` (${selectors[Math.floor(i / 4)]} after ${kind})`;
+      }
+    });
+  }
+  assert.deepEqual(errors, []);
+  const shifts = await page.evaluate(() => window.readShifts());
+  const score = cls(shifts);
+  console.log(`CLS ${score}, ${shifts.length} shift entries, max box change ${delta}px${changed}`);
+  console.log("Delayed", [...held].sort().join(", "));
+  if (shifts.length) console.log(shifts);
+  assert.equal(score, 0, "Unexpected cumulative layout shift");
+  assert.ok(delta <= 1, "Frame changed by more than 1 CSS pixel");
+}
+
+const browser = await chromium.launch({
+  args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND"],
+});
+try {
+  console.log(`Pages ${version}, Chromium ${browser.version()}`);
+  for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
+    for (const [suffix, selectors] of views) {
+      const context = await browser.newContext({
+        viewport: { width, height }, isMobile: mobile, hasTouch: mobile,
+        offline: true, serviceWorkers: "block",
+      });
+      context.setDefaultTimeout(8000);
+      console.log(`${width}x${height} /oil/${suffix}`);
+      try {
+        await measure(context, origin + "/oil/" + suffix, selectors);
+      } catch (error) {
+        console.error(error);
+        process.exitCode = 1;
+      } finally {
+        await context.close();
+      }
+    }
+  }
+} finally {
+  await browser.close();
+}

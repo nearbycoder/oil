@@ -1,0 +1,36 @@
+# Offline Pages layout check
+
+This optional test uses Node 22 or newer, an existing local `playwright` module
+and its cached headless Chromium. If the module lives outside the project, set
+`NODE_PATH` to the directory containing `playwright`. No server is needed.
+
+From the repository root, use the directory printed by the Pages build.
+
+```sh
+CARGO_NET_OFFLINE=true scripts/pages.sh
+node tests/site-layout/check.mjs out/pages.XXXXXX
+```
+
+The runner opens a fresh offline context per case and fulfills requests from
+the flat Pages directory. It rejects other origins and missing files. Each
+case loads the URL once, then measures an actual reload with caching disabled.
+Both 1440×900 desktop and 390×844 mobile emulation cover three views.
+
+* `/oil/` checks the hero heading, actions and measurement strip.
+* `/oil/#benchmarks` checks the default suite picker, headings and first row
+  of the latest command comparison. The build includes these results in HTML.
+* `/oil/?suite=pure#benchmarks` checks the first archive while its prerendered
+  rows wait for `freestanding.json` and again after the controls become usable.
+
+Fonts, data (including the playground worker's Wasm) and images stay pending
+until at least 600 ms after first contentful paint. The test releases each
+group in that order, checks completion and samples the visible boxes after
+two animation frames. It reports the maximum change in position or size from
+the pending frame. Missing requests, broken loads, missing targets or changes
+over one CSS pixel fail the test.
+
+The observer starts before page scripts on reload. It prints all shift entries
+and fails on nonzero cumulative layout shift (CLS). CLS ignores recent input
+and uses the largest session sum, with a one-second gap and five-second limit.
+The measurement ends after the last group settles. It covers Chromium load
+behavior only, with no clicks, scrolling or long-running interaction tests.
