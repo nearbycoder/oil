@@ -296,6 +296,11 @@ def verify(tmp):
         same = {"same/" + "y" * width + suffix: b"" for suffix in ("", "x", "z", "xxx", "A", "â")}
         check("--files", "same", files=same)
         check("--files", "--sortr=path", "same", files={**same, "same/b": b""})
+    parts = {"p/" + key: b"X" for key in ["a", "aa", "aaa", "aA", "a.log", "a.b.log", "ab.log",
+                                             "ax.LOG", "b.log", "b.t", "dir/a.log", "dir/ab.txt"]}
+    for rule in ["a*a", "aa*a", "a*aa", "a*.log", "a.b*", "b.*", "a**a", "a*?*", "a.*g", "a*l*g"]:
+        check("--files", "--iglob", rule, "p", files=parts)
+    check("--files", "p", files={**parts, "p/.ignore": b"*.log\n!a*.log\n"})
     # Exceed the old 800000-cell ceiling with one packed directory.
     large = {"large/" + "a" * 197 + f"{k:04d}.rs": b"" for k in range(4000)}
     large["large/nested/inner.rs"] = b"X"

@@ -383,30 +383,40 @@ fn path_rule(first: u64, count: u64, origin: u64, name: u64, n: u64, directory: 
     }
 }
 
-// Flag literal basenames and single-star suffixes once per pattern.
-// Escapes, path components, classes and other wildcards use the full
-// matcher. This avoids the dynamic-programming table for common *.ext
-// rules and keeps long filenames cheap when the suffix is short.
+// Flag literal basenames and patterns containing exactly one star. Store
+// its position in the high bits so prefix/suffix checks only visit literal
+// bytes. Escapes, paths, classes and compound patterns use the full matcher.
 fn path_fast_kind(pattern: u64, n: u64) -> u64 needs { native } {
-    let simple = fold i in range(n) with valid = n != 0 {
+    let star = fold i in range(n) with pos = n {
         let c = cell(wrap_add(pattern, i));
-        valid && (i == 0 || c != 42) && c != 63 && c != 91 && c != 92 && c != 47
+        if c == 63 || c == 91 || c == 92 || c == 47 || (c == 42 && pos != n) {
+            4096
+        } else { if c == 42 { i } else { pos } }
     };
-    if !simple { 0 } else { if cell(pattern) == 42 { 32 } else { 16 } }
+    if star > n || n == 0 { 0 } else {
+        if star == n { 16 } else { 32 | wrap_mul(star, 64) }
+    }
+}
+
+fn path_literal_equal(pattern: u64, name: u64, n: u64, insensitive: bool) -> bool needs { native } {
+    fold i in range(n) with same = true {
+        let a = cell(wrap_add(name, i));
+        let b = cell(wrap_add(pattern, i));
+        same && (a == b || (insensitive && path_byte(a, true) == path_byte(b, true)))
+    }
 }
 
 fn path_test_rule(pattern: u64, size: u64, mode: u64, origin: u64, name: u64, n: u64, directory: bool, insensitive: bool) -> bool needs { native } {
     if mode >= 16 {
-        let skip = if (mode & 32) != 0 { 1 } else { 0 };
-        let literal = wrap_sub(size, skip);
-        if n < literal || (skip == 0 && n != literal) { false } else {
-            let first = wrap_add(pattern, skip);
-            let start = wrap_sub(wrap_add(name, n), literal);
-            fold i in range(literal) with same = true {
-                let a = cell(wrap_add(start, i));
-                let b = cell(wrap_add(first, i));
-                same && (a == b || (insensitive && path_byte(a, true) == path_byte(b, true)))
-            }
+        if (mode & 32) == 0 {
+            size == n && path_literal_equal(pattern, name, n, insensitive)
+        } else {
+            let prefix = mode / 64;
+            let following = wrap_add(prefix, 1);
+            let suffix = wrap_sub(size, following);
+            wrap_add(n, 1) >= size &&
+                (prefix == 0 || path_literal_equal(pattern, name, prefix, insensitive)) &&
+                path_literal_equal(wrap_add(pattern, following), wrap_sub(wrap_add(name, n), suffix), suffix, insensitive)
         }
     } else {
         if (mode & 8) != 0 { path_match(name, n, pattern, size, false) } else {
