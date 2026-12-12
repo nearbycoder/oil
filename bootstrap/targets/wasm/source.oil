@@ -1,17 +1,19 @@
 // Private workspace of the compiler. Each region has a separate fixed bound.
 // 0..2 source length, token count and cursor. 3..7 functions, exports,
 // active bindings, parser depth, output cursor. 8..10 expression type and bounds.
-// Source starts at 10000, tokens at 100000, descriptors at 300000,
-// scratch indices at 320000, bindings at 330000, parser frames at 331000, code at 400000,
-// section scratch at 1000000, completed module at 2000000, decoded literal
-// bytes at 3000000 and per-token literal handles at 3100000.
+// In --runtime mode source uses 10000..272143 plus one lookahead.
+// Descriptors start at 274000, plans at 350000, code at 400000..924287.
+// Scratch locals use 925000, provenance 935000, bindings 940000, frames
+// 941000..947155, type tables 948000/950000/952000 and local runs 954000.
+// Section scratch starts at 1000000, completed module at 2000000, decoded
+// literals at 3000000. At most 262144 tokens plus EOF each take one handle
+// at 3100000 and three cells at 3363000..4149434.
 // Cell 16 requests byte memory. 17 counts literal bytes and 18 marks
 // a host-visible memory export. 19..20 identify symbolic differences,
 // 21..22 enable workspace and pixel memory, 23 enables the output import.
 // 24 counts source functions, 25..26 select the private output writers.
-// Up to 259 descriptors fit before 320000, including both writers
-// and the import type. Type keys, indices and representative descriptors
-// start at 340000, 341000 and 342000. Local runs use 343000..343127.
+// 27 selects runtime checks. 28 counts deferred plans. Descriptors reserve
+// 1024 source functions plus both internal writers and the import signature.
 
 fn add(a: u64, b: u64) -> u64 { wrap_add(a, b) }
 fn sub(a: u64, b: u64) -> u64 { wrap_sub(a, b) }
@@ -43,18 +45,19 @@ fn require(valid: bool, reason: bytes, offset: u64) -> unit needs { native } {
 // Use a final one-byte read to distinguish an exact fit from overflow.
 // Scratch cell 15 is the EOF flag for this file.
 fn load_source(separator: bool) -> unit needs { native, stdin } {
+    let limit = if cell(27) != 0 { 262144 } else { 65536 };
     if separator {
-        require(cell(0) < 65536, "source too large", cell(0));
+        require(cell(0) < limit, "source too large", cell(0));
         put(10000, cell(0), 10);
         inc(0)
     };
     set(15, 0);
     while cell(15) == 0 {
         let start = cell(0);
-        let room = sub(65537, start);
+        let room = sub(add(limit, 1), start);
         match read_cells(add(10000, start), if room > 4096 { 4096 } else { room }) {
             ok(count) {
-                require(add(start, count) <= 65536, "source too large", 65536);
+                require(add(start, count) <= limit, "source too large", limit);
                 for i in range(count) {
                     let offset = add(start, i);
                     require(get(10000, offset) > 0, "zero byte in source", offset)
@@ -83,7 +86,7 @@ fn pair(c: u64, d: u64) -> bool {
     ((c == 38 || c == 124) && d == c)
 }
 
-fn token(i: u64) -> u64 { add(100000, mul(i, 3)) }
+fn token(i: u64) -> u64 { add(3363000, mul(i, 3)) }
 fn pos(i: u64) -> u64 needs { native } { cell(token(i)) }
 fn size(i: u64) -> u64 needs { native } { get(token(i), 1) }
 fn kind(i: u64) -> u64 needs { native } { get(token(i), 2) }
@@ -105,8 +108,8 @@ fn escape(c: u64) -> u64 {
     }
 }
 
-// The compiler stores each decoded byte exactly once. Source byte limits
-// also bound the size of this pool. Strings go into page one in Wasm.
+// Source can span several pages. Decoded literals share one fixed Wasm
+// page, distinct from host input, cell memory and runtime snapshots.
 fn string_token(start: u64) -> unit needs { native } {
     let first = cell(17);
     while cell(2) < cell(0) && source(cell(2)) != 34 {
@@ -122,6 +125,7 @@ fn string_token(start: u64) -> unit needs { native } {
         } else {
             c
         };
+        require(cell(17) < 65536, "literal pool too large", sub(cell(2), 1));
         put(3000000, cell(17), decoded);
         inc(17)
     };

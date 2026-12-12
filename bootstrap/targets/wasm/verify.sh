@@ -103,3 +103,7 @@ else
     echo "Skipping $guest execution because no emulator was supplied"
 fi
 node verify.mjs "${args[@]}"
+
+if [[ -n ${CRUDE_ROOT:-} ]]; then
+    ./verify-crude.sh "$tmp" "$seed" "$tmp/$host" "$emulator" "$tmp/$guest"
+fi

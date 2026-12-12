@@ -1,3 +1,4 @@
+import { runtimeTests } from "./verify-runtime.mjs";
 import { encodingTests } from "./verify-encoding.mjs";
 import { stdoutTests } from "./verify-stdout.mjs";
 import { pageTests } from "./verify-page.mjs";
@@ -37,8 +38,8 @@ function run([program, ...prefix], input, args = [], status = 0) {
   return r;
 }
 
-function compile(source, sink) {
-  const bytes = runners.map((command) => run(command, source).stdout);
+function compile(source, sink, args = []) {
+  const bytes = runners.map((command) => run(command, source, args).stdout);
   if (guest.length) assert.deepEqual(bytes[0], bytes[1]);
   assert(WebAssembly.validate(bytes[0]));
   const mod = new WebAssembly.Module(bytes[0]);
@@ -55,15 +56,16 @@ function compile(source, sink) {
   };
 }
 
-function reject(source, message) {
+function reject(source, message, args = []) {
   const diagnostics = runners.map((command) =>
-    run(command, source, [], 2).stderr.toString(),
+    run(command, source, args, 2).stderr.toString(),
   );
   if (guest.length) assert.equal(diagnostics[0], diagnostics[1]);
   assert.match(diagnostics[0], message);
   rejected++;
 }
 
+runtimeTests(compile, reject);
 encodingTests(compile);
 stdoutTests(compile, reject, join(tmp, "stdout"));
 pageTests(tmp, run);

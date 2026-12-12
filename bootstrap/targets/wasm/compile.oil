@@ -23,7 +23,7 @@ fn unknown(t: u64) -> unit needs { native } {
     value(t, 0, if t == 3 { 65536 } else { if t == 127 { 1 } else { max_u64() } })
 }
 
-fn binding(i: u64) -> u64 { add(330000, mul(i, 5)) }
+fn binding(i: u64) -> u64 { add(940000, mul(i, 5)) }
 
 fn lookup(name: u64) -> u64 needs { native } {
     fold i in range(cell(5)) with found = 0 {
@@ -44,7 +44,7 @@ fn reserve(t: u64) -> u64 needs { native } {
 // All scratch slots are i64 and only used after evaluating every
 // argument of a primitive. Nested calls cannot clobber a live value.
 fn scratch(i: u64) -> u64 needs { native } {
-    let at = add(320000, add(mul(cell(3), 8), i));
+    let at = add(925000, add(mul(cell(3), 8), i));
     if cell(at) == 0 { set(at, add(reserve(126), 1)) };
     sub(cell(at), 1)
 }
@@ -84,6 +84,7 @@ fn intrinsic(name: u64) -> u64 needs { native } {
     named(name, "packed_word", 12) | named(name, "pixel_capacity", 13) |
     named(name, "pixel_load", 14) | named(name, "pixel_store", 15) |
     named(name, "emit_byte", 16) | named(name, "write", 17) | named(name, "print", 18) |
+    named(name, "fault", 19) | named(name, "write_cells", 20) |
     named(name, "leading_zeros", 121) | named(name, "trailing_zeros", 122) |
     named(name, "count_ones", 123) | named(name, "wrap_add", 124) |
     named(name, "wrap_sub", 125) | named(name, "wrap_mul", 126)
@@ -106,7 +107,7 @@ fn arity(opcode: u64) -> u64 {
 
 // Explicit continuations bound the compiler's own stack independently
 // of input. A frame owns a phase and scratch slots for one parser action.
-fn frame() -> u64 needs { native } { add(331000, mul(cell(6), 12)) }
+fn frame() -> u64 needs { native } { add(941000, mul(cell(6), 12)) }
 fn field(i: u64) -> u64 needs { native } { get(frame(), i) }
 fn save(i: u64, x: u64) -> unit needs { native } { put(frame(), i, x) }
 fn phase(n: u64) -> unit needs { native } { save(0, n) }
@@ -174,7 +175,7 @@ fn header() -> unit needs { native } {
     let visible = eat("export");
     need("fn");
     let name = ident();
-    require(cell(3) < 256, "too many functions", pos(name));
+    require(cell(3) < (if cell(27) != 0 { 1024 } else { 256 }), "too many functions", pos(name));
     require(find_function(name) == 0, "duplicate function", pos(name));
     let entry = is_at(name, "main");
     require(intrinsic(name) == 0 &&
@@ -216,7 +217,7 @@ fn header() -> unit needs { native } {
 // The declaration graph is acyclic. A function's return interval holds
 // for all checked inputs and can be reused at every later call.
 fn summary(d: u64) -> u64 {
-    add(324000, mul(sub(d, 300000) / 72, 4))
+    add(935000, mul(sub(d, descriptor(0)) / 72, 4))
 }
 
 fn finish_function() -> unit needs { native } {
@@ -352,7 +353,7 @@ fn product_fits(a: u64, b: u64) -> bool {
 // once that frame changes phase the relation is no longer visible.
 fn above(larger: u64, smaller: u64) -> bool needs { native } {
     fold i in range(cell(6)) with proven = false {
-        let base = add(331000, mul(add(i, 1), 12));
+        let base = add(941000, mul(add(i, 1), 12));
         let state = cell(base);
         proven || ((state == 8 || state == 9) && get(base, 10) == state &&
             get(base, 8) == larger && (smaller == 0 || get(base, 9) == smaller))
@@ -409,6 +410,18 @@ fn workspace_op(opcode: u64) -> bool {
     (opcode >= 8 && opcode <= 12) || opcode == 14 || opcode == 15
 }
 
+// In runtime mode unresolved u64 ranges are checked before any i32
+// narrowing. Save the original value on the success path.
+fn trap_if() -> unit needs { native } {
+    emit(4); emit(64); emit(0); emit(11)
+}
+
+fn limit_top(limit: u64) -> unit needs { native } {
+    let temp = scratch(1);
+    emit(34); unsigned(temp); constant(limit); emit(86); trap_if();
+    emit(32); unsigned(temp)
+}
+
 // Reject an unproved range before emitting any address narrowing.
 // Flags are static. Declaring native alone never allocates workspace.
 fn workspace(opcode: u64) -> unit needs { native } {
@@ -420,13 +433,17 @@ fn workspace(opcode: u64) -> unit needs { native } {
             if opcode == 12 { 33554424 } else { 33554431 }
         }
     };
-    must(field(7) <= limit, "unproved workspace index");
-    must(opcode != 11 || cell(10) <= 255, "unproved byte value");
-    must(opcode != 15 || cell(10) <= 4294967295, "unproved pixel value");
+    let runtime = cell(27) != 0;
+    must(field(7) <= limit || (runtime && field(6) <= limit), "unproved workspace index");
+    must(opcode != 11 || cell(10) <= 255 || (runtime && cell(9) <= 255), "unproved byte value");
+    must(opcode != 15 || cell(10) <= 4294967295 || (runtime && cell(9) <= 4294967295), "unproved pixel value");
+    if opcode == 11 && cell(10) > 255 { limit_top(255) };
+    if opcode == 15 && cell(10) > 4294967295 { limit_top(4294967295) };
     set(16, 1);
     set(18, 1);
     if pixels { set(22, 1) } else { set(21, 1) };
     if store { emit(33); unsigned(scratch(0)) };
+    if field(7) > limit { limit_top(limit) };
     emit(167);
     let shift = if cells { 3 } else { if pixels { 2 } else { 0 } };
     if shift != 0 { emit(65); emit(shift); emit(116) };
@@ -501,6 +518,26 @@ fn append_writer(t: u64) -> unit needs { native } {
     inc(3)
 }
 
+// Validate the whole range before writing even the first byte.
+fn send_cells() -> unit needs { native } {
+    let count = scratch(0);
+    let start = scratch(1);
+    let i = scratch(2);
+    set(16, 1); set(18, 1); set(21, 1);
+    emit(34); unsigned(count); constant(4096); emit(86); trap_if();
+    emit(34); unsigned(start); constant(4194304); emit(32); unsigned(count);
+    emit(125); emit(86); trap_if();
+    constant(0); emit(33); unsigned(i);
+    emit(2); emit(64); emit(3); emit(64);
+    emit(32); unsigned(i); emit(32); unsigned(count); emit(81); emit(13); emit(1);
+    emit(32); unsigned(start); emit(32); unsigned(i); emit(124); emit(167);
+    emit(65); emit(3); emit(116);
+    emit(45); emit(0); unsigned(131072); emit(16); emit(0);
+    emit(32); unsigned(i); constant(1); emit(124); emit(33); unsigned(i);
+    emit(12); emit(0); emit(11); emit(11);
+    constant(0); value(126, 0, 0)
+}
+
 fn builtin_call(opcode: u64) -> unit needs { native } {
     if result_tag(opcode) {
         must(cell(10) <= 9223372036854775807, "result requires a proven 63-bit payload");
@@ -526,6 +563,10 @@ fn builtin_call(opcode: u64) -> unit needs { native } {
         if opcode == 18 { emit(65); emit(10); emit(16); emit(0) };
         unknown(64)
     };
+    if opcode == 19 {
+        emit(26); emit(26); emit(0); constant(0); unknown(126)
+    };
+    if opcode == 20 { send_cells() };
     if opcode == 13 { constant(16777216); value(126, 16777216, 16777216) };
     if opcode < 3 || opcode >= 124 { arithmetic_call(opcode) };
     if bit_count(opcode) { emit(opcode); value(126, 0, 64) }
@@ -538,7 +579,7 @@ fn invoke() -> unit needs { native } {
         builtin_call(field(5))
     } else {
         emit(16);
-        unsigned(function_index(sub(d, 300000) / 72));
+        unsigned(function_index(sub(d, descriptor(0)) / 72));
         value(get(d, 2), cell(summary(d)), get(summary(d), 1))
     };
     phase(2)
@@ -548,9 +589,10 @@ fn call(name: u64) -> unit needs { native } {
     let op = intrinsic(name);
     let d = find_function(name);
     require(op != 0 || d != 0, "unknown or forward function", pos(name));
+    require(cell(27) != 0 || (op != 19 && op != 20), "requires --runtime", pos(name));
     let caps = if op == 0 { get(d, 7) } else {
         if formatted(op) { 2 } else {
-            if op == 16 { 3 } else { if workspace_op(op) { 1 } else { 0 } }
+            if op == 16 || op == 20 { 3 } else { if op == 19 || workspace_op(op) { 1 } else { 0 } }
         }
     };
     require((get(current_fn(), 7) & caps) == caps, "missing effect", pos(name));
@@ -571,7 +613,7 @@ fn argument() -> unit needs { native } {
     let expected = if field(5) == 0 {
         slot_type(field(2), field(3))
     } else {
-        if field(5) == 5 || field(5) == 7 || (field(5) == 6 && field(3) == 0) { 3 } else { 126 }
+        if field(5) == 5 || field(5) == 7 || ((field(5) == 6 || field(5) == 19) && field(3) == 0) { 3 } else { 126 }
     };
     must(cell(8) == expected || (formatted(field(5)) && cell(8) == 3), "argument type mismatch");
     if field(3) == 0 {
@@ -586,6 +628,86 @@ fn argument() -> unit needs { native } {
     } else {
         need(")");
         invoke()
+    }
+}
+
+// A plan is statically resolved. Its runtime representation is just the
+// eagerly evaluated input. Each new step points back to an immutable plan.
+fn handler() -> u64 needs { native } {
+    let d = find_function(ident());
+    must(d != 0 && get(d, 3) == 2 && get(d, 2) == 5 && slot_type(d, 0) == 126 &&
+        slot_type(d, 1) != 5, "expected handler (u64, service) -> result");
+    d
+}
+
+fn plan(prev: u64, d: u64, fallback: bool) -> unit needs { native } {
+    let steps = if prev == 0 { 0 } else { cell(prev) };
+    let service = slot_type(d, 1);
+    must(prev == 0 || get(prev, 1) == service, "mismatched service");
+    must(steps < 32 && cell(28) < 4096, "effect limit");
+    let base = add(350000, mul(cell(28), 8));
+    inc(28);
+    set(base, add(steps, 1));
+    put(base, 1, service);
+    put(base, 2, get(d, 7) | if prev == 0 { 0 } else { get(prev, 2) });
+    put(base, 3, d);
+    put(base, 4, if fallback { 1 } else { 0 });
+    put(base, 5, prev);
+    unknown(base)
+}
+
+fn perform(base: u64) -> unit needs { native } {
+    must(get(base, 1) == cell(8), "wrong service type");
+    must((get(current_fn(), 7) & get(base, 2)) == get(base, 2), "missing effect for run");
+    let count = cell(base);
+    let end = fold i in range(count) with prev = base {
+        put(389000, sub(sub(count, i), 1), prev);
+        get(prev, 5)
+    };
+    let service = reserve(cell(8));
+    let output = scratch(0);
+    emit(33); unsigned(service);
+    for i in range(count) {
+        let step = get(389000, i);
+        if i != 0 {
+            // Check the tag before passing the unwrapped payload forward.
+            emit(34); unsigned(output);
+            constant(1); emit(131); constant(get(step, 4)); emit(81);
+            emit(4); emit(126);
+            emit(32); unsigned(output); constant(1); emit(136)
+        };
+        emit(32); unsigned(service);
+        emit(16); unsigned(function_index(sub(get(step, 3), descriptor(0)) / 72));
+        if i != 0 { emit(5); emit(32); unsigned(output); emit(11) }
+    };
+    unknown(5)
+}
+
+fn action_step(p: u64) -> unit needs { native } {
+    let name = field(2);
+    let t = cell(8);
+    phase(2);
+    if p == 22 {
+        need(")");
+        perform(field(3))
+    } else {
+        if is_at(name, "defer") {
+            need(")");
+            must(t == 126, "expected u64 input");
+            plan(0, field(3), false)
+        } else {
+            must(t >= 350000, "expected a deferred effect");
+            need(",");
+            if is_at(name, "run") {
+                save(3, t);
+                phase(22);
+                expression(1)
+            } else {
+                let d = handler();
+                need(")");
+                plan(t, d, is_at(name, "recover"))
+            }
+        }
     }
 }
 
@@ -610,7 +732,13 @@ fn atom() -> unit needs { native } {
         } else {
             let name = ident();
             if eat("(") {
-                call(name)
+                if is_at(name, "defer") || is_at(name, "run") ||
+                        is_at(name, "and_then") || is_at(name, "recover") {
+                    save(2, name);
+                    if is_at(name, "defer") { save(3, handler()); need(",") };
+                    phase(21);
+                    expression(1)
+                } else { call(name) }
             } else {
                 let b = lookup(name);
                 require(b != 0, "unknown binding", pos(name));
@@ -679,8 +807,13 @@ fn reduction(p: u64) -> unit needs { native } {
     let fold_loop = field(10) == 1;
     if p == 13 {
         must(cell(8) == 126, "expected u64 range");
-        must(cell(10) <= 65536, "range must be bounded by 65536");
-        save(4, cell(10));
+        if cell(27) == 0 {
+            must(cell(10) <= 65536, "range must be bounded by 65536")
+        } else {
+            must(cell(9) <= 16777216, "range exceeds runtime limit");
+            if cell(10) > 16777216 { limit_top(16777216) }
+        };
+        save(4, if cell(10) > 16777216 { 16777216 } else { cell(10) });
         save(9, reserve(126));
         emit(33); unsigned(field(9));
         need(")");
@@ -695,7 +828,7 @@ fn reduction(p: u64) -> unit needs { native } {
         }
     } else {
         if p == 14 {
-            must(cell(8) != 3 && cell(8) != 64, "invalid accumulator");
+            must(cell(8) != 3 && cell(8) != 64 && cell(8) < 350000, "invalid accumulator");
             save(6, cell(8));
             // The initial value's bounds need not hold on later iterations.
             unknown(cell(8));
@@ -960,7 +1093,8 @@ fn step() -> unit needs { native } {
     if p >= 10 && p <= 12 { statements(p) };
     if p >= 13 && p <= 15 { reduction(p) };
     if p >= 16 && p <= 18 { match_result(p) };
-    if p == 20 { finish_function() }
+    if p == 20 { finish_function() };
+    if p == 21 || p == 22 { action_step(p) }
 }
 
 fn compile() -> unit needs { native } {
@@ -970,7 +1104,7 @@ fn compile() -> unit needs { native } {
     for t in range(sub(cell(1), 1)) {
         if kind(t) == 1 && is_at(t, "fn") { inc(24) };
         if kind(t) == 1 && is_at(add(t, 1), "(") &&
-            (is_at(t, "emit_byte") || is_at(t, "print") || is_at(t, "write")) {
+            (is_at(t, "emit_byte") || is_at(t, "write_cells") || is_at(t, "print") || is_at(t, "write")) {
             set(23, 1)
         }
     };
@@ -987,14 +1121,17 @@ fn compile() -> unit needs { native } {
 }
 
 fn main() -> unit needs { native, stdin, stdout, args, fs } {
-    let file = argc() >= 3 && equal(arg(sub(argc(), 2)), "-o");
-    let n = if file { sub(argc(), 2) } else { argc() };
+    let first = if argc() > 0 && equal(arg(0), "--runtime") { 1 } else { 0 };
+    set(27, first);
+    let files = sub(argc(), first);
+    let file = files >= 3 && equal(arg(sub(argc(), 2)), "-o");
+    let n = if file { sub(files, 2) } else { files };
     if n == 0 {
         load_source(false)
     } else {
         for i in range(n) {
-            require(!equal(arg(i), "-o"), "usage: oil-wasm sources... [-o output]", 0);
-            match redirect_input(arg(i)) {
+            require(!equal(arg(add(first, i)), "-o"), "usage: oil-wasm sources... [-o output]", 0);
+            match redirect_input(arg(add(first, i))) {
                 ok(opened) { load_source(i != 0) }
                 err(code) { require(false, "cannot open source", cell(0)) }
             }
@@ -1002,7 +1139,7 @@ fn main() -> unit needs { native, stdin, stdout, args, fs } {
     };
     compile();
     if file {
-        let output = redirect(arg(add(n, 1)), 2);
+        let output = redirect(arg(add(first, add(n, 1))), 2);
     };
     write_module()
 }

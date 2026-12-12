@@ -1,7 +1,7 @@
 // One descriptor per declaration. Fields are name token, visibility, result,
 // parameter count, total slots, body start, body length and capabilities.
 // Types start at +8.
-fn descriptor(i: u64) -> u64 { add(300000, mul(i, 72)) }
+fn descriptor(i: u64) -> u64 { add(274000, mul(i, 72)) }
 fn current_fn() -> u64 needs { native } { descriptor(cell(3)) }
 
 // Keep the Oil type distinct during checking even when two values
@@ -107,12 +107,12 @@ fn intern_types() -> u64 needs { native } {
     fold i in range(add(cell(3), cell(23))) with count = 0 {
         let key = type_key(descriptor(i));
         let index = fold j in range(count) with found = count {
-            if get(340000, j) == key { j } else { found }
+            if get(948000, j) == key { j } else { found }
         };
-        put(341000, i, index);
+        put(950000, i, index);
         if index == count {
-            put(340000, index, key);
-            put(342000, index, descriptor(i));
+            put(948000, index, key);
+            put(952000, index, descriptor(i));
             add(count, 1)
         } else { count }
     }
@@ -123,7 +123,7 @@ fn signatures() -> unit needs { native } {
     section_start();
     unsigned(count);
     for i in range(count) {
-        let d = get(342000, i);
+        let d = get(952000, i);
         emit(96);
         unsigned(get(d, 3));
         for j in range(get(d, 3)) { emit(wasm_type(slot_type(d, j))) };
@@ -139,12 +139,12 @@ fn signatures() -> unit needs { native } {
         section_start();
         emit(1);
         emit_name("oil"); emit_name("emit_byte");
-        emit(0); unsigned(get(341000, cell(3)));
+        emit(0); unsigned(get(950000, cell(3)));
         section_end(2)
     };
     section_start();
     unsigned(cell(3));
-    for i in range(cell(3)) { unsigned(get(341000, i)) };
+    for i in range(cell(3)) { unsigned(get(950000, i)) };
     section_end(3)
 }
 
@@ -200,7 +200,7 @@ fn local_runs(d: u64) -> u64 needs { native } {
     let params = get(d, 3);
     fold j in range(sub(get(d, 4), params)) with runs = 0 {
         let t = wasm_type(slot_type(d, add(params, j)));
-        let next = add(343000, mul(runs, 2));
+        let next = add(954000, mul(runs, 2));
         if runs == 0 || cell(sub(next, 1)) != t {
             set(next, 1);
             put(next, 1, t);
@@ -220,7 +220,7 @@ fn bodies() -> unit needs { native } {
         let runs = local_runs(d);
         unsigned(add(get(d, 6), add(1, mul(runs, 2))));
         unsigned(runs);
-        copy(343000, mul(runs, 2));
+        copy(954000, mul(runs, 2));
         copy(get(d, 5), get(d, 6))
     };
     section_end(10)

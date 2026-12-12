@@ -94,6 +94,44 @@ checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
   recursion or while loops. The Linux
   compiler still emits ELF directly.
 
+## Deferred effects
+
+`defer(handler, input)` captures a u64 input immediately. Each handler
+takes that u64 and a bool, bytes or u64 service and returns a result.
+`and_then(plan, next)` passes on success payloads, and
+`recover(plan, fallback)` passes on error payloads. Both return new plans.
+`run(plan, service)` evaluates its service once, checks the union of
+the required capabilities at compile time and returns the final result.
+Plans are local, statically resolved and limited to 32 steps, with up to
+4,096 plan expressions per module. All handlers must be declared earlier.
+
+## Runtime checks and Crude integration
+
+Pass `--runtime` first to compile applications with workspace indices
+and ranges that depend on runtime state. This raises the source limit
+to 256 KiB, the function limit to 1,024 and the per-range limit to
+16,777,216. Unresolved memory accesses and range counts receive unsigned
+64-bit bounds checks before narrowing. Violations trap synchronously
+with a `WebAssembly.RuntimeError`. The default compiler still requires
+proofs of these bounds at compile time. Neither mode provides a total
+execution budget. Arithmetic and capability checks remain mandatory.
+
+This mode also enables `fault(message, offset)` requiring `native`, which
+traps without exporting the diagnostic, and `write_cells(start, count)`
+requiring `native, stdout`. The latter checks the entire workspace range
+and a maximum count of 4,096 before sending the low byte of each cell to
+`oil.emit_byte`. It returns zero. Include the output callback when
+instantiating a module that uses output even in a private helper.
+
+To verify a real UI built from [Crude](https://github.com/nearbycoder/crude),
+supply a separate checkout. The [optional fixture](verify-crude.sh)
+compiles the unmodified Button sources with a two-call entry point
+and compares all 182,528 RGB cells with a native Oil executable.
+
+```sh
+CRUDE_ROOT=/absolute/path/to/crude ./verify.sh
+```
+
 ## Host output
 
 Use `write(value)` or `print(value)` with `needs { stdout }`. They
