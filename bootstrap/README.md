@@ -175,6 +175,9 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   `u64`. [Inclusive ranges](tests/ranges/) such as `u8[1..=100]` further
   restrict parameters, returns, fields and locals. Up to 8,192 restricted
   parameters and returns share one table. Fields and locals use no entries.
+* [Signed widths](tests/signed-narrow/) `i8`, `i16` and `i32` use one
+  word and the same checks as an explicit `i64` interval. For example,
+  `fn delta(x:i8,y:i8)->i16{x-y}` proves the difference fits in `i16`.
 * [While loops](while.oil) re-evaluate a boolean before each iteration.
   `while cell(0) == 0 { handle_event() };` continues until the handler
   changes the flag. The condition and body both require their declared
@@ -743,4 +746,4 @@ cover that arithmetic on both CPU targets.
 | Widget state and handlers | Typed records, immutable updates and statically bound effect handlers | First-class callback values |
 | Coordinates | Checked unsigned arithmetic, [signed](lib/int/) and [fixed-point](lib/fixed/) libraries | Built-in signed and fractional types |
 | Rendering | Separate pixel array with 16,777,216 entries | Larger surfaces and independent array allocation |
-| Desktop targets | Linux ELF, [macOS Mach-O and Windows PE](../docs/platform-bootstrap.md) | Native Windows and Intel Mac verification |
+| Desktop targets | Linux ELF, [macOS Mach-O and Windows PE](../docs/platform-bootstrap.md) | Full Windows frontend and Intel Mac hardware verification |

@@ -11,8 +11,10 @@ Oil source files. It can compile its own six sources and the unmodified
 
 Linux x64, Linux ARM64 under QEMU and the rebuilt PE generator under
 Wine produced byte-identical copies of both tools. Under Wine,
-`oil-linux.exe` rebuilt both Linux compilers byte for byte. Native Windows
-execution remains unverified.
+`oil-linux.exe` rebuilt both Linux compilers byte for byte. On native Windows
+x64 the same two-stage self-build reproduced the PE generator, the
+Windows-hosted Linux compiler and both Linux seeds. See the
+[platform matrix](../../../docs/platform-bootstrap.md) for the tested revisions.
 
 From the Oil repository root, use a fresh directory for the output.
 
@@ -944,3 +946,24 @@ The other bundled cases cover the no-argument programs and
 an empty first argument and a space in the second and exit with status 2.
 The Linux verifier adds Unicode and long arguments and device errors
 such as `/dev/full`. With Wine enabled it also runs the generated command file.
+
+### Native Windows verification over SSH
+
+From a trusted Linux checkout run this against a configured OpenSSH alias
+for an x64 Windows machine with a known host key and noninteractive login.
+
+```bash
+python3 -IB bootstrap/targets/windows/verify-ssh.py WINDOWS_HOST
+```
+
+The [runner](verify-ssh.py) builds a fresh test bundle on Linux, adds
+the [portable cases](../../tests/portable/windows.py) and sends it via
+SFTP. The Windows SSH and SFTP sessions must use the same user profile
+with SFTP starting at its root. It needs Windows PowerShell, tar.exe,
+cmd.exe, findstr.exe and fc.exe. No compiler installation is needed.
+
+The runner compares the archive SHA-256 before extraction. It checks
+both command exit codes and the two expected completion lines. It
+removes its random directory under the user's local temporary directory
+on success or failure. If disconnected during cleanup, use the directory
+name in the SFTP log to inspect any remaining files.
