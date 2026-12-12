@@ -33,6 +33,53 @@ fn j_special_string(start: u64, special: u64, end: u64, select: bool) -> u64 nee
     }
 }
 
+// A numeric span in an object needs at least one digit and room for
+// a delimiter on the same page. On failure the full reader resumes at
+// the original document and provides the ordinary positional diagnostic.
+fn j_span_digits(start: u64, end: u64) -> u64 needs { native } {
+    let n = j_short_digits(packed_word(start));
+    let stop = wrap_add(start, n);
+    if n == 0 || stop >= end { wrap_add(end, 1) } else {
+        if n < 8 { stop } else {
+            j_set(27, stop);
+            while cell(27) < end && ascii_is_digit(packed_get(cell(27))) { j_inc(27) };
+            cell(27)
+        }
+    }
+}
+
+fn j_span_exponent(start: u64, end: u64) -> u64 needs { native } {
+    let sign = packed_get(start);
+    let digits = if sign == 43 || sign == 45 { wrap_add(start, 1) } else { start };
+    j_span_digits(digits, end)
+}
+
+fn j_span_number(start: u64, end: u64, select: bool) -> u64 needs { native } {
+    let failed = wrap_add(end, 1);
+    let digits = if packed_get(start) == 45 { wrap_add(start, 1) } else { start };
+    let first = packed_get(digits);
+    let point = j_span_digits(digits, end);
+    let before = wrap_sub(point, digits);
+    if point >= end || (first == 48 && before > 1) { failed } else {
+        let fraction = packed_get(point) == 46;
+        let stop = if fraction { j_span_digits(wrap_add(point, 1), end) } else { point };
+        if stop >= end { failed } else {
+            let exponent = (packed_get(stop) | 32) == 101;
+            if select {
+                // Never copy a token that the normal printer may normalize.
+                let places = sat_sub(stop, wrap_add(point, 1));
+                if exponent || !j_keep_decimal(before, first, places) { failed } else {
+                    j_set(21, start);
+                    j_set(22, wrap_sub(stop, start));
+                    stop
+                }
+            } else {
+                if exponent { j_span_exponent(wrap_add(stop, 1), end) } else { stop }
+            }
+        }
+    }
+}
+
 // A raw projection can replay an earlier value's syntax. Every byte must
 // either match its recorded literal or be part of a validated token. A
 // mismatch resumes the full reader at the start of the current document.
@@ -41,7 +88,8 @@ fn j_special_string(start: u64, special: u64, end: u64, select: bool) -> u64 nee
 // String scans use a zero length at or beyond the boundary. Other steps
 // advance at most 23 bytes each across at most 256 steps, well inside
 // the workspace even at the end of the 64 KiB input page.
-// Opcodes are 0 literal, 1 unsigned integer, 2 boolean, 3 string, 4 projection.
+// Opcodes are 0 literal, 1 short integer, 2 boolean, 3 numeric span,
+// 4 numeric projection, 5 string, 6 string projection.
 fn j_batch() -> unit needs { native, stdin, stdout } {
     let end = wrap_add(256, cell(1));
     let flags = cell(8);
@@ -70,9 +118,7 @@ fn j_batch() -> unit needs { native, stdin, stdout } {
                 if op == 1 {
                     // Only short canonical unsigned integers take this path.
                     let word = packed_word(next);
-                    // Both byte sums have a clear high bit exactly for
-                    // 0x30..0x39. Valid digits cannot borrow or carry
-                    // into the first non-digit byte.
+                    // Keep j_short_digits inline in the common case.
                     let digits = trailing_zeros((wrap_sub(word, 3472328296227680304)
                         | wrap_add(word, 5063812098665367110)) & 9259542123273814144) / 8;
                     // A count of zero or eight needs the full reader.
@@ -82,28 +128,28 @@ fn j_batch() -> unit needs { native, stdin, stdout } {
                         wrap_add(next, digits)
                     }
                 } else {
-                    if op >= 3 {
+                    if op >= 5 {
                         // 23586 packs the quote and backslash bytes (0x5c22).
                         let quote = packed_find_special(next, sat_sub(end, next), 23586);
                         if quote >= end || packed_get(quote) != 34 {
-                            j_special_string(next, quote, end, op == 4)
+                            j_special_string(next, quote, end, op == 6)
                         } else {
-                            if op == 4 {
+                            if op == 6 {
                                 let from = put_cell(21, next);
                                 let size = put_cell(22, wrap_sub(quote, next));
                             };
                             wrap_add(quote, 1)
                         }
                     } else {
-                        if op == 0 {
-                            next
-                        } else {
+                        if op == 2 {
                             let word = packed_word(next);
                             if (word & 4294967295) == 1702195828 {
                                 wrap_add(next, 4)
                             } else {
                                 if (word & 1099511627775) == 435728179558 { wrap_add(next, 5) } else { failed }
                             }
+                        } else {
+                            if op == 0 { next } else { j_span_number(next, end, op == 4) }
                         }
                     }
                 }

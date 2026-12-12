@@ -695,6 +695,47 @@ def test_packed():
     print(f"{ARCH}: repeated raw paths, schema changes, duplicate keys and packed-page boundaries passed")
 
 
+def test_numeric_projections():
+    # Signed values, short and long integers, changing decimal scales and
+    # normalized exponents all occur at both selected and skipped positions.
+    tokens = [
+        b"0", b"-0", b"-10.00", b"1234567", b"12345678", b"9007199254740993",
+        b"12345678901234567890123456789", b"0.000001", b"0.0000001",
+        b"-0.00000000", b"0.00000000", b"15.0230000", b"1.00e+6", b"-4.02E-12",
+    ]
+    rows = [
+        b'{"scale":-7.10e+3,"item":{"v":' + v + b'},"n":' + tokens[-i-1] + b'}'
+        for i, v in enumerate(tokens)
+    ]
+    rows.insert(0, b'{"scale":-1.23,"item":{"v":1},"n":-9.99}')
+    rows.append(b'{"scale":-2.34,"item":{"v":31,"v":76},"n":5}')
+    data = b"\n".join(rows * 160)
+    for flags in ("-r", "-rc", "-je", "--raw-output0"):
+        compare(data, flags, ".item.v")
+    compare(data + b'{"item":{"v":false}}', "-re", ".item.v")
+    compare(data + b'{"item":{"v":null}}', "-re", ".item.v")
+    sample = b'{"x":-37.5,"y":7.81e-1234,"z":-14567890123456}'
+    for split in range(1, len(sample), 3):
+        page = b" " * (65536 - len(sample) - split) + sample * 3
+        compare(page, "-r", ".x")
+    # Unsupported spellings must fail in the full parser at exactly the
+    # same offset. Keep only complete earlier results on the output stream.
+    command = [*RUNNER, OUT / f"ojq-{ARCH}"]
+    rejected = 0
+    for token in (b"-", b"+3", b"00", b"-01", b"1.", b"1.e1", b"2E",
+                  b"7e+", b"2.3e-", b"-1e++0", b"-.123", b"9\xfc", b"1\xe0\x80"):
+        for target in (b"-37.5", b"7.81e-1234", b"-14567890123456"):
+            stream = sample * 6 + sample.replace(target, token)
+            slow = subprocess.run([*command, "--unbuffered", "-r", ".x"],
+                                  input=stream, capture_output=True, timeout=10)
+            fast = subprocess.run([*command, "-r", ".x"], input=stream, capture_output=True, timeout=10)
+            assert slow.returncode == fast.returncode == 5, (token, target, slow, fast)
+            assert slow.stdout == fast.stdout == b"-37.5\n" * 6, (token, target, slow, fast)
+            assert slow.stderr == fast.stderr, (token, target, slow.stderr, fast.stderr)
+            rejected += 1
+    print(f"{ARCH}: packed numeric projections and {rejected} malformed-number comparisons passed")
+
+
 def test_packed_rejection():
     # Compare diagnostics after a successful batch with those from the same
     # isolated invalid record. The fast path must not emit its matching field.
@@ -742,3 +783,4 @@ if __name__ == "__main__":
     test_pipe()
     test_packed()
     test_packed_rejection()
+    test_numeric_projections()

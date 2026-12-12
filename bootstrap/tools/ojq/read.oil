@@ -169,6 +169,13 @@ fn j_record(end: u64, kind: u64, node: u64) -> unit needs { native } {
     }
 }
 
+// Before the first non-digit, no byte can borrow or carry into the
+// next lane. The two results both have a clear high bit for 0x30..0x39.
+fn j_short_digits(word: u64) -> u64 {
+    trailing_zeros((wrap_sub(word, 3472328296227680304)
+        | wrap_add(word, 5063812098665367110)) & 9259542123273814144) / 8
+}
+
 fn j_sample(c: u64, mode: u64) -> u64 needs { native, stdin } {
     let start = wrap_add(256, cell(0));
     let node = j_atom(c);
@@ -177,10 +184,14 @@ fn j_sample(c: u64, mode: u64) -> u64 needs { native, stdin } {
         if tag == 4 {
             // Include the opening quote in the static part. Only scalar
             // nodes retained by the reader can identify a selected value.
-            j_record(wrap_add(start, 1), 3, if mode == 0 { node } else { 0 })
+            j_record(wrap_add(start, 1), 5, if mode == 0 { node } else { 0 })
         } else {
             if tag == 3 {
-                j_record(start, 1, 0)
+                // A short unsigned integer can be checked in one word.
+                // Keep a general numeric step for every other spelling.
+                let size = cell(j_get(node, 1));
+                let short = size < 8 && j_short_digits(packed_word(start)) == size;
+                j_record(start, if short { 1 } else { 3 }, if mode == 0 { node } else { 0 })
             } else {
                 if tag == 2 || tag == 1 { j_record(start, 2, 0) }
             }
@@ -190,12 +201,13 @@ fn j_sample(c: u64, mode: u64) -> u64 needs { native, stdin } {
 }
 
 fn j_finish_sample() -> unit needs { native } {
-    if cell(18) != 0 && cell(20) != 0 && cell(cell(20)) == 4 {
+    if cell(18) != 0 && cell(20) != 0 && (cell(cell(20)) == 4 || cell(cell(20)) == 3) {
         j_record(wrap_add(256, cell(0)), 0, 0);
         if cell(18) != 0 {
             let found = fold i in range(cell(17)) with matched = false {
-                if j_get(11298, i) == 3 && j_get(11554, i) == cell(20) {
-                    j_put(11298, i, 4);
+                let op = j_get(11298, i);
+                if op != 0 && j_get(11554, i) == cell(20) {
+                    j_put(11298, i, if op == 5 { 6 } else { 4 });
                     true
                 } else {
                     matched

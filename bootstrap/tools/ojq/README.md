@@ -182,8 +182,11 @@ expanded filter must fit in 4,096 bytes.
 
 For raw output paths consisting of object keys, the first fully parsed object
 can supply a template for subsequent objects. It records the exact syntax
-and decoded field selection. Variable spans accept strings, short unsigned
-integers and booleans. Packed scans locate control bytes, non-ASCII bytes,
+and decoded field selection. Variable spans accept strings, JSON numbers
+and booleans. Simple string and numeric selections can use packed output.
+Numbers are checked for signs, leading zeroes, fractions and exponents.
+If a selected number needs formatting, the regular reader and printer
+handle the record. Packed scans locate control bytes, non-ASCII bytes,
 quotes and backslashes. The regular string decoder handles escapes and UTF-8.
 Every byte must still match the template or the lexical rules. The matcher
 emits only after checking the entire object, including the part after the
@@ -191,8 +194,9 @@ selected field. A changed key, unsupported value or split token returns
 control to the full reader at the original offset. The matcher keeps the
 template across a single miss and relearns it on a second consecutive miss.
 
-A template has at most 256 steps. The optimization reuses the existing
-workspace. It flushes the output batch before a refill, a diagnostic or
+A template has at most 256 steps. A short literal at the end of the
+document is checked alongside the page boundary. The optimization reuses
+the existing workspace. It flushes the output batch before a refill, a diagnostic or
 a switch back to the regular reader, including on short pipe reads.
 
 ## Verify

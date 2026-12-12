@@ -156,6 +156,12 @@ fn j_decimal(start: u64, before: u64, fraction: u64, exponent: u64) -> unit need
     }
 }
 
+// A plain decimal keeps its input spelling unless its adjusted exponent
+// may require scientific notation. Projection and printing must agree.
+fn j_keep_decimal(before: u64, first: u64, fraction: u64) -> bool {
+    before > 1 || first != 48 || fraction < 7
+}
+
 fn j_print_decimal(text: u64) -> unit needs { native, stdout } {
     let negative = j_get(text, 1) == 45;
     let start = wrap_add(text, if negative { 2 } else { 1 });
@@ -175,7 +181,7 @@ fn j_print_decimal(text: u64) -> unit needs { native, stdout } {
     };
     // A larger exponent remains valid JSON, but is outside this formatter's
     // conversion domain. Emit the exact lexeme instead of rounding its value.
-    if exponent > 1000000000 || (marker == end && (before > 1 || cell(start) != 48 || fraction < 7)) {
+    if exponent > 1000000000 || (marker == end && j_keep_decimal(before, cell(start), fraction)) {
         j_raw(text)
     } else {
         if negative { j_emit(45) };
