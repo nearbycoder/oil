@@ -1,0 +1,24 @@
+// Report a length only after the entire payload has arrived.
+const LIMIT: u64 = 4096;
+
+fn main() -> unit needs { native, stdin, stdout } {
+    while true {
+        match frame_next(0, FRAME_HEADER + LIMIT, LIMIT) {
+            ok(item) {
+                match item {
+                    none { break }
+                    some(size) { print(size) }
+                }
+            }
+            err(code) {
+                if code == FRAME_TRUNCATED {
+                    let stopped = fault("truncated frame after bytes", cell(0));
+                };
+                if code == FRAME_TOO_LARGE {
+                    let stopped = fault("payload exceeds limit", LIMIT);
+                };
+                let stopped = fault("frame input error", code);
+            }
+        }
+    }
+}

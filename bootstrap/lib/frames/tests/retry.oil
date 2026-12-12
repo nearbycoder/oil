@@ -1,0 +1,44 @@
+// Exactly eight bytes of frame storage fit after the two control cells.
+const READER: u64 = 4194301;
+const START: u64 = (READER + 2) * 8;
+
+private fn refused(r: result<option<u64>, u64>, code: u64, kept: u64) -> unit needs { native } {
+    match r {
+        ok(item) { let failed = fault("unexpected frame success", code); }
+        err(actual) {
+            if actual != code { let failed = fault("wrong error", actual); };
+            if cell(READER) != kept { let failed = fault("wrong prefix", cell(READER)); }
+        }
+    }
+}
+
+private fn retry() -> result needs { native, stdin, stdout } {
+    refused(frame_next(18446744073709551615, 8, 4), 22, 0);
+    refused(frame_next(READER, 9, 4), 22, 0);
+    refused(frame_next(READER, 3, 4), FRAME_NO_ROOM, 0);
+    refused(frame_next(READER, 7, 4), FRAME_NO_ROOM, 4);
+    refused(frame_next(READER, 3, 4), 22, 4);
+    refused(frame_next(READER, 8, 3), FRAME_TOO_LARGE, 4);
+
+    // Retry the retained header, then deliver the following empty frame.
+    let first = try frame_next(READER, 8, 4);
+    let size = match first {
+        none { fault("missing payload", 0) }
+        some(n) { n }
+    };
+    let sent = try packed_write(START + FRAME_HEADER, size);
+    let second = try frame_next(READER, 4, 0);
+    match second {
+        none { let failed = fault("missing empty frame", 0); }
+        some(n) { if n != 0 { let failed = fault("wrong length", n); } }
+    };
+    let last = try frame_next(READER, 4, 0);
+    match last { none { ok(0) } some(n) { err(n) } }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    match retry() {
+        ok(done) {}
+        err(code) { let failed = fault("retry failed", code); }
+    }
+}

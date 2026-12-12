@@ -103,6 +103,35 @@ Its stdin and stdout calls are blocking. A nonblocking caller can pause
 between deliveries by retaining the unread input and cursor, and must
 keep the frame stable until any pending output has finished.
 
+## Read one frame from stdin
+
+On Linux, compile [input.oil](input.oil) after `frames.oil` for
+`frame_next(reader, capacity, limit) -> result<option<u64>, u64>`.
+It needs `native, stdin` and reads only as far as the next frame boundary.
+It repeats short reads and can block until the whole frame arrives.
+
+* `ok(none)` means EOF between frames.
+* `ok(some(size))` delivers a complete payload, including `some(0)` for
+  an empty frame. Use it before the next call.
+* `err(FRAME_TRUNCATED)` means EOF inside a header or payload.
+
+Reserve two cells starting at cell index `reader`, followed by `capacity`
+packed bytes for the wire frame, including at least four bytes for the
+header. Initialize the first cell to zero. It
+counts retained bytes and resets on delivery. The second cell is scratch.
+The payload starts at byte `8 * (reader + 2) + FRAME_HEADER`. For example,
+[lengths.oil](examples/lengths.oil) uses cells 0 and 1 and a 4,100-byte
+buffer starting at byte 16. It prints one length per complete frame.
+
+On error, keep the count and prefix intact. With `FRAME_NO_ROOM`, grow
+the buffer in place and retry. The reader checks room for the header
+before reading it and room for the whole payload before reading any of
+it. `FRAME_TOO_LARGE` means the declared length exceeds the payload limit
+or workspace maximum. Raise the limit only if the message is acceptable.
+An invalid workspace range or count above capacity gives `err(22)`.
+Read errors pass through as Linux errno values. After `err(11)` (EAGAIN),
+wait for more input before retrying. The example stops on any error.
+
 ## Stream example with contiguous input
 
 [clip.oil](examples/clip.oil) keeps up to eight bytes of each message and
@@ -138,6 +167,9 @@ The [Oil contracts](tests/contracts.oil) use independently populated bytes,
 every short prefix of a 260-byte frame, guard bytes, 1,183 in-place layouts
 and the workspace boundaries. They retry each split after capacity and
 limit failures and reuse a one-byte input buffer. The [driver](tests/verify.py)
-checks compiler rejections and compares both examples' binary output,
+checks compiler rejections and compares the clip and echo filters' binary output,
 diagnostics and exit status against Python-generated streams, including
 split headers, empty messages, truncated tails and oversized lengths.
+For `frame_next`, it checks [retries](tests/retry.oil) at the workspace
+end, bytewise reads, delivery before EOF, truncation, EAGAIN, a closed
+output pipe and failed writes to `/dev/full`.

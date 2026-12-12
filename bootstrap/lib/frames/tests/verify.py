@@ -1,12 +1,17 @@
 """Check both Linux targets and compare the examples with independent wire bytes."""
 
+import fcntl
 import json
 import os
 import platform
 import random
+import select
+import signal
 import struct
 import subprocess
 import tempfile
+import termios
+import time
 from pathlib import Path
 
 FLAGS = ["--must-use", "--strict-borrows"]
@@ -18,10 +23,11 @@ if os.environ.get(TARGETS[GUEST]):
     RUNNERS[GUEST] = [os.environ[TARGETS[GUEST]]]
 
 
-def run(command, data=None, status=0, error=b"", *, stdin=None):
-    got = subprocess.run(command, input=data, stdin=stdin, capture_output=True, timeout=20)
+def run(command, data=None, status=0, error=b"", *, stdin=None, stdout=subprocess.PIPE):
+    got = subprocess.run(command, input=data, stdin=stdin, stdout=stdout, stderr=subprocess.PIPE,
+                         timeout=20)
     if (got.returncode, got.stderr) != (status, error):
-        raise AssertionError((command, got.returncode, got.stderr, got.stdout[:250], error))
+        raise AssertionError((command, got.returncode, got.stderr, (got.stdout or b"")[:250], error))
     return got.stdout
 
 
@@ -31,6 +37,7 @@ def rejections(compiler, tmp):
         ("let r=frame_read(s,0,1);", "discarded result"),
         ("let r=frame_feed(s,0,packed_slice(9,1),0,1);", "discarded result"),
         ("let r=frame_finish(s,0,1);", "discarded result"),
+        ("let r=frame_next(0,8,4);", "discarded result"),
         ("let r=frame_feed(s,0,s,0,1);", "cannot pass borrowed source to mutable parameter"),
         ("borrow b=s;let r=frame_feed(b,0,packed_slice(9,1),0,1);",
          "borrowed slice requires borrow parameter"),
@@ -38,8 +45,9 @@ def rejections(compiler, tmp):
         ("let r=frame_write(s,0,s,1);", "cannot pass borrowed source to mutable parameter"),
         ("borrow b=s;let r=frame_write_within(b,0,4,1,1);", "borrowed slice requires borrow parameter"),
     ]:
-        caller.write_text("fn main()->unit needs{native}{let s=packed_slice(0,8);" + body + "}")
-        output = run([*compiler, "check", *FLAGS, "--json", "frames.oil", caller], status=2)
+        caller.write_text("fn main()->unit needs{native,stdin}{let s=packed_slice(0,8);" + body + "}")
+        output = run([*compiler, "check", *FLAGS, "--json", "frames.oil", "input.oil", caller],
+                     status=2)
         issue, = json.loads(output)["diagnostics"]
         if issue["file"] != str(caller) or not issue["message"].startswith(message):
             raise AssertionError((body, issue))
@@ -85,13 +93,72 @@ def exercise(program, chunk, keep):
         check(good + struct.pack(">I", length), good, f"frame exceeds limit {length}\n".encode())
 
 
+def lengths(program):
+    empty = frame(b"")
+    message = frame(b"\0\xffA")
+    if run(program, b"") != b"":
+        raise AssertionError("clean EOF produced a length")
+    for tail in (message[:2], message[:-1]):
+        error = f"truncated frame after bytes {len(tail)}\n".encode()
+        if run(program, empty + tail, 2, error) != b"0\n":
+            raise AssertionError("truncation lost the empty frame or published the partial one")
+    if run(program, frame(bytes(4096)) + struct.pack(">I", 4097), 2,
+           b"payload exceeds limit 4096\n") != b"4096\n":
+        raise AssertionError("wrong length at the payload limit")
+
+    # Force short reads and require delivery while the writer is still open.
+    with subprocess.Popen(program, stdin=-1, stdout=-1, stderr=-1, bufsize=0) as p:
+        try:
+            deadline = time.monotonic() + 5
+            for byte in message + empty:
+                p.stdin.write(bytes([byte]))
+                while fcntl.ioctl(p.stdin, termios.FIONREAD, bytes(4)) != bytes(4):
+                    if p.poll() is not None or time.monotonic() >= deadline:
+                        raise AssertionError("short read stalled")
+                    time.sleep(0.001)
+            for byte in b"3\n0\n":
+                if not select.select([p.stdout], [], [], 5)[0] or p.stdout.read(1) != bytes([byte]):
+                    raise AssertionError("wrong or missing length before EOF")
+            if p.communicate(timeout=5) != (b"", b"") or p.returncode != 0:
+                raise AssertionError("unexpected result at EOF")
+        finally:
+            if p.poll() is None:
+                p.kill()
+
+    # The same partial payload on an open nonblocking pipe gives EAGAIN.
+    reader, writer = os.pipe2(os.O_NONBLOCK)
+    try:
+        os.write(writer, empty + message[:-1])
+        if run(program, stdin=reader, status=2, error=b"frame input error 11\n") != b"0\n":
+            raise AssertionError("wrong output on EAGAIN")
+    finally:
+        os.close(reader)
+        os.close(writer)
+
+    reader, writer = os.pipe()
+    os.close(reader)
+    try:
+        run(program, empty, stdout=writer, status=-signal.SIGPIPE)
+    finally:
+        os.close(writer)
+    with open("/dev/full", "wb") as full:
+        run(program, empty, stdout=full, status=2)
+
+
 def verify(tmp):
     images = {}
     for cpu, runner in RUNNERS.items():
         compiler = [*runner, f"../../seeds/oil-{cpu}"]
         rejections(compiler, tmp)
-        for source in ("tests/contracts.oil", "examples/clip.oil", "examples/echo.oil"):
-            args = [*FLAGS, "frames.oil", source]
+        for sources in (
+            ("tests/contracts.oil",),
+            ("examples/clip.oil",),
+            ("examples/echo.oil",),
+            ("input.oil", "tests/retry.oil"),
+            ("input.oil", "examples/lengths.oil"),
+        ):
+            args = [*FLAGS, "frames.oil", *sources]
+            source = sources[-1]
             run([*compiler, "check", *args])
             for target in TARGETS:
                 name = Path(source).stem
@@ -106,7 +173,11 @@ def verify(tmp):
             raise AssertionError("unexpected contract test output")
         exercise([*runner, images[target, "clip"]], chunk=4100, keep=8)
         exercise([*runner, images[target, "echo"]], chunk=257, keep=4096)
-        print(f"{target} passed frame contracts, strict diagnostics and binary stream tests.")
+        payload = b"\x00\xffA\x80"
+        if run([*runner, images[target, "retry"]], frame(payload) + frame(b"")) != payload:
+            raise AssertionError("wrong payload after retry")
+        lengths([*runner, images[target, "lengths"]])
+        print(f"{target} passed frame contracts, strict diagnostics, stream and pipe tests.")
     if GUEST in RUNNERS:
         print("Both seeds emitted identical images per target.")
     else:

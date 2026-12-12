@@ -1,0 +1,59 @@
+// Keep framing failures outside the Linux errno range.
+const FRAME_TRUNCATED: u64 = 4096;
+const FRAME_TOO_LARGE: u64 = 4097;
+const FRAME_NO_ROOM: u64 = 4098;
+
+// Read at most the missing bytes. A zero advance ends the loop at a
+// complete frame or at EOF with no prefix. Never read into the next frame.
+private fn advance(
+    start: u64, used: u64, capacity: u64, limit: u64
+) -> result needs { native, stdin } {
+    match frame_read(packed_slice(start, used), 0, limit) {
+        ok(frame) { if frame.next == used { ok(0) } else { err(22) } }
+        err(problem) {
+            match problem {
+                FrameError.Invalid(code) { err(code) }
+                FrameError.Full(n) { err(FRAME_NO_ROOM) }
+                FrameError.Malformed(size) { err(FRAME_TOO_LARGE) }
+                FrameError.Incomplete(missing) {
+                    if missing > wrap_sub(capacity, used) { err(FRAME_NO_ROOM) } else {
+                        let n = try packed_read(wrap_add(start, used), missing);
+                        if n == 0 && used != 0 { err(FRAME_TRUNCATED) } else { ok(n) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Reserve two cells (retained byte count, scratch error) then capacity
+// packed bytes. Start with cell(reader) = 0. Preserve the prefix on error.
+fn frame_next(
+    reader: u64, capacity: u64, limit: u64
+) -> result<option<u64>, u64> needs { native, stdin } {
+    let status = wrap_add(reader, 1);
+    let start = wrap_mul(wrap_add(reader, 2), 8);
+    if reader > 4194302 || !slice_valid(packed_slice(start, capacity)) || cell(reader) > capacity {
+        err(22)
+    } else {
+        let clear = put_cell(status, 0);
+        while true {
+            let used = cell(reader);
+            match advance(start, used, capacity, limit) {
+                ok(n) {
+                    if n == 0 { break };
+                    let saved = put_cell(reader, wrap_add(used, n));
+                }
+                err(code) {
+                    let failed = put_cell(status, code);
+                    break
+                }
+            }
+        };
+        if cell(status) != 0 { err(cell(status)) } else {
+            let total = cell(reader);
+            let reset = put_cell(reader, 0);
+            ok(if total == 0 { none } else { some(wrap_sub(total, FRAME_HEADER)) })
+        }
+    }
+}
