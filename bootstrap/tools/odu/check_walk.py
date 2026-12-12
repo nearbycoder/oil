@@ -248,6 +248,28 @@ def pattern_records(root):
         compare(root, "-abc", "--exclude-from=-", *paths, stdin=data)
 
 
+def suffix_patterns(root):
+    folder = root / "suffix"
+    (folder / "sub").mkdir(parents=True)
+    (folder / "skip.tmp").mkdir()
+    (folder / "skip.tmp" / "nested").write_bytes(b"pruned")
+    (folder / "alias").symlink_to("sub")
+    for name in (".tmp", "x.tmp", "x.tmpx", "x*", "x?", "x[", "x\\", "x\udcff", "aaaa"):
+        (folder / "sub" / name).write_bytes(b"x")
+    (folder / "keep").hardlink_to(folder / "sub" / "x.tmp")
+    # Check a star spanning slashes, empty prefixes, escaped suffixes and
+    # patterns that must stay on the general glob path.
+    for pattern in ("*.tmp", "*ub/.tmp", "*aaa", r"*\*", r"*\?", r"*\[", r"*\\",
+                    "*\udcff", "*", "*\\", "**.tmp", "*[ax]", "*?.tmp"):
+        compare(root, "-a0bc", "--exclude=" + pattern, "suffix")
+    compare(folder / "sub", "-abc", "--exclude=*.tmp", ".tmp", "x.tmpx")
+    compare(folder, "-aLbc", "--exclude=*//alias/.tmp", ".//alias///")
+    compare(folder, "-skl", "--exclude=*/", "sub///")
+    # Keep header lengths intact across multiple kinds of patterns.
+    compare(folder, "-abc", "--exclude=*.tmp", "--exclude=keep", "--exclude=x?", ".")
+    compare(folder, "-abc", "-X-", ".", stdin=b"*\\?\n*.tmp\0ignored\nx*\nkeep")
+
+
 def lab_cases():
     sys.path.insert(0, str(REPO / "bench"))
     from fixtures import prepare
@@ -589,6 +611,7 @@ if __name__ == "__main__":
         paths(Path(tmp))
         lists(Path(tmp))
         pattern_records(Path(tmp))
+        suffix_patterns(Path(tmp))
         collating_symbols(Path(tmp))
         options(Path(tmp))
         deep(Path(tmp))

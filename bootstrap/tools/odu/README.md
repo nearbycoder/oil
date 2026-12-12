@@ -94,6 +94,9 @@ walk continues with the next name. Exclusions share the listing workspace. Patte
 bytes, `*`, `?`, backslash escaping, bracket sets, ranges and POSIX classes
 in the C locale. Bracket sets also recognize single-byte collating
 symbols and equivalence classes such as `[[.a.]-[.c.]]` and `[[=a=]]`.
+The walker compiles a single leading `*` followed by literal bytes, such
+as `--exclude='*.tmp'`, into a suffix comparison. The star can span
+slashes, so the suffix need not begin at a component boundary.
 
 `--time` prints each modification timestamp and tracks the latest value
 in directory subtotals and the overall total. `--time=access` selects
