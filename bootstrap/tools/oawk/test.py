@@ -173,6 +173,18 @@ def metadata_cases():
             yield args, b"d\ne", args
 
 
+def regex_field_cases():
+    for pattern in [r"(,|;|:)+", r"(1|2|3)+", "xx", "..", "^x+", "a*",
+                    r"a|ab+", r"(a+):", r" +", r"(,|;)(,|;)?", r"(-|_|/)+"]:
+        args = ["-F", pattern, "{print NF,$0,$1,$2,$3,$4,$NF}"]
+        data = b"aa;:abbb,x:xy\n\nxx12dog3cat,0\nxax?__b\n ,,,\n__-///foo_bar---\n"
+        yield args, data, args
+    args = ["-F", "(,|;|:)+", "{s+=$2}END{print s}"]
+    yield args, b"q,,,12\nabc;:;5\nz:8", args
+    args = ["-F", ":+", "-vRS=", "{print NR,NF,$1,$2,$3}"]
+    yield args, b"a::b\nc:d\n\nx::y\nz", args
+
+
 def projection_cases():
     samples = [
         ([], b""),
@@ -438,7 +450,7 @@ def streaming():
 def main():
     streaming()
     count = 0
-    for cases in [metadata_cases, csv_cases, paragraph_cases, separator_cases, source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
+    for cases in [regex_field_cases, metadata_cases, csv_cases, paragraph_cases, separator_cases, source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
         for args, data, expression in cases():
             reference(args, data, expression)
             count += 1
@@ -470,7 +482,7 @@ def main():
     reject(["-F,", "sum", "1"], b"exceeds 1 MiB at record 1", b"0" * 1048577)
     reject(["-F"], b"missing option value")
     reject(["-Z", "print"], b"unknown option")
-    reject(["-F", "..", "print"], b"single-byte")
+    reject(["-F", "(z", "print"], b"invalid FS regex")
     reject(["-v", "foo=1", "print"], b"assignment")
     reject(["print", "-1"], b"invalid field number")
     reject(["print", "1048578"], b"field number too large")

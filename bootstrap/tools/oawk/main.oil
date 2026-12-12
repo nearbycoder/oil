@@ -895,7 +895,7 @@ fn scan() -> unit needs { stdin, native, stdout } {
     if cell(330) != 0 || rs == 256 {
         scan_buffered()
     } else {
-        if cell(4) != 0 && cell(5) == 1 && column > 0 && column <= 1048577 && fs != 32 && fs != 256 && fs != rs {
+        if cell(4) != 0 && cell(5) == 1 && column > 0 && column <= 1048577 && fs != 32 && fs < 256 && fs != rs {
             scan_sum(fs, rs, column)
         } else {
             scan_records()

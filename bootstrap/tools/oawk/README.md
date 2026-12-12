@@ -7,7 +7,7 @@ The executable needs only the kernel. It covers a subset of the
 From the repository root on Linux x64, choose a new output filename.
 
 ```sh
-./bootstrap/seeds/oil-linux-x64 build bootstrap/tools/oawk/records.oil bootstrap/tools/oawk/main.oil -o ./oawk
+./bootstrap/seeds/oil-linux-x64 build bootstrap/tools/oawk/regex.oil bootstrap/tools/oawk/records.oil bootstrap/tools/oawk/main.oil -o ./oawk
 printf 'art,blue,2\nink,green,3' | ./oawk -F, -v OFS=: print NR 2 1
 printf 'a\t3\taction\nb\t7\n' | ./oawk -F '\t' print 1 2
 ```
@@ -40,6 +40,8 @@ and trailing whitespace. With a custom record separator, newlines inside
 a record also separate fields in this mode. Use `-F,`, `-F ','` or
 `-v FS=,` for a literal delimiter. Empty fields are retained. An empty
 record always has zero fields. `-F ''` selects individual bytes.
+A longer FS uses the byte regex matcher, so `-F '(,|;|:)+'` splits on
+runs of commas, semicolons and colons. Empty regex matches are skipped.
 
 `-v` also accepts `RS` (record separator), `OFS` (output field separator)
 and `ORS` (output record separator). Their defaults are LF, space and LF.
@@ -66,8 +68,7 @@ are written in batches directly from the page. The limit is 1,048,576
 bytes per record excluding the separator. A selector can address at most
 1,048,577 fields. Larger records or invalid arguments stop with
 status 2 and a one-based diagnostic on stderr. Earlier records may
-already have been printed. Delimiters outside CSV are literal. Regex matching and
-a general AWK interpreter are outside this subset.
+already have been printed. A general AWK interpreter is outside this subset.
 
 ## Column totals
 

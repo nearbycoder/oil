@@ -9,7 +9,7 @@ esac
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 seed="./seeds/oil-linux-$host"
-src=(tools/oawk/records.oil tools/oawk/main.oil)
+src=(tools/oawk/regex.oil tools/oawk/records.oil tools/oawk/main.oil)
 "$seed" check "${src[@]}"
 cat > "$d/record.expected" <<'EOF'
 3|a:bc:def|a|bc|def
@@ -20,7 +20,7 @@ cat > "$d/record.expected" <<'EOF'
 0|
 EOF
 for cpu in "$host" "$other"; do
-    "$seed" build tools/oawk/records.oil tools/oawk/test_records.oil -o "$d/edit-$cpu" --target "linux-$cpu"
+    "$seed" build tools/oawk/regex.oil tools/oawk/records.oil tools/oawk/test_records.oil -o "$d/edit-$cpu" --target "linux-$cpu"
     if [[ $cpu == "$host" ]]; then
         "$d/edit-$cpu" | cmp - "$d/record.expected"
     elif [[ -n $runner ]]; then
