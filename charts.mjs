@@ -419,10 +419,10 @@ export function selfhost(study) {
   return study.results.map((row) => buildBars(titles[row.id], row)).join("");
 }
 
-function verifyMedian(ns, median, key) {
-  if (!Array.isArray(ns) || ns.length !== 31 ||
+function verifyMedian(ns, median, key, runs = 31) {
+  if (!Array.isArray(ns) || ns.length !== runs ||
       ns.some((n) => !Number.isSafeInteger(n) || n <= 0) ||
-      [...ns].sort((a, b) => a - b)[15] / 1e6 !== median)
+      [...ns].sort((a, b) => a - b)[Math.floor(runs / 2)] / 1e6 !== median)
     throw new Error("Inconsistent compiler samples for " + key);
 }
 
@@ -452,14 +452,15 @@ export function applicationBuilds(study, scaling) {
   ).join("");
 }
 
-function buildBars(title, { id, before, after }, ordering = false) {
+function buildBars(title, { id, before, after }, comparison = "speed") {
   const ratio = before.median_ms / after.median_ms;
   if (!title || !Number.isFinite(ratio) || ratio <= 0 || before.median_ms <= 0)
     throw new Error("Invalid compiler measurement for " + id);
   const delta = (after.median_ms / before.median_ms - 1) * 100;
-  const note = ordering
-    ? (delta > 0 ? "+" : "") + delta.toFixed(1) + "% build time"
-    : ratio.toFixed(2) + "× build speed";
+  const ordering = comparison === "order";
+  const note = comparison === "speed"
+    ? ratio.toFixed(2) + "× build speed"
+    : (delta > 0 ? "+" : "") + delta.toFixed(ordering ? 1 : 2) + "% build time";
   return graph(
     title,
     [
@@ -471,7 +472,7 @@ function buildBars(title, { id, before, after }, ordering = false) {
   );
 }
 
-export function compilerScaling(study, ordering = false) {
+function scalingJobs(study, ordering) {
   const programs = new Map([
     ["many_functions", "8,193 functions"],
     ["fanout", "2,048 callees"],
@@ -496,8 +497,45 @@ export function compilerScaling(study, ordering = false) {
     for (const side of [before, after]) verifyMedian(side.samples_ns, side.median_ms, key);
     if (ordering && (!row.forward_input_sha256 || row.forward_input_sha256 === row.input_sha256))
       throw new Error("Expected reordered inputs for " + key);
-    return buildBars(programs.get(id) + " · " + targets.get(target), row, ordering);
-  }).join("");
+    return { title: programs.get(id) + " · " + targets.get(target), row };
+  });
+}
+
+export function compilerScaling(study, ordering = false) {
+  return scalingJobs(study, ordering)
+    .map(({ title, row }) => buildBars(title, row, ordering ? "order" : "speed"))
+    .join("");
+}
+
+// The earlier order study used the new baseline compiler for both source orders.
+export function integratedBuilds(study, order) {
+  const jobs = scalingJobs(order, true);
+  if (study.study !== "compiler" || study.runs !== 41 ||
+      !/^Linux-.*-x86_64-/.test(study.environment?.platform) ||
+      Object.keys(study.results).length !== 2 * jobs.length ||
+      study.sha256?.before !== order.compilers.after.sha256 ||
+      !/^[a-f0-9]{64}$/.test(study.sha256.after) ||
+      study.sha256.before === study.sha256.after)
+    throw new Error("Invalid integrated compiler study");
+  const plots = { callees: "", callers: "" };
+  for (const { title, row: reference } of jobs) {
+    const { id, target } = reference;
+    for (const name of ["callees", "callers"]) {
+      const forward = name === "callers";
+      const key = id + (forward ? "-forward/" : "/") + target;
+      const row = study.results[key];
+      const args = forward ? reference.forward_args : reference.args;
+      const input = forward ? reference.forward_input_sha256 : reference.input_sha256;
+      const baseline = forward ? reference.after : reference.before;
+      if (!row || row.input_sha256 !== input || row.output_sha256 !== baseline.output_sha256 ||
+          row.stdout !== reference.stdout || JSON.stringify(row.args) !== JSON.stringify(args))
+        throw new Error("Mismatched integrated build " + key);
+      for (const side of [row.before, row.after])
+        verifyMedian(side.samples_ns, side.median_ms, key, study.runs);
+      plots[name] += buildBars(title, row, "time");
+    }
+  }
+  return plots;
 }
 
 // Both builds use the same native fixtures. Keep an incomplete run visible
