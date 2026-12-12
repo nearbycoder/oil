@@ -210,4 +210,20 @@ for n in [0, 7, 8, 15, 16, 65536]:
     assert changed["changes"][0]["after"]["doc"].endswith("B")
 assert diff(a, b"//\n" + a)["changes"][0]["reasons"] == ["documentation"]
 assert diff(b"// text\n" + a, b, "--rename", "a", "b", status=1)["changes"][0]["reasons"] == ["renamed", "documentation"]
+with tempfile.TemporaryDirectory() as tmp:
+    old, new = Path(tmp) / "v1", Path(tmp) / "v2"
+    old.write_bytes(b"// <old>\n" + a)
+    new.write_bytes(b"// ## recent\n" + b)
+    args = ("--markdown", "--diff", "--rename", "a", "b", old, new)
+    report = run(b"", *args, status=1).decode()
+    assert "1 breaking, 0 advisory." in report and "## `a` → `b`" in report
+    assert "`renamed`, `documentation`" in report
+    assert "### Before\n\n```oil\nexport fn a()" in report
+    assert "### After\n\n```oil\nexport fn b()" in report
+    assert "\\<old\\>" in report and "\\#\\# recent" in report
+    assert run(b"", *args, status=1).decode() == report
+    assert b"No API changes detected" in run(b"", "--diff", "--markdown", old, old)
+    new.write_bytes(b"")
+    gone = run(b"", "--diff", "--markdown", old, new, status=1)
+    assert b"### Before" in gone and b"### After" not in gone
 print(f"Verified odoc on {command[-1]}")

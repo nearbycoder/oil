@@ -85,11 +85,18 @@ fn change_kind(flags: u64) -> bytes {
 fn breaks(flags: u64) -> bool { (flags & (1 | 4 | 8 | 32 | 64 | 256 | 512)) != 0 }
 fn reason(flags: u64, bit: u64, label: bytes) -> unit needs { native, stdout } {
     if (flags & bit) != 0 {
-        comma(cell(66));
-        inc(66);
-        out_byte(34);
-        out(label);
-        out_byte(34)
+        if cell(41) == 1 {
+            if cell(66) != 0 { out(", ") };
+            out("`");
+            out(label);
+            out("`")
+        } else {
+            comma(cell(66));
+            out_byte(34);
+            out(label);
+            out_byte(34)
+        };
+        inc(66)
     }
 }
 fn reasons(flags: u64) -> unit needs { native, stdout } {
@@ -162,4 +169,50 @@ fn diff_json() -> unit needs { native, args, stdout } {
         }
     };
     out("]}\n")
+}
+
+fn md_version(label: bytes, d: u64) -> unit needs { native, stdout } {
+    if d != 0 {
+        out("### ");
+        out(label);
+        out("\n\n");
+        md_signature(d);
+        md_doc(d);
+        md_location(d)
+    }
+}
+fn md_change(a: u64, b: u64, flags: u64) -> unit needs { native, stdout } {
+    out("## `");
+    raw_token(cell(if a == 0 { b } else { a }));
+    if (flags & 256) != 0 { out("` → `"); raw_token(cell(b)) };
+    out("`\n\n");
+    out(if breaks(flags) { "**Breaking**" } else { "**Advisory**" });
+    out(" · ");
+    reasons(flags);
+    out("\n\n");
+    md_version("Before", a);
+    md_version("After", b)
+}
+fn diff_markdown() -> unit needs { native, args, stdout } {
+    out("# Oil API changes\n\n");
+    out(if cell(40) == 1 { "All functions" } else { "Exported functions" });
+    out(" · ");
+    number(cell(56));
+    out(" before, ");
+    number(cell(57));
+    out(" after.\n\n");
+    number(cell(55));
+    out(" breaking, ");
+    number(wrap_sub(cell(54), cell(55)));
+    out(" advisory.\n\n");
+    out("The first ");
+    number(cell(43));
+    out(if cell(43) == 1 { " source is" } else { " sources are" });
+    out(" the previous version.\n\n");
+    md_sources();
+    if cell(54) == 0 { out("No API changes detected.\n") };
+    for i in range(cell(8)) {
+        let flags = get(3880000, i);
+        if flags != 0 { md_change(before(i), after(i), flags) }
+    }
 }
