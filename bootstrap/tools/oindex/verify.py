@@ -220,6 +220,29 @@ assert distances(calls, "--deps", "none") == {}
 cycle = b"""fn a()->unit{b(); c()} fn b()->unit{a(); c()} fn c()->unit{c()} fn d()->unit{a()}"""
 assert distances(cycle, "--deps", "a") == {"a": 0, "b": 1, "c": 1}
 assert distances(cycle, "--impact", "c") == {"a": 1, "b": 1, "c": 0, "d": 2}
+# A BFS witness uses the first call site per edge and first source-order
+# discovery to break ties. A back edge and a longer detour come first.
+routes = b"""fn sink()->unit{}
+fn start()->unit{long(); right(); left(); right()}
+fn left()->unit{sink()}
+fn right()->unit{start(); defer(sink, 0); sink()}
+fn long()->unit{left()}
+model Top{step start;}"""
+route = query(routes, "--calls", "--path", "Top", "sink")
+assert route["path"] == [5, 1, 3, 0]
+assert [(f["id"], f["distance"]) for f in route["declarations"]] == [(0, 3), (1, 1), (3, 2), (5, 0)]
+assert [(s["from"], s["to"], s["kind"], s["location"]["byte"]) for s in route["steps"]] == [
+    (5, 1, "model", routes.index(b"start;")), (1, 3, "call", routes.index(b"right();")),
+    (3, 0, "defer", routes.index(b"sink,"))
+]
+assert query(routes, "--path", "right", "right")["path"] == [3]
+for src, dst in [("sink", "start"), ("missing", "Top"), ("start", "missing")]:
+    doc = query(routes, "--path", src, dst)
+    assert doc["path"] == doc["steps"] == doc["declarations"] == []
+for args in [("start",), ("start", "1bad"), ("start", "x" * 257), ("?", "left")]:
+    query(routes, "--path", *args, error="usage")
+doc = query(b"", "--path", "Counter", "update", "models/fixed.oil", "models/counter.oil")
+assert doc["steps"][0]["location"]["file"] == 1 and doc["declarations"][0]["location"]["file"] == 0
 for mode, root in [("--deps", "main"), ("--impact", "cell"), ("--impact", "set")]:
     seen_ids = {f["id"]: 0 for f in compiler_links if f["name"] == root}
     frontier = list(seen_ids)
@@ -308,6 +331,8 @@ query(dense + b";", error="token_limit")
 chain = b"fn f0()->unit{}" + b"".join(f"fn f{i}()->unit{{f{i-1}()}}".encode() for i in range(1, 16384))
 dist = distances(chain, "--impact", "f0")
 assert len(dist) == 16384 and dist["f16383"] == 16383
+doc = query(chain, "--path", "f16383", "f0")
+assert doc["path"] == list(reversed(range(16384))) and len(doc["steps"]) == 16383
 assert query(chain, "--calls", "--name", "f16383")["declarations"][0]["calls"][0]["target"] == 16382
 query(chain + b"fn extra()->unit{}", error="declaration_limit")
 info = query(b"bad input ignored", "--help")

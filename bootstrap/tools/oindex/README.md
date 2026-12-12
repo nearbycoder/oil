@@ -18,6 +18,7 @@ out/oindex --calls --locals --name main bootstrap/effects.oil
 out/oindex --refs update bootstrap/models/fixed.oil bootstrap/models/counter.oil
 out/oindex --graph bootstrap/smoke.oil
 out/oindex --impact cost < bootstrap/smoke.oil
+out/oindex --path main cost bootstrap/smoke.oil
 out/oindex --position 0 1 4 bootstrap/smoke.oil
 printf 'fn cost(x:u64)->u64{x}\nfn total()->u64{cost(3)}' | out/oindex --at 39
 ```
@@ -51,6 +52,7 @@ are always included. References to local variables are outside this index.
 | `--refs NAME` | Callers and only their references to NAME, including unresolved names |
 | `--deps NAME` | Named roots and every transitively referenced declaration |
 | `--impact NAME` | Named roots and every transitive caller |
+| `--path FROM TO` | A shortest chain of resolved dependencies, with evidence for each step |
 | `--at BYTE` | Definition referenced under a zero-based combined byte offset, or its enclosing declaration |
 | `--position FILE_INDEX LINE COLUMN` | Same cursor query using file-local coordinates from a location or compiler diagnostic |
 
@@ -69,6 +71,13 @@ line's contents addresses its LF or EOF. An absent file or a position past
 these boundaries gives `invalid_position` on exit 2. Coordinates are decimal
 with at most seven digits, a file index up to 16,383 and line and column
 up to 2,097,153.
+
+`--path` returns declaration IDs in traversal order in `path`. Each entry
+in `steps` has `from`, `to`, `kind` and the reference's `location`. The
+selected declarations stay in source order and carry their `distance`
+from the start. Breadth-first search breaks ties by source order of roots
+and sites. Equal endpoints yield a single ID if present. A missing endpoint
+or disconnected pair yields empty arrays.
 
 ## Reading the response
 

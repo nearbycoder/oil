@@ -1,6 +1,6 @@
 // A single selector keeps query results stable and argument errors explicit.
 fn synopsis() -> bytes {
-    "oindex --graph [--locals] [--] [FILE ...] or oindex [--calls | --external] [--locals] [--name NAME | --prefix TEXT | --effect CAP | --refs NAME | --deps NAME | --impact NAME | --at BYTE | --position FILE_INDEX LINE COLUMN] [--] [FILE ...]"
+    "oindex --graph [--locals] [--] [FILE ...] or oindex [--calls | --external] [--locals] [--name NAME | --prefix TEXT | --effect CAP | --refs NAME | --deps NAME | --impact NAME | --path FROM TO | --at BYTE | --position FILE_INDEX LINE COLUMN] [--] [FILE ...]"
 }
 fn usage() -> unit needs { native, stdout } {
     write("{\"schema\":\"oil.index.v1\",\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"");
@@ -49,6 +49,16 @@ fn position_offset() -> unit needs { native, stdout } {
     };
     set(25, wrap_add(cell(25), n))
 }
+fn index_identifier(text: bytes, base: u64) -> u64 needs { native, stdout } {
+    let n = len(text);
+    if n == 0 || n > 256 || !alpha(byte_or(text, 0, 0)) { usage() };
+    for i in range(n) {
+        let c = byte_or(text, i, 0);
+        if !alpha(c) && !digit(c) { usage() };
+        put(base, i, c)
+    };
+    n
+}
 fn options() -> unit needs { args, native, stdout } {
     if equal(arg(0), "--help") {
         if argc() != 1 { usage() };
@@ -67,6 +77,7 @@ fn options() -> unit needs { args, native, stdout } {
     if equal(flag, "--impact") { set(10, 6) };
     if equal(flag, "--at") { set(10, 7) };
     if equal(flag, "--position") { set(10, 7); set(34, 1) };
+    if equal(flag, "--path") { set(10, 8) };
     if cell(10) != 0 {
         if cell(20) != 0 { usage() };
         let text = arg(wrap_add(cell(6), 1));
@@ -81,14 +92,11 @@ fn options() -> unit needs { args, native, stdout } {
                 set(6, wrap_add(cell(6), 2))
             }
         } else {
-            let n = len(text);
-            if n == 0 || n > 256 || !alpha(byte_or(text, 0, 0)) { usage() };
-            for i in range(n) {
-                let c = byte_or(text, i, 0);
-                if !alpha(c) && !digit(c) { usage() };
-                set(wrap_add(128, i), c)
-            };
-            set(17, n);
+            set(17, index_identifier(text, 128));
+            if cell(10) == 8 {
+                set(38, index_identifier(arg(wrap_add(cell(6), 2)), 520));
+                inc(6)
+            }
         };
         set(6, wrap_add(cell(6), 2))
     };
@@ -98,11 +106,13 @@ fn options() -> unit needs { args, native, stdout } {
         if byte_or(arg(cell(6)), 0, 0) == 45 { usage() }
     }
 }
-fn matches(t: u64, prefix: bool) -> bool needs { native } {
-    let n = cell(17);
+fn index_match(t: u64, base: u64, n: u64, prefix: bool) -> bool needs { native } {
     (n == size(t) || (prefix && n < size(t))) && fold i in range(n) with yes = true {
-        yes && get(128, i) == src(wrap_add(start(t), i))
+        yes && get(base, i) == src(wrap_add(start(t), i))
     }
+}
+fn matches(t: u64, prefix: bool) -> bool needs { native } {
+    index_match(t, 128, cell(17), prefix)
 }
 fn visible_call(i: u64) -> bool needs { native } {
     role(i) > 0 && (target(i) != 0 || cell(19) == 2) && (cell(10) != 4 || matches(i, false))
@@ -125,33 +135,53 @@ fn direct_selection(d: u64) -> bool needs { native } {
 
 // Breadth first, with distance + 1 as the visited flag. Every declaration
 // is enqueued at most once. Cyclic and forward links remain navigable.
-fn visit(d: u64, level: u64) -> unit needs { native } {
+fn visit(d: u64, level: u64, site: u64) -> unit needs { native } {
     if d != 0 && get(d, 13) == 0 {
         put(d, 13, level);
+        put(d, 15, site);
         put(4060000, cell(23), d);
         inc(23)
     }
 }
 fn closure() -> unit needs { native } {
     for i in range(cell(8)) {
-        if matches(cell(decl(i)), false) { visit(decl(i), 1) }
+        if matches(cell(decl(i)), false) { visit(decl(i), 1, 0) }
     };
     while cell(22) < cell(23) {
         let d = get(4060000, cell(22));
         let next = wrap_add(get(d, 13), 1);
         inc(22);
-        if cell(10) == 5 {
+        if cell(10) != 6 {
             for i in range(body_length(d)) {
-                visit(target(wrap_add(body_start(d), i)), next)
+                let site = wrap_add(body_start(d), i);
+                visit(target(site), next, site)
             }
         } else {
             set(24, get(d, 14));
             while cell(24) != 0 {
                 let entry = cell(link(cell(24)));
-                visit(decl(entry / 17592186044416), next);
+                visit(decl(entry / 17592186044416), next, cell(24));
                 set(24, (entry / 33554432) & 524287)
             }
         }
+    }
+}
+// The first matching destination in BFS order has minimum distance.
+// Reuse the finished queue for its path in reverse, marking only those
+// declarations for output. Field 15 carries the exact discovery site.
+fn trace_path() -> unit needs { native } {
+    set(24, 0);
+    for i in range(cell(23)) {
+        let d = get(4060000, i);
+        if cell(24) == 0 && index_match(cell(d), 520, cell(38), false) { set(24, d) }
+    };
+    while cell(24) != 0 {
+        let d = cell(24);
+        put(4060000, cell(39), d);
+        inc(39);
+        put(d, 11, 1);
+        let site = get(d, 15);
+        set(24, if site == 0 { 0 } else { decl(cell(link(site)) / 17592186044416) })
     }
 }
 fn under_cursor(i: u64) -> bool needs { native } {
@@ -183,6 +213,8 @@ fn selected(d: u64) -> bool needs { native } {
     if cell(10) == 7 {
         d == cell(26)
     } else {
-        if cell(10) >= 5 { get(d, 13) != 0 } else { direct_selection(d) }
+        if cell(10) == 8 { get(d, 11) != 0 } else {
+            if cell(10) >= 5 { get(d, 13) != 0 } else { direct_selection(d) }
+        }
     }
 }

@@ -19,6 +19,38 @@ fn location(i: u64) -> unit needs { native, stdout } {
     out("}")
 }
 fn symbol_id(d: u64) -> u64 { wrap_sub(d, 3000000) / 16 }
+fn site_fields(i: u64) -> unit needs { native, stdout } {
+    out(",\"kind\":\"");
+    if role(i) == 1 { out("call") };
+    if role(i) == 2 { out("defer") };
+    if role(i) == 3 { out("and_then") };
+    if role(i) == 4 { out("recover") };
+    if role(i) == 5 { out("model") };
+    out("\"");
+    location(i)
+}
+fn index_path() -> unit needs { native, stdout } {
+    out(",\"path\":[");
+    for i in range(cell(39)) {
+        comma(i);
+        number(symbol_id(get(4060000, wrap_sub(cell(39), wrap_add(i, 1)))))
+    };
+    out("],\"steps\":[");
+    for i in range(cell(39)) {
+        if i > 0 {
+            let d = get(4060000, wrap_sub(cell(39), wrap_add(i, 1)));
+            let site = get(d, 15);
+            comma(wrap_sub(i, 1));
+            out("{\"from\":");
+            number(cell(link(site)) / 17592186044416);
+            out(",\"to\":");
+            number(symbol_id(d));
+            site_fields(site);
+            out("}")
+        }
+    };
+    out("]")
+}
 fn calls(d: u64) -> unit needs { native, stdout } {
     out(",\"calls\":[");
     let count = fold j in range(body_length(d)) with n = 0 {
@@ -30,14 +62,7 @@ fn calls(d: u64) -> unit needs { native, stdout } {
             name(i);
             out(",\"target\":");
             if to == 0 { out("null") } else { number(symbol_id(to)) };
-            out(",\"kind\":\"");
-            if role(i) == 1 { out("call") };
-            if role(i) == 2 { out("defer") };
-            if role(i) == 3 { out("and_then") };
-            if role(i) == 4 { out("recover") };
-            if role(i) == 5 { out("model") };
-            out("\"");
-            location(i);
+            site_fields(i);
             out("}");
             wrap_add(n, 1)
         } else { n }
