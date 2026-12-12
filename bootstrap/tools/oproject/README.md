@@ -280,6 +280,14 @@ Libraries already include the generated driver in their check.
 
 ### Local timings
 
+The [image measurement study](../../../bench/agent/project-edits-tail/)
+compares 96 Linux x64 rounds per edit against `3225f800`. Replacing the
+waiting shell for the final byte count saved 0.110 ms by paired median
+on first cached builds after valid edits (415 wins in 768 pairs, 95%
+interval 0.019–0.197 ms). Each individual edit interval included zero.
+Clean builds also avoid a shell for the image checksum. They saved
+0.316 ms and still beat first cached builds by 4.226 ms.
+
 The [compiler and helper copy study](../../../bench/agent/project-edits-driver/)
 compares 96 Linux x64 rounds per edit against `bdf6d0c0`. Combining two
 copy commands saved 0.420 ms by paired median on first cached builds

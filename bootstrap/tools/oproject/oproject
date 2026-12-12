@@ -412,13 +412,14 @@ if [[ $cmd == build ]]; then
     if [[ -n $cache_dir && $helpers_hit == false ]]; then cache_store_helpers; fi
     # Measure the exact inode to be published, including on cache hits and
     # cross-builds. On a miss cache_store hashes both files together.
+    # Replace the substitution shell for each redirected measurement.
     if [[ $cache_hit == false ]]; then
         cache_store "$publish/image"
     else
-        artifact_sha=$("${sha[@]}" < "$publish/image") || finish 2 'cannot hash build output'
+        artifact_sha=$(exec "${sha[@]}" < "$publish/image") || finish 2 'cannot hash build output'
         artifact_sha=${artifact_sha%% *}
     fi
-    artifact_bytes=$(wc -c < "$publish/image") || finish 2 'cannot measure build output'
+    artifact_bytes=$(exec wc -c < "$publish/image") || finish 2 'cannot measure build output'
     # POSIX link takes two exact paths, including when the second is a directory.
     link "$publish/image" "$output" || finish 2 'cannot create new output file'
     verified=true
