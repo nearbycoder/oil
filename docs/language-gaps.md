@@ -13,16 +13,17 @@ The [checker comparison](#two-compilers-different-contracts) exercises
 checked constants, field guards, final enum wildcards, scalar options,
 concrete option fields, loop exits, narrow unsigned integers and immutable
 record updates in the Rust reference compiler and both Linux seeds.
-The Linux seeds also accept checked `i64` arithmetic, generic records,
-typed results and borrowed slices. For execution on other targets, see the
+The Linux seeds also accept checked `i64` arithmetic, an `i32` function
+signature, generic records, typed results and borrowed slices.
+For execution on other targets, see the
 [portable fixtures](../bootstrap/tests/portable/)
 and the [platform matrix](platform-bootstrap.md).
 
 | Phase | Working now | Next acceptance test |
 |---|---|---|
 | 1. Common language | [Records and multi-file tests](../bootstrap/tests/records/), [forward calls](../bootstrap/tests/forward/), ranges and loops on Linux and the reference compiler | Keep nominal types intact across modules with private names and aliases. |
-| 2. Types and failures | [Concrete option fields](../bootstrap/tests/record-options/), [generic result payloads](../bootstrap/tests/parametric/), [record-carrying enums](../bootstrap/tests/variants/), exhaustive matches and [checked native `i64`](../bootstrap/tests/signed-native/) | Store `option<T>` in a [generic record](../bootstrap/tests/generic-records/) and pass the record through a typed result. |
-| 3. Memory | [Read-only slice borrows](../bootstrap/tests/borrows/) reject writes and escapes. [Generational ownership](../bootstrap/lib/owned/) checks shared and exclusive loans at runtime. | Reject writes through other aliases and access after an arena reset. |
+| 2. Types and failures | [Concrete option fields](../bootstrap/tests/record-options/), [generic result payloads](../bootstrap/tests/parametric/), [record-carrying enums](../bootstrap/tests/variants/), exhaustive matches and [checked signed widths](../bootstrap/tests/signed-narrow/) | Store `option<T>` in a [generic record](../bootstrap/tests/generic-records/) and pass the record through a typed result. |
+| 3. Memory | [Read-only slice borrows](../bootstrap/tests/borrows/) reject writes and escapes through a loan. [`--strict-borrows`](../bootstrap/tests/exclusive/) also rejects writes through known aliases on Linux. [Generational ownership](../bootstrap/lib/owned/) checks shared and exclusive loans at runtime. | Reject writes through independently created overlapping slices and access after an arena reset. |
 | 4. Effects | [Typed recovery](../bootstrap/tests/typed-effects/) and a [binary key/value server](../bootstrap/examples/kv/) with 16 concurrent local clients, deadlines and cancellation on Linux | Prove cleanup on cancellation and on error propagation. Support typed success values in plans. |
 | 5. Platforms | Linux x64, Linux ARM64 and [Apple silicon](../bootstrap/targets/macos/) self-host. The [Wasm compiler module](../bootstrap/examples/wasm-compiler/) rebuilds under Node and the [Windows PE generator](../bootstrap/targets/windows/) on native Windows x64. | Execute the [Intel Mac samples](../bootstrap/targets/macos-x64/) on Intel hardware. |
 | 6. Developer tools | [Locked projects and opt-in caching](../bootstrap/tools/oproject/), [scoped rename](../bootstrap/tools/oindex/), formatting, linting and API documentation for generic signatures | Compare incremental diagnostics with clean checks after editing a signature, a constant and an import. |
@@ -30,23 +31,25 @@ and the [platform matrix](platform-bootstrap.md).
 
 ## Two compilers, different contracts
 
-The [Rust reference compiler](language.md) used `0e85602e` and both
-Linux seeds came from `b1a49514`. The reference and x64 seed ran on
-Linux x64. The ARM64 seed ran under QEMU. These probes compare source
+The [comparison runner](../scripts/compare-language.py) used the
+[Rust reference compiler](language.md) from `f38c2132` and the Linux
+seeds from `d55ba3ef`. The reference and x64 seed ran on Linux x64.
+The ARM64 seed ran under QEMU. These probes compare source
 acceptance and first diagnostics from `check --json`. See the
 [portable tests](../bootstrap/tests/portable/) for runtime comparisons.
 
-Both Linux seeds agreed on all **116 probes**, including the first
-diagnostic on every rejection. All three checkers accepted 29 programs
-and rejected 68. Another 18 passed only on Linux. They use `i64`,
-generics, typed results, typed recovery, borrowed slices or records in
-enums. Only the reference accepted the record with nine scalar fields.
+Both Linux seeds agreed on all **123 probes**, including the first
+diagnostic on every rejection. All three checkers accepted 31 programs
+and rejected 70. Another 21 passed only on Linux. They exercise signed
+integers, generics, typed results, typed recovery,
+borrowed slices or records in enums. Only the reference accepted the
+record with nine scalar fields.
 
-The [runner](../scripts/compare-language.py) enforces 77 shared cases
-through **Intermediate constant overflow**. For the 48 shared errors it
-checks the reference diagnostic code and the Linux message. The next 37
-cases enforce Linux behavior and report the reference outcome. The
-last two rows track `i32` and `f32` without requiring continued rejection.
+The first 81 cases through **Exact zero divisor** enforce
+shared behavior. For the 50 shared errors the runner checks the reference
+diagnostic code and the Linux message. The next 41 cases enforce Linux
+behavior and report the reference outcome. The final `f32` case allows
+either outcome as long as both Linux seeds agree.
 
 | Probe | Reference | x64 | arm64 |
 |---|---|---|---|
@@ -127,6 +130,10 @@ last two rows track `i32` and `f32` without requiring continued rejection.
 | Oversized computed bound | Reject | Reject | Reject |
 | Zero divisor in bound | Reject | Reject | Reject |
 | Intermediate constant overflow | Reject | Reject | Reject |
+| Exact remainder divisor | Accept | Accept | Accept |
+| Singleton mask | Accept | Accept | Accept |
+| Varying mask | Reject | Reject | Reject |
+| Exact zero divisor | Reject | Reject | Reject |
 | Record in enum | Reject | Accept | Accept |
 | Typed result | Reject | Accept | Accept |
 | Typed recovery | Reject | Accept | Accept |
@@ -164,11 +171,14 @@ last two rows track `i32` and `f32` without requiring continued rejection.
 | Minimum i64 modulo -1 | Reject | Reject | Reject |
 | Disjoint i64 divisor range | Reject | Reject | Reject |
 | Mixed i64 and u64 | Reject | Reject | Reject |
-| Signed i32 | Reject | Reject | Reject |
+| Signed i32 | Reject | Accept | Accept |
+| Widen signed difference | Reject | Accept | Accept |
+| Negate signed subrange | Reject | Accept | Accept |
+| Overflow signed i8 | Reject | Reject | Reject |
 | Float f32 | Reject | Reject | Reject |
 
-Reproduce from the checkout root on Linux with Cargo dependencies
-cached locally. Put the absolute path to
+Reproduce from the root of a Linux checkout at `35f23492` with Cargo
+dependencies cached locally. Put the absolute path to
 `qemu-aarch64` in `QEMU_AARCH64` on x64, or use `QEMU_X86_64` on ARM64.
 With no emulator configured, the runner omits the other CPU's column.
 
@@ -176,6 +186,7 @@ With no emulator configured, the runner omits the other CPU's column.
 cargo build --locked --offline --release
 (cd bootstrap && sha256sum -c SHA256SUMS)
 python3 scripts/compare-language.py
+bootstrap/tests/signed-narrow/verify.sh bootstrap/seeds
 ```
 
 ### What the checks distinguish
@@ -219,6 +230,14 @@ python3 scripts/compare-language.py
   reference reports unknown type `i64` before checking the arithmetic.
   The [native tests](../bootstrap/tests/signed-native/) compare both
   Linux backends with Python integer calculations.
+* **Signed widths.** The `i32` probe checks only an identity function.
+  Both Linux seeds accept `fn identity(x:i32)->i32{x}`. The reference
+  reports `E002` for the unknown type `i32`. The separate
+  [signed-width suite](../bootstrap/tests/signed-narrow/) checked
+  `i8`, `i16` and `i32` against explicit `i64` intervals using the same
+  seeds. On each host, 9,813 output values matched and 140 invalid
+  builds per target failed as expected. For each target, both compilers
+  produced identical executable bytes for the two forms.
 
 [Loop exits](../bootstrap/tests/loop-control/) can target an enclosing
 loop body, but cannot cross a fold or leave pending operands.
@@ -254,8 +273,8 @@ release test. The examples name observable behavior, independent of syntax.
 | Records and variants | Both checkers support [labeled constructors](../bootstrap/tests/labeled/), [immutable updates](../bootstrap/tests/updates/) and guarded enum arms. Linux also accepts [record payloads](../bootstrap/tests/variants/). | Add nested records, tuples and destructuring. Adding a variant should identify every incomplete handler. |
 | Generics and errors | The self-hosted [decoder](../bootstrap/tests/typed/pass/decoder.oil) returns a record or a named error with a byte offset. `try` propagates a matching error type. Linux infers up to four type parameters for generic records and functions, including through `result<T,E>`. Both checkers support concrete option fields. | Carry generic records through results, allow `option<T>` fields and define constraints on type parameters. |
 | Numbers and binary layout | Both checkers treat [`u8`, `u16` and `u32`](../bootstrap/tests/narrow/) as bounds on a machine word. Linux also checks [`i64` intervals](../bootstrap/tests/signed-native/) and [signed widths](../bootstrap/tests/signed-narrow/). Libraries provide [fixed point](../bootstrap/lib/fixed/), [signed conversions](../bootstrap/lib/decimal-signed/) and [software binary32](../bootstrap/lib/float32/). | Add native floats, checked casts, arrays and explicit storage layout. Decode a signed image offset and reject a narrowing conversion that loses data. Define NaN and rounding behavior separately. |
-| Functions and control flow | Direct calls, immutable bindings, [loop exits](../bootstrap/tests/loop-control/), folds and static effect handlers work. Recursive cycles are rejected. | Add typed function values, safe captures, controlled local updates, early function return and an explicit recursion policy. Pass a callback through a widget without losing its effect requirements or capturing expired memory. |
-| Memory and lifetimes | [Scoped read-only views](../bootstrap/tests/borrows/), [bounded arenas](../bootstrap/lib/arena/), packed storage and [collections](../bootstrap/lib/collections/) work. Callers coordinate workspace offsets. | Introduce typed slices, unique mutable access, owned buffers, explicit allocators, safe arena reset and cleanup on every exit. Reject mutation through a different alias while a loan is live and reads after reset. Test allocation failure without aborting the caller. |
+| Functions and control flow | Direct calls, immutable bindings, [loop exits](../bootstrap/tests/loop-control/), folds and static effect handlers work. Linux also accepts named [pure callbacks](../bootstrap/tests/callbacks/) as parameters. Recursive cycles are rejected. | Allow stored and returned functions, safe captures, controlled local updates, early function return and an explicit recursion policy. Pass a callback through a widget without losing its effect requirements or capturing expired memory. |
+| Memory and lifetimes | [Scoped read-only views](../bootstrap/tests/borrows/), [bounded arenas](../bootstrap/lib/arena/), packed storage and [collections](../bootstrap/lib/collections/) work. Callers coordinate workspace offsets. | Introduce typed slices, unique mutable access, owned buffers, explicit allocators, safe arena reset and cleanup on every exit. Reject mutation through overlapping descriptors while a loan is live and reads after reset. Test allocation failure without aborting the caller. |
 | Effects and resources | [Deferred plans](../bootstrap/lib/effect/) resolve statically, run synchronously and use one or two positional services with [typed failures](../bootstrap/tests/typed-effects/) and a numeric success value. | Allow typed service sets, typed successes, scoped acquisition and release, cancellation and deadlines. Reject an omitted service at compile time and release a file exactly once on success, failure or cancellation. |
 | Parallelism | Cooperative tasks and channels join local streams, clocks and [deterministic models](../bootstrap/models/). | Define a memory model and synchronization across OS threads. Prove exclusive writes or require synchronization. Replay a cancelled request and test backpressure without leaking tasks. |
 | Core library | [Oil libraries](../bootstrap/lib/) cover UTF-8, JSON, CSV, compression, paths, dates, graphics, games and HTTP. | Standardize text versus arbitrary bytes, generic lists and maps, iteration, sorting, formatting, math and allocation errors. Replace manual cell layouts in one real command while tracking memory and elapsed time. |
@@ -269,7 +288,7 @@ release test. The examples name observable behavior, independent of syntax.
 |---|---|---|
 | Targets | [Shared tests](../bootstrap/tests/portable/) compare Linux, Apple silicon, Windows x64 on hardware and under Wine, and two Wasm modes. [Crude](../bootstrap/targets/wasm/) uses the runtime mode for interactive scenes. | Check installation and networking on each OS. Reproduce the Linux ARM64 compiler on native hardware. |
 | Project workflow | [oproject](../bootstrap/tools/oproject/) runs locked builds and pure tests on Linux and Apple silicon, with a Bash driver and Oil helpers. Its [focused runner cache](../bootstrap/tools/oproject/#reuse-a-focused-test-runner-after-an-edit) can reuse a runner after an unrelated edit. Tests always execute. | Cache unchanged declarations, report invalidation across packages and support a single native entry point without a shell driver. |
-| Agent and editor support | [oagent](../bootstrap/tools/oagent/) provides locked impact queries and tested rename and record-label patches. [Detailed call errors](../bootstrap/tests/call-diagnostics/), [ofmt](../bootstrap/tools/ofmt/), [oindex](../bootstrap/tools/oindex/), [olint](../bootstrap/tools/olint/) and [odoc](../bootstrap/tools/odoc/) exist. The seeds offer [multiple diagnostics](../bootstrap/tests/multi/). Linux [ocheck](../bootstrap/tools/ocheck/) accepts repeated snapshots. The reference tool has incremental `serve`. | Integrate type queries, repairs, effect explanations, rename, completion and go-to-definition through a language server. Recheck only affected declarations after an edit. |
+| Agent and editor support | [oagent](../bootstrap/tools/oagent/) provides locked impact queries and tested rename and record-label patches. [Detailed call errors](../bootstrap/tests/call-diagnostics/), [ofmt](../bootstrap/tools/ofmt/), [oindex](../bootstrap/tools/oindex/), [olint](../bootstrap/tools/olint/) and [odoc](../bootstrap/tools/odoc/) exist. The seeds offer [multiple diagnostics](../bootstrap/tests/multi/). Linux [olsp](../bootstrap/tools/olsp/) supports single-file hover, go-to-definition and optional diagnostics through [ocheck](../bootstrap/tools/ocheck/). The reference tool has incremental `serve`. | Add cross-file navigation, type queries, repairs, effect explanations, rename and completion to the language server. Recheck only affected declarations after an edit. |
 | Testing and debugging | Reference tests, seed model replay, assertions, native comparisons and [Linux address maps](../bootstrap/tools/oaddr/) exist. | A single seed command should discover tests, reproduce a failure, print source locations and support coverage. Extend address maps to other targets and add debug symbols and useful stack traces. Test a release and a debug build from the same package. |
 | Optimization and scale | Fast direct emission, specialized vector routines and command benchmarks. The seed accepts 4 MiB of combined source, a 16 MiB image and 64 live slots per function. | Measure compile latency, memory, image size and steady-state throughput on large packages. Compare optimization passes against the checked baseline, including ARM64 hardware and Wasm. Verify that observable effects retain their order. |
 | Distribution and stability | Versioned source, seeds, checksums and reproducible self-builds. | Publish supported targets, versioned language and library contracts, signed releases, upgrade guidance, compatibility tests and a clear deprecation policy. Rebuild an old package using the next toolchain. |
@@ -277,8 +296,9 @@ release test. The examples name observable behavior, independent of syntax.
 ## Recommended sequence
 
 1. **Agree on one program.** Check visibility and private module names in
-   the compiler. Extend the execution corpus to guarded variants. Keep
-   negative tests for cycles, field types, arithmetic and effects. Preserve
+   the compiler. Keep [guarded variants](../bootstrap/tests/portable/guards.oil)
+   in the shared execution corpus alongside negative tests for cycles,
+   field types, arithmetic and effects. Preserve
    byte-identical self-rebuilds on both Linux targets.
 2. **Make invalid application states hard to express.** Store `option<T>`
    in a generic container and carry it through a typed result. Convert one
@@ -287,8 +307,9 @@ release test. The examples name observable behavior, independent of syntax.
    exclusive borrowing and scoped cleanup needed for a typed event and pixel buffer.
    Reproduce the same native and Wasm frames and accessibility trees.
 4. **Make projects portable.** Extend the project command with
-   incremental builds, language server support and debugging information. Run a CLI,
-   a game loop and a persistent service through it on supported hosts.
+   incremental builds, project-wide language server support and debugging
+   information. Run a CLI, a game loop and a persistent service through it
+   on supported hosts.
 5. **Make concurrent services dependable.** Extend cancellation and
    backpressure to portable network operations. Test resource cleanup and replay
    before optimizing multicore throughput.

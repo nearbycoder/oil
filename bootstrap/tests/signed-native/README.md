@@ -1,7 +1,9 @@
 # Checked native `i64`
 
-The native compiler accepts one signed width, from `-9223372036854775808`
+The full range of the native signed word runs from `-9223372036854775808`
 through `9223372036854775807` inclusive. An `i64` occupies one word.
+[`i8`, `i16` and `i32`](../signed-narrow/) use the same storage with
+narrower compile-time bounds.
 Parameters, return values, local bindings and concrete record fields can
 also specify an inclusive interval such as `i64[-500..=500]`. The endpoints
 are decimal literals with an optional minus sign. The
@@ -61,7 +63,7 @@ one interval per value, so `d != 0` alone cannot split a full signed
 interval into its negative and positive parts. Use separate `d < 0` and
 `d > 0` branches and exclude any overflowing quotient.
 
-Signed bitwise operators, casts, other signed widths, signed module
+Signed bitwise operators, casts, signed module
 constants and signed inputs to unsigned builtins such as `wrap_add`
 are unsupported. The checker rejects direct `i64` generic type arguments,
 `result`, `option` and enum payloads, callback signatures and exports.

@@ -160,6 +160,11 @@ COMMON = {
                                    "possible division by zero", "E041"),
     "Intermediate constant overflow": Probe("const N:u64=(18446744073709551615+1)-1; fn main()->unit{}",
                                             "possible addition overflow", "E040"),
+    "Exact remainder divisor": Probe("fn q()->u64[1..=1]{1/(3%2)} fn main()->unit{}"),
+    "Singleton mask": Probe("fn q(a:u64[7..=7])->u64[1..=1]{a&1} fn main()->unit{}"),
+    "Varying mask": Probe("fn q(a:u64[6..=7])->u64[1..=1]{a&1} fn main()->unit{}",
+                          "return outside declared range", "E020"),
+    "Exact zero divisor": Probe("fn q()->u64{1/(4%2)} fn main()->unit{}", "possible division by zero", "E041"),
 }
 
 LINUX = {
@@ -228,10 +233,13 @@ LINUX = {
     "Disjoint i64 divisor range": Probe("fn q(d:i64)->i64{if d!=0{42/d}else{0}} fn main()->unit{}",
                                         "possible division by zero"),
     "Mixed i64 and u64": Probe("fn add(x:i64,y:u64)->i64{x+y} fn main()->unit{}", "operator type mismatch"),
+    "Signed i32": Probe("fn identity(x:i32)->i32{x} fn main()->unit{}"),
+    "Widen signed difference": Probe("fn diff(a:i8,b:i8)->i16{a-b} fn main()->unit{}"),
+    "Negate signed subrange": Probe("fn neg(x:i16[-32767..=32767])->i16{-x} fn main()->unit{}"),
+    "Overflow signed i8": Probe("fn clip()->i8{128} fn main()->unit{}", "return outside declared range"),
 }
 
 OBSERVE = {
-    "Signed i32": Probe("fn identity(x:i32)->i32{x} fn main()->unit{}"),
     "Float f32": Probe("fn identity(x:f32)->f32{x} fn main()->unit{}"),
 }
 
