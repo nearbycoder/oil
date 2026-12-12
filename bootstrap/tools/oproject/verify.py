@@ -1146,14 +1146,28 @@ def graph_edits(host, runner):
     print(f"Verified clean and cached checks, images and full test runner reuse across edits on {host}")
 
 
+def build_key(folder, paths, entries, host, target, flags=(), locked=True):
+    # Reconstruct the exact bytes independently of the driver's snapshot.
+    manifest = hashlib.sha256((folder / "Oil.pack").read_bytes()).hexdigest()
+    key = hashlib.sha256(f"{manifest}  Oil.pack\n".encode())
+    for path in paths:
+        key.update(path.encode() + b"\0" + (folder / path).read_bytes() + b"\0")
+    key.update(b"\0")
+    for value in ("oproject-v1", host, target, str(locked).lower(), *flags, "build"):
+        key.update(value.encode() + b"\n")
+    key.update((entries / "pack-hashes").read_bytes())
+    return key.hexdigest()
+
+
 def build_edits(host, runner):
     root = TMP / f"build edits {host}"
     driver, compiler, wrapper, trace = mode_driver(root, host, runner)
     helpers = root / "helper-builds"
     folder = root / "project"
     folder.mkdir()
-    (folder / "Oil.pack").write_text("root app\npackage app\ndep middle\nsource main.oil\n"
+    (folder / "Oil.pack").write_text("root app\npackage app\ndep middle\nsource main.oil\nsource empty.oil\n"
                                      "package middle\ndep base\nsource mid.oil\npackage base\nsource leaf.oil\n")
+    (folder / "empty.oil").write_bytes(b"")
     leaf = folder / "leaf.oil"
     leaf.write_text("const VALUE:u64=2;\n")
     (folder / "mid.oil").write_text("use leaf;\nfn read_value()->u64{VALUE}\n")
@@ -1163,7 +1177,7 @@ def build_edits(host, runner):
     lock = folder / "Oil.lock"
     cache = root / "cache & \\ \n"
     entries = cache / "oproject-v1"
-    paths = ["leaf.oil", "mid.oil", "main.oil"]
+    paths = ["leaf.oil", "mid.oil", "main.oil", "empty.oil"]
     options = ("--cache-dir", cache)
     calls = ["check --json " + " ".join(paths), "build " + " ".join(paths)]
 
@@ -1183,7 +1197,8 @@ def build_edits(host, runner):
         for warm in (False, True):
             actual = build(*options)
             info = actual.pop("cache")
-            assert info["hit"] is warm and actual == clean
+            assert info == dict(key=build_key(folder, paths, entries, host, host), hit=warm)
+            assert actual == clean
             assert helpers.read_text().splitlines() == (["opack"] if cold and not warm else [])
             assert trace.read_text().splitlines() == ([] if warm else calls)
             assert image.read_bytes() == reference and run(folder, *runner, image) == expected
@@ -1199,24 +1214,75 @@ def build_edits(host, runner):
     assert first["check"] == changed["check"] and first["artifact"] != changed["artifact"]
     main.write_text(main.read_text().replace("test_value", "test_renamed"))
     pair(b"3\n")
+    # Preserve literal suffix text, backslashes and trailing newlines in
+    # source. Lock policy still partitions otherwise identical snapshots.
+    main.write_bytes(main.read_bytes() + b"// oproject-v1\\n%s\n// build\n\n")
+    pair(b"3\n")
+    for hit in (False, True):
+        info = build(*options, "--unlocked")["cache"]
+        assert info == dict(key=build_key(folder, paths, entries, host, host, locked=False), hit=hit)
+        assert not helpers.read_text() and trace.read_text().splitlines() == ([] if hit else calls)
+        image.unlink()
 
-    # Damage must trigger a rebuild before executing the private opack.
+    # Missing or damaged helpers must rebuild before executing opack.
     # Rebuilding identical bytes still permits the same project hit.
     for part in (entries / "opack", entries / "pack-hashes"):
         good = part.read_bytes()
-        part.write_bytes(b"#!/bin/sh\nexit 32\n")
-        assert build(*options)["cache"]["hit"] and not trace.read_text()
-        assert helpers.read_text() == "opack\n" and part.read_bytes() == good
-        image.unlink()
+        for missing in (True, False):
+            if missing:
+                part.unlink()
+            else:
+                part.write_bytes(b"#!/bin/sh\nexit 32\n")
+            assert build(*options)["cache"]["hit"] and not trace.read_text()
+            assert helpers.read_text() == "opack\n" and part.read_bytes() == good
+            image.unlink()
+    (entries / "opack").chmod(0o600)
+    assert build(*options)["cache"]["hit"] and helpers.read_text() == "opack\n"
+    assert os.access(entries / "opack", os.X_OK) and not trace.read_text()
+    image.unlink()
     # The suite is not an input to a build. Even a missing suite source
     # must leave build reuse intact.
     (root / "tools/oproject/suite.oil").unlink()
     assert build(*options)["cache"]["hit"] and not helpers.read_text()
     image.unlink()
-    for source in (root / "tools/opack/imports.oil", root / "tools/opack/build.sh", wrapper):
+    for source in (root / "tools/opack/imports.oil", root / "tools/opack/build.sh", wrapper,
+                   root / "tools/oproject/oproject", root / "tools/oproject/cache.sh"):
         comment = "//" if source.suffix == ".oil" else "#"
         source.write_text(source.read_text() + f"\n{comment} edited\n")
         pair(b"3\n", cold=True)
+
+    # A symlinked packager may resolve a different compiler. Even when
+    # both produce identical helpers, the key must cover both seeds.
+    pack = root / "tools/opack"
+    other = root / "other"
+    (other / "tools").mkdir(parents=True)
+    pack.rename(other / "tools/opack")
+    pack.symlink_to(other / "tools/opack")
+    for name in ("lib", "targets"):
+        (other / name).symlink_to(root / name)
+    (other / "seeds").mkdir()
+    alternate = other / "seeds" / wrapper.name
+    shutil.copy(wrapper, alternate)
+    pair(b"3\n", cold=True)
+    alternate.write_text(alternate.read_text() + "# alternate packager seed\n")
+    pair(b"3\n", cold=True)
+
+    # Simulate a successful helper that stopped short. The suffix must
+    # never complete the last source or create the required empty path.
+    snapshot = run(folder, entries / "opack", "snapshot-locked", ".", "--manifest-digest")
+    assert snapshot.endswith(b"empty.oil\0\0\0")
+    script = pack / "build.sh"
+    original = script.read_bytes()
+    stub = root / "short"
+    stub.write_text(f"#!/bin/sh\ncat {shlex.quote(str(root / 'partial'))}\n")
+    stub.chmod(0o755)
+    script.write_text(f'#!/bin/sh\ncp {shlex.quote(str(stub))} "$1"\n')
+    for missing, message in ((1, "incomplete snapshot"), (2, "incomplete source")):
+        (root / "partial").write_bytes(snapshot[:-missing])
+        bad = build(*options, status=2, stage="pack")
+        assert bad["message"] == message and not bad["cache"]["hit"]
+        assert not (entries / bad["cache"]["key"]).exists() and not trace.read_text() and not image.exists()
+    script.write_bytes(original)
 
     leaf.write_text("const VALUE:u64=missing;\n")
     lock.write_bytes(run(folder, driver, "lock"))
@@ -1410,6 +1476,7 @@ def modes(host, runner):
                     assert data["check"] == expected and data["checkTarget"] == host
                 if command == "build":
                     assert data["target"] == args[-1]
+                    assert info["key"] == build_key(folder, PATHS, entries, host, args[-1], flags)
                     assert image.read_bytes() == (TMP / f"direct-{args[-1]}").read_bytes()
                     image.unlink()
 

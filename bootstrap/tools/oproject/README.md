@@ -163,12 +163,21 @@ check and its compiler probes for that mode and compiler.
 
 Cached builds reuse the compiled `opack` helper across projects and edits.
 Before packing, the driver checks a private executable copy against
-`pack-hashes`. This covers the host, seed, driver scripts, packager build
-script and all of its Oil inputs. The build key also includes these hashes.
+`pack-hashes`. This covers the host, pinned seed, compiled packager, driver
+scripts, packager build script and all of its Oil inputs. If a symlinked
+packager uses a different seed, both seeds are covered.
 The first successful compilation can populate the helper cache. A helper
 hit still requires a fresh snapshot, lock verification in locked mode and
 a full compiler check on every changed snapshot. A failed check saves
 neither a project entry nor a newly compiled build helper.
+
+For `build --cache-dir`, the driver appends the build context and the
+verified or freshly computed helper hashes to the private
+[snapshot](../opack/#commands-and-locks) after packaging succeeds. It
+hashes that file once for the build key. The empty path at the end of the
+snapshot stops unpacking before the suffix. The suffix contains no NULs,
+so a truncated snapshot still fails. Check and test keep their separate
+key formats. Updating the driver invalidates previous cache keys.
 
 Cached tests verify `opack` and `suite` together against their own
 `helpers` file, which also covers the suite sources. A build needs no
@@ -268,7 +277,15 @@ Libraries already include the generated driver in their check.
 
 ### Local timings
 
-The [locked build comparison](../../../bench/agent/project-edits/) pairs
+The [build key comparison](../../../bench/agent/project-edits-next/) pairs
+96 Linux x64 rounds per edit against `558679fc`. For eight valid edits
+the first cached build saved 0.62–0.80 ms by paired median. Clean builds
+still beat those requests by 4.17–4.81 ms. Eight invalid edits reproduced
+the direct compiler diagnostics on every request, including repeats.
+All cold intervals included zero. Three clean cases measured slower
+despite running identical code.
+
+The [earlier locked build comparison](../../../bench/agent/project-edits/) pairs
 clean, empty-cache, first-after-edit and repeated builds with the parent
 driver. After an imported constant changed in Protocol, the first cached
 build took 28.26 ms versus 30.58 ms on the parent. A clean build took
@@ -541,9 +558,11 @@ seed wrapper records checks, helper builds, runner builds and executions across 
 Full-suite cases compare cached and clean reports and application bytes
 after body, signature, imported constant, test membership and policy
 changes. They also exercise damaged helpers and helper source changes.
-Build cases trace packager reuse, check emitted bytes and stdout across
-a transitive constant change and a test rename, and verify repeated
-compiler rejection with empty and populated caches.
+Build cases reconstruct the key from the original inputs, trace packager
+reuse, check emitted bytes and stdout across a transitive constant change
+and a test rename, and verify repeated compiler rejection with empty and
+populated caches. They also cover truncated snapshots, missing or damaged
+helpers and a packager built by a separate seed.
 A three-package project compares clean, newly checked and warm runs
 after swapping a helper's parameters, redirecting a transitive call,
 reordering or repeating imports and adding a shared dependency. It checks

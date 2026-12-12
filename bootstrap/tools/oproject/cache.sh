@@ -60,14 +60,8 @@ cache_helper_hashes() {
         sources+=("$pack/../../seeds/oil-$host")
     fi
     if [[ $cmd == test ]]; then sources+=("${suite_sources[@]}"); fi
-    hashes=$(cd -- "$tmp" && "${sha[@]}" "$@" seed "${helper_names[@]}" "$tools/oproject"/{oproject,cache.sh} \
+    hashes=$(cd -- "$tmp" && "${sha[@]}" seed "${helper_names[@]}" "$tools/oproject"/{oproject,cache.sh} \
         "${sources[@]}") || finish 2 'cannot hash project helpers'
-    # On a cold build we already have the snapshot. Hash it in the
-    # same invocation, keeping it outside the reusable helper stamp.
-    if [[ ${1:-} == snapshot ]]; then
-        snapshot_hash=${hashes%%$'\n'*}
-        hashes=${hashes#*$'\n'}
-    fi
     helper_hashes=$host$'\n'$hashes
 }
 
@@ -187,11 +181,18 @@ cache_publish() {
     stage=$previous
 }
 
-# Snapshot entries contain the seed's single-line check report and, for
-# builds and whole-project test runners, the exact image bytes.
-cache_lookup() {
-    stage=cache
-    local hashes report focused=
+cache_build_key() {
+    if [[ $helpers_hit == false ]]; then cache_helper_hashes; fi
+    # opack ends the private snapshot with an empty path. Unpacking stops
+    # there. This text suffix cannot supply a missing NUL, even for an
+    # empty final source. Hash the snapshot and its context in one pass.
+    printf '%s\n' oproject-v1 "${cache_context[@]}" "$cmd" "$helper_hashes" >> "$tmp/snapshot" ||
+        finish 2 'cannot append build cache inputs'
+    cache_key=$("${sha[@]}" < "$tmp/snapshot") || finish 2 'cannot compute cache key'
+}
+
+cache_check_key() {
+    local hashes context focused=
     local -a inputs
     # Use fixed relative names for all temporary files. Hash each input
     # separately to preserve boundaries, including those of generated files.
@@ -203,27 +204,27 @@ cache_lookup() {
         elif [[ -f .focused.oil ]]; then focused=.focused.oil
         fi
         if [[ -n $focused ]]; then inputs+=("project/$focused"); fi
-    elif [[ $cmd == build ]]; then
-        inputs=(snapshot)
     else
         inputs=("$tools/oproject"/{oproject,cache.sh} seed opack snapshot)
     fi
-    if [[ $cmd == build && $helpers_hit == false ]]; then
-        cache_helper_hashes snapshot
-        hashes=$snapshot_hash
-    else
-        hashes=$(cd -- "$tmp" && "${sha[@]}" "${inputs[@]}") ||
-            finish 2 'cannot hash compiler inputs'
-    fi
-    if [[ $cmd != check ]]; then hashes=$hashes$'\n'$helper_hashes; fi
+    hashes=$(cd -- "$tmp" && "${sha[@]}" "${inputs[@]}") ||
+        finish 2 'cannot hash compiler inputs'
+    if [[ $cmd == test ]]; then hashes=$hashes$'\n'$helper_hashes; fi
     if [[ -n $focused ]]; then
         runner_hashes=${hashes#*$'\n'}
         runner_hashes=${runner_hashes#*$'\n'}
     fi
-    local context
     printf -v context '%s\n' oproject-v1 "${cache_context[@]}" "$cmd"
     cache_key=$("${sha[@]}" <<< "$context$hashes") ||
         finish 2 'cannot compute cache key'
+}
+
+# Snapshot entries contain the seed's single-line check report and, for
+# builds and whole-project test runners, the exact image bytes.
+cache_lookup() {
+    stage=cache
+    local report
+    if [[ $cmd == build ]]; then cache_build_key; else cache_check_key; fi
     cache_key=${cache_key%% *}
     cache_hit=false
     if cache_read "$cache_key" "$tmp/body"; then
