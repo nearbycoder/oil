@@ -49,6 +49,27 @@ def validate():
     run("validate", GOLDEN + END, 12)
 
 
+def decode():
+    run("decode", GOLDEN, expected=RGBA)
+    for flag, code in [("short", 2), ("alias", 3), ("align", 1), ("wrong", 4)]:
+        run("decode", GOLDEN, code, None, flag)
+    # Runs crossing rows, the initial opaque black and its cached slot.
+    run("decode", header(5, 13) + bytes([253, 192, 0, 53]) + END,
+        expected=b"\0\0\0\xff" * 63 + bytes(4) + b"\0\0\0\xff")
+    # Channel hints cannot override alpha. RGB keeps the previous alpha.
+    body = bytes([255, 254, 0, 2, 19, 254, 31, 42, 255, 127, 128, 0, 191, 255])
+    rgba = bytes([254, 0, 2, 19, 31, 42, 255, 19, 32, 43, 0, 19,
+                  248, 11, 216, 19, 30, 42, 254, 19])
+    run("decode", header(5, 1, 3, 1) + body + END, expected=rgba)
+    # Same slot, different color. A stale cache must not survive replacement.
+    run("decode", header(4) + bytes([254, 64, 0, 0, 254, 128, 0, 0, 0, 53]) + END,
+        expected=bytes.fromhex("400000ff 800000ff 00000000 800000ff"))
+    for tail, code in [(b"\xff\0\0\0", 6), (b"\xc2", 12), (b"\x11\x11", 7)]:
+        run("decode", GOLDEN[:-9] + tail + END, code)
+    run("decode", GOLDEN[:-1] + b"\0", 7)
+
+
 if __name__ == "__main__":
     validate()
+    decode()
     print("QOI comparisons passed")

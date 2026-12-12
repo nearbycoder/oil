@@ -18,8 +18,50 @@ fn read_file() -> u64 needs { native, stdin } {
     wrap_sub(cell(0), 4194305)
 }
 
+fn decode_file(n: u64) -> unit needs { args, native, stdout } {
+    let layout = checked(qoi_probe(13, n));
+    let w = raster_width(layout);
+    let h = raster_height(layout);
+    let pitch = wrap_add(w, 3);
+    let dst = checked(raster_surface(7, w, h, pitch));
+    let extent = wrap_add(7, wrap_mul(pitch, h));
+    let guard = 287454020;
+    for i in range(extent) { let saved = pixel_store(i, guard); };
+    let copy = packed_copy(6000000, 13, n);
+    let pos = if equal(arg(1), "alias") { 16 } else {
+        if equal(arg(1), "align") { 5000001 } else { 33553896 }
+    };
+    let cap = if equal(arg(1), "short") { 535 } else { 536 };
+    let target = if equal(arg(1), "wrong") { 0 } else { dst };
+    let mark = packed_set(33553895, 73);
+    let status = match qoi_decode(13, n, target, pos, cap) {
+        ok(size) { if size != wrap_mul(w, h) { process_exit(91) }; 0 }
+        err(code) { code }
+    };
+    for i in range(n) {
+        if packed_get(wrap_add(13, i)) != packed_get(wrap_add(6000000, i)) { process_exit(92) }
+    };
+    if packed_get(33553895) != 73 { process_exit(93) };
+    for i in range(extent) {
+        let outside = if pitch > 0 { i < 7 || wrap_sub(i, 7) % pitch >= w } else { true };
+        if (status != 0 || outside) && pixel_load(i) != guard { process_exit(94) }
+    };
+    if status != 0 { process_exit(status) };
+    for y in range(h) {
+        let start = raster_at(dst, 0, y);
+        for x in range(w) {
+            let color = pixel_load(wrap_add(start, x));
+            let rgba = wrap_mul(color & 16777215, 256) | (color / 16777216);
+            let offset = wrap_mul(4, wrap_add(x, wrap_mul(w, y)));
+            let written = checked(codec_u32_write(rgba, offset, 4, true));
+        }
+    };
+    let sent = checked(packed_write(0, wrap_mul(4, wrap_mul(w, h))));
+}
+
 fn main() -> unit needs { args, native, stdin, stdout } {
     let n = read_file();
+    if equal(arg(0), "decode") { decode_file(n); process_exit(0) };
     let shape = if equal(arg(0), "header") {
         checked(qoi_probe(13, n))
     } else {

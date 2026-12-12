@@ -84,3 +84,105 @@ fn qoi_validate(src: u64, n: u64) -> result needs { native } {
         err(code) { err(code) }
     }
 }
+
+// Scratch is 67 aligned cells. The first 64 form a direct-mapped
+// color cache. The remaining cells hold the byte cursor, pixel count
+// and previous straight-alpha ARGB word.
+fn qoi_save(frame: u64, slot: u64, value: u64) -> unit needs { native } {
+    let saved = put_cell(wrap_add(frame, slot), value);
+}
+
+fn qoi_load(frame: u64, slot: u64) -> u64 needs { native } {
+    cell(wrap_add(frame, slot))
+}
+
+fn qoi_init(frame: u64, start: u64) -> unit needs { native } {
+    for i in range(64) { qoi_save(frame, i, 0) };
+    qoi_save(frame, 64, start);
+    qoi_save(frame, 65, 0);
+    qoi_save(frame, 66, 4278190080)
+}
+
+fn qoi_slot(color: u64) -> u64 {
+    let rg = wrap_add(wrap_mul(color / 65536, 3), wrap_mul(color / 256, 5));
+    let ba = wrap_add(wrap_mul(color, 7), wrap_mul(color / 16777216, 11));
+    wrap_add(rg, ba) & 63
+}
+
+fn qoi_diff(color: u64, dr: u64, dg: u64, db: u64) -> u64 {
+    let r = wrap_add(color / 65536, dr) & 255;
+    let g = wrap_add(color / 256, dg) & 255;
+    let b = wrap_add(color, db) & 255;
+    (color & 4278190080) | wrap_mul(r, 65536) | wrap_mul(g, 256) | b
+}
+
+fn qoi_color(frame: u64, p: u64, tag: u64) -> u64 needs { native } {
+    let old = qoi_load(frame, 66);
+    if tag < 64 { qoi_load(frame, tag) } else {
+        if tag < 128 {
+            qoi_diff(old, wrap_sub((tag / 16) & 3, 2), wrap_sub((tag / 4) & 3, 2), wrap_sub(tag & 3, 2))
+        } else {
+            if tag < 192 {
+                let b = packed_get(wrap_add(p, 1));
+                let dg = wrap_sub(tag & 63, 32);
+                let base = wrap_sub(dg, 8);
+                qoi_diff(old, wrap_add(base, b / 16), dg, wrap_add(base, b & 15))
+            } else {
+                if tag < 254 { old } else {
+                    let r = packed_get(wrap_add(p, 1));
+                    let g = packed_get(wrap_add(p, 2));
+                    let b = packed_get(wrap_add(p, 3));
+                    let a = if tag == 255 { packed_get(wrap_add(p, 4)) } else { old / 16777216 };
+                    wrap_mul(a, 16777216) | wrap_mul(r, 65536) | wrap_mul(g, 256) | b
+                }
+            }
+        }
+    }
+}
+
+// The framing pass already proved every read and run length. A run
+// can cross several padded rows. Only destination pixels are written.
+fn qoi_draw(src: u64, dst: u64, frame: u64) -> result needs { native } {
+    let w = raster_width(dst);
+    let pixels = wrap_mul(w, raster_height(dst));
+    qoi_init(frame, wrap_add(src, 14));
+    while qoi_load(frame, 65) < pixels {
+        let p = qoi_load(frame, 64);
+        let i = qoi_load(frame, 65);
+        let tag = packed_get(p);
+        let color = qoi_color(frame, p, tag);
+        let count = qoi_count(tag);
+        if w > 0 {
+            for j in range(count) {
+                let index = wrap_add(i, j);
+                let saved = pixel_store(raster_at(dst, index % w, index / w), color);
+            }
+        };
+        qoi_save(frame, qoi_slot(color), color);
+        qoi_save(frame, 64, wrap_add(p, qoi_length(tag)));
+        qoi_save(frame, 65, wrap_add(i, count));
+        qoi_save(frame, 66, color)
+    };
+    ok(pixels & 33554431)
+}
+
+fn qoi_buffers(src: u64, n: u64, work: u64, cap: u64) -> u64 {
+    let code = codec_buffers(src, n, work, cap);
+    if code != 0 { code } else {
+        if work % 8 != 0 { 1 } else { if cap < 536 { 2 } else { 0 } }
+    }
+}
+
+fn qoi_decode(src: u64, n: u64, dst: u64, work: u64, cap: u64) -> result needs { native } {
+    let code = qoi_buffers(src, n, work, cap);
+    if code != 0 { err(code & 7) } else {
+        match qoi_validate(src, n) {
+            ok(shape) {
+                if !raster_valid(dst) || raster_width(dst) != raster_width(shape) || raster_height(dst) != raster_height(shape) {
+                    err(4)
+                } else { qoi_draw(src, dst, work / 8) }
+            }
+            err(status) { err(status) }
+        }
+    }
+}
