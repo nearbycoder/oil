@@ -1,0 +1,178 @@
+// The raw staging area at byte 900000 holds up to 65536 newly read bytes
+// and at most three incomplete bytes. Slots 222 and 223 identify requested
+// and effective encodings. Slots 224..229 hold decoder cursors and EOF.
+fn source_read(at: u64, count: u64) -> u64 needs { native, stdin } {
+    match packed_read(at, count) {
+        ok(n) { n }
+        err(code) {
+            let failed = fault("ogrep: read failed with errno", code);
+            0
+        }
+    }
+}
+
+fn accepted_bytes(at: u64, n: u64) -> u64 needs { native } {
+    // Binary detection runs after decoding, so the zero bytes in a UTF-16
+    // code unit never hide a text file during a directory walk.
+    if cell(97) == 1 && cell(98) == 0 && cell(14) == 0 && cell(13) != 2 &&
+        packed_find(at, n, 0) < wrap_add(at, n) {
+        set(99, 1);
+        0
+    } else {
+        n
+    }
+}
+
+// The latin1 label uses the Windows-1252 mapping. Other bytes have the
+// same scalar value, including unassigned C1 control characters.
+fn win1252(byte: u64) -> u64 {
+    if byte < 128 || byte > 159 { byte } else {
+        let group = if byte < 136 { 0 } else { if byte < 144 { 1 } else { if byte < 152 { 2 } else { 3 } } };
+        let index = byte & 7;
+        if group == 0 { if index < 4 { if index < 2 { if index < 1 { 8364 } else { 129 } } else { if (index & 1) < 1 { 8218 } else { 402 } } } else { if (index & 3) < 2 { if (index & 3) < 1 { 8222 } else { 8230 } } else { if ((index & 3) & 1) < 1 { 8224 } else { 8225 } } } } else {
+        if group == 1 { if index < 4 { if index < 2 { if index < 1 { 710 } else { 8240 } } else { if (index & 1) < 1 { 352 } else { 8249 } } } else { if (index & 3) < 2 { if (index & 3) < 1 { 338 } else { 141 } } else { if ((index & 3) & 1) < 1 { 381 } else { 143 } } } } else {
+        if group == 2 { if index < 4 { if index < 2 { if index < 1 { 144 } else { 8216 } } else { if (index & 1) < 1 { 8217 } else { 8220 } } } else { if (index & 3) < 2 { if (index & 3) < 1 { 8221 } else { 8226 } } else { if ((index & 3) & 1) < 1 { 8211 } else { 8212 } } } } else {
+        if index < 4 { if index < 2 { if index < 1 { 732 } else { 8482 } } else { if (index & 1) < 1 { 353 } else { 8250 } } } else { if (index & 3) < 2 { if (index & 3) < 1 { 339 } else { 157 } } else { if ((index & 3) & 1) < 1 { 382 } else { 376 } } } } } }
+    }
+}
+
+fn utf16_word(at: u64) -> u64 needs { native } {
+    let first = packed_get(at);
+    let second = packed_get(wrap_add(at, 1));
+    if cell(223) == 4 { first | wrap_mul(second, 256) } else { wrap_mul(first, 256) | second }
+}
+
+// Low 21 bits are the scalar, high bits the source bytes consumed.
+// Zero width requests more input. U+FFFD replaces malformed sequences.
+fn decode_utf16(at: u64, rest: u64, eof: bool) -> u64 needs { native } {
+    if rest < 2 {
+        if eof { 2097152 | 65533 } else { 0 }
+    } else {
+        let first = utf16_word(at);
+        if first < 55296 || first > 57343 {
+            4194304 | first
+        } else {
+            if first >= 56320 { 4194304 | 65533 } else {
+                if rest < 4 {
+                    if eof { 4194304 | 65533 } else { 0 }
+                } else {
+                    let second = utf16_word(wrap_add(at, 2));
+                    if second >= 56320 && second < 57344 {
+                        8388608 | wrap_add(65536, wrap_mul(first & 1023, 1024) | (second & 1023))
+                    } else {
+                        4194304 | 65533
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn decode_utf8(at: u64, rest: u64, eof: bool) -> u64 needs { native } {
+    let first = packed_get(at);
+    if first < 128 { 2097152 | first } else {
+        match utf8_packed_decode(at, rest, 0) {
+            ok(c) { wrap_mul(utf8_width(c), 2097152) | c }
+            err(code) {
+                let width = utf8_lead_width(first);
+                let second = if rest >= 2 { packed_get(wrap_add(at, 1)) } else { 0 };
+                let invalid = (first == 224 && second < 160) || (first == 237 && second >= 160) ||
+                    (first == 240 && second < 144) || (first == 244 && second >= 144);
+                let prefix = if width < 2 || invalid || !utf8_continuation(second) { 1 } else {
+                    if width > 2 && rest > 2 && utf8_continuation(packed_get(wrap_add(at, 2))) { 3 } else { 2 }
+                };
+                if prefix < width && rest == prefix && !eof { 0 } else { wrap_mul(prefix, 2097152) | 65533 }
+            }
+        }
+    }
+}
+
+fn convert_bytes(at: u64, capacity: u64) -> u64 needs { native, stdin } {
+    check(capacity >= 4, "ogrep: decoder buffer too small at", at);
+    set(226, 0);
+    while cell(226) == 0 && (cell(224) != 0 || cell(225) == 0) {
+        if cell(224) == 0 || cell(228) == 1 {
+            let n = source_read(wrap_add(900000, cell(224)), 65536);
+            if n == 0 { set(225, 1) };
+            set(224, wrap_add(cell(224), n))
+        };
+        set(227, 0);
+        set(228, 0);
+        while cell(227) < cell(224) && cell(226) <= wrap_sub(capacity, 4) && cell(228) == 0 {
+            let source = wrap_add(900000, cell(227));
+            let left = wrap_sub(cell(224), cell(227));
+            let scalar = if cell(223) == 2 {
+                decode_utf8(source, left, cell(225) != 0)
+            } else {
+                if cell(223) == 3 { 2097152 | win1252(packed_get(source)) } else {
+                    decode_utf16(source, left, cell(225) != 0)
+                }
+            };
+            if scalar == 0 {
+                set(228, 1)
+            } else {
+                let dest = wrap_add(at, cell(226));
+                match utf8_packed_encode(dest, 4, scalar & 2097151) {
+                    ok(width) { set(226, wrap_add(cell(226), width)) }
+                    err(code) { let failed = fault("ogrep: invalid decoded scalar at", source); }
+                };
+                set(227, wrap_add(cell(227), scalar / 2097152))
+            }
+        };
+        let tail = wrap_sub(cell(224), cell(227));
+        if tail != 0 {
+            let keep = packed_copy(900000, wrap_add(900000, cell(227)), tail);
+        };
+        set(224, tail)
+    };
+    cell(226)
+}
+
+fn decoded_read(at: u64, count: u64) -> u64 needs { native, stdin } {
+    let n = if cell(223) < 2 { source_read(at, count) } else { convert_bytes(at, count) };
+    accepted_bytes(at, n)
+}
+
+fn decoded_start() -> u64 needs { native, stdin } {
+    set(223, cell(222));
+    set(224, 0);
+    set(225, 0);
+    set(228, 0);
+    // Probe only a possible byte-order mark on a pipe. A producer may
+    // wait for output as soon as a complete record becomes available.
+    let n = source_read(5242880, if cell(97) == 1 { 4096 } else { 3 });
+    if n == 0 || cell(223) == 1 {
+        accepted_bytes(5242880, n)
+    } else {
+        let first = packed_get(5242880);
+        let pair = if n == 1 && (first == 239 || first == 255 || first == 254) {
+            wrap_add(n, source_read(5242881, 2))
+        } else { n };
+        let second = if pair > 1 { packed_get(5242881) } else { 0 };
+        let size = if pair == 2 && first == 239 && second == 187 {
+            wrap_add(pair, source_read(5242882, 1))
+        } else { pair };
+        let skip = if size >= 3 && first == 239 && second == 187 && packed_get(5242882) == 191 {
+            if cell(223) == 3 { set(223, 2) };
+            3
+        } else {
+            if (first == 255 && second == 254) || (first == 254 && second == 255) {
+                set(223, if first == 255 { 4 } else { 5 });
+                2
+            } else { 0 }
+        };
+        let payload = wrap_sub(size, skip);
+        let from = wrap_add(5242880, skip);
+        if cell(223) >= 2 {
+            set(224, packed_copy(900000, from, payload));
+            decoded_read(5242880, 4096)
+        } else {
+            if payload == 0 {
+                decoded_read(5242880, 4096)
+            } else {
+                if skip != 0 { let shifted = packed_copy(5242880, from, payload); };
+                accepted_bytes(5242880, payload)
+            }
+        }
+    }
+}

@@ -1,0 +1,18 @@
+// A multiline expression can span every record. Materialize the decoded
+// subject in the same input window and reject excess before rendering.
+fn multiline_subject() -> u64 needs { native, stdin } {
+    set(229, decoded_start());
+    set(230, 0);
+    while cell(229) != 0 && cell(229) <= 4000000 && cell(99) == 0 && cell(230) == 0 {
+        let at = wrap_add(5242880, cell(229));
+        let n = decoded_read(at, 4096);
+        if n == 0 {
+            set(230, 1)
+        } else {
+            set(229, wrap_add(cell(229), n))
+        }
+    };
+    let size = cell(229);
+    check(size <= 4000000, "ogrep: multiline input exceeds 4000000 bytes at", size);
+    if cell(99) == 1 { 0 } else { size }
+}
