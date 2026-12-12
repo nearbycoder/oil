@@ -33,7 +33,7 @@ examples/pipelines/run.sh --oil --check
 bootstrap/examples/streams/run.sh --check
 python3 bench/report.py --cli
 bootstrap/verify.sh
-for suite in lexing forward imports ranges try services optim records borrows generics variants parametric loop-control labeled updates generic-records match-guards const option exclusive; do
+for suite in lexing forward imports ranges try services optim records borrows generics variants parametric loop-control labeled updates generic-records match-guards field-guards const option exclusive; do
     bootstrap/tests/"$suite"/verify.sh
 done
 python3 -IB bootstrap/tests/narrow/verify.py
@@ -51,12 +51,16 @@ python3 -IB bootstrap/agent/profile/verify.py "bootstrap/seeds/oil-linux-$host"
 python3 -IB bench/agent/replay.py --seed "bootstrap/seeds/oil-linux-$host"
 python3 -IB bench/agent/tasks/evaluate.py --self-test
 python3 -IB bench/agent/trials/test.py
+python3 -IB bench/agent/external/test.py
+python3 -B -m unittest bench.agent.compiler-cost.test_cost
+python3 -B -m bench.agent.suffix.check
 python3 -B -m unittest bench.agent.regression.test_compare bench.agent.commands.test_run bench.agent.incremental.test_replay
 python3 -B -m bench.agent.regression.compare bench/updates/{compiler,applications}.json >/dev/null
 python3 -IB bootstrap/tests/portable/verify.py
 python3 -IB bootstrap/examples/frames/verify.py
 bootstrap/examples/frame-router/verify.sh
 bootstrap/examples/http-client/verify.sh
+python3 -IB bootstrap/examples/local-api/verify.py
 python3 -m unittest bench.language.test_run
 python3 bootstrap/tests/input/verify.py
 python3 bootstrap/tests/components/verify.py
@@ -91,7 +95,7 @@ bootstrap/examples/kv/verify.sh
 for library in owned snapshot reactor int checked regions channel tasks fixed utf8 codec collections keymap csv raster grid time path files arena inflate image http websocket cli effect game json streams; do bootstrap/lib/"$library"/verify.sh; done
 bootstrap/lib/websocket/verify-session.sh
 for target in wasm windows macos macos-x64; do bootstrap/targets/"$target"/verify.sh; done
-for command in opack oproject oagent odelta orepair ofield oguard ocheck osession ofix obatch oloan ovis oeffects oaddr \
+for command in opack oproject oagent odelta orepair ofield oguard ocheck osession ofix obatch oloan ovis oeffects oaddr olsp \
     ogrep ofd odu ojq oawk ofmt oindex olint odoc owc ohead otail ocut ouniq opaste otr; do
     bootstrap/tools/"$command"/verify.sh
 done
