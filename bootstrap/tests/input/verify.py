@@ -142,6 +142,10 @@ def verify():
                 ("native,fs", "stdin_save()", "missing effect"),
                 ("native,stdin", "stdin_restore()", "missing effect"),
                 ("fs,stdin", "stdin_save()", "missing effect"),
+                ("native,stdin", "stdin_seek(0,0)", "missing effect"),
+                ("native,fs", "stdin_seek(0,1)", "missing effect"),
+                ("fs,stdin", "stdin_seek(0,2)", "missing effect"),
+                ("native,fs,stdin", "stdin_seek(false,0)", "invalid arguments"),
                 ("native", "read_cells(0,1)", "missing effect"),
                 ("stdin", "read_cells(0,1)", "missing effect"),
                 ("stdout", "process_exit(1)", "missing effect"),
@@ -162,6 +166,8 @@ def verify():
                 if host != target:
                     continue
                 create_files([*runner, exe], folder / ("save-" + target))
+                with (folder / "write-only").open("wb") as handle:
+                    subprocess.run([*runner, exe, "unreadable"], stdin=handle, check=True, timeout=10)
                 for argument, status, message in [
                     ("syntax", 3, b"syntax error 18446744073709551615\n"),
                     ("runtime", 5, b"runtime error 0\n"),
@@ -173,6 +179,7 @@ def verify():
                     (["exit"], 1, b""),
                     (["diff"], 2, b""),
                     (["full", full], 0, b""),
+                    (["seek", data], 0, b""),
                 ]:
                     r = subprocess.run([*runner, exe, *args], input=b"A\0\xffB",
                                        preexec_fn=cap_descriptors, capture_output=True, timeout=20)

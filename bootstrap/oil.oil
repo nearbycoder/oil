@@ -677,6 +677,8 @@ fn input_runtime() -> unit needs { native, args, stdout } {
     builtin("yield_cpu", 0, 4, 1, "b8180000000f05", "880f80d2010000d4");
     // Terminate with the low eight bits as the exit status.
     builtin("process_exit", 1, 4, 1, "0fb6f8b83c0000000f05", "001c4092a80b80d2010000d4");
+    // Reject negative offsets and invalid origins. Check F_GETFL for write-only and O_PATH before lseek.
+    builtin("stdin_seek", 11, 5, 19, "4885c0783b4883f90277354989c04889ca31ffbe03000000b8480000000f054885c07823a901002000750c4c89c6b8080000000f05eb1048c7c0f7ffffffeb0748c7c0eaffffff4885c0790c48f7d8488d044501000000c34801c0", "6002f8b73f0800f128020054e30300aae20301aa000080d2610080d2280380d2010000d46001f8b7e0000037c000a837000080d2e10303aac80780d2010000d4040000140001809202000014a00280921f0000f100a480dae1a79f9a2004008b");
     // Keep one F_DUPFD_CLOEXEC descriptor above stderr, private to the runtime.
     builtin("stdin_save", 0, 5, 19, "4d85ed752531ffbe06040000ba03000000b8480000000f054883f8fc74e74885c0780e4989c531c0eb0748c7c0f0ffffff4885c0790c48f7d8488d044501000000c34801c0", "ba0100b5000080d2c18080d2620080d2280380d2010000d41f1000b140ffff541f0000f1ab000054fa0300aa000080d202000014e00180921f0000f100a480dae1a79f9a2004008b");
     // Install saved stdin with dup3. Invalidate the slot before closing it.

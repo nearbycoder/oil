@@ -92,10 +92,12 @@ returned by each read. `-l` uses `packed_count`. Word counting combines
 There is no line or word length limit apart from the unsigned 64-bit
 counters. Counts and their totals are assumed to fit.
 
-For named regular files with just `-c` and/or `-m`, owc can use the size
-of the newly opened descriptor via `/proc/self/fd/0`, including sparse
-files. It reads zero-size files, small page multiples up to 64 KiB,
-streams and inherited stdin. Use stable files. Virtual files reporting
+For regular files with just `-c` and/or `-m`, owc checks the open
+descriptor via `/proc/self/fd/0`, including sparse files. On inherited
+regular stdin it seeks to EOF and counts only the bytes after the
+original offset. A repeated `-` resumes there. It reads zero-size files,
+small page multiples up to 64 KiB and nonseekable streams. Use stable
+files. Virtual files reporting
 other inaccurate positive sizes may give inaccurate byte counts. Without
 procfs, owc reads all bytes, uses stream padding for stdin and treats
 name lists as nonregular.
@@ -107,8 +109,10 @@ Run `bootstrap/tools/owc/verify.sh` with Bash, Python 3 and GNU coreutils
 stdout bytes, exit status and presence of diagnostics with `LC_ALL=C wc`.
 Cases cover binary data, block boundaries, pipes, sparse files, mixed
 operands, failed reads and writes, name lists and totals. Separate checks
-exercise live name delivery and the buffered list limit. All outputs
-are temporary.
+exercise live name delivery and the buffered list limit. GNU wc 9.12 can
+undercount a large page-aligned regular file starting at a nonzero offset.
+For that case we check the exact unread length and final descriptor
+position independently. All outputs are temporary.
 
 Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to the user-mode
 emulator path to execute both targets and compare both seeds' output

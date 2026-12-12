@@ -99,6 +99,31 @@ def files():
     Path("loop").symlink_to("loop")
     with open("sparse", "wb") as stream:
         stream.truncate(5 * 1024**3)
+    # Test inode size and the inherited position independently. A second
+    # "-" must start at EOF, even after an intervening named file.
+    for offset in (0, 3, 199, 200, 215):
+        for args in (["-c"], ["-m", "-"], ["-cm", "-", "a", "-"]):
+            check(args, source="regular", offset=offset)
+        with open("regular", "rb", buffering=0) as stream:
+            stream.seek(offset)
+            got = run([*command, "-c"], stdin=stream, capture_output=True, timeout=5, check=True)
+            assert int(got.stdout) == max(0, 200 - offset)
+            assert stream.tell() == max(200, offset)
+    # GNU wc 9.12 can subtract the initial offset twice on a page-aligned
+    # file. Check the exact remaining size and observed descriptor position.
+    size = Path("sparse").stat().st_size
+    check(["-c", "-", "-"], source="sparse")
+    for offset in (25, 2**32 + 25, size - 7):
+        with open("sparse", "rb", buffering=0) as stream:
+            stream.seek(offset)
+            got = run([*command, "-c", "-", "-"], stdin=stream,
+                      capture_output=True, timeout=5, check=True)
+            assert got.stdout.split() == [str(size - offset).encode(), b"-", b"0", b"-",
+                                           str(size - offset).encode(), b"total"]
+            assert stream.tell() == size
+    with open("regular", "ab") as stream:
+        got = run([*command, "-c"], stdin=stream, capture_output=True, timeout=5)
+        assert got.returncode == 1 and got.stderr, got
     for args in (["a"], ["multi"], ["a", "b"], ["a", "b", "a"], ["a", "empty", "tab"],
                  ["two words", "raw-\udcff"], ["empty", "alias", "multi"], ["-", "-"],
                  ["a", "-", "b", "-", "tab"], ["-", "alias"], ["a", "/dev/null"], ["."],

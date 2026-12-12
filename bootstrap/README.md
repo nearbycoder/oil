@@ -270,6 +270,14 @@ current stdin position with `read_byte()`. A failed `redirect_input`
 preserves the previous stream, including its position. A missing path
 returns `err(2)` (ENOENT).
 
+`stdin_seek(offset: u64, origin: u64) -> result needs { native, stdin, fs }`
+returns the new absolute position on readable, seekable stdin. Origin 0
+starts at the beginning, 1 at the current position and 2 at EOF. Use
+`stdin_seek(0, 1)` to query the current position. Offsets above
+2^63 − 1 and invalid origins give `err(22)`. Pipes return `err(29)`.
+Descriptors for the same open file share the new position, including
+copies made with `stdin_save`.
+
 `fault_status(message: bytes, offset: u64, code: u64) -> u64 needs { native }`
 prints the message, a space, the unsigned offset and a newline to stderr,
 then exits with the low eight bits of code. Like `fault`, it never returns.

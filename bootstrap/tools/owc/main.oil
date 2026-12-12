@@ -220,7 +220,6 @@ fn measure_width(n: u64) -> unit needs { native } {
 
 // Stat the descriptor after opening, so a failed open never yields a count.
 // A zero size or a small whole-page size can describe a virtual file.
-// Always read inherited stdin, whose current offset need not be zero.
 fn known_size() -> u64 needs { native, fs } {
     match file_info("/proc/self/fd/0", 32, true) {
         ok(info) {
@@ -228,6 +227,26 @@ fn known_size() -> u64 needs { native, fs } {
             if (cell(32) & 61440) == 32768 && (n > 65536 || n % 4096 != 0) { n } else { 0 }
         }
         err(code) { 0 }
+    }
+}
+
+// Count only the unread suffix of inherited regular stdin. Advance the
+// shared descriptor so a second "-" sees EOF. Never rewind an offset
+// beyond EOF. Zero means the caller should fall back to reading.
+fn remaining_size(stream: bool) -> u64 needs { native, fs, stdin } {
+    let size = known_size();
+    if !stream || size == 0 { size } else {
+        match stdin_seek(0, 1) {
+            ok(start) {
+                if start >= size { 0 } else {
+                    match stdin_seek(0, 2) {
+                        ok(end) { sat_sub(end, start) }
+                        err(code) { 0 }
+                    }
+                }
+            }
+            err(code) { 0 }
+        }
     }
 }
 
@@ -243,8 +262,8 @@ fn count_input(path: bytes, stream: bool, gnu: bool) -> unit needs { native, fs,
         problem(path, 9);
         set(7, 1)
     };
-    if !stream && (fields & 19) == 0 {
-        let size = known_size();
+    if cell(7) == 0 && (fields & 19) == 0 {
+        let size = remaining_size(stream);
         if size > 0 {
             set(3, size);
             set(7, 1)
