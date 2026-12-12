@@ -3,7 +3,7 @@
 Build a standalone WebAssembly module with the Linux Oil seed. The generator
 uses [Oil for parsing and checks](compile.oil) and [Oil for binary encoding](binary.oil).
 It runs independently of the original toolchain. The module has no imports,
-start function or WASI dependency. It allocates memory only for byte data.
+start function or WASI dependency. Linear memory is allocated only when needed.
 
 From this directory on Linux x64, run the following in a fresh output directory.
 On Linux ARM64, use the `oil-linux-arm64` seed.
@@ -88,9 +88,25 @@ checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
   branches, two per `for`, three per fold, three per result match and up to three
   shared temporaries for saturating arithmetic and byte operations. Identifiers use ASCII letters, digits and
   underscores. Line comments start with `//`.
-- This is a separate subset compiler for pure library functions. It does
-  not implement records, effects, recursion or while loops. The Linux
+- This is a separate subset compiler. It does not implement records,
+  recursion or while loops. The Linux
   compiler still emits ELF directly.
+
+## Checked workspace
+
+An effectful `fn main() -> unit needs { native }` may use `cell`, `put_cell`,
+`packed_get`, `packed_set` and `packed_word`. Other helpers must declare
+the same capability before using them or calling another function
+that requires it. The compiler rejects `export fn` with effects.
+
+The first workspace access in the source reserves 32 MiB of zeroed
+linear memory at byte offset 131,072. Cell 0 aliases packed bytes 0
+through 7 in little-endian order. The host can access the same memory
+using `new DataView(instance.exports.memory.buffer, 131072)`. Cell indices
+must be proved below 4,194,304, packed offsets below 33,554,432 and
+unaligned words must fit in full. The checker rejects unbounded indices
+and values above 255 for byte stores. Mask or clamp external inputs
+before indexing. State persists between calls to `main()`.
 
 ## Byte strings
 
@@ -99,8 +115,8 @@ checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
 returns the byte at i or the supplied u64 for any out-of-range index.
 `equal(a, b)` compares the length and each byte, including embedded zeros
 in host input. Any exported
-function that takes or returns bytes also makes the fixed two-page
-`memory` export available. A span is an i64 with length in the high 32 bits
+function that takes or returns bytes also makes the first two pages
+of the `memory` export available. A span is an i64 with length in the high 32 bits
 and byte offset in the low 32 bits.
 
 ```js

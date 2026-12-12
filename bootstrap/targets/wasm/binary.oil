@@ -1,6 +1,6 @@
 // One descriptor per declaration. Fields are name token, visibility, result,
-// parameter count, total slots, body start and body length. Slot +7
-// is reserved. Types start at +8.
+// parameter count, total slots, body start, body length and capabilities.
+// Types start at +8.
 fn descriptor(i: u64) -> u64 { add(300000, mul(i, 72)) }
 fn current_fn() -> u64 needs { native } { descriptor(cell(3)) }
 
@@ -98,12 +98,14 @@ fn signatures() -> unit needs { native } {
     section_end(3)
 }
 
-// Two fixed pages. The host can stage input in page zero. A single
-// active segment initializes page one with all decoded byte literals.
+// The host can stage input in page zero. A single active segment
+// initializes page one with decoded byte literals. Workspace accesses
+// add 512 fixed pages that alias 4,194,304 little-endian u64 cells.
 fn memory_section() -> unit needs { native } {
     if cell(16) != 0 {
         section_start();
-        emit(1); emit(1); unsigned(2); unsigned(2);
+        let pages = if cell(21) != 0 { 514 } else { 2 };
+        emit(1); emit(1); unsigned(pages); unsigned(pages);
         section_end(5)
     }
 }

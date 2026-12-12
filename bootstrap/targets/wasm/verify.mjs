@@ -1,3 +1,4 @@
+import { memoryTests } from "./verify-memory.mjs";
 import { bytesTests } from "./verify-bytes.mjs";
 import { libraryTests } from "./verify-library.mjs";
 // Exercise the emitted binary with the standard WebAssembly API, without WASI.
@@ -52,6 +53,7 @@ function reject(source, message) {
 }
 
 bytesTests(compile, reject);
+memoryTests(compile, reject);
 libraryTests(compile, run, runners, join(tmp, "expected-lib"));
 
 const { api, bytes } = compile(readFileSync("example.oil"));
@@ -513,7 +515,7 @@ for (const [source, message] of [
   ],
   ["fn h()->u64{1} export fn h()->u64{2}", /duplicate function/],
   ["export fn wrap_add()->u64{1}", /reserved function name/],
-  ["export fn x()->u64 needs{native}{1}", /\{/],
+  ["export fn x()->u64 needs{native}{1}", /export must be pure/],
   ["export fn x()->u64{1}\0", /zero byte in source/],
   ["export fn x()->u64{1} // comment\r\n @", /fn/],
   ["export fn x()->u64{1", /\}/],

@@ -79,6 +79,9 @@ fn intrinsic(name: u64) -> u64 needs { native } {
     named(name, "sat_add", 1) | named(name, "sat_sub", 2) |
     named(name, "ok", 3) | named(name, "err", 4) | named(name, "len", 5) |
     named(name, "byte_or", 6) | named(name, "equal", 7) |
+    named(name, "cell", 8) | named(name, "put_cell", 9) |
+    named(name, "packed_get", 10) | named(name, "packed_set", 11) |
+    named(name, "packed_word", 12) |
     named(name, "leading_zeros", 121) | named(name, "trailing_zeros", 122) |
     named(name, "count_ones", 123) | named(name, "wrap_add", 124) |
     named(name, "wrap_sub", 125) | named(name, "wrap_mul", 126)
@@ -89,7 +92,8 @@ fn bit_count(opcode: u64) -> bool { opcode >= 121 && opcode <= 123 }
 fn result_tag(opcode: u64) -> bool { opcode == 3 || opcode == 4 }
 
 fn arity(opcode: u64) -> u64 {
-    if bit_count(opcode) || result_tag(opcode) || opcode == 5 { 1 } else {
+    if bit_count(opcode) || result_tag(opcode) || opcode == 5 ||
+            opcode == 8 || opcode == 10 || opcode == 12 { 1 } else {
         if opcode == 6 { 3 } else { 2 }
     }
 }
@@ -137,6 +141,26 @@ fn check_span(slot: u64) -> unit needs { native } {
     emit(11)
 }
 
+fn capabilities() -> u64 needs { native } {
+    if eat("needs") {
+        need("{");
+        let mask = fold i in range(2) with caps = 0 {
+            if at_word("}") {
+                caps
+            } else {
+                if i != 0 { need(",") };
+                must(eat("native"), "unsupported effect");
+                must((caps & 1) == 0, "duplicate effect");
+                caps | 1
+            }
+        };
+        need("}");
+        mask
+    } else {
+        0
+    }
+}
+
 fn header() -> unit needs { native } {
     let visible = eat("export");
     need("fn");
@@ -175,6 +199,8 @@ fn header() -> unit needs { native } {
     require(!entry || (!visible && cell(5) == 0 && get(d, 2) == 64),
             "expected fn main() -> unit", pos(name));
     if visible && get(d, 2) == 3 { set(18, 1) };
+    put(d, 7, capabilities());
+    require(!visible || get(d, 7) == 0, "export must be pure", pos(name));
     enter(20);
     block()
 }
@@ -371,6 +397,40 @@ fn arithmetic_call(opcode: u64) -> unit needs { native } {
     }
 }
 
+fn workspace_op(opcode: u64) -> bool { opcode >= 8 && opcode <= 12 }
+
+// Reject an unproved range before emitting any address narrowing.
+// Flags are static. Declaring native alone never allocates workspace.
+fn workspace(opcode: u64) -> unit needs { native } {
+    let cells = opcode == 8 || opcode == 9;
+    let store = opcode == 9 || opcode == 11;
+    let limit = if cells { 4194303 } else {
+        if opcode == 12 { 33554424 } else { 33554431 }
+    };
+    must(field(7) <= limit, "unproved workspace index");
+    must(opcode != 11 || cell(10) <= 255, "unproved byte value");
+    set(16, 1);
+    set(18, 1);
+    set(21, 1);
+    if store { emit(33); unsigned(scratch(0)) };
+    emit(167);
+    if cells { emit(65); emit(3); emit(116) };
+    if store {
+        emit(32); unsigned(scratch(0));
+        emit(if cells { 55 } else { 60 })
+    } else {
+        emit(if cells || opcode == 12 { 41 } else { 49 })
+    };
+    emit(if cells { 3 } else { 0 });
+    unsigned(131072);
+    if store {
+        emit(32); unsigned(scratch(0));
+        value(126, cell(9), cell(10))
+    } else {
+        value(126, 0, if opcode == 10 { 255 } else { max_u64() })
+    }
+}
+
 fn builtin_call(opcode: u64) -> unit needs { native } {
     if result_tag(opcode) {
         must(cell(10) <= 9223372036854775807, "result requires a proven 63-bit payload");
@@ -384,6 +444,7 @@ fn builtin_call(opcode: u64) -> unit needs { native } {
     };
     if opcode == 6 { byte_lookup() };
     if opcode == 7 { equal_spans() };
+    if workspace_op(opcode) { workspace(opcode) };
     if opcode < 3 || opcode >= 124 { arithmetic_call(opcode) };
     if bit_count(opcode) { emit(opcode); value(126, 0, 64) }
 }
@@ -405,6 +466,8 @@ fn call(name: u64) -> unit needs { native } {
     let op = intrinsic(name);
     let d = find_function(name);
     require(op != 0 || d != 0, "unknown or forward function", pos(name));
+    let caps = if op == 0 { get(d, 7) } else { if workspace_op(op) { 1 } else { 0 } };
+    require((get(current_fn(), 7) & caps) == caps, "missing effect", pos(name));
     save(2, d);
     save(3, 0);
     save(4, if op == 0 { get(d, 3) } else { arity(op) });
