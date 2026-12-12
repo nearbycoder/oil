@@ -8,6 +8,7 @@ import re
 import shlex
 import shutil
 import signal
+from string import Template
 import subprocess
 import sys
 import tempfile
@@ -199,7 +200,7 @@ def callback_context(folder):
         assert error["detail"]["error"]["code"] == "no_symbol"
 
 
-def verify_patch(folder, snapshot, name, expected, *args, tests=TESTS):
+def verify_patch(folder, snapshot, name, expected, *args, tests=TESTS, test_files=None):
     patch = WORK / (name + " changes.diff")
     data = agent(folder, *args, "--snapshot", snapshot, "-o", patch.name)
     assert data["snapshot"] == snapshot and data["stage"] == "publish", data
@@ -221,6 +222,8 @@ def verify_patch(folder, snapshot, name, expected, *args, tests=TESTS):
         report = json.loads(raw)
         assert data[key] == report and report["locked"], data
         assert [t["name"] for t in report["suite"]["tests"]] == tests
+        if test_files is not None:
+            assert [t["file"] for t in report["suite"]["tests"]] == test_files
         image = WORK / (name + "-" + key)
         run(project, PROJECT, "build", "-o", image)
         images.append(image.read_bytes())
@@ -587,6 +590,144 @@ fn main()->unit needs{stdout}{
     print(f"Verified full-suite membership and stale callback edits on {target}")
 
 
+def option_results(target, runner):
+    # The same two calls in each file have different targets. Neither the
+    # ok nor the err binding named lookup belongs to a function rename.
+    module = Template("""private fn lookup(i:u64)->result<option<$scalar>,u64>{
+    let hit=some($payload);
+    if i==0{ok(hit)}else{if i==1{ok(none)}else{err(i)}}
+}
+private fn relay(i:u64,key:fn(u64)->u64)->result<option<$scalar>,u64>{
+    let item=try lookup(key(i));
+    ok(item)
+}
+fn $name(i:u64)->u64{
+    let row:result<option<$scalar>,u64>=relay(i,identity);
+    match row {
+        ok(lookup){match lookup{some(value){$read} none{99}}}
+        err(lookup){lookup}
+    }
+}
+private fn test_empty()->bool{
+    match lookup(1){ok(item){match item{some(value){false} none{true}}} err(code){false}}
+}
+fn test_$name()->bool{test_empty() && $name(0)==$expected && $name(1)==99 && $name(77)==77}
+""")
+    cases = [("text", "bytes", '"oil"', "len(value)", 3),
+             ("flag", "bool", "false", "if value{1}else{0}", 0),
+             ("word", "u64", "42", "value", 42)]
+    files = {}
+    for name, scalar, payload, read, expected in cases:
+        files[name + ".oil"] = module.substitute(
+            name=name, scalar=scalar, payload=payload, read=read, expected=expected).encode()
+    limit = b"fn test_limit()->bool{word(18446744073709551615)==18446744073709551615}\n"
+    files["main.oil"] = b"use text;\nuse flag;\nuse word;\n" + limit + b"""fn identity(i:u64)->u64{i}
+fn main()->unit needs{stdout}{
+    print(text(0));print(text(1));print(text(77));
+    print(flag(0));print(flag(1));print(flag(77));
+    print(word(0));print(word(1));print(word(18446744073709551615))
+}
+"""
+    folder = WORK / "optional results"
+    folder.mkdir()
+    for path, body in files.items():
+        (folder / path).write_bytes(body)
+    sources = "".join(f"source {path}\n" for path in reversed(files))
+    (folder / "Oil.pack").write_text("root demo\npackage demo\n" + sources)
+    relock(folder)
+    main = agent(folder, "context", "main", "--deps")
+    snapshot = main["snapshot"]
+    assert main["target"] == target and main["context"]["files"] == list(files)
+    helpers = [r for r in main["context"]["declarations"] if r["name"] == "lookup"]
+    assert [(r["file"], r["distance"]) for r in helpers] == [(0, 3), (1, 3), (2, 3)]
+    assert len({r["id"] for r in helpers}) == 3
+    for failure in (agent(folder, "context", "lookup", failure="context"),
+                    agent(folder, "context", "lookup", "--deps", failure="context"),
+                    reject(folder, snapshot, "rename", "lookup", "test_lookup")):
+        assert failure["snapshot"] == snapshot and failure["detail"]["error"]["code"] == "ambiguous_name"
+
+    # A callback can intercept the try call. A local named none would
+    # silently turn the empty success into a hit. Check the precise sites.
+    for line, col, new, conflict in [
+        (6, 18, "key", (5, 24)), (5, 24, "lookup", (6, 18)),
+        (2, 9, "none", (3, 37)), (12, 12, "value", (12, 38)),
+    ]:
+        error = reject(folder, snapshot, "rename-position", "0", str(line), str(col), new)["detail"]["error"]
+        assert (error["code"], error["file"]) == ("rename_conflict", "text.oil"), error
+        assert (error["line"], error["column"]) == conflict, error
+
+    tests = ["test_text", "test_flag", "test_word", "test_limit"]
+    output = b"3\n99\n77\n0\n99\n77\n42\n99\n18446744073709551615\n"
+
+    def patch(project, token, name, expected, *args):
+        changed = verify_patch(project, token, name, expected, *args, tests=tests, test_files=list(files))
+        for phase in ("before", "after"):
+            assert run(WORK, *runner, WORK / f"{name}-{phase}") == output
+        return changed
+
+    for i, (name, scalar, *_) in enumerate(cases):
+        path = name + ".oil"
+        via_try = (str(i), "6", "18")
+        via_match = (str(i), "17", "11")
+        view = agent(folder, "context-position", *via_try)
+        direct = agent(folder, "context-position", *via_match)
+        for result in (view, direct):
+            assert result["context"].pop("cursor")["kind"] == "reference"
+        assert view == direct and view["snapshot"] == snapshot
+        impact = view["context"]
+        affected = [tests[i]] + (["test_limit"] if name == "word" else [])
+        assert impact["tests"] == affected
+        root = impact["declarations"][0]
+        assert root["id"] == helpers[i]["id"]
+        assert root["signature"] == f"private fn lookup(i: u64) -> result<option<{scalar}>, u64>"
+        assert [(r["file"], r["name"], r["distance"]) for r in impact["declarations"]] == [
+            (i, "lookup", 0), (i, "relay", 1), (i, name, 2), (i, "test_empty", 1), (i, tests[i], 2),
+            *([(3, "test_limit", 3)] if name == "word" else []), (3, "main", 3)]
+
+        # Use both kinds of call as edit roots. The private test_ prefix
+        # must leave the full suite unchanged, even outside the impact set.
+        expected = {**files, path: files[path].replace(b"lookup(", b"test_lookup(")}
+        site = via_match if name == "flag" else via_try
+        changed = patch(folder, snapshot, name, expected, "rename-position", *site, "test_lookup")
+        fresh = agent(changed, "context", "test_lookup")
+        assert fresh["snapshot"] != snapshot and fresh["context"]["tests"] == affected
+        restored = patch(changed, fresh["snapshot"], name + "-undo", files, "rename", "test_lookup", "lookup")
+        assert (restored / "Oil.lock").read_bytes() == (folder / "Oil.lock").read_bytes()
+
+    # The subject of the nested match is the ok binding, even though
+    # the sibling err binding and the private function have the same name.
+    local = ("0", "12", "26")
+    failure = agent(folder, "context-position", *local, failure="context")
+    assert failure["detail"]["error"]["code"] == "no_symbol"
+    arm = files["text.oil"].replace(b"ok(lookup){match lookup", b"ok(item){match item")
+    edited = patch(folder, snapshot, "arm", {**files, "text.oil": arm}, "rename-position", *local, "item")
+    run(edited, "git", "apply", "--reverse", WORK / "arm changes.diff")
+    assert agent(edited, "context", "main", "--deps") == main
+
+    # Move an unaffected passing test across the last file boundary.
+    # Without a baseline the same tests pass and even the image is identical.
+    moved = shutil.copytree(WORK / "text", WORK / "moved")
+    (moved / "word.oil").write_bytes(files["word.oil"] + limit)
+    (moved / "main.oil").write_bytes(files["main.oil"].replace(limit, b""))
+    relock(moved)
+    suite = json.loads(run(moved, PROJECT, "test", "--timeout", "5"))["suite"]
+    assert [t["name"] for t in suite["tests"]] == tests
+    image = WORK / "moved-image"
+    run(moved, PROJECT, "build", "-o", image)
+    assert image.read_bytes() == (WORK / "text-before").read_bytes()
+
+    driver = candidate_driver()
+    write_candidate(driver, {path: (moved / path).read_bytes() for path in files})
+    site = ("0", "6", "18")
+    token = agent(folder, "context-position", *site, driver=driver)["snapshot"]
+    report = reject(folder, token, "rename-position", *site, "test_lookup", stage="test", driver=driver)["detail"]
+    assert report["stage"] == "baseline" and report["baseline"] == {
+        "ok": False, "required": 4, "discovered": 4,
+        "missing": [{"name": "test_limit", "file": "main.oil"}],
+        "added": [{"name": "test_limit", "file": "word.oil"}]}, report
+    print(f"Verified locked optional result renames, inverse patches, captures and test membership on {target}")
+
+
 def model_replay(target, runner):
     # The ordinary application and its tests do not exercise the model.
     # Both hook values must resolve in demo.oil, even with a namesake in
@@ -742,7 +883,7 @@ def failed_tests(folder):
 def candidate_driver():
     # Exercise the checks *after* planning. Only replace the Oil helper
     # that emits the candidate, keeping the real tests and compiler.
-    root = WORK / "toolchain"
+    root = Path(tempfile.mkdtemp(dir=WORK))
     driver = shutil.copytree(AGENT.parent, root / "tools/oagent") / "oagent"
     for name in ("seeds", "lib", "tools/opack", "tools/oindex", "tools/olint", "tools/oproject"):
         (root / name).symlink_to(AGENT.parents[2] / name)
@@ -793,6 +934,7 @@ with tempfile.TemporaryDirectory() as tmp:
         array_renames(target, runner)
         if target.startswith("linux-"):
             generic_options(target, runner)
+            option_results(target, runner)
             model_replay(target, runner)
         sys.exit(0)
     app = shutil.copytree(EXAMPLE, WORK / "stock counter $(false)")

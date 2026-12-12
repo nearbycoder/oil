@@ -123,6 +123,14 @@ private name also works with `rename`. The new name can belong to another
 file's private function. A shared declaration or a second definition in
 the same file blocks the rename. Imports never expose private functions.
 
+For a private `lookup` returning [an optional success](../../tests/result-options/)
+such as `result<option<bytes>, u64>`, select `lookup` in either
+`let item = try lookup(i);` or `match lookup(i) { ... }`. Both calls
+select the helper in that file. In `ok(lookup) { match lookup { ... } }`,
+the same spelling names a local. Use `rename-position` there to change
+only the success binding and its reads. A sibling `err(lookup)` keeps
+its own name.
+
 If a helper is passed as a callback, the [shared rename planner](../oindex/#pure-callback-parameters)
 checks the whole calling function for bindings of the new name. It can
 reject a name used only in a separate match arm. Choose a name that
@@ -166,8 +174,11 @@ same test names and project-relative files, including tests outside
 the driver checks the candidate report against the original declarations
 without running the tests again. For example, exposing a private
 `test_*` helper as a passing shared test stops publication at stage
-`test`. Check `detail.baseline.added` for the new test. Matching identities
-cannot prove that assertions stayed equally strong.
+`test`. Check `detail.baseline.added` for the new test. Moving a test
+between files puts the original path in `detail.baseline.missing` and
+the new path in `detail.baseline.added`, even if the executable is
+unchanged. Matching identities cannot prove that assertions stayed
+equally strong.
 
 Each test executable gets five seconds by default. `--timeout` accepts
 1 to 86,400 whole seconds. This deadline covers test execution only.
@@ -196,5 +207,5 @@ Run [verify.sh](verify.sh) with Python 3 and Git to check context selection,
 apply the generated diffs to fresh copies, compare images independently
 and exercise rejection paths. Set `QEMU_AARCH64` or `QEMU_X86_64` on Linux
 to cross-check the helpers and run the locked private-function, array,
-generic option and model replay cases with the other architecture's
-compiler and executables.
+generic option, optional result and model replay cases with the other
+architecture's compiler and executables.
