@@ -52,6 +52,22 @@ def oracle(source):
         pair = data[n] + 256 * data[n + 1]
         check(f"packed_pair_mask({base},64,{pair})",
               sum(1 << i for i in range(64) if data[i:i+2] == data[n:n+2]))
+    # Place the first hit in every bit of a four-register block and cross
+    # the block boundary. Retain a second hit to verify first-match order.
+    start = 500000
+    for position in range(129):
+        marker = start + position
+        statements.append(f"if true{{let a=packed_set({marker},42);let b=packed_set({marker+1},64);")
+        statements.append(f"let c=packed_set({start+135},42);let d=packed_set({start+136},64);")
+        check(f"packed_find_pair({start},136,16426)", marker)
+        check(f"packed_find2({start},136,16426)", marker)
+        statements.append(f"let x=packed_set({marker},0);let y=packed_set({marker+1},0);}};")
+    # All-zero pages fit 255 complete cache lines in one counter batch.
+    for blocks in (0, 1, 254, 255, 256, 510, 511):
+        for tail in range(64):
+            length = 64 * blocks + tail
+            check(f"packed_count(700003,{length},0)", length)
+            check(f"packed_count(700003,{length},1)", 0)
     source.write_text("fn main()->unit needs{native,stdin,stdout}{\n" + "\n".join(statements) + "\n}")
     return data, "".join(expected).encode()
 
