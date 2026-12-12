@@ -236,9 +236,10 @@ fn fixed_unsigned_high(high: u64, low: u64) -> u64 {
     }
 }
 
-// Divide signed two-word determinants with one rounding. The largest
-// product compared here fits in 125 bits, including overflow detection.
-fn fixed_det_ratio(nh: u64, nl: u64, dh: u64, dl: u64) -> result {
+// Divide signed two-word quantities with one rounding. Pass twice
+// the desired output scale for half-tick comparisons. Callers bound
+// both products to 125 bits, including overflow detection.
+fn fixed_signed_ratio(nh: u64, nl: u64, dh: u64, dl: u64, twice: u64) -> result {
     if dh == 0 && dl == 0 {
         err(3)
     } else {
@@ -248,8 +249,8 @@ fn fixed_det_ratio(nh: u64, nl: u64, dh: u64, dl: u64) -> result {
         let b = if negative_n { wrap_sub(0, nl) } else { nl };
         let c = fixed_unsigned_high(dh, dl);
         let d = if negative_d { wrap_sub(0, dl) } else { dl };
-        let high = fixed_scaled_high(a, b, 2000000);
-        let low = wrap_mul(b, 2000000);
+        let high = fixed_scaled_high(a, b, twice);
+        let low = wrap_mul(b, twice);
         let limit = 2000000000001;
         if fixed_le_words(fixed_scaled_high(c, d, limit), wrap_mul(d, limit), high, low) {
             err(2)
@@ -282,7 +283,7 @@ export fn fixed_inverse_x(a: u64, b: u64, c: u64, d: u64, tx: u64, ty: u64, x: u
         let nl = fixed_difference_product(u, q, v, n, false);
         let dh = fixed_difference_product(m, q, p, n, true);
         let dl = fixed_difference_product(m, q, p, n, false);
-        fixed_det_ratio(nh, nl, dh, dl)
+        fixed_signed_ratio(nh, nl, dh, dl, 2000000)
     }
 }
 
@@ -314,7 +315,7 @@ fn fixed_project(ax: u64, ay: u64, bx: u64, by: u64, x: u64, y: u64, clamp: bool
                 if clamp && fixed_le_words(dh, dl, nh, nl) {
                     fixed_from_ticks(false, 1000000)
                 } else {
-                    fixed_det_ratio(nh, nl, dh, dl)
+                    fixed_signed_ratio(nh, nl, dh, dl, 2000000)
                 }
             }
         }
@@ -384,5 +385,38 @@ export fn fixed_triangle_hit(x: u64, y: u64, ax: u64, ay: u64, bx: u64, by: u64,
                 fixed_line_side(cx, cy, ax, ay, x, y) == opposite;
             if outside { ok(0) } else { ok(1) }
         }
+    }
+}
+
+// High word of a signed two-word value times one signed word. A negative
+// scalar contributes a further -2^64 times the low word.
+fn fixed_signed_scale_high(high: u64, low: u64, scalar: u64) -> u64 {
+    let product = fixed_scaled_high(high, low, scalar);
+    if scalar > 9223372036854775807 { wrap_sub(product, low) } else { product }
+}
+
+// Reflect v across a surface with normal n. The horizontal numerator
+// is vx*(ny^2 - nx^2) - 2*vy*nx*ny. Its magnitude is at most 3*10^36.
+// Both velocity and normal are encoded, but n need not have unit length.
+export fn fixed_reflect_axis(vx: u64, vy: u64, nx: u64, ny: u64) -> result {
+    if !fixed_valid(vx) || !fixed_valid(vy) || !fixed_valid(nx) || !fixed_valid(ny) {
+        err(1)
+    } else {
+        let x = wrap_sub(vx, fixed_zero());
+        let y = wrap_mul(2, wrap_sub(vy, fixed_zero()));
+        let a = wrap_sub(nx, fixed_zero());
+        let b = wrap_sub(ny, fixed_zero());
+        let diagonal_high = fixed_difference_product(b, b, a, a, true);
+        let diagonal_low = fixed_difference_product(b, b, a, a, false);
+        let cross = wrap_mul(a, b);
+        let left = fixed_signed_scale_high(diagonal_high, diagonal_low, x);
+        let right = fixed_signed_scale_high(fixed_signed_high(a, b), cross, y);
+        let p = wrap_mul(diagonal_low, x);
+        let q = wrap_mul(cross, y);
+        let borrow = if p < q { 1 } else { 0 };
+        let top = wrap_sub(wrap_sub(left, right), borrow);
+        let den_high = fixed_square_sum_high(fixed_distance(nx), fixed_distance(ny));
+        let den_low = wrap_add(wrap_mul(a, a), wrap_mul(b, b));
+        fixed_signed_ratio(top, wrap_sub(p, q), den_high, den_low, 2)
     }
 }

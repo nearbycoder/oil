@@ -446,6 +446,29 @@ def intersections():
         }
 
 
+def reflection():
+    rng = Random(294522)
+    samples = list(vector_inputs())
+    for limit in (1, S, Z):
+        for _ in range(256):
+            samples.append((rng.randrange(2*Z+1), rng.randrange(2*Z+1),
+                            Z+rng.randint(-limit, limit), Z+rng.randint(-limit, limit)))
+    for nx, ny in ((0,0), (-1,1), (1,2), (2,1), (Z,-Z), (-Z,-Z), (-Z,Z-1)):
+        samples.append((0, 2*Z, nx+Z, ny+Z))
+        samples.append((Z-1, Z+1, nx+Z, ny+Z))
+    for values in samples:
+        x, y, a, b = (n-Z for n in values)
+        if not valid(*values):
+            rx = ry = "e1"
+        elif not a and not b:
+            rx = ry = "e3"
+        else:
+            factor = Fraction(2*(x*a+y*b), a*a+b*b)
+            rx = encoded((x-factor*a)/S)
+            ry = encoded((y-factor*b)/S)
+        yield values, {"reflected x": rx, "reflected y": ry}
+
+
 if __name__ == "__main__":
     groups = {"root": roots}
     groups["lengths"] = lengths
@@ -463,5 +486,6 @@ if __name__ == "__main__":
     groups["inverse"] = inverse
     groups["projection"] = projection
     groups["intersections"] = intersections
+    groups["reflection"] = reflection
     count = sum(verify(sys.argv[1:], name, list(cases())) for name, cases in groups.items())
     print(f"{count} geometry and motion comparisons passed for {Path(sys.argv[-1]).name}")

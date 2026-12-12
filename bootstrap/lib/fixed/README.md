@@ -254,3 +254,12 @@ count as contact. `fixed_triangle_hit(x, y, ax, ay, bx, by, cx, cy)` checks
 the point against the closed triangle ABC in either winding order. A
 zero-area triangle returns error 4. Both calls return `ok(1)` or `ok(0)`
 using exact orientation signs even for subpixel areas.
+
+### Reflecting a velocity
+
+`fixed_reflect_axis(vx, vy, nx, ny)` returns the horizontal component of a
+velocity reflected across a surface whose normal is (nx, ny). Swap the
+velocity and normal axes for the vertical component. Supply the original
+values to both calls. The normal can have any nonzero magnitude. A zero
+normal returns error 3. The function evaluates the exact reflection
+before rounding, so even a one-tick normal works.
