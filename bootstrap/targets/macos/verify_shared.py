@@ -3,6 +3,7 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
+import json
 import shutil
 
 from verify import expect, verify_image, verify_sha, verify_tampering
@@ -60,10 +61,40 @@ def execute(tmp, runner, image, args=(), data=b"", mode="normal"):
     return subprocess.run([*runner, path, *args], input=data, capture_output=True, timeout=10)
 
 
+def verify_checks(tmp, seed, command):
+    broken = tmp / 'bad "file" 💧.oil'
+    broken.write_bytes(b'fn main()->unit {\n  let n:u64=true;\n}')
+    for sources, status in [
+        (["counts.oil", "wc.oil"], 0),
+        (["hello.oil"], 0),
+        (["counts.oil", broken], 2),
+        ([broken], 2),
+        (["counts.oil", tmp / "missing.oil"], 2),
+    ]:
+        for args in (["--json", *sources], [*sources, "--json"]):
+            expected = subprocess.run([*seed, "check", *args], capture_output=True, timeout=10)
+            actual = subprocess.run([*command, "check", *args], capture_output=True, timeout=10)
+            expect((actual.returncode, actual.stderr, actual.stdout),
+                   (status, b"", expected.stdout))
+            body = json.loads(actual.stdout)
+            expect((body["ok"], body["schema"]), (status == 0, "oil.check.v1"))
+            if status:
+                expect(body["diagnostics"][0]["file"], str(sources[-1]))
+    checked = subprocess.run([*command, "check", "counts.oil", "wc.oil"],
+                             capture_output=True, timeout=10)
+    expect((checked.returncode, checked.stdout, checked.stderr), (0, b"", b""))
+    # Darwin code generation must apply target limits even in check mode.
+    broken.write_bytes(b'fn main()->unit{let x="' + b'a' * 1048576 + b'";}')
+    result = subprocess.run([*command, "check", "--json", broken], capture_output=True, timeout=15)
+    expect(result.returncode, 2)
+    expect(json.loads(result.stdout)["diagnostics"][0]["message"], "macOS constant data too large")
+
+
 def verify(tmp, arch, runner):
     command = [*runner, tmp / f"shared-{arch}"]
     seed = [*runner, f"../../seeds/oil-linux-{arch}"]
     verify_sha(tmp, [*runner, tmp / f"sha-{arch}"])
+    verify_checks(tmp, seed, command)
     cases = [
         (b"fn main()->unit{}", 0),
         (b"fn twice(u:u64)->u64{wrap_mul(u,2)}"

@@ -22,6 +22,7 @@ seed=../../seeds/oil-linux-x64
 "$build/oil-macos" hello.oil -o "$build/hello"
 "$build/oil-macos" mirror.oil -o "$build/mirror"
 "$build/oil-macos" stream.oil -o "$build/stream"
+"$build/oil-macos" check --json counts.oil wc.oil
 "$build/oil-macos" build counts.oil wc.oil -o "$build/wc"
 ```
 
@@ -32,6 +33,11 @@ flow emitter. [The target driver](macho.oil) adds position-independent
 literals, Darwin I/O, an executable container and signing. Both Linux
 seeds produce the same Mach-O bytes for a given input. The compiler
 refuses to replace existing files.
+
+`check` applies the target's type, effect and addressing checks without
+writing an executable. Add `--json` before or after the input paths to
+obtain the bootstrap `oil.check.v1` response, including source locations
+on failure. Success returns 0 and errors return 2.
 
 ## Source subset
 

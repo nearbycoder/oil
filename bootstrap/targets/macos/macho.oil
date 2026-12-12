@@ -1,7 +1,6 @@
 // Retrieve packed ARM64 instructions after the shared parser, checker and
 // emitter are finished with the source buffer. Build a flat signed image.
 fn darwin_image() -> unit needs { native, args, stdout } {
-    resolve_literals();
     // Load the start of __DATA into x24. Both addresses are word-aligned.
     let page = mul(add(add(pc(), cell(50)), 16383) / 16384, 16384);
     patch(cell(54), 268435480 | mul(sub(page, cell(54)) / 4, 32));
@@ -33,18 +32,48 @@ fn darwin_compile() -> unit needs { native, args, stdout } {
     must(!at_word("model"), "models unavailable on macOS");
     must(cell(11) != 0, "missing main");
     link(cell(15), cell(11), true);
-    darwin_image()
+    resolve_literals()
 }
 
 fn main() -> unit needs { native, args, fs, stdin, stdout } {
-    let first = if equal(arg(0), "build") { 1 } else { 0 };
-    require(argc() >= add(first, 3) && equal(arg(sub(argc(), 2)), "-o"),
-            "usage: oil-macos [build] sources... -o executable", 0);
-    let count = sub(sub(argc(), 2), first);
-    for i in range(count) {
-        let source = redirect(arg(add(first, i)), 0);
+    let checking = equal(arg(0), "check");
+    let front = checking && equal(arg(1), "--json");
+    let back = checking && !front && equal(arg(sub(argc(), 1)), "--json");
+    let first = if checking {
+        if front { 2 } else { 1 }
+    } else {
+        if equal(arg(0), "build") { 1 } else { 0 }
+    };
+    if checking { set(24, 2) };
+    if front || back { set(26, first) };
+    let end = if checking {
+        if back { sub(argc(), 1) } else { argc() }
+    } else {
+        require(argc() >= add(first, 3) && equal(arg(sub(argc(), 2)), "-o"),
+                "usage: oil-macos [build] sources... -o executable", 0);
+        sub(argc(), 2)
+    };
+    require(end > first, "usage: oil-macos check [--json] sources...", 0);
+    for i in range(sub(end, first)) {
+        let index = add(first, i);
+        match redirect_input(arg(index)) {
+            ok(value) {}
+            err(code) {
+                set(27, index);
+                set(28, code);
+                stop("cannot open input", cell(3))
+            }
+        };
         read_input()
     };
     darwin_compile();
-    save_image(arg(sub(argc(), 1)))
+    if cell(26) != 0 {
+        write("{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":");
+        write(sub(cell(6), cell(29)));
+        print(",\"reused\":0,\"diagnostics\":[]}")
+    };
+    if !checking {
+        darwin_image();
+        save_image(arg(sub(argc(), 1)))
+    }
 }
