@@ -1,0 +1,12 @@
+// This small adapter uses the checked array syntax from oarray.
+fn budget(slot: u64) -> result<Millis, DeltaError> {
+    let limits: [i64; 3] = [20, 20, 100];
+    match array_get(limits, slot) {
+        err(index) { err(DeltaError.NoBudget(index)) }
+        ok(ms) {
+            if ms < 0 { err(DeltaError.BadBudget(slot)) } else {
+                if ms > 1000000 { err(DeltaError.BadBudget(slot)) } else { ok(Millis(ms)) }
+            }
+        }
+    }
+}

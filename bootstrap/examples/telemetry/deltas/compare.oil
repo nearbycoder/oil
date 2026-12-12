@@ -1,0 +1,52 @@
+fn nonempty(requests: u64) -> bool { requests > 0 }
+fn busy(requests: u64) -> bool { requests >= 3 }
+
+fn select_mean(requests: u64, mean: u64, keep: fn(u64) -> bool) -> option<u64> {
+    if keep(requests) { some(mean) } else { none }
+}
+
+fn count_at(text: bytes, slot: u64) -> result<u64, DeltaError> {
+    match parse_decimal_u64(text) {
+        ok(n) { ok(n) }
+        err(code) { err(DeltaError.BadCount(slot)) }
+    }
+}
+
+fn mean_at(text: bytes, slot: u64) -> result<u64, DeltaError> {
+    match parse_decimal_u64(text) {
+        ok(n) { if n <= 1000000 { ok(n) } else { err(DeltaError.BadMean(slot)) } }
+        err(code) { err(DeltaError.BadMean(slot)) }
+    }
+}
+
+// Move all 20 bits into a signed value without an implicit integer cast.
+fn signed_ms(n: u64[0..=1000000]) -> i64[0..=1048575] {
+    let converted = fold i in range(20) with p = Conversion(n, 0) {
+        let high: i64 = if p.rest % 2 == 0 { 0 } else { 524288 };
+        Conversion(p.rest / 2, p.value / 2 + high)
+    };
+    converted.value
+}
+
+fn add_window(s: Stats, slot: u64, count_text: bytes, mean_text: bytes,
+              keep: fn(u64) -> bool) -> result<Stats, DeltaError> {
+    let limit = try budget(slot);
+    let count = try count_at(count_text, slot);
+    let mean = try mean_at(mean_text, slot);
+    if count == 0 && mean != 0 {
+        err(DeltaError.EmptyWindow(slot))
+    } else {
+        match select_mean(count, mean, keep) {
+            none { ok(s) }
+            some(ms) {
+                // option<u64> carries no upper bound. Prove it again here.
+                if ms > 1000000 { err(DeltaError.BadMean(slot)) } else {
+                    match stats_push(s, signed_ms(ms) - limit.value) {
+                        ok(next) { ok(next) }
+                        err(code) { err(DeltaError.StatsError(code)) }
+                    }
+                }
+            }
+        }
+    }
+}

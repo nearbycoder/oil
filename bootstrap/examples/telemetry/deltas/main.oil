@@ -1,0 +1,47 @@
+fn collect(start: u64[0..=1], keep: fn(u64) -> bool) -> result<Stats, DeltaError> needs { args } {
+    let fields = sat_sub(argc(), start);
+    if fields == 0 || fields % 2 != 0 { err(DeltaError.Unpaired(fields)) } else {
+        let initial: result<Stats, DeltaError> = ok(stats_empty());
+        fold i in range(fields / 2) with state = initial {
+            let summary = try state;
+            let pos = start + i * 2;
+            add_window(summary, i, arg(pos), arg(pos + 1), keep)
+        }
+    }
+}
+
+fn reject(problem: DeltaError) -> unit needs { native } {
+    let stopped = match problem {
+        DeltaError.BadCount(i) { fault_status("invalid request count at window", i, 1) }
+        DeltaError.BadMean(i) { fault_status("invalid mean at window", i, 1) }
+        DeltaError.EmptyWindow(i) { fault_status("nonzero mean for empty window", i, 1) }
+        DeltaError.NoBudget(i) { fault_status("missing budget for window", i, 1) }
+        DeltaError.BadBudget(i) { fault_status("invalid budget for window", i, 1) }
+        DeltaError.StatsError(code) { fault_status("statistics error", code, 2) }
+        DeltaError.Unpaired(n) { fault_status("expected COUNT MEAN_MS pairs, got fields", n, 1) }
+    };
+}
+
+fn report(s: Stats) -> unit needs { native, stdout } {
+    match stats_mean(s) {
+        ok(mean) {
+            write("windows "); print(s.count);
+            write("min delta ms "); print(s.low);
+            write("max delta ms "); print(s.high);
+            write("mean delta us "); print(mean.milli)
+        }
+        err(code) {
+            if s.count == 0 { print("no matching windows") } else { reject(DeltaError.StatsError(code)) }
+        }
+    }
+}
+
+fn main() -> unit needs { args, native, stdout } {
+    let selected = if argc() > 0 && equal(arg(0), "--busy") {
+        collect(1, busy)
+    } else { collect(0, nonempty) };
+    match selected {
+        ok(s) { report(s) }
+        err(problem) { reject(problem) }
+    }
+}

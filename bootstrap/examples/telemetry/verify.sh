@@ -41,6 +41,41 @@ verify_live() {
     [[ ! -s "$tmp/live.err" ]]
 }
 
+verify_delta() {
+    local expected=$1 output=$2 error=$3 status=0
+    shift 3
+    timeout 10 "${delta[@]}" "$@" >"$tmp/delta.out" 2>"$tmp/delta.err" || status=$?
+    if [[ $status != "$expected" ]] ||
+        ! diff -u <(printf '%b' "$output") "$tmp/delta.out" ||
+        ! diff -u <(printf '%b' "$error") "$tmp/delta.err"; then
+        echo "$target deltas $* exited $status, expected $expected" >&2
+        exit 1
+    fi
+}
+
+verify_deltas() {
+    # Use the streaming program's actual count and mean columns.
+    local fields=() time count failed mean peak
+    timeout 10 "${run[@]}" <"$here/requests.csv" >"$tmp/windows"
+    while IFS=, read -r time count failed mean peak; do
+        fields+=("$count" "$mean")
+    done <"$tmp/windows"
+    verify_delta 0 "$(<"$here/deltas/requests.out")\n" '' "${fields[@]}"
+    verify_delta 0 'windows 1\nmin delta ms 37\nmax delta ms 37\nmean delta us 37000\n' '' --busy "${fields[@]}"
+    verify_delta 0 'windows 1\nmin delta ms -20\nmax delta ms -20\nmean delta us -20000\n' '' 1 0
+    verify_delta 0 'windows 1\nmin delta ms 0\nmax delta ms 0\nmean delta us 0\n' '' "$max" 20
+    verify_delta 0 'windows 3\nmin delta ms -100\nmax delta ms 999980\nmean delta us 666619667\n' '' 1 1000000 1 999999 1 0
+    verify_delta 0 'no matching windows\n' '' 0 0
+    verify_delta 0 'no matching windows\n' '' --busy 2 11 1 23
+    verify_delta 1 '' 'expected COUNT MEAN_MS pairs, got fields 0\n'
+    verify_delta 1 '' 'expected COUNT MEAN_MS pairs, got fields 3\n' 1 12 2
+    verify_delta 1 '' 'invalid request count at window 0\n' 18446744073709551616 0
+    verify_delta 1 '' 'invalid mean at window 1\n' 1 12 2 -1
+    verify_delta 1 '' 'invalid mean at window 0\n' --busy 2 1000001
+    verify_delta 1 '' 'nonzero mean for empty window 1\n' 1 12 0 5
+    verify_delta 1 '' 'missing budget for window 3\n' "${fields[@]}" 0 0
+}
+
 # A pair is 18 bytes, so the 4 KiB reads split records.
 for ((i=0; i<750; i++)); do printf 'R,11,2,1\nR,11,7,0\n'; done >"$tmp/many"
 printf '11,1500,750,4,7\n' >"$tmp/many.out"
@@ -49,16 +84,25 @@ printf -v full 'H,%062d' 3
 max=18446744073709551615
 
 "$seeds/oil-$host" check "$here/main.oil"
+OIL_SEED="$seeds/oil-$host" "$here/deltas/lower.sh" >"$tmp/deltas.oil"
+strict=(--strict-borrows --must-use)
+"$seeds/oil-$host" check "${strict[@]}" "$tmp/deltas.oil"
 for target in "$host" "$guest"; do
     "$seeds/oil-$host" build "$here/main.oil" -o "$tmp/$target" --target "$target"
+    build_delta=(build "${strict[@]}" "$tmp/deltas.oil")
+    "$seeds/oil-$host" "${build_delta[@]}" -o "$tmp/$target.delta" --target "$target"
     if [[ -n $emulator ]]; then
         "$emulator" "$seeds/oil-$guest" build "$here/main.oil" -o "$tmp/$target.cross" --target "$target"
         cmp "$tmp/$target" "$tmp/$target.cross"
+        "$emulator" "$seeds/oil-$guest" "${build_delta[@]}" -o "$tmp/$target.delta.cross" --target "$target"
+        cmp "$tmp/$target.delta" "$tmp/$target.delta.cross"
     fi
     if [[ $target == "$host" ]]; then
         run=("$tmp/$target")
+        delta=("$tmp/$target.delta")
     elif [[ -n $emulator ]]; then
         run=("$emulator" "$tmp/$target")
+        delta=("$emulator" "$tmp/$target.delta")
     else
         echo "Built $guest. Set the guest QEMU path to run it and compare both seeds."
         exit 0
@@ -83,5 +127,6 @@ for target in "$host" "$guest"; do
     verify_text older 1 'R,2,3,1\nH,1\n' '' 'timestamp went backwards on line 2\n'
     verify_text overflow 1 'H,18446744073709551616\n' '' 'integer overflow on line 1\n'
     verify_text sum 1 "R,1,$max,1\nR,2,1,1\n" '' 'integer overflow on line 2\n'
+    verify_deltas
     echo "Verified telemetry on $target"
 done

@@ -1,0 +1,8 @@
+// One pair of arguments per heartbeat window, in the order of the budgets.
+enum DeltaError {
+    BadCount(u64), BadMean(u64), EmptyWindow(u64), NoBudget(u64),
+    BadBudget(u64), StatsError(u64), Unpaired(u64)
+}
+record Millis(value: i64[0..=1000000]);
+
+record Conversion(rest: u64, value: i64[0..=1048575]);
