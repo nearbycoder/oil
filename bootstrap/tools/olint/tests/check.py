@@ -110,7 +110,7 @@ def edits():
 def exits():
     head = b"fn f(x:bool)->unit needs{native,stdout}{"
     check(head+b'process_exit(1); print("oops")}', [("after-exit", b"print")])
-    check(head+b'print(0);process_exit(wrap_add(0,1)); // stop\nlet x=3;}', [("after-exit", b"let")])
+    check(head+b'print(0);process_exit(wrap_add(0,1)); // stop\nlet y=3;}', [("after-exit", b"let")])
     for body in (b'if x{process_exit(1)};print(4)', b'process_exit(1);',
                  b'while x{process_exit(2);};print(0)', b'print("process_exit(0);")'):
         check(head+body+b"}", [])
@@ -129,6 +129,19 @@ def paths():
     check(head + match.replace(b"process_exit(e)", b"print(e)") + b";print(0)}", [])
 
 
+def bindings():
+    strict = ("--strict",)
+    check(b"fn f(x:u64)->unit{let x=2;}", [("shadowed-binding", b"x")])
+    check(b"fn f(x:bool)->unit{if x{let q=1;}else{let q=2;}}", [])
+    check(b"fn f(x:bool)->unit{let q=1;if x{let q=2;}}", [("shadowed-binding", b"q")])
+    check(b"fn f()->unit{let q=1;}", [])
+    check(b"fn f()->unit{let q=1;let _skip=3;}", [("unused-binding", b"q")], strict)
+    check(b"fn f()->unit{let q:u64=1;let r=2;}", [("unused-binding", b"q"), ("unused-binding", b"r")], strict)
+    check(b"fn f()->u64{let q=1;let r=q;r}", [], strict)
+    check(b"fn f(b:bool)->u64{let n=if b{let n=1;n}else{2};n}", [], strict)
+    check(b"fn f()->unit needs{native}{let q=put_cell(1,2);}", [], strict)
+
+
 if __name__ == "__main__":
     folder = Path(sys.argv[1])
     COMMANDS = [[sys.argv[2]]]
@@ -141,5 +154,6 @@ if __name__ == "__main__":
     edits()
     exits()
     paths()
+    bindings()
     fixtures(folder)
     print("Verified olint examples and source spans on", len(COMMANDS), "architectures")

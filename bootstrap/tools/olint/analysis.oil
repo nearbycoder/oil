@@ -19,5 +19,6 @@ fn inspect(d: u64) -> unit needs { native } {
             first(wrap_add(i, 1)) == 40 && zero(wrap_add(i, 2)) && first(wrap_add(i, 3)) == 41 {
             note(wrap_add(i, 2), 1)
         }
-    }
+    };
+    scopes(d)
 }

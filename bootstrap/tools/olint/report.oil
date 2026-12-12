@@ -110,6 +110,12 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
     };
     if (flags & 16) != 0 {
         finding(i, 16, "after-exit", "This statement follows a guaranteed process exit. Remove the unreachable code or move it before the exit.")
+    };
+    if (flags & 32) != 0 {
+        finding(i, 32, "shadowed-binding", "This name is already active in the enclosing scope. Choose a different name.")
+    };
+    if (flags & 65536) != 0 {
+        finding(i, 65536, "unused-binding", "This simple binding is never read in its scope. Remove it if unneeded.")
     }
 }
 
