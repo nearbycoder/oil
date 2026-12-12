@@ -42,6 +42,20 @@ def compare(root, *args, stdin=b"", env=None, reset=None, limited=False):
 
 
 def paths(root):
+    empty = root / "empty"
+    empty.mkdir()
+    (root / "shortcut").symlink_to("empty")
+    for policy in ("-P", "-H", "-L", "-Ll"):
+        compare(root, policy, "empty///")
+        compare(root, policy, "-0", "shortcut/")
+        compare(root, policy, "--files0-from=-", stdin=b"./empty/\0")
+        compare(empty, policy, "./")
+    (empty / "leaf").touch()
+    compare(root, "-L", "empty/")
+    compare(root, "-L", "--exclude=leaf", "shortcut///")
+    (empty / "leaf").unlink()
+    (root / "shortcut").unlink()
+    empty.rmdir()
     folder = root / "data"
     sub = folder / "sub"
     sub.mkdir(parents=True)

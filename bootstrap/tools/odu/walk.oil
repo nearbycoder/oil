@@ -1320,7 +1320,12 @@ fn du_push(path_len: u64, amount: u64) -> unit needs { native, fs, stdout, stder
                 let link = put_cell(frame, parent);
                 let cursor = put_cell(wrap_add(frame, 1), start);
                 let end = put_cell(wrap_add(frame, 2), wrap_add(start, n));
-                let length = put_cell(wrap_add(frame, 3), path_len);
+                // Under -L, GNU du removes the root's trailing separator
+                // when there are no entries. Keep it for a nonempty scan
+                // even if the user excludes every child.
+                let trim = n == 0 && parent == 0 && cell(5) == 2 && path_len > 1
+                    && packed_get(wrap_add(49151, path_len)) == 47;
+                let length = put_cell(wrap_add(frame, 3), if trim { wrap_sub(path_len, 1) } else { path_len });
                 let subtotal = put_cell(wrap_add(frame, 4), amount);
                 let device = put_cell(wrap_add(frame, 5), cell(35));
                 let inode = put_cell(wrap_add(frame, 6), cell(36));
