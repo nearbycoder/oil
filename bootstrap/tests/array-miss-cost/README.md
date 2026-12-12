@@ -28,24 +28,25 @@ The index is a runtime `u64`. The caller supplies the replacement even on a miss
   by equality tests, and returns `err(i)` on a miss. Its body includes
   all alternatives. A hit executes only one of them.
 
-Both intrinsic forms fall through the whole body on a hit. At `bdf6d0c0`,
-a bare read skips the address calculation and load on a miss at every
-width. A seven-word update instead copies all seven words before checking
-the index. Its branch skips only the store on x64 or the shift and store
-on ARM64. Both paths pop the copy and select the result payload.
+For a named binding, the compiler evaluates the index and replacement
+before copying any words. A miss skips the entire copy and keeps the
+original unsigned index. A computed receiver still saves all its words
+before evaluating the index. Its miss skips the store and pops the copy.
 
-| At `bdf6d0c0` | bare | copy | bound |
+| Linux body / miss bytes | bare | copy | bound |
 | --- | ---: | ---: | ---: |
 | x64 read 8 | 23/15 | 83/79 | 575/23 |
 | ARM64 read 8 | 24/16 | 148/140 | 904/24 |
-| x64 update 7 | 91/87 | 91/87 | 609/23 |
-| ARM64 update 7 | 172/164 | 172/164 | 1096/24 |
+| x64 update 7 | 59/24 | 91/87 | 609/23 |
+| ARM64 update 7 | 124/32 | 172/164 | 1096/24 |
 
 The bounded code grows with each alternative. At width one on ARM64,
-the bounded update is smaller than the intrinsic (40/24 versus 52/44).
+the bounded update has a shorter miss path but a larger body (40/24
+versus 36/32).
 
-To test deferring the copy of a bare binding until a hit, append
-`--compare /path/to/candidate.oil` to the command above. This builds a
+To compare against the earlier lowering, save the output of
+`git show 4dc90aff:bootstrap/oil.oil` and append
+`--compare /path/to/previous.oil` to the command above. This builds a
 second compiler from that source and runs the same checks. All seven bare
 updates must shrink on hits and misses, with a constant miss size across
 widths. The other 38 measured bodies must stay byte-identical.

@@ -204,7 +204,7 @@ def verify(folder, source, runners, targets, reader, matrix_path, probes, output
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--compare", type=Path, help="also test a candidate Oil compiler source")
+    parser.add_argument("--compare", type=Path, help="compare the current compiler against an earlier Oil source")
     parser.add_argument("--require-both", action="store_true", help="require both Linux targets to execute")
     args = parser.parse_args()
     runners, targets = hosts()
@@ -217,9 +217,16 @@ def main():
         path = root / "matrix.oil"
         probes, output = matrix(path)
         inputs = runners, targets, reader, path, probes, output
-        baseline = verify(root / "base", BOOT / "oil.oil", *inputs)
+        trial = verify(root / "current", BOOT / "oil.oil", *inputs)
+        for target in targets:
+            _, sizes = trial[target]
+            for n in range(1, 8):
+                bare = sizes["set", n, "bare"]
+                copy = sizes["set", n, "copy"]
+                assert bare[0] < copy[0] and bare[1] < copy[1], (target, n, bare, copy)
+                assert bare[1] == sizes["set", 1, "bare"][1], (target, n, bare)
         if args.compare:
-            trial = verify(root / "trial", args.compare, *inputs)
+            baseline = verify(root / "base", args.compare, *inputs)
             for target in targets:
                 before, old = baseline[target]
                 after, new = trial[target]
@@ -229,7 +236,6 @@ def main():
                         assert new[key][0] < old[key][0] and new[key][1] < old[key][1], (target, key)
                     else:
                         assert after[key] == before[key], (target, key)
-                assert len({new["set", n, "bare"][1] for n in range(1, 8)}) == 1
                 print(f"{target} all seven bare updates shrank on both paths, all controls unchanged")
 
 
