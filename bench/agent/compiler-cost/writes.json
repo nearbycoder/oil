@@ -1,0 +1,52 @@
+{
+  "oil/linux-x64": {
+    "plain": {
+      "syscw": 1,
+      "wchar": 211102
+    },
+    "mapped": {
+      "syscw": 1174,
+      "wchar": 283749
+    }
+  },
+  "ojq/linux-x64": {
+    "plain": {
+      "syscw": 1,
+      "wchar": 335974
+    },
+    "mapped": {
+      "syscw": 2584,
+      "wchar": 517155
+    }
+  },
+  "many_functions/linux-x64": {
+    "plain": {
+      "syscw": 1,
+      "wchar": 165381
+    },
+    "mapped": {
+      "syscw": 32786,
+      "wchar": 504099
+    }
+  },
+  "fanout/linux-x64": {
+    "plain": {
+      "syscw": 1,
+      "wchar": 107610
+    },
+    "mapped": {
+      "syscw": 8210,
+      "wchar": 207203
+    }
+  },
+  "records/linux-x64": {
+    "plain": {
+      "syscw": 1,
+      "wchar": 108111
+    },
+    "mapped": {
+      "syscw": 4114,
+      "wchar": 181597
+    }
+  }
+}
