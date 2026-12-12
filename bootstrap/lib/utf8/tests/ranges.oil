@@ -1,0 +1,35 @@
+fn get(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { fault("unexpected range error", code) }
+    }
+}
+
+fn reject(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let ignored = fault("unexpected range success", n); }
+        err(code) { if code != expected { let ignored = fault("wrong error", code); } }
+    }
+}
+
+fn main() -> unit needs { native, fs, args } {
+    let a = put_cell(2, 32);
+    let b = put_cell(3, 128);
+    reject(utf8_trim(2, 2), 2);
+    reject(utf8_trim(4194304, 1), 1);
+    reject(utf8_trim(2, 18446744073709551615), 1);
+    if get(utf8_trim(4194304, 0)) != 0 { let ignored = fault("empty input", 0); };
+    let end = wrap_add(32, get(file_read(arg(0), 32, 4194272)));
+    let start = put_cell(0, 32);
+    while cell(0) < end {
+        let p = cell(0);
+        let n = cell(p);
+        let text = wrap_add(p, 3);
+        let trimmed = get(utf8_trim(text, n));
+        if utf8_range_start(trimmed) != cell(wrap_add(p, 1))
+            || utf8_range_end(trimmed) != cell(wrap_add(p, 2)) {
+            let ignored = fault("trim mismatch", p);
+        };
+        let next = put_cell(0, wrap_add(text, n));
+    }
+}

@@ -1,0 +1,40 @@
+// Opaque half-open byte ranges keep both relative offsets in one result.
+// Each endpoint may include the one-past-the-end position of the workspace.
+fn utf8_range(first: u64, last: u64) -> u64 {
+    wrap_mul(first, 8388608) | last
+}
+
+export fn utf8_range_start(span: u64) -> u64 {
+    span / 8388608
+}
+
+export fn utf8_range_end(span: u64) -> u64 {
+    span & 8388607
+}
+
+// Remove the Unicode White_Space property from both edges of the view.
+// For all-whitespace input, return the empty range at the end of the text.
+fn utf8_trim(base: u64, size: u64) -> result needs { native } {
+    if !utf8_span(base, size) { err(1) } else {
+        match utf8_validate(base, size) {
+            ok(count) {
+                let output = fold i in range(size) with span = 0 {
+                    if utf8_continuation(cell(wrap_add(base, i))) { span } else {
+                        match utf8_decode(base, size, i) {
+                            ok(c) {
+                                let first = utf8_range_start(span);
+                                let end = wrap_add(i, utf8_width(c));
+                                if utf8_is_whitespace(c) {
+                                    if first == i { utf8_range(end, end) } else { span }
+                                } else { utf8_range(first, end) }
+                            }
+                            err(code) { span }
+                        }
+                    }
+                };
+                ok(output & 70368744177663)
+            }
+            err(at) { err(2) }
+        }
+    }
+}
