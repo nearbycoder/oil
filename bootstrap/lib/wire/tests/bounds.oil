@@ -62,10 +62,14 @@ fn aliases() -> unit needs { native } {
     let middle = subslice(field, 1, 2);
     let same = packed_slice(64, 2);
     prepare(data, 1, 35, 69, 103);
-    let saved = wire_read_i32_be(field, 0);
-    expect(wire_write_i16_le(middle, 0, -2), 2);
-    exact(data, 1, 254, 255, 103);
-    check32(saved, 19088743, 0);
+    match wire_read_i32_be(field, 0) {
+        ok(saved) {
+            expect(wire_write_i16_le(middle, 0, -2), 2);
+            exact(data, 1, 254, 255, 103);
+            check(saved.value == 19088743, "overlapping write changed saved i32")
+        }
+        err(code) { let failed = fault("unexpected i32 read error", code); }
+    };
     check16(wire_read_i16_be(same, 0), -257, 0);
     if slice_valid(field) {
         borrow loan = field;
