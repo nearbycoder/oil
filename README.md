@@ -114,12 +114,20 @@ A useful first agent task is to add a pure function that caps an incoming value,
 ## Evidence and limits
 
 The [interactive benchmark graphs](https://nearbycoder.github.io/oil/#benchmarks)
-open on five [self-hosted Oil commands](bootstrap/tools/). The Linux x64
-build had lower median wall times than both Blood and native commands on
-all 11 workloads in each of three 31-round runs. Oil won 939 of 1,023
-paired rounds against Blood and 978 against native commands. All three
-implementations slowed down in run two. **Behind Blood** and **Behind native**
-filter the graphs and CSV. The separate [hosted tools](tools/) use C
+open on five [self-hosted Oil commands](bootstrap/tools/). Across three
+31-round runs on Linux x64, Oil recorded lower median wall time in all
+33 comparisons with Blood and 32 of 33 with native commands. GNU du led
+once on allocated space by 0.050 ms. Oil won 960 of 1,023 paired rounds
+against Blood and 986 against native commands. **Behind Blood** and
+**Behind native** filter the graphs and CSV.
+
+A [second suite](https://nearbycoder.github.io/oil/?suite=streams#benchmarks)
+compares seven more self-hosted commands with GNU coreutils. Oil led on
+36 of 42 task medians. The [pipe study](bench/streams.md) identifies
+losses in line counting, byte counting and byte selection. Try the
+[seven-command pipeline](bootstrap/examples/streams/run.sh) on Linux.
+
+The separate [hosted tools](tools/) use C
 engines and external libraries. See the [lab report](bench/README.md) for
 inputs, sample spread, output checks and hardware.
 

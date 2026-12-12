@@ -52,7 +52,7 @@ Its status is 1 while regression warnings remain active.
 
 ## Freestanding Oil
 
-[The self-hosted command build](https://github.com/nearbycoder/oil/tree/09eb330/bootstrap/tools)
+[The self-hosted command build](https://github.com/nearbycoder/oil/tree/5d8c98d/bootstrap/tools)
 uses Oil and direct Linux system calls. The [first measurement](results/history/freestanding-first.json)
 is from [5982d60](https://github.com/nearbycoder/oil/tree/5982d60), and
 [the packed-byte measurement](results/history/freestanding-packed.json)
@@ -73,12 +73,51 @@ bgrep in every batch.
 
 ### Self-hosted tools on Linux x64
 
+The [expanded commands at 5d8c98d](https://github.com/nearbycoder/oil/tree/5d8c98d086977d9f2349556fb0a69e75e5cae04b/bootstrap/tools)
+ran three times on logical CPU 6 of an AMD Ryzen AI Max+ 395.
+[Run 1](results/history/freestanding-parity200-1.json),
+[run 2](results/history/freestanding-parity200-2.json) and
+[run 3](results/freestanding.json) used identical inputs, executable hashes
+and commands. Each run included two warmups and 31 shuffled rounds per task.
+Here are the third run's median wall times in milliseconds.
+
+| Workload | Pure Oil | Blood | Native |
+|---|---:|---:|---:|
+| Count, 1 in 17 | ogrep 2.255 | bgrep 3.287 | rg 3.793 |
+| Count, 1 in 2 | ogrep 3.285 | bgrep 5.988 | rg 7.514 |
+| Numbered lines | ogrep 3.267 | bgrep 3.894 | rg 7.220 |
+| List regular files | ofd 1.839 | bfd 3.013 | fd 7.972 |
+| List .rs files | ofd 1.973 | bfd 2.471 | fd 8.040 |
+| Allocated KiB | odu 13.735 | bdu 15.317 | du 14.733 |
+| Apparent bytes | odu 12.417 | bdu 13.395 | du 12.968 |
+| JSON paths | ojq 9.494 | bjq 13.353 | jq 161.395 |
+| JSON names | ojq 10.018 | bjq 13.910 | jq 173.201 |
+| Sum TSV column 1 | oawk 2.028 | bawk 3.525 | gawk 18.530 |
+| Sum CSV column 3 | oawk 11.687 | bawk 19.090 | gawk 85.448 |
+
+Oil finished sooner in 960 of 1,023 paired rounds against Blood and 986
+against the native commands. The Oil median was lower in all 33 comparisons
+with Blood and 32 of 33 comparisons with native commands. For allocated
+space in run 2, GNU du took 8.6329 ms against 8.6828 ms for odu. Oil won
+28 of the 31 paired rounds on that task. See the [paired analysis](optimization.md)
+for why the two statistics can differ.
+
+Oil's median CPU time and peak RSS were lower than both peers on all 11
+tasks in each run. The third run repeatedly reported 524 KiB of RSS for
+Oil, close to the meter's own floor. Four of the five Oil programs were
+smaller than both peers. The exception was ojq at 411,303 bytes against
+jq at 30,800 bytes, excluding shared libraries. Use `python3 bench/series.py`
+to inspect all results. The [pipe study](streams.md) covers seven additional
+commands against GNU coreutils with a separate workload and timing protocol.
+
+### Earlier disk batching study
+
 [09eb330](https://github.com/nearbycoder/oil/tree/09eb330) batches disk
 accounting for sibling entries using the same open directory. The five Oil
 tools had lower median wall times than both Blood and the native tools on
 all 11 tasks in [run 1](results/history/freestanding-batched1.json),
 [run 2](results/history/freestanding-batched2.json) and
-[run 3](results/freestanding.json). Each run used the same binaries, two
+[run 3](results/history/freestanding-batched3.json). Each run used the same binaries, two
 warmups and 31 shuffled rounds per task. Here are run 3 medians in ms.
 
 | Workload | Pure Oil | Blood | Native |
@@ -244,7 +283,7 @@ Use `--require` once per metric for independent checks. The wall time,
 CPU time and peak RSS checks use medians in every batch. The size check
 counts each distinct command once after matching its executable hash and
 length across every workload. The current `--require executable_bytes`
-check exits 1 for ojq. The default report lists all ties and losses.
+check exits 1 for ojq. The wall-time check reports allocated space in run 2. The default report lists all ties and losses.
 
 ```sh
 python3 bench/series.py --json

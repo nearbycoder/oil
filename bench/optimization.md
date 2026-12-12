@@ -2,12 +2,29 @@
 
 ## Self-hosted commands
 
-The [first Linux x64 run](results/history/freestanding-first.json) had
-eleven slower wall-time medians than Blood. The [latest three runs](README.md#self-hosted-tools-on-linux-x64)
-had lower medians than both peers on the same eleven workloads. The
-[site](https://nearbycoder.github.io/oil/#benchmarks) retains the intervening
-measurements. The comparisons below use the same input and command within
-each shuffled round.
+The [first Linux x64 run](results/history/freestanding-first.json) trailed
+Blood on all eleven medians. The [latest three runs](README.md#self-hosted-tools-on-linux-x64)
+led Blood on all 33 task medians and the native commands on 32. The
+[site](https://nearbycoder.github.io/oil/#benchmarks) retains the earlier
+measurements. Each result describes a particular workload and host.
+
+**Allocated disk space remains close.** In [run 2](results/history/freestanding-parity200-2.json),
+the wall median for odu was 0.0499 ms higher than GNU du. Subtracting the
+two tools' times *within each round* instead gave a median difference of
+−0.7402 ms and a 95% sign-test interval of −0.9937 to −0.4346 ms. GNU du
+had the lower overall median. Oil won 28 of 31 paired rounds. Sorting each
+tool independently can select different rounds as the two medians. Both
+comparisons matter when the filesystem varies between rounds. Test more
+filesystems before generalizing.
+
+**Pipes need separate measurements.** [The GNU comparison](streams.md)
+shows remaining gaps for line and byte counting and byte selection.
+Digit deletion consistently used more CPU in otr, even with the lower
+wall-time medians. Investigate the cost of packing surviving bytes and
+compare pipe delivery against a resident input buffer before changing
+the scanner. Keep output checks ahead of every timing pass.
+
+### Prior work on the five tools
 
 | Workload | Earlier bottleneck | Change to investigate or reuse |
 |---|---|---|
@@ -18,7 +35,7 @@ each shuffled round.
 | [Numeric fields](../bootstrap/tools/oawk/README.md) | Finding separators one byte at a time | Use delimiter masks for 64-byte spans and check numeric conversion before accumulating. |
 
 The observations measure entire builds. They cannot isolate the contribution
-of each change. Two results deserve particular scrutiny.
+of each change. Two results in the [earlier disk batching study](README.md#earlier-disk-batching-study) deserve particular scrutiny.
 
 * In run 3, numbered search had a 10.24% lower wall median than bgrep,
   but the 95% interval for the median paired difference spanned −0.702
