@@ -1,0 +1,127 @@
+// A session owns one packed allocation. The first 18 bytes store the
+// configuration stamp, accumulated size, active opcode and UTF-8 state.
+// Control payloads occupy 125 separate bytes before the message buffer.
+record WsSession(base: u64, limit: u64, expect_masked: bool);
+record WsEvent(consumed: u64, opcode: u64, offset: u64, size: u64);
+record WsPending(opcode: u64, size: u64, utf8: u64);
+
+fn ws_session_space(limit: u64) -> result {
+    if limit > 33554289 { err(1) } else { ok(limit + 143) }
+}
+
+fn _ws_session_stamp(s: WsSession) -> u64 {
+    let role = if s.expect_masked { 1 } else { 0 };
+    wrap_mul(wrap_add(s.base, 1), 67108864) | wrap_mul(s.limit, 2) | role
+}
+
+fn _ws_session_save(s: WsSession, opcode: u64, size: u64, utf8: u64) -> unit needs { native } {
+    let count = packed_put_word(wrap_add(s.base, 8), size);
+    let mode = packed_set(wrap_add(s.base, 16), opcode);
+    let state = packed_set(wrap_add(s.base, 17), utf8);
+}
+
+fn ws_session_init(base: u64, limit: u64, expect_masked: bool) -> result<WsSession, u64> needs { native } {
+    let space = try ws_session_space(limit);
+    if !codec_span(base, space) { err(1) } else {
+        let session = WsSession(base, limit, expect_masked);
+        let stamp = packed_put_word(base, _ws_session_stamp(session));
+        _ws_session_save(session, 0, 0, 0);
+        ok(session)
+    }
+}
+
+fn _ws_pending(s: WsSession) -> result<WsPending, u64> needs { native } {
+    let space = try ws_session_space(s.limit);
+    if !codec_span(s.base, space) { err(1) } else {
+        let size = packed_word(wrap_add(s.base, 8));
+        let opcode = packed_get(wrap_add(s.base, 16));
+        let utf8 = packed_get(wrap_add(s.base, 17));
+        let active = opcode == 1 || opcode == 2;
+        if packed_word(s.base) != _ws_session_stamp(s) || size > s.limit ||
+           (!active && (size != 0 || (opcode != 0 && opcode != 8))) ||
+           (opcode != 1 && utf8 != 0) || (utf8 > 2 && utf8_lead_width(utf8) < 2) {
+            err(1)
+        } else { ok(WsPending(opcode, size, utf8)) }
+    }
+}
+
+// Zero means a scalar boundary. Keep a multibyte lead until its second
+// byte arrives. At that point, padding the tail with legal continuations
+// lets utf8_unpack check overlong forms, surrogates and the scalar limit.
+// The only remaining state is a count of one or two continuation bytes.
+fn _ws_text_step(state: u64, byte: u64) -> result {
+    if state == 0 {
+        let width = utf8_lead_width(byte);
+        if width == 0 { err(9) } else { ok(if width == 1 { 0 } else { byte }) }
+    } else {
+        if state <= 2 {
+            if utf8_continuation(byte) { ok(wrap_sub(state, 1)) } else { err(9) }
+        } else {
+            match utf8_unpack(state, byte, 128, 128) {
+                ok(scalar) { ok(wrap_sub(utf8_width(scalar), 2)) }
+                err(code) { err(9) }
+            }
+        }
+    }
+}
+
+fn _ws_fragment_text(state: u64, payload: u64, frame: WsFrame) -> result needs { native } {
+    let scan = fold i in range(frame.payload_size) with previous = ok(state) {
+        let next = try previous;
+        _ws_text_step(next, _ws_byte(payload, i, frame.key))
+    };
+    let remaining = try scan;
+    if frame.fin && remaining != 0 { err(9) } else { ok(remaining) }
+}
+
+fn _ws_session_data(s: WsSession, prior: WsPending, frame: WsFrame, src: u64, n: u64) -> result<WsEvent, u64> needs { native } {
+    if (frame.opcode == 0) != (prior.opcode != 0) { err(11) } else {
+        if frame.payload_size > wrap_sub(s.limit, prior.size) { err(2) } else {
+            if n < frame.frame_size { err(4) } else {
+                let opcode = if frame.opcode == 0 { prior.opcode } else { frame.opcode };
+                let payload = wrap_add(src, frame.header_size);
+                let pending = if opcode == 1 { _ws_fragment_text(prior.utf8, payload, frame) } else { ok(0) };
+                let utf8 = try pending;
+                // No state or buffer writes until every check has passed.
+                let message = wrap_add(s.base, 143);
+                let size = wrap_add(prior.size, frame.payload_size);
+                _ws_copy(payload, frame.payload_size, wrap_add(message, prior.size), frame.key);
+                if frame.fin {
+                    _ws_session_save(s, 0, 0, 0);
+                    ok(WsEvent(frame.frame_size, opcode, message, size))
+                } else {
+                    _ws_session_save(s, opcode, size, utf8);
+                    ok(WsEvent(frame.frame_size, 0, 0, 0))
+                }
+            }
+        }
+    }
+}
+
+fn _ws_session_control(s: WsSession, src: u64, n: u64) -> result<WsEvent, u64> needs { native } {
+    let control = wrap_add(s.base, 18);
+    let frame = try ws_decode(src, n, s.expect_masked, control, 125);
+    // Close cancels any partial message. Ping and Pong leave it intact.
+    if frame.opcode == 8 { _ws_session_save(s, 8, 0, 0) };
+    ok(WsEvent(frame.frame_size, frame.opcode, control, frame.payload_size))
+}
+
+// Accept one frame. Advance by event.consumed, retaining the entire
+// unconsumed prefix on err(4). No event exposes an unfinished message.
+fn ws_session_next(s: WsSession, src: u64, n: u64) -> result<WsEvent, u64> needs { native } {
+    let prior = try _ws_pending(s);
+    let bounds = codec_buffers(src, n, s.base, wrap_add(143, s.limit));
+    if bounds != 0 { err(bounds) } else {
+        if prior.opcode == 8 { err(12) } else {
+            let frame = try ws_header(src, n, s.expect_masked, 33554432);
+            if frame.opcode >= 8 { _ws_session_control(s, src, n) }
+            else { _ws_session_data(s, prior, frame, src, n) }
+        }
+    }
+}
+
+// Check for an unfinished message after the last complete frame.
+fn ws_session_finish(s: WsSession) -> result needs { native } {
+    let prior = try _ws_pending(s);
+    if prior.opcode == 0 || prior.opcode == 8 { ok(prior.opcode) } else { err(13) }
+}
