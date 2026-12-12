@@ -1,111 +1,111 @@
 // Min-heap ordered by (priority, value). Equal priorities come out in
 // ascending value order, independent of insertion order or architecture.
 fn heap_new(arena: u64, capacity: u64) -> result needs { native } {
-    coll_open(arena, capacity, 4)
+    _coll_open(arena, capacity, 4)
 }
 
-fn heap_offset(i: u64) -> u64 { wrap_add(3, wrap_mul(i, 2)) }
+fn _heap_offset(i: u64) -> u64 { wrap_add(3, wrap_mul(i, 2)) }
 
-fn heap_before(h: u64, i: u64, j: u64) -> bool needs { native } {
-    let a = heap_offset(i);
-    let b = heap_offset(j);
-    let p = coll_read(h, a);
-    let q = coll_read(h, b);
-    p < q || (p == q && coll_read(h, wrap_add(a, 1)) < coll_read(h, wrap_add(b, 1)))
+fn _heap_before(h: u64, i: u64, j: u64) -> bool needs { native } {
+    let a = _heap_offset(i);
+    let b = _heap_offset(j);
+    let p = _coll_read(h, a);
+    let q = _coll_read(h, b);
+    p < q || (p == q && _coll_read(h, wrap_add(a, 1)) < _coll_read(h, wrap_add(b, 1)))
 }
 
-fn heap_pair(h: u64, i: u64, priority: u64, value: u64) -> unit needs { native } {
-    let at = heap_offset(i);
-    coll_write(h, at, priority);
-    coll_write(h, wrap_add(at, 1), value)
+fn _heap_pair(h: u64, i: u64, priority: u64, value: u64) -> unit needs { native } {
+    let at = _heap_offset(i);
+    _coll_write(h, at, priority);
+    _coll_write(h, wrap_add(at, 1), value)
 }
 
-fn heap_move(h: u64, from: u64, dest: u64) -> unit needs { native } {
-    let at = heap_offset(from);
-    heap_pair(h, dest, coll_read(h, at), coll_read(h, wrap_add(at, 1)))
+fn _heap_move(h: u64, from: u64, dest: u64) -> unit needs { native } {
+    let at = _heap_offset(from);
+    _heap_pair(h, dest, _coll_read(h, at), _coll_read(h, wrap_add(at, 1)))
 }
 
-fn heap_swap(h: u64, i: u64, j: u64) -> unit needs { native } {
-    let at = heap_offset(i);
-    let priority = coll_read(h, at);
-    let v = coll_read(h, wrap_add(at, 1));
-    heap_move(h, j, i);
-    heap_pair(h, j, priority, v)
+fn _heap_swap(h: u64, i: u64, j: u64) -> unit needs { native } {
+    let at = _heap_offset(i);
+    let priority = _coll_read(h, at);
+    let v = _coll_read(h, wrap_add(at, 1));
+    _heap_move(h, j, i);
+    _heap_pair(h, j, priority, v)
 }
 
-fn heap_best(h: u64, i: u64) -> u64 needs { native } {
-    let n = coll_count(h);
+fn _heap_best(h: u64, i: u64) -> u64 needs { native } {
+    let n = _coll_count(h);
     let left = wrap_add(wrap_mul(i, 2), 1);
     let right = wrap_add(left, 1);
-    let better = if left < n && heap_before(h, left, i) { left } else { i };
-    if right < n && heap_before(h, right, better) { right } else { better }
+    let better = if left < n && _heap_before(h, left, i) { left } else { i };
+    if right < n && _heap_before(h, right, better) { right } else { better }
 }
 
 // Cell 2 tracks a moving position. The count serves as the stop marker.
-fn heap_repair(h: u64, start: u64, up: bool) -> unit needs { native } {
-    let n = coll_count(h);
-    coll_write(h, 2, start);
-    while coll_read(h, 2) < n {
-        let i = coll_read(h, 2);
+fn _heap_repair(h: u64, start: u64, up: bool) -> unit needs { native } {
+    let n = _coll_count(h);
+    _coll_write(h, 2, start);
+    while _coll_read(h, 2) < n {
+        let i = _coll_read(h, 2);
         let next = if up {
             let parent = sat_sub(i, 1) / 2;
-            if i > 0 && heap_before(h, i, parent) { parent } else { i }
+            if i > 0 && _heap_before(h, i, parent) { parent } else { i }
         } else {
-            heap_best(h, i)
+            _heap_best(h, i)
         };
         if i == next {
-            coll_write(h, 2, n)
+            _coll_write(h, 2, n)
         } else {
-            heap_swap(h, i, next);
-            coll_write(h, 2, next)
+            _heap_swap(h, i, next);
+            _coll_write(h, 2, next)
         }
     };
-    coll_write(h, 2, 0)
+    _coll_write(h, 2, 0)
 }
 
 fn heap_push(h: u64, priority: u64, value: u64) -> result needs { native } {
-    if !coll_is(h, 4) {
+    if !_coll_is(h, 4) {
         err(2)
     } else {
-        let n = coll_count(h);
+        let n = _coll_count(h);
         if (priority | value) > 9223372036854775807 {
             err(5)
         } else {
-            if n == coll_limit(h) {
+            if n == _coll_limit(h) {
                 err(3)
             } else {
-                heap_pair(h, n, priority, value);
-                let length = coll_resize(h, wrap_add(n, 1));
-                heap_repair(h, n, true);
+                _heap_pair(h, n, priority, value);
+                let length = _coll_resize(h, wrap_add(n, 1));
+                _heap_repair(h, n, true);
                 length
             }
         }
     }
 }
 
-fn heap_first(h: u64, priority: bool) -> result needs { native } {
-    if !coll_is(h, 4) {
+fn _heap_first(h: u64, priority: bool) -> result needs { native } {
+    if !_coll_is(h, 4) {
         err(2)
     } else {
-        if coll_count(h) == 0 {
+        if _coll_count(h) == 0 {
             err(4)
         } else {
-            ok(coll_read(h, if priority { 3 } else { 4 }) & 9223372036854775807)
+            ok(_coll_read(h, if priority { 3 } else { 4 }) & 9223372036854775807)
         }
     }
 }
 
-fn heap_priority(h: u64) -> result needs { native } { heap_first(h, true) }
-fn heap_peek(h: u64) -> result needs { native } { heap_first(h, false) }
+fn heap_priority(h: u64) -> result needs { native } { _heap_first(h, true) }
+fn heap_peek(h: u64) -> result needs { native } { _heap_first(h, false) }
 
 fn heap_pop(h: u64) -> result needs { native } {
     match heap_peek(h) {
         ok(v) {
-            let last = wrap_sub(coll_count(h), 1);
-            coll_write(h, 1, last);
+            let last = wrap_sub(_coll_count(h), 1);
+            _coll_write(h, 1, last);
             if last > 0 {
-                heap_move(h, last, 0);
-                heap_repair(h, 0, false)
+                _heap_move(h, last, 0);
+                _heap_repair(h, 0, false)
             };
             ok(v)
         }
@@ -116,24 +116,24 @@ fn heap_pop(h: u64) -> result needs { native } {
 // Replace the entire heap from equally sized priority and value stacks.
 // Validate both inputs before writing. Bottom-up heap construction is linear.
 fn heap_build(h: u64, priorities: u64, values: u64) -> result needs { native } {
-    if !coll_is(h, 4) || !coll_is(priorities, 2) || !coll_is(values, 2) {
+    if !_coll_is(h, 4) || !_coll_is(priorities, 2) || !_coll_is(values, 2) {
         err(2)
     } else {
-        let n = coll_count(priorities);
-        if n != coll_count(values) {
+        let n = _coll_count(priorities);
+        if n != _coll_count(values) {
             err(1)
         } else {
-            if n > coll_limit(h) {
+            if n > _coll_limit(h) {
                 err(3)
             } else {
                 for i in range(n) {
                     let offset = wrap_add(i, 3);
-                    heap_pair(h, i, coll_read(priorities, offset), coll_read(values, offset))
+                    _heap_pair(h, i, _coll_read(priorities, offset), _coll_read(values, offset))
                 };
-                let length = coll_resize(h, n);
+                let length = _coll_resize(h, n);
                 let parents = n / 2;
                 for i in range(parents) {
-                    heap_repair(h, wrap_sub(wrap_sub(parents, 1), i), false)
+                    _heap_repair(h, wrap_sub(wrap_sub(parents, 1), i), false)
                 };
                 length
             }
@@ -148,8 +148,8 @@ fn heap_replace(h: u64, priority: u64, value: u64) -> result needs { native } {
             if (priority | value) > 9223372036854775807 {
                 err(5)
             } else {
-                heap_pair(h, 0, priority, value);
-                heap_repair(h, 0, false);
+                _heap_pair(h, 0, priority, value);
+                _heap_repair(h, 0, false);
                 ok(old)
             }
         }

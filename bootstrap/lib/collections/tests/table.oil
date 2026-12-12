@@ -2,7 +2,7 @@
 fn colliding(arena: u64) -> u64 needs { native } {
     let start = value(coll_reserve(arena, 8));
     let found = fold i in range(1024) with n = 0 {
-        if n < 8 && table_home(i, 7) == 6 {
+        if n < 8 && _table_home(i, 7) == 6 {
             let stored = put_cell(wrap_add(start, n), i);
             wrap_add(n, 1)
         } else { n }

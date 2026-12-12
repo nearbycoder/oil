@@ -1,53 +1,53 @@
 // Header cell 2 is the physical index of the front. Length distinguishes
 // empty and full, so even a single-cell ring can use every slot.
 fn deque_new(arena: u64, capacity: u64) -> result needs { native } {
-    coll_open(arena, capacity, 3)
+    _coll_open(arena, capacity, 3)
 }
 
 // Both the front and the logical index are at most capacity.
-fn deque_index(h: u64, index: u64) -> u64 needs { native } {
-    let pos = wrap_add(coll_read(h, 2), index);
-    let cap = coll_limit(h);
+fn _deque_index(h: u64, index: u64) -> u64 needs { native } {
+    let pos = wrap_add(_coll_read(h, 2), index);
+    let cap = _coll_limit(h);
     if pos >= cap { wrap_sub(pos, cap) } else { pos }
 }
 
-fn deque_insert(h: u64, value: u64, front: bool) -> result needs { native } {
-    if !coll_is(h, 3) {
+fn _deque_insert(h: u64, value: u64, front: bool) -> result needs { native } {
+    if !_coll_is(h, 3) {
         err(2)
     } else {
-        let n = coll_count(h);
-        let cap = coll_limit(h);
+        let n = _coll_count(h);
+        let cap = _coll_limit(h);
         if value > 9223372036854775807 {
             err(5)
         } else {
             if n == cap {
                 err(3)
             } else {
-                let slot = if front { deque_index(h, wrap_sub(cap, 1)) } else { deque_index(h, n) };
-                if front { coll_write(h, 2, slot) };
-                coll_write(h, wrap_add(slot, 3), value);
-                coll_resize(h, wrap_add(n, 1))
+                let slot = if front { _deque_index(h, wrap_sub(cap, 1)) } else { _deque_index(h, n) };
+                if front { _coll_write(h, 2, slot) };
+                _coll_write(h, wrap_add(slot, 3), value);
+                _coll_resize(h, wrap_add(n, 1))
             }
         }
     }
 }
 
 fn deque_push_front(h: u64, value: u64) -> result needs { native } {
-    deque_insert(h, value, true)
+    _deque_insert(h, value, true)
 }
 
 fn deque_push_back(h: u64, value: u64) -> result needs { native } {
-    deque_insert(h, value, false)
+    _deque_insert(h, value, false)
 }
 
 fn deque_at(h: u64, index: u64) -> result needs { native } {
-    if !coll_is(h, 3) {
+    if !_coll_is(h, 3) {
         err(2)
     } else {
-        if index >= coll_count(h) {
+        if index >= _coll_count(h) {
             err(4)
         } else {
-            ok(coll_read(h, wrap_add(deque_index(h, index), 3)) & 9223372036854775807)
+            ok(_coll_read(h, wrap_add(_deque_index(h, index), 3)) & 9223372036854775807)
         }
     }
 }
@@ -57,70 +57,70 @@ fn deque_front(h: u64) -> result needs { native } {
 }
 
 fn deque_back(h: u64) -> result needs { native } {
-    if !coll_is(h, 3) { err(2) } else { deque_at(h, sat_sub(coll_count(h), 1)) }
+    if !_coll_is(h, 3) { err(2) } else { deque_at(h, sat_sub(_coll_count(h), 1)) }
 }
 
-fn deque_remove(h: u64, front: bool) -> result needs { native } {
+fn _deque_remove(h: u64, front: bool) -> result needs { native } {
     match if front { deque_front(h) } else { deque_back(h) } {
         ok(v) {
-            if front { coll_write(h, 2, deque_index(h, 1)) };
-            coll_write(h, 1, wrap_sub(coll_count(h), 1));
+            if front { _coll_write(h, 2, _deque_index(h, 1)) };
+            _coll_write(h, 1, wrap_sub(_coll_count(h), 1));
             ok(v)
         }
         err(code) { err(code) }
     }
 }
 
-fn deque_pop_front(h: u64) -> result needs { native } { deque_remove(h, true) }
-fn deque_pop_back(h: u64) -> result needs { native } { deque_remove(h, false) }
+fn deque_pop_front(h: u64) -> result needs { native } { _deque_remove(h, true) }
+fn deque_pop_back(h: u64) -> result needs { native } { _deque_remove(h, false) }
 
 fn deque_clear(h: u64) -> result needs { native } {
-    if !coll_is(h, 3) { err(2) } else { coll_resize(h, 0) }
+    if !_coll_is(h, 3) { err(2) } else { _coll_resize(h, 0) }
 }
 
-fn deque_byte(h: u64, slot: u64) -> u64 {
-    wrap_mul(wrap_add(wrap_add(coll_base(h), 3), slot), 8)
+fn _deque_byte(h: u64, slot: u64) -> u64 {
+    wrap_mul(wrap_add(wrap_add(_coll_base(h), 3), slot), 8)
 }
 
 // Each of the two validated ranges wraps at most once, so moving a
 // prefix between rings takes at most three contiguous copies.
-fn deque_copy(dest: u64, source: u64, count: u64, used: u64) -> unit needs { native } {
+fn _deque_copy(dest: u64, source: u64, count: u64, used: u64) -> unit needs { native } {
     let moved = fold part in range(3) with n = 0 {
         if n == count {
             n
         } else {
-            let from = deque_index(source, n);
-            let to = deque_index(dest, wrap_add(used, n));
-            let reads = wrap_sub(coll_limit(source), from);
-            let writes = wrap_sub(coll_limit(dest), to);
+            let from = _deque_index(source, n);
+            let to = _deque_index(dest, wrap_add(used, n));
+            let reads = wrap_sub(_coll_limit(source), from);
+            let writes = wrap_sub(_coll_limit(dest), to);
             let chunk = if reads < writes { reads } else { writes };
             let left = wrap_sub(count, n);
             let take = if chunk < left { chunk } else { left };
-            let bytes = packed_copy(deque_byte(dest, to), deque_byte(source, from), wrap_mul(take, 8));
+            let bytes = packed_copy(_deque_byte(dest, to), _deque_byte(source, from), wrap_mul(take, 8));
             wrap_add(n, bytes / 8)
         }
     };
-    coll_write(source, 2, deque_index(source, moved));
-    coll_write(source, 1, wrap_sub(coll_count(source), moved));
-    coll_write(dest, 1, wrap_add(used, moved))
+    _coll_write(source, 2, _deque_index(source, moved));
+    _coll_write(source, 1, wrap_sub(_coll_count(source), moved));
+    _coll_write(dest, 1, wrap_add(used, moved))
 }
 
 fn deque_transfer(dest: u64, source: u64, count: u64) -> result needs { native } {
-    if !coll_is(dest, 3) || !coll_is(source, 3) {
+    if !_coll_is(dest, 3) || !_coll_is(source, 3) {
         err(2)
     } else {
         if dest == source {
             err(1)
         } else {
-            let have = coll_count(source);
-            let used = coll_count(dest);
+            let have = _coll_count(source);
+            let used = _coll_count(dest);
             if count > have {
                 err(4)
             } else {
-                if count > wrap_sub(coll_limit(dest), used) {
+                if count > wrap_sub(_coll_limit(dest), used) {
                     err(3)
                 } else {
-                    deque_copy(dest, source, count, used);
+                    _deque_copy(dest, source, count, used);
                     ok(count & 4194303)
                 }
             }

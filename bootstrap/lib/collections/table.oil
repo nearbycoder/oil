@@ -1,142 +1,142 @@
 // Open addressing with linear probes. Keys use 63 bits, leaving the high
 // bit available to identify an empty slot even when zero is a valid key.
-fn table_empty() -> u64 { 9223372036854775808 }
+fn _table_empty() -> u64 { 9223372036854775808 }
 
-fn table_offset(h: u64, slot: u64) -> u64 {
-    coll_cells(coll_kind(h), slot)
+fn _table_offset(h: u64, slot: u64) -> u64 {
+    _coll_cells(_coll_kind(h), slot)
 }
 
-fn table_key(h: u64, slot: u64) -> u64 needs { native } {
-    coll_read(h, table_offset(h, slot))
+fn _table_key(h: u64, slot: u64) -> u64 needs { native } {
+    _coll_read(h, _table_offset(h, slot))
 }
 
-fn table_reset(h: u64) -> unit needs { native } {
-    for slot in range(coll_limit(h)) {
-        coll_write(h, table_offset(h, slot), table_empty())
+fn _table_reset(h: u64) -> unit needs { native } {
+    for slot in range(_coll_limit(h)) {
+        _coll_write(h, _table_offset(h, slot), _table_empty())
     };
-    coll_write(h, 1, 0)
+    _coll_write(h, 1, 0)
 }
 
-fn table_new(arena: u64, capacity: u64, kind: u64) -> result needs { native } {
-    match coll_open(arena, capacity, kind) {
-        ok(h) { table_reset(h); ok(h) }
+fn _table_new(arena: u64, capacity: u64, kind: u64) -> result needs { native } {
+    match _coll_open(arena, capacity, kind) {
+        ok(h) { _table_reset(h); ok(h) }
         err(code) { err(code) }
     }
 }
 
 // SplitMix64 finalizer. Mix high and low bits before reducing to the
 // caller's exact capacity. A table need not have a power-of-two size.
-fn table_home(key: u64, capacity: u64) -> u64 {
+fn _table_home(key: u64, capacity: u64) -> u64 {
     let a = wrap_mul(key ^ (key / 1073741824), 13787848793156543929);
     let b = wrap_mul(a ^ (a / 134217728), 10723151780598845931);
     let mixed = b ^ (b / 2147483648);
     if capacity != 0 { mixed % capacity } else { 0 }
 }
 
-fn table_ring(start: u64, step: u64, capacity: u64) -> u64 {
+fn _table_ring(start: u64, step: u64, capacity: u64) -> u64 {
     let sum = wrap_add(start, step);
     if sum >= capacity { wrap_sub(sum, capacity) } else { sum }
 }
 
-fn table_occupied_by_other(h: u64, slot: u64, key: u64) -> bool needs { native } {
-    let current = table_key(h, slot);
-    current != table_empty() && current != key
+fn _table_occupied_by_other(h: u64, slot: u64, key: u64) -> bool needs { native } {
+    let current = _table_key(h, slot);
+    current != _table_empty() && current != key
 }
 
 // Find a match, a free slot, or the capacity sentinel after one full lap.
-fn table_find(h: u64, key: u64) -> u64 needs { native } {
-    let capacity = coll_limit(h);
-    let start = table_home(key, capacity);
-    coll_write(h, 2, start);
-    while coll_read(h, 2) < capacity && table_occupied_by_other(h, coll_read(h, 2), key) {
-        let next = table_ring(coll_read(h, 2), 1, capacity);
-        coll_write(h, 2, if next == start { capacity } else { next })
+fn _table_find(h: u64, key: u64) -> u64 needs { native } {
+    let capacity = _coll_limit(h);
+    let start = _table_home(key, capacity);
+    _coll_write(h, 2, start);
+    while _coll_read(h, 2) < capacity && _table_occupied_by_other(h, _coll_read(h, 2), key) {
+        let next = _table_ring(_coll_read(h, 2), 1, capacity);
+        _coll_write(h, 2, if next == start { capacity } else { next })
     };
-    let slot = coll_read(h, 2);
-    coll_write(h, 2, 0);
+    let slot = _coll_read(h, 2);
+    _coll_write(h, 2, 0);
     slot
 }
 
-fn table_present(h: u64, slot: u64) -> bool needs { native } {
-    slot < coll_limit(h) && table_key(h, slot) != table_empty()
+fn _table_present(h: u64, slot: u64) -> bool needs { native } {
+    slot < _coll_limit(h) && _table_key(h, slot) != _table_empty()
 }
 
-fn table_seek(h: u64, key: u64, kind: u64) -> result needs { native } {
-    if !coll_is(h, kind) {
+fn _table_seek(h: u64, key: u64, kind: u64) -> result needs { native } {
+    if !_coll_is(h, kind) {
         err(2)
     } else {
-        if key >= table_empty() { err(5) } else { ok(table_find(h, key) & 4194303) }
+        if key >= _table_empty() { err(5) } else { ok(_table_find(h, key) & 4194303) }
     }
 }
 
-fn table_has(h: u64, key: u64, kind: u64) -> result needs { native } {
-    match table_seek(h, key, kind) {
-        ok(slot) { if table_present(h, slot) { ok(1) } else { ok(0) } }
+fn _table_has(h: u64, key: u64, kind: u64) -> result needs { native } {
+    match _table_seek(h, key, kind) {
+        ok(slot) { if _table_present(h, slot) { ok(1) } else { ok(0) } }
         err(code) { err(code) }
     }
 }
 
-fn table_distance(from: u64, to: u64, capacity: u64) -> u64 {
+fn _table_distance(from: u64, to: u64, capacity: u64) -> u64 {
     if to >= from { wrap_sub(to, from) } else { wrap_add(wrap_sub(capacity, from), to) }
 }
 
-fn table_move(h: u64, from: u64, gap: u64) -> unit needs { native } {
-    if coll_kind(h) == 6 {
-        let value = coll_read(h, wrap_add(table_offset(h, from), 1));
-        coll_write(h, wrap_add(table_offset(h, gap), 1), value)
+fn _table_move(h: u64, from: u64, gap: u64) -> unit needs { native } {
+    if _coll_kind(h) == 6 {
+        let value = _coll_read(h, wrap_add(_table_offset(h, from), 1));
+        _coll_write(h, wrap_add(_table_offset(h, gap), 1), value)
     };
-    coll_write(h, table_offset(h, gap), table_key(h, from));
-    coll_write(h, table_offset(h, from), table_empty())
+    _coll_write(h, _table_offset(h, gap), _table_key(h, from));
+    _coll_write(h, _table_offset(h, from), _table_empty())
 }
 
 // Close the hole without tombstones. Shift a key only when its original
 // probe passed the gap. The cursor packs the gap and a bounded scan count.
-fn table_delete(h: u64, slot: u64) -> unit needs { native } {
-    let capacity = coll_limit(h);
-    coll_write(h, table_offset(h, slot), table_empty());
-    coll_write(h, 2, wrap_add(4194304, slot));
-    while coll_read(h, 2) / 4194304 < capacity {
-        let cursor = coll_read(h, 2);
+fn _table_delete(h: u64, slot: u64) -> unit needs { native } {
+    let capacity = _coll_limit(h);
+    _coll_write(h, _table_offset(h, slot), _table_empty());
+    _coll_write(h, 2, wrap_add(4194304, slot));
+    while _coll_read(h, 2) / 4194304 < capacity {
+        let cursor = _coll_read(h, 2);
         let step = cursor / 4194304;
         let gap = cursor & 4194303;
-        let next = table_ring(slot, step, capacity);
-        let key = table_key(h, next);
-        if key == table_empty() {
-            coll_write(h, 2, wrap_mul(capacity, 4194304))
+        let next = _table_ring(slot, step, capacity);
+        let key = _table_key(h, next);
+        if key == _table_empty() {
+            _coll_write(h, 2, wrap_mul(capacity, 4194304))
         } else {
-            let home = table_home(key, capacity);
-            let shift = table_distance(home, gap, capacity) < table_distance(home, next, capacity);
-            if shift { table_move(h, next, gap) };
+            let home = _table_home(key, capacity);
+            let shift = _table_distance(home, gap, capacity) < _table_distance(home, next, capacity);
+            if shift { _table_move(h, next, gap) };
             let advanced = wrap_mul(wrap_add(step, 1), 4194304);
-            coll_write(h, 2, wrap_add(advanced, if shift { next } else { gap }))
+            _coll_write(h, 2, wrap_add(advanced, if shift { next } else { gap }))
         }
     };
-    coll_write(h, 2, 0);
-    coll_write(h, 1, wrap_sub(coll_count(h), 1))
+    _coll_write(h, 2, 0);
+    _coll_write(h, 1, wrap_sub(_coll_count(h), 1))
 }
 
 fn set_new(arena: u64, capacity: u64) -> result needs { native } {
-    table_new(arena, capacity, 5)
+    _table_new(arena, capacity, 5)
 }
 
-fn set_has(h: u64, key: u64) -> result needs { native } { table_has(h, key, 5) }
+fn set_has(h: u64, key: u64) -> result needs { native } { _table_has(h, key, 5) }
 
 // A full table can still replace an existing entry.
-fn table_store(h: u64, slot: u64, key: u64, value: u64) -> result needs { native } {
-    if value >= table_empty() {
+fn _table_store(h: u64, slot: u64, key: u64, value: u64) -> result needs { native } {
+    if value >= _table_empty() {
         err(5)
     } else {
-        if slot == coll_limit(h) {
+        if slot == _coll_limit(h) {
             err(3)
         } else {
-            let present = table_present(h, slot);
-            let offset = table_offset(h, slot);
-            if coll_kind(h) == 6 { coll_write(h, wrap_add(offset, 1), value) };
+            let present = _table_present(h, slot);
+            let offset = _table_offset(h, slot);
+            if _coll_kind(h) == 6 { _coll_write(h, wrap_add(offset, 1), value) };
             if present {
                 ok(0)
             } else {
-                coll_write(h, offset, key);
-                coll_write(h, 1, wrap_add(coll_count(h), 1));
+                _coll_write(h, offset, key);
+                _coll_write(h, 1, wrap_add(_coll_count(h), 1));
                 ok(1)
             }
         }
@@ -144,44 +144,44 @@ fn table_store(h: u64, slot: u64, key: u64, value: u64) -> result needs { native
 }
 
 fn set_insert(h: u64, key: u64) -> result needs { native } {
-    match table_seek(h, key, 5) {
-        ok(slot) { table_store(h, slot, key, 0) }
+    match _table_seek(h, key, 5) {
+        ok(slot) { _table_store(h, slot, key, 0) }
         err(code) { err(code) }
     }
 }
 
 fn set_remove(h: u64, key: u64) -> result needs { native } {
-    match table_seek(h, key, 5) {
+    match _table_seek(h, key, 5) {
         ok(slot) {
-            if table_present(h, slot) { table_delete(h, slot); ok(1) } else { ok(0) }
+            if _table_present(h, slot) { _table_delete(h, slot); ok(1) } else { ok(0) }
         }
         err(code) { err(code) }
     }
 }
 
 fn set_clear(h: u64) -> result needs { native } {
-    if !coll_is(h, 5) { err(2) } else { table_reset(h); ok(0) }
+    if !_coll_is(h, 5) { err(2) } else { _table_reset(h); ok(0) }
 }
 
 fn map_new(arena: u64, capacity: u64) -> result needs { native } {
-    table_new(arena, capacity, 6)
+    _table_new(arena, capacity, 6)
 }
 
-fn map_has(h: u64, key: u64) -> result needs { native } { table_has(h, key, 6) }
+fn map_has(h: u64, key: u64) -> result needs { native } { _table_has(h, key, 6) }
 
 fn map_put(h: u64, key: u64, value: u64) -> result needs { native } {
-    match table_seek(h, key, 6) {
-        ok(slot) { table_store(h, slot, key, value) }
+    match _table_seek(h, key, 6) {
+        ok(slot) { _table_store(h, slot, key, value) }
         err(code) { err(code) }
     }
 }
 
-fn map_entry(h: u64, key: u64, remove: bool) -> result needs { native } {
-    match table_seek(h, key, 6) {
+fn _map_entry(h: u64, key: u64, remove: bool) -> result needs { native } {
+    match _table_seek(h, key, 6) {
         ok(slot) {
-            if table_present(h, slot) {
-                let value = coll_read(h, wrap_add(table_offset(h, slot), 1));
-                if remove { table_delete(h, slot) };
+            if _table_present(h, slot) {
+                let value = _coll_read(h, wrap_add(_table_offset(h, slot), 1));
+                if remove { _table_delete(h, slot) };
                 ok(value & 9223372036854775807)
             } else {
                 err(4)
@@ -191,23 +191,23 @@ fn map_entry(h: u64, key: u64, remove: bool) -> result needs { native } {
     }
 }
 
-fn map_get(h: u64, key: u64) -> result needs { native } { map_entry(h, key, false) }
-fn map_take(h: u64, key: u64) -> result needs { native } { map_entry(h, key, true) }
+fn map_get(h: u64, key: u64) -> result needs { native } { _map_entry(h, key, false) }
+fn map_take(h: u64, key: u64) -> result needs { native } { _map_entry(h, key, true) }
 
 fn map_clear(h: u64) -> result needs { native } {
-    if !coll_is(h, 6) { err(2) } else { table_reset(h); ok(0) }
+    if !_coll_is(h, 6) { err(2) } else { _table_reset(h); ok(0) }
 }
 
 // Increment from zero on first use. Failed increments never replace the
 // previous value. Both the increment and the sum must fit the payload.
 fn map_add(h: u64, key: u64, amount: u64) -> result needs { native } {
-    match table_seek(h, key, 6) {
+    match _table_seek(h, key, 6) {
         ok(slot) {
-            let current = if table_present(h, slot) {
-                coll_read(h, wrap_add(table_offset(h, slot), 1))
+            let current = if _table_present(h, slot) {
+                _coll_read(h, wrap_add(_table_offset(h, slot), 1))
             } else { 0 };
             let sum = sat_add(current, amount);
-            match table_store(h, slot, key, sum) {
+            match _table_store(h, slot, key, sum) {
                 ok(inserted) { ok(sum & 9223372036854775807) }
                 err(code) { err(code) }
             }
@@ -218,43 +218,43 @@ fn map_add(h: u64, key: u64, amount: u64) -> result needs { native } {
 
 // Read-only traversal in slot order for either a set or a map. The next
 // cursor at or after start equals capacity when there are no more keys.
-fn table_valid(h: u64) -> bool needs { native } {
-    (coll_kind(h) == 5 || coll_kind(h) == 6) && coll_valid(h)
+fn _table_valid(h: u64) -> bool needs { native } {
+    (_coll_kind(h) == 5 || _coll_kind(h) == 6) && _coll_valid(h)
 }
 
 fn table_next(h: u64, start: u64) -> result needs { native } {
-    if !table_valid(h) {
+    if !_table_valid(h) {
         err(2)
     } else {
-        let capacity = coll_limit(h);
+        let capacity = _coll_limit(h);
         if start > capacity {
             err(4)
         } else {
-            coll_write(h, 2, start);
-            while coll_read(h, 2) < capacity && table_key(h, coll_read(h, 2)) == table_empty() {
-                coll_write(h, 2, wrap_add(coll_read(h, 2), 1))
+            _coll_write(h, 2, start);
+            while _coll_read(h, 2) < capacity && _table_key(h, _coll_read(h, 2)) == _table_empty() {
+                _coll_write(h, 2, wrap_add(_coll_read(h, 2), 1))
             };
-            let slot = coll_read(h, 2);
-            coll_write(h, 2, 0);
+            let slot = _coll_read(h, 2);
+            _coll_write(h, 2, 0);
             ok(slot & 4194303)
         }
     }
 }
 
 fn table_key_at(h: u64, slot: u64) -> result needs { native } {
-    if !table_valid(h) {
+    if !_table_valid(h) {
         err(2)
     } else {
-        if table_present(h, slot) { ok(table_key(h, slot) & 9223372036854775807) } else { err(4) }
+        if _table_present(h, slot) { ok(_table_key(h, slot) & 9223372036854775807) } else { err(4) }
     }
 }
 
 fn map_value_at(h: u64, slot: u64) -> result needs { native } {
-    if !coll_is(h, 6) {
+    if !_coll_is(h, 6) {
         err(2)
     } else {
-        if table_present(h, slot) {
-            ok(coll_read(h, wrap_add(table_offset(h, slot), 1)) & 9223372036854775807)
+        if _table_present(h, slot) {
+            ok(_coll_read(h, wrap_add(_table_offset(h, slot), 1)) & 9223372036854775807)
         } else {
             err(4)
         }

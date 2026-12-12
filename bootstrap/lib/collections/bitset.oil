@@ -1,8 +1,8 @@
 // Dense membership over the exact universe [0, capacity). Keep the last
 // word's padding bits zero so iteration can never return an out-of-range key.
-fn bitset_words(h: u64) -> u64 { wrap_add(coll_limit(h), 63) / 64 }
+fn _bitset_words(h: u64) -> u64 { wrap_add(_coll_limit(h), 63) / 64 }
 
-fn bitset_bit(index: u64) -> u64 {
+fn _bitset_bit(index: u64) -> u64 {
     // Multiply powers of two selected by the low six bits of index.
     let a = if (index & 1) != 0 { 2 } else { 1 };
     let b = if (index & 2) != 0 { 4 } else { 1 };
@@ -13,45 +13,45 @@ fn bitset_bit(index: u64) -> u64 {
     wrap_mul(a * b * c * d * e, f)
 }
 
-fn bitset_reset(h: u64) -> unit needs { native } {
-    for i in range(bitset_words(h)) { coll_write(h, wrap_add(i, 3), 0) };
-    coll_write(h, 1, 0)
+fn _bitset_reset(h: u64) -> unit needs { native } {
+    for i in range(_bitset_words(h)) { _coll_write(h, wrap_add(i, 3), 0) };
+    _coll_write(h, 1, 0)
 }
 
 fn bitset_new(arena: u64, capacity: u64) -> result needs { native } {
-    match coll_open(arena, capacity, 7) {
-        ok(h) { bitset_reset(h); ok(h) }
+    match _coll_open(arena, capacity, 7) {
+        ok(h) { _bitset_reset(h); ok(h) }
         err(code) { err(code) }
     }
 }
 
 fn bitset_clear(h: u64) -> result needs { native } {
-    if !coll_is(h, 7) { err(2) } else { bitset_reset(h); ok(0) }
+    if !_coll_is(h, 7) { err(2) } else { _bitset_reset(h); ok(0) }
 }
 
 fn bitset_has(h: u64, key: u64) -> result needs { native } {
-    if !coll_is(h, 7) {
+    if !_coll_is(h, 7) {
         err(2)
     } else {
-        if key >= coll_limit(h) {
+        if key >= _coll_limit(h) {
             err(4)
         } else {
-            let word = coll_read(h, wrap_add(3, key / 64));
-            if (word & bitset_bit(key)) != 0 { ok(1) } else { ok(0) }
+            let word = _coll_read(h, wrap_add(3, key / 64));
+            if (word & _bitset_bit(key)) != 0 { ok(1) } else { ok(0) }
         }
     }
 }
 
-fn bitset_change(h: u64, key: u64, insert: bool) -> result needs { native } {
+fn _bitset_change(h: u64, key: u64, insert: bool) -> result needs { native } {
     match bitset_has(h, key) {
         ok(present) {
             if (present == 1 && insert) || (present == 0 && !insert) {
                 ok(0)
             } else {
                 let offset = wrap_add(3, key / 64);
-                coll_write(h, offset, coll_read(h, offset) ^ bitset_bit(key));
-                let n = coll_count(h);
-                coll_write(h, 1, if insert { wrap_add(n, 1) } else { wrap_sub(n, 1) });
+                _coll_write(h, offset, _coll_read(h, offset) ^ _bitset_bit(key));
+                let n = _coll_count(h);
+                _coll_write(h, 1, if insert { wrap_add(n, 1) } else { wrap_sub(n, 1) });
                 ok(1)
             }
         }
@@ -60,38 +60,38 @@ fn bitset_change(h: u64, key: u64, insert: bool) -> result needs { native } {
 }
 
 fn bitset_insert(h: u64, key: u64) -> result needs { native } {
-    bitset_change(h, key, true)
+    _bitset_change(h, key, true)
 }
 
 fn bitset_remove(h: u64, key: u64) -> result needs { native } {
-    bitset_change(h, key, false)
+    _bitset_change(h, key, false)
 }
 
 // Skip all-zero words, then locate the next bit in constant time.
 fn bitset_next(h: u64, start: u64) -> result needs { native } {
-    if !coll_is(h, 7) {
+    if !_coll_is(h, 7) {
         err(2)
     } else {
-        let cap = coll_limit(h);
+        let cap = _coll_limit(h);
         if start > cap {
             err(4)
         } else {
             let first = start / 64;
-            let words = bitset_words(h);
-            coll_write(h, 2, first);
-            let keep = wrap_sub(0, bitset_bit(start));
-            if first < words && (coll_read(h, wrap_add(3, first)) & keep) == 0 {
-                coll_write(h, 2, wrap_add(first, 1));
-                while coll_read(h, 2) < words && coll_read(h, wrap_add(3, coll_read(h, 2))) == 0 {
-                    coll_write(h, 2, wrap_add(coll_read(h, 2), 1))
+            let words = _bitset_words(h);
+            _coll_write(h, 2, first);
+            let keep = wrap_sub(0, _bitset_bit(start));
+            if first < words && (_coll_read(h, wrap_add(3, first)) & keep) == 0 {
+                _coll_write(h, 2, wrap_add(first, 1));
+                while _coll_read(h, 2) < words && _coll_read(h, wrap_add(3, _coll_read(h, 2))) == 0 {
+                    _coll_write(h, 2, wrap_add(_coll_read(h, 2), 1))
                 }
             };
-            let word = coll_read(h, 2);
-            coll_write(h, 2, 0);
+            let word = _coll_read(h, 2);
+            _coll_write(h, 2, 0);
             if word >= words {
                 ok(cap & 4194303)
             } else {
-                let value = coll_read(h, wrap_add(3, word));
+                let value = _coll_read(h, wrap_add(3, word));
                 let bit = trailing_zeros(if word == first { value & keep } else { value });
                 ok(wrap_add(wrap_mul(word, 64), bit) & 4194303)
             }
@@ -101,80 +101,80 @@ fn bitset_next(h: u64, start: u64) -> result needs { native } {
 
 // Mutate the left operand. Equal handles are valid, so read both words
 // before each write. Each operation preserves the zero padding invariant.
-fn bitset_combine(left: u64, right: u64, op: u64) -> result needs { native } {
-    if !coll_is(left, 7) || !coll_is(right, 7) {
+fn _bitset_combine(left: u64, right: u64, op: u64) -> result needs { native } {
+    if !_coll_is(left, 7) || !_coll_is(right, 7) {
         err(2)
     } else {
-        if coll_limit(left) != coll_limit(right) {
+        if _coll_limit(left) != _coll_limit(right) {
             err(1)
         } else {
-            let size = fold i in range(bitset_words(left)) with total = 0 {
+            let size = fold i in range(_bitset_words(left)) with total = 0 {
                 let pos = wrap_add(i, 3);
-                let a = coll_read(left, pos);
-                let b = coll_read(right, pos);
+                let a = _coll_read(left, pos);
+                let b = _coll_read(right, pos);
                 let word = if op == 1 { a | b } else {
                     if op == 2 { a & b } else {
                         if op == 3 { a ^ (a & b) } else { a ^ b }
                     }
                 };
-                coll_write(left, pos, word);
+                _coll_write(left, pos, word);
                 wrap_add(total, count_ones(word))
             };
-            coll_resize(left, size)
+            _coll_resize(left, size)
         }
     }
 }
 
 fn bitset_union(left: u64, right: u64) -> result needs { native } {
-    bitset_combine(left, right, 1)
+    _bitset_combine(left, right, 1)
 }
 
 fn bitset_intersect(left: u64, right: u64) -> result needs { native } {
-    bitset_combine(left, right, 2)
+    _bitset_combine(left, right, 2)
 }
 
 fn bitset_subtract(left: u64, right: u64) -> result needs { native } {
-    bitset_combine(left, right, 3)
+    _bitset_combine(left, right, 3)
 }
 
 fn bitset_xor(left: u64, right: u64) -> result needs { native } {
-    bitset_combine(left, right, 4)
+    _bitset_combine(left, right, 4)
 }
 
 // Insert or remove the half-open interval [start, stop). Mask the two
 // boundary words so neighbors and any padding bits stay untouched.
-fn bitset_range(h: u64, start: u64, stop: u64, insert: bool) -> result needs { native } {
-    if !coll_is(h, 7) {
+fn _bitset_range(h: u64, start: u64, stop: u64, insert: bool) -> result needs { native } {
+    if !_coll_is(h, 7) {
         err(2)
     } else {
-        if start > stop || stop > coll_limit(h) {
+        if start > stop || stop > _coll_limit(h) {
             err(4)
         } else {
             let first = start / 64;
             let end = wrap_add(stop, 63) / 64;
             let count = if start == stop { 0 } else { wrap_sub(end, first) };
             let all = 18446744073709551615;
-            let size = fold i in range(count) with total = coll_count(h) {
+            let size = fold i in range(count) with total = _coll_count(h) {
                 let pos = wrap_add(3, wrap_add(first, i));
-                let old = coll_read(h, pos);
-                let lo = if i == 0 { wrap_sub(0, bitset_bit(start)) } else { all };
+                let old = _coll_read(h, pos);
+                let lo = if i == 0 { wrap_sub(0, _bitset_bit(start)) } else { all };
                 let hi = if wrap_add(i, 1) == count && stop % 64 != 0 {
-                    wrap_sub(bitset_bit(stop), 1)
+                    wrap_sub(_bitset_bit(stop), 1)
                 } else { all };
                 let mask = lo & hi;
                 let word = if insert { old | mask } else { old & (mask ^ all) };
-                coll_write(h, pos, word);
+                _coll_write(h, pos, word);
                 wrap_add(wrap_sub(total, count_ones(old)), count_ones(word))
             };
-            coll_resize(h, size)
+            _coll_resize(h, size)
         }
     }
 }
 
 fn bitset_insert_range(h: u64, start: u64, stop: u64) -> result needs { native } {
-    bitset_range(h, start, stop, true)
+    _bitset_range(h, start, stop, true)
 }
 
 fn bitset_remove_range(h: u64, start: u64, stop: u64) -> result needs { native } {
-    bitset_range(h, start, stop, false)
+    _bitset_range(h, start, stop, false)
 }

@@ -1,60 +1,60 @@
 // The bottom of the stack is index zero. Push and pop operate at the end.
 fn stack_new(arena: u64, capacity: u64) -> result needs { native } {
-    coll_open(arena, capacity, 2)
+    _coll_open(arena, capacity, 2)
 }
 
 fn stack_push(h: u64, value: u64) -> result needs { native } {
-    if !coll_is(h, 2) {
+    if !_coll_is(h, 2) {
         err(2)
     } else {
-        let n = coll_count(h);
+        let n = _coll_count(h);
         if value > 9223372036854775807 {
             err(5)
         } else {
-            if n == coll_limit(h) {
+            if n == _coll_limit(h) {
                 err(3)
             } else {
-                coll_write(h, wrap_add(3, n), value);
-                coll_resize(h, wrap_add(n, 1))
+                _coll_write(h, wrap_add(3, n), value);
+                _coll_resize(h, wrap_add(n, 1))
             }
         }
     }
 }
 
 fn stack_at(h: u64, index: u64) -> result needs { native } {
-    if !coll_is(h, 2) {
+    if !_coll_is(h, 2) {
         err(2)
     } else {
-        if index >= coll_count(h) {
+        if index >= _coll_count(h) {
             err(4)
         } else {
-            ok(coll_read(h, wrap_add(3, index)) & 9223372036854775807)
+            ok(_coll_read(h, wrap_add(3, index)) & 9223372036854775807)
         }
     }
 }
 
-fn stack_end(h: u64, remove: bool) -> result needs { native } {
-    if !coll_is(h, 2) {
+fn _stack_end(h: u64, remove: bool) -> result needs { native } {
+    if !_coll_is(h, 2) {
         err(2)
     } else {
-        let n = coll_count(h);
+        let n = _coll_count(h);
         if n == 0 {
             err(4)
         } else {
-            if remove { coll_write(h, 1, wrap_sub(n, 1)) };
-            ok(coll_read(h, wrap_add(n, 2)) & 9223372036854775807)
+            if remove { _coll_write(h, 1, wrap_sub(n, 1)) };
+            ok(_coll_read(h, wrap_add(n, 2)) & 9223372036854775807)
         }
     }
 }
 
-fn stack_top(h: u64) -> result needs { native } { stack_end(h, false) }
-fn stack_pop(h: u64) -> result needs { native } { stack_end(h, true) }
+fn stack_top(h: u64) -> result needs { native } { _stack_end(h, false) }
+fn stack_pop(h: u64) -> result needs { native } { _stack_end(h, true) }
 
 // Discard the suffix after a saved length. Expanding could expose stale cells.
 fn stack_truncate(h: u64, keep: u64) -> result needs { native } {
-    if !coll_is(h, 2) {
+    if !_coll_is(h, 2) {
         err(2)
     } else {
-        if keep > coll_count(h) { err(4) } else { coll_resize(h, keep) }
+        if keep > _coll_count(h) { err(4) } else { _coll_resize(h, keep) }
     }
 }

@@ -79,3 +79,7 @@ for expr in 'stack_new(coll_arena(0,80),5)' 'map_put(0,4,false)' 'heap_push(0,4)
     reject_caller check 'invalid arguments' "fn main()->unit needs{native}{let v=$expr;}"
 done
 echo 'Verified collection call diagnostics'
+
+# Derive signatures from the same ordered sources used in each build.
+sed -nE '/^fn [a-z]/ { s/ \{[^{]*$//; p; }' "${sources[@]}" >"$d/api.txt"
+diff -u api.txt "$d/api.txt"

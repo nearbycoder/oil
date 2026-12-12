@@ -1,0 +1,63 @@
+fn coll_arena(start: u64, cells: u64) -> result needs { native }
+fn coll_len(h: u64) -> result needs { native }
+fn coll_capacity(h: u64) -> result needs { native }
+fn coll_space(h: u64) -> result needs { native }
+fn coll_reserve(arena: u64, cells: u64) -> result needs { native }
+fn arena_cells(payload: u64) -> result
+fn stack_cells(capacity: u64) -> result
+fn deque_cells(capacity: u64) -> result
+fn heap_cells(capacity: u64) -> result
+fn set_cells(capacity: u64) -> result
+fn map_cells(capacity: u64) -> result
+fn bitset_cells(capacity: u64) -> result
+fn coll_error(code: u64) -> bytes
+fn stack_new(arena: u64, capacity: u64) -> result needs { native }
+fn stack_push(h: u64, value: u64) -> result needs { native }
+fn stack_at(h: u64, index: u64) -> result needs { native }
+fn stack_top(h: u64) -> result needs { native }
+fn stack_pop(h: u64) -> result needs { native }
+fn stack_truncate(h: u64, keep: u64) -> result needs { native }
+fn deque_new(arena: u64, capacity: u64) -> result needs { native }
+fn deque_push_front(h: u64, value: u64) -> result needs { native }
+fn deque_push_back(h: u64, value: u64) -> result needs { native }
+fn deque_at(h: u64, index: u64) -> result needs { native }
+fn deque_front(h: u64) -> result needs { native }
+fn deque_back(h: u64) -> result needs { native }
+fn deque_pop_front(h: u64) -> result needs { native }
+fn deque_pop_back(h: u64) -> result needs { native }
+fn deque_clear(h: u64) -> result needs { native }
+fn deque_transfer(dest: u64, source: u64, count: u64) -> result needs { native }
+fn heap_new(arena: u64, capacity: u64) -> result needs { native }
+fn heap_push(h: u64, priority: u64, value: u64) -> result needs { native }
+fn heap_priority(h: u64) -> result needs { native }
+fn heap_peek(h: u64) -> result needs { native }
+fn heap_pop(h: u64) -> result needs { native }
+fn heap_build(h: u64, priorities: u64, values: u64) -> result needs { native }
+fn heap_replace(h: u64, priority: u64, value: u64) -> result needs { native }
+fn set_new(arena: u64, capacity: u64) -> result needs { native }
+fn set_has(h: u64, key: u64) -> result needs { native }
+fn set_insert(h: u64, key: u64) -> result needs { native }
+fn set_remove(h: u64, key: u64) -> result needs { native }
+fn set_clear(h: u64) -> result needs { native }
+fn map_new(arena: u64, capacity: u64) -> result needs { native }
+fn map_has(h: u64, key: u64) -> result needs { native }
+fn map_put(h: u64, key: u64, value: u64) -> result needs { native }
+fn map_get(h: u64, key: u64) -> result needs { native }
+fn map_take(h: u64, key: u64) -> result needs { native }
+fn map_clear(h: u64) -> result needs { native }
+fn map_add(h: u64, key: u64, amount: u64) -> result needs { native }
+fn table_next(h: u64, start: u64) -> result needs { native }
+fn table_key_at(h: u64, slot: u64) -> result needs { native }
+fn map_value_at(h: u64, slot: u64) -> result needs { native }
+fn bitset_new(arena: u64, capacity: u64) -> result needs { native }
+fn bitset_clear(h: u64) -> result needs { native }
+fn bitset_has(h: u64, key: u64) -> result needs { native }
+fn bitset_insert(h: u64, key: u64) -> result needs { native }
+fn bitset_remove(h: u64, key: u64) -> result needs { native }
+fn bitset_next(h: u64, start: u64) -> result needs { native }
+fn bitset_union(left: u64, right: u64) -> result needs { native }
+fn bitset_intersect(left: u64, right: u64) -> result needs { native }
+fn bitset_subtract(left: u64, right: u64) -> result needs { native }
+fn bitset_xor(left: u64, right: u64) -> result needs { native }
+fn bitset_insert_range(h: u64, start: u64, stop: u64) -> result needs { native }
+fn bitset_remove_range(h: u64, start: u64, stop: u64) -> result needs { native }
