@@ -102,6 +102,10 @@ const apple = applePlots(
   pinnedReport("apple-first.json", "b23299712df5df249e9eb57e65a197e076ee47b9aa4e658b53350f47ba50e7a8"),
   pinnedReport("apple-repeat.json", "568ca8587a0ebf94b41dd015300b7bdbb9c2382fdd609a3773db2f82b004d171"),
 );
+const updatedApple = applePlots(
+  pinnedReport("apple-updated.json", "a91a4c71ecc11d7cc32e20306a89ff5671a18f5e1d1a9339e961080dbce8c569"),
+  pinnedReport("apple-updated-repeat.json", "9c3fd2821ad2d985f09908ab8dfffe0eab98a682dea45e93353bf5a9d34d7a01"),
+);
 const matched = commandBuilds(
   pinnedReport("commands-8d822e8.json", "d614f9703eae32279359fd47e86a03954b16cff2ffb7cc827ee9c5cf53e9c575"),
   updates.projects, followup, study,
@@ -162,6 +166,8 @@ const slots = [
   ["<!-- updates applications -->", updates.applications],
   ["<!-- apple first -->", apple.first],
   ["<!-- apple repeat -->", apple.repeat],
+  ["<!-- apple updated -->", updatedApple.first],
+  ["<!-- apple updated repeat -->", updatedApple.repeat],
   ["<!-- latest peers -->", matched.peers],
   ["<!-- latest changes -->", matched.changes],
   ["<!-- followup peers -->", repeat.peers],
@@ -227,6 +233,8 @@ for (const [from, to] of [
   ["index.html", "apple.css"],
   ["index.html", "apple-first.json"],
   ["index.html", "apple-repeat.json"],
+  ["index.html", "apple-updated.json"],
+  ["index.html", "apple-updated-repeat.json"],
   ["index.html", "race.css"],
   ["index.html", "levenshtein.json"],
   ["index.html", "levenshtein-kernel.json"],

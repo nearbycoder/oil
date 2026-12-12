@@ -1,6 +1,10 @@
 #apple-study {
   margin-top: 32px;
 }
+#apple-study .heading,
+#apple-study .runs {
+  flex-wrap: wrap;
+}
 .apple-legend {
   display: flex;
   align-items: center;
@@ -26,6 +30,10 @@
   padding-left: 37px;
   min-height: 27px;
   gap: 2px 8px;
+}
+#apple-study .comparison.uncertain {
+  color: #e6e2dc;
+  font-weight: 500;
 }
 #apple-study .workload {
   top: -2px;

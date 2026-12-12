@@ -357,13 +357,13 @@ function switchPanels(ids) {
   });
 }
 switchPanels(["latest-run", "followup-run", "original-run", "inputs-run"]);
-switchPanels(["apple-first", "apple-repeat"]);
+switchPanels(["apple-updated", "apple-updated-repeat", "apple-first", "apple-repeat"]);
 const appleLosses = $("apple-losses");
 appleLosses.onclick = () => {
   const onlyLosses = appleLosses.getAttribute("aria-pressed") !== "true";
   appleLosses.setAttribute("aria-pressed", onlyLosses);
   for (const line of $("apple-study").querySelectorAll(".line"))
-    line.hidden = onlyLosses && !line.querySelector(".behind");
+    line.hidden = onlyLosses && !line.querySelector(".behind, .uncertain");
 };
 for (const group of document.querySelectorAll("#inputs-run-view .runs"))
   switchPanels([...group.querySelectorAll("button")].map(button => button.id));

@@ -53,15 +53,18 @@ function plot(report, seed) {
     const median = i => pairs.map(pair => pair[i]).sort(ascending)[15] / 1e6;
     assert.equal(row.oil_ms, median(0), id);
     assert.equal(row.native_ms, median(1), id);
-    // The median paired percentage differs from the percentage between medians.
+    // The paired median can even have the opposite sign to the change
+    // between medians. Only the paired interval determines the outcome.
     const changes = pairs.map(([a, b]) => 100 * (a - b) / b).sort(ascending);
-    assert.equal(row.paired_median_pct, changes[15], id);
-    assert.deepEqual(row.interval_95_pct, [changes[9], changes[21]], id);
-    const slower = row.oil_ms > row.native_ms;
-    assert.ok(slower ? changes[9] > 0 : changes[21] < 0, id);
-    assert.equal(row.status, slower ? "slower" : "faster", id);
-    const tone = slower ? "behind" : "ahead";
-    const note = "Oil time " + (slower ? "+" : "−") + Math.abs(changes[15]).toFixed(2) + "%";
+    const low = changes[9], delta = changes[15], high = changes[21];
+    assert.equal(row.paired_median_pct, delta, id);
+    assert.deepEqual(row.interval_95_pct, [low, high], id);
+    const status = high < 0 ? "faster" : low > 0 ? "slower" : "inconclusive";
+    assert.equal(row.status, status, id);
+    const tone = { faster: "ahead", slower: "behind", inconclusive: "uncertain" }[status];
+    const prefix = status === "inconclusive" ? "Inconclusive · " : "Oil time ";
+    const sign = delta < 0 ? "−" : delta > 0 ? "+" : "";
+    const note = prefix + sign + Math.abs(delta).toFixed(2) + "%";
     return graph(title, [
       { role: "oil", name: oil[0], value: row.oil_ms },
       { role: "native", name: tool, value: row.native_ms },

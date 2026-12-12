@@ -764,15 +764,17 @@
           <div class="heading">
             <h3 id="apple-title">Oil vs. macOS on Apple silicon</h3>
             <div class="runs" role="group" aria-label="Apple M6 measurement">
-              <button id="apple-first" aria-controls="apple-first-view" aria-pressed="true">First run</button>
-              <button id="apple-repeat" aria-controls="apple-repeat-view" aria-pressed="false">Repeat</button>
+              <button id="apple-updated" aria-controls="apple-updated-view" aria-pressed="true">Updated</button>
+              <button id="apple-updated-repeat" aria-controls="apple-updated-repeat-view" aria-pressed="false">Repeat</button>
+              <button id="apple-first" aria-controls="apple-first-view" aria-pressed="false">Original</button>
+              <button id="apple-repeat" aria-controls="apple-repeat-view" aria-pressed="false">Original repeat</button>
             </div>
           </div>
           <p>
-            Eight Oil commands ran against their macOS 27.3 counterparts on
-            one Apple M6. Oil had lower median times on 14 of 17 workloads in
-            both runs. The macOS version of tail read the last 1,000 lines
-            faster, and the system versions of awk and jq won both filter tests.
+            Oil was faster on 16 of 17 workloads in both updated runs on one
+            Apple M6 running macOS 27.3. The original runs favored Oil on 14.
+            The updated CSV and JSON filters beat system awk and jq. Reading
+            the last 1,000 lines was too close to call.
           </p>
           <div class="apple-legend">
             <div class="keys">
@@ -780,29 +782,34 @@
               <b class="native"><svg><use href="#drop" /></svg>macOS</b>
             </div>
             <div class="views">
-              <button id="apple-losses" aria-controls="apple-first-view apple-repeat-view" aria-pressed="false">
-                <svg><use href="#slower" /></svg>Behind macOS
+              <button id="apple-losses" aria-controls="apple-updated-view apple-updated-repeat-view apple-first-view apple-repeat-view" aria-pressed="false">
+                <svg><use href="#slower" /></svg>Slower or inconclusive
               </button>
             </div>
           </div>
-          <div class="panel" id="apple-first-view" role="region" aria-labelledby="apple-first"><!-- apple first --></div>
+          <div class="panel" id="apple-updated-view" role="region" aria-labelledby="apple-updated"><!-- apple updated --></div>
+          <div class="panel" id="apple-updated-repeat-view" role="region" aria-labelledby="apple-updated-repeat" hidden><!-- apple updated repeat --></div>
+          <div class="panel" id="apple-first-view" role="region" aria-labelledby="apple-first" hidden><!-- apple first --></div>
           <div class="panel" id="apple-repeat-view" role="region" aria-labelledby="apple-repeat" hidden><!-- apple repeat --></div>
           <p class="fine">
             Bars show median wall time from launch to exit, including regular
             file I/O. Each workload has its own scale. Percentages show the median
             of 31 paired time changes relative to macOS for each workload.
-            The runs used different random orders and excluded two warmup rounds
-            each. All outputs and exit statuses matched.
+            The 95% interval for a paired change must exclude zero to call
+            a winner. Each version used the same two random orders and excluded
+            two warmup rounds per run. All outputs and exit statuses matched.
           </p>
           <div class="jump">
-            <a class="link" href="./apple-first.json" download
-              >First run samples <svg><use href="#download" /></svg></a>
-            <a class="link" href="./apple-repeat.json" download
+            <a class="link" href="./apple-updated.json" download
+              >Updated samples <svg><use href="#download" /></svg></a>
+            <a class="link" href="./apple-updated-repeat.json" download
               >Repeat samples <svg><use href="#download" /></svg></a>
-            <a class="link" href="https://github.com/nearbycoder/oil/tree/8876bed03785589fd759fa3b8748631c19ffc7e3/bench/agent/apple-tools"
-              >Commands and method <svg><use href="#out" /></svg></a>
-            <a class="link" href="https://github.com/nearbycoder/oil/tree/fbf7c9ff4a064217377121dff68ce4e10704ff02/bootstrap/tools"
-              >Tool source <svg><use href="#out" /></svg></a>
+            <a class="link" href="./apple-first.json" download
+              >Original samples <svg><use href="#download" /></svg></a>
+            <a class="link" href="./apple-repeat.json" download
+              >Original repeat <svg><use href="#download" /></svg></a>
+            <a class="link" href="https://github.com/nearbycoder/oil/tree/04c2fd28af8f087f8efed3d030d74e3fdffb4249/bench/agent/apple-tools"
+              >Method and source <svg><use href="#out" /></svg></a>
           </div>
         </section>
         <div id="study-lab" hidden>
