@@ -5824,7 +5824,11 @@ fn index_functions(first: u64, limit: u64) -> unit needs { native, args, stdout 
                 let raw = cell(wrap_add(base, i));
                 if (raw & 67108863) == 33554433 {
                     let ch = packed_get(raw / 67108864);
-                    if ch == 58 && cell(91) == 0 && is_at(add(t, 1), "fn") { set(126, 1) };
+                    if ch == 58 && cell(91) == 0 && is_at(add(t, 1), "fn") {
+                        // Borrow the parent slot until index_callbacks builds this mask.
+                        set(add(cell(90), 4), 1);
+                        set(126, 1)
+                    };
                     if ch == 123 {
                         if cell(91) == 0 && !is_at(wrap_sub(t, 1), "needs") {
                             let body = put_cell(wrap_add(cell(90), 3), wrap_add(t, 1));
@@ -5877,10 +5881,11 @@ fn direct_call(t: u64, ch: u64) -> bool needs { native } {
 }
 
 // If any header contains a callback (126), mark only bare function names
-// at callback positions before DFS. Scratch holds masks per descriptor
-// (1951000..1967383), one bit per token (1970000..1986383) and per-body
-// stacks for argument masks, statement starts, saved local counts and
-// pending loop names at 1990000..1994512 (depth in 127, at most 512).
+// at callback positions before DFS. Scratch holds receiver name initials
+// (1950256..1950511), masks per descriptor (1951000..1967383), one bit
+// per token (1970000..1986383) and per-body stacks for argument masks,
+// statement starts, saved local counts and pending loop names at
+// 1990000..1994512 (depth in 127, at most 512).
 fn callback_mask(d: u64) -> u64 needs { native } {
     getn(1951000, sub(d, fnbase(0)) / 7)
 }
@@ -5964,9 +5969,12 @@ fn graph_nested(t: u64, ch: u64) -> bool needs { native } {
           !is_at(prev, "for") && !is_at(prev, "fold") && !is_at(add(t, 1), "="))
 }
 
-fn mark_callback_edges(d: u64) -> unit needs { native, args, stdout } {
-    let start = getn(d, 3);
-    let end = getn(d, 1) / 2097152;
+fn possible_receiver(head: u64) -> bool needs { native } {
+    let entry = cell(wrap_add(550000, head));
+    (entry & 58720256) == 8388608 && cell(wrap_add(1950256, packed_get(entry / 67108864))) != 0
+}
+
+fn scan_callback_scopes(d: u64, start: u64, length: u64) -> unit needs { native, args, stdout } {
     set(7, 0);
     for i in range(sub(start, cell(d))) {
         let t = add(cell(d), i);
@@ -5975,7 +5983,7 @@ fn mark_callback_edges(d: u64) -> unit needs { native, args, stdout } {
     set(127, 0);
     set(1990000, 0);
     set(1991000, start);
-    for i in range(sub(end, start)) {
+    for i in range(length) {
         let t = add(start, i);
         let ch = token_byte(t, 0);
         let pending = getn(1991000, cell(127)) == 0;
@@ -5986,7 +5994,7 @@ fn mark_callback_edges(d: u64) -> unit needs { native, args, stdout } {
             put(1991000, cell(127), add(t, 1))
         } else { if ch == 40 || ch == 123 {
             let head = sub(t, 1);
-            let callee = if ch == 40 && kind(head) == 1 && direct_call(head, token_byte(head, 0)) {
+            let callee = if ch == 40 && possible_receiver(head) && direct_call(head, token_byte(head, 0)) {
                 graph_lookup(head, name_bucket(head), fnbase(cell(29)), false)
             } else { 0 };
             let mask = if callee == 0 { 0 } else { callback_mask(callee) };
@@ -6016,21 +6024,47 @@ fn mark_callback_edges(d: u64) -> unit needs { native, args, stdout } {
     }
 }
 
+// Only an identifier before '(' can supply a nonzero argument mask.
+// On an initial hit scan from the beginning to recover the full scope.
+// Keep long bodies on that path even without a receiver. Each token can
+// push at most one scope, and nesting errors must still precede DFS.
+fn mark_callback_edges(d: u64) -> unit needs { native, args, stdout } {
+    let start = getn(d, 3);
+    let length = sub(getn(d, 1) / 2097152, start);
+    if length > 512 { scan_callback_scopes(d, start, length) } else {
+        for i in range(length) {
+            let t = wrap_add(start, i);
+            let entry = cell(wrap_add(550000, t));
+            if (entry & 67108863) == 33554433 && packed_get(entry / 67108864) == 40 &&
+                possible_receiver(wrap_sub(t, 1)) {
+                scan_callback_scopes(d, start, length);
+                break
+            }
+        }
+    }
+}
+
 fn index_callbacks(prefix: u64) -> unit needs { native, args, stdout } {
     // A compiled prefix may itself take a forward callback. Include its
     // headers too. Only top-level parameter names precede a colon.
+    for i in range(256) { put(1950256, i, 0) };
     for i in range(sub(cell(6), cell(29))) {
         let id = add(cell(29), i);
-        set(5, add(cell(fnbase(id)), 1));
-        set(73, 1);
+        let d = fnbase(id);
         let row = add(1951000, id);
         set(row, 0);
-        while cursor() < cell(4) && !at_word("{") {
-            if at_word(":") {
-                if is_at(add(cursor(), 1), "fn") { set(row, cell(row) | cell(73)) };
-                set(73, mul(cell(73), 2))
+        if id < prefix || getn(d, 4) != 0 {
+            if id >= prefix { put(d, 4, 0) };
+            set(5, add(cell(d), 1));
+            set(73, 1);
+            while cursor() < cell(4) && !at_word("{") {
+                if at_word(":") {
+                    if is_at(add(cursor(), 1), "fn") { set(row, cell(row) | cell(73)) };
+                    set(73, mul(cell(73), 2))
+                };
+                inc(5)
             };
-            inc(5)
+            if cell(row) != 0 { put(1950256, token_byte(cell(d), 0), 1) }
         }
     };
     for i in range(add(cell(4), 63) / 64) { put(1970000, i, 0) };

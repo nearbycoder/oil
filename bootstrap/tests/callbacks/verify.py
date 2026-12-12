@@ -33,6 +33,19 @@ def programs():
         IDENTITY + "fn later(n:u64)->u64{wrap_add(n,1)}",
     ], 5, b"42\n"
 
+    # A compiled receiver, a direct call with the same initial, then a
+    # different receiver in the pending suffix. Its callback parameter
+    # hides the function f even though its body calls no receiver.
+    yield "initials", [
+        "fn _run(x:u64,f:fn(u64)->u64)->u64{f(x)}",
+        "fn main()->unit needs{stdout}{print(bridge(1))}",
+        "fn bridge(n:u64)->u64{let v=_regular(n);_run(v,target)}",
+        "fn _regular(n:u64)->u64{relay(identity,n)}",
+        "fn relay(f:fn(u64)->u64,x:u64)->u64{f(x)}",
+        "fn f(x:u64)->u64{relay(identity,x)}",
+        "fn target(x:u64)->u64{wrap_add(x,41)}" + IDENTITY,
+    ], 8, b"42\n"
+
     # Neither the parameter named f, nor the local named main in a scalar
     # position, may create a cycle. The second callback follows nested
     # expressions, including a comma in a type annotation.
@@ -96,6 +109,16 @@ def programs():
 
 def rejections():
     # @ marks the exact byte expected by both check and build.
+    # No receiver call in either body. Only a 513th opening delimiter
+    # can fail during callback indexing, before DFS reports main's cycle.
+    deep = "fn deep()->u64{" + "(" * 512
+    yield "depth-limit", [
+        "fn main()->unit{@main()}", deep + "1" + ")" * 512 + "}", APPLY,
+    ], "recursive call cycle", "name"
+    yield "depth-over", [
+        "fn main()->unit{main()}", deep + "@(1)" + ")" * 512 + "}", APPLY,
+    ], "nesting limit", "check"
+
     for name, target, message, code in [
         ("effect", "fn target(x:u64)->u64 needs{stdout}{print(x);x}", "callback must be pure", "effect"),
         ("unused-effect", "fn target(x:u64)->u64 needs{native}{x}", "callback must be pure", "effect"),
