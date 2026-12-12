@@ -50,6 +50,13 @@ const timings = JSON.parse(read("compiler.json"));
 const scaling = JSON.parse(read("language.json"));
 const order = JSON.parse(read("order.json"));
 const latest = integratedBuilds(JSON.parse(read("integrated.json")), order);
+const parserStudy = JSON.parse(read("parser.json"));
+const applications = JSON.parse(read("parser-apps.json"));
+const parser = integratedBuilds(parserStudy, order, applications);
+const parserPair = { compilers: {
+  before: { sha256: parserStudy.sha256.before },
+  after: { sha256: parserStudy.sha256.after },
+} };
 const race = raceHTML(
   JSON.parse(read("levenshtein.json")),
   JSON.parse(read("levenshtein-kernel.json")),
@@ -73,6 +80,9 @@ const slots = [
   ['id="latency">', compiler(timings)],
   ["<!-- caller builds -->", compilerScaling(JSON.parse(read("callers.json")))],
   ["<!-- declaration order -->", compilerScaling(order, true)],
+  ["<!-- parser callees -->", parser.callees],
+  ["<!-- parser callers -->", parser.callers],
+  ["<!-- parser applications -->", applicationBuilds(applications, parserPair)],
   ["<!-- latest callees -->", latest.callees],
   ["<!-- latest callers -->", latest.callers],
   ["<!-- compiler scaling -->", compilerScaling(scaling)],
@@ -128,6 +138,8 @@ for (const [from, to] of [
   ["index.html", "levenshtein.json"],
   ["index.html", "levenshtein-kernel.json"],
   ["index.html", "selfhost.json"],
+  ["index.html", "parser.json"],
+  ["index.html", "parser-apps.json"],
   ["index.html", "applications.json"],
   ["index.html", "applications-busy.json"],
   ["index.html", "language.json"],

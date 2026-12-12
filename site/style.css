@@ -1206,14 +1206,10 @@ textarea::selection {
 }
 .build-study .runs {
   max-width: 100%;
+  flex-wrap: wrap;
 }
 .build-study .runs button {
   white-space: normal;
-}
-#scaling .runs {
-  flex-wrap: wrap;
-}
-#scaling .runs button {
   flex-grow: 1;
 }
 #scaling > div:not(.heading) > .runs {

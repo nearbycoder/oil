@@ -22,6 +22,8 @@ cp bench/results/commands.json bench/results/conformance.json bench/results/comp
 cp bench/language/{order,callers}.json "$dir/"
 cp bench/order-followup/integrated.json "$dir/"
 cp bench/language/results.json "$dir/language.json"
+cp bench/agent/compiler.json "$dir/parser.json"
+cp bench/agent/applications.json "$dir/parser-apps.json"
 cp bench/compile-apps/results.json "$dir/applications.json"
 cp bench/compile-apps/busy.json "$dir/applications-busy.json"
 cp bench/levenshtein/results.json "$dir/levenshtein.json"

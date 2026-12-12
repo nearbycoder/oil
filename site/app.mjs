@@ -332,9 +332,10 @@ function switchPanels(ids) {
     });
   });
 }
-switchPanels(["latest-builds", "earlier-builds"]);
+switchPanels(["parser-builds", "latest-builds", "earlier-builds"]);
+switchPanels(["parser-callees", "parser-callers"]);
 switchPanels(["latest-callees", "latest-callers"]);
-switchPanels(["projects", "busy", "early"]);
+switchPanels(["parser-apps", "projects", "busy", "early"]);
 switchRun(buildViews, (selected) => {
   buildViews.forEach((id, index) => {
     $(id + "-view").hidden = index !== selected;

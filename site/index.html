@@ -396,11 +396,37 @@
           <div class="heading">
             <h3 id="scaling-title">Compiling larger projects</h3>
             <div class="runs" role="group" aria-label="Compiler study">
-              <button id="latest-builds" aria-controls="latest-builds-view" aria-pressed="true">Latest · 41 pairs</button>
+              <button id="parser-builds" aria-controls="parser-builds-view" aria-pressed="true">Latest · 61 pairs</button>
+              <button id="latest-builds" aria-controls="latest-builds-view" aria-pressed="false">Previous · 41 pairs</button>
               <button id="earlier-builds" aria-controls="earlier-builds-view" aria-pressed="false">Earlier · 31 runs</button>
             </div>
           </div>
-          <div id="latest-builds-view">
+          <div id="parser-builds-view">
+            <div class="runs" role="group" aria-label="Parser study source order">
+              <button id="parser-callees" aria-controls="parser-callees-view" aria-pressed="true">Callees first</button>
+              <button id="parser-callers" aria-controls="parser-callers-view" aria-pressed="false">Callers first</button>
+            </div>
+            <p>
+              Oil now checks the first byte of an expression before testing
+              keywords and does less work per parser step. Median build times
+              fell 16.9–20.4% across the two source orders. Both compilers
+              produced identical binaries for each input and target.
+            </p>
+            <div class="panel" id="parser-callees-view"><!-- parser callees --></div>
+            <div class="panel" id="parser-callers-view" hidden><!-- parser callers --></div>
+            <p class="fine">
+              Each row compares 61 paired builds on Linux x64, from 839622d to
+              95d7351. Labels identify the output CPU. ARM64 execution under
+              QEMU was outside the timer. Each row uses its own scale.
+            </p>
+            <div class="jump">
+              <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent#compiler-speed"
+                >Reproduce the study <svg><use href="#out" /></svg></a>
+              <a class="link" href="./parser.json" download
+                >Raw samples for both orders <svg><use href="#download" /></svg></a>
+            </div>
+          </div>
+          <div id="latest-builds-view" hidden>
             <div class="runs" role="group" aria-label="Source order">
               <button id="latest-callees" aria-controls="latest-callees-view" aria-pressed="true">Callees first</button>
               <button id="latest-callers" aria-controls="latest-callers-view" aria-pressed="false">Callers first</button>
@@ -450,7 +476,7 @@
             </div>
             <div id="build-order-view" hidden>
               <p>
-                The baseline compiler for the latest study builds each program in two orders.
+                The baseline compiler for the 41-pair study builds each program in two orders.
                 The percentage shows how much build time changes when
                 callers come before the functions they use.
               </p>
@@ -477,12 +503,27 @@
           <div class="heading">
             <h3 id="selfhost-title">Oil compiling Oil</h3>
             <div class="runs" role="group" aria-label="Self-hosted builds">
-              <button id="projects" aria-controls="projects-view" aria-pressed="true">Applications</button>
+              <button id="parser-apps" aria-controls="parser-apps-view" aria-pressed="true">Latest</button>
+              <button id="projects" aria-controls="projects-view" aria-pressed="false">Previous</button>
               <button id="busy" aria-controls="busy-view" aria-pressed="false">Busy host</button>
               <button id="early" aria-controls="early-view" aria-pressed="false">Early builds</button>
             </div>
           </div>
-          <div id="projects-view">
+          <div id="parser-apps-view">
+            <p>
+              Crude’s 77-scene gallery went from 127.5 to 106.7 ms for x64.
+              Oil rebuilt the same sources with 839622d and 95d7351. All
+              186 pairs produced identical files, including both Linux compilers.
+            </p>
+            <div class="panel"><!-- parser applications --></div>
+            <div class="jump">
+              <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent#compiler-speed"
+                >Reproduce the builds <svg><use href="#out" /></svg></a>
+              <a class="link" href="./parser-apps.json" download
+                >Build samples <svg><use href="#download" /></svg></a>
+            </div>
+          </div>
+          <div id="projects-view" hidden>
             <p>
               Oil rebuilt itself, the ojq command and Crude’s 77-scene gallery.
               The new compiler finished sooner in all 186 pairs on this repeat
@@ -498,7 +539,7 @@
           </div>
           <div id="busy-view" hidden>
             <p>
-              The first run overlapped heavy activity on the same machine.
+              The first run of the previous study overlapped heavy activity on the same machine.
               The new compiler took longer in 7 of 186 pairs. These samples
               are separate from the repeat run.
             </p>
@@ -588,7 +629,9 @@ cmp ./oil ./second
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap/targets/wasm"
                 >WebAssembly generator</a> supports scalar records and typed results.
               The playground uses the <a class="link" href="./llms-reference.txt">reference compiler</a>.
-              Agents can look up the <a class="link" href="./builtins.json">Linux builtin signatures</a>.
+              Agents can look up <a class="link" href="./builtins.json">Linux builtin signatures</a>
+              and use <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap/tools/oagent">oagent</a>
+              to generate tested patches for locked projects.
             </p>
           </div>
         </div>

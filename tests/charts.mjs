@@ -132,6 +132,29 @@ for (const change of [
   change(invalid);
   assert.throws(() => integratedBuilds(invalid, ordered), /integrated|compiler samples/);
 }
+const parserStudy = read("bench/agent/compiler.json");
+const apps = read("bench/agent/applications.json");
+const parserPlots = integratedBuilds(parserStudy, ordered, apps);
+for (const plot of [parserPlots.callees, parserPlots.callers]) {
+  assert.equal(plot.split('class="bar oil"').length - 1, 8);
+  assert.equal(plot.split('class="bar earlier"').length - 1, 8);
+  assert.doesNotMatch(plot, /NaN|undefined|Infinity/);
+}
+const appPlot = applicationBuilds(apps, {compilers: {
+  before: {sha256: parserStudy.sha256.before}, after: {sha256: parserStudy.sha256.after},
+}});
+assert.equal(appPlot.split('class="bar oil"').length - 1, 6);
+assert.match(appPlot, /Crude gallery · ARM64/);
+assert.throws(() => integratedBuilds(parserStudy, ordered), /integrated/);
+for (const change of [
+  (s) => s.compilers.before.sha256 = s.compilers.after.sha256,
+  (s) => s.compilers.after.sha256 = s.compilers.before.sha256,
+  (s) => s.results["oil/linux-x64"].output_sha256 = "wrong",
+]) {
+  const badApps = structuredClone(apps);
+  change(badApps);
+  assert.throws(() => integratedBuilds(parserStudy, ordered, badApps), /integrated/);
+}
 ordered.compilers.before.sha256 = "wrong";
 assert.throws(() => compilerScaling(ordered, true));
 const timings = compiler(read("bench/results/compiler.json"));
