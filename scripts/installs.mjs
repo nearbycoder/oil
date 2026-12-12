@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -36,7 +36,7 @@ function windows(url, hash) {
     `  $sha = '${hash}'`,
     "  if ((Get-FileHash $oil -Algorithm SHA256).Hash -ne $sha) { throw 'SHA-256 mismatch' }",
     `  '${hello}' | Set-Content .\\oil-demo\\hello.oil -Encoding ascii`,
-    "  & $oil check .\\oil-demo\\hello.oil",
+    "  & $oil check --json .\\oil-demo\\hello.oil",
     "  if ($LASTEXITCODE) { throw 'Check failed' }",
     "  & $oil build .\\oil-demo\\hello.oil -o .\\oil-demo\\hello.exe",
     "  if ($LASTEXITCODE) { throw 'Build failed' }",
@@ -45,7 +45,8 @@ function windows(url, hash) {
   ].join("\n");
 }
 
-export function installation(dir) {
+export function installation(dir, revision) {
+  assert.match(revision, /^[a-f0-9]{40}$/);
   const sums = readFileSync(join(dir, "SHA256SUMS"), "utf8").trim().split("\n");
   const platforms = [
     ["x64", "Linux x64", "oil-linux-x64", "Linux x64 · ELF", "bootstrap"],
@@ -54,15 +55,23 @@ export function installation(dir) {
     ["windows", "Windows", "oil-windows-x64.exe", "Windows x64 · PE console subset", "bootstrap/targets/windows"],
     ["reference", "Reference", null, "Rust reference compiler · Git and Cargo required", "src"],
   ];
-  const tabs = [], panels = [];
+  const tabs = [], panels = [], artifacts = [];
   for (const [id, label, file, target, docs] of platforms) {
     const win = id === "windows";
     let commands, links;
     if (file) {
-      const hash = createHash("sha256").update(readFileSync(join(dir, file))).digest("hex");
+      const binary = readFileSync(join(dir, file));
+      const hash = createHash("sha256").update(binary).digest("hex");
       assert.ok(sums.includes(hash + "  " + file), file);
       const url = root + file + "?v=" + hash.slice(0, 12);
       commands = win ? windows(url, hash) : unix(url, hash, id === "macos");
+      artifacts.push({
+        target: file.slice("oil-".length).replace(/\.exe$/, ""),
+        filename: file, url, bytes: binary.length, sha256: hash,
+        documentation: source.replace("/main/", "/" + revision + "/") + docs,
+        checkArgs: ["check", "--json", "hello.oil"],
+        buildArgs: ["build", "hello.oil", "-o", win ? "hello.exe" : "./hello"],
+      });
       links = `<a class="link" download href="${url}">Download compiler</a>
         <a class="link" href="./SHA256SUMS">SHA-256</a>`;
     } else {
@@ -92,5 +101,7 @@ export function installation(dir) {
       </div>
     </div>`);
   }
+  const manifest = { schema: "oil.install.v1", revision, example: hello, artifacts };
+  writeFileSync(join(dir, "install.json"), JSON.stringify(manifest, null, 2) + "\n");
   return `<div class="runs" role="group" aria-label="Installation">${tabs.join("")}</div>${panels.join("")}`;
 }

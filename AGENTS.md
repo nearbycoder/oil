@@ -11,11 +11,18 @@ for a local `oil-demo` folder, or use a checkout as described below.
 In a checkout, run commands from the repository root. Write each build to
 a **new** path. Keep source files separate and in a stable order.
 
+For automation, fetch the [download manifest](https://nearbycoder.github.io/oil/install.json).
+Select an exact `target`, save the `revision` and verify `bytes` and `sha256`
+before running the binary. On Linux or macOS, set the executable bit
+with `chmod +x` on that file. In a fresh directory, save `example` as
+`hello.oil` and pass `checkArgs` and then `buildArgs` as argument arrays.
+Stop on a failed check. Save the report with the compiler revision.
+
 | Target | Compiler in a checkout or download | Feedback |
 | --- | --- | --- |
 | Linux x64 or ARM64 | `bootstrap/seeds/oil-linux-x64` or `bootstrap/seeds/oil-linux-arm64` | [Native syntax, effects and diagnostics](llms.txt), [builtin signatures](bootstrap/agent/builtins.json) |
 | macOS on Apple silicon | `bootstrap/seeds/oil-macos-arm64` | Structured checks and native ARM64 Mach-O. Check the [Darwin runtime subset](bootstrap/targets/macos/README.md) before using an OS operation. |
-| Windows x64 | [PowerShell install](https://nearbycoder.github.io/oil/?platform=windows#start) gives `oil-demo\oil.exe` | Plain `check` and `build` for the [PE console subset](bootstrap/targets/windows/README.md). Success is silent. A nonzero exit means stop. |
+| Windows x64 | [PowerShell install](https://nearbycoder.github.io/oil/?platform=windows#start) gives `oil-demo\oil.exe` | The [PE console subset](bootstrap/targets/windows/README.md) accepts `check --json`. Read the first diagnostic and exit status. Omit `--all`, `--detail` and Linux safety flags. |
 | Browser | [Oil Wasm generator](bootstrap/targets/wasm/README.md) | Standalone and `--runtime` have different memory, input and host contracts. Validate the generated module with its intended imports. |
 | Rust CLI or playground | `target/release/oil` or the web editor | [Reference guide](llms-reference.txt). Use this profile for `describe`, `run`, `eval` and the reference formatter. |
 
@@ -52,7 +59,7 @@ already created `hello.oil`. Use a fresh executable name.
 ```powershell
 & {
   $app = Join-Path .\oil-demo ("app-" + [guid]::NewGuid() + ".exe")
-  .\oil-demo\oil.exe check .\oil-demo\hello.oil
+  .\oil-demo\oil.exe check --json .\oil-demo\hello.oil
   if ($LASTEXITCODE) { throw 'Check failed' }
   .\oil-demo\oil.exe build .\oil-demo\hello.oil -o $app
   if ($LASTEXITCODE) { throw 'Build failed' }
@@ -96,12 +103,16 @@ work=$(mktemp -d)
 
 ## Pick a tool for the next edit
 
+Use the [tool index](bootstrap/tools/README.md) to choose a command and
+the [library index](bootstrap/lib/README.md) to find source dependencies.
+The workflow below assumes the Linux checkout unless a tool lists another host.
+
 | Need | Use |
 | --- | --- |
 | Recheck one buffer repeatedly | [ocheck](bootstrap/tools/ocheck/README.md) takes length-prefixed single-file requests up to 65,536 bytes. Inspect `--stats` for actual reuse. Use [olsp](bootstrap/tools/olsp/README.md) for editor integration. |
 | Trace dependencies, effects or tests | [osession](bootstrap/tools/osession/README.md) serves JSON lines for one immutable snapshot. Follow `nextOffset` and restart after edits. Use [oeffects](bootstrap/tools/oeffects/README.md) for call paths. |
 | Find several errors or explain a call | Choose `check --json --all` for up to 32 diagnostics or `--detail` for the first. Use [ocycle](bootstrap/tools/ocycle/README.md) on a cycle trace. Recheck after each repair. |
-| Propose a guarded repair | [oheal](bootstrap/tools/oheal/README.md) diagnoses and tests a locked project. [ofix](bootstrap/tools/ofix/README.md) works on explicit files. Treat partial patches and unresolved diagnostics as unfinished. |
+| Propose a guarded repair | Pass the same `--baseline "$work/before.json"` to [oheal](bootstrap/tools/oheal/README.md) for diagnosis and repair. This catches tests lost before relocking. [ofix](bootstrap/tools/ofix/README.md) works on explicit files. Review the proposed diff and rerun the full suite. |
 | Reduce context size | [ofmt](bootstrap/tools/ofmt/README.md) emits compact text and a token map. Keep original bytes and comments. [ounmap](bootstrap/tools/ounmap/README.md) maps a compact diagnostic back before editing. |
 | Investigate an executable | Build with a fresh `--map` path on Linux. [oaddr](bootstrap/tools/oaddr/README.md) resolves PCs, return addresses and instruction neighbors against the matching image. |
 
@@ -115,12 +126,16 @@ work=$(mktemp -d)
   `--must-use` and `--strict-borrows` where supported. Strict checking follows
   known origins. Independent overlapping slices and raw workspace writes
   can still alias.
-- Guard the exact unsigned operands before subtraction or division. Choose
-  signed types explicitly. Use checked ranges and handle out-of-range input.
-  [Arrays](bootstrap/tools/oarray/README.md) and [protocols](bootstrap/tools/oprotocol/README.md)
-  currently use separate Oil-to-Oil tools. Compile the lowered source.
+- On Linux, use `if end > start { 42 / (end - start) } else { 0 }` with
+  the same unsigned locals. A weak `>=` guard admits zero. Choose signed
+  types explicitly and handle out-of-range input.
+- Lower [arrays](bootstrap/tools/oarray/README.md) or [protocols](bootstrap/tools/oprotocol/README.md)
+  with their separate Oil tools before compiling. Short arrays can hold
+  options or nongeneric records. Check the word limit for each operation.
+- Keep [model replay](bootstrap/models/README.md) revisions stable across
+  fixes. Bump the revision when the meaning of events changes.
 - Start from a working [HTTP service with persistent storage](bootstrap/examples/notes/README.md),
-  [binary frames](bootstrap/lib/frames/README.md), [signed PCM mixer](bootstrap/examples/pcm/README.md)
+  [framed sensor](bootstrap/examples/framed-sensor/README.md), [signed PCM mixer](bootstrap/examples/pcm/README.md)
   or [locked tile project](bootstrap/examples/tiles/README.md). Check the
   example's target before reusing its I/O code.
 

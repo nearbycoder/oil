@@ -54,6 +54,7 @@ writeFileSync(resolve(dir, "AGENTS.md"), guide);
 const inputs = commandInputs();
 inputPlots(inputs); // Validate all optional charts before publishing the compact data.
 writeFileSync(resolve(dir, "command-inputs.json"), JSON.stringify(inputs));
+const install = installation(dir, revision);
 const files = readdirSync(dir);
 const archive = suites[0];
 assert.equal(archive.id, "pure");
@@ -134,7 +135,7 @@ const race = raceHTML(
   JSON.parse(read("levenshtein-kernel.json")),
 );
 const slots = [
-  ["<!-- installation -->", installation(dir)],
+  ["<!-- installation -->", install],
   ["<!-- Levenshtein race -->", race],
   ["<!-- graph art -->", read("stream.svg")],
   ["<!-- measurements -->", highlights(study.results, standalone, timings, matched)],
@@ -221,6 +222,7 @@ for (const name of files.filter((f) => /\.(html|mjs|css)$/.test(f))) {
 }
 for (const [from, to] of [
   ["index.html", "style.css"],
+  ["index.html", "install.json"],
   ["index.html", "graphs.css"],
   ["index.html", "apple.css"],
   ["index.html", "apple-first.json"],

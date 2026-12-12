@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Run the native AGENTS.md examples from the repository root."""
+
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import unittest
+
+
+class AgentGuide(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.tmp = Path(folder.name)
+
+    def example(self, shell):
+        guide = Path("AGENTS.md").read_text(encoding="utf-8")
+        blocks = re.findall(rf"^```{shell}\n(.*?)^```$", guide, re.MULTILINE | re.DOTALL)
+        self.assertEqual(len(blocks), 1, f"Expected one {shell} example in AGENTS.md")
+        run = subprocess.run(
+            [shell, "-eu", "-c", blocks[0]],
+            env={**os.environ, "TMPDIR": str(self.tmp)},
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        return run.stdout.splitlines()
+
+    def test_first_program(self):
+        check, output = self.example("sh")
+        report = json.loads(check)
+        self.assertEqual(report["schema"], "oil.check.v1")
+        self.assertIs(report["ok"], True)
+        self.assertEqual(report["diagnostics"], [])
+        self.assertEqual(output, "42")
+
+    def test_locked_project(self):
+        impact, deps, after = map(json.loads, self.example("bash"))
+        for report in (impact, deps):
+            self.assertEqual(report["schema"], "oil.agent.v1")
+            self.assertIs(report["ok"], True)
+            self.assertIs(report["context"]["ok"], True)
+        self.assertTrue(impact["snapshot"])
+        self.assertEqual(impact["snapshot"], deps["snapshot"])
+        self.assertEqual(impact["context"]["files"], deps["context"]["files"])
+        self.assertEqual(impact["context"]["root"], "Receipt")
+        self.assertEqual(deps["context"]["mode"], "deps")
+        self.assertEqual(deps["context"]["cursor"]["name"], "order")
+
+        (baseline,) = self.tmp.rglob("*.json")
+        before = json.loads(baseline.read_bytes())
+        for report in (before, after):
+            self.assertEqual(report["schema"], "oil.project.v1")
+            self.assertIs(report["locked"], True)
+            self.assertIs(report["ok"], True)
+            self.assertIs(report["suite"]["ok"], True)
+            self.assertEqual(report["suite"]["failed"], 0)
+            self.assertEqual(report["suite"]["passed"], len(report["suite"]["tests"]))
+        tests = before["suite"]["tests"]
+        self.assertTrue(tests)
+        self.assertEqual(after["suite"]["tests"], tests)
+        self.assertIn("baseline", after)
+        self.assertEqual(after["baseline"], {
+            "ok": True, "required": len(tests), "discovered": len(tests),
+            "missing": [], "added": [],
+        })
+
+
+if __name__ == "__main__":
+    unittest.main()

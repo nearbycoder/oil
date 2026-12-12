@@ -2,10 +2,11 @@ Oil | Self-hosted Linux compiler
 
 Start with AGENTS.md for project workflows and other targets.
 https://nearbycoder.github.io/oil/#start installs a native compiler locally.
+https://nearbycoder.github.io/oil/install.json gives per-target hashes and argv.
 On Apple silicon use oil-macos-arm64 for ARM64 Mach-O. Its OS builtins
 differ from Linux. Windows x64 uses the PE console subset. Run
-.\oil.exe check main.oil then .\oil.exe build main.oil -o app.exe
-from oil-demo. Omit --json and Linux flags on that compiler.
+.\oil.exe check --json hello.oil then .\oil.exe build hello.oil -o app.exe
+from oil-demo. Windows reports one error. Omit --all, --detail and Linux flags.
 Use the separate Wasm generator for browsers. The playground runs
 the Rust reference profile documented in llms-reference.txt.
 
@@ -131,7 +132,8 @@ Ranges like u8[1..=100] are inclusive. Prove bounds at compile time.
 No implicit truncation. Two u8 values can sum to 510, so return u16.
 Guard unsigned division with if d != 0. Nest comparisons for multiple bounds.
 For unsigned differences use if end >= start { end - start } else { 0 }.
-Guard the same immutable locals. Do not assume this proves a nonzero result.
+For divisors guard the same immutable locals with a strict comparison.
+Use if end > start { 42 / (end - start) } else { 0 }.
 Explicit policies include wrap_add, wrap_sub, wrap_mul, sat_add and sat_sub.
 
 For signed arithmetic give the expression i64 context before computing.
@@ -181,7 +183,8 @@ target the nearest loop and cannot cross folds or pending operands.
 A fold carries state, e.g. fold i in range(3) with n = 0 { sat_add(n,i) }.
 
 For fixed arrays use the separate bootstrap/tools/oarray lowerer before
-checking. See bootstrap/examples/loadout for option elements. Static
+checking. See bootstrap/examples/loadout for option elements and
+bootstrap/tools/oarray/records.oil for nongeneric record elements. Static
 protocols also require lowering with bootstrap/tools/oprotocol.
 Direct native parsing of either extension is unavailable.
 
@@ -246,6 +249,7 @@ extra policy. Cross-file calls need a visible declaration (for example
 // ovis export NAME in the module header) and direct import. For a checked
 repair run oheal diagnose PROJECT --must-use --strict-borrows and pass
 the same flags and snapshot to oheal repair. Review the patch before use.
+Provide --baseline FILE to both commands with the last passing full test report.
 
 Build ocontext per oagent/native-context.md. Run ocontext --impact NAME
 FILE... for callers. Send osession FILE... JSON lines such as

@@ -1,7 +1,7 @@
 // Exercise the commands people actually copy from the staged HTML, offline.
 import { strict as assert } from "node:assert";
 import { createHash } from "node:crypto";
-import { readFileSync, mkdtempSync, rmSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -19,6 +19,12 @@ const commands = (id) => {
 assert.match(commands("reference"), /cargo build --release --locked/);
 assert.match(read("AGENTS.md"), /https:\/\/github.com\/nearbycoder\/oil\/blob\/[a-f0-9]{40}\/docs\/platform-bootstrap.md/);
 assert.ok(site.includes('href="./AGENTS.md?v='));
+const manifest = JSON.parse(read("install.json"));
+assert.equal(manifest.schema, "oil.install.v1");
+assert.equal(manifest.revision, read("version.txt").trim());
+assert.ok(site.includes(`href="./install.json?v=${manifest.revision.slice(0, 12)}"`));
+assert.equal(manifest.artifacts.length, 4);
+assert.equal(manifest.example, "fn main() -> unit needs { stdout } { print(42) }");
 for (const [id, file] of Object.entries({
   x64: "oil-linux-x64", arm64: "oil-linux-arm64",
   macos: "oil-macos-arm64", windows: "oil-windows-x64.exe",
@@ -29,11 +35,22 @@ for (const [id, file] of Object.entries({
   const url = "https://nearbycoder.github.io/oil/" + file + "?v=" + hash.slice(0, 12);
   assert.ok(read("SHA256SUMS").includes(hash + "  " + file));
   assert.ok(script.includes(hash) && script.includes(url));
+  const artifact = manifest.artifacts.find((row) => row.filename === file);
+  assert.equal(artifact.target, {x64: "linux-x64", arm64: "linux-arm64", macos: "macos-arm64", windows: "windows-x64"}[id]);
+  assert.equal(artifact.url, url);
+  assert.equal(artifact.bytes, readFileSync(binary).length);
+  assert.equal(artifact.sha256, hash);
+  assert.ok(artifact.documentation.startsWith("https://github.com/nearbycoder/oil/tree/" + manifest.revision + "/bootstrap"));
+  assert.deepEqual(artifact.checkArgs, ["check", "--json", "hello.oil"]);
+  assert.deepEqual(artifact.buildArgs, ["build", "hello.oil", "-o", id === "windows" ? "hello.exe" : "./hello"]);
   assert.ok(site.includes(`download href="${url}"`));
   assert.match(script, /print\(42\)/);
   if (id === "windows") {
-    assert.ok(script.indexOf("Get-FileHash") < script.indexOf("& $oil check"));
-    assert.doesNotMatch(script, /--json/);
+    const verify = script.indexOf("Get-FileHash $oil -Algorithm SHA256");
+    assert.ok(verify >= 0 && verify < script.indexOf("& $oil check"));
+    assert.ok(script.includes("throw 'SHA-256 mismatch'"));
+    assert.match(script, /& \$oil check --json /);
+    assert.doesNotMatch(script, /--(?:detail|all|must-use|strict-borrows)/);
     assert.match(script, /-Encoding ascii/);
     continue;
   }
@@ -47,7 +64,24 @@ for (const [id, file] of Object.entries({
     });
     const good = run(script);
     assert.equal(good.status, 0, good.stderr);
+    assert.equal(JSON.parse(good.stdout.split("\n")[1]).ok, true);
     assert.match(good.stdout, /\n42\n$/);
+    const compiler = join(work, "oil-demo", "oil");
+    writeFileSync(join(work, "hello.oil"), manifest.example + "\n");
+    const invoke = args => spawnSync(compiler, args, {cwd: work, encoding: "utf8"});
+    const checked = invoke(artifact.checkArgs);
+    assert.equal(checked.status, 0);
+    const report = JSON.parse(checked.stdout);
+    assert.equal(report.ok, true);
+    assert.equal(invoke(artifact.buildArgs).status, 0);
+    const exe = join(work, "hello");
+    const contents = readFileSync(exe);
+    assert.equal(contents.length, report.imageBytes);
+    const example = spawnSync(exe, [], {cwd: work, encoding: "utf8"});
+    assert.equal(example.status, 0);
+    assert.equal(example.stdout, "42\n");
+    assert.notEqual(invoke(artifact.buildArgs).status, 0, "do not overwrite an existing build");
+    assert.deepEqual(readFileSync(exe), contents);
     assert.notEqual(run(script).status, 0, "existing installation must not be replaced");
     const bad = run(script.replace(hash, "0".repeat(64)).replaceAll("oil-demo", "tampered"));
     assert.notEqual(bad.status, 0);
