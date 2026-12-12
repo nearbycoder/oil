@@ -1,0 +1,19 @@
+record Triple(first: u64, second: u64, third: u64);
+
+fn mark(n: u64) -> u64 needs { stdout } {
+    write(n);
+    n
+}
+
+fn main() -> unit needs { stdout } {
+    // The inner projection discards two fields but must run all three calls.
+    let t = Triple(
+        third: mark(1),
+        first: Triple(second: mark(2), third: mark(3), first: mark(4)).second,
+        second: mark(5),
+    );
+    write("=");
+    write(t.first); write(t.second); print(t.third);
+    print(Triple(second: mark(6), first: mark(7), third: mark(8)).first);
+    print(Triple(mark(6), mark(7), mark(8),).first)
+}

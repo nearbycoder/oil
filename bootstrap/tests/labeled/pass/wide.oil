@@ -1,0 +1,22 @@
+record Block(a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64);
+
+fn main() -> unit needs { stdout } {
+    // Both arguments together fill the 16 slots. Keep the first across
+    // construction of the second and exercise all eight return registers.
+    show(Block(h: 8, c: 3, e: 5, g: 7, a: 1, d: 4, b: 2, f: 6),
+         reverse(Block(18446744073709551615, 15, 14, 13, 12, 11, 10, 9)))
+}
+
+fn reverse(x: Block) -> Block {
+    Block(b: x.g, h: x.a, g: x.b, d: x.e, e: x.d, c: x.f, f: x.c, a: x.h)
+}
+
+fn show(left: Block, right: Block) -> unit needs { stdout } {
+    dump(left);
+    dump(right)
+}
+
+fn dump(x: Block) -> unit needs { stdout } {
+    print(x.a); print(x.b); print(x.c); print(x.d);
+    print(x.e); print(x.f); print(x.g); print(x.h)
+}

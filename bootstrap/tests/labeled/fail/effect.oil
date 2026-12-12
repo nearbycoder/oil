@@ -1,0 +1,7 @@
+record Point(x: u64, y: u64);
+
+fn read() -> u64 needs { native } { cell(0) }
+
+fn main() -> unit {
+    let x = Point(y: read(), x: 2).x;
+}

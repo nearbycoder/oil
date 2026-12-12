@@ -2917,11 +2917,29 @@ fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
     state(2)
 }
 
+// Record arguments are evaluated in source order, with the last value
+// still in register 0. Pop earlier values straight into their ABI registers.
+// The low three bits of order name the last field supplied by the caller.
+fn labeled_fields(n: u64, order: u64) -> unit needs { native, args, stdout } {
+    let last = sub(n, 1);
+    let dest = sub(last, order & 7);
+    if dest != 0 { move_field(0, dest) };
+    let rest = fold i in range(last) with remaining = order / 8 {
+        stack_field(sub(last, remaining & 7), false);
+        remaining / 8
+    };
+}
+
 fn invoke() -> unit needs { native, args, stdout } {
     if f(13) != 0 {
         let d = f(13);
-        require(f(4) == getn(d, 1), "wrong record field count", sub(pos(f(2)), 10000));
-        pop_fields(f(4));
+        if f(9) == 0 {
+            require(f(4) == getn(d, 1), "wrong record field count", sub(pos(f(2)), 10000));
+            pop_fields(f(4))
+        } else {
+            require(f(4) == getn(d, 1), "missing record field", sub(pos(f(2)), 10000));
+            labeled_fields(f(4), f(10))
+        };
         result_type(d);
         state(2)
     } else {
@@ -2929,10 +2947,29 @@ fn invoke() -> unit needs { native, args, stdout } {
     }
 }
 
+// In a record frame slots 9 and 10 hold a seen mask and up to eight
+// three-bit indices. A zero mask selects the original positional syntax.
+fn record_label(d: u64) -> unit needs { native, args, stdout } {
+    let labeled = kind(cursor()) == 1 && is_at(add(cursor(), 1), ":");
+    must(f(4) == 0 || labeled == (f(9) != 0), "mixed record arguments");
+    if labeled {
+        let at = offset();
+        let key = ident();
+        need(":");
+        let i = field_index(d, key);
+        require(i < 8, "unknown record field", at);
+        let bit = fold j in range(i) with mask = 1 { mul(mask, 2) };
+        require((f(9) & bit) == 0, "duplicate record field", at);
+        save(9, f(9) | bit);
+        save(10, mul(f(10), 8) | i)
+    }
+}
+
 // Slot 14 holds the resolved function, 13 the record constructor, and
 // 12 the next exact type in the side table. Only a 7 digit consumes one.
 // Look up the parameter before parsing its argument so ok/err have context.
 fn argument_expr() -> unit needs { native, args, stdout } {
+    if f(13) != 0 { record_label(f(13)) };
     if f(12) == 0 { expr(1, 0) } else {
         let d = f(14);
         let arity = getn(d, 5) & 255;
@@ -2962,6 +2999,7 @@ fn begin_call(t: u64) -> unit needs { native, args, stdout } {
         save(12, index);
         save(13, record_type);
         save(14, d);
+        if record_type != 0 { save(9, 0); save(10, 0) };
         if index != 0 { save(15, 0) };
         if eat(")") { invoke() } else {
             save(7, pc());
@@ -2972,9 +3010,9 @@ fn begin_call(t: u64) -> unit needs { native, args, stdout } {
 }
 
 fn constructor_argument(d: u64) -> unit needs { native, args, stdout } {
-    let n = f(4);
-    let start = if n == 0 { add(f(2), 2) } else { f(6) };
-    let at = sub(pos(start), 10000);
+    let n = if f(9) == 0 { f(4) } else { f(10) & 7 };
+    let start = if f(4) == 0 { add(f(2), 2) } else { f(6) };
+    let at = sub(pos(if f(9) == 0 { start } else { add(start, 2) }), 10000);
     require(n < getn(d, 1), "too many record fields", at);
     let p = field_slot(d, n);
     require(cell(9) == getn(p, 1), "record field type mismatch", at);

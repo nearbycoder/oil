@@ -1,0 +1,27 @@
+record Reading(time: u64[100..=200], valid: bool, elapsed: u64[1..=8]);
+enum Event { Data(Reading), Missing(bool) }
+
+fn event(ready: bool) -> Event {
+    let time = if ready { 100 } else { 200 };
+    Event.Data(if ready {
+        Reading(valid: true, elapsed: 8, time: time)
+    } else {
+        Reading(elapsed: if time == 200 { 1 } else { 2 }, time: time, valid: false,)
+    })
+}
+
+fn show(e: Event) -> unit needs { stdout } {
+    match e {
+        Event.Missing(flag) { print("missing") }
+        Event.Data(r) {
+            print(r.time);
+            print(if r.valid { "valid" } else { "invalid" });
+            print(16 / r.elapsed)
+        }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    show(event(true));
+    show(event(false))
+}

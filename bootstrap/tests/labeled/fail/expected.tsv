@@ -1,0 +1,11 @@
+duplicate.oil	duplicate record field
+effect.oil	missing effect
+function.oil	)
+missing.oil	missing record field
+mixed-first.oil	mixed record arguments
+mixed-last.oil	mixed record arguments
+range.oil	field outside declared range
+type.oil	record field type mismatch
+unknown.oil	unknown record field
+unproved.oil	field outside declared range
+variant.oil	)

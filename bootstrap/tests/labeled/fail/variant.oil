@@ -1,0 +1,6 @@
+enum Token { Number(u64) }
+
+fn main() -> unit {
+    let value = 0;
+    let t = Token.Number(value: 1);
+}

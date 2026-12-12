@@ -51,7 +51,7 @@ fn decode(start: u64, size: u64, row: u64) -> result<Event, Problem> needs { nat
             let flag = fallback(slice_get(line, sat_sub(size, 1)), 256);
             let valid = wrap_add(last, 2) == end && (flag == 48 || flag == 49);
             let success = try checked(flag == 49, valid, Problem.BadFlag(row));
-            ok(Event.Reading(Sample(time, elapsed, success)))
+            ok(Event.Reading(Sample(time: time, elapsed: elapsed, success: success)))
         }
     }
 }
