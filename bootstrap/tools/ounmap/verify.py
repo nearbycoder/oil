@@ -198,6 +198,96 @@ class Test:
             count += 1
         print(f"Mapped {count} fresh compiler diagnostics including imports on {self.work.name}")
 
+    def batches(self):
+        original, compact, table = self.paths
+        saved = self.work / "issues.json"
+
+        def check_batch(data, count, name="compact", status=0):
+            output = self.prepare(data)
+            if name != compact.name:
+                (self.work / name).write_bytes(output)
+            raw = run(self.work, self.seed, "check", "--json", "--all", name, status=2)
+            saved.write_bytes(raw)
+            issues = report(raw)["diagnostics"]
+            equal(len(issues), count)
+            pin = ["--expect-input", sha(data)]
+            actual = run(self.work, self.tool, *pin, "--all", saved, original, name, table, status=status)
+            offsets = [str(issue["byte"]) for issue in issues]
+            direct = run(self.work, self.tool, *pin, original, name, table, *offsets, status=status)
+            if actual != direct:
+                raise ValueError("batch and numeric reports differ")
+            rows = report(actual)["results"]
+            equal(rows, expected(data, output, list(map(int, offsets))))
+            if status == 0:
+                before = run(self.work, self.seed, "check", "--json", "--all", original, status=2)
+                translated = [dict(issue, file=str(original), byte=row["byte"], line=row["line"],
+                                   column=row["column"], combinedByte=row["byte"])
+                              for issue, row in zip(issues, rows, strict=True)]
+                equal(translated, report(before)["diagnostics"])
+            return rows
+
+        def refused(reason, *extra):
+            raw = run(self.work, self.tool, *extra, "--all", saved, original, compact.name, table, status=2)
+            equal(report(raw), dict(schema="oil.unmap.v1", ok=False, error=dict(code=reason)))
+
+        # Dependency order visits second before earlier. Include a quoted,
+        # non-ASCII path and a control byte escaped by the native compiler.
+        rows = check_batch(b"// header\r\nfn first()->u64 { second() }\nfn earlier()->u64 { missing }\n"
+                           b"fn second()->u64 { missing }\nfn main()->unit{}\n", 2, 'part "\\λ\t.oil')
+        equal([row["line"] for row in rows], [4, 3])
+        refused("report")  # Same compact content, wrong filename.
+        rows = check_batch(b"fn helper()->unit{}\n", 1, status=1)
+        equal(rows[0]["reason"], "eof")
+        check_batch(b"".join(f"fn f{i}()->u64{{absent}}\n".encode() for i in range(33))
+                    + b"fn main()->unit{}", 32)
+        full = report(saved.read_bytes())
+        full["diagnostics"].append(full["diagnostics"][0])
+        saved.write_text(json.dumps(full, separators=(",", ":")) + "\n")
+        refused("report")
+
+        data = b"// sample\nfn a()->unit{bad}\nfn b()->u64{0-1}\nfn main()->unit{print(1)}\n"
+        check_batch(data, 3)
+        raw = saved.read_bytes()
+        good = self.work / "good.oil"
+        good.write_bytes(b"fn main()->unit{}\n")
+        other = self.work / "other.oil"
+        other.write_bytes(b"fn wrong()->u64{unknown}\n")
+        mixed = run(self.work, self.seed, "check", "--json", "--all", compact.name, other, status=2)
+        equal(report(mixed)["diagnostics"][-1]["file"], str(other))
+        for wrong in [
+            b"", raw[:-1], raw + b"\n", raw[:-3] + b",]}\n", raw.replace(b"v1", b"v2"),
+            raw.replace(b'"ok":false', b'"ok":false,"ok":false'),
+            raw.replace(b'"effect"', b'"invalid"'), raw.replace(b"missing effect", b""),
+            raw.replace(b"missing effect", b"bad\\z"), raw.replace(b"missing effect", b"bad\n"),
+            raw.replace(b'"byte":13', b'"byte":013'), raw.replace(b'"byte":13', b'"byte":12345678'),
+            raw.replace(b'"byte":13', b'"byte":13,"byte":13'),
+            raw.replace(b'"column":14', b'"column":13'), raw.replace(b'"line":1', b'"line":2'),
+            raw.replace(b'"combinedByte":13', b'"combinedByte":14'),
+            b'{"schema":"oil.check.v1","ok":false,"diagnostics":[]}\n',
+            run(self.work, self.seed, "check", "--json", "--all", good), mixed,
+        ]:
+            if wrong == raw:
+                raise ValueError("report corruption fixture changed")
+            saved.write_bytes(wrong)
+            refused("report")
+        saved.write_bytes(raw + b"\0")
+        refused("nul")
+        saved.write_bytes(raw.replace(b'"byte":13', b'"byte":9999999'))
+        refused("out_of_range")
+        with saved.open("wb") as out:
+            out.truncate(1048577)
+        refused("size_limit")
+        saved.write_bytes(raw)
+        original.write_bytes(data.replace(b"sample", b"edited"))
+        refused("input_digest", "--expect-input", sha(data))
+        original.write_bytes(data)
+        compact.write_bytes(compact.read_bytes().replace(b"bad", b"new"))
+        refused("compact")
+        self.prepare(data)
+        table.write_bytes(table.read_bytes()[:-1])
+        refused("map")
+        print(f"Verified --all compiler reports, source pins and malformed batches on {self.work.name}")
+
     def large(self):
         output = self.prepare((BOOT / "oil.oil").read_bytes())
         self.check([len(output) - 2, 65536, 1, 0])
@@ -231,5 +321,6 @@ if __name__ == "__main__":
         tool.offsets()
         tool.corruptions()
         tool.diagnostics()
+        tool.batches()
         tool.large()
         print(f"Verified spans, gaps, source pins, corruptions and streamed maps on {target}")

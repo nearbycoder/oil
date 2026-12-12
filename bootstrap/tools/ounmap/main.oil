@@ -60,16 +60,16 @@ fn read_block(start: u64, n: u64) -> u64 needs { native, stdin, stdout } {
 }
 
 // One extra byte detects growth, even if a file changed after the stat.
-fn load(path: bytes, start: u64) -> u64 needs { native, args, fs, stdin, stdout } {
-    open_file(path, LIMIT);
+fn load(path: bytes, start: u64, maximum: u64) -> u64 needs { native, args, fs, stdin, stdout } {
+    open_file(path, maximum);
     set(35, 0);
-    while cell(35) <= LIMIT {
-        let count = read_block(wrap_add(start, cell(35)), wrap_sub(LIMIT + 1, cell(35)));
+    while cell(35) <= maximum {
+        let count = read_block(wrap_add(start, cell(35)), wrap_sub(wrap_add(maximum, 1), cell(35)));
         if count == 0 { break };
         add_to(35, count)
     };
     let n = cell(35);
-    if n > LIMIT { reject("size_limit") };
+    if n > maximum { reject("size_limit") };
     if packed_find(start, n, 0) != wrap_add(start, n) { reject("nul") };
     n
 }
@@ -93,22 +93,20 @@ fn valid_digest(text: bytes) -> bool {
 fn request(i: u64) -> u64 { wrap_add(ROWS, wrap_mul(i, 8)) }
 fn sorted(i: u64) -> u64 needs { native } { cell(wrap_add(SORTED, i)) }
 
-// Sort references, leaving the result slots in command-line order.
-fn queries(first: u64) -> unit needs { native, args, stdout } {
-    set(REQUESTS, wrap_sub(argc(), first));
-    for i in range(cell(REQUESTS)) {
-        let n = offset(arg(wrap_add(first, i)));
-        if n > cell(OUTPUT_SIZE) { reject("out_of_range") };
-        set(request(i), n);
-        set(36, i);
-        while cell(36) != 0 {
-            let prev = sorted(wrap_sub(cell(36), 1));
-            if cell(prev) <= n { break };
-            set(wrap_add(SORTED, cell(36)), prev);
-            set(36, wrap_sub(cell(36), 1))
-        };
-        set(wrap_add(SORTED, cell(36)), request(i))
-    }
+// Sort references, leaving the result slots in request or diagnostic order.
+fn query(n: u64) -> unit needs { native, stdout } {
+    if n > cell(OUTPUT_SIZE) { reject("out_of_range") };
+    let i = cell(REQUESTS);
+    set(request(i), n);
+    set(36, i);
+    while cell(36) != 0 {
+        let prev = sorted(wrap_sub(cell(36), 1));
+        if cell(prev) <= n { break };
+        set(wrap_add(SORTED, cell(36)), prev);
+        set(36, wrap_sub(cell(36), 1))
+    };
+    set(wrap_add(SORTED, cell(36)), request(i));
+    add_to(REQUESTS, 1)
 }
 
 // Each row stores compact byte, length (zero for an unmapped request),
@@ -211,23 +209,34 @@ fn respond() -> unit needs { native, stdout } {
 fn main() -> unit needs { native, args, fs, stdin, stdout } {
     if argc() == 1 && equal(arg(0), "--help") {
         print("Usage: ounmap [--expect-input SHA256] ORIGINAL COMPACT MAP BYTE [BYTE ...]");
+        print("       ounmap [--expect-input SHA256] --all REPORT ORIGINAL COMPACT MAP");
         print("Supply 1..256 decimal file offsets from the compact source. Use the exact ofmt --compact --json output.");
+        print("For --all, save the failing oil check --json --all COMPACT report with 1..32 diagnostics.");
         print("Exit 0 for mapped bytes, 1 for gaps or EOF, 2 for invalid input.");
         process_exit(0)
     };
-    let first = if argc() > 0 && equal(arg(0), "--expect-input") { 2 } else { 0 };
-    if argc() < first + 4 || argc() > first + 259 { reject("usage") };
-    if first == 2 && !valid_digest(arg(1)) { reject("usage") };
-    set(0, load(arg(first), input_base()));
+    let flags = if argc() > 0 && equal(arg(0), "--expect-input") { 2 } else { 0 };
+    if argc() < flags + 4 || argc() > flags + 259 { reject("usage") };
+    if flags == 2 && !valid_digest(arg(1)) { reject("usage") };
+    let batch = equal(arg(flags), "--all");
+    if batch && argc() != flags + 5 { reject("usage") };
+    let first = if batch { flags + 2 } else { flags };
+    set(0, load(arg(first), input_base(), LIMIT));
     scan();
     groups();
-    set(OUTPUT_SIZE, load(arg(first + 1), COMPACT));
-    queries(first + 3);
+    set(OUTPUT_SIZE, load(arg(first + 1), COMPACT, LIMIT));
+    if batch {
+        diagnostics(arg(flags + 1), arg(first + 1))
+    } else {
+        for i in range(wrap_sub(argc(), first + 3)) {
+            query(offset(arg(wrap_add(first + 3, i))))
+        }
+    };
     open_file(arg(first + 2), 88080512);
     verify_map();
     lines();
     fingerprint(input_base(), cell(0), 340);
-    if first == 2 && !equal(arg(1), bytes_from_cells(340, 64)) { reject("input_digest") };
+    if flags == 2 && !equal(arg(1), bytes_from_cells(340, 64)) { reject("input_digest") };
     fingerprint(COMPACT, cell(OUTPUT_SIZE), 404);
     respond()
 }

@@ -6,6 +6,7 @@ validates all three files before reporting any locations.
 
 ```text
 ounmap [--expect-input SHA256] ORIGINAL COMPACT MAP BYTE [BYTE ...]
+ounmap [--expect-input SHA256] --all REPORT ORIGINAL COMPACT MAP
 ounmap --help
 ```
 
@@ -42,6 +43,42 @@ and prints one JSON line.
 ```json
 {"schema":"oil.unmap.v1","ok":true,"inputBytes":12,"outputBytes":4,"mapBytes":120,"tokens":3,"inputSha256":"793e8959e6ff7ed6b44f73ab20997f65d2fc35eb5fbe2f9096280e2d56c7930c","outputSha256":"4ebebad17a778d395363eb4963e600b80191d6a9f9d52412c329324450261f28","mapped":1,"results":[{"compactByte":2,"mapped":true,"ordinal":2,"inputStart":11,"inputEnd":12,"compactStart":2,"compactEnd":3,"byte":11,"line":2,"column":4}]}
 ```
+
+## Read a compiler report
+
+Use `--all` to translate up to 32 [independent diagnostics](../../tests/multi/)
+from one compact file. Save the exact stdout of a failed
+`oil check --json --all`. For example, using the tools built above on x64
+
+```bash
+seed=bootstrap/seeds/oil-linux-x64
+printf '// sample\nfn a()->unit{bad}\nfn b()->u64{0-1}\nfn main()->unit{true}\n' > "$dir/app.oil"
+pin=$(sha256sum < "$dir/app.oil")
+"$dir/ofmt" --compact < "$dir/app.oil" > "$dir/small.oil"
+"$dir/ofmt" --compact --json < "$dir/app.oil" > "$dir/app.map"
+status=0
+"$seed" check --json --all "$dir/small.oil" > "$dir/issues.json" || status=$?
+test "$status" = 2
+"$dir/ounmap" --expect-input "${pin%% *}" --all "$dir/issues.json" "$dir/app.oil" "$dir/small.oil" "$dir/app.map"
+```
+
+The three compact offsets 13, 30 and 36 map to original bytes 23, 41
+and 48. The output has the same schema as the numeric command. Pair
+`results[i]` with `diagnostics[i]` to keep each message and code. The
+compiler can visit functions out of source order.
+
+The report must be a regular file of at most 1 MiB containing one
+LF-terminated `oil.check.v1` failure in the compiler's field order.
+Each diagnostic must have the exact UTF-8 spelling of the `COMPACT` path,
+`combinedByte` equal to `byte`, and line and byte column consistent with
+the compact file. Use the same path argument for checking and lookup.
+An empty array, a success report, I/O errors, detail fields, mixed file
+paths or any bad row invalidate the whole batch. For imports or multiple
+files, group the file-relative offsets by file and use the numeric command.
+
+The compiler report carries no source hash. A stale report can have
+plausible coordinates for different content at the same path. Keep the
+report with its exact snapshot and the pin saved when compacting.
 
 ## Map and source identity
 
@@ -110,7 +147,7 @@ map can yield
 {"schema":"oil.unmap.v1","ok":false,"error":{"code":"map"}}
 ```
 
-Codes include `usage`, `offset`, `out_of_range` (past EOF), `open`, `stat`,
+Codes include `usage`, `report`, `offset`, `out_of_range` (past EOF), `open`, `stat`,
 `not_regular`, `size_limit`, `read`, `nul`, `lex`, `groups`, `compact`, `map`
 and `input_digest`. The formatter's `lex` and `groups` errors also include
 `message` and an original `byte` inside `error`.
@@ -129,6 +166,8 @@ targets' ELF layouts and runs native tests. Set `QEMU_AARCH64` on Linux x64
 or `QEMU_X86_64` on Linux ARM64 to a user-mode emulator path to run both
 suites and compare the two seeds' builds byte for byte.
 
-The suite checks token interiors against an independent lexer, translates
-12 fresh compiler diagnostics including imports, and tests invalid files,
-source pins, gaps, EOF and a streamed map larger than 32 MiB.
+The suite checks token interiors against an independent lexer and translates
+12 fresh compiler diagnostics including imports. It compares `--all` results
+with both numeric queries and direct compiler reports, checks the 32-error
+limit, and tests malformed reports, invalid files, source pins, gaps, EOF
+and a streamed map larger than 32 MiB.

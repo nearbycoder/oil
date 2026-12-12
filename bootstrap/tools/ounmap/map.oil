@@ -6,9 +6,12 @@ const END: u64 = 42;
 const ORDINAL: u64 = 43;
 const INPUT_END: u64 = 44;
 const OUTPUT_AT: u64 = 45;
+const REPORT: u64 = 47;
+const PATH_CELLS: u64 = 300000;
 
 fn next_byte() -> u64 needs { native, stdin, stdout } {
     if cell(CURSOR) == cell(END) {
+        if cell(REPORT) != 0 { reject("report") };
         let n = read_block(STREAM, 65536);
         add_to(MAP_READ, n);
         set(CURSOR, STREAM);
@@ -22,7 +25,7 @@ fn next_byte() -> u64 needs { native, stdin, stdout } {
 }
 
 fn expect(c: u64) -> unit needs { native, stdin, stdout } {
-    if next_byte() != c { reject("map") }
+    if next_byte() != c { reject(if cell(REPORT) == 0 { "map" } else { "report" }) }
 }
 
 fn literal(text: bytes) -> unit needs { native, stdin, stdout } {
@@ -114,4 +117,122 @@ fn verify_map() -> unit needs { native, stdin, stdout } {
     if cell(OUTPUT_AT) != cell(OUTPUT_SIZE) { reject("compact") };
     literal("]}\n");
     expect(256)
+}
+
+// The report is bounded and fits at STREAM before the first map read.
+// Parse only the compiler's single-file failure format. No message or
+// filename from the report is interpreted as a path or emitted in results.
+fn report_peek() -> u64 needs { native, stdout } {
+    if cell(CURSOR) >= cell(END) { reject("report") };
+    packed_get(cell(CURSOR))
+}
+
+fn report_offset() -> u64 needs { native, stdout } {
+    let start = cell(CURSOR);
+    let first = report_peek();
+    if !digit(first) { reject("report") };
+    set(48, 0);
+    while digit(report_peek()) {
+        let n = wrap_sub(cell(CURSOR), start);
+        if n >= 7 || (n > 0 && first == 48) { reject("report") };
+        set(48, wrap_add(wrap_mul(cell(48), 10), wrap_sub(report_peek(), 48)));
+        add_to(CURSOR, 1)
+    };
+    cell(48)
+}
+
+fn report_message() -> unit needs { native, stdin, stdout } {
+    let c = report_peek();
+    if c == 110 { literal("name") } else {
+        if c == 101 { literal("effect") } else {
+            if c == 114 { literal("range") } else {
+                if c == 100 { literal("discarded-result") } else { literal("check") }
+            }
+        }
+    };
+    literal("\",\"message\":\"");
+    let start = cell(CURSOR);
+    while report_peek() != 34 {
+        let b = next_byte();
+        if b < 32 || b > 126 { reject("report") };
+        if b == 92 {
+            let escape = next_byte();
+            if escape != 34 && escape != 92 { reject("report") }
+        }
+    };
+    if cell(CURSOR) == start { reject("report") };
+    literal("\",\"file\":\"")
+}
+
+// Keep the argv path between the packed input and compact buffers.
+// Reject invalid UTF-8: the compiler's replacement escapes are lossy.
+
+fn checked_path(path: bytes) -> u64 needs { native, stdout } {
+    let n = match bytes_to_cells(path, PATH_CELLS, 4095) {
+        ok(size) { size }
+        err(e) { reject("report"); 0 }
+    };
+    let left = fold i in range(n) with remaining = 0 {
+        let p = wrap_add(PATH_CELLS, i);
+        let c = cell(p);
+        if remaining != 0 {
+            if c < 128 || c > 191 { reject("report") };
+            wrap_sub(remaining, 1)
+        } else {
+            if c < 128 { 0 } else {
+                let b = cell(wrap_add(p, 1));
+                if c < 194 || c > 244 || (c == 224 && b < 160) || (c == 237 && b >= 160) ||
+                    (c == 240 && b < 144) || (c == 244 && b >= 144) { reject("report") };
+                if c < 224 { 1 } else { if c < 240 { 2 } else { 3 } }
+            }
+        }
+    };
+    if left != 0 { reject("report") };
+    n
+}
+
+fn report_file(n: u64) -> unit needs { native, stdin, stdout } {
+    let hex = "0123456789abcdef";
+    for i in range(n) {
+        let c = cell(wrap_add(PATH_CELLS, i));
+        if c < 32 {
+            literal("\\u00");
+            expect(byte_or(hex, c / 16, 0));
+            expect(byte_or(hex, c & 15, 0))
+        } else {
+            if c == 34 || c == 92 { expect(92) };
+            expect(c)
+        }
+    }
+}
+
+fn diagnostics(path: bytes, compact: bytes) -> unit needs { native, args, fs, stdin, stdout } {
+    let size = load(path, STREAM, 1048576);
+    let length = checked_path(compact);
+    set(REPORT, 1);
+    set(CURSOR, STREAM);
+    set(END, wrap_add(STREAM, size));
+    literal("{\"schema\":\"oil.check.v1\",\"ok\":false,\"diagnostics\":[");
+    while true {
+        if cell(REQUESTS) == 32 { reject("report") };
+        literal("{\"code\":\"");
+        report_message();
+        report_file(length);
+        literal("\",\"byte\":");
+        let at = report_offset();
+        query(at);
+        literal(",\"combinedByte\":");
+        number(at);
+        // The compact file has exactly one LF, immediately before EOF.
+        literal(",\"line\":");
+        number(if at == cell(OUTPUT_SIZE) { 2 } else { 1 });
+        literal(",\"column\":");
+        number(if at == cell(OUTPUT_SIZE) { 1 } else { wrap_add(at, 1) });
+        expect(125);
+        if report_peek() == 93 { break };
+        expect(44)
+    };
+    literal("]}\n");
+    if cell(CURSOR) != cell(END) { reject("report") };
+    set(REPORT, 0)
 }
