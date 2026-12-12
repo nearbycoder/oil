@@ -4824,6 +4824,7 @@ fn begin_call(t: u64, c: u64) -> unit needs { native, args, stdout } {
             state(if is_at(t, "array_with") { 61 } else { if is_at(t, "array_get") { 62 } else { 63 } });
             save(4, 0);
             save(6, cursor());
+            if f(0) == 62 { save(3, pc()) };
             expr(1, 0)
         } else {
             // Without a signature a callback argument or constructor label
@@ -5133,6 +5134,37 @@ fn fixed_element() -> unit needs { native, args, stdout } {
     }
 }
 
+// Element zero occupies the highest slot. Increasing the index moves
+// up in memory for locals and down for parameters. Only scale or negate
+// a hit: a miss must return the original unsigned index in rax/x0.
+fn checked_frame_element(n: u64, slot: u64) -> unit needs { native, args, stdout } {
+    let param = slot >= 128;
+    if arm() {
+        word(4043309087 | mul(n, 1024)); // cmp x0, #n
+        code("e1379f9a"); // cset x1, hs
+        if param {
+            code("62000054a91300cb"); // b.hs +12; sub x9, x29, x0, lsl #4
+            word(4181721376 | mul(sub(slot, 127), 2048)) // ldr x0, [x9, #offset]
+        } else { if slot < 16 {
+            code("62000054a913008b"); // b.hs +12; add x9, x29, x0, lsl #4
+            word(4164944160 | mul(sub(512, mul(add(slot, 1), 16)), 4096)) // ldur x0, [x9, #-offset]
+        } else {
+            code("82000054"); // b.hs +16
+            word(3506439081 | mul(add(slot, 1), 16384)); // sub x9, x29, #offset
+            code("2911008b200140f9") // add x9, x9, x0, lsl #4; ldr x0, [x9]
+        } }
+    } else {
+        code("31c94883f8"); emit(n); // xor ecx, ecx; cmp rax, n
+        code("0f93c173"); // setae cl; jae past the variable-length load
+        let site = pc();
+        emit(0);
+        if param { code("48f7d8") }; // neg rax
+        x64_slot(slot, "488b44c5", "488b84c5"); // mov rax, [rbp + rax*8 + disp]
+        let skip = packed_set(add(16000000, site), sub(pc(), add(site, 1)));
+    };
+    result_type(5)
+}
+
 // For a set, recover the index in r11/x8, outside the product registers.
 // Element zero is now on top of the stack. Compare before scaling so a
 // miss preserves all 64 bits of the index and skips the load or store.
@@ -5162,8 +5194,10 @@ fn checked_element(n: u64, update: bool) -> unit needs { native, args, stdout } 
 }
 
 // Slot 4 is zero during the receiver, then holds its width. State 61
-// saves only unchanged words before the replacement. States 62 and 63
-// save all words before the index. State 64 also saves the index.
+// saves only unchanged words before the replacement. In state 62 slot 3
+// starts as the receiver PC, then holds the element-zero slot plus one
+// for a bare binding, or zero for a copy on the expression stack.
+// State 63 copies all words. State 64 also saves the checked update index.
 fn fixed_operation(s: u64) -> unit needs { native, args, stdout } {
     let at = sub(pos(f(6)), 10000);
     if f(4) == 0 {
@@ -5177,10 +5211,16 @@ fn fixed_operation(s: u64) -> unit needs { native, args, stdout } {
                 if src != dest { stack_field(src, true) }
             };
             save(3, dest)
+        } else { if s == 62 && cell(48) == f(6) && cursor() == add(f(6), 2) {
+            // read_name checked this one token before the comma. The binding
+            // stays live across the index, so rewind just its load_product.
+            set(1, f(3));
+            save(3, add(getn(cell(49), 2), n))
         } else {
             require(s != 63 || n <= 7, "array_set result supports at most 7 elements", at);
+            save(3, 0);
             for i in range(n) { stack_field(i, true) }
-        };
+        } };
         save(4, n);
         save(6, cursor());
         expr(1, 1)
@@ -5202,7 +5242,9 @@ fn fixed_operation(s: u64) -> unit needs { native, args, stdout } {
                 if i != dest { stack_field(i, false) }
             };
             result_type(add(20, f(4)))
-        } else { checked_element(f(4), s == 64) };
+        } else { if s == 62 && f(3) != 0 {
+            checked_frame_element(f(4), sub(f(3), 1))
+        } else { checked_element(f(4), s == 64) } };
         state(2)
     } }
 }
