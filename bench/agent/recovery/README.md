@@ -36,6 +36,24 @@ d=bench/agent/recovery
 python3 -B -m bench.agent.recovery.check --candidate "$candidate" --replay --markdown "$d/raw.json" | diff -u "$d/results.md" -
 ```
 
+## Optional record fields at `90b6e9ec`
+
+The [next run](record-options.md) used [61 new adjacent pairs](record-options.json)
+per build and baseline on the same shared x64 CPU. All 34 jobs were faster
+than `15cafea7`. Against `1462112e`, 25 were faster and seven were inconclusive.
+Both records builds were slower. The paired cost increased **2.28%**
+[1.35%, 3.17%] targeting x64 and **2.05%** [1.10%, 2.67%] targeting
+ARM64. Both orders showed a slowdown. The inputs are the original fixed
+programs, so these measurements include the cost paid by existing code
+that does not use the new fields. All outputs matched the pinned images.
+This study did not time `90b6e9ec` directly against `1e15b7d9`.
+
+```sh
+candidate=90b6e9ec7edc34bef886fd11d4800dc83a3d68ea
+d=bench/agent/recovery
+python3 -B -m bench.agent.recovery.check --candidate "$candidate" --replay --markdown "$d/record-options.json" | diff -u "$d/record-options.md" -
+```
+
 ## Requirements
 
 Run from the repository root with Python 3.11+ and Git. Local Git history
