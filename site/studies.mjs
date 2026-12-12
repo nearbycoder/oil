@@ -1,17 +1,33 @@
 // Every chart is one recorded run. Retain exact source revisions when
 // the current tree has moved on, including the freestanding compiler.
 export const suites = [
-  ...["./freestanding.json", "./freestanding-seek-2.json", "./freestanding-seek-1.json"].map((file, i) => ({
+  ...["./freestanding.json", "./freestanding-language-2.json", "./freestanding-language-1.json"].map((file, i) => ({
     id: i === 0 ? "pure" : "pure-run-" + (3 - i),
     label: "Pure Oil · " + (3 - i),
+    file,
+    source: "0a601d12e49d5dbe08aec7f9464b38ed13d37e15/bootstrap/tools",
+    scope:
+      "Self-hosted Oil, Blood and native tools on the same inputs. Oil matched 735 cases on x64 and emulated ARM64. Run " + (3 - i) + " of 3.",
+  })),
+  ...["./streams.json", "./streams-language-2.json", "./streams-language-1.json"].map((file, i) => ({
+    id: i === 0 ? "streams" : "streams-run-" + (3 - i),
+    label: "GNU pipes · " + (3 - i),
+    file,
+    source: "0a601d12e49d5dbe08aec7f9464b38ed13d37e15/bootstrap/tools",
+    scope:
+      "Seven Oil commands and GNU coreutils on 65,537 lines of piped input. The pinned Blood tools cover other commands. Run " + (3 - i) + " of 3.",
+  })),
+  ...["./freestanding-seek-3.json", "./freestanding-seek-2.json", "./freestanding-seek-1.json"].map((file, i) => ({
+    id: "pure-seek-" + (3 - i),
+    label: "Before language changes · " + (3 - i),
     file,
     source: "7f9f3da90a5c30565fbdd03814a6da274a0c41b7/bootstrap/tools",
     scope:
       "Self-hosted Oil, Blood and native tools on the same inputs. Oil matched 735 cases on x64 and emulated ARM64. Run " + (3 - i) + " of 3.",
   })),
-  ...["./streams.json", "./streams-seek-2.json", "./streams-seek-1.json"].map((file, i) => ({
-    id: i === 0 ? "streams" : "streams-run-" + (3 - i),
-    label: "GNU pipes · " + (3 - i),
+  ...["./streams-seek-3.json", "./streams-seek-2.json", "./streams-seek-1.json"].map((file, i) => ({
+    id: "streams-seek-" + (3 - i),
+    label: "Earlier GNU pipes · " + (3 - i),
     file,
     source: "7f9f3da90a5c30565fbdd03814a6da274a0c41b7/bootstrap/tools",
     scope:

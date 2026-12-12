@@ -27,7 +27,7 @@ for (const m of metrics.keys()) {
     m === 3 ? 0 : 3 * tasks * environment.runs,
   );
 }
-import { compatibility, highlights, compiler, selfhost } from "../site/charts.mjs";
+import { compatibility, highlights, compiler, selfhost, compilerScaling } from "../site/charts.mjs";
 const builds = read("bench/results/selfhost.json");
 const bars = selfhost(builds);
 assert.equal(bars.split('class="bar oil"').length - 1, 4);
@@ -41,6 +41,20 @@ for (const row of builds.results) {
   }
 }
 assert.throws(() => selfhost({ results: [{ ...builds.results[0], after: { median_ms: 0 } }] }));
+const scaling = read("bench/language/results.json");
+const jobs = compilerScaling(scaling);
+for (const role of ["oil", "earlier"])
+  assert.equal(jobs.split('class="bar ' + role + '"').length - 1, 8);
+assert.doesNotMatch(jobs, /NaN|undefined|Infinity/);
+assert.match(jobs, /8,193 functions · x64/);
+assert.match(jobs, /33 files · ARM64/);
+assert.throws(() => compilerScaling({ ...scaling, results: scaling.results.slice(1) }));
+const duplicated = [...scaling.results];
+duplicated[0] = duplicated[1];
+assert.throws(() => compilerScaling({ ...scaling, results: duplicated }));
+const altered = structuredClone(scaling);
+altered.results[0].before.median_ms++;
+assert.throws(() => compilerScaling(altered));
 const timings = compiler(read("bench/results/compiler.json"));
 assert.equal(timings.split('class="trace panel"').length - 1, 4);
 assert.equal(timings.split("data-ms=").length - 1, 104);
@@ -205,11 +219,11 @@ for (const m of metrics.keys()) {
 }
 
 import { suites, requestedStudy } from "../site/studies.mjs";
-assert.equal(suites.length, 46);
+assert.equal(suites.length, 52);
 assert.equal(suites[0].id, "pure");
 for (const key of ["label", "id", "file"])
   assert.equal(new Set(suites.map((s) => s[key])).size, suites.length);
-assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 22);
+assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 25);
 const latestPipes = read("bench/results/streams.json");
 const latestPure = read("bench/results/freestanding.json");
 const oilImages = new Map();

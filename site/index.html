@@ -392,7 +392,28 @@
         <a class="link" id="samples-link" href="./compiler.json" download
           >Raw samples <svg><use href="#download" /></svg
         ></a>
-        <section id="selfhost" aria-labelledby="selfhost-title">
+        <section id="scaling" class="build-study" aria-labelledby="scaling-title">
+          <h3 id="scaling-title">Compiling larger projects</h3>
+          <p>
+            How much time does Oil take to compile thousands of functions?
+            We built each program with the Linux seed before and after adding
+            imports, integer ranges and forward calls. Both compilers read
+            identical files with dependencies first.
+          </p>
+          <div class="panel"><!-- compiler scaling --></div>
+          <p class="fine">
+            Each row shows the median of 31 complete builds on Linux x64 and
+            uses its own scale. The labels identify the output CPU.
+            We ran ARM64 programs under QEMU outside the timer.
+          </p>
+          <div class="jump">
+            <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/language"
+              >Reproduce the study <svg><use href="#out" /></svg></a>
+            <a class="link" href="./language.json" download
+              >Build samples <svg><use href="#download" /></svg></a>
+          </div>
+        </section>
+        <section id="selfhost" class="build-study" aria-labelledby="selfhost-title">
           <h3 id="selfhost-title">Oil compiling Oil</h3>
           <p>
             We changed how Oil writes machine code. Two versions of the

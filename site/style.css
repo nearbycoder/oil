@@ -1191,38 +1191,38 @@ textarea::selection {
 #compiler > .link {
   margin-top: 15px;
 }
-#selfhost {
+.build-study {
   margin-top: clamp(44px, 5vw, 72px);
 }
-#selfhost h3 {
+.build-study h3 {
   font-size: clamp(28px, 3vw, 38px);
   letter-spacing: -0.045em;
   font-weight: 560;
   margin-bottom: 12px;
 }
-#selfhost .panel {
+.build-study .panel {
   margin-top: 26px;
   background: linear-gradient(115deg, #201c16, var(--surface) 48%);
 }
-#selfhost strong {
+.build-study strong {
   padding-left: 0;
 }
-#selfhost small {
+.build-study small {
   display: block;
   color: var(--gold);
   font: 450 12px/1.8 var(--mono);
   letter-spacing: 0;
 }
-#selfhost .earlier {
+.build-study .earlier {
   --ink: #c8c2b9;
   --dark: #514e48;
   --mid: #938d84;
   --bright: #e1ddd5;
 }
-#selfhost .bar {
+.build-study .bar {
   grid-template-columns: 6ch minmax(0, 1fr) 10ch;
 }
-#selfhost .jump {
+.build-study .jump {
   margin-top: 15px;
 }
 

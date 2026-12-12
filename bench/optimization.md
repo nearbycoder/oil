@@ -8,6 +8,23 @@ led both Blood and native commands on all 33 task medians. The
 [site](https://nearbycoder.github.io/oil/#benchmarks) retains every earlier
 measurement. Each result describes a particular workload and host.
 
+### What still trails
+
+On the [latest build](README.md#self-hosted-tools-on-linux-x64), allocated
+disk usage had the narrowest wall-time margin over the native tools.
+Oil took 4.434 ms and GNU du took 4.909 ms in run 2. Over all three runs
+Oil completed 86 of 93 allocated-size trials sooner than du. Different
+filesystems can change that result. The earlier delivery study below
+retains a case where du led.
+
+The self-contained ojq executable shrank by 76,349 bytes and still weighs
+336,018 bytes. The 30,800-byte jq executable loads shared libraries, so
+file size alone understates its installation cost. The x64 compiler seed
+grew by 12,392 bytes as it gained imports, call ordering and type checks.
+[Generated programs](language/) compiled in 4.1% to 6.3% less time across
+eight dependency-first builds. Time the new graph traversal separately
+before projecting that result onto arbitrary source orders.
+
 ## Input delivery
 
 Five commands now use a [shared reader](../bootstrap/lib/streams/bulk.oil).

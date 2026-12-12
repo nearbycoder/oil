@@ -1,7 +1,7 @@
 # Seven Oil commands on Linux pipes
 
 [Interactive results](https://nearbycoder.github.io/oil/?suite=streams#benchmarks)
-compare the [Oil programs at 7f9f3da](https://github.com/nearbycoder/oil/tree/7f9f3da90a5c30565fbdd03814a6da274a0c41b7/bootstrap/tools)
+compare the [Oil programs at 0a601d1](https://github.com/nearbycoder/oil/tree/0a601d12e49d5dbe08aec7f9464b38ed13d37e15/bootstrap/tools)
 with GNU coreutils 9.12. The [pinned Blood tools](blood-linux-x86_64.json)
 cover other commands. See the [three-way comparison](README.md#self-hosted-tools-on-linux-x64)
 for grep, file discovery, disk usage, JSON and AWK.
@@ -15,28 +15,34 @@ per run.
 
 | Oil command | GNU peer | Run 1 | Run 2 | Run 3 | Oil wins |
 |---|---|---:|---:|---:|---:|
-| `owc -l` | `wc` | 1.0101 / 2.1880 | 1.0053 / 2.1255 | 1.0037 / 2.1428 | 93/93 |
-| `owc -c` | `wc` | 1.0063 / 2.1680 | 0.9987 / 2.1304 | 0.9992 / 2.1234 | 93/93 |
-| `ohead -n 10000` | `head` | 0.2545 / 0.5908 | 0.2534 / 0.5767 | 0.2539 / 0.5717 | 92/93 |
-| `ohead -c 1048576` | `head` | 0.4499 / 0.9695 | 0.4443 / 0.9527 | 0.4440 / 0.9544 | 93/93 |
-| `otail -n 1000` | `tail` | 1.0442 / 2.5003 | 1.0358 / 2.4958 | 1.0326 / 2.4759 | 93/93 |
-| `otail -c 65536` | `tail` | 0.9958 / 2.2823 | 0.9948 / 2.2743 | 0.9926 / 2.2668 | 93/93 |
-| `ocut -d, -f2` | `cut` | 1.5856 / 2.2776 | 1.5847 / 2.2613 | 1.5808 / 2.2547 | 93/93 |
-| `ocut -b 1-8` | `cut` | 1.3967 / 1.9862 | 1.3885 / 1.9763 | 1.3822 / 1.9504 | 93/93 |
-| `ouniq -c` | `uniq` | 3.0471 / 4.7980 | 3.0450 / 4.7092 | 3.0245 / 4.7128 | 92/93 |
-| `ouniq -d` | `uniq` | 2.9655 / 4.6818 | 2.9459 / 4.6741 | 2.9195 / 4.6389 | 93/93 |
-| `opaste - -` | `paste` | 2.6805 / 4.4507 | 2.7437 / 4.4343 | 2.6690 / 4.4459 | 93/93 |
-| `opaste -s -d,` | `paste` | 2.7652 / 4.2541 | 2.7308 / 4.2127 | 2.7414 / 4.2204 | 91/93 |
-| `otr a-z A-Z` | `tr` | 1.5776 / 1.9830 | 1.5553 / 1.9797 | 1.5590 / 1.9585 | 92/93 |
-| `otr -d 0-9` | `tr` | 1.5715 / 2.0078 | 1.5621 / 1.9919 | 1.5620 / 1.9719 | 93/93 |
+| `owc -l` | `wc` | 1.0040 / 2.1503 | 1.0135 / 2.1545 | 1.0145 / 2.1909 | 93/93 |
+| `owc -c` | `wc` | 1.0061 / 2.1258 | 1.0051 / 2.1429 | 1.0130 / 2.1484 | 92/93 |
+| `ohead -n 10000` | `head` | 0.2512 / 0.5802 | 0.2544 / 0.5826 | 0.2578 / 0.5890 | 92/93 |
+| `ohead -c 1048576` | `head` | 0.4461 / 0.9729 | 0.4549 / 0.9759 | 0.4526 / 0.9788 | 92/93 |
+| `otail -n 1000` | `tail` | 1.0399 / 2.4785 | 1.0430 / 2.5151 | 1.0435 / 2.4633 | 93/93 |
+| `otail -c 65536` | `tail` | 0.9989 / 2.2753 | 0.9995 / 2.3000 | 0.9980 / 2.2841 | 93/93 |
+| `ocut -d, -f2` | `cut` | 1.4740 / 2.2811 | 1.4855 / 2.2847 | 1.4917 / 2.2858 | 91/93 |
+| `ocut -b 1-8` | `cut` | 1.3772 / 1.9483 | 1.3841 / 1.9677 | 1.3897 / 1.9802 | 93/93 |
+| `ouniq -c` | `uniq` | 2.8495 / 4.7526 | 2.8536 / 4.7666 | 2.8666 / 4.7553 | 93/93 |
+| `ouniq -d` | `uniq` | 2.8116 / 4.6747 | 2.8169 / 4.6585 | 2.8120 / 4.6604 | 93/93 |
+| `opaste - -` | `paste` | 2.5660 / 4.4619 | 2.5693 / 4.4801 | 2.6008 / 4.4578 | 93/93 |
+| `opaste -s -d,` | `paste` | 2.5626 / 4.2563 | 2.5753 / 4.2528 | 2.6577 / 4.2591 | 93/93 |
+| `otr a-z A-Z` | `tr` | 1.5667 / 1.9880 | 1.5826 / 1.9969 | 1.5786 / 2.0099 | 92/93 |
+| `otr -d 0-9` | `tr` | 1.5714 / 1.9915 | 1.5698 / 1.9971 | 1.5843 / 2.0325 | 92/93 |
 
-Oil led all 42 wall and CPU medians and finished sooner in 1,297 of
-1,302 paired rounds in [run 1](results/history/streams-seek-1.json),
-[run 2](results/history/streams-seek-2.json) and [run 3](results/streams.json).
+Oil led on 42 of 42 wall medians and 42 of 42 CPU medians. It finished sooner
+in 1,295 of 1,302 paired rounds in [run 1](results/history/streams-language-1.json),
+[run 2](results/history/streams-language-2.json) and [run 3](results/streams.json).
 The writer and reader shared a logical CPU. See the [delivery experiment](optimization.md#input-delivery)
 for the impact of putting the writer on another CPU or supplying a file.
 
 ## Earlier runs
+
+Before the language changes, Oil led on all 42 wall and CPU medians
+and finished sooner in 1,297 of 1,302 paired rounds in
+[run 1](results/history/streams-seek-1.json),
+[run 2](results/history/streams-seek-2.json) and
+[run 3](results/history/streams-seek-3.json).
 
 After adding backoff on short reads, packed byte scans and in-place
 deletion, Oil led all 42 wall medians in [run 1](results/history/streams-flow-1.json),
