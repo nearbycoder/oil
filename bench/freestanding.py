@@ -26,6 +26,8 @@ TARGET = "linux-x64"
 # Declaration order matters. Paths and their hashes are relative to bootstrap/.
 SOURCES = {
     "ogrep": [
+        "lib/utf8/unicode/fold_data.oil",
+        "lib/utf8/unicode/classify.oil",
         "tools/ogrep/options.oil",
         "tools/ogrep/regex.oil",
         "tools/ogrep/search.oil",
