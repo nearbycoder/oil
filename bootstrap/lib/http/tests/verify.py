@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from socket_peer import sample, wire
+from socket_peer import persistent, sample, wire
 
 ROOT = Path(__file__).resolve().parents[1]
 BOOT = ROOT.parents[1]
@@ -73,6 +73,7 @@ def main():
         check(folder, "chunk_writer", *RESPONSE, "chunk_writer")
         for cmd in build(folder, "examples/server.oil", SERVER).values():
             sample(cmd, folder)
+            persistent(cmd, folder)
         print("HTTP checks passed on", ", ".join(RUNNERS))
 
 
