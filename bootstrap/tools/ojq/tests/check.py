@@ -308,6 +308,51 @@ def test_direct_access():
     print(f"{ARCH}: direct fields, array indices, dynamic streams and depth checks passed")
 
 
+def test_optional_access():
+    compare(b'[[],{}]', "-c", 'map(try [.a.b?] catch "error")')
+    # A failed prefix escapes the optional selector. An incompatible final
+    # step emits nothing, while a missing field or array position emits null.
+    mixed = (b'[[],false,null,{},{"a":null},{"a":1},{"a":"abc"},{"a":[]},'
+             b'{"a":[0,1]},{"a":{}},{"a":{"b":false}},{"a":{"b":{"c":2}}}]')
+    for path in (
+        '.a.b?', '.a."b"?', '.a["b"]?', r'.a."\("b")"?', '.a[0]?', '.a[-1]?',
+        '.a[]?', '.a.[]?', '.a.[0]?', '.a[0:1]?', '.a[:1]?', '.a["bad":]?',
+        '.a?.b', '.a?.b?', '.a.b?.c', '.a.b.c?', '.a[0].b?', '.a[].b?', '.a[]?.b?',
+        '.a[("b",0)]?', '(.a).b?', '(.a.b)?', '[.a.b]?', '.a.b??', 'try .a.b',
+    ):
+        compare(mixed, "-c", f'map(try [{path}] catch "error")')
+
+    # Errors raised while computing the base, key or bounds must reach the
+    # enclosing catch. A question mark on a group still catches the whole term.
+    for term in ('error("base").b?', '.[error("key")]?', '.[error("start"):]?',
+                 '.[:error("end")]?', '(.[error("key")])?', 'error("term")?',
+                 'error("base")[error("key")]?', 'error("base")[empty]?',
+                 'error("base")[0:empty]?', 'error("base")[empty:error("end")]?'):
+        compare(b'{}', "-c", f'try [{term}] catch .')
+    for query in ('[(.a,.b)[(0,1)]?]', '[(.a,.b)[(0,1):(1,2)]?]', '[path(.a[:1]?)]'):
+        compare(b'{"a":[1,2],"b":[3,4]} {"a":false,"b":"abc"}', "-c", query)
+    for query in ('.?', '.a.b??', '.a.b? ?', '(.a.b)?'):
+        compare(b'[] {} {"a":0} {"a":{"b":1}} []', "-ce", query)
+
+    # Exercise static plans and the ordinary evaluator on the same inputs.
+    # An optional step can shorten the array or empty a comparison stream.
+    for query in (
+        '[1, .a.b?, 2]', '[1, (.a.b?), 2]', '[.a?[0]?, .a?.b?]',
+        '[.a.b? == 2]', '[2 == .a.b?]', '[.a.b? // "default"]', '[path(.a.b?)]',
+    ):
+        compare(mixed, "-c", f'map(try {query} catch "error")')
+
+    for query in ('.a.b?', '(.a.b?)', '[.a.b?]', '.a.b? == 2'):
+        for data in (b'{}', b'{"a":1}', b'{"a":{"b":2}}'):
+            compare(data, "-ce", query)
+        ref = native(b'[]', "-ce", query)
+        assert ref.returncode == 5 and not ref.stdout and ref.stderr, (query, ref)
+        message = ("J408 incompatible value for filter at byte 1" if query == '.a.b?'
+                   else "ojq: error: invalid filter input")
+        assert not execute("ojq", b'[]', "-ce", query, error=message)
+    print(f"{ARCH}: optional selectors, prefix errors, grouped filters and path fallback passed")
+
+
 def test_field_arrays():
     rows = (br'{"a":0,"\u0061":{"b":[9007199254740993,1.20]},"x.y":"z\u0000"}'
             + b'\n{"a":{"b":[false]}}\n{"a":null}\n{}\nnull\n')
@@ -1274,6 +1319,7 @@ if __name__ == "__main__":
     test_comparison()
     test_comparison_operands()
     test_direct_access()
+    test_optional_access()
     test_field_arrays()
     test_ordering()
     test_packed_ordering()

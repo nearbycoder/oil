@@ -106,6 +106,11 @@ As in jq, the first NUL byte terminates a format name.
 Use `try … catch` to handle runtime errors. Uncaught errors go to stderr.
 `halt_error` exits with the supplied status and prints a raw string or compact JSON.
 
+In `.a.b?`, only the lookup of `b` is optional. On `{"a":1}` it emits
+nothing, on `{}` it emits `null`, and on `[]` the lookup of `a` raises an
+error. Use `(.a.b)?` to suppress errors from the whole path. A subscript
+such as `.a[.key]?` still reports errors from evaluating `.key` or `.a`.
+
 Collection filters include `map`, `select`, `group_by`, `sort_by`, `INDEX`,
 `JOIN`, `walk`, `pick` and `combinations`. Stream operators include `first`,
 `last`, `nth`, `skip`, `limit`, `isempty`, `IN` and `add`. Use nonnegative

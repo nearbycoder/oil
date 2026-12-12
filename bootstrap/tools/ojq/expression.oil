@@ -14,6 +14,7 @@ fn x_path(source: bytes) -> bool needs { native } {
     // A bracket expression or interpolated string needs the evaluator.
     // Track brackets outside quotes so literal keys can contain [] or dots.
     j_set(12198, 0);
+    j_set(12200, 0);
     let valid = fold i in range(len(source)) with yes = true {
         let c = byte_or(source, i, 0);
         let prev = byte_or(source, wrap_sub(i, 1), 0);
@@ -28,10 +29,14 @@ fn x_path(source: bytes) -> bool needs { native } {
             yes && !(escaped && c == 40)
         } else {
             let computed = cell(12198) != 0 && (ascii_is_alpha(c) || c == 95 || c == 46 || c == 91);
+            // The projector accepts one ? per selector. Identity and
+            // repeated ? need an expression-level try, even across spaces.
+            let attempt = c == 63 && (cell(12200) == 46 || cell(12200) == 63);
+            if !j_space(c) { j_set(12200, c) };
             if c == 91 { j_set(12198, 1) };
             if c == 93 { j_set(12198, 0) };
             if c == 34 { j_set(12197, 1) };
-            yes && !computed && !(c == 46 && prev == 46)
+            yes && !computed && !attempt && !(c == 46 && prev == 46)
                 && (ascii_is_alnum(c) || c == 95 || c == 34 || c == 46 || c == 91
                     || c == 93 || c == 63 || (c == 45 && prev == 91) || j_space(c))
         }
@@ -582,6 +587,42 @@ fn x_fold_clause(n: u64, start: u64, end: u64) -> unit needs { native } {
     j_put(n, 4, x_make(0, x_arg(name), extract, 0, 0))
 }
 
+// A trailing ? belongs to the last selector. Its base, subscript and
+// slice bounds are ordinary filters whose errors must still propagate.
+// On other terms, including groups and array constructors, ? means try.
+fn x_decode_access(n: u64, start: u64, end: u64) -> unit needs { native } {
+    let optional = cell(x_prev(end)) == 63;
+    let stop = if optional { x_prev(end) } else { end };
+    x_check(start < stop);
+    let last = x_prev(stop);
+    let tail = cell(last);
+    if tail == 93 && x_third(last) > start {
+        let open = x_third(last);
+        let value = x_next(open);
+        let colon = x_find(value, last, 58, 58);
+        let dot = x_prev(open);
+        let base = x_build(start, if colon == last && dot > start && cell(dot) == 46 { dot } else { open });
+        if colon < last {
+            let first = if value == colon { x_make(48, 24, 0, 0, 0) } else { x_build(value, colon) };
+            x_op(n, 504, base, first, x_optional(x_next(colon), last))
+        } else {
+            x_op(n, if value == last { 502 } else { 503 }, base, x_optional(value, last), 0)
+        }
+    };
+    if last > start && (tail == 65 || tail == 34) && cell(x_prev(last)) == 46 {
+        let dot = x_prev(last);
+        let base = x_build(start, if dot == start { last } else { dot });
+        if tail == 34 && x_third(last) != 0 {
+            x_op(n, 503, base, x_build(last, stop), 0)
+        } else {
+            x_op(n, 501, base, x_arg(last), 0)
+        }
+    };
+    if optional {
+        if cell(n) == 0 { x_op(n, 308, x_build(start, stop), 0, 0) } else { j_put(n, 4, 1) }
+    }
+}
+
 fn x_decode(n: u64, start: u64, end: u64) -> unit needs { native, stdin } {
     let first = cell(start);
     let last = x_prev(end);
@@ -627,34 +668,10 @@ fn x_decode(n: u64, start: u64, end: u64) -> unit needs { native, stdin } {
         if first == 300 && x_right(start) == end { x_condition(n, start, last) };
         if first == 302 { x_condition(n, start, end) };
         if cell(n) == 0 && first == 45 { x_op(n, 509, x_build(next, end), 0, 0) };
-        if cell(n) == 0 && tail == 63 {
-            let inner = x_build(start, last);
-            j_put(inner, 4, 1);
-            x_op(n, 308, inner, 0, 0)
-        };
         if cell(n) == 0 && first == 40 && x_right(start) == end { x_op(n, 508, x_build(next, last), 0, 0) };
         if cell(n) == 0 && first == 91 && x_right(start) == end { x_op(n, 505, x_optional(next, last), 0, 0) };
         if cell(n) == 0 && first == 123 && x_right(start) == end { x_object(n, next, last) };
-        if cell(n) == 0 && tail == 93 {
-            let open = x_third(last);
-            let base = x_build(start, open);
-            let value = x_next(open);
-            let colon = x_find(value, last, 58, 58);
-            if colon < last {
-                x_op(n, 504, base, x_optional(value, colon), x_optional(x_next(colon), last))
-            } else {
-                x_op(n, if value == last { 502 } else { 503 }, base, x_optional(value, last), 0)
-            }
-        };
-        if cell(n) == 0 && last > start && (tail == 65 || tail == 34) && cell(x_prev(last)) == 46 {
-            let dot = x_prev(last);
-            let base = x_build(start, if dot == start { last } else { dot });
-            if tail == 34 && x_third(last) != 0 {
-                x_op(n, 503, base, x_build(last, end), 0)
-            } else {
-                x_op(n, 501, base, x_arg(last), 0)
-            }
-        };
+        if cell(n) == 0 { x_decode_access(n, start, end) };
         if cell(n) == 0 && first == 65 && next < end && cell(next) == 40 && x_right(next) == end {
             let args = x_next(next);
             let semi = x_find(args, last, 59, 59);
@@ -1133,8 +1150,8 @@ fn x_bound(index: u64, size: u64, fallback: u64) -> u64 needs { native } {
 }
 
 fn x_slice(input: u64, first: u64, last: u64) -> u64 needs { native } {
-    if (first != 0 && cell(first) != 0 && !j_whole(first))
-        || (last != 0 && cell(last) != 0 && !j_whole(last)) {
+    if cell(input) != 0 && ((first != 0 && cell(first) != 0 && !j_whole(first))
+        || (last != 0 && cell(last) != 0 && !j_whole(last))) {
         0
     } else {
         if cell(input) == 5 {
@@ -1973,7 +1990,7 @@ fn x_combinations(f: u64, input: u64, times: u64) -> unit needs { native } {
     }
 }
 
-fn x_access(f: u64, code: u64, stream: u64, args: u64, stop: u64) -> unit needs { native } {
+fn x_access(f: u64, code: u64, stream: u64, arg: u64, stop: u64) -> unit needs { native } {
     let op = cell(code);
     let optional = j_get(code, 4) == 1;
     let unused = fold i in range(x_third(stream)) with current = x_arg(stream) {
@@ -1992,23 +2009,44 @@ fn x_access(f: u64, code: u64, stream: u64, args: u64, stop: u64) -> unit needs 
             } else { if !optional { x_error("cannot iterate over value") } }
         };
         if op == 503 {
-            let indexes = fold j in range(x_third(args)) with at = x_arg(args) {
-                let item = x_at(value, x_arg(at));
-                if item != 0 || !optional { x_selected(f, item, current, x_arg(at)) };
-                cell(at)
-            };
+            let item = x_at(value, arg);
+            if item != 0 || !optional { x_selected(f, item, current, arg) }
         };
         if op == 504 {
             let key = if cell(12224) != 0 {
                 let bounds = j_empty(6);
-                j_attach(bounds, j_text("start"), if args == 0 { 24 } else { args });
+                j_attach(bounds, j_text("start"), arg);
                 j_attach(bounds, j_text("end"), if stop == 0 { 24 } else { stop });
                 bounds
             } else { 0 };
-            x_selected(f, x_slice(value, args, stop), current, key)
+            let item = x_slice(value, arg, stop);
+            if item != 0 || !optional { x_selected(f, item, current, key) }
         };
         cell(current)
     };
+}
+
+// jq evaluates a subscript (or both slice bounds) before its base. Each
+// key starts a new base evaluation, so an empty key stream skips even a
+// failing base. Slots 6 and 7 point to the current key and end bound.
+fn x_subscript(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } {
+    let bounded = cell(code) == 504 && x_third(code) != 0;
+    let stream = cell(12208);
+    if state == 1 { j_put(f, 6, x_arg(stream)) };
+    if state == 2 { j_put(f, 7, x_arg(stream)) };
+    if state == 3 {
+        let stop = if bounded { x_arg(j_get(f, 7)) } else { 0 };
+        x_access(f, code, stream, x_arg(j_get(f, 6)), stop);
+        if bounded { j_put(f, 7, cell(j_get(f, 7))) }
+    };
+    if state != 1 && j_get(f, 7) == 0 { j_put(f, 6, cell(j_get(f, 6))) };
+    if j_get(f, 6) != 0 && cell(12209) == 0 {
+        if bounded && j_get(f, 7) == 0 {
+            x_eval(f, x_third(code), input, 2)
+        } else {
+            x_eval(f, x_arg(code), input, 3)
+        }
+    }
 }
 
 // Rebuild only containers on the selected path. Ancestors and siblings
@@ -2294,25 +2332,13 @@ fn x_resume(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, s
             if x_third(j_get(f, 4)) == 0 { x_eval(f, x_right(code), input, 2) }
         } else { x_splice(f, stream) }
     };
-    if op == 504 {
-        if state == 1 { j_put(f, 6, stream) };
-        if state == 2 { j_put(f, 7, x_first(stream)) };
-        if state == 1 && x_right(code) != 0 {
-            x_eval(f, x_right(code), input, 2)
-        } else {
-            if state != 3 && x_third(code) != 0 {
-                x_eval(f, x_third(code), input, 3)
-            } else {
-                x_access(f, code, j_get(f, 6), j_get(f, 7), if state == 3 { x_first(stream) } else { 0 })
-            }
-        }
-    };
-    if op == 503 || (op < 501 && x_binary_rank(op) != 100) {
+    if op == 503 || op == 504 { x_subscript(f, code, input, state) };
+    if op < 501 && x_binary_rank(op) != 100 {
         if state == 1 {
             j_put(f, 6, stream);
             x_eval(f, x_right(code), input, 2)
         } else {
-            if op == 503 { x_access(f, code, j_get(f, 6), stream, 0) } else { x_cross(f, op, j_get(f, 6), stream) }
+            x_cross(f, op, j_get(f, 6), stream)
         }
     }
 }
@@ -2867,7 +2893,10 @@ fn x_step(f: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
                             } else { 0 }
                         }
                     };
-                    if direct == 0 { x_eval(f, x_arg(code), input, 1) } else { x_emit(f, direct) }
+                    if direct == 0 {
+                        let first = if op == 503 || op == 504 { x_right(code) } else { x_arg(code) };
+                        x_eval(f, first, input, 1)
+                    } else { x_emit(f, direct) }
                 } else { x_resume(f, code, input, state) }
             }
         }
