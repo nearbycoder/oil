@@ -198,11 +198,28 @@ files=(bootstrap/tools/oindex/examples/arrays/{width,checked}.oil)
 out/odoc --all --contract --signature 'result<[u64; WIDTH], u64> -> result<[u64; (LAST + 1)], u64>' "${files[@]}"
 ```
 
-Only the success side can carry an array. The element and error types
-must both be `u64`. The native result can carry up to seven elements.
+Only the success side can carry an array. The error must be `u64`.
+A result can carry up to seven unsigned words or three optional elements.
 The type span runs from `result` through the final `>` and preserves
 intervening comments. Use `--all --diff --impact` to follow changes to a length
 constant or to an effect required by any argument of `array_set`.
+
+In the [slot example](../oindex/examples/arrays/slots.oil), `receive` takes
+an array of optional labels. The checked update passes the whole result
+to `relay`. Each nested type occupies one parameter and one source span.
+
+```bash
+files=(bootstrap/tools/oindex/examples/arrays/{width,slots}.oil)
+out/odoc --all --signature '[option<bytes>; WIDTH] -> [option<bytes>; WIDTH]' "${files[@]}"
+out/odoc --all --contract --signature 'result<[option<bytes>; WIDTH], u64> -> result<[option<bytes>; (LAST + 1)], u64>' "${files[@]}"
+```
+
+The element can be `option<u64>`, `option<bool>` or `option<bytes>`.
+Outside a result, up to four fit in an array. The selector checks literal
+lengths and matches computed lengths by their tokens. Changing the
+payload or length expression breaks compatibility. A wildcard matches
+the whole type. Use `--search 'option<bytes>'` to find that payload
+anywhere in a signature.
 
 ### Options and pure callbacks
 

@@ -36,6 +36,8 @@ for target in "$host" "$other"; do
     tools/osession/build.sh "$tmp/session-$target" "$target"
     python3 -IB tools/oindex/tests/native_arrays.py "$tmp/$target" "$tmp/session-$target" "$tmp/rewrite-$target" \
         "./seeds/oil-$target" "$tmp/lowered.oil" "${staged:+$staged/oil-$target}" "${runner[@]}"
+    python3 -IB tools/oindex/tests/option_arrays.py "$tmp/$target" "$tmp/session-$target" "$tmp/rewrite-$target" \
+        "$tmp/oarray" "./seeds/oil-$target" "${staged:+$staged/oil-$target}" "${runner[@]}"
     ./seeds/oil-"$host" build oil.oil -o "$tmp/oil-$target" --target "$target"
     python3 -IB tools/oindex/tests/private_functions.py "$tmp/$target" "$tmp/context-$target" "$tmp/rewrite-$target" \
         "$tmp/oil-$target" "${runner[@]}"

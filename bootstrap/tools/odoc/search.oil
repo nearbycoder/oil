@@ -135,25 +135,27 @@ fn sig_payload(text: bytes) -> unit needs { native, stdout } {
     let word = sig_word(text);
     if sig_signed(word) || equal(word, "option") { doc_error("invalid_signature") }
 }
-// Only these three concrete options can be nested in a result. Consume
-// the inner close here so the following comma still belongs to the pair.
+// Consume the inner close before the array separator or result comma.
+fn sig_concrete_option(text: bytes) -> unit needs { native, stdout } {
+    sig_consume(text, 60);
+    sig_space(text);
+    let item = sig_word(text);
+    if !(equal(item, "u64") || equal(item, "bool") || equal(item, "bytes")) {
+        doc_error("invalid_signature")
+    };
+    sig_consume(text, 62);
+    sig_space(text)
+}
 fn sig_result_value(text: bytes) -> bool needs { native, stdout } {
     if sig_char(text) == 91 {
-        let array = sig_array(text);
+        let array = sig_array(text, true);
         sig_space(text);
         true
     } else {
         let word = sig_word(text);
         if sig_signed(word) { doc_error("invalid_signature") };
         if equal(word, "option") {
-            sig_consume(text, 60);
-            sig_space(text);
-            let item = sig_word(text);
-            if !(equal(item, "u64") || equal(item, "bool") || equal(item, "bytes")) {
-                doc_error("invalid_signature")
-            };
-            sig_consume(text, 62);
-            sig_space(text);
+            sig_concrete_option(text);
             true
         } else { false }
     }
@@ -213,13 +215,34 @@ fn sig_callback(text: bytes) -> unit needs { native, stdout } {
     sig_space(text);
     sig_callback_scalar(text, true)
 }
-fn sig_array(text: bytes) -> u64 needs { native, stdout } {
+// Match the source reader's literal limits. A named or computed length
+// remains a token pattern, even when a literal operand exceeds the limit.
+fn sig_option_width(begin: u64, limit: u64) -> unit needs { native, stdout } {
+    let width = fold i in range(wrap_sub(cell(89), begin)) with state = ok(0) {
+        let n = try state;
+        let c = get(2942000, wrap_add(begin, i));
+        if !digit(c) { err(1) } else {
+            if n > limit { state } else { ok(wrap_add(wrap_mul(n, 10), wrap_sub(c, 48))) }
+        }
+    };
+    match width {
+        ok(n) { if n == 0 || n > limit { doc_error("invalid_signature") } }
+        err(code) {}
+    }
+}
+fn sig_array(text: bytes, paired: bool) -> u64 needs { native, stdout } {
     let begin = cell(89);
     sig_take(text);
     sig_space(text);
-    if !equal(sig_word(text), "u64") { doc_error("invalid_signature") };
+    let item = sig_word(text);
+    let optional = equal(item, "option");
+    if optional { sig_concrete_option(text) } else {
+        if !equal(item, "u64") { doc_error("invalid_signature") }
+    };
     sig_consume(text, 59);
+    let width = cell(89);
     sig_unsigned_bound(text);
+    if optional { sig_option_width(width, if paired { 3 } else { 4 }) };
     sig_consume(text, 93);
     begin
 }
@@ -259,7 +282,7 @@ fn sig_type(text: bytes, parameter: bool) -> unit needs { native, stdout } {
     if sig_char(text) == 42 {
         inc(72)
     } else {
-        let start_at = if sig_char(text) == 91 { sig_array(text) } else { sig_named_type(text, parameter) };
+        let start_at = if sig_char(text) == 91 { sig_array(text, false) } else { sig_named_type(text, parameter) };
         put(2942300, cell(70), wrap_add(2942000, start_at));
         put(2942400, cell(70), wrap_sub(cell(89), start_at))
     };

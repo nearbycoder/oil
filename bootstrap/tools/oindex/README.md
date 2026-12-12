@@ -255,7 +255,7 @@ with a Linux x64 compiler that supports `array_set` from this checkout.
 )
 ```
 
-The array form of a typed result is `result<[u64; N], u64>` on internal
+Use `result<[u64; N], u64>` for a checked update of unsigned words on internal
 parameters, returns and locals. The tag leaves room for one to seven
 elements. The reader rejects literal widths outside this range and
 indexes constants in length expressions. Use `oil check` to evaluate
@@ -267,6 +267,33 @@ returns and locals. It checks bracket pairing and length syntax. Use
 lengths from 1 through 8, element types and constant index bounds. For
 additional forms supported by [oarray](../oarray/), index the lowered
 source to navigate the generated records and helper calls.
+
+### Arrays of options
+
+In the [slot example](examples/arrays/slots.oil), `relay` accepts
+`result<[option<bytes>; WIDTH], u64>`. The length in this parameter and
+the one in the local `changed` both link to the definition of `WIDTH`.
+The return preserves the expression `(LAST+1)`.
+
+```bash
+files=(bootstrap/tools/oindex/examples/arrays/{width,slots}.oil)
+out/oindex --calls --name relay "${files[@]}"
+out/oindex --arguments --refs array_get "${files[@]}"
+out/oindex --rename WIDTH SLOTS "${files[@]}"
+```
+
+An element can be `option<u64>`, `option<bool>` or `option<bytes>`.
+Each occupies two words. A fixed array holds one to four elements.
+A checked update returns the copy inside a result, leaving room for
+one to three elements. The reader checks these literal lengths. Use
+`oil check` to evaluate constants and verify inferred types and bounds.
+
+The example infers the type of `[some(0), none]` from its first element.
+An annotation supplies the type for the leading `none` in `original`.
+Reading a slot with `array_get` distinguishes an empty string
+(`ok(some(""))`), an absent value (`ok(none)`) and a miss (`err(index)`).
+The trace prints `row index value` once per update, including on a miss.
+The alias still holds the original three-byte label after both updates.
 
 ## Navigating records
 
@@ -484,9 +511,9 @@ type names separate from local or constant reads.
 
 Only `option<u64>`, `option<bool>` and `option<bytes>` can occupy this
 success position. The error must be `u64`. Use this form on internal
-function parameters, returns and locals. The array in the example
-contains ordinary unsigned words. Arrays of options still require
-[oarray](../oarray/).
+function parameters, returns and locals. The example interprets ordinary
+unsigned words. A checked read from an [array of options](#arrays-of-options)
+returns this result type directly.
 
 ## Navigating enums
 
@@ -696,13 +723,16 @@ The [file-local checks](tests/private_functions.py) compile the native
 example before and after a cursor rename using a temporary compiler
 built from `bootstrap/oil.oil`. The [array checks](tests/native_arrays.py)
 compare snapshot queries, recompile a cross-file constant rename and
-check references in a lowered frame. To also execute the readings example,
-pass a directory of native compilers supporting optional successes as
-the first argument to `verify.sh`. Name them `oil-linux-x64` and
+check references in a lowered frame. The [option array checks](tests/option_arrays.py)
+run the slot example through [oarray](../oarray/) before and after a
+cross-file rename and a compact binding edit. To also execute the readings
+and slot examples directly, pass a directory of native compilers supporting
+arrays of options as the first argument to `verify.sh`. Name them `oil-linux-x64` and
 `oil-linux-arm64` for the targets being run. The suite checks and builds
 the original, a scoped rename and a version with compact bindings. All
-three images must match byte for byte on each target and print
-`missing`, `high`, `normal` and `18446744073709551615` on separate lines.
+three images must match byte for byte on each target for each example.
+The readings program prints `missing`, `high`, `normal` and
+`18446744073709551615` on separate lines.
 The [wildcard checks](tests/wildcards.py) exercise agent context selection,
 repair rejected bindings under `--strict-borrows` and verify the 2 MiB
 candidate limit in the agent's rewrite helper.

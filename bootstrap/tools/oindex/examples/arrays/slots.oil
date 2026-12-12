@@ -1,0 +1,58 @@
+use width;
+
+fn receive(row: [option<bytes>; WIDTH]) -> [option<bytes>; WIDTH] needs { stdout } {
+    write("row ");
+    row
+}
+
+fn offset(i: u64) -> u64 needs { stdout } {
+    write("index ");
+    i
+}
+
+fn replacement() -> option<bytes> needs { stdout } {
+    write("value ");
+    some("")
+}
+
+// A failed update carries the original index through try.
+fn relay(input: result<[option<bytes>; WIDTH], u64>) -> result<[option<bytes>; (LAST + 1)], u64> {
+    let row = try input;
+    ok(row)
+}
+
+fn show(input: result<option<bytes>, u64>) -> unit needs { stdout } {
+    match input {
+        ok(item) {
+            match item {
+                some(text) { write("length "); print(len(text)) }
+                none { print("absent") }
+            }
+        }
+        err(index) { print(index) }
+    }
+}
+
+fn update(i: u64) -> unit needs { stdout } {
+    let original: [option<bytes>; WIDTH] = [none, some("old")];
+    let alias = original;
+    let changed: result<[option<bytes>; WIDTH], u64> =
+        array_set(receive(original), offset(i), replacement(),);
+    match relay(changed) {
+        ok(copy) { show(array_get(copy, i)) }
+        err(index) { print(index) }
+    };
+    show(array_get(alias, LAST))
+}
+
+fn main() -> unit needs { stdout } {
+    let counts = [some(0), none];
+    match counts[0] { some(n) { print(n) } none { print("absent") } };
+    let flags: [option<bool>; 4] = [none, some(false), none, none];
+    match flags[LAST] { some(on) { print(if on { "true" } else { "false" }) } none { print("absent") } };
+    let labels = [some("first"), some("last")];
+    show(array_get(array_with(labels, LAST, none), LAST));
+    show(array_get(labels, 18446744073709551615));
+    update(LAST);
+    update(18446744073709551615)
+}
