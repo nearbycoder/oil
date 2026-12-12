@@ -852,8 +852,44 @@ fn word_assertion(tag: u64, previous: u64, current: u64) -> bool {
         (kind == 4 && !left && valid_left) || (kind == 5 && !right && valid_right)
 }
 
+// One Thompson transition, including zero-width assertions immediately
+// before the current scalar. A final transition takes no consuming edges.
+fn advance(entry_pc: u64, c: u64, first: bool, last: bool) -> unit needs { native } {
+    let queue = cell(38);
+    let other = if queue == 1462000 { 1471000 } else { 1462000 };
+    inc(109);
+    for k in range(cell(108)) {
+        let pc = cell(wrap_add(queue, k));
+        set(wrap_add(1453000, pc), cell(109))
+    };
+    if first || cell(8) <= 1 { activate(entry_pc) };
+    set(110, 0);
+    set(111, 0);
+    while cell(111) < cell(108) && cell(112) == 0 {
+        let pc = cell(wrap_add(queue, cell(111)));
+        let op = cell(wrap_add(1435000, pc));
+        let val = cell(wrap_add(1444000, pc));
+        let next = wrap_add(pc, 1);
+        if op == 1 || op == 2 { activate(val) };
+        if op == 2 || op == 6 { activate(next) };
+        if op == 3 && (first || (val != 0 && cell(207) == 10) ||
+                (val == 2 && cell(207) == 13 && c != 10)) { activate(next) };
+        if op == 4 && (last || (val == 1 && c == 10) ||
+                (val == 2 && (c == 13 || (c == 10 && cell(207) != 13)))) { activate(next) };
+        if op == 7 && word_assertion(val, cell(207), c) { activate(next) };
+        if op == 5 { set(112, 1) };
+        if op >= 8 && !last && c <= 1114111 && consumes(op, val, c) {
+            set(wrap_add(other, cell(110)), next);
+            inc(110)
+        };
+        inc(111)
+    };
+    set(38, other);
+    set(207, c);
+    set(108, cell(110))
+}
+
 fn execute(start: u64, n: u64, entry_pc: u64) -> bool needs { native } {
-    let search = cell(8) <= 1;
     set(38, 1462000);
     set(108, 0);
     set(112, 0);
@@ -864,41 +900,74 @@ fn execute(start: u64, n: u64, entry_pc: u64) -> bool needs { native } {
         let raw = if i < n { cell(wrap_add(start, i)) } else { 0 };
         let decode = raw >= 128 && cell(8) != 3;
         let c = if decode { scalar_at(start, n, i) } else { raw };
-        let queue = cell(38);
-        let other = if queue == 1462000 { 1471000 } else { 1462000 };
-        inc(109);
-        for k in range(cell(108)) {
-            let pc = cell(wrap_add(queue, k));
-            set(wrap_add(1453000, pc), cell(109))
-        };
-        if i == 0 || search { activate(entry_pc) };
-        set(110, 0);
-        set(111, 0);
-        while cell(111) < cell(108) && cell(112) == 0 {
-            let pc = cell(wrap_add(queue, cell(111)));
-            let op = cell(wrap_add(1435000, pc));
-            let val = cell(wrap_add(1444000, pc));
-            let next = wrap_add(pc, 1);
-            if op == 1 || op == 2 { activate(val) };
-            if op == 2 || op == 6 { activate(next) };
-            if op == 3 && (i == 0 || (val != 0 && cell(207) == 10) ||
-                    (val == 2 && cell(207) == 13 && c != 10)) { activate(next) };
-            if op == 4 && (i == n || (val == 1 && c == 10) ||
-                    (val == 2 && (c == 13 || (c == 10 && cell(207) != 13)))) { activate(next) };
-            if op == 7 && word_assertion(val, cell(207), c) { activate(next) };
-            if op == 5 { set(112, 1) };
-            if op >= 8 && i < n && c <= 1114111 && consumes(op, val, c) {
-                set(wrap_add(other, cell(110)), next);
-                inc(110)
-            };
-            inc(111)
-        };
-        set(38, other);
-        set(207, c);
-        set(108, cell(110));
+        advance(entry_pc, c, i == 0, i == n);
         set(115, wrap_add(i, if decode && c <= 1114111 { utf8_width(c) } else { 1 }))
     };
     cell(112) != 0
+}
+
+// Lazily determinize a single pattern for packed ASCII basenames. A row
+// maps each byte (including the name's final NUL) to a state number.
+// 0 is unknown, 1 accepts, 2 rejects, 3 is the distinguished start state.
+// Cells 28100..28195 index the queues in 98000..99999, used only when
+// there is no literal. Bytes 226400..238687 hold the 96 rows of 128.
+// Cells 231 and 232 are the next state and queue address, 233 is scratch.
+fn start_cache() -> unit needs { native } {
+    set(231, 4);
+    set(232, 98002);
+    set(28103, 98000);
+    set(98000, 0);
+    set(98001, 0)
+}
+
+fn same_queue(state: u64, previous: u64, count: u64, queue: u64) -> bool needs { native } {
+    let record = cell(wrap_add(28100, state));
+    let start = wrap_add(record, 2);
+    cell(record) == previous && cell(wrap_add(record, 1)) == count &&
+        fold i in range(count) with equal_pc = true {
+            equal_pc && cell(wrap_add(start, i)) == cell(wrap_add(queue, i))
+        }
+}
+
+// For ASCII input, assertions can distinguish CR, LF, word and non-word
+// predecessors. Record this context along with the exact queue of PCs.
+fn queue_state(c: u64) -> u64 needs { native } {
+    let previous = if c == 13 || c == 10 { c } else { if shorthand(119, c, true) { 97 } else { 0 } };
+    let count = cell(108);
+    let queue = cell(38);
+    let state = cell(231);
+    set(233, 4);
+    while cell(233) < state && !same_queue(cell(233), previous, count, queue) { inc(233) };
+    if cell(233) < state { cell(233) } else {
+        let record = cell(232);
+        let start = wrap_add(record, 2);
+        let end = wrap_add(start, count);
+        if state == 96 || end > 100000 {
+            // Retry this name with the NFA and disable the cache for the walk.
+            set(231, 0);
+            0
+        } else {
+            set(wrap_add(28100, state), record);
+            set(record, previous);
+            set(wrap_add(record, 1), count);
+            copy(start, queue, count);
+            set(232, end);
+            inc(231);
+            state
+        }
+    }
+}
+
+fn cache_edge(state: u64, c: u64, edge: u64) -> u64 needs { native } {
+    let record = cell(wrap_add(28100, state));
+    set(38, 1462000);
+    set(108, cell(wrap_add(record, 1)));
+    set(207, cell(record));
+    set(112, 0);
+    copy(1462000, wrap_add(record, 2), cell(108));
+    advance(0, c, state == 3, c == 0);
+    let next = if cell(112) != 0 { 1 } else { if c == 0 { 2 } else { queue_state(c) } };
+    packed_set(edge, next)
 }
 
 fn matches(start: u64, n: u64) -> bool needs { native } {

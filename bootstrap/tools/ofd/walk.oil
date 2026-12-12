@@ -1141,10 +1141,27 @@ fn literal_at(at: u64, length: u64) -> bool needs { native } {
     }
 }
 
-fn packed_literal(name: u64, n: u64, end: u64) -> bool needs { native } {
+// packed_dir_read supplies the NUL immediately after the basename. Stop
+// trusting cached edges at the first non-ASCII byte and retry that name.
+fn cached_name(name: u64, n: u64) -> bool needs { native } {
+    let initial = if cell(231) == 0 { 0 } else { 3 };
+    let final = fold i in range(wrap_add(n, 1)) with state = initial {
+        if state < 3 { state } else {
+            let c = packed_get(wrap_add(name, i));
+            if c >= 128 { 0 } else {
+                let edge = wrap_add(wrap_add(226400, wrap_mul(state, 128)), c);
+                let next = packed_get(edge);
+                if next == 0 { cache_edge(state, c, edge) } else { next }
+            }
+        }
+    };
+    if final == 0 { matches(unpack_name(name, n), n) } else { final == 1 }
+}
+
+fn packed_pattern(name: u64, n: u64, end: u64) -> bool needs { native } {
     let length = cell(227);
     let anchors = cell(228);
-    if n < length { false } else {
+    if length == 0 { cached_name(name, n) } else { if n < length { false } else {
         // A non-ASCII scalar can fold to one ASCII byte. Use the regular
         // matcher before comparing byte lengths or positions in that case.
         if cell(23) == 0 && cell(8) != 3 && packed_find_special(name, n, 0) != end {
@@ -1164,7 +1181,7 @@ fn packed_literal(name: u64, n: u64, end: u64) -> bool needs { native } {
                 cell(230) < limit
             }
         }
-    }
+    } }
 }
 
 // Keep one packed copy of a directory's displayed prefix. Bytes 320000
@@ -1173,7 +1190,7 @@ fn ordinary_run(at: u64, limit: u64, prefix: u64) -> unit needs { native, stdout
     let visible = cell(30) >= cell(5);
     let hidden = cell(0) == 1;
     let ext = cell(3);
-    let literal = cell(227) != 0;
+    let all_names = cell(27) == 1;
     let last = if ext == 1 { cell(wrap_add(2048, cell(2048))) } else { 0 };
     let quick = last >= 97 && last <= 122;
     let maximum = cell(18);
@@ -1196,7 +1213,7 @@ fn ordinary_run(at: u64, limit: u64, prefix: u64) -> unit needs { native, stdout
                     }
                 }
             };
-            if hit && (!literal || packed_literal(name, n, end)) {
+            if hit && (all_names || packed_pattern(name, n, end)) {
                 if cell(40) == 0 {
                     emit(child(unpack_name(name, n), n, prefix), false)
                 } else {

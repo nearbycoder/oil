@@ -135,6 +135,13 @@ This includes fixed strings, exact names, literal regexes with optional
 `^` and `$` anchors, and literal globs with optional leading or trailing
 `*`. Case-insensitive Unicode searches use the general matcher when a
 filename contains non-ASCII bytes.
+
+For other single basename patterns in these listings, the matcher caches
+Thompson transitions for ASCII bytes across files. It stores up to 93
+states, including the initial state, with 2,000 cells for their queues.
+On a non-ASCII byte it retries the name with the general matcher.
+Exhausting either cache limit disables caching for the rest of the walk
+without affecting which files match.
 Up to 128 search patterns share 4,096 bytes including one byte of bookkeeping
 per extra pattern. The compiler accepts up to 256 nested groups including
 the outer expression, 8,192 instructions and repeat counts through 4,096.
@@ -157,5 +164,5 @@ Run `bootstrap/tools/ofd/verify.sh` with Python 3 and fd available. Set
 The checks compare executable bytes across seeds, output and status on
 private trees, nested patterns and ignore rules, the ordering transition,
 raw Unix filenames, link cycles and the 16,384-file fixture. The fixture
-checks file and extension listings, anchored regexes, a glob and a literal
-substring. Only the large listings compare sorted records.
+checks file and extension listings, anchored regexes, alternation, character
+classes, a glob and a literal substring. Only the large listings compare sorted records.

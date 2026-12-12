@@ -168,6 +168,30 @@ def literal_basenames():
     ])
 
 
+def cached_patterns():
+    # Reuse the same transitions with different previous word and newline
+    # contexts, invalid bytes, multiple roots and an active ignore file.
+    for name in ["foo", "foo.bar", "afoo", "a-foo", "1foo", "_foo", "foo1", "foo-",
+                 "x\rfoo", "x\nfoo", "x\r\nfoo", "foo\r\nbar", "foo\nbar", "foo\rbar",
+                 "foo\udcff", "\udcfffoo", "ſample", "sample", "src/foo", "src/bar",
+                 "src/log-01.rs", "src/log-02.txt", "src/log-03.RS", "skip/foo"]:
+        write(name)
+    write("skip/.ignore", b"foo\n")
+    for size in [1, 79, 80, 81, 127, 128, 129, 240]:
+        write("a" * size)
+    compare([[pattern] for pattern in [
+        r"\bfoo\b", r"\Bfoo", r"foo\B", r"\Afoo\z", r"(?m)^foo$", r"(?mR)^foo$",
+        r"(?mR)^bar", r"^(?:foo|bar|qux)$", r"^(a?)*$", r"(?i)^(sa|fo).+",
+        # More distinct states or queued PCs than the bounded cache holds.
+        r"^a{128}$", r"a{80}$", r"^a{128}x?$|foo",
+    ]])
+    compare([
+        ["--search-path=src", "--search-path=skip", r"(foo|log-\d+)"],
+        ["-g", "log-0[1-3].{rs,txt}"], ["-I", "-e", "rs", r"^log-0[13]"],
+        ["-0", "-tf", r"(?m)^(foo|bar)$"], ["-q", "^(ab|c)+$"],
+    ])
+
+
 def unicode_names():
     for name in ["Δλ.rs", "ΛΣ.rs", "src/λx.rs", "λλλ.rs", "测试.rs", "café.txt", "CafÉ.TXT",
                  "mod.rs", "mod.RS", "MOD.rs", "module.rſ", "module.rS", "foo.K", "foo.K",
@@ -621,12 +645,15 @@ def benchmark():
         [*flags, "", "."], [*flags, "-e", "rs", "", "."],
         [*flags, "-g", "*.rs", "."], [*flags, r"\.rs$", "."],
         [*flags, "-0", "-F", "art01", "."], [*flags, "^part01", "."],
+        [*flags, r"part[0-9]+\.rs$", "."], [*flags, r"^part\d{3}\.(rs|oil)$", "."],
+        [*flags, "-0", r"p.*(01|13|07).*\.(rs|md)$", "."],
     ], unordered=True)
 
 
 if __name__ == "__main__":
     for check in [
-        interface, regular, matching, literal_basenames, unicode_names, regex_escapes, boundaries, regex_modes, classes,
+        interface, regular, matching, literal_basenames, cached_patterns, unicode_names,
+        regex_escapes, boundaries, regex_modes, classes,
         formatting, colors, custom_colors, path_modes,
         roots, dates, durations, owners, sizes, ignores, ignore_alternatives,
         ancestor_ignores, global_ignores, worktrees,
