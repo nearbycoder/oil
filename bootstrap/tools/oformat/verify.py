@@ -28,15 +28,20 @@ def encode(value, ascii=False):
     return json.dumps(value, ensure_ascii=ascii, separators=(",", ":")).encode()
 
 
-def run(data, flags=(), status=0):
+def compare(programs, data=b"", flags=(), status=0):
     wire = None
-    for cmd in commands:
+    for cmd in programs:
         result = subprocess.run([*cmd, *flags], input=data, capture_output=True, timeout=45)
         assert (result.returncode, result.stderr) == (status, b""), (
             cmd, result.returncode, result.stderr, result.stdout[:512])
         if wire is not None:
-            assert wire == result.stdout, "target responses differ"
+            assert wire == result.stdout, (cmd, "target responses differ")
         wire = result.stdout
+    return wire
+
+
+def run(data, flags=(), status=0):
+    wire = compare(commands, data, flags, status)
     assert wire.endswith(b"\n") and wire.count(b"\n") == 1
     reply = json.loads(wire)
     assert reply["schema"] == schema and reply["ok"] is (status == 0)
@@ -120,7 +125,7 @@ def check(source, *flags, version=17, path=uri, ascii=False, again=False):
     if again:
         clean = run(encode(request(actual)), flags)
         assert clean["changed"] is False and clean["edit"]["edits"] == []
-    return len(edits)
+    return actual, edits
 
 
 def examples():
@@ -147,9 +152,10 @@ def examples():
     for name in ("arrays", "array-set"):
         arrays = Path("tools/ofmt/tests", name + ".oil").read_bytes()
         compact = subprocess.check_output([formatter, "--compact"], input=arrays, timeout=10)
-        assert subprocess.check_output([formatter], input=compact, timeout=10) == arrays
-        assert check(compact, again=True) > 0
-        assert check(compact, "--width", "40", "--crlf", ascii=True, again=True) > 0
+        restored, edits = check(compact, again=True)
+        assert restored == arrays and edits
+        _, edits = check(compact, "--width", "40", "--crlf", ascii=True, again=True)
+        assert edits
     # Escapes in identity fields and keys must compare by decoded value.
     raw = encode(request(b"x", version=0)).replace(b'"uri"', b'"ur\\u0069"', 1)
     raw = raw.replace("🌱".encode(), b"\\ud83c\\udf31", 1).replace(b'"version":0', b'"version":-0', 1)
@@ -168,6 +174,116 @@ def refused(data, code, *flags):
     reply = run(data if isinstance(data, bytes) else encode(data), flags, status=2)
     assert reply["code"] == code and "edit" not in reply and "edits" not in reply, reply
     return reply
+
+
+def utf16_point(prefix):
+    lines = re.split(r"\r\n?|\n", prefix)
+    return len(lines) - 1, len(lines[-1].encode("utf-16-le")) // 2
+
+
+def move_point(point, edits):
+    """Translate a token interior through the original LSP ranges, last edit first."""
+    for edit in reversed(edits):
+        start, end = [(p["line"], p["character"]) for p in
+                      (edit["range"]["start"], edit["range"]["end"])]
+        if point < start:
+            continue
+        assert point >= end
+        lines, chars = utf16_point(edit["newText"])
+        line, col = point
+        if line == end[0]:
+            col += chars - end[1] + (0 if lines else start[1])
+        point = line + lines + start[0] - end[0], col
+    return point
+
+
+def diagnostics():
+    work = Path(native).parent / "diagnostics"
+    work.mkdir()
+    compilers = [[*cmd[:-1], cmd[-1] + "-oil"] for cmd in commands]
+    mappers = [[*cmd[:-1], cmd[-1] + "-ounmap"] for cmd in commands]
+    original, rewritten, compact = (work / (name + ".oil") for name in ("original", "rewritten", "compact"))
+    table, report = work / "map.json", work / "report.json"
+    strict = ("--must-use", "--strict-borrows")
+
+    for name in ("lookup", "contexts", "order"):
+        source = Path("tests/result-options", name + ".oil").read_bytes()
+        small = subprocess.check_output([formatter, "--compact"], input=source, timeout=10)
+        after, edits = check(small, "--width", "40", "--crlf", again=True)
+        assert edits
+        rewritten.write_bytes(after)
+        assert compare(compilers, flags=("check", *strict, rewritten)) == b""
+
+    def diagnose(path, data, detail):
+        path.write_bytes(data)
+        flags = ("check", "--json", "--detail" if detail else "--all", *strict, path)
+        raw = compare(compilers, flags=flags, status=2)
+        issue, = json.loads(raw)["diagnostics"]
+        rows = [issue]
+        if detail:
+            assert (issue["code"], issue["callee"], issue["argumentIndex"], issue["parameter"],
+                    issue["expectedType"], issue["actualType"]) == (
+                "call.type", "take", 1, "item", "result<option<bool>,u64>", "result<option<u64>,u64>")
+            rows.append(issue["declaration"])
+        else:
+            assert issue["code"] == "check"
+        offsets = []
+        for row in rows:
+            at = row["byte"]
+            assert (row["file"], row["combinedByte"], row["line"], row["column"]) == (
+                str(path), at, data.count(b"\n", 0, at) + 1, at - data.rfind(b"\n", 0, at))
+            offsets.append(at)
+            if detail:
+                # The exclusive end can sit in a deleted gap. Use the last
+                # included byte of each nonempty argument and parameter.
+                assert row["endByte"] > at
+                offsets.append(row["endByte"] - 1)
+        return raw, issue["message"], offsets
+
+    def case(source, message, expected, detail=False):
+        after, edits = check(source, "--width", "40", "--crlf", ascii=True, again=True)
+        small = subprocess.check_output([formatter, "--compact"], input=source, timeout=10)
+        raw, error, offsets = diagnose(compact, small, detail)
+        assert error == message, raw
+        report.write_bytes(raw)
+        points = []
+        for path, data in ((original, source), (rewritten, after)):
+            _, error, direct = diagnose(path, data, detail)
+            assert error == message
+            table.write_bytes(subprocess.check_output([formatter, "--compact", "--json"], input=data, timeout=10))
+            args = [path, compact, table]
+            if detail:
+                args.extend(map(str, offsets))
+            else:
+                args = ["--all", report, *args]
+            flags = ["--expect-input", hashlib.sha256(data).hexdigest(), *args]
+            rows = json.loads(compare(mappers, flags=flags))["results"]
+            assert [row["byte"] for row in rows] == direct, rows
+            if path == original:
+                assert direct == expected, direct
+            points.append([utf16_point(data[:byte].decode()) for byte in direct])
+        assert [move_point(p, edits) for p in points[0]] == points[1], points
+
+    # Two '=' characters following '>' can start different compiler tokens.
+    head = 'fn main()->unit{let label="🌱π";let x:result<option<bytes>,u64'.encode()
+    for suffix, message in [(b">= @=ok(none)", "expected expression"),
+                            (b"> // bind\r\n @==ok(none)", "="),
+                            (b">=ok(@some(false))", "result payload type mismatch"),
+                            (b"> =@try lookup(0)", "try binding cannot have a type annotation")]:
+        left, right = (head + suffix + b";}").split(b"@")
+        case(left + right, message, [len(left)])
+    source = b"fn f(x:result<option<bytes>=,u64>)->unit{}fn main()->unit{}"
+    case(source, ">", [source.index(b">=")])
+    source = b"fn main()->unit{let t:result<option<option<u64>>,u64>=ok(none);}"
+    case(source, "invalid option payload type", [source.index(b"option<u64>")])
+    head = ('fn take(a:result<option<bytes>,u64>, // parameter 🌻\r\nitem:result<option<bool>,u64>)->unit{'
+            'let _discard_a=a;let _discard_b=item;}fn source(i:u64,b:bool)->result<option<u64>,u64>{'
+            'if b{ok(some(i))}else{ok(none)}}fn main()->unit{take(ok(some("🌱")),').encode()
+    bad = 'source( // call 🌟\r\nwrap_add(20,22),1>=0)'.encode()
+    param = head.index(b"item:")
+    case(head + bad + b" // end\n)}", "argument type mismatch",
+         [len(head), len(head + bad) - 1, param, param + 3], detail=True)
+    print("Matched compiler and ounmap bytes with UTF-16 ranges across annotation and call edits")
 
 
 def errors():
@@ -216,6 +332,19 @@ def errors():
     assert refused(request(source), "groups")["byte"] == source.index(b")")
     source = 'write("🌱");let r:result<[u64;2],u64>=array_set([1,2],0,wrap_add(4,2]);'.encode()
     assert refused(request(source), "groups")["byte"] == source.rindex(b"]")
+    prefix = 'write("🌱");\r\nlet r:result<option<// π\n'.encode()
+    for suffix, code in [(b"bytes@],u64>=ok(none);", "groups"),
+                         (b"bytes>,u64>=ok(some(lookup(1@]));", "groups"),
+                         (b'bytes>,u64> =ok(some(@"unfinished', "lex")]:
+        left, right = (prefix + suffix).split(b"@")
+        source = left + right
+        problem = refused(request(source), code)
+        assert problem["byte"] == len(left)
+        for mode in ("--edits", "--compact"):
+            raw = compare([[formatter]], source, (mode, "--json"), status=2)
+            row = json.loads(raw)
+            assert (row["code"], row["byte"], row["message"]) == (code, len(left), problem["message"])
+            assert "edits" not in row and "tokens" not in row
     usage = b"Usage: oformat [--width N] [--crlf] < request.json\n"
     for cmd in commands:
         for flags in (["--check"], ["file"], ["--width"], ["--width", "039"], ["--width", "241"],
@@ -253,7 +382,8 @@ def corpus():
     count = 0
     for path in paths:
         try:
-            count += check(path.read_bytes(), path=path.resolve().as_uri())
+            _, edits = check(path.read_bytes(), path=path.resolve().as_uri())
+            count += len(edits)
         except Exception as exc:
             raise AssertionError(path) from exc
     print(f"Reconstructed ofmt bytes and checked {count} edits across {len(paths)} bootstrap sources")
@@ -261,6 +391,7 @@ def corpus():
 
 if __name__ == "__main__":
     examples()
+    diagnostics()
     errors()
     bounds()
     corpus()

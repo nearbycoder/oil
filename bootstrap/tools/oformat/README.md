@@ -83,6 +83,12 @@ Comment text, including trailing spaces, and literal spelling survive.
 Before emitting edits it checks the stored ranges, whitespace and unchanged
 bytes against the complete formatted output.
 
+For example, `let r:result<option<bytes>,u64>=ok(some("sample"));`
+keeps the joined `>=` token. At width 40 the initializer starts on a
+new line. If a space or comment separates `>` from `=`, the edits keep
+them as two tokens. A balanced but incomplete assignment can still
+produce edits. Check the rewritten buffer for compiler diagnostics.
+
 ## Failures and limits
 
 A rejected request exits 2 with `schema`, `ok: false` and `code`, without an
@@ -117,6 +123,15 @@ stale guards, malformed requests and limits. They reconstruct the
 examples from compact input. The tests cover UTF-16 positions after a
 supplementary character, comments inside array result types, joined `>=`
 tokens and nested calls with CRLF output.
+
+The verifier rebuilds the native compiler and checks the
+[optional success examples](../../tests/result-options/) after applying
+edits to compact input. For invalid annotations and calls, it translates
+UTF-16 positions through the edits and compares fresh diagnostics with
+[ounmap](../ounmap/) on both snapshots. It checks the first and last
+included bytes of the bad argument and its parameter. Lexical and
+delimiter errors must instead report the original byte with no edits.
+
 Set `QEMU_AARCH64` on x64 or
 `QEMU_X86_64` on ARM64 to run both targets and compare binaries from both
 seeds as well as response bytes.

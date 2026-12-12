@@ -1,8 +1,10 @@
+// Layout reuses cell 7 to track a continued if or match in this group.
 // Cell 20 holds the indentation to carry through a multiline group.
 // A binding can continue through a block, such as the arms of a match.
 // A wrapped condition ends before its body.
 const CONTINUATION: u64 = 33554432;
 const BINDING_CONTINUATION: u64 = CONTINUATION | 1073741824;
+const RESUME_BINDING: u64 = 2147483648;
 
 // Write only into the pending span. A delimiter, string or size error
 // leaves stdout empty, even when it occurs near the end of a module.
@@ -265,10 +267,9 @@ fn line_count(i: u64, depth: u64, k: u64, closer: bool) -> u64 needs { native } 
     }
 }
 
-// At a constant's '=' first try to fit the whole initializer. After a
-// type argument list, leave room through the opening '(' of a call.
-// Its arguments wrap independently. Otherwise measure only the next
-// term to avoid rescanning a long chain at every operator.
+// After a type argument list, measure through single-argument wrappers
+// like ok(some(x)). Only a comma or comment lets the argument list
+// break at '('. A constant still budgets for its whole initializer.
 fn wrap_expression(i: u64, indent: u64) -> bool needs { native } {
     let prior = kind(wrap_sub(i, 1));
     let typed = prior == 262 || (prior == 61 && kind(wrap_sub(i, 2)) == 262);
@@ -278,8 +279,10 @@ fn wrap_expression(i: u64, indent: u64) -> bool needs { native } {
     while cell(18) <= cell(4) && cell(19) <= cell(22) {
         let j = cell(18);
         let k = kind(j);
-        if (!initializer && expression_break(j)) || (typed && k == 40) || k == 123 ||
-            closing(k) || k == 44 || k == 59 || k == 258 {
+        let list = typed && k == 40 && (cell(metadata(j)) & (4194304 | 8388608)) != 0;
+        let end = closing(k) && partner(j) < i;
+        if (!initializer && expression_break(j)) || list || k == 123 || end || k == 44 ||
+            k == 59 || k == 258 {
             if k != 258 && k != 125 {
                 if space_before(j) {
                     add_to(19, 1)
@@ -291,7 +294,7 @@ fn wrap_expression(i: u64, indent: u64) -> bool needs { native } {
             if space_before(j) {
                 add_to(19, 1)
             };
-            if k == 40 || k == 91 || k == 261 {
+            if (k == 40 && !typed) || k == 91 || k == 261 {
                 add_to(19, cell(metadata(j)) / 4294967296);
                 set(18, wrap_add(partner(j), 1))
             } else {
@@ -329,14 +332,23 @@ fn pending_operand(i: u64) -> bool needs { native } {
 
 fn layout() -> unit needs { native, stdout } {
     set(6, 0);
+    set(7, 0);
     let final_depth = fold t in range(cell(4)) with depth = 0 {
         let i = wrap_add(t, 1);
         let k = kind(i);
         let closer = closes_block(i, k);
-        let indent = if closer {
+        // A continued if or match owns one level until its statement
+        // ends. A fragment may end at a comma or enclosing delimiter.
+        let base = if cell(7) != 0 && (k == 59 || k == 44 || closing(k)) {
+            set(7, 0);
             wrap_sub(depth, 1)
         } else {
             depth
+        };
+        let indent = if closer {
+            wrap_sub(base, 1)
+        } else {
+            base
         };
         if t != 0 {
             let n = line_count(i, indent, k, closer);
@@ -379,16 +391,38 @@ fn layout() -> unit needs { native, stdout } {
         if k != 258 {
             set(6, i)
         };
-        if opens_block(i, k) {
-            wrap_add(indent, wrap_add(1, continuation_indent(i)))
-        } else {
-            if k == 40 || k == 91 || k == 261 {
-                wrap_add(indent, continuation_indent(i))
+        if opening(k) {
+            // Nested statements can have their own continuations.
+            if cell(7) != 0 {
+                add_to(metadata(partner(i)), RESUME_BINDING);
+                set(7, 0)
+            };
+            let inner = wrap_add(indent, continuation_indent(i));
+            if opens_block(i, k) {
+                wrap_add(inner, 1)
             } else {
+                inner
+            }
+        } else {
+            if closing(k) {
+                if (cell(metadata(i)) & RESUME_BINDING) != 0 {
+                    set(7, 1)
+                };
                 if continuation_indent(i) == 1 {
                     set(20, cell(metadata(i)) & BINDING_CONTINUATION)
                 };
                 wrap_sub(indent, continuation_indent(i))
+            } else {
+                // Count the binding before its predicate so wrapping a
+                // condition or crossing a comment cannot erase the indent.
+                if cell(20) == BINDING_CONTINUATION && cell(7) == 0 &&
+                    (is_word(i, "if") || is_word(i, "match")) {
+                    set(7, 1);
+                    set(20, 0);
+                    wrap_add(indent, 1)
+                } else {
+                    indent
+                }
             }
         }
     };

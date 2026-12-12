@@ -184,10 +184,10 @@ def diagnostics(work, compiler, formatter):
 
 def verify(temp, host, other, emulator):
     work = Path(temp)
-    compiler = work / "compiler"
+    compiler = work / f"before-{host}"
     diagnostics(work, [compiler], [work / host])
     if emulator:
-        cross = [emulator, f"seeds/oil-linux-{other}"]
+        cross = [emulator, work / f"before-{other}"]
         diagnostics(work, cross, [emulator, work / other])
     print("Mapped compact private function and array diagnostics to original and formatted source spans")
     rng = random.Random(1963)
@@ -198,6 +198,11 @@ def verify(temp, host, other, emulator):
     unsigned = Path("tools/ofmt/tests/unsigned.oil")
     cases.append(("unsigned", "build", (unsigned.read_bytes(),), (), 0))
     examples = {"unsigned": b"127\n2\n65535\n"}
+    lookups = ("lookup", "contexts", "order")
+    for name in lookups:
+        path = Path("tests/result-options", name + ".oil")
+        examples[name] = path.with_suffix(".out").read_bytes()
+        cases.append((name, "build", (path.read_bytes(),), (), 0))
     suites = ("typed", "updates", "generic-records", "match-guards", "wildcards", "option", "record-options")
     for suite in suites:
         paths = sorted(Path("tests", suite, "pass").glob("*.oil"))
@@ -266,7 +271,7 @@ def verify(temp, host, other, emulator):
                 if name not in modules or index == 0:
                     versions[tag].append(path)
         outputs = []
-        flags = STRICT if name in ("array-set", "update") else ()
+        flags = STRICT if name in ("array-set", "update", *lookups) else ()
         for arch in (host, other):
             images = []
             for tag, paths in versions.items():
@@ -301,7 +306,7 @@ def verify(temp, host, other, emulator):
             outputs.append(output)
         assert outputs[0] == outputs[-1], name
     print("Verified imports, private helpers, constants, native arrays, array_set, unsigned bounds, borrowed slices, "
-          "typed results, options, option fields, generic records, updates, try, effects, folds, loops, match guards, "
+          "typed results, optional successes, options, option fields, generic records, updates, try, effects, folds, loops, match guards, "
           "signed arithmetic, wildcards and replay after formatting and compaction")
 
 

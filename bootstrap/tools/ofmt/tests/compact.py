@@ -63,6 +63,19 @@ def verify(command):
     case(updates, projection)
     case(invoke(updates, "--width", "40", "--crlf"), projection)
     case(invoke(projection), projection)
+    # Within a type the inner '>' ends option. Only the outer '>' can
+    # share an assignment. Even invalid edits must preserve >= = vs > ==.
+    lookups = (b"let a:result<option< // kind\r\nbytes>,u64>=ok(some(label()));"
+               b"let b:result<option<bool>,u64> // bind\n =ok(some(i >= 2));"
+               b"let c:result<option<u64>,u64>= =lookup(1);"
+               b"let d:result<option<u64>,u64> // incomplete\n ==lookup(2);")
+    projection = (b"let a:result<option<bytes>,u64>=ok(some(label()));"
+                  b"let b:result<option<bool>,u64> =ok(some(i>=2));"
+                  b"let c:result<option<u64>,u64>==lookup(1);"
+                  b"let d:result<option<u64>,u64> ==lookup(2);")
+    case(lookups, projection)
+    case(invoke(lookups, "--width", "40", "--crlf"), projection)
+    case(invoke(projection), projection)
     # Check the native map on both sides of a pretty-print pass. Include
     # both kinds of minus before either spelling of the closing angle.
     fragments = b"..= =; ..= ==; ..== =; ..=== ==; ..====; R(. . =); ..= // gap\n ==;"

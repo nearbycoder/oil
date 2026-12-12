@@ -11,6 +11,10 @@ trap 'rm -rf -- "$tmp"' EXIT
 for target in "$host" "$other"; do
     tools/oformat/build.sh "$tmp/$target" "$target"
     python3 -B tests/targets/check_elf.py "$target" "$tmp/$target"
+    if [[ $target == "$host" || -n $emulator ]]; then
+        "seeds/oil-$host" build oil.oil -o "$tmp/$target-oil" --target "$target"
+        tools/ounmap/build.sh "$tmp/$target-ounmap" "$target"
+    fi
     if [[ -n $emulator ]]; then
         OIL_SEED="seeds/oil-$other" OIL_EMULATOR="$emulator" \
             tools/oformat/build.sh "$tmp/cross-$target" "$target"

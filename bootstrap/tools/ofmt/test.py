@@ -415,6 +415,39 @@ def typed_results():
               b"match c {\n    C.No(x) {\n        0\n    }\n    C.Yes(y) {\n        1\n    }\n}\n")
 
 
+def option_results():
+    # The semicolon fits at byte 44 only with a joined assignment.
+    for gap in (b"", b" "):
+        prefix = b"let r: result<option<bytes>, u64>" + gap + b"="
+        source = b"let r:result<option<bytes>,u64>" + gap + b"=ok(none);"
+        canonical(source, prefix + (b"\n    " if gap else b" ") + b"ok(none);\n", ("--width", "44"))
+        # Preserve all closing parentheses when measuring a single argument.
+        for call in (b'ok(some("sample"))', b"ok((none))", b"lookup(0)"):
+            canonical(prefix + call + b";", prefix + b"\n    " + call + b";\n", ("--width", "40"))
+    # The first real break opportunity is inside the innermost call.
+    canonical(b"let r:result<option<u64>,u64>=ok(some(f(x,y)));",
+              b"let r: result<option<u64>, u64>= ok(some(f(\n    x,\n    y\n)));\n", ("--width", "43"))
+    canonical(b"let r:result<option<u64>,u64> =ok(some(f(x,y)));",
+              b"let r: result<option<u64>, u64> =\n    ok(some(f(x, y)));\n", ("--width", "43"))
+    narrow = ("--width", "40")
+    canonical(b"let r:result<option<bytes>,u64>=if valid(a)&&valid(b)&&valid(long_name){"
+              b'ok(some("yes"))}// no\nelse{ok(none)};next()',
+              b"let r: result<option<bytes>, u64>=\n    if valid(a) && valid(b) &&\n"
+              b'        valid(long_name) {\n        ok(some("yes"))\n    } // no\n'
+              b"    else {\n        ok(none)\n    };\nnext()\n", narrow)
+    canonical(b"let r:result<option<bool>,u64> =match read(first,second)// subject\n"
+              b"{ok(x){ok(x)}err(i){err(i)}};next()",
+              b"let r: result<option<bool>, u64> =\n    match read(first, second) // subject\n"
+              b"    {\n        ok(x) {\n            ok(x)\n        }\n"
+              b"        err(i) {\n            err(i)\n        }\n    };\nnext()\n", narrow)
+    canonical(b"let r:result<option<bool>,u64>=// c\nif check{let s:result<option<u64>,u64>=// i\n"
+              b"if flag{ok(none)}else{ok(some(0))};use(s)}else{ok(none)};next()",
+              b"let r: result<option<bool>, u64>= // c\n    if check {\n"
+              b"        let s: result<option<u64>, u64>= // i\n            if flag {\n"
+              b"                ok(none)\n            } else {\n                ok(some(0))\n"
+              b"            };\n        use(s)\n    } else {\n        ok(none)\n    };\nnext()\n", narrow)
+
+
 def option_types():
     # Payloads, bindings and labels use ordinary names in expressions.
     canonical(b"let x:option < bytes >=none;let some=7;let none=8;Flags(check:option<limit,on:some>none)",
@@ -568,6 +601,7 @@ def formatting():
     record_updates()
     enum_payloads()
     typed_results()
+    option_results()
     option_types()
     option_fields()
     callbacks()

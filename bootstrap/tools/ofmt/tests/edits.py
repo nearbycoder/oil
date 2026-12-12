@@ -71,6 +71,9 @@ def verify(command):
     case(b"fn f(borrow x:slice)->result<Header,Problem>{let x:result<bool,bytes>=ok(true);"
          b"let y:result<bool,bytes> =err(\"bad\");}", "--width", "40", "--crlf")
     case(b"let p:option<bytes>=none;match p{none{0}some(s){// value\nlen(s)}}", "--width", "40", "--crlf")
+    case(('write("🌱");let t:result<option<bytes>,u64>=ok(some("π"));'
+          'let r:result<option<// item\r\nbool>,u64> // bind\n =ok(some(i>=2));'
+          'let q:result<option<u64>,u64>==lookup(0);').encode(), "--width", "40", "--crlf")
     case(b"record Row<T>(note:option<// field\nbytes>,item:T,offset:i64[- 10 ..= - 1]);"
          b'Row(note:some(".. // keep"),offset:- 2,. // keep\n. Row(note:none,..old)).note',
          "--width", "40", "--crlf")

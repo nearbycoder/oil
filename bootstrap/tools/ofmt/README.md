@@ -118,8 +118,11 @@ out/ofmt-cli --compact --json < bootstrap/smoke.oil
 The first command writes Oil. It keeps token order, names, decimal spellings
 and entire quoted literals, including spaces and `//` inside strings. One
 space separates adjacent words or numbers and keeps operators distinct.
-For example, `let n: option<u8> = none;` becomes `let n:option<u8> =none;`.
-Joining `> =` into `>=` would lose a token. Likewise, `/ /` stays separate.
+For example, `let n: option<u64> = none;` becomes `let n:option<u64> =none;`.
+Joining `> =` into `>=` would lose a token. An existing `>=` stays intact.
+This matters during an edit. In `u64>==ok(none)` the lexer sees `>=` then
+`=`. In `u64> ==ok(none)` it sees `>` then `==`. The two mistakes have
+different compiler diagnostics. Likewise, `/ /` stays separate.
 Output ends with exactly one LF, even for empty or comment-only input.
 Repeating `--compact` gives identical bytes.
 
@@ -221,6 +224,12 @@ with schema `oil.compact.v1` and omit `tokens`.
   an indented line after the assignment. Its arguments wrap independently.
   Use `borrow data: slice` and `borrow view = data;` for
   a read-only parameter and local binding.
+- In `let r: result<option<bytes>, u64>= ok(some("sample"));` the inner
+  `>` ends the option and the outer `>=` also starts the initializer.
+  At width 40, `ok(some("sample"));` moves to the next line as a unit.
+  The formatter counts the closing parentheses and semicolon when a
+  call has no comma or comment where it can wrap. A nested call with
+  several arguments can still break at its own opening parenthesis.
 - Format option annotations as `option<bytes>`, including concrete fields
   such as `record Row<T>(data: T, caption: option<bytes>);`. Keep an explicit
   reset such as `Row(caption: none, ..old)` in place. Put `some(value)` and
@@ -245,8 +254,9 @@ with schema `oil.compact.v1` and omit `tokens`.
   compact.
 - A comment after an operator indents the next operand by one level.
   A parenthesized continuation keeps that indent through nested
-  blocks and releases it at the matching parenthesis. A `match` continued
-  after `=`, `>=` or `try` keeps the indent through its closing brace.
+  blocks and releases it at the matching parenthesis. An `if` or `match`
+  continued after `=`, `>=` or `try` keeps the indent through the last
+  branch, including across comments and wrapped conditions.
 - Accept at most 2 MiB each of source and formatted output, 1,048,576
   tokens including comments and 2,048 nested delimiter pairs. Each checked
   bound is independent. Inputs fitting these budgets can still exceed
@@ -283,9 +293,10 @@ rebuilds of the compiler and formatter in both modes. Copies stay in memory
 or a temporary directory.
 
 The record tests check typed bindings, constructors, field access and a
-record-valued fold. With an emulator, both seeds build six source variants
-of the [checked updates](tests/array-set.oil) and the
-[evaluation trace](../../tests/array-set/update.oil) for each Linux target.
+record-valued fold. With an emulator, both freshly rebuilt Linux compilers
+build six source variants of the [checked updates](tests/array-set.oil),
+the [evaluation trace](../../tests/array-set/update.oil) and the
+[optional success examples](../../tests/result-options/) for each Linux target.
 The suite checks identical images per target and runs the compact builds.
 The [nested array reads](tests/arrays.oil),
 [array window](../../tests/native-arrays/window.oil),
