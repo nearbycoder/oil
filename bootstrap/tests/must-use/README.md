@@ -60,6 +60,11 @@ variant. A failed `try` skips the rest of the innermost block. Direct
 `process_exit`, `fault` and `fault_status` calls end a path. Loop jumps
 leave only the scopes they cross.
 
+An immutable `let` keeps a known boolean value or an option or result tag
+when every reachable path agrees. A fold with an upper bound of zero
+returns its initializer unchanged. Parameters, pattern payloads and
+changing accumulators start with unknown outcomes.
+
 The check considers a possible empty range unless the compiler proves
 a positive lower bound. It checks one possible body visit with a fresh
 fold state. An outer result can only lose its pending read during a visit.
@@ -81,4 +86,4 @@ temporary compilers, or accepts a directory of staged Linux compilers as
 its first argument. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64
 to run both hosts. The suite checks diagnostic locations, 256 combinations
 of branches and exits, typed results, guards, loops, slot limits, imports,
-default behavior, failure before output and byte-identical images and maps.
+96 local outcome combinations, default behavior, failure before output and byte-identical images and maps.

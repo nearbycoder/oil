@@ -11,7 +11,7 @@
 // last integer token and value 1718790..1718791,
 // must-use state 1718800..1718803, driver options 1718804..1718806,
 // guard paths 1718820..1719331, slot bits 1719332..1719395,
-// constant initials 1719400..1719527, known result tags 1719528..1719591,
+// constant initials 1719400..1719527, known local outcomes 1719528..1719591,
 // locals 1720000..1720447, pending enum guard branches 1720448..1720959,
 // frames 1721000..1729999, plans 1730000..1927199,
 // call loans 1927200..1928735, arm paths 1928736..1929247,
@@ -1248,6 +1248,7 @@ fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
     put(q, 3, 0);
     put(q, 4, 18446744073709551615);
     put(q, 5, 0);
+    if cell(1718800) != 0 { put(1719528, cell(7), 0) };
     if is_record(t) && !is_enum(t) {
         let d = record_base(t);
         for i in range(getn(d, 1)) {
@@ -1377,22 +1378,25 @@ fn intentional_discard(name: u64) -> bool needs { native } {
         }
 }
 
-// A let can retain a known constructor tag. Parameters and changing fold
-// states always have unknown tags, and cannot opt out by spelling.
+// bind clears every slot, including parameters, match payloads and
+// changing fold states. Only an immutable let with one reachable outcome
+// can establish true/ok/some (1) or false/err/none (2).
+fn remember_outcome(slot: u64) -> unit needs { native } {
+    if cell(1718801) != 0 && cell(1718802) == 0 { put(1719528, slot, 1) };
+    if cell(1718801) == 0 && cell(1718802) != 0 { put(1719528, slot, 2) }
+}
+
 fn track_result(slot: u64, binding: bool) -> unit needs { native } {
-    let tag = if !binding { 0 } else {
-        if cell(1718802) == 0 { 1 } else { if cell(1718801) == 0 { 2 } else { 0 } }
-    };
-    put(1719528, slot, tag);
     if pending() != 0 && !(binding && intentional_discard(cell(variable(slot)))) {
         both_paths(pending() | result_bit(slot))
     }
 }
 
-fn read_result(v: u64) -> unit needs { native } {
+fn read_outcome(v: u64, ty: u64) -> unit needs { native } {
     let slot = sub(v, 1720000) / 7;
     let tag = getn(1719528, slot);
-    both_paths(pending() & (18446744073709551615 ^ result_bit(slot)));
+    let used = if is_result(ty) { result_bit(slot) } else { 0 };
+    both_paths(pending() & (18446744073709551615 ^ used));
     if tag != 0 { known_path(tag == 1) }
 }
 
@@ -4324,9 +4328,7 @@ fn read_name(t: u64) -> unit needs { native, args, stdout } {
         let origins = put_cell(1718785, getn(v, 5));
         let low = put_cell(17, getn(v, 3));
         let high = put_cell(18, getn(v, 4));
-        if must_use() {
-            if is_result(ty) { read_result(v) } else { both_paths(pending()) }
-        }
+        if must_use() { read_outcome(v, ty) }
     }
 }
 
@@ -4740,7 +4742,11 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
             } else {
                 let slot = cell(7);
                 bind_value(f(2), cell(9), slot, cell(1718785));
-                if must_use() && is_result(cell(9)) { track_result(slot, true) };
+                if must_use() {
+                    let ty = cell(9);
+                    if ty == 2 || is_option(ty) || is_result(ty) { remember_outcome(slot) };
+                    if is_result(ty) { track_result(slot, true) }
+                };
                 put(variable(slot), 3, cell(17));
                 put(variable(slot), 4, cell(18));
                 if is_product(cell(9)) {
@@ -4773,7 +4779,12 @@ fn loop_start() -> unit needs { native, args, stdout } {
     // The limit and any fold initializer always run. Include the empty
     // path unless a positive lower bound proves at least one iteration.
     if must_use() {
-        save(13, if f(12) == 0 { pending() } else { 0 });
+        if f(4) == 1 && f(9) == 0 {
+            // An empty fold returns its initializer unchanged. Keep its
+            // two outcomes separate while checking the unreachable body.
+            save(13, cell(1718801));
+            save(14, cell(1718802))
+        } else { save(13, if f(12) == 0 { pending() } else { 0 }) };
         if f(9) == 0 { both_paths(0) }
     };
     bind(f(2), 1, index);
@@ -4889,8 +4900,12 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
             let roots = if f(4) == 1 { getn(variable(add(index, 2)), 5) | cell(1718785) } else { 0 };
             // One visit suffices because an outer obligation can only be
             // removed. The fold state needs a fresh read on every visit.
-            if must_use() { both_paths(leave_results(index, pending()) | f(13)) };
             result_type(cell(9));
+            if must_use() {
+                if f(4) == 1 && f(9) == 0 { paths(f(13), f(14)) } else {
+                    both_paths(leave_results(index, pending()) | f(13))
+                }
+            };
             set(1718785, roots);
             restore_locals(index);
             state(2)

@@ -154,6 +154,80 @@ def bindings(compiler, path):
     groups(compiler, path, cases)
 
 
+def local_outcomes(compiler, tmp, host, targets):
+    source = tmp / "outcomes.oil"
+    # These succeed only when the local or empty fold keeps its known tag.
+    examples = [
+        "fn a(r:result)->unit{let b=true;if b{let _discard_x=r;}}",
+        "fn b(r:result)->unit{let o=some(1);match o{some(v){let _discard_x=r;}none{}}}",
+        "fn c(r:result)->unit{match (fold i in range(0) with s=ok(1){s})"
+        "{ok(v){let _discard_x=r;}err(e){}}}",
+    ]
+    for i, case in enumerate(examples):
+        source.write_text(case + "\nfn main()->unit{}\n")
+        assert check(compiler, "--must-use", "--json", source) == check(compiler, "--json", source)
+        for target in targets:
+            image = tmp / f"{host}-{target}-outcome-{i}"
+            build(compiler, source, image, target)
+            checked = image.with_suffix(".checked")
+            run(compiler, "build", "--must-use", source, "-o", checked, "--target", target)
+            assert image.read_bytes() == checked.read_bytes()
+
+    # Enumerate both possible inputs and every subset of outcomes that
+    # read r. A mixed initializer must keep both alternatives reachable.
+    cases = []
+    for kind, constructors in [
+        ("bool", ("false", "true")), ("option<u64>", ("none", "some(1)")),
+        ("result", ("err(1)", "ok(1)")),
+    ]:
+        for a, b, fold, yes, no in itertools.product(range(2), repeat=5):
+            value = f"if flag{{{constructors[a]}}}else{{{constructors[b]}}}"
+            if fold:
+                value = f"fold i in range(0) with state={value}{{state}}"
+            prefix = f"let v:{kind}={value};let copy=v;"
+            then = "use(r)" if yes else ""
+            other = "use(r)" if no else ""
+            if kind == "bool":
+                body = f"if copy{{{then}}}else{{{other}}}"
+            elif kind == "result":
+                body = f"match copy{{ok(x){{{then}}}err(e){{{other}}}}}"
+            else:
+                body = f"match copy{{some(x){{{then}}}none{{{other}}}}}"
+            missing = any(not (yes if outcome else no) for outcome in (a, b))
+            cases.append(f"fn outcome{len(cases)}({'@' if missing else ''}r:result,flag:bool)"
+                         f"->unit{{{prefix}{body}}}")
+    groups(compiler, source, cases)
+    groups(compiler, source, [
+        # A slot reused by a parameter, match payload or mutable accumulator
+        # must not inherit the outcome of a dead local.
+        "fn prior()->unit{let a=0;let b=true;}",
+        "fn param(@r:result,b:bool)->unit{if b{use(r)}}",
+        "fn payload(@r:result,o:option<bool>)->unit{if true{let known=true;};"
+        "match o{some(b){if b{use(r)}}none{use(r)}}}",
+        "fn reused(@r:result,b:bool)->unit{if true{let a=0;let c=0;let known=true;};"
+        "let x=fold i in range(1) with state=b{if state{use(r)};false};}",
+        "fn opaque(@r:result,f:fn()->bool)->unit{let b=f();if b{use(r)}}",
+        "fn unknown(@r:result,o:option<u64>)->unit{let a=o;match a{some(x){use(r)}none{}}}",
+        "fn extracted(@r:result)->result{let x:result<bool,u64>=ok(false);"
+        "let b=try x;if b{use(r)};ok(0)}",
+        # The initializer runs even for an empty range. A possible visit
+        # can replace its tag, while an unreachable body cannot consume r.
+        "fn zero(r:result,n:u64[0..=0])->unit{let b=fold i in range(n) with s=true{false};"
+        "if b{use(r)}}",
+        "fn skip(@r:result)->unit{let b=fold i in range(0) with s=true{use(r);false};"
+        "if !b{use(r)}}",
+        "fn mixed(@r:result,n:u64)->unit{let a=fold i in range(n) with s=ok(1){use(s);err(i)};"
+        "match a{ok(x){use(r)}err(e){}}}",
+        "fn visit(@r:result)->unit{let b=fold i in range(1) with s=true{false};if b{use(r)}}",
+        "fn split(r:result,b:bool)->unit{match (fold i in range(0) with s="
+        "if b{use(r);ok(1)}else{err(1)}{s}){ok(n){}err(e){use(r)}}}",
+        "fn fallback(r:result,t:Action)->unit{let b=false;match t{"
+        "Action.A(n) if b {} _{use(r)}}}",
+        "fn missed(@r:result,t:Action)->unit{let b=true;match t{"
+        "Action.A(n) if b {} _{use(r)}}}",
+    ])
+
+
 def branches(compiler, path):
     # Compare joins and early exits against explicit path enumeration.
     actions = ["", "use(r)", "process_exit(0)", "use(r);process_exit(0)"]
@@ -382,11 +456,12 @@ if __name__ == "__main__":
         for host, runner in runners.items():
             compiler = [*runner, compilers / f"oil-{host}"]
             bindings(compiler, tmp / "cases.oil")
+            local_outcomes(compiler, tmp, host, targets)
             branches(compiler, tmp / "cases.oil")
             slots(compiler, tmp / "cases.oil")
             diagnostics(compiler, tmp, targets)
             combined(compiler, tmp / "combined.oil")
             corpus(compiler)
             compare_images(compiler, tmp, host, targets, images)
-            print(f"{host} passed must-use diagnostics, 256 branch combinations, slot limits, "
+            print(f"{host} passed must-use diagnostics, 256 branch combinations, 96 local outcomes, slot limits, "
                   "corpus and byte-identical builds with maps")
