@@ -241,7 +241,7 @@ fn pc() -> u64 needs { native } {
 // The image starts at cell 2,000,000. Store directly into its packed
 // byte view so even unaligned instructions and patches need no unpacking.
 fn image_byte(p: u64, b: u64) -> unit needs { native } {
-    let saved = packed_set(add(16000000, p), b & 255);
+    let saved = packed_set(wrap_add(16000000, p), b & 255);
 }
 
 fn emit(b: u64) -> unit needs { native, args, stdout } {
@@ -253,16 +253,16 @@ fn emit(b: u64) -> unit needs { native, args, stdout } {
 
 fn digit(b: u64) -> u64 {
     if b >= 97 {
-        sub(b, 87)
+        wrap_sub(b, 87)
     } else {
-        sub(b, 48)
+        wrap_sub(b, 48)
     }
 }
 
 fn code(s: bytes) -> unit needs { native, args, stdout } {
     let n = len(s) / 2;
     let begin = pc();
-    let end = add(begin, n);
+    let end = wrap_add(begin, n);
     require(end <= 16777216, "output too large", 16777216);
     if n > 16 {
         // byte_or walks from the beginning of a NUL-terminated string.
@@ -270,16 +270,16 @@ fn code(s: bytes) -> unit needs { native, args, stdout } {
         match bytes_to_cells(s, 1930000, 70000) {
             ok(size) {
                 for i in range(size / 2) {
-                    let j = add(1930000, mul(i, 2));
-                    image_byte(add(begin, i), add(mul(16, digit(cell(j))), digit(cell(add(j, 1)))))
+                    let j = wrap_add(1930000, wrap_mul(i, 2));
+                    image_byte(wrap_add(begin, i), wrap_add(wrap_mul(16, digit(cell(j))), digit(cell(wrap_add(j, 1)))))
                 }
             }
             err(code) { stop("instruction template too large", begin) }
         }
     } else {
         for i in range(n) {
-            let j = mul(i, 2);
-            image_byte(add(begin, i), add(mul(16, digit(byte_or(s, j, 0))), digit(byte_or(s, add(j, 1), 0))))
+            let j = wrap_mul(i, 2);
+            image_byte(wrap_add(begin, i), wrap_add(wrap_mul(16, digit(byte_or(s, j, 0))), digit(byte_or(s, wrap_add(j, 1), 0))))
         }
     };
     set(1, end)
@@ -299,10 +299,11 @@ fn half(x: u64) -> unit needs { native, args, stdout } {
 }
 
 fn image_word(p: u64, x: u64) -> unit needs { native } {
-    image_byte(p, x);
-    image_byte(add(p, 1), x / 256);
-    image_byte(add(p, 2), x / 65536);
-    image_byte(add(p, 3), x / 16777216)
+    let base = wrap_add(16000000, p);
+    let a = packed_set(base, x & 255);
+    let b = packed_set(wrap_add(base, 1), (x / 256) & 255);
+    let c = packed_set(wrap_add(base, 2), (x / 65536) & 255);
+    let d = packed_set(wrap_add(base, 3), (x / 16777216) & 255);
 }
 
 fn word(x: u64) -> unit needs { native, args, stdout } {
@@ -400,11 +401,11 @@ fn immediate(x: u64) -> unit needs { native, args, stdout } {
 }
 
 fn push_value() -> unit needs { native, args, stdout } {
-    ins("50", "e00f1ff8")
+    if arm() { word(4162785248) } else { emit(80) }
 }
 
 fn pop_left() -> unit needs { native, args, stdout } {
-    ins("59", "e10741f8")
+    if arm() { word(4165011425) } else { emit(89) }
 }
 
 fn discard(n: u64) -> unit needs { native, args, stdout } {
@@ -544,9 +545,10 @@ fn kind(i: u64) -> u64 needs { native } {
 }
 
 fn tok(p: u64, n: u64, k: u64) -> unit needs { native, args, stdout } {
-    require(cell(4) < 1048576, "too many tokens", sub(p, 10000));
-    inc(4);
-    set(token(cell(4)), mul(p, 67108864) | mul(k, 8388608) | n)
+    if cell(4) >= 1048576 { stop("too many tokens", sub(p, 10000)) };
+    let next = wrap_add(cell(4), 1);
+    let count = put_cell(4, next);
+    let row = put_cell(wrap_add(550000, next), wrap_mul(p, 67108864) | wrap_mul(k, 8388608) | n);
 }
 
 fn cursor() -> u64 needs { native } {
@@ -558,7 +560,7 @@ fn offset() -> u64 needs { native } {
 }
 
 fn must(b: bool, s: bytes) -> unit needs { native, args, stdout } {
-    require(b, s, offset())
+    if !b { stop(s, offset()) }
 }
 
 fn token_byte(t: u64, i: u64) -> u64 needs { native } {
@@ -954,20 +956,30 @@ fn binary(symbol: u64) -> unit needs { native, args, stdout } {
 }
 
 fn prologue() -> unit needs { native, args, stdout } {
-    ins("554889e54881ec00020000", "fd7bbfa9fd030091ff0310d1")
+    // Fixed 512-byte frame. Emit the hot templates as little-endian words.
+    if arm() {
+        // stp x29, x30, [sp, #-16]! | mov x29, sp | sub sp, sp, #512
+        word(2847898621); word(2432697341); word(3507487743)
+    } else {
+        // push rbp | mov rbp, rsp | sub rsp, 512
+        word(3850979413); word(15499592); half(2); emit(0)
+    }
 }
 
 fn epilogue() -> unit needs { native, args, stdout } {
-    ins("c9c3", "bf030091fd7bc1a8c0035fd6")
+    if arm() {
+        // mov sp, x29 | ldp x29, x30, [sp], #16 | ret
+        word(2432697279); word(2831252477); word(3596551104)
+    } else {
+        // leave | ret
+        half(50121)
+    }
 }
 
 // Lex once, preserving source spans.
 fn alpha(c: u64) -> bool {
-    (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
-}
-
-fn decimal(c: u64) -> bool {
-    c >= 48 && c <= 57
+    let lower = c | 32;
+    (lower >= 97 && lower <= 122) || c == 95
 }
 
 fn read_input() -> unit needs { native, stdin, args, stdout } {
@@ -1012,89 +1024,68 @@ fn read_input() -> unit needs { native, stdin, args, stdout } {
     }
 }
 
+// Source is at most 4 MiB, so extending a token cannot carry out
+// of the low 23 bits into its kind or offset.
+fn extend_token() -> unit needs { native } {
+    let row = wrap_add(550000, cell(4));
+    let extended = put_cell(row, wrap_add(cell(row), 1));
+}
+
 fn lex_byte(p: u64) -> unit needs { native, args, stdout } {
     let raw = packed_get(p);
     let c = if raw == 0 { 10 } else { raw };
-    let next = packed_get(add(p, 1));
     let mode = cell(20);
     if mode == 5 {
-        if c == 10 {
-            set(20, 0)
-        }
+        if c == 10 { set(20, 0) }
+    } else { if mode == 6 {
+        set(20, 0)
+    } else { if mode == 3 || mode == 4 {
+        extend_token();
+        set(20, if mode == 4 { 3 } else {
+            if c == 34 { 0 } else { if c == 92 { 4 } else { 3 } }
+        })
     } else {
-        if mode == 6 {
+        // Classify each source byte once. Only punctuation needs lookahead.
+        let digit = c >= 48 && c <= 57;
+        let letter = alpha(c);
+        if (mode == 1 && (letter || digit)) || (mode == 2 && digit) {
+            extend_token()
+        } else { if c == 32 || c == 10 || c == 13 || c == 9 {
             set(20, 0)
+        } else { if letter || digit || c == 34 || (p >= 4210000 && c == 36) {
+            // A leading $ is private to the generated model driver.
+            let k = if digit { 2 } else { if c == 34 { 3 } else { 1 } };
+            tok(p, 1, k);
+            set(20, k)
         } else {
-            if mode == 3 || mode == 4 {
-                inc(token(cell(4)));
-                set(20, if mode == 4 {
-                    3
-                } else {
-                    if c == 34 {
-                        0
-                    } else {
-                        if c == 92 {
-                            4
-                        } else {
-                            3
-                        }
-                    }
-                })
+            let next = packed_get(wrap_add(p, 1));
+            if c == 47 && next == 47 {
+                set(20, 5)
             } else {
-                if (mode == 1 && (alpha(c) || decimal(c))) || (mode == 2 && decimal(c)) {
-                    inc(token(cell(4)))
-                } else {
-                    set(20, 0);
-                    if c == 47 && next == 47 {
-                        set(20, 5)
-                    } else {
-                        // A leading $ is private to the generated model driver.
-                        if alpha(c) || decimal(c) || c == 34 || (p >= 4210000 && c == 36) {
-                            let k = if c == 34 {
-                                3
-                            } else {
-                                if decimal(c) {
-                                    2
-                                } else {
-                                    1
-                                }
-                            };
-                            tok(p, 1, k);
-                            set(20, k)
-                        } else {
-                            if c != 32 && c != 10 && c != 13 && c != 9 {
-                                let pair = (next == 61 && (c == 33 || c == 61 || c == 60 || c == 62)) || (c == 45 && next == 62) || ((c == 124 || c == 38) && c == next);
-                                tok(p, if pair {
-                                    2
-                                } else {
-                                    1
-                                }, 4);
-                                if pair {
-                                    set(20, 6)
-                                }
-                            }
-                        }
-                    }
-                }
+                let pair = (next == 61 && (c == 33 || c == 61 || c == 60 || c == 62)) ||
+                    (c == 45 && next == 62) || ((c == 124 || c == 38) && c == next);
+                tok(p, if pair { 2 } else { 1 }, 4);
+                set(20, if pair { 6 } else { 0 })
             }
-        }
-    }
+        } } }
+    } } }
 }
 
 fn lex() -> unit needs { native, args, stdout } {
     set(5, add(cell(4), 1));
     for j in range(sub(cell(3), 1)) {
-        lex_byte(add(10000, j))
+        lex_byte(wrap_add(10000, j))
     };
     require(cell(20) != 3 && cell(20) != 4, "unterminated string", sub(pos(cell(4)), 10000));
     tok(add(9999, cell(3)), 0, 0)
 }
 
 fn number(t: u64) -> u64 needs { native, args, stdout } {
+    let start = pos(t);
     fold i in range(size(t)) with n = 0 {
-        let d = digit(token_byte(t, i));
+        let d = wrap_sub(packed_get(wrap_add(start, i)), 48);
         must(n < 1844674407370955161 || (n == 1844674407370955161 && d <= 5), "integer overflow");
-        add(mul(n, 10), d)
+        wrap_add(wrap_mul(n, 10), d)
     }
 }
 
@@ -1628,11 +1619,11 @@ fn frame() -> u64 needs { native } {
 }
 
 fn f(k: u64) -> u64 needs { native } {
-    getn(frame(), k)
+    cell(wrap_add(frame(), k))
 }
 
 fn save(k: u64, x: u64) -> unit needs { native } {
-    put(frame(), k, x)
+    let saved = put_cell(wrap_add(frame(), k), x);
 }
 
 fn state(n: u64) -> unit needs { native } {
@@ -2787,13 +2778,16 @@ fn infer_argument(t: u64, actual: u64) -> unit needs { native, args, stdout } {
 }
 
 fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
-    require(d != 0, "unknown function", sub(pos(f(2)), 10000));
-    require((getn(d, 5) & 255) == f(4), "invalid arguments", sub(pos(f(2)), 10000));
-    if getn(d, 2) != f(3) { check_borrow_arguments(d, sub(pos(f(2)), 10000)) };
+    let at = wrap_sub(pos(f(2)), 10000);
+    require(d != 0, "unknown function", at);
+    let slots = getn(d, 5);
+    require((slots & 255) == f(4), "invalid arguments", at);
+    if getn(d, 2) != f(3) { check_borrow_arguments(d, at) };
     let caps = getn(d, 4);
-    require((caps & cell(10)) == caps, "missing effect", sub(pos(f(2)), 10000));
-    if getn(d, 3) == 6 && is_at(f(2), "packed_slice") {
-        require(f(8) <= 33554432 && cell(17) <= sub(33554432, f(8)), "slice outside workspace", sub(pos(f(2)), 10000))
+    require((caps & cell(10)) == caps, "missing effect", at);
+    let ret = getn(d, 3);
+    if ret == 6 && is_at(f(2), "packed_slice") {
+        require(f(8) <= 33554432 && cell(17) <= sub(33554432, f(8)), "slice outside workspace", at)
     };
     if getn(d, 1) == 0 {
         must(inline_call(f(2)), "unknown intrinsic")
@@ -2802,9 +2796,8 @@ fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
             push_value()
         };
         jump(getn(d, 1), true);
-        discard(add(f(4), getn(d, 5) / 256))
+        discard(add(f(4), slots / 256))
     };
-    let ret = getn(d, 3);
     result_type(if ret >= 10 && ret < 14 { substitution(ret) } else { ret });
     if cell(9) == 5 && d < fnbase(cell(29)) { unpack_host_result() };
     if cell(72) != 0 {
@@ -2837,14 +2830,17 @@ fn invoke() -> unit needs { native, args, stdout } {
 // 12 the next exact type in the side table. Only a 7 digit consumes one.
 // Look up the parameter before parsing its argument so ok/err have context.
 fn argument_expr() -> unit needs { native, args, stdout } {
-    let d = f(14);
-    let expected = if f(12) != 0 && f(4) < (getn(d, 5) & 255) {
-        let after = sub(getn(d, 5) & 255, add(f(4), 1));
-        let sig = fold i in range(after) with digits = getn(d, 2) { digits / 10 };
-        if sig % 10 == 7 { getn(539000, f(12)) } else { 0 }
-    } else { 0 };
-    save(11, expected);
-    expr(1, expected)
+    if f(12) == 0 { expr(1, 0) } else {
+        let d = f(14);
+        let arity = getn(d, 5) & 255;
+        let expected = if f(4) < arity {
+            let after = sub(arity, add(f(4), 1));
+            let sig = fold i in range(after) with digits = getn(d, 2) { digits / 10 };
+            if sig % 10 == 7 { getn(539000, f(12)) } else { 0 }
+        } else { 0 };
+        save(11, expected);
+        expr(1, expected)
+    }
 }
 
 fn begin_call(t: u64) -> unit needs { native, args, stdout } {
@@ -2858,10 +2854,12 @@ fn begin_call(t: u64) -> unit needs { native, args, stdout } {
         save(2, t);
         save(3, 0);
         save(4, 0);
-        save(12, if cell(98) == 0 || d == 0 { 0 } else { range_signature(d) / 281474976710656 });
+        // Calls without an indexed signature never read slots 11 or 15.
+        let index = if cell(98) == 0 || d == 0 { 0 } else { range_signature(d) / 281474976710656 };
+        save(12, index);
         save(13, record_type);
         save(14, d);
-        save(15, 0);
+        if index != 0 { save(15, 0) };
         if eat(")") { invoke() } else {
             save(7, pc());
             state(6);
@@ -2902,13 +2900,14 @@ fn argument() -> unit needs { native, args, stdout } {
         };
         save(9, f(9) / 2)
     };
-    let indexed = f(11) != 0 || (cell(9) > 6 && cell(9) != 9);
+    let expected = if f(12) == 0 { 0 } else { f(11) };
+    let indexed = expected != 0 || (cell(9) > 6 && cell(9) != 9);
     if indexed {
-        if type_variable(f(11)) {
-            infer_argument(f(11), cell(9))
+        if type_variable(expected) {
+            infer_argument(expected, cell(9))
         } else {
             require(!type_variable(cell(9)), "type argument mismatch", sub(pos(f(2)), 10000));
-            require(f(11) == cell(9), if is_result(f(11)) || is_result(cell(9)) {
+            require(expected == cell(9), if is_result(expected) || is_result(cell(9)) {
                 "result argument mismatch"
             } else { "record argument mismatch" }, sub(pos(f(2)), 10000));
             push_fields(type_width(cell(9)))
@@ -3937,7 +3936,7 @@ fn read_module(id: u64, at: u64) -> unit needs { native, args, fs, stdin, stdout
     dec(4);
     set(20, 0);
     for j in range(sub(getn(d, 4), start)) {
-        lex_byte(add(start, j))
+        lex_byte(wrap_add(start, j))
     };
     require(cell(20) != 3 && cell(20) != 4, "unterminated string", sub(pos(cell(4)), 10000));
     tok(getn(d, 4), 0, 0);
@@ -4174,7 +4173,7 @@ fn compile() -> unit needs { native, args, fs, stdin, stdout } {
             dec(4);
             set(20, 0);
             for i in range(sub(cell(23), 4210000)) {
-                lex_byte(add(4210000, i))
+                lex_byte(wrap_add(4210000, i))
             };
             tok(cell(23), 0, 0);
             must(add(cell(4), cell(85)) <= 1048576, "too many tokens");
