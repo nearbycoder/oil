@@ -279,6 +279,12 @@ def verify(tmp):
                 for tail in ("", "a", "ab", "b", "ÿ", os.fsdecode(b"\xff"))}
     check("--files", "words", files=prefixes)
     check("--files", "--sortr=path", "words", files=prefixes)
+    siblings = {f"src/{c}/{k}.rs": b"X" for c in ["a", "b", "c"] for k in range(8)}
+    siblings["src/a/nested/a.rs"] = b"X"
+    siblings["src/a/zzz.rs"] = b"X"
+    check("--files", "--path-separator", "|", "src", files=siblings)
+    check("--files", "-g", "*.rs", "-0", "src", files=siblings)
+    check("--files", "src/a", "src/b", "src/c", files=siblings)
     # Exceed the old 800000-cell ceiling with one packed directory.
     large = {"large/" + "a" * 197 + f"{k:04d}.rs": b"" for k in range(4000)}
     large["large/nested/inner.rs"] = b"X"

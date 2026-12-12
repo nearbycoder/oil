@@ -177,6 +177,7 @@ fn path_directory(n: u64, frame: u64, depth: u64) -> unit needs { native, fs } {
                     path_set(wrap_add(frame, 5), cell(2600103));
                     path_set(wrap_add(frame, 6), cell(2600104));
                     path_set(wrap_add(frame, 7), depth);
+                    path_set(2600064, 0);
                     path_set(2600000, frame)
                 }
             }
@@ -216,15 +217,26 @@ fn path_flush() -> unit needs { native, stdout } {
     }
 }
 
-fn path_list(n: u64) -> unit needs { native, stdout } {
+// Cache the formatted parent prefix in cells 2600200..2600998. Child
+// frames can reuse a popped address, so invalidate on every successful
+// push. Basenames are already contiguous packed bytes.
+fn path_list(frame: u64, prefix: u64, name: u64, count: u64) -> unit needs { native, stdout } {
     if cell(9) == 0 {
+        let n = wrap_add(prefix, count);
         if wrap_add(cell(2600062), n) >= 6400 { path_flush() };
         let start = wrap_add(20881600, cell(2600062));
-        let separator = if cell(187) == 0 { 47 } else { wrap_sub(cell(187), 1) };
-        for i in range(n) {
-            let c = cell(wrap_add(2601000, i));
-            let stored = packed_set(wrap_add(start, i), if c == 47 { separator } else { c });
+        if prefix != 0 {
+            if cell(2600064) != frame {
+                let separator = if cell(187) == 0 { 47 } else { wrap_sub(cell(187), 1) };
+                for i in range(prefix) {
+                    let c = cell(wrap_add(2601000, i));
+                    let stored = packed_set(wrap_add(20801600, i), if c == 47 { separator } else { c });
+                };
+                path_set(2600064, frame)
+            };
+            let copied = packed_copy(start, 20801600, prefix);
         };
+        let copied_name = packed_copy(wrap_add(start, prefix), name, count);
         let end = packed_set(wrap_add(start, n), if cell(12) == 1 { 0 } else { 10 });
         path_set(2600062, wrap_add(cell(2600062), wrap_add(n, 1)))
     };
@@ -1260,23 +1272,28 @@ fn path_visit(frame: u64, row: u64) -> unit needs { native, fs, stdin, stdout } 
             path_status(2)
         } else {
             if slash { path_set(wrap_add(2601000, n), 47) };
-            let dest = wrap_add(2601000, prefix);
-            for i in range(count) { path_set(wrap_add(dest, i), packed_get(wrap_add(name, i))) };
-            let known = kind == 4 || kind == 8;
-            if !known || path_filter(dest, count, kind == 4) {
-                // Metadata and directory reads borrow the path cells. Only a
-                // selected search_file callback requires an immutable copy.
-                path_set(wrap_add(2601000, total), 0);
-                let actual = path_type(kind);
-                let same_mount = actual != 4 || cell(183) == 0 || cell(2600103) == cell(2600007);
-                if same_mount && (known || path_filter(dest, count, actual == 4)) {
-                    if actual == 4 {
-                        path_push(total, cell(wrap_add(frame, 4)))
-                    } else {
-                        if actual == 8 && (cell(125) == 0 || cell(2600101) < cell(125)) {
-                            if cell(126) == 1 { path_list(total) } else {
-                                if total >= bytes_remaining() { path_status(2) } else {
-                                    path_status(search_file(bytes_from_cells(2601000, total)))
+            let listing = kind == 8 && cell(126) == 1 && cell(125) == 0 && cell(183) == 0;
+            if listing && cell(2600010) == 0 && cell(wrap_add(frame, 8)) == 0 {
+                if cell(121) == 1 || packed_get(name) != 46 { path_list(frame, prefix, name, count) }
+            } else {
+                let dest = wrap_add(2601000, prefix);
+                for i in range(count) { path_set(wrap_add(dest, i), packed_get(wrap_add(name, i))) };
+                let known = kind == 4 || kind == 8;
+                if !known || path_filter(dest, count, kind == 4) {
+                    // Metadata and directory reads borrow the path cells. Only a
+                    // selected search_file callback requires an immutable copy.
+                    path_set(wrap_add(2601000, total), 0);
+                    let actual = path_type(kind);
+                    let same_mount = actual != 4 || cell(183) == 0 || cell(2600103) == cell(2600007);
+                    if same_mount && (known || path_filter(dest, count, actual == 4)) {
+                        if actual == 4 {
+                            path_push(total, cell(wrap_add(frame, 4)))
+                        } else {
+                            if actual == 8 && (cell(125) == 0 || cell(2600101) < cell(125)) {
+                                if cell(126) == 1 { path_list(frame, prefix, name, count) } else {
+                                    if total >= bytes_remaining() { path_status(2) } else {
+                                        path_status(search_file(bytes_from_cells(2601000, total)))
+                                    }
                                 }
                             }
                         }
