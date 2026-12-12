@@ -3596,22 +3596,15 @@ fn signed_arithmetic(op: u64, symbol: u64) -> unit needs { native, args, stdout 
     } } }
 }
 
-fn apply_operator(op: u64, priority: u64, symbol: u64) -> unit needs { native, args, stdout } {
-    if priority < 3 {
-        resolve(f(7));
-        unbounded_type(2);
-        if must_use() {
-            let skipped = if priority == 1 { 1718801 } else { 1718802 };
-            set(skipped, cell(skipped) | f(8))
-        }
+// valid_arithmetic has checked both intervals. For two singletons, use
+// the constant evaluator even when the operands came from runtime code.
+// Only the proof is exact. Both operands still have to run.
+fn unsigned_bounds(op: u64, symbol: u64, lo: u64, hi: u64) -> unit needs { native, args, stdout } {
+    if lo == hi && f(5) == f(6) {
+        let value = constant_binary(op, f(5), lo);
+        set(17, value);
+        set(18, value)
     } else {
-        let lo = cell(17);
-        let hi = cell(18);
-        result_type(if priority <= 4 {
-            2
-        } else {
-            1
-        });
         if symbol == 43 {
             set(17, add(f(5), lo));
             set(18, add(f(6), hi))
@@ -3651,10 +3644,27 @@ fn apply_operator(op: u64, priority: u64, symbol: u64) -> unit needs { native, a
             if symbol == 124 {
                 set(17, if f(5) > lo { f(5) } else { lo })
             }
-        };
+        }
+    }
+}
+
+fn apply_operator(op: u64, priority: u64, symbol: u64) -> unit needs { native, args, stdout } {
+    if priority < 3 {
+        resolve(f(7));
+        unbounded_type(2);
+        if must_use() {
+            let skipped = if priority == 1 { 1718801 } else { 1718802 };
+            set(skipped, cell(skipped) | f(8))
+        }
+    } else {
+        let lo = cell(17);
+        let hi = cell(18);
         if priority <= 4 {
+            result_type(2);
             comparison(op, if f(3) == 8 { signed_key(lo) } else { lo })
         } else {
+            result_type(1);
+            unsigned_bounds(op, symbol, lo, hi);
             let one = cursor() == add(op, 2);
             if !(one && (if symbol == 47 || symbol == 37 {
                 cell(1718790) == add(op, 1) && literal_division(op, lo)

@@ -1,6 +1,5 @@
 """Compare native constant evaluation, literal peers and Python integers."""
 import argparse
-from collections import Counter
 import json
 from pathlib import Path
 import subprocess
@@ -61,7 +60,7 @@ def accepted(compiler, host, targets, runners, folder, images, program):
         for name, text in files.items():
             (folder / f"{name}.oil").write_bytes(text.encode())
         root = folder / "main.oil"
-        report = check(compiler, root)
+        report = check(compiler, root, flags=("--all",))
         size = sum(len(s.encode()) + 1 for s in files.values()) - 1
         assert report["sourceBytes"] == size, (program.name, report)
         if program.name == "flat" and variant == "expressions":
@@ -85,42 +84,6 @@ def accepted(compiler, host, targets, runners, folder, images, program):
             exe.unlink()
 
 
-def precision(compiler, folder):
-    # singletons() checked constants, bounds and runtime values. Ask for
-    # exact inline returns in batches below --all's 32-error cap.
-    rows = cases.small()
-    misses = []
-    path = folder / "proof.oil"
-    for start in range(0, len(rows), 30):
-        source = b""
-        locations = {}
-        for i, (op, text, n) in enumerate(rows[start:start+30]):
-            at = source + b"fn "
-            issue = diagnostic(path, at, "return outside declared range")
-            locations[len(at)] = (issue, op, text)
-            source += f"fn f{i}()->u64[{n}..={n}]{{{text}}}\n".encode()
-        path.write_bytes(source + b"fn main()->unit{}")
-        report = check(compiler, path, (0, 2), ("--all",))
-        for actual in report["diagnostics"]:
-            expected, op, text = locations.pop(actual["byte"])
-            assert actual == expected and op in "%&^|", (actual, expected, text)
-            misses.append((op, text))
-    counts = Counter(op for op, _ in misses)
-    # Allow improvements without masking regressions in another operator.
-    for op, limit in {"%": 21, "&": 49, "^": 63, "|": 38}.items():
-        assert counts[op] <= limit, (op, counts)
-    print(f"  Exact returns proved for {len(rows)-len(misses)}/{len(rows)} expressions. "
-          f"Misses by operator {dict(counts)}")
-    # controls() also runs the identical division with a named divisor.
-    before = b"fn f()->u64{1"
-    path.write_bytes(before + b"/(3%2)} fn main()->unit{}")
-    issues = check(compiler, path, (0, 2))["diagnostics"]
-    if issues:
-        assert issues == [diagnostic(path, before, "possible division by zero")], issues
-        print("  Inline 1/(3%2) loses the nonzero proof retained by the named divisor")
-    return misses, issues
-
-
 def verify(folder, args):
     runners, targets = hosts()
     if "linux-x64" not in targets:
@@ -133,7 +96,6 @@ def verify(folder, args):
     assert len({p.name for p in programs}) == len(programs)
     assert len({f.marked for f in failures}) == len(failures)
     images = {}
-    baseline = None
     for host, runner in runners.items():
         compiler = [*runner, args.directory.resolve() / f"oil-{host}"]
         print(f"Testing {host} with targets {', '.join(targets)}", flush=True)
@@ -148,10 +110,6 @@ def verify(folder, args):
             except AssertionError as error:
                 pos = case.marked.index("@")
                 raise AssertionError((host, case.message, case.marked[max(0, pos-60):pos+60])) from error
-        misses = precision(compiler, folder)
-        if baseline is not None:
-            assert misses == baseline, host
-        baseline = misses
         print(f"  {len(programs)} literal pairs, {sum(len(p.output) for p in programs)} "
               f"output values, {len(failures)} rejections verified", flush=True)
     print(f"Verified {len(images)} distinct program/target pairs. Executed {', '.join(runners)}")

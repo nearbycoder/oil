@@ -153,20 +153,22 @@ def small_pairs():
                 yield op, text, value, None
 
 
-def small():
-    return [(op, text, n) for op, text, n, error in small_pairs() if not error]
-
-
 def singletons():
     constants, rows, plain, calls, values = [], [], [], [], []
-    for i, (_, expr, n) in enumerate(small()):
+    for _, expr, n, error in small_pairs():
+        if error:
+            continue
+        i = len(constants)
         constants.append(f"const C{i}:u64[{n}..={n}]={expr};")
         rows.append(f"fn f{i}()->u64[{expr}..={expr}]{{C{i}}}")
         plain.append(f"fn f{i}()->u64[{n}..={n}]{{{n}}}")
-        # Check the runtime operation independently of the exact return.
-        calls.append(f"print({expr}); print(f{i}());")
+        # Prove the inline result against Python's answer. The peer runs
+        # the same operation without relying on an exact return proof.
+        rows.append(f"fn g{i}()->u64[{n}..={n}]{{{expr}}}")
+        plain.append(f"fn g{i}()->u64{{{expr}}}")
+        calls.append(f"print(g{i}()); print(f{i}());")
         values.extend([n, n])
-    assert len(rows) == 8 * 64 - 28 - 2 * 8  # underflows and zero divisors
+    assert len(constants) == 8 * 64 - 28 - 2 * 8  # underflows and zero divisors
     return Program("singletons", {"main": "\n".join(constants + rows + [main(calls)])},
                    "\n".join(plain + [main(calls)]), values)
 
@@ -273,12 +275,28 @@ def controls():
 
     def calls(x, y, divisor):
         return main([f"localTest(); let r=R({x}); print(take({y}));",
-                     f"print(g()); print(r.v); print(1/{divisor});"])
+                     f"print(g()); print(r.v); print(1/{divisor}); print(1/(3%2));"])
 
     plain = "\n".join(SITES[2:]).replace("$", "0").replace("Zero", "0")
     return Program("controls", {"main": "use good;\nconst N:u64=3%2;\n" + calls("X", "Y", "N"),
                                 "good": prefix + forms.replace("$", expr)},
-                   plain + "\n" + calls(0, 0, 1), [0, 0, 0, 1])
+                   plain + "\n" + calls(0, 0, 1), [0, 0, 0, 1, 1])
+
+
+def operands():
+    # Exact intervals can come from calls, parameters and locals. Both
+    # sides of the remainder must still run once, in source order.
+    prefix, names = prelude()
+    body = """fn left()->u64[Full..=Full] needs{stdout}{print(11); Full}
+fn right()->u64[Top..=Top] needs{stdout}{print(22); Top}
+fn mix(x:u64[Full..=Full])->u64[Full..=Full] needs{stdout}{
+    let low:u64[0..=Full]=left()%right();
+    print(low);
+    (x & low) | (x ^ low)
+}
+fn main()->unit needs{stdout}{print(mix(Full))}"""
+    literal = body.replace("Full", str(names["Full"])).replace("Top", str(names["Top"]))
+    return Program("operands", {"main": prefix + body}, literal, [11, 22, MAX >> 1, MAX])
 
 
 def programs(graph_seed):
@@ -287,6 +305,7 @@ def programs(graph_seed):
     yield singletons()
     yield signed()
     yield controls()
+    yield operands()
     yield deep()
     yield Program("flat", {"main": flat(ADDS)}, main([f"print({ADDS+1});"]), [ADDS + 1])
 
@@ -315,11 +334,33 @@ def failures():
     for _, text, _, error in small_pairs():
         if error:
             yield Failure(f"const X:u64=0*({text});", error)
+            yield Failure(f"fn f()->u64{{0*({text})}}", error)
+    for expr in ["2%2", "1&2", "3^3", "0|0"]:
+        yield Failure(f"fn @f()->u64[1..=1]{{{expr}}}", "return outside declared range")
+        for op in "/%":
+            yield Failure(f"fn f()->u64{{1@{op}({expr})}}", "possible division by zero")
+    yield Failure("const N:u64=2%2; fn f()->u64{1@/N}", "possible division by zero")
+    yield Failure(f"fn f()->u64{{(({MAX}|1)@+1)&0}}", "possible addition overflow")
+    yield Failure("fn f()->u64{(0@-(3%2))*0}", "possible underflow")
+    yield Failure(f"fn f()->u64{{(({1<<63}^1)@*2)%1}}", "possible multiplication overflow")
+    # With either operand varying, the result at x=1 is not the only
+    # possible value. In particular, some divisors can still be zero.
+    for op in "%&^|":
+        for expr in (f"x{op}2", f"2{op}x"):
+            n = unsigned(expr, {"x": 1})
+            assert any(unsigned(expr, {"x": x}) != n for x in (2, 3))
+            yield Failure(f"fn @f(x:u8[1..=3])->u64[{n}..={n}]{{{expr}}}",
+                          "return outside declared range")
+    for expr in ["x%2", "1&x", "x^2"]:
+        yield Failure(f"fn f(x:u8[1..=3])->u64{{1@/({expr})}}", "possible division by zero")
+    yield Failure("fn f(x:u8[0..=1])->u64{1@/(x|0)}", "possible division by zero")
+    yield Failure(f"fn f(x:u64[{MAX-1}..={MAX}])->u64{{(x|0)@+1}}", "possible addition overflow")
     for x, op, y, value in signed_pairs():
         if value is None:
             yield Failure(f"fn f()->i64{{({x}@{op}{y})*0}}", "possible i64 overflow")
     # Shifts are outside the native grammar, including counts below 64.
     for op, count in itertools.product(["<<", ">>"], ["0", "63", "64", "-1"]):
+        yield Failure(f"fn f()->u64{{1{op[0]}@{op[1]}{count}}}", "expected expression", "check")
         for site in ["const X:u64=$;", "fn f()->u64[0..=$]{0}"]:
             yield Failure(site.replace("$", f"1@{op}{count}"), "expected unsigned constant operator", "check")
         yield Failure(f"const X:u64=0*(1@{op}{count});", ")", "check")
