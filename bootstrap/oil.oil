@@ -7305,6 +7305,9 @@ fn compile() -> unit needs { native, args, fs, stdin, stdout } {
             // User constants have already been inlined. Keep them out
             // of the private driver's local namespace (e.g. i and n).
             set(119, 0);
+            // The driver's graph reuses the user loan table. Its only
+            // calls back into user code are the scalar hooks checked above.
+            set(1718788, 0);
             declarations(false);
             set(11, getn(by_label("$driver"), 1))
         } else {

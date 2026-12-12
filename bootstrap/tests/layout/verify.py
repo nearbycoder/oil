@@ -109,6 +109,7 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "sub(i / 4, 1)", "sub(i / 4, 0)", "pair_row: expected")
             mutate(oil, "range(3) { put(pairs,", "range(4) { put(pairs,", "finish_body: expected")
             mutate(oil, "set(1718788, d)", "set(1718789, d)", "finish_body: expected")
+            mutate(oil, "set(1718788, 0)", "set(1718789, 0)", "compile: expected")
             mutate(oil, "cell(96) == 0 && (f(9)", "cell(96) == 1 && (f(9)", "finish_body: expected")
             mutate(oil, "put(arm_path(), 512,", "put(arm_path(), 513,", "argument: expected")
             mutate(oil, "depth < 70000", "depth < 70001", "module delimiters.*outside scratch")

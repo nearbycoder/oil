@@ -179,6 +179,28 @@ def images(compiler, runner, host, tmp, path):
         assert ALIAS.encode() in result.stderr and not dest.exists() and not mapping.exists(), result
 
 
+def model_driver(compiler, runner, host, tmp, path):
+    # The model driver orders a second graph. A callback in slot 8
+    # places a nonzero mask over the old tick summary on this layout.
+    path.write_text("""fn pair(borrow a:slice,b:slice)->unit{}
+fn scope(a:slice,b:slice)->unit{pair(a,b)}
+fn tick(s:u64,a:u64,i:u64,t:u64)->u64{s}
+fn valid(s:u64)->bool{true}
+fn cb(a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64,t:fn(slice)->slice)->unit{}
+model M{initial 0;actions 1;actors 1;step tick;reference tick;invariant valid;}
+""")
+    for flags in [("--all",), ("--must-use", "--all")]:
+        assert check(compiler, path, STRICT, *flags) == check(compiler, path, *flags)
+    outputs = []
+    for mode in [[], [STRICT]]:
+        dest = tmp / f"model-{host}-{len(mode)}"
+        run(*compiler, "model", *mode, path, "-o", dest, "--target", host)
+        outputs.append(dest.read_bytes())
+    assert outputs[0] == outputs[1]
+    report = json.loads(run(*runner, dest, "--steps", "2", "--runs", "4").stdout)
+    assert report["ok"] and report["checkedSteps"] == 8, report
+
+
 def verify(tmp):
     native = {"x86_64": "linux-x64", "aarch64": "linux-arm64"}[platform.machine()]
     seed = BOOT / "seeds" / f"oil-{native}"
@@ -205,6 +227,7 @@ def verify(tmp):
         count = parameter_pairs(compiler, path)
         descriptor_limit(compiler, path)
         images(compiler, runner, host, tmp, path)
+        model_driver(compiler, runner, host, tmp, path)
         print(f"{host} verified {len(good)} accepted, {len(bad)} strict rejections, "
               f"all {count} pairs, full descriptor table, both target images, maps and failures")
 

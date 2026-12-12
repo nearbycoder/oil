@@ -41,6 +41,8 @@ also checks the combined size of code and constants at relocation.
   parser frame and loan pairs use three cells per function. The first
   nonempty pair summary triggers ordering before publication so the
   [loan tables](../borrow-conflicts/) can reuse the graph storage.
+  For models the compiler retires those summaries before ordering the
+  generated driver. Only scalar model hooks cross that boundary.
 - [check.py](check.py) checks both Mac literal tables and pools, packed
   code, flat output, page padding, export and signature sizes, SHA scratch
   and UUID storage. ARM64 map builds save source and tokens across signing

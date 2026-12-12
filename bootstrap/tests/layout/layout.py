@@ -294,6 +294,7 @@ class Compiler:
         # One mask per argument, one 16-cell row per parser frame. Each
         # function descriptor has three words for its 120 possible pairs.
         origins = s.number("argument_origins", f"add(#, sub(cell(8), {self.root}))")
+        s.expect("compile", "sim_hooks()", "sim_bindings(cursor())", "set(1718788, 0)", "declarations(false)")
         pairs = s.number("loan_pairs", "add(#, mul(sub(d, fnbase(0)) / 7, 3))")
         m.cells("strict template decoder", self.scratch, self.strict_capacity, "strict")
         m.cells("argument origins", origins, frames * 16, "strict")
