@@ -103,4 +103,65 @@ with tempfile.TemporaryDirectory() as tmp:
     c.write_text("private fn other()->unit{} private fn fresh()->unit{}")
     query(index, "--rename", "other", "fresh", a, b, c, error="rename_conflict")
 
+    # A callback parameter would capture a native operation, as would a
+    # shared helper in another file. Check the site before adding any
+    # same-named declarations that could also cause a conflict.
+    native = b"""fn offset()->u64 needs{stdout}{print(1);1}
+fn read(f:fn(u64)->u64)->u64 needs{stdout}{
+    let pair=[10,20];
+    match array_get(array_with(pair,1,f(41),),offset(),){ok(n){n}err(i){i}}
+}
+fn inc(x:u64)->u64{wrap_add(x,1)}
+fn main()->unit needs{stdout}{print(read(inc));print(custom())}"""
+    a.write_bytes(native)
+    b.write_text("fn custom()->u64{42}")
+    flags = ("--must-use", "--strict-borrows")
+    query(compiler, "check", "--json", *flags, a, b)
+    for name in ("array_get", "array_with"):
+        at = native.index(name.encode())
+        for selector in [("--rename", "custom"), ("--rename-at", native.index(b"f:"))]:
+            error = query(index, *selector, name, a, b, error="rename_conflict")["error"]
+            assert error["combinedByte"] == at
+        query(index, "--rename-at", at, "fresh", a, b, error="rename_not_found")
+
+    # Each private function is called directly and passed by name before
+    # its declaration. Calls inside apply belong to its parameters alone.
+    local = b"""fn custom()->u64{
+    let n=array_with(array_get(10,),);
+    apply(array_get,array_with,n)
+}
+fn apply(array_get:fn(u64)->u64,array_with:fn(u64)->u64,n:u64)->u64{
+    array_with(array_get(n))
+}
+private fn array_get(n:u64)->u64{wrap_add(n,1)}
+private fn array_with(n:u64)->u64{wrap_add(n,15)}"""
+    b.write_bytes(local)
+    query(compiler, "check", "--json", *flags, a, b)
+    app = Path(tmp, "array-calls")
+    run(compiler, "build", *flags, a, b, "-o", app)
+    assert run(app) == b"1\n42\n42\n"
+    assert [r["name"] for r in query(index, "--effect", "stdout", a, b)["declarations"]] == [
+        "offset", "read", "main"]
+    assert [r["name"] for r in query(index, "--impact", "offset", a, b)["declarations"]] == [
+        "offset", "read", "main"]
+    for name, args in [("array_get", [b"array_with(pair,1,f(41),)", b"offset()"]),
+                       ("array_with", [b"pair", b"1", b"f(41)"])]:
+        refs = query(index, "--unresolved", "--arguments", "--refs", name, a, b)
+        read, custom = refs["declarations"]
+        builtin, = read["calls"]
+        assert builtin["target"] is None and refs["unresolved"][0]["sites"] == 1
+        assert [native[x:y] for x, y in builtin["arguments"]] == args
+        call, callback = custom["calls"]
+        assert len(call["arguments"]) == 1
+        impact = query(index, "--impact", name, a, b)["declarations"]
+        assert [(r["name"], r["distance"]) for r in impact] == [("main", 2), ("custom", 1), (name, 0)]
+        assert call["target"] == callback["target"] == impact[-1]["id"]
+        edits = query(index, "--rename", name, "step", a, b)["rename"]["edits"]
+        assert [(e["kind"], e["location"]) for e in edits] == [
+            ("call", call["location"]), ("callback", callback["location"]), ("definition", impact[-1]["location"])]
+        param = local.index(name.encode() + b":")
+        edits = query(index, "--rename-at", len(native) + 1 + param, "cb", a, b)["rename"]["edits"]
+        assert [(e["kind"], e["location"]["byte"]) for e in edits] == [
+            ("definition", param), ("read", local.index(name.encode() + b"(", param))]
+
 print("Verified file-local calls, callbacks, models and scoped rewrites against the native compiler")

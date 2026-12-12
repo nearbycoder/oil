@@ -64,10 +64,10 @@ exclusive `callEnd` after the closing parenthesis, plus `arguments` with one
 `[start, end)` combined byte span per argument. Spans run from the first
 token through the last, keeping interior comments and whitespace. Empty
 lists give `[]`. A missing argument around a comma gives `null` in that
-slot. Record constructors include the label and colon in each labeled
+slot. A single trailing comma after an argument adds no slot.
+Record constructors include the label and colon in each labeled
 argument's span, in source order. In a record update, the final span
-includes both dots and the base expression. An optional trailing comma
-after a record argument adds no slot. Callbacks, match patterns, type annotations
+includes both dots and the base expression. Callbacks, match patterns, type annotations
 and field references have neither field.
 
 `--locals` includes sites of `let` and `borrow` bindings, `for` and `fold` variables,
@@ -212,6 +212,14 @@ In `rotate([0, inc(40),], inc)` the literal occupies one argument. The
 first `inc` links to a call and the second to a callback. Both still refer
 to the function while the local array named `inc` is being initialized.
 Renaming that local changes its definition and the later indexed read.
+
+In `array_get(array_with(a, 1, value,), offset(),)`, `--arguments --refs array_get`
+shows two arguments. The [checked read](../../tests/array-get/) and
+[immutable update](../../tests/array-with/) have null targets unless a
+visible function or callback takes precedence. A private function affects
+only calls in its own file. Callback parameters are local bindings.
+`--impact offset` follows the call in the index expression. Renaming a
+helper to `array_get` where it would capture the read gives `rename_conflict`.
 
 The reader accepts native `[u64; N]` annotations on internal parameters,
 returns and locals. It checks bracket pairing and length syntax. Use

@@ -136,8 +136,9 @@ fn argument_spans(i: u64) -> unit needs { native, stdout } {
                 out(",");
                 number(wrap_add(start(last), size(last)));
                 out("]");
-                // A final comma after a record argument is optional.
-                if wrap_add(cell(777), 1) == end && constructor_target(i) != 0 { inc(777) }
+                // A final comma after a nonempty argument is optional,
+                // even when the callee is a builtin or a forward reference.
+                if wrap_add(cell(777), 1) == end { inc(777) }
             };
             inc(777)
         }

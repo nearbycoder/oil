@@ -700,6 +700,34 @@ for invalid in ("[u8;1]->*", "[u64 2]->*", "[u64;]->*", "[u64;N()]->*", "[u64;*]
                 "->[u64;-1]", "->[u64;(1+N]", "->[u64;N", "->[[u64;1];2]", "fn([u64;2])->u64->*"):
     assert docs(array, "--signature", invalid, status=2)["error"]["code"] == "invalid_signature"
 
+# Forward declarations override native array operations. Both direct calls
+# and named callback arguments reach the changed function, but the calls
+# through the same-named parameters of apply do not.
+named = b"""fn direct()->u64{array_get(array_with(1))}
+fn via()->u64{apply(array_get,array_with)}
+fn apply(array_get:fn(u64)->u64,array_with:fn(u64)->u64)->u64{array_with(array_get(1))}
+fn array_get(x:u64)->u64{x}
+fn array_with(x:u64)->u64{x}"""
+for name in ("array_get", "array_with"):
+    signature = f"fn {name}(x:u64)->".encode()
+    revised = named.replace(signature + b"u64{x}", signature + b"u8{x&255}")
+    report = diff(named, revised, "--all", "--impact", status=1)
+    change, = report["changes"]
+    assert change["before"]["name"] == name and change["reasons"] == ["return_type"]
+    assert [(r["name"], r["site"]["name"], r["distance"]) for r in report["impact"]["callers"]] == [
+        ("direct", name, 1), ("via", name, 1)]
+
+# An effect added to the dynamic index reaches the reader and its caller.
+reader = b"""fn offset()->u64{0}
+fn read()->result needs{stdout}{array_get(array_with([0],0,42,),offset(),)}
+fn main()->unit needs{stdout}{match read(){ok(n){print(n)}err(i){print(i)}}}"""
+traced = reader.replace(b"u64{0}", b"u64 needs{stdout}{print(0);0}")
+report = diff(reader, traced, "--all", "--impact", status=1)
+change, = report["changes"]
+assert change["before"]["name"] == "offset" and change["addedEffects"] == ["stdout"]
+assert [(r["name"], r["site"]["name"], r["distance"]) for r in report["impact"]["callers"]] == [
+    ("read", "offset", 1), ("main", "read", 2)]
+
 # Commas and arrows inside a callback must not split the receiver's
 # signature. Keep original spans for the payload and the entire callback.
 receiver = (b"fn select(flag:option<bool>,cb:fn(bytes,u64,slice,bool)->bytes,"
