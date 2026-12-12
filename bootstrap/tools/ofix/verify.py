@@ -331,6 +331,355 @@ def narrow_guards():
             assert not Path("next").exists()
 
 
+def private_repairs():
+    """Verify file-local private receiver visibility, signature isolation and fail-closed boundaries."""
+    a, b = Path("priv_a.oil"), Path("priv_b.oil")
+
+    # Distinct file-local private functions with the same name and swapped widths.
+    a_src = b'private fn take(x:u16,y:u8)->u64{x+y}\nfn from_a()->u64{take("300","200")}\n'
+    b_src = b'private fn take(y:u8,x:u16)->u64{x+y}\n' + MAIN + b'wrap_add(from_a(),take("200","300")))}\n'
+    a.write_bytes(a_src)
+    b.write_bytes(b_src)
+    for paths in ([a, b], [b, a]):
+        reply = driver("repaired", *paths)
+        after = replay(reply, paths)
+        assert after[str(a)] == a_src.replace(b'"300","200"', b'300,200')
+        assert after[str(b)] == b_src.replace(b'"200","300"', b'200,300')
+        rules_by_file = {
+            str(p): [e["rule"] for e in reply["patch"] if e["file"] == str(p)]
+            for p in (a, b)
+        }
+        assert rules_by_file[str(a)] == ["unquote.u8", "unquote.u16"]
+        assert rules_by_file[str(b)] == ["unquote.u16", "unquote.u8"]
+
+    # Bounded local private receiver must stay untouched even when another file has an unbounded one.
+    a.write_bytes(b'private fn take(n:u8)->u64{n}\nfn from_a()->u64{take("42")}\n')
+    b.write_bytes(b'private fn take(n:u8[0..=7])->u64{n}\n' + MAIN + b'wrap_add(from_a(),take("3")))}\n')
+    partial = driver("unsupported", a, b, reason="bounded_parameter")
+    assert len(partial["patch"]) == 1 and partial["patch"][0]["file"] == str(a)
+    after = replay(partial, [a, b])
+    assert after[str(a)] == b'private fn take(n:u8)->u64{n}\nfn from_a()->u64{take(42)}\n'
+    assert after[str(b)] == b.read_bytes()
+
+    a.write_bytes(b'private fn take(n:u8)->u64{n}\nfn from_a()->u64{take(42)}\n')
+    for paths in ([a, b], [b, a]):
+        refusal = driver("unsupported", *paths, reason="bounded_parameter")
+        assert not refusal["patch"]
+        replay(refusal, paths)
+
+    # Converse: bounded private receiver in another file must not block a local unbounded one.
+    a.write_bytes(b'private fn take(n:u8[0..=7])->u64{n}\nfn from_a()->u64{take(3)}\n')
+    b.write_bytes(b'use priv_a;\nprivate fn take(n:u8)->u64{n}\n' + MAIN + b'wrap_add(from_a(),take("42")))}\n')
+    for paths in ([a, b], [b, a]):
+        reply = driver("repaired", *paths)
+        assert [e["rule"] for e in reply["patch"]] == ["unquote.u8"]
+        replay(reply, paths)
+
+    # Wider private receiver in another file must not widen a local narrow private receiver.
+    a.write_bytes(b'private fn take(n:u64)->u64{n}\n')
+    b.write_bytes(b'private fn take(n:u8)->u64{n}\n' + MAIN + b'take("256"))}\n')
+    for paths in ([a, b], [b, a]):
+        refusal = driver("unsupported", *paths, reason="decimal_out_of_range")
+        assert not refusal["patch"]
+        replay(refusal, paths)
+
+    # Inaccessible private receiver defined only in another file stays unedited.
+    for prefix in (b"", b"use priv_a;\n"):
+        b.write_bytes(prefix + MAIN + b'take("42"))}\n')
+        for paths in ([a, b], [b, a]):
+            refusal = driver("unsupported", *paths, reason="diagnostic")
+            assert not refusal["patch"]
+            replay(refusal, paths)
+
+    # Contextual "private" identifiers: parameter name and function name.
+    a.write_bytes(b'private fn take(private:u64)->u64{private}\n')
+    b.write_bytes(b'private fn take(private:u8)->u64{private}\n' + MAIN + b'take("42"))}\n')
+    replay(driver("repaired", a, b), [a, b])
+    a.write_bytes(b'fn private(n:u8)->u64{n}\n')
+    b.write_bytes(MAIN + b'private("42"))}\n')
+    replay(driver("repaired", a, b), [a, b])
+    a.write_bytes(b'private fn private(n:u64)->u64{n}\n')
+    b.write_bytes(b'private fn private(n:u8)->u64{n}\n' + MAIN + b'private("42"))}\n')
+    replay(driver("repaired", a, b), [a, b])
+    b.write_bytes(MAIN + b'private("42"))}\n')
+    replay(driver("unsupported", a, b, reason="diagnostic"), [a, b])
+
+    # Callback receivers: target before callback repairs when callback is visible;
+    # inaccessible private callback, direct callback call, generic private receiver
+    # and prior callback parameter all fail closed without edits.
+    a.write_bytes(b'private fn inc(x:u64)->u64{x}\n')
+    b.write_bytes(b'private fn take(n:u8,f:fn(u64)->u64)->u64{f(n)}\n'
+                  b'private fn inc(x:u64)->u64{x}\n' + MAIN + b'take("42",inc))}\n')
+    replay(driver("repaired", a, b), [a, b])
+    b.write_bytes(b'fn apply(n:u8,f:fn(u64)->u64)->u64{f(n)}\n' + MAIN + b'apply("42",inc))}\n')
+    replay(driver("unsupported", a, b, reason="diagnostic"), [a, b])
+    b.write_bytes(b'fn apply(f:fn(u64)->u64)->u64{f("42")}\n'
+                  b'private fn inc(x:u64)->u64{x}\n' + MAIN + b'apply(inc))}\n')
+    replay(driver("unsupported", b, reason="diagnostic"), [b])
+    b.write_bytes(b'private fn take<T>(x:T,n:u8)->u64{n}\n' + MAIN + b'take(1,"42"))}\n')
+    replay(driver("unsupported", b, reason="generic_parameter"), [b])
+    b.write_bytes(b'private fn take(f:fn(u64)->u64,n:u8)->u64{f(n)}\n'
+                  b'private fn inc(x:u64)->u64{x}\n' + MAIN + b'take(inc,"42"))}\n')
+    driver("rejected", a, b, reason="declaration_mismatch")
+
+
+def private_guards():
+    """Verify guard step and report reject cross-file private redirections and stale source sets."""
+    def locate_token(paths, index, needle):
+        raw = paths[index].read_bytes()
+        offset = raw.index(needle)
+        prefix = sum(len(p.read_bytes()) + 1 for p in paths[:index])
+        before = raw[:offset]
+        line = before.count(b"\n") + 1
+        column = offset - (before.rfind(b"\n") + 1) + 1
+        return dict(file=str(paths[index]), byte=offset, endByte=offset + 1,
+                    combinedByte=prefix + offset, line=line, column=column)
+
+    a, b, c = Path("ga.oil"), Path("gb.oil"), Path("gc.oil")
+    check, proposal, terminal = Path("gcheck"), Path("gprop"), Path("gterm")
+    paths = [a, b]
+
+    # 1. Cross-file private declaration redirection (with comment between private and fn)
+    #    must fail closed in BOTH guard step (apply/stop) and guard report (journal/budget).
+    a.write_bytes(b'private // local\nfn take(x:u64,n:u8)->u64{n}\n')
+    b.write_bytes(b'private fn take(x:u64,n:u8[0..=7])->u64{n}\n'
+                  b'fn main()->unit{let r=take(0,"42");}\n')
+    digest = run(REPAIR, "snapshot", *paths).strip().decode()
+    report = json.loads(run(SEED, "check", "--json", "--detail", *paths, status=2))
+    issue = dict(report["diagnostics"][0])
+    issue["declaration"] = locate_token(paths, 0, b'n:u8')
+    forged_check = json.dumps(dict(report, diagnostics=[issue])).encode()
+    check.write_bytes(forged_check)
+    edit = {key: issue[key] for key in ("file", "byte", "endByte")}
+    edit.update(sha256=sha256(b.read_bytes()).hexdigest(), expected='"42"', replacement="42")
+    forged_prop = json.dumps(dict(schema="oil.repair.v1", status="proposed", code="call.type",
+                                  snapshot=digest, rule="unquote.u8", edits=[edit])).encode()
+    for action in ("apply", "stop"):
+        rejected = run(GUARD, "step", digest, action, check, *paths, data=forged_prop, status=2)
+        assert json.loads(rejected)["reason"] == "private_declaration", rejected
+        assert not Path("next").exists()
+    proposal.write_bytes(forged_prop)
+    # Also rejected during report verification (budget=0 / terminal proposal).
+    rejected = run(GUARD, "report", digest, "0", "0", proposal, check, *paths, *paths, status=2)
+    assert json.loads(rejected)["reason"] == "private_declaration", rejected
+
+    # 2. Cross-file wider private receiver cannot widen a local narrow private receiver.
+    a.write_bytes(b'private fn take(n:u64)->u64{n}\n')
+    b.write_bytes(b'private fn take(n:u8)->u64{n}\nfn main()->unit{let r=take("256");}\n')
+    digest = run(REPAIR, "snapshot", *paths).strip().decode()
+    report = json.loads(run(SEED, "check", "--json", "--detail", *paths, status=2))
+    issue = dict(report["diagnostics"][0], expectedType="u64")
+    issue["declaration"] = locate_token(paths, 0, b'n:u64')
+    check.write_text(json.dumps(dict(report, diagnostics=[issue])))
+    edit = {key: issue[key] for key in ("file", "byte", "endByte")}
+    edit.update(sha256=sha256(b.read_bytes()).hexdigest(), expected='"256"', replacement="256")
+    forged_prop = json.dumps(dict(schema="oil.repair.v1", status="proposed", code="call.type",
+                                  snapshot=digest, rule="unquote.u64", edits=[edit])).encode()
+    rejected = run(GUARD, "step", digest, "apply", check, *paths, data=forged_prop, status=2)
+    assert json.loads(rejected)["reason"] == "private_declaration", rejected
+    assert not Path("next").exists()
+
+    # 3. Split private modifier across file boundary must be rejected.
+    a.write_bytes(b'private\n')
+    b.write_bytes(b'fn take(n:u8)->u64{n}\n')
+    c.write_bytes(b'fn main()->unit{let r=take("42");}\n')
+    triple = [a, b, c]
+    digest = run(REPAIR, "snapshot", *triple).strip().decode()
+    raw_c = c.read_bytes()
+    arg_start = raw_c.index(b'"42"')
+    c_prefix = sum(len(p.read_bytes()) + 1 for p in triple[:2])
+    forged_issue = dict(
+        code="call.type", message="argument type mismatch", file=str(c),
+        byte=arg_start, endByte=arg_start + 4, combinedByte=c_prefix + arg_start,
+        line=1, column=arg_start + 1, callee="take", argumentIndex=0,
+        expectedType="u8", actualType="bytes", parameter="n",
+        declaration=locate_token(triple, 1, b'n:u8'),
+    )
+    check.write_text(json.dumps(dict(schema="oil.check.v1", ok=False, diagnostics=[forged_issue])))
+    edit = dict(file=str(c), sha256=sha256(raw_c).hexdigest(), byte=arg_start,
+                endByte=arg_start + 4, expected='"42"', replacement="42")
+    forged_prop = json.dumps(dict(schema="oil.repair.v1", status="proposed", code="call.type",
+                                  snapshot=digest, rule="unquote.u8", edits=[edit])).encode()
+    rejected = run(GUARD, "step", digest, "apply", check, *triple, data=forged_prop, status=2)
+    assert json.loads(rejected)["reason"] == "private_declaration", rejected
+    assert not Path("next").exists()
+
+    # 4. Cross-file public fn cannot override a same-file fn declaration; wrong callee,
+    #    record field, wrong parameter index and generic declarations are rejected.
+    a.write_bytes(b'fn take(x:u64,n:u8)->u64{n}\nfn other(x:u64,n:u8)->u64{n}\n'
+                  b'record Take(x:u64,n:u8);\nfn take_g<T>(x:T,n:u8)->u64{n}\n')
+    b.write_bytes(b'private fn take(x:u64,n:u8[0..=7])->u64{n}\n'
+                  b'fn main()->unit{let r=take(0,"42");}\n')
+    digest = run(REPAIR, "snapshot", *paths).strip().decode()
+    raw_b = b.read_bytes()
+    arg_start = raw_b.index(b'"42"')
+    b_prefix = len(a.read_bytes()) + 1
+    b_line_start = raw_b.rfind(b"\n", 0, arg_start) + 1
+    base_issue = dict(
+        code="call.type", message="argument type mismatch", file=str(b),
+        byte=arg_start, endByte=arg_start + 4, combinedByte=b_prefix + arg_start,
+        line=2, column=arg_start - b_line_start + 1, callee="take", argumentIndex=1,
+        expectedType="u8", actualType="bytes", parameter="n",
+    )
+    edit = dict(file=str(b), sha256=sha256(raw_b).hexdigest(), byte=arg_start,
+                endByte=arg_start + 4, expected='"42"', replacement="42")
+    forged_prop = json.dumps(dict(schema="oil.repair.v1", status="proposed", code="call.type",
+                                  snapshot=digest, rule="unquote.u8", edits=[edit])).encode()
+    raw_a = a.read_bytes()
+    for marker, reason in [
+        (b'fn take(x:u64,n:u8)', "declaration_mismatch"),
+        (b'fn other(x:u64,n:u8)', "declaration_mismatch"),
+        (b'record Take(x:u64,n:u8)', "declaration_mismatch"),
+    ]:
+        pos = raw_a.index(marker) + marker.index(b'n:u8')
+        before = raw_a[:pos]
+        decl = dict(file=str(a), byte=pos, endByte=pos + 1, combinedByte=pos,
+                    line=before.count(b"\n") + 1, column=pos - (before.rfind(b"\n") + 1) + 1)
+        check.write_text(json.dumps(dict(schema="oil.check.v1", ok=False,
+                                         diagnostics=[dict(base_issue, declaration=decl)])))
+        rejected = run(GUARD, "step", digest, "apply", check, *paths, data=forged_prop, status=2)
+        assert json.loads(rejected)["reason"] == reason, (marker, rejected)
+        assert not Path("next").exists()
+
+    # Generic function declaration rejected even when callee name matches.
+    a.write_bytes(b'fn take<T>(x:T,n:u8)->u64{n}\n')
+    b.write_bytes(b'fn main()->unit{let r=take(0,"42");}\n')
+    digest = run(REPAIR, "snapshot", *paths).strip().decode()
+    report = json.loads(run(SEED, "check", "--json", "--detail", *paths, status=2))
+    issue, = report["diagnostics"]
+    check.write_text(json.dumps(report))
+    edit = {key: issue[key] for key in ("file", "byte", "endByte")}
+    edit.update(sha256=sha256(b.read_bytes()).hexdigest(), expected='"42"', replacement="42")
+    forged_prop = json.dumps(dict(schema="oil.repair.v1", status="proposed", code="call.type",
+                                  snapshot=digest, rule="unquote.u8", edits=[edit])).encode()
+    rejected = run(GUARD, "step", digest, "apply", check, *paths, data=forged_prop, status=2)
+    assert json.loads(rejected)["reason"] == "generic_parameter", rejected
+    assert not Path("next").exists()
+
+    # 5. Freshness against the same source set: a check generated on [b] alone has
+    #    a different combinedByte than [a, b] and must fail closed in guard step.
+    a.write_bytes(b'private fn pad()->u64{1}\n')
+    b.write_bytes(b'fn main()->unit{let r=wrap_add("42",1);}\n')
+    stale_single = run(SEED, "check", "--json", "--detail", b, status=2)
+    check.write_bytes(stale_single)
+    digest = run(REPAIR, "snapshot", *paths).strip().decode()
+    issue, = json.loads(stale_single)["diagnostics"]
+    edit = {key: issue[key] for key in ("file", "byte", "endByte")}
+    edit.update(sha256=sha256(b.read_bytes()).hexdigest(), expected='"42"', replacement="42")
+    forged_prop = json.dumps(dict(schema="oil.repair.v1", status="proposed", code="call.type",
+                                  snapshot=digest, rule="unquote.u64", edits=[edit])).encode()
+    rejected = run(GUARD, "step", digest, "apply", check, *paths, data=forged_prop, status=2)
+    assert json.loads(rejected)["reason"] == "location_mismatch", rejected
+    assert not Path("next").exists()
+
+    # Stale clean check with wrong sourceBytes must fail closed in guard step.
+    b.write_bytes(b'fn main()->unit{let r=wrap_add(42,1);}\n')
+    stale_clean = run(SEED, "check", "--json", "--detail", b, status=0)
+    check.write_bytes(stale_clean)
+    digest = run(REPAIR, "snapshot", *paths).strip().decode()
+    clean_prop = json.dumps(dict(schema="oil.repair.v1", status="clean",
+                                 reason="no_diagnostics", edits=[])).encode()
+    rejected = run(GUARD, "step", digest, "apply", check, *paths, data=clean_prop, status=2)
+    assert json.loads(rejected)["reason"] == "unexpected_input", rejected
+
+    # 6. Multi-step journal replay in guard report must reject a stale check from
+    #    before step 0 shrank an earlier file, or a stale edit sha256, or stale final check.
+    orig_a, orig_b = Path("orig_ga.oil"), Path("orig_gb.oil")
+    copy_a, copy_b = Path("copy_ga.oil"), Path("copy_gb.oil")
+    orig_a.write_bytes(b'private fn take(n:u8)->u64{n}\nfn helper()->u64{take("10")}\n')
+    orig_b.write_bytes(b'private fn take(n:u16)->u64{n}\nfn main()->unit{let r=wrap_add(helper(),take("200"));}\n')
+    originals, copies = [orig_a, orig_b], [copy_a, copy_b]
+    initial = run(GUARD, "capture", *copies, *originals).strip().decode()
+    journal = []
+    for step_idx in range(3):
+        key = run(REPAIR, "snapshot", *copies).strip().decode()
+        rep = run(SEED, "check", "--json", "--detail", *copies, status=2 if step_idx < 2 else 0)
+        cpath = Path(f"gc{step_idx}")
+        cpath.write_bytes(rep)
+        prop = run(REPAIR, "propose", key, *copies, data=rep)
+        res = run(GUARD, "step", key, "apply", cpath, *copies, data=prop)
+        if step_idx < 2:
+            epath = Path(f"ge{step_idx}")
+            epath.write_bytes(prop)
+            journal.extend([epath, cpath])
+            Path("next").replace(copies[int(res)])
+        else:
+            assert res == b"done\n"
+            terminal.write_bytes(prop)
+            final_check = cpath
+    base_args = [GUARD, "report", initial, "2", "2", terminal, final_check, *journal, *copies, *originals]
+    ok_reply = json.loads(run(*base_args))
+    assert ok_reply["status"] == "repaired"
+    replay(ok_reply, originals)
+
+    # Corrupt step 1's check combinedByte (as if from before step 0 shrank copy_a by 2 bytes).
+    saved_c1 = journal[3].read_bytes()
+    doc = json.loads(saved_c1)
+    doc["diagnostics"][0]["combinedByte"] += 2
+    journal[3].write_text(json.dumps(doc))
+    rejected = run(*base_args, status=2)
+    assert json.loads(rejected)["reason"] == "location_mismatch", rejected
+    journal[3].write_bytes(saved_c1)
+
+    # Corrupt step 1's proposal file sha256.
+    saved_e1 = journal[2].read_bytes()
+    pdoc = json.loads(saved_e1)
+    pdoc["edits"][0]["sha256"] = "0" * 64
+    journal[2].write_text(json.dumps(pdoc))
+    rejected = run(*base_args, status=2)
+    assert json.loads(rejected)["reason"] == "stale_file", rejected
+    journal[2].write_bytes(saved_e1)
+
+    # Corrupt step 1's journal pair to redirect copy_b's call to copy_a's private fn.
+    doc = json.loads(saved_c1)
+    doc["diagnostics"][0]["expectedType"] = "u8"
+    raw_copy_a = copy_a.read_bytes()
+    n_pos = raw_copy_a.index(b'n:u8')
+    doc["diagnostics"][0]["declaration"] = dict(
+        file=str(copy_a), byte=n_pos, endByte=n_pos + 1,
+        combinedByte=n_pos, line=1, column=n_pos + 1,
+    )
+    journal[3].write_text(json.dumps(doc))
+    pdoc = json.loads(saved_e1)
+    pdoc["rule"] = "unquote.u8"
+    journal[2].write_text(json.dumps(pdoc))
+    rejected = run(*base_args, status=2)
+    assert json.loads(rejected)["reason"] == "private_declaration", rejected
+    journal[3].write_bytes(saved_c1)
+    journal[2].write_bytes(saved_e1)
+
+    # Stale final unsupported check with wrong combinedByte must fail in guard report.
+    orig_u1, orig_u2 = Path("orig_u1.oil"), Path("orig_u2.oil")
+    copy_u1, copy_u2 = Path("copy_u1.oil"), Path("copy_u2.oil")
+    orig_u1.write_bytes(b'private fn take(n:u8)->u64{n}\n')
+    orig_u2.write_bytes(b'fn main()->unit{let r=take("42");}\n')
+    u_orig, u_copy = [orig_u1, orig_u2], [copy_u1, copy_u2]
+    u_init = run(GUARD, "capture", *u_copy, *u_orig).strip().decode()
+    u_stale = run(SEED, "check", "--json", "--detail", copy_u2, status=2)
+    check.write_bytes(u_stale)
+    unsup_prop = json.dumps(dict(schema="oil.repair.v1", status="unsupported",
+                                 reason="diagnostic", edits=[])).encode()
+    terminal.write_bytes(unsup_prop)
+    rejected = run(GUARD, "report", u_init, "8", "0", terminal, check, *u_copy, *u_orig, status=2)
+    assert json.loads(rejected)["reason"] == "location_mismatch", rejected
+
+    # Same-file wrong-parameter-index redirection (index 0 instead of 1) fails in guard step.
+    a.write_bytes(b'private fn take(n:u8,m:u8[0..=7])->u64{n+m}\n'
+                  b'fn main()->unit{let r=take(1,"42");}\n')
+    digest = run(REPAIR, "snapshot", a).strip().decode()
+    report = json.loads(run(SEED, "check", "--json", "--detail", a, status=2))
+    issue = dict(report["diagnostics"][0], parameter="n")
+    issue["declaration"] = locate_token([a], 0, b'n:u8')
+    check.write_text(json.dumps(dict(report, diagnostics=[issue])))
+    edit = {key: issue[key] for key in ("file", "byte", "endByte")}
+    edit.update(sha256=sha256(a.read_bytes()).hexdigest(), expected='"42"', replacement="42")
+    forged_prop = json.dumps(dict(schema="oil.repair.v1", status="proposed", code="call.type",
+                                  snapshot=digest, rule="unquote.u8", edits=[edit])).encode()
+    rejected = run(GUARD, "step", digest, "apply", check, a, data=forged_prop, status=2)
+    assert json.loads(rejected)["reason"] == "declaration_mismatch", rejected
+    assert not Path("next").exists()
+
+
 with tempfile.TemporaryDirectory() as tmp:
     folder = Path(tmp).resolve()
     SCRATCH = folder / "scratch"
@@ -341,7 +690,9 @@ with tempfile.TemporaryDirectory() as tmp:
         public()
         narrow()
         guards()
-        print("Verified original-range patches, budgets, refusals, import isolation and untouched inputs")
+        private_repairs()
+        print("Verified original-range patches, budgets, refusals, private visibility, import isolation and untouched inputs")
     protocol()
     narrow_guards()
-    print(f"Verified capture, narrow rule guards, stale reports, rechecks and replay on {SEED.name}")
+    private_guards()
+    print(f"Verified capture, narrow and private guards, stale reports, rechecks and replay on {SEED.name}")

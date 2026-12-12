@@ -1,7 +1,7 @@
 // State shared across report phases: cells 16/17 are the argv base of the
 // copies and the edit count. Cells 20..23 hold the next patch index, frame
 // cursor, dirty count and JSON cursor. The journal occupies 32000..32319,
-// followed by emitted flags at 33000..33063.
+// emitted flags at 33000..33063 and temporary quote offsets at 33100..33427.
 // Keep JSON scratch separate from orepair's document and field decoder.
 // Quoting also validates UTF-8. The largest input is a 4096-byte path.
 fn quoted(text: bytes) -> u64 needs { native, stdout } {
@@ -39,9 +39,110 @@ fn entry(i: u64) -> u64 { wrap_add(32000, wrap_mul(i, 5)) }
 fn original_start(i: u64) -> u64 needs { native } { cell(wrap_add(entry(i), 2)) }
 fn original_end(i: u64) -> u64 needs { native } { cell(wrap_add(entry(i), 3)) }
 
-fn remember(i: u64, check: bytes) -> unit needs { native, stdout, args, fs, stdin } {
+fn removed_before(file: u64, upto: u64) -> u64 needs { native } {
+    fold j in range(upto) with n = 0 {
+        if cell(entry(j)) < file { wrap_add(n, 2) } else { n }
+    }
+}
+
+fn removed_in(file: u64, upto: u64) -> u64 needs { native } {
+    fold j in range(upto) with n = 0 {
+        if cell(entry(j)) == file { wrap_add(n, 2) } else { n }
+    }
+}
+
+fn insert_desc(slot: u64, count: u64, value: u64) -> unit needs { native } {
+    set(wrap_add(slot, count), value);
+    let pos = fold k in range(count) with idx = count {
+        if idx != 0 && cell(wrap_add(slot, wrap_sub(idx, 1))) < value {
+            set(wrap_add(slot, idx), cell(wrap_add(slot, wrap_sub(idx, 1))));
+            wrap_sub(idx, 1)
+        } else { idx }
+    };
+    set(wrap_add(slot, pos), value)
+}
+
+// Temporarily squeeze FILE to its exact intermediate bytes at step UPTO
+// so live SHA-256, coordinates and declaration checks run against the same
+// source set, then restore the removed quotes bit-for-bit before replay.
+fn squeeze_file(file: u64, upto: u64, slot: u64) -> u64 needs { native } {
+    let qcount = fold j in range(upto) with n = 0 {
+        if cell(entry(j)) == file {
+            insert_desc(slot, n, original_start(j));
+            insert_desc(slot, wrap_add(n, 1), wrap_sub(original_end(j), 1));
+            wrap_add(n, 2)
+        } else { n }
+    };
+    if qcount != 0 {
+        let at = base(file);
+        let orig = length(file);
+        for k in range(qcount) { set(wrap_add(at, cell(wrap_add(slot, k))), 0) };
+        let kept = fold j in range(orig) with n = 0 {
+            let c = cell(wrap_add(at, j));
+            if c == 0 { n } else { set(wrap_add(at, n), c); wrap_add(n, 1) }
+        };
+        set(wrap_add(at, kept), 0)
+    };
+    qcount
+}
+
+fn restore_file(file: u64, orig_len: u64, qcount: u64, slot: u64) -> unit needs { native } {
+    if qcount != 0 {
+        let at = base(file);
+        set(27, 0);
+        set(28, wrap_sub(orig_len, qcount));
+        for step in range(orig_len) {
+            let idx = wrap_sub(wrap_sub(orig_len, 1), step);
+            if cell(27) < qcount && cell(wrap_add(slot, cell(27))) == idx {
+                set(wrap_add(at, idx), 34);
+                inc(27)
+            } else {
+                set(28, wrap_sub(cell(28), 1));
+                set(wrap_add(at, idx), cell(wrap_add(at, cell(28))))
+            }
+        };
+        set(wrap_add(at, orig_len), 0)
+    }
+}
+
+fn verify_live_step(span: Span, upto: u64, edit_sha: bytes) -> unit needs { native, args, stdout } {
+    let issue = require_value(json_first(8192, member(1, "diagnostics")));
+    let decl_file = if present(issue, "declaration") {
+        file_index(field(member(issue, "declaration"), "file"), cell(16))
+    } else { span.file };
+    let saved_arg0 = cell(0);
+    set(0, cell(16));
+    let span_len = length(span.file);
+    let span_cbase = cell(wrap_add(row(span.file), 2));
+    let q1 = squeeze_file(span.file, upto, 33100);
+    let span_live = wrap_sub(span_len, q1);
+    if !equal(edit_sha, digest(base(span.file), span_live)) { reject("stale_file") };
+    set(wrap_add(row(span.file), 1), span_live);
+    set(wrap_add(row(span.file), 2), wrap_sub(span_cbase, removed_before(span.file, upto)));
+    if decl_file != span.file {
+        let decl_len = length(decl_file);
+        let decl_cbase = cell(wrap_add(row(decl_file), 2));
+        let q2 = squeeze_file(decl_file, upto, 33300);
+        set(wrap_add(row(decl_file), 1), wrap_sub(decl_len, q2));
+        set(wrap_add(row(decl_file), 2), wrap_sub(decl_cbase, removed_before(decl_file, upto)));
+        check_live_parameter(span);
+        restore_file(decl_file, decl_len, q2, 33300);
+        set(wrap_add(row(decl_file), 1), decl_len);
+        set(wrap_add(row(decl_file), 2), decl_cbase)
+    } else {
+        check_live_parameter(span)
+    };
+    restore_file(span.file, span_len, q1, 33100);
+    set(wrap_add(row(span.file), 1), span_len);
+    set(wrap_add(row(span.file), 2), span_cbase);
+    set(0, saved_arg0)
+}
+
+fn check_step(i: u64, check: bytes, record_entry: bool) -> unit needs { native, stdout, args, fs, stdin } {
     if !equal(proposal_status(), "proposed") { reject("invalid_journal") };
     let span = proposed_span(cell(16));
+    let edit = require_value(json_first(8192, member(1, "edits")));
+    let edit_sha = field(edit, "sha256");
     let start = fold j in range(i) with offset = span.start {
         let prior = entry(wrap_sub(i, wrap_add(j, 1)));
         if cell(prior) == span.file && cell(wrap_add(prior, 1)) <= offset {
@@ -56,11 +157,18 @@ fn remember(i: u64, check: bytes) -> unit needs { native, stdout, args, fs, stdi
         }
     };
     let limit = literal(Span(span.file, start, end), span, cell(16), check);
-    set(entry(i), span.file);
-    set(wrap_add(entry(i), 1), span.start);
-    set(wrap_add(entry(i), 2), start);
-    set(wrap_add(entry(i), 3), end);
-    set(wrap_add(entry(i), 4), limit)
+    verify_live_step(span, i, edit_sha);
+    if record_entry {
+        set(entry(i), span.file);
+        set(wrap_add(entry(i), 1), span.start);
+        set(wrap_add(entry(i), 2), start);
+        set(wrap_add(entry(i), 3), end);
+        set(wrap_add(entry(i), 4), limit)
+    }
+}
+
+fn remember(i: u64, check: bytes) -> unit needs { native, stdout, args, fs, stdin } {
+    check_step(i, check, true)
 }
 
 // Emit in file order, highest offset first in each file. Keep the pass
@@ -155,6 +263,33 @@ fn candidates() -> unit needs { native, args, fs, stdout } {
     write("\"")
 }
 
+fn check_remaining_location(id: u64) -> unit needs { native, args, stdout } {
+    let i = file_index(field(id, "file"), cell(16));
+    let byte = number(id, "byte");
+    let live = wrap_sub(length(i), removed_in(i, cell(17)));
+    let cbase = wrap_sub(cell(wrap_add(row(i), 2)), removed_before(i, cell(17)));
+    if byte > live || number(id, "combinedByte") != wrap_add(cbase, byte) {
+        reject("location_mismatch")
+    }
+}
+
+fn validate_remaining(okay: bool) -> unit needs { native, args, stdout } {
+    if !equal(field(1, "schema"), "oil.check.v1") || require_value(json_bool(8192, member(1, "ok"))) !=
+        (if okay { 1 } else { 0 }) { reject("invalid_report") };
+    let diagnostics = member(1, "diagnostics");
+    let n = require_value(json_children(8192, diagnostics));
+    if json_kind(8192, diagnostics) != 6 || n != (if okay { 0 } else { 1 }) { reject("invalid_report") };
+    if okay {
+        let size = wrap_sub(wrap_sub(cell(3), 1), wrap_mul(cell(17), 2));
+        if number(1, "sourceBytes") != size { reject("unexpected_input") }
+    } else {
+        let issue = require_value(json_first(8192, diagnostics));
+        if equal(field(issue, "code"), "io") { reject("unlisted_import") };
+        check_remaining_location(issue);
+        if present(issue, "declaration") { check_remaining_location(member(issue, "declaration")) }
+    }
+}
+
 // Preserve the checker's diagnostic verbatim except for the two possible
 // file tokens. Neither a path's contents nor a compiler message is searched.
 fn remap(id: u64) -> unit needs { native, args, stdout } {
@@ -168,19 +303,11 @@ fn remap(id: u64) -> unit needs { native, args, stdout } {
 }
 
 fn remaining(okay: bool) -> unit needs { native, args, stdout } {
-    if !equal(field(1, "schema"), "oil.check.v1") || require_value(json_bool(8192, member(1, "ok"))) !=
-        (if okay { 1 } else { 0 }) { reject("invalid_report") };
     let diagnostics = member(1, "diagnostics");
-    let n = require_value(json_children(8192, diagnostics));
-    if json_kind(8192, diagnostics) != 6 || n != (if okay { 0 } else { 1 }) { reject("invalid_report") };
     set(23, require_value(json_start(8192, 1)));
     let end = wrap_add(cell(23), require_value(json_length(8192, 1)));
-    if okay {
-        let size = wrap_sub(wrap_sub(cell(3), 1), wrap_mul(cell(17), 2));
-        if number(1, "sourceBytes") != size { reject("unexpected_input") }
-    } else {
+    if !okay {
         let issue = require_value(json_first(8192, diagnostics));
-        if equal(field(issue, "code"), "io") { reject("unlisted_import") };
         remap(issue);
         if present(issue, "declaration") { remap(member(issue, "declaration")) }
     };
@@ -209,7 +336,8 @@ fn report() -> unit needs { native, args, fs, stdin, stdout } {
     let exhausted = equal(status, "proposed");
     if exhausted && count != budget { reject("invalid_journal") };
     let reason = if exhausted { "edit_limit" } else { field(1, "reason") };
-    read_document(arg(5));
+    if exhausted { check_step(count, arg(5), false) } else { read_document(arg(5)) };
+    validate_remaining(okay);
     write("{\"schema\":\"oil.fix.v1\",\"ok\":");
     write(if okay { "true" } else { "false" });
     write(",\"status\":\"");

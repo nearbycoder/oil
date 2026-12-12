@@ -80,17 +80,30 @@ establish intended behavior.
   malformed UTF-8 paths and NUL in source are rejected.
 * Each pass takes a new ordered snapshot before checking. The guarded splice
   verifies that snapshot, the file digest, the exact span, the literal and
-  both strings from the proposal. It checks the rule against the compiler
-  diagnostic and the parameter declaration in the current copy.
+  both strings from the proposal. It checks the rule and full source-set
+  coordinates (`file`, `byte`, `endByte`, `combinedByte`, `line` and `column`)
+  against the compiler diagnostic, confirms parameter ownership in the unique
+  top-level `fn` header for `callee` at `argumentIndex`, rejects generic or
+  bounded parameters and enforces file-local `private fn` visibility (a
+  `private fn` declaration is accepted only for calls in the same file, split
+  `private` modifiers across files are rejected, and a cross-file declaration
+  cannot override a same-file `fn` of the same name).
 * Under the [orepair rules](../orepair/#supported-repairs-and-limits),
   canonical decimal literals must fit the declared `u8`, `u16`, `u32` or
   `u64`. A `u8` accepts `"255"` and refuses `"256"`. Bracketed ranges
   such as `u8[0..=255]` stay untouched. Only `"true"` and `"false"` qualify
-  for `bool`. Missing, excess or ambiguous arguments and expressions with
-  side effects stay intact.
+  for `bool`. Missing, excess or ambiguous arguments, direct callback calls,
+  inaccessible private receivers or callbacks from other files, and
+  expressions with side effects stay intact. Parameters preceded by callback
+  (`fn(...) -> ...`), signed or `option<...>` parameters outside `orepair`'s
+  prior-parameter scanner fail closed (`rejected`, `declaration_mismatch`)
+  with no edits applied.
 * Before publishing, the Oil helper rereads the originals, checks freshness,
-  verifies each proposal against its saved diagnostic, maps each edit back
-  through earlier deletions and independently replays all quote removals.
+  revalidates every journaled proposal and saved diagnostic (including
+  intermediate file digests, source-set coordinates, parameter ownership and
+  `private fn` visibility) as well as any terminal budget proposal and final
+  diagnostic, maps each edit back through earlier deletions and independently
+  replays all quote removals.
   It compares lengths and SHA-256 against **every**
   checked copy, including unchanged files. Use stable inputs and trusted
   directories and tools. There is no filesystem lock or OS sandbox.
