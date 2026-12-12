@@ -1,0 +1,46 @@
+const MAX: u64 = 18446744073709551615;
+
+fn trace(index: u64) -> u64 needs { stdout } {
+    write("i");
+    index
+}
+
+fn readings(a: [u64; 7]) -> [u64; 7] needs { stdout } {
+    write("a");
+    a
+}
+
+fn sample(value: u64) -> u64 needs { stdout } {
+    write("v");
+    value
+}
+
+fn change(a: [u64; 7], first: u64, second: u64) -> result<[u64; 7], u64> needs { stdout } {
+    let b = try array_set(readings(a), trace(first), sample(MAX));
+    array_set(b, trace(second), sample(42))
+}
+
+fn report(update: result<[u64; 7], u64>) -> unit needs { stdout } {
+    match update {
+        ok(next) {
+            write(" ok ");
+            write(next[0]);
+            write(" ");
+            write(next[3]);
+            write(" ");
+            print(next[6])
+        }
+        err(i) { write(" miss "); print(i) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let original = [1, 2, 3, 4, 5, 6, 7];
+    report(change(original, 0, 6));
+    report(change(original, 6, 0));
+    report(change(original, 3, 3));
+    report(change(original, MAX, 0));
+    report(change(original, 0, 4294967296));
+    write("original");
+    report(ok(original))
+}

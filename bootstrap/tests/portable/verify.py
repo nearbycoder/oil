@@ -13,6 +13,9 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 GOOD = {
+    "checked-update": (b"aiviv ok 18446744073709551615 4 42\naiviv ok 42 4 18446744073709551615\n"
+                       b"aiviv ok 1 42 7\naiv miss 18446744073709551615\n"
+                       b"aiviv miss 4294967296\noriginal ok 1 4 7\n"),
     "indexed": (b"1 2 42 0 ok 42\n1 2 42 1 ok 2\n"
                 b"1 2 42 18446744073709551615 miss 18446744073709551615\n"
                 b"miss 3\nok 18446744073709551615\nmiss 4294967296\n"),
@@ -272,6 +275,11 @@ def cases(label, wide=True, narrow=True):
     # A diagnostic can be expected by multiple independent cases.
     failures = list(BAD.items())
     failures.extend([
+        ("array replacement type mismatch", "fn f()->unit{let a=array_set([0],0,true);}"),
+        ("array index must be u64", "fn f()->unit{let a=array_set([1],false,2);}"),
+        ("array_set result supports at most 7 elements", "fn f()->unit{let a=array_set([1,2,3,4,5,6,7,8],0,1);}"),
+        ("invalid result payload type", "fn f()->result<[u64;8],u64>{err(0)}"),
+        ("invalid result payload type", "fn f()->result<u64,[u64;1]>{ok(1)}"),
         ("possible i64 overflow", "fn f(x:i64)->i64{x+1}"),
         ("possible i64 overflow", "fn f(x:i64)->i64{x-1}"),
         ("possible i64 overflow", "fn f(x:i64)->i64{-x}"),

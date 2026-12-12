@@ -9,7 +9,7 @@ bootstrap/tests/portable/verify.py --mac my-mac
 
 The Python 3.9+ runner uses the checked-in Oil seeds and builds the standalone
 Wasm and Windows generators from Oil. Every backend checks the following
-24 programs against fixed stdout bytes and a successful exit. The 112
+25 programs against fixed stdout bytes and a successful exit. The 117
 shared negative cases must exit 2 with the expected diagnostic on stderr,
 empty stdout and no output file.
 
@@ -21,6 +21,12 @@ empty stdout and no output file.
   order of element, replacement and index effects and the early exit on
   `try`. Rejections cover invalid receiver and index types, constant reads
   outside the array and dynamic updates through `array_with`.
+* [checked-update.oil](checked-update.oil) uses two `array_set` calls to
+  change a seven-word value. The trace records the array, index and value
+  arguments as `a`, `i` and `v`. A missed first update still evaluates
+  the replacement and skips the second update. The original survives
+  both updates. Five invalid programs check payload shape, replacement
+  and index types, and the seven-word limit.
 * [signed.oil](signed.oil) checks signed division and remainder, both
   endpoints of the signed range and a subtraction with negative output.
   Rejections cover possible overflow in six operations and zero divisors.
@@ -187,9 +193,9 @@ fixtures to a trusted Mac over noninteractive SSH. The Mac compiles and
 runs the tests in a temporary directory with Python 3. Running the same
 command locally on an Apple silicon Mac tests only the native Mac target.
 
-Each Linux or Apple silicon run checks 28 programs and 127 rejections.
-Windows runs 24 programs, and each Wasm mode runs 25. All three check
-114 rejections each. With QEMU, Node and Wine available the default Linux
-run totals 158 executions and 723 rejections, including the Linux-hosted
-ARM64 harness. Adding `--mac` verifies another 28 programs and 127
+Each Linux or Apple silicon run checks 29 programs and 132 rejections.
+Windows runs 25 programs, and each Wasm mode runs 26. All three check
+119 rejections each. With QEMU, Node and Wine available the default Linux
+run totals 164 executions and 753 rejections, including the Linux-hosted
+ARM64 harness. Adding `--mac` verifies another 29 programs and 132
 rejections on macOS.
