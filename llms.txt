@@ -1,4 +1,9 @@
-Oil 0.1 | Self-hosted Linux compiler
+Oil | Self-hosted Linux compiler
+
+Oil is an experimental systems programming language for coding agents.
+This guide covers the native compiler used to build Oil itself, command-line
+tools, network services and the Crude UI framework. For browser applications
+see bootstrap/targets/wasm/README.md. Check target support before porting.
 
 From the repo root on Linux x64 (ARM64 uses oil-linux-arm64).
 No C compiler or external runtime needed.
@@ -28,7 +33,8 @@ flags after --json are mutually exclusive.
                suppress follow-on errors. Some errors stop the check.
 
 Use --must-use and --strict-borrows before paths on check or build.
-Read every result on each path. Mark an intentional local discard with
+Read every result on each path, including before a helper call that can
+exit the process. Mark an intentional local discard with
 `let _discard_REASON = expr;`. Strict borrows track aliases of a loan.
 Raw writes and independently formed overlapping views can bypass checks.
 Build with --reachable to omit functions unreachable from main and exports.
@@ -57,8 +63,11 @@ failures. Use a timeout for loops.
 Writing Oil
 
 UTF-8 source, ASCII identifiers, // comments, immutable let bindings.
-Leading `use math;` loads sibling math.oil. One namespace. Constants and
-types precede functions. Forward calls work. No recursion or shadowing.
+Leading `use math;` loads sibling math.oil. Ordinary names are shared.
+Use `private fn` for file-local helpers. Two files may each define their
+own private helper with the same name. Keep the files separate and pass
+paths to check or build. Constants and types precede functions.
+Forward calls work. No recursion or shadowing.
 Each program needs one fn main() -> unit.
 Imported functions must have a body in their own file. Generic parameters
 cannot share a name with any global constant, record or enum.

@@ -1,4 +1,4 @@
-Oil 0.1 | Rust reference compiler | target/release/oil
+Oil | Rust reference compiler and browser playground | target/release/oil
 
 Use oil describe for the reference vocabulary. The standalone seeds have a
 separate language profile in llms.txt and cannot use this guide directly.
