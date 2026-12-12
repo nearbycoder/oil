@@ -171,8 +171,9 @@ function measurements(results, metric, filter, losses) {
     })
     .filter(({ entries }) => {
       if (!losses) return true;
-      const blood = entries.find((e) => e.role === "blood");
-      return blood && entries[0].value > blood.value;
+      return entries.some((peer) =>
+        peer.role === losses && entries[0].value > peer.value
+      );
     });
 }
 
@@ -393,13 +394,13 @@ export function highlights(results, checks, timings) {
     entries.some((e) => e.role === "blood" && entries[0].value < e.value),
   ).length;
   return [
-    ["benchmarks", "dots", wins, "/ " + rows.length, "Hosted CLI ahead of Blood"],
+    ["benchmarks", "dots", wins, "/ " + rows.length, "Pure Oil ahead of Blood"],
     [
       "compatibility",
       "verified",
       checks.passed,
       "/ " + checks.total,
-      "Hosted CLI matches",
+      "Pure Oil matches",
     ],
     [
       "compiler",

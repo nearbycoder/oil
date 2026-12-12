@@ -1,6 +1,6 @@
-import { initRaces } from "./replay.mjs?v=7f026d6d6b21";
-import { picker } from "./picker.mjs?v=7f026d6d6b21";
-import { samples } from "./samples.mjs?v=7f026d6d6b21";
+import { initRaces } from "./replay.mjs?v=ad353990c5f2";
+import { picker } from "./picker.mjs?v=ad353990c5f2";
+import { samples } from "./samples.mjs?v=ad353990c5f2";
 const $ = (id) => document.getElementById(id);
 if ($("levenshtein")) initRaces($("levenshtein"));
 const editor = $("source");
@@ -9,7 +9,7 @@ const example = picker(
   samples.map(([label]) => label),
   load,
 );
-import { gutter, highlight, checked, measurement } from "./view.mjs?v=7f026d6d6b21";
+import { gutter, highlight, checked, measurement } from "./view.mjs?v=ad353990c5f2";
 function color() {
   document.querySelector(".gutter").textContent = gutter(editor.value);
   $("color").innerHTML = highlight(editor.value);
@@ -60,7 +60,7 @@ function resetWorker() {
 function run(action = "eval", initial = false) {
   clearTimeout(timer);
   if (timer) resetWorker();
-  if (!worker) worker = new Worker("./worker.mjs?v=7f026d6d6b21", { type: "module" });
+  if (!worker) worker = new Worker("./worker.mjs?v=ad353990c5f2", { type: "module" });
   if (!initial) $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
@@ -160,9 +160,9 @@ if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();
-import { metrics, laboratory, chartCsv } from "./charts.mjs?v=7f026d6d6b21";
-import { suites } from "./studies.mjs?v=7f026d6d6b21";
-import { onDemand } from "./requests.mjs?v=7f026d6d6b21";
+import { metrics, laboratory, chartCsv } from "./charts.mjs?v=ad353990c5f2";
+import { suites } from "./studies.mjs?v=ad353990c5f2";
+import { onDemand } from "./requests.mjs?v=ad353990c5f2";
 
 function benchmarks() {
   let study,
@@ -238,23 +238,28 @@ function benchmarks() {
       metric() === 3
         ? "Executable sizes exclude shared libraries. Repeated tasks can use the same binary."
         : measurement(environment, spread);
-    if (redraw)
+    if (redraw) {
+      const peer = losses === "native" ? "native tools" : "Blood";
       $("chart").innerHTML =
         rows ||
-        '<p class="empty-chart">Oil has no higher values than Blood in this selection. Turn off “Behind Blood” to see all results.</p>';
+        `<p class="empty-chart">Oil has no higher values than ${peer} in this selection. Clear the filter to see all results.</p>`;
+    }
     $("csv").disabled = !rows;
     $("spread").hidden = metric() === 3;
     $("measure").textContent = caption;
   }
   const metric = picker($("metric"), metrics, () => chart());
   const controls = document.querySelectorAll(
-    "#metric button, [data-tool], #spread, #losses, #arguments",
+    "#metric button, [data-tool], #spread, [data-behind], #arguments",
   );
-  $("losses").onclick = () => {
-    losses = !losses;
-    $("losses").setAttribute("aria-pressed", losses);
-    chart();
-  };
+  const comparisons = document.querySelectorAll("[data-behind]");
+  for (const button of comparisons)
+    button.onclick = () => {
+      losses = losses === button.dataset.behind ? false : button.dataset.behind;
+      for (const option of comparisons)
+        option.setAttribute("aria-pressed", losses === option.dataset.behind);
+      chart();
+    };
   $("csv").onclick = () => {
     const csv = chartCsv(study.results, metric(), filter, losses, spread);
     const download = document.createElement("a");
@@ -280,7 +285,7 @@ function benchmarks() {
   selectStudy(0);
 }
 benchmarks();
-import { compiler } from "./charts.mjs?v=7f026d6d6b21";
+import { compiler } from "./charts.mjs?v=ad353990c5f2";
 async function loadData(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error("Cannot load " + url);
@@ -294,22 +299,22 @@ function switchRun(ids, select) {
     };
   });
 }
-const hostedMarkup = $("checks").innerHTML;
-const hostedScope = $("check-scope").textContent;
-switchRun(["hosted-checks", "pure-checks"], (pure) => {
-  $("checks").innerHTML = pure ? $("pure-results").innerHTML : hostedMarkup;
-  $("check-scope").textContent = pure
-    ? "Self-hosted Oil, using Linux system calls. Native x64 and emulated ARM64 matched the same number of cases. Includes expected errors."
-    : hostedScope;
-  $("case-results").href = pure
-    ? "./standalone-x64.json?v=7f026d6d6b21"
-    : "./conformance.json?v=7f026d6d6b21";
-  $("arm-results").hidden = !pure;
+const pureMarkup = $("checks").innerHTML;
+const pureScope = $("check-scope").textContent;
+switchRun(["pure-checks", "hosted-checks"], (hosted) => {
+  $("checks").innerHTML = hosted ? $("hosted-results").innerHTML : pureMarkup;
+  $("check-scope").textContent = hosted
+    ? "Oil frontends with C engines. Each case compares stdout and exit status against a native command. Coverage is selective."
+    : pureScope;
+  $("case-results").href = hosted
+    ? "./conformance.json?v=ad353990c5f2"
+    : "./standalone-x64.json?v=ad353990c5f2";
+  $("arm-results").hidden = !!hosted;
 });
 const sources = [
-  "./compiler.json?v=7f026d6d6b21",
-  "./previous-compiler.json?v=7f026d6d6b21",
-  "./initial-compiler.json?v=7f026d6d6b21",
+  "./compiler.json?v=ad353990c5f2",
+  "./previous-compiler.json?v=ad353990c5f2",
+  "./initial-compiler.json?v=ad353990c5f2",
 ];
 const speedButtons = ["speed", "prior", "initial"];
 const firstPlot = $("latency").innerHTML;

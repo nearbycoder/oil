@@ -2,33 +2,42 @@
 // the current tree has moved on, including the freestanding compiler.
 export const suites = [
   {
+    id: "pure",
+    label: "Pure Oil · 3",
+    file: "./freestanding.json?v=ad353990c5f2",
+    source: "3f00865c66978f7cb2999bf232327e1351ba1a71/bootstrap/tools",
+    scope:
+      "Self-hosted Oil, Blood and native tools on the same inputs. Oil matched 735 cases on x64 and emulated ARM64. Run 3 of 3.",
+  },
+  ...["./freestanding-series2.json?v=ad353990c5f2", "./freestanding-series1.json?v=ad353990c5f2"].map((file, i) => ({
+    id: "pure-run-" + (2 - i),
+    label: "Pure Oil · " + (2 - i),
+    file,
+    source: "3f00865c66978f7cb2999bf232327e1351ba1a71/bootstrap/tools",
+    scope:
+      "Same self-hosted binaries, inputs and reference tools. Outputs checked before timing. Run " + (2 - i) + " of 3.",
+  })),
+  {
     id: "general",
     label: "Hosted · 3",
-    file: "./commands.json?v=7f026d6d6b21",
+    file: "./commands.json?v=ad353990c5f2",
     source: "41df4156468023c581f8259612546b48bfacd3b8/tools",
     scope:
       "Oil frontends with C engines, Blood and native commands. All outputs checked before timing. Run 3 of 3.",
   },
-  {
-    id: "pure",
-    label: "Pure Oil · 3",
-    file: "./freestanding.json?v=7f026d6d6b21",
-    source: "41df4156468023c581f8259612546b48bfacd3b8/bootstrap/tools",
-    scope:
-      "Self-hosted Oil, Blood and native tools on the same inputs. Oil matched 735 cases on x64 and emulated ARM64. Run 3 of 3.",
-  },
-  ...["./freestanding-tuned2.json?v=7f026d6d6b21", "./freestanding-tuned1.json?v=7f026d6d6b21"].map((file, i) => ({
-    id: "pure-run-" + (2 - i),
-    label: "Pure Oil · " + (2 - i),
-    file,
-    source: "41df4156468023c581f8259612546b48bfacd3b8/bootstrap/tools",
-    scope:
-      "Same self-hosted binaries, inputs and reference tools. Numbered search trails Blood in all three runs. Run " + (2 - i) + " of 3.",
-  })),
+  ...["./freestanding-tuned3.json?v=ad353990c5f2", "./freestanding-tuned2.json?v=ad353990c5f2", "./freestanding-tuned1.json?v=ad353990c5f2"]
+    .map((file, i) => ({
+      id: "pure-before-vector-" + (3 - i),
+      label: "Before AVX2 · " + (3 - i),
+      file,
+      source: "41df4156468023c581f8259612546b48bfacd3b8/bootstrap/tools",
+      scope:
+        "Before wider byte searches, sparse memory allocation and directory-relative lookups. Run " + (3 - i) + " of 3.",
+    })),
   {
     id: "pure-parity",
     label: "Pure Oil · 735",
-    file: "./freestanding-parity.json?v=7f026d6d6b21",
+    file: "./freestanding-parity.json?v=ad353990c5f2",
     source: "869e4fa1e0d7ec3244d4c51509c232ebed72d1d3/bootstrap/tools",
     scope:
       "The first self-hosted build that matched all 735 selected cases. Before the later search, disk and field scanning changes.",
@@ -36,7 +45,7 @@ export const suites = [
   {
     id: "pure-integrated",
     label: "Pure Oil · Integrated",
-    file: "./freestanding-integrated.json?v=7f026d6d6b21",
+    file: "./freestanding-integrated.json?v=ad353990c5f2",
     source: "c46c575e084c328e8af7d5939beb3513dbd1af45/bootstrap/tools",
     scope:
       "Self-hosted Oil tools using direct Linux calls, with Blood and native commands on the same inputs. Partial CLI coverage.",
@@ -44,7 +53,7 @@ export const suites = [
   {
     id: "run2",
     label: "Hosted · 2",
-    file: "./previous-run2.json?v=7f026d6d6b21",
+    file: "./previous-run2.json?v=ad353990c5f2",
     source: "41df4156468023c581f8259612546b48bfacd3b8/tools",
     scope:
       "Run 2 of 3 with identical binaries and inputs. Compare the full sample spread on both disk usage tasks.",
@@ -52,12 +61,12 @@ export const suites = [
   {
     id: "run1",
     label: "Hosted · 1",
-    file: "./previous-run1.json?v=7f026d6d6b21",
+    file: "./previous-run1.json?v=ad353990c5f2",
     source: "41df4156468023c581f8259612546b48bfacd3b8/tools",
     scope:
       "Run 1 of 3 for the hosted Oil frontends and C engines. Each workload includes both reference commands.",
   },
-  ...["./previous-885cfcf-3.json?v=7f026d6d6b21", "./previous-885cfcf-2.json?v=7f026d6d6b21", "./previous-885cfcf-1.json?v=7f026d6d6b21"]
+  ...["./previous-885cfcf-3.json?v=ad353990c5f2", "./previous-885cfcf-2.json?v=ad353990c5f2", "./previous-885cfcf-1.json?v=ad353990c5f2"]
     .map((file, i) => ({
       id: "prior-hosted-" + (3 - i),
       label: "Before exec · " + (3 - i),
@@ -69,7 +78,7 @@ export const suites = [
   {
     id: "pure-packed",
     label: "Pure · Packed",
-    file: "./freestanding-packed.json?v=7f026d6d6b21",
+    file: "./freestanding-packed.json?v=ad353990c5f2",
     source: "0eac3ecdf1c806232ca7ca337e50a7ee8d570f24/bootstrap/tools",
     scope:
       "The first packed-byte version of the freestanding tools. Search, JSON and field scans operate on blocks of bytes.",
@@ -77,12 +86,12 @@ export const suites = [
   {
     id: "pure-first",
     label: "Pure · First",
-    file: "./freestanding-first.json?v=7f026d6d6b21",
+    file: "./freestanding-first.json?v=ad353990c5f2",
     source: "5982d60d0ece8e6d16f1df2615a45b88deac81ed/bootstrap/tools",
     scope:
       "The first freestanding build to pass every workload’s output check. Blood led on all eleven wall-time medians.",
   },
-  ...["./previous-dec11-3.json?v=7f026d6d6b21", "./previous-dec11-2.json?v=7f026d6d6b21", "./previous-dec11-1.json?v=7f026d6d6b21"]
+  ...["./previous-dec11-3.json?v=ad353990c5f2", "./previous-dec11-2.json?v=ad353990c5f2", "./previous-dec11-1.json?v=ad353990c5f2"]
     .map((file, i) => ({
       id: "archive-" + (3 - i),
       label: "Earlier · " + (3 - i),
@@ -94,7 +103,7 @@ export const suites = [
   {
     id: "prior-cli",
     label: "Prior CLI",
-    file: "./previous-cli.json?v=7f026d6d6b21",
+    file: "./previous-cli.json?v=ad353990c5f2",
     source: "e6f9d87b510134cdc42cda6c3a374f5405d7f860/tools",
     scope:
       "The same commands and inputs before ofd began streaming large searches and oawk began processing rows in blocks.",
@@ -102,7 +111,7 @@ export const suites = [
   {
     id: "first-cli",
     label: "First CLI",
-    file: "./previous-commands.json?v=7f026d6d6b21",
+    file: "./previous-commands.json?v=ad353990c5f2",
     source: "04c2886b801c80b3d5663218f284dad97fe6b955/tools",
     scope:
       "The first general CLI study used the same commands and inputs, before the changes to the five tools.",
@@ -110,7 +119,7 @@ export const suites = [
   {
     id: "current",
     label: "Focused · 11",
-    file: "./results.json?v=7f026d6d6b21",
+    file: "./results.json?v=ad353990c5f2",
     source: "main/bench/programs",
     scope:
       "Focused Oil programs implement only the measured tasks. Other commands run their regular frontends.",
@@ -118,7 +127,7 @@ export const suites = [
   {
     id: "previous",
     label: "Previous · 11",
-    file: "./previous-tools.json?v=7f026d6d6b21",
+    file: "./previous-tools.json?v=ad353990c5f2",
     source: "main/bench/programs",
     scope:
       "The same eleven tasks before the numbered search optimization. Each suite is a separate run on the same machine.",
@@ -126,7 +135,7 @@ export const suites = [
   {
     id: "baseline",
     label: "First build · 6",
-    file: "./initial-tools.json?v=7f026d6d6b21",
+    file: "./initial-tools.json?v=ad353990c5f2",
     source: "main/bench/programs",
     scope:
       "The first Oil programs used fixed queries. Each ran on the same input as Blood and the native tools.",
