@@ -308,6 +308,14 @@ def main():
         scalars = "".join(chr(c) for c in range(0x110000) if not 0xd800 <= c <= 0xdfff)
         check_program(folder, "codec", ["codec"], [([], scalars.encode(), b"", 0, b"")])
         print(f"Compared all {len(scalars):,} scalar encodings and round trips")
+        sample = folder / "sample.bin"
+        sample.write_bytes(("a雪🙂\0" * 1000).encode())
+        broken = folder / "broken.bin"
+        broken.write_bytes(b"text\xff")
+        check_program(folder, "measure", ["codec", "validate"], [
+            ([sample], b"4000\n" * 4, b"", 0, b""),
+            ([broken], b"", b"", 2, b"invalid UTF-8 at byte 4\n"),
+        ])
         args, answers = validation_fixture(folder)
         packed = ["codec", "validate", "packed", "packed_scan"]
         check_program(folder, "validation", packed, [(args, answers, b"", 0, b"")])

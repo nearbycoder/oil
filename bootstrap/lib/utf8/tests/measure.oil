@@ -1,0 +1,14 @@
+// Keep reading and reporting identical when comparing validators. A test
+// run includes process startup, one file read and four complete passes.
+fn main() -> unit needs { native, fs, args, stdout } {
+    let n = match file_read(arg(0), 0, 4194304) {
+        ok(n) { n }
+        err(code) { fault("input error", code) }
+    };
+    for i in range(4) {
+        match utf8_validate(0, n) {
+            ok(count) { print(count) }
+            err(at) { let ignored = fault("invalid UTF-8 at byte", at); }
+        }
+    }
+}
