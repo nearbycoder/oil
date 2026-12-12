@@ -204,7 +204,7 @@ fn output_or_primary() -> unit needs { native } {
     }
 }
 
-fn operand() -> unit needs { native } {
+fn input_or_primary() -> unit needs { native } {
     if eat("read_byte") {
         require((cell(2) & 10) == 10, "read_byte requires native and stdin");
         need("("); need(")");
@@ -214,6 +214,14 @@ fn operand() -> unit needs { native } {
         enqueue(40, 0, 0)
     } else {
         output_or_primary()
+    }
+}
+
+fn operand() -> unit needs { native } {
+    if eat("if") {
+        push(60, 0)
+    } else {
+        input_or_primary()
     }
 }
 
@@ -264,7 +272,7 @@ fn string_operation(op: u64) -> unit needs { native } {
     unknown()
 }
 
-fn finish_operand() -> unit needs { native } {
+fn finish_regular() -> unit needs { native } {
     let op = field(0);
     if !more_arguments(op) {
         if op >= 41 && op <= 43 { string_operation(op) };
@@ -300,6 +308,40 @@ fn finish_operand() -> unit needs { native } {
         };
         pop()
     }
+}
+
+// Both branches are type checked. The result interval contains every
+// possible value from either branch, even if one path returns a constant.
+fn conditional_value() -> unit needs { native } {
+    let phase = field(6);
+    if phase == 0 {
+        require(cell(20) == 2, "if requires bool");
+        need("{");
+        save(5, forward_jump(12));
+        save(6, 1);
+        set(20, 0)
+    } else {
+        need("}");
+        if phase == 1 {
+            need("else"); need("{");
+            save(2, cell(20)); save(3, cell(23)); save(4, cell(24));
+            let skip_else = forward_jump(11);
+            finish_jump(field(5));
+            save(5, skip_else);
+            save(6, 2);
+            set(20, 0)
+        } else {
+            require(field(2) == cell(20) && cell(20) != 4, "incompatible branch values");
+            if field(3) < cell(23) { set(23, field(3)) };
+            if field(4) > cell(24) { set(24, field(4)) };
+            finish_jump(field(5));
+            pop()
+        }
+    }
+}
+
+fn finish_operand() -> unit needs { native } {
+    if field(0) == 60 { conditional_value() } else { finish_regular() }
 }
 
 fn expression() -> u64 needs { native } {

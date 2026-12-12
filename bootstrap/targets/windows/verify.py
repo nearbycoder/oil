@@ -199,6 +199,11 @@ def run(folder, host):
             b'if n==1{write("d")};if n!=1{write("e")};if !(full<n) == true{write("f")}}',
             ["x"] * size, [b"nonebcef", b"xabcdf", b"xaef", b"xaef", b"xaef"][size], 0))
     good += [
+        (b'fn choose(n:u64)->bytes{if n>0 {if n==1{"one"}else{"many"}}else{"none"}}'
+         b'fn main()->unit needs{stdout,args,native,stdin}{let x=if argc()==0{4}else{7};'
+         b'print(x+2);print(choose(argc()));print(choose(0));print(choose(5));'
+         b'print(if false{read_byte()}else{3});print(read_byte())}',
+         ["a"], b"9\none\nnone\nmany\n3\n65\n", 0, b"A"),
         ((HERE / "histogram.oil").read_bytes(), [], b"0 2\n32 1\n65 3\n255 1\n", 0, b"A\0AA \xff\0"),
         (b'fn main()->unit needs{native,args,stdout}{let a=arg(0);print(cell(4194303));'
          b'print(put_cell(0,18446744073709551615));print(put_cell(4194303,42));'
@@ -269,6 +274,11 @@ def run(folder, host):
          ["item"] * 257, b"", 1),
     ]
     bad = [
+        b'fn main()->unit {let a=if 1 {0}else{1};}',
+        b'fn main()->unit {let a=if true {0}else{false};}',
+        b'fn main()->unit {let a=if false {0};}',
+        b'fn main()->unit {let a=if true {1}else{0}; let b=3/a;}',
+        b'fn main()->unit {let a=if true {18446744073709551615}else{0}; let b=a+1;}',
         b'fn main()->unit {let x=cell(0);}',
         b'fn main()->unit needs{native}{let x=put_cell(true,0);}',
         b'fn main()->unit needs{native}{let x=put_cell(0,"bad");}',

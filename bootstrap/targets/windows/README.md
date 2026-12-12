@@ -53,7 +53,9 @@ zero divisor, and offers explicit `wrap_add`, `wrap_sub`, `wrap_mul`,
 Compare unsigned integers with the six relational operators. Booleans
 support `==`, `!=`, prefix `!` and short-circuit `&&` and `||`. Use a boolean `if` condition with optional `else` to select a statement
 block. Locals belong to the block that declares them. Up to 64 blocks
-can nest, and a `process_exit` can terminate a branch.
+can nest, and a `process_exit` can terminate a branch. A value-producing
+`if` expression requires one expression per arm and the same type on
+both paths. The checker combines their numeric bounds.
 
 The `read_byte()` expression requires `native` and `stdin`. It reads a
 single byte from standard input with ReadFile, returning 256 on EOF or
