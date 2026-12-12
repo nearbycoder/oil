@@ -1,0 +1,72 @@
+// Validated descriptors store offsets relative to the packed payload.
+// No caller-visible API returns a raw address that could outlive a handle.
+fn _buf_start(a: u64, pos: u64) -> u64 needs { native } {
+    let first = wrap_add(_arena_base(a), _arena_meta(_arena_read(a, 2)));
+    wrap_add(wrap_mul(first, 8), _arena_read(a, wrap_add(pos, 1)))
+}
+
+fn _buf_length(a: u64, pos: u64, n: u64) -> result needs { native } {
+    _arena_write(a, wrap_add(pos, 3), n);
+    ok(n & 33554431)
+}
+
+fn _buf_span(length: u64, start: u64, count: u64) -> bool {
+    start <= length && count <= wrap_sub(length, start)
+}
+
+fn _buf_range(a: u64, h: u64, start: u64, count: u64) -> result needs { native } {
+    match _arena_lookup(a, h, false) {
+        ok(pos) {
+            if _buf_span(_buf_len(a, pos), start, count) { ok(pos) } else { err(5) }
+        }
+        err(e) { err(e) }
+    }
+}
+
+fn _buf_room(a: u64, h: u64, count: u64) -> result needs { native } {
+    match _arena_lookup(a, h, false) {
+        ok(pos) {
+            let left = wrap_sub(_buf_cap(a, pos), _buf_len(a, pos));
+            if count > left { err(3) } else { ok(pos) }
+        }
+        err(e) { err(e) }
+    }
+}
+
+fn buf_remaining(a: u64, h: u64) -> result needs { native } {
+    match _arena_lookup(a, h, false) {
+        ok(pos) { ok(wrap_sub(_buf_cap(a, pos), _buf_len(a, pos)) & 33554431) }
+        err(e) { err(e) }
+    }
+}
+
+fn buf_get(a: u64, h: u64, index: u64) -> result needs { native } {
+    match _buf_range(a, h, index, 1) {
+        ok(pos) { ok(packed_get(wrap_add(_buf_start(a, pos), index)) & 255) }
+        err(e) { err(e) }
+    }
+}
+
+fn buf_set(a: u64, h: u64, index: u64, value: u64) -> result needs { native } {
+    match _buf_range(a, h, index, 1) {
+        ok(pos) {
+            if value > 255 { err(5) } else {
+                ok(packed_set(wrap_add(_buf_start(a, pos), index), value) & 255)
+            }
+        }
+        err(e) { err(e) }
+    }
+}
+
+fn buf_push(a: u64, h: u64, value: u64) -> result needs { native } {
+    match _buf_room(a, h, 1) {
+        ok(pos) {
+            if value > 255 { err(5) } else {
+                let n = _buf_len(a, pos);
+                let stored = packed_set(wrap_add(_buf_start(a, pos), n), value);
+                _buf_length(a, pos, wrap_add(n, 1))
+            }
+        }
+        err(e) { err(e) }
+    }
+}

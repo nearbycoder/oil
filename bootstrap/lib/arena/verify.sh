@@ -8,8 +8,8 @@ case "$(uname -sm)" in
 esac
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
-sources=(arena.oil)
-tests=(tests/check.oil tests/owner.oil tests/slots.oil tests/main.oil)
+sources=(arena.oil buffer.oil)
+tests=(tests/check.oil tests/owner.oil tests/slots.oil tests/buffer.oil tests/main.oil)
 
 verify_program() {
     local name=$1

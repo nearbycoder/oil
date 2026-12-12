@@ -1,0 +1,43 @@
+fn test_bytes() -> unit needs { native } {
+    let a = must_value(arena_new(4194276, 17, 2));
+    let b = must_value(arena_new(4194265, 11, 1));
+    let x = must_value(arena_alloc(a, 11));
+    let y = must_value(arena_alloc(a, 13));
+    let z = must_value(arena_alloc(b, 8));
+    reject(buf_get(a, x, 0), 5);
+    reject(buf_set(a, x, 0, 7), 5);
+    reject(buf_push(a, x, 256), 5);
+    reject(buf_push(b, y, 1), 4);
+    reject(buf_push(a, z, 1), 4);
+    expect(buf_remaining(a, x), 11);
+    for i in range(11) {
+        expect(buf_push(a, x, i), i + 1);
+        expect(buf_push(a, y, 255 - i), i + 1)
+    };
+    expect(buf_push(a, y, 255), 12);
+    expect(buf_push(a, y, 0), 13);
+    expect(buf_remaining(a, y), 0);
+    reject(buf_push(a, x, 3), 3);
+    reject(buf_push(a, y, 3), 3);
+    reject(buf_set(a, x, 11, 1), 5);
+    reject(buf_set(a, x, 1, 256), 5);
+    reject(buf_set(a, y, 18446744073709551615, 4), 5);
+    reject(buf_get(a, x, 18446744073709551615), 5);
+    for i in range(11) {
+        expect(buf_get(a, x, i), i);
+        expect(buf_get(a, y, i), 255 - i)
+    };
+    expect(buf_set(a, y, 12, 88), 88);
+    expect(buf_get(a, y, 12), 88);
+    reject(buf_reserve(a, y, 12), 1);
+    expect(arena_free(a, y), 13);
+    let again = must_value(arena_alloc(a, 13));
+    reject(buf_get(a, y, 12), 4);
+    reject(buf_get(a, again, 12), 5);
+    reject(buf_set(a, y, 0, 1), 4);
+    expect(buf_push(a, again, 99), 1);
+    expect(buf_get(a, again, 0), 99);
+    expect(buf_get(a, x, 10), 10);
+    expect(arena_close(a), 0);
+    expect(arena_close(b), 0)
+}
