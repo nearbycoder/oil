@@ -1,3 +1,11 @@
+// Compact sort/unique can keep a homogeneous scalar array in one input
+// page. Each slot stores a 40-bit order prefix, 16-bit page offset and
+// 8-bit length. The original spelling is the stable payload. Only commit
+// after validating the entire array, including every comma and bracket.
+const J_ORDER_UNIT: u64 = 16777216;
+const J_ORDER_BIAS: u64 = 9223372036854775808;
+const J_ORDER_WIDE: u64 = 4611686018427387904;
+
 fn j_send_batch() -> unit needs { native, stdout } {
     if cell(23) != 0 {
         match packed_write(98304, cell(23)) {
@@ -353,7 +361,8 @@ fn j_documents(flags: u64) -> unit needs { native, stdin, stdout, stderr, fs, ar
                     j_source_status()
                 }
             } else {
-                j_process()
+                let order = j_order_mode(flags);
+                if order == 0 { j_process() } else { j_order_process(order == 596) }
             }
         }
     }
@@ -378,4 +387,302 @@ fn main() -> unit needs { args, fs, native, stdin, stdout, stderr } {
     j_source_status();
     if cell(12216) != 0 { process_exit(cell(12216)) };
     if (flags & 16) != 0 { process_exit(cell(14)) }
+}
+
+// Give the integer part 31 bits and the hundredths one byte. Subtracting
+// the magnitude for negatives also gives all signed zeros the same key.
+// Only accept decimals whose spelling the ordinary printer preserves.
+fn j_order_number(start: u64, end: u64) -> u64 needs { native } {
+    let negative = packed_get(start) == 45;
+    let from = wrap_add(start, if negative { 1 } else { 0 });
+    let word = packed_word(from);
+    let width = j_short_digits(word);
+    let next = wrap_add(from, width);
+    let point = if width == 8 && ascii_is_digit(packed_get(next)) { j_digit_stop(next, end) } else { next };
+    let before = wrap_sub(point, from);
+    let decimal = packed_get(point) == 46;
+    let digits = wrap_add(point, 1);
+    let count = if decimal { j_short_digits(packed_word(digits)) } else { 0 };
+    let stop = if decimal { wrap_add(digits, count) } else { point };
+    if stop >= end || wrap_sub(stop, start) > 255 || before == 0 || (before > 1 && packed_get(from) == 48)
+            || (decimal && (before > 9 || count == 0 || count > 2)) { 0 } else {
+        let whole = if before < 8 {
+            fold i in range(before) with n = 0 {
+                wrap_add(wrap_mul(n, 10), wrap_sub(packed_get(wrap_add(from, i)), 48))
+            }
+        } else {
+            // Reduce the verified eight digits to pairs, then four-digit
+            // groups. The masks discard the intervening byte lanes.
+            let digits8 = word & 1085102592571150095;
+            let pairs = wrap_add(wrap_mul(digits8, 10), digits8 / 256) & 71777214294589695;
+            let groups = wrap_add(wrap_mul(pairs, 100), pairs / 65536) & 281470681808895;
+            let n = wrap_add(wrap_mul(groups & 65535, 10000), groups / 4294967296);
+            if before == 9 { wrap_add(wrap_mul(n, 10), wrap_sub(packed_get(next), 48)) } else { n }
+        };
+        let fraction = if decimal {
+            let first = wrap_mul(10, wrap_sub(packed_get(digits), 48));
+            if count == 2 { wrap_add(first, wrap_sub(packed_get(wrap_add(digits, 1)), 48)) } else { first }
+        } else { 0 };
+        let scaled = if before > 9 {
+            // Reserve magnitudes beyond 2^30 for longer integers. Their
+            // length and leading eight digits give a monotone prefix.
+            j_set(29, 1);
+            let prefix = wrap_add(wrap_mul(before, 134217728), whole);
+            wrap_add(J_ORDER_WIDE, wrap_mul(prefix, J_ORDER_UNIT))
+        } else { wrap_add(wrap_mul(whole, 4294967296), wrap_mul(fraction, J_ORDER_UNIT)) };
+        let key = if negative { wrap_sub(J_ORDER_BIAS, scaled) } else { wrap_add(J_ORDER_BIAS, scaled) };
+        key | wrap_mul(wrap_sub(start, 256), 256) | wrap_sub(stop, start)
+    }
+}
+
+// Quotes, escapes, controls and non-ASCII bytes stop the scan. DEL is
+// also valid input but must be escaped by jq's printer.
+fn j_order_string(start: u64, end: u64) -> u64 needs { native } {
+    if start >= end || packed_get(start) != 34 { 0 } else {
+        let from = wrap_add(start, 1);
+        let quote = packed_find_special(from, wrap_sub(end, from), 23586);
+        let stop = wrap_add(quote, 1);
+        let length = wrap_sub(stop, start);
+        if stop >= end || length > 255 || packed_get(quote) != 34
+                || packed_find(from, wrap_sub(quote, from), 127) != quote { 0 } else {
+            wrap_mul(wrap_sub(start, 256), 256) | length
+        }
+    }
+}
+
+fn j_order_offset(slot: u64) -> u64 {
+    wrap_add(256, (slot & (J_ORDER_UNIT - 1)) / 256)
+}
+
+// Compare only complete ASCII spans, excluding the surrounding quotes.
+// A word may extend past either span. Never count those lookahead bytes.
+fn j_order_shared(x: u64, y: u64, limit: u64) -> u64 needs { native } {
+    let left = wrap_add(j_order_offset(x), 1);
+    let right = wrap_add(j_order_offset(y), 1);
+    let a = wrap_sub(x & 255, 2);
+    let b = wrap_sub(y & 255, 2);
+    let short = if a < b { a } else { b };
+    let n = if limit < short { limit } else { short };
+    fold i in range(wrap_add(n, 7) / 8) with shared = n {
+        let at = wrap_mul(i, 8);
+        if at >= shared { shared } else {
+            let mismatch = packed_word(wrap_add(left, at)) ^ packed_word(wrap_add(right, at));
+            let k = wrap_add(at, trailing_zeros(mismatch) / 8);
+            if mismatch != 0 && k < shared { k } else { shared }
+        }
+    }
+}
+
+// Remove only the prefix shared by all keys. No accepted string can
+// contain a raw NUL, so padding the next five bytes with zero is safe.
+fn j_order_string_keys(vector: u64, size: u64) -> unit needs { native } {
+    let first = cell(vector);
+    let skip = fold i in range(size) with common = 253 {
+        if common == 0 { 0 } else { j_order_shared(first, cell(wrap_add(vector, i)), common) }
+    };
+    for i in range(size) {
+        let slot = cell(wrap_add(vector, i));
+        let from = wrap_add(wrap_add(j_order_offset(slot), 1), skip);
+        let n = wrap_sub(wrap_sub(slot & 255, 2), skip);
+        let key = fold k in range(5) with prefix = 0 {
+            wrap_mul(prefix, 256) | (if k < n { packed_get(wrap_add(from, k)) } else { 0 })
+        };
+        let stored = put_cell(wrap_add(vector, i), wrap_mul(key, J_ORDER_UNIT) | slot);
+    }
+}
+
+fn j_order_compare(x: u64, y: u64) -> u64 needs { native } {
+    let end = wrap_add(j_order_shared(x, y, 253), 1);
+    if wrap_add(end, 1) >= (x & 255) || wrap_add(end, 1) >= (y & 255) {
+        j_order(x & 255, y & 255)
+    } else {
+        j_order(packed_get(wrap_add(j_order_offset(x), end)), packed_get(wrap_add(j_order_offset(y), end)))
+    }
+}
+
+// For small arrays, insertion sort avoids initializing 256 buckets.
+// After radix sorting strings, only tied prefixes need insertion. Limit
+// the total shifts so collision-heavy input returns to the usual merge.
+fn j_order_insert(vector: u64, size: u64, small: bool, strings: bool) -> bool needs { native } {
+    j_set(29, if small { wrap_mul(size, size) } else { size });
+    for i in range(wrap_sub(size, 1)) {
+        let at = wrap_add(vector, wrap_add(i, 1));
+        let slot = cell(at);
+        if small || slot / J_ORDER_UNIT == cell(wrap_sub(at, 1)) / J_ORDER_UNIT {
+            j_set(28, at);
+            while cell(28) > vector && cell(29) > 0 {
+                let previous = cell(wrap_sub(cell(28), 1));
+                if previous / J_ORDER_UNIT < slot / J_ORDER_UNIT || (previous / J_ORDER_UNIT == slot / J_ORDER_UNIT
+                        && (!strings || j_order_compare(previous, slot) != 2)) { break };
+                j_set(cell(28), previous);
+                j_set(28, wrap_sub(cell(28), 1));
+                j_set(29, wrap_sub(cell(29), 1))
+            };
+            if cell(29) == 0 { break };
+            j_set(cell(28), slot)
+        }
+    };
+    cell(29) > 0
+}
+
+fn j_order_space(start: u64, end: u64) -> u64 needs { native } {
+    j_set(27, start);
+    while cell(27) < end && j_space(packed_get(cell(27))) { j_inc(27) };
+    cell(27)
+}
+
+fn j_order_array(start: u64, end: u64, vector: u64, strings: bool) -> u64 needs { native } {
+    j_set(27, start);
+    j_set(28, 0);
+    // Each successful element consumes at least one byte and a delimiter.
+    for i in range(32768) {
+        let from = if packed_get(cell(27)) <= 32 { j_order_space(cell(27), end) } else { cell(27) };
+        let slot = if strings { j_order_string(from, end) } else { j_order_number(from, end) };
+        if slot == 0 { break };
+        let stored = put_cell(wrap_add(vector, i), slot);
+        let next = wrap_add(from, slot & 255);
+        let stop = if packed_get(next) <= 32 { j_order_space(next, end) } else { next };
+        if stop >= end { break };
+        let sep = packed_get(stop);
+        j_set(27, wrap_add(stop, 1));
+        if sep == 93 {
+            j_set(28, wrap_add(i, 1));
+            break
+        };
+        if sep != 44 { break }
+    };
+    cell(28)
+}
+
+// Stable counting passes from least to most significant key byte. The
+// low three bytes hold only the original slice and never decide ties.
+// The idle output buffer holds the 256 counts during the sort.
+fn j_order_pass(src: u64, dst: u64, size: u64, digit: u64) -> unit needs { native } {
+    for i in range(256) {
+        let zero = put_cell(12288 + i, 0);
+    };
+    let from = wrap_add(wrap_mul(src, 8), digit);
+    for i in range(size) {
+        let bucket = wrap_add(12288, packed_get(wrap_add(from, wrap_mul(i, 8))));
+        let add = put_cell(bucket, wrap_add(cell(bucket), 1));
+    };
+    let total = fold i in range(256) with at = 0 {
+        let count = cell(12288 + i);
+        let next = put_cell(12288 + i, at);
+        wrap_add(at, count)
+    };
+    for i in range(size) {
+        let bucket = wrap_add(12288, packed_get(wrap_add(from, wrap_mul(i, 8))));
+        let at = cell(bucket);
+        let stored = put_cell(wrap_add(dst, at), cell(wrap_add(src, i)));
+        let add = put_cell(bucket, wrap_add(at, 1));
+    }
+}
+
+fn j_order_radix(vector: u64, size: u64) -> u64 needs { native } {
+    let first = cell(vector);
+    let changes = fold i in range(size) with bits = 0 {
+        bits | (cell(wrap_add(vector, i)) ^ first)
+    };
+    // Packed byte 224 is the start of scratch cell 28. Skip constant digits.
+    j_set(28, changes);
+    let spare = wrap_add(vector, size);
+    fold k in range(5) with src = vector {
+        let digit = wrap_add(3, k);
+        if packed_get(wrap_add(224, digit)) == 0 { src } else {
+            let dst = if src == vector { spare } else { vector };
+            j_order_pass(src, dst, size, digit);
+            dst
+        }
+    }
+}
+
+// A wide prefix collision needs the full decimal comparator.
+fn j_order_unambiguous(vector: u64, size: u64) -> bool needs { native } {
+    fold i in range(wrap_sub(size, 1)) with valid = true {
+        let slot = cell(wrap_add(vector, i));
+        valid && ((slot >= J_ORDER_BIAS - J_ORDER_WIDE && slot < J_ORDER_BIAS + J_ORDER_WIDE)
+            || slot / J_ORDER_UNIT != cell(wrap_add(vector, wrap_add(i, 1))) / J_ORDER_UNIT)
+    }
+}
+
+fn j_order_output(vector: u64, size: u64, unique: bool, strings: bool) -> unit needs { native, stdout } {
+    let opening = packed_set(98304, 91);
+    j_set(23, 1);
+    for i in range(size) {
+        let slot = cell(wrap_add(vector, i));
+        let previous = if i > 0 { cell(wrap_add(vector, wrap_sub(i, 1))) } else { 0 };
+        if !unique || i == 0 || slot / J_ORDER_UNIT != previous / J_ORDER_UNIT
+                || (strings && j_order_compare(previous, slot) != 1) {
+            let from = j_order_offset(slot);
+            let n = slot & 255;
+            // Leave room for a 255-byte slice, comma and final newline.
+            if cell(23) > 32510 { j_send_batch() };
+            let dest = wrap_add(98304, cell(23));
+            if n <= 8 {
+                let written = packed_put_word(dest, packed_word(from));
+            } else {
+                let copied = packed_copy(dest, from, n);
+            };
+            let sep = packed_set(wrap_add(dest, n), 44);
+            j_set(23, wrap_add(cell(23), wrap_add(n, 1)))
+        }
+    };
+    let closing = packed_set(wrap_add(98303, cell(23)), 93);
+    let newline = packed_set(wrap_add(98304, cell(23)), 10);
+    j_inc(23);
+    j_send_batch()
+}
+
+fn j_order_document(unique: bool) -> bool needs { native, stdout } {
+    let vector = cell(9);
+    let start = wrap_add(256, cell(0));
+    let end = wrap_add(256, cell(1));
+    let first = j_order_space(wrap_add(start, 1), end);
+    let strings = packed_get(first) == 34;
+    j_set(29, 0);
+    let size = if packed_find(start, wrap_sub(end, start), 93) < end {
+        j_order_array(first, end, vector, strings)
+    } else { 0 };
+    if size == 0 { false } else {
+        let wide = cell(29) != 0;
+        let small = size < 16;
+        if strings && !small { j_order_string_keys(vector, size) };
+        let sorted = if small { vector } else { j_order_radix(vector, size) };
+        let ordered = (!small && !strings) || j_order_insert(sorted, size, small, strings);
+        if !ordered || (wide && !j_order_unambiguous(sorted, size)) { false } else {
+            j_set(0, wrap_sub(cell(27), 256));
+            j_order_output(sorted, size, unique, strings);
+            j_set(14, 0);
+            j_set(12216, 0);
+            true
+        }
+    }
+}
+
+// Only the two compiled top-level builtins (530 + builtin ID) can
+// bypass the evaluator. The gate reserves enough arena space even
+// for a normal parse of the largest page-local scalar array.
+fn j_order_mode(flags: u64) -> u64 needs { native } {
+    let op = if cell(12197) == 0 { 0 } else { cell(cell(12197)) };
+    if (flags & 4110) == 2 && cell(9) < 3000000 && (op == 572 || op == 596) { op } else { 0 }
+}
+
+fn j_order_process(unique: bool) -> unit needs { native, stdin, stdout, stderr, fs, args } {
+    j_spaces();
+    j_set(30, 0);
+    while j_peek() != 256 {
+        let page = cell(2);
+        // Stop speculating after two consecutive misses on a page.
+        // A page split never disables the next complete array.
+        if cell(30) < 2 && j_peek() == 91 && j_order_document(unique) {
+            j_set(30, 0)
+        } else {
+            x_query(j_read(cell(9)));
+            j_inc(30)
+        };
+        j_source_status();
+        j_spaces();
+        if page != cell(2) { j_set(30, 0) }
+    }
 }

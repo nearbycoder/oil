@@ -302,6 +302,54 @@ def test_ordering():
     print(f"{ARCH}: stable ordering, decimal and string collisions, key streams and output spans match jq")
 
 
+def test_packed_ordering():
+    # Keep decimal spellings intact so stable sort and first-wins unique
+    # are visible for equal values, including negative zeros.
+    values = (
+        b"1 1.0 -0 0.00 0 -0.0 -1.2 -1.20 1.00 1.01 -0.02 0.5 9 10 "
+        b"9999999 12345678 -123456789 999999999.99 -999999999.99 "
+        b"1000000000 -1000000000 9007199254740993 -9007199254740992"
+    ).split()
+    rows = [b"[" + b",\r\n ".join(values) + b"]"]
+    rng = random.Random(22249)
+    for size in (1, 2, 7, 15, 16, 17, 128, 511):
+        rows.append(b"[" + b",".join(rng.choices(values[:19], k=size)) + b"]")
+    # Collisions on a long prefix must retain full precision. Exponents,
+    # longer fractions, mixed arrays and escapes also exercise fallback.
+    rows.extend([
+        b"[9007199254740993,9007199254740992,-9007199254740992,-9007199254740993]",
+        b'[1,1.0001,1e1,10.0,-0.00000001]', b'["x",null,1,[],{},false]',
+        br'["a\u0000","a","a\n","a\\","\u00e9"]', b'["x\x7f","x"]', b'[]',
+    ])
+    common = "/api/" * 5
+    # The same prefix can require a few shifts or a full stable merge.
+    for words in (["x", "", "x ", "x!", "~", "x"] * 6,
+                  [common + str(i // 2) for i in range(100)],
+                  ["z"] + [f"abcde{i:03}" for i in reversed(range(100))],
+                  ["", "a" * 253, "b" * 254]):
+        rows.append(json.dumps(words).encode())
+    stream = b"\n".join(rows)
+    source = OUT / "packed-ordering.jsonl"
+    # Named input reaches the 64 KiB page limit. The first result spans
+    # both output batches and the second document crosses the page.
+    source.write_bytes(b"[" + b"1,0," * 16380 + b"2]\n" + stream)
+    command = [*RUNNER, OUT / f"ojq-{ARCH}"]
+    for query in ("sort", "unique"):
+        compare(stream, "-ce", query)
+        compare(b"", "-ce", query, str(source))
+        for bad in (b"[0,01]", b"[-,1]", b"[1.]", b"[2e+]", b"[2 3]", b"[2,]",
+                    b'["a","b\x01"]', b'["a","\\uDD00"]', b'["a","\xff"]',
+                    b"null [2,1]", b"[2,1] null"):
+            data = b"[2,1,1.00]\n" + bad
+            fast, slow = (
+                subprocess.run([*command, *flags, "-ce", query], input=data, env=ENV,
+                               capture_output=True, timeout=10)
+                for flags in ([], ["--unbuffered"])
+            )
+            assert (fast.returncode, fast.stdout, fast.stderr) == (slow.returncode, slow.stdout, slow.stderr), bad
+    print(f"{ARCH}: compact scalar ordering, stable ties, page splits and fallback diagnostics passed")
+
+
 def test_cli():
     data = b"\n".join(documents())
     for options in (
@@ -1090,6 +1138,7 @@ if __name__ == "__main__":
     test_output()
     test_comparison()
     test_ordering()
+    test_packed_ordering()
     test_cli()
     test_cli_errors()
     test_filter_errors()

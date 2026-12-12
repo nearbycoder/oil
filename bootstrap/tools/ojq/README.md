@@ -240,6 +240,22 @@ expanded filter must fit in 4,096 bytes.
 - Some builtins and argument combinations remain unsupported. A string
   containing NUL in a diagnostic is quoted using JSON escaping.
 
+## Compact scalar ordering
+
+For `ojq -c sort` and `ojq -c unique`, an array that fits on one input
+page can be ordered by indexing its original values. The reader first
+checks the entire array. Plain ASCII strings use a common prefix and
+full comparisons for ties. Numbers with up to nine integer digits and
+two fractional digits use exact fixed-point keys. Longer integers use
+their length and leading digits. Tied long-integer prefixes require
+the general comparator.
+
+Sorting is stable, so equal numbers retain their original spellings in
+input order. For example, `unique` on `[1.00,1,0]` emits `[0,1.00]`.
+Mixed arrays, split pages, escapes and unsupported number formats
+use the ordinary parser. A failed attempt leaves the input cursor at
+the beginning of the document.
+
 ## Repeated record projections
 
 The first fully parsed object or array can supply a template for subsequent
