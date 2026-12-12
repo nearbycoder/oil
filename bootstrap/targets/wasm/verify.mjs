@@ -73,7 +73,7 @@ packedTests(compile, reject);
 sliceTests(compile, reject, join(tmp, "slices"));
 runtimeTests(compile, reject);
 encodingTests(compile);
-stdoutTests(compile, reject, join(tmp, "stdout"));
+stdoutTests(compile, reject, join(tmp, "stdout"), join(tmp, "event"));
 pageTests(tmp, run);
 bytesTests(compile, reject);
 dripTests(compile, join(tmp, "game"), join(tmp, "pixels"));

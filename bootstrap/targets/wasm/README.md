@@ -202,6 +202,20 @@ import, `oil.emit_byte`, taking an i32 and returning nothing. Declaring
 `stdout` alone does not add the import. Output is synchronous. The host
 must supply the callback and handle its own output errors.
 
+With `--runtime`, `packed_write(start, count)` requires `native, stdout`
+and sends each byte of a packed workspace span, including embedded zeros.
+It returns `ok(count)` or `err(22)` for an invalid range. Validation
+precedes all output. An empty span at 33,554,432 is valid. Each callback
+is synchronous and can observe or modify exported memory. A thrown host
+exception propagates and may leave partial output.
+
+The [binary event example](event.oil) checks an incoming packet, finds
+the header terminator and emits the two payload bytes 0 and 255.
+
+```sh
+"$out/oil-wasm" --runtime event.oil -o "$out/event.wasm"
+```
+
 ```js
 const output = [];
 const { instance } = await WebAssembly.instantiate(bytes, {

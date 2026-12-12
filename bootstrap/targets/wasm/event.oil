@@ -1,0 +1,26 @@
+// A packet holds one CRLF-terminated header and a binary payload.
+// The whole packet must fit before searching for the delimiter.
+fn send_event(start: u64, count: u64) -> result needs { native, stdout } {
+    if slice_valid(packed_slice(start, count)) {
+        let positions = sat_sub(count, 1);
+        let marker = packed_find_pair(start, positions, 2573);
+        let end = sat_add(start, count);
+        if marker == sat_add(start, positions) {
+            err(22)
+        } else {
+            let payload = sat_add(marker, 2);
+            packed_write(payload, sat_sub(end, payload))
+        }
+    } else {
+        err(22)
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    // "id=1\r\n" followed by 0 and 255 in little-endian order.
+    let packet = packed_put_word(17, 18374697531448583273);
+    match send_event(17, 8) {
+        ok(n) {}
+        err(code) { let stopped = fault("event failed", code); }
+    }
+}

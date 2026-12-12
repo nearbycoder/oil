@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 
 import { readFileSync } from "node:fs";
-export function stdoutTests(compile, reject, nativeOutput) {
+export function stdoutTests(compile, reject, nativeOutput, nativeEvent) {
+  packedOutputTests(compile, reject, nativeEvent);
   const formatted = [];
   const { api: program } = compile(readFileSync("output.oil"), (b) =>
     formatted.push(b),
@@ -105,4 +106,53 @@ fn main()->unit needs{native,stdout}{
     /missing effect/,
   );
   reject("export fn beep()->unit needs{stdout}{}", /export must be pure/);
+}
+
+function packedOutputTests(compile, reject, nativeEvent) {
+  const runtime = ["--runtime"];
+  const output = [];
+  const sink = b => output.push(b);
+  compile(readFileSync("event.oil"), sink, runtime).api.main();
+  assert.deepEqual(output, [0, 255]);
+  assert.deepEqual(Buffer.from(output), readFileSync(nativeEvent));
+  output.length = 0;
+
+  const src = `fn main()->unit needs{native,stdout}{
+    match packed_write(cell(0),cell(1)) {
+      ok(n){let saved=put_cell(2,n);}
+      err(e){let failed=put_cell(2,1000000+e);}
+    }
+  }`;
+  const api = compile(src, sink, runtime).api;
+  const args = new BigUint64Array(api.memory.buffer, 131072, 3);
+  const bytes = new Uint8Array(api.memory.buffer, 131072);
+  const end = BigInt(bytes.length);
+  const block = Uint8Array.from({ length: 8193 }, (_, i) => i & 255);
+  bytes.set(block, bytes.length - block.length);
+  args.set([end - BigInt(block.length), BigInt(block.length)]);
+  api.main();
+  assert.equal(args[2], BigInt(block.length));
+  assert.deepEqual(Uint8Array.from(output), block);
+  output.length = 0;
+  args.set([end, 0n]);
+  api.main();
+  assert.equal(args[2], 0n);
+  for (const [start, count] of [
+    [end, 1n], [end + 1n, 0n], [end - 1n, 2n], [1n << 32n, 1n], [-1n, 2n], [0n, -1n],
+  ]) {
+    args.set([start, count, 0n]);
+    api.main();
+    assert.equal(args[2], 1000022n);
+  }
+  assert.deepEqual(output, []);
+  const stopped = compile(src, () => { throw new Error("host write failed"); }, runtime).api;
+  new BigUint64Array(stopped.memory.buffer, 131072, 2).set([0n, 1n]);
+  assert.throws(() => stopped.main(), /host write failed/);
+  reject(src, /requires --runtime/);
+  for (const caps of ["native", "stdout"]) {
+    reject(`fn main()->unit needs{${caps}}{let n=packed_write(0,0);}`, /missing effect/, runtime);
+  }
+  reject(src.replace("cell(1)", "true"), /argument type/, runtime);
+  reject(src.replace(",cell(1)", ""), /wrong argument count/, runtime);
+  compile('fn main()->unit{let packed_write="packed_write(";}// packed_write(');
 }
