@@ -97,10 +97,12 @@ byte-identical and have no string literals.
 
 [reuse.oil](reuse.oil) uses these conservative limits.
 
-- Parameters and results can be signed or unsigned integers, booleans,
+- Parameters and return types can be signed or unsigned integers, booleans,
   byte strings or [fixed arrays](../../tests/native-arrays/) of one to
-  eight `u64` words. A unit result is also eligible. All four signed
-  widths (`i8`, `i16`, `i32` and `i64`) support explicit ranges, declared
+  eight `u64` words. The [array update result](../../tests/array-set/)
+  `result<[u64;N],u64>` also qualifies for lengths 1 through 7. Other
+  `result` signatures prevent caching. A unit return is eligible.
+  All four signed widths (`i8`, `i16`, `i32` and `i64`) support ranges, declared
   effects and forward calls. Changing a parameter or result width or
   range, or editing an array length in a signature, forces a full check
   even if the edit preserves token positions.
@@ -133,8 +135,9 @@ byte-identical and have no string literals.
 - A body can reuse a check when it handles the result of `array_get(a, i)`
   or `array_set(a, i, x)` locally. Reads accept up to eight words. Checked
   updates accept one through seven because the result tag takes one word.
-  Any `u64` index is legal. A miss returns `err(i)` at runtime. A `result`
-  parameter or return type still prevents caching. A visible function
+  Any `u64` index is legal. A miss returns `err(i)` at runtime. A helper
+  can pass the exact update result to another function, propagate a miss
+  with `try` or handle both outcomes with `match`. A visible function
   with either name takes precedence even if declared after its caller.
   Adding, removing or renaming that declaration forces a full check.
 - Each skipped declaration matches the stored source byte for byte. The
@@ -158,13 +161,15 @@ byte-identical and have no string literals.
 
 The compiler uses signature digit 7 for several indexed parameter types.
 The checker inspects the actual parameter bindings after a successful
-body check. Only signed integers (type 8) and fixed arrays (types 21–28)
-qualify among indexed types. Each skipped body's header rebuilds the
-indexed types and range pairs in registration order. A signed or array
-parameter uses one indexed entry. The checker verifies the parameter
-count and extra argument words before reusing the body. Each
-narrow or otherwise constrained integer parameter or result also uses
-one range pair. Both tables retain their independent 8,192-entry limits.
+body check. Among indexed types it accepts signed integers, fixed arrays
+and results with a fixed array success payload and a `u64` error. Each
+uses one indexed entry per parameter. Even a one-word array retains its
+array type. Each skipped body's header rebuilds the indexed types and
+range pairs in registration order. The checker verifies the parameter
+count and extra argument words before reusing the body. A result tag
+counts toward the 64 live slots but is exempt from the 16 argument words.
+Each narrow or otherwise constrained integer parameter or result also
+uses one range pair. Both tables retain their independent 8,192-entry limits.
 
 ## How it resets
 
@@ -253,8 +258,13 @@ For `array_get` it checks indices at the array length and the maximum
 the native operation and a user function among colliding names.
 For `array_set` it checks all 28 valid positions, misses, edits to each
 argument, local `try` and `match`, and changes to a shadowing helper.
-It checks the first diagnostic and byte offset for eight-word receivers
-and result payloads. The rebuilt target compiler also builds the
+The array result tests combine two update indices with every valid read
+position in both declaration orders. These 2,184 programs cover every
+hit and the first miss for each update. Separate edits change one side
+of a call, swap two payload widths without changing the total slots,
+switch between colliding names and fill the last indexed parameter entry.
+The verifier checks the first diagnostic and byte offset for eight-word
+receivers and result payloads. The rebuilt target compiler also builds the
 [update trace](tests/array-set.oil). Running it checks argument order,
 the original array and its alias, and propagation of the full miss index.
 It fills 16 argument words and 64 live slots, then grows an index

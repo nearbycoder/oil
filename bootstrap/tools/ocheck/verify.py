@@ -445,6 +445,15 @@ def signed_edits():
     for extra in [b"fn more(x:i64)->unit{}", b"fn more(x:[u64;1])->unit{}", b"fn more()->i8{0}"]:
         yield from [(full, 513), (rows + extra + call, None), (full, 0)]
 
+    # Use the last indexed entry for an array result. Its tag adds a
+    # seventeenth physical word, but the payload fits the argument limit.
+    typed = rows[:rows.rindex(b"p:i")] + b"p:result<[u64;1],u64>)->i64{a}"
+    caller = call.replace(b"-128", b"ok([8])")
+    limit = (typed + caller).rjust(65536)
+    yield from [(limit, 0), (limit, 513), (limit.replace(b"ok([8])", b"ok([9])"), 512),
+                (limit.replace(b"ok([8])", b"ok(999)"), None), (limit, 0),
+                (typed + b"fn more(x:result<[u64;1],u64>)->unit{}" + caller, None)]
+
 
 def array_edits(x64):
     # Replay the exact indexed parameter and return type for all 36 slots.
@@ -753,6 +762,44 @@ def array_result_edits():
         yield from [(base, 3), (call + consumer + producer, 0 if n <= 7 else None), (base, 0)]
         for stale in [call + take + producer, call + consumer + give]:
             yield from [(base, 3), (stale, None), (base, 0)]
+
+    # Swapping two widths preserves the arity, digit sequence and total
+    # stack words. A changed header must still invalidate the caller.
+    pair = (b"fn pair(a:result<[u64;1],u64>,b:result<[u64;2],u64>)->unit{}"
+            b"fn main()->unit{pair(ok([4]),ok([5,6]))}")
+    swapped = pair.replace(b";1]", b";2]", 1).replace(b";2],u64>)->", b";1],u64>)->")
+    miss = pair.replace(b"ok([4])", b"err(42)")
+    yield from [(base, 3), (pair, 0), (pair, 2), (swapped, None), (pair, 0),
+                (miss, 0), (miss.replace(b"42", b"43"), 1), (base, 0)]
+
+    # Digit 7 also covers other pairs and generic payloads. Even after
+    # an eligible result, one unsupported type must keep every body cold.
+    for declaration in [
+        b"fn f(r:result<[u64;1],u64>,s:result)->unit{}",
+        b"fn f(r:result<[u64;1],u64>,s:result<bool,u64>)->unit{}",
+        b"fn f<T>(r:result<[u64;1],u64>,s:result<T,u64>)->unit{}",
+        b"fn f(r:result<[u64;1],u64>)->result<bytes,u64>{err(1)}",
+        b"fn f(r:result<[u64;1],u64>)->unit{let x=some(1);}",
+    ]:
+        cold = base + declaration
+        yield from [(base, 3), (cold, 0), (cold, 0), (cold.replace(b"err(1)", b"err(2)"), 0),
+                    (base, 0)]
+
+    # All three names hash to bucket 3401. Only the private function
+    # constrains the index, even though its result matches the builtin.
+    main = b"fn main()->unit{let x=arry00277(array_set([4,5],1,9));}"
+    helper = b"private fn array_set(a:[u64;2],i:u8[0..=1],x:u64)->result<[u64;2],u64>{ok(a)}"
+    pick = b"fn arry00277(r:result<[u64;2],u64>)->u64{match r{ok(b){b[1]}err(e){e}}}"
+    for shadow in (main + helper + pick, pick + helper + main):
+        native = shadow.replace(b"fn array_set", b"fn arry03496")
+        direct = native.replace(b"(array_set", b"(arry03496")
+        yield from [
+            (shadow, 0), (shadow, 3), (shadow.replace(b"],1,", b"],2,"), None),
+            (native, 0), (native, 3), (native.replace(b"],1,", b"],2,"), 2),
+            (direct.replace(b"],1,", b"],2,"), None), (direct, 0), (direct, 3),
+            (native, 0), (native, 3), (shadow, 0), (shadow, 3),
+            (shadow.replace(b"b[1]", b"b[2]"), None),
+        ]
 
 
 def token_count_edits(x64):
