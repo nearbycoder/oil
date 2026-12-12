@@ -1,0 +1,31 @@
+fn stamp(seconds: u64) -> unit needs { native, stdout } {
+    let span = value(http_format_date(seconds, 33554403, 29));
+    expect(http_size(span), 29);
+    expect(value(http_parse_date(span)), seconds);
+    expect(value(packed_write(http_start(span), 29)), 29)
+}
+
+fn main() -> unit needs { native, stdout } {
+    let marker = fixture(0, "unchanged");
+    reject(http_format_date(253402300800, 0, 29), 21);
+    reject(http_format_date(0, 0, 28), 19);
+    reject(http_format_date(0, 33554404, 29), 1);
+    require_true(http_is(marker, "unchanged"));
+    reject(http_parse_date(18446744073709551615), 1);
+    reject(http_parse_date(fixture(0, "Wed, 31 Dec 1969 23:59:59 GMT")), 21);
+    reject(http_parse_date(fixture(0, "Sun, 29 Feb 2100 00:00:00 GMT")), 21);
+    reject(http_parse_date(fixture(0, "Thu, 01 Jan 1970 00:00:60 GMT")), 21);
+    reject(http_parse_date(fixture(0, "Fri, 01 Jan 1970 00:00:00 GMT")), 21);
+    reject(http_parse_date(fixture(0, "Thu, 01 Jan 1970 00:00:00 UTC")), 21);
+    reject(http_parse_date(fixture(0, "Thu, 01 Jan 1970 00:00:00 GMT ")), 21);
+    for i in range(29) {
+        let epoch = fixture(0, "Thu, 01 Jan 1970 00:00:00 GMT");
+        let replaced = packed_set(i, 0);
+        reject(http_parse_date(epoch), 21)
+    };
+    stamp(0);
+    stamp(951827696);
+    stamp(4107542400);
+    stamp(253402300799);
+    for i in range(2048) { stamp(wrap_mul(i, 123731983)) }
+}

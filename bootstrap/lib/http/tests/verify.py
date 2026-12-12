@@ -1,4 +1,6 @@
 """Compile both Linux targets with each available Oil seed and compare bytes."""
+import datetime
+import email.utils
 import hashlib
 import os
 import platform
@@ -53,11 +55,21 @@ def check(folder, name, *libs):
         subprocess.run(cmd, check=True, timeout=15)
 
 
+def check_dates(folder):
+    stamps = [0, 951827696, 4107542400, 253402300799, *(i * 123731983 for i in range(2048))]
+    epoch = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
+    expected = "".join(email.utils.format_datetime(epoch + datetime.timedelta(seconds=s),
+                                                   usegmt=True) for s in stamps)
+    for cmd in build(folder, "tests/date.oil", ("core", "date", "tests/assertions")).values():
+        assert subprocess.check_output(cmd, timeout=15) == expected.encode("ascii")
+
+
 def main():
     with tempfile.TemporaryDirectory(dir="/tmp") as temp:
         folder = Path(temp)
         seeds(folder)
         check(folder, "core", "core")
+        check_dates(folder)
         check(folder, "request", "core", "request")
         check(folder, "headers", "core", "request", "headers")
         check(folder, "framing", "core", "request", "headers", "trailers", "framing")

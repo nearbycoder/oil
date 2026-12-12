@@ -39,8 +39,10 @@ fn http_error_text(code: u64) -> bytes {
                         }
                     }
                 } else {
-                    if code == 366 { "input wait timed out" } else {
-                        if code > 256 { "stream I/O failure" } else { "unknown HTTP error" }
+                    if code == 21 { "invalid HTTP date" } else {
+                        if code == 366 { "input wait timed out" } else {
+                            if code > 256 { "stream I/O failure" } else { "unknown HTTP error" }
+                        }
                     }
                 }
             }

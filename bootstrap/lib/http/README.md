@@ -161,6 +161,20 @@ status line and optional close header. Supported statuses are 200, 201,
 * `http_response(out)` returns the completed wire span. Validation
   and capacity failures leave the attempted append uncommitted.
 
+### HTTP dates
+
+Add [date.oil](date.oil) after core. `http_format_date(seconds, dest, capacity)`
+writes 29 packed bytes of IMF-fixdate in GMT and returns their span.
+Pass the span to `http_header_span(out, "Last-Modified", span)` or use it
+for Date. The caller supplies Unix seconds and owns the destination. A
+failure leaves the destination unchanged. `http_parse_date(span)` returns
+Unix seconds and checks the calendar, weekday and exact wire syntax.
+
+Both operations cover 1970 through 9999 (0–253402300799 inclusive).
+Obsolete date formats, leap seconds, local time and fractional seconds
+are outside this subset. A server using these functions for conditional
+requests should ignore unsupported date values.
+
 ### Socket adapter
 
 [local.oil](local.oil) takes stream handles from the bootstrap local I/O
@@ -191,6 +205,7 @@ holds one socket byte up to 4096 bytes per call.
 | 12–15 | Missing name, duplicate name, expected CRLF, premature EOF |
 | 16–18 | Bad chunk, disallowed trailer, invalid percent escape |
 | 19–20 | Insufficient output space, invalid response field |
+| 21 | Invalid or unsupported HTTP date |
 | 256 + errno | Socket error, including 366 for an expired input wait |
 
 Run `bootstrap/lib/http/verify.sh` with Python 3 on Linux. Set
