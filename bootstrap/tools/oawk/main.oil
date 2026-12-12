@@ -1124,7 +1124,7 @@ fn source_path(path: bytes, index: u64) -> unit needs { native } {
     for i in range(n) { store(wrap_add(30000, i), byte_or(path, i, 0)) }
 }
 
-fn scan_opened(error: u64) -> unit needs { native, stdin, stdout } {
+fn scan_opened(error: u64, consume: bool) -> unit needs { native, stdin, stdout } {
     let interpreting = cell(4) == 3;
     if interpreting {
         let message = if error == 0 { "" } else {
@@ -1138,11 +1138,13 @@ fn scan_opened(error: u64) -> unit needs { native, stdin, stdout } {
             drain();
             fail("oawk cannot open input, errno", error)
         };
-        scan();
-        if interpreting && cell(351) < 512 {
-            store(351, 0);
-            run_phase(4)
-        }
+        if consume { scan() }
+    };
+    // nextfile after a successful BEGINFILE still runs ENDFILE, whereas
+    // a missing file skipped through ERRNO has no closing action.
+    if interpreting && error == 0 && cell(351) < 512 {
+        store(351, 0);
+        run_phase(4)
     };
     if cell(351) == 256 { store(351, 0) };
     drain()
@@ -1152,15 +1154,18 @@ fn read_path(path: bytes, index: u64) -> unit needs { native, fs, stdin, stdout 
     source_path(path, index);
     store(22, cell(6));
     if equal(path, "-") {
-        scan_opened(0)
+        // stdin is a single stream even if the first occurrence was
+        // skipped before reading. Repeated operands still run file hooks.
+        scan_opened(0, cell(355) == 0);
+        store(355, 1)
     } else {
         match stdin_save() {
             ok(saved) {}
             err(code) { fail("oawk cannot preserve stdin, errno", code) }
         };
         match redirect_input(path) {
-            ok(opened) { scan_opened(0) }
-            err(code) { scan_opened(code) }
+            ok(opened) { scan_opened(0, true) }
+            err(code) { scan_opened(code, false) }
         };
         match stdin_restore() {
             ok(restored) {}

@@ -331,6 +331,21 @@ def changing_rs_cases():
             yield [script], b"x"*n + data, [script]
 
 
+def file_hook_cases():
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "notes"
+        path.write_bytes(b"first\nsecond\n")
+        for order in [["-", "-"], ["-", str(path), "-"], [str(path), "-", str(path)],
+                      [str(path) + ".missing", str(path), "-"]]:
+            for guard in ["ARGIND==1", "FILENAME==\"-\"", "0"]:
+                script = ('BEGINFILE{print "open",ARGIND,FILENAME,FNR; if(ERRNO || ' +
+                          guard + ') nextfile} {print NR,$0} ENDFILE{print "close", ARGIND,FNR} END{print NR}')
+                args = [script, *order]
+                yield args, b"one\ntwo\n", args
+    args = ["BEGINFILE{if(ARGIND==1)nextfile} {print $0}", "-", "-"]
+    yield args, b"skipped\n"*4096, args
+
+
 def projection_cases():
     samples = [
         ([], b""),
@@ -612,7 +627,7 @@ def main():
     streaming()
     count = 0
     for cases in [
-        option_cases, source_cases, variable_cases, assignment_cases, file_cases,
+        file_hook_cases, option_cases, source_cases, variable_cases, assignment_cases, file_cases,
         projection_cases, metadata_cases, separator_cases, paragraph_cases, csv_cases,
         regex_field_cases, regex_record_cases, changing_rs_cases, regex_edit_cases,
         sum_cases, paged_sums, packed_sums, digit_lanes, script_cases, interpreter_cases,
