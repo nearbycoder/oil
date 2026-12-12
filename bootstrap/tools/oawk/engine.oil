@@ -350,7 +350,7 @@ fn ae_compare(s: u64, n: u64, t: u64, m: u64, ignore: bool) -> u64 needs { nativ
 
 fn ae_bucket(owner: u64, p: u64, n: u64) -> u64 needs { native } {
     let hash = fold i in range(n) with h = owner {
-        wrap_add(wrap_mul(h,131),ae_at(p,i))
+        wrap_add(wrap_mul(h,131),cell(wrap_add(p,i)))
     };
     2460000 + (hash & 8191)
 }
@@ -405,16 +405,21 @@ fn ae_delete(item: u64) -> unit needs { native } {
 
 fn ae_lookup(owner: u64, p: u64, n: u64, create: bool) -> u64 needs { native } {
     let bucket = ae_bucket(owner,p,n);
+    // Array keys are always byte-exact, independent of IGNORECASE.
+    // Stop at the first matching entry and keep it in the chain cursor.
     ae_set(2300013,cell(bucket));
-    ae_set(2300014,0);
-    while cell(2300013) != 0 && cell(2300014) == 0 {
+    while cell(2300013) != 0 {
         let item = cell(2300013);
-        if ae_at(item,9) == owner && ae_at(item,8) == n && ae_compare(ae_at(item,7),n,p,n,false) == 1 {
-            ae_set(2300014,item)
+        if cell(wrap_add(item,9)) == owner && cell(wrap_add(item,8)) == n {
+            let key = cell(wrap_add(item,7));
+            let same = fold i in range(n) with equal = true {
+                equal && cell(wrap_add(key,i)) == cell(wrap_add(p,i))
+            };
+            if same { break }
         };
-        ae_set(2300013,ae_at(item,6))
+        ae_set(2300013,cell(wrap_add(item,6)))
     };
-    if cell(2300014) != 0 || !create { cell(2300014) } else {
+    if cell(2300013) != 0 || !create { cell(2300013) } else {
         let item = ae_entry(owner,n);
         let key = ae_at(item,7);
         ae_copy(key,p,n);

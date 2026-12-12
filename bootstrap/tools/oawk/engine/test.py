@@ -85,6 +85,20 @@ def grouped_updates():
     yield ['--csv', '{a[$1]+=$2; print a[$1],length(a)}'], b'"a,b",2\n"a,b",3\n"c\nd",4\n'
 
 
+def lookup_collisions():
+    # These equal-length suffixes have the same polynomial hash mod 8192
+    # for any owner and common prefix. Exercise every chain position, a
+    # miss, removal from the middle, and reuse under a different owner.
+    keys = [b"oqf", b"pko", b"qex", b"xzz"]
+    for prefix in [b"", b"A" * 128 + b"\x00\xff"]:
+        data = b"".join(prefix + k + b"\n" for k in keys + keys[::-1] + keys)
+        yield ['BEGIN{IGNORECASE=1} {'
+               'print ($1 in a),($1 in b); a[$1]+=NR; b[toupper($1)]++; '
+               'print a[$1],b[toupper($1)],(toupper($1) in a),length(a); '
+               'if (NR==6 || NR==7) {delete a[$1]; b[$1]=NR} '
+               'print ($1 in a),($1 in b),length(a),length(b)}'], data
+
+
 def partial_fields():
     data = b" \talpha  1\t2  3  \n\tbeta  4 5 6\n\n  \t\nlast\t7 8 9"
     for script in [
@@ -427,8 +441,8 @@ def check(command):
 
     count = 0
     for args, data in itertools.chain(
-        expressions(rng), edited_fields(), grouped_updates(), partial_fields(), types(), numbers(rng),
-        composite_keys(), nested_arrays(), flow(),
+        expressions(rng), edited_fields(), grouped_updates(), lookup_collisions(), partial_fields(),
+        types(), numbers(rng), composite_keys(), nested_arrays(), flow(),
         switches(), ignorecase(), patsplit(), fpat(), fieldwidths(), patterns(rng), anchored_patterns(),
         formatting(rng), numbered_formats(), sorting(rng),
     ):
