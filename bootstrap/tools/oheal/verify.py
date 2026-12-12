@@ -348,6 +348,51 @@ def signed_and_option_calls():
     assert failed["remaining"]["diagnostics"][0]["message"] == "cannot write to slice while borrowed"
 
 
+def record_calls():
+    # Each record is one argument. The inner repair shortens the outer
+    # call, whose first record also supplies the receiver's type variable.
+    body = b"""record Box<T>(item:option<T>);
+record Entry<K,V>(key:K,item:option<V>);
+private fn check_box(b:Box<u64>,n:u8)->bool{match b.item{some(v){v==n} none{false}}}
+private fn enabled<Key>(e:Entry<Key,bool>,b:Box<bool>,flag:bool)->bool{
+    match e.item{
+        some(old){match b.item{some(v){!old && v && flag} none{false}}}
+        none{match b.item{some(v){false} none{!flag}}}
+    }
+}
+fn test_hit()->bool{enabled(Entry(1,some(false)),Box(some(check_box(Box(some(42)),"42"))),"true")}
+fn test_empty()->bool{enabled(Entry("x",none),Box(none),false)}
+fn main()->unit{}
+"""
+    intermediate = body.replace(b'"42"', b'42')
+    good = intermediate.replace(b'"true"', b'true')
+    app = single("optional records", good)
+    prior = WORK / "record baseline"
+    prior.write_bytes(run(PROJECT, "test", app, "--locked", *BOTH))
+    baseline = ("--baseline", prior)
+    flags = (*BOTH, *baseline)
+    (app / "main.oil").write_bytes(body)
+    relock(app)
+    token = diagnose(app, flags=flags)
+    stop = reject(app, token, "repair", *flags, "--max-edits", "1", code=1)
+    assert stop["reason"] == "edit_limit" and stop["appliedEdits"] == 1
+    issue, = stop["remaining"]["diagnostics"]
+    assert (issue["parameter"], issue["argumentIndex"], issue["byte"]) == ("flag", 2, intermediate.index(b'"true"'))
+    data, _ = replay(app, token, ["main.oil"], {"main.oil": good}, 2, BOTH, baseline)
+    first, = data["diagnosis"]["remaining"]["diagnostics"]
+    assert (first["parameter"], first["argumentIndex"]) == ("n", 1)
+    assert [(e["step"], e["rule"]) for e in data["fix"]["patch"]] == [(2, "unquote.bool"), (1, "unquote.u8")]
+    assert data["after"]["suite"]["passed"] == 2
+
+    bad = single("ambiguous flag", body.replace(b'"true"', b'"yes"'))
+    failure = reject(bad, diagnose(bad, flags=flags), "repair", *flags, code=1)
+    assert failure["reason"] == "ambiguous_boolean" and failure["appliedEdits"] == 1
+    bad = single("wrong box", body.replace(b'"42"', b'"41"'))
+    failure = reject(bad, diagnose(bad, flags=flags), "test", *flags)
+    assert failure["after"]["suite"]["failed"] == 1
+    return app
+
+
 def array_calls():
     marker = WORK / "ran main"
     effect = f'let _discard_probe=file_write_new("{marker}",0,0);'.encode()
@@ -635,7 +680,7 @@ def failed_suites():
     assert reject(app, diagnose(app, "clean"), "before", code=1)["status"] == "clean"
 
 
-def drift(app, original_token, arrays):
+def drift(app, original_token, arrays, records):
     # Interpose in the disposable chain, never in the checkout. Scenarios
     # with changed test membership still run and pass the real candidate.
     prior = WORK / "counter baseline"
@@ -648,6 +693,8 @@ def drift(app, original_token, arrays):
     strict = diagnose(app, flags=BOTH)
     policy = dict(TEST_FLAGS=" ".join(BOTH))
     damaged = reject(arrays, diagnose(arrays, flags=BOTH), "verify", *BOTH, ATTACK="journal", **policy)
+    assert damaged["after"]["suite"]["passed"] == 2 and damaged["membership"]["ok"]
+    damaged = reject(records, diagnose(records, flags=BOTH), "verify", *BOTH, ATTACK="record-index", **policy)
     assert damaged["after"]["suite"]["passed"] == 2 and damaged["membership"]["ok"]
     # Omission and downgrade use real oproject reports, including otherwise
     # passing full suites. Other cases corrupt just one field of the report.
@@ -730,9 +777,10 @@ with tempfile.TemporaryDirectory() as directory:
     private_dependencies()
     callback_calls()
     signed_and_option_calls()
+    records = record_calls()
     arrays = array_calls()
     rejected_call()
-    print(f"Verified {TARGET} private edits, prior tests, callbacks, signed, option and array parameters and refusals", flush=True)
+    print(f"Verified {TARGET} private edits, prior tests, callbacks, signed, option, record and array parameters and refusals", flush=True)
     policies()
     policy_failures()
     missing_enforcement(app)
@@ -740,5 +788,5 @@ with tempfile.TemporaryDirectory() as directory:
     narrow()
     paths_and_freshness(app, token)
     failed_suites()
-    drift(app, token, arrays)
+    drift(app, token, arrays, records)
     print(f"Verified {TARGET} diagnosis, replay, lock, provenance, test membership and failures", flush=True)

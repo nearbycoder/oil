@@ -92,16 +92,25 @@ and `replacement`. Both texts are JSON strings. Offsets count UTF-8 bytes.
   `option<bool>` or `option<bytes>`. Signed and option arguments stay
   untouched. For parameters `x: i16, tag: option<bytes>, flag: bool`,
   `show(-2, none, "true")` can become `show(-2, none, true)`.
+* An earlier [generic record](../../tests/generic-options/) counts as
+  one argument, including when it stores an `option<T>`. For
+  `record Box<T>(item: option<T>);` and parameters `b: Box<bool>, n: u8`,
+  `take(Box(some(false)), "42")` can become `take(Box(some(false)), 42)`.
+  For a generic function, **every** type parameter must occur as a type
+  argument of an earlier record. For example, given
+  `record Entry<K,V>(key: K, item: option<V>);`, the scanner accepts
+  `fn take<Key>(e: Entry<Key,bool>, n: u8)`. The seed checks the record
+  declaration, infers `Key` and checks the optional payload. Changing
+  `n: u8` to `n: Key` prevents repair even if the seed infers `u64`.
 * An earlier [callback](../../tests/callbacks/) such as
   `fn(u64, bool) -> u64` counts as one parameter. The scanner accepts zero
   through sixteen `u64`, `bool`, `bytes` or `slice` inputs. The return
   type can also be `unit`. The seed checks the callback name, type and
   purity. No rule edits a callback or a call through one.
 * The scanner leaves evaluation of unsigned bounds to the seed. It skips
-  functions with type parameters and skips a repair when the **target**
-  has a bracketed range, even `u8[0..=255]`. Without a source declaration
-  it recognizes only the `u64` arguments of `wrap_add`, `wrap_sub`,
-  `wrap_mul`, `sat_add` and `sat_sub`.
+  a repair when the **target** has a bracketed range, even `u8[0..=255]`.
+  Without a source declaration it recognizes only the `u64` arguments
+  of `wrap_add`, `wrap_sub`, `wrap_mul`, `sat_add` and `sat_sub`.
 * No insertion, argument removal, truthiness conversion, escape decoding
   or expression evaluation. `"yes"`, a missing flag and even a constant
   surplus argument produce no edit.

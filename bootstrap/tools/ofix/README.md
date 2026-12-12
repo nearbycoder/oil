@@ -84,7 +84,7 @@ establish intended behavior.
   coordinates (`file`, `byte`, `endByte`, `combinedByte`, `line` and `column`)
   against the compiler diagnostic and confirms parameter ownership in the
   unique top-level `fn` header for `callee` at `argumentIndex`. It rejects
-  generic functions and bounded targets. A `private fn` is visible only
+  inferred and bounded targets. A `private fn` is visible only
   to calls in the same file. The guard rejects `private` modifiers split
   across files and prevents a cross-file declaration from overriding a
   same-file `fn` of the same name.
@@ -101,6 +101,12 @@ establish intended behavior.
   callback signature as one parameter. The same checks allow earlier
   signed integers and scalar options. For `x: i8[-1..=2], y: option<u64>, n: u8`,
   only the last argument of `take(-1, none, "42")` changes.
+* An earlier [generic record](../../tests/generic-options/) such as
+  `Box<bool>` counts once. For `fn take<K>(e: Entry<K,bool>, n: u8)`,
+  `take(Entry(7, none), "42")` can become `take(Entry(7, none), 42)`.
+  The proposer, splice guard and replay require each function type
+  parameter to occur in an earlier record's type arguments. A target
+  declared as `n: K` stays untouched.
 * An earlier `[u64; N]` or `result<[u64; N], u64>` counts as one
   parameter. The scanner requires a single digit from 1 through 8 for
   arrays or 1 through 7 for checked results. With

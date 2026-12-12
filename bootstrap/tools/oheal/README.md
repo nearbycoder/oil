@@ -199,6 +199,11 @@ order per file. The diff also updates the lock.
    `i: i64, f: fn(u64) -> u64, n: u64`, `call(-1, inc, "0")` can become
    `call(-1, inc, 0)`. For `v: option<u64>, flag: bool`, `show(some(42), "true")`
    can become `show(some(42), true)`.
+   An earlier [record with an optional field](../../tests/generic-options/)
+   counts once. For `b: Box<bool>, flag: bool`, only the last argument of
+   `show(Box(some(false)), "true")` changes. Generic functions qualify
+   when earlier record arguments bind every type parameter and the
+   target explicitly declares an eligible scalar type.
    Earlier `[u64; N]` arrays and `result<[u64; N], u64>` values also
    stay intact. The [shared scanner](../orepair/#supported-repairs-and-limits)
    accepts single-digit lengths from 1 through 8 for arrays and 1 through
@@ -261,6 +266,8 @@ root test after a transitive edit, and a dropped test hidden by a new one.
 The array project checks a hit and a miss, retains both tests across
 two scalar edits and refuses publication if the saved rule changes
 after the candidate tests pass.
+The generic record project checks present and absent options, nested
+repairs and refusal after a saved argument index changes.
 Tests also simulate a compiler that ignores a flag, change the checks
 reported by each locked run and inject violations in a dependency before
 candidate testing.

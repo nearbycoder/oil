@@ -289,6 +289,32 @@ fn prior_array(limit: u64, actual: u64) -> unit needs { native, stdout } {
     declaration(initial(cell(11)) == 91)
 }
 
+// A record type argument is a plain scalar or a function type variable.
+// Keep up to four distinct variable tokens in cells 64..67, even when a
+// name occurs in several record slots. Only the seed can infer their types.
+fn record_variable(name: u64) -> u64 needs { native } {
+    fold i in range(cell(63)) with found = 0 {
+        let slot = wrap_add(64, i);
+        let t = cell(slot);
+        if t != 0 && width(t) == width(name) && fold j in range(width(t)) with same = true {
+            same && cell(wrap_add(position(t), j)) == cell(wrap_add(position(name), j))
+        } { slot } else { found }
+    }
+}
+
+fn record_arguments(name: u64, count: u64) -> unit needs { native, stdout } {
+    // The flat list has already been checked, so every second token
+    // after the record name is one complete argument.
+    for i in range(count) {
+        let t = wrap_add(name, wrap_mul(wrap_add(i, 1), 2));
+        if ascii_is_upper(initial(t)) && record_variable(t) == 0 {
+            declaration(cell(63) < 4);
+            set(wrap_add(64, cell(63)), t);
+            inc(63)
+        }
+    }
+}
+
 // After the closing '>', distinguish an array success payload from
 // the existing flat type arguments. Never accept it in an option,
 // record, or the error position of a result.
@@ -313,8 +339,12 @@ fn prior_type_arguments(actual: u64) -> unit needs { native, stdout } {
             consume(44)
         };
         previous();
-        declaration(ascii_is_upper(initial(cell(11))) || (matches(cell(11), "result") && cell(12) == 2) ||
-            (matches(cell(11), "option") && cell(12) == 1 && option_payload(payload)))
+        if ascii_is_upper(initial(cell(11))) {
+            record_arguments(cell(11), cell(12))
+        } else {
+            declaration((matches(cell(11), "result") && cell(12) == 2) ||
+                (matches(cell(11), "option") && cell(12) == 1 && option_payload(payload)))
+        }
     }
 }
 
@@ -409,6 +439,35 @@ fn refuse_parameter(guarded: bool, reason: bytes) -> unit needs { native, stdout
     if guarded { reject(reason) } else { unsupported(reason) }
 }
 
+// Move from '(' to the function name. Accept a generic header only if
+// every variable was bound by an earlier record and the target itself
+// names a concrete type. A result, callback or bare T provides no evidence.
+fn receiver(target_type: u64, guarded: bool) -> u64 needs { native, stdout } {
+    previous();
+    if initial(cell(11)) == 62 {
+        if cell(63) == 0 || ascii_is_upper(initial(target_type)) {
+            refuse_parameter(guarded, "generic_parameter")
+        };
+        previous();
+        if initial(cell(11)) == 44 { previous() };
+        set(12, 0);
+        while true {
+            declaration(ascii_is_upper(initial(cell(11))) && cell(12) < 4);
+            let slot = record_variable(cell(11));
+            if slot == 0 { refuse_parameter(guarded, "generic_parameter") };
+            set(slot, 0);
+            inc(12);
+            previous();
+            if initial(cell(11)) == 60 { break };
+            consume(44)
+        };
+        declaration(cell(12) == cell(63));
+        previous()
+    } else { declaration(cell(63) == 0) };
+    declaration(cell(11) >= 2);
+    cell(11)
+}
+
 fn check_signature(issue: u64, span: Span, guarded: bool) -> unit needs { native, stdout, args } {
     let callee = field(issue, "callee");
     let index = number(issue, "argumentIndex");
@@ -423,10 +482,10 @@ fn check_signature(issue: u64, span: Span, guarded: bool) -> unit needs { native
         declaration(t >= 4 && wrap_add(t, 3) <= cell(8) &&
             identifier(t) && matches(t, field(issue, "parameter")) && matches(wrap_add(t, 1), ":"));
         set(11, wrap_sub(t, 1));
+        set(63, 0);
         for i in range(index) { prior_parameter(cell(wrap_add(48, i))) };
         declaration(cell(11) >= 3 && initial(cell(11)) == 40);
-        if initial(wrap_sub(cell(11), 1)) == 62 { refuse_parameter(guarded, "generic_parameter") };
-        let function = wrap_sub(cell(11), 1);
+        let function = receiver(wrap_add(t, 2), guarded);
         let header = wrap_sub(function, 1);
         declaration(identifier(function) && matches(function, callee) && matches(header, "fn"));
         if top_level_fn_count(callee, header) != 1 || cell(26) == 0 {

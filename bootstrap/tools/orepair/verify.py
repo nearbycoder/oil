@@ -253,6 +253,66 @@ fn main()->unit needs{stdout}{print(show(-128,0,7,-9223372036854775808,"true"))}
         propose([src], snapshot([src]), report, "rejected", "declaration_mismatch")
 
 
+def record_parameters(folder):
+    lib, src = folder / "records.oil", folder / "caller.oil"
+    paths = [src, lib]
+    records = b"record Box<T>(item:option<T>);\nrecord Entry<K,V>(key:K,item:option<V>);\n"
+    lib.write_bytes(records + b"fn take(b:Box<bool>,n:u8)->u64{match b.item{some(v){n} none{0}}}")
+    src.write_bytes(MAIN + b'take(Box(some(false)),"42"))}')
+    issue, = json.loads(check(paths, flags=STRICT))["diagnostics"]
+    assert (issue["argumentIndex"], issue["parameter"]) == (1, "n")
+    repaired(paths, "42", "u8", b"42\n", STRICT)
+
+    # Keep both overrides and the base, in source order, exactly once.
+    # Neither the record's commas nor its payload and tag add arguments.
+    lib.write_bytes(records + b"""fn take<Key,>(e:Entry<Key, // >, bogus:i8
+        bool>, x:Box<bytes>, n:u8)->u64{
+    match x.item {some(s){wrap_add(n,len(s))} none{0}}
+}
+""")
+    src.write_bytes(b"""fn key()->u64 needs{stdout}{write("K"); 7}
+fn flag()->bool needs{stdout}{write("F"); false}
+fn base()->Entry<u64,bool> needs{stdout}{write("B"); Entry(0,none)}
+fn main()->unit needs{stdout}{
+    print(take(Entry(item:some(flag()),key:key(),..base()),Box(some(",)")),"40"))
+}
+""")
+    report = json.loads(check(paths, flags=STRICT))
+    issue, = report["diagnostics"]
+    assert (issue["argumentIndex"], issue["parameter"]) == (2, "n")
+    repaired(paths, "40", "u8", b"FKB42\n", STRICT)
+    for index in (1, 3):
+        bad = dict(report, diagnostics=[dict(issue, argumentIndex=index)])
+        propose(paths, snapshot(paths), bad, "rejected", "argument_mismatch")
+
+    # All four variables, reordered and repeated, across two prior records.
+    src.write_bytes(b"""record Row<A,B,C,D>(i:A,j:B,k:C,l:option<D>);
+fn take<Alpha,Beta,Gamma,Delta>(a:Row<Delta,Alpha,Beta,u64>,b:Row<Beta,Beta,Gamma,bool>,flag:bool)->u64{
+    if flag {42} else {0}
+}
+fn main()->unit needs{stdout}{
+    print(take(Row(1,true,"t",some(3)),Row("b","a",9,none),"true"))
+}
+""")
+    repaired([src], "true", "bool", b"42\n", STRICT)
+
+    # An inferred scalar is never a target. The seed still decides
+    # record identity, optional payload legality and conflicting bindings.
+    for header, args, reason in [
+        ("<K>(a:Entry<K,bool>,n:K)", 'Entry(2,none),"42"', "generic_parameter"),
+        ("<K,V>(a:Entry<K,bool>,n:u8,b:V)", 'Entry(2,none),"42",true', "generic_parameter"),
+        ("<K>(a:Box<bool>,key:K,n:u8)", 'Box(none),2,"42"', "generic_parameter"),
+        ("<K>(a:Box<K>,n:u8)", 'Box(some(false)),"42"', "diagnostic"),
+        ("(a:Box<slice>,n:u8)", 'Box(none),"42"', "diagnostic"),
+        ("(a:Box<bool>,n:u8)", 'Box(some("true")),"42"', "type_pair"),
+        ("<K>(a:Entry<K,bool>,n:i8)", 'Entry(2,none),"42"', "type_pair"),
+        ("<K>(a:Entry<K,bool>,n:u8)", '"42","42"', "type_pair"),
+        ("<K>(a:Entry<K,bool>,b:Entry<K,bool>,n:u8)", 'Entry(2,none),Entry(true,none),"42"', "type_pair"),
+    ]:
+        src.write_bytes(records + f"fn take{header}->unit{{}} fn main()->unit{{take({args})}}".encode())
+        propose([src], snapshot([src]), check([src], flags=STRICT), "unsupported", reason)
+
+
 def array_parameters(folder):
     lib, src = folder / "arrays.oil", folder / "caller.oil"
     paths = [src, lib]
@@ -462,6 +522,7 @@ with tempfile.TemporaryDirectory() as temp:
     prior_parameters(root)
     callback_parameters(root)
     signed_and_option_parameters(root)
+    record_parameters(root)
     array_parameters(root)
     narrow(root)
     unsupported(root)

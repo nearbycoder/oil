@@ -465,6 +465,38 @@ def signed_and_option_repairs():
         replay(refusal, [app])
 
 
+def record_repairs():
+    lib, app = Path("record-lib.oil"), Path("record-app.oil")
+    paths = [app, lib]
+    record = b'record Entry<K,V>(key:K,item:option<V>);\n'
+    header = b'fn take<Key>(row:Entry<Key,bool>,n:u8)->u64{n}\n'
+    marker = Path("record-executed").absolute()
+    side = f'fn side()->u64 needs{{native,fs}}{{let wrote=file_write_new("{marker}",0,0); 7}}\n'.encode()
+    side += b'fn text()->bytes needs{native,fs}{let n=side();"42"}\n'
+    body = side + MAIN + b'take(Entry(side(),some(false)),"42"))}'
+    lib.write_bytes(record + header)
+    app.write_bytes(body)
+    pending = driver("budget", "--max-edits", "0", *paths)
+    issue, = pending["remaining"]["diagnostics"]
+    assert issue["argumentIndex"] == 1 and issue["parameter"] == "n" and not pending["patch"]
+    result = driver("repaired", "--snapshot", pending["snapshot"], *paths)
+    assert [e["rule"] for e in result["patch"]] == ["unquote.u8"]
+    assert replay(result, paths) == {str(app): body.replace(b',"42"', b',42'), str(lib): record + header}
+    for declaration, caller, reason in [
+        (header, body.replace(b'some(false)', b'some("false")'), "type_pair"),
+        (header, body.replace(b',"42"', b',text()'), "not_literal"),
+        (header, body.replace(b',"42"', b',"256"'), "decimal_out_of_range"),
+        (header.replace(b'n:u8', b'n:u8[0..=99]'), body, "bounded_parameter"),
+        (b'private ' + header, body, "diagnostic"),
+        (header + header, body, "diagnostic"),
+    ]:
+        lib.write_bytes(record + declaration)
+        app.write_bytes(caller)
+        refusal = driver("unsupported", *paths, reason=reason)
+        assert refusal["patch"] == refusal["dirtySources"] == [] and not marker.exists()
+        replay(refusal, paths)
+
+
 def array_repairs():
     lib, app = Path("array-lib.oil"), Path("array-app.oil")
     paths = [app, lib]
@@ -764,10 +796,11 @@ def private_guards():
     # Keep the scalar parameter and call at their real coordinates. Even
     # with fresh hashes, a malformed signature or ambiguous receiver must
     # fail both the live guard and replay of a pending budget proposal.
-    header = (b'private fn take(a:[u64;2],r:result<[u64;2],u64>,x:i8[-1..=2],y:option<u64>,'
+    header = (b'private fn take<Key>(e:Entry<Key,bool>,a:[u64;2],r:result<[u64;2],u64>,x:i8[-1..=2],y:option<u64>,'
               b'f:fn(u64)->u64,n:u8)->u64{match r{ok(v){f(n)} err(i){i}}}\n')
-    body = header + (b'fn inc(x:u64)->u64{x}\n'
-                     b'fn main()->unit{let r=take([1,2],array_set([3,4],0,5),-1,none,inc,"42");}\n')
+    body = b'record Entry<K,V>(key:K,item:option<V>);\n' + header + (
+        b'fn inc(x:u64)->u64{x}\n'
+        b'fn main()->unit{let r=take(Entry(7,none),[1,2],array_set([3,4],0,5),-1,none,inc,"42");}\n')
     a.write_bytes(body)
     digest = run(REPAIR, "snapshot", a).strip()
     check.write_bytes(run(SEED, "check", "--json", "--detail", *STRICT, a, status=2))
@@ -776,24 +809,30 @@ def private_guards():
     assert run(GUARD, "step", digest, "stop", check, a, data=proposal.read_bytes()) == b"done\n"
     pending = json.loads(run(GUARD, "report", digest, "0", "0", proposal, check, a, a))
     assert pending["status"] == "budget" and not pending["patch"]
-    for bad in (body.replace(b'fn(u64)', b'fn(i64)'), body.replace(b'option<u64>', b'option<i64>'),
-                body.replace(b'i8[-1', b'u8[-1'), body.replace(b'i8[-1', b'i8[+1'),
-                body.replace(b'n:u8', b'n:i8'), body + header,
-                body.replace(b'a:[u64;2]', b'a:[u64;3]'), body.replace(b'[3,4]', b'[3, ]'),
-                body.replace(b';2],u64>', b';8],u64>'), body.replace(b';2],u64>', b';2],i64>'),
-                body.replace(b'a:[u64;2]', b'a:[u64,2]'), body.replace(b'private fn', b'fn x(){ fn')):
+    malformed = (body.replace(b'Entry<Key,bool>', b'Entry<Key, i64>'), body.replace(b'<Key>', b'     '),
+                 body.replace(b'<Key>', b'<K,y>'), body.replace(b'<Key,bool>', b'<Key,,ool>'),
+                 body.replace(b'fn(u64)', b'fn(i64)'), body.replace(b'option<u64>', b'option<i64>'),
+                 body.replace(b'i8[-1', b'u8[-1'), body.replace(b'i8[-1', b'i8[+1'),
+                 body.replace(b'n:u8', b'n:i8'), body + header,
+                 body.replace(b'a:[u64;2]', b'a:[u64;3]'), body.replace(b'[3,4]', b'[3, ]'),
+                 body.replace(b';2],u64>', b';8],u64>'), body.replace(b';2],u64>', b';2],i64>'),
+                 body.replace(b'a:[u64;2]', b'a:[u64,2]'), body.replace(b'private fn', b'fn x(){ fn'))
+    unbound = (body.replace(b'<Key>', b'<Kez>'), body.replace(b'<Key,bool>', b'<u64,bool>'))
+    for bad in (*malformed, *unbound):
         a.write_bytes(bad)
         digest = run(REPAIR, "snapshot", a).strip().decode()
         plan["snapshot"] = digest
         plan["edits"][0]["sha256"] = sha256(bad).hexdigest()
         proposal.write_text(json.dumps(plan))
-        denied = json.loads(run(REPAIR, "propose", digest, a, data=check.read_bytes(), status=2))
-        assert denied["reason"] == "declaration_mismatch" and not denied["edits"]
+        reason = "generic_parameter" if bad in unbound else "declaration_mismatch"
+        status, code = ("unsupported", 0) if bad in unbound else ("rejected", 2)
+        denied = json.loads(run(REPAIR, "propose", digest, a, data=check.read_bytes(), status=code))
+        assert denied["status"] == status and denied["reason"] == reason and not denied["edits"]
         for action in ("apply", "stop"):
             rejected = run(GUARD, "step", digest, action, check, a, data=proposal.read_bytes(), status=2)
-            assert json.loads(rejected)["reason"] == "declaration_mismatch" and not Path("next").exists()
+            assert json.loads(rejected)["reason"] == reason and not Path("next").exists()
         rejected = run(GUARD, "report", digest, "0", "0", proposal, check, a, a, status=2)
-        assert json.loads(rejected)["reason"] == "declaration_mismatch"
+        assert json.loads(rejected)["reason"] == reason
 
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -808,6 +847,7 @@ with tempfile.TemporaryDirectory() as tmp:
         guards()
         private_repairs()
         signed_and_option_repairs()
+        record_repairs()
         array_repairs()
         print("Verified original-range patches, budgets, refusals, private visibility, import isolation and untouched inputs")
     protocol()
