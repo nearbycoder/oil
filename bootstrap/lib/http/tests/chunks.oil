@@ -1,0 +1,49 @@
+fn chunk_head() -> u64 needs { native } {
+    http_size(fixture(0, "POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: cHuNKeD\r\n\r\n"))
+}
+
+fn bad_chunk(text: bytes, code: u64) -> unit needs { native } {
+    let reader = 128;
+    let init = value(http_request_init(reader, 4, 256, 8));
+    let head = chunk_head();
+    let n = http_size(fixture(head, text));
+    reject(http_feed(reader, 0, wrap_add(head, n), true), code);
+    require_true(!http_ready(reader))
+}
+
+fn main() -> unit needs { native } {
+    let req = 128;
+    let head = chunk_head();
+    let payload = fixture(head, "02\r\nxy\r\na\r\n0123456789\r\n00\r\n\r\n");
+    let first = wrap_add(head, http_size(payload));
+    let more = fixture(first, "GET / HTTP/1.1\r\nHost: t\r\n\r\n");
+    let zero = packed_set(wrap_add(head, 4), 0);
+    let high = packed_set(wrap_add(head, 5), 255);
+    let init = value(http_request_init(req, 2, wrap_sub(first, 12), 12));
+    for split in range(first) {
+        let reset = value(http_reset(req));
+        expect(value(http_feed(req, 0, split, false)), split);
+        require_true(!http_ready(req));
+        let remaining = wrap_sub(first, split);
+        expect(value(http_feed(req, split, wrap_add(remaining, http_size(more)), true)), remaining);
+        require_true(http_ready(req) && http_chunked(req));
+        let body = value(http_body(req));
+        expect(http_size(body), 12);
+        expect(value(http_at(body, 0)), 0);
+        expect(value(http_at(body, 1)), 255);
+        for i in range(10) { expect(value(http_at(body, wrap_add(i, 2))), 48 + i) }
+    };
+    let tight = value(http_request_init(req, 2, wrap_sub(first, 13), 12));
+    reject(http_feed(req, 0, first, true), 11);
+    bad_chunk("1\r\na\r\n8\r\n", 9);
+    bad_chunk("f\r\n", 9);
+    bad_chunk("8000000000000000\r\n", 16);
+    bad_chunk("0x1\r\n", 16);
+    bad_chunk("+1\r\n", 16);
+    bad_chunk("\r\n", 16);
+    bad_chunk("1\r\nxx\r\n", 14);
+    bad_chunk("1\r\nx\rZ", 14);
+    bad_chunk("1\r\nx\r\n", 15);
+    bad_chunk("0\r\n", 15);
+    bad_chunk("2\r\nx", 15)
+}

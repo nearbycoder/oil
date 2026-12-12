@@ -9,7 +9,11 @@ fn http_line(req: u64, start: u64, n: u64) -> unit needs { native } {
             if n == 0 { http_begin_content(req) } else {
                 http_field_line(req, start, n, false)
             }
-        } else { http_fail(req, 10) }
+        } else {
+            if mode == 3 { http_chunk_size(req, start, n) } else {
+                if n == 0 { http_put(req, 6, 8) } else { http_fail(req, 17) }
+            }
+        }
     }
 }
 
@@ -41,7 +45,9 @@ fn http_content_segment(req: u64, start: u64, size: u64) -> u64 needs { native }
     let copied = packed_copy(wrap_add(http_get(req, 5), used), start, count);
     http_put(req, 20, wrap_add(used, copied));
     http_put(req, 19, wrap_sub(remaining, copied));
-    if remaining == copied { http_put(req, 6, 8) };
+    if remaining == copied {
+        http_put(req, 6, if http_get(req, 6) == 4 { 5 } else { 8 })
+    };
     copied
 }
 
@@ -51,10 +57,12 @@ fn http_consume(req: u64, start: u64, size: u64) -> unit needs { native } {
         let i = http_get(req, 10);
         let at = wrap_add(start, i);
         let mode = http_get(req, 6);
-        let n = if mode == 2 {
+        let n = if mode == 2 || mode == 4 {
             http_content_segment(req, at, wrap_sub(size, i))
         } else {
-            http_metadata_byte(req, packed_get(at));
+            if mode == 5 || mode == 6 {
+                http_chunk_boundary(req, packed_get(at))
+            } else { http_metadata_byte(req, packed_get(at)) };
             1
         };
         if http_get(req, 6) != 9 {

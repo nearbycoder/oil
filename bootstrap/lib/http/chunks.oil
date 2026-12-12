@@ -1,0 +1,30 @@
+// Chunk sizes are checked before consuming each payload. Only decoded
+// bytes count against the body limit. Every other wire byte, including
+// the CRLF following each chunk, consumes metadata budget.
+fn http_chunk_size(req: u64, start: u64, n: u64) -> unit needs { native } {
+    match http_number(http_pack(start, n), true) {
+        ok(size) {
+            if size == 0 { http_put(req, 6, 7) } else {
+                let room = wrap_sub(http_get(req, 3), http_get(req, 20));
+                if size > room { http_fail(req, 9) } else {
+                    http_put(req, 19, size);
+                    http_put(req, 6, 4)
+                }
+            }
+        }
+        err(code) { http_fail(req, 16) }
+    }
+}
+
+fn http_chunk_boundary(req: u64, c: u64) -> unit needs { native } {
+    let cr = http_get(req, 6) == 5;
+    let used = http_get(req, 8);
+    if used >= http_get(req, 2) { http_fail(req, 11) } else {
+        if c != (if cr { 13 } else { 10 }) { http_fail(req, 14) } else {
+            let next = wrap_add(used, 1);
+            http_put(req, 8, next);
+            http_put(req, 9, next);
+            http_put(req, 6, if cr { 6 } else { 3 })
+        }
+    }
+}
