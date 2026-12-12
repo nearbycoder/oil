@@ -33,7 +33,7 @@ examples/pipelines/run.sh --oil --check
 bootstrap/examples/streams/run.sh --check
 python3 bench/report.py --cli
 bootstrap/verify.sh
-for suite in lexing forward imports ranges try services optim records borrows generics variants parametric loop-control labeled updates; do
+for suite in lexing forward imports ranges try services optim records borrows generics variants parametric loop-control labeled updates generic-records match-guards const; do
     bootstrap/tests/"$suite"/verify.sh
 done
 python3 -IB bootstrap/tests/narrow/verify.py
@@ -88,7 +88,10 @@ bootstrap/examples/kv/verify.sh
 for library in owned snapshot reactor int checked regions channel tasks fixed utf8 codec collections keymap csv raster grid time path files arena inflate image http websocket cli effect game json streams; do bootstrap/lib/"$library"/verify.sh; done
 bootstrap/lib/websocket/verify-session.sh
 for target in wasm windows macos macos-x64; do bootstrap/targets/"$target"/verify.sh; done
-for command in opack oproject oagent odelta orepair ofield oguard ogrep ofd odu ojq oawk ofmt oindex olint odoc owc ohead otail ocut ouniq opaste otr; do bootstrap/tools/"$command"/verify.sh; done
+for command in opack oproject oagent odelta orepair ofield oguard ocheck osession ofix oloan ovis oeffects oaddr \
+    ogrep ofd odu ojq oawk ofmt oindex olint odoc owc ohead otail ocut ouniq opaste otr; do
+    bootstrap/tools/"$command"/verify.sh
+done
 bootstrap/reference/rebuild.sh
 dir=$(mktemp -d "$PWD/out/rebuild.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
