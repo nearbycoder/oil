@@ -1,17 +1,22 @@
 // Integration test only. Load the separate Crude checkout without modifying it.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const [root, seed, tmp, host, ...guest] = process.argv.slice(2);
-const scenes = readFileSync(join(root, "examples/scenes.txt"), "utf8")
-  .trim()
-  .split(/\s+/);
+function manifest(name, optional = false) {
+  const path = join(root, "examples", name + ".txt");
+  if (optional && !existsSync(path)) return [];
+  const entries = readFileSync(path, "utf8").match(/\S+/g) ?? [];
+  assert.equal(new Set(entries).size, entries.length, "Duplicate scene in " + name);
+  return entries;
+}
+const scenes = manifest("scenes");
 assert(scenes.length > 0);
-assert.equal(new Set(scenes).size, scenes.length);
-const pixels = 496 * 368;
-const bytes = pixels * 3;
+const highres = new Set(manifest("highres", true));
+for (const scene of highres)
+  assert(scenes.includes(scene), "Unknown high-resolution scene " + scene);
 
 function run([program, ...args]) {
   const result = spawnSync(program, args, {
@@ -30,6 +35,7 @@ function sources(scene) {
   if (["grapheme", "richtext"].includes(scene)) lib.push("grapheme_data");
   if (scene === "richtext") lib.push("grapheme");
   if (["sidebar", "numberfield"].includes(scene)) lib.push("editor");
+  if (highres.has(scene)) lib.push("hd_font", "hd");
   const files = lib.map((name) => join(root, "src", name + ".oil"));
   if (["precision", "rangepair"].includes(scene))
     files.push("../../lib/fixed/fixed.oil", "../../lib/fixed/decimal.oil");
@@ -123,10 +129,12 @@ fn main()->unit needs{native,stdout}{
 }
 
 // Batch native RGB output into 2,976 low bytes near the workspace end.
-// Crude draws at 65,536, with each 496 x 368 frame split into 184 pairs of rows.
-const dump = `
+// Each batch spans two standard rows or one high-resolution row.
+function dump(pixels) {
+  assert.equal(pixels % 992, 0);
+  return `
 fn verify_dump()->unit needs{native,stdout}{
-    for batch in range(184) {
+    for batch in range(${pixels / 992}) {
         for i in range(992) {
             let color=cell(65536+batch*992+i);
             let r=put_cell(4191328+i*3,color/65536);
@@ -137,9 +145,13 @@ fn verify_dump()->unit needs{native,stdout}{
     }
 }
 `;
+}
 
 function verify(scene) {
   assert.match(scene, /^[a-z][a-z_0-9]*$/);
+  const [width, height] = highres.has(scene) ? [992, 736] : [496, 368];
+  const pixels = width * height;
+  const bytes = pixels * 3;
   const files = sources(scene);
   const { nativeCalls, messages } = replay(scene);
   const setup = scene + "_scene_setup()";
@@ -152,7 +164,7 @@ function verify(scene) {
   writeFileSync(
     driver,
     nativeCalls +
-      dump +
+      dump(pixels) +
       `
 fn main()->unit needs{native,stdout}{
     ${setup}; ${paint}; verify_dump();
@@ -194,8 +206,8 @@ fn main()->unit needs{native,stdout}{
       cells[inbox] = 1n;
     }
     main();
-    assert.equal(cells[0], 496n);
-    assert.equal(cells[1], 368n);
+    assert.equal(cells[0], BigInt(width));
+    assert.equal(cells[1], BigInt(height));
     const tree = Buffer.from(output);
     assert(tree.length > 0);
     assert(
@@ -226,5 +238,5 @@ for (const scene of scenes) {
 console.log(
   "Verified native and Wasm RGB frames and trees before and after replay for",
   scenes.length,
-  "Crude scenes",
+  "Crude scenes including", highres.size, "at 992 × 736",
 );

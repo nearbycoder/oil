@@ -174,6 +174,12 @@ trees against native Oil. Each scene compiles to its own module.
 When a guest emulator is configured, the Wasm binaries from both
 generator architectures must also match byte for byte.
 
+Scenes listed in the optional `examples/highres.txt` use a 992 × 736
+surface and load `src/hd_font.oil` and `src/hd.oil` before the scene.
+Other scenes use 496 × 368. Checkouts without this manifest keep the
+original dimensions for every scene. Duplicate names or unknown
+high-resolution scenes fail verification.
+
 The native test program contains the fixture's calls. The Wasm driver
 receives events **after compilation**, one per call to `main()` in the
 same instance. It reserves the last 258 workspace cells for a command,
