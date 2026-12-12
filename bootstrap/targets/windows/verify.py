@@ -2242,7 +2242,11 @@ def run(folder, host, sources):
         rejected = reject_sources([path])
         rejected_options += 1
         if message is not None:
-            assert message in linux and message in rejected, (path, linux, rejected)
+            # Linux also accepts signed fields. Require each compiler's
+            # precise explanation and the same location in the source.
+            native_message = (b"expected integer or bool field"
+                              if message == b"expected u64 or bool field" else message)
+            assert native_message in linux and message in rejected, (path, linux, rejected)
             assert int(linux.split()[-1]) == int(rejected.split(b" at byte ")[-1]), (path, linux, rejected)
             matched_options += 1
     for program, expected in guards():
