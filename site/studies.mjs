@@ -1,9 +1,17 @@
 // Every chart is one recorded run. Retain exact source revisions when
 // the current tree has moved on, including the freestanding compiler.
 export const suites = [
-  ...["./freestanding.json", "./freestanding-arrays-2.json", "./freestanding-arrays-1.json"].map((file, i) => ({
-    id: i === 0 ? "pure" : "pure-arrays-" + (3 - i),
-    label: "Pure Oil · " + (3 - i),
+  ...[2, 1].map(run => ({
+    id: run === 2 ? "pure" : "pure-spans-1",
+    label: "Pure Oil · " + run,
+    file: run === 2 ? "./freestanding.json" : "./freestanding-spans-1.json",
+    source: "7dd04cad7318c5789fb9fa8763a666827aab6c29/bootstrap/tools",
+    scope:
+      "Run " + run + " of 2 at 7dd04cad. Each workload ran for 31 shuffled rounds on shared Linux x64 after two warmups. Sparse count, file listing and disk usage took more than twice as long in the second run. Peers slowed too.",
+  })),
+  ...["./freestanding-arrays-3.json", "./freestanding-arrays-2.json", "./freestanding-arrays-1.json"].map((file, i) => ({
+    id: "pure-arrays-" + (3 - i),
+    label: "First native arrays · " + (3 - i),
     file,
     source: "caa5c3639a8efce0195747da5e53b15411227d4c/bootstrap/tools",
     scope:

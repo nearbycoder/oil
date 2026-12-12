@@ -117,8 +117,10 @@ const descriptorsApple = applePlots(
 );
 const matched = commandBuilds(
   pinnedReport("commands-8d822e8.json", "d614f9703eae32279359fd47e86a03954b16cff2ffb7cc827ee9c5cf53e9c575"),
-  updates.projects, followup, study,
+  updates.projects, followup, JSON.parse(read("freestanding-arrays-3.json")),
 );
+pinnedReport("freestanding-spans-1.json", "e2436b0739ce4334ce291aa52c9e1daac2962331b0515f81931f6955d348abcc");
+pinnedReport("freestanding.json", "a8f70b6332b1a2ba233b502783e99538b3e7d030d0eb8428a0f633d878f6f556");
 const costs = compilerCosts(
   pinnedReport("compiler-cost.json", "73770c7bbe213f09c50c86273b4587566c25ec5a962e5af81edbac41cae6632a"),
   pinnedReport("compiler-batch.json", "4074d4fb5b3acc6c99d9b56c77efb504b4628921cd0e0e0651a4483848e5952c"),

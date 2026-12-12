@@ -714,19 +714,21 @@ for (const m of metrics.keys()) {
 }
 
 import { suites, requestedStudy } from "../site/studies.mjs";
-assert.equal(suites.length, 70);
+assert.equal(suites.length, 72);
 assert.equal(suites[0].id, "pure");
 assert.equal(suites[requestedStudy("?suite=hosted-serial-3")].file, "./previous-41df415-3.json");
 assert.equal(suites[requestedStudy("?suite=general")].source, "d3b55c5d41b32c88ec952212bc3390188cb479b9/tools");
 for (const key of ["label", "id", "file"])
   assert.equal(new Set(suites.map((s) => s[key])).size, suites.length);
-assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 37);
+assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 39);
 assert.equal(suites[requestedStudy("?suite=pure-run-1")].file, "./freestanding-values-1.json");
 assert.equal(suites[requestedStudy("?suite=pure-generics-2")].file, "./freestanding-generics-2.json");
 assert.equal(suites[requestedStudy("?suite=pure-recovery-1")].file, "./freestanding-recovery-1.json");
 assert.equal(suites[requestedStudy("?suite=pure-recovery-3")].file, "./freestanding-recovery-3.json");
 assert.equal(suites[requestedStudy("?suite=pure-arrays-1")].file, "./freestanding-arrays-1.json");
-assert.equal(suites[0].source, "caa5c3639a8efce0195747da5e53b15411227d4c/bootstrap/tools");
+assert.equal(suites[requestedStudy("?suite=pure-arrays-3")].source, "caa5c3639a8efce0195747da5e53b15411227d4c/bootstrap/tools");
+assert.equal(suites[0].source, "7dd04cad7318c5789fb9fa8763a666827aab6c29/bootstrap/tools");
+assert.equal(suites[requestedStudy("?suite=pure-spans-1")].file, "./freestanding-spans-1.json");
 const latestPipes = read("bench/results/streams.json");
 const latestPure = read("bench/results/freestanding.json");
 const matchedReport = read("bench/updates/commands-8d822e8.json");
@@ -1173,8 +1175,14 @@ for (const mutate of [
 }
 
 const oilImages = new Map();
+const archivedFiles = new Map([
+  ["./freestanding.json", "bench/agent/commands-current/run-2.json"],
+  ["./freestanding-spans-1.json", "bench/agent/commands-current/run-1.json"],
+  ["./freestanding-arrays-3.json", "bench/results/freestanding.json"],
+]);
 for (const suite of suites) {
   const data = read(
+    archivedFiles.get(suite.file) ??
     "bench/results/" +
       (suite.file === "./results.json"
         ? "linux-x86_64.json"

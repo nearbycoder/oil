@@ -227,6 +227,13 @@
               <button id="inputs-run" aria-controls="inputs-run-view" aria-pressed="false">Workloads</button>
             </div>
           </div>
+          <p class="fine">
+            A newer <a class="link" href="?suite=pure#benchmarks">11-workload comparison</a>
+            at 7dd04cad covers two runs on shared Linux x64. Oil had lower
+            median wall times than Blood and native tools throughout.
+            Three Oil workloads took more than twice as long on repeat.
+            See the <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/commands-current">paired results and limits</a>.
+          </p>
           <div id="latest-run-view">
             <div class="runs" role="group" aria-label="Latest comparison">
               <button id="latest-peers" aria-controls="latest-peers-view" aria-pressed="true">Blood and native</button>
