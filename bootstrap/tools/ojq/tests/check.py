@@ -941,6 +941,43 @@ def test_filter_errors():
     print(f"{ARCH}: catchable errors, stderr output, and halt_error statuses passed")
 
 
+def test_broken_pipes():
+    cli = [*RUNNER, OUT / f"ojq-{ARCH}", "-c"]
+    # Inherit Python's ignored SIGPIPE so the write returns EPIPE. Close the
+    # reader before spawning ojq to make even a one-byte write fail reliably.
+    reader, writer = os.pipe()
+    os.close(reader)
+    with os.fdopen(writer, "wb") as broken:
+        def check(data, args, prefix, status, diagnostic, suffix=b""):
+            run = subprocess.run([*cli, *args], input=data, stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, timeout=5)
+            assert (run.returncode, run.stdout) == (status, prefix + diagnostic + suffix), run
+            # A failed diagnostic must stop recovery before the next input
+            # can replace the failure status or produce more output.
+            run = subprocess.run([*cli, *args], input=data, stdout=subprocess.PIPE,
+                                 stderr=broken, restore_signals=False, timeout=5)
+            assert (run.returncode, run.stdout) == (2, prefix), run
+
+        check(b'\x1e1\n\x1e[1,]\n\x1e2\n', ["--seq", "."], b"\x1e1\n", 0,
+              b"jq: ignoring parse error: Expected another array element at line 2, column 5 (need RS to resync)\n",
+              b"\x1e2\n")
+        check(b'[1,]', ["--stream", "."], b"[[0],1]\n", 5,
+              b"jq: parse error: Expected another array element at line 1, column 4\n")
+        check(b'1\n0\n2\n', ['if . == 0 then error("bad") else . end'], b"1\n", 0,
+              b"ojq: error: bad\n", b"2\n")
+        check(b'"stop"', ["halt_error(0)"], b"", 0, b"stop")
+        check(b'{"x":1}\n{"x":2}\n[]\n{"x":3}\n', [".x"], b"1\n2\n", 0,
+              b"J408 incompatible value for filter at byte 1\n", b"3\n")
+
+        # Learn the template on a rejected row. The first stdout write
+        # must come from packed projection replay on the following row.
+        rows = b'{"live":false,"item":{"text":"drop"}}\n{"live":true,"item":{"text":"keep"}}\n'
+        run = subprocess.run([*cli, "select(.live) | .item.text"], input=rows, stdout=broken,
+                             stderr=subprocess.PIPE, restore_signals=False, timeout=5)
+        assert (run.returncode, run.stderr) == (2, b"J003 output error, errno 32\n"), run
+    print(f"{ARCH}: broken diagnostic and packed output pipes, recovery and flush order passed")
+
+
 def test_cli_errors():
     errors = [
         (b"null", ["." + "a" * 4096], "J405 filter exceeds 4096 bytes at byte 0"),
@@ -1326,6 +1363,7 @@ if __name__ == "__main__":
     test_cli()
     test_cli_errors()
     test_filter_errors()
+    test_broken_pipes()
     test_examples()
     test_expressions()
     test_string_operators()

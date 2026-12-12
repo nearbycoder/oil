@@ -163,24 +163,17 @@ fn j_selector_digit(n: u64) -> bytes {
     }
 }
 
-fn j_selector_message(text: bytes) -> unit needs { native, stderr } {
-    match write_error(text) {
-        ok(written) {}
-        err(code) { process_exit(2) }
-    }
-}
-
 fn j_selector_error(where: u64) -> unit needs { native, stdout, stderr } {
     j_flush();
-    j_selector_message("J408 incompatible value for filter at byte ");
+    j_stderr("J408 incompatible value for filter at byte ");
     // Filter offsets fit in four decimal digits (4096-byte limit).
     let unused = fold i in range(4) with divisor = 1000 {
         if divisor > 0 {
-            if where >= divisor || divisor == 1 { j_selector_message(j_selector_digit((where / divisor) % 10)) }
+            if where >= divisor || divisor == 1 { j_stderr(j_selector_digit((where / divisor) % 10)) }
         };
         divisor / 10
     };
-    j_selector_message("\n")
+    j_stderr("\n")
 }
 
 // A pending iterator stores its next entry. One means not started and

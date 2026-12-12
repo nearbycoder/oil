@@ -12,6 +12,7 @@ esac
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+strict=(--must-use --strict-borrows)
 compile() {
     local program=$1
     shift
@@ -21,14 +22,14 @@ compile() {
     fi
     for src in "$@"; do files+=("$script/$src"); done
     for arch in "$host" "$other"; do
-        "./seeds/oil-$host" build "${files[@]}" -o "$tmp/$program-$arch" --target "$arch"
+        "./seeds/oil-$host" build "${strict[@]}" "${files[@]}" -o "$tmp/$program-$arch" --target "$arch"
         if readelf -l "$tmp/$program-$arch" | grep -Eq 'INTERP|DYNAMIC|RWE'; then
             echo "$program-$arch is not a freestanding Oil image" >&2
             exit 1
         fi
     done
     if [[ -n "$emulator" ]]; then
-        "$emulator" "./seeds/oil-$other" build "${files[@]}" -o "$tmp/$program-guest"
+        "$emulator" "./seeds/oil-$other" build "${strict[@]}" "${files[@]}" -o "$tmp/$program-guest"
         cmp "$tmp/$program-$other" "$tmp/$program-guest"
     fi
 }

@@ -577,13 +577,9 @@ fn js_recycle() -> unit needs { native } {
 
 fn js_warning(text: u64) -> unit needs { native, stdout, stderr } {
     j_flush();
-    let prefix = write_error(if js_sequence() { "jq: ignoring parse error: " } else { "jq: parse error: " });
-    if bytes_remaining() > cell(text) {
-        let info = write_error(bytes_from_cells(wrap_add(text, 1), cell(text)));
-    } else {
-        let terse = write_error("invalid JSON");
-    };
-    let newline = write_error("\n");
+    j_stderr(if js_sequence() { "jq: ignoring parse error: " } else { "jq: parse error: " });
+    j_stderr_text(text, "invalid JSON");
+    j_stderr("\n")
 }
 
 fn js_recover(mark: u64, catching: bool) -> unit needs { native, stdout, stderr } {

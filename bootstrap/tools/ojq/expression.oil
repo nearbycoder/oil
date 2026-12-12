@@ -1401,9 +1401,7 @@ fn x_add(input: u64) -> u64 needs { native } {
 // encode other values as compact JSON. Immutable byte snapshots cannot
 // contain NUL, so render those strings with JSON escaping as well.
 fn x_diagnostic(node: u64, halt: bool) -> unit needs { native, stdout, stderr } {
-    if !halt {
-        let prefix = write_error("ojq: error: ");
-    };
+    if !halt { j_stderr("ojq: error: ") };
     if !halt || cell(node) != 0 {
         let raw = if cell(node) == 4 {
             let start = wrap_add(x_arg(node), 1);
@@ -1411,12 +1409,8 @@ fn x_diagnostic(node: u64, halt: bool) -> unit needs { native, stdout, stderr } 
             j_marker(start, stop, 0, 0) == stop
         } else { false };
         let text = if raw { x_arg(node) } else { j_tojson(node) };
-        if cell(text) < bytes_remaining() {
-            let sent = write_error(bytes_from_cells(wrap_add(text, 1), cell(text)));
-        } else {
-            let terse = write_error("error message too long");
-        };
-        if !halt || !raw { let ending = write_error("\n"); }
+        j_stderr_text(text, "error message too long");
+        if !halt || !raw { j_stderr("\n") }
     }
 }
 

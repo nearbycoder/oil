@@ -12,7 +12,7 @@ On ARM64 substitute `oil-linux-arm64` as the seed.
 
 ```bash
 cd bootstrap/tools/ojq
-../../seeds/oil-linux-x64 build ../../lib/ascii.oil \
+../../seeds/oil-linux-x64 build --must-use --strict-borrows ../../lib/ascii.oil \
   ../../lib/utf8/unicode/{category,classify,fold_data}.oil ../oawk/number.oil \
   scan.oil read.oil output.oil query.oil contracts.oil builtins.oil \
   regex.oil stream.oil expression.oil main.oil -o ./ojq
@@ -242,6 +242,10 @@ expanded filter must fit in 4,096 bytes.
   or an unsupported runtime operation exits 5. For example, `J204 leading
   zero at byte 1` diagnoses `01`. A parse error leaves earlier complete
   outputs intact. Diagnostics and recovery can differ from jq.
+- If writing a stream warning, selector error or filter diagnostic fails,
+  ojq stops immediately with status 2, even during `--seq` recovery or
+  `halt_error(0)`. With the default signal handling, a broken pipe can
+  terminate ojq with `SIGPIPE` before the write returns.
 - Arithmetic shares the [software binary64 engine](../oawk/number/README.md)
   with oawk. Small exact integer additions and subtractions avoid conversion.
   Other finite arithmetic uses binary64 rounding and prints the shortest
@@ -314,8 +318,9 @@ a switch back to the regular reader, including on short pipe reads.
 Run `bootstrap/tools/ojq/verify.sh` from the repository root. The optional
 verification tools are Bash, Python 3, GNU coreutils, readelf and jq 1.8.
 Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to test the opposite
-architecture. The script cross-compiles both executable targets, checks
-the ELF segments and compares emulated seed output byte for byte when an
+architecture. The verifier builds the full command and test programs with
+`--must-use` and `--strict-borrows`. It checks both targets' ELF segments
+and compares cross-compiled and emulated seed output byte for byte when an
 emulator is available. [The compatibility suite](tests/compatibility.py)
 compares stdout and exit status against jq for every repository case in
 `ojq-filters`, `ojq-options` and `ojq-edge` in isolated directories.

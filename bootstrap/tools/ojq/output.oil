@@ -1,3 +1,20 @@
+// A later input can clear a filter or parse error. A failed diagnostic
+// must stop the command immediately, without trying to report it on stderr.
+fn j_stderr(text: bytes) -> unit needs { native, stderr } {
+    match write_error(text) {
+        ok(written) {}
+        err(code) { process_exit(2) }
+    }
+}
+
+fn j_stderr_text(text: u64, fallback: bytes) -> unit needs { native, stderr } {
+    if cell(text) < bytes_remaining() {
+        j_stderr(bytes_from_cells(wrap_add(text, 1), cell(text)))
+    } else {
+        j_stderr(fallback)
+    }
+}
+
 // Printing uses a 4096-byte staging buffer, including for escaped strings.
 fn j_flush() -> unit needs { native, stdout } {
     if cell(6) > 0 {

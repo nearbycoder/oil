@@ -313,7 +313,8 @@ def main():
         for arch, runner in targets:
             binary = driver.with_name("regex-" + arch)
             seed = BOOTSTRAP / "seeds" / ("oil-linux-" + arch)
-            subprocess.run([*runner, seed, "build", *files, "-o", binary], check=True, timeout=60)
+            build = [*runner, seed, "build", "--must-use", "--strict-borrows"]
+            subprocess.run([*build, *files, "-o", binary], check=True, timeout=60)
             actual = run([*runner, binary], b"".join(inputs))
             assert len(actual) == len(expected), (len(actual), len(expected))
             for row, got, want in zip(inputs, actual, expected):
@@ -325,7 +326,7 @@ def main():
                            "stream", "expression", "main")
                 sources = [*common, BOOTSTRAP / "tools/oawk/number.oil",
                            *(HERE / f"{name}.oil" for name in modules)]
-                subprocess.run([*runner, seed, "build", *sources, "-o", cli], check=True, timeout=60)
+                subprocess.run([*build, *sources, "-o", cli], check=True, timeout=60)
                 verify_cli([*runner, cli])
 
 

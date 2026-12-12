@@ -282,7 +282,8 @@ def main():
         for arch, runner in targets:
             binary = driver.with_name("builtins-" + arch)
             seed = BOOTSTRAP / "seeds" / ("oil-linux-" + arch)
-            subprocess.run([*runner, seed, "build", *files, "-o", binary], check=True, timeout=60)
+            subprocess.run([*runner, seed, "build", "--must-use", "--strict-borrows", *files, "-o", binary],
+                           check=True, timeout=60)
             actual = run([*runner, binary], b"".join(inputs)).splitlines(keepends=True)
             for row, got, want in zip(inputs, actual, expected):
                 if row.startswith(b'["gmtime",') and got != want:
