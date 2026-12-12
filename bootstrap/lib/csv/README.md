@@ -1,0 +1,198 @@
+# Streaming CSV and TSV in freestanding Oil
+
+Read, convert and select columns from delimited data using only the
+[self-hosted Oil compiler](../../README.md) and a Linux kernel. The parser
+keeps one decoded record, so input can exceed the 32 MiB workspace. Field
+spans preserve arbitrary bytes, including NUL and invalid UTF-8.
+
+## Run the examples
+
+Use Bash from the repository root. The compiler creates each executable
+at a fresh path.
+
+```bash
+cd bootstrap/lib/csv
+case "$(uname -m)" in
+    x86_64) oil=../../seeds/oil-linux-x64 ;;
+    aarch64) oil=../../seeds/oil-linux-arm64 ;;
+esac
+d=$(mktemp -d)
+lib=(core.oil reader.oil writer.oil rows.oil stream.oil sink.oil)
+"$oil" build "${lib[@]}" examples/io.oil examples/convert.oil -o "$d/convert"
+"$oil" build "${lib[@]}" columns.oil project.oil examples/io.oil examples/select.oil -o "$d/select"
+
+printf 'name,qty\r\n"green,blue",3\r\n' | "$d/convert" csv tsv
+printf 'name,qty\n"green,blue",3\n' | "$d/select" qty name
+```
+
+The first command writes two tab-separated columns. The second writes
+
+```csv
+qty,name
+3,"green,blue"
+```
+
+* [convert](examples/convert.oil) takes positional arguments for input
+  delimiter, output delimiter, line ending and quoting. Defaults are
+  `csv csv lf minimal`. Both delimiters accept `csv`, `tsv` or one literal
+  byte. Use `crlf` for CRLF endings and `all` to quote every field.
+* [select](examples/select.oil) takes 1–4096 exact header names in output
+  order. It writes a CSV header and the selected fields. Repeated requests
+  repeat a field. A missing or ambiguous name, missing selected value in
+  a short row or an empty input stream fails with status 2. Longer rows
+  are valid.
+* Both read stdin and write stdout. Each input or projected row can have
+  up to 4096 fields and 1 MiB of decoded data. Parse errors flush prior
+  complete rows and report a zero-based input byte on stderr. Failure
+  returns status 2. A failed OS write may leave a partial output record.
+
+## Data rules
+
+The delimiter is one byte other than double quote, CR or LF. A quoted
+field must start with `"` and use `""` for embedded double quotes.
+CR and LF inside quotes are preserved. Outside quotes CR, LF and CRLF
+all end a row. CR delivers the row immediately and an optional LF is
+consumed on the next input span. Whitespace is data, including leading
+spaces. A quote in an unquoted field or text after a closing quote is
+invalid. No encoding conversion, BOM stripping, comment handling or
+spreadsheet formula escaping is performed.
+
+Blank lines have zero fields. A row containing only `""` has one empty
+field. A trailing delimiter adds an empty field. The final row may omit
+its line ending. Empty input yields zero rows. Record widths can vary.
+
+## Library
+
+Pass sources before your caller in dependency order. All indices and
+counts are `u64`. Workspace access needs `native`. Functions returning
+`result` use `ok(n)` for success and `err(code)` for failure. Predicates
+return `bool` and counters return `u64`.
+
+### Allocation and ownership
+
+[core.oil](core.oil) provides `csv_space(fields, bytes_limit)` and
+`csv_page_space(capacity)`. Each returns the required **cell count**.
+A reader occupies 16 header cells, one cell per permitted field and
+enough cells to hold its packed byte limit. A stream or sink occupies
+eight header cells and its packed page. Page capacity must be positive.
+
+Handles are zero-based **cell indices** into caller-reserved contiguous
+storage. Keep each allocation separate and unchanged, including its
+padding, until its last use. Input, output and decoded field spans use
+**packed byte offsets** in the same workspace. Byte 8 starts cell 1.
+Validation checks spans and common aliasing errors. Callers must protect
+the allocations against unrelated writes or fabricated handles. Internal
+helpers share the bootstrap namespace. Use the interfaces described here.
+
+### Feeding input pages
+
+Load [reader.oil](reader.oil) after core.
+
+1. Call `csv_init(reader, separator, fields, bytes_limit)`. It returns
+   the allocated cell count. Reserve at least one field. Zero byte
+   capacity accepts rows of empty fields.
+2. Call `csv_feed(reader, start, size, final)`. It returns the number of
+   bytes consumed from the packed span and stops after **one** complete
+   row. Keep any remaining suffix for the next call.
+3. If `csv_ready(reader)`, inspect the record before feeding again.
+   `csv_fields(reader)` gives the width. `csv_start(reader, i)` and
+   `csv_length(reader, i)` return the packed location and decoded size
+   of zero-based column `i`. These spans belong to the reader. Use
+   `packed_copy` for data that must survive the next call.
+4. To finish, pass `true` for the last span and feed an empty final span
+   until `csv_finished(reader)`. This can deliver one last record even
+   when zero bytes were consumed by that call. Empty final input after
+   EOF is idempotent. `csv_reset(reader)` starts a new stream with the
+   same limits and returns its cell count.
+
+`csv_rows(reader)` counts complete records. `csv_row_offset(reader)`
+reports the current record start. `csv_offset(reader)` is the next source
+byte, the first rejected byte, or the EOF position for an unclosed
+quote. Positions saturate at the maximum `u64`. On parse failure,
+`csv_error_column(reader)` returns the zero-based active field and
+`csv_error_field_offset(reader)` gives its opening input position.
+A delimiter exceeding the field limit is rejected at the end of the
+last permitted field. Parse failures persist until reset. A rejected
+input span leaves an existing complete record intact.
+
+For stdin, add [stream.oil](stream.oil). Immediately after initializing
+the reader, call `csv_attach(stream, reader, capacity)` to reserve a page.
+`csv_next(stream)` needs `native, stdin` and returns `ok(1)` with a ready
+row or `ok(0)` at EOF. EOF and errors persist. The stream owns the
+reader and may buffer bytes from later rows. Use one reader per input
+stream. Avoid interleaving direct reads, manual feed calls or redirects.
+
+### Encoding and writing
+
+[writer.oil](writer.oil) depends only on core. `csv_field_size(start,
+size, separator, force)` returns the exact encoded byte length.
+`csv_encode(start, size, separator, force, dest, capacity)` writes one
+field into a separate packed span and returns the number of bytes used.
+Use `force = true` to quote a field unconditionally. Minimal quoting
+escapes a field containing a delimiter, double quote, LF or CR.
+
+Add [rows.oil](rows.oil) after reader and writer. `csv_row_size(reader,
+separator, crlf, force)` and `csv_encode_row(reader, separator, crlf,
+force, dest, capacity)` measure and encode the current row including
+the chosen line ending. `crlf` and `force` are booleans. An empty
+singleton field is always quoted. Checked encoding leaves the destination
+untouched on validation failure.
+
+For buffered stdout, add [sink.oil](sink.oil). Call `csv_sink_init(sink,
+separator, crlf, force, capacity)` with a page large enough for a whole
+encoded record. A safe upper bound in bytes is twice the decoded byte
+limit plus three times the field limit plus two. `csv_write(sink, reader)`
+returns the encoded byte count and flushes earlier rows as needed.
+Always call `csv_flush(sink)` at the end. Both calls need `native, stdout`.
+After an OS write failure, subsequent calls return the error without
+replaying a potentially written prefix.
+
+### Selecting fields
+
+[columns.oil](columns.oil) and [project.oil](project.oil) each require
+core and reader. While the header is ready, `csv_column(reader, name)`
+looks up a NUL-free Oil `bytes` name of up to 4096 bytes. The equivalent
+`csv_column_packed(reader, start, size)` accepts longer names and NUL.
+Matching is exact, case-sensitive and includes empty names. Cache the
+returned zero-based index before advancing.
+
+`csv_project(source, columns, count, dest)` reads `count` indices from
+consecutive **cells** starting at `columns` and gathers the selected
+fields into a second initialized reader. It returns the total decoded
+byte count. Output fields may repeat or appear in any order. Zero
+indices produce a blank record. Invalid indices or excess size leave
+the previous destination record intact.
+
+### Error codes
+
+| Code | Meaning |
+| --- | --- |
+| 1 | Invalid handle, span, configuration or conflicting storage |
+| 2 | No matching row, field or parser state |
+| 3 | Too many fields |
+| 4 | Decoded record too large |
+| 5 | Quote inside an unquoted field |
+| 6 | Unexpected byte after a closing quote |
+| 7 | EOF inside a quoted field |
+| 8 | Output capacity too small for the requested encoding |
+| 9 | Header name absent |
+| 10 | Header name ambiguous |
+| 11 | Literal name exceeds the lookup limit |
+| 12 | Projected field absent |
+| 256 + errno | Linux stream or sink I/O failure |
+
+## Verification and profiling
+
+Run [verify.sh](verify.sh) with Python 3 on Linux. Set `QEMU_AARCH64`
+on x64 or `QEMU_X86_64` on ARM64 to include the other architecture.
+The tests compare generated images across compiler hosts, exercise every
+legal delimiter at each split of a binary record, and check byte-for-byte
+output against Python's CSV module for 25 input and output delimiter
+pairs. Other cases include one-byte pages, 33 MiB input, exact limits,
+malformed quotes, duplicate names and failed writes to `/dev/full`.
+
+To profile the converter from the example above, run
+`python3 tests/speed.py --trials 31 "$d/convert"`. Supply a second binary
+for a shuffled comparison. The [harness](tests/speed.py) checks the
+output after each trial and reports median elapsed time and throughput.
+It times local Oil CSV conversion only.
