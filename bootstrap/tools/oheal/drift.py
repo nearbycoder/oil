@@ -23,10 +23,13 @@ attack = os.environ["ATTACK"]
 app = Path(sys.argv[2]).resolve()
 original = app.name == "a"
 assert app.parent.name.startswith("oheal.") and (original or app.name == "b")
-assert sys.argv[1] == "test" and sys.argv[3:] == ["--locked", "--timeout", "5"]
+flags = os.environ.get("TEST_FLAGS", "").split()
+assert sys.argv[1] == "test" and sys.argv[3:] == ["--locked", "--timeout", "5", *flags]
+interpose = os.environ.get("CHANGE_REPORT") == ("before" if original else "after")
 
 if not original:
     main = app / "src/main.oil"
+    vendor = app / "vendor/stock/order.oil"
     if attack == "remove":
         change(main, b"test_remaining", b"remaining")
     if attack == "move":
@@ -39,10 +42,21 @@ if not original:
             out.write(b"\nfn test_extra()->bool{true}\n")
     if attack == "weaken":
         change(main, b"bill.quantity == 12", b"true")
-    if attack in ("remove", "move", "add", "weaken"):
+    if attack == "discard":
+        with vendor.open("ab") as out:
+            out.write(b"\nfn discard()->unit{let lost=ok(7);}\n")
+    if attack == "borrow":
+        with vendor.open("ab") as out:
+            out.write(b"\nfn change(s:slice)->result needs{native}{borrow v=s;slice_put(s,0,1)}\n")
+    if attack in ("remove", "move", "add", "weaken", "discard", "borrow"):
         relock(app)
 
-process = subprocess.run([real, *sys.argv[1:]], stdout=subprocess.PIPE)
+args = sys.argv[1:]
+if interpose and attack == "drop":
+    args.remove("--must-use")
+if interpose and attack == "omit":
+    args = args[:5]
+process = subprocess.run([real, *args], stdout=subprocess.PIPE)
 result = json.loads(process.stdout)
 if original:
     assert process.returncode == 2 and result["stage"] == "check"
@@ -58,6 +72,8 @@ if original:
         src = app.parent / "b/src"
         src.rename(src.with_name("real"))
         src.symlink_to("real")
+elif attack in ("discard", "borrow"):
+    assert process.returncode == 2 and result["stage"] == "check"
 else:
     assert process.returncode == 0 and result["suite"]["passed"] > 0
     if attack == "unlocked":
@@ -82,6 +98,18 @@ else:
         target = Path(os.environ["TEST_OUTPUT"])
         target.rename(target.with_name("original-directory"))
         target.symlink_to(os.environ["TEST_PROJECT"])
+
+if interpose:
+    if attack == "verified":
+        result["checks"]["verified"] = original
+    if attack == "numeric":
+        result["checks"]["strictBorrows"] = 1
+    if attack == "extra":
+        result["checks"]["extra"] = True
+    if attack == "unexpected":
+        result["checks"] = dict(mustUse=True, strictBorrows=True, verified=not original)
+    if attack == "cache":
+        result["cache"] = dict(key="0" * 64, hit=True)
 
 print(json.dumps(result, separators=(",", ":")))
 sys.exit(process.returncode)

@@ -73,21 +73,38 @@ fn emit_object(id: u64) -> unit needs { native, stdout } {
     print("")
 }
 
-// Admit only the seed's ordinary invalid-call check rejection, paired
-// by the driver with a separately verified detailed call.type proposal.
-fn project(before: bool, host: bytes) -> unit needs { native, stdout } {
+fn requested(value: bytes) -> bool needs { native } {
+    require(equal(value, "true") || equal(value, "false"));
+    equal(value, "true")
+}
+
+// The original must fail compilation. Only the candidate can have passed
+// the requested checks. Require the exact policy in both directions,
+// including the absence of checks in legacy reports. Neither run uses a cache.
+fn project(before: bool, host: bytes) -> unit needs { native, stdout, args } {
+    require(argc() == 4);
+    let results = requested(arg(2));
+    let loans = requested(arg(3));
+    let fields = (if before { 9 } else { 7 }) + (if results || loans { 1 } else { 0 });
     require(text(1, "schema", "oil.project.v1") && text(1, "command", "test") &&
-        flag(1, "locked") && text(1, "target", host));
+        flag(1, "locked") && text(1, "target", host) && checked(json_children(128, 1)) == fields);
+    if results || loans {
+        let checks = member(1, "checks");
+        require(checked(json_children(128, checks)) == 3 &&
+            flag(checks, "mustUse") == results && flag(checks, "strictBorrows") == loans &&
+            flag(checks, "verified") == !before)
+    };
     if before {
+        // Pair the ordinary rejection with a separately verified call.type.
         require(!flag(1, "ok") && text(1, "stage", "check") && text(1, "checkTarget", host) &&
-            text(1, "message", "compiler rejected project") && checked(json_children(128, 1)) == 9);
+            text(1, "message", "compiler rejected project"));
         let check = member(1, "check");
         let issue = first_issue(check);
         require(text(issue, "code", "check") && text(issue, "message", "invalid arguments"));
         emit_object(check)
     } else {
         // suite baseline checks every passing row, count and identity.
-        require(flag(1, "ok") && text(1, "stage", "test") && checked(json_children(128, 1)) == 7);
+        require(flag(1, "ok") && text(1, "stage", "test"));
         let suite = member(1, "suite");
         require(flag(suite, "ok") && count(suite, "tests") > 0)
     }

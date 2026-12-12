@@ -15,6 +15,10 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / "examples/project"
 FILES = ["vendor/stock/order.oil", "src/receipt.oil", "src/main.oil"]
+MIXER = ROOT / "examples/agent-cycle/project"
+VOLUME, MAIN = "vendor/volume.oil", "src/main.oil"
+MUST, BORROWS = "--must-use", "--strict-borrows"
+BOTH = (MUST, BORROWS)
 TARGET = sys.argv[1]
 EMULATOR = sys.argv[2] if len(sys.argv) == 3 else None
 
@@ -30,19 +34,20 @@ def toolchain():
         shutil.copytree(ROOT / "tools" / name, TOOLS / name)
     for name in ("lib", "targets", "tools/oindex"):
         (CHAIN / name).symlink_to(ROOT / name)
+    (CHAIN / "seeds").mkdir()
+    seed = ROOT / "seeds" / f"oil-{TARGET}"
     if not EMULATOR:
-        (CHAIN / "seeds").symlink_to(ROOT / "seeds")
+        (CHAIN / "seeds" / seed.name).symlink_to(seed)
         return
     # No binfmt setup. A test-only seed launcher runs the guest compiler,
-    # then puts an exec wrapper beside each guest ELF (including the tests).
+    # then puts an exec wrapper beside each guest ELF. A cached test runner
+    # must still find its image after oproject removes the build directory.
     # Kill and timeout still target the actual test process.
     bindir = WORK / "bin"
     bindir.mkdir()
     cpu = {"linux-arm64": "aarch64", "linux-x64": "x86_64"}[TARGET]
     executable(bindir / "uname", f"#!/bin/sh\necho Linux {cpu}\n")
     ENV["PATH"] = str(bindir) + os.pathsep + ENV["PATH"]
-    (CHAIN / "seeds").mkdir()
-    seed = ROOT / "seeds" / f"oil-{TARGET}"
     executable(CHAIN / "seeds" / seed.name, f"""#!/usr/bin/env bash
 set -eu
 qemu={shlex.quote(str(Path(EMULATOR).resolve()))}
@@ -50,8 +55,16 @@ seed={shlex.quote(str(seed))}
 if [[ $1 != build ]]; then exec "$qemu" "$seed" "$@"; fi
 "$qemu" "$seed" "$@"
 while [[ $1 != -o ]]; do shift; done
-mv "$2" "$2.elf"
-printf '#!/usr/bin/env bash\\n# %s\\nexec %q "$0.elf" "$@"\\n' "$(sha256sum <"$2.elf")" "$qemu" >"$2"
+hash=$(sha256sum <"$2")
+hash=${{hash%% *}}
+if [[ $2 == */tests ]]; then
+    image={shlex.quote(str(WORK))}/"$hash.elf"
+    mv "$2" "$image"
+    printf '#!/usr/bin/env bash\\nexec %q %q "$@"\\n' "$qemu" "$image" >"$2"
+else
+    mv "$2" "$2.elf"
+    printf '#!/usr/bin/env bash\\n# %s\\nexec %q "$0.elf" "$@"\\n' "$hash" "$qemu" >"$2"
+fi
 chmod +x "$2"
 """)
 
@@ -84,13 +97,17 @@ def heal(app, command, *args, stage, code=0, **env):
     assert data["stage"] == stage, data
     if stage != "usage":
         assert data["command"] == command and data["target"] == TARGET, data
+        if MUST in args or BORROWS in args:
+            assert data["checks"] == dict(mustUse=MUST in args, strictBorrows=BORROWS in args), data
+        else:
+            assert "checks" not in data, data
     if code:
         assert data["message"] and "fix" not in data and "patchSha256" not in data, data
     return data
 
 
-def diagnose(app, status="repairable"):
-    data = heal(app, "diagnose", stage="diagnose")
+def diagnose(app, status="repairable", flags=()):
+    data = heal(app, "diagnose", *flags, stage="diagnose")
     assert data["status"] == status and re.fullmatch("[a-f0-9]{64}", data["snapshot"]), data
     assert data["diagnosis"]["patch"] == [] and "after" not in data, data
     return data["snapshot"]
@@ -115,13 +132,13 @@ def source_id(sources):
     return digest(b"".join(p.encode() + b"\0" + raw + b"\0" for p, raw in sources.items()))
 
 
-def replay(app, token, paths, expected, edits):
+def replay(app, token, paths, expected, edits, flags=()):
     output = WORK / (app.name + ".diff")
     data = heal(app, "repair", "--snapshot", token, "-o", output.name, "--max-edits", str(edits),
-                "--timeout", "3", stage="publish")
+                *flags, "--timeout", "3", stage="publish")
     assert data["status"] == "repaired" and data["snapshot"] == token
     assert data["patchSha256"] == digest(output.read_bytes())
-    assert data["before"] == json.loads(run(PROJECT, "test", app, "--timeout", "3", code=2))
+    assert data["before"] == json.loads(run(PROJECT, "test", app, "--locked", *flags, "--timeout", "3", code=2))
     # Cross-check both nested reports with the standalone ofix driver.
     assert data["diagnosis"] == json.loads(run(FIX, "--max-edits", "0", *paths, cwd=app, code=1))
     fix = data["fix"]
@@ -146,12 +163,17 @@ def replay(app, token, paths, expected, edits):
         assert (applied / p).read_bytes() == expected[p]
     assert (applied / "Oil.pack").read_bytes() == (app / "Oil.pack").read_bytes()
     assert (applied / "Oil.lock").read_bytes() == run(PROJECT, "lock", applied)
-    assert json.loads(run(PROJECT, "check", applied))["ok"]
-    after = json.loads(run(PROJECT, "test", applied, "--timeout", "3"))
+    assert json.loads(run(PROJECT, "check", applied, "--locked", *flags))["ok"]
+    after = json.loads(run(PROJECT, "test", applied, "--locked", *flags, "--timeout", "3"))
     assert data["after"] == after and after["locked"]
+    if flags:
+        assert data["before"]["checks"] == dict(data["checks"], verified=False)
+        assert after["checks"] == dict(data["checks"], verified=True)
+    else:
+        assert "checks" not in data["before"] and "checks" not in after
     n = after["suite"]["passed"]
     assert data["membership"] == {"ok": True, "required": n, "discovered": n, "missing": [], "added": []}
-    return data
+    return data, applied
 
 
 def example():
@@ -163,7 +185,7 @@ def example():
     relock(app)
     token = diagnose(app)
     assert diagnose(app) == token
-    data = replay(app, token, FILES, {p: (EXAMPLE / p).read_bytes() for p in FILES}, 5)
+    data, _ = replay(app, token, FILES, {p: (EXAMPLE / p).read_bytes() for p in FILES}, 5)
     issue = data["diagnosis"]["remaining"]["diagnostics"][0]
     assert issue["file"] == FILES[1] and issue["declaration"]["file"] == FILES[0]
     assert data["after"]["suite"]["passed"] == 3
@@ -171,6 +193,114 @@ def example():
         partial = reject(app, token, "repair", "--max-edits", limit, code=1)
         assert partial["status"] == "budget" and not partial["remaining"]["ok"] and "after" not in partial
     return app, token
+
+
+def mixer_sources(app):
+    sources = {p: (app / p).read_bytes() for p in (VOLUME, MAIN)}
+    sources[MAIN] = sources[MAIN].replace(b'volume_byte("42", "true")', b"volume_byte(42, true)")
+    return sources
+
+
+def policies():
+    app = shutil.copytree(MIXER, WORK / "mixer")
+    modes = [(), (MUST,), (BORROWS,), BOTH]
+    tokens = {flags: diagnose(app, flags=flags) for flags in modes}
+    assert len(set(tokens.values())) == 4
+    assert diagnose(app, flags=BOTH[::-1]) == tokens[BOTH]
+    for flags, token in tokens.items():
+        for other in modes:
+            if other != flags:
+                stale = reject(app, token, "snapshot", *other)
+                assert stale["snapshot"] == tokens[other] and "diagnosis" not in stale
+    for args in [(MUST, MUST), (BORROWS, MUST, BORROWS), (MUST, "false"), ("--strict-borrows=true",)]:
+        heal(app, "diagnose", *args, stage="usage", code=2)
+        reject(app, tokens[BOTH], "usage", *args)
+
+    # The same source edits should pass every policy. Keep a full passing
+    # report from each repair and warm each policy's cache entry separately.
+    cache = WORK / "cache"
+    keys = {}
+    patches = set()
+    reports = {}
+    for i, flags in enumerate(modes):
+        copy = shutil.copytree(app, WORK / f"mode {i}")
+        data, applied = replay(copy, tokens[flags], [VOLUME, MAIN], mixer_sources(copy), 2, flags[::-1])
+        patches.add(data["patchSha256"])
+        reports[flags] = data["after"]
+        assert data["membership"]["required"] == 3
+    assert len(patches) == 1
+    test = (PROJECT, "test", applied, "--locked", "--timeout", "3", "--cache-dir", cache)
+    for flags in modes:
+        cold = json.loads(run(*test, *flags))
+        info = cold.pop("cache")
+        assert cold == reports[flags] and not info["hit"]
+        keys[flags] = info["key"]
+    assert len(set(keys.values())) == 4
+
+    # Even an existing passing runner cannot waive the baseline's policy.
+    # A legacy baseline can be strengthened without changing the cache key.
+    baseline = WORK / "baseline.json"
+    saved = tree(cache)
+    for required in modes:
+        baseline.write_text(json.dumps(reports[required]))
+        for flags in modes:
+            missing = [option for option in required if option not in flags]
+            warm = json.loads(run(*test, *flags, "--baseline", baseline, code=2 if missing else 0))
+            assert warm["cache"] == dict(hit=True, key=keys[flags])
+            if missing:
+                assert warm["stage"] == "baseline" and missing[0] in warm["message"] and "suite" not in warm
+            else:
+                assert warm["baseline"] == data["membership"] and warm["suite"] == reports[flags]["suite"]
+    reject(app, tokens[BOTH], "usage", *BOTH, "--cache-dir", cache)
+    assert tree(cache) == saved
+
+
+def policy_failures():
+    # A second problem emerges only after both supported edits. Prove that
+    # the other mode alone passes, and compare the exact diagnostic against
+    # the locked project driver on that independently applied patch.
+    for flag, other, old, new, reason in [
+            (MUST, BORROWS, b"try slice_put", b"slice_put", "discarded-result"),
+            (BORROWS, MUST, b"let written", b"borrow early = packet;\n    let written",
+             "cannot write to slice while borrowed")]:
+        app = shutil.copytree(MIXER, WORK / ("broken " + flag))
+        path = app / MAIN
+        path.write_bytes(path.read_bytes().replace(old, new))
+        relock(app)
+        _, applied = replay(app, diagnose(app, flags=(other,)), [VOLUME, MAIN], mixer_sources(app), 2, (other,))
+        for flags in [(flag,), BOTH]:
+            bad = reject(app, diagnose(app, flags=flags), "repair", *flags, code=1)
+            assert bad["status"] == "unsupported" and "after" not in bad
+            result = json.loads(run(PROJECT, "test", applied, "--locked", *flags, code=2))
+            assert result["stage"] == "check" and result["checks"] == dict(bad["checks"], verified=False)
+            assert result["check"] == bad["remaining"] and "suite" not in result
+            issue, = bad["remaining"]["diagnostics"]
+            assert issue["file"] == MAIN and reason in (issue["code"], issue["message"])
+        # With the call already fixed, the policy error is the first one.
+        token = diagnose(applied, "unsupported", BOTH)
+        first = reject(applied, token, "diagnose", *BOTH, code=1)
+        assert first["diagnosis"]["remaining"] == bad["remaining"] and "before" not in first
+
+
+def missing_enforcement(app):
+    # A compiler that ignores either flag can still diagnose the bad call.
+    # The real project driver's probes must prevent even the first edit.
+    launcher = CHAIN / "seeds" / f"oil-{TARGET}"
+    real = launcher.with_name("original")
+    launcher.rename(real)
+    for flag in BOTH:
+        executable(launcher, f"""#!/usr/bin/env bash
+set -eu
+args=()
+for value in "$@"; do
+    if [[ $value != {flag} ]]; then args+=("$value"); fi
+done
+exec {shlex.quote(str(real))} "${{args[@]}}"
+""")
+        data = reject(app, diagnose(app, flags=BOTH), "before", *BOTH)
+        assert data["before"]["message"] == f"compiler did not enforce {flag}" and "after" not in data
+        assert data["before"]["checks"] == dict(data["checks"], verified=False)
+    real.replace(launcher)
 
 
 def single(name, body):
@@ -190,7 +320,7 @@ def narrow():
             'fn test_width()->bool{allowed("255","true")}').encode()
     app = single("narrow", body)
     good = body.replace(b'allowed("255","true")', b'allowed(255,true)')
-    data = replay(app, diagnose(app), ["main.oil"], {"main.oil": good}, 2)
+    data, _ = replay(app, diagnose(app), ["main.oil"], {"main.oil": good}, 2)
     assert {e["rule"] for e in data["fix"]["patch"]} == {"unquote.bool", "unquote.u8"}
     assert not marker.exists()
     # One supported edit followed by overflow must not leak a partial patch.
@@ -286,6 +416,25 @@ def drift(app, original_token):
     token = diagnose(app)
     assert token != original_token
     reject(app, original_token, "snapshot")
+    strict = diagnose(app, flags=BOTH)
+    policy = dict(TEST_FLAGS=" ".join(BOTH))
+    # Omission and downgrade use real oproject reports, including otherwise
+    # passing full suites. Other cases corrupt just one field of the report.
+    for field, stage in [("before", "before"), ("after", "test")]:
+        for attack in ("drop", "omit", "verified", "numeric", "extra", "cache"):
+            data = reject(app, strict, stage, *BOTH[::-1], ATTACK=attack, CHANGE_REPORT=field, **policy)
+            assert field in data and "membership" not in data
+            assert ("after" in data) == (field == "after")
+        reject(app, token, stage, ATTACK="unexpected", CHANGE_REPORT=field)
+    # Introduce a bad dependency only after the final detailed check.
+    # The real locked oproject test must reject it before running the suite.
+    for attack, reason in [("discard", "discarded-result"), ("borrow", "cannot write to slice while borrowed")]:
+        data = reject(app, strict, "test", *BOTH, ATTACK=attack, **policy)
+        result = data["after"]
+        assert result["locked"] and not result["ok"] and result["stage"] == "check" and "suite" not in result
+        assert result["checks"] == dict(data["checks"], verified=False)
+        issue, = result["check"]["diagnostics"]
+        assert issue["file"] == FILES[0] and reason in (issue["code"], issue["message"])
     for attack in ("failure", "location"):
         data = reject(app, token, "before", ATTACK=attack)
         assert data["before"] and "after" not in data
@@ -297,7 +446,7 @@ def drift(app, original_token):
     for attack in ("partial", "contradictory"):
         reject(app, token, "membership", ATTACK=attack)
     for attack in ("remove", "move", "add"):
-        data = reject(app, token, "membership", ATTACK=attack)
+        data = reject(app, strict, "membership", *BOTH, ATTACK=attack, **policy)
         assert data["after"]["suite"]["ok"]
         check = data["membership"]
         assert bool(check["missing"]) == (attack != "remove")
@@ -342,6 +491,10 @@ with tempfile.TemporaryDirectory() as directory:
     FIX = TOOLS / "ofix/ofix"
     print(f"Testing the {TARGET} project workflow", flush=True)
     app, token = example()
+    policies()
+    policy_failures()
+    missing_enforcement(app)
+    print(f"Verified {TARGET} result and borrow checks, policy snapshots and warm baselines", flush=True)
     narrow()
     paths_and_freshness(app, token)
     failed_suites()

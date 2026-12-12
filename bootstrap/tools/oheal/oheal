@@ -13,6 +13,8 @@ stage=usage
 command=
 host=
 snapshot=
+must_use=false
+strict_borrows=false
 status=rejected
 cleanup() {
     if [[ -n $publish ]]; then rm -rf -- "$publish"; fi
@@ -29,6 +31,9 @@ finish() {
     printf '{"schema":"oil.heal.v1","ok":%s,"stage":"%s","status":"%s"' "$ok" "$stage" "$status"
     if [[ -n $command ]]; then printf ',"command":"%s"' "$command"; fi
     if [[ -n $host ]]; then printf ',"target":"%s"' "$host"; fi
+    if [[ $must_use == true || $strict_borrows == true ]]; then
+        printf ',"checks":{"mustUse":%s,"strictBorrows":%s}' "$must_use" "$strict_borrows"
+    fi
     if [[ -n $snapshot ]]; then printf ',"snapshot":"%s"' "$snapshot"; fi
     if [[ -n ${2:-} ]]; then printf ',"message":"%s"' "$2"; fi
     if [[ -n $tmp && -x $tmp/gate ]]; then
@@ -48,8 +53,9 @@ fail() { status=rejected; finish 2 "$1"; }
 trap 'fail "driver failure"' ERR
 
 if [[ $# == 1 && $1 == --help ]]; then
-    echo 'Usage: oheal diagnose PROJECT'
-    echo '       oheal repair PROJECT --snapshot SHA256 -o NEW_PATCH [--max-edits 0..64] [--timeout 1..86400]'
+    echo 'Usage: oheal diagnose PROJECT [CHECKS]'
+    echo '       oheal repair PROJECT --snapshot SHA256 -o NEW_PATCH [CHECKS] [--max-edits 0..64] [--timeout 1..86400]'
+    echo 'Checks: [--must-use] [--strict-borrows] (repeat the same checks on repair)'
     exit 0
 fi
 [[ $# -ge 2 && -n $2 && ( $1 == diagnose || $1 == repair ) ]] || fail 'expected diagnose or repair and a project'
@@ -61,6 +67,14 @@ output=
 budget=
 timeout=
 while (( $# )); do
+    case $1 in
+        --must-use)
+            [[ $must_use == false ]] || fail 'duplicate --must-use'
+            must_use=true; shift; continue ;;
+        --strict-borrows)
+            [[ $strict_borrows == false ]] || fail 'duplicate --strict-borrows'
+            strict_borrows=true; shift; continue ;;
+    esac
     [[ $command == repair ]] || fail 'unexpected argument'
     case $1 in
         --snapshot)
@@ -79,6 +93,11 @@ while (( $# )); do
     esac
     shift 2
 done
+# Canonical order for the snapshot, every seed check and both full-suite
+# commands. Slice off the two fixed words for oproject and its baseline.
+seed_check=(check --json)
+if [[ $must_use == true ]]; then seed_check+=(--must-use); fi
+if [[ $strict_borrows == true ]]; then seed_check+=(--strict-borrows); fi
 # Resolve directory aliases before comparing them. The trailing slash also
 # preserves any final newline in a directory name across command substitution.
 physical() { (cd -P -- "$1" && printf '%s/' "$PWD"); }
@@ -158,6 +177,7 @@ fresh "$project" && fresh a || fail 'aliased file or changed project'
 stage=snapshot
 # Names in the fingerprint are fixed, independent of the checkout or TMPDIR.
 (cd "$tools" && "${sha[@]}" oheal/oheal oproject/oproject) >drivers
+printf '%s\n' "${seed_check[@]}" >>drivers
 fingerprint=$("${sha[@]}" drivers seed opack guard orepair gate suite input | "${sha[@]}")
 snapshot=${fingerprint%% *}
 [[ $command == diagnose || $expected == "$snapshot" ]] || fail 'stale snapshot'
@@ -178,7 +198,7 @@ stage=diagnose
 while :; do
     key=$(../orepair snapshot "${copies[@]}") || fail 'cannot snapshot working files'
     rc=0
-    ../seed check --json --detail "${copies[@]}" >check || rc=$?
+    ../seed "${seed_check[@]}" --detail "${copies[@]}" >check || rc=$?
     [[ $rc == 0 || $rc == 2 ]] || fail 'compiler failed'
     ../orepair propose "$key" "${copies[@]}" <check >proposal || fail 'proposal rejected'
     action=apply
@@ -196,14 +216,15 @@ while :; do
         if [[ $kind == unsupported ]]; then status=$kind; finish 1 'unsupported diagnostic'; fi
         stage=before
         result=0
-        "$oproject" test ../a --locked --timeout "$timeout" >../before || result=$?
+        "$oproject" test ../a --locked --timeout "$timeout" "${seed_check[@]:2}" >../before || result=$?
         if [[ $kind == clean && $result == 0 ]]; then status=clean; finish 1 'no repair needed'; fi
         [[ $kind == repairable && $result == 2 && $rc == 2 ]] &&
-            ../gate before "$host" <../before >plain || fail 'expected the original compiler rejection'
+            ../gate before "$host" "$must_use" "$strict_borrows" <../before >plain ||
+            fail 'expected the original compiler rejection'
         # The ordinary checker locates the call. Compare its entire report
         # on the same ordered paths, then revalidate b before the first move.
         result=0
-        (cd ../a && ../seed check --json "${sources[@]}") >direct || result=$?
+        (cd ../a && ../seed "${seed_check[@]}" "${sources[@]}") >direct || result=$?
         [[ $result == 2 ]] && cmp -s plain direct || fail 'original diagnostic mismatch'
         ../opack snapshot ../b --manifest-digest >start && cmp -s ../input start ||
             fail 'candidate changed before repair'
@@ -234,10 +255,10 @@ if [[ $kind != repaired ]]; then
 fi
 [[ $rc == 0 ]] || fail 'candidate check failed'
 stage=test
-"$oproject" test b --locked --timeout "$timeout" >after || fail 'candidate tests failed'
-./gate after "$host" <after || fail 'invalid candidate test report'
+"$oproject" test b --locked --timeout "$timeout" "${seed_check[@]:2}" >after || fail 'candidate tests failed'
+./gate after "$host" "$must_use" "$strict_borrows" <after || fail 'invalid candidate test report'
 stage=membership
-(cd a && ../suite baseline ../after "${sources[@]}") >membership &&
+(cd a && ../suite baseline ../after "${seed_check[@]:2}" "${sources[@]}") >membership &&
     ./gate membership <membership || fail 'test membership changed or invalid suite'
 
 stage=verify

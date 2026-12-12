@@ -39,11 +39,46 @@ The call to `order` in `src/receipt.oil` uses parameters declared in
 `vendor/stock/order.oil`. Two unquotes restore `order(2, 7)`. All three
 tests pass on the repaired snapshot. The broken copy stays unchanged.
 
+## Require result and borrow checks
+
+Choose either flag or both when diagnosing, then repeat the same flags
+when repairing. This example uses the [locked mixer](../../examples/agent-cycle/project/)
+and checks the applied patch against the full passing report from the repair.
+
+```bash
+set -euo pipefail
+work=$(mktemp -d)
+heal=bootstrap/tools/oheal/oheal
+app=bootstrap/examples/agent-cycle/project
+checks=(--must-use --strict-borrows)
+"$heal" diagnose "$app" "${checks[@]}" > "$work/diagnosis.json"
+snapshot=$(jq -er 'select(.status == "repairable") | .snapshot' "$work/diagnosis.json")
+"$heal" repair "$app" --snapshot "$snapshot" "${checks[@]}" -o "$work/fix.diff" > "$work/report.json"
+jq '{checks, before: .before.checks, after: .after.checks, membership}' "$work/report.json"
+jq -e '.after' "$work/report.json" > "$work/baseline.json"
+cp -R "$app" "$work/review"
+git -C "$work/review" apply "$work/fix.diff"
+bootstrap/tools/oproject/oproject test "$work/review" --locked "${checks[@]}" \
+    --baseline "$work/baseline.json" --timeout 5
+```
+
+Two edits restore `volume_byte(42, true)`. All three tests pass. The
+compiler also checks `preview`, which reads a write result with `try`
+before borrowing the packet. Removing `try` in a relocked copy leaves
+a discarded result. Starting a borrow before the write creates a borrow
+conflict. Either change stops the repair after the two edits with status
+`unsupported` and the diagnostic in `remaining`. No diff is published.
+
+* [`--must-use`](../../tests/must-use/) requires a read of a result on
+  every modeled path out of scope. It cannot prove correct error handling.
+* [`--strict-borrows`](../../tests/exclusive/) checks conflicts through
+  tracked slice aliases. Independently constructed views can still overlap.
+
 ## Interface
 
 ```text
-oheal diagnose PROJECT
-oheal repair PROJECT --snapshot SHA256 -o NEW_PATCH [--max-edits N] [--timeout SECONDS]
+oheal diagnose PROJECT [--must-use] [--strict-borrows]
+oheal repair PROJECT --snapshot SHA256 -o NEW_PATCH [--must-use] [--strict-borrows] [--max-edits N] [--timeout SECONDS]
 ```
 
 * `diagnose` checks a locked project without running tests. A successful
@@ -52,8 +87,13 @@ oheal repair PROJECT --snapshot SHA256 -o NEW_PATCH [--max-edits N] [--timeout S
 * `repair` repeats the diagnosis. Supply the **top-level** lowercase
   `snapshot` from the same host. It binds the manifest digest, ordered
   project-relative paths, exact locked source bytes, seed, compiled
-  helpers and the oheal and oproject drivers. It is independent of the
-  project directory. A comment-only change and relock invalidates the token.
+  helpers, the oheal and oproject drivers and the requested compiler
+  checks. It is independent of the project directory. A comment-only
+  change and relock invalidates the token.
+* Both checks are off by default. Each flag can appear once in either
+  order. Adding, dropping or switching checks requires a fresh diagnosis.
+  Reordering flags, changing the edit budget or setting a different
+  timeout leaves the snapshot unchanged.
 * The default budget is eight edits. Choose 0 through 64. A budget of
   zero permits no changes. Each native test executable gets five seconds
   by default. Choose 1 through 86,400 whole seconds. There is no compiler
@@ -81,6 +121,13 @@ the original detailed compiler diagnostic. On a stopped repair,
 operation includes `stage` and `message` and retains available project
 reports. No partial edit list is published.
 
+When either flag is present, top-level `checks.mustUse` and
+`checks.strictBorrows` record the requested policy. Unflagged reports
+keep their existing shape. On a published flagged repair the nested
+project reports must match both choices exactly. `before.checks.verified`
+is false because compilation failed. `after.checks.verified` must be true
+and the full suite must pass. `fix.checks` still counts compiler passes.
+
 A published repair includes the original `before` compiler rejection,
 the passing `after` test report, the `membership` comparison, the SHA-256
 of the exact diff in `patchSha256` and the full `fix` report. Its edit
@@ -94,8 +141,13 @@ order per file. The diff also updates the lock.
    paths. The driver unpacks only that snapshot, verifies the private copy
    against the original and rejects symlink components below the project
    root and multiply linked input files.
-2. To start a repair, the original locked [oproject](../oproject/) test
-   command must stop **at compilation**. [gate.oil](gate.oil) requires the
+2. Diagnosis and every intermediate check use the requested flags over
+   the complete ordered source list. Both locked [oproject](../oproject/)
+   test invocations use those flags too. The project driver probes each
+   rule with an invalid program before checking the project and uses the
+   same flags for the test build. A missing compiler capability stops the
+   repair. The original locked test command must stop **at compilation**.
+   [gate.oil](gate.oil) requires the
    ordinary invalid-arguments diagnostic. Its entire check report must
    match a fresh seed check. The detailed checker must independently yield
    a repairable `call.type`. An actual failed test, timeout or discovery
@@ -112,10 +164,13 @@ order per file. The diff also updates the lock.
    is no passing original report for a program that cannot compile.
    The driver runs [oproject's baseline comparison](../oproject/baseline.oil)
    in reverse, taking the real candidate report as the baseline and
-   discovering tests in the original. Both directions must match.
+   discovering tests in the original under the same policy. Both
+   directions must match.
    `missing` means a candidate test was absent from the original.
    `added` means the candidate dropped an original test. Empty, partial,
-   invalid and failing suites are rejected.
+   invalid and failing suites are rejected. Save `after` for future
+   `oproject test --baseline` runs. They must retain all checks from that
+   report, even when a runner is already cached.
 5. The driver verifies both private snapshots and repeats replay after
    testing. It checks the live input again before publication. Review the
    diff, especially edits in tests or vendored code. Membership protects
@@ -125,7 +180,8 @@ Use trusted, stable project and toolchain directories and an executable
 `TMPDIR` outside the project. There is no checkout lock or OS sandbox.
 Test execution uses the existing native pure-test runner. Recheck the
 snapshot before applying if another writer could have changed the tree.
-There is no unlocked, focused, cached or in-place mode.
+There is no unlocked, focused, cached or in-place mode. Repair never
+reads or populates oproject caches and rejects cached project reports.
 
 Requires Bash, local file utilities, SHA-256, `diff`, `link` and the
 checked-in seed. Host selection follows oproject on Linux x64, Linux
@@ -143,5 +199,10 @@ the other CPU. The tests compare gate builds from both seeds and run
 the complete workflow with guest compiler, helpers and test executable
 via temporary launchers. They compare public ofix reports, replay diffs
 on fresh projects and exercise drift in paths, lock, diagnostics, suite
-membership, results and candidate bytes. All tool substitutions and
-project mutations are confined to temporary directories.
+membership, results and candidate bytes. The mixer exercises all four
+policies, stale tokens, violations exposed by the edits and baseline
+downgrades on warm caches. Tests also simulate a compiler that ignores a
+flag, change the checks reported by each locked run and inject violations
+in a dependency before candidate testing.
+All tool substitutions and project mutations are confined to temporary
+directories.
