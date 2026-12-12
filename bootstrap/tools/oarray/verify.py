@@ -201,11 +201,15 @@ fn mark(tag: bytes, n: u64) -> u64 needs { stdout } { write(tag); n }
 
 
 def applications():
-    # Only the weather frame uses the shared u64 subset.
+    # Native fixed indices support module constants. The options example uses a local.
     for host, runner in RUNNERS.items():
         for name in ("example.oil", "signed.oil", "options.oil", "records.oil"):
             error = run([*runner, TMP / f"oil-{host}", "check", *FLAGS, name], status=2)
-            assert error.startswith(b"array element type must be u64 "), (host, name, error)
+            if name == "options.oil":
+                offset = Path(name).read_bytes().index(b"last, some")
+                assert error == f"unknown constant {offset}\n".encode(), (host, name, error)
+            else:
+                assert error.startswith(b"array element type must be u64 "), (host, name, error)
     out = program("channels", Path("example.oil").read_bytes(),
                   b"11 15 0 2\n11 15 65 2\ninvalid channel 4\n")
     assert out.count(b"record Oarray") == 3
