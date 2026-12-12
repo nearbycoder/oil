@@ -98,6 +98,8 @@ checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
 Use `write(value)` or `print(value)` with `needs { stdout }`. They
 accept bytes or an unsigned integer in decimal. Only `print` appends
 a line feed. The [example](output.oil) runs unchanged as native Oil.
+The module contains a single private writer per output type it uses.
+These internal functions do not count against the 256 source functions.
 
 ```sh
 "$out/oil-wasm" output.oil -o "$out/output.wasm"

@@ -8,6 +8,8 @@
 // Cell 16 requests byte memory. 17 counts literal bytes and 18 marks
 // a host-visible memory export. 19..20 identify symbolic differences,
 // 21..22 enable workspace and pixel memory, 23 enables the output import.
+// 24 counts source functions, 25..26 select the private output writers.
+// Up to 258 descriptors fit before 320000, including both writers.
 
 fn add(a: u64, b: u64) -> u64 { wrap_add(a, b) }
 fn sub(a: u64, b: u64) -> u64 { wrap_sub(a, b) }

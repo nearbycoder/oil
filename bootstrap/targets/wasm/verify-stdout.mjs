@@ -19,6 +19,26 @@ export function stdoutTests(compile, reject, nativeOutput) {
   );
   digits.main();
   assert.equal(Buffer.from(decimal).toString(), numbers.join("\n") + "\n");
+  // One copy of each formatter handles all calls. Neither writer consumes a
+  // source function slot or appears as a host-visible export.
+  const repeated = compile(
+    "fn main()->unit needs{stdout}{" + "print(0);".repeat(60) + "}",
+    () => {},
+  );
+  assert(repeated.bytes.length < 650);
+  const full = [];
+  const helperSource = Array.from(
+    { length: 255 },
+    (_, i) => "fn u" + i + "()->u64 {42}",
+  ).join("\n");
+  const { api: hidden } = compile(
+    helperSource +
+      'fn main()->unit needs{stdout}{ write(u254()); print(" fn"); write(0) }',
+    (b) => full.push(b),
+  );
+  assert.deepEqual(Object.keys(hidden), ["main"]);
+  hidden.main();
+  assert.equal(Buffer.from(full).toString(), "42 fn\n0");
   const empty = [];
   compile('fn main()->unit needs{stdout}{write("");print("")}', (b) =>
     empty.push(b),

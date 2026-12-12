@@ -450,10 +450,7 @@ fn workspace(opcode: u64) -> unit needs { native } {
 
 // Once the signature has been checked, both formatting paths write
 // through the i32 -> unit byte import. Neither needs host formatting.
-fn send_span() -> unit needs { native } {
-    let data = scratch(0);
-    let i = scratch(1);
-    emit(33); unsigned(data);
+fn send_span(data: u64, i: u64) -> unit needs { native } {
     constant(0); emit(33); unsigned(i);
     emit(2); emit(64); emit(3); emit(64);
     emit(32); unsigned(i); span_length(data); emit(81); emit(13); emit(1);
@@ -462,10 +459,7 @@ fn send_span() -> unit needs { native } {
     emit(12); emit(0); emit(11); emit(11)
 }
 
-fn send_decimal() -> unit needs { native } {
-    let n = scratch(0);
-    let divisor = scratch(1);
-    emit(33); unsigned(n);
+fn send_decimal(n: u64, divisor: u64) -> unit needs { native } {
     // Compute the largest decimal place. Grow only when n / place >= 10
     // so place * 10 fits even at the maximum unsigned input.
     constant(1); emit(33); unsigned(divisor);
@@ -480,6 +474,31 @@ fn send_decimal() -> unit needs { native } {
     constant(10); emit(130); constant(48); emit(124); emit(167); emit(16); emit(0);
     emit(32); unsigned(divisor); constant(10); emit(128); emit(34); unsigned(divisor);
     emit(80); emit(69); emit(13); emit(0); emit(11)
+}
+
+// Append at most two private writers after the user functions. Their
+// indices are assigned in order of first use. Repeated writes cost a call.
+fn writer(t: u64) -> u64 needs { native } {
+    if cell(25) == 0 { set(25, t) };
+    if cell(25) == t {
+        function_index(cell(24))
+    } else {
+        set(26, t);
+        function_index(add(cell(24), 1))
+    }
+}
+
+fn append_writer(t: u64) -> unit needs { native } {
+    let d = current_fn();
+    put(d, 2, 64);
+    put(d, 3, 1);
+    put(d, 5, cell(7));
+    let input = reserve(t);
+    let temp = reserve(126);
+    if t == 3 { send_span(input, temp) } else { send_decimal(input, temp) };
+    emit(11);
+    put(d, 6, sub(cell(7), get(d, 5)));
+    inc(3)
 }
 
 fn builtin_call(opcode: u64) -> unit needs { native } {
@@ -503,7 +522,7 @@ fn builtin_call(opcode: u64) -> unit needs { native } {
         value(126, 0, 0)
     };
     if formatted(opcode) {
-        if cell(8) == 3 { send_span() } else { send_decimal() };
+        emit(16); unsigned(writer(cell(8)));
         if opcode == 18 { emit(65); emit(10); emit(16); emit(0) };
         unknown(64)
     };
@@ -949,6 +968,7 @@ fn compile() -> unit needs { native } {
     // Know the import count before assigning call targets. Scan tokens
     // so that comments, literals and shadowing bindings have no effect.
     for t in range(sub(cell(1), 1)) {
+        if kind(t) == 1 && is_at(t, "fn") { inc(24) };
         if kind(t) == 1 && is_at(add(t, 1), "(") &&
             (is_at(t, "emit_byte") || is_at(t, "print") || is_at(t, "write")) {
             set(23, 1)
@@ -960,6 +980,9 @@ fn compile() -> unit needs { native } {
         while cell(6) != 0 { step() }
     };
     must(cell(4) != 0, "missing export");
+    must(cell(3) == cell(24), "inconsistent function count");
+    if cell(25) != 0 { append_writer(cell(25)) };
+    if cell(26) != 0 { append_writer(cell(26)) };
     assemble()
 }
 
