@@ -63,6 +63,14 @@ fn label_callee(i: u64) -> u64 needs { native } {
     let colon = wrap_add(i, 1);
     if first(colon) == 58 { cell(link(colon)) } else { 0 }
 }
+// At an argument boundary two dot tokens introduce a base expression.
+// Its first word can be a local, a call or a control keyword. Keep a
+// single dot inside the expression (including after a call) a projection.
+fn projection_member(i: u64) -> bool needs { native } {
+    i > 0 && first(wrap_sub(i, 1)) == 46 &&
+        !(i >= 3 && first(wrap_sub(i, 2)) == 46 &&
+          (first(wrap_sub(i, 3)) == 40 || first(wrap_sub(i, 3)) == 44))
+}
 fn constructor_target(i: u64) -> u64 needs { native } {
     let d = target(i);
     if role(i) == 1 && d != 0 && get(d, 10) == 2 { d } else { 0 }
@@ -273,7 +281,7 @@ fn projection_owner(name: u64) -> u64 needs { native } {
 fn nominal_word(i: u64, caller: u64) -> unit needs { native } {
     let prev = first(wrap_sub(i, 1));
     let callee = label_callee(i);
-    if prev == 46 || callee != 0 {
+    if projection_member(i) || callee != 0 {
         let d = if callee != 0 { constructor_target(callee) } else { projection_owner(wrap_sub(i, 2)) };
         if d != 0 && field_token(d, i) != 0 { add_site(i, 7, caller, d) };
         set(790, 0)
@@ -360,7 +368,7 @@ fn references() -> unit needs { native } {
                 // pass may link x. Linking a token twice can cycle its
                 // incoming chain if the field and record share a name.
                 let prev = wrap_sub(i, 1);
-                if alpha(first(i)) && first(prev) != 46 && !annotation_colon(prev) {
+                if alpha(first(i)) && !projection_member(i) && !annotation_colon(prev) {
                     let kind = if get(d, 10) == 1 {
                         if j % 3 == 1 { 5 } else { 0 }
                     } else {

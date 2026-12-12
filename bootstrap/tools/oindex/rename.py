@@ -182,6 +182,37 @@ plan("width", "v", "parameter", ["definition", "read"],
      b"record R(x:u64);fn f(@width:u64)->R{R(width:@width,x:1)}", build=None)
 query("--rename-at", partial.index(b"width:"), "free", source=partial.replace(b"x:1", b"x:free"),
       error="rename_conflict")
+
+# The same name can be an override, a projection and a bare base. The
+# seeds only build the indexer. Exercise the update syntax as index input.
+plan("x", "width", "field", ["field", "field", "field", "field", "definition"],
+     b"fn shift(x:Point,s:Size)->u64{Point(@x:x.@x,..Point(@x:s.x,..x),).@x}",
+     b"record Size(x:u64);record Point(@x:u64);", build=None)
+plan("x", "origin", "parameter", ["definition", "read", "read"],
+     b"record Point(x:u64);fn shift(@x:Point)->Point{Point(x:@x.x,. // base\n . @x,)}", build=None)
+plan("p", "origin", "let", ["definition", "read", "read"],
+     b"record R(p:u64);fn f(q:R)->R{let @p=q;R(p:@p.p,..if true{let p=q;p}else{@p})}", build=None)
+plan("r", "state", "accumulator", ["definition", "read"],
+     b"record R(x:u64);fn f(p:R)->R needs{stdin}{R(..fold line,n in lines() with @r=p {R(x:n,..@r)},)}",
+     build=None)
+plan("R", "Item", "record", ["definition", "type", "type", "call", "call"],
+     b"record @R(R:u64);fn f(R:@R)->@R{@R(R:R.R,..@R(..R))}", build=None)
+plan("base", "fetch", "function", ["call", "definition"],
+     b"record R(base:u64);fn f(base:R)->R{R(base:base.base,..@base(base),)}",
+     b"fn @base(p:R)->R{p}", build=None)
+partial = b"record R(x:u64);fn f(width:R)->R{R(width:width.x,..width)}"
+query("--rename-at", partial.index(b"x:"), "width", source=partial, error="rename_conflict")
+query("--rename-at", partial.index(b"width:width"), "w", source=partial, error="rename_not_found")
+plan("width", "w", "parameter", ["definition", "read", "read"],
+     b"record R(x:u64);fn f(@width:R)->R{R(width:@width.x,..@width)}", build=None)
+query("--rename-at", partial.index(b"width:R"), "free", source=partial.replace(b"..width", b"..free"),
+      error="rename_conflict")
+query("--rename", "f", "missing", source=partial.replace(b"..width", b"..missing()"), error="rename_conflict")
+duplicate = b"record R(x:u64);fn f(p:R)->R{R(x:R(x:1,..p).x,x:2,..p)}"
+for cursor in [duplicate.index(b"x:"), duplicate.index(b"x:R"), duplicate.index(b"x:2")]:
+    error = query("--rename-at", cursor, "width", source=duplicate, error="rename_conflict")["error"]
+    assert error["byte"] == duplicate.index(b"x:2")
+
 sample = b"record Point(x:u64,y:u64);record Size(x:u64);fn f(p:Point)->u64{p.x}"
 query("--rename", "Point", "lower", source=sample, error="invalid_record_name")
 query("--rename", "Point", "Size", source=sample, error="rename_conflict")

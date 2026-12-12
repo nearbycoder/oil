@@ -65,8 +65,9 @@ exclusive `callEnd` after the closing parenthesis, plus `arguments` with one
 token through the last, keeping interior comments and whitespace. Empty
 lists give `[]`. A missing argument around a comma gives `null` in that
 slot. Record constructors include the label and colon in each labeled
-argument's span, in source order. An optional trailing comma after a
-record argument adds no slot. Callbacks, match patterns, type annotations
+argument's span, in source order. In a record update, the final span
+includes both dots and the base expression. An optional trailing comma
+after a record argument adds no slot. Callbacks, match patterns, type annotations
 and field references have neither field.
 
 `--locals` includes sites of `let` and `borrow` bindings, `for` and `fold` variables,
@@ -156,11 +157,19 @@ the `target` IDs to distinguish them. A cursor on a resolved label or projection
 selects its record, whose `fields` array gives the definition locations.
 In `x: x`, only the first `x` refers to the field. The second is a local read.
 Positional construction such as `Point(p.x, p.y, p.on)` also works.
+
+In `Point(x: x, ..fetch(p))`, the indexer links the constructor to
+`Point`, the label to its field and the base call to `fetch`. Even if
+every field has an override, the base still contributes its references.
+In `Point(..p)`, a local rename follows the read of `p`. Inherited
+fields have no explicit label or projection to index or rename.
+
 The indexer follows parameter and local types, constructor calls, function
 results, grouped expressions, matching branches and fold states. It omits
 unresolved annotations, labels and projections even with `--external`.
-It indexes recognized labels in incomplete calls. Use `oil check` with a
-compiler that supports labels to validate completeness, uniqueness and types.
+It indexes recognized labels in incomplete calls, including repeated
+labels. Use `oil check` with a compiler that supports record updates to
+validate argument order, completeness, uniqueness and types.
 
 ## Generic functions
 
@@ -305,8 +314,9 @@ annotations. Record names must start with an uppercase ASCII letter
 resolved constructor label or a projection with a cursor. For example,
 `out/oindex --rename-position 0 1 14 horizontal point.oil` changes the
 declaration, the label and `p.x` in the example above. The plan leaves local
-variables and fields of other records alone. A duplicate field in the same record gives
-`rename_conflict`. The same error protects an unresolved projection
+variables and fields of other records alone. A name already taken by
+another field or a repeated label for the selected field in one call
+gives `rename_conflict`. The same error protects an unresolved projection
 whose name matches either the old or new field name, or an unknown
 label on that record that would acquire the renamed field.
 

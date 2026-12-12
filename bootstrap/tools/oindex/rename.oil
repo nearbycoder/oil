@@ -127,7 +127,7 @@ fn local_links(d: u64) -> unit needs { native, stdout, args } {
             put(4060000, slot, 0)
         };
         // Unknown labels are still member names, never local reads.
-        if alpha(c) && role(i) == 0 && first(wrap_sub(i, 1)) != 46 && label_callee(i) == 0 { local_word(i) }
+        if alpha(c) && role(i) == 0 && !projection_member(i) && label_callee(i) == 0 { local_word(i) }
     };
     if cell(785) != 0 { syntax(end, "invalid_scope") }
 }
@@ -150,7 +150,7 @@ fn select_local(d: u64) -> unit needs { native, stdout, args } {
         };
         // In a partial bundle a new binding must not capture a free read.
         if i > scope_start(key) && i < scope_end(key) && cell(link(i)) == 0 &&
-            !annotation_colon(wrap_sub(i, 1)) && first(wrap_sub(i, 1)) != 46 && label_callee(i) == 0 &&
+            !annotation_colon(wrap_sub(i, 1)) && !projection_member(i) && label_callee(i) == 0 &&
             same_name(i, replacement()) &&
             !borrow_statement(i) && !payload_annotation(i) {
             syntax(i, "rename_conflict")
@@ -243,10 +243,15 @@ fn check_field(d: u64) -> unit needs { native, stdout, args } {
     let other = field_token(d, replacement());
     if other != 0 { syntax(other, "rename_conflict") };
     for i in range(cell(1)) {
-        if i != 0 && role(i) != 7 && (same_name(i, key) || same_name(i, replacement())) {
+        if same_name(i, key) || same_name(i, replacement()) {
+            if projection_member(i) && role(i) != 7 { syntax(i, "rename_conflict") };
             let callee = label_callee(i);
-            if first(wrap_sub(i, 1)) == 46 || (callee != 0 && constructor_target(callee) == d) {
-                syntax(i, "rename_conflict")
+            if callee != 0 && constructor_target(callee) == d {
+                // Rename mode leaves opening parentheses unused. Mark the
+                // selected label once per call, independently of nested calls.
+                let slot = link(wrap_add(callee, 1));
+                if role(i) != 7 || cell(slot) != 0 { syntax(i, "rename_conflict") };
+                set(slot, i)
             }
         }
     };

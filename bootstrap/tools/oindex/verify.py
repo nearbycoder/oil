@@ -290,6 +290,45 @@ for site, offset in zip(refs["calls"], [labeled.index(b"x: x"), labeled.index(b"
 assert query(labeled, "--at", str(labeled.index(b"x,)")))["cursor"]["kind"] == "enclosing"
 assert [(e["to"], e["sites"]) for e in query(labeled, "--graph")["edges"]] == [(2, 4), (1, 3), (3, 1)]
 
+# A base is one argument, including the dots. Even a full set of overrides
+# keeps the dependency on the base, which can itself be an update or call.
+updates = b"""fn move(p:Point,x:u64)->u64 needs{stdout}{
+    let q=Point(y: Point(..p,).y, x: x, . // base
+        . Point(x: p.x, ..fetch(p),),);
+    q.x
+}
+record Point(x:u64,y:u64[0..=10]);
+fn fetch(p:Point)->Point needs{stdout}{print(p.x);p}"""
+move, = query(updates, "--arguments", "--locals", "--name", "move")["declarations"]
+assert [(s["name"], s["kind"]) for s in move["locals"]] == [("q", "let")]
+assert [(s["kind"], s["name"], s["target"]) for s in move["calls"]] == [
+    ("type", "Point", 1), ("call", "Point", 1), ("field", "y", 1), ("call", "Point", 1),
+    ("field", "y", 1), ("field", "x", 1), ("call", "Point", 1), ("field", "x", 1),
+    ("field", "x", 1), ("call", "fetch", 2), ("field", "x", 1)
+]
+outer, copy, inner, fetch = [s for s in move["calls"] if "arguments" in s]
+assert [updates[a:b] for a, b in outer["arguments"]] == [
+    b"y: Point(..p,).y", b"x: x", b". // base\n        . Point(x: p.x, ..fetch(p),)"
+]
+assert [updates[a:b] for a, b in copy["arguments"]] == [b"..p"]
+assert [updates[a:b] for a, b in inner["arguments"]] == [b"x: p.x", b"..fetch(p)"]
+assert [updates[a:b] for a, b in fetch["arguments"]] == [b"p"]
+assert updates[outer["callEnd"]:].startswith(b";") and inner["callEnd"] == outer["arguments"][-1][1]
+assert fetch["callEnd"] == inner["arguments"][-1][1]
+assert query(updates, "--at", str(updates.index(b"fetch")))["declarations"][0]["name"] == "fetch"
+assert query(updates, "--at", str(updates.index(b"..p") + 2))["cursor"]["kind"] == "enclosing"
+assert query(updates, "--path", "move", "fetch")["steps"][0]["kind"] == "call"
+assert [d["name"] for d in query(updates, "--impact", "fetch")["declarations"]] == ["move", "fetch"]
+
+# On incomplete input both known labels remain navigable. Unknown labels
+# never become reads or calls, and the missing base function stays visible.
+partial = b"record R(x:u64);fn f(p:R)->R{R(x:1,other:2,x:3,..missing(p))}"
+doc = query(partial, "--external", "--unresolved", "--arguments", "--name", "f")
+assert [(s["name"], s["target"]) for s in doc["declarations"][0]["calls"]] == [
+    ("R", 0), ("R", 0), ("R", 0), ("x", 0), ("x", 0), ("missing", None)
+]
+assert [s["name"] for s in doc["unresolved"]] == ["missing"]
+
 # An argument label does not turn its value into a type annotation.
 # Preserve real annotations inside an expression and skip unknown labels.
 partial = b"""record Box(x:u64);
