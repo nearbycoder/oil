@@ -128,6 +128,11 @@ edited document. For example, `(.a,.b) //= .default` fills missing,
 null or false fields, preserving zero and empty strings. The `|=`
 operator evaluates its filter on each selected value instead.
 
+Scalar builtin arguments can produce multiple results. For example,
+`[has(("x","y"))]` tests two keys, and `[pow((2,3);(3,4))]` returns
+`[8,27,16,81]`. Each result of the second argument starts a new
+evaluation of the first in `pow`, `atan2` and `setpath`.
+
 The evaluator uses bounded stacks for syntax and execution. General filters
 materialize intermediate results in the arena. A raw path can process an
 unbounded stream of small objects. Explicit `inputs`, including the summary

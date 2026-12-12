@@ -511,6 +511,16 @@ def test_assignments():
     compare(b'[1,2,3] 0 1 2 3', "-nc", 'input | (.[input] = input), [inputs]')
 
 
+def test_builtin_arguments():
+    compare(b'{"a":0,"b":false}', "-c", '[has(("a","missing","b")), getpath((["a"],["b"],[]))]')
+    compare(b'"aba"', "-c", '[split(("a","b","")), startswith(("a","b")), format(("json","base64"))]')
+    compare(b'[1,2,3]', "-c", '[contains(([1],[4])), index((2,3,4)), join((",","|"))]')
+    compare(b'{"a":1,"b":2}', "-c", 'setpath((["a"],["b"]); (3,4)), delpaths(([["a"]],[["b"]]))')
+    compare(b'', "-nc", '[pow((2,3);(3,4)), pow(2;empty), pow(empty;1), getpath(empty), select((1,0,false))]')
+    compare(b'2 3 4 5', "-nc", '[pow(input; (2,3)), pow(input; empty), inputs]')
+    compare(b'[0] [1]', "-nc", '[setpath(input; ("a","b"))]')
+
+
 def test_arithmetic():
     rng = random.Random(4590)
     pairs = [
@@ -847,6 +857,7 @@ if __name__ == "__main__":
     test_string_operators()
     test_array_operators()
     test_assignments()
+    test_builtin_arguments()
     test_arithmetic()
     test_reachable()
     test_pipe()

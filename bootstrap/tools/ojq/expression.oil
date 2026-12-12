@@ -1511,47 +1511,6 @@ fn x_getpath(input: u64, keys: u64) -> u64 needs { native } {
     }
 }
 
-fn x_call(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
-    let name = x_arg(code);
-    let a = x_right(code);
-    let b = x_third(code);
-    if a != 0 && (j_is(name, "map") || j_is(name, "map_values") || j_is(name, "group_by")
-            || j_is(name, "sort_by") || j_is(name, "unique_by") || j_is(name, "min_by") || j_is(name, "max_by")) {
-        x_map(f, name, input, a, state)
-    } else {
-        if a != 0 && (j_is(name, "all") || j_is(name, "any")) {
-            x_every(f, j_is(name, "any"), input, a, b, state)
-        } else {
-            if state == 0 && a != 0 {
-                x_eval(f, a, input, 1)
-            } else {
-                if state == 1 && b != 0 {
-                    j_put(f, 6, x_first(cell(12208)));
-                    x_eval(f, b, input, 2)
-                } else {
-                    let first = if a == 0 { 0 } else { if b == 0 { x_first(cell(12208)) } else { j_get(f, 6) } };
-                    let second = if b == 0 { 0 } else { x_first(cell(12208)) };
-                    if j_is(name, "select") && a != 0 {
-                        let stream = cell(12208);
-                        let unused = fold i in range(x_third(stream)) with at = x_arg(stream) {
-                            if cell(x_arg(at)) > 1 { x_emit(f, input) };
-                            cell(at)
-                        };
-                    } else {
-                        if j_is(name, "getpath") && first != 0 {
-                            x_emit(f, x_getpath(input, first))
-                        } else {
-                            if (a == 0 || first != 0) && (b == 0 || second != 0) {
-                                x_basic(f, name, input, first, second)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 fn x_object_step(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } {
     if state == 0 {
         let initial = j_empty(5);
@@ -2282,20 +2241,54 @@ fn x_regex_call(f: u64, code: u64, input: u64, state: u64) -> unit needs { nativ
     }
 }
 
-fn x_path_call(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } {
+// Scalar builtins evaluate arguments from right to left. Each result
+// of the second argument starts the first filter again, including reads
+// from input. An empty argument yields no calls.
+fn x_arguments(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
+    let name = x_arg(code);
+    let a = x_right(code);
+    let b = x_third(code);
     if state == 0 {
-        x_check(x_right(code) != 0);
-        x_eval(f, x_right(code), input, 1)
+        if b == 0 { x_eval(f, a, input, 2) } else { x_eval(f, b, input, 1) }
     } else {
-        let arg = x_first(cell(12208));
-        if state == 1 && j_is(x_arg(code), "setpath") {
-            x_check(x_third(code) != 0);
-            j_put(f, 6, arg);
-            x_eval(f, x_third(code), input, 2)
+        if state == 1 {
+            j_put(f, 6, x_arg(cell(12208)))
         } else {
-            if arg != 0 {
-                if state == 1 { x_emit(f, x_delete(input, arg)) } else { x_emit(f, x_setpath(input, j_get(f, 6), arg)) }
-            }
+            let second = if b == 0 { 0 } else { x_arg(j_get(f, 6)) };
+            let stream = cell(12208);
+            let select = j_is(name, "select");
+            let get = j_is(name, "getpath");
+            let set = j_is(name, "setpath");
+            let remove = j_is(name, "delpaths");
+            let unused = fold i in range(x_third(stream)) with at = x_arg(stream) {
+                let first = x_arg(at);
+                if cell(12209) == 0 {
+                    if select && cell(first) > 1 { x_emit(f, input) };
+                    if get { x_emit(f, x_getpath(input, first)) };
+                    if set { x_emit(f, x_setpath(input, first, second)) };
+                    if remove { x_emit(f, x_delete(input, first)) };
+                    if !select && !get && !set && !remove { x_basic(f, name, input, first, second) }
+                };
+                cell(at)
+            };
+            if b != 0 { j_put(f, 6, cell(j_get(f, 6))) }
+        };
+        if j_get(f, 6) != 0 && cell(12209) == 0 { x_eval(f, a, input, 2) }
+    }
+}
+
+fn x_call(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
+    let name = x_arg(code);
+    let a = x_right(code);
+    let b = x_third(code);
+    if a != 0 && (j_is(name, "map") || j_is(name, "map_values") || j_is(name, "group_by")
+            || j_is(name, "sort_by") || j_is(name, "unique_by") || j_is(name, "min_by") || j_is(name, "max_by")) {
+        x_map(f, name, input, a, state)
+    } else {
+        if a != 0 && (j_is(name, "all") || j_is(name, "any")) {
+            x_every(f, j_is(name, "any"), input, a, b, state)
+        } else {
+            if a == 0 { x_basic(f, name, input, 0, 0) } else { x_arguments(f, code, input, state) }
         }
     }
 }
@@ -2510,7 +2503,6 @@ fn x_dispatch(f: u64, code: u64, input: u64, state: u64) -> unit needs { native,
                 || j_is(name, "isempty") || j_is(name, "add") || j_is(name, "pick")) {
             j_set(12236, 13)
         };
-        if j_is(name, "setpath") || j_is(name, "delpaths") { j_set(12236, 3) };
         if j_is(name, "combinations") { j_set(12236, 4) };
         if j_is(name, "test") || j_is(name, "match") || j_is(name, "capture")
                 || j_is(name, "scan")
@@ -2529,7 +2521,6 @@ fn x_dispatch(f: u64, code: u64, input: u64, state: u64) -> unit needs { native,
         if kind == 2 { x_loop(f, code, input, state) };
         if kind == 12 { x_ranges(f, code, input, state) };
         if kind == 13 { x_stream_call(f, code, input, state) };
-        if kind == 3 { x_path_call(f, code, input, state) };
         if kind == 4 {
             if state == 0 && x_right(code) != 0 {
                 x_eval(f, x_right(code), input, 1)
