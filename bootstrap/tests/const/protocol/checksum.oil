@@ -1,0 +1,7 @@
+use units;
+
+const MASK: u64 = 256 * 256 - 1;
+
+fn checksum(value: u64) -> u64[0..=MASK] {
+    (value ^ HEADER) & MASK
+}

@@ -1,6 +1,6 @@
 // Oil's freestanding compiler. Dependency-ordered declarations. All locations are
 // byte offsets and all patching happens before opening the destination.
-// Cell addresses: header 0..116, 118 (117 reserved by ocheck), packed text 128..529999 (byte ranges
+// Cell addresses: header 0..116, 118..121 (117 reserved by ocheck), packed text 128..529999 (byte ranges
 // 1024..9999 builtins, 10000..4204303 input, 4210000..4239997 driver),
 // nominal descriptors 530000..538703, parameters 539001..547192,
 // enum widths 548000..548255, record type parameter counts 548256..548511,
@@ -10,8 +10,9 @@
 // frames 1721000..1729999, plans 1730000..1927199, code scratch 1930000..1999999,
 // ELF 2000000..4097151, range signatures 4097152..4113535, range pairs
 // 4113536..4129919, imports 4130000..4159115, ordered bodies
-// 4160000..4176383, record prefixes 4176384..4178431,
-// function name buckets 4180000..4188191.
+// 4160000..4176383, module prefixes 4176384..4178431, constant expression
+// stack 4178432..4179967, function name buckets 4180000..4188191,
+// constant buckets 4188192..4189215, constants 4189216..4193311.
 fn add(x: u64, y: u64) -> u64 {
     wrap_add(x, y)
 }
@@ -110,14 +111,16 @@ fn source_code(message: bytes) -> bytes needs { native } {
     if cell(28) != 0 {
         "io"
     } else {
-        if equal(message, "recursive call cycle") || equal(message, "unknown binding") || equal(message, "shadowed binding") || equal(message, "unknown function") {
+        if equal(message, "recursive call cycle") || equal(message, "unknown binding") || equal(message, "shadowed binding") || equal(message, "unknown function") ||
+            equal(message, "unknown constant") || equal(message, "duplicate constant") || equal(message, "invalid constant name") {
             "name"
         } else {
             if equal(message, "missing effect") || equal(message, "missing effect for run") {
                 "effect"
             } else {
                 if equal(message, "possible division by zero") || equal(message, "possible addition overflow") || equal(message, "possible underflow") || equal(message, "possible multiplication overflow") || equal(message, "slice outside workspace") ||
-                    equal(message, "empty integer range") || equal(message, "integer bound exceeds type") || equal(message, "integer overflow") || equal(message, "argument outside declared range") || equal(message, "return outside declared range") || equal(message, "binding outside declared range") || equal(message, "field outside declared range") {
+                    equal(message, "empty integer range") || equal(message, "integer bound exceeds type") || equal(message, "integer overflow") || equal(message, "constant outside declared range") ||
+                    equal(message, "argument outside declared range") || equal(message, "return outside declared range") || equal(message, "binding outside declared range") || equal(message, "field outside declared range") {
                     "range"
                 } else {
                     "check"
@@ -1178,6 +1181,34 @@ fn find_fn(name: u64) -> u64 needs { native } {
     }
 }
 
+// Reuse the low nine hash bits and the paired count/head layout. Each
+// constant has a packed name token and link, followed by its full u64.
+// Cell 119 counts published constants. Cells 120 and 121 hold the
+// expression stack depth and the current value while evaluating bounds.
+fn constant_bucket(name: u64) -> u64 needs { native } {
+    add(4188192, name_bucket(name) & 1023)
+}
+
+fn find_constant(name: u64) -> u64 needs { native } {
+    if cell(119) == 0 || kind(name) != 1 { 0 } else {
+        let bucket = constant_bucket(name);
+        fold i in range(cell(bucket)) with d = getn(bucket, 1) {
+            let row = cell(d);
+            if same(row & 2097151, name) { d } else { row / 2097152 }
+        }
+    }
+}
+
+// A named constant is a literal for range proofs and code selection.
+// Return a decimal token index, a constant descriptor or zero on a miss.
+fn integer_source(t: u64) -> u64 needs { native } {
+    if kind(t) == 2 { t } else { find_constant(t) }
+}
+
+fn integer_value(source: u64) -> u64 needs { native, args, stdout } {
+    if source <= 1048576 { number(source) } else { getn(source, 1) }
+}
+
 fn variable(i: u64) -> u64 {
     wrap_add(1720000, wrap_mul(i, 5))
 }
@@ -1194,7 +1225,7 @@ fn lookup(name: u64) -> u64 needs { native } {
 }
 
 fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
-    if name != 0 && lookup(name) != 0 {
+    if name != 0 && (lookup(name) != 0 || find_constant(name) != 0) {
         stop("shadowed binding", sub(pos(name), 10000))
     };
     // Check the whole value before reserve_fields adds anonymous slots.
@@ -1339,7 +1370,7 @@ fn type_parameters() -> unit needs { native, args, stdout } {
         let name = ident();
         let c = token_byte(name, 0);
         let at = sub(pos(name), 10000);
-        require(c >= 65 && c <= 90 && record_find(name) == 0, "invalid type parameter", at);
+        require(c >= 65 && c <= 90 && record_find(name) == 0 && find_constant(name) == 0, "invalid type parameter", at);
         require(variable_type(name) == 0, "duplicate type parameter", at);
         require(cell(106) < 4, "too many type parameters", at);
         put(107, cell(106), name);
@@ -1380,11 +1411,122 @@ fn unsigned_limit(t: u64) -> u64 needs { native } {
     }
 }
 
-fn endpoint(limit: u64) -> u64 needs { native, args, stdout } {
-    must(kind(cursor()) == 2, "expected integer bound");
-    let n = number(cursor());
-    must(n <= limit, "integer bound exceeds type");
+// The lexer already separates punctuation and recognizes every pair.
+// Most expression boundaries are commas or braces. Avoid rescanning
+// fourteen operator strings at every reduction.
+fn prec() -> u64 needs { native } {
+    let entry = cell(wrap_add(550000, cell(5)));
+    if ((entry / 8388608) & 7) != 4 {
+        0
+    } else {
+        let c = packed_get(entry / 67108864);
+        if (entry & 8388607) == 2 {
+            if c == 124 { 1 } else {
+                if c == 38 { 2 } else {
+                    if c == 33 || c == 61 { 3 } else {
+                        if c == 60 || c == 62 { 4 } else { 0 }
+                    }
+                }
+            }
+        } else {
+            if c == 60 || c == 62 { 4 } else {
+                if c == 124 { 5 } else {
+                    if c == 94 { 6 } else {
+                        if c == 38 { 7 } else {
+                            if c == 43 || c == 45 { 8 } else {
+                                if c == 42 || c == 47 || c == 37 { 9 } else { 0 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Reduce only the unsigned binary operators from prec(). Reject a bad
+// intermediate even when a subsequent operation would hide the overflow.
+fn constant_binary(op: u64, x: u64, y: u64) -> u64 needs { native, args, stdout } {
+    let symbol = token_byte(op, 0);
+    let at = sub(pos(op), 10000);
+    if symbol == 43 {
+        require(x <= sub(18446744073709551615, y), "possible addition overflow", at);
+        add(x, y)
+    } else { if symbol == 45 {
+        require(x >= y, "possible underflow", at);
+        sub(x, y)
+    } else { if symbol == 42 {
+        if y != 0 {
+            require(x <= 18446744073709551615 / y, "possible multiplication overflow", at)
+        };
+        mul(x, y)
+    } else { if symbol == 47 || symbol == 37 {
+        if y == 0 {
+            stop("possible division by zero", at);
+            0
+        } else { if symbol == 47 { x / y } else { x % y } }
+    } else {
+        if symbol == 38 { x & y } else { if symbol == 94 { x ^ y } else { x | y } }
+    }
+    } } }
+}
+
+// Each entry saves precedence, operator token and left operand. A zero
+// precedence marks an opening parenthesis. This stack is independent of
+// the function parser, which can be live while checking a local's bounds.
+fn constant_push(priority: u64) -> unit needs { native, args, stdout } {
+    must(cell(120) < 512, "constant expression nesting limit");
+    let p = add(4178432, mul(cell(120), 3));
+    set(p, priority);
+    put(p, 1, cursor());
+    put(p, 2, cell(121));
+    inc(120);
+    inc(5)
+}
+
+fn constant_operand(bound: bool) -> u64 needs { native, args, stdout } {
+    while at_word("(") { constant_push(0) };
+    let t = cursor();
+    if kind(t) == 1 && is_at(add(t, 1), "(") { stop("call in constant expression", offset()) };
+    let source = integer_source(t);
+    if source == 0 {
+        if bound { stop("expected integer bound", offset()) };
+        if kind(t) == 1 && !at_word("true") && !at_word("false") { stop("unknown constant", offset()) };
+        stop("expected constant expression", offset())
+    };
+    let n = integer_value(source);
     inc(5);
+    n
+}
+
+fn constant_expression(bound: bool) -> u64 needs { native, args, stdout } {
+    set(120, 0);
+    set(121, constant_operand(bound));
+    // Each step consumes an operator and operand, or pops one entry.
+    // Reduce ties first for the same left associativity as ordinary Oil.
+    while cell(120) != 0 || prec() >= 5 {
+        let priority = prec();
+        let p = add(4178429, mul(cell(120), 3));
+        if priority >= 5 && (cell(120) == 0 || priority > cell(p)) {
+            constant_push(priority);
+            set(121, constant_operand(bound))
+        } else {
+            dec(120);
+            if cell(p) == 0 {
+                need(")")
+            } else {
+                set(121, constant_binary(getn(p, 1), getn(p, 2), cell(121)))
+            }
+        }
+    };
+    must(prec() == 0, "expected unsigned constant operator");
+    cell(121)
+}
+
+fn endpoint(limit: u64) -> u64 needs { native, args, stdout } {
+    let start = offset();
+    let n = constant_expression(true);
+    require(n <= limit, "integer bound exceeds type", start);
     n
 }
 
@@ -1506,6 +1648,7 @@ fn nominal_declaration(variant: bool) -> u64 needs { native, args, stdout } {
     let c = token_byte(name, 0);
     let at = sub(pos(name), 10000);
     require(c >= 65 && c <= 90, if variant { "enum name must start with an uppercase letter" } else { "record name must start with an uppercase letter" }, at);
+    require(find_constant(name) == 0, "duplicate constant", at);
     require(record_find(name) == 0 && find_fn(name) == 0, "duplicate record", at);
     require(cell(97) < 256, "too many records", at);
     let d = record_slot(cell(97));
@@ -1834,6 +1977,37 @@ fn failed_name(name: u64) -> bool needs { native } {
         };
         cell(92) != 0
     }
+}
+
+// Reject names that would be parsed as literals, control flow or special
+// forms instead of a constant read. Other identifiers remain contextual.
+fn constant_declaration() -> unit needs { native, args, stdout } {
+    let name = ident();
+    let at = sub(pos(name), 10000);
+    require(!special(name) && !is_at(name, "true") && !is_at(name, "false") &&
+        !is_at(name, "if") && !is_at(name, "while") && !is_at(name, "for") &&
+        !is_at(name, "fold") && !is_at(name, "match") && !is_at(name, "let") &&
+        !is_at(name, "try") && !is_at(name, "break") && !is_at(name, "continue"),
+        "invalid constant name", at);
+    require(find_constant(name) == 0 && record_find(name) == 0 && find_fn(name) == 0 &&
+        !is_at(name, "print") && !is_at(name, "write"), "duplicate constant", at);
+    require(cell(119) < 2048, "too many constants", at);
+    need(":");
+    must(at_word("u64"), "expected u64 constant");
+    let declared = typename();
+    need("=");
+    let value = constant_expression(false);
+    require(value >= cell(70) && value <= cell(71), "constant outside declared range", at);
+    must(eat(";"), "missing constant terminator");
+    // Publish only a complete declaration. A self-reference or a forward
+    // reference therefore fails at its use, without a dependency walk.
+    let bucket = constant_bucket(name);
+    let d = add(4189216, mul(cell(119), 2));
+    set(d, name | mul(getn(bucket, 1), 2097152));
+    put(d, 1, value);
+    put(bucket, 1, d);
+    inc(bucket);
+    inc(119)
 }
 
 // 96 is 0 during ordinary compilation, 1 when a function needs a later
@@ -2256,8 +2430,10 @@ fn uses_variable(t: u64, v: u64) -> bool needs { native } {
 
 fn header() -> unit needs { native, args, stdout } {
     let exported = eat("export");
+    must(!at_word("const"), "constants must precede functions");
     need("fn");
     let name = ident();
+    require(find_constant(name) == 0, "duplicate constant", sub(pos(name), 10000));
     if cell(97) != 0 { require(record_find(name) == 0, "duplicate function", sub(pos(name), 10000)) };
     must(!special(name) && !is_at(name, "match") && find_fn(name) == 0 && !is_at(name, "print") && !is_at(name, "write"), "duplicate function");
     if eat("<") {
@@ -2343,39 +2519,6 @@ fn header() -> unit needs { native, args, stdout } {
     let body = put_cell(wrap_add(root, 8), wrap_add(cell(5), 1));
     prologue();
     block(ret)
-}
-
-// The lexer already separates punctuation and recognizes every pair.
-// Most expression boundaries are commas or braces. Avoid rescanning
-// fourteen operator strings at every reduction.
-fn prec() -> u64 needs { native } {
-    let entry = cell(wrap_add(550000, cell(5)));
-    if ((entry / 8388608) & 7) != 4 {
-        0
-    } else {
-        let c = packed_get(entry / 67108864);
-        if (entry & 8388607) == 2 {
-            if c == 124 { 1 } else {
-                if c == 38 { 2 } else {
-                    if c == 33 || c == 61 { 3 } else {
-                        if c == 60 || c == 62 { 4 } else { 0 }
-                    }
-                }
-            }
-        } else {
-            if c == 60 || c == 62 { 4 } else {
-                if c == 124 { 5 } else {
-                    if c == 94 { 6 } else {
-                        if c == 38 { 7 } else {
-                            if c == 43 || c == 45 { 8 } else {
-                                if c == 42 || c == 47 || c == 37 { 9 } else { 0 }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 // Finish validating an infix operation before selecting any instruction.
@@ -2688,7 +2831,7 @@ fn combine_literal(op: u64, n: u64) -> unit needs { native, args, stdout } {
 }
 
 fn compact_operand(op: u64, token_index: u64, value: u64, site: u64) -> bool needs { native, args, stdout } {
-    if kind(token_index) == 2 {
+    if integer_source(token_index) != 0 {
         set(1, site);
         combine_literal(op, value);
         true
@@ -2807,7 +2950,7 @@ fn apply_operator(op: u64, priority: u64, symbol: u64) -> unit needs { native, a
         } else {
             let one = cursor() == add(op, 2);
             if !(one && (if symbol == 47 || symbol == 37 {
-                kind(add(op, 1)) == 2 && literal_division(op, lo)
+                integer_source(add(op, 1)) != 0 && literal_division(op, lo)
             } else {
                 compact_operand(symbol, add(op, 1), lo, f(7))
             })) {
@@ -2882,7 +3025,7 @@ fn scalar_call(name: u64) -> bool needs { native, args, stdout } {
     } else {
         let store = is_at(name, "put_cell");
         if store || is_at(name, "cell") {
-            if !store && cursor() == add(name, 4) && kind(add(name, 2)) == 2 &&
+            if !store && cursor() == add(name, 4) && integer_source(add(name, 2)) != 0 &&
                 f(5) < (if arm() { 4096 } else { 4194304 }) {
                 // Only cell(<one literal>) can lose its index evaluation. On
                 // ARM the load supplies a scaled 12-bit displacement from x2.
@@ -3536,8 +3679,10 @@ fn variant_payload() -> unit needs { native, args, stdout } {
 
 fn simple(t: u64) -> unit needs { native, args, stdout } {
     inc(5);
-    if kind(t) == 2 {
-        let x = number(t);
+    let source = integer_source(t);
+    if source != 0 {
+        if source != t && at_word("(") { stop("constant is not callable", sub(pos(t), 10000)) };
+        let x = integer_value(source);
         immediate(x);
         result_type(1);
         set(17, x);
@@ -3702,13 +3847,14 @@ fn comparison_guard() -> unit needs { native, args, stdout } {
     save(12, 0);
     if cursor() == add(start, 3) {
         let right = add(start, 2);
-        let reversed = kind(start) == 2;
+        let left = integer_source(start);
+        let reversed = left != 0;
         let name = if reversed { right } else { start };
-        let value = if reversed { start } else { right };
-        if kind(name) == 1 && kind(value) == 2 {
+        let value = if reversed { left } else { integer_source(right) };
+        if kind(name) == 1 && value != 0 {
             let v = lookup(name);
             if v != 0 && getn(v, 1) == 1 {
-                split_guard(v, add(start, 1), number(value), reversed)
+                split_guard(v, add(start, 1), integer_value(value), reversed)
             }
         }
     }
@@ -4129,9 +4275,11 @@ fn discover_header(t: u64) -> unit needs { native, args, stdout } {
         } else {
             set(5, t);
             let exported = eat("export");
+            must(!at_word("const"), "constants must precede functions");
             need("fn");
             ident()
         };
+        require(find_constant(name) == 0, "duplicate constant", sub(pos(name), 10000));
         let bucket = name_bucket(name);
         // A nonempty bucket can include the compiled prefix.
         let previous = cell(wrap_add(bucket, 1));
@@ -4681,12 +4829,16 @@ fn dependency(d: u64, t: u64) -> u64 needs { native, args, fs, stdin, stdout } {
     }
 }
 
-// A module may contribute record and enum declarations before its functions.
-// Remember only the starts of such prefixes in the final token stream.
-// There are at most 2048 modules. The order scratch is free until DFS.
-fn mark_records(t: u64, destination: u64) -> unit needs { native } {
-    if is_at(t, "record") || is_at(t, "enum") {
-        put(4176384, cell(100), destination);
+fn module_prefix(t: u64) -> bool needs { native } {
+    is_at(t, "record") || is_at(t, "enum") || is_at(t, "const")
+}
+
+// Keep both token boundaries in the final stream. An unfinished constant
+// in a dependency cannot borrow its last operand or semicolon from a caller.
+fn mark_prefix(t: u64, end: u64, destination: u64) -> unit needs { native } {
+    if module_prefix(t) {
+        let limit = add(destination, sub(end, t));
+        put(4176384, cell(100), destination | mul(limit, 2097152));
         inc(100)
     }
 }
@@ -4694,25 +4846,33 @@ fn mark_records(t: u64, destination: u64) -> unit needs { native } {
 // Stable partition before parsing, using the now idle import scratch.
 // This keeps original byte spans and the token count, and lets a type
 // from a later file appear in a signature or an earlier function body.
-fn group_records(first: u64) -> unit needs { native, args, stdout } {
-    if cell(100) > 1 || (cell(100) == 1 && cell(4176384) != first) {
+fn group_prefixes(first: u64) -> unit needs { native, args, stdout } {
+    if cell(100) > 1 || (cell(100) == 1 && (cell(4176384) % 2097152 != first || cell(86) != 0)) {
         set(101, first);
         set(102, first);
         set(103, 0);
         for i in range(add(cell(100), 1)) {
-            let next = if i == cell(100) { cell(4) } else { getn(4176384, i) };
-            must(next >= cell(101), "expected record terminator");
+            let bounds = if i == cell(100) { cell(4) } else { getn(4176384, i) };
+            let next = bounds % 2097152;
+            // Explicit input fragments can split a declaration. With
+            // imports, keep every prefix inside its original module.
+            let boundary = if cell(86) != 0 { bounds / 2097152 } else {
+                if add(i, 1) < cell(100) { getn(4176384, add(i, 1)) % 2097152 } else { cell(4) }
+            };
             for k in range(sub(next, cell(101))) {
                 put(3000000, cell(103), cell(token(add(cell(101), k))));
                 inc(103)
             };
             set(101, next);
-            let boundary = if add(i, 1) < cell(100) { getn(4176384, add(i, 1)) } else { cell(4) };
-            while cell(101) < boundary && (is_at(cell(101), "record") || is_at(cell(101), "enum")) {
-                let terminator = if is_at(cell(101), "record") { ";" } else { "}" };
+            while cell(101) < boundary && module_prefix(cell(101)) {
+                let at = sub(pos(cell(101)), 10000);
+                let constant = is_at(cell(101), "const");
+                let terminator = if is_at(cell(101), "enum") { "}" } else { ";" };
                 set(104, 0);
                 while cell(104) == 0 {
-                    require(cell(101) < boundary, "missing record terminator", sub(pos(next), 10000));
+                    if cell(101) >= boundary {
+                        stop(if constant { "missing constant terminator" } else { "missing record terminator" }, at)
+                    };
                     if is_at(cell(101), terminator) { set(104, 1) };
                     set(token(cell(102)), cell(token(cell(101))));
                     inc(101);
@@ -4722,13 +4882,15 @@ fn group_records(first: u64) -> unit needs { native, args, stdout } {
         };
         for i in range(cell(103)) { set(token(add(cell(102), i)), getn(3000000, i)) }
     };
-    while at_word("record") || at_word("enum") {
-        if eat("record") { record_declaration() } else { need("enum"); enum_declaration() }
+    while module_prefix(cursor()) {
+        if eat("const") { constant_declaration() } else {
+            if eat("record") { record_declaration() } else { need("enum"); enum_declaration() }
+        }
     }
 }
 
 // An imported file must close its own delimiters. Check while copying
-// tokens, before DFS order or record grouping can hide a file boundary.
+// tokens, before DFS order or prefix grouping can hide a file boundary.
 // The code emitter's scratch is idle until declaration parsing starts.
 fn module_delimiter(entry: u64, depth: u64) -> u64 needs { native, args, stdout } {
     let p = entry / 67108864;
@@ -4787,7 +4949,7 @@ fn visit_module() -> unit needs { native, args, fs, stdin, stdout } {
             set(83, child)
         }
     } else {
-        if t < end { mark_records(t, add(cursor(), cell(84))) };
+        if t < end { mark_prefix(t, end, add(cursor(), cell(84))) };
         let parent = getn(d, 7);
         // Multiple explicit inputs can split a function. Imported files
         // must balance independently, even if also listed on the command line.
@@ -4820,7 +4982,7 @@ fn load_imports() -> unit needs { native, args, fs, stdin, stdout } {
         let next = if add(i, 1) == root_count { cell(4) } else { module_end(t, getn(d, 4)) };
         put(d, 5, t);
         put(d, 6, next);
-        if t < next { mark_records(t, t) };
+        if t < next { mark_prefix(t, next, t) };
         if t < next && is_at(t, "use") { set(86, 1) };
         next
     };
@@ -4860,7 +5022,7 @@ fn load_imports() -> unit needs { native, args, fs, stdin, stdout } {
         set(4, sub(add(first, cell(84)), 1));
         tok(getn(module_slot(sub(cell(81), 1)), 4), 0, 0)
     };
-    group_records(first)
+    group_prefixes(first)
 }
 
 // A forward reference restarts the same function. A rejected body
@@ -4942,6 +5104,9 @@ fn compile() -> unit needs { native, args, fs, stdin, stdout } {
             lex_span(4210000, cell(23));
             tok(cell(23), 0, 0);
             must(add(cell(4), cell(85)) <= 1048576, "too many tokens");
+            // User constants have already been inlined. Keep them out
+            // of the private driver's local namespace (e.g. i and n).
+            set(119, 0);
             declarations(false);
             set(11, getn(by_label("$driver"), 1))
         } else {

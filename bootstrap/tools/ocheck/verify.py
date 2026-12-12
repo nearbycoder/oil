@@ -10,6 +10,15 @@ from pathlib import Path
 
 
 TINY = b"fn main()->unit{}"
+GENERIC = b"record A<T>(x:T);fn main()->unit{let a:A<bool>=A(true);}"
+GUARDED = (b"enum A{B(bool),N(u64)}fn main()->unit{let a:A=A.B(true);let x=match a{"
+           b"A.B(b) if b {1} A.N(n) {n} A.B(b) {0}};}")
+UNCOVERED = b"enum A{B(bool)}fn main()->unit{let x=match A.B(true){A.B(b) if b {1}};}"
+FORWARD = b"fn main()->unit{foo()}fn foo()->unit{}"
+UNKNOWN = b"fn main()->unit{foo()}"
+USER_RESET = b"fn restart_check()->unit{}fn main()->unit{restart_check()}"
+UNKNOWN_RESET = b"fn main()->unit{restart_check()}"
+TWO_ERRORS = b"fn f()->unit{let x=bad;}fn main()->unit{let y=wrong;}"
 VALID = [
     TINY,
     b"// no trailing LF\nfn main()->unit{}//",
@@ -18,13 +27,14 @@ VALID = [
     b"fn main()->unit{let x=pixel_capacity();}",
     b"fn f(x:u8)->u16{x}fn main()->unit{let a=f(255);}",
     b"fn f(x:u64)->u64{x}fn main()->unit{let a=f(70000);}",
-    b"record A<T>(x:T);fn main()->unit{let a:A<bool>=A(true);}",
+    GENERIC,
+    GUARDED,
     b"enum A{B(bool)}fn main()->unit{let a:A=A.B(true);}",
     b"record A(n:u8);fn main()->unit{let a=A(1);}",
     b"enum A{B(bool)}fn main()->unit{let a=A.B(false);}",
     b"fn act(x:u64,b:bool)->result{ok(x)}fn main()->unit{let a=defer(act,1);}",
-    b"fn main()->unit{foo()}fn foo()->unit{}",
-    b"fn restart_check()->unit{}fn main()->unit{restart_check()}",
+    FORWARD,
+    USER_RESET,
     b'fn main()->unit{let a="' + b"a" * 64000 + b'";}',
     TINY.ljust(65536),
     (b"fn main()->unit{let x=f0();}" + b"".join(
@@ -33,8 +43,10 @@ VALID = [
 ]
 INVALID = [
     b"",
-    b"fn main()->unit{foo()}",
-    b"fn main()->unit{restart_check()}",
+    UNKNOWN,
+    UNKNOWN_RESET,
+    UNCOVERED,
+    TWO_ERRORS,
     b"fn main()->unit{let a=A(1);}",
     b"fn f(x:u8)->u16{x}fn main()->unit{let a=f(256);}",
     b"fn main()->unit{let x=1/0;}",
@@ -78,7 +90,11 @@ def verify(folder, app, seed):
     for _ in range(5):
         requests += rng.sample(VALID, len(VALID))
         requests += rng.sample(VALID + INVALID, len(oracle))
-    requests += [VALID[10], INVALID[1], VALID[11], INVALID[2], TINY] * 100
+    # Exercise specific transitions even if the fixture lists change.
+    # Reuse a generic record slot for an enum and recover from a pending
+    # guard. A name declared in one frame must be unknown in the next.
+    requests += [GENERIC, GUARDED, UNCOVERED, GUARDED, TWO_ERRORS, TINY] * 10
+    requests += [FORWARD, UNKNOWN, USER_RESET, UNKNOWN_RESET, TINY] * 100
     proc = execute([*app, label], b"".join(map(frame, requests)))
     assert not proc.stderr
     for i, (source, line) in enumerate(zip(requests, proc.stdout.splitlines(True), strict=True)):
@@ -99,7 +115,7 @@ def verify(folder, app, seed):
     with subprocess.Popen(app, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE) as child:
         try:
-            for source in [TINY, b"", VALID[5], INVALID[1], TINY]:
+            for source in [TINY, b"", FORWARD, UNKNOWN, TINY]:
                 for byte in frame(source):
                     child.stdin.write(bytes([byte]))
                     child.stdin.flush()

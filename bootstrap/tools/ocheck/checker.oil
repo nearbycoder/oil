@@ -51,6 +51,9 @@ fn clear_request() -> unit needs { native } {
     clear_slots(4097152, wrap_add(cell(6), 1));
     clear_slots(4113536, wrap_mul(cell(72), 2));
     clear_slots(4160000, cell(94));
+    // The expression stack is overwritten on push. Clear the bucket
+    // links and live constant rows before restoring the empty header.
+    if cell(119) != 0 { clear_slots(4188192, wrap_add(1024, wrap_mul(cell(119), 2))) };
     let header = packed_copy(0, wrap_mul(4130200, 8), 1024);
     let buckets = packed_copy(wrap_mul(4180000, 8), wrap_mul(4130400, 8), 65536);
     let image = packed_copy(16000000, wrap_mul(4140000, 8), pc());

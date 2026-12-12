@@ -1,0 +1,22 @@
+use frame;
+use checksum;
+
+const LIMIT: u64 = MAX_BODY / WORD;
+
+fn main() -> unit needs { stdout } {
+    let base = Frame(HEADER);
+    let full = Frame(length: (LIMIT * WORD) + HEADER, ..base);
+    print(words(Packet.Data(full)));
+    print(words(Packet.Data(base)));
+    print(checksum(MASK))
+}
+
+fn words(packet: Packet) -> u64[0..=LIMIT] {
+    match packet {
+        Packet.Data(frame) {
+            let length: u64[0..=(LIMIT + 1) * WORD - WORD] = payload(frame);
+            length / WORD
+        }
+        Packet.Empty(flag) { 0 }
+    }
+}

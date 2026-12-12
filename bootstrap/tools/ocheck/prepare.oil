@@ -44,14 +44,14 @@ fn main() -> unit needs { native, stdin, stdout } {
     let exit = boundary(location, end, "fn diagnostic_end(");
     let issue = boundary(exit, end, "fn diagnostic(");
     let model = boundary(issue, end, "fn sim_byte(");
-    let records = boundary(model, end, "fn group_records(");
-    let imports = boundary(records, end, "fn module_delimiter(");
+    let prefixes = boundary(model, end, "fn module_prefix(");
+    let imports = boundary(prefixes, end, "fn module_delimiter(");
     let loader = boundary(imports, end, "fn load_imports(");
     let bodies = boundary(wrap_add(loader, 1), end, "fn ");
     let driver = boundary(bodies, end, "fn compile(");
     include(1024, paths);
     include(location, exit);
     include(issue, model);
-    include(records, imports);
+    include(prefixes, imports);
     include(bodies, driver)
 }

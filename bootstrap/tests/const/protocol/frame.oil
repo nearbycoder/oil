@@ -1,0 +1,10 @@
+use units;
+
+const CAPACITY: u64 = 256 * WORD;
+record Frame(length: u64[HEADER..=CAPACITY - WORD]);
+const MAX_BODY: u64[WORD..=CAPACITY - HEADER] = CAPACITY - (HEADER + WORD);
+enum Packet { Data(Frame), Empty(bool) }
+
+fn payload(frame: Frame) -> u64[0..=MAX_BODY] {
+    frame.length - HEADER
+}

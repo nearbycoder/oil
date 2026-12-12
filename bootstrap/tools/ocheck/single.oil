@@ -14,8 +14,8 @@ fn finish_runtime() -> unit needs { native, args, stdout } {
 fn single_source() -> unit needs { native, args, stdout } {
     lex();
     if at_word("use") { stop("ocheck does not support imports", offset()) };
-    // With one source all record and enum declarations already form a prefix.
-    group_records(cursor());
+    // With one source constants, records and enums already form a prefix.
+    group_prefixes(cursor());
     declarations(true);
     if at_word("model") { stop("ocheck does not support models", offset()) };
     must(cell(11) != 0, "missing main");
