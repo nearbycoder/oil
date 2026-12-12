@@ -799,10 +799,9 @@ fn jb_delimited(input: u64, mode: u64) -> u64 needs { native, stdout } {
     let array = cell(input) == 5;
     let count = if array { j_get(input, 3) } else { 1 };
     let separator = if mode == 9 { 9 } else { if mode == 34 { 44 } else { 32 } };
-    let text = j_alloc(1);
+    let text = j_capture();
     let flags = cell(8);
     j_set(8, 2);
-    j_set(12180, 1);
     if array { j_set(12131, j_get(input, 1)) };
     let valid = fold i in range(count) with good = true {
         let node = if array { j_get(cell(12131), 1) } else { input };
@@ -817,9 +816,9 @@ fn jb_delimited(input: u64, mode: u64) -> u64 needs { native, stdout } {
             true
         } else { false }
     };
-    j_set(12180, 0);
     j_set(8, flags);
-    if valid { j_scalar(4, j_end_text(text)) } else { j_set(4, text); 0 }
+    let captured = j_finish_capture(text);
+    if valid { j_scalar(4, captured) } else { j_set(4, text); 0 }
 }
 
 fn jb_html_char(c: u64) -> bytes {
@@ -854,6 +853,50 @@ fn jb_escape(text: u64, uri: bool) -> u64 needs { native } {
         }
     };
     j_scalar(4, j_end_text(output))
+}
+
+// Count the lead plus any valid continuation bytes without crossing the
+// end of decoded text. Invalid leads consume a single byte.
+fn jb_sequence(text: u64, start: u64) -> u64 needs { native } {
+    let c = jb_at(text, start);
+    if c < 194 || c > 244 { 1 } else {
+        fold i in range(wrap_sub(jb_width(c), 1)) with size = 1 {
+            let next = jb_peek(text, wrap_add(start, size));
+            if next >= 128 && next <= 191 { wrap_add(size, 1) } else { size }
+        }
+    }
+}
+
+fn jb_valid_utf8(text: u64, start: u64, width: u64) -> bool needs { native } {
+    let c = jb_at(text, start);
+    let second = jb_peek(text, wrap_add(start, 1));
+    c < 128 || (c >= 194 && c <= 244 && jb_width(c) == width
+        && (c != 224 || second >= 160) && (c != 237 || second < 160)
+        && (c != 240 || second >= 144) && (c != 244 || second < 144))
+}
+
+fn jb_urid(text: u64) -> u64 needs { native } {
+    let output = j_alloc(1);
+    j_set(12131, 0);
+    j_set(12132, 1);
+    while cell(12131) < cell(text) && cell(12132) == 1 {
+        let c = jb_at(text, cell(12131));
+        j_inc(12131);
+        if c == 37 {
+            let a = ascii_hex_value(jb_peek(text, cell(12131)));
+            let b = ascii_hex_value(jb_peek(text, wrap_add(cell(12131), 1)));
+            if a < 16 && b < 16 { j_append(wrap_mul(a, 16) | b) } else { j_set(12132, 0) };
+            j_set(12131, wrap_add(cell(12131), 2))
+        } else { j_append(c) }
+    };
+    let decoded = j_end_text(output);
+    j_set(12131, 0);
+    while cell(12131) < cell(decoded) && cell(12132) == 1 {
+        let size = jb_sequence(decoded, cell(12131));
+        if !jb_valid_utf8(decoded, cell(12131), size) { j_set(12132, 0) };
+        j_set(12131, wrap_add(cell(12131), size))
+    };
+    if cell(12132) == 0 { j_set(4, output); 0 } else { j_scalar(4, output) }
 }
 
 fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { native, stdin, stdout } {
@@ -978,6 +1021,9 @@ fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { nati
         if j_is(name, "json") { j_set(12120, j_scalar(4, j_tojson(input))) };
         if j_is(name, "uri") { j_set(12120, jb_escape(jb_string(input), true)) };
         if j_is(name, "html") { j_set(12120, jb_escape(jb_string(input), false)) }
+    };
+    if first == 0 && second == 0 && j_is(name, "urid") {
+        j_set(12120, jb_urid(jb_string(input)))
     };
     cell(12120)
 }

@@ -138,6 +138,9 @@ def cases():
                        "https://example.org/file?a+b=x y#frag", {"a": ["<💧>", '"', False, 8e-10]}]
     for name in ("@text", "@json", "@uri", "@html"):
         yield name, [[v] for v in markup]
+    encoded = ["%00", "a%00b", "%41%20%42%2b+", "%E2%82%AC", "%f0%9f%aa%94", "õ +%20",
+               "%ed%a0%80", "%F4%90%80%80", "%c0%80", "%FF", "%00%", "a%1", "%1z", "%e2%82"]
+    yield "@urid", [[v] for v in markup + encoded]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)
