@@ -114,6 +114,9 @@ Guard unsigned division with if d != 0. Nest comparisons for multiple bounds.
 Explicit policies include wrap_add, wrap_sub, wrap_mul, sat_add and sat_sub.
 
 For signed arithmetic give the expression i64 context before computing.
+Use i8, i16 or i32 for checked full-word bounds on arguments, returns,
+locals and fields. For example fn delta(a:i8,b:i8)->i16{a-b}.
+The checker proves the result fits. No truncation is inserted.
 Use let n: i64 = 1 - 2; or fn delta(x:i64[-20..=20])->i64{x-1}.
 Do not mix signed and unsigned bindings. Prove every intermediate fits.
 For a signed divisor use separate positive and negative branches. Both /
@@ -190,6 +193,9 @@ line comments. Keep the original. Run ofmt --compact --json < FILE
 on the same bytes to obtain [ordinal, start, end, compactStart,
 compactEnd] for each token. Offsets are zero-based bytes and ends
 are exclusive. Gaps and EOF have no row. Check edits on the original.
+To map diagnostic byte offsets back to the original source file use
+ounmap --expect-input SHA256 ORIGINAL COMPACT MAP BYTE [BYTE ...].
+Pin the original source hash before editing. Use a separate map per file.
 
 Start locked projects with a passing full suite.
 

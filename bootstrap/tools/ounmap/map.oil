@@ -1,0 +1,117 @@
+// The canonical map can exceed the entire native scratch arena. Consume
+// it a block at a time, checking each wire byte against the expected row.
+const MAP_READ: u64 = 40;
+const CURSOR: u64 = 41;
+const END: u64 = 42;
+const ORDINAL: u64 = 43;
+const INPUT_END: u64 = 44;
+const OUTPUT_AT: u64 = 45;
+
+fn next_byte() -> u64 needs { native, stdin, stdout } {
+    if cell(CURSOR) == cell(END) {
+        let n = read_block(STREAM, 65536);
+        add_to(MAP_READ, n);
+        set(CURSOR, STREAM);
+        set(END, wrap_add(STREAM, n))
+    };
+    if cell(CURSOR) == cell(END) { 256 } else {
+        let c = packed_get(cell(CURSOR));
+        add_to(CURSOR, 1);
+        c
+    }
+}
+
+fn expect(c: u64) -> unit needs { native, stdin, stdout } {
+    if next_byte() != c { reject("map") }
+}
+
+fn literal(text: bytes) -> unit needs { native, stdin, stdout } {
+    for i in range(len(text)) { expect(byte_or(text, i, 0)) }
+}
+
+// All expected integers are bounded by the 2 MiB source limit. Match
+// their unique decimal representation without parsing unchecked values.
+fn number(n: u64) -> unit needs { native, stdin, stdout } {
+    let done = fold i in range(7) with scale = 1000000 {
+        if scale > 0 {
+            if n >= scale || scale == 1 { expect(48 + (n / scale) % 10) }
+        };
+        scale / 10
+    };
+}
+
+fn row(start: u64, left: u64, n: u64) -> unit needs { native, stdin, stdout } {
+    let index = cell(ORDINAL);
+    if index != 0 { expect(44) };
+    expect(91);
+    number(index); expect(44);
+    number(start); expect(44);
+    number(wrap_add(start, n)); expect(44);
+    number(left); expect(44);
+    number(wrap_add(left, n)); expect(93);
+    match_queries(index, start, left, n);
+    add_to(ORDINAL, 1)
+}
+
+fn separator(prev: u64, i: u64) -> bool needs { native } {
+    let k = kind(prev);
+    let a = source_byte(start_of(prev));
+    let b = source_byte(start_of(i));
+    if k == 256 || k == 257 {
+        kind(i) == 256 || kind(i) == 257
+    } else {
+        if k == 260 || a == 46 { b == 61 } else {
+            width(prev) == 1 && (pair(a, b) || (a == 47 && b == 47))
+        }
+    }
+}
+
+fn consume(c: u64) -> unit needs { native, stdout } {
+    let at = cell(OUTPUT_AT);
+    if at >= cell(OUTPUT_SIZE) || packed_get(wrap_add(COMPACT, at)) != c { reject("compact") };
+    add_to(OUTPUT_AT, 1)
+}
+
+// The formatter groups '..=' as a range marker. The compiler counts
+// two dots then scans the contiguous equals signs as pairs from the left.
+fn range_rows(start: u64, left: u64, n: u64) -> unit needs { native, stdin, stdout } {
+    row(start, left, 1);
+    row(wrap_add(start, 1), wrap_add(left, 1), 1);
+    set(46, 2);
+    while cell(46) < n {
+        let j = cell(46);
+        let count = if wrap_add(j, 1) < n { 2 } else { 1 };
+        row(wrap_add(start, j), wrap_add(left, j), count);
+        add_to(46, count)
+    }
+}
+
+fn verify_map() -> unit needs { native, stdin, stdout } {
+    literal("{\"schema\":\"oil.compact.v1\",\"ok\":true,\"inputBytes\":");
+    number(cell(0));
+    literal(",\"outputBytes\":");
+    number(cell(OUTPUT_SIZE));
+    literal(",\"tokens\":[");
+    let last = fold t in range(cell(4)) with prev = 0 {
+        let i = wrap_add(t, 1);
+        let start = start_of(i);
+        if kind(i) == 258 || start < cell(INPUT_END) {
+            prev
+        } else {
+            if prev != 0 && separator(prev, i) { consume(32) };
+            let left = cell(OUTPUT_AT);
+            set(INPUT_END, wrap_add(start, width(i)));
+            if kind(i) == 260 {
+                while source_byte(cell(INPUT_END)) == 61 { add_to(INPUT_END, 1) }
+            };
+            let n = wrap_sub(cell(INPUT_END), start);
+            for j in range(n) { consume(source_byte(wrap_add(start, j))) };
+            if kind(i) == 260 { range_rows(start, left, n) } else { row(start, left, n) };
+            i
+        }
+    };
+    consume(10);
+    if cell(OUTPUT_AT) != cell(OUTPUT_SIZE) { reject("compact") };
+    literal("]}\n");
+    expect(256)
+}

@@ -43,6 +43,7 @@ python3 -IB bootstrap/tests/narrow/verify.py
 python3 -IB bootstrap/tests/callbacks/verify.py
 python3 -IB bootstrap/tests/reachable/verify.py
 python3 -IB bootstrap/tests/signed-native/verify.py
+bootstrap/tests/signed-narrow/verify.sh bootstrap/seeds
 python3 -IB bootstrap/tests/multi/verify.py
 python3 -IB bootstrap/tests/compact/verify.py
 bootstrap/tests/typed-effects/verify.sh bootstrap/seeds
@@ -106,7 +107,7 @@ bootstrap/examples/agent-cycle/verify.sh
 python3 -IB bootstrap/examples/stack-trace/verify.py
 for target in wasm windows macos macos-x64; do bootstrap/targets/"$target"/verify.sh; done
 for command in opack oproject oagent odelta orepair ofield oguard ocheck osession ofix oheal obatch orename oloan oresource ovis oeffects oaddr odescribe ocycle olsp oformat oarray oprotocol \
-    ogrep ofd odu ojq oawk ofmt oindex olint odoc owc ohead otail ocut ouniq opaste otr; do
+    ogrep ofd odu ojq oawk ofmt ounmap oindex olint odoc owc ohead otail ocut ouniq opaste otr; do
     bootstrap/tools/"$command"/verify.sh
 done
 bootstrap/reference/rebuild.sh
