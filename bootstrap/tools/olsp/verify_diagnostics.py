@@ -100,6 +100,7 @@ def stream(checker, regular, compiler):
         "fn main()->unit{f(false)}fn f(n:u64)->unit{}", valid,
     ]
     cases.extend(text for _, _, text, _ in array_get_edits())
+    cases.extend(text for _, _, text, _ in array_set_edits())
     messages = [packet(text) for text in cases]
     expected = subprocess.check_output([*regular, "--stats", label], input=b"".join(messages),
                                        timeout=15).splitlines(keepends=True)
@@ -339,11 +340,83 @@ def array_get_edits():
     ]
 
 
-def published_edits(server, checker, compiler, edits):
-    caps = {"textDocument": {"publishDiagnostics": {"relatedInformation": True}}}
-    data = rpc("initialize", 0, {"capabilities": caps})
+def array_set_edits():
+    def update(args):
+        return ('fn main()->unit{\r\nlet s="α🌱";let a=[4/2,5];'
+                f'let r:result<[u64;2],u64>=array_set({args});'
+                'let y=match r{ok(b){b[1]}err(e){e/1}};}\r'
+                'private fn value(x:u8)->u64{let s="λ🍋";x/2}')
+
+    hit = update("a,1,value(8/2)")
+    miss = update("a,2,value(8/2)")
+    grown = update("a,2,value(8/2+1)")
+    both = grown.replace("4/2", "4@/0").replace("x/2", "x/0")
+    extra = update("a,2,8,@🍋")
+    single = update("[4],0,9").replace("u64;2", "u64;1").replace("b[1]", "b[0]")
+    scalar = single.replace("result<[u64;1],u64>", "result").replace("9);", "9)@;")
+    wide = update("[0,1,2,3,4,5,6],6,9").replace("u64;2", "u64;7").replace("b[1]", "b[6]")
+    other_uri = uri.replace("🌱", "🌲")
+    shadow = '\nprivate fn array_set(a:[u64;2],i:u8[0..=1],x:u64)->result<[u64;2],u64>{ok(a)}'
+    peer = ('fn main()->unit{\r\nlet s="α🌱";let y=save(array_set([4,5],1,9));}\r'
+            'private fn save(r:result<[u64;2],u64>)->result<[u64;2],u64>{'
+            'let s="λ🍋";let b=try r;let c=try array_set(b,1,9);ok(c)}')
+    wrong_try = peer.replace("->result<[u64;2],u64>", "->result<u64,bool>").replace(
+        "try r", "@try r").replace("ok(c)", "ok(c[0])")
+
+    for path, version, text, result in [
+        # A local result permits reuse. A miss still checks the replacement.
+        (uri, 1, hit, 0), (uri, 2, hit, 2), (uri, 3, miss, 1), (uri, 4, grown, 1),
+        (uri, 5, grown.replace("8/2", "8@/0"), "possible division by zero"),
+        (uri, 6, grown, 0), (uri, 7, grown, 2),
+        # A speculative check reaches value first. Retry must report main's
+        # earlier division, just like a cold check of the same source.
+        (uri, 8, both, "possible division by zero"), (uri, 9, both, "possible division by zero"),
+        (uri, 10, update("a,18446744073709551615,9,"), 0),
+        # Only the private forward declaration constrains the index to 0..=1.
+        (other_uri, 1, hit + shadow, 0), (other_uri, 2, hit + shadow, 0),
+        (uri, 11, miss, 0), (uri, 12, miss, 2),
+        (other_uri, 3, update("a,@2,value(8/2)") + shadow, "argument outside declared range"),
+        (uri, 13, miss, 0), (other_uri, 4, miss, 2),
+        (uri, 14, miss.replace("b[1]", "b[@2]"), "array index out of bounds"),
+        (other_uri, 5, peer, 0), (other_uri, 6, peer, 0),
+        (uri, 15, hit, 0), (uri, 16, hit, 2),
+        (uri, 17, hit.replace("e/1", "e@/0"), "possible division by zero"),
+        # Preserve the exact payload through parameters, try and returns.
+        (other_uri, 7, peer.replace("save(array_set([4,5]", "@save(array_set([4]"),
+         "result argument mismatch"),
+        (other_uri, 8, peer.replace("ok(c)", "ok(@[1])"), "result payload type mismatch"),
+        (other_uri, 9, peer.replace("ok(c)", "err(@c)"), "result payload type mismatch"),
+        (other_uri, 10, wrong_try, "try error type mismatch"),
+        (other_uri, 11, peer.replace("[u64;2],u64>", "@[u64;2],bool>", 1),
+         "invalid result payload type"),
+        (other_uri, 12, peer, 0),
+        (uri, 18, wide, 0), (uri, 19, wide, 2),
+        (uri, 20, wide.replace("[u64;7]", "@[u64;8]"), "invalid result payload type"),
+        (uri, 21, wide.replace("[0,1,2,3,4,5,6]", "@[0,1,2,3,4,5,6,7]"),
+         "array_set result supports at most 7 elements"),
+        # Even a one-word success payload retains its array type.
+        (other_uri, 13, single, 0), (other_uri, 14, single, 2),
+        (other_uri, 15, scalar, "binding type mismatch"),
+        (uri, 22, update("@true,1,9"), "expected an array"),
+        (uri, 23, update("a,@true,9"), "array index must be u64"),
+        (uri, 24, update("a,2,@false"), "array replacement type mismatch"),
+        (uri, 25, update("a,2@"), "expected replacement element"),
+        (uri, 26, update("a,2,@"), "expected expression"),
+        (uri, 27, extra, "expected ) after array operation"),
+        (uri, 28, extra, "expected ) after array operation"),
+        (other_uri, 16, hit + shadow, 0), (uri, 29, miss, 0), (uri, 30, miss, 2),
+    ]:
+        # Pin the seed's first error byte independently of the LSP conversion.
+        if isinstance(result, str):
+            before, after = text.split("@")
+            text, result = before + after, (result, len(before.encode()))
+        yield path, version, text, result
+
+
+def published_edits(server, checker, compiler, edits, encodings=("utf-16",)):
+    data = b""
     reports = []
-    expected = []
+    snapshots = []
     with tempfile.TemporaryDirectory() as tmp:
         for path, version, changes, result in edits:
             # Repeat identical edits as raw UTF-8 and JSON surrogate escapes.
@@ -356,19 +429,31 @@ def published_edits(server, checker, compiler, edits):
             issues = json.loads(report)["diagnostics"]
             if reused is None:
                 issue, = issues
+                if isinstance(result, tuple):
+                    result, byte = result
+                    assert issue["byte"] == byte, (path, version, byte, issue)
                 assert issue["message"] == result, (path, version, issue)
-            diagnostics = [expected_diagnostic(text, issue, "utf-16", path, True) for issue in issues]
-            expected.append(dict(uri=path, version=version, diagnostics=diagnostics))
+            snapshots.append((path, version, text, issues))
 
     check_listener(checker, reports)
-    with listener(checker) as path:
-        wire = subprocess.check_output([*server, "--check", path], input=data + finish, timeout=20)
-    ready, *notes, stopped = parse(wire, diagnostics=True)
-    assert ready["result"]["capabilities"]["positionEncoding"] == "utf-16"
-    assert stopped["id"] == 99 and len(notes) == len(expected)
-    for note, params in zip(notes, expected):
-        assert note["params"] == params, (note, params)
-    return wire
+    wires = []
+    for encoding in encodings:
+        caps = {"textDocument": {"publishDiagnostics": {"relatedInformation": True}}}
+        if encoding != "utf-16":
+            caps["general"] = {"positionEncodings": [encoding]}
+        start = rpc("initialize", 0, {"capabilities": caps})
+        with listener(checker) as sock:
+            wire = subprocess.check_output([*server, "--check", sock],
+                                           input=start + data + finish, timeout=20)
+        wires.append(wire)
+        ready, *notes, stopped = parse(wire, diagnostics=True)
+        assert ready["result"]["capabilities"]["positionEncoding"] == encoding
+        assert stopped["id"] == 99 and len(notes) == len(snapshots)
+        for note, (path, version, text, issues) in zip(notes, snapshots):
+            diagnostics = [expected_diagnostic(text, issue, encoding, path, True) for issue in issues]
+            params = dict(uri=path, version=version, diagnostics=diagnostics)
+            assert note["params"] == params, (encoding, note, params)
+    return wires
 
 
 def cycles(server, checker, reports):
@@ -493,7 +578,9 @@ for target, runner in targets:
     assert wire == reference, "diagnostics differ between launcher and targets"
     published = (published_edits(server, stats_checker, compiler, document_edits()),
                  published_edits(server, checker, compiler, array_edits()),
-                 published_edits(server, stats_checker, compiler, array_get_edits()))
+                 published_edits(server, stats_checker, compiler, array_get_edits()),
+                 published_edits(server, stats_checker, compiler, array_set_edits(),
+                                 ("utf-16", "utf-8", "utf-32")))
     if edit_reference is None:
         edit_reference = published
     assert published == edit_reference, "edited diagnostics differ between targets"

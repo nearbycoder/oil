@@ -71,6 +71,11 @@ Running `olsp` alone preserves navigation without checking.
   A [checked read](../../tests/array-get/) such as `array_get([7], 1)`
   is valid and returns `err(1)` at runtime. Omitting the index in
   `array_get([7])` highlights the closing parenthesis.
+* A [checked update](../../tests/array-set/) such as `array_set([7], 1, 42)`
+  has type `result<[u64;1],u64>` and returns `err(1)` at runtime. Even on
+  a miss the checker validates the replacement. In `array_set([7], 1)`
+  it highlights the closing parenthesis. Updates support one through
+  seven elements because the result tag takes one of eight words.
 * Recursive calls use the compiler's [detailed cycle diagnostic](../../tests/cycle-trace/).
   The `call.cycle` range covers the entire name at the closing reference.
   Clients that set `capabilities.textDocument.publishDiagnostics.relatedInformation`
@@ -256,3 +261,13 @@ fresh compiler checks. It edits a matched result after body reuse and
 switches between the native read and a private function that takes one
 argument. Repeated arity errors check the UTF-16 range of a closing
 parenthesis and an extra emoji argument, followed by successful repairs.
+
+The `array_set` replay interleaves two documents and compares the listener
+with `ocheck --stats` and fresh seed checks. It verifies body reuse for a
+local `result<[u64;N],u64>` and full checks when the type appears in a
+signature. A private `array_set` restricts the index in one document.
+The tests mark the expected first error byte for each rejection, including
+errors in `try`, both match arms and updates to eight-element arrays.
+They check each versioned notification in UTF-16, UTF-8 and UTF-32,
+including the range of an extra emoji argument sent literally and as
+JSON escapes.
