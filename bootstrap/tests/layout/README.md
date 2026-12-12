@@ -164,7 +164,8 @@ even if payload words remain from a previous attempt.
 
 The root call-loan row at 1927200–1927202 tracks a local stdout capture.
 Its first cell holds zero for idle, one for an uncertain or overflowing
-capture, or the exact output length plus two. The next two cells hold
+capture, two after an unconditional exit, or the exact output length
+plus three. The next two cells hold
 the destination and capacity in cells. Each strict header resets the
 first cell, including after reordering or a rejected body. An eager
 `capture_end` checks the committed length against the loans live then.

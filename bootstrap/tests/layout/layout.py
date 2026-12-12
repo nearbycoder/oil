@@ -452,20 +452,25 @@ class Compiler:
         # the capture state, destination and capacity across nested calls.
         s.expect("header", f"if cell(1718784) != 0 {{ set({row}, 0) }}", "set(125, 0)",
                  "while cell(7) < 16", "set(125, 32768)", "must(words <= add(16, cell(99))")
+        body = self.root + 16
+        s.expect("straight_capture", f"cell({body + 7}) == 0 && fold i in range(sub(cell(8), {body + 16}) / 16)",
+                 f"let s = cell(add({body + 16}, mul(i, 16)))", "eager && (s == 5 || s == 6 || s == 52)")
         s.expect("argument", "if n == 0 {", "put_cell(wrap_add(p, 5), cell(18))",
                  "put_cell(wrap_add(p, 8), cell(17))",
-                 f"if t == 3 && cell(1718784) != 0 && cell({row}) >= 2 {{ save(8, byte_extent(add(f(2), 2))) }}")
+                 f"if t == 3 && cell(1718784) != 0 && cell({row}) >= 3 {{ save(8, byte_extent(add(f(2), 2))) }}")
         s.expect("invoke_known", "if cell(1718784) != 0 && (caps & 4) != 0 && capture_overlap(d)",
                  "note_dependency(d)", "emit_known(d, slots, at)")
-        s.expect("capture_overlap", f"let state = cell({row})", "if d >= fnbase(cell(29))",
+        s.expect("emit_known", f"call_summary(d) == 16 && straight_capture() {{ set({row}, 2) }}")
+        s.expect("effects_step", f"(caps & 4) != 0 && cell({row}) != 2 {{ set({row}, 1) }}")
+        s.expect("capture_overlap", f"let state = cell({row})", "if state == 2 { false } else { if d >= fnbase(cell(29))",
                  f"if state != 0 || (getn(d, 5) & 16384) != 0 {{ set({row}, 1) }}",
-                 f"set({row}, if eager {{ 0 }} else {{ 1 }})",
-                 f"eager && state > 2 && overlaps_cells(cell({row + 1}), sub(state, 2))",
-                 "if state == 0", "if !straight_store() || f(8) != f(5) || cell(17) != cell(18)",
+                 "let eager = straight_capture()", f"set({row}, if eager {{ 0 }} else {{ 1 }})",
+                 f"eager && state > 3 && overlaps_cells(cell({row + 1}), sub(state, 3))",
+                 "if state == 0", "if !straight_capture() || f(8) != f(5) || cell(17) != cell(18)",
                  f"span_fits(f(8), cell(17), {WORKSPACE // CELL}) {{"
-                 f"set({row}, 2); set({row + 1}, f(8)); set({row + 2}, cell(17)) }}",
-                 "if state >= 2", "capture_output(name)",
-                 f"if cell({row}) > add(cell({row + 2}), 2) {{ set({row}, 1) }}")
+                 f"set({row}, 3); set({row + 1}, f(8)); set({row + 2}, cell(17)) }}",
+                 "if state >= 3", "if straight_capture() { capture_output(name) }",
+                 f"if cell({row}) > add(cell({row + 2}), 3) {{ set({row}, 1) }}")
         s.expect("capture_output", f"inc({row})", f"set({row}, add(cell({row}), n))",
                  f"if line {{ inc({row}) }}", f"set({row}, add(cell({row}), sub(f(8), 1)))",
                  f"if negative {{ inc({row}) }}", f"if i == 0 || n != 0 {{ inc({row}) }}")
@@ -550,7 +555,8 @@ class Compiler:
                  "if byte { getn(args, add(index, 1)) } else { 0 })",
                  f"if call_summary(d) == 16 {{ set({candidate}, 255) }}",
                  "false } else { let row = loan_pairs(d);"
-                 "if cell(1718788) == 0 || d < cell(1718788) || (cell(row) & 255) == 0 { false } else {"
+                 "if cell(1718788) == 0 || d < cell(1718788) { false } else { if (cell(row) & 255) == 0 {"
+                 "(cell(row) & 512) != 0 && pair_write(row, args) } else {"
                  "let kind = cell(row) & 255; let dest = store_address(args, getn(row, 1));"
                  "let saved = getn(row, 2); let operand = cell(row) / 256;"
                  "if kind == 5 { let source = store_address(args, saved); let count = store_address(args, operand);"

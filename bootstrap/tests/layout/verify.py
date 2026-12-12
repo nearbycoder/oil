@@ -110,12 +110,19 @@ class LayoutTests(unittest.TestCase):
             self.assertEqual(linux["field loan pairs"].end, linux["tokens and trailing map rows"].start)
             file.write_text(original)
 
-            def mutate(path, before, after, error):
-                with self.subTest(path=path, before=before, after=after[:70]):
+            def mutate(path, before, after, error, *, fn=None):
+                with self.subTest(path=path, fn=fn, before=before, after=after[:70]):
                     file = root / path
                     original = file.read_text()
-                    self.assertIn(before, original)
-                    file.write_text(original.replace(before, after))
+                    start, end = 0, len(original)
+                    if fn:
+                        # Several consumers share the exact same expression.
+                        # Changing them together can mask a missing anchor.
+                        start = original.index(f"fn {fn}(")
+                        end = original.index("\n}", start)
+                    body = original[start:end]
+                    self.assertIn(before, body)
+                    file.write_text(original[:start] + body.replace(before, after) + original[end:])
                     try:
                         with self.assertRaisesRegex(LayoutError, error):
                             check(root)
@@ -153,8 +160,9 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "range(3) { save(add(9, i)", "range(4) { save(add(9, i)", "finish_body: expected")
             mutate(oil, "getn(argument_origins(), i)", "getn(argument_origins(), add(i, 1))", "finish_body: expected")
             mutate(oil, "(cell(pairs) & 255)", "(cell(pairs) & 1)", "conflicting_parameters: expected")
-            mutate(oil, "cell(1721039) == 0", "cell(1721038) == 0", "straight_store: expected")
-            mutate(oil, "add(1721048, mul(i, 16))", "add(1721048, mul(i, 17))", "straight_store: expected")
+            for fn in ("straight_store", "straight_capture"):
+                mutate(oil, "cell(1721039) == 0", "cell(1721038) == 0", f"{fn}: expected", fn=fn)
+                mutate(oil, "add(1721048, mul(i, 16))", "add(1721048, mul(i, 17))", f"{fn}: expected", fn=fn)
             mutate(oil, "state == 50 || state == 51", "state == 50", "straight_store: expected")
             mutate(oil, "getn(prev, add(3, i))", "getn(prev, add(4, i))", "plan: expected")
             for old, new in [
@@ -192,7 +200,7 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "&& helper_write(d)", "&& helper_write(f(14))", "invoke_known: expected")
             for old, new in [
                 ("set(1721029, 255)", "set(1721030, 255)"),
-                ("d < cell(1718788) || (cell(row)", "d <= cell(1718788) || (cell(row)"),
+                ("d < cell(1718788)", "d <= cell(1718788)"),
                 ("(cell(row) & 255) == 0", "(cell(row) & 255) != 0"),
                 ("remember_copy(cell(args), getn(args, 1), getn(args, 2))",
                  "remember_copy(cell(args), getn(args, 2), getn(args, 3))"),
@@ -207,7 +215,7 @@ class LayoutTests(unittest.TestCase):
                 ("store_overlap(d, args, dest, count)", "store_overlap(d, args, dest, 1)"),
                 ("getn(args, sub(saved / 4294967296, 1))", "getn(args, saved / 4294967296)"),
             ]:
-                mutate(oil, old, new, "helper_write: expected")
+                mutate(oil, old, new, "helper_write: expected", fn="helper_write")
             mutate(oil, "range(3) { put(pairs,", "range(4) { put(pairs,", "finish_body: expected")
             mutate(oil, "set(1718788, d)", "set(1718789, d)", "finish_body: expected")
             mutate(oil, "set(1718788, 0)", "set(1718789, 0)", "compile: expected")
@@ -259,8 +267,8 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "cell(loan_pairs(f(14)))", "cell(loan_pairs(f(15)))", "argument: expected")
             mutate(oil, "n, store_operand(t)", "add(n, 1), store_operand(t)", "argument: expected")
             mutate(oil, "n, span_operand(t)", "add(n, 1), span_operand(t)", "argument: expected")
-            for value, fn in [("n", "slice_span"), ("c", "overlapping_write")]:
-                mutate(oil, f"let {value} = getn(args, 2)", f"let {value} = getn(args, 16)", f"{fn}: expected")
+            mutate(oil, "narrow_span(a, b, getn(args, 2))", "narrow_span(a, b, getn(args, 16))", "slice_span: expected")
+            mutate(oil, "let c = getn(args, 2)", "let c = getn(args, 16)", "overlapping_write: expected")
             mutate(oil, "cell(1718796)", "cell(1718797)", "byte_extent: expected")
             mutate(oil, "set(1718796, sub(", "set(1718797, sub(", "byte_extent: expected")
             mutate(oil, "slot, byte_extent(start)", "index, byte_extent(start)", "statements: expected")
@@ -300,17 +308,21 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "loan_tag(fact) / 4", "loan_tag(fact) / 2", "payload_loan: expected")
             mutate(oil, "put(loans, 2, 0)", "put(loans, 3, 0)", "begin_call: expected")
             mutate(oil, "set(1927200, 0)", "set(1927201, 0)", "header: expected")
-            mutate(oil, "cell(1927200) >= 2", "cell(1927201) >= 2", "argument: expected")
+            mutate(oil, "cell(1927200) >= 3", "cell(1927201) >= 3", "argument: expected")
+            mutate(oil, "s == 6 || s == 52", "s == 6 || s == 51", "straight_capture: expected")
+            mutate(oil, "cell(1927200) != 2", "cell(1927200) != 1", "effects_step: expected")
             mutate(oil, "save(8, byte_extent(", "save(5, byte_extent(", "argument: expected")
             mutate(oil, "inc(1927200)", "inc(1927203)", "capture_output: expected")
             for old, new in [
                 ("let state = cell(1927200)", "let state = cell(1927199)"),
                 ("(getn(d, 5) & 16384)", "(getn(d, 5) & 32768)"),
                 ("set(1927200, if eager", "set(1927201, if eager"),
-                ("overlaps_cells(cell(1927201), sub(state, 2))", "overlaps_cells(cell(1927202), state)"),
+                ("overlaps_cells(cell(1927201), sub(state, 3))", "overlaps_cells(cell(1927202), sub(state, 3))"),
+                ("sub(state, 3)", "sub(state, 2)"),
+                ("set(1927200, 3)", "set(1927200, 2)"),
                 ("set(1927201, f(8))", "set(1927200, f(8))"),
                 ("set(1927202, cell(17))", "set(1927203, cell(17))"),
-                ("add(cell(1927202), 2)", "add(cell(1927202), 1)"),
+                ("add(cell(1927202), 3)", "add(cell(1927202), 2)"),
             ]:
                 mutate(oil, old, new, "capture_overlap: expected")
             mutate(oil, "getn(d, 5) & 49152", "getn(d, 5) & 32768", "note_dependency: expected")
@@ -455,15 +467,18 @@ class EmitterTests(unittest.TestCase):
         output = 'let msg="a\\n";print(msg);'
         active = main + begin + output
         probe(main + "}", (0, 42, 42), [0])
-        probe(active + "}", (5, 4194301, 3), [capture])
-        probe(active + "let _discard_n=capture_begin(0,1);}", (5, 4194301, 3), [capture])
+        probe(main + begin + "}", (3, 4194301, 3), [capture])
+        probe(active + "}", (6, 4194301, 3), [capture])
+        probe(active + "let _discard_n=capture_begin(0,1);}", (6, 4194301, 3), [capture])
         probe(active + "write(0)}", (1, 4194301, 3), [capture])
         probe(active + end + "}", (0, 4194301, 3), [capture])
+        probe(active + "process_exit(0);" + end + "}", (2, 4194301, 3), [capture])
+        probe(active + "match (capture_end()){ok(n){}err(e){}}}", (0, 4194301, 3), [capture])
         # A new header clears the state and both dependency flags. A
         # forward call also restarts with an idle row despite stale payload.
         idle = "fn idle()->unit{}"
         probe(active + "}" + idle, (0, 4194301, 3), [capture, 0])
-        probe(active + "idle()}" + idle, (5, 4194301, 3), [0, capture])
+        probe(active + "idle()}" + idle, (6, 4194301, 3), [0, capture])
 
         # One extra stack word, plus both flags in the same descriptor.
         # Keep a live operand across the call so a wrong discard is visible.
