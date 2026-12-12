@@ -668,6 +668,55 @@ fn jb_contains(a: u64, b: u64) -> u64 needs { native } {
     }
 }
 
+// jq decrements a positive depth until it reaches zero. A fractional
+// depth never becomes exactly zero, so it behaves like unbounded flatten.
+fn jb_depth(arg: u64) -> u64 needs { native } {
+    if arg == 0 { 256 } else {
+        if cell(arg) != 3 { if cell(arg) < 3 { 257 } else { 258 } } else {
+            let depth = jb_index_number(arg);
+            let digits = sat_sub(cell(12171), 20000000000);
+            let fraction = fold i in range(sat_sub(cell(12175), digits)) with seen = false {
+                seen || j_sig_digit(12170, wrap_add(digits, i)) != 48
+            };
+            if cell(12170) == 0 { 257 } else {
+                if fraction || depth > 256 { 256 } else { depth }
+            }
+        }
+    }
+}
+
+fn jb_flatten(input: u64, arg: u64) -> u64 needs { native } {
+    let depth = jb_depth(arg);
+    if depth == 257 || cell(input) < 5 { 0 } else {
+        let result = j_empty(5);
+        let base = cell(5);
+        let limit = wrap_add(base, depth);
+        j_set(12131, result);
+        j_push(j_get(input, 1));
+        while cell(5) > base {
+            let frame = j_frame();
+            let entry = cell(frame);
+            if entry == 0 {
+                j_pop()
+            } else {
+                let child = j_get(entry, 1);
+                j_set(frame, cell(entry));
+                if cell(child) == 5 && cell(5) <= limit {
+                    // A nonnumeric depth above numbers in jq ordering fails
+                    // only when the first nested array requires subtraction.
+                    if depth == 258 {
+                        j_set(12131, 0);
+                        j_pop()
+                    } else { j_push(j_get(child, 1)) }
+                } else {
+                    j_attach(result, 0, child)
+                }
+            }
+        };
+        cell(12131)
+    }
+}
+
 fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { native, stdin, stdout } {
     j_set(12120, 0);
     if first == 0 && second == 0 {
@@ -773,5 +822,6 @@ fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { nati
         if j_is(name, "contains") { j_set(12120, jb_contains(input, first)) };
         if j_is(name, "inside") { j_set(12120, jb_contains(first, input)) }
     };
+    if second == 0 && j_is(name, "flatten") { j_set(12120, jb_flatten(input, first)) };
     cell(12120)
 }

@@ -115,6 +115,11 @@ def cases():
               [[{"x": [1]}], [{"x": [1]}, {"x": [2]}]], [{"a": {"b": 1}}, {"a": {"b": 2}}]]
     for name in ("contains", "inside"):
         yield name, [[a, b] for a in members for b in members] + nested + [[b, a] for a, b in nested]
+    boxes = values + [[], [[]], [[0], [-1, [], 3], 4], [[[[1]]]], [None, False, {"x": [1]}],
+                      {"z": [3, [[2]]], "a": {"v": 1}}, [{"x": 1}, [[], [], 1], 0]]
+    yield "flatten", [[value] for value in boxes]
+    yield "flatten", [[value, limit] for value in boxes for limit in
+                      (0, 0.0, 1, 1.0, 2, 4, -0.25, 0.25, 1.25, 100000000, -1, "1", None, True)]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)
