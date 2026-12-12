@@ -15,18 +15,26 @@ This guide covers the native compiler used to build Oil itself, command-line
 tools, network services and the Crude UI framework. For browser applications
 see bootstrap/targets/wasm/README.md. Check target support before porting.
 
-From the repo root on Linux x64 (ARM64 uses oil-linux-arm64).
-No C compiler or external runtime needed.
+Run this from the repository root on Linux x64 or ARM64. Expect a
+successful JSON check and then 42. No C compiler or runtime is needed.
 
-    oil=bootstrap/seeds/oil-linux-x64
-    dir=$(mktemp -d)
-    "$oil" check --json --detail main.oil
-    "$oil" build main.oil -o "$dir/app"
-    "$dir/app"
+    (
+      set -eu
+      case "$(uname -m)" in
+        x86_64) oil=bootstrap/seeds/oil-linux-x64 ;;
+        aarch64) oil=bootstrap/seeds/oil-linux-arm64 ;;
+        *) exit 1 ;;
+      esac
+      dir=$(mktemp -d)
+      echo 'fn main() -> unit needs { stdout } { print(42) }' > "$dir/main.oil"
+      "$oil" check --json --detail "$dir/main.oil"
+      "$oil" build "$dir/main.oil" -o "$dir/app"
+      "$dir/app"
+    )
 
-Always build to a new path. For Linux cross-compilation the target goes
-last, e.g. "$oil" build main.oil -o "$dir/arm" --target linux-arm64.
-The only other target for this driver is linux-x64. For other drivers see
+Always build to a new path. For Linux cross-compilation append
+--target linux-arm64 or --target linux-x64 after the output path.
+Run the resulting executable on its target. For other drivers see
 docs/platform-bootstrap.md and bootstrap/targets/.
 The Rust CLI and playground use llms-reference.txt. The seed has no
 describe, serve, run or fmt command.
@@ -34,8 +42,8 @@ describe, serve, run or fmt command.
 Feedback loop
 
 check --json FILE... prints one oil.check.v1 object. Exit 0 gives counts
-and host imageBytes. Exit 2 gives the first error by default. Optional
-flags after --json are mutually exclusive.
+and host imageBytes. Exit 2 gives the first error by default. After
+--json choose at most one of --detail and --all.
 
     --detail   First error. Ordinary calls can report call.missing,
                call.excess or call.type with zero-based argumentIndex.
@@ -50,6 +58,11 @@ exit the process. Mark an intentional local discard with
 Pass distinct origins if a callee borrows one parameter while mutating
 another. This constraint follows direct calls, wrappers and fold state.
 Raw writes and independently formed overlapping views can bypass checks.
+End the borrow before reusing a buffer. For a stable binary copy include
+bootstrap/lib/snapshot/snapshot.oil. snapshot_take_packed takes a start
+and size in bytes, then a scratch start and capacity in cells. Reserve
+2n disjoint cells for n input bytes. Each successful copy spends 2n+1
+bytes of string arena. Handle err(22), err(27) and err(28).
 Build with --reachable to omit functions unreachable from main and exports.
 The compiler still checks every function. Use --map FILE for source spans.
 
@@ -59,15 +72,25 @@ Limits in bootstrap/README.md include 4 MiB combined source, 1,048,576
 tokenSlots and a 16 MiB image.
 
 Find overloads, argument order, returns and effects in
-bootstrap/agent/builtins.json (published as builtins.json) or query locally.
+bootstrap/agent/builtins.json (published as builtins.json). The profile
+tool queries this inventory. odescribe reads a Linux compiler binary
+without running the binary being inspected. Both omit syntax such as
+array_get, array_set and array_with. Check the complete program for those forms.
 
-    "$oil" build bootstrap/agent/profile/profile.oil -o "$dir/profile"
-    "$dir/profile" lookup packed_read
-    "$dir/profile" allows native stdin
-
-To inspect a local Linux compiler without running it, use
-bootstrap/tools/odescribe/build.sh "$dir/odescribe" and query
-"$dir/odescribe" "$oil" info or "$dir/odescribe" "$oil" lookup packed_read.
+    (
+      set -eu
+      case "$(uname -m)" in
+        x86_64) oil=bootstrap/seeds/oil-linux-x64 ;;
+        aarch64) oil=bootstrap/seeds/oil-linux-arm64 ;;
+        *) exit 1 ;;
+      esac
+      dir=$(mktemp -d)
+      "$oil" build bootstrap/agent/profile/profile.oil -o "$dir/profile"
+      "$dir/profile" lookup packed_read
+      "$dir/profile" allows native stdin
+      bootstrap/tools/odescribe/build.sh "$dir/odescribe"
+      "$dir/odescribe" "$oil" lookup packed_read
+    )
 
 Include library sources. Declare transitive effects in needs { ... }.
 Test stdout, stderr and exit status for normal inputs, boundaries and
@@ -198,8 +221,16 @@ For a runtime index, use array_get. Both sides of the result use all 64 bits.
     fn choose(i: u64) -> result { let n = try lookup([10, 42], i); ok(n) }
 choose(1) gives ok(42). choose(2) gives err(2). The array runs once before
 the index runs once. A visible function or callback named array_get wins.
-Brackets and array_with still require constant indices. Lower dynamic
-updates, options or record elements with bootstrap/tools/oarray first.
+Brackets and array_with still require constant indices. To update a copy
+at a runtime index, use array_set on one through seven u64 elements.
+    fn revise(a: [u64; 2], i: u64) -> result<[u64; 2], u64> {
+        let n = try array_get(a, i);
+        array_set(a, i, sat_add(n, 1))
+    }
+revise([10, 41], 1) gives ok([10, 42]). A miss gives err(i).
+array_set evaluates the array, index and replacement in that order,
+once each, even on a miss. The tag takes the eighth return word.
+For option or record elements, lower with bootstrap/tools/oarray first.
 See bootstrap/examples/loadout and bootstrap/examples/packet-log.
 Static protocols also require lowering with bootstrap/tools/oprotocol.
 
@@ -226,6 +257,8 @@ in the 32 MiB workspace.
 
 Editing existing code
 
+Run bootstrap/tools/oilbox/oilbox list for an oil.tools.catalog.v1
+inventory of installable tools on this host (Python 3.8+).
 See bootstrap/tools/NAME/ for setup. For repeated single-file checks
 send ocheck a little-endian u32 byte count and up to 65536 source
 bytes per request. Read one JSON line per program. No imports or models.
