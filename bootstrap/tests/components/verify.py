@@ -1,6 +1,8 @@
 """Exercise basename-only Linux file calls on native and emulated Oil seeds."""
 import os
 import platform
+import resource
+import signal
 import stat
 import subprocess
 import tempfile
@@ -10,10 +12,17 @@ HERE = Path(__file__).resolve().parent
 SEEDS = HERE.parents[1] / "seeds"
 
 
+def short_write():
+    # Force an initial 127-byte write followed by EFBIG on the next call.
+    signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (127, 127))
+
+
 def check(command, root):
-    def call(op, path, size=0, variant="", *, error=None, data=None):
+    def call(op, path, size=0, variant="", *, error=None, data=None, limited=False):
         argv = [*command, op, path, str(size), variant]
-        r = subprocess.run(argv, cwd=root, input=b"", capture_output=True, timeout=10, umask=0o027)
+        r = subprocess.run(argv, cwd=root, input=b"", capture_output=True, timeout=10,
+                           umask=0o027, preexec_fn=short_write if limited else None)
         if error is not None:
             expected = f"err {error}\n".encode()
         elif op == "read":
@@ -60,6 +69,7 @@ def check(command, root):
     assert not list(root.iterdir())
     check_bounds(call, root)
     check_types(call, root)
+    check_updates(call, root)
     assert not list(root.iterdir())
 
 
@@ -106,6 +116,55 @@ def check_types(call, root):
     (root / "dir").rmdir()
     assert regular.read_bytes() == b"untouched"
     regular.unlink()
+
+
+def check_updates(call, root):
+    target = root / "state"
+    link = root / "archive"
+    pending = root / ".oil.tmp"
+    secondary = root / ".oil.tm2"
+    old = b"original"
+    target.write_bytes(old)
+    link.hardlink_to(target)
+    inode = target.stat().st_ino
+    call("new", "partial", 5000, error=27, limited=True)
+    call("replace", target.name, 5000, error=27, limited=True)
+    assert set(root.iterdir()) == {target, link}
+    assert target.stat().st_ino == inode and target.read_bytes() == old
+
+    # An existing regular file, symlink or directory at the exclusive
+    # temporary name must survive every attempted update.
+    pending.write_bytes(b"pending")
+    call("replace", target.name, 5000, error=17)
+    assert pending.read_bytes() == b"pending"
+    secondary.write_bytes(b"second")
+    call("replace", pending.name, 5000, error=17)
+    assert pending.read_bytes() == b"pending" and secondary.read_bytes() == b"second"
+    secondary.unlink()
+    call("replace", pending.name, 5000, error=27, limited=True)
+    assert not secondary.exists() and pending.read_bytes() == b"pending"
+    pending.unlink()
+    pending.symlink_to("archive")
+    call("replace", target.name, 5000, error=17)
+    assert pending.is_symlink() and pending.readlink() == Path("archive")
+    pending.unlink()
+    pending.mkdir()
+    call("replace", target.name, 5000, error=17)
+    pending.rmdir()
+    assert target.stat().st_ino == inode and target.read_bytes() == old
+
+    # Successful replacement installs a fresh inode. Existing hard links
+    # and descriptors opened before the rename still see the old bytes.
+    with target.open("rb") as previous:
+        call("replace", target.name, 127, limited=True)
+        assert previous.read() == old
+    assert target.stat().st_ino != inode and target.read_bytes() == bytes(range(127))
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    assert link.stat().st_ino == inode and link.read_bytes() == old
+    assert set(root.iterdir()) == {target, link}
+    call("remove", target.name)
+    assert link.read_bytes() == old
+    call("remove", link.name)
 
 
 def verify():
