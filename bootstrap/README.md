@@ -184,7 +184,13 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   for one to seven elements. Its type is `result<[u64; N], u64>`.
   Arguments run once each, left to right, including the replacement on
   a miss. See the [seat map](examples/seat-map/) for a batch that rolls
-  back on error. Use [oarray](tools/oarray/) for arrays of options or records.
+  back on error.
+* [Arrays of options](tests/option-arrays/) hold one through four values of
+  `option<u64>`, `option<bool>` or `option<bytes>`. A checked read distinguishes
+  `ok(none)` from `ok(some(0))` and `err(i)`. A checked update returns a
+  tagged array and fits up to three slots. For four slots with a known
+  index use `array_with`. The [charge board](examples/charge-board/) shows
+  how to clear a reading. Use [oarray](tools/oarray/) for record elements.
 * [Read-only borrows](tests/borrows/) use `borrow data = buffer;` or
   `fn size(borrow data: slice) -> u64 { slice_len(data) }`. The checker
   follows aliases and subslices and rejects writes or escapes through
@@ -198,6 +204,9 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   in an enum and a writer passed in a result. A local stdout capture
   writes cells at `capture_end()`. A deferred handler writes at `run`.
   End the loan before either operation can change the borrowed bytes.
+  The checker also follows [known capture commits](tests/capture-relay/)
+  across calls and up to [two fixed stores](tests/helper-stores/) through
+  simple helpers, including [local aliases](tests/helper-alias/).
   Use [oloan](tools/oloan/) to check for writes through helpers. Unknown
   ranges and arena resets still require review.
 * Declare up to 2,048 [unsigned constants](tests/const/) after imports

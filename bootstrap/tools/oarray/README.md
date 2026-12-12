@@ -23,6 +23,10 @@ for lengths 1 through 8.
   with a runtime index. For one to seven words it returns
   `result<[u64; N], u64>` and leaves the original array unchanged.
 
+Both paths also accept [arrays of scalar options](../../tests/option-arrays/).
+Each option takes two words, so a checked read can address one of four
+elements. A checked update can return up to three elements plus a tag.
+
 Lower the program for local constant aliases in fixed indices, additional
 element types or arrays in other result shapes or enums.
 The [limits below](#array-expressions) apply. The compiler gives visible
@@ -241,7 +245,8 @@ only the index error and leaves an option to match.
 - The Linux seeds support [native option fields](../../tests/record-options/).
   They also support [optional successes](../../tests/result-options/)
   in `result<option<T>, u64>` for concrete `u64`, `bool` or `bytes`.
-  Arrays of options still require **oarray**. When lowering an optional
+  [options.oil](options.oil) uses local fixed-index aliases that require
+  lowering. With module constants it can run directly. When lowering an optional
   success, the transform puts the option in a private one-field record
   and projects it on reads of the `ok` or `try` binding. Each payload
   type has a distinct wrapper, separate from a length-one array and any

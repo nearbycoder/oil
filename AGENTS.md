@@ -164,8 +164,10 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
   Watch where a write takes effect. Finish the loan before
   [`capture_end()`](bootstrap/tests/capture-loans/README.md) commits
   captured bytes or [`run`](bootstrap/tests/deferred-loans/README.md)
-  invokes a writer. A second store, a dynamic offset or a capture
-  spanning functions can still escape this check.
+  invokes a writer. The checker follows up to [two fixed stores](bootstrap/tests/helper-stores/README.md),
+  [local address aliases](bootstrap/tests/helper-alias/README.md) and
+  [known capture commits across calls](bootstrap/tests/capture-relay/README.md).
+  Further stores and unresolved destinations or output counts can escape it.
 - A borrow reads the current bytes. End it before reusing the buffer.
   For an immutable copy, include [snapshot.oil](bootstrap/lib/snapshot/snapshot.oil)
   and call `snapshot_take_packed(start, size, scratch, capacity)`.
@@ -208,7 +210,14 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
   both cases with `match` or propagate the full index with `try`.
   See the [seat reservations](bootstrap/examples/seat-map/README.md)
   for handling a failed update without losing prior state.
-  Use [oarray](bootstrap/tools/oarray/README.md) for arrays of options or records.
+- For [optional elements](bootstrap/tests/option-arrays/README.md), use
+  `let a: [option<u64>; 2] = [none, some(0)];`. Reading with `array_get`
+  gives `ok(none)`, `ok(some(0))` or `err(i)` for a missing reading, zero
+  or an invalid index. Each element takes two words. Up to four fit in
+  an array and up to three in the result of `array_set`. The payload
+  can also be `bool` or `bytes`. See the [charge board](bootstrap/examples/charge-board/README.md).
+  Use [oarray](bootstrap/tools/oarray/README.md) for arrays of records or local
+  constant aliases in fixed indices.
   [Protocols](bootstrap/tools/oprotocol/README.md) also require lowering.
 - Keep the [model replay](bootstrap/models/README.md) name and revision
   stable across fixes. `oagent` refuses model renames because saved replays
