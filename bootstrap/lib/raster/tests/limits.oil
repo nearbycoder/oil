@@ -44,6 +44,12 @@ fn main() -> unit needs { native } {
     let wide = raster_line_aa(image, raster_minus(32768), 0, 32767, 1, 0);
     require_equal(require_value(wide), 16384);
     require_equal(require_value(raster_get(image, 0, 0)), 3);
+    let patch = require_value(raster_view(image, 8190, 2046, 2, 2));
+    // Filtering must clamp to the final pixel for both 1x1 and 2x2 views.
+    require_equal(require_value(raster_bilinear(image, 0, 0, last, 5, 9, 7)), 45);
+    require_equal(require_value(raster_get(image, 4, 8)), 4294967295);
+    require_equal(require_value(raster_bilinear(image, 0, 0, patch, 8, 8, 0)), 64);
+    require_equal(require_value(raster_get(image, 7, 7)), 4294967295);
     require_equal(packed_get(0), 255);
     require_equal(packed_get(33554431), 127)
 }

@@ -438,6 +438,65 @@ def rounded_rects():
     case((20, DST, 0, 0, W, H, 4, MASK), SIGN + 3)
 
 
+def bilinear_pixel(image, i, j, w, h):
+    # Evaluate the tent kernels at every source pixel independently.
+    def weights(i, size, target):
+        center = Fraction((2 * i + 1) * size, 2 * target) - Fraction(1, 2)
+        center = min(size - 1, max(0, center))
+        return [max(0, 1 - abs(center - pos)) for pos in range(size)]
+
+    wx, wy = weights(i, len(image[0]), w), weights(j, len(image), h)
+    taps = [(pixel, u * v * (pixel >> 24)) for row, v in zip(image, wy)
+            for pixel, u in zip(row, wx) if u and v]
+    alpha = sum(weight for _, weight in taps)
+    if not rounded(alpha):
+        return 0
+    out = rounded(alpha) << 24
+    for shift in (0, 8, 16):
+        num = sum(weight * ((pixel >> shift) & 255) for pixel, weight in taps)
+        out |= rounded(Fraction(num, alpha)) << shift
+    return out
+
+
+def bilinear():
+    initial = IMAGE.copy()
+    initial[210:215] = [0x00FF0000, 0xFF0000FF, 0x0000FF00, 0xFFFFFFFF, 0x01000000]
+    for sw, sh in [(5, 3), (1, 3), (5, 1), (1, 1)]:
+        for mode in range(8):
+            image = [initial[210 + k * 7:210 + k * 7 + sw] for k in range(sh)]
+            if mode & 4:
+                image = [row[::-1] for row in image]
+            for _ in range(mode & 3):
+                image = list(zip(*image[::-1]))
+            for x, y, w, h in [(0, 0, 1, 1), (-2, -1, 8, 5), (1, 1, 3, 2),
+                               (0, 0, sw, sh), (3, 4, 0, 8), (12, 8, 5, 4),
+                               (-32768, -32768, 65535, 65535), (0, 0, 10, 7)]:
+                args = (DST, x, y, surface(210, sw, sh, 7), w, h, mode)
+                pixels = initial.copy()
+                samples = {}
+                for a in range(max(x, 0), min(x + w, W)):
+                    for b in range(max(y, 0), min(y + h, H)):
+                        src = bilinear_pixel(image, a - x, b - y, w, h)
+                        samples[a, b] = src
+                        pixels[at(a, b)] = over(src, initial[at(a, b)])
+                case((21, *args), len(samples), pixels, initial)
+                px, py = rng.choice(list(samples)) if samples else (0, 0)
+                alpha = samples.get((px, py), 0) >> 24
+                for threshold in [max(alpha, 1), min(alpha + 1, 255)]:
+                    case((22, *args, px, py, threshold), int(alpha >= threshold), initial, initial)
+                case((22, *args, -1, 0, 1), 0, initial, initial)
+    case((21, DST, 0, 0, DST, W, H, 0), SIGN + 4)
+    case((21, DST, 0, 0, DST, 3, 1, 7), SIGN + 4)
+    case((21, DST, W, 0, DST, 3, 1, 0), 0)
+    case((21, DST, 0, 0, SIGN, 3, 1, 0), SIGN + 1)
+    case((21, DST, 0, 0, SRC, 3, 65536, 0), SIGN + 2)
+    case((21, DST, 0, 0, SRC, 3, 1, 8), SIGN + 2)
+    case((22, DST, 0, 0, DST, W, H, 0, 1, 1, 1), 1)
+    case((22, DST, 0, 0, SIGN, W, H, 0, 1, 1, 1), SIGN + 1)
+    case((22, DST, 0, 0, SRC, W, H, 0, 1, 1, 0), SIGN + 2)
+    case((22, DST, 0, 0, SRC, W, H, 0, 32768, 1, 1), SIGN + 2)
+
+
 def verify():
     surfaces()
     views()
@@ -457,6 +516,7 @@ def verify():
     layers()
     smooth_lines()
     rounded_rects()
+    bilinear()
     command = sys.argv[1:]
     got = subprocess.check_output(command, input=bytes(payload), timeout=30)
     assert len(got) == len(expected) * OUT.size, (len(got), len(expected))

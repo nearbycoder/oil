@@ -105,6 +105,22 @@ Transformed draws reject overlap between **any source pixel** and the
 clipped destination rectangle before sampling. Row padding does not
 count. Picking is read-only and works with overlapping surfaces.
 
+## Filtered sprites
+
+Add `sampling.oil` after `sprites.oil`. Use
+`raster_bilinear(dst, x, y, src, w, h, mode)` in place of `raster_sprite`
+for smooth scaling. The eight transforms, clipped destination box and
+overlap rule are identical. At native size the ordinary sprite path runs.
+Each other sample interpolates up to four neighbors in premultiplied
+alpha, so hidden RGB in transparent texels cannot bleed into the result.
+The sample rounds back to straight ARGB before compositing. Edges clamp
+to the selected view, including a single row or column. No scratch is
+needed. This is a bilinear filter, so steep reductions can still alias.
+
+`raster_bilinear_hit(dst, x, y, src, w, h, mode, px, py, threshold)`
+uses the same interpolated alpha for picking. As with `raster_hit`,
+overlap is allowed and the threshold is inclusive.
+
 ## Antialiased drawing
 
 Add `smooth.oil` after `sprites.oil`. These operations composite source-over.

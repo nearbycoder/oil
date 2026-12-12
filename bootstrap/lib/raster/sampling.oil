@@ -1,0 +1,123 @@
+// Map a pixel center to a pair of neighboring source centers, clamped
+// to the selected view. Encode the lower index above a 17-bit remainder
+// (denominator 2*target <= 131070). No intermediate fixed-point rounding.
+fn raster_filter_axis(i: u64, source: u64, target: u64) -> u64 {
+    let den = wrap_mul(target, 2);
+    let pos = wrap_mul(wrap_add(wrap_mul(i, 2), 1), source);
+    let last = wrap_mul(wrap_sub(source, 1), den);
+    let num = raster_min(last, sat_sub(pos, target));
+    if den > 0 { wrap_add(wrap_mul(num / den, 131072), num % den) } else { 0 }
+}
+
+// a..d are the four products of area and source alpha. Each is below
+// 2^42, so multiplying again by a color channel fits comfortably in u64.
+fn raster_filter_channel(c00: u64, c10: u64, c01: u64, c11: u64,
+    a: u64, b: u64, c: u64, d: u64, total: u64) -> u64 {
+    let top = wrap_add(wrap_mul(c00 & 255, a), wrap_mul(c10 & 255, b));
+    let bottom = wrap_add(wrap_mul(c01 & 255, c), wrap_mul(c11 & 255, d));
+    if total > 0 { wrap_add(wrap_add(top, bottom), total / 2) / total } else { 0 }
+}
+
+fn raster_filter_color(c00: u64, c10: u64, c01: u64, c11: u64,
+    fx: u64, fy: u64, dx: u64, dy: u64) -> u64 {
+    let ix = wrap_sub(dx, fx);
+    let iy = wrap_sub(dy, fy);
+    let a = wrap_mul(wrap_mul(ix, iy), c00 / 16777216);
+    let b = wrap_mul(wrap_mul(fx, iy), c10 / 16777216);
+    let c = wrap_mul(wrap_mul(ix, fy), c01 / 16777216);
+    let d = wrap_mul(wrap_mul(fx, fy), c11 / 16777216);
+    let total = wrap_add(wrap_add(a, b), wrap_add(c, d));
+    let area = wrap_mul(dx, dy);
+    let alpha = if area > 0 { wrap_add(total, area / 2) / area } else { 0 };
+    if alpha == 0 {
+        0
+    } else {
+        let red = raster_filter_channel(c00 / 65536, c10 / 65536, c01 / 65536, c11 / 65536, a, b, c, d, total);
+        let green = raster_filter_channel(c00 / 256, c10 / 256, c01 / 256, c11 / 256, a, b, c, d, total);
+        let blue = raster_filter_channel(c00, c10, c01, c11, a, b, c, d, total);
+        let high = wrap_add(wrap_mul(alpha, 16777216), wrap_mul(red, 65536));
+        wrap_add(high, wrap_add(wrap_mul(green, 256), blue))
+    }
+}
+
+// Zero remainders need no neighbor. This also protects the final row and
+// column of an atlas view, even at the end of the physical pixel buffer.
+fn raster_filter_pixel(src: u64, u: u64, v: u64, mode: u64, w: u64, h: u64) -> u64 needs { native } {
+    let x = u / 131072;
+    let y = v / 131072;
+    let fx = u & 131071;
+    let fy = v & 131071;
+    let a = raster_sprite_pixel(src, x, y, mode);
+    if fx == 0 && fy == 0 {
+        a
+    } else {
+        let right = wrap_add(x, 1);
+        let down = wrap_add(y, 1);
+        let b = if fx == 0 { 0 } else { raster_sprite_pixel(src, right, y, mode) };
+        let c = if fy == 0 { 0 } else { raster_sprite_pixel(src, x, down, mode) };
+        let d = if fx == 0 || fy == 0 { 0 } else { raster_sprite_pixel(src, right, down, mode) };
+        raster_filter_color(a, b, c, d, fx, fy, wrap_mul(w, 2), wrap_mul(h, 2))
+    }
+}
+
+fn raster_bilinear(dst: u64, x: u64, y: u64, src: u64, w: u64, h: u64, mode: u64) -> result needs { native } {
+    if !raster_valid(dst) || !raster_valid(src) {
+        err(1)
+    } else {
+        if !raster_pos(x) || !raster_pos(y) || w > 65535 || h > 65535 || mode > 7 {
+            err(2)
+        } else {
+            let sw = raster_rotated_width(src, mode);
+            let sh = raster_rotated_height(src, mode);
+            if w == sw && h == sh {
+                raster_sprite(dst, x, y, src, w, h, mode)
+            } else {
+                let left = raster_clip(x, 0, raster_width(dst));
+                let top = raster_clip(y, 0, raster_height(dst));
+                let cols = wrap_sub(raster_clip(x, w, raster_width(dst)), left);
+                let rows = wrap_sub(raster_clip(y, h, raster_height(dst)), top);
+                let first = raster_at(dst, left, top);
+                if raster_intersects(first, cols, rows, raster_pitch(dst),
+                    raster_base(src), raster_width(src), raster_height(src), raster_pitch(src)) {
+                    err(4)
+                } else {
+                    if cols > 0 {
+                        for j in range(rows) {
+                            let row = wrap_add(first, wrap_mul(j, raster_pitch(dst)));
+                            let v = raster_filter_axis(wrap_add(wrap_sub(top, y), j), sh, h);
+                            for i in range(cols) {
+                                let u = raster_filter_axis(wrap_add(wrap_sub(left, x), i), sw, w);
+                                let color = raster_filter_pixel(src, u, v, mode, w, h);
+                                raster_blend_at(wrap_add(row, i), color)
+                            }
+                        }
+                    };
+                    ok(wrap_mul(cols, rows) & 33554431)
+                }
+            }
+        }
+    }
+}
+
+fn raster_bilinear_hit(dst: u64, x: u64, y: u64, src: u64, w: u64, h: u64, mode: u64,
+    px: u64, py: u64, threshold: u64) -> result needs { native } {
+    if !raster_valid(dst) || !raster_valid(src) {
+        err(1)
+    } else {
+        let valid = raster_pos(x) && raster_pos(y) && raster_pos(px) && raster_pos(py);
+        if !valid || w > 65535 || h > 65535 || mode > 7 || threshold == 0 || threshold > 255 {
+            err(2)
+        } else {
+            let i = wrap_sub(px, x);
+            let j = wrap_sub(py, y);
+            if px >= raster_width(dst) || py >= raster_height(dst) || i >= w || j >= h {
+                ok(0)
+            } else {
+                let u = raster_filter_axis(i, raster_rotated_width(src, mode), w);
+                let v = raster_filter_axis(j, raster_rotated_height(src, mode), h);
+                let color = raster_filter_pixel(src, u, v, mode, w, h);
+                if color / 16777216 >= threshold { ok(1) } else { ok(0) }
+            }
+        }
+    }
+}

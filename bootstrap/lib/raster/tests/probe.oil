@@ -68,13 +68,32 @@ fn raster_test_effects(op: u64) -> result needs { native } {
     }
 }
 
+fn raster_test_sampling(op: u64) -> result needs { native } {
+    let s = cell(1);
+    let x = cell(2);
+    let y = cell(3);
+    let src = cell(4);
+    let w = cell(5);
+    let h = cell(6);
+    let mode = cell(7);
+    if op == 21 {
+        raster_bilinear(s, x, y, src, w, h, mode)
+    } else {
+        if op == 22 {
+            raster_bilinear_hit(s, x, y, src, w, h, mode, cell(8), cell(9), cell(10))
+        } else { err(99) }
+    }
+}
+
 fn raster_test_dispatch(op: u64) -> result needs { native } {
     if op <= 3 { raster_test_surface(op) } else {
         if op <= 6 { raster_test_shapes(op) } else {
             if (op >= 9 && op <= 12) || op == 16 {
                 raster_test_sprites(op)
             } else {
-                if op <= 15 { raster_test_paint(op) } else { raster_test_effects(op) }
+                if op <= 15 { raster_test_paint(op) } else {
+                    if op <= 20 { raster_test_effects(op) } else { raster_test_sampling(op) }
+                }
             }
         }
     }
