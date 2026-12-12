@@ -9,7 +9,7 @@ fn j_help() -> unit needs { stdout } {
     print("  -S sort keys, -a ASCII, -M monochrome, -b binary, --unbuffered");
     print("  --tab or --indent N for -1 through 7, -- ends options");
     print("  -f, --from-file FILTER");
-    print("  --arg NAME STRING for named variables")
+    print("  --arg NAME STRING or --argjson NAME JSON")
 }
 
 fn j_opt_flag(bits: u64) -> unit needs { native } {
@@ -63,12 +63,30 @@ fn j_opt_bindings() -> unit needs { native } {
     }
 }
 
-fn j_opt_named() -> unit needs { native, args } {
+// Arguments reuse the stream parser before the first file is opened.
+// A JSON argument is exactly one complete value, with optional whitespace.
+fn j_opt_json(value: bytes) -> u64 needs { native, stdin } {
+    let size = len(value);
+    j_require(size <= 65536, "J608 JSON argument exceeds one page at byte");
+    for i in range(size) {
+        let stored = packed_set(wrap_add(256, i), byte_or(value, i, 0));
+    };
+    j_input(false, size);
+    j_require(j_nonspace() != 256, "J608 empty JSON argument at byte");
+    let node = j_read(cell(4));
+    j_require(j_nonspace() == 256, "J608 trailing data in JSON argument at byte");
+    j_input(false, 0);
+    j_set(12082, 0);
+    node
+}
+
+fn j_opt_named(json: bool) -> unit needs { native, args, stdin } {
     j_opt_bindings();
     let name = j_text(j_opt_take());
     let value = j_opt_take();
     if j_lookup(cell(12076), name) == 0 {
-        j_attach(cell(12076), name, j_scalar(4, j_text(value)))
+        let node = if json { j_opt_json(value) } else { j_scalar(4, j_text(value)) };
+        j_attach(cell(12076), name, node)
     }
 }
 
@@ -78,7 +96,7 @@ fn j_opt_alias(word: bytes, name: bytes, code: u64) -> unit needs { native } {
     if equal(word, name) { j_set(12086, code) }
 }
 
-fn j_opt_letter(c: u64) -> unit needs { native, args, stdout } {
+fn j_opt_letter(c: u64) -> unit needs { native, args, stdin, stdout } {
     if c == 104 { j_help(); process_exit(0) };
     if c == 102 { j_set(12070, 1) };
     if c == 114 { j_opt_flag(1) };
@@ -94,13 +112,13 @@ fn j_opt_letter(c: u64) -> unit needs { native, args, stdout } {
     if c == 257 { j_opt_flag(4096) };
     if c == 258 { j_opt_format(1024, 0) };
     if c == 259 { j_opt_indent(j_opt_take()) };
-    if c == 260 { j_opt_named() };
+    if c == 260 || c == 261 { j_opt_named(c == 261) };
     j_require(c == 114 || c == 99 || c == 106 || c == 101 || c == 77 || c == 98
         || c == 82 || c == 115 || c == 110 || c == 102 || c == 83 || c == 97 || c >= 256,
         "J602 unknown short option at byte")
 }
 
-fn j_opt_long(option: bytes) -> unit needs { native, args, stdout } {
+fn j_opt_long(option: bytes) -> unit needs { native, args, stdin, stdout } {
     j_set(12086, 0);
     j_opt_alias(option, "--help", 104);
     j_opt_alias(option, "--from-file", 102);
@@ -120,6 +138,7 @@ fn j_opt_long(option: bytes) -> unit needs { native, args, stdout } {
     j_opt_alias(option, "--tab", 258);
     j_opt_alias(option, "--indent", 259);
     j_opt_alias(option, "--arg", 260);
+    j_opt_alias(option, "--argjson", 261);
     j_require(cell(12086) != 0, "J601 unknown long option at byte");
     j_opt_letter(cell(12086))
 }
@@ -161,7 +180,7 @@ fn j_opt_script(path: bytes) -> bytes needs { native, fs } {
     }
 }
 
-fn j_cli() -> bytes needs { args, native, fs, stdout } {
+fn j_cli() -> bytes needs { args, native, fs, stdin, stdout } {
     j_set(14, 4);
     j_set(12068, argc());
     while cell(12067) < argc() {

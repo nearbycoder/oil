@@ -88,6 +88,11 @@ def verify(executable, runner):
         compare([".v", "part one", "--arg", "name", "--", "-r"])
         compare(["--arg", "x", "", "-nc", "."])
         compare(["-n", ".", "--arg", "x"])
+        compare(["--argjson", "x", ' {"a":[false,0]} ', "-rc", ".v", "part one"])
+        compare(["-n", "--argjson", "x", "1 2", "."])
+        compare(["-n", ".", "--argjson", "x", ""])
+        compare(["--argjson", "x", "{}", "--argjson", "x", "[", "."], b"42\n")
+        compare(["--argjson", "x", "[1,]", "-nc", "."])
         compare(["--bad-option", "."], b"0")
         compare(["-rsz", "."], b"true")
 
