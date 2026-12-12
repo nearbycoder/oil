@@ -110,7 +110,12 @@ in the C locale. Bracket sets also recognize single-byte collating
 symbols and equivalence classes such as `[[.a.]-[.c.]]` and `[[=a=]]`.
 The walker compiles a single leading `*` followed by literal bytes, such
 as `--exclude='*.tmp'`, into a suffix comparison. The star can span
-slashes, so the suffix need not begin at a component boundary.
+slashes, so the suffix need not begin at a component boundary. For general
+globs, a leading star covers every possible starting component in one
+match attempt. Other patterns start at the original path or after a run of
+slashes. When a star precedes a literal byte, the matcher searches for
+that byte before retrying. It still checks overlapping candidates and
+tries every position before a class, escape or another wildcard.
 
 `--time` prints each modification timestamp and tracks the latest value
 in directory subtotals and the overall total. `--time=access` selects

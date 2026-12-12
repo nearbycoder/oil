@@ -6,7 +6,8 @@
 //            (24 is 1 for a new pinned listing, otherwise 0 or a basename)
 //   32..47   file_info result
 //   48..63   option parser scratch, reused during traversal
-//            (48 is a leaf subtotal, 49 a pending directory length,
+//            (48 is a leaf subtotal or a glob retry byte, 49 a pending
+//             directory length, 50 a component start during glob matching,
 //             59 the last individual leaf depth, 61 the descendant lookup start,
 //             62 the last depth that allows five full-path lookups)
 //   64..69 time source, grand timestamp, style and option state
@@ -1488,15 +1489,32 @@ fn du_glob(first: u64, end: u64, text: u64, limit: u64) -> bool needs { native }
         let p = cell(53);
         let t = cell(54);
         if p < end && cell(p) == 42 {
-            odu_store(53, wrap_add(p, 1));
-            odu_store(55, wrap_add(p, 1));
-            odu_store(56, t)
+            let next = wrap_add(p, 1);
+            odu_store(53, next);
+            if next == end {
+                // A final star consumes the remaining path, including slashes.
+                odu_store(54, limit)
+            } else {
+                // Skip only when the next token is a literal. A zero retry
+                // byte keeps every position for *, ?, classes and escapes.
+                let head = cell(next);
+                let literal = head != 42 && head != 63 && head != 91 && head != 92;
+                let at = if literal { packed_find(t, wrap_sub(limit, t), head) } else { t };
+                odu_store(48, if literal { head } else { 0 });
+                odu_store(54, at);
+                odu_store(55, next);
+                odu_store(56, at)
+            }
         } else {
             let next = du_one(p, end, packed_get(t));
             if next == 0 && cell(55) != 0 {
-                odu_store(56, wrap_add(cell(56), 1));
+                // Restart one byte past the previous candidate, even if
+                // several bytes matched. Candidate prefixes can overlap.
+                let start = wrap_add(cell(56), 1);
+                let at = if cell(48) != 0 { packed_find(start, wrap_sub(limit, start), cell(48)) } else { start };
                 odu_store(53, cell(55));
-                odu_store(54, cell(56))
+                odu_store(54, at);
+                odu_store(56, at)
             } else {
                 odu_store(53, next);
                 odu_store(54, wrap_add(t, 1))
@@ -1507,6 +1525,28 @@ fn du_glob(first: u64, end: u64, text: u64, limit: u64) -> bool needs { native }
         odu_store(53, wrap_add(cell(53), 1))
     };
     cell(53) == end
+}
+
+// Start at the original spelling or a nonempty component following a
+// slash. A leading star already tries every suffix, including slashes.
+fn du_glob_path(first: u64, end: u64, limit: u64) -> bool needs { native } {
+    if cell(first) == 42 {
+        limit > 49152 && du_glob(first, end, 49152, limit)
+    } else {
+        let head = cell(first);
+        let special = head == 63 || head == 91 || head == 92;
+        let start = put_cell(50, 49152);
+        while cell(50) < limit && ((!special && packed_get(cell(50)) != head)
+            || !du_glob(first, end, cell(50), limit)) {
+            let at = cell(50);
+            let slash = packed_find(at, wrap_sub(limit, at), 47);
+            let advance = put_cell(50, wrap_add(slash, 1));
+            while cell(50) < limit && packed_get(cell(50)) == 47 {
+                let skip = put_cell(50, wrap_add(cell(50), 1));
+            }
+        };
+        cell(50) < limit
+    }
 }
 
 fn du_excluded(path_len: u64) -> bool needs { native } {
@@ -1527,11 +1567,7 @@ fn du_excluded(path_len: u64) -> bool needs { native } {
                 }
             } else { false }
         } else {
-            fold i in range(path_len) with found = false {
-                let t = wrap_add(49152, i);
-                let boundary = i == 0 || (packed_get(wrap_sub(t, 1)) == 47 && packed_get(t) != 47);
-                found || (boundary && du_glob(first, end, t, limit))
-            }
+            du_glob_path(first, end, limit)
         };
         if matched { odu_store(58, 1) };
         odu_store(57, end)

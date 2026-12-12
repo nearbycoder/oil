@@ -270,6 +270,24 @@ def suffix_patterns(root):
     compare(folder, "-abc", "-X-", ".", stdin=b"*\\?\n*.tmp\0ignored\nx*\nkeep")
 
 
+def glob_retries(root):
+    folder = root / "glob"
+    nested = folder / "abc" / "sub"
+    nested.mkdir(parents=True)
+    for name in ("aaab.rs", "aab.rb", "aax.rs", "x*.rs", "x?.rs", "x\udcff.rs",
+                 "z" * 64 + "aaab.rs", "z" * 127 + "aax.rs"):
+        (nested / name).write_bytes(b"payload")
+    (folder / "linked").hardlink_to(nested / "aaab.rs")
+    # A failed literal can overlap the next candidate. A second star
+    # replaces the retry point, including when followed by a nonliteral.
+    for pattern in ("*aab.r?", "*aa*z*", "**aab.rs", "a*b*r?", "*a*[bx].rs",
+                    "*a*?.rs", r"*x*\*.r?", r"*x*\?.r?", "*\udcff.r?", "z*ab*",
+                    "a?c/s*b/a*", "[as]*/sub/aa*", "*//sub/*.r?", "sub/*"):
+        compare(root, "-a0bc", "--exclude=" + pattern, "./glob/", limited=True)
+    compare(folder, "-skl", "--exclude=*.r?", "--exclude=linked", "abc//sub/")
+    compare(folder, "-aSkc", "--exclude=*//sub/*.r?", "abc//sub/", "linked")
+
+
 def lab_cases():
     sys.path.insert(0, str(REPO / "bench"))
     from fixtures import prepare
@@ -689,6 +707,7 @@ if __name__ == "__main__":
         lists(Path(tmp))
         pattern_records(Path(tmp))
         suffix_patterns(Path(tmp))
+        glob_retries(Path(tmp))
         collating_symbols(Path(tmp))
         options(Path(tmp))
         deep(Path(tmp))
