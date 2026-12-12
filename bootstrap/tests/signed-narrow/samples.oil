@@ -1,0 +1,28 @@
+// Apply a signed correction and clip the result to the sample range.
+record Sample(channel: u8, raw: i16, offset: i8, index: i32);
+
+fn main() -> unit needs { stdout } {
+    let low = Sample(index: -2147483648, raw: -32768, channel: 7, offset: -128);
+    let high = Sample(raw: 32767, offset: 127, index: 2147483647, ..low);
+    let correction: i8 = -2;
+    let middle = Sample(offset: negative(correction), raw: 1, ..advance(low));
+    print(correct(low));
+    print(correct(high));
+    print(correct(middle));
+    print(middle.index);
+    print(advance(high).index);
+    print(middle.channel)
+}
+
+fn correct(s: Sample) -> i16 {
+    let n: i32 = s.raw + s.offset;
+    if n < -32768 { -32768 } else {
+        if 32767 < n { 32767 } else { n }
+    }
+}
+
+fn negative(x: i8[-128..=-1]) -> i8[-128..=-1] { x }
+
+fn advance(s: Sample) -> Sample {
+    if s.index < 2147483647 { Sample(index: s.index + 1, ..s) } else { s }
+}

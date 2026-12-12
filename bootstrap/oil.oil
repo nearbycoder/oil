@@ -1632,11 +1632,10 @@ fn parameter_digit(t: u64) -> u64 needs { native, args, stdout } {
     }
 }
 
-// All unsigned types use one full register. Their inclusive bounds travel
-// with the scalar through bindings, record fields and signature pairs.
-// typename already checked the leading 'u'. Match the exact length and
-// remaining ASCII digits of u64, u16, u32 or u8. Zero means no match.
-fn unsigned_limit(p: u64, n: u64) -> u64 needs { native } {
+// All integer widths use one full register. After the leading 'u' or 'i',
+// match the exact suffix and return the span (maximum minus minimum).
+// Zero means no match.
+fn integer_span(p: u64, n: u64) -> u64 needs { native } {
     if n == 3 {
         let a = packed_get(wrap_add(p, 1));
         let b = packed_get(wrap_add(p, 2));
@@ -1789,10 +1788,10 @@ fn constant_expression(bound: bool) -> u64 needs { native, args, stdout } {
     cell(121)
 }
 
-fn endpoint(limit: u64) -> u64 needs { native, args, stdout } {
+fn endpoint(signed: bool, lo: u64, hi: u64) -> u64 needs { native, args, stdout } {
     let start = offset();
-    let n = constant_expression(true);
-    require(n <= limit, "integer bound exceeds type", start);
+    let n = if signed { signed_decimal(eat("-")) } else { constant_expression(true) };
+    require(n >= lo && n <= hi, "integer bound exceeds type", start);
     n
 }
 
@@ -1803,18 +1802,22 @@ fn typename() -> u64 needs { native, args, stdout } {
     let entry = cell(wrap_add(550000, t));
     let p = entry / 67108864;
     let c = packed_get(p);
-    let limit = if c == 117 { unsigned_limit(p, entry & 8388607) } else { 0 };
-    let signed = c == 105 && is_at(t, "i64");
-    let low = put_cell(70, 0);
-    let upper = put_cell(71, if limit == 0 { 18446744073709551615 } else { limit });
-    if limit != 0 || signed {
+    let signed = c == 105;
+    let span = if c == 117 || signed { integer_span(p, entry & 8388607) } else { 0 };
+    // In signed key order each narrower interval excludes the same number
+    // of values at both ends of i64. Non-integer types keep the full range.
+    let lo = if signed { (18446744073709551615 - span) / 2 } else { 0 };
+    let hi = if signed || span == 0 { 18446744073709551615 - lo } else { span };
+    let low = put_cell(70, lo);
+    let upper = put_cell(71, hi);
+    if span != 0 {
         let next = put_cell(5, wrap_add(t, 1));
         if eat("[") {
-            set(70, if signed { signed_decimal(eat("-")) } else { endpoint(limit) });
+            set(70, endpoint(signed, lo, hi));
             let dots = cursor();
             must(eat(".") && eat(".") && eat("=") && pos(sub(cursor(), 1)) == add(pos(dots), 2), "expected ..=");
             let high = offset();
-            set(71, if signed { signed_decimal(eat("-")) } else { endpoint(limit) });
+            set(71, endpoint(signed, lo, hi));
             require(cell(70) <= cell(71), "empty integer range", high);
             need("]")
         };
@@ -4043,8 +4046,8 @@ fn call_detail(d: u64, failed: u64, actual: u64) -> unit needs { native, args, s
     if !extra {
         write(",\"expectedType\":");
         let expected = parameter_type(d, index);
-        // The scalar digit alone cannot distinguish u8, u16, u32 and u64.
-        if name != 0 && expected == 1 {
+        // Integer type IDs retain the sign but not the declared width.
+        if name != 0 && integer_type(expected) {
             json_emit(34);
             write_identifier(add(name, 2));
             json_emit(34)
