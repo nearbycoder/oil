@@ -124,9 +124,12 @@ match GNU du on glibc.
 
 Zone files may use TZif versions 1–4 and occupy up to 16,384 cells in
 the listing workspace. Recorded transitions cover summer time and
-historical offsets. Outside the recorded range the walker uses the
-initial or final type. Leap-aware zone files and extrapolating future
-rules from the POSIX footer are unsupported.
+historical offsets. The initial type applies before the first transition.
+After the last recorded transition, the walker uses the POSIX footer
+of a version 2–4 file when present and valid. A table with no transitions
+uses that footer for all dates. Empty, unsupported or malformed footers
+leave the final recorded type in effect. Footers are limited to 255
+printable non-space ASCII bytes. Leap-aware zone files are unsupported.
 
 ## Streaming metadata
 
@@ -208,7 +211,9 @@ and [80 edge cases](../../../tests/cases/odu-edge.json).
 The [zone parser tests](check_zone.py) use synthetic tables based on
 [RFC 9636 section 3](https://www.rfc-editor.org/rfc/rfc9636.html#section-3)
 to check signed and 64-bit transitions, malformed records, truncated
-headers and invalid type or designation indexes. These checks use a
+headers, optional rule footers and invalid type or designation indexes.
+The walker comparisons include both historical and post-2038 dates
+when system zone files are present. The parser checks use a
 [test-only entry point](test_zone.oil) with private files.
 Diagnostic wording differs from GNU du.
 On x64, set

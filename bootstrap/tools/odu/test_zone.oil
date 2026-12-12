@@ -1,5 +1,5 @@
 // Exercise the binary parser without permitting a CLI-supplied TZ path.
-fn probe_time(raw: u64) -> unit needs { native, stdout } {
+fn probe_table(raw: u64) -> unit needs { native, stdout } {
     du_zone_select(raw);
     write(cell(96));
     write(" ");
@@ -9,6 +9,14 @@ fn probe_time(raw: u64) -> unit needs { native, stdout } {
         odu_store(99, wrap_add(cell(99), 1))
     };
     print("")
+}
+
+fn probe_time(raw: u64) -> unit needs { native, stdout } {
+    if du_zone_uses_rules(raw) {
+        print(if cell(4249) == 1 { "fixed" } else { "recurring" })
+    } else {
+        probe_table(raw)
+    }
 }
 
 fn main() -> unit needs { native, fs, stdout, args } {
@@ -21,6 +29,7 @@ fn main() -> unit needs { native, fs, stdout, args } {
     match file_read(arg(0), 74096, 16384) {
         ok(n) {
             if !du_tzif(74096, n) { process_exit(1) };
+            du_zone_footer();
             probe_time(18446744073709551614);
             probe_time(18446744073709551615);
             probe_time(0);

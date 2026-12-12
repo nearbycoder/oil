@@ -382,6 +382,23 @@ def recurring_zones(root):
         compare(root, "-b", "--time", "--time-style=full-iso", *paths, env={"TZ": zone})
 
 
+def future_zones(root):
+    # The 2038 boundary is not a DST boundary. Include it and actual
+    # future changes, then reread historical data in the same process.
+    dates = [(2050, 3, 13, 7), (2050, 11, 6, 6), (2050, 3, 27, 1),
+             (2050, 10, 30, 1), (2050, 1, 1, 0), (2050, 7, 1, 0),
+             (2100, 7, 1, 0), (1950, 1, 1, 0), (2024, 7, 1, 0)]
+    points = [2**31] + [int(datetime.datetime(*date, tzinfo=datetime.timezone.utc).timestamp())
+                         for date in dates]
+    paths = transition_files(root, points)
+    for name in ["America/New_York", "Europe/London", "Europe/Dublin", "America/Santiago",
+                 "Asia/Gaza", "Asia/Kolkata", "Pacific/Chatham", "Australia/Lord_Howe",
+                 "Antarctica/Troll", "Pacific/Auckland"]:
+        if (Path("/usr/share/zoneinfo") / name).is_file():
+            compare(root, "-bc", "--time", "--time-style=+%F %T.%N %s %Z %::z", *paths, env={"TZ": name})
+            compare(root, "-bc0", "--time", "--time-style=full-iso", *paths, env={"TZ": ":" + name})
+
+
 def zones(root):
     paths = []
     # Both sides of US spring-forward and fall-back and a fractional
@@ -395,7 +412,7 @@ def zones(root):
 
     style = "--time-style=+%F %T.%N %s %z %:z %::z %:::z %Z %j %V"
     for zone in [None, "", "UTC", "GMT", "UTC0", "UTC+10", "UTC-05:30", "XXX-7:15:33", "GMT+11:30:56",
-                 "<+05>-5", "EST5"]:
+                 "<+05>-5", "<-00>0", "EST5"]:
         compare(root, "-bc", "--time", style, *paths, env={"TZ": zone})
     for name in ["America/New_York", "America/Chicago", "Europe/London", "Asia/Kathmandu",
                  "Asia/Kolkata", "Australia/Lord_Howe", "Pacific/Auckland", "Etc/GMT+6"]:
@@ -560,5 +577,6 @@ if __name__ == "__main__":
         time_modifiers(Path(tmp))
         zones(Path(tmp))
         recurring_zones(Path(tmp))
+        future_zones(Path(tmp))
     lab_cases()
     print(f"Verified {CHECKS} comparisons with GNU du")

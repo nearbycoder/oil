@@ -847,7 +847,8 @@ fn du_meridiem(seconds: u64, lower: bool) -> unit needs { native, stdout, stderr
 }
 
 fn du_zone(colons: u64) -> unit needs { native, stdout, stderr } {
-    let negative = cell(96) >= 9223372036854775808;
+    // A designation such as -00 signals an unknown local offset.
+    let negative = cell(96) >= 9223372036854775808 || (cell(96) == 0 && cell(97) != 0 && cell(cell(97)) == 45);
     let seconds = if negative { wrap_sub(0, cell(96)) } else { cell(96) };
     let sign = if negative { 45 } else { 43 };
     let hours = seconds / 3600;
@@ -1124,7 +1125,7 @@ fn du_daylight(raw: u64) -> u64 needs { native, stderr } {
 }
 
 fn du_local_zone(raw: u64) -> unit needs { native, stderr } {
-    if cell(4249) == 0 {
+    if !du_zone_uses_rules(raw) {
         du_zone_select(raw)
     } else {
         let daylight = if cell(4249) == 2 { du_daylight(raw) } else { 0 };

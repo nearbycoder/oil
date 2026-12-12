@@ -99,16 +99,26 @@ fn du_tzif(first: u64, size: u64) -> bool needs { native } {
                 next == end && du_tzif_block(first, 4)
             } else {
                 let finish = du_tzif_header(next, end, 8);
-                finish != 0 && wrap_add(finish, 2) <= end && cell(wrap_add(first, 4)) == cell(wrap_add(next, 4))
-                    && cell(finish) == 10 && cell(wrap_sub(end, 1)) == 10 && du_tzif_block(next, 8)
+                let valid = finish != 0 && wrap_add(finish, 2) <= end && cell(wrap_add(first, 4)) == cell(wrap_add(next, 4))
+                    && cell(finish) == 10 && cell(wrap_sub(end, 1)) == 10 && du_tzif_block(next, 8);
+                if valid {
+                    odu_store(4234, wrap_add(finish, 1));
+                    odu_store(4235, wrap_sub(wrap_sub(end, finish), 2));
+                    if cell(4225) != 0 {
+                        // The index array immediately follows the last
+                        // signed 64-bit timestamp in the second block.
+                        odu_store(4236, du_signed_word(wrap_sub(cell(4227), 8), 8))
+                    }
+                };
+                valid
             }
         }
     }
 }
 
 // Binary search the signed transition instants. The first local type
-// applies before the first transition. Keep the final recorded type
-// thereafter. POSIX recurrence rules in the footer are not evaluated.
+// applies before the first transition. Without a usable footer the
+// final type remains in effect after the last recorded transition.
 fn du_zone_select(raw: u64) -> unit needs { native } {
     if cell(4224) != 0 {
         let times = cell(4224);
@@ -265,13 +275,13 @@ fn du_zone_rule(text: bytes, slot: u64) -> bool needs { native } {
 
 // Parse a complete POSIX setting. The two labels together, including
 // terminators, fit in 4300..4556 because the entire input is bounded.
-fn du_zone_parse(text: bytes, start: u64) -> bool needs { native } {
+fn du_zone_parse(text: bytes, start: u64, footer: bool) -> bool needs { native } {
     let end = len(text);
     odu_store(4232, start);
     odu_store(4249, 0);
     odu_store(4233, 0);
     let n = if end <= 255 { du_zone_label(text, 4300) } else { 0 };
-    if n == 0 || (cell(4232) != end && !du_zone_clock(text, false)) {
+    if n == 0 || ((footer || cell(4232) != end) && !du_zone_clock(text, false)) {
         false
     } else {
         odu_store(4245, cell(4233));
@@ -295,6 +305,28 @@ fn du_zone_parse(text: bytes, start: u64) -> bool needs { native } {
     }
 }
 
+// TZif v2 and newer may include one POSIX rule between two newlines.
+// Never interpret a footer as a path or drop a usable transition
+// table because an optional rule is malformed or too large.
+fn du_zone_footer() -> unit needs { native } {
+    let first = cell(4234);
+    let size = cell(4235);
+    if size != 0 && size <= 255 && size < bytes_remaining() {
+        let printable = fold i in range(size) with valid = true {
+            let c = cell(wrap_add(first, i));
+            valid && c >= 33 && c <= 126
+        };
+        if printable {
+            let parsed = du_zone_parse(bytes_from_cells(first, size), 0, true);
+        }
+    }
+}
+
+fn du_zone_uses_rules(raw: u64) -> bool needs { native } {
+    cell(4249) != 0 && (cell(4225) == 0 ||
+        (raw ^ 9223372036854775808) > (cell(4236) ^ 9223372036854775808))
+}
+
 fn du_zone_init() -> unit needs { native, fs, env } {
     if !has_env("TZ") {
         let found = du_zone_read("/etc/localtime");
@@ -304,8 +336,9 @@ fn du_zone_init() -> unit needs { native, fs, env } {
         if n != 0 && n <= 255 && !equal(text, "UTC") && !equal(text, "UTC0") {
             let start = if byte_or(text, 0, 0) == 58 { 1 } else { 0 };
             if !du_zone_named(text, start, n) {
-                let found = du_zone_parse(text, start);
+                let found = du_zone_parse(text, start, false);
             }
         }
-    }
+    };
+    if cell(4224) != 0 { du_zone_footer() }
 }

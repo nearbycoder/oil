@@ -39,6 +39,18 @@ def run(path):
         check(path, full[:-1] + b"X")
         check(path, block(version))
         check(path, block(version) + block(b"\0", 8) + b"\n\n")
+        # A valid table survives a malformed optional footer. The final
+        # recorded instant itself belongs to the table.
+        prefix = block(version) + block(version, 8) + b"\n"
+        check(path, prefix + b"OLD1\n", old + new * 3 + old + b"fixed\n")
+        check(path, prefix + b"OLD1NEW,M3.2.0,M11.1.0\n",
+              old + new * 3 + old + b"recurring\n")
+        for bad_rule in (b"BAD", b"BAD-100", b"OLD1NEW,1,", b"OLD1\0", b"/etc/localtime",
+                         b"OLD1\nNEW1", b"X" * 255 + b"0", b"\xff"):
+            check(path, prefix + bad_rule + b"\n", expected)
+        check(path, block(version) + block(version, 8, (), b"") + b"\nOLD1\n", b"fixed\n" * 6)
+        check(path, block(version) + block(version, 8, (-1,), b"\1") + b"\nNEW-5:30\n",
+              old + new + b"fixed\n" * 4)
     for stop in range(len(base)):
         check(path, base[:stop])
     for offset, invalid in [(0, b"NOPE"), (4, b"9"), (52, b"\x02"), (54, b"\x7f\xff\xff\xff"),
@@ -55,4 +67,4 @@ def run(path):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         run(Path(directory) / "test.tzif")
-    print("Verified TZif v1 to v4, signed transitions, malformed inputs and zone path bounds")
+    print("Verified TZif v1 to v4, signed transitions, POSIX footers, malformed inputs and zone path bounds")
