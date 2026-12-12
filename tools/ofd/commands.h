@@ -1,5 +1,6 @@
 // Executable names and argv boundaries come solely from the Oil option
 // parser. A decorated filename always occupies one argument, never a command.
+#include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
 
@@ -18,6 +19,8 @@ struct ofd_command {
 };
 
 static o_num ofd_command_word(o_bytes value, o_bool first, o_bool batch) {
+    if (value.n >= OFD_ARGUMENT_BYTES)
+        return ofd_error(2, "command argument is too large");
     // Templates are text, whereas matched Linux filenames may contain
     // arbitrary non-NUL bytes. Validate only the caller's template words.
     for (size_t i = 0; i < value.n;) {
@@ -123,38 +126,122 @@ static void ofd_prepare_commands(void) {
     }
 }
 
-// Spawn a single argv directly. No command string, shell fallback or
-// executor runs during an ordinary search. -C applies only to the child.
-static o_bool ofd_launch(char **argv) {
+// A foreground interrupt may be delivered to ofd alone or to its whole
+// process group. Block it across spawn so the child cannot be lost between
+// creation and wait. Pass the caller's original signal mask to the child.
+static int ofd_spawn(char **argv, pid_t *pid, const sigset_t *original) {
+    if (!*argv[0])
+        return ENOENT;
+    posix_spawnattr_t attr;
+    int error = posix_spawnattr_init(&attr);
+    if (error)
+        return error;
+    error = posix_spawnattr_setsigmask(&attr, original);
+    if (!error)
+        error = posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGMASK);
     posix_spawn_file_actions_t actions;
-    pid_t pid;
-    int error = *argv[0] ? posix_spawn_file_actions_init(&actions) : ENOENT;
+    if (!error)
+        error = posix_spawn_file_actions_init(&actions);
     if (!error) {
         if (ofd.base)
             error = posix_spawn_file_actions_addchdir_np(&actions, ofd.base);
+        // Direct Linux spawn, never an execvp fallback to a shell for
+        // executable text without a shebang. -C changes only the child.
         if (!error)
-            error = posix_spawnp(&pid, argv[0], &actions, NULL, argv, environ);
+            error = posix_spawnp(pid, argv[0], &actions, &attr, argv, environ);
         posix_spawn_file_actions_destroy(&actions);
+    }
+    posix_spawnattr_destroy(&attr);
+    return error;
+}
+
+static o_bool ofd_wait_child(pid_t pid, const sigset_t *events, int *cancel) {
+    const struct timespec grace = {.tv_nsec = 250000000};
+    int status;
+    for (;;) {
+        pid_t done = waitpid(pid, &status, WNOHANG);
+        if (done == pid)
+            return WIFEXITED(status) && !WEXITSTATUS(status);
+        if (done < 0) {
+            if (errno == EINTR)
+                continue;
+            ofd_error(1, "could not wait for command");
+            return 0;
+        }
+        // No other thread can reap this pid. Wait without polling until
+        // exit or cancellation, then give a direct child time to clean up.
+        int event = sigtimedwait(events, NULL, *cancel ? &grace : NULL);
+        if (event == SIGCHLD || (event < 0 && errno == EINTR))
+            continue;
+        if (event > 0 && !*cancel) {
+            *cancel = event;
+            kill(pid, event);
+            continue;
+        }
+        if (event < 0 && errno != EAGAIN)
+            ofd_error(1, "could not wait for child signal");
+        // A repeated interrupt or expired grace period cannot leave the
+        // active command running. Only signal the unreaped direct child.
+        kill(pid, SIGKILL);
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+        return 0;
+    }
+}
+
+static o_bool ofd_launch(char **argv) {
+    sigset_t events, original;
+    sigemptyset(&events);
+    sigaddset(&events, SIGCHLD);
+    const int interrupts[] = {SIGINT, SIGTERM, SIGHUP};
+    for (size_t i = 0; i < sizeof interrupts / sizeof *interrupts; i++) {
+        struct sigaction action;
+        int signal = interrupts[i];
+        if (!sigaction(signal, NULL, &action) && action.sa_handler != SIG_IGN)
+            sigaddset(&events, signal);
+    }
+    if (sigprocmask(SIG_BLOCK, &events, &original)) {
+        ofd_error(1, "could not block command interrupts");
+        return 0;
+    }
+    for (size_t i = 0; i < sizeof interrupts / sizeof *interrupts; i++)
+        if (sigismember(&original, interrupts[i]))
+            sigdelset(&events, interrupts[i]);
+    // Explicit SIG_IGN and SA_NOCLDWAIT cause automatic reaping, so
+    // sigtimedwait could otherwise sleep forever without a SIGCHLD.
+    struct sigaction previous;
+    int error = sigaction(SIGCHLD, NULL, &previous) < 0 ? errno : 0;
+    o_bool reset = !error && (previous.sa_handler == SIG_IGN ||
+                              (previous.sa_flags & SA_NOCLDWAIT));
+    if (reset) {
+        struct sigaction normal = {.sa_handler = SIG_DFL};
+        sigemptyset(&normal.sa_mask);
+        if (sigaction(SIGCHLD, &normal, NULL))
+            error = errno;
+    }
+    pid_t pid;
+    int cancel = 0;
+    if (!error)
+        error = ofd_spawn(argv, &pid, &original);
+    o_bool ok = !error && ofd_wait_child(pid, &events, &cancel);
+    if (reset && sigaction(SIGCHLD, &previous, NULL))
+        ofd_error(1, "could not restore child signal disposition");
+    if (sigprocmask(SIG_SETMASK, &original, NULL)) {
+        ofd_error(1, "could not restore command signal mask");
+        return 0;
+    }
+    if (cancel) {
+        ofd.status = 1;
+        raise(cancel);
+        return 0;
     }
     if (error) {
         fprintf(stderr, "ofd: cannot execute %s: %s\n", argv[0], strerror(error));
         if (ofd.exec_batch)
             ofd.status = 1;
+    }
+    if (!ok)
         ofd.exec_failed = 1;
-        return 0;
-    }
-    int status;
-    while (waitpid(pid, &status, 0) < 0) {
-        if (errno == EINTR)
-            continue;
-        ofd_error(1, "could not wait for command");
-        return 0;
-    }
-    if (!WIFEXITED(status) || WEXITSTATUS(status)) {
-        ofd.exec_failed = 1;
-        return 0;
-    }
-    return 1;
+    return ok;
 }
 
 // Only dynamic words need a copy for a particular result. Each element

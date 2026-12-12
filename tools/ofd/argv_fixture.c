@@ -18,6 +18,18 @@ static void field(const char *s) {
 
 int main(int argc, char **argv) {
     const char *mode = argc > 1 ? argv[1] : "";
+    if (!strcmp(mode, "--fixture-wait") || !strcmp(mode, "--fixture-stubborn")) {
+        if (!strcmp(mode, "--fixture-stubborn")) {
+            signal(SIGINT, SIG_IGN);
+            signal(SIGTERM, SIG_IGN);
+        }
+        // The alarm also bounds a failed test that did not send a signal.
+        alarm(5);
+        printf("ready %ld\n", (long)getpid());
+        fflush(stdout);
+        pause();
+        return 9;
+    }
     fputs("argv", stdout);
     for (int i = 1; i < argc; ++i)
         field(argv[i]);

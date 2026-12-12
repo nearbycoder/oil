@@ -2,7 +2,9 @@
 
 import os
 from pathlib import Path
+import select
 import shutil
+import signal
 import subprocess
 import tempfile
 import unittest
@@ -171,6 +173,52 @@ class Commands(unittest.TestCase):
             for name in ("{}", "fixture-{/}", "fixture{.}"):
                 out = self.invoke(self.ofd, ["^plain$", flag, name])
                 self.assertEqual((out.returncode, out.stdout), (2, b""))
+
+    def cancel(self, exe, flag, sig, group=False, stubborn=False):
+        mode = "--fixture-stubborn" if stubborn else "--fixture-wait"
+        # Work in a fresh session. The process group contains only the
+        # search command and our local fixture, never the test runner.
+        with subprocess.Popen([exe, "-j1", "--batch-size=1", flag, "fixture", mode],
+                              cwd=self.data, env=self.env, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, start_new_session=True) as proc:
+            try:
+                self.assertTrue(select.select([proc.stdout], [], [], 3)[0], "no fixture child")
+                line = proc.stdout.readline()
+                self.assertTrue(line.startswith(b"ready "), line)
+                child = int(line.split()[1])
+                if group:
+                    os.killpg(proc.pid, sig)
+                else:
+                    proc.send_signal(sig)
+                out, _ = proc.communicate(timeout=3)
+                self.assertEqual(out, b"", "a later command started after cancellation")
+                if exe == self.ofd:
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(child, 0)
+                return proc.returncode
+            finally:
+                if proc.poll() is None:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                    proc.wait()
+
+    def test_cancellation(self):
+        for flag in ("-x", "-X"):
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                native = self.cancel(self.fd, flag, sig, group=True)
+                self.assertEqual(native, -sig)
+                self.assertEqual(self.cancel(self.ofd, flag, sig, group=True), native)
+                self.assertEqual(self.cancel(self.ofd, flag, sig), native)
+            self.assertEqual(self.cancel(self.ofd, flag, signal.SIGINT, stubborn=True),
+                             -signal.SIGINT)
+
+    def test_inherited_ignored_child_signal(self):
+        for flag in ("-x", "-X"):
+            # Change the disposition only in the test subprocess.
+            run = subprocess.run([self.ofd, "^plain$", flag, "fixture"], cwd=self.data,
+                                 env=self.env, capture_output=True, timeout=3,
+                                 preexec_fn=lambda: signal.signal(signal.SIGCHLD, signal.SIG_IGN))
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual(rows(run.stdout), [[b"./plain"]])
 
     def test_oversized_expansion_does_not_run(self):
         for flag in ("-x", "-X"):
