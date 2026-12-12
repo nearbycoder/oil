@@ -1,0 +1,181 @@
+const JOBS: u64 = 7;
+const INPUT_WORDS: u64 = JOBS * 2;
+const PAYLOAD_WORDS: u64 = INPUT_WORDS + JOBS;
+record Handles(loan: u64, scratch: u64, retired_at: u64, joins_at: u64);
+record Totals(joined: u64, retired: u64);
+
+fn checked(r: result) -> u64 needs { native } {
+    match r { ok(n) { n } err(e) { fault("unexpected error", e) } }
+}
+
+fn same(n: u64, wanted: u64) -> unit needs { native } {
+    if n != wanted { let failed = fault("unexpected value", n); }
+}
+
+fn expect(r: result, wanted: u64) -> unit needs { native } { same(checked(r), wanted) }
+
+fn reject(r: result, wanted: u64) -> unit needs { native } {
+    match r {
+        err(e) { same(e, wanted) }
+        ok(n) { let failed = fault("unexpected success", n); }
+    }
+}
+
+// Four cells per job hold two opaque handles and two counters. Keep
+// these copies outside the scope so we can observe partial releases.
+fn row(id: u64) -> u64 needs { native } {
+    if id >= JOBS { let failed = fault("unknown job", id); };
+    wrap_add(136, wrap_mul(id, 4))
+}
+
+fn handles(id: u64) -> Handles needs { native } {
+    let at = row(id);
+    Handles(cell(at), cell(wrap_add(at, 1)), wrap_add(at, 2), wrap_add(at, 3))
+}
+
+// Shared loans leave both the loan and the owner readable. Only a stale
+// handle (4) counts as gone. A busy owner (6) still needs cleanup.
+fn live(table: u64, handle: u64) -> u64 needs { native } {
+    match own_len(table, handle) {
+        ok(n) { 1 }
+        err(e) { same(e, 4); 0 }
+    }
+}
+
+fn live_mask(table: u64, h: Handles) -> u64 needs { native } {
+    live(table, h.loan) | wrap_mul(2, live(table, h.scratch))
+}
+
+fn remember(table: u64, id: u64, loan: u64, scratch: u64) -> unit needs { native } {
+    let at = row(id);
+    let a = put_cell(at, loan);
+    let b = put_cell(wrap_add(at, 1), scratch);
+    let h = handles(id);
+    let c = put_cell(h.retired_at, 0);
+    let d = put_cell(h.joins_at, 0);
+    same(live_mask(table, h), 3)
+}
+
+// Count actual live-to-stale transitions, including those on a failed
+// pass. A successful retry can retire zero, one or both handles.
+fn account(table: u64, h: Handles, before: u64) -> u64 needs { native } {
+    let after = live_mask(table, h);
+    same(before & after, after);
+    let retired = count_ones(before ^ after);
+    let total = put_cell(h.retired_at, sat_add(cell(h.retired_at), retired));
+    same(sat_add(total, count_ones(after)), 2);
+    retired
+}
+
+fn show(outcome: ScheduleOutcome) -> unit needs { stdout } {
+    match outcome {
+        ScheduleOutcome.Success(n) { write(" success="); write(n) }
+        ScheduleOutcome.Failure(e) { write(" failure="); write(e) }
+        ScheduleOutcome.Stopped(reason) { write(" stopped="); write(reason) }
+    }
+}
+
+fn cannot_join(s: u64, job: ScheduleRef, expected: u64) -> unit needs { native } {
+    match schedule_join(s, job) {
+        ok(outcome) { let failed = fault("unexpected join", expected); }
+        err(e) { same(e, expected) }
+    }
+}
+
+fn collect(s: u64, table: u64, job: ScheduleRef, pass: u64) -> unit needs { native, stdout } {
+    let id = checked(schedule_tag(s, job));
+    let h = handles(id);
+    expect(schedule_cancel(s, job), 0);
+    let before = live_mask(table, h);
+    let released = schedule_release(s, job);
+    let retired = account(table, h, before);
+    write("pass="); write(pass); write(" job="); write(id);
+    match released {
+        err(code) {
+            if code != 4 && code != 6 { let failed = fault("release", code); };
+            cannot_join(s, job, 16);
+            match schedule_outcome(s, job) {
+                ok(outcome) { show(outcome) }
+                err(e) { let failed = fault("outcome", e); }
+            };
+            write(" cleanup="); write(code)
+        }
+        ok(n) {
+            same(n, 0);
+            same(live_mask(table, h), 0);
+            // A repeated release is a no-op. Only a clean job may join.
+            expect(schedule_release(s, job), 0);
+            same(account(table, h, 0), 0);
+            match schedule_join(s, job) {
+                err(e) { let failed = fault("join", e); }
+                ok(outcome) {
+                    let joined = put_cell(h.joins_at, sat_add(cell(h.joins_at), 1));
+                    show(outcome)
+                }
+            };
+            cannot_join(s, job, 116);
+            reject(schedule_release(s, job), 116);
+            write(" cleanup=ok")
+        }
+    };
+    write(" retired="); write(retired); write(" joined="); print(cell(h.joins_at))
+}
+
+// All jobs are terminal. Save each successor before joining the current
+// job. Leave blocked jobs queued for a separate, bounded retry.
+fn sweep(s: u64, table: u64, pass: u64) -> unit needs { native, stdout } {
+    let count = checked(schedule_count(s));
+    let end = fold i in range(count) with cursor = schedule_completed(s) {
+        match cursor {
+            err(e) { let failed = fault("short completion queue", e); cursor }
+            ok(job) {
+                let next = schedule_completed_after(s, job);
+                collect(s, table, job, pass);
+                next
+            }
+        }
+    };
+    match end {
+        err(e) { same(e, 11) }
+        ok(job) { let failed = fault("long completion queue", count); }
+    }
+}
+
+fn interrupted_cleanup(s: u64, table: u64, input: u64) -> u64 needs { native, stdout } {
+    // A consumer pins job 0's result. The scope must still end its own
+    // shared input loan when releasing the scratch owner fails.
+    let first = handles(0);
+    let reader = checked(own_borrow(table, first.scratch));
+    // Inject a bug in the caller of job 3. End the tracked loan early
+    // and reuse its descriptor before the scope sees the stale handle.
+    let bad = handles(3);
+    let before = live_mask(table, bad);
+    expect(own_end(table, bad.loan), 0);
+    let outside = account(table, bad, before);
+    write("job=3 retired_early="); print(outside);
+    let replacement = checked(own_borrow(table, input));
+    sweep(s, table, 1);
+    expect(schedule_count(s), 2);
+    same(live_mask(table, first), 2);
+    same(live_mask(table, bad), 0);
+    expect(own_get(table, reader, 0), 42);
+    expect(own_end(table, reader), 0);
+    sweep(s, table, 2);
+    expect(own_len(table, replacement), INPUT_WORDS);
+    expect(own_end(table, replacement), 0);
+    outside
+}
+
+fn report(s: u64, outside: u64) -> unit needs { native, stdout } {
+    expect(schedule_count(s), 0);
+    let totals = fold id in range(JOBS) with total = Totals(0, 0) {
+        let h = handles(id);
+        let joined = cell(h.joins_at);
+        let retired = cell(h.retired_at);
+        same(joined, 1);
+        same(retired, 2);
+        Totals(sat_add(total.joined, joined), sat_add(total.retired, retired))
+    };
+    write("joined="); write(totals.joined); write(" retired="); write(totals.retired);
+    write(" scoped="); write(sat_sub(totals.retired, outside)); write(" external="); print(outside)
+}

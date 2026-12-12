@@ -1,0 +1,124 @@
+use cleanup;
+
+// Seven pairs of hex digits. Each turn decodes one digit.
+fn submit(s: u64, table: u64, input: u64, id: u64[0..=6], start: u64)
+    -> result needs { native } {
+    let scope = ScheduleScope(87 + 7 * id, table, 2);
+    let delay = if id == 6 { 8 } else { 0 };
+    let timeout = if id == 1 || id == 2 { 1 + id } else { 10 };
+    let job = try schedule_after_scoped(s, id, delay, timeout, scope);
+    let loan = try schedule_borrow(s, job, input, false);
+    let scratch = try schedule_alloc(s, job, 1);
+    remember(table, id, loan, scratch);
+    if id == 6 {
+        // Withdraw this request before its first turn.
+        expect(schedule_cancel(s, job), 1);
+        expect(schedule_cancel(s, job), 0)
+    };
+    if id == 2 {
+        // Cancellation wins an exact tie with the exclusive timeout.
+        let at = wrap_add(start, 3);
+        expect(schedule_cancel_at(s, job, at), 1);
+        expect(schedule_cancel_at(s, job, at), 0)
+    };
+    ok(0)
+}
+
+// Zero means the first digit is still pending. Store high + 1 so a
+// leading zero can also survive a sleep. The final byte replaces it.
+fn digit(table: u64, h: Handles, offset: u64, high: u64) -> result needs { native } {
+    let c = try own_get(table, h.loan, offset);
+    let n = ascii_hex_value(c);
+    if n >= 16 { err(84) } else {
+        if high == 0 { own_set(table, h.scratch, 0, n + 1) } else {
+            own_set(table, h.scratch, 0, ((high - 1) & 15) * 16 + n)
+        }
+    }
+}
+
+fn turn(s: u64, table: u64, job: ScheduleRef, now: u64) -> unit needs { native, stdout } {
+    // An attempt to reenter the scheduler cannot advance an open turn.
+    reject(schedule_begin(s, wrap_add(now, 1), 1), 16);
+    let id = checked(schedule_tag(s, job));
+    let h = handles(id);
+    let high = checked(own_get(table, h.scratch, 0));
+    let offset = wrap_add(wrap_mul(id, 2), if high == 0 { 0 } else { 1 });
+    match digit(table, h, offset, high) {
+        ok(value) {
+            if high == 0 {
+                // Jobs 3 and 4 become ready together, in that order.
+                let delay = if id < 4 { 1 + id } else { id };
+                expect(schedule_sleep_for(s, job, delay), 0)
+            } else { expect(schedule_finish(s, job, ok(value)), 0) }
+        }
+        err(code) {
+            // Preserve the decoder error before cancelling its siblings.
+            expect(schedule_finish(s, job, err(code)), 0);
+            let stopped = checked(schedule_cancel_all(s));
+            expect(schedule_cancel_all(s), 0);
+            write("tick="); write(now); write(" group_cancelled="); print(stopped)
+        }
+    }
+}
+
+// At most six first turns, two stops and four wake/run pairs.
+fn drive(s: u64, table: u64) -> unit needs { native, stdout } {
+    for action in range(16) {
+        match schedule_deadline(s) {
+            err(code) { same(code, 11); break }
+            ok(now) {
+                expect(schedule_begin(s, now, 1), 1);
+                match schedule_next(s) {
+                    err(e) { let failed = fault("poll failed", e); }
+                    ok(event) {
+                        match event {
+                            ScheduleEvent.Run(job) { turn(s, table, job, now) }
+                            ScheduleEvent.Ready(job) {
+                                let id = checked(schedule_tag(s, job));
+                                write("tick="); write(now); write(" ready job="); print(id)
+                            }
+                            ScheduleEvent.Stopped(job) {
+                                let id = checked(schedule_tag(s, job));
+                                write("tick="); write(now); write(" stopped job="); print(id)
+                            }
+                            ScheduleEvent.Idle(t) { let failed = fault("idle at deadline", t); }
+                            ScheduleEvent.Exhausted(t) { let failed = fault("missing credit", t); }
+                        }
+                    }
+                };
+                expect(schedule_budget(s), 0)
+            }
+        }
+    };
+    reject(schedule_deadline(s), 11);
+    expect(schedule_count(s), JOBS)
+}
+
+fn batch(s: u64, table: u64, start: u64, text: bytes, inject: bool) -> unit needs { native, stdout } {
+    write("decode "); print(text);
+    expect(schedule_begin(s, start, 0), 0);
+    same(len(text), INPUT_WORDS);
+    let input = checked(own_alloc(table, INPUT_WORDS));
+    for i in range(INPUT_WORDS) {
+        let stored = checked(own_set(table, input, i, byte_or(text, i, 0)));
+    };
+    for id in range(JOBS) { expect(submit(s, table, input, id, start), 0) };
+    drive(s, table);
+    let outside = if inject { interrupted_cleanup(s, table, input) } else { sweep(s, table, 1); 0 };
+    report(s, outside);
+    expect(own_release(table, input), 0);
+    // Reclaim the whole payload without resetting the table.
+    let all = checked(own_alloc(table, PAYLOAD_WORDS));
+    expect(own_release(table, all), 0)
+}
+
+fn main() -> unit needs { native, stdout } {
+    // [0,87) scheduler, [87,136) scopes, [136,164) accounting,
+    // [164,285) ownership table with 16 descriptors and 21 data words.
+    let s = checked(schedule_new(0, JOBS));
+    let table = checked(own_new(164, checked(own_size(16, PAYLOAD_WORDS)), 16));
+    // Repair one invalid digit at a time, reusing every slot and scope.
+    batch(s, table, 0, "?a10200x00ff60", false);
+    batch(s, table, 10, "2a10200x00ff60", true);
+    batch(s, table, 20, "2a10200f00ff60", false)
+}
