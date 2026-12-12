@@ -88,4 +88,12 @@ overlap = b"// " + b"a" * 100000 + b"b\nexport fn f()->unit{}"
 assert docs(overlap, "--search", "A" * 255 + "b")["matched"] == 1
 assert docs(overlap, "--search", "A" * 255 + "c")["matched"] == 0
 assert docs(overlap, "--search", "", status=2)["error"]["code"] == "expected_search_text"
+cov = docs(comments, "--missing", "--require-docs", status=1)
+assert cov["coverage"] == {"total": 3, "documented": 1, "missing": 2}
+assert [f["name"] for f in cov["functions"]] == ["bare", "empty"]
+one = docs(comments, "--name", "localized", "--require-docs", "--missing")
+assert one["functions"] == [] and one["coverage"]["documented"] == 1
+blank = b"//   \t\n//\nexport fn f()->unit{}"
+assert docs(blank, "--require-docs", status=1)["coverage"]["missing"] == 1
+assert docs(source, "--name", "absent", "--require-docs")["coverage"]["total"] == 0
 print(f"Verified odoc on {command[-1]}")

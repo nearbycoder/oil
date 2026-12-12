@@ -3,6 +3,8 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     inputs();
     parse();
     comments();
+    coverage();
     docs_json();
-    flush()
+    flush();
+    if cell(45) == 1 && missing_docs() != 0 { process_exit(1) }
 }

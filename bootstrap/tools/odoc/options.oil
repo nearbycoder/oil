@@ -22,6 +22,13 @@ fn selector(flag: bytes) -> unit needs { native, args, stdout } {
     set(17, identifier(arg(cell(6)), 128));
     inc(6)
 }
+fn modifier(flag: bytes) -> bool needs { native, stdout } {
+    if equal(flag, "--all") { toggle(40); true } else {
+        if equal(flag, "--missing") { toggle(44); true } else {
+            if equal(flag, "--require-docs") { toggle(45); true } else { false }
+        }
+    }
+}
 fn doc_options() -> unit needs { native, args, stdout } {
     set(2, 1);
     set(3, 1);
@@ -33,7 +40,7 @@ fn doc_options() -> unit needs { native, args, stdout } {
         } else {
             inc(6);
             if equal(flag, "--") { set(51, 0) } else {
-                if equal(flag, "--all") { toggle(40) } else {
+                if !modifier(flag) {
                     if equal(flag, "--name") || equal(flag, "--prefix") || equal(flag, "--effect") {
                         selector(flag)
                     } else {
@@ -50,3 +57,26 @@ fn in_scope(d: u64) -> bool needs { native } {
 fn doc_selected(d: u64) -> bool needs { native } {
     in_scope(d) && direct_selection(d) && (cell(46) == 0 || found_text(d))
 }
+
+fn has_text(d: u64) -> bool needs { native } {
+    fold i in range(get(d, 14)) with present = false {
+        present || packed_get(wrap_add(get(d, 13), i)) > 32
+    }
+}
+// Selection follows the search. The missing-only view preserves the
+// denominator, so CI can report the entire filtered surface accurately.
+fn coverage() -> unit needs { native } {
+    for i in range(cell(8)) {
+        let d = decl(i);
+        if doc_selected(d) {
+            inc(47);
+            if has_text(d) {
+                inc(48);
+                if cell(44) == 0 { put(3860000, i, 2) }
+            } else {
+                put(3860000, i, 1)
+            }
+        }
+    }
+}
+fn missing_docs() -> u64 needs { native } { wrap_sub(cell(47), cell(48)) }
