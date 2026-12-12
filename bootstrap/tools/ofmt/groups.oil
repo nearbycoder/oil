@@ -53,10 +53,9 @@ fn result_delimiter(i: u64, k: u64, depth: u64) -> u64 needs { native } {
     }
 }
 
-fn requires_space(i: u64) -> bool needs { native } {
+fn requires_space(i: u64, b: u64) -> bool needs { native } {
     let prev = wrap_sub(i, 1);
     let a = kind(prev);
-    let b = kind(i);
     let call = b == 40 && a == 256 && !is_word(prev, "if") && !is_word(prev, "while") &&
         !is_word(prev, "match") && !propagates(prev);
     let bounds = (a == 256 && b == 91) || a == 91 || a == 260 || b == 260 || b == 93;
@@ -70,7 +69,7 @@ fn requires_space(i: u64) -> bool needs { native } {
 // of that group. Mark only direct commas so a nested call cannot cause
 // an unrelated parenthesized expression to break across lines.
 fn measure(depth: u64, i: u64, k: u64) -> unit needs { native } {
-    if i > 1 && requires_space(i) {
+    if i > 1 && requires_space(i, k) {
         add_to(8, 1);
         add_to(wrap_add(1000000, i), 36028797018963968)
     };
