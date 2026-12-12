@@ -45,7 +45,7 @@ pub fn module(src: &str) -> Result<String> {
             && !matches!(t, ";" | "," | ":" | ")" | "[" | "]" | "..=")
             && !matches!(prev, "(" | "[" | "!" | "..=")
             && (t != "("
-                || matches!(prev, "if" | "while" | "with" | "=" | "," | ":")
+                || matches!(prev, "if" | "while" | "match" | "with" | "=" | "," | ":")
                 || crate::syntax::prec(prev) > 0)
         {
             out.push(' ');

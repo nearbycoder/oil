@@ -128,6 +128,7 @@ pub struct EnumArm {
     pub enum_id: usize,
     pub variant: usize,
     pub binding: String,
+    pub guard: Option<Expr>,
     pub body: Expr,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -803,12 +804,11 @@ impl<'a> Parser<'a> {
         }
         Ok(Kind::Construct(id, args, None))
     }
-    fn match_arm(&mut self) -> Result<(String, Expr)> {
+    fn match_binding(&mut self) -> Result<String> {
         self.need("(")?;
         let binding = self.name()?;
         self.need(")")?;
-        let body = self.block_with([&binding])?;
-        Ok((binding, body))
+        Ok(binding)
     }
     fn match_expr(&mut self) -> Result<Kind> {
         self.need("match")?;
@@ -816,9 +816,11 @@ impl<'a> Parser<'a> {
         self.need("{")?;
         if matches!(self.t(), "ok" | "err") {
             self.need("ok")?;
-            let (ok, yes) = self.match_arm()?;
+            let ok = self.match_binding()?;
+            let yes = self.block_with([&ok])?;
             self.need("err")?;
-            let (err, no) = self.match_arm()?;
+            let err = self.match_binding()?;
+            let no = self.block_with([&err])?;
             self.need("}")?;
             return Ok(Kind::Match(
                 subject,
@@ -833,12 +835,24 @@ impl<'a> Parser<'a> {
         while !self.eat("}") {
             let at = self.at();
             let (enum_id, variant) = self.variant()?;
-            let (binding, body) = self.match_arm()?;
+            let binding = self.match_binding()?;
+            // A payload named break or continue is a binding even in a
+            // block nested inside the guard. Its scope ends with this arm.
+            let outer = self.bound_jumps.len();
+            self.bound_jumps.extend(Jump::named(&binding));
+            let guard = if self.eat("if") {
+                Some(self.expr(1)?)
+            } else {
+                None
+            };
+            let body = self.block()?;
+            self.bound_jumps.truncate(outer);
             arms.push(EnumArm {
                 at,
                 enum_id,
                 variant,
                 binding,
+                guard,
                 body,
             });
         }

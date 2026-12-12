@@ -283,24 +283,35 @@ impl Emitter<'_> {
             }
             Kind::EnumMatch(test, arms) => {
                 let mut out = format!("({{ __auto_type r{id} = {}; ", self.expr(test));
-                // The checker guarantees exhaustiveness, so the final arm is
-                // unconditional. Restore the declared scalar type for print/write.
-                for (i, arm) in arms.iter().enumerate() {
-                    if i != 0 {
+                // Dispatch once per tag. Within a tag, keep source order and
+                // let the final unguarded arm close the conditional chain.
+                let variants = &self.enums[arms[0].enum_id].variants;
+                let mut groups = vec![Vec::new(); variants.len()];
+                for arm in arms {
+                    groups[arm.variant].push(arm);
+                }
+                for (tag, group) in groups.iter().enumerate() {
+                    if tag != 0 {
                         out.push_str(" : ");
                     }
-                    if i + 1 < arms.len() {
-                        write!(out, "r{id}.tag == {} ? ", arm.variant).unwrap();
+                    if tag + 1 < groups.len() {
+                        write!(out, "r{id}.tag == {tag} ? ").unwrap();
                     }
-                    let payload = self.enums[arm.enum_id].variants[arm.variant].1;
-                    write!(
-                        out,
-                        "({{ {} v_{} = r{id}.value; {}; }})",
-                        ty(payload),
-                        arm.binding,
-                        self.expr(&arm.body)
-                    )
-                    .unwrap();
+                    let payload = ty(variants[tag].1);
+                    out.push('(');
+                    for (i, arm) in group.iter().enumerate() {
+                        if i != 0 {
+                            out.push_str(" : ");
+                        }
+                        // Each scope reads the saved scalar with its declared
+                        // type, including bool for print/write.
+                        let bind = format!("{payload} v_{} = r{id}.value;", arm.binding);
+                        if let Some(guard) = &arm.guard {
+                            write!(out, "({{ {bind} {}; }}) ? ", self.expr(guard)).unwrap();
+                        }
+                        write!(out, "({{ {bind} {}; }})", self.expr(&arm.body)).unwrap();
+                    }
+                    out.push(')');
                 }
                 out.push_str("; })");
                 out

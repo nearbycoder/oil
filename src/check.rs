@@ -634,21 +634,26 @@ impl Context<'_> {
             ));
         };
         let def = &self.module.enums[id];
-        let mut seen = vec![false; def.variants.len()];
+        let mut covered = vec![false; def.variants.len()];
         let mut result = None;
         for arm in arms {
             self.expect(Enum(arm.enum_id), subject, arm.at)?;
             let (name, payload) = &def.variants[arm.variant];
-            if seen[arm.variant] {
+            if covered[arm.variant] {
                 return Err(Error::new(
                     arm.at,
                     "E024",
                     format!("duplicate match arm for '{}.{name}'", def.name),
                 ));
             }
-            seen[arm.variant] = true;
             let mut local = env.clone();
             local.bind(&arm.binding, *payload, arm.at)?;
+            if let Some(guard) = &arm.guard {
+                self.expect(self.infer(guard, &local)?, Bool, guard.at)?;
+                local.assume(guard, true);
+            } else {
+                covered[arm.variant] = true;
+            }
             let ty = self.infer(&arm.body, &local)?;
             result = Some(match result {
                 Some(prev) => self.join(prev, ty, arm.body.at)?,
@@ -658,7 +663,7 @@ impl Context<'_> {
         let missing: Vec<_> = def
             .variants
             .iter()
-            .zip(seen)
+            .zip(covered)
             .filter(|(_, covered)| !covered)
             .map(|((name, _), _)| format!("'{}.{name}'", def.name))
             .collect();
@@ -667,7 +672,8 @@ impl Context<'_> {
                 at,
                 "E024",
                 format!("non-exhaustive match, missing {}", missing.join(", ")),
-            ));
+            )
+            .hint("Give each variant one unguarded arm after its guards."));
         }
         result.ok_or_else(|| Error::new(at, "E024", "expected at least one match arm"))
     }

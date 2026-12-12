@@ -202,17 +202,24 @@ impl<'a> Machine<'a> {
                 let Variant(id, tag, payload) = self.expr(test, vars, d)? else {
                     return Err(internal());
                 };
-                let arm = arms
-                    .iter()
-                    .find(|arm| arm.enum_id == id && arm.variant == tag)
-                    .ok_or_else(internal)?;
-                let binding = match payload {
-                    Payload::Number(n) => N(n),
-                    Payload::Bool(b) => B(b),
-                };
-                let mut scope = vars.clone();
-                scope.insert(&arm.binding, binding);
-                self.expr(&arm.body, &scope, d)?
+                for arm in arms {
+                    if arm.enum_id != id || arm.variant != tag {
+                        continue;
+                    }
+                    let mut scope = vars.clone();
+                    let binding = match payload {
+                        Payload::Number(n) => N(n),
+                        Payload::Bool(b) => B(b),
+                    };
+                    scope.insert(&arm.binding, binding);
+                    if let Some(guard) = &arm.guard
+                        && self.expr(guard, &scope, d)? == B(false)
+                    {
+                        continue;
+                    }
+                    return self.expr(&arm.body, &scope, d);
+                }
+                return Err(internal());
             }
             Kind::Match(test, yes, no) => {
                 let Tagged(ok, val) = self.expr(test, vars, d)? else {

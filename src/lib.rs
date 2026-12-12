@@ -31,7 +31,7 @@ pub fn describe() -> Value {
             "u8, u16 and u32 are checked u64 ranges. Parameters, returns, let bindings and record fields may narrow them further, as in u8[1..=255].",
             "record Point(x: u64, y: u64); accepts Point(1, 2) or Point(y: 2, x: 1). Point(y: 2, ..p) copies all other fields from a Point. Evaluate each labeled override once in written order, then the final base once.",
             "enum Choice { Count(u64), Ready(bool) } declares a nominal type with one u64 or bool per variant",
-            "match Choice.Count(42) { Choice.Count(n) { n } Choice.Ready(b) { 0 } } handles every variant exactly once"
+            "match Choice.Count(42) { Choice.Count(n) if n != 0 { 84 / n } Choice.Count(n) { 0 } Choice.Ready(b) { 1 } } evaluates the subject once and tests the selected variant's bool guards in order until one succeeds. Each variant needs one final unguarded arm."
         ],
         "sources":{
             "lines()":"bytes / stdin, optional second binding for a one-based line number", "json_lines()":"json / stdin", "walk()":"entry / fs",
