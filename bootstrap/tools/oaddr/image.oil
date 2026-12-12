@@ -5,6 +5,7 @@ const INPUT: u64 = 12582912;
 const CODE: u64 = 2097152;
 const ELF_STARTS: u64 = 262144;
 const ELF_ENDS: u64 = 524288;
+const INSTRUCTIONS: u64 = 786432;
 record Image(machine: u64, length: u64, hash: u64, end: u64, constants: u64);
 
 fn matches(okay: bool) -> unit needs { native, stderr } {
@@ -137,5 +138,149 @@ fn check_image(index: Index, actual: Image) -> unit needs { native, stderr } {
             matches((cell(wrap_add(ELF_STARTS, off / 64)) & bit_at(off)) != 0);
             if i != 0 { matches((cell(wrap_add(ELF_ENDS, off / 64)) & bit_at(off)) != 0) }
         }
+    }
+}
+
+// --neighbors keeps the checked code above the map. Omit the first eight
+// header bytes to leave a word of lookahead after the final instruction.
+// Cell 34 translates a map key (before ASLR) to a packed byte offset.
+fn keep_code(actual: Image) -> unit needs { native } {
+    let p = wrap_sub(33554432, actual.length);
+    let saved = packed_copy(p, INPUT + 8, wrap_sub(actual.length, 8));
+    set(34, wrap_sub(wrap_sub(p, 8), if actual.machine == MACH_ARM64 { 0 } else { 4194304 }))
+}
+
+// Lengths for the current Oil x64 emitter. ModR/M may add a SIB byte and
+// a displacement. Decode forward from the prologue, never backwards from
+// a possible call opcode inside a variable-width immediate.
+fn modrm_size(p: u64) -> u64 needs { native } {
+    let m = packed_get(p);
+    let sib = m < 192 && (m & 7) == 4;
+    let base = if sib { packed_get(wrap_add(p, 1)) } else { m };
+    let disp = if m >= 192 { 0 } else {
+        if m >= 128 || (m < 64 && (base & 7) == 5) { 4 } else { m / 64 }
+    };
+    wrap_add(if sib { 2 } else { 1 }, disp)
+}
+
+// 0F escape, register/memory forms and their trailing immediates.
+fn x64_operands(op: u64, arg: u64) -> u64 needs { native } {
+    if op == 15 {
+        let second = packed_get(arg);
+        if second >= 128 && second < 144 { 6 } else { // Jcc rel32
+            if (second >= 144 && second < 160) || second == 68 || second == 175 ||
+                second == 182 || second == 188 || second == 189 {
+                wrap_add(2, modrm_size(wrap_add(arg, 1)))
+            } else { 0 }
+        }
+    } else {
+        let arithmetic = op < 64 && ((op & 7) == 1 || (op & 7) == 3);
+        let plain = arithmetic || op == 133 || op == 136 || op == 137 || op == 139 ||
+            op == 141 || op == 209 || op == 247 || op == 255;
+        let imm8 = op == 107 || op == 131 || op == 193;
+        let imm32 = op == 105 || op == 129 || op == 199;
+        if plain || imm8 || imm32 {
+            wrap_add(modrm_size(arg), if plain { 1 } else { if imm8 { 2 } else { 5 } })
+        } else { 0 }
+    }
+}
+
+fn x64_width(p: u64) -> u64 needs { native } {
+    let first = packed_get(p);
+    let prefix = if first >= 64 && first < 80 { 1 } else { 0 }; // REX
+    let at = wrap_add(p, prefix);
+    let op = packed_get(at);
+    let single = (op >= 80 && op < 96) || op == 153 || op == 195 || op == 201;
+    let rel32 = op == 232 || op == 233;
+    let accumulator = op < 64 && (op & 7) == 5;
+    let n = if single { 1 } else { if op >= 112 && op < 128 { 2 } else {
+        if rel32 || accumulator { 5 } else {
+            if op >= 184 && op < 192 {
+                if first >= 72 && first < 80 { 9 } else { 5 } // movabs or mov
+            } else { x64_operands(op, wrap_add(at, 1)) }
+        }
+    } };
+    if n == 0 { 0 } else { wrap_add(prefix, n) }
+}
+
+fn instruction_width(index: Index, pc: u64) -> u64 needs { native } {
+    if index.machine == 62 { x64_width(wrap_add(cell(34), pc)) } else { 4 }
+}
+
+// Linux literal() emits a jump over a NUL-terminated string and padding,
+// followed by a load of the address immediately after that jump. Mach-O
+// keeps all literals in __const. Ordinary forward branches skip no data.
+fn after_instruction(index: Index, pc: u64, next: u64, end: u64) -> u64 needs { native } {
+    let p = wrap_add(cell(34), pc);
+    let arm = index.machine == 183;
+    let dest = if arm && packed_word(p) / 67108864 % 64 == 5 {
+        wrap_add(pc, wrap_mul(packed_word(p) & 67108863, 4))
+    } else {
+        if index.machine == 62 && packed_get(p) == 233 {
+            wrap_add(next, packed_word(wrap_add(p, 1)) & 4294967295)
+        } else { 0 }
+    };
+    if dest <= next || dest % 4 != 0 || wrap_add(dest, if arm { 8 } else { 5 }) > end { next } else {
+        let at = wrap_add(cell(34), dest);
+        let load = if arm {
+            (packed_word(at) & 4294967295) == wrap_add(3531603968, wrap_mul(next & 65535, 32)) &&
+            packed_word(at) / 4294967296 == wrap_add(4070572032, wrap_mul(next / 65536, 32))
+        } else { packed_get(at) == 184 && (packed_word(wrap_add(at, 1)) & 4294967295) == next };
+        if !load { next } else {
+            let zero = packed_find(wrap_add(cell(34), next), wrap_sub(dest, next), 0);
+            let pad = wrap_sub(at, zero);
+            if pad > 0 && pad <= 4 && packed_count(zero, pad, 0) == pad { dest } else { next }
+        }
+    }
+}
+
+// Once snapshot checks finish, the last source sentinel and scratch at
+// 6..8 MiB can hold one bit per possible code byte of a 16 MiB image.
+fn instruction_slot(pc: u64) -> u64 needs { native } {
+    wrap_add(INSTRUCTIONS, wrap_sub(pc / 64, function_start(0) / 64))
+}
+
+fn is_instruction(pc: u64) -> bool needs { native } {
+    (cell(instruction_slot(pc)) & bit_at(pc)) != 0
+}
+
+fn index_instructions(index: Index) -> unit needs { native, stderr } {
+    if cell(1) > wrap_sub(33554432, packed_word(MAP + 16)) {
+        fail("oaddr: --neighbors needs image and map to fit in 24 MiB\n")
+    };
+    let last = instruction_slot(wrap_sub(index.end, 1));
+    for i in range(wrap_add(wrap_sub(last, INSTRUCTIONS), 1)) { set(wrap_add(INSTRUCTIONS, i), 0) };
+    for i in range(index.functions) {
+        set(35, function_start(i));
+        let end = function_end(index, i);
+        while cell(35) < end {
+            let pc = cell(35);
+            let n = instruction_width(index, pc);
+            let next = wrap_add(pc, n);
+            if n == 0 || next > end { fail("oaddr: unsupported instruction layout\n") };
+            let slot = instruction_slot(pc);
+            set(slot, cell(slot) | bit_at(pc));
+            set(35, after_instruction(index, pc, next, end))
+        }
+    };
+    for i in range(index.points) { valid(is_instruction(point_start(index, i))) }
+}
+
+// The widest instruction emitted by Oil is a ten-byte movabs. Do not
+// search through a literal for a non-adjacent instruction.
+fn containing(index: Index, start: u64, pc: u64) -> u64 needs { native } {
+    set(35, pc);
+    while cell(35) >= start && wrap_sub(pc, cell(35)) < 10 && !is_instruction(cell(35)) {
+        set(35, wrap_sub(cell(35), 1))
+    };
+    let at = cell(35);
+    if at >= start && is_instruction(at) && wrap_add(at, instruction_width(index, at)) > pc { at } else { 0 }
+}
+
+fn is_call(index: Index, pc: u64) -> bool needs { native } {
+    let op = packed_word(wrap_add(cell(34), pc)) & 4294967295;
+    // E8 rel32 or call rax. BL imm26 or BLR x0.
+    if index.machine == 62 { (op & 255) == 232 || (op & 65535) == 53503 } else {
+        op / 67108864 == 37 || op == 3594452992
     }
 }

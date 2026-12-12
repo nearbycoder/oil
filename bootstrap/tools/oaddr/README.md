@@ -1,8 +1,8 @@
 # oaddr
 
 Resolve Oil program counters to function names, offsets and source
-locations. Read a whole stack from a file or pipe, distinguish saved
-return addresses and produce a single JSON report. To place breakpoints,
+locations. Read a whole stack from a file or pipe, inspect neighboring
+instructions and check saved return addresses. To place breakpoints,
 look up statement starts by path, line and optional byte column against a
 saved build snapshot. The compiler writes a separate map on request.
 Readers on Linux x64, Linux ARM64 and Apple silicon can open all three
@@ -55,6 +55,7 @@ oil build --map FILE sources... -o EXE [--target linux-x64|linux-arm64]
 oil-macos build --map FILE sources... -o EXE
 oaddr [--image EXE] [--load-address BASE] [--json] [--] MAP ADDRESS ...
 oaddr --image EXE [--load-address BASE] [--json] --stack FILE [--] MAP
+oaddr --image EXE [--load-address BASE] --json --neighbors [--stack FILE] [--] MAP [ADDRESS ...]
 oaddr --image EXE --expect SHA256 --source FILE ... [--load-address BASE] [--json] --break PATH LINE[:COLUMN] ... [--] MAP
 oaddr [--image EXE] [--load-address BASE] --functions [--] MAP
 oaddr [--image EXE] [--load-address BASE] --lines [--] MAP
@@ -97,8 +98,8 @@ Capture frames from one executable in the order you want them reported.
 Use a plain address or `pc ADDRESS` for an instruction pointer. Use
 `return ADDRESS` for a saved return address. This looks up the last byte
 of the call at `ADDRESS - 1` so a boundary does not move the caller into
-the next statement. Zero is invalid for a return address. No call-site
-decoding, stack walking or argument recovery takes place.
+the next statement. Zero is invalid for a return address. Only
+`--neighbors` checks whether a call actually ends at that address.
 
 For the smoke build above, these commands exercise the file and pipe forms
 with the same PC twice. Duplicate frames keep their positions.
@@ -117,6 +118,41 @@ printf 'pc %s\n%s\n' "$pc" "$pc" > "$work/stack"
 * Do not combine a stack with positional addresses or a listing. The
   default TSV shows the original address and the offset and location
   for the lookup address. JSON gives both addresses explicitly.
+
+## Neighboring instructions
+
+Add `--neighbors` to an address or stack query with `--image` and `--json`.
+For example, compare two interpretations of the address where a second
+call starts. This example works on both Linux hosts.
+
+```sh
+printf 'fn tick()->unit{}\nfn main()->unit{tick();tick()}\n' > "$work/calls.oil"
+"bootstrap/seeds/oil-$host" build --map "$work/calls.map" "$work/calls.oil" -o "$work/calls" --target "$host"
+second=$("$work/oaddr" --lines "$work/calls.map" | awk 'END { print $1 }')
+printf 'return %s\npc %s\n' "$second" "$second" |
+    "$work/oaddr" --image "$work/calls" --json --neighbors --stack - "$work/calls.map"
+```
+
+The `return` frame selects the first call and reports `callReturn: true`.
+The `pc` frame selects the second call. Both retain the same `address`.
+
+* The report uses `oil.neighbors.v1` with the usual address fields.
+  Each hit adds `instructions` with `previous`, `current` and `next`.
+  Current is the instruction containing `lookup`, even for an interior
+  byte. Each instruction gives its `address`, exclusive `end`, lowercase
+  hex `bytes` in file order and a boolean `call` for direct or callback
+  calls. Neighbors follow contiguous bytes within one function. A missing
+  neighbor is null. Inside an inline string or its alignment padding the
+  whole `instructions` field is null.
+* A mapped `return` also has `callReturn`. It is true only when a decoded
+  call ends exactly at the supplied address. False leaves the ordinary
+  source mapping and exit status intact. This checks instruction layout
+  only. It cannot establish which instructions ran or unwind a stack.
+* This mode recognizes the current Oil compiler's x64 and ARM64 output.
+  It indexes instruction starts once per batch and checks each statement
+  starts on one. Unsupported layouts, an unaligned Mach-O load address or
+  a combined image and map over 24 MiB fail before output. The usual
+  `--expect` and `--source` checks work here too.
 
 ## Exact build and source context
 
@@ -265,7 +301,7 @@ The map describes ordinary `build` output. It adds no executable sections,
 DWARF, stack unwinding or runtime hooks. Startup, the built-in runtime,
 the shared bounds exit and addresses past the image are unmapped. Within a
 user function every byte belongs to a range, including embedded literals,
-padding and instruction interiors. There is no instruction-boundary check.
+padding and instruction interiors. Ordinary lookups use only map ranges.
 Only explicit `return` rows receive an address adjustment.
 
 A function begins at its prologue and points to the name in its declaration.
@@ -329,6 +365,8 @@ Run `bootstrap/tools/oaddr/verify.sh` from the repository root on Linux.
 It uses Bash, standard command-line tools and Python 3. It builds both
 Linux targets and a signed Mach-O reader, compares mapped and ordinary
 images, independently decodes maps and checks real call destinations.
+It compares PC and saved-return windows at every byte of a fixture with
+consecutive calls, a callback, call-like immediate bytes and a string.
 It also compares source snapshots with Python, tests corruptions and
 exact limits, and checks file and pipe results byte for byte. Breakpoint
 checks compare TSV and JSON against decoded rows and forward lookups,

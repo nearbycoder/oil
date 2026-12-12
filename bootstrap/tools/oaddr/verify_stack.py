@@ -194,11 +194,113 @@ def frame_limit(query, exe, side, rows):
     result = query(*opts, data=line * 8192)
     first = result.splitlines(keepends=True)[0]
     assert first.startswith(f"{address:#x}\tbase+".encode()) and result == first * 8192
+    # The first statement follows the prologue, not a call.
+    windows = query("--neighbors", "--json", *opts, data=line * 8192)
+    assert windows.count(b'"callReturn":false') == 8192
     for data in (line * 8192 + b"0", b"1\n" * 8193, b"1\n" * 8191 + b"return 0"):
         query(*opts, data=data, status=2)
 
 
-def mac_frames(tmp, host, runners, run, query, app, dep):
+# The movabs immediate 0xd0ff1122e8445566 ends in both E8 rel32 and FF D0.
+CALL_SOURCE = b"""fn tick() -> unit {}
+fn id(x: u64) -> u64 { x }
+fn apply(f: fn(u64) -> u64, x: u64) -> u64 { f(x) }
+fn main() -> unit needs { stdout } {
+    tick();
+    tick();
+    print(apply(id, 15059774520573580646));
+    print("inline code?")
+}
+"""
+
+
+def verify_neighbors(query, target, exe, side, path, rows, base=None):
+    """Check actual instruction windows and both meanings of each address."""
+    functions, lines = rows
+    image = exe.read_bytes()
+    x64 = target == "linux-x64"
+    mach = target == "macos-arm64"
+    bias = (1 << 32 if base is None else base) if mach else 0
+    offset = 0 if mach else 0x400000
+    args = ["--json", "--image", exe, "--expect", snapshot(exe, side, [path]), *source_options([path])]
+    if base is not None:
+        args += ["--load-address", hex(base)]
+    # Independently lay out this fixture, including the immediate, the
+    # callback and the inline literal gap on Linux. Mach-O has pure text.
+    widths = {"tick": [], "id": [4], "apply": [4, 1, 4, 2, 4],
+              "main": [5, 5, 7, 1, 10, 1, 5, 4, 1, 5, 4, 5, 5, 1, 5, 4]}
+    gap = image.index(b"inline code?") + offset
+    windows = {}
+    for start, end, name, _ in functions:
+        pc = start
+        at, before = {}, {}
+        for n in ([1, 3, 7, *widths[name], 1, 1] if x64 else [4] * ((end-start)//4)):
+            if pc == gap:
+                pc = (pc + len(b"inline code?") + 4) & ~3
+            if pc >= end:
+                break
+            raw = image[pc-offset:pc-offset+n]
+            if x64:
+                call = raw.startswith(b"\xe8") or raw == b"\xff\xd0"
+            else:
+                call = raw == bytes.fromhex("00003fd6") or raw[3] >> 2 == 37
+            at[pc] = before[pc+n] = dict(address=hex(bias+pc), end=hex(bias+pc+n), bytes=raw.hex(), call=call)
+            pc += n
+        assert pc == end
+        for pc, ins in at.items():
+            limit = int(ins["end"], 16) - bias
+            for k in range(pc, limit):
+                windows[k] = dict(previous=before.get(pc), current=ins, next=at.get(limit))
+
+    start, end = functions[0][0], functions[-1][1]
+    boundary = lines[-3][0]
+    assert windows[boundary]["previous"]["call"] and windows[boundary]["current"]["call"]
+    data = "".join(f"return {bias+p}\npc {bias+p}\n" for p in range(start, end+1)).encode()
+    args_stack = [*args, "--stack", "-", side]
+    plain = json.loads(query(*args_stack, data=data, status=1))
+    report = json.loads(query("--neighbors", *args_stack, data=data, status=1))
+    assert report["schema"] == "oil.neighbors.v1"
+    report["schema"] = "oil.addr.v1"
+    i = 2 * (boundary - start)
+    assert [f["location"]["line"] for f in report["frames"][i:i+2]] == [5, 6]
+    for frame in report["frames"]:
+        if frame["mapped"]:
+            window = windows.get(int(frame["lookup"], 16) - bias)
+            assert frame.pop("instructions") == window, frame
+            if frame["kind"] == "return":
+                assert frame.pop("callReturn") == bool(window and window["current"]["call"] and
+                                                       window["current"]["end"] == frame["address"])
+    assert report == plain
+    pc = hex(bias + boundary)
+    assert query(*args, "--neighbors", side, pc, pc) == query(
+        "--neighbors", *args_stack, data=f"{pc}\n{pc}".encode())
+
+    if base is None:
+        for invalid in (["--json", side, pc], ["--image", exe, side, pc], [*args, side, pc, "bad"],
+                        [*args, "--neighbors", side, pc], [*args, "--break", path, "5", side]):
+            query("--neighbors", *invalid, status=2)
+        query("--neighbors", *args_stack, data=data + b"return 0", status=2)
+        path.write_bytes(CALL_SOURCE.replace(b"15059", b"15058"))
+        query("--neighbors", *args_stack, data=data, status=2, diagnostic=b"oaddr: snapshot mismatch\n")
+        path.write_bytes(CALL_SOURCE)
+        raw = bytearray(side.read_bytes())
+        broken = side.with_suffix(".broken")
+        # Corrupt only the last statement after valid earlier answers.
+        last = len(raw) - 8 * (1 + (len(CALL_SOURCE) + 63) // 64)
+        assert unpack_from("<I", raw, last)[0] == lines[-1][0]
+        truncated = raw[:-1]
+        pack_into("<I", raw, last, lines[-1][0] + 1)
+        for bad in (truncated, raw):
+            broken.write_bytes(bad)
+            query("--image", exe, "--json", "--neighbors", broken, pc, status=2,
+                  diagnostic=b"oaddr: invalid or truncated map\n")
+        if x64:
+            # A byte inside the jump is a valid ordinary map key.
+            query("--image", exe, broken, pc)
+        print(f"{target} verified PC and return neighbors at every byte across {len(functions)} functions")
+
+
+def mac_frames(tmp, host, runners, run, query, app, dep, calls):
     sys.path.insert(0, "targets/macos")
     from verify_maps import decode, signed
     bundle = tmp / "mac"
@@ -210,6 +312,12 @@ def mac_frames(tmp, host, runners, run, query, app, dep):
     rows = decode(reader, exe, side, [app, dep])
     for base in (None, 0, MASK - rows[1][-1][1]):
         verify_frames(query, "macos-arm64", exe, side, [app, dep], rows, base=base)
+    sample, sample_map = tmp / "mac-calls", tmp / "mac-calls.map"
+    run(compiler, "build", "--map", sample_map, calls, "-o", sample)
+    call_rows = decode(reader, sample, sample_map, [calls])
+    for base in (None, 0, MASK - 3 - call_rows[0][-1][1]):
+        verify_neighbors(query, "macos-arm64", sample, sample_map, calls, call_rows, base)
+    query("--image", sample, "--neighbors", "--json", "--load-address", "1", sample_map, "0", status=2)
     darwin = tmp / "mac-reader"
     subprocess_env = dict(os.environ, OIL_SEED=str(compiler))
     run("tools/oaddr/build.sh", darwin, "macos-arm64", env=subprocess_env)
@@ -219,9 +327,10 @@ def mac_frames(tmp, host, runners, run, query, app, dep):
         # The Darwin adapter supports I/O but not Darwin fstatat.
         args = ["--stack", "-", "--image", exe, "--json", "--load-address", "0", side]
         data = f"pc {rows[0][0][0]}\nreturn {rows[1][-1][1]}\n0\n".encode()
-        result = query(*args, data=data, status=1)
-        for mode in ("normal", "retry"):
-            p = execute(tmp, runners["linux-arm64"], darwin.read_bytes(), args=args, data=data, mode=mode)
-            assert (p.returncode, p.stdout, p.stderr) == (1, result, b"")
+        for opts in (args, ["--neighbors", *args]):
+            result = query(*opts, data=data, status=1)
+            for mode in ("normal", "retry"):
+                p = execute(tmp, runners["linux-arm64"], darwin.read_bytes(), args=opts, data=data, mode=mode)
+                assert (p.returncode, p.stdout, p.stderr) == (1, result, b"")
     print("Verified Mach-O stack rebasing, signed reader, source snapshots and JSON")
     return exe, side, rows

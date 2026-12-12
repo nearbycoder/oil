@@ -10,7 +10,8 @@ import sys
 sys.path.insert(0, "tests/targets")
 from check_elf import check_elf
 from verify_breaks import imported_batch, large_batch, pinned, reject_breaks, verify_breaks
-from verify_stack import frame_limit, invalid_requests, mac_frames, snapshot, source_options, verify_frames
+from verify_stack import (CALL_SOURCE, frame_limit, invalid_requests, mac_frames, snapshot, source_options,
+                          verify_frames, verify_neighbors)
 
 tmp = Path(sys.argv[1])
 host, other, emulator = sys.argv[2:]
@@ -217,7 +218,10 @@ first = source("part 1.oil", b"//" + b"x"*61 + b"\n\nfn main()->unit needs { std
 last = source("part:\t2\n\\λ.oil", b"\tprint(1);\r\n" + b" "*130 + b"print(2) }")
 blank = source("blank.oil", b"fn main()->unit{}")
 simple = source("simple.oil", b"fn main()->unit needs{stdout}{print(1);print(2)}")
+calls = source("calls.oil", CALL_SOURCE)
 for target in [host, other]:
+    exe, side = build("calls", target, calls)
+    verify_neighbors(query, target, exe, side, calls, decode(target, exe, side, [calls]))
     exe, side = build("app", target, app)
     if target in runners:
         assert run(*runners[target], exe) == "λ42\n".encode()
@@ -267,11 +271,12 @@ for target in [host, other]:
     pcs = query(*opts, "--break", "oil.oil", ends[0][3].split(":", 1)[1],
                 "--break", "oil.oil", ends[1][3].split(":", 1)[1], side)
     assert [int(line.split()[0], 16) for line in pcs.splitlines()] == [r[0] for r in ends]
+    query("--image", exe, "--neighbors", "--json", side, *(hex(r[0]) for r in ends))
     print(f"{target} verified {len(functions)} compiler functions and {len(rows)} source ranges")
 
 query("--image", tmp / f"app-{host}", "--lines", tmp / f"app-{other}.map", status=2)
 query("--load-address", "0", "--lines", tmp / f"app-{host}.map", status=2)
-exe, side, rows = mac_frames(tmp, host, runners, run, query, app, dep)
+exe, side, rows = mac_frames(tmp, host, runners, run, query, app, dep, calls)
 for base in (None, 0, 0x10009c000, MASK - 3 - rows[1][-1][1]):
     verify_breaks(query, exe, side, [app, dep], rows, escape, base)
 for base in (1, MASK - rows[1][-1][1] + 1):

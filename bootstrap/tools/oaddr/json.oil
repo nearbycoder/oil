@@ -57,7 +57,8 @@ fn target(machine: u64) -> bytes {
 
 fn json_begin(index: Index, digest: bytes) -> unit needs { native, stdout } {
     let breaks = cell(25) != 0;
-    write("{\"schema\":\""); write(if breaks { "oil.breakpoints.v1" } else { "oil.addr.v1" });
+    write("{\"schema\":\"");
+    write(if breaks { "oil.breakpoints.v1" } else { if cell(33) != 0 { "oil.neighbors.v1" } else { "oil.addr.v1" } });
     write("\",\"target\":\""); write(target(index.machine));
     write("\",\"loadAddress\":\""); hex(if index.machine == MACH_ARM64 { cell(20) } else { 4194304 });
     write("\",\"imageBytes\":"); write(packed_word(MAP + 16));
@@ -117,7 +118,35 @@ fn json_frame(i: u64, raw: u64, pc: u64, saved: bool) -> unit needs { native, st
     write("\",\"lookup\":\""); hex(pc); write("\"")
 }
 
-fn json_hit(index: Index, i: u64, pc: u64, after: u64, statement: bool, off: u64) -> unit needs { native, stdout } {
+fn json_instruction(index: Index, pc: u64) -> unit needs { native, stdout } {
+    if pc == 0 { write("null") } else {
+        let n = instruction_width(index, pc);
+        let address = wrap_add(cell(20), pc);
+        write("{\"address\":\""); hex(address);
+        write("\",\"end\":\""); hex(wrap_add(address, n));
+        write("\",\"bytes\":\"");
+        for i in range(n) { hex_byte(packed_get(wrap_add(wrap_add(cell(34), pc), i))) };
+        write("\",\"call\":"); write(if is_call(index, pc) { "true}" } else { "false}" })
+    }
+}
+
+fn json_neighbors(index: Index, start: u64, end: u64, pc: u64, saved: bool) -> unit needs { native, stdout } {
+    let at = containing(index, start, pc);
+    let next = if at == 0 { 0 } else { wrap_add(at, instruction_width(index, at)) };
+    if saved {
+        write(",\"callReturn\":");
+        write(if next == wrap_add(pc, 1) && is_call(index, at) { "true" } else { "false" })
+    };
+    write(",\"instructions\":");
+    if at == 0 { write("null") } else {
+        write("{\"previous\":"); json_instruction(index, containing(index, start, wrap_sub(at, 1)));
+        write(",\"current\":"); json_instruction(index, at);
+        write(",\"next\":"); json_instruction(index, if next < end && is_instruction(next) { next } else { 0 });
+        write("}")
+    }
+}
+
+fn json_hit(index: Index, i: u64, pc: u64, after: u64, statement: bool, off: u64, saved: bool) -> unit needs { native, stdout } {
     let row = function_row(i);
     let start = function_start(i);
     let end = function_end(index, i);
@@ -132,5 +161,6 @@ fn json_hit(index: Index, i: u64, pc: u64, after: u64, statement: bool, off: u64
     write("\",\"declaration\":"); json_location(index, packed_word(wrap_add(row, 8)), false);
     write(",\"statement\":"); write(if statement { "true" } else { "false" });
     write(",\"location\":"); json_location(index, off, cell(24) != 0);
+    if cell(33) != 0 { json_neighbors(index, start, end, pc, saved) };
     write("}")
 }

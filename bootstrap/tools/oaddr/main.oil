@@ -1,6 +1,6 @@
 // Validate the complete query before printing even the first result.
 fn usage() -> bytes {
-    "Usage: oaddr [--image EXE] [--load-address BASE] [--json] [--stack FILE | --functions | --lines | --snapshot] [--expect SHA256] [--source FILE ...] [--] MAP [ADDRESS ...]\n       oaddr --image EXE --expect SHA256 --source FILE ... [--load-address BASE] [--json] --break PATH LINE[:COLUMN] ... [--] MAP\n"
+    "Usage: oaddr [--image EXE] [--load-address BASE] [--json [--neighbors]] [--stack FILE | --functions | --lines | --snapshot] [--expect SHA256] [--source FILE ...] [--] MAP [ADDRESS ...]\n       oaddr --image EXE --expect SHA256 --source FILE ... [--load-address BASE] [--json] --break PATH LINE[:COLUMN] ... [--] MAP\n"
 }
 
 fn address(text: bytes) -> u64 needs { native, stderr } {
@@ -89,6 +89,7 @@ fn set_base(index: Index) -> unit needs { native, stderr } {
     if cell(19) != 0 {
         if index.machine != MACH_ARM64 { fail("oaddr: --load-address requires a Mach-O map\n") };
         if cell(20) > wrap_sub(18446744073709551615, index.end) { fail("oaddr: address overflow\n") };
+        if cell(33) != 0 && cell(20) % 4 != 0 { fail("oaddr: unaligned instruction load address\n") };
         if cell(25) != 0 && cell(20) % 4 != 0 { fail("oaddr: unaligned breakpoint load address\n") }
     } else {
         if index.machine == MACH_ARM64 { set(20, MACH_BASE) }
@@ -117,7 +118,7 @@ fn lookup(index: Index, frame: u64, raw: u64, saved: bool) -> bool needs { nativ
         let statement = after != 0 && point_start(index, prev) >= start;
         let off = if statement { point(index, prev) / 4294967296 } else { packed_word(wrap_add(row, 8)) };
         if json {
-            json_hit(index, i, pc, after, statement, off)
+            json_hit(index, i, pc, after, statement, off, saved)
         } else {
             name(row);
             write("+");
@@ -198,7 +199,7 @@ fn breakpoint(index: Index, i: u64) -> bool needs { native, args, stdout } {
         let off = point(index, wrap_sub(after, 1)) / 4294967296;
         if json {
             write(",\"address\":\""); hex(address); write("\"");
-            json_hit(index, fn_id, pc, after, true, off)
+            json_hit(index, fn_id, pc, after, true, off, false)
         } else {
             name(function_row(fn_id));
             source(index, off)
@@ -233,8 +234,9 @@ fn break_position(text: bytes) -> u64 needs { native, stderr } {
 
 // 16 argument cursor, 17 image, 18 listing/snapshot mode, 19 base
 // argument, 20 resolved bias, 21 JSON, 22 stack, 23 source count,
-// 24 expected snapshot, 25 breakpoint count. Option values store nonzero
-// argument indexes. Breakpoints and stack frames share cells 40960..57343.
+// 24 expected snapshot, 25 breakpoint count, 33 instruction neighbors.
+// Option values store nonzero argument indexes. Breakpoints and stack
+// frames share cells 40960..57343.
 fn option_value(slot: u64) -> unit needs { native, args, stderr } {
     if cell(slot) != 0 || cell(16) == argc() || len(arg(cell(16))) == 0 { fail(usage()) };
     set(slot, cell(16));
@@ -250,6 +252,11 @@ fn options() -> unit needs { args, native, stderr } {
         if equal(option, "--load-address") { option_value(19); continue };
         if equal(option, "--stack") { option_value(22); continue };
         if equal(option, "--expect") { option_value(24); continue };
+        if equal(option, "--neighbors") {
+            if cell(33) != 0 { fail(usage()) };
+            set(33, 1);
+            continue
+        };
         if equal(option, "--break") {
             if cell(25) == FRAMES { fail("oaddr: more than 8192 breakpoints\n") };
             if wrap_add(cell(16), 1) >= argc() { fail(usage()) };
@@ -285,6 +292,9 @@ fn options() -> unit needs { args, native, stderr } {
     if first > argc() || ((first == argc()) != (cell(18) != 0 || stack || breaks)) { fail(usage()) };
     if cell(18) != 0 && (stack || breaks || cell(21) != 0) { fail(usage()) };
     if breaks && stack { fail(usage()) };
+    if cell(33) != 0 && (breaks || cell(17) == 0 || cell(21) == 0) {
+        fail("oaddr: --neighbors requires --image and --json with addresses or --stack\n")
+    };
     if breaks && (cell(17) == 0 || !sources || cell(24) == 0) {
         fail("oaddr: --break requires --image, --expect and all --source files\n")
     };
@@ -312,6 +322,7 @@ fn main() -> unit needs { args, fs, native, stdin, stderr, stdout } {
         print("--break PATH LINE[:COLUMN] selects a unique statement start (one-based byte columns).");
         print("Repeat --break for a batch. Requires --image, --expect and all --source files.");
         print("--json prints oil.addr.v1 for addresses and stacks, oil.breakpoints.v1 for --break.");
+        print("--neighbors with --image and --json prints oil.neighbors.v1 and checks saved returns.");
         print("Repeat --source FILE in map order with --snapshot at build time or --expect SHA256 at lookup.");
         process_exit(0)
     };
@@ -329,12 +340,14 @@ fn main() -> unit needs { args, fs, native, stdin, stderr, stdout } {
     };
     let pin = cell(23) != 0;
     let actual = if cell(17) != 0 { inspect_image(arg(cell(17)), pin) } else { Image(0, 0, 0, 0, 0) };
+    if cell(33) != 0 { keep_code(actual) };
     load_map(arg(cell(16)));
     let index = parse_map();
     set_base(index);
     if cell(17) != 0 { check_image(index, actual) };
     let digest = if pin { snapshot(index) } else { "" };
     if cell(24) != 0 && !equal(arg(cell(24)), digest) { fail("oaddr: snapshot mismatch\n") };
+    if cell(33) != 0 { index_instructions(index) };
     if cell(18) == 3 { print(digest); process_exit(0) };
     if cell(18) != 0 { listing(index, cell(18) == 2) } else {
         if breaks { index_breaks(index) };
