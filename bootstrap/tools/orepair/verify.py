@@ -253,6 +253,86 @@ fn main()->unit needs{stdout}{print(show(-128,0,7,-9223372036854775808,"true"))}
         propose([src], snapshot([src]), report, "rejected", "declaration_mismatch")
 
 
+def array_parameters(folder):
+    lib, src = folder / "arrays.oil", folder / "caller.oil"
+    paths = [src, lib]
+    # All literal widths, including both register limits. An array counts
+    # as one argument even with nested commas and a trailing comma.
+    for size in range(1, 9):
+        values = "0," * (size - 1) + "wrap_add(1,1),"
+        kind = ("u8", "u16", "u32", "u64")[(size - 1) % 4]
+        lib.write_text(f"fn take(a:[u64; {size}],n:{kind})->u64{{wrap_add(a[{size-1}],n)}}")
+        src.write_bytes(MAIN + f'take([{values}], "40"))}}'.encode())
+        repaired(paths, "40", kind, b"42\n", STRICT)
+        if size < 8:
+            lib.write_text(f"fn take(r:result<[u64; {size}],u64>,flag:bool)->u64{{"
+                           "match r{ok(a){if flag{a[0]}else{0}} err(i){i}}}")
+            src.write_bytes(MAIN + f'take(array_set([{values}],0,42),"true"))}}'.encode())
+            repaired(paths, "true", "bool", b"42\n", STRICT)
+
+    header = b"""fn take(a:[u64;3],r:result<[u64; // ],>,extra:bool
+        2], u64>,tag:option<bytes>,f:fn(u64)->u64,n:u16)->u64{
+    match r{ok(v){match tag{some(t){wrap_add(v[0],f(n))} none{0}}} err(i){i}}
+}
+"""
+    body = (b'fn inc(x:u64)->u64{wrap_add(x,1)}\n' + MAIN +
+            b'take([9,wrap_add(1,2),0,],array_set([1,2],0,1),some("],)"),inc,"40"))}')
+    lib.write_bytes(header)
+    src.write_bytes(body)
+    repaired(paths, "40", "u16", b"42\n", STRICT)
+    src.write_bytes(body.replace(b'array_set([1,2],0,1)', b'err(99)'))
+    repaired(paths, "40", "u16", b"99\n", STRICT)
+    lib.write_bytes(b'fn take(x:u64,n:u8)->u64{wrap_add(x,n)}')
+    src.write_bytes(MAIN + b'take([2,3][0],"40"))}')
+    repaired(paths, "40", "u8", b"42\n", STRICT)
+
+    # The compiler reports an earlier wrong argument before the scalar.
+    # Quoting an array, checked result or option never enables a new rule.
+    lib.write_bytes(header)
+    for index, old, new in [
+        (0, b'[9,wrap_add(1,2),0,]', b'[1]'), (0, b'[9,wrap_add(1,2),0,]', b'"1"'),
+        (1, b'array_set([1,2]', b'array_set([1]'), (1, b'array_set([1,2],0,1)', b'"1"'),
+        (2, b'some("],)")', b'some(true)'), (2, b'some("],)")', b'"1"'),
+    ]:
+        src.write_bytes(body.replace(old, new))
+        report = check(paths, flags=STRICT)
+        assert json.loads(report)["diagnostics"][0]["argumentIndex"] == index
+        propose(paths, snapshot(paths), report, "unsupported", "type_pair")
+
+    # Keep every reported coordinate intact, including the declaration.
+    # A new digest alone must not authorize a malformed or widened prefix.
+    src.write_bytes(MAIN + b'take([1,2],ok([3,4]),"42"))}')
+    suffix = b'n:u8)->u64{match r{ok(v){n} err(i){i}}}'
+
+    def declaration(prior):
+        return f"fn take({prior},".encode().ljust(96) + suffix
+
+    plain, checked = "a:[u64;2]", "r:result<[u64;2],u64>"
+    lib.write_bytes(declaration(plain + "," + checked))
+    report = check(paths, flags=STRICT)
+    propose(paths, snapshot(paths), report)
+    for bad in (
+        "a:[u64;0]", "a:[u64;9]", "a:[u64;3]", "a:[u64;02]", "a:[u64;2x]",
+        "a:[u64;1+1]", "a:[u64;N]", "a:[u64;]", "a:[u64,2]", "a:[u64;2",
+        "a:[u8;2]", "a:[[u64;1];2]", "a:option<[u64;2]>", "borrow a:[u64;2]",
+    ):
+        lib.write_bytes(declaration(bad + "," + checked))
+        propose(paths, snapshot(paths), report, "rejected", "declaration_mismatch")
+    for bad in (
+        "r:result<[u64;0],u64>", "r:result<[u64;8],u64>", "r:result<[u64;1],u64>",
+        "r:result<u64,[u64;2]>", "r:result<[u64;2],u8>", "r:result<[u64;2],bool>",
+        "r:result<[u64;2]>", "r:result<[u64;2],u64,u64>", "r:Box<[u64;2],u64>",
+        "r:option<[u64;2],u64>", "borrow r:result<[u64;2],u64>",
+    ):
+        lib.write_bytes(declaration(plain + "," + bad))
+        propose(paths, snapshot(paths), report, "rejected", "declaration_mismatch")
+    lib.write_bytes(declaration(plain + "," + checked))
+    for bad in (b'[1,2}', b'[1,,]', b'{1,2]', b'1,2  ', b'[1  ]'):
+        src.write_bytes(MAIN + b'take(' + bad + b',ok([3,4]),"42"))}')
+        propose(paths, snapshot(paths), report, "rejected",
+                "declaration_mismatch" if bad == b'[1  ]' else "argument_mismatch")
+
+
 def narrow(folder):
     src, lib = folder / "app.oil", folder / "lib.oil"
     paths = [src, lib]
@@ -382,6 +462,7 @@ with tempfile.TemporaryDirectory() as temp:
     prior_parameters(root)
     callback_parameters(root)
     signed_and_option_parameters(root)
+    array_parameters(root)
     narrow(root)
     unsupported(root)
     guards(root)

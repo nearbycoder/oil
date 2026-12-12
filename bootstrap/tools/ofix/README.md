@@ -100,18 +100,25 @@ establish intended behavior.
   `inc`. The proposer, splice guard and replay each count the entire
   callback signature as one parameter. The same checks allow earlier
   signed integers and scalar options. For `x: i8[-1..=2], y: option<u64>, n: u8`,
-  only the last argument of `take(-1, none, "42")` changes. An unsupported
-  earlier type such as `[u64; 1]` still causes `rejected` with
-  `declaration_mismatch` and an empty patch.
+  only the last argument of `take(-1, none, "42")` changes.
+* An earlier `[u64; N]` or `result<[u64; N], u64>` counts as one
+  parameter. The scanner requires a single digit from 1 through 8 for
+  arrays or 1 through 7 for checked results. With
+  `a: [u64; 2], v: option<bool>, n: u8`, the call
+  `take([1,2,], some(true), "42")` can become
+  `take([1,2,], some(true), 42)`. The guard rejects mismatched delimiters
+  and conflicting literal lengths. Computed or named lengths in a
+  parameter type cause `declaration_mismatch` and an empty patch.
 * Before publishing, the Oil helper rereads the originals, checks freshness,
   revalidates every journaled proposal and saved diagnostic (including
   intermediate file digests, source-set coordinates, parameter ownership and
   `private fn` visibility) as well as any terminal budget proposal and final
   diagnostic, maps each edit back through earlier deletions and independently
   replays all quote removals.
-  It compares lengths and SHA-256 against **every**
-  checked copy, including unchanged files. Use stable inputs and trusted
-  directories and tools. There is no filesystem lock or OS sandbox.
+  It compares lengths and SHA-256 against **every** checked copy,
+  including unchanged files, before emitting any patch bytes.
+  Use stable inputs and trusted directories and tools. There is no
+  filesystem lock or OS sandbox.
 * At most 2,048 files, 4,095 bytes per path and 3 MiB per framed snapshot,
   including the private paths. The host argument limit and the checker and
   orepair limits also apply. The budget bounds edit count, not elapsed time.

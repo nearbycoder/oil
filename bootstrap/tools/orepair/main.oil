@@ -49,10 +49,7 @@ fn plan(snapshot: bytes) -> unit needs { native, args, stdin, stdout } {
     let expected = field(id, "expectedType");
     if !equal(field(id, "actualType"), "bytes") { unsupported("type_pair") };
     let value = replacement(span, expected);
-    let callee = field(id, "callee");
-    let index = number(id, "argumentIndex");
-    check_call(span, callee, index);
-    check_signature(id, callee, index, expected);
+    check_signature(id, span, false);
     proposal(id, span, snapshot, value, expected)
 }
 

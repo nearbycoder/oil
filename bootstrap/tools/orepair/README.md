@@ -69,8 +69,22 @@ and `replacement`. Both texts are JSON strings. Offsets count UTF-8 bytes.
   and `"256"` produces no edit.
 * The tool checks local and combined offsets, line and byte column,
   token boundaries, callee, argument index, parameter name and declared
-  type. Earlier parameters can contain grouped bounds such as
+  type. It checks that the parameter belongs to the unique top-level
+  function of that name in its file. A private receiver must be local
+  to the caller. Earlier parameters can contain grouped bounds such as
   `u8[0..=(LIMIT+1)]` and commas in type arguments.
+* Earlier [fixed arrays](../../tests/native-arrays/) can be `[u64; N]`
+  for a single digit from 1 through 8. A
+  [checked update](../../tests/array-set/) can pass
+  `result<[u64; N], u64>` for 1 through 7. For example, given
+  `a: [u64; 2], r: result<[u64; 2], u64>, tag: option<bool>, n: u8`,
+  only the last argument of
+  `take([1,2], array_set([1,2],0,7), some(true), "42")` can change.
+  The scanner matches brackets and counts elements of direct literals,
+  including those passed directly to `ok` or as the first argument to
+  `array_set`. The compiler resolves names and checks expression types.
+  Named, computed and zero-padded lengths in the declaration stop the
+  proposal with `declaration_mismatch`.
 * Earlier [signed integers](../../tests/signed-narrow/) can be `i8`, `i16`,
   `i32` or `i64`. For a range such as `i8[-10..=5]`, the scanner checks
   both decimal endpoints against the width and requires them in order.

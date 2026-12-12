@@ -119,58 +119,6 @@ fn checked_rule(span: Span, first: u64, check: bytes, rule: bytes) -> u64 needs 
     limit
 }
 
-// Count top-level fn CALLEE declarations in the currently tokenized file.
-// When target != 0, cell(26) records whether token target itself is at top level.
-fn top_level_fn_count(callee: bytes, target: u64) -> u64 needs { native } {
-    set(24, 0);
-    set(25, 0);
-    set(26, 0);
-    fold i in range(cell(8)) with found = 0 {
-        let k = wrap_add(i, 1);
-        let c = initial(k);
-        let hit = if cell(24) == 0 && cell(25) == 0 && wrap_add(k, 2) <= cell(8) &&
-            matches(k, "fn") && matches(wrap_add(k, 1), callee) &&
-            (initial(wrap_add(k, 2)) == 40 || initial(wrap_add(k, 2)) == 60) {
-            if k == target { set(26, 1) };
-            1
-        } else { 0 };
-        if c == 123 { inc(24) };
-        if c == 125 && cell(24) != 0 { set(24, wrap_sub(cell(24), 1)) };
-        if c == 40 { inc(25) };
-        if c == 41 && cell(25) != 0 { set(25, wrap_sub(cell(25), 1)) };
-        wrap_add(found, hit)
-    }
-}
-
-// Reject a split private modifier left at the end of the previous file.
-fn ends_with_private(file: u64) -> bool needs { native, stdout } {
-    let begin = base(file);
-    let end = wrap_add(begin, length(file));
-    set(9, begin);
-    set(24, 0);
-    set(25, 0);
-    while cell(9) < end {
-        let at = cell(9);
-        let c = cell(at);
-        inc(9);
-        if c == 47 && cell(cell(9)) == 47 {
-            while cell(9) < end && cell(cell(9)) != 10 { inc(9) }
-        } else {
-            if c != 32 && c != 9 && c != 10 && c != 13 {
-                if c == 34 { scan_string(end) };
-                if ascii_is_alnum(c) || c == 95 {
-                    while ascii_is_alnum(cell(cell(9))) || cell(cell(9)) == 95 { inc(9) }
-                };
-                set(24, at);
-                set(25, wrap_sub(cell(9), at))
-            }
-        }
-    };
-    cell(25) == 7 && fold j in range(7) with same = true {
-        same && cell(wrap_add(cell(24), j)) == byte_or("private", j, 0)
-    }
-}
-
 // Revalidate the live diagnostic against the current source set: call-site
 // coordinates, parameter ownership, bounds, generics and private visibility.
 fn check_live_parameter(span: Span) -> unit needs { native, args, stdout } {
@@ -179,44 +127,7 @@ fn check_live_parameter(span: Span) -> unit needs { native, args, stdout } {
     if diag.file != span.file || diag.start != span.start || diag.end != span.end {
         reject("diagnostic_mismatch")
     };
-    let callee = field(issue, "callee");
-    let index = number(issue, "argumentIndex");
-    let expected = field(issue, "expectedType");
-    check_call(span, callee, index);
-    let local_decl = top_level_fn_count(callee, 0);
-    if present(issue, "declaration") {
-        let d = member(issue, "declaration");
-        if present(d, "combinedEndByte") { reject("cross_file") };
-        let decl = location(d);
-        let t = locate(decl);
-        declaration(index < 16 && t >= 4 && wrap_add(t, 3) <= cell(8) &&
-            identifier(t) && matches(t, field(issue, "parameter")) && matches(wrap_add(t, 1), ":"));
-        set(11, wrap_sub(t, 1));
-        for i in range(index) { prior_parameter() };
-        declaration(cell(11) >= 3 && initial(cell(11)) == 40);
-        if initial(wrap_sub(cell(11), 1)) == 62 { reject("generic_parameter") };
-        let function = wrap_sub(cell(11), 1);
-        let header = wrap_sub(function, 1);
-        declaration(identifier(function) && matches(function, callee) && matches(header, "fn"));
-        if top_level_fn_count(callee, header) != 1 || cell(26) == 0 {
-            reject("declaration_mismatch")
-        };
-        if function > 2 && matches(wrap_sub(function, 2), "private") && decl.file != span.file {
-            reject("private_declaration")
-        };
-        if function == 2 && decl.file > 0 && ends_with_private(wrap_sub(decl.file, 1)) {
-            reject("private_declaration")
-        };
-        if decl.file != span.file && local_decl != 0 { reject("declaration_mismatch") };
-        let after = initial(wrap_add(t, 3));
-        declaration(matches(wrap_add(t, 2), expected));
-        if after == 91 { reject("bounded_parameter") };
-        declaration(after == 41 || after == 44)
-    } else {
-        if present(issue, "parameter") || !arithmetic(callee) || index > 1 || !equal(expected, "u64") {
-            reject("declaration_mismatch")
-        }
-    }
+    check_signature(issue, span, true)
 }
 
 fn check_terminal(okay: bool, check: bytes) -> unit needs { native, fs, stdin, stdout } {

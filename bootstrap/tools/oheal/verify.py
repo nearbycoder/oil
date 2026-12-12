@@ -348,11 +348,64 @@ def signed_and_option_calls():
     assert failed["remaining"]["diagnostics"][0]["message"] == "cannot write to slice while borrowed"
 
 
+def array_calls():
+    marker = WORK / "ran main"
+    effect = f'let _discard_probe=file_write_new("{marker}",0,0);'.encode()
+    body = (b'private fn check_copy(a:[u64;2],r:result<[u64;2],u64>,tag:option<bool>,n:u8)->bool{\n'
+            b'    match r{ok(v){match tag{some(t){t && a[0]==1 && v[0]==n} none{false}}} err(i){i==n}}\n'
+            b'}\nprivate fn enabled(a:[u64;1],v:option<bool>,flag:bool)->bool{'
+            b'match v{some(t){t && flag} none{false}}}\n'
+            b'fn test_hit()->bool{enabled([1],some(check_copy([1,2,],array_set([1,2],0,42),'
+            b'some(true),"42")),"true")}\n'
+            b'fn test_miss()->bool{let a=[1,2];check_copy(a,array_set(a,3,4),none,3)}\n'
+            b'fn main()->unit needs{native,fs}{' + effect + b'}')
+    good = body.replace(b'"42"', b'42').replace(b'"true"', b'true')
+    app = single("array calls", good)
+    prior = WORK / "array baseline"
+    prior.write_bytes(run(PROJECT, "test", app, "--locked", *BOTH))
+    baseline = ("--baseline", prior)
+    flags = (*BOTH, *baseline)
+    (app / "main.oil").write_bytes(body)
+    relock(app)
+    token = diagnose(app, flags=flags)
+    partial = reject(app, token, "repair", *flags, "--max-edits", "1", code=1)
+    assert partial["reason"] == "edit_limit" and partial["appliedEdits"] == 1
+    issue, = partial["remaining"]["diagnostics"]
+    assert (issue["parameter"], issue["argumentIndex"]) == ("flag", 2)
+    data, _ = replay(app, token, ["main.oil"], {"main.oil": good}, 2, BOTH, baseline)
+    assert [(e["step"], e["rule"]) for e in data["fix"]["patch"]] == [(2, "unquote.bool"), (1, "unquote.u8")]
+    assert data["after"]["suite"]["passed"] == 2
+
+    # No source or lock diff for a wrong input width, a lost test or a
+    # candidate which compiles but no longer proves the update.
+    for name, old, new in (("array width", b'[1,2,]', b'[1]'),
+                           ("result width", b'array_set([1,2]', b'array_set([1]')):
+        bad = single(name, body.replace(old, new))
+        failure = reject(bad, diagnose(bad, "unsupported", BOTH), "diagnose", *BOTH, code=1)
+        assert failure["reason"] == "type_pair" and failure["appliedEdits"] == 0
+    renamed = single("changed test", body.replace(b'test_miss', b'test_other'))
+    missing = heal(renamed, "diagnose", *flags, stage="baseline", code=2)
+    failure = reject(renamed, missing["snapshot"], "baseline", *flags)
+    assert [t["name"] for t in failure["baseline"]["missing"]] == ["test_miss"]
+    bad = single("wrong update", body.replace(b'"42"', b'"41"'))
+    failure = reject(bad, diagnose(bad, flags=flags), "test", *flags)
+    assert failure["after"]["suite"]["failed"] == 1
+    # A bytes-producing expression may have effects. Neither the expression
+    # nor the application entry point should run during repair.
+    side = good.split(b'fn main()')[0] + b'fn side()->bytes needs{native,fs}{' + effect + b'"42"}\n'
+    bad = single("array side effect", side + b'fn main()->unit needs{native,fs}{'
+                 b'let b=check_copy([1,2],array_set([1,2],0,42),some(true),side());}')
+    failure = reject(bad, diagnose(bad, "unsupported", BOTH), "diagnose", *BOTH, code=1)
+    assert failure["reason"] == "not_literal" and failure["appliedEdits"] == 0
+    assert not marker.exists()
+    return app
+
+
 def rejected_call():
-    # An earlier array parameter is outside the declaration scanner.
+    # Computed lengths are valid Oil but outside the scanner's literal subset.
     body = (b'private fn inc(x:u64)->u64{wrap_add(x,1)}\n'
-            b'private fn call(a:[u64;1],f:fn(u64)->u64,n:u64)->u64{f(n)}\n'
-            b'fn test_call()->bool{call([0],inc,"0")==1}\nfn main()->unit{}')
+            b'private fn call(a:[u64;1+1],f:fn(u64)->u64,n:u64)->u64{f(n)}\n'
+            b'fn test_call()->bool{call([0,1],inc,"0")==1}\nfn main()->unit{}')
     app = single("array prefix", body)
     failed = heal(app, "diagnose", *BOTH, stage="diagnose", code=2)
     assert failed["reason"] == "declaration_mismatch" and failed["appliedEdits"] == 0
@@ -360,15 +413,11 @@ def rejected_call():
     direct = run(seed, "check", "--json", "--detail", *BOTH, "main.oil", cwd=app, code=2)
     assert failed["remaining"] == json.loads(direct)
 
-    # Discovery also rejects array signatures. Use an array expression
-    # with an unrecognized comma to reach a refusal after one valid edit.
-    body = body.replace(b'a:[u64;1]', b'a:u64').replace(b'call([0],', b'call([0,1][0],')
-    app = single("array expression", body)
-    direct = run(seed, "check", "--json", "--detail", *BOTH, "main.oil", cwd=app, code=2)
+    # The same refusal after one valid edit still returns the fresh diagnostic.
     (app / "main.oil").write_bytes(body.replace(b"wrap_add(x,1)", b'wrap_add(x,"1")'))
     relock(app)
     later = reject(app, diagnose(app, flags=BOTH), "repair", *BOTH)
-    assert later["reason"] == "argument_mismatch" and later["appliedEdits"] == 1
+    assert later["reason"] == "declaration_mismatch" and later["appliedEdits"] == 1
     assert later["remaining"] == json.loads(direct) and "after" not in later
 
 
@@ -586,7 +635,7 @@ def failed_suites():
     assert reject(app, diagnose(app, "clean"), "before", code=1)["status"] == "clean"
 
 
-def drift(app, original_token):
+def drift(app, original_token, arrays):
     # Interpose in the disposable chain, never in the checkout. Scenarios
     # with changed test membership still run and pass the real candidate.
     prior = WORK / "counter baseline"
@@ -598,6 +647,8 @@ def drift(app, original_token):
     reject(app, original_token, "snapshot")
     strict = diagnose(app, flags=BOTH)
     policy = dict(TEST_FLAGS=" ".join(BOTH))
+    damaged = reject(arrays, diagnose(arrays, flags=BOTH), "verify", *BOTH, ATTACK="journal", **policy)
+    assert damaged["after"]["suite"]["passed"] == 2 and damaged["membership"]["ok"]
     # Omission and downgrade use real oproject reports, including otherwise
     # passing full suites. Other cases corrupt just one field of the report.
     for field, stage in [("before", "before"), ("after", "test")]:
@@ -679,8 +730,9 @@ with tempfile.TemporaryDirectory() as directory:
     private_dependencies()
     callback_calls()
     signed_and_option_calls()
+    arrays = array_calls()
     rejected_call()
-    print(f"Verified {TARGET} private edits, prior tests, callbacks, signed and option parameters and refusals", flush=True)
+    print(f"Verified {TARGET} private edits, prior tests, callbacks, signed, option and array parameters and refusals", flush=True)
     policies()
     policy_failures()
     missing_enforcement(app)
@@ -688,5 +740,5 @@ with tempfile.TemporaryDirectory() as directory:
     narrow()
     paths_and_freshness(app, token)
     failed_suites()
-    drift(app, token)
+    drift(app, token, arrays)
     print(f"Verified {TARGET} diagnosis, replay, lock, provenance, test membership and failures", flush=True)

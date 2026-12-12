@@ -62,17 +62,21 @@ fn insert_desc(slot: u64, count: u64, value: u64) -> unit needs { native } {
     set(wrap_add(slot, pos), value)
 }
 
-// Temporarily squeeze FILE to its exact intermediate bytes at step UPTO
-// so live SHA-256, coordinates and declaration checks run against the same
-// source set, then restore the removed quotes bit-for-bit before replay.
-fn squeeze_file(file: u64, upto: u64, slot: u64) -> u64 needs { native } {
-    let qcount = fold j in range(upto) with n = 0 {
+fn quote_offsets(file: u64, upto: u64, slot: u64) -> u64 needs { native } {
+    fold j in range(upto) with n = 0 {
         if cell(entry(j)) == file {
             insert_desc(slot, n, original_start(j));
             insert_desc(slot, wrap_add(n, 1), wrap_sub(original_end(j), 1));
             wrap_add(n, 2)
         } else { n }
-    };
+    }
+}
+
+// Temporarily squeeze FILE to its exact intermediate bytes at step UPTO
+// so live SHA-256, coordinates and declaration checks run against the same
+// source set, then restore the removed quotes bit-for-bit before replay.
+fn squeeze_file(file: u64, upto: u64, slot: u64) -> u64 needs { native } {
+    let qcount = quote_offsets(file, upto, slot);
     if qcount != 0 {
         let at = base(file);
         let orig = length(file);
@@ -225,14 +229,11 @@ fn replay(i: u64) -> u64 needs { native } {
     }
 }
 
-// Check every file against the actual final tree, including untouched
-// inputs. Compact path NUL contents NUL in place for the logical digest.
-fn candidates() -> unit needs { native, args, fs, stdout } {
-    write(",\"dirtySources\":[");
-    set(21, 65536);
+// Check the entire final tree before emitting any part of the patch.
+// Restore the original bytes so patch() can read its literal spans.
+fn verify_candidates() -> unit needs { native, args, fs, stdout } {
     for i in range(cell(1)) {
         let at = base(i);
-        let before = digest(at, length(i));
         let n = replay(i);
         let after = digest(at, n);
         let copy = arg(wrap_add(cell(16), i));
@@ -241,6 +242,20 @@ fn candidates() -> unit needs { native, args, fs, stdout } {
             ok(size) { if size != n || !equal(after, digest(at, n)) { reject("candidate_mismatch") } }
         };
         if n != length(i) {
+            restore_file(i, length(i), quote_offsets(i, cell(17), 33100), 33100)
+        }
+    }
+}
+
+// Compact path NUL contents NUL in place for the logical digest.
+fn candidates() -> unit needs { native, args, stdout } {
+    write(",\"dirtySources\":[");
+    set(21, 65536);
+    for i in range(cell(1)) {
+        let at = base(i);
+        let n = if removed_in(i, cell(17)) == 0 { length(i) } else {
+            let before = digest(at, length(i));
+            let size = replay(i);
             if cell(22) != 0 { write(",") };
             inc(22);
             write("{\"file\":");
@@ -248,8 +263,9 @@ fn candidates() -> unit needs { native, args, fs, stdout } {
             write(",\"sha256\":\"");
             write(before);
             write("\",\"candidateSha256\":\"");
-            write(after);
-            write("\"}")
+            write(digest(at, size));
+            write("\"}");
+            size
         };
         let start = wrap_sub(at, wrap_add(len(path(i)), 1));
         let size = wrap_add(wrap_sub(at, start), n);
@@ -338,6 +354,7 @@ fn report() -> unit needs { native, args, fs, stdin, stdout } {
     let reason = if exhausted { "edit_limit" } else { field(1, "reason") };
     if exhausted { check_step(count, arg(5), false) } else { read_document(arg(5)) };
     validate_remaining(okay);
+    verify_candidates();
     write("{\"schema\":\"oil.fix.v1\",\"ok\":");
     write(if okay { "true" } else { "false" });
     write(",\"status\":\"");

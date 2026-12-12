@@ -87,6 +87,9 @@ else:
     if attack == "relock":
         change(app / "vendor/stock/order.oil", b"quantity", b"Quantity")
         relock(app)
+    if attack == "journal":
+        # Corrupt the saved rule only after the actual array tests passed.
+        change(app.parent / "work/edit0", b"unquote.u8", b"unquote.u16")
     if attack == "concurrent":
         original_app = Path(os.environ["TEST_PROJECT"])
         change(original_app / "Oil.pack", b"root counter", b"root counter # changed")

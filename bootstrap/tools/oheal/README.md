@@ -156,7 +156,8 @@ For a budget stop, unsupported repair or a rejected proposal or step,
 gives the helper's reason code, such as `edit_limit` or
 `decimal_out_of_range`. If the helper refuses a call before it can
 produce a diagnosis, look for a fresh detailed check in `remaining`.
-For example, an earlier array parameter can cause `declaration_mismatch`.
+For example, an earlier array parameter with a computed length such as
+`[u64; 1+1]` causes `declaration_mismatch`.
 The command still exits 2. No partial edit list is published.
 
 When either compiler flag is present, top-level `checks.mustUse` and
@@ -198,6 +199,12 @@ order per file. The diff also updates the lock.
    `i: i64, f: fn(u64) -> u64, n: u64`, `call(-1, inc, "0")` can become
    `call(-1, inc, 0)`. For `v: option<u64>, flag: bool`, `show(some(42), "true")`
    can become `show(some(42), true)`.
+   Earlier `[u64; N]` arrays and `result<[u64; N], u64>` values also
+   stay intact. The [shared scanner](../orepair/#supported-repairs-and-limits)
+   accepts single-digit lengths from 1 through 8 for arrays and 1 through
+   7 for checked results. For `r: result<[u64; 2], u64>, n: u8`,
+   `check_copy(array_set([1,2], 0, 42), "42")` can become
+   `check_copy(array_set([1,2], 0, 42), 42)`.
    Each step checks the snapshot, file, parameter and literal,
    removes exactly two quotes and rechecks the whole program. The guard
    independently replays the journal against the originals. The new
@@ -251,6 +258,9 @@ policies, stale tokens, violations exposed by the edits and baseline
 downgrades on warm caches. A copy of [tiles](../../examples/tiles/)
 exercises two file-local `edge` helpers across three packages, a failed
 root test after a transitive edit, and a dropped test hidden by a new one.
+The array project checks a hit and a miss, retains both tests across
+two scalar edits and refuses publication if the saved rule changes
+after the candidate tests pass.
 Tests also simulate a compiler that ignores a flag, change the checks
 reported by each locked run and inject violations in a dependency before
 candidate testing.

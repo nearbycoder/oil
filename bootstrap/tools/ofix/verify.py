@@ -291,7 +291,8 @@ def protocol():
     for p in copies:
         saved = p.read_bytes()
         p.write_bytes(saved.replace(b"limit", b"other"))
-        assert b"candidate_mismatch" in run(*args, status=2)
+        failure = json.loads(run(*args, status=2))
+        assert failure["reason"] == "candidate_mismatch" and failure["edits"] == [] and "patch" not in failure
         p.write_bytes(saved)
 
 
@@ -462,8 +463,35 @@ def signed_and_option_repairs():
         refusal = driver("unsupported", app, reason=reason)
         assert not refusal["patch"]
         replay(refusal, [app])
-    app.write_bytes(header.replace(b'x:i8', b'x:[u64;1]') + body.replace(b'-1', b'[0]'))
-    driver("rejected", app, reason="declaration_mismatch")
+
+
+def array_repairs():
+    lib, app = Path("array-lib.oil"), Path("array-app.oil")
+    paths = [app, lib]
+    header = (b'fn take(a:[u64;2],r:result<[u64;2],u64>,tag:option<bool>,n:u8)->u64{'
+              b'match r{ok(v){wrap_add(v[0],n)} err(i){i}}}\n')
+    marker = Path("array-executed").absolute()
+    side = f'fn side()->bytes needs{{native,fs}}{{let wrote=file_write_new("{marker}",0,0); "42"}}\n'.encode()
+    body = side + MAIN + b'take([1,2,],array_set([1,2],0,9),some(true),"42"))}'
+    lib.write_bytes(header)
+    app.write_bytes(body)
+    result = driver("repaired", *paths)
+    assert [e["rule"] for e in result["patch"]] == ["unquote.u8"]
+    assert replay(result, paths) == {str(app): body.replace(b',"42"', b',42'), str(lib): header}
+    for declaration, caller, reason in [
+        (header, body.replace(b'[1,2,]', b'[1]'), "type_pair"),
+        (header, body.replace(b'array_set([1,2]', b'array_set([1]'), "type_pair"),
+        (header, body.replace(b'some(true)', b'"true"'), "type_pair"),
+        (header, body.replace(b',"42"', b',side()'), "not_literal"),
+        (header, body.replace(b',"42"', b',"256"'), "decimal_out_of_range"),
+        (header.replace(b'n:u8', b'n:u8[0..=99]'), body, "bounded_parameter"),
+        (b'private ' + header, body, "diagnostic"),
+    ]:
+        lib.write_bytes(declaration)
+        app.write_bytes(caller)
+        refusal = driver("unsupported", *paths, reason=reason)
+        assert refusal["patch"] == refusal["dirtySources"] == [] and not marker.exists()
+        replay(refusal, paths)
 
 
 def private_guards():
@@ -630,10 +658,11 @@ def private_guards():
     #    before step 0 shrank an earlier file, or a stale edit sha256, or stale final check.
     orig_a, orig_b = Path("orig_ga.oil"), Path("orig_gb.oil")
     copy_a, copy_b = Path("copy_ga.oil"), Path("copy_gb.oil")
-    orig_a.write_bytes(b'private fn take(x:i64,f:fn()->u64,n:u8)->u64{wrap_add(f(),n)}\n'
-                       b'private fn base()->u64{1}\nfn helper()->u64{take(-1,base,"10")}\n')
-    orig_b.write_bytes(b'private fn take(x:option<bool>,f:fn()->u64,n:u16)->u64{wrap_add(f(),n)}\n'
-                       b'private fn base()->u64{2}\nfn main()->unit{let r=wrap_add(helper(),take(none,base,"200"));}\n')
+    orig_a.write_bytes(b'private fn take(a:[u64;2],x:i64,f:fn()->u64,n:u8)->u64{wrap_add(f(),n)}\n'
+                       b'private fn base()->u64{1}\nfn helper()->u64{take([1,2,],-1,base,"10")}\n')
+    orig_b.write_bytes(b'private fn take(r:result<[u64;2],u64>,x:option<bool>,f:fn()->u64,n:u16)->u64{'
+                       b'match r{ok(a){wrap_add(f(),n)} err(i){i}}}\nprivate fn base()->u64{2}\n'
+                       b'fn main()->unit{let r=wrap_add(helper(),take(array_set([3,4],1,5),none,base,"200"));}\n')
     originals, copies = [orig_a, orig_b], [copy_a, copy_b]
     initial = run(GUARD, "capture", *copies, *originals).strip().decode()
     journal = []
@@ -659,6 +688,11 @@ def private_guards():
     after = replay(ok_reply, originals)
     assert after[str(orig_a)] == orig_a.read_bytes().replace(b'"10"', b'10')
     assert after[str(orig_b)] == orig_b.read_bytes().replace(b'"200"', b'200')
+    saved_copy = copy_b.read_bytes()
+    copy_b.write_bytes(saved_copy.replace(b'[3,4]', b'[3,0]'))
+    failure = json.loads(run(*base_args, status=2))
+    assert failure["reason"] == "candidate_mismatch" and failure["edits"] == [] and "patch" not in failure
+    copy_b.write_bytes(saved_copy)
 
     # Corrupt step 1's check combinedByte (as if from before step 0 shrank copy_a by 2 bytes).
     saved_c1 = journal[3].read_bytes()
@@ -730,8 +764,10 @@ def private_guards():
     # Keep the scalar parameter and call at their real coordinates. Even
     # with fresh hashes, a malformed signature or ambiguous receiver must
     # fail both the live guard and replay of a pending budget proposal.
-    header = b'private fn take(x:i8[-1..=2],y:option<u64>,f:fn(u64)->u64,n:u8)->u64{f(n)}\n'
-    body = header + b'fn inc(x:u64)->u64{x}\nfn main()->unit{let r=take(-1,none,inc,"42");}\n'
+    header = (b'private fn take(a:[u64;2],r:result<[u64;2],u64>,x:i8[-1..=2],y:option<u64>,'
+              b'f:fn(u64)->u64,n:u8)->u64{match r{ok(v){f(n)} err(i){i}}}\n')
+    body = header + (b'fn inc(x:u64)->u64{x}\n'
+                     b'fn main()->unit{let r=take([1,2],array_set([3,4],0,5),-1,none,inc,"42");}\n')
     a.write_bytes(body)
     digest = run(REPAIR, "snapshot", a).strip()
     check.write_bytes(run(SEED, "check", "--json", "--detail", *STRICT, a, status=2))
@@ -742,12 +778,17 @@ def private_guards():
     assert pending["status"] == "budget" and not pending["patch"]
     for bad in (body.replace(b'fn(u64)', b'fn(i64)'), body.replace(b'option<u64>', b'option<i64>'),
                 body.replace(b'i8[-1', b'u8[-1'), body.replace(b'i8[-1', b'i8[+1'),
-                body.replace(b'n:u8', b'n:i8'), body + header):
+                body.replace(b'n:u8', b'n:i8'), body + header,
+                body.replace(b'a:[u64;2]', b'a:[u64;3]'), body.replace(b'[3,4]', b'[3, ]'),
+                body.replace(b';2],u64>', b';8],u64>'), body.replace(b';2],u64>', b';2],i64>'),
+                body.replace(b'a:[u64;2]', b'a:[u64,2]'), body.replace(b'private fn', b'fn x(){ fn')):
         a.write_bytes(bad)
         digest = run(REPAIR, "snapshot", a).strip().decode()
         plan["snapshot"] = digest
         plan["edits"][0]["sha256"] = sha256(bad).hexdigest()
         proposal.write_text(json.dumps(plan))
+        denied = json.loads(run(REPAIR, "propose", digest, a, data=check.read_bytes(), status=2))
+        assert denied["reason"] == "declaration_mismatch" and not denied["edits"]
         for action in ("apply", "stop"):
             rejected = run(GUARD, "step", digest, action, check, a, data=proposal.read_bytes(), status=2)
             assert json.loads(rejected)["reason"] == "declaration_mismatch" and not Path("next").exists()
@@ -767,6 +808,7 @@ with tempfile.TemporaryDirectory() as tmp:
         guards()
         private_repairs()
         signed_and_option_repairs()
+        array_repairs()
         print("Verified original-range patches, budgets, refusals, private visibility, import isolation and untouched inputs")
     protocol()
     narrow_guards()
