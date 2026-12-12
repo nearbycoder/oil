@@ -70,3 +70,58 @@ fn buf_push(a: u64, h: u64, value: u64) -> result needs { native } {
         err(e) { err(e) }
     }
 }
+
+// Replicate an initialized prefix, doubling until the region is full.
+// Twenty-five doublings from a single byte cover the entire workspace.
+fn _buf_fill(start: u64, count: u64, byte: u64) -> unit needs { native } {
+    if count < 32 {
+        for i in range(count) { let stored = packed_set(wrap_add(start, i), byte); }
+    } else {
+        let first = packed_set(start, byte);
+        let filled = fold i in range(25) with n = 1 {
+            if n == count { n } else {
+                let left = wrap_sub(count, n);
+                let size = if left < n { left } else { n };
+                let copied = packed_copy(wrap_add(start, n), start, size);
+                wrap_add(n, copied)
+            }
+        };
+    }
+}
+
+fn buf_fill(a: u64, h: u64, start: u64, count: u64, byte: u64) -> result needs { native } {
+    match _buf_range(a, h, start, count) {
+        ok(pos) {
+            if byte > 255 { err(5) } else {
+                _buf_fill(wrap_add(_buf_start(a, pos), start), count, byte);
+                ok(count & 33554431)
+            }
+        }
+        err(e) { err(e) }
+    }
+}
+
+// Resize any live buffer inside its reservation, initializing newly visible
+// bytes before publishing length. A shrink retains capacity for later reuse.
+fn buf_resize(a: u64, h: u64, length: u64, fill: u64) -> result needs { native } {
+    match _arena_lookup(a, h, false) {
+        ok(pos) {
+            if fill > 255 {
+                err(5)
+            } else {
+                if length > _buf_cap(a, pos) {
+                    err(3)
+                } else {
+                    let old = _buf_len(a, pos);
+                    if length > old {
+                        _buf_fill(wrap_add(_buf_start(a, pos), old), wrap_sub(length, old), fill)
+                    };
+                    _buf_length(a, pos, length)
+                }
+            }
+        }
+        err(e) { err(e) }
+    }
+}
+
+fn buf_clear(a: u64, h: u64) -> result needs { native } { buf_resize(a, h, 0, 0) }
