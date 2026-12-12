@@ -1,6 +1,6 @@
 # Bounded collections for freestanding Oil
 
-Use [the public signatures](api.txt) to generate a caller. All six source
+Use [the public signatures](api.txt) to generate a caller. All source
 files compile with the [self-hosted Linux seeds](../../README.md) and use
 the program's existing workspace. A program needs no allocator, external
 library or host adapter.
@@ -14,7 +14,7 @@ On ARM64 choose `oil-linux-arm64` instead.
 cd bootstrap/lib/collections
 d=$(mktemp -d)
 oil=../../seeds/oil-linux-x64
-lib=(arena.oil stack.oil deque.oil heap.oil table.oil bitset.oil)
+lib=(arena.oil stack.oil deque.oil heap.oil table.oil bitset.oil order.oil)
 "$oil" build "${lib[@]}" examples/route.oil -o "$d/route"
 "$oil" build "${lib[@]}" examples/frequency.oil -o "$d/frequency"
 "$d/route"
@@ -97,6 +97,18 @@ available for reuse inside the collection.
   from the source front and returns the number moved. Both handles must
   be distinct. The operation checks both sizes before copying. At most
   three contiguous byte copies cover both possible wrap points.
+
+### Stack ordering
+
+* `stack_sort(h)` sorts the live entries in ascending order, so the next
+  pop returns the largest value.
+* `stack_sort_pairs(keys, values)` sorts two equal-length stacks together,
+  first by key, then by value. For example, sort weights and edge IDs to
+  process lighter edges first, breaking ties by ID. Equal handles sort
+  one stack. Different lengths return error 1 before either stack changes.
+
+Both return the live length. They use in-place heapsort with constant
+scratch space, no extra reservation and O(n log n) worst-case time.
 
 ### Priority queue
 

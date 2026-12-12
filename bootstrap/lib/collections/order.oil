@@ -1,0 +1,62 @@
+// Ascending heapsort over the live prefix, using header cell 2 as a
+// private cursor. An identical pair of handles denotes a single column.
+fn _order_value(h: u64, i: u64) -> u64 needs { native } {
+    _coll_read(h, wrap_add(i, 3))
+}
+
+fn _order_swap(h: u64, i: u64, j: u64) -> unit needs { native } {
+    let saved = _order_value(h, i);
+    _coll_write(h, wrap_add(i, 3), _order_value(h, j));
+    _coll_write(h, wrap_add(j, 3), saved)
+}
+
+fn _order_exchange(keys: u64, values: u64, i: u64, j: u64) -> unit needs { native } {
+    _order_swap(keys, i, j);
+    if keys != values { _order_swap(values, i, j) }
+}
+
+fn _order_after(keys: u64, values: u64, i: u64, j: u64) -> bool needs { native } {
+    let a = _order_value(keys, i);
+    let b = _order_value(keys, j);
+    a > b || (a == b && keys != values && _order_value(values, i) > _order_value(values, j))
+}
+
+fn _order_sift(keys: u64, values: u64, start: u64, end: u64) -> unit needs { native } {
+    _coll_write(keys, 2, start);
+    while _coll_read(keys, 2) < end / 2 {
+        let root = _coll_read(keys, 2);
+        let left = wrap_add(wrap_mul(2, root), 1);
+        let right = wrap_add(left, 1);
+        let best = if right < end && _order_after(keys, values, right, left) { right } else { left };
+        if _order_after(keys, values, best, root) {
+            _order_exchange(keys, values, root, best);
+            _coll_write(keys, 2, best)
+        } else {
+            _coll_write(keys, 2, end)
+        }
+    }
+}
+
+fn stack_sort_pairs(keys: u64, values: u64) -> result needs { native } {
+    if !_coll_is(keys, 2) || !_coll_is(values, 2) {
+        err(2)
+    } else {
+        let n = _coll_count(keys);
+        if n != _coll_count(values) {
+            err(1)
+        } else {
+            for i in range(n / 2) {
+                _order_sift(keys, values, wrap_sub(n / 2, wrap_add(i, 1)), n)
+            };
+            for i in range(sat_sub(n, 1)) {
+                let end = wrap_sub(n, wrap_add(i, 1));
+                _order_exchange(keys, values, 0, end);
+                _order_sift(keys, values, 0, end)
+            };
+            _coll_write(keys, 2, 0);
+            ok(n & 4194303)
+        }
+    }
+}
+
+fn stack_sort(h: u64) -> result needs { native } { stack_sort_pairs(h, h) }

@@ -9,10 +9,10 @@ case "$(uname -sm)" in
 esac
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
-sources=(arena.oil stack.oil deque.oil heap.oil table.oil bitset.oil)
+sources=(arena.oil stack.oil deque.oil heap.oil table.oil bitset.oil order.oil)
 tests=(
     tests/assert.oil tests/arena.oil tests/stack.oil tests/deque.oil
-    tests/heap.oil tests/table.oil tests/bitset.oil tests/differential.oil tests/main.oil
+    tests/heap.oil tests/table.oil tests/bitset.oil tests/differential.oil tests/order.oil tests/main.oil
 )
 verify_program() {
     local name=$1 expected=$2 input=$3

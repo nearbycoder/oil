@@ -1,0 +1,40 @@
+// Replace the largest symbol with the largest legal payload in each column.
+fn order_symbol(i: u64) -> u64 { if i == 7 { 9223372036854775807 } else { i } }
+
+fn test_sort() -> unit needs { native } {
+    let a = value(coll_arena(4193781, 523));
+    let keys = value(stack_new(a, 257));
+    let vals = value(stack_new(a, 257));
+    expect(coll_space(a), 0);
+    expect(stack_sort(keys), 0);
+    failure(stack_sort(a), 2);
+    failure(stack_sort_pairs(keys, a), 2);
+    expect(stack_push(keys, 42), 1);
+    failure(stack_sort_pairs(keys, vals), 1);
+    expect(stack_top(keys), 42);
+    expect(stack_sort(keys), 1);
+    expect(stack_truncate(keys, 0), 0);
+    // A dense histogram predicts the ordered sequence of pairs including ties.
+    for i in range(64) { let init = put_cell(i, 0); };
+    let seed = fold i in range(257) with random = 3 {
+        let r = trace_random(random);
+        let pair = (r / 65536) % 64;
+        expect(stack_push(keys, order_symbol(pair / 8)), i + 1);
+        expect(stack_push(vals, order_symbol(pair % 8)), i + 1);
+        let inc = put_cell(pair, wrap_add(cell(pair), 1));
+        r
+    };
+    expect(stack_sort_pairs(keys, vals), 257);
+    let checked = fold pair in range(64) with base = 0 {
+        for i in range(cell(pair)) {
+            expect(stack_at(keys, wrap_add(base, i)), order_symbol(pair / 8));
+            expect(stack_at(vals, wrap_add(base, i)), order_symbol(pair % 8))
+        };
+        wrap_add(base, cell(pair))
+    };
+    expect(stack_sort(keys), 257);
+    expect(stack_truncate(vals, 0), 0);
+    for i in range(257) { expect(stack_push(vals, 256 - i), i + 1) };
+    expect(stack_sort(vals), 257);
+    for i in range(257) { expect(stack_at(vals, i), i) }
+}

@@ -18,3 +18,7 @@ fn failure(r: result, expected: u64) -> unit needs { native } {
         }
     }
 }
+
+fn trace_random(seed: u64) -> u64 {
+    wrap_add(wrap_mul(seed, 6364136223846793005), 1442695040888963407)
+}

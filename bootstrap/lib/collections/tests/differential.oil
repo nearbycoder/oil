@@ -1,9 +1,5 @@
 // Reference models use dense arrays, independent of the library's hash,
 // heap order or ring layout. All traces replay from deterministic seeds.
-fn trace_random(seed: u64) -> u64 {
-    wrap_add(wrap_mul(seed, 6364136223846793005), 1442695040888963407)
-}
-
 fn trace_table(capacity: u64) -> unit needs { native } {
     let arena = value(coll_arena(256, 256));
     let m = value(map_new(arena, capacity));
