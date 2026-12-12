@@ -46,13 +46,20 @@ Expect `4f 50 51 52 21 50 51 52` (`OPQR` then `!PQR`).
 
 ## Evidence per host
 
-At `ee4b705d`, the [copy checks](../helper-copies/) reject both
-overlapping copies and the [parameter checks](../pair-spans/) reject
-`pair.fresh`. Both hosts rejected 32 of 34 mutation probes and all
-three required conflicts. All 41 stable controls passed. The remaining
-mutations are `multi.13` and `local-alias.14`.
+The [integrated verifier](../../../scripts/verify.sh) requires `--exact`.
+At `08aa53d3` Linux x64, QEMU ARM64 and Apple silicon rejected all 34
+mutations and three required conflicts. All 41 stable controls passed.
+The [second store](../helper-stores/) in `multi.13` now triggers the
+diagnostic at byte 824. The [immutable destination](../helper-alias/)
+in `local-alias.14` triggers it at byte 749. The ordinary samples still
+change from `OPQR` to `#PQR` and `!PQR`, respectively.
 
 ### Earlier measurements
+
+At `ee4b705d`, the [copy checks](../helper-copies/) rejected both
+overlapping copies and the [parameter checks](../pair-spans/) rejected
+`pair.fresh`. Both hosts rejected 32 of 34 mutation probes and all
+three required conflicts. The last two were `multi.13` and `local-alias.14`.
 
 Native Linux x64 and emulated QEMU ARM64 agreed byte for byte on all 78
 ordinary executions, strict diagnostics, and executable traces.
@@ -93,13 +100,9 @@ builds with and without `--must-use`:
 * These programs cover straight-line, unconditional Linux helper chains
   on small workspace slices. They do not cover conditional branches,
   loops, callbacks, `defer`/`run`, recursion, or arena resets.
-* On `f6a59d38`, five overlapping mutations remain accepted:
-  `pair.fresh` (callee-owned `borrow view = src;` where pair summaries
-  take priority over store summaries), `multi.13` (a second write after
-  a disjoint first write), `copy.10-from-32-5` and `copy.17-from-32-1`
-  (`packed_copy` is outside the four summarized fixed-width stores), and
-  `local-alias.14` (copying a parameter into a local binding before
-  forwarding).
+* The compiler can summarize up to two eligible fixed-width stores.
+  Later stores, unknown operands and addresses forwarded through
+  changing fold accumulators can still escape the check.
 * Single-hop direct helper boundaries live in
   [helper-overlap](../helper-overlap/); broader indirect mutations live
   in [ownership-probes](../ownership-probes/).

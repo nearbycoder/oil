@@ -81,27 +81,24 @@ QEMU_AARCH64=/path/to/qemu-aarch64 "$suite" --both /path/to/staged-compilers
 "$suite" --emit edge.first1-hit-single
 ```
 
-## Real limits
+## The twelve additional cases
 
-Strict capture checking only rejects when it can prove an exact local
-commit overlapping a live loan; it never rejects conservatively on
-storage capacity alone. The 12 `limit.*` probes verify ordinary mutated
-traces without hardcoding strict acceptance (so future improvements that
-reject at the marked site are accepted as `limit-protected`, and
-`--exact` fails if any limit probe remains accepted):
+The [integrated verifier](../../../scripts/verify.sh) requires `--exact`.
+On Linux x64, QEMU ARM64 and Apple silicon the `08aa53d3` seeds reject
+all twelve `limit.*` cases at their marked sites. Ordinary executions
+still produce the changed bytes. The suite also preserves 45 prior
+rejections and 55 stable controls. It rechecks three programs from
+the ownership suite separately.
 
-* **Dynamic written lengths** (`limit.var-bytes`, `limit.var-int`,
-  `limit.var-packed-write`): branch-selected strings, non-constant
-  decimal integers, or dynamic `packed_write` counts drop exact length
-  tracking even when storage capacity covers the loan.
-* **Dynamic capture bounds** (`limit.var-dest`, `limit.var-cap`):
-  non-constant destination or capacity in `capture_begin`.
-* **Non-straight-line capture calls or output** (`limit.if-cond-end`,
-  `limit.branch-write`, `limit.loop-write`): `capture_end` in an `if`
-  condition, conditional output in an `if` arm, or output inside a `for`
-  loop (even with a constant bound).
-* **Helper and deferred stdout or interprocedural captures**
-  (`limit.helper-write`, `limit.deferred-write`, `limit.helper-capture`,
-  `limit.borrow-param-capture`): stdout emitted by a user helper or
-  `defer`/`run` during an active capture, or a capture committed inside
-  a helper against a caller's lexical loan or borrowed parameter.
+| Cases | How the checker finds the write |
+| --- | --- |
+| `var-bytes`, `var-int`, `var-packed-write`, `var-dest`, `var-cap` | [Known workspace bytes](../capture-values/) select a length, destination or capacity. |
+| `if-cond-end`, `branch-write`, `loop-write` | [Control flow](../capture-flow/) determines an eager end, an arm's output or a fixed trip count. |
+| `helper-write`, `deferred-write` | A [known stdout count](../capture-output/) reaches the local commit through a direct call or a single-handler plan. |
+| `helper-capture`, `borrow-param-capture` | The [helper's own commit](../capture-helpers/) reaches a live loan or borrowed argument at the caller. |
+
+These checks are bounded. The compiler remembers three recent byte stores
+and one eligible initialization loop. An unknown branch can cause a
+conservative rejection. If the longer arm overflows later, the shorter
+arm's commit may escape detection. Variable or interrupted loops, unknown
+lengths, later helper commits and multi-step plans can also lose information.

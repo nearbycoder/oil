@@ -26,8 +26,10 @@ leaves the subsequent state unknown.
 The last word of the root operand row (cell 1942015) holds the pending
 count plus three. Each strict header resets it, including on a retry.
 An eager end freezes the count with bit 32 set. Only a successful body
-can publish `(129, count, 0)` in the existing three-word loan table.
-Parameter pairs, fixed stores and copies have priority. No descriptor,
+can publish tag 129 with this count in the low 32 bits of the second
+word. The remaining bits and third word can also describe the first
+[helper-owned commit](../capture-helpers/) when called without an active
+capture. Parameter pairs, fixed stores and copies have priority. No descriptor,
 argument, frame or loan limit changes.
 
 The check assumes a valid begin can succeed and earlier calls return

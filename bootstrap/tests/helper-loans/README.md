@@ -11,13 +11,14 @@ print `65` twice.
 
 ## What the compiler can prove
 
-* The checker records the first eligible straight-line store in a checked
+* The checker records [up to two eligible stores](../helper-stores/) in a checked
   function. It understands one byte for `packed_set`, eight bytes for
   `packed_put_word`, eight bytes at eight times the cell index for
   `put_cell`, and the selected in-bounds byte for `slice_put`. A byte
   value must fit in 0 through 255 before a helper overlap is reported.
 * A destination or index can be an exact unsigned value, a bare parameter
-  or `wrap_add(parameter, small_constant)`. A slice can be a known span or
+  or `wrap_add(parameter, small_constant)`. The checker follows
+  [immutable copies](../helper-alias/) of these parameters. A slice can be a known span or
   an ordinary slice parameter. Direct calls substitute these operands,
   including through reordered arguments and further helpers. Large or
   unknown operands cannot wrap back into the workspace as evidence.
@@ -53,10 +54,9 @@ span.
 
 Each of the 16,384 descriptors already has three words in the loan table.
 The low byte of the first word is always empty for parameter pairs because
-parameter zero has no earlier neighbor. A nonzero low byte identifies a
-store, a copy or a [pure enum wrapper](../wrapped-loans/).
-They use the same dependency ordering and publication
-rules. Each of 512 continuations still has 16 operand words. A call saves
+parameter zero has no earlier neighbor. A nonzero low byte identifies
+one or two stores, a copy, a [pure enum wrapper](../wrapped-loans/) or
+[stdout and capture facts](../capture-helpers/). Each of 512 continuations still has 16 operand words. A call saves
 either origins for pair checks or exact and symbolic store operands.
 Nested arguments use separate rows.
 

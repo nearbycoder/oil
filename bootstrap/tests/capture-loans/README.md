@@ -16,22 +16,22 @@ no write. A failed nested begin leaves the first destination in place.
 
 ## Limits
 
-The check follows eager calls, grouping and match inputs in the function
-body. It assumes a locally valid begin can succeed and preceding calls
-return normally. It does not track a caller's incoming capture or prove
-that allocation succeeds. A loan in the caller and a commit in a callee
-can still escape detection. A possible earlier open in a helper, unknown
-length or destination, conditional output, a loop, a prior `try` or a
-deferred stdout operation can prevent a proof. An unconditional end
-clears the local capture even when the length is unknown.
+The check assumes a locally valid begin can succeed and preceding calls
+return normally. It can also follow [caller-owned captures](../capture-relay/),
+[helper-owned commits](../capture-helpers/) and [known output](../capture-output/).
+A possible earlier open in a helper, an unknown length or destination,
+a prior `try` or an interrupted loop can prevent a proof. An unconditional
+end clears the local capture even when the length is unknown.
+See the [boundary checks](../capture-edge/) for the supported cases.
 
 The root continuation's unused call-loan row stores the state, destination
 and capacity. Each header clears the state, including on retries. Bit 14
 of packed arity indicates a direct or transitive dependency on
 `capture_begin`. This distinguishes a sampler that uses stdout from a
-helper that could leave a capture open. Six bits remain for extra argument
-words. Even with 16 result tags a call uses at most 32 words total.
-The [helper loan rows](../helper-loans/) are unchanged.
+helper that could leave a capture open. Bit 13 marks a possible
+workspace write and invalidates [known packed bytes](../capture-values/).
+Five bits remain for extra argument words. Even with 16 result tags a
+call uses at most 32 words total.
 
 ## Verification
 

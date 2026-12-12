@@ -34,10 +34,11 @@ that share an origin.
 
 Unknown spans alone do not trigger this diagnostic. The compiler also
 tracks [selected fields and payloads](../field-spans/) and can follow
-[one fixed-width store through direct calls](../helper-loans/). It can
-lose a span in a changing fold accumulator or a conditional helper. It
-does not pair stdout capture with its eventual commit. A successful check cannot guarantee stable bytes. The
-[ownership probes](../ownership-probes/) exercise these limits.
+[two fixed-width stores through direct calls](../helper-stores/).
+It can check [known stdout commits](../capture-edge/) against the same
+live loans. A changing fold accumulator, an unknown range or conditional
+execution can still hide a mutation. A successful check cannot guarantee
+stable bytes.
 
 ## Verification
 
