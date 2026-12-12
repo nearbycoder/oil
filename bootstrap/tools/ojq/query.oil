@@ -31,6 +31,7 @@ fn j_bracket(segment: u64) -> unit needs { native, stdin } {
             j_put(segment, 1, j_string())
         } else {
             let negative = j_eat(45);
+            if negative { j_spaces() };
             let index = j_index();
             j_set(segment, if negative && index > 0 { 3 } else { 2 });
             j_put(segment, 1, index)

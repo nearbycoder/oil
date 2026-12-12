@@ -30,8 +30,8 @@ fn x_path(source: bytes) -> bool needs { native } {
         } else {
             let computed = cell(12198) != 0 && (ascii_is_alpha(c) || c == 95 || c == 46 || c == 91);
             // The projector accepts one ? per selector. Identity and
-            // repeated ? need an expression-level try, even across spaces.
-            let attempt = c == 63 && (cell(12200) == 46 || cell(12200) == 63);
+            // repeated ? and ? inside an index need an expression-level try.
+            let attempt = c == 63 && (cell(12198) != 0 || cell(12200) == 46 || cell(12200) == 63);
             if !j_space(c) { j_set(12200, c) };
             if c == 91 { j_set(12198, 1) };
             if c == 93 { j_set(12198, 0) };
@@ -84,6 +84,12 @@ fn x_keyword(name: u64) -> u64 needs { native } {
 fn x_symbol(c: u64) -> u64 needs { native, stdin } {
     j_inc(0);
     j_set(12200, c);
+    // A contiguous ?// is the destructuring alternative. Leave ? / intact.
+    if c == 63 && j_peek() == 47 && wrap_add(cell(0), 1) < cell(1)
+        && packed_get(wrap_add(257, cell(0))) == 47 {
+        j_set(0, wrap_add(cell(0), 2));
+        j_set(12200, 328)
+    };
     if c == 46 && j_eat(46) { j_set(12200, 313) };
     if c == 47 && j_eat(47) { j_set(12200, 314) };
     if c == 61 && j_eat(61) { j_set(12200, 315) };
@@ -603,6 +609,7 @@ fn x_decode_access(n: u64, start: u64, end: u64) -> unit needs { native } {
         let dot = x_prev(open);
         let base = x_build(start, if colon == last && dot > start && cell(dot) == 46 { dot } else { open });
         if colon < last {
+            x_check(value != colon || x_next(colon) != last);
             let first = if value == colon { x_make(48, 24, 0, 0, 0) } else { x_build(value, colon) };
             x_op(n, 504, base, first, x_optional(x_next(colon), last))
         } else {
@@ -645,6 +652,14 @@ fn x_decode(n: u64, start: u64, end: u64) -> unit needs { native, stdin } {
                 x_note(12238, x_arg(pattern));
                 x_op(n, 305, source, body, x_arg(pattern))
             } else {
+                let complete = fold i in range(wrap_sub(split, pattern) / 4) with at = pattern {
+                    if at >= split { at } else {
+                        let after = x_right(at);
+                        x_check(after == split || (x_next(after) < split && cell(after) == 328));
+                        if after == split { split } else { x_next(after) }
+                    }
+                };
+                x_check(complete == split);
                 for i in range(wrap_sub(split, pattern) / 4) {
                     let token = wrap_add(pattern, wrap_mul(i, 4));
                     if cell(token) == 36 { x_note(12238, x_arg(token)) }
@@ -1797,9 +1812,9 @@ fn x_destructure(env: u64, range_node: u64, value: u64) -> u64 needs { native } 
     while cell(12230) < end && cell(12231) == 0 {
         let alternative = cell(12230);
         let next = x_right(alternative);
-        x_check(next == end || (x_next(next) < end && cell(next) == 63 && cell(x_next(next)) == 314));
+        x_check(next == end || (x_next(next) < end && cell(next) == 328));
         j_set(12231, x_pattern(initial, alternative, value));
-        j_set(12230, x_next(x_next(next)))
+        j_set(12230, x_next(next))
     };
     if cell(12231) == 0 { x_error("no matching destructuring pattern") };
     cell(12231)

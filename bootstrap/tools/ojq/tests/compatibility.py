@@ -100,7 +100,14 @@ def selector_cases():
     for query, suffix in product(('.a?[]?', 'try [.a?[]?] catch 0'),
                                  ('[1,]', '{"a":[2],"x":}', '{"a":[[')):
         yield query, '{"a":[1]}\n' + suffix, 5
-    for query in ('.[?]', '.a?[0', '.[1:2:3]?', '[[.a?],]', 'try .a? catch'):
+    for query, source in (
+        ('.[0?]?', '[2]'), ('.[0?]', '[3]'), ('.["a"?]?', '{"a":2}'),
+        ('.["?"]', '{"?":1}'), ('.[- 1]?', '[2]'), ('.[ - 1 ? ]', '[1]'),
+        ('.a? //0', '{}'), ('. as [$v] ?// {v:$v} | $v', '[1] {"v":2}'),
+    ):
+        yield query, source, 0
+    for query in ('.[?]', '.a?[0', '.[1:2:3]?', '[[.a?],]', 'try .a? catch',
+                  '.[:]', '.[: ]?', '.a?//0', '.a?//.x', '. as [$v] ? // {v:$v} | $v'):
         yield query, 'null', 3
 
 
