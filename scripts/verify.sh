@@ -66,6 +66,7 @@ bootstrap/tests/ownership-probes/verify.sh
 bootstrap/tests/loan-records/verify.sh
 bootstrap/tests/loan-intervals/verify.sh --exact
 bootstrap/tests/strict-spans/verify.sh
+python3 -IB bootstrap/tests/loan-literals/verify.py
 bootstrap/tests/fold-truth/verify.sh
 bootstrap/tests/index-reads/verify.sh
 bootstrap/tests/ordered-sub/verify.sh
