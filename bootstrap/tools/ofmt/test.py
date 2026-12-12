@@ -410,6 +410,15 @@ def match_guards():
               b"match x {\n    Value.A(n) if\n        matches_range(n, lower, upper) {\n        n\n    }\n"
               b"    Value // tag\n        .A(v) if // guard\n        v > 1 {\n        1\n    }\n"
               b"    Value.A(n) {\n        0\n    }\n}\n", narrow)
+    canonical(b"let _=4;match v{Value.N(n)if n>0{n}_{_}}",
+              b"let _ = 4;\nmatch v {\n    Value.N(n) if n > 0 {\n        n\n    }\n"
+              b"    _ {\n        _\n    }\n}\n")
+    canonical(b"match e{E.A(_)if match flag{Flag.Yes(b){b}_{false}}{_}_// fallback\n{0}}",
+              b"match e {\n    E.A(_) if match flag {\n        Flag.Yes(b) {\n            b\n        }\n"
+              b"        _ {\n            false\n        }\n    } {\n        _\n    }\n"
+              b"    _ // fallback\n    {\n        0\n    }\n}\n", narrow)
+    canonical(b"match _{_{_.x}};match e{E.A(v){}_{}}",
+              b"match _ {\n    _ {\n        _.x\n    }\n};\nmatch e {\n    E.A(v) {}\n    _ {}\n}\n")
 
 
 def formatting():

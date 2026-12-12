@@ -693,6 +693,42 @@ patterns = [s for s in value["calls"] if s["kind"] == "pattern"]
 assert [s["target"] for s in patterns] == [2, 3, 3, 2, 2, 2]
 assert all("arguments" not in s for s in patterns)
 assert query(guards, "--path", "value", "positive")["path"] == [5, 4]
+
+# A wildcard has no payload or site. The fold receives the common record
+# type only after its entire initializer, including the fallback, ends.
+wild = b"""record Point(x:u64);
+enum E{N(Point),B(bool)}
+fn f(e:E)->u64{let p=fold i in range(1) with p=match e{
+ E.N(q) if q.x>1{q} _{Point(2)}
+}{Point(wrap_add(p.x,i))};p.x}"""
+doc = query(wild, "--external", "--unresolved", "--arguments", "--locals")
+row = doc["declarations"][-1]
+assert [(b["kind"], b["name"]) for b in row["locals"]] == [
+    ("let", "p"), ("fold", "i"), ("accumulator", "p"), ("pattern", "q")]
+assert [s["target"] for s in row["calls"] if s["kind"] == "field"] == [0, 0, 0]
+assert [s["name"] for s in doc["unresolved"]] == ["wrap_add"]
+assert query(wild, "--refs", "_")["matched"] == 0
+assert query(wild.replace(b"Point(2)", b"missing()"), "--refs", "x")["declarations"][0]["calls"] == [
+    next(s for s in row["calls"] if s["kind"] == "field")]
+
+# The pattern and its payload are out of scope when the fallback passes
+# the global callback. A callback parameter of the same name stays local.
+wild = b"""enum E{A(u64)}
+fn apply(cb:fn(u64)->u64,n:u64)->u64{cb(n)}
+fn _(n:u64)->u64{n}
+fn f(e:E,borrow s:slice)->u64{
+    match e{E.A(_) if _>0{_} _{borrow view=s;apply(_,slice_len(view))}}
+}
+fn g(e:E,_:fn(u64)->u64)->u64{match e{_{apply(_,_(2))}}}"""
+row, = query(wild, "--arguments", "--locals", "--refs", "_")["declarations"]
+assert [(b["kind"], b["name"]) for b in row["locals"]] == [("pattern", "_"), ("borrow", "view")]
+site, = row["calls"]
+assert (site["kind"], site["target"], site["location"]["byte"]) == (
+    "callback", 2, wild.index(b"_,slice_len"))
+assert query(wild, "--path", "f", "_")["steps"][0]["kind"] == "callback"
+assert query(wild, "--path", "g", "_")["path"] == []
+for fixture in sorted(Path("tests/wildcards/pass").glob("*.oil")):
+    assert query(fixture.read_bytes(), "--external", "--unresolved", "--locals", "--refs", "_")["matched"] == 0
 seven = b",".join(f"x{i}:u64".encode() for i in range(7))
 assert query(b"record R(" + seven + b");enum E{A(R)}")["matched"] == 2
 query(b"record R(" + seven + b",last:bool);enum E{A(R)}", error="expected_variant_type")

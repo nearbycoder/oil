@@ -70,7 +70,7 @@ def verify(temp, host, other, emulator):
     unsigned = Path("tools/ofmt/tests/unsigned.oil")
     cases.append(("unsigned", "build", (unsigned.read_bytes(),), (), 0))
     examples = {"unsigned": b"127\n2\n65535\n"}
-    for suite in ("typed", "updates", "generic-records", "match-guards", "option"):
+    for suite in ("typed", "updates", "generic-records", "match-guards", "wildcards", "option"):
         paths = sorted(Path("tests", suite, "pass").glob("*.oil"))
         assert paths, suite
         for path in paths:
@@ -143,7 +143,7 @@ def verify(temp, host, other, emulator):
             outputs.append(output)
         assert outputs[0] == outputs[-1], name
     print("Verified imports, constants, unsigned bounds, borrowed slices, typed results, options, "
-          "generic records, updates, try, effects, folds, loops, match guards and replay after trivia changes")
+          "generic records, updates, try, effects, folds, loops, match guards, wildcards and replay after trivia changes")
 
 
 if __name__ == "__main__":

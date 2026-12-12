@@ -159,14 +159,14 @@ fn closes_block(i: u64, k: u64) -> bool needs { native } {
     (k == 125 && !effect(i)) || (closing(k) && expanded(i))
 }
 
-// A comment can separate an enum name from its variant dot. Keep the
-// name on a fresh arm line even when the dot must follow the comment.
-fn variant_follows(i: u64) -> bool needs { native } {
+// A comment can separate an enum name from its dot or a wildcard from
+// its body. Start either arm on a fresh line, keeping the comment attached.
+fn enum_arm(i: u64) -> bool needs { native } {
     set(3, wrap_add(i, 1));
     while kind(cell(3)) == 258 {
         add_to(3, 1)
     };
-    kind(cell(3)) == 46
+    kind(cell(3)) == 46 || (is_word(i, "_") && kind(cell(3)) == 123)
 }
 
 fn structural_breaks(
@@ -193,7 +193,7 @@ fn structural_breaks(
             // Bare locals named some or none keep ordinary expression spacing.
             let arm = at_end && k == 256 &&
                 (is_word(i, "err") || is_word(i, "ok") || is_word(i, "some") ||
-                is_word(i, "none") || variant_follows(i));
+                is_word(i, "none") || enum_arm(i));
             let statement = opens_block(prev, prior) || prior == 59 || arm;
             let separator = prior == 44 && expanded(partner(prev));
             if separator || statement || prior == 258 || k == 258 {

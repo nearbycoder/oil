@@ -335,6 +335,45 @@ broken = b"enum E{Move(u64)}fn f(e:E)->u64{match e{E.Move(n) if n==1}}"
 query("--rename-at", broken.index(b"n) if"), "v", source=broken, error="invalid_scope")
 broken = b"record P(x:u64);enum E{Move(u64)}fn f(e:E,p:P)->u64{match e{E.Move(p) if p.x==1}}"
 query("--rename-at", broken.index(b"x:"), "length", source=broken, error="rename_conflict")
+
+# Only the middle underscore is syntax. Each selector must leave it in
+# place, even when the replacement itself is an ordinary underscore.
+plan("_", "event", "parameter", ["definition", "read", "read"],
+     b"enum E{A(u64)}fn f(@_:E)->E{match @_ {_ {@_}}}fn main()->unit{}")
+plan("n", "_", "let", ["definition", "read"],
+     b"enum E{A(u64)}fn f(e:E)->u64{let @n=3;match e{E.A(v) if v>0{v} _{@n}}}fn main()->unit{}")
+plan("_", "limit", "const", ["definition", "const", "const"],
+     b"const @_:u64=4;enum E{A(u64)}",
+     b"fn f(e:E)->u64{match e{E.A(n) if n>@_{n} _{@_}}}fn main()->unit{}")
+plan("limit", "_", "const", ["definition", "const"],
+     b"const @limit:u64=4;enum E{A(u64)}fn f(e:E)->u64{match e{_{@limit}}}fn main()->unit{}")
+# A guarded payload survives a nested wildcard. Its sibling can reuse
+# the name for a loan, and neither binding hides a later global callback.
+plan("_", "count", "pattern", ["definition", "read", "read"],
+     b"enum E{A(u64)}fn f(e:E,borrow s:slice)->u64{match e{E.A(@_) if match e{_{@_>0}}{@_}"
+     b"_{borrow _=s;slice_len(_)}}}fn main()->unit{}")
+plan("_", "view", "borrow", ["definition", "read"],
+     b"enum E{A(u64)}fn f(e:E,borrow s:slice)->u64{match e{E.A(_) if _>0{_}"
+     b"_{borrow @_=s;slice_len(@_)}}}fn main()->unit{}")
+plan("_", "step", "function", ["definition", "callback", "call"],
+     apply, b"enum E{A(u64)}fn @_(x:u64)->u64{x}fn f(e:E)->u64{match e{E.A(_) if _>0{_}"
+     b"_{apply(@_,@_(1))}}}fn main()->unit{}")
+plan("_", "cb", "parameter", ["definition", "read", "read"],
+     apply, b"enum E{A(u64)}fn f(e:E,@_:fn(u64)->u64)->u64{match e{_{apply(@_,@_(2))}}}fn main()->unit{}")
+# The initializer's match must not start the accumulator's scope.
+plan("x", "total", "accumulator", ["definition", "read"],
+     b"enum E{A(u64)}fn f(e:E)->u64{fold i in range(1) with @x=match e{E.A(x) if x>0{x}"
+     b"_{let x=2;x}}{wrap_add(@x,i)}}fn main()->unit{}")
+# Navigation remains scoped in rejected drafts. The fallback sees the
+# outer value after the shadowing pattern has gone out of scope.
+plan("_", "outer", "parameter", ["definition", "read"],
+     b"enum E{A(u64)}fn f(e:E,@_:u64)->u64{match e{E.A(_) if _>0{_} _{@_}}}", build=None)
+draft = b"enum E{A(u64)}fn f(e:E,x:u64)->u64{match e{E.A(n) if n>0{x} _{_}}}"
+query("--rename-at", draft.index(b"x:"), "_", source=draft, error="rename_conflict")
+query("--rename-at", draft.rindex(b"_"), "x2", source=draft, error="rename_not_found")
+mixed = b"record R(x:u64);record S(x:u64);enum E{A(R),B(bool)}fn f(e:E,s:S)->u64{match e{E.A(r){r} _{s}}.x}"
+query("--rename-at", mixed.index(b"x:"), "y", source=mixed, error="rename_conflict")
+query("--rename-at", mixed.rindex(b"x"), "y", source=mixed, error="rename_not_found")
 enum = b"enum E{A(u64),B(u64)} fn f(x:u64)->E{E.A(x)}"
 query("--rename", "E", "lower", source=enum, error="invalid_enum_name")
 query("--rename-at", enum.index(b"A"), "lower", source=enum, error="invalid_variant_name")

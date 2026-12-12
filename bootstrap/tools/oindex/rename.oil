@@ -78,7 +78,7 @@ fn enter_scope(i: u64, end: u64) -> unit needs { native, stdout, args } {
     if arm_binding(arm) {
         open_binding(arm, i, end)
     } else {
-        if cell(785) != 0 && !none_pattern(wrap_sub(i, 1)) {
+        if cell(785) != 0 && !bare_pattern(wrap_sub(i, 1)) {
             set(785, wrap_sub(cell(785), 1));
             let header = get(4070000, cell(785));
             if is_name(header, "for") || is_name(header, "fold") { loop_bindings(header, i) }
@@ -145,7 +145,7 @@ fn select_local(d: u64) -> unit needs { native, stdout, args } {
         let i = wrap_add(lo, j);
         if under_cursor(i) && alpha(first(i)) { set(782, i) }
     };
-    if cell(782) == 0 || reserved_name(cell(782)) { rename_error("rename_not_found") };
+    if cell(782) == 0 || reserved_name(cell(782)) || bare_pattern(cell(782)) { rename_error("rename_not_found") };
     if constant_target(replacement()) != 0 { rename_error("rename_conflict") };
     local_links(d);
     let at = cell(782);
@@ -229,7 +229,7 @@ fn check_constant_name() -> unit needs { native, stdout, args } {
         if get(d, 10) == 0 || get(d, 10) == 2 || get(d, 10) == 4 {
             for j in range(sites_length(d)) {
                 let i = wrap_add(sites_start(d), j);
-                if same_name(i, replacement()) && !projection_member(i) && label_callee(i) == 0 &&
+                if same_name(i, replacement()) && !bare_pattern(i) && !projection_member(i) && label_callee(i) == 0 &&
                     !annotation_name(i) && !(get(d, 10) == 2 && first(wrap_add(i, 1)) == 58) {
                     syntax(i, "rename_conflict")
                 }

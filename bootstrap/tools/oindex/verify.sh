@@ -8,7 +8,9 @@ case "$(uname -sm)" in
 esac
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-sources=(tools/oindex/{scan,declarations,links,query,buffer,json}.oil tools/olint/builtins.oil tools/oindex/{rename,main}.oil)
+library=(tools/oindex/{scan,declarations,links,query,buffer,json}.oil)
+planner=(tools/olint/builtins.oil tools/oindex/rename.oil)
+sources=("${library[@]}" "${planner[@]}" tools/oindex/main.oil)
 for target in "$host" "$other"; do
     ./seeds/oil-"$host" build "${sources[@]}" -o "$tmp/$target" --target "$target"
     python3 tests/targets/check_elf.py "$target" "$tmp/$target"
@@ -16,6 +18,15 @@ for target in "$host" "$other"; do
         "$emulator" ./seeds/oil-"$other" build "${sources[@]}" -o "$tmp/$target-cross" --target "$target"
         cmp "$tmp/$target" "$tmp/$target-cross"
     fi
+    runner=()
+    if [[ $target != "$host" ]]; then
+        if [[ -z $emulator ]]; then continue; fi
+        runner=("$emulator")
+    fi
+    ./seeds/oil-"$host" build "${library[@]}" tools/oagent/context.oil -o "$tmp/context-$target" --target "$target"
+    ./seeds/oil-"$host" build "${library[@]}" "${planner[@]}" tools/oagent/rewrite.oil -o "$tmp/rewrite-$target" --target "$target"
+    python3 tools/oindex/tests/wildcards.py "$tmp/$target" "$tmp/context-$target" "$tmp/rewrite-$target" \
+        "./seeds/oil-$target" "${runner[@]}"
 done
 python3 tools/oindex/verify.py "$tmp/$host"
 if [[ -n $emulator ]]; then

@@ -357,6 +357,28 @@ same-named bindings in subsequent arms unchanged. Renaming the variant
 reaches every guarded pattern, the unconditional pattern and its
 constructors. Calls inside guards contribute ordinary dependency edges.
 
+A [final wildcard](../../tests/wildcards/) can handle the remaining enum
+variants and failed guards. The `_` in `_ { ... }` creates no binding,
+reference or graph edge. Its body has its own scope and sees the names
+visible outside the match. In `Event.Move(_)`, the payload still has the
+ordinary name `_`. Its scope ends before the next arm.
+
+Try the last match in [order.oil](../../tests/wildcards/pass/order.oil).
+The wildcard and the read of an outer `let _` are four bytes apart.
+
+```sh
+source_file=bootstrap/tests/wildcards/pass/order.oil
+out/oindex --position 0 46 44 "$source_file"
+out/oindex --rename-position 0 46 48 outer "$source_file"
+```
+
+The first query returns the enclosing function. A rename at that position
+gives `rename_not_found`, and an [agent context](../oagent/) lookup gives
+`no_symbol`. The second query edits the binding on line 45 and its read
+on line 46. A constant or callback named `_` also keeps its usual
+references inside the body. Use `oil check` to enforce coverage, arm
+order and the prohibition on shadowing live bindings.
+
 Each variant carries one `u64`, `bool`, `bytes`, `slice` or a record
 declared earlier in the supplied files with at most seven fields.
 For example, in `enum Event { Move(Point), Data(bytes), Region(slice) }`,
@@ -503,6 +525,9 @@ independent reachability calculation and tests a 16,384-node cycle.
 The rename suite compares plans byte for byte across CPUs, applies the
 edits to temporary copies and checks for identical executable bytes before
 and after function, callback, local, enum and variant renames with both available seeds.
+The [wildcard checks](tests/wildcards.py) exercise agent context selection,
+repair rejected bindings under `--strict-borrows` and verify the 2 MiB
+candidate limit in the agent's rewrite helper.
 Set `OIL_REFERENCE` to the absolute path of the reference compiler to
 check record fixtures before and after applying each rename. Set
 `OIL_SEED` to a record-capable native compiler's absolute path to

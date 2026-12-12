@@ -125,6 +125,9 @@ the full source and layout.
 - Start each match arm on a new line. Keep an enum guard with its
   binding, as in `Value.Number(n) if n != 0 {`. Long predicates can wrap
   after `if`, `&&` or `||`. Keep guarded arms and fallbacks in source order.
+  Align a final `_ { ... }` with the named arms, even with a comment
+  between `_` and the opening brace. The wildcard binds no payload.
+  In `Value.Number(_)` the underscore remains a payload name.
 - Preserve `u8`, `u16`, `u32` and `u64` as written. Attach explicit bounds
   to the type in fields, parameters, bindings and return values, as in
   `u8[1..=127]` or `u64[0..=255]`. Treat `..=` as a single operator.
@@ -199,7 +202,8 @@ record-valued fold. The [unsigned integer example](tests/unsigned.oil),
 [record updates](../../tests/updates/pass/),
 [generic records](../../tests/generic-records/pass/),
 [options](../../tests/option/pass/),
-[guarded matches](../../tests/match-guards/pass/) and
+[guarded matches](../../tests/match-guards/pass/),
+[enum wildcards](../../tests/wildcards/pass/) and
 [packet decoder](../../tests/portable/packet.oil) also check identical
 executables and expected stdout after formatting with inserted comments,
 narrow widths and CRLF. Set `OIL_REFERENCE` to the absolute path of the reference
