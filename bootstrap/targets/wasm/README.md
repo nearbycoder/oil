@@ -213,7 +213,8 @@ console.log(Uint8Array.from(output));
 ## Checked workspace
 
 An effectful `fn main() -> unit needs { native }` may use `cell`, `put_cell`,
-`packed_get`, `packed_set` and `packed_word`. Other helpers must declare
+`packed_get`, `packed_set`, `packed_word`, `packed_put_word` and `packed_copy`.
+Other helpers must declare
 the same capability before using them or calling another function
 that requires it. The compiler rejects `export fn` with effects.
 
@@ -225,6 +226,13 @@ must be proved below 4,194,304, packed offsets below 33,554,432 and
 unaligned words must fit in full. The checker rejects unbounded indices
 and values above 255 for byte stores. Mask or clamp external inputs
 before indexing. State persists between calls to `main()`.
+
+`packed_put_word(offset, value)` stores and returns a little-endian u64 at
+any byte offset through 33,554,424. `packed_copy(dest, start, count)`
+returns the count of bytes copied. Overlap works in either direction.
+An empty span may start one byte past the workspace. Both spans must
+fit in full before the first write. Default mode requires provable ranges.
+With `--runtime`, unresolved ranges trap on failure before any mutation.
 
 ## Drip game model
 
