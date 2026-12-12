@@ -48,7 +48,9 @@ fn probe_call(op: bytes, path: u64, start: u64, count: u64) -> result needs { na
     if equal(op, "read") { file_read_at(path, start, count) } else {
         if equal(op, "new") { file_write_new_at(path, start, count) } else {
             if equal(op, "replace") { file_replace_at(path, start, count) } else {
-                if equal(op, "cycle") { probe_cycles(path, start) } else { file_remove_at(path) }
+                if equal(op, "cycle") { probe_cycles(path, start) } else {
+                    if equal(op, "remove") { file_remove_at(path) } else { err(22) }
+                }
             }
         }
     }

@@ -1,4 +1,5 @@
 """Exercise basename-only Linux file calls on native and emulated Oil seeds."""
+import json
 import os
 import platform
 import resource
@@ -180,6 +181,25 @@ def check_updates(call, root):
     call("remove", link.name)
 
 
+def check_api(compiler, folder):
+    source = folder / "bad.oil"
+
+    def reject(effects, expr, why):
+        source.write_text(f"fn main()->unit needs{{{effects}}}{{let r={expr};}}")
+        r = subprocess.run([*compiler, "check", "--json", source],
+                           capture_output=True, timeout=10)
+        assert r.returncode == 2, (source.read_text(), r)
+        issue = json.loads(r.stdout)["diagnostics"][0]
+        assert issue["message"] == why, (source.read_text(), issue)
+
+    for name in ("file_read_at", "file_write_new_at", "file_replace_at", "file_remove_at"):
+        extra = "" if name == "file_remove_at" else ",256,8"
+        for missing in ("native", "fs"):
+            reject(missing, f"{name}(0{extra})", "missing effect")
+        reject("native,fs", f'{name}("file"{extra})', "invalid arguments")
+        reject("native,fs", f"{name}(0{extra},1)", "invalid arguments")
+
+
 def verify():
     host = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
     guest = "arm64" if host == "x64" else "x64"
@@ -192,6 +212,7 @@ def verify():
         folder = Path(d)
         for arch, runner in runners.items():
             compiler = [*runner, SEEDS / f"oil-linux-{arch}"]
+            check_api(compiler, folder)
             for target in ("x64", "arm64"):
                 exe = folder / f"{arch}-{target}"
                 subprocess.run([*compiler, "build", HERE / "probe.oil", "-o", exe,
