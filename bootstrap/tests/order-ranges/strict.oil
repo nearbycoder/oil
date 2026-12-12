@@ -1,0 +1,59 @@
+fn overlap(a:u8[10..=30], b:u8[20..=50])->u8[1..=40] {
+    if b > a { b - a } else { 1 }
+}
+
+fn touching(a:u8[0..=10], b:u8[10..=20])->u8[1..=20] {
+    if a >= b { 1 } else { b - a }
+}
+
+fn disjoint(a:u8[1..=5], b:u8[9..=11])->u8[4..=10] {
+    if b > a { b - a } else { 4 }
+}
+
+fn impossible(a:u8[1..=2], b:u8[0..=1])->u8[0..=0] {
+    if b > a { b - a } else { 0 }
+}
+
+fn nested(a:u64, b:u64, c:u64)->u64 {
+    if b > a {
+        if a <= b {
+            if b > c { (b - c - 1) / (b - a) } else { b - a - 1 }
+        } else { 0 }
+    } else {
+        if b < a { 100 % (a - b) } else { 0 }
+    }
+}
+
+fn copies(a:u64, b:u64)->u64 {
+    let x = a;
+    let y = b;
+    let gap = if x < y { y - x } else { 1 };
+    42 / gap
+}
+
+fn repeated(a:u64, b:u64)->u64 {
+    if a >= b { 0 } else {
+        fold i in range(3) with n=0 {
+            let part = if i == 0 { b - a - 1 } else { 60 / (b - a) };
+            wrap_add(n, part)
+        }
+    }
+}
+
+fn main()->unit needs{stdout} {
+    print(overlap(10, 50));
+    print(overlap(29, 30));
+    print(touching(10, 10));
+    print(touching(0, 20));
+    print(disjoint(5, 9));
+    print(disjoint(1, 11));
+    print(impossible(1, 1));
+    print(nested(7, 10, 0));
+    print(nested(7, 10, 11));
+    print(nested(10, 7, 0));
+    print(nested(7, 7, 0));
+    print(copies(3, 10));
+    print(copies(10, 3));
+    print(repeated(2, 5));
+    print(repeated(2, 2))
+}

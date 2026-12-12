@@ -3274,39 +3274,54 @@ fn valid_operator(priority: u64) -> bool needs { native, args, stdout } {
     if len(message) == 0 { true } else { reject_body(message, offset()); false }
 }
 
-// Only active if arms can witness the order of these two descriptors.
+// Return 0 for no proof, 1 for >= and 2 for >. Only active if arms
+// can witness the order of these two descriptors. Accumulate both
+// directions so a weaker nested guard cannot erase a strict one, and
+// contradictory guards cannot prove a positive difference.
 // Walk out to the function root even after a match. A surrounding range
 // loop owns a changing index and, for a fold, a changing accumulator.
-fn ordered_subtraction(op: u64) -> bool needs { native } {
+fn ordered_subtraction(op: u64) -> u64 needs { native } {
     let left = f(8);
     let right = cell(49);
-    if left == 0 || cursor() != add(op, 2) || cell(48) != add(op, 1) { false } else {
+    if left == 0 || cursor() != add(op, 2) || cell(48) != add(op, 1) { 0 } else {
         let ancestors = sub(cell(8), 1721016) / 16;
-        fold i in range(ancestors) with proven = false {
+        // Bit 0 proves left >= right, bit 1 adds strictness, and bit 2
+        // records the reverse order.
+        let facts = fold i in range(ancestors) with seen = 0 {
             let p = sub(cell(8), mul(add(i, 1), 16));
             let s = cell(p);
             if s == 22 {
                 let slot = getn(p, 3);
                 let index = variable(slot);
                 let acc = variable(add(slot, 2));
-                proven && left != index && right != index &&
-                    (getn(p, 4) == 0 || (left != acc && right != acc))
+                if left == index || right == index ||
+                    (getn(p, 4) != 0 && (left == acc || right == acc)) { 0 } else { seen }
             } else {
                 let in_if = s == 9 || (s == 8 && getn(p, 14) == 0);
-                proven || (in_if && getn(p, 12) == 0 &&
-                    getn(p, 7) == (if s == 8 { left } else { right }) &&
-                    getn(p, 8) == (if s == 8 { right } else { left }))
+                if in_if && getn(p, 12) == 0 {
+                    let high = getn(p, if s == 8 { 7 } else { 8 });
+                    let low = getn(p, if s == 8 { 8 } else { 7 });
+                    if high == left && low == right {
+                        // Slot 5 still holds the comparison token. The
+                        // else arm reverses both direction and strictness.
+                        let strict = (size(getn(p, 5)) == 1) == (s == 8);
+                        seen | if strict { 3 } else { 1 }
+                    } else {
+                        if high == right && low == left { seen | 4 } else { seen }
+                    }
+                } else { seen }
             }
-        }
+        };
+        if facts == 3 && left != right { 2 } else { facts & 1 }
     }
 }
 
-fn valid_arithmetic(op: u64, symbol: u64, lo: u64, hi: u64) -> bool needs { native, args, stdout } {
+fn valid_arithmetic(op: u64, symbol: u64, lo: u64, hi: u64, ordered: bool) -> bool needs { native, args, stdout } {
     let message = if (symbol == 47 || symbol == 37) && lo == 0 {
         "possible division by zero"
     } else { if symbol == 43 && add(f(6), hi) < hi {
         "possible addition overflow"
-    } else { if symbol == 45 && f(5) < hi && (f(6) < lo || !ordered_subtraction(op)) {
+    } else { if symbol == 45 && f(5) < hi && (f(6) < lo || !ordered) {
         "possible underflow"
     } else { if hi != 0 {
         if symbol == 42 && f(6) > 18446744073709551615 / hi { "possible multiplication overflow" } else { "" }
@@ -3809,7 +3824,7 @@ fn signed_arithmetic(op: u64, symbol: u64) -> unit needs { native, args, stdout 
 // valid_arithmetic has checked both intervals. For two singletons, use
 // the constant evaluator even when the operands came from runtime code.
 // Only the proof is exact. Both operands still have to run.
-fn unsigned_bounds(op: u64, symbol: u64, lo: u64, hi: u64) -> unit needs { native, args, stdout } {
+fn unsigned_bounds(op: u64, symbol: u64, lo: u64, hi: u64, strict: bool) -> unit needs { native, args, stdout } {
     if lo == hi && f(5) == f(6) {
         let value = constant_binary(op, f(5), lo);
         set(17, value);
@@ -3820,10 +3835,9 @@ fn unsigned_bounds(op: u64, symbol: u64, lo: u64, hi: u64) -> unit needs { nativ
             set(18, add(f(6), hi))
         };
         if symbol == 45 {
-            // Overlapping ordered intervals give a lower bound of zero.
-            // valid_arithmetic rejects a negative upper bound, even in
-            // an unreachable arm. Only the inferred lower bound saturates.
-            set(17, sat_sub(f(5), hi));
+            // Strict order improves overlapping or touching ranges only.
+            // An impossible arm with an upper bound of zero stays [0,0].
+            set(17, if strict && f(6) > lo { 1 } else { sat_sub(f(5), hi) });
             set(18, sub(f(6), lo))
         };
         if symbol == 42 {
@@ -3861,7 +3875,7 @@ fn unsigned_bounds(op: u64, symbol: u64, lo: u64, hi: u64) -> unit needs { nativ
     }
 }
 
-fn apply_operator(op: u64, priority: u64, symbol: u64) -> unit needs { native, args, stdout } {
+fn apply_operator(op: u64, priority: u64, symbol: u64, strict: bool) -> unit needs { native, args, stdout } {
     if priority < 3 {
         resolve(f(7));
         unbounded_type(2);
@@ -3877,7 +3891,7 @@ fn apply_operator(op: u64, priority: u64, symbol: u64) -> unit needs { native, a
             comparison(op, if f(3) == 8 { signed_key(lo) } else { lo })
         } else {
             result_type(1);
-            unsigned_bounds(op, symbol, lo, hi);
+            unsigned_bounds(op, symbol, lo, hi, strict);
             let one = cursor() == add(op, 2);
             if !(one && (if symbol == 47 || symbol == 37 {
                 cell(1718790) == add(op, 1) && literal_division(op, lo)
@@ -5641,8 +5655,9 @@ fn other_step(s: u64) -> unit needs { native, args, stdout } {
             if priority > 4 && f(3) == 8 {
                 signed_arithmetic(op, symbol)
             } else {
-                if priority <= 4 || valid_arithmetic(op, symbol, cell(17), cell(18)) {
-                    apply_operator(op, priority, symbol)
+                let order = if symbol == 45 && f(5) <= cell(18) { ordered_subtraction(op) } else { 0 };
+                if priority <= 4 || valid_arithmetic(op, symbol, cell(17), cell(18), order != 0) {
+                    apply_operator(op, priority, symbol, order == 2)
                 }
             }
         }
