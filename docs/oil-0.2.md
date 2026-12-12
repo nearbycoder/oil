@@ -224,6 +224,12 @@ The [optional field run](../bench/agent/recovery/record-options.md) at
 no optional fields in the workload, the records builds took 2.28% longer
 for x64 and 2.05% longer for ARM64. All 34 jobs improved against `15cafea7`.
 
+Two [Apple silicon runs](../bench/agent/apple-build/) measured five
+of those inputs on real ARM64 hardware. Against `1462112e`, the records
+build targeting x64 took 1.09% and 1.07% longer. Both native Mac runs
+matched the ten expected Linux images. The ARM64-target records intervals
+included zero. These are compiler timings only.
+
 The [command follow-up](../bench/updates/command-followup.json) compared
 cfef96e with ea3d089. The median for odu fell from 7.877 to 6.613 ms.
 GNU du measured 6.575 ms and bdu 7.105 ms. Both peer intervals included
@@ -256,7 +262,10 @@ grouping job to 2.947 ms on its host. GNU awk and bawk remained faster.
 The [literal search follow-up](../bench/updates/ogrep-occurrences/) won all
 306 pairs against ripgrep on six occurrence workloads. It records three
 remaining late-NUL differences on binary inputs. The same study has no
-Blood measurements.
+Blood measurements. A [fresh three-way run](../bench/updates/ogrep-blood/)
+compared ogrep, bgrep and ripgrep on ten fixed-string workloads.
+The outputs and exit codes matched. All 51 rounds per workload favored
+ogrep over both peers on this Linux x64 machine.
 
 The [scalar ordering study](../bench/updates/ojq-radix/) compared `9ae15cc9`
 with `fd10fa41` using the same earlier compiler. Six scalar workloads
@@ -267,7 +276,7 @@ trailed both. The x64 executable grew by 7,247 bytes.
 **Next acceptance test.** Repeat matched builds on newer commits, separate
 cold and warm costs and preserve the slow cases. Record every available
 Blood and native competitor using identical inputs, verified output,
-paired order and uncertainty. Measure ARM64 speed on hardware.
+paired order and uncertainty. Measure command execution on ARM64 hardware.
 
 ## 5. Tools, libraries and platforms
 
