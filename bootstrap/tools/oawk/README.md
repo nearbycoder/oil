@@ -91,10 +91,17 @@ within quoted fields. The original record retains its quoting for `$0`.
 This mode overrides FS and RS. Output still uses OFS and ORS.
 
 Input can include embedded NULs. The reader accepts short pipe reads
-and emits complete records before EOF. Projection uses `read_cells`
-to read 4 KiB blocks and treats fields as spans, copying incomplete
-records into a reusable buffer. Whole records with unchanged separators
-are written in batches directly from the page. The limit is 1,048,576
+and emits complete records before EOF. For projections of numbered
+fields, the reader scans packed blocks of up to 64 KiB when all four
+separators are single bytes and FS differs from RS. The scanner saves
+just the requested spans and stops locating fields after the highest
+selection. Output is batched in a 4 MiB buffer and flushed before the
+next read.
+
+Other projections use `read_cells` to read 4 KiB blocks and treat fields
+as spans, copying incomplete records into a reusable buffer. Whole records
+with unchanged separators are written in batches directly from the page.
+The limit is 1,048,576
 bytes per record excluding the separator. A selector can address at most
 1,048,577 fields. Larger records or invalid arguments stop with
 status 2 and a one-based diagnostic on stderr. Earlier records may

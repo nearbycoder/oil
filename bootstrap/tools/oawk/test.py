@@ -416,6 +416,37 @@ def projection_cases():
             yield [*options, "print", *fields], data, [*options, script]
 
 
+def packed_projections():
+    for fs, rs in [(b" ", b"\n"), (b" ", b"\0"), (b" ", b"|"),
+                   (b",", b"\n"), (b"\0", b"|"), (b"\t", b"\n")]:
+        def delimiter(value):
+            return value.decode() if value != b"\0" else r"\0"
+
+        opts = ["-F", delimiter(fs), "-vRS=" + delimiter(rs), "-vOFS=:", r"-vORS=\0"]
+        args = [*opts, "{print $3,$2,$1,$3,$31,$32,$33,$64,$65,$66,$130}"]
+        rows = [b"", fs, b"x\ty\nz", b"ab\r\v\f\xff", b"text" + fs]
+        for n in range(132):
+            rows.extend([
+                b"x" * n + fs + b"foo" + fs + b"bar",
+                b"a" + fs * n + b"b" + fs + b"c",
+                fs.join(str(i).encode() for i in range(n)),
+            ])
+        yield args, rs.join(rows), args
+    # Repeated selectors expand output past the 4 MiB buffer in one
+    # record. Flush at an exact boundary, then partway through the row.
+    args = ["-F,", "{print $1,$1,$1,$1,$1,$2}"]
+    for n in (1048575, 1048576):
+        yield args, b"x" * n + b"\na,b", args
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "fields"
+        for n in (65535, 65536, 65537):
+            path.write_bytes(b"a" * n + b"\tsecond\tthird\n\nlast\trow")
+            args = ["{print $3,$2,$2}", str(path)]
+            yield args, b"", args
+    reject(["print", "1"], b"exceeds 1 MiB at record 2",
+           b"ok row\nx " + b"x" * 1048575, b"ok\n")
+
+
 def sum_cases():
     samples = [
         ([], ["1", "2"], b""),
@@ -703,7 +734,12 @@ def file_cases():
 def streaming():
     # Finish fields at 4095, 4096 and 4097. Keep stdin open while waiting
     # for output to ensure a short read neither terminates nor blocks.
-    with subprocess.Popen([*sys.argv[1:], "-F,", "print", "NR", "2"],
+    for key in ("NR", "3"):
+        stream_field(key)
+
+
+def stream_field(key):
+    with subprocess.Popen([*sys.argv[1:], "-F,", "print", key, "2"],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE) as child:
         try:
@@ -714,7 +750,7 @@ def streaming():
                 child.stdin.flush()
                 child.stdin.write(b"c\n")
                 child.stdin.flush()
-                expected = f"{i} abc\n".encode()
+                expected = f"{i} abc\n".encode() if key == "NR" else b" abc\n"
                 got = b""
                 while len(got) < len(expected):
                     assert select.select([child.stdout], [], [], 5)[0], "no record before EOF"
@@ -723,7 +759,8 @@ def streaming():
                     got += chunk
                 assert got == expected, got
             out, err = child.communicate(b"end,ok", timeout=5)
-            assert (out, err, child.returncode) == (b"4 ok\n", b"", 0)
+            expected = b"4 ok\n" if key == "NR" else b" ok\n"
+            assert (out, err, child.returncode) == (expected, b"", 0)
         finally:
             if child.poll() is None:
                 child.kill()
@@ -736,7 +773,7 @@ def main():
     count = 0
     for cases in [
         file_hook_cases, option_cases, source_cases, variable_cases, assignment_cases, file_cases,
-        projection_cases, metadata_cases, separator_cases, paragraph_cases, csv_cases,
+        projection_cases, packed_projections, metadata_cases, separator_cases, paragraph_cases, csv_cases,
         regex_field_cases, regex_record_cases, changing_rs_cases, regex_edit_cases,
         sum_cases, paged_sums, packed_sums, whitespace_sums, digit_lanes, numeric_delimiters,
         script_cases, interpreter_cases,
