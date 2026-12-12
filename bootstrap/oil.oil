@@ -2832,8 +2832,9 @@ fn handler(input: u64) -> u64 needs { native, args, stdout } {
     }
 }
 
-// Each step stores a function descriptor and a branch selector. The
-// bypass path retains the previous result, so the pair is invariant.
+// Each step stores a function descriptor and a branch selector. Step
+// zero always runs, so its selector (slot 4) can hold the input operand.
+// Extending a plan copies that operand with the original descriptor.
 fn plan_result(base: u64) -> u64 needs { native } {
     getn(getn(base, 3), 3)
 }
@@ -2906,9 +2907,6 @@ fn call_handler(d: u64) -> unit needs { native, args, stdout } {
 fn perform(base: u64) -> unit needs { native, args, stdout } {
     let services = if getn(base, 1) >= 10 { 2 } else { 1 };
     let words = add(1, getn(base, 67));
-    let caps = getn(base, 2);
-    must((cell(10) & caps) == caps, "missing effect for run");
-    if cell(1718784) != 0 && (caps & 4) != 0 { set(1927200, 1) };
     push_value();
     result_type(plan_result(base));
     call_handler(getn(base, 3));
@@ -2950,7 +2948,12 @@ fn special_call(t: u64) -> unit needs { native, args, stdout } {
     save(2, t);
     if is_at(t, "defer") {
         save(3, handler(1));
-        if f(3) == 0 { unresolved_call(sub(cursor(), 1)) } else { need(",") }
+        if f(3) == 0 { unresolved_call(sub(cursor(), 1)) } else {
+            need(",");
+            // As for a direct call, the second argument starts at slot 6's token.
+            save(4, 1);
+            save(6, cursor())
+        }
     };
     if cell(8) != 0 {
         state(50);
@@ -3013,62 +3016,6 @@ fn tagged_constructor(t: u64, ty: u64) -> unit needs { native, args, stdout } {
     };
     if cell(1718784) != 0 { set(1718794, tagged_loan(if is_at(t, "err") { 2 } else { 1 }, ty)) };
     if must_use() && cell(8) != 0 { known_path(!is_at(t, "err")) }
-}
-
-fn effects_step(s: u64) -> unit needs { native, args, stdout } {
-    let t = f(2);
-    let ty = cell(9);
-    state(2);
-    if s == 51 {
-        // Slot 4 holds the remaining service types in argument order.
-        let services = f(4);
-        let expected = if services >= 10 { services / 10 } else { services };
-        require(ty == expected, "wrong service type", sub(pos(f(5)), 10000));
-        if services >= 10 {
-            must(eat(",") && !at_word(")") && !at_word(","), "missing second service");
-            push_value();
-            save(4, services % 10);
-            save(5, cursor());
-            state(51);
-            expr(1, 0)
-        } else {
-            must(!at_word(","), "too many services");
-            need(")");
-            perform(f(3))
-        }
-    } else {
-        if is_at(t, "ok") || is_at(t, "err") || is_at(t, "some") {
-            tagged_constructor(t, ty)
-        } else {
-            if is_at(t, "defer") {
-                need(")");
-                must(ty == 1, "expected u64 input");
-                result_type(plan(0, f(3), false))
-            } else {
-                must(is_plan(ty), "expected a deferred effect");
-                if is_at(t, "run") {
-                    must(eat(",") && !at_word(")") && !at_word(","), "missing service");
-                    // Reserve any extra recovery words below the input.
-                    for i in range(add(1, getn(ty, 67))) { push_value() };
-                    save(3, ty);
-                    save(4, getn(ty, 1));
-                    save(5, cursor());
-                    state(51);
-                    expr(1, 0)
-                } else {
-                    need(",");
-                    let on_error = is_at(t, "recover");
-                    let d = handler(payload_type(plan_result(ty), !on_error));
-                    if d == 0 {
-                        unresolved_call(sub(cursor(), 1))
-                    } else {
-                        need(")");
-                        result_type(plan(ty, d, on_error))
-                    }
-                }
-            }
-        }
-    }
 }
 
 fn arm_name(t: u64, success: bool) -> bytes {
@@ -5001,11 +4948,13 @@ fn store_operand(t: u64) -> u64 needs { native } {
     } else { value }
 }
 
-// Only eager call arguments between this call and the function's body
-// block. An arm, loop, short circuit or previous try can bypass the store.
+// Call arguments, constructor payloads (including ok and err), plan
+// inputs and run services are eager. An arm, loop, short circuit or
+// previous try can bypass the store.
 fn straight_store() -> bool needs { native } {
     cell(1721039) == 0 && fold i in range(sub(cell(8), 1721048) / 16) with eager = true {
-        eager && cell(add(1721048, mul(i, 16))) == 6
+        let state = cell(add(1721048, mul(i, 16)));
+        eager && (state == 6 || state == 50 || state == 51)
     }
 }
 
@@ -5182,6 +5131,79 @@ fn helper_write(d: u64) -> bool needs { native } {
                 } else {
                     store_overlap(d, args, if kind == 3 { mul(dest, 8) } else { dest }, if kind == 1 { 1 } else { 8 })
                 })
+            }
+        }
+    }
+}
+
+fn effects_step(s: u64) -> unit needs { native, args, stdout } {
+    let t = f(2);
+    let ty = cell(9);
+    state(2);
+    if s == 51 {
+        // The input precedes the services in the handler's argument row.
+        // Save each operand before a nested service can replace its bounds.
+        let services = f(5);
+        let expected = if services >= 10 { services / 10 } else { services };
+        require(ty == expected, "wrong service type", sub(pos(f(6)), 10000));
+        if cell(1718784) != 0 { put(argument_origins(), f(4), store_operand(ty)) };
+        save(4, add(f(4), 1));
+        if services >= 10 {
+            must(eat(",") && !at_word(")") && !at_word(","), "missing second service");
+            push_value();
+            save(5, services % 10);
+            save(6, cursor());
+            state(51);
+            expr(1, 0)
+        } else {
+            must(!at_word(","), "too many services");
+            need(")");
+            let base = f(3);
+            let caps = getn(base, 2);
+            must((cell(10) & caps) == caps, "missing effect for run");
+            if cell(1718784) != 0 && (caps & 4) != 0 { set(1927200, 1) };
+            // Only the first handler is unconditional. Later steps take
+            // a result payload, never the captured input of the plan.
+            let d = getn(base, 3);
+            if cell(1718788) != 0 && d >= cell(1718788) && helper_write(d) {
+                reject_body("write overlaps borrowed slice", sub(pos(t), 10000))
+            } else { perform(base) }
+        }
+    } else {
+        if is_at(t, "ok") || is_at(t, "err") || is_at(t, "some") {
+            tagged_constructor(t, ty)
+        } else {
+            if is_at(t, "defer") {
+                let input = if cell(1718784) != 0 { store_operand(ty) } else { 0 };
+                need(")");
+                must(ty == 1, "expected u64 input");
+                let base = plan(0, f(3), false);
+                put(base, 4, input);
+                result_type(base)
+            } else {
+                must(is_plan(ty), "expected a deferred effect");
+                if is_at(t, "run") {
+                    must(eat(",") && !at_word(")") && !at_word(","), "missing service");
+                    // Reserve any extra recovery words below the input.
+                    for i in range(add(1, getn(ty, 67))) { push_value() };
+                    save(3, ty);
+                    if cell(1718784) != 0 { set(argument_origins(), getn(ty, 4)) };
+                    save(4, 1);
+                    save(5, getn(ty, 1));
+                    save(6, cursor());
+                    state(51);
+                    expr(1, 0)
+                } else {
+                    need(",");
+                    let on_error = is_at(t, "recover");
+                    let d = handler(payload_type(plan_result(ty), !on_error));
+                    if d == 0 {
+                        unresolved_call(sub(cursor(), 1))
+                    } else {
+                        need(")");
+                        result_type(plan(ty, d, on_error))
+                    }
+                }
             }
         }
     }
