@@ -95,7 +95,8 @@ per extra pattern. The compiler accepts up to 256 nested groups including
 the outer expression, 8,192 instructions and repeat counts through 4,096.
 Automatic and explicit ignore files may each contain 65,536 bytes.
 Active rules share 250,000 cells, including five cells per rule for metadata.
-Snapshots of paths consume the bootstrap runtime's 8 MiB arena. Each child
+Directory snapshots use the bootstrap runtime's 8 MiB arena. Metadata
+filters use `file_info_at` directly on the reusable path. Each child
 directory releases its listing storage on return. Up to 1,000 results are
 sorted by path components when they fit the 995,000-cell staging area.
 Larger listings stream in discovery order. fd also has a time cutoff for

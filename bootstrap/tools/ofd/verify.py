@@ -369,6 +369,21 @@ def batches():
     ], unordered=True)
 
 
+def many_stats():
+    # These paths would consume over 8 MiB of snapshot storage if each
+    # metadata request allocated an immutable path in the bootstrap arena.
+    folder = Path(*["deep-" + str(i) + "-" + "a" * 212 for i in range(14)])
+    folder.mkdir(parents=True)
+    directory = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for i in range(3000):
+            os.close(os.open(str(i), os.O_WRONLY | os.O_CREAT, 0o600, dir_fd=directory))
+    finally:
+        os.close(directory)
+    write(folder / "match", b"x")
+    compare([["-Itf", "-S1b"], ["-Itf", "--newer=@0", "match"]])
+
+
 def benchmark():
     # The same cardinalities, filenames and arguments as bench/run.py.
     for i in range(128):
@@ -380,7 +395,7 @@ def benchmark():
 
 
 if __name__ == "__main__":
-    for check in [regular, matching, unicode_names, classes, formatting, path_modes, roots, dates, durations, sizes, ignores, worktrees, ordering, batches, benchmark]:
+    for check in [regular, matching, unicode_names, classes, formatting, path_modes, roots, dates, durations, sizes, ignores, worktrees, ordering, batches, many_stats, benchmark]:
         with TemporaryDirectory() as temp:
             origin = Path.cwd()
             try:

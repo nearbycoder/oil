@@ -136,8 +136,8 @@ fn full_match(size: u64) -> bool needs { native } {
     matches(1416000, n)
 }
 
-// The mutable path occupies 30000..34095. Only directory reads and
-// metadata queries need an immutable snapshot, never routine output.
+// The mutable path occupies 30000..34095. Directory reads currently use
+// immutable snapshots. Metadata queries can consume the path cells directly.
 fn path_value(n: u64) -> bytes needs { native } {
     require(n < bytes_remaining(), "ofd: path snapshot limit", n);
     bytes_from_cells(30000, n)
@@ -598,13 +598,20 @@ fn modified_between() -> bool needs { native } {
     newer && older
 }
 
-fn size_matches(kind: u64, path: bytes) -> bool needs { native, fs } {
+fn path_info(follow: bool) -> bool needs { native, fs } {
+    match file_info_at(30000, 46000, follow) {
+        ok(value) { true }
+        err(code) { false }
+    }
+}
+
+fn size_matches(kind: u64) -> bool needs { native, fs } {
     let n = cell(46001);
     if n < cell(91) || n > cell(92) { false } else {
         // Without -L, fd compares the size of the link itself, provided
         // its destination is a regular file. Keep the two stats separate.
         if kind == 10 && cell(12) == 0 {
-            match file_info(path, 46016, true) {
+            match file_info_at(30000, 46016, true) {
                 ok(value) { ((cell(46016) / 4096) & 15) == 8 }
                 err(code) { false }
             }
@@ -616,24 +623,29 @@ fn entry(kind: u64, name: u64, length: u64, prefix: u64, next: u64) -> unit need
     let follow = cell(12) == 1;
     let sized = cell(90) != 0;
     let timed = cell(167) != 0;
-    let stat = timed || kind == 0 || (kind == 4 && (follow || cell(93) != 0)) || (kind == 10 && (follow || sized)) || (kind == 8 && (sized || cell(19) == 1 || cell(20) == 1));
-    let saved = if stat { path_value(child(name, length, prefix)) } else { "" };
+    let stat = timed || kind == 0 || (kind == 4 && (follow || cell(93) != 0)) ||
+        (kind == 10 && (follow || sized)) || (kind == 8 && (sized || cell(19) == 1 || cell(20) == 1));
+    let check_rules = cell(80) != 1100000;
+    let materialized = stat || check_rules || kind == 4 || cell(101) != 0;
+    if materialized {
+        let size = child(name, length, prefix);
+        set(wrap_add(30000, size), 0)
+    };
     let actual = if stat {
-        if info(saved, follow) { (cell(46000) / 4096) & 15 } else {
-            if kind == 10 && (!timed || (follow && info(saved, false))) { 10 } else { 0 }
+        if path_info(follow) { (cell(46000) / 4096) & 15 } else {
+            if kind == 10 && (!timed || (follow && path_info(false))) { 10 } else { 0 }
         }
     } else { kind };
-    let check_rules = cell(80) != 1100000;
-    if (check_rules || cell(101) != 0) && !stat { let saved_size = child(name, length, prefix); };
     if !check_rules || allowed(name, length, prefix, actual == 4) {
-        let selected = actual != 0 && cell(30) >= cell(5) && selected_type(actual) && extensions(name, length) && (if cell(101) != 0 { full_match(wrap_add(prefix, length)) } else { matches(name, length) }) && (!sized || size_matches(actual, saved)) && (!timed || modified_between());
+        let selected = actual != 0 && cell(30) >= cell(5) && selected_type(actual) && extensions(name, length) &&
+            (if cell(101) != 0 { full_match(wrap_add(prefix, length)) } else { matches(name, length) }) &&
+            (!sized || size_matches(actual)) && (!timed || modified_between());
         if actual == 4 {
             let n = wrap_add(prefix, length);
-            let path = if stat { saved } else { path_value(child(name, length, prefix)) };
-            directory(n, path, selected, next)
+            directory(n, path_value(n), selected, next)
         } else {
             if selected && (cell(19) == 0 || (actual == 8 && cell(46001) == 0)) && (cell(20) == 0 || actual != 8 || (cell(46000) & 73) != 0) {
-                let n = if stat || check_rules || cell(101) != 0 { wrap_add(prefix, length) } else {
+                let n = if materialized { wrap_add(prefix, length) } else {
                     child(name, length, prefix)
                 };
                 emit(n, false)
