@@ -1,0 +1,43 @@
+fn get(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { fault("unexpected repair error", code) }
+    }
+}
+
+fn reject(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let ignored = fault("unexpected repair success", n); }
+        err(code) { if code != expected { let ignored = fault("wrong error", code); } }
+    }
+}
+
+fn main() -> unit needs { native, args, fs, stdout } {
+    let guard = put_cell(1, 12345);
+    let a = put_cell(12, 192);
+    let b = put_cell(13, 128);
+    let c = put_cell(14, 256);
+    reject(utf8_repair_into(12, 2, 1, 5), 1);
+    reject(utf8_repair_into(12, 3, 1, 9), 2);
+    reject(utf8_repair_into(12, 2, 13, 6), 1);
+    reject(utf8_repair_size(0, 18446744073709551615), 1);
+    if cell(1) != 12345 { let ignored = fault("partial repair", 0); };
+    if get(utf8_repair_size(12, 2)) != 6 { let ignored = fault("overlong", 0); };
+    let end = wrap_add(32, get(file_read(arg(0), 32, 2097120)));
+    let start = put_cell(0, 32);
+    let dest = put_cell(1, 2097152);
+    while cell(0) < end {
+        let size = cell(cell(0));
+        let base = wrap_add(cell(0), 1);
+        let written = get(utf8_repair_into(base, size, cell(1), wrap_sub(4194304, cell(1))));
+        let next = put_cell(0, wrap_add(base, size));
+        let saved = put_cell(1, wrap_add(cell(1), written));
+    };
+    let bytes = wrap_sub(cell(1), 2097152);
+    for page in range(wrap_add(bytes, 4095) / 4096) {
+        let offset = wrap_mul(page, 4096);
+        let left = wrap_sub(bytes, offset);
+        let n = if left < 4096 { left } else { 4096 };
+        let written = write_cells(wrap_add(2097152, offset), n);
+    }
+}

@@ -1,0 +1,85 @@
+// After a decoding error, replace the longest prefix that could still
+// have become a valid scalar. A forbidden lead or continuation consumes
+// one byte. Leave any subsequent valid lead for the next iteration.
+fn utf8_bad_length(base: u64, size: u64) -> u64 needs { native } {
+    if !utf8_span(base, size) || size == 0 { 0 } else {
+        let a = cell(base);
+        let n = utf8_lead_width(a);
+        if size < 2 || n < 3 { 1 } else {
+            // Filling in legal missing tails also checks E0/ED/F0/F4.
+            match utf8_unpack(a, cell(wrap_add(base, 1)), 128, 128) {
+                ok(c) {
+                    if n == 4 && size >= 3 && utf8_continuation(cell(wrap_add(base, 2))) {
+                        3
+                    } else { 2 }
+                }
+                err(code) { 1 }
+            }
+        }
+    }
+}
+
+fn utf8_repair_step(base: u64, size: u64, i: u64, bytes: u64, out: u64, capacity: u64, emit: bool) -> result needs { native } {
+    if !utf8_span(base, size) || !utf8_span(out, capacity) || i >= size { err(1) } else {
+        let p = wrap_add(base, i);
+        if cell(p) > 255 { err(2) } else {
+            let decoded = utf8_decode(base, size, i);
+            let c = match decoded {
+                ok(scalar) { scalar }
+                err(code) { 65533 }
+            };
+            let consumed = match decoded {
+                ok(scalar) { utf8_width(scalar) }
+                err(code) { utf8_bad_length(p, wrap_sub(size, i)) }
+            };
+            let end = wrap_add(bytes, utf8_width(c));
+            let state = wrap_add(wrap_mul(end, 4), wrap_sub(consumed, 1));
+            if !emit { ok(state & 67108863) } else {
+                if bytes > capacity { err(1) } else {
+                    match utf8_encode(wrap_add(out, bytes), wrap_sub(capacity, bytes), c) {
+                        ok(n) { ok(state & 67108863) }
+                        err(code) { err(code) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// At most three output bytes for each input byte. The low two bits of
+// the state count the already consumed bytes remaining in this sequence.
+fn utf8_repair_scan(base: u64, size: u64, out: u64, capacity: u64, emit: bool) -> result needs { native } {
+    if !utf8_span(base, size) || !utf8_span(out, capacity) { err(1) } else {
+        let scan = fold i in range(size) with prior = ok(0) {
+            match prior {
+                ok(state) {
+                    if (state & 3) != 0 { ok(wrap_sub(state, 1) & 67108863) } else {
+                        utf8_repair_step(base, size, i, state / 4, out, capacity, emit)
+                    }
+                }
+                err(code) { prior }
+            }
+        };
+        match scan {
+            ok(state) { ok((state / 4) & 16777215) }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn utf8_repair_size(base: u64, size: u64) -> result needs { native } {
+    utf8_repair_scan(base, size, 0, 0, false)
+}
+
+fn utf8_repair_into(base: u64, size: u64, out: u64, capacity: u64) -> result needs { native } {
+    let overlap = size != 0 && out < wrap_add(base, size) && base < wrap_add(out, capacity);
+    if !utf8_span(out, capacity) || overlap { err(1) } else {
+        match utf8_repair_size(base, size) {
+            ok(n) {
+                if n > capacity { err(1) }
+                else { utf8_repair_scan(base, size, out, capacity, true) }
+            }
+            err(code) { err(code) }
+        }
+    }
+}

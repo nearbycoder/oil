@@ -212,6 +212,8 @@ def main():
         args, answers = validation_fixture(folder)
         packed = ["codec", "validate", "packed", "packed_scan"]
         check_program(folder, "validation", packed, [(args, answers, b"", 0, b"")])
+        repaired = b"".join(raw.decode(errors="replace").encode() for raw in inputs())
+        check_program(folder, "repair", ["codec", "repair"], [(args, repaired, b"", 0, b"")])
         print(f"Checked scalar counts and first errors in {len(answers) // 2:,} spans")
         path, positions = position_fixture(folder)
         check_program(folder, "index", ["codec", "validate", "index"], [([path], b"", b"", 0, b"")])
