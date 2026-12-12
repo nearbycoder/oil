@@ -1,0 +1,111 @@
+// Three pockets on a trail vest. Lower with bootstrap/tools/oarray first.
+const POCKETS: u64 = 3;
+const LIMIT: u64 = 600;
+
+enum Rejection { Pocket(u64), Item(u64), Overweight(u64) }
+
+fn grams(item: option<u64>) -> result {
+    // The catalogue is indexed by item ID, including zero.
+    let weights = [60, 90, 240, 450]; // compass, headlamp, radio, flask
+    match item {
+        some(id) { array_get(weights, id) }
+        none { ok(0) }
+    }
+}
+
+fn weight(vest: [option<u64>; POCKETS]) -> result {
+    let left = try grams(vest[0]);
+    let front = try grams(vest[1]);
+    let right = try grams(vest[2]);
+    ok(sat_add(sat_add(left, front), right))
+}
+
+// Weigh the proposed copy so a replacement only counts the new item.
+fn pack(vest: [option<u64>; POCKETS], pocket: u64, item: option<u64>)
+        -> result<[option<u64>; POCKETS], Rejection> {
+    match array_set(vest, pocket, item) {
+        err(index) { err(Rejection.Pocket(index)) }
+        ok(next) {
+            match weight(next) {
+                err(id) { err(Rejection.Item(id)) }
+                ok(total) {
+                    if total > LIMIT { err(Rejection.Overweight(total)) } else { ok(next) }
+                }
+            }
+        }
+    }
+}
+
+// Only accepted items reach the display. Their IDs passed the catalogue lookup.
+fn label(item: option<u64>) -> bytes {
+    match item {
+        none { "empty" }
+        some(id) {
+            if id == 0 { "compass" } else {
+                if id == 1 { "headlamp" } else {
+                    if id == 2 { "radio" } else { "flask" }
+                }
+            }
+        }
+    }
+}
+
+fn missing(index: u64) -> unit needs { stdout } {
+    write("unknown pocket "); print(index)
+}
+
+fn inspect(vest: [option<u64>; POCKETS], pocket: u64) -> unit needs { stdout } {
+    match array_get(vest, pocket) {
+        ok(item) { write(pocket); write(" "); print(label(item)) }
+        err(index) { missing(index) }
+    }
+}
+
+fn edit(vest: [option<u64>; POCKETS], pocket: u64, item: option<u64>)
+        -> [option<u64>; POCKETS] needs { stdout } {
+    match pack(vest, pocket, item) {
+        ok(next) { inspect(next, pocket); next }
+        err(problem) {
+            match problem {
+                Rejection.Pocket(index) { missing(index) }
+                Rejection.Item(id) { write("unknown item "); print(id) }
+                Rejection.Overweight(total) { write("overweight "); write(total); print(" g") }
+            };
+            vest
+        }
+    }
+}
+
+fn digit(code: u64) -> bool { code >= 48 && code <= 57 }
+
+// One argument per action. P reads a pocket, P=I equips an item, P=- clears it.
+fn apply(vest: [option<u64>; POCKETS], action: bytes) -> [option<u64>; POCKETS] needs { stdout } {
+    let p = byte_or(action, 0, 0);
+    let i = byte_or(action, 2, 0);
+    let slot = sat_sub(p, 48);
+    if len(action) == 1 && digit(p) {
+        inspect(vest, slot);
+        vest
+    } else {
+        if len(action) == 3 && digit(p) && byte_or(action, 1, 0) == 61 && (digit(i) || i == 45) {
+            let item: option<u64> = if i == 45 { none } else { some(sat_sub(i, 48)) };
+            edit(vest, slot, item)
+        } else {
+            print("expected P, P=I or P=-");
+            vest
+        }
+    }
+}
+
+fn main() -> unit needs { args, stdout } {
+    let initial: [option<u64>; POCKETS] = [some(0), none, some(2)];
+    let vest = fold i in range(argc()) with current = initial {
+        apply(current, arg(i))
+    };
+    write("["); write(label(vest[0])); write(", ");
+    write(label(vest[1])); write(", "); write(label(vest[2])); write("] ");
+    match weight(vest) {
+        ok(total) { write(total); write("/"); write(LIMIT); print(" g") }
+        err(id) { write("unknown item "); print(id) }
+    }
+}
