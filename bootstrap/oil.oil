@@ -9,14 +9,16 @@
 // functions 1600000..1714687,
 // failed name buckets 1714688..1718783, borrow state 1718784..1718788,
 // last integer token and value 1718790..1718791, direct field bounds 1718792,
-// frame of the last local read 1718793,
-// must-use state 1718800..1718803, driver options 1718804..1718806,
+// frame of the last local read 1718793, slice span and live span count 1718794..1718795,
+// last decoded literal length 1718796, must-use state 1718800..1718803,
+// driver options 1718804..1718806,
 // current enum outcome 1718807, summary parameter, alternate path bit
 // and abrupt paths 1718808..1718810, active boolean folds 1718811,
 // guard paths 1718820..1719331, slot bits 1719332..1719395,
 // constant initials 1719400..1719527, known local outcomes 1719528..1719591,
 // reachable build flag, retained count and forward edge flag 1719601..1719603,
 // boolean fold assumptions excluded by local outcomes 1719616..1719743,
+// exact local slice spans 1719744..1719807, loan spans 1719808..1719871,
 // locals 1720000..1720447, pending enum guard branches 1720448..1720959,
 // frames 1721000..1729999, plans 1730000..1927199,
 // call loans 1927200..1928735, arm or argument paths 1928736..1929759,
@@ -1247,6 +1249,8 @@ fn literal(t: u64) -> unit needs { native, args, stdout } {
             }
         }
     };
+    // Capture the decoded length before the terminator and alignment.
+    if cell(1718795) != 0 { set(1718796, sub(add(pc(), 4194304), address)) };
     emit(0);
     for pad in range(sub(4, pc() % 4) % 4) {
         emit(0)
@@ -1361,6 +1365,7 @@ fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
     let low = put_cell(wrap_add(q, 3), 0);
     let high = put_cell(wrap_add(q, 4), 18446744073709551615);
     let roots = put_cell(wrap_add(q, 5), 0);
+    if t == 6 || t == 9 { put(1719744, index, 0) };
     if cell(1718800) != 0 { put(1719528, index, 0) };
     if t >= 530000 && is_record(t) && !is_enum(t) {
         let d = record_base(t);
@@ -2460,6 +2465,7 @@ fn unbounded_type(t: u64) -> unit needs { native } {
     let low = put_cell(17, 0);
     let high = put_cell(18, 18446744073709551615);
     let origins = put_cell(1718785, 0);
+    let span = put_cell(1718794, 0);
 }
 
 fn result_type(t: u64) -> unit needs { native } {
@@ -2473,6 +2479,13 @@ fn result_type(t: u64) -> unit needs { native } {
 // paths in a separate word per continuation and in slot 14.
 fn arm_path() -> u64 needs { native } {
     add(1928736, sub(cell(8), 1721016) / 16)
+}
+
+// Each call has one word per argument. User calls save origins and
+// builtins save exact operands. Branches reuse the first word for the
+// prior arm's slice span. These continuations never share a frame.
+fn argument_origins() -> u64 needs { native } {
+    add(1942000, sub(cell(8), 1721016))
 }
 
 // A call and a branch never share a continuation. Save both masks of
@@ -2537,6 +2550,7 @@ fn block(expected: u64) -> unit needs { native, args, stdout } {
     let locals = put_cell(wrap_add(p, 1), cell(7));
     let first = put_cell(wrap_add(p, 7), 0);
     let loans = put_cell(wrap_add(p, 10), cell(1718786));
+    if cell(1718784) != 0 { save(13, cell(1718795)) };
     if must_use() { save(12, 0) }; // Paths leaving via try.
     let context = put_cell(wrap_add(p, 15), expected);
 }
@@ -2936,12 +2950,15 @@ fn match_arm(success: bool) -> unit needs { native, args, stdout } {
 
 // A value after a branch must be safe for both possible outcomes.
 fn save_bounds() -> unit needs { native } {
+    if cell(1718784) != 0 && cell(9) == 6 { set(argument_origins(), cell(1718794)) };
     save(10, cell(17));
     save(11, cell(18));
     save(13, cell(1718785))
 }
 
 fn merge_bounds() -> unit needs { native } {
+    // Never fill the gap between two different descriptors.
+    if cell(9) == 6 && cell(1718794) != 0 && cell(1718794) != cell(argument_origins()) { set(1718794, 0) };
     set(1718785, cell(1718785) | f(13));
     if f(10) < cell(17) {
         set(17, f(10))
@@ -3209,6 +3226,7 @@ fn header() -> unit needs { native, args, stdout } {
     set(1718785, 0);
     set(1718786, 0);
     set(1718787, 0);
+    set(1718795, 0);
     if must_use() {
         both_paths(1);
         set(1718803, 0);
@@ -4506,12 +4524,6 @@ fn call_loans() -> u64 needs { native } {
     add(1927200, mul(sub(cell(8), 1721016) / 16, 3))
 }
 
-// One full 64-bit origin mask per actual, including zero for a fresh
-// descriptor. Frames are 16 cells apart and calls take at most 16 arguments.
-fn argument_origins() -> u64 needs { native } {
-    add(1942000, sub(cell(8), 1721016))
-}
-
 fn slice_argument(d: u64) -> unit needs { native } {
     let p = call_loans();
     let roots = cell(1718785);
@@ -4602,6 +4614,104 @@ fn conflicting_parameters(d: u64) -> bool needs { native } {
     }
 }
 
+// Only exact nonempty spans can witness overlap. Pack the byte start
+// above the length. Zero covers unknown, invalid and empty views.
+// Check the remaining space before adding or scaling any operand.
+fn span_fits(start: u64, count: u64, limit: u64) -> bool {
+    start <= limit && count <= sub(limit, start)
+}
+
+fn slice_span(name: u64) -> u64 needs { native } {
+    let args = argument_origins();
+    let a = cell(args);
+    let b = getn(args, 1);
+    if is_at(name, "packed_slice") {
+        if b != 0 && span_fits(a, b, 33554432) { mul(a, 4294967296) | b } else { 0 }
+    } else {
+        // subslice narrows its parent, including an already narrowed view.
+        let n = getn(args, 2);
+        if n != 0 && span_fits(b, n, a & 4294967295) {
+            mul(add(a / 4294967296, b), 4294967296) | n
+        } else { 0 }
+    }
+}
+
+fn overlaps_loan(start: u64, count: u64) -> bool needs { native } {
+    count != 0 && span_fits(start, count, 33554432) &&
+        fold i in range(cell(1718795)) with found = false {
+            let span = getn(1719808, i);
+            let base = span / 4294967296;
+            found || (base < add(start, count) && start < add(base, span & 4294967295))
+        }
+}
+
+fn overlaps_cells(start: u64, count: u64) -> bool needs { native } {
+    span_fits(start, count, 4194304) && overlaps_loan(mul(start, 8), mul(count, 8))
+}
+
+// The path readers copy at most a page minus its terminator. Check the
+// requested cell range first, even when the path must be shorter.
+fn path_write(start: u64, capacity: u64) -> bool needs { native } {
+    span_fits(start, capacity, 4194304) &&
+        overlaps_cells(start, if capacity < 4096 { capacity } else { 4095 })
+}
+
+fn cell_write(name: u64, a: u64, b: u64, c: u64) -> bool needs { native } {
+    (is_at(name, "put_cell") && overlaps_cells(a, 1)) ||
+    (is_at(name, "read_cells") && b <= 4096 && overlaps_cells(a, b)) ||
+    (is_at(name, "local_read") && c <= 4096 && overlaps_cells(b, c)) ||
+    // bytes_to_cells only writes the actual payload on success.
+    (is_at(name, "bytes_to_cells") && span_fits(b, c, 4194304) && a <= c && overlaps_cells(b, a)) ||
+    (is_at(name, "cwd") && path_write(a, b)) ||
+    (is_at(name, "read_link") && path_write(b, c)) ||
+    ((is_at(name, "file_read") || is_at(name, "file_read_at") || is_at(name, "dir_read") ||
+        is_at(name, "dir_read_at")) && overlaps_cells(b, c)) ||
+    ((is_at(name, "file_info") || is_at(name, "file_info_at") || is_at(name, "packed_file_info_at") ||
+        is_at(name, "packed_file_info_in")) && overlaps_cells(b, 16)) ||
+    (is_at(name, "packed_usage_in") && overlaps_cells(b, 6)) ||
+    // Only revents, the third cell of each poll triple, is written.
+    (is_at(name, "local_poll") && b <= 18 && cell(17) <= 60000 && span_fits(a, mul(b, 3), 4194304) &&
+        fold i in range(b) with found = false {
+            found || overlaps_cells(add(add(a, 2), mul(i, 3)), 1)
+        })
+}
+
+// Compare the destination, never the source. Transfers reserve their
+// requested output range even when a short read could write less.
+fn overlapping_write(name: u64) -> bool needs { native } {
+    let args = argument_origins();
+    let a = cell(args);
+    let b = getn(args, 1);
+    let c = getn(args, 2);
+    let unknown = 18446744073709551615;
+    (is_at(name, "slice_put") && cell(17) <= 255 && b < (a & 4294967295) &&
+        overlaps_loan(add(a / 4294967296, b), 1)) ||
+    (is_at(name, "packed_set") && cell(17) <= 255 && overlaps_loan(a, 1)) ||
+    (is_at(name, "packed_put_word") && overlaps_loan(a, 8)) ||
+    (is_at(name, "packed_copy") && (b == unknown || span_fits(b, c, 33554432)) && overlaps_loan(a, c)) ||
+    (is_at(name, "packed_read") && overlaps_loan(a, b)) ||
+    (is_at(name, "packed_remove") && overlaps_loan(a, b) &&
+        (c == unknown || (c <= 33554176 && (add(c, 256) <= a || add(a, b) <= c)))) ||
+    ((is_at(name, "packed_dir_read") || is_at(name, "packed_dir_read_at") ||
+        is_at(name, "packed_dir_scan")) && overlaps_loan(b, c)) ||
+    cell_write(name, a, b, c)
+}
+
+// Reserve MAX for unknown scalar operands. Keep a known out-of-bounds
+// address distinct even when the source literal itself is MAX.
+fn span_operand(t: u64) -> u64 needs { native } {
+    if t == 6 || t == 9 { cell(1718794) } else {
+        if t == 1 && cell(17) == cell(18) {
+            if cell(17) <= 33554432 { cell(17) } else { 33554433 }
+        } else {
+            let first = add(f(2), 2);
+            if t == 3 && cursor() == add(first, 1) && kind(first) == 3 {
+                cell(1718796)
+            } else { 18446744073709551615 }
+        }
+    }
+}
+
 fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout } {
     let ret = getn(d, 3);
     if ret == 6 && is_at(f(2), "packed_slice") {
@@ -4627,7 +4737,8 @@ fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout 
     // A generic projection can resolve to a scalar even when its record
     // carries a slice in a different field. Only a slice can retain roots.
     if cell(1718784) != 0 && carries_slice(cell(9)) {
-        set(1718785, getn(call_loans(), 2))
+        set(1718785, getn(call_loans(), 2));
+        if ret == 6 && d < fnbase(cell(29)) { set(1718794, slice_span(f(2))) }
     };
     if cell(9) == 5 && d < fnbase(cell(29)) { unpack_host_result() };
     if must_use() { invoke_paths(d) };
@@ -4662,10 +4773,13 @@ fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
                     } else { "cannot pass borrowed source to mutable parameter" }, at)
                 } else { if cell(1718784) != 0 && conflicting_parameters(d) {
                     reject_body("arguments alias during a borrow", at)
+                } else { if cell(1718795) != 0 && d < fnbase(cell(29)) && (caps & 1) != 0 &&
+                    f(4) >= 2 && overlapping_write(f(2)) {
+                    reject_body("write overlaps borrowed slice", at)
                 } else {
                     note_dependency(d);
                     emit_known(d, slots, at)
-                } }
+                } } }
             }
         }
     }
@@ -5044,6 +5158,12 @@ fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
         if cell(1718788) != 0 && f(14) >= cell(1718788) {
             put(argument_origins(), n, cell(1718785))
         };
+        // Save operands before evaluating later arguments. Unknown scalar
+        // bounds use an out-of-workspace value, never the lower endpoint.
+        if cell(1718784) != 0 && f(14) != 0 && f(14) < fnbase(cell(29)) &&
+            (cell(1718795) != 0 || getn(f(14), 3) == 6) {
+            put(argument_origins(), n, span_operand(t))
+        };
         if cell(1718785) != 0 {
             let d = f(14);
             if d != 0 {
@@ -5125,6 +5245,7 @@ fn read_name(t: u64) -> unit needs { native, args, stdout } {
         };
         let actual = put_cell(9, ty);
         let origins = put_cell(1718785, getn(v, 5));
+        if ty == 6 || ty == 9 { set(1718794, getn(1719744, sub(v, variable(0)) / 7)) };
         let low = put_cell(17, getn(v, 3));
         let high = put_cell(18, getn(v, 4));
         if must_use() { read_outcome(v, ty) }
@@ -5683,6 +5804,7 @@ fn end_block() -> unit needs { native, args, stdout } {
     let p = cell(8);
     restore_locals(f(1));
     set(1718786, f(10));
+    if cell(1718784) != 0 { set(1718795, f(13)) };
     let popped = put_cell(8, wrap_sub(p, 16));
 }
 
@@ -5753,6 +5875,16 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
             } else {
                 let slot = cell(7);
                 bind_value(f(2), cell(9), slot, cell(1718785));
+                // A successful binding owns one of 64 slots. Push at most
+                // one span per slot, after the initializer. Block slot 13
+                // restores the outer stack, including across sibling arms.
+                if (cell(9) == 6 || cell(9) == 9) && f(6) == 0 && cell(1718794) != 0 {
+                    put(1719744, slot, cell(1718794));
+                    if cell(9) == 9 {
+                        put(1719808, cell(1718795), cell(1718794));
+                        inc(1718795)
+                    }
+                };
                 if must_use() {
                     let ty = cell(9);
                     remember_outcome(slot, ty);
