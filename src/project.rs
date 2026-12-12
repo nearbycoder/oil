@@ -17,13 +17,48 @@ pub struct Project {
     pub source: String,
     files: Vec<File>,
     spans: Vec<(usize, usize, usize)>, // combined start, file index, local start
+    problem: Option<(usize, syntax::Error)>, // file index, local error
 }
+
+// Check each module's tokens before declarations and bodies are reordered.
+// Strings and comments are single tokens, so their contents cannot close a pair.
+fn delimiters(tokens: &[syntax::Token<'_>]) -> syntax::Result<()> {
+    let mut stack = Vec::new();
+    for &t in tokens {
+        match t.text {
+            "{" | "(" | "[" => stack.push(t),
+            "}" | ")" | "]" => {
+                let Some(open) = stack.pop() else {
+                    return Err(syntax::Error::new(
+                        t.at,
+                        "E002",
+                        "unexpected closing delimiter",
+                    ));
+                };
+                if !matches!((open.text, t.text), ("{", "}") | ("(", ")") | ("[", "]")) {
+                    return Err(syntax::Error::new(t.at, "E002", "mismatched delimiter"));
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(open) = stack.pop() {
+        return Err(syntax::Error::new(
+            open.at,
+            "E002",
+            format!("unclosed {}", open.text),
+        ));
+    }
+    Ok(())
+}
+
 impl Project {
     pub fn load(path: &str, text: String) -> io::Result<Self> {
         let mut project = Self {
             source: String::new(),
             files: vec![],
             spans: vec![],
+            problem: None,
         };
         if path == "-" || !text.contains("use") {
             project.files.push(File {
@@ -70,7 +105,8 @@ impl Project {
         }
         let mut start = 0;
         let mut split = 0;
-        if let Ok(tokens) = syntax::lex(&text) {
+        let tokens = syntax::lex(&text);
+        if let Ok(tokens) = &tokens {
             let mut it = tokens
                 .iter()
                 .filter(|t| !t.text.starts_with("//"))
@@ -107,6 +143,12 @@ impl Project {
                 .find(|t| matches!(t.text, "fn" | "export" | "extern"))
                 .map_or(text.len(), |t| t.at);
         }
+        if self.problem.is_none()
+            && (active.len() > 1 || start != 0)
+            && let Err(error) = tokens.and_then(|ts| delimiters(&ts))
+        {
+            self.problem = Some((self.files.len(), error));
+        }
         active.remove(&path);
         self.files.push(File {
             path,
@@ -114,6 +156,23 @@ impl Project {
             start,
             split,
         });
+        Ok(())
+    }
+    pub fn validate(&self) -> syntax::Result<()> {
+        if let Some((file, error)) = &self.problem {
+            // Return a combined byte so all CLI diagnostics use locate() as usual.
+            let &(start, _, local) = self
+                .spans
+                .iter()
+                .rev()
+                .find(|&&(_, i, offset)| i == *file && offset <= error.at)
+                .unwrap();
+            return Err(syntax::Error::new(
+                start + (error.at - local),
+                error.code,
+                &error.message,
+            ));
+        }
         Ok(())
     }
     pub fn entry(&self) -> &str {

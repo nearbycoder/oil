@@ -128,6 +128,7 @@ fn build(fs: &Module, wasm: bool, dest: &Path, header: Option<&Path>, libs: &[&s
 }
 
 fn suite(project: &Project) -> Result<Value> {
+    project.validate()?;
     let module = syntax::parse(&project.source)?;
     check::check(&module, &mut check::Cache::new())?;
     let mut tests = vec![];
@@ -168,6 +169,7 @@ fn suite(project: &Project) -> Result<Value> {
 }
 
 fn command(cmd: &str, project: &Project, args: &[String]) -> Result<u8> {
+    project.validate()?;
     let src = &project.source;
     let fs = syntax::parse(src)?;
     if cmd == "fmt" && (args.is_empty() || args == ["--check"]) {
@@ -305,7 +307,11 @@ fn cli() -> io::Result<u8> {
     if machine {
         let mut result = match input {
             Ok(project) => {
-                let mut report = report(&project.source, &mut check::Cache::new(), false);
+                let mut report = match project.validate() {
+                    Ok(()) => report(&project.source, &mut check::Cache::new(), false),
+                    Err(e) => json!({"schema":"oil.check.v1","ok":false,
+                        "diagnostics":[diagnostic(&project.source,&e)]}),
+                };
                 for section in ["definitions", "diagnostics"] {
                     if let Some(list) = report.get_mut(section).and_then(Value::as_array_mut) {
                         for item in list {
