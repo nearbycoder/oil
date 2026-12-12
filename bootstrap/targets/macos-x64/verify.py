@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import sys
 
-from inspect_image import expect, verify_image, verify_layout, verify_signature
+from inspect_image import SYSCALLS, expect, verify_image, verify_layout, verify_signature
 from linux_harness import execute
 
 TESTS = Path("../../tests")
@@ -88,8 +88,9 @@ def verify_damage(data):
 
     # Validate the structure and the signature independently. A broken
     # address must fail even when page hashes are not consulted.
+    traps = [site + 5 for site in SYSCALLS]
     for pos in (0, 4, 8, 20, 36, 216, 376, 600, 784, 880, 1023, 1024, 1052,
-                1057, 1122, 1143, text - 1, text + 12, text + 52, signature - 1):
+                1057, 1122, *SYSCALLS, *traps, text - 1, text + 12, text + 52, signature - 1):
         damaged = bytearray(data)
         damaged[pos] ^= 1
         must_fail(verify_layout, damaged, pos)
@@ -161,6 +162,76 @@ def samples(s):
         s.case(memory, status=2, args=(arg,))
 
 
+def files(s):
+    image = s.build("files", "files.oil")
+    for name in ("file_read", "file_write_new"):
+        for effect in ("native", "fs"):
+            s.reject(s.source(f'fn main()->unit needs{{{effect}}}{{let n={name}("x",0,1);}}'),
+                     "missing effect")
+        for arguments in ("1,0,1", '"x",false,1', '"x",0,false', '"x",0'):
+            s.reject(s.source(f'fn main()->unit needs{{native,fs}}{{let n={name}({arguments});}}'),
+                     "invalid arguments")
+    if s.runner is None:
+        return
+
+    folder = s.tmp.resolve() / "files λ"
+    folder.mkdir()
+    missing, empty, src = (folder / name for name in ("absent", "empty", "data file"))
+    binary = bytes(range(256)) * 16 + b"\0"
+    src.write_bytes(binary)
+    s.case(image, args=("bounds", missing))
+    expect(missing.exists(), False)
+    cap = runpy.run_path(str(TESTS / "input/verify.py"))["cap_descriptors"]
+    s.case(image, args=("empty", empty, src), preexec_fn=cap)
+    expect((empty.read_bytes(), empty.stat().st_mode & 0o777), (b"", 0o600))
+
+    for mode in ("normal", "retry"):
+        dst = folder / mode
+        s.case(image, b"4097\n", args=("read", src), mode=mode)
+        s.case(image, b"4097\n", args=("write", dst), mode=mode)
+        expect((dst.read_bytes(), dst.stat().st_mode & 0o777), (binary, 0o600))
+    for n in (0, 3, 4096, 4098):
+        src.write_bytes((binary + b"!")[:n])
+        if n > 4097:
+            s.case(image, status=27, args=("read", src), mode="retry")
+        else:
+            s.case(image, f"{n}\n".encode(), args=("read", src))
+
+    # A failed close must neither hide a transfer error nor be retried.
+    for mode, status, written in (("partial", 5, binary[:7]), ("close-error", 4, binary),
+                                  ("zero", 5, b"")):
+        dst = folder / mode
+        s.case(image, status=status, args=("write", dst), mode=mode)
+        expect(dst.read_bytes(), written)
+    src.write_bytes(binary)
+    s.case(image, status=5, args=("read", src), mode="partial")
+    s.case(image, status=4, args=("read", src), mode="close-error")
+    s.case(image, status=2, args=("read", missing))
+    s.case(image, status=21, args=("read", folder))
+    s.case(image, status=2, args=("write", missing / "child"))
+
+    # An existing file, a symlink and a dangling symlink must all survive.
+    link, dangling = folder / "link", folder / "dangling"
+    link.symlink_to(src)
+    dangling.symlink_to(missing)
+    src.write_bytes(b"preserve\0me")
+    for path in (src, link, dangling, folder):
+        s.case(image, status=17, args=("write", path))
+        expect(src.read_bytes(), b"preserve\0me")
+        expect((link.readlink(), dangling.readlink(), missing.exists()), (src, missing, False))
+
+    # Give every page a distinct pattern so a repeated page is observable.
+    payload = b"".join(i.to_bytes(2, "little") * 2048 for i in range(1024))
+    src.write_bytes(payload)
+    dst = folder / "full copy"
+    s.case(image, b"65\n4194304\n0\n", args=("copy", src, dst), stdin=b"A\0")
+    expect(dst.read_bytes(), payload)
+    with src.open("ab") as stream:
+        stream.write(b"\0")
+    s.case(image, b"65\n", status=27, args=("copy", src, missing), stdin=b"A\0")
+    expect(missing.exists(), False)
+
+
 def corpus(s):
     programs, failures = runpy.run_path(str(TESTS / "portable/verify.py"))["cases"]("macos-x64")
     for name, expected in programs.items():
@@ -209,7 +280,7 @@ fn quit(status: u64) -> unit needs { native } { process_exit(status) }
         ("expected fn main", "fn main()->u64{0}"),
         ("models unavailable", "model Demo {}"),
         ("expected bytes or u64", "fn main()->unit needs{stdout}{print(false)}"),
-        ("unknown function", 'fn main()->unit needs{native,fs}{let n=file_read("in",0,1);}'),
+        ("unknown function", 'fn main()->unit needs{native,fs}{let n=redirect_input("in");}'),
         ("unknown function", "fn main()->unit needs{native}{let n=pixel_load(1);}"),
         ("unknown function", 'fn main()->unit needs{env}{let p=env("PATH");}'),
         ("unsupported escape", r'fn main()->unit needs{stdout}{print("\q")}'),
@@ -242,6 +313,7 @@ fn quit(status: u64) -> unit needs { native } { process_exit(status) }
 if __name__ == "__main__":
     suite = Suite(Path(sys.argv[1]), *sys.argv[2:])
     samples(suite)
+    files(suite)
     corpus(suite)
     boundaries(suite)
     print(f"Verified {suite.built} signed images and {suite.rejected} rejections "

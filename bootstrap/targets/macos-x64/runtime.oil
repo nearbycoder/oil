@@ -40,8 +40,8 @@ fn writer() -> u64 needs { native, args, stdout } {
 
 fn reader() -> u64 needs { native, args, stdout } {
     let address = pc();
-    code("4c89c231ffb8030000020f05730b"); // read(0, rsi, r8)
-    code("83f80474ed488d440001c34801c0c3"); // retry EINTR or return tag
+    code("4c89c2b8030000020f05730b"); // read(edi, rsi, r8)
+    code("83f80474ef488d440001c34801c0c3"); // retry EINTR or return tag
     address
 }
 
@@ -127,8 +127,26 @@ fn workspace() -> unit needs { native, args, stdout } {
     builtin("slice_put", 611, 5, 1, "4885c0742189c74839f973204881faff000000771748c1e8204801c841885404ff89d001c0c3b82d000000c3b845000000", "")
 }
 
-// r8 = count, rsi = start. Compare against capacity - count before any
-// pointer arithmetic. Empty writes succeed, empty read requests fail.
+// r8 = count, rsi = start. Check both full-width values before scaling.
+fn check_span(capacity: u64, invalid: u64) -> unit needs { native, args, stdout } {
+    emit(185); // mov ecx, capacity
+    word(capacity);
+    code("4c29c17305"); // reject borrow in capacity - count
+    jump(invalid, false);
+    code("4839ce7605");
+    jump(invalid, false)
+}
+
+// Copy r8 bytes between the stack page at rsi and cells at r10.
+fn copy_cells(reading: bool) -> unit needs { native, args, stdout } {
+    if reading {
+        code("31c94c39c1740d0fb6140e498914ca48ffc1ebee")
+    } else {
+        code("31c94c39c1740c418a04ca88040e48ffc1ebef")
+    }
+}
+
+// Empty writes succeed, empty stdin read requests fail.
 fn buffer_io(packed: bool, reading: bool, target: u64, invalid: u64) -> unit needs { native, args, stdout } {
     let name = if reading {
         if packed { "packed_read" } else { "read_cells" }
@@ -139,16 +157,11 @@ fn buffer_io(packed: bool, reading: bool, target: u64, invalid: u64) -> unit nee
         code("4d85c07505");
         jump(invalid, false)
     };
-    if packed {
-        code("b9000000024c29c17305"); // 32 MiB, reject borrow
-        jump(invalid, false)
-    } else {
+    if !packed {
         code("4981f8001000007605"); // at most 4096 cells
-        jump(invalid, false);
-        code("b9000040004c29c1")
+        jump(invalid, false)
     };
-    code("4839ce7605");
-    jump(invalid, false);
+    check_span(if packed { 33554432 } else { 4194304 }, invalid);
     if packed {
         code("4c01e6");
         if !reading { code("bf01000000") };
@@ -159,21 +172,88 @@ fn buffer_io(packed: bool, reading: bool, target: u64, invalid: u64) -> unit nee
         if reading {
             jump(target, true);
             // On success widen exactly the returned bytes. Preserve rax.
-            code("a801751a4989c049d1e831c94c39c1740d0fb6140e498914ca48ffc1ebee")
+            code("a8017405");
+            let failed = branch(false);
+            code("4989c049d1e8");
+            copy_cells(true);
+            resolve(failed)
         } else {
-            code("31c94c39c1740c418a04ca88040e48ffc1ebef");
+            copy_cells(false);
             jump(target, true)
         };
         code("4881c400100000c3")
     }
 }
 
+fn file_page() -> unit needs { native, args, stdout } {
+    // rsi = stack page, r8 = min(4096, remaining)
+    code("4889e641b8001000004c39c34c0f42c3")
+}
+
+fn file_io(read_from: u64, write_all: u64, invalid: u64) -> unit needs { native, args, stdout } {
+    // Darwin O_NOCTTY | O_CLOEXEC, plus O_WRONLY | O_CREAT | O_EXCL for writes.
+    let save = builtin_type("file_write_new", 311, 5, 17, pc());
+    code("41b9010a0201eb06");
+    let load = builtin_type("file_read", 311, 5, 17, pc());
+    code("41b900000201");
+    code("4c8b442408488b742410");
+    check_span(4194304, invalid);
+    code("4d8d14f4"); // r10 = next cell, preserved by both transfer loops
+    // open(path, r9d, 0600). Reload arguments on EINTR.
+    code("488b7c24184489ceba80010000b8050000020f05");
+    code("730b83f80474e5488d440001c3");
+    // Save rbx for the remaining count, keep the private descriptor in edi.
+    code("534c89c389c74881ec00100000");
+    code("41f6c1017405"); // O_WRONLY
+    let writing = branch(false);
+
+    let next_read = pc();
+    file_page();
+    // At capacity, read one byte to distinguish exact EOF from EFBIG.
+    code("4d85c0750349ffc0");
+    jump(read_from, true);
+    code("a8017405");
+    let read_error = branch(false);
+    let eof = condition(false);
+    code("4989c049d1e84939d8760a"); // unpack count, compare before widening
+    immediate(55); // err(27)
+    let overflow = branch(false);
+    copy_cells(true);
+    code("4f8d14c24c29c3"); // advance by r8 cells
+    jump(next_read, false);
+
+    resolve(writing);
+    let next_write = pc();
+    code("4885db7505");
+    let complete = branch(false);
+    file_page();
+    copy_cells(false);
+    jump(write_all, true);
+    code("a8017405");
+    let write_error = branch(false);
+    code("4f8d14ca4c29cb"); // writer retains the completed page size in r9
+    jump(next_write, false);
+
+    resolve(eof);
+    resolve(complete);
+    code("488b8424101000004829d84801c0"); // ok(original count - remaining)
+    resolve(read_error);
+    resolve(overflow);
+    resolve(write_error);
+    // Close once. A close error replaces only a successful transfer.
+    code("4881c4001000004889c3b8060000020f05");
+    code("730cf6c3017507488d4400015bc34889d85bc3")
+}
+
 fn darwin_runtime() -> unit needs { native, args, stdout } {
     darwin_entry();
     let write_all = writer();
-    let read = reader();
+    let read = pc();
+    code("31ff"); // stdin falls through to the shared descriptor reader
+    let read_from = reader();
     let invalid = pc();
     code("b82d000000c3"); // err(EINVAL)
+    file_io(read_from, write_all, invalid);
     let send = pc();
     code("bf01000000"); // stdout
     jump(write_all, true);

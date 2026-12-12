@@ -8,7 +8,7 @@ BASE = 1 << 32
 ENTRY = 1024
 WORKSPACE = 32 << 20
 # Offsets of MOV EAX, imm32 followed by SYSCALL within the fixed runtime.
-SYSCALLS = {0x472: 4, 0x4A3: 3}
+SYSCALLS = {0x472: 4, 0x4A3: 3, 0x503: 5, 0x5F3: 6}
 
 
 def expect(actual, wanted):

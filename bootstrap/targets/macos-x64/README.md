@@ -74,8 +74,9 @@ signature provide no developer identity or notarization.
   14,999 user string references, their trailing NULs and one empty byte
   string for missing arguments.
 * The 32 MiB workspace holds 4,194,304 zero-initialized cells. Packed
-  bytes alias the same storage. Cell I/O transfers up to 4,096 bytes
-  at a time. Invalid raw addresses and failed ordinary output exit 2.
+  bytes alias the same storage. `read_cells` and `write_cells` transfer up
+  to 4,096 bytes per call. Invalid raw addresses and failed ordinary
+  output exit 2.
 
 | Supported builtins | Required effects |
 | --- | --- |
@@ -84,14 +85,30 @@ signature provide no developer identity or notarization.
 | `argc`, `arg` excluding the executable | `args` |
 | `read_byte`, `read_cells`, `packed_read` | `native, stdin` |
 | `emit_byte`, `write_cells`, `packed_write` | `native, stdout` |
+| `file_read(path, start, capacity)`, `file_write_new(path, start, count)` | `native, fs` |
 | `process_exit`, `cell`, `put_cell`, `packed_get`, `packed_set`, `packed_word`, `packed_put_word`, `slice_get`, `slice_put` | `native` |
 | `packed_slice`, `subslice`, `slice_len`, `slice_valid`, `len`, `equal`, `byte_or`, `is_arm64` | None |
 | `wrap_add`, `wrap_sub`, `wrap_mul`, `sat_add`, `sat_sub`, `count_ones`, `leading_zeros`, `trailing_zeros` | None |
 
-Models are rejected. Unregistered operations such as filesystem,
-environment, networking, clock, pixel, snapshot and capture builtins
-produce an unknown-function diagnostic. This subset cannot rebuild its
-own compiler. No macOS x64 seed is installed.
+Both file operations take a `bytes` path, a `u64` start index and a `u64`
+count. They return `ok(byte_count)` or `err(errno)` and leave stdin and
+stdout alone. System errors use Darwin errno values.
+Each byte occupies one cell, including NUL. Reads zero-extend each byte
+and writes use the low byte of each cell. Both transfer up to 4,194,304
+bytes in 4 KiB chunks. Invalid spans return `err(22)` before opening the
+path. An empty span may start at cell 4,194,304.
+
+`file_read` probes for EOF at capacity. Extra input gives `err(27)`
+without storing the probe byte. `file_write_new` creates a file with mode
+0600 before umask, even for an empty write. It refuses existing paths,
+including dangling symlinks. A stalled write returns `err(5)`. Both
+operations close the descriptor once and report a close error only if
+the transfer succeeded. Failures can leave partial data in cells or on disk.
+
+Models are rejected. Unregistered operations such as file metadata,
+redirection, environment, networking, clock, pixel, snapshot and capture
+builtins produce an unknown-function diagnostic. This subset cannot
+rebuild its own compiler. No macOS x64 seed is installed.
 
 ## Verification
 
@@ -113,9 +130,12 @@ cases for 256 generic substitutions and 510 record updates.
 On Linux x64, or ARM64 with an x64 emulator, [the harness](linux_harness.py)
 copies trusted generated text and constants into a disposable Linux ELF
 at a high address with the same workspace displacement. It replaces
-only the two verified Darwin syscall sequences. Tests check stdout,
-stderr, exit status, register restoration, EOF, interrupted and short
-I/O, stalled writes and failures. The original Mach-O files stay intact.
+only the verified Darwin read, write, open and close sequences. Tests
+check stdout, stderr, exit status, register restoration, EOF, interrupted
+and short I/O, stalled writes and failures. The [file tests](files.oil) check
+binary data across page boundaries, a full-workspace copy, exclusive
+creation, descriptor cleanup and error handling on close. The original
+Mach-O files stay intact.
 
 To prepare six samples for a separate Mac test, run
 
