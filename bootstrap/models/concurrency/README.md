@@ -29,10 +29,8 @@ The faulty build deliberately exits 1. The repair must exit 0.
     example=wakeup
     d=$(mktemp -d)
     trap 'rm -rf "$d"' EXIT
-    extra=()
-    if [[ -f $example/helpers.oil ]]; then extra+=("$example/helpers.oil"); fi
     for variant in bug fixed; do
-        "$oil" model "${extra[@]}" "$example/$variant.oil" "$example/model.oil" -o "$d/$variant"
+        "$oil" model "$example/$variant.oil" "$example/model.oil" -o "$d/$variant"
     done
     token=$(sed -n 's/.*"replay":"\([^"]*\)".*/\1/p' "$example/failure.json")
     "$d/bug" --replay "$token" || test "$?" = 1
@@ -192,3 +190,14 @@ message for the actor and 2 skips to the current tail for that actor.
 The reference uses independent backlog sizes. It blocks publication when
 either reader still needs both slots. This check models retention and
 backpressure, leaving payload ordering to the mailbox example.
+
+## Consistent snapshots
+
+[Snapshot](snapshot/model.oil) splits a two-field publication into a
+first write (0) and a second write (1). A reader samples the first field
+and version (2), then reads the second field and validates the version (3).
+The [fault](snapshot/failure.json) accepts two identical odd versions
+during a partially published update. The [repair](snapshot/fixed.oil)
+also requires an even version. This example tests the protocol at explicit
+event boundaries. It models neither hardware memory reordering nor the
+memory barriers a threaded implementation would need.

@@ -1,0 +1,4 @@
+// A stable read spans one even sequence number. Odd means publishing.
+fn coherent(before: u64, after: u64) -> bool {
+    before == after && before % 2 == 0
+}

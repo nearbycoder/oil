@@ -1,0 +1,81 @@
+// A writer publishes equal fields in two events. A reader samples the
+// first field and version, then validates the second on a later event.
+// Use three decimal places per counter and one trailing torn-read flag.
+fn append(prefix: u64, field: u64) -> u64 {
+    wrap_add(wrap_mul(prefix, 1000), field)
+}
+
+fn pack(version: u64, left: u64, right: u64, ticket: u64, sampled: u64, commits: u64, torn: u64) -> u64 {
+    let shared = append(append(version, left), right);
+    let reader = append(append(shared, ticket), sampled);
+    wrap_add(wrap_mul(append(reader, commits), 10), torn)
+}
+
+fn advance(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let version = state / 10000000000000000;
+    let left = (state / 10000000000000) % 1000;
+    let right = (state / 10000000000) % 1000;
+    let ticket = (state / 10000000) % 1000;
+    let sampled = (state / 10000) % 1000;
+    let commits = (state / 10) % 1000;
+    if action == 0 && version % 2 == 0 {
+        pack(wrap_add(version, 1), left + 1, right, ticket, sampled, commits, 0)
+    } else {
+        if action == 1 && version % 2 == 1 {
+            pack(wrap_add(version, 1), left, left, ticket, sampled, commits, 0)
+        } else {
+            if action == 2 && ticket == 0 {
+                pack(version, left, right, wrap_add(version, 1), left, commits, 0)
+            } else {
+                if action == 3 && ticket != 0 {
+                    let ready = coherent(wrap_sub(ticket, 1), version);
+                    let total = if ready { commits + 1 } else { commits };
+                    let torn = if ready && sampled != right { 1 } else { 0 };
+                    pack(version, left, right, 0, 0, total, torn)
+                } else { state }
+            }
+        }
+    }
+}
+
+fn visible(state: u64) -> u64 {
+    let version = state / 10000000000000000;
+    let ticket = (state / 10000000) % 1000;
+    append(append(version, ticket), (state / 10) % 1000)
+}
+
+// A read can commit only when begun and ended in the same complete
+// publication. The reference does not track either field value.
+fn expected(state: u64, action: u64, actor: u64, now: u64) -> u64 {
+    let phase = state / 1000000;
+    let ticket = (state / 1000) % 1000;
+    let count = state % 1000;
+    if action < 2 {
+        if action == phase % 2 { wrap_add(state, 1000000) } else { state }
+    } else {
+        if action == 2 {
+            if ticket == 0 { wrap_add(state, wrap_mul(wrap_add(phase, 1), 1000)) } else { state }
+        } else {
+            let accept = ticket % 2 == 1 && ticket == wrap_add(phase, 1);
+            let total = if accept { count + 1 } else { count };
+            wrap_add(wrap_mul(phase, 1000000), total)
+        }
+    }
+}
+
+fn valid(state: u64) -> bool {
+    let version = state / 10000000000000000;
+    let left = (state / 10000000000000) % 1000;
+    let right = (state / 10000000000) % 1000;
+    state % 10 == 0 && version <= 256 && left == wrap_add(version, 1) / 2 && right == version / 2
+}
+
+model SnapshotRead {
+    initial 0;
+    actions 4;
+    actors 1;
+    step advance;
+    reference expected;
+    observe visible;
+    invariant valid;
+}

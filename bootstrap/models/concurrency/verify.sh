@@ -80,7 +80,7 @@ explore() {
         printf 'fn main() -> unit needs {native,stdout} { explore("%s",%d,%d,%d,%d,%d,%s) }\n' \
             "$model" "$initial" "$actors" "$actions" "$delays" "$depth" "$shortest" >"$tmp/main.oil"
         exe="$prefix-$variant-exhaustive"
-        "${emulator[@]}" "$compiler" build "${common[@]}" "$name/$variant.oil" "$tmp/transitions.oil" \
+        "${emulator[@]}" "$compiler" build "$name/$variant.oil" "$tmp/transitions.oil" \
             explore.oil "$tmp/main.oil" -o "$exe"
         rc=0
         "${emulator[@]}" "$exe" >"$tmp/out" 2>"$tmp/err" || rc=$?
@@ -101,17 +101,15 @@ explore() {
 verify() {
     local target=$1 name model compiler base variant
     shift
-    local -a emulator=() common
+    local -a emulator=()
     if [[ $target == linux-arm64 && $(uname -m) == x86_64 ]]; then emulator=("$QEMU_AARCH64"); fi
     compiler=../../seeds/oil-$target
     for name in "$@"; do
         [[ $name =~ ^[a-z]+$ && -f $name/model.oil ]] || { echo "No such example: $name" >&2; exit 2; }
         model=$(awk '/^model / {print $2}' "$name/model.oil")
         base="$tmp/$target-$name"
-        common=()
-        if [[ -f $name/helpers.oil ]]; then common+=("$name/helpers.oil"); fi
         for variant in bug fixed; do
-            "${emulator[@]}" "$compiler" model "${common[@]}" "$name/$variant.oil" "$name/model.oil" -o "$base-$variant"
+            "${emulator[@]}" "$compiler" model "$name/$variant.oil" "$name/model.oil" -o "$base-$variant"
         done
         replay "$base-bug" "$base-fixed"
         runner 0 "$base-fixed" --seed 152 --runs 4096 --steps 256

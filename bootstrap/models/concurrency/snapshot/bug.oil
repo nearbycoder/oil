@@ -1,0 +1,4 @@
+// Two identical observations can both land inside one unfinished write.
+fn coherent(before: u64, after: u64) -> bool {
+    before == after
+}
