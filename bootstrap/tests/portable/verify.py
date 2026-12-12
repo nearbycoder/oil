@@ -26,8 +26,26 @@ BAD = {
     "recursive call cycle": "fn f()->u64{g()} fn g()->u64{f()}",
     "effect": "fn f()->unit{print(42)}",
 }
-# These checks share the self-hosted compiler's type and borrow rules.
-SEED_GOOD = {"packet": b"255 42\ntruncated at 1\nbad kind 42\n"}
+RECORD_GOOD = {"records": b"swapped 9 42\noriginal 42 9\n"}
+RECORD_BAD = {
+    "unknown field": "record A(v:u64);fn f(a:A)->u64{a.other}",
+    "outside declared range": "record A(v:u64[1..=4]);fn f()->A{A(0)}",
+    "return type mismatch": "record A(v:bool);record B(v:bool);fn f()->A{B(true)}",
+}
+TYPED_GOOD = {"typed": b"41\n42\nmissing flag\nempty\n"}
+TYPED_BAD = {
+    "result payload type mismatch": "fn f()->result<bool,bytes>{ok(1)}",
+    "result argument mismatch":
+        "fn accept(x:result<bool,u64>)->unit{}"
+        "fn f()->unit{let x:result<bool,bytes>=ok(true);accept(x)}",
+    "try error type mismatch":
+        "fn f(x:result<slice,bytes>)->result<u64,bool>{let s=try x;ok(slice_len(s))}",
+}
+# These checks share the self-hosted compiler's generic and borrow rules.
+SEED_GOOD = {
+    "packet": b"255 42\ntruncated at 1\nbad kind 42\n",
+    "generics": b"ready\n18446744073709551615\n3\n",
+}
 SEED_BAD = {
     "result payload type mismatch":
         "fn leak(borrow data:slice)->result<slice,bytes>{ok(subslice(data,0,1))}",
@@ -37,17 +55,35 @@ SEED_BAD = {
     "try error type mismatch":
         "fn load(borrow data:slice)->result<u64,bytes> needs{native}{"
         "let n=try slice_get(data,0);ok(n)}",
+    "type argument mismatch":
+        "fn first<T>(a:T,b:T)->T{a}fn f()->u64{first(1,false)}",
+    "invalid type argument":
+        "fn identity<T>(x:T)->T{x}fn f(borrow data:slice)->slice{identity(data)}",
+    "unused type parameter": "fn first<T,U>(a:T)->T{a}",
 }
+
+
+def cases(label, wide=True):
+    seed = label.startswith(("linux-", "macos-"))
+    programs = {name: expected for name, expected in GOOD.items() if wide or name != "wide"}
+    # A diagnostic can be expected by multiple independent cases.
+    failures = list(BAD.items())
+    if seed or label in ("wasm", "wasm-runtime"):
+        programs.update(RECORD_GOOD)
+        failures.extend(RECORD_BAD.items())
+    if seed or label == "windows-x64":
+        programs.update(TYPED_GOOD)
+        failures.extend(TYPED_BAD.items())
+    if seed:
+        programs.update(SEED_GOOD)
+        failures.extend(SEED_BAD.items())
+    return programs, failures
 
 
 def exercise(tmp, label, builder, runner, *, wide=True, env=None, suffix=()):
     folder = tmp / label
     folder.mkdir()
-    programs = {name: expected for name, expected in GOOD.items() if wide or name != "wide"}
-    failures = BAD.copy()
-    if label.startswith(("linux-", "macos-")):
-        programs.update(SEED_GOOD)
-        failures.update(SEED_BAD)
+    programs, failures = cases(label, wide)
     for name, expected in programs.items():
         image = folder / (name + (".exe" if label == "windows-x64" else ""))
         subprocess.run([*builder, HERE / f"{name}.oil", "-o", image, *suffix],
@@ -59,7 +95,7 @@ def exercise(tmp, label, builder, runner, *, wide=True, env=None, suffix=()):
                                     timeout=60)
             if result.returncode or result.stdout != expected:
                 raise RuntimeError(f"{label} {name} expected {expected!r}, got {result}")
-    for i, (reason, source) in enumerate(failures.items()):
+    for i, (reason, source) in enumerate(failures):
         bad, dest = folder / f"bad{i}.oil", folder / "invalid"
         bad.write_text(source + " fn main()->unit{}")
         result = subprocess.run([*builder, bad, "-o", dest, *suffix], capture_output=True,
@@ -113,8 +149,9 @@ def linux(tmp, wide):
 def remote_mac(host):
     if not host or host.startswith("-"):
         raise ValueError("Expected an SSH host or alias")
+    programs, _ = cases("macos-arm64")
     files = ["seeds/oil-macos-arm64", "tests/portable/verify.py",
-             *(f"tests/portable/{name}.oil" for name in (*GOOD, *SEED_GOOD))]
+             *(f"tests/portable/{name}.oil" for name in programs)]
     bundle = subprocess.check_output(["tar", "-C", ROOT, "-czf", "-", *files])
     subprocess.run(["ssh", "-T", "-oBatchMode=yes", "-oConnectTimeout=10", host, """
         set -eu

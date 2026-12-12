@@ -1,0 +1,22 @@
+// Keep the original sample live while a fold swaps the two readings.
+record Sample(left: u64, right: u64, divisor: u64[1..=4], swapped: bool);
+
+fn main() -> unit needs { stdout } {
+    let original = Sample(84, 18, 2, false);
+    let final = fold i in range(3) with sample = original {
+        swap(sample)
+    };
+    show(final);
+    show(original)
+}
+
+fn swap(s: Sample) -> Sample {
+    Sample(s.right, s.left, s.divisor, !s.swapped)
+}
+
+fn show(s: Sample) -> unit needs { stdout } {
+    if s.swapped { write("swapped ") } else { write("original ") };
+    write(s.left / s.divisor);
+    write(" ");
+    print(s.right / s.divisor)
+}

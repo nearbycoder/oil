@@ -1,0 +1,16 @@
+// Nested calls infer their arguments independently, including forwarded types.
+fn main() -> unit needs { stdout } {
+    let use_new = choose(false, false, true);
+    print(choose(use_new, "ready", "waiting"));
+    print(choose(false, 0, 18446744073709551615));
+    let data = packed_slice(8, 7);
+    let view = choose(use_new, subslice(data, 1, 3), data);
+    print(slice_len(first(view, first("discarded", 0))))
+}
+
+fn choose<Value>(flag: bool, a: Value, b: Value) -> Value {
+    let selected: Value = if flag { a } else { b };
+    first(selected, flag)
+}
+
+fn first<T, U>(a: T, b: U) -> T { a }

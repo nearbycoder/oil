@@ -1,0 +1,32 @@
+// A selected view still aliases the workspace after crossing a result boundary.
+fn main() -> unit needs { native, stdout } {
+    let data = packed_slice(8, 2);
+    let left = select(data, ok(false));
+    let right = select(data, ok(true));
+    let first = packed_set(8, 41);
+    let second = packed_set(9, 42);
+    show(read(left));
+    show(read(right));
+    show(read(select(data, err("missing flag"))));
+    show(read(ok(subslice(data, 0, 0))))
+}
+
+fn select(data: slice, flag: result<bool, bytes>) -> result<slice, bytes> {
+    let right = try flag;
+    ok(subslice(data, if right { 1 } else { 0 }, 1))
+}
+
+fn read(input: result<slice, bytes>) -> result<u64, bytes> needs { native } {
+    let view = try input;
+    match slice_get(view, 0) {
+        ok(n) { ok(n) }
+        err(code) { err("empty") }
+    }
+}
+
+fn show(output: result<u64, bytes>) -> unit needs { stdout } {
+    match output {
+        err(message) { print(message) }
+        ok(value) { print(value) }
+    }
+}

@@ -18,15 +18,31 @@ empty stdout and no output file.
 * [flow.oil](flow.oil) checks that `try` calls its input once and skips
   the next effect on error.
 * [wide.oil](wide.oil) sends the highest bit and the largest u64 through
-  both result tags, calls, `try` and `match`. All backends include this
-  case by default. For older Windows and Wasm generators, `--no-wide`
-  skips it on those targets.
+  both result tags, calls, `try` and `match`. Use `--no-wide` to skip
+  just this case on Windows and both Wasm modes.
 
-Both Linux seeds and the Apple silicon seed also check [packet.oil](packet.oil).
-It decodes a read-only borrowed slice into a typed `result<Header, DecodeError>`
-and exercises both a truncated input and an invalid kind. Three more
-negative cases reject returning a loan inside a result, writing through a
-borrowed subslice and propagating a numeric error into a bytes error.
+The Linux and Apple silicon seeds run all four additional programs. Each
+has three related rejection checks.
+
+* Both Wasm modes also run [records.oil](records.oil). A fold swaps two
+  readings in an immutable record while preserving the original. A bounded
+  field proves the divisor is nonzero. The checker rejects an unknown field,
+  an out-of-range constructor argument and a different record type with
+  the same layout.
+* Windows x64 also runs [typed.oil](typed.oil). A `bytes` error propagates
+  through `try` as the success type changes from `bool` to `slice` to `u64`.
+  Successful views observe writes made after selection. Rejections cover
+  a wrong payload, a mismatched error type at a call and incompatible
+  error types across `try`.
+* [generics.oil](generics.oil) infers types across nested calls with
+  booleans, bytes, full-width integers and slices. Rejections cover
+  conflicting arguments for one type parameter, a borrowed slice as a
+  type argument and an unused type parameter.
+* [packet.oil](packet.oil) decodes a read-only borrowed slice into a typed
+  `result<Header, DecodeError>` and exercises both a truncated input and
+  an invalid kind. The checker rejects returning a loan inside a result,
+  writing through a borrowed subslice and propagating a numeric error
+  into a bytes error.
 
 Linux uses QEMU for the other CPU when available. Set `QEMU_AARCH64`
 or `QEMU_X86_64` to an emulator path if it is outside PATH. Node runs
@@ -40,6 +56,6 @@ fixtures to a trusted Mac over noninteractive SSH. The Mac compiles and
 runs the tests in a temporary directory with Python 3. Running the same
 command locally on an Apple silicon Mac tests only the native Mac target.
 
-With all runners and `--mac`, expect four executions and ten rejections
-per Linux or macOS target and three executions and seven rejections each
-for Windows and both Wasm modes. This totals 21 executions and 51 rejections.
+With all runners and `--mac`, expect seven executions and 19 rejections
+per Linux or macOS target and four executions and ten rejections each
+for Windows and both Wasm modes. This totals 33 executions and 87 rejections.
