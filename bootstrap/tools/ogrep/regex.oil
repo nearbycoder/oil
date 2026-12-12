@@ -334,14 +334,98 @@ fn regex_repeat(fragment: u64, q: u64, lazy: bool) -> u64 needs { native } {
     regex_fragment(if q == 43 { head } else { branch }, done)
 }
 
-fn regex_quantify(fragment: u64) -> u64 needs { native } {
+fn regex_skip_spaces() -> unit needs { native } {
+    while regex_peek() == 32 || regex_peek() == 9 {
+        let skipped = regex_take();
+    }
+}
+
+fn regex_decimal() -> u64 needs { native } {
+    regex_skip_spaces();
+    let start = cell(105);
+    regex_set(109, 0);
+    while cell(101) == 0 && regex_peek() >= 48 && regex_peek() <= 57 {
+        let digit = wrap_sub(regex_take(), 48);
+        let n = wrap_add(wrap_mul(cell(109), 10), digit);
+        if n > 8191 { regex_set(101, 2) };
+        regex_set(109, n)
+    };
+    if cell(105) == start { regex_set(101, 2) };
+    regex_skip_spaces();
+    cell(109)
+}
+
+fn regex_relocate(id: u64, delta: u64) -> u64 {
+    if id == 0 { 0 } else { wrap_add(id, delta) }
+}
+
+// All edges in an unlinked atom point inside its instruction interval.
+// Relocate each edge, preserving class references and split priorities.
+fn regex_copy(first: u64, count: u64, part: u64) -> u64 needs { native } {
+    let delta = wrap_sub(wrap_add(cell(103), 1), first);
+    for i in range(count) {
+        let ins = regex_pc(wrap_add(first, i));
+        let next = regex_relocate(cell(wrap_add(ins, 2)), delta);
+        let alt = regex_relocate(cell(wrap_add(ins, 3)), delta);
+        let added = regex_emit(cell(ins), cell(wrap_add(ins, 1)), next, alt);
+    };
+    regex_fragment(wrap_add(part & 8191, delta), wrap_add(part / 8192, delta))
+}
+
+fn regex_join(left: u64, right: u64) -> u64 needs { native } {
+    if left == 0 { right } else {
+        regex_link(left / 8192, right & 8191);
+        regex_fragment(left & 8191, right / 8192)
+    }
+}
+
+fn regex_counted(part: u64, first: u64) -> u64 needs { native } {
+    let opening = regex_take();
+    let low = regex_decimal();
+    let comma = regex_peek() == 44;
+    if comma {
+        let separator = regex_take();
+        regex_skip_spaces()
+    };
+    let unbounded = comma && regex_peek() == 125;
+    let high = if comma && !unbounded { regex_decimal() } else { low };
+    let closing = regex_take();
+    let lazy = regex_peek() == 63;
+    if lazy { let marker = regex_take(); };
+    let count = wrap_sub(wrap_add(cell(103), 1), first);
+    if cell(101) != 0 || closing != 125 || high < low || wrap_mul(count, high) > 8191 {
+        regex_set(101, 2);
+        0
+    } else {
+        if high == 0 {
+            if unbounded { regex_repeat(part, 42, lazy) } else {
+                let empty = regex_emit(6, 0, 0, 0);
+                regex_fragment(empty, empty)
+            }
+        } else {
+            // Reserve the original for the last copy so its edges remain
+            // unchanged while earlier repetitions are being patched.
+            fold i in range(high) with prior = 0 {
+                if cell(101) != 0 { 0 } else {
+                    let last = wrap_add(i, 1) == high;
+                    let item = if last { part } else { regex_copy(first, count, part) };
+                    let repeated = if unbounded && last { regex_repeat(item, 43, lazy) }
+                    else { if i >= low { regex_repeat(item, 63, lazy) } else { item } };
+                    regex_join(prior, repeated)
+                }
+            }
+        }
+    }
+}
+
+fn regex_quantify(fragment: u64, first: u64) -> u64 needs { native } {
     let q = regex_peek();
     if q == 42 || q == 43 || q == 63 {
         let taken = regex_take();
         let lazy = regex_peek() == 63;
         if lazy { let marker = regex_take(); };
         regex_repeat(fragment, q, lazy)
-    } else { fragment }
+    } else { if q == 123 { regex_counted(fragment, first) } else { fragment } }
 }
 
 // Iterative parser frames carry the open concatenation, prior alternatives,
@@ -408,9 +492,10 @@ fn regex_group() -> unit needs { native } {
 
 fn regex_close() -> unit needs { native } {
     if cell(107) == 0 { regex_set(101, 2) } else {
+        let first = cell(wrap_add(regex_frame(), 4));
         let group = regex_alternative(regex_frame());
         regex_set(107, wrap_sub(cell(107), 1));
-        regex_concat(regex_quantify(group))
+        regex_concat(regex_quantify(group, first))
     }
 }
 
@@ -419,7 +504,7 @@ fn regex_parse(c: u64) -> unit needs { native } {
         if c == 41 { regex_close() } else {
             if c == 124 { regex_bar() } else {
                 let atom = if c == 91 { regex_class() } else { regex_atom(c) };
-                regex_concat(regex_quantify(regex_fragment(atom, atom)))
+                regex_concat(regex_quantify(regex_fragment(atom, atom), atom))
             }
         }
     }
