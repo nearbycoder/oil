@@ -28,7 +28,8 @@ prefix may have been produced. The input is never modified.
 | 9 | Invalid Huffman tree or branch |
 | 10 | Distance outside available history or window |
 
-The decoder supports stored, fixed and dynamic Huffman blocks. Run `./verify.sh` and set
+The decoder supports stored, fixed and dynamic Huffman blocks. Run
+`./verify.sh` and set
 `QEMU_AARCH64` on x64 to compare the two seeds and execute both targets.
 
 ## Embedded streams
@@ -91,3 +92,14 @@ stream requests one, and ignores dictionary bytes otherwise. A mismatched
 ID returns code 5. Raw DEFLATE has no dictionary identifier. Both modes
 limit history to the active window and exclude the dictionary from the
 returned byte count.
+
+
+## Validation
+
+`./verify.sh` checks both compilation directions and runs each binary on
+its matching CPU or emulator. The suite uses zlib as a test oracle, including
+5,704 mutated and truncated inputs, checks hand-constructed malformed trees
+and exercises lookahead at the last workspace byte. `./verify.sh --stress`
+also checks exact and one-byte-over limits for the unpack command, including
+a compressed payload that would expand past 16 MiB. Tests use Python 3.10
+or newer. The decoder itself uses no host libraries.
