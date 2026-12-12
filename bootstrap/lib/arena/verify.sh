@@ -9,7 +9,8 @@ esac
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 sources=(arena.oil buffer.oil io.oil)
-tests=(tests/check.oil tests/owner.oil tests/slots.oil tests/buffer.oil tests/malformed.oil tests/model.oil tests/main.oil)
+tests=(tests/check.oil tests/owner.oil tests/slots.oil tests/alignment.oil
+    tests/buffer.oil tests/malformed.oil tests/model.oil tests/main.oil)
 
 verify_program() {
     local name=$1
@@ -38,7 +39,7 @@ verify_program() {
                 ;;
             streams)
                 printf '\000ABC\377' >"$d/input"
-                printf '\000ABC\377Z\000ABC\377' >"$d/expected"
+                printf '\000ABC\377Z\000ABC\377\000\000' >"$d/expected"
                 "${run[@]}" <"$d/input" >"$d/output"
                 cmp "$d/expected" "$d/output"
                 "${run[@]}" closed <&- >&-
@@ -93,11 +94,16 @@ reject_call() {
     done
 }
 reject_call stdout 'arena_new(0,100,1)' 'missing effect'
+reject_call stdout 'arena_padding(1,8)' 'missing effect'
+reject_call stdout 'arena_alloc_aligned(1,4,8)' 'missing effect'
+reject_call stdout 'buf_pad_to(1,2,4,0)' 'missing effect'
 reject_call native 'buf_read(1,2,1)' 'missing effect'
 reject_call stdin 'buf_read(1,2,1)' 'missing effect'
 reject_call native 'buf_write(1,2,0,1)' 'missing effect'
 reject_call stdout 'buf_write(1,2,0,1)' 'missing effect'
 reject_call native 'arena_alloc(arena_new(0,100,1),4)' 'invalid arguments'
+reject_call native 'arena_alloc_aligned(1,4,false)' 'invalid arguments'
+reject_call native 'buf_pad_to(1,2,8)' 'invalid arguments'
 reject_call native 'buf_edit(1,2,0,0,1)' 'invalid arguments'
 reject_call native 'arena_free(1)' 'invalid arguments'
 echo "Verified public arena signatures, effects and argument checks"

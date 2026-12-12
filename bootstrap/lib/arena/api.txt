@@ -3,7 +3,9 @@ fn arena_new(start: u64, cells: u64, slots: u64) -> result needs { native }
 fn arena_close(a: u64) -> result needs { native }
 fn arena_remaining(a: u64) -> result needs { native }
 fn arena_slots_left(a: u64) -> result needs { native }
+fn arena_padding(a: u64, alignment: u64) -> result needs { native }
 fn arena_alloc(a: u64, capacity: u64) -> result needs { native }
+fn arena_alloc_aligned(a: u64, capacity: u64, alignment: u64) -> result needs { native }
 fn buf_len(a: u64, h: u64) -> result needs { native }
 fn buf_capacity(a: u64, h: u64) -> result needs { native }
 fn arena_mark(a: u64) -> result needs { native }
@@ -19,6 +21,7 @@ fn buf_set(a: u64, h: u64, index: u64, value: u64) -> result needs { native }
 fn buf_push(a: u64, h: u64, value: u64) -> result needs { native }
 fn buf_fill(a: u64, h: u64, start: u64, count: u64, byte: u64) -> result needs { native }
 fn buf_resize(a: u64, h: u64, length: u64, fill: u64) -> result needs { native }
+fn buf_pad_to(a: u64, h: u64, alignment: u64, fill: u64) -> result needs { native }
 fn buf_clear(a: u64, h: u64) -> result needs { native }
 fn buf_copy(a: u64, dest: u64, at: u64, source: u64, start: u64, count: u64) -> result needs { native }
 fn buf_extend(a: u64, dest: u64, source: u64, start: u64, count: u64) -> result needs { native }

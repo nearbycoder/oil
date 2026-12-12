@@ -16,6 +16,19 @@ fn main() -> unit needs { native } {
     reject(buf_get(a, h, 0), 5);
     expect(buf_resize(a, h, capacity, 0), capacity);
     expect(buf_count(a, h, 0, capacity, 0), capacity);
+    expect(arena_free(a, h), capacity);
+
+    // The next 16 MiB boundary leaves exactly half the workspace.
+    expect(arena_padding(a, 16777216), 16777136);
+    reject(arena_alloc_aligned(a, 16777217, 16777216), 3);
+    let half = must_value(arena_alloc_aligned(a, 16777216, 16777216));
+    expect(arena_remaining(a), 0);
+    expect(buf_push(a, half, 77), 1);
+    reject(buf_pad_to(a, half, 33554432, 0), 3);
+    expect(buf_pad_to(a, half, 16777216, 99), 16777216);
+    require_test(packed_get(16777215) == 0 && packed_get(16777216) == 77, "aligned start");
+    require_test(packed_get(33554431) == 99, "last workspace byte");
+    expect(arena_free(a, half), capacity);
     expect(arena_close(a), 0);
 
     // The largest descriptor table places its final metadata past cell

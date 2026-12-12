@@ -1,8 +1,8 @@
 // Validated descriptors store offsets relative to the packed payload.
 // No caller-visible API returns a raw address that could outlive a handle.
 fn _buf_start(a: u64, pos: u64) -> u64 needs { native } {
-    let first = wrap_add(_arena_base(a), _arena_meta(_arena_read(a, 2)));
-    wrap_add(wrap_mul(first, 8), _arena_read(a, wrap_add(pos, 1)))
+    let layout = _arena_read(a, wrap_add(pos, 1));
+    wrap_add(_arena_payload(a), _arena_start(a, layout))
 }
 
 fn _buf_length(a: u64, pos: u64, n: u64) -> result needs { native } {
@@ -103,21 +103,38 @@ fn buf_fill(a: u64, h: u64, start: u64, count: u64, byte: u64) -> result needs {
 
 // Resize any live buffer inside its reservation, initializing newly visible
 // bytes before publishing length. A shrink retains capacity for later reuse.
+fn _buf_resize(a: u64, pos: u64, length: u64, fill: u64) -> result needs { native } {
+    if fill > 255 {
+        err(5)
+    } else {
+        if length > _buf_cap(a, pos) {
+            err(3)
+        } else {
+            let old = _buf_len(a, pos);
+            if length > old {
+                _buf_fill(wrap_add(_buf_start(a, pos), old), wrap_sub(length, old), fill)
+            };
+            _buf_length(a, pos, length)
+        }
+    }
+}
+
 fn buf_resize(a: u64, h: u64, length: u64, fill: u64) -> result needs { native } {
     match _arena_lookup(a, h, false) {
+        ok(pos) { _buf_resize(a, pos, length, fill) }
+        err(e) { err(e) }
+    }
+}
+
+// Pad a serialized record relative to byte zero of the buffer. Both
+// length and padding fit in 25 bits, even when the sum exceeds capacity.
+fn buf_pad_to(a: u64, h: u64, alignment: u64, fill: u64) -> result needs { native } {
+    match _arena_lookup(a, h, false) {
         ok(pos) {
-            if fill > 255 {
-                err(5)
-            } else {
-                if length > _buf_cap(a, pos) {
-                    err(3)
-                } else {
-                    let old = _buf_len(a, pos);
-                    if length > old {
-                        _buf_fill(wrap_add(_buf_start(a, pos), old), wrap_sub(length, old), fill)
-                    };
-                    _buf_length(a, pos, length)
-                }
+            let mask = wrap_sub(alignment, 1);
+            if !_arena_mask_valid(mask) { err(1) } else {
+                let n = _buf_len(a, pos);
+                _buf_resize(a, pos, wrap_add(n, _arena_pad(n, mask)), fill)
             }
         }
         err(e) { err(e) }

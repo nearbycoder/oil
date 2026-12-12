@@ -1,14 +1,15 @@
-// Reference model stores eight independent 64-cell arrays. It models
-// reservation totals but has no packed layout, offsets or generation math.
+// Reference model stores eight independent 64-cell arrays. It tracks
+// padding separately from capacity and uses division to find boundaries.
 fn model_put(i: u64, n: u64) -> unit needs { native } { let ignored = put_cell(i, n); }
-fn model_slot(i: u64) -> u64 { wrap_add(10000, wrap_mul(67, i)) }
+fn model_slot(i: u64) -> u64 { wrap_add(10000, wrap_mul(68, i)) }
 fn model_handle(i: u64) -> u64 needs { native } { cell(model_slot(i)) }
 fn model_cap(i: u64) -> u64 needs { native } { cell(wrap_add(model_slot(i), 1)) }
 fn model_len(i: u64) -> u64 needs { native } { cell(wrap_add(model_slot(i), 2)) }
-fn model_byte(i: u64, j: u64) -> u64 { wrap_add(wrap_add(model_slot(i), 3), j) }
+fn model_pad(i: u64) -> u64 needs { native } { cell(wrap_add(model_slot(i), 3)) }
+fn model_byte(i: u64, j: u64) -> u64 { wrap_add(wrap_add(model_slot(i), 4), j) }
 
 fn model_total(depth: u64) -> u64 needs { native } {
-    fold i in range(depth) with total = 0 { wrap_add(total, model_cap(i)) }
+    fold i in range(depth) with total = 0 { wrap_add(total, wrap_add(model_pad(i), model_cap(i))) }
 }
 
 fn model_check(a: u64) -> unit needs { native } {
@@ -36,16 +37,25 @@ fn model_check(a: u64) -> unit needs { native } {
     require_test(cell(1999) == 123 && cell(2046) == 127, "workspace canaries")
 }
 
-fn model_alloc(a: u64, capacity: u64) -> unit needs { native } {
+fn model_alloc(a: u64, capacity: u64, alignment: u64) -> unit needs { native } {
     let depth = cell(9000);
-    let r = if capacity == 0 { arena_mark(a) } else { arena_alloc(a, capacity) };
-    if depth == 8 || wrap_add(model_total(depth), capacity) > 64 {
+    // The payload begins at cell 2000 + 6 + 4 * 8.
+    let used = model_total(depth);
+    let offset = wrap_add(16304, used);
+    let remainder = if alignment > 0 { offset % alignment } else { 0 };
+    let padding = if remainder == 0 { 0 } else { wrap_sub(alignment, remainder) };
+    expect(arena_padding(a, alignment), padding);
+    let r = if capacity == 0 { arena_mark(a) } else {
+        if alignment == 1 { arena_alloc(a, capacity) } else { arena_alloc_aligned(a, capacity, alignment) }
+    };
+    if depth == 8 || wrap_add(used, wrap_add(padding, capacity)) > 64 {
         reject(r, 3)
     } else {
         let base = model_slot(depth);
         model_put(base, must_value(r));
         model_put(wrap_add(base, 1), capacity);
         model_put(wrap_add(base, 2), 0);
+        model_put(wrap_add(base, 3), padding);
         model_put(9000, wrap_add(depth, 1))
     }
 }
@@ -61,7 +71,7 @@ fn model_drop(a: u64, i: u64) -> unit needs { native } {
         if wrap_add(i, 1) != depth {
             reject(arena_free(a, h), 6)
         } else {
-            expect(arena_free(a, h), model_cap(i));
+            expect(arena_free(a, h), wrap_add(model_pad(i), model_cap(i)));
             model_put(9001, h);
             model_put(9000, i)
         }
@@ -76,7 +86,7 @@ fn model_reserve(a: u64, i: u64, n: u64) -> unit needs { native } {
         if n == 0 || n < model_len(i) {
             reject(r, 1)
         } else {
-            if wrap_add(model_total(i), n) > 64 {
+            if wrap_add(model_total(i), wrap_add(model_pad(i), n)) > 64 {
                 reject(r, 3)
             } else {
                 expect(r, n);
@@ -118,7 +128,8 @@ fn model_step(a: u64, r: u64) -> unit needs { native } {
     let n = (r / 4294967296) % 19;
     let byte = r / 72057594037927936;
     if depth == 0 || action < 5 {
-        model_alloc(a, if action == 0 { 0 } else { wrap_add(n, 1) })
+        let alignment = if action == 1 { 8 } else { if action == 2 { 32 } else { 1 } };
+        model_alloc(a, if action == 0 { 0 } else { wrap_add(n, 1) }, alignment)
     } else {
         if action < 7 || model_cap(i) == 0 {
             model_drop(a, i)

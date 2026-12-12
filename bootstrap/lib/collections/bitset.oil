@@ -2,17 +2,6 @@
 // word's padding bits zero so iteration can never return an out-of-range key.
 fn _bitset_words(h: u64) -> u64 { wrap_add(_coll_limit(h), 63) / 64 }
 
-fn _bitset_bit(index: u64) -> u64 {
-    // Multiply powers of two selected by the low six bits of index.
-    let a = if (index & 1) != 0 { 2 } else { 1 };
-    let b = if (index & 2) != 0 { 4 } else { 1 };
-    let c = if (index & 4) != 0 { 16 } else { 1 };
-    let d = if (index & 8) != 0 { 256 } else { 1 };
-    let e = if (index & 16) != 0 { 65536 } else { 1 };
-    let f = if (index & 32) != 0 { 4294967296 } else { 1 };
-    wrap_mul(a * b * c * d * e, f)
-}
-
 fn _bitset_reset(h: u64) -> unit needs { native } {
     for i in range(_bitset_words(h)) { _coll_write(h, wrap_add(i, 3), 0) };
     _coll_write(h, 1, 0)
@@ -37,7 +26,7 @@ fn bitset_has(h: u64, key: u64) -> result needs { native } {
             err(4)
         } else {
             let word = _coll_read(h, wrap_add(3, key / 64));
-            if (word & _bitset_bit(key)) != 0 { ok(1) } else { ok(0) }
+            if (word & _coll_bit(key)) != 0 { ok(1) } else { ok(0) }
         }
     }
 }
@@ -49,7 +38,7 @@ fn _bitset_change(h: u64, key: u64, insert: bool) -> result needs { native } {
                 ok(0)
             } else {
                 let offset = wrap_add(3, key / 64);
-                _coll_write(h, offset, _coll_read(h, offset) ^ _bitset_bit(key));
+                _coll_write(h, offset, _coll_read(h, offset) ^ _coll_bit(key));
                 let n = _coll_count(h);
                 _coll_write(h, 1, if insert { wrap_add(n, 1) } else { wrap_sub(n, 1) });
                 ok(1)
@@ -79,7 +68,7 @@ fn bitset_next(h: u64, start: u64) -> result needs { native } {
             let first = start / 64;
             let words = _bitset_words(h);
             _coll_write(h, 2, first);
-            let keep = wrap_sub(0, _bitset_bit(start));
+            let keep = wrap_sub(0, _coll_bit(start));
             if first < words && (_coll_read(h, wrap_add(3, first)) & keep) == 0 {
                 _coll_write(h, 2, wrap_add(first, 1));
                 while _coll_read(h, 2) < words && _coll_read(h, wrap_add(3, _coll_read(h, 2))) == 0 {
@@ -157,9 +146,9 @@ fn _bitset_range(h: u64, start: u64, stop: u64, insert: bool) -> result needs { 
             let size = fold i in range(count) with total = _coll_count(h) {
                 let pos = wrap_add(3, wrap_add(first, i));
                 let old = _coll_read(h, pos);
-                let lo = if i == 0 { wrap_sub(0, _bitset_bit(start)) } else { all };
+                let lo = if i == 0 { wrap_sub(0, _coll_bit(start)) } else { all };
                 let hi = if wrap_add(i, 1) == count && stop % 64 != 0 {
-                    wrap_sub(_bitset_bit(stop), 1)
+                    wrap_sub(_coll_bit(stop), 1)
                 } else { all };
                 let mask = lo & hi;
                 let word = if insert { old | mask } else { old & (mask ^ all) };

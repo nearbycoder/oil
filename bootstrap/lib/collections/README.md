@@ -5,9 +5,9 @@ files compile with the [self-hosted Linux seeds](../../README.md) and use
 the program's existing workspace. A program needs no allocator, external
 library or host adapter.
 
-## Run four examples
+## Run five examples
 
-From the repository root on Linux x64, use Bash to build all four examples.
+From the repository root on Linux x64, use Bash to build all five examples.
 On ARM64 choose `oil-linux-arm64` instead.
 
 ```bash
@@ -15,15 +15,17 @@ cd bootstrap/lib/collections
 d=$(mktemp -d)
 oil=../../seeds/oil-linux-x64
 lib=(arena.oil stack.oil deque.oil heap.oil table.oil bitset.oil
-     order.oil fenwick.oil dsu.oil)
+     order.oil fenwick.oil dsu.oil vector.oil)
 "$oil" build "${lib[@]}" examples/route.oil -o "$d/route"
 "$oil" build "${lib[@]}" examples/frequency.oil -o "$d/frequency"
 "$oil" build "${lib[@]}" examples/spanning.oil -o "$d/spanning"
 "$oil" build "${lib[@]}" examples/distances.oil -o "$d/distances"
+"$oil" build arena.oil vector.oil examples/reverse.oil -o "$d/reverse"
 "$d/route"
 "$d/spanning"
 "$d/distances"
 printf 'aaa\000\377\377bc' | "$d/frequency"
+printf '\n0123456789' | "$d/reverse"
 ```
 
 The [tile route](examples/route.oil) uses a queue, two bitsets and a map
@@ -37,6 +39,9 @@ endpoints and weight of each selected edge, then the total weight.
 The [weighted shortest paths](examples/distances.oil) example uses an
 indexed priority queue to update tentative distances in place. Binary
 search over sorted source IDs locates each vertex's outgoing edges.
+The [byte reversal](examples/reverse.oil) example starts with room for
+eight bytes and doubles vector capacity as needed. It accepts up to one
+MiB of binary stdin and emits the bytes in reverse order.
 
 ## Allocate and check
 
@@ -46,8 +51,9 @@ search over sorted source IDs locates each vertex's outgoing edges.
 2. Match the returned `result`. The `ok` branch contains a `u64` handle.
    Use it with `stack_new(arena, capacity)`, `deque_new`, `heap_new`,
    `iheap_new`, `set_new`, `map_new`, `bitset_new`, `ordset_new`,
-   `fenwick_new` or `dsu_new`. Each returns another checked handle.
-   Capacities are positive and fixed.
+   `fenwick_new`, `dsu_new` or `vec_new(arena, capacity, bits)`. Each returns
+   another checked handle. Capacities are positive. Only vectors can grow
+   their capacity after construction.
 3. Use `coll_len(h)`, `coll_capacity(h)` and `coll_space(h)` for the live,
    total and remaining entries. For an arena these count payload cells.
    Copying a handle shares the same collection.
@@ -74,21 +80,22 @@ the arena header. For example, a queue of 7 and a map of 11 use
 | `dsu_cells(n)` | 3 + n | Vertex IDs in [0, n) |
 | `fenwick_cells(n)` | 3 + n | Weight buckets |
 | `bitset_cells(n)` | 3 + ceil(n / 64) | Possible keys in [0, n) |
+| `vec_cells(n, bits)` | 3 + ceil(n × bits / 64) | Unsigned integer elements |
 
 Each function in [api.txt](api.txt) returns a `result` except for
 `coll_error(code)`, which returns a message as `bytes`. Planners and
 `coll_error` are pure. All other calls require `needs { native }`.
-Unsigned values, priorities and sparse keys must fit the result payload,
-from 0 through 9,223,372,036,854,775,807. A bitset can cover up to
-4,194,303 keys.
+Priorities, sparse keys and ordinary collection values must fit the result
+payload, from 0 through 9,223,372,036,854,775,807. Packed vectors accept
+the full range of the selected width. A bitset can cover up to 4,194,303 keys.
 
 | Error | Meaning |
 | --- | --- |
-| 1 | Invalid size, arena bounds, aliased transfer or incompatible input lengths |
+| 1 | Invalid size, element width, arena bounds, aliased transfer or incompatible input lengths |
 | 2 | Invalid handle, wrong collection kind or inconsistent header |
 | 3 | Full collection or insufficient workspace |
 | 4 | Missing key, empty collection, invalid index or invalid range |
-| 5 | Key, value, priority or counter sum exceeds 63 bits |
+| 5 | Value exceeds its element width or the 63-bit result payload |
 
 These codes apply to collection results. I/O results carry Linux errors
 separately. Failed collection operations preserve live entries.
@@ -98,6 +105,41 @@ separately. Failed collection operations preserve live entries.
 All indexing starts at zero. Push operations return the new length.
 Clear operations return zero. Removing an entry leaves its storage
 available for reuse inside the collection.
+
+### Packed unsigned vectors
+
+Use `arena.oil` followed by [vector.oil](vector.oil). The call
+`vec_new(arena, capacity, bits)` starts an empty vector of 1, 2, 4, 8, 16,
+32 or 64-bit unsigned elements. `vec_bits(h)` returns the width. Elements
+occupy consecutive fields from the low bits of each cell upward. A vector
+of 17 four-bit values needs two data cells and three header cells.
+
+* `vec_at(h, i)` reads a live element. For values above the 63-bit result
+  limit it returns error 5. To read any 64-bit value, unpack
+  `vec_low32(h, i)` and `vec_high32(h, i)` and combine their payloads with
+  `lo | wrap_mul(hi, 4294967296)` before any intervening mutation.
+* `vec_set(h, i, value)` overwrites a live element. `vec_insert(h, i, value)`
+  shifts the suffix right and accepts any index through the length.
+  `vec_push(h, value)` appends. `vec_remove(h, i)` deletes a live element
+  and closes the gap. Each returns the resulting length.
+* `vec_resize(h, length, fill)` discards a suffix or initializes each new
+  element with `fill`. It returns the new length. All supplied values,
+  including `fill` when shrinking, must fit the width. A length above
+  capacity returns error 3. Use length zero to clear the vector.
+
+Growth is explicit. `vec_reserve(arena, h, capacity)` takes the original
+arena and a positive request up to 4,194,303 elements. It returns the
+larger of the current and requested capacities. The handle, length and
+live elements stay valid. Growth first uses any remaining room in the
+last cell. If the vector ends at the arena cursor, only additional cells
+are reserved. Otherwise growth beyond that cell needs a new reservation
+of `ceil(capacity × bits / 64)` cells and copies the live data. The old
+reservation remains occupied until the arena is discarded. Insufficient
+space leaves the cursor and vector unchanged.
+
+Reads, writes, pushes and shrinking take constant time. Insertion and
+removal move the affected suffix. Expanding the length takes time
+proportional to the number of added elements.
 
 ### Stack and queue
 
@@ -272,7 +314,9 @@ cluster. Reserve spare capacity for frequent insertions and misses.
 Allocation advances one cursor. Individual collections retain their
 reservations until the arena is discarded. Keep arena regions disjoint
 and stop using every old handle before reusing a region. Handles encode
-the base, capacity and kind without a generation number. Public calls
+the base, capacity and kind without a generation number. A vector handle
+stores the owner base in place of capacity and keeps its current payload
+location and capacity in the header. Public calls
 check the handle against the live header before accessing data. A raw
 workspace write, an overlapping packed buffer or a forged handle can
 violate those invariants. Clearing removes logical entries and leaves
@@ -286,7 +330,8 @@ Run [verify.sh](verify.sh) in this directory. It builds x64 and ARM64
 binaries and runs the host version. Set `QEMU_AARCH64` on x64 or
 `QEMU_X86_64` on ARM64 to execute both and compare each target's bytes
 across compilers. The tests cover exact workspace fits, overflow, every
-gap position in a full wrapped collision cluster and 112,640 deterministic
+gap position in a full wrapped collision cluster and 116,224 deterministic
 steps against independent reference models. They also check all ranks of
-a duplicate-heavy stack, adversarial selection pivots, the four examples,
-invalid calls and drift in the public signature list.
+a duplicate-heavy stack, adversarial selection pivots, all seven vector
+widths, in-place and relocated growth, the five examples, invalid calls
+and drift in the public signature list.

@@ -1,0 +1,54 @@
+// The converter receives a loan over exactly the bytes read. It cannot
+// change the rest of the allocation or transfer the owner's storage.
+fn uppercase(loan: u64, n: u64) -> result needs { native } {
+    fold i in range(n) with state = ok(0) {
+        match state {
+            ok(previous) {
+                match region_get(loan, i) {
+                    ok(c) {
+                        if c >= 97 && c <= 122 { region_put(loan, i, sat_sub(c, 32)) }
+                        else { ok(c) }
+                    }
+                    err(code) { err(code) }
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn convert(owner: u64, n: u64) -> result needs { native } {
+    match region_borrow(owner, 0, n) {
+        ok(loan) { region_finish(loan, uppercase(loan, n)) }
+        err(code) { err(code) }
+    }
+}
+
+fn chunk(owner: u64) -> result needs { native, stdin, stdout } {
+    match region_read(owner, 0, 4096) {
+        ok(n) {
+            if n == 0 { ok(0) } else {
+                match convert(owner, n) {
+                    ok(done) { region_write(owner, 0, n) }
+                    err(code) { err(code) }
+                }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn next_chunk() -> bool needs { native, stdin, stdout } {
+    let outcome = match region_open(0, 4096) {
+        ok(owner) { region_finish(owner, chunk(owner)) }
+        err(code) { err(code) }
+    };
+    match outcome {
+        ok(n) { n > 0 }
+        err(code) { process_exit(code); false }
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    while next_chunk() {}
+}

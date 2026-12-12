@@ -1,0 +1,166 @@
+// Every supported unsigned field lies entirely within one 64-bit cell.
+fn _vec_width(bits: u64) -> bool { bits <= 64 && count_ones(bits) == 1 }
+
+fn vec_cells(capacity: u64, bits: u64) -> result {
+    if !_vec_width(bits) { err(1) } else {
+        _coll_plan(wrap_add(12, trailing_zeros(bits)), capacity)
+    }
+}
+
+fn vec_new(arena: u64, capacity: u64, bits: u64) -> result needs { native } {
+    if !_vec_width(bits) { err(1) } else {
+        _coll_open(arena, capacity, wrap_add(12, trailing_zeros(bits)))
+    }
+}
+
+fn _vec_valid(h: u64) -> bool needs { native } {
+    _coll_kind(h) >= 12 && _coll_valid(h)
+}
+
+fn vec_bits(h: u64) -> result needs { native } {
+    if !_vec_valid(h) { err(2) } else { ok(_coll_vec_bits(_coll_kind(h)) & 127) }
+}
+
+// Grow the last reservation in place. Otherwise reserve a new payload
+// before copying, so failure preserves the old vector and arena cursor.
+fn _vec_grow(arena: u64, h: u64, capacity: u64) -> result needs { native } {
+    let kind = _coll_kind(h);
+    let base = _coll_base(_coll_read(h, 2));
+    let words = _coll_vec_words(kind, _coll_capacity(h));
+    let needed = _coll_vec_words(kind, capacity);
+    let tail = wrap_add(base, words) == _coll_cursor(arena);
+    if needed == words {
+        _coll_vec_storage(h, base, capacity);
+        ok(capacity & 4194303)
+    } else {
+        match coll_reserve(arena, if tail { wrap_sub(needed, words) } else { needed }) {
+            ok(start) {
+                if !tail {
+                    let live = _coll_vec_words(kind, _coll_count(h));
+                    let copied = packed_copy(wrap_mul(start, 8), wrap_mul(base, 8), wrap_mul(live, 8));
+                };
+                _coll_vec_storage(h, if tail { base } else { start }, capacity);
+                ok(capacity & 4194303)
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn vec_reserve(arena: u64, h: u64, capacity: u64) -> result needs { native } {
+    if !_vec_valid(h) || !_coll_is(arena, 1) || _coll_base(arena) != _coll_limit(h) {
+        err(2)
+    } else {
+        if capacity == 0 || capacity > 4194303 { err(1) } else {
+            let old = _coll_capacity(h);
+            if capacity <= old { ok(old & 4194303) } else { _vec_grow(arena, h, capacity) }
+        }
+    }
+}
+
+fn _vec_mask(bits: u64) -> u64 {
+    if bits == 64 { 18446744073709551615 } else { wrap_sub(_coll_bit(bits), 1) }
+}
+
+fn _vec_load(h: u64, bits: u64, index: u64) -> u64 needs { native } {
+    let offset = wrap_mul(index, bits);
+    let word = _coll_read(_coll_read(h, 2), offset / 64);
+    let scale = _coll_bit(offset);
+    if scale != 0 { (word / scale) & _vec_mask(bits) } else { 0 }
+}
+
+fn _vec_store(h: u64, bits: u64, index: u64, value: u64) -> unit needs { native } {
+    let data = _coll_read(h, 2);
+    let offset = wrap_mul(index, bits);
+    let scale = _coll_bit(offset);
+    let keep = wrap_mul(_vec_mask(bits), scale) ^ 18446744073709551615;
+    let old = _coll_read(data, offset / 64);
+    _coll_write(data, offset / 64, (old & keep) | wrap_mul(value, scale))
+}
+
+// The seed's result tag occupies one bit. A wide value needs two reads.
+fn _vec_read(h: u64, index: u64, part: u64) -> result needs { native } {
+    if !_vec_valid(h) { err(2) } else {
+        if index >= _coll_count(h) { err(4) } else {
+            let word = _vec_load(h, _coll_vec_bits(_coll_kind(h)), index);
+            let v = if part == 1 { word & 4294967295 } else {
+                if part == 2 { word / 4294967296 } else { word }
+            };
+            if v > 9223372036854775807 { err(5) } else { ok(v & 9223372036854775807) }
+        }
+    }
+}
+
+fn vec_at(h: u64, index: u64) -> result needs { native } { _vec_read(h, index, 0) }
+fn vec_low32(h: u64, index: u64) -> result needs { native } { _vec_read(h, index, 1) }
+fn vec_high32(h: u64, index: u64) -> result needs { native } { _vec_read(h, index, 2) }
+
+// Copy overlapping byte spans directly. For smaller fields, visit the
+// suffix in the direction that leaves all unread source values intact.
+fn _vec_move(h: u64, bits: u64, dest: u64, src: u64, count: u64) -> unit needs { native } {
+    if count > 0 {
+        if bits >= 8 {
+            let base = wrap_mul(_coll_base(_coll_read(h, 2)), 8);
+            let size = bits / 8;
+            let to = wrap_add(base, wrap_mul(dest, size));
+            let from = wrap_add(base, wrap_mul(src, size));
+            let copied = packed_copy(to, from, wrap_mul(count, size));
+        } else {
+            for i in range(count) {
+                let j = if dest < src { i } else { wrap_sub(wrap_sub(count, 1), i) };
+                let v = _vec_load(h, bits, wrap_add(src, j));
+                _vec_store(h, bits, wrap_add(dest, j), v)
+            }
+        }
+    }
+}
+
+fn _vec_write(h: u64, index: u64, value: u64, insert: bool) -> result needs { native } {
+    let n = _coll_count(h);
+    let bits = _coll_vec_bits(_coll_kind(h));
+    if index > n || (index == n && !insert) { err(4) } else {
+        if value > _vec_mask(bits) { err(5) } else {
+            if insert && n == _coll_capacity(h) { err(3) } else {
+                if insert { _vec_move(h, bits, wrap_add(index, 1), index, wrap_sub(n, index)) };
+                _vec_store(h, bits, index, value);
+                if insert { _coll_resize(h, wrap_add(n, 1)) } else { ok(n & 4194303) }
+            }
+        }
+    }
+}
+
+fn vec_set(h: u64, index: u64, value: u64) -> result needs { native } {
+    if !_vec_valid(h) { err(2) } else { _vec_write(h, index, value, false) }
+}
+
+fn vec_insert(h: u64, index: u64, value: u64) -> result needs { native } {
+    if !_vec_valid(h) { err(2) } else { _vec_write(h, index, value, true) }
+}
+
+fn vec_push(h: u64, value: u64) -> result needs { native } {
+    if !_vec_valid(h) { err(2) } else { _vec_write(h, _coll_count(h), value, true) }
+}
+
+fn vec_remove(h: u64, index: u64) -> result needs { native } {
+    if !_vec_valid(h) { err(2) } else {
+        let n = _coll_count(h);
+        if index >= n { err(4) } else {
+            let next = wrap_add(index, 1);
+            _vec_move(h, _coll_vec_bits(_coll_kind(h)), index, next, wrap_sub(n, next));
+            _coll_resize(h, wrap_sub(n, 1))
+        }
+    }
+}
+
+fn vec_resize(h: u64, length: u64, fill: u64) -> result needs { native } {
+    if !_vec_valid(h) { err(2) } else {
+        let bits = _coll_vec_bits(_coll_kind(h));
+        if fill > _vec_mask(bits) { err(5) } else {
+            if length > _coll_capacity(h) { err(3) } else {
+                let n = _coll_count(h);
+                for i in range(sat_sub(length, n)) { _vec_store(h, bits, wrap_add(n, i), fill) };
+                _coll_resize(h, length)
+            }
+        }
+    }
+}

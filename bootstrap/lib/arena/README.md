@@ -33,7 +33,8 @@ reads, including for files larger than the entire workspace.
 
 1. Choose the peak number of simultaneously live buffers **and marks**.
    Each consumes one descriptor. The limit is 16,383.
-2. Sum the capacities in **bytes**, including spare room. Use
+2. Sum the capacities in **bytes**, including spare room and any
+   [alignment padding](#alignment). Use
    `arena_size(slots, capacity)` to get the required number of 64-bit
    **cells**. The layout takes `6 + 4 × slots + ceil(capacity / 8)` cells.
    For example, three slots and 160 bytes require 38 cells.
@@ -43,9 +44,9 @@ reads, including for files larger than the entire workspace.
    header and descriptor table becomes packed byte capacity. Rounding to
    cells can add up to seven spare bytes.
 4. Call `arena_alloc(a, capacity)` for a positive byte reservation.
-   Success returns a buffer handle `h` with length zero. Allocations
-   within an arena occupy distinct consecutive spans. They may start at
-   any byte alignment. The largest single buffer is 33,554,352 bytes
+   Success returns a buffer handle `h` with length zero. By default,
+   reservations are consecutive and may start at any byte alignment.
+   The largest single buffer is 33,554,352 bytes
    when using the whole workspace and one descriptor.
 
 **Give each root an exclusively owned region.** The first cell must be
@@ -55,6 +56,31 @@ and direct `cell` or `packed_*` writes. Use a single caller at a time.
 Handles are ordinary `u64` values. The API validates ownership and lifetime
 at runtime. Keep leading-underscore helpers private by convention.
 
+## Alignment
+
+Use `arena_alloc_aligned(a, capacity, alignment)` to start a buffer on a
+multiple of `alignment` bytes from the start of the **packed workspace**.
+The alignment must be a power of two from 1 through 33,554,432. Alignment
+1 is equivalent to `arena_alloc`. The allocator skips up to `alignment - 1`
+bytes before the buffer. This prefix costs no extra descriptor and is
+outside the requested capacity. The new buffer still has length zero.
+Failure leaves the cursor, descriptors and generation unchanged.
+
+`arena_padding(a, alignment)` returns the exact prefix for the next
+allocation, even if there is no room left. It accounts for the arena's
+base cell, its metadata and prior reservations. For example, after a
+three-byte allocation in a fresh arena, an eight-byte alignment needs
+five bytes of padding. Calling `arena_alloc_aligned(a, 16, 8)` then
+uses 21 bytes in total. Freeing it restores all 21 bytes.
+
+For a file or wire format, use `buf_pad_to(a, h, alignment, fill)` to round
+the **buffer length** up to a multiple of the alignment. The appended
+bytes are initialized, visible and included in writes. For example,
+padding `"Oil"` to four bytes with fill 0 appends one zero byte, regardless
+of the buffer's workspace position. Repeating the call leaves the length
+at four. The same alignment limits apply. Invalid fill bytes and requests
+exceeding the buffer's capacity fail before any data changes.
+
 ## Lifetimes
 
 * `arena_remaining(a)` counts unreserved payload bytes.
@@ -62,11 +88,13 @@ at runtime. Keep leading-underscore helpers private by convention.
 * `arena_mark(a)` reserves one descriptor and no payload. Save the
   returned marker. `arena_rewind(a, marker)` consumes that mark and every
   buffer or nested mark created after it. It returns the number of
-  reserved bytes released. Earlier buffers survive, including any edits
-  made to them since the mark.
-* `arena_free(a, h)` releases the newest buffer and returns its capacity.
+  reserved bytes released, including padding. Earlier buffers keep any
+  edits made to them since the mark.
+* `arena_free(a, h)` releases the newest buffer and returns its capacity
+  plus any alignment prefix.
   A newer buffer or mark blocks individual release. `buf_reserve(a, h, n)`
-  changes the newest buffer's capacity to exactly n without moving it.
+  changes the newest buffer's capacity to exactly n without moving it
+  or changing its prefix.
   It returns the new capacity. Keep n positive and at least the live length.
 * `arena_reset(a)` discards all descriptors and returns their reserved
   byte count. `arena_close(a)` invalidates the owner and returns zero.
@@ -97,6 +125,7 @@ The library checks sizes before changing a buffer. Bytes range from
 | `buf_get(a,h,i)`, `buf_set(a,h,i,byte)` | Read or store and return one initialized byte |
 | `buf_push(a,h,byte)`, `buf_append(a,h,text)` | Append a byte or short Oil string and return the new length |
 | `buf_resize(a,h,n,fill)` | Set length within the reservation, filling any newly visible bytes. Return n |
+| `buf_pad_to(a,h,alignment,fill)` | Append fill bytes up to the next aligned length, returning the resulting length |
 | `buf_clear(a,h)` | Return zero after resetting length without releasing capacity |
 | `buf_fill(a,h,start,count,byte)` | Replace initialized bytes and return count |
 | `buf_copy(a,dest,at,source,start,count)` | Overwrite an initialized range with overlap-safe copying. Return count |
@@ -127,7 +156,7 @@ stream effects.
 
 | Error | Meaning |
 | --- | --- |
-| 1 | Invalid layout, size or zero-byte read |
+| 1 | Invalid layout, size, alignment or zero-byte read |
 | 2 | Invalid owner, header or stack top |
 | 3 | Insufficient byte capacity or descriptor space |
 | 4 | Foreign, stale, wrong-kind or inconsistent handle |
@@ -144,6 +173,7 @@ Run [verify.sh](verify.sh) from this directory. It builds both target
 images and runs the host suite. Set `QEMU_AARCH64` on x64 or
 `QEMU_X86_64` on ARM64 to execute the other seed and compare both
 compilers' generated binaries byte for byte. The suite includes a
-[16,384-step independent reference model](tests/model.oil), full-workspace
-and descriptor limits, malformed metadata, closed descriptors, short
-reads, both examples, public API drift and invalid effect/type calls.
+[16,384-step independent reference model](tests/model.oil), [alignment and
+rewind cases](tests/alignment.oil), full-workspace and descriptor limits,
+malformed metadata, closed descriptors, short reads, both examples,
+public API drift and invalid effect/type calls.

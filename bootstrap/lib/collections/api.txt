@@ -102,3 +102,15 @@ fn dsu_find(h: u64, vertex: u64) -> result needs { native }
 fn dsu_size(h: u64, vertex: u64) -> result needs { native }
 fn dsu_connected(h: u64, a: u64, b: u64) -> result needs { native }
 fn dsu_union(h: u64, a: u64, b: u64) -> result needs { native }
+fn vec_cells(capacity: u64, bits: u64) -> result
+fn vec_new(arena: u64, capacity: u64, bits: u64) -> result needs { native }
+fn vec_bits(h: u64) -> result needs { native }
+fn vec_reserve(arena: u64, h: u64, capacity: u64) -> result needs { native }
+fn vec_at(h: u64, index: u64) -> result needs { native }
+fn vec_low32(h: u64, index: u64) -> result needs { native }
+fn vec_high32(h: u64, index: u64) -> result needs { native }
+fn vec_set(h: u64, index: u64, value: u64) -> result needs { native }
+fn vec_insert(h: u64, index: u64, value: u64) -> result needs { native }
+fn vec_push(h: u64, value: u64) -> result needs { native }
+fn vec_remove(h: u64, index: u64) -> result needs { native }
+fn vec_resize(h: u64, length: u64, fill: u64) -> result needs { native }

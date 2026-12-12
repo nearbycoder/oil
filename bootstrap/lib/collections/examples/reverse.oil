@@ -1,0 +1,32 @@
+// Reverse up to one MiB of binary input. The vector stays at the arena
+// tail, so doubling its capacity only reserves the additional cells.
+fn require_size(r: result) -> u64 needs { native } {
+    match r {
+        ok(v) { v }
+        err(e) { let ignored = fault(coll_error(e), e); 0 }
+    }
+}
+
+fn read_next(arena: u64, data: u64) -> bool needs { native, stdin } {
+    let byte = read_byte();
+    if byte == 256 { false } else {
+        if require_size(coll_space(data)) == 0 {
+            let capacity = require_size(coll_capacity(data));
+            let grown = require_size(vec_reserve(arena, data, wrap_mul(capacity, 2)));
+        };
+        let size = require_size(vec_push(data, byte));
+        true
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    let payload = require_size(vec_cells(1048576, 8));
+    let arena = require_size(coll_arena(0, require_size(arena_cells(payload))));
+    let data = require_size(vec_new(arena, 8, 8));
+    while read_next(arena, data) {};
+    let n = require_size(coll_len(data));
+    for i in range(n) {
+        let index = wrap_sub(n, wrap_add(i, 1));
+        let output = emit_byte(require_size(vec_at(data, index)));
+    }
+}

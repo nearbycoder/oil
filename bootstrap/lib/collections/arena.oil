@@ -1,5 +1,6 @@
 // Handles carry a 22-bit base, a 22-bit capacity and a type tag.
-// Header cells hold the exact handle, live length and a private cursor.
+// Vectors carry their arena base instead of an immutable capacity.
+// Header cells hold the exact handle, live length and private state.
 // Never use an unchecked handle as a workspace address.
 fn _coll_base(h: u64) -> u64 { h & 4194303 }
 fn _coll_limit(h: u64) -> u64 { (h / 4194304) & 4194303 }
@@ -15,6 +16,37 @@ fn _coll_write(h: u64, offset: u64, value: u64) -> unit needs { native } {
 
 fn _coll_count(h: u64) -> u64 needs { native } { _coll_read(h, 1) }
 
+fn _coll_cursor(arena: u64) -> u64 needs { native } {
+    wrap_add(wrap_add(_coll_base(arena), 3), _coll_count(arena))
+}
+
+// Bitsets and packed vectors both number bits from the low end of a cell.
+fn _coll_bit(index: u64) -> u64 {
+    let a = if (index & 1) != 0 { 2 } else { 1 };
+    let b = if (index & 2) != 0 { 4 } else { 1 };
+    let c = if (index & 4) != 0 { 16 } else { 1 };
+    let d = if (index & 8) != 0 { 256 } else { 1 };
+    let e = if (index & 16) != 0 { 65536 } else { 1 };
+    let f = if (index & 32) != 0 { 4294967296 } else { 1 };
+    wrap_mul(a * b * c * d * e, f)
+}
+
+// Vector tags 12..18 encode log2(bits). The third header cell carries
+// the current payload base and capacity in the same two 22-bit fields.
+fn _coll_vec_bits(kind: u64) -> u64 { _coll_bit(wrap_sub(kind, 12)) }
+
+fn _coll_vec_words(kind: u64, n: u64) -> u64 {
+    wrap_add(wrap_mul(n, _coll_vec_bits(kind)), 63) / 64
+}
+
+fn _coll_capacity(h: u64) -> u64 needs { native } {
+    if _coll_kind(h) >= 12 { _coll_limit(_coll_read(h, 2)) } else { _coll_limit(h) }
+}
+
+fn _coll_vec_storage(h: u64, start: u64, capacity: u64) -> unit needs { native } {
+    _coll_write(h, 2, start | wrap_mul(capacity, 4194304))
+}
+
 fn _coll_header(start: u64, capacity: u64, kind: u64) -> result needs { native } {
     let h = start | wrap_mul(capacity, 4194304) | wrap_mul(kind, 17592186044416);
     _coll_write(h, 0, h);
@@ -27,17 +59,41 @@ fn _coll_cells(kind: u64, capacity: u64) -> u64 {
     let width = if kind == 11 { 3 } else {
         if kind == 4 || kind == 6 { 2 } else { 1 }
     };
-    let used = if kind == 7 { wrap_add(capacity, 63) / 64 } else { wrap_mul(capacity, width) };
+    let used = if kind >= 12 { _coll_vec_words(kind, capacity) } else {
+        if kind == 7 { wrap_add(capacity, 63) / 64 } else { wrap_mul(capacity, width) }
+    };
     wrap_add(3, used)
 }
 
-fn _coll_valid(h: u64) -> bool needs { native } {
+fn _coll_fixed_valid(h: u64) -> bool needs { native } {
     let kind = _coll_kind(h);
     let capacity = _coll_limit(h);
     kind >= 1 && kind <= 11 && capacity > 0 &&
     wrap_add(_coll_base(h), _coll_cells(kind, capacity)) <= 4194304 &&
     _coll_read(h, 0) == h && _coll_count(h) <= capacity &&
     (kind != 3 || _coll_read(h, 2) < capacity)
+}
+
+fn _coll_valid(h: u64) -> bool needs { native } {
+    let kind = _coll_kind(h);
+    if kind < 12 { _coll_fixed_valid(h) } else {
+        let owner = _coll_limit(h);
+        let arena = cell(owner);
+        let base = _coll_base(h);
+        if kind > 18 || _coll_kind(arena) != 1 || _coll_base(arena) != owner ||
+           !_coll_fixed_valid(arena) || base < wrap_add(owner, 3) ||
+           wrap_add(base, 4) > _coll_cursor(arena) {
+            false
+        } else {
+            let data = _coll_read(h, 2);
+            let capacity = _coll_limit(data);
+            let end = wrap_add(_coll_base(data), _coll_vec_words(kind, capacity));
+            _coll_read(h, 0) == h && _coll_kind(data) == 0 &&
+            capacity > 0 && _coll_count(h) <= capacity &&
+            _coll_base(data) >= wrap_add(base, 3) &&
+            end <= _coll_cursor(arena)
+        }
+    }
 }
 
 // The caller owns [start, start + cells), including three header cells.
@@ -54,12 +110,12 @@ fn coll_len(h: u64) -> result needs { native } {
 }
 
 fn coll_capacity(h: u64) -> result needs { native } {
-    if _coll_valid(h) { ok(_coll_limit(h) & 4194303) } else { err(2) }
+    if _coll_valid(h) { ok(_coll_capacity(h) & 4194303) } else { err(2) }
 }
 
 fn coll_space(h: u64) -> result needs { native } {
     if _coll_valid(h) {
-        ok(wrap_sub(_coll_limit(h), _coll_count(h)) & 4194303)
+        ok(wrap_sub(_coll_capacity(h), _coll_count(h)) & 4194303)
     } else {
         err(2)
     }
@@ -113,7 +169,13 @@ fn _coll_open(arena: u64, capacity: u64, kind: u64) -> result needs { native } {
     match _coll_plan(kind, capacity) {
         ok(cells) {
             match coll_reserve(arena, cells) {
-                ok(start) { _coll_header(start, capacity, kind) }
+                ok(start) {
+                    if kind < 12 { _coll_header(start, capacity, kind) } else {
+                        let handle = _coll_header(start, _coll_base(arena), kind);
+                        _coll_vec_storage(start, wrap_add(start, 3), capacity);
+                        handle
+                    }
+                }
                 err(code) { err(code) }
             }
         }
@@ -136,7 +198,7 @@ fn coll_error(code: u64) -> bytes {
         if code == 2 { "invalid collection handle" } else {
             if code == 3 { "insufficient collection capacity" } else {
                 if code == 4 { "missing entry or invalid index" } else {
-                    if code == 5 { "collection payload exceeds 63 bits" } else { "unknown collection error" }
+                    if code == 5 { "collection value out of range" } else { "unknown collection error" }
                 }
             }
         }

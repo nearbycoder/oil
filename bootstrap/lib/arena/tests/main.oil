@@ -3,6 +3,9 @@ fn main() -> unit needs { native } {
     test_slots();
     test_marks();
     test_reuse();
+    test_alignment();
+    test_alignment_failures();
+    test_record_padding();
     test_bytes();
     test_resize();
     test_append();

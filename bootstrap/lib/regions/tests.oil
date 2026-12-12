@@ -1,0 +1,178 @@
+fn take(outcome: result) -> u64 needs { native } {
+    match outcome {
+        ok(n) { n }
+        err(code) { let failed = fault("unexpected error", code); 0 }
+    }
+}
+
+fn expect(outcome: result, wanted: u64) -> unit needs { native } {
+    let value = take(outcome);
+    if value != wanted { let failed = fault("wrong value", value); }
+}
+
+fn reject(outcome: result, wanted: u64) -> unit needs { native } {
+    match outcome {
+        ok(n) { let failed = fault("unexpected success", n); }
+        err(code) {
+            if code != wanted { let failed = fault("wrong error", code); }
+        }
+    }
+}
+
+fn test_bounds() -> unit needs { native } {
+    let huge = 18446744073709551615;
+    let end = region_capacity();
+    reject(region_open(0, 0), 22);
+    reject(region_open(end, 1), 22);
+    reject(region_open(huge, 8), 22);
+    reject(region_open(1, huge), 22);
+    reject(region_get(0, 0), 116);
+    reject(region_len(huge), 116);
+
+    let left = take(region_open(0, 3));
+    let mid = take(region_open(3, 11));
+    let right = take(region_open(14, 1));
+    expect(region_put(left, 2, 91), 91);
+    expect(region_put(right, 0, 93), 93);
+    expect(region_put32_le(mid, 7, 4278387201), 4278387201);
+    expect(region_get(mid, 7), 1);
+    expect(region_get(mid, 8), 2);
+    expect(region_get(mid, 9), 3);
+    expect(region_get(mid, 10), 255);
+    reject(region_get32_le(mid, 8), 34);
+    reject(region_put32_le(mid, 8, 0), 34);
+    reject(region_put32_le(mid, 7, 4294967296), 34);
+    reject(region_put(mid, 10, 256), 34);
+    reject(region_put(mid, huge, 0), 34);
+    reject(region_borrow(mid, huge, 2), 34);
+    reject(region_borrow(mid, 1, huge), 34);
+    reject(region_copy(mid, 7, mid, 8, 4), 34);
+    reject(region_copy(mid, 0, mid, 1, huge), 34);
+    expect(region_get32_le(mid, 7), 4278387201);
+    expect(region_copy(mid, 8, mid, 7, 3), 3);
+    expect(region_get(mid, 10), 3);
+    expect(region_copy(mid, 7, mid, 8, 3), 3);
+    expect(region_get(mid, 8), 2);
+    expect(region_copy(left, 0, mid, 7, 2), 2);
+    expect(region_get(left, 1), 2);
+    expect(region_get(left, 2), 91);
+    expect(region_get(right, 0), 93);
+    expect(region_finish(left, ok(0)), 0);
+    expect(region_finish(right, ok(0)), 0);
+
+    // Free holes precede a live slot. All four overlap shapes must fail.
+    reject(region_open(2, 2), 16);
+    reject(region_open(4, 1), 16);
+    reject(region_open(13, 2), 16);
+    reject(region_open(0, 15), 16);
+    expect(region_get(mid, 8), 2);
+    expect(region_finish(mid, ok(0)), 0);
+
+    let tail = take(region_open(sat_sub(end, 9), 9));
+    expect(region_put32_le(tail, 5, 4294967295), 4294967295);
+    expect(region_get32_le(tail, 5), 4294967295);
+    reject(region_put(tail, 9, 1), 34);
+    let empty = take(region_borrow(tail, 9, 0));
+    expect(region_len(empty), 0);
+    expect(region_copy(empty, 0, empty, 0, 0), 0);
+    reject(region_get(empty, 0), 34);
+    expect(region_finish(empty, ok(0)), 0);
+    expect(region_finish(tail, ok(0)), 0)
+}
+
+fn test_lifetimes() -> unit needs { native } {
+    let owner = take(region_open(20, 12));
+    let copy = owner;
+    let loan = take(region_borrow(owner, 2, 4));
+    expect(region_len(loan), 4);
+    reject(region_open(20, 1), 16);
+    reject(region_get(copy, 0), 16);
+    reject(region_put(copy, 3, 1), 16);
+    reject(region_copy(loan, 0, copy, 1, 1), 16);
+    reject(region_borrow(owner, 8, 1), 16);
+    reject(region_transfer(owner), 16);
+    reject(region_reset(copy), 16);
+    reject(region_finish(owner, ok(0)), 16);
+    reject(region_transfer(loan), 1);
+    reject(region_reset(loan), 1);
+    reject(region_borrow(loan, 0, 1), 1);
+    expect(region_put(loan, 0, 45), 45);
+    reject(region_finish(loan, region_put(loan, 4, 77)), 34);
+    expect(region_get(owner, 2), 45);
+    expect(region_get(owner, 6), 0);
+    reject(region_get(loan, 0), 116);
+
+    let newer = take(region_borrow(owner, 2, 4));
+    reject(region_finish(loan, ok(0)), 116);
+    reject(region_put(loan, 0, 0), 116);
+    expect(region_finish(newer, region_get(newer, 0)), 45);
+    let moved = take(region_transfer(owner));
+    reject(region_len(copy), 116);
+    reject(region_reset(owner), 116);
+    reject(region_finish(copy, ok(0)), 116);
+    expect(region_get(moved, 2), 45);
+    let fresh = take(region_reset(moved));
+    reject(region_get(moved, 2), 116);
+    reject(region_borrow(moved, 0, 1), 116);
+    expect(region_get(fresh, 2), 0);
+    expect(region_put(fresh, 11, 255), 255);
+    reject(region_finish(fresh, err(101)), 101);
+    let reopened = take(region_open(20, 12));
+    reject(region_put(fresh, 11, 4), 116);
+    reject(region_finish(newer, ok(0)), 116);
+    expect(region_get(reopened, 11), 0);
+    expect(region_finish(reopened, ok(42)), 42);
+    reject(region_finish(reopened, ok(42)), 116)
+}
+
+fn test_streams(closed: bool) -> unit needs { native, stdin, stdout } {
+    let owner = take(region_open(200, 10));
+    let loan = take(region_borrow(owner, 3, 6));
+    reject(region_read(owner, 0, 1), 16);
+    reject(region_read(loan, 6, 1), 34);
+    reject(region_write(loan, 5, 2), 34);
+    if closed {
+        reject(region_read(loan, 0, 1), 9);
+        reject(region_write(loan, 0, 1), 9)
+    } else {
+        reject(region_read(loan, 0, 0), 22);
+        expect(region_read(loan, 0, 6), 5);
+        expect(region_read(loan, 5, 1), 0);
+        expect(region_write(loan, 6, 0), 0);
+        expect(region_write(loan, 0, 5), 5)
+    };
+    expect(region_finish(loan, ok(0)), 0);
+    reject(region_read(loan, 0, 1), 116);
+    reject(region_write(loan, 0, 1), 116);
+    expect(region_finish(owner, ok(0)), 0)
+}
+
+fn test_limits() -> unit needs { native } {
+    // Keep keys in unrelated cells below the data.
+    for i in range(64) {
+        let saved = put_cell(i, take(region_open(512 + i, 1)));
+    };
+    reject(region_open(576, 1), 28);
+    reject(region_open(512, 1), 16);
+    // Exercise the largest possible key in the final directory slot.
+    let limit = put_cell(4194303, 144115188075855869);
+    let h = take(region_transfer(cell(63)));
+    let loan = take(region_borrow(h, 0, 1));
+    if loan != 9223372036854775807 { let failed = fault("wrong final key", loan); };
+    expect(region_finish(loan, region_put(loan, 0, 37)), 37);
+    reject(region_transfer(h), 75);
+    reject(region_borrow(h, 0, 1), 75);
+    reject(region_reset(h), 75);
+    expect(region_finish(h, region_get(h, 0)), 37);
+    for i in range(63) {
+        expect(region_finish(cell(i), ok(i)), i)
+    };
+    reject(region_open(0, 8), 75)
+}
+
+fn main() -> unit needs { args, native, stdin, stdout } {
+    test_bounds();
+    test_lifetimes();
+    test_streams(argc() != 0);
+    test_limits()
+}

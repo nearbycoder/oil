@@ -1,0 +1,245 @@
+// A single directory protects the entire packed workspace. Its last cell
+// counts generations. Each of 64 slots has two triples (key, base, size),
+// one for the owner and one for an optional exclusive loan.
+fn region_capacity() -> u64 { (4194304 - 1 - 64 * 6) * 8 }
+
+fn _region_slot(key: u64) -> u64 {
+    region_capacity() / 8 + (key & 63) * 6
+}
+
+fn _region_fits(size: u64, at: u64, count: u64) -> bool {
+    at <= size && count <= sat_sub(size, at)
+}
+
+fn _region_issue(key: u64) -> result needs { native } {
+    let last = cell(4194303);
+    if last < 144115188075855871 {
+        let next = sat_add(last, 1) & 144115188075855871;
+        let saved = put_cell(4194303, next);
+        ok((next * 64) | (key & 63))
+    } else { err(75) }
+}
+
+fn _region_zero(base: u64, size: u64) -> unit needs { native } {
+    for i in range(size / 8) {
+        let word = packed_put_word(wrap_add(base, i * 8), 0);
+    };
+    let tail = wrap_add(base, (size / 8) * 8);
+    for i in range(size % 8) {
+        let byte = packed_set(wrap_add(tail, i), 0);
+    }
+}
+
+fn _region_install(pos: u64, key: u64, base: u64, size: u64) -> unit needs { native } {
+    let id = put_cell(pos, key);
+    let start = put_cell(wrap_add(pos, 1), base);
+    let length = put_cell(wrap_add(pos, 2), size);
+}
+
+// Inspect the entire directory even after finding an empty slot. A loan
+// continues to reserve the owner's whole span, including hidden bytes.
+fn region_open(base: u64, size: u64) -> result needs { native } {
+    if size == 0 || !_region_fits(region_capacity(), base, size) { err(22) } else {
+        let end = wrap_add(base, size);
+        let slot = fold i in range(64) with free = 64 {
+            let pos = _region_slot(i);
+            if cell(pos) == 0 {
+                if free == 64 { i } else { free }
+            } else {
+                let start = cell(wrap_add(pos, 1));
+                let limit = sat_add(start, cell(wrap_add(pos, 2)));
+                if start < end && base < limit { 65 } else { free }
+            }
+        };
+        if slot == 65 { err(16) } else {
+            if slot == 64 { err(28) } else {
+                match _region_issue(slot) {
+                    ok(key) {
+                        _region_zero(base, size);
+                        _region_install(_region_slot(key), key, base, size);
+                        ok(key)
+                    }
+                    err(e) { err(e) }
+                }
+            }
+        }
+    }
+}
+
+// Validate the owner's bounds before trusting a loan or clearing bytes.
+fn _region_valid(pos: u64, loan: u64) -> bool needs { native } {
+    let base = cell(wrap_add(pos, 1));
+    let size = cell(wrap_add(pos, 2));
+    let start = cell(wrap_add(loan, 1));
+    let count = cell(wrap_add(loan, 2));
+    size != 0 && _region_fits(region_capacity(), base, size) &&
+    (cell(loan) == 0 || (start >= base && _region_fits(size, sat_sub(start, base), count)))
+}
+
+// Resolve a key on every operation. No raw address or slice escapes.
+fn _region_view(key: u64) -> result needs { native } {
+    let pos = _region_slot(key);
+    let loan = wrap_add(pos, 3);
+    if key < 64 || key > 9223372036854775807 || cell(pos) == 0 ||
+       !_region_valid(pos, loan) { err(116) } else {
+        if key == cell(loan) { ok(loan & 4194303) } else {
+            if key != cell(pos) { err(116) } else {
+                if cell(loan) != 0 { err(16) } else { ok(pos & 4194303) }
+            }
+        }
+    }
+}
+
+fn _region_owner(key: u64) -> result needs { native } {
+    match _region_view(key) {
+        ok(pos) { if pos == _region_slot(key) { ok(pos) } else { err(1) } }
+        err(e) { err(e) }
+    }
+}
+
+fn _region_span(pos: u64, at: u64, count: u64) -> result needs { native } {
+    let base = cell(wrap_add(pos, 1));
+    let size = cell(wrap_add(pos, 2));
+    if !_region_fits(size, at, count) { err(34) } else {
+        ok(wrap_add(base, at) & 33554431)
+    }
+}
+
+fn region_borrow(owner: u64, at: u64, count: u64) -> result needs { native } {
+    match _region_owner(owner) {
+        ok(pos) {
+            match _region_span(pos, at, count) {
+                ok(base) {
+                    match _region_issue(owner) {
+                        ok(key) {
+                            _region_install(wrap_add(pos, 3), key, base, count);
+                            ok(key)
+                        }
+                        err(e) { err(e) }
+                    }
+                }
+                err(e) { err(e) }
+            }
+        }
+        err(e) { err(e) }
+    }
+}
+
+// End either kind of scope even if the work failed. Releasing a loan
+// unlocks its owner. Neither path needs another generation.
+fn region_finish(key: u64, body: result) -> result needs { native } {
+    match _region_view(key) {
+        ok(pos) {
+            let released = put_cell(pos, 0);
+            body
+        }
+        err(e) { err(e) }
+    }
+}
+
+fn _region_replace(owner: u64, clear: bool) -> result needs { native } {
+    match _region_owner(owner) {
+        ok(pos) {
+            match _region_issue(owner) {
+                ok(key) {
+                    if clear {
+                        _region_zero(cell(wrap_add(pos, 1)), cell(wrap_add(pos, 2)))
+                    };
+                    let replaced = put_cell(pos, key);
+                    ok(key)
+                }
+                err(e) { err(e) }
+            }
+        }
+        err(e) { err(e) }
+    }
+}
+
+fn region_transfer(owner: u64) -> result needs { native } {
+    _region_replace(owner, false)
+}
+
+fn region_reset(owner: u64) -> result needs { native } {
+    _region_replace(owner, true)
+}
+
+fn region_len(key: u64) -> result needs { native } {
+    match _region_view(key) {
+        ok(pos) { ok(cell(wrap_add(pos, 2)) & 33554431) }
+        err(e) { err(e) }
+    }
+}
+
+fn _region_range(key: u64, at: u64, count: u64) -> result needs { native } {
+    match _region_view(key) {
+        ok(pos) { _region_span(pos, at, count) }
+        err(e) { err(e) }
+    }
+}
+
+fn region_get(key: u64, at: u64) -> result needs { native } {
+    match _region_range(key, at, 1) {
+        ok(p) { ok(packed_get(p) & 255) }
+        err(e) { err(e) }
+    }
+}
+
+fn region_put(key: u64, at: u64, byte: u64) -> result needs { native } {
+    match _region_range(key, at, 1) {
+        ok(p) { if byte > 255 { err(34) } else { ok(packed_set(p, byte) & 255) } }
+        err(e) { err(e) }
+    }
+}
+
+fn region_get32_le(key: u64, at: u64) -> result needs { native } {
+    match _region_range(key, at, 4) {
+        ok(p) {
+            let n = fold i in range(4) with value = 0 {
+                wrap_mul(value, 256) | packed_get(wrap_add(p, 3 - i))
+            };
+            ok(n & 4294967295)
+        }
+        err(e) { err(e) }
+    }
+}
+
+fn region_put32_le(key: u64, at: u64, value: u64) -> result needs { native } {
+    match _region_range(key, at, 4) {
+        ok(p) {
+            if value > 4294967295 { err(34) } else {
+                let rest = fold i in range(4) with n = value {
+                    let stored = packed_set(wrap_add(p, i), n & 255);
+                    n / 256
+                };
+                ok(value & 4294967295)
+            }
+        }
+        err(e) { err(e) }
+    }
+}
+
+fn region_copy(dest: u64, at: u64, source: u64, start: u64, count: u64) -> result needs { native } {
+    match _region_range(dest, at, count) {
+        ok(to) {
+            match _region_range(source, start, count) {
+                ok(from) { ok(packed_copy(to, from, count) & 33554431) }
+                err(e) { err(e) }
+            }
+        }
+        err(e) { err(e) }
+    }
+}
+
+fn region_read(key: u64, at: u64, count: u64) -> result needs { native, stdin } {
+    match _region_range(key, at, count) {
+        ok(p) { packed_read(p, count) }
+        err(e) { err(e) }
+    }
+}
+
+fn region_write(key: u64, at: u64, count: u64) -> result needs { native, stdout } {
+    match _region_range(key, at, count) {
+        ok(p) { packed_write(p, count) }
+        err(e) { err(e) }
+    }
+}

@@ -25,7 +25,8 @@ fn main() -> unit needs { native, stdin, stdout, args } {
         expect(buf_get(a, h, 5), 255);
         expect(buf_write(a, h, 6, 0), 0);
         expect(buf_write(a, h, 1, 5), 5);
-        expect(buf_write(a, h, 0, 6), 6)
+        let padded = must_value(buf_pad_to(a, h, 4, 0));
+        expect(buf_write(a, h, 0, padded), 8)
     };
     expect(arena_close(a), 0)
 }

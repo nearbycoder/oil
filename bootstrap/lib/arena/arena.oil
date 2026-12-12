@@ -51,26 +51,55 @@ fn _arena_header(a: u64) -> bool needs { native } {
     _arena_read(a, 5) >= _arena_gen(a) && _arena_read(a, 5) <= 134217727
 }
 
-// Each descriptor holds the full handle, a relative byte start, reserved
-// capacity and initialized length. The first slot is one, at cell six.
+// Each descriptor holds the full handle, layout, reserved capacity and
+// initialized length. The first slot is one, at cell six.
 fn _arena_desc(slot: u64) -> u64 { wrap_add(2, wrap_mul(slot, 4)) }
+
+fn _arena_payload(a: u64) -> u64 needs { native } {
+    wrap_mul(wrap_add(_arena_base(a), _arena_meta(_arena_read(a, 2))), 8)
+}
+
+// A power of two up to the workspace size has a mask of 0 to 25 low
+// one bits. Subtracting one from zero yields an invalid mask.
+fn _arena_mask_valid(mask: u64) -> bool {
+    mask < 33554432 && (mask & wrap_add(mask, 1)) == 0
+}
+
+fn _arena_pad(offset: u64, mask: u64) -> u64 { wrap_sub(0, offset) & mask }
+
+// Low 25 bits hold the relative cursor BEFORE padding, so a pop can
+// reclaim the whole span. The upper bits hold alignment - 1. Derive
+// padding from the absolute packed offset, including the arena header.
+fn _arena_cursor(layout: u64) -> u64 { layout & 33554431 }
+
+fn _arena_start(a: u64, layout: u64) -> u64 needs { native } {
+    if layout < 33554432 { layout } else {
+        let used = _arena_cursor(layout);
+        let pad = _arena_pad(wrap_add(_arena_payload(a), used), layout / 33554432);
+        wrap_add(used, pad)
+    }
+}
 
 fn _arena_record(a: u64, slot: u64) -> bool needs { native } {
     let pos = _arena_desc(slot);
     let h = _arena_read(a, pos);
-    let start = _arena_read(a, wrap_add(pos, 1));
+    let layout = _arena_read(a, wrap_add(pos, 1));
+    let mask = layout / 33554432;
     let cap = _arena_read(a, wrap_add(pos, 2));
     let before = if slot == 1 { 0 } else {
-        sat_add(_arena_read(a, wrap_sub(pos, 3)), _arena_read(a, wrap_sub(pos, 2)))
+        let prior = _arena_read(a, wrap_sub(pos, 3));
+        sat_add(_arena_start(a, prior), _arena_read(a, wrap_sub(pos, 2)))
     };
     let after = if slot == _arena_read(a, 3) { _arena_read(a, 4) } else {
-        _arena_read(a, wrap_add(pos, 5))
+        _arena_cursor(_arena_read(a, wrap_add(pos, 5)))
     };
     let previous = if slot == 1 { a } else { _arena_read(a, wrap_sub(pos, 4)) };
     _arena_base(h) == _arena_base(a) && _arena_slot(h) == slot &&
     _arena_gen(h) > _arena_gen(previous) && _arena_gen(h) > _arena_gen(a) &&
     _arena_gen(h) <= _arena_read(a, 5) &&
-    start == before && after <= _arena_read(a, 4) && sat_add(start, cap) == after &&
+    _arena_mask_valid(mask) && (cap != 0 || mask == 0) &&
+    _arena_cursor(layout) == before && after <= _arena_read(a, 4) &&
+    sat_add(_arena_start(a, layout), cap) == after &&
     _arena_read(a, wrap_add(pos, 3)) <= cap
 }
 
@@ -131,29 +160,42 @@ fn arena_slots_left(a: u64) -> result needs { native } {
     }
 }
 
-// Capacity zero is reserved for a rewind marker. Every claim appends at
-// the previous exclusive end, never in another allocation's spare bytes.
-fn _arena_claim(a: u64, capacity: u64) -> result needs { native } {
+// Report the next prefix size independently of slot and byte availability.
+fn arena_padding(a: u64, alignment: u64) -> result needs { native } {
+    let mask = wrap_sub(alignment, 1);
+    if !_arena_mask_valid(mask) { err(1) } else {
+        if !_arena_valid(a) { err(2) } else {
+            let offset = wrap_add(_arena_payload(a), _arena_read(a, 4));
+            ok(_arena_pad(offset, mask) & 33554431)
+        }
+    }
+}
+
+// A marker always has capacity and mask zero. For buffers, check padding
+// and capacity before publishing any part of the reservation.
+fn _arena_claim(a: u64, capacity: u64, mask: u64) -> result needs { native } {
     if !_arena_valid(a) {
         err(2)
     } else {
-        let used = _arena_read(a, 4);
+        let layout = _arena_read(a, 4) | wrap_mul(mask, 33554432);
+        let start = _arena_start(a, layout);
+        let limit = _arena_capacity(a);
         let slot = wrap_add(_arena_read(a, 3), 1);
         let generation = wrap_add(_arena_read(a, 5), 1);
         if generation > 134217727 {
             err(7)
         } else {
-            if slot > _arena_read(a, 2) || capacity > wrap_sub(_arena_capacity(a), used) {
+            if slot > _arena_read(a, 2) || start > limit || capacity > wrap_sub(limit, start) {
                 err(3)
             } else {
                 let pos = _arena_desc(slot);
                 let h = _arena_id(_arena_base(a), slot, generation);
                 _arena_write(a, pos, h);
-                _arena_write(a, wrap_add(pos, 1), used);
+                _arena_write(a, wrap_add(pos, 1), layout);
                 _arena_write(a, wrap_add(pos, 2), capacity);
                 _arena_write(a, wrap_add(pos, 3), 0);
                 _arena_write(a, 3, slot);
-                _arena_write(a, 4, wrap_add(used, capacity));
+                _arena_write(a, 4, wrap_add(start, capacity));
                 _arena_write(a, 5, generation);
                 ok(h & 9223372036854775807)
             }
@@ -162,7 +204,14 @@ fn _arena_claim(a: u64, capacity: u64) -> result needs { native } {
 }
 
 fn arena_alloc(a: u64, capacity: u64) -> result needs { native } {
-    if capacity == 0 { err(1) } else { _arena_claim(a, capacity) }
+    if capacity == 0 { err(1) } else { _arena_claim(a, capacity, 0) }
+}
+
+fn arena_alloc_aligned(a: u64, capacity: u64, alignment: u64) -> result needs { native } {
+    let mask = wrap_sub(alignment, 1);
+    if capacity == 0 || !_arena_mask_valid(mask) { err(1) } else {
+        _arena_claim(a, capacity, mask)
+    }
 }
 
 // A descriptor can only be used through its current owning arena. Check
@@ -211,10 +260,10 @@ fn buf_capacity(a: u64, h: u64) -> result needs { native } {
 
 // A marker consumes a descriptor but reserves no payload. Dropping a
 // suffix never decreases the generation counter, even for an empty mark.
-fn arena_mark(a: u64) -> result needs { native } { _arena_claim(a, 0) }
+fn arena_mark(a: u64) -> result needs { native } { _arena_claim(a, 0, 0) }
 
 fn _arena_drop(a: u64, slot: u64, pos: u64) -> result needs { native } {
-    let before = _arena_read(a, wrap_add(pos, 1));
+    let before = _arena_cursor(_arena_read(a, wrap_add(pos, 1)));
     let released = wrap_sub(_arena_read(a, 4), before);
     _arena_write(a, 3, wrap_sub(slot, 1));
     _arena_write(a, 4, before);
@@ -256,7 +305,7 @@ fn arena_free(a: u64, h: u64) -> result needs { native } {
 fn buf_reserve(a: u64, h: u64, capacity: u64) -> result needs { native } {
     match _arena_lookup(a, h, false) {
         ok(pos) {
-            let start = _arena_read(a, wrap_add(pos, 1));
+            let start = _arena_start(a, _arena_read(a, wrap_add(pos, 1)));
             if _arena_slot(h) != _arena_read(a, 3) {
                 err(6)
             } else {
@@ -298,7 +347,7 @@ fn arena_check(a: u64) -> result needs { native } {
 }
 
 fn _arena_request_error(code: u64) -> bytes {
-    if code == 1 { "invalid arena layout or size" } else {
+    if code == 1 { "invalid arena layout, size or alignment" } else {
         if code == 2 { "invalid arena owner or metadata" } else {
             if code == 3 { "insufficient bytes or slots" } else {
                 "foreign, stale or wrong-kind handle"

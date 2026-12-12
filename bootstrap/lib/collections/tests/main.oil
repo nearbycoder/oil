@@ -19,6 +19,7 @@ fn main() -> unit needs { native } {
     test_fenwick();
     test_dsu();
     test_iheap();
+    test_vector();
     test_plan();
     test_errors()
 }

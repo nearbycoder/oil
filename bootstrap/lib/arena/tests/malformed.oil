@@ -40,9 +40,22 @@ fn test_malformed() -> unit needs { native } {
     reject(arena_check(owner), 65539);
     reject(buf_get(owner, right, 0), 2);
     let restored_last = put_cell(1316, 8);
+    // The payload begins on a cell boundary. An invalid alignment mask
+    // of 2 would add no padding here, leaving all adjacent bounds intact.
+    let bad_mask = put_cell(1307, 2 * 33554432);
+    reject(arena_check(owner), 65537);
+    reject(buf_get(owner, left, 0), 4);
+    let restored_mask = put_cell(1307, 0);
     expect(buf_get(owner, left, 0), 123);
     expect(buf_get(owner, middle, 0), 77);
     expect(buf_get(owner, right, 0), 255);
+    expect(arena_reset(owner), 30);
+    let mark = must_value(arena_mark(owner));
+    let padded_mark = put_cell(1307, 33554432);
+    reject(arena_check(owner), 65537);
+    reject(arena_rewind(owner, mark), 2);
+    let plain_mark = put_cell(1307, 0);
+    expect(arena_rewind(owner, mark), 0);
     expect(arena_close(owner), 0);
     let zero_generation = put_cell(1350, 9223372036854775808);
     reject(arena_new(1350, 20, 2), 8)
