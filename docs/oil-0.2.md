@@ -17,16 +17,30 @@ affected tests first and the complete suite before shipping.
 * [osession](../bootstrap/tools/osession/) answers repeated questions about
   one fixed source snapshot. [ocheck](../bootstrap/tools/ocheck/) accepts
   new single-file snapshots in a long-lived Linux process. In the measured
-  version each request checks every declaration again.
+  version at 8892c19, `--stats` reports the number of reused bodies.
+  Every request is lexed. Matching scalar signatures and fixed token
+  boundaries allow reuse after some literal and operator edits. Imports,
+  changed layouts, constants and nominal types need a separate full check.
+  [Measured edits](../bench/agent/body-reuse/) saved 70.7% on Levenshtein
+  and 60.2% on opaste. Cold responses and resized edits were slower.
+  Use `offset` and `limit` on session queries to page through large graphs.
+* The [locked-project study](../bench/agent/incremental/) matched 1,147
+  paired outcomes. Both focused runs missed a failure outside the selected
+  tests. Always repeat the full suite before accepting changes.
 * [Multiple diagnostics](../bootstrap/tests/multi/) report at most one
   independent error per function, up to 32. Parse and dependency errors
   can stop recovery earlier. [ofix](../bootstrap/tools/ofix/) checks a
   limited set of call repairs against source spans, declared types and
   ranges, and checks the changes on private copies. Its output is a
-  proposal for review.
+  proposal for review. [oheal](../bootstrap/tools/oheal/) diagnoses a
+  locked application and tests a candidate repair on copies. It can emit
+  a source and lock patch after verifying unchanged test membership.
 * The [pilot](../bench/agent/pilot/) replayed five drafts through 38
   behavioral cases. The contexts shared an environment. A reproducible
   replay does not establish performance on unseen external projects.
+  The [external collector](../bench/agent/external/) archives first
+  replies, errors and timeouts. Tests used local fixtures. Independent
+  model submissions and private held-out checks are still needed.
 
 **Next acceptance test.** Change a body, then a signature, an imported
 constant and a test name. Compare every incremental result to a clean
@@ -41,8 +55,17 @@ The native compiler accepts [immutable record updates](../bootstrap/tests/update
 arms](../bootstrap/tests/match-guards/), [narrow unsigned ranges](../bootstrap/tests/narrow/)
 and [checked constants](../bootstrap/tests/const/). Record updates preserve
 the base type even when replacing every field. A guard refines the selected
-arm. Every variant still needs an unconditional fallback. Constant
+arm. A [final wildcard](../bootstrap/tests/wildcards/) covers remaining
+enum tags, including failed guards. Constant
 arithmetic rejects even intermediate overflow.
+
+[Scalar options](../bootstrap/tests/option/) cover unsigned words, booleans
+and bytes. [Callbacks](../bootstrap/tests/callbacks/) take named pure
+functions with fixed signatures. They cannot capture local variables.
+The [dispatch example](../bootstrap/examples/dispatch/) uses two standalone
+source transformations for [fixed arrays](../bootstrap/tools/oarray/) and
+[static protocols](../bootstrap/tools/oprotocol/). Their additional syntax
+requires preprocessing and the output goes through the compiler.
 
 Generic records currently take up to four parameters over scalar values.
 Records cannot yet substitute for scalar type variables. Narrow types
@@ -58,6 +81,12 @@ and bounded compile-time evaluation on every supported target.
 
 ## 3. Errors, ownership and effects
 
+The compiler's [`--must-use`](../bootstrap/tests/must-use/) option checks
+result reads on modeled paths. A read alone cannot prove correct recovery.
+[`--strict-borrows`](../bootstrap/tests/exclusive/) rejects mutations through
+tracked aliases of live loans. Separately constructed views and raw memory
+writes can bypass that protection. The flags can be combined.
+
 [oguard](../bootstrap/tools/oguard/) and [olint](../bootstrap/tools/olint/)
 can flag lost errors. [oloan](../bootstrap/tools/oloan/) can trace overlapping
 writes through aliases of borrowed slices. Its unknown cases need review.
@@ -67,7 +96,9 @@ that grants a new capability. These gates are opt-in.
 
 [Generational storage](../bootstrap/lib/owned/) and
 [task cleanup](../bootstrap/lib/tasks/) check resource protocols at runtime.
-Low-level workspace access can still bypass descriptor-level guarantees.
+The [Linux session helper](../bootstrap/lib/session/) shares one deadline
+across accept, receive and reply and reports cleanup failures separately.
+This covers one framed request on a private local stream.
 
 **Next acceptance test.** Reject dropped results, escaping references,
 write conflicts and use after reset in the compiler, including through
@@ -82,10 +113,25 @@ Both targets produced byte-identical images for each workload. The
 [edit study](../bench/agent/changes/) at 048f3c5 found 26–40% lower median
 time for four responses. The smallest first response took 6.7% longer.
 
+[Default-build checks](../bench/agent/compiler-cost/) from 048f3c5 to
+1e0e261 found nine generated jobs above the 5% slowdown threshold.
+[Batching map output](../bench/agent/compiler-cost/batch.md) cut writes
+from 32,786 to 15 for 8,193 functions. The [later compiler study](../bench/agent/const-cost/)
+compared 69248b7 with d814013. Validation of input spans and reuse of
+checked operands reduced x64 build medians by 16.43% for Oil, 19.37%
+for ojq and 18.84% for oawk. This study used a different job set.
+Rerun the original 34 jobs before closing the regression report.
+
 The [command follow-up](../bench/updates/command-followup.json) compared
 cfef96e with ea3d089. The median for odu fell from 7.877 to 6.613 ms.
 GNU du measured 6.575 ms and bdu 7.105 ms. Both peer intervals included
 zero. Only bdu and bawk were available from Blood for that run.
+
+[File discovery](../bench/updates/ofd-followup/) improved on both
+filesystems in a 201-pair repeat. The first tmpfs run was inconclusive.
+[JSON ordering](../bench/updates/ojq-followup/) was faster in 248 pairs
+against the previous Oil code. Native jq still won every ordering pair.
+These studies used the compiler at b7478b0 to isolate the tool changes.
 
 **Next acceptance test.** Repeat matched builds on newer commits, separate
 cold and warm costs and preserve the slow cases. Record every available
@@ -100,12 +146,20 @@ includes bounded files, binary codecs, HTTP, WebSocket frames, checked
 numbers and task queues. The [platform report](platform-bootstrap.md)
 distinguishes executable tests from image inspection.
 
-At compiler 1e0e261, both Linux seeds reproduced both targets. Native
-Apple silicon rebuilt the signed compiler twice and reproduced five
-tool builds. The portable suite executed 12 programs and rejected 39 on
-each Linux target and on Apple silicon. Each Wasm mode and Windows x64
-under Wine executed nine and rejected 29. Linux ARM64 ran under QEMU.
-The Wasm generator rebuilt its supported subset twice in Node.
+[Oilbox](../bootstrap/tools/oilbox/) installs native tools and returns
+a machine-readable manifest. The [language server](../bootstrap/tools/olsp/)
+offers versioned, single-file diagnostics through a private local checker.
+[Formatter edits](../bootstrap/tools/oformat/) carry URI, version and hash
+guards. Libraries now include [signed decimal arithmetic](../bootstrap/lib/decimal/)
+and [checked iteration](../bootstrap/lib/iter/).
+
+At 7ed8987, both Linux seeds reproduced both targets. Apple silicon rebuilt
+the signed compiler twice and reproduced five tool builds. The portable
+suite executed 20 programs and rejected 68 on each Linux target and on
+Apple silicon. Each Wasm mode and Windows x64 under Wine executed 14 and
+rejected 49. Linux ARM64 ran under QEMU. Native Apple silicon also ran
+[four locked projects](../bootstrap/targets/macos/tests/projects/) after
+a macOS Bash array fix. Eleven signed images matched Linux cross-builds.
 
 **Next acceptance test.** Validate real Windows and Intel Mac execution,
 match compiler capabilities across targets and close standard library
@@ -116,7 +170,7 @@ verification dependencies for parts of the matrix.
 
 ## 6. Crude compatibility
 
-With Oil compiler 1e0e261 and Crude f006dbf, the [Wasm replay
+With Oil at fd72f82 and Crude at f006dbf, the [Wasm replay
 test](../bootstrap/targets/wasm/verify-gallery.mjs) compared native and
 Wasm trees and RGB before and after replay for 77 scenes, including ten
 at 992 × 736. The [event test](../bootstrap/tests/gallery/) compared

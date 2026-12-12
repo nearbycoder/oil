@@ -200,11 +200,12 @@ The Linux and Apple silicon seeds support [inferred generic functions](bootstrap
 and [read-only slice borrows](bootstrap/tests/borrows/).
 Try the [binary key map](bootstrap/lib/keymap/), [checked signed arithmetic](bootstrap/lib/int/)
 or the [16-client Linux service](bootstrap/examples/kv/).
-Ownership checks run at runtime. Signed integers are still library operations. Rendering, browser APIs and Wasm networking belong to the host.
+Use [strict borrowing](bootstrap/tests/exclusive/) and [result-use checks](bootstrap/tests/must-use/) to catch alias writes and discarded results before execution. Resource lifetimes still need runtime checks. Signed integers are still library operations. Rendering, browser APIs and Wasm networking belong to the host.
 
 ## Development
 
-The [language roadmap](docs/language-gaps.md) tracks seven phases and the remaining differences between compilers.
+The [Oil 0.2 ledger](docs/oil-0.2.md) lists six workstreams, their evidence and open tests.
+See the [language roadmap](docs/language-gaps.md) for differences between compilers.
 The [100-item roadmap](docs/roadmap.md) tracks the next round of compiler,
 library, CLI and website changes. The [paired trial report](bench/results/command-gaps.md)
 compares general commands and includes CPU time and peak memory.
