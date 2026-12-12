@@ -68,14 +68,14 @@ def prepared(directory, trial_hash):
     return data, trial, prompts
 
 
-def records(source):
+def records(source, tasks):
     if source.is_symlink():
         raise ValueError("linked reply source")
     if source.is_dir():
-        expected = {f"{name}.{suffix}" for name in FILES for suffix in ("json", "raw")}
+        expected = {f"{name}.{suffix}" for name in tasks for suffix in ("json", "raw")}
         if {p.name for p in source.iterdir()} != expected:
             raise ValueError("expected one .json and .raw file for each task")
-        for task in FILES:
+        for task in tasks:
             row = decode(read(source / f"{task}.json"))
             if row["task"] != task:
                 raise ValueError(f"task does not match filename for {task}")
@@ -89,14 +89,14 @@ def records(source):
             yield row, text.encode("utf-8")
 
 
-def validate(args, trial):
+def validate(args, trial, tasks=FILES):
     replies = {}
     requests = set()
-    for row, raw in records(args.source):
+    for row, raw in records(args.source, tasks):
         if not FIELDS <= row.keys() <= FIELDS | COUNTS.keys():
             raise ValueError("missing or unexpected reply fields")
         task = row["task"]
-        if task not in FILES or task in replies:
+        if task not in tasks or task in replies:
             raise ValueError(f"unknown or duplicate task {task!r}")
         for key, expected in (("runId", args.run_id), ("model", trial["model"]),
                               ("trialSha256", args.trial_sha256), ("replySha256", digest(raw)),
@@ -119,7 +119,7 @@ def validate(args, trial):
         if status == "answer" and not raw.strip():
             row["status"] = "empty"
         replies[task] = row, raw
-    if replies.keys() != FILES.keys():
+    if replies.keys() != set(tasks):
         raise ValueError("incomplete batch, record unanswered tasks explicitly")
     return replies
 

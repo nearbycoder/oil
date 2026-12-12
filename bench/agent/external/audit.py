@@ -7,7 +7,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from run import FILES, SUITE_SHA256, TRIALS, checked, decode, digest, prepared, read, validate
+from run import SUITE_SHA256, TRIALS, checked, decode, digest, prepared, read, validate
 
 PILOT_SHA256 = "57dc2ece759b40e5c7743a346006925982d00b8f6fabb02f89d99a98df769eb0"
 PINS = ("runnerSha256", "modelSnapshotSha256", "trialSha256", "checksumsSha256")
@@ -33,7 +33,7 @@ def review_file(args):
     return doc
 
 
-def collection(root, checksum):
+def collection(root, checksum, tasks):
     # Derive every allowed path locally. Never open a path from an incoming checksum list.
     for folder in (root, root / "logs", root / "replies"):
         require(not folder.is_symlink() and folder.is_dir(), f"invalid directory {folder.name}")
@@ -43,7 +43,7 @@ def collection(root, checksum):
     paths = [root / "collection.json"]
     for subdir, extensions in (("logs", ("stderr", "usage")), ("replies", ("json", "raw"))):
         folder = root / subdir
-        allowed = {f"{task}.{ext}" for task in FILES for ext in extensions}
+        allowed = {f"{task}.{ext}" for task in tasks for ext in extensions}
         for p in folder.iterdir():
             require(p.name in allowed, f"unexpected {subdir} entry")
             paths.append(p)
@@ -73,10 +73,7 @@ def known_answers():
 
 def audit(args):
     review = review_file(args)
-    args.run_id = review["runId"]
-    args.trial_sha256 = review["trialSha256"]
-    args.source = args.collection / "replies"
-    _, trial, prompts = prepared(args.trial, args.trial_sha256)
+    _, trial, prompts = prepared(args.trial, review["trialSha256"])
     first = args.trial / "first"
     require(not first.exists() and not first.is_symlink(), "expected a preparation without captures")
     require(trial["prepareSha256"] == digest(read(TRIALS / "prepare.py")), "preparer mismatch")
@@ -84,7 +81,15 @@ def audit(args):
         require(type(trial[field]) is int and trial[field] > 0, f"missing {field} budget")
     for field in ("seedSha256", "guideSha256"):
         require(re.fullmatch("[a-f0-9]{64}", trial[field]), f"invalid {field}")
-    archive = collection(args.collection, review["checksumsSha256"])
+    return check_collection(args, trial, prompts, review)
+
+
+def check_collection(args, trial, prompts, review):
+    # The public and private loaders have already checked the task IDs and prompt hashes.
+    args.run_id = review["runId"]
+    args.trial_sha256 = review["trialSha256"]
+    args.source = args.collection / "replies"
+    archive = collection(args.collection, review["checksumsSha256"], prompts)
     require(archive["schema"] == "oil.collection.v1" and archive["fileLimit"] == LIMIT,
             "unexpected collection version or file limit")
     for field in ("runnerSha256", "runId", "trialSha256"):
@@ -93,7 +98,7 @@ def audit(args):
         require(archive[field] == trial[field], f"trial mismatch for {field}")
     require(archive["collectorSha256"] == digest(read(HERE / "collect.py")), "collector mismatch")
     require(len(archive["attempts"]) == len(prompts), "expected every attempt")
-    replies = validate(args, trial)
+    replies = validate(args, trial, prompts)
     known = known_answers()
     matches, outcomes = {}, {}
     for i, task in enumerate(trial["order"]):

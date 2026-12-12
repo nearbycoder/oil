@@ -1,4 +1,4 @@
-"""Collect a frozen five-prompt trial with one trusted local process per task."""
+"""Collect a frozen prompt trial with one trusted local process per task."""
 import argparse
 from datetime import datetime, timezone
 import hashlib
@@ -112,7 +112,11 @@ def attempt(args, trial, task, number, prompt):
 
 
 def collect(args):
-    _, trial, prompts = prepared(args.trial, args.trial_sha256)
+    if args.private:
+        from private import load_draft
+        trial, prompts = load_draft(args.trial, args.trial_sha256)
+    else:
+        _, trial, prompts = prepared(args.trial, args.trial_sha256)
     if (args.trial / "first").exists() or (args.trial / "first").is_symlink():
         raise ValueError("expected a preparation without captures")
     if not args.run_id.strip():
@@ -132,6 +136,9 @@ def collect(args):
         "runnerSha256": runner_digest(args.runner), "collectorSha256": digest(read(Path(__file__))),
         "startedUtc": datetime.now(timezone.utc).isoformat(),
     }
+    if args.private and (args.run_id != trial["runId"] or
+                         manifest["runnerSha256"] != trial["runnerSha256"]):
+        raise ValueError("runner or run ID differs from the private commitment")
     root = args.destination
     root.mkdir(mode=0o700)
     (root / "replies").mkdir()
@@ -157,6 +164,7 @@ def main():
     parser.add_argument("--runner", type=Path, required=True)
     parser.add_argument("--trial-sha256", required=True)
     parser.add_argument("--run-id", required=True)
+    parser.add_argument("--private", action="store_true", help="require a private draft package")
     args = parser.parse_args()
     try:
         return collect(args)

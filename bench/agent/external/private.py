@@ -1,0 +1,196 @@
+"""Freeze and verify prospective private CLI tasks. Never execute submissions."""
+import argparse
+import json
+from pathlib import Path
+import re
+import secrets
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from run import FILES, checked, decode, digest, read
+
+PINS = {"seedSha256", "scorerSha256", "runnerSha256", "modelSnapshotSha256"}
+PLAN = PINS | {"suiteId", "runId", "model", "order", "seconds", "maxOutputTokens"}
+INTRO = b"""Write a complete single-file Oil program including main. Use no imports or tools.
+Submit only your first, untested source bytes, without Markdown or explanation.
+
+## Guide
+
+"""
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def encode(obj):
+    return (json.dumps(obj, sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+
+def directory(root, names):
+    require(not root.is_symlink() and root.is_dir(), "expected an unlinked directory")
+    require({p.name for p in root.iterdir()} == set(names), f"unexpected contents in {root.name}")
+
+
+def valid_id(name):
+    return isinstance(name, str) and re.fullmatch("[a-z][a-z0-9_-]{0,63}", name)
+
+
+def validate_plan(plan):
+    require(set(plan) == PLAN, "incomplete or unexpected plan fields")
+    require(valid_id(plan["suiteId"]) and valid_id(plan["runId"]), "invalid suite or run ID")
+    order = plan["order"]
+    require(isinstance(order, list) and order and all(valid_id(t) for t in order)
+            and len(order) == len(set(order)) and not set(order).intersection(FILES),
+            "expected unique private task IDs distinct from the public suite")
+    require(isinstance(plan["model"], str) and plan["model"].strip() and "\0" not in plan["model"],
+            "missing model identity")
+    for key in ("seconds", "maxOutputTokens"):
+        require(type(plan[key]) is int and plan[key] > 0, f"missing {key} budget")
+    for key in PINS:
+        require(re.fullmatch("[0-9a-f]{64}", plan[key]), f"invalid {key}")
+    return order
+
+
+def inputs(root, order, extension):
+    directory(root, (f"{task}.{extension}" for task in order))
+    return {task: read(root / f"{task}.{extension}") for task in order}
+
+
+def text(data):
+    require(data.strip() and b"\x00" not in data, "empty or NUL-containing prompt or guide")
+    data.decode("utf-8")
+    return data
+
+
+def oracle(salt, files):
+    require(len(salt) == 32, "invalid private salt")
+    for task, data in files.items():
+        spec = decode(data)
+        require(spec.keys() == {"task", "cases"} and spec["task"] == task
+                and isinstance(spec["cases"], list) and spec["cases"], f"invalid cases for {task}")
+        ids = set()
+        for case in spec["cases"]:
+            require(set(case) == {"id", "args", "stdinHex", "stdoutHex", "stderrHex", "status"},
+                    f"invalid case fields for {task}")
+            require(valid_id(case["id"]) and case["id"] not in ids, f"invalid or duplicate case in {task}")
+            ids.add(case["id"])
+            require(type(case["status"]) is int and 0 <= case["status"] <= 255, f"invalid status in {task}")
+            require(isinstance(case["args"], list), f"invalid arguments in {task}")
+            for arg in case["args"]:
+                require(isinstance(arg, str) and "\0" not in arg, f"invalid argument in {task}")
+                arg.encode("utf-8")
+            for key in ("stdinHex", "stdoutHex", "stderrHex"):
+                require(re.fullmatch("(?:[0-9a-f]{2})*", case[key]), f"invalid {key} in {task}")
+    # Keep the salt private so small expected values cannot be guessed from published hashes.
+    return digest(b"oil.private.cases.v1\0" + salt + encode({k: digest(v) for k, v in files.items()}))
+
+
+def prompt_info(prompts):
+    require(len(set(prompts.values())) == len(prompts), "duplicate prompts")
+    return {k: {"bytes": len(text(v)), "sha256": digest(v)} for k, v in prompts.items()}
+
+
+def versions():
+    return {"schema": "oil.private.trial.v1", "tools": "none",
+            "prepareSha256": digest(read(HERE / "private.py")),
+            "controllerSha256": digest(read(HERE / "run.py")),
+            "collectorSha256": digest(read(HERE / "collect.py"))}
+
+
+def pack(source, dest):
+    directory(source, {"plan.json", "guide.txt", "prompts", "cases"})
+    plan = decode(read(source / "plan.json"))
+    order = validate_plan(plan)
+    guide = text(read(source / "guide.txt"))
+    tasks = inputs(source / "prompts", order, "txt")
+    prompts = {k: INTRO + guide + b"\n\n## Task\n\n" + text(v) for k, v in tasks.items()}
+    cases = inputs(source / "cases", order, "json")
+    salt = secrets.token_bytes(32)
+    trial = {**plan, **versions(), "suiteSha256": oracle(salt, cases),
+             "prompts": prompt_info(prompts), "guideSha256": digest(guide)}
+    data = encode(trial)
+    require(source.resolve() not in dest.resolve().parents, "keep the package outside its source")
+    with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
+        package = Path(scratch) / "package"
+        (package / "draft/prompts").mkdir(parents=True)
+        package.chmod(0o700)
+        (package / "oracle/cases").mkdir(parents=True)
+        (package / "draft/trial.json").write_bytes(data)
+        (package / "oracle/salt").write_bytes(salt)
+        for task in order:
+            (package / "draft/prompts" / f"{task}.txt").write_bytes(prompts[task])
+            (package / "oracle/cases" / f"{task}.json").write_bytes(cases[task])
+        require(not dest.exists() and not dest.is_symlink(), "destination exists")
+        package.rename(dest)
+    return {"decision": "packed", "trialSha256": digest(data), "suiteId": plan["suiteId"],
+            "runId": plan["runId"], "tasks": len(order)}
+
+
+def load_draft(folder, trial_hash):
+    directory(folder, {"trial.json", "prompts"})
+    trial = decode(checked(folder / "trial.json", trial_hash))
+    version = versions()
+    require(set(trial) == PLAN | version.keys() | {"suiteSha256", "guideSha256", "prompts"}
+            and all(trial[k] == v for k, v in version.items()), "private protocol or tool mismatch")
+    order = validate_plan({k: trial[k] for k in PLAN})
+    for key in ("suiteSha256", "guideSha256"):
+        require(re.fullmatch("[0-9a-f]{64}", trial[key]), f"invalid {key}")
+    prompts = inputs(folder / "prompts", order, "txt")
+    require(prompt_info(prompts) == trial["prompts"], "changed prompts")
+    return trial, prompts
+
+
+def verify(args):
+    directory(args.package, {"draft", "oracle"})
+    trial, prompts = load_draft(args.package / "draft", args.trial_sha256)
+    private = args.package / "oracle"
+    directory(private, {"salt", "cases"})
+    cases = inputs(private / "cases", trial["order"], "json")
+    require(oracle(read(private / "salt"), cases) == trial["suiteSha256"], "private cases changed")
+    checked(args.seed, trial["seedSha256"])
+    checked(args.scorer, trial["scorerSha256"])
+    result = {"decision": "verified", "trialSha256": args.trial_sha256, "suiteId": trial["suiteId"],
+              "runId": trial["runId"], "tasks": len(prompts), "scorerSha256": trial["scorerSha256"]}
+    if args.mode == "audit":
+        from audit import check_collection, review_file
+        review = review_file(args)
+        for field in ("commitmentRecordedBeforeCollection", "casesWithheld"):
+            require(review.get(field) is True, f"unverified {field}")
+        for key in ("runId", "runnerSha256", "modelSnapshotSha256"):
+            require(review[key] == trial[key], f"review mismatch for {key}")
+        require(review["trialSha256"] == args.trial_sha256, "review mismatch for precollection pin")
+        result.update(check_collection(args, trial, prompts, review))
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="mode", required=True)
+    freeze = commands.add_parser("pack")
+    freeze.add_argument("source", type=Path)
+    freeze.add_argument("destination", type=Path)
+    for mode in ("verify", "audit"):
+        command = commands.add_parser(mode)
+        command.add_argument("package", type=Path)
+        command.add_argument("--trial-sha256", required=True)
+        command.add_argument("--seed", type=Path, required=True)
+        command.add_argument("--scorer", type=Path, required=True)
+        if mode == "audit":
+            command.add_argument("collection", type=Path)
+            command.add_argument("review", type=Path)
+            command.add_argument("--review-sha256", required=True)
+    args = parser.parse_args()
+    try:
+        result = pack(args.source, args.destination) if args.mode == "pack" else verify(args)
+    except (OSError, KeyError, ValueError, TypeError, AttributeError, RecursionError) as exc:
+        result = {"decision": "rejected", "reason": str(exc)}
+    print(json.dumps({"schema": "oil.private.intake.v1", "scored": False, **result}, indent=2))
+    return {"rejected": 2, "quarantine": 1}.get(result["decision"], 0)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

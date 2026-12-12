@@ -6,6 +6,11 @@ for the [five-task suite](../tasks/). Import and scoring are separate
 commands. The tests use controlled inputs only.
 **No held-out model result is reported here.**
 
+For new, unpublished tasks, use the [private packaging and validation
+workflow](private.md). It gives an independent custodian a precollection
+commitment and a separate draft directory. The commands below use the
+public suite unless stated otherwise.
+
 ## Freeze the run
 
 Before collection, have a trusted operator choose the exact model, guide,
