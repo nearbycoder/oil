@@ -96,6 +96,167 @@ fn ar_literal(first: u64, length: u64, width: u64, offset: u64) -> unit needs { 
     }
 }
 
+// Thompson bytecode uses two cells per instruction, with relative jumps.
+// 1 byte, 2 any byte, 3 class, 4/5 begin/end, 6/7 captures, 8 jump,
+// 9/10 split preferring fallthrough/jump, 11 accept. All offsets are
+// relative, so a quantified subprogram can move without a relocation pass.
+fn ar_pc() -> u64 needs { native } { cell(3410005) }
+
+fn ar_emit(op: u64, operand: u64) -> unit needs { native } {
+    let pc = ar_pc();
+    if pc >= 3419192 { ar_fail(3) } else {
+        ar_put(pc, op);
+        ar_put(wrap_add(pc, 1), operand);
+        ar_put(3410005, wrap_add(pc, 2))
+    }
+}
+
+fn ar_copy(dest: u64, source: u64, count: u64) -> unit needs { native } {
+    let copied = packed_copy(wrap_mul(dest, 8), wrap_mul(source, 8), wrap_mul(count, 8));
+}
+
+fn ar_peek() -> u64 needs { native } {
+    if cell(3410004) < cell(3410003) { cell(wrap_add(3420000, cell(3410004))) } else { 256 }
+}
+
+fn ar_get() -> u64 needs { native } {
+    let c = ar_peek();
+    if c < 256 { ar_inc(3410004) };
+    c
+}
+
+fn ar_atom(c: u64) -> unit needs { native } {
+    ar_put(3410007, ar_pc());
+    if c == 46 { ar_emit(2, 0) } else {
+        if c == 94 { ar_emit(4, 0) } else {
+            if c == 36 { ar_emit(5, 0) } else {
+                if c == 92 {
+                    let escaped = ar_get();
+                    if escaped == 256 { ar_fail(2) } else { ar_emit(1, escaped) }
+                } else {
+                    if ar_special(c) && c != 41 { ar_fail(2) } else { ar_emit(1, c) }
+                }
+            }
+        }
+    }
+}
+
+fn ar_compile() -> unit needs { native } {
+    ar_put(3410004, 0);
+    ar_put(3410005, 3411000);
+    ar_put(3410007, 0);
+    while ar_peek() != 256 && ar_error() == 0 {
+        ar_atom(ar_get())
+    };
+    if ar_error() == 0 {
+        ar_emit(11, 0);
+        let stride = wrap_add(3, wrap_mul(2, ar_count()));
+        let instructions = wrap_sub(ar_pc(), 3411000) / 2;
+        if wrap_mul(stride, wrap_add(1, instructions)) > 50000 { ar_fail(3) };
+        ar_put(3410009, stride);
+        if ar_error() == 0 { ar_put(3410014, 1) }
+    }
+}
+
+// Each thread owns its instruction pointer and the group's half-open spans.
+// Process earlier start positions first. Epsilon transitions use a separate
+// stack and each instruction is expanded at most once per input position.
+fn ar_drop() -> unit needs { native } {
+    ar_put(3410025, wrap_sub(cell(3410025), cell(3410009)))
+}
+
+fn ar_branch(thread: u64, first: u64, second: u64) -> unit needs { native } {
+    let next = wrap_add(thread, cell(3410009));
+    ar_copy(next, thread, cell(3410009));
+    ar_put(thread, second);
+    ar_put(next, first);
+    ar_put(3410025, next)
+}
+
+fn ar_advance(thread: u64, next: u64) -> unit needs { native } {
+    let dest = wrap_add(cell(3410023), wrap_mul(cell(3410024), cell(3410009)));
+    ar_copy(dest, thread, cell(3410009));
+    ar_put(dest, next);
+    ar_inc(3410024);
+    ar_drop()
+}
+
+fn ar_accept(thread: u64, position: u64) -> unit needs { native } {
+    let start = cell(wrap_add(thread, 1));
+    if start < cell(3410100) || (start == cell(3410100) && position > cell(3410101)) {
+        ar_copy(3410100, wrap_add(thread, 1), wrap_sub(cell(3410009), 1));
+        ar_put(3410101, position)
+    };
+    ar_drop()
+}
+
+fn ar_consume(op: u64, operand: u64, c: u64) -> bool needs { native } {
+    if op == 1 { ar_equivalent(c, operand) } else { op == 2 }
+}
+
+fn ar_transition(thread: u64, pc: u64, c: u64, pos: u64, length: u64) -> unit needs { native } {
+    let op = cell(pc);
+    let v = cell(wrap_add(pc, 1));
+    let next = wrap_add(pc, 2);
+    let target = wrap_add(pc, v);
+    if op <= 3 {
+        if c <= 255 && ar_consume(op, v, c) { ar_advance(thread, next) } else { ar_drop() }
+    };
+    if op == 4 || op == 5 {
+        if (op == 4 && pos == 0) || (op == 5 && pos == length) {
+            ar_put(thread, next)
+        } else { ar_drop() }
+    };
+    if op == 8 { ar_put(thread, target) };
+    if op == 9 { ar_branch(thread, next, target) };
+    if op == 10 { ar_branch(thread, target, next) };
+    if op == 11 { ar_accept(thread, pos) }
+}
+
+fn ar_closure(c: u64, pos: u64, length: u64) -> unit needs { native } {
+    ar_put(3410025, 3540000);
+    while cell(3410025) >= 3540000 {
+        let thread = cell(3410025);
+        let pc = cell(thread);
+        let mark = wrap_add(3430000, wrap_sub(pc, 3411000) / 2);
+        if cell(mark) == cell(3410010) || cell(wrap_add(thread, 1)) > cell(3410100) {
+            ar_drop()
+        } else {
+            ar_put(mark, cell(3410010));
+            ar_transition(thread, pc, c, pos, length)
+        }
+    }
+}
+
+fn ar_search(first: u64, length: u64, offset: u64) -> unit needs { native } {
+    ar_put(3410020, offset);
+    ar_put(3410021, 3440000);
+    ar_put(3410022, 0);
+    ar_put(3410023, 3490000);
+    let stride = cell(3410009);
+    while cell(3410020) <= length && (cell(3410100) == ar_none() || cell(3410022) != 0) {
+        let pos = cell(3410020);
+        let c = if pos == length { 256 } else { cell(wrap_add(first, pos)) };
+        ar_inc(3410010);
+        ar_put(3410024, 0);
+        let current = cell(3410021);
+        for i in range(cell(3410022)) {
+            ar_copy(3540000, wrap_add(current, wrap_mul(i, stride)), stride);
+            ar_closure(c, pos, length)
+        };
+        if cell(3410100) == ar_none() {
+            ar_put(3540000, 3411000);
+            ar_put(3540001, pos);
+            for i in range(wrap_sub(stride, 2)) { ar_put(wrap_add(3540002, i), ar_none()) };
+            ar_closure(c, pos, length)
+        };
+        ar_put(3410021, cell(3410023));
+        ar_put(3410022, cell(3410024));
+        ar_put(3410023, current);
+        ar_inc(3410020)
+    }
+}
+
 fn ar_match(first: u64, length: u64, pattern: u64, width: u64, offset: u64) -> bool needs { native } {
     ar_put(3410000, 0);
     ar_put(3410100, ar_none());
@@ -110,7 +271,8 @@ fn ar_match(first: u64, length: u64, pattern: u64, width: u64, offset: u64) -> b
                 if cell(3410015) != 0 {
                     ar_literal(first, length, width, offset)
                 } else {
-                    ar_fail(2)
+                    if !cached { ar_compile() };
+                    if ar_error() == 0 { ar_search(first, length, offset) }
                 }
             }
         }
