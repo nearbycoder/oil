@@ -70,10 +70,7 @@ fn argument(f: u64) -> unit needs { native, args, stdout } {
 fn atom(f: u64) -> unit needs { native, args, stdout } {
     let i = cell(7);
     if digit(first(i)) {
-        let zero = fold j in range(size(i)) with all = true {
-            all && src(wrap_add(start(i), j)) == 48
-        };
-        set(43, if zero { 6 } else { 7 });
+        set(43, exact_limit(constant_value(i)));
         inc(7)
     } else {
         if first(i) == 34 { inc(7); set(43, 0) } else {

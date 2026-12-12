@@ -221,17 +221,36 @@ The wildcard pattern binds no payload and reads no local. In
 outer `_`. Nested matches have separate sets of pending variants.
 
 A failed `try` skips to the end of the innermost block. Outer bindings
-continue after that block.
-Loop jumps leave only the scopes they cross. A loop body can run zero
-times unless its condition or range proves otherwise. Direct range limits
-can be literals, named unsigned constants or their immutable aliases.
-The worker evaluates checked constant initializers once, including
-arithmetic and references to earlier constants. It also recognizes
-unsigned parameter ranges where a literal or named constant gives a
-positive lower bound or a zero upper bound.
-A result pending at entry can only be consumed during a visit, so one
-body visit covers possible pending outer bindings. Iteration locals
-start fresh.
+continue after that block. Loop jumps leave only the scopes they cross.
+A loop can run zero times unless its condition or range proves otherwise.
+The worker tracks range limits through literals, unsigned constants,
+unsigned parameter bounds with literal or named endpoints, and immutable
+copies. It evaluates checked constant initializers once, including
+arithmetic and references to earlier constants.
+
+```oil
+fn handle(ticket: result) -> unit {
+    for i in range(2) {
+        if i == 1 {
+            let paid = fold j in range(2) with b = true { b };
+            if paid { match ticket { ok(x) {} err(e) {} } }
+        }
+    }
+}
+```
+
+Every full traversal reaches index 1. The worker recognizes a direct
+`if` statement comparing the enclosing `for` index for equality with a
+literal or named constant in either order. The constant must be below
+the range's lower bound. This proof covers only bindings from outside
+the loop. Each visit creates fresh locals. Empty ranges, `break`,
+`continue` and exiting calls keep their own pending reads.
+
+Here `paid` stays true because every completed visit starting with
+`true` returns `true`. A repeated fold still checks both accumulator
+values for reads and exits inside the body. With at most one visit,
+the worker can use the initializer directly. A possible empty fold
+keeps the initializer's outcomes and pending reads.
 
 The analysis does not prove termination or specialize on additional
 parameters. Joins can lose correlations between arguments and pending
@@ -246,8 +265,9 @@ during `check` or `build`. The separate `oguard` report provides a first
 read and an uncovered exit, and can report several bindings in one body.
 The compiler's `--all` mode reports one issue per independent body.
 The compiler can prove numeric bounds for expressions such as
-`range(1 + 1)`, some invariant boolean folds and reads at a particular
-loop index. The worker can report extra findings in these cases.
+`range(1 + 1)` where the worker can report an extra finding. Compound
+index guards, aliases of the index and folds that depend on iteration
+parity can also lead to conservative findings.
 
 ## Verification
 
@@ -271,13 +291,13 @@ x64 or `QEMU_X86_64` on ARM64 to also check programs with the other seed,
 compare both target images byte for byte and require identical reports
 from both executables.
 
-The verifier compares all 456 [result-paths](../../tests/result-paths/)
-bodies with the predicted reads and the compiler's binding locations.
-On Linux x64 and QEMU ARM64, tracking enum tags and boolean payloads
-raised agreement from 445 to 452 bodies. Six extra findings in `payloads`
-and one in `controls` disappeared. All 254 drops were found, including
-three exits through `run`. The four remaining extra findings involve
-invariant boolean folds and loop indices.
+The verifier compares predicted reads and compiler binding locations
+with and without trace writes. On Linux x64 and QEMU ARM64 the loop
+proofs raised agreement from 452 to all 456
+[result-paths](../../tests/result-paths/) bodies. All 254 drops were
+found, including three exits through `run`. The worker also matched all
+233 [boolean folds](../../tests/fold-truth/) with 140 drops and all
+58 [index programs](../../tests/index-reads/) with 39 drops.
 
 Run `bootstrap/tests/result-paths/verify.sh --exact` separately from
 the repository root to execute the probes. Each of the three deferred

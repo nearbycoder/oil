@@ -1,13 +1,15 @@
 // Cell 40 is the union of the pending results on paths reaching the cursor.
 // Bit 0 and the bit in cell 53 mark reachability. Slots in 200..263 hold
 // binding tokens, 300..363 their bits (plus an end sentinel), 400..463
-// their kinds. Also track known tags and bindings hiding contextual
+// their kinds. Cells 600..663 and 700..763 hold unsigned bounds or
+// exclusions for fold invariants. Also track bindings hiding contextual
 // names (none, break and continue). Options never carry obligations.
 // The checker rejects shadowing and allows at most 32 simultaneous results.
 fn pending_bit(slot: u64) -> u64 needs { native } { get(300, slot) }
+fn path_bits() -> u64 needs { native } { 1 | cell(53) | cell(58) }
 fn outer_mask(count: u64) -> u64 needs { native } {
-    // Both reachability bits survive the function's closing brace and try.
-    if count >= 63 { 18446744073709551615 } else { wrap_sub(pending_bit(count), 1) | cell(53) }
+    // Only the enclosing fold can retire its invariant bit.
+    if count >= 63 { 18446744073709551615 } else { wrap_sub(pending_bit(count), 1) | path_bits() }
 }
 fn transfer_name(i: u64) -> bool needs { native } {
     is_name(i, "break") || is_name(i, "continue")
@@ -19,7 +21,8 @@ fn find_slot(i: u64) -> u64 needs { native } {
 }
 
 // Expression kinds: 0 ordinary, 1 result, 2 ok, 3 err. Keep literal
-// booleans (4/5), zero/positive limits (6/7), and some/none (9/10).
+// booleans (4/5), unsigned limits (6), conditional locals (7), and
+// some/none (9/10).
 // 8 and 11 carry separate outcome masks for ordinary values and results.
 // A known enum stores its one-based variant index (1..8) times 16,
 // plus 4/5 for a known boolean payload. Checked arms have the same type.
@@ -65,12 +68,23 @@ fn remembered(kind: u64) -> u64 needs { native } {
     } else { kind }
 }
 
+// Only kind 6 carries the bounds in 56 and 57. Operators that lose the
+// bounds also clear the kind, so a later limit cannot reuse stale values.
+fn bounded(low: u64, high: u64) -> u64 needs { native } {
+    set(56, low);
+    set(57, high);
+    6
+}
+fn exact_limit(value: u64) -> u64 needs { native } { bounded(value, value) }
+
 fn parameter_kind(t: u64) -> u64 needs { native, args, stdout } {
     let dots = range_separator(t);
     if dots != 0 && unsigned_type_at(t) {
-        if dots == wrap_add(t, 3) && constant_value(wrap_add(t, 2)) > 0 { 7 } else {
-            if after_type(t) == wrap_add(dots, 5) && constant_value(wrap_add(dots, 3)) == 0 { 6 } else { 0 }
-        }
+        let low = if dots == wrap_add(t, 3) { constant_value(wrap_add(t, 2)) } else { 0 };
+        let high = if after_type(t) == wrap_add(dots, 5) {
+            constant_value(wrap_add(dots, 3))
+        } else { 18446744073709551615 };
+        bounded(low, high)
     } else { if is_name(t, "result") { 1 } else { 0 } }
 }
 
@@ -106,6 +120,7 @@ fn introduce(i: u64, kind: u64) -> unit needs { native, args, stdout } {
         if slot >= 64 || (slot == 63 && is_result(kind)) { syntax(i, "guard_binding_limit") };
         put(200, slot, i);
         put(400, slot, kind);
+        if kind == 6 { put(600, slot, cell(56)); put(700, slot, cell(57)) };
         inc(41);
         set(link(i), 0);
         if cell(40) != 0 && is_result(kind) {
@@ -115,6 +130,23 @@ fn introduce(i: u64, kind: u64) -> unit needs { native, args, stdout } {
             }
         }
     }
+}
+
+// A repeated fold checks both accumulator values for real reads and exits.
+// Separately, each bit in 58 follows visits starting at a known initializer.
+// An immutable copy can exclude some of those tests on just one outcome.
+fn conditional_local(i: u64, yes: u64, no: u64) -> unit needs { native, args, stdout } {
+    let slot = cell(41);
+    introduce(i, 7);
+    put(600, slot, no & (yes ^ no));
+    put(700, slot, yes & (yes ^ no))
+}
+fn introduce_value(i: u64) -> unit needs { native, args, stdout } {
+    let yes = cell(48) & cell(58);
+    let no = cell(49) & cell(58);
+    if cell(43) == 8 && yes != no && cell(48) != 0 && cell(49) != 0 {
+        conditional_local(i, yes, no)
+    } else { introduce(i, remembered(cell(43))) }
 }
 
 // Identifier links on binding tokens are free after declaration parsing.
@@ -127,7 +159,7 @@ fn read_name(i: u64) -> u64 needs { native } {
     if slot == cell(41) {
         let d = constant_target(i);
         if d == 0 { if is_name(i, "none") { 10 } else { 0 } } else {
-            if get(d, 12) == 0 { 6 } else { 7 }
+            exact_limit(get(d, 12))
         }
     } else {
         let kind = get(400, slot);
@@ -146,7 +178,11 @@ fn read_name(i: u64) -> u64 needs { native } {
             set(48, if (mask & 1) == 0 { 0 } else { pending | 1 });
             set(49, if (mask & cell(53)) == 0 { 0 } else { pending | cell(53) })
         };
-        kind
+        if kind == 7 {
+            set(48, cell(40) & (18446744073709551615 ^ get(600, slot)));
+            set(49, cell(40) & (18446744073709551615 ^ get(700, slot)));
+            8
+        } else { if kind == 6 { bounded(get(600, slot), get(700, slot)) } else { kind } }
     }
 }
 

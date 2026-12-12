@@ -313,43 +313,82 @@ def marked_cases(name, header, cases):
     return compare_native(name, source + "fn main()->unit{}", offsets)
 
 
-def result_paths():
+def traced_paths(paths, suite, families):
     # Each B starts a fresh ticket. A read (R) in another iteration
-    # cannot discharge this one. Keep the known extra findings explicit
-    # so a missing exit cannot cancel an extra finding in the totals.
-    programs = run_path("tests/result-paths/programs.py")
-    extras = {"controls": {9, 10, 11, 13}}  # invariant folds and loop indices
-    total = drops = additional = 0
-    runs = []
-    for family in programs["FAMILIES"]:
-        name = family.__name__
+    # cannot discharge this one. Use the execution suite's programs with
+    # and without trace writes, checking every binding offset in each.
+    total = drops = 0
+    runs = [[], []]
+    for family in families:
         probes = list(family())
         total += len(probes)
-        for start in range(0, len(probes), 32):
-            source = programs["HELPERS"]
-            expected, native = [], []
-            for i, case in enumerate(probes[start:start + 32], start):
-                body = case.source.replace("probe", f"case{i}")
-                offset = len(source) + body.index("@ticket")
-                if any("R" not in visit for _, trace in case.samples for visit in trace.split("B")[1:]):
-                    native.append(offset)
-                    expected.append(offset)
-                elif i in extras.get(name, ()):
-                    expected.append(offset)
-                source += body.replace("@", "") + "\n"
-            report = compare_native(f"paths-{name}-{start}", source + "fn main()->unit{}", expected, native)
-            drops += len(native)
-            additional += len(expected) - len(native)
-            for row in report["diagnostics"]:
-                if row["exit"].get("callee") == "run":
-                    assert row["exit"]["byte"] == source.index("run(", row["byte"])
-                    runs.append(row["firstUse"] is not None)
+        size = 1 if any(c.status for c in probes) else 32
+        for start in range(0, len(probes), size):
+            batch = probes[start:start + size]
+            marked = paths["program"](batch)
+            missing = [any("R" not in visit for _, trace in c.samples for visit in trace.split("B")[1:])
+                       for c in batch]
+            drops += sum(missing)
+            name = f"{suite}-{family.__name__}-{start}"
+            for index, text in enumerate((marked, paths["untraced"](marked))):
+                label = name if index == 0 else name + "-plain"
+                places = paths["locations"](text, label)
+                expected = [loc["byte"] for loc, drop in zip(places, missing, strict=True) if drop]
+                source = text.replace("@", "")
+                report = compare_native(label, source, expected)
+                for row in report["diagnostics"]:
+                    if row["exit"].get("callee") == "run":
+                        assert row["exit"]["byte"] == source.index("run(", row["byte"])
+                        runs[index].append(row["firstUse"] is not None)
+    assert runs[0] == runs[1], runs
+    print(f"{total} {suite} bodies matched --must-use with and without tracing, {drops} drops")
+    return runs[0]
+
+
+def result_paths():
+    paths = run_path("tests/result-paths/verify.py")
+    runs = traced_paths(paths, "result-paths", paths["FAMILIES"])
     # stopService never returns. The two conditional steps can be
     # bypassed because the compiler treats choose's service as unknown.
     assert runs == [False, True, True], runs
-    print(f"{total - additional}/{total} result-paths bodies agreed, "
-          f"{drops} drops including {len(runs)} deferred exits, "
-          f"{additional} known extra findings")
+
+    folds = run_path("tests/fold-truth/folds.py")
+    traced_paths(paths, "fold-truth", [folds[name] for name in ("matrix", "transfers", "exits")])
+
+    indices = run_path("tests/index-reads/verify.py")
+    cases = list(indices["cases"]())
+    drops = 0
+    for i, (marked, _, _) in enumerate(cases):
+        expected = [marked.index("@")] if "@" in marked else []
+        compare_native(f"index-{i}", marked.replace("@", ""), expected)
+        drops += len(expected)
+    print(f"{len(cases)} index-reads programs matched --must-use, {drops} drops")
+
+
+def loop_evidence():
+    header = """const Last:u64=1;
+const Count:u64=Last+1;
+fn use(r:result)->unit{match r{ok(v){}err(e){}}}
+"""
+    cases = [
+        "fn alias(p:result,n:u8[Count..=3])->unit{let size=n;let copy=size;"
+        "for i in range(copy){if Last==i{use(p)}}}",
+        "fn bounded(p:result,n:u8[Last..=Last])->unit{let size=n;"
+        "if !(fold i in range(size) with b=true{!b}){use(p)}}",
+        "fn falseSeed(@p:result)->unit{let x=fold i in range(Count) with b=false{b};if x{use(p)}}",
+        "fn flipped(@p:result)->unit{for i in range(Count){if i==Last{"
+        "let x=fold j in range(Last) with b=true{!b};if x{use(p)}}}}",
+        "fn skipped(@p:result)->unit{let x=fold i in range(Count) with b=false{b};"
+        "for j in range(Count){if !x{break};if j==Last{use(p)}}}",
+        "fn possible(@p:result,n:u8[1..=Count])->unit{for i in range(n){if i==Last{use(p)}}}",
+        "fn fresh(p:result)->unit{for i in range(Count){let @copy=p;if i==Last{use(copy)}}}",
+        "fn early(@p:result)->unit needs{native}{for i in range(Count){"
+        "if i==Last{use(p)};if i==0{process_exit(23)}}}",
+    ]
+    rows = marked_cases("loop-evidence", header, cases)["diagnostics"]
+    assert [(row["exit"]["kind"], row["firstUse"] is not None) for row in rows] == [
+        ("scope-end", False), ("scope-end", False), ("scope-end", False),
+        ("scope-end", True), ("scope-end", True), ("process_exit", True)]
 
 
 def call_summaries():
@@ -829,6 +868,7 @@ if __name__ == "__main__":
     flow()
     current_flow()
     result_paths()
+    loop_evidence()
     call_summaries()
     deferred_handlers()
     private_calls()

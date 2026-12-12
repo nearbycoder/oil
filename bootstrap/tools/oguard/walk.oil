@@ -81,7 +81,7 @@ fn finish_binding(f: u64) -> unit needs { native, args, stdout } {
         set(40, cell(48));
         set(43, 0)
     };
-    introduce(get(f, 3), remembered(cell(43)));
+    introduce_value(get(f, 3));
     set(f, 10)
 }
 
@@ -101,6 +101,7 @@ fn statement(f: u64, state: u64) -> unit needs { native, args, stdout } {
                 if here("let") || (here("borrow") && alpha(next)) {
                     start_binding(f)
                 } else {
+                    put(f, 5, i);
                     set(f, 12);
                     if transfer_name(i) && (next == 59 || next == 125) && find_slot(i) == cell(41) {
                         jump(i);
@@ -133,10 +134,34 @@ fn join_arms(f: u64) -> unit needs { native } {
     pop()
 }
 
+// Only a whole if statement directly inside a for body can guarantee a
+// visit. The intervening expression and block frames exclude nested arms,
+// and the statement's first token excludes a short-circuited condition.
+fn guaranteed_visit(f: u64) -> u64 needs { native, args, stdout } {
+    let body = wrap_sub(f, 32);
+    let loop = wrap_sub(body, 16);
+    let start = get(body, 5);
+    if cell(42) >= 4 && cell(body) == 12 && cell(loop) == 24 &&
+        get(loop, 2) != 0 && get(loop, 5) == 0 && get(loop, 4) > 0 &&
+        cell(7) == wrap_add(start, 4) && is_name(start, "if") && is_name(wrap_add(start, 2), "==") {
+        let left = wrap_add(start, 1);
+        let right = wrap_add(start, 3);
+        let index = get(loop, 2);
+        let peer = if same_name(left, index) { right } else {
+            if same_name(right, index) { left } else { 0 }
+        };
+        if peer != 0 && (digit(first(peer)) || constant_target(peer) != 0) &&
+            constant_value(peer) < get(loop, 4) {
+            loop
+        } else { 0 }
+    } else { 0 }
+}
+
 // 48 and 49 are the paths on which the condition can be true or false.
 // Without an else, the false edge goes directly to the next statement.
 fn conditional(f: u64, state: u64) -> unit needs { native, args, stdout } {
     if state == 20 {
+        put(f, 4, guaranteed_visit(f));
         put(f, 1, cell(49));
         set(40, cell(48));
         set(f, 21);
@@ -146,6 +171,12 @@ fn conditional(f: u64, state: u64) -> unit needs { native, args, stdout } {
         if state == 22 {
             join_arms(f)
         } else {
+            let loop = get(f, 4);
+            if loop != 0 {
+                // Intersect obligations only. A later statement can still
+                // execute on another visit, including an exit before a read.
+                put(loop, 10, get(loop, 10) & (cell(40) | path_bits()))
+            };
             if take("else") {
                 set(40, get(f, 1));
                 set(f, 22);
@@ -246,19 +277,79 @@ fn arms(f: u64, state: u64) -> unit needs { native, args, stdout } {
     } else { next_arm(f, state) }
 }
 
-// A result pending before a loop can only be removed by an iteration.
-// One visit therefore suffices. Include the empty path unless a positive
-// literal or constant rules it out. Fold state is fresh on each visit.
+// A single visit can use the initializer directly. For repeated visits
+// test a known outcome separately from the ordinary paths through the body.
+fn fold_state(f: u64, key: u64) -> unit needs { native, args, stdout } {
+    let initial = remembered(cell(43));
+    if get(f, 9) == 1 { introduce_value(key) } else {
+        if initial == 0 || cell(40) == 0 { introduce(key, 0) } else {
+            // The first loop slot belongs to the index or to this
+            // conditional local. Neither can owe a result read.
+            let bit = pending_bit(get(f, 1));
+            put(f, 10, initial);
+            put(f, 11, bit);
+            let yes = if initial == 4 { bit } else { 0 };
+            conditional_local(key, yes, bit ^ yes);
+            set(58, cell(58) | bit);
+            set(40, cell(40) | bit)
+        }
+    }
+}
+
+// Fields 4 and 9 bound the visit count. Keep both initializer paths for
+// a possible empty range. A result accumulator owes a fresh read even
+// when the initializer's tag is known.
+fn start_fold(f: u64) -> unit needs { native, args, stdout } {
+    let key = get(f, 5);
+    let kind = cell(43);
+    let empty = get(f, 4) == 0;
+    put(f, 7, if empty { cell(48) } else { 0 });
+    put(f, 8, if empty { cell(49) } else { 0 });
+    put(f, 11, 0);
+    if get(f, 9) != 0 && (kind == 4 || kind == 5 || kind == 8) {
+        put(f, 6, 8);
+        fold_state(f, key)
+    } else {
+        put(f, 6, if get(f, 9) == 0 { split_kind(kind) } else { joined(kind) });
+        introduce(key, joined(kind))
+    }
+}
+
+// If no visit from the initial value can return its opposite, the
+// initializer is invariant. Retire just this fold's bit before the join.
+fn end_fold(f: u64) -> unit needs { native } {
+    set(43, get(f, 6));
+    if cell(43) == 8 || cell(43) == 11 {
+        let bit = get(f, 11);
+        let keep = 18446744073709551615 ^ bit;
+        if bit != 0 {
+            let initial = get(f, 10);
+            if initial == 4 && (cell(49) & bit) == 0 { set(49, 0) };
+            if initial == 5 && (cell(48) & bit) == 0 { set(48, 0) };
+            set(58, cell(58) ^ bit)
+        };
+        set(48, get(f, 7) | (cell(48) & keep));
+        set(49, get(f, 8) | (cell(49) & keep));
+        set(40, cell(48) | cell(49))
+    } else { set(40, get(f, 3) | cell(40)) }
+}
+
+// An outer read stays discharged. Check fresh body bindings before
+// applying guaranteed visits to normal completion. Field 3 holds paths
+// that skip the body or jump and must bypass that intersection.
 fn iteration(f: u64, state: u64) -> unit needs { native, args, stdout } {
     if state == 24 {
-        set(40, get(f, 3) | if get(f, 2) == 0 { 0 } else { cell(40) });
-        set(43, get(f, 6));
-        if cell(43) == 8 || cell(43) == 11 { set(48, get(f, 7)); set(49, get(f, 8)) };
+        if get(f, 5) != 0 { end_fold(f) } else {
+            let completed = if get(f, 2) == 0 { 0 } else { cell(40) & get(f, 10) };
+            set(40, get(f, 3) | completed);
+            set(43, 0)
+        };
         pop()
     } else {
         if state == 23 {
             expect(")", "guard_expected_range");
-            put(f, 4, cell(43))
+            put(f, 4, if cell(43) == 6 { cell(56) } else { 0 });
+            put(f, 9, if cell(43) == 6 { cell(57) } else { 18446744073709551615 })
         };
         if state == 23 && take("with") {
             put(f, 5, ident());
@@ -271,22 +362,14 @@ fn iteration(f: u64, state: u64) -> unit needs { native, args, stdout } {
                 put(f, 3, cell(49));
                 set(40, cell(48))
             } else {
-                if get(f, 4) != 7 { put(f, 3, cell(40)) };
-                if get(f, 4) == 6 { set(40, 0) }
+                if get(f, 4) == 0 { put(f, 3, cell(40)) };
+                if get(f, 9) == 0 { set(40, 0) };
+                if state == 23 { put(f, 10, cell(40)) }
             };
             set(f, 24);
             block(cell(41));
             if get(f, 2) != 0 { introduce(get(f, 2), 0) };
-            if state == 26 {
-                // Empty folds return the initializer unchanged. A
-                // visited accumulator can change on each iteration.
-                if get(f, 4) == 6 {
-                    put(f, 6, split_kind(cell(43)));
-                    put(f, 7, cell(48));
-                    put(f, 8, cell(49))
-                } else { put(f, 6, joined(cell(43))) };
-                introduce(get(f, 5), joined(cell(43)))
-            }
+            if state == 26 { start_fold(f) }
         }
     }
 }
