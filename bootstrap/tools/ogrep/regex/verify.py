@@ -313,6 +313,20 @@ CASES = [
     (r"\p{Currency_Symbol}", "€", "0 3", ""),
     (r"\p{Word}", "_", "error 2", ""),
     (r"\p{gc=Bogus}", "x", "error 2", ""),
+    (r"^[a-z&&[^aeiou]]+$", "rhythm", "0 6", ""),
+    (r"^[a-z&&[^aeiou]]+$", "skyline", "error 1", ""),
+    (r"[a-z--[aeiou]]+", "alpha Beta", "1 3", ""),
+    (r"[a-f~~d-z]+", "abcdefghi", "0 3", ""),
+    (r"[\p{L}&&[^aeiou]]+", "猫πρ", "0 7", ""),
+    (r"[\p{L}&&[^\p{Greek}]]+", "αβAB猫", "4 5", ""),
+    (r"[ab[xy]]+", "xyza", "0 2", ""),
+    (r"[a-b-c]+", "cab-b", "0 5", ""),
+    (r"[a-z--b-z]+", "baaa", "1 3", ""),
+    (r"[a&&b~~b]", "ab", "1 1", ""),
+    (r"[a&&]", "a", "error 1", ""),
+    (r"[a--]", "a", "0 1", ""),
+    (r"[a&&[bc]", "a", "error 2", ""),
+    (r"[^a-z&&[^xyz]]+", "xyza", "0 3", ""),
 ]
 
 

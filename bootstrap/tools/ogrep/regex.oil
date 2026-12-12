@@ -250,13 +250,57 @@ fn regex_range_matches(lo: u64, hi: u64, c: u64, insensitive: bool) -> bool need
     }
 }
 
+fn regex_class_member(pair: u64, c: u64, insensitive: bool) -> bool needs { native } {
+    let low = pair / 2097152;
+    if low >= 1114112 { regex_symbol(wrap_sub(low, 1114112), c, insensitive) }
+    else { regex_range_matches(low, pair & 2097151, c, insensitive) }
+}
+
+// Implicit unions bind tighter than intersection, subtraction and
+// symmetric difference, which are left associative. State carries the
+// pending union, left side, operator, inversion bit and nesting depth.
+fn regex_reduce(state: u64) -> bool {
+    let left = (state & 2) != 0;
+    let right = (state & 1) != 0;
+    let op = state & 12;
+    if op == 4 { left && right } else {
+        if op == 8 { left && !right } else { if op == 12 { left != right } else { right } }
+    }
+}
+
+fn regex_class_step(state: u64, token: u64, c: u64, insensitive: bool) -> u64 needs { native } {
+    if token < 4398046511104 {
+        if (state & 1) != 0 || regex_class_member(token, c, insensitive) { state | 1 } else { state }
+    } else {
+        let depth = state / 32;
+        let op = token & 15;
+        if op <= 2 {
+            // Parser frames are idle during matching. The input limit
+            // bounds the number of opens well below the available cells.
+            regex_set(wrap_add(1282000, depth), state);
+            wrap_mul(wrap_add(depth, 1), 32) | (if op == 2 { 16 } else { 0 })
+        } else {
+            if op == 3 {
+                let outer = cell(wrap_add(1282000, sat_sub(depth, 1)));
+                if regex_reduce(state) != ((state & 16) != 0) { outer | 1 } else { outer }
+            } else {
+                wrap_mul(state / 16, 16) | op | (if regex_reduce(state) { 2 } else { 0 })
+            }
+        }
+    }
+}
+
 fn regex_class_matches(value: u64, c: u64, insensitive: bool) -> bool needs { native } {
-    let start = wrap_add(1273800, value / 8192);
-    fold i in range(value & 8191) with found = false {
-        let pair = cell(wrap_add(start, i));
-        let low = pair / 2097152;
-        found || (if low >= 1114112 { regex_symbol(wrap_sub(low, 1114112), c, insensitive) }
-                 else { regex_range_matches(low, pair & 2097151, c, insensitive) })
+    let start = wrap_add(1273800, (value / 8192) & 8191);
+    if value < 67108864 {
+        fold i in range(value & 8191) with found = false {
+            found || regex_class_member(cell(wrap_add(start, i)), c, insensitive)
+        }
+    } else {
+        let result_bits = fold i in range(value & 8191) with state = 0 {
+            regex_class_step(state, cell(wrap_add(start, i)), c, insensitive)
+        };
+        regex_reduce(result_bits)
     }
 }
 
@@ -708,29 +752,67 @@ fn regex_class_item() -> u64 needs { native } {
 
 // Store inclusive low and high scalars in one 42-bit range entry.
 // A closing bracket is literal when it opens the class body.
-fn regex_class() -> u64 needs { native } {
-    let negative = regex_peek() == 94;
-    if negative { let caret = regex_take(); };
-    let first = cell(106);
-    while cell(101) == 0 && (cell(106) == first || regex_peek() != 93) {
-        let low = regex_class_item();
-        let high = if regex_peek() == 45 && regex_raw(wrap_add(cell(105), 1)) != 93 {
-            let dash = regex_take();
-            let end = regex_class_item();
-            if low >= 1114112 || end >= 1114112 { regex_set(101, 2) };
-            end
-        } else { low };
-        regex_observe(low);
-        regex_observe(high);
-        if high < low || cell(106) >= 8191 {
-            regex_set(101, 2)
-        } else {
-            regex_set(wrap_add(1273800, cell(106)), wrap_mul(low, 2097152) | high);
-            regex_set(106, wrap_add(cell(106), 1))
+fn regex_class_write(token: u64) -> unit needs { native } {
+    if cell(106) >= 8191 { regex_set(101, 2) } else {
+        regex_set(wrap_add(1273800, cell(106)), token);
+        regex_set(106, wrap_add(cell(106), 1));
+        if token >= 4398046511104 { regex_set(1298396, 67108864) }
+    }
+}
+
+fn regex_class_range() -> unit needs { native } {
+    let low = regex_class_item();
+    let following = regex_raw(wrap_add(cell(105), 1));
+    let high = if regex_peek() == 45 && following != 93 && following != 45 {
+        let dash = regex_take();
+        let end = regex_class_item();
+        if low >= 1114112 || end >= 1114112 { regex_set(101, 2) };
+        end
+    } else { low };
+    regex_observe(low);
+    regex_observe(high);
+    if high < low { regex_set(101, 2) } else { regex_class_write(wrap_mul(low, 2097152) | high) }
+}
+
+fn regex_class_token() -> unit needs { native } {
+    let c = regex_peek();
+    let next = regex_raw(wrap_add(cell(105), 1));
+    let initial = cell(1298394) == 1;
+    regex_set(1298394, 0);
+    if c == 93 && !initial {
+        let close = regex_take();
+        if cell(1298393) == 0 { regex_set(1298395, 1) } else {
+            regex_set(1298393, wrap_sub(cell(1298393), 1));
+            regex_class_write(4398046511107)
         }
+    } else {
+        if c == 91 && next != 58 {
+            let open = regex_take();
+            let negative = regex_consume("^");
+            regex_set(1298393, wrap_add(cell(1298393), 1));
+            regex_set(1298394, 1);
+            regex_class_write(if negative { 4398046511106 } else { 4398046511105 })
+        } else {
+            if c == next && (c == 38 || c == 45 || c == 126) {
+                regex_set(105, wrap_add(cell(105), 2));
+                let op = if c == 38 { 4 } else { if c == 45 { 8 } else { 12 } };
+                regex_class_write(4398046511104 | op)
+            } else { regex_class_range() }
+        }
+    }
+}
+
+fn regex_class() -> u64 needs { native } {
+    let negative = regex_consume("^");
+    let first = cell(106);
+    regex_set(1298393, 0);
+    regex_set(1298394, 1);
+    regex_set(1298395, 0);
+    regex_set(1298396, 0);
+    while cell(101) == 0 && cell(1298395) == 0 {
+        regex_class_token()
     };
-    let close = regex_take();
-    let ranges = wrap_mul(first, 8192) | wrap_sub(cell(106), first);
+    let ranges = cell(1298396) | wrap_mul(first, 8192) | wrap_sub(cell(106), first);
     regex_emit(if negative { 8 } else { 7 }, ranges, 0, 0)
 }
 
