@@ -50,11 +50,12 @@ python3 -IB bootstrap/agent/profile/verify.py "bootstrap/seeds/oil-linux-$host"
 python3 -IB bench/agent/replay.py --seed "bootstrap/seeds/oil-linux-$host"
 python3 -IB bench/agent/tasks/evaluate.py --self-test
 python3 -IB bench/agent/trials/test.py
-python3 -B -m unittest bench.agent.regression.test_compare bench.agent.commands.test_run
+python3 -B -m unittest bench.agent.regression.test_compare bench.agent.commands.test_run bench.agent.incremental.test_replay
 python3 -B -m bench.agent.regression.compare bench/updates/{compiler,applications}.json >/dev/null
 python3 -IB bootstrap/tests/portable/verify.py
 python3 -IB bootstrap/examples/frames/verify.py
 bootstrap/examples/frame-router/verify.sh
+bootstrap/examples/http-client/verify.sh
 python3 -m unittest bench.language.test_run
 python3 bootstrap/tests/input/verify.py
 python3 bootstrap/tests/components/verify.py
