@@ -50,7 +50,9 @@ The [probe runner](probes.py) compares calls from the reference vocabulary
 that take only bool, u64 or bytes and return one of those types or result.
 It also checks four malformed inputs on both compilers. It uses temporary
 copies to run the telemetry field swap, alias mutation, ignored error,
-early return and test rename examples with the Linux seed. It prints
+early return and test rename examples with the Linux seed. The same run
+compares positional and labeled construction, reports detailed call errors,
+ends a loan after failure and tests a rename against the saved suite. It prints
 observations as JSON. Future fixes should change these observations,
 so they are separate from the regression suite.
 
@@ -96,9 +98,90 @@ and recorded 31 complete builds per form. Durations include process
 startup and file I/O. Hashing, tokenization and source rewriting were
 outside the timer. Treat small differences cautiously.
 
-Only this optional analysis uses tiktoken. To repeat, run from the root
+The optional token analyses use tiktoken. To repeat, run from the root
 with an available CPU number and the pinned commit in Git history.
 
 ```sh
 uv run --no-project --with tiktoken==0.14.0 python bench/agent/source_cost.py --core 8 > /tmp/oil-source-cost.json
+```
+
+## Context size
+
+[context_cost.py](context_cost.py) compares the raw JSON from
+`oindex --calls --impact` with the [oagent](../../bootstrap/tools/oagent/)
+context helper's `--impact` response. Both tools must select the same
+declarations in the same order, with identical IDs, kinds, names, distances
+and source spans. Each compact response here includes the entire root
+declaration. It omits per-call detail. For a call-site repair the larger
+response may still be useful.
+
+| Project | Query | Declarations | Full index tokens | Context tokens |
+|---|---|---:|---:|---:|
+| Stock | receipt | 4 | 1,265 | 301 |
+| Stock | order | 5 | 1,461 | 361 |
+| Frames | decode | 2 | 943 | 231 |
+| Frames | validate | 6 | 2,428 | 533 |
+| Compiler | lex | 3 | 4,078 | 332 |
+| Compiler | field_index | 22 | 32,521 | 1,250 |
+| Compiler | emit | 67 | 80,349 | 3,657 |
+
+The [measurements](context-cost.json) include both tokenizers, tool and
+input hashes and exact output sizes. The table uses `o200k_base`. Estimates
+fell 75.3–96.2% per query. This excludes the outer driver report, snapshot
+hash, prompts, follow-up queries and model output. It measures neither
+successful edits nor billed token use. The compiler input is a direct
+helper test outside a locked project. Repeat from the repository root.
+
+```sh
+uv run --no-project --with tiktoken==0.14.0 python bench/agent/context_cost.py
+```
+
+## Compiler speed
+
+We compared the self-hosted Linux x64 compilers from
+[839622d](https://github.com/nearbycoder/oil/tree/839622da20ecd6f2ff19231fa87e743e90fe5c65)
+and [95d7351](https://github.com/nearbycoder/oil/tree/95d73514a1252f0464d1b56a6b6bf77b866a6ec6).
+Both built the same source for each row. This includes the new parser,
+record checks and diagnostics in the Oil input. The newer compiler reads
+parser frames and tokens with fewer helper calls, checks the first byte
+before comparing prefix keywords, and writes function descriptors directly.
+All output bytes had to match before a timing could count.
+
+| Input | Output CPU | Before (ms) | After (ms) | Median build time saved |
+|---|---|---:|---:|---:|
+| Oil compiler | x64 | 8.198 | 7.180 | 12.42% |
+| Oil compiler | ARM64 | 7.926 | 6.900 | 12.94% |
+| ojq | x64 | 20.646 | 17.164 | 16.86% |
+| ojq | ARM64 | 19.802 | 16.284 | 17.77% |
+| Crude gallery | x64 | 127.465 | 106.728 | 16.27% |
+| Crude gallery | ARM64 | 121.980 | 100.816 | 17.35% |
+
+The [applications](applications.json) used the [application runner](../compile-apps/)
+with its pinned 77-scene Crude checkout and 31 pairs per row. The newer
+compiler finished sooner in 186 of 186 pairs. The [synthetic cases](compiler.json)
+use 61 pairs for each of four input shapes, two source orders and two
+output CPUs. Median build times fell 16.93–20.38% and all 976 pairs
+favored the newer compiler. Each of the 22 paired 95% intervals excluded
+zero. Percentages compare unrounded medians. The reports give separate
+paired differences and include all timed samples.
+
+Both studies used logical CPU 8 on one shared Linux x64 machine, two
+warmups and shuffled pairs of fresh processes. Timing covers build,
+including startup and file I/O. We checked each synthetic program's
+output outside the timer using native x64 or QEMU ARM64. Application
+checks cover image bytes and architecture. These figures measure compilation
+only. They give no comparison with Blood or evidence of a runtime speedup.
+
+Use a free CPU number, a Linux x64 checkout at this revision, an ARM64
+runner for the synthetic cases and a local Crude repo containing
+[8675dda](https://github.com/nearbycoder/crude/tree/8675dda365e4e938fcdbba0887f872546142d05a).
+The application runner only reads Git objects from Crude.
+
+```sh
+d=$(mktemp -d)
+git show 839622d:bootstrap/seeds/oil-linux-x64 > "$d/before"
+git show 95d7351:bootstrap/seeds/oil-linux-x64 > "$d/after"
+chmod +x "$d/before" "$d/after"
+python3 -B -m bench.sprint01.run compiler "$d/before" "$d/after" --core 8 --runs 61
+python3 -B -m bench.compile-apps.run ../crude --core 8 --agent
 ```

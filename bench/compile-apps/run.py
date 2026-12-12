@@ -19,6 +19,10 @@ OIL = {
     "before": "56cc08da4080c8060c1c74a2e1f88eb534828881",
     "after": "42c141fb802ee49a345eb1772865084b8089b890",
 }
+AGENT_OIL = {
+    "before": "839622da20ecd6f2ff19231fa87e743e90fe5c65",
+    "after": "95d73514a1252f0464d1b56a6b6bf77b866a6ec6",
+}
 CRUDE = "8675dda365e4e938fcdbba0887f872546142d05a"
 OJQ = [
     "bootstrap/lib/ascii.oil",
@@ -64,9 +68,9 @@ def gallery(root, repo):
     ).splitlines()
 
 
-def prepare(work, repo):
+def prepare(work, repo, revisions):
     compilers = {}
-    for side, revision in OIL.items():
+    for side, revision in revisions.items():
         root = work / side
         paths = {"bootstrap/SHA256SUMS", SEED}
         if side == "after":
@@ -103,9 +107,9 @@ def prepare(work, repo):
     return compilers, cases
 
 
-def measure(work, repo, core):
+def measure(work, repo, core, revisions):
     root = work / "after"
-    compilers, cases = prepare(work, repo)
+    compilers, cases = prepare(work, repo, revisions)
     inputs = {
         name: {
             "files": list(case.files),
@@ -124,7 +128,7 @@ def measure(work, repo, core):
         for target in language.MACHINES
     }
     reference["gallery/linux-x64"] = (root / "gallery").read_bytes()
-    samples = {key: {side: [] for side in OIL} for key in jobs}
+    samples = {key: {side: [] for side in revisions} for key in jobs}
     env = selfhost.host(core)
     env["filesystem"] = subprocess.check_output(["stat", "-fc", "%T", work], text=True).strip()
     rng = random.Random(RANDOM_SEED)
@@ -134,7 +138,7 @@ def measure(work, repo, core):
         pairs = []
         for key in rng.sample(list(jobs), len(jobs)):
             case, target = jobs[key]
-            sides = rng.sample(list(OIL), 2)
+            sides = rng.sample(list(revisions), 2)
             pairs.append(f"{key}/{sides[0]}")
             for side in sides:
                 elapsed, image = language.invoke(work / side / SEED, root, case, target)
@@ -180,6 +184,8 @@ def main():
         "crude", type=Path, help="local Git repository with the pinned Crude commit"
     )
     parser.add_argument("--core", type=int, default=12)
+    parser.add_argument("--agent", action="store_true",
+                        help="compare 839622d with the agent tooling and parser changes at 95d7351")
     args = parser.parse_args()
     if language.HOST != "linux-x64" or args.core not in os.sched_getaffinity(0):
         parser.error("requires a Linux x64 host and an available logical CPU")
@@ -187,7 +193,9 @@ def main():
     scratch = selfhost.ROOT / "out/next/app-study"
     scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=scratch) as tmp:
-        print(json.dumps(measure(Path(tmp), args.crude, args.core), indent=2, allow_nan=False))
+        revisions = AGENT_OIL if args.agent else OIL
+        report = measure(Path(tmp), args.crude, args.core, revisions)
+        print(json.dumps(report, indent=2, allow_nan=False))
 
 
 if __name__ == "__main__":

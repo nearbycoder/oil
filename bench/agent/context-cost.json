@@ -1,0 +1,183 @@
+{
+  "host": "x86_64",
+  "compiler_sha256": "e10555d1290fdc2c8a049d316a859da7cba6a7839540ed9d718c94440536f504",
+  "tokenizer": "0.14.0",
+  "tool_sources": {
+    "tools/oindex/scan.oil": "07a7616d3656f307ccf3d4986ece8b5fbafe1cf37f239ccf4d52cf1e44893b10",
+    "tools/oindex/declarations.oil": "b9c0454563e299351cef2232cb8087a15f02ce6cf19575d911bfc4ae9aaef8d6",
+    "tools/oindex/links.oil": "2834d2743d144dbc31f07acf645d255148629ecb895ba02f88e8925aa2358c41",
+    "tools/oindex/query.oil": "48bad34e660552f3c9742b86d86c44622815a1c2fb8a7bc71fe16ac08e0dbc0b",
+    "tools/oindex/buffer.oil": "2b1600ed69f103d3dfd531aa8fb244104fc793719130a5489493af088652916e",
+    "tools/oindex/json.oil": "8b3613cf78e558fb1fa3cb69572ffd890f81e68aa9e3092f9f6548a234d4906b",
+    "tools/olint/builtins.oil": "396e660d151703a65aeb7a4578cb78181a90c3ecff19ae154810ae8aaeb291a2",
+    "tools/oindex/rename.oil": "ccad7c5811ccf51c792ec310fc93303436105d5db23e450ec34fdc16a12a1f2c",
+    "tools/oindex/main.oil": "dfb771e8bcaf9444fb82dfdafb4d3c9c2a8217ebf579587524159aeb17cafc14",
+    "tools/oagent/context.oil": "02390bf52b111136a3cfa9a6953c029ed174620c59216ccb1b95af316a3434fc"
+  },
+  "tool_sha256": {
+    "oindex": "9424f5a1edbb8f6f1d8e5e9f0a0f51b7cd90bd25fb38f64142773c8c51cbaafc",
+    "context": "07c8a3e8b1f28b05a2c6d3ffc1286d874ee764df583fe56fa859f846a05410fa"
+  },
+  "results": {
+    "stock": {
+      "directory": "examples/project",
+      "files": {
+        "vendor/stock/order.oil": "249130bcd72ea592951658ec93f1f2e571a148708f815e65544f812d6a2e60ca",
+        "src/receipt.oil": "9bf9f78104ad7002de8a01868f0334a901a02b4671087fd8dc9897a59a0ae127",
+        "src/main.oil": "e2fc92a6b1aa1a1f94fbd524b957849d25a9b19a62662b02b78bec66aa70de79"
+      },
+      "impact": {
+        "receipt": {
+          "total": 8,
+          "matched": 4,
+          "root_bytes": 191,
+          "oindex": {
+            "bytes": 4062,
+            "tokens": {
+              "o200k_base": 1265,
+              "cl100k_base": 1257
+            }
+          },
+          "context": {
+            "bytes": 1060,
+            "tokens": {
+              "o200k_base": 301,
+              "cl100k_base": 300
+            }
+          }
+        },
+        "order": {
+          "total": 8,
+          "matched": 5,
+          "root_bytes": 193,
+          "oindex": {
+            "bytes": 4697,
+            "tokens": {
+              "o200k_base": 1461,
+              "cl100k_base": 1452
+            }
+          },
+          "context": {
+            "bytes": 1236,
+            "tokens": {
+              "o200k_base": 361,
+              "cl100k_base": 361
+            }
+          }
+        }
+      }
+    },
+    "frames": {
+      "directory": "examples/frames",
+      "files": {
+        "src/protocol.oil": "e12a55120a7ab1603242e825dec3f8fb36fa97d69ab7a4e2317a17ba77ff9781",
+        "src/main.oil": "604bd1ac8192da08c493954863423af27259ab1dad034201708e911e25aed226"
+      },
+      "impact": {
+        "decode": {
+          "total": 10,
+          "matched": 2,
+          "root_bytes": 215,
+          "oindex": {
+            "bytes": 2951,
+            "tokens": {
+              "o200k_base": 943,
+              "cl100k_base": 936
+            }
+          },
+          "context": {
+            "bytes": 764,
+            "tokens": {
+              "o200k_base": 231,
+              "cl100k_base": 228
+            }
+          }
+        },
+        "validate": {
+          "total": 10,
+          "matched": 6,
+          "root_bytes": 532,
+          "oindex": {
+            "bytes": 7665,
+            "tokens": {
+              "o200k_base": 2428,
+              "cl100k_base": 2415
+            }
+          },
+          "context": {
+            "bytes": 1887,
+            "tokens": {
+              "o200k_base": 533,
+              "cl100k_base": 531
+            }
+          }
+        }
+      }
+    },
+    "compiler": {
+      "directory": ".",
+      "files": {
+        "oil.oil": "3efefc36454c4f296b4c72334863594dce45a090ed646a0b5e86daa2cd98164e"
+      },
+      "impact": {
+        "lex": {
+          "total": 255,
+          "matched": 3,
+          "root_bytes": 290,
+          "oindex": {
+            "bytes": 12752,
+            "tokens": {
+              "o200k_base": 4078,
+              "cl100k_base": 4070
+            }
+          },
+          "context": {
+            "bytes": 1007,
+            "tokens": {
+              "o200k_base": 332,
+              "cl100k_base": 328
+            }
+          }
+        },
+        "field_index": {
+          "total": 255,
+          "matched": 22,
+          "root_bytes": 183,
+          "oindex": {
+            "bytes": 102306,
+            "tokens": {
+              "o200k_base": 32521,
+              "cl100k_base": 32457
+            }
+          },
+          "context": {
+            "bytes": 4326,
+            "tokens": {
+              "o200k_base": 1250,
+              "cl100k_base": 1242
+            }
+          }
+        },
+        "emit": {
+          "total": 255,
+          "matched": 67,
+          "root_bytes": 175,
+          "oindex": {
+            "bytes": 252656,
+            "tokens": {
+              "o200k_base": 80349,
+              "cl100k_base": 80160
+            }
+          },
+          "context": {
+            "bytes": 12517,
+            "tokens": {
+              "o200k_base": 3657,
+              "cl100k_base": 3650
+            }
+          }
+        }
+      }
+    }
+  }
+}

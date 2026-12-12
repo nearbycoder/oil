@@ -15,9 +15,9 @@ def run(directory, *args, data=b""):
     return subprocess.run(args, cwd=directory, input=data, capture_output=True, timeout=5)
 
 
-def probe(directory, compiler, source):
+def probe(directory, compiler, source, *flags):
     (directory / "main.oil").write_text(source)
-    result = run(directory, compiler, "check", "main.oil", "--json")
+    result = run(directory, compiler, "check", "main.oil", "--json", *flags)
     report = json.loads(result.stdout)
     return {"status": result.returncode, "diagnostics": report["diagnostics"]}
 
@@ -65,6 +65,11 @@ def collect(tmp):
             "boundary": 'use price;\nfn main()->unit needs{stdout}{print(price(5))}',
         }.items()}
 
+    out["call_detail"] = {
+        "missing": probe(tmp, SEED, calls + "(5); }", "--detail"),
+        "wrong": probe(tmp, SEED, calls + '(5,"yes"); }', "--detail"),
+    }
+
     app = ROOT / "bootstrap/examples/telemetry"
     (tmp / "main.oil").write_bytes((app / "main.oil").read_bytes())
     original = (app / "events.oil").read_text()
@@ -72,7 +77,12 @@ def collect(tmp):
     changed = original.replace(fields, "elapsed: u64, time: u64", 1)
     if changed == original:
         raise ValueError("update telemetry fixture")
-    for label, text in [("original", original), ("reordered", changed)]:
+    positional = changed.replace("Sample(time: time, elapsed: elapsed, success: success)",
+                                 "Sample(time, elapsed, success)")
+    if positional == changed:
+        raise ValueError("update labeled constructor fixture")
+    for label, text in [("original", original), ("reordered", changed),
+                        ("reordered_positional", positional)]:
         (tmp / "events.oil").write_text(text)
         out[label] = execute(tmp, label, b"R,100,14,1\nH,101\n")
 
@@ -108,6 +118,14 @@ def collect(tmp):
     owned = ROOT / "bootstrap/lib/owned"
     out["early_return"] = execute(tmp, "owner", libraries=[owned / "table.oil", owned / "owner.oil"])
 
+    source = tmp / "main.oil"
+    text = source.read_text().replace("let written=try own_set(t,w,1,42);\n        own_end(t,w)",
+                                     "own_finish(t,w,own_set(t,w,1,42))")
+    if "own_finish" not in text:
+        raise ValueError("update loan fixture")
+    source.write_text(text)
+    out["finished"] = execute(tmp, "finished", libraries=[owned / "table.oil", owned / "owner.oil"])
+
     project = shutil.copytree(ROOT / "bootstrap/examples/project", tmp / "project")
     main = project / "src/main.oil"
     for label in ("discovered", "renamed"):
@@ -122,6 +140,10 @@ def collect(tmp):
         tests = run(tmp, PROJECT, "test", project, "--timeout", "2")
         tests.check_returncode()
         out[label] = [t["name"] for t in json.loads(tests.stdout)["suite"]["tests"]]
+        if label == "discovered":
+            (tmp / "before.json").write_bytes(tests.stdout)
+    guarded = run(tmp, PROJECT, "test", project, "--timeout", "2", "--baseline", "before.json")
+    out["guarded"] = {"status": guarded.returncode, "baseline": json.loads(guarded.stdout)["baseline"]}
     return out
 
 
