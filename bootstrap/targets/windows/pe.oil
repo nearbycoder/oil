@@ -1,11 +1,11 @@
-// The staged image starts at cell 800000. The cursor is a file offset.
+// Stage the image as packed bytes. The cursor is a file offset.
 // File alignment is 512 bytes and each section starts on a 4 KiB page.
 fn pos() -> u64 needs { native } { cell(11) }
 fn seek(p: u64) -> unit needs { native } { set(11, p) }
 
 fn emit(b: u64) -> unit needs { native } {
-    require(pos() < 3394304, "PE image too large");
-    set(add(800000, pos()), b & 255);
+    require(pos() < IMAGE_LIMIT, "PE image too large");
+    let saved = packed_set(add(IMAGE_BYTES, pos()), b & 255);
     inc(11)
 }
 
@@ -84,7 +84,9 @@ fn host_offset() -> u64 needs { native } {
 // File operations share a 32768-WCHAR path, two owned stream handles
 // and (only for file_read) a private input page. The immutable string
 // arena has a separate eight-byte cursor and never aliases the workspace.
-fn uses_files() -> bool needs { native } { cell(69) != 0 || cell(70) != 0 }
+fn uses_files() -> bool needs { native } {
+    cell(69) != 0 || cell(70) != 0 || cell(81) != 0 || cell(82) != 0
+}
 
 fn string_offset() -> u64 needs { native } {
     let files = if uses_files() { 65552 } else { 0 };
@@ -97,13 +99,23 @@ fn zero_filled() -> u64 needs { native } {
 
 fn reader_slot() -> u64 needs { native } { if uses_args() { 6 } else { 3 } }
 
+fn uses_reader() -> bool needs { native } { uses_stdin() || cell(69) != 0 }
+fn uses_errors() -> bool needs { native } { uses_reader() || cell(81) != 0 || cell(82) != 0 }
+fn uses_file_type() -> bool needs { native } { cell(70) != 0 || cell(82) != 0 }
+
+fn error_slot() -> u64 needs { native } {
+    add(reader_slot(), if uses_reader() { 1 } else { 0 })
+}
+
 fn file_slot() -> u64 needs { native } {
-    add(reader_slot(), if uses_stdin() || cell(69) != 0 { 2 } else { 0 })
+    add(error_slot(), if uses_errors() { 1 } else { 0 })
 }
 
 fn shell_slot() -> u64 needs { native } {
+    // Skip the null thunk after the optional KERNEL32 file functions.
     let count = if uses_files() { 4 } else { 1 };
-    add(file_slot(), add(count, cell(70)))
+    let extra = if uses_file_type() { add(1, cell(82)) } else { 0 };
+    add(file_slot(), add(count, extra))
 }
 
 fn headers() -> unit needs { native } {
@@ -129,7 +141,9 @@ fn headers() -> unit needs { native } {
     half(3); half(33120);
     // Acyclic calls can use one 3,064-byte frame per helper plus main.
     // Allow space for the loader and Win32 calls even at maximum depth.
-    quad(if cell(27) > 256 { 2097152 } else { 1048576 });
+    quad(if cell(27) > 512 { 4194304 } else {
+        if cell(27) > 256 { 2097152 } else { 1048576 }
+    });
     quad(4096); quad(1048576); quad(4096);
     word(0); word(16);
     let dirs = pos();
@@ -148,7 +162,7 @@ fn headers() -> unit needs { native } {
 
 // The loader resolves each import by name through matching 64-bit lookup
 // and address tables. Unwritten cells supply zero hints and terminators.
-// At most 15 thunks with both DLLs and file access. Move the lookup
+// At most 16 thunks with both DLLs and file access. Move the lookup
 // table past the names when the address table can extend beyond +160.
 fn lookup_offset() -> u64 needs { native } { if uses_files() { 800 } else { 160 } }
 
@@ -169,15 +183,14 @@ fn imports() -> unit needs { native } {
     import_name(0, "GetStdHandle");
     import_name(1, "WriteFile");
     import_name(2, "ExitProcess");
-    if uses_stdin() || cell(69) != 0 {
-        import_name(reader_slot(), "ReadFile");
-        import_name(add(reader_slot(), 1), "GetLastError")
-    };
+    if uses_reader() { import_name(reader_slot(), "ReadFile") };
+    if uses_errors() { import_name(error_slot(), "GetLastError") };
     if uses_files() {
         import_name(file_slot(), "MultiByteToWideChar");
         import_name(add(file_slot(), 1), "CreateFileW");
         import_name(add(file_slot(), 2), "CloseHandle");
-        if cell(70) != 0 { import_name(add(file_slot(), 3), "GetFileType") }
+        if uses_file_type() { import_name(add(file_slot(), 3), "GetFileType") };
+        if cell(82) != 0 { import_name(add(file_slot(), 4), "GetFileInformationByHandle") }
     };
     if uses_args() {
         import_name(3, "GetCommandLineW");

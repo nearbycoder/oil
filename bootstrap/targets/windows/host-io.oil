@@ -29,6 +29,24 @@ fn main() -> unit needs { fs, args, stdin, stdout, native } {
     let empty = arg(1);
     let huge = 18446744073709551615;
     expect(read_byte(), 65);
+    rejected(redirect_input("absent"), 2);
+    // Use the final 16 cells. Failed queries must not overwrite them.
+    let before = put_cell(4194287, 54321);
+    expect(size(file_info(data, 4194288, false)), 0);
+    expect(cell(4194287), before);
+    expect(cell(4194288) & 61440, 32768);
+    expect(cell(4194289), 4097);
+    expect(cell(4194303) & 773, 773);
+    let index = cell(4194292);
+    expect(size(file_info(data, 0, true)), 0);
+    expect(cell(4), index);
+    expect(size(file_info(".", 0, false)), 0);
+    expect(cell(0) & 61440, 16384);
+    rejected(file_info(data, huge, false), 22);
+    rejected(file_info(data, 4194289, true), 22);
+    rejected(file_info("absent", 4194288, false), 2);
+    expect(cell(4194289), 4097);
+    expect(cell(4194292), index);
     rejected(file_read("absent", huge, 1), 22);
     rejected(file_read(data, 0, huge), 22);
     rejected(file_read(data, 4194304, 1), 22);
@@ -55,6 +73,12 @@ fn main() -> unit needs { fs, args, stdin, stdout, native } {
     let restored = put_cell(69, 65);
     expect(read_byte(), 66);
     select_file(data, 0);
+    expect(read_byte(), 0);
+    rejected(redirect_input("absent"), 2);
+    expect(read_byte(), 1);
+    expect(size(redirect_input(empty)), 0);
+    expect(read_byte(), 256);
+    expect(size(redirect_input(data)), 0);
     expect(read_byte(), 0);
     select_file(empty, 0);
     expect(size(read_cells(0, 1)), 0);

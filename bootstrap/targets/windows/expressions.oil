@@ -2,7 +2,7 @@
 // current type (0 requests another operand), 23 and 24 hold ordered bounds.
 // A nonzero binding power marks an infix operator. Zero denotes a call
 // or a parenthesized subexpression. Each frame gets two temporary slots.
-fn expression_frame(depth: u64) -> u64 { add(271000, mul(depth, 18)) }
+fn expression_frame(depth: u64) -> u64 { add(537000, mul(depth, 18)) }
 fn frame() -> u64 needs { native } { expression_frame(cell(19)) }
 fn field(i: u64) -> u64 needs { native } { cell(add(frame(), i)) }
 fn save(i: u64, x: u64) -> unit needs { native } { set(add(frame(), i), x) }
@@ -349,14 +349,22 @@ fn stream_operation() -> u64 needs { native } {
     }
 }
 
+fn host_operation() -> u64 needs { native } {
+    if eat("file_read") { 94 } else {
+        if eat("redirect") { 95 } else {
+            if eat("redirect_input") { 97 } else {
+                if eat("file_info") { 98 } else { stream_operation() }
+            }
+        }
+    }
+}
+
 fn workspace_operation() -> u64 needs { native } {
     if eat("cell") { 44 } else {
         if eat("put_cell") { 45 } else {
             if eat("bytes_from_cells") { 92 } else {
-                if eat("fault") { 93 } else {
-                    if eat("file_read") { 94 } else {
-                        if eat("redirect") { 95 } else { stream_operation() }
-                    }
+                if eat("bytes_to_cells") { 96 } else {
+                    if eat("fault") { 93 } else { host_operation() }
                 }
             }
         }
@@ -371,8 +379,9 @@ fn named_operation() -> u64 needs { native } {
 
 fn helper_call(d: u64, slot: u64, name: u64) -> unit needs { native } {
     // Preserve the closing call's source location for cycle diagnostics.
-    set(add(450000, cell(3)), name);
+    let site = cell(3);
     enqueue(50, slot, d);
+    set(add(OP_SOURCES, site), name);
     set(20, return_type(d));
     load_signature_range(d, 16)
 }
@@ -471,13 +480,13 @@ fn user_operand() -> bool needs { native } {
                 set(20, integer_literal(cell(add(constant, 1))));
                 true
             } else {
-                if call { user_call(name, ty) } else { set(0, name); false }
+                if call { user_call(name, ty); true } else { set(0, name); false }
             }
         }
     }
 }
 
-fn user_call(name: u64, ty: u64) -> bool needs { native } {
+fn user_call(name: u64, ty: u64) -> unit needs { native } {
     let d = if ty == 0 { find_helper(name) } else { ty };
     if d != 0 {
         let required = if is_nominal(d) { 0 } else { cell(add(d, 4)) };
@@ -489,30 +498,41 @@ fn user_call(name: u64, ty: u64) -> bool needs { native } {
             push(50, 0);
             save(2, d); save(4, name); save(5, cell(68));
             start_argument(d, 0)
-        };
-        true
+        }
     } else {
-        // argc() is handled by leaf() alongside local loads.
+        // Only call syntax requires args. Bare arg and argc may be locals.
         set(0, name);
-        require(eat("argc"), "unknown function");
-        set(0, name);
-        false
+        if eat("is_arm64") {
+            need("("); need(")");
+            // This always describes the generated Windows x64 program.
+            enqueue(4, 0, 0);
+            set(20, 1);
+            unknown()
+        } else {
+            let count = eat("argc");
+            require(count || eat("arg"), "unknown function");
+            args_begin();
+            if count {
+                need(")");
+                enqueue(6, 0, 0);
+                set(20, 1);
+                unknown()
+            } else { push(7, 0) }
+        }
     }
 }
 
 fn primary() -> unit needs { native } {
     if eat("(") { push(1, 0) } else {
-        if eat("arg") { args_begin(); push(7, 0) } else {
-            let at = cell(0);
-            let op = named_operation();
-            if op != 0 {
-                need("(");
-                push(op, 0);
-                if op >= 20 && op <= 29 { save(7, at) };
-                if op == 63 || op == 64 { skip(); save(7, cell(0)) }
-            } else {
-                if !option_operand() && !user_operand() { set(20, leaf()) }
-            }
+        let at = cell(0);
+        let op = named_operation();
+        if op != 0 {
+            need("(");
+            push(op, 0);
+            if op >= 20 && op <= 29 { save(7, at) };
+            if op == 63 || op == 64 { skip(); save(7, cell(0)) }
+        } else {
+            if !option_operand() && !user_operand() { set(20, leaf()) }
         }
     }
 }
@@ -554,8 +574,9 @@ fn non_numeric_operand() -> unit needs { native } {
         // Preserve the loop head outside the guard proof (fields 9..13).
         save(14, cell(3))
     } else {
-        if eat("fold") {
-            push(61, 0);
+        let counted = eat("for");
+        if counted || eat("fold") {
+            push(if counted { 49 } else { 61 }, 0);
             save(7, identifier());
             need("in"); need("range"); need("(")
         } else {
@@ -599,13 +620,17 @@ fn packed_argument(op: u64) -> bool needs { native } {
     let first = field(2) == 0;
     let view = op >= 83 && op <= 87 && first;
     if op >= 92 {
-        let expected = if first && op != 92 { 3 } else { 1 };
-        require(cell(20) == expected, if expected == 3 { "expected bytes" } else { "expected u64" })
+        if op == 98 && field(6) != 0 {
+            require(cell(20) == 2, "expected bool")
+        } else {
+            let expected = if first && op != 92 { 3 } else { 1 };
+            require(cell(20) == expected, if expected == 3 { "expected bytes" } else { "expected u64" })
+        }
     } else {
         require(cell(20) == (if view { 6 } else { 1 }), "packed argument type mismatch")
     };
-    let unary = op < 72 || op == 84 || op == 85;
-    let ternary = (op >= 74 && op <= 81) || op == 83 || op == 87 || op == 94;
+    let unary = op < 72 || op == 84 || op == 85 || op == 97;
+    let ternary = (op >= 74 && op <= 81) || op == 83 || op == 87 || op == 94 || op == 96 || op == 98;
     if !unary && first {
         need(",");
         left_operand();
@@ -776,15 +801,18 @@ fn finish_packed(op: u64) -> unit needs { native } {
     }
 }
 
-// Cells 69..71 request only the file, redirection and string storage
-// actually used by the program. A diagnostic needs no extra imports.
+// Cells 69..71, 81 and 82 request only the file, redirection and string
+// storage actually used by the program. A diagnostic needs no extra imports.
 fn finish_host(op: u64) -> unit needs { native } {
     require((cell(2) & 2) != 0, "missing native effect");
-    if op >= 94 { require((cell(2) & 16) != 0, "missing fs effect") };
-    if op == 92 || op == 94 { set(30, 1) };
+    if op == 94 || op == 95 || op == 97 || op == 98 { require((cell(2) & 16) != 0, "missing fs effect") };
+    if op == 92 || op == 94 || op == 96 || op == 98 { set(30, 1) };
     if op == 92 { set(71, 1); set(20, 3) };
-    if op == 94 { set(69, 1); set(20, 5) };
+    if op == 94 { set(69, 1) };
     if op == 95 { set(70, 1) };
+    if op == 97 { set(81, 1) };
+    if op == 98 { set(82, 1) };
+    if op == 94 || op >= 96 { set(20, 5) };
     enqueue(op, temporary(), 0);
     unknown()
 }
@@ -943,8 +971,8 @@ fn try_binding(actual: u64, at: u64) -> unit needs { native } {
     let site = cell(3);
     // Share the per-operation source map with calls. A type error may
     // only become apparent at the end of a much larger inferred block.
-    set(add(450000, site), at);
     enqueue(15, field(15), payload_type(actual, false));
+    set(add(OP_SOURCES, site), at);
     save(15, add(site, 2))
 }
 
@@ -955,7 +983,7 @@ fn end_try_block(ty: u64) -> unit needs { native } {
     while field(15) > 1 {
         let site = sub(field(15), 2);
         require_at(cell(add(descriptor(site), 2)) == payload_type(ty, false),
-            "try error type mismatch", cell(add(450000, site)));
+            "try error type mismatch", cell(add(OP_SOURCES, site)));
         save(15, cell(add(descriptor(site), 1)));
         finish_jump(site)
     };
@@ -1029,7 +1057,7 @@ fn start_match(subject: u64) -> u64 needs { native } {
     need("{");
     let state = if cell(19) == 0 {
         add(572000, mul(sub(cell(22), 1), 15))
-    } else { add(269000, mul(sub(cell(19), 1), 15)) };
+    } else { add(535000, mul(sub(cell(19), 1), 15)) };
     let count = if is_enum(subject) { arity(subject) } else { 2 };
     set(state, cell(23)); set(add(state, 1), cell(24));
     set(add(state, 2), subject);
@@ -1183,14 +1211,20 @@ fn conditional_value() -> unit needs { native } {
     let phase = field(6);
     let proof = add(frame(), 9);
     let matching = field(0) == 62;
-    let repeat = field(0) == 68;
+    let counted = field(0) == 49;
+    let repeat = counted || field(0) == 68;
     if phase == 0 {
         save(8, cell(16));
         if matching {
             save(5, start_match(cell(20)))
         } else {
-            require(cell(20) == 2, if repeat { "while requires bool" } else { "if requires bool" });
-            comparison_guard(field(14), proof);
+            if counted {
+                save(14, range_start(field(7), cell(20)));
+                set(proof, 0)
+            } else {
+                require(cell(20) == 2, if repeat { "while requires bool" } else { "if requires bool" });
+                comparison_guard(field(14), proof)
+            };
             if repeat { save(2, 0); save(3, 0) };
             save(5, forward_jump(12))
         };
@@ -1236,12 +1270,11 @@ fn finish_value_arm(matching: bool, repeat: bool, phase: u64, proof: u64) -> uni
     } else {
         if !matching {
             if phase == 1 {
-                require(cell(20) == 4, if repeat { "while requires unit" } else { "missing else" });
                 if repeat {
-                    finish_jumps(add(frame(), 3));
-                    enqueue(11, field(14), 0);
-                    finish_jumps(add(frame(), 2))
-                }
+                    let counted = field(0) == 49;
+                    require(cell(20) == 4, if counted { "for requires unit" } else { "while requires unit" });
+                    close_loop(add(frame(), 2), field(14), counted)
+                } else { require(cell(20) == 4, "missing else") }
             };
             finish_jump(field(5))
         };
@@ -1322,7 +1355,7 @@ fn finish_operand() -> unit needs { native } {
         finish_binding(name, declared, start, cell(20), lo, hi);
         value_body()
     } else {
-        if op == 60 || op == 62 || op == 68 { conditional_value() } else {
+        if op == 49 || op == 60 || op == 62 || op == 68 { conditional_value() } else {
             if op == 61 { fold_value() } else { finish_regular() }
         }
     }

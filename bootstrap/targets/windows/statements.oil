@@ -23,7 +23,7 @@ fn statement() -> unit needs { native } {
 
 // Block frames hold the kind, saved local count, branches and a guard.
 // In loops the last two cells link pending breaks and continues.
-fn block_frame(depth: u64) -> u64 { add(273000, mul(depth, 12)) }
+fn block_frame(depth: u64) -> u64 { add(539000, mul(depth, 12)) }
 fn scope() -> u64 needs { native } { block_frame(cell(22)) }
 
 fn enter(kind: u64) -> unit needs { native } {
@@ -37,15 +37,15 @@ fn enter(kind: u64) -> unit needs { native } {
     }
 }
 
-// Search value frames first. Only a while's body, never its condition,
-// is a target. A statement loop may enclose the entire expression.
+// Search value frames first. Only loop bodies are targets, never a
+// condition or range limit. A statement loop may enclose the expression.
 fn loop_target(at: u64) -> u64 needs { native } {
     let inner = fold i in range(cell(19)) with target = 0 {
         if target != 0 { target } else {
             let p = expression_frame(sub(cell(19), i));
             require_at(cell(p) != 61, "loop control cannot cross fold", at);
             require_at(cell(add(p, 17)) == 0, "loop control with pending operands", at);
-            if cell(p) == 68 && cell(add(p, 6)) != 0 { add(p, 2) } else { 0 }
+            if (cell(p) == 68 || cell(p) == 49) && cell(add(p, 6)) != 0 { add(p, 2) } else { 0 }
         }
     };
     let outer = fold i in range(cell(22)) with target = inner {
@@ -83,14 +83,21 @@ fn conditional(repeat: bool) -> unit needs { native } {
     set(add(scope(), 2), forward_jump(12))
 }
 
-// Evaluate the exclusive limit once and keep it in an unnamed slot
-// immediately before the visible loop index.
 fn range_loop() -> unit needs { native } {
     let name = identifier();
     need("in"); need("range"); need("(");
-    require(expression() == 1, "range requires u64");
-    need(")"); need("{");
+    let ty = expression();
     enter(3);
+    set(add(scope(), 3), range_start(name, ty));
+    set(add(scope(), 2), forward_jump(12));
+    need("{")
+}
+
+// Both statement and value blocks evaluate the exclusive limit once.
+// Save it in an unnamed slot immediately before the visible loop index.
+fn range_start(name: u64, ty: u64) -> u64 needs { native } {
+    require(ty == 1, "range requires u64");
+    need(")");
     let limit = cell(16);
     require(limit <= 62, "no slots for range");
     set(variable(limit), SOURCE_LIMIT);
@@ -101,10 +108,18 @@ fn range_loop() -> unit needs { native } {
     enqueue(4, 0, 0);
     bind(name, 1);
     let loop = cell(3);
-    set(add(scope(), 3), loop);
     enqueue(8, limit, 1);
     enqueue(32, add(limit, 1), 0);
-    set(add(scope(), 2), forward_jump(12))
+    loop
+}
+
+// The body scope has already been released. Continue goes through the
+// increment for ranges, or straight back to the condition for while.
+fn close_loop(exits: u64, head: u64, counted: bool) -> unit needs { native } {
+    finish_jumps(add(exits, 1));
+    if counted { range_advance(add(cell(16), 1)) };
+    enqueue(11, head, 0);
+    finish_jumps(exits)
 }
 
 fn statement_arm() -> unit needs { native } {
@@ -145,10 +160,7 @@ fn close_scope() -> unit needs { native } {
     } else {
         if kind == 1 || kind == 2 || kind == 4 { restore_guard(proof, false) };
         if kind == 3 || kind == 4 {
-            finish_jumps(add(base, 11));
-            if kind == 3 { range_advance(add(cell(16), 1)) };
-            enqueue(11, cell(add(base, 3)), 0);
-            finish_jumps(add(base, 10))
+            close_loop(add(base, 10), cell(add(base, 3)), kind == 3)
         };
         if kind != 5 { finish_jump(jump) };
         set(22, sub(cell(22), 1));
@@ -179,7 +191,7 @@ fn body() -> unit needs { native } {
 
 fn builtin_name() -> bool needs { native } {
     eat("print") || eat("write") ||
-    eat("argc") || eat("arg") || eat("process_exit") || eat("read_byte") || eat("emit_byte") ||
+    eat("argc") || eat("arg") || eat("is_arm64") || eat("process_exit") || eat("read_byte") || eat("emit_byte") ||
     named_operation() != 0
 }
 
@@ -198,18 +210,18 @@ fn invalid_constant_name() -> bool needs { native } {
 // Keep the same constant namespace when compiling shared modules whose
 // callers use additional builtins on Linux.
 fn other_builtin_name() -> bool needs { native } {
-    eat("bytes_remaining") || eat("bytes_to_cells") || eat("capture_begin") || eat("capture_end") ||
+    eat("bytes_remaining") || eat("capture_begin") || eat("capture_end") ||
     eat("cwd") || eat("dir_read") || eat("dir_read_at") || eat("dir_release") || eat("env") ||
-    eat("fault_status") || eat("file_info") || eat("file_info_at") || eat("file_read_at") ||
+    eat("fault_status") || eat("file_info_at") || eat("file_read_at") ||
     eat("file_remove_at") || eat("file_replace_at") || eat("file_write_new") || eat("file_write_new_at") ||
-    eat("has_env") || eat("is_arm64") || eat("local_accept") || eat("local_close") || eat("local_connect") ||
+    eat("has_env") || eat("local_accept") || eat("local_close") || eat("local_connect") ||
     eat("local_listen") || eat("local_poll") || eat("local_read") || eat("local_try_accept") ||
     eat("local_wait") || eat("local_write") || eat("loopback_listen") || eat("loopback_port") ||
     eat("monotonic_ms") || eat("monotonic_ns") || eat("packed_dir_read") || eat("packed_dir_read_at") ||
     eat("packed_dir_scan") || eat("packed_dir_select") || eat("packed_file_info_at") ||
     eat("packed_file_info_in") || eat("packed_remove") || eat("packed_usage_in") ||
     eat("pixel_capacity") || eat("pixel_load") || eat("pixel_store") || eat("print1") || eat("print3") ||
-    eat("read_link") || eat("redirect_input") || eat("stdin_restore") || eat("stdin_save") ||
+    eat("read_link") || eat("stdin_restore") || eat("stdin_save") ||
     eat("stdin_seek") || eat("unix_ms") || eat("write1") || eat("write3") || eat("write_error") || eat("yield_cpu")
 }
 
@@ -344,7 +356,7 @@ fn nominal_declaration(variant: bool) -> unit needs { native } {
 }
 
 fn helper_declaration() -> unit needs { native } {
-    require(cell(27) < helper_limit(), "helper limit");
+    require(cell(27) < HELPER_LIMIT, "helper limit");
     require(!eat("some") && !eat("none"), "duplicate function");
     require(!reserved_name(), "reserved function name");
     let d = helper(cell(27));
@@ -356,6 +368,9 @@ fn helper_declaration() -> unit needs { native } {
     set(add(d, 3), if eat("unit") { 4 } else { type_reference() });
     save_signature_range(d, 16);
     index_body(d);
+    let bucket = helper_bucket(name);
+    set(add(d, 12), cell(bucket));
+    set(bucket, d);
     inc(27)
 }
 
@@ -430,7 +445,7 @@ fn check_cycles() -> unit needs { native } {
                         let callee = cell(add(op, 2));
                         let mark = cell(add(callee, 14));
                         if mark > 1 {
-                            set(0, cell(add(450000, n)));
+                            set(0, cell(add(OP_SOURCES, n)));
                             require(false, "recursive call cycle")
                         };
                         if mark == 0 { visit_helper(callee, d) }
@@ -532,7 +547,7 @@ fn index_functions(entry: u64) -> unit needs { native } {
 }
 
 fn parse() -> unit needs { native } {
-    let entry = helper(helper_limit());
+    let entry = helper(HELPER_LIMIT);
     let total = cell(1);
     collect_declarations();
     for i in range(cell(79)) {

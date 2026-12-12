@@ -1,7 +1,7 @@
 fn input_error(path: bytes, code: u64) -> unit needs { native } {
     append_message(path);
     append_message(": source read errno");
-    let ignored = fault(bytes_from_cells(264000, cell(60)), code);
+    let ignored = fault(bytes_from_cells(DIAGNOSTIC, cell(60)), code);
 }
 
 fn load_source(path: bytes) -> unit needs { native, fs } {
@@ -17,12 +17,11 @@ fn load_source(path: bytes) -> unit needs { native, fs } {
         err(code) { input_error(path, code) }
     };
     // Preserve names for diagnostics without giving the parser the args effect.
-    // Packed path bytes occupy cells 433000..449383.
     let length = len(path);
-    if length > sub(131072, cell(64)) {
-        let ignored = fault("too many source path bytes, limit", 131072);
+    if length > sub(PATH_LIMIT, cell(64)) {
+        let ignored = fault("too many source path bytes, limit", PATH_LIMIT);
     };
-    let base = add(mul(433000, 8), cell(64));
+    let base = add(PATH_BYTES, cell(64));
     let file = source_file(cell(63));
     set(file, start);
     set(add(file, 1), base);
@@ -142,9 +141,8 @@ fn main() -> unit needs { args, fs, native, stdout } {
     compile();
     if checking { process_exit(0) };
     let created = redirect(arg(sub(argc(), 1)), 1);
-    for page in range(add(cell(12), 4095) / 4096) {
-        let offset = mul(page, 4096);
-        let left = sub(cell(12), offset);
-        let sent = write_cells(add(800000, offset), if left < 4096 { left } else { 4096 });
+    match packed_write(IMAGE_BYTES, cell(12)) {
+        ok(n) { if n != cell(12) { process_exit(2) } }
+        err(e) { process_exit(2) }
     }
 }

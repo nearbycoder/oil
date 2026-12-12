@@ -80,7 +80,7 @@ fn host_address() -> u64 needs { native } { add(add(rva(2), 1024), host_offset()
 // on every transfer so redirect in a nested call affects its callers too.
 fn stream_handle(input: bool) -> unit needs { native } {
     code(if input { "488b4c2470" } else { "488b4c2440" });
-    if cell(70) != 0 {
+    if cell(70) != 0 || (input && cell(81) != 0) {
         code("4c8b1d"); relative(add(host_address(), if input { 65536 } else { 65544 }));
         code("4d85db490f45cb")
     }
@@ -281,7 +281,7 @@ fn input_byte() -> unit needs { native } {
     win_call(reader_slot());
     code("85c0");
     let success = branch("0f85");
-    win_call(add(reader_slot(), 1));
+    win_call(error_slot());
     code("83f86d");
     let closed = branch("0f84");
     code("83f826");
@@ -598,7 +598,7 @@ fn block_read(cells: bool) -> unit needs { native } {
     win_call(reader_slot());
     code("85c0");
     let success = branch("0f85");
-    win_call(add(reader_slot(), 1));
+    win_call(error_slot());
     code("83f86d");
     let closed = branch("0f84");
     code("83f826");
@@ -696,6 +696,41 @@ fn snapshot(slot: u64) -> unit needs { native } {
     code("41c6040a004c89d0")
 }
 
+// bytes_to_cells(text, start, capacity). Validate the entire span before
+// scanning RCX. A nonzero byte at offset capacity fails before any store.
+fn copy_text(slot: u64) -> unit needs { native } {
+    first_two(slot);
+    code("41b8000040004929d0");
+    let outside = branch("0f82");
+    code("4c39c0");
+    let invalid = branch("0f87");
+    code("4531c0");
+    let scan = pc();
+    code("42803c0100");
+    let fits = branch("0f84");
+    code("4939c0");
+    let oversized = branch("0f83");
+    code("49ffc0e9"); relative(scan);
+    resolve(fits);
+    // R8 = byte length, R9 = first destination cell. Zero-extend each
+    // byte to a whole u64 and leave the cell after the last byte alone.
+    packed_base();
+    code("4d8d0cd131c0");
+    let copy = pc();
+    code("4c39c0");
+    let copied = branch("0f83");
+    code("0fb61401498914c148ffc0e9"); relative(copy);
+    resolve(copied);
+    result_tag(false);
+    let success = branch("e9");
+    resolve(oversized);
+    native_error(27);
+    let failed = branch("e9");
+    resolve(outside); resolve(invalid);
+    native_error(22);
+    resolve(failed); resolve(success)
+}
+
 // fault never returns. Route the shared writer to STDERR even after
 // redirect, and preserve the full u64 at +56 across the message writes.
 fn diagnostic(slot: u64) -> unit needs { native } {
@@ -713,8 +748,8 @@ fn diagnostic(slot: u64) -> unit needs { native } {
 
 // MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, buf, 32768).
 // Return the conversion failure branch for the caller's own error policy.
-// On success leave CreateFileW's handle (or INVALID_HANDLE_VALUE) in RAX.
-fn open_path(slot: u64, redirecting: bool) -> u64 needs { native } {
+// On success prepare the common CreateFileW arguments for OPEN_EXISTING.
+fn convert_path(slot: u64) -> u64 needs { native } {
     code("b9e9fd0000ba080000004c8b8424"); word(payload_offset(slot));
     code("41b9ffffffff488d05"); relative(host_address());
     code("4889442420c744242800800000");
@@ -723,9 +758,14 @@ fn open_path(slot: u64, redirecting: bool) -> u64 needs { native } {
     let invalid = branch("0f84");
     code("488d0d"); relative(host_address());
     // NULL security attributes and template, FILE_ATTRIBUTE_NORMAL.
-    code("4531c948c744243000000000c744242880000000");
-    // GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING.
-    code("ba0000008041b801000000c744242003000000");
+    code("4531c948c744243000000000c744242880000000c744242003000000");
+    invalid
+}
+
+fn open_path(slot: u64, redirecting: bool) -> u64 needs { native } {
+    let invalid = convert_path(slot);
+    // GENERIC_READ, FILE_SHARE_READ.
+    code("ba0000008041b801000000");
     if redirecting {
         code("837c243800");
         let input = branch("0f84");
@@ -735,6 +775,47 @@ fn open_path(slot: u64, redirecting: bool) -> u64 needs { native } {
     };
     win_call(add(file_slot(), 1));
     invalid
+}
+
+// Share the error mapping for all three recoverable path operations.
+// Call immediately after CreateFileW returns INVALID_HANDLE_VALUE.
+fn open_error() -> unit needs { native } {
+    win_call(error_slot());
+    // ERROR_FILE_NOT_FOUND and ERROR_PATH_NOT_FOUND both mean ENOENT.
+    code("83f802");
+    let missing = branch("0f84");
+    code("83f803");
+    let absent = branch("0f84");
+    code("83f805");
+    let denied = branch("0f84");
+    code("b805000000");
+    let io = branch("e9");
+    resolve(missing); resolve(absent);
+    code("b802000000");
+    let path = branch("e9");
+    resolve(denied);
+    code("b80d000000");
+    resolve(io); resolve(path)
+}
+
+fn select_input() -> unit needs { native } {
+    code("4c8d15"); relative(add(host_address(), 65536));
+    if uses_stdin() {
+        // Discard both the old read cursor and its prefetched byte count.
+        code("488d0d"); relative(add(add(rva(2), 1024), scratch_size()));
+        code("48c70100000000")
+    }
+}
+
+fn install_stream() -> unit needs { native } {
+    // Close only handles we opened. Windows owns the inherited handles
+    // and reclaims the last redirections at process exit.
+    code("498b0a4989024885c9");
+    let first = branch("0f84");
+    win_call(add(file_slot(), 2));
+    code("85c0"); checked("0f85");
+    resolve(first);
+    code("31c0")
 }
 
 fn replace_stream(slot: u64) -> unit needs { native } {
@@ -748,12 +829,7 @@ fn replace_stream(slot: u64) -> unit needs { native } {
     resolve(opened);
     code("837c243800");
     let output = branch("0f85");
-    code("4c8d15"); relative(add(host_address(), 65536));
-    if uses_stdin() {
-        // Discard both the old read cursor and its prefetched byte count.
-        code("488d0d"); relative(add(add(rva(2), 1024), scratch_size()));
-        code("48c70100000000")
-    };
+    select_input();
     let replace = branch("e9");
     resolve(output);
     // Device names such as NUL can bypass CREATE_NEW. Require a disk file
@@ -763,14 +839,96 @@ fn replace_stream(slot: u64) -> unit needs { native } {
     code("83f801"); checked("0f84");
     code("488b4424584c8d15"); relative(add(host_address(), 65544));
     resolve(replace);
-    // Close only handles we opened. Windows owns the inherited handles
-    // and reclaims the last redirections at process exit.
-    code("498b0a4989024885c9");
-    let first = branch("0f84");
+    install_stream()
+}
+
+// Save the single path argument in the same temporary as redirect.
+// An open failure must preserve the handle and all prefetched input.
+fn redirect_reader(slot: u64) -> unit needs { native } {
+    code("48898424"); word(payload_offset(slot));
+    let invalid = open_path(slot, false);
+    code("4883f8ff");
+    let failed = branch("0f84");
+    select_input();
+    install_stream();
+    result_tag(false);
+    let done = branch("e9");
+    resolve(failed);
+    open_error();
+    let error = branch("e9");
+    resolve(invalid);
+    code("b816000000");
+    resolve(error);
+    result_tag(true);
+    resolve(done)
+}
+
+// BY_HANDLE_FILE_INFORMATION reuses the path buffer after CreateFileW.
+// R9 is the destination, R10 is the 52-byte structure. File size and
+// file index each have the high DWORD first. Report only available fields.
+fn store_info(slot: u64) -> unit needs { native } {
+    code("488b8c24"); word(payload_offset(add(slot, 64)));
+    packed_base();
+    code("4d8d0cc94c8d15"); relative(host_address());
+    // Disk file, directory or reparse point. Treat any unopened target
+    // behind a reparse point as a link, even a directory junction.
+    code("b80080000041f70210000000ba004000000f45c2");
+    code("41f70200040000ba00a000000f45c2498901");
+    code("498b422048c1c0204989410831c049894110");
+    code("418b421c49894118498b422c48c1c02049894120");
+    code("418b42284989412831c0");
+    for i in range(9) { code("498941"); emit(mul(add(i, 6), 8)) };
+    // STATX_TYPE | STATX_NLINK | STATX_INO | STATX_SIZE.
+    code("49c7417805030000")
+}
+
+fn query_info(slot: u64) -> unit needs { native } {
+    // Validate all 16 cells before opening. RAX holds the follow flag.
+    code("488b8c24"); word(payload_offset(add(slot, 64)));
+    code("4881f9"); word(4194288);
+    let outside = branch("0f87");
+    code("89442438");
+    let invalid = convert_path(slot);
+    // Metadata access only, share read/write/delete, BACKUP_SEMANTICS
+    // for directories and OPEN_REPARSE_POINT when follow is false.
+    code("31d241b807000000c744242800000002837c243800");
+    let follow = branch("0f85");
+    code("814c242800002000");
+    resolve(follow);
+    win_call(add(file_slot(), 1));
+    code("4883f8ff");
+    let failed = branch("0f84");
+    code("48894424584889c1");
+    win_call(add(file_slot(), 3));
+    code("83f801");
+    let device = branch("0f85");
+    code("488b4c2458488d15"); relative(host_address());
+    win_call(add(file_slot(), 4));
+    let close = branch("e9");
+    resolve(device);
+    code("31c0");
+    resolve(close);
+    code("89442438488b4c2458");
     win_call(add(file_slot(), 2));
-    code("85c0"); checked("0f85");
-    resolve(first);
-    code("31c0")
+    code("85c0");
+    let close_failed = branch("0f84");
+    code("837c243800");
+    let unavailable = branch("0f84");
+    // Only publish metadata after the query and the close both succeed.
+    store_info(slot);
+    result_tag(false);
+    let done = branch("e9");
+    resolve(failed);
+    open_error();
+    let error = branch("e9");
+    resolve(close_failed); resolve(unavailable);
+    code("b805000000");
+    let io = branch("e9");
+    resolve(outside); resolve(invalid);
+    code("b816000000");
+    resolve(error); resolve(io);
+    result_tag(true);
+    resolve(done)
 }
 
 // File reads never touch stdin's cursor or its page. At RSP+56 keep the
@@ -831,26 +989,14 @@ fn whole_file(slot: u64) -> unit needs { native } {
     result_tag(false);
     let done = branch("e9");
     resolve(failed);
-    win_call(add(reader_slot(), 1));
-    // ERROR_FILE_NOT_FOUND and ERROR_PATH_NOT_FOUND both mean ENOENT.
-    code("83f802");
-    let missing = branch("0f84");
-    code("83f803");
-    let path_missing = branch("0f84");
-    code("83f805");
-    let denied = branch("0f84");
+    open_error();
+    let path = branch("e9");
     resolve(close_failed);
     code("b805000000");
     let io = branch("e9");
-    resolve(missing); resolve(path_missing);
-    code("b802000000");
-    let absent = branch("e9");
-    resolve(denied);
-    code("b80d000000");
-    let permission = branch("e9");
     resolve(outside); resolve(too_long); resolve(invalid);
     code("b816000000");
-    resolve(io); resolve(absent); resolve(permission); resolve(error);
+    resolve(io); resolve(path); resolve(error);
     result_tag(true);
     resolve(done)
 }
@@ -885,7 +1031,7 @@ fn lower(i: u64) -> unit needs { native } {
         // Match and try branches preserve the tag and the entire payload.
         if op >= 14 && op <= 16 { code(if op == 16 { "85d20f84" } else { "85d20f85" }) };
         if op == 17 { code("4883f8"); emit(cell(add(d, 2))); code("0f85") }; // cmp rax,tag; jne
-        relative(cell(add(400000, value)))
+        relative(cell(add(OP_ADDRESSES, value)))
     };
     if op == 18 { code("48f7d8") };
     if op >= 20 && op <= 29 { arithmetic(op, value, cell(add(d, 2)) == I64) };
@@ -924,13 +1070,16 @@ fn lower(i: u64) -> unit needs { native } {
     if op == 92 { snapshot(value) };
     if op == 93 { diagnostic(value) };
     if op == 94 { whole_file(value) };
-    if op == 95 { replace_stream(value) }
+    if op == 95 { replace_stream(value) };
+    if op == 96 { copy_text(value) };
+    if op == 97 { redirect_reader(value) };
+    if op == 98 { query_info(value) }
 }
 
 fn lower_range(start: u64, end: u64) -> unit needs { native } {
     for i in range(sub(end, start)) {
         let n = add(start, i);
-        set(add(400000, n), pc());
+        set(add(OP_ADDRESSES, n), pc());
         lower(n)
     }
 }
@@ -997,7 +1146,7 @@ fn program() -> unit needs { native } {
     };
     if uses_args() { arguments() };
     lower_range(cell(28), cell(3));
-    set(add(400000, cell(3)), pc());
+    set(add(OP_ADDRESSES, cell(3)), pc());
     code("31c0");
     set(17, pc());
     if uses_args() {
@@ -1030,11 +1179,11 @@ fn compile() -> unit needs { native } {
     layout(3, pdata, pdata);
     layout(4, 12, 12);
     set(12, add(raw(4), span(4)));
-    require(cell(12) <= 3394304, "PE image too large");
+    require(cell(12) <= IMAGE_LIMIT, "PE image too large");
     program();
     require(pos() == add(raw(0), size), "PE layout changed");
     seek(raw(1));
-    for i in range(cell(4)) { emit(packed_get(add(literal_base(), i))) };
+    for i in range(cell(4)) { emit(packed_get(add(LITERAL_BYTES, i))) };
     imports();
     metadata();
     headers()

@@ -12,6 +12,7 @@ from itertools import product
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+SOURCE_LIMIT = 512 * 1024
 TYPED_TESTS = HERE / "../../tests/typed"
 CONST_TESTS = HERE / "../../tests/const"
 SIGNED_TESTS = HERE / "../../tests/signed-native"
@@ -52,8 +53,9 @@ def check_enum_dispatch(code):
 
 
 def check_pe(blob, uses_args, uses_stdin=False, helpers=0, cells=False, output_page=False,
-             extended=False, file_read=False, redirect=False, snapshots=False, enum_dispatch=False):
-    files = file_read or redirect
+             extended=False, file_read=False, redirect=False, snapshots=False, enum_dispatch=False,
+             redirect_input=False, file_info=False):
+    files = file_read or redirect or redirect_input or file_info
     zeroed = (131072 * uses_args + 33554432 * cells + 4112 * uses_stdin + 4096 * output_page
               + 65552 * files + 4096 * file_read + 8388616 * snapshots)
     def unpack(code, offset):
@@ -74,7 +76,7 @@ def check_pe(blob, uses_args, uses_stdin=False, helpers=0, cells=False, output_p
     assert unpack("QII", opt + 24) == (0x140000000, 4096, 512)
     assert unpack("HH", opt + 68) == (3, 0x8160)
     # Stack and heap reserve/commit sizes, loader flags and directory count.
-    reserve = (2 if helpers > 256 else 1) << 20
+    reserve = (4 if helpers > 512 else 2 if helpers > 256 else 1) << 20
     assert unpack("4Q2I", opt + 72) == (reserve, 4096, 1 << 20, 4096, 0, 16)
     sections = {}
     file_pos, address = word(opt + 60), 4096
@@ -118,11 +120,15 @@ def check_pe(blob, uses_args, uses_stdin=False, helpers=0, cells=False, output_p
         dlls["KERNEL32.dll"] += ["GetCommandLineW", "WideCharToMultiByte", "LocalFree"]
         dlls["SHELL32.dll"] = ["CommandLineToArgvW"]
     if uses_stdin or file_read:
-        dlls["KERNEL32.dll"] += ["ReadFile", "GetLastError"]
+        dlls["KERNEL32.dll"].append("ReadFile")
+    if uses_stdin or file_read or redirect_input or file_info:
+        dlls["KERNEL32.dll"].append("GetLastError")
     if files:
         dlls["KERNEL32.dll"] += ["MultiByteToWideChar", "CreateFileW", "CloseHandle"]
-    if redirect:
+    if redirect or file_info:
         dlls["KERNEL32.dll"].append("GetFileType")
+    if file_info:
+        dlls["KERNEL32.dll"].append("GetFileInformationByHandle")
     assert entry(1) == (imports, (len(dlls) + 1) * 20)
     expected_iat = imports + 64
     for j, (name, symbols) in enumerate(dlls.items()):
@@ -194,13 +200,15 @@ def check_pe(blob, uses_args, uses_stdin=False, helpers=0, cells=False, output_p
 
 
 def reject_damaged(blob, uses_args, uses_stdin, helpers, cells, output_page, extended,
-                   file_read=False, redirect=False, snapshots=False, enum_dispatch=False):
+                   file_read=False, redirect=False, snapshots=False, enum_dispatch=False,
+                   redirect_input=False, file_info=False):
     """Exercise the independent checks on bad images without executing them."""
     def u32(pos):
         return struct.unpack_from("<I", blob, pos)[0]
 
     profile = (uses_args, uses_stdin, helpers, cells, output_page, extended,
-               file_read, redirect, snapshots, enum_dispatch)
+               file_read, redirect, snapshots, enum_dispatch, redirect_input, file_info)
+    files = file_read or redirect or redirect_input or file_info
     check_pe(blob, *profile)
     pe = u32(60)
     opt = pe + 24
@@ -225,7 +233,7 @@ def reject_damaged(blob, uses_args, uses_stdin, helpers, cells, output_page, ext
         "code RVA": section + 12, "raw section offset": section + 40 + 20,
         "writable code": section + 39, "prologue": text,
         "import DLL": imports + 256, "write symbol": imports + 322,
-        "import lookup": imports + (800 if file_read or redirect else 160), "import address": imports + 64,
+        "import lookup": imports + (800 if files else 160), "import address": imports + 64,
         "exit status mask": main_end - 10, "ExitProcess target": main_end - 5,
         "unwind address": unwind + 8, "allocation size": recipes + 6,
         "allocation high byte": recipes + 7,
@@ -242,14 +250,17 @@ def reject_damaged(blob, uses_args, uses_stdin, helpers, cells, output_page, ext
         mutations["enum skip"] = test + 6
         mutations["enum exit"] = test + 10 + u32(test + 6) - 4
     if uses_args:
-        shell_slot = 7 + 2 * (uses_stdin or file_read) + 3 * (file_read or redirect) + redirect
+        shell_slot = (7 + (uses_stdin or file_read) + (uses_stdin or file_read or redirect_input or file_info)
+                      + 3 * files + (redirect or file_info) + file_info)
         argv_thunk = imports + 64 + shell_slot * 8
         mutations.update({"shell DLL": imports + 272, "argv thunk": argv_thunk})
-    if file_read or redirect:
+    if files:
         for symbol in (b"MultiByteToWideChar", b"CreateFileW", b"CloseHandle"):
             mutations[symbol.decode()] = blob.index(symbol, imports)
-    if redirect:
+    if redirect or file_info:
         mutations["GetFileType"] = blob.index(b"GetFileType", imports)
+    if file_info:
+        mutations["GetFileInformationByHandle"] = blob.index(b"GetFileInformationByHandle", imports)
     for label, offset in mutations.items():
         damaged = bytearray(blob)
         damaged[offset] ^= 0x80 if label == "writable code" else 1
@@ -285,9 +296,10 @@ def signed_cases():
             program = "\n".join(line for line in program.splitlines() if "capture_" not in line)
         cases.append((program.encode(), output, 0))
 
-    # The full matrix exceeds the PE source and operation limits. Split
-    # at helper boundaries, preserving the calls and Python output order.
+    # Keep the original split cases and also exercise the full matrix
+    # as one translation unit beyond the former 256 KiB source limit.
     source, output, rejected = tests["arithmetic"]()
+    cases.append((source.encode(), output, 0))
     main = "fn main()->unit needs{stdout}{"
     helpers, body = source.split(main)
     functions = re.findall(r"^fn test\d+.*?^\}\n", helpers, re.M | re.S)
@@ -468,6 +480,39 @@ def guards():
 
 
 def host_cases():
+    # Query-only and redirect-only images have no ReadFile import.
+    yield (b'fn main()->unit needs{fs,native,stdout}{match file_info(".",4194288,false){'
+           b'ok(n){print(cell(4194288)&61440)}err(e){print(e)}}}', b"16384\n", 0)
+    yield (b'fn main()->unit needs{fs,native,stdout}{match redirect_input(""){'
+           b'ok(n){print(n)}err(e){print(e)}}}', b"2\n", 0)
+    # A failed copy must not touch a valid prefix. Successful writes
+    # widen each byte, omit the terminator and preserve stable snapshots.
+    yield (b"""
+        fn report(r:result)->unit needs{stdout}{
+            match r{ok(n){print(n)}err(e){write("E");print(e)}}
+        }
+        fn main()->unit needs{native,stdout}{
+            let end=4194304;
+            let huge=18446744073709551615;
+            let sentinel=put_cell(4194303,huge);
+            report(bytes_to_cells("ab",4194303,1));
+            report(bytes_to_cells("a",4194303,2));
+            report(bytes_to_cells("",end,0));
+            report(bytes_to_cells("a",end,0));
+            report(bytes_to_cells("",huge,0));
+            report(bytes_to_cells("",1,huge));
+            print(cell(4194303));
+            report(bytes_to_cells("\xc3\xa9",4194301,3));
+            print(cell(4194301));print(cell(4194302));print(cell(4194303));
+            let saved=bytes_from_cells(4194301,2);
+            report(bytes_to_cells(saved,4194302,2));
+            print(bytes_from_cells(4194302,2))
+        }
+    """, b"E27\nE22\n0\nE27\nE22\nE22\n18446744073709551615\n2\n195\n169\n"
+         b"18446744073709551615\n2\n\xc3\xa9\n", 0)
+    yield (b'fn main()->unit needs{native,stdout}{match bytes_to_cells("' + b"z" * 70000 +
+           b'",1930000,70000){ok(n){print(n);print(cell(1999999))}err(e){print(e)}}}',
+           b"70000\n122\n", 0)
     # Standalone imports and a valid one-past-end zero-length snapshot.
     yield (b'fn main()->unit needs{fs,native,stdout}{match file_read("",4194304,1){'
            b'ok(n){print(n)}err(e){print(e)}}}', b"22\n", 0)
@@ -1524,14 +1569,21 @@ def forward_cases():
         b'fn finish(code:u64)->unit needs{native}{process_exit(code)}'
         b'fn next(n:u64)->u64{wrap_add(n,1)}',
     ), [], b'}"//{10\n', 3
-    # Fill all 512 descriptors and 8,192 parameters. Forward calls keep
-    # every extended frame live at once. The literal must survive indexing.
+    # Preserve the 512-helper case and cross both stack reserve thresholds.
+    for count in (256, 257, 512, 513, 1024):
+        yield helper_chain(count), [], b"deep 15\n", 0
+
+
+def helper_chain(count, cycle=False):
+    # At 1,024 helpers every parameter row is full and every extended
+    # frame is live. A back edge here also needs a late source-map entry.
     params = ",".join(f"p{i}:u64" for i in range(16))
     args = ",".join(f"p{i}" for i in range(16))
     values = ",".join(map(str, range(16)))
-    chain = "".join(f"fn step{i}({params})->u64{{step{i+1}({args})}}" for i in range(511))
-    yield (f'fn main()->unit needs{{stdout}}{{write("deep ");print(step0({values}))}}'
-           f"{chain}fn step511({params})->u64{{p15}}").encode(), [], b"deep 15\n", 0
+    chain = "".join(f"fn step{i}({params})->u64{{step{i+1}({args})}}" for i in range(count - 1))
+    last = f"step0({args})" if cycle else "p15"
+    return (f'fn main()->unit needs{{stdout}}{{write("deep ");print(step0({values}))}}'
+            f"{chain}fn step{count-1}({params})->u64{{{last}}}").encode()
 
 
 def verify_rebuild(folder, runners, seed, wine, env, sources):
@@ -1567,6 +1619,13 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
         return images[0]
 
     compiler = cross_build("oil-pe", sources)
+    # Compile the unmodified bootstrap source. This PE runs on Windows
+    # and emits Linux ELF, independently of the PE generator's own rebuild.
+    shutil.copyfile(HERE / "../../oil.oil", work / "oil.oil")
+    linux_compiler = cross_build("oil-linux", ["oil.oil"])
+    linux_helpers = len(re.findall(rb"^fn ", (work / "oil.oil").read_bytes(), re.M)) - 1
+    for arch in ("x64", "arm64"):
+        invoke([seed, "build", "oil.oil", "-o", f"linux-{arch}.bin", "--target", f"linux-{arch}"])
     count = cross_build("count", words)
     io = cross_build("host-io", ["host-io.oil"])
     narrow = cross_build("narrow", ["narrow.oil"])
@@ -1600,16 +1659,23 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
         invoke([seed, "build", path, "-o", name])
         invoke(["./" + name], output=path.with_name("stdout").read_bytes())
     helpers = sum(len(re.findall(rb"^fn ", (work / name).read_bytes(), re.M)) for name in sources) - 1
-    host_features = dict(uses_args=True, cells=True, output_page=True, file_read=True,
-                         redirect=True, snapshots=True)
-    damaged = reject_damaged(compiler, uses_stdin=False, helpers=helpers, extended=True, **host_features)
-    damaged += reject_damaged(io, uses_stdin=True, helpers=4, extended=False, **host_features)
+    host_features = dict(uses_args=True, cells=True, redirect=True, snapshots=True)
+    damaged = reject_damaged(compiler, uses_stdin=False, helpers=helpers, extended=True,
+                             output_page=False, file_read=True, **host_features)
+    damaged += reject_damaged(linux_compiler, uses_stdin=True, helpers=linux_helpers, extended=True,
+                              output_page=False, redirect_input=True, file_info=True, **host_features)
+    damaged += reject_damaged(io, uses_stdin=True, helpers=4, extended=False, output_page=True,
+                              file_read=True, redirect_input=True, file_info=True, **host_features)
     damaged += reject_damaged(enums, False, False, 1, False, False, True, enum_dispatch=True)
     check_pe(narrow, False, helpers=4, extended=True)
     check_pe(temperature, False, helpers=3, extended=True)
     check_pe(count, True, helpers=2)
     print(f"Generated Windows x64 oil-pe.exe on {', '.join(runners)} "
           f"({len(compiler)} bytes, SHA-256 {hashlib.sha256(compiler).hexdigest()})")
+
+    print(f"Generated oil-linux.exe from oil.oil on {', '.join(runners)} "
+          f"({linux_helpers} helpers, {len(linux_compiler)} bytes, "
+          f"SHA-256 {hashlib.sha256(linux_compiler).hexdigest()})")
 
     # Compare both runtimes on a multi-page binary transfer, including
     # helper redirects, prefetched stdin, stable strings and fault on stderr.
@@ -1640,6 +1706,28 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
         assert (work / image).read_bytes() == compiler, image
         previous = image
     rebuilt = [wine, previous]
+    invoke([*rebuilt, "build", "oil.oil", "-o", "rebuilt-linux.exe"])
+    assert (work / "rebuilt-linux.exe").read_bytes() == linux_compiler
+    cross = [wine, "rebuilt-linux.exe"]
+    invoke(cross, data=(work / "oil.oil").read_bytes(), output=(work / "linux-x64.bin").read_bytes())
+    for arch in ("x64", "arm64"):
+        image = f"via-wine-{arch}"
+        invoke([*cross, "build", "oil.oil", "-o", image, "--target", f"linux-{arch}"])
+        assert (work / image).read_bytes() == (work / f"linux-{arch}.bin").read_bytes(), image
+    # Real sibling imports exercise file_info and successful input changes.
+    # Compare source maps as well as the output of the Linux code generator.
+    for name, command in (("native", [seed]), ("pe", cross)):
+        invoke([*command, "build", "--map", name + ".map", root, "-o", name + ".elf",
+                "--target", "linux-x64"])
+    for ext in ("map", "elf"):
+        assert (work / ("native." + ext)).read_bytes() == (work / ("pe." + ext)).read_bytes()
+    (work / "missing-import.oil").write_text("use absent; fn main()->unit{}")
+    for path in ("absent.oil", "missing-import.oil"):
+        args = ["check", "--json", path]
+        expected = subprocess.run([seed, *args], cwd=work, capture_output=True, timeout=15)
+        assert expected.returncode == 2 and b'"errno":2' in expected.stdout
+        assert invoke([*cross, *args], 2, output=expected.stdout) == expected.stderr
+    print("Wine-built PE compiler reproduced both Linux compilers, an imported ELF, map and diagnostics")
     program = "compter café.exe"
     invoke([*rebuilt, "build", *words, "-o", program])
     assert (work / program).read_bytes() == count
@@ -1685,9 +1773,11 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     (work / "invalid-path.oil").write_bytes(
         b'fn main()->unit needs{native,fs,stdout}{let x=put_cell(0,255);'
         b'let path=bytes_from_cells(0,1);match file_read(path,0,1){'
+        b'ok(n){print(n)}err(e){print(e)}};match file_info(path,0,false){'
+        b'ok(n){print(n)}err(e){print(e)}};match redirect_input(path){'
         b'ok(n){print(n)}err(e){print(e)}};let y=redirect(path,1);print(3)}')
     invoke([*rebuilt, "build", "invalid-path.oil", "-o", "invalid-path.exe"])
-    invoke([wine, "invalid-path.exe"], 2, output=b"22\n")
+    invoke([wine, "invalid-path.exe"], 2, output=b"22\n22\n22\n")
     assert not (work / "\ufffd").exists()
 
     # Match byte positions and stderr exactly, including later files,
@@ -1710,7 +1800,7 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
                              (b"record R(n:u8);enum E{V(R)}\nfn f()->E{E.V(R(256))}",
                               b"field outside declared range"),
                              (b"// \0", b"NUL in source"),
-                             (b" " * 262144, b"source read errno 27")]:
+                             (b" " * SOURCE_LIMIT, b"source read errno 27")]:
         if contents is not None:
             (work / part).write_bytes(contents)
         paths = [main, part]
@@ -1719,7 +1809,7 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
         assert invoke([*rebuilt, "check", *paths], 2) == expected
         assert invoke([*rebuilt, "build", *paths, "-o", "invalid.exe"], 2) == expected
         assert not (work / "invalid.exe").exists()
-    (work / main).write_bytes(b"fn main()->unit{}".ljust(262143))
+    (work / main).write_bytes(b"fn main()->unit{}".ljust(SOURCE_LIMIT - 1))
     (work / part).write_bytes(b"")
     invoke([*rebuilt, "check", main, part])
     print("Two byte-identical Windows x64 self-rebuilds, signed and narrow integers, guarded enums, "
@@ -1737,7 +1827,8 @@ def write_bundle(folder, cases, sources):
         "mkdir actual || exit /b 1",
     ]
     for name in [*sources, "oil-pe.exe", "count.exe", "word-count.oil", "words.oil",
-                 "temperature.oil", "guards.oil", "wildcards.oil", "protocol.exe"]:
+                 "temperature.oil", "guards.oil", "wildcards.oil", "protocol.exe",
+                 "oil.oil", "oil-linux.exe", "linux-x64.bin", "linux-arm64.bin"]:
         shutil.copyfile(folder.parent / "rebuild" / name, folder / name)
     shutil.copytree(CONST_TESTS / "protocol", folder / "protocol")
     (folder / "protocol.bin").write_bytes(PROTOCOL_OUTPUT)
@@ -1755,7 +1846,22 @@ def write_bundle(folder, cases, sources):
         'if not "%errorlevel%"=="0" goto failed',
         r"fc.exe oil-pe.exe actual\stage3.exe >nul",
         "if errorlevel 1 goto failed",
+        "set test=oil-linux",
+        r".\actual\stage3.exe build oil.oil -o actual\oil-linux.exe",
+        'if not "%errorlevel%"=="0" goto failed',
+        r"fc.exe oil-linux.exe actual\oil-linux.exe >nul",
+        "if errorlevel 1 goto failed",
     ])
+    for arch in ("x64", "arm64"):
+        commands.extend([
+            f"set test=linux-{arch}",
+            fr".\actual\oil-linux.exe build oil.oil -o actual\linux-{arch}.bin --target linux-{arch}",
+            'if not "%errorlevel%"=="0" goto failed',
+            fr"fc.exe linux-{arch}.bin actual\linux-{arch}.bin >nul",
+            "if errorlevel 1 goto failed",
+            fr"del actual\linux-{arch}.bin",
+        ])
+    commands.append(r"del actual\oil-linux.exe")
     for name in ("temperature", "enums", "guards", "wildcards", "options"):
         commands.extend([
             f"set test={name}",
@@ -1838,8 +1944,47 @@ def run(folder, host, sources):
     values = [255 + 65535 + maximum, 65535 + maximum, maximum // 7, maximum**2, 255]
     constants = runpy.run_path(str(CONST_TESTS / "verify.py"))
     signed, signed_failures = signed_cases()
+    # Exactly 300,000 literal bytes including the initial LF and both
+    # terminators. The first print takes four operations, the conditional
+    # takes three and each skipped print takes three. Its exit jumps to
+    # operation 65,536, immediately past the last descriptor.
+    full_image = (b'fn main()->unit needs{stdout}{print(len("' + b'x' * 299997 +
+                  b'"));if !true{' + b'print(-1);' * 21843 + b'}}')
+    assert len(full_image) < SOURCE_LIMIT
     fixed = [
+        (full_image.ljust(SOURCE_LIMIT), b"299997\n", 0),
         range_guards(),
+        # A range in a value block evaluates its limit once, scopes the
+        # index, and routes break and continue to the innermost loop.
+        (b"""
+            fn count()->u64[5..=5] needs{stdout}{write("limit ");5}
+            fn total()->u64 needs{stdout,native}{
+                let arg=42;
+                for i in range(count()){
+                    let bounded:u64[0..=4]=i;
+                    if i==1{continue};
+                    if i==4{break};
+                    let n=if i>0{
+                        for j in range(3){
+                            if j==1{continue};
+                            write(j)
+                        };
+                        i
+                    }else{0};
+                    let v=put_cell(0,wrap_add(cell(0),n));
+                };
+                let i=arg;
+                wrap_add(i,cell(0))
+            }
+            fn main()->unit needs{stdout,native}{
+                print(total());
+                let x=fold j in range(2) with a=0{
+                    for k in range(2){if k==0{continue};write(j)};
+                    wrap_add(a,1)
+                };
+                print(x)
+            }
+        """, b"limit 020247\n012\n", 0),
         *signed,
         *constant_cases(folder, runners, constants),
         (narrow, b"".join(f"{n}\n".encode() for n in values), 0),
@@ -1891,7 +2036,7 @@ def run(folder, host, sources):
          b'\n918446744073709551615\nA\r\n\t\\"\n', 0),
         (b'fn main()->unit needs{stdout}{print("' + b'a' * 65537 + b'")}',
          b'a' * 65537 + b'\n', 0),
-        ('fn main()->unit needs{stdout}{print("東京 🏁")} //'.encode().ljust(262144),
+        ('fn main()->unit needs{stdout}{print("東京 🏁")} //'.encode().ljust(SOURCE_LIMIT),
          "東京 🏁\n".encode(), 0),
         (b'fn main()->unit needs{stdout}{' + b'write("abc");' * 500 + b'}',
          b'abc' * 500, 0),
@@ -2018,6 +2163,31 @@ def run(folder, host, sources):
     ]
     bad = [
         b'fn main()->unit needs{fs,fs}{}',
+        b'fn f()->u64{for i in range(true){};0}fn main()->unit{}',
+        b'fn f()->u64{for i in range(1){i};0}fn main()->unit{}',
+        b'fn f()->u64{for i in range(3){};i}fn main()->unit{}',
+        b'fn f()->u64{for i in range(2){let n=1/i;};0}fn main()->unit{}',
+        b'fn f()->u64{for i in range(2){let n=fold j in range(1) with a=0{break;a};};0}'
+        b'fn main()->unit{}',
+        b'fn main()->unit{let n=is_arm64(1);}',
+        b'fn main()->unit{let n=bytes_to_cells("x",0,1);}',
+        b'fn main()->unit needs{native}{let n=bytes_to_cells(0,0,1);}',
+        b'fn main()->unit needs{native}{let n=bytes_to_cells("x",true,1);}',
+        b'fn main()->unit needs{native}{let n=bytes_to_cells("x",0,false);}',
+        b'fn main()->unit needs{native}{let n=bytes_to_cells("x",0);}',
+        b'fn main()->unit needs{native}{let n:u64=bytes_to_cells("x",0,1);}',
+        b'fn main()->unit needs{native}{let n=redirect_input("x");}',
+        b'fn main()->unit needs{fs}{let n=redirect_input("x");}',
+        b'fn main()->unit needs{fs,native}{let n=redirect_input(0);}',
+        b'fn main()->unit needs{fs,native}{let n=redirect_input("x",0);}',
+        b'fn main()->unit needs{fs,native}{let n:u64=redirect_input("x");}',
+        b'fn main()->unit needs{native}{let n=file_info("x",0,false);}',
+        b'fn main()->unit needs{fs}{let n=file_info("x",0,false);}',
+        b'fn main()->unit needs{fs,native}{let n=file_info(0,0,false);}',
+        b'fn main()->unit needs{fs,native}{let n=file_info("x",false,true);}',
+        b'fn main()->unit needs{fs,native}{let n=file_info("x",0,1);}',
+        b'fn main()->unit needs{fs,native}{let n=file_info("x",0);}',
+        b'fn main()->unit needs{fs,native}{let n:u64=file_info("x",0,false);}',
         b'fn main()->unit needs{native}{let x=file_read("x",0,1);}',
         b'fn main()->unit needs{fs}{let x=file_read("x",0,1);}',
         b'fn main()->unit needs{fs,native}{let x=file_read(1,0,1);}',
@@ -2213,7 +2383,7 @@ def run(folder, host, sources):
         b'fn main()->unit needs{stdout}{print("a\0b")}',
         b'fn main()->unit{}// nul \0 in comment',
         b'fn main()->unit needs{stdout}{print("\\q")}',
-        b"fn main()->unit{} fn main()->unit{}", b"fn main()->unit{}" + b" " * 262144,
+        b"fn main()->unit{} fn main()->unit{}", b"fn main()->unit{}" + b" " * SOURCE_LIMIT,
         b"fn main()->unit needs{stdout}{print(1)write(2)}",
         b"fn main()->unit needs{stdout}{print(1x)}",
         b"fn main()->unit needs{stdout}{print(arg(0))}",
@@ -2318,23 +2488,33 @@ def run(folder, host, sources):
 
     seed = HERE.parents[1] / "seeds" / ("oil-linux-" + host)
     damaged_host = verify_rebuild(folder, runners, seed, wine, env, sources)
-    # PE stops at unsupported declarations and at the 513th helper.
-    # Its stdout effect check runs before reading the argument.
+    # Some unsupported declarations and missing effects fail earlier in PE.
     earlier = {
         "invalid type argument": b"unsupported type parameters",
         "expected unrestricted callback scalar": b"unknown type",
         "export requires scalar parameters": b": fn at byte 0",
         "export requires scalar return": b": fn at byte 0",
-        "too many indexed parameters (limit 8192)": b"helper limit",
-        "too many signature ranges": b"helper limit",
         "missing effect": b"missing stdout effect",
     }
-    matched_signed = 0
+    matched_signed = wider_signatures = 0
     for marked, message in signed_failures:
         source.write_text(marked.replace("@", "") + " fn main()->unit{}")
         at = marked.index("@")
         native = check_source([seed], 2)
         assert native == f"{message} {at}\n".encode(), (marked[-120:], native)
+        # Linux has 8,192 indexed parameters and signature ranges each.
+        # PE stores the type and interval in every parameter row.
+        if message in ("too many indexed parameters (limit 8192)", "too many signature ranges"):
+            wider_signatures += 1
+            images = []
+            for command in runners.values():
+                assert not check_source(command, 0)
+                assert not compile_image(command, 0)
+                images.append(artifact.read_bytes())
+                artifact.unlink()
+                check_pe(images[-1], False, helpers=513, extended=True)
+                assert images[-1] == images[0]
+            continue
         rejected = reject_sources([source])
         if message in earlier:
             assert earlier[message] in rejected, (marked[-120:], rejected)
@@ -2342,7 +2522,8 @@ def run(folder, host, sources):
             assert message.encode() in rejected and rejected.endswith(f" at byte {at}\n".encode()), (
                 marked[-120:], rejected)
             matched_signed += 1
-    print(f"Checked {len(signed_failures)} i64 rejections, {matched_signed} with matching reasons and "
+    assert wider_signatures == 2
+    print(f"Checked {len(signed_failures) - wider_signatures} i64 rejections, {matched_signed} with matching reasons and "
           f"byte offsets on Linux, and {sum(len(out.splitlines()) for _, out, _ in signed)} expected lines")
     main = constants["MAIN"]
     for rejected_constants, (marked, message) in enumerate(constant_rejections(constants), 1):
@@ -2364,9 +2545,18 @@ def run(folder, host, sources):
         if name == "shadow.oil":
             message = "duplicate or shadowed local"
         assert message.encode() in reject_sources([path]), name
-    source.write_bytes(b'fn main()->unit{}' + b''.join(
-        f'fn f{i}()->unit{{}}'.encode() for i in range(513)))
-    assert b"helper limit" in reject_sources([source])
+    chain = helper_chain(1024)
+    source.write_bytes(chain + b"fn extra()->unit{}")
+    assert reject_sources([source]).endswith(f"helper limit at byte {len(chain) + 3}\n".encode())
+    cycle = helper_chain(1024, cycle=True)
+    source.write_bytes(cycle)
+    at = cycle.rindex(b"step0(")
+    assert reject_sources([source]).endswith(f"recursive call cycle at byte {at}\n".encode())
+    print("Checked 1,024 nested helpers, 16,384 parameters, a deep cycle and helper 1,025")
+    source.write_bytes(full_image.replace(b"!true", b"!!false"))
+    assert b"too many operations" in reject_sources([source])
+    source.write_bytes(full_image.replace(b'len("', b'len("x'))
+    assert b"too many literal bytes" in reject_sources([source])
     rejected_ranges = check_ranges()
     source.write_bytes(nested_arguments(9))
     assert b"argument temporary limit" in reject_sources([source])
@@ -2452,16 +2642,21 @@ def run(folder, host, sources):
             assert not check_source(command, 0, paths)
             assert not compile_image(command, 0, paths)
             images.append(artifact.read_bytes())
+            if program.startswith(full_image):
+                assert len(images[-1]) > 3394304  # The old unpacked staging limit.
             uses_args = b"arg(" in program or b"argc(" in program
             reads = re.search(rb"(?:read_byte|read_cells|packed_read)\(", program)
-            storage = re.search(rb"(?:cell|packed_(?!slice)\w+|slice_get|slice_put|\w+_cells|file_read)\(",
-                                program)
+            # Bound the search for cell operations even in a single large
+            # literal. An unanchored word before "_cells" rescans its tail.
+            storage = re.search(rb"(?:cell|packed_(?!slice)\w+|slice_get|slice_put|"
+                                rb"(?:read|write|bytes_from|bytes_to)_cells|file_read|file_info)\(", program)
             parameters = re.findall(rb"\bfn\s+\w+\s*\(([^()]*)\)", program)
             extended = bool(re.search(rb"\b(?:record|enum)\s+\w+\s*[(\{]", program)) or any(
                 params.count(b":") > 3 for params in parameters)
             profile = (uses_args, bool(reads), program.count(b"fn ") - 1,
                        bool(storage), b"write_cells(" in program, extended, b"file_read(" in program,
-                       b"redirect(" in program, b"bytes_from_cells(" in program)
+                       b"redirect(" in program, b"bytes_from_cells(" in program, False,
+                       b"redirect_input(" in program, b"file_info(" in program)
             check_pe(images[-1], *profile)
             if profile not in damaged:
                 damaged[profile] = reject_damaged(images[-1], *profile)
@@ -2508,7 +2703,7 @@ def run(folder, host, sources):
             check_source([seed], 2, paths)
         reject_sources(paths)
     # The LF between files counts towards the byte budget, even for empty inputs.
-    paths, _ = write_sources((b"fn main()->unit{}".ljust(262143), b""))
+    paths, _ = write_sources((b"fn main()->unit{}".ljust(SOURCE_LIMIT - 1), b""))
     for command in runners.values():
         assert not check_source(command, 0, paths)
     paths[1].write_bytes(b" ")

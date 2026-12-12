@@ -1,11 +1,18 @@
 # Windows x64 console target
 
 This standalone generator builds Windows x64 PE32+ console programs from
-Oil source files. It can compile its own six sources. Linux x64, Linux
-ARM64 under QEMU and two successive Windows x64 builds under Wine produce
-byte-identical generators. Native Windows execution remains unverified.
-The self-build covers this target's Oil subset. The full bootstrap compiler
-in [oil.oil](../../oil.oil) still targets Linux.
+Oil source files. It can compile its own six sources and the unmodified
+[Linux compiler](../../oil.oil). These builds produce two tools.
+
+| Windows x64 program | Input | Output |
+| --- | --- | --- |
+| `oil-pe.exe` | The Oil subset below | Windows x64 PE32+ |
+| `oil-linux.exe` | The full bootstrap compiler's input language | Linux x64 or ARM64 ELF |
+
+Linux x64, Linux ARM64 under QEMU and the rebuilt PE generator under
+Wine produced byte-identical copies of both tools. Under Wine,
+`oil-linux.exe` rebuilt both Linux compilers byte for byte. Native Windows
+execution remains unverified.
 
 From the Oil repository root, use a fresh directory for the output.
 
@@ -84,6 +91,33 @@ files itself, checks the whole program and creates a new executable
 directly through Win32. The Windows stages require no Linux compiler,
 linker, C runtime or helper process.
 
+## Build the Linux compiler for a Windows host
+
+From the repository root, keep the generator and temporary directory
+from the first example. The following commands compare a Windows-hosted
+build under Wine with an independent Linux build for each ELF target.
+
+```sh
+(
+    set -e
+    cp bootstrap/oil.oil "$d/"
+    "$d/oil-pe" check bootstrap/oil.oil
+    "$d/oil-pe" build bootstrap/oil.oil -o "$d/oil-linux.exe"
+    for arch in x64 arm64; do
+        bootstrap/seeds/oil-linux-x64 build bootstrap/oil.oil -o "$d/reference-$arch" --target "linux-$arch"
+        (cd "$d" && wine oil-linux.exe build oil.oil -o "rebuilt-$arch" --target "linux-$arch")
+        cmp "$d/reference-$arch" "$d/rebuilt-$arch"
+    done
+)
+```
+
+The Windows-hosted Linux compiler defaults to `linux-x64`. It also
+accepts source on stdin with no arguments and writes an ELF to stdout.
+For sibling imports, pass paths such as `protocol/main.oil`. The directory
+scan in `oil.oil` recognizes only `/`. The PE generator itself accepts
+either slash. Use trusted input trees with both tools. Wine can expose a
+Unix symlink as its target even when a caller asks for the link's metadata.
+
 ## Supported input
 
 The [example](hello.oil) uses a parameterless `fn main() -> unit`.
@@ -93,9 +127,11 @@ return, tab, quote and backslash. With the `args` effect, both operations
 also accept `argc()` and `arg(n)` for a u64 index. The program name
 is excluded. Missing arguments yield an empty string. Use `len(s)`,
 `equal(a,b)` and `byte_or(s,index,fallback)` on strings. All lengths
-and indices count UTF-8 bytes.
+and indices count UTF-8 bytes. A bare local named `arg` or `argc` does
+not require the `args` effect. The pure `is_arm64()` returns the u64 value
+zero on this x64 target, independent of the generator's host.
 
-Declare exactly one entry point, `main`, anywhere among up to 512
+Declare exactly one entry point, `main`, anywhere among up to 1,024
 [helper functions](functions.oil). Helpers accept up to 16 parameter
 words and may call one another in any declaration order. A record uses
 one word per field. An enum uses one word for its tag plus enough words
@@ -227,7 +263,7 @@ checker combines their numeric bounds.
 Helpers that return a value, each arm of a value-producing `if` or
 `match`, and the body of a `fold` end in an expression. Before it, use
 `let` declarations, `print`, `write`, calls to unit helpers, or unit-valued
-`if`, `match` and `while` statements. Separate them with semicolons.
+`if`, `match`, `for` and `while` statements. Separate them with semicolons.
 A binding is visible after its initializer and expires at the end of
 that block. Sibling arms can reuse names and
 local slots. As in the [guarded division example](../../divisors.oil),
@@ -565,8 +601,8 @@ the low eight bits. Returning normally from `main` exits with zero.
 
 ### Files, strings and diagnostics
 
-The [host I/O test](host-io.oil) exercises the operations used by the
-generator. Both file operations require `native` and `fs`. Pass paths in
+The [host I/O test](host-io.oil) exercises the file operations used by
+both compilers. All four require `native` and `fs`. Pass paths in
 the host's format. Windows converts UTF-8 paths to UTF-16 in a buffer of
 32,768 code units including the terminator. Win32 path limits still apply.
 
@@ -585,12 +621,39 @@ Discard the destination on error because it may contain a partial read.
 | `err(22)` | Invalid cell range or failed path conversion |
 | `err(27)` | File exceeds capacity |
 
+`file_info(path,start,follow)` accepts a boolean final argument and returns
+`ok(0)` after writing 16 cells. An invalid span returns `err(22)`. Open
+and conversion errors use the table above. A non-disk handle, metadata
+query failure or close failure returns `err(5)`. Errors leave all cells
+unchanged. With `follow` false, the open requests the final reparse point
+itself. A reported reparse point takes precedence over the directory bit.
+
+| Cell offset | Windows value |
+| --- | --- |
+| 0 | File type bits only, 32768 for a regular file, 16384 for a directory or 40960 for a reparse point |
+| 1 | Size in bytes |
+| 3–5 | Volume serial number, file index and hard link count |
+| 2, 6–14 | Zero for unavailable fields |
+| 15 | Availability mask 773 for type, link count, file index and size |
+
+`redirect_input(path)` returns `ok(0)` after replacing stdin and clearing
+its read buffer. Path conversion and open errors return the same codes
+as `file_read` and preserve the old stream, including prefetched bytes.
+Both redirection operations exit with status 2 if closing a previously
+owned handle fails.
+
 `redirect(path,mode)` returns 0 or exits with status 2. Mode 0 opens an
 existing input file and discards any buffered stdin bytes. Both mode 1
 (executable) and mode 2 (data) use `CREATE_NEW` for stdout and require a
 disk file. They refuse existing paths. Redirection persists across helper
 returns. Stream operations still require their own `stdin` or `stdout`
 effect.
+
+`bytes_to_cells(text,start,capacity)` requires `native`. It writes one
+unsigned byte per cell, omits the terminator and returns `ok(length)`.
+An invalid cell range returns `err(22)`. Text longer than the capacity
+returns `err(27)`. Neither error changes any cells. An empty string fits
+a zero-capacity range starting at 4,194,304.
 
 `bytes_from_cells(start,length)` requires `native`. It copies bytes in
 1–255 to an immutable string that lasts until process exit. Each copy
@@ -618,12 +681,12 @@ Native slice and stream operations keep their numeric result types.
 
 This target lacks generic records and functions, `export`,
 deferred services (`defer`, `run`, `and_then` and `recover`), models,
-network APIs and filesystem operations beyond `file_read` and `redirect`.
-The only effects are `args`, `stdin`, `stdout`, `native` and `fs`.
-Use `for` statements and `process_exit` in
-`main` or unit helpers. These two statements are unavailable in value blocks.
+network APIs and filesystem operations beyond `file_read`, `file_info`,
+`redirect_input` and `redirect`. The only effects are `args`, `stdin`,
+`stdout`, `native` and `fs`. Use `process_exit` in `main` or unit helpers.
+It is unavailable in value blocks.
 
-Up to 2,048 files may contribute 262,144 source bytes in total, including
+Up to 2,048 files may contribute 524,288 source bytes in total, including
 imports and LF separators. Input paths may use 131,072 bytes in total.
 Each imported path may use up to 4,095 bytes. Use trusted directories.
 The PE generator uses `file_read` for imports and follows filesystem links.
@@ -634,9 +697,9 @@ A build accepts up to 2,048 constants across all files. A constant expression
 can have 512 pending operators and opening parentheses combined. Reading
 an earlier constant takes no additional expression depth.
 
-The emitter allows 32,768 intermediate operations, a 300,000-byte
-literal pool and a 3,394,304-byte
-staged image. It writes in 4 KiB pages after checking the program. A
+The emitter allows 65,536 intermediate operations, a 300,000-byte
+literal pool and a 16 MiB staged image. It packs the image into the
+workspace and calls `packed_write` after checking and relocation. A
 write failure may leave a partial file.
 
 ## Implementation and verification
@@ -669,6 +732,8 @@ memory in the writable section for stable UTF-8 copies of all arguments.
 Command-line quoting follows Windows conventions. File operations add
 MultiByteToWideChar, CreateFileW and CloseHandle from KERNEL32.
 `redirect` also uses GetFileType to reject device outputs such as NUL.
+`file_info` checks the handle type and calls GetFileInformationByHandle.
+Recoverable opens use GetLastError even in programs without reads.
 
 ### Private Oil calling convention
 
@@ -713,9 +778,10 @@ two banks of 64 temporaries and 192 tag bytes. Programs declaring
 records, enums or helpers with more than three parameters add 128 argument
 words and the eight-word value area, then reserve 320 tag bytes.
 Both frame sizes (1,848 and 3,064 bytes) keep RSP aligned to 16 bytes at
-calls. The shared writer uses a separate 72-byte frame. Images with over
-256 helpers reserve 2 MiB of stack so a chain of 512 extended frames fits.
-Smaller images reserve 1 MiB. Both initially commit one 4 KiB page.
+calls. The shared writer uses a separate 72-byte frame. Images with up to
+256 helpers reserve 1 MiB of stack, 257–512 reserve 2 MiB and 513–1,024
+reserve 4 MiB. All initially commit one 4 KiB page. A chain of 1,024
+extended frames plus main, including return addresses, uses 3,148,800 bytes.
 
 ### Tests
 
@@ -733,8 +799,11 @@ checkers on direct divisor guards, range errors and calls across files. The
 [range oracle](../../tests/ranges/verify.py) covers 768 outcomes near
 zero, an interior interval and the maximum u64. The verifier compares
 the packet and rate examples' PE images byte for byte with images built
-using explicit `u64` ranges. A chain of 512 helpers fills all 8,192
-parameter slots and exercises every extended frame at once. Tests also cover
+using explicit `u64` ranges. Chains of 256, 257, 512, 513 and 1,024
+helpers exercise both stack reserve transitions and all 16,384 parameter
+slots. The verifier rejects a back edge from the last helper and a 1,025th
+declaration. One image fills the source, operation and literal limits at
+once and branches to the end of main. Tests also cover
 both tags of all 16 supported payload pairs,
 the [shared Linux typed result diagnostics](../../tests/typed/fail/expected.tsv)
 for this subset, all eight combinations of three result tags,
@@ -767,8 +836,10 @@ checks wildcard rejection with a supported `result<u64, bytes>`.
 
 The [signed integer suite](../../tests/signed-native/) supplies arithmetic
 and comparison cases, guard proofs, the 8,192-parameter test and rejection
-locations. The verifier splits the arithmetic matrix at helper boundaries
-to fit the PE limits. Windows lacks the capture API, so the flow case sends
+locations. The verifier runs the arithmetic matrix both in groups and
+as a single program. It checks that two programs beyond the Linux
+8,192-entry signature tables compile on PE, which stores an interval and
+type in each parameter row. Windows lacks the capture API, so the flow case sends
 the same signed output directly to stdout. Additional cases exercise signed
 fields alongside narrow unsigned fields, calls with effects and grouped guards.
 
@@ -802,6 +873,11 @@ and run the temperature, rate and label examples,
 constant chain, word counter and host I/O test. It checks
 exclusive creation, Unicode paths, missing inputs,
 later-file diagnostics and the combined source-size boundary.
+The same Windows stage builds `oil-linux.exe` from `oil.oil` and checks
+its PE bytes against the Linux-generated image. The verifier runs this
+compiler under Wine on stdin and named inputs. It compares both rebuilt
+Linux compiler ELFs, an imported program and its source map, and JSON
+diagnostics for missing files and imports against Linux results.
 
 To prepare a self-contained suite for Windows x64, choose a new directory
 on Linux and run the following command from the repository root.
@@ -812,10 +888,11 @@ bootstrap/targets/windows/verify.sh --bundle oil-windows-tests
 
 Copy that directory to a writable location on Windows. In Command Prompt,
 run `verify.cmd`. The script rebuilds the bundled `oil-pe.exe` twice,
-compiles the temperature, rate and label examples, guard and wildcard traces,
+then reproduces `oil-linux.exe` and both Linux ELF compilers. It compiles
+the temperature, rate and label examples, guard and wildcard traces,
 imported protocol and word counter, and checks exclusive output.
-It checks each exit code and uses `fc.exe` to compare executables and stdout against expected
-bytes. It exits with status 0 on success. On a mismatch it exits with
+It checks each exit code and uses `fc.exe` to compare executables and stdout
+against expected bytes. It exits with status 0 on success. On a mismatch it exits with
 status 1 and leaves the `actual` directory for inspection. Remove that
 directory before retrying.
 

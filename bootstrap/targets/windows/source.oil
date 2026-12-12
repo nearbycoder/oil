@@ -1,4 +1,9 @@
-const SOURCE_LIMIT: u64 = 256 * 1024;
+// One byte per cell at 1024..525311. Leave a zero sentinel after the
+// final byte for name comparisons and anonymous local slots.
+const SOURCE_LIMIT: u64 = 512 * 1024;
+const DIAGNOSTIC: u64 = 530000;
+// Parser frames and nominal types occupy 535000..558959.
+// Constants, statement match state and file records occupy 560000..614095.
 const FILE_LIMIT: u64 = 2048;
 const FILE_BUCKETS: u64 = 600000;
 const FILE_ORDER: u64 = FILE_BUCKETS + FILE_LIMIT;
@@ -7,13 +12,30 @@ const CONSTANT_LIMIT: u64 = 2048;
 const CONSTANT_BUCKETS: u64 = 560000;
 const CONSTANT_ROWS: u64 = CONSTANT_BUCKETS + CONSTANT_LIMIT;
 const CONSTANT_STACK: u64 = CONSTANT_ROWS + 3 * CONSTANT_LIMIT;
+// One extra descriptor for main, then 16 four-cell parameters per helper.
+const HELPER_LIMIT: u64 = 1024;
+const HELPER_BUCKETS: u64 = 615000;
+const HELPERS: u64 = HELPER_BUCKETS + HELPER_LIMIT;
+const PARAMETERS: u64 = HELPERS + (HELPER_LIMIT + 1) * 16;
+const PATH_LIMIT: u64 = 131072;
+const PATH_BYTES: u64 = (PARAMETERS + HELPER_LIMIT * 64) * 8;
+const LITERAL_BYTES: u64 = PATH_BYTES + PATH_LIMIT;
+const LITERAL_LIMIT: u64 = 300000;
+
+// Operations hold an opcode, operand and auxiliary value. Calls and try
+// branches keep source locations until checking finishes. The emitter
+// needs one extra address for branches to the end of the program.
+const OP_LIMIT: u64 = 65536;
+const OPERATIONS: u64 = 800000;
+const OP_SOURCES: u64 = OPERATIONS + OP_LIMIT * 3;
+const OP_ADDRESSES: u64 = OP_SOURCES + OP_LIMIT;
+const IMAGE_BYTES: u64 = 2000000 * 8;
+const IMAGE_LIMIT: u64 = 16 * 1024 * 1024;
+
 // Keep signed words outside the result (5, 8..63) and option (65..67) IDs.
 const I64: u64 = 68;
 const SIGN_BIT: u64 = 9223372036854775808;
 
-// Source occupies cells 1024..263167. Descriptors at 300000 hold each
-// operation, operand and auxiliary value (type for slot loads/stores).
-// The packed literal pool occupies cells 520000..557499.
 // Cells 0..6 track the cursor, input size, effects, operations, pool,
 // last grouped expression end and whether the last statement terminates the program.
 fn add(x: u64, y: u64) -> u64 { wrap_add(x, y) }
@@ -30,10 +52,10 @@ fn inc(i: u64) -> unit needs { native } { set(i, add(cell(i), 1)) }
 // Cells 63 and 64 count input files and path bytes respectively.
 fn source_file(i: u64) -> u64 { add(580000, mul(i, 8)) }
 
-// Cell 60 advances through a scratch diagnostic at 264000..268999.
+// Cell 60 advances through a 5,000-cell scratch diagnostic.
 fn append_char(c: u64) -> unit needs { native } {
     if cell(60) < 5000 {
-        set(add(264000, cell(60)), c);
+        set(add(DIAGNOSTIC, cell(60)), c);
         inc(60)
     }
 }
@@ -78,7 +100,7 @@ fn require(okay: bool, message: bytes) -> unit needs { native } {
         append_char(58); append_position(line);
         append_char(58); append_position(col);
         append_message(": "); append_message(message); append_message(" at byte");
-        let ignored = fault(bytes_from_cells(264000, cell(60)), offset);
+        let ignored = fault(bytes_from_cells(DIAGNOSTIC, cell(60)), offset);
     }
 }
 
@@ -146,11 +168,9 @@ fn number() -> u64 needs { native } {
     cell(8)
 }
 
-fn literal_base() -> u64 { mul(520000, 8) }
-
 fn literal(c: u64) -> unit needs { native } {
-    require(cell(4) < 300000, "too many literal bytes");
-    let stored = packed_set(add(literal_base(), cell(4)), c);
+    require(cell(4) < LITERAL_LIMIT, "too many literal bytes");
+    let stored = packed_set(add(LITERAL_BYTES, cell(4)), c);
     inc(4)
 }
 
@@ -173,10 +193,10 @@ fn string_body() -> unit needs { native } {
     advance(1)
 }
 
-fn descriptor(i: u64) -> u64 { add(300000, mul(i, 3)) }
+fn descriptor(i: u64) -> u64 { add(OPERATIONS, mul(i, 3)) }
 
 fn enqueue(op: u64, operand: u64, length: u64) -> unit needs { native } {
-    require(cell(3) < 32768, "too many operations");
+    require(cell(3) < OP_LIMIT, "too many operations");
     let d = descriptor(cell(3));
     set(d, op);
     set(add(d, 1), operand);
@@ -228,7 +248,7 @@ fn option_type(payload: u64, at: u64) -> u64 needs { native } {
 // Each nominal type is the address of its declaration. After the name,
 // arity and eight (name, type, low, high) rows, the final cell holds
 // zero for a record or the enum's widest payload width plus one tag.
-fn nominal_slot(i: u64) -> u64 { add(290000, mul(i, 35)) }
+fn nominal_slot(i: u64) -> u64 { add(550000, mul(i, 35)) }
 fn is_nominal(ty: u64) -> bool { ty >= nominal_slot(0) && ty < nominal_slot(256) }
 fn is_enum(ty: u64) -> bool needs { native } {
     is_nominal(ty) && cell(add(ty, 34)) != 0
@@ -408,17 +428,20 @@ fn same_name(a: u64, b: u64) -> bool needs { native } {
     !name_char(cell(add(add(1024, a), cell(18)))) && !name_char(cell(add(add(1024, b), cell(18))))
 }
 
-// Bucket heads link (name, value, next) rows in the constant table.
-// Cell 72 counts published constants. Compare the full
-// spelling even on a hash hit. A zero value is distinct from a miss.
-fn constant_bucket(name: u64) -> u64 needs { native } {
+// Hash the same identifier bytes for the constant and helper tables.
+// Both lookups still compare full spellings along the bucket chain.
+fn name_hash(name: u64) -> u64 needs { native } {
     let start = add(1024, name);
     set(18, 0);
     while name_char(cell(add(start, cell(18)))) { inc(18) };
-    let hash = fold i in range(cell(18)) with h = 2166136261 {
+    fold i in range(cell(18)) with h = 2166136261 {
         mul(h ^ cell(add(start, i)), 16777619)
-    };
-    add(CONSTANT_BUCKETS, hash % CONSTANT_LIMIT)
+    }
+}
+
+// Cell 72 counts published (name, value, next) rows. Zero is a valid value.
+fn constant_bucket(name: u64) -> u64 needs { native } {
+    add(CONSTANT_BUCKETS, name_hash(name) % CONSTANT_LIMIT)
 }
 
 fn find_constant(name: u64) -> u64 needs { native } {
@@ -520,7 +543,7 @@ fn constant_expression(bound: bool) -> u64 needs { native } {
 }
 
 // Names point into the source. Scope exit restores the local count in 16.
-fn variable(i: u64) -> u64 { add(270000, mul(i, 4)) }
+fn variable(i: u64) -> u64 { add(536000, mul(i, 4)) }
 
 fn lookup(name: u64) -> u64 needs { native } {
     fold i in range(cell(16)) with found = 64 {
@@ -580,11 +603,11 @@ fn fits_bounds(lo: u64, hi: u64) -> bool needs { native } {
     lo <= cell(23) && cell(24) <= hi
 }
 
-// Helper parameters occupy 483000..515767. Constructors use the same
-// layout in their own declarations. Index 16 denotes a helper return.
+// Constructors use the helper parameter layout in their own declarations.
+// Index 16 denotes a helper return.
 fn parameter(d: u64, i: u64) -> u64 {
     let base = if is_nominal(d) { add(d, 2) } else {
-        add(483000, mul(sub(d, helper(0)), 4))
+        add(PARAMETERS, mul(sub(d, helper(0)), 4))
     };
     add(base, mul(i, 4))
 }
@@ -650,26 +673,20 @@ fn leaf() -> u64 needs { native } {
         enqueue(5, start, 0);
         3
     } else {
-        if eat("argc") {
-            args_begin(); need(")");
-            enqueue(6, 0, 0);
-            1
+        if eat("true") {
+            enqueue(4, 1, 0); 2
         } else {
-            if eat("true") {
-                enqueue(4, 1, 0); 2
+            if eat("false") {
+                enqueue(4, 0, 0); 2
             } else {
-                if eat("false") {
-                    enqueue(4, 0, 0); 2
-                } else {
-                    let name = identifier();
-                    let slot = lookup(name);
-                    require_at(slot < 64, "unknown binding", name);
-                    let ty = cell(add(variable(slot), 1));
-                    if !is_nominal(ty) { bounds(cell(add(variable(slot), 2)), cell(add(variable(slot), 3))) };
-                    if eat(".") { project(ty, slot) } else {
-                        enqueue(8, slot, ty);
-                        ty
-                    }
+                let name = identifier();
+                let slot = lookup(name);
+                require_at(slot < 64, "unknown binding", name);
+                let ty = cell(add(variable(slot), 1));
+                if !is_nominal(ty) { bounds(cell(add(variable(slot), 2)), cell(add(variable(slot), 3))) };
+                if eat(".") { project(ty, slot) } else {
+                    enqueue(8, slot, ty);
+                    ty
                 }
             }
         }
@@ -706,21 +723,25 @@ fn finish_jumps(chain: u64) -> unit needs { native } {
 
 // The signature pass records each name, arity, body position, return type,
 // effects, operation span and emitted RVA. Slots 8..9 hold return bounds,
-// 10 the flattened parameter count, 11 the call convention and 14..15 the DFS.
-// The last descriptor holds main outside the callable helper table.
-// Together they occupy 274000..282207.
-fn helper_limit() -> u64 { 512 }
-fn helper(i: u64) -> u64 { add(274000, mul(i, 16)) }
+// 10 the flattened parameter count, 11 the call convention, 12 the next
+// helper in the name bucket and 14..15 the DFS. Main is never indexed.
+fn helper(i: u64) -> u64 { add(HELPERS, mul(i, 16)) }
 fn arity(d: u64) -> u64 needs { native } { cell(add(d, 1)) }
 fn parameter_type(d: u64, i: u64) -> u64 needs { native } { cell(add(parameter(d, i), 1)) }
 fn staged(d: u64) -> bool needs { native } { is_nominal(d) || cell(add(d, 11)) != 0 }
 fn return_type(d: u64) -> u64 needs { native } { cell(add(d, 3)) }
 fn address(d: u64) -> u64 needs { native } { cell(add(d, 7)) }
 
+fn helper_bucket(name: u64) -> u64 needs { native } {
+    add(HELPER_BUCKETS, name_hash(name) % HELPER_LIMIT)
+}
+
 fn find_helper(name: u64) -> u64 needs { native } {
-    fold i in range(cell(27)) with found = 0 {
-        if same_name(cell(helper(i)), name) { helper(i) } else { found }
-    }
+    set(80, cell(helper_bucket(name)));
+    while cell(80) != 0 && !same_name(cell(cell(80)), name) {
+        set(80, cell(add(cell(80), 12)))
+    };
+    cell(80)
 }
 
 fn runtime_bytes() -> u64 needs { native } { mul(add(cell(27), 2), 12) }
