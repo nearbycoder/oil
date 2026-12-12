@@ -59,6 +59,8 @@ def verify(command):
     case(b"fn f(a:bytes,b:u64)->unit needs{stdout,native}{print(a);print(b)}", "--width", "40")
     case(b"fn first < T,// kept\nU, > (a:T,b:U)->T{a}fn test()->bool{first(1,true)<2}",
          "--width", "40", "--crlf")
+    case(b"fn test()->bool{let private=private(1);private<2}private// local\n"
+         b"fn private < T, > (private:T)->T{private}", "--width", "40", "--crlf")
     case(b"fn partial< =T>")  # The gap prevents < and = from merging.
     case(b"fn f(borrow x:slice)->result<Header,Problem>{let x:result<bool,bytes>=ok(true);"
          b"let y:result<bool,bytes> =err(\"bad\");}", "--width", "40", "--crlf")

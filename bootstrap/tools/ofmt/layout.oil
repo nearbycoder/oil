@@ -159,14 +159,19 @@ fn closes_block(i: u64, k: u64) -> bool needs { native } {
     (k == 125 && !effect(i)) || (closing(k) && expanded(i))
 }
 
-// A comment can separate an enum name from its dot or a wildcard from
-// its body. Start either arm on a fresh line, keeping the comment attached.
-fn enum_arm(i: u64) -> bool needs { native } {
+// Comments may separate private from fn, an enum name from its dot,
+// or a wildcard from its body. Leave the comments attached in layout.
+fn next_code(i: u64) -> u64 needs { native } {
     set(3, wrap_add(i, 1));
     while kind(cell(3)) == 258 {
         add_to(3, 1)
     };
-    kind(cell(3)) == 46 || (is_word(i, "_") && kind(cell(3)) == 123)
+    cell(3)
+}
+
+fn enum_arm(i: u64) -> bool needs { native } {
+    let next = kind(next_code(i));
+    next == 46 || (is_word(i, "_") && next == 123)
 }
 
 fn structural_breaks(
@@ -187,7 +192,8 @@ fn structural_breaks(
         let at_end = prior == 125 && !effect(prev);
         if at_end && depth == 0 &&
             (k == 258 || is_word(i, "fn") || is_word(i, "export") || is_word(i, "model") ||
-            is_word(i, "record") || is_word(i, "enum") || is_word(i, "const")) {
+            is_word(i, "record") || is_word(i, "enum") || is_word(i, "const") ||
+            (is_word(i, "private") && is_word(next_code(i), "fn"))) {
             2
         } else {
             // Bare locals named some or none keep ordinary expression spacing.

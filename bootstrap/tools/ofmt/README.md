@@ -137,6 +137,12 @@ offset and add `offset - compactStart` to `inputStart`. In the example,
 the `y` at byte 2 maps to input byte 11. For imports, use each file's
 own map. Regenerate the map after changing the source.
 
+For a nonempty diagnostic span, translate the exclusive `endByte` by
+mapping the last included byte and adding one. For an empty span, use
+the translated start for both ends. For a parameter span in
+`check --json --detail`, use the declaration's file. Format and compact
+each file separately so file-local functions keep their visibility.
+
 Compact mode accepts only `--json` as a companion, in either order.
 It exits 0 on success or 2 on failure. The same input, output, token and
 nesting limits apply. The formatter validates the entire source and
@@ -151,6 +157,10 @@ with schema `oil.compact.v1` and omit `tokens`.
   to LF by default, removing terminal CR bytes from line comments.
 - Put each sibling import such as `use math;` on its own line. Keep the
   input order and duplicates. Formatting stdin never resolves imports.
+- Give `private fn pick<T>(a: T, b: T) -> T` the same separation as
+  other functions. Keep comments between `private` and `fn` in place.
+  A function, parameter or local can still be named `private`, as in
+  `let private = private(20);`.
 - Keep constants in declaration order, including those mixed with records
   and enums. Write `const HEADER: u64 = 2 * WORD;` and preserve grouping
   in expressions such as `CAPACITY - (HEADER + WORD)`. If the initializer
@@ -247,6 +257,10 @@ It compiles a sibling import before and after formatting, checking the
 success and error paths of a two-service plan with `try` and bounded integers.
 The [protocol example](../../tests/const/protocol/) checks a four-module
 build with shared constants in arithmetic, field ranges and return bounds.
+The [private functions example](../../tests/private-functions/) checks
+that two modules keep their own callbacks and generic helpers. Error
+cases map compact diagnostics back to the original and formatted files,
+including the argument and parameter spans of a private generic call.
 It also checks generated programs, multi-file model replays and byte-identical
 rebuilds of the compiler and formatter in both modes. Copies stay in memory
 or a temporary directory.

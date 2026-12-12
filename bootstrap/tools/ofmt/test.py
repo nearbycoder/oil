@@ -151,6 +151,23 @@ def modules_and_bindings():
            byte=21, line=2, column=12)
 
 
+def private_functions():
+    canonical(b"fn private(private:u64)->u64{private}private fn pick<T,U,>(a:T,b:U)->T{a}"
+              b"private fn next()->u64{let private=private(3);pick(private,true)}",
+              b"fn private(private: u64) -> u64 {\n    private\n}\n\n"
+              b"private fn pick<T, U,>(\n    a: T,\n    b: U\n) -> T {\n    a\n}\n\n"
+              b"private fn next() -> u64 {\n    let private = private(3);\n    pick(private, true)\n}\n",
+              ("--width", "40"))
+    canonical(b"fn a()->unit{}private// file\n// helper\nfn// name\npick < T,// first\nU, > "
+              b"(a:T,b:U)->T{a}// done\nprivate fn end()->unit{}",
+              b"fn a() -> unit {}\n\nprivate // file\n// helper\nfn // name\n"
+              b"pick<\n    T, // first\n    U,\n>(a: T, b: U) -> T {\n    a\n} // done\n\n"
+              b"private fn end() -> unit {}\n")
+    # A fragment after a block only gets a declaration break for private fn.
+    canonical(b"{}private(x){}private// word\n(x){}private// fn",
+              b"{} private(x) {} private // word\n(x) {} private // fn\n")
+
+
 def constants():
     canonical(b"use protocol;const WORD:u64=4;const HEADER:u64=2*WORD;enum Kind{A(u64)}"
               b"const BODY:u64[WORD ..= (HEADER+2)*WORD]=WORD+HEADER;record Row(WORD:u64[0..=BODY-1]);",
@@ -453,6 +470,7 @@ def formatting():
     widths()
     crlf()
     modules_and_bindings()
+    private_functions()
     constants()
     integer_bounds()
     records()

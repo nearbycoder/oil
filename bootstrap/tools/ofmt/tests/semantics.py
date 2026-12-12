@@ -66,9 +66,71 @@ def checked_format(command, data, name):
     return result
 
 
+def private_diagnostics(work, compiler, formatter):
+    work = work / "private-diagnostics"
+    work.mkdir(exist_ok=True)
+    entry, owner = work / "main.oil", work / "owner.oil"
+
+    def check(files, flag):
+        for path, data in files.items():
+            path.write_bytes(data)
+        rows = json.loads(run(compiler, ["check", "--json", flag, entry], 2))["diagnostics"]
+        if flag == "--all":
+            assert [(row["code"], row["file"]) for row in rows] == [
+                ("name", str(owner)), ("name", str(entry))], rows
+        else:
+            issue, = rows
+            assert (issue["code"], issue["callee"], issue["parameter"]) == (
+                "call.type", "private", "second"), issue
+            rows = [issue, issue["declaration"]]
+        for row in rows:
+            path, offset = Path(row["file"]), row["byte"]
+            prefix = files[path][:offset]
+            base = 0 if path == entry else len(files[entry]) + 1
+            assert row["combinedByte"] == base + offset, row
+            assert row["line"] == prefix.count(b"\n") + 1, row
+            assert row["column"] == offset - prefix.rfind(b"\n"), row
+        return rows
+
+    # In one run the generic body fails and the importing file cannot see
+    # private(). In the other, a local call has a multi-token bad argument.
+    for flag, call, body in [("--all", b"private(1,2)", b"missing"),
+                             ("--detail", b"owner()", b"first")]:
+        source = {
+            entry: b"use owner;// import\r\nfn main()->unit{let private=" + call + b";}",
+            owner: b"fn owner()->u64{private(1,2 // \xce\xbb\r\n== 3)}private// local\r\n"
+                   b"fn private < T, > (first:T,second:T)->T{" + body + b"}",
+        }
+        pretty = {p: checked_format([*formatter, "--width", "40", "--crlf"], data, p)
+                  for p, data in source.items()}
+        command = [*formatter, "--compact"]
+        compact = {p: subprocess.check_output(command, input=data, timeout=15)
+                   for p, data in source.items()}
+        restored = {p: checked_format(formatter, data, p) for p, data in compact.items()}
+        projected = check(compact, flag)
+        for files in (source, pretty, restored):
+            maps = {}
+            for path, data in files.items():
+                assert subprocess.check_output(command, input=data, timeout=15) == compact[path], path
+                report = subprocess.check_output([*command, "--json"], input=data, timeout=15)
+                maps[path] = json.loads(report)["tokens"]
+            for row, small in zip(check(files, flag), projected):
+                assert row["file"] == small["file"]
+                spans = maps[Path(row["file"])]
+                starts = {start: original for _, original, _, start, _ in spans}
+                assert starts[small["byte"]] == row["byte"], row
+                if flag == "--detail":
+                    ends = {end: original for _, _, original, _, end in spans}
+                    assert ends[small["endByte"]] == row["endByte"], row
+
+
 def verify(temp, host, other, emulator):
     work = Path(temp)
     compiler = work / "compiler"
+    private_diagnostics(work, [compiler], [work / host])
+    if emulator:
+        private_diagnostics(work, [emulator, f"seeds/oil-linux-{other}"], [emulator, work / other])
+    print("Mapped compact private function diagnostics to original and formatted source spans")
     rng = random.Random(1963)
     program, expected = generated()
     cases = [(name, "build", (Path(name + ".oil").read_bytes(),), (), 0)
@@ -98,7 +160,12 @@ def verify(temp, host, other, emulator):
         cases.append((variant, "model", files, ("--seed", "42"), status))
     cases.append(("imports", "build", siblings(), (), 0))
     modules = {"imports": ("main.oil", "math.oil"),
+               "private": ("main.oil", "left.oil", "right.oil"),
                "constants": ("main.oil", "frame.oil", "checksum.oil", "units.oil")}
+    private = Path("tests/private-functions")
+    files = tuple((private / file).read_bytes() for file in modules["private"])
+    cases.append(("private", "build", files, (), 0))
+    examples["private"] = b"22\n42\n"
     protocol = Path("tests/const/protocol")
     files = tuple((protocol / file).read_bytes() for file in modules["constants"])
     cases.append(("constants", "build", files, (), 0))
@@ -157,7 +224,7 @@ def verify(temp, host, other, emulator):
                     assert json.loads(trace)["trace"] == report["trace"]
             outputs.append(output)
         assert outputs[0] == outputs[-1], name
-    print("Verified imports, constants, unsigned bounds, borrowed slices, typed results, options, "
+    print("Verified imports, private helpers, constants, unsigned bounds, borrowed slices, typed results, options, "
           "option fields, generic records, updates, try, effects, folds, loops, match guards, "
           "signed arithmetic, wildcards and replay after formatting and compaction")
 
