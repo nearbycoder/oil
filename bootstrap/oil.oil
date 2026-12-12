@@ -216,13 +216,31 @@ fn module_byte(d: u64, i: u64) -> u64 needs { native, args } {
     }
 }
 
+// Reuse the path scratch for the directory. byte_or on an argv string
+// scans from its start, so fetching every character separately is quadratic.
+// An unusually long explicit path can still have a short directory.
+fn copy_module_arg(path: bytes) -> bool needs { native } {
+    match bytes_to_cells(path, 4155000, 4095) {
+        ok(n) { true }
+        err(code) { false }
+    }
+}
+
 fn source_path(file: u64) -> bytes needs { native, args } {
     if file < cell(81) || file >= cell(82) {
         module_arg(file)
     } else {
         let d = module_slot(file);
         let length = module_length(d);
-        for i in range(length) { put(4155000, i, module_byte(d, i)) };
+        let prefix = getn(d, 1);
+        if prefix != 0 && !copy_module_arg(module_arg(cell(d))) {
+            for i in range(prefix) { put(4155000, i, module_byte(d, i)) }
+        };
+        let name = getn(d, 2);
+        let n = getn(d, 3);
+        let start = add(4155000, prefix);
+        for i in range(n) { put(start, i, packed_get(add(name, i))) };
+        for i in range(4) { put(add(start, n), i, byte_or(".oil", i, 0)) };
         bytes_from_cells(4155000, length)
     }
 }
@@ -6022,10 +6040,7 @@ fn sim_driver() -> unit needs { native, args, stdout } {
 // holds argv index, directory length, name position and length, source end,
 // next and past-last token, DFS parent (0 unseen, self root, 65534 copied
 // command-line fragment, 65535 complete module), bucket link.
-fn module_bucket(d: u64) -> u64 needs { native, args } {
-    let hash = fold i in range(module_length(d)) with h = 5381 {
-        add(mul(h, 33), module_byte(d, i))
-    };
+fn module_bucket(hash: u64) -> u64 {
     add(4149000, mul(hash & 2047, 2))
 }
 
@@ -6035,19 +6050,62 @@ fn index_module(id: u64, bucket: u64) -> unit needs { native } {
     inc(bucket)
 }
 
-fn lookup_module(candidate: u64, bucket: u64) -> u64 needs { native, args } {
-    let n = module_length(candidate);
-    fold i in range(cell(bucket)) with id = getn(bucket, 1) {
-        let d = module_slot(id);
-        let same_path = if module_length(d) == n {
-            fold j in range(n) with yes = true {
-                yes && module_byte(candidate, j) == module_byte(d, j)
-            }
-        } else {
-            false
-        };
-        if same_path { id } else { getn(d, 8) }
+// Explicit paths have no source span. Cache the FNV hash through the
+// last slash in their name length slot, so every sibling can extend it.
+fn index_root(id: u64) -> unit needs { native, args } {
+    let d = module_slot(id);
+    let path = module_arg(id);
+    let copied = copy_module_arg(path);
+    set(d, id);
+    put(d, 3, 2166136261);
+    let hash = fold i in range(len(path)) with h = 2166136261 {
+        let c = if copied { getn(4155000, i) } else { byte_or(path, i, 0) };
+        let next = wrap_mul(h ^ c, 16777619);
+        if c == 47 { put(d, 1, add(i, 1)); put(d, 3, next) };
+        next
+    };
+    index_module(id, module_bucket(hash))
+}
+
+fn sibling_bucket(d: u64) -> u64 needs { native } {
+    let prefix = getn(module_slot(cell(d)), 3);
+    let p = getn(d, 2);
+    let name = fold i in range(getn(d, 3)) with h = prefix {
+        wrap_mul(h ^ packed_get(add(p, i)), 16777619)
+    };
+    let hash = fold i in range(4) with h = name {
+        wrap_mul(h ^ byte_or(".oil", i, 0), 16777619)
+    };
+    module_bucket(hash)
+}
+
+fn same_module(candidate: u64, d: u64) -> bool needs { native, args } {
+    let q = getn(d, 2);
+    if q != 0 && cell(candidate) == cell(d) {
+        // Both paths inherited the same directory and end in .oil.
+        let n = getn(candidate, 3);
+        let p = getn(candidate, 2);
+        n == getn(d, 3) && fold j in range(n) with yes = true {
+            yes && packed_get(add(p, j)) == packed_get(add(q, j))
+        }
+    } else {
+        // Separate command-line arguments can still name the same path.
+        let n = module_length(candidate);
+        n == module_length(d) && fold j in range(n) with yes = true {
+            yes && module_byte(candidate, j) == module_byte(d, j)
+        }
     }
+}
+
+fn lookup_module(candidate: u64, bucket: u64) -> u64 needs { native, args } {
+    // Cell 87 is free once explicit input boundaries have been found.
+    set(87, getn(bucket, 1));
+    for i in range(cell(bucket)) {
+        let d = module_slot(cell(87));
+        if same_module(candidate, d) { break };
+        set(87, getn(d, 8))
+    };
+    cell(87)
 }
 
 fn import_error(id: u64, code: u64) -> unit needs { native, args, stdout } {
@@ -6096,7 +6154,7 @@ fn dependency(d: u64, t: u64) -> u64 needs { native, args, fs, stdin, stdout } {
     put(child, 2, pos(t));
     put(child, 3, size(t));
     require(module_length(child) <= 4095, "import path too long", at);
-    let bucket = module_bucket(child);
+    let bucket = sibling_bucket(child);
     let found = lookup_module(child, bucket);
     if found != 0 {
         if found < cell(81) { check_module_file(found, module_arg(found), at) };
@@ -6132,8 +6190,10 @@ fn group_prefixes(first: u64) -> unit needs { native, args, stdout } {
         set(101, first);
         set(102, first);
         set(103, 0);
-        for i in range(add(cell(100), 1)) {
-            let bounds = if i == cell(100) { cell(4) } else { getn(4176384, i) };
+        // Only functions displaced by a later prefix need to move.
+        // Those after the final prefix are already in their final slots.
+        for i in range(cell(100)) {
+            let bounds = getn(4176384, i);
             let next = bounds % 2097152;
             // Explicit input fragments can split a declaration. With
             // imports, keep every prefix inside its original module.
@@ -6184,19 +6244,20 @@ fn group_prefixes(first: u64) -> unit needs { native, args, stdout } {
 // An imported file must close its own delimiters. Check while copying
 // tokens, before DFS order or prefix grouping can hide a file boundary.
 // The code emitter's scratch is idle until declaration parsing starts.
-fn module_delimiter(index: u64, depth: u64) -> u64 needs { native, args, stdout } {
-    let p = pos(index);
+fn module_delimiter(index: u64, p: u64, depth: u64) -> u64 needs { native, args, stdout } {
     let c = packed_get(p);
-    if c == 123 || c == 40 || c == 91 {
+    // '[' and ']' differ from '{' and '}' by bit 5. Match the original
+    // bytes below so a bracket can't close a brace.
+    if c == 40 || (c | 32) == 123 {
         require(depth < 70000, "nesting limit", sub(p, 10000));
         put(1930000, depth, index);
         add(depth, 1)
     } else {
-        if c == 125 || c == 41 || c == 93 {
-            require(depth > 0, "unexpected closing delimiter", sub(p, 10000));
+        if c == 41 || (c | 32) == 125 {
+            if depth == 0 { stop("unexpected closing delimiter", sub(p, 10000)) };
             let start = getn(1930000, sub(depth, 1));
             let open = packed_get(pos(start));
-            require(open == sub(c, if c == 41 { 1 } else { 2 }), "mismatched delimiter", sub(p, 10000));
+            if open != sub(c, if c == 41 { 1 } else { 2 }) { stop("mismatched delimiter", sub(p, 10000)) };
             // A closed effects list still requires a function body.
             if depth == 1 && c == 125 && !(start > cell(104) && is_at(sub(start, 1), "needs")) {
                 set(104, add(index, 1))
@@ -6215,11 +6276,17 @@ fn finish_module(d: u64, copy: bool, validate: bool) -> unit needs { native, arg
     // First token after the last complete top-level declaration. Prefix
     // grouping reuses this scratch only after the last import is copied.
     set(104, t);
+    let start = token(t);
     let depth = fold i in range(sub(end, t)) with n = 0 {
-        let entry = cell(token(add(t, i)));
-        if copy { put(3000000, cell(84), entry); inc(84) };
+        let entry = cell(add(start, i));
+        if copy {
+            put(3000000, cell(84), entry);
+            let next = put_cell(84, add(cell(84), 1));
+        };
         // Only one-byte punctuation tokens can be delimiters.
-        if validate && (entry & 67108863) == 33554433 { module_delimiter(add(t, i), n) } else { n }
+        if validate && (entry & 67108863) == 33554433 {
+            module_delimiter(add(t, i), entry / 67108864, n)
+        } else { n }
     };
     if depth != 0 {
         let p = pos(getn(1930000, sub(depth, 1)));
@@ -6295,35 +6362,21 @@ fn load_imports() -> unit needs { native, args, fs, stdin, stdout } {
     };
     if cell(86) != 0 {
         set(100, 0);
-        for i in range(root_count) {
-            let id = add(cell(80), i);
-            let d = module_slot(id);
-            let path = module_arg(id);
-            let prefix = fold j in range(len(path)) with slash = 0 {
-                if byte_or(path, j, 0) == 47 { add(j, 1) } else { slash }
-            };
-            set(d, id);
-            put(d, 1, prefix);
-            index_module(id, module_bucket(d))
-        };
+        for i in range(root_count) { index_root(add(cell(80), i)) };
         for i in range(root_count) {
             let root = add(cell(80), i);
             let d = module_slot(root);
             if getn(d, 7) == 0 {
                 put(d, 7, root);
                 set(83, root);
-                // Each step consumes three tokens or finishes one file.
-                for block in range(344) {
-                    if cell(83) != 0 {
-                        for j in range(1024) {
-                            if cell(83) != 0 { visit_module() }
-                        }
-                    }
-                };
-                require(cell(83) == 0, "too many imports", 0)
+                // Each step consumes a use directive or finishes a file.
+                while cell(83) != 0 { visit_module() }
             }
         };
-        for i in range(cell(84)) { set(token(add(first, i)), getn(3000000, i)) };
+        let dest = token(first);
+        for i in range(cell(84)) {
+            let saved = put_cell(add(dest, i), getn(3000000, i));
+        };
         // Keep the directives in the token budget and JSON counts.
         set(85, sub(cell(4), add(first, cell(84))));
         set(4, sub(add(first, cell(84)), 1));
