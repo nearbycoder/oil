@@ -174,7 +174,7 @@ def metadata_cases():
 
 
 def regex_field_cases():
-    for pattern in [r"(,|;|:)+", r"(1|2|3)+", "xx", "..", "^x+", "a*",
+    for pattern in [r"[,;:]+", r"[^a-zA-Z_]+", r"[[:space:]]+", r"(,|;|:)+", r"(1|2|3)+", "xx", "..", "^x+", "a*",
                     r"a|ab+", r"(a+):", r" +", r"(,|;)(,|;)?", r"(-|_|/)+"]:
         args = ["-F", pattern, "{print NF,$0,$1,$2,$3,$4,$NF}"]
         data = b"aa;:abbb,x:xy\n\nxx12dog3cat,0\nxax?__b\n ,,,\n__-///foo_bar---\n"
@@ -197,6 +197,41 @@ def assignment_cases():
             for script in ("{print ARGIND,FILENAME,NR,$1,$2}", "{s+=$2}END{print s}"):
                 args = [script, *order]
                 yield args, b"z:9,1\nw:10,2", args
+
+
+def regex_record_cases():
+    for pattern, data in [
+        ("[0-9]+", b"123ab4cd56z010"),
+        ("ab|abc+", b"oneabtwoabcccthreeab"),
+        (r"\n--+\n", b"one\n--\ntwo\nthree\n-----\nfour"),
+        (r"\r?\n", b"one\r\n\ntwo\nthree\r\nfour\r"),
+        ("a*", b"no hits"),
+        ("a|ab+z", b"aby=aoabbbz"),
+        ("(foo)+", b"fooalphafoofoobetafoo"),
+        ("^BEGIN", b"BEGINgoodBEGINbad"),
+        ("xx$", b"firstxxlastxx"),
+        ("[[:space:]]+", b"   one\ttwo\t  \nthree\n"),
+        ("(ab)+", b""),
+    ]:
+        args = ["-v", "RS=" + pattern, "{print FNR,NF,$0,RT}"]
+        yield args, data, args
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "rows"
+        for pad in [4093, 4094, 4095, 4096, 8190, 12287]:
+            for pattern, sep in [("ab|abc+", b"abcc"), ("a|ab+z", b"abbbz"), ("END", b"END")]:
+                path.write_bytes(b"*" * pad + sep + b"abc,2" + sep + b"x" * 9000 + sep)
+                args = ["-v", "RS=" + pattern, "{print NR,$0,RT}", str(path)]
+                yield args, b"", args
+        path.write_bytes((b"abc--def---gh" * 4000) + b"---")
+        args = ["-vRS=--+", "{print NF,$0,RT}", str(path)]
+        yield args, b"", args
+    args = ["-F,", "-vRS=;+", "{s+=$2}END{print s}"]
+    yield args, b"a,12;;b,3;z,-4", args
+    reject(["-vRS=(*", "print"], b"invalid RS regex")
+    # GNU awk 5.4.1 can duplicate separators after zero-width matches.
+    # Our scanner must always preserve unrelated bytes and advance once.
+    nullable = run([*sys.argv[1:], "-vRS=a*", "print"], b"bcaaaada")
+    assert (nullable.returncode, nullable.stdout) == (0, b"bc\nd\n")
 
 
 def projection_cases():
@@ -464,7 +499,7 @@ def streaming():
 def main():
     streaming()
     count = 0
-    for cases in [assignment_cases, regex_field_cases, metadata_cases, csv_cases, paragraph_cases, separator_cases, source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
+    for cases in [regex_record_cases, assignment_cases, regex_field_cases, metadata_cases, csv_cases, paragraph_cases, separator_cases, source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
         for args, data, expression in cases():
             reference(args, data, expression)
             count += 1

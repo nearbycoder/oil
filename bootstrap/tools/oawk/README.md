@@ -57,6 +57,13 @@ lines are skipped and a single trailing newline is removed. An internal
 newline also separates fields with a one-byte FS. Paragraph terminators
 are bounded at 384 KiB.
 
+With a longer RS, the byte regex matcher finds each nonempty terminator.
+For example, `-v 'RS=\r?\n'` accepts both LF and CRLF. Partial matches are
+retained between reads. The limit is 64 KiB per regex terminator and
+a little over 1 MiB of unresolved data including the record and any lookahead.
+Patterns accepting an empty string skip zero-length matches without dropping
+text. GNU awk 5.4.1 can duplicate delimiters in this case.
+
 Use `-k` or `--csv` for comma-delimited CSV. Quoted fields can include
 commas, doubled quotes and embedded newlines. CRLF becomes LF, including
 within quoted fields. The original record retains its quoting for `$0`.

@@ -621,6 +621,63 @@ fn scan_buffered() -> unit needs { native, stdin, stdout } {
     }
 }
 
+// Regex streaming window. 360 is the pending record start, 361 is the
+// buffer length, 362 the next search offset and 363 the true EOF flag.
+// Preserve one consumed byte at a compaction boundary so ^ continues to
+// refer to file start. Never finalize a match that can grow on a later page.
+fn read_regex_page() -> unit needs { native, stdin, stdout } {
+    drain();
+    if cell(360) > 4096 {
+        let shift = wrap_sub(cell(360), 1);
+        let n = wrap_sub(cell(361), shift);
+        let source = wrap_add(65536, shift);
+        for i in range(n) { store(wrap_add(65536, i), cell(wrap_add(source, i))) };
+        store(360, 1);
+        store(361, n);
+        store(362, wrap_sub(cell(362), shift))
+    };
+    if cell(361) > 1126400 { fail("oawk unresolved record separator at record", wrap_add(cell(6), 1)) };
+    match read_cells(wrap_add(65536, cell(361)), 4096) {
+        ok(count) {
+            if count == 0 { store(363, 1) };
+            store(361, wrap_add(cell(361), count))
+        }
+        err(code) { fail("oawk input error, errno", code) }
+    }
+}
+
+fn regex_record(stop: u64, next: u64) -> unit needs { native, stdout } {
+    let n = wrap_sub(next, stop);
+    if n > 65536 { fail("oawk regex terminator exceeds 64 KiB at record", wrap_add(cell(6), 1)) };
+    if wrap_sub(stop, cell(360)) > 1048576 { fail("oawk record exceeds 1 MiB at record", wrap_add(cell(6), 1)) };
+    let end = wrap_add(65536, stop);
+    set_sep(4, end, n);
+    process(wrap_add(65536, cell(360)), end);
+    store(360, next);
+    store(362, next)
+}
+
+fn scan_regex() -> unit needs { native, stdin, stdout } {
+    for i in range(4) { store(360 + i, 0) };
+    store(9, 0);
+    while cell(9) == 0 {
+        let length = cell(361);
+        let matched = next_separator(65536, length, 1, cell(362));
+        if matched && (!ar_pending() || cell(363) != 0) {
+            regex_record(ar_start(0), ar_end(0))
+        } else {
+            if cell(363) != 0 {
+                if length > cell(360) { regex_record(length, length) };
+                store(9, 1)
+            } else {
+                if !matched && !ar_pending() { store(362, length) };
+                read_regex_page()
+            }
+        }
+    };
+    drain()
+}
+
 // Work on complete records in the input page. Copy only the fragments
 // that must survive the next read, including a final unterminated line.
 fn carry(first: u64, end: u64) -> unit needs { native } {
@@ -892,13 +949,17 @@ fn scan() -> unit needs { stdin, native, stdout } {
     let fs = cell(0);
     let rs = cell(1);
     let column = cell(64);
-    if cell(330) != 0 || rs == 256 {
-        scan_buffered()
+    if cell(330) == 0 && rs == 257 {
+        scan_regex()
     } else {
-        if cell(4) != 0 && cell(5) == 1 && column > 0 && column <= 1048577 && fs != 32 && fs < 256 && fs != rs {
-            scan_sum(fs, rs, column)
+        if cell(330) != 0 || rs == 256 {
+            scan_buffered()
         } else {
-            scan_records()
+            if cell(4) != 0 && cell(5) == 1 && column > 0 && column <= 1048577 && fs != 32 && fs < 256 && fs != rs {
+                scan_sum(fs, rs, column)
+            } else {
+                scan_records()
+            }
         }
     }
 }

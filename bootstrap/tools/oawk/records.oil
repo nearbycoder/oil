@@ -81,9 +81,11 @@ fn set_sep(index: u64, start: u64, size: u64) -> unit needs { native } {
         for i in range(size) { store(wrap_add(base, i), cell(wrap_add(start, i))) }
     };
     store(wrap_add(331, index), size);
-    if index == 0 && size > 1 {
+    if index < 2 && size > 1 {
         let probe = ar_match(0, 0, base, size, 0);
-        if ar_error() != 0 { invalid("oawk invalid FS regex at argument") }
+        if ar_error() != 0 {
+            if index == 0 { invalid("oawk invalid FS regex at argument") } else { invalid("oawk invalid RS regex at argument") }
+        }
     };
     if index < 4 {
         store(index, if size == 0 { 256 } else { if size == 1 { cell(base) } else { 257 } })
@@ -99,7 +101,6 @@ fn separator(index: u64, word: bytes, start: u64, end: u64) -> unit needs { nati
         store(wrap_add(base, cell(324)), decoded(word, end));
         advance(324)
     };
-    if index == 1 && cell(324) > 1 { invalid("oawk expected a single-byte separator at argument") };
     set_sep(index, base, cell(324))
 }
 
