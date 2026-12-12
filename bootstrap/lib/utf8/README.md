@@ -1,10 +1,11 @@
 # UTF-8 for freestanding Oil
 
-Compile [codec.oil](codec.oil), [validate.oil](validate.oil) and
-[index.oil](index.oil) in that order before the caller. Each file uses
-only the [self-hosted compiler](../../README.md) and the preceding files.
-The library has no global scratch cells or allocation. Cell operations
-need `native`. Operations on Oil `bytes` and individual scalar values are pure.
+Start with [codec.oil](codec.oil), [validate.oil](validate.oil) and
+[index.oil](index.oil) in that order before the caller. Add the optional
+modules below for Unicode 18, editor positions and binary processing.
+Production code requires only the [self-hosted compiler](../../README.md).
+All scratch space belongs to the caller. Cell operations need `native`.
+Operations on Oil `bytes` and individual scalar values are pure.
 
 ## Try it
 
@@ -51,8 +52,8 @@ sequence's absolute byte offset to stderr and exits 2 on malformed input.
   scan may take quadratic time. A full cell scan takes linear time.
 * A scalar is a code point from U+0000 to U+10FFFF excluding surrogates.
   Combining marks, variation selectors and joiners count individually.
-  Grapheme segmentation, normalization, bidirectional layout and shaping
-  are outside this library.
+  The optional grapheme module groups scalars for caret movement.
+  Normalization, bidirectional layout and shaping are outside this library.
 * The decoder rejects overlong forms, lone continuations, truncation,
   surrogates and out-of-range code points. It preserves noncharacters
   and counts a byte order mark as U+FEFF.
@@ -113,12 +114,160 @@ operations take constant time. All accept `(base, size, offset)`.
 | `utf8_previous` | Steps back from a boundary, stopping at zero |
 | `utf8_next` | Steps forward from a boundary, stopping at the end |
 
+## Optional modules
+
+The table gives the compile order after `codec.oil validate.oil index.oil`.
+Include each source at most once. The standalone classifiers and simple
+folds can also be compiled alone. Only the calls documented here form the
+public API. Helpers may assume already validated inputs.
+
+| Task | Additional sources in order |
+| --- | --- |
+| Scalar classification | `unicode/classify.oil` |
+| Trim and word selection | `unicode/classify.oil ranges.oil word.oil` |
+| Grapheme counting | `unicode/grapheme_data.oil grapheme.oil` |
+| Caret maps or editing | Grapheme counting, then `caret.oil` or `edit.oil` |
+| Simple case fold | `unicode/fold_data.oil` |
+| Full case fold | `unicode/fold_data.oil unicode/full_data.oil casefold.oil` |
+| Folded text or equality | Full case fold, then `transform.oil` or `compare.oil` |
+| UTF-16 positions | `utf16.oil positions.oil` |
+| Packed UTF-8 | `packed.oil packed_scan.oil` |
+| Lossy recovery | `repair.oil` |
+
+### Whole-grapheme clipping
+
+The [label example](examples/label.oil) trims whitespace before fitting
+whole graphemes into a 16-byte field. It accepts up to 4,096 input bytes.
+With the variables from the first example, run
+
+```sh
+"$oil" build codec.oil validate.oil unicode/classify.oil ranges.oil \
+    unicode/grapheme_data.oil grapheme.oil caret.oil examples/label.oil -o "$d/label"
+"$d/label" '  家族👨‍👩‍👦  '
+```
+
+```text
+3 clusters, 24 bytes, showing 6 bytes
+家族
+```
+
+The family emoji occupies 18 bytes as a single extended grapheme cluster.
+Clipping preserves it as a unit. Display width requires a separate renderer.
+
+* `utf8_grapheme_count(base, size)` returns `ok(count)` or the same
+  first-error offset and invalid-span sentinel as `utf8_validate`.
+* For streaming, pass each scalar into `utf8_grapheme_step(state, scalar)`
+  starting with state zero. Pass the new `ok(state)` to
+  `utf8_grapheme_start(state)` to test for a break **before** this scalar.
+  Carry that same state across chunks. The end is always a boundary.
+* `utf8_grapheme_map(base, size, out, capacity)` writes each cluster's byte
+  offset followed by the final size, returning `ok(count)`. Reserve at least
+  `count + 1` cells disjoint from the input. Failure leaves all cells intact.
+  Keep the map and text unchanged between queries.
+
+Pass `out, count` as the first two arguments for these queries. Indices
+include the end. Reverse lookups use at most 22 probes.
+
+| Final argument | Successful result |
+| --- | --- |
+| `utf8_map_byte(out, count, index)` | Byte offset of the given cluster |
+| `utf8_map_index(out, count, offset)` | Exact cluster index, or `err(2)` inside a cluster |
+| `utf8_map_floor(out, count, budget)` | Number of clusters fitting in the byte budget |
+| `utf8_map_prefix(out, count, budget)` | Their combined byte length |
+| `utf8_map_next(out, count, offset)` | Next byte boundary from an exact boundary, clamped at the end |
+| `utf8_map_previous(out, count, offset)` | Previous boundary, clamped at zero |
+
+### Editing and protocol positions
+
+* `utf8_grapheme_boundary(base, size, offset)` returns `ok(1)` at a
+  grapheme boundary or `ok(0)` elsewhere in well-formed input.
+* `utf8_splice(base, size, capacity, first, last, source, length)` replaces
+  the half-open byte range `[first, last)` and returns the new byte size.
+  The two endpoints must be grapheme boundaries. Use equal endpoints to
+  insert or zero length to delete. The replacement must be valid UTF-8
+  and disjoint from the whole destination capacity. Failure changes
+  nothing. Rebuild caret maps after edits since neighboring clusters may
+  join. The bytes after the new end are unspecified.
+* `utf8_utf16_width(scalar)` returns 1 or 2 code units, or 0 for an invalid
+  scalar. `utf8_utf16_index(base, size, offset)` converts a byte offset to
+  a UTF-16 unit index. `utf8_utf16_offset(base, size, units)` reverses it.
+* `utf8_position(base, size, offset)` returns an opaque `ok(position)`.
+  Read its zero-based line and UTF-16 column with
+  `utf8_position_line(position)` and `utf8_position_column(position)`.
+  `utf8_document_offset(base, size, line, column)` reverses it. Lines end
+  at CR, LF or CRLF. A position splitting CRLF, a UTF-8 sequence or a
+  surrogate pair gives `err(2)`. Each conversion checks the whole document.
+
+### Searching, comparing and trimming
+
+The pure predicates `utf8_is_letter`, `utf8_is_decimal`, `utf8_is_greek`,
+`utf8_is_whitespace`, `utf8_is_uppercase`, `utf8_is_lowercase`,
+`utf8_is_alphabetic` and `utf8_is_word` take a scalar and return a boolean.
+Their [Unicode definitions and input files](unicode/README.md) are pinned.
+
+* `utf8_trim(base, size)` returns an opaque byte range excluding leading
+  and trailing Unicode White_Space. An all-whitespace input gives the empty
+  range at the end.
+* `utf8_word_at(base, size, offset)` returns the contiguous regex word
+  containing the scalar at this byte offset. At a non-word scalar or the
+  end it gives an empty range at the requested position. Both range APIs
+  check the whole input. Use `utf8_range_start(span)` and
+  `utf8_range_end(span)` on the successful payload for relative half-open
+  byte bounds.
+* Validate the span once before calling `utf8_regex_boundary(base, size,
+  offset)` repeatedly. It checks neighboring scalars and returns `ok(1)`
+  when the word predicate changes, otherwise `ok(0)`. Outside the string
+  counts as non-word. These regex rules split apostrophes and do not
+  implement natural-language word segmentation.
+* `utf8_simple_fold(c)` maps to a single scalar, leaving unmapped values
+  unchanged. `utf8_fold_count(c)` gives the full default fold length
+  in scalars, 1–3, or 0 for invalid input. `utf8_fold_at(c, index)`
+  returns one scalar of that full fold.
+* `utf8_fold_size(base, size)` gives the folded byte count.
+  `utf8_fold_into(base, size, out, capacity)` writes the complete folded
+  text into a disjoint destination and returns its byte count. Failure
+  leaves the destination untouched.
+* `utf8_caseless_equal(left, n, right, m)` compares two fully validated cell
+  spans without allocating folded text. It returns `ok(1)` for equality
+  and `ok(0)` otherwise. Full default folding equates `Straße` with
+  `STRASSE`. No locale tailoring or normalization is applied.
+
+### Packed bytes and recovery
+
+`utf8_packed_span`, `utf8_packed_decode`, `utf8_packed_encode` and
+`utf8_packed_validate` take the same arguments as their ordinary versions.
+All addresses and lengths are **packed byte units** in the 33,554,432-byte
+workspace. Cell 1 starts at packed byte 8. Both views share storage.
+Packed validation reports `err(33554433)` for invalid bounds. It skips
+eight ASCII bytes per full word when possible and reports the first
+malformed sequence's exact byte offset.
+
+For intentionally lossy recovery of ordinary cell spans,
+`utf8_repair_size(base, size)` predicts the output size and
+`utf8_repair_into(base, size, out, capacity)` fills a disjoint buffer.
+Both return byte counts. Each maximal malformed subpart becomes one U+FFFD.
+For example, `E2 82 41` becomes `�A`, while `C0 80` becomes `��`.
+An input cell above 255 is still an error. Insufficient space, invalid
+bounds, overlap and out-of-byte cells leave the destination unchanged.
+
 ## Verification
 
-Run `./verify.sh` with Python 3. It compares all 1,112,064 scalar encodings
-with Python's strict UTF-8 codec and decodes each scalar back to its original
-value. It checks first-error offsets, chunk tails, position conversions,
-navigation, short output buffers, oversized arguments and both examples.
+Run `./verify.sh` with Python 3.9 or newer. It compares all 1,112,064 scalar
+encodings with Python's strict UTF-8 codec and decodes each scalar back
+to its original value. It checks first errors and replacement on 109,761
+inputs, editor positions, buffer boundaries, examples and the combined
+library. It also checks every Unicode table over all 1,114,112 code point
+slots and all 853 [grapheme test cases](unicode/README.md).
+
 Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to run the other
 architecture through its user-mode emulator. With both seeds running,
-the tests also compare each target's executable bytes across compilers.
+the tests compare each target's executable bytes across compilers.
+
+Run `python3 tests/benchmark.py` for a native validation microbenchmark.
+Pass `--baseline path/to/earlier/validate.oil` for an interleaved comparison
+using the same codec and seed. The JSON contains raw wall times and medians
+for seven timed runs after one warmup per input and version. Each sample
+includes process startup, one roughly 4 MiB file read, four checked scans
+and count output. Use the same host and inspect the raw sample spread before
+interpreting differences. This measures the validator in isolation from
+search, traversal and tool startup costs beyond this test driver.
