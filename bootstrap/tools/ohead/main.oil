@@ -1,5 +1,51 @@
-fn main() -> unit needs { native, args, stdin, stdout, stderr } {
+fn stream(label: bytes, standard: bool) -> unit needs { native, env, stdin, stdout, stderr } {
+    header(label);
+    prefix(label, cell(0), cell(1) == 1, cell(3), standard)
+}
+
+fn file(path: bytes) -> unit needs { native, env, fs, stdin, stdout, stderr } {
+    match redirect_input(path) {
+        ok(opened) { stream(path, false) }
+        err(code) { input_error(path, "ohead: cannot open ") }
+    }
+}
+
+// Save stdin only across redirects followed by a '-' operand. A failed
+// open or read must not disturb the original descriptor or stop the loop.
+fn operand(path: bytes, preserve: bool) -> unit needs { native, env, fs, stdin, stdout, stderr } {
+    if equal(path, "-") {
+        stream("standard input", true)
+    } else {
+        if preserve {
+            match stdin_save() {
+                ok(saved) {
+                    file(path);
+                    match stdin_restore() {
+                        ok(restored) {}
+                        err(code) { fail("ohead: cannot restore standard input\n") }
+                    }
+                }
+                err(code) { input_error(path, "ohead: cannot save standard input before ") }
+            }
+        } else { file(path) }
+    }
+}
+
+fn main() -> unit needs { native, env, fs, args, stdin, stdout, stderr } {
     options();
-    if cell(4) == 2 { print("==> 'standard input' <==") };
-    prefix(cell(0), cell(1) == 1, cell(3))
+    if cell(13) == 1 {
+        match file_info("/proc/self/fd/0", 32, true) {
+            ok(info) { if (cell(32) & 61440) != 32768 { set(13, 0) } }
+            err(code) { set(13, 0) }
+        }
+    };
+    if cell(6) == 0 {
+        stream("standard input", true)
+    } else {
+        for i in range(cell(6)) {
+            let index = cell(wrap_add(3145728, i));
+            operand(arg(index), index < cell(7))
+        }
+    };
+    process_exit(cell(8))
 }

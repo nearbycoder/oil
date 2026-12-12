@@ -31,12 +31,31 @@ fn record_end(start: u64, size: u64, wanted: u64, sep: u64) -> u64 needs { nativ
     wrap_add(cell(17), wrap_add(trailing_zeros(bits), 1))
 }
 
-fn prefix(count: u64, by_byte: bool, sep: u64) -> unit needs { native, stdin, stdout, stderr } {
+// Input failures persist in slot 8 while later files still run.
+fn input_error(label: bytes, reason: bytes) -> unit needs { native, stderr } {
+    let problem = write_error(reason);
+    let path = write_error(label);
+    let ending = write_error("\n");
+    set(8, 1)
+}
+
+// GNU head seeks back after reading past a line limit on regular stdin.
+// Oil has no seek operation. Keep that suffix across intervening files
+// for any later '-' operands. Pipe read-ahead is discarded as in head.
+fn read_block(capacity: u64, standard: bool) -> result needs { native, stdin } {
+    if standard && cell(12) > 0 {
+        let size = packed_copy(4096, 524288, cell(12));
+        set(12, 0);
+        ok(size & 262143)
+    } else { packed_read(4096, capacity) }
+}
+
+fn prefix(label: bytes, count: u64, by_byte: bool, sep: u64, standard: bool) -> unit needs { native, stdin, stdout, stderr } {
     set(16, count);
     while cell(16) > 0 {
         let remaining = cell(16);
         let capacity = if by_byte { smaller(remaining, 131072) } else { 131072 };
-        match packed_read(4096, capacity) {
+        match read_block(capacity, standard) {
             ok(size) {
                 if size == 0 {
                     set(16, 0)
@@ -46,10 +65,17 @@ fn prefix(count: u64, by_byte: bool, sep: u64) -> unit needs { native, stdin, st
                         record_end(4096, size, remaining, sep)
                     } else { wrap_add(4096, size) };
                     send(4096, wrap_sub(end, 4096));
+                    if standard && cell(13) == 1 && end < wrap_add(4096, size) {
+                        let extra = wrap_sub(wrap_add(4096, size), end);
+                        set(12, packed_copy(524288, end, extra))
+                    };
                     set(16, sat_sub(remaining, hits))
                 }
             }
-            err(code) { fail("ohead: read error\n") }
+            err(code) {
+                input_error(label, "ohead: error reading ");
+                set(16, 0)
+            }
         }
     }
 }

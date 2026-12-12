@@ -5,6 +5,7 @@ from pathlib import Path
 from select import select
 import subprocess
 import sys
+import tempfile
 
 
 COMMAND = [str(Path(part).resolve()) for part in sys.argv[1:]]
@@ -12,9 +13,9 @@ os.environ["LC_ALL"] = "C"
 os.environ.pop("POSIXLY_CORRECT", None)
 
 
-def compare(args, data=b""):
+def compare(args, data=b"", cwd=None):
     expected, actual = (
-        subprocess.run([*cmd, *args], input=data, capture_output=True, timeout=10)
+        subprocess.run([*cmd, *args], input=data, capture_output=True, timeout=10, cwd=cwd)
         for cmd in (["head"], COMMAND)
     )
     assert actual.returncode == expected.returncode, (args, actual, expected)
@@ -78,7 +79,35 @@ def options():
         assert fragment in subprocess.check_output([*COMMAND, option], timeout=5)
 
 
+def files():
+    with tempfile.TemporaryDirectory() as cwd:
+        inputs = {"a": b"one\ntwo\nthree", "two words": b"2\0three\n\xff",
+                  "empty": b"", "-n1": b"zero\0x", "it's": b"x", "a\nb": b"\x01",
+                  "$b'": b"xyz", "x\t\n": b"end\n", "ø": b"hi", "#p": b"z"}
+        for name, data in inputs.items():
+            Path(cwd, name).write_bytes(data)
+        for args in (["a"], ["-v", "a"], ["a", "-n1", "two words"],
+                     ["a", "-c", "2", "empty", "a", "-q"], ["-v", "--", "-n1"],
+                     ["-n1", "missing", "a", ".", "two words", "missing"],
+                     ["-n0", ".", "empty", "a"], ["-n0", "missing"], [""],
+                     ["-c2", "-", "a", "missing", "-", "two words", "-"],
+                     ["-n1", "-", "-"], ["--zero", "empty", "-", "a"],
+                     ["-n", "bad", "a"], ["a", "-c-"], ["--", *inputs]):
+            compare(args, b"abcd\nef\ng\0h", cwd)
+        args = ["-n1", "-", "empty", "-", "a", "-"]
+        with Path(cwd, "a").open("rb") as source:
+            expected = subprocess.check_output(["head", *args], stdin=source, cwd=cwd)
+            source.seek(0)
+            assert subprocess.check_output([*COMMAND, *args], stdin=source,
+                                           cwd=cwd, timeout=5) == expected
+        # Exercise full-size regular-file reads and final-block selection.
+        Path(cwd, "large").write_bytes(b"\n" * 270000)
+        for count in (1, 65535, 65536, 131071, 131072, 131073, 262144):
+            compare(["-n", str(count), "large"], cwd=cwd)
+
+
 if __name__ == "__main__":
     prefixes()
     options()
+    files()
     print("ohead differential checks passed", *COMMAND)
