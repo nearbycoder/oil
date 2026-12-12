@@ -43,7 +43,8 @@ fn main() -> unit needs { native, stdin, stdout } {
     let location = boundary(paths, end, "fn diagnostic_location(");
     let exit = boundary(location, end, "fn diagnostic_end(");
     let issue = boundary(exit, end, "fn diagnostic(");
-    let model = boundary(issue, end, "fn sim_byte(");
+    let body = boundary(issue, end, "fn compile_body(");
+    let model = boundary(body, end, "fn sim_byte(");
     let prefixes = boundary(model, end, "fn module_prefix(");
     let imports = boundary(prefixes, end, "fn module_delimiter(");
     let loader = boundary(imports, end, "fn load_imports(");
@@ -51,7 +52,12 @@ fn main() -> unit needs { native, stdin, stdout } {
     let driver = boundary(bodies, end, "fn compile(");
     include(1024, paths);
     include(location, exit);
-    include(issue, model);
+    // Give both drivers the unmodified diagnostic and body routines.
+    // The stream driver wraps the two entry points to retry or reuse.
+    write("fn fresh_");
+    include(wrap_add(issue, 3), body);
+    write("fn fresh_");
+    include(wrap_add(body, 3), model);
     include(prefixes, imports);
     include(bodies, driver)
 }

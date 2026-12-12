@@ -6,6 +6,13 @@ fn diagnostic_end() -> unit needs { native, stdout } {
     process_exit(2)
 }
 
+// A speculative failure must not emit even a partial JSON line. Retry
+// the same bytes from scratch to preserve the compiler's first error.
+fn diagnostic(message: bytes, off: u64) -> unit needs { native, args, stdout } {
+    if cell(RETRY) != 0 { restart_check() };
+    fresh_diagnostic(message, off)
+}
+
 // The import loader is absent. Reserve unused import slots for pristine
 // copies of the header, function name buckets and Linux runtime. Slots
 // 4145000..4154999 stay zero and supply blanks for clearing live tables.
@@ -37,10 +44,12 @@ fn clear_slots(start: u64, n: u64) -> unit needs { native } {
 fn clear_request() -> unit needs { native } {
     let builtins = cell(29);
     clear_slots(1250, wrap_add(cell(3), 7) / 8);
+    clear_slots(RETRY, 3);
     clear_slots(530000, wrap_mul(cell(97), 34));
     clear_slots(539000, wrap_add(cell(98), 1));
     clear_slots(548000, cell(97));
     clear_slots(548256, cell(97));
+    if cell(97) != 0 { clear_slots(548512, 1024) };
     clear_slots(wrap_add(550001, builtins), wrap_sub(cell(4), builtins));
     clear_slots(fnbase(builtins), wrap_mul(wrap_sub(cell(6), builtins), 7));
     clear_slots(1718784, 4);
@@ -49,6 +58,11 @@ fn clear_request() -> unit needs { native } {
     clear_slots(1927200, 1536);
     clear_slots(1930000, 1024);
     clear_slots(1950000, 256);
+    if cell(126) != 0 {
+        clear_slots(1951000, cell(6));
+        clear_slots(1970000, wrap_add(cell(4), 63) / 64);
+        clear_slots(1990000, 513)
+    };
     clear_slots(2000000, wrap_add(pc(), 7) / 8);
     clear_slots(4097152, wrap_add(cell(6), 1));
     clear_slots(4113536, wrap_mul(cell(72), 2));
@@ -61,7 +75,7 @@ fn clear_request() -> unit needs { native } {
     let image = packed_copy(16000000, wrap_mul(4140000, 8), pc());
 }
 
-fn check_report() -> unit needs { native, stdout } {
+fn check_report() -> unit needs { native, args, stdout } {
     write("{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":");
     write(sub(cell(6), cell(29)));
     write(",\"sourceBytes\":");
@@ -72,7 +86,20 @@ fn check_report() -> unit needs { native, stdout } {
     write(cell(4));
     write(",\"imageBytes\":");
     write(pc());
-    print(",\"reused\":0,\"diagnostics\":[]}")
+    write(",\"reused\":");
+    write(if show_stats() { cell(REUSED) } else { 0 });
+    print(",\"diagnostics\":[]}")
+}
+
+fn check_frame(size: u64) -> unit needs { native, args, stdout } {
+    set(117, 1);
+    set(26, 1);
+    set(3, wrap_add(size, 1));
+    let zero = packed_find(10000, size, 0);
+    if zero < wrap_add(10000, size) { stop("invalid or oversized source", sub(zero, 10000)) };
+    single_source();
+    remember_program();
+    check_report()
 }
 
 // Each request starts with a little-endian u32 byte count. Complete
@@ -97,19 +124,24 @@ fn request() -> bool needs { native, args, stdin, stdout } {
                 err(code) { let failed = fault("cannot read request", code); }
             }
         };
-        set(117, 1);
-        set(26, 1);
-        set(3, wrap_add(size, 1));
-        let zero = packed_find(10000, size, 0);
-        if zero < wrap_add(10000, size) { stop("invalid or oversized source", sub(zero, 10000)) };
-        single_source();
-        check_report();
+        check_frame(size);
         true
     }
 }
 
 fn main() -> unit needs { native, args, stdin, stdout } {
-    if argc() > 1 { let failed = fault("usage: ocheck [LABEL]", 0); };
+    if argc() > (if show_stats() { 2 } else { 1 }) {
+        let failed = fault("usage: ocheck [--stats] [LABEL]", 0);
+    };
+    let pending = cell(RETRY);
+    if cell(117) != 0 { clear_slots(0, if pending == 0 { 16384 } else { 1250 }) };
+    // RETRY survives outside the header. Consume it before any check so
+    // a diagnostic during a full retry can never replay the same frame.
+    set(RETRY, 0);
     remember_runtime();
+    if pending != 0 {
+        check_frame(sub(pending, 1));
+        clear_request()
+    };
     while request() { clear_request() }
 }

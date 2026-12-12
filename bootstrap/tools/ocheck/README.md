@@ -35,7 +35,7 @@ client and a test dependency.
 
 ## Protocol
 
-Run `ocheck [LABEL]`. The label appears in diagnostics and defaults to
+Run `ocheck [--stats] [LABEL]`. The label appears in diagnostics and defaults to
 `<stdin>`. It is constant for the session and is never opened as a path.
 
 - Send a four-byte unsigned little-endian length followed by exactly that
@@ -54,24 +54,76 @@ Run `ocheck [LABEL]`. The label appears in diagnostics and defaults to
 
 Each frame must contain a complete program. Imports, models, multiple
 source files, `--detail` and `--all` are outside this protocol. Use the
-regular compiler for those workflows. The checker reuses the initialized
-Linux runtime and builtin tables. It rechecks all user declarations, so
-`reused` stays zero. Starting a fresh process for each frame discards the
-benefit of keeping the runtime warm.
+regular compiler for those workflows.
+
+## Reusing checked bodies
+
+The process keeps the most recent eligible successful program. Reuse runs
+in both modes. By default every response matches a fresh `check --json`,
+including `"reused":0`. Pass `--stats` before the label to set `reused` on
+success to the number of function bodies actually skipped in this frame.
+The remaining `count - reused` bodies were checked. Error responses stay
+identical in both modes.
+
+For example, send these frames in order to `ocheck --stats`.
+
+| Source | Result |
+|---|---|
+| `fn f(x:u64)->u64{x/2}fn main()->unit{let n=f(7);}` | 0 reused |
+| `fn f(x:u64)->u64{x/3}fn main()->unit{let n=f(7);}` | 1 reused |
+| `fn f(x:u64)->u64{x/3}fn main()->unit{let n=f(7);}` | 2 reused |
+| `fn f(x:u64)->u64{x/0}fn main()->unit{let n=f(7);}` | Division by zero |
+| `fn f(x:u64)->u64{x/3}fn main()->unit{let n=f(7);}` | 0 reused |
+
+[reuse.oil](reuse.oil) uses these conservative limits.
+
+- Only functions with unsigned, boolean or byte-string parameters and
+  results, or a unit result, are eligible. Narrow unsigned types, bounds,
+  declared effects and forward calls work. Constants, records, enums,
+  generics, deferred effect plans, callback parameters and pixel loads or
+  stores prevent caching. The checker also skips caching when the program
+  uses options or slices only in local expressions. This last test is
+  conservative. Any identifier spelled `some`, `none` or `packed_slice`
+  triggers a full check, even a local name.
+- Every frame is lexed. Source length, token positions, kinds and lengths,
+  declaration order, headers (including effects) and text between declarations
+  must match. Inside a body, edits may change decimal or string literals,
+  single-byte arithmetic or bitwise operators, whitespace or comments.
+  All identifiers and call targets must match. Other edits get a full check.
+- Each skipped declaration matches the stored source byte for byte. The
+  compiler still checks its header and registers the current address, bounds,
+  effects and any arithmetic forwarding tag. An unchanged caller can reuse
+  its check when a callee changes within that contract. The checker advances
+  the image size by the saved length without copying or executing code.
+  If a new address could change string padding, it checks that body again.
+- The first frame, the frame after any error and the frame after any
+  ineligible program get full checks. A successful full check of an eligible
+  program establishes a new baseline.
 
 ## How it resets
 
 [prepare.oil](prepare.oil) selects complete declarations from
 [the compiler](../../oil.oil), omitting the import loader, model generator
-and command line. [single.oil](single.oil) drives the shared lexer, record
-and function checkers, and code generator. [checker.oil](checker.oil)
-uses cell 117 to mark a complete request. The unused import area holds
-snapshots of the initial header, name buckets and runtime image.
+and command line. It renames the diagnostic and body routines so the
+checker can wrap both. [single.oil](single.oil) drives the shared lexer,
+record and function checkers, and code generator. [checker.oil](checker.oil)
+uses cell 117 to mark a complete request. Cells 124–127 retain the compiler's
+callback state. A frame ends before byte 75,536. Cell 16,383 holds the retry
+length in the final eight bytes of the preserved region. Cells 16,384 and
+16,385 hold the reuse count and signature eligibility. Unused input space
+above those cells holds the prior text, packed tokens and body rows. The
+unused import area holds snapshots of the initial header, name buckets and
+runtime image.
 
 On success the checker clears the live user tables and restores the
-snapshots. On a diagnostic it discards the entire anonymous workspace
-with Linux `MADV_DONTNEED`, restores the initial stack and re-enters the
-checker at the next frame. A failed reset exits with status 2. This path
+runtime snapshots. On a diagnostic it discards the tables, cache and
+private arena with Linux `MADV_DONTNEED`, restores the initial stack and
+re-enters the checker. The first 128 KiB survive the syscall so a failed
+reuse attempt can be retried from the original frame before any JSON is
+written. On retry the checker clears the header, consumes the pending
+length and runs a full check.
+After reporting a source error it clears the entire preserved region and
+reads the next frame. A failed reset exits with status 2. This path
 requires the Linux kernel to allow the memory advice call. The temporary
 [builder](builder.oil) registers the reset routine only for compiling the
 trusted checker. Submitted programs have the regular compiler's builtins.
@@ -91,6 +143,10 @@ The first command builds both targets and tests the host. On x64, the
 second also runs the ARM64 compiler and checker under user-mode QEMU.
 On ARM64 set `QEMU_X86_64` to the x64 emulator instead. With an emulator,
 the test compares both seeds' output bytes for each target and exercises
-both executables. It checks repeated responses against fresh seed runs,
-changes declarations across frames, verifies error recovery and private
-builtin isolation, and tests fragmented, oversized and truncated frames.
+both executables. It compares default and statistics responses against
+fresh seed checks, including edits that change instruction sizes, effects,
+declaration order, dependencies, constants and generic record updates.
+It checks that callbacks, options, slices and field guards get fresh
+results across retries and edits to otherwise eligible programs.
+It verifies error recovery, reuse counts and private builtin isolation,
+and tests fragmented, oversized and truncated frames.

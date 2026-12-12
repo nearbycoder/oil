@@ -1,6 +1,11 @@
+fn show_stats() -> bool needs { args } {
+    argc() != 0 && equal(arg(0), "--stats")
+}
+
 // A stream has one diagnostic label. Never resolve it as a pathname.
 fn source_path(file: u64) -> bytes needs { args } {
-    if argc() == 0 { "<stdin>" } else { arg(0) }
+    let index = if show_stats() { 1 } else { 0 };
+    if argc() <= index { "<stdin>" } else { arg(index) }
 }
 
 // Finish the same runtime prefix as the Linux compiler. Bounds failures
@@ -16,7 +21,7 @@ fn single_source() -> unit needs { native, args, stdout } {
     if at_word("use") { stop("ocheck does not support imports", offset()) };
     // With one source constants, records and enums already form a prefix.
     group_prefixes(cursor());
-    declarations(true);
+    check_declarations();
     if at_word("model") { stop("ocheck does not support models", offset()) };
     must(cell(11) != 0, "missing main");
     link(cell(15), cell(11), true);

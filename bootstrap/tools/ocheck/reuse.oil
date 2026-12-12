@@ -1,0 +1,198 @@
+// The first 128 KiB survive a restart. A nonzero retry length (source
+// bytes plus one, like cell 3) requests a single full check of that frame.
+// All 128 header slots are reserved by the compiler or the stream driver.
+// Put RETRY in the last preserved cell above the largest possible frame.
+// The two counters that follow it are discarded by restart_check.
+const RETRY: u64 = 16383;
+const REUSED: u64 = 16384;
+const NONSCALAR: u64 = 16385;
+const BODY_ROOT: u64 = 1721016;
+
+// A frame occupies only bytes 10000..75535 of the compiler's input
+// area. Keep one successful snapshot in the unused part, above 128 KiB.
+// OLD_TEXT and TEXT_SHIFT use bytes. Other addresses count cells.
+const OLD_LENGTH: u64 = 20000;
+const OLD_SLOTS: u64 = 20001;
+const OLD_COUNT: u64 = 20002;
+const OLD_TEXT: u64 = 21000 * 8;
+const TEXT_SHIFT: u64 = OLD_TEXT - 10000;
+// One token per byte, EOF and at most 8976 builtin names.
+const OLD_TOKENS: u64 = 30000;
+const OLD_ROWS: u64 = 110000;
+
+// In registration order, save the declaration start, opening brace,
+// exclusive end, address, emitted length, arity with forwarding tag,
+// and one scratch flag for the current edit. At most 16384 rows.
+fn cached_row(id: u64) -> u64 {
+    wrap_add(OLD_ROWS, wrap_mul(id, 7))
+}
+
+fn same_source(start: u64, end: u64) -> bool needs { native } {
+    let n = wrap_sub(end, start);
+    let old = wrap_add(start, TEXT_SHIFT);
+    if n < 8 {
+        fold i in range(n) with yes = true {
+            yes && packed_get(wrap_add(start, i)) == packed_get(wrap_add(old, i))
+        }
+    } else {
+        // Overlap the final word so neither side reads past its span.
+        let last = wrap_sub(n, 8);
+        packed_word(wrap_add(start, last)) == packed_word(wrap_add(old, last)) &&
+            fold i in range(wrap_sub(n, 1) / 8) with yes = true {
+                let j = wrap_mul(i, 8);
+                yes && packed_word(wrap_add(start, j)) == packed_word(wrap_add(old, j))
+            }
+    }
+}
+
+fn arithmetic(c: u64) -> bool {
+    c == 43 || c == 45 || c == 42 || c == 47 || c == 37 || c == 38 || c == 124 || c == 94
+}
+
+// A modified body must retain every token boundary and kind. Only
+// literals, single-byte arithmetic operators and trivia can change.
+// In particular every identifier, including every call target, is exact.
+fn compatible_token(t: u64) -> bool needs { native } {
+    let p = pos(t);
+    let n = size(t);
+    cell(token(t)) == getn(OLD_TOKENS, t) && (
+        kind(t) == 2 || kind(t) == 3 || same_source(p, add(p, n)) ||
+        (kind(t) == 4 && n == 1 && arithmetic(packed_get(p)) &&
+         arithmetic(packed_get(add(p, TEXT_SHIFT)))))
+}
+
+fn compatible_row(row: u64) -> bool needs { native } {
+    let start = cell(row);
+    let open = getn(row, 1);
+    let end = getn(row, 2);
+    let close = sub(end, 1);
+    // Check lexical boundaries too. A comment must never hide a token
+    // in an otherwise byte-identical declaration.
+    if cell(token(start)) != getn(OLD_TOKENS, start) || cell(token(end)) != getn(OLD_TOKENS, end) {
+        false
+    } else {
+        if same_source(pos(start), pos(end)) {
+            put(row, 6, 0);
+            true
+        } else {
+            put(row, 6, 1);
+            cell(token(open)) == getn(OLD_TOKENS, open) && cell(token(close)) == getn(OLD_TOKENS, close) &&
+                same_source(pos(start), add(pos(open), 1)) && same_source(pos(close), pos(end)) &&
+                fold i in range(sub(close, add(open, 1))) with yes = true {
+                    yes && compatible_token(add(add(open, 1), i))
+                }
+        }
+    }
+}
+
+fn compatible_program() -> bool needs { native } {
+    let first = cursor();
+    cell(OLD_LENGTH) == cell(3) && cell(OLD_SLOTS) == cell(4) &&
+        cell(97) == 0 && cell(119) == 0 && first == add(cell(29), 1) &&
+        cell(token(first)) == getn(OLD_TOKENS, first) && same_source(10000, pos(first)) &&
+        fold i in range(cell(OLD_COUNT)) with yes = true {
+            yes && compatible_row(cached_row(add(cell(29), i)))
+        }
+}
+
+// Only successful scalar signatures can be replayed. Parameters are
+// still live after the body block, just as in forwarded_arithmetic.
+fn scalar_signature() -> bool needs { native } {
+    getn(BODY_ROOT, 4) <= 4 && fold i in range(getn(BODY_ROOT, 5) & 255) with yes = true {
+        yes && getn(variable(i), 1) <= 3
+    }
+}
+
+// A function with a scalar signature can still construct an option or
+// slice locally. Their only sources without a non-scalar signature are
+// some/none and packed_slice. Check identifiers only on a cold success.
+// Warm edits preserve every identifier and cannot introduce these forms.
+fn scalar_program() -> bool needs { native } {
+    let first = add(cell(29), 1);
+    fold i in range(sub(cell(4), first)) with yes = true {
+        let t = add(first, i);
+        yes && (kind(t) != 1 || (!is_at(t, "some") && !is_at(t, "none") && !is_at(t, "packed_slice")))
+    }
+}
+
+// Branch encodings have fixed width. Only string padding depends on
+// alignment. Treat even a quote in a comment as a possible literal.
+fn stable_size(row: u64, address: u64) -> bool needs { native } {
+    if getn(row, 3) % 4 == address % 4 { true } else {
+        let start = pos(cell(row));
+        let end = pos(getn(row, 2));
+        packed_find(start, sub(end, start), 34) == end
+    }
+}
+
+fn reuse_body(row: u64, address: u64) -> unit needs { native, args, stdout } {
+    // Rebuild names, bindings, ranges, effects and main at the new PC.
+    // Only the length is observable. No image is written or executed.
+    header();
+    let end = add(address, getn(row, 4));
+    if cursor() != add(getn(row, 1), 1) || end > 16777216 { restart_check() };
+    set(1, end);
+    set(5, getn(row, 2));
+    register(getn(BODY_ROOT, 1), address, getn(BODY_ROOT, 3), getn(BODY_ROOT, 4), cell(10), getn(row, 5));
+    set(8, 0);
+    set(106, 0);
+    inc(REUSED)
+}
+
+fn compile_body(limit: u64) -> unit needs { native, args, stdout } {
+    let start = cursor();
+    let address = pc();
+    let id = cell(6);
+    let row = cached_row(id);
+    let warm = cell(RETRY) != 0;
+    if warm && cell(row) != start {
+        // Same graph, but the next registration is a later declaration.
+        // Ask the compiler for its normal DFS without parsing a prefix
+        // it would immediately discard. Never override the DFS itself.
+        if cell(96) != 0 { restart_check() };
+        request_order()
+    } else { if warm && getn(row, 6) == 0 && stable_size(row, address) {
+        reuse_body(row, address)
+    } else {
+        fresh_compile_body(limit);
+        // A speculative forward call has no descriptor. The compiler
+        // will discard it and order the remaining bodies as usual.
+        if cell(96) != 1 {
+            let slots = getn(fnbase(id), 5);
+            if warm && (getn(row, 2) != cursor() || getn(row, 5) != slots) { restart_check() };
+            if !scalar_signature() { set(NONSCALAR, 1) };
+            set(row, start);
+            put(row, 1, sub(getn(BODY_ROOT, 8), 1));
+            put(row, 2, cursor());
+            put(row, 3, address);
+            put(row, 4, sub(pc(), address));
+            put(row, 5, slots)
+        }
+    } }
+}
+
+fn check_declarations() -> unit needs { native, args, stdout } {
+    if compatible_program() { set(RETRY, cell(3)) };
+    declarations(true)
+}
+
+fn remember_program() -> unit needs { native } {
+    // Never publish a partial frame or carry stateful tables across it.
+    set(OLD_LENGTH, 0);
+    let eligible = cell(NONSCALAR) == 0 && cell(97) == 0 && cell(98) == 0 &&
+        cell(119) == 0 && cell(126) == 0 && cell(22) == 0 && cell(45) == 0 &&
+        (cell(RETRY) != 0 || scalar_program());
+    if cell(RETRY) != 0 && (!eligible || sub(cell(6), cell(29)) != cell(OLD_COUNT)) { restart_check() };
+    if eligible {
+        let text = packed_copy(OLD_TEXT, 10000, sub(cell(3), 1));
+        // Preflight proved every packed token unchanged on a warm path.
+        if cell(RETRY) == 0 {
+            let first = add(cell(29), 1);
+            let count = sub(cell(4), cell(29));
+            let tokens = packed_copy(mul(add(OLD_TOKENS, first), 8), mul(token(first), 8), mul(count, 8));
+            set(OLD_SLOTS, cell(4));
+            set(OLD_COUNT, sub(cell(6), cell(29)))
+        };
+        set(OLD_LENGTH, cell(3))
+    }
+}

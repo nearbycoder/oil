@@ -19,6 +19,14 @@ UNKNOWN = b"fn main()->unit{foo()}"
 USER_RESET = b"fn restart_check()->unit{}fn main()->unit{restart_check()}"
 UNKNOWN_RESET = b"fn main()->unit{restart_check()}"
 TWO_ERRORS = b"fn f()->unit{let x=bad;}fn main()->unit{let y=wrong;}"
+DEFERRED = b"fn act(x:u64,b:bool)->result{ok(x)}fn main()->unit{let a=defer(act,1);}"
+CALLBACK = (b"fn main()->unit{let n=apply(half,8);}fn apply(f:fn(u64)->u64,n:u64)->u64{f(n)}"
+            b"fn half(x:u64)->u64{x/2}")
+OPTION = b"fn f()->option<u64>{some(5)}fn main()->unit{let x=match f(){some(n){n}none{0}};}"
+LOCAL_OPTION = b"fn main()->unit{let x=some(3);let y=match x{some(n){9/n}none{0}};}"
+SLICE = b"fn f(borrow s:slice)->u64{slice_len(s)}fn main()->unit{let n=f(packed_slice(0,1));}"
+LOCAL_SLICE = b"fn main()->unit{let n=slice_len(packed_slice(33554432,0));}"
+FIELD = b"record R(n:u64);fn f(r:R)->u64{if r.n>0{6/r.n}else{0}}fn main()->unit{let n=f(R(2));}"
 VALID = [
     TINY,
     b"// no trailing LF\nfn main()->unit{}//",
@@ -32,7 +40,13 @@ VALID = [
     b"enum A{B(bool)}fn main()->unit{let a:A=A.B(true);}",
     b"record A(n:u8);fn main()->unit{let a=A(1);}",
     b"enum A{B(bool)}fn main()->unit{let a=A.B(false);}",
-    b"fn act(x:u64,b:bool)->result{ok(x)}fn main()->unit{let a=defer(act,1);}",
+    DEFERRED,
+    CALLBACK,
+    OPTION,
+    LOCAL_OPTION,
+    SLICE,
+    LOCAL_SLICE,
+    FIELD,
     FORWARD,
     USER_RESET,
     b'fn main()->unit{let a="' + b"a" * 64000 + b'";}',
@@ -47,6 +61,11 @@ INVALID = [
     UNKNOWN_RESET,
     UNCOVERED,
     TWO_ERRORS,
+    CALLBACK.replace(b"apply(half", b"apply(lost"),
+    CALLBACK.replace(b"x/2", b"x/0"),
+    LOCAL_OPTION.replace(b"some(3)", b"some(0)"),
+    LOCAL_SLICE.replace(b"33554432,0", b"33554432,1"),
+    FIELD.replace(b"r.n>0", b"r.n<1"),
     b"fn main()->unit{let a=A(1);}",
     b"fn f(x:u8)->u16{x}fn main()->unit{let a=f(256);}",
     b"fn main()->unit{let x=1/0;}",
@@ -70,6 +89,154 @@ def execute(argv, data=b"", status=0):
     proc = subprocess.run(argv, input=data, capture_output=True, timeout=30)
     assert proc.returncode == status, (argv, proc.returncode, proc.stderr, proc.stdout[:300])
     return proc
+
+
+def edit_cases(x64):
+    # Each pair specifies the number of skipped bodies, or None for an
+    # error. Keep calls, names and byte offsets fixed for the positive cases.
+    left = b"fn left(x:u64)->u64{x/2}"
+    side = b"fn side(x:u64)->u64{x/9}"
+    main = b"fn main()->unit needs{stdout}{print(left(side(6)))}"
+    base = left + side + main
+    edited = base.replace(b"/2", b"/3")
+    both = edited.replace(b"/9", b"%7")
+    forward = main + left + side
+    yield from [
+        (base, 0), (edited, 2), (edited, 3), (base, 2), (both, 1),
+        (both.replace(b"(6)", b"(7)"), 2),
+        (side + left + main, 0), (forward, 0), (forward.replace(b"/9", b"/8"), 2),
+        (forward, 2), (forward, 3),
+        # New callee with the same signature, new builtin, new token
+        # layout, and changed header trivia each invalidate the whole frame.
+        (base, 0), (base.replace(b"left(side", b"side(side"), 0),
+        (base, 0), (base.replace(b"print", b"write"), 0),
+        (base.replace(b"x/2", b"123"), 0), (base, 0),
+        (base.replace(b"fn left", b"fn\tleft"), 0),
+        (base, 0), (base.replace(b"x/2", b"x/12"), 0),
+    ]
+
+    # Fail before and after a hit, then undo. Even an exact undo must
+    # check from scratch. Two bad bodies test first-diagnostic ordering.
+    yield base, 0
+    for bad in [
+        base.replace(b"/2", b"/0"), base.replace(b"/9", b"/0"),
+        base.replace(b"/2", b"/0").replace(b"/9", b"/0"),
+        base.replace(b"left(side", b"lost(side"), base.replace(b"side(6)", b"main(6)"),
+        base.replace(b"print", b"pront"), base[:-1] + b"]", base[:-1] + b"\0",
+    ]:
+        yield from [(edited, 2), (bad, None), (base, 0)]
+    yield from [(forward, 0), (forward.replace(b"/2", b"/0"), None), (forward, 0)]
+
+    # DFS visits later first, but the fresh compiler sees the division
+    # before the forward call. A failed attempt must retry before reporting.
+    order = b"fn main()->unit{let a=6/2;let b=later();}fn later()->u64{8/2}"
+    yield from [(order, 0), (order.replace(b"/2", b"/0"), None), (order, 0)]
+
+    # f1338 and f1600 share the compiler's name bucket (3866).
+    collision = (b"fn f1338()->u64{1}fn f1600()->u64{2}"
+                 b"fn main()->unit{let x=f1338();}")
+    yield from [(collision, 0), (collision.replace(b"=f1338", b"=f1600"), 0)]
+    comment = b"fn f()->u64{ // } is trivia\n1}" + TINY
+    yield from [(comment, 0), (comment.replace(b"trivia", b"hidden"), 1)]
+
+    # The declarations are otherwise identical, including effect widths.
+    caps = (b"fn stable()->u64{7}fn note()->unit needs{stdout}{}"
+            b"fn main()->unit needs{stdout}{note()}")
+    stderr = caps.replace(b"stdout", b"stderr")
+    yield from [
+        (caps, 0), (caps.replace(b"7", b"8"), 2), (stderr, 0), (caps, 0),
+        (caps.replace(b"stdout", b"stderr", 1), None), (caps, 0),
+        (caps.replace(b"stdout}{note", b"stderr}{note"), None), (caps, 0),
+    ]
+
+    # Rebuild the actual range tables on hits. Preserve the token tag
+    # used by callers of a recognized arithmetic forwarding function.
+    narrow = b"fn f(x:u8)->u16{x}fn main()->unit{let a=f(255);}"
+    bounds = b"fn f(x:u64[1..=9])->u64[1..=9]{x}fn main()->unit{let a=9/f(8);}"
+    wrapper = (b"fn calc(x:u64,y:u64)->u64{wrap_add(x,y)}"
+               b"fn main()->unit{let a=calc(1,2);}")
+    yield from [
+        (narrow, 0), (narrow.replace(b"255", b"254"), 1),
+        (narrow.replace(b"255", b"256"), None), (narrow, 0),
+        (narrow.replace(b"u16", b"u32"), 0),
+        (bounds, 0), (bounds.replace(b"f(8)", b"f(7)"), 1),
+        (bounds.replace(b"=9", b"=8"), 0), (bounds.replace(b"=9", b"=7"), None),
+        (wrapper, 0), (wrapper.replace(b"1,2", b"1,8"), 1),
+        (wrapper.replace(b"wrap_add", b"wrap_mul"), 0),
+    ]
+
+    # A length-changing instruction before a string can change padding
+    # even though the entire second declaration is byte-identical.
+    text = b'fn val()->u64{1}fn text()->bytes{"a\\n"}fn main()->unit{let s=text();}'
+    yield from [
+        (text, 0), (text.replace(b"a\\n", b"b\\t"), 2),
+        (text.replace(b"a\\n", b"b\\q"), None), (text, 0),
+        (text.replace(b"{1}", b"{0}"), 1 if x64 else 2),
+    ]
+
+    # Prefix tables, generics and deferred plans are intentionally cold.
+    const = b"const N:u64=2;fn f()->u64{9/N}fn main()->unit{let x=f();}"
+    record = (b"record A<T>(x:T);fn f()->u64{3}fn main()->unit{"
+              b"let a:A<u64>=A(1);let b=A(x: f(), ..a);}")
+    for source in [const, record, GENERIC, GUARDED, DEFERRED]:
+        yield from [(source, 0), (source, 0)]
+    yield from [
+        (const, 0), (const.replace(b"=2", b"=3"), 0),
+        (const.replace(b"=2", b"=0"), None), (record, 0),
+        (record.replace(b"{3}", b"{4}"), 0), (record.replace(b"f(),", b"true,"), None),
+        (base, 0), (record, 0), (base, 0),
+    ]
+
+    # Header cells 124..127 belong to the callback checker. An indirect
+    # call, a tagged result or a view must not publish any cached rows,
+    # even when the only non-scalar value is local to an ordinary main.
+    for source, old, new in [
+        (CALLBACK, b"x/2", b"x/4"), (OPTION, b"some(5)", b"some(6)"),
+        (LOCAL_OPTION, b"some(3)", b"some(4)"), (SLICE, b"0,1", b"0,2"),
+        (LOCAL_SLICE, b"33554432", b"33554431"), (FIELD, b"R(2)", b"R(4)"),
+    ]:
+        yield from [(base, 3), (source, 0), (source, 0),
+                    (source.replace(old, new), 0), (base, 0)]
+    # The final callback receiver leaves cell 124 set. A subsequent
+    # diagnostic must not restart the previous frame as a pending retry.
+    last_receiver = b"fn main()->unit{}fn apply(f:fn()->unit)->unit{f()}"
+    yield from [(last_receiver, 0), (UNKNOWN, None), (last_receiver, 0),
+                (CALLBACK, 0), (CALLBACK.replace(b"x/2", b"x/0"), None),
+                (base, 0), (edited, 2), (both.replace(b"%7", b"%0"), None),
+                (CALLBACK, 0), (base, 0)]
+
+    # Cover the last input byte, long spans, and a middle-of-file edit
+    # among many declarations. Check that counters reset on every frame.
+    large = b"".join(f"fn f{i}()->u64{{{i}/2}}".encode() for i in range(1500)) + TINY
+    large = large.rjust(65536)
+    yield from [
+        (large, 0), (large.replace(b"{750/2}", b"{750/3}"), 1500),
+        (large.replace(b"{750/2}", b"{750/0}"), None), (large, 0), (large, 1501),
+    ]
+
+
+def verify_edits(label, app, seed):
+    x64 = struct.unpack_from("<H", Path(app[-1]).read_bytes(), 18)[0] == 62  # ELF e_machine
+    cases = list(edit_cases(x64))
+    expected = {}
+    for source, reused in cases:
+        if source not in expected:
+            label.write_bytes(source)
+            proc = execute([*seed, "check", "--json", label], status=2 if reused is None else 0)
+            assert not proc.stderr
+            expected[source] = proc.stdout
+        assert json.loads(expected[source])["ok"] == (reused is not None), source[:200]
+    label.unlink()
+    data = b"".join(frame(source) for source, _ in cases)
+    for flags in [[], ["--stats"]]:
+        proc = execute([*app, *flags, label], data)
+        assert not proc.stderr
+        for i, ((source, reused), line) in enumerate(zip(cases, proc.stdout.splitlines(True), strict=True)):
+            want = expected[source]
+            if flags and reused is not None:
+                want = want.replace(b'"reused":0', f'"reused":{reused}'.encode())
+            assert line == want, (i, source[:150], line, want)
+    return len(cases)
 
 
 def verify(folder, app, seed):
@@ -131,6 +298,15 @@ def verify(folder, app, seed):
                 child.kill()
 
     assert not execute(app).stdout
+    # No label in statistics mode. A truncated frame after a hit must
+    # never retry the preceding source or produce a JSON response.
+    stats = [*app, "--stats"]
+    warm = frame(TINY) * 2
+    replies = oracle[TINY] + oracle[TINY].replace(b'"reused":0', b'"reused":1')
+    proc = execute(stats, warm + frame(UNKNOWN))
+    assert not proc.stderr and proc.stdout == replies + oracle[UNKNOWN].replace(
+        json.dumps(str(label), ensure_ascii=False).encode(), b'"<stdin>"'
+    )
     for suffix, error in [
         (b"\0", b"truncated request header 0"),
         (b"\0" * 3, b"truncated request header 0"),
@@ -140,8 +316,13 @@ def verify(folder, app, seed):
     ]:
         proc = execute(app, frame(TINY) + suffix, status=2)
         assert proc.stdout == oracle[TINY] and proc.stderr == error + b"\n", proc
+        proc = execute(stats, warm + suffix, status=2)
+        assert proc.stdout == replies and proc.stderr == error + b"\n", proc
     assert execute([*app, "build", "x"], status=2).stderr.startswith(b"usage:")
-    print(f"{Path(app[-1]).name} passed {len(requests)} consecutive seed comparisons and protocol checks")
+    assert execute([*stats, "a", "b"], status=2).stderr.startswith(b"usage:")
+    edits = verify_edits(label, app, seed)
+    print(f"{Path(app[-1]).name} passed {len(requests)} consecutive seed comparisons, "
+          f"{edits} edits in both modes and protocol checks")
 
 
 if __name__ == "__main__":
