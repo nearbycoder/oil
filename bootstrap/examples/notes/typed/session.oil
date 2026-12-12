@@ -1,0 +1,70 @@
+// Simulate sequential requests in one process. Keep earlier values alive
+// to check that later writes leave their metadata unchanged.
+fn require(valid: bool, step: u64) -> unit needs { native } {
+    if !valid { let stopped = fault("unexpected notebook at step", step); }
+}
+
+fn rejected(outcome: result<Notebook, NoteError>, kind: bytes, detail: u64) -> unit needs { native } {
+    match outcome {
+        ok(book) { let stopped = fault("unexpected success", detail); }
+        err(problem) {
+            let expected = match problem {
+                NoteError.BadId(at) { equal(kind, "BadId") && at == detail }
+                NoteError.BadBody(n) { equal(kind, "BadBody") && n == detail }
+                NoteError.BadSpan(start) { equal(kind, "BadSpan") && start == detail }
+                NoteError.Duplicate(id) { equal(kind, "Duplicate") && id == detail }
+                NoteError.Missing(id) { equal(kind, "Missing") && id == detail }
+                NoteError.Capacity(limit) { equal(kind, "Capacity") && limit == detail }
+                NoteError.InvalidStore(id) { equal(kind, "InvalidStore") && id == detail }
+                NoteError.Io(code) { equal(kind, "Io") && code == detail }
+            };
+            require(expected, detail)
+        }
+    }
+}
+
+fn session() -> result<Notebook, NoteError> needs { native, fs } {
+    let empty = try book_open(2);
+    let high = 18446744073709551615;
+    let first = packed_set(0, 255);
+    let last = packed_set(1, 0);
+    rejected(book_create(empty, 0, 0, 1), "BadId", 0);
+    rejected(book_create(empty, 1, 0, 0), "BadBody", 0);
+    rejected(book_create(empty, 1, 23999999, 2), "BadSpan", 23999999);
+    rejected(book_create(empty, 1, high, 1), "BadSpan", high);
+    let one = try book_create(empty, 1, 0, 1);
+    let full = try book_create(one, high, 0, 2);
+    rejected(book_open(1), "Capacity", 1);
+    rejected(book_create(full, high, 0, 0), "Duplicate", high);
+    rejected(book_create(full, 7, 0, 1), "Capacity", 2);
+    rejected(book_update(full, 7, 0, 0), "Missing", 7);
+    rejected(book_update(full, high, 0, 65537), "BadBody", 65537);
+    rejected(book_update(full, high, 25000000, 1), "BadSpan", 25000000);
+    rejected(book_delete(full, 7), "Missing", 7);
+    let note = try book_read(high, 33488896);
+    require(note.id == high && note.size == 2, 1);
+    require(packed_get(33488896) == 255 && packed_get(33488897) == 0, 2);
+    let updated = try book_update(full, high, 1, 1);
+    let reduced = try book_delete(updated, 1);
+    let reused = try book_create(reduced, 7, 0, 2);
+    require(empty.count == 0 && empty.total == 0 && empty.limit == 2, 3);
+    require(one.count == 1 && one.total == 1 && one.limit == 2, 4);
+    require(full.count == 2 && full.total == 3 && full.limit == 2, 5);
+    require(updated.count == 2 && updated.total == 2 && updated.limit == 2, 6);
+    require(reduced.count == 1 && reduced.total == 1 && reduced.limit == 2, 7);
+    require(reused.count == 2 && reused.total == 3 && reused.limit == 2, 8);
+    let again = try book_open(2);
+    require(again.count == reused.count && again.total == reused.total, 9);
+    ok(again)
+}
+
+fn main() -> unit needs { native, fs, stdout } {
+    let before = bytes_remaining();
+    match session() {
+        ok(book) {
+            require(bytes_remaining() == before, 10);
+            print("session passed")
+        }
+        err(problem) { let stopped = fault("unexpected session error", 0); }
+    }
+}

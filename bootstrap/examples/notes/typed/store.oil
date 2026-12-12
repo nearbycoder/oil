@@ -1,0 +1,173 @@
+// One writer owns the directory. Carry the latest successful Notebook
+// between operations. The files themselves are the only persistent index.
+record Notebook(count: u64, total: u64, limit: u64[1..=64]);
+record Note(id: u64, size: u64[1..=65536]);
+record Scan(next: u64, count: u64[0..=64], total: u64);
+enum NoteError {
+    BadId(u64), BadBody(u64), Duplicate(u64), Missing(u64),
+    Capacity(u64), BadSpan(u64), InvalidStore(u64), Io(u64)
+}
+
+// Accept the same canonical decimal IDs in a path segment and on disk.
+// Check the entire packed span before reading it, including on overflow.
+fn book_id(start: u64, n: u64) -> result<u64, NoteError> needs { native } {
+    if n == 0 || n > 20 {
+        err(NoteError.BadId(if n == 0 { 0 } else { 20 }))
+    } else {
+        if start > wrap_sub(33554432, n) { err(NoteError.BadSpan(start)) } else {
+            let initial: result<u64, NoteError> = ok(0);
+            fold i in range(n) with state = initial {
+                let value = try state;
+                let digit = wrap_sub(packed_get(wrap_add(start, i)), 48);
+                if digit > 9 || (i == 0 && digit == 0) ||
+                    value > wrap_sub(18446744073709551615, digit) / 10 {
+                    err(NoteError.BadId(i))
+                } else { ok(wrap_add(wrap_mul(value, 10), digit)) }
+            }
+        }
+    }
+}
+
+// Use the existing module's path and scratch. The first 16 I/O cells can
+// hold stat metadata between file operations. Only absence has size zero.
+fn book_probe(id: u64) -> result<u64, NoteError> needs { native, fs } {
+    if id == 0 { err(NoteError.BadId(0)) } else {
+        match file_info_at(notes_storage_path(id), 3000032, false) {
+            ok(done) {
+                let size = cell(3000033);
+                if (cell(3000032) & 61440) != 32768 || size == 0 || size > 65536 {
+                    err(NoteError.InvalidStore(id))
+                } else { ok(size) }
+            }
+            err(code) {
+                if code == 2 { ok(0) } else { err(NoteError.Io(code)) }
+            }
+        }
+    }
+}
+
+// Validate the whole filename against the canonical path for its digits.
+// A stray entry must never let us undercount the directory on restart.
+fn book_entry(name: u64, n: u64) -> result<u64, NoteError> needs { native, fs } {
+    match book_id(wrap_add(name, 5), sat_sub(n, 9)) {
+        err(problem) { err(NoteError.InvalidStore(0)) }
+        ok(id) {
+            let path = notes_storage_path(id);
+            let same = fold i in range(n) with valid = true {
+                valid && packed_get(wrap_add(name, i)) == cell(wrap_add(path, i))
+            };
+            if !same { err(NoteError.InvalidStore(0)) } else {
+                let size = try book_probe(id);
+                if size == 0 { err(NoteError.InvalidStore(id)) } else { ok(size) }
+            }
+        }
+    }
+}
+
+fn book_open(limit: u64[1..=64]) -> result<Notebook, NoteError> needs { native, fs } {
+    // Each entry occupies a type byte, up to 29 name bytes and a NUL.
+    // The listing fits above the file buffer in storage's reserved area.
+    let start = 25000000;
+    match packed_dir_read(".", start, 31 * limit) {
+        err(code) {
+            if code == 27 { err(NoteError.Capacity(limit)) } else { err(NoteError.Io(code)) }
+        }
+        ok(n) {
+            let end = wrap_add(start, n);
+            let initial: result<Scan, NoteError> = ok(Scan(next: start, count: 0, total: 0));
+            let scanned = fold i in range(limit) with state = initial {
+                let scan = try state;
+                if scan.next == end { ok(scan) } else {
+                    let name = wrap_add(scan.next, 1);
+                    let stop = packed_find(name, wrap_sub(end, name), 0);
+                    let size = try book_entry(name, wrap_sub(stop, name));
+                    ok(Scan(next: wrap_add(stop, 1), count: i + 1, total: wrap_add(scan.total, size)))
+                }
+            };
+            let found = try scanned;
+            if found.next != end { err(NoteError.Capacity(limit)) } else {
+                ok(Notebook(count: found.count, total: found.total, limit: limit))
+            }
+        }
+    }
+}
+
+fn book_existing(book: Notebook, id: u64) -> result<u64, NoteError> needs { native, fs } {
+    let size = try book_probe(id);
+    if size == 0 { err(NoteError.Missing(id)) } else {
+        if book.count == 0 || book.total < size { err(NoteError.InvalidStore(id)) } else { ok(size) }
+    }
+}
+
+fn book_span(id: u64, start: u64, n: u64) -> result<u64, NoteError> {
+    if id == 0 { err(NoteError.BadId(0)) } else {
+        match notes_storage_span(id, start, n) {
+            ok(valid) { ok(start) }
+            err(code) { err(NoteError.BadSpan(start)) }
+        }
+    }
+}
+
+fn book_read(id: u64, dst: u64) -> result<Note, NoteError> needs { native, fs } {
+    let start = try book_span(id, dst, 65536);
+    match notes_load(id, start, 65536) {
+        ok(n) {
+            if n == 0 { err(NoteError.InvalidStore(id)) } else {
+                if n > 65536 { err(NoteError.InvalidStore(id)) } else { ok(Note(id: id, size: n)) }
+            }
+        }
+        err(code) {
+            if code == 22 || code == 27 { err(NoteError.InvalidStore(id)) } else {
+                if code == 2 { err(NoteError.Missing(id)) } else { err(NoteError.Io(code)) }
+            }
+        }
+    }
+}
+
+// Keep errno values at the storage boundary. EEXIST from replacement
+// can mean a busy temporary path, so only creation maps it to Duplicate.
+fn book_write(id: u64, src: u64, n: u64, create: bool) -> result<u64, NoteError> needs { native, fs } {
+    if n == 0 || n > 65536 { err(NoteError.BadBody(n)) } else {
+        let start = try book_span(id, src, n);
+        let saved = if create { notes_create(id, start, n) } else { notes_update(id, start, n) };
+        match saved {
+            ok(size) {
+                if size != n { err(NoteError.Io(5)) } else { ok(size) }
+            }
+            err(code) {
+                if create && code == 17 { err(NoteError.Duplicate(id)) } else {
+                    if !create && code == 2 { err(NoteError.Missing(id)) } else { err(NoteError.Io(code)) }
+                }
+            }
+        }
+    }
+}
+
+fn book_create(book: Notebook, id: u64, src: u64, n: u64) -> result<Notebook, NoteError> needs { native, fs } {
+    let old = try book_probe(id);
+    if old != 0 { err(NoteError.Duplicate(id)) } else {
+        let count = book.count;
+        if count >= book.limit { err(NoteError.Capacity(book.limit)) } else {
+            let saved = try book_write(id, src, n, true);
+            ok(Notebook(count: wrap_add(count, 1), total: wrap_add(book.total, saved), ..book))
+        }
+    }
+}
+
+fn book_update(book: Notebook, id: u64, src: u64, n: u64) -> result<Notebook, NoteError> needs { native, fs } {
+    let old = try book_existing(book, id);
+    let saved = try book_write(id, src, n, false);
+    ok(Notebook(total: wrap_add(wrap_sub(book.total, old), saved), ..book))
+}
+
+fn book_delete(book: Notebook, id: u64) -> result<Notebook, NoteError> needs { native, fs } {
+    let old = try book_existing(book, id);
+    match notes_delete(id) {
+        ok(done) {
+            ok(Notebook(count: wrap_sub(book.count, 1), total: wrap_sub(book.total, old), ..book))
+        }
+        err(code) {
+            if code == 2 { err(NoteError.Missing(id)) } else { err(NoteError.Io(code)) }
+        }
+    }
+}

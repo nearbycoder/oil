@@ -1,0 +1,79 @@
+// The CLI reserves cells 0 and 1 for input state, packed bytes 16..35
+// for ID digits, and 65537 bytes starting at 64 for the body and a probe.
+fn command_id(text: bytes) -> result<u64, NoteError> needs { native } {
+    let n = len(text);
+    if n <= 20 {
+        for i in range(n) { let set = packed_set(16 + i, byte_or(text, i, 0)); }
+    };
+    book_id(16, n)
+}
+
+fn read_body() -> u64 needs { native, stdin } {
+    while cell(1) == 0 && cell(0) < 65537 {
+        let n = cell(0);
+        match packed_read(wrap_add(64, n), wrap_sub(65537, n)) {
+            ok(more) {
+                if more == 0 {
+                    let eof = put_cell(1, 1);
+                } else {
+                    let total = put_cell(0, wrap_add(n, more));
+                }
+            }
+            err(code) { let stopped = fault_status("stdin errno", code, 2); }
+        }
+    };
+    cell(0)
+}
+
+fn command(op: bytes, text: bytes) -> result<Notebook, NoteError> needs { native, fs, stdin, stdout } {
+    let id = try command_id(text);
+    let book = try book_open(64);
+    if equal(op, "get") {
+        let note = try book_read(id, 64);
+        match packed_write(64, note.size) {
+            ok(written) { ok(book) }
+            err(code) { err(NoteError.Io(code)) }
+        }
+    } else {
+        if equal(op, "delete") { book_delete(book, id) } else {
+            let n = read_body();
+            if equal(op, "create") { book_create(book, id, 64, n) } else {
+                book_update(book, id, 64, n)
+            }
+        }
+    }
+}
+
+fn report(problem: NoteError) -> unit needs { native } {
+    let stopped = match problem {
+        NoteError.BadId(at) { fault_status("invalid ID at byte", at, 1) }
+        NoteError.BadSpan(start) { fault_status("invalid buffer at", start, 2) }
+        NoteError.BadBody(n) { fault_status("bad body length", n, 1) }
+        NoteError.Duplicate(id) { fault_status("duplicate ID", id, 1) }
+        NoteError.Missing(id) { fault_status("missing ID", id, 1) }
+        NoteError.Capacity(limit) { fault_status("note limit", limit, 1) }
+        NoteError.InvalidStore(id) { fault_status("invalid store at ID", id, 2) }
+        NoteError.Io(code) { fault_status("I/O errno", code, 2) }
+    };
+}
+
+fn main() -> unit needs { args, native, fs, stdin, stdout, stderr } {
+    let op = if argc() == 0 { "" } else { arg(0) };
+    let stats = equal(op, "stats");
+    let by_id = equal(op, "get") || equal(op, "create") || equal(op, "update") || equal(op, "delete");
+    if !((stats && argc() == 1) || (by_id && argc() == 2)) {
+        let usage = write_error("usage: notes stats | (create|get|update|delete) ID\n");
+        process_exit(2)
+    };
+    let outcome = if stats { book_open(64) } else { command(op, arg(1)) };
+    match outcome {
+        ok(book) {
+            if !equal(op, "get") {
+                write(book.count);
+                write(" ");
+                print(book.total)
+            }
+        }
+        err(problem) { report(problem) }
+    }
+}
