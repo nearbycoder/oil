@@ -146,10 +146,11 @@ for (const m of metrics.keys()) {
 }
 
 import { suites } from "../site/studies.mjs";
-assert.equal(suites.length, 18);
+assert.equal(suites.length, 21);
 for (const key of ["label", "id", "file"])
   assert.equal(new Set(suites.map((s) => s[key])).size, suites.length);
-assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 4);
+assert.equal(suites.filter(({ id }) => id.startsWith("pure")).length, 7);
+const latestPure = read("bench/results/freestanding.json");
 for (const suite of suites) {
   const data = read(
     "bench/results/" +
@@ -166,6 +167,8 @@ for (const suite of suites) {
       for (const [id, tool] of Object.entries(row.tools)) {
         const candidate = data.results[key].tools[id];
         assert.deepEqual(candidate.command, tool.command);
+        if (suite.id.startsWith("pure-run-"))
+          assert.equal(candidate.executable_sha256, latestPure.results[key].tools[id].executable_sha256);
         if (id !== "oil")
           assert.equal(candidate.executable_sha256, tool.executable_sha256);
       }

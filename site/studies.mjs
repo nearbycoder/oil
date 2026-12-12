@@ -11,11 +11,27 @@ export const suites = [
   },
   {
     id: "pure",
-    label: "Pure Oil",
+    label: "Pure Oil · 3",
     file: "./freestanding.json",
+    source: "41df4156468023c581f8259612546b48bfacd3b8/bootstrap/tools",
+    scope:
+      "Self-hosted Oil, Blood and native tools on the same inputs. Oil matched 735 cases on x64 and emulated ARM64. Run 3 of 3.",
+  },
+  ...["./freestanding-tuned2.json", "./freestanding-tuned1.json"].map((file, i) => ({
+    id: "pure-run-" + (2 - i),
+    label: "Pure Oil · " + (2 - i),
+    file,
+    source: "41df4156468023c581f8259612546b48bfacd3b8/bootstrap/tools",
+    scope:
+      "Same self-hosted binaries, inputs and reference tools. Numbered search trails Blood in all three runs. Run " + (2 - i) + " of 3.",
+  })),
+  {
+    id: "pure-parity",
+    label: "Pure Oil · 735",
+    file: "./freestanding-parity.json",
     source: "869e4fa1e0d7ec3244d4c51509c232ebed72d1d3/bootstrap/tools",
     scope:
-      "Self-hosted Oil, Blood and native commands on the same inputs. The five Oil tools passed 735 selected cases on x64 and emulated ARM64.",
+      "The first self-hosted build that matched all 735 selected cases. Before the later search, disk and field scanning changes.",
   },
   {
     id: "pure-integrated",

@@ -52,7 +52,7 @@ Its status is 1 while regression warnings remain active.
 
 ## Freestanding Oil
 
-[The self-hosted command build](https://github.com/nearbycoder/oil/tree/869e4fa/bootstrap/tools)
+[The self-hosted command build](https://github.com/nearbycoder/oil/tree/41df415/bootstrap/tools)
 uses Oil and direct Linux system calls. The [first measurement](results/history/freestanding-first.json)
 is from [5982d60](https://github.com/nearbycoder/oil/tree/5982d60), and
 [the packed-byte measurement](results/history/freestanding-packed.json)
@@ -60,14 +60,38 @@ is from [0eac3ec](https://github.com/nearbycoder/oil/tree/0eac3ec).
 The [integrated run](results/history/freestanding-integrated.json) includes
 recursive search, regex matching, AWK interpretation and jq evaluation at
 [c46c575](https://github.com/nearbycoder/oil/tree/c46c575). The
-[latest run](results/freestanding.json) is from
-[869e4fa](https://github.com/nearbycoder/oil/tree/869e4fa) with all five
-interpreters and commands passing their fixture sets. The four builds
-led Blood on 0, 5, 8 and 8 of 11 tasks. Each run remeasured both references.
-In the latest run, Oil trailed Blood on dense search, numbered matches and
-the TSV sum. Apparent bytes trailed GNU du. The disk margins against Blood
-were under 2%. The host was shared, so repeat close results before drawing
-conclusions about the implementation.
+[first run with all 735 cases passing](results/history/freestanding-parity.json)
+used [869e4fa](https://github.com/nearbycoder/oil/tree/869e4fa). The first
+four builds led Blood on 0, 5, 8 and 8 of 11 tasks.
+
+After the packed search, directory and field scanning changes,
+[41df415](https://github.com/nearbycoder/oil/tree/41df415) led Blood on
+10 of 11 tasks in each of [run 1](results/history/freestanding-tuned1.json),
+[run 2](results/history/freestanding-tuned2.json) and
+[run 3](results/freestanding.json). Each run contains 31 shuffled rounds
+with matching executable hashes. The Oil tools led their native peers
+on 11, 10 and 10 tasks respectively. The following are wall-time medians
+from run 3 in milliseconds.
+
+| Workload | Pure Oil | Blood | Native |
+|---|---:|---:|---:|
+| Count, 1 in 17 | ogrep 2.250 | bgrep 2.870 | rg 3.389 |
+| Count, 1 in 2 | ogrep 3.343 | bgrep 5.148 | rg 6.663 |
+| Numbered lines | ogrep 4.379 | bgrep 3.610 | rg 6.720 |
+| List regular files | ofd 1.442 | bfd 1.740 | fd 5.925 |
+| List .rs files | ofd 1.364 | bfd 1.629 | fd 5.781 |
+| Allocated KiB | odu 12.529 | bdu 13.332 | du 12.207 |
+| Apparent bytes | odu 10.466 | bdu 10.682 | du 10.823 |
+| JSON paths | ojq 13.061 | bjq 13.336 | jq 160.964 |
+| JSON names | ojq 13.527 | bjq 13.543 | jq 168.751 |
+| Sum TSV column 1 | oawk 2.307 | bawk 3.328 | gawk 17.693 |
+| Sum CSV column 3 | oawk 13.195 | bawk 18.496 | gawk 82.424 |
+
+Numbered search trailed bgrep by 0.37, 0.02 and 0.77 ms. GNU du was
+faster for apparent bytes in run 2 and allocated space in run 3.
+The JSON names gap against bjq was just 0.016 ms in run 3. Close
+medians are sensitive to other work on the machine. All samples are
+available in the [interactive charts](https://nearbycoder.github.io/oil/#benchmarks).
 
 The [x64](results/standalone-x64.json) and
 [emulated ARM64](results/standalone-arm64.json) builds each matched all 735
