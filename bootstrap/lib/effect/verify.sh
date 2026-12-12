@@ -12,11 +12,11 @@ compiler="../../seeds/oil-$host"
 sources=(failure.oil)
 
 verify() {
-    local name=$1 target binary
+    local name=$1 target binary source=${2:-tests/$1.oil}
     local -a run
     for target in "$host" "$guest"; do
         binary="$d/$name-$target"
-        "$compiler" build "${sources[@]}" tests/assert.oil "tests/$name.oil" -o "$binary" --target "$target"
+        "$compiler" build "${sources[@]}" tests/assert.oil "$source" -o "$binary" --target "$target"
         if [[ $target == "$host" ]]; then
             run=("$binary")
         elif [[ -n $emulator ]]; then
@@ -45,3 +45,7 @@ reject_effect() {
 }
 reject_effect 'fn main()->unit needs{native}{let r=run(defer(fx_guard,1),1);}'
 reject_effect 'fn main()->unit needs{clock}{let r=run(defer(fx_guard,1),1);}'
+
+sources+=(schedule.oil)
+python3 tests/schedule.py >"$d/schedule.oil"
+verify schedule "$d/schedule.oil"

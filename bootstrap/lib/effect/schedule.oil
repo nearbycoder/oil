@@ -1,0 +1,41 @@
+// Failure numbers are one-based. At most 63 doublings can affect a
+// nonzero 63-bit cap. Doubling a 63-bit value still fits in a u64.
+fn fx_backoff(failed: u64, initial: u64, cap: u64) -> result {
+    if failed == 0 || initial > cap || cap > 9223372036854775807 { err(22) } else {
+        let steps = if failed > 63 { 63 } else { wrap_sub(failed, 1) };
+        let delay = fold i in range(steps) with d = initial {
+            let twice = wrap_mul(d, 2);
+            if twice > cap { cap } else { twice }
+        };
+        ok(delay & 9223372036854775807)
+    }
+}
+
+// Equal jitter retains at least half of the capped delay. Sampling is
+// supplied by the caller so a schedule can be replayed without a clock.
+fn _fx_schedule(now: u64, failed: u64, attempts: u64, initial: u64, cap: u64, deadline: u64, jitter: bool, sample: u64) -> result {
+    if attempts == 0 || deadline > 9223372036854775807 { err(22) } else {
+        match fx_backoff(failed, initial, cap) {
+            ok(delay) {
+                if failed >= attempts { err(11) } else {
+                    let reduction = if jitter { sample % (delay / 2 + 1) } else { 0 };
+                    let wait = wrap_sub(delay, reduction);
+                    if deadline != 0 && wait >= sat_sub(deadline, now) { err(110) } else {
+                        if now > sat_sub(9223372036854775807, wait) { err(75) } else {
+                            ok(wrap_add(now, wait) & 9223372036854775807)
+                        }
+                    }
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn fx_retry_at(now: u64, failed: u64, attempts: u64, initial: u64, cap: u64, deadline: u64) -> result {
+    _fx_schedule(now, failed, attempts, initial, cap, deadline, false, 0)
+}
+
+fn fx_retry_jitter(now: u64, failed: u64, attempts: u64, initial: u64, cap: u64, deadline: u64, sample: u64) -> result {
+    _fx_schedule(now, failed, attempts, initial, cap, deadline, true, sample)
+}

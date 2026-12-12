@@ -72,3 +72,29 @@ A guard cannot interrupt a blocking call or undo a completed action.
   propagates to the plan.
 
 See the [scope tests](tests/scope.oil) for cancellation between handlers.
+
+## Bounded retry schedules
+
+[schedule.oil](schedule.oil) works alone, has no effects and uses no
+workspace. All durations use the same ticks as the supplied clock.
+
+* `fx_backoff(failed, initial, cap)` returns
+  `min(cap, initial * 2^(failed - 1))` after a one-based failure count.
+  Work is bounded by 63 doublings, even for a full-width count.
+* `fx_retry_at(now, failed, attempts, initial, cap, deadline)` returns an
+  absolute next tick. The attempt limit includes the first try. A zero
+  initial delay allows immediate retries. A zero deadline disables expiry.
+* `fx_retry_jitter` takes the same arguments and a final caller-provided
+  sample. It shortens delay `d` by `sample % (floor(d / 2) + 1)`.
+  Supply varied samples to spread requests. The modulo reduction may
+  introduce bias. This function neither sleeps nor samples randomness.
+
+For example, a limit of four attempts, initial delay 3 and cap 5 gives
+waits of 3, 5, 5. `fx_retry_at(13, 2, 4, 3, 5, 20)` returns `ok(18)`.
+Zero counts, initial delay above cap, or a cap or deadline over 63 bits
+produce `err(22)`. Exhaustion gives `err(11)`, a retry falling at or after
+the deadline gives `err(110)`, and a next tick outside the result range
+gives `err(75)`, checked in that order.
+
+The verifier uses Python 3 to [generate expected ticks](tests/schedule.py)
+with integer arithmetic independent of the bootstrap compiler.
