@@ -567,6 +567,47 @@ class Compiler:
                  "getn(args, sub(saved / 4294967296, 1)) } else { saved }",
                  "remember_store(kind, dest, view, value)", "store_overlap(d, args,", "store_overlap(d, args,")
 
+    def paired_stores(self, span):
+        s = self.source
+        pairs = self.root + 9
+        formals = self.root + 12
+        # Rows 1..15 leave exactly 64 spare bits above the triangular
+        # masks. Row zero is the kind byte and cannot participate.
+        s.expect("pair_facts", "fold k in range(15) with bits = append",
+                 "let i = if append == 0 { sub(15, k) } else { add(k, 1) }",
+                 "let p = add(base, pair_row(i))", "let scale = mul(pair_scale(i), origin_bit(i))",
+                 "let radix = origin_bit(sub(if i < 8 { 8 } else { 16 }, i))", "let mask = sub(radix, 1)",
+                 "mul(bits, radix) | ((cell(p) / scale) & mask)", "set(p, cell(p) | mul(bits & mask, scale))",
+                 "bits / radix")
+        s.expect("remember_pair", f"let readers = read & cell({formals})", f"let writers = write & cell({formals})",
+                 "let delta = index & 4294967295", f"delta < {WORKSPACE}",
+                 "let key = 1 | mul(delta, 2) | mul(index / 4294967296, 67108864)",
+                 f"if (cell({pairs}) & 512) == 0 || (pair_facts({pairs}, 0) & 4294967295) == key",
+                 f"pair_facts({pairs}, key | mul(readers, 4294967296) | mul(writers, 281474976710656))")
+        s.expect("argument", "if cell(1718788) != 0 && f(14) >= cell(1718788) { let row = loan_pairs(f(14))",
+                 "if (cell(row) & 767) == 512 { pair_argument(row, n, t) }",
+                 "if (cell(row) & 255) == 4 && getn(row, 2) == mul(add(n, 1), 4294967296)",
+                 "save(8, cell(1718785))", f"if n == 1 && (cell(1718786) & cell({formals})) != 0",
+                 "save(8, store_operand(t))")
+        s.expect("helper_write", "remember_pair(cell(1718786), cell(call_loans()), f(8))",
+                 "remember_pair(cell(1718786), f(8), dest)")
+        # A marked argument can pack a one-based local root (1..64)
+        # above a 57-bit span. Other arguments keep their full masks.
+        s.expect("pair_argument", "if n == 0 { save(5, 0); save(8, pair_facts(row, 0)) }",
+                 f"let fact = cell({span})", "let roots = cell(1718785)",
+                 "if t == 1 && ((f(8) / 67108864) & 31) == add(n, 1)", "put(argument_origins(), n, store_operand(t))",
+                 "field_span(fact) != 0 && (roots & sub(roots, 1)) == 0",
+                 "let root = if roots == 0 { 0 } else { add(bit_index(roots), 1) }",
+                 f"put(argument_origins(), n, field_span(fact) | mul(root, {1 << 57}))", "save(5, f(5) | origin_bit(n))")
+        s.expect("pair_origin", "if (packed & origin_bit(i)) == 0 { value }", f"let root = value / {1 << 57}",
+                 "if root == 0 { 0 } else { origin_bit(sub(root, 1)) }")
+        s.expect("pair_write", "let facts = f(8)", "let readers = (facts / 4294967296) & 65535",
+                 "let writers = facts / 281474976710656",
+                 f"store_address(args, ((facts / 2) & {WORKSPACE - 1}) | mul((facts / 67108864) & 31, 4294967296))",
+                 "let packed = f(5)", "fold i in range(f(4))", "let out = getn(args, i)", "fold j in range(f(4))",
+                 "getn(pairs, pair_row(hi)) & mul(pair_scale(hi), origin_bit(lo))", "let view = getn(args, j)",
+                 "remember_pair(pair_origin(view, packed, j), pair_origin(out, packed, i), index)")
+
     def strict_tables(self, m, frames):
         s = self.source
         # The first nonempty summary forces ordering before any row is
@@ -641,12 +682,14 @@ class Compiler:
         s.expect("conflicting_parameters", "if cell(1718788) == 0 || d < cell(1718788)",
                  "let pairs = loan_pairs(d)",
                  "if (cell(pairs) & 255) != 0 || (cell(pairs) | getn(pairs, 1) | getn(pairs, 2)) == 0 { false }",
-                 "let args = argument_origins()", "fold i in range(f(4))", "getn(pairs, pair_row(i))",
-                 "fold j in range(i)", "getn(args, j)", "getn(args, i)")
+                 "let args = argument_origins()", "let packed = if (cell(pairs) & 512) != 0 { f(5) } else { 0 }",
+                 "fold i in range(f(4))", "getn(pairs, pair_row(i)) & mul(sub(origin_bit(i), 1), scale)",
+                 "fold j in range(i)", "pair_origin(getn(args, j), packed, j)", "pair_origin(getn(args, i), packed, i)")
         # Root words 0..2 of the operand table hold a copy candidate.
         # Other continuations own 16 operands or eight temporary field pairs.
         origins = s.number("argument_origins", f"add(#, sub(cell(8), {self.root}))")
         self.store_summaries(origins)
+        self.paired_stores(span)
         self.field_scratch(span)
         s.expect("compile", "sim_hooks()", "sim_bindings(cursor())", "set(1718788, 0)", "declarations(false)")
         pairs = s.number("loan_pairs", "add(#, mul(sub(d, fnbase(0)) / 7, 3))")

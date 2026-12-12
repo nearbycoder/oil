@@ -121,6 +121,11 @@ The low byte of the first word selects the interpretation.
 - Zero marks a row of parameter pairs. Each parameter can pair only with
   earlier parameters, leaving the byte for parameter zero free. Eight
   8-bit masks and eight 16-bit masks cover all 120 possible pairs.
+  The unused bits above those masks, excluding the low byte, hold 64
+  more bits. For a paired `slice_put`, these encode a marker, a 25-bit
+  index, a five-bit optional parameter, a spare bit and two 16-bit
+  masks naming readers and writers. The marker occupies bit 9 of
+  the first word. Writer 15 occupies bit 63 of the third word.
 - A [straight-line store](../helper-overlap/) uses kinds 1–4 for
   `packed_set`, `packed_put_word`, `put_cell` and `slice_put`. The first
   word can also hold a one-based byte value parameter above the kind.
@@ -143,6 +148,10 @@ The compiler publishes only words 9–11 of a successful body.
 Each of the 512 parser frames has a three-cell `call loans` row at
 1927200–1928735 and a 16-cell `argument origins` row at 1942000–1950191
 in strict mode. User calls with published pairs save argument origins.
+For paired writes, frame word 5 marks arguments with a single root
+or no root and an exact span. Their operand words use the low 57 bits
+for the span and the high seven for a one-based root or zero. Other
+origin masks retain all 64 bits. Frame word 8 holds the decoded write.
 Store helpers and tracked builtins save operands. A constructor, update or
 branch can use all 16 cells for eight field pairs in declaration order.
 A branch returning a scalar or tagged fact uses word zero. Its selector
@@ -241,6 +250,9 @@ one-byte overlap in strict mode and reject one more nesting level.
 The probe also reads back all 16,384 summary rows and both guards. It
 checks the unpublished prefix, all 120 pairs in one body, all four fixed
 stores, a copy with symbolic offsets, and clearing of empty rows. Separate
+runs combine all pairs with a store through the last parameter and
+reverse the endpoints of a forwarded write. The probe also checks
+packed roots for slots 62 and 63 in the penultimate caller row. Other
 runs fill the last three cells with a slice store and a copy. A pair in
 the third word alone takes priority even with both candidates staged.
 The Linux compiler rejects one extra function in both modes. A forward

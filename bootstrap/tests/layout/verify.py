@@ -16,9 +16,25 @@ sys.path.insert(0, str(HERE))
 from check import check
 from layout import CELL, ROOT, WORKSPACE, Compiler, Layout, LayoutError
 
+ALL_PAIRS = (0x7F3F1F0F07030100, 0x07FF03FF01FF00FF, 0x7FFF3FFF1FFF0FFF)
+EDGE = "fn edge(a:slice,b:slice,i:u64)->result needs{native}{borrow r=a;slice_put(b,i,1)}"
+
 
 def copy_row(dest, source, count):
     return (count << 8) | 5, dest, source
+
+
+def paired_row(pairs, readers, writers, index, param=0):
+    # Independently scatter the 64 fact bits into the complement of
+    # the pair matrix, skipping the low byte reserved for store kinds.
+    facts = 1 | (index << 1) | (param << 26) | (readers << 32) | (writers << 48)
+    row = list(pairs)
+    for bit in range(8, 192):
+        word, shift = divmod(bit, 64)
+        if not ALL_PAIRS[word] & (1 << shift):
+            row[word] |= (facts & 1) << shift
+            facts >>= 1
+    return tuple(row)
 
 
 class LayoutTests(unittest.TestCase):
@@ -145,6 +161,28 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "sub(d, fnbase(0)) / 7, 3", "sub(d, fnbase(0)) / 7, 4", "loan_pairs: expected")
             mutate(oil, "sub(i / 4, 1)", "sub(i / 4, 0)", "pair_row: expected")
             mutate(oil, "mul(i % 4, 16)", "mul(i % 4, 17)", "pair_scale: expected")
+            for fn, old, new in [
+                ("pair_facts", "range(15)", "range(16)"),
+                ("pair_facts", "sub(15, k)", "sub(16, k)"),
+                ("pair_facts", "add(base, pair_row(i))", "add(base, i)"),
+                ("pair_facts", "mul(pair_scale(i), origin_bit(i))", "pair_scale(i)"),
+                ("pair_facts", "cell(p) | mul(bits & mask, scale)", "mul(bits, scale)"),
+                ("remember_pair", "cell(1721025) & 512", "cell(1721025) & 256"),
+                ("remember_pair", "pair_facts(1721025, key", "pair_facts(1721026, key"),
+                ("remember_pair", "mul(writers, 281474976710656)", "mul(writers, 4294967296)"),
+                ("argument", "cell(row) & 767", "cell(row) & 512"),
+                ("argument", "pair_argument(row, n, t)", "pair_argument(row, add(n, 1), t)"),
+                ("pair_argument", "save(5, 0)", "save(8, 0)"),
+                ("pair_argument", "save(8, pair_facts(row, 0))", "save(9, pair_facts(row, 0))"),
+                ("pair_argument", "mul(root, 144115188075855872)", "mul(root, 288230376151711744)"),
+                ("pair_origin", "origin_bit(sub(root, 1))", "origin_bit(root)"),
+                ("pair_write", "getn(pairs, pair_row(hi))", "getn(pairs, pair_row(lo))"),
+                ("pair_write", "let view = getn(args, j)", "let view = getn(args, i)"),
+                ("conflicting_parameters", "pair_origin(getn(args, j), packed, j)", "getn(args, j)"),
+                ("helper_write", "(cell(row) & 512) != 0", "(cell(row) & 256) != 0"),
+                ("helper_write", "remember_pair(cell(1718786), f(8), dest)", "remember_pair(cell(1718786), f(5), dest)"),
+            ]:
+                mutate(oil, old, new, f"{fn}: expected", fn=fn)
             mutate(oil, "let earlier = (if (a & bit) != 0 { b } else { a }) & sub(bit, 1)",
                    "let earlier = a | b", "loan_conflict: expected")
             mutate(oil, "set(6, prefix)", "set(6, add(prefix, 1))", "order_functions: expected")
@@ -547,7 +585,6 @@ class EmitterTests(unittest.TestCase):
         calls = "".join(f"compare(p{j},p{i});" for i in range(16) for j in range(i))
         # Every earlier parameter is paired with each later one. These
         # masks take precedence over a store staged in the same body.
-        masks = (0x7F3F1F0F07030100, 0x07FF03FF01FF00FF, 0x7FFF3FFF1FFF0FFF)
         compare = "fn compare(borrow a:slice,b:slice)->unit{}"
         program = [
             (skip, empty),
@@ -556,9 +593,22 @@ class EmitterTests(unittest.TestCase):
             ("fn word_at()->u64 needs{native}{packed_put_word(11,42)}", (2, 11, 0)),
             ("fn cell_at(i:u64)->u64 needs{native}{put_cell(i,42)}", (3, 1 << 32, 0)),
             (compare, empty),
-            (f"fn pairs({params})->unit needs{{native}}{{let x=packed_set(7,1);{calls}}}", masks),
+            (f"fn pairs({params})->unit needs{{native}}{{let x=packed_set(7,1);{calls}}}", ALL_PAIRS),
             ("fn quit()->unit needs{native}{process_exit(0);let x=packed_set(7,1);}", empty),
         ]
+
+        # The last writer sets bit 63 of word three without overwriting
+        # any of the 120 pairs. A different index must leave it alone.
+        marked = (f"fn marked({params})->unit needs{{native}}{{{calls}borrow v=p14;"
+                  f"let _discard_x=slice_put(p15,{WORKSPACE - 1},1);let _discard_y=slice_put(p13,0,1);}}")
+        probe([("fn main()->unit{}", empty), (compare, empty),
+               (marked, paired_row(ALL_PAIRS, 1 << 14, 1 << 15, WORKSPACE - 1))], True)
+        # Reverse the endpoints in a forwarding call. The pair stays
+        # fixed but the reader and writer masks must trade places.
+        flip = "fn flip(b:slice,a:slice,i:u64)->result needs{native}{edge(a,b,i)}"
+        pair = (1 << 8, 0, 0)
+        probe([(EDGE, paired_row(pair, 1, 2, 0, 3)), (flip, paired_row(pair, 2, 1, 0, 3)),
+               ("fn main()->unit{}", empty)], True)
 
         # The first pass leaves a candidate before a forward call.
         # Ordering compiles idle first. It must not start publication.
@@ -645,7 +695,7 @@ class EmitterTests(unittest.TestCase):
                     if flags:
                         expected.append(("write overlaps borrowed slice", recovery.rindex("good")))
                     self.assertEqual([(issue["message"], issue["byte"]) for issue in issues], expected)
-        print(f"Verified {c.functions} summary rows, all 120 pairs, four fixed stores, packed_copy, recovery and overflow")
+        print(f"Verified {c.functions} summary rows, 120 pairs with directed writes, fixed stores, packed_copy and recovery")
 
     def check_spans(self, d, run):
         # Mirror the guarded dumps in linux.oil. Untouched entries retain
@@ -751,6 +801,16 @@ class EmitterTests(unittest.TestCase):
         deep = pending + "let _discard_r=" + "(" * 508 + "run(p,29,1)" + ")" * 508 + ";"
         probe(fire + main + deep + "}", True, [0] * 3 + [42] * 61, caller=[31, 29, 1], ordered=True)
 
+        # Packed roots are one-based. Slot 63 therefore occupies the
+        # very top bit above the final exact span. The scalar index is
+        # an operand, not an origin, even in a row containing both.
+        last = "".join(f"let n{i}=0;" for i in range(62)) + "let a=packed_slice(31,1);let b=packed_slice(30,2);"
+        paired = EDGE + "fn consume(r:result)->unit{match r{ok(n){}err(e){}}}" + main + last
+        deep = "consume(" + "(" * 507 + "edge(a,b,0)" + ")" * 507 + ")"
+        view = (30 << 32) | 2
+        probe(paired + deep + "}", True, [0] * 62 + [rows[31], view],
+              caller=[(63 << 57) | rows[31], (64 << 57) | view, 0], ordered=True)
+
         # Root, block, print, 507 eager calls, mover and its arguments
         # use 512 frames. Grouping parentheses would prevent staging.
         mover = f"fn mover({formals})->u64 needs{{native}}{{packed_copy(p15,p14,p13)}}"
@@ -827,6 +887,9 @@ class EmitterTests(unittest.TestCase):
                     "let a=Pos(9,1);let b=if false {a} else {Pos(at:7,..a)};"
                     "let i=b.at;borrow v=packed_slice(i,b.len);")
         cases = [
+            (paired + "consume(edge(a,b,0))}", None, None),
+            (paired + "consume(edge(a,b,1))}", None, overlap),
+            (paired + "consume(edge(b,b,0))}", None, "arguments alias during a borrow"),
             (selected + "print(packed_set(7,1))}", None, overlap),
             (selected + "print(packed_set(8,1))}", None, None),
             (fire + main + pending + "borrow v=packed_slice(31,1);let _discard_r=run(p,29,1);}", None, overlap),
