@@ -307,7 +307,7 @@ fn j_sig_digit(state: u64, i: u64) -> u64 needs { native } {
     }
 }
 
-fn j_compare_decimal(a: u64, b: u64) -> u64 needs { native } {
+fn j_compare_finite(a: u64, b: u64) -> u64 needs { native } {
     j_magnitude(a, 12182);
     j_magnitude(b, 12188);
     if cell(12182) != cell(12188) || cell(12182) == 1 {
@@ -318,6 +318,14 @@ fn j_compare_decimal(a: u64, b: u64) -> u64 needs { native } {
             if prev == 1 { j_order(j_sig_digit(12182, i), j_sig_digit(12188, i)) } else { prev }
         };
         if cell(12182) == 0 { wrap_sub(2, cmp) } else { cmp }
+    }
+}
+
+fn j_compare_decimal(a: u64, b: u64) -> u64 needs { native } {
+    let x = j_numeric_kind(a);
+    let y = j_numeric_kind(b);
+    if x == 0 { 0 } else {
+        if x == 2 && y == 2 { j_compare_finite(a, b) } else { j_order(x, y) }
     }
 }
 
@@ -339,7 +347,7 @@ fn j_compare_keys(a: u64, b: u64) -> u64 needs { native } {
 // Compare object key sets before their values as jq does.
 fn j_pair(a: u64, b: u64) -> u64 needs { native } {
     let tag = cell(a);
-    if a == b || tag != cell(b) || tag < 3 {
+    if (a == b && tag != 3) || tag != cell(b) || tag < 3 {
         j_order(tag, cell(b))
     } else {
         if tag < 5 {
