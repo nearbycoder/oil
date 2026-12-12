@@ -96,8 +96,12 @@ GNU du. Later directories can report earlier timestamps. Use
 The formatter accepts up to 4,095 format bytes.
 It supports numeric date and time fields, C-locale day and month names,
 12-hour and 24-hour clocks, ISO and Sunday/Monday week numbers, Unix
-seconds and fractional seconds. Numeric formatting includes space or
-zero padding and padding suppression. Fields are limited to 4,096 columns.
+seconds and fractional seconds. C-locale `E` and `O` alternatives use the
+ordinary fields for supported pairs. Combine padding and case flags, for
+example `%^_12B` for an uppercase month or `%+6Y` for a signed year. The
+formatter places spaces before a sign and zeroes after it. A precision
+on `%N` truncates the fraction or extends it on the right.
+Fields are limited to 4,096 columns.
 Other locales and arbitrary GNU date extensions remain outside this subset.
 
 The [time-zone parser](zone.oil) reads optional OS data only with

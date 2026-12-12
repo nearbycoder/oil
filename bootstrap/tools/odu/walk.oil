@@ -564,6 +564,13 @@ fn du_default_units() -> unit needs { native, fs, stdin, stderr, env } {
     }
 }
 
+fn du_directives(text: bytes, mask: u64) -> unit needs { native } {
+    for i in range(len(text)) {
+        let slot = wrap_add(4616, byte_or(text, i, 0));
+        odu_store(slot, cell(slot) | mask)
+    }
+}
+
 fn du_options() -> unit needs { native, fs, stdin, stdout, stderr, args, env } {
     du_default_units();
     odu_store(11, 18446744073709551615);
@@ -578,10 +585,11 @@ fn du_options() -> unit needs { native, fs, stdin, stdout, stderr, args, env } {
         };
         if cell(67) == 1 { du_warn("invalid time style") };
         if cell(68) == 0 {
-            let directives = "%ntFRTXNzZsYyCmqdeHkMSjuwVGgaAbBhcDxIlpPrUW";
-            for i in range(len(directives)) {
-                odu_store(wrap_add(4616, byte_or(directives, i, 0)), 1)
-            }
+            // C locale alternatives use ordinary fields. Unknown
+            // modifier/directive pairs are emitted literally.
+            du_directives("%ntFRTXNzZsYyCmqdeHkMSjuwVGgaAbBhcDxIlpPrUW", 1);
+            du_directives("cnpqrstuxyzCPRTXYZ", 2);
+            du_directives("bdeghjklmnpqrstuwyzBCGHIMNPRSTUVWYZ", 4)
         }
     };
     if cell(27) != 0 && cell(19) != 0 { du_warn("file operands conflict with --files0-from") };
@@ -708,8 +716,7 @@ fn du_scaled(amount: u64) -> unit needs { native, stdout, stderr } {
     }
 }
 
-fn du_date(fields: u64) -> unit needs { native, stdout, stderr } {
-    du_digits(fields / 10000, 4, 48);
+fn du_date_suffix(fields: u64) -> unit needs { native, stdout, stderr } {
     du_byte(45);
     du_digits(fields / 100 % 100, 2, 48);
     du_byte(45);
@@ -726,14 +733,56 @@ fn du_clock(seconds: u64, full: bool) -> unit needs { native, stdout, stderr } {
     }
 }
 
-// '-', '_' and '0' select no padding, spaces or zeroes. GNU treats a
-// precision on %N as a truncation and pads longer fractions on the right.
-fn du_number_field(value: u64, width: u64, padding: u64) -> unit needs { native, stdout, stderr } {
-    let size = if cell(94) == 45 { 0 } else { if cell(93) != 0 { cell(93) } else { width } };
-    let fill = if cell(94) == 95 { 32 } else { if cell(94) == 48 { 48 } else { padding } };
-    du_digits(value, size, fill)
+// '-', '_' and '0' select no padding, spaces or zeroes. The '+' flag
+// acts like zero padding, with a sign for expanded year fields.
+fn du_field_width(width: u64) -> u64 needs { native } {
+    if cell(94) == 45 { 0 } else { if cell(93) != 0 { cell(93) } else { width } }
 }
 
+fn du_field_pad(padding: u64) -> u64 needs { native } {
+    if cell(94) == 95 { 32 } else { if cell(94) == 48 || cell(94) == 43 { 48 } else { padding } }
+}
+
+fn du_text_pad(length: u64) -> unit needs { native, stdout, stderr } {
+    let width = du_field_width(0);
+    if width > length {
+        let pad = du_field_pad(32);
+        for i in range(wrap_sub(width, length)) { du_byte(pad) }
+    }
+}
+
+fn du_number_field(value: u64, width: u64, padding: u64) -> unit needs { native, stdout, stderr } {
+    du_digits(value, du_field_width(width), du_field_pad(padding))
+}
+
+// A sign precedes zeroes but follows spaces. Keep the ordinary
+// unsigned writer independent of the timestamp flags.
+fn du_signed_field(value: u64, sign: u64, width: u64) -> unit needs { native, stdout, stderr } {
+    let digits = sat_sub(width, 1);
+    if cell(94) == 95 {
+        odu_store(102, value);
+        odu_store(103, 1);
+        while cell(102) >= 10 {
+            odu_store(102, cell(102) / 10);
+            odu_store(103, wrap_add(cell(103), 1))
+        };
+        for i in range(sat_sub(digits, cell(103))) { du_byte(32) };
+        du_byte(sign);
+        du_number(value)
+    } else {
+        du_byte(sign);
+        du_digits(value, digits, 48)
+    }
+}
+
+fn du_year_field(value: u64, width: u64, suffix: u64) -> unit needs { native, stdout, stderr } {
+    let digits = sat_sub(du_field_width(wrap_add(width, suffix)), suffix);
+    if cell(94) == 43 && digits > width {
+        du_signed_field(value, 43, digits)
+    } else { du_digits(value, digits, du_field_pad(48)) }
+}
+
+// GNU truncates %N to the specified precision and pads on the right.
 fn du_fraction(nanos: u64, width: u64) -> unit needs { native, stdout, stderr } {
     let digits = if width == 0 { 9 } else { width };
     let precision = if digits < 9 { digits } else { 9 };
@@ -754,10 +803,16 @@ fn du_fraction(nanos: u64, width: u64) -> unit needs { native, stdout, stderr } 
 
 fn du_name(labels: bytes, index: u64, full: bool) -> unit needs { native, stdout, stderr } {
     let start = wrap_mul(wrap_sub(index, 1), 9);
+    if cell(93) != 0 {
+        let size = fold i in range(if full { 9 } else { 3 }) with n = 0 {
+            if byte_or(labels, wrap_add(start, i), 32) == 32 { n } else { wrap_add(n, 1) }
+        };
+        du_text_pad(size)
+    };
     for i in range(if full { 9 } else { 3 }) {
         let c = byte_or(labels, wrap_add(start, i), 32);
         if c != 32 {
-            let upper = cell(94) == 94 || cell(94) == 35;
+            let upper = cell(100) != 0 || cell(101) != 0;
             du_byte(if upper { c & 223 } else { c })
         }
     }
@@ -794,12 +849,20 @@ fn du_meridiem(seconds: u64, lower: bool) -> unit needs { native, stdout, stderr
 fn du_zone(colons: u64) -> unit needs { native, stdout, stderr } {
     let negative = cell(96) >= 9223372036854775808;
     let seconds = if negative { wrap_sub(0, cell(96)) } else { cell(96) };
-    du_byte(if negative { 45 } else { 43 });
-    du_digits(seconds / 3600, 2, 48);
-    if colons != 3 || seconds % 3600 != 0 {
-        if colons != 0 { du_byte(58) };
-        du_digits(seconds / 60 % 60, 2, 48);
-        if colons == 2 || (colons == 3 && seconds % 60 != 0) {
+    let sign = if negative { 45 } else { 43 };
+    let hours = seconds / 3600;
+    let minutes = seconds / 60 % 60;
+    if colons == 0 {
+        du_signed_field(wrap_add(wrap_mul(hours, 100), minutes), sign, du_field_width(5))
+    } else {
+        let full = colons == 2 || (colons == 3 && seconds % 60 != 0);
+        let suffix = if full { 6 } else { if colons == 3 && seconds % 3600 == 0 { 0 } else { 3 } };
+        du_signed_field(hours, sign, sat_sub(du_field_width(wrap_add(suffix, 3)), suffix));
+        if suffix != 0 {
+            du_byte(58);
+            du_digits(minutes, 2, 48)
+        };
+        if full {
             du_byte(58);
             du_digits(seconds % 60, 2, 48)
         }
@@ -808,12 +871,23 @@ fn du_zone(colons: u64) -> unit needs { native, stdout, stderr } {
 
 fn du_zone_name() -> unit needs { native, stdout, stderr } {
     if cell(97) == 0 {
-        du_text("UTC")
+        du_text_pad(3);
+        du_text(if cell(101) != 0 { "utc" } else { "UTC" })
     } else {
         // du_tzif validates the designation table and its final NUL.
+        if cell(93) != 0 {
+            odu_store(99, cell(97));
+            while cell(cell(99)) != 0 { odu_store(99, wrap_add(cell(99), 1)) };
+            du_text_pad(wrap_sub(cell(99), cell(97)))
+        };
         odu_store(99, cell(97));
         while cell(cell(99)) != 0 {
-            du_byte(cell(cell(99)));
+            let c = cell(cell(99));
+            if du_zone_letter(c) && cell(101) != 0 {
+                du_byte(c | 32)
+            } else {
+                du_byte(if du_zone_letter(c) && cell(100) != 0 { c & 223 } else { c })
+            };
             odu_store(99, wrap_add(cell(99), 1))
         }
     }
@@ -836,21 +910,23 @@ fn du_field(k: u64, width: u64, colons: u64, source: u64, stamp: u64, fields: u6
     let month = fields / 100 % 100;
     let date = fields % 100;
     if k == 37 { du_byte(37) };
-    if k == 110 { du_byte(10) };
-    if k == 116 { du_byte(9) };
-    if k == 70 { du_date(fields) };
-    if k == 82 { du_clock(seconds, false) };
-    if k == 84 || k == 88 { du_clock(seconds, true) };
+    if k == 110 { du_text_pad(1); du_byte(10) };
+    if k == 116 { du_text_pad(1); du_byte(9) };
+    if k == 70 { du_year_field(year, 4, 6); du_date_suffix(fields) };
+    if k == 82 { du_text_pad(5); du_clock(seconds, false) };
+    if k == 84 || k == 88 { du_text_pad(8); du_clock(seconds, true) };
     if k == 78 { du_fraction(cell(wrap_add(source, 1)), width) };
     if k == 122 { du_zone(colons) };
     if k == 90 { du_zone_name() };
     if k == 115 {
         let raw = cell(source);
-        if raw >= 9223372036854775808 { du_byte(45); du_number(wrap_sub(0, raw)) } else { du_number_field(raw, 1, 48) }
+        if raw >= 9223372036854775808 {
+            du_signed_field(wrap_sub(0, raw), 45, du_field_width(1))
+        } else { du_number_field(raw, 1, 48) }
     };
-    if k == 89 { du_number_field(year, 4, 48) };
-    if k == 121 { du_number_field(year % 100, 2, 48) };
-    if k == 67 { du_number_field(year / 100, 2, 48) };
+    if k == 89 { du_year_field(year, 4, 0) };
+    if k == 121 { du_year_field(year % 100, 2, 0) };
+    if k == 67 { du_year_field(year / 100, 2, 0) };
     if k == 109 { du_number_field(month, 2, 48) };
     if k == 113 { du_number_field(wrap_add(month, 2) / 3, 1, 48) };
     if k == 100 || k == 101 { du_number_field(date, 2, if k == 101 { 32 } else { 48 }) };
@@ -863,13 +939,18 @@ fn du_field(k: u64, width: u64, colons: u64, source: u64, stamp: u64, fields: u6
     if k == 86 || k == 71 || k == 103 {
         let iso = du_calendar(time_iso_week(day));
         if k == 86 { du_number_field(iso / 10 % 100, 2, 48) };
-        if k == 71 { du_number_field(iso / 1000, 4, 48) };
-        if k == 103 { du_number_field(iso / 1000 % 100, 2, 48) }
+        if k == 71 { du_year_field(iso / 1000, 4, 0) };
+        if k == 103 { du_year_field(iso / 1000 % 100, 2, 0) }
     };
     // %a, %A, %b, %B, %h, %c, %D, %x in the C locale.
     if k == 97 || k == 65 { du_day_name(du_calendar(time_weekday(day)), k == 65) };
     if k == 98 || k == 66 || k == 104 { du_month_name(month, k == 66) };
     if k == 99 {
+        // Width and '#' apply to the whole locale value. Only '^'
+        // changes the case of the component names in this layout.
+        du_text_pad(24);
+        odu_store(93, 0);
+        odu_store(101, 0);
         du_day_name(du_calendar(time_weekday(day)), false);
         du_byte(32);
         du_month_name(month, false);
@@ -880,11 +961,12 @@ fn du_field(k: u64, width: u64, colons: u64, source: u64, stamp: u64, fields: u6
         du_byte(32);
         du_digits(year, 4, 48)
     };
-    if k == 68 || k == 120 { du_local_date(year, month, date) };
+    if k == 68 || k == 120 { du_text_pad(8); du_local_date(year, month, date) };
     // %I, %l, %p, %P and %r use the 12-hour clock.
     if k == 73 || k == 108 { du_number_field(du_twelve(seconds), 2, if k == 108 { 32 } else { 48 }) };
-    if k == 112 || k == 80 { du_meridiem(seconds, k == 80 || cell(94) == 35) };
+    if k == 112 || k == 80 { du_text_pad(2); du_meridiem(seconds, k == 80 || cell(101) != 0) };
     if k == 114 {
+        du_text_pad(11);
         du_clock(wrap_add(wrap_mul(du_twelve(seconds), 3600), seconds % 3600), true);
         du_byte(32);
         du_meridiem(seconds, false)
@@ -898,6 +980,10 @@ fn du_field(k: u64, width: u64, colons: u64, source: u64, stamp: u64, fields: u6
     }
 }
 
+fn du_time_flag(c: u64) -> bool {
+    c == 45 || c == 95 || c == 48 || c == 43 || c == 94 || c == 35
+}
+
 fn du_custom_time(source: u64, stamp: u64, fields: u64) -> unit needs { native, stdout, stderr } {
     let end = cell(67);
     odu_store(92, 128);
@@ -909,10 +995,16 @@ fn du_custom_time(source: u64, stamp: u64, fields: u64) -> unit needs { native, 
             du_byte(code)
         } else {
             odu_store(93, 0);
-            let flag = if cell(92) < end { cell(cell(92)) } else { 0 };
-            let modified = flag == 45 || flag == 95 || flag == 48 || flag == 94 || flag == 35;
-            odu_store(94, if modified { flag } else { 0 });
-            if modified { odu_store(92, wrap_add(cell(92), 1)) };
+            odu_store(94, 0);
+            odu_store(100, 0);
+            odu_store(101, 0);
+            while cell(92) < end && du_time_flag(cell(cell(92))) {
+                let flag = cell(cell(92));
+                if flag == 94 { odu_store(100, 1) } else {
+                    if flag == 35 { odu_store(101, 1) } else { odu_store(94, flag) }
+                };
+                odu_store(92, wrap_add(cell(92), 1))
+            };
             while cell(92) < end && du_digit(cell(cell(92))) < 10 {
                 let next = wrap_add(wrap_mul(cell(93), 10), du_digit(cell(cell(92))));
                 if next > 4096 {
@@ -923,17 +1015,32 @@ fn du_custom_time(source: u64, stamp: u64, fields: u64) -> unit needs { native, 
                 odu_store(93, next);
                 odu_store(92, wrap_add(cell(92), 1))
             };
+            let modifier = if cell(92) < end { cell(cell(92)) } else { 0 };
+            let mask = if modifier == 69 { 2 } else { if modifier == 79 { 4 } else { 1 } };
+            if mask != 1 { odu_store(92, wrap_add(cell(92), 1)) };
             let from = cell(92);
             while cell(92) < end && cell(cell(92)) == 58 { odu_store(92, wrap_add(cell(92), 1)) };
             let index = cell(92);
             let colons = wrap_sub(index, from);
             let k = if index < end { cell(index) } else { 0 };
-            let valid = cell(wrap_add(4616, k)) != 0;
+            let valid = (cell(wrap_add(4616, k)) & mask) != 0 && (k != 37 || index == wrap_add(first, 1));
             if index < end { odu_store(92, wrap_add(index, 1)) };
             if valid && (colons == 0 || (colons <= 3 && k == 122)) {
                 du_field(k, cell(93), colons, source, stamp, fields)
             } else {
-                for i in range(wrap_sub(cell(92), first)) { du_byte(cell(wrap_add(first, i))) }
+                // An incomplete conversion can run into a new '%'.
+                // Only consume the first ':' unless the field is %z.
+                if colons != 0 && k != 122 {
+                    odu_store(92, wrap_add(from, 1))
+                } else {
+                    if k == 37 { odu_store(92, index) }
+                };
+                let size = wrap_sub(cell(92), first);
+                du_text_pad(size);
+                for i in range(size) {
+                    let c = cell(wrap_add(first, i));
+                    du_byte(if cell(100) != 0 && du_zone_letter(c) { c & 223 } else { c })
+                }
             }
         }
     }
@@ -947,7 +1054,8 @@ fn du_iso_time(source: u64, kind: u64, changed: bool) -> unit needs { native, st
     let start = cell(63);
     let packed = wrap_add(65536, start);
     if changed {
-        du_date(cell(4612));
+        du_digits(cell(4612) / 10000, 4, 48);
+        du_date_suffix(cell(4612));
         if kind != 1 {
             du_byte(32);
             du_clock(cell(4611) % 86400, kind == 3)

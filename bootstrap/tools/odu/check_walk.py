@@ -330,6 +330,29 @@ def calendar_fields(root):
             compare(root, "-b", "--time", "--time-style=+" + style, "calendar")
 
 
+def time_modifiers(root):
+    names = []
+    for sec in [-1234567890, -1, 0, 12345, 1577883900, 1709251199]:
+        name = f"modified-{sec}"
+        names.append(name)
+        (root / name).write_bytes(b"x")
+        ns = sec * 10**9 + 123456000
+        os.utime(root / name, ns=(ns, ns))
+    # Include unsupported modifier pairs, escaped percent signs, and
+    # adjacent incomplete directives. Keep comparisons byte-for-byte.
+    fields = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    for prefix in ["E", "O", "^O", "_8E", "09O", "_#10", "^_12", "-10", "+12", "0-9", "-09"]:
+        style = "|".join("%" + prefix + k for k in fields)
+        compare(root, "-bc0", "--time", "--time-style=+" + style, *names)
+    for style in ["%_8s %08s %_12F %+11F %+5Y %+4C %+4y %+6G %_12G",
+                  "%^#p %^#P %^#Z %#c %^30c %020r %15R %08a %12B",
+                  "%10%Y %^? %E%F %% %09% %10::::z %10::a %10E",
+                  "%-z %_z %3:z %_11::z %09:::z %O:z %E::z %^Z %#Z",
+                  "%4096s%4096A%4096T%4096z"]:
+        for zone in ["UTC", "Abc-05:45:01", "CST6"]:
+            compare(root, "-bc", "--time", "--time-style=+" + style, *names, env={"TZ": zone})
+
+
 def zones(root):
     paths = []
     # Both sides of US spring-forward and fall-back and a fractional
@@ -502,6 +525,7 @@ if __name__ == "__main__":
         timestamps(Path(tmp))
         pre_epoch(Path(tmp))
         calendar_fields(Path(tmp))
+        time_modifiers(Path(tmp))
         zones(Path(tmp))
     lab_cases()
     print(f"Verified {CHECKS} comparisons with GNU du")
