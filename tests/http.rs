@@ -51,7 +51,22 @@ fn check_http_signatures_effects_ranges_and_cache() {
         (
             SERVER.replace(
                 "fn handle(req: request) -> response {",
-                "fn handle(req: request) -> response needs { stdout } {",
+                "fn handle(req: request) -> response needs { network } {",
+            ),
+            "E092",
+        ),
+        (
+            SERVER.replace("let port =", "let handle = 1; let port ="),
+            "E092",
+        ),
+        (
+            SERVER.replace("http_serve(port, handle)", "http_serve(port, 0)"),
+            "E092",
+        ),
+        (
+            SERVER.replace(
+                "http_serve(port, handle)",
+                "http_serve(port, handle(http_request(\"GET\", \"/\", \"\")))",
             ),
             "E092",
         ),
@@ -284,4 +299,99 @@ fn pure_handler_can_send_a_large_conflict_reply_without_a_snapshot() {
     let (headers, received) = finish(connect(addr), b"HEAD / HTTP/1.0\r\n\r\n");
     assert!(headers.contains("Content-Length: 65537\r\n"));
     assert!(received.is_empty());
+}
+
+#[test]
+fn callback_effects_are_required_at_each_listener_and_invalidate_cached_callers() {
+    let src = r#"
+        fn listen()->result needs {network,stdout} {http_serve(0,handle)}
+        fn handle(req:request)->response {http_text(200,"ok")}
+        fn other()->bool {true}
+    "#;
+    let mut cache = Cache::new();
+    let pure = report(src, &mut cache, false);
+    assert_eq!(pure["ok"], true, "{pure}");
+    let logged = src.replace(
+        "response {",
+        "response needs {stdout} {print(http_method(req)); ",
+    );
+    let ok = report(&logged, &mut cache, false);
+    assert_eq!(ok["ok"], true, "{ok}");
+    assert_eq!(
+        ok["reused"], 1,
+        "only the unrelated definition can be reused"
+    );
+    assert_eq!(report(&logged, &mut cache, false)["reused"], 3);
+
+    for effect in ["args", "fs", "native", "stdin"] {
+        let changed = logged.replace("{stdout}", &format!("{{stdout,{effect}}}"));
+        let failed = report(&changed, &mut cache, false);
+        let err = &failed["diagnostics"][0];
+        assert_eq!(err["code"], "E030", "{failed}");
+        assert_eq!(err["byte"], changed.find("http_serve").unwrap());
+        assert_eq!(err["message"], format!("undeclared effect '{effect}'"));
+        assert_eq!(report(&logged, &mut cache, false)["reused"], 3);
+        let granted = changed.replace("{network,stdout}", &format!("{{network,stdout,{effect}}}"));
+        assert_eq!(report(&granted, &mut Cache::new(), false)["ok"], true);
+    }
+
+    let two = format!("{logged} fn again()->result needs {{network}} {{http_serve(1,handle)}}");
+    let error = &report(&two, &mut cache, false)["diagnostics"][0];
+    assert_eq!(error["code"], "E030");
+    assert_eq!(error["byte"], two.rfind("http_serve").unwrap());
+    assert_eq!(error["message"], "undeclared effect 'stdout'");
+}
+
+#[test]
+fn listener_rejects_nested_network_and_reentrant_stdin_effects() {
+    let mut cache = Cache::new();
+    for (src, code) in [
+        (
+            r#"
+            fn inner(req:request)->response {http_text(200,"ok")}
+            fn outer(req:request)->response needs {network} {
+                let result = http_serve(0,inner);
+                http_text(200,"ok")
+            }
+            fn listen()->result needs {network} {http_serve(0,outer)}
+        "#,
+            "E092",
+        ),
+        (
+            r#"
+            fn handle(req:request)->response needs {stdin} {http_text(200,"ok")}
+            fn listen()->unit needs {network,stdin} {
+                for line in lines() {let result = http_serve(0,handle);}
+            }
+        "#,
+            "E031",
+        ),
+        (
+            r#"
+            fn handle(req:request)->response needs {network} {
+                let result = listen();
+                http_text(200,"ok")
+            }
+            fn listen()->result needs {network} {http_serve(0,handle)}
+        "#,
+            "E013",
+        ),
+        (
+            r#"
+            fn handle(req:request)->bytes needs {args} {arg(0)}
+            fn listen()->result needs {network,args} {http_serve(0,handle)}
+        "#,
+            "E092",
+        ),
+        (
+            r#"
+            fn handle(req:request)->response needs {stdout} {http_text(200,arg(0))}
+            fn listen()->result needs {network,stdout,args} {http_serve(0,handle)}
+        "#,
+            "E030",
+        ),
+    ] {
+        let r = report(src, &mut cache, false);
+        assert_eq!(r["diagnostics"][0]["code"], code, "{r}");
+    }
 }

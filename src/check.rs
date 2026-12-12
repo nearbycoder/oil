@@ -543,7 +543,7 @@ impl Context<'_> {
                 Error::new(
                     args[1].at,
                     "E092",
-                    "expected the name of a pure fn(request) -> response handler",
+                    "expected the name of an unshadowed fn(request) -> response handler",
                 )
             };
             let Kind::Var(key) = &args[1].kind else {
@@ -551,11 +551,21 @@ impl Context<'_> {
             };
             let handler = self.defs.get(key.as_str()).ok_or_else(invalid)?;
             if env.vars.contains_key(key)
-                || !handler.needs.is_empty()
                 || !matches!(handler.params.as_slice(), [(_, Request)])
                 || handler.ret != Response
             {
                 return Err(invalid());
+            }
+            if handler.needs.contains("network") {
+                return Err(Error::new(
+                    args[1].at,
+                    "E092",
+                    "HTTP handlers cannot declare the network effect",
+                )
+                .hint("Start listeners outside the request handler."));
+            }
+            for effect in &handler.needs {
+                self.require(effect, at, env)?;
             }
             return Ok(Outcome);
         }
