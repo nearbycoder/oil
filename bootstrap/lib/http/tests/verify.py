@@ -6,6 +6,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from socket_peer import wire
+
 ROOT = Path(__file__).resolve().parents[1]
 BOOT = ROOT.parents[1]
 REQUEST = ("core", "request", "headers", "trailers", "framing", "chunks", "parser")
@@ -65,6 +67,8 @@ def main():
         check(folder, "response", "core", "response")
         check(folder, "emit", *RESPONSE)
         check(folder, "local", *REQUEST, "local")
+        for cmd in build(folder, "tests/wire.oil", [*REQUEST, "local", "tests/assertions"]).values():
+            wire(cmd, folder)
         print("HTTP checks passed on", ", ".join(RUNNERS))
 
 

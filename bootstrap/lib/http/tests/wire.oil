@@ -1,0 +1,22 @@
+// A one-request binary echo over the caller's private pathname.
+fn main() -> unit needs { native, local, args, stdout } {
+    let path = arg(0);
+    let req = 0;
+    let scratch = 1048576;
+    let configured = value(http_request_init(req, 64, 8192, 65536));
+    let listener = value(local_listen(path));
+    print("ready");
+    let stream = value(local_accept(listener));
+    match http_receive(stream, req, scratch, 32768) {
+        ok(available) {
+            if available == 0 { print("eof") } else {
+                let body = value(http_body(req));
+                expect(value(http_send(stream, body, scratch, 32768)), http_size(body));
+                print(http_size(body))
+            }
+        }
+        err(code) { print(code) }
+    };
+    expect(value(local_close(stream)), 0);
+    expect(value(local_close(listener)), 0)
+}
