@@ -78,8 +78,25 @@ def signatures(work, seed, index, suite, *runner):
     assert bad["name"] == "test_wrong" and bad["diagnostic"]["code"] == "E080"
     assert bad["byte"] == MIXED.index(b"test_wrong")
 
+    # Discovery only needs the shared reader. Even a seed predating generic
+    # functions can build the tools and verify the exact generated driver.
+    helpers = (b"fn choose<T>(flag:bool,a:T,b:T)->T{if flag{a}else{b}}\n"
+               b"fn test_choice()->bool{choose(true,true,false)}\n")
+    after = b"\nfn test_first<T,U,>(a:T,b:U)->T{a}\n"
+    (work / "generic.oil").write_bytes(helpers + b"fn main()->unit{}" + after)
+    (work / ".suite.oil").unlink()
+    assert run(suite, "plan", "generic.oil") == b"generic.oil\n"
+    generated = (work / ".suite.oil").read_bytes()
+    assert generated.startswith(helpers) and generated.endswith(after)
+    assert b"if test_choice()" in generated and b"test_first()" not in generated
+    assert generated.count(b'write("-")') == 1
+    # The original suite's result stream also models this pass and skip.
+    good, bad = json.loads(run(suite, "report", "generic.oil", status=1))["tests"]
+    assert good["name"] == "test_choice" and good["ok"]
+    assert bad["name"] == "test_first" and bad["diagnostic"]["code"] == "E080"
+
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         signatures(Path(tmp), *(Path(p).resolve() for p in sys.argv[1:]))
-    print("Verified shared typed result and borrowed parameter parsing in oindex and oproject")
+    print("Verified shared generic, typed result and borrowed parameter parsing in oindex and oproject")

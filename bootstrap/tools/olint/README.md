@@ -192,6 +192,16 @@ and reports each edge back to a function on the current call path. An
 unresolved reference in a partial bundle cannot establish a cycle.
 Pass imported files explicitly to include their declarations in the check.
 
+Generic functions participate in the same call, effect and unused-parameter
+checks. For a signature such as `fn first<T, U>(a: T, _b: U) -> T { a }`,
+the linter follows the first argument's type through aliases and nested
+calls. For example, `Reading.Count(first(true, 1))` reports a
+`variant-payload` mismatch when `Count` expects `u64`. Service checks use
+the same inference. Arguments matching the return parameter must all have
+the same known type (`u64`, `bool`, `bytes` or `slice`). Unknown or
+conflicting types suppress the inference. Use `oil check` to validate
+all type arguments and the function body.
+
 For `run(plan, service)` and `run(plan, first, second)`, the linter combines
 the requirements of all handlers in `defer`, `and_then` and `recover`,
 including handlers that might be skipped. It follows parentheses and

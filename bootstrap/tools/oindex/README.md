@@ -148,6 +148,35 @@ The indexer follows parameter and local types, constructor calls, function
 results, grouped expressions, matching branches and fold states. It omits
 unresolved annotations and projections even with `--external`.
 
+## Generic functions
+
+```oil
+fn choose<T>(flag: bool, a: T, b: T) -> T { if flag { a } else { b } }
+fn first<T, U>(a: T, b: U) -> T { a }
+fn answer() -> u64 { choose(true, first(42, false), 0) }
+```
+
+A private function can declare one to four distinct type parameters.
+Each name starts with an uppercase ASCII letter. A final comma is optional.
+Each type parameter must occur directly in a value parameter's type so
+ordinary calls can infer it as `u64`, `bool`, `bytes` or `slice`. Generic
+exports and nested annotations such as `result<T, u64>` are unsupported.
+Use `oil check` to validate argument types and the function body.
+
+Generic functions include a `typeParameters` array with a `name` and
+`location` for each definition. Value parameters retain their declared
+types. For the example above, `--refs T` finds annotations in both
+functions. Each has kind `typeParameter` and targets its enclosing
+function. These local references add no graph edges or unresolved names.
+`--arguments --refs first` reports one ordinary call with two arguments.
+
+Use `--rename-position 0 1 11 Value` on the first line above to rename
+the first `T` and its uses. A cursor on a parameter, return or local
+type annotation works too. The plan leaves value names, calls and other
+functions' type parameters unchanged. A replacement must start with an
+uppercase letter and avoid other type parameters in that function,
+record and enum names, and unresolved annotations it would capture.
+
 ## Typed results and borrowed slices
 
 A signature such as `fn parse(borrow input: slice) -> result<Head, Failure>`
@@ -220,7 +249,7 @@ The response selects the declaration that owns the definition. Its
 top-level `rename` object contains `name`, `newName`, `kind`, the definition's
 `location` and an `edits` array. Each edit has `newText`, a `location` in the
 original source and a `kind` of `definition`, `read`, `call`, `defer`,
-`and_then`, `recover`, `model`, `type`, `field`, `variant` or `pattern`. This command returns one
+`and_then`, `recover`, `model`, `type`, `typeParameter`, `field`, `variant` or `pattern`. This command returns one
 definition edit and one read edit for the parameter `x`.
 
 ```sh
@@ -283,7 +312,7 @@ assigned in source order before filtering, and meaningful within this bundle.
   points to `(` and `end` follows `;`. A model lists its `fields`, preserving
   decimal values as strings.
 * A call has a `name`, `location`, `target` ID and `kind` of `call`,
-  `defer`, `and_then`, `recover`, `model`, `type`, `field`, `variant` or `pattern`. Dependency edges
+  `defer`, `and_then`, `recover`, `model`, `type`, `typeParameter`, `field`, `variant` or `pattern`. Dependency edges
   include callback references. They describe potential dependencies, including
   deferred work, without predicting whether a call executes.
 * Each graph edge contains `from` and `to` IDs, `sites` and `firstByte`
@@ -307,8 +336,8 @@ outside the supported subset.
 Limits are 2 MiB of combined input, 524,288 source tokens, 16,384 files,
 16,384 declarations, 8,192 nested delimiters, 16 fields per record,
 8 variants per enum (each with one `u64` or `bool` payload),
-16 parameters and 256 effect names per function. Identifier operands
-accept 1–256 ASCII bytes each.
+4 type parameters, 16 value parameters and 256 effect names per function.
+Identifier operands accept 1–256 ASCII bytes each.
 The `--at` decimal offset can be up to 2,097,152. Builtins and generated
 code consume part of the compiler's budgets, so an indexable program can still exceed
 the compiler's limits.

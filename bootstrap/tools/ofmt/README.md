@@ -110,6 +110,10 @@ the full source and layout.
 - Write parameter, binding and return bounds as `u64[0..=255]`. Treat
   `..=` as a single operator and match brackets like other delimiters.
   A comment inside the brackets moves the bounds onto indented lines.
+- Attach type parameters to the function name and value parameter list,
+  as in `fn first<T, U>(a: T, b: U) -> T`. Preserve an optional trailing
+  comma and wrap the two lists independently. Calls use ordinary argument
+  syntax, so `first(1, true) < 2` keeps comparison spacing.
 - Keep typed results together as `result<Header, DecodeError>` in
   signatures and annotations. The comma separates payloads inside the
   type, so it never splits a surrounding parameter list. A comparison

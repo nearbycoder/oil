@@ -18,6 +18,31 @@ fn same_type(a: u64, b: u64) -> bool needs { native } {
         same && same_name(wrap_add(a, i), wrap_add(b, i))
     }
 }
+// A caller never writes type arguments. Identify a type parameter by the
+// first argument that infers it, so renaming or reordering the names alone
+// preserves the relations between argument and return types. Read the links
+// before comments() replaces them with normalized documentation.
+fn inference_position(d: u64, key: u64) -> u64 needs { native } {
+    fold j in range(get(d, 4)) with pos = 0 {
+        if pos == 0 && type_parameter_ref(wrap_add(parameter_token(d, j), 2)) == key {
+            wrap_add(j, 1)
+        } else { pos }
+    }
+}
+fn same_annotation(a: u64, x: u64, b: u64, y: u64) -> bool needs { native } {
+    let left = type_parameter_ref(x);
+    let right = type_parameter_ref(y);
+    if left == 0 || right == 0 { left == right && same_type(x, y) } else {
+        inference_position(a, left) == inference_position(b, right)
+    }
+}
+fn type_parameters_delta(a: u64, b: u64) -> u64 needs { native } {
+    if type_parameter_count(a) != type_parameter_count(b) { 16777216 } else {
+        if fold j in range(type_parameter_count(a)) with changed = false {
+            changed || !same_name(type_parameter_token(a, j), type_parameter_token(b, j))
+        } { 33554432 } else { 0 }
+    }
+}
 // Calls and constructors bind by position. Renaming a parameter is
 // advisory, but renaming a record field breaks existing projections.
 fn parameters_delta(a: u64, b: u64) -> u64 needs { native } {
@@ -30,7 +55,7 @@ fn parameters_delta(a: u64, b: u64) -> u64 needs { native } {
         let x = parameter_token(a, j);
         let y = parameter_token(b, j);
         let names = if same_name(x, y) { 0 } else { if fields { 131072 } else { 16 } };
-        let types = if same_type(wrap_add(x, 2), wrap_add(y, 2)) { 0 } else { if fields { 65536 } else { 8 } };
+        let types = if same_annotation(a, wrap_add(x, 2), b, wrap_add(y, 2)) { 0 } else { if fields { 65536 } else { 8 } };
         // Accepting a loan broadens the set of valid calls. Dropping
         // the marker invalidates callers that pass a borrowed view.
         let access = if fields || borrowed_parameter(x) == borrowed_parameter(y) { 0 } else {
@@ -109,10 +134,10 @@ fn interface_delta(a: u64, b: u64) -> u64 needs { native } {
             if get(a, 10) == 3 {
                 variants_delta(a, b) | renamed
             } else {
-                let ret = if get(a, 10) == 2 || same_type(get(a, 5), get(b, 5)) { 0 } else { 32 };
+                let ret = if get(a, 10) == 2 || same_annotation(a, get(a, 5), b, get(b, 5)) { 0 } else { 32 };
                 let added = if extra_caps(b, a) { 64 } else { 0 };
                 let dropped = if extra_caps(a, b) { 128 } else { 0 };
-                parameters_delta(a, b) | ret | added | dropped | renamed | export_delta(a, b)
+                parameters_delta(a, b) | type_parameters_delta(a, b) | ret | added | dropped | renamed | export_delta(a, b)
             }
         }
     }
@@ -121,7 +146,7 @@ fn change_kind(flags: u64) -> bytes {
     if (flags & 1) != 0 { "removed" } else { if (flags & 2) != 0 { "added" } else { if (flags & 256) != 0 { "renamed" } else { "changed" } } }
 }
 fn breaks(flags: u64) -> bool {
-    (flags & (1 | 4 | 8 | 32 | 64 | 256 | 512 | 32768 | 65536 | 131072 | 262144 | 524288 | 1048576 | 8388608)) != 0
+    (flags & (1 | 4 | 8 | 32 | 64 | 256 | 512 | 32768 | 65536 | 131072 | 262144 | 524288 | 1048576 | 8388608 | 16777216)) != 0
 }
 // Resolve old references before opening the new version. Walk every
 // incoming edge at most once, starting from all breaking declarations.
@@ -240,6 +265,8 @@ fn reasons(flags: u64) -> unit needs { native, stdout } {
     set(66, 0);
     reason(flags, 1, "removed");
     reason(flags, 2, "added");
+    reason(flags, 16777216, "type_parameter_count");
+    reason(flags, 33554432, "type_parameter_name");
     reason(flags, 4, "parameter_count");
     reason(flags, 8, "parameter_type");
     reason(flags, 16, "parameter_name");

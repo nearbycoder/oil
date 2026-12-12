@@ -21,7 +21,7 @@ fn help() -> unit needs { native, stdout } {
     write("\",\"input\":\"paths in order, or stdin when omitted\"");
     write(",\"coordinates\":{\"fileBase\":0,\"byteBase\":0,\"lineBase\":1,\"columnBase\":1,\"columnUnit\":\"byte\",\"endExclusive\":true}");
     write(",\"limits\":{\"bytes\":2097152,\"tokens\":524288,\"files\":16384,\"declarations\":16384,\"nesting\":8192");
-    print(",\"parameters\":16,\"effects\":256,\"variants\":8,\"queryBytes\":256}}");
+    print(",\"typeParameters\":4,\"parameters\":16,\"effects\":256,\"variants\":8,\"queryBytes\":256}}");
     process_exit(0)
 }
 fn index_number(text: bytes, limit: u64) -> u64 needs { native, stdout } {
@@ -139,7 +139,8 @@ fn matches(t: u64, prefix: bool) -> bool needs { native } {
     index_match(t, 128, cell(17), prefix)
 }
 fn visible_call(i: u64) -> bool needs { native } {
-    role(i) > 0 && (target(i) != 0 || cell(19) == 2) && (cell(10) != 4 || matches(i, false))
+    (type_parameter_ref(i) != 0 || (role(i) > 0 && (target(i) != 0 || cell(19) == 2))) &&
+        (cell(10) != 4 || matches(i, false))
 }
 // Reuse the parser's stack for the same balanced body tokens. Opening
 // delimiters have spare link cells. A closing index fits below the role
@@ -318,6 +319,10 @@ fn locate() -> unit needs { native } {
             if under_cursor(cell(d)) {
                 set(28, cell(d))
             } else {
+                for j in range(type_parameter_count(d)) {
+                    let key = type_parameter_token(d, j);
+                    if under_cursor(key) { set(28, key) }
+                };
                 if get(d, 10) >= 2 {
                     for j in range(get(d, 4)) {
                         let field = parameter_token(d, j);
@@ -326,9 +331,9 @@ fn locate() -> unit needs { native } {
                 };
                 for j in range(sites_length(d)) {
                     let i = wrap_add(sites_start(d), j);
-                    if role(i) != 0 && under_cursor(i) {
+                    if under_cursor(i) && (role(i) != 0 || type_parameter_ref(i) != 0) {
                         set(28, i);
-                        set(26, target(i))
+                        if role(i) != 0 { set(26, target(i)) }
                     }
                 }
             }

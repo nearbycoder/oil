@@ -859,6 +859,39 @@ def typed_bindings():
           [("unused-parameter", b"borrow"), ("unused-binding", b"alias")], strict)
 
 
+def generic_calls():
+    strict = ("--strict",)
+    helpers = (b"fn choose<T>(flag:bool,a:T,b:T)->T{if flag{a}else{b}}"
+               b"fn first<Left,Right,>(a:Left,_b:Right)->Left{a}")
+    check(helpers + b'fn main()->unit{let _n=choose(true,first(1,"a"),2);}', [], strict)
+    check(helpers.replace(b"_b:", b"b:"), [("unused-parameter", b"b")], strict)
+    check(b"fn again<A>(a:A)->A{again(a)}", [("recursive-call", b"again")])
+    check(b"fn echo<T>(x:T)->T needs{stdout}{print(1);x}fn main()->unit{let _n=echo(2);}",
+          [("missing-effect", b"echo")], strict)
+    check(helpers + b"fn f()->result{let v=try first(1,true);ok(v)}", [("invalid-try", b"try")])
+
+    # Each call infers its own return parameter. Nested siblings and a
+    # local alias must agree, independently of the other argument types.
+    tags = b"enum Tag{N(u64),B(bool)}"
+    head = tags + helpers + b"fn f(s:slice)->Tag{let v="
+    for expr, actual in [(b'choose(false,first((true),"a"),first(false,2))', "bool"),
+                         (b'first("hi",true)', "bytes"), (b"first(s,1)", "slice")]:
+        row, = check(head + expr + b";Tag.N(v)}", [("variant-payload", b"N")])["diagnostics"]
+        assert (row["expected"], row["actual"]) == ("u64", actual)
+    for expr in (b"first(2,false)", b"choose(true,1,false)", b"choose(true,false,external())",
+                 b"first(true)", b"first(true,,)", b"first(true,2,3)"):
+        check(head + expr + b";Tag.N(v)}", [])
+
+    # A return parameter need not be first in either list. A different
+    # declaration of the same name as a type parameter is unrelated.
+    src = (b"record T(x:u64);fn h(n:u64,b:bool,t:bytes)->result{ok(n)}"
+           b"fn f()->result{run(defer(h,0),first(true,1),last(true,2,3,4))}"
+           b"fn last<A,B,C,T,>(_a:A,_b:B,_c:C,d:T)->T{d}" + helpers)
+    row, = check(src, [("service-mismatch", b"run")], strict)["diagnostics"]
+    assert (row["service"], row["expected"], row["actual"]) == (2, "bytes", "u64")
+    check(src.replace(b"3,4", b'3,"hi"'), [], strict)
+
+
 def intentional():
     diag = b'fn main()->unit needs{stderr}{let prefix=write_error("bad input");}'
     check(diag, [])
@@ -953,6 +986,7 @@ if __name__ == "__main__":
     handles()
     result_branches()
     typed_bindings()
+    generic_calls()
     intentional()
     remainders()
     clock_directory()

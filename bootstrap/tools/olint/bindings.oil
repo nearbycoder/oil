@@ -188,7 +188,7 @@ fn projection_type(i: u64, stop: u64) -> u64 needs { native } {
     } else { 0 }
 }
 
-fn value_service(i: u64, stop: u64) -> u64 needs { native } {
+fn simple_type(i: u64, stop: u64) -> u64 needs { native } {
     if after(i) == stop {
         if first(i) == 34 { 3 } else {
             if digit(first(i)) { 1 } else {
@@ -202,6 +202,64 @@ fn value_service(i: u64, stop: u64) -> u64 needs { native } {
         if alpha(first(i)) && role(i) == 1 && target(i) != 0 && after(mate(after(i))) == stop {
             if constructor(i) { 4 } else { binding_type(get(target(i), 5)) }
         } else { if variant_call(i, stop) { binding_type(i) } else { projection_type(i, stop) } }
+    }
+}
+
+fn generic_return(i: u64, stop: u64) -> bool needs { native } {
+    let d = target(i);
+    alpha(first(i)) && role(i) == 1 && d != 0 && get(d, 10) == 0 &&
+        after(mate(after(i))) == stop && type_parameter_ref(get(d, 5)) != 0
+}
+
+// Follow only arguments whose declared type is the return parameter.
+// Cell 101 heads a list of nested calls linked above each '(' mate.
+// Cell 102 holds the agreed type. Unknown or conflicting evidence sets
+// 103 and suppresses the inference for the whole expression.
+fn return_argument(begin: u64, end: u64) -> unit needs { native } {
+    inner_expression(begin, end);
+    let i = cell(66);
+    let stop = cell(67);
+    if generic_return(i, stop) {
+        let open = after(i);
+        set(link(open), mate(open) | wrap_mul(cell(101), 1048576));
+        set(101, i)
+    } else {
+        let t = simple_type(i, stop);
+        if ((t >= 1 && t <= 3) || t == 8) && (cell(102) == 0 || t == cell(102)) {
+            set(102, t)
+        } else { set(103, 1) }
+    }
+}
+
+fn value_service(i: u64, stop: u64) -> u64 needs { native } {
+    if !generic_return(i, stop) { simple_type(i, stop) } else {
+        let saved_begin = cell(66);
+        let saved_end = cell(67);
+        set(101, i);
+        set(102, 0);
+        set(103, 0);
+        while cell(101) != 0 {
+            let call = cell(101);
+            let d = target(call);
+            let key = type_parameter_ref(get(d, 5));
+            let open = after(call);
+            let close = mate(open);
+            set(101, cell(link(open)) / 1048576);
+            set(link(open), close);
+            let next = fold p in range(get(d, 4)) with arg_start = after(open) {
+                let end = argument_end(arg_start, close);
+                if arg_start >= end { set(103, 1) } else {
+                    if type_parameter_ref(wrap_add(parameter_token(d, p), 2)) == key {
+                        return_argument(arg_start, end)
+                    }
+                };
+                after(end)
+            };
+            if next < close { set(103, 1) }
+        };
+        set(66, saved_begin);
+        set(67, saved_end);
+        if cell(103) == 0 { cell(102) } else { 0 }
     }
 }
 

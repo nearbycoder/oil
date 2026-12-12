@@ -85,6 +85,51 @@ assert [(c["kind"], c["target"]) for c in typed_doc["calls"]] == [("type", 0), (
 assert [e["sites"] for e in query(typed, "--graph")["edges"]] == [3, 3]
 assert query(typed, "--at", str(typed.rindex(b"Failure")))["declarations"][0]["name"] == "Failure"
 
+# The type list has its own limit. References to its names are scoped to
+# the function and contribute neither dependency edges nor unresolved sites.
+generic = b"""fn choose<T>(flag:bool,a:T,b:T)->T{if flag{a}else{b}}
+fn first<Left, // split
+    U_2,>(a:Left,b:U_2)->Left{let value:Left=a;value}
+fn main()->unit{let v=choose(true,first(1,false),2);}"""
+doc = query(generic, "--external", "--unresolved", "--arguments", "--locals")
+choose, first, main = doc["declarations"]
+assert not doc["unresolved"] and "typeParameters" not in main
+for row, expected in [(choose, ["T"]), (first, ["Left", "U_2"])]:
+    assert [t["name"] for t in row["typeParameters"]] == expected
+    for t in row["typeParameters"]:
+        loc = t["location"]
+        assert generic[loc["byte"]:loc["endByte"]] == t["name"].encode()
+    assert all(c["target"] == row["id"] and c["kind"] == "typeParameter" for c in row["calls"])
+assert [c["name"] for c in first["calls"]] == ["Left", "U_2", "Left", "Left"]
+assert [p["type"] for p in choose["parameters"]] == ["bool", "T", "T"]
+assert first["returns"] == "Left" and first["locals"][0]["name"] == "value"
+assert [c["target"] for c in main["calls"]] == [0, 1]
+assert [generic[a:b] for a, b in main["calls"][0]["arguments"]] == [b"true", b"first(1,false)", b"2"]
+assert [(e["from"], e["to"]) for e in query(generic, "--graph")["edges"]] == [(2, 0), (2, 1)]
+assert not query(generic, "--cycles")["matched"]
+assert len(query(generic, "--refs", "Left")["declarations"][0]["calls"]) == 3
+for pos, kind in [(generic.index(b"Left"), "definition"), (generic.rindex(b"Left"), "reference")]:
+    cursor = query(generic, "--at", str(pos + 1))
+    assert cursor["cursor"]["kind"] == kind and cursor["declarations"][0]["name"] == "first"
+full = b"fn f<A,B,C,D,>(" + b",".join(f"x{i}:{'ABCD'[i%4]}".encode() for i in range(16)) + b")->D{x3}"
+assert len(query(full)["declarations"][0]["parameters"]) == 16
+for bad, code in [
+    (b"fn f<>(x:T)->T{x}", "expected_type_parameter"),
+    (b"fn f<t>(x:t)->t{x}", "invalid_type_parameter"),
+    (b"fn f<_T>(x:_T)->_T{x}", "invalid_type_parameter"),
+    (b"fn f<T,T>(x:T)->T{x}", "duplicate_type_parameter"),
+    (b"fn f<T U>(x:T)->T{x}", "expected_comma"),
+    (b"fn f<T,,>(x:T)->T{x}", "expected_identifier"),
+    (b"fn f<A,B,C,D,E>(x:A)->A{x}", "type_parameter_limit"),
+    (b"fn f<T,U>(x:T)->U{x}", "unused_type_parameter"),
+    (b"export fn f<T>(x:T)->T{x}", "generic_export"),
+    (b"fn f<T>(x:T)->result<T,u64>{ok(x)}", "nested_type_parameter"),
+    (b"fn f<T>(x:T)->T{let y:result<u64,T>=err(x);x}", "nested_type_parameter"),
+    (b"record Box<T>(x:T);", "expected_parameters"),
+    (b"enum Box<T>{Item(T)}", "expected_body"),
+]:
+    query(bad, error=code)
+
 # Independently recover every top-level declaration and name position from the compiler.
 compiler = Path("oil.oil").read_bytes()
 symbols = query(compiler)["declarations"]

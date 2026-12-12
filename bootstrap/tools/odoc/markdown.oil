@@ -42,6 +42,14 @@ fn md_signature(d: u64) -> unit needs { native, stdout } {
         out(if kind == 2 { "record " } else { "enum " })
     };
     raw_token(cell(d));
+    if type_parameter_count(d) != 0 {
+        out("<");
+        for j in range(type_parameter_count(d)) {
+            if j != 0 { out(", ") };
+            raw_token(type_parameter_token(d, j))
+        };
+        out(">")
+    };
     out(if kind == 3 { " { " } else { "(" });
     for i in range(get(d, 4)) {
         if i != 0 { out(", ") };

@@ -126,6 +126,28 @@ functions, records and enums.
   For an enum, `bodyStart` points at `{`, `end` follows `}` and
   `spans.variantTypes` holds a pair of offsets per payload type.
 
+### Generic functions
+
+Generic functions are private. Use `--all` to include them in documentation,
+contracts and comparisons. Signature queries match the declared names
+literally. For example, this query finds a function that returns its first
+argument.
+
+```sh
+printf 'fn first<T,U,>(a:T,b:U)->T{a}\n' | out/odoc --all --markdown --signature 'T,U->T'
+```
+
+Markdown renders `fn first<T, U>(a: T, b: U) -> T`. JSON includes ordered
+`typeParameters` with names and locations, plus `spans.typeParameters`
+for the definition tokens. Contracts retain the ordered names as strings.
+Ordinary signatures omit these fields.
+
+Calls infer each type from its arguments. A consistent rename or reorder
+of the type parameter list is advisory (`type_parameter_name`). Changing
+the number of type parameters (`type_parameter_count`), which arguments
+must agree (`parameter_type`), or which argument determines the return
+type (`return_type`) is breaking.
+
 ### Checking coverage
 
 `--min-coverage 75` exits 1 if fewer than three quarters of the selected
@@ -285,8 +307,9 @@ for type, capability, binding and range checks.
 
 Both sides of a comparison share limits of 2 MiB of input, 16,384 files,
 524,288 tokens and 16,384 declarations. The indexer allows 8,192 nested
-delimiters, 16 parameters or fields, eight variants per enum and 256 effects
-per declaration. Each variant must carry one `u64` or `bool` payload.
+delimiters, four type parameters, 16 value parameters or fields, eight
+variants per enum and 256 effects per declaration. Each variant must
+carry one `u64` or `bool` payload.
 Identifiers used as CLI arguments and search text accept 1–256 bytes.
 
 Run `bootstrap/tools/odoc/verify.sh` to verify executable images, limit

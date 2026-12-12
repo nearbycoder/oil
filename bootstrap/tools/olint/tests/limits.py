@@ -24,6 +24,7 @@ def verify(temp, command, emulator, other):
         (b'fn f()->bytes{"\\q"}', "unsupported_escape"),
         (b"// bad\0comment", "nul"),
         (b"fn f(x:u64,x:u64)->unit{}", "duplicate_parameter"),
+        (b"fn f<T,T>(x:T)->T{x}", "duplicate_type_parameter"),
         (b"record point(x:u64);", "invalid_record_name"),
         (b"record Point();", "expected_field"),
         (b"record Point(x:u64,x:bool);", "duplicate_field"),
@@ -50,6 +51,11 @@ def verify(temp, command, emulator, other):
     # Exact nested limit and high token indices in the final function.
     nested = b"fn f()->u64{" + b"(" * 8191 + b"1" + b")" * 8191 + b"}"
     assert not invoke(nested, 0)["diagnostics"]
+    # Nested generic return inference also works at the delimiter limit.
+    nested = b"id(" * 8190 + b"false" + b")" * 8190
+    src = b"enum Tag{N(u64)}fn id<T>(x:T)->T{x}fn f()->Tag{Tag.N(" + nested + b")}"
+    row, = invoke(src, 1)["diagnostics"]
+    assert row["code"] == "variant-payload" and row["actual"] == "bool"
     # The innermost constructor reaches the delimiter limit. Result
     # summaries propagate out through every arm without recursive calls.
     chain = b"if true{ok(0)}else{" * 8190 + b"err(1)" + b"}" * 8190

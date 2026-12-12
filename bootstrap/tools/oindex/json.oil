@@ -18,12 +18,12 @@ fn location(i: u64) -> unit needs { native, stdout } {
     number(get(token(i), 3));
     out("}")
 }
-fn symbol_id(d: u64) -> u64 { wrap_sub(d, 3000000) / 16 }
 fn variant_site(i: u64) -> bool needs { native } {
     role(i) == 7 && get(target(i), 10) == 3
 }
 fn site_fields(i: u64) -> unit needs { native, stdout } {
     out(",\"kind\":\"");
+    if type_parameter_ref(i) != 0 { out("typeParameter") };
     if role(i) == 1 { out("call") };
     if role(i) == 2 { out("defer") };
     if role(i) == 3 { out("and_then") };
@@ -146,8 +146,8 @@ fn calls(d: u64) -> unit needs { native, stdout } {
     out(",\"calls\":[");
     let count = fold j in range(sites_length(d)) with n = 0 {
         let i = wrap_add(sites_start(d), j);
-        let to = target(i);
         if visible_call(i) {
+            let to = if type_parameter_ref(i) != 0 { d } else { target(i) };
             comma(n);
             out("{\"name\":");
             name(i);
@@ -242,6 +242,18 @@ fn enum_fields(d: u64) -> unit needs { native, stdout } {
 fn function_fields(d: u64) -> unit needs { native, stdout } {
     out(",\"exported\":");
     out(if get(d, 8) == 1 { "true" } else { "false" });
+    if type_parameter_count(d) != 0 {
+        out(",\"typeParameters\":[");
+        for j in range(type_parameter_count(d)) {
+            let t = type_parameter_token(d, j);
+            comma(j);
+            out("{\"name\":");
+            name(t);
+            location(t);
+            out("}")
+        };
+        out("]")
+    };
     out(",\"parameters\":[");
     typed_members(d);
     out(",\"returns\":");
@@ -368,7 +380,7 @@ fn cursor() -> unit needs { native, stdout } {
             location(cell(28));
             out(",\"name\":");
             name(cell(28));
-            if role(cell(28)) == 0 {
+            if role(cell(28)) == 0 && type_parameter_ref(cell(28)) == 0 {
                 out(",\"kind\":\"definition\"")
             } else {
                 if cell(26) == 0 {

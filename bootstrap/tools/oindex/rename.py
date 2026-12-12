@@ -242,6 +242,23 @@ borrowed = b"fn f(s:slice)->unit{borrow b=s;let n=slice_len(b);}"
 query("--rename-at", borrowed.index(b"b="), "s", source=borrowed, error="rename_conflict")
 query("--rename-at", borrowed.index(b"borrow"), "v", source=borrowed, error="rename_not_found")
 
+# Type parameters, value parameters and adjacent functions can share names.
+# The seed compiling the indexer need not itself accept this new syntax.
+plan("T", "Value", "typeParameter", ["definition"] + ["typeParameter"] * 3,
+     b"fn first<@T,U,>(T:@T,b:U)->@T{let value:@T=T;value}",
+     b"fn echo<T>(x:T)->T{x}fn main()->unit{let x=first(true,1);}", build=None)
+plan("T", "value", "parameter", ["definition", "read"],
+     b"fn echo<T>(@T:T)->T{let y:T=@T;y}", build=None)
+plan("first", "left", "function", ["call", "definition", "call"],
+     b"fn f()->bool{@first(true,1)}fn @first<T,U>(a:T,b:U)->T{a}",
+     b"fn main()->unit{let x=@first(1,true);}", build=None)
+generic = b"record Item(x:u64);fn first<T,U>(a:T,b:U,v:Missing)->T{a}"
+for new in ("U", "Item", "Missing"):
+    query("--rename-at", generic.rindex(b"T"), new, source=generic, error="rename_conflict")
+query("--rename", "Item", "U", source=generic, error="rename_conflict")
+query("--rename-at", generic.index(b"T"), "value", source=generic, error="invalid_type_parameter")
+query("--rename", "U", "Value", source=generic, error="rename_not_found")
+
 # Partial inputs remain navigable, including nested shadowing that a
 # compiler will diagnose. Initializers must still resolve in the old scope.
 plan("x", "outer", "parameter", ["definition", "read", "read"],

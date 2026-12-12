@@ -222,6 +222,38 @@ def diff(old, new, *flags, status=0):
         return docs(b"", "--diff", *flags, a, b, status=status)
 
 
+# Generic declarations are private. Their type parameters have independent
+# source spans, and calls infer them by position even after a rename.
+generic = (b"// Return the left input.\n"
+           b"fn first<Left, // another type\n U_2,>(a:Left,b:U_2)->Left{a}")
+assert docs(generic)["matched"] == 0
+row, = docs(generic, "--all", "--signature", "Left,U_2->Left", "--search", "u_2")["functions"]
+assert row["doc"] == "Return the left input."
+assert [p["name"] for p in row["typeParameters"]] == ["Left", "U_2"]
+for param, (start, end) in zip(row["typeParameters"], row["spans"]["typeParameters"]):
+    assert generic[start:end] == param["name"].encode()
+    assert start == param["location"]["combinedByte"]
+assert [generic[a:b] for a, b in row["spans"]["parameterTypes"]] == [b"Left", b"U_2"]
+assert b"fn first<Left, U_2>(a: Left, b: U_2) -> Left\n" in run(generic, "--markdown", "--all")
+row, = docs(generic, "--contract", "--all")["functions"]
+assert row["typeParameters"] == row["parameterTypes"] == ["Left", "U_2"]
+assert row["returns"] == "Left"
+assert docs(b"export " + generic.split(b"\n", 1)[1], status=2)["error"]["code"] == "generic_export"
+compact = b"fn first<T,U>(a:T,b:U)->T{a}"
+assert not diff(compact, compact.replace(b"T,U>", b"T, U,>"), "--all")["changes"]
+for new in [compact.replace(b"T", b"Value"), compact.replace(b"<T,U>", b"<U,T>")]:
+    change, = diff(compact, new, "--all")["changes"]
+    assert change["reasons"] == ["type_parameter_name"] and not change["breaking"]
+changed = b"fn first<T>(a:T,b:T)->T{a}"
+change, = diff(compact, changed, "--all", status=1)["changes"]
+assert change["reasons"] == ["type_parameter_count", "parameter_type"]
+caller = b"fn caller()->u64{first(1,2)}"
+report = diff(compact + caller, compact.replace(b"->T{a}", b"->U{b}") + caller,
+              "--all", "--impact", status=1)
+assert report["changes"][0]["reasons"] == ["return_type"]
+assert [c["name"] for c in report["impact"]["callers"]] == ["caller"]
+
+
 a = b"export fn a()->unit{}"
 b = b"export fn b()->unit{}"
 c = b"fn hidden()->unit{}"

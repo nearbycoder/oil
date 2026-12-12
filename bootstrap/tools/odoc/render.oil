@@ -74,6 +74,14 @@ fn signature_spans(d: u64) -> unit needs { native, stdout } {
     } else {
         out(",\"spans\":{\"export\":");
         if get(d, 8) == 1 { signature_span(get(d, 1)) } else { out("null") };
+        if type_parameter_count(d) != 0 {
+            out(",\"typeParameters\":[");
+            for j in range(type_parameter_count(d)) {
+                comma(j);
+                signature_span(type_parameter_token(d, j))
+            };
+            out("]")
+        };
         out(",\"parameterTypes\":[")
     };
     for i in range(get(d, 4)) {
@@ -234,6 +242,14 @@ fn contract_function(d: u64) -> unit needs { native, stdout } {
     name(cell(d));
     out(",\"exported\":");
     out(if get(d, 8) == 1 { "true" } else { "false" });
+    if type_parameter_count(d) != 0 {
+        out(",\"typeParameters\":[");
+        for i in range(type_parameter_count(d)) {
+            comma(i);
+            name(type_parameter_token(d, i))
+        };
+        out("]")
+    };
     out(",\"parameterTypes\":[");
     for j in range(get(d, 4)) {
         comma(j);

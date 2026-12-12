@@ -49,6 +49,8 @@ def groups():
     check(b"u64[0..=255", status=2, stderr=b"ofmt unclosed delimiter at byte 3\n")
     check(b"x:result<u64,bool", status=2, stderr=b"ofmt unclosed delimiter at byte 8\n")
     check(b"x:result<u64,bool]", status=2, stderr=b"ofmt mismatched closer at byte 17\n")
+    check(b"fn first<T,U", status=2, stderr=b"ofmt unclosed delimiter at byte 8\n")
+    check(b"fn first<T,U)", status=2, stderr=b"ofmt mismatched closer at byte 12\n")
     check(b"{}\n(", status=2, stderr=b"ofmt unclosed delimiter at byte 3\n")
     check(b"(" * 2049, status=2, stderr=b"ofmt too deeply nested at byte 2048\n")
 
@@ -215,6 +217,27 @@ def typed_results():
               b"match c {\n    C.No(x) {\n        0\n    }\n    C.Yes(y) {\n        1\n    }\n}\n")
 
 
+def type_parameters():
+    canonical(b"fn choose < T > (flag:bool,a:T,b:T)->T{if flag{a}else{b}}",
+              b"fn choose<T>(flag: bool, a: T, b: T) -> T {\n"
+              b"    if flag {\n        a\n    } else {\n        b\n    }\n}\n")
+    canonical(b"fn first<T,U,>(a:T,b:U)->T{a}fn test()->bool{first(1,true)<2&&3>(1)}",
+              b"fn first<T, U,>(a: T, b: U) -> T {\n    a\n}\n\n"
+              b"fn test() -> bool {\n    first(1, true) < 2 && 3 > (1)\n}\n")
+    canonical(b"fn first<Val,// note\nU_2,>(a:Val,b:U_2)->Val{a}",
+              b"fn first<\n    Val, // note\n    U_2,\n>(a: Val, b: U_2) -> Val {\n    a\n}\n")
+    canonical(b"let r:result<u64,bytes>=(ok(1));", b"let r: result<u64, bytes>= (ok(1));\n")
+    args = ("--width", "40")
+    canonical(b"fn pick<A,B,C,D>(a:A,b:B,c:C,d:D)->A{a}",
+              b"fn pick<A, B, C, D>(\n    a: A,\n    b: B,\n    c: C,\n    d: D\n) -> A {\n    a\n}\n", args)
+    # The parameter list's opening parenthesis must still fit after '>'.
+    for size in (40, 41):
+        head = b"fn " + b"f" * (size - len(b"fn <T>("))
+        compact = head + b"<T>(\n    a: T\n) -> T {\n    a\n}\n"
+        split = head + b"<\n    T\n>(a: T) -> T {\n    a\n}\n"
+        canonical(compact, split if size > 40 else compact, args)
+
+
 def formatting():
     literals()
     widths()
@@ -222,6 +245,7 @@ def formatting():
     modules_and_bindings()
     records()
     typed_results()
+    type_parameters()
     report(b"ok(1)\n", 0, changed=False, inputBytes=6, outputBytes=6)
     report(b"x", 1, changed=True, inputBytes=1, outputBytes=2, byte=1, line=1, column=2)
     report(b" ", 1, changed=True, inputBytes=1, outputBytes=0, byte=0, line=1, column=1)

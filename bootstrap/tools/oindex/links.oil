@@ -1,7 +1,8 @@
 // One optional link per source token, using cells 3500000..4024287.
 // Each link contains a 22-bit target address, 3-bit role, 19-bit previous
 // incoming token, then a 14-bit caller index. An opener index alone has
-// no role. Token zero cannot be inside a declaration body.
+// no role, as does a tagged type parameter reference. Token zero cannot
+// be inside a declaration body.
 fn target(i: u64) -> u64 needs { native } { if cell(link(i)) >= 4194304 { cell(link(i)) & 4194303 } else { 0 } }
 fn role(i: u64) -> u64 needs { native } { (cell(link(i)) / 4194304) & 7 }
 fn body_start(d: u64) -> u64 needs { native } { wrap_add(get(d, 2), 1) }
@@ -85,7 +86,7 @@ fn add_site(i: u64, kind: u64, caller: u64, to: u64) -> unit needs { native } {
     }
 }
 fn nominal_type(i: u64) -> u64 needs { native } {
-    if record_name(i) {
+    if record_name(i) && type_parameter_ref(i) == 0 {
         let d = resolve(i);
         if d != 0 && get(d, 10) >= 2 { d } else { 0 }
     } else { 0 }

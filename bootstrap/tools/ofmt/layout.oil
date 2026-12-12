@@ -76,13 +76,17 @@ fn signature_tail(arrow: u64) -> u64 needs { native } {
     }
 }
 
-// Include the declaration terminator or an immediately projected field
-// when deciding whether a nonempty parenthesized list fits.
+// Budget for the opening parenthesis after a type parameter list, or a
+// declaration terminator or projected field after a parenthesized list.
 fn list_tail(i: u64) -> u64 needs { native } {
     let end = partner(i);
     let next = wrap_add(end, 1);
     if kind(i) != 40 || end == wrap_add(i, 1) || next > cell(4) {
-        0
+        if kind(i) == 261 && next <= cell(4) && kind(next) == 40 && width(end) == 1 {
+            1
+        } else {
+            0
+        }
     } else {
         if kind(next) == 59 && (cell(metadata(i)) & 268435456) != 0 {
             1
