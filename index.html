@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Oil · A self-hosting systems language for coding agents</title>
+    <title>Oil v0.2.0 · A self-hosting systems language for coding agents</title>
     <meta
       name="description"
       content="Oil is a self-hosting systems language for coding agents. Build native tools, services and WebAssembly apps with checked arithmetic and explicit effects. Try Oil in your browser."
@@ -13,34 +13,34 @@
       property="og:image"
       content="https://nearbycoder.github.io/oil/current.webp"
     />
-    <link rel="icon" href="./icon.svg?v=f03ddf779dbc" />
+    <link rel="icon" href="./icon.svg?v=7f8c078f3cdf" />
     <link
       rel="preload"
-      href="./dm-sans.woff2?v=f03ddf779dbc"
+      href="./dm-sans.woff2?v=7f8c078f3cdf"
       as="font"
       type="font/woff2"
       crossorigin
     />
     <link
       rel="preload"
-      href="./instrument-serif.woff2?v=f03ddf779dbc"
+      href="./instrument-serif.woff2?v=7f8c078f3cdf"
       as="font"
       type="font/woff2"
       crossorigin
     />
     <link
       rel="preload"
-      href="./geist-mono.woff2?v=f03ddf779dbc"
+      href="./geist-mono.woff2?v=7f8c078f3cdf"
       as="font"
       type="font/woff2"
       crossorigin
     />
-    <link rel="stylesheet" href="./style.css?v=f03ddf779dbc" />
-    <link rel="stylesheet" href="./graphs.css?v=f03ddf779dbc" />
-    <link rel="stylesheet" href="./apple.css?v=f03ddf779dbc" />
-    <link rel="stylesheet" href="./race.css?v=f03ddf779dbc" />
-    <link rel="preload" href="./current.webp?v=f03ddf779dbc" as="image" />
-    <script type="module" src="./app.mjs?v=f03ddf779dbc"></script>
+    <link rel="stylesheet" href="./style.css?v=7f8c078f3cdf" />
+    <link rel="stylesheet" href="./graphs.css?v=7f8c078f3cdf" />
+    <link rel="stylesheet" href="./apple.css?v=7f8c078f3cdf" />
+    <link rel="stylesheet" href="./race.css?v=7f8c078f3cdf" />
+    <link rel="preload" href="./current.webp?v=7f8c078f3cdf" as="image" />
+    <script type="module" src="./app.mjs?v=7f8c078f3cdf"></script>
   </head>
   <body>
     <!-- graph art --><svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="position:absolute;width:0;height:0">
@@ -131,7 +131,7 @@
     <header>
       <nav class="wrap">
         <a class="brand" href="#" aria-label="Oil home"
-          ><img src="./logo.svg?v=f03ddf779dbc" width="91" height="40" alt="Oil"
+          ><img src="./logo.svg?v=7f8c078f3cdf" width="91" height="40" alt="Oil"
         /></a>
         <a href="#playground">Playground</a><a href="#benchmarks">Benchmarks</a
         ><a class="nav-start" href="#start">Get started</a
@@ -153,7 +153,7 @@
       <section class="hero">
         <div class="wrap">
           <div class="release">
-            <i></i> Oil v0.1.0 <span></span> Experimental
+            <i></i> Oil v0.2.0 <span></span> Experimental
           </div>
           <h1>A systems language<br />for <em>AI agents.</em></h1>
           <p>
@@ -282,11 +282,11 @@ fn demo() -&gt; u64 {
             </div>
           </div>
           <p class="fine">
-            In <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/commands-passes">two runs at 47016264</a>
+            In <a class="link" href="https://github.com/nearbycoder/oil/tree/v0.2.0/bench/agent/commands-passes/v0.2.0">two Oil v0.2.0 runs</a>
             on shared Linux x64, paired 95% intervals favored Oil against both
             peers on 15 workloads, including the <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/commands-checked">earlier JSON and arithmetic losses</a>.
-            Disk usage depended on <a class="link" href="https://github.com/nearbycoder/oil/blob/main/bench/agent/commands-passes/nine/orders.md">launch order</a>.
-            Oil was slower when it ran before GNU du. The charts below show
+            Disk usage depended on <a class="link" href="https://github.com/nearbycoder/oil/blob/v0.2.0/bench/agent/commands-passes/v0.2.0/nine/orders.md">launch order</a>.
+            Oil was slower when it ran before either peer. The charts below show
             earlier builds and workloads.
           </p>
           <div id="latest-run-view">
@@ -328,7 +328,7 @@ fn demo() -&gt; u64 {
               status was checked. Each row has its own scale.
             </p>
             <div class="jump">
-              <a class="link" href="./commands-8d822e8.json?v=f03ddf779dbc" download
+              <a class="link" href="./commands-8d822e8.json?v=7f8c078f3cdf" download
                 >Raw samples <svg><use href="#download" /></svg></a>
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/commands"
                 >Commands and method <svg><use href="#out" /></svg></a>
@@ -362,7 +362,7 @@ fn demo() -&gt; u64 {
               95% interval for the time difference includes zero.
             </p>
             <div class="jump">
-              <a class="link" href="./command-followup.json?v=f03ddf779dbc" download
+              <a class="link" href="./command-followup.json?v=7f8c078f3cdf" download
                 >Follow-up samples <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -388,7 +388,7 @@ fn demo() -&gt; u64 {
               <div class="panel"><!-- updates changes --><div class="line"><strong>Match *.rs paths<small class="comparison ahead">-85.6% wall time</small></strong><div><div class="bar oil"><span>ofd</span><div><i style="width:14.43280895554228%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.5614 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:99.99999999999999%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>24.676 ms</span></div></div></div><div class="line"><strong>Count UTF-8 matches<small class="comparison ahead">-98.0% wall time</small></strong><div><div class="bar oil"><span>ogrep</span><div><i style="width:1.9674500336667158%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>1.3609 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>69.172 ms</span></div></div></div><div class="line"><strong>Sum column three<small class="comparison ahead">-90.0% wall time</small></strong><div><div class="bar oil"><span>oawk</span><div><i style="width:10.03073678355162%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.0619 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>30.525 ms</span></div></div></div><div class="line"><strong>Read .ok flags<small class="comparison ahead">-98.2% wall time</small></strong><div><div class="bar oil"><span>ojq</span><div><i style="width:1.7715664240909785%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>3.4142 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>192.72 ms</span></div></div></div><div class="line"><strong>Exclude *.r? paths<small class="comparison ahead">-39.1% wall time</small></strong><div><div class="bar oil"><span>odu</span><div><i style="width:60.94042813885354%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>9.8538 ms</span></div><div class="bar earlier"><span>before</span><div><i style="width:100%"><svg aria-hidden="true" viewBox="0 0 480 16" preserveAspectRatio="none"><use href="#stream"/></svg></i></div><span>16.17 ms</span></div></div></div></div>
             </div>
             <div class="jump">
-              <a class="link" href="./updates-commands.json?v=f03ddf779dbc" download
+              <a class="link" href="./updates-commands.json?v=7f8c078f3cdf" download
                 >First run samples <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -898,25 +898,25 @@ fn demo() -&gt; u64 {
             read throughput. macOS wc padded both counts with spaces.
           </p>
           <div class="jump" data-apple="apple-descriptors">
-            <a class="link" href="./apple-descriptors.json?v=f03ddf779dbc" download
+            <a class="link" href="./apple-descriptors.json?v=7f8c078f3cdf" download
               >Run 1 samples <svg><use href="#download" /></svg></a>
-            <a class="link" href="./apple-descriptors-repeat.json?v=f03ddf779dbc" download
+            <a class="link" href="./apple-descriptors-repeat.json?v=7f8c078f3cdf" download
               >Run 2 samples <svg><use href="#download" /></svg></a>
             <a class="link" href="https://github.com/nearbycoder/oil/tree/d42874933675b8463683d05cc4c41ae71af8ce3e/bench/agent/apple-tools"
               >Source and method <svg><use href="#out" /></svg></a>
           </div>
           <div class="jump" data-apple="apple-counts" hidden>
-            <a class="link" href="./apple-counts.json?v=f03ddf779dbc" download
+            <a class="link" href="./apple-counts.json?v=7f8c078f3cdf" download
               >Run 1 samples <svg><use href="#download" /></svg></a>
-            <a class="link" href="./apple-counts-repeat.json?v=f03ddf779dbc" download
+            <a class="link" href="./apple-counts-repeat.json?v=7f8c078f3cdf" download
               >Run 2 samples <svg><use href="#download" /></svg></a>
             <a class="link" href="https://github.com/nearbycoder/oil/tree/6a275ad8f67a85da23b1861b2b3cf51956c2eee3/bench/agent/apple-tools"
               >Source and method <svg><use href="#out" /></svg></a>
           </div>
           <div class="jump" data-apple="apple-updated" hidden>
-            <a class="link" href="./apple-updated.json?v=f03ddf779dbc" download
+            <a class="link" href="./apple-updated.json?v=7f8c078f3cdf" download
               >Run 1 samples <svg><use href="#download" /></svg></a>
-            <a class="link" href="./apple-updated-repeat.json?v=f03ddf779dbc" download
+            <a class="link" href="./apple-updated-repeat.json?v=7f8c078f3cdf" download
               >Run 2 samples <svg><use href="#download" /></svg></a>
             <a class="link" href="https://github.com/nearbycoder/oil/tree/e19e7308934a932ba0c052d56a6b53bb50232f57/bench/agent/apple-tools"
               >Source and method <svg><use href="#out" /></svg></a>
@@ -924,9 +924,9 @@ fn demo() -&gt; u64 {
               >Earlier results <svg><use href="#out" /></svg></a>
           </div>
           <div class="jump" data-apple="apple-first" hidden>
-            <a class="link" href="./apple-first.json?v=f03ddf779dbc" download
+            <a class="link" href="./apple-first.json?v=7f8c078f3cdf" download
               >Run 1 samples <svg><use href="#download" /></svg></a>
-            <a class="link" href="./apple-repeat.json?v=f03ddf779dbc" download
+            <a class="link" href="./apple-repeat.json?v=7f8c078f3cdf" download
               >Run 2 samples <svg><use href="#download" /></svg></a>
             <a class="link" href="https://github.com/nearbycoder/oil/tree/fbf7c9ff4a064217377121dff68ce4e10704ff02/bench/agent/apple-tools"
               >Source and method <svg><use href="#out" /></svg></a>
@@ -1016,7 +1016,7 @@ fn demo() -&gt; u64 {
               href="https://github.com/nearbycoder/oil/tree/7dd04cad7318c5789fb9fa8763a666827aab6c29/bootstrap/tools"
               >Tool source <svg><use href="#out" /></svg
             ></a>
-            <a class="link" href="./freestanding.json?v=f03ddf779dbc" id="raw" download
+            <a class="link" href="./freestanding.json?v=7f8c078f3cdf" id="raw" download
               >Raw samples <svg><use href="#download" /></svg
             ></a>
             <a class="link" href="#levenshtein"
@@ -1068,7 +1068,7 @@ fn demo() -&gt; u64 {
                 These counts cover the three current Pure Oil runs. The filters
                 above apply only to the main graph.
               </p>
-              <a class="link" href="./series.json?v=f03ddf779dbc" download
+              <a class="link" href="./series.json?v=7f8c078f3cdf" download
                 >Paired results <svg><use href="#download" /></svg></a>
             </div>
             <div id="pipe-rounds" hidden>
@@ -1078,7 +1078,7 @@ fn demo() -&gt; u64 {
                 Ties count as zero wins.
               </p>
               <ol></ol>
-              <a class="link" href="./streams.json?v=f03ddf779dbc" download
+              <a class="link" href="./streams.json?v=7f8c078f3cdf" download
                 >Pipe results <svg><use href="#download" /></svg></a>
             </div>
           </details>
@@ -1110,7 +1110,7 @@ fn demo() -&gt; u64 {
       <div class="race-axis" aria-hidden="true"><span>Language</span><span class="race-scale"><span>Start</span><span>25%</span><span>50%</span><span>75%</span><svg aria-hidden="true" class="race-flag" viewBox="0 0 24 24"><path d="M4 21V4c5-4 11 4 16 0v10c-5 4-11-4-16 0"/></svg></span><span>Time</span></div>
       <ol aria-label="Oil measured separately alongside the original reported times"><li class="racer is-oil" data-origin="measured" data-ms="73.764029" style="--tint:#ffc459">
     <span class="race-id"><span class="race-rank" aria-hidden="true">01</span>
-    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=f03ddf779dbc" alt="" width="24" height="24"></span>oil</span>
+    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=7f8c078f3cdf" alt="" width="24" height="24"></span>oil</span>
     <span class="race-path" aria-hidden="true" style="--done:1"><i><b></b></i></span>
     <span class="race-result">73.76 ms</span>
   </li><li class="racer" data-origin="reported" data-ms="304.9" style="--tint:#ff5a62">
@@ -1206,7 +1206,7 @@ fn demo() -&gt; u64 {
       <div class="race-axis" aria-hidden="true"><span>Language</span><span class="race-scale"><span>Start</span><span>25%</span><span>50%</span><span>75%</span><svg aria-hidden="true" class="race-flag" viewBox="0 0 24 24"><path d="M4 21V4c5-4 11 4 16 0v10c-5 4-11-4-16 0"/></svg></span><span>Median</span></div>
       <ol aria-label="Median time by language"><li class="racer is-oil" data-origin="measured" data-ms="73.764029" style="--tint:#ffc459">
     <span class="race-id"><span class="race-rank" aria-hidden="true">01</span>
-    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=f03ddf779dbc" alt="" width="24" height="24"></span>oil</span>
+    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=7f8c078f3cdf" alt="" width="24" height="24"></span>oil</span>
     <span class="race-path" aria-hidden="true" style="--done:1"><i><b></b></i></span>
     <span class="race-result">73.76 ms</span>
   </li><li class="racer" data-origin="measured" data-ms="456.06123" style="--tint:#ffae46">
@@ -1282,7 +1282,7 @@ fn demo() -&gt; u64 {
       <div class="race-axis" aria-hidden="true"><span>Language</span><span class="race-scale"><span>Start</span><span>25%</span><span>50%</span><span>75%</span><svg aria-hidden="true" class="race-flag" viewBox="0 0 24 24"><path d="M4 21V4c5-4 11 4 16 0v10c-5 4-11-4-16 0"/></svg></span><span>Median</span></div>
       <ol aria-label="Median time by language"><li class="racer is-oil" data-origin="measured" data-ms="8.137882" style="--tint:#ffc459">
     <span class="race-id"><span class="race-rank" aria-hidden="true">01</span>
-    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=f03ddf779dbc" alt="" width="24" height="24"></span>oil</span>
+    <span class="race-badge" aria-hidden="true"><img src="./icon.svg?v=7f8c078f3cdf" alt="" width="24" height="24"></span>oil</span>
     <span class="race-path" aria-hidden="true" style="--done:1"><i><b></b></i></span>
     <span class="race-result">8.14 ms</span>
   </li><li class="racer" data-origin="measured" data-ms="42.586379" style="--tint:#f3996c">
@@ -1333,20 +1333,20 @@ fn demo() -&gt; u64 {
     <p class="fine">Oil’s 73.76 ms is the median of 3 full runs on 88 words. Blood’s 304.9 ms and the other reported times are shown as published. We couldn’t verify a Blood executable for this workload.</p>
     <div class="jump">
       <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/levenshtein">Reproduce the race <svg><use href="#out"/></svg></a>
-      <a class="link" href="./levenshtein.json?v=f03ddf779dbc" download>Full run samples <svg><use href="#download"/></svg></a>
+      <a class="link" href="./levenshtein.json?v=7f8c078f3cdf" download>Full run samples <svg><use href="#download"/></svg></a>
     </div>
   </div>
   <div class="race-description" data-note="legacy" hidden>
        <p class="fine">Medians from 3 runs on one AMD RYZEN AI MAX+ 395 w/ Radeon 8060S core. Oil computes up to 32 cells at once by packing the differences between neighboring distances into one 64-bit word.</p>
        <div class="jump">
       <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/levenshtein">Reproduce the race <svg><use href="#out"/></svg></a>
-      <a class="link" href="./levenshtein.json?v=f03ddf779dbc" download>Full run samples <svg><use href="#download"/></svg></a>
+      <a class="link" href="./levenshtein.json?v=7f8c078f3cdf" download>Full run samples <svg><use href="#download"/></svg></a>
     </div>
      </div><div class="race-description" data-note="modern" hidden>
        <p class="fine">Medians from 7 runs on one AMD RYZEN AI MAX+ 395 w/ Radeon 8060S core. Oil computes up to 32 cells at once by packing the differences between neighboring distances into one 64-bit word.</p>
        <div class="jump">
       <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/levenshtein">Reproduce the race <svg><use href="#out"/></svg></a>
-      <a class="link" href="./levenshtein-kernel.json?v=f03ddf779dbc" download>Kernel samples <svg><use href="#download"/></svg></a>
+      <a class="link" href="./levenshtein-kernel.json?v=7f8c078f3cdf" download>Kernel samples <svg><use href="#download"/></svg></a>
     </div>
      </div>
       </section>
@@ -1367,10 +1367,10 @@ fn demo() -&gt; u64 {
               href="https://github.com/nearbycoder/oil/tree/main/tests/cases"
               >Explore fixtures <svg><use href="#out" /></svg
             ></a>
-            <a class="link" id="case-results" href="./conformance.json?v=f03ddf779dbc" download
+            <a class="link" id="case-results" href="./conformance.json?v=7f8c078f3cdf" download
               >x64 results <svg><use href="#download" /></svg
             ></a>
-            <a class="link" id="arm-results" href="./standalone-arm64.json?v=f03ddf779dbc" download
+            <a class="link" id="arm-results" href="./standalone-arm64.json?v=7f8c078f3cdf" download
               >ARM64 results <svg><use href="#download" /></svg
             ></a>
           </div>
@@ -1476,7 +1476,7 @@ fn demo() -&gt; u64 {
           the median. Checks share one scale and builds share another. Lower is
           better.
         </p>
-        <a class="link" id="samples-link" href="./compiler.json?v=f03ddf779dbc" download
+        <a class="link" id="samples-link" href="./compiler.json?v=7f8c078f3cdf" download
           >Raw samples <svg><use href="#download" /></svg
         ></a>
         <section id="edit-study" class="build-study" aria-labelledby="edit-title">
@@ -1563,7 +1563,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/body-reuse"
                 >Reuse method <svg><use href="#out" /></svg></a>
-              <a class="link" href="./body-reuse.json?v=f03ddf779dbc" download
+              <a class="link" href="./body-reuse.json?v=7f8c078f3cdf" download
                 >Reuse samples <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -1621,7 +1621,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/changes"
                 >Reproduce the checks <svg><use href="#out" /></svg></a>
-              <a class="link" href="./check-sessions.json?v=f03ddf779dbc" download
+              <a class="link" href="./check-sessions.json?v=7f8c078f3cdf" download
                 >Session samples <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -1743,7 +1743,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/const-cost"
                 >Reader method <svg><use href="#out" /></svg></a>
-              <a class="link" href="./const-cost.json?v=f03ddf779dbc" download
+              <a class="link" href="./const-cost.json?v=7f8c078f3cdf" download
                 >Reader samples <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -1890,11 +1890,11 @@ fn demo() -&gt; u64 {
           <div class="jump">
             <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/compiler-cost"
               >Study method <svg><use href="#out" /></svg></a>
-            <a class="link" href="./compiler-cost.json?v=f03ddf779dbc" download
+            <a class="link" href="./compiler-cost.json?v=7f8c078f3cdf" download
               >Build samples <svg><use href="#download" /></svg></a>
             <a class="link" href="https://github.com/nearbycoder/oil/blob/main/bench/agent/compiler-cost/batch.md"
               >Batching method <svg><use href="#out" /></svg></a>
-            <a class="link" href="./compiler-batch.json?v=f03ddf779dbc" download
+            <a class="link" href="./compiler-batch.json?v=7f8c078f3cdf" download
               >Batching samples <svg><use href="#download" /></svg></a>
           </div>
         </section>
@@ -1927,7 +1927,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/updates"
                 >Reproduce the study <svg><use href="#out" /></svg></a>
-              <a class="link" href="./updates-compiler.json?v=f03ddf779dbc" download
+              <a class="link" href="./updates-compiler.json?v=7f8c078f3cdf" download
                 >Both source orders <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -1952,7 +1952,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent#compiler-speed"
                 >Reproduce the study <svg><use href="#out" /></svg></a>
-              <a class="link" href="./parser.json?v=f03ddf779dbc" download
+              <a class="link" href="./parser.json?v=7f8c078f3cdf" download
                 >Raw samples for both orders <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -1977,7 +1977,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/order-followup#integrated-compiler"
                 >Reproduce the study <svg><use href="#out" /></svg></a>
-              <a class="link" href="./integrated.json?v=f03ddf779dbc" download
+              <a class="link" href="./integrated.json?v=7f8c078f3cdf" download
                 >Raw samples for both orders <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -2020,11 +2020,11 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/language"
                 >Reproduce the study <svg><use href="#out" /></svg></a>
-              <a class="link" id="callers-samples" href="./callers.json?v=f03ddf779dbc" download hidden
+              <a class="link" id="callers-samples" href="./callers.json?v=7f8c078f3cdf" download hidden
                 >Caller samples <svg><use href="#download" /></svg></a>
-              <a class="link" id="order-samples" href="./order.json?v=f03ddf779dbc" download hidden
+              <a class="link" id="order-samples" href="./order.json?v=7f8c078f3cdf" download hidden
                 >Order samples <svg><use href="#download" /></svg></a>
-              <a class="link" id="build-samples" href="./language.json?v=f03ddf779dbc" download
+              <a class="link" id="build-samples" href="./language.json?v=7f8c078f3cdf" download
                 >Build samples <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -2080,9 +2080,9 @@ fn demo() -&gt; u64 {
           <div class="jump">
             <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/array-reads-next"
               >Method and timings <svg><use href="#out" /></svg></a>
-            <a class="link" href="./array-reads.json?v=f03ddf779dbc" download
+            <a class="link" href="./array-reads.json?v=7f8c078f3cdf" download
               >64 pairs <svg><use href="#download" /></svg></a>
-            <a class="link" href="./array-repeat.json?v=f03ddf779dbc" download
+            <a class="link" href="./array-repeat.json?v=7f8c078f3cdf" download
               >32 new pairs <svg><use href="#download" /></svg></a>
           </div>
           <p class="fine">
@@ -2115,7 +2115,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/updates"
                 >Reproduce the builds <svg><use href="#out" /></svg></a>
-              <a class="link" href="./updates-applications.json?v=f03ddf779dbc" download
+              <a class="link" href="./updates-applications.json?v=7f8c078f3cdf" download
                 >Build samples <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -2129,7 +2129,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent#compiler-speed"
                 >Reproduce the builds <svg><use href="#out" /></svg></a>
-              <a class="link" href="./parser-apps.json?v=f03ddf779dbc" download
+              <a class="link" href="./parser-apps.json?v=7f8c078f3cdf" download
                 >Build samples <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -2143,7 +2143,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/compile-apps"
                 >Reproduce the builds <svg><use href="#out" /></svg></a>
-              <a class="link" href="./applications.json?v=f03ddf779dbc" download
+              <a class="link" href="./applications.json?v=7f8c078f3cdf" download
                 >Build samples <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -2157,7 +2157,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/compile-apps"
                 >Reproduce the builds <svg><use href="#out" /></svg></a>
-              <a class="link" href="./applications-busy.json?v=f03ddf779dbc" download
+              <a class="link" href="./applications-busy.json?v=7f8c078f3cdf" download
                 >Build samples <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -2170,7 +2170,7 @@ fn demo() -&gt; u64 {
             <div class="jump">
               <a class="link" href="https://github.com/nearbycoder/oil/blob/main/bench/selfhost.md"
                 >Reproduce the builds <svg><use href="#out" /></svg></a>
-              <a class="link" href="./selfhost.json?v=f03ddf779dbc" download
+              <a class="link" href="./selfhost.json?v=7f8c078f3cdf" download
                 >Build samples <svg><use href="#download" /></svg></a>
             </div>
           </div>
@@ -2185,7 +2185,8 @@ fn demo() -&gt; u64 {
           <div class="intro">
             <h2>Get started</h2>
             <p>
-              Choose your platform and paste the commands in a writable
+              Choose your platform for <a class="link" href="https://github.com/nearbycoder/oil/blob/v0.2.0/docs/releases/v0.2.0.md">Oil v0.2.0</a>
+              and paste the commands in a writable
               folder. They verify the native compiler, create a new
               <code>oil-demo</code> folder and run a program that prints
               <code>42</code>. Your system PATH stays unchanged.
@@ -2195,7 +2196,7 @@ fn demo() -&gt; u64 {
               width="400"
               height="400"
               loading="lazy"
-              src="./droplet.webp?v=f03ddf779dbc"
+              src="./droplet.webp?v=7f8c078f3cdf"
               alt=""
             />
           </div>
@@ -2224,7 +2225,7 @@ fn demo() -&gt; u64 {
       </div>
       <div class="install-links"><a class="link" download href="https://nearbycoder.github.io/oil/oil-linux-x64?v=fd403784d217">Download compiler</a>
         <a class="link" href="./SHA256SUMS">SHA-256</a>
-        <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap">Build from source</a>
+        <a class="link" href="https://github.com/nearbycoder/oil/tree/7f8c078f3cdfca4fc3184e1ba5fbecab2998840d/bootstrap">Build from source</a>
       </div><p class="fine">To check your own file, save <code>main.oil</code> beside
         <code>oil-demo</code> and run <code>./oil-demo/oil check --json main.oil</code>.</p>
     </div><div id="setup-arm64" role="region" aria-labelledby="arm64" hidden>
@@ -2251,7 +2252,7 @@ fn demo() -&gt; u64 {
       </div>
       <div class="install-links"><a class="link" download href="https://nearbycoder.github.io/oil/oil-linux-arm64?v=d9932a36f0dc">Download compiler</a>
         <a class="link" href="./SHA256SUMS">SHA-256</a>
-        <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap">Build from source</a>
+        <a class="link" href="https://github.com/nearbycoder/oil/tree/7f8c078f3cdfca4fc3184e1ba5fbecab2998840d/bootstrap">Build from source</a>
       </div><p class="fine">To check your own file, save <code>main.oil</code> beside
         <code>oil-demo</code> and run <code>./oil-demo/oil check --json main.oil</code>.</p>
     </div><div id="setup-macos" role="region" aria-labelledby="macos" hidden>
@@ -2278,7 +2279,7 @@ fn demo() -&gt; u64 {
       </div>
       <div class="install-links"><a class="link" download href="https://nearbycoder.github.io/oil/oil-macos-arm64?v=041841bd0255">Download compiler</a>
         <a class="link" href="./SHA256SUMS">SHA-256</a>
-        <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap/targets/macos">Build from source</a>
+        <a class="link" href="https://github.com/nearbycoder/oil/tree/7f8c078f3cdfca4fc3184e1ba5fbecab2998840d/bootstrap/targets/macos">Build from source</a>
       </div><p class="fine">To check your own file, save <code>main.oil</code> beside
         <code>oil-demo</code> and run <code>./oil-demo/oil check --json main.oil</code>.</p>
     </div><div id="setup-windows" role="region" aria-labelledby="windows" hidden>
@@ -2308,7 +2309,7 @@ fn demo() -&gt; u64 {
       </div>
       <div class="install-links"><a class="link" download href="https://nearbycoder.github.io/oil/oil-windows-x64.exe?v=83184f4ff312">Download compiler</a>
         <a class="link" href="./SHA256SUMS">SHA-256</a>
-        <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap/targets/windows">Build from source</a>
+        <a class="link" href="https://github.com/nearbycoder/oil/tree/7f8c078f3cdfca4fc3184e1ba5fbecab2998840d/bootstrap/targets/windows">Build from source</a>
       </div><p class="fine">To check your own file, save <code>main.oil</code> beside
         <code>oil-demo</code> and run <code>.\oil-demo\oil.exe check --json main.oil</code>.</p>
     </div><div id="setup-reference" role="region" aria-labelledby="reference" hidden>
@@ -2322,27 +2323,29 @@ fn demo() -&gt; u64 {
         <p class="install-target">Rust reference compiler · Git and Cargo required</p>
         <pre id="commands-reference">git clone https://github.com/nearbycoder/oil.git &amp;&amp;
 cd oil &amp;&amp;
+git checkout --detach 7f8c078f3cdfca4fc3184e1ba5fbecab2998840d &amp;&amp;
 cargo build --release --locked &amp;&amp;
 ./target/release/oil run examples/flight.oil &amp;&amp;
 ./target/release/oil check examples/server.oil --json</pre>
       </div>
-      <div class="install-links"><a class="link" href="./llms-reference.txt?v=f03ddf779dbc">Reference guide</a>
-        <a class="link" href="https://github.com/nearbycoder/oil/tree/main/src">Reference source</a>
+      <div class="install-links"><a class="link" href="./llms-reference.txt?v=7f8c078f3cdf">Reference guide</a>
+        <a class="link" href="https://github.com/nearbycoder/oil/tree/7f8c078f3cdfca4fc3184e1ba5fbecab2998840d/src">Reference source</a>
       </div>
     </div>
             <p class="fine">
-              The macOS build requires Apple silicon. Windows x64 supports
-              a <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap/targets/windows">subset of Oil</a>
+              The macOS download requires Apple silicon. Intel Mac support
+              is experimental. Windows x64 supports
+              a <a class="link" href="https://github.com/nearbycoder/oil/tree/v0.2.0/bootstrap/targets/windows">subset of Oil</a>
               for console programs. No extra compiler or runtime is required
               for native downloads. The playground uses the separate
-              <a class="link" href="./llms-reference.txt?v=f03ddf779dbc">Rust reference compiler</a>.
+              <a class="link" href="./llms-reference.txt?v=7f8c078f3cdf">Rust reference compiler</a>.
             </p>
             <p class="fine">
               Review the <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bootstrap#verification-and-provenance">seed provenance</a>
               before running a binary. For automation, use the
-              <a class="link" href="./install.json?v=f03ddf779dbc">JSON download manifest</a>.
-              See the <a class="link" href="./llms.txt?v=f03ddf779dbc">Linux compiler guide</a>
-              and <a class="link" href="./builtins.json?v=f03ddf779dbc">builtin signatures</a>.
+              <a class="link" href="./install.json?v=7f8c078f3cdf">JSON download manifest</a>.
+              See the <a class="link" href="./llms.txt?v=7f8c078f3cdf">Linux compiler guide</a>
+              and <a class="link" href="./builtins.json?v=7f8c078f3cdf">builtin signatures</a>.
             </p>
           </div>
         </div>
@@ -2351,7 +2354,7 @@ cargo build --release --locked &amp;&amp;
             href="https://github.com/nearbycoder/oil/blob/main/docs/language.md"
             >Language reference <svg><use href="#out" /></svg
           ></a>
-          <a href="./AGENTS.md?v=f03ddf779dbc"
+          <a href="./AGENTS.md?v=7f8c078f3cdf"
             >Agent guide <svg><use href="#out" /></svg
           ></a>
           <a href="https://github.com/nearbycoder/oil/tree/main/examples"
@@ -2369,7 +2372,7 @@ cargo build --release --locked &amp;&amp;
     </main>
     <footer class="wrap">
       <a class="brand" href="#"
-        ><img src="./logo.svg?v=f03ddf779dbc" alt="Oil" width="74" height="32" /></a
+        ><img src="./logo.svg?v=7f8c078f3cdf" alt="Oil" width="74" height="32" /></a
       ><a href="https://github.com/nearbycoder/oil/blob/main/LICENSE"
         >MIT license</a
       ><a href="https://github.com/nearbycoder/oil"
