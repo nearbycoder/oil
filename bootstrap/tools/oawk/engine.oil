@@ -1079,13 +1079,159 @@ fn ae_scalar_fn(t: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
     cell(2300081)
 }
 
+// A growable temporary byte span shared by sprintf and substitutions.
+// Values and all operands are evaluated before starting a new builder.
+fn ae_begin() -> unit needs { native } {
+    ae_set(2300090,0); ae_set(2300091,0); ae_set(2300092,0)
+}
+fn ae_reserve(n: u64) -> u64 needs { native } {
+    let size = cell(2300091);
+    let need = wrap_add(size,n);
+    if need > cell(2300092) {
+        let doubled = wrap_add(wrap_mul(cell(2300092),2),32);
+        let capacity = if need > doubled { need } else { doubled };
+        let out = ae_temp(capacity);
+        ae_copy(out,cell(2300090),size);
+        ae_set(2300090,out);
+        ae_set(2300092,capacity)
+    };
+    ae_set(2300091,need);
+    wrap_add(cell(2300090),size)
+}
+fn ae_append(p: u64, n: u64) -> unit needs { native } { ae_copy(ae_reserve(n),p,n) }
+fn ae_byte_out(c: u64) -> unit needs { native } { ae_set(ae_reserve(1),c) }
+fn ae_repeat(c: u64, n: u64) -> unit needs { native } {
+    let dest = ae_reserve(n);
+    for i in range(n) { ae_put(dest,i,c) }
+}
+fn ae_finish() -> u64 needs { native } { ae_string(cell(2300090),cell(2300091)) }
+
+fn ae_fmt_char() -> u64 needs { native } {
+    if cell(2300300) >= cell(2300301) { 256 } else { cell(cell(2300300)) }
+}
+fn ae_fmt_arg() -> u64 needs { native, stdout } {
+    let node = cell(2300302);
+    if node == 0 { ae_bad("oawk missing format argument at record") };
+    ae_set(2300302,ae_at(node,1));
+    cell(node)
+}
+fn ae_fmt_flags() -> unit needs { native } {
+    for i in range(5) { ae_set(2300303+i,0) };
+    ae_set(2300308,1);
+    while cell(2300308) == 1 {
+        ae_set(2300308,0);
+        let flag = ae_fmt_char();
+        for i in range(5) {
+            if flag == byte_or("-+ 0#",i,0) {
+                ae_set(2300303+i,1); ae_inc(2300300); ae_set(2300308,1)
+            }
+        }
+    }
+}
+fn ae_fmt_width(precision: bool) -> u64 needs { native, stdout } {
+    ae_set(2300309,0);
+    if ae_fmt_char() == 42 {
+        ae_inc(2300300);
+        let n = ae_number(ae_fmt_arg());
+        if an_cmp(n,0) == 0 {
+            if precision { ae_set(2300310,0) } else { ae_set(2300303,1) }
+        };
+        ae_set(2300309,an_index(an_abs(n)))
+    } else {
+        while ae_digit(ae_fmt_char()) {
+            let value = wrap_add(wrap_mul(cell(2300309),10),wrap_sub(ae_fmt_char(),48));
+            if value > 131072 { ae_bad("oawk excessive format width at record") };
+            ae_set(2300309,value);
+            ae_inc(2300300)
+        }
+    };
+    if cell(2300309) > 131072 { ae_bad("oawk excessive format width at record") };
+    cell(2300309)
+}
+fn ae_fmt_string(v: u64, kind: u64, width: u64, precision: u64) -> unit needs { native } {
+    let text = ae_text(v);
+    let n = if kind == 99 { 1 } else {
+        if cell(2300310) != 0 && precision < ae_len(text) { precision } else { ae_len(text) }
+    };
+    let pad = sat_sub(width,n);
+    if cell(2300303) == 0 { ae_repeat(32,pad) };
+    if kind == 99 {
+        let code = if ae_numeric(v) {
+            let x = ae_number(v);
+            let mag = an_index(an_abs(x));
+            if an_cmp(x,0) == 0 { wrap_sub(0,mag) } else { mag }
+        } else { if ae_len(text) != 0 { cell(ae_ptr(text)) } else { 0 } };
+        ae_byte_out(code & 255)
+    } else { ae_append(ae_ptr(text),n) };
+    if cell(2300303) != 0 { ae_repeat(32,pad) }
+}
+fn ae_fmt_number(v: u64, kind: u64, width: u64, precision: u64) -> unit needs { native, stdout } {
+    let floating = (kind >= 101 && kind <= 103) || (kind >= 69 && kind <= 71);
+    let hex = kind == 120 || kind == 88;
+    let signed = kind == 100 || kind == 105 || floating;
+    if !signed && !hex && kind != 111 && kind != 117 { ae_bad("oawk invalid format at record") };
+    let places = if cell(2300310) != 0 { precision } else { if floating { 6 } else { 1 } };
+    if places > 18 { ae_bad("oawk excessive numeric precision at record") };
+    let value = ae_number(v);
+    let out = ae_temp(384);
+    let alt = cell(2300307) != 0;
+    let size = if alt && floating { an_render_alt(value,out,kind,places) } else { an_render(value,out,kind,places) };
+    if an_error() != 0 { ae_bad("oawk numeric formatting error at record") };
+    let negative = size != 0 && cell(out) == 45;
+    let sign = if negative { 45 } else {
+        if signed && cell(2300304) != 0 { 43 } else { if signed && cell(2300305) != 0 { 32 } else { 0 } }
+    };
+    let digits = if negative { wrap_sub(size,1) } else { size };
+    let prefix = if alt && hex && an_abs(value) != 0 { 2 } else {
+        if alt && kind == 111 && (size == 0 || cell(out) != 48) { 1 } else { 0 }
+    };
+    let length = wrap_add(digits,wrap_add(prefix,if sign == 0 { 0 } else { 1 }));
+    let pad = sat_sub(width,length);
+    let left = cell(2300303) != 0;
+    let zero = !left && cell(2300306) != 0 && (floating || cell(2300310) == 0);
+    if !left && !zero { ae_repeat(32,pad) };
+    if sign != 0 { ae_byte_out(sign) };
+    if prefix != 0 { ae_byte_out(48) };
+    if prefix == 2 { ae_byte_out(kind) };
+    if zero { ae_repeat(48,pad) };
+    ae_append(if negative { wrap_add(out,1) } else { out },digits);
+    if left { ae_repeat(32,pad) }
+}
+fn ae_format(args: u64) -> u64 needs { native, stdout } {
+    if args == 0 { ae_bad("oawk missing format at record") };
+    let fmt = ae_text(cell(args));
+    ae_set(2300300,ae_ptr(fmt));
+    ae_set(2300301,wrap_add(ae_ptr(fmt),ae_len(fmt)));
+    ae_set(2300302,ae_at(args,1));
+    ae_begin();
+    while cell(2300300) < cell(2300301) {
+        let c = ae_fmt_char();
+        ae_inc(2300300);
+        if c != 37 { ae_byte_out(c) } else {
+            if ae_fmt_char() == 37 { ae_byte_out(37); ae_inc(2300300) } else {
+                ae_fmt_flags();
+                let width = ae_fmt_width(false);
+                ae_set(2300310,0);
+                if ae_fmt_char() == 46 { ae_set(2300310,1); ae_inc(2300300) };
+                let precision = if cell(2300310) != 0 { ae_fmt_width(true) } else { 0 };
+                let kind = ae_fmt_char();
+                ae_inc(2300300);
+                let v = ae_fmt_arg();
+                if kind == 115 || kind == 99 { ae_fmt_string(v,kind,width,precision) }
+                else { ae_fmt_number(v,kind,width,precision) }
+            }
+        }
+    };
+    ae_finish()
+}
+
 fn ae_call(t: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
     let first = ae_arg(args,0);
     if ae_is(t,"length") && count <= 1 {
         let value = if count == 0 { ae_field(0) } else { first };
         ae_count(ae_len(ae_text(value)))
     } else {
-        ae_scalar_fn(t,args,count)
+        if ae_is(t,"sprintf") { ae_format(args) } else { ae_scalar_fn(t,args,count) }
     }
 }
 
@@ -1206,6 +1352,23 @@ fn ae_evaluate(expr: u64, mode: u64) -> u64 needs { native, stdout } {
 
 // Run action lists on explicit frames. A loop keeps its own frame while
 // the body executes. break and continue unwind only to the nearest loop.
+fn ae_printf(expr: u64) -> unit needs { native, stdout } {
+    ae_set(2300070,expr);
+    let head = ae_temp(1);
+    ae_set(2300071,head);
+    while cell(2300070) != 0 {
+        let item = cell(2300070);
+        let node = ae_temp(2);
+        ae_set(cell(2300071),node);
+        ae_set(node,ae_evaluate(item,0));
+        ae_put(node,1,0);
+        ae_set(2300071,wrap_add(node,1));
+        ae_set(2300070,ae_at(item,4))
+    };
+    let output = ae_format(cell(head));
+    output_span(ae_ptr(output),ae_len(output))
+}
+
 fn ae_print(expr: u64) -> unit needs { native, stdout } {
     if expr == 0 { output_span(field_start(0),field_size(0)) };
     ae_set(2300070,expr);
@@ -1315,7 +1478,7 @@ fn ae_simple_action(node: u64, k: u64) -> unit needs { native, stdout } {
             ae_delete(ae_evaluate(expr,4))
         }
     };
-    if k == 305 { ae_bad("oawk unsupported statement at record") }
+    if k == 305 { ae_printf(expr) }
 }
 fn ae_execute(root: u64) -> unit needs { native, stdout } {
     ae_set(2300060,0);
