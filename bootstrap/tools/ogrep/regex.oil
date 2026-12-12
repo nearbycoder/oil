@@ -1372,11 +1372,45 @@ fn regex_hint(entry: u64) -> u64 needs { native } {
     }
 }
 
+// Recognize a single, greedy repetition of one ASCII byte range.
+// Both branches must be proven: the loop re-enters the exact same
+// consumer and its exit reaches accept, optionally through an absolute
+// end assertion. Leave captures, boundary checks and line anchors in
+// the general VM.
+fn regex_run_plan(entry: u64) -> u64 needs { native } {
+    let begin = regex_first(entry);
+    let ins = if cell(begin) == 3 && cell(wrap_add(begin, 1)) == 0 {
+        regex_first(cell(wrap_add(begin, 2)))
+    } else { begin };
+    let op = cell(ins);
+    let v = cell(wrap_add(ins, 1));
+    let pair = if op == 7 && v < 67108864 && (v & 8191) == 1 {
+        cell(wrap_add(1273800, v / 8192))
+    } else {
+        if (op == 1 || op == 10) && v < 128 { wrap_mul(v, 2097152) | v }
+        else { 128 }
+    };
+    let lo = pair / 2097152;
+    let hi = pair & 2097151;
+    let branch = regex_pc(cell(wrap_add(ins, 2)));
+    if lo >= 128 || hi >= 128 || cell(branch) != 5 ||
+       regex_pc(cell(wrap_add(branch, 2))) != ins { 0 } else {
+        let tail = regex_first(cell(wrap_add(branch, 3)));
+        let end = cell(tail) == 4 && cell(wrap_add(tail, 1)) == 0;
+        let done = if end { regex_first(cell(wrap_add(tail, 2))) } else { tail };
+        if cell(done) != 0 { 0 } else {
+            let flags = if end || cell(10) == 2 { 131072 } else { 65536 };
+            flags | wrap_mul(hi, 256) | lo
+        }
+    }
+}
+
 fn regex_compile(case_mode: u64) -> unit needs { native } {
     regex_set(103, 0);
     regex_set(1298400, 0);
     regex_set(1298384, 0);
     regex_set(1298397, 0);
+    regex_set(1298399, 0);
     regex_set(1298398, if cell(10) == 2 && cell(189) == 0 { 1 } else { 0 });
     regex_set(104, 0);
     regex_set(105, 0);
@@ -1400,7 +1434,12 @@ fn regex_compile(case_mode: u64) -> unit needs { native } {
         let program = regex_alternative(regex_frame());
         regex_set(104, program & 8191);
         regex_link(program / 8192, regex_emit(0, 0, 0, 0));
-        if cell(101) == 0 { regex_set(109, regex_hint(cell(104))) }
+        if cell(101) == 0 {
+            if cell(184) == 0 && cell(10) != 1 && cell(189) == 0 {
+                regex_set(1298399, regex_run_plan(cell(104)))
+            };
+            regex_set(109, regex_hint(cell(104)))
+        }
     }
 }
 
@@ -1572,6 +1611,44 @@ fn regex_extended(base: u64, size: u64, from: u64) -> result needs { native } {
     } else { if cell(114) == 2 { err(2) } else { err(1) } }
 }
 
+// A start-constrained run scans forward. An end-constrained run
+// scans backwards to the first nonmember, which gives the leftmost
+// matching suffix. Only ASCII bytes satisfy the compiled predicate.
+fn regex_run(base: u64, size: u64, from: u64, plan: u64) -> result needs { native } {
+    let anchored = cell(1298398) == 1;
+    let lo = plan & 255;
+    let width = wrap_sub((plan / 256) & 255, lo);
+    let first = wrap_add(base, from);
+    let last = wrap_add(base, size);
+    if anchored && from != 0 { err(1) } else {
+        if plan >= 131072 {
+            regex_set(110, last);
+            while cell(110) > first && wrap_sub(packed_get(wrap_sub(cell(110), 1)), lo) <= width {
+                regex_set(110, wrap_sub(cell(110), 1))
+            };
+            if cell(110) == last || (anchored && cell(110) != base) { err(1) } else {
+                regex_set(100, wrap_sub(last, cell(110)));
+                ok(wrap_sub(cell(110), base) & 33554431)
+            }
+        } else {
+            regex_set(110, first);
+            if !anchored {
+                while cell(110) < last && wrap_sub(packed_get(cell(110)), lo) > width {
+                    regex_set(110, wrap_add(cell(110), 1))
+                }
+            };
+            let begin = cell(110);
+            while cell(110) < last && wrap_sub(packed_get(cell(110)), lo) <= width {
+                regex_set(110, wrap_add(cell(110), 1))
+            };
+            if cell(110) == begin { err(1) } else {
+                regex_set(100, wrap_sub(cell(110), begin));
+                ok(wrap_sub(begin, base) & 33554431)
+            }
+        }
+    }
+}
+
 fn regex_search(start: u64, size: u64, from: u64) -> result needs { native } {
     regex_set(100, 0);
     if cell(119) != 1 || cell(101) != 0 || !regex_input(start, size) {
@@ -1579,7 +1656,9 @@ fn regex_search(start: u64, size: u64, from: u64) -> result needs { native } {
     } else {
         if from > size { err(1) } else {
             if cell(1298397) != 0 { regex_extended(start, size, from) } else {
-                if cell(104) == 0 { regex_literal_find(start, size, from) } else { regex_vm(start, size, from) }
+                if cell(1298399) != 0 { regex_run(start, size, from, cell(1298399)) } else {
+                    if cell(104) == 0 { regex_literal_find(start, size, from) } else { regex_vm(start, size, from) }
+                }
             }
         }
     }
