@@ -1,0 +1,21 @@
+// The stride is nonzero and the end offset can exceed the largest u32.
+record Run(offset: u32, count: u16, stride: u8[1..=255]);
+
+fn main() -> unit needs { stdout } {
+    let start: u32 = 4294967295;
+    let count: u16 = 65535;
+    let step: u8 = 255;
+    let sequence = Run(stride: step, offset: start, count: count);
+    print(span(sequence.count, sequence.stride));
+    print(end_offset(sequence));
+    print(sequence.offset / sequence.stride);
+    print(end_offset(Run(offset: 0, stride: 1, ..sequence)))
+}
+
+fn end_offset(r: Run) -> u64 {
+    r.offset + span(r.count, r.stride)
+}
+
+fn span(count: u16, stride: u8) -> u32 {
+    count * stride
+}

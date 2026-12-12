@@ -22,6 +22,7 @@ GOOD = {
     "labeled": b"14\n23\n23\n14\n14\n",
     "updates": (b"22 14 base visible 14 22\nvisible 7 11\n"
                 b"visible 3 4\n18 15 base hidden 5 6\n42 base 6\n"),
+    "narrow": b"16711425\n4311678720\n16843009\n65535\n",
 }
 BAD = {
     "division by zero": "fn f(x:u64)->u64{7/x}",
@@ -48,6 +49,18 @@ BAD = {
     "try error type mismatch":
         "fn f(x:result<slice,bytes>)->result<u64,bool>{let s=try x;ok(slice_len(s))}",
 }
+NARROW_BAD = [
+    ("binding outside declared range", "fn f()->unit{let x:u8=256;}"),
+    ("argument outside declared range", "fn f()->u16{g(65536)}fn g(x:u16)->u16{x}"),
+    ("return outside declared range", "fn f(x:u32)->u32{x+1}"),
+    ("outside declared range", "record A(x:u8[1..=255]);fn f(a:A)->A{A(x:0,..a)}"),
+    ("integer bound exceeds type", "fn f()->u8[0..=256]{0}"),
+    ("integer bound exceeds type", "fn f(x:u16[65536..=65535])->u64{x}"),
+    ("integer bound exceeds type", "record A(x:u32[0..=4294967296]);"),
+    ("empty integer range", "fn f(x:u8[8..=7])->u64{x}"),
+    ("invalid result payload type", "fn f()->result<u8,u64>{ok(0)}"),
+    ("invalid result payload type", "fn f()->result<u64,u32>{err(0)}"),
+]
 # These checks share the self-hosted compiler's generic and borrow rules.
 SEED_GOOD = {
     "packet": b"255 42\ntruncated at 1\nbad kind 42\n",
@@ -80,21 +93,26 @@ SEED_BAD = {
 }
 
 
-def cases(label, wide=True):
+def cases(label, wide=True, narrow=True):
     seed = label.startswith(("linux-", "macos-"))
-    programs = {name: expected for name, expected in GOOD.items() if wide or name != "wide"}
+    programs = {name: expected for name, expected in GOOD.items()
+                if (wide or name != "wide") and (narrow or name != "narrow")}
     # A diagnostic can be expected by multiple independent cases.
     failures = list(BAD.items())
+    if narrow:
+        failures.extend(NARROW_BAD)
     if seed:
         programs.update(SEED_GOOD)
         failures.extend(SEED_BAD.items())
+        if narrow:
+            failures.append(("invalid variant payload type", "enum Event{Value(u16)}"))
     return programs, failures
 
 
-def exercise(tmp, label, builder, runner, *, wide=True, env=None, suffix=()):
+def exercise(tmp, label, builder, runner, *, wide=True, narrow=True, env=None, suffix=()):
     folder = tmp / label
     folder.mkdir()
-    programs, failures = cases(label, wide)
+    programs, failures = cases(label, wide, narrow)
     for name, expected in programs.items():
         image = folder / (name + (".exe" if label == "windows-x64" else ""))
         subprocess.run([*builder, HERE / f"{name}.oil", "-o", image, *suffix],
@@ -118,17 +136,18 @@ def exercise(tmp, label, builder, runner, *, wide=True, env=None, suffix=()):
     print(f"{label}: {len(programs)} {outcome}, {len(failures)} rejected", flush=True)
 
 
-def linux(tmp, wide):
+def linux(tmp, wide, narrow=True):
     host = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
     other, emulator = ("arm64", "aarch64") if host == "x64" else ("x64", "x86_64")
     seed = ROOT / "seeds" / f"oil-linux-{host}"
-    exercise(tmp, f"linux-{host}", [seed, "build"], [])
+    exercise(tmp, f"linux-{host}", [seed, "build"], [], narrow=narrow)
     qemu = os.getenv(f"QEMU_{emulator.upper()}") or shutil.which(f"qemu-{emulator}")
     if qemu:
         other_seed = ROOT / "seeds" / f"oil-linux-{other}"
-        exercise(tmp, f"linux-{other}", [qemu, other_seed, "build"], [qemu])
+        exercise(tmp, f"linux-{other}", [qemu, other_seed, "build"], [qemu], narrow=narrow)
     else:
-        exercise(tmp, f"linux-{other}", [seed, "build"], None, suffix=["--target", f"linux-{other}"])
+        exercise(tmp, f"linux-{other}", [seed, "build"], None, narrow=narrow,
+                 suffix=["--target", f"linux-{other}"])
 
     def generator(name, files):
         sources = [ROOT / "targets" / name / f"{file}.oil" for file in files.split()]
@@ -138,8 +157,8 @@ def linux(tmp, wide):
 
     wasm = generator("wasm", "source binary compile")
     node = ["node", HERE / "run.mjs"] if shutil.which("node") else None
-    exercise(tmp, "wasm", [wasm], node, wide=wide)
-    exercise(tmp, "wasm-runtime", [wasm, "--runtime"], node, wide=wide)
+    exercise(tmp, "wasm", [wasm], node, wide=wide, narrow=narrow)
+    exercise(tmp, "wasm-runtime", [wasm, "--runtime"], node, wide=wide, narrow=narrow)
 
     windows = generator("windows", "source expressions statements pe x64 main")
     wine = os.getenv("WINE") or shutil.which("wine")
@@ -149,7 +168,7 @@ def linux(tmp, wide):
     env.pop("WAYLAND_DISPLAY", None)
     try:
         exercise(tmp, "windows-x64", [windows, "build"], [wine] if wine else None,
-                 wide=wide, env=env)
+                 wide=wide, narrow=narrow, env=env)
     finally:
         if wine and shutil.which(wine):
             server = Path(shutil.which(wine)).with_name("wineserver")
@@ -157,21 +176,21 @@ def linux(tmp, wide):
                 subprocess.run([server, "-w"], env=env, check=True, timeout=30)
 
 
-def remote_mac(host):
+def remote_mac(host, narrow=True):
     if not host or host.startswith("-"):
         raise ValueError("Expected an SSH host or alias")
-    programs, _ = cases("macos-arm64")
+    programs, _ = cases("macos-arm64", narrow=narrow)
     files = ["seeds/oil-macos-arm64", "tests/portable/verify.py",
              *(f"tests/portable/{name}.oil" for name in programs)]
     bundle = subprocess.check_output(["tar", "-C", ROOT, "-czf", "-", *files])
-    subprocess.run(["ssh", "-T", "-oBatchMode=yes", "-oConnectTimeout=10", host, """
+    subprocess.run(["ssh", "-T", "-oBatchMode=yes", "-oConnectTimeout=10", host, f"""
         set -eu
         test "$(uname -sm)" = "Darwin arm64"
         work=$(mktemp -d)
-        cleanup() { rm -rf "$work"; }
+        cleanup() {{ rm -rf "$work"; }}
         trap cleanup EXIT
         tar -xzf - -C "$work"
-        python3 -IB "$work/tests/portable/verify.py"
+        python3 -IB "$work/tests/portable/verify.py" {"--narrow" if narrow else "--no-narrow"}
     """], input=bundle, check=True, timeout=180)
 
 
@@ -180,13 +199,16 @@ if __name__ == "__main__":
     parser.add_argument("--mac", metavar="HOST", help="also build and run on this Apple silicon Mac")
     parser.add_argument("--wide", action=argparse.BooleanOptionalAction, default=True,
                         help="require full-width results on Wasm and PE (default)")
+    parser.add_argument("--narrow", action=argparse.BooleanOptionalAction, default=True,
+                        help="check u8, u16 and u32 annotations on every target (default)")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder:
         if platform.system() == "Linux":
-            linux(Path(folder), args.wide)
+            linux(Path(folder), args.wide, args.narrow)
             if args.mac:
-                remote_mac(args.mac)
+                remote_mac(args.mac, args.narrow)
         elif platform.system() == "Darwin" and platform.machine() == "arm64":
-            exercise(Path(folder), "macos-arm64", [ROOT / "seeds/oil-macos-arm64", "build"], [])
+            exercise(Path(folder), "macos-arm64", [ROOT / "seeds/oil-macos-arm64", "build"], [],
+                     narrow=args.narrow)
         else:
             parser.error("Run from Linux x64, Linux ARM64 or macOS ARM64")
