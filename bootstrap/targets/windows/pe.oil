@@ -3,17 +3,17 @@
 fn pos() -> u64 needs { native } { cell(11) }
 fn seek(p: u64) -> unit needs { native } { set(11, p) }
 
-fn emit(b: u64) -> unit needs { native } {
+fn emit(b: u64) -> unit needs { native, stdout } {
     require(pos() < IMAGE_LIMIT, "PE image too large");
     let saved = packed_set(add(IMAGE_BYTES, pos()), b & 255);
     inc(11)
 }
 
-fn half(n: u64) -> unit needs { native } { emit(n); emit(n / 256) }
-fn word(n: u64) -> unit needs { native } { half(n); half(n / 65536) }
-fn quad(n: u64) -> unit needs { native } { word(n); word(n / 4294967296) }
+fn half(n: u64) -> unit needs { native, stdout } { emit(n); emit(n / 256) }
+fn word(n: u64) -> unit needs { native, stdout } { half(n); half(n / 65536) }
+fn quad(n: u64) -> unit needs { native, stdout } { word(n); word(n / 4294967296) }
 
-fn text(s: bytes) -> unit needs { native } {
+fn text(s: bytes) -> unit needs { native, stdout } {
     for i in range(len(s)) { emit(byte_or(s, i, 0)) }
 }
 
@@ -21,7 +21,7 @@ fn hex_digit(c: u64) -> u64 {
     if c < 58 { sub(c, 48) } else { sub(c, 87) }
 }
 
-fn code(s: bytes) -> unit needs { native } {
+fn code(s: bytes) -> unit needs { native, stdout } {
     for i in range(len(s) / 2) {
         let p = mul(i, 2);
         emit(add(mul(hex_digit(byte_or(s, p, 0)), 16), hex_digit(byte_or(s, add(p, 1), 0))))
@@ -53,7 +53,7 @@ fn layout(i: u64, size: u64, bytes_on_disk: u64) -> unit needs { native } {
     set(add(slot, 3), file_span(bytes_on_disk))
 }
 
-fn section(i: u64, name: bytes, flags: u64) -> unit needs { native } {
+fn section(i: u64, name: bytes, flags: u64) -> unit needs { native, stdout } {
     let start = pos();
     text(name);
     seek(add(start, 8));
@@ -61,7 +61,7 @@ fn section(i: u64, name: bytes, flags: u64) -> unit needs { native } {
     word(0); word(0); word(0); word(flags)
 }
 
-fn directory(address: u64, size: u64) -> unit needs { native } {
+fn directory(address: u64, size: u64) -> unit needs { native, stdout } {
     word(address); word(size)
 }
 
@@ -118,7 +118,7 @@ fn shell_slot() -> u64 needs { native } {
     add(file_slot(), add(count, extra))
 }
 
-fn headers() -> unit needs { native } {
+fn headers() -> unit needs { native, stdout } {
     seek(0);
     text("MZ");
     seek(60);
@@ -166,7 +166,7 @@ fn headers() -> unit needs { native } {
 // table past the names when the address table can extend beyond +160.
 fn lookup_offset() -> u64 needs { native } { if uses_files() { 800 } else { 160 } }
 
-fn import_name(i: u64, name: bytes) -> unit needs { native } {
+fn import_name(i: u64, name: bytes) -> unit needs { native, stdout } {
     let offset = add(288, mul(i, 32));
     seek(add(raw(2), add(offset, 2)));
     text(name);
@@ -175,7 +175,7 @@ fn import_name(i: u64, name: bytes) -> unit needs { native } {
     seek(add(raw(2), add(lookup_offset(), mul(i, 8)))); quad(entry)
 }
 
-fn imports() -> unit needs { native } {
+fn imports() -> unit needs { native, stdout } {
     seek(raw(2));
     word(add(rva(2), lookup_offset())); word(0); word(0);
     word(add(rva(2), 256)); word(add(rva(2), 64));
@@ -206,7 +206,7 @@ fn imports() -> unit needs { native } {
     }
 }
 
-fn unwind(frame: u64) -> unit needs { native } {
+fn unwind(frame: u64) -> unit needs { native, stdout } {
     // Version 1, a four-byte prologue and one UWOP_ALLOC_SMALL.
     emit(1); emit(4); emit(1); emit(0);
     emit(4); emit(add(2, mul(sub(frame / 8, 1), 16))); half(0)
@@ -217,7 +217,7 @@ fn unwind(frame: u64) -> unit needs { native } {
 // follow the literals in .rdata.
 fn unwind_offset() -> u64 needs { native } { mul(add(cell(4), 3) / 4, 4) }
 
-fn metadata() -> unit needs { native } {
+fn metadata() -> unit needs { native, stdout } {
     seek(raw(3));
     let info = add(rva(1), unwind_offset());
     // Main and each helper share an unwind recipe, with disjoint code spans.

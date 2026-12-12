@@ -1,23 +1,23 @@
 // RIP-relative displacements are measured from the next instruction.
 fn pc() -> u64 needs { native } { add(rva(0), sub(pos(), raw(0))) }
 
-fn relative(dest: u64) -> unit needs { native } {
+fn relative(dest: u64) -> unit needs { native, stdout } {
     word(sub(dest, add(pc(), 4)))
 }
 
-fn win_call(slot: u64) -> unit needs { native } {
+fn win_call(slot: u64) -> unit needs { native, stdout } {
     code("ff15");
     relative(add(rva(2), add(64, mul(slot, 8))))
 }
 
-fn branch(op: bytes) -> u64 needs { native } {
+fn branch(op: bytes) -> u64 needs { native, stdout } {
     code(op);
     let site = pos();
     word(0);
     site
 }
 
-fn resolve(site: u64) -> unit needs { native } {
+fn resolve(site: u64) -> unit needs { native, stdout } {
     let here = pos();
     let dest = pc();
     seek(site);
@@ -25,25 +25,25 @@ fn resolve(site: u64) -> unit needs { native } {
     seek(here)
 }
 
-fn exit_code(n: u64) -> unit needs { native } {
+fn exit_code(n: u64) -> unit needs { native, stdout } {
     emit(185); word(n);
     win_call(2);
     emit(204)
 }
 
 // Scalar payloads use RAX. Every result and option leaves its tag in RDX.
-fn result_tag(error: bool) -> unit needs { native } {
+fn result_tag(error: bool) -> unit needs { native, stdout } {
     code(if error { "ba01000000" } else { "31d2" })
 }
 
-fn native_error(n: u64) -> unit needs { native } {
+fn native_error(n: u64) -> unit needs { native, stdout } {
     emit(184); word(n);
     result_tag(true)
 }
 
 // Win64 arguments are RCX = handle, RDX = bytes and R8D = length.
 // Keep all three in local slots across WriteFile. Never spin on zero progress.
-fn writer() -> unit needs { native } {
+fn writer() -> unit needs { native, stdout } {
     set(13, pc());
     code("4883ec48");
     // Retain the original count at +64 for packed_write's tagged result.
@@ -78,7 +78,7 @@ fn host_address() -> u64 needs { native } { add(add(rva(2), 1024), host_offset()
 
 // Inherited handles stay in the service context. Look up any replacement
 // on every transfer so redirect in a nested call affects its callers too.
-fn stream_handle(input: bool) -> unit needs { native } {
+fn stream_handle(input: bool) -> unit needs { native, stdout } {
     code(if input { "488b4c2470" } else { "488b4c2440" });
     if cell(70) != 0 || (input && cell(81) != 0) {
         code("4c8b1d"); relative(add(host_address(), if input { 65536 } else { 65544 }));
@@ -86,13 +86,13 @@ fn stream_handle(input: bool) -> unit needs { native } {
     }
 }
 
-fn try_send() -> unit needs { native } {
+fn try_send() -> unit needs { native, stdout } {
     stream_handle(false);
     emit(232);
     relative(cell(13))
 }
 
-fn send() -> unit needs { native } {
+fn send() -> unit needs { native, stdout } {
     try_send();
     code("85d2");
     let success = branch("0f84");
@@ -103,7 +103,7 @@ fn send() -> unit needs { native } {
 // Stack offsets 0..63 are reserved for calls with up to eight arguments.
 // Keep the original Windows argc at 72, argv at 80 and decimal scratch
 // space beginning at 88. Oil indexes arguments after the program name.
-fn arguments() -> unit needs { native } {
+fn arguments() -> unit needs { native, stdout } {
     win_call(3);
     code("4889c1488d542448");
     win_call(shell_slot());
@@ -139,7 +139,7 @@ fn arguments() -> unit needs { native } {
     resolve(done)
 }
 
-fn write_number(signed: bool) -> unit needs { native } {
+fn write_number(signed: bool) -> unit needs { native, stdout } {
     if signed {
         // Retain the sign in RCX. NEG produces the unsigned magnitude
         // even for MIN, whose digits fit in the same 24-byte scratch area.
@@ -159,7 +159,7 @@ fn write_number(signed: bool) -> unit needs { native } {
 }
 
 // RAX is an unsigned index. Check before incrementing or scaling it.
-fn read_arg() -> unit needs { native } {
+fn read_arg() -> unit needs { native, stdout } {
     code("8b4c2448ffc94839c8");
     let missing = branch("0f83");
     code("488b4c2450488b44c108");
@@ -169,7 +169,7 @@ fn read_arg() -> unit needs { native } {
     resolve(done)
 }
 
-fn write_string() -> unit needs { native } {
+fn write_string() -> unit needs { native, stdout } {
     code("4889c24531c0");
     let loop = pc();
     code("42803c0200");
@@ -195,24 +195,24 @@ fn frame_bytes() -> u64 needs { native } {
     tag_offset(if extended_frame() { value_area() } else { argument_base() })
 }
 
-fn load_tag(offset: u64) -> unit needs { native } {
+fn load_tag(offset: u64) -> unit needs { native, stdout } {
     code("0fb69424"); word(offset) // movzx edx, byte [rsp+offset]
 }
 
-fn store_tag(slot: u64) -> unit needs { native } {
+fn store_tag(slot: u64) -> unit needs { native, stdout } {
     code("889424"); word(tag_offset(slot))
 }
 
 // The value area never aliases a local or a staged argument. A return
 // copies it to the corresponding area in the caller before popping RSP.
-fn copy_value(src: u64, dest: u64, ty: u64) -> unit needs { native } {
+fn copy_value(src: u64, dest: u64, ty: u64) -> unit needs { native, stdout } {
     for i in range(width(ty)) {
         code("488b8424"); word(add(src, mul(i, 8)));
         code("48898424"); word(add(dest, mul(i, 8)))
     }
 }
 
-fn local(slot: u64, store: bool, ty: u64) -> unit needs { native } {
+fn local(slot: u64, store: bool, ty: u64) -> unit needs { native, stdout } {
     let offset = payload_offset(slot);
     if uses_value_area(ty) {
         require(add(slot, width(ty)) <= value_area(), "nominal slot limit");
@@ -229,7 +229,7 @@ fn local(slot: u64, store: bool, ty: u64) -> unit needs { native } {
 }
 
 // The left operand is in a temporary slot. The right is in RAX.
-fn arithmetic(op: u64, slot: u64, signed: bool) -> unit needs { native } {
+fn arithmetic(op: u64, slot: u64, signed: bool) -> unit needs { native, stdout } {
     code("488b8c24"); word(add(120, mul(slot, 8)));
     if op == 20 || op == 28 {
         code("4801c8");
@@ -252,7 +252,7 @@ fn arithmetic(op: u64, slot: u64, signed: bool) -> unit needs { native } {
     if op == 27 { code("4831c8") }
 }
 
-fn comparison(op: u64, slot: u64, signed: bool) -> unit needs { native } {
+fn comparison(op: u64, slot: u64, signed: bool) -> unit needs { native, stdout } {
     code("488b8c24"); word(add(120, mul(slot, 8)));
     // CMP left, right. Equality and inequality use the same flags for both.
     code("4839c10f");
@@ -265,7 +265,7 @@ fn comparison(op: u64, slot: u64, signed: bool) -> unit needs { native } {
     code("c00fb6c0")
 }
 
-fn input_byte() -> unit needs { native } {
+fn input_byte() -> unit needs { native, stdout } {
     // Every function shares one cursor and valid byte count (DWORDs)
     // at offsets 0 and 4. Only the first valid bytes in the page at +16
     // can be consumed, including on a short read from a pipe.
@@ -304,7 +304,7 @@ fn input_byte() -> unit needs { native } {
     resolve(done)
 }
 
-fn length() -> unit needs { native } {
+fn length() -> unit needs { native, stdout } {
     code("4889c131c0");
     let loop = pc();
     code("803c0100");
@@ -313,7 +313,7 @@ fn length() -> unit needs { native } {
     resolve(done)
 }
 
-fn string_equal(slot: u64) -> unit needs { native } {
+fn string_equal(slot: u64) -> unit needs { native, stdout } {
     code("488b8c24"); word(add(120, mul(slot, 8)));
     let loop = pc();
     code("8a113a10");
@@ -329,7 +329,7 @@ fn string_equal(slot: u64) -> unit needs { native } {
     resolve(done)
 }
 
-fn byte_lookup(slot: u64) -> unit needs { native } {
+fn byte_lookup(slot: u64) -> unit needs { native, stdout } {
     // Preserve the fallback in RAX. Check for the terminator before
     // advancing the pointer, even when the index is the maximum u64.
     code("488b8c24"); word(add(120, mul(slot, 8)));
@@ -348,7 +348,7 @@ fn byte_lookup(slot: u64) -> unit needs { native } {
 // Win64 stack arguments 5..7 carry result and option tags for parameters 0..2.
 fn argument_tag(i: u64) -> u64 { add(32, mul(i, 8)) }
 
-fn register_arguments(d: u64, slot: u64) -> unit needs { native } {
+fn register_arguments(d: u64, slot: u64) -> unit needs { native, stdout } {
     // Copy tags only after all nested calls. Save the last argument's DL
     // first, before loading earlier tags or moving a payload into RDX.
     for j in range(arity(d)) {
@@ -370,7 +370,7 @@ fn register_arguments(d: u64, slot: u64) -> unit needs { native } {
     }
 }
 
-fn call_helper(d: u64, slot: u64) -> unit needs { native } {
+fn call_helper(d: u64, slot: u64) -> unit needs { native, stdout } {
     if staged(d) {
         // RCX points at the first payload, RDX at its corresponding tag.
         code("488d8c24"); word(payload_offset(slot));
@@ -385,7 +385,7 @@ fn call_helper(d: u64, slot: u64) -> unit needs { native } {
     relative(address(d))
 }
 
-fn workspace(store: bool, slot: u64) -> unit needs { native } {
+fn workspace(store: bool, slot: u64) -> unit needs { native, stdout } {
     if store {
         code("488b8c24"); word(add(120, mul(slot, 8)))
     } else {
@@ -402,7 +402,7 @@ fn workspace(store: bool, slot: u64) -> unit needs { native } {
 
 // Use baseline x64 instructions. BSF and BSR leave their destination
 // undefined for zero, which Oil defines to have 64 leading/trailing zeros.
-fn bit_count(op: u64) -> unit needs { native } {
+fn bit_count(op: u64) -> unit needs { native, stdout } {
     if op == 46 {
         code("4889c131c0");
         let loop = pc();
@@ -422,23 +422,23 @@ fn bit_count(op: u64) -> unit needs { native } {
     }
 }
 
-fn checked(condition: bytes) -> unit needs { native } {
+fn checked(condition: bytes) -> unit needs { native, stdout } {
     let valid = branch(condition);
     exit_code(2);
     resolve(valid)
 }
 
-fn packed_base() -> unit needs { native } {
+fn packed_base() -> unit needs { native, stdout } {
     // R9 = address of the first byte, also the low byte of cell zero.
     code("4c8d0d"); relative(add(add(rva(2), 1024), argument_space()))
 }
 
-fn first_two(slot: u64) -> unit needs { native } {
+fn first_two(slot: u64) -> unit needs { native, stdout } {
     code("488b8c24"); word(add(120, mul(slot, 8)));
     code("488b9424"); word(add(120, mul(add(slot, 64), 8)))
 }
 
-fn packed_access(op: u64, slot: u64) -> unit needs { native } {
+fn packed_access(op: u64, slot: u64) -> unit needs { native, stdout } {
     if op < 72 { code("4889c1") } else {
         code("488b8c24"); word(add(120, mul(slot, 8)))
     };
@@ -455,7 +455,7 @@ fn packed_access(op: u64, slot: u64) -> unit needs { native } {
     if op == 73 { code("49890409") }
 }
 
-fn packed_move(slot: u64) -> unit needs { native } {
+fn packed_move(slot: u64) -> unit needs { native, stdout } {
     first_two(slot);
     // R8 = capacity minus count. Validate both spans before adding the base.
     code("41b8000000024929c0"); checked("0f83");
@@ -479,7 +479,7 @@ fn packed_move(slot: u64) -> unit needs { native } {
     resolve(empty)
 }
 
-fn packed_scan_code(op: u64, slot: u64) -> unit needs { native } {
+fn packed_scan_code(op: u64, slot: u64) -> unit needs { native, stdout } {
     first_two(slot);
     let pair = op == 78 || op == 81;
     let either = op == 76 || op == 77;
@@ -529,7 +529,7 @@ fn packed_scan_code(op: u64, slot: u64) -> unit needs { native } {
 
 // A valid view stores start+1 in its high half and length in its low
 // half. Zero stays invalid even when narrowing to an empty view.
-fn make_view(child: bool, slot: u64) -> unit needs { native } {
+fn make_view(child: bool, slot: u64) -> unit needs { native, stdout } {
     let invalid = if child {
         first_two(slot);
         code("4885c9"); branch("0f84")
@@ -552,7 +552,7 @@ fn make_view(child: bool, slot: u64) -> unit needs { native } {
     resolve(done)
 }
 
-fn view_byte(store: bool, slot: u64) -> unit needs { native } {
+fn view_byte(store: bool, slot: u64) -> unit needs { native, stdout } {
     if store { first_two(slot) } else {
         code("4889c2488b8c24"); word(add(120, mul(slot, 8)))
     };
@@ -583,7 +583,7 @@ fn view_byte(store: bool, slot: u64) -> unit needs { native } {
 // Drain any bytes prefetched by read_byte before calling ReadFile.
 // The caller has checked the whole destination span and the count.
 // +88 holds the destination pointer and +96 the DWORD read count.
-fn block_read(cells: bool) -> unit needs { native } {
+fn block_read(cells: bool) -> unit needs { native, stdout } {
     let buffer = add(add(rva(2), 1024), scratch_size());
     packed_base();
     code(if cells { "498d0cc9" } else { "498d0c09" });
@@ -634,7 +634,7 @@ fn block_read(cells: bool) -> unit needs { native } {
     resolve(failed)
 }
 
-fn block_write(cells: bool) -> unit needs { native } {
+fn block_write(cells: bool) -> unit needs { native, stdout } {
     packed_base();
     code("4989c0");
     if cells {
@@ -655,7 +655,7 @@ fn block_write(cells: bool) -> unit needs { native } {
     }
 }
 
-fn block_io(op: u64, slot: u64) -> unit needs { native } {
+fn block_io(op: u64, slot: u64) -> unit needs { native, stdout } {
     let reading = op == 88 || op == 90;
     let cells = op >= 90;
     code("488b8c24"); word(add(120, mul(slot, 8)));
@@ -677,7 +677,7 @@ fn block_io(op: u64, slot: u64) -> unit needs { native } {
 
 // RAX is the requested length. Check start and length before scaling,
 // then reserve length + 1 bytes including the NUL in the private arena.
-fn snapshot(slot: u64) -> unit needs { native } {
+fn snapshot(slot: u64) -> unit needs { native, stdout } {
     code("488b8c24"); word(payload_offset(slot));
     code("41b8000040004929c8"); checked("0f83");
     code("4c39c0"); checked("0f86");
@@ -698,7 +698,7 @@ fn snapshot(slot: u64) -> unit needs { native } {
 
 // bytes_to_cells(text, start, capacity). Validate the entire span before
 // scanning RCX. A nonzero byte at offset capacity fails before any store.
-fn copy_text(slot: u64) -> unit needs { native } {
+fn copy_text(slot: u64) -> unit needs { native, stdout } {
     first_two(slot);
     code("41b8000040004929d0");
     let outside = branch("0f82");
@@ -733,7 +733,7 @@ fn copy_text(slot: u64) -> unit needs { native } {
 
 // fault never returns. Route the shared writer to STDERR even after
 // redirect, and preserve the full u64 at +56 across the message writes.
-fn diagnostic(slot: u64) -> unit needs { native } {
+fn diagnostic(slot: u64) -> unit needs { native, stdout } {
     code("4889442438b9f4ffffff"); win_call(0);
     code("4889442440");
     if cell(70) != 0 { code("488905"); relative(add(host_address(), 65544)) };
@@ -749,7 +749,7 @@ fn diagnostic(slot: u64) -> unit needs { native } {
 // MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, buf, 32768).
 // Return the conversion failure branch for the caller's own error policy.
 // On success prepare the common CreateFileW arguments for OPEN_EXISTING.
-fn convert_path(slot: u64) -> u64 needs { native } {
+fn convert_path(slot: u64) -> u64 needs { native, stdout } {
     code("b9e9fd0000ba080000004c8b8424"); word(payload_offset(slot));
     code("41b9ffffffff488d05"); relative(host_address());
     code("4889442420c744242800800000");
@@ -762,7 +762,7 @@ fn convert_path(slot: u64) -> u64 needs { native } {
     invalid
 }
 
-fn open_path(slot: u64, redirecting: bool) -> u64 needs { native } {
+fn open_path(slot: u64, redirecting: bool) -> u64 needs { native, stdout } {
     let invalid = convert_path(slot);
     // GENERIC_READ, FILE_SHARE_READ.
     code("ba0000008041b801000000");
@@ -779,7 +779,7 @@ fn open_path(slot: u64, redirecting: bool) -> u64 needs { native } {
 
 // Share the error mapping for all three recoverable path operations.
 // Call immediately after CreateFileW returns INVALID_HANDLE_VALUE.
-fn open_error() -> unit needs { native } {
+fn open_error() -> unit needs { native, stdout } {
     win_call(error_slot());
     // ERROR_FILE_NOT_FOUND and ERROR_PATH_NOT_FOUND both mean ENOENT.
     code("83f802");
@@ -798,7 +798,7 @@ fn open_error() -> unit needs { native } {
     resolve(io); resolve(path)
 }
 
-fn select_input() -> unit needs { native } {
+fn select_input() -> unit needs { native, stdout } {
     code("4c8d15"); relative(add(host_address(), 65536));
     if uses_stdin() {
         // Discard both the old read cursor and its prefetched byte count.
@@ -807,7 +807,7 @@ fn select_input() -> unit needs { native } {
     }
 }
 
-fn install_stream() -> unit needs { native } {
+fn install_stream() -> unit needs { native, stdout } {
     // Close only handles we opened. Windows owns the inherited handles
     // and reclaims the last redirections at process exit.
     code("498b0a4989024885c9");
@@ -818,7 +818,7 @@ fn install_stream() -> unit needs { native } {
     code("31c0")
 }
 
-fn replace_stream(slot: u64) -> unit needs { native } {
+fn replace_stream(slot: u64) -> unit needs { native, stdout } {
     code("4883f802"); checked("0f86");
     code("4889442438");
     let invalid = open_path(slot, true);
@@ -844,7 +844,7 @@ fn replace_stream(slot: u64) -> unit needs { native } {
 
 // Save the single path argument in the same temporary as redirect.
 // An open failure must preserve the handle and all prefetched input.
-fn redirect_reader(slot: u64) -> unit needs { native } {
+fn redirect_reader(slot: u64) -> unit needs { native, stdout } {
     code("48898424"); word(payload_offset(slot));
     let invalid = open_path(slot, false);
     code("4883f8ff");
@@ -866,7 +866,7 @@ fn redirect_reader(slot: u64) -> unit needs { native } {
 // BY_HANDLE_FILE_INFORMATION reuses the path buffer after CreateFileW.
 // R9 is the destination, R10 is the 52-byte structure. File size and
 // file index each have the high DWORD first. Report only available fields.
-fn store_info(slot: u64) -> unit needs { native } {
+fn store_info(slot: u64) -> unit needs { native, stdout } {
     code("488b8c24"); word(payload_offset(add(slot, 64)));
     packed_base();
     code("4d8d0cc94c8d15"); relative(host_address());
@@ -882,7 +882,7 @@ fn store_info(slot: u64) -> unit needs { native } {
     code("49c7417805030000")
 }
 
-fn query_info(slot: u64) -> unit needs { native } {
+fn query_info(slot: u64) -> unit needs { native, stdout } {
     // Validate all 16 cells before opening. RAX holds the follow flag.
     code("488b8c24"); word(payload_offset(add(slot, 64)));
     code("4881f9"); word(4194288);
@@ -933,7 +933,7 @@ fn query_info(slot: u64) -> unit needs { native } {
 
 // File reads never touch stdin's cursor or its page. At RSP+56 keep the
 // remaining capacity, +88 destination, +96 handle, +104 total, +108 count.
-fn whole_file(slot: u64) -> unit needs { native } {
+fn whole_file(slot: u64) -> unit needs { native, stdout } {
     code("488b8c24"); word(payload_offset(add(slot, 64)));
     code("41b8000040004929c8");
     let outside = branch("0f82");
@@ -1003,7 +1003,7 @@ fn whole_file(slot: u64) -> unit needs { native } {
 
 // A try error keeps its type and tag, but the block's other arm may
 // change the storage required. A zero width denotes an RAX payload.
-fn try_jump(dest: u64, widths: u64) -> unit needs { native } {
+fn try_jump(dest: u64, widths: u64) -> unit needs { native, stdout } {
     let src = widths / 8;
     let out = widths & 7;
     if src == out || (src > out && out != 0) {
@@ -1026,7 +1026,7 @@ fn try_jump(dest: u64, widths: u64) -> unit needs { native } {
     }
 }
 
-fn lower(i: u64) -> unit needs { native } {
+fn lower(i: u64) -> unit needs { native, stdout } {
     let d = descriptor(i);
     let op = cell(d);
     let value = cell(add(d, 1));
@@ -1108,7 +1108,7 @@ fn lower(i: u64) -> unit needs { native } {
     if op == 98 { query_info(value) }
 }
 
-fn lower_range(start: u64, end: u64) -> unit needs { native } {
+fn lower_range(start: u64, end: u64) -> unit needs { native, stdout } {
     for i in range(sub(end, start)) {
         let n = add(start, i);
         set(add(OP_ADDRESSES, n), pc());
@@ -1116,12 +1116,12 @@ fn lower_range(start: u64, end: u64) -> unit needs { native } {
     }
 }
 
-fn copy_service(offset: u64) -> unit needs { native } {
+fn copy_service(offset: u64) -> unit needs { native, stdout } {
     // mov rax,[r9+offset] / mov [rsp+offset],rax
     code("498b41"); emit(offset); code("48894424"); emit(offset)
 }
 
-fn register_parameters(d: u64) -> unit needs { native } {
+fn register_parameters(d: u64) -> unit needs { native, stdout } {
     if arity(d) >= 1 { code("48894c2478") };
     if arity(d) >= 2 { code("4889942480000000") };
     if arity(d) >= 3 { code("4c89842488000000") };
@@ -1135,7 +1135,7 @@ fn register_parameters(d: u64) -> unit needs { native } {
     }
 }
 
-fn staged_parameters(d: u64) -> unit needs { native } {
+fn staged_parameters(d: u64) -> unit needs { native, stdout } {
     // Copy the flattened words before any nested calls. At most 16
     // words means all offsets from RCX fit in a signed byte.
     for i in range(cell(add(d, 10))) {
@@ -1153,7 +1153,7 @@ fn staged_parameters(d: u64) -> unit needs { native } {
     require(words == cell(add(d, 10)), "argument layout mismatch")
 }
 
-fn emit_helper(d: u64) -> unit needs { native } {
+fn emit_helper(d: u64) -> unit needs { native, stdout } {
     set(add(d, 7), pc());
     code("4881ec"); word(frame_bytes());
     if staged(d) { staged_parameters(d) } else { register_parameters(d) };
@@ -1166,7 +1166,7 @@ fn emit_helper(d: u64) -> unit needs { native } {
     lower_range(cell(add(d, 5)), cell(add(d, 6)))
 }
 
-fn program() -> unit needs { native } {
+fn program() -> unit needs { native, stdout } {
     seek(raw(0));
     code("4881ec"); word(frame_bytes());
     // GetStdHandle(STD_OUTPUT_HANDLE), retained above the caller home area.
@@ -1192,7 +1192,7 @@ fn program() -> unit needs { native } {
     writer()
 }
 
-fn compile() -> unit needs { native } {
+fn compile() -> unit needs { native, stdout } {
     // Measure the code, lay out the remaining sections, then resolve every
     // RVA in a second pass. Instruction widths never depend on addresses.
     layout(0, 0, 0);

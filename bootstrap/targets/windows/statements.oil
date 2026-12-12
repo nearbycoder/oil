@@ -1,4 +1,4 @@
-fn binding() -> unit needs { native } {
+fn binding() -> unit needs { native, stdout } {
     let name = binding_name();
     let declared = binding_type();
     let start = cell(0);
@@ -7,7 +7,7 @@ fn binding() -> unit needs { native } {
     finish_binding(name, declared, start, parse_expression(false, declared), lo, hi)
 }
 
-fn statement() -> unit needs { native } {
+fn statement() -> unit needs { native, stdout } {
     if eat("process_exit") {
         require((cell(2) & 2) != 0, "missing native effect");
         need("(");
@@ -26,7 +26,7 @@ fn statement() -> unit needs { native } {
 fn block_frame(depth: u64) -> u64 { add(539000, mul(depth, 12)) }
 fn scope() -> u64 needs { native } { block_frame(cell(22)) }
 
-fn enter(kind: u64) -> unit needs { native } {
+fn enter(kind: u64) -> unit needs { native, stdout } {
     require(cell(22) < 64, "block nesting limit");
     inc(22);
     set(scope(), kind);
@@ -39,7 +39,7 @@ fn enter(kind: u64) -> unit needs { native } {
 
 // Search value frames first. Only loop bodies are targets, never a
 // condition or range limit. A statement loop may enclose the expression.
-fn loop_target(at: u64) -> u64 needs { native } {
+fn loop_target(at: u64) -> u64 needs { native, stdout } {
     let inner = fold i in range(cell(19)) with target = 0 {
         if target != 0 { target } else {
             let p = expression_frame(sub(cell(19), i));
@@ -58,7 +58,7 @@ fn loop_target(at: u64) -> u64 needs { native } {
 
 // Calls and references to bindings named break or continue stay ordinary
 // expressions. Recognize only a standalone statement at a block boundary.
-fn loop_transfer() -> bool needs { native } {
+fn loop_transfer() -> bool needs { native, stdout } {
     skip();
     let at = cell(0);
     let exiting = eat("break");
@@ -72,7 +72,7 @@ fn loop_transfer() -> bool needs { native } {
     } else { false }
 }
 
-fn conditional(repeat: bool) -> unit needs { native } {
+fn conditional(repeat: bool) -> unit needs { native, stdout } {
     let start = cell(3);
     require(expression() == 2, if repeat { "while requires bool" } else { "if requires bool" });
     need("{");
@@ -83,7 +83,7 @@ fn conditional(repeat: bool) -> unit needs { native } {
     set(add(scope(), 2), forward_jump(12))
 }
 
-fn range_loop() -> unit needs { native } {
+fn range_loop() -> unit needs { native, stdout } {
     let name = identifier();
     need("in"); need("range"); need("(");
     let ty = expression();
@@ -95,7 +95,7 @@ fn range_loop() -> unit needs { native } {
 
 // Both statement and value blocks evaluate the exclusive limit once.
 // Save it in an unnamed slot immediately before the visible loop index.
-fn range_start(name: u64, ty: u64) -> u64 needs { native } {
+fn range_start(name: u64, ty: u64) -> u64 needs { native, stdout } {
     require(ty == 1, "range requires u64");
     need(")");
     let limit = cell(16);
@@ -115,14 +115,14 @@ fn range_start(name: u64, ty: u64) -> u64 needs { native } {
 
 // The body scope has already been released. Continue goes through the
 // increment for ranges, or straight back to the condition for while.
-fn close_loop(exits: u64, head: u64, counted: bool) -> unit needs { native } {
+fn close_loop(exits: u64, head: u64, counted: bool) -> unit needs { native, stdout } {
     finish_jumps(add(exits, 1));
     if counted { range_advance(add(cell(16), 1)) };
     enqueue(11, head, 0);
     finish_jumps(exits)
 }
 
-fn statement_arm() -> unit needs { native } {
+fn statement_arm() -> unit needs { native, stdout } {
     let proof = add(scope(), 4);
     let entry = match_arm(cell(add(scope(), 2)), proof);
     if entry != 0 {
@@ -132,14 +132,14 @@ fn statement_arm() -> unit needs { native } {
     need("{")
 }
 
-fn match_statement() -> unit needs { native } {
+fn match_statement() -> unit needs { native, stdout } {
     let subject = expression();
     enter(5);
     set(add(scope(), 2), start_match(subject));
     statement_arm()
 }
 
-fn close_scope() -> unit needs { native } {
+fn close_scope() -> unit needs { native, stdout } {
     let base = scope();
     let jump = cell(add(base, 2));
     set(6, 0);
@@ -168,7 +168,7 @@ fn close_scope() -> unit needs { native } {
     }
 }
 
-fn body() -> unit needs { native } {
+fn body() -> unit needs { native, stdout } {
     need("{");
     set(25, 1);
     while cell(25) != 0 {
@@ -225,7 +225,7 @@ fn other_builtin_name() -> bool needs { native } {
     eat("stdin_seek") || eat("unix_ms") || eat("write1") || eat("write3") || eat("write_error") || eat("yield_cpu")
 }
 
-fn constant_declaration() -> unit needs { native } {
+fn constant_declaration() -> unit needs { native, stdout } {
     skip();
     let at = cell(0);
     require_at(!invalid_constant_name(), "invalid constant name", at);
@@ -247,7 +247,7 @@ fn constant_declaration() -> unit needs { native } {
 
 // Index every signature before checking any call. Use the ordinary comment
 // and string scanners so braces inside them cannot end a declaration.
-fn index_body(d: u64) -> unit needs { native } {
+fn index_body(d: u64) -> unit needs { native, stdout } {
     effects();
     set(add(d, 4), cell(2));
     set(2, 0);
@@ -267,7 +267,7 @@ fn index_body(d: u64) -> unit needs { native } {
 }
 
 // A field doubles as the corresponding positional constructor parameter.
-fn parameters(d: u64) -> unit needs { native } {
+fn parameters(d: u64) -> unit needs { native, stdout } {
     let fields = is_nominal(d);
     if eat("<") {
         // Diagnose a shadowed name at its declaration even though generic
@@ -310,7 +310,7 @@ fn parameters(d: u64) -> unit needs { native } {
 
 // A variant accepts one plain scalar or an earlier record. Integer bounds
 // belong on record fields, whose descriptors survive a round trip.
-fn variant_type() -> u64 needs { native } {
+fn variant_type() -> u64 needs { native, stdout } {
     skip();
     let at = cell(0);
     let ty = if uppercase(at) { typename() } else { scalar_type() };
@@ -320,7 +320,7 @@ fn variant_type() -> u64 needs { native } {
     ty
 }
 
-fn variants(d: u64) -> unit needs { native } {
+fn variants(d: u64) -> unit needs { native, stdout } {
     need("{");
     while !eat("}") {
         let i = arity(d);
@@ -342,7 +342,7 @@ fn variants(d: u64) -> unit needs { native } {
     require(arity(d) != 0, "empty enum")
 }
 
-fn nominal_declaration(variant: bool) -> unit needs { native } {
+fn nominal_declaration(variant: bool) -> unit needs { native, stdout } {
     let name = identifier();
     require_at(find_constant(name) == 0, "duplicate constant", name);
     require_at(uppercase(name), if variant { "expected uppercase enum name" } else { "expected uppercase record name" }, name);
@@ -360,7 +360,7 @@ fn nominal_declaration(variant: bool) -> unit needs { native } {
     inc(65)
 }
 
-fn helper_declaration(owner: u64) -> unit needs { native } {
+fn helper_declaration(owner: u64) -> unit needs { native, stdout } {
     require(cell(27) < HELPER_LIMIT, "helper limit");
     require(!eat("some") && !eat("none"), "duplicate function");
     require(!reserved_name(), "reserved function name");
@@ -385,7 +385,7 @@ fn helper_declaration(owner: u64) -> unit needs { native } {
 
 // Resolve all signatures before checking bodies, including references
 // to a type declared in a later file. Result and option tags use separate bytes.
-fn resolve_signature(d: u64) -> unit needs { native } {
+fn resolve_signature(d: u64) -> unit needs { native, stdout } {
     let words = fold i in range(arity(d)) with n = 0 {
         let p = parameter(d, i);
         let ty = resolve_type(parameter_type(d, i));
@@ -399,7 +399,7 @@ fn resolve_signature(d: u64) -> unit needs { native } {
     if staged(d) { set(66, 1) }
 }
 
-fn helper_body(d: u64) -> unit needs { native } {
+fn helper_body(d: u64) -> unit needs { native, stdout } {
     for i in range(arity(d)) {
         let name = cell(parameter(d, i));
         set(0, name);
@@ -435,7 +435,7 @@ fn visit_helper(d: u64, parent: u64) -> unit needs { native } {
     set(62, d)
 }
 
-fn check_cycles() -> unit needs { native } {
+fn check_cycles() -> unit needs { native, stdout } {
     for i in range(cell(27)) {
         let root = helper(i);
         if cell(add(root, 14)) == 0 {
@@ -478,7 +478,7 @@ fn save_functions(start: u64, end: u64) -> unit needs { native } {
     }
 }
 
-fn declarations() -> unit needs { native } {
+fn declarations() -> unit needs { native, stdout } {
     skip();
     while cell(0) < cell(1) {
         let at = cell(0);
@@ -502,7 +502,7 @@ fn declarations() -> unit needs { native } {
     }
 }
 
-fn collect_declarations() -> unit needs { native } {
+fn collect_declarations() -> unit needs { native, stdout } {
     let total = cell(1);
     let next = fold i in range(cell(67)) with start = 0 {
         let file = cell(add(FILE_ORDER, i));
@@ -532,7 +532,7 @@ fn collect_declarations() -> unit needs { native } {
     if cell(76) == 0 { save_functions(next, total) }
 }
 
-fn index_functions(entry: u64) -> unit needs { native } {
+fn index_functions(entry: u64) -> unit needs { native, stdout } {
     skip();
     while cell(0) < cell(1) {
         let at = cell(0);
@@ -556,7 +556,7 @@ fn index_functions(entry: u64) -> unit needs { native } {
     }
 }
 
-fn parse() -> unit needs { native } {
+fn parse() -> unit needs { native, stdout } {
     let entry = helper(HELPER_LIMIT);
     let total = cell(1);
     collect_declarations();

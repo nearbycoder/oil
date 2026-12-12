@@ -1,10 +1,11 @@
-fn input_error(path: bytes, code: u64) -> unit needs { native } {
+fn input_error(path: bytes, code: u64) -> unit needs { native, stdout } {
+    if cell(CHECK_JSON) != 0 { json_error(path, "source read error", 0, cell(1), 1, 1, code) };
     append_message(path);
     append_message(": source read errno");
     let ignored = fault(bytes_from_cells(DIAGNOSTIC, cell(60)), code);
 }
 
-fn load_source(path: bytes) -> unit needs { native, fs } {
+fn load_source(path: bytes) -> unit needs { native, fs, stdout } {
     // One LF between files ends a trailing line comment and separates tokens.
     if cell(63) != 0 {
         if cell(1) == SOURCE_LIMIT { input_error(path, 27) };
@@ -19,6 +20,7 @@ fn load_source(path: bytes) -> unit needs { native, fs } {
     // Preserve names for diagnostics without giving the parser the args effect.
     let length = len(path);
     if length > sub(PATH_LIMIT, cell(64)) {
+        if cell(CHECK_JSON) != 0 { json_error(path, "too many source path bytes", 0, start, 1, 1, 0) };
         let ignored = fault("too many source path bytes, limit", PATH_LIMIT);
     };
     let base = add(PATH_BYTES, cell(64));
@@ -48,7 +50,7 @@ fn load_source(path: bytes) -> unit needs { native, fs } {
 
 // Assemble a sibling path in scratch cells. Only a new dependency
 // needs a string snapshot, even for many repeated use directives.
-fn dependency(parent: u64, name: u64, size: u64) -> u64 needs { native, fs } {
+fn dependency(parent: u64, name: u64, size: u64) -> u64 needs { native, fs, stdout } {
     let directory = cell(add(parent, 6));
     let length = add(add(directory, size), 4);
     require_at(length <= 4095, "import path too long", name);
@@ -83,7 +85,7 @@ fn dependency(parent: u64, name: u64, size: u64) -> u64 needs { native, fs } {
 // while active (self at the root), and one when the file is complete.
 // Cell 77 holds the current file. Leave source bytes in discovery order
 // for diagnostics and append completed files to the declaration order.
-fn visit_source() -> unit needs { native, fs } {
+fn visit_source() -> unit needs { native, fs, stdout } {
     let file = cell(77);
     let total = cell(1);
     set(1, cell(add(file, 3)));
@@ -117,7 +119,7 @@ fn visit_source() -> unit needs { native, fs } {
     }
 }
 
-fn load_imports(count: u64) -> unit needs { native, fs } {
+fn load_imports(count: u64) -> unit needs { native, fs, stdout } {
     for i in range(count) {
         let root = source_file(i);
         if cell(add(root, 5)) == 0 {
@@ -133,12 +135,28 @@ fn main() -> unit needs { args, fs, native, stdout } {
     if !checking && !(argc() >= 4 && equal(arg(0), "build") && equal(arg(sub(argc(), 2)), "-o")) {
         let ignored = fault("usage: oil-pe check files... | oil-pe build files... -o image.exe, argument count", argc());
     };
-    let count = sub(argc(), if checking { 1 } else { 3 });
-    if count > FILE_LIMIT { let ignored = fault("too many source files", count); };
-    for i in range(count) { load_source(arg(add(i, 1))) };
+    let json = checking && equal(arg(1), "--json");
+    let first = if json { 2 } else { 1 };
+    let count = sub(argc(), if checking { first } else { 3 });
+    if json {
+        set(CHECK_JSON, 1);
+        if count == 0 { json_error("", "usage: oil-pe check --json files...", 0, 0, 1, 1, 0) }
+    };
+    if count > FILE_LIMIT {
+        if json { json_error("", "too many source files", 0, 0, 1, 1, 0) };
+        let ignored = fault("too many source files", count);
+    };
+    for i in range(count) { load_source(arg(add(i, first))) };
     load_imports(count);
     parse();
     compile();
+    if json {
+        write("{\"schema\":\"oil.check.v1\",\"ok\":true,\"status\":0,\"count\":");
+        write(add(cell(27), 1));
+        write(",\"sourceBytes\":"); write(cell(1));
+        write(",\"imageBytes\":"); write(cell(12));
+        print(",\"reused\":0,\"diagnostics\":[]}")
+    };
     if checking { process_exit(0) };
     let created = redirect(arg(sub(argc(), 1)), 1);
     match packed_write(IMAGE_BYTES, cell(12)) {

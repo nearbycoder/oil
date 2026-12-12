@@ -1,5 +1,6 @@
 """Check Windows images, optionally run under Wine and prepare a Windows test bundle."""
 import hashlib
+import json
 import os
 import operator
 import re
@@ -1863,6 +1864,82 @@ def verify_private(work, seed, runners, invoke, cross_build):
     return private
 
 
+def check_success(work, sources, image):
+    data = b"\n".join((work / name).read_bytes() for name in sources)
+    return dict(schema="oil.check.v1", ok=True, status=0, count=len(re.findall(rb"^fn ", data, re.M)),
+                sourceBytes=len(data), imageBytes=len(image), reused=0, diagnostics=[])
+
+
+def check_failure(path, message, before=b"", base=0, errno=None):
+    issue = dict(code="io" if errno else "check", message=message, file=path,
+                 byte=len(before), combinedByte=base + len(before),
+                 line=before.count(b"\n") + 1, column=len(before.rsplit(b"\n", 1)[-1]) + 1)
+    if errno:
+        issue["errno"] = errno
+    return dict(schema="oil.check.v1", ok=False, status=2, diagnostics=[issue])
+
+
+def verify_check_json(work, run, command, sources, compiler, windows=False):
+    def report(paths, status=2):
+        result = run([*command, "check", "--json", *paths], status)
+        assert not result.stderr and result.stdout.endswith(b"\n") and result.stdout.count(b"\n") == 1, result
+        body = json.loads(result.stdout.decode("utf-8"))
+        assert body["status"] == status and body["ok"] is (status == 0), body
+        return body
+
+    assert report(sources, 0) == check_success(work, sources, compiler)
+    assert report([]) == check_failure("", "usage: oil-pe check --json files...")
+    assert report(["x"] * 2049) == check_failure("", "too many source files")
+    prefix, empty = "prefix.oil", "blank.oil"
+    (work / prefix).write_bytes(b"// no final newline")
+    (work / empty).write_bytes(b"")
+    base = (work / prefix).stat().st_size + 2
+    folder = "check λ 🏁"
+    (work / folder).mkdir(exist_ok=True)
+    directory = folder + ("\\" if windows else "/")
+    path = directory + "bad input.oil"
+    paths = [prefix, empty, path]
+    before = '// café\r\nfn main()->unit{let text="λ"; print'.encode()
+    (work / folder / "bad input.oil").write_bytes(before + b"(0)}")
+    assert report(paths) == check_failure(path, "missing stdout effect", before, base)
+    plain = run([*command, "check", *paths], 2)
+    assert not plain.stdout and plain.stderr == expected_diagnostic(path, before, "missing stdout effect"), plain
+    (work / folder / "bad input.oil").write_bytes(b" " * SOURCE_LIMIT)
+    assert report(paths) == check_failure(path, "source read error", base=base, errno=27)
+
+    # A dependency is located in discovery order even though it is checked first.
+    root = directory + "root.oil"
+    child = directory + "dep.oil"
+    source = b"use dep; fn main()->unit{}"
+    (work / folder / "root.oil").write_bytes(source)
+    (work / folder / "dep.oil").write_bytes(b"//\n\0")
+    assert report([root]) == check_failure(child, "NUL in source", b"//\n", len(source) + 1)
+    (work / folder / "dep.oil").unlink()
+    assert report([root]) == check_failure(child, "source read error", base=len(source) + 1, errno=2)
+
+    # Invalid Win32 filenames still arrive via the command line. Expand
+    # past the plain diagnostic's 5,000-byte buffer without truncating JSON.
+    odd = 'missing "\\\t\r\n\x03 λ 🏁.oil'
+    long_path = "\x03" * 900 + odd
+    error = report([prefix, empty, long_path])
+    errno = error["diagnostics"][0]["errno"]
+    assert errno and error == check_failure(long_path, "source read error", base=base, errno=errno)
+    if not windows:
+        assert report([b"raw-\xff\xed\xa0\x80"]) == check_failure("raw-" + "\ufffd" * 4, "source read error", errno=2)
+        # A real Unix filename can include every character escaped above.
+        (work / odd).write_bytes(b"//\0")
+        assert report([odd]) == check_failure(odd, "NUL in source", b"//")
+        (work / odd).unlink()
+    # The flag only has meaning immediately after check.
+    (work / "--json").write_bytes(b"fn main()->unit{}")
+    plain = run([*command, "check", prefix, "--json"])
+    assert not plain.stdout and not plain.stderr, plain
+    built = run([*command, "build", "--json", "-o", "flag.exe"])
+    assert not built.stdout and not built.stderr and (work / "flag.exe").read_bytes().startswith(b"MZ"), built
+    (work / "flag.exe").unlink()
+    print(f"Checked oil-pe JSON and plain diagnostics with {Path(command[-1]).name}")
+
+
 def verify_rebuild(folder, runners, host, wine, env, sources):
     """Use relative paths on both hosts, including non-ASCII paths under Wine."""
     work = folder / "rebuild"
@@ -1878,13 +1955,18 @@ def verify_rebuild(folder, runners, host, wine, env, sources):
         shutil.copyfile(PORTABLE / f"{name}.oil", work / f"{name}.oil")
     shutil.copytree(CONST_TESTS / "protocol", work / "protocol")
 
-    def invoke(command, status=0, data=b"", output=b""):
+    def run(command, status=0, data=b""):
         result = subprocess.run(command, cwd=work, env=env, input=data,
                                 capture_output=True, timeout=60)
-        assert (result.returncode, result.stdout) == (status, output), result
+        assert result.returncode == status, result
         # Some Wine builds announce the synchronization driver on stderr.
         if command[0] == wine:
-            return result.stderr.removeprefix(b"ntsync: up and running.\n")
+            result.stderr = result.stderr.removeprefix(b"ntsync: up and running.\n")
+        return result
+
+    def invoke(command, status=0, data=b"", output=b""):
+        result = run(command, status, data)
+        assert result.stdout == output, result
         return result.stderr
 
     def cross_build(name, paths):
@@ -1899,6 +1981,8 @@ def verify_rebuild(folder, runners, host, wine, env, sources):
         return images[0]
 
     compiler = cross_build("oil-pe", sources)
+    for command in runners.values():
+        verify_check_json(work, run, command, sources, compiler)
     # Compile the unmodified bootstrap source. This PE runs on Windows
     # and emits Linux ELF, independently of the PE generator's own rebuild.
     shutil.copyfile(HERE / "../../oil.oil", work / "oil.oil")
@@ -1993,6 +2077,7 @@ def verify_rebuild(folder, runners, host, wine, env, sources):
         assert (work / image).read_bytes() == compiler, image
         previous = image
     rebuilt = [wine, previous]
+    verify_check_json(work, run, rebuilt, sources, compiler, windows=True)
     invoke([*rebuilt, "build", "oil.oil", "-o", "rebuilt-linux.exe"])
     assert (work / "rebuilt-linux.exe").read_bytes() == linux_compiler
     cross = [wine, "rebuilt-linux.exe"]
@@ -2144,6 +2229,22 @@ def write_bundle(folder, cases, sources, proofs, proof_errors):
         'if not "%errorlevel%"=="0" goto failed',
         r"fc.exe oil-pe.exe actual\stage3.exe >nul",
         "if errorlevel 1 goto failed",
+    ])
+    before = b"fn main()->unit {\r\n  print"
+    (folder / "check-error.oil").write_bytes(before + b"(0)}")
+    bad = r".\check-error.oil"
+    for name, paths, expected in (
+            ("success", inputs, check_success(folder, sources, (folder / "oil-pe.exe").read_bytes())),
+            ("failure", bad, check_failure(bad, "missing stdout effect", before))):
+        (folder / f"check-{name}.bin").write_bytes(json.dumps(expected, separators=(",", ":")).encode() + b"\n")
+        commands.extend([
+            f"set test=check --json {name}",
+            fr".\actual\stage3.exe check --json {paths} >actual\output.bin 2>&1",
+            f'if not "%errorlevel%"=="{expected["status"]}" goto failed',
+            fr"fc.exe check-{name}.bin actual\output.bin >nul",
+            "if errorlevel 1 goto failed",
+        ])
+    commands.extend([
         "set test=oil-linux",
         r".\actual\stage3.exe build oil.oil -o actual\oil-linux.exe",
         'if not "%errorlevel%"=="0" goto failed',

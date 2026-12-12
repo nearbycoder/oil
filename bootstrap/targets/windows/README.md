@@ -748,6 +748,34 @@ The `check` command also checks the complete generated layout and writes no
 executable. Source errors identify the filename, one-based line and byte
 column, and zero-based byte offset within that file.
 
+### Machine-readable checks
+
+Run `oil-pe.exe check --json word-count.oil words.oil` to check the same
+PE source profile with one LF-terminated UTF-8 JSON object on stdout.
+The Linux-hosted generator accepts the same command. Only the first
+argument after `check` selects JSON. Plain `check` remains silent on success
+and reports failures on stderr. The `build` command treats `--json` as a path.
+
+The PE generator uses the [Oil check format](../../README.md#diagnostics-for-agents)
+with `schema` set to `oil.check.v1` and a numeric `status` matching the exit code.
+
+* Success has `ok: true`, status 0 and an empty `diagnostics` array. `count`
+  gives the number of functions, including `main`. `sourceBytes` counts imports and LF
+  separators. `imageBytes` is the size a build would write. `reused` is zero.
+  The PE parser reads source bytes directly and omits token counts.
+* Failure has `ok: false`, status 2 and one diagnostic with `code`, `message`,
+  `file`, `byte`, `combinedByte`, `line` and `column`. `byte` is zero-based within
+  the file. `combinedByte` is zero-based across inputs in load order, including
+  separators. Lines and byte columns start at one. Invalid UTF-8 filename
+  bytes on Linux become replacement characters.
+* Source read failures use code `io` and include the numeric `errno` returned by
+  `file_read`. The location points to the start of the requested file at the
+  current input position. Other failures use code `check`. Command errors
+  without an input use an empty filename and byte offsets of zero.
+
+This mode stops at the first error. The Linux compiler's `--detail` and
+`--all` options are unavailable in `oil-pe`.
+
 ## Limits
 
 Options carry only `u64`, `bool` or `bytes`. An enum or result can carry a
@@ -991,6 +1019,8 @@ and run the temperature, rate, label and portable option field examples,
 private helpers, constant chain, word counter and host I/O test. It checks
 exclusive creation, Unicode paths, missing inputs,
 later-file diagnostics and the combined source-size boundary.
+Both Linux hosts and the rebuilt Windows generator check JSON output
+for the generator itself, escaped paths, imports and later-file errors.
 The same Windows stage builds `oil-linux.exe` from `oil.oil` and checks
 its PE bytes against the Linux-generated image. The verifier runs this
 compiler under Wine on stdin and named inputs. It compares both rebuilt
@@ -1006,7 +1036,8 @@ bootstrap/targets/windows/verify.sh --bundle oil-windows-tests
 
 Copy that directory to a writable location on Windows. In Command Prompt,
 run `verify.cmd`. The script rebuilds the bundled `oil-pe.exe` twice,
-then reproduces `oil-linux.exe` and both Linux ELF compilers. It compiles
+compares JSON success and failure output byte for byte, then reproduces
+`oil-linux.exe` and both Linux ELF compilers. It compiles
 the temperature, rate, label and portable option field examples, guard
 and wildcard traces, imported protocol, private helpers and word counter.
 The third stage also rebuilds `singletons.oil`, `controls.oil`,

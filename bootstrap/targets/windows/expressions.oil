@@ -29,7 +29,7 @@ fn expected_type() -> u64 needs { native } {
     }
 }
 
-fn push(op: u64, priority: u64) -> unit needs { native } {
+fn push(op: u64, priority: u64) -> unit needs { native, stdout } {
     require(cell(19) < 64, "expression nesting limit");
     let expected = if op == 1 || (op >= 60 && op <= 64) { expected_type() } else { 0 };
     inc(19);
@@ -41,7 +41,7 @@ fn pop() -> unit needs { native } { set(19, sub(cell(19), 1)) }
 
 // Field 17 marks saved operands and earlier call arguments. A transfer
 // out of this expression cannot leave one of them pending.
-fn left_operand() -> unit needs { native } {
+fn left_operand() -> unit needs { native, stdout } {
     save(17, 1);
     save(2, cell(20));
     save(3, cell(23)); save(4, cell(24));
@@ -114,7 +114,7 @@ fn precedence(op: u64) -> u64 {
 // Infix expressions and if arms both save the first value in fields
 // 2..4. Only an unannotated decimal can take its type from the second
 // value. Its emitted positive bits already agree with the signed value.
-fn infer_signed(decimal_at: u64) -> unit needs { native } {
+fn infer_signed(decimal_at: u64) -> unit needs { native, stdout } {
     if decimal_at != 0 && cell(20) == I64 {
         let key = signed_literal(field(3), false, decimal_at);
         save(2, I64);
@@ -122,7 +122,7 @@ fn infer_signed(decimal_at: u64) -> unit needs { native } {
     }
 }
 
-fn compare(op: u64) -> unit needs { native } {
+fn compare(op: u64) -> unit needs { native, stdout } {
     let ty = cell(20);
     require(integer_type(ty) || (ty == 2 && op < 32), "unsupported comparison");
     set(20, 2);
@@ -169,7 +169,7 @@ fn difference_proof() -> u64 needs { native } {
     } else { 0 }
 }
 
-fn unsigned_bounds(op: u64) -> unit needs { native } {
+fn unsigned_bounds(op: u64) -> unit needs { native, stdout } {
     let a = field(3);
     let b = field(4);
     let x = cell(23);
@@ -214,7 +214,7 @@ fn unsigned_bounds(op: u64) -> unit needs { native } {
     }
 }
 
-fn numeric(op: u64) -> unit needs { native } {
+fn numeric(op: u64) -> unit needs { native, stdout } {
     require(field(2) == 1 && cell(20) == 1, "operator requires u64");
     // Only infix operators are checked. Wrapping and saturating calls have zero precedence.
     if field(1) == 0 { unknown() } else { unsigned_bounds(op) };
@@ -228,7 +228,7 @@ fn signed_magnitude(key: u64) -> u64 {
 // Work in ordered keys for addition and subtraction, moving the left
 // endpoint by the right magnitude. A negative product may have one more
 // unit of magnitude than a positive one. Division truncates toward zero.
-fn signed_corner(op: u64, x: u64, y: u64) -> u64 needs { native } {
+fn signed_corner(op: u64, x: u64, y: u64) -> u64 needs { native, stdout } {
     let b = signed_magnitude(y);
     if op == 20 || op == 21 {
         if (op == 20) == (y < SIGN_BIT) {
@@ -269,7 +269,7 @@ fn signed_remainder(a: u64, b: u64, lo: u64, hi: u64) -> unit needs { native } {
     }
 }
 
-fn signed_numeric(op: u64) -> unit needs { native } {
+fn signed_numeric(op: u64) -> unit needs { native, stdout } {
     let a = field(3);
     let b = field(4);
     let lo = cell(23);
@@ -295,7 +295,7 @@ fn signed_numeric(op: u64) -> unit needs { native } {
     enqueue(op, temporary(), I64)
 }
 
-fn binary(op: u64) -> unit needs { native } {
+fn binary(op: u64) -> unit needs { native, stdout } {
     if field(1) == 0 {
         // Explicit wrapping and saturating calls are unsigned only.
         require_at(field(2) != I64 && cell(20) != I64, "invalid arguments", field(7));
@@ -420,7 +420,7 @@ fn named_operation() -> u64 needs { native } {
     }
 }
 
-fn helper_call(d: u64, slot: u64, name: u64) -> unit needs { native } {
+fn helper_call(d: u64, slot: u64, name: u64) -> unit needs { native, stdout } {
     // Preserve the closing call's source location for cycle diagnostics.
     let site = cell(3);
     enqueue(50, slot, d);
@@ -433,7 +433,7 @@ fn helper_call(d: u64, slot: u64, name: u64) -> unit needs { native } {
 // saved argument depth in fields 2..5. For labeled constructors, field 6
 // counts labels and fields 7..14 map declaration indices to staged slots.
 // Field 16 records the current argument expression's first byte.
-fn start_argument(d: u64, position: u64) -> unit needs { native } {
+fn start_argument(d: u64, position: u64) -> unit needs { native, stdout } {
     save(17, position);
     skip();
     let at = cell(0);
@@ -472,7 +472,7 @@ fn start_argument(d: u64, position: u64) -> unit needs { native } {
 
 // Only some(...) and an unbound bare none construct options. Existing
 // locals named some or none still load normally, including parameters.
-fn option_operand() -> bool needs { native } {
+fn option_operand() -> bool needs { native, stdout } {
     skip();
     let name = cell(0);
     let present = eat("some");
@@ -501,7 +501,7 @@ fn option_operand() -> bool needs { native } {
 
 // Look ahead without consuming a local that happens to share a helper
 // name. A zero-argument call has no argument expression frame.
-fn user_operand() -> bool needs { native } {
+fn user_operand() -> bool needs { native, stdout } {
     skip();
     if !name_char(peek(0)) || decimal(peek(0)) {
         false
@@ -529,7 +529,7 @@ fn user_operand() -> bool needs { native } {
     }
 }
 
-fn user_call(name: u64, ty: u64) -> unit needs { native } {
+fn user_call(name: u64, ty: u64) -> unit needs { native, stdout } {
     let d = if ty == 0 { find_helper(name, false) } else { ty };
     if d != 0 {
         let required = if is_nominal(d) { 0 } else { cell(add(d, 4)) };
@@ -565,7 +565,7 @@ fn user_call(name: u64, ty: u64) -> unit needs { native } {
     }
 }
 
-fn primary() -> unit needs { native } {
+fn primary() -> unit needs { native, stdout } {
     if eat("(") { push(1, 0) } else {
         let at = cell(0);
         let op = named_operation();
@@ -580,7 +580,7 @@ fn primary() -> unit needs { native } {
     }
 }
 
-fn output_or_primary() -> unit needs { native } {
+fn output_or_primary() -> unit needs { native, stdout } {
     let newline = eat("print");
     if newline || eat("write") {
         require((cell(2) & 1) != 0, "missing stdout effect");
@@ -597,7 +597,7 @@ fn output_or_primary() -> unit needs { native } {
     }
 }
 
-fn input_or_primary() -> unit needs { native } {
+fn input_or_primary() -> unit needs { native, stdout } {
     if eat("read_byte") {
         require((cell(2) & 10) == 10, "read_byte requires native and stdin");
         need("("); need(")");
@@ -610,7 +610,7 @@ fn input_or_primary() -> unit needs { native } {
     }
 }
 
-fn non_numeric_operand() -> unit needs { native } {
+fn non_numeric_operand() -> unit needs { native, stdout } {
     let repeat = eat("while");
     if repeat || eat("if") {
         push(if repeat { 68 } else { 60 }, 0);
@@ -630,7 +630,7 @@ fn non_numeric_operand() -> unit needs { native } {
 
 // Return a source offset only for a bare nonnegative decimal. Reducing
 // parentheses, a call or any other expression clears that opportunity.
-fn operand() -> u64 needs { native } {
+fn operand() -> u64 needs { native, stdout } {
     skip();
     let at = cell(0);
     let negative = eat("-");
@@ -659,7 +659,7 @@ fn operand() -> u64 needs { native } {
 
 // Retain the first and second values in disjoint temporary banks so
 // nested calls can evaluate all arguments exactly once, left to right.
-fn packed_argument(op: u64) -> bool needs { native } {
+fn packed_argument(op: u64) -> bool needs { native, stdout } {
     let first = field(2) == 0;
     let view = op >= 83 && op <= 87 && first;
     if op >= 92 {
@@ -691,7 +691,7 @@ fn packed_argument(op: u64) -> bool needs { native } {
     }
 }
 
-fn builtin_argument(op: u64) -> bool needs { native } {
+fn builtin_argument(op: u64) -> bool needs { native, stdout } {
     if field(1) == 0 && field(2) == 0 && ((op >= 20 && op <= 29) || op == 42 || op == 43 || op == 45) {
         need(",");
         left_operand();
@@ -712,7 +712,7 @@ fn builtin_argument(op: u64) -> bool needs { native } {
 
 // Cell 68 counts live argument words for constructors and calls with
 // record or stack parameters. Nested calls use only the unfilled suffix.
-fn stage_argument(d: u64, i: u64) -> bool needs { native } {
+fn stage_argument(d: u64, i: u64) -> bool needs { native, stdout } {
     let expected = parameter_type(d, i);
     let actual = cell(20);
     if expected != actual {
@@ -749,7 +749,7 @@ fn stage_argument(d: u64, i: u64) -> bool needs { native } {
     }
 }
 
-fn user_argument() -> bool needs { native } {
+fn user_argument() -> bool needs { native, stdout } {
     if at_update_base() {
         require_at(cell(20) == field(2), "record update base type mismatch", field(16));
         let comma = eat(",");
@@ -761,7 +761,7 @@ fn user_argument() -> bool needs { native } {
     }
 }
 
-fn finish_call() -> unit needs { native } {
+fn finish_call() -> unit needs { native, stdout } {
     let d = field(2);
     set(68, field(5));
     let slot = if staged(d) { add(argument_base(), cell(68)) } else { temporary() };
@@ -787,7 +787,7 @@ fn finish_call() -> unit needs { native } {
 
 // A nominal payload already occupies the start of the value area.
 // Store a scalar there explicitly and clear padding in the wider arm.
-fn pack_payload(ty: u64, words: u64) -> unit needs { native } {
+fn pack_payload(ty: u64, words: u64) -> unit needs { native, stdout } {
     if !is_nominal(ty) { enqueue(9, value_area(), ty) };
     let first = add(value_area(), width(ty));
     let last = add(value_area(), words);
@@ -797,7 +797,7 @@ fn pack_payload(ty: u64, words: u64) -> unit needs { native } {
     }
 }
 
-fn finish_variant() -> unit needs { native } {
+fn finish_variant() -> unit needs { native, stdout } {
     let d = field(2);
     let tag = field(3);
     let ty = parameter_type(d, tag);
@@ -809,13 +809,13 @@ fn finish_variant() -> unit needs { native } {
     unknown()
 }
 
-fn more_arguments(op: u64) -> bool needs { native } {
+fn more_arguments(op: u64) -> bool needs { native, stdout } {
     if op == 50 { user_argument() } else {
         if op >= 70 { packed_argument(op) } else { builtin_argument(op) }
     }
 }
 
-fn string_operation(op: u64) -> unit needs { native } {
+fn string_operation(op: u64) -> unit needs { native, stdout } {
     if op == 41 { require(cell(20) == 3, "len requires bytes") };
     if op == 42 { require(field(2) == 3 && cell(20) == 3, "equal requires two byte strings") };
     if op == 43 { require(field(2) == 3 && cell(20) == 1, "byte_or requires bytes, index and fallback") };
@@ -824,7 +824,7 @@ fn string_operation(op: u64) -> unit needs { native } {
     unknown()
 }
 
-fn finish_packed(op: u64) -> unit needs { native } {
+fn finish_packed(op: u64) -> unit needs { native, stdout } {
     if op == 82 {
         // Reject impossible ranges. A dynamic range is checked at runtime.
         require(field(3) <= 33554432 && cell(23) <= sub(33554432, field(3)), "slice outside workspace")
@@ -851,7 +851,7 @@ fn finish_packed(op: u64) -> unit needs { native } {
 
 // Cells 69..71, 81 and 82 request only the file, redirection and string
 // storage actually used by the program. A diagnostic needs no extra imports.
-fn finish_host(op: u64) -> unit needs { native } {
+fn finish_host(op: u64) -> unit needs { native, stdout } {
     require((cell(2) & 2) != 0, "missing native effect");
     if op == 94 || op == 95 || op == 97 || op == 98 { require((cell(2) & 16) != 0, "missing fs effect") };
     if op == 92 || op == 94 || op == 96 || op == 98 { set(30, 1) };
@@ -865,7 +865,7 @@ fn finish_host(op: u64) -> unit needs { native } {
     unknown()
 }
 
-fn finish_regular() -> unit needs { native } {
+fn finish_regular() -> unit needs { native, stdout } {
     let op = field(0);
     if !more_arguments(op) {
         if op >= 41 && op <= 43 { string_operation(op) };
@@ -1028,7 +1028,7 @@ fn restore_guard(proof: u64, alternative: bool) -> unit needs { native } {
     }
 }
 
-fn binding_name() -> u64 needs { native } {
+fn binding_name() -> u64 needs { native, stdout } {
     require(!eat("true") && !eat("false") && !eat("let") && !eat("if") && !eat("else"), "reserved binding name");
     identifier()
 }
@@ -1038,7 +1038,7 @@ fn binding_name() -> u64 needs { native } {
 // Each try links its branch to the previous site until the block closes.
 fn start_try_block() -> unit needs { native } { save(15, 1) }
 
-fn try_binding(actual: u64, at: u64) -> unit needs { native } {
+fn try_binding(actual: u64, at: u64) -> unit needs { native, stdout } {
     require_at(is_result(actual), "try expects result", at);
     require_at(field(15) != 0, "block containing try must return result", at);
     let site = cell(3);
@@ -1049,7 +1049,7 @@ fn try_binding(actual: u64, at: u64) -> unit needs { native } {
     save(15, add(site, 2))
 }
 
-fn end_try_block(ty: u64) -> unit needs { native } {
+fn end_try_block(ty: u64) -> unit needs { native, stdout } {
     require(field(15) == 1 || is_result(ty), "block containing try must return result");
     // An earlier error can bypass the final expression and its bounds.
     if field(15) > 1 { unknown() };
@@ -1068,7 +1068,7 @@ fn end_try_block(ty: u64) -> unit needs { native } {
     save(15, 0)
 }
 
-fn binding_type() -> u64 needs { native } {
+fn binding_type() -> u64 needs { native, stdout } {
     let declared = if eat(":") { typename() } else { 0 };
     need("=");
     if eat("try") {
@@ -1077,13 +1077,13 @@ fn binding_type() -> u64 needs { native } {
     } else { declared }
 }
 
-fn bind_payload(name: u64, pair: u64, success: bool) -> unit needs { native } {
+fn bind_payload(name: u64, pair: u64, success: bool) -> unit needs { native, stdout } {
     let ty = payload_type(pair, success);
     if result_words(pair) != 0 && !is_nominal(ty) { enqueue(8, value_area(), ty) };
     bind(name, ty)
 }
 
-fn finish_binding(name: u64, declared: u64, start: u64, actual: u64, lo: u64, hi: u64) -> unit needs { native } {
+fn finish_binding(name: u64, declared: u64, start: u64, actual: u64, lo: u64, hi: u64) -> unit needs { native, stdout } {
     if declared == 7 {
         try_binding(actual, sub(start, 3)); // The initializer starts just after "try".
         bind_payload(name, actual, true)
@@ -1099,7 +1099,7 @@ fn finish_binding(name: u64, declared: u64, start: u64, actual: u64, lo: u64, hi
 // Continue a value block after a binding or a unit call. Frame 65
 // suspends the enclosing block while checking one initializer. The
 // new name becomes visible only after its initializer has checked.
-fn value_body() -> unit needs { native } {
+fn value_body() -> unit needs { native, stdout } {
     set(20, 0);
     if eat("let") {
         push(65, 0);
@@ -1112,7 +1112,7 @@ fn value_body() -> unit needs { native } {
     }
 }
 
-fn match_tag(subject: u64) -> u64 needs { native } {
+fn match_tag(subject: u64) -> u64 needs { native, stdout } {
     require(peek(0) != 125, "missing match arm");
     if is_enum(subject) {
         let name = identifier();
@@ -1136,7 +1136,7 @@ fn clear_match_jumps(state: u64, count: u64) -> unit needs { native } {
 // and stay live while expressions in their arms use the other stack.
 // Store incoming bounds, subject type, counts of unseen and uncovered tags,
 // the exit chain, the last tag mismatch and up to eight guard continuations.
-fn start_match(subject: u64) -> u64 needs { native } {
+fn start_match(subject: u64) -> u64 needs { native, stdout } {
     require(has_tag_byte(subject) || is_enum(subject), "match requires result, option or enum");
     need("{");
     let state = if cell(19) == 0 {
@@ -1154,7 +1154,7 @@ fn start_match(subject: u64) -> u64 needs { native } {
 // mismatch skips straight to the next new tag, preserving RAX and the
 // value area. A false guard goes directly to the next arm for its own
 // tag, where the original payload is still live even after nested calls.
-fn test_tag(state: u64, subject: u64, tag: u64) -> unit needs { native } {
+fn test_tag(state: u64, subject: u64, tag: u64) -> unit needs { native, stdout } {
     let miss = add(state, 6);
     if cell(miss) != 0 { finish_jump(cell(miss)) };
     let unseen = add(state, 3);
@@ -1171,7 +1171,7 @@ fn test_tag(state: u64, subject: u64, tag: u64) -> unit needs { native } {
 // A wildcard has no payload. Resolve the mismatch for unseen tags and
 // each open guard chain before parsing the shared body. A zero subject
 // marks the match as closed to further arms.
-fn wildcard_arm(state: u64, subject: u64, at: u64) -> unit needs { native } {
+fn wildcard_arm(state: u64, subject: u64, at: u64) -> unit needs { native, stdout } {
     require_at(is_enum(subject), "wildcard arm requires enum", at);
     require_at(cell(add(state, 4)) != 0, "unreachable wildcard arm", at);
     skip();
@@ -1188,7 +1188,7 @@ fn wildcard_arm(state: u64, subject: u64, at: u64) -> unit needs { native } {
     set(add(state, 4), 0)
 }
 
-fn match_arm(state: u64, proof: u64) -> u64 needs { native } {
+fn match_arm(state: u64, proof: u64) -> u64 needs { native, stdout } {
     set(proof, 0);
     let subject = cell(add(state, 2));
     skip();
@@ -1204,7 +1204,7 @@ fn match_arm(state: u64, proof: u64) -> u64 needs { native } {
 // A tag entry is zero until seen, one after an unconditional arm,
 // otherwise the pending false branch plus two. Return the entry to fill
 // when the guard expression finishes, or zero for an unguarded body.
-fn named_arm(state: u64, subject: u64, at: u64) -> u64 needs { native } {
+fn named_arm(state: u64, subject: u64, at: u64) -> u64 needs { native, stdout } {
     if has_tag_byte(subject) && cell(add(state, 4)) == 0 {
         if is_option(subject) {
             require_at(!eat("some") && !eat("none"), "duplicate match arm", at)
@@ -1255,13 +1255,13 @@ fn named_arm(state: u64, subject: u64, at: u64) -> u64 needs { native } {
     }
 }
 
-fn finish_predicate(entry: u64, start: u64, proof: u64, ty: u64) -> unit needs { native } {
+fn finish_predicate(entry: u64, start: u64, proof: u64, ty: u64) -> unit needs { native, stdout } {
     require(ty == 2, "expected bool");
     comparison_guard(start, proof);
     set(entry, add(forward_jump(12), 2))
 }
 
-fn next_arm(state: u64) -> bool needs { native } {
+fn next_arm(state: u64) -> bool needs { native, stdout } {
     skip();
     if peek(0) == 125 {
         require(cell(add(state, 4)) == 0, "missing match arm");
@@ -1274,7 +1274,7 @@ fn next_arm(state: u64) -> bool needs { native } {
     }
 }
 
-fn start_arm_body() -> unit needs { native } {
+fn start_arm_body() -> unit needs { native, stdout } {
     need("{");
     start_try_block();
     value_body()
@@ -1282,7 +1282,7 @@ fn start_arm_body() -> unit needs { native } {
 
 // A predicate is an ordinary expression without the result context or
 // try exits of its body. Field 7 keeps the tag entry across nested guards.
-fn start_value_arm(matching: bool, proof: u64) -> unit needs { native } {
+fn start_value_arm(matching: bool, proof: u64) -> unit needs { native, stdout } {
     let entry = if matching { match_arm(field(5), proof) } else { 0 };
     if entry != 0 {
         save(7, entry);
@@ -1293,7 +1293,7 @@ fn start_value_arm(matching: bool, proof: u64) -> unit needs { native } {
 
 // Both branches are type checked. The result interval contains every
 // possible value from either branch, even if one path returns a constant.
-fn conditional_value() -> unit needs { native } {
+fn conditional_value() -> unit needs { native, stdout } {
     let phase = field(6);
     let proof = add(frame(), 9);
     let matching = field(0) == 62;
@@ -1324,7 +1324,7 @@ fn conditional_value() -> unit needs { native } {
     }
 }
 
-fn finish_value_arm(matching: bool, repeat: bool, phase: u64, proof: u64) -> unit needs { native } {
+fn finish_value_arm(matching: bool, repeat: bool, phase: u64, proof: u64) -> unit needs { native, stdout } {
     end_try_block(cell(20));
     need("}");
     set(16, field(8));
@@ -1368,7 +1368,7 @@ fn finish_value_arm(matching: bool, repeat: bool, phase: u64, proof: u64) -> uni
     }
 }
 
-fn range_advance(index: u64) -> unit needs { native } {
+fn range_advance(index: u64) -> unit needs { native, stdout } {
     enqueue(4, 1, 0);
     enqueue(20, index, 0);
     enqueue(9, index, 1)
@@ -1376,7 +1376,7 @@ fn range_advance(index: u64) -> unit needs { native } {
 
 // Store the range limit, accumulator and index in consecutive locals.
 // A fold is an expression frame so its body can itself contain folds.
-fn fold_value() -> unit needs { native } {
+fn fold_value() -> unit needs { native, stdout } {
     let phase = field(6);
     if phase == 0 {
         require(cell(20) == 1, "fold range requires u64");
@@ -1429,7 +1429,7 @@ fn fold_value() -> unit needs { native } {
     }
 }
 
-fn finish_operand() -> unit needs { native } {
+fn finish_operand() -> unit needs { native, stdout } {
     let op = field(0);
     if op == 65 {
         let name = field(7);
@@ -1447,7 +1447,7 @@ fn finish_operand() -> unit needs { native } {
     }
 }
 
-fn parse_expression(block: bool, expected: u64) -> u64 needs { native } {
+fn parse_expression(block: bool, expected: u64) -> u64 needs { native, stdout } {
     set(19, 0);
     save(16, expected);
     set(20, 0);
@@ -1492,4 +1492,4 @@ fn parse_expression(block: bool, expected: u64) -> u64 needs { native } {
     cell(20)
 }
 
-fn expression() -> u64 needs { native } { parse_expression(false, 0) }
+fn expression() -> u64 needs { native, stdout } { parse_expression(false, 0) }

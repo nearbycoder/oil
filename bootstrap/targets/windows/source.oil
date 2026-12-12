@@ -2,6 +2,7 @@
 // final byte for name comparisons and anonymous local slots.
 const SOURCE_LIMIT: u64 = 512 * 1024;
 const DIAGNOSTIC: u64 = 530000;
+const CHECK_JSON: u64 = 83;
 // Parser frames and nominal types occupy 535000..558959.
 // Constants, statement match state and file records occupy 560000..614095.
 const FILE_LIMIT: u64 = 2048;
@@ -91,11 +92,75 @@ fn append_position(n: u64) -> unit needs { native } {
     }
 }
 
-fn require(okay: bool, message: bytes) -> unit needs { native } {
+// Paths from Win32 are UTF-8. A Linux host can pass arbitrary nonzero
+// bytes, so validate a whole sequence before writing its leading byte.
+fn json_tail(c: u64) -> bool { c >= 128 && c <= 191 }
+
+fn json_width(s: bytes, i: u64, c: u64) -> u64 {
+    let b = byte_or(s, add(i, 1), 0);
+    let d = byte_or(s, add(i, 2), 0);
+    if c >= 194 && c <= 223 && json_tail(b) { 2 } else {
+        if c >= 224 && c <= 239 && json_tail(b) && json_tail(d) &&
+            (c != 224 || b >= 160) && (c != 237 || b < 160) { 3 } else {
+            if c >= 240 && c <= 244 && json_tail(b) && json_tail(d) &&
+                json_tail(byte_or(s, add(i, 3), 0)) &&
+                (c != 240 || b >= 144) && (c != 244 || b < 144) { 4 } else { 0 }
+        }
+    }
+}
+
+fn json_char(c: u64) -> unit needs { native, stdout } {
+    let sent = emit_byte(c);
+}
+
+// Stream escapes independently of the bounded, printable plain diagnostic.
+fn json_string(s: bytes) -> unit needs { native, stdout } {
+    json_char(34);
+    let end = fold i in range(len(s)) with remaining = 0 {
+        let c = byte_or(s, i, 0);
+        if remaining != 0 {
+            json_char(c);
+            sub(remaining, 1)
+        } else {
+            if c >= 128 {
+                let n = json_width(s, i, c);
+                if n == 0 { write("\\ufffd"); 0 } else { json_char(c); sub(n, 1) }
+            } else {
+                if c < 32 {
+                    write("\\u00");
+                    json_char(byte_or("0123456789abcdef", c / 16, 0));
+                    json_char(byte_or("0123456789abcdef", c & 15, 0))
+                } else {
+                    if c == 34 || c == 92 { json_char(92) };
+                    json_char(c)
+                };
+                0
+            }
+        }
+    };
+    json_char(34)
+}
+
+fn json_error(path: bytes, message: bytes, offset: u64, combined: u64,
+              line: u64, column: u64, errno: u64) -> unit needs { native, stdout } {
+    write("{\"schema\":\"oil.check.v1\",\"ok\":false,\"status\":2,\"diagnostics\":[{\"code\":");
+    json_string(if errno == 0 { "check" } else { "io" });
+    write(",\"message\":"); json_string(message);
+    write(",\"file\":"); json_string(path);
+    write(",\"byte\":"); write(offset);
+    write(",\"combinedByte\":"); write(combined);
+    write(",\"line\":"); write(line);
+    write(",\"column\":"); write(column);
+    if errno != 0 { write(",\"errno\":"); write(errno) };
+    print("}]}");
+    process_exit(2)
+}
+
+fn require(okay: bool, message: bytes) -> unit needs { native, stdout } {
     if !okay {
         let file = file_at(cell(0));
         let path = cell(add(file, 1));
-        for i in range(cell(add(file, 2))) { append_printable(packed_get(add(path, i))) };
+        let length = cell(add(file, 2));
         let start = add(1024, cell(file));
         let offset = sub(cell(0), cell(file));
         let line = fold i in range(offset) with n = 1 {
@@ -104,6 +169,13 @@ fn require(okay: bool, message: bytes) -> unit needs { native } {
         let col = fold i in range(offset) with n = 1 {
             if cell(add(start, i)) == 10 { 1 } else { add(n, 1) }
         };
+        if cell(CHECK_JSON) != 0 {
+            // This is terminal. Reuse the source buffer after locating the
+            // error so even a path longer than DIAGNOSTIC fits unmodified.
+            for i in range(length) { set(add(1024, i), packed_get(add(path, i))) };
+            json_error(bytes_from_cells(1024, length), message, offset, cell(0), line, col, 0)
+        };
+        for i in range(length) { append_printable(packed_get(add(path, i))) };
         append_char(58); append_position(line);
         append_char(58); append_position(col);
         append_message(": "); append_message(message); append_message(" at byte");
@@ -112,7 +184,7 @@ fn require(okay: bool, message: bytes) -> unit needs { native } {
 }
 
 // Some checks need to finish a subexpression before reporting its location.
-fn require_at(okay: bool, message: bytes, at: u64) -> unit needs { native } {
+fn require_at(okay: bool, message: bytes, at: u64) -> unit needs { native, stdout } {
     if !okay {
         set(0, at);
         require(false, message)
@@ -158,9 +230,9 @@ fn eat(s: bytes) -> bool needs { native } {
     matched
 }
 
-fn need(s: bytes) -> unit needs { native } { require(eat(s), s) }
+fn need(s: bytes) -> unit needs { native, stdout } { require(eat(s), s) }
 
-fn number() -> u64 needs { native } {
+fn number() -> u64 needs { native, stdout } {
     skip();
     let start = cell(0);
     require(decimal(peek(0)), "expected unsigned decimal");
@@ -175,13 +247,13 @@ fn number() -> u64 needs { native } {
     cell(8)
 }
 
-fn literal(c: u64) -> unit needs { native } {
+fn literal(c: u64) -> unit needs { native, stdout } {
     require(cell(4) < LITERAL_LIMIT, "too many literal bytes");
     let stored = packed_set(add(LITERAL_BYTES, cell(4)), c);
     inc(4)
 }
 
-fn string_body() -> unit needs { native } {
+fn string_body() -> unit needs { native, stdout } {
     while peek(0) != 34 {
         let c = peek(0);
         require(c >= 32 && c < 256, "invalid or unterminated string");
@@ -202,7 +274,7 @@ fn string_body() -> unit needs { native } {
 
 fn descriptor(i: u64) -> u64 { add(OPERATIONS, mul(i, 3)) }
 
-fn enqueue(op: u64, operand: u64, length: u64) -> unit needs { native } {
+fn enqueue(op: u64, operand: u64, length: u64) -> unit needs { native, stdout } {
     require(cell(3) < OP_LIMIT, "too many operations");
     let d = descriptor(cell(3));
     set(d, op);
@@ -211,7 +283,7 @@ fn enqueue(op: u64, operand: u64, length: u64) -> unit needs { native } {
     inc(3)
 }
 
-fn effects() -> unit needs { native } {
+fn effects() -> unit needs { native, stdout } {
     if eat("needs") {
         need("{");
         while !eat("}") {
@@ -227,7 +299,7 @@ fn effects() -> unit needs { native } {
     }
 }
 
-fn args_begin() -> unit needs { native } {
+fn args_begin() -> unit needs { native, stdout } {
     require((cell(2) & 4) != 0, "missing args effect");
     set(14, 1);
     need("(")
@@ -244,7 +316,7 @@ fn is_result(ty: u64) -> bool { ty == 5 || ty >= RESULT_BASE }
 fn is_option(ty: u64) -> bool { ty >= 65 && ty <= 67 }
 fn has_tag_byte(ty: u64) -> bool { is_result(ty) || is_option(ty) }
 
-fn option_type(payload: u64, at: u64) -> u64 needs { native } {
+fn option_type(payload: u64, at: u64) -> u64 needs { native, stdout } {
     let ty = add(64, payload);
     require_at(is_option(ty), "invalid option payload type", at);
     ty
@@ -315,7 +387,7 @@ fn field_index(d: u64, name: u64) -> u64 needs { native } {
     }
 }
 
-fn variant_index(d: u64) -> u64 needs { native } {
+fn variant_index(d: u64) -> u64 needs { native, stdout } {
     need(".");
     let name = identifier();
     let i = field_index(d, name);
@@ -338,7 +410,7 @@ fn scalar_type() -> u64 needs { native } {
     }
 }
 
-fn result_payload() -> u64 needs { native } {
+fn result_payload() -> u64 needs { native, stdout } {
     skip();
     let start = cell(0);
     // Functions are indexed after all nominal declarations, across files.
@@ -348,7 +420,7 @@ fn result_payload() -> u64 needs { native } {
     if is_nominal(ty) { add(256, sub(ty, nominal_slot(0)) / 35) } else { ty }
 }
 
-fn result_annotation() -> u64 needs { native } {
+fn result_annotation() -> u64 needs { native, stdout } {
     if eat("<") {
         let success = result_payload();
         require(eat(","), "expected comma between result payload types");
@@ -358,7 +430,7 @@ fn result_annotation() -> u64 needs { native } {
     } else { 5 }
 }
 
-fn option_annotation() -> u64 needs { native } {
+fn option_annotation() -> u64 needs { native, stdout } {
     need("<");
     skip();
     let at = cell(0);
@@ -371,7 +443,7 @@ fn option_annotation() -> u64 needs { native } {
 
 // Keep signed and narrow unsigned annotations out of scalar_type() so they
 // cannot be used as direct result, option or variant payloads.
-fn scalar_annotation() -> u64 needs { native } {
+fn scalar_annotation() -> u64 needs { native, stdout } {
     let ty = if eat("i64") { I64 } else { scalar_type() };
     if ty != 0 { ty } else {
         let signed = peek(0) == 105; // 'i'
@@ -393,12 +465,12 @@ fn integer_type(ty: u64) -> bool { ty == 1 || ty == I64 }
 // Flipping the sign bit maps two's complement MIN..MAX onto 0..U64_MAX.
 // Only the checker uses these ordered keys. Check the magnitude first
 // so the negative endpoint never needs a positive i64 intermediate.
-fn signed_literal(n: u64, negative: bool, at: u64) -> u64 needs { native } {
+fn signed_literal(n: u64, negative: bool, at: u64) -> u64 needs { native, stdout } {
     require_at(n < SIGN_BIT || (negative && n == SIGN_BIT), "i64 literal out of range", at);
     if negative { sub(SIGN_BIT, n) } else { add(SIGN_BIT, n) }
 }
 
-fn integer_bound(ty: u64, lo: u64, hi: u64) -> u64 needs { native } {
+fn integer_bound(ty: u64, lo: u64, hi: u64) -> u64 needs { native, stdout } {
     skip();
     let start = cell(0);
     let n = if ty == I64 {
@@ -414,7 +486,7 @@ fn integer_bound(ty: u64, lo: u64, hi: u64) -> u64 needs { native } {
 
 // Keep uppercase type references as source addresses until every file's
 // declarations are known. These addresses cannot collide with scalar IDs.
-fn type_reference() -> u64 needs { native } {
+fn type_reference() -> u64 needs { native, stdout } {
     skip();
     unknown();
     if uppercase(cell(0)) {
@@ -424,7 +496,7 @@ fn type_reference() -> u64 needs { native } {
     }
 }
 
-fn builtin_type() -> u64 needs { native } {
+fn builtin_type() -> u64 needs { native, stdout } {
     let ty = if eat("result") { result_annotation() } else {
         if eat("option") { option_annotation() } else { scalar_annotation() }
     };
@@ -432,7 +504,7 @@ fn builtin_type() -> u64 needs { native } {
     ty
 }
 
-fn integer_range(ty: u64) -> unit needs { native } {
+fn integer_range(ty: u64) -> unit needs { native, stdout } {
     if eat("[") {
         let minimum = cell(23);
         let maximum = cell(24);
@@ -447,7 +519,7 @@ fn integer_range(ty: u64) -> unit needs { native } {
     }
 }
 
-fn resolve_type(ref: u64) -> u64 needs { native } {
+fn resolve_type(ref: u64) -> u64 needs { native, stdout } {
     if ref < 1024 || is_result(ref) { ref } else {
         let name = sub(ref, 1024);
         let d = find_nominal(name);
@@ -456,9 +528,9 @@ fn resolve_type(ref: u64) -> u64 needs { native } {
     }
 }
 
-fn typename() -> u64 needs { native } { resolve_type(type_reference()) }
+fn typename() -> u64 needs { native, stdout } { resolve_type(type_reference()) }
 
-fn identifier() -> u64 needs { native } {
+fn identifier() -> u64 needs { native, stdout } {
     skip();
     let start = cell(0);
     require(name_char(peek(0)) && !decimal(peek(0)), "expected identifier");
@@ -514,7 +586,7 @@ fn publish_constant(name: u64, value: u64) -> unit needs { native } {
 // stack following the constant table. Each entry holds an arithmetic op
 // (zero for an open parenthesis), its source offset and the left value.
 // Cells 73 and 74 hold the depth and the current exact value.
-fn constant_push(op: u64) -> unit needs { native } {
+fn constant_push(op: u64) -> unit needs { native, stdout } {
     require(cell(73) < 512, "constant expression nesting limit");
     let p = add(CONSTANT_STACK, mul(cell(73), 3));
     set(p, op);
@@ -524,7 +596,7 @@ fn constant_push(op: u64) -> unit needs { native } {
     advance(1)
 }
 
-fn constant_operand(bound: bool) -> u64 needs { native } {
+fn constant_operand(bound: bool) -> u64 needs { native, stdout } {
     skip();
     while peek(0) == 40 { constant_push(0); skip() };
     if decimal(peek(0)) { number() } else {
@@ -546,7 +618,7 @@ fn constant_operand(bound: bool) -> u64 needs { native } {
     }
 }
 
-fn constant_binary(op: u64, at: u64, x: u64, y: u64) -> u64 needs { native } {
+fn constant_binary(op: u64, at: u64, x: u64, y: u64) -> u64 needs { native, stdout } {
     if op == 20 {
         require_at(add(x, y) >= y, "possible addition overflow", at);
         add(x, y)
@@ -566,7 +638,7 @@ fn constant_binary(op: u64, at: u64, x: u64, y: u64) -> u64 needs { native } {
     } } } }
 }
 
-fn constant_expression(bound: bool) -> u64 needs { native } {
+fn constant_expression(bound: bool) -> u64 needs { native, stdout } {
     set(73, 0);
     set(74, constant_operand(bound));
     // Only arithmetic operators have precedence >= 5. Reduce ties first
@@ -604,7 +676,7 @@ fn extra_tag_slot(ty: u64) -> bool needs { native } {
     is_option(ty) || result_words(ty) != 0
 }
 
-fn declare(name: u64, ty: u64) -> unit needs { native } {
+fn declare(name: u64, ty: u64) -> unit needs { native, stdout } {
     require_at(find_constant(name) == 0, "shadowed binding", name);
     let slot = cell(16);
     let end = add(slot, width(ty));
@@ -639,7 +711,7 @@ fn declare(name: u64, ty: u64) -> unit needs { native } {
     set(16, end)
 }
 
-fn bind(name: u64, ty: u64) -> unit needs { native } {
+fn bind(name: u64, ty: u64) -> unit needs { native, stdout } {
     let slot = cell(16);
     declare(name, ty);
     enqueue(9, slot, ty)
@@ -679,7 +751,7 @@ fn load_signature_range(d: u64, i: u64) -> unit needs { native } {
     bounds(cell(pair), cell(add(pair, 1)))
 }
 
-fn check_signature_range(d: u64, i: u64, at: u64) -> unit needs { native } {
+fn check_signature_range(d: u64, i: u64, at: u64) -> unit needs { native, stdout } {
     let pair = signature_range(d, i);
     require_at(fits_bounds(cell(pair), cell(add(pair, 1))),
         if i == 16 { "return outside declared range" } else {
@@ -695,12 +767,12 @@ fn enum_tag(ty: u64) -> u64 needs { native } { add(value_area(), sub(width(ty), 
 
 // A field uses consecutive payload and tag words. A top-level option
 // instead uses the frame's separate tag bytes (operations 8 and 9).
-fn record_access(slot: u64, ty: u64, store: bool) -> unit needs { native } {
+fn record_access(slot: u64, ty: u64, store: bool) -> unit needs { native, stdout } {
     let op = if is_option(ty) { 53 } else { 8 };
     enqueue(if store { add(op, 1) } else { op }, slot, ty)
 }
 
-fn project(ty: u64, slot: u64) -> u64 needs { native } {
+fn project(ty: u64, slot: u64) -> u64 needs { native, stdout } {
     require(is_nominal(ty) && !is_enum(ty), "field access requires a record");
     let name = identifier();
     let i = field_index(ty, name);
@@ -717,13 +789,13 @@ fn project(ty: u64, slot: u64) -> u64 needs { native } {
     scalar
 }
 
-fn integer_literal(n: u64) -> u64 needs { native } {
+fn integer_literal(n: u64) -> u64 needs { native, stdout } {
     bounds(n, n);
     enqueue(4, n, 0);
     1
 }
 
-fn leaf() -> u64 needs { native } {
+fn leaf() -> u64 needs { native, stdout } {
     unknown();
     skip();
     if eat("\"") {
@@ -755,25 +827,25 @@ fn leaf() -> u64 needs { native } {
 
 // Keep control flow in operation indices until the measure pass assigns
 // section-relative destinations. A forward jump may target the final exit.
-fn forward_jump(op: u64) -> u64 needs { native } {
+fn forward_jump(op: u64) -> u64 needs { native, stdout } {
     let site = cell(3);
     enqueue(op, 0, 0);
     site
 }
 
-fn finish_jump(site: u64) -> unit needs { native } {
+fn finish_jump(site: u64) -> unit needs { native, stdout } {
     require(site < cell(3), "invalid branch site");
     set(add(descriptor(site), 1), cell(3))
 }
 
 // Until the destination is known, each unconditional jump holds the
 // previous site plus one. Zero terminates a match or loop exit chain.
-fn link_jump(chain: u64) -> unit needs { native } {
+fn link_jump(chain: u64) -> unit needs { native, stdout } {
     enqueue(11, cell(chain), 0);
     set(chain, cell(3))
 }
 
-fn finish_jumps(chain: u64) -> unit needs { native } {
+fn finish_jumps(chain: u64) -> unit needs { native, stdout } {
     while cell(chain) != 0 {
         let site = sub(cell(chain), 1);
         set(chain, cell(add(descriptor(site), 1)));
