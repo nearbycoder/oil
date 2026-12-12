@@ -60,6 +60,14 @@ fn csv_reserve(sink: u64, size: u64) -> result needs { native, stdout } {
     }
 }
 
+fn csv_queue_row(sink: u64, reader: u64, delimiter: u64, crlf: bool, force: bool) -> result needs { native } {
+    let used = csv_get(sink, 5);
+    let page = wrap_mul(wrap_add(sink, 8), 8);
+    let n = csv_emit_row(reader, delimiter, crlf, force, wrap_add(page, used));
+    csv_put(sink, 5, wrap_add(used, n));
+    ok(n & 67108863)
+}
+
 fn csv_write(sink: u64, reader: u64) -> result needs { native, stdout } {
     if !csv_sink_valid(sink) || !csv_valid(reader) ||
         !csv_separate(reader, wrap_mul(sink, 8), wrap_add(64, csv_get(sink, 4))) {
@@ -69,20 +77,21 @@ fn csv_write(sink: u64, reader: u64) -> result needs { native, stdout } {
             let delimiter = csv_get(sink, 1);
             let crlf = csv_get(sink, 2) == 1;
             let force = csv_get(sink, 3) == 1;
-            match csv_row_size(reader, delimiter, crlf, force) {
-                ok(size) {
-                    match csv_reserve(sink, size) {
-                        ok(flushed) {
-                            let used = csv_get(sink, 5);
-                            let page = wrap_mul(wrap_add(sink, 8), 8);
-                            csv_emit_row(reader, delimiter, crlf, force, wrap_add(page, used));
-                            csv_put(sink, 5, wrap_add(used, size));
-                            ok(size)
+            let room = wrap_sub(csv_get(sink, 4), csv_get(sink, 5));
+            if csv_get(reader, 9) == 1 && csv_row_bound(reader) <= room {
+                // Common case. The worst permitted encoding fits, so avoid
+                // walking the row twice to determine its exact length.
+                csv_queue_row(sink, reader, delimiter, crlf, force)
+            } else {
+                match csv_row_size(reader, delimiter, crlf, force) {
+                    ok(size) {
+                        match csv_reserve(sink, size) {
+                            ok(flushed) { csv_queue_row(sink, reader, delimiter, crlf, force) }
+                            err(code) { err(code) }
                         }
-                        err(code) { err(code) }
                     }
+                    err(code) { err(code) }
                 }
-                err(code) { err(code) }
             }
         }
     }

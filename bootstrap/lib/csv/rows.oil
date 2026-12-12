@@ -27,7 +27,7 @@ fn csv_emit_line(dest: u64, crlf: bool) -> unit needs { native } {
     }
 }
 
-fn csv_emit_row(reader: u64, separator: u64, crlf: bool, force: bool, dest: u64) -> unit needs { native } {
+fn csv_emit_row(reader: u64, separator: u64, crlf: bool, force: bool, dest: u64) -> u64 needs { native } {
     let fields = csv_get(reader, 5);
     let end = fold i in range(fields) with cursor = dest {
         let begin = csv_begin(reader, i);
@@ -41,7 +41,15 @@ fn csv_emit_row(reader: u64, separator: u64, crlf: bool, force: bool, dest: u64)
         };
         wrap_add(next, csv_emit_field(start, n, required, next))
     };
-    csv_emit_line(end, crlf)
+    csv_emit_line(end, crlf);
+    wrap_add(wrap_sub(end, dest), if crlf { 2 } else { 1 })
+}
+
+// Each byte can double, each field can require two outer quotes and
+// a separator, and the line ending needs at most two bytes.
+fn csv_row_bound(reader: u64) -> u64 needs { native } {
+    let payload = wrap_mul(csv_get(reader, 6), 2);
+    wrap_add(payload, wrap_add(wrap_mul(csv_get(reader, 5), 3), 2))
 }
 
 fn csv_encode_row(reader: u64, separator: u64, crlf: bool, force: bool, dest: u64, capacity: u64) -> result needs { native } {
@@ -49,7 +57,7 @@ fn csv_encode_row(reader: u64, separator: u64, crlf: bool, force: bool, dest: u6
         ok(n) {
             if !csv_separate(reader, dest, capacity) { err(1) } else {
                 if n > capacity { err(8) } else {
-                    csv_emit_row(reader, separator, crlf, force, dest);
+                    let written = csv_emit_row(reader, separator, crlf, force, dest);
                     ok(n)
                 }
             }

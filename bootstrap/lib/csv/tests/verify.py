@@ -105,6 +105,11 @@ def main():
                 stderr=b"CSV field count exceeded at byte 4095\n")
             run(cmd, data=b"abc" * 400 + b'"bad', status=2,
                 stderr=b"CSV quote inside unquoted field at byte 1200\n")
+            # Stream more than the entire packed workspace through a
+            # 64 KiB input page and a 4 MiB output page. Vary every row
+            # so duplicates and omissions also change the expected bytes.
+            records = [str(i).encode() + b"," + full[:-16] for i in range(33)]
+            run(cmd, data=b"\r\n".join(records), output=b"\n".join(records) + b"\n")
         for cmd in build(folder, "examples/select.oil", *LIBRARIES, "columns", "project",
                          "examples/io").values():
             run(cmd, ["city", "id", "city"], b'id,city,extra\n1,"a,b",ok\n2,,n/a',
