@@ -22,3 +22,12 @@ without LF receives one. Empty input produces no records.
 The input may span any number of reads. Records are limited to 16 MiB
 excluding the terminator. Larger records and invalid options fail with
 status 1. Output from earlier reads may already have been written.
+
+## Lists and complements
+
+`-b` and `--bytes` take a list of up to 65,536 ranges. Separate them
+with a comma, space or tab. Overlaps and duplicates emit each byte once
+in input order. `--complement` selects the gaps in that union.
+For example, `ocut --complement -b2-4,8-` keeps bytes 1 and 5 through 7.
+The list is sorted once in O(n log n) time. Space usage depends on the
+number of ranges, independently of their largest position.

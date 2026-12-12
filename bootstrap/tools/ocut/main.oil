@@ -33,10 +33,14 @@ fn cut_end() -> unit needs { native, stdout } {
 
 fn cut_bytes(start: u64, end: u64) -> unit needs { native, stdout } {
     let size = wrap_sub(end, start);
-    if cell(64) <= size {
-        let offset = wrap_sub(cell(64), 1);
-        let last = if cell(65) < size { cell(65) } else { size };
-        cut_append(wrap_add(start, offset), wrap_sub(last, offset))
+    cut_set(23, 64);
+    while cell(23) < cell(1) && cell(cell(23)) <= size {
+        let at = cell(23);
+        let offset = wrap_sub(cell(at), 1);
+        let hi = cell(wrap_add(at, 1));
+        let last = if hi < size { hi } else { size };
+        cut_append(wrap_add(start, offset), wrap_sub(last, offset));
+        cut_set(23, wrap_add(at, 2))
     };
     cut_end()
 }

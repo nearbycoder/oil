@@ -35,6 +35,17 @@ def byte_cases():
         compare(["-b", value])
 
 
+def lists():
+    for value in ["1,1", "1-2,3-4,3", "9,3,1,7,5", "5-,1-3,2-6", "-2,3,1-",
+                  "8-10,2-4,5-7,7,5", "2 5", "2\t9", "18446744073709551614-"]:
+        for flag in [[], ["--complement"]]:
+            compare(["--bytes=" + value, *flag, "--", "-"], b"\nabc\n0123456789abcdef")
+    compare(["--complement", "--bytes", "1-,1,2-,9,3,5-"])
+    compare(["-b", ",".join(str(i) for i in range(2001, 0, -2))], b"01" * 1200)
+    for value in [",2", "3,", "3,,4", "2  4", "2, 4", "2-4-8", "2\n5", "2,-"]:
+        compare(["-b", value])
+
+
 def size_limit():
     record = b"x" * (16 * 1024 * 1024)
     compare(["-b16777216"], record + b"\ny\n")
@@ -45,5 +56,6 @@ def size_limit():
 
 
 byte_cases()
+lists()
 size_limit()
 print(f"ocut: {checks} GNU cut comparisons passed ({COMMAND[-1]})")
