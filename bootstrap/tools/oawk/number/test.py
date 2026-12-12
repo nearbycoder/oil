@@ -1,6 +1,8 @@
 """Generate standalone Oil test callers, using GNU awk and binary64 as oracles."""
 from pathlib import Path
 import math
+import os
+import subprocess
 import random
 import struct
 import sys
@@ -17,8 +19,8 @@ def value(n):
     return struct.unpack(">d", n.to_bytes(8, "big"))[0]
 
 
-def build(name, calls):
-    source = ["fn main()->unit needs {native,stdout} {"]
+def build(name, calls, helpers=''):
+    source = [helpers, "fn main()->unit needs {native,stdout} {"]
     expected = []
     for expr, result in calls:
         source.append(f"    print({expr});")
@@ -69,3 +71,53 @@ build("sub", arithmetic("sub", lambda a, b: a - b))
 build("mul", arithmetic("mul", lambda a, b: a * b))
 build("div", arithmetic("div", lambda a, b: a / b))
 build("mod", arithmetic("mod", math.fmod))
+
+
+def gawk(program, records):
+    values = "\n".join(records) + "\n"
+    return subprocess.check_output(["gawk", program], input=values, text=True,
+                                   env={**os.environ, "LC_ALL": "C"}).splitlines()
+
+
+parse_helpers = """
+fn parse(s:bytes)->u64 needs {native} {
+    let n = len(s);
+    for i in range(n) { let stored = put_cell(i,byte_or(s,i,0)); };
+    an_parse(0,n)
+}
+"""
+
+
+def parsing():
+    samples = ["0", "-0", "  +00420 ", ".8", "-.5E3", "2e-10", "7.", ".0", "-442.50",
+               "000", "  8.0e+007", "1e-323", "5e-324", "1.1e-325", "1.234567890123456789",
+               "2.2250738585072014e-308", "1.7976931348623157e308", "9007199254740993",
+               "0.4999999999999999722444243843710864894092082977294921875",
+               "0.4999999999999999722444243843710864894092082977294921874",
+               "0.4999999999999999722444243843710864894092082977294921876",
+               "0." + "0" * 1100 + "1e1100", "16" + "0" * 812 + "1e-813"]
+    for _ in range(220):
+        digits = str(rng.randrange(1, 10 ** rng.randrange(2, 48)))
+        samples.append(f"{rng.choice(['-', '+', ''])}0.{digits}e{rng.randint(-325, 308)}")
+    prefixes = [("", 0), (" ", 0), ("+", 0), (".", 0), ("e9", 0), ("003x", 3), ("12.e+", 12),
+                ("12e-2 s", 0.12), ("+2e", 2), ("-.4x", -0.4), ("3 4", 3), ("0xFF", 0)]
+    values = [(s, float(s)) for s in samples] + prefixes
+    flags = gawk('{print (typeof($0) == "strnum")}', [s for s, _ in values])
+    for (s, expected), flag in zip(values, flags, strict=True):
+        yield f'parse("{s}")', bits(expected)
+        yield "an_error()", 0
+        yield "an_strnum_as_number()", flag
+    for text in ("1e309", "1.8e308", "1e999999999999999999999"):
+        yield f'parse("{text}")', 0
+        yield "an_error()", 2
+    for call in ("an_parse(4194305,0)", "an_parse(4194304,1)", "an_parse(1,18446744073709551615)"):
+        yield call, 0
+        yield "an_error()", 4
+
+
+parse_helpers += """
+fn an_strnum_as_number()->u64 needs {native} {
+    if an_strnum() {1} else {0}
+}
+"""
+build("parse", parsing(), parse_helpers)

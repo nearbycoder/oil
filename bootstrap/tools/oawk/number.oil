@@ -197,3 +197,196 @@ fn an_mod(a: u64, b: u64) -> u64 needs { native } {
         }
     }
 }
+
+// Decimal parsing. Source spans use one byte per cell. Retain the first
+// 800 significant digits and a sticky bit. Every binary64 midpoint has
+// fewer significant decimal digits than this, even at the subnormal edge.
+fn an_next() -> unit needs { native } { an_set(3400003, wrap_add(cell(3400003), 1)) }
+fn an_peek(end: u64) -> u64 needs { native } {
+    if cell(3400003) < end { cell(cell(3400003)) } else { 0 }
+}
+fn an_digit(c: u64) -> bool { c >= 48 && c <= 57 }
+fn an_white(c: u64) -> bool { c == 32 || (c >= 9 && c <= 13) }
+
+fn an_take_sign(end: u64) -> bool needs { native } {
+    let ch = an_peek(end);
+    if ch == 43 || ch == 45 { an_next() };
+    ch == 45
+}
+
+fn an_scan_digits(end: u64) -> u64 needs { native } {
+    let first = cell(3400003);
+    while an_digit(an_peek(end)) {
+        let digit = wrap_sub(an_peek(end), 48);
+        let n = cell(3400004);
+        if n > 0 || digit != 0 {
+            if n < 800 {
+                an_set(wrap_add(3400600, n), digit)
+            } else {
+                if digit != 0 { an_set(3400005, 1) }
+            };
+            an_set(3400004, wrap_add(n, 1))
+        };
+        an_next()
+    };
+    wrap_sub(cell(3400003), first)
+}
+
+// An incomplete exponent is not part of the numeric prefix. Bias by
+// 10^9 so signed exponents and a whole workspace of digits fit in u64.
+fn an_scan_exponent(end: u64) -> u64 needs { native } {
+    let ch = an_peek(end);
+    if ch != 69 && ch != 101 { 1000000000 } else {
+        let mark = cell(3400003);
+        an_next();
+        let negative = an_take_sign(end);
+        if !an_digit(an_peek(end)) {
+            an_set(3400003, mark);
+            1000000000
+        } else {
+            an_set(3400006, 0);
+            while an_digit(an_peek(end)) {
+                if cell(3400006) < 10000000 {
+                    an_set(3400006, wrap_add(wrap_mul(cell(3400006), 10), wrap_sub(an_peek(end), 48)))
+                };
+                an_next()
+            };
+            if negative { wrap_sub(1000000000, cell(3400006)) }
+            else { wrap_add(1000000000, cell(3400006)) }
+        }
+    }
+}
+
+// Integer conversion for long mantissas and distant exponents. The first
+// word of each vector holds its length, followed by little-endian limbs
+// in base 2^32. The decimal bounds above need at most 85 limbs.
+fn an_big_reset(p: u64, n: u64) -> unit needs { native } {
+    an_set(p, 1);
+    an_set(wrap_add(p, 1), n)
+}
+
+fn an_big_mul(p: u64, factor: u64, plus: u64) -> unit needs { native } {
+    let n = cell(p);
+    let extra = fold i in range(n) with carry = plus {
+        let at = wrap_add(wrap_add(p, 1), i);
+        let v = wrap_add(wrap_mul(cell(at), factor), carry);
+        an_set(at, v & 4294967295);
+        v / 4294967296
+    };
+    if extra != 0 {
+        an_set(p, wrap_add(n, 1));
+        an_set(wrap_add(p, cell(p)), extra)
+    }
+}
+
+fn an_big_width(p: u64) -> u64 needs { native } {
+    let top = cell(wrap_add(p, cell(p)));
+    wrap_add(wrap_mul(wrap_sub(cell(p), 1), 32), wrap_sub(64, leading_zeros(top)))
+}
+
+fn an_big_shift(p: u64, n: u64) -> unit needs { native } {
+    for i in range(n / 31) { an_big_mul(p, 2147483648, 0) };
+    if n % 31 != 0 { an_big_mul(p, an_two(n % 31), 0) }
+}
+
+fn an_big_ge(a: u64, b: u64) -> bool needs { native } {
+    if cell(a) != cell(b) { cell(a) > cell(b) } else {
+        fold i in range(cell(a)) with ge = true {
+            let x = cell(wrap_add(wrap_add(a, 1), i));
+            let y = cell(wrap_add(wrap_add(b, 1), i));
+            if x == y { ge } else { x > y }
+        }
+    }
+}
+
+fn an_big_sub(a: u64, b: u64) -> unit needs { native } {
+    let borrow = fold i in range(cell(a)) with prior = 0 {
+        let j = wrap_add(i, 1);
+        let at = wrap_add(a, j);
+        let x = cell(at);
+        let y = if j <= cell(b) { wrap_add(cell(wrap_add(b, j)), prior) } else { prior };
+        an_set(at, wrap_sub(x, y) & 4294967295);
+        if x < y { 1 } else { 0 }
+    };
+    while cell(a) > 1 && cell(wrap_add(a, cell(a))) == 0 {
+        an_set(a, wrap_sub(cell(a), 1))
+    }
+}
+
+fn an_big_ratio(n: u64, power: u64) -> u64 needs { native } {
+    let a = 3400100;
+    let b = 3400300;
+    an_big_reset(a, 0);
+    an_big_reset(b, 1);
+    for i in range(n) { an_big_mul(a, 10, cell(wrap_add(3400600, i))) };
+    let positive = power >= 1000000000;
+    let fives = if positive { wrap_sub(power, 1000000000) } else { wrap_sub(1000000000, power) };
+    let scaled = if positive { a } else { b };
+    for i in range(fives / 13) { an_big_mul(scaled, 1220703125, 0) };
+    for i in range(fives % 13) { an_big_mul(scaled, 5, 0) };
+    let left = an_big_width(a);
+    let right = an_big_width(b);
+    if left >= right { an_big_shift(b, wrap_sub(left, right)) }
+    else { an_big_shift(a, wrap_sub(right, left)) };
+    let leading = an_big_ge(a, b);
+    if !leading { an_big_mul(a, 2, 0) };
+    let bias = if leading { 3071 } else { 3070 };
+    let exp = wrap_sub(wrap_add(wrap_add(power, bias), left), wrap_add(1000000000, right));
+    let sig = fold i in range(56) with q = 0 {
+        let bit = an_big_ge(a, b);
+        if bit { an_big_sub(a, b) };
+        an_big_mul(a, 2, 0);
+        wrap_add(wrap_mul(q, 2), if bit { 1 } else { 0 })
+    };
+    let exact = cell(a) == 1 && cell(wrap_add(a, 1)) == 0 && cell(3400005) == 0;
+    an_pack(exp, if exact { sig } else { sig | 1 })
+}
+
+fn an_decimal(n: u64, power: u64) -> u64 needs { native } {
+    // Small integers and powers of ten through 10^22 are exact in binary64.
+    // A single rounded operation suffices for these common inputs.
+    if n <= 15 && power >= 999999978 && power <= 1000000022 {
+        let mag = fold i in range(n) with v = 0 {
+            wrap_add(wrap_mul(v, 10), cell(wrap_add(3400600, i)))
+        };
+        let x = an_uint(mag);
+        if power == 1000000000 { x } else {
+            let places = if power > 1000000000 { wrap_sub(power, 1000000000) }
+                         else { wrap_sub(1000000000, power) };
+            let fives = fold i in range(places) with v = 1 { wrap_mul(v, 5) };
+            let factor = wrap_add(an_uint(fives), wrap_mul(places, 4503599627370496));
+            if power > 1000000000 { an_mul(x, factor) } else { an_div(x, factor) }
+        }
+    } else { an_big_ratio(n, power) }
+}
+
+fn an_parse(first: u64, length: u64) -> u64 needs { native } {
+    an_set(3400000, 0);
+    an_set(3400001, 0);
+    if first > 4194304 || length > wrap_sub(4194304, first) {
+        an_bad(4)
+    } else {
+        let end = wrap_add(first, length);
+        an_set(3400003, first);
+        an_set(3400004, 0);
+        an_set(3400005, 0);
+        while an_white(an_peek(end)) { an_next() };
+        let negative = an_take_sign(end);
+        let integral = an_scan_digits(end);
+        let fractional = if an_peek(end) == 46 { an_next(); an_scan_digits(end) } else { 0 };
+        if integral == 0 && fractional == 0 { 0 } else {
+            let exponent = an_scan_exponent(end);
+            while an_white(an_peek(end)) { an_next() };
+            if cell(3400003) == end { an_set(3400001, 1) };
+            let count = cell(3400004);
+            let order = wrap_sub(wrap_add(exponent, count), wrap_add(fractional, 1));
+            if count == 0 || order < 999999676 { an_sign(negative, 0) } else {
+                if order > 1000000308 { an_bad(2) } else {
+                    let kept = if count > 800 { 800 } else { count };
+                    let power = wrap_sub(wrap_add(order, 1), kept);
+                    an_checked(an_sign(negative, an_decimal(kept, power)))
+                }
+            }
+        }
+    }
+}
