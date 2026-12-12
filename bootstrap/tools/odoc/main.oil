@@ -1,9 +1,6 @@
 fn main() -> unit needs { native, args, fs, stdin, stdout } {
     doc_options();
     if cell(42) == 1 {
-        if cell(10) != 0 || cell(44) != 0 || cell(45) != 0 || cell(46) != 0 || cell(69) != 0 {
-            doc_error("incompatible_options")
-        };
         versions();
         comments();
         pair_versions();
@@ -18,5 +15,5 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
         if cell(41) == 1 { docs_markdown() } else { docs_json() }
     };
     flush();
-    if cell(55) != 0 || (cell(45) == 1 && missing_docs() != 0) { process_exit(1) }
+    if cell(55) != 0 || cell(75) != 0 || (cell(45) == 1 && missing_docs() != 0) { process_exit(1) }
 }

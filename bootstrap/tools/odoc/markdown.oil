@@ -74,6 +74,39 @@ fn md_doc(d: u64) -> unit needs { native, stdout } {
         out("\n\n")
     } else { out("_No documentation._\n\n") }
 }
+fn md_coverage() -> unit needs { native, stdout } {
+    if cell(74) != 0 {
+        out("Minimum coverage ");
+        number(minimum());
+        out(if cell(73) == 0 { "% overall" } else { "% per source" });
+        out(if cell(75) == 0 { " (passed).\n\n" } else { " (failed).\n\n" })
+    };
+    if cell(73) != 0 {
+        out("## Documentation coverage\n\n");
+        out("| Source | Documented | Missing | Total |");
+        if cell(74) != 0 { out(" Check |") };
+        out("\n| --- | ---: | ---: | ---: |");
+        if cell(74) != 0 { out(" --- |") };
+        out("\n");
+        for i in range(cell(15)) {
+            let counts = file_counts(i);
+            out("| ");
+            number(wrap_add(i, 1));
+            out(" | ");
+            number(get(counts, 1));
+            out(" | ");
+            number(wrap_sub(cell(counts), get(counts, 1)));
+            out(" | ");
+            number(cell(counts));
+            out(" |");
+            if cell(74) != 0 {
+                out(if meets_minimum(counts) { " Pass |" } else { " Fail |" })
+            };
+            out("\n")
+        };
+        out("\n")
+    }
+}
 fn docs_markdown() -> unit needs { native, args, stdout } {
     out("# Oil API\n\n");
     number(cell(48));
@@ -81,6 +114,7 @@ fn docs_markdown() -> unit needs { native, args, stdout } {
     number(cell(47));
     out(if cell(40) == 1 { " functions documented.\n\n" } else { " exported functions documented.\n\n" });
     md_sources();
+    md_coverage();
     for i in range(cell(8)) {
         if get(2925000, i) != 0 {
             let d = decl(i);

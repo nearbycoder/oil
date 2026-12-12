@@ -22,7 +22,7 @@ out/odoc --json --search digit bootstrap/lib/ascii.oil
 out/odoc --signature 'bytes,... -> result' bootstrap/lib/parse.oil
 out/odoc --markdown --name ascii_hex_value bootstrap/lib/ascii.oil
 out/odoc --all --effect fs bootstrap/oil.oil
-out/odoc --missing bootstrap/lib/{ascii,parse}.oil
+out/odoc --missing --by-file bootstrap/lib/{ascii,parse}.oil
 out/odoc --require-docs < bootstrap/tools/odoc/examples/v1.oil
 ```
 
@@ -50,6 +50,8 @@ a replacement character when rendered.
 | `--signature 'TYPES->TYPE'` | Require the positional parameter and return types. Combine with an identifier selector and text search. |
 | `--search TEXT` | Also require a substring in the name, argument names, types, effects or normalized documentation. ASCII comparisons ignore case. Other bytes match exactly. |
 | `--missing` | List only functions lacking documentation. The coverage totals still include all functions matching the search. |
+| `--by-file` | Add coverage by source file and apply any minimum to each file. |
+| `--min-coverage N` | Require a whole percentage from 0 to 100. Use this or `--require-docs`. |
 | `--require-docs` | Exit 1 if any matched function lacks a comment with a byte greater than ASCII space. |
 
 Quote the signature so the shell preserves the arrow and wildcards.
@@ -76,6 +78,20 @@ comment block. An empty string means an empty block was attached.
 * `spans` records pairs of start and exclusive end offsets for `export`,
   `parameterTypes`, `returns` and `effects`. The export span is null on
   an internal function. Type and effect spans follow signature order.
+
+### Checking coverage
+
+`--min-coverage 75` exits 1 if fewer than three quarters of the selected
+functions have documentation. The comparison is exact, before rounding.
+The JSON `coverage` object adds `minimumPercent` and `passed`. An empty
+selection passes. Selectors and text search apply before counting.
+`--missing` narrows the printed functions after counting.
+
+With `--by-file`, `coverage.byFile` contains one row per input in order,
+including inputs with zero matches. A function belongs to the file containing
+its name. Each row gives the zero-based `file` index, `total`, `documented`
+and `missing`. With a minimum, each row also reports `passed`, and all rows
+must pass for the check to succeed. Markdown refers to numbered sources.
 
 ## Compare releases
 

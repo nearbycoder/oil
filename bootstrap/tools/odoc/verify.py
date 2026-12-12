@@ -122,6 +122,39 @@ assert one["functions"] == [] and one["coverage"]["documented"] == 1
 blank = b"//   \t\n//\nexport fn f()->unit{}"
 assert docs(blank, "--require-docs", status=1)["coverage"]["missing"] == 1
 assert docs(source, "--name", "absent", "--require-docs")["coverage"]["total"] == 0
+# Exact coverage arithmetic, including a non-integral ratio and a
+# zero-match file. Reporting only missing functions preserves denominators.
+for threshold, passed in [(0, True), (33, True), (34, False), (100, False)]:
+    check = docs(comments, "--min-coverage", str(threshold), status=int(not passed))["coverage"]
+    assert check == {"total": 3, "documented": 1, "missing": 2,
+                     "minimumPercent": threshold, "passed": passed}
+assert docs(comments, "--min-coverage", "100", "--name", "unknown")["coverage"]["passed"]
+assert docs(comments, "--by-file")["coverage"]["byFile"] == [
+    {"file": 0, "total": 3, "documented": 1, "missing": 2}]
+with tempfile.TemporaryDirectory() as tmp:
+    paths = [Path(tmp) / f"source{i}" for i in range(3)]
+    paths[0].write_bytes(b"// Covered\nexport fn good()->unit{} export fn")
+    paths[1].write_bytes(b"bad()->unit{}")
+    paths[2].write_bytes(b"fn hidden()->unit{}")
+    opts = ("--missing", "--min-coverage", "50")
+    assert docs(b"", *opts, *paths)["coverage"]["passed"]
+    report = docs(b"", "--by-file", *opts, *paths, status=1)
+    assert [f["name"] for f in report["functions"]] == ["bad"]
+    assert report["coverage"] == {
+        "total": 2, "documented": 1, "missing": 1, "minimumPercent": 50, "passed": False,
+        "byFile": [{"file": 0, "total": 1, "documented": 1, "missing": 0, "passed": True},
+                   {"file": 1, "total": 1, "documented": 0, "missing": 1, "passed": False},
+                   {"file": 2, "total": 0, "documented": 0, "missing": 0, "passed": True}]}
+    md = run(b"", "--markdown", "--by-file", *opts, *paths, status=1)
+    assert b"Minimum coverage 50% per source (failed)." in md
+    assert b"| 2 | 0 | 1 | 1 | Fail |" in md and b"| 3 | 0 | 0 | 0 | Pass |" in md
+    assert docs(b"", "--by-file", *opts, "--name", "good", *paths)["coverage"]["passed"]
+for value in ("", "101", "1000", "-1", "+1", "7.5", "8%"):
+    assert docs(b"", "--min-coverage", value, status=2)["error"]["code"] == "invalid_coverage"
+for opt in (("--by-file", "--diff"), ("--min-coverage", "0", "--diff"),
+            ("--min-coverage", "80", "--require-docs")):
+    assert docs(b"", *opt, status=2)["error"]["code"] == "incompatible_options"
+assert docs(b"", "--min-coverage", "0", "--min-coverage", "1", status=2)["error"]["code"] == "duplicate_option"
 unsafe = b"// <a> [link](url)\n// ## title\n// ```\n" + source
 md = run(unsafe, "--all", "--markdown").decode()
 assert "```oil\nfn show(x: u64) -> unit needs { native, stdout }\n```" in md
