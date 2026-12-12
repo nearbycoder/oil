@@ -1,0 +1,21 @@
+fn value(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(e) { fault("unexpected error", e) }
+    }
+}
+
+fn finish(borrow v: slice) -> unit needs { native, stdout } {
+    let before = value(slice_get(v, 0));
+    write("!");
+    let n = value(capture_end());
+    print(before);
+    print(value(slice_get(v, 0)));
+    print(n)
+}
+
+fn main() -> unit needs { native, stdout } {
+    let init = packed_set(16, 65);
+    let start = value(capture_begin(2, 1));
+    finish(packed_slice(16, 1))
+}
