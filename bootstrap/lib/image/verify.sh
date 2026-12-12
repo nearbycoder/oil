@@ -8,7 +8,8 @@ case "$(uname -sm)" in
 esac
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
-sources=(../raster/surface.oil ../codec/common.oil ../codec/wire.oil ../codec/checksum.oil ../codec/zlib.oil
+sources=(../raster/surface.oil ../raster/shapes.oil ../raster/paint.oil ../raster/sprites.oil
+         ../codec/common.oil ../codec/wire.oil ../codec/checksum.oil ../codec/zlib.oil
          ../inflate/inflate.oil header.oil chunks.oil passes.oil stream.oil filters.oil decode.oil encode.oil)
 build() {
     local name=$1 source=$2 arch
@@ -24,15 +25,21 @@ build() {
 }
 build probe tests/probe.oil
 build bounds tests/bounds.oil
+build courier examples/courier.oil
 verify_output() {
     local arch=$1
     shift
     "$@" "$d/bounds-$arch"
+    "$@" "$d/courier-$arch" >"$d/courier-$arch.png"
+    echo "8b01a6cd413a1aa4e0eaf646881319b299591e9bf82b121e993566804b372815  $d/courier-$arch.png" | sha256sum -c -
+    "$@" "$d/probe-$arch" decode <"$d/courier-$arch.png" >"$d/pixels-$arch"
+    test "$(wc -c <"$d/pixels-$arch")" = 3072
     python3 -B tests/check.py "$@" "$d/probe-$arch"
 }
 verify_output "$host"
 if [[ -n "$emulator" ]]; then
     verify_output "$guest" "$emulator"
+    cmp "$d/courier-$host.png" "$d/courier-$guest.png"
 else
     echo "Compiled linux-$guest. Set the guest QEMU path for cross-seed and execution checks."
 fi

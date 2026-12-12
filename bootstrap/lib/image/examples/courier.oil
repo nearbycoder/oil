@@ -1,0 +1,54 @@
+// Build one 32 x 24 RGBA game asset. The untouched background is
+// transparent, with partial coverage around the lights and exhaust.
+fn checked(op: result) -> u64 needs { native } {
+    match op {
+        ok(n) { n }
+        err(code) { let ignored = fault("courier", code); 0 }
+    }
+}
+
+fn paint(op: result) -> unit needs { native } { let n = checked(op); }
+
+fn ink(a: u64, r: u64, g: u64, b: u64) -> u64 needs { native } {
+    checked(raster_argb(a, r, g, b))
+}
+
+fn main() -> unit needs { native, stdout } {
+    let s = checked(raster_surface(0, 32, 24, 32));
+    let dark = ink(255, 21, 21, 47);
+    let steel = ink(255, 91, 85, 128);
+    let light = ink(255, 240, 210, 165);
+    let amber = ink(255, 252, 134, 37);
+    let glow = ink(91, 255, 169, 55);
+    let cyan = ink(255, 88, 232, 237);
+    // Signal light, tail and engine.
+    paint(raster_line(s, 11, 3, 14, 7, dark));
+    paint(raster_disk(s, 11, 3, 3, glow));
+    paint(raster_disk(s, 11, 3, 1, amber));
+    paint(raster_triangle(s, 3, 5, 13, 12, 6, 13, steel));
+    paint(raster_triangle(s, 0, 13, 9, 9, 9, 18, glow));
+    paint(raster_fill(s, 2, 12, 7, 3, amber));
+    paint(raster_fill(s, 4, 13, 5, 1, light));
+    paint(raster_fill(s, 7, 10, 4, 7, dark));
+    // Cargo pod.
+    paint(raster_fill(s, 12, 15, 12, 7, dark));
+    paint(raster_fill(s, 13, 17, 10, 4, amber));
+    paint(raster_fill(s, 16, 17, 2, 4, steel));
+    paint(raster_line(s, 19, 17, 19, 19, light));
+    // Upper hull and cockpit.
+    paint(raster_fill(s, 9, 8, 18, 9, dark));
+    paint(raster_fill(s, 13, 6, 11, 3, dark));
+    paint(raster_fill(s, 25, 11, 5, 5, dark));
+    paint(raster_fill(s, 10, 9, 16, 6, steel));
+    paint(raster_fill(s, 14, 7, 9, 2, light));
+    paint(raster_fill(s, 11, 9, 14, 2, light));
+    paint(raster_fill(s, 18, 9, 7, 4, dark));
+    paint(raster_fill(s, 19, 9, 5, 3, cyan));
+    paint(raster_line(s, 22, 9, 20, 11, light));
+    paint(raster_fill(s, 13, 12, 3, 2, amber));
+    paint(raster_fill(s, 26, 12, 3, 2, light));
+    paint(raster_disk(s, 29, 13, 2, glow));
+    paint(raster_put(s, 29, 13, cyan));
+    let n = checked(png_encode(s, 6, 0, 0, 8192, 8192, 8192));
+    paint(packed_write(0, n))
+}
