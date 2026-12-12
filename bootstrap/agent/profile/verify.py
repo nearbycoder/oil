@@ -1,0 +1,88 @@
+"""Build the standalone profile and compare its replies with builtins.json."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import platform
+import subprocess
+import sys
+import tempfile
+
+
+HERE = Path(__file__).resolve().parent
+
+
+def verify(binary, emulator=None):
+    data = json.loads((HERE.parent / "builtins.json").read_bytes())
+    rows = data["builtins"]
+    caps = data["capabilities"]
+    command = [emulator, binary] if emulator else [binary]
+
+    def query(*args, matches=(), error=None):
+        expected = {"schema": "oil.profile.v1", "ok": error is None}
+        if error:
+            expected["error"] = {"code": error}
+        else:
+            expected.update(targets=data["targets"], capabilities=caps,
+                            builtins=matches, count=len(matches))
+        output = (json.dumps(expected, separators=(",", ":")) + "\n").encode()
+        # A dynamically linked emulator may require LD_LIBRARY_PATH.
+        run = subprocess.run([*command, *args], cwd=binary.parent,
+                             env=None if emulator else {}, capture_output=True, timeout=5)
+        if run.returncode != (2 if error else 0) or run.stderr or run.stdout != output:
+            raise AssertionError((args, run.returncode, run.stderr, run.stdout, output))
+
+    query("list", matches=rows)
+    names = sorted({row["name"] for row in rows})
+    for name in names:
+        hits = [row for row in rows if row["name"] == name]
+        query("lookup", name, matches=hits)
+        if name in ("print", "write"):
+            if [row["aliasOf"] for row in hits] != [name + "1", name + "3"]:
+                raise AssertionError(hits)
+
+    types = sorted({row["returns"] for row in rows})
+    for ret in types:
+        query("returns", ret, matches=[row for row in rows if row["returns"] == ret])
+    for ret in ("", "u", "U64", "result<u64,u64>", "unknown"):
+        query("returns", ret, error="unknown_type")
+
+    filters = {tuple(row["needs"]) for row in rows} | {(cap,) for cap in caps}
+    filters.update([(), tuple(caps), ("fs", "fs"), ("stdin", "native"), ("fs", "clock")])
+    for effects in sorted(filters):
+        selected = set(effects)
+        query("allows", *effects, matches=[r for r in rows if set(r["needs"]) <= selected])
+        if effects:
+            query("requires", *effects, matches=[r for r in rows if set(r["needs"]) >= selected])
+
+    for name in ("", "ok", "err", "range", "defer", "print2", "PRINT", "packed_", '"\\\n', b"\xff"):
+        query("lookup", name, error="unknown_name")
+    for mode in ("requires", "allows"):
+        query(mode, "fs", "unknown", error="unknown_effect")
+        query(mode, "", error="unknown_effect")
+    for args in [(), ("lookup",), ("lookup", "len", "arg"), ("returns",), ("returns", "u64", "bool"),
+                 ("list", "fs"), ("requires",), ("bad",)]:
+        query(*args, error="usage")
+    print(f"{binary.name} checked {len(rows)} signatures, {len(names)} names, "
+          f"{len(types)} return types, {len(filters)} effect sets and errors")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("seed", type=Path, help="Linux seed for the current CPU")
+    seed = parser.parse_args().seed.resolve()
+    subprocess.run([sys.executable, HERE / "generate.py", "--check"], check=True)
+    with tempfile.TemporaryDirectory() as folder:
+        binary = Path(folder).resolve() / "profile-host"
+        build = [seed, "build", HERE / "profile.oil", "-o"]
+        subprocess.run([*build, binary], check=True, timeout=15)
+        verify(binary)
+        if platform.machine() == "x86_64":
+            target, emulator = "linux-arm64", os.environ.get("QEMU_AARCH64")
+        else:
+            target, emulator = "linux-x64", os.environ.get("QEMU_X86_64")
+        if emulator:
+            cross = binary.with_name(f"profile-{target}")
+            subprocess.run([*build, cross, "--target", target], check=True, timeout=15)
+            verify(cross, emulator)
