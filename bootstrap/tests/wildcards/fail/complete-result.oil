@@ -1,0 +1,3 @@
+fn main() -> unit {
+    match err(1) { ok(n) {} err(e) {} _ {} }
+}

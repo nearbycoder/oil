@@ -2526,6 +2526,7 @@ fn arm_name(t: u64, success: bool) -> bytes {
 
 fn match_arm(success: bool) -> unit needs { native, args, stdout } {
     must(!at_word("}"), "missing match arm");
+    must(!at_word("_"), "wildcard arm requires enum");
     let optional = is_option(f(8));
     let pattern = arm_name(f(8), success);
     must(eat(pattern), if optional { "expected some or none" } else { "expected ok or err" });
@@ -2580,6 +2581,13 @@ fn guard_paths(entry: u64) -> u64 {
     add(1718820, sub(entry, 1720448))
 }
 
+// An explicit arm binds at least one word, so a nested match has its
+// own row. Zero means unseen, one means covered, larger values are
+// branches from failed guards.
+fn variant_branches(slot: u64) -> u64 {
+    add(1720448, mul(slot, 8))
+}
+
 // Test each tag only on its first occurrence. A failed guard jumps to
 // the next arm for that tag, where the immutable payload is still in the
 // same local slots. Slot 7 links tag mismatches to the next new tag.
@@ -2595,9 +2603,7 @@ fn variant_arm() -> unit needs { native, args, stdout } {
     let ty = getn(field_slot(d, i), 1);
     bind_value(key, ty, slot, f(12));
     if is_record(ty) { reserve_fields(ty) };
-    // Each active arm binds at least one word, so a nested match always
-    // has a different base slot. Zero means unseen, one means covered.
-    let table = add(1720448, mul(slot, 8));
+    let table = variant_branches(slot);
     if f(8) == 0 { for j in range(getn(d, 1)) { put(table, j, 0) } };
     let entry = add(table, i);
     let prior = cell(entry);
@@ -2617,7 +2623,7 @@ fn variant_arm() -> unit needs { native, args, stdout } {
                 code("83f9"); emit(i); code("7405")
             };
             save(7, branch(false))
-        };
+        } else { save(7, 0) };
         if is_record(ty) {
             shift_payload(ty, false);
             store_product(slot, ty)
@@ -2640,6 +2646,42 @@ fn variant_arm() -> unit needs { native, args, stdout } {
     }
 }
 
+fn variant_pattern() -> unit needs { native, args, stdout } {
+    if !at_word("_") { variant_arm() } else {
+        let count = getn(f(3), 1);
+        must(f(4) < count, "unreachable wildcard arm");
+        inc(5);
+        must(!at_word("if"), "wildcard arm cannot have a guard");
+        must(!at_word("("), "wildcard arm takes no payload");
+        // Unseen tags and the last failed guard of each uncovered tag
+        // all enter the same body. Resolve them before a nested match
+        // can reuse this row. A lone wildcard has no row, even at slot 64.
+        if f(7) != 0 { resolve(f(7)) };
+        if f(4) < f(8) {
+            let table = variant_branches(f(2));
+            for i in range(count) {
+                let site = getn(table, i);
+                if site > 1 { resolve(site) }
+            }
+        };
+        if must_use() {
+            // Each unseen tag can enter the wildcard without reading
+            // anything. Otherwise only failed guards can reach it.
+            let table = variant_branches(f(2));
+            let pending_reads = if f(8) < count { f(9) } else {
+                fold i in range(count) with paths = 0 {
+                    if getn(table, i) > 1 { paths | cell(guard_paths(add(table, i))) } else { paths }
+                }
+            };
+            both_paths(pending_reads)
+        };
+        // A ninth tag is impossible. This marker leaves slot 9 free
+        // for the incoming result obligations until the last arm.
+        save(8, 9);
+        block(f(15))
+    }
+}
+
 fn variant_match(s: u64) -> unit needs { native, args, stdout } {
     if s == 52 {
         need("{");
@@ -2653,7 +2695,7 @@ fn variant_match(s: u64) -> unit needs { native, args, stdout } {
         save(12, cell(1718785));
         if must_use() { save(9, pending()); set(arm_path(), 0); save(14, 0) };
         state(56);
-        variant_arm()
+        variant_pattern()
     } else {
         restore_locals(f(2));
         if f(5) == 0 {
@@ -2669,16 +2711,19 @@ fn variant_match(s: u64) -> unit needs { native, args, stdout } {
             save(14, cell(1718802))
         };
         if at_word("}") {
-            must(f(4) == getn(f(3), 1), "missing match arm");
+            must(f(8) == 9 || f(4) == getn(f(3), 1), "missing match arm");
             inc(5);
             if f(5) != 0 { resolve(f(5)) };
             state(2)
         } else {
+            if f(8) == 9 {
+                stop(if at_word("_") { "duplicate wildcard arm" } else { "wildcard arm must be last" }, offset())
+            };
             // Share the first arm's exit until the final address is known.
             if f(5) == 0 { save(5, branch(false)) } else {
                 jump(if arm() { f(5) } else { sub(f(5), 1) }, false)
             };
-            variant_arm()
+            variant_pattern()
         }
     }
 }
@@ -2714,6 +2759,7 @@ fn match_step(s: u64) -> unit needs { native, args, stdout } {
             match_arm(f(9) == 0)
         } else {
             must(cell(9) == f(4), "match branches have different types");
+            must(!at_word("_"), "wildcard arm requires enum");
             must(!at_word(arm_name(f(8), true)) && !at_word(arm_name(f(8), false)), "duplicate match arm");
             need("}");
             resolve(f(5));

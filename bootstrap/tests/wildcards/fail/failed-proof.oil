@@ -1,0 +1,8 @@
+enum E { A(u64), B(bool) }
+fn divide(e: E, d: u64) -> u64 {
+    match e {
+        E.A(n) if d == 0 { n }
+        _ { 42 / d }
+    }
+}
+fn main() -> unit {}

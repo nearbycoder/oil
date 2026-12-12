@@ -1,0 +1,22 @@
+enum Step { Visit(u64), Stop(bool) }
+
+fn main() -> unit needs { stdout } {
+    for i in range(2000000) {
+        let step = if i < 1999999 { Step.Visit(i) } else { Step.Stop(true) };
+        match step {
+            Step.Visit(n) if n == 1999998 { print(n) }
+            _ {
+                if i < 1999998 { continue };
+                break
+            }
+        };
+        print(7)
+    };
+    let total = fold i in range(6) with sum = 0 {
+        wrap_add(sum, match Step.Visit(i) {
+            Step.Visit(n) if n % 2 == 0 { n }
+            _ { 1 }
+        })
+    };
+    print(total)
+}

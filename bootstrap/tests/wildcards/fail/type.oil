@@ -1,0 +1,4 @@
+enum E { A(u64), B(bool) }
+fn main() -> unit {
+    let x = match E.B(false) { E.A(n) { n } _ { false } };
+}

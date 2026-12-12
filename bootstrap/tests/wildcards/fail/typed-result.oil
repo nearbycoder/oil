@@ -1,0 +1,5 @@
+enum E { A(u64) }
+fn main() -> unit {
+    let r: result<E, bytes> = ok(E.A(1));
+    match r { _ {} }
+}

@@ -1,0 +1,7 @@
+enum E { A(u64), B(u64) }
+fn main() -> unit {
+    match E.A(1) {
+        _ {}
+        E.B(n) {}
+    }
+}

@@ -1,0 +1,20 @@
+bounds.oil	possible division by zero
+complete-result.oil	wildcard arm requires enum
+duplicate.oil	duplicate wildcard arm
+effect.oil	missing effect
+failed-proof.oil	possible division by zero
+field-proof.oil	possible division by zero
+guard-after.oil	wildcard arm must be last
+guarded.oil	wildcard arm cannot have a guard
+incomplete.oil	missing match arm
+misplaced.oil	wildcard arm must be last
+option-only.oil	wildcard arm requires enum
+option.oil	wildcard arm requires enum
+payload.oil	wildcard arm takes no payload
+pending.oil	loop control with pending operands
+result.oil	wildcard arm requires enum
+scope.oil	unknown binding
+type.oil	match branches have different types
+typed-result.oil	wildcard arm requires enum
+unbound.oil	unknown binding
+unreachable.oil	unreachable wildcard arm

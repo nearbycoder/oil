@@ -1,7 +1,7 @@
 {
   "schema": "oil.builtins.v1",
   "source": "bootstrap/oil.oil",
-  "sourceSha256": "247865c76bb8ce0ed487ee137ac4758175349c46009af995b80a23f830ea738b",
+  "sourceSha256": "9dc1ba7ec57c47252d91c3ae6b1286dcf8807fb931a4060c5a649a312a7a3fcb",
   "targets": ["linux-x64", "linux-arm64"],
   "capabilities": ["native", "stdin", "stdout", "args", "fs", "local", "clock", "stderr", "env", "network"],
   "builtins": [

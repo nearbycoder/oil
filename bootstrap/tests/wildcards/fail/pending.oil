@@ -1,0 +1,9 @@
+enum E { A(u64) }
+fn main() -> unit {
+    for i in range(3) {
+        let x = wrap_add(i, match E.A(i) {
+            E.A(n) if n > 1 { n }
+            _ { continue; 0 }
+        });
+    }
+}

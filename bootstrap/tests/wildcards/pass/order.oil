@@ -1,0 +1,47 @@
+enum Event { Number(u64), Label(bytes), Flag(bool), Data(slice) }
+
+fn describe(event: Event) -> bytes needs { stdout } {
+    match subject(event) {
+        Event.Number(n) if trace("A", n == 0) { "zero" }
+        Event.Label(s) if trace("L", len(s) == 0) { "empty" }
+        Event.Number(n) if n < 10 && trace("B", n == 5) { "five" }
+        Event.Flag(b) if trace("F", b) { "on" }
+        Event.Label(s) { s }
+        Event.Number(n) if trace("C", n < 10) { "small" }
+        _ { write("*"); "other" }
+    }
+}
+
+fn subject(event: Event) -> Event needs { stdout } {
+    write(">");
+    event
+}
+
+fn trace(name: bytes, hit: bool) -> bool needs { stdout } {
+    write(name);
+    hit
+}
+
+fn number(event: Event) -> u64 {
+    match event {
+        Event.Number(n) { n }
+        _ { 0 }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    print(describe(Event.Number(0)));
+    print(describe(Event.Number(5)));
+    print(describe(Event.Number(7)));
+    print(describe(Event.Number(12)));
+    print(describe(Event.Label("")));
+    print(describe(Event.Label("text")));
+    print(describe(Event.Flag(true)));
+    print(describe(Event.Flag(false)));
+    print(describe(Event.Data(packed_slice(0, 1))));
+    print(number(Event.Number(42)));
+    print(number(Event.Flag(true)));
+    // A wildcard by itself still evaluates the subject and binds nothing.
+    let _ = "outer";
+    print(match subject(Event.Number(0)) { _ { _ } })
+}

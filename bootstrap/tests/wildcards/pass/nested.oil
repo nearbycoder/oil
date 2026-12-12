@@ -1,0 +1,36 @@
+enum Value { Count(u64), Text(bytes) }
+enum Mode { Use(bool), Default(u64) }
+
+fn choose(value: Value, mode: Mode) -> option<bytes> {
+    match value {
+        Value.Text(s) if match mode {
+            Mode.Use(b) if b { true }
+            _ { false }
+        } { some(s) }
+        Value.Count(n) if n == 0 { some("zero") }
+        _ {
+            // The outer guard branches must already be resolved. This
+            // inner match reuses the outer match's first payload slot.
+            match mode {
+                Mode.Default(n) if n > 0 { some("default") }
+                _ { none }
+            }
+        }
+    }
+}
+
+fn show(value: Value, mode: Mode) -> unit needs { stdout } {
+    match choose(value, mode) {
+        some(s) { print(s) }
+        none { print("-") }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    show(Value.Text("yes"), Mode.Use(true));
+    show(Value.Text("no"), Mode.Use(false));
+    show(Value.Text("no"), Mode.Default(1));
+    show(Value.Count(0), Mode.Default(1));
+    show(Value.Count(1), Mode.Default(1));
+    show(Value.Count(1), Mode.Default(0))
+}

@@ -1,0 +1,9 @@
+record Row(d: u64);
+enum E { A(u64) }
+fn divide(e: E, r: Row) -> u64 {
+    match e {
+        E.A(n) if r.d > 0 { n / r.d }
+        _ { 42 / r.d }
+    }
+}
+fn main() -> unit {}

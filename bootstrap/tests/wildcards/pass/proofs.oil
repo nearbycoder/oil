@@ -1,0 +1,34 @@
+record Rate(n: u64[0..=8]);
+enum Reading { Value(Rate), Missing(bool) }
+
+fn divisor(reading: Reading, backup: Rate) -> u8[1..=8] {
+    if backup.n > 0 {
+        match reading {
+            Reading.Value(r) if r.n == 2 { r.n }
+            Reading.Missing(b) if backup.n == 1 { 8 }
+            _ { backup.n }
+        }
+    } else { 1 }
+}
+
+fn quotient(reading: Reading) -> result<u64, bytes> {
+    match reading {
+        Reading.Value(r) if r.n > 0 { ok(84 / r.n) }
+        _ { err("no divisor") }
+    }
+}
+
+fn show(reading: Reading) -> unit needs { stdout } {
+    print(64 / divisor(reading, Rate(4)));
+    match quotient(reading) {
+        ok(n) { print(n) }
+        err(reason) { print(reason) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    show(Reading.Value(Rate(2)));
+    show(Reading.Value(Rate(7)));
+    show(Reading.Value(Rate(0)));
+    show(Reading.Missing(true))
+}

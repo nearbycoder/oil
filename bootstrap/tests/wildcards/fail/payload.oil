@@ -1,0 +1,4 @@
+enum E { A(u64) }
+fn main() -> unit {
+    match E.A(1) { _(n) {} }
+}
