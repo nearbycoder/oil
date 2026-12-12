@@ -365,6 +365,20 @@ def test_expressions():
         "def outer(f): def g: def h: f+1; h*2; g+1; outer(.)",
     ):
         compare(b"1 2 3", "-c", query)
+    for query in (
+        "[range(5;0;-2)]", "[range(-1;2;0.5)]", "[range(1;5;0)]",
+        "[range(1.1;3.4)]", "[range(2.25)]", "[range(0;1;0.1)]", "[range(2.00;4)]",
+        "[range((0,1);(3,5);(1,2))]", "[range(1;empty)]", "[range(1;3;empty)]",
+        "[while(. < 4; .+1)]", "[until(. >= 4; .+1)]", "[recurse(.+1; . < 4)]",
+        "[while(. < 4; .+1,.+2)]", "[until(. >= 4; .+1,.+2)]", "[recurse((.+1,.+2); . < 4)]",
+        "[until(empty; .+1)]", "[while(empty; .+1)]", "[while((true,false); empty)]",
+        "[until((true,false); empty)]", "[recurse(.+1; empty)]", "[recurse(.+1; false)]",
+        'try range("bad") catch false',
+    ):
+        compare(b"0 1 4 5", "-c", query)
+    compare(b"0", "-c", "until(. == 5000; .+1)")
+    compare(b"0", "-c", "[while(.<5000; .+1)] | length")
+    compare(b'["ababHelloabab","ab","a","aba"]', "-c", 'map(trimstr("ab"))')
     compare(b'1 2 3', "-c", "def scale($v;f): $v * f; scale(2; .+1)")
     compare(b'[{"a":0},{"a":1}]', "-c", "def f(g): map(g); f(.a)")
     compare(b'[["x","x"], ["x","x"]]', "-c", "[path(.[][])]")

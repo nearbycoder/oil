@@ -278,6 +278,7 @@ fn x_registered(name: u64, key: u64) -> bool needs { native } {
         } else {
             let sub = j_is(name, "sub") || j_is(name, "gsub");
             (key == 3 && (either || sub || j_is(name, "atan2") || j_is(name, "pow")
+                || j_is(name, "while") || j_is(name, "until")
                 || j_is(name, "setpath") || j_is(name, "limit") || j_is(name, "split")))
                 || (key == 4 && (sub || j_is(name, "range")))
                 || (key <= 5 && j_is(name, "JOIN"))
@@ -1238,6 +1239,10 @@ fn x_basic(f: u64, name: u64, input: u64, a: u64, b: u64) -> unit needs { native
         if j_is(name, "input_line_number") { j_set(12217, if cell(12212) == 0 { j_int(0) } else { cell(12212) }) };
         if j_is(name, "halt") { j_flush(); process_exit(0) }
     };
+    if j_is(name, "trimstr") && cell(input) == 4 && cell(a) == 4 {
+        let left = jb_affix(input, a, false, true);
+        j_set(12217, jb_affix(left, a, true, true))
+    };
     if j_is(name, "error") {
         let value = if a == 0 { input } else { a };
         j_set(12209, value);
@@ -1364,14 +1369,58 @@ fn x_every(f: u64, any: bool, input: u64, a: u64, b: u64, state: u64) -> unit ne
     }
 }
 
-fn x_range(f: u64, first: u64, last: u64) -> unit needs { native } {
-    if !j_whole(first) || (last != 0 && !j_whole(last)) {
-        x_error("expected integer range")
+// Preserve the first literal, including decimal precision. Subsequent
+// values use the same rounding as ordinary addition. A non-progressing
+// step cannot produce an unbounded stream inside the document arena.
+fn x_range(f: u64, first: u64, stop: u64, step: u64, zero: u64) -> unit needs { native } {
+    if cell(first) != 3 || cell(stop) != 3 || cell(step) != 3 {
+        x_error("range bounds must be numeric")
     } else {
-        let start = if last == 0 { 0 } else { j_integer(first) };
-        let stop = if last == 0 { j_integer(first) } else { j_integer(last) };
-        if (start ^ 9223372036854775808) < (stop ^ 9223372036854775808) {
-            for i in range(wrap_sub(stop, start)) { x_emit(f, j_int(wrap_add(start, i))) }
+        let direction = j_cmp(step, zero);
+        j_put(f, 8, first);
+        while direction != 1 && cell(12209) == 0 && j_cmp(stop, j_get(f, 8)) == direction {
+            let current = j_get(f, 8);
+            x_emit(f, current);
+            let next = x_arithmetic(43, current, step);
+            if next == 0 || j_cmp(next, current) != direction { x_error("range step did not advance") };
+            j_put(f, 8, next)
+        }
+    }
+}
+
+fn x_single(value: u64) -> u64 needs { native } {
+    let stream = j_empty(5);
+    j_attach(stream, 0, value);
+    stream
+}
+
+fn x_ranges(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } {
+    if state == 0 {
+        x_eval(f, x_right(code), input, 1)
+    } else {
+        if state == 1 && x_third(code) != 0 {
+            j_put(f, 6, cell(12208));
+            x_eval(f, x_third(code), input, 2)
+        } else {
+            if state == 2 && j_get(code, 4) > 1 {
+                j_put(f, 7, cell(12208));
+                x_eval(f, j_get(code, 4), input, 3)
+            } else {
+                let zero = j_int(0);
+                let starts = if state == 1 { x_single(zero) } else { j_get(f, 6) };
+                let stops = if state == 3 { j_get(f, 7) } else { cell(12208) };
+                let steps = if state == 3 { cell(12208) } else { x_single(j_int(1)) };
+                let unused = fold i in range(x_third(starts)) with a = x_arg(starts) {
+                    let middle = fold k in range(x_third(stops)) with b = x_arg(stops) {
+                        let inner = fold j in range(x_third(steps)) with c = x_arg(steps) {
+                            x_range(f, x_arg(a), x_arg(b), x_arg(c), zero);
+                            cell(c)
+                        };
+                        cell(b)
+                    };
+                    cell(a)
+                };
+            }
         }
     }
 }
@@ -1414,23 +1463,19 @@ fn x_call(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, std
                             cell(at)
                         };
                     } else {
-                        if j_is(name, "range") && a != 0 {
-                            x_range(f, first, second)
+                        if j_is(name, "getpath") && first != 0 {
+                            x_emit(f, x_getpath(input, first))
                         } else {
-                            if j_is(name, "getpath") && first != 0 {
-                                x_emit(f, x_getpath(input, first))
+                            if j_is(name, "limit") && b != 0 && j_whole(first) {
+                                let stream = cell(12208);
+                                let limit = j_integer(first);
+                                let unused = fold i in range(x_third(stream)) with at = x_arg(stream) {
+                                    if i < limit { x_emit(f, x_arg(at)) };
+                                    cell(at)
+                                };
                             } else {
-                                if j_is(name, "limit") && b != 0 && j_whole(first) {
-                                    let stream = cell(12208);
-                                    let limit = j_integer(first);
-                                    let unused = fold i in range(x_third(stream)) with at = x_arg(stream) {
-                                        if i < limit { x_emit(f, x_arg(at)) };
-                                        cell(at)
-                                    };
-                                } else {
-                                    if (a == 0 || first != 0) && (b == 0 || second != 0) {
-                                        x_basic(f, name, input, first, second)
-                                    }
+                                if (a == 0 || first != 0) && (b == 0 || second != 0) {
+                                    x_basic(f, name, input, first, second)
                                 }
                             }
                         }
@@ -1671,25 +1716,51 @@ fn x_paths(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } {
     }
 }
 
-fn x_recurse(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } {
+// The work list contains (phase, input, next, path) jobs. A predicate
+// schedules updates for its successful branches and until results for
+// completed branches. Prepend each stream in order for depth-first output.
+// No additional call frame remains live across loop iterations.
+fn x_loop(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } {
     if x_right(code) == 0 {
         x_descend(f, input)
     } else {
+        let recursive = j_is(x_arg(code), "recurse");
+        let until = j_is(x_arg(code), "until");
+        let test = if recursive { x_third(code) } else { x_right(code) };
+        let update = if recursive { x_right(code) } else { x_third(code) };
         if state == 0 {
-            x_emit(f, input);
-            x_eval(f, x_right(code), input, 1)
+            j_put(f, 6, x_make(if recursive { 2 } else { 1 }, input, 0, cell(12225), 0))
         } else {
-            if state == 1 {
-                j_put(f, 6, x_arg(cell(12208)))
-            } else {
-                x_splice(f, cell(12208));
-                j_put(f, 6, cell(j_get(f, 6)))
+            let current = j_get(f, 6);
+            let stream = cell(12208);
+            j_put(f, 7, current);
+            let unused = fold i in range(x_third(stream)) with at = x_arg(stream) {
+                let value = x_arg(at);
+                let pass = (cell(value) > 1) != until;
+                if state == 2 || pass || until {
+                    let phase = if state == 2 { if test == 0 { 2 } else { 1 } } else { if pass { 2 } else { 3 } };
+                    let item = if state == 2 { value } else { x_arg(current) };
+                    let path = if state == 2 { j_get(at, 4) } else { x_third(current) };
+                    let previous = j_get(f, 7);
+                    let job = x_make(phase, item, x_right(previous), path, 0);
+                    j_put(previous, 2, job);
+                    j_put(f, 7, job)
+                };
+                cell(at)
             };
-            let item = j_get(f, 6);
-            if item != 0 {
-                j_set(12225, j_get(item, 4));
-                x_eval(f, code, x_arg(item), 2)
-            }
+            j_put(f, 6, x_right(current))
+        };
+        while j_get(f, 6) != 0 && cell(j_get(f, 6)) == 3 {
+            let finished = j_get(f, 6);
+            j_set(12225, x_third(finished));
+            x_emit(f, x_arg(finished));
+            j_put(f, 6, x_right(finished))
+        };
+        let job = j_get(f, 6);
+        if job != 0 {
+            j_set(12225, x_third(job));
+            if cell(job) == 2 && !until { x_emit(f, x_arg(job)) };
+            x_eval(f, if cell(job) == 1 { test } else { update }, x_arg(job), cell(job))
         }
     }
 }
@@ -2264,7 +2335,8 @@ fn x_dispatch(f: u64, code: u64, input: u64, state: u64) -> unit needs { native,
     } else {
         j_set(12236, 0);
         if j_is(name, "path") || j_is(name, "paths") { j_set(12236, 1) };
-        if j_is(name, "recurse") { j_set(12236, 2) };
+        if j_is(name, "recurse") || j_is(name, "while") || j_is(name, "until") { j_set(12236, 2) };
+        if j_is(name, "range") { j_set(12236, 12) };
         if j_is(name, "setpath") || j_is(name, "delpaths") { j_set(12236, 3) };
         if j_is(name, "combinations") { j_set(12236, 4) };
         if j_is(name, "test") || j_is(name, "match") || j_is(name, "capture")
@@ -2281,7 +2353,8 @@ fn x_dispatch(f: u64, code: u64, input: u64, state: u64) -> unit needs { native,
         let kind = cell(12236);
         if kind == 0 { x_call(f, code, input, state) };
         if kind == 1 { x_paths(f, code, input, state) };
-        if kind == 2 { x_recurse(f, code, input, state) };
+        if kind == 2 { x_loop(f, code, input, state) };
+        if kind == 12 { x_ranges(f, code, input, state) };
         if kind == 3 { x_path_call(f, code, input, state) };
         if kind == 4 {
             if state == 0 && x_right(code) != 0 {
