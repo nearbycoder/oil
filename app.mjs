@@ -1,6 +1,6 @@
-import { initRaces } from "./replay.mjs?v=a65a881d84e6";
-import { picker } from "./picker.mjs?v=a65a881d84e6";
-import { samples } from "./samples.mjs?v=a65a881d84e6";
+import { initRaces } from "./replay.mjs?v=7f026d6d6b21";
+import { picker } from "./picker.mjs?v=7f026d6d6b21";
+import { samples } from "./samples.mjs?v=7f026d6d6b21";
 const $ = (id) => document.getElementById(id);
 if ($("levenshtein")) initRaces($("levenshtein"));
 const editor = $("source");
@@ -9,7 +9,7 @@ const example = picker(
   samples.map(([label]) => label),
   load,
 );
-import { gutter, highlight, checked, measurement } from "./view.mjs?v=a65a881d84e6";
+import { gutter, highlight, checked, measurement } from "./view.mjs?v=7f026d6d6b21";
 function color() {
   document.querySelector(".gutter").textContent = gutter(editor.value);
   $("color").innerHTML = highlight(editor.value);
@@ -60,7 +60,7 @@ function resetWorker() {
 function run(action = "eval", initial = false) {
   clearTimeout(timer);
   if (timer) resetWorker();
-  if (!worker) worker = new Worker("./worker.mjs?v=a65a881d84e6", { type: "module" });
+  if (!worker) worker = new Worker("./worker.mjs?v=7f026d6d6b21", { type: "module" });
   if (!initial) $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
@@ -160,9 +160,9 @@ if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();
-import { metrics, laboratory, chartCsv } from "./charts.mjs?v=a65a881d84e6";
-import { suites } from "./studies.mjs?v=a65a881d84e6";
-import { onDemand } from "./requests.mjs?v=a65a881d84e6";
+import { metrics, laboratory, chartCsv } from "./charts.mjs?v=7f026d6d6b21";
+import { suites } from "./studies.mjs?v=7f026d6d6b21";
+import { onDemand } from "./requests.mjs?v=7f026d6d6b21";
 
 function benchmarks() {
   let study,
@@ -280,7 +280,7 @@ function benchmarks() {
   selectStudy(0);
 }
 benchmarks();
-import { compiler } from "./charts.mjs?v=a65a881d84e6";
+import { compiler } from "./charts.mjs?v=7f026d6d6b21";
 async function loadData(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error("Cannot load " + url);
@@ -302,14 +302,14 @@ switchRun(["hosted-checks", "pure-checks"], (pure) => {
     ? "Self-hosted Oil, using Linux system calls. Native x64 and emulated ARM64 matched the same number of cases. Includes expected errors."
     : hostedScope;
   $("case-results").href = pure
-    ? "./standalone-x64.json?v=a65a881d84e6"
-    : "./conformance.json?v=a65a881d84e6";
+    ? "./standalone-x64.json?v=7f026d6d6b21"
+    : "./conformance.json?v=7f026d6d6b21";
   $("arm-results").hidden = !pure;
 });
 const sources = [
-  "./compiler.json?v=a65a881d84e6",
-  "./previous-compiler.json?v=a65a881d84e6",
-  "./initial-compiler.json?v=a65a881d84e6",
+  "./compiler.json?v=7f026d6d6b21",
+  "./previous-compiler.json?v=7f026d6d6b21",
+  "./initial-compiler.json?v=7f026d6d6b21",
 ];
 const speedButtons = ["speed", "prior", "initial"];
 const firstPlot = $("latency").innerHTML;

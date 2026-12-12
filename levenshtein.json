@@ -32,30 +32,30 @@
     {
       "id": "oil",
       "name": "Oil",
-      "version": "Oil linux-x64 seed 7635ab0723c1",
-      "algorithm": "Wagner\u2013Fischer, six packed 10-bit lanes, two bands with scalar fallback",
+      "version": "Oil linux-x64 seed 27febaec0f8e",
+      "algorithm": "Wagner\u2013Fischer, 32 packed two-bit horizontal and vertical differences, scalar fallback",
       "command": [
         "./oilbench"
       ],
       "build": [
         "./seed build main.oil -o oilbench"
       ],
-      "artifact_sha256": "b4bed40e2599438d9f827228d0d2a0696e068da159a89f4c2aea414f977d7ab5",
+      "artifact_sha256": "9014337c1d60e9163a9e3d47b1e08f823e1df7e46e01661a189158859b3a64b8",
       "checksum": 7,
       "samples_ms": [
-        478.284314,
-        489.323276,
-        474.470898
+        74.639601,
+        73.764029,
+        72.771292
       ],
       "warmup_ms": [
-        487.263477,
-        501.94854
+        74.97969,
+        75.228002
       ],
-      "median_ms": 478.284314,
-      "min_ms": 474.470898,
-      "max_ms": 489.323276,
-      "seed_sha256": "7635ab0723c11ca67c2d86c58b1f2aadb068c1e1f6b75a8ede9e4c1bd6bad17b",
-      "source_sha256": "a94a9fb55bd56ae04563ce1c3bdb04aff953737811403b9fa753eb63d6d60481"
+      "median_ms": 73.764029,
+      "min_ms": 72.771292,
+      "max_ms": 74.639601,
+      "seed_sha256": "27febaec0f8efc0be04a808e13c04de674529588284e6b7583370baeccf5f054",
+      "source_sha256": "14105d58d6bf8b3c94c0e7bc22b206cdd88244d1212494442b81baf3fcb14315"
     },
     {
       "id": "c",
@@ -71,17 +71,17 @@
       "artifact_sha256": "05e6c6779f7cde0ade15a7f0889cb3db63b9bdfbf8ab4b65e51fde06d86cd102",
       "checksum": 7,
       "samples_ms": [
-        849.525324,
-        781.80823,
-        815.017141
+        696.659301,
+        672.612193,
+        661.705194
       ],
       "warmup_ms": [
-        836.332796,
-        808.587322
+        700.42024,
+        681.557673
       ],
-      "median_ms": 815.017141,
-      "min_ms": 781.80823,
-      "max_ms": 849.525324
+      "median_ms": 672.612193,
+      "min_ms": 661.705194,
+      "max_ms": 696.659301
     },
     {
       "id": "cpp",
@@ -97,17 +97,17 @@
       "artifact_sha256": "a07db3ea8ca655eb6b758c17b9784a4eabd6587828cd2b61838d89cd3f0b9c3f",
       "checksum": 7,
       "samples_ms": [
-        707.26455,
-        733.168689,
-        802.466087
+        551.518445,
+        550.007954,
+        549.434327
       ],
       "warmup_ms": [
-        741.338725,
-        679.836296
+        552.080541,
+        550.574902
       ],
-      "median_ms": 733.168689,
-      "min_ms": 707.26455,
-      "max_ms": 802.466087
+      "median_ms": 550.007954,
+      "min_ms": 549.434327,
+      "max_ms": 551.518445
     },
     {
       "id": "rust",
@@ -120,20 +120,20 @@
       "build": [
         "cargo build --manifest-path rust/Cargo.toml --locked --release"
       ],
-      "artifact_sha256": "4c1a8b5d63ff695788c75706011801162c33729717221d19b9da63e5e3246bb1",
+      "artifact_sha256": "7ce1a1d403664db9975f2357d8f5998a44aefc61301dda27c3044ebac3e8e45e",
       "checksum": 7,
       "samples_ms": [
-        655.275608,
-        641.619264,
-        651.376584
+        498.580828,
+        498.956169,
+        500.831537
       ],
       "warmup_ms": [
-        679.206056,
-        644.318764
+        499.152325,
+        499.927043
       ],
-      "median_ms": 651.376584,
-      "min_ms": 641.619264,
-      "max_ms": 655.275608
+      "median_ms": 498.956169,
+      "min_ms": 498.580828,
+      "max_ms": 500.831537
     },
     {
       "id": "zig",
@@ -146,20 +146,20 @@
       "build": [
         "zig build-exe -O ReleaseFast -femit-bin=zig/code zig/code.zig"
       ],
-      "artifact_sha256": "b589cdaa9d18c04841ad50354b1db933c39763f88b42c59eaa58a687c8121fae",
+      "artifact_sha256": "85a0712c09167e5f3f3ea81b2cdb9704a0d55b8ffdce62aeb690f76a821813fc",
       "checksum": 7,
       "samples_ms": [
-        577.886703,
-        586.077738,
-        519.373533
+        456.06123,
+        455.76809,
+        457.276693
       ],
       "warmup_ms": [
-        595.891466,
-        598.800319
+        456.593339,
+        455.440357
       ],
-      "median_ms": 577.886703,
-      "min_ms": 519.373533,
-      "max_ms": 586.077738
+      "median_ms": 456.06123,
+      "min_ms": 455.76809,
+      "max_ms": 457.276693
     },
     {
       "id": "go",
@@ -172,20 +172,20 @@
       "build": [
         "go build -ldflags \"-s -w\" -o go/code go/code.go"
       ],
-      "artifact_sha256": "f8a37487a199783e2f98a06a6f4081214c5366f39b23823d77b29ad256792608",
+      "artifact_sha256": "df2d802d36bba7a9e5f952a61822d03250735d4f60256d326aedfe445d40c292",
       "checksum": 7,
       "samples_ms": [
-        1038.840897,
-        1018.432294,
-        1030.909853
+        1022.884918,
+        866.120632,
+        866.229944
       ],
       "warmup_ms": [
-        1065.853111,
-        1028.388576
+        887.128237,
+        1057.44449
       ],
-      "median_ms": 1030.909853,
-      "min_ms": 1018.432294,
-      "max_ms": 1038.840897
+      "median_ms": 866.229944,
+      "min_ms": 866.120632,
+      "max_ms": 1022.884918
     },
     {
       "id": "node",
@@ -200,17 +200,17 @@
       "artifact_sha256": "3764f492243e0cc6000a82c4801de82fd43469d82b6566e5948fb3763561ace7",
       "checksum": 7,
       "samples_ms": [
-        1161.854598,
-        1243.178169,
-        1236.805579
+        1098.737455,
+        1022.495845,
+        1013.555634
       ],
       "warmup_ms": [
-        1163.693392,
-        1143.059658
+        1051.965318,
+        1030.988021
       ],
-      "median_ms": 1236.805579,
-      "min_ms": 1161.854598,
-      "max_ms": 1243.178169
+      "median_ms": 1022.495845,
+      "min_ms": 1013.555634,
+      "max_ms": 1098.737455
     },
     {
       "id": "deno",
@@ -226,17 +226,17 @@
       "artifact_sha256": "3764f492243e0cc6000a82c4801de82fd43469d82b6566e5948fb3763561ace7",
       "checksum": 7,
       "samples_ms": [
-        1053.064998,
-        1105.180008,
-        1097.574435
+        926.019821,
+        926.035448,
+        991.991382
       ],
       "warmup_ms": [
-        1080.656247,
-        1047.806254
+        918.923751,
+        928.178405
       ],
-      "median_ms": 1097.574435,
-      "min_ms": 1053.064998,
-      "max_ms": 1105.180008
+      "median_ms": 926.035448,
+      "min_ms": 926.019821,
+      "max_ms": 991.991382
     },
     {
       "id": "bun",
@@ -251,17 +251,17 @@
       "artifact_sha256": "3764f492243e0cc6000a82c4801de82fd43469d82b6566e5948fb3763561ace7",
       "checksum": 7,
       "samples_ms": [
-        1125.284353,
-        1034.554533,
-        1127.401741
+        982.022247,
+        940.896085,
+        975.156584
       ],
       "warmup_ms": [
-        1028.54572,
-        1040.894613
+        958.304647,
+        956.87961
       ],
-      "median_ms": 1125.284353,
-      "min_ms": 1034.554533,
-      "max_ms": 1127.401741
+      "median_ms": 975.156584,
+      "min_ms": 940.896085,
+      "max_ms": 982.022247
     },
     {
       "id": "bun_compiled",
@@ -277,17 +277,17 @@
       "artifact_sha256": "172fc0493439448992bc1ba15a3d3c5a0f0edfb6db515221afa7987af1517556",
       "checksum": 7,
       "samples_ms": [
-        1049.921327,
-        1063.63962,
-        1065.086887
+        919.408959,
+        917.989751,
+        896.948032
       ],
       "warmup_ms": [
-        983.552591,
-        923.045301
+        954.668739,
+        884.969036
       ],
-      "median_ms": 1063.63962,
-      "min_ms": 1049.921327,
-      "max_ms": 1065.086887
+      "median_ms": 917.989751,
+      "min_ms": 896.948032,
+      "max_ms": 919.408959
     },
     {
       "id": "luajit",
@@ -304,17 +304,17 @@
       "artifact_sha256": "add2479b2376538896e1e6ee1cb59e5b56315c46aaa0fd2267cf964e69b61796",
       "checksum": 7,
       "samples_ms": [
-        958.936436,
-        988.032611,
-        964.459343
+        828.127248,
+        828.649566,
+        823.13963
       ],
       "warmup_ms": [
-        953.969873,
-        1007.336396
+        828.477927,
+        837.226316
       ],
-      "median_ms": 964.459343,
-      "min_ms": 958.936436,
-      "max_ms": 988.032611
+      "median_ms": 828.127248,
+      "min_ms": 823.13963,
+      "max_ms": 828.649566
     },
     {
       "id": "python",
@@ -329,17 +329,17 @@
       "artifact_sha256": "8d29e0c68f858c487d7ebd6eea8894c871c7f63b0c9dae65f8cc67beb89850c9",
       "checksum": 7,
       "samples_ms": [
-        67035.708495,
-        68719.355449,
-        70772.0332
+        64229.613921,
+        65750.512314,
+        66960.948773
       ],
       "warmup_ms": [
-        67297.266309,
-        69441.162199
+        63890.707551,
+        64257.256802
       ],
-      "median_ms": 68719.355449,
-      "min_ms": 67035.708495,
-      "max_ms": 70772.0332
+      "median_ms": 65750.512314,
+      "min_ms": 64229.613921,
+      "max_ms": 66960.948773
     }
   ],
   "excluded": [

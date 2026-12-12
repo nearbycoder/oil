@@ -1,4 +1,4 @@
-import { escapeHTML } from "./view.mjs?v=a65a881d84e6";
+import { escapeHTML } from "./view.mjs?v=7f026d6d6b21";
 // Race positions come from recorded finish times. Never add external timings to
 // a measured field. The illustration assumes uniform work within each run.
 const badges = {
@@ -108,7 +108,7 @@ function lane(row, i, first, external) {
       : duration(ms);
   const mark =
     row.id === "oil"
-      ? '<img src="./icon.svg?v=a65a881d84e6" alt="" width="24" height="24">'
+      ? '<img src="./icon.svg?v=7f026d6d6b21" alt="" width="24" height="24">'
       : row.id === "blood"
         ? '<svg viewBox="0 0 20 22"><path fill="currentColor" stroke="none" d="M10 1C7 7 2.8 11.3 2.8 14.4a7.2 7.2 0 1 0 14.4 0C17.2 11.3 13 7 10 1Z"/></svg>'
         : code;
@@ -172,13 +172,13 @@ export function raceHTML(legacy, modern) {
     s,
     kernel,
   ) => `<div class="race-description" data-note="${s.suite}" hidden>
-       <p class="fine">Medians from ${s.environment.runs} runs on one ${escapeHTML(s.environment.cpu)} core. Oil packs up to six cells into one integer and reuses reserved memory.</p>
+       <p class="fine">Medians from ${s.environment.runs} runs on one ${escapeHTML(s.environment.cpu)} core. Oil computes up to 32 cells at once by packing the differences between neighboring distances into one 64-bit word.</p>
        ${resources(kernel)}
      </div>`;
   function resources(kernel) {
     return `<div class="jump">
       <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/levenshtein">Reproduce the race <svg><use href="#out"/></svg></a>
-      <a class="link" href="${kernel ? "./levenshtein-kernel.json?v=a65a881d84e6" : "./levenshtein.json?v=a65a881d84e6"}" download>${kernel ? "Kernel samples" : "Full run samples"} <svg><use href="#download"/></svg></a>
+      <a class="link" href="${kernel ? "./levenshtein-kernel.json?v=7f026d6d6b21" : "./levenshtein.json?v=7f026d6d6b21"}" download>${kernel ? "Kernel samples" : "Full run samples"} <svg><use href="#download"/></svg></a>
     </div>`;
   }
   return `<div class="heading">
