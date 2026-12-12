@@ -1,6 +1,6 @@
 // Index one file at a time. Each token fits in a cell (22 bits each for
-// start and length). Group identifiers and strings. Of the punctuation
-// only delimiters, commas and colons matter here. Skip // comments.
+// start and length). Group identifiers and strings, leave punctuation
+// as individual bytes and skip // comments.
 fn token(i: u64) -> u64 needs { native } { cell(wrap_add(3300000, i)) }
 fn position(i: u64) -> u64 needs { native } { token(i) / 4194304 }
 fn width(i: u64) -> u64 needs { native } { token(i) & 4194303 }
@@ -79,31 +79,116 @@ fn check_call(span: Span, callee: bytes, index: u64) -> unit needs { native, std
     }
 }
 
-// The declaration span covers the parameter name. Count preceding
-// colons so a comma in result<T,E> cannot shift the index.
+// Walk backwards from the reported name, consuming exactly one complete
+// parameter per argument. Cell 11 is the current token, always in this file.
+fn declaration(okay: bool) -> unit needs { native, stdout } {
+    if !okay { reject("declaration_mismatch") }
+}
+
+fn previous() -> unit needs { native, stdout } {
+    declaration(cell(11) > 1);
+    set(11, wrap_sub(cell(11), 1))
+}
+
+fn consume(c: u64) -> unit needs { native, stdout } {
+    declaration(initial(cell(11)) == c);
+    previous()
+}
+
+fn identifier(t: u64) -> bool needs { native } {
+    ascii_is_alpha(initial(t)) || initial(t) == 95
+}
+
+// Grouping is legal only inside a range endpoint. Require alternating
+// operands and unsigned binary operators without evaluating the bound.
+fn range_endpoint() -> unit needs { native, stdout } {
+    set(12, 0);
+    while true {
+        while initial(cell(11)) == 41 { inc(12); previous() };
+        let t = cell(11);
+        if !identifier(t) {
+            declaration(fold i in range(width(t)) with digits = true {
+                digits && ascii_is_digit(cell(wrap_add(position(t), i)))
+            })
+        };
+        previous();
+        while cell(12) != 0 && initial(cell(11)) == 40 {
+            set(12, wrap_sub(cell(12), 1));
+            previous()
+        };
+        let op = initial(cell(11));
+        if op != 43 && op != 45 && op != 42 && op != 47 && op != 37 && op != 38 && op != 94 && op != 124 {
+            break
+        };
+        previous()
+    };
+    declaration(cell(12) == 0)
+}
+
+fn type_atom(t: u64) -> bool needs { native } {
+    ascii_is_upper(initial(t)) || matches(t, "u64") || matches(t, "bool") ||
+        matches(t, "bytes") || matches(t, "slice")
+}
+
+fn unsigned_type(t: u64) -> bool needs { native } {
+    matches(t, "u8") || matches(t, "u16") || matches(t, "u32") || matches(t, "u64")
+}
+
+fn prior_parameter() -> unit needs { native, stdout } {
+    // Consume the separating comma, then the type, colon and binding.
+    consume(44);
+    if initial(cell(11)) == 93 {
+        previous();
+        range_endpoint();
+        let end = position(cell(11));
+        consume(61);
+        consume(46);
+        declaration(wrap_add(position(cell(11)), 2) == end);
+        consume(46);
+        range_endpoint();
+        consume(91);
+        declaration(unsigned_type(cell(11)))
+    } else { if initial(cell(11)) == 62 {
+        // A result or record type can contain commas of its own.
+        previous();
+        set(12, 0);
+        while true {
+            declaration(type_atom(cell(11)) && cell(12) < 4);
+            inc(12);
+            previous();
+            if initial(cell(11)) == 60 { break };
+            consume(44)
+        };
+        previous();
+        declaration(ascii_is_upper(initial(cell(11))) || (matches(cell(11), "result") && cell(12) == 2))
+    } else {
+        let t = cell(11);
+        declaration(type_atom(t) || matches(t, "result") || unsigned_type(t))
+    } };
+    let ty = cell(11);
+    previous();
+    consume(58);
+    declaration(identifier(cell(11)));
+    previous();
+    if matches(cell(11), "borrow") {
+        declaration(matches(ty, "slice"));
+        previous()
+    }
+}
+
 fn check_parameter(span: Span, callee: bytes, index: u64, name: bytes, expected: bytes) -> unit needs { native, stdout } {
     let t = locate(span);
-    if t < 4 || wrap_add(t, 3) > cell(8) || !matches(t, name) || !matches(wrap_add(t, 1), ":") {
-        reject("declaration_mismatch")
-    };
+    declaration(index < 16 && t >= 4 && wrap_add(t, 3) <= cell(8) &&
+        identifier(t) && matches(t, name) && matches(wrap_add(t, 1), ":"));
     set(11, wrap_sub(t, 1));
-    set(12, 0);
-    while cell(11) > 0 && initial(cell(11)) != 40 {
-        let c = initial(cell(11));
-        if c == 41 || c == 123 || c == 125 { reject("declaration_mismatch") };
-        if c == 58 { inc(12) };
-        set(11, wrap_sub(cell(11), 1))
-    };
-    if cell(11) < 3 || cell(12) != index { reject("declaration_mismatch") };
+    for i in range(index) { prior_parameter() };
+    declaration(cell(11) >= 3 && initial(cell(11)) == 40);
     if initial(wrap_sub(cell(11), 1)) == 62 { unsupported("generic_parameter") };
-    if !matches(wrap_sub(cell(11), 1), callee) || !matches(wrap_sub(cell(11), 2), "fn") {
-        reject("declaration_mismatch")
-    };
+    let function = wrap_sub(cell(11), 1);
+    declaration(identifier(function) && matches(function, callee) && matches(wrap_sub(function, 1), "fn"));
     let after = initial(wrap_add(t, 3));
     if after == 91 { unsupported("bounded_parameter") };
-    if !matches(wrap_add(t, 2), expected) || (after != 41 && after != 44) {
-        reject("declaration_mismatch")
-    }
+    declaration(matches(wrap_add(t, 2), expected) && (after == 41 || after == 44))
 }
 
 // Without a declaration, accept only known two-u64 arithmetic builtins.

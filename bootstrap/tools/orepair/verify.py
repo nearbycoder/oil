@@ -113,6 +113,51 @@ def positive(folder):
     repaired([lib, src], "1", "u64", b"43\n")
 
 
+def prior_parameters(folder):
+    src = folder / "bounds.oil"
+    paths = [src]
+    limit = b"const LIMIT:u64=3;\n"
+    src.write_bytes(limit + b'fn show(n:u8[0..=(LIMIT+1)], verbose:bool)->unit{}\n'
+                    b'fn main()->unit{show(1,"true")}')
+    repaired(paths, "true", "bool", b"")
+    # Both endpoints can contain groups. Type arguments and comments also
+    # contain punctuation that must not change the reported argument index.
+    src.write_bytes(limit + b"""record Pair<A,B>(first:A,second:B);
+fn show(borrow data:slice,p:Pair<u64,bool>,prior:result<u64,bytes>,
+        x:u8[(LIMIT-3)..=((LIMIT+1)*2)],y:u16[(1+2)..=(8|1)], // (,):
+        verbose:bool)->u64{if verbose{x}else{y}}
+fn main()->unit needs{stdout}{print(show(packed_slice(0,1),Pair(2,true),ok(9),6,4,"false"))}
+""")
+    repaired(paths, "false", "bool", b"4\n")
+    src.write_bytes(limit + b'fn show(n:u8[0..=(LIMIT+1)],verbose:bool)->unit{}\n'
+                    b'fn main()->unit{show("1",true)}')
+    propose(paths, snapshot(paths), check(paths), "unsupported", "bounded_parameter")
+
+    # Keep all reported spans and line/column coordinates exact while
+    # spoofing the declaration prefix and supplying its fresh snapshot.
+    suffix = b'verbose:bool)->unit{}\nfn main()->unit{show(1,"true")}'
+    original = limit + b"fn show(n:u8[0..=(LIMIT+1)],".ljust(64) + suffix
+    src.write_bytes(original)
+    report = json.loads(check(paths))
+    propose(paths, snapshot(paths), report)
+    for prefix in [
+        b"fn fake(n:u8[0..=(LIMIT+1)],", b"fn show(n:u8[0..=(LIMIT+1)],extra:u8,",
+        b"fn show(n:u8[0..=(LIMIT+1)]", b"fn show(n:u8,,", b"fn show(n:u8,junk,",
+        b"fn show(n u8,", b"fn show(n::u8,", b"fn show(1:u8,", b"fn show(borrow n:u8,",
+        b"fn show(n:u8[0..=LIMIT+1)],", b"fn show(n:u8[0..=(LIMIT+1],",
+        b"fn show(n:u8[0..=(LIMIT,1)],", b"fn show(n:u8[0..=(LIMIT+)],",
+        b"fn show(n:u8[0. .=(LIMIT+1)],", b"fn show(n:u8[0..=(LIMIT+1)),",
+        b"fn show(n:u8),", b"fn show(n:u8() ,", b"fn show(n:result<u64,>,",
+        b"fn show(n:result<u64,bytes,", b"fn show(n:u8[0..=(LIMIT+1)]); other(",
+    ]:
+        src.write_bytes(limit + prefix.ljust(64) + suffix)
+        propose(paths, snapshot(paths), report, "rejected", "declaration_mismatch")
+    # A forged first-argument report agrees with the call but not its header.
+    src.write_bytes(original.replace(b"show(1,", b"show(  "))
+    report["diagnostics"][0]["argumentIndex"] = 0
+    propose(paths, snapshot(paths), report, "rejected", "declaration_mismatch")
+
+
 def narrow(folder):
     src, lib = folder / "app.oil", folder / "lib.oil"
     paths = [src, lib]
@@ -239,6 +284,7 @@ def guards(folder):
 with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)
     positive(root)
+    prior_parameters(root)
     narrow(root)
     unsupported(root)
     guards(root)

@@ -69,8 +69,11 @@ and `replacement`. Both texts are JSON strings. Offsets count UTF-8 bytes.
   and `"256"` produces no edit.
 * The tool checks local and combined offsets, line and byte column,
   token boundaries, callee, argument index, parameter name and declared
-  type. It skips generic parameters and all bracketed ranges, even
-  `u8[0..=255]`. Without a source declaration it recognizes only the
+  type. Earlier parameters can contain grouped bounds such as
+  `u8[0..=(LIMIT+1)]` and commas in type arguments. The scanner checks
+  their structure without evaluating bounds. It skips functions with
+  type parameters and skips a repair when the **target** has a bracketed
+  range, even `u8[0..=255]`. Without a source declaration it recognizes only the
   `u64` arguments of `wrap_add`, `wrap_sub`, `wrap_mul`, `sat_add` and
   `sat_sub`. The scanner checks local syntax only.
 * No insertion, argument removal, truthiness conversion, escape decoding
