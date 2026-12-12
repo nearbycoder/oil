@@ -1,0 +1,29 @@
+const MAX: u64 = 6148914691236517205 * 3;
+const HIGH: u64 = MAX / 2 + 1;
+const LOW: u64 = MAX % HIGH;
+const ZERO: u64 = (HIGH | LOW) ^ MAX;
+// All five precedence levels contribute to the exact value 3.
+const LIMIT: u64[ZERO..=MAX] = 1 | 6 ^ 7 & 1 + 2 * 2;
+record Page(index: u64[ZERO..=LIMIT], count: u64);
+
+fn advance(page: Page) -> Page {
+    if LIMIT > page.index {
+        Page(index: page.index + 1, ..page)
+    } else { page }
+}
+
+fn show(page: Page) -> unit needs { stdout } {
+    write(advance(page).index);
+    write(" ");
+    if page.count == ZERO { print("empty") } else { print(84 / page.count) }
+}
+
+fn main() -> unit needs { stdout } {
+    print(MAX);
+    print(HIGH);
+    print(LOW);
+    print(LIMIT);
+    show(Page(ZERO, ZERO));
+    show(Page(LIMIT - 1, 2));
+    show(Page(LIMIT, 7))
+}

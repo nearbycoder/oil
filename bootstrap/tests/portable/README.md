@@ -9,7 +9,7 @@ bootstrap/tests/portable/verify.py --mac my-mac
 
 The Python 3.9+ runner uses the checked-in Oil seeds and builds the standalone
 Wasm and Windows generators from Oil. Every backend checks the following
-14 programs against fixed stdout bytes and a successful exit. The 49
+18 programs against fixed stdout bytes and a successful exit. The 77
 shared negative cases must exit 2 with the expected diagnostic on stderr,
 empty stdout and no output file.
 
@@ -22,9 +22,10 @@ empty stdout and no output file.
   just this case on Windows and both Wasm modes.
 * [narrow.oil](narrow.oil) combines `u8`, `u16` and `u32` fields to compute
   an end offset above the largest `u32`. A `u8[1..=255]` stride proves
-  that division is safe. Ten shared rejections cover out-of-range bindings,
-  calls, returns and record updates, invalid bounds and narrow result
-  payloads. Use `--no-narrow` to skip all narrow checks on every target.
+  that division is safe. Eleven shared rejections cover out-of-range
+  bindings, calls, returns and record updates, invalid literal and computed
+  bounds and narrow result payloads. Use `--no-narrow` to skip all narrow
+  checks on every target.
 * [records.oil](records.oil) uses a fold to swap two readings in an
   immutable record while preserving the original. A bounded field proves
   the divisor is nonzero. The checker rejects an unknown field, an
@@ -69,9 +70,29 @@ empty stdout and no output file.
   rejects non-boolean guards and a divisor proof about another payload.
   Both nested fixtures reuse names in sibling arms. Three negative cases
   shadow active bindings and check the diagnostic for each compiler.
+* [constants.oil](constants.oil) computes field and return bounds from
+  earlier constants. Rejections cover forward references, duplicate or
+  shadowed names, calls, out-of-range declarations and overflow or zero
+  divisors in intermediate calculations.
+* [field-guards.oil](field-guards.oil) narrows an immutable count in a
+  match guard and checks the updated record separately. Rejections cover
+  a replaced field, a different binding and an inclusive upper bound
+  that still permits an invalid increment.
+* [constant-guards.oil](constant-guards.oil) uses all five operator
+  precedence levels, the full unsigned range and named constants on both
+  sides of field comparisons. A reversed strict comparison proves an
+  increment safe. An equality test protects division in the other branch.
+  Rejections check that a proof cannot carry over to a different field,
+  a computed expression, a fallback or code after the branch.
+* The runner generates a chain of 2,048 constants and uses the last
+  value inside 512 pairs of parentheses in a parameter bound. It compares
+  the entire executable with a separately compiled literal control and
+  expects `2048` on stdout. Separate rejections add one declaration or
+  one pair of parentheses. The literal control is built only and is
+  excluded from program counts.
 
 The Linux and Apple silicon seeds also reject a narrow enum payload and
-run six additional programs. Each has three related rejection checks.
+run four additional programs. Each has three related rejection checks.
 
 * [readings.oil](readings.oil) recovers a cached reading from a record
   inside an error variant. A generic function forwards the result. Missing
@@ -87,13 +108,6 @@ run six additional programs. Each has three related rejection checks.
   an invalid kind. The checker rejects returning a loan inside a result,
   writing through a borrowed subslice and propagating a numeric error
   into a bytes error.
-* [field-guards.oil](field-guards.oil) narrows an immutable count in a
-  match guard and checks the updated record separately. Rejections cover
-  a replaced field, a different binding and an inclusive upper bound
-  that still permits an invalid increment.
-* [constants.oil](constants.oil) computes field and return bounds from
-  earlier constants. Forward references, intermediate overflow and
-  calls in constant expressions must fail.
 * [callbacks.oil](callbacks.oil) composes two named functions in both
   orders, invoking one directly through its parameter and forwarding
   the other. Rejections cover effects, a wrong result type and a
@@ -119,8 +133,8 @@ fixtures to a trusted Mac over noninteractive SSH. The Mac compiles and
 runs the tests in a temporary directory with Python 3. Running the same
 command locally on an Apple silicon Mac tests only the native Mac target.
 
-Each Linux or macOS run checks 20 programs and 68 rejections. Windows
-and each Wasm mode run 14 programs and check 49 rejections each. With
-QEMU, Node and Wine available the default Linux run totals 102 executions
-and 351 rejections, including the Linux-hosted ARM64 harness. Adding
-`--mac` verifies another 20 programs and 68 rejections on macOS itself.
+Each Linux or Apple silicon run checks 22 programs and 90 rejections.
+Windows and each Wasm mode run 18 programs and check 77 rejections each.
+With QEMU, Node and Wine available the default Linux run totals 120
+executions and 501 rejections, including the Linux-hosted ARM64 harness.
+Adding `--mac` verifies another 22 programs and 90 rejections on macOS.

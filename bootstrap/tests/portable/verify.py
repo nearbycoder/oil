@@ -30,6 +30,10 @@ GOOD = {
     "nested-options": (b"miss divide -> 42\nmiss zero -> 9\nmiss empty -> 5\n"
                        b"miss 0 -> 0\nhit 17\n"),
     "nested-guards": b">?7\n>?12\n>?14\n>?99\n>?0\n>?5\n>?0\n",
+    "field-guards": b"14\n21\n3\n42\n1\nempty\n",
+    "constants": b"0\n12\n1016\n",
+    "constant-guards": (b"18446744073709551615\n9223372036854775808\n"
+                        b"9223372036854775807\n3\n1 empty\n3 42\n3 12\n"),
 }
 BAD = {
     "division by zero": "fn f(x:u64)->u64{7/x}",
@@ -82,14 +86,13 @@ NARROW_BAD = [
     ("empty integer range", "fn f(x:u8[8..=7])->u64{x}"),
     ("invalid result payload type", "fn f()->result<u8,u64>{ok(0)}"),
     ("invalid result payload type", "fn f()->result<u64,u32>{err(0)}"),
+    ("integer bound exceeds type", "const N:u64=255;fn f()->u8[0..=N+1]{0}"),
 ]
 # These programs rely on features of the shared Linux and macOS compiler.
 SEED_GOOD = {
     "packet": b"255 42\ntruncated at 1\nbad kind 42\n",
     "generics": b"ready\n18446744073709551615\n3\n",
     "readings": b"0\naccepted\nskip 1\n2\naccepted\n2\naccepted\nend\n",
-    "field-guards": b"14\n21\n3\n42\n1\nempty\n",
-    "constants": b"0\n12\n1016\n",
     "callbacks": b"42\n41\n",
 }
 SEED_BAD = {
@@ -115,15 +118,6 @@ SEED_BAD = {
         "fn start(n:u64,s:bool)->result<u64,A>{err(A(n))}"
         "fn retry(b:B,s:bool)->result<u64,A>{ok(b.n)}"
         "fn plan()->unit{let p=recover(defer(start,1),retry);}",
-    "possible division by zero":
-        "record A(n:u64);fn f(a:A)->unit{if a.n>0{let x=1/A(n:0,..a).n;}}",
-    "possible underflow":
-        "record A(n:u64);fn f(a:A,b:A)->u64{if a.n>0{b.n-1}else{0}}",
-    "field outside declared range":
-        "record A(n:u64[0..=3]);fn f(a:A)->A{if a.n<=3{A(n:a.n+1,..a)}else{a}}",
-    "unknown constant": "const N:u64=M;const M:u64=1;",
-    "possible addition overflow": "const N:u64=(18446744073709551615+1)-1;",
-    "call in constant expression": "const N:u64=wrap_add(1,2);",
     "callback must be pure":
         "fn apply(op:fn(u64)->u64)->u64{op(1)}fn log(n:u64)->u64 needs{stdout}{print(n);n}"
         "fn f()->u64{apply(log)}",
@@ -134,6 +128,45 @@ SEED_BAD = {
         "fn apply(op:fn(u64)->u64)->u64{op(1)}fn div(n:u64[1..=9])->u64{42/n}"
         "fn f()->u64{apply(div)}",
 }
+
+
+def constant_rejections(label):
+    # Wasm uses different wording for runtime subtraction and record
+    # arguments. All targets agree on subtraction in a constant expression.
+    wasm = label.startswith("wasm")
+    underflow = "possible subtraction underflow" if wasm else "possible underflow"
+    field = "argument outside declared range" if wasm else "field outside declared range"
+    row = "const ZERO:u64=0;record A(n:u64,m:u64);fn f(a:A)->u64"
+    return [
+        ("unknown constant", "const N:u64=M;const M:u64=1;"),
+        ("duplicate constant", "const N:u64=1;const N:u64=2;"),
+        ("shadowed binding", "const N:u64=1;fn f(N:u64)->u64{N}"),
+        ("constant is not callable", "const N:u64=1;fn f()->u64{N()}"),
+        ("call in constant expression", "const N:u64=wrap_add(1,2);"),
+        ("integer overflow", "const N:u64=18446744073709551616;"),
+        ("possible addition overflow", "const N:u64=(18446744073709551615+1)-1;"),
+        ("possible multiplication overflow", "const N:u64=4294967296*4294967296*0;"),
+        ("possible underflow", "const N:u64=(0-1)+1;"),
+        ("possible division by zero", "const N:u64=1/(2-2);"),
+        ("possible division by zero", "const N:u64=5;fn f()->u64[0..=7%(N-5)]{0}"),
+        ("constant outside declared range", "const N:u64=1;const M:u64[N..=N+2]=0;"),
+        ("constant outside declared range", "const N:u64=1;const M:u64[N..=N+2]=4;"),
+        ("empty integer range", "const N:u64=1;const M:u64[N..=N-1]=1;"),
+        ("binding outside declared range", "const N:u64=2;fn f()->unit{let x:u64[N..=N+1]=1;}"),
+        (underflow, "const N:u64=2;fn f()->u64{N-3}"),
+        # The proof applies to exactly one field of one immutable binding.
+        (underflow, "record A(n:u64);fn f(a:A,b:A)->u64{if a.n>0{b.n-1}else{0}}"),
+        (field, "record A(n:u64[0..=3]);fn f(a:A)->A{if a.n<=3{A(n:a.n+1,..a)}else{a}}"),
+        (field, "const N:u64=3;record A(n:u64[0..=N]);"
+                "fn f(a:A)->A{if N>=a.n{A(n:a.n+1,..a)}else{a}}"),
+        ("possible division by zero", "record A(n:u64);fn f(a:A)->unit{if a.n>0{let x=1/A(n:0,..a).n;}}"),
+        ("possible division by zero", row + "{if ZERO<a.n{1/a.m}else{0}}"),
+        ("possible division by zero", row + "{if ZERO==a.n{1/a.n}else{0}}"),
+        ("possible division by zero", row + "{if ZERO<a.n{let x=1/a.n;};1/a.n}"),
+        ("possible division by zero", row + "{if a.n+ZERO>ZERO{1/a.n}else{0}}"),
+        ("possible division by zero", "const N:u64=0;record A(n:u64);enum E{One(A)}"
+                                      "fn f(e:E)->u64{match e{E.One(a) if a.n>N{1/a.n} E.One(a){1/a.n}}}"),
+    ]
 
 
 def match_rejections(label):
@@ -174,6 +207,7 @@ def cases(label, wide=True, narrow=True):
     # A diagnostic can be expected by multiple independent cases.
     failures = list(BAD.items())
     failures.extend(match_rejections(label))
+    failures.extend(constant_rejections(label))
     if narrow:
         failures.extend(NARROW_BAD)
     if seed:
@@ -184,6 +218,29 @@ def cases(label, wide=True, narrow=True):
     return programs, failures
 
 
+def constant_limits(folder):
+    # Hit the last declaration and expression slots together. Cross each
+    # limit separately so one rejection cannot mask the other.
+    chain = "const C0:u64=1;\n" + "".join(
+        f"const C{i}:u64=C{i-1}+1;\n" for i in range(1, 2048))
+
+    def read(value, depth):
+        bound = "(" * depth + value + ")" * depth
+        return f"fn read(n:u64[0..={bound}])->u64{{n}}"
+
+    def entry(value):
+        return f"fn main()->unit needs{{stdout}}{{print(read({value}))}}"
+
+    named = folder / "constant-limits.oil"
+    plain = folder / "literal-control.oil"
+    named.write_text(chain + read("C2047", 512) + entry("C2047"))
+    plain.write_text(read("2048", 0) + entry("2048"))
+    return named, plain, [
+        ("too many constants", chain + "const C2048:u64=C2047+1;" + read("C2047", 512)),
+        ("constant expression nesting limit", chain + read("C2047", 513)),
+    ]
+
+
 def exercise(tmp, label, builder, runner, *, wide=True, narrow=True, env=None, suffix=(),
              harness=None):
     def invoke(command, *, timeout=30, environment=None):
@@ -192,29 +249,39 @@ def exercise(tmp, label, builder, runner, *, wide=True, narrow=True, env=None, s
         return subprocess.run(command, env=environment, input=b"", capture_output=True,
                               timeout=timeout)
 
+    def build(source):
+        image = folder / (source.stem + (".exe" if label == "windows-x64" else ""))
+        built = invoke([*builder, source, "-o", image, *suffix])
+        if built.returncode:
+            raise RuntimeError(f"{label} failed to build {source.name}: {built}")
+        if not image.stat().st_size:
+            raise ValueError(f"{label} produced an empty {source.name} image")
+        return image
+
     folder = tmp / label
     folder.mkdir()
     programs, failures = cases(label, wide, narrow)
-    for name, expected in programs.items():
-        image = folder / (name + (".exe" if label == "windows-x64" else ""))
-        built = invoke([*builder, HERE / f"{name}.oil", "-o", image, *suffix])
-        if built.returncode:
-            raise RuntimeError(f"{label} failed to build {name}: {built}")
-        if not image.stat().st_size:
-            raise ValueError(f"{label} produced an empty {name} image")
+    sources = [(HERE / f"{name}.oil", expected) for name, expected in programs.items()]
+    named, plain, beyond_limits = constant_limits(folder)
+    sources.append((named, b"2048\n"))
+    failures.extend(beyond_limits)
+    for source, expected in sources:
+        image = build(source)
+        if source == named and image.read_bytes() != build(plain).read_bytes():
+            raise RuntimeError(f"{label} constant limits image differs from literal control")
         if runner is not None:
             result = invoke([*runner, image], environment=env, timeout=60)
             if result.returncode or result.stdout != expected:
-                raise RuntimeError(f"{label} {name} expected {expected!r}, got {result}")
+                raise RuntimeError(f"{label} {source.name} expected {expected!r}, got {result}")
     for i, (reason, source) in enumerate(failures):
         bad, dest = folder / f"bad{i}.oil", folder / "invalid"
         bad.write_text(source + " fn main()->unit{}")
         result = invoke([*builder, bad, "-o", dest, *suffix])
         if (result.returncode != 2 or result.stdout or reason.encode() not in result.stderr
                 or dest.exists()):
-            raise RuntimeError(f"{label} should reject {source} for {reason}, got {result}")
+            raise RuntimeError(f"{label} should reject {source[-240:]} for {reason}, got {result}")
     outcome = "executed" if runner is not None else "built (SKIP execution, no runner)"
-    print(f"{label}: {len(programs)} {outcome}, {len(failures)} rejected", flush=True)
+    print(f"{label}: {len(sources)} {outcome}, {len(failures)} rejected", flush=True)
 
 
 def macos_on_linux(tmp, runner, narrow):
