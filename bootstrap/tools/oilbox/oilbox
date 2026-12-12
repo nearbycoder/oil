@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+"""Build and discover private, offline Oil tools from this checkout."""
+
+import argparse
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+import tempfile
+from typing import NamedTuple
+
+
+ROOT = Path(__file__).resolve().parents[2]
+HOSTS = {("Linux", "x86_64"): "linux-x64", ("Linux", "aarch64"): "linux-arm64",
+         ("Darwin", "arm64"): "macos-arm64"}
+SCHEMA = "oil.tools.v1"
+
+
+def modules(directory, names):
+    return [f"{directory}/{name}.oil" for name in names.split()]
+
+
+class Recipe(NamedTuple):
+    sources: list
+    protocol: str
+    capabilities: str
+    needs: str
+    script: str = ""
+
+    def describe(self):
+        return {"protocol": self.protocol, "capabilities": self.capabilities.split(),
+                "needs": self.needs.split()}
+
+
+# Keep direct builds in verifier order. Script recipes list the complete
+# input set, including generators. Only these files enter the build directory.
+INDEX = modules("tools/oindex", "scan declarations links query buffer json")
+READER = "args fs native stdin stdout"
+RECIPES = {
+    "oindex": Recipe(
+        INDEX + ["tools/olint/builtins.oil"] + modules("tools/oindex", "rename main"),
+        "oil.index.v1", "--calls --refs --graph --impact --position --rename", READER),
+    "ofmt": Recipe(
+        modules("tools/ofmt", "io lex groups layout main"),
+        "oil.fmt.v1", "--check --json --edits --width --crlf", "args native stderr stdin stdout"),
+    "olint": Recipe(
+        modules("tools/oindex", "scan declarations links buffer")
+        + modules("tools/olint", "report options expressions flow builtins effects bindings analysis main"),
+        "oil.lint.v1", "--context --strict --must-use --require-labels --only --exclude", READER),
+    "odoc": Recipe(
+        modules("lib/utf8", "codec packed") + INDEX
+        + modules("tools/odoc", "search options comments render markdown versions diff main"),
+        "oil.doc.v1", "--markdown --search --signature --contract --diff --impact", READER),
+    "opack": Recipe(
+        ["lib/ascii.oil", "targets/macos/sha256.oil"]
+        + modules("tools/opack", "manifest order imports main"),
+        "oil.pack.graph.v1", "bundle list lock locked graph-locked snapshot snapshot-locked",
+        "args fs native stderr stdout", "tools/opack/build.sh"),
+    "oaddr": Recipe(
+        modules("targets/macos", "sha256 image") + modules("tools/oaddr", "map image main"),
+        "tsv", "--image --load-address --functions --lines", "args fs native stderr stdin stdout",
+        "tools/oaddr/build.sh"),
+    "olsp": Recipe(
+        ["tools/olsp/index.awk", "lib/ascii.oil", "lib/utf8/codec.oil"]
+        + modules("lib/streams", "page input records")
+        + modules("lib/json", "strings parse navigation quote")
+        + modules("tools/oindex", "scan declarations query buffer links")
+        + modules("tools/olsp", "layout transport documents navigation main"),
+        "lsp-stdio", "textDocument/documentSymbol textDocument/definition textDocument/hover",
+        "native stdin stdout", "tools/olsp/build.sh"),
+}
+
+
+def digest(data):
+    return sha256(data).hexdigest()
+
+
+def encode(value):
+    return (json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+
+def checked_seed(host):
+    path = f"seeds/oil-{host}"
+    data = (ROOT / path).read_bytes()
+    expected = [line.split()[0] for line in (ROOT / "SHA256SUMS").read_text().splitlines()
+                if line.split()[1:] == [path]]
+    if expected != [digest(data)]:
+        raise ValueError(f"{path} does not match bootstrap/SHA256SUMS")
+    return {"path": path, "sha256": expected[0]}, data
+
+
+def plan(name, host, seed):
+    recipe = RECIPES[name]
+    inputs = {path: (ROOT / path).read_bytes() for path in recipe.sources}
+    if recipe.script:
+        inputs[recipe.script] = (ROOT / recipe.script).read_bytes()
+        build = [recipe.script, name, host]
+    else:
+        build = [seed["path"], "build", *recipe.sources, "-o", name]
+        if host != "macos-arm64":
+            build.extend(["--target", host])
+    source = digest(encode([[path, digest(data)] for path, data in inputs.items()]))
+    version = digest(encode([SCHEMA, host, seed, build, source]))
+    return inputs, {**recipe.describe(), "build": build, "inputs": list(inputs),
+                    "sourceSha256": source, "version": version}
+
+
+def private_dir(path, create=False):
+    if create:
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = path.lstat()
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != 0o700):
+        raise ValueError(f"expected a private directory owned by you (mode 0700): {path}")
+
+
+def read_file(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError(f"expected a regular file: {path}")
+    return path.read_bytes()
+
+
+def receipt(image, checksum):
+    # Include the version directory so a misplaced entry is a miss too.
+    return f"{checksum}  {image.parent.name}/{image.name}\n".encode()
+
+
+def build_tool(name, inputs, build, seed, compiler, folder):
+    # Use the exact bytes we hashed, including the compiler. No caller
+    # overrides, shell startup files or build-script scratch outside the prefix.
+    with tempfile.TemporaryDirectory(dir=folder, prefix=".build-") as tmp:
+        work = Path(tmp)
+        for path, data in {**inputs, seed["path"]: compiler}.items():
+            dest = work / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+        for program in {build[0], seed["path"]}:
+            (work / program).chmod(0o700)
+        result = subprocess.run(build, cwd=work, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                env={"PATH": os.defpath, "LC_ALL": "C", "TMPDIR": tmp})
+        if result.returncode:
+            message = result.stdout.decode(errors="replace").strip()
+            raise ValueError(f"{name} build failed (exit {result.returncode}): {message}")
+        image = work / name
+        data = read_file(image)
+        if not data or not os.access(image, os.X_OK):
+            raise ValueError(f"{name} build did not produce an executable")
+        checksum = digest(data)
+        stamp = work / "sha256"
+        stamp.write_bytes(receipt(folder / name, checksum))
+        image.replace(folder / name)
+        stamp.replace(folder / "sha256")
+        return checksum
+
+
+def tool(name, host, storage, seed, compiler, install):
+    inputs, row = plan(name, host, seed)
+    folder = storage / row["version"]
+    image = folder / name
+    error = f"{name} is missing, stale or damaged. Run oilbox install"
+    if not install and not folder.exists():
+        raise ValueError(error)
+    private_dir(folder, install)
+    data = read_file(image)
+    stamp = read_file(folder / "sha256")
+    checksum = digest(data) if data else None
+    if not checksum or not os.access(image, os.X_OK) or stamp != receipt(image, checksum):
+        if not install:
+            raise ValueError(error)
+        checksum = build_tool(name, inputs, row["build"], seed, compiler, folder)
+    return {**row, "command": [str(image)], "sha256": checksum}
+
+
+def select(names, available):
+    for name in names:
+        if name not in available:
+            raise ValueError(f"unknown or unavailable tool {name!r}. Choose from {', '.join(available)}")
+    return sorted(set(names))
+
+
+def saved_tools(previous):
+    try:
+        saved = json.loads(previous)
+    except (ValueError, RecursionError):
+        return None
+    if isinstance(saved, dict) and saved.get("schema") == SCHEMA:
+        tools = saved.get("tools")
+        if isinstance(tools, dict):
+            return tools
+    return None
+
+
+def manifest(prefix, names, available, host, install):
+    path = prefix / "manifest.json"
+    storage = prefix / "oilbox-v1"
+    previous = read_file(path)
+    if not storage.exists():
+        if not install:
+            raise ValueError(f"no installation at {prefix}. Run oilbox install")
+        if previous is not None and not saved_tools(previous):
+            raise ValueError(f"refusing to replace an unrelated manifest: {path}")
+    verify_saved = not install and not names
+    if install:
+        names = names or available
+    elif verify_saved:
+        if previous is None:
+            raise ValueError("no manifest in this prefix. Run oilbox install")
+        tools = saved_tools(previous)
+        if not tools:
+            raise ValueError("invalid manifest. Run oilbox install")
+        names = select(tools, available)
+    seed, compiler = checked_seed(host)
+    private_dir(storage, install)
+    rows = {name: tool(name, host, storage, seed, compiler, install) for name in names}
+    report = encode({"schema": SCHEMA, "host": host, "prefix": str(prefix),
+                     "seed": seed, "tools": rows})
+    if verify_saved and previous != report:
+        raise ValueError("stale or damaged manifest. Run oilbox install")
+    if install and previous != report:
+        with tempfile.TemporaryDirectory(dir=prefix) as tmp:
+            staged = Path(tmp) / "manifest.json"
+            staged.write_bytes(report)
+            staged.replace(path)
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("action", choices=["list", "install", "manifest"],
+                        help="list available tools, install them, or verify installed commands")
+    parser.add_argument("--prefix", metavar="DIR", help="private directory (default: out/oilbox/HOST)")
+    parser.add_argument("tools", nargs="*", metavar="TOOL", help="select tools by name")
+    args = parser.parse_intermixed_args()
+    host = None
+    if hasattr(os, "uname"):
+        system = os.uname()
+        host = HOSTS.get((system.sysname, system.machine))
+    if not host:
+        parser.error("requires Linux x64, Linux ARM64 or Apple silicon")
+    import fcntl
+
+    available = sorted(n for n in RECIPES if n != "olsp" or host.startswith("linux-"))
+    names = select(args.tools, available)
+    if args.action == "list":
+        return encode({"schema": "oil.tools.catalog.v1", "host": host,
+                       "tools": {n: RECIPES[n].describe() for n in names or available}})
+    if args.prefix == "":
+        parser.error("expected a nonempty --prefix directory")
+    prefix = Path(args.prefix) if args.prefix else ROOT.parent / "out/oilbox" / host
+    install = args.action == "install"
+    os.umask(0o077)
+    if not install and not prefix.exists():
+        raise ValueError(f"no installation at {prefix}. Run oilbox install")
+    private_dir(prefix, install)
+    prefix = prefix.resolve(strict=True)
+    fd = os.open(prefix, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX if install else fcntl.LOCK_SH)
+        return manifest(prefix, names, available, host, install)
+    finally:
+        os.close(fd)
+
+
+if __name__ == "__main__":
+    try:
+        sys.stdout.buffer.write(main())
+    except (OSError, ValueError) as error:
+        sys.exit(f"oilbox: {error}")
