@@ -76,7 +76,11 @@ cache_publish() {
 # builds and whole-project test runners, the exact image bytes.
 cache_lookup() {
     stage=cache
-    local hashes report inputs=("$tools/oproject"/{oproject,cache.sh} seed opack "$@")
+    # Bash 3.2 on macOS re-parses "$@" inside a local array initializer.
+    # Declare separately to preserve each input as one array element.
+    local hashes report
+    local -a inputs
+    inputs=("$tools/oproject"/{oproject,cache.sh} seed opack "$@")
     # Use fixed relative names for all temporary files. Hash each input
     # separately to preserve boundaries, including those of generated files.
     # Share one set of toolchain hashes between the two focused keys.
