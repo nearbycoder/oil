@@ -244,6 +244,13 @@ pure caller without granting it filesystem access.
   the checker also counts effects in each override and the base expression,
   including a base whose optional value is replaced. A final wildcard arm also
   contributes its effects. Only identifiers can witness an effect.
+* A [native array](../../tests/native-arrays/) occupies one argument.
+  In `[read_byte(), argc()][1]`, both calls contribute effects.
+  [`array_with(a, K, value)`](../../tests/array-with/) counts all effects
+  of evaluating `a` and `value`, including the element being replaced.
+  A visible function or callback named `array_with` takes precedence.
+  An array annotation must have a constant length from 1 through 8.
+  Use `oil check` to verify element types and index bounds.
 * [Constants](../../tests/const/) supply values for unsigned bounds.
   Signed arithmetic and concrete `i64` fields are pure. Recheck signed
   intervals with the compiler. Constants, records and enums have no

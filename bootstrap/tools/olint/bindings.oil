@@ -734,13 +734,13 @@ fn plan_caps(start_at: u64, stop: u64) -> u64 needs { native } {
     cell(76)
 }
 
-// Skip nested calls and blocks in one step. A two-name loop over lines
+// Skip calls, array literals, indices and blocks in one step. A two-name loop
 // can also contain a comma at the top level of a call argument.
 fn argument_end(start_at: u64, close: u64) -> u64 needs { native } {
     set(83, start_at);
     while cell(83) < close && (first(cell(83)) != 44 || loop_comma(cell(83), close)) {
         let j = cell(83);
-        if first(j) == 40 || first(j) == 123 { set(83, mate(j)) };
+        if opening_delimiter(first(j)) { set(83, mate(j)) };
         inc(83)
     };
     cell(83)
@@ -856,7 +856,7 @@ fn non_result(value: u64, stop: u64) -> bool needs { native } {
     i >= end || option_kind(kind) || value_service(i, end) != 0 || role(before(end)) == 7 ||
         (alpha(first(i)) && first(after(i)) == 40 && after(mate(after(i))) == end &&
          !returns_result(i) && (target(i) != 0 || indirect_parameter(i) != 0 ||
-            plan_call(i) || (builtin(i) & unknown_flag()) == 0))
+            plan_call(i) || (required(i) & unknown_flag()) == 0))
 }
 
 fn let_equal(key: u64) -> u64 needs { native } {
@@ -952,7 +952,7 @@ fn schedule_let(i: u64, end: u64) -> unit needs { native } {
         set(64, value);
         while cell(64) < end && first(cell(64)) != 59 && first(cell(64)) != 125 {
             let c = first(cell(64));
-            if c == 40 || c == 123 { set(64, mate(cell(64))) };
+            if opening_delimiter(c) { set(64, mate(cell(64))) };
             inc(64)
         };
         let semi = cell(64);
@@ -988,7 +988,7 @@ fn loop_header(i: u64, end: u64) -> unit needs { native } {
                     first(j) == 125 || first(j) == 59 {
                     set(68, end)
                 } else {
-                    set(68, if first(j) == 40 { after(mate(j)) } else { after(j) })
+                    set(68, if opening_delimiter(first(j)) { after(mate(j)) } else { after(j) })
                 }
             };
             if cell(68) < end { enter_names(cell(68), after(i), after(next)) }
@@ -1242,7 +1242,7 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         finish_scope(get(4050000, cell(62)));
         if cell(104) > open { set(104, 0) }
     };
-    if c == 59 {
+    if statement_end(i) {
         if mate(i) != 0 { bind_let(mate(i), i) } else {
             // In a partial bundle a result may also be a bare statement.
             // Only the semicolon discards it. A block tail forwards it.
@@ -1289,7 +1289,7 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         if (is_name(i, "let") && (first(prev) == 123 || first(prev) == 59)) || borrow_statement(i) {
             schedule_let(i, end)
         } else {
-            let payload = (first(prev) == 60 || first(prev) == 44) && payload_annotation(i);
+            let payload = (first(prev) == 60 || first(prev) == 44 || first(prev) == 91) && payload_annotation(i);
             if cell(link(i)) == 0 && !is_name(prev, "let") && !borrow_statement(prev) &&
                 (first(prev) != 58 || argument_label(before(prev))) && !payload && !try_initializer(i) &&
                 !option_marker(i) && !wildcard_marker(i) {
@@ -1389,7 +1389,7 @@ fn scopes(d: u64) -> unit needs { native } {
                 if constructor(key) { record_arguments(key) };
                 if cell(63) == 0 && role(key) == 1 {
                     if target(key) != 0 { call_bounds(key) } else {
-                        if (cell(53) & unused_function()) != 0 && (builtin(key) & unknown_flag()) != 0 {
+                        if (cell(53) & unused_function()) != 0 && (required(key) & unknown_flag()) != 0 {
                             possible_callbacks(key, i)
                         }
                     }

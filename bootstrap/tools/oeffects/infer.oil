@@ -22,9 +22,17 @@ fn nominal_annotation(i: u64) -> bool needs { native } {
 }
 
 fn check_type(i: u64) -> unit needs { native, stdout } {
-    if !nominal_annotation(i) && type_parameter_ref(i) == 0 && !unsigned_type_at(i) && !signed_type_at(i) &&
+    let array = first(i) == 91;
+    if !array && !nominal_annotation(i) && type_parameter_ref(i) == 0 && !unsigned_type_at(i) && !signed_type_at(i) &&
         !callback_scalar_at(i, true) && !is_name(i, "result") && !typed_option_at(i) {
         reject(i, "unknown_type")
+    };
+    if array {
+        // The reader checked [u64; expression]. Require a known native width.
+        let end = array_type_end(i);
+        if end == 0 || !checked_value(wrap_add(i, 3), before(end), false) || cell(60) == 0 || cell(60) > 8 {
+            reject(i, "invalid_bound")
+        }
     };
     if unsigned_type_at(i) && !checked_bounds(i) { reject(i, "invalid_bound") };
     if typed_option_at(i) && service_type(wrap_add(i, 2)) == 0 { reject(wrap_add(i, 2), "unknown_type") };
@@ -103,8 +111,8 @@ fn check_site(d: u64, i: u64) -> unit needs { native, stdout } {
         if projection_member(i) && (kind != 7 || get(to, 10) != 3) { reject(i, "unknown_call") };
         if kind == 1 && !constructor(i) {
             let arity = if to == 0 {
-                let shape = primitive_shape(i);
-                if shape == unknown_flag() || builtin(i) == unknown_flag() { reject(i, "unknown_call") };
+                let shape = if native_array_update(i) { 3 } else { primitive_shape(i) };
+                if shape == unknown_flag() || required(i) == unknown_flag() { reject(i, "unknown_call") };
                 shape & 3
             } else { get(to, 4) };
             if argument_count(i) != arity { reject(i, "call_arity") };
@@ -146,7 +154,7 @@ fn check_body(d: u64) -> unit needs { native, stdout } {
             }
         };
         if annotation_colon(i) { check_type(after(i)) };
-        if c == 44 && (prev == 40 || prev == 44) { reject(i, "empty_argument") }
+        if c == 44 && (prev == 40 || prev == 44 || prev == 91) { reject(i, "empty_argument") }
     }
 }
 
@@ -324,7 +332,7 @@ fn witnesses(d: u64) -> unit needs { native, stdout } {
             remember(names / 1048576, 0)
         };
         if c == 125 { set(62, before(cell(62))); set(61, get(4050000, cell(62))) };
-        if c == 59 { remember(mate(i), i) };
+        if statement_end(i) { remember(mate(i), i) };
         if alpha(c) && cell(link(i)) == 0 {
             if projection_member(i) || label_callee(i) != 0 { reject(i, "unknown_member") };
             if !syntax_word(i) {

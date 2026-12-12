@@ -309,6 +309,54 @@ fn id()->unit needs{fs}{}'''], "--all")
     print("Checked bounded constants, generic records, guarded matches, options and forwarded callbacks")
 
 
+def native_arrays():
+    for path in ("tests/native-arrays/window.oil", "tests/array-with/copy.oil"):
+        rows = roundtrip([Path(path).read_bytes()], "--all", before=None)
+        assert all("fix" not in row for row in rows.values())
+        assert rows["main"]["inferred"] == ["stdout"]
+        assert rows["apply"]["inferred"] == []
+
+    # The inner literal still evaluates read(). The update evaluates argc()
+    # even though it replaces that slot, and emit() even though main reads slot 0.
+    bounds = b"const LAST:u64=1;const WIDTH:u64=LAST+1;"
+    body = b'''fn update(row:[u64;2],f:fn(u64)->u64)->[u64;(LAST+1)]{
+    array_with([f(row[0]),argc(),],LAST,emit(row[1]),)
+}
+fn emit(n:u64)->u64{print(n);n}
+fn keep(n:u64)->u64{n}
+fn read()->u64{read_byte()}
+fn main()->unit{
+    let a:[u64;WIDTH]=update([[read(),len(env("X")),][LAST],0,],keep);
+    print(a[WIDTH-2])
+}'''
+    rows = roundtrip([bounds, body], "--explain", "main")
+    assert rows["main"]["chains"] == {
+        "native": ["main", "read", "read_byte"], "stdin": ["main", "read", "read_byte"],
+        "stdout": ["main", "update", "emit", "print"], "args": ["main", "update", "argc"],
+        "env": ["main", "env"]}
+    assert rows["update"]["fix"]["byte"] == body.index(b"]{") + 1
+    assert rows["update"]["via"] == [
+        {"effects": ["args"], "byte": body.index(b"argc"), "builtin": "argc"},
+        {"effects": ["stdout"], "byte": body.index(b"emit"), "call": "emit"}]
+
+    # A forward declaration overrides the native operation, including its arity.
+    rows = roundtrip([b'''fn main()->unit{print(array_with([1,2][0]))}
+fn array_with(n:u64)->u64{wrap_add(n,argc())}'''], "--explain", "main")
+    assert rows["main"]["chains"]["args"] == ["main", "array_with", "argc"]
+
+    # A branch inside the initial array must not steal the fold's bindings.
+    before = b'''// ovis export update
+const LAST:u64=1;
+fn update(a:[u64;2])->[u64;LAST+1] needs{args}{
+    fold i in range(1) with row=[if true{0}else{a[0]},a[LAST]]{array_with(row,0,i)}
+}
+fn main()->unit{}'''
+    after = before.replace(b"true{0}", b"true{argc()}")
+    changes, _, _ = compare([before], [after], 1, compiles=(None, None))
+    assert changes["update"]["added"] == ["args"]
+    print("Checked array declarations, nested literals, constant indices and eager updates")
+
+
 def plans():
     rows = roundtrip([b'''fn main()->unit {
     let idle=defer(unused, argc());
@@ -786,6 +834,15 @@ def failures():
         (b"const N:u64=1/0;fn main()->unit needs{fs}{}", "invalid_constant"),
         (b"const N:u64=1;fn f(N:u64)->unit{}", "shadowed_binding"),
         (b"fn f(x:u8[0..=MISSING])->unit{}", "invalid_bound"),
+        (b"fn f(x:[u64;MISSING])->unit{}", "invalid_bound"),
+        (b"fn f()->[u64;0]{[1]}", "invalid_bound"),
+        (b"fn f()->unit{let a:[u64;8+1]=[0];}", "invalid_bound"),
+        (b"fn f()->u64{[,1][0]}", "empty_argument"),
+        (b"fn f()->u64{[0,missing()][0]}", "unknown_call"),
+        (b"fn f()->u64{[0,argc(1)][0]}", "call_arity"),
+        (b"fn f()->u64{array_with([1,2],0)[0]}", "call_arity"),
+        (b"fn f()->u64{array_with([1,2],0,1,2)[0]}", "call_arity"),
+        (b"fn f()->u64{array_with([1,2],0,missing())[1]}", "unknown_call"),
         (b"record Pair<T>(x:T);fn f(x:Pair)->unit{}", "invalid_record_type"),
         (b"record Pair<T>(x:T);fn f(x:Pair<Unknown>)->unit{}", "unknown_type"),
         (b"fn f()->option<slice>{none}", "unknown_type"),
@@ -859,6 +916,7 @@ def limits():
 if __name__ == "__main__":
     examples()
     language_features()
+    native_arrays()
     plans()
     primitives()
     graph()

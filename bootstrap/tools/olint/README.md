@@ -323,6 +323,15 @@ cross-file values, overdeep expressions and invalid initializers leave
 the value unknown. Use `oil check` to validate imports, expression
 limits, runtime arithmetic and bounds that depend on local control flow.
 
+For [native arrays](../../tests/native-arrays/), the linter treats
+`apply([a, b], f)` as a two-argument call and checks `f` against its
+callback parameter. All elements contribute effects, even for an
+immediate read such as `[read_byte(), 0][1]`. The native
+[`array_with` operation](../../tests/array-with/) adds only the effects
+of its operands. A visible function or callback with that name keeps
+its own signature. Use `oil check` for array lengths, element types and
+constant index bounds.
+
 For [scalar options](../../tests/option/), the linter recognizes
 `option<u64>`, `option<bool>` and `option<bytes>`. It follows declared
 types, direct `some` constructors, field projections, aliases and

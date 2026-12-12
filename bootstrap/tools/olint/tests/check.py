@@ -1177,6 +1177,40 @@ def pure_callbacks():
     check(b"fn f(g:fn()->u64)->result{let n=try g();ok(n)}", [("invalid-try", b"try")])
 
 
+def native_arrays():
+    strict = ("--strict", "--must-use")
+    for path in ("tests/native-arrays/window.oil", "tests/array-with/copy.oil"):
+        check(Path(path).read_bytes(), [], strict)
+
+    source = b'''const LAST:u64=1;
+record R(value:u64);
+fn apply(pair:[u64;2],f:fn(u64)->u64)->[u64;LAST+1]{
+    [f([pair[0],pair[LAST],][0]),pair[0]]
+}
+fn keep(x:u64)->u64{x}
+fn main()->unit needs{native,stdout,args}{
+    let row:[u64;2]=apply([[cell(0),argc()][LAST],1,],keep);
+    let v=R(value:[row[1],row[0]][0]);
+    print(array_with(row,LAST,cell(v.value))[0])
+}'''
+    compiler_check(source, args=("--must-use", "--strict-borrows"))
+    check(source, [], strict)
+    # A literal is one argument. The callback that follows still gets checked.
+    bad = source.replace(b"keep(x:u64)->u64{x}", b"keep(x:bool)->u64{0}")
+    compiler_check(bad, "callback type mismatch")
+    check(bad, [("callback-mismatch", b"keep")], strict)
+    missing = source.replace(b"native,stdout,args", b"stdout,fs")
+    rows = check(missing, [("unused-effect", b"fs"), ("missing-effect", b"cell"),
+                           ("missing-effect", b"argc"), ("missing-effect", b"cell")], strict)["diagnostics"]
+    assert [row["missing"] for row in rows[1:]] == [["native"], ["args"], ["native"]]
+
+    # The element type is not a read. A same-named function retains its effects.
+    check(b"fn get(u64:u64)->u64{let a:[u64;2]=[1,2];a[0]}", [("unused-parameter", b"u64")], strict)
+    check(b"fn f()->u64{array_with(1)}fn array_with(n:u64)->u64 needs{args}{wrap_add(n,argc())}",
+          [("missing-effect", b"array_with")], strict)
+    check(b"fn f()->result{let v=try array_with([1,2],1,3);ok(v[0])}", [("invalid-try", b"try")])
+
+
 def records():
     # The reference compiler can also check snippets with no native main.
     def reference(source, error=None):
@@ -2005,6 +2039,7 @@ if __name__ == "__main__":
     option_values()
     option_fields()
     pure_callbacks()
+    native_arrays()
     records()
     record_updates()
     enums()

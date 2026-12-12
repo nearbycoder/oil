@@ -6,7 +6,7 @@ fn lint_update_start(i: u64) -> bool needs { native } {
 }
 
 // Reuse the indexer's delimiter stack after parsing. Call links occupy
-// identifier tokens only. Parentheses and braces can each use both links.
+// identifier tokens only. Pair parentheses, brackets and braces both ways.
 fn pair_delimiters(d: u64) -> unit needs { native } {
     let outer = get(d, 2);
     for j in range(wrap_add(body_length(d), 2)) {
@@ -19,11 +19,11 @@ fn pair_delimiters(d: u64) -> unit needs { native } {
             if first(open) == 40 && !constructor(callee) &&
                 (target(callee) != 0 || !record_name(callee)) { note(i, invalid_update()) }
         };
-        if c == 40 || c == 123 {
+        if opening_delimiter(c) {
             put(4050000, cell(12), i);
             inc(12)
         };
-        if c == 41 || c == 125 {
+        if closing_delimiter(c) {
             set(12, wrap_sub(cell(12), 1));
             let open = get(4050000, cell(12));
             set(link(open), i);
