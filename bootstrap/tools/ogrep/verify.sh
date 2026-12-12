@@ -10,7 +10,7 @@ esac
 sha256sum -c SHA256SUMS
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-sources=(lib/utf8/unicode/fold_data.oil lib/utf8/unicode/classify.oil
+sources=(lib/utf8/unicode/fold_data.oil lib/utf8/unicode/classify.oil lib/utf8/unicode/category.oil
          tools/ogrep/options.oil tools/ogrep/regex.oil tools/ogrep/search.oil
          tools/ogrep/main.oil tools/ogrep/paths.oil tools/ogrep/entry.oil)
 compiler=./seeds/oil-$host
