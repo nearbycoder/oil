@@ -175,6 +175,14 @@ def verify(tmp):
     check("--files", "-g", "*.RS", "--glob-case-insensitive", "src", files=globs)
     check("--files", "--glob-case-insensitive", "-g", "*.RS", "--no-glob-case-insensitive", "src", files=globs)
     check("--files", "--iglob", "*.RS", "--no-glob-case-insensitive", "src", files=globs)
+    for flags in [("--iglob", "*.rs", "-g", "!*.rs"), ("-g", "!*.rs", "--iglob", "*.rs"),
+                  ("--iglob", "!*.rs", "-g", "*.rs"), ("--iglob", "*.rs", "-g", "!*.rs", "--iglob", "!a.*"),
+                  ("--iglob", "*.rs", "-g", "!*.rs", "--glob-case-insensitive"),
+                  ("--iglob", "!*.rs", "-g", "*.rs", "--glob-case-insensitive")]:
+        check("--files", *flags, "src", files=globs)
+    for flags in [("--ignore-file", "ex", "--ignore-file-case-insensitive"),
+                  ("--ignore-file-case-insensitive", "--ignore-file", "ex")]:
+        check("--files", *flags, "src", files={**globs, "ex": b"*.rs\n"})
     globs["src/sub/dir/t.rs"] = b"X"
     globs["src/dir/deep/file.rs"] = b"X"
     for pattern in ("src/*.rs", "/src/*.rs", "src/**/x.rs", "src/**/f.rs", "src/**/dir/**",

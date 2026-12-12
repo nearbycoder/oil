@@ -1257,7 +1257,7 @@ fn path_ignore_decision(name: u64, n: u64, directory: bool) -> u64 needs { nativ
             let first = cell(wrap_add(rule, 3));
             let size = cell(wrap_add(rule, 4));
             let mode = cell(wrap_add(rule, 5));
-            if path_test_rule(first, size, mode, origin, name, n, directory, cell(181) == 1) {
+            if path_test_rule(first, size, mode, origin, name, n, directory, priority != 0 && cell(181) == 1) {
                 path_set(2600024, wrap_add(priority, 1));
                 path_set(2600025, mode & 3)
             }
@@ -1288,13 +1288,17 @@ fn path_filter(name: u64, count: u64, directory: bool) -> bool needs { native } 
         let size = cell(base);
         let mode = cell(wrap_add(base, 1));
         let pattern = wrap_add(base, 2);
-        if mode != 0 && path_test_rule(pattern, size, mode, 2601000, name, count, directory, cell(185) == 1 || (mode & 4) != 0) {
-            path_set(2600014, mode & 3)
+        // ripgrep groups --iglob overrides after ordinary globs regardless
+        // of argument order. Global case folding does not change the group.
+        let explicit_fold = (mode & 4) != 0;
+        if mode != 0 && (explicit_fold || cell(2600014) < 4) &&
+            path_test_rule(pattern, size, mode, 2601000, name, count, directory, cell(185) == 1 || explicit_fold) {
+            path_set(2600014, mode & 7)
         };
         path_set(2600013, wrap_add(pattern, size))
     };
     let decision = cell(2600014);
-    if decision != 0 { decision == 1 } else {
+    if decision != 0 { (decision & 3) == 1 } else {
         if !directory && cell(2600011) != 0 { false } else {
             let rule = path_ignore_decision(name, count, directory);
             if rule == 2 { false } else {
