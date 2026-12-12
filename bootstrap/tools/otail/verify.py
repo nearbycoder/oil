@@ -4,6 +4,8 @@ import os
 import select
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 COMMAND = sys.argv[1:]
 ENV = dict(os.environ, LC_ALL="C")
@@ -11,15 +13,15 @@ ENV.pop("POSIXLY_CORRECT", None)
 cases = 0
 
 
-def run(command, args, data):
+def run(command, args, data, cwd=None):
     return subprocess.run([*command, *args], input=data, capture_output=True,
-                          timeout=15, env=ENV)
+                          timeout=15, env=ENV, cwd=cwd)
 
 
-def check(args, data=b"", status=0):
+def check(args, data=b"", status=0, cwd=None):
     global cases
-    reference = run(["tail"], args, data)
-    actual = run(COMMAND, args, data)
+    reference = run(["tail"], args, data, cwd)
+    actual = run(COMMAND, args, data, cwd)
     if (reference.returncode != status or actual.returncode != status
             or actual.stdout != reference.stdout
             or bool(actual.stderr) != bool(reference.stderr)):
@@ -116,6 +118,36 @@ def live_pipe_cases():
                     proc.kill()
 
 
+def file_cases():
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        pipe = b"stdin\nbytes\xff\0last"
+        (root / "first").write_bytes(bytes(range(256)) * 1111 + b"\nend")
+        (root / "second").write_bytes(b"other\nline\0\xff\n")
+        (root / "empty").touch()
+        names = ["-n", "has spaces", "it's", "a'b $", "ab\tcd\n", "#tag", "Ã", "a:b"]
+        for name in names:
+            (root / name).write_bytes(b"named\n")
+        for args in (
+            ["first"], ["-c65536", "first"], ["-n1000", "first", "second"],
+            ["first", "-n2", "second"], ["-z", "first", "-c", "12", "empty"],
+            ["-q", "first", "second"], ["-v", "empty"], ["-qv", "first"],
+            ["-vq", "first", "first"], ["-vn+2", "first", "second"],
+            ["-vn0", "first", "missing"], ["-c0", "missing"], ["-v"], ["-"],
+            ["-v", "-"], ["-", "-"], ["first", "-", "second", "-"],
+            ["-zn2", "first", "second", "-"], ["-c+3", "second", "-", "second"],
+            ["--", *names], ["-v", "--", "-n"], ["--", "-"], ["-v", "--"],
+        ):
+            check(args, pipe, cwd=root)
+        for args in (["missing"], [""], ["."], [".", "second"], ["-v", "missing"],
+                     ["missing", "second"], ["second", "missing", "first"],
+                     ["missing", "-", "second"], ["-c+1", ".", "empty"],
+                     ["-c1", ".", "second"], ["-n+2", ".", "second"],
+                     ["-n+1", ".", "first"], ["-n+2", "missing", "second"],
+                     ["-q", "missing", "second"], ["first", "-n", "bad"]):
+            check(args, pipe, 1, cwd=root)
+
+
 def capacity_cases():
     limit = 16 * 1024 * 1024
     prefix = b"x" * (limit - 4)
@@ -133,5 +165,6 @@ if __name__ == "__main__":
     record_cases()
     capacity_cases()
     start_cases()
+    file_cases()
     live_pipe_cases()
     print(f"otail passed {cases} GNU tail comparisons on {COMMAND[-1]}")

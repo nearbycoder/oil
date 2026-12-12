@@ -1,0 +1,76 @@
+// Assemble a header in the unused start of the ring before reading data.
+// A successful Linux open bounds the name to 4095 bytes.
+fn append_byte(c: u64) -> unit needs { native } {
+    let saved = packed_set(cell(17), c);
+    set(17, wrap_add(cell(17), 1))
+}
+
+fn append_text(text: bytes) -> unit needs { native } {
+    for i in range(len(text)) { append_byte(byte_or(text, i, 0)) }
+}
+
+fn escape_byte(c: u64) -> unit needs { native } {
+    append_byte(92);
+    if c >= 7 && c <= 13 {
+        append_byte(byte_or("abtnvfr", wrap_sub(c, 7), 0))
+    } else {
+        append_byte(48 + ((c / 64) & 7));
+        append_byte(48 + ((c / 8) & 7));
+        append_byte(48 + (c & 7))
+    }
+}
+
+fn single_byte_locale() -> bool needs { env } {
+    let locale = if len(env("LC_ALL")) != 0 { env("LC_ALL") } else {
+        if len(env("LC_CTYPE")) != 0 { env("LC_CTYPE") } else { env("LANG") }
+    };
+    equal(locale, "") || equal(locale, "C") || equal(locale, "POSIX")
+}
+
+fn escaped(c: u64, ascii: bool) -> bool {
+    c < 32 || c == 127 || (ascii && c > 127)
+}
+
+// GNU tail uses shell-style quoting in headers. A plain apostrophe can
+// use double quotes unless there are also shell metacharacters.
+fn quote_style(name: bytes, ascii: bool) -> u64 {
+    let size = len(name);
+    let flags = fold i in range(size) with state = 0 {
+        let c = byte_or(name, i, 0);
+        let meta = c == 33 || c == 34 || c == 36 || c == 38 || (c >= 40 && c <= 42) ||
+                   (c >= 59 && c <= 63) || c == 91 || c == 92 || c == 94 || c == 96 || c == 124;
+        let special = (i == 0 && (c == 35 || c == 126)) || (size == 1 && (c == 123 || c == 125));
+        let single = escaped(c, ascii) || meta || special;
+        let quote = single || c == 32 || c == 58;
+        let inhibit_double = single || c == 35 || c == 126 || c == 123 || c == 125;
+        let add = if quote { 1 } else { 0 };
+        let apostrophe = if c == 39 { 2 } else { 0 };
+        state | add | apostrophe | if inhibit_double { 4 } else { 0 }
+    };
+    if (flags & 3) == 0 { 0 } else { if (flags & 6) == 2 { 34 } else { 39 } }
+}
+
+fn header(name: bytes) -> unit needs { native, env, stdout, stderr } {
+    let ascii = single_byte_locale();
+    let quote = quote_style(name, ascii);
+    set(17, base());
+    if cell(8) == 1 { append_byte(10) };
+    set(8, 1);
+    append_text("==> ");
+    if quote != 0 { append_byte(quote) };
+    let in_escape = fold i in range(len(name)) with active = false {
+        let c = byte_or(name, i, 0);
+        if escaped(c, ascii) {
+            if !active { append_text("'$'") };
+            escape_byte(c);
+            true
+        } else {
+            if active { append_text("''") };
+            if c == 39 && quote == 39 { append_text("'\\''") } else { append_byte(c) };
+            false
+        }
+    };
+    if quote != 0 { append_byte(quote) };
+    append_text(" <==\n");
+    emit(base(), wrap_sub(cell(17), base()))
+}

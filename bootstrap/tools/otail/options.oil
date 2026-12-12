@@ -1,5 +1,7 @@
 // 0 count, 1 byte mode, 2 delimiter, 3 next argument, 4 from start.
-// Cells 10 onwards are stream scratch space.
+// 5 file count, 6 headers (auto, quiet, verbose), 7 end of options,
+// 8 prior header, 9 exit status, 10..15 stream, 16 last stdin index,
+// 17 header cursor, 64..4159 file argument indices.
 fn set(index: u64, value: u64) -> unit needs { native } {
     let saved = put_cell(index, value);
 }
@@ -50,7 +52,11 @@ fn cluster(word: bytes, index: u64) -> unit needs { native, args, stderr } {
                 set(1, if key == 99 { 1 } else { 0 });
                 true
             } else {
-                if key == 122 { set(2, 0) } else { invalid("unsupported option ", word) };
+                if key == 122 { set(2, 0) } else {
+                    if key == 113 { set(6, 1) } else {
+                        if key == 118 { set(6, 2) } else { invalid("unsupported option ", word) }
+                    }
+                };
                 false
             }
         }
@@ -63,8 +69,14 @@ fn options() -> unit needs { native, args, stderr } {
     for i in range(argc()) {
         if i >= cell(3) {
             let word = arg(i);
-            if byte_or(word, 0, 0) != 45 || len(word) < 2 { invalid("unexpected operand ", word) };
-            cluster(word, i)
+            if cell(7) == 1 || byte_or(word, 0, 0) != 45 || equal(word, "-") {
+                if cell(5) == 4096 { invalid("too many file operands", "") };
+                if equal(word, "-") { set(16, cell(5)) };
+                set(wrap_add(64, cell(5)), i);
+                set(5, wrap_add(cell(5), 1))
+            } else {
+                if equal(word, "--") { set(7, 1) } else { cluster(word, i) }
+            }
         }
     }
 }

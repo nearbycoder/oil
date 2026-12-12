@@ -31,3 +31,14 @@ A leading plus starts at the given one-based position, for example
 `-n +2`, `-zn+3` or `-c+65537`. Positions +0 and +1 both select all input.
 This mode skips the prefix and streams the rest through a 64 KiB buffer
 without a result size limit. A plain zero suffix exits without reading.
+
+Supply up to 4096 files in command-line order. With no file, or for each
+`-`, the command reads stdin at its current position. Use `--` before names
+that begin with a dash. The command shows headers for multiple operands,
+`-q` suppresses them and `-v` forces them. Headers use GNU coreutils 9.12
+shell-style quoting, including `'standard input'`. The C locale escapes
+non-ASCII bytes. Other locales assume printable non-ASCII filenames.
+
+An open failure sets status 1 and processing continues with later files.
+Diagnostics use otail's own wording. A read error in byte mode or while
+streaming after a prefix skip stops processing, as does a write error.

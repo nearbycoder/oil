@@ -1,9 +1,48 @@
-fn main() -> unit needs { native, args, stdin, stdout, stderr } {
-    options();
+fn stream(name: bytes) -> unit needs { native, env, stdin, stdout, stderr } {
+    if cell(6) == 2 || (cell(6) == 0 && cell(5) > 1) { header(name) };
     if cell(4) == 1 {
-        from_start("standard input", cell(0))
+        from_start(name, cell(0))
     } else {
-        if cell(0) != 0 { suffix("standard input", cell(0)) }
+        suffix(name, cell(0))
+    }
+}
+
+fn file(name: bytes) -> unit needs { native, env, fs, stdin, stdout, stderr } {
+    match redirect_input(name) {
+        ok(opened) { stream(name) }
+        err(code) { input_error("cannot open ", name) }
+    }
+}
+
+// Save the original descriptor only when a later "-" still needs it.
+// Repeated "-" operands share one input position.
+fn operand(name: bytes, index: u64) -> unit needs { native, env, fs, stdin, stdout, stderr } {
+    if equal(name, "-") {
+        stream("standard input")
+    } else {
+        if index < cell(16) {
+            match stdin_save() {
+                ok(saved) {
+                    file(name);
+                    match stdin_restore() {
+                        ok(restored) {}
+                        err(code) { invalid("cannot restore standard input", "") }
+                    }
+                }
+                err(code) { invalid("cannot save standard input", "") }
+            }
+        } else {
+            file(name)
+        }
+    }
+}
+
+fn main() -> unit needs { native, env, fs, args, stdin, stdout, stderr } {
+    options();
+    if cell(0) == 0 && cell(4) == 0 { process_exit(0) };
+    if cell(5) == 0 { stream("standard input") };
+    for i in range(cell(5)) {
+        operand(arg(cell(wrap_add(64, i))), i)
     };
     process_exit(cell(9))
 }
