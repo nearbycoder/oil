@@ -1,5 +1,7 @@
 // Two opaque references stay in locals. The caller saves handle copies in
 // [0,10), outside the scheduler [10,47), scopes [47,63) and table [63,124).
+// Cell 124 counts calls, including polls that consume no scheduler credit.
+const POLLS: u64 = 124;
 record Fixture(s: u64, table: u64, input: u64);
 enum Command { Call(bytes) }
 
@@ -75,8 +77,13 @@ fn tag(s: u64, r: result<ScheduleRef, u64>) -> unit needs { native, stdout } {
     match r { ok(job) { number(schedule_tag(s, job)) } err(e) { write("!"); write(e) } }
 }
 
+fn counted_next(s: u64) -> result<ScheduleEvent, u64> needs { native } {
+    let saved = put_cell(POLLS, wrap_add(cell(POLLS), 1));
+    schedule_next(s)
+}
+
 fn poll(s: u64) -> unit needs { native, stdout } {
-    match schedule_next(s) {
+    match counted_next(s) {
         err(e) { write("!"); write(e) }
         ok(event) {
             match event {
@@ -111,7 +118,25 @@ fn inspect(f: Fixture, a: ScheduleRef, b: ScheduleRef) -> unit needs { native, s
         write(" ");
         if h == 0 { write("-") } else { number(own_get(f.table, h, 0)) }
     };
-    print("")
+    write(" "); print(cell(POLLS))
+}
+
+// A blocked owner can outlive every batch. Bound the caller's work even
+// if every poll is Idle or Exhausted. Finish on the first successful join.
+fn retry(f: Fixture, a: ScheduleRef, b: ScheduleRef, job: ScheduleRef, limit: u64)
+    -> unit needs { native, stdout } {
+    if limit > 64 { let bad = fault("retry limit", limit); };
+    for i in range(limit) {
+        poll(f.s); inspect(f, a, b);
+        number(schedule_cancel(f.s, job)); inspect(f, a, b);
+        number(schedule_release(f.s, job)); inspect(f, a, b);
+        let joined = schedule_join(f.s, job);
+        outcome(joined); inspect(f, a, b);
+        match joined {
+            ok(value) { break }
+            err(e) { if e != 16 { break } }
+        }
+    }
 }
 
 // Reoccupy both scopes, both scheduler slots, all three payload words
@@ -186,9 +211,12 @@ fn main() -> unit needs { native, args, stdout } {
         let op = arg(at);
         let x = argument(wrap_add(at, 1));
         let y = argument(wrap_add(at, 2));
-        if equal(op, "reuse") { reuse(f, a, b) } else {
-            act(f, if x == 0 { a } else { b }, op, x, y);
-            inspect(f, a, b)
+        let job = if x == 0 { a } else { b };
+        if equal(op, "retry") { retry(f, a, b, job, y) } else {
+            if equal(op, "reuse") { reuse(f, a, b) } else {
+                act(f, job, op, x, y);
+                inspect(f, a, b)
+            }
         }
     }
 }

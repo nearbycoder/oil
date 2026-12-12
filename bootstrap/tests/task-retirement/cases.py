@@ -6,7 +6,7 @@ from model import MAX, Invalid
 ARITY = {
     "setup": 2, "pin": 1, "unpin": 1, "replace": 2, "drop": 1,
     "begin": 2, "poll": 0, "sleep": 2, "read": 2, "success": 2, "failure": 2,
-    "at": 2, "cancel": 1, "all": 0, "release": 1, "join": 1, "reuse": 0,
+    "at": 2, "cancel": 1, "all": 0, "release": 1, "join": 1, "reuse": 0, "retry": 2,
 }
 
 
@@ -52,6 +52,40 @@ def drain(first, pinned, replaced):
 
 def case(header, body, first=0, pinned=(), replaced=()):
     return parse(", ".join([header, *body, *drain(first, pinned, replaced)]))
+
+
+def blocked_cases():
+    # Each prefix is a complete test with no unpin or forced drain. Run
+    # it again in a fresh process with a late release and full refill.
+    for j, credits, limit in product(range(2), (0, 3), (0, 1, 8, 64)):
+        peer = 1 - j
+        header = "0 1 2 4" if j == 0 else "2 4 0 1"
+        for finish in (f"begin 0 1, poll, read {j} 0", f"begin 0 1, poll, read {j} 1",
+                       f"begin 0 1, poll, cancel {j}", "begin 1 1, poll",
+                       f"at {j} 1, at {j} 1, begin 1 1, poll", "all"):
+            both = finish == "all"
+            held = (j, peer) if both else (j,)
+            body = [header, "setup 0 0", "setup 1 0", *(f"pin {k}" for k in held),
+                    finish, f"release {j}", f"join {j}", f"retry {j} 2"]
+            # With one blocker these polls promote and dispatch the peer.
+            # Cancel the open turn and join it behind the blocked head.
+            body += ["begin 2 2", f"retry {j} 2", "all", "all"]
+            if both:
+                body.append(f"retry {peer} 2")
+            else:
+                body += [f"release {peer}", f"join {peer}", f"join {peer}"]
+            body += [f"begin {MAX} {credits}", *(f"retry {k} {limit}" for k in held)]
+            yield (*parse(", ".join(body)), held)
+
+            # A clean retry must stop after one poll even with 64 allowed.
+            # Unpinning alone does not detach a scope. Check the other
+            # blocked owner again after consuming its successor.
+            if both:
+                body += [f"unpin {peer}", f"join {peer}", f"retry {peer} 64",
+                         f"join {peer}", f"retry {j} 2"]
+            body += [f"unpin {j}", f"join {j}", f"retry {j} 64", f"join {j}",
+                     f"release {j}", f"cancel {j}", "all", "reuse"]
+            yield (*parse(", ".join(body)), ())
 
 
 def cases():

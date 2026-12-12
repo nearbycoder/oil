@@ -11,7 +11,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 BOOT = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(HERE.parent)]
-from cases import cases, describe, parse
+from cases import blocked_cases, cases, describe, parse
 from generics.verify import hosts
 from model import FIELDS, REFILL, TRACKED, Invalid, predict
 from targets.check_elf import check_elf
@@ -23,6 +23,7 @@ LIBS = ("ascii", "parse_u64", "tasks/tasks", "deadline/deadline", "schedule/sche
 
 def compile_probe(folder, runners, targets, change=None):
     sources = {lib: BOOT / "lib" / (lib + ".oil") for lib in LIBS}
+    sources["probe"] = HERE / "probe.oil"
     if change:
         lib, before, after = change
         original = sources[lib].read_text()
@@ -33,7 +34,7 @@ def compile_probe(folder, runners, targets, change=None):
             (folder / queue.name).write_bytes(queue.read_bytes())
         sources[lib] = folder / sources[lib].name
         sources[lib].write_text(original.replace(before, after))
-    inputs = [*sources.values(), HERE / "probe.oil"]
+    inputs = sources.values()
     images = {}
     for host, runner in runners.items():
         compiler = [*runner, BOOT / "seeds" / f"oil-{host}"]
@@ -65,7 +66,7 @@ def compile_probe(folder, runners, targets, change=None):
 
 def compare(command, header, actions):
     """First discrepancy is keyed by operation, field and both exact values."""
-    expected = predict(header, actions)
+    steps, expected = predict(header, actions)
     argv = [*command, *map(str, header), *(str(n) for action in actions for n in action)]
     try:
         p = subprocess.run(argv, capture_output=True, timeout=5)
@@ -74,8 +75,8 @@ def compare(command, header, actions):
     rows = p.stdout.decode("ascii", "backslashreplace").splitlines(keepends=True)
     observed = []
     for index, (line, wanted) in enumerate(zip(rows, expected)):
-        op = "new" if not index else actions[min(index, len(actions)) - 1][0]
-        fields = FIELDS if index <= len(actions) else REFILL
+        op = "new" if not index else steps[min(index, len(steps)) - 1][0]
+        fields = FIELDS if index <= len(steps) else REFILL
         values = line.split()
         observed.append(dict(zip(fields, values)))
         if line != " ".join(wanted) + "\n":
@@ -87,7 +88,7 @@ def compare(command, header, actions):
         return ("process", "status/stderr", "0, empty", f"{p.returncode}, {p.stderr!r}"), []
     if len(rows) != len(expected):
         return ("process", "lines", str(len(expected)), str(len(rows))), []
-    return None, observed
+    return None, (steps, observed)
 
 
 def edits(header, actions):
@@ -119,11 +120,14 @@ def reduce_case(command, header, actions, difference):
             return header, actions
 
 
-def account(actions, rows, totals):
+def account(steps, rows, totals, held):
     """Count actual transitions by handle identity, independently of return status."""
     live = set()
     joined = set()
-    for (op, j, _), before, after in zip(actions, rows, rows[1:]):
+    stale_joins = set()
+    busy = Counter()
+    totals["actions"] += len(steps)
+    for (op, j, _), before, after in zip(steps, rows, rows[1:]):
         for job in (0, 1):
             for handle in TRACKED:
                 key = handle + str(job)
@@ -138,11 +142,16 @@ def account(actions, rows, totals):
                 else:
                     assert before[key] == after[key]
         result = after["return"]
+        if op == "release" and result == "!6":
+            busy[j] += 1
         if op == "join" and not result.startswith("!"):
             assert j not in joined and result == before[f"outcome{j}"]
             assert not any(name + str(j) in live for name in TRACKED)
             joined.add(j)
             totals[result if result.startswith("stopped=") else result.split("=")[0]] += 1
+        elif op == "join" and j in joined:
+            assert result == "!116"
+            stale_joins.add(j)
         if op == "setup" and result.startswith("!"):
             totals["rollback"] += 1
         if op == "poll":
@@ -150,6 +159,26 @@ def account(actions, rows, totals):
         if op == "reuse":
             assert not live and joined == {0, 1}
             totals["reused"] += 1
+
+    if held is None:  # A replay may be an arbitrary prefix.
+        return
+    # Keep the published per-trace bounds independent of the scheduler's
+    # remaining credit and of the model's decision to continue retrying.
+    assert len(steps) <= 573 and int(rows[len(steps)]["polls"]) <= 138
+    for j in (0, 1):
+        assert sum(op == "release" and x == j for op, x, _ in steps) <= 73
+    assert joined == stale_joins == {0, 1} - set(held)
+    assert live == {f"owner{j}" for j in held}
+    if held:
+        last = rows[-1]
+        assert last["count"] == str(len(held)) and last["deadline"] == "!11"
+        assert last["head"] == str(held[0])
+        for j in held:
+            assert busy[j] >= 2 and last[f"pin{j}"] == last[f"owner{j}"] == str(70 + j)
+        totals["blocked"] += 1
+        totals["held"] += len(held)
+    else:
+        assert steps[-1][0] == "reuse"
 
 
 # Successful compilation is mandatory. Only a specific observable runtime
@@ -171,6 +200,23 @@ CONTROLS = {
                      "_schedule_charge(s, work, ScheduleEvent.Idle(now))"),
                     "0 2 0 3, begin 0 1, all, all, poll, poll",
                     ("poll", "budget", "1", "0")),
+    "lost-busy": (("tasks/scope", "if code == 4 { _task_set",
+                   "if code == 4 || code == 6 { _task_set"),
+                  "0 3 0 3, setup 0 0, pin 0, all, retry 0 2, join 0",
+                  ("release", "return", "!6", "0")),
+    "extra-poll": (("probe", "poll(f.s); inspect(f, a, b);",
+                    "if i > 0 { match counted_next(f.s) { ok(event) {} err(e) {} } }; "
+                    "poll(f.s); inspect(f, a, b);"),
+                   "0 3 0 3, setup 0 0, pin 0, all, begin 0 1, retry 0 2, join 0",
+                   ("poll", "polls", "2", "3")),
+    "duplicate-join": (("schedule/schedule",
+                        "let state = try task_state(g, task);\n    let payload = try task_join(g, task);\n"
+                        "    ok(_schedule_outcome(state, payload))",
+                        "match task_state(g, task) { err(e) { ok(ScheduleOutcome.Stopped(125)) } "
+                        "ok(state) { let payload = try task_join(g, task); "
+                        "ok(_schedule_outcome(state, payload)) } }"),
+                       "0 3 0 3, setup 0 0, pin 0, all, retry 0 2, unpin 0, retry 0 2, join 0",
+                       ("join", "return", "!116", "stopped=125")),
 }
 
 
@@ -186,7 +232,7 @@ def controls(tmp, runners, targets, baseline):
             h, a = reduce_case(command, header, actions, diff)
             assert len(a) < len(actions) and compare(command, h, a)[0] == wanted
             assert compare(baseline[target], h, a)[0] is None, (name, target, h, a)
-            print(f"{target} detected {name} in {len(a)} actions ({describe(h, a)})")
+            print(f"{target} detected {name} in {len(a)} commands ({describe(h, a)})")
 
 
 def verify(target, command, traces, replay):
@@ -194,14 +240,18 @@ def verify(target, command, traces, replay):
     if replay:
         print(target)
         print(" ".join(FIELDS))
-    for header, actions in traces:
-        diff, rows = compare(command, header, actions)
+    for header, actions, held in traces:
+        diff, observed = compare(command, header, actions)
         if diff:
-            h, a = reduce_case(command, header, actions, diff)
             op, field, want, got = diff
+            # Do not turn one hung probe into a timeout for each edit.
+            h, a = header, actions
+            if field != "timeout":
+                h, a = reduce_case(command, header, actions, diff)
             raise SystemExit(f"{target} {op} {field} expected {want}, got {got}\n"
                              f"Replay with --replay '{describe(h, a)}'")
-        account(actions, rows, totals)
+        steps, rows = observed
+        account(steps, rows, totals, held)
         if replay:
             for row in rows:
                 if "cancelled" in row:
@@ -209,16 +259,17 @@ def verify(target, command, traces, replay):
                 print(" ".join(row.values()))
     if replay:
         return
-    assert totals["reused"] == len(traces) and totals["rollback"] == 16
-    assert totals["acquired"] == totals["release"] + totals["replace"]
+    assert totals["reused"] == 662 and totals["rollback"] == 16
+    assert totals["blocked"] == 96 and totals["held"] == 112
+    assert totals["acquired"] == totals["release"] + totals["replace"] + totals["held"]
     joins = sum(totals[key] for key in ("success", "failure", "stopped=110", "stopped=125"))
-    assert joins == len(traces) * 2
-    print(f"{target} matched {len(traces)} traces, {totals['polls']} polls, "
+    assert joins + totals["held"] == len(traces) * 2
+    print(f"{target} matched {len(traces)} traces, {totals['actions']} actions, {totals['polls']} polls, "
           f"{totals['rollback']} failed setups and {joins} joins ("
           f"{totals['success']} successes, {totals['failure']} failures, "
           f"{totals['stopped=110']} timeouts, {totals['stopped=125']} cancellations). "
-          f"{totals['acquired']} retirements include {totals['release']} scoped and "
-          f"{totals['replace']} external.")
+          f"{totals['release']} scoped and {totals['replace']} external retirements. "
+          f"{totals['held']} owners still blocked in {totals['blocked']} traces.")
 
 
 def main():
@@ -237,9 +288,12 @@ def main():
         name = f"seeds/oil-{host}"
         assert sha256((BOOT / name).read_bytes()).hexdigest() == hashes[name], name
     try:
-        traces = [parse(args.replay)] if args.replay else list(cases())
-        if not args.replay:
-            assert len({describe(*trace) for trace in traces}) == len(traces) == 566
+        if args.replay:
+            traces = [(*parse(args.replay), None)]
+        else:
+            traces = [(*trace, ()) for trace in cases()]
+            traces.extend(blocked_cases())
+            assert len({describe(h, a) for h, a, _ in traces}) == len(traces) == 758
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             commands = compile_probe(folder, runners, targets)

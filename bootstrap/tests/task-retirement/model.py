@@ -6,7 +6,7 @@ TRACKED = ("loan", "owner", "view")
 HANDLES = (*TRACKED, "pin", "replacement")
 FIELDS = ("return", "count", "budget", "deadline", "head",
           "tag0", "outcome0", "next0", "tag1", "outcome1", "next1", "input",
-          *(name + str(j) for j in range(2) for name in HANDLES))
+          *(name + str(j) for j in range(2) for name in HANDLES), "polls")
 REFILL = ("cancelled", "release2", "release3", "join2", "join3",
           "end1", "end2", "free", "count")
 
@@ -91,7 +91,7 @@ class Model:
         wake_a, timeout_a, wake_b, timeout_b = header
         need(all(0 <= n <= MAX for n in header))
         self.jobs = [Job(0, timeout_a, 0), Job(1, timeout_b, 1)]
-        self.now = self.budget = 0
+        self.now = self.budget = self.polls = 0
         self.ready = []
         self.sleepers = {}
         self.running = None
@@ -136,6 +136,7 @@ class Model:
         self.finish(j, f"stopped={reason}")
 
     def poll(self):
+        self.polls += 1
         if self.running is not None:
             return "!16"
         if not self.budget:
@@ -255,15 +256,35 @@ class Model:
                 state.extend([j, job.outcome, (self.completed + ["!11"])[pos + 1]])
         state.append("!4" if self.reused else 41)
         state.extend(job.handle(h) for job in self.jobs for h in HANDLES)
+        state.append(self.polls)
         return tuple(map(str, state))
 
 
 def predict(header, actions):
     model = Model(header)
+    steps = []
     rows = [model.row("new")]
-    for i, (op, x, y) in enumerate(actions):
-        rows.append(model.row(model.act(op, x, y, i)))
+
+    def step(op, x=0, y=0):
+        result = model.act(op, x, y, len(steps))
+        steps.append((op, x, y))
+        rows.append(model.row(result))
+
+    for op, x, y in actions:
+        if op != "retry":
+            step(op, x, y)
+            continue
+        if x not in (0, 1) or not 0 <= y <= 64:
+            raise Invalid("retry requires job 0 or 1 and a poll limit of 0 to 64")
+        need(not model.reused)
+        for _ in range(y):
+            step("poll")
+            step("cancel", x)
+            step("release", x)
+            step("join", x)
+            if model.jobs[x].joined:
+                break
     if model.reused:
         # Two new jobs at their exclusive deadline, both cancelled now.
         rows.append(("2", "0", "0", "stopped=125", "stopped=125", "0", "0", "0", "0"))
-    return rows
+    return steps, rows
