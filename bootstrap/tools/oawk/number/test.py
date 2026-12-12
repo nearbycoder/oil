@@ -291,6 +291,11 @@ native_numeric("trig", [
 def output_bounds():
     for call, code in [
         ("an_format(0,4193920)", 0),
+        ("an_format(0,3399616)", 0),
+        ("an_format(0,3399617)", 4),
+        ("an_format(0,3409999)", 4),
+        ("an_format(0,3410000)", 0),
+        ("an_render(0,18446744073709551615,111,1)", 4),
         ("an_format(0,4193921)", 4),
         ("an_format(0,3399999)", 4),
         ("an_render(0,3400000,120,1)", 4),
@@ -303,4 +308,14 @@ def output_bounds():
         yield "an_error()", code
 
 
-build("bounds", output_bounds())
+    for start, length, error in [
+        (4194304, 0, 0), (3400000, 0, 0), (3400100, 0, 0), (3399999, 1, 0),
+        (3399999, 2, 4), (0, 3410000, 4), (3409999, 1, 4), (3410000, 1, 0),
+        (18446744073709551615, 2, 4),
+    ]:
+        yield f"an_parse({start},{length})", 0
+        yield "an_error()", error
+        yield "an_strnum_as_number()", int(start == 3410000)  # The formatter wrote a zero here.
+
+
+build("bounds", output_bounds(), parse_helpers)

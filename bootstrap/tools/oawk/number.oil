@@ -360,10 +360,17 @@ fn an_decimal(n: u64, power: u64) -> u64 needs { native } {
     } else { an_big_ratio(n, power) }
 }
 
+// Reject destination/source aliases of the mutable number workspace.
+// Empty spans at either endpoint are valid and never dereferenced.
+fn an_span(first: u64, length: u64) -> bool {
+    first <= 4194304 && length <= wrap_sub(4194304, first) &&
+        (length == 0 || first >= 3410000 || wrap_add(first, length) <= 3400000)
+}
+
 fn an_parse(first: u64, length: u64) -> u64 needs { native } {
     an_set(3400000, 0);
     an_set(3400001, 0);
-    if first > 4194304 || length > wrap_sub(4194304, first) {
+    if !an_span(first, length) {
         an_bad(4)
     } else {
         let end = wrap_add(first, length);
@@ -543,7 +550,7 @@ fn an_decimal_render(v: u64, first: u64, kind: u64, precision: u64, alt: bool) -
     let integer = kind == 100 || kind == 105;
     let fixed = kind == 102 || kind == 70;
     let scientific = kind == 101 || kind == 69;
-    if first > 4193920 || (first < 3410000 && wrap_add(first, 384) > 3400000) { an_bad(4) } else {
+    if !an_span(first, 384) { an_bad(4) } else {
         if precision > 18 || (!integer && !fixed && !scientific && kind != 103 && kind != 71) {
             an_bad(3)
         } else {
@@ -579,7 +586,7 @@ fn an_unsigned_render(v: u64, first: u64, kind: u64, precision: u64) -> u64 need
     an_set(3400000, 0);
     let limit = if an_negative(v) { an_uint(9223372036854775808) }
                 else { an_uint(18446744073709551615) };
-    if first > 4193920 || (first < 3410000 && wrap_add(first, 384) > 3400000) { an_bad(4) } else {
+    if !an_span(first, 384) { an_bad(4) } else {
         if precision > 18 { an_bad(3) } else {
             if an_abs(v) > limit {
                 an_decimal_render(v, first, 103, precision, false)
