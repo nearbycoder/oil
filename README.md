@@ -41,7 +41,12 @@ The effect example describes actions, supplies a service and handles
 successes and errors. [Crude](https://github.com/nearbycoder/crude)
 uses the same primitives for headless rendering, PNG output and X11 windows. These
 builds only require a seed and the Linux kernel. The self-hosting subset
-and the full reference toolchain currently support different features.
+and the reference toolchain currently support different features.
+
+Try [checked configuration](bootstrap/examples/checked-config/) for range proofs,
+two typed services and early error returns. The [workers example](bootstrap/examples/workers/)
+moves UTF-8 lines through a bounded channel. [opack](bootstrap/tools/opack/)
+resolves local dependencies and verifies locked source hashes offline.
 
 The [Oil WebAssembly compiler](bootstrap/targets/wasm/) builds a module
 directly from Oil source. Use its default mode for statically bounded
@@ -115,14 +120,14 @@ A useful first agent task is to add a pure function that caps an incoming value,
 
 The [interactive benchmark graphs](https://nearbycoder.github.io/oil/#benchmarks)
 open on five [self-hosted Oil commands](bootstrap/tools/). Across three
-31-round runs on Linux x64, Oil recorded lower median wall time in all
-33 comparisons with Blood and all 33 with native commands. Oil finished
-sooner in 996 of 1,023 paired rounds against Blood and 995 against native
-commands. **Behind Blood** and **Behind native** filter the graphs and CSV.
+31-round runs on Linux x64, Oil recorded lower median wall time in
+33 of 33 comparisons with Blood and 33 of 33 with native commands. Oil
+finished sooner in 1,015 of 1,023 paired rounds against Blood and 1,012
+against native commands. **Behind Blood** and **Behind native** filter the graphs and CSV.
 
 A [second suite](https://nearbycoder.github.io/oil/?suite=streams#benchmarks)
 compares seven more self-hosted commands with GNU coreutils. Oil led on
-all 42 task medians with a shared CPU for writer and reader. The
+42 of 42 task medians with a shared CPU for writer and reader. The
 [delivery study](bench/optimization.md#input-delivery) found smaller gains
 with separate CPUs and a slower allocated-space median on Btrfs. Try the
 [seven-command pipeline](bootstrap/examples/streams/run.sh) on Linux.
@@ -131,7 +136,11 @@ The separate [hosted tools](tools/) use C
 engines and external libraries. See the [lab report](bench/README.md) for
 inputs, sample spread, output checks and hardware.
 
-In a separate [compiler study](bench/selfhost.md), the self-hosted compiler
+The [compiler scaling study](bench/language/) measured 4.1% to 6.3% shorter
+median builds on four dependency-first programs targeting x64 and ARM64.
+The x64 seed grew from 151,140 to 163,532 bytes.
+
+In an earlier [compiler study](bench/selfhost.md), the self-hosted compiler
 rebuilt itself in 10.91 ms on Linux x64, down from 16.57 ms. Both versions
 generated the same bytes across all 264 timed and warmup builds.
 
@@ -141,12 +150,13 @@ cases on [x64](bench/results/standalone-x64.json) and
 The [Levenshtein study](bench/levenshtein/README.md) separates locally
 measured programs from the reported Blood chart.
 
-The reference compiler supports sibling file imports. The Rust frontend checks integer ranges, branches, calls, effects and byte access. A Rust interpreter runs pure functions. Clang compiles generated GNU C for native or freestanding Wasm. The native runtime handles I/O and traversal. The [safety boundary](docs/language.md#safety-boundary) includes that runtime and the toolchain. Bad input, I/O failures, resource exhaustion and logic mistakes remain possible.
+Both the reference and self-hosted Linux compilers support sibling imports, forward calls and checked integer ranges. The Rust frontend checks integer ranges, branches, calls, effects and byte access. A Rust interpreter runs pure functions. Clang compiles generated GNU C for native or freestanding Wasm. The native runtime handles I/O and traversal. The [safety boundary](docs/language.md#safety-boundary) includes that runtime and the toolchain. Bad input, I/O failures, resource exhaustion and logic mistakes remain possible.
 
-Oil supports numeric results, records, scoped file reads and a native loopback HTTP listener. General owned collections and typed error variants remain open work. Rendering, browser APIs and Wasm networking belong to the host.
+Oil supports numeric results, scoped file reads and a native loopback HTTP listener. Records currently require the reference compiler. General owned collections and typed error variants remain open work. Rendering, browser APIs and Wasm networking belong to the host.
 
 ## Development
 
+The [language roadmap](docs/language-gaps.md) tracks seven phases and the remaining differences between compilers.
 The [100-item roadmap](docs/roadmap.md) tracks the next round of compiler,
 library, CLI and website changes. The [paired trial report](bench/results/command-gaps.md)
 compares general commands and includes CPU time and peak memory.

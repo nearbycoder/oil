@@ -5,6 +5,38 @@
 builds every program for both Linux x64 and Linux ARM64. QEMU runs only the
 foreign executables, outside the compile timer.
 
+## Recorded builds
+
+[Source at 0a601d1](https://github.com/nearbycoder/oil/tree/0a601d12e49d5dbe08aec7f9464b38ed13d37e15)
+and [raw samples](results.json) cover 31 timed builds per cell on an
+AMD Ryzen AI Max+ 395 running Linux x64, pinned to logical CPU 19.
+Both compiler versions produced the expected output on each target.
+Each cell reports a median. The image change refers to the generated
+executable. The x64 seed itself grew from 151,140 to 163,532 bytes.
+
+| Program | Target | Before (ms) | After (ms) | Time saved | Image change (bytes) |
+|---|---|---:|---:|---:|---:|
+| `many_functions` | linux-x64 | 21.731 | 20.594 | 5.2% | -3 |
+| `many_functions` | linux-arm64 | 23.667 | 22.694 | 4.1% | 0 |
+| `fanout` | linux-x64 | 18.324 | 17.428 | 4.9% | -351 |
+| `fanout` | linux-arm64 | 18.998 | 18.050 | 5.0% | 0 |
+| `deep_chain` | linux-x64 | 15.972 | 14.969 | 6.3% | -6,395 |
+| `deep_chain` | linux-arm64 | 16.425 | 15.542 | 5.4% | 0 |
+| `repeated_files` | linux-x64 | 15.659 | 14.802 | 5.5% | -4,099 |
+| `repeated_files` | linux-arm64 | 16.021 | 15.277 | 4.6% | 0 |
+
+The compiler takes the direct path for programs that declare dependencies
+first. It builds a call graph on demand when a call precedes its definition.
+These fixtures exercise the direct path. They cannot isolate the impact of
+a particular optimization or predict timings for forward calls. The
+[forward call suite](../../bootstrap/tests/forward/) covers correctness
+including long chains, cycles and shared callees.
+
+To replay the checked-in snapshot, check out the compiler and sources
+at the revision linked above and pass the saved JSON path to `--check`.
+The runner validates source, compiler, program and sample integrity.
+Replays do not require identical wall times.
+
 ## Reproduce offline
 
 Use a Linux x64 or ARM64 host, Python 3.11 or later, an executable temporary
