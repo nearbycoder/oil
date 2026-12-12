@@ -10,5 +10,6 @@ fn main() -> unit needs { native } {
     test_malformed();
     test_model();
     test_snapshot();
-    test_edit()
+    test_edit();
+    test_scan()
 }

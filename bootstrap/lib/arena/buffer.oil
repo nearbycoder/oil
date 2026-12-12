@@ -230,3 +230,31 @@ fn buf_edit(a: u64, h: u64, start: u64, count: u64, text: bytes) -> result needs
         err(e) { err(e) }
     }
 }
+
+// Scan initialized bytes only. Search positions are relative to the
+// buffer, including the exclusive-end sentinel returned on a miss.
+fn _buf_scan(a: u64, h: u64, start: u64, count: u64, byte: u64, find: bool) -> result needs { native } {
+    match _buf_range(a, h, start, count) {
+        ok(pos) {
+            if byte > 255 { err(5) } else {
+                let base = _buf_start(a, pos);
+                let from = wrap_add(base, start);
+                let answer = if find {
+                    wrap_sub(packed_find(from, count, byte), base)
+                } else {
+                    packed_count(from, count, byte)
+                };
+                ok(answer & 33554431)
+            }
+        }
+        err(e) { err(e) }
+    }
+}
+
+fn buf_find(a: u64, h: u64, start: u64, count: u64, byte: u64) -> result needs { native } {
+    _buf_scan(a, h, start, count, byte, true)
+}
+
+fn buf_count(a: u64, h: u64, start: u64, count: u64, byte: u64) -> result needs { native } {
+    _buf_scan(a, h, start, count, byte, false)
+}

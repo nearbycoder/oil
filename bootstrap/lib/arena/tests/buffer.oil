@@ -186,3 +186,27 @@ fn test_edit() -> unit needs { native } {
     expect(buf_edit(a, h, 0, 2, ""), 0);
     expect(arena_close(a), 0)
 }
+
+fn test_scan() -> unit needs { native } {
+    let a = must_value(arena_new(1600, 48, 2));
+    let pad = must_value(arena_alloc(a, 1));
+    let h = must_value(arena_alloc(a, 271));
+    expect(buf_push(a, pad, 13), 1);
+    for i in range(259) { expect(buf_push(a, h, i % 17), i + 1) };
+    for start in range(130) {
+        let count = 259 - start;
+        for b in range(17) {
+            let first = start + (17 + b - (start % 17)) % 17;
+            expect(buf_find(a, h, start, count, b), first);
+            expect(buf_count(a, h, start, count, b), (275 - first) / 17)
+        };
+        expect(buf_find(a, h, start, start, 255), start * 2);
+        expect(buf_count(a, h, start, start, 255), 0)
+    };
+    expect(buf_find(a, h, 259, 0, 1), 259);
+    reject(buf_find(a, h, 260, 0, 1), 5);
+    reject(buf_count(a, h, 0, 260, 1), 5);
+    reject(buf_count(a, h, 0, 0, 256), 5);
+    reject(buf_find(a, h, 1, 18446744073709551615, 1), 5);
+    expect(arena_close(a), 0)
+}
