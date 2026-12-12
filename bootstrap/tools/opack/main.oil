@@ -19,15 +19,39 @@ fn stage(hash: bool) -> unit needs { native, fs, stderr } {
     }
 }
 
-fn emit_source(id: u64, separate: bool) -> unit needs { native } {
-    if separate {
-        let newline = packed_set(wrap_add(8388608, cell(10)), 10);
+// Cell 21 remembers the last file, even when it was empty. Adjacent
+// parts of one file rejoin without adding a separator.
+fn append_part(id: u64, start: u64, end: u64, emit: bool) -> unit needs { native, stderr } {
+    if cell(21) != 0 && cell(21) != id {
+        if emit { let newline = packed_set(wrap_add(8388608, cell(10)), 10); };
         inc(10)
     };
-    let start = cell(wrap_add(161000, id));
-    let n = wrap_sub(cell(wrap_add(163000, id)), start);
-    let stored = packed_copy(wrap_add(8388608, cell(10)), start, n);
-    set(10, wrap_add(cell(10), n))
+    set(21, id);
+    let n = wrap_sub(end, start);
+    let next = wrap_add(cell(10), n);
+    if next > 4194304 { fail("combined source exceeds 4 MiB at ", text(source_token(id))) };
+    if emit { let stored = packed_copy(wrap_add(8388608, cell(10)), start, n); };
+    set(10, next)
+}
+
+// A module has one record section preceding all functions. Preserve the
+// resolved file order within each section. List and lock check the same
+// size limit, including separators, without copying the program.
+fn bundle(emit: bool) -> unit needs { native, stderr } {
+    for pass in range(2) {
+        for i in range(cell(18)) {
+            let id = cell(wrap_add(171000, i));
+            let start = cell(wrap_add(161000, id));
+            let split = cell(wrap_add(165000, id));
+            let end = cell(wrap_add(163000, id));
+            if pass == 0 {
+                if split > start { append_part(id, start, split, emit) }
+            } else {
+                if split < end || start == end { append_part(id, split, end, emit) }
+            }
+        }
+    };
+    if !emit { set(10, 0) }
 }
 
 // One line in sha256sum format. Hash the exact manifest and source
@@ -75,11 +99,11 @@ fn assemble(list: bool, lock: bool, verify: bool) -> unit needs { native, fs, st
     resolve();
     stage(lock || verify);
     resolve_imports();
+    bundle(!list && !lock);
     if lock || verify { metadata("Oil.pack", 0, true, verify) };
     for i in range(cell(18)) {
         let id = cell(wrap_add(171000, i));
-        if list || lock || verify { metadata(text(source_token(id)), id, !list, verify) };
-        if !list && !lock { emit_source(id, i != 0) }
+        if list || lock || verify { metadata(text(source_token(id)), id, !list, verify) }
     };
     if verify && cell(11) != cell(15) { fail("unexpected data after final Oil.lock entry", "") };
     match packed_write(8388608, cell(10)) {

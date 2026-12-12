@@ -46,7 +46,7 @@ every declaration.
 
 | Output modifier | Additional data |
 | --- | --- |
-| `--calls` | Resolved references in each declaration, including nested calls and callback sites |
+| `--calls` | Resolved references in each declaration, including nested calls, callbacks, record types and fields |
 | `--external` | All of the above plus unresolved names with a null target, including builtins |
 | `--graph` | Whole-bundle `edges` array with one row per distinct source and target pair. Takes no selector. |
 
@@ -64,9 +64,10 @@ exclusive `callEnd` after the closing parenthesis, plus `arguments` with one
 `[start, end)` combined byte span per argument. Spans run from the first
 token through the last, keeping interior comments and whitespace. Empty
 lists give `[]`. A missing argument around a comma gives `null` in that
-slot. Callback references have neither field.
+slot. Constructors include these spans. Callbacks, type annotations and
+field projections have neither field.
 
-`--locals` includes sites of `let` bindings, range and fold indices,
+`--locals` includes sites of `let` bindings, `for` and `fold` variables,
 accumulators, and `ok` and `err` pattern bindings. Function parameters
 are always included. The rename selectors also resolve local reads.
 
@@ -123,6 +124,30 @@ array contains the remainder, even if they call each other. With no entry
 points every declaration matches. Treat this as a bundle-level result.
 Missing files or callers outside the bundle can change it.
 
+## Navigating records
+
+Given the following contents of `point.oil`, `out/oindex --refs Point point.oil`
+finds three type annotations and the constructor. `out/oindex --refs x point.oil`
+finds the field read on line 3.
+
+```oil
+record Point(x: u64, y: u64[0..=10], on: bool);
+fn shift(p: Point) -> Point {
+    let q: Point = Point(p.x, p.y, p.on);
+    q
+}
+```
+
+The `calls` array uses `kind: "type"` for record annotations, `"call"`
+for constructors and `"field"` for projections. Each targets the record
+declaration, so these sites also count toward dependency edges. `--refs`
+matches the spelling at the site. When several records declare `x`, use
+the `target` IDs to distinguish them. A cursor on a resolved projection
+selects its record, whose `fields` array gives the definition locations.
+The indexer follows parameter and local types, constructor calls, function
+results, grouped expressions, matching branches and fold states. It omits
+unresolved annotations and projections even with `--external`.
+
 ## Planning a rename
 
 Use one of these selectors without any output modifiers. Add paths after
@@ -130,20 +155,20 @@ the operands or pipe a single source file into stdin.
 
 | Selector | Target |
 | --- | --- |
-| `--rename OLD NEW` | Unique function or model named OLD |
+| `--rename OLD NEW` | Unique function, record or model named OLD |
 | `--rename-at BYTE NEW` | Identifier containing the combined byte offset |
 | `--rename-position FILE_INDEX LINE COLUMN NEW` | Identifier at a file-local position, using the same coordinates as `--position` |
 
-The cursor may point anywhere in the name of a definition, call, callback
-or local read. Unlike navigation, renaming requires an exact identifier
-hit. A comment, string, punctuation mark, type annotation or unresolved
-reference produces `rename_not_found`.
+The cursor may point anywhere in the name of a definition, call, callback,
+local read, record annotation or field projection. Renaming requires an
+exact identifier hit. A comment, string, punctuation mark, primitive type
+or unresolved reference produces `rename_not_found`.
 
 The response selects the declaration that owns the definition. Its
 top-level `rename` object contains `name`, `newName`, `kind`, the definition's
 `location` and an `edits` array. Each edit has `newText`, a `location` in the
 original source and a `kind` of `definition`, `read`, `call`, `defer`,
-`and_then`, `recover` or `model`. For example, this command returns one
+`and_then`, `recover`, `model`, `type` or `field`. This command returns one
 definition edit and one read edit for the parameter `x`.
 
 ```sh
@@ -159,11 +184,21 @@ when the new spelling changes length. Recheck the edited bundle with
 of exported functions, are outside the plan. Renaming a model changes
 the model name embedded in generated traces.
 
-Calls and callbacks resolve in the function namespace. Bare reads
-resolve to parameters and local bindings in the enclosing function.
-A `let` takes effect after its initializer. A range index and fold
-accumulator are visible only in the loop body. Each `ok` or `err`
+Functions and record constructors share a namespace. Bare reads resolve
+to parameters and local bindings in the enclosing function.
+A `let` takes effect after its initializer. Iteration variables and fold
+accumulators are visible only in the loop body. Each `ok` or `err`
 binding belongs to its own arm. Sibling scopes may reuse a name.
+
+Renaming a record updates the declaration, its constructors and its type
+annotations. Record names must start with an uppercase ASCII letter
+(`invalid_record_name`). To rename a field, select its declaration or a
+resolved projection with a cursor. For example,
+`out/oindex --rename-position 0 1 14 horizontal point.oil` changes `x` and
+`p.x` in the example above. The plan leaves local variables and fields of
+other records alone. A duplicate field in the same record gives
+`rename_conflict`. The same error protects an unresolved projection
+whose name matches either the old or new field name.
 
 Failures exit 2 and omit the plan. Both name operands use ASCII identifiers
 of up to 256 bytes. A malformed operand gives `usage`. Model names over
@@ -191,11 +226,13 @@ assigned in source order before filtering, and meaningful within this bundle.
 * Declaration `start`, `bodyStart` and exclusive `end` are combined byte
   offsets. Functions report `exported`, `parameters`, `returns` and
   declared `effects`. Ranged types retain decimal spellings and omit
-  whitespace and comments, as in `u64[0..=9]`. A model lists its `fields`, preserving
+  whitespace and comments, as in `u64[0..=9]`. A record lists `fields`
+  with the same `name`, `type` and `location` as parameters. Its `bodyStart`
+  points to `(` and `end` follows `;`. A model lists its `fields`, preserving
   decimal values as strings.
 * A call has a `name`, `location`, `target` ID and `kind` of `call`,
-  `defer`, `and_then`, `recover` or `model`. Dependency edges include
-  callback references. They describe potential dependencies, including
+  `defer`, `and_then`, `recover`, `model`, `type` or `field`. Dependency edges
+  include callback references. They describe potential dependencies, including
   deferred work, without predicting whether a call executes.
 * Each graph edge contains `from` and `to` IDs, `sites` and `firstByte`
   in the combined input. Only user-declaration links produce graph edges.
@@ -207,17 +244,18 @@ include Linux `errno`. An interrupted output stream can leave partial JSON.
 
 ## Scope and verification
 
-The scanner understands the self-hosted declaration grammar, line comments,
-byte strings and a trailing model. It checks signature punctuation, duplicate
-names, delimiters and string escapes. It accepts incomplete bundles,
+The scanner understands the self-hosted declaration grammar, nominal records,
+line comments, byte strings and a trailing model. It checks signature
+punctuation, duplicate names, delimiters and string escapes. It accepts incomplete bundles,
 unknown named types, forward references and cycles to support navigation
 while editing. Use `oil check --json` for type, order, range and effect
-checks. Hosted modules, records, macro expansion and runtime dispatch are
+checks. Hosted modules, macro expansion and runtime dispatch are
 outside the supported subset.
 
 Limits are 2 MiB of combined input, 524,288 source tokens, 16,384 files,
-16,384 declarations, 8,192 nested delimiters, 16 parameters and 256 effect
-names per function. Identifier operands accept 1–256 ASCII bytes each.
+16,384 declarations, 8,192 nested delimiters, 16 fields per record,
+16 parameters and 256 effect names per function. Identifier operands
+accept 1–256 ASCII bytes each.
 The `--at` decimal offset can be up to 2,097,152. Builtins and generated
 code consume part of the compiler's budgets, so an indexable program can still exceed
 the compiler's limits.
@@ -234,3 +272,7 @@ independent reachability calculation and tests a 16,384-node cycle.
 The rename suite compares plans byte for byte across CPUs, applies the
 edits to temporary copies and checks for identical executable bytes before
 and after function, callback and local renames with both available seeds.
+Set `OIL_REFERENCE` to the absolute path of the reference compiler to
+check record fixtures before and after applying each rename. Set
+`OIL_SEED` to a record-capable native compiler's absolute path to
+compare executable bytes for the freestanding record examples.

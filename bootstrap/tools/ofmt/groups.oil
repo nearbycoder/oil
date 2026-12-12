@@ -42,7 +42,8 @@ fn requires_space(i: u64) -> bool needs { native } {
     let call = b == 40 && a == 256 && !is_word(prev, "if") && !is_word(prev, "while") &&
         !is_word(prev, "match") && !propagates(prev);
     let bounds = (a == 256 && b == 91) || a == 91 || a == 260 || b == 260 || b == 93;
-    let joined = a == 40 || (a == 33 && b != 61 && b != 259) || call || (a == 123 && b == 125);
+    let joined = a == 40 || a == 46 || b == 46 || (a == 33 && b != 61 && b != 259) || call ||
+        (a == 123 && b == 125);
     b == 258 || (!joined && !bounds && b != 41 && b != 44 && b != 58 && b != 59)
 }
 
@@ -128,6 +129,10 @@ fn groups() -> unit needs { native, stdout } {
             if k == 123 && depth == 0 && is_word(cell(6), "needs") &&
                 !is_word(cell(7), "model") {
                 add_to(metadata(i), 2097152)
+            };
+            // A declaration's closing parenthesis shares a line with ';'.
+            if k == 40 && depth == 0 && kind(cell(6)) == 256 && is_word(cell(7), "record") {
+                add_to(metadata(i), 268435456)
             };
             set(wrap_add(64, depth), i);
             wrap_add(depth, 1)

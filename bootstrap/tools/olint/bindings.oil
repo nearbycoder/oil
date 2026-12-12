@@ -56,7 +56,7 @@ fn finish_scope(saved: u64) -> unit needs { native } {
 fn returns_result(i: u64) -> bool needs { native } {
     let d = target(i);
     if d != 0 {
-        is_name(get(d, 5), "result")
+        get(d, 10) == 0 && is_name(get(d, 5), "result")
     } else {
         is_name(i, "ok") || is_name(i, "err") || is_name(i, "run") || (builtin(i) & result_flag()) != 0
     }
@@ -124,6 +124,29 @@ fn expression_result(value: u64, stop: u64) -> u64 needs { native } {
     }
 }
 
+// Scalar service types occupy 1..3. A resolved record is also known to
+// be a non-result, but it is never a scalar service in a handler signature.
+fn binding_type(i: u64) -> u64 needs { native } {
+    if role(i) == 6 && target(i) != 0 { 4 } else { service_type(i) }
+}
+
+fn constructor(i: u64) -> bool needs { native } {
+    role(i) == 1 && target(i) != 0 && get(target(i), 10) == 2
+}
+
+// Only a complete projection has the type of its field. For example,
+// assigning a == p.x to a service must not infer the type of x.
+fn projection_type(i: u64, stop: u64) -> u64 needs { native } {
+    let key = before(stop);
+    let close = wrap_sub(stop, 3);
+    if wrap_add(i, 3) <= stop && role(key) == 7 && target(key) != 0 &&
+        (close == i || (first(close) == 41 && (mate(close) == i ||
+            (mate(close) == after(i) && role(i) == 1)))) {
+        let field = field_token(target(key), key);
+        if field != 0 { service_type(wrap_add(field, 2)) } else { 0 }
+    } else { 0 }
+}
+
 fn value_service(i: u64, stop: u64) -> u64 needs { native } {
     if after(i) == stop {
         if first(i) == 34 { 3 } else {
@@ -136,8 +159,8 @@ fn value_service(i: u64, stop: u64) -> u64 needs { native } {
         }
     } else {
         if alpha(first(i)) && role(i) == 1 && target(i) != 0 && after(mate(after(i))) == stop {
-            service_type(get(target(i), 5))
-        } else { 0 }
+            if constructor(i) { 4 } else { binding_type(get(target(i), 5)) }
+        } else { projection_type(i, stop) }
     }
 }
 
@@ -200,16 +223,31 @@ fn plan_caps(start_at: u64, stop: u64) -> u64 needs { native } {
     cell(76)
 }
 
-// Skip nested calls and blocks in one step. Only commas belonging to
-// this run separate its plan and ordered service arguments.
+// Skip nested calls and blocks in one step. A two-name loop over lines
+// can also contain a comma at the top level of a call argument.
 fn argument_end(start_at: u64, close: u64) -> u64 needs { native } {
     set(83, start_at);
-    while cell(83) < close && first(cell(83)) != 44 {
+    while cell(83) < close && (first(cell(83)) != 44 || loop_comma(cell(83), close)) {
         let j = cell(83);
         if first(j) == 40 || first(j) == 123 { set(83, mate(j)) };
         inc(83)
     };
     cell(83)
+}
+
+fn record_arity(i: u64) -> unit needs { native } {
+    let close = mate(after(i));
+    set(87, wrap_add(i, 2));
+    set(88, 0);
+    while cell(87) < close {
+        let end = argument_end(cell(87), close);
+        if end > cell(87) { inc(88) };
+        set(87, after(end))
+    };
+    if cell(88) != get(target(i), 4) {
+        note(i, 32768);
+        put(token(i), 3, get(token(i), 3) | wrap_mul(cell(88), 4194304))
+    }
 }
 
 fn run_effects(i: u64) -> unit needs { native } {
@@ -226,7 +264,7 @@ fn run_effects(i: u64) -> unit needs { native } {
             if end > cell(84) {
                 if cell(85) < 2 {
                     inner_expression(cell(84), end);
-                    let t = value_service(cell(66), cell(67));
+                    let t = value_service(cell(66), cell(67)) & 3;
                     set(86, cell(86) | if cell(85) == 0 { t } else { wrap_mul(t, 4) })
                 };
                 inc(85)
@@ -243,7 +281,7 @@ fn non_result(value: u64, stop: u64) -> bool needs { native } {
     inner_expression(value, stop);
     let i = cell(66);
     let end = cell(67);
-    i >= end || value_service(i, end) != 0 ||
+    i >= end || value_service(i, end) != 0 || role(before(end)) == 7 ||
         (alpha(first(i)) && first(after(i)) == 40 && after(mate(after(i))) == end &&
          !returns_result(i) && (target(i) != 0 || plan_call(i) || (builtin(i) & unknown_flag()) == 0))
 }
@@ -272,13 +310,15 @@ fn bind_value(key: u64, value: u64, semi: u64) -> unit needs { native } {
     let call = alpha(first(rhs)) && first(after(rhs)) == 40 && after(mate(after(rhs))) == stop;
     let alias = if simple && alpha(first(rhs)) { lookup(rhs) } else { 0 };
     let result_kind = if inferred == 0 && annotated { 64 } else { inferred };
-    let value_type = if first(after(key)) == 58 { service_type(wrap_add(key, 2)) } else { value_service(rhs, stop) };
+    let value_type = if first(after(key)) == 58 { binding_type(wrap_add(key, 2)) } else { value_service(rhs, stop) };
     set(77, 0);
     let plan = if alias != 0 { get(alias, 3) } else {
         if call && plan_call(rhs) { plan_caps(rhs, stop) } else { unknown_flag() }
     };
     let disposition = if result_kind != 0 { result_kind } else {
-        if simple { 65536 } else { 0 }
+        if simple || (call && constructor(rhs)) || (wrap_add(rhs, 3) == stop && simple_projection(rhs)) {
+            65536
+        } else { 0 }
     };
     bind(key, disposition);
     if cell(63) == 0 {
@@ -447,11 +487,13 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         let a = (cell(link(i)) / 1048576) & 1048575;
         let b = cell(link(i)) / 1099511627776;
         let initial = if b == 0 { 0 } else { expression_result(wrap_add(b, 2), i) };
+        let state_type = if b == 0 { 0 } else { value_service(cell(66), cell(67)) };
         if a != 0 { bind(a, 0) };
         if b != 0 {
             bind(b, 0);
             if cell(63) == 0 {
                 set(link(b), 524288 | initial);
+                put(local_slot(before(cell(61))), 5, state_type);
                 put(local_slot(before(cell(61))), 8, initial)
             }
         }
@@ -468,7 +510,8 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         put(4070000, cell(62), after(i));
         if mate(i) != 0 { bind_let(mate(i), i) }
     };
-    if alpha(c) {
+    // Even unresolved fields in a partial bundle are never local reads.
+    if alpha(c) && first(before(i)) != 46 {
         if is_name(i, "run") && first(after(i)) == 40 { run_effects(i) };
         if c == 108 && role(i) == 1 && target(i) == 0 && handle_call(i) { handle_use(i) };
         if c == 102 && (is_name(i, "for") || is_name(i, "fold")) { loop_header(i, end) };
@@ -490,7 +533,7 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
 fn roots() -> unit needs { native } {
     for i in range(cell(8)) {
         let d = decl(i);
-        if get(d, 10) != 0 || is_name(cell(d), "main") { set(70, 1) }
+        if get(d, 10) == 1 || is_name(cell(d), "main") { set(70, 1) }
     }
 }
 
@@ -520,7 +563,7 @@ fn scopes(d: u64) -> unit needs { native } {
     for p in range(get(d, 4)) {
         let key = parameter_token(d, p);
         bind(key, check);
-        put(local_slot(p), 5, service_type(wrap_add(key, 2)));
+        put(local_slot(p), 5, binding_type(wrap_add(key, 2)));
         if is_name(wrap_add(key, 2), "result") { put(local_slot(p), 8, 64) }
     };
     for j in range(body_length(d)) {

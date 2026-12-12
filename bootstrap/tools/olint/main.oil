@@ -10,7 +10,8 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     signatures();
     for i in range(cell(8)) {
         let d = decl(i);
-        if get(d, 10) == 0 { inspect(d) }
+        if get(d, 10) == 0 { inspect(d) };
+        if get(d, 10) == 2 { inspect_fields(d) }
     };
     report()
 }

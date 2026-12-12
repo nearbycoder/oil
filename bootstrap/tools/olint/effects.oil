@@ -56,11 +56,13 @@ fn handler_signature(d: u64) -> u64 needs { native } {
 fn signatures() -> unit needs { native } {
     for n in range(cell(8)) {
         let d = decl(n);
-        let mask = fold j in range(get(d, 7)) with bits = 0 {
-            bits | capability(effect_token(d, j))
-        };
-        put(d, 11, mask);
-        put(d, 15, handler_signature(d))
+        if get(d, 10) == 0 {
+            let mask = fold j in range(get(d, 7)) with bits = 0 {
+                bits | capability(effect_token(d, j))
+            };
+            put(d, 11, mask);
+            put(d, 15, handler_signature(d))
+        }
     }
 }
 
@@ -101,7 +103,10 @@ fn effects(d: u64) -> unit needs { native } {
     for j in range(body_length(d)) {
         let i = wrap_add(body_start(d), j);
         let kind = role(i);
-        if kind == 1 { use_effects(i, required(i)) };
+        // Constructors are pure. Visit calls in their arguments normally.
+        if kind == 1 {
+            if constructor(i) { record_arity(i) } else { use_effects(i, required(i)) }
+        };
         if kind >= 2 && kind <= 4 && target(i) != 0 && handler_service(target(i)) == 0 { note(i, 512) }
     }
 }

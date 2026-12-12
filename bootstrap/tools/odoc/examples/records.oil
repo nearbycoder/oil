@@ -1,0 +1,16 @@
+/// A position with a bounded height and a light switch.
+record Point(x: u64, y: u64[0..=10], on: bool);
+record Lamp(on: bool);
+/// Move one step to the right.
+fn shift(p: Point) -> Point {
+    let next: Point = Point(wrap_add(p.x, 1), p.y, p.on);
+    next
+}
+
+/// Return the horizontal coordinate after moving.
+export fn advance(steps: u64) -> u64 {
+    let start: Point = Point(0, 5, Lamp(true).on);
+    (fold i in range(steps) with state = start {
+        shift(state)
+    }).x
+}

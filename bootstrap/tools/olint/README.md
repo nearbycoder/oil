@@ -60,17 +60,19 @@ byte length. A diagnostic carries a rule `code`, a `message` and these fields.
 - `file` indexes the files array. `byte` and exclusive `endByte` are
   zero-based offsets in that file. `combinedByte` includes the file start.
 - `line` and `column` count from 1. Columns count bytes.
-- With `--context`, `owner` points to the enclosing function name. An
-  optional `related` points to the previous binding for `shadowed-binding`
+- With `--context`, `owner` points to the enclosing function or record.
+  An optional `related` points to the previous binding for `shadowed-binding`
   or to the declaration of a resolved direct call or handler in an
-  effect, service or recursion diagnostic. For `stale-handle`, it points
-  to the handle argument at the first close.
-  Both contain the same six location fields as the primary diagnostic,
-  so they can refer to other files. Builtins have no source declaration.
+  effect, service or recursion diagnostic. For `record-arity`, it points
+  to the record declaration. For `stale-handle`, it points to the handle
+  argument at the first close. Both contain the same six location fields
+  as the primary diagnostic, so they can refer to other files. Builtins
+  have no source declaration.
 - `missing` lists each absent capability for a direct call or `run`.
 - `service-mismatch` includes the one-based `service` position and its
   `expected` and `actual` types. For `service-count`, `expected` and
-  `actual` are the numbers of services.
+  `actual` are the numbers of services. For `record-arity`, they are
+  the field count and supplied argument count.
 - An optional `fix` has its own file-local `byte`, exclusive `endByte`
   and `replacement`. Only direct self-comparisons and unsigned bound
   comparisons have suggested replacements. Spans crossing file boundaries
@@ -89,7 +91,7 @@ default status. The default checks favor local evidence.
 | Code | Evidence |
 | --- | --- |
 | `empty-range` | A literal zero bound in a range loop or fold |
-| `self-comparison` | The same bare identifier on both sides of a comparison |
+| `self-comparison` | The same bare identifier or direct field access on both sides of a comparison |
 | `impossible-mask` | An AND or OR mask cannot produce the compared constant |
 | `unsigned-bound` | An inequality against either extreme of the u64 range has a fixed outcome |
 | `remainder-bound` | A comparison with a remainder is constant for all residues of a positive literal divisor |
@@ -103,12 +105,14 @@ default status. The default checks favor local evidence.
 | `recursive-call` | A resolved direct call or handler reference closes a cycle |
 | `invalid-try` | A `try` binding has a type annotation or its operand is known to be a non-result |
 | `try-block` | A block containing `try` cannot propagate an error as a result |
+| `record-arity` | A resolved record constructor has too few or too many positional arguments |
+| `record-field-type` | A field declaration uses a type other than `u64`, a `u64` range or `bool` |
 
 `--strict` enables the default rules and the following additional checks.
 
 | Code | Evidence |
 | --- | --- |
-| `unused-binding` | An unread simple value or alias |
+| `unused-binding` | An unread simple value, alias, record constructor or direct field access |
 | `unused-parameter` | An unread private parameter outside exported and callback signatures |
 | `unused-function` | A private helper has no incoming calls or callback references in an application or model bundle |
 | `unused-effect` | No resolved direct call or executed plan accounts for a declared capability |
@@ -116,9 +120,10 @@ default status. The default checks favor local evidence.
 | `stale-handle` | A socket operation reuses a named handle after a direct `local_close` |
 
 Use a leading underscore for intentionally unread bindings. The conventional
-local name `ignored` also suppresses unread binding warnings. Single-value
-placeholders after an exit may be necessary for type checking and are
-excluded from the unreachable-statement rule.
+local name `ignored` also suppresses unread binding warnings. Final
+placeholders after an exit may be necessary for type checking. The
+unreachable-statement rule allows simple values and record constructors
+with literal or named arguments in this position.
 
 ## Scope and verification
 
@@ -126,6 +131,23 @@ Run the compiler's `check` command for complete syntax, type and range
 checking. The linter accepts partial bundles. Pass the entire project for
 cross-file result types, private references and effects. Unknown calls
 suppress capability overdeclaration checks.
+
+Include record declarations with their users to check constructor arity
+and resolve field types. For example, this command reports two arguments
+where three are required.
+
+```bash
+printf '%s\n' 'record Point(x:u64,y:u64[0..=10],on:bool);' \
+    'fn origin()->Point{Point(0,0)}' | out/olint --context --only record-arity
+```
+
+Record construction itself requires no capabilities. Calls inside its
+arguments still contribute effects. Use the compiler to validate field
+names and ensure arguments match their declared types and ranges.
+
+In `p.x`, only `p` is a local read. The comparison checks can suggest
+edits for `p.x == p.x` and `0 > p.y`. They leave calls such as
+`next().x == next().x` alone because evaluating each call can have effects.
 
 Calls and deferred handlers can refer to functions later in the same
 file or in later files. The linter walks these references in source order
@@ -144,10 +166,10 @@ plan deficit and the enclosing function's unused-effect check.
 A handler takes a `u64` input and one or two services. Each service can
 be `u64`, `bool` or `bytes`. The handler must accept each parameter's full
 range and return `result`. The service check recognizes literals,
-parameters, annotated locals, simple aliases and calls to declared
-functions. When the counts agree, it reports the first proven type
-mismatch in argument order. An unresolved expression in one position
-does not prevent checking the other.
+parameters, annotated locals, simple aliases, resolved field accesses
+and calls to declared functions. When the counts agree, it reports the
+first proven type mismatch in argument order. An unresolved expression
+in one position does not prevent checking the other.
 
 `let x = try read();` consumes the result and binds a `u64` on success.
 An unread payload can trigger `unused-binding` in strict mode. On failure,
@@ -187,6 +209,11 @@ large reports, malformed bundles and a scan of bootstrap Oil files.
 The corpus includes incomplete bundles and deliberate failures. The scan
 compares structured reader errors as well as findings on both targets.
 The checked application bundles must always parse and pass default lint.
+
+Set `OIL_REFERENCE` to the absolute path of the reference `oil` executable
+to also check the record examples, diagnostics and comparison edits
+against its type checker. The reference compiler can check library
+modules without a native `main` entry point.
 
 ## Updating compiler contracts
 

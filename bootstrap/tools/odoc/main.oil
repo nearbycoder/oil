@@ -8,7 +8,7 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
         if cell(41) == 1 { diff_markdown() } else { diff_json() }
     } else {
         inputs();
-        parse();
+        parse_surface();
         if cell(78) == 1 {
             contract_json()
         } else {

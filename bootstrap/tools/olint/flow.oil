@@ -5,12 +5,26 @@ fn terminates(i: u64) -> bool needs { native } {
     first(i) == 125 && (cell(link(i)) & 1048576) != 0
 }
 
+// Permit literal or named fields in a final dummy record. A nested
+// call can have effects, so it still deserves an unreachable-code check.
+fn record_placeholder(i: u64, end: u64) -> bool needs { native } {
+    if constructor(i) {
+        let stop = mate(after(i));
+        let begin = wrap_add(i, 2);
+        stop >= begin && stop < end && first(after(stop)) == 125 &&
+            fold j in range(wrap_sub(stop, begin)) with plain = true {
+                let c = first(wrap_add(begin, j));
+                plain && (alpha(c) || digit(c) || c == 44 || c == 46)
+            }
+    } else { false }
+}
+
 // The current compiler has no bottom type. An exiting branch often needs
 // a final placeholder to match its sibling's type, e.g. process_exit(2); 0.
 fn placeholder(i: u64, end: u64) -> bool needs { native } {
     let c = first(i);
     let single = alpha(c) || digit(c) || c == 34;
-    (single && first(after(i)) == 125) ||
+    (single && first(after(i)) == 125) || record_placeholder(i, end) ||
         (wrap_add(i, 4) <= end && (is_name(i, "ok") || is_name(i, "err")) &&
             first(after(i)) == 40 && mate(after(i)) == wrap_add(i, 3) && first(wrap_add(i, 4)) == 125)
 }

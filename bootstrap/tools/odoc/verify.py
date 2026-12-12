@@ -501,6 +501,102 @@ def check_spans(data, fn):
 
 for fn in docs(source, "--all")["functions"]:
     check_spans(source, fn)
+# Record declarations remain separate from functions. Constructor calls and
+# typed locals in an exported body do not expose the types to callers.
+records = Path("tools/odoc/examples/records.oil").read_bytes()
+assert "records" not in docs(source)
+public = docs(records, "--require-docs")
+assert public["records"] == [] and public["matched"] == 1
+assert [f["name"] for f in public["functions"]] == ["advance"]
+assert "records" not in docs(records, "--contract")
+api = docs(records, "--all")
+assert api["matched"] == 4 and api["coverage"] == {"total": 4, "documented": 3, "missing": 1}
+point, lamp = api["records"]
+assert point["kind"] == "record" and point["name"] == "Point" and lamp["name"] == "Lamp"
+assert point["doc"] == "A position with a bounded height and a light switch." and lamp["doc"] is None
+assert records[point["start"]:point["end"]] == records.splitlines()[1]
+assert records[point["bodyStart"]] == ord("(")
+assert records[point["docStart"]:point["docEnd"]] == records.splitlines()[0]
+assert [(f["name"], f["type"]) for f in point["fields"]] == [
+    ("x", "u64"), ("y", "u64[0..=10]"), ("on", "bool")]
+for record in api["records"]:
+    for item in [record, *record["fields"]]:
+        loc = item["location"]
+        assert records[loc["byte"]:loc["endByte"]].decode() == item["name"]
+    assert [records[slice(*span)].decode() for span in record["spans"]["fieldTypes"]] == [
+        field["type"] for field in record["fields"]]
+shift, advance = api["functions"]
+check_spans(records, shift)
+assert shift["parameters"][0]["type"] == shift["returns"] == "Point"
+assert docs(records, "--all", "--signature", "Point -> Point")["functions"] == [shift]
+assert docs(records, "--all", "--signature", "point -> Point")["matched"] == 0
+assert docs(records, "--all", "--signature", "...->*")["records"] == []
+assert docs(records, "--all", "--effect", "stdout")["records"] == []
+assert docs(records, "--all", "--missing", "--require-docs", status=1)["records"] == [lamp]
+for flags in [("--name", "Point"), ("--prefix", "Po"), ("--search", "x"), ("--search", "bounded HEIGHT"),
+              ("--search", "U64[0..=10]")]:
+    found = docs(records, "--all", *flags)
+    assert found["records"] == [point] and found["functions"] == []
+md = run(records, "--all", "--markdown")
+assert b"fn shift(p: Point) -> Point" in md and b"Source 1, line 2, column 8." in md
+assert md.index(b"record Point(") < md.index(b"record Lamp(") < md.index(b"fn shift(")
+# An exported parameter or return can expose a record even in a partial
+# interface. Check this structurally, outside the reference host ABI.
+for signature in (b"(p:Point)->bool{p.on}", b"()->Point{Point(0,0,true)}"):
+    exposed = records + b"export fn select" + signature
+    visible = docs(exposed, "--name", "Point")
+    assert visible["records"] == [point] and visible["matched"] == 1
+    assert docs(exposed)["records"] == [point]
+    assert docs(exposed, "--contract")["records"] == [
+        {"name": "Point", "fields": [{"name": f["name"], "type": f["type"]} for f in point["fields"]]}]
+with tempfile.TemporaryDirectory() as tmp:
+    types, client = Path(tmp) / "types.oil", Path(tmp) / "client.oil"
+    types.write_bytes(b"record Size(width:u64,);")
+    client.write_bytes(b"// Read the width.\nexport fn width(s:Size)->u64{s.width}")
+    missing = docs(b"", "--by-file", "--min-coverage", "50", "--missing", types, client, status=1)
+    assert [f["passed"] for f in missing["coverage"]["byFile"]] == [False, True]
+    assert missing["matched"] == 1 and missing["records"][0]["name"] == "Size"
+    assert missing["functions"] == []
+    assert run(b"", "--contract", types, client) == run(b"", "--contract", client, types)
+    # A type in the signature creates a dependency even without a constructor.
+    revised = Path(tmp) / "revised.oil"
+    revised.write_bytes(b"record Size(width:u64[1..=8]);")
+    report = docs(b"", "--diff", "--impact", "--before-files", "2", types, client, revised, client, status=1)
+    caller, = report["impact"]["callers"]
+    assert caller["name"] == "width" and caller["site"]["name"] == "Size"
+    assert caller["site"]["location"]["byte"] == client.read_bytes().index(b"Size")
+    assert caller["site"]["location"]["file"] == 1 and caller["distance"] == 1
+# A projection on a function result is a direct dependency. The same field
+# spelling on an unrelated record should not appear in the impact report.
+old = (b"record Point(on:bool);record Lamp(on:bool);fn zero()->Point{Point(false)}"
+       b"fn project()->bool{zero().on}fn ignored()->bool{Lamp(false).on}")
+new = old.replace(b"on:bool", b"lit:bool", 1).replace(b"zero().on", b"zero().lit")
+callers = diff(old, new, "--all", "--impact", status=1)["impact"]["callers"]
+assert [(c["name"], c["distance"], c["site"]["name"]) for c in callers] == [
+    ("zero", 1, "Point"), ("project", 1, "on")]
+annotated = records.replace(b"u64[0..=10]", b"u64 [0 // skipped\n ..= 10 ]")
+span = docs(annotated, "--all")["records"][0]["spans"]["fieldTypes"][1]
+assert annotated[slice(*span)] == b"u64 [0 // skipped\n ..= 10 ]"
+assert run(records, "--all", "--contract") == run(annotated, "--all", "--contract")
+assert diff(records, annotated, "--all")["changes"] == []
+for old, new, reason in [(b"y: u64", b"height: u64", "field_name"), (b"0..=10", b"0..=9", "field_type"),
+                         (b"on: bool);", b"on: bool, z: u64);", "field_count")]:
+    edited = records.replace(old, new, 1)
+    assert diff(records, edited)["changes"] == []
+    change, = diff(records, edited, "--all", status=1)["changes"]
+    assert change["breaking"] and change["reasons"] == [reason]
+    assert change["before"] == point and change["after"]["location"]["file"] == 1
+    assert run(records, "--all", "--contract") != run(edited, "--all", "--contract")
+lost = diff(records, records.split(b"\n", 1)[1], "--all", "--no-doc-regressions", status=1)
+assert lost["compatible"] and lost["changes"][0]["documentationIssue"] == "documentation_lost"
+renamed = diff(records, records.replace(b"Point", b"Dot"), "--all", "--rename", "Point", "Dot", status=1)
+assert [c["reasons"] for c in renamed["changes"]] == [["renamed"], ["parameter_type", "return_type"]]
+mixed = diff(b"record Old(n:u64);", b"fn new()->u64{0}", "--all", "--rename", "Old", "new", status=2)
+assert mixed["error"]["code"] == "conflicting_rename"
+for invalid, reason in [(b"record point(x:u64);", "invalid_record_name"),
+                        (b"record Point(x:u64,x:bool);", "duplicate_field")]:
+    failure = docs(invalid, "--markdown", status=2)
+    assert failure["schema"] == "oil.index.v1" and failure["error"]["code"] == reason
 # A range may contain comments, span lines and precede more parameters.
 # Render normalized tokens, but preserve the original source in spans.
 bounded = (b"export fn pick(n:u64[1..=6],fallback:bool,limit:u64[2..=10])"

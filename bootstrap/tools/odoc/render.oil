@@ -69,24 +69,30 @@ fn signature_span(t: u64) -> unit needs { native, stdout } {
     out("]")
 }
 fn signature_spans(d: u64) -> unit needs { native, stdout } {
-    out(",\"spans\":{\"export\":");
-    if get(d, 8) == 1 { signature_span(get(d, 1)) } else { out("null") };
-    out(",\"parameterTypes\":[");
+    if get(d, 10) == 2 {
+        out(",\"spans\":{\"fieldTypes\":[")
+    } else {
+        out(",\"spans\":{\"export\":");
+        if get(d, 8) == 1 { signature_span(get(d, 1)) } else { out("null") };
+        out(",\"parameterTypes\":[")
+    };
     for i in range(get(d, 4)) {
         comma(i);
         signature_span(wrap_add(parameter_token(d, i), 2))
     };
-    out("],\"returns\":");
-    signature_span(get(d, 5));
-    out(",\"effects\":[");
-    for j in range(get(d, 7)) {
-        comma(j);
-        signature_span(wrap_add(get(d, 6), wrap_mul(j, 2)))
+    if get(d, 10) == 0 {
+        out("],\"returns\":");
+        signature_span(get(d, 5));
+        out(",\"effects\":[");
+        for j in range(get(d, 7)) {
+            comma(j);
+            signature_span(wrap_add(get(d, 6), wrap_mul(j, 2)))
+        }
     };
     out("]}")
 }
 // Retain the same name, parameter and source coordinates as oindex.
-fn doc_function(d: u64) -> unit needs { native, stdout } {
+fn doc_declaration(d: u64) -> unit needs { native, stdout } {
     out("{\"name\":");
     name(cell(d));
     location(cell(d));
@@ -96,7 +102,10 @@ fn doc_function(d: u64) -> unit needs { native, stdout } {
     number(start(get(d, 2)));
     out(",\"end\":");
     number(wrap_add(start(get(d, 3)), 1));
-    function_fields(d);
+    if get(d, 10) == 2 {
+        out(",\"kind\":\"record\"");
+        record_fields(d)
+    } else { function_fields(d) };
     signature_spans(d);
     json_comment(d);
     out("}")
@@ -136,22 +145,26 @@ fn json_coverage() -> unit needs { native, stdout } {
     };
     out("}")
 }
+fn doc_rows(kind: u64) -> u64 needs { native, stdout } {
+    fold i in range(cell(8)) with count = 0 {
+        let d = decl(i);
+        if get(2925000, i) != 0 && get(d, 10) == kind {
+            comma(count);
+            doc_declaration(d);
+            wrap_add(count, 1)
+        } else { count }
+    }
+}
 fn docs_json() -> unit needs { native, args, stdout } {
     out("{\"schema\":\"oil.doc.v1\",\"ok\":true,\"scope\":\"");
     out(if cell(40) == 0 { "exports" } else { "all" });
     out("\"");
     files();
     out(",\"functions\":[");
-    for i in range(cell(8)) {
-        let d = decl(i);
-        if get(2925000, i) != 0 {
-            comma(cell(9));
-            doc_function(d);
-            inc(9)
-        }
-    };
+    let functions = doc_rows(0);
+    let records = if cell(90) != 0 { out("],\"records\":["); doc_rows(2) } else { 0 };
     out("],\"matched\":");
-    number(cell(9));
+    number(wrap_add(functions, records));
     json_coverage();
     out("}\n")
 }
@@ -219,6 +232,23 @@ fn contract_function(d: u64) -> unit needs { native, stdout } {
     for n in range(effects) { comma(n); name(get(2976500, n)) };
     out("]}")
 }
+// Construction is positional and projections name fields, so preserve
+// both the order and names of fields in a record's source contract.
+fn contract_record(d: u64) -> unit needs { native, stdout } {
+    out("{\"name\":");
+    name(cell(d));
+    out(",\"fields\":[");
+    for i in range(get(d, 4)) {
+        let t = parameter_token(d, i);
+        comma(i);
+        out("{\"name\":");
+        name(t);
+        out(",\"type\":");
+        type_name(wrap_add(t, 2));
+        out("}")
+    };
+    out("]}")
+}
 fn contract_json() -> unit needs { native, stdout } {
     let count = fold i in range(cell(8)) with n = 0 {
         let d = decl(i);
@@ -233,6 +263,24 @@ fn contract_json() -> unit needs { native, stdout } {
     out("\",\"matched\":");
     number(count);
     out(",\"functions\":[");
-    for j in range(count) { comma(j); contract_function(get(2943000, j)) };
+    let functions = fold j in range(count) with n = 0 {
+        let d = get(2943000, j);
+        if get(d, 10) == 0 {
+            comma(n);
+            contract_function(d);
+            wrap_add(n, 1)
+        } else { n }
+    };
+    if functions < count {
+        out("],\"records\":[");
+        for j in range(count) {
+            let d = get(2943000, j);
+            if get(d, 10) == 2 {
+                comma(cell(9));
+                contract_record(d);
+                inc(9)
+            }
+        }
+    };
     out("]}\n")
 }

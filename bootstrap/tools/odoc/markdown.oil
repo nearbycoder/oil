@@ -34,8 +34,12 @@ fn md_sources() -> unit needs { native, args, stdout } {
 }
 fn md_signature(d: u64) -> unit needs { native, stdout } {
     out("```oil\n");
-    if get(d, 8) == 1 { out("export ") };
-    out("fn ");
+    if get(d, 10) == 2 {
+        out("record ")
+    } else {
+        if get(d, 8) == 1 { out("export ") };
+        out("fn ")
+    };
     raw_token(cell(d));
     out("(");
     for i in range(get(d, 4)) {
@@ -45,8 +49,12 @@ fn md_signature(d: u64) -> unit needs { native, stdout } {
         out(": ");
         raw_type(wrap_add(t, 2))
     };
-    out(") -> ");
-    raw_type(get(d, 5));
+    if get(d, 10) == 2 {
+        out(");")
+    } else {
+        out(") -> ");
+        raw_type(get(d, 5))
+    };
     if get(d, 7) > 0 {
         out(" needs { ");
         for i in range(get(d, 7)) {
@@ -112,7 +120,11 @@ fn docs_markdown() -> unit needs { native, args, stdout } {
     number(cell(48));
     out(" of ");
     number(cell(47));
-    out(if cell(40) == 1 { " functions documented.\n\n" } else { " exported functions documented.\n\n" });
+    if cell(90) != 0 {
+        out(if cell(40) == 1 { " declarations documented.\n\n" } else { " public declarations documented.\n\n" })
+    } else {
+        out(if cell(40) == 1 { " functions documented.\n\n" } else { " exported functions documented.\n\n" })
+    };
     md_sources();
     md_coverage();
     for i in range(cell(8)) {

@@ -59,6 +59,9 @@ def verify(command):
     case(b"fn f(a:bytes,b:u64)->unit needs{stdout,native}{print(a);print(b)}", "--width", "40")
     case(b"use math ;fn f(x:u64 [ 0 ..= 255 ])->result{let n=try run(plan,x,enabled);ok(n)}",
          "--width", "40", "--crlf")
+    case(b"use math;record Point(x:u64,y:u64 [0 ..= 10],on:bool);record Flag(on:bool);"
+         b"fn keep(p:Point)->Flag{let q:Point=Point(p .x,p.y,p.on);Flag(q .// enabled\non)}",
+         "--width", "40", "--crlf")
     case(b"x" * (2**21 - 1))  # Seven-digit offset, exact-fit formatted result.
     case(b"f(a,b); " * 4000, "--crlf")  # Several 64 KiB output buffers.
     for bad in (b"(}", b"//\0", b'"\n"', b"{" * 800 + b"}" * 800):

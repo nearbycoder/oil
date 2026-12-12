@@ -159,12 +159,14 @@ fn body_pairs(d: u64) -> unit needs { native } {
     }
 }
 fn argument_pairs() -> unit needs { native } {
-    for n in range(cell(8)) { body_pairs(decl(n)) }
+    for n in range(cell(8)) {
+        if get(decl(n), 10) == 0 { body_pairs(decl(n)) }
+    }
 }
 fn direct_selection(d: u64) -> bool needs { native } {
     if cell(10) == 4 {
-        fold j in range(body_length(d)) with found = false {
-            found || visible_call(wrap_add(body_start(d), j))
+        fold j in range(sites_length(d)) with found = false {
+            found || visible_call(wrap_add(sites_start(d), j))
         }
     } else {
         if cell(10) == 3 {
@@ -202,8 +204,8 @@ fn closure() -> unit needs { native } {
         let next = wrap_add(get(d, 13), 1);
         inc(22);
         if cell(10) != 6 {
-            for i in range(body_length(d)) {
-                let site = wrap_add(body_start(d), i);
+            for i in range(sites_length(d)) {
+                let site = wrap_add(sites_start(d), i);
                 visit(target(site), next, site)
             }
         } else {
@@ -237,7 +239,7 @@ fn trace_path() -> unit needs { native } {
 // Kosaraju's first pass. The DFS stack and finish order each have 16,384
 // entries. Field 11 is the next site to explore, 12 records a self-edge.
 fn dfs_enter(d: u64) -> unit needs { native } {
-    put(d, 11, body_start(d));
+    put(d, 11, sites_start(d));
     put(4060000, cell(22), d);
     inc(22)
 }
@@ -316,8 +318,14 @@ fn locate() -> unit needs { native } {
             if under_cursor(cell(d)) {
                 set(28, cell(d))
             } else {
-                for j in range(body_length(d)) {
-                    let i = wrap_add(body_start(d), j);
+                if get(d, 10) == 2 {
+                    for j in range(get(d, 4)) {
+                        let field = parameter_token(d, j);
+                        if under_cursor(field) { set(28, field) }
+                    }
+                };
+                for j in range(sites_length(d)) {
+                    let i = wrap_add(sites_start(d), j);
                     if role(i) != 0 && under_cursor(i) {
                         set(28, i);
                         set(26, target(i))

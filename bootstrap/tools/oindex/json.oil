@@ -26,6 +26,8 @@ fn site_fields(i: u64) -> unit needs { native, stdout } {
     if role(i) == 3 { out("and_then") };
     if role(i) == 4 { out("recover") };
     if role(i) == 5 { out("model") };
+    if role(i) == 6 { out("type") };
+    if role(i) == 7 { out("field") };
     out("\"");
     location(i)
 }
@@ -113,7 +115,7 @@ fn argument_spans(i: u64) -> unit needs { native, stdout } {
         while cell(777) <= end {
             let a = cell(777);
             if a != begin { out(",") };
-            while cell(777) < end && first(cell(777)) != 44 {
+            while cell(777) < end && (first(cell(777)) != 44 || loop_comma(cell(777), end)) {
                 let c = first(cell(777));
                 if c == 40 || c == 123 { set(777, cell(link(cell(777)))) };
                 inc(777)
@@ -135,8 +137,8 @@ fn argument_spans(i: u64) -> unit needs { native, stdout } {
 }
 fn calls(d: u64) -> unit needs { native, stdout } {
     out(",\"calls\":[");
-    let count = fold j in range(body_length(d)) with n = 0 {
-        let i = wrap_add(body_start(d), j);
+    let count = fold j in range(sites_length(d)) with n = 0 {
+        let i = wrap_add(sites_start(d), j);
         let to = target(i);
         if visible_call(i) {
             comma(n);
@@ -160,15 +162,12 @@ fn binding(i: u64) -> bytes needs { native } {
     if is_name(next, "=") || (first(next) == 58 && is_name(prev, "let")) {
         if is_name(prev, "let") { "let" } else { if is_name(prev, "with") { "accumulator" } else { "" } }
     } else {
-        if is_name(next, "in") {
-            if is_name(prev, "fold") { "fold" } else { if is_name(prev, "for") { "for" } else { "" } }
+        if is_name(next, "in") || (first(next) == 44 && loop_comma(next, cell(1))) {
+            let head = if first(prev) == 44 { wrap_sub(i, 3) } else { prev };
+            if is_name(head, "fold") { "fold" } else { if is_name(head, "for") { "for" } else { "" } }
         } else {
-            if first(prev) == 40 && first(next) == 41 && first(wrap_add(next, 1)) == 123 {
-                let boundary = first(wrap_sub(i, 3));
-                let keyword = wrap_sub(i, 2);
-                if (boundary == 123 || boundary == 125) && (is_name(keyword, "ok") || is_name(keyword, "err")) {
-                    if is_name(keyword, "ok") { "ok" } else { "err" }
-                } else { "" }
+            if arm_binding(i) {
+                if is_name(wrap_sub(i, 2), "ok") { "ok" } else { "err" }
             } else { "" }
         }
     }
@@ -204,10 +203,7 @@ fn type_name(i: u64) -> unit needs { native, stdout } {
     raw_type(i);
     out_byte(34)
 }
-fn function_fields(d: u64) -> unit needs { native, stdout } {
-    out(",\"exported\":");
-    out(if get(d, 8) == 1 { "true" } else { "false" });
-    out(",\"parameters\":[");
+fn typed_members(d: u64) -> unit needs { native, stdout } {
     for j in range(get(d, 4)) {
         let t = parameter_token(d, j);
         comma(j);
@@ -218,7 +214,18 @@ fn function_fields(d: u64) -> unit needs { native, stdout } {
         type_name(wrap_add(t, 2));
         out("}")
     };
-    out("],\"returns\":");
+    out("]")
+}
+fn record_fields(d: u64) -> unit needs { native, stdout } {
+    out(",\"fields\":[");
+    typed_members(d)
+}
+fn function_fields(d: u64) -> unit needs { native, stdout } {
+    out(",\"exported\":");
+    out(if get(d, 8) == 1 { "true" } else { "false" });
+    out(",\"parameters\":[");
+    typed_members(d);
+    out(",\"returns\":");
     type_name(get(d, 5));
     out(",\"effects\":[");
     for j in range(get(d, 7)) {
@@ -244,7 +251,7 @@ fn model_fields(d: u64) -> unit needs { native, stdout } {
 }
 fn signature(d: u64) -> unit needs { native, stdout } {
     out("{\"kind\":\"");
-    out(if get(d, 10) == 1 { "model" } else { "function" });
+    out(if get(d, 10) == 1 { "model" } else { if get(d, 10) == 2 { "record" } else { "function" } });
     out("\",\"name\":");
     name(cell(d));
     out(",\"id\":");
@@ -263,7 +270,9 @@ fn signature(d: u64) -> unit needs { native, stdout } {
     number(start(get(d, 2)));
     out(",\"end\":");
     number(wrap_add(start(get(d, 3)), 1));
-    if get(d, 10) == 1 { model_fields(d) } else { function_fields(d) };
+    if get(d, 10) == 1 { model_fields(d) };
+    if get(d, 10) == 2 { record_fields(d) };
+    if get(d, 10) == 0 { function_fields(d) };
     if cell(19) != 0 { calls(d) };
     out("}")
 }
@@ -290,8 +299,8 @@ fn graph() -> unit needs { native, stdout } {
     out(",\"edges\":[");
     for n in range(cell(8)) {
         let d = decl(n);
-        for j in range(body_length(d)) {
-            let to = target(wrap_add(body_start(d), j));
+        for j in range(sites_length(d)) {
+            let to = target(wrap_add(sites_start(d), j));
             if to != 0 {
                 if get(to, 11) != d {
                     put(to, 11, d);
@@ -300,8 +309,8 @@ fn graph() -> unit needs { native, stdout } {
                 inc(wrap_add(to, 12))
             }
         };
-        for j in range(body_length(d)) {
-            let i = wrap_add(body_start(d), j);
+        for j in range(sites_length(d)) {
+            let i = wrap_add(sites_start(d), j);
             let to = target(i);
             if to != 0 && get(to, 11) == d {
                 comma(cell(21));

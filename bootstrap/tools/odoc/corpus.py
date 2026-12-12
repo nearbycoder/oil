@@ -1,6 +1,7 @@
 """Verify the checked-in examples and compare complete outputs across CPUs."""
 from pathlib import Path
 import json
+import os
 import subprocess
 import sys
 
@@ -59,6 +60,25 @@ assert report["impact"]["callers"][0]["name"] == "first"
 md = output("--markdown", *args, status=1)
 assert b"pick(n: u64[1..=6], flag: bool) -> u64[0..=255]" in md
 assert b"pick(n: u64[1..=5], flag: bool) -> u64[0..=127]" in md
+# Compare full record reports across CPUs, then optionally check the
+# library's layout and run its exported function in the reference evaluator.
+sample = Path("tools/odoc/examples/records.oil")
+contract = json.loads(output("--all", "--contract", sample))
+assert [r["name"] for r in contract["records"]] == ["Lamp", "Point"]
+assert b"record Point(x: u64, y: u64[0..=10], on: bool);" in output("--all", "--markdown", sample)
+edited = Path(temp) / "narrower.oil"
+edited.write_bytes(sample.read_bytes().replace(b"0..=10", b"0..=9"))
+args = ["--all", "--diff", "--impact", sample, edited]
+report = json.loads(output(*args, status=1))
+change, = report["changes"]
+assert change["reasons"] == ["field_type"] and change["before"]["name"] == "Point"
+assert [c["name"] for c in report["impact"]["callers"]] == ["shift", "advance"]
+assert b"record Point(x: u64, y: u64[0..=9], on: bool);" in output("--markdown", *args, status=1)
+if reference := os.environ.get("OIL_REFERENCE"):
+    checked = json.loads(subprocess.check_output([reference, "check", sample, "--json"], timeout=15))
+    assert sorted(checked["records"], key=lambda r: r["name"]) == contract["records"]
+    assert subprocess.check_output([reference, "eval", sample, "advance", "4"], timeout=15) == b"4\n"
+    print("Checked record fields and evaluated the fold with the reference compiler")
 total = 0
 for bundle in [["oil.oil"], project, ["lib/ascii.oil", "lib/parse.oil", "lib/hex.oil", "smoke.oil"]]:
     api = json.loads(output("--all", *bundle))

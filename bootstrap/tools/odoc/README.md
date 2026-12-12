@@ -21,20 +21,29 @@ out/odoc --help
 out/odoc --json --search digit bootstrap/lib/ascii.oil
 out/odoc --signature 'bytes,... -> result' bootstrap/lib/parse.oil
 out/odoc --markdown --name ascii_hex_value bootstrap/lib/ascii.oil
+out/odoc --markdown --all --name Point bootstrap/tools/odoc/examples/records.oil
+out/odoc --all --signature 'Point -> Point' bootstrap/tools/odoc/examples/records.oil
 out/odoc --all --effect fs bootstrap/oil.oil
 out/odoc --missing --by-file bootstrap/lib/{ascii,parse}.oil
 out/odoc --require-docs < bootstrap/tools/odoc/examples/v1.oil
 ```
 
-By default, odoc lists `export fn` declarations in source order. Pass
-`--all` to include internal functions, including effectful host APIs.
-Model declarations are outside the function surface. Supply paths in
-compiler order. With no paths, documentation mode reads stdin. Put `--`
-before a first path that starts with a dash.
+By default, odoc lists `export fn` declarations and records named in their
+parameter or return types. A constructor or typed local in a function body
+doesn't make a record public. Pass `--all` to include internal functions,
+effectful host APIs and every record. Model declarations stay outside
+the API. Supply paths in compiler order. With no paths, documentation mode
+reads stdin. Put `--` before a first path that starts with a dash.
+
+In the [record example](examples/records.oil), the public function
+`advance` takes and returns a number. Use `--all` to see the internal
+`shift` function and the layouts of `Point` and `Lamp`. The reference
+compiler restricts exports to scalar interfaces. odoc also reads partial
+bundles and proposed signatures that expose a record directly.
 
 ## Documentation and search
 
-A function inherits the consecutive whole-line `//`, `///` or `//!`
+A function or record inherits the consecutive whole-line `//`, `///` or `//!`
 comments immediately above its declaration. Indentation before the comment,
 the marker and one optional space are removed. A blank source line, code
 or a file boundary stops attachment. Empty comment lines preserve paragraphs.
@@ -46,13 +55,13 @@ a replacement character when rendered.
 | --- | --- |
 | `--json` | Return a single JSON object. This is the default. |
 | `--markdown` | Emit Oil signatures, escaped comment text and numbered source locations. |
-| `--name ID`, `--prefix ID`, `--effect ID` | Choose at most one case-sensitive identifier selector. |
-| `--signature 'TYPES->TYPE'` | Require the positional parameter and return types. Combine with an identifier selector and text search. |
-| `--search TEXT` | Also require a substring in the name, argument names, types, effects or normalized documentation. ASCII comparisons ignore case. Other bytes match exactly. |
-| `--missing` | List only functions lacking documentation. The coverage totals still include all functions matching the search. |
+| `--name ID`, `--prefix ID`, `--effect ID` | Choose at most one case-sensitive identifier selector. Only functions match an effect. |
+| `--signature 'TYPES->TYPE'` | Select functions by positional parameter and return types. Combine with an identifier selector and text search. |
+| `--search TEXT` | Also require a substring in the name, argument or field names, types, effects or normalized documentation. ASCII comparisons ignore case. Other bytes match exactly. |
+| `--missing` | List only declarations lacking documentation. The coverage totals still include all declarations matching the search. |
 | `--by-file` | Add coverage by source file and apply any minimum to each file. |
 | `--min-coverage N` | Require a whole percentage from 0 to 100. Use this or `--require-docs`. |
-| `--require-docs` | Exit 1 if any matched function lacks a comment with a byte greater than ASCII space. |
+| `--require-docs` | Exit 1 if any matched declaration lacks a comment with a byte greater than ASCII space. |
 
 Quote the signature so the shell preserves the arrow and wildcards.
 Separate parameter types with commas. Use `*` for one type or a final
@@ -73,6 +82,12 @@ and `coverage`. Each function records its name, visibility, parameters,
 return type, declared effects and documentation. A null `doc` means no
 comment block. An empty string means an empty block was attached.
 
+When the input declares records, the object also contains a `records`
+array. Each row has `kind` set to `record`, a name, a location, documentation
+and an ordered `fields` array. Each field has a name, type and location.
+Both arrays retain source order. Each selected record counts once in
+coverage. The `matched` total counts printed functions and records.
+
 * `location.file` indexes `files`. `byte` and exclusive `endByte` delimit
   the identifier within that file. Lines and byte columns start at 1.
 * All other offsets use zero-based combined bytes. Join inputs with one LF,
@@ -85,20 +100,23 @@ comment block. An empty string means an empty block was attached.
   `parameterTypes`, `returns` and `effects`. The export span is null on
   an internal function. Type and effect spans follow signature order.
   A range span includes the original source from `u64` through `]`.
+  For a record, `bodyStart` points at `(`, `end` follows the semicolon,
+  and `spans.fieldTypes` holds a pair of offsets per field.
 
 ### Checking coverage
 
 `--min-coverage 75` exits 1 if fewer than three quarters of the selected
-functions have documentation. The comparison is exact, before rounding.
+declarations have documentation. The comparison is exact, before rounding.
 The JSON `coverage` object adds `minimumPercent` and `passed`. An empty
 selection passes. Selectors and text search apply before counting.
-`--missing` narrows the printed functions after counting.
+`--missing` narrows the printed declarations after counting.
 
 With `--by-file`, `coverage.byFile` contains one row per input in order,
-including inputs with zero matches. A function belongs to the file containing
-its name. Each row gives the zero-based `file` index, `total`, `documented`
-and `missing`. With a minimum, each row also reports `passed`, and all rows
-must pass for the check to succeed. Markdown refers to numbered sources.
+including inputs with zero matches. A declaration belongs to the file
+containing its name. Each row gives the zero-based `file` index, `total`,
+`documented` and `missing`. With a minimum, each row also reports `passed`,
+and all rows must pass for the check to succeed. Markdown refers to
+numbered sources.
 
 ## Save a reproducible API contract
 
@@ -114,6 +132,10 @@ function's effect names are sorted by ASCII bytes. Rows preserve `name`,
 declaration order, parameter names, documentation and bodies do not affect
 the bytes. A byte comparison detects additions and removals alike. Use
 `--diff` to distinguish compatible edits from breaking ones.
+
+If a record matches, the contract includes a `records` array sorted by name.
+Each entry preserves the record's name and the ordered names and types of
+its fields. This captures positional construction and named field access.
 
 This mode accepts `--json`, `--all`, an identifier selector and `--signature`.
 Text searches, Markdown, coverage checks and diff options are unavailable.
@@ -139,9 +161,10 @@ For example, this self-comparison exits 0.
 out/odoc --diff --before-files 2 bootstrap/lib/{ascii,parse}.oil bootstrap/lib/{ascii,parse}.oil
 ```
 
-Functions are paired by exact name. A rename requires an explicit
-`--rename OLD NEW`. Repeat for up to 64 distinct, unmatched pairs. Missing
-or conflicting mappings exit 2. Without a mapping, the old name is removed
+Functions and records are paired by exact name and declaration kind.
+A rename requires an explicit `--rename OLD NEW` and both sides must have
+the same declaration kind. Repeat for up to 64 distinct, unmatched pairs.
+Missing or conflicting mappings exit 2. Without a mapping, the old name is removed
 and the new name is added. Search and coverage flags are unavailable in
 diff mode to avoid hiding removals.
 
@@ -149,11 +172,12 @@ diff mode to avoid hiding removals.
 | --- | --- |
 | Removal, rename or loss of export | Addition or gain of export |
 | Different parameter count, positional type or return type | Parameter name change |
+| Different field count, positional type or field name | |
 | Additional required capability | Removed capability |
 | | Normalized documentation edit |
 
 The JSON report contains `compatible`, `changeCount`, `breakingCount` and
-`changes`. Each changed function has a `kind`, `breaking` flag, ordered
+`changes`. Each changed declaration has a `kind`, `breaking` flag, ordered
 `reasons` and complete `before` and `after` records. A missing side is null.
 Changed effect sets include `addedEffects` and `removedEffects`. Changes
 follow the old declaration order, then additions in the new source order.
@@ -169,27 +193,28 @@ out/odoc --all --diff --impact --markdown old.oil new.oil
 
 `--impact` finds other functions in the old release that could reach a
 breaking declaration. Each caller appears once in old source order.
-Traversal includes resolved direct calls, `defer`, `and_then` and `recover`
-callbacks, including paths through private helpers. Only callers within
-the selected scope are listed. A function that has its own breaking change
-already appears in `changes` and is omitted from the callers. The analysis
+Traversal follows resolved calls, `defer`, `and_then` and `recover`
+callbacks, and record references. It can follow paths through private
+helpers. Only callers within the selected scope are listed. A function
+with its own breaking change already appears in `changes` and is omitted
+from the callers. The analysis
 uses static references in the supplied files. It cannot find external
 consumers or predict execution, and it leaves the exit status unchanged.
 
 JSON adds `impact.count` and `impact.callers`. Each row identifies the
 caller by `name`, `location` and `exported`. Its `distance` is the minimum
-number of calls to a breaking change. The zero-based `changeIndex` points into `changes`
-and `site` contains the first call's name and location along a shortest
+number of references to a breaking change. The zero-based `changeIndex`
+points into `changes` and `site` names the first reference along a shortest
 path. Equal distances prefer the earlier breaking declaration, then the
 earlier call site. Markdown numbers sources and changes starting at one.
 
 ### Preventing documentation regressions
 
 Use `--diff --no-doc-regressions` to require documentation for additions
-and preserve existing coverage one function at a time. This check allows
+and preserve existing coverage one declaration at a time. This check allows
 pre-existing gaps, including across an explicit rename. It ignores removed
 declarations and counts blank comments as missing. New documentation on
-one function cannot compensate for a loss on another.
+one declaration cannot compensate for a loss on another.
 
 The JSON `documentationCheck` reports `passed` and a `regressions` count.
 Affected changes have a `documentationIssue` of `undocumented_addition`
@@ -217,8 +242,8 @@ for type, capability, binding and range checks.
 
 Both sides of a comparison share limits of 2 MiB of input, 16,384 files,
 524,288 tokens and 16,384 declarations. The indexer allows 8,192 nested
-delimiters, 16 arguments and 256 effects per declaration. Identifiers used
-as CLI arguments and search text accept 1–256 bytes.
+delimiters, 16 parameters or fields and 256 effects per declaration.
+Identifiers used as CLI arguments and search text accept 1–256 bytes.
 
 Run `bootstrap/tools/odoc/verify.sh` to verify executable images, limit
 handling, compatibility and documentation. The suite exercises searches,
@@ -227,4 +252,6 @@ renames and unchanged signatures across large function bodies with over
 traversal and contracts against sorted source records. Only the verification
 harness needs Bash and Python. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on
 ARM64 for cross-seed compilation and byte-identical JSON and Markdown
-checks on both CPUs.
+checks on both CPUs. Set `OIL_REFERENCE` to the absolute path of the
+reference compiler to compare the example's record layouts and evaluate
+its fold. The example is a library with no native `main` entry point.

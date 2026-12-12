@@ -76,6 +76,27 @@ fn peek() -> u64 needs { native } {
     source_byte(cell(1))
 }
 
+fn comment_end(start: u64) -> u64 needs { native } {
+    let cursor = wrap_add(input_base(), start);
+    let end = packed_find(cursor, wrap_sub(cell(0), start), 10);
+    wrap_sub(end, input_base())
+}
+
+// A lone dot introduces a field name. Look through trivia without
+// consuming it, keeping malformed ranges and dangling dots diagnostic.
+fn field_follows() -> bool needs { native } {
+    set(3, cell(1));
+    while whitespace(source_byte(cell(3))) ||
+        (source_byte(cell(3)) == 47 && source_byte(wrap_add(cell(3), 1)) == 47) {
+        if source_byte(cell(3)) == 47 {
+            set(3, comment_end(cell(3)))
+        } else {
+            add_to(3, 1)
+        }
+    };
+    letter(source_byte(cell(3)))
+}
+
 fn string_end(start: u64) -> unit needs { native, stdout } {
     while peek() != 34 {
         let c = peek();
@@ -124,9 +145,7 @@ fn scan_token(lines: u64) -> unit needs { native, stdout } {
     add_to(1, 1);
     let next = peek();
     if c == 47 && next == 47 {
-        let cursor = wrap_add(input_base(), cell(1));
-        let end = packed_find(cursor, wrap_sub(cell(0), cell(1)), 10);
-        set(1, wrap_sub(end, input_base()));
+        set(1, comment_end(cell(1)));
         // A CRLF terminator is separate from the comment content.
         set(3, cell(1));
         while source_byte(wrap_sub(cell(3), 1)) == 13 {
@@ -154,7 +173,7 @@ fn scan_token(lines: u64) -> unit needs { native, stdout } {
                         add_to(1, 2);
                         260
                     } else {
-                        if !punctuation(c) {
+                        if !punctuation(c) && !(c == 46 && field_follows()) {
                             stop("lex", "ofmt unexpected character at byte", start)
                         };
                         if c == 34 {

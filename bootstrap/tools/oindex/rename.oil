@@ -18,7 +18,7 @@ fn prepare_replacement() -> unit needs { native } {
     }
 }
 fn reserved_name(i: u64) -> bool needs { native } {
-    is_name(i, "fn") || is_name(i, "export") || is_name(i, "model") || is_name(i, "use") ||
+    is_name(i, "fn") || is_name(i, "export") || is_name(i, "extern") || is_name(i, "model") || is_name(i, "use") ||
     is_name(i, "needs") || is_name(i, "let") || is_name(i, "if") || is_name(i, "else") ||
     is_name(i, "while") || is_name(i, "match") || is_name(i, "ok") || is_name(i, "err") ||
     is_name(i, "for") || is_name(i, "fold") || is_name(i, "in") || is_name(i, "range") ||
@@ -43,13 +43,18 @@ fn open_binding(i: u64, begin: u64, end: u64) -> unit needs { native } {
 // or fold. Each opening brace consumes the innermost pending header, so
 // the loop index and accumulator stay invisible throughout both inputs.
 fn loop_bindings(header: u64, open: u64) -> unit needs { native, stdout, args } {
-    let paren = wrap_add(header, 4);
-    if paren >= open || first(paren) != 40 || !is_name(wrap_sub(paren, 1), "range") ||
-        !is_name(wrap_add(header, 2), "in") || !alpha(first(wrap_add(header, 1))) {
+    let pair = first(wrap_add(header, 2)) == 44;
+    let paren = wrap_add(header, if pair { 6 } else { 4 });
+    let source = wrap_sub(paren, 1);
+    if paren >= open || first(paren) != 40 || !is_name(wrap_sub(paren, 2), "in") ||
+        !alpha(first(wrap_add(header, 1))) || (pair && !alpha(first(wrap_add(header, 3)))) ||
+        !(is_name(source, "range") || is_name(source, "bytes") || is_name(source, "lines") ||
+          is_name(source, "json_lines") || is_name(source, "walk")) {
         syntax(header, "invalid_scope")
     };
     let next = wrap_add(cell(link(paren)), 1);
     open_binding(wrap_add(header, 1), open, cell(link(open)));
+    if pair { open_binding(wrap_add(header, 3), open, cell(link(open))) };
     if is_name(header, "fold") {
         if wrap_add(next, 3) >= open || !is_name(next, "with") ||
             !alpha(first(wrap_add(next, 1))) || !is_name(wrap_add(next, 2), "=") {
@@ -70,7 +75,7 @@ fn enter_scope(i: u64, end: u64) -> unit needs { native, stdout, args } {
     put(4060000, cell(784), 0);
     inc(784);
     let arm = wrap_sub(i, 2);
-    if first(wrap_sub(i, 1)) == 41 && alpha(first(arm)) && len(binding(arm)) != 0 {
+    if arm_binding(arm) {
         open_binding(arm, i, end)
     } else {
         if cell(785) != 0 {
@@ -120,7 +125,7 @@ fn local_links(d: u64) -> unit needs { native, stdout, args } {
             open_binding(get(4060000, slot), i, get(4050000, slot));
             put(4060000, slot, 0)
         };
-        if alpha(c) && role(i) == 0 { local_word(i) }
+        if alpha(c) && role(i) == 0 && first(wrap_sub(i, 1)) != 46 { local_word(i) }
     };
     if cell(785) != 0 { syntax(end, "invalid_scope") }
 }
@@ -143,7 +148,7 @@ fn select_local(d: u64) -> unit needs { native, stdout, args } {
         };
         // In a partial bundle a new binding must not capture a free read.
         if i > scope_start(key) && i < scope_end(key) && cell(link(i)) == 0 &&
-            first(wrap_sub(i, 1)) != 58 && same_name(i, replacement()) {
+            first(wrap_sub(i, 1)) != 58 && first(wrap_sub(i, 1)) != 46 && same_name(i, replacement()) {
             syntax(i, "rename_conflict")
         }
     }
@@ -151,6 +156,7 @@ fn select_local(d: u64) -> unit needs { native, stdout, args } {
 fn check_global(d: u64) -> unit needs { native, stdout, args } {
     let key = cell(d);
     set(28, key);
+    if get(d, 10) == 2 && !record_name(replacement()) { rename_error("invalid_record_name") };
     if get(d, 10) == 1 {
         if size(replacement()) > 64 { rename_error("invalid_model_name") }
     } else {
@@ -163,13 +169,31 @@ fn check_global(d: u64) -> unit needs { native, stdout, args } {
         };
         // Any unresolved site with NEW would acquire a different target.
         for i in range(cell(1)) {
-            if role(i) != 0 && target(i) == 0 && same_name(i, replacement()) { syntax(i, "rename_conflict") }
+            if role(i) != 0 && target(i) == 0 && same_name(i, replacement()) { syntax(i, "rename_conflict") };
+            if get(d, 10) == 2 && i != 0 && same_name(i, replacement()) &&
+                (first(wrap_sub(i, 1)) == 58 || is_name(wrap_sub(i, 1), "->")) {
+                syntax(i, "rename_conflict")
+            }
         }
     };
     for j in range(cell(8)) {
         let other = cell(decl(j));
         if same_name(other, replacement()) { syntax(other, "rename_conflict") }
     }
+}
+// A field belongs to a single nominal record. Reject a partial plan when
+// an unresolved receiver could hide an old use or capture a new spelling.
+fn check_field(d: u64) -> unit needs { native, stdout, args } {
+    let key = field_token(d, cell(28));
+    let other = field_token(d, replacement());
+    if other != 0 { syntax(other, "rename_conflict") };
+    for i in range(cell(1)) {
+        if i != 0 && first(wrap_sub(i, 1)) == 46 && role(i) != 7 &&
+            (same_name(i, key) || same_name(i, replacement())) {
+            syntax(i, "rename_conflict")
+        }
+    };
+    set(28, key)
 }
 fn plan_rename() -> unit needs { native, stdout, args } {
     prepare_replacement();
@@ -186,21 +210,29 @@ fn plan_rename() -> unit needs { native, stdout, args } {
     let d = cell(26);
     if d == 0 { rename_error("rename_not_found") };
     if cell(10) == 11 || cell(28) != 0 {
-        check_global(d)
+        if get(d, 10) == 2 && cell(28) != 0 && cell(28) != cell(d) &&
+            (role(cell(28)) == 0 || role(cell(28)) == 7) {
+            check_field(d)
+        } else { check_global(d) }
     } else {
-        if get(d, 10) == 1 { rename_error("rename_not_found") };
+        if get(d, 10) != 0 { rename_error("rename_not_found") };
         select_local(d)
     }
 }
 fn rename_kind(d: u64, key: u64) -> bytes needs { native } {
-    if key == cell(d) {
-        if get(d, 10) == 1 { "model" } else { "function" }
-    } else { if key < get(d, 2) { "parameter" } else { binding(key) } }
+    if get(d, 10) == 2 {
+        if key == cell(d) { "record" } else { "field" }
+    } else {
+        if key == cell(d) {
+            if get(d, 10) == 1 { "model" } else { "function" }
+        } else { if key < get(d, 2) { "parameter" } else { binding(key) } }
+    }
 }
 fn rename_edits() -> unit needs { native, stdout } {
     let d = cell(26);
     let key = cell(28);
     let global = key == cell(d);
+    let field = get(d, 10) == 2 && !global;
     out(",\"rename\":{\"kind\":\"");
     out(rename_kind(d, key));
     out("\",\"name\":");
@@ -210,12 +242,14 @@ fn rename_edits() -> unit needs { native, stdout } {
     location(key);
     out(",\"edits\":[");
     let count = fold i in range(cell(1)) with n = 0 {
-        let use_site = if global { target(i) == d } else { alpha(first(i)) && cell(link(i)) == key };
+        let use_site = if global || field {
+            target(i) == d && if field { role(i) == 7 && same_name(key, i) } else { role(i) != 7 }
+        } else { alpha(first(i)) && cell(link(i)) == key };
         if i == key || use_site {
             comma(n);
             out("{\"newText\":");
             name(replacement());
-            if i == key || !global {
+            if i == key || (!global && !field) {
                 out(if i == key { ",\"kind\":\"definition\"" } else { ",\"kind\":\"read\"" });
                 location(i)
             } else { site_fields(i) };

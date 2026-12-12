@@ -17,7 +17,8 @@ fn cycles() -> unit needs { native } {
                 } else {
                     put(d, 12, after(i));
                     let to = target(i);
-                    if to != 0 {
+                    // A record type, constructor or projection has no body.
+                    if to != 0 && get(to, 10) == 0 {
                         if get(to, 12) == 0 {
                             put(to, 12, body_start(to));
                             put(to, 13, d);
@@ -35,6 +36,13 @@ fn cycles() -> unit needs { native } {
 fn zero(i: u64) -> bool needs { native } {
     size(i) != 0 && fold j in range(size(i)) with all = true {
         all && src(wrap_add(start(i), j)) == 48
+    }
+}
+
+fn inspect_fields(d: u64) -> unit needs { native } {
+    for p in range(get(d, 4)) {
+        let t = wrap_add(parameter_token(d, p), 2);
+        if !is_name(t, "bool") && !is_name(t, "u64") { note(t, 4194304) }
     }
 }
 

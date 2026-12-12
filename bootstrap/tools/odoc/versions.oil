@@ -28,7 +28,7 @@ fn versions() -> unit needs { native, args, fs, stdin, stdout } {
     };
     if cell(43) >= cell(15) { doc_error("expected_two_versions") };
     for i in range(cell(43)) { read_version_file(i) };
-    parse();
+    parse_surface();
     set(52, cell(8));
     // References must resolve against the old namespace only.
     if cell(84) == 1 { references() };
@@ -36,7 +36,7 @@ fn versions() -> unit needs { native, args, fs, stdin, stdout } {
     for j in range(wrap_sub(cell(15), cell(43))) {
         read_version_file(wrap_add(cell(43), j))
     };
-    parse()
+    parse_surface()
 }
 // Field 15 is the matching declaration across versions, or zero.
 fn pair_versions() -> unit needs { native } {
@@ -46,7 +46,7 @@ fn pair_versions() -> unit needs { native } {
             if i < cell(52) {
                 inc(56);
                 let other = resolve(cell(d));
-                if other != 0 && in_scope(other) {
+                if other != 0 && in_scope(other) && get(d, 10) == get(other, 10) {
                     put(d, 15, other);
                     put(other, 15, d)
                 }
@@ -73,6 +73,7 @@ fn pair_renames() -> unit needs { native, args, stdout } {
         let at = get(2924000, i);
         let old = rename_endpoint(arg(at), 0, cell(52));
         let new = rename_endpoint(arg(wrap_add(at, 1)), cell(52), cell(8));
+        if get(old, 10) != get(new, 10) { doc_error("conflicting_rename") };
         put(old, 15, new);
         put(new, 15, old)
     }

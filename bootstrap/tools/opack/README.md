@@ -82,9 +82,26 @@ Missing files and import cycles fail before output.
 Use an ASCII letter or underscore first in an import name, then letters,
 digits or underscores. Whitespace and `//` comments may separate tokens.
 Only leading directives are resolved. In the bundle, spaces replace the
-`use`, name and semicolon tokens. This keeps file-local byte offsets,
-line breaks, comments and string literals intact. File order can change
-the combined offset. Lock entries always hash the original file bytes.
+`use`, name and semicolon tokens. This preserves the size of the import
+header, line breaks, comments and string literals. Lock entries always
+hash the original file bytes.
+
+## Record declarations
+
+Place records after imports and before functions in each source. For
+example, a file can declare `record Point(x: u64, on: bool);` and a
+function returning `Point`. Another file can import it, declare its own
+records and call the function. To make a single valid module, `bundle`
+and `locked` emit the leading record sections of all files first, then
+their remaining code. Both passes follow the order shown by `list`.
+Each file appears once in the lock, including files that contribute
+both records and functions.
+
+One newline separates parts from different files. Reordering can change
+the offsets of functions in the bundle. The packager leaves name, field
+and type checks to the compiler. Use a record-capable Oil compiler for
+these projects. Older Linux seeds can still build `opack` itself and the
+example above.
 
 ## Commands and locks
 
@@ -96,7 +113,7 @@ partial write.
 | Command | Output |
 |---|---|
 | `list` | One project-relative source path per line in build order |
-| `bundle` | Import-resolved sources with one added newline between files, ready for the seed on stdin |
+| `bundle` | Import-resolved sources with record declarations first, ready for a compiler on stdin |
 | `lock` | SHA-256 of the exact manifest followed by each source in build order, in `sha256sum` format |
 | `locked` | The bundle after an exact check against `Oil.lock`, including line order and final newline |
 
@@ -133,4 +150,8 @@ Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to the absolute path
 of a user-mode emulator to execute both targets and compare both seeds'
 builds. The verification helpers use Python and `sha256sum`. The command
 itself reuses the repository's [Oil SHA-256](../../targets/macos/sha256.oil)
-on both Linux CPUs.
+on both Linux CPUs. Set `OIL_REFERENCE` to the absolute path of the
+reference compiler to compare record and definition hashes between an
+imported project and its bundle, then execute a record-valued fold test.
+Set `OIL_SEED` to a record-capable native compiler's absolute path to
+compare the compiled images and run the bundled program on each target.

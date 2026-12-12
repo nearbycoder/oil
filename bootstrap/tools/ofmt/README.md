@@ -103,6 +103,10 @@ the full source and layout.
   to LF by default, removing terminal CR bytes from line comments.
 - Put each sibling import such as `use math;` on its own line. Keep the
   input order and duplicates. Formatting stdin never resolves imports.
+- Format nominal records as `record Point(x: u64, y: u64[0..=10], on: bool);`.
+  Keep field access tight after any expression, as in `p.x`, `shift(p).y`
+  or `Point(1, 2, true).on`. When wrapping a declaration, count its final
+  semicolon. When wrapping call arguments, count the projected field.
 - Write parameter, binding and return bounds as `u64[0..=255]`. Treat
   `..=` as a single operator and match brackets like other delimiters.
   A comment inside the brackets moves the bounds onto indented lines.
@@ -145,6 +149,12 @@ success and error paths of a two-service plan with `try` and bounded integers.
 It also checks generated programs, multi-file model replays and byte-identical
 rebuilds of the compiler and formatter. All formatted copies stay in memory
 or a temporary directory.
+
+The record tests check typed bindings, constructors, field access and a
+record-valued fold. Set `OIL_REFERENCE` to the absolute path of the reference
+compiler to run the record program's test before and after formatting.
+Set `OIL_SEED` to a record-capable native compiler's absolute path to
+compare the executable bytes produced from both versions.
 
 For an optional comparison, pass two formatter binaries to
 `python3 bootstrap/tools/ofmt/tests/benchmark.py old-ofmt new-ofmt`.

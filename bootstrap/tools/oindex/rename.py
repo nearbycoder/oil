@@ -1,11 +1,14 @@
 """Verify rename plans against marked source and recompile edits with both seeds."""
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 
 index, compiler, emulator, cross_index, cross_compiler = sys.argv[1:]
+reference = os.environ.get("OIL_REFERENCE")
+record_seed = os.environ.get("OIL_SEED")
 indexes = [[index]]
 compilers = [[compiler]]
 if emulator:
@@ -38,6 +41,17 @@ def compile_sources(paths, mode):
     return images[0]
 
 
+def check_records(parts, native):
+    source = b"\n".join(parts)
+    if reference:
+        result = subprocess.run([reference, "check", "-", "--json"], input=source,
+                                capture_output=True, timeout=15)
+        assert result.returncode == 0 and json.loads(result.stdout)["ok"], result
+    # The two-binder lines() fixture only targets the hosted language.
+    if native and record_seed:
+        return subprocess.check_output([record_seed], input=source, timeout=15)
+
+
 def plan(old, new, kind, roles, *marked, build="build"):
     # An @ marks the first byte of each expected edit, leaving every
     # unmarked occurrence of the same spelling untouched.
@@ -61,7 +75,7 @@ def plan(old, new, kind, roles, *marked, build="build"):
         loc = expected[-1]
         doc = query("--rename-position", loc["file"], loc["line"], loc["column"], new, "--", *paths)
         assert doc == query("--rename-at", expected[0]["combinedByte"] + len(old) - 1, new, *paths)
-        if kind in ("function", "model"):
+        if kind in ("function", "model", "record"):
             assert doc == query("--rename", old, new, *paths)
         assert doc["matched"] == 1
         assert doc["rename"] == dict(
@@ -69,7 +83,9 @@ def plan(old, new, kind, roles, *marked, build="build"):
             edits=[dict(kind=r, location=where, newText=new) for r, where in zip(roles, expected)],
         ), doc
         assert [path.read_bytes() for path in paths] == parts
-        if build:
+        if build in ("records", "reference"):
+            original = check_records(parts, build == "records")
+        elif build:
             original = compile_sources(paths, build)
         for edit in reversed(doc["rename"]["edits"]):
             where = edit["location"]
@@ -78,7 +94,9 @@ def plan(old, new, kind, roles, *marked, build="build"):
             parts[i] = parts[i][:a] + edit["newText"].encode() + parts[i][b:]
         for path, part in zip(paths, parts):
             path.write_bytes(part)
-        if build:
+        if build in ("records", "reference"):
+            assert original == check_records(parts, build == "records"), paths
+        elif build:
             assert original == compile_sources(paths, build), paths
 
 
@@ -112,6 +130,50 @@ plan("service", "handle", "function", ["definition", "defer", "and_then", "recov
 plan("update", "tick", "function", ["definition", "model"],
      Path("models/fixed.oil").read_bytes().replace(b"fn update", b"fn @update"),
      Path("models/counter.oil").read_bytes().replace(b"step update", b"step @update"), build="model")
+
+# Select the same symbol by definition and by a use in another file.
+# Bare reads of Point and x stay separate from types, calls and fields.
+plan("Point", "Location", "record", ["definition", "type", "type", "type", "call", "call", "type"],
+     b"record @Point(x:u64,y:u64[0..=10],on:bool,); // Point\n",
+     b"fn move(p:@Point)->@Point{let next:@Point=@Point(p.x,p.y,p.on);next}\n"
+     b"fn other(Point:u64)->u64{@Point(Point,3,false).x}\n"
+     b"fn id(p:@Point)->u64{p.x}\nfn main()->unit needs{stdout}{print(other(9))}", build="records")
+plan("x", "width", "field", ["definition"] + ["field"] * 8,
+     b"record Point(@x:u64,y:u64[0..=10],on:bool); record Size(x:u64,width:u64);",
+     b"fn shift(p:Point)->Point{Point(p.@x,p.y,p.on)} // p.x\n"
+     b"fn read(x:u64,s:Size)->u64{\n"
+     b"    let q:Point=Point(x,5,true); let alias=shift(q);\n"
+     b"    let a=Size(q.@x,s.width).x; let b=Point(x,1,false).@x; let c=(alias).@x;\n"
+     b"    let d=shift(q).@x; let e=(if q.on {shift(q)} else {alias}).@x;\n"
+     b"    fold i in range(2) with acc=q {Point(acc.@x,q.y,q.on)}.@x\n"
+     b"}\nfn main()->unit needs{stdout}{print(read(1,Size(3,4)))}", build="records")
+plan("x", "value", "parameter", ["definition", "read"],
+     b"record Point(x:u64); fn test(@x:u64)->u64{let p:Point=Point(@x); p.x}\n"
+     b"fn main()->unit needs{stdout}{print(test(5))}", build="records")
+plan("state", "next", "accumulator", ["definition", "read"],
+     b"record State(state:u64); fn test(p:State)->u64{"
+     b"fold i in range(2) with @state=p {State(@state.state)}.state}\n"
+     b"fn main()->unit needs{stdout}{print(test(State(3)))}", build="records")
+plan("n", "number", "fold", ["definition", "read"],
+     b"record State(n:u64); fn test()->u64 needs{stdin}{"
+     b"(fold line,@n in lines() with state=State(0){State(wrap_add(@n,state.n))}).n}", build="reference")
+sample = b"record Point(x:u64,y:u64);record Size(x:u64);fn f(p:Point)->u64{p.x}"
+query("--rename", "Point", "lower", source=sample, error="invalid_record_name")
+query("--rename", "Point", "Size", source=sample, error="rename_conflict")
+query("--rename", "x", "width", source=sample, error="rename_not_found")
+query("--rename-at", sample.rindex(b"x"), "y", source=sample, error="rename_conflict")
+query("--rename-at", sample.rindex(b"x"), "extern", source=sample, error="reserved_name")
+partial = sample + b"fn g(p:Missing)->u64{p.x}"
+query("--rename", "Point", "Missing", source=partial, error="rename_conflict")
+query("--rename-at", partial.rindex(b"x"), "width", source=partial, error="rename_not_found")
+query("--rename-at", partial.index(b"x"), "width", source=partial, error="rename_conflict")
+capture = sample + b"fn g(p:Missing)->u64{p.width}"
+query("--rename-at", sample.index(b"x"), "width", source=capture, error="rename_conflict")
+mixed = sample + b"fn g(p:Point,s:Size)->u64{(if true{p}else{s}).x}"
+query("--rename-at", mixed.rindex(b"x"), "width", source=mixed, error="rename_not_found")
+query("--rename-at", mixed.index(b"x"), "width", source=mixed, error="rename_conflict")
+if reference:
+    print("Checked record fixtures before and after applying rename plans with the reference compiler")
 
 # Partial inputs remain navigable, including nested shadowing that a
 # compiler will diagnose. Initializers must still resolve in the old scope.

@@ -61,7 +61,7 @@ fn context(i: u64, bit: u64) -> unit needs { native, stdout } {
     let related = if bit == 32 || bit == 2097152 {
         get(token(i), 3) / 4194304
     } else {
-        if (bit == 128 || bit == 512 || bit == 1024 || bit == 2048 || bit == 4096) &&
+        if (bit == 128 || bit == 512 || bit == 1024 || bit == 2048 || bit == 4096 || bit == 32768) &&
             target(i) != 0 { cell(target(i)) } else { 0 }
     };
     if related != 0 {
@@ -81,9 +81,9 @@ fn plain_gap(a: u64, b: u64) -> bool needs { native } {
 }
 
 fn literal_fix(i: u64) -> unit needs { native, stdout } {
-    let left = wrap_sub(i, 1);
-    let right = wrap_add(i, 1);
-    if file_id(left) == file_id(right) && plain_gap(left, i) && plain_gap(i, right) {
+    let left = comparison_start(i);
+    let right = comparison_end(i);
+    if file_id(left) == file_id(right) && plain_gap(left, right) {
         let yes = size(i) == 2 && first(i) != 33;
         out(",\"fix\":{\"byte\":");
         number(offset(left));
@@ -146,8 +146,7 @@ fn service_details(i: u64, count: bool) -> unit needs { native, stdout } {
     }
 }
 
-// One catalogue drives both reporting and rule selection. Bits 0..15
-// are default checks. Higher bits are available with --strict or --only.
+// One catalogue drives both reporting and rule selection.
 fn finding(i: u64, bit: u64, code: bytes, message: bytes) -> unit needs { native, stdout, args } {
     if cell(51) == 2 {
         if equal(arg(cell(54)), code) { set(53, bit) }
@@ -160,13 +159,19 @@ fn finding(i: u64, bit: u64, code: bytes, message: bytes) -> unit needs { native
         out(message);
         out("\"");
         if cell(51) == 1 {
-            out(if bit >= 65536 { ",\"default\":false" } else { ",\"default\":true" })
+            out(if (bit & default_rules()) == 0 { ",\"default\":false" } else { ",\"default\":true" })
         } else {
             out(",");
             location(i);
             if cell(52) != 0 { context(i, bit) };
             if bit == 128 { deficit(i) };
             if bit == 1024 || bit == 4096 { service_details(i, bit == 4096) };
+            if bit == 32768 {
+                out(",\"expected\":");
+                number(get(target(i), 4));
+                out(",\"actual\":");
+                number(get(token(i), 3) / 4194304)
+            };
             if bit == 2 || bit == 8 { literal_fix(i) }
         };
         out("}")
@@ -227,6 +232,12 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
     };
     if (flags & 16384) != 0 {
         finding(i, 16384, "try-block", "The block containing try must return result so it can propagate an error.")
+    };
+    if (flags & 32768) != 0 {
+        finding(i, 32768, "record-arity", "Supply exactly one positional argument per record field.")
+    };
+    if (flags & 4194304) != 0 {
+        finding(i, 4194304, "record-field-type", "A record field must be bool, u64 or a bounded u64.")
     };
     if (flags & 2097152) != 0 {
         finding(i, 2097152, "stale-handle", "An earlier local_close invalidates this handle and its aliases. Use a live handle or move the close after the last operation.")

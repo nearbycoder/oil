@@ -1,5 +1,6 @@
 """Run labelled examples and check diagnostics against original source bytes."""
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -35,6 +36,8 @@ def options():
         info = json.loads(subprocess.check_output([*cmd, "--help"], timeout=10))
         codes = {rule["code"] for rule in info["rules"]}
         assert "empty-range" in codes and len(codes) == len(info["rules"])
+        defaults = {rule["code"] for rule in info["rules"] if rule["default"]}
+        assert {"record-arity", "record-field-type"} <= defaults
         for args, code in [(("--only",), "missing_rule"), (("--only", "maybe"), "unknown_rule"),
                            (("--only", "unused-result", "--only", "typo"), "unknown_rule"),
                            (("--exclude", "empty-range", "--exclude"), "missing_rule"),
@@ -134,13 +137,17 @@ def bounds():
         check(b"fn f(x:u64)->bool{" + expr + b"}", [])
 
 
+def apply_fixes(source, doc):
+    for diag in reversed(doc["diagnostics"]):
+        fix = diag["fix"]
+        source = source[:fix["byte"]] + fix["replacement"].encode() + source[fix["endByte"]:]
+    return source
+
+
 def edits():
     source = b"fn f(x:u64)->bool{x <= x && x<0 || x !=x}"
     doc = check(source, [("self-comparison", b"<="), ("unsigned-bound", b"<"), ("self-comparison", b"!=")])
-    revised = source
-    for diag in reversed(doc["diagnostics"]):
-        fix = diag["fix"]
-        revised = revised[:fix["byte"]] + fix["replacement"].encode() + revised[fix["endByte"]:]
+    revised = apply_fixes(source, doc)
     assert revised == b"fn f(x:u64)->bool{true && false || false}"
     check(revised, [])
     subprocess.run([folder / "compiler"], input=revised + b"fn main()->unit{}", capture_output=True, check=True, timeout=10)
@@ -478,6 +485,127 @@ def ranged_parameters():
     check(b"fn f()->unit{let n:u64[1..=2]=1;}", [("unused-binding", b"n")], ("--strict",))
 
 
+def records():
+    # The reference compiler can also check snippets with no native main.
+    def reference(source, error=None):
+        compiler = os.environ.get("OIL_REFERENCE")
+        if compiler:
+            result = subprocess.run([compiler, "check", "-", "--json"], input=source,
+                                    capture_output=True, timeout=10)
+            report = json.loads(result.stdout)
+            assert report["ok"] == (error is None) == (result.returncode == 0), report
+            if error:
+                assert report["diagnostics"][0]["code"] == error, report
+
+    strict = ("--strict",)
+    point = b"record Point(x:u64,y:u64[0..=10],on:bool);\n"
+    body = b"""fn shift(p:Point)->Point{Point(p.x,p.y,p.on)}
+fn update(p:Point,n:u64)->u64[0..=10]{
+    let q:Point=fold i in range(n) with s=shift(p){Point(i,s.y,s.on)};
+    let r:Point=if q.on{q}else{p};
+    let y:u64[0..=10]=(if Point(1,2,true).on{shift(r)}else{q}).y;
+    y
+}
+fn active(n:u64)->bool{fold i in range(n) with p=Point(1,3,true){Point(i,p.y,!p.on)}.on}
+fn choose(r:result,p:Point)->u64{(match r{ok(n){Point(n,1,p.on)}err(e){p}}).x}
+"""
+    reference(point + body)
+    check(point + body, [], strict)
+    a, b = folder / "point.oil", folder / "use-point.oil"
+    a.write_bytes(point)
+    b.write_bytes(body)
+    check(b"", [], ("--strict", a, b))
+
+    for kind in (b"bytes", b"result", b"Point"):
+        source = point + b"record Bad(n:u64,payload:" + kind + b");fn f()->unit{}"
+        reference(source, "E002")
+        row, = check(source, [("record-field-type", kind)], ("--context",))["diagnostics"]
+        assert row["byte"] == source.rindex(kind)
+        assert row["owner"]["byte"] == source.index(b"Bad") and "related" not in row
+        check(source, [], ("--exclude", "record-field-type"))
+
+    # Count only the arguments of the resolved constructor. Nested calls,
+    # two-name fold headers and trailing commas add no extra arguments.
+    make = b"fn make()->Point{Point("
+    source = point + make + b"Point(1,2,true).x,if true{2}else{1},true,)}"
+    reference(source)
+    check(source, [], strict)
+    source = point + b"fn read()->Point needs{stdin}{Point(fold row,n in lines() with last=0{n},2,true)}"
+    reference(source)
+    check(source, [], ("--only", "record-arity"))
+    for args, count in [(b"", 0), (b"1,2", 2), (b"1,2,true,3", 4)]:
+        body = make + args + b")}"
+        reference(point + body, "E022")
+        b.write_bytes(body)
+        row, = check(b"", [("record-arity", b"Point")], ("--context", a, b))["diagnostics"]
+        assert (row["expected"], row["actual"]) == (3, count)
+        assert row["file"] == 1 and row["byte"] == body.rindex(b"Point")
+        assert row["related"]["file"] == 0 and row["related"]["byte"] == point.index(b"Point")
+        check(point + body, [], ("--exclude", "record-arity"))
+
+    # A record alone does not make this library an application. A field
+    # token reads neither a same-named parameter nor an unrelated local.
+    source = point + b"fn f(p:Point,x:u64)->bool{let on=false;let q:Point=Point(0,2,true);let n=p.x;p.on}"
+    reference(source)
+    check(source, [])
+    check(source, [("unused-parameter", b"x"), ("unused-binding", b"on"),
+                   ("unused-binding", b"q"), ("unused-binding", b"n")], strict)
+    source = point + b"fn f(p:Point)->Point{fold i in range(0) with p=p{p}}"
+    reference(source, "E010")
+    check(source, [("empty-range", b"0"), ("shadowed-binding", b"p")])
+
+    # Only resolved constructors are pure. Eager argument calls retain effects.
+    check(point + b"fn f()->Point needs{stdout}{Point(1,2,true)}", [("unused-effect", b"stdout")], strict)
+    check(point + b"fn f()->Point needs{stdout}{Point(external(),2,true)}", [], strict)
+    source = point + b"fn f()->Point{Point(read(),2,true)}fn read()->u64 needs{stdout}{print(1);1}"
+    row, = check(source, [("missing-effect", b"read")], ("--context",))["diagnostics"]
+    assert row["missing"] == ["stdout"] and row["related"]["byte"] == source.rindex(b"read")
+    check(point + b"fn f()->Point needs{native}{process_exit(1);Point(0,1,false)}", [], strict)
+    check(point + b"fn f()->Point needs{native}{process_exit(1);Point(cell(0),1,false)}",
+          [("after-exit", b"Point")], strict)
+    legacy = b"fn record(v:u64)->u64{v}fn Read()->u64{record(2)}fn main()->unit{let value=Read();}"
+    compiler_check(legacy)
+    check(legacy, [], strict)
+
+    for operand in (b"p", b"q", b"Point(0,2,true)", b"p.x"):
+        source = point + b"fn f(p:Point)->result{let q:Point=p;let x=try " + operand + b";ok(x)}"
+        reference(source, "E020")
+        check(source, [("invalid-try", b"try")])
+    source = point + b"fn f()->Point{fold i in range(2) with s=Point(0,1,true){let x=try s;s}}"
+    reference(source, "E020")
+    check(source, [("invalid-try", b"try")])
+    handler = b"fn h(n:u64,s:u64)->result{ok(n)}"
+    prefix = point + handler + b"fn f(p:Point)->result{let q=p;let value=q.on;run(defer(h,1),"
+    for operand in (b"p.on", b"q.on", b"value"):
+        row, = check(prefix + operand + b")}", [("service-mismatch", b"run")])["diagnostics"]
+        assert (row["expected"], row["actual"]) == ("u64", "bool")
+    check(prefix + b"q.y)}", [])
+
+    head = point + b"fn f(p:Point)->bool{"
+    source = head + b"p.x%4>=4 || (p.x & 7)==8 || 1!=(p.x|7)}"
+    reference(source)
+    check(source, [("remainder-bound", b">="), ("impossible-mask", b"=="), ("impossible-mask", b"!=")])
+    check(head + b"p.x%4>=3 || (p.x & 7)==6 || 15!=(p.x|7)}", [])
+    source = head + b"p . x == p.x && 0>p.y || p.x<=18446744073709551615}"
+    reference(source)
+    doc = check(source, [("self-comparison", b"=="), ("unsigned-bound", b">"), ("unsigned-bound", b"<=")])
+    revised = apply_fixes(source, doc)
+    assert revised == head + b"true && false || true}"
+    reference(revised)
+    check(revised, [])
+    for expr in (b"p.// keep\nx==p.x", b"p.x==p// keep\n.x"):
+        row, = check(head + expr + b"}", [("self-comparison", b"==")])["diagnostics"]
+        assert "fix" not in row
+    a.write_bytes(head + b"p.")
+    b.write_bytes(b"x==p.x}")
+    row, = check(b"", [("self-comparison", b"==")], (a, b))["diagnostics"]
+    assert "fix" not in row
+    source = (point + b"fn make()->Point{Point(0,2,true)}fn f(p:Point,q:Point,x:u64)->bool{"
+              b"p.x==q.x || p.x==x || x==p.x || p.x==p.y || make().x==make().x}")
+    reference(source)
+    check(source, [], strict)
+
+
 def handles():
     head = b"fn f(fd:u64,other:u64)->unit needs{native,local,network}{"
     only = ("--context", "--only", "stale-handle")
@@ -659,6 +787,7 @@ if __name__ == "__main__":
     propagation()
     forward_calls()
     ranged_parameters()
+    records()
     handles()
     result_branches()
     intentional()

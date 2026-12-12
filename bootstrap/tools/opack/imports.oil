@@ -2,7 +2,8 @@
 // in package order. Slot arrays hold packed start, limit, import cursor,
 // DFS state, stack, output order and hash chain. Cells 17..19 are stack
 // depth, resolved count and scanner position. Only listed paths enter
-// the index. No import can cause a new filesystem read.
+// the index. No import can cause a new filesystem read. Once a file's
+// imports are resolved its cursor holds the end of its record prefix.
 fn source_token(id: u64) -> u64 needs { native } {
     cell(wrap_add(158999, id))
 }
@@ -70,10 +71,37 @@ fn word_byte(c: u64) -> bool {
     identifier(c) || ascii_is_digit(c)
 }
 
-fn use_keyword(at: u64, end: u64) -> bool needs { native } {
-    let next = wrap_add(at, 3);
-    next <= end && packed_get(at) == 117 && packed_get(wrap_add(at, 1)) == 115 &&
-        packed_get(wrap_add(at, 2)) == 101 && (next == end || !word_byte(packed_get(next)))
+fn keyword(at: u64, end: u64, word: bytes) -> bool needs { native } {
+    let next = wrap_add(at, len(word));
+    next <= end && (next == end || !word_byte(packed_get(next))) &&
+        fold i in range(len(word)) with matches = true {
+            matches && packed_get(wrap_add(at, i)) == byte_or(word, i, 0)
+        }
+}
+
+// Record headers contain only identifiers, numbers and punctuation.
+// Ignore semicolons in comments. Stop before the first function so its
+// body, strings and uses of names like record() never enter this scan.
+fn record_prefix(start: u64, end: u64, cursor: u64) -> unit needs { native } {
+    set(cursor, start);
+    while keyword(cell(19), end, "record") {
+        while cell(19) < end && packed_get(cell(19)) != 59 {
+            let at = cell(19);
+            if comment(at, end) {
+                set(19, packed_find(at, wrap_sub(end, at), 10))
+            } else { inc(19) }
+        };
+        if cell(19) < end {
+            inc(19);
+            let after = cell(19);
+            skip(end);
+            // Keep an inline comment with the record and subsequent
+            // full-line documentation with its function.
+            let line = packed_find(after, wrap_sub(cell(19), after), 10);
+            let split = if line < cell(19) { wrap_add(line, 1) } else { after };
+            set(cursor, if cell(19) == end { end } else { split })
+        }
+    }
 }
 
 fn blank(at: u64, n: u64) -> unit needs { native } {
@@ -87,10 +115,13 @@ fn next_import(id: u64) -> u64 needs { native, stderr } {
     let end = cell(wrap_add(163000, id));
     set(19, cell(cursor));
     skip(end);
-    let keyword = cell(19);
-    if !use_keyword(keyword, end) { 0 } else {
+    let begin = cell(19);
+    if !keyword(begin, end, "use") {
+        record_prefix(cell(wrap_add(161000, id)), end, cursor);
+        0
+    } else {
         let key = source_token(id);
-        set(19, wrap_add(keyword, 3));
+        set(19, wrap_add(begin, 3));
         skip(end);
         let name = cell(19);
         if name == end || !identifier(packed_get(name)) { fail("expected use name; in ", text(key)) };
@@ -100,7 +131,7 @@ fn next_import(id: u64) -> u64 needs { native, stderr } {
         let semi = cell(19);
         if semi == end || packed_get(semi) != 59 { fail("expected use name; in ", text(key)) };
         let child = sibling(key, name, n);
-        blank(keyword, 3);
+        blank(begin, 3);
         blank(name, n);
         blank(semi, 1);
         set(cursor, wrap_add(semi, 1));

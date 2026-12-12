@@ -6,6 +6,27 @@ fn target(i: u64) -> u64 needs { native } { if cell(link(i)) >= 4194304 { cell(l
 fn role(i: u64) -> u64 needs { native } { (cell(link(i)) / 4194304) & 7 }
 fn body_start(d: u64) -> u64 needs { native } { wrap_add(get(d, 2), 1) }
 fn body_length(d: u64) -> u64 needs { native } { wrap_sub(get(d, 3), body_start(d)) }
+// Function dependencies include nominal parameter and return annotations.
+// Keep body-only consumers (e.g. local scopes) inside the original braces.
+fn sites_start(d: u64) -> u64 needs { native } {
+    if get(d, 10) == 0 { wrap_add(cell(d), 2) } else { body_start(d) }
+}
+fn sites_length(d: u64) -> u64 needs { native } { wrap_sub(get(d, 3), sites_start(d)) }
+fn field_token(d: u64, i: u64) -> u64 needs { native } {
+    // Walk the list once per projection, stopping at ')' or ';' on a miss.
+    let end = wrap_sub(get(d, 3), 1);
+    set(794, wrap_add(cell(d), 2));
+    while cell(794) < end && !same_name(cell(794), i) {
+        set(794, wrap_add(after_type(wrap_add(cell(794), 2)), 1))
+    };
+    if cell(794) < end { cell(794) } else { 0 }
+}
+// A two-name loop over lines can contain a comma at the top level of a
+// call argument. Both argument spans and lint arity checks skip this one.
+fn loop_comma(i: u64, close: u64) -> bool needs { native } {
+    i >= 2 && wrap_add(i, 2) < close && is_name(wrap_add(i, 2), "in") &&
+        (is_name(wrap_sub(i, 2), "fold") || is_name(wrap_sub(i, 2), "for"))
+}
 // Only a direct unannotated let initializer introduces propagation.
 // The same spelling in other expressions can still name a function.
 fn try_initializer(i: u64) -> bool needs { native } {
@@ -31,8 +52,9 @@ fn callback(i: u64) -> u64 needs { native } {
         } else { 0 }
     }
 }
-fn record(i: u64, kind: u64, caller: u64) -> unit needs { native } {
-    let to = resolve(i);
+// Resolved annotations (role 6) and field projections (7) depend on the
+// owning record. Its positional constructors use the normal call role.
+fn add_site(i: u64, kind: u64, caller: u64, to: u64) -> unit needs { native } {
     let entry = wrap_add(wrap_mul(kind, 4194304), to);
     if to == 0 {
         set(link(i), entry)
@@ -43,19 +65,192 @@ fn record(i: u64, kind: u64, caller: u64) -> unit needs { native } {
         put(to, 14, i)
     }
 }
+fn nominal_type(i: u64) -> u64 needs { native } {
+    if record_name(i) {
+        let d = resolve(i);
+        if d != 0 && get(d, 10) == 2 { d } else { 0 }
+    } else { 0 }
+}
+fn type_site(i: u64, caller: u64) -> unit needs { native } {
+    let d = nominal_type(i);
+    if d != 0 { add_site(i, 6, caller, d) }
+}
+
+// Keep a scoped name table only while scanning a function in a bundle
+// containing records. Binding tokens temporarily store type address + 1
+// above two 19-bit links (previous in bucket, previous in scope). Pop in
+// reverse order to restore outer bindings and leave no temporary links.
+fn local_bucket(i: u64) -> u64 needs { native } { wrap_add(4070000, bucket(i) & 8191) }
+fn nominal_bind(i: u64, d: u64) -> unit needs { native } {
+    if alpha(first(i)) && cell(link(i)) == 0 {
+        let slot = local_bucket(i);
+        set(link(i), wrap_mul(wrap_add(d, 1), 274877906944) | wrap_mul(cell(slot), 524288) | cell(791));
+        set(slot, i);
+        set(791, i)
+    }
+}
+fn nominal_pop(saved: u64) -> unit needs { native } {
+    while cell(791) != saved {
+        let key = cell(791);
+        let entry = cell(link(key));
+        set(local_bucket(key), (entry / 524288) & 524287);
+        set(791, entry & 524287);
+        set(link(key), 0)
+    }
+}
+fn nominal_lookup(i: u64) -> u64 needs { native } {
+    set(796, cell(local_bucket(i)));
+    while cell(796) != 0 && !same_name(i, cell(796)) {
+        set(796, (cell(link(cell(796))) / 524288) & 524287)
+    };
+    if cell(796) == 0 { 0 } else { wrap_sub(cell(link(cell(796))) / 274877906944, 1) }
+}
+
+// 790 is the record type of the most recently completed expression.
+// A closing parenthesis either preserves a grouped value or replaces the
+// argument's type with the declared result of a call or constructor.
+fn nominal_call(i: u64) -> u64 needs { native } {
+    let callee = wrap_sub(cell(link(i)), 1);
+    if role(callee) == 1 {
+        let d = target(callee);
+        if d == 0 { 0 } else {
+            if get(d, 10) == 2 { d } else { nominal_type(get(d, 5)) }
+        }
+    } else { cell(790) }
+}
+
+// Stack 4050000 saves the visible bindings and pending let per block.
+// Stack 4060000 matches each control header to its body (including folds
+// whose initial state is itself a control expression). Pattern arms do
+// not consume a pending header. Stack 4080000 checks joins in branches
+// and folds so disagreeing receiver types stay unresolved.
+fn arm_binding(i: u64) -> bool needs { native } {
+    let boundary = first(wrap_sub(i, 3));
+    let keyword = wrap_sub(i, 2);
+    (boundary == 123 || boundary == 125) && alpha(first(i)) &&
+        first(wrap_sub(i, 1)) == 40 && first(wrap_add(i, 1)) == 41 &&
+        first(wrap_add(i, 2)) == 123 && (is_name(keyword, "ok") || is_name(keyword, "err"))
+}
+fn nominal_enter(i: u64) -> unit needs { native } {
+    let depth = cell(793);
+    put(4050000, depth, cell(791));
+    put(4080000, depth, 0);
+    inc(793);
+    let arm = wrap_sub(i, 2);
+    if arm_binding(arm) {
+        nominal_bind(arm, 0);
+        if is_name(wrap_sub(i, 4), "err") { put(4080000, depth, wrap_add(cell(795), 1)) }
+    } else {
+        if cell(792) != 0 {
+            set(792, wrap_sub(cell(792), 1));
+            let header = get(4060000, cell(792));
+            let key = header & 524287;
+            if is_name(key, "fold") || is_name(key, "for") {
+                nominal_bind(wrap_add(key, 1), 0);
+                if first(wrap_add(key, 2)) == 44 { nominal_bind(wrap_add(key, 3), 0) };
+                if header / 524288 != 0 {
+                    nominal_bind(header / 524288, cell(790));
+                    put(4080000, depth, wrap_add(cell(790), 1))
+                }
+            };
+            if is_name(key, "else") { put(4080000, depth, wrap_add(cell(795), 1)) }
+        }
+    };
+    set(790, 0)
+}
+fn nominal_leave(i: u64) -> unit needs { native } {
+    set(793, wrap_sub(cell(793), 1));
+    nominal_pop(get(4050000, cell(793)) & 524287);
+    let join = get(4080000, cell(793));
+    if join != 0 && join != wrap_add(cell(790), 1) { set(790, 0) };
+    if is_name(wrap_add(i, 1), "else") || is_name(wrap_add(i, 1), "err") { set(795, cell(790)) }
+}
+fn nominal_word(i: u64, caller: u64) -> unit needs { native } {
+    let prev = first(wrap_sub(i, 1));
+    if prev == 46 {
+        let d = cell(790);
+        if d != 0 && field_token(d, i) != 0 { add_site(i, 7, caller, d) };
+        set(790, 0)
+    } else {
+        if prev == 58 { type_site(i, caller) };
+        if is_name(i, "let") && (prev == 123 || prev == 59) {
+            let slot = wrap_sub(cell(793), 1);
+            put(4050000, slot, (get(4050000, slot) & 524287) | wrap_mul(wrap_add(i, 1), 524288))
+        };
+        if is_name(i, "fold") || is_name(i, "for") || is_name(i, "if") ||
+            is_name(i, "while") || is_name(i, "match") || is_name(i, "else") {
+            if cell(792) < 8192 {
+                put(4060000, cell(792), i);
+                inc(792)
+            }
+        };
+        if is_name(i, "with") && cell(792) != 0 {
+            let slot = wrap_sub(cell(792), 1);
+            let header = get(4060000, slot);
+            if header < 524288 && is_name(header, "fold") {
+                put(4060000, slot, header | wrap_mul(wrap_add(i, 1), 524288))
+            }
+        };
+        set(790, if role(i) == 0 { nominal_lookup(i) } else { 0 })
+    }
+}
+fn nominal_step(i: u64, caller: u64) -> unit needs { native } {
+    let c = first(i);
+    if c == 123 { nominal_enter(i) };
+    if c == 125 { nominal_leave(i) };
+    if c == 41 { set(790, nominal_call(i)) };
+    if c == 59 {
+        let slot = wrap_sub(cell(793), 1);
+        let state = get(4050000, slot);
+        let key = state / 524288;
+        if key != 0 {
+            let typed = first(wrap_add(key, 1)) == 58;
+            nominal_bind(key, if typed { target(wrap_add(key, 2)) } else { cell(790) });
+            put(4050000, slot, state & 524287)
+        }
+    };
+    if alpha(c) { nominal_word(i, caller) } else {
+        if c != 46 && c != 41 && c != 125 { set(790, 0) }
+    }
+}
+fn nominal_sites(d: u64, caller: u64) -> unit needs { native } {
+    set(790, 0);
+    set(792, 0);
+    set(793, 1);
+    set(4050000, 0);
+    for p in range(get(d, 4)) {
+        let key = parameter_token(d, p);
+        let t = wrap_add(key, 2);
+        type_site(t, caller);
+        nominal_bind(key, target(t))
+    };
+    type_site(get(d, 5), caller);
+    for j in range(body_length(d)) {
+        nominal_step(wrap_add(body_start(d), j), caller)
+    };
+    nominal_pop(0)
+}
 fn references() -> unit needs { native } {
+    let records = fold n in range(cell(8)) with found = false { found || get(decl(n), 10) == 2 };
     for n in range(cell(8)) {
         let d = decl(n);
-        for j in range(body_length(d)) {
-            let i = wrap_add(body_start(d), j);
-            if alpha(first(i)) {
-                let kind = if get(d, 10) == 1 {
-                    if j % 3 == 1 { 5 } else { 0 }
-                } else {
-                    if call_syntax(i) { 1 } else { callback(i) }
-                };
-                if kind > 0 { record(i, kind, n) }
-            }
+        if get(d, 10) != 2 {
+            for j in range(body_length(d)) {
+                let i = wrap_add(body_start(d), j);
+                // Even in partial code such as p.x(), only the projection
+                // pass may link x. Linking a token twice can cycle its
+                // incoming chain if the field and record share a name.
+                let prev = first(wrap_sub(i, 1));
+                if alpha(first(i)) && prev != 46 && prev != 58 {
+                    let kind = if get(d, 10) == 1 {
+                        if j % 3 == 1 { 5 } else { 0 }
+                    } else {
+                        if call_syntax(i) { 1 } else { callback(i) }
+                    };
+                    if kind > 0 { add_site(i, kind, n, resolve(i)) }
+                }
+            };
+            if records && get(d, 10) == 0 { nominal_sites(d, n) }
         }
     }
 }

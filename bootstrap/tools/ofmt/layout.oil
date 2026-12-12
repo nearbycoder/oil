@@ -54,12 +54,10 @@ fn capabilities(after: u64) -> u64 needs { native } {
 
 // A function header continues past ')' through the result type (including
 // its bounds), capabilities and opening brace. A comment ends the line.
-fn signature_tail(i: u64) -> u64 needs { native } {
-    let end = partner(i);
-    let arrow = wrap_add(end, 1);
-    let result_type = wrap_add(end, 2);
-    if kind(i) == 40 && end > wrap_add(i, 1) && result_type <= cell(4) && kind(arrow) == 259 &&
-        source_byte(start_of(arrow)) == 45 && kind(result_type) == 256 {
+fn signature_tail(arrow: u64) -> u64 needs { native } {
+    let result_type = wrap_add(arrow, 1);
+    if result_type <= cell(4) && kind(arrow) == 259 && source_byte(start_of(arrow)) == 45 &&
+        kind(result_type) == 256 {
         let result_bytes = wrap_add(4, width(result_type));
         let after = wrap_add(result_type, 1);
         let rest = if after <= cell(4) && kind(after) == 91 {
@@ -78,6 +76,31 @@ fn signature_tail(i: u64) -> u64 needs { native } {
     }
 }
 
+// Include the declaration terminator or an immediately projected field
+// when deciding whether a nonempty parenthesized list fits.
+fn list_tail(i: u64) -> u64 needs { native } {
+    let end = partner(i);
+    let next = wrap_add(end, 1);
+    if kind(i) != 40 || end == wrap_add(i, 1) || next > cell(4) {
+        0
+    } else {
+        if kind(next) == 59 && (cell(metadata(i)) & 268435456) != 0 {
+            1
+        } else {
+            if kind(next) == 46 {
+                let field = wrap_add(next, 1);
+                if kind(field) == 256 {
+                    wrap_add(1, width(field))
+                } else {
+                    1
+                }
+            } else {
+                signature_tail(next)
+            }
+        }
+    }
+}
+
 // Expand a comma list if its closing delimiter would pass the target column.
 // Comments inside a list need a separate line even when its width is short.
 fn choose_layout(i: u64) -> unit needs { native } {
@@ -85,9 +108,9 @@ fn choose_layout(i: u64) -> unit needs { native } {
     let column = wrap_sub(cell(2), cell(12));
     let width_here = wrap_add(column, info / 4294967296);
     let split_args = (info & 4194304) != 0 && (width_here > cell(22) || (info & 67108864) != 0);
-    let tail = signature_tail(i);
-    let split_header = tail != 0 && wrap_add(width_here, tail) > cell(22);
-    let split = (info & 8388608) != 0 || split_args || split_header;
+    let tail = list_tail(i);
+    let split_tail = tail != 0 && wrap_add(width_here, tail) > cell(22);
+    let split = (info & 8388608) != 0 || split_args || split_tail;
     // Even an inline wrapper can contain a multiline expression. Carry
     // the continuation once, through the outermost such wrapper.
     let carry = cell(20) == 1 && (split || (info & 67108864) != 0);
@@ -207,8 +230,9 @@ fn wrap_condition(i: u64, indent: u64) -> bool needs { native } {
 // operator. Remember the operator across any number of comment lines.
 fn pending_operand(i: u64) -> bool needs { native } {
     let k = kind(i);
-    k == 259 || k == 33 || k == 37 || k == 38 || k == 42 || k == 43 || k == 45 || k == 47 ||
-        k == 60 || k == 61 || k == 62 || k == 94 || k == 124 || (k == 256 && propagates(i))
+    k == 259 || k == 33 || k == 37 || k == 38 || k == 42 || k == 43 || k == 45 || k == 46 ||
+        k == 47 || k == 60 || k == 61 || k == 62 || k == 94 || k == 124 ||
+        (k == 256 && propagates(i))
 }
 
 fn layout() -> unit needs { native, stdout } {
@@ -224,7 +248,7 @@ fn layout() -> unit needs { native, stdout } {
         if t != 0 {
             let n = line_count(i, indent);
             if n != 0 {
-                if pending_operand(cell(6)) && !closes_block(i) {
+                if k == 46 || (pending_operand(cell(6)) && !closes_block(i)) {
                     newline(n, wrap_add(indent, 1));
                     set(20, 1)
                 } else {

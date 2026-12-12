@@ -3,6 +3,7 @@
 from hashlib import sha256
 from pathlib import Path
 from random import Random
+import json
 import os
 import subprocess
 import sys
@@ -119,6 +120,70 @@ def imports(project):
     run(project, "bundle", error="missing file: src/_leaf2.oil")
 
 
+def records(project):
+    # All three sources contribute declarations, two also define functions.
+    # Leading imports get masked, while semicolons in comments, a function
+    # named record and a string containing a declaration are ordinary text.
+    paths = ["base.oil", "point.oil", "main.oil"]
+    (project / "Oil.pack").write_text(
+        "root demo\npackage demo\nsource main.oil\nsource point.oil\nsource base.oil\n"
+    )
+    base = b"record Light(on:bool); // no LF"
+    point = (b"\r\n/// Position\r\nrecord // ; fn fake()\r\n"
+             b"Point(x:u64,y:u64[0..=10],on:bool,); // ; inline\r\n")
+    shift = (b"/// Shift horizontally\r\n"
+             b"fn shift(p:Point)->Point{Point(wrap_add(p.x,1),p.y,p.on)}\n"
+             b'fn record()->bytes{"record Fake(field:bool);"} // end')
+    more = b"\nrecord Steps(n:u64);record Options(on:bool);\n"
+    test = (b"fn test_records()->bool{let start:Point=Point(1,4,Light(true).on);"
+            b"let last=fold i in range(Steps(2).n) with state=start{shift(state)};"
+            b"last.x==3 && Options(last.on).on && len(record())>0}\n"
+            b"fn main()->unit needs{stdout}{print(if test_records(){1}else{0})}")
+    (project / paths[0]).write_bytes(base)
+    (project / paths[1]).write_bytes(b"use base;" + point + shift)
+    (project / paths[2]).write_bytes(b"use point;" + more + test)
+    assert run(project, "list").splitlines() == [p.encode() for p in paths]
+    expected = b"\n".join([base, b" " * 9 + point, b" " * 10 + more, shift, test])
+    assert run(project, "bundle") == expected
+    entries = run(project, "lock")
+    assert entries == b"".join(
+        f"{sha256((project / p).read_bytes()).hexdigest()}  {p}\n".encode()
+        for p in ["Oil.pack", *paths]
+    )
+    (project / "Oil.lock").write_bytes(entries)
+    assert run(project, "locked") == expected
+    if reference := os.environ.get("OIL_REFERENCE"):
+        def report(command, source, data):
+            output = subprocess.check_output(
+                [reference, command, source, "--json"], input=data, cwd=project, timeout=20
+            )
+            return json.loads(output)
+
+        direct = report("check", "main.oil", None)
+        piped = report("check", "-", expected)
+        assert direct["records"] == piped["records"]
+        assert [d["hash"] for d in direct["definitions"]] == [d["hash"] for d in piped["definitions"]]
+        assert report("test", "-", expected)["passed"] == 1
+    if seed := os.environ.get("OIL_SEED"):
+        target = COMPILER[-1].name.removeprefix("oil-")
+        (project / "bundle.oil").write_bytes(expected)
+        for source in ("main", "bundle"):
+            subprocess.run(
+                [seed, "build", f"{source}.oil", "-o", source, "--target", target],
+                cwd=project, check=True, timeout=20,
+            )
+        assert (project / "main").read_bytes() == (project / "bundle").read_bytes()
+        assert subprocess.check_output([*COMMAND[:-1], project / "bundle"], timeout=20) == b"1\n"
+    (project / "base.oil").write_bytes(base.replace(b"Light", b"Other"))
+    run(project, "locked", error="Oil.lock mismatch: base.oil")
+
+    # No movement is needed in a single file. Its byte offsets stay intact.
+    (project / "Oil.pack").write_text("root a\npackage a\nsource main.oil\n")
+    for data in (point + shift, b"recording();fn main()->unit{}", b"record Unfinished( // ;"):
+        (project / "main.oil").write_bytes(data)
+        assert run(project, "bundle") == data
+
+
 def diagnostics(project):
     pack = project / "Oil.pack"
     run(project, error="usage")
@@ -233,6 +298,15 @@ def limits(project):
     run(project, "bundle", error="combined source exceeds 4 MiB")
     run(project, "list", error="combined source exceeds 4 MiB")
 
+    # A record moved before an earlier function needs one extra separator.
+    prefix = b"record Value(n:u64);"
+    (project / "1.oil").write_bytes(prefix + b"b" * (1048574 - len(prefix)))
+    assert len(run(project, "bundle")) == 4194304
+    with (project / "1.oil").open("ab") as file:
+        file.write(b"b")
+    run(project, "list", error="combined source exceeds 4 MiB")
+    run(project, "bundle", error="combined source exceeds 4 MiB")
+
     # An import chain can be deeper than the package stack. Check all
     # 1024 descriptors, including the last digest and stack slot.
     paths = [f"part{i}.oil" for i in range(1024)]
@@ -251,7 +325,7 @@ def limits(project):
 
 
 with tempfile.TemporaryDirectory(prefix="opack test ") as tmp:
-    for test in [graph, imports, diagnostics, locks, limits]:
+    for test in [graph, imports, records, diagnostics, locks, limits]:
         directory = Path(tmp) / test.__name__
         directory.mkdir()
         test(directory)

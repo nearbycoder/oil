@@ -129,6 +129,94 @@ assert [(p["name"], p["type"]) for p in typed["parameters"]] == [
     ("a", "u64[00..=9]"), ("b", "u64"), ("c", "u64[1..=4]")
 ]
 assert typed["returns"] == "u64[1..=4]" and typed["locals"][0]["name"] == "n"
+# Type annotations and constructors spell the record name. A projection
+# spells the field name, but points to the record that owns that field.
+records = b"""use geometry;
+record Point(x: u64, y: u64 [ 0 ..= 10 ], on: bool,);
+record Size(x: u64);
+fn shift(p:Point)->Point {let q:Point=Point(p.x, p.y, p.on); q}
+export fn width(s:Size)->u64 {let q=shift(Point(s.x, 3, true)); (q).x}"""
+doc = query(records, "--external", "--unresolved", "--arguments", "--locals")
+point, size, shift, width = doc["declarations"]
+assert doc["unresolved"] == []
+assert [(d["kind"], d["name"]) for d in (point, size)] == [("record", "Point"), ("record", "Size")]
+assert records[point["start"]:point["end"]] == records.splitlines()[1]
+assert records[point["bodyStart"]] == ord("(")
+assert [(f["name"], f["type"]) for f in point["fields"]] == [
+    ("x", "u64"), ("y", "u64[0..=10]"), ("on", "bool")
+]
+for record in (point, size):
+    for field in record["fields"]:
+        loc = field["location"]
+        assert records[loc["byte"]:loc["endByte"]] == field["name"].encode()
+        hit = query(records, "--position", "0", str(loc["line"]), str(loc["column"]))
+        assert hit["cursor"]["kind"] == "definition" and hit["cursor"]["owner"] == record["id"]
+assert shift["parameters"][0]["type"] == shift["returns"] == "Point"
+assert [binding["name"] for binding in shift["locals"]] == ["q"]
+assert [(s["kind"], s["name"], s["target"]) for s in shift["calls"]] == [
+    ("type", "Point", 0), ("type", "Point", 0), ("type", "Point", 0), ("call", "Point", 0),
+    ("field", "x", 0), ("field", "y", 0), ("field", "on", 0)
+]
+assert [(s["kind"], s["name"], s["target"]) for s in width["calls"]] == [
+    ("type", "Size", 1), ("call", "shift", 2), ("call", "Point", 0), ("field", "x", 1), ("field", "x", 0)
+]
+constructor = shift["calls"][3]
+assert [records[a:b] for a, b in constructor["arguments"]] == [b"p.x", b"p.y", b"p.on"]
+assert records[constructor["callEnd"]:].startswith(b"; q}")
+for site in shift["calls"] + width["calls"]:
+    assert ("arguments" in site) == ("callEnd" in site) == (site["kind"] == "call")
+    doc = query(records, "--at", str(site["location"]["byte"]))
+    assert doc["cursor"]["kind"] == "reference" and doc["declarations"][0]["id"] == site["target"]
+for name, expected in [("Point", [0, 0, 0, 0, 0]), ("x", [0, 1, 0])]:
+    refs = query(records, "--refs", name)["declarations"]
+    assert [s["target"] for d in refs for s in d["calls"]] == expected
+assert [(e["from"], e["to"], e["sites"]) for e in query(records, "--graph")["edges"]] == [
+    (2, 0, 7), (3, 1, 2), (3, 2, 1), (3, 0, 2)
+]
+assert query(records, "--path", "shift", "Point")["steps"][0]["kind"] == "type"
+assert [d["name"] for d in query(records, "--impact", "Point")["declarations"]] == ["Point", "shift", "width"]
+assert query(records, "--unreachable")["matched"] == 0
+assert query(records, "--cycles")["matched"] == 0
+# Incomplete code must not link the same token twice and create a cycle
+# in the incoming reference list when a record and its field share a name.
+for fragment in [b"p.X()", b"let p:X(1);"]:
+    broken = b"record X(X:u64);fn g(p:X)->u64{" + fragment + b"}"
+    assert query(broken, "--impact", "X")["matched"] == 2
+# The subject's ok(1) is a constructor, even though a brace follows it.
+# The fold accumulator becomes visible after the complete match expression.
+fold = b"""record P(x:u64);
+fn f(p:P)->u64 {
+    (fold i in range(3) with a=match ok(1){ok(n){p} err(e){P(0)}} {P(a.x)}).x
+}"""
+fn, = query(fold, "--refs", "x")["declarations"]
+assert [(s["location"]["byte"], s["target"]) for s in fn["calls"]] == [
+    (fold.index(b".x") + 1, 0), (fold.rindex(b".x") + 1, 0)
+]
+lines = b"""record State(n:u64);
+fn total()->u64 needs{stdin}{
+    for line, n in lines() {};
+    (fold line, n in lines() with state=State(0){State(wrap_add(n,state.n))}).n
+}"""
+total, = query(lines, "--locals", "--refs", "n")["declarations"]
+assert [(s["name"], s["kind"]) for s in total["locals"]] == [
+    ("line", "for"), ("n", "for"), ("line", "fold"), ("n", "fold"), ("state", "accumulator")
+]
+assert [s["target"] for s in total["calls"]] == [0, 0]
+# The comma between iteration variables does not start a new argument.
+fold_arg = b"fold line, n in lines() with last=0 {n}"
+source = b"record Seen(n:u64,ok:bool); fn read()->Seen needs{stdin}{Seen(" + fold_arg + b",true)}"
+seen, = query(source, "--arguments", "--name", "read")["declarations"]
+constructor, = [site for site in seen["calls"] if site["kind"] == "call"]
+assert [source[a:b] for a, b in constructor["arguments"]] == [fold_arg, b"true"]
+fields = b",".join(f"x{i}:u64".encode() for i in range(16))
+assert len(query(b"record R(" + fields + b",);")["declarations"][0]["fields"]) == 16
+query(b"record R(" + fields + b",last:bool);", error="field_limit")
+for source, code in [
+    (b"record point(x:u64);", "invalid_record_name"), (b"record P();", "expected_field"),
+    (b"record P(x:u64,x:bool);", "duplicate_field"), (b"record P(x u64);", "expected_colon"),
+    (b"record P(x:u64)", "expected_semicolon"), (b"record P(x:u64);fn P()->unit{}", "duplicate_declaration")
+]:
+    query(source, error=code)
 context, = query(b"fn f()->result{let n=try(get());try(n)}", "--external")["declarations"]
 assert [site["name"] for site in context["calls"]] == ["get", "try"]
 query(b"fn f()->unit needs{args,stdout,args}{}", error="duplicate_effect")

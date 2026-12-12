@@ -1,5 +1,6 @@
 """Exercise a compiled Oil executable through pipes, optionally under QEMU."""
 import json
+import os
 import subprocess
 import sys
 
@@ -28,8 +29,11 @@ def tokens():
     pairs = b"-> != == <= >= || &&".split()
     check(b" ".join(pairs), b"".join(b"259 0 " + item + b"\n" for item in pairs))
     check(b"u64[0..=255]", b"256 0 u64\n91 0 [\n257 0 0\n260 0 ..=\n257 0 255\n93 0 ]\n")
+    check(b"P(1).x", b"256 0 P\n40 0 (\n257 0 1\n41 0 )\n46 0 .\n256 0 x\n")
     for bad in (b".", b"..", b".. =", b".="):
         check(b"u64[0" + bad, status=2, stderr=b"ofmt unexpected character at byte 5\n")
+    for bad in (b"p..x", b"p.1", b"p. // no field\n"):
+        check(bad, status=2, stderr=b"ofmt unexpected character at byte 1\n")
     check(b'  "unclosed\\', status=2, stderr=b"ofmt unterminated string at byte 2\n")
     check(b'"bad\n"', status=2, stderr=b"ofmt invalid string byte at byte 4\n")
     check(b'"\\z"', status=2, stderr=b"ofmt unsupported escape at byte 2\n")
@@ -136,11 +140,64 @@ def modules_and_bindings():
            byte=21, line=2, column=12)
 
 
+def records():
+    source = (b"record Point(x:u64,y:u64 [0 ..= 10],on:bool);"
+              b"fn shift(p:Point)->Point{Point(wrap_add(p . x,1),p.y,!p.on)}"
+              b"fn test_fold()->bool{let q:Point=Point(2,5,true);"
+              b"let t=fold i in range(2)with s=q{shift(s)} . x;"
+              b"t==4&&shift(q) . y==5&&Point(0,0,true).on&&(q).x==2&&if q.on{q}else{shift(q)}.on}")
+    expected = b"""record Point(x: u64, y: u64[0..=10], on: bool);
+fn shift(p: Point) -> Point {
+    Point(wrap_add(p.x, 1), p.y, !p.on)
+}
+
+fn test_fold() -> bool {
+    let q: Point = Point(2, 5, true);
+    let t = fold i in range(2) with s = q {
+        shift(s)
+    }.x;
+    t == 4 && shift(q).y == 5 && Point(0, 0, true).on && (q).x == 2 && if q.on {
+        q
+    } else {
+        shift(q)
+    }.on
+}
+"""
+    canonical(source, expected)
+    report(source, 1, changed=True, inputBytes=len(source), outputBytes=len(expected),
+           byte=15, line=1, column=16)
+    reference = os.environ.get("OIL_REFERENCE")
+    if reference:
+        for program in (source, expected):
+            result = subprocess.run([reference, "test", "-", "--json"], input=program,
+                                    capture_output=True, timeout=15)
+            assert result.returncode == 0 and json.loads(result.stdout)["passed"] == 1, result
+    if seed := os.environ.get("OIL_SEED"):
+        main = b"\nfn main()->unit needs{stdout}{print(if test_fold(){1}else{0})}"
+        images = [subprocess.check_output([seed], input=program + main, timeout=15)
+                  for program in (source, expected)]
+        assert images[0] == images[1]
+    canonical(b"p // base\n . x+p.// field\ny", b"p // base\n    .x + p. // field\n    y\n")
+
+    # Account for the semicolon and projected field at the soft width.
+    args = ("--width", "40")
+    for size in (40, 41):
+        name = b"x" * (size - len(b"record P(: u64);"))
+        flat = b"record P(" + name + b": u64);\n"
+        split = b"record P(\n    " + name + b": u64\n);\n"
+        canonical(flat, split if size > 40 else flat, args)
+        name = b"x" * (size - len(b"P(, 2).value"))
+        flat = b"P(" + name + b", 2).value\n"
+        split = b"P(\n    " + name + b",\n    2\n).value\n"
+        canonical(flat, split if size > 40 else flat, args)
+
+
 def formatting():
     literals()
     widths()
     crlf()
     modules_and_bindings()
+    records()
     report(b"ok(1)\n", 0, changed=False, inputBytes=6, outputBytes=6)
     report(b"x", 1, changed=True, inputBytes=1, outputBytes=2, byte=1, line=1, column=2)
     report(b" ", 1, changed=True, inputBytes=1, outputBytes=0, byte=0, line=1, column=1)

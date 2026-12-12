@@ -25,9 +25,11 @@ fn select_rules(flag: bytes, include: bool, all: u64) -> unit needs { native, ar
     }
 }
 
+fn default_rules() -> u64 { 65535 | 4194304 }
+
 fn options() -> unit needs { native, args, stdout } {
     let all = 4294967295;
-    set(53, 65535);
+    set(53, default_rules());
     if argc() == 1 && equal(arg(0), "--help") {
         set(51, 1);
         out("{\"schema\":\"oil.lint.v1\",\"ok\":true,\"usage\":\"olint [--json] [--context] [[--strict] [--exclude CODE]... | --only CODE [--only CODE]...] [--] [files...]\",\"rules\":[");
