@@ -261,25 +261,28 @@ fn du_load(path: bytes, start: u64, capacity: u64) -> result needs { native, fs,
     }
 }
 
-// Compile literal patterns once. The low half of each header preserves
-// the physical span, the high half stores a nonzero unescaped length.
-// A zero header represents an explicitly empty literal.
-// A trailing backslash escapes nothing when the whole pattern is literal.
+// Compile literals and *literal suffixes once. The low 15 bits preserve
+// the physical span (at most 4095), bit 15 marks a leading star and the
+// high bits store the unescaped length. Zero means an empty literal.
 fn du_compile_pattern(slot: u64, size: u64) -> unit needs { native } {
     let first = wrap_add(slot, 1);
-    let state = fold i in range(size) with mode = 0 {
-        let c = cell(wrap_add(first, i));
+    let star = if size > 1 && cell(first) == 42 { 1 } else { 0 };
+    let start = wrap_add(first, star);
+    let count = wrap_sub(size, star);
+    let state = fold i in range(count) with mode = 0 {
+        let c = cell(wrap_add(start, i));
         if mode == 2 || (mode == 0 && (c == 42 || c == 63 || c == 91)) {
             2
         } else {
             if mode == 0 && c == 92 { 1 } else { 0 }
         }
     };
-    if state != 2 {
+    // A trailing backslash is literal only in a non-glob pattern.
+    if state == 0 || (state == 1 && star == 0) {
         odu_store(51, 0);
-        let length = fold i in range(size) with n = 0 {
-            let c = cell(wrap_add(first, i));
-            if cell(51) == 0 && c == 92 && wrap_add(i, 1) < size {
+        let length = fold i in range(count) with n = 0 {
+            let c = cell(wrap_add(start, i));
+            if cell(51) == 0 && c == 92 && wrap_add(i, 1) < count {
                 odu_store(51, 1);
                 n
             } else {
@@ -288,7 +291,7 @@ fn du_compile_pattern(slot: u64, size: u64) -> unit needs { native } {
                 wrap_add(n, 1)
             }
         };
-        odu_store(slot, size | wrap_mul(length, 65536))
+        odu_store(slot, size | wrap_mul(star, 32768) | wrap_mul(length, 65536))
     }
 }
 
@@ -1502,11 +1505,12 @@ fn du_excluded(path_len: u64) -> bool needs { native } {
     while cell(57) < cell(26) && cell(58) == 0 {
         let first = wrap_add(cell(57), 1);
         let header = cell(cell(57));
-        let end = wrap_add(first, header & 65535);
+        let end = wrap_add(first, header & 32767);
         let literal = header / 65536;
         let matched = if literal != 0 || header == 0 {
             let suffix = wrap_sub(limit, literal);
-            if literal <= path_len && (literal == path_len || packed_get(wrap_sub(suffix, 1)) == 47) {
+            // A leading star can consume any prefix, including slashes.
+            if literal <= path_len && ((header & 32768) != 0 || literal == path_len || packed_get(wrap_sub(suffix, 1)) == 47) {
                 fold i in range(literal) with same = true {
                     same && cell(wrap_add(first, i)) == packed_get(wrap_add(suffix, i))
                 }
