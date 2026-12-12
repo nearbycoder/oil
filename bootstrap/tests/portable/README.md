@@ -9,12 +9,19 @@ bootstrap/tests/portable/verify.py --mac my-mac
 
 The Python 3.9+ runner uses the checked-in Oil seeds and builds the standalone
 Wasm and Windows generators from Oil. Every backend checks the following
-18 programs against fixed stdout bytes and a successful exit. The 77
+20 programs against fixed stdout bytes and a successful exit. The 89
 shared negative cases must exit 2 with the expected diagnostic on stderr,
 empty stdout and no output file.
 
 * [numbers.oil](numbers.oil) exercises full-width unsigned arithmetic,
   forward calls, a nonzero divisor guard and range narrowing in both arms.
+* [signed.oil](signed.oil) checks signed division and remainder, both
+  endpoints of the signed range and a subtraction with negative output.
+  Rejections cover possible overflow in six operations and zero divisors.
+* [signed-guards.oil](signed-guards.oil) uses a record update and two
+  sign tests to divide by a field only when it is nonzero. Zero and a
+  second variant both take the final wildcard. Four invalid matches
+  check wildcard order, reachability, duplication and guards.
 * [flow.oil](flow.oil) checks that `try` calls its input once and skips
   the next effect on error.
 * [wide.oil](wide.oil) sends the highest bit and the largest u64 through
@@ -133,8 +140,8 @@ fixtures to a trusted Mac over noninteractive SSH. The Mac compiles and
 runs the tests in a temporary directory with Python 3. Running the same
 command locally on an Apple silicon Mac tests only the native Mac target.
 
-Each Linux or Apple silicon run checks 22 programs and 90 rejections.
-Windows and each Wasm mode run 18 programs and check 77 rejections each.
-With QEMU, Node and Wine available the default Linux run totals 120
-executions and 501 rejections, including the Linux-hosted ARM64 harness.
-Adding `--mac` verifies another 22 programs and 90 rejections on macOS.
+Each Linux or Apple silicon run checks 24 programs and 102 rejections.
+Windows and each Wasm mode run 20 programs and check 89 rejections each.
+With QEMU, Node and Wine available the default Linux run totals 132
+executions and 573 rejections, including the Linux-hosted ARM64 harness.
+Adding `--mac` verifies another 24 programs and 102 rejections on macOS.

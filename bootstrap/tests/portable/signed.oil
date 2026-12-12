@@ -1,0 +1,16 @@
+// Keep signed division, remainder and output identical on every target.
+fn divide(x: i64, d: i64[2..=9]) -> unit needs { stdout } {
+    write(x / d);
+    write(" ");
+    print(x % d)
+}
+
+fn main() -> unit needs { stdout } {
+    divide(-17, 5);
+    divide(17, 5);
+    divide(-9223372036854775808, 2);
+    let below: i64 = 1 - 2;
+    print(below);
+    print(-9223372036854775808);
+    print(9223372036854775807)
+}

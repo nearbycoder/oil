@@ -13,6 +13,9 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 GOOD = {
+    "signed": (b"-3 -2\n3 2\n-4611686018427387904 0\n-1\n"
+               b"-9223372036854775808\n9223372036854775807\n"),
+    "signed-guards": b"-6\n10\n-1\n-1\n",
     "numbers": b"18446744073709551615\n0\n6148914691236517205\n0\n0\n1\n2\n3\n2\n1\n0\n",
     "flow": b"read step ok 42\nread err 41\n",
     "wide": (b"ok 9223372036854775808\nerr 9223372036854775808\n"
@@ -206,6 +209,20 @@ def cases(label, wide=True, narrow=True):
                 if (wide or name != "wide") and (narrow or name != "narrow")}
     # A diagnostic can be expected by multiple independent cases.
     failures = list(BAD.items())
+    failures.extend([
+        ("possible i64 overflow", "fn f(x:i64)->i64{x+1}"),
+        ("possible i64 overflow", "fn f(x:i64)->i64{x-1}"),
+        ("possible i64 overflow", "fn f(x:i64)->i64{-x}"),
+        ("possible i64 overflow", "fn f(x:i64)->i64{x*2}"),
+        ("possible i64 overflow", "fn f(x:i64)->i64{x / -1}"),
+        ("possible i64 overflow", "fn f(x:i64)->i64{x % -1}"),
+        ("possible division by zero", "fn f(d:i64[-1..=1])->i64{90/d}"),
+        ("possible division by zero", "fn f(d:i64[-1..=1])->i64{90%d}"),
+        ("duplicate wildcard arm", "enum E{A(u64)}fn f(v:E)->i64{match v{_{-2} _{-1}}}"),
+        ("unreachable wildcard arm", "enum E{A(u64)}fn f(v:E)->i64{match v{E.A(n){-2} _{-1}}}"),
+        ("wildcard arm cannot have a guard", "enum E{A(bool)}fn f(v:E)->i64{match v{_ if true{-1}}}"),
+        ("wildcard arm must be last", "enum E{A(u64)}fn f(v:E)->i64{match v{_{-2} E.A(n){-1}}}"),
+    ])
     failures.extend(match_rejections(label))
     failures.extend(constant_rejections(label))
     if narrow:
