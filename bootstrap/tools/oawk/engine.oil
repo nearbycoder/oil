@@ -564,3 +564,192 @@ fn ae_expression(lo: u64, hi: u64) -> u64 needs { native, stderr } {
     };
     root
 }
+
+// Statements are linked lists. A block owns the first statement, a
+// conditional owns two branches, and a loop owns its body and control
+// expressions. A separate parse stack handles dangling else and nesting.
+fn ae_current() -> u64 needs { native } { ae_kind(cell(2300040)) }
+fn ae_skip() -> unit needs { native } {
+    while ae_current() == 59 { ae_inc(2300040) }
+}
+fn ae_stop(start: u64, rules: bool) -> u64 needs { native } {
+    ae_set(2300041,start);
+    while ae_kind(cell(2300041)) != 0 && ae_kind(cell(2300041)) != 59
+        && ae_kind(cell(2300041)) != 125 && (!rules || ae_kind(cell(2300041)) != 123) {
+        ae_set(2300041,ae_after(cell(2300041)))
+    };
+    cell(2300041)
+}
+fn ae_expr_list(lo: u64, hi: u64) -> u64 needs { native, stderr } {
+    let start = cell(2300010);
+    let first = ae_list(lo,hi,0);
+    ae_set(2300032,start);
+    while cell(2300032) < cell(2300010) {
+        ae_build(cell(2300032));
+        ae_set(2300032,wrap_add(cell(2300032),9))
+    };
+    first
+}
+fn ae_simple(node: u64, level: u64) -> unit needs { native, stderr } {
+    let k = cell(node);
+    let t = cell(2300040);
+    let end = ae_stop(t,false);
+    let lo = wrap_add(t,1);
+    ae_require(t < end);
+    if k == 304 || k == 305 {
+        let grouped = ae_kind(lo) == 40 && ae_after(lo) == end;
+        let start = if grouped { wrap_add(lo,1) } else { lo };
+        let stop = if grouped { wrap_sub(end,1) } else { end };
+        ae_require(k == 304 || start < stop);
+        ae_put(node,1,ae_expr_list(start,stop))
+    } else {
+        if k >= 311 && k <= 314 {
+            ae_require(lo == end);
+            if k <= 312 { ae_require(level > 0) };
+            if k == 313 { ae_require(cell(2300045) == 1) };
+            if k == 314 { ae_require(cell(2300045) == 1 || cell(2300045) == 3) }
+        } else {
+            if k == 315 || k == 316 {
+                if lo < end || k == 316 { ae_put(node,1,ae_expression(lo,end)) }
+            } else {
+                ae_set(node,401);
+                ae_put(node,1,ae_expression(t,end))
+            }
+        }
+    };
+    ae_set(2300040,end)
+}
+fn ae_condition(node: u64) -> unit needs { native, stderr } {
+    ae_require(ae_current() == 40);
+    let start = wrap_add(cell(2300040),1);
+    let end = ae_pair(cell(2300040));
+    if cell(node) == 310 {
+        let semi = ae_find(start,end,59);
+        if semi == end {
+            let expr = ae_expression(start,end);
+            ae_require(cell(expr) == 275 && cell(ae_at(expr,1)) == 256 && cell(ae_at(expr,2)) == 256);
+            ae_set(node,402);
+            ae_put(node,1,expr)
+        } else {
+            let test = wrap_add(semi,1);
+            let last = ae_find(test,end,59);
+            ae_require(last < end);
+            let step = wrap_add(last,1);
+            if start < semi { ae_put(node,5,ae_expression(start,semi)) };
+            if test < last { ae_put(node,1,ae_expression(test,last)) };
+            if step < end { ae_put(node,3,ae_expression(step,end)) }
+        }
+    } else {
+        ae_put(node,1,ae_expression(start,end))
+    };
+    ae_set(2300040,wrap_add(end,1))
+}
+fn ae_stmt_push(dest: u64, level: u64) -> unit needs { native, stderr } {
+    ae_skip();
+    ae_require(cell(2300042) < 128 && ae_current() != 0 && ae_current() != 125);
+    let node = ae_node(ae_current());
+    ae_set(dest,node);
+    let frame = wrap_add(2432000,wrap_mul(cell(2300042),4));
+    ae_set(frame,node);
+    ae_put(frame,1,level);
+    ae_put(frame,2,0);
+    ae_put(frame,3,wrap_add(node,1));
+    ae_inc(2300042)
+}
+fn ae_stmt_pop() -> unit needs { native } {
+    ae_set(2300042,wrap_sub(cell(2300042),1))
+}
+fn ae_statement(dest: u64) -> unit needs { native, stderr } {
+    ae_set(2300042,0);
+    ae_stmt_push(dest,0);
+    while cell(2300042) != 0 {
+        let frame = wrap_add(2431996,wrap_mul(cell(2300042),4));
+        let node = cell(frame);
+        let level = ae_at(frame,1);
+        let state = ae_at(frame,2);
+        let k = cell(node);
+        if k == 123 {
+            if state == 0 { ae_inc(2300040); ae_put(frame,2,1) };
+            ae_skip();
+            if ae_current() == 125 {
+                ae_inc(2300040);
+                ae_stmt_pop()
+            } else {
+                let link = ae_at(frame,3);
+                ae_stmt_push(link,level);
+                ae_put(frame,3,wrap_add(cell(link),4))
+            }
+        } else {
+            if k == 306 || k == 308 || k == 309 || k == 310 || k == 402 {
+                if state == 0 {
+                    ae_inc(2300040);
+                    if k != 309 { ae_condition(node) };
+                    ae_put(frame,2,1);
+                    ae_stmt_push(wrap_add(node,2),if k == 306 { level } else { wrap_add(level,1) })
+                } else {
+                    ae_skip();
+                    if k == 306 && state == 1 && ae_current() == 307 {
+                        ae_inc(2300040);
+                        ae_put(frame,2,2);
+                        ae_stmt_push(wrap_add(node,3),level)
+                    } else {
+                        if k == 309 {
+                            ae_require(ae_current() == 308);
+                            ae_inc(2300040);
+                            ae_condition(node)
+                        };
+                        ae_stmt_pop()
+                    }
+                }
+            } else {
+                ae_simple(node,level);
+                ae_stmt_pop()
+            }
+        }
+    }
+}
+
+fn ae_phase(k: u64) -> u64 {
+    if k == 300 { 0 } else { if k >= 301 && k <= 303 { wrap_sub(k,299) } else { 1 } }
+}
+fn awk_reads() -> bool needs { native } {
+    cell(2300201) != 0 || cell(2300202) != 0 || cell(2300203) != 0 || cell(2300204) != 0
+}
+fn ae_rule() -> unit needs { native, stderr } {
+    let t = cell(2300040);
+    let phase = ae_phase(ae_current());
+    let root = wrap_add(2300200,phase);
+    let tail = wrap_add(2300210,phase);
+    let rule = ae_node(400);
+    ae_set(2300045,phase);
+    if cell(root) == 0 { ae_set(root,rule) } else { ae_put(cell(tail),4,rule) };
+    ae_set(tail,rule);
+    if phase != 1 {
+        ae_inc(2300040);
+        ae_skip();
+        ae_require(ae_current() == 123)
+    } else {
+        if ae_current() != 123 {
+            let stop = ae_stop(t,true);
+            let comma = ae_find(t,stop,44);
+            ae_put(rule,1,ae_expression(t,comma));
+            if comma < stop { ae_put(rule,3,ae_expression(wrap_add(comma,1),stop)) };
+            ae_set(2300040,stop)
+        }
+    };
+    if ae_current() == 123 { ae_statement(wrap_add(rule,2)) } else { ae_put(rule,2,ae_node(304)) }
+}
+fn awk_compile(program: bytes) -> u64 needs { native, stderr } {
+    ae_initialize();
+    let end = ae_lex(program);
+    for i in range(wrap_sub(end,1)) {
+        let t = wrap_add(i,1);
+        let k = ae_kind(t);
+        if k == 256 { ae_put(ae_token(t),4,ae_lookup(0,ae_first(t),ae_size(t),true)) };
+        if k == 257 { ae_put(ae_token(t),4,an_parse(ae_first(t),ae_size(t))) }
+    };
+    ae_set(2300040,1);
+    ae_skip();
+    while ae_current() != 0 { ae_rule(); ae_skip() };
+    0
+}
