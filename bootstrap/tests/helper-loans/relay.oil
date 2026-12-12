@@ -1,0 +1,21 @@
+fn sample(borrow data: slice) -> unit needs { native, stdout } {
+    match slice_get(data, 2) {
+        ok(n) { print(n) }
+        err(e) { process_exit(e) }
+    }
+}
+
+fn edit(borrow data: slice, pos: u64, byte: u64) -> unit needs { native, stdout } {
+    sample(data);
+    let written = poke(byte, wrap_add(pos, 1));
+    sample(data)
+}
+
+fn poke(byte: u64, dest: u64) -> u64 needs { native } {
+    packed_set(dest, byte)
+}
+
+fn main() -> unit needs { native, stdout } {
+    let init = packed_set(16, 65);
+    edit(packed_slice(14, 4), 15, 66)
+}
