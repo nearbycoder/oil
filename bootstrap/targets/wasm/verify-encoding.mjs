@@ -98,6 +98,31 @@ fn main()->unit needs{stdout,native}{log(true)}`,
   assert.equal(section(large.bytes, 1)(), 129);
   assert.equal(large.api.f128(0n, 0n, 0n, 0n, 0n, 0n, 0n, 1), 128n);
 
+  // Cover every eight-field block layout. Signed block indices grow at
+  // 64, and the result block after the last record has index 256.
+  const records = [];
+  const branches = [];
+  for (let i = 0; i < 256; i++) {
+    const flags = Array.from({ length: 8 }, (_, j) => (i >> j) & 1);
+    const fields = flags.map((b, j) => `x${j}:${b ? "bool" : "u64"}`);
+    const values = flags.map((b) => b ? "true" : "42");
+    records.push(`record R${i}(${fields});`);
+    const ctor = `R${i}(${values})`;
+    branches.push(`if b {let x=if b {${ctor}} else {${ctor}};};`);
+  }
+  const layouts = records.join("") + `
+export fn probe(b:bool, r:result)->result {
+    ${branches.join("")}
+    let x=try r;
+    ok(x)
+}`;
+  for (const mode of [[], ["--runtime"]]) {
+    const many = compile(layouts, undefined, mode);
+    assert.equal(section(many.bytes, 1)(), 259);
+    assert.equal(many.api.probe(1, 84n), 84n);
+    assert.equal(many.api.probe(0, 85n), 85n);
+  }
+
   // Fill all 1,024 source slots. Distinct packed adapters and two private
   // writers coexist with the import, main and the shared result block type.
   const exports = Array.from({ length: 1023 }, (_, i) => {

@@ -3,14 +3,17 @@
 // (final count during assembly), exports, active bindings, parser depth,
 // output cursor. 8..10 expression type and bounds.
 // In --runtime mode source uses 10000..272143 plus one lookahead.
+// Record descriptors use 275000..285239. Wasm signatures use 290000..296923
+// (2051 functions/imports plus up to 257 block types, three cells each).
+// Block descriptors use 298000..299031, including one candidate for lookup.
 // Plans start at 350000, code at 400000..924287.
 // Scratch locals use 925000, call graph and return bounds 935000, free local lists
-// 939200..939265 (two heads and 64 links), bindings 940000, frames
-// 941000..947155, type tables 948000/950100/952200 and local runs 954300.
-// Function lookup uses 955000..957047. Signature bounds use 958000..992815
-// (17 pairs per source function). Descriptors use 1000000..1147743
-// (1024 source functions, 1024 host adapters, two writers, one import
-// and a block type). Section scratch starts at 1150000
+// 939200..939265 (two heads and 64 links), bindings 940000..940767, frames
+// 941000..947155, type indices 950100..952150 and local runs 954300.
+// Function and constructor lookup uses 955000..957047. Signature bounds
+// use 958000..992815 (17 pairs per source function). Function descriptors
+// use 1000000..1147671 (1024 source functions, 1024 host adapters,
+// two writers and one import). Section scratch starts at 1150000
 // (one link per token before assembly), completed module at 2000000, decoded
 // literals at 3000000. At most 262144 tokens plus EOF each take one handle
 // at 3100000 and three cells at 3363000..4149434.
@@ -21,7 +24,8 @@
 // 27 selects runtime checks. 28 counts deferred plans. 29 enables the
 // snapshot arena and its private cursor. 30 tracks the innermost open
 // parenthesis while indexing a declaration. 31 is the function lookup cursor.
-// 32 reserves a multi-value block signature. 33 selects wide host results.
+// 32 counts interned Wasm signatures. 33 selects wide host results.
+// 34 counts record declarations.
 // 100 enables --locations, 101 identifies a path being opened. Diagnostics
 // use 102..106 for coordinates and formatting, 128..456 for the message.
 

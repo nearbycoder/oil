@@ -63,10 +63,10 @@ The latter becomes a callable `main` export. Instantiation never calls it.
 checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
 
 Both modes accept calls to functions declared later, including in another
-input file. All files share one function namespace. The compiler checks
-callees before callers and keeps Wasm function indices and exports in
-source order. Duplicate functions, unknown callees and recursive cycles
-are errors, including cycles in unused private functions.
+input file. Functions and record constructors share a namespace across
+files. The compiler checks callees before callers and keeps Wasm function
+indices and exports in source order. Duplicate functions, unknown callees
+and recursive cycles are errors, including cycles in unused private functions.
 
 ```oil
 export fn average(total: u64) -> u64 { total / group_size() }
@@ -74,9 +74,9 @@ fn group_size() -> u64 { 4 }
 ```
 
 - Parameters, immutable `let` bindings and return values use `u64`, `bool`,
-  `bytes` or `result`. Private functions can also use `slice`. Functions
-  can return `unit`. Separate unit
-  statements with semicolons. A unit `if` can omit its `else`.
+  `bytes` or `result`. Private signatures and local bindings can also use
+  `slice` and [records](#immutable-records). Functions can return `unit`.
+  Separate unit statements with semicolons. A unit `if` can omit its `else`.
 - Expressions support decimal integers, booleans, parentheses, function calls,
   `if` with `else`, comparisons, `!`, short-circuit `&&` and `||`, bitwise
   `&`, `^`, `|`, and unsigned `+`, `-`, `*`, `/`, `%`.
@@ -95,10 +95,11 @@ fn group_size() -> u64 { 4 }
 - `for i in range(limit) { ... }` evaluates its limit once. Its body must
   return unit. The index belongs to that body.
 - A `fold i in range(limit) with state = initial { ... }` carries a u64,
-  bool, result or slice. The compiler requires a proved upper bound of 65,536 iterations
-  for each range. The index is bounded by the range. The changing accumulator
-  has no implied numeric bounds from the initializer. A nested fold has
-  its own limit and accumulator. There is no aggregate instruction budget.
+  bool, result, slice or record. Default mode requires a proved upper bound
+  of 65,536 iterations for each range. The index is bounded by the range.
+  The changing accumulator has no implied numeric bounds from the initializer.
+  A nested fold has its own limit and accumulator. There is no aggregate
+  instruction budget.
 - Default limits include 65,536 source bytes, 256 functions, 16
   parameters per function, 64 physical slots per function, 512 parser
   frames, 524,288 instruction bytes and 1,000,000 module bytes. Both
@@ -112,8 +113,42 @@ fn group_size() -> u64 { 4 }
   single block remain allocated through its end, even after their last use.
   Identifiers use ASCII letters, digits and underscores. Line comments
   start with `//`.
-- This is a separate subset compiler. Neither mode implements records
-  or recursion. The Linux compiler still emits ELF directly.
+- This is a separate subset compiler. Neither mode implements recursion.
+  The Linux compiler still emits ELF directly.
+
+### Immutable records
+
+Declare records before functions in each file. A caller can precede the
+file that defines the record or a private helper. Both modes support up
+to 256 records, each with one to eight uniquely named `u64` or `bool`
+fields. Record names start with an uppercase ASCII letter.
+
+```oil
+record Header(channel: u64[1..=15], size: u64[0..=255]);
+
+export fn frame_size(large: bool) -> u64 {
+    let header: Header = if large { Header(15, 255) } else { Header(1, 0) };
+    total(header)
+}
+
+fn total(h: Header) -> u64[2..=257] { h.size + 2 }
+```
+
+Constructor arguments run once, left to right, even in an expression
+such as `Header(3, 12).size`. The checker verifies each argument against
+the corresponding field type and inclusive bounds. A field read uses
+the declared bounds. To narrow a field further, bind it to a local and
+guard the local. Records with the same fields but different names are
+distinct types, even if they each have only one field.
+
+Private functions can take and return records. Both arms of an `if` or
+result `match` can produce the same record type, and a `fold` can carry
+one between iterations. Each field uses one Wasm value in declaration
+order. Multi-field returns and branches require Wasm multi-value support.
+Records require no linear memory. Exported signatures cannot contain
+records, including with `--wide-results`. Nested records, whole-record
+comparisons, record payloads in `result` and record services for deferred
+handlers are unsupported.
 
 ### Result ABI
 
@@ -516,6 +551,7 @@ each generator, checks emitted bytes and diagnostics across both CPUs,
 validates modules with the host WebAssembly engine, and compares exported
 calls with the same functions compiled to a native Oil executable.
 It also covers [both result ABIs](verify-wide.mjs),
+[record layouts and nominal checks](verify-records.mjs),
 [range proofs](verify-ranges.mjs), [try bindings](verify-try.mjs),
 [multi-file diagnostics](verify-modules.mjs),
 [forward calls and cycles](verify-forward.mjs), signed LEB128 boundaries,

@@ -1,3 +1,17 @@
+// Every call can refer to the whole table. Use linear probing with at
+// most 1024 functions and 256 constructors in 2048 slots. A zero
+// descriptor ends the search.
+fn function_slot(name: u64) -> u64 needs { native } {
+    let hash = fold i in range(size(name)) with h = 0 {
+        add(mul(h, 131), source(add(pos(name), i)))
+    };
+    set(31, hash & 2047);
+    while get(955000, cell(31)) != 0 && !same(cell(get(955000, cell(31))), name) {
+        set(31, add(cell(31), 1) & 2047)
+    };
+    add(955000, cell(31))
+}
+
 fn endpoint() -> u64 needs { native } {
     must(kind(cursor()) == 2, "expected integer bound");
     let n = number(cursor());
@@ -29,11 +43,65 @@ fn type_name(bounds: u64) -> u64 needs { native } {
         if eat("slice") { 6 } else {
             if eat("result") { 5 } else {
                 if eat("bytes") { set(16, 1); 3 } else {
-                    if eat("unit") { 64 } else { need("bool"); 127 }
+                    if eat("unit") { 64 } else {
+                        if eat("bool") { 127 } else {
+                            let name = ident();
+                            let t = cell(function_slot(name));
+                            require(is_record(t), "unknown type", pos(name));
+                            t
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+fn member_index(t: u64, name: u64) -> u64 needs { native } {
+    let n = width(t);
+    fold i in range(n) with found = n {
+        if same(cell(member(t, i)), name) { i } else { found }
+    }
+}
+
+fn record_declaration() -> unit needs { native } {
+    // Declarations precede functions within each input. A marked newline
+    // between the last function and this record starts a new input.
+    if cursor() != 0 && is_at(sub(cursor(), 1), "}") {
+        let start = add(pos(sub(cursor(), 1)), 1);
+        let boundary = fold i in range(sub(pos(cursor()), start)) with found = false {
+            found || get(10000, add(start, i)) == 266
+        };
+        must(boundary, "record must precede functions")
+    };
+    need("record");
+    let name = ident();
+    let first = source(pos(name));
+    require(first >= 65 && first <= 90, "expected uppercase record name", pos(name));
+    require(cell(34) < 256, "too many records", pos(name));
+    let slot = function_slot(name);
+    require(cell(slot) == 0, "duplicate record", pos(name));
+    let t = record_descriptor(cell(34));
+    inc(34);
+    set(slot, t);
+    set(t, name);
+    need("(");
+    while !at_word(")") {
+        let i = width(t);
+        must(i < 8, "too many record fields");
+        let label = ident();
+        require(member_index(t, label) == i, "duplicate field", pos(label));
+        need(":");
+        must(at_word("u64") || at_word("bool"), "expected scalar field");
+        let f = member(t, i);
+        set(f, label);
+        put(f, 1, type_name(add(f, 2)));
+        put(t, 3, add(i, 1));
+        if !at_word(")") { need(",") }
+    };
+    must(width(t) != 0, "empty record");
+    need(")");
+    need(";")
 }
 
 fn value(t: u64, lo: u64, hi: u64) -> unit needs { native } {
@@ -52,8 +120,10 @@ fn unknown(t: u64) -> unit needs { native } {
     value(t, 0, if t == 127 { 1 } else { limit })
 }
 
-// Name, Oil type, value slot, lower and upper bounds, optional tag slot.
-fn binding(i: u64) -> u64 { add(940000, mul(i, 6)) }
+// Name, Oil type, scalar bounds, then up to eight physical slots.
+// Even a one-field record keeps the nominal type of its binding.
+fn binding(i: u64) -> u64 { add(940000, mul(i, 12)) }
+fn local_slot(b: u64, i: u64) -> u64 needs { native } { get(b, add(4, i)) }
 
 fn lookup(name: u64) -> u64 needs { native } {
     fold i in range(cell(5)) with found = 0 {
@@ -70,7 +140,7 @@ fn reset_locals() -> unit needs { native } {
     set(939201, 0)
 }
 
-fn free_head(t: u64) -> u64 {
+fn free_head(t: u64) -> u64 needs { native } {
     if wasm_type(t) == 127 { 939200 } else { 939201 }
 }
 
@@ -84,8 +154,7 @@ fn end_scope(depth: u64) -> unit needs { native } {
     while cell(5) > depth {
         set(5, sub(cell(5), 1));
         let b = binding(cell(5));
-        release_local(get(b, 2));
-        if get(b, 1) == 5 { release_local(get(b, 5)) }
+        for i in range(width(get(b, 1))) { release_local(local_slot(b, i)) }
     }
 }
 
@@ -117,36 +186,24 @@ fn bind(name: u64) -> u64 needs { native } {
     require(lookup(name) == 0, "duplicate binding", pos(name));
     let b = binding(cell(5));
     set(b, name);
-    put(b, 1, cell(8));
-    if cell(8) == 5 { put(b, 5, reserve(5)) };
-    put(b, 2, reserve(if cell(8) == 5 { 126 } else { cell(8) }));
-    put(b, 3, cell(9));
-    put(b, 4, cell(10));
+    let t = cell(8);
+    put(b, 1, t);
+    put(b, 2, cell(9));
+    put(b, 3, cell(10));
+    for i in range(width(t)) {
+        put(b, add(4, i), reserve(if i == 0 { t } else { component(t, i) }))
+    };
     inc(5);
     b
 }
 
 fn load_binding(b: u64) -> unit needs { native } {
-    if get(b, 1) == 5 { emit(32); unsigned(get(b, 5)) };
-    emit(32); unsigned(get(b, 2))
+    for i in range(width(get(b, 1))) { emit(32); unsigned(local_slot(b, i)) }
 }
 
 fn store_binding(b: u64) -> unit needs { native } {
-    emit(33); unsigned(get(b, 2));
-    if get(b, 1) == 5 { emit(33); unsigned(get(b, 5)) }
-}
-
-// Every call can refer to the whole table. Use linear probing with at
-// most 1024 declarations in 2048 slots. A zero descriptor ends the search.
-fn function_slot(name: u64) -> u64 needs { native } {
-    let hash = fold i in range(size(name)) with h = 0 {
-        add(mul(h, 131), source(add(pos(name), i)))
-    };
-    set(31, hash & 2047);
-    while get(955000, cell(31)) != 0 && !same(cell(get(955000, cell(31))), name) {
-        set(31, add(cell(31), 1) & 2047)
-    };
-    add(955000, cell(31))
+    let n = width(get(b, 1));
+    for i in range(n) { emit(33); unsigned(local_slot(b, sub(sub(n, 1), i))) }
 }
 
 fn named(name: u64, spelling: bytes, opcode: u64) -> u64 needs { native } {
@@ -285,7 +342,9 @@ fn function_number(d: u64) -> u64 { sub(d, descriptor(0)) / 72 }
 // Each source function has 16 parameter pairs followed by one return
 // pair. Unrestricted and non-u64 types use the full unsigned interval.
 fn signature_bounds(d: u64, i: u64) -> u64 {
-    add(958000, add(mul(function_number(d), 34), mul(i, 2)))
+    if is_record(d) { add(member(d, i), 2) } else {
+        add(958000, add(mul(function_number(d), 34), mul(i, 2)))
+    }
 }
 
 fn restricted(bounds: u64) -> bool needs { native } {
@@ -365,11 +424,12 @@ fn declaration() -> unit needs { native } {
     set(slot, d);
     set(d, name);
     if visible { put(d, 1, 1) };
-    // Neither keyword is valid inside a declaration. The body parser
-    // must consume exactly this span, including its closing brace.
+    // A new record can follow a function in the next file. Keep "record"
+    // usable as an ordinary binding inside a function.
     let info = summary(d);
     set(30, 0);
-    while kind(cursor()) != 0 && !at_word("fn") && !at_word("export") {
+    while kind(cursor()) != 0 && !at_word("fn") && !at_word("export") &&
+            !(at_word("record") && is_at(sub(cursor(), 1), "}")) {
         index_token(info)
     };
     put(info, 2, cursor())
@@ -388,7 +448,6 @@ fn header() -> unit needs { native } {
     need("(");
     while !at_word(")") {
         must(cell(5) < 16, "too many parameters");
-        if cell(5) != 0 { need(",") };
         let param = ident();
         need(":");
         let bounds = signature_bounds(d, cell(5));
@@ -396,19 +455,22 @@ fn header() -> unit needs { native } {
         if t == 126 { value(t, cell(bounds), get(bounds, 1)) } else { unknown(t) };
         must(cell(8) != 64, "unit argument");
         must(!visible || cell(8) != 6, "cannot export slice");
+        must(!visible || !is_record(t), "cannot export record");
         let b = bind(param);
-        if visible && t == 3 { check_span(get(b, 2)) };
+        if visible && t == 3 { check_span(local_slot(b, 0)) };
         if visible && (t == 127 || (t == 5 && cell(33) != 0)) {
             // Normalize arbitrary host i32 values to canonical booleans and tags.
-            let slot = get(b, if t == 5 { 5 } else { 2 });
+            let slot = local_slot(b, 0);
             emit(32); unsigned(slot); emit(69); emit(69); emit(33); unsigned(slot)
-        }
+        };
+        if !at_word(")") { need(",") }
     };
     put(d, 3, cell(5));
     need(")");
     need("->");
     put(d, 2, type_name(signature_bounds(d, 16)));
     must(!visible || get(d, 2) != 6, "cannot export slice");
+    must(!visible || !is_record(get(d, 2)), "cannot export record");
     require(!entry || (!visible && cell(5) == 0 && get(d, 2) == 64),
             "expected fn main() -> unit", pos(name));
     if visible && get(d, 2) == 3 { set(18, 1) };
@@ -459,7 +521,7 @@ fn statements(p: u64) -> unit needs { native } {
                     must(field(3) == 0, "try binding cannot have a type annotation");
                     // All tries in this Oil block share one two-value exit.
                     if field(7) == 0 {
-                        emit(2); emit(block_type(5));
+                        emit(2); result_block();
                         save(7, 1)
                     };
                     ident()
@@ -758,7 +820,7 @@ fn invalid_span(start: u64, count: u64, limit: u64) -> unit needs { native } {
 
 // Begin a result-valued conditional that returns err(code) on failure.
 fn error_arm(code: u64) -> unit needs { native } {
-    emit(4); emit(block_type(5));
+    emit(4); result_block();
     emit(65); emit(1); constant(code);
     emit(5)
 }
@@ -1087,9 +1149,14 @@ fn invoke() -> unit needs { native } {
     if field(5) != 0 {
         builtin_call(field(5))
     } else {
-        emit(16);
-        unsigned(function_index(function_number(d)));
-        value(get(d, 2), cell(summary(d)), get(summary(d), 1))
+        if is_record(d) {
+            // Arguments already occupy the stack in declaration order.
+            unknown(d)
+        } else {
+            emit(16);
+            unsigned(function_index(function_number(d)));
+            value(get(d, 2), cell(summary(d)), get(summary(d), 1))
+        }
     };
     phase(2)
 }
@@ -1158,7 +1225,7 @@ fn argument() -> unit needs { native } {
         }
     };
     save(3, add(field(3), 1));
-    if eat(",") {
+    if eat(",") && !at_word(")") {
         begin_argument()
     } else {
         need(")");
@@ -1170,8 +1237,9 @@ fn argument() -> unit needs { native } {
 // eagerly evaluated input. Each new step points back to an immutable plan.
 fn handler() -> u64 needs { native } {
     let d = cell(token_link(ident()));
-    must(d != 0 && get(d, 3) == 2 && get(d, 2) == 5 && slot_type(d, 0) == 126 &&
-        slot_type(d, 1) != 5 && slot_type(d, 1) != 6, "expected handler (u64, service) -> result");
+    must(d != 0 && !is_record(d) && get(d, 3) == 2 && get(d, 2) == 5 && slot_type(d, 0) == 126 &&
+        !is_record(slot_type(d, 1)) && slot_type(d, 1) != 5 && slot_type(d, 1) != 6,
+        "expected handler (u64, service) -> result");
     // A later run supplies the service and may forward another step's payload.
     must(!restricted_parameters(d), "handler requires unrestricted parameters");
     d
@@ -1210,7 +1278,7 @@ fn perform(base: u64) -> unit needs { native } {
             // recover runs for a set tag, and_then for a clear tag.
             emit(33); unsigned(output);
             if get(step, 4) == 0 { emit(69) };
-            emit(4); emit(block_type(5));
+            emit(4); result_block();
             emit(32); unsigned(output)
         };
         emit(32); unsigned(service);
@@ -1253,6 +1321,34 @@ fn action_step(p: u64) -> unit needs { native } {
     }
 }
 
+// Project a binding directly. For a computed value (b == 0), all fields
+// have already been evaluated once, left to right. Drop the suffix and
+// save only the selected field while dropping any preceding values.
+fn project(b: u64) -> unit needs { native } {
+    let t = cell(8);
+    must(is_record(t), "expected record");
+    need(".");
+    let name = ident();
+    let i = member_index(t, name);
+    require(i < width(t), "unknown field", pos(name));
+    must(!at_word("="), "record fields are immutable");
+    let f = member(t, i);
+    let scalar = get(f, 1);
+    if b != 0 {
+        emit(32); unsigned(local_slot(b, i))
+    } else {
+        for j in range(sub(width(t), add(i, 1))) { emit(26) };
+        if i != 0 {
+            let temp = reserve(scalar);
+            emit(33); unsigned(temp);
+            for j in range(i) { emit(26) };
+            emit(32); unsigned(temp);
+            release_local(temp)
+        }
+    };
+    if scalar == 126 { value(126, get(f, 2), get(f, 3)) } else { unknown(127) }
+}
+
 fn atom() -> unit needs { native } {
     let t = cursor();
     if kind(t) == 2 || kind(t) == 4 {
@@ -1284,9 +1380,13 @@ fn atom() -> unit needs { native } {
             } else {
                 let b = lookup(name);
                 require(b != 0, "unknown binding", pos(name));
-                load_binding(b);
-                value(get(b, 1), get(b, 3), get(b, 4));
-                if get(b, 1) == 126 { set(19, b) }
+                value(get(b, 1), get(b, 2), get(b, 3));
+                if at_word(".") {
+                    project(b)
+                } else {
+                    load_binding(b);
+                    if get(b, 1) == 126 { set(19, b) }
+                }
             }
         }
     }
@@ -1344,7 +1444,7 @@ fn prefix() -> unit needs { native } {
 // the generated block and loop, even inside another fold or conditional.
 fn loop_body() -> unit needs { native } {
     value(126, 0, if field(4) > 0 { sub(field(4), 1) } else { max_u64() });
-    save(8, get(bind(field(2)), 2));
+    save(8, local_slot(bind(field(2)), 0));
     constant(0);
     emit(33); unsigned(field(8));
     emit(2); emit(64); emit(3); emit(64);
@@ -1411,8 +1511,8 @@ fn reduction(p: u64) -> unit needs { native } {
 // interval and 5..6 hold the else interval until first_arm reuses them.
 fn guard_arm(first: bool, lo: u64, hi: u64) -> unit needs { native } {
     if first {
-        put(field(2), 3, lo);
-        put(field(2), 4, hi)
+        put(field(2), 2, lo);
+        put(field(2), 3, hi)
     } else {
         save(5, lo);
         save(6, hi)
@@ -1420,8 +1520,8 @@ fn guard_arm(first: bool, lo: u64, hi: u64) -> unit needs { native } {
 }
 
 fn split_guard(b: u64, op: u64, n: u64, reversed: bool) -> unit needs { native } {
-    let lo = get(b, 3);
-    let hi = get(b, 4);
+    let lo = get(b, 2);
+    let hi = get(b, 3);
     save(2, b);
     save(8, lo);
     save(9, hi);
@@ -1480,7 +1580,7 @@ fn guard(start: u64) -> unit needs { native } {
 }
 
 fn first_arm() -> unit needs { native } {
-    set(field(4), block_type(cell(8)));
+    patch_block(field(4), cell(8));
     save(5, cell(8));
     save(6, cell(9));
     save(7, cell(10));
@@ -1665,7 +1765,9 @@ fn apply_operator() -> unit needs { native } {
 fn step() -> unit needs { native } {
     let p = field(0);
     if p == 1 { prefix() };
-    if p == 2 { infix() };
+    if p == 2 {
+        if at_word(".") { project(0) } else { infix() }
+    };
     if p == 3 { apply_operator() };
     if p == 4 {
         must(cell(8) == 127, "expected bool operand");
@@ -1709,7 +1811,7 @@ fn check_tree(root: u64) -> unit needs { native } {
             set(info, cell(token_link(name)));
             let d = cell(function_slot(name));
             set(token_link(name), d);
-            if d != 0 {
+            if d != 0 && !is_record(d) {
                 let state = get(summary(d), 3);
                 require(state <= 1, "recursive call cycle", pos(name));
                 if state == 0 {
@@ -1762,7 +1864,9 @@ fn append_adapter(i: u64) -> unit needs { native } {
 
 fn compile() -> unit needs { native } {
     lex();
-    while kind(cursor()) != 0 { declaration() };
+    while kind(cursor()) != 0 {
+        if at_word("record") { record_declaration() } else { declaration() }
+    };
     select_buffer(400000, 924288);
     for i in range(cell(24)) {
         if get(summary(descriptor(i)), 3) == 0 { check_tree(i) }

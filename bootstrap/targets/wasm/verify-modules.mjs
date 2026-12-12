@@ -19,10 +19,29 @@ export function moduleTests(compile, reject, tmp) {
   const base = Buffer.byteLength(helper) + 3;
   writeFileSync(library, helper);
   writeFileSync(empty, "");
+  const schema = join(tmp, "schema.oil");
+  const decoder = join(tmp, "decoder.oil");
+  const records = "record Header(channel:u64[1..=15], size:u64[0..=255]);";
+  const decode = "fn decode(h:Header)->u64{h.size/h.channel}";
+  const make = "export fn size()->u64{decode(Header(3,126))}";
+  writeFileSync(schema, records);
+  writeFileSync(decoder, decode);
 
   for (const [mode, limit] of [[[], 65536], [["--runtime"], 262144]]) {
     const flags = [...mode, "--locations"];
     const files = [library, empty, empty, entry];
+    writeFileSync(entry, make + " // last line");
+    for (const paths of [[entry, empty, schema, decoder], [schema, decoder, entry]]) {
+      assert.equal(compile("", undefined, [...flags, ...paths]).api.size(), 42n);
+    }
+    // Within an input the type declarations still come first.
+    reject(make + "\n" + records + decode, /record must precede functions/, mode);
+    writeFileSync(entry, make.replace("3,126", "0,126"));
+    const at = make.indexOf("3,126");
+    reject("", diagnostic(`2:1:${at + 1}`, "argument outside declared range", records.length + 1 + at),
+      [...flags, schema, entry, decoder, "-o", dest]);
+    assert(!existsSync(dest));
+
     writeFileSync(entry, probe);
     const result = compile("", undefined, [...flags, ...files]);
     assert.deepEqual(Object.keys(result.api), ["period"]);

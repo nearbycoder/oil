@@ -9,6 +9,8 @@ with runtime checks, so the caller must handle traps.
 | --- | ---: | ---: |
 | Combined source bytes | 65,536 | 262,144 |
 | Source functions, including exports | 256 | 1,024 |
+| Record declarations | 256 | 256 |
+| Fields per record | 1–8 | 1–8 |
 | Decoded literal bytes | 65,536 | 65,536 |
 | Function body buffer, bytes | 524,288 | 524,288 |
 
@@ -24,6 +26,13 @@ Each `result` counts as one Oil parameter but uses two of the 64 Wasm
 slots, one i32 tag and one i64 payload. A result-valued `let` or fold
 accumulator also uses two slots. Each `let name = try expression;` uses
 only one payload slot. Bindings in the same block share one error exit.
+
+Each record counts as one Oil parameter and uses one physical slot per
+field, including in a local binding or fold accumulator. Eight parameters
+of eight fields each fill the 64-slot budget. Accessing a field directly
+on a binding needs no extra slot. Selecting a field after the first on a
+computed record can use one temporary slot, released immediately after
+the read. Constructors do not count against the function limit.
 
 By default, exports with result parameters or returns get a generated
 adapter for the [packed host interface](README.md#result-abi). Adapters

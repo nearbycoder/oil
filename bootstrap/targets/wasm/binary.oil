@@ -4,16 +4,29 @@
 fn descriptor(i: u64) -> u64 { add(1000000, mul(i, 72)) }
 fn current_fn() -> u64 needs { native } { descriptor(cell(3)) }
 
-// A result has an i32 tag followed by an i64 payload. Type 5 marks the
-// tag slot, preserving the Oil type when checking call arguments.
-fn wasm_type(t: u64) -> u64 {
-    if t == 5 { 127 } else { if t == 64 || t == 127 { t } else { 126 } }
+// A record's descriptor address is its nominal type. Constructors share
+// the name, arity and (zero) effect offsets of function descriptors.
+// Each field stores name, scalar type and inclusive lower/upper bounds.
+fn record_descriptor(i: u64) -> u64 { add(275000, mul(i, 40)) }
+fn is_record(t: u64) -> bool { t >= record_descriptor(0) && t < record_descriptor(256) }
+fn member(t: u64, i: u64) -> u64 { add(t, add(8, mul(i, 4))) }
+
+fn width(t: u64) -> u64 needs { native } {
+    if is_record(t) { get(t, 3) } else {
+        if t == 5 { 2 } else { if t == 64 { 0 } else { 1 } }
+    }
 }
 
-// Multi-value blocks use a signature index. Reserve index zero when
-// needed so even the type patched after parsing an if fits in one byte.
-fn block_type(t: u64) -> u64 needs { native } {
-    if t == 5 { set(32, 1); 0 } else { wasm_type(t) }
+// The first physical slot retains the Oil type for argument checking.
+// A result starts with its i32 tag. Each record field is a separate slot.
+fn component(t: u64, i: u64) -> u64 needs { native } {
+    if is_record(t) { get(member(t, i), 1) } else {
+        if t == 127 || (t == 5 && i == 0) { 127 } else { 126 }
+    }
+}
+
+fn wasm_type(t: u64) -> u64 needs { native } {
+    if t == 64 { 64 } else { component(t, 0) }
 }
 
 fn slot_type(d: u64, i: u64) -> u64 needs { native } {
@@ -22,12 +35,12 @@ fn slot_type(d: u64, i: u64) -> u64 needs { native } {
 
 fn parameter_slot(d: u64, i: u64) -> u64 needs { native } {
     fold j in range(i) with slot = 0 {
-        add(slot, if slot_type(d, slot) == 5 { 2 } else { 1 })
+        add(slot, width(slot_type(d, slot)))
     }
 }
 
 fn parameter_type(d: u64, i: u64) -> u64 needs { native } {
-    slot_type(d, parameter_slot(d, i))
+    if is_record(d) { component(d, i) } else { slot_type(d, parameter_slot(d, i)) }
 }
 
 fn select_buffer(start: u64, limit: u64) -> unit needs { native } {
@@ -102,44 +115,79 @@ fn function_index(index: u64) -> u64 needs { native } {
     add(index, cell(23))
 }
 
-// Encode the Wasm result as a three-bit prefix followed by one bit
-// per parameter. The leading one preserves arity, even for all-i64
-// parameter lists. A separate, unmodified descriptor carries Oil types.
-fn type_key(d: u64) -> u64 needs { native } {
-    let result = get(d, 2);
-    let prefix = if result == 5 { 7 } else {
-        if result == 64 { 4 } else { if result == 127 { 6 } else { 5 } }
-    };
-    fold j in range(parameter_slot(d, get(d, 3))) with key = prefix {
+// A signature can have 64 parameter slots. Keep all 64 type bits in
+// one word. The other stores the parameter count and the result bits,
+// prefixed with a one to preserve their length. Identical Wasm layouts
+// share an index even when the corresponding Oil types are distinct.
+fn signature(i: u64) -> u64 { add(290000, mul(i, 3)) }
+
+fn intern_type(d: u64) -> u64 needs { native } {
+    let params = parameter_slot(d, get(d, 3));
+    let bits = fold j in range(params) with key = 0 {
         add(mul(key, 2), if wasm_type(slot_type(d, j)) == 127 { 1 } else { 0 })
+    };
+    let t = get(d, 2);
+    let results = fold j in range(width(t)) with key = 1 {
+        add(mul(key, 2), if component(t, j) == 127 { 1 } else { 0 })
+    };
+    let shape = add(mul(results, 128), params);
+    let count = cell(32);
+    let index = fold j in range(count) with found = count {
+        let row = signature(j);
+        if cell(row) == bits && get(row, 1) == shape { j } else { found }
+    };
+    if index == count {
+        let row = signature(index);
+        set(row, bits); put(row, 1, shape); put(row, 2, d);
+        inc(32)
+    };
+    index
+}
+
+// Multi-value branches use zero-parameter signatures. Intern them before
+// the function table, with at most 256 record shapes and one result shape.
+// Block indices are signed LEB128. Index 64 needs a second byte, even
+// though an unsigned index would still fit in one. Grow the placeholder
+// only in this case. Any enclosing, unpatched branches precede it.
+fn patch_block(at: u64, t: u64) -> unit needs { native } {
+    if width(t) <= 1 {
+        set(at, wasm_type(t))
+    } else {
+        let d = add(298000, mul(cell(32), 4));
+        put(d, 2, t);
+        let index = intern_type(d);
+        if index < 64 {
+            set(at, index)
+        } else {
+            let end = cell(7);
+            emit(0);
+            for i in range(sub(end, add(at, 1))) {
+                let dest = sub(end, i);
+                set(dest, cell(sub(dest, 1)))
+            };
+            set(at, (index & 127) | 128);
+            put(at, 1, index / 128)
+        }
     }
 }
 
+fn result_block() -> unit needs { native } {
+    let at = cell(7);
+    emit(0);
+    patch_block(at, 5)
+}
+
 fn intern_types() -> u64 needs { native } {
-    if cell(32) != 0 {
-        let block = descriptor(add(cell(3), 1));
-        put(block, 2, 5);
-        put(948000, 0, type_key(block));
-        put(952200, 0, block)
-    };
     // Treat the optional i32 -> unit import as one final type candidate.
     // Its function index is still zero, before every locally defined body.
     if cell(23) != 0 {
         let d = descriptor(cell(3));
         put(d, 2, 64); put(d, 3, 1); put(d, 8, 127)
     };
-    fold i in range(add(cell(3), cell(23))) with count = cell(32) {
-        let key = type_key(descriptor(i));
-        let index = fold j in range(count) with found = count {
-            if get(948000, j) == key { j } else { found }
-        };
-        put(950100, i, index);
-        if index == count {
-            put(948000, index, key);
-            put(952200, index, descriptor(i));
-            add(count, 1)
-        } else { count }
-    }
+    for i in range(add(cell(3), cell(23))) {
+        put(950100, i, intern_type(descriptor(i)))
+    };
+    cell(32)
 }
 
 fn signatures() -> unit needs { native } {
@@ -147,17 +195,14 @@ fn signatures() -> unit needs { native } {
     section_start();
     unsigned(count);
     for i in range(count) {
-        let d = get(952200, i);
+        let d = get(signature(i), 2);
         emit(96);
         let params = parameter_slot(d, get(d, 3));
         unsigned(params);
         for j in range(params) { emit(wasm_type(slot_type(d, j))) };
         let result = get(d, 2);
-        if result == 5 {
-            emit(2); emit(127); emit(126)
-        } else {
-            if result == 64 { emit(0) } else { emit(1); emit(wasm_type(result)) }
-        }
+        unsigned(width(result));
+        for j in range(width(result)) { emit(component(result, j)) }
     };
     section_end(1);
     if cell(23) != 0 {
