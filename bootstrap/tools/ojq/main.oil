@@ -51,9 +51,9 @@ fn j_span_number(start: u64, end: u64, select: bool) -> u64 needs { native } {
     let failed = wrap_add(end, 1);
     let digits = if packed_get(start) == 45 { wrap_add(start, 1) } else { start };
     let first = packed_get(digits);
-    let point = j_span_digits(digits, end);
+    let point = j_digit_stop(digits, end);
     let before = wrap_sub(point, digits);
-    if point >= end || (first == 48 && before > 1) { failed } else {
+    if point >= end || before == 0 || (first == 48 && before > 1) { failed } else {
         let fraction = packed_get(point) == 46;
         let stop = if fraction { j_span_digits(wrap_add(point, 1), end) } else { point };
         if stop >= end { failed } else {
@@ -250,19 +250,74 @@ fn j_batch() -> unit needs { native, stdin, stdout } {
     j_send_batch()
 }
 
+// A static field or subscript walks immutable keys and positions. A
+// literal on the right of // cannot be mistaken for a selected token:
+// its node predates the input arena. Only strings and numbers from the
+// document itself can become expression templates, and both are truthy.
+fn x_access_segment(code: u64) -> bool needs { native } {
+    j_set(12227, code);
+    while cell(12227) != 0 && cell(cell(12227)) != 46 {
+        let node = cell(12227);
+        let op = cell(node);
+        let rhs = x_right(node);
+        let literal = (op == 503 || op == 314) && cell(rhs) == 48;
+        let empty = op == 314 && cell(rhs) > 530 && j_is(x_arg(rhs), "empty");
+        let pass = op == 501 || op == 508 || (op == 308 && rhs == 0);
+        j_set(12227, if pass || literal || empty { x_arg(node) } else { 0 })
+    };
+    cell(12227) != 0
+}
+
+// Pipes associate to the right. Each segment must be a static access.
+// Reject iteration, computation, bindings and arbitrary calls.
+fn x_access_pipeline() -> bool needs { native } {
+    j_set(12228, cell(12197));
+    while cell(12228) != 0 && cell(cell(12228)) == 124 {
+        let pipe = cell(12228);
+        j_set(12228, if x_access_segment(x_arg(pipe)) { x_right(pipe) } else { 0 })
+    };
+    x_access_segment(cell(12228))
+}
+
+fn j_projectable() -> bool needs { native } {
+    if cell(12197) == 0 {
+        // Array lengths and positions are part of the recorded syntax.
+        // Iteration can yield multiple results, so it needs the reader.
+        cell(7) != 0 && fold i in range(cell(7)) with yes = true {
+            yes && (cell(j_selector(i)) & 7) != 4
+        }
+    } else {
+        x_access_pipeline()
+    }
+}
+
 fn j_process() -> unit needs { native, stdin, stdout, stderr, fs, args } {
     j_spaces();
-    let simple = (cell(8) & 4608) == 0 && cell(7) != 0 && cell(16) == cell(7);
+    let simple = (cell(8) & 4608) == 0 && j_projectable();
     while j_peek() != 256 {
         if cell(17) != 0 { j_batch(); j_source_status() };
         if cell(17) == 0 || cell(29) == 0 {
-            if cell(17) == 0 && simple && j_peek() == 123 {
+            if cell(17) == 0 && simple && (j_peek() == 123 || j_peek() == 91) {
                 j_set(18, wrap_add(256, cell(0)));
                 j_set(20, 0)
             };
             let root = j_read(cell(9));
             x_query(root);
             j_source_status();
+            if simple && cell(12197) != 0 {
+                if cell(12216) != 0 {
+                    // The next input must run the evaluator to update the
+                    // final runtime error status, even if its shape matches.
+                    j_set(17, 0);
+                    j_set(18, 0);
+                    j_set(30, 0)
+                } else {
+                    if cell(18) != 0 && x_third(cell(12208)) == 1 {
+                        let node = x_first(cell(12208));
+                        if cell(node) == 3 || cell(node) == 4 { j_set(20, node) }
+                    }
+                }
+            };
             if cell(30) == 0 { j_finish_sample() }
         };
         j_spaces()

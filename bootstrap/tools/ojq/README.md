@@ -219,10 +219,16 @@ expanded filter must fit in 4,096 bytes.
 
 ## Repeated record projections
 
-For paths consisting of object keys, the first fully parsed object
-can supply a template for subsequent objects. It records the exact syntax
-and decoded field selection. String, number, boolean and explicit null
-fields can use packed output. A selected field can alternate between
+The first fully parsed object or array can supply a template for subsequent
+records. It records the exact syntax and decoded field selection. Paths
+with fixed keys or array positions can use packed output for strings and
+numbers. This also works for static pipelines such as `.user | .name` and
+alternatives like `.user.name // "unknown"` or `.user.name // empty` when
+the result is a string or number from the input. A changed array length,
+missing value or fallback result returns control to the regular evaluator.
+Iteration and computed keys use the ordinary reader.
+
+For paths consisting of object keys, a selected field can alternate between
 `true`, `false` and `null` within a batch. For shared boolean and null
 values, the reader tracks the containing object and the last occurrence
 of the selected key. Only a complete match updates the `-e` status.
@@ -234,7 +240,7 @@ quotes around plain strings. It uses the regular decoder and printer for
 escapes, UTF-8 and strings containing DEL, which jq escapes in JSON output.
 ASCII-only and unbuffered output use the ordinary reader throughout.
 Every byte must still match the template or the lexical rules. The matcher
-emits only after checking the entire object, including the part after the
+emits only after checking the entire record, including the part after the
 selected field. A changed key, unsupported value or split token returns
 control to the full reader at the original offset. The matcher keeps the
 template across a single miss and relearns it on a second consecutive miss.

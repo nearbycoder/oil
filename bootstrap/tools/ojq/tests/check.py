@@ -886,6 +886,49 @@ def test_literal_projections():
     print(f"{ARCH}: boolean and null projections, duplicate keys, statuses and fallback passed")
 
 
+def test_static_projections():
+    # Access pipelines and literal defaults can return an input scalar.
+    # A default or empty result must never stand in for a subsequent row.
+    sample = b'{"user":{"name":"first"},"tail":true}'
+    other = br'{"user":{"name":"A\u00e9\n"},"tail":false}'
+    missing = b'{"user":{"name":false},"tail":true}'
+    rows = (sample * 4 + other + missing + sample + b'{"user":{}}'
+            + br'{"user":{"name":"old","\u006eame":"last"}}')
+    for query in ('.user | .name', '.user | .["name"]', '(.user.name)',
+                  '.user.name // "unknown"', '.user.name // empty', '.user | .name? // 0'):
+        for flags in (["-re"], ["-ce"], ["-je"], ["--raw-output0", "-e"]):
+            compare(rows * 300 + missing, *flags, query)
+
+    # The length and order of an array matter for forward and reverse
+    # indexes. A changed length, root shape or token forces a fresh read.
+    arrays = (b'[{"n":1},{"n":2}][{"n":3},{"n":4}][{"n":0}]'
+              b'[{"n":5},{"n":6}][][{"n":-0.001},{"n":7e-8}]')
+    for query in ('.[0].n', '.[-1].n', '.[1].n', '.[0] | .n', '.[].n'):
+        compare(arrays * 750, "-ce", query)
+    compare((b'{"x":[1,2]}{"x":[3,4]}{"x":[5]}{"x":[]}') * 500, "-re", ".x[-1]")
+
+    # These expressions can change which input token is selected even
+    # when every key, delimiter and scalar type stays the same.
+    varied = (b'{"x":false,"i":0,"v":["a","b"]}{"x":true,"i":1,"v":["c","d"]}') * 50
+    for query in ('.v[.i]', '.x // .v[0]', 'select(.x) | .v[0]', '.v[]',
+                  'if .x then .v[0] else .v[1] end', 'def empty: .v[1]; .x // empty'):
+        compare(varied, "-re", query)
+
+    # A runtime error followed by a matching row must not leave a stale
+    # failure status. A bad suffix must not publish the selected field.
+    command = [*RUNNER, OUT / f"ojq-{ARCH}"]
+    prefix = sample * 4
+    for suffix in (b'{"user":true}' + sample, b'{"user":true}', sample[:-1],
+                   sample.replace(b'true', b'trux')):
+        fast, slow = (
+            subprocess.run([*command, *flags, "-re", ".user | .name"], input=prefix + suffix,
+                           capture_output=True, timeout=10)
+            for flags in ([], ["--unbuffered"])
+        )
+        assert (fast.returncode, fast.stdout, fast.stderr) == (slow.returncode, slow.stdout, slow.stderr)
+    print(f"{ARCH}: static pipelines, literal alternatives, array positions and fallback passed")
+
+
 def test_numeric_projections():
     # Signed values, short and long integers, changing decimal scales and
     # normalized exponents all occur at both selected and skipped positions.
@@ -984,4 +1027,5 @@ if __name__ == "__main__":
     test_packed()
     test_packed_rejection()
     test_literal_projections()
+    test_static_projections()
     test_numeric_projections()
