@@ -19,7 +19,7 @@ new output path. Test runs pure test_*() -> bool functions on the host.
 Use --must-use to check for discarded results and --strict-borrows to check
 for conflicting slice loans. Combine them to enforce both checks.
 Use --cache-dir with a trusted private directory to reuse successful
-checks and compiled images. Focused tests can reuse a runner across
+checks and compiled images. Tests can reuse a runner across
 unrelated edits after checking the project. Test results are never cached.
 Use --timeout with 1 to 86400 whole seconds to limit the entire test run.
 Repeat --only NAME to run exact test_* names. Every name must exist.
@@ -55,10 +55,12 @@ cache_hit=
 runner_hashes=
 runner_hit=
 pending=
+staging=
+helpers_hit=false
 timeout=
 baseline=
 comparison=
-suite_args=(plan)
+suite_args=(prepare)
 timed_out=false
 runner=
 timer=
@@ -72,6 +74,7 @@ cleanup() {
         fi
     done
     if [[ -n $pending ]]; then rm -f -- "$pending"; fi
+    if [[ -n $staging ]]; then rm -rf -- "$staging"; fi
     if [[ -n $tmp ]]; then rm -rf -- "$tmp"; fi
     if [[ -n $publish ]]; then rm -rf -- "$publish"; fi
 }
@@ -91,7 +94,8 @@ finish() {
     fi
     if [[ -n $cache_hit ]]; then
         printf ',"cache":{"key":"%s","hit":%s' "$cache_key" "$cache_hit"
-        if [[ -n $runner_hit ]]; then
+        # Full-suite reports keep their v1 baseline-compatible cache shape.
+        if [[ -n $runner_hit && ${#suite_args[@]} -gt 1 ]]; then
             printf ',"runner":{"key":"%s","hit":%s}' "$runner_key" "$runner_hit"
         fi
         printf '}'
@@ -189,7 +193,32 @@ seed=$tools/../seeds/oil-$host
 scratch=${TMPDIR:-/tmp}
 if [[ $scratch != /* ]]; then scratch=$PWD/$scratch; fi
 tmp=$(mktemp -d "$scratch/oproject.XXXXXXXX")
-"$tools/opack/build.sh" "$tmp/opack" "$host"
+# One canonical option order for checks, application builds, generated
+# drivers, baseline comparison and both cache keys. Helpers build normally.
+build=(build)
+if [[ $must_use == true ]]; then build+=(--must-use); fi
+if [[ $strict_borrows == true ]]; then build+=(--strict-borrows); fi
+check=(check --json "${build[@]:1}")
+if [[ -n $cache_dir || ${#build[@]} -gt 1 ]]; then
+    # Pin the same bytes for hashing, capability checks and compilation.
+    stage=bootstrap
+    cp "$seed" "$tmp/seed" || finish 2 'cannot copy compiler'
+    seed=$tmp/seed
+fi
+if [[ $cmd == test ]]; then
+    suite_sources=("$tools"/oindex/{scan,declarations,buffer}.oil
+        "$tools"/../lib/json/{strings,parse,navigation,values}.oil
+        "$tools"/oproject/{baseline,suite}.oil)
+fi
+if [[ -n $cache_dir ]]; then
+    source "$tools/oproject/cache.sh"
+    if [[ $cmd == test && -d $cache_dir ]]; then
+        cache_setup
+        cache_load_helpers
+    fi
+fi
+stage=bootstrap
+if [[ $helpers_hit == false ]]; then "$tools/opack/build.sh" "$tmp/opack" "$host"; fi
 if [[ $cmd == lock ]]; then
     "$tmp/opack" lock "$directory" || exit 2
     exit 0
@@ -204,20 +233,8 @@ if ! "${pack[@]}" > "$tmp/snapshot" 2> "$tmp/error"; then
     finish 2 "$(<"$tmp/error")"
 fi
 
-# One canonical option order for checks, application builds, generated
-# drivers, baseline comparison and both cache keys. Helpers build normally.
-build=(build)
-if [[ $must_use == true ]]; then build+=(--must-use); fi
-if [[ $strict_borrows == true ]]; then build+=(--strict-borrows); fi
-check=(check --json "${build[@]:1}")
-if [[ -n $cache_dir || ${#build[@]} -gt 1 ]]; then
-    # Pin the same bytes for hashing, capability checks and compilation.
-    stage=bootstrap
-    cp "$seed" "$tmp/seed" || finish 2 'cannot copy compiler'
-    seed=$tmp/seed
-fi
 if [[ -n $cache_dir ]]; then
-    source "$tools/oproject/cache.sh"
+    if [[ $cache_ready == false ]]; then cache_setup; fi
     # A test key also needs the generated module and replacement path.
     if [[ $cmd != test ]]; then cache_lookup; fi
 fi
@@ -243,10 +260,11 @@ fi
 
 if [[ $cmd == test ]]; then
     stage=discover
-    "$seed" build "$tools"/oindex/{scan,declarations,buffer}.oil \
-        "$tools"/../lib/json/{strings,parse,navigation,values}.oil \
-        "$tools"/oproject/{baseline,suite}.oil -o "$tmp/suite"
-    if [[ -n $cache_dir && ${#suite_args[@]} -gt 1 ]]; then suite_args[0]=focus; fi
+    if [[ $helpers_hit == false ]]; then
+        "$seed" build "${suite_sources[@]}" -o "$tmp/suite"
+        if [[ -n $cache_dir ]]; then cache_store_helpers; fi
+    fi
+    if [[ -n $cache_dir ]]; then suite_args[0]=graph; fi
     status=0
     "$tmp/suite" "${suite_args[@]}" "${sources[@]}" > "$tmp/entry" || status=$?
     if (( status == 1 )); then finish 1 "unknown test: $(<"$tmp/entry")"; fi
@@ -261,7 +279,7 @@ if [[ $cmd == test ]]; then
         # Different invalid signatures can generate identical '-' slots.
         # Even an explicit selection of every test is a separate request.
         printf '%s\n' "${suite_args[@]}" > "$tmp/selection"
-        cache_lookup suite entry selection
+        cache_lookup
     fi
     # Guard the same snapshot on hits and misses, before any runner is built
     # or started. The policy and its result never enter the compilation key.
@@ -330,6 +348,20 @@ done
 success+=',"diagnostics":\[\]\}$'
 [[ $(<"$tmp/check") =~ $success ]] ||
     finish 2 'expected a successful compiler check report'
+# An application's check still has the original main. Leave half the
+# image budget for the generated calls and string padding, or build the
+# usual replacement in place so the seed diagnoses its own limits. On
+# macOS also leave room for two literal relocations per test (15,000
+# total). A test declaration takes at least eight tokens. Libraries
+# already passed the check with the complete generated driver.
+if [[ -n $runner_hashes && $entry != - ]]; then
+    token_slots=${BASH_REMATCH[4]}
+    image_bytes=${BASH_REMATCH[5]}
+    if (( image_bytes > 8388608 )) ||
+        [[ $host == macos-arm64 && ( $image_bytes -gt 524288 || $token_slots -gt 10000 ) ]]; then
+        runner_hashes=
+    fi
+fi
 if [[ $cmd == check ]]; then
     if [[ $cache_hit == false ]]; then cache_store; fi
     verified=true
@@ -449,7 +481,7 @@ else
     (( result == 0 )) || finish 2 'test executable failed'
 fi
 status=0
-suite_args[0]=report
-"$tmp/suite" "${suite_args[@]}" "${sources[@]}" > "$tmp/report" || status=$?
+suite_args[0]=results
+"$tmp/suite" "${suite_args[@]}" "${sources[@]}" < .rows > "$tmp/report" || status=$?
 if (( status > 1 )); then finish 2 'invalid test output'; fi
 finish "$status" '' suite "$tmp/report"

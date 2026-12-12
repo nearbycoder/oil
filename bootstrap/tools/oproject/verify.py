@@ -130,6 +130,22 @@ def verify_runner(folder, target, runner, before):
     (work / "partial").write_text(json.dumps(dict(before, suite=report)))
     assert not run(work, *helper, "baseline", "partial", *PATHS, status=2)
 
+    # The driver passes the current discovery rows to a fresh reporter.
+    # Corruption, missing bytes or a mismatched result stream must fail
+    # before any successful row is printed.
+    (work / ".suite.oil").unlink()
+    (work / ".focused.oil").unlink()
+    assert run(work, *helper, "graph", *selected, *PATHS).decode().strip() == entry
+    rows = (work / ".rows").read_bytes()
+    (work / ".results").write_bytes(result)
+    for data in (rows, rows[:-1], rows + b"x", rows.replace(b"test_", b'test"'), b""):
+        proc = subprocess.run([*helper, "results", *selected, *PATHS], cwd=work, input=data,
+                              capture_output=True, timeout=30)
+        if data == rows:
+            assert proc.returncode == 0 and json.loads(proc.stdout) == report
+        else:
+            assert proc.returncode == 2 and b'"schema":"oil.test.v1"' not in proc.stdout
+
 
 def selection(folder):
     options = ["--cache-dir", "cache", "--timeout", "2"]
@@ -151,6 +167,7 @@ def selection(folder):
     every = project(folder, "test", *options, *only, "--only", second["name"])
     assert every["suite"] == dict(suite, partial=True)
     assert len({r["cache"]["key"] for r in (full, focused, every)}) == 3
+    assert not every["cache"]["runner"]["hit"]
     assert "runner" not in full["cache"] and every["cache"]["runner"]["key"] != runner["key"]
     for report in (focused, every):
         (folder / "partial").write_text(json.dumps(report))
@@ -775,7 +792,7 @@ def concurrent(folder):
         keys.add(cache["key"])
         runners.add(cache["runner"]["key"])
     assert len(keys) == len(jobs) and len(runners) == 1
-    assert {p.name for p in (folder / "shared/oproject-v1").iterdir()} == keys | runners
+    assert {p.name for p in (folder / "shared/oproject-v1").iterdir()} == keys | runners | {"opack", "suite", "helpers"}
     warm = project(jobs[0], "test", *args[2:])["cache"]
     assert warm["hit"] and warm["runner"]["hit"]
 
@@ -808,7 +825,9 @@ if [[ $1 == build ]]; then
     if [[ ${{@: -2:1}} == --target ]]; then output=${{@: -3:1}}; fi
 fi
 case $output in
-    */opack|*/suite) [[ $2 != --* ]] ;;
+    */opack|*/suite)
+        [[ $2 != --* ]]
+        echo "${{output##*/}}" >> {quote(root / "helper-builds")} ;;
     *) echo "${{call%% -o *}}" >> {quote(trace)} ;;
 esac
 '''
@@ -838,6 +857,130 @@ esac
     wrapper.write_text(script + 'exec "${compiler[@]}" "$@"\n')
     wrapper.chmod(0o755)
     return driver, compiler, wrapper, trace
+
+
+def graph_edits(host, runner):
+    # Replay the first request on each snapshot. The compiler trace
+    # distinguishes a runner hit from a rebuilt image with identical bytes.
+    root = TMP / f"graph {host}"
+    driver, compiler, _, trace = mode_driver(root, host, runner)
+    folder = shutil.copytree(EXAMPLE, root / "project")
+    vendor, receipt, main = (folder / path for path in PATHS)
+    vendor.write_text(vendor.read_text() + "fn spare()->u64{0}\n")
+    receipt.write_text("const PACK_SIZE:u64=4;\n" + receipt.read_text())
+    main.write_text(main.read_text().replace("fn main", "const WANT:u64[0..=20]=PACK_SIZE*2;\nfn main")
+                    .replace("order(20, 8)", "order(20, WANT)"))
+    entries = folder / "cache/oproject-v1"
+    options = ("--cache-dir", "cache")
+    paths = " ".join(PATHS)
+    helpers = root / "helper-builds"
+
+    def edit(path, old, new):
+        source = path.read_text()
+        assert source.count(old) == 1
+        path.write_text(source.replace(old, new))
+
+    def pair(command, *args, status=0, stage=None):
+        kwargs = dict(driver=driver, host=host, status=status, stage=stage)
+        clean = project(folder, command, *args, **kwargs)
+        if command == "build" and not status:
+            image = (folder / "out").read_bytes()
+            (folder / "out").unlink()
+        trace.write_text("")
+        helpers.write_text("")
+        cold = not (entries / "helpers").exists()
+        actual = project(folder, command, *args, *options, **kwargs)
+        if command == "test":
+            assert helpers.read_text().splitlines() == (["opack", "suite"] if cold else [])
+        cache = actual.pop("cache")
+        assert actual == clean and not cache["hit"], (actual, clean, cache)
+        if stage == "check":
+            assert "runner" not in cache and not (entries / cache["key"]).exists()
+        if command == "build":
+            if not status:
+                assert (folder / "out").read_bytes() == image
+                (folder / "out").unlink()
+            assert not (folder / "out").exists()
+        return actual, trace.read_text().splitlines()
+
+    def snapshot(*flags, failed=(), reuse=False, rejected=False, fallback=False):
+        (folder / "Oil.lock").write_bytes(run(folder, driver, "lock"))
+        status = 2 if rejected else 0
+        stage = "check" if rejected else None
+        report, calls = pair("test", *flags, status=status or int(bool(failed)), stage=stage)
+        checks = [" ".join(["check", "--json", *flags, "../probe.oil"])] * len(flags)
+        checks.append(" ".join(["check", "--json", *flags, paths]))
+        if not rejected:
+            assert [t["name"] for t in report["suite"]["tests"] if not t["ok"]] == list(failed)
+            if not reuse:
+                checks.append(" ".join(["build", *flags, paths if fallback else ".focused.oil"]))
+        assert checks == calls, (checks, calls)
+        check, _ = pair("check", *flags, status=status, stage=stage)
+        assert check["check"] == json.loads(run(folder, *compiler, "check", "--json", *flags, *PATHS,
+                                               status=status))
+        build, _ = pair("build", "-o", "out", *flags, status=status, stage=stage)
+        assert build["check"] == check["check"]
+        if rejected:
+            assert report["check"] == check["check"]
+
+    snapshot()
+    _, calls = pair("test", "--unlocked")
+    assert calls == [f"check --json {paths}", "build .focused.oil"]
+    edit(vendor, "spare()->u64{0}", "spare()->u64{17}")
+    snapshot(reuse=True)
+    edit(vendor, "spare()->u64", "spare(n:u64)->u64")
+    snapshot(reuse=True)
+    # Policies partition the compiled runner even for identical Oil code.
+    for flags in [("--must-use",), ("--strict-borrows",), ("--must-use", "--strict-borrows")]:
+        snapshot(*flags)
+    edit(vendor, "{17}", "{missing()}")
+    snapshot(rejected=True)
+    edit(vendor, "{missing()}", "{n}")
+    edit(vendor, "wrap_sub(stock, requested)", "wrap_add(stock, requested)")
+    snapshot(failed=("test_exact_stock", "test_remaining"))
+    edit(vendor, "stock: u64, requested: u64", "requested: u64, stock: u64")
+    snapshot(failed=("test_exact_stock", "test_shortfall", "test_remaining"))
+    edit(vendor, "requested: u64, stock: u64", "stock: u64, requested: u64")
+    edit(vendor, "wrap_add(stock, requested)", "wrap_sub(stock, requested)")
+    snapshot(reuse=True)
+    edit(receipt, "PACK_SIZE:u64=4", "PACK_SIZE:u64=5")
+    snapshot(failed=("test_remaining",))
+    edit(receipt, "PACK_SIZE:u64=5", "PACK_SIZE:u64=11")
+    snapshot(rejected=True)
+    edit(receipt, "PACK_SIZE:u64=11", "PACK_SIZE:u64=4")
+    edit(main, "fn test_remaining", "\n\nfn test_remaining")
+    snapshot(reuse=True)
+    main.write_text(main.read_text() + "fn test_added()->bool{false}\n")
+    snapshot(failed=("test_added",))
+    edit(main, "test_added()", "test_renamed()")
+    snapshot(failed=("test_renamed",))
+    edit(main, "test_renamed()", "test_renamed(x:u64)")
+    snapshot(failed=("test_renamed",), fallback=True)
+    edit(main, "fn test_renamed(x:u64)->bool{false}", "// removed")
+    snapshot(reuse=True)
+
+    # Neither helper may execute before its private copy passes the
+    # digest comparison, even on an otherwise unchanged test snapshot.
+    def rebuild_helpers(hit):
+        helpers.write_text("")
+        data = project(folder, "test", *options, driver=driver, host=host)
+        assert data["cache"]["hit"] is hit and data["suite"]["passed"] == 3
+        assert helpers.read_text().splitlines() == ["opack", "suite"]
+
+    for name in ("opack", "suite", "helpers"):
+        part = entries / name
+        good = part.read_bytes()
+        part.write_bytes(b"#!/bin/sh\nexit 32\n")
+        rebuild_helpers(True)
+        assert part.read_bytes() == good
+    for name in ("opack/imports.oil", "oproject/suite.oil"):
+        source = root / "tools" / name
+        source.write_bytes(source.read_bytes() + b"\n// input changed\n")
+        rebuild_helpers(False)
+    (entries / "opack").unlink()
+    (entries / "opack").symlink_to(entries / "suite")
+    project(folder, "test", *options, driver=driver, host=host, stage="cache", status=2)
+    print(f"Verified clean and cached checks, images and full test runner reuse across edits on {host}")
 
 
 def modes(host, runner):
@@ -899,7 +1042,7 @@ def modes(host, runner):
                     calls = [" ".join(["check", "--json", *flags, "../probe.oil"])] * len(flags)
                     calls.append(" ".join(["check", "--json", *flags, paths]))
                     if command != "check":
-                        inputs = ".focused.oil" if args == only else paths
+                        inputs = ".focused.oil" if command == "test" else paths
                         calls.append(" ".join(["build", *flags, inputs]))
                     assert trace.read_text().splitlines() == calls, data
                 if command == "test":
@@ -981,6 +1124,20 @@ def modes(host, runner):
     (folder / "Oil.lock").write_bytes(run(folder, driver, "lock"))
     script = wrapper.read_text()
     dispatch = 'exec "${compiler[@]}" "$@"'
+    # Simulate a successful project check with too little image space
+    # left for the generated main. Both cold runs must take the ordinary
+    # replacement path and store the whole runner on that snapshot.
+    wrapper.write_text(script.replace(dispatch, '''
+if [[ $1 == check ]]; then
+    "${compiler[@]}" "$@" | sed 's/"imageBytes":[0-9]*/"imageBytes":8388609/'
+    exit 0
+fi
+''' + dispatch))
+    for args in ((), only):
+        cold = invoke("test", *cache, *args)
+        assert "runner" not in cold["cache"] and not cold["cache"]["hit"]
+        assert trace.read_text().splitlines()[-1] == f"build {paths}"
+        assert invoke("test", *cache, *args)["cache"]["hit"] and not trace.read_text()
     for flag in both:
         wrapper.write_text(script.replace(dispatch, f'''
 args=()
@@ -1100,8 +1257,10 @@ assert b"Usage:" in run(TMP, DRIVER, "--help")
 app = TMP / "stock counter $(false)"
 example(shutil.copytree(EXAMPLE, app))
 modes(HOST, [])
+graph_edits(HOST, [])
 if EMULATOR:
     modes(OTHER, [EMULATOR])
+    graph_edits(OTHER, [EMULATOR])
 rename(app)
 errors(shutil.copytree(EXAMPLE, TMP / "errors"))
 cases(TMP / "cases")

@@ -28,7 +28,7 @@ fn select_test(wanted: bytes) -> unit needs { native, stdout, args } {
     }
 }
 
-// In plan, focus and report, source paths start at argument 1 unless --only
+// In discovery and reporting, paths start at argument 1 unless --only
 // pairs precede them. Baseline comparison always uses test_case directly.
 fn selected(d: u64) -> bool needs { native } {
     if cell(6) == 1 { test_case(d) } else { get(d, 11) != 0 }
@@ -62,12 +62,20 @@ fn driver() -> unit needs { native, stdout } {
 // selections and mentions of main. Even an unselected caller of main can
 // fail the compiler's effect or cycle checks after main is replaced.
 fn can_focus(entry: u64) -> bool needs { native } {
-    let simple = fold i in range(cell(8)) with yes = true {
+    // Reserve the other half of the seed's 4 MiB source budget for
+    // the driver (at most 64 bytes plus each name and 48 bytes) and
+    // one newline per copied declaration. Zero marks a fallback.
+    let extra = fold i in range(cell(8)) with n = 64 {
         let d = decl(i);
-        yes && get(d, 10) != 1 && (!selected(d) || runnable(d)) &&
-            get(token(get(d, 1)), 4) == get(token(get(d, 3)), 4)
+        if n == 0 || get(d, 10) == 1 || get(token(get(d, 1)), 4) != get(token(get(d, 3)), 4) {
+            0
+        } else {
+            if !selected(d) { n } else {
+                if runnable(d) { wrap_add(wrap_add(n, size(cell(d))), 48) } else { 0 }
+            }
+        }
     };
-    simple && (entry == 0 || fold i in range(cell(1)) with yes = true {
+    extra > 64 && extra <= 2097152 - 16384 && (entry == 0 || fold i in range(cell(1)) with yes = true {
         yes && (size(i) != 4 || i == cell(entry) || !is_name(i, "main"))
     })
 }
@@ -155,40 +163,78 @@ fn plan() -> unit needs { native, args, fs, stdout } {
         let after = wrap_add(start(get(entry, 3)), 1);
         send(wrap_add(8192, after), wrap_sub(wrap_add(cell(f), get(f, 1)), after))
     };
-    if equal(arg(0), "focus") && can_focus(entry) { focus() }
+    if (equal(arg(0), "focus") || equal(arg(0), "graph")) && can_focus(entry) { focus() }
+}
+
+// After planning, the delimiter links at byte 28000000 are dead. Keep
+// just the current test rows for the reporter. Six words per row and
+// disjoint name spans fit in 16384 * 48 + 2097152 bytes. This handoff
+// lives only in the private workspace, never in a cache entry.
+fn test_rows() -> u64 needs { native } {
+    fold i in range(cell(8)) with p = 28000000 {
+        let d = decl(i);
+        if !selected(d) { p } else {
+            let t = cell(d);
+            let index = file_index(d);
+            let offset = packed_put_word(p, wrap_sub(start(t), cell(file(index))));
+            // Token fields 1..4 are length, line, column and file index.
+            let fields = packed_copy(wrap_add(p, 8), wrap_mul(wrap_add(token(t), 1), 8), 32);
+            let valid = packed_put_word(wrap_add(p, 40), if runnable(d) { 1 } else { 0 });
+            let n = packed_copy(wrap_add(p, 48), wrap_add(8192, start(t)), size(t));
+            wrap_add(wrap_add(p, 48), n)
+        }
+    }
+}
+
+fn read_rows() -> u64 needs { native, stdin } {
+    set(35, 28000000);
+    while true {
+        let n = checked(packed_read(cell(35), wrap_sub(30883585, cell(35))));
+        if n == 0 { break };
+        set(35, wrap_add(cell(35), n));
+        require(cell(35) <= 30883584)
+    };
+    cell(35)
 }
 
 // Results use one byte per test in cells 4130000..4146383. Validate the
 // complete stream before printing JSON, including invalid-signature slots.
 fn outcome(i: u64) -> u64 needs { native } { get(4130000, i) }
-fn validate() -> u64 needs { native, fs, stdout, args } {
+fn validate(end: u64) -> u64 needs { native, fs, stdout, args } {
     let n = match file_read(".results", 4130000, 16384) {
         ok(length) { length }
         err(code) { error("test_output"); 0 }
     };
-    let count = fold i in range(cell(8)) with j = 0 {
-        let d = decl(i);
-        if selected(d) {
-            let c = outcome(j);
-            let valid = if runnable(d) { c == 48 || c == 49 } else { c == 45 };
-            if !valid { error("test_output") };
-            wrap_add(j, 1)
-        } else { j }
+    let stop = fold i in range(n) with p = 28000000 {
+        if wrap_add(p, 48) > end { error("test_output") };
+        let c = outcome(i);
+        let active = packed_word(wrap_add(p, 40));
+        let valid = if active == 1 { c == 48 || c == 49 } else { active == 0 && c == 45 };
+        if !valid { error("test_output") };
+        // Recreate only the identifier token for name() and path().
+        set(decl(i), packed_word(p));
+        set(token(i), wrap_sub(wrap_add(p, 48), 8192));
+        let fields = packed_copy(wrap_mul(wrap_add(token(i), 1), 8), wrap_add(p, 8), 32);
+        require(size(i) <= wrap_sub(end, wrap_add(p, 48)) && get(token(i), 4) < wrap_sub(argc(), cell(6)));
+        require(test_name(i) && fold j in range(size(i)) with yes = true {
+            let b = src(wrap_add(start(i), j));
+            yes && (alpha(b) || digit(b))
+        });
+        wrap_add(wrap_add(p, 48), size(i))
     };
-    if count != n { error("test_output") };
-    count
+    if stop != end { error("test_output") };
+    n
 }
 
-fn row(d: u64, c: u64) -> unit needs { native, args, stdout } {
-    let t = cell(d);
-    let index = file_index(d);
+fn row(t: u64, c: u64) -> unit needs { native, args, stdout } {
+    let index = get(token(t), 4);
     out("{\"name\":");
     name(t);
     out(",\"file\":");
     flush();
     path(index);
     out(",\"byte\":");
-    number(wrap_sub(start(t), cell(file(index))));
+    number(cell(decl(t)));
     out(",\"line\":");
     number(get(token(t), 2));
     out(",\"column\":");
@@ -204,8 +250,8 @@ fn row(d: u64, c: u64) -> unit needs { native, args, stdout } {
     }
 }
 
-fn report() -> unit needs { native, fs, args, stdout } {
-    let n = validate();
+fn report(end: u64) -> unit needs { native, fs, args, stdout } {
+    let n = validate(end);
     let passed = fold i in range(n) with count = 0 {
         if outcome(i) == 49 { wrap_add(count, 1) } else { count }
     };
@@ -218,13 +264,9 @@ fn report() -> unit needs { native, fs, args, stdout } {
     out(",\"failed\":");
     number(wrap_sub(n, passed));
     out(",\"tests\":[");
-    let total = fold i in range(cell(8)) with j = 0 {
-        let d = decl(i);
-        if selected(d) {
-            if j > 0 { out(",") };
-            row(d, outcome(j));
-            wrap_add(j, 1)
-        } else { j }
+    for i in range(n) {
+        if i > 0 { out(",") };
+        row(i, outcome(i))
     };
     out("],\"diagnostics\":[");
     if n == 0 { out("{\"code\":\"E082\",\"message\":\"no test_* functions found\"}") };
@@ -246,11 +288,20 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
         set(6, wrap_add(cell(6), 2))
     };
     let focused = equal(arg(0), "focus") && cell(6) > 1;
-    if argc() <= cell(6) || !(guard || focused || equal(arg(0), "plan") || equal(arg(0), "report")) { error("usage") };
+    let save = equal(arg(0), "prepare") || equal(arg(0), "graph");
+    if argc() <= cell(6) { error("usage") };
+    if equal(arg(0), "results") { report(read_rows()); process_exit(0) };
+    if !(guard || focused || save || equal(arg(0), "plan") || equal(arg(0), "report")) { error("usage") };
     inputs();
     parse();
     if guard { compare_baseline() } else {
         for i in range(wrap_sub(cell(6), 1) / 2) { select_test(arg(wrap_add(2, wrap_mul(i, 2)))) };
-        if equal(arg(0), "report") { report() } else { plan() }
+        if equal(arg(0), "report") { report(test_rows()) } else {
+            plan();
+            if save {
+                let rows = redirect(".rows", 2);
+                send(28000000, wrap_sub(test_rows(), 28000000))
+            }
+        }
     }
 }
