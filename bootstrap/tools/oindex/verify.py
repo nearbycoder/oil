@@ -185,6 +185,27 @@ query(b"export fn f()->[u64;1]{[1]}", error="unsupported_array_export")
 query(b"fn f()->unit{g([1,2)}", error="mismatched_delimiter")
 query(b"fn f()->unit{" + b"[" * 8192, error="nesting_limit")
 
+# A result carries one array type including its complete length expression.
+# The compact >= ends the local type without creating a comparison or read.
+update = b"""const W:u64=2;
+fn put(r:result<[u64;W],u64>,i:u64)->result<[u64;(W)],u64>{
+    let a=try r;
+    let copy:result<[u64;W],u64>=array_set(a,i,42,);
+    copy
+}"""
+width, put = query(update, "--external", "--arguments", "--locals")["declarations"]
+assert [p["type"] for p in put["parameters"]] == ["result<[u64;W],u64>", "u64"]
+assert put["returns"] == "result<[u64;(W)],u64>"
+assert [local["name"] for local in put["locals"]] == ["a", "copy"]
+assert [(s["kind"], s["target"]) for s in put["calls"]] == [("const", width["id"])] * 3 + [("call", None)]
+assert [update[a:b] for a, b in put["calls"][-1]["arguments"]] == [b"a", b"i", b"42"]
+assert len(query(update, "--rename", "W", "WIDTH")["rename"]["edits"]) == 4
+for ty in (b"result<[bool;1],u64>", b"result<[u64;1],bool>", b"result<u64,[u64;1]>", b"option<[u64;1]>"):
+    query(b"fn f()->" + ty + b"{}", error="unsupported_array_payload")
+    query(b"fn f()->unit{let x:" + ty + b"=r;}", error="unsupported_array_payload")
+for n in (b"0", b"8", b"18446744073709551616"):
+    query(b"fn f()->result<[u64;" + n + b"],u64>{}", error="array_result_width")
+
 # The type list has its own limit. References to its names are scoped to
 # the function and contribute neither dependency edges nor unresolved sites.
 generic = b"""fn choose<T>(flag:bool,a:T,b:T)->T{if flag{a}else{b}}

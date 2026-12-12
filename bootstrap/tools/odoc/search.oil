@@ -143,16 +143,24 @@ fn sig_arguments(text: bytes, word: bytes) -> unit needs { native, stdout } {
     if !pair && !optional && (initial < 65 || initial > 90) { doc_error("invalid_signature") };
     sig_consume(text, 60);
     sig_space(text);
-    sig_payload(text);
-    let count = fold i in range(3) with n = 1 {
-        if sig_char(text) == 44 {
-            sig_take(text);
-            sig_space(text);
-            sig_payload(text);
-            wrap_add(n, 1)
-        } else { n }
+    if pair && sig_char(text) == 91 {
+        let array = sig_array(text);
+        sig_space(text);
+        sig_consume(text, 44);
+        sig_space(text);
+        if !equal(sig_word(text), "u64") { doc_error("invalid_signature") }
+    } else {
+        sig_payload(text);
+        let count = fold i in range(3) with n = 1 {
+            if sig_char(text) == 44 {
+                sig_take(text);
+                sig_space(text);
+                sig_payload(text);
+                wrap_add(n, 1)
+            } else { n }
+        };
+        if (pair && count != 2) || (optional && count != 1) { doc_error("invalid_signature") }
     };
-    if (pair && count != 2) || (optional && count != 1) { doc_error("invalid_signature") };
     sig_consume(text, 62)
 }
 fn sig_callback_scalar(text: bytes, output: bool) -> unit needs { native, stdout } {

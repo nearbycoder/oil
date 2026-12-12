@@ -700,6 +700,17 @@ for invalid in ("[u8;1]->*", "[u64 2]->*", "[u64;]->*", "[u64;N()]->*", "[u64;*]
                 "->[u64;-1]", "->[u64;(1+N]", "->[u64;N", "->[[u64;1];2]", "fn([u64;2])->u64->*"):
     assert docs(array, "--signature", invalid, status=2)["error"]["code"] == "invalid_signature"
 
+updated = b"fn put(r:result<[u64;W],u64>,i:u64)->result<[u64;(W+0)],u64>{let a=try r;array_set(a,i,42)}"
+spaced = updated.replace(b"(W+0)],u64", b"(W // slots\n + 0)] , u64 ")
+pattern = "result< [u64; W] , u64 >, u64 -> result<[u64; (W + 0)], u64>"
+check_spans(updated, docs(updated, "--all")["functions"][0])
+row, = docs(spaced, "--all", "--signature", pattern)["functions"]
+assert spaced[slice(*row["spans"]["returns"])] == b"result<[u64;(W // slots\n + 0)] , u64 >"
+assert run(updated, "--all", "--contract") == run(spaced, "--all", "--contract", "--signature", pattern)
+assert not diff(updated, spaced, "--all")["changes"]
+for invalid in ("result<[u8;1],u64>", "result<[u64;1],bool>", "result<u64,[u64;1]>", "option<[u64;1]>"):
+    assert docs(updated, "--signature", "->" + invalid, status=2)["error"]["code"] == "invalid_signature"
+
 # Forward declarations override native array operations. Both direct calls
 # and named callback arguments reach the changed function, but the calls
 # through the same-named parameters of apply do not.

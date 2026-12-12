@@ -126,12 +126,25 @@ fn parameters_start(d: u64) -> u64 needs { native } {
         wrap_add(end, if first(end) == 44 { 3 } else { 2 })
     }
 }
-// The two payloads are names. The scanner combines the closing '>' with
-// '=' for a compact local binding such as let v:result<u64,bool>=ok(1).
+// Only the success payload can be an array, paired with a u64 index.
+// A compact local binding can end in a single '>=' token.
+fn typed_result_end(i: u64) -> u64 needs { native } {
+    if i >= cell(1) || wrap_add(i, 5) >= cell(1) || !is_name(i, "result") || !is_name(wrap_add(i, 1), "<") {
+        0
+    } else {
+        let value = wrap_add(i, 2);
+        let array = first(value) == 91;
+        let comma = if array { array_type_end(value) } else { wrap_add(value, 1) };
+        let error_type = wrap_add(comma, 1);
+        if comma != 0 && wrap_add(comma, 2) < cell(1) && first(comma) == 44 &&
+            first(wrap_add(comma, 2)) == 62 &&
+            (if array { is_name(error_type, "u64") } else { alpha(first(value)) && alpha(first(error_type)) }) {
+            wrap_add(comma, 3)
+        } else { 0 }
+    }
+}
 fn typed_result_at(i: u64) -> bool needs { native } {
-    wrap_add(i, 5) < cell(1) && is_name(i, "result") && is_name(wrap_add(i, 1), "<") &&
-        alpha(first(wrap_add(i, 2))) && first(wrap_add(i, 3)) == 44 &&
-        alpha(first(wrap_add(i, 4))) && first(wrap_add(i, 5)) == 62
+    typed_result_end(i) != 0
 }
 fn typed_option_at(i: u64) -> bool needs { native } {
     i < cell(1) && wrap_add(i, 3) < cell(1) && is_name(i, "option") && is_name(wrap_add(i, 1), "<") &&
@@ -180,6 +193,13 @@ fn record_argument_count(t: u64) -> u64 needs { native } {
 }
 fn annotation_arguments(t: u64) -> u64 needs { native } {
     if typed_result_at(t) { 2 } else { if typed_option_at(t) { 1 } else { record_argument_count(t) } }
+}
+// For a recognized annotation, return the first token of argument j.
+fn annotation_argument(t: u64, j: u64) -> u64 needs { native } {
+    let value = wrap_add(t, 2);
+    if j == 1 && first(value) == 91 { wrap_add(array_type_end(value), 1) } else {
+        wrap_add(value, wrap_mul(j, 2))
+    }
 }
 // Only interpret these spellings at a type position. Zero distinguishes
 // other identifiers from unsigned types, even when a bound is omitted.
@@ -299,20 +319,41 @@ fn after_type(i: u64) -> u64 needs { native } {
         let close = range_endpoint_end(i, wrap_add(dots, 3));
         if close != 0 && close < cell(1) && first(close) == 93 { wrap_add(close, 1) } else { wrap_add(i, 1) }
     } else {
-        let count = annotation_arguments(i);
+        let count = if typed_option_at(i) { 1 } else { record_argument_count(i) };
         if count == 0 {
-            let end = if first(i) == 91 { array_type_end(i) } else { callback_type_end(i) };
+            let end = if first(i) == 91 { array_type_end(i) } else {
+                if is_name(i, "result") { typed_result_end(i) } else { callback_type_end(i) }
+            };
             if end != 0 { end } else { wrap_add(i, 1) }
         } else { wrap_add(i, wrap_add(2, wrap_mul(count, 2))) }
     }
 }
-fn check_signed_annotation(t: u64) -> unit needs { native, stdout, args } {
+fn check_annotation(t: u64) -> unit needs { native, stdout, args } {
     if signed_type_at(t) && first(wrap_add(t, 1)) == 91 && after_type(t) == wrap_add(t, 1) {
         syntax(t, "expected_signed_range")
     };
     if is_name(wrap_add(t, 1), "<") {
+        let value = wrap_add(t, 2);
+        if first(value) == 91 {
+            let end = typed_result_end(t);
+            if end == 0 { syntax(value, "unsupported_array_payload") };
+            // Retain a reverse bracket link for payload_annotation. The
+            // type reader itself also works after odoc reuses the links.
+            let close = wrap_sub(end, 4);
+            set(link(close), value);
+            let width = wrap_add(value, 3);
+            if close == wrap_add(width, 1) && digit(first(width)) {
+                match decimal_bound(width, 7) {
+                    ok(n) { if n == 0 { syntax(width, "array_result_width") } }
+                    err(code) { syntax(width, "array_result_width") }
+                }
+            }
+        };
+        if is_name(t, "result") && first(wrap_add(t, 3)) == 44 && first(wrap_add(t, 4)) == 91 {
+            syntax(wrap_add(t, 4), "unsupported_array_payload")
+        };
         for j in range(annotation_arguments(t)) {
-            let arg = wrap_add(wrap_add(t, 2), wrap_mul(j, 2));
+            let arg = annotation_argument(t, j);
             if signed_type_at(arg) { syntax(arg, "unsupported_signed_payload") }
         }
     }
@@ -367,7 +408,7 @@ fn bind_type_parameter(d: u64, t: u64) -> unit needs { native } {
     let count = annotation_arguments(t);
     // Options accept scalar payloads only, with no inference slot.
     if count != 0 && !typed_option_at(t) {
-        for j in range(count) { bind_type_name(d, wrap_add(wrap_add(t, 2), wrap_mul(j, 2))) }
+        for j in range(count) { bind_type_name(d, annotation_argument(t, j)) }
     } else { bind_type_name(d, t) }
 }
 // Slot 1 is the entire input. Slots 2..5 identify the first occurrence
@@ -375,17 +416,17 @@ fn bind_type_parameter(d: u64, t: u64) -> unit needs { native } {
 fn inference_slot(t: u64, key: u64) -> u64 needs { native } {
     if type_parameter_ref(t) == key { 1 } else {
         fold j in range(annotation_arguments(t)) with slot = 0 {
-            let arg_token = wrap_add(wrap_add(t, 2), wrap_mul(j, 2));
+            let arg_token = annotation_argument(t, j);
             if slot == 0 && type_parameter_ref(arg_token) == key { wrap_add(j, 2) } else { slot }
         }
     }
 }
 fn signature_type(d: u64) -> u64 needs { native, stdout, args } {
     let t = if here("[") { cell(7) } else { ident() };
-    check_signed_annotation(t);
+    check_annotation(t);
     if get(d, 8) != 0 && signed_type_at(t) { syntax(t, "unsupported_signed_export") };
     let end = after_type(t);
-    if first(t) == 91 {
+    if first(t) == 91 || (typed_result_at(t) && first(wrap_add(t, 2)) == 91) {
         if end == wrap_add(t, 1) { syntax(t, "expected_array_type") };
         if get(d, 10) == 2 { syntax(t, "unsupported_array_field") };
         if get(d, 8) != 0 { syntax(t, "unsupported_array_export") }
@@ -397,8 +438,8 @@ fn signature_type(d: u64) -> u64 needs { native, stdout, args } {
     if is_name(t, "option") && (!typed_option_at(t) || size(wrap_add(t, 3)) != 1) {
         syntax(t, "expected_option_type")
     };
-    if typed_result_at(t) && size(wrap_add(t, 5)) != 1 {
-        syntax(wrap_add(t, 5), "expected_result_close")
+    if typed_result_at(t) && size(wrap_sub(end, 1)) != 1 {
+        syntax(wrap_sub(end, 1), "expected_result_close")
     };
     if record_name(t) && end != wrap_add(t, 1) && size(wrap_sub(end, 1)) != 1 {
         syntax(wrap_sub(end, 1), "expected_record_close")
@@ -567,7 +608,7 @@ fn body_colon(d: u64, i: u64) -> unit needs { native, stdout, args } {
     } else {
         let t = wrap_add(i, 1);
         if first(t) == 91 && array_type_end(t) == 0 { syntax(t, "expected_array_type") };
-        check_signed_annotation(t);
+        check_annotation(t);
         if type_parameter_count(d) != 0 { bind_type_parameter(d, t) }
     }
 }

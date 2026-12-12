@@ -96,11 +96,17 @@ fn statement_end(i: u64) -> bool needs { native } {
     first(i) == 59 && !array_element_type(wrap_sub(i, 1))
 }
 fn payload_annotation(i: u64) -> bool needs { native } {
-    array_element_type(i) || fold j in range(4) with found = false {
+    // The error type follows a variable-length array. A comma after
+    // an ordinary literal or subscript must still allow a value read.
+    let open = if i > 2 && first(wrap_sub(i, 1)) == 44 && first(wrap_sub(i, 2)) == 93 {
+        cell(link(wrap_sub(i, 2)))
+    } else { 0 };
+    let array_error = open > 2 && open < i && result_annotation(wrap_sub(open, 2));
+    array_element_type(i) || array_error || fold j in range(4) with found = false {
         let step = wrap_mul(wrap_add(j, 1), 2);
         let t = wrap_sub(i, step);
         found || (i > step && (annotation_colon(wrap_sub(t, 1)) || is_name(wrap_sub(t, 1), "->")) &&
-            annotation_arguments(t) > j)
+            annotation_arguments(t) > j && annotation_argument(t, j) == i)
     }
 }
 // Only a direct unannotated let initializer introduces propagation.
@@ -205,14 +211,20 @@ fn bound_sites(t: u64, caller: u64) -> unit needs { native } {
 fn type_site(i: u64, caller: u64) -> unit needs { native } {
     bound_sites(i, caller);
     if typed_result_at(i) {
-        payload_site(wrap_add(i, 2), caller);
-        payload_site(wrap_add(i, 4), caller)
+        let value = wrap_add(i, 2);
+        if first(value) == 91 {
+            bound_sites(value, caller)
+        } else {
+            payload_site(value, caller);
+            payload_site(wrap_add(i, 4), caller)
+        }
     } else { payload_site(i, caller) }
 }
 // A nominal receiver is a declaration address. For a result, keep its
 // annotation token (always below decl(0)) until a match or try unwraps it.
 fn receiver_type(i: u64) -> u64 needs { native } {
-    if typed_result_at(i) { i } else { nominal_type(i) }
+    // Neither an array nor its u64 error can own a projection.
+    if typed_result_at(i) && first(wrap_add(i, 2)) != 91 { i } else { nominal_type(i) }
 }
 fn payload_receiver(t: u64, success: bool) -> u64 needs { native } {
     if t != 0 && t < decl(0) { nominal_type(wrap_add(t, if success { 2 } else { 4 })) } else { 0 }
