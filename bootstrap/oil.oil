@@ -3529,6 +3529,7 @@ fn header() -> unit needs { native, args, stdout } {
     // on every attempt. A stdout-only helper can append without committing.
     if cell(1718784) != 0 {
         set(1927200, 0);
+        set(1942013, 0);
         set(1942015, if (caps & 4) != 0 { 3 } else { 0 })
     };
     set(10, caps);
@@ -4830,7 +4831,7 @@ fn slice_argument(d: u64) -> unit needs { native } {
 // words cover all 120 pairs, independent of the number of calls or loans.
 // Row zero is always empty. A nonzero low byte instead marks a store
 // or, in the absence of pairs and stores, a returned enum slice (128),
-// the first eager commit of an incoming capture (129) or output only (130).
+// an incoming commit (129), appended output (130) or a local commit (131).
 fn loan_pairs(d: u64) -> u64 {
     add(1950800, mul(sub(d, fnbase(0)) / 7, 3))
 }
@@ -5269,6 +5270,34 @@ fn append_output(d: u64) -> unit needs { native } {
     }
 }
 
+// A capture bound has a 23-bit cell offset and a one-based parameter
+// number, if any. Two fit in one word. Restore the store operand format
+// before substituting an actual argument, including through a relay.
+fn pack_capture_bound(value: u64) -> u64 {
+    (value & 4294967295) | mul(value / 4294967296, 8388608)
+}
+
+fn capture_bound(args: u64, bound: u64) -> u64 needs { native } {
+    store_address(args, (bound & 8388607) | mul(bound / 8388608, 4294967296))
+}
+
+// Keep the first possible nonempty commit when entering this body idle.
+// A symbolic capacity must be resolved before it can prove a write. Even
+// if the payload fits, the entire allocation must fit the workspace.
+fn owned_capture(d: u64, dest: u64, cap: u64, n: u64, local: bool) -> bool needs { native } {
+    if n == 0 || n > cap || n > 4194304 || !span_fits(dest & 4294967295, cap & 4294967295, 4194304) {
+        false
+    } else {
+        if cell(1942013) == 0 {
+            set(1942013, n);
+            set(1942014, pack_capture_bound(dest) | mul(pack_capture_bound(cap), 4294967296))
+        };
+        span_fits(dest, cap, 4194304) && (if local { overlaps_cells(dest, n) } else {
+            store_overlap(d, argument_origins(), mul(dest, 8), mul(n, 8))
+        })
+    }
+}
+
 // A helper may append more bytes before closing its caller's capture.
 // Combine the two prefixes before checking capacity. Only an end known
 // to be eager can close the capture or witness a write at this call.
@@ -5282,10 +5311,7 @@ fn commit_capture(d: u64, extra: u64, local: bool) -> bool needs { native } {
     // A helper that can begin a capture might leave another one open.
     set(1927200, if eager && (local || (getn(d, 5) & 16384) == 0) { 0 } else { 1 });
     if eager && state >= 3 {
-        let n = add(sub(state, 3), extra);
-        n <= cell(1927202) && (if local { overlaps_cells(cell(1927201), n) } else {
-            store_overlap(d, argument_origins(), mul(cell(1927201), 8), mul(n, 8))
-        })
+        owned_capture(d, cell(1927201), cell(1927202), add(sub(state, 3), extra), local)
     } else { false }
 }
 
@@ -5295,23 +5321,35 @@ fn capture_overlap(d: u64) -> bool needs { native } {
     let state = cell(1927200);
     let name = cell(d);
     if state == 2 { false } else { if d >= fnbase(cell(29)) {
-        if cell(1718788) != 0 && d >= cell(1718788) && cell(loan_pairs(d)) == 129 {
-            commit_capture(d, getn(loan_pairs(d), 1), false)
+        let row = loan_pairs(d);
+        let tag = if cell(1718788) != 0 && d >= cell(1718788) { cell(row) } else { 0 };
+        // An active capture makes the helper's begin fail. Use only the
+        // incoming prefix in that case, never its idle-entry destination.
+        let hit = if state == 0 && (tag == 129 || tag == 131) && getn(row, 1) >= 4294967296 && straight_capture() {
+            let bounds = getn(row, 2);
+            let args = argument_origins();
+            owned_capture(d, capture_bound(args, bounds & 4294967295), capture_bound(args, bounds / 4294967296),
+                getn(row, 1) / 4294967296, false)
+        } else { false };
+        if tag == 129 {
+            commit_capture(d, getn(row, 1) & 4294967295, false) || hit
         } else {
             if known_output(d) { append_output(d) } else { unknown_capture((getn(d, 5) & 16384) != 0) };
-            false
+            hit
         }
     } else { if is_at(name, "capture_end") {
         commit_capture(d, 0, true)
     } else {
         if is_at(name, "capture_begin") {
             if state == 0 {
-                if !straight_capture() || f(8) != f(5) || cell(17) != cell(18) {
+                let dest = cell(argument_origins());
+                let cap = getn(argument_origins(), 1);
+                if !straight_capture() || dest == 18446744073709551615 || cap == 18446744073709551615 {
                     set(1927200, 1)
-                } else { if span_fits(f(8), cell(17), 4194304) {
+                } else { if span_fits(dest & 4294967295, cap & 4294967295, 4194304) {
                     set(1927200, 3);
-                    set(1927201, f(8));
-                    set(1927202, cell(17))
+                    set(1927201, dest);
+                    set(1927202, cap)
                 } }
             }
         } else { append_output(d) };
@@ -5520,9 +5558,7 @@ fn helper_write(d: u64) -> bool needs { native } {
         false
     } else {
         let row = loan_pairs(d);
-        if cell(1718788) == 0 || d < cell(1718788) || cell(row) == 129 || cell(row) == 130 {
-            false
-        } else { if (cell(row) & 255) == 0 {
+        if cell(1718788) == 0 || d < cell(1718788) || (cell(row) & 255) >= 128 { false } else { if (cell(row) & 255) == 0 {
             (cell(row) & 512) != 0 && pair_write(row, args)
         } else {
             let header = cell(row);
@@ -6103,7 +6139,8 @@ fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
             }
         } else {
             if cell(1718784) != 0 && f(14) != 0 && f(14) < fnbase(cell(29)) {
-                if cell(store_slot()) == 0 && (getn(f(14), 4) & 1) != 0 && store_kind(f(2)) != 0 {
+                if (getn(f(14), 4) & 1) != 0 && ((cell(store_slot()) == 0 && store_kind(f(2)) != 0) ||
+                    is_at(f(2), "capture_begin")) {
                     put(argument_origins(), n, store_operand(t))
                 } else { if cell(1718795) != 0 || getn(f(14), 3) == 6 {
                     put(argument_origins(), n, span_operand(t))
@@ -7308,11 +7345,18 @@ fn finish_body() -> unit needs { native, args, stdout } {
     if cell(1718784) != 0 && (f(9) | f(10) | f(11)) == 0 && cell(argument_origins()) != 0 {
         for i in range(3) { save(add(9, i), getn(argument_origins(), i)) }
     };
-    // A commit uses the existing loan row only when no pair or store
-    // needs it. The caller supplies the destination and remaining space.
-    if cell(1718784) != 0 && (f(9) | f(10) | f(11)) == 0 && cell(1942015) >= 4294967296 {
-        save(9, 129);
-        save(10, sub(cell(1942015), 4294967296))
+    // Keep the incoming prefix in the low word for tag 129. An idle
+    // caller can instead use the high word and the helper's own bounds.
+    if cell(1718784) != 0 && (f(9) | f(10) | f(11)) == 0 {
+        if cell(1942015) >= 4294967296 {
+            save(9, 129);
+            save(10, sub(cell(1942015), 4294967296))
+        };
+        if cell(1942013) != 0 {
+            if f(9) == 0 { save(9, 131) };
+            save(10, f(10) | mul(cell(1942013), 4294967296));
+            save(11, cell(1942014))
+        }
     };
     // A still-exact prefix has seen no end. Exclude even a transitive
     // begin, since an idle caller might then acquire a new capture.
