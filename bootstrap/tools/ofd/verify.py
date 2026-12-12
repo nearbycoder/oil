@@ -252,6 +252,32 @@ def colors():
         ])
 
 
+def custom_colors():
+    for name in ["src/a.rs", "src/a.RS", "src/a.Rs", "src/run.rs", "plain",
+                 "tmp/script", "pkg.tar.gz", "bad-\udcfe", "docs/README.md"]:
+        write(name)
+    Path("src/run.rs").chmod(0o755)
+    Path("tmp/script").chmod(0o755)
+    Path("tmp").chmod(0o1777)
+    Path("docs").chmod(0o777)
+    os.link("plain", "duplicate")
+    Path("link").symlink_to("plain")
+    Path("broken").symlink_to("absent")
+    os.mkfifo("fifo")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.bind("sock")
+        for spec in [
+            "", "di=31:fi=32:ln=33:or=34:ex=35:pi=36:so=37:tw=40;36:mh=1;37",
+            "di=00:fi=01;35:ln=32:*.rs=38;5;196:*.md=0", "no=31:fi=00:di=00:ln=00",
+            "fi=32:ex=0:*.rs=33:*.rs=0", "fi=33:*.rs=35:*.RS=32:ex=",
+            "fi=38;5;200;48;2;1;2;3:di=90:*.rs=31;0;4:or=91:ln=0",
+            "di=1;22;31:fi=1;31;39;3;4;23:ex=7;8;9;5;3;4;6;2;1;93;104",
+            "di=999:fi=invalid:*.md=2;31;44;4:ln=target:or=00",
+            "*.gz=33:*.tar.gz=38;2;99;34;0:ow=4;34:tw=4;35:fi=0",
+        ]:
+            compare([["-calways"], ["-calways", "-L", "-0"]], ls_colors=spec)
+
+
 def path_modes():
     write("real/src/core/main.rs")
     write("real/src/lib.rs")
@@ -547,7 +573,8 @@ def benchmark():
 
 if __name__ == "__main__":
     for check in [
-        interface, regular, matching, unicode_names, boundaries, regex_modes, classes, formatting, colors, path_modes,
+        interface, regular, matching, unicode_names, boundaries, regex_modes, classes,
+        formatting, colors, custom_colors, path_modes,
         roots, dates, durations, owners, sizes, ignores, ignore_alternatives,
         ancestor_ignores, global_ignores, worktrees,
         ordering, batches, many_stats, benchmark,

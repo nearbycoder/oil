@@ -100,6 +100,14 @@ has a broader set of options. Timings for that command do not apply here.
   sockets. It is a subset of fd's theme. `--color=auto` stays plain.
   Hyperlink auto mode follows forced color, even with `--format`, which
   emits uncolored template text.
+- When `LS_COLORS` is set, forced color starts with standard file-type
+  defaults and applies colon-separated indicators and suffixes. For example,
+  `LS_COLORS='di=01;34:*.rs=38;5;48:or=31' ./ofd -calways` styles directories,
+  Rust sources and broken links. Numeric styles include attributes,
+  standard and bright colors, 256-color indices and RGB foregrounds and
+  backgrounds. Unknown keys are ignored. Non-numeric values disable the
+  corresponding style. Literal terminal escapes and custom output wrappers
+  are unsupported.
 - `-q` suppresses output and exits 1 on no match. Ordinary searches
   exit 0 even when empty. Invalid roots alone exit 1. Parser and workspace
   failures exit 2. `--max-results` and `-1` stop at a discovery-order limit.
@@ -123,6 +131,9 @@ Automatic and explicit ignore files may each contain 65,536 bytes.
 Active rules and pending brace expansions share 250,000 cells, including five
 cells per completed alternative for metadata. Large products of alternatives
 can exhaust this space and exit 2.
+Colors have 3,968 cells for normalized SGR strings including length cells
+and 3,000 cells for suffixes including two cells per rule. A single style
+accepts up to 256 numeric parameters, each between 0 and 255.
 Directory snapshots use the bootstrap runtime's 8 MiB arena. Metadata
 filters use `file_info_at` directly on the reusable path. Each child
 directory releases its listing storage on return. Up to 1,000 results are

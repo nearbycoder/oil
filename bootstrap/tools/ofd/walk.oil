@@ -312,7 +312,8 @@ fn save_style(text: bytes) -> u64 needs { native } {
     at
 }
 
-// Suffix records at 102000..104999 store end, style and lowercase bytes.
+// Suffix records at 102000..104999 store end, style and the original
+// bytes. Bit 16 of a style marks a case-sensitive suffix.
 fn add_suffix(text: bytes, start: u64, end: u64, style: u64) -> unit needs { native } {
     let at = cell(218);
     let payload = wrap_add(at, 2);
@@ -321,7 +322,7 @@ fn add_suffix(text: bytes, start: u64, end: u64, style: u64) -> unit needs { nat
     require(next <= 105000, "ofd: color suffix limit", next);
     set(at, next);
     set(wrap_add(at, 1), style);
-    for i in range(n) { set(wrap_add(payload, i), lower(byte_or(text, wrap_add(start, i), 0))) };
+    load(payload, text, start, n);
     set(218, next)
 }
 
@@ -335,9 +336,7 @@ fn suffix_styles(names: bytes, style: u64) -> unit needs { native } {
     };
 }
 
-fn prepare_colors() -> unit needs { native } {
-    set(217, 46032);
-    set(218, 102000);
+fn default_colors() -> unit needs { native } {
     let special = save_style("48;5;203;38;5;16");
     let executable = save_style("1;38;5;203");
     set(1284, save_style("38;5;81"));
@@ -362,21 +361,252 @@ fn prepare_colors() -> unit needs { native } {
     suffix_styles("todo todo.txt", save_style("1"))
 }
 
+// Numeric SGR only. Never copy arbitrary environment bytes to the terminal.
+// 1311..1319 are attributes, 1320..1325 background, 1330..1335 foreground,
+// 1340..1595 the parameter list, 1600..1699 the canonical result.
+fn sgr_number(value: u64) -> unit needs { native } {
+    if cell(222) != 1600 { set(cell(222), 59); inc(222) };
+    if value >= 100 { set(cell(222), wrap_add(48, value / 100)); inc(222) };
+    if value >= 10 { set(cell(222), wrap_add(48, (value / 10) % 10)); inc(222) };
+    set(cell(222), wrap_add(48, value % 10));
+    inc(222)
+}
+
+fn sgr_channel(at: u64, value: u64, bright: bool) -> unit needs { native } {
+    if bright {
+        set(at, 3);
+        set(wrap_add(at, 1), if at == 1320 { 48 } else { 38 });
+        set(wrap_add(at, 2), 5);
+        set(wrap_add(at, 3), wrap_add(value, 8))
+    } else {
+        set(at, 1);
+        set(wrap_add(at, 1), value)
+    }
+}
+
+fn sgr_extended(at: u64, limit: u64) -> unit needs { native } {
+    let p = cell(221);
+    let method = if wrap_add(p, 1) < limit { cell(wrap_add(p, 1)) } else { 0 };
+    let n = if method == 2 { 5 } else { if method == 5 { 3 } else { 0 } };
+    let next = wrap_add(p, n);
+    if n != 0 && next <= limit {
+        set(at, n);
+        copy(wrap_add(at, 1), p, n);
+        set(221, next)
+    } else { set(221, limit) }
+}
+
+fn sgr_apply(limit: u64) -> u64 needs { native } {
+    for i in range(26) { set(wrap_add(1310, i), 0) };
+    set(221, 1340);
+    while cell(221) < limit {
+        let code = cell(cell(221));
+        if code == 38 || code == 48 || code == 58 {
+            let slot = if code == 38 { 1330 } else { if code == 48 { 1320 } else { 1600 } };
+            sgr_extended(slot, limit)
+        } else {
+            if code == 0 { for i in range(9) { set(wrap_add(1311, i), 0) } };
+            if code > 0 && code <= 9 { set(wrap_add(1310, if code == 6 { 5 } else { code }), 1) };
+            if code == 22 { set(1311, 0); set(1312, 0) };
+            if code >= 23 && code <= 29 { set(wrap_add(1290, code), 0) };
+            if code >= 30 && code <= 37 { sgr_channel(1330, code, false) };
+            if code >= 40 && code <= 47 { sgr_channel(1320, code, false) };
+            if code >= 90 && code <= 97 { sgr_channel(1330, wrap_sub(code, 90), true) };
+            if code >= 100 && code <= 107 { sgr_channel(1320, wrap_sub(code, 100), true) };
+            if code == 39 { set(1330, 0) };
+            if code == 49 { set(1320, 0) };
+            inc(221)
+        }
+    };
+    set(222, 1600);
+    for i in range(9) {
+        if cell(wrap_add(1311, i)) != 0 { sgr_number(wrap_add(i, 1)) }
+    };
+    for i in range(cell(1320)) { sgr_number(cell(wrap_add(1321, i))) };
+    for i in range(cell(1330)) { sgr_number(cell(wrap_add(1331, i))) };
+    if cell(222) == 1600 { 0 } else { save_style(bytes_from_cells(1600, wrap_sub(cell(222), 1600))) }
+}
+
+fn color_value(text: bytes, start: u64, end: u64) -> u64 needs { native } {
+    set(221, 1340);
+    set(223, 0);
+    set(224, start);
+    let valid = fold i in range(wrap_add(wrap_sub(end, start), 1)) with good = true {
+        let p = wrap_add(start, i);
+        let c = if p == end { 59 } else { byte_or(text, p, 0) };
+        if !good || cell(221) >= 1596 { false } else {
+            if c == 59 {
+                let digits = p > cell(224);
+                set(cell(221), cell(223));
+                inc(221);
+                set(223, 0);
+                set(224, wrap_add(p, 1));
+                digits
+            } else {
+                set(223, wrap_add(wrap_mul(cell(223), 10), wrap_sub(c, 48)));
+                decimal_digit(c) && cell(223) <= 255
+            }
+        }
+    };
+    if valid { sgr_apply(cell(221)) } else { 0 }
+}
+
+fn color_indicator(key: bytes) -> u64 {
+    if equal(key, "di") { 1284 } else {
+        if equal(key, "fi") { 1288 } else {
+            if equal(key, "ln") { 1290 } else {
+                if equal(key, "pi") { 1281 } else {
+                    if equal(key, "so") { 1292 } else {
+                        if equal(key, "bd") { 1286 } else {
+                            if equal(key, "cd") { 1282 } else { 0 }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn color_override(key: bytes) -> u64 {
+    if equal(key, "ex") { 1296 } else {
+        if equal(key, "or") { 1297 } else {
+            if equal(key, "su") { 1298 } else {
+                if equal(key, "sg") { 1299 } else {
+                    if equal(key, "tw") { 1300 } else {
+                        if equal(key, "ow") { 1301 } else {
+                            if equal(key, "st") { 1302 } else {
+                                if equal(key, "mh") { 1303 } else {
+                                    if equal(key, "no") { 1304 } else { color_indicator(key) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn color_pair(text: bytes, first: u64, end: u64) -> unit needs { native } {
+    let split = fold i in range(wrap_sub(end, first)) with pos = end {
+        let p = wrap_add(first, i);
+        if pos == end && byte_or(text, p, 0) == 61 { p } else { pos }
+    };
+    if split < end {
+        let start = wrap_add(split, 1);
+        if byte_or(text, first, 0) == 42 {
+            add_suffix(text, wrap_add(first, 1), split, color_value(text, start, end))
+        } else {
+            if split == wrap_add(first, 2) {
+                let slot = color_override(slice(text, first, 2));
+                if slot != 0 {
+                    set(slot, color_value(text, start, end));
+                    if slot == 1288 { set(1305, 1) }
+                }
+            }
+        }
+    }
+}
+
+fn same_color(a: u64, b: u64) -> bool needs { native } {
+    a == b || (a != 0 && b != 0 && cell(a) == cell(b) && fold i in range(cell(a)) with same = true {
+        same && cell(wrap_add(a, wrap_add(i, 1))) == cell(wrap_add(b, wrap_add(i, 1)))
+    })
+}
+
+// Different colors for *.rs and *.RS make both suffixes case-sensitive.
+// Repeating the same spelling still lets the last definition win.
+fn qualify_suffixes() -> unit needs { native } {
+    set(225, 102000);
+    while cell(225) < cell(218) {
+        let a = cell(225);
+        let size = wrap_sub(cell(a), a);
+        set(226, cell(a));
+        while cell(226) < cell(218) {
+            let b = cell(226);
+            if wrap_sub(cell(b), b) == size {
+                let left = wrap_add(a, 1);
+                let right = wrap_add(b, 1);
+                let match_case = fold i in range(wrap_sub(size, 2)) with kind = 1 {
+                    let x = cell(wrap_add(wrap_add(a, 2), i));
+                    let y = cell(wrap_add(wrap_add(b, 2), i));
+                    if x == y || kind == 0 { kind } else { if lower(x) == lower(y) { 2 } else { 0 } }
+                };
+                let x = cell(left) & 65535;
+                let y = cell(right) & 65535;
+                if match_case == 2 && x != 0 && y != 0 && !same_color(x, y) {
+                    set(left, x | 65536);
+                    set(right, y | 65536)
+                }
+            };
+            set(226, cell(b))
+        };
+        set(225, cell(a))
+    }
+}
+
+fn custom_colors(text: bytes) -> unit needs { native } {
+    // A present LS_COLORS starts from the standard indicator palette,
+    // including when it is explicitly empty.
+    set(1281, save_style("33"));
+    set(1282, save_style("1;33"));
+    set(1284, save_style("1;34"));
+    set(1286, cell(1282));
+    set(1290, save_style("1;36"));
+    set(1292, save_style("1;35"));
+    set(1296, save_style("1;32"));
+    set(1298, save_style("41;37"));
+    set(1299, save_style("43;30"));
+    set(1300, save_style("42;30"));
+    set(1301, save_style("42;34"));
+    set(1302, save_style("44;37"));
+    let n = len(text);
+    let unused = fold i in range(wrap_add(n, 1)) with first = 0 {
+        if i == n || byte_or(text, i, 0) == 58 {
+            color_pair(text, first, i);
+            wrap_add(i, 1)
+        } else { first }
+    };
+    qualify_suffixes();
+    if cell(1304) != 0 {
+        for i in range(13) {
+            let slot = wrap_add(1280, i);
+            if cell(slot) == 0 && (slot != 1288 || cell(1305) == 0) { set(slot, cell(1304)) }
+        }
+    }
+}
+
+fn prepare_colors() -> unit needs { native, env } {
+    set(217, 46032);
+    set(218, 102000);
+    if has_env("LS_COLORS") { custom_colors(env("LS_COLORS")) } else { default_colors() }
+}
+
 fn file_style(name: u64, n: u64) -> u64 needs { native } {
+    // A regular file with a non-UTF-8 name has no string-based style.
+    let valid = fold i in range(n) with pos = 0 {
+        if pos != i { pos } else {
+            let c = scalar_at(name, n, i);
+            if c > 1114111 { wrap_add(n, 1) } else { wrap_add(pos, utf8_width(c)) }
+        }
+    };
     set(219, 102000);
     set(220, cell(1288));
-    while cell(219) < cell(218) {
+    while valid == n && cell(219) < cell(218) {
         let at = cell(219);
         let next = cell(at);
+        let style = cell(wrap_add(at, 1));
         let payload = wrap_add(at, 2);
         let size = wrap_sub(next, payload);
         let pos = wrap_sub(wrap_add(name, n), size);
         if size <= n && fold i in range(size) with hit = true {
-            hit && lower(cell(wrap_add(pos, i))) == cell(wrap_add(payload, i))
-        } { set(220, cell(wrap_add(at, 1))) };
+            let c = cell(wrap_add(pos, i));
+            let expected = cell(wrap_add(payload, i));
+            hit && (c == expected || (style < 65536 && lower(c) == lower(expected)))
+        } { set(220, style & 65535) };
         set(219, next)
     };
-    cell(220)
+    if valid != n { 0 } else { if cell(220) == 0 { cell(1288) } else { cell(220) } }
 }
 
 fn entry_style(kind: u64, name: u64, n: u64) -> u64 needs { native, fs } {
@@ -385,7 +615,9 @@ fn entry_style(kind: u64, name: u64, n: u64) -> u64 needs { native, fs } {
     if kind == 8 {
         if (mode & 2048) != 0 && cell(1298) != 0 { cell(1298) } else {
             if (mode & 1024) != 0 && cell(1299) != 0 { cell(1299) } else {
-                if (mode & 73) != 0 && cell(1296) != 0 { cell(1296) } else { file_style(name, n) }
+                if (mode & 73) != 0 && cell(1296) != 0 { cell(1296) } else {
+                    if cell(46005) > 1 && cell(1303) != 0 { cell(1303) } else { file_style(name, n) }
+                }
             }
         }
     } else {
