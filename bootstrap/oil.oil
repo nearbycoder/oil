@@ -3425,23 +3425,32 @@ fn graph_lookup(name: u64, bucket: u64, first: u64) -> u64 needs { native } {
 }
 
 fn discover_header(t: u64) -> unit needs { native, args, stdout } {
-    set(5, t);
-    if at_word("model") {
+    let entry = cell(wrap_add(550000, t));
+    if (entry & 8388607) == 5 && is_at(t, "model") {
+        set(5, t);
         set(95, t)
     } else {
-        // Skip the parser helpers for a plain fn and identifier. Leave
-        // the cursor just after the name for duplicate and limit errors.
+        // Match kind 1, length 2 and both bytes of fn, then just the
+        // three kind bits of the name. Preserve the cursor after the
+        // name for duplicate and limit errors. Parse other forms as usual.
+        let p = entry / 67108864;
         let next = wrap_add(t, 1);
-        let name = if at_word("fn") && kind(next) == 1 {
-            set(5, wrap_add(next, 1));
+        let name = if (entry & 67108863) == 8388610 && packed_get(p) == 102 &&
+            packed_get(wrap_add(p, 1)) == 110 && (cell(wrap_add(550000, next)) & 58720256) == 8388608 {
+            let advanced = put_cell(5, wrap_add(next, 1));
             next
         } else {
+            set(5, t);
             let exported = eat("export");
             need("fn");
             ident()
         };
         let bucket = name_bucket(name);
-        if graph_lookup(name, bucket, fnbase(0)) != 0 { stop("duplicate function", offset()) };
+        // A nonempty bucket can include the compiled prefix.
+        let previous = cell(wrap_add(bucket, 1));
+        if previous != 0 && graph_lookup(name, bucket, fnbase(0)) != 0 {
+            stop("duplicate function", offset())
+        };
         if cell(6) >= 16384 { stop("too many functions", offset()) };
         let d = fnbase(cell(6));
         // Use inline cell operations in the per-function indexing and DFS loops.
@@ -3451,7 +3460,7 @@ fn discover_header(t: u64) -> unit needs { native, args, stdout } {
         let body = put_cell(wrap_add(d, 3), 0);
         let parent = put_cell(wrap_add(d, 4), 0);
         let mark = put_cell(wrap_add(d, 5), 0);
-        let linked = put_cell(wrap_add(d, 6), cell(wrap_add(bucket, 1)));
+        let linked = put_cell(wrap_add(d, 6), previous);
         let head = put_cell(wrap_add(bucket, 1), d);
         let count = put_cell(6, wrap_add(cell(6), 1));
         let marked = put_cell(wrap_add(1950000, token_byte(name, 0)), 1);
@@ -3504,10 +3513,8 @@ fn index_functions(first: u64, limit: u64) -> unit needs { native, args, stdout 
 // One bit per opening parenthesis fits the entire token budget (16384 words)
 // in the idle template decoder scratch area to distinguish a chained handler
 // from a local of the same name in the final argument of an ordinary call.
-fn call_dependency(t: u64, first: u64) -> u64 needs { native } {
-    let entry = cell(wrap_add(550000, t));
-    let ch = packed_get(entry / 67108864);
-    // No paired operator begins with a parenthesis or comma.
+fn chain_parenthesis(t: u64, ch: u64) -> unit needs { native } {
+    // A closing parenthesis reaches here only with a nonempty stack.
     if ch == 40 {
         let head = wrap_sub(t, 1);
         let c = packed_get(cell(wrap_add(550000, head)) / 67108864);
@@ -3519,24 +3526,26 @@ fn call_dependency(t: u64, first: u64) -> u64 needs { native } {
             set(slot, add(mul(cell(slot), 2), if chain { 1 } else { 0 }));
             inc(93)
         }
-    };
-    if ch == 41 && cell(93) != 0 {
+    } else {
         dec(93);
         let slot = add(1930000, cell(93) / 64);
         set(slot, cell(slot) / 2)
-    };
-    if ((entry / 8388608) & 7) == 1 && cell(wrap_add(1950000, ch)) != 0 {
-        let prev = wrap_sub(t, 1);
-        let before = packed_get(cell(wrap_add(550000, prev)) / 67108864);
-        let next = packed_get(cell(wrap_add(550001, t)) / 67108864);
-        let direct = next == 40 && before != 46 && !is_at(t, "if") && !is_at(t, "while") &&
-            !(is_at(t, "range") && is_at(prev, "in")) &&
-            !(is_at(t, "try") && is_at(prev, "=") && is_at(wrap_sub(t, 3), "let"));
-        if direct || (before == 40 && is_at(wrap_sub(t, 2), "defer")) ||
-            (cell(93) != 0 && next == 41 && before == 44 &&
-                (getn(1930000, wrap_sub(cell(93), 1) / 64) & 1) != 0) {
-            graph_lookup(t, name_bucket(t), first)
-        } else { 0 }
+    }
+}
+
+fn call_dependency(t: u64, first: u64, ch: u64) -> u64 needs { native } {
+    let prev = wrap_sub(t, 1);
+    let before = packed_get(cell(wrap_add(550000, prev)) / 67108864);
+    let next = packed_get(cell(wrap_add(550001, t)) / 67108864);
+    // No paired operator begins with a parenthesis or comma.
+    let direct = next == 40 && before != 46 &&
+        !(ch == 105 && is_at(t, "if")) && !(ch == 119 && is_at(t, "while")) &&
+        !(ch == 114 && is_at(t, "range") && is_at(prev, "in")) &&
+        !(ch == 116 && is_at(t, "try") && is_at(prev, "=") && is_at(wrap_sub(t, 3), "let"));
+    if direct || (before == 40 && is_at(wrap_sub(t, 2), "defer")) ||
+        (cell(93) != 0 && next == 41 && before == 44 &&
+            (getn(1930000, wrap_sub(cell(93), 1) / 64) & 1) != 0) {
+        graph_lookup(t, name_bucket(t), first)
     } else { 0 }
 }
 
@@ -3561,15 +3570,23 @@ fn order_functions(first: u64, limit: u64) -> unit needs { native, args, stdout 
             let bounds = cell(wrap_add(d, 1));
             if t < bounds / 2097152 {
                 let advanced = put_cell(wrap_add(d, 3), wrap_add(t, 1));
-                let next = call_dependency(t, initial);
-                if next != 0 {
-                    let mark = cell(wrap_add(next, 5));
-                    if mark == 1 { stop("recursive call cycle", wrap_sub(pos(t), 10000)) };
-                    if mark == 0 {
-                        let parent = put_cell(wrap_add(next, 4), d);
-                        let marked = put_cell(wrap_add(next, 5), 1);
-                        let entered = put_cell(90, next);
+                let entry = cell(wrap_add(550000, t));
+                let ch = packed_get(entry / 67108864);
+                // Only kind 1 with a pending initial can name an edge.
+                // Parentheses are separate tokens, even on malformed input.
+                if (entry & 58720256) == 8388608 && cell(wrap_add(1950000, ch)) != 0 {
+                    let next = call_dependency(t, initial, ch);
+                    if next != 0 {
+                        let mark = cell(wrap_add(next, 5));
+                        if mark == 1 { stop("recursive call cycle", wrap_sub(pos(t), 10000)) };
+                        if mark == 0 {
+                            let parent = put_cell(wrap_add(next, 4), d);
+                            let marked = put_cell(wrap_add(next, 5), 1);
+                            let entered = put_cell(90, next);
+                        }
                     }
+                } else {
+                    if ch == 40 || (ch == 41 && cell(93) != 0) { chain_parenthesis(t, ch) }
                 }
             } else {
                 let visited = put_cell(wrap_add(d, 5), 2);
