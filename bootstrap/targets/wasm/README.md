@@ -128,6 +128,21 @@ and a maximum count of 4,096 before sending the low byte of each cell to
 `oil.emit_byte`. It returns zero. Include the output callback when
 instantiating a module that uses output even in a private helper.
 
+### Text from events
+
+`bytes_from_cells(start, length)` and `bytes_remaining()` require
+`--runtime` and `native`. The first copies cells containing values
+1 through 255, preserving earlier strings when work cells change.
+It consumes length plus one bytes, including a NUL terminator, from an
+8 MiB arena per instance. The second returns the unused byte count.
+Check `length < bytes_remaining()` before allocating. An invalid range,
+a zero or non-byte cell, or insufficient capacity traps. A failed copy
+does not advance the arena cursor. Use the checked workspace for binary
+data. The host retains write access to exported memory, so it must leave
+the snapshot arena after the workspace and optional pixels intact.
+
+### Verify Crude
+
 To verify a real UI built from [Crude](https://github.com/nearbycoder/crude),
 supply a separate checkout. The [optional fixture](verify-crude.sh)
 compiles the unmodified Button sources with a two-call entry point
@@ -257,7 +272,8 @@ Stage input at offsets 0 through 65,535. Keep the next page intact for
 the module's literals. The embedding host has write access to the entire
 buffer. Any range of at most 65,536 bytes inside those two pages is valid,
 including a literal returned from another function. An incoming span
-outside those bounds becomes the empty span at offset zero. A module
+outside those bounds becomes the empty span at offset zero, unless it
+is a span of up to 4,194,304 bytes inside the allocated snapshot prefix. A module
 that uses bytes only internally keeps the memory private.
 
 ## Compile the Oil standard library

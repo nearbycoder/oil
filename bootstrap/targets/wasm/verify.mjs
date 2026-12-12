@@ -1,3 +1,4 @@
+import { snapshotTests } from "./verify-snapshots.mjs";
 import { runtimeTests } from "./verify-runtime.mjs";
 import { encodingTests } from "./verify-encoding.mjs";
 import { stdoutTests } from "./verify-stdout.mjs";
@@ -65,6 +66,7 @@ function reject(source, message, args = []) {
   rejected++;
 }
 
+snapshotTests(compile, reject);
 runtimeTests(compile, reject);
 encodingTests(compile);
 stdoutTests(compile, reject, join(tmp, "stdout"));

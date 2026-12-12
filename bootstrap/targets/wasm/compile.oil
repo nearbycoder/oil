@@ -20,7 +20,8 @@ fn value(t: u64, lo: u64, hi: u64) -> unit needs { native } {
 
 fn unknown(t: u64) -> unit needs { native } {
     // For bytes, the interval describes the length, never the raw handle.
-    value(t, 0, if t == 3 { 65536 } else { if t == 127 { 1 } else { max_u64() } })
+    let bytes_limit = if cell(29) != 0 { 4194304 } else { 65536 };
+    value(t, 0, if t == 3 { bytes_limit } else { if t == 127 { 1 } else { max_u64() } })
 }
 
 fn binding(i: u64) -> u64 { add(940000, mul(i, 5)) }
@@ -85,6 +86,7 @@ fn intrinsic(name: u64) -> u64 needs { native } {
     named(name, "pixel_load", 14) | named(name, "pixel_store", 15) |
     named(name, "emit_byte", 16) | named(name, "write", 17) | named(name, "print", 18) |
     named(name, "fault", 19) | named(name, "write_cells", 20) |
+    named(name, "bytes_remaining", 21) | named(name, "bytes_from_cells", 22) |
     named(name, "leading_zeros", 121) | named(name, "trailing_zeros", 122) |
     named(name, "count_ones", 123) | named(name, "wrap_add", 124) |
     named(name, "wrap_sub", 125) | named(name, "wrap_mul", 126)
@@ -97,7 +99,7 @@ fn result_tag(opcode: u64) -> bool { opcode == 3 || opcode == 4 }
 fn formatted(opcode: u64) -> bool { opcode == 17 || opcode == 18 }
 
 fn arity(opcode: u64) -> u64 {
-    if opcode == 13 { 0 } else {
+    if opcode == 13 || opcode == 21 { 0 } else {
         if formatted(opcode) || bit_count(opcode) || result_tag(opcode) || opcode == 5 || opcode == 14 ||
                 opcode == 8 || opcode == 10 || opcode == 12 || opcode == 16 { 1 } else {
             if opcode == 6 { 3 } else { 2 }
@@ -143,7 +145,20 @@ fn check_span(slot: u64) -> unit needs { native } {
     emit(32); unsigned(slot); constant(4294967295); emit(131);
     emit(32); unsigned(slot); constant(32); emit(136);
     emit(124); constant(131072); emit(86);
-    emit(114); emit(4); emit(64);
+    emit(114);
+    if cell(29) != 0 {
+        // An exported function may also be called internally with a
+        // snapshot. Accept only spans fully inside the consumed prefix.
+        emit(32); unsigned(slot); constant(32); emit(136);
+        constant(4194304); emit(86);
+        emit(32); unsigned(slot); constant(4294967295); emit(131);
+        emit(35); emit(1); emit(84); emit(114);
+        emit(32); unsigned(slot); constant(4294967295); emit(131);
+        emit(32); unsigned(slot); constant(32); emit(136); emit(124);
+        emit(35); emit(1); emit(35); emit(0); emit(124); emit(86);
+        emit(114); emit(113)
+    };
+    emit(4); emit(64);
     constant(0); emit(33); unsigned(slot);
     emit(11)
 }
@@ -538,6 +553,44 @@ fn send_cells() -> unit needs { native } {
     constant(0); value(126, 0, 0)
 }
 
+fn remaining() -> unit needs { native } {
+    constant(8388608);
+    if cell(29) != 0 { emit(35); emit(0); emit(125) }
+}
+
+// Snapshot from validated cells. Commit the private arena cursor only
+// after every byte, including the terminator, was written successfully.
+fn snapshot() -> unit needs { native } {
+    let length = scratch(0);
+    let start = scratch(1);
+    let i = scratch(2);
+    let dest = scratch(3);
+    let byte = scratch(4);
+    set(16, 1); set(18, 1); set(21, 1);
+    emit(34); unsigned(length); constant(4194304); emit(86); trap_if();
+    emit(34); unsigned(start); constant(4194304); emit(32); unsigned(length);
+    emit(125); emit(86); trap_if();
+    emit(32); unsigned(length); remaining(); emit(90); trap_if();
+    emit(35); emit(1); emit(35); emit(0); emit(124); emit(33); unsigned(dest);
+    constant(0); emit(33); unsigned(i);
+    emit(2); emit(64); emit(3); emit(64);
+    emit(32); unsigned(i); emit(32); unsigned(length); emit(81); emit(13); emit(1);
+    emit(32); unsigned(start); emit(32); unsigned(i); emit(124); emit(167);
+    emit(65); emit(3); emit(116); emit(41); emit(3); unsigned(131072);
+    // Unsigned (byte - 1) > 254 catches both zero and out-of-range values.
+    emit(34); unsigned(byte); constant(1); emit(125); constant(254); emit(86); trap_if();
+    emit(32); unsigned(dest); emit(32); unsigned(i); emit(124); emit(167);
+    emit(32); unsigned(byte); emit(60); emit(0); emit(0);
+    emit(32); unsigned(i); constant(1); emit(124); emit(33); unsigned(i);
+    emit(12); emit(0); emit(11); emit(11);
+    emit(32); unsigned(dest); emit(32); unsigned(length); emit(124); emit(167);
+    constant(0); emit(60); emit(0); emit(0);
+    emit(35); emit(0); emit(32); unsigned(length); emit(124); constant(1); emit(124);
+    emit(36); emit(0);
+    emit(32); unsigned(length); constant(32); emit(134); emit(32); unsigned(dest); emit(132);
+    unknown(3)
+}
+
 fn builtin_call(opcode: u64) -> unit needs { native } {
     if result_tag(opcode) {
         must(cell(10) <= 9223372036854775807, "result requires a proven 63-bit payload");
@@ -567,6 +620,8 @@ fn builtin_call(opcode: u64) -> unit needs { native } {
         emit(26); emit(26); emit(0); constant(0); unknown(126)
     };
     if opcode == 20 { send_cells() };
+    if opcode == 21 { remaining(); value(126, 0, 8388608) };
+    if opcode == 22 { snapshot() };
     if opcode == 13 { constant(16777216); value(126, 16777216, 16777216) };
     if opcode < 3 || opcode >= 124 { arithmetic_call(opcode) };
     if bit_count(opcode) { emit(opcode); value(126, 0, 64) }
@@ -589,10 +644,10 @@ fn call(name: u64) -> unit needs { native } {
     let op = intrinsic(name);
     let d = find_function(name);
     require(op != 0 || d != 0, "unknown or forward function", pos(name));
-    require(cell(27) != 0 || (op != 19 && op != 20), "requires --runtime", pos(name));
+    require(cell(27) != 0 || op < 19 || op > 22, "requires --runtime", pos(name));
     let caps = if op == 0 { get(d, 7) } else {
         if formatted(op) { 2 } else {
-            if op == 16 || op == 20 { 3 } else { if op == 19 || workspace_op(op) { 1 } else { 0 } }
+            if op == 16 || op == 20 { 3 } else { if op == 19 || op == 21 || op == 22 || workspace_op(op) { 1 } else { 0 } }
         }
     };
     require((get(current_fn(), 7) & caps) == caps, "missing effect", pos(name));
@@ -1123,6 +1178,7 @@ fn compile() -> unit needs { native } {
     // so that comments, literals and shadowing bindings have no effect.
     for t in range(sub(cell(1), 1)) {
         if kind(t) == 1 && is_at(t, "fn") { inc(24) };
+        if kind(t) == 1 && is_at(t, "bytes_from_cells") && is_at(add(t, 1), "(") { set(29, 1) };
         if kind(t) == 1 && is_at(add(t, 1), "(") &&
             (is_at(t, "emit_byte") || is_at(t, "write_cells") || is_at(t, "print") || is_at(t, "write")) {
             set(23, 1)

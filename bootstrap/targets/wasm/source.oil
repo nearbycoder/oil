@@ -12,7 +12,8 @@
 // a host-visible memory export. 19..20 identify symbolic differences,
 // 21..22 enable workspace and pixel memory, 23 enables the output import.
 // 24 counts source functions, 25..26 select the private output writers.
-// 27 selects runtime checks. 28 counts deferred plans. Descriptors reserve
+// 27 selects runtime checks. 28 counts deferred plans. 29 enables the
+// snapshot arena and its private cursor. Descriptors reserve
 // 1024 source functions plus both internal writers and the import signature.
 
 fn add(a: u64, b: u64) -> u64 { wrap_add(a, b) }

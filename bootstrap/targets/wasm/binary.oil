@@ -154,11 +154,21 @@ fn signatures() -> unit needs { native } {
 fn memory_section() -> unit needs { native } {
     if cell(16) != 0 {
         section_start();
-        let pages = if cell(22) != 0 { 1538 } else {
+        let base = if cell(22) != 0 { 1538 } else {
             if cell(21) != 0 { 514 } else { 2 }
         };
+        let pages = if cell(29) != 0 { add(base, 128) } else { base };
         emit(1); emit(1); unsigned(pages); unsigned(pages);
-        section_end(5)
+        section_end(5);
+        if cell(29) != 0 {
+            // Global 0 tracks the consumed bytes. Global 1 locates the
+            // snapshot arena after all the normal address spaces.
+            section_start();
+            emit(2);
+            emit(126); emit(1); constant(0); emit(11);
+            emit(126); emit(0); constant(mul(base, 65536)); emit(11);
+            section_end(6)
+        }
     }
 }
 
