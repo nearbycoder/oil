@@ -114,10 +114,10 @@ fn path_note(name: u64) -> unit needs { native } {
 
 // A frame holds the parent, prefix length, next index, limit and free
 // space offset. Only directory data along the active ancestry is retained.
-fn path_directory(path: bytes, n: u64, frame: u64, depth: u64) -> unit needs { native, fs } {
+fn path_directory(n: u64, frame: u64, depth: u64) -> unit needs { native, fs } {
     let first = wrap_add(frame, 10);
     if first > 3500000 { path_status(2) } else {
-        match dir_read(path, first, wrap_sub(3500000, first)) {
+        match dir_read_at(2601000, first, wrap_sub(3500000, first)) {
             ok(size) {
                 let list = wrap_add(first, size);
                 path_set(2600020, 0);
@@ -158,10 +158,10 @@ fn path_cycle() -> bool needs { native } {
     cell(2600006) != 0
 }
 
-fn path_type(full: bytes, kind: u64) -> u64 needs { native, fs } {
+fn path_type(kind: u64) -> u64 needs { native, fs } {
     let follow = cell(122) == 1;
     if cell(183) != 0 || kind == 0 || (kind == 8 && cell(125) != 0) || (follow && (kind == 10 || kind == 4)) {
-        match file_info(full, 2600100, follow) {
+        match file_info_at(2601000, 2600100, follow) {
             ok(value) { (cell(2600100) / 4096) & 15 }
             err(code) { path_status(2); 0 }
         }
@@ -1098,14 +1098,14 @@ fn path_ignore_decision(name: u64, n: u64, directory: bool) -> u64 needs { nativ
     cell(2600025)
 }
 
-fn path_push(path: bytes, n: u64, frame: u64) -> unit needs { native, fs } {
+fn path_push(n: u64, frame: u64) -> unit needs { native, fs } {
     let parent = cell(2600000);
     let depth = if parent == 0 { 1 } else { wrap_add(cell(wrap_add(parent, 7)), 1) };
     if cell(124) == 0 || depth < cell(124) {
         if cell(122) == 1 && path_cycle() {
             path_status(2)
         } else {
-            path_directory(path, n, frame, depth);
+            path_directory(n, frame, depth);
             if cell(2600000) == frame { path_ignore_rules(frame) }
         }
     }
@@ -1153,18 +1153,19 @@ fn path_visit(frame: u64, row: u64) -> unit needs { native, fs, stdin, stdout } 
             for i in range(count) { path_set(wrap_add(dest, i), cell(wrap_add(name, i))) };
             let known = kind == 4 || kind == 8;
             if !known || path_filter(dest, count, kind == 4) {
-                // Known regular files in listing mode need no path snapshot.
-                if kind == 8 && cell(126) == 1 && cell(125) == 0 && cell(183) == 0 { path_list(total) } else {
-                    if total >= bytes_remaining() { path_status(2) } else {
-                        let full = bytes_from_cells(2601000, total);
-                        let actual = path_type(full, kind);
-                        let same_mount = actual != 4 || cell(183) == 0 || cell(2600103) == cell(2600007);
-                        if same_mount && (known || path_filter(dest, count, actual == 4)) {
-                            if actual == 4 {
-                                path_push(full, total, cell(wrap_add(frame, 4)))
-                            } else {
-                                if actual == 8 && (cell(125) == 0 || cell(2600101) < cell(125)) {
-                                    if cell(126) == 1 { path_list(total) } else { path_status(search_file(full)) }
+                // Metadata and directory reads borrow the path cells. Only a
+                // selected search_file callback requires an immutable copy.
+                path_set(wrap_add(2601000, total), 0);
+                let actual = path_type(kind);
+                let same_mount = actual != 4 || cell(183) == 0 || cell(2600103) == cell(2600007);
+                if same_mount && (known || path_filter(dest, count, actual == 4)) {
+                    if actual == 4 {
+                        path_push(total, cell(wrap_add(frame, 4)))
+                    } else {
+                        if actual == 8 && (cell(125) == 0 || cell(2600101) < cell(125)) {
+                            if cell(126) == 1 { path_list(total) } else {
+                                if total >= bytes_remaining() { path_status(2) } else {
+                                    path_status(search_file(bytes_from_cells(2601000, total)))
                                 }
                             }
                         }
@@ -1239,10 +1240,13 @@ fn walk_paths(path: bytes) -> unit needs { native, stdin, stdout, fs } {
     path_set(2600000, 0);
     if n > 4095 { path_status(2) } else {
         path_root(path, n);
-        let root = if n == 0 { "." } else { path };
-        if path_type(root, 4) == 4 {
+        // The implicit "." is needed for OS calls but is absent in output.
+        if n == 0 { path_set(2601000, 46); path_set(2601001, 0) } else {
+            path_set(wrap_add(2601000, n), 0)
+        };
+        if path_type(4) == 4 {
             path_set(2600007, cell(2600103));
-            path_push(root, n, cell(2600008))
+            path_push(n, cell(2600008))
         };
         while cell(2600000) != 0 && (cell(9) == 0 || cell(120) != 0) {
             let frame = cell(2600000);

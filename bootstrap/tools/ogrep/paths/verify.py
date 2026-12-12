@@ -286,7 +286,17 @@ def verify(tmp):
     for command in engines.values():
         got = run(guarded, [*command, "--files", "--test-no-arena", "r"])
         assert got.returncode == 0 and got.stdout == b"r/present\n", got
-    print(f"{count} path cases and 6 safety checks passed on {', '.join(engines)}")
+    child = guarded / "r" / "sub"
+    child.mkdir()
+    (child / "leaf").touch()
+    (guarded / "r" / "alias").symlink_to("sub")
+    for command in engines.values():
+        args = ["--files", "--test-no-arena", "-L", "--one-file-system", "--max-filesize", "10", "r"]
+        got = run(guarded, [*command, *args])
+        assert got.returncode == 0 and got.stdout == b"r/alias/leaf\nr/present\nr/sub/leaf\n", got
+        got = run(guarded, [*command, "--test-no-arena", "r"])
+        assert got.returncode == 2 and not got.stdout, got
+    print(f"{count} path cases and 8 safety checks passed on {', '.join(engines)}")
 
 
 if __name__ == "__main__":
