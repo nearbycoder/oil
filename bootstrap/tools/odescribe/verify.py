@@ -99,6 +99,8 @@ def contracts(compiler, data, path):
     rows = data["builtins"]
     report = check([probe(i, r) for i, r in enumerate(rows)], [])
     assert report["tokenSlots"] - report["tokens"] - 1 == data["registered"]
+    # Signed values use the existing unsigned output registrations.
+    check(["fn signed(x:i64)->unit needs{stdout}{write(x);print(x)}"], [])
     missing = [(r, c) for r in rows for c in r["needs"]]
     for i in range(0, len(missing), 32):
         batch = [probe(j, r, c) for j, (r, c) in enumerate(missing[i:i + 32])]
@@ -138,6 +140,24 @@ def changed_compiler(tmp, compiler, target):
     return image
 
 
+def legacy_dispatch(tmp, compiler, target):
+    # Re-create the pre-i64 scalar writer and dispatcher without requiring
+    # Git history or an extra binary fixture.
+    text = SOURCE.read_text()
+    for before, after in [
+        ('    if t == 8 { write("i64") };\n', ''),
+        ('        if f(3) == 8 {\n            signed_output();\n            save(3, 1)\n        };\n', ''),
+        ('"expected bytes or u64 or i64"', '"expected bytes or u64"'),
+    ]:
+        assert text.count(before) == 1
+        text = text.replace(before, after)
+    source = tmp / "legacy.oil"
+    source.write_text(text)
+    image = tmp / f"legacy-{target}"
+    run([compiler, "build", source, "-o", image, "--target", target])
+    return image
+
+
 def changes(tool, image, target):
     actual = request(tool, image)
     assert actual["target"] == target
@@ -171,6 +191,13 @@ def malformed(tool, image):
     ]:
         assert len(before) == len(after) and before in original
         reject(original.replace(before, after, 1))
+    signed = b"expected bytes or u64 or i64"
+    if signed in original:
+        # A matching prefix is insufficient. Check the signed suffix and
+        # the corresponding guarded scalar write independently.
+        reject(original.replace(signed, b"expected bytes or u64 or i32", 1))
+        pos = original.rindex(b"i64\0", 0, original.index(b"borrow slice\0"))
+        reject(original[:pos] + b"i32" + original[pos + 3:])
     # Damage the jump over a name inside a group and the address load
     # after another one. A partial inventory must never be published.
     for pos in (original.index(b"packed_read\0") - 1,
@@ -192,12 +219,13 @@ def verify(tmp):
     native = next(host for host, runner in runners.items() if not runner)
     output = tmp / "standalone"
     output.mkdir()
-    copies, changed, binaries = {}, {}, {}
+    copies, changed, legacy, binaries = {}, {}, {}, {}
     for target in targets:
         copies[target] = output / f"copy {len(copies)}"
         copies[target].write_bytes(seed(target).read_bytes())
         copies[target].chmod(0o400)
         changed[target] = changed_compiler(tmp, seed(native), target)
+        legacy[target] = legacy_dispatch(tmp, seed(native), target)
         binaries[target] = output / f"odescribe-{target}"
         run([HERE / "build.sh", binaries[target], target],
             env=dict(os.environ, OIL_SEED=str(seed(native))))
@@ -227,12 +255,14 @@ def verify(tmp):
         request(tool, large, error="image_too_large")
         for target in targets:
             data = queries(tool, copies[target], target)
+            assert request(tool, legacy[target]) == data
             modified = changes(tool, changed[target], target)
             malformed(tool, copies[target])
+            malformed(tool, legacy[target])
             if host == target:
                 contracts(compiler, data, tmp / "probe.oil")
                 contracts([*runner, changed[target]], modified, tmp / "probe.oil")
-            print(f"{host} reader verified {target} queries, changed build and malformed images")
+            print(f"{host} reader verified {target} queries, both dispatchers, changed build and malformed images")
     if len(runners) != len(targets):
         print("Both decoders ran. Set QEMU_AARCH64 or QEMU_X86_64 for second-host execution.")
 

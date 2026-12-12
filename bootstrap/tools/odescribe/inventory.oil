@@ -36,25 +36,30 @@ fn compare(a: u64, b: u64) -> u64 needs { native } {
 fn label(t: u64) -> u64 needs { native } { cell(add(TYPES, t)) }
 fn effect(i: u64) -> u64 needs { native } { cell(add(EFFECTS, i)) }
 
-// Read write_scalar_type's guarded writes. Only the six scalar codes
-// representable in current builtin registrations are public here.
-fn read_types() -> unit needs { native, stdout } {
+// Validate both the type comparison and the branch over the write.
+fn type_guard(t: u64) -> u64 needs { native, stdout } {
+    expect("488b4510", "a00b40f9");
+    if arm() {
+        require(word(take(4)) == add(4043309087, mul(t, 1024)));
+        expect("", "40000054");
+        destination(false)
+    } else {
+        expect("4883f8", "");
+        require(packed_get(take(1)) == t);
+        expect("0f85", "");
+        let delta = word(take(4));
+        add(pc(), delta)
+    }
+}
+
+// Only the first six scalar codes are used by builtin declarations.
+// Signed compilers also write the type for code 8 before borrow slice.
+fn read_types() -> bool needs { native, stdout } {
     let last = anchor("borrow slice");
     body(frame(last, false));
     let writer = fold i in range(6) with prev = 0 {
         let t = add(i, 1);
-        expect("488b4510", "a00b40f9");
-        let skip = if arm() {
-            require(word(take(4)) == add(4043309087, mul(t, 1024)));
-            expect("", "40000054");
-            destination(false)
-        } else {
-            expect("4883f8", "");
-            require(packed_get(take(1)) == t);
-            expect("0f85", "");
-            let delta = word(take(4));
-            add(pc(), delta)
-        };
+        let skip = type_guard(t);
         let name = identifier(literal());
         for j in range(i) { require(compare(name, label(add(j, 1))) != 0) };
         set(add(TYPES, t), name);
@@ -63,7 +68,21 @@ fn read_types() -> unit needs { native, stdout } {
         require(skip == pc() && (i == 0 || prev == dest));
         dest
     };
-    require(pc() < last && writer < pc())
+    require(pc() < last && writer < pc());
+    // A single guard occupies 14 x64 or 16 ARM64 bytes before its literal.
+    let signed = add(pc(), width(14, 16)) < last;
+    if signed {
+        let skip = type_guard(8);
+        require(same(literal(), "i64"));
+        push();
+        require(call_site(1) == writer && pc() == skip)
+    };
+    let exit = type_guard(9);
+    require(pc() == last);
+    let borrow_name = literal();
+    push();
+    require(call_site(1) == writer && pc() == exit && epilogue(exit));
+    signed
 }
 
 // Follow the zero-argument call just before effects() tests the returned
@@ -208,8 +227,10 @@ fn alias(name: u64, target: u64, param: u64) -> unit needs { native, stdout } {
 
 // callee() compares two spellings, checks the signature, retests the
 // first name, then selects a label per argument type in each branch.
-fn read_aliases() -> unit needs { native, stdout } {
-    let check = anchor("expected bytes or u64");
+fn read_aliases(signed: bool) -> unit needs { native, stdout } {
+    // Signed output lowers to the existing u64 writer in callee().
+    // Require the complete diagnostic for the decoded scalar table.
+    let check = anchor(if signed { "expected bytes or u64 or i64" } else { "expected bytes or u64" });
     let after = pc();
     let stop = frame(check, true);
     body(frame(check, false));

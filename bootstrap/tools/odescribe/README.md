@@ -64,8 +64,10 @@ the inspected compiler's default target and supported build targets.
 actual builtin descriptors. `signatures` also includes overloads.
 All queries except `info` include `builtins` and the matching signature
 `count`. Rows follow the [inventory format](../../agent/README.md), sorted
-by name and then `aliasOf`. Keep both rows for `print` and `write`. Syntax
-such as `ok`, `err` and `range` and library functions are outside this table.
+by name and then `aliasOf`. Keep both rows for `print` and `write`. Compilers
+with signed output lower an `i64` argument to the existing `u64` writer.
+That conversion adds no registration or alias row. Syntax such as `ok`,
+`err` and `range` and library functions are outside this table.
 
 A valid filter may return an empty array. A missing exact name exits 2
 with a single error object.
@@ -82,7 +84,7 @@ Decoding and query validation finish before any success output.
 ## Reading the limits
 
 The `limits` object reports integer budgets from the inspected image.
-The current Linux seeds at `d853660` have 99 registrations, 103 signatures
+The current Linux seeds have 99 registrations, 103 signatures
 and ten effects.
 
 | Fields | Current values and accounting |
@@ -110,7 +112,9 @@ The reader uses the ELF machine field even when the filename is misleading.
 helpers and walks complete registration groups through the calls in
 `runtime()`. It checks call destinations and argument cleanup, reads type
 names from the scalar diagnostic writer, follows the capability parser's
-bit assignments and resolves the two overload pairs in `callee()`.
+bit assignments and resolves the two overload pairs in `callee()`. It checks
+the optional `i64` type guard and requires the corresponding output
+diagnostic, supporting both the earlier and signed dispatchers.
 [limits.oil](limits.oil) reads the comparisons and constants near compiler
 diagnostics and checks the driver's target choices.
 
@@ -140,9 +144,11 @@ as an oracle. They compare every name, overload, argument and return
 type, effect filters and error replies. They ask the compiler to check
 the extracted calls and reject each missing effect and an unread result.
 Temporary compiler builds add a registration, rename a capability and
-change an inline effect and input limits. Both original and changed
-compilers check inputs exactly at and one byte over the extracted
-source limit. Tests also cover malformed
-headers, truncated images, broken registrations and duplicate names.
+change an inline effect and input limits. A separate build reproduces
+the earlier output dispatcher and must report identical declarations.
+Tests reject inconsistent signed type names and diagnostics. Both original
+and changed compilers check inputs exactly at and one byte over the
+extracted source limit. Tests also cover malformed headers, truncated
+images, broken registrations and duplicate names.
 For full-size input boundaries and result analysis run
 [limits.py](../../tests/limits.py) and [must-use/verify.sh](../../tests/must-use/verify.sh).
