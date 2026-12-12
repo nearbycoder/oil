@@ -53,6 +53,22 @@ def install_blood(dest):
         (dest / tool).chmod(0o755)
 
 
+def allocated_blocks(tree):
+    return tree.stat().st_blocks + sum(p.lstat().st_blocks for p in tree.rglob("*"))
+
+
+def allocation_oracle(tree):
+    # A filesystem can finish allocating or compressing a file after close.
+    # Only use consecutive identical independent walks, never a tool's output.
+    prior = allocated_blocks(tree)
+    for _ in range(4):
+        blocks = allocated_blocks(tree)
+        if blocks == prior:
+            return f"{(blocks + 1) // 2}\t.\n".encode()
+        prior = blocks
+    raise RuntimeError("fixture block allocation did not stabilize")
+
+
 def fixtures(d):
     tree = d / "tree"
     tree.mkdir()
@@ -68,12 +84,10 @@ def fixtures(d):
             allfiles.append(f"./{folder.name}/{path.name}\n")
             if ext == "rs":
                 names.append(f"./{folder.name}/{path.name}\n")
-    blocks = tree.stat().st_blocks + sum(f.lstat().st_blocks for f in tree.rglob("*"))
     (d / "find.expected").write_text("".join(sorted(names)))
     (d / "allfiles.expected").write_text("".join(sorted(allfiles)))
     apparent = sum(f.lstat().st_size for f in tree.rglob("*") if not f.is_dir())
     (d / "apparent.expected").write_text(f"{apparent}\t.\n")
-    (d / "usage.expected").write_text(f"{(blocks + 1) // 2}\t.\n")
     for fixture, case, stride in [("source", "count", 17), ("dense-source", "dense", 2)]:
         with (d / fixture).open("wb") as f:
             for i in range(500_000):
@@ -119,6 +133,7 @@ def fixtures(d):
         for i in range(250_000):
             f.write(f"{i}\tkey-{i % 485}\topen\n")
     (d / "tsv.expected").write_text(f"{sum(range(250_000))}\n")
+    (d / "usage.expected").write_bytes(allocation_oracle(tree))
 
 
 def measure(rounds, blood, core, cli):
@@ -175,6 +190,8 @@ def measure(rounds, blood, core, cli):
                     )
                 if i >= 2:
                     metrics[key]["samples"].append(list(map(float, run.stderr.split())))
+        if name == "usage" and allocation_oracle(Path("/lab/tree")) != expected:
+            raise RuntimeError("fixture block allocation changed during measurement")
         for result in metrics.values():
             result["median"] = list(map(statistics.median, zip(*result["samples"])))
         results[name] = {"sha256": sha(expected), "output_bytes": len(expected), "tools": metrics}
