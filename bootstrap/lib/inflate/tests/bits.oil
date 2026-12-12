@@ -1,0 +1,35 @@
+fn eq(value: u64, expected: u64) -> unit needs { native } {
+    if value != expected { let ignored = fault("unexpected number", value); }
+}
+
+fn main() -> unit needs { native } {
+    let huge = 18446744073709551615;
+    eq(inflate_work_size(), 32768);
+    eq(inf_buffers(0, 8, 8, 2, 16), 0);
+    eq(inf_buffers(0, 8, 8, 2, 9), 1);
+    eq(inf_buffers(0, 8, 8, 2, 8), 3);
+    eq(inf_buffers(0, 9, 8, 2, 16), 3);
+    eq(inf_buffers(0, 8, 8, 2, 0), 3);
+    eq(inf_buffers(0, huge, 8, 2, 16), 1);
+    eq(inf_buffers(0, 8, huge, 2, 16), 1);
+    eq(inf_buffers(0, 8, 8, 2, 33521672), 1);
+    let a = packed_set(33554429, 173);
+    let c = packed_set(33554430, 42);
+    let d = packed_set(33554431, 255);
+    let b = 0;
+    inf_init(b, 33554429, 3, 32768, 0, 32768);
+    eq(inf_take(b, 0), 0);
+    eq(inf_take(b, 3), 5);
+    eq(inf_take(b, 16), 58709);
+    eq(inf_take(b, 5), 31);
+    eq(inf_at(b, 7), 0);
+    eq(inf_take(b, 1), 0);
+    inf_fail(b, 4);
+    eq(inf_at(b, 7), 7);
+    inf_init(b, 33554429, 3, 32768, 0, 32768);
+    eq(inf_take(b, 3), 5);
+    inf_fill(b, 16);
+    inf_align(b);
+    eq(inf_take(b, 16), 65322);
+    eq(inf_at(b, 7), 0)
+}

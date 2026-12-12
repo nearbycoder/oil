@@ -1,0 +1,78 @@
+// State and all Huffman storage live in an aligned 32 KiB caller-owned
+// scratch buffer. Sources and destinations are packed byte ranges.
+export fn inflate_work_size() -> u64 { 32768 }
+
+fn inf_buffers(src: u64, n: u64, dst: u64, cap: u64, work: u64) -> u64 {
+    if work % 8 != 0 { 1 } else {
+        let a = codec_buffers(src, n, dst, cap);
+        let b = codec_buffers(src, n, work, inflate_work_size());
+        if a != 0 { a } else {
+            if b != 0 { b } else { codec_buffers(dst, cap, work, inflate_work_size()) }
+        }
+    }
+}
+
+fn inf_at(b: u64, i: u64) -> u64 needs { native } {
+    cell(wrap_add(b, i))
+}
+
+fn inf_set(b: u64, i: u64, x: u64) -> unit needs { native } {
+    let stored = put_cell(wrap_add(b, i), x);
+}
+
+fn inf_fail(b: u64, code: u64) -> unit needs { native } {
+    if inf_at(b, 7) == 0 { inf_set(b, 7, code) }
+}
+
+fn inf_init(b: u64, src: u64, n: u64, dst: u64, cap: u64, window: u64) -> unit needs { native } {
+    inf_set(b, 0, src);
+    inf_set(b, 1, wrap_add(src, n));
+    inf_set(b, 2, 0);
+    inf_set(b, 3, 0);
+    inf_set(b, 4, dst);
+    inf_set(b, 5, cap);
+    inf_set(b, 6, 0);
+    inf_set(b, 7, 0);
+    inf_set(b, 8, window);
+    inf_set(b, 9, 0);
+    let powers = fold i in range(17) with p = 1 {
+        inf_set(b, i + 32, p);
+        wrap_mul(p, 2)
+    };
+}
+
+// DEFLATE transports the least significant bit of each byte first.
+// State 0 is the byte cursor, 1 the limit, 2 pending bits, 3 their count.
+fn inf_fill(b: u64, width: u64) -> unit needs { native } {
+    while inf_at(b, 3) < width && inf_at(b, 0) < inf_at(b, 1) {
+        let pos = inf_at(b, 0);
+        let count = inf_at(b, 3);
+        let shift = inf_at(b, wrap_add(32, count));
+        inf_set(b, 2, inf_at(b, 2) | wrap_mul(packed_get(pos), shift));
+        inf_set(b, 3, wrap_add(count, 8));
+        inf_set(b, 0, wrap_add(pos, 1))
+    }
+}
+
+fn inf_take(b: u64, width: u64) -> u64 needs { native } {
+    inf_fill(b, width);
+    let count = inf_at(b, 3);
+    if count < width {
+        inf_fail(b, 7);
+        0
+    } else {
+        let shift = inf_at(b, wrap_add(32, width));
+        let bits = inf_at(b, 2);
+        inf_set(b, 2, if shift != 0 { bits / shift } else { 0 });
+        inf_set(b, 3, wrap_sub(count, width));
+        bits & wrap_sub(shift, 1)
+    }
+}
+
+// A decoder may prefetch whole bytes. Return them before a stored block
+// or trailer and discard only the unused bits of the current byte.
+fn inf_align(b: u64) -> unit needs { native } {
+    inf_set(b, 0, wrap_sub(inf_at(b, 0), inf_at(b, 3) / 8));
+    inf_set(b, 2, 0);
+    inf_set(b, 3, 0)
+}
