@@ -32,17 +32,17 @@ Rows use a 64 KiB packed output buffer. A failed flush stops the walk
 and reports an output error with status 1.
 
 This is a bounded subset of the [host-backed command](../../../tools/odu).
-The path limit is 4,095 bytes. Directory listings use `packed_dir_read_at`
+The path limit is 4,095 bytes. Directory listings use `packed_dir_scan`
 and store a type byte, name and terminator per entry. The walker can
 hold one directory open while `packed_file_info_in` looks up the next
 siblings directly from the listing. It releases the handle before
-descending or leaving the directory. Short listings, exclusion filters
+descending or leaving the directory. Short tails after descent, exclusion filters
 and failed handle selections use `packed_file_info_at` on a reusable
 NUL-terminated path. Each entry still receives a metadata lookup before
 accounting. The directory type hint only guides selection of the lookup
 method.
 
-Only a directory read or error diagnostic expands a path into individual
+Only an error diagnostic expands a path into individual
 cells. Successful visits consume no immutable strings, so the cumulative
 length of visited paths is unrestricted. At most 65,536 command-line
 operands and one million remembered inode pairs fit.
@@ -170,10 +170,9 @@ linear in capacity.
 ## Verification
 
 Run `bootstrap/tools/odu/verify.sh` from the repository root. The CLI
-needs [Oil 30683d2](https://github.com/nearbycoder/oil/tree/30683d2/bootstrap)
-or newer for directory-relative metadata. With
-[Oil a0666cc](https://github.com/nearbycoder/oil/tree/a0666cc/bootstrap)
-or newer a successful lookup supplies the basename length directly. The [CLI tests](check_cli.py) use Python 3.11+
+needs [Oil 70e9eb7](https://github.com/nearbycoder/oil/tree/70e9eb7/bootstrap)
+or newer. It lists entries and checks sibling metadata through the same
+handle before closing it to descend. The [CLI tests](check_cli.py) use Python 3.11+
 and GNU du to check shuffled records, wide totals, input failures, hard
 links, a symlink and a sparse file larger than 5 GiB.
 The [walker tests](check_walk.py) also compare output bytes and exit status
