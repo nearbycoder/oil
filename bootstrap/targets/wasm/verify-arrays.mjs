@@ -6,11 +6,15 @@ import { compile as rebuild } from "../../examples/wasm-compiler/host.mjs";
 const modes = [[], ["--runtime"]];
 
 function shared(compile, reject, tmp, compiler) {
-  const { programs, cases } = JSON.parse(readFileSync(join(tmp, "arrays.json")));
+  const { programs, cases, scoped } = JSON.parse(readFileSync(join(tmp, "arrays.json")));
   const images = new Map();
   for (const { name, source, output } of programs) {
     const image = Buffer.from(rebuild(compiler, Buffer.from(source)));
     for (const args of modes) {
+      if (name === "update-loop" && !args.includes("--runtime")) {
+        reject(source, /range must be bounded by 65536/, args);
+        continue;
+      }
       const trace = [];
       const { api, bytes } = compile(source, b => trace.push(b), args);
       assert.deepEqual(bytes, image, name);
@@ -23,6 +27,15 @@ function shared(compile, reject, tmp, compiler) {
   // All 36 slots cross a call in each direction. Array type IDs and
   // constant expressions must leave no trace in the Wasm representation.
   assert.deepEqual(images.get("arrays"), images.get("records"));
+  assert.deepEqual(images.get("update-literal"), images.get("update-computed"));
+
+  for (const args of modes) {
+    for (const paths of [scoped.paths, [...scoped.paths].reverse()]) {
+      const trace = [];
+      compile("", b => trace.push(b), [...args, ...paths]).api.main();
+      assert.equal(Buffer.from(trace).toString(), scoped.output);
+    }
+  }
 
   for (const [marked, message, code] of cases) {
     const source = marked.replace("@", "") + "fn main()->unit{}";
@@ -79,6 +92,39 @@ function calls(compile, reject, args) {
   reject("export fn f()->[u64;1]{[1]}", /export requires scalar return/, wide);
 }
 
+function updates(compile, args) {
+  // Each element runs before the replacement, even when it is overwritten
+  // or when only a different element of the result is read.
+  const trace = [];
+  compile(`
+    fn main()->unit needs{stdout}{
+      let a=array_with([sample(1),sample(2),sample(3)],1,sample(4));
+      print(array_with(array_with(a,0,sample(5)),2,sample(6))[1]);
+      print(a[0]); print(a[2])
+    }
+    fn sample(x:u64)->u64 needs{stdout}{write(x);x}
+  `, b => trace.push(b), args).api.main();
+  assert.equal(Buffer.from(trace).toString(), "1234564\n1\n3\n");
+
+  // A parameter remains readable by name. The inner loop may transfer
+  // control without abandoning the outer update's saved words.
+  const probe = `export fn probe(array_with:u64)->u64{
+    let a=[array_with,9];
+    let b=array_with(a,0,if true{for i in range(2){break};42}else{0});
+    wrap_add(b[0],a[0])
+  }`;
+  assert.equal(compile(probe, undefined, args).api.probe(13n), 55n);
+
+  // Keep the middle argument's call dependency for an ordinary function,
+  // even if both that function and the callee are declared later.
+  const ordinary = `export fn probe()->u64{array_with([7],later(),1)[0]}
+    fn array_with(a:[u64;1],i:u64,x:u64)->[u64;1]{[wrap_add(i,x)]}
+    fn later()->u64{41}`;
+  const { api, bytes } = compile(ordinary, undefined, args);
+  assert.equal(api.probe(), 42n);
+  assert.deepEqual(bytes, compile(ordinary.replaceAll("array_with", "custom"), undefined, args).bytes);
+}
+
 function capacity(compile, reject, args) {
   const wide = "[1,2,3,4,5,6,7,8]";
   const bindings = Array.from({ length: 8 }, (_, i) => `let a${i}=${wide};`).join("");
@@ -93,11 +139,17 @@ function capacity(compile, reject, args) {
     wrap_add((a7)[7],a0[0])
   }`;
   assert.equal(compile(full, undefined, args).api.full(), 9n);
+  const updated = full.replace("wrap_add((a7)[7],a0[0])",
+    "array_with((a7),0,array_with((a0),1,42)[1])[0]");
+  assert.equal(compile(updated, undefined, args).api.full(), 42n);
   reject(full.replace("wrap_add", "let extra=[0];wrap_add"), /too many local slots/, args);
   const deep = n => "(".repeat(n) + "7" + ")".repeat(n);
   const index = n => source.replace("a[7]", `a[${deep(n)}]`);
   assert.equal(compile(index(512), undefined, args).api.probe(0), 8n);
   reject(index(513), /constant expression nesting limit/, args);
+  const update = n => source.replace("a[7]", `array_with(a,${deep(n)},42)[7]`);
+  assert.equal(compile(update(512), undefined, args).api.probe(0), 42n);
+  reject(update(513), /constant expression nesting limit/, args);
 }
 
 function diagnostics(compile, reject, args, tmp) {
@@ -106,6 +158,17 @@ function diagnostics(compile, reject, args, tmp) {
     ["fn f()->[u64;@f()]{[1]}", "call in constant expression"],
     ["fn f()->u64{[f2(),0][@f()]}fn f2()->u64{0}", "call in constant expression"],
     ["fn f(a:[u64;1])->u64{a[@f(a)]}", "call in constant expression"],
+    ["fn f()->u64{array_with([0],(@f()),1)[0]}", "call in constant expression"],
+    ["fn f()->u64{array_with(if true{let r:result<u64,u64>=ok(1);[g(),2]}else{[1,2]}," +
+      "1+@g2(f()),3)[0]}fn g()->u64{1}", "call in constant expression"],
+    ["fn f()->u64{array_with([@f()],0,1)[0]}", "recursive call cycle"],
+    ["fn f()->u64{array_with([1],0,@f())[0]}", "recursive call cycle"],
+    ["fn f()->u64{array_with([1],@f(),1)[0]}fn array_with(a:[u64;1],i:u64,x:u64)->[u64;1]{[x]}",
+      "recursive call cycle"],
+    ["fn f()->u64{array_with(1)}fn array_with(x:u64)->u64{@missing}", "unknown binding"],
+    ["const array_with:u64=0;fn f()->u64{@array_with([1],0,2)[0]}", "constant is not callable"],
+    ["fn f()->unit{for i in range(2){let a=[1,2];let b=array_with(a,0,if true{@break;1}else{0});}}",
+      "loop control with pending operands"],
     ["fn f()->u64{[0,@missing()][0]}", "unknown function"],
     ["fn f()->u64{[0,@g()][0]}fn g()->u64 needs{stdout}{1}", "missing effect"],
     ["fn f()->u64{[0,1][1]@/([2][0])}", "possible division by zero"],
@@ -129,22 +192,28 @@ function diagnostics(compile, reject, args, tmp) {
   const second = join(tmp, "array-use.oil");
   const dest = join(tmp, "array-rejected.wasm");
   const constants = "const N:u64=2*2;";
-  const prefix = "// λ\nexport fn probe()->u64{let a:[u64;N]=[1,2,3,42];a[";
+  const start = "// λ\nexport fn probe()->u64{let a:[u64;N]=[1,2,3,42];";
   writeFileSync(first, constants);
-  writeFileSync(second, prefix + "(N-1)&3]}");
-  assert.equal(compile("", undefined, [...args, second, first]).api.probe(), 42n);
-  writeFileSync(second, prefix + "N]}");
-  const offset = Buffer.byteLength(constants + "\n" + prefix);
-  const column = prefix.split("\n")[1].length + 1;
-  reject("", `input 2:2:${column}: array index out of bounds ${offset}\n`,
-    [...args, "--locations", first, second, "-o", dest]);
-  assert(!existsSync(dest));
+  for (const [prefix, end, expected] of [
+    [start + "a[", "]}", 42n],
+    [start + "array_with(a,", ",41)[3]}", 41n],
+  ]) {
+    writeFileSync(second, prefix + "(N-1)&3" + end);
+    assert.equal(compile("", undefined, [...args, second, first]).api.probe(), expected);
+    writeFileSync(second, prefix + "N" + end);
+    const offset = Buffer.byteLength(constants + "\n" + prefix);
+    const column = prefix.split("\n")[1].length + 1;
+    reject("", `input 2:2:${column}: array index out of bounds ${offset}\n`,
+      [...args, "--locations", first, second, "-o", dest]);
+    assert(!existsSync(dest));
+  }
 }
 
 export function arrayTests(compile, reject, tmp, compiler) {
   shared(compile, reject, tmp, compiler);
   for (const args of modes) {
     calls(compile, reject, args);
+    updates(compile, args);
     capacity(compile, reject, args);
     diagnostics(compile, reject, args, tmp);
   }

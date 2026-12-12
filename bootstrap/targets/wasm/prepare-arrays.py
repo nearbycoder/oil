@@ -6,6 +6,22 @@ import sys
 
 HERE = Path(__file__).resolve().parents[2] / "tests/native-arrays"
 native = runpy.run_path(str(HERE / "verify.py"))
+updates = runpy.run_path(str(HERE.parent / "array-with/verify.py"))
+
+
+def check_output(compiler, host, path, exe, expected):
+    native["run"]([compiler, "build", *native["FLAGS"], path, "-o", exe, "--target", host])
+    result = native["run"]([exe])
+    assert not result.stderr and result.stdout == expected, path
+
+
+def rejections(suite, compiler, folder, host):
+    # Check the markers, native reports and failed builds before using
+    # these messages and byte offsets as the Wasm diagnostic oracle.
+    count = suite["rejections"]([compiler], folder, [host])
+    cases = list(suite["invalid"]())
+    assert count == len(cases)
+    return cases
 
 
 def prepare(folder, compiler, host):
@@ -22,10 +38,7 @@ def prepare(folder, compiler, host):
     ]:
         path = folder / f"{name}.oil"
         path.write_text(source)
-        exe = folder / name
-        native["run"]([compiler, "build", *native["FLAGS"], path, "-o", exe, "--target", host])
-        result = native["run"]([exe])
-        assert not result.stderr and result.stdout == output, name
+        check_output(compiler, host, path, folder / name, output)
         if name == "window":
             # Wasm has no callback parameters. Keep the array parameter
             # and forward call, specializing apply to its only callback.
@@ -33,12 +46,32 @@ def prepare(folder, compiler, host):
                 ", f: fn(u64) -> u64", "").replace("f(pair[1])", "increment(pair[1])")
         programs.append(dict(name=name, source=source, output=output.decode()))
 
-    # Check the markers, native reports and failed builds before using
-    # these messages and byte offsets as the Wasm diagnostic oracle.
-    count = native["rejections"]([compiler], folder, [host])
-    cases = list(native["invalid"]())
-    assert count == len(cases)
-    return dict(programs=programs, cases=cases)
+    copies = folder / "updates"
+    copies.mkdir()
+    for path, output in updates["programs"](copies):
+        name = path.stem
+        check_output(compiler, host, path, copies / name, output)
+        source = path.read_text()
+        if name == "copy":
+            source = source.replace("apply(increment, 6)", "apply(6)").replace(
+                "array_with: fn(u64) -> u64, ", "").replace("array_with(n)", "increment(n)")
+        elif name == "loop":
+            # Standalone caps each range at 65,536. Keep all 1,100,000
+            # iterations with nested folds and check the original too.
+            split = source.replace("i in range(1100000) with a", "k in range(1100) with batch").replace(
+                "array_with(a,3,wrap_add(a[3],1))",
+                "fold i in range(1000) with a=batch {array_with(a,3,wrap_add(a[3],1))}")
+            programs.append(dict(name="update-batches", source=split, output=output.decode()))
+        elif name == "private":
+            # Keep file boundaries so only the owner's calls see its helper.
+            caller = copies / "caller.oil"
+            caller.write_text(source.removeprefix("use owner;"))
+            scoped = dict(paths=[str(caller), str(copies / "owner.oil")], output=output.decode())
+            continue
+        programs.append(dict(name="update-" + name, source=source, output=output.decode()))
+
+    cases = rejections(native, compiler, folder, host) + rejections(updates, compiler, copies, host)
+    return dict(programs=programs, scoped=scoped, cases=cases)
 
 
 if __name__ == "__main__":

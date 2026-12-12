@@ -130,8 +130,8 @@ export fn probe(b:bool, r:result)->result {
     assert.equal(many.api.probe(0, 85n), 85n);
   }
 
-  // Fill all 1,024 source slots. Distinct packed adapters and three private
-  // writers coexist with the import, main and the shared result block type.
+  // Fill all 1,024 source slots. Distinct packed adapters, three writers
+  // and all seven array helpers coexist with the import and main.
   const exports = Array.from({ length: 1023 }, (_, i) => {
     const params = Array.from(
       { length: 10 },
@@ -141,13 +141,15 @@ export fn probe(b:bool, r:result)->result {
       let n=try r; ok(wrap_add(n,${i}))
     }`;
   }).join("\n");
+  const updates = Array.from({ length: 7 }, (_, i) =>
+    `let row${i}=array_with([1,2,3,4,5,6,7,8],${i},42);`).join("");
   const trace = [];
   const full = compile(
-    exports + 'fn main()->unit needs{stdout}{write("ok ");print(-1);print(42)}',
+    exports + `fn main()->unit needs{stdout}{write("ok ");${updates}print(-1);print(row6[6])}`,
     (b) => trace.push(b),
     ["--runtime"],
   );
-  assert.equal(section(full.bytes, 1)(), 2050);
+  assert.equal(section(full.bytes, 1)(), 2057);
   assert.equal(Object.keys(full.api).length, 1024);
   assert.equal(full.api.a0(-1n, ...Array(10).fill(0n)), -1n);
   assert.equal(full.api.a1022(84n, 0n, ...Array(9).fill(0)), 2128n);

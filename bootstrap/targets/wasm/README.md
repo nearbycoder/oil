@@ -181,8 +181,11 @@ effects and ranges after a jump.
 
 A jump cannot cross a `fold`, including its limit or initializer. It also
 cannot abandon a saved left operand, an earlier argument or array element,
-a record override or the input to `run`. An inner loop can still use both statements in
-those contexts. See [the bounded example](loop-control.oil).
+a record override or the input to `run`. In `array_with`, a jump can leave
+the receiver expression. It can leave the replacement only for a
+one-element array, since wider arrays have unchanged elements to keep.
+An inner loop can still use both statements in those contexts.
+See [the bounded example](loop-control.oil).
 
 ### Fixed arrays
 
@@ -204,16 +207,39 @@ fn rotate(a: [u64; WIDTH]) -> [u64; WIDTH] {
 }
 ```
 
+`array_with(a, index, value)` returns a copy of the same length with one
+`u64` replaced. The original array and its aliases keep all their values.
+
+```oil
+const WIDTH: u64 = 3;
+
+fn main() -> unit needs { stdout } {
+    let a: [u64; WIDTH] = [10, 20, 30];
+    let alias = a;
+    let b = array_with(alias, WIDTH - 1, 42);
+    print(a[2]);
+    print(b[2])
+}
+```
+
+This prints 30 and 42. The receiver can be any array expression. It runs
+once, including the element being replaced, before the replacement runs
+once. Reading a different element of the copy still runs the replacement.
+A trailing comma is optional. A visible function named `array_with` takes
+precedence, even if declared later. A local binding with that name
+remains readable in `array_with(array_with, 0, 42)`.
+
 Lengths and zero-based indexes use [unsigned constant expressions](#unsigned-constants).
-Both modes reject out-of-bounds indexes and dynamic reads, even under a
-guard. Every read has the full `u64` interval. To use an element as a
-divisor, bind it first and guard that binding.
+Both modes reject out-of-bounds and dynamic indexes for reads and
+updates, even under a guard. A local `let` cannot supply an index.
+Every read has the full `u64` interval. To use an element as a divisor,
+bind it first and guard that binding.
 
 Arrays can pass through local bindings, internal calls, branches, matches
 and folds. They use one i64 per element and require no linear memory.
 Functions taking arrays have a [16-word argument limit](capacity.md).
 Exported array signatures, array fields, nested arrays, tagged array
-payloads, updates and whole-array comparisons are unsupported.
+payloads, in-place assignment and whole-array comparisons are unsupported.
 
 ### Immutable records
 
@@ -1003,7 +1029,7 @@ It also covers [both result ABIs](verify-wide.mjs),
 [scalar options and shared native fixtures](verify-options.mjs),
 [all 16 scalar result pairs and shared rejection cases](verify-typed.mjs),
 [record layouts, labeled arguments, updates and evaluation order](verify-records.mjs),
-[fixed array calls, projections, limits and diagnostics](verify-arrays.mjs),
+[fixed array calls, projections, updates, limits and diagnostics](verify-arrays.mjs),
 [all 79 layouts with option fields, projection slots and tagged payloads](verify-record-options.mjs),
 [enum matches, nominal results and typed recovery](verify-enums.mjs),
 [guard order, fallbacks and payload bindings](verify-guards.mjs),
@@ -1024,6 +1050,16 @@ runs unchanged on Linux. Wasm uses a direct call to its sole callback.
 Of the 70 native rejection cases, 67 have matching messages and byte
 offsets. Wasm rejects generic and borrow syntax earlier and accepts an
 unused result binding that native `--must-use` rejects.
+
+The [native update fixtures](../../tests/array-with/) check every word
+of the original and the copy for all 36 positions. Literal and computed
+indexes produce identical Wasm modules. The tests also cover nested
+updates with all 64 slots live, evaluation order and file-private names.
+Wasm calls the single callback in the copy example directly and receives
+the private helper and caller as separate inputs. Both modes run 1,100,000
+updates in nested folds. Runtime mode also runs the original single fold.
+Of the 54 native rejection cases, 52 match the message and byte offset.
+The other two exercise borrow syntax and unused results as above.
 
 The [range tests](verify-ranges.mjs) use the [rebuilt native compiler](../../oil.oil)
 for the [strict difference cases](../../tests/order-ranges/). Both Wasm

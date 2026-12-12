@@ -74,6 +74,14 @@ excluding only top-level result and option tags. A binding read loads
 just the selected slot. A computed read discards the other elements
 on the operand stack and needs no temporary locals.
 
+An `array_with` update needs no temporary locals in the caller and
+emits no runtime index. For a binding, the compiler loads the unchanged
+slots around the replacement. For a computed array, it can drop the
+last element directly when replacing it. Earlier positions use a private
+Wasm function to return the replacement followed by the unchanged tail.
+Updates with the same tail length share one function, at most seven
+per module. None of these operations require linear memory.
+
 Projecting a field directly from a binding or selecting the first field
 of a computed record needs no temporary slots. A later computed field
 needs one temporary per word, released immediately after the read.
@@ -88,12 +96,13 @@ do not count against the function limit.
 
 Only the numeric pair can appear in an exported signature.
 By default, exports with result parameters or returns get a generated
-adapter for the [packed host interface](README.md#result-abi). Adapters
-and output writers use the function body buffer and have their own slots
-outside the source function count. `--wide-results` omits the adapters.
+adapter for the [packed host interface](README.md#result-abi). Adapters,
+array helpers and output writers use the function body buffer and have
+their own slots outside the source function count. `--wide-results` omits
+the adapters.
 [Encoding tests](verify-encoding.mjs) fill the runtime function table
-with distinct signatures alongside the byte, signed and unsigned writers
-and the output import.
+with distinct signatures alongside all seven array helpers, the byte,
+signed and unsigned writers and the output import.
 
 Build one module per scene. Pass the dependencies and a small `main`
 that calls setup and paint to the compiler in any file order. The
