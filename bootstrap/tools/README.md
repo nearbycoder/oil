@@ -11,7 +11,7 @@ mkdir -p out/freestanding
 "$compiler" build bootstrap/tools/ogrep/{options,search,main}.oil -o out/freestanding/ogrep
 "$compiler" build bootstrap/lib/time/{calendar,arithmetic,parse}.oil bootstrap/lib/utf8/codec.oil bootstrap/lib/utf8/unicode/{fold_data,classify}.oil bootstrap/tools/ofd/{options,filter,walk,main}.oil -o out/freestanding/ofd
 "$compiler" build bootstrap/lib/time/calendar.oil bootstrap/tools/odu/{inodes,walk}.oil -o out/freestanding/odu
-"$compiler" build bootstrap/lib/ascii.oil bootstrap/tools/ojq/{scan,read,output,query,main}.oil -o out/freestanding/ojq
+"$compiler" build bootstrap/lib/ascii.oil bootstrap/tools/ojq/{scan,read,output,query,contracts,main}.oil -o out/freestanding/ojq
 "$compiler" build bootstrap/tools/oawk/{records,main}.oil -o out/freestanding/oawk
 ```
 
