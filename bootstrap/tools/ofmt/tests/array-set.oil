@@ -1,0 +1,28 @@
+const N: u64 = 2;
+fn revise(input: result<[u64; N], u64>, i: u64) -> result<[u64; N], u64> {
+    let a = try input;
+    let b = try (array_set(a, i, wrap_add(a[0], a[1]),));
+    ok(b)
+}
+
+fn show(label: bytes, r: result<[u64; N], u64>) -> unit needs { stdout } {
+    write(label);
+    match r {
+        ok(copy) {
+            print(copy[N - 1])
+        }
+        err(index) {
+            print(index)
+        }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let a = [10, 20];
+    let hit: result<[u64; N], u64>= array_set(a, 0, 22);
+    show("🌱 ", revise(hit, 1));
+    let miss: result<[u64; N], u64> = array_set(a, 18446744073709551615, 0);
+    show("miss ", revise(miss, 1));
+    show("end ", revise(array_set(a, 0, 22), N));
+    print(a[1])
+}

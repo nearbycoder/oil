@@ -139,9 +139,13 @@ fn measure(depth: u64, i: u64, k: u64) -> unit needs { native } {
             add_to(wrap_add(1000000, i), 72057594037927936)
         }
     };
+    // Allow a break after a typed binding, including a joined >=. A
+    // comparison keeps its original operator tag and stays inline.
+    let assignment = (k == 262 && width(i) == 2) || (k == 61 && kind(cell(6)) == 262);
     // An arm guard follows a parenthesized binding. The last three
     // non-comment tokens are '(', the binding and ')'.
-    if (k == 256 && kind(cell(6)) == 41 && kind(cell(9)) == 40 && is_word(i, "if")) ||
+    if assignment ||
+        (k == 256 && kind(cell(6)) == 41 && kind(cell(9)) == 40 && is_word(i, "if")) ||
         (cell(10) != 0 && constant_break(k) && wrap_add(start_of(i), width(i)) >= cell(31)) {
         add_to(wrap_add(1000000, i), 72057594037927936)
     };
@@ -248,6 +252,11 @@ fn groups() -> unit needs { native, stdout } {
         if k == 58 && depth != 0 && kind(opener(depth)) == 40 &&
             (cell(metadata(opener(depth))) & 268435456) == 0 {
             set(metadata(i), opener(depth))
+        };
+        // A fold's initializer ends before its body. Remember the "with"
+        // across comments so its '=' cannot indent the following block.
+        if k == 61 && is_word(cell(7), "with") {
+            set(metadata(i), cell(7))
         };
         if k != 258 {
             if k == 256 && kind(cell(6)) == 61 && is_word(cell(9), "let") && is_word(i, "try") {

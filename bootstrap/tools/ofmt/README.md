@@ -216,7 +216,10 @@ with schema `oil.compact.v1` and omit `tokens`.
   such as `result < limit` keeps its spaces. For an assignment, prefer
   `let r: result<bool, bytes> = ok(true);`. If the input joins the
   closing angle and equals sign as `>=`, the formatter preserves that
-  single token. Use `borrow data: slice` and `borrow view = data;` for
+  single token. A checked update can bind `result<[u64; N], u64>`.
+  When the line cannot fit through `array_set(`, the call moves to
+  an indented line after the assignment. Its arguments wrap independently.
+  Use `borrow data: slice` and `borrow view = data;` for
   a read-only parameter and local binding.
 - Format option annotations as `option<bytes>`, including concrete fields
   such as `record Row<T>(data: T, caption: option<bytes>);`. Keep an explicit
@@ -242,7 +245,8 @@ with schema `oil.compact.v1` and omit `tokens`.
   compact.
 - A comment after an operator indents the next operand by one level.
   A parenthesized continuation keeps that indent through nested
-  blocks and releases it at the matching parenthesis.
+  blocks and releases it at the matching parenthesis. A `match` continued
+  after `=`, `>=` or `try` keeps the indent through its closing brace.
 - Accept at most 2 MiB each of source and formatted output, 1,048,576
   tokens including comments and 2,048 nested delimiter pairs. Each checked
   bound is independent. Inputs fitting these budgets can still exceed
@@ -272,13 +276,18 @@ The [private functions example](../../tests/private-functions/) checks
 that two modules keep their own callbacks and generic helpers. Error
 cases map compact diagnostics back to the original and formatted files,
 including array length and index errors and the argument and parameter
-spans of private generic calls and mismatched array arguments.
+spans of private generic calls, mismatched arrays and nested `array_set`
+calls passed to another module.
 It also checks generated programs, multi-file model replays and byte-identical
 rebuilds of the compiler and formatter in both modes. Copies stay in memory
 or a temporary directory.
 
 The record tests check typed bindings, constructors, field access and a
-record-valued fold. The [nested array reads](tests/arrays.oil),
+record-valued fold. With an emulator, both seeds build six source variants
+of the [checked updates](tests/array-set.oil) and the
+[evaluation trace](../../tests/array-set/update.oil) for each Linux target.
+The suite checks identical images per target and runs the compact builds.
+The [nested array reads](tests/arrays.oil),
 [array window](../../tests/native-arrays/window.oil),
 [unsigned integer example](tests/unsigned.oil),
 [signed widths](../../tests/signed-narrow/samples.oil),

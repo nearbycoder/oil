@@ -1,3 +1,9 @@
+// Cell 20 holds the indentation to carry through a multiline group.
+// A binding can continue through a block, such as the arms of a match.
+// A wrapped condition ends before its body.
+const CONTINUATION: u64 = 33554432;
+const BINDING_CONTINUATION: u64 = CONTINUATION | 1073741824;
+
 // Write only into the pending span. A delimiter, string or size error
 // leaves stdout empty, even when it occurs near the end of a module.
 fn put(c: u64) -> unit needs { native, stdout } {
@@ -132,6 +138,11 @@ fn paren_tail(i: u64, next: u64) -> u64 needs { native } {
     }
 }
 
+fn mark_layout(i: u64, flags: u64) -> unit needs { native } {
+    add_to(metadata(i), flags);
+    add_to(metadata(partner(i)), flags)
+}
+
 // Expand a comma list if its closing delimiter would pass the target column.
 // Comments inside a list need a separate line even when its width is short.
 fn choose_layout(i: u64) -> unit needs { native } {
@@ -150,28 +161,26 @@ fn choose_layout(i: u64) -> unit needs { native } {
     let split = (info & 8388608) != 0 || split_args || split_tail || split_type;
     // Even an inline wrapper can contain a multiline expression. Carry
     // the continuation once, through the outermost such wrapper.
-    let carry = cell(20) == 1 && (split || (info & 67108864) != 0);
+    let carry = cell(20) != 0 && (split || (info & 67108864) != 0);
     if split || carry {
         let line_flag = if split {
             16777216
         } else {
             0
         };
-        let flags = if carry {
-            set(20, 0);
-            line_flag | 33554432
+        if carry {
+            mark_layout(i, line_flag | cell(20));
+            set(20, 0)
         } else {
-            line_flag
-        };
-        add_to(metadata(i), flags);
-        add_to(metadata(partner(i)), flags)
+            mark_layout(i, line_flag)
+        }
     }
 }
 
 // A call on a continuation line aligns its closing parenthesis with
 // that line. The continuation must not leak into subsequent statements.
 fn continuation_indent(i: u64) -> u64 needs { native } {
-    (cell(metadata(i)) / 33554432) & 1
+    (cell(metadata(i)) / CONTINUATION) & 1
 }
 
 fn opens_block(i: u64, k: u64) -> bool needs { native } {
@@ -256,18 +265,21 @@ fn line_count(i: u64, depth: u64, k: u64, closer: bool) -> u64 needs { native } 
     }
 }
 
-// At a constant's '=' first try to fit the whole initializer. Otherwise
-// measure only the next term, skipping grouped expressions by their flat
-// widths. This avoids rescanning a long chain at every operator.
+// At a constant's '=' first try to fit the whole initializer. After a
+// type argument list, leave room through the opening '(' of a call.
+// Its arguments wrap independently. Otherwise measure only the next
+// term to avoid rescanning a long chain at every operator.
 fn wrap_expression(i: u64, indent: u64) -> bool needs { native } {
-    let initializer = kind(wrap_sub(i, 1)) == 61;
+    let prior = kind(wrap_sub(i, 1));
+    let typed = prior == 262 || (prior == 61 && kind(wrap_sub(i, 2)) == 262);
+    let initializer = prior == 61 || typed;
     set(18, i);
     set(19, 0);
     while cell(18) <= cell(4) && cell(19) <= cell(22) {
         let j = cell(18);
         let k = kind(j);
-        if (!initializer && expression_break(j)) || k == 123 || closing(k) || k == 44 ||
-            k == 59 || k == 258 {
+        if (!initializer && expression_break(j)) || (typed && k == 40) || k == 123 ||
+            closing(k) || k == 44 || k == 59 || k == 258 {
             if k != 258 && k != 125 {
                 if space_before(j) {
                     add_to(19, 1)
@@ -291,6 +303,18 @@ fn wrap_expression(i: u64, indent: u64) -> bool needs { native } {
     let column = wrap_sub(cell(2), cell(12));
     let continuation = wrap_mul(wrap_add(indent, 1), 4);
     wrap_add(column, cell(19)) > cell(22) && column >= continuation
+}
+
+// A joined >= closing an annotation includes the binding's assignment.
+// The '=' in a fold has a partner pointing back to its 'with' instead.
+fn continuation_flags(i: u64) -> u64 needs { native } {
+    let k = kind(i);
+    if (k == 61 && partner(i) == 0) || (k == 256 && propagates(i)) ||
+        (k == 262 && width(i) == 2) {
+        BINDING_CONTINUATION
+    } else {
+        CONTINUATION
+    }
 }
 
 // A comment can interrupt an expression after an operator or a field label.
@@ -320,15 +344,15 @@ fn layout() -> unit needs { native, stdout } {
                 if k == 46 || (k == 91 && takes_suffix(cell(6))) ||
                     (k == 256 && expression_break(i)) || (pending_operand(cell(6)) && !closer) {
                     newline(n, wrap_add(indent, 1));
-                    set(20, 1)
+                    set(20, continuation_flags(cell(6)))
                 } else {
                     newline(n, indent);
-                    set(20, continuation_indent(i))
+                    set(20, 0)
                 }
             } else {
                 if expression_break(t) && k != 258 && wrap_expression(i, indent) {
                     newline(1, wrap_add(indent, 1));
-                    set(20, 1)
+                    set(20, continuation_flags(t))
                 } else {
                     if space_before(i) {
                         put(32)
@@ -338,6 +362,10 @@ fn layout() -> unit needs { native, stdout } {
         };
         if k == 40 || k == 91 || k == 261 || (k == 123 && effect(i)) {
             choose_layout(i)
+        };
+        if k == 123 && !effect(i) && cell(20) == BINDING_CONTINUATION {
+            mark_layout(i, cell(20));
+            set(20, 0)
         };
         // A top-level enum already has block indentation. The four bytes
         // of "{ " and " }" in the flat width become four leading spaces.
@@ -358,7 +386,7 @@ fn layout() -> unit needs { native, stdout } {
                 wrap_add(indent, continuation_indent(i))
             } else {
                 if continuation_indent(i) == 1 {
-                    set(20, 1)
+                    set(20, cell(metadata(i)) & BINDING_CONTINUATION)
                 };
                 wrap_sub(indent, continuation_indent(i))
             }

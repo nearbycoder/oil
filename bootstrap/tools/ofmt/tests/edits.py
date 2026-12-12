@@ -89,6 +89,9 @@ def verify(command):
     case(b"fn flip(a:[u64 // type \xff  \r\n;WIDTH])->[u64;// size\nWIDTH]{"
          b"[a[WIDTH-// last\n1],a[0],]}fn f()->u64{[flip([1,2]) [0], // row\n"
          b"[3,4] // keep ] ;\r\n[1],] [0]}", "--width", "40", "--crlf")
+    case(b"let r:result<[u64;// count\r\nN],u64>=// write\n"
+         b"match array_set(a,i,wrap_add(a[0],1)){ok(b){ok(b)}err(i){err(i)}};"
+         b"let b=try(r);ok(b)", "--width", "40", "--crlf")
     case(b"use math;record Point(x:u64,y:u64 [0 ..= 10],on:bool);record Flag(on:bool);"
          b"fn keep(p:Point)->Flag{let q:Point=Point(p .x,p.y,p.on);Flag(q .// enabled\non)}",
          "--width", "40", "--crlf")

@@ -7,6 +7,8 @@ from pathlib import Path
 
 from corpus import tokens
 
+STRICT = ("--must-use", "--strict-borrows")
+
 
 def perturb(source, rng):
     pieces = []
@@ -74,7 +76,7 @@ def diagnostics(work, compiler, formatter):
     def check(files, flag):
         for path, data in files.items():
             path.write_bytes(data)
-        rows = json.loads(run(compiler, ["check", "--json", flag, entry], 2))["diagnostics"]
+        rows = json.loads(run(compiler, ["check", "--json", flag, *STRICT, entry], 2))["diagnostics"]
         if flag == "--detail":
             issue, = rows
             rows = [issue, issue["declaration"]]
@@ -144,6 +146,14 @@ def diagnostics(work, compiler, formatter):
         (b"fn f()->u64{[[1,2][@(WIDTH-1)+1],3][0]}", "range", "array index out of bounds"),
         (b"fn f()->u64{[1][0 // subtract\n@-1]}", "range", "possible underflow"),
         (b"fn f()->u64{[1][(18446744073709551615@+1)%2]}", "range", "possible addition overflow"),
+        (b"fn f(r:result<// payload\r\n@[u64;8],u64>)->unit{}", "check", "invalid result payload type"),
+        (b"fn f(a:[u64;8])->unit{let r=array_set(@a,8,1);}", "check",
+         "array_set result supports at most 7 elements"),
+        (b"fn f()->unit{let r:result<[u64;WIDTH],u64>=array_set([0],0,1)@;}",
+         "check", "binding type mismatch"),
+        (b"fn f()->unit{let r=array_set([1], // index\n@false,42);}", "check", "array index must be u64"),
+        (b"fn f()->unit{let r=array_set([1],0, // value\r\n@false);}", "check", "array replacement type mismatch"),
+        (b"fn f()->result<u64,bool>{let a=@try array_set([1],0,2);ok(a[0])}", "check", "try error type mismatch"),
     ]:
         prefix, suffix = (b"const WIDTH:u64=2;// \xce\xbb\r\n" + fragment).split(b"@")
         issue, = compare({entry: prefix + suffix + b"fn main()->unit{}"}, "--all")
@@ -157,13 +167,28 @@ def diagnostics(work, compiler, formatter):
                                                  len(head), len(head + bad)), issue
     assert head[decl["byte"]:decl["endByte"]] == b"b", decl
 
+    # The nested call follows a four-byte scalar and spans multiple lines.
+    # The parameter uses the imported file's map.
+    head = 'use owner;\r\nfn main()->unit{inspect("🌱",'.encode()
+    bad = b"array_set([1,2,3], // index\r\n0,wrap_add([40,1][0],2),)"
+    helper = (b"fn inspect(label:bytes,receipt:result<[u64;2],u64>)->unit{"
+              b"match receipt{ok(a){}err(i){}}}")
+    issue, decl = compare({entry: head + bad + b")}", owner: helper}, "--detail")
+    assert (issue["code"], issue["callee"], issue["argumentIndex"], issue["parameter"],
+            issue["expectedType"], issue["actualType"]) == (
+        "call.type", "inspect", 1, "receipt", "result<[u64;2],u64>", "result<[u64;3],u64>"), issue
+    assert (issue["file"], issue["byte"], issue["endByte"]) == (str(entry), len(head), len(head + bad)), issue
+    start = helper.index(b"receipt")
+    assert (decl["file"], decl["byte"], decl["endByte"]) == (str(owner), start, start + len(b"receipt")), decl
+
 
 def verify(temp, host, other, emulator):
     work = Path(temp)
     compiler = work / "compiler"
     diagnostics(work, [compiler], [work / host])
     if emulator:
-        diagnostics(work, [emulator, f"seeds/oil-linux-{other}"], [emulator, work / other])
+        cross = [emulator, f"seeds/oil-linux-{other}"]
+        diagnostics(work, cross, [emulator, work / other])
     print("Mapped compact private function and array diagnostics to original and formatted source spans")
     rng = random.Random(1963)
     program, expected = generated()
@@ -207,6 +232,10 @@ def verify(temp, host, other, emulator):
     for name, path, output in [
         ("window", "tests/native-arrays/window.oil", b"10\n20\n30\n20\n18446744073709551615\n0\n2\n0\n7\n42\n"),
         ("arrays", "tools/ofmt/tests/arrays.oil", b"42\n32\n32\n"),
+        ("array-set", "tools/ofmt/tests/array-set.oil", "🌱 42\nmiss 18446744073709551615\nend 2\n20\n".encode()),
+        ("update", "tests/array-set/update.oil",
+         b"ABCIV! ok 10 42 30\nABCIV err 18446744073709551615\nABCIABCIV! ok 10 20 18446744073709551615\n"
+         b" ok 10 20 30\n ok 10 20 30\n err 18446744073709551615\n"),
     ]:
         cases.append((name, "build", (Path(path).read_bytes(),), (), 0))
         examples[name] = output
@@ -222,7 +251,7 @@ def verify(temp, host, other, emulator):
             command = [work / host, "--compact"]
             compact = subprocess.check_output(command, input=shuffled, timeout=15)
             assert compact == subprocess.check_output(command, input=source, timeout=15), name
-            if name == "arrays":
+            if name in ("arrays", "array-set"):
                 assert checked_format([work / host], compact, name) == source
             for tag, payload in zip(versions, (source, canonical, shuffled, formatted, windows, compact)):
                 if name in modules:
@@ -237,13 +266,18 @@ def verify(temp, host, other, emulator):
                 if name not in modules or index == 0:
                     versions[tag].append(path)
         outputs = []
+        flags = STRICT if name in ("array-set", "update") else ()
         for arch in (host, other):
             images = []
             for tag, paths in versions.items():
                 exe = work / f"{name}-{tag}-{arch}"
-                subprocess.run([compiler, verb, *paths, "-o", exe, "--target", f"linux-{arch}"],
+                subprocess.run([compiler, verb, *flags, *paths, "-o", exe, "--target", f"linux-{arch}"],
                                check=True, timeout=15)
                 images.append(exe.read_bytes())
+                if flags and emulator:
+                    second = work / f"cross-{name}-{tag}-{arch}"
+                    run(cross, [verb, *flags, *paths, "-o", second, "--target", f"linux-{arch}"], 0)
+                    assert second.read_bytes() == images[-1], (name, tag, arch)
             assert all(image == images[0] for image in images), (name, arch)
             if arch != host and not emulator:
                 continue
@@ -266,7 +300,7 @@ def verify(temp, host, other, emulator):
                     assert json.loads(trace)["trace"] == report["trace"]
             outputs.append(output)
         assert outputs[0] == outputs[-1], name
-    print("Verified imports, private helpers, constants, native arrays, unsigned bounds, borrowed slices, "
+    print("Verified imports, private helpers, constants, native arrays, array_set, unsigned bounds, borrowed slices, "
           "typed results, options, option fields, generic records, updates, try, effects, folds, loops, match guards, "
           "signed arithmetic, wildcards and replay after formatting and compaction")
 

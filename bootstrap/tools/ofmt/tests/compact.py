@@ -54,6 +54,15 @@ def verify(command):
     case(arrays, projection)
     case(invoke(arrays, "--width", "40", "--crlf"), projection)
     case(invoke(projection), projection)
+    # A joined >= has one native row. Keep the two rows when a comment
+    # separates the angle and assignment, even next to an ordinary >=.
+    updates = (b"let r:result < [u64; // width\r\n N],u64 >= array_set(a,i,wrap_add(a[0],2),);"
+               b"let s:result<[u64;N],u64> // bind\n =r;let b=try(s);b[0] >= i")
+    projection = (b"let r:result<[u64;N],u64>=array_set(a,i,wrap_add(a[0],2),);"
+                  b"let s:result<[u64;N],u64> =r;let b=try(s);b[0]>=i")
+    case(updates, projection)
+    case(invoke(updates, "--width", "40", "--crlf"), projection)
+    case(invoke(projection), projection)
     # Check the native map on both sides of a pretty-print pass. Include
     # both kinds of minus before either spelling of the closing angle.
     fragments = b"..= =; ..= ==; ..== =; ..=== ==; ..====; R(. . =); ..= // gap\n ==;"

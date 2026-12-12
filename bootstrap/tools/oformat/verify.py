@@ -136,15 +136,20 @@ def examples():
         ('fn flip(a: [u64 // 🌱 ; ]  \r\n; WIDTH])->[u64;// π\nWIDTH]{[a[WIDTH-1],a[0],]}'
          'fn f()->u64{let a:[u64;\n\n2]=[1,2];[flip(a) // index 🧮\r\n[0],'
          '[3,4] [1],] // select\n[ WIDTH -// last\r\n1 ]}').encode(),
+        ('write("🌱");let r:result<[u64;// width π\r\nN],u64>=// update\n'
+         'match array_set(a,i,wrap_add(a[0],1)){ok(b){ok(b)}err(i){err(i)}};'
+         'let b=try(r);show("🍵",array_set(b,0,b[1]))').encode(),
         b"match e{E.V(n)if n<p.y{some(n)}E// fallback\n.V(n){none}}",
     ):
         check(source, version=-(1 << 31), again=True)
         check(source, "--width", "40", "--crlf", version=(1 << 31)-1, ascii=True, again=True)
     check(b"a+b", "--crlf", "--width", "240", version=0, path="x" * 4096)
-    arrays = Path("tools/ofmt/tests/arrays.oil").read_bytes()
-    compact = subprocess.check_output([formatter, "--compact"], input=arrays, timeout=10)
-    assert subprocess.check_output([formatter], input=compact, timeout=10) == arrays
-    assert check(compact, again=True) > 0
+    for name in ("arrays", "array-set"):
+        arrays = Path("tools/ofmt/tests", name + ".oil").read_bytes()
+        compact = subprocess.check_output([formatter, "--compact"], input=arrays, timeout=10)
+        assert subprocess.check_output([formatter], input=compact, timeout=10) == arrays
+        assert check(compact, again=True) > 0
+        assert check(compact, "--width", "40", "--crlf", ascii=True, again=True) > 0
     # Escapes in identity fields and keys must compare by decoded value.
     raw = encode(request(b"x", version=0)).replace(b'"uri"', b'"ur\\u0069"', 1)
     raw = raw.replace("🌱".encode(), b"\\ud83c\\udf31", 1).replace(b'"version":0', b'"version":-0', 1)
@@ -209,6 +214,8 @@ def errors():
         assert 0 <= problem["byte"] <= len(source)
     source = "let a:[u64;2]=[[1,2] // 🌱 ]\r\n[0),3];".encode()
     assert refused(request(source), "groups")["byte"] == source.index(b")")
+    source = 'write("🌱");let r:result<[u64;2],u64>=array_set([1,2],0,wrap_add(4,2]);'.encode()
+    assert refused(request(source), "groups")["byte"] == source.rindex(b"]")
     usage = b"Usage: oformat [--width N] [--crlf] < request.json\n"
     for cmd in commands:
         for flags in (["--check"], ["file"], ["--width"], ["--width", "039"], ["--width", "241"],

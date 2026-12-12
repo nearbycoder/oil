@@ -237,6 +237,38 @@ def native_arrays():
         canonical(header + body, (split if size > 48 else header) + body, ("--width", "48"))
 
 
+def array_results():
+    narrow = ("--width", "40")
+    canonical(b"fn put(r:result<[u64;N],u64>,i:u64)->result<[u64;N],u64>{"
+              b"let a=try r;array_set(a,i,a[N-1],)}",
+              b"fn put(\n    r: result<[u64; N], u64>,\n    i: u64\n) -> result<[u64; N], u64> {\n"
+              b"    let a = try r;\n    array_set(a, i, a[N - 1],)\n}\n", narrow)
+    # The joined spelling puts '(' in column 40. The separate '=' costs
+    # one more byte, so the whole call moves to a continuation.
+    canonical(b"let r:result<[u64;N],u64>=array_set(a,i,42);",
+              b"let r: result<[u64; N], u64>= array_set(\n    a,\n    i,\n    42\n);\n", narrow)
+    canonical(b"let r:result<[u64;N],u64> =array_set(a,i,42);",
+              b"let r: result<[u64; N], u64> =\n    array_set(a, i, 42);\n", narrow)
+    canonical(b"let r:result<[u64;N],u64>=match array_set(a,i,v){ok(x){ok(x)}err(i){err(i)}};use_r(r)",
+              b"let r: result<[u64; N], u64>=\n    match array_set(a, i, v) {\n"
+              b"        ok(x) {\n            ok(x)\n        }\n        err(i) {\n"
+              b"            err(i)\n        }\n    };\nuse_r(r)\n", narrow)
+    # The match stays on the continuation through a wrapped subject call.
+    # Its closing brace releases the indent before the next statement.
+    for prefix, expected in [(b"let r:result<[u64;N],u64>=", b"let r: result<[u64; N], u64>="),
+                             (b"let r:result<[u64;N],u64> =", b"let r: result<[u64; N], u64> ="),
+                             (b"let r=try", b"let r = try")]:
+        canonical(prefix + b"// copy\nmatch array_set([10,20],i,wrap_add(1,2)){"
+                  b"ok(a){array_set(a,0,a[1])}err(i){retry(i)}};consume(r)",
+                  expected + b" // copy\n    match array_set(\n        [10, 20],\n"
+                  b"        i,\n        wrap_add(1, 2)\n    ) {\n"
+                  b"        ok(a) {\n            array_set(a, 0, a[1])\n        }\n"
+                  b"        err(i) {\n            retry(i)\n        }\n    };\nconsume(r)\n", narrow)
+    canonical(b"fold i in range(2)with r=// seed\nok([1,2]){let a=try r;array_set(a,i,42)}",
+              b"fold i in range(2) with r = // seed\n    ok([1, 2]) {\n"
+              b"    let a = try r;\n    array_set(a, i, 42)\n}\n")
+
+
 def integer_bounds():
     # The same spelling can be a type, parameter, function, field or local.
     canonical(b"record Packet(u8:u8 [ 1 ..= 127 ],count:u16,length:u32 [ 0 ..=65535 ]);"
@@ -529,6 +561,7 @@ def formatting():
     private_functions()
     constants()
     native_arrays()
+    array_results()
     integer_bounds()
     records()
     labeled_records()
