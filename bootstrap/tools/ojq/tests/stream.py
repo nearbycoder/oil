@@ -79,6 +79,32 @@ def verify(executable, runner):
             ]:
                 compare(["-nc", expression], data)
 
+        for data in roots:
+            compare(["-c", "fromstream(tostream)"], data)
+            compare(["-nc", "--stream", "fromstream(inputs)"], data)
+            compare(["-nc", "--stream", "fromstream(1 | truncate_stream(inputs))"], data)
+        for data in [
+            b'[[0],1]',
+            b'[[1]]',
+            b'[["a",0],1]\n[["a",1],2]\n[["a",1]]\n[["a"]]',
+            b'[[3],"x"]\n[[3]]',
+            b'[[3],1] [[1],2] [[-1],3] [[1]]',
+            b'[[1.5],true]\n[[1.5]]',
+            b'[["a"],[{"x":1}]]\n[["a",0,"x"],true]\n[["a"]]',
+            b'[["a"],1] [["a"],2] [["a"]]\n[[],null] [[0],3] [[0]]',
+            b'[[0],1]\n[[],false] [[1]]',
+            b'[[0],null] [[0,"x"],99] [[0]]',
+            b'[[0],false] [[0]] [[],0] [[],{}]',
+        ]:
+            compare(["-nc", "fromstream(inputs)"], data)
+        for data in [
+            b'[[0],1]\n[[0,"x"],true]',
+            b'[[true],1]',
+            b'[[-1],1]',
+            b'["invalid",[]]',
+        ]:
+            compare(["-nc", "try fromstream(inputs) catch type"], data)
+
     print(f"{executable.name}: {count} streaming comparisons passed")
 
 
