@@ -1,4 +1,5 @@
 fn main() -> unit needs { native, args, stdin, stdout, stderr } {
     options();
-    prefix(cell(0), cell(1) == 1, 10)
+    if cell(4) == 2 { print("==> 'standard input' <==") };
+    prefix(cell(0), cell(1) == 1, cell(3))
 }

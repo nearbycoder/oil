@@ -20,3 +20,9 @@ returns without reading. Unterminated lines and embedded NULs are preserved.
 Verification uses Python 3 and GNU head, with temporary builds for both
 architectures. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to run
 the same checks for the other architecture.
+
+`-z` or `--zero-terminated` selects NUL-delimited records. `-q` suppresses
+headers and `-v` forces them. Short flags can be combined, for example
+`-vzn2`. The last count and the last header flag win. Long options accept
+unambiguous abbreviations, separate counts and attached counts with `=`.
+Use `--help` for a summary.

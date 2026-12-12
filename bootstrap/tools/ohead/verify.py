@@ -63,6 +63,22 @@ def prefixes():
     short_reads(["-n0"], [])
 
 
+def options():
+    data = b"one\n\0\0\xffa\nb\0last" * 12
+    for args in (["-z"], ["-zn2"], ["-vzn", "3"], ["-z", "--bytes=4"],
+                 ["--zero-terminated", "--lines", "20"], ["-n2", "--b=1"],
+                 ["--zero", "--l=2"], ["-vqv", "-c0"], ["-v", "--quiet"],
+                 ["--verbose", "--silent"], ["--verb", "--", "-"],
+                 ["--ver"], ["--verbose=true"], ["--lines="], ["--bytes"],
+                 ["--unknown"], ["--=42"], ["-zc-"], ["-nz1"], ["-qz!"]):
+        compare(args, data)
+    compare(["-zn2"], b"a" * 131071 + b"\0\0more")
+    short_reads(["-zn2"], [b"\n", b"\0xyz", b"\0"])
+    for option, fragment in [("--help", b"--lines"), ("--version", b"ohead")]:
+        assert fragment in subprocess.check_output([*COMMAND, option], timeout=5)
+
+
 if __name__ == "__main__":
     prefixes()
+    options()
     print("ohead differential checks passed", *COMMAND)

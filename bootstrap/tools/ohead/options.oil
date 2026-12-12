@@ -1,4 +1,5 @@
-// Configuration: 0 count, 1 byte mode, 2 next argument.
+// Configuration: 0 count, 1 byte mode, 2 next argument, 3 delimiter,
+// 4 header policy (auto, quiet, verbose), 5 end of options.
 fn set(slot: u64, value: u64) -> unit needs { native } {
     let saved = put_cell(slot, value);
 }
@@ -22,23 +23,99 @@ fn decimal(word: bytes, start: u64) -> u64 needs { native, stderr } {
     }
 }
 
-fn options() -> unit needs { native, args, stderr } {
+// An attached value consumes the rest of its option. Otherwise consume
+// exactly one more argument, even when that argument begins with '-'.
+fn count_option(index: u64, start: u64, attached: bool, by_byte: bool) -> unit needs { native, args, stderr } {
+    let value = if attached { index } else { wrap_add(index, 1) };
+    if value >= argc() { fail("ohead: missing count\n") };
+    set(0, decimal(arg(value), if attached { start } else { 0 }));
+    set(1, if by_byte { 1 } else { 0 });
+    set(2, wrap_add(value, 1))
+}
+
+fn flag(key: u64) -> unit needs { native, stderr } {
+    if key == 122 { set(3, 0) } else {
+        if key == 113 { set(4, 1) } else {
+            if key == 118 { set(4, 2) } else { fail("ohead: unknown option\n") }
+        }
+    }
+}
+
+fn short_options(word: bytes, index: u64) -> unit needs { native, args, stderr } {
+    let size = len(word);
+    let done = fold i in range(wrap_sub(size, 1)) with consumed = false {
+        if consumed { true } else {
+            let key = byte_or(word, wrap_add(i, 1), 0);
+            if key == 99 || key == 110 {
+                let next = wrap_add(i, 2);
+                count_option(index, next, next < size, key == 99);
+                true
+            } else {
+                flag(key);
+                false
+            }
+        }
+    };
+}
+
+// Long options accept unambiguous abbreviations. "--ver" can designate
+// either verbose or version, so both need a fourth letter.
+fn named(word: bytes, end: u64, name: bytes) -> bool {
+    end > 2 && end <= len(name) && fold i in range(end) with same = true {
+        same && byte_or(word, i, 0) == byte_or(name, i, 0)
+    }
+}
+
+fn help() -> unit needs { native, stdout } {
+    print("Usage: ohead [OPTION]...");
+    print("Print the first 10 lines of standard input.");
+    print("  -n, --lines=NUM       print NUM records");
+    print("  -c, --bytes=NUM       print NUM bytes");
+    print("  -z, --zero-terminated end records at NUL instead of newline");
+    print("  -q, --quiet, --silent suppress headers");
+    print("  -v, --verbose         always print headers");
+    process_exit(0)
+}
+
+fn long_option(word: bytes, index: u64) -> unit needs { native, args, stdout, stderr } {
+    let size = len(word);
+    let end = fold i in range(size) with first = size {
+        if i < first && byte_or(word, i, 0) == 61 { i } else { first }
+    };
+    let by_byte = named(word, end, "--bytes");
+    if by_byte || named(word, end, "--lines") {
+        count_option(index, wrap_add(end, 1), end < size, by_byte)
+    } else {
+        if end < size { fail("ohead: unexpected option value\n") };
+        if named(word, end, "--help") { help() };
+        if end >= 6 && named(word, end, "--version") {
+            print("ohead 1.0 (freestanding Oil)");
+            process_exit(0)
+        };
+        if named(word, end, "--zero-terminated") { flag(122) } else {
+            if named(word, end, "--quiet") || named(word, end, "--silent") { flag(113) } else {
+                if end >= 6 && named(word, end, "--verbose") { flag(118) } else {
+                    fail("ohead: unknown or ambiguous option\n")
+                }
+            }
+        }
+    }
+}
+
+fn options() -> unit needs { native, args, stdout, stderr } {
     set(0, 10);
+    set(3, 10);
     for i in range(argc()) {
         if i >= cell(2) {
             let word = arg(i);
-            let key = byte_or(word, 1, 0);
-            if byte_or(word, 0, 0) != 45 || (key != 110 && key != 99) {
-                fail("ohead: expected -n or -c and a count\n")
-            };
-            set(1, if key == 99 { 1 } else { 0 });
-            if len(word) > 2 {
-                set(0, decimal(word, 2))
+            if cell(5) == 1 || byte_or(word, 0, 0) != 45 || equal(word, "-") {
+                if !equal(word, "-") { fail("ohead: expected standard input\n") }
             } else {
-                let next = wrap_add(i, 1);
-                if next >= argc() { fail("ohead: missing count\n") };
-                set(0, decimal(arg(next), 0));
-                set(2, wrap_add(next, 1))
+                if equal(word, "--") { set(5, 1) } else {
+                    if byte_or(word, 1, 0) == 45 { long_option(word, i) } else {
+                        short_options(word, i)
+                    }
+                }
             }
         }
     }
