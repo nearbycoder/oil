@@ -66,8 +66,9 @@ in the C locale.
 in directory subtotals and the overall total. `--time=access` selects
 access time and `--time=status` selects inode change time. The
 [Oil calendar](../../lib/time/calendar.oil) handles leap days, ISO week
-years and dates before 1970. The initial directory and total timestamps
-are the Unix epoch, following GNU du. Use `--time-style=iso`, `long-iso`,
+years and dates before 1970. The grand total and the
+ancestors of the first completed record start at the Unix epoch, following
+GNU du. Later directories can report earlier timestamps. Use `--time-style=iso`, `long-iso`,
 `full-iso` or a custom format such as `--time-style=+%F=%T.%3N`.
 `TIME_STYLE` supplies a default when no explicit style is selected.
 The formatter accepts up to 4,095 format bytes.

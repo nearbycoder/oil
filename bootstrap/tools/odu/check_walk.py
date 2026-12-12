@@ -226,6 +226,22 @@ def timestamps(root):
     compare(root, "-bc", "--time", "--time-style=+%s.%N", "--files0-from=-", stdin=b"")
 
 
+def pre_epoch(root):
+    old = root / "old"
+    sub = old / "child"
+    sub.mkdir(parents=True)
+    leaf = sub / "leaf"
+    leaf.touch()
+    other = root / "prior"
+    other.touch()
+    for p, ns in [(old, -5000000000), (sub, -3000000000), (leaf, -2999999999), (other, -10)]:
+        os.utime(p, ns=(ns, ns))
+    for args in [("old",), ("prior", "old"), ("old/child/leaf", "old"),
+                 ("-l", "old", "old"), ("-Sl", "old", "old"), ("--exclude=leaf", "old"),
+                 ("--exclude=child", "old"), ("--exclude=leaf", "-S", "old")]:
+        compare(root, "-abc", "--time", "--time-style=+%s.%N", *args)
+
+
 def calendar_fields(root):
     path = root / "calendar"
     path.write_bytes(b"x")
@@ -349,6 +365,7 @@ if __name__ == "__main__":
         limits(Path(tmp))
         output(Path(tmp))
         timestamps(Path(tmp))
+        pre_epoch(Path(tmp))
         calendar_fields(Path(tmp))
         zones(Path(tmp))
     lab_cases()

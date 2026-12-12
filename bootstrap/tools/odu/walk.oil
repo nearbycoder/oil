@@ -1001,12 +1001,13 @@ fn du_accept(directory: bool, amount: u64) -> bool needs { native, stderr, stdou
     }
 }
 
-// GNU initializes directory and grand-total timestamps at the Unix
-// epoch. Pre-epoch leaf timestamps still print as signed seconds.
+// Compare statx seconds as signed bit patterns, then break ties by
+// nanoseconds. Only the grand total always starts at the Unix epoch.
 fn du_latest(target: u64, source: u64) -> unit needs { native } {
     let seconds = cell(source);
     let nanos = cell(wrap_add(source, 1));
-    if seconds < 9223372036854775808 && (seconds > cell(target) || (seconds == cell(target) && nanos > cell(wrap_add(target, 1)))) {
+    let newer = (seconds ^ 9223372036854775808) > (cell(target) ^ 9223372036854775808);
+    if newer || (seconds == cell(target) && nanos > cell(wrap_add(target, 1))) {
         odu_store(target, seconds);
         odu_store(wrap_add(target, 1), nanos)
     }
@@ -1014,6 +1015,20 @@ fn du_latest(target: u64, source: u64) -> unit needs { native } {
 
 fn du_finish(amount: u64, path_len: u64, directory: bool, source: u64) -> unit needs { native, stdout, stderr } {
     let parent = cell(22);
+    // GNU seeds only the ancestors of its first completed record with
+    // epoch subtotals. Empty and subsequent directories keep older dates.
+    if cell(64) != 0 && cell(69) == 0 {
+        odu_store(69, 1);
+        odu_store(25, parent);
+        while cell(25) != 0 {
+            let frame = cell(25);
+            if du_get(frame, 7) >= 9223372036854775808 {
+                odu_store(wrap_add(frame, 7), 0);
+                odu_store(wrap_add(frame, 8), 0)
+            };
+            odu_store(25, cell(frame))
+        }
+    };
     let show = if cell(14) == 0 { amount >= cell(13) } else { amount <= cell(13) };
     if show && (parent == 0 || directory || cell(2) != 0) && cell(23) <= cell(11) {
         du_print(amount, path_len, source)
@@ -1043,9 +1058,8 @@ fn du_push(path: bytes, path_len: u64, amount: u64) -> unit needs { native, fs, 
                 odu_store(wrap_add(frame, 5), cell(35));
                 odu_store(wrap_add(frame, 6), cell(36));
                 if cell(64) != 0 {
-                    odu_store(wrap_add(frame, 7), 0);
-                    odu_store(wrap_add(frame, 8), 0);
-                    du_latest(wrap_add(frame, 7), cell(64))
+                    odu_store(wrap_add(frame, 7), cell(cell(64)));
+                    odu_store(wrap_add(frame, 8), cell(wrap_add(cell(64), 1)))
                 };
                 odu_store(22, frame);
                 odu_store(23, wrap_add(cell(23), 1))
