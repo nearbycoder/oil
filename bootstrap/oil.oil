@@ -10,6 +10,7 @@
 // failed name buckets 1714688..1718783, borrow state 1718784..1718787,
 // last integer token and value 1718790..1718791,
 // must-use state 1718800..1718803, driver options 1718804..1718806,
+// current enum tag 1718807,
 // guard paths 1718820..1719331, slot bits 1719332..1719395,
 // constant initials 1719400..1719527, known local outcomes 1719528..1719591,
 // reachable build flag, retained count and forward edge flag 1719601..1719603,
@@ -1430,11 +1431,16 @@ fn intentional_discard(name: u64) -> bool needs { native } {
 }
 
 // bind clears every slot, including parameters, match payloads and
-// changing fold states. Only an immutable let with one reachable outcome
-// can establish true/ok/some (1) or false/err/none (2).
-fn remember_outcome(slot: u64) -> unit needs { native } {
-    if cell(1718801) != 0 && cell(1718802) == 0 { put(1719528, slot, 1) };
-    if cell(1718801) == 0 && cell(1718802) != 0 { put(1719528, slot, 2) }
+// changing fold states. An immutable let keeps a one-based enum tag
+// or a single reachable true/ok/some (1) or false/err/none (2) outcome.
+// Zero always means unknown.
+fn remember_outcome(slot: u64, ty: u64) -> unit needs { native } {
+    if is_enum(ty) { put(1719528, slot, cell(1718807)) } else {
+        if ty == 2 || is_option(ty) || is_result(ty) {
+            if cell(1718801) != 0 && cell(1718802) == 0 { put(1719528, slot, 1) };
+            if cell(1718801) == 0 && cell(1718802) != 0 { put(1719528, slot, 2) }
+        }
+    }
 }
 
 fn track_result(slot: u64, binding: bool) -> unit needs { native } {
@@ -1448,7 +1454,7 @@ fn read_outcome(v: u64, ty: u64) -> unit needs { native } {
     let tag = getn(1719528, slot);
     let used = if is_result(ty) { result_bit(slot) } else { 0 };
     both_paths(pending() & (18446744073709551615 ^ used));
-    if tag != 0 { known_path(tag == 1) }
+    if is_enum(ty) { set(1718807, tag) } else { if tag != 0 { known_path(tag == 1) } }
 }
 
 // Report only after the body passes type checking. Keep its first dropped
@@ -2229,7 +2235,8 @@ fn unbounded_type(t: u64) -> unit needs { native } {
 
 fn result_type(t: u64) -> unit needs { native } {
     unbounded_type(t);
-    if must_use() { both_paths(pending()) }
+    // An opaque result, including a call, cannot inherit its input's tag.
+    if must_use() { both_paths(pending()); set(1718807, 0) }
 }
 
 // A two-way branch saves its alternate entry in slot 13 until switching
@@ -2239,15 +2246,35 @@ fn arm_path() -> u64 needs { native } {
     add(1928736, sub(cell(8), 1721016) / 16)
 }
 
+// An enum has one pending mask, leaving slot 14 for the tag. Other
+// types keep the two masks for their separate outcomes.
+fn save_arm() -> unit needs { native } {
+    if is_enum(cell(9)) {
+        set(arm_path(), pending());
+        save(14, cell(1718807))
+    } else {
+        set(arm_path(), cell(1718801));
+        save(14, cell(1718802))
+    }
+}
+
 fn next_arm() -> unit needs { native } {
     let other = f(13);
-    set(arm_path(), cell(1718801));
-    save(14, cell(1718802));
+    save_arm();
     both_paths(other)
 }
 
 fn join_arms() -> unit needs { native } {
-    paths(cell(arm_path()) | cell(1718801), f(14) | cell(1718802))
+    let prior = cell(arm_path());
+    if is_enum(cell(9)) {
+        // Keep a tag only when every reachable arm agrees.
+        if prior != 0 {
+            if pending() == 0 { set(1718807, f(14)) } else {
+                if f(14) != cell(1718807) { set(1718807, 0) }
+            }
+        };
+        both_paths(prior | pending())
+    } else { paths(prior | cell(1718801), f(14) | cell(1718802)) }
 }
 
 fn expr(minimum: u64, expected: u64) -> unit needs { native, args, stdout } {
@@ -2791,7 +2818,7 @@ fn variant_match(s: u64) -> unit needs { native, args, stdout } {
         save(7, 0);
         save(8, 0); // Distinct tags tested so far.
         save(12, cell(1718785));
-        if must_use() { set(arm_path(), 0); save(14, 0) };
+        if must_use() { save(9, cell(1718807)); set(arm_path(), 0); save(14, 0) };
         state(56);
         variant_pattern()
     } else {
@@ -2803,11 +2830,7 @@ fn variant_match(s: u64) -> unit needs { native, args, stdout } {
             merge_bounds()
         };
         save_bounds();
-        if must_use() {
-            join_arms();
-            set(arm_path(), cell(1718801));
-            save(14, cell(1718802))
-        };
+        if must_use() { join_arms(); save_arm() };
         if at_word("}") {
             must(f(8) == 9 || f(4) == getn(f(3), 1), "missing match arm");
             inc(5);
@@ -2901,7 +2924,7 @@ fn header() -> unit needs { native, args, stdout } {
     set(1718785, 0);
     set(1718786, 0);
     set(1718787, 0);
-    if must_use() { both_paths(1); set(1718803, 0) };
+    if must_use() { both_paths(1); set(1718803, 0); set(1718807, 0) };
     set(73, 1);
     set(99, 0);
     set(124, 0); // Callback parameters in this header.
@@ -4356,9 +4379,13 @@ fn begin_call(t: u64, c: u64) -> unit needs { native, args, stdout } {
     let callback = callback_binding(t);
     let record_type = if callback != 0 || cell(97) == 0 || c < 65 || c > 90 { 0 } else { record_find(t) };
     let d = if record_type == 0 && callback == 0 { find_fn(t) } else { 0 };
-    if d == 0 && record_type == 0 && callback == 0 && (cell(96) == 0 || failed_name(t)) && !is_at(t, "print") && !is_at(t, "write") {
-        // A forward call needs the signature even for its first argument.
-        request_order()
+    if d == 0 && record_type == 0 && callback == 0 && (cell(96) == 0 || cell(114) != 0) &&
+        !is_at(t, "print") && !is_at(t, "write") {
+        // In --all, dependencies are already ordered. Report an unknown
+        // callee before a constructor label can be read as a local name.
+        if cell(96) == 0 || failed_name(t) { request_order() } else {
+            reject_body("unknown function", sub(pos(t), 10000))
+        }
     } else {
         let p = cell(8);
         let name = put_cell(wrap_add(p, 2), t);
@@ -4466,9 +4493,8 @@ fn check_argument_range(mask: u64, expected: u64) -> unit needs { native, args, 
 }
 
 fn indexed_argument(expected: u64, t: u64) -> unit needs { native, args, stdout } {
-    // In --all mode an unknown function or an excess argument has no
-    // formal type to compare. Let invoke_known report the call itself
-    // and resume at the next body. Neither path can emit a valid call.
+    // In --all mode an excess argument has no formal type to compare.
+    // Let invoke_known report the arity and resume at the next body.
     if !(cell(114) != 0 && no_parameter()) {
         if type_variable(expected) {
             infer_argument(expected, t)
@@ -4548,13 +4574,7 @@ fn variant_payload() -> unit needs { native, args, stdout } {
     let origins = cell(1718785);
     result_type(f(2));
     set(1718785, origins);
-    if must_use() {
-        // Only parentheses can separate a direct constructor from its
-        // match. Stop at a call, branch, nested match or any other frame.
-        save(4, sub(cell(8), 16));
-        while cell(f(4)) == 5 { save(4, sub(f(4), 16)) };
-        if cell(f(4)) == 52 { put(f(4), 9, add(i, 1)) }
-    };
+    if must_use() { set(1718807, add(i, 1)) };
     state(2)
 }
 
@@ -4703,9 +4723,6 @@ fn prefix() -> unit needs { native, args, stdout } {
                     expr(1, 0)
                 } else {
                     if c == 109 && eat("match") {
-                        // Zero means any enum tag. A direct constructor
-                        // records its one-based tag in this frame.
-                        if must_use() { save(9, 0) };
                         state(52);
                         expr(1, 0)
                     } else {
@@ -4930,7 +4947,8 @@ fn try_binding() -> unit needs { native, args, stdout } {
     if must_use() {
         // Failure skips to this block's end, preserving outer obligations.
         save(12, f(12) | leave_results(f(1), cell(1718802)));
-        both_paths(cell(1718801))
+        both_paths(cell(1718801));
+        set(1718807, 0) // The extracted payload has an unknown tag.
     };
     let error = payload_type(cell(9), false);
     let site = skip_tag(true);
@@ -5044,7 +5062,7 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
                 bind_value(f(2), cell(9), slot, cell(1718785));
                 if must_use() {
                     let ty = cell(9);
-                    if ty == 2 || is_option(ty) || is_result(ty) { remember_outcome(slot) };
+                    remember_outcome(slot, ty);
                     if is_result(ty) { track_result(slot, true) }
                 };
                 put(variable(slot), 3, cell(17));
@@ -5080,8 +5098,9 @@ fn loop_start() -> unit needs { native, args, stdout } {
     // path unless a positive lower bound proves at least one iteration.
     if must_use() {
         if f(4) == 1 && f(9) == 0 {
-            // An empty fold returns its initializer unchanged. Keep its
-            // two outcomes separate while checking the unreachable body.
+            // An empty fold returns its initializer unchanged. Slot 12
+            // no longer needs the lower bound, so keep its enum tag there.
+            save(12, cell(1718807));
             save(13, cell(1718801));
             save(14, cell(1718802))
         } else { save(13, if f(12) == 0 { pending() } else { 0 }) };
@@ -5202,7 +5221,10 @@ fn loops(s: u64) -> unit needs { native, args, stdout } {
             // removed. The fold state needs a fresh read on every visit.
             result_type(cell(9));
             if must_use() {
-                if f(4) == 1 && f(9) == 0 { paths(f(13), f(14)) } else {
+                if f(4) == 1 && f(9) == 0 {
+                    set(1718807, f(12));
+                    paths(f(13), f(14))
+                } else {
                     both_paths(leave_results(index, pending()) | f(13))
                 }
             };

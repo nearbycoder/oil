@@ -233,7 +233,9 @@ def direct_tags(compiler, tmp, host, targets):
     head = ("enum Event{A(bool),B(bool)} fn f(r:result)->unit{"
             "match Event.A(true){Event.A(x){let _discard_x=r;}")
     tail = "}} fn main()->unit{}"
-    path.write_text(head + "Event.B(y){}" + tail)
+    alias = ("fn alias(r:result)->unit{let a=Event.A(true);let b:Event=a;"
+             "match b{Event.A(x){let _discard_x=r;} _{}}}")
+    path.write_text(head + "Event.B(y){}" + tail + alias)
     assert check(compiler, "--must-use", "--json", path) == check(compiler, "--json", path)
     for target in targets:
         image = tmp / f"{host}-{target}-tag"
@@ -292,6 +294,57 @@ def direct_tags(compiler, tmp, host, targets):
     ])
 
 
+def enum_aliases(compiler, path):
+    # Check all assignments of tags to two arms and every subset of final
+    # arms reading r. The expected tags come from reachable paths only.
+    cases = []
+    for a, b, mask in itertools.product("AB", "AB", range(4)):
+        left, right = f"Action.{a}(1)", f"Action.{b}(2)"
+        initializers = [
+            ("if pick{left}else{right}", a + b),
+            ("if true{left}else{right}", a),
+            ("if false{left}else{right}", b),
+            ("match t{Action.A(x){left} _{right}}", a + b),
+            ("match fixed{Action.A(x) if false{right} Action.B(y){right} _{left}}", a),
+            ("match some(1){some(n){left}none{right}}", a),
+            ("match fetch(){ok(n){left}err(e){right}}", a + b),
+            ("fold i in range(0) with s=left{right}", a),
+        ]
+        for value, tags in initializers:
+            first = "use(r)" if mask & 1 else ""
+            second = "use(r)" if mask & 2 else ""
+            missing = any(not (first if tag == "A" else second) for tag in tags)
+            cases.append(f"fn alias{len(cases)}({'@' if missing else ''}r:result,pick:bool,t:Action)"
+                         f"->unit{{let fixed=Action.A(0);let left={left};let right={right};"
+                         f"let v:Action={value};let copy=((v));match copy{{"
+                         f"Action.A(x) if false{{use(r)}} Action.B(y){{{second}}} _{{{first}}}}}}}")
+    groups(compiler, path, cases)
+    groups(compiler, path, [
+        "fn direct(r:result)->unit{let a=Action.A(1);let b:Action=((a));"
+        "match b{Action.A(x){use(r)} _{}}}",
+        "fn guard(r:result)->unit{let a=Action.B(1);let b=a;"
+        "match b{Action.A(x){} Action.B(y) if valid(r){} _{}}}",
+        "fn nested(r:result,t:Action,b:bool)->unit{let a=Action.A(1);"
+        "let v=if b{match t{Action.B(n){a} _{Action.A(2)}}}else{a};"
+        "match v{Action.A(n){use(r)} _{}}}",
+        "fn exit(r:result,b:bool)->unit needs{native}{let a=if b{use(r);process_exit(0);"
+        "Action.B(1)}else{Action.A(2)};match a{Action.A(n){use(r)} _{}}}",
+        # Calls, payloads and changing fold states are opaque. Adjacent
+        # known constructors must not leak through an unknown expression.
+        "fn flip(t:Action)->Action{Action.B(1)}",
+        "fn call(@r:result)->unit{let a=flip(Action.A(1));match a{Action.A(n){use(r)} _{}}}",
+        "fn unknown(@r:result,t:Action)->unit{let a=Action.A(1);let b=t;"
+        "match b{Action.A(n){use(r)} _{}}}",
+        "fn reuse(@r:result,t:Action)->unit{let pair:result<Action,u64>=ok(t);"
+        "if true{let known=Action.B(1);};match pair{ok(a){let copy=a;"
+        "match copy{Action.B(n){use(r)} _{}}}err(e){use(r)}}}",
+        "fn extract(@r:result,t:Action)->result{let p:result<Action,u64>=ok(t);"
+        "let a=Action.A(1);let v=try p;match v{Action.A(n){use(r)} _{}};ok(1)}",
+        "fn changing(@r:result,n:u64)->unit{let a=fold i in range(n) with s=Action.A(1)"
+        "{Action.B(i)};match a{Action.B(x){use(r)} _{}}}",
+    ])
+
+
 def branches(compiler, path):
     # Compare joins and early exits against explicit path enumeration.
     actions = ["", "use(r)", "process_exit(0)", "use(r);process_exit(0)"]
@@ -326,7 +379,9 @@ def slots(compiler, path):
               "match Last.V7(1){Last.V7(x) if valid(r){} _{}}}")
     lone = ("fn lone(r:result)->unit{" + padding + "let a=1;let b=2;let c=3;"
             "match Last.V7(1){_{use(r)}}}")
-    path.write_text(variants + HEADER + guarded + direct + lone + "fn main()->unit{}")
+    alias = ("fn alias(r:result)->unit{" + padding + "let t=Last.V7(1);"
+             "match t{Last.V7(x) if valid(r){} _{}}}")
+    path.write_text(variants + HEADER + guarded + direct + lone + alias + "fn main()->unit{}")
     check(compiler, "--must-use", "--json", path)
     groups(compiler, path, [
         "fn all()->unit{" + full + "if true{use(v31)}}",
@@ -526,6 +581,7 @@ if __name__ == "__main__":
             bindings(compiler, tmp / "cases.oil")
             local_outcomes(compiler, tmp, host, targets)
             direct_tags(compiler, tmp, host, targets)
+            enum_aliases(compiler, tmp / "aliases.oil")
             branches(compiler, tmp / "cases.oil")
             slots(compiler, tmp / "cases.oil")
             diagnostics(compiler, tmp, targets)
@@ -533,4 +589,4 @@ if __name__ == "__main__":
             corpus(compiler)
             compare_images(compiler, tmp, host, targets, images)
             print(f"{host} passed must-use diagnostics, 256 branch combinations, 96 local outcomes, slot limits, "
-                  "192 enum outcomes, corpus and byte-identical builds with maps")
+                  "192 enum outcomes, 128 alias cases, corpus and byte-identical builds with maps")

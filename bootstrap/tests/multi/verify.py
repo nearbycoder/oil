@@ -130,6 +130,20 @@ fn main()->unit{let y=void;}""", ["unknown binding"] * 3)
 
 def boundaries(compiler, folder):
     path = folder / "app.oil"
+    # Even when a label matches a local, diagnose the misspelled
+    # constructor. Check the same name on a record update too.
+    points = folder / "points.oil"
+    points.write_text("record Point(x:u64);\nfn make(x:u64)->Point{Piont(x:x)}\n"
+                      "fn copy(p:Point)->Point{Piont(..p)}")
+    issues = expect(compiler, path, "use points;\nfn main()->unit{let p=make(1);}\n"
+                    "fn independent()->u64{1/0}",
+                    ["unknown function", "unknown function", "possible division by zero"])
+    data = points.read_bytes()
+    for issue, at in zip(issues[:2], [data.index(b"Piont"), data.rindex(b"Piont")]):
+        assert issue["file"] == str(points) and issue["byte"] == at, issue
+        assert issue["combinedByte"] == path.stat().st_size + 1 + at, issue
+    assert issues[2]["file"] == str(path) and issues[2]["line"] == 3, issues
+
     # The missing semicolon terminates recovery. The JSON array must still
     # close, retaining the first error and excluding the unvisited body.
     issues = expect(compiler, path, "fn a()->u64{missing}\nfn b()->u64{let y=1 2}\n"

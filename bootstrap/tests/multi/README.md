@@ -28,7 +28,8 @@ partial results and resumes at the next function in that order.
 | Check | Recoverable messages |
 | --- | --- |
 | Expression start and local lookup | `expected expression`, `unknown binding` |
-| Ordinary call after argument parsing | `unknown function`, `invalid arguments` for a wrong argument count, `missing effect` |
+| Call target before argument parsing | `unknown function`, including misspelled record constructors with labels or updates |
+| Ordinary call after argument parsing | `invalid arguments` for a wrong argument count, `missing effect` |
 | Infix operands | `operator type mismatch`, `invalid comparison`, `expected u64`, `logical operator expects bool` for the right operand |
 | Arithmetic | `possible division by zero` for division or remainder, `possible addition overflow`, `possible multiplication overflow`, `possible underflow` |
 | Local annotation and expression statement | `binding type mismatch`, `binding outside declared range`, `unused expression` |

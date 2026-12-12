@@ -60,16 +60,17 @@ variant. A failed `try` skips the rest of the innermost block. Direct
 `process_exit`, `fault` and `fault_status` calls end a path. Loop jumps
 leave only the scopes they cross.
 
-An immutable `let` keeps a known boolean value or an option or result tag
-when every reachable path agrees. A fold with an upper bound of zero
-returns its initializer unchanged. Parameters, pattern payloads and
-changing accumulators start with unknown outcomes.
+An immutable `let` keeps a known boolean value or an option, result or enum
+tag when every reachable path agrees. This includes aliases, parentheses
+and nested `if` and `match` expressions. A fold with an upper bound of zero
+returns its initializer unchanged.
 
-Matching a direct enum constructor such as `match Event.A(true)` limits
-pending reads to that tag, including through parentheses. A failed guard
-can still reach another arm for the same tag or a final wildcard. Other
-enum expressions, including named locals and calls, keep every tag possible.
-All arms still undergo type, effect and exhaustiveness checks.
+For example, after `let a=Event.A(true); let b=a;`, a match on `b` only
+tracks pending reads through the `Event.A` arms. A failed guard can still
+reach another arm for the same tag or a final wildcard. All arms undergo
+type, effect and exhaustiveness checks. Different reachable tags, calls,
+parameters, extracted payloads and changing accumulators leave the enum
+tag unknown, so the check considers every variant.
 
 The check considers a possible empty range unless the compiler proves
 a positive lower bound. It checks one possible body visit with a fresh
@@ -92,5 +93,5 @@ temporary compilers, or accepts a directory of staged Linux compilers as
 its first argument. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64
 to run both hosts. The suite checks diagnostic locations, 256 combinations
 of branches and exits, typed results, guards, loops, slot limits, imports,
-96 local outcome combinations, 192 enum outcomes, default behavior, failure
-before output and byte-identical images and maps.
+96 local outcome combinations, 192 enum outcomes, 128 enum alias cases,
+default behavior, failure before output and byte-identical images and maps.

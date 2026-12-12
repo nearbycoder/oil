@@ -124,7 +124,8 @@ class Compiler:
         s.expect("builtin_type", f"add(p, len(name)) <= {self.text},")
         self.tokens = s.number("tok", "if next > # {")
         self.token_base = s.number("token", "wrap_add(#, i)")
-        for fn, index in [("tok", "next"), ("pos", "i"), ("kind", "i"), ("size", "i")]:
+        for fn, index in [("tok", "next"), ("pos", "i"), ("kind", "i"), ("size", "i"),
+                          ("number", "t"), ("typename", "t"), ("prefix", "t")]:
             s.expect(fn, f"wrap_add({self.token_base}, {index})")
         s.expect("statements", "token(add(cell(4), cell(123)))",
                  f"last < token({self.tokens})", "inc(123)", "set(token(add(cell(4), cell(123)))")
@@ -195,6 +196,9 @@ class Compiler:
         s.expect("driver_options", "set(1718804, first)", "set(1718805, argc())")
         s.expect("driver_option", "set(1718806, cell(1718804))")
         m.cells("driver options", 1718804, 3, FRONTEND)
+        s.expect("result_type", "set(1718807, 0)")
+        s.expect("remember_outcome", "put(1719528, slot, cell(1718807))")
+        m.cells("known enum tag", 1718807)
         s.expect("guard_paths", "add(1718820, sub(entry, 1720448))")
         m.cells("guard paths", 1718820, slots * fields)
         s.expect("result_bit", "getn(1719332, slot)")
