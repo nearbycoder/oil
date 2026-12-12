@@ -80,8 +80,10 @@ the gate. `tracked` counts reachable result bindings subject to the rule,
   `null` if none was found. It may occur on another branch.
 * `exit` locates an uncovered exit. Its `kind` is `scope-end` for a closing
   brace or the token `try`, `process_exit`, `fault`, `fault_status`, `break`
-  or `continue`. An outer binding that survives a jump may be reported at
-  a later scope end.
+  or `continue`. For an exit inside a helper, `kind` is `call`, `callee`
+  names the helper and the location points to its call in the binding's
+  owner. An outer binding that survives a jump may be reported at a later
+  scope end.
 * `file` indexes `files` from zero. Paths retain their original spellings
   and stdin has a null path. `byte` and exclusive `endByte` are file-local.
   `combinedByte` includes separators. Lines and byte columns start at one.
@@ -106,7 +108,8 @@ Generic record labels and field names are separate from local bindings.
 Record updates evaluate their supplied values and the base expression.
 Pure callback parameters take precedence over a same-named function or
 builtin, including `process_exit`. Passing or forwarding a callback name
-does not discharge any result.
+does not discharge any result. Calling a pure callback evaluates its
+arguments, then produces an unknown value.
 
 A read discharges the binding on that path. Matching, trying, returning or
 evaluating a result as an argument counts. Copying to a new local transfers
@@ -123,6 +126,33 @@ that outcome. An immutable local keeps a known boolean or option or result
 tag when all reachable outcomes agree. A provably empty fold preserves
 the initializer's outcomes. Parameters, payloads and changing fold states
 start with unknown tags. Options introduce no result obligation.
+
+### Calls that can exit
+
+The worker checks every function, including unused private helpers.
+It resolves direct calls in the file containing the call name and visits
+callees before callers, including forward references. Each function
+records the possible returns and exits for each outcome of its first
+boolean, option or result parameter. This information passes through
+wrapper functions.
+
+```oil
+fn finish(cancel: bool, ticket: result) -> result needs { native } {
+    gate(cancel);
+    ticket
+}
+private fn gate(cancel: bool) -> unit needs { native } {
+    if cancel { process_exit(27) }
+}
+```
+
+Here `ticket` has a reachable read on the last line of `finish`'s body.
+The report points to `gate` because cancellation skips that read.
+Calling `gate(false)` would always reach the read. Calling `gate(true)`
+would leave `firstUse` null and make any later bindings unreachable.
+Another file's `private fn gate` has its own return and exit behavior.
+
+### Matches and loops
 
 Enum guards run in order for each variant. For example, in
 `Event.A(x) if valid(p) { ... }`, the read of `p` also covers the next
@@ -164,13 +194,11 @@ A result pending at entry can only be consumed during a visit, so one
 body visit covers possible pending outer bindings. Iteration locals
 start fresh.
 
-This is a bounded intraprocedural check. It treats unknown conditions as
-independent, so correlated conditions or guaranteed nonempty dynamic
-ranges can produce findings. It makes no termination proof, follows no
-callee exits and cannot verify what a callee does with an argument. A read
-counts at evaluation time even if a later argument exits. An empty error
-arm still reads its subject. Keep `olint --must-use` for swallowed-error
-checks and review intentional discards.
+The analysis does not prove termination or specialize on additional
+parameters. Joins can lose correlations between arguments and pending
+reads. A read counts at evaluation time even if a later argument exits.
+An empty error arm still reads its subject. Keep `olint --must-use` for
+swallowed-error checks and review intentional discards.
 
 ### Comparison with the compiler
 
@@ -178,11 +206,19 @@ The Linux compiler's [`--must-use`](../../tests/must-use/) check runs
 during `check` or `build`. The separate `oguard` report provides a first
 read and an uncovered exit, and can report several bindings in one body.
 The compiler's `--all` mode reports one issue per independent body.
-Both checks narrow a direct enum constructor to the known variant
-and remember that variant through immutable aliases, including paths
-through a wildcard. The compiler can prove numeric bounds for expressions
-such as `range(1 + 1)`. The worker treats arithmetic in the loop header as
-unknown, so it can report a possible empty iteration there.
+The following differences remain.
+
+* The worker treats `run` as an opaque result producer. It can miss an
+  exit inside a deferred handler and count a later read that never runs.
+  The compiler follows the handlers selected by `defer`, `and_then` and
+  `recover` at execution of the plan.
+* Both checks remember a direct enum constructor's tag through immutable
+  aliases. The worker loses the tag across branch joins and treats
+  boolean payloads as unknown. For example, a guard on the payload of
+  `Route.Sale(true)` can lead to an extra finding on the fallback path.
+* The compiler can prove numeric bounds for expressions such as
+  `range(1 + 1)`. The worker treats arithmetic in the loop header as
+  unknown, so it can report a possible empty iteration there.
 
 ## Verification
 
@@ -193,11 +229,14 @@ compares the examples against lint and runs their executables, enumerates
 locations, reader limits and failure statuses. The suite includes the
 compiler's generic record, option, guarded match, wildcard and callback
 examples, 192 constant expressions and [targeted result checks](tests/check.py).
-It compares binding locations against `check --json --all --must-use`
-for 280 wildcard cases, 96 immutable outcomes and nested matches,
-transfers and shadowed names. A separate fixture pins the differences above.
-A temporary build of
-`bootstrap/oil.oil` checks record-update examples. Set `QEMU_AARCH64` on
+It builds temporary compilers from `bootstrap/oil.oil` and compares binding
+locations against `check --json --all --must-use` for 280 wildcard cases,
+96 immutable outcomes, nested matches, transfers and shadowed names.
+It also checks the 36 exit and callee cases from
+[result-paths](../../tests/result-paths/), including three missed deferred
+exits, and runs both paths of a multi-file program with same-named private
+helpers and a forwarded callback. Hidden calls and callback references
+must fail at the compiler check. Set `QEMU_AARCH64` on
 x64 or `QEMU_X86_64` on ARM64 to also check programs with the other seed,
 compare both target images byte for byte and require identical reports
 from both executables.

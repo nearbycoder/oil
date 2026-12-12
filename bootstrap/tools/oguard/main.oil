@@ -3,10 +3,7 @@ fn inspect(d: u64) -> unit needs { native, args, stdout } {
     set(40, 1);
     set(44, d); // Resolve callback parameters in this function only.
     block(0);
-    for p in range(get(d, 4)) {
-        let key = parameter_token(d, p);
-        introduce(key, parameter_kind(wrap_add(key, 2)))
-    };
+    parameters_in_scope(d);
     while cell(42) != 0 {
         let f = top();
         let state = cell(f);
@@ -18,7 +15,8 @@ fn inspect(d: u64) -> unit needs { native, args, stdout } {
             }
         }
     };
-    if cell(7) != wrap_add(get(d, 3), 1) { syntax(cell(7), "guard_body_boundary") }
+    if cell(7) != wrap_add(get(d, 3), 1) { syntax(cell(7), "guard_body_boundary") };
+    summarize(d)
 }
 
 fn main() -> unit needs { native, args, fs, stdin, stdout } {
@@ -37,9 +35,6 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     };
     set(300, 2);
     for j in range(63) { put(301, j, wrap_mul(pending_bit(j), 2)) };
-    for i in range(cell(8)) {
-        let d = decl(i);
-        if get(d, 10) == 0 { inspect(d) }
-    };
+    inspect_functions();
     report()
 }

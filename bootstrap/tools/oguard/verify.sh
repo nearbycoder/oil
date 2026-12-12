@@ -10,7 +10,7 @@ d=$(mktemp -d)
 trap 'rm -rf -- "$d"' EXIT
 export OIL="$PWD/seeds/oil-linux-$host"
 sources=(tools/oindex/{scan,declarations,buffer}.oil tools/olint/builtins.oil
-         tools/oguard/{constants,flow,walk,expressions,report,main}.oil)
+         tools/oguard/{constants,flow,calls,walk,expressions,report,main}.oil)
 lint=(tools/oindex/{scan,declarations,links,buffer}.oil
       tools/olint/{report,options,expressions,flow,builtins,effects,bindings,analysis,main}.oil)
 "$OIL" check "${sources[@]}"
@@ -23,11 +23,15 @@ for cpu in "$host" "$other"; do
         cmp "$d/$cpu" "$d/cross-$cpu"
     fi
 done
+# Run --must-use from this checkout on every available host.
+"$OIL" build oil.oil -o "$d/current-$host" --target "linux-$host"
+if [[ -n $emulator ]]; then
+    "$emulator" "seeds/oil-linux-$other" build oil.oil -o "$d/current-$other" --target "linux-$other"
+fi
 python3 -B tools/oguard/tests/check.py "$d" "$host" "$other" "$emulator" "${sources[@]}"
 
 # Exercise the current compiler frontend without replacing either seed.
-"$OIL" build oil.oil -o "$d/current" --target "linux-$host"
 for file in tests/updates/pass/*.oil; do
-    OIL="$d/current" tools/oguard/oguard "$file" >/dev/null
+    OIL="$d/current-$host" tools/oguard/oguard "$file" >/dev/null
 done
 echo "Record updates passed with a temporary compiler built from oil.oil"

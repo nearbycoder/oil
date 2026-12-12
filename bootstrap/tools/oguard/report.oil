@@ -35,7 +35,10 @@ fn diagnostic(i: u64, owner: u64) -> unit needs { native, stdout } {
     out("},\"firstUse\":");
     if used == 0 { out("null") } else { out("{"); location(used); out("}") };
     out(",\"exit\":{\"kind\":");
-    if first(at) == 125 { out("\"scope-end\"") } else { name(at) };
+    if first(at) == 125 { out("\"scope-end\"") } else {
+        if cell(link(at)) == 1 { out("\"call\",\"callee\":") };
+        name(at)
+    };
     out(",");
     location(at);
     out("}}")

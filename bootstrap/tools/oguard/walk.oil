@@ -1,7 +1,8 @@
 // Walk checked bodies in evaluation order. Use the indexer's token cursor
 // (7) and explicit continuations in cells 2922000..2954767. Each has a
 // state, seven scratch fields and space for eight variant path masks
-// (calls use 8 and 9 for callback positions and a known enum tag).
+// (calls use 8..12 for callback positions, an enum tag, the target
+// declaration and the two outcomes of the selected argument).
 // Cell 43 returns the kind.
 // 1..4 operand, operator, grouped value, call argument
 // 10..12 next statement, binding initializer, statement value

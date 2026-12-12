@@ -56,7 +56,7 @@ if ! (cd "$tmp/input" && "$compiler" check --json --detail "${paths[@]}") > "$tm
     exit 2
 fi
 "$compiler" build "$here"/../oindex/{scan,declarations,buffer}.oil "$here"/../olint/builtins.oil \
-    "$here"/{constants,flow,walk,expressions,report,main}.oil -o "$tmp/guard" >&2 || fail bootstrap
+    "$here"/{constants,flow,calls,walk,expressions,report,main}.oil -o "$tmp/guard" >&2 || fail bootstrap
 if (( $# )); then
     (cd "$tmp/input" && ../guard --snapshot "$@" "${paths[@]}")
 else

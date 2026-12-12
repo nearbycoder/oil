@@ -1,12 +1,13 @@
 // Cell 40 is the union of the pending results on paths reaching the cursor.
-// Bit 0 means reachable, even with no obligations. Slots in 200..263 hold
+// Bit 0 and the bit in cell 53 mark reachability. Slots in 200..263 hold
 // binding tokens, 300..363 their bits (plus an end sentinel), 400..463
 // their kinds. Also track known tags and bindings hiding contextual
 // names (none, break and continue). Options never carry obligations.
 // The checker rejects shadowing and allows at most 32 simultaneous results.
 fn pending_bit(slot: u64) -> u64 needs { native } { get(300, slot) }
 fn outer_mask(count: u64) -> u64 needs { native } {
-    if count >= 63 { 18446744073709551615 } else { wrap_sub(pending_bit(count), 1) }
+    // Both reachability bits survive the function's closing brace and try.
+    if count >= 63 { 18446744073709551615 } else { wrap_sub(pending_bit(count), 1) | cell(53) }
 }
 fn transfer_name(i: u64) -> bool needs { native } {
     is_name(i, "break") || is_name(i, "continue")
@@ -56,15 +57,10 @@ fn builtin_kind(i: u64) -> u64 needs { native, args, stdout } {
 }
 
 fn call_kind(i: u64) -> u64 needs { native, args, stdout } {
-    let d = resolve(i);
-    if d != 0 {
-        if get(d, 10) == 0 && is_name(get(d, 5), "result") { 1 } else { 0 }
-    } else {
-        if is_name(i, "ok") { 2 } else {
-            if is_name(i, "err") { 3 } else {
-                if is_name(i, "some") { 9 } else {
-                    if is_name(i, "run") { 1 } else { builtin_kind(i) }
-                }
+    if is_name(i, "ok") { 2 } else {
+        if is_name(i, "err") { 3 } else {
+            if is_name(i, "some") { 9 } else {
+                if is_name(i, "run") { 1 } else { builtin_kind(i) }
             }
         }
     }
@@ -118,6 +114,14 @@ fn read_name(i: u64) -> u64 needs { native } {
             };
             set(40, cell(40) & (18446744073709551615 ^ pending_bit(slot)))
         };
+        // Only the selected parameter stores a split kind. Keep pending
+        // reads on both sides, but do not revive an impossible input.
+        if kind == 8 || kind == 11 {
+            let mask = cell(40);
+            let pending = mask & (18446744073709551615 ^ (1 | cell(53)));
+            set(48, if (mask & 1) == 0 { 0 } else { pending | 1 });
+            set(49, if (mask & cell(53)) == 0 { 0 } else { pending | cell(53) })
+        };
         kind
     }
 }
@@ -125,11 +129,12 @@ fn read_name(i: u64) -> u64 needs { native } {
 // A transfer abandons just the slots introduced inside its target.
 // Sibling paths can still read these names, so do not pop them here.
 fn abandoning(first_slot: u64, at: u64) -> unit needs { native } {
-    if cell(40) > outer_mask(first_slot) {
+    let drops = cell(40) & (18446744073709551615 ^ outer_mask(first_slot));
+    if drops != 0 {
         for j in range(wrap_sub(cell(41), first_slot)) {
             let slot = wrap_add(first_slot, j);
             let key = link(get(200, slot));
-            if (cell(40) & pending_bit(slot)) != 0 && cell(key) < finding() {
+            if (drops & pending_bit(slot)) != 0 && cell(key) < finding() {
                 set(key, cell(key) | finding() | at);
                 inc(45)
             }

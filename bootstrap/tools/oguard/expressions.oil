@@ -4,20 +4,26 @@ fn argument(f: u64) -> unit needs { native, args, stdout } {
     let callee = get(f, 4);
     let index = get(f, 6);
     let callbacks = get(f, 8);
+    let d = get(f, 10);
+    if d != 0 && index != 0 && index == get(d, 13) {
+        put(f, 11, cell(48));
+        put(f, 12, cell(49))
+    };
     put(f, 8, callbacks / 2);
     put(f, 6, wrap_add(index, 1));
     set(f, 4);
     if here(")") {
         inc(7);
-        if callee != 0 && (is_name(callee, "process_exit") || is_name(callee, "fault") ||
-            is_name(callee, "fault_status")) && resolve(callee) == 0 {
-            abandoning(0, callee);
-            set(40, 0)
+        if d != 0 { invoke(f, callee, d) } else {
+            if callee != 0 && (is_name(callee, "process_exit") || is_name(callee, "fault") ||
+                is_name(callee, "fault_status")) {
+                record_exit(callee, cell(40))
+            };
+            set(43, if callee == 0 { get(f, 9) } else { call_kind(callee) })
         };
-        set(43, if callee == 0 { get(f, 9) } else { call_kind(callee) });
         set(f, 2)
     } else {
-        let deferred = callee != 0 && ((index == 0 && is_name(callee, "defer")) ||
+        let deferred = d == 0 && callee != 0 && ((index == 0 && is_name(callee, "defer")) ||
             (index == 1 && (is_name(callee, "and_then") || is_name(callee, "recover"))));
         if (callbacks & 1) != 0 || deferred {
             let target = ident();
@@ -50,9 +56,11 @@ fn atom(f: u64) -> unit needs { native, args, stdout } {
                 // process_exit. Its signature rules out either behavior.
                 let direct = variant == 0 && callback_parameter(cell(44), key) == 0;
                 let d = if direct { resolve(key) } else { 0 };
-                put(f, 4, if direct { key } else { 0 });
+                let function = d != 0 && get(d, 10) == 0;
+                put(f, 4, if direct && (function || d == 0) { key } else { 0 });
                 put(f, 8, if d == 0 { 0 } else { callback_mask(d) });
                 put(f, 9, if variant == 0 { 0 } else { wrap_add(variant, 12) });
+                put(f, 10, if function { d } else { 0 });
                 put(f, 6, 0);
                 argument(f)
             } else {

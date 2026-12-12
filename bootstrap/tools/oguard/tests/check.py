@@ -63,8 +63,11 @@ def checked(paths, count, *, stdin=False):
         if row["firstUse"] is not None:
             assert text_at(row["firstUse"]) == row["binding"]
         kind = row["exit"]["kind"]
-        assert kind in {"scope-end", "try", "process_exit", "fault", "fault_status", "break", "continue"}
-        assert text_at(row["exit"]) == ("}" if kind == "scope-end" else kind)
+        if kind == "call":
+            assert text_at(row["exit"]) == row["exit"]["callee"]
+        else:
+            assert kind in {"scope-end", "try", "process_exit", "fault", "fault_status", "break", "continue"}
+            assert text_at(row["exit"]) == ("}" if kind == "scope-end" else kind)
     return report
 
 
@@ -148,8 +151,8 @@ fn again(x:u64,b:bool)->result{ok(x)}
         ("let _discard_test=p;let _discard_why=later();", []),
         ("let ignored=p;let _discard_=later();let _discard__bad=later();",
          [(x, "scope-end", False) for x in ("ignored", "_discard_", "_discard__bad")]),
-        ("match later(){err(e){use(p)}ok(v){}}", [end]),
-        ("match later(){ok(v){use(p)}err(e){process_exit(1)}}", [exit_early]),
+        ("match later(){err(e){use(p)}ok(v){}}", []),
+        ("match later(){ok(v){use(p)}err(e){process_exit(1)}}", [("p", "process_exit", False)]),
         ("match (if b{p}else{later()}){ok(v){}err(e){}}", [end]),
         ("match a{Action.Skip(x){}Action.Show(y){use(p)}Action.Stop(z){use(p)}}", [end]),
         ("match a{Action.Skip(x){use(p)}Action.Show(y){use(p)}Action.Stop(z){use(p)}}", []),
@@ -158,7 +161,7 @@ fn again(x:u64,b:bool)->result{ok(x)}
         ("let r=if b{let z=try later();use(p);ok(z)}else{use(p);ok(1)};use(r)", [end]),
         ("let r=if b{let z=try later();ok(z)}else{err(1)};use(r);use(p)", []),
         ("let r=if b{let inner=p;let z=try later();use(inner);ok(z)}else{p};use(r)",
-         [("inner", "try", True)]),
+         [("inner", "try", False)]),
         ("let r=if b{let x=try ok(1);use(p);ok(x)}else{p};use(r)", []),
         ("let r=if b{let x=try err(1);use(p);ok(x)}else{p};use(r)", [end]),
         ("let r=if b{let x=try p;ok(x)}else{p};use(r)", []),
@@ -183,7 +186,7 @@ fn again(x:u64,b:bool)->result{ok(x)}
         ("let r=fold i in range(n) with acc=p{if b{acc}else{err(i)}};use(r)",
          [("acc", "scope-end", True)]),
         ("let r=fold i in range(n) with acc=p{let v=try acc;ok(v)};use(r)", []),
-        ("let r=fold i in range(n) with acc=p{let v=try later();acc};use(r)", [("acc", "try", True)]),
+        ("let r=fold i in range(n) with acc=p{let v=try later();acc};use(r)", [("acc", "try", False)]),
         ("let r=run(and_then(defer(service,1),again),b);use(p);if b{use(r)}", [("r", "scope-end", True)]),
         ("let r:result<bool,bytes>=err(\"failed\");use(p);", [("r", "scope-end", False)]),
         ("let value=Pair(p:1,q:2);let x=value.p;", [("p", "scope-end", False)]),
@@ -289,8 +292,8 @@ def compare_native(name, source, expected, native=None):
     assert actual == expected, (name, actual, expected)
     if native is None:
         native = expected
-    for _, _, compiler in machines:
-        output = run([*compiler, "check", "--json", "--all", "--must-use", path],
+    for cpu, prefix, _ in machines:
+        output = run([*prefix, scratch / f"current-{cpu}", "check", "--json", "--all", "--must-use", path],
                      status=2 if native else 0)
         rows = json.loads(output)["diagnostics"]
         assert all(row["code"] == "discarded-result" for row in rows), rows
@@ -308,6 +311,125 @@ def marked_cases(name, header, cases):
             offsets.append(len(source) + case.index("@"))
         source += case.replace("@", "") + "\n"
     return compare_native(name, source + "fn main()->unit{}", offsets)
+
+
+def call_summaries():
+    # The compiler suite predicts concrete traces. These two families
+    # start at most one ticket (B) and mark each read with R.
+    programs = run_path("tests/result-paths/programs.py")
+    for family in ("exits", "callees"):
+        source = programs["HELPERS"]
+        expected, native = [], []
+        probes = list(programs[family]())
+        for i, case in enumerate(probes):
+            body = case.source.replace("probe", f"case{i}")
+            if any("B" in trace and "R" not in trace for _, trace in case.samples):
+                native.append(len(source) + body.index("@ticket"))
+                # A handler can exit during run. The worker still
+                # treats that operation as an opaque result producer.
+                if "run(" not in body:
+                    expected.append(native[-1])
+            source += body.replace("@", "") + "\n"
+        compare_native(f"calls-{family}", source + "fn main()->unit{}", expected, native)
+        print(f"Checked {len(probes)} cases from {family} with {len(native) - len(expected)} deferred exits missed")
+
+    header = """
+fn use(r:result)->unit{match r{ok(n){}err(e){}}}
+fn valid(r:result)->bool{match r{ok(n){true}err(e){false}}}
+fn check(code:u64,b:bool,last:bool)->unit needs{native}{if b{process_exit(code)}}
+fn bail(v:option<u64>)->unit needs{native}{match v{some(n){}none{process_exit(9)}}}
+fn wrap(v:option<u64>)->option<u64>{v}
+fn reverse(b:bool)->unit needs{native}{check(1,!b,true)}
+fn stop(r:result)->result needs{native}{let n=try r;process_exit(n);ok(n)}
+fn abort()->bool needs{native}{let x=fault("bad",0);true}
+"""
+    cases = [
+        "fn prior(r:result)->unit needs{native}{check(1,true,valid(r))}",
+        "fn later(@r:result)->unit needs{native}{check(1,true,valid(ok(1)));use(r)}",
+        "fn split(r:result,b:bool)->unit needs{native}{check(1,if b{use(r);true}else{false},false);use(r)}",
+        "fn missed(@r:result,b:bool)->unit needs{native}{check(1,if b{true}else{use(r);false},false);use(r)}",
+        "fn nested(@r:result)->unit needs{native}{check(1,true,abort());use(r)}",
+        "fn skipped(r:result)->unit needs{native}{check(1,false,false&&abort());use(r)}",
+        "fn positive(r:result)->result needs{native}{reverse(true);r}",
+        "fn negative(@r:result)->result needs{native}{reverse(false);r}",
+        "fn someValue(r:result)->result needs{native}{bail(wrap(some(7)));r}",
+        "fn noValue(@r:result)->result needs{native}{bail(wrap(none));r}",
+        "fn failed(r:result)->result needs{native}{use(stop(err(7)));r}",
+        "fn passed(@r:result)->result needs{native}{use(stop(ok(7)));r}",
+        # No path from the helper reaches the binding in this initializer.
+        "fn dead()->unit needs{native}{let unused=stop(ok(3));}",
+        "fn live(x:result)->unit needs{native}{let @unused=stop(x);}",
+        # Contextual names must not create fictitious call cycles.
+        "fn body()->unit{if (true){};while (false){};for i in range(1){}}",
+        "fn if()->unit{body()}",
+        "fn while()->unit{body()}",
+        "fn range()->unit{body()}",
+        "fn propagate()->result{let n=try (err(1));ok(n)}",
+        "fn try()->result{propagate()}",
+    ]
+    report = marked_cases("call-arguments", header, cases)
+    assert [(row["exit"].get("callee"), bool(row["firstUse"])) for row in report["diagnostics"]] == [
+        ("check", False), ("check", True), ("abort", False), ("reverse", False),
+        ("bail", False), ("stop", False), (None, False)]
+    print("Argument order, nested calls, reachable bindings and contextual names matched --must-use")
+
+
+def private_calls():
+    left, right, entry = [scratch / f"{name}.oil" for name in ("left", "right", "entry")]
+    left.write_text("""fn left(cancel:bool,ticket:result)->result needs{native,stdout}{
+    write("L");
+    gate(cancel);
+    write("R");
+    ticket
+}
+private fn gate(cancel:bool)->unit needs{native}{if cancel{stop()}}
+private fn stop()->unit needs{native}{process_exit(27)}
+fn forward(gate:fn(bool)->unit,r:result)->result{apply(gate,r)}
+fn apply(gate:fn(bool)->unit,r:result)->result{gate(true);r}
+""")
+    right.write_text("""fn right(ticket:result)->result{gate(true);forward(gate,ticket)}
+private fn gate(cancel:bool)->unit{}
+""")
+    # Both files have a gate. In left, a callback parameter of the same
+    # name also hides the exiting helper. Check both declaration orders.
+    for cancel, paths, trace, status in [
+        ("true", [entry, left, right], b"11L", 27),
+        ("false", [right, entry, left], b"11LR42", 0),
+    ]:
+        entry.write_text("""fn main()->unit needs{native,stdout}{
+    match right(err(11)){ok(x){}err(e){write(e)}};
+    match left(%s,err(42)){ok(x){}err(e){write(e)}}
+}""" % cancel)
+        report = checked(paths, 1)
+        assert json.loads(run([driver, *paths], status=1)) == report
+        row, = report["diagnostics"]
+        src = left.read_bytes()
+        assert row["file"] == paths.index(left) and row["byte"] == src.index(b"ticket")
+        assert row["exit"]["callee"] == "gate" and row["exit"]["byte"] == src.index(b"gate")
+        assert row["firstUse"]["byte"] == src.rindex(b"ticket")
+        for cpu, prefix, _ in machines:
+            compiler = [*prefix, scratch / f"current-{cpu}"]
+            out = run([*compiler, "check", "--json", "--all", "--must-use", *paths], status=2)
+            issue, = json.loads(out)["diagnostics"]
+            assert issue["file"] == str(left) and issue["code"] == "discarded-result"
+            assert all(issue[k] == row[k] for k in ("byte", "combinedByte", "line", "column"))
+            image = scratch / f"private-{cpu}-{cancel}"
+            run([*compiler, "build", *paths, "-o", image, "--target", f"linux-{cpu}"])
+            assert run([*prefix, image], status=status) == trace
+
+    # Neither private gate is visible in entry, even as a callback.
+    for body in ("gate(true)", "let _discard_test=forward(gate,ok(1));"):
+        entry.write_text("fn main()->unit{" + body + "}")
+        out = json.loads(run([driver, entry, left, right], status=2))
+        assert out["schema"] == "oil.check.v1" and not out["ok"]
+        issue, = out["diagnostics"]
+        assert (issue["code"], issue["file"], issue["byte"]) == ("name", "0", entry.read_bytes().index(b"gate"))
+        for cpu, prefix, _ in machines:
+            current = [*prefix, scratch / f"current-{cpu}"]
+            out = run([*current, "check", "--json", "--detail", "--must-use", entry, left, right], status=2)
+            hidden, = json.loads(out)["diagnostics"]
+            assert hidden == dict(issue, file=str(entry))
+    print("Private calls, hidden functions, forwarded callbacks and both runtime traces passed")
 
 
 def wildcards():
@@ -487,6 +609,12 @@ fn main()->unit{
 
 
 def limits():
+    # A call chain deeper than the expression stack needs no extra frames.
+    chain = "fn root(p:result)->result needs{native}{f0();p}\n"
+    chain += "".join(f"fn f{i}()->unit needs{{native}}{{f{i + 1}()}}\n" for i in range(2100))
+    chain += "fn f2100()->unit needs{native}{process_exit(29)}fn main()->unit{}"
+    row, = compare_native("chain", chain, [chain.index("p:result")])["diagnostics"]
+    assert row["exit"]["callee"] == "f0" and row["firstUse"] is None
     flags = "".join(f"let f{i}=true;" for i in range(64))
     fixture("flags", f"fn main()->unit{{{flags}if f63{{}}}}", 0)
     widths = scratch / "widths.oil"
@@ -545,6 +673,8 @@ if __name__ == "__main__":
     branches()
     flow()
     current_flow()
+    call_summaries()
+    private_calls()
     wildcards()
     constant_ranges()
     bundles()
