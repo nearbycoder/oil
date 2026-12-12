@@ -1,0 +1,30 @@
+// Exercise edits independently of the script interpreter.
+fn inspect_record() -> unit needs { native, stdout } {
+    append_counter(cell(7));
+    for i in range(wrap_add(cell(7), 1)) {
+        append_byte(124);
+        output_field(i)
+    };
+    append_byte(10)
+}
+
+fn main() -> unit needs { native, stdout } {
+    store(14, 1);
+    separator(0, ":", 0, 1);
+    separator(2, "->", 0, 2);
+    let raw = "a:bc:def";
+    for i in range(len(raw)) { store(wrap_add(4096, i), byte_or(raw, i, 0)) };
+    set_field(0, 4096, len(raw));
+    inspect_record();
+    set_field(1, field_start(3), field_size(3));
+    inspect_record();
+    set_nf(2);
+    inspect_record();
+    set_field(4, field_start(2), field_size(2));
+    inspect_record();
+    set_field(0, wrap_add(field_start(0), 1), 5);
+    inspect_record();
+    set_nf(0);
+    inspect_record();
+    drain()
+}

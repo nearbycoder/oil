@@ -216,3 +216,55 @@ fn output_field(index: u64) -> unit needs { native, stdout } {
         output_span(field_start(index), field_size(index))
     }
 }
+
+// Reconstruct a modified record in packed scratch before changing any
+// source bytes. This permits a field assignment to refer to an overlapping
+// span of the old record. Numeric field writes preserve field boundaries
+// even when OFS differs from FS. Assigning $0 requests a fresh split.
+fn stage_text(offset: u64, start: u64, length: u64) -> u64 needs { native } {
+    if length > sat_sub(1048576, offset) { fail("oawk rebuilt record exceeds 1 MiB at record", cell(6)) };
+    let dest = wrap_add(29360128, offset);
+    for i in range(length) {
+        let saved = packed_set(wrap_add(dest, i), cell(wrap_add(start, i)));
+    };
+    wrap_add(offset, length)
+}
+
+fn staged_record(length: u64) -> unit needs { native } {
+    for i in range(length) {
+        let saved = put_cell(wrap_add(65536, i), packed_get(wrap_add(29360128, i)));
+    };
+    span(0, 65536, wrap_add(65536, length))
+}
+
+fn rebuild(count: u64, target: u64, start: u64, length: u64) -> unit needs { native } {
+    if count > 1048577 { fail("oawk field limit at record", cell(6)) };
+    let size = fold i in range(count) with offset = 0 {
+        let slot = wrap_add(i, 1);
+        let first = if i == 0 { 0 } else { stage_text(offset, sep_start(2), sep_size(2)) };
+        let end = if slot == target {
+            stage_text(first, start, length)
+        } else {
+            stage_text(first, field_start(slot), field_size(slot))
+        };
+        span(slot, wrap_add(65536, first), wrap_add(65536, end));
+        end
+    };
+    store(7, count);
+    staged_record(size)
+}
+
+fn set_nf(count: u64) -> unit needs { native } {
+    rebuild(count, 0, 0, 0)
+}
+
+fn set_field(index: u64, start: u64, length: u64) -> unit needs { native } {
+    if index == 0 {
+        let staged = stage_text(0, start, length);
+        staged_record(staged);
+        split_record(65536, wrap_add(65536, length))
+    } else {
+        let count = if index > cell(7) { index } else { cell(7) };
+        rebuild(count, index, start, length)
+    }
+}

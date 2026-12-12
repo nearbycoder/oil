@@ -11,7 +11,21 @@ trap 'rm -rf "$d"' EXIT
 seed="./seeds/oil-linux-$host"
 src=(tools/oawk/records.oil tools/oawk/main.oil)
 "$seed" check "${src[@]}"
+cat > "$d/record.expected" <<'EOF'
+3|a:bc:def|a|bc|def
+3|def->bc->def|def|bc|def
+2|def->bc|def|bc
+4|def->bc->->bc|def|bc||bc
+1|ef->b|ef->b
+0|
+EOF
 for cpu in "$host" "$other"; do
+    "$seed" build tools/oawk/records.oil tools/oawk/test_records.oil -o "$d/edit-$cpu" --target "linux-$cpu"
+    if [[ $cpu == "$host" ]]; then
+        "$d/edit-$cpu" | cmp - "$d/record.expected"
+    elif [[ -n $runner ]]; then
+        "$runner" "$d/edit-$cpu" | cmp - "$d/record.expected"
+    fi
     "$seed" build "${src[@]}" -o "$d/$cpu" --target "linux-$cpu"
     if readelf -l "$d/$cpu" | grep -Eq 'INTERP|DYNAMIC|RWE'; then
         echo "unexpected executable segment on $cpu" >&2
