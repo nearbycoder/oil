@@ -240,8 +240,9 @@ struct Env<'a> {
     // Facts belong to one immutable local, never to its nominal type.
     fields: BTreeMap<(String, String), Type>,
     bounds: BTreeSet<(String, String)>,
+    // Each (a, b) proves a >= b. A true value proves a > b.
+    ge: BTreeMap<(String, String), bool>,
     reading: bool,
-    ge: BTreeSet<(String, String)>,
 }
 impl Env<'_> {
     fn bind(&mut self, name: &str, ty: Type, at: usize) -> Result<()> {
@@ -345,14 +346,47 @@ impl Env<'_> {
         {
             self.bounds.insert((name.clone(), view.clone()));
         }
-        if let Kind::Var(other) = rhs {
+        if let Kind::Var(other) = rhs
+            && matches!(self.vars.get(name), Some(Num(..)))
+        {
+            // A weaker comparison in a nested guard must preserve strictness.
             if matches!(op, ">=" | ">" | "==") {
-                self.ge.insert((name.clone(), other.clone()));
+                *self.ge.entry((name.clone(), other.clone())).or_default() |= op == ">";
             }
             if matches!(op, "<=" | "<" | "==") {
-                self.ge.insert((other.clone(), name.clone()));
+                *self.ge.entry((other.clone(), name.clone())).or_default() |= op == "<";
             }
         }
+    }
+
+    fn difference(
+        &self,
+        left: &Expr,
+        right: &Expr,
+        (left_min, left_max): (u64, u64),
+        (right_min, right_max): (u64, u64),
+    ) -> Option<Type> {
+        // Consult the guard only when the intervals alone cannot prove positivity.
+        if left_min <= right_max
+            && let (Kind::Var(a), Kind::Var(b)) = (&left.kind, &right.kind)
+        {
+            if a == b {
+                return Some(Num(0, 0));
+            }
+            let strict = match self.ge.get(&(a.clone(), b.clone())) {
+                Some(&strict) => strict,
+                None if left_min == right_max => false,
+                None => return None,
+            };
+            // The guard or touching ranges prove a >= b. The reverse forces equality.
+            if self.ge.contains_key(&(b.clone(), a.clone())) {
+                return Some(Num(0, 0));
+            }
+            // An impossible strict guard must not create an empty interval.
+            let hi = left_max.saturating_sub(right_min);
+            return Some(Num(u64::from(strict && hi > 0), hi));
+        }
+        Some(Num(left_min.checked_sub(right_max)?, left_max - right_min))
     }
 }
 
@@ -681,10 +715,7 @@ impl Context<'_> {
                         x.checked_add(u).ok_or_else(overflow)?,
                         y.checked_add(v).ok_or_else(overflow)?,
                     ),
-                    "-" if matches!((&l.kind,&r.kind),(Kind::Var(a),Kind::Var(b)) if a==b || env.ge.contains(&(a.clone(),b.clone()))) => {
-                        Num(x.saturating_sub(v), y.saturating_sub(u))
-                    }
-                    "-" => Num(x.checked_sub(v).ok_or_else(overflow)?, y - u),
+                    "-" => env.difference(l, r, (x, y), (u, v)).ok_or_else(overflow)?,
                     "*" => Num(
                         x.checked_mul(u).ok_or_else(overflow)?,
                         y.checked_mul(v).ok_or_else(overflow)?,
