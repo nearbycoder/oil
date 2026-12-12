@@ -190,12 +190,34 @@ fn ar_close() -> unit needs { native } {
     }
 }
 
+// A back edge gives the atom one or more repetitions. An optional entry
+// skips the whole atom, including the back edge for a star.
+fn ar_optional(start: u64) -> unit needs { native } {
+    if ar_pc() >= 3419192 { ar_fail(3) } else {
+        let size = wrap_sub(ar_pc(), start);
+        ar_copy(wrap_add(start, 2), start, size);
+        ar_put(start, 9);
+        ar_put(wrap_add(start, 1), wrap_add(size, 2));
+        ar_put(3410005, wrap_add(ar_pc(), 2))
+    }
+}
+
+fn ar_repeat(c: u64) -> unit needs { native } {
+    let start = cell(3410007);
+    if start == 0 { ar_fail(2) } else {
+        if c != 63 { ar_emit(10, wrap_sub(start, ar_pc())) };
+        if c != 43 { ar_optional(start) }
+    }
+}
+
 fn ar_decode(c: u64) -> unit needs { native } {
     if c == 40 {
         if ar_count() == 32 { ar_fail(3) } else { ar_inc(3410001); ar_open(ar_count()) }
     } else {
         if c == 41 && cell(3410006) != 0 { ar_close() } else {
-            if c == 124 { ar_alternate() } else { ar_atom(c) }
+            if c == 124 { ar_alternate() } else {
+                if c == 42 || c == 43 || c == 63 { ar_repeat(c) } else { ar_atom(c) }
+            }
         }
     }
 }
