@@ -1,0 +1,25 @@
+// Package command-line arguments as JSON for a tool consuming stdin.
+fn arguments_check(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(error) { fault_status("JSON argument writer error", json_error_code(error), 2) }
+    }
+}
+
+fn main() -> unit needs { native, args, stdout } {
+    let writer = 0;
+    let dest = 64;
+    let space = arguments_check(json_writer_init(writer, 2, dest, 1048576));
+    let object = arguments_check(json_open_object(writer));
+    let count = arguments_check(json_write_key(writer, "count"));
+    let total = arguments_check(json_write_uint(writer, argc()));
+    let items = arguments_check(json_write_key(writer, "items"));
+    let array = arguments_check(json_open_array(writer));
+    for i in range(argc()) {
+        let item = arguments_check(json_write_string(writer, arg(i)));
+    };
+    let close_array = arguments_check(json_end(writer));
+    let close_object = arguments_check(json_end(writer));
+    let written = arguments_check(packed_write(dest, arguments_check(json_writer_done(writer))));
+    print("")
+}

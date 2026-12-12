@@ -1,0 +1,234 @@
+// Writer header cells are signature, stack limit, output start, capacity,
+// used bytes and current depth. One state cell per open container follows.
+export fn json_writer_space(depth: u64) -> result {
+    if depth > 4194298 { err(1) } else { ok(6 + (depth & 4194303)) }
+}
+
+fn json_wget(writer: u64, i: u64) -> u64 needs { native } {
+    cell(wrap_add(writer, i))
+}
+
+fn json_wput(writer: u64, i: u64, n: u64) -> unit needs { native } {
+    let saved = put_cell(wrap_add(writer, i), n);
+}
+
+fn json_writer_init(writer: u64, depth: u64, dest: u64, capacity: u64) -> result needs { native } {
+    match json_writer_space(depth) {
+        ok(n) {
+            if writer > wrap_sub(4194304, n) || !json_span(dest, capacity) ||
+                json_overlap(wrap_mul(writer, 8), wrap_mul(n, 8), dest, capacity) {
+                err(1)
+            } else {
+                json_wput(writer, 0, 1246973775);
+                json_wput(writer, 1, depth);
+                json_wput(writer, 2, dest);
+                json_wput(writer, 3, capacity);
+                json_wput(writer, 4, 0);
+                json_wput(writer, 5, 0);
+                ok(n)
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn json_writer_valid(writer: u64) -> bool needs { native } {
+    writer <= 4194298 && cell(writer) == 1246973775
+}
+
+fn json_writer_done(writer: u64) -> result needs { native } {
+    if !json_writer_valid(writer) { err(1) } else {
+        let used = json_wget(writer, 4);
+        if used == 0 || json_wget(writer, 5) != 0 { err(20) } else { ok(used & 67108863) }
+    }
+}
+
+// Modes 0/6 are empty/complete root, 1/2 empty/nonempty array, 3/4
+// empty/nonempty object and 5 object expecting its value after a key.
+// Operation tags 6 and 7 open containers, 8 adds a key, 9 closes the top.
+fn json_writer_mode(writer: u64) -> u64 needs { native } {
+    let depth = json_wget(writer, 5);
+    if depth == 0 {
+        if json_wget(writer, 4) == 0 { 0 } else { 6 }
+    } else {
+        json_wget(writer, wrap_add(5, depth))
+    }
+}
+
+fn json_allowed(mode: u64, tag: u64) -> bool {
+    if tag == 9 { mode >= 1 && mode <= 4 } else {
+        if tag == 8 { mode == 3 || mode == 4 } else {
+            mode == 0 || mode == 1 || mode == 2 || mode == 5
+        }
+    }
+}
+
+fn json_transition(writer: u64, mode: u64, tag: u64) -> unit needs { native } {
+    let depth = json_wget(writer, 5);
+    if tag == 9 {
+        json_wput(writer, 5, wrap_sub(depth, 1))
+    } else {
+        // Mark the parent complete before pushing a nested container.
+        if depth != 0 {
+            let next = if tag == 8 { 5 } else { if mode == 5 { 4 } else { 2 } };
+            json_wput(writer, wrap_add(5, depth), next)
+        };
+        if tag == 6 || tag == 7 {
+            json_wput(writer, wrap_add(6, depth), if tag == 6 { 1 } else { 3 });
+            json_wput(writer, 5, wrap_add(depth, 1))
+        }
+    }
+}
+
+// After preflight, write punctuation and reserve the entire token. No
+// operation that can still fail is allowed after a successful reservation.
+fn json_reserve(writer: u64, tag: u64, n: u64) -> result needs { native } {
+    if !json_writer_valid(writer) { err(1) } else {
+        let mode = json_writer_mode(writer);
+        if !json_allowed(mode, tag) { err(20) } else {
+            if (tag == 6 || tag == 7) && json_wget(writer, 5) == json_wget(writer, 1) {
+                err(12)
+            } else {
+                let used = json_wget(writer, 4);
+                let comma = tag != 9 && (mode == 2 || mode == 4);
+                let offset = if comma { wrap_add(used, 1) } else { used };
+                let end = wrap_add(offset, n);
+                let total = if tag == 8 { wrap_add(end, 1) } else { end };
+                if total > json_wget(writer, 3) { err(2) } else {
+                    let dest = json_wget(writer, 2);
+                    if comma { json_set(wrap_add(dest, used), 44) };
+                    if tag == 8 { json_set(wrap_add(dest, end), 58) };
+                    json_transition(writer, mode, tag);
+                    json_wput(writer, 4, total);
+                    ok(wrap_add(dest, offset) & 67108863)
+                }
+            }
+        }
+    }
+}
+
+fn json_punctuation(writer: u64, tag: u64, b: u64) -> result needs { native } {
+    match json_reserve(writer, tag, 1) {
+        ok(p) {
+            json_set(p, b);
+            ok(json_wget(writer, 4) & 67108863)
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn json_open_array(writer: u64) -> result needs { native } {
+    json_punctuation(writer, 6, 91)
+}
+
+fn json_open_object(writer: u64) -> result needs { native } {
+    json_punctuation(writer, 7, 123)
+}
+
+fn json_end(writer: u64) -> result needs { native } {
+    if !json_writer_valid(writer) { err(1) } else {
+        json_punctuation(writer, 9, if json_writer_mode(writer) <= 2 { 93 } else { 125 })
+    }
+}
+
+fn json_write_atom(writer: u64, word: bytes) -> result needs { native } {
+    match json_reserve(writer, 1, len(word)) {
+        ok(p) {
+            for i in range(len(word)) { json_set(wrap_add(p, i), byte_or(word, i, 0)) };
+            ok(json_wget(writer, 4) & 67108863)
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn json_write_null(writer: u64) -> result needs { native } { json_write_atom(writer, "null") }
+
+fn json_write_bool(writer: u64, value: bool) -> result needs { native } {
+    if value { json_write_atom(writer, "true") } else { json_write_atom(writer, "false") }
+}
+
+// At most one comparison and division per binary digit of the length.
+fn json_decimal_length(n: u64) -> u64 {
+    let group16 = n >= 10000000000000000;
+    let a = if group16 { n / 10000000000000000 } else { n };
+    let group8 = a >= 100000000;
+    let b = if group8 { a / 100000000 } else { a };
+    let group4 = b >= 10000;
+    let c = if group4 { b / 10000 } else { b };
+    let group2 = c >= 100;
+    let d = if group2 { c / 100 } else { c };
+    let high = (if group16 { 16 } else { 0 }) + (if group8 { 8 } else { 0 });
+    let low = (if group4 { 4 } else { 0 }) + (if group2 { 2 } else { 0 });
+    high + low + (if d >= 10 { 2 } else { 1 })
+}
+
+fn json_write_scaled(writer: u64, negative: bool, magnitude: u64, scale: u64) -> result needs { native } {
+    if scale > 19 { err(1) } else {
+        let count = json_decimal_length(magnitude);
+        let digits = if count <= scale { wrap_add(scale, 1) } else { count };
+        let signed = if negative { wrap_add(digits, 1) } else { digits };
+        let size = if scale == 0 { signed } else { wrap_add(signed, 1) };
+        match json_reserve(writer, 4, size) {
+            ok(p) {
+                let last = wrap_sub(wrap_add(p, size), 1);
+                if negative { json_set(p, 45) };
+                if scale > 0 { json_set(wrap_sub(last, scale), 46) };
+                let remaining = fold i in range(digits) with n = magnitude {
+                    let pos = wrap_sub(last, i);
+                    let at = if scale > 0 && i >= scale { wrap_sub(pos, 1) } else { pos };
+                    json_set(at, 48 + n % 10);
+                    n / 10
+                };
+                ok(json_wget(writer, 4) & 67108863)
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn json_write_uint(writer: u64, value: u64) -> result needs { native } {
+    json_write_scaled(writer, false, value, 0)
+}
+
+fn json_writer_separate(writer: u64, start: u64, size: u64) -> bool needs { native } {
+    let cells = wrap_add(6, json_wget(writer, 1));
+    json_span(start, size) &&
+        !json_overlap(start, size, json_wget(writer, 2), json_wget(writer, 3)) &&
+        !json_overlap(start, size, wrap_mul(writer, 8), wrap_mul(cells, 8))
+}
+
+fn json_write_source(writer: u64, tag: u64, packed: bool, text: bytes, start: u64, size: u64) -> result needs { native } {
+    if !json_writer_valid(writer) || (!packed && size > 4096) ||
+        (packed && !json_writer_separate(writer, start, size)) {
+        err(1)
+    } else {
+        match json_measure_source(packed, text, start, size) {
+            ok(n) {
+                match json_reserve(writer, tag, n) {
+                    ok(p) {
+                        json_quoted(packed, text, start, size, p);
+                        ok(json_wget(writer, 4) & 67108863)
+                    }
+                    err(code) { err(code) }
+                }
+            }
+            err(error) { err(error) }
+        }
+    }
+}
+
+fn json_write_key(writer: u64, text: bytes) -> result needs { native } {
+    json_write_source(writer, 8, false, text, 0, len(text))
+}
+
+fn json_write_string(writer: u64, text: bytes) -> result needs { native } {
+    json_write_source(writer, 5, false, text, 0, len(text))
+}
+
+fn json_write_key_packed(writer: u64, start: u64, size: u64) -> result needs { native } {
+    json_write_source(writer, 8, true, "", start, size)
+}
+
+fn json_write_string_packed(writer: u64, start: u64, size: u64) -> result needs { native } {
+    json_write_source(writer, 5, true, "", start, size)
+}

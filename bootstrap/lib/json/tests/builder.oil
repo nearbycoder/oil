@@ -1,0 +1,85 @@
+// Every failed operation must leave both syntax state and pending bytes
+// intact so the caller can substitute a smaller value or correct the key.
+fn test_limits() -> unit needs { native } {
+    let writer = 32;
+    let dest = 1023;
+    test_equal(test_ok(json_writer_space(4194298)), 4194304);
+    test_equal(test_err(json_writer_space(4194299)), 1);
+    test_equal(test_err(json_writer_init(writer, 0, 255, 2)), 1);
+    test_equal(test_err(json_writer_init(writer, 0, 33554432, 1)), 1);
+    test_equal(test_err(json_writer_init(4194298, 1, dest, 2)), 1);
+    test_equal(test_err(json_writer_done(18446744073709551615)), 1);
+    test_equal(test_err(json_open_object(4194304)), 1);
+    test_equal(test_ok(json_writer_init(writer, 0, 33554432, 0)), 6);
+    test_equal(test_err(json_write_uint(writer, 0)), 2);
+    test_equal(test_err(json_open_object(writer)), 12);
+    test_equal(test_ok(json_writer_init(writer, 0, 33554428, 4)), 6);
+    test_equal(test_ok(json_write_null(writer)), 4);
+    test_equal(test_ok(json_writer_done(writer)), 4);
+    test_equal(test_err(json_write_null(writer)), 20);
+    test_equal(test_ok(json_writer_init(writer, 1, dest, 5)), 7);
+    let guard = packed_put_word(dest, 18446744073709551615);
+    test_equal(test_err(json_writer_done(writer)), 20);
+    test_equal(test_err(json_end(writer)), 20);
+    test_equal(test_err(json_write_key(writer, "x")), 20);
+    test_equal(test_ok(json_open_array(writer)), 1);
+    test_equal(test_err(json_open_object(writer)), 12);
+    test_equal(test_ok(json_write_uint(writer, 1)), 2);
+    test_equal(test_err(json_write_null(writer)), 2);
+    test_equal(packed_get(wrap_add(dest, 2)), 255);
+    test_equal(test_err(json_write_scaled(writer, true, 0, 20)), 1);
+    test_equal(test_err(json_write_string_packed(writer, dest, 2)), 1);
+    test_equal(test_err(json_write_string_packed(writer, wrap_mul(writer, 8), 1)), 1);
+    test_equal(test_ok(json_write_uint(writer, 2)), 4);
+    test_equal(test_ok(json_end(writer)), 5);
+    test_equal(test_ok(json_writer_done(writer)), 5);
+    test_equal(packed_get(wrap_add(dest, 5)), 255);
+    test_equal(test_ok(json_writer_init(writer, 1, dest, 2)), 7);
+    test_equal(test_ok(json_open_object(writer)), 1);
+    test_equal(test_err(json_write_key(writer, "")), 2);
+    test_equal(test_ok(json_end(writer)), 2)
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    let size = test_read();
+    test_limits();
+    let doc = 200000;
+    let writer = 128;
+    let dest = 2000001;
+    let count = test_ok(json_parse(doc, 128, 8, 4097, size));
+    let price = test_ok(json_member(doc, 1, "price"));
+    let negative = test_ok(json_scaled(doc, price, 2, 2));
+    let name = test_ok(json_member(doc, 1, "name"));
+    let n = test_ok(json_decode(doc, name, 2200001, 1024));
+    test_equal(test_ok(json_writer_init(writer, 3, dest, 4096)), 9);
+    test_equal(test_ok(json_open_object(writer)), 1);
+    test_equal(test_err(json_write_uint(writer, 0)), 20);
+    test_equal(test_ok(json_write_key(writer, "price")), 9);
+    test_equal(test_err(json_end(writer)), 20);
+    test_equal(test_err(json_write_key(writer, "more")), 20);
+    let money = test_ok(json_write_scaled(writer, negative == 1, cell(2), 2));
+    let key = test_ok(json_write_key(writer, "name"));
+    let invalid = packed_set(2200000, 255);
+    test_equal(test_err(json_write_string_packed(writer, 2200000, 1)), 3);
+    let quoted = test_ok(json_write_string_packed(writer, 2200001, n));
+    let extra = test_ok(json_write_key_packed(writer, 2200001, n));
+    let array = test_ok(json_open_array(writer));
+    let yes = test_ok(json_write_bool(writer, true));
+    let no = test_ok(json_write_bool(writer, false));
+    let absent = test_ok(json_write_null(writer));
+    let large = test_ok(json_write_uint(writer, 18446744073709551615));
+    let small = test_ok(json_write_scaled(writer, false, 1, 19));
+    let max = test_ok(json_write_scaled(writer, true, 18446744073709551615, 19));
+    let blank = test_ok(json_open_object(writer));
+    let close = test_ok(json_end(writer));
+    let inner = test_ok(json_open_array(writer));
+    let done = test_ok(json_end(writer));
+    let text = test_ok(json_write_string(writer, "é🙂"));
+    let end_array = test_ok(json_end(writer));
+    test_equal(test_err(json_writer_done(writer)), 20);
+    let final = test_ok(json_end(writer));
+    test_equal(test_ok(json_writer_done(writer)), final);
+    test_equal(test_err(json_end(writer)), 20);
+    let parsed = test_ok(json_parse(doc, 128, 3, dest, final));
+    let written = test_ok(packed_write(dest, final));
+}

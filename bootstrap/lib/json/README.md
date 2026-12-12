@@ -3,6 +3,14 @@
 Use [the Linux seed](../../README.md) with these sources before your
 caller. Only the compiler's built-in workspace is required. Library calls
 on data need `native`. They do no I/O and reserve no global state.
+For all operations, compile once in this order.
+
+```text
+strings.oil parse.oil navigation.oil values.oil quote.oil format.oil builder.oil
+```
+
+The sections below list smaller subsets. Only documented functions are
+public. Internal helpers share the same namespace and assume checked inputs.
 
 ## Storage and errors
 
@@ -39,6 +47,7 @@ length. Errors unrelated to input position have offset zero.
 | 17 | Result has a nonzero fractional part at the requested scale |
 | 18 | Magnitude exceeds the destination range |
 | 19 | Negative nonzero value requested as unsigned |
+| 20 | Invalid writer operation or incomplete result |
 
 ## Decode strings
 
@@ -172,19 +181,67 @@ These operations check output capacity and overlap before writing.
 The formatter rejects output larger than the workspace with code 2,
 including at measurement time.
 
+## Build a response
+
+Use `strings.oil quote.oil builder.oil` to construct a compact document.
+Reserve `json_writer_space(depth)` **cells** (6 + depth) at `writer`, plus a
+separate packed output span. `json_writer_init(writer, depth, dest, capacity)`
+returns the reserved cell count. Depth 0 permits a scalar only. Reinitialize
+the writer to discard the previous result and start a new one.
+
+All operations return `result`. On success they report the total bytes used
+so far. Check every operation. A rejected call leaves the state and output
+unchanged, so you can supply a different value. Pass the destination to
+I/O only after `json_writer_done(writer)` has returned `ok(size)`. It checks
+that exactly one complete root has been written. There is no implicit
+flush, terminator or trailing newline.
+
+| Call | Operation |
+| --- | --- |
+| `json_open_object(writer)`, `json_open_array(writer)` | Begin a container |
+| `json_end(writer)` | Close the innermost container |
+| `json_write_key(writer, text)` | Write a key from an Oil `bytes` string |
+| `json_write_string(writer, text)` | Write a string from Oil `bytes` |
+| `json_write_key_packed(writer, start, size)` | Write a packed UTF-8 key |
+| `json_write_string_packed(writer, start, size)` | Write a packed UTF-8 string |
+| `json_write_null(writer)`, `json_write_bool(writer, value)` | Write null or a `bool` |
+| `json_write_uint(writer, n)` | Write a full-range unsigned integer |
+| `json_write_scaled(writer, negative, magnitude, scale)` | Write a `bool` sign and unsigned magnitude with 0..19 decimal places |
+
+The writer supplies commas and colons. Object members require alternating
+keys and values. Key uniqueness belongs to the caller. Both key and string
+calls check UTF-8 and escape controls. Oil strings have a 4096-byte limit
+and can cost quadratic time. Packed strings support NUL and need separate
+storage from both writer allocations. Fixed-scale output preserves all
+requested decimal places and a negative sign on zero.
+
+Try [the argument writer](examples/arguments.oil) using the shell variables
+from the selection example. It accepts up to 1 MiB of encoded output and
+exits 2 on errors.
+
+```sh
+"$oil" build strings.oil quote.oil builder.oil examples/arguments.oil -o "$d/arguments"
+"$d/arguments" one 'two words'
+```
+
+It prints `{"count":2,"items":["one","two words"]}` and a newline.
+
 ## Verification
 
 Run `bootstrap/lib/json/verify.sh` from the repository root with Python 3
 on Linux. It builds both Linux targets and runs the host binaries. Set
 `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to an absolute emulator
-path to execute the other target as well. String checks compare decoded
-bytes with Python's JSON library and exercise strict Unicode rejection,
-offsets, bounds and capacity failures.
-Parser tests cover the exact token and depth budgets, grammar errors,
-reusing a document, workspace edges and input larger than a read page.
-Navigation checks include nested iteration, escaped and ambiguous names,
-NUL keys, selection diagnostics and a full 1 MiB document.
-Number checks compare exact integer and fixed-scale conversions with
-Python Decimal and cover full-width boundaries and 4096-digit exponents.
-Writer checks compare quoted and formatted outputs with Python, round-trip
-arbitrary controls, preserve numeric spellings and reject oversized output.
+path to execute the other target as well. With both seeds runnable, the
+suite compares the integrated executable for each target across compilers.
+
+* String and formatting checks compare output with Python's JSON library,
+  round-trip controls and check Unicode rejection and exact offsets.
+* Parser tests exercise token and depth budgets, grammar errors, document
+  reuse, workspace edges and a 1 MiB input.
+* Navigation covers nested iteration, escaped and ambiguous names, NUL
+  keys and the selection example.
+* Number tests compare integer and fixed-scale operations with Python
+  Decimal, covering full-width boundaries, all supported output scales
+  and 4096-digit exponents.
+* Writer tests check capacity failures, recovery after invalid operations,
+  the argument example and parsing a response derived from input values.

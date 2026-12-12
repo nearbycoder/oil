@@ -39,10 +39,15 @@ fn json_utf8_byte(c: u64, width: u64, i: u64) -> u64 {
     }
 }
 
+// Byte literals and packed data share one UTF-8 validator.
+fn json_source(packed: bool, text: bytes, p: u64) -> u64 needs { native } {
+    if packed { packed_get(p) } else { byte_or(text, p, 256) }
+}
+
 // Internal decoders return source width in the high bits, scalar below.
 // Invalid sequences point at their lead byte. Call only with p < end.
-fn json_utf8(p: u64, end: u64) -> result needs { native } {
-    let a = packed_get(p);
+fn json_utf8_source(packed: bool, text: bytes, p: u64, end: u64) -> result needs { native } {
+    let a = json_source(packed, text, p);
     if a < 128 { ok(2097152 + (a & 127)) } else {
         let width = if a < 224 { 2 } else { if a < 240 { 3 } else { 4 } };
         if a < 194 || a > 244 || wrap_sub(end, p) < width {
@@ -50,7 +55,7 @@ fn json_utf8(p: u64, end: u64) -> result needs { native } {
         } else {
             let lead = if width == 2 { a & 31 } else { if width == 3 { a & 15 } else { a & 7 } };
             let scalar = fold i in range(wrap_sub(width, 1)) with c = lead {
-                let b = packed_get(wrap_add(wrap_add(p, 1), i));
+                let b = json_source(packed, text, wrap_add(wrap_add(p, 1), i));
                 if b < 128 || b > 191 { 1114112 } else { wrap_mul(c, 64) | (b & 63) }
             };
             if scalar > 1114111 || (scalar >= 55296 && scalar <= 57343) || json_width(scalar) != width {
@@ -60,6 +65,10 @@ fn json_utf8(p: u64, end: u64) -> result needs { native } {
             }
         }
     }
+}
+
+fn json_utf8(p: u64, end: u64) -> result needs { native } {
+    json_utf8_source(true, "", p, end)
 }
 
 fn json_hex_digit(b: u64) -> u64 {

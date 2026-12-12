@@ -1,7 +1,9 @@
 """Cross-build both targets and execute each available Linux ABI."""
+import decimal
 import json
 import os
 import platform
+import random
 import subprocess
 import sys
 from pathlib import Path
@@ -10,6 +12,10 @@ TEMP = Path(sys.argv[1])
 HOST = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
 OIL = f"../../seeds/oil-linux-{HOST}"
 EMULATORS = {"arm64": "QEMU_AARCH64", "x64": "QEMU_X86_64"}
+RUNNERS = {HOST: []}
+for cpu, key in EMULATORS.items():
+    if cpu != HOST and os.environ.get(key):
+        RUNNERS[cpu] = [os.environ[key]]
 
 
 def builds(name, *libraries):
@@ -18,10 +24,18 @@ def builds(name, *libraries):
         sources = [f"{lib}.oil" for lib in (*libraries, name)]
         subprocess.run([OIL, "build", *sources, "-o", out, "--target", f"linux-{cpu}"],
                        check=True, timeout=30)
-        if cpu == HOST:
-            yield [out]
-        elif os.environ.get(key):
-            yield [os.environ[key], out]
+        # Cross-check compiler hosts once with the entire library linked.
+        if name == "tests/builder":
+            for host, prefix in RUNNERS.items():
+                if host != HOST:
+                    image = TEMP / f"other-{cpu}"
+                    compiler = f"../../seeds/oil-linux-{host}"
+                    subprocess.run([*prefix, compiler, "build", *sources, "-o", image,
+                                    "--target", f"linux-{cpu}"], check=True, timeout=30)
+                    if image.read_bytes() != out.read_bytes():
+                        raise AssertionError(f"compiler hosts disagree for {cpu}")
+        if cpu in RUNNERS:
+            yield [*RUNNERS[cpu], out]
         else:
             print(f"Built {out.name}, set {key} to run")
 
@@ -115,9 +129,6 @@ def navigation():
 
 
 def values():
-    import decimal
-    import random
-
     samples = ["0", "-0", "-0.0e-109", "17.00", "-91.20", "0.001", "9.11E+2",
                "9223372036854775807", "9223372036854775808", "18446744073709551615",
                "-18446744073709551615", "18446744073709551616", "1.8446744073709551615",
@@ -186,9 +197,41 @@ def writing():
         run(cmd, deep, deep + b"\noversize\noversize\n")
 
 
+def builder():
+    writer = ("strings", "quote", "builder")
+    for cmd in builds("examples/arguments", *writer):
+        for args in ([], ["", "\n", "é🙂", '\\"'], ["word"] * 50):
+            obj = {"count": len(args), "items": args}
+            want = json.dumps(obj, ensure_ascii=False, separators=(",", ":")) + "\n"
+            run(cmd + args, output=want.encode())
+        run(cmd + ["x" * 4097], b"", b"", 2, b"JSON argument writer error 1\n")
+        run(cmd + [b"a\x80"], b"", b"", 2, b"JSON argument writer error 3\n")
+    numbers = []
+    magnitudes = [n for i in range(20) for n in (1 - 10**i, 10**i)] + [2**64 - 1]
+    magnitudes[0] = "-0"
+    for scale in range(20):
+        for n in magnitudes:
+            numbers.append(format(decimal.Decimal(n).scaleb(-scale), f".{scale}f"))
+    for cmd in builds("tests/decimal", *writer, "tests/io"):
+        run(cmd, output=("[" + ",".join(numbers) + "]").encode())
+    libraries = (*TREE, "values", "quote", "format", "builder", "tests/io")
+    for cmd in builds("tests/builder", *libraries):
+        for price, fixed in (("1234e-2", "12.34"), ("-0", "-0.00"), ("-100", "-100.00"),
+                             ("184467440737095516.15", "184467440737095516.15"),
+                             ("0.01", "0.01")):
+            name = 'u\0se"r雪\n'
+            quoted = json.dumps(name, ensure_ascii=False)
+            data = '{"name":' + json.dumps(name) + ',"price":' + price + "}"
+            want = ('{"price":' + fixed + ',"name":' + quoted + ',' + quoted
+                    + ':[true,false,null,18446744073709551615,0.0000000000000000001,'
+                    + '-1.8446744073709551615,{},[],"é🙂"]}')
+            run(cmd, data.encode(), want.encode())
+
+
 strings()
 parser()
 navigation()
 values()
 writing()
-print("JSON checks passed")
+builder()
+print("JSON checks passed on", ", ".join(RUNNERS))

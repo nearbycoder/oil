@@ -1,0 +1,17 @@
+// Include both sides of every decimal digit-count transition.
+fn main() -> unit needs { native, stdout } {
+    let writer = 0;
+    let dest = 128;
+    let n = test_ok(json_writer_init(writer, 1, dest, 65536));
+    let start = test_ok(json_open_array(writer));
+    for scale in range(20) {
+        let powers = fold i in range(20) with power = 1 {
+            let below = test_ok(json_write_scaled(writer, true, wrap_sub(power, 1), scale));
+            let at = test_ok(json_write_scaled(writer, false, power, scale));
+            wrap_mul(power, 10)
+        };
+        let max = test_ok(json_write_scaled(writer, false, 18446744073709551615, scale));
+    };
+    let end = test_ok(json_end(writer));
+    let written = test_ok(packed_write(dest, test_ok(json_writer_done(writer))));
+}

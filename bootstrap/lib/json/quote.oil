@@ -47,20 +47,20 @@ fn json_quote_byte(b: u64, dest: u64, emit: bool) -> u64 needs { native } {
 
 // Each valid non-ASCII lead consumes exactly its continuation bytes.
 // Keep the number pending beside the measured output count.
-fn json_quote_size(start: u64, size: u64) -> result needs { native } {
+fn json_measure_source(packed: bool, text: bytes, start: u64, size: u64) -> result needs { native } {
     if !json_span(start, size) { err(1) } else {
         let end = wrap_add(start, size);
         let state = fold i in range(size) with prior = ok(8) {
             match prior {
                 ok(v) {
                     let p = wrap_add(start, i);
-                    let b = packed_get(p);
+                    let b = json_source(packed, text, p);
                     if v % 4 != 0 { ok(wrap_sub(v, 1) & 1073741823) } else {
                         if b < 128 {
                             let n = json_quote_byte(b, 0, false);
                             ok(wrap_add(v, wrap_mul(n, 4)) & 1073741823)
                         } else {
-                            match json_utf8(p, end) {
+                            match json_utf8_source(packed, text, p, end) {
                                 ok(unit_value) {
                                     let width = unit_value / 2097152;
                                     ok(wrap_sub(wrap_add(v, wrap_mul(width, 5)), 1) & 1073741823)
@@ -80,10 +80,14 @@ fn json_quote_size(start: u64, size: u64) -> result needs { native } {
     }
 }
 
-fn json_quoted(start: u64, size: u64, dest: u64) -> unit needs { native } {
+fn json_quote_size(start: u64, size: u64) -> result needs { native } {
+    json_measure_source(true, "", start, size)
+}
+
+fn json_quoted(packed: bool, text: bytes, start: u64, size: u64, dest: u64) -> unit needs { native } {
     json_set(dest, 34);
     let end = fold i in range(size) with p = wrap_add(dest, 1) {
-        wrap_add(p, json_quote_byte(packed_get(wrap_add(start, i)), p, true))
+        wrap_add(p, json_quote_byte(json_source(packed, text, wrap_add(start, i)), p, true))
     };
     json_set(end, 34)
 }
@@ -93,7 +97,7 @@ fn json_quote(start: u64, size: u64, dest: u64, capacity: u64) -> result needs {
         match json_quote_size(start, size) {
             ok(n) {
                 if n > capacity { err(2) } else {
-                    json_quoted(start, size, dest);
+                    json_quoted(true, "", start, size, dest);
                     ok(n)
                 }
             }
