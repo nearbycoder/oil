@@ -1,0 +1,123 @@
+// offset is the next absolute byte position, including any pending bytes.
+// The state owns the entire unfinished prefix. No input buffer stays live.
+record Utf8Stream(offset: u64, count: u64, pending: u8[0..=3],
+                  _lead: u8, _second: u8, _third: u8, scalar: u32);
+record Utf8StreamError(kind: u8, offset: u64, count: u64);
+
+const UTF8_STREAM_MALFORMED: u64 = 1;
+const UTF8_STREAM_TRUNCATED: u64 = 2;
+const UTF8_STREAM_BOUNDS: u64 = 3;
+const UTF8_STREAM_OVERFLOW: u64 = 4;
+const UTF8_STREAM_STATE: u64 = 5;
+
+fn utf8_stream_start(offset: u64) -> Utf8Stream {
+    Utf8Stream(offset, 0, 0, 0, 0, 0, 0)
+}
+
+// Check caller-supplied state once per chunk. Each completed scalar has
+// consumed at least one byte, so bounding the end also bounds the count.
+fn _utf8_stream_check(s: Utf8Stream, size: u64) -> result<u64, Utf8StreamError> {
+    let valid = if s.pending == 0 { true } else {
+        s.pending < utf8_lead_width(s._lead) && (s.pending == 1 ||
+            match utf8_unpack(s._lead, s._second, if s.pending == 3 { s._third } else { 128 }, 128) {
+                ok(c) { true }
+                err(code) { false }
+            })
+    };
+    if !valid || s.pending > s.offset || s.count > wrap_sub(s.offset, s.pending) {
+        err(Utf8StreamError(UTF8_STREAM_STATE, s.offset, s.count))
+    } else {
+        if size > wrap_sub(18446744073709551615, s.offset) {
+            err(Utf8StreamError(UTF8_STREAM_OVERFLOW, s.offset, s.count))
+        } else { ok(wrap_sub(s.offset, s.pending)) }
+    }
+}
+
+// Only the second byte has lead-specific restrictions. Pad unreceived
+// later bytes with legal continuations so the strict codec rejects an
+// impossible prefix immediately, even at the very end of a chunk.
+fn _utf8_stream_byte(s: Utf8Stream, byte: u64) -> result<Utf8Stream, Utf8StreamError> {
+    let next = wrap_add(s.offset, 1);
+    if s.pending == 0 {
+        if byte < 128 {
+            ok(Utf8Stream(next, wrap_add(s.count, 1), 0, 0, 0, 0, byte))
+        } else {
+            if utf8_lead_width(byte) == 0 {
+                err(Utf8StreamError(UTF8_STREAM_MALFORMED, s.offset, s.count))
+            } else { ok(Utf8Stream(next, s.count, 1, byte & 255, 0, 0, 0)) }
+        }
+    } else {
+        let b = if s.pending == 1 { byte } else { s._second };
+        let c = if s.pending == 1 { 128 } else { if s.pending == 2 { byte } else { s._third } };
+        let d = if s.pending == 3 { byte } else { 128 };
+        match utf8_unpack(s._lead, b, c, d) {
+            err(code) {
+                err(Utf8StreamError(UTF8_STREAM_MALFORMED, wrap_sub(s.offset, s.pending), s.count))
+            }
+            ok(value) {
+                if utf8_width(value) == s.pending + 1 {
+                    ok(Utf8Stream(next, wrap_add(s.count, 1), 0, 0, 0, 0, value & 2097151))
+                } else {
+                    ok(Utf8Stream(next, s.count, (s.pending + 1) & 3, s._lead, b & 255, c & 255, 0))
+                }
+            }
+        }
+    }
+}
+
+// A successful step with pending == 0 delivers exactly one scalar, even
+// when its value is zero. Suitable for single events or packed input.
+fn utf8_stream_step(s: Utf8Stream, byte: u64) -> result<Utf8Stream, Utf8StreamError> {
+    let start = try _utf8_stream_check(s, 1);
+    _utf8_stream_byte(s, byte)
+}
+
+fn utf8_stream_finish(s: Utf8Stream) -> result<u64, Utf8StreamError> {
+    let start = try _utf8_stream_check(s, 0);
+    if s.pending != 0 { err(Utf8StreamError(UTF8_STREAM_TRUNCATED, start, s.count)) }
+    else { ok(s.count) }
+}
+
+// One pair of cells per completed scalar: absolute lead offset and value.
+// After a malformed sequence, retain the error and never read another byte.
+fn _utf8_stream_scan(s: Utf8Stream, base: u64, size: u64, out: u64, emit: bool)
+    -> result<Utf8Stream, Utf8StreamError> needs { native } {
+    fold i in range(size) with previous = ok(s) {
+        let before = try previous;
+        let after = try _utf8_stream_byte(before, cell(wrap_add(base, i)));
+        if emit && after.pending == 0 {
+            let p = wrap_add(out, wrap_mul(wrap_sub(before.count, s.count), 2));
+            let position = put_cell(p, wrap_sub(before.offset, before.pending));
+            let value = put_cell(wrap_add(p, 1), after.scalar);
+        };
+        ok(after)
+    }
+}
+
+fn utf8_stream_validate(s: Utf8Stream, base: u64, size: u64)
+    -> result<Utf8Stream, Utf8StreamError> needs { native } {
+    if !utf8_span(base, size) { err(Utf8StreamError(UTF8_STREAM_BOUNDS, s.offset, s.count)) } else {
+        let start = try _utf8_stream_check(s, size);
+        _utf8_stream_scan(s, base, size, 0, false)
+    }
+}
+
+// At most one scalar ends per input byte. For smaller destinations measure
+// the valid prefix first, including on malformed input. Bounds failures
+// never write output. Malformed input emits the same prefix at every split.
+fn utf8_stream_decode(s: Utf8Stream, base: u64, size: u64, out: u64, capacity: u64)
+    -> result<Utf8Stream, Utf8StreamError> needs { native } {
+    if !utf8_disjoint(base, size, out, capacity) {
+        err(Utf8StreamError(UTF8_STREAM_BOUNDS, s.offset, s.count))
+    } else {
+        let start = try _utf8_stream_check(s, size);
+        let needed = if size <= capacity / 2 { size } else {
+            match _utf8_stream_scan(s, base, size, 0, false) {
+                ok(end) { wrap_sub(end.count, s.count) }
+                err(problem) { wrap_sub(problem.count, s.count) }
+            }
+        };
+        if needed > capacity / 2 { err(Utf8StreamError(UTF8_STREAM_BOUNDS, s.offset, s.count)) }
+        else { _utf8_stream_scan(s, base, size, out, true) }
+    }
+}

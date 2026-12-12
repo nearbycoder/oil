@@ -1,0 +1,192 @@
+// The longest case ends exactly at u64::MAX. Every split reuses cells
+// 1..127 for input and 129..382 for (absolute offset, scalar) pairs.
+const ORIGIN: u64 = 18446744073709551615 - 127;
+record StreamCase(raw: u64, status: u64, table: u64);
+
+fn demand(test: bool, at: u64) -> unit needs { native } {
+    if !test { let failed = fault("stream mismatch at fixture byte", at); }
+}
+
+fn expected_value(p: u64) -> u64 needs { native } {
+    cell(wrap_add(p, 1)) | wrap_mul(cell(wrap_add(p, 2)), 256)
+        | wrap_mul(cell(wrap_add(p, 3)), 65536)
+}
+
+// The top bit indicates an impossible prefix. Each other prefix can
+// still be finished, either successfully or with an exact truncation.
+fn check_prefix(actual: result<Utf8Stream, Utf8StreamError>, sample: StreamCase, stop: u64)
+    -> unit needs { native } {
+    let at = wrap_add(sample.status, stop);
+    let status = cell(at);
+    let count = status & 127;
+    let boundary = wrap_add(sample.table, count * 4);
+    let complete = cell(boundary);
+    match actual {
+        err(e) {
+            demand(status >= 128 && e.kind == UTF8_STREAM_MALFORMED &&
+                   e.offset == wrap_add(ORIGIN, complete) && e.count == count, at)
+        }
+        ok(s) {
+            demand(status < 128 && s.offset == wrap_add(ORIGIN, stop) &&
+                   s.count == count && s.pending == wrap_sub(stop, complete), at);
+            if s.pending == 0 && count != 0 {
+                demand(s.scalar == expected_value(wrap_sub(boundary, 4)), at);
+            };
+            match utf8_stream_finish(s) {
+                ok(n) { demand(complete == stop && n == count, at) }
+                err(e) {
+                    demand(complete < stop && e.kind == UTF8_STREAM_TRUNCATED &&
+                           e.offset == wrap_add(ORIGIN, complete) && e.count == count, at)
+                }
+            }
+        }
+    }
+}
+
+fn check_chunk(s: Utf8Stream, sample: StreamCase, stop: u64, tight: bool)
+    -> result<Utf8Stream, Utf8StreamError> needs { native } {
+    let start = wrap_sub(s.offset, ORIGIN);
+    let size = wrap_sub(stop, start);
+    for i in range(size) {
+        let copied = put_cell(wrap_add(1, i), cell(wrap_add(sample.raw, wrap_add(start, i))));
+    };
+    let at = wrap_add(sample.status, stop);
+    let pairs = wrap_sub(cell(at) & 127, s.count);
+    let capacity = wrap_mul(2, if tight { pairs } else { size });
+    let guard = put_cell(wrap_add(129, wrap_mul(pairs, 2)), 777);
+    check_prefix(utf8_stream_validate(s, 1, size), sample, stop);
+    let decoded = utf8_stream_decode(s, 1, size, 129, capacity);
+    check_prefix(decoded, sample, stop);
+    for i in range(pairs) {
+        let p = wrap_add(sample.table, wrap_mul(wrap_add(s.count, i), 4));
+        let out = wrap_add(129, wrap_mul(i, 2));
+        demand(cell(out) == wrap_add(ORIGIN, cell(p)) &&
+               cell(wrap_add(out, 1)) == expected_value(p), at);
+    };
+    demand(cell(wrap_add(129, wrap_mul(pairs, 2))) == 777, at);
+    decoded
+}
+
+fn check_splits(sample: StreamCase, size: u64) -> unit needs { native } {
+    let initial = utf8_stream_start(ORIGIN);
+    for split in range(wrap_add(size, 1)) {
+        match check_chunk(initial, sample, split, true) {
+            ok(s) { let final = check_chunk(s, sample, size, false); }
+            err(e) {}
+        }
+    };
+    let first: result<Utf8Stream, Utf8StreamError> = ok(initial);
+    let events = fold i in range(size) with prior = first {
+        let s = try prior;
+        let next = utf8_stream_step(s, cell(wrap_add(sample.raw, i)));
+        check_prefix(next, sample, wrap_add(i, 1));
+        next
+    };
+}
+
+fn expect_error(actual: result<Utf8Stream, Utf8StreamError>, kind: u64, at: u64, count: u64)
+    -> unit needs { native } {
+    match actual {
+        err(e) { demand(e.kind == kind && e.offset == at && e.count == count, at) }
+        ok(s) { let failed = fault("unexpected stream success", s.offset); }
+    }
+}
+
+// Begin with the whole zeroed workspace, ending in a four-byte lead.
+// Replace that last input cell on each subsequent read and switch from
+// validation to decoding while the scalar is still incomplete.
+fn check_long_stream() -> unit needs { native } {
+    let last = 4194303;
+    let lead = put_cell(last, 240);
+    let first = utf8_stream_validate(utf8_stream_start(0), 0, 4194304);
+    let final = fold i in range(3) with prior = first {
+        let s = try prior;
+        demand(s.offset == 4194304 + i && s.count == last && s.pending == i + 1, i);
+        let byte = if i == 0 { 159 } else { if i == 1 { 153 } else { 130 } };
+        let tail = put_cell(last, byte);
+        utf8_stream_decode(s, last, 1, 0, 2)
+    };
+    match final {
+        ok(s) {
+            demand(s.offset == 4194307 && cell(0) == last && cell(1) == 128578, last);
+            match utf8_stream_finish(s) {
+                ok(count) { demand(count == 4194304, last) }
+                err(e) { let failed = fault("long stream finish", e.offset); }
+            }
+        }
+        err(e) { let failed = fault("long stream decode", e.offset); }
+    }
+}
+
+fn check_workspace() -> unit needs { native } {
+    let limit = 4194304;
+    let max = 18446744073709551615;
+    let s = utf8_stream_start(10);
+    let guard = put_cell(16, 9876);
+    put_text(4, "abc");
+    expect_error(utf8_stream_validate(s, max, 0), UTF8_STREAM_BOUNDS, 10, 0);
+    expect_error(utf8_stream_validate(s, 1, max), UTF8_STREAM_BOUNDS, 10, 0);
+    expect_error(utf8_stream_decode(s, limit, 1, 16, 2), UTF8_STREAM_BOUNDS, 10, 0);
+    expect_error(utf8_stream_decode(s, 4, 3, max, 0), UTF8_STREAM_BOUNDS, 10, 0);
+    expect_error(utf8_stream_decode(s, 4, 3, 16, max), UTF8_STREAM_BOUNDS, 10, 0);
+    expect_error(utf8_stream_decode(s, 4, 3, 16, 5), UTF8_STREAM_BOUNDS, 10, 0);
+    expect_error(utf8_stream_decode(s, 4, 3, 6, 6), UTF8_STREAM_BOUNDS, 10, 0);
+    expect_error(utf8_stream_decode(s, 4, 3, 0, 6), UTF8_STREAM_BOUNDS, 10, 0);
+    demand(cell(16) == 9876 && cell(4) == 97 && cell(6) == 99, 16);
+    match utf8_stream_decode(s, 4, 3, limit - 6, 6) {
+        ok(end) { demand(end.count == 3 && cell(limit - 2) == 12 && cell(limit - 1) == 99, 4) }
+        err(e) { let failed = fault("unexpected bounds error", e.kind); }
+    };
+    let broken = put_cell(limit - 1, 384);
+    expect_error(utf8_stream_step(s, max), UTF8_STREAM_MALFORMED, 10, 0);
+    match utf8_stream_step(s, 194) {
+        ok(pending) {
+            expect_error(utf8_stream_decode(pending, limit - 1, 1, 16, 2), UTF8_STREAM_MALFORMED, 10, 0);
+            demand(cell(16) == 9876, 16)
+        }
+        err(e) { let failed = fault("rejected a valid lead", e.kind); }
+    }
+}
+
+fn check_limits() -> unit needs { native } {
+    let max = 18446744073709551615;
+    let guard = put_cell(16, 12345);
+    let last = utf8_stream_start(max - 1);
+    expect_error(utf8_stream_decode(last, 4, 2, 16, 4), UTF8_STREAM_OVERFLOW, max - 1, 0);
+    expect_error(utf8_stream_step(utf8_stream_start(max), 0), UTF8_STREAM_OVERFLOW, max, 0);
+    expect_error(utf8_stream_validate(Utf8Stream(count: max, ..last), 4, 1), UTF8_STREAM_STATE, max - 1, max);
+    let invalid = Utf8Stream(0, 0, 1, 194, 0, 0, 0);
+    expect_error(utf8_stream_decode(invalid, 4, 2, 16, 4), UTF8_STREAM_STATE, 0, 0);
+    expect_error(utf8_stream_step(Utf8Stream(2, 0, 2, 237, 160, 0, 0), 128), UTF8_STREAM_STATE, 2, 0);
+    demand(cell(16) == 12345, 16);
+    let full = Utf8Stream(count: max - 1, ..last);
+    match utf8_stream_decode(full, 4, 1, 16, 2) {
+        ok(s) {
+            demand(s.offset == max && s.count == max && cell(16) == max - 1, 16);
+            match utf8_stream_decode(s, 4194304, 0, 4194304, 0) {
+                ok(end) { demand(end.offset == max && end.count == max, 17) }
+                err(e) { let failed = fault("empty boundary", e.kind); }
+            }
+        }
+        err(e) { let failed = fault("full count", e.kind); }
+    }
+}
+
+fn main() -> unit needs { native, args, fs } {
+    check_long_stream();
+    check_workspace();
+    check_limits();
+    let limit = wrap_add(512, get(file_read(arg(0), 512, 4194304 - 512)));
+    let initial = put_cell(0, 512);
+    while cell(0) < limit {
+        let size = cell(cell(0));
+        let raw = wrap_add(cell(0), 1);
+        let status = wrap_add(raw, size);
+        let last = wrap_add(status, size);
+        let table = wrap_add(last, 1);
+        let end = wrap_add(table, (cell(last) & 127) * 4 + 1);
+        demand(size <= 127 && end <= limit, cell(0));
+        check_splits(StreamCase(raw, status, table), size);
+        let advanced = put_cell(0, end);
+    }
+}

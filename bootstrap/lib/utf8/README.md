@@ -45,7 +45,8 @@ sequence's absolute byte offset to stderr and exits 2 on malformed input.
 * A cell span is a pair of `u64` values, `base` and `size`. Each cell holds
   one byte in 0–255, including NUL. A larger cell value is malformed data.
   A span must fit in the 4,194,304-cell workspace. An empty span at the
-  end is valid. All positions are zero-based and relative to the span.
+  end is valid. Positions are zero-based and relative to the span except
+  for the absolute offsets in [incremental decoding](#incremental-decoding).
 * A `bytes` argument is an Oil string and cannot contain NUL. Use cell
   spans for binary input and long text. A single `byte_or` on the bootstrap
   string representation walks from the beginning each time. A full string
@@ -70,11 +71,71 @@ identifies the first byte of the first malformed sequence. For cell spans,
 | `utf8_validate_bytes(text)` | Number of scalars in the whole string |
 | `utf8_complete_prefix(base, size)` | Number of complete bytes in a non-final stream chunk |
 
-For chunked input, retain the last `size - consumed` bytes and put them at
-the front of the next chunk. A non-empty tail is at most three bytes and
+With `utf8_complete_prefix`, retain the last `size - consumed` bytes and put
+them at the front of the next chunk. A non-empty tail is at most three bytes and
 can still become a valid scalar. An impossible prefix such as `ED A0` fails
 immediately. At EOF an unfinished tail is an error at the first pending byte.
 For complete inputs use `utf8_validate`.
+
+## Incremental decoding
+
+Build [stream.oil](stream.oil) after `codec.oil buffers.oil`. Keep one
+`Utf8Stream` per connection or window. Start at a scalar boundary with
+`utf8_stream_start(origin)`, using zero for a new stream or the absolute
+byte offset of a region in a larger document. Pass the returned state to
+each call. Reuse the input cells immediately, even halfway through a
+scalar. Empty chunks leave the state unchanged.
+
+| Call | Successful result |
+| --- | --- |
+| `utf8_stream_step(s, byte)` | `ok(next)` for one event byte, including a byte from `packed_get` |
+| `utf8_stream_validate(s, base, size)` | `ok(next)` after validating a cell span without writing output |
+| `utf8_stream_decode(s, base, size, out, capacity)` | `ok(next)` after writing all newly completed scalars |
+| `utf8_stream_finish(s)` | `ok(count)` at a scalar boundary, otherwise a truncation error |
+
+The seven-word state holds at most three pending bytes. `offset` is the
+absolute position of the next byte, `pending` is the unfinished byte count,
+and `count` is the number of completed scalars since the start. After one
+successful **step**, `next.pending == 0` means `next.scalar` is ready,
+including U+0000. Its lead was at `s.offset - s.pending`. Start, step and
+finish are pure. Call finish explicitly at EOF. It checks a snapshot and
+can be repeated. Use the returned records unchanged.
+
+Decode writes pairs of cells in input order, **absolute lead offset then
+scalar value**. The number of new pairs is the returned `count` minus the
+incoming `s.count`, including on error. Reserve a disjoint output span of
+`capacity` **cells**. Two cells per input byte guarantee one pass. With
+less space the decoder first measures the exact requirement. Both spans
+must fit in the 4,194,304-cell workspace. No scratch space is needed.
+
+Errors carry `Utf8StreamError(kind, offset, count)`. Stop on the first
+text error. The scalar output up to that point is independent of chunking.
+
+| Kind | Meaning |
+| --- | --- |
+| `UTF8_STREAM_MALFORMED` | The prefix is already impossible, including a cell above 255. Decode emits the valid prefix. The offset identifies the bad sequence's lead. |
+| `UTF8_STREAM_TRUNCATED` | Finish found an incomplete scalar. The offset identifies its lead. |
+| `UTF8_STREAM_BOUNDS` | Invalid span, overlap or insufficient output space |
+| `UTF8_STREAM_OVERFLOW` | The entire chunk would advance the absolute position beyond `u64` |
+| `UTF8_STREAM_STATE` | Inconsistent counters or pending bytes |
+
+The last three errors leave output untouched and report the incoming
+offset and count. Bounds and capacity checks take precedence over text
+errors. A stream can consume up to `2^64 - 1 - origin` bytes.
+
+The [replay example](examples/chunks.oil) takes one binary file per chunk,
+up to 4,096 bytes each. Split a four-byte scalar across files and end with
+NUL using the shell variables from [Try it](#try-it).
+
+```sh
+"$oil" build codec.oil buffers.oil stream.oil examples/chunks.oil -o "$d/chunks"
+printf 'A\360\237' > "$d/first"
+printf '\231\202\000' > "$d/second"
+"$d/chunks" "$d/first" "$d/second"
+```
+
+This prints `0 65`, `1 128578` and `5 0` on separate lines. Passing only
+the first file prints `0 65` and reports `truncated UTF-8 at byte 1` on stderr.
 
 ## Scalar and position operations
 
@@ -123,6 +184,7 @@ public API. Helpers may assume already validated inputs.
 
 | Task | Additional sources in order |
 | --- | --- |
+| [Incremental decoding](#incremental-decoding) | `buffers.oil stream.oil` |
 | Scalar classification | `unicode/classify.oil` |
 | Technical predicates and identifiers | `unicode/technical.oil identifier.oil` |
 | Category tags and aliases | `alias.oil unicode/category_names.oil unicode/category.oil` |
@@ -505,7 +567,13 @@ library. It also checks every Unicode table over all 1,114,112 code point
 slots, all 179 script tags at the 741 explicit extension code points,
 and all 853 [grapheme test cases](unicode/README.md).
 
-The same script runs the optional text operations against Python's strict
+Run `python3 -B tests/stream.py` for just the streaming checks. These
+compare every two-chunk split of 109,775 inputs and byte-at-a-time events
+with Python's strict decoding of each prefix. They check scalar values,
+absolute offsets, counts, error timing, finish, buffer reuse, insufficient
+space, overlapping spans and arithmetic at the end of the `u64` range.
+
+`./verify.sh` also runs the optional text operations against Python's strict
 UTF-16 codecs, full-fold substring comparisons, line/column tables, a
 full-matrix distance oracle and edit replay. To run a subset from this
 directory, pass one or more names to `python3 -B tests/operations.py`.

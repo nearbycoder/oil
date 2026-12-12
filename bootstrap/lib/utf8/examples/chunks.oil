@@ -1,0 +1,41 @@
+// Replay binary input events, one file per chunk. Print each completed
+// scalar's absolute byte offset and decimal value, even before an error.
+fn replay() -> result<u64, Utf8StreamError> needs { args, fs, native, stdout } {
+    let start: result<Utf8Stream, Utf8StreamError> = ok(utf8_stream_start(0));
+    let final = fold i in range(argc()) with prior = start {
+        let s = try prior;
+        let size = match file_read(arg(i), 0, 4096) {
+            ok(n) { n }
+            err(code) { fault("chunk read error", code) }
+        };
+        let decoded = utf8_stream_decode(s, 0, size, 4096, 8192);
+        let count = match decoded {
+            ok(next) { next.count }
+            err(problem) { problem.count }
+        };
+        for j in range(wrap_sub(count, s.count)) {
+            let p = wrap_add(4096, wrap_mul(j, 2));
+            write(cell(p));
+            write(" ");
+            print(cell(wrap_add(p, 1)))
+        };
+        decoded
+    };
+    let end = try final;
+    utf8_stream_finish(end)
+}
+
+fn main() -> unit needs { args, fs, native, stdout } {
+    match replay() {
+        ok(count) {}
+        err(e) {
+            if e.kind == UTF8_STREAM_TRUNCATED {
+                let failed = fault("truncated UTF-8 at byte", e.offset);
+            };
+            if e.kind == UTF8_STREAM_MALFORMED {
+                let failed = fault("malformed UTF-8 at byte", e.offset);
+            };
+            let failed = fault("stream error", e.kind);
+        }
+    }
+}
