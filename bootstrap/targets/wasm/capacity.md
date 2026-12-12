@@ -22,10 +22,14 @@ consume the literal pool.
 
 Each source function has room for inclusive bounds on all 16 parameters
 and its return type. A range annotation uses no additional Wasm local.
-Each `result` counts as one Oil parameter but uses two of the 64 Wasm
-slots, one i32 tag and one i64 payload. A result-valued `let` or fold
-accumulator also uses two slots. Each `let name = try expression;` uses
-only one payload slot. Bindings in the same block share one error exit.
+All 16 [typed result pairs](README.md#typed-results) count as one Oil
+parameter each and use two of the 64 Wasm slots, one i32 tag and one i64
+payload. A result-valued `let` or fold accumulator also uses two slots.
+A `match` saves the payload in an i64 temporary and binds the selected
+arm's value in its scalar type. Each `let name = try expression;` keeps
+one scalar slot. A boolean success also needs a temporary i64 until the
+error check finishes. Subsequent bindings can reuse it. Bindings in the
+same block share one error exit.
 
 Each record counts as one Oil parameter and uses one physical slot per
 field, including in a local binding or fold accumulator. Eight parameters
@@ -34,6 +38,7 @@ on a binding needs no extra slot. Selecting a field after the first on a
 computed record can use one temporary slot, released immediately after
 the read. Constructors do not count against the function limit.
 
+Only the numeric pair can appear in an exported signature.
 By default, exports with result parameters or returns get a generated
 adapter for the [packed host interface](README.md#result-abi). Adapters
 and output writers use the function body buffer and have their own slots

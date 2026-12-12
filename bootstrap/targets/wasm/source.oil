@@ -9,7 +9,7 @@
 // Plans start at 350000, code at 400000..924287.
 // Scratch locals use 925000, call graph and return bounds 935000, free local lists
 // 939200..939265 (two heads and 64 links), bindings 940000..940767, frames
-// 941000..947155, type indices 950100..952150 and local runs 954300.
+// 941000..947668, type indices 950100..952150 and local runs 954300.
 // Function and constructor lookup uses 955000..957047. Signature bounds
 // use 958000..992815 (17 pairs per source function). Function descriptors
 // use 1000000..1147671 (1024 source functions, 1024 host adapters,
@@ -200,6 +200,14 @@ fn string_token(start: u64) -> unit needs { native } {
     register_token(start, sub(cell(2), start), 4)
 }
 
+// Keep the assignment separate in "let r:result<T,E>=...". The call
+// indexer needs to recognize "= try (...)" before type checking starts.
+// Each permitted payload name is a single token.
+fn closes_result(i: u64) -> bool needs { native } {
+    i >= 6 && is_at(sub(i, 6), ":") && is_at(sub(i, 5), "result") &&
+        is_at(sub(i, 4), "<") && is_at(sub(i, 2), ",")
+}
+
 fn lex() -> unit needs { native } {
     // Here cell 2 holds a byte index. Reset it to token zero at EOF.
     while cell(2) < cell(0) {
@@ -223,7 +231,7 @@ fn lex() -> unit needs { native } {
                     string_token(i)
                 } else {
                     if c != 32 && c != 10 && c != 13 && c != 9 {
-                        if pair(c, d) { inc(2) };
+                        if pair(c, d) && !(c == 62 && closes_result(cell(1))) { inc(2) };
                         register_token(i, sub(cell(2), i), 3)
                     }
                 }

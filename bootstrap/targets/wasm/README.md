@@ -32,8 +32,8 @@ Node is one possible host for the module. A browser can use the same
 as i64 bit patterns. In JavaScript pass BigInt arguments and use
 `BigInt.asUintN(64, result)` to read large unsigned answers. Boolean
 parameters accept an i32 with zero meaning false. Boolean results are 0 or 1.
-Oil `result` values carry a full u64 inside the module. To exchange the full
-range with a host, pass [`--wide-results`](#result-abi) when compiling.
+Numeric `result` values carry a full u64 inside the module. To exchange the
+full range with a host, pass [`--wide-results`](#result-abi) when compiling.
 
 The CLI accepts one or more source paths in any order and reads stdin
 when invoked without paths. By default, inputs share a 65,536-byte source budget
@@ -75,7 +75,8 @@ fn group_size() -> u64 { 4 }
 
 - Parameters, immutable `let` bindings and return values use `u64`, `bool`,
   `bytes` or `result`. Private signatures and local bindings can also use
-  `slice` and [records](#immutable-records). Functions can return `unit`.
+  `slice`, [typed results](#typed-results) and [records](#immutable-records).
+  Functions can return `unit`.
   Separate unit statements with semicolons. A unit `if` can omit its `else`.
 - Expressions support decimal integers, booleans, parentheses, function calls,
   `if` with `else`, comparisons, `!`, short-circuit `&&` and `||`, bitwise
@@ -89,9 +90,9 @@ fn group_size() -> u64 { 4 }
   maximum and `sat_sub` to clamp at zero. A direct `x > y` comparison
   between bindings can prove `x - y` and `x - 1 - y` in the true branch.
   The false branch of `x <= y` provides the same proof.
-- `ok(n)` and `err(code)` accept every u64 through 18,446,744,073,709,551,615.
-  Use `match r { ok(v) { v } err(e) { 0 } }` to handle a result in Oil. Both
-  arms must agree on a type and can use only their own payload.
+- For a plain `result`, `ok(n)` and `err(code)` accept every u64 through
+  18,446,744,073,709,551,615. Use `match r { ok(v) { v } err(e) { 0 } }`
+  to handle a result in Oil.
 - `for i in range(limit) { ... }` evaluates its limit once. Its body must
   return unit. The index belongs to that body.
 - A `fold i in range(limit) with state = initial { ... }` carries a u64,
@@ -108,7 +109,8 @@ fn group_size() -> u64 { 4 }
   peak i32 and i64 slot counts, which can occur in different scopes.
   A `for` loop needs an index and a limit. A fold also needs an accumulator.
   A `result` parameter, local or accumulator uses one slot of each type.
-  A match saves the payload once and reuses the arm binding slot.
+  A match saves the payload once. Arm bindings can reuse slots of the
+  same Wasm type. See [capacity](capacity.md) for temporary slots.
   A `run` releases its service slot after its last handler. Bindings in a
   single block remain allocated through its end, even after their last use.
   Identifiers use ASCII letters, digits and underscores. Line comments
@@ -150,13 +152,55 @@ records, including with `--wide-results`. Nested records, whole-record
 comparisons, record payloads in `result` and record services for deferred
 handlers are unsupported.
 
+### Typed results
+
+In both modes, each side of `result<Success, Error>` can be `u64`, `bool`,
+`bytes` or `slice`. All 16 pairs work in private signatures, local bindings,
+branches and folds. The checker compares both types even when only one
+variant is constructed. The short spelling `result` means `result<u64, u64>`.
+
+An annotated local, a parameter at a call site or a function's return type
+supplies the pair for `ok` and `err`. This context flows through parentheses,
+`if` branches, `match` arms and fold initializers. A fold body takes its
+context from its accumulator. Without a pair, constructors expect a u64.
+For example, write `let flag: result<bool, bytes> = ok(true);`. An inferred
+local initialized by a call keeps the helper's full return type.
+
+The [portable example](../../tests/portable/typed.oil) propagates a
+`bytes` error while changing success from `bool` to `slice` to `u64`.
+Views still alias the packed workspace, so writes after selection are
+visible to the reader.
+
+```oil
+fn select(data: slice, flag: result<bool, bytes>) -> result<slice, bytes> {
+    let right = try flag;
+    ok(subslice(data, if right { 1 } else { 0 }, 1))
+}
+```
+
+A `match` evaluates its subject once. Supply one `ok` and one `err` arm
+in either order. Each arm binds its own payload locally. The two arms
+must produce the same type, including both payload types for a result.
+
+Payloads occupy one word. Records, enums, borrowed slices, nested results,
+`unit` and ranges such as `result<u64[1..=9], bool>` are unsupported.
+Deferred handlers and built-in operations that return a result keep the
+numeric pair. Use `match` to translate a numeric error into another type.
+
 ### Result ABI
+
+For result parameters and returns, the host ABI accepts only
+`result<u64, u64>` (also spelled `result`). The compiler rejects other pairs
+in exported signatures, including with `--wide-results`. An exported function
+can still use all 16 pairs internally.
 
 In both modes Oil uses an i32 tag followed by an i64 payload. A tag of
 0 means `ok` and 1 means `err`. Calls between Oil functions, including
-calls to exports, preserve all 64 payload bits. Result-valued calls and
-branches require a Wasm engine with multi-value support. The representation
-uses the Wasm stack and locals and adds no memory or host imports.
+calls to exports, preserve all 64 payload bits. Booleans widen to 0 or 1
+in the payload slot. Bytes and slices retain their descriptors.
+Result-valued calls and branches require a Wasm engine with multi-value
+support. The pair uses the Wasm stack and locals. The usual memory
+requirements for bytes and workspace access still apply.
 
 By default the host still passes and receives a single packed i64 per
 `result`. Its low bit holds the tag. In JavaScript, recover the unsigned
@@ -205,15 +249,21 @@ fn tick_ms(hz: u64[1..=100]) -> u64[10..=1000] {
 }
 ```
 
-`let hz = try input;` evaluates the result once. Success binds the
-full u64 payload. Failure skips the rest of the innermost block
-and yields the original tagged error from that block. The block must
-produce a `result`, and the binding cannot have a type annotation.
-Effects are checked even in code skipped on failure. See the
+`let hz = try input;` evaluates the result once and binds the success
+payload with its own type. Omit the binding's type annotation. Failure
+skips the rest of the innermost block and yields the original tagged
+error. That block must produce a result with exactly the same error type,
+even when the block's type is inferred. In a fold, the next iteration
+receives the error as its accumulator. Effects are checked even in code
+skipped on failure. See the
 [native example](../../tests/try/bindings.oil) for a deferred service,
-an `if` arm and a fold. After `try` or `match`, the checker allows the
-entire u64 range for each payload. Guard arithmetic such as `value + 1`
-against overflow or use `sat_add` or `wrap_add` as appropriate.
+an `if` arm and a fold.
+
+Constructors retain numeric bounds through locals, `match` and successful
+`try` bindings. Result parameters, calls and folds allow the entire u64
+range. A block containing `try` also allows the full range because an
+earlier error can bypass its final expression. Guard arithmetic such as
+`value + 1` against overflow or use `sat_add` or `wrap_add` as appropriate.
 
 In `period`, the two guards prove that the argument to `tick_ms` lies
 between 1 and 100. A direct comparison between a binding and a literal
@@ -231,7 +281,7 @@ full interval explicitly is equivalent to plain `u64`.
 ## Deferred effects
 
 `defer(handler, input)` captures a u64 input immediately. Each handler
-takes that u64 and a bool, bytes or u64 service and returns a result.
+takes that u64 and a bool, bytes or u64 service and returns `result<u64, u64>`.
 `and_then(plan, next)` passes on success payloads, and
 `recover(plan, fallback)` passes on error payloads. Both return new plans.
 `run(plan, service)` evaluates its service once, checks the union of
@@ -551,6 +601,7 @@ each generator, checks emitted bytes and diagnostics across both CPUs,
 validates modules with the host WebAssembly engine, and compares exported
 calls with the same functions compiled to a native Oil executable.
 It also covers [both result ABIs](verify-wide.mjs),
+[all 16 typed pairs and shared rejection cases](verify-typed.mjs),
 [record layouts and nominal checks](verify-records.mjs),
 [range proofs](verify-ranges.mjs), [try bindings](verify-try.mjs),
 [multi-file diagnostics](verify-modules.mjs),

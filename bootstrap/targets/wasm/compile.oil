@@ -20,13 +20,39 @@ fn endpoint() -> u64 needs { native } {
 }
 
 // Wasm i64 (126) represents u64. Canonical i32 (127) represents bool.
+fn scalar_type() -> u64 needs { native } {
+    if eat("u64") { 126 } else {
+        if eat("bool") { 127 } else {
+            if eat("bytes") { set(16, 1); 3 } else { if eat("slice") { 6 } else { 0 } }
+        }
+    }
+}
+
+fn result_payload() -> u64 needs { native } {
+    let start = pos(cursor());
+    let t = scalar_type();
+    require(t != 0 && !at_word("["), "invalid result payload type: expected u64, bool, bytes or slice", start);
+    t
+}
+
+fn result_annotation() -> u64 needs { native } {
+    if eat("<") {
+        let success = result_payload();
+        must(eat(","), "expected comma between result payload types");
+        let error = result_payload();
+        must(eat(">"), "expected > after result payload types");
+        if success == 126 && error == 126 { 5 } else { add(mul(success, 128), error) }
+    } else { 5 }
+}
+
 // Store bounds in the owning signature or block frame so a nested
 // declaration cannot overwrite an outer binding's annotation.
 fn type_name(bounds: u64) -> u64 needs { native } {
     set(bounds, 0);
     put(bounds, 1, max_u64());
-    if eat("u64") {
-        if eat("[") {
+    let scalar = scalar_type();
+    if scalar != 0 {
+        if scalar == 126 && eat("[") {
             let lo = endpoint();
             let dots = pos(cursor());
             must(eat(".") && eat(".") && eat("=") &&
@@ -38,20 +64,14 @@ fn type_name(bounds: u64) -> u64 needs { native } {
             set(bounds, lo);
             put(bounds, 1, hi)
         };
-        126
+        scalar
     } else {
-        if eat("slice") { 6 } else {
-            if eat("result") { 5 } else {
-                if eat("bytes") { set(16, 1); 3 } else {
-                    if eat("unit") { 64 } else {
-                        if eat("bool") { 127 } else {
-                            let name = ident();
-                            let t = cell(function_slot(name));
-                            require(is_record(t), "unknown type", pos(name));
-                            t
-                        }
-                    }
-                }
+        if eat("result") { result_annotation() } else {
+            if eat("unit") { 64 } else {
+                let name = ident();
+                let t = cell(function_slot(name));
+                require(is_record(t), "unknown type", pos(name));
+                t
             }
         }
     }
@@ -258,8 +278,10 @@ fn arity(opcode: u64) -> u64 {
 }
 
 // Explicit continuations bound the compiler's own stack independently
-// of input. A frame owns a phase and scratch slots for one parser action.
-fn frame() -> u64 needs { native } { add(941000, mul(cell(6), 12)) }
+// of input. Slot 12 carries the expected type for constructors in value
+// positions. Conditions, match subjects and unannotated lets start fresh.
+fn parser_frame(depth: u64) -> u64 { add(941000, mul(depth, 13)) }
+fn frame() -> u64 needs { native } { parser_frame(cell(6)) }
 fn field(i: u64) -> u64 needs { native } { get(frame(), i) }
 fn save(i: u64, x: u64) -> unit needs { native } { put(frame(), i, x) }
 fn phase(n: u64) -> unit needs { native } { save(0, n) }
@@ -274,16 +296,18 @@ fn leave() -> unit needs { native } {
     set(6, sub(cell(6), 1))
 }
 
-fn expression(minimum: u64) -> unit needs { native } {
+fn expression(minimum: u64, expected: u64) -> unit needs { native } {
     enter(1);
-    save(1, minimum)
+    save(1, minimum);
+    save(12, expected)
 }
 
-fn block() -> unit needs { native } {
+fn block(expected: u64) -> unit needs { native } {
     need("{");
     enter(10);
     save(1, cell(5));
-    save(7, 0)
+    save(7, 0);
+    save(12, expected)
 }
 
 // The high 32 bits are a length and the low 32 bits a byte offset.
@@ -435,6 +459,12 @@ fn declaration() -> unit needs { native } {
     put(info, 2, cursor())
 }
 
+fn check_export(t: u64, at: u64) -> unit needs { native } {
+    require(t != 6, "cannot export slice", at);
+    require(!is_record(t), "cannot export record", at);
+    require(!is_result(t) || t == 5, "cannot export typed result: host ABI requires result<u64, u64>", at)
+}
+
 fn header() -> unit needs { native } {
     reset_locals();
     let d = current_fn();
@@ -451,11 +481,11 @@ fn header() -> unit needs { native } {
         let param = ident();
         need(":");
         let bounds = signature_bounds(d, cell(5));
+        let at = pos(cursor());
         let t = type_name(bounds);
         if t == 126 { value(t, cell(bounds), get(bounds, 1)) } else { unknown(t) };
         must(cell(8) != 64, "unit argument");
-        must(!visible || cell(8) != 6, "cannot export slice");
-        must(!visible || !is_record(t), "cannot export record");
+        if visible { check_export(t, at) };
         let b = bind(param);
         if visible && t == 3 { check_span(local_slot(b, 0)) };
         if visible && (t == 127 || (t == 5 && cell(33) != 0)) {
@@ -468,9 +498,9 @@ fn header() -> unit needs { native } {
     put(d, 3, cell(5));
     need(")");
     need("->");
+    let result_at = pos(cursor());
     put(d, 2, type_name(signature_bounds(d, 16)));
-    must(!visible || get(d, 2) != 6, "cannot export slice");
-    must(!visible || !is_record(get(d, 2)), "cannot export record");
+    if visible { check_export(get(d, 2), result_at) };
     require(!entry || (!visible && cell(5) == 0 && get(d, 2) == 64),
             "expected fn main() -> unit", pos(name));
     if visible && get(d, 2) == 3 { set(18, 1) };
@@ -478,7 +508,7 @@ fn header() -> unit needs { native } {
     require(!visible || get(d, 7) == 0, "export must be pure", pos(name));
     must(!visible || !restricted_parameters(d), "export requires unrestricted parameters");
     enter(20);
-    block()
+    block(get(d, 2))
 }
 
 fn finish_function() -> unit needs { native } {
@@ -492,6 +522,8 @@ fn finish_function() -> unit needs { native } {
     };
     emit(11);
     put(d, 6, sub(cell(7), get(d, 5)));
+    // A result signature makes no promise about either payload's bounds.
+    if is_result(cell(8)) { unknown(cell(8)) };
     put(summary(d), 0, cell(9));
     put(summary(d), 1, cell(10));
     leave()
@@ -499,12 +531,46 @@ fn finish_function() -> unit needs { native } {
 
 fn close_block() -> unit needs { native } {
     if field(7) != 0 {
-        must(cell(8) == 5, "block containing try must return result");
+        must(is_result(cell(8)), "block containing try must return result");
+        require(field(7) == payload_type(cell(8), false), "try error type mismatch", pos(field(8)));
+        // Earlier errors can bypass the final expression's interval.
+        unknown(cell(8));
         emit(11)
     };
     need("}");
     end_scope(field(1));
     leave()
+}
+
+fn payload_value(t: u64, lo: u64, hi: u64) -> unit needs { native } {
+    if t == 126 { value(t, lo, hi) } else { unknown(t) }
+}
+
+// Keep the entire i64 until the error branch has forwarded it. In
+// particular a successful bool and a wide error can share the same pair.
+fn try_binding() -> unit needs { native } {
+    let pair = cell(8);
+    let at = pos(field(6));
+    require(is_result(pair), "try expects result", at);
+    let error = payload_type(pair, false);
+    if is_result(field(12)) {
+        require(payload_type(field(12), false) == error, "try error type mismatch", at)
+    };
+    require(field(7) == 0 || field(7) == error, "try error type mismatch", at);
+    if field(7) == 0 { save(7, error); save(8, field(6)) };
+    let t = payload_type(pair, true);
+    payload_value(t, cell(9), cell(10));
+    let b = bind(field(2));
+    let slot = if t == 127 { reserve(126) } else { local_slot(b, 0) };
+    emit(33); unsigned(slot);
+    emit(4); emit(64);
+    emit(65); emit(1); emit(32); unsigned(slot);
+    emit(12); emit(1); emit(11);
+    if t == 127 {
+        emit(32); unsigned(slot); emit(167);
+        store_binding(b);
+        release_local(slot)
+    }
 }
 
 fn statements(p: u64) -> unit needs { native } {
@@ -520,36 +586,27 @@ fn statements(p: u64) -> unit needs { native } {
                 save(6, if at_word("try") {
                     must(field(3) == 0, "try binding cannot have a type annotation");
                     // All tries in this Oil block share one two-value exit.
-                    if field(7) == 0 {
-                        emit(2); result_block();
-                        save(7, 1)
-                    };
+                    if field(7) == 0 { emit(2); result_block() };
                     ident()
                 } else { 0 });
-                phase(11)
+                phase(11);
+                expression(1, field(3))
             } else {
-                phase(12)
-            };
-            expression(1)
+                phase(12);
+                expression(1, field(12))
+            }
         }
     } else {
         if p == 11 {
             if field(6) != 0 {
-                require(cell(8) == 5, "try expects result", pos(field(6)));
-                unknown(126)
-            };
-            must(cell(8) != 64, "cannot bind unit");
-            must(field(3) == 0 || field(3) == cell(8), "binding type mismatch");
-            require(field(3) != 126 || fits_bounds(add(frame(), 4)),
-                "binding outside declared range", pos(field(2)));
-            let b = bind(field(2));
-            store_binding(b);
-            if field(6) != 0 {
-                // Storing the payload leaves the tag as the condition.
-                // On failure forward the complete error to the block exit.
-                emit(4); emit(64);
-                emit(65); emit(1); load_binding(b);
-                emit(12); emit(1); emit(11)
+                try_binding()
+            } else {
+                must(cell(8) != 64, "cannot bind unit");
+                must(field(3) == 0 || field(3) == cell(8), "binding type mismatch");
+                require(field(3) != 126 || fits_bounds(add(frame(), 4)),
+                    "binding outside declared range", pos(field(2)));
+                let b = bind(field(2));
+                store_binding(b)
             };
             need(";");
             phase(10)
@@ -644,7 +701,7 @@ fn product_fits(a: u64, b: u64) -> bool {
 // once that frame changes phase the relation is no longer visible.
 fn above(larger: u64, smaller: u64) -> bool needs { native } {
     fold i in range(cell(6)) with proven = false {
-        let base = add(941000, mul(add(i, 1), 12));
+        let base = parser_frame(add(i, 1));
         let state = cell(base);
         proven || ((state == 8 || state == 9) && get(base, 10) == state &&
             get(base, 8) == larger && (smaller == 0 || get(base, 9) == smaller))
@@ -1107,7 +1164,16 @@ fn access_slice(store: bool) -> unit needs { native } {
 }
 
 fn builtin_call(opcode: u64) -> unit needs { native } {
-    if result_tag(opcode) { unknown(5) };
+    if result_tag(opcode) {
+        let pair = if is_result(field(12)) { field(12) } else { 5 };
+        require(cell(8) == payload_type(pair, opcode == 3), if pair == 5 {
+            "argument type mismatch: result requires a u64 payload"
+        } else { "result payload type mismatch" }, pos(field(2)));
+        // Every result uses the same i64 payload slot. Widen booleans
+        // here and recover their i32 representation only after testing the tag.
+        if cell(8) == 127 { emit(173) };
+        if cell(8) == 126 { value(pair, cell(9), cell(10)) } else { unknown(pair) }
+    };
     if opcode == 5 || opcode == 36 {
         constant(32); emit(136);
         set(8, 126)
@@ -1162,10 +1228,16 @@ fn invoke() -> unit needs { native } {
 }
 
 fn begin_argument() -> unit needs { native } {
-    // Direct calls keep the argument's start across nested expressions.
-    // Intrinsics use the same slot for the first argument's lower bound.
-    if field(5) == 0 { save(6, pos(cursor())) };
-    expression(1)
+    // Direct calls keep the argument's start and type across nested expressions.
+    // Intrinsics use the same slots for the first argument's interval.
+    must(field(3) < field(4), "wrong argument count");
+    if field(5) == 0 {
+        save(6, pos(cursor()));
+        save(7, parameter_type(field(2), field(3)));
+        expression(1, field(7))
+    } else {
+        expression(1, 0)
+    }
 }
 
 fn call(name: u64) -> unit needs { native } {
@@ -1182,7 +1254,7 @@ fn call(name: u64) -> unit needs { native } {
         }
     };
     require((get(current_fn(), 7) & caps) == caps, "missing effect", pos(name));
-    save(2, d);
+    save(2, if op == 0 { d } else { name });
     save(3, 0);
     save(4, if op == 0 { get(d, 3) } else { arity(op) });
     save(5, op);
@@ -1197,22 +1269,21 @@ fn call(name: u64) -> unit needs { native } {
 }
 
 fn argument() -> unit needs { native } {
-    must(field(3) < field(4), "wrong argument count");
-    let expected = if field(5) == 0 {
-        parameter_type(field(2), field(3))
-    } else {
-        let op = field(5);
-        if op >= 34 && op <= 38 && field(3) == 0 { 6 } else {
-            if op == 5 || op == 7 || ((op == 6 || op == 19 || op == 23) && field(3) == 0) { 3 } else { 126 }
-        }
-    };
-    must(cell(8) == expected || (formatted(field(5)) && cell(8) == 3), "argument type mismatch");
     if field(5) == 0 {
+        let expected = field(7);
+        require(cell(8) == expected, if is_result(expected) || is_result(cell(8)) {
+            "result argument mismatch"
+        } else { "argument type mismatch" }, field(6));
         if expected == 126 {
             require(fits_bounds(signature_bounds(field(2), field(3))),
                     "argument outside declared range", field(6))
         }
     } else {
+        let op = field(5);
+        let expected = if op >= 34 && op <= 38 && field(3) == 0 { 6 } else {
+            if op == 5 || op == 7 || ((op == 6 || op == 19 || op == 23) && field(3) == 0) { 3 } else { 126 }
+        };
+        must(result_tag(op) || cell(8) == expected || (formatted(op) && cell(8) == 3), "argument type mismatch");
         if field(3) == 0 {
             save(6, cell(9));
             save(7, cell(10));
@@ -1238,7 +1309,7 @@ fn argument() -> unit needs { native } {
 fn handler() -> u64 needs { native } {
     let d = cell(token_link(ident()));
     must(d != 0 && !is_record(d) && get(d, 3) == 2 && get(d, 2) == 5 && slot_type(d, 0) == 126 &&
-        !is_record(slot_type(d, 1)) && slot_type(d, 1) != 5 && slot_type(d, 1) != 6,
+        !is_record(slot_type(d, 1)) && !is_result(slot_type(d, 1)) && slot_type(d, 1) != 6,
         "expected handler (u64, service) -> result");
     // A later run supplies the service and may forward another step's payload.
     must(!restricted_parameters(d), "handler requires unrestricted parameters");
@@ -1311,7 +1382,7 @@ fn action_step(p: u64) -> unit needs { native } {
             if is_at(name, "run") {
                 save(3, t);
                 phase(22);
-                expression(1)
+                expression(1, 0)
             } else {
                 let d = handler();
                 need(")");
@@ -1375,7 +1446,7 @@ fn atom() -> unit needs { native } {
                     save(2, name);
                     if is_at(name, "defer") { save(3, handler()); need(",") };
                     phase(21);
-                    expression(1)
+                    expression(1, 0)
                 } else { call(name) }
             } else {
                 let b = lookup(name);
@@ -1395,16 +1466,16 @@ fn atom() -> unit needs { native } {
 fn prefix_value() -> unit needs { native } {
     if eat("!") {
         phase(4);
-        expression(10)
+        expression(10, 0)
     } else {
         if eat("(") {
             phase(5);
-            expression(1)
+            expression(1, field(12))
         } else {
             if eat("if") {
                 save(2, cursor());
                 phase(7);
-                expression(1)
+                expression(1, 0)
             } else {
                 if at_word("fold") || at_word("for") {
                     save(10, if eat("fold") { 1 } else { need("for"); 0 });
@@ -1414,11 +1485,11 @@ fn prefix_value() -> unit needs { native } {
                     need("range");
                     need("(");
                     phase(13);
-                    expression(1)
+                    expression(1, 0)
                 } else {
                     if eat("match") {
                         phase(16);
-                        expression(1)
+                        expression(1, 0)
                     } else {
                         atom()
                     }
@@ -1436,7 +1507,7 @@ fn prefix() -> unit needs { native } {
         emit(2); emit(64); emit(3); emit(64);
         save(2, cursor());
         phase(23);
-        expression(1)
+        expression(1, 0)
     } else { prefix_value() }
 }
 
@@ -1452,7 +1523,7 @@ fn loop_body() -> unit needs { native } {
     emit(32); unsigned(field(9));
     emit(90); emit(13); emit(1);
     phase(15);
-    block()
+    block(if field(10) == 1 { field(6) } else { 0 })
 }
 
 fn reduction(p: u64) -> unit needs { native } {
@@ -1474,7 +1545,7 @@ fn reduction(p: u64) -> unit needs { native } {
             save(5, ident());
             need("=");
             phase(14);
-            expression(1)
+            expression(1, field(12))
         } else {
             loop_body()
         }
@@ -1588,7 +1659,11 @@ fn first_arm() -> unit needs { native } {
 }
 
 fn second_arm() -> unit needs { native } {
-    must(field(5) == cell(8), "branch type mismatch");
+    must(field(5) == cell(8), if field(0) == 18 {
+        "match branches have different types"
+    } else {
+        if is_result(field(5)) || is_result(cell(8)) { "branches have different types" } else { "branch type mismatch" }
+    });
     if field(6) < cell(9) { set(9, field(6)) };
     if field(7) > cell(10) { set(10, field(7)) };
     set(19, 0);
@@ -1598,35 +1673,44 @@ fn second_arm() -> unit needs { native } {
 }
 
 fn payload(success: bool) -> unit needs { native } {
+    must(!at_word("}"), if success { "missing match arm: expected ok" } else { "missing match arm: expected err" });
+    must(!at_word(if success { "err" } else { "ok" }), "duplicate match arm");
     need(if success { "ok" } else { "err" });
     need("(");
     let name = ident();
     need(")");
-    unknown(126);
+    let t = payload_type(field(8), success);
+    payload_value(t, field(9), field(10));
     let b = bind(name);
     emit(32); unsigned(field(3));
+    if t == 127 { emit(167) };
     store_binding(b);
-    block()
+    block(field(12))
 }
 
 fn match_result(p: u64) -> unit needs { native } {
     if p == 16 {
-        must(cell(8) == 5, "expected result");
+        must(is_result(cell(8)), "expected result");
         need("{");
         save(2, cell(5));
         save(3, reserve(126));
-        // Save the payload once. A zero tag selects the success arm.
-        emit(33); unsigned(field(3)); emit(69);
+        save(8, cell(8)); save(9, cell(9)); save(10, cell(10));
+        // The tag already selects an err-first match. Invert it for ok-first.
+        let success = !at_word("err");
+        save(11, if success { 1 } else { 0 });
+        emit(33); unsigned(field(3));
+        if success { emit(69) };
         emit(4); save(4, cell(7)); emit(0);
         phase(17);
-        payload(true)
+        payload(success)
     } else {
         end_scope(field(2));
         if p == 17 {
             first_arm();
             phase(18);
-            payload(false)
+            payload(field(11) == 0)
         } else {
+            must(!at_word("ok") && !at_word("err"), "duplicate match arm");
             need("}");
             release_local(field(3));
             second_arm()
@@ -1642,7 +1726,7 @@ fn conditional(p: u64) -> unit needs { native } {
         save(4, cell(7));
         emit(0);
         phase(8);
-        block()
+        block(field(12))
     } else {
         if field(2) != 0 { guard_arm(true, field(8), field(9)) };
         if p == 8 {
@@ -1650,7 +1734,7 @@ fn conditional(p: u64) -> unit needs { native } {
                 if field(2) != 0 { guard_arm(true, field(5), field(6)) };
                 first_arm();
                 phase(9);
-                block()
+                block(field(12))
             } else {
                 must(cell(8) == 64, "missing else");
                 set(field(4), 64);
@@ -1704,7 +1788,7 @@ fn infix() -> unit needs { native } {
             if op == 1 { emit(65); emit(1); emit(5) }
         };
         phase(3);
-        expression(add(rank, 1))
+        expression(add(rank, 1), 0)
     }
 }
 
@@ -1787,7 +1871,7 @@ fn step() -> unit needs { native } {
         must(cell(8) == 127, "expected bool condition");
         guard(field(2));
         emit(69); emit(13); emit(1);
-        phase(24); block()
+        phase(24); block(0)
     };
     if p == 24 {
         if field(2) != 0 { guard_arm(true, field(8), field(9)) };

@@ -30,6 +30,8 @@ done
 "$tmp/native-timing" > "$tmp/timing"
 "$seed" build ../../tests/try/bindings.oil -o "$tmp/native-try"
 "$tmp/native-try" > "$tmp/try"
+"$seed" build ../../tests/portable/typed.oil -o "$tmp/native-typed"
+"$tmp/native-typed" > "$tmp/typed"
 
 # Run the very same example as a native Oil program as well as via Wasm.
 cat > "$tmp/driver.oil" <<'OIL'

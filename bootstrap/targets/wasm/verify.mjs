@@ -13,6 +13,7 @@ import { forwardTests } from "./verify-forward.mjs";
 import { rangeTests } from "./verify-ranges.mjs";
 import { recordTests } from "./verify-records.mjs";
 import { tryTests } from "./verify-try.mjs";
+import { typedTests } from "./verify-typed.mjs";
 import { wideTests } from "./verify-wide.mjs";
 import { moduleTests } from "./verify-modules.mjs";
 // Exercise the emitted binary with the standard WebAssembly API, without WASI.
@@ -89,6 +90,7 @@ forwardTests(compile, reject);
 rangeTests(compile, reject, join(tmp, "timing"));
 recordTests(compile, reject);
 tryTests(compile, reject, join(tmp, "try"));
+typedTests(compile, reject, tmp);
 wideTests(compile, reject);
 moduleTests(compile, reject, tmp);
 
@@ -243,7 +245,7 @@ reject(
 );
 reject(
   "export fn f()->bool{match ok(1){ok(v){true} err(e){e}}}",
-  /branch type mismatch/,
+  /match branches have different types/,
 );
 reject("export fn f()->u64{match ok(1){ok(v){v}}}", /err/);
 reject(
