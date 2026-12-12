@@ -25,7 +25,9 @@ fn selector(flag: bytes) -> unit needs { native, args, stdout } {
 fn modifier(flag: bytes) -> bool needs { native, stdout } {
     if equal(flag, "--all") { toggle(40); true } else {
         if equal(flag, "--missing") { toggle(44); true } else {
-            if equal(flag, "--require-docs") { toggle(45); true } else { false }
+            if equal(flag, "--require-docs") { toggle(45); true } else {
+                if equal(flag, "--markdown") { toggle(41); true } else { false }
+            }
         }
     }
 }

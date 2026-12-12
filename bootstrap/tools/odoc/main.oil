@@ -4,7 +4,7 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     parse();
     comments();
     coverage();
-    docs_json();
+    if cell(41) == 1 { docs_markdown() } else { docs_json() };
     flush();
     if cell(45) == 1 && missing_docs() != 0 { process_exit(1) }
 }

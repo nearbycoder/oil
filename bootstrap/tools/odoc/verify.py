@@ -96,4 +96,17 @@ assert one["functions"] == [] and one["coverage"]["documented"] == 1
 blank = b"//   \t\n//\nexport fn f()->unit{}"
 assert docs(blank, "--require-docs", status=1)["coverage"]["missing"] == 1
 assert docs(source, "--name", "absent", "--require-docs")["coverage"]["total"] == 0
+unsafe = b"// <a> [link](url)\n// ## title\n// ```\n" + source
+md = run(unsafe, "--all", "--markdown").decode()
+assert "```oil\nfn show(x: u64) -> unit needs { native, stdout }\n```" in md
+assert "```oil\nexport fn choose(n: u64, enabled: bool) -> u64\n```" in md
+assert r"> \<a\> \[link\]\(url\)" in md and "> \\#\\# title\n> \\`\\`\\`" in md
+assert "Source 1, line 4, column 4." in md and "_No documentation._" in md
+assert run(unsafe, "--markdown", "--all").decode() == md
+assert b"## `bare`" in run(comments, "--markdown", "--missing", "--require-docs", status=1)
+with tempfile.TemporaryDirectory() as directory:
+    filename = Path(directory) / "olé\n# tricky.oil"
+    filename.write_bytes(source)
+    md = run(b"", "--markdown", filename).decode()
+    assert "olé" in md and "\n# tricky" not in md and "\\# tricky" in md
 print(f"Verified odoc on {command[-1]}")
