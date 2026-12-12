@@ -1,0 +1,106 @@
+// Slots 0..5 hold operand count, end of options, truncation, read size
+// and the two argument indexes. Cells 256..511 map each input byte.
+// Packed stream window starts at byte 524288. Expanded operands start
+// at bytes 2097152 and 3145728 (one MiB each).
+fn otr_set(slot: u64, value: u64) -> unit needs { native } {
+    let saved = put_cell(slot, value);
+}
+
+fn otr_fail(message: bytes) -> unit needs { native, stderr } {
+    let sent = write_error(message);
+    process_exit(1)
+}
+
+fn otr_options() -> unit needs { native, args, stderr, stdout } {
+    for i in range(argc()) {
+        let word = arg(i);
+        if cell(1) == 1 || byte_or(word, 0, 0) != 45 || equal(word, "-") {
+            if cell(0) == 2 { otr_fail("otr: too many operands\n") };
+            otr_set(1, 1);
+            otr_set(wrap_add(4, cell(0)), i);
+            otr_set(0, wrap_add(cell(0), 1))
+        } else {
+            if equal(word, "--help") {
+                print("Usage: otr [-t] [--] STRING1 STRING2");
+                print("Translate bytes on stdin and write to stdout.");
+                print("  -t, --truncate-set1   truncate STRING1 to the length of STRING2");
+                process_exit(0)
+            };
+            if equal(word, "--") { otr_set(1, 1) } else {
+                if equal(word, "--truncate-set1") { otr_set(2, 1) } else {
+                    for j in range(wrap_sub(len(word), 1)) {
+                        let opt = byte_or(word, wrap_add(j, 1), 0);
+                        if opt != 116 { otr_fail("otr: unknown option\n") };
+                        otr_set(2, 1)
+                    }
+                }
+            }
+        }
+    };
+    if cell(0) != 2 { otr_fail("otr: expected two operands\n") }
+}
+
+fn otr_expand(word: bytes, base: u64) -> u64 needs { native, stderr } {
+    match bytes_to_cells(word, 131072, 131072) {
+        ok(n) {
+            for i in range(n) {
+                let saved = packed_set(wrap_add(base, i), cell(wrap_add(131072, i)));
+            };
+            n
+        }
+        err(code) {
+            otr_fail("otr: operand exceeds 131072 bytes\n");
+            0
+        }
+    }
+}
+
+// Later occurrences of a source byte override earlier ones. Leave
+// unpaired entries alone under -t, otherwise extend with the final byte.
+fn otr_translate(n: u64, m: u64) -> unit needs { native, stderr } {
+    for i in range(256) { otr_set(wrap_add(256, i), i) };
+    if n > 0 && m == 0 && cell(2) == 0 { otr_fail("otr: empty translation target\n") };
+    let count = if cell(2) == 1 && n > m { m } else { n };
+    for i in range(count) {
+        let index = if i < m { i } else { wrap_sub(m, 1) };
+        let byte = packed_get(wrap_add(2097152, i));
+        otr_set(wrap_add(256, byte), packed_get(wrap_add(3145728, index)))
+    }
+}
+
+fn otr_block(size: u64) -> u64 needs { native } {
+    for i in range(size) {
+        let at = wrap_add(524288, i);
+        let written = packed_set(at, cell(wrap_add(256, packed_get(at))));
+    };
+    size
+}
+
+fn otr_stream() -> unit needs { native, stdin, stdout, stderr } {
+    otr_set(3, 1);
+    while cell(3) > 0 {
+        match packed_read(524288, 131072) {
+            ok(n) {
+                otr_set(3, n);
+                if n > 0 {
+                    let size = otr_block(n);
+                    if size > 0 {
+                        match packed_write(524288, size) {
+                            ok(written) {}
+                            err(code) { otr_fail("otr: write failed\n") }
+                        }
+                    }
+                }
+            }
+            err(code) { otr_fail("otr: read failed\n") }
+        }
+    }
+}
+
+fn main() -> unit needs { native, args, stdin, stdout, stderr } {
+    otr_options();
+    let n = otr_expand(arg(cell(4)), 2097152);
+    let m = otr_expand(arg(cell(5)), 3145728);
+    otr_translate(n, m);
+    otr_stream()
+}
