@@ -43,6 +43,7 @@ def verify(compiler, folder):
         ("let x=support(1);", "support", "invalid arguments", "check"),
         ("let x=1/0;", "/", "possible division by zero", "range"),
         ("let x=7%0;", "%", "possible division by zero", "range"),
+        ("let x=packed_slice(33554432,1);", "packed_slice", "slice outside workspace", "range"),
         ("let x=0-1;", "-", "possible underflow", "range"),
         ("let x=18446744073709551615+1;", "+", "possible addition overflow", "range"),
     ]:

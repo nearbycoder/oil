@@ -109,7 +109,7 @@ fn source_code(message: bytes) -> bytes needs { native } {
             if equal(message, "missing effect") || equal(message, "missing effect for run") {
                 "effect"
             } else {
-                if equal(message, "possible division by zero") || equal(message, "possible addition overflow") || equal(message, "possible underflow") || equal(message, "possible multiplication overflow") {
+                if equal(message, "possible division by zero") || equal(message, "possible addition overflow") || equal(message, "possible underflow") || equal(message, "possible multiplication overflow") || equal(message, "slice outside workspace") {
                     "range"
                 } else {
                     "check"
@@ -718,6 +718,21 @@ fn packed_runtime() -> unit needs { native, args, stdout } {
     builtin("packed_count", 111, 1, 1, "be000000024829ce0f822b0100004839f00f87220100004881faff0000000f87150100004189d069fa01010101660f6ec7660f70c000660feff6660fefff4883f9400f828c000000bfff000000660fefc9660fefd2660fefdb660fefe4f30f6fa800000010660f74e8660ff8cdf30f6fa810000010660f74e8660ff8d5f30f6fa820000010660f74e8660ff8ddf30f6fa830000010660f74e8660ff8e54883c0404883e9404883f9407204ffcf75ae660ff6cf660fd4f1660ff6d7660fd4f2660ff6df660fd4f3660ff6e7660fd4f4e96affffff4883f910722a660fefdbf30f6fa800000010660f74e8660ff8dd4883c0104883e9104883f91073e2660ff6df660fd4f3660f6fce660f73d908660fd4ce66480f7eca4885c9741a44388000000010400f94c7400fb6ff4801fa48ffc048ffc9ebe14889d0c3bf02000000b83c0000000f05", "0340a0d2630001eb430300541f0003eb080300545ffc03f1c80200540300a2d26300008b000080d2400c014e3f4000f1230100546104c13c218c206e2104096f21b8314e243c010e0000048b214000d1f7ffff17c10000b4641440389f00026b0014809a210400d1fbffff17c0035fd6400080d2a80b80d2010000d4");
     // Count set bits without requiring a POPCNT extension on x64.
     builtin("count_ones", 1, 1, 0, "4889c248d1ea48b955555555555555554821ca4829d048b933333333333333334889c248c1ea024821c84821ca4801d04889c248c1ea044801d048b90f0f0f0f0f0f0f0f4821c848b90101010101010101480fafc148c1e838", "0000679e0058200e00b8310e003c010e");
+    // A slice is an opaque pair of 32-bit fields. The high field holds
+    // start+1 so zero is uniquely invalid and empty spans remain valid.
+    // No pointer escapes the runtime. Construction and narrowing are pure.
+    // Compare length with the remaining workspace before any addition.
+    builtin("packed_slice", 11, 6, 0, "ba000000024839d077134829c24839d1770b48ffc048c1e0204809c8c331c0", "0240a0d21f0002ebe8000054420000cb3f0002eb8800005400040091208000aac0035fd6000080d2");
+    // A child must fit its parent, even when the backing allocation has more room.
+    builtin("subslice", 611, 6, 0, "4885c0741e89c74839f977174829cf4839fa770f48c1e8204801c848c1e0204809d0c331c0", "400100b4e303002a3f0003ebe8000054630001cb5f0003eb880000542080408b408000aac0035fd6000080d2");
+    // Valid empty and invalid slices differ.
+    builtin("slice_valid", 6, 2, 0, "4885c00f95c00fb6c0", "1f0000f1e0079f9a");
+    // Invalid slices have length zero.
+    builtin("slice_len", 6, 1, 0, "89c0", "e003002a");
+    // A read outside the slice returns ERANGE. An invalid slice gives EINVAL.
+    builtin("slice_get", 61, 5, 1, "4885c0741889c74839f9731748c1e8204801c80fb680ffffff0f01c0c3b82d000000c3b845000000", "400100b4e303002a3f0003eb220100542080408b0300a2d2630400d16068603800f87fd3c0035fd6a00580d2c0035fd6a00880d2");
+    // Validate both the offset and byte before storing. Return the saved byte.
+    builtin("slice_put", 611, 5, 1, "4885c0742289c74839f9732148c1e8204801c84881faff00000077118890ffffff0f89d001c0c3b82d000000c3b845000000", "a00100b4e303002a3f0003eb820100542080408b0300a2d2630400d15ffc03f1e800005462682038e00302aa00f87fd3c0035fd6a00580d2c0035fd6a00880d2");
     inline_builtin("packed_get", 1, 1, 1);
     inline_builtin("packed_word", 1, 1, 1);
     inline_builtin("packed_put_word", 11, 1, 1);
@@ -1076,8 +1091,12 @@ fn typename() -> u64 needs { native, args, stdout } {
                 if eat("result") {
                     5
                 } else {
-                    need("unit");
-                    4
+                    if eat("slice") {
+                        6
+                    } else {
+                        need("unit");
+                        4
+                    }
                 }
             }
         }
@@ -1974,6 +1993,9 @@ fn invoke() -> unit needs { native, args, stdout } {
     require(getn(d, 2) == f(3) && getn(d, 5) == f(4), "invalid arguments", sub(pos(f(2)), 10000));
     let caps = getn(d, 4);
     require((caps & cell(10)) == caps, "missing effect", sub(pos(f(2)), 10000));
+    if getn(d, 3) == 6 && is_at(f(2), "packed_slice") {
+        require(f(8) <= 33554432 && cell(17) <= sub(33554432, f(8)), "slice outside workspace", sub(pos(f(2)), 10000))
+    };
     if getn(d, 1) == 0 {
         must(inline_call(f(2)), "unknown intrinsic")
     } else {
@@ -1984,12 +2006,13 @@ fn invoke() -> unit needs { native, args, stdout } {
         discard(f(4))
     };
     result_type(getn(d, 3));
+    if f(3) == 6 && is_at(f(2), "slice_len") { set(18, 33554432) };
     state(2)
 }
 
 fn argument() -> unit needs { native, args, stdout } {
-    must(f(4) < 16 && cell(9) != 4 && cell(9) < 6, "invalid argument");
-    if f(4) == 0 { save(5, cell(18)) };
+    must(f(4) < 16 && cell(9) != 4 && cell(9) <= 6, "invalid argument");
+    if f(4) == 0 { save(5, cell(18)); save(8, cell(17)) };
     save(3, add(mul(f(3), 10), cell(9)));
     save(4, add(f(4), 1));
     if eat(",") {
@@ -2265,7 +2288,7 @@ fn loop_start() -> unit needs { native, args, stdout } {
     bind(0, 1, add(index, 1));
     if f(4) == 1 {
         // A result carries its tag and bounded payload in one local slot.
-        must(cell(9) == 1 || cell(9) == 2 || cell(9) == 5, "invalid accumulator");
+        must(cell(9) == 1 || cell(9) == 2 || cell(9) == 5 || cell(9) == 6, "invalid accumulator");
         save(8, cell(9));
         bind(f(5), cell(9), add(index, 2));
         local(add(index, 2), true)

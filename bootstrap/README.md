@@ -99,7 +99,7 @@ The self-build requires only a seed, Oil source and a Linux kernel.
 ## Implementation boundaries
 
 * Supports earlier function declarations, immutable bindings, u64, bool,
-  NUL-free byte strings, if/else, while and range loops, folds, capabilities and a
+  NUL-free byte strings, checked binary slices, if/else, while and range loops, folds, capabilities and a
   parameterless unit main. Calls are checked for arity, types and effects.
   [Integer bounds](bounds.oil) propagate through immutable locals, both
   arms of `if` and `match`, and the exclusive limit of a range. A fold's
@@ -369,6 +369,31 @@ executable (0755) and mode 2 creates a [data file](tests/targets/output.oil)
 output modes require a new pathname and reject existing files and symlinks.
 Success returns 0. Invalid modes and I/O errors exit with status 2. Writing
 still requires the stdout effect.
+
+### Checked slices
+
+The [packet example](slices.oil) passes an opaque `slice` between functions.
+It views the packed workspace without copying. Writes to a child change the
+same bytes seen by its parent. Creating or narrowing a slice has no effects.
+Only reading and writing its bytes require `native`.
+
+| Operation | Result |
+| --- | --- |
+| `packed_slice(start, length)` | A slice within the 33,554,432-byte workspace. Both coordinates count bytes. |
+| `subslice(parent, offset, length)` | A view relative to the parent. The entire span must fit. |
+| `slice_valid(view)` | True for valid views, including empty views at the end. |
+| `slice_len(view)` | The visible byte count, zero for an invalid view. |
+| `slice_get(view, index)` | `ok(byte)` for a readable byte. |
+| `slice_put(view, index, byte)` | `ok(byte)` after a successful write. |
+
+The checker rejects a workspace range it can prove impossible. For a
+dynamic range, an invalid constructor returns an invalid slice. Its
+children remain invalid. Access returns `err(22)` for an invalid slice
+or `err(34)` for an out-of-bounds index or a byte greater than 255.
+No memory is accessed on failure. The offsets cannot wrap around.
+Slices can be bound, passed, returned or folded, and cannot be forged
+from integer values. They do not reserve memory or grant exclusive access.
+Run `python3 bootstrap/tests/slices.py` from the repository root.
 
 ### Packed pixels
 

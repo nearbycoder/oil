@@ -1,0 +1,21 @@
+// Slice descriptors are safe to pass across functions. They refer to the
+// original bytes, so writes through a child are visible to its parent.
+fn payload(packet: slice) -> slice {
+    subslice(packet, 2, 3)
+}
+
+fn show_byte(value: result) -> unit needs { stdout } {
+    match value {
+        ok(byte) { print(byte) }
+        err(code) { write("error "); print(code) }
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    let frame: slice = packed_slice(16, 5);
+    let data = payload(frame);
+    show_byte(slice_put(data, 0, 255));
+    show_byte(slice_get(frame, 2));
+    show_byte(slice_get(data, 3));
+    print(slice_len(subslice(data, 3, 0)))
+}

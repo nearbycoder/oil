@@ -36,7 +36,7 @@ class CatalogueTests(unittest.TestCase):
         for old, new in [
             ("512", "32"), ("512", "33"), ("512", str(2**32)), ("544", "1024"),
             ('"listen"', '"print1"'), ('"network"', '"local"'), ("544", "mask"),
-            ('"listen"', "dynamic"), ("1, 5, 544", "1, 6, 544"),
+            ('"listen"', "dynamic"), ("1, 5, 544", "1, 7, 544"),
         ]:
             with self.subTest(replacement=new), self.assertRaises(ValueError):
                 catalogue.contracts(BASE.replace(old, new))

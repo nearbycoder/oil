@@ -61,7 +61,7 @@ def contracts(source):
             raise ValueError(f"Duplicate builtin registration {item.name}")
         if item.mask & ~sum(effects):
             raise ValueError(f"Unknown effect bit on {item.name}")
-        if not re.fullmatch(r"0|[123]{1,3}", item.args) or item.returns not in range(1, 6):
+        if not re.fullmatch(r"0|[1236]{1,3}", item.args) or item.returns not in range(1, 7):
             raise ValueError(f"Unsupported signature on {item.name}")
         primitives[item.name] = item
     if not primitives:

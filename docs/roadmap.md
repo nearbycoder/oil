@@ -95,7 +95,7 @@ the measurements and remaining gaps for the general commands.
 - [x] 67. Merge numeric bounds from conditional branches and test overflow on either path.
 - [x] 68. Report input file, line and column for errors in multi-file builds.
 - [x] 69. Add machine-readable self-hosted diagnostics and test JSON escaping for file paths.
-- [ ] 70. Introduce checked byte slices in the freestanding compiler and reject invalid spans before use.
+- [x] 70. Introduce [checked byte slices](../bootstrap/README.md#checked-slices) in the freestanding compiler and reject invalid spans before use.
 
 ## Effects and model testing
 
