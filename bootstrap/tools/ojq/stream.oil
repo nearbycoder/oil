@@ -555,3 +555,54 @@ fn js_next() -> u64 needs { native, stdin, stdout, stderr, fs, args } {
     };
     cell(12266)
 }
+
+// truncate_stream excludes the boundary itself, even at depth zero. Preserve
+// every field after the path, including the path of a --stream-errors event.
+fn js_suffix(path: u64, n: u64) -> u64 needs { native } {
+    let tag = cell(path);
+    if tag == 4 {
+        let text = j_get(path, 1);
+        let pos = fold i in range(cell(text)) with at = 0 {
+            if i < n && at < cell(text) { wrap_add(at, jb_width(jb_at(text, at))) } else { at }
+        };
+        if pos >= cell(text) { 1 } else { j_scalar(4, jb_slice(text, pos, wrap_sub(cell(text), pos))) }
+    } else {
+        if tag == 5 {
+            if j_get(path, 3) <= n { 1 } else {
+                let result = j_empty(5);
+                let end = fold i in range(j_get(path, 3)) with at = j_get(path, 1) {
+                    if i >= n { j_attach(result, 0, j_get(at, 1)) };
+                    cell(at)
+                };
+                result
+            }
+        } else {
+            if tag == 0 || (tag == 6 && j_get(path, 3) <= n) || (tag == 3 && j_parse_int(path) <= n) { 1 } else { 0 }
+        }
+    }
+}
+
+fn js_truncate(n: u64, stream: u64) -> u64 needs { native } {
+    let out = j_empty(5);
+    j_set(12274, j_get(stream, 1));
+    let valid = fold i in range(j_get(stream, 3)) with good = true {
+        let event = j_get(cell(12274), 1);
+        j_set(12274, cell(cell(12274)));
+        if !good || cell(event) != 5 {
+            good && cell(event) == 0
+        } else {
+            let first = j_get(event, 1);
+            let path = if first == 0 { 1 } else { js_suffix(j_get(first, 1), n) };
+            if path > 1 {
+                let copy = js_event(path, 0);
+                let end = fold k in range(wrap_sub(j_get(event, 3), 1)) with at = cell(first) {
+                    j_attach(copy, 0, j_get(at, 1));
+                    cell(at)
+                };
+                j_attach(out, 0, copy)
+            };
+            path != 0
+        }
+    };
+    if valid { out } else { 0 }
+}
