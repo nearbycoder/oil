@@ -266,13 +266,18 @@ fn record_annotation(d: u64) -> u64 needs { native } {
 }
 
 fn array_annotation() -> u64 needs { native } {
-    must(eat("u64"), "array element type must be u64");
+    let item = if eat("option") { option_annotation(0) } else {
+        must(eat("u64"), "array element type must be u64");
+        126
+    };
     must(eat(";"), "expected ; before array length");
     let at = pos(cursor());
     let n = constant_expression(false);
     must(eat("]"), "expected ] after array length");
-    require(n >= 1 && n <= ARRAY_LIMIT, "array length must be 1..8", at);
-    add(ARRAY_BASE, n)
+    if is_option(item) {
+        require(n >= 1 && n <= OPTION_ARRAY_LIMIT, "option array length must be 1..4", at)
+    } else { require(n >= 1 && n <= ARRAY_LIMIT, "array length must be 1..8", at) };
+    array_type(item, n)
 }
 
 // Store bounds in the owning signature or block frame so a nested
@@ -817,6 +822,8 @@ fn constant_bracket() -> bool needs { native } {
     let t = cursor();
     let prev = sub(t, 1);
     (is_at(add(t, 1), "u64") && is_at(add(t, 2), ";")) ||
+        (is_at(add(t, 1), "option") && is_at(add(t, 2), "<") &&
+            is_at(add(t, 4), ">") && is_at(add(t, 5), ";")) ||
         is_at(prev, ")") || is_at(prev, "]") || is_at(prev, "}") ||
         (kind(prev) == 1 && !is_at(prev, "if") && !is_at(prev, "match") && !is_at(prev, "while"))
 }
@@ -1426,14 +1433,14 @@ fn send_decimal(n: u64, divisor: u64) -> unit needs { native } {
 }
 
 // Append private helpers after the user functions, in order of first use.
-// An array type identifies a suffix to reorder. A flag selects a checked
-// read or update on a whole array. A scalar type identifies a writer.
+// An array type identifies a suffix to reorder, a prefix to project or
+// a whole array for a checked operation. A scalar type identifies a writer.
 fn helper(key: u64) -> u64 needs { native } {
     let count = cell(25);
     let index = fold i in range(count) with found = count {
-        if get(53, i) == key { i } else { found }
+        if get(HELPER_KEYS, i) == key { i } else { found }
     };
-    if index == count { put(53, index, key); inc(25) };
+    if index == count { put(HELPER_KEYS, index, key); inc(25) };
     function_index(add(cell(24), index))
 }
 
@@ -1448,34 +1455,95 @@ fn send_signed(n: u64) -> unit needs { native } {
     emit(16); unsigned(helper(126))
 }
 
-// Return (index >= length, payload). Start with the original index as
-// the error payload and replace it only for an exact i64 match.
-fn select_element(n: u64, index: u64) -> unit needs { native } {
+// All three option types have identical Wasm layouts. Share helpers
+// by physical shape while retaining the exact Oil type at the call site.
+fn array_call(t: u64, op: u64) -> unit needs { native } {
+    let shape = if t <= OPTION_ARRAY_BASE { t } else { add(OPTION_ARRAY_BASE, array_length(t)) };
+    emit(16); unsigned(helper(op | shape))
+}
+
+fn array_result(t: u64, op: u64) -> u64 {
+    if op == ARRAY_GET_FLAG { result_pair(array_item(t), 126) } else {
+        if op == ARRAY_SET_FLAG { result_pair(t, 126) } else {
+            if op == ARRAY_PROJECT_FLAG { array_item(t) } else { t }
+        }
+    }
+}
+
+// Return (index >= length, payload). Start with the original index and
+// zero padding. Each word changes only for an exact i64 index match.
+fn select_element(t: u64, index: u64) -> unit needs { native } {
+    let n = array_length(t);
+    let words = value_width(array_item(t));
     emit(32); unsigned(index); constant(n); emit(90);
-    emit(32); unsigned(index);
-    for i in range(n) {
-        emit(32); unsigned(i);
-        emit(32); unsigned(index); constant(i); emit(82);
-        emit(27)
+    for j in range(words) {
+        if j == 0 { emit(32); unsigned(index) } else { constant(0) };
+        for i in range(n) {
+            emit(32); unsigned(add(mul(i, words), j));
+            if component(t, j) == 127 { emit(173) };
+            emit(32); unsigned(index); constant(i); emit(82);
+            emit(27)
+        }
     }
 }
 
 // All operands have already run. On a miss return the full index and
 // zero padding. On success choose the replacement for exactly one slot.
 fn replace_element(pair: u64, index: u64, replacement: u64) -> unit needs { native } {
-    let n = sub(width(pair), 1);
+    let t = payload_type(pair, true);
+    let n = array_length(t);
+    let words = value_width(array_item(t));
     emit(32); unsigned(index); constant(n); emit(90);
     emit(4); block_type(pair);
     emit(65); emit(1); emit(32); unsigned(index); pad_payload(pair, 126);
     emit(5);
     emit(65); emit(0);
     for i in range(n) {
-        emit(32); unsigned(replacement);
-        emit(32); unsigned(i);
-        emit(32); unsigned(index); constant(i); emit(81);
-        emit(27)
+        for j in range(words) {
+            emit(32); unsigned(add(replacement, j));
+            emit(32); unsigned(add(mul(i, words), j));
+            emit(32); unsigned(index); constant(i); emit(81);
+            emit(27);
+            if component(t, j) == 127 { emit(173) }
+        }
     };
     emit(11)
+}
+
+// Fresh helper parameters occupy consecutive physical slots. Keep the
+// Oil type in the first slot so parameter_slot skips the complete value.
+fn helper_parameter(t: u64) -> u64 needs { native } {
+    let start = reserve(t);
+    for i in range(sub(width(t), 1)) { let slot = reserve(component(t, add(i, 1))); };
+    start
+}
+
+fn array_helper(t: u64, op: u64) -> unit needs { native } {
+    let d = current_fn();
+    let result = array_result(t, op);
+    put(d, 2, result);
+    let row = helper_parameter(t);
+    let item = array_item(t);
+    let words = value_width(item);
+    if op == ARRAY_PROJECT_FLAG {
+        put(d, 3, 1);
+        for i in range(words) { emit(32); unsigned(add(sub(width(t), words), i)) }
+    } else { if op == 0 {
+        // (old, tail..., replacement) -> (replacement, tail...).
+        put(d, 3, 2);
+        let last = helper_parameter(item);
+        for i in range(words) { emit(32); unsigned(add(last, i)) };
+        for i in range(sub(width(t), words)) { emit(32); unsigned(add(i, words)) }
+    } else {
+        let index = reserve(126);
+        if op == ARRAY_SET_FLAG {
+            put(d, 3, 3);
+            replace_element(result, index, helper_parameter(item))
+        } else {
+            put(d, 3, 2);
+            select_element(t, index)
+        }
+    } }
 }
 
 fn append_helper(key: u64) -> unit needs { native } {
@@ -1484,20 +1552,7 @@ fn append_helper(key: u64) -> unit needs { native } {
     let t = key & 127;
     put(d, 5, cell(7));
     if is_array(t) {
-        // Even with all 64 caller slots live, the operands fit on the Wasm stack.
-        let read = (key & ARRAY_GET_FLAG) != 0;
-        let update = (key & ARRAY_SET_FLAG) != 0;
-        let result = if update { result_pair(t, 126) } else { if read { 5 } else { t } };
-        put(d, 2, result);
-        put(d, 3, if update { 3 } else { 2 });
-        for i in range(width(t)) { let slot = reserve(if i == 0 { t } else { 126 }); };
-        let last = reserve(126);
-        if update { replace_element(result, last, reserve(126)) } else {
-        if read { select_element(width(t), last) } else {
-            // (old, tail..., replacement) -> (replacement, tail...).
-            emit(32); unsigned(last);
-            for i in range(sub(width(t), 1)) { emit(32); unsigned(add(i, 1)) }
-        } }
+        array_helper(t, sub(key, t))
     } else {
         put(d, 2, 64);
         put(d, 3, 1);
@@ -2054,9 +2109,9 @@ fn begin_argument() -> unit needs { native } {
             save(8, index);
             expression(1, field_context(field(7)))
         } else {
-            // Only a typed ok can supply the missing type in ok(none).
+            // A typed ok supplies context for none, including inside an array.
             let t = if field(5) == 3 && is_result(field(12)) { payload_type(field(12), true) } else { 0 };
-            expression(1, if is_option(t) { t } else { 0 })
+            expression(1, if is_option(t) || is_array(t) { t } else { 0 })
         }
     }
 }
@@ -2282,21 +2337,35 @@ fn action_step(p: u64) -> unit needs { native } {
     }
 }
 
+// A literal may be followed by a fixed projection. In that case the
+// expected option itself supplies context for a leading none.
+fn array_context(t: u64) -> u64 {
+    if is_array(t) { array_item(t) } else {
+        if is_option(t) && t != ABSENT { t } else { 0 }
+    }
+}
+
 // Phase 30 leaves each checked element on the stack in source order.
-// Slot 3 counts pending words, just as for positional call arguments.
+// The first element fixes the type and supplies context for the rest.
 fn array_element() -> unit needs { native } {
-    require(cell(8) == 126, "array element must be u64", field(2));
+    let item = cell(8);
+    if field(3) == 0 { save(4, item) };
+    if is_option(field(4)) {
+        require(item == field(4), "mixed array element types", field(2))
+    } else { require(item == 126, "array element must be u64", field(2)) };
     let n = add(field(3), 1);
     let comma = eat(",");
     if eat("]") {
-        unknown(add(ARRAY_BASE, n));
+        unknown(array_type(item, n));
         phase(2)
     } else {
         must(comma, "expected , or ] in array literal");
-        must(n < ARRAY_LIMIT, "array literal exceeds 8 elements");
+        if is_option(item) {
+            must(n < OPTION_ARRAY_LIMIT, "option array literal exceeds 4 elements")
+        } else { must(n < ARRAY_LIMIT, "array literal exceeds 8 elements") };
         save(2, pos(cursor()));
         save(3, n);
-        expression(1, 126)
+        expression(1, item)
     }
 }
 
@@ -2309,23 +2378,29 @@ fn array_index(update: bool) -> u64 needs { native } {
         must(eat("]"), "expected ] after array index");
         must(!at_word("="), "arrays are immutable")
     };
-    require(i < width(cell(8)), "array index out of bounds", at);
+    require(i < array_length(cell(8)), "array index out of bounds", at);
     i
 }
 
 fn project_element(b: u64) -> unit needs { native } {
-    must(is_array(cell(8)), "expected an array");
+    let t = cell(8);
+    must(is_array(t), "expected an array");
     inc(2);
     let i = array_index(false);
+    let item = array_item(t);
+    let start = mul(i, value_width(item));
+    let end = add(start, value_width(item));
     if b != 0 {
-        emit(32); unsigned(local_slot(b, i))
+        load_slots(b, start, end)
     } else {
-        // Drop the suffix, then select the top i64 over each earlier
-        // word. Even a last-element read fits with all 64 locals live.
-        for j in range(sub(width(cell(8)), add(i, 1))) { emit(26) };
-        for j in range(i) { emit(65); emit(0); emit(27) }
+        // Drop the suffix. A single select cannot keep both words of
+        // an option, so project the last pair of the remaining prefix.
+        for j in range(sub(width(t), end)) { emit(26) };
+        if is_option(item) {
+            if i != 0 { array_call(array_type(item, add(i, 1)), ARRAY_PROJECT_FLAG) }
+        } else { for j in range(i) { emit(65); emit(0); emit(27) } }
     };
-    unknown(126)
+    unknown(item)
 }
 
 // Phase 31 evaluates the receiver once. Slot 3 counts the elements kept
@@ -2334,22 +2409,27 @@ fn array_operand(index: bool) -> unit needs { native } {
     must(!at_word(")") && !at_word(",") && kind(cursor()) != 0, "expected expression");
     save(2, pos(cursor()));
     phase(if index { 32 } else { 33 });
-    expression(1, 126)
+    expression(1, if index { 126 } else { array_item(field(7)) })
 }
 
 fn array_argument(b: u64) -> unit needs { native } {
-    require(is_array(cell(8)), "expected an array", field(2));
+    let t = cell(8);
+    require(is_array(t), "expected an array", field(2));
     must(eat(","), "expected array index argument");
-    let n = width(cell(8));
-    require(field(6) != ARRAY_SET_FLAG || n <= 7, "array_set result supports at most 7 elements", field(2));
+    save(7, t);
+    let n = array_length(t);
+    let item = array_item(t);
+    require(field(6) != ARRAY_SET_FLAG || width(t) <= 7, if is_option(item) {
+        "array_set result supports at most 3 option elements"
+    } else { "array_set result supports at most 7 elements" }, field(2));
     if field(6) != 0 {
         save(3, n)
     } else {
         let i = array_index(true);
         if b != 0 {
-            load_slots(b, 0, i)
+            load_slots(b, 0, mul(i, value_width(item)))
         } else {
-            if i == sub(n, 1) { emit(26) }
+            if i == sub(n, 1) { for j in range(value_width(item)) { emit(26) } }
         };
         save(3, sub(n, 1));
         save(4, b);
@@ -2373,29 +2453,34 @@ fn begin_array_operation(name: u64) -> unit needs { native } {
         array_argument(b)
     } else {
         phase(31);
-        expression(1, 0)
+        let expected = field(12);
+        let success = if is_result(expected) { payload_type(expected, true) } else { 0 };
+        expression(1, if field(6) == 0 { array_context(expected) } else {
+            if field(6) == ARRAY_GET_FLAG && is_option(success) { success } else {
+                if field(6) == ARRAY_SET_FLAG && is_array(success) { success } else { 0 }
+            }
+        })
     }
 }
 
 fn finish_array_operation() -> unit needs { native } {
     let comma = eat(",");
     must(eat(")"), "expected ) after array operation");
+    let t = field(7);
     if field(6) != 0 {
-        let t = add(ARRAY_BASE, field(3));
-        emit(16); unsigned(helper(field(6) | t));
-        unknown(if field(6) == ARRAY_GET_FLAG { 5 } else { result_pair(t, 126) })
+        array_call(t, field(6))
     } else {
-        let n = add(field(3), 1);
+        let item = array_item(t);
         let b = field(4);
         let i = field(5);
         if b != 0 {
-            load_slots(b, add(i, 1), n)
+            load_slots(b, mul(add(i, 1), value_width(item)), width(t))
         } else {
-            let suffix = sub(n, i);
-            if suffix > 1 { emit(16); unsigned(helper(add(ARRAY_BASE, suffix))) }
-        };
-        unknown(add(ARRAY_BASE, n))
+            let suffix = sub(array_length(t), i);
+            if suffix > 1 { array_call(array_type(item, suffix), 0) }
+        }
     };
+    unknown(array_result(t, field(6)));
     phase(2)
 }
 
@@ -2587,7 +2672,7 @@ fn prefix() -> unit needs { native } {
         phase(30);
         save(2, pos(cursor()));
         save(3, 0);
-        expression(1, 126)
+        expression(1, array_context(field(12)))
     } else { if eat("while") {
         must(cell(27) != 0, "while requires --runtime");
         // Reenter at the beginning of the condition on each back edge.
@@ -3281,7 +3366,7 @@ fn step() -> unit needs { native } {
         } else { finish_array_operation() }
     };
     if p == 33 {
-        require(cell(8) == 126, "array replacement type mismatch", field(2));
+        require(cell(8) == array_item(field(7)), "array replacement type mismatch", field(2));
         finish_array_operation()
     }
 }
@@ -3372,7 +3457,7 @@ fn compile() -> unit needs { native } {
     set(2, sub(cell(1), 1));
     set(3, cell(24));
     must(cell(4) != 0, "missing export");
-    for i in range(cell(25)) { append_helper(get(53, i)) };
+    for i in range(cell(25)) { append_helper(get(HELPER_KEYS, i)) };
     if cell(33) == 0 {
         for i in range(cell(24)) {
             let d = descriptor(i);

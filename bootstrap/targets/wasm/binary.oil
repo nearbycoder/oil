@@ -1,7 +1,7 @@
 // Fields are name token, export index + 1 (zero for private), result,
 // Oil arity, total Wasm slots, body start, body length and capabilities.
 // Slot types start at +8. Multi-value parameters use consecutive slots.
-fn descriptor(i: u64) -> u64 { add(1000000, mul(i, 72)) }
+fn descriptor(i: u64) -> u64 { add(999000, mul(i, 72)) }
 fn current_fn() -> u64 needs { native } { descriptor(cell(3)) }
 
 // The descriptor address identifies a record or enum. Offset 2 is zero
@@ -65,12 +65,32 @@ fn payload_type(t: u64, success: bool) -> u64 {
     }
 }
 
-fn is_array(t: u64) -> bool { t > ARRAY_BASE && t <= ARRAY_BASE + ARRAY_LIMIT }
+fn is_array(t: u64) -> bool { t > ARRAY_BASE && t <= OPTION_ARRAY_BASE + 3 * OPTION_ARRAY_LIMIT }
+
+fn array_type(item: u64, n: u64) -> u64 {
+    if item == 126 { add(ARRAY_BASE, n) } else {
+        let group = if option_payload(item) == 126 { 0 } else { if option_payload(item) == 127 { 1 } else { 2 } };
+        add(OPTION_ARRAY_BASE, add(mul(group, OPTION_ARRAY_LIMIT), n))
+    }
+}
+
+fn array_item(t: u64) -> u64 {
+    if t <= OPTION_ARRAY_BASE { 126 } else {
+        let group = sub(t, OPTION_ARRAY_BASE + 1) / OPTION_ARRAY_LIMIT;
+        128 | if group == 0 { 126 } else { if group == 1 { 127 } else { 3 } }
+    }
+}
+
+fn array_length(t: u64) -> u64 {
+    if t <= OPTION_ARRAY_BASE { sub(t, ARRAY_BASE) } else {
+        add(1, sub(t, OPTION_ARRAY_BASE + 1) % OPTION_ARRAY_LIMIT)
+    }
+}
 
 fn value_width(t: u64) -> u64 needs { native } {
     let d = record_base(t);
     if is_nominal(d) { get(d, if is_enum(d) { 2 } else { 4 }) } else {
-        if is_array(t) { sub(t, ARRAY_BASE) } else {
+        if is_array(t) { mul(array_length(t), if t <= OPTION_ARRAY_BASE { 1 } else { 2 }) } else {
             if is_option(t) { 2 } else { if t == 64 { 0 } else { 1 } }
         }
     }
@@ -93,10 +113,12 @@ fn slot_type(d: u64, i: u64) -> u64 needs { native } {
 }
 
 // The first physical slot of each argument retains its Oil type.
-// In a record an i32 tag can start at any field boundary. Other tagged
-// values have a single i32 tag followed by raw i64 payload words.
+// Records and arrays keep each option's i32 tag inline. A result has
+// a single i32 tag followed by raw i64 payload words.
 fn component(t: u64, i: u64) -> u64 needs { native } {
-    let part = if is_record(t) { slot_type(t, i) } else { if i == 0 { t } else { 126 } };
+    let part = if is_record(t) { slot_type(t, i) } else {
+        if is_array(t) && i % 2 == 0 { array_item(t) } else { if i == 0 { t } else { 126 } }
+    };
     if part == 127 || is_result_or_option(part) || is_enum(part) { 127 } else { 126 }
 }
 

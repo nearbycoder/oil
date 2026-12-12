@@ -3,22 +3,23 @@
 // (final count during assembly), exports, active bindings, parser depth,
 // output cursor. 8..10 expression type and bounds.
 // In --runtime mode source uses 10000..272143 plus one lookahead.
-// Nominal descriptors use 275000..287287. Wasm signatures use 290000..297745
-// (2074 functions/imports plus up to 508 block types, three cells each).
+// Nominal descriptors use 275000..287287. Wasm signatures use 290000..297784
+// (2087 functions/imports plus up to 508 block types, three cells each).
 // Block descriptors use 297800..299835, including one candidate for lookup.
 // Field order and code start or saved payload slots use 300000..304616
 // (nine per frame).
 // Constant lookup uses 305000..309095, name/value pairs 309096..313191
 // and the independent expression stack 313192..314727 (512 triples).
 // Record field bounds use 315000..315127 (one pair per physical slot).
+// Helper keys in order of first use occupy 315128..315165.
 // Plans start at 350000, code at 400000..924287.
 // Scratch locals use 925000, call graph and return bounds 935000, free local lists
 // 939200..939265 (two heads and 64 links), bindings 940000..940767, frames
-// 941000..947668, type indices 950100..952173 and local runs 954300.
+// 941000..947668, type indices 950100..952186 and local runs 954300.
 // Function and constructor lookup uses 955000..957047. Signature bounds
 // use 958000..992815 (17 pairs per source function). Function descriptors
-// use 1000000..1149327 (1024 source functions, 1024 host adapters,
-// three writers, 22 array helpers and one import). Section scratch holds
+// use 999000..1149263 (1024 source functions, 1024 host adapters,
+// three writers, 35 array helpers and one import). Section scratch holds
 // call links at 1150000 and array_with argument boundaries at 1500000
 // (one cell per token each before assembly), completed module at 2000000, decoded
 // literals at 3000000. At most 262144 tokens plus EOF each take one handle
@@ -38,8 +39,8 @@
 // 44 counts published constants. 45..46 hold the constant expression
 // depth and current value. 47..48 hold a constant's declared bounds.
 // 49 tracks the latest opening bracket during lexing. 52 counts input
-// boundaries, including those around empty files. 53..77 list helper
-// keys in order of first use. 78..81 hold the current record's type names.
+// boundaries, including those around empty files. 78..81 hold the
+// current record's type names.
 // 100 enables --locations, 101 identifies a path being opened. Diagnostics
 // use 102..106 for coordinates and formatting, 128..456 for the message.
 
@@ -57,12 +58,17 @@ const CONSTANT_STACK: u64 = CONSTANT_ROWS + 2 * CONSTANT_LIMIT;
 // DECIMAL lasts only until an infix operator or expression boundary.
 const SIGNED: u64 = 8;
 const DECIMAL: u64 = 20;
-// Fixed arrays use IDs 21..28, disjoint from scalars, tags and descriptors.
+// IDs 21..28 hold u64 arrays. IDs 29..40 hold four lengths each of
+// option<u64>, option<bool> and option<bytes>, in that order.
 const ARRAY_BASE: u64 = 20;
 const ARRAY_LIMIT: u64 = 8;
+const OPTION_ARRAY_BASE: u64 = ARRAY_BASE + ARRAY_LIMIT;
+const OPTION_ARRAY_LIMIT: u64 = 4;
 // Helper keys use the low seven bits for the writer or array type.
+const HELPER_KEYS: u64 = 315128;
 const ARRAY_GET_FLAG: u64 = 128;
 const ARRAY_SET_FLAG: u64 = 256;
+const ARRAY_PROJECT_FLAG: u64 = 512;
 const UPDATE_BOUNDARIES: u64 = 1500000;
 const SIGN_BIT: u64 = 9223372036854775808;
 
