@@ -17,7 +17,7 @@ for files in programs:
     assert check["ok"] and check["schema"] == "oil.check.v1", check
     parts = [Path(file).read_bytes() for file in files]
     combined = b"\n".join(parts)
-    for flags in [["--calls", "--arguments", "--locals"], ["--graph"]]:
+    for flags in [["--calls", "--unresolved", "--arguments", "--locals"], ["--graph"]]:
         cmd = [*flags, *files]
         output = subprocess.check_output([index, *cmd], timeout=15)
         if emulator:

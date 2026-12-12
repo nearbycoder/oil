@@ -55,6 +55,28 @@ fn entry_points() -> unit needs { native, stdout } {
     };
     out("]")
 }
+fn unresolved_summary() -> unit needs { native, stdout } {
+    collect_unresolved();
+    out(",\"unresolved\":[");
+    set(781, cell(779));
+    while cell(781) != 0 {
+        let i = cell(781);
+        let stats = cell(link(wrap_add(i, 1)));
+        if i != cell(779) { out(",") };
+        out("{\"name\":");
+        name(i);
+        out(",\"sites\":");
+        number(stats & 524287);
+        out(",\"callers\":");
+        number((stats / 524288) & 32767);
+        out(",\"first\":{\"caller\":");
+        number(cell(link(i)) / 17592186044416);
+        site_fields(i);
+        out("}}");
+        set(781, cell(link(i)) & 524287)
+    };
+    out("]")
+}
 fn index_path() -> unit needs { native, stdout } {
     out(",\"path\":[");
     for i in range(cell(39)) {

@@ -135,6 +135,11 @@ for i in range(65537):
 collision = f"fn {key}()->unit{{}} fn {seen[h]}()->unit{{}}".encode()
 assert query(collision, "--name", seen[h])["declarations"][0]["id"] == 1
 query(collision + f"fn {key}()->unit{{}}".encode(), error="duplicate_declaration")
+collision_a, collision_b = key, seen[h]
+missing = f"fn foo()->unit{{{collision_a}(); {collision_b}(); {collision_a}()}}".encode()
+assert [(g["name"], g["sites"]) for g in query(missing, "--unresolved")["unresolved"]] == [
+    (collision_a, 2), (collision_b, 1)
+]
 calls = b"""fn cost(n:u64)->u64{n}
 fn repeat(n:u64)->u64{ cost(cost(n)) }
 fn main()->unit needs{stdout}{ print("cost(1)"); // cost()
@@ -218,6 +223,39 @@ linked = query(b"", "--refs", "deliver", "effects.oil")
 assert linked["declarations"][0]["calls"][0]["kind"] == "and_then"
 linked = query(b"", "--refs", "update", "models/counter.oil")
 assert linked["declarations"][0]["calls"][0]["target"] is None
+unknown = b"""fn helper()->unit{defer(job, 1); print("job()"); before()}
+fn main()->unit{helper(); print("x"); print("y"); recover(t, job); and_then(t, next)}
+fn before()->unit{}
+model App{step job; observe show;}"""
+doc = query(unknown, "--unresolved")
+assert doc["declarations"] == query(unknown)["declarations"]
+assert [(g["name"], g["sites"], g["callers"], g["first"]["caller"], g["first"]["kind"])
+        for g in doc["unresolved"]] == [
+    ("job", 3, 3, 0, "defer"), ("print", 3, 2, 0, "call"),
+    ("next", 1, 1, 1, "and_then"), ("show", 1, 1, 3, "model")
+]
+for group in doc["unresolved"]:
+    assert group["first"]["location"]["byte"] == unknown.index(group["name"].encode())
+focus = query(unknown, "--external", "--unresolved", "--arguments", "--name", "main")
+assert [g["name"] for g in focus["unresolved"]] == ["print", "job", "next"]
+assert focus["unresolved"][0]["sites"] == 2 and focus["unresolved"][0]["callers"] == 1
+assert focus["unresolved"][1]["first"]["kind"] == "recover"
+assert query(unknown, "--unresolved", "--refs", "job")["unresolved"] == doc["unresolved"][:1]
+assert query(unknown, "--unresolved", "--refs", "helper")["unresolved"] == []
+assert query(unknown, "--unresolved", "--path", "main", "before")["unresolved"][0]["callers"] == 2
+assert query(unknown, "--unresolved", "--unreachable")["unresolved"] == []
+query(unknown, "--graph", "--unresolved", error="usage")
+query(unknown, "--unresolved", "--unresolved", error="usage")
+for flags in [[], ["--name", "main"], ["--impact", "set"], ["--deps", "main"]]:
+    by_name = {}
+    for symbol in query(compiler, "--external", *flags)["declarations"]:
+        for site in symbol["calls"]:
+            if site["target"] is None:
+                by_name.setdefault(site["name"], []).append(symbol["id"])
+    actual = query(compiler, "--unresolved", *flags)["unresolved"]
+    assert [(g["name"], g["sites"], g["callers"]) for g in actual] == [
+        (name, len(ids), len(set(ids))) for name, ids in by_name.items()
+    ]
 # Resolved compiler calls all point back to the right indexed function.
 compiler_links = query(compiler, "--calls")["declarations"]
 for function in compiler_links:
@@ -417,6 +455,13 @@ doc = query(dense, "--graph")
 assert doc["tokens"] == 524288
 assert doc["edges"] == [{"from": 0, "to": 0, "sites": 131070, "firstByte": 13}]
 assert distances(dense, "--impact", "f") == {"f": 0}
+summary = query(dense.replace(b"fn f", b"fn g"), "--unresolved")["unresolved"]
+assert len(summary) == 1 and summary[0]["sites"] == 131070 and summary[0]["callers"] == 1
+# Late groups exercise the full 19-bit source-order and collision links.
+tail = f"{collision_a}();{collision_b}();{collision_a}();".encode()
+late = b"fn f()->unit{" + b"x();" * 131067 + tail + b"}"
+summary = query(late, "--unresolved")["unresolved"]
+assert [(g["name"], g["sites"]) for g in summary] == [("x", 131067), (collision_a, 2), (collision_b, 1)]
 query(dense + b";", error="token_limit")
 chain = b"fn f0()->unit{}" + b"".join(f"fn f{i}()->unit{{f{i-1}()}}".encode() for i in range(1, 16384))
 dist = distances(chain, "--impact", "f0")
@@ -427,6 +472,9 @@ ring = chain.replace(b"{}", b"{f16383()}", 1)
 doc = query(ring, "--cycles")
 assert doc["matched"] == 16384 and doc["cyclicComponents"] == 1
 assert all(f["component"] == 0 and f["componentSize"] == 16384 for f in doc["declarations"])
+all_callers = chain.replace(b"{", b"{missing();")
+summary = query(all_callers, "--unresolved")["unresolved"]
+assert len(summary) == 1 and summary[0]["sites"] == summary[0]["callers"] == 16384
 assert query(chain, "--calls", "--name", "f16383")["declarations"][0]["calls"][0]["target"] == 16382
 query(chain + b"fn extra()->unit{}", error="declaration_limit")
 info = query(b"bad input ignored", "--help")

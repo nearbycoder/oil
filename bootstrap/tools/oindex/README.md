@@ -16,6 +16,7 @@ out/oindex --help
 out/oindex --name lex bootstrap/oil.oil
 out/oindex --calls --locals --name main bootstrap/effects.oil
 out/oindex --arguments --refs cost bootstrap/smoke.oil
+out/oindex --unresolved --deps main bootstrap/effects.oil
 out/oindex --refs update bootstrap/models/fixed.oil bootstrap/models/counter.oil
 out/oindex --graph bootstrap/smoke.oil
 out/oindex --impact cost < bootstrap/smoke.oil
@@ -32,15 +33,23 @@ beginning with a dash. A literal `-` after `--` is a filename.
 
 Use `--help` alone to read the usage, limits and coordinate conventions as
 JSON. Otherwise, choose one optional output modifier, then optionally
-`--arguments` and `--locals` in that order, then at most one selector,
-followed by paths. With no selector
-the response contains every declaration.
+`--unresolved`, `--arguments` and `--locals` in that order, then at most
+one selector, followed by paths. With no selector the response contains
+every declaration.
 
 | Output modifier | Additional data |
 | --- | --- |
 | `--calls` | Resolved references in each declaration, including nested calls and callback sites |
 | `--external` | All of the above plus unresolved names with a null target, including builtins |
 | `--graph` | Whole-bundle `edges` array with one row per distinct source and target pair. Takes no selector. |
+
+`--unresolved` adds an `unresolved` array in order of first reference.
+Within the selected declarations, each unresolved name has a total
+`sites` count, a distinct `callers` count and a `first` site with caller
+ID, kind and location. Builtins are included. This is a dependency
+inventory, so an entry alone is no evidence of a missing definition.
+Combine with `--external` to inspect individual sites. With `--refs`,
+only the queried name is counted. Incompatible with `--graph`.
 
 `--arguments` implies `--calls`. It also works with `--external` and
 `--refs`, and is incompatible with `--graph`. Direct calls gain a combined
@@ -68,7 +77,7 @@ are always included. References to local variables are outside this index.
 | `--at BYTE` | Definition referenced under a zero-based combined byte offset, or its enclosing declaration |
 | `--position FILE_INDEX LINE COLUMN` | Same cursor query using file-local coordinates from a location or compiler diagnostic |
 
-All identifier selectors are case-sensitive. Both transitive selectors
+All identifier selectors are case-sensitive. `--deps` and `--impact`
 include `distance`, the minimum number of edges from a root. They retain
 source order and terminate even on cycles. An empty match is successful.
 For `--at` the `cursor.kind` is `definition`, `reference`, `external`,
@@ -77,8 +86,8 @@ declarations selects no definition. Comments and literals inside a function
 select their enclosing function.
 
 For `--position`, files start at 0 (stdin is 0). Lines and byte columns
-start at 1. LF starts the next line, while CR, tabs and each byte of a UTF-8
-character each count as one column. The position immediately after the
+start at 1. LF starts the next line. Every other byte counts as one
+column, including CR, tabs and UTF-8 continuation bytes. The position after the
 line's contents addresses its LF or EOF. An absent file or a position past
 these boundaries gives `invalid_position` on exit 2. Coordinates are decimal
 with at most seven digits, a file index up to 16,383 and line and column
@@ -149,9 +158,9 @@ outside the supported subset.
 
 Limits are 2 MiB of combined input, 524,288 source tokens, 16,384 files,
 16,384 declarations, 8,192 nested delimiters, 16 parameters and 256 effect
-names per function. Selectors accept an ASCII identifier of 1–256 bytes
-or a decimal offset up to 2,097,152. Builtins and generated code consume
-part of the compiler's budgets, so an indexable program can still exceed
+names per function. Identifier operands accept 1–256 ASCII bytes each.
+The `--at` decimal offset can be up to 2,097,152. Builtins and generated
+code consume part of the compiler's budgets, so an indexable program can still exceed
 the compiler's limits.
 
 Run `bootstrap/tools/oindex/verify.sh` from the repository root. Only
@@ -160,4 +169,6 @@ x64 or `QEMU_X86_64` on ARM64 to execute the second architecture. The
 suite compares executable bytes between seeds, validates ELF images,
 checks JSON against the compiler and compares response bytes across CPUs.
 It exercises full-size inputs, malformed source, hash collisions, cyclic
-graphs, multi-file models and nested effect handlers.
+graphs, multi-file models and nested effect handlers. It checks direct
+call spans against declared arities, compares cycle membership to an
+independent reachability calculation and tests a 16,384-node cycle.
