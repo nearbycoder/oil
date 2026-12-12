@@ -67,6 +67,17 @@ def cases():
         ("", ""), ("abc", ""), ("ba", "a*"), ("abc", "a*", "n"),
         ("ab", "^|$"), ("bb", "a?|b", "n"), ("", "a+", None),
     ]
+    for name in ("test", "match", "capture"):
+        for pattern in (["ab"], ["ab", "ig"], ["ab", None], ["ab", "g", "i"], ["a", False], []):
+            yield [name, "abAB", pattern]
+        yield [name, "abAB", ["ab", "i"], None]
+    for subject, pattern, flags in [
+        ("a, b, c", r",\s*", ""), ("AaBB", "a", "i"), ("a\nb", ".", "m"),
+        ("🪔猫🪔", "猫", None), (",,,", ",", ""), ("a1b23", r"(\d+)", "g"),
+        ("abc", "", ""), ("", "a", ""), ("only", "z", ""), (None, "a", ""),
+        ("abc", "(", ""), ("a", "a", "invalid"),
+    ]:
+        yield ["split", subject, pattern, flags]
     for name in ("test", "match", "capture", "scan", "splits"):
         for row in basic:
             yield [name, *row]

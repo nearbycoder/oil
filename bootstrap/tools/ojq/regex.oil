@@ -10,15 +10,26 @@ fn jr_flag(mask: u64) -> bool needs { native } {
     (cell(12241) & mask) != 0
 }
 
+// g = global, i = case-insensitive, m = dot matches newline,
+// p = s + m, x = extended syntax, n = nonempty, l = longest.
+// jq's default ^ and $ already use single-line anchors.
+fn jr_option(c: u64) -> u64 needs { native } {
+    if c == 109 || c == 112 { 4 } else {
+        if c == 103 || c == 105 { if c == 103 { 1 } else { 2 } } else {
+            if c == 120 || c == 110 { if c == 120 { 8 } else { 16 } } else {
+                if c == 108 { 32 } else { if c != 115 { jr_bad() }; 0 }
+            }
+        }
+    }
+}
+
 fn jr_flags(flags: u64, all: bool) -> unit needs { native } {
     j_set(12241, if all { 1 } else { 0 });
     if flags != 0 && flags != 24 {
         if cell(flags) != 4 { jr_bad() } else {
             let text = j_get(flags, 1);
             for i in range(cell(text)) {
-                let c = jb_at(text, i);
-                let bit = if c == 103 { 1 } else { if c == 105 { 2 } else { if c == 109 || c == 112 { 4 } else { if c == 120 { 8 } else { if c == 110 { 16 } else { if c == 108 { 32 } else { if c == 115 { 0 } else { jr_bad(); 0 } } } } } } };
-                j_set(12241, cell(12241) | bit)
+                j_set(12241, cell(12241) | jr_option(jb_at(text, i)))
             }
         }
     }
@@ -48,22 +59,26 @@ fn jr_hex(text: u64, digits: u64) -> u64 needs { native } {
     value
 }
 
+fn jr_quoted(c: u64) -> u64 {
+    // bell, backspace, tab, newline, vertical tab, formfeed, return.
+    let codes = "abtnvfr";
+    fold i in range(len(codes)) with value = c {
+        if byte_or(codes, i, 0) == c { wrap_add(7, i) } else { value }
+    }
+}
+
 fn jr_escape(text: u64) -> u64 needs { native } {
     let c = jr_take(text);
-    if c == 110 { 10 } else { if c == 116 { 9 } else { if c == 114 { 13 } else { if c == 102 { 12 } else { if c == 118 { 11 } else { if c == 98 { 8 } else { if c == 97 { 7 } else { if c == 101 { 27 } else { if c == 48 { 0 } else { if c == 120 {
-        jr_hex(text, 2)
-    } else { if c == 117 {
-        jr_hex(text, 4)
+    let lower = ascii_to_lower(c);
+    if lower == 100 || lower == 119 || lower == 115 {
+        wrap_add(1114112, c)
     } else {
-        let lower = ascii_to_lower(c);
-        if lower == 100 || lower == 119 || lower == 115 {
-            wrap_add(1114112, c)
-        } else {
+        if c == 120 { jr_hex(text, 2) } else {
             // Do not silently turn a backreference or unsupported class into a literal.
-            if ascii_is_digit(c) || c == 80 || c == 112 || c == 107 || c == 103 || c == 82 || c == 88 { jr_bad() };
-            c
+            if (ascii_is_digit(c) && c != 48) || c == 80 || c == 112 || c == 107 || c == 103 || c == 82 || c == 88 { jr_bad() };
+            if c == 48 { 0 } else { if c == 101 { 27 } else { jr_quoted(c) } }
         }
-    } } } } } } } } } } }
+    }
 }
 
 fn jr_class_char(text: u64) -> u64 needs { native } {
@@ -192,6 +207,39 @@ fn jr_quantify(text: u64, c: u64) -> unit needs { native } {
     }
 }
 
+fn jr_atom(text: u64, c: u64) -> unit needs { native } {
+    if c == 91 { jr_class(text) } else {
+        if c == 92 {
+            let next = jr_peek(text);
+            if next == 65 || next == 122 || next == 90 || next == 98 || next == 66 {
+                let token = jr_emit(3, jr_take(text));
+            } else {
+                let token = jr_emit(1, jr_escape(text));
+            }
+        } else {
+            let token = jr_emit(if c == 46 { 2 } else { if c == 94 || c == 36 { 3 } else { 1 } }, c);
+        }
+    }
+}
+
+fn jr_compile_token(text: u64, c: u64, root: u64) -> unit needs { native } {
+    if c == 40 || c == 41 {
+        if c == 40 { jr_open(jr_group_name(text)) } else {
+            if cell(12243) == root { jr_bad() } else { jr_close() }
+        }
+    } else {
+        if c == 124 {
+            let group = cell(12243);
+            let bar = jr_emit(8, group);
+            j_put(j_get(group, 7), 3, bar);
+            j_put(group, 7, bar)
+        } else {
+            let interval = c == 123 && (ascii_is_digit(jr_peek(text)) || jr_peek(text) == 44);
+            if c == 42 || c == 43 || c == 63 || interval { jr_quantify(text, c) } else { jr_atom(text, c) }
+        }
+    }
+}
+
 fn jr_compile(text: u64) -> u64 needs { native } {
     j_set(12242, 0);
     j_set(12243, 0);
@@ -205,29 +253,9 @@ fn jr_compile(text: u64) -> u64 needs { native } {
             if c == 35 {
                 while cell(12242) < cell(text) && jr_peek(text) != 10 { j_inc(12242) }
             }
-        } else { if c == 40 {
-            jr_open(jr_group_name(text))
-        } else { if c == 41 {
-            if cell(12243) == root { jr_bad() } else { jr_close() }
-        } else { if c == 124 {
-            let group = cell(12243);
-            let bar = jr_emit(8, group);
-            j_put(j_get(group, 7), 3, bar);
-            j_put(group, 7, bar)
-        } else { if c == 42 || c == 43 || c == 63 || (c == 123 && (ascii_is_digit(jr_peek(text)) || jr_peek(text) == 44)) {
-            jr_quantify(text, c)
-        } else { if c == 91 {
-            jr_class(text)
-        } else { if c == 92 {
-            let next = jr_peek(text);
-            if next == 65 || next == 122 || next == 90 || next == 98 || next == 66 {
-                let token = jr_emit(3, jr_take(text));
-            } else {
-                let token = jr_emit(1, jr_escape(text));
-            }
         } else {
-            let token = jr_emit(if c == 46 { 2 } else { if c == 94 || c == 36 { 3 } else { 1 } }, c);
-        } } } } } } }
+            jr_compile_token(text, c, root)
+        }
     };
     if cell(12243) != root { jr_bad() } else { jr_close() };
     root
@@ -431,6 +459,23 @@ fn jr_winner(start: u64) -> unit needs { native } {
     }
 }
 
+fn jr_execute(pc: u64, mode: u64) -> unit needs { native } {
+    let op = cell(pc);
+    if op == 6 || op == 7 {
+        if op == 6 { jr_enter(pc, mode) } else { jr_leave(j_get(pc, 1)) }
+    } else {
+        if op == 8 {
+            j_set(12243, j_get(j_get(pc, 1), 1))
+        } else {
+            if op == 3 {
+                if jr_anchor(j_get(pc, 1), cell(12244)) { j_set(12243, j_get(pc, 2)) } else { jr_backtrack() }
+            } else {
+                jr_scalar(pc, mode)
+            }
+        }
+    }
+}
+
 fn jr_attempt(root: u64, start: u64) -> unit needs { native } {
     let mark = cell(4);
     j_set(12244, start);
@@ -439,25 +484,14 @@ fn jr_attempt(root: u64, start: u64) -> unit needs { native } {
     while cell(12243) != 0 && cell(12240) == 0 {
         jr_step();
         let pc = cell(12243);
-        let op = cell(pc);
         let mode = cell(12246);
         j_set(12246, 0);
         if pc == j_get(root, 1) {
             if start != cell(12244) || !jr_flag(16) { jr_winner(start) };
             if cell(12252) == 1 && !jr_flag(32) { j_set(12243, 0) } else { jr_backtrack() }
-        } else { if mode == 3 {
-            jr_branch(pc)
-        } else { if op == 6 {
-            jr_enter(pc, mode)
-        } else { if op == 7 {
-            jr_leave(j_get(pc, 1))
-        } else { if op == 8 {
-            j_set(12243, j_get(j_get(pc, 1), 1))
-        } else { if op == 3 {
-            if jr_anchor(j_get(pc, 1), cell(12244)) { j_set(12243, j_get(pc, 2)) } else { jr_backtrack() }
         } else {
-            jr_scalar(pc, mode)
-        } } } } } }
+            if mode == 3 { jr_branch(pc) } else { jr_execute(pc, mode) }
+        }
     };
     j_set(4, mark)
 }
@@ -579,7 +613,7 @@ fn jr_stream(root: u64, name: u64, replacement: u64) -> u64 needs { native } {
     let stream = j_empty(5);
     let scan = j_is(name, "scan");
     let named = j_is(name, "capture");
-    let splits = j_is(name, "splits");
+    let splits = j_is(name, "splits") || j_is(name, "split");
     let buffer = if replacement != 0 { j_alloc(1) } else { 0 };
     j_set(12256, 0);
     j_set(12259, 0);
@@ -608,11 +642,12 @@ fn jr_stream(root: u64, name: u64, replacement: u64) -> u64 needs { native } {
     stream
 }
 
-fn jr_filter(name: u64, input: u64, pattern: u64, second: u64, flags: u64) -> u64 needs { native, stdin, stdout } {
+fn jr_run(name: u64, input: u64, pattern: u64, second: u64, flags: u64) -> u64 needs { native, stdin, stdout } {
     let test = j_is(name, "test");
     let gsub = j_is(name, "gsub");
     let replace = gsub || j_is(name, "sub");
-    let all = gsub || j_is(name, "scan") || j_is(name, "splits");
+    let array = j_is(name, "split");
+    let all = gsub || j_is(name, "scan") || j_is(name, "splits") || array;
     if input == 0 || cell(input) != 4 || pattern == 0 || cell(pattern) != 4 || (replace && (second == 0 || cell(second) != 4)) {
         0
     } else {
@@ -631,6 +666,27 @@ fn jr_filter(name: u64, input: u64, pattern: u64, second: u64, flags: u64) -> u6
         } else {
             jr_stream(root, name, if replace { j_get(second, 1) } else { 0 })
         };
-        if cell(12240) == 0 { result } else { 0 }
+        if cell(12240) != 0 { 0 } else {
+            if !array { result } else {
+                let stream = j_empty(5);
+                j_attach(stream, 0, result);
+                stream
+            }
+        }
+    }
+}
+
+// test, match and capture also accept [pattern, options] as a single argument.
+// An explicit flags argument disables array destructuring, even when null.
+fn jr_filter(name: u64, input: u64, pattern: u64, second: u64, flags: u64) -> u64 needs { native, stdin, stdout } {
+    let packed = second == 0 && flags == 0 && pattern != 0 && cell(pattern) == 5;
+    if packed && (j_is(name, "test") || j_is(name, "match") || j_is(name, "capture")) {
+        let first = j_get(pattern, 1);
+        if first == 0 { 0 } else {
+            let next = cell(first);
+            jr_run(name, input, j_get(first, 1), if next == 0 { 0 } else { j_get(next, 1) }, 0)
+        }
+    } else {
+        jr_run(name, input, pattern, second, flags)
     }
 }
