@@ -74,6 +74,9 @@ Failed reports have `ok: false`, `code` and `message`. Source errors
 - A nonempty block or comment inside a nested argument puts each argument
   of an enclosing comma list on its own line. A single-argument wrapper
   around that list can stay attached to it.
+- Function headers budget for the return type, `needs` list and opening
+  brace when deciding whether to wrap parameters. A single parameter
+  can break onto a new line. Empty parameter lists stay compact.
 - Accept at most 2 MiB each of source and formatted output, 1,048,576
   tokens including comments and 2,048 nested delimiter pairs. Each checked
   bound is independent. Inputs fitting these budgets can still exceed

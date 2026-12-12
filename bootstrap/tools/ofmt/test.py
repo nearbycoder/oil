@@ -140,6 +140,23 @@ def formatting():
     canonical(b"f(if ok{a}else{b})", b"f(if ok {\n    a\n} else {\n    b\n})\n")
     check(b"f(x,g(1,// unclosed\n2)", status=2, stderr=b"ofmt unclosed delimiter at byte 1\n")
 
+    # A return type or capability list can overflow an otherwise short
+    # parameter list. Include the closing brace of an empty body.
+    for tail in (b" -> unit {}", b" -> unit needs { stdout } {}", b" -> u64 {\n    1\n}"):
+        for size in (96, 97):
+            head = b"export fn render("
+            name = b"x" * (size - len(head + b": bytes)" + tail.splitlines()[0]))
+            param = name + b": bytes"
+            flat = head + param + b")" + tail + b"\n"
+            split = head + b"\n    " + param + b"\n)" + tail + b"\n"
+            canonical(flat, split if size > 96 else flat)
+    canonical(b"fn render(a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64)->unit needs{stdout}{}",
+              b"fn render(\n" + b"".join(b"    %c: u64,\n" % n for n in b"abcdefg") +
+              b"    h: u64\n) -> unit needs { stdout } {}\n")
+    long_name = b"f" * 88
+    canonical(b"fn " + long_name + b"()->unit{}", b"fn " + long_name + b"() -> unit {}\n")
+    canonical(b"g(" + long_name + b")!=true", b"g(" + long_name + b") != true\n")
+
 
     lhs = b"a" * 75
     canonical(b"if " + lhs + b" && ready(1, call(x,y)) || published {}",
