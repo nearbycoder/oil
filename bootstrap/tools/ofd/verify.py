@@ -299,6 +299,19 @@ def ignores():
     ])
 
 
+def worktrees():
+    write("repo/.git", b"gitdir: .metadata/worktrees/dev\n")
+    write(".metadata/worktrees/dev/commondir", b"../..\n")
+    write(".metadata/info/exclude", b"*.o\n")
+    write("repo/.gitignore", b"*.tmp\n")
+    for name in ["repo/obj.o", "repo/draft.tmp", "repo/main.c", "outside.o"]:
+        write(name)
+    compare([["-tf"], ["-Htf"], ["--no-ignore-vcs"], ["-I"], ["--no-require-git"]])
+    write("repo/.git", b"gitdir: " + os.fsencode(Path(".metadata/worktrees/dev").resolve()) + b"\n")
+    write(".metadata/worktrees/dev/commondir", os.fsencode(Path(".metadata").resolve()) + b"\n")
+    compare([["-tf"], ["-C", "repo", "-tf"]])
+
+
 def ordering():
     for i in reversed(range(999)):
         write(f"key-{i:05}")
@@ -326,7 +339,7 @@ def benchmark():
 
 
 if __name__ == "__main__":
-    for check in [regular, matching, unicode_names, classes, formatting, path_modes, roots, dates, sizes, ignores, ordering, benchmark]:
+    for check in [regular, matching, unicode_names, classes, formatting, path_modes, roots, dates, sizes, ignores, worktrees, ordering, benchmark]:
         with TemporaryDirectory() as temp:
             origin = Path.cwd()
             try:

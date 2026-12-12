@@ -55,7 +55,8 @@ has a broader set of options. Timings for that command do not apply here.
   marked subtrees with `--ignore-contain`. `-I` disables automatic ignore
   files. `--no-ignore-vcs`, `--no-require-git` and `--no-ignore-parent` adjust
   which rules load. Relative roots inherit rules back to the working
-  directory. Global ignore files and linked Git worktrees are unsupported.
+  directory. Linked Git worktrees can inherit shared `info/exclude` rules
+  through `commondir`. Global ignore files are unsupported.
 - Patterns use Unicode smart case with `-i` and `-s` overrides.
   `-F` selects literal substring matching, `--exact` matches the full basename,
   and `-g` supports `?`, `*`, character ranges and brace alternatives. Add

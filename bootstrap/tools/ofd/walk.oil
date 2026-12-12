@@ -430,13 +430,67 @@ fn exists(path: bytes) -> bool needs { native, fs } {
     }
 }
 
+// A linked worktree's .git file names a metadata directory. Its commondir
+// can point to a shared info/exclude. Keep raw metadata separate from the
+// active traversal path, and skip non-regular, truncated or NUL-bearing data.
+fn git_pointer(path: bytes, previous: u64) -> u64 needs { native, fs } {
+    let regular = match file_info(path, 46016, false) {
+        ok(info_size) { ((cell(46016) / 4096) & 15) == 8 && cell(46017) > 0 && cell(46017) < 4096 }
+        err(code) { false }
+    };
+    if !regular { 0 } else {
+        let n = match file_read(path, 1350000, 4095) {
+            ok(size) { size }
+            err(code) { 0 }
+        };
+        let skip = if previous == 0 { 8 } else { 0 };
+        let good = fold i in range(n) with valid = n == cell(46017) {
+            let c = cell(wrap_add(1350000, i));
+            valid && c != 0 && (i >= skip || c == byte_or("gitdir: ", i, 0))
+        };
+        let end = fold i in range(n) with pos = n {
+            let c = cell(wrap_add(1350000, i));
+            if pos == n && (c == 10 || c == 13) { i } else { pos }
+        };
+        if !good || end <= skip { 0 } else {
+            let start = wrap_add(1350000, skip);
+            let first = cell(start);
+            let relative = previous != 0 && first == 46;
+            let prefix = if relative { previous } else { if first == 47 { 0 } else { cell(94) } };
+            let count = wrap_sub(end, skip);
+            let size = wrap_add(prefix, count);
+            if size >= 4096 { 0 } else {
+                if !relative { copy(1416000, 1425000, prefix) };
+                copy(wrap_add(1416000, prefix), start, count);
+                let slash = cell(wrap_add(1415999, size)) == 47;
+                if !slash { set(wrap_add(1416000, size), 47) };
+                if slash { size } else { wrap_add(size, 1) }
+            }
+        }
+    }
+}
+
+fn git_exclude(prefix: u64, git: bytes) -> unit needs { native, fs } {
+    let meta = if cell(68) == 0 { git_pointer(git, 0) } else { 0 };
+    if meta == 0 { read_rules(near_path(prefix, ".git/info/exclude"), 2, prefix) } else {
+        load(wrap_add(1416000, meta), "commondir", 0, 9);
+        let path = bytes_from_cells(1416000, wrap_add(meta, 9));
+        let common = git_pointer(path, meta);
+        if common != 0 {
+            load(wrap_add(1416000, common), "info/exclude", 0, 12);
+            read_rules(bytes_from_cells(1416000, wrap_add(common, 12)), 2, prefix)
+        }
+    }
+}
+
 fn local_rules(prefix: u64, active: bool) -> unit needs { native, fs } {
     if cell(1) == 0 {
         if cell(67) == 0 {
-            if exists(near_path(prefix, ".git")) {
+            let git = near_path(prefix, ".git");
+            if exists(git) {
                 if cell(68) == 0 { set(81, cell(80)) };
                 set(85, 1);
-                if active { read_rules(near_path(prefix, ".git/info/exclude"), 2, prefix) }
+                if active { git_exclude(prefix, git) }
             };
             if active && (cell(85) != 0 || cell(68) != 0) {
                 read_rules(near_path(prefix, ".gitignore"), 3, prefix)
