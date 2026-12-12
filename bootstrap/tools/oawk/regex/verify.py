@@ -1,6 +1,8 @@
 """Compare the freestanding matcher with GNU awk under the C locale."""
+import itertools
 import os
 import platform
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -108,6 +110,24 @@ def streaming(command):
         assert line.split()[:2] == [str(case[2]).encode(), b"0"], (case, line)
 
 
+def binary_words():
+    return ["".join(w) for n in range(5) for w in itertools.product("ab", repeat=n)]
+
+
+def repetition_matrix(command):
+    atoms = ["a", "b", "[ab]", "[^b]", "[[:alpha:]]", ".", "(a|b)", "(ab|ba)",
+             "(a(b)?)", "(a|aa)", "([ab]{2})", "(a|)"]
+    quantifiers = ["", "?", "+", "*", "{1,2}", "{2}", "{1,}"]
+    words = binary_words()
+    count = 0
+    for atom in atoms:
+        batch = [(word, f"({atom}){q}{right}", 0, 0)
+                 for q in quantifiers for right in ["$", "b", "(a?)"] for word in words]
+        compare(command, batch)
+        count += len(batch)
+    return count
+
+
 def simple_runs():
     words = ["", "a", "AaAa", ",,a,", "x     y", "\n. X.!\t", "0.1+2", "z_3.z"]
     atoms = [".", "[x]", "[^x]", "[, ]", "[[:digit:]]", r"\.", r"\w", r"\S", "a"]
@@ -204,21 +224,32 @@ def verify():
     runners = {arch: []}
     if arch == "x64" and os.environ.get("QEMU_AARCH64"):
         runners["arm64"] = [os.environ["QEMU_AARCH64"]]
+    if arch == "arm64" and os.environ.get("QEMU_X86_64"):
+        runners["x64"] = [os.environ["QEMU_X86_64"]]
     with tempfile.TemporaryDirectory() as temp:
+        for host in runners:
+            shutil.copy2(ROOT / "seeds" / f"oil-linux-{host}", temp)
+        for src in [HERE.parent / "regex.oil", HERE / "driver.oil", HERE / "bounds.oil"]:
+            shutil.copy2(src, temp)
+        path = Path(temp)
         for host, runner in runners.items():
-            seed = ROOT / "seeds" / f"oil-linux-{host}"
-            binary = Path(temp) / host
-            run(*runner, seed, "build", HERE.parent / "regex.oil",
-                HERE / "driver.oil", "-o", binary)
-            bounds = Path(temp) / f"{host}-bounds"
-            run(*runner, seed, "build", HERE.parent / "regex.oil",
-                HERE / "bounds.oil", "-o", bounds)
+            seed = path / f"oil-linux-{host}"
+            binary = path / host
+            run(*runner, seed, "build", path / "regex.oil", path / "driver.oil", "-o", binary)
+            if host != arch:
+                cross = path / f"cross-{host}"
+                run(path / f"oil-linux-{arch}", "build", path / "regex.oil",
+                    path / "driver.oil", "-o", cross, "--target", f"linux-{host}")
+                assert cross.read_bytes() == binary.read_bytes(), "cross-build output differs"
+            bounds = path / f"{host}-bounds"
+            run(*runner, seed, "build", path / "regex.oil", path / "bounds.oil", "-o", bounds)
             assert run(*runner, bounds) == b""
             compare([*runner, binary], cases())
             compare([*runner, binary], simple_runs())
             streaming([*runner, binary])
             count = len(cases()) + len(simple_runs()) + shortest([*runner, binary])
             count += class_members([*runner, binary])
+            count += repetition_matrix([*runner, binary])
             errors = malformed([*runner, binary])
             print(f"{count} matches and {errors} invalid patterns checked against GNU awk on Linux {host}")
 
