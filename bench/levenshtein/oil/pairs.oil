@@ -1,0 +1,23 @@
+// Test-only entry point. Print every result for independent verification.
+// The measured executable never includes this file.
+fn main() -> unit needs { args, native, fs, stdout } {
+    let count = argc();
+    if count > 1 {
+        let arena = read_args(count);
+        for i in range(count) {
+            for j in range(count) {
+                if i != j { print(distance(i, j, arena)) }
+            }
+        }
+    } else {
+        let size = match file_read(arg(0), 4096, 1048576) {
+            ok(n) { n }
+            err(code) { fault("input errno", code) }
+        };
+        let list = wrap_add(4096, size);
+        let end = distances(read_words(size), list);
+        for offset in range(wrap_sub(end, list)) {
+            print(cell(wrap_add(list, offset)))
+        }
+    }
+}

@@ -20,8 +20,33 @@ def distance(a, b):
     return rows[-1][-1]
 
 
-def run(*args, invalid=False):
-    p = subprocess.run([*runner, *args], capture_output=True, timeout=60)
+def bit_distance(a, b):
+    """Independent Myers bit vectors in Python integers for exhaustive corpus checks."""
+    if not a:
+        return len(b)
+    masks = {}
+    for i, byte in enumerate(a):
+        masks[byte] = masks.get(byte, 0) | (1 << i)
+    positive, negative = -1, 0
+    score = len(a)
+    high = 1 << (len(a) - 1)
+    for byte in b:
+        eq = masks.get(byte, 0)
+        vertical = eq | negative
+        horizontal = (((eq & positive) + positive) ^ positive) | eq
+        pos = negative | ~(horizontal | positive)
+        neg = positive & horizontal
+        score += bool(pos & high) - bool(neg & high)
+        pos = (pos << 1) | 1
+        neg <<= 1
+        positive = neg | ~(vertical | pos)
+        negative = vertical & pos
+    return score
+
+
+def run(*args, invalid=False, pairs=False):
+    binary = runner[-1] + (".pairs" if pairs else "")
+    p = subprocess.run([*runner[:-1], binary, *args], capture_output=True, timeout=60)
     if invalid:
         assert p.returncode == 2 and p.stderr and not p.stdout, p
     else:
@@ -62,14 +87,28 @@ def cases():
     yield bytes(rng.choices(b"abc", k=1003)), bytes(rng.choices(b"abc", k=1009))
 
 
+def compare_pairs(words, args, *, ordered_pairs):
+    actual = run(*args, pairs=True).splitlines()
+    expected = [(i, j) for i in range(len(words)) for j in range(len(words))
+                if i < j or (ordered_pairs and i > j)]
+    assert len(actual) == len(expected), (len(actual), len(expected))
+    for (i, j), raw in zip(expected, actual):
+        target = bit_distance(words[i], words[j])
+        assert int(raw) == target, (i, j, raw, target)
+    return len(expected)
+
+
 def verify(corpus):
     checked = 0
     for a, b in cases():
-        ordered([a, b], distance(a, b))
+        expected = distance(a, b)
+        assert bit_distance(a, b) == expected
+        ordered([a, b], expected)
         checked += 1
     words = [b"a", b"b", b"short", b"a", b"012345678", b"987654321", b"x" * 1011]
     values = [distance(a, b) for i, a in enumerate(words) for b in words[i + 1:]]
     ordered(words, min(values))
+    compare_pairs(words, words, ordered_pairs=True)
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "words"
         run(invalid=True)
@@ -83,6 +122,7 @@ def verify(corpus):
         for ending in (b"", b"\n"):
             path.write_bytes(b"\n\n".join(words) + ending)
             modern(path, sum(values))
+            compare_pairs(words, [path], ordered_pairs=False)
         path.write_bytes(b"x" * 65535 + b"\nx")
         modern(path, 65534)
     print(f"passed {checked} individual pairs, mixed lists and input boundaries")
@@ -94,7 +134,10 @@ def verify(corpus):
         assert hashlib.sha256(new.read_bytes()).hexdigest() == "d56994d755a1c7f7e89a6a35994c58b448ea664e822fb8c81b30d7a7a34967cb"
         ordered(old.split(), 7)
         modern(new, 554324)
-        print("passed both pinned corpora")
+        legacy = compare_pairs(old.split(), old.split(), ordered_pairs=True)
+        unique = compare_pairs(new.read_bytes().splitlines(), [new], ordered_pairs=False)
+        assert (legacy, unique) == (7656, 2556)
+        print(f"passed both pinned corpora and all {legacy + unique} individual distances")
 
 
 if __name__ == "__main__":
