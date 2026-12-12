@@ -1,0 +1,142 @@
+# Integer raster graphics in Oil
+
+Draw into the self-hosted compiler's [pixel buffer](../../README.md#packed-pixels).
+Each surface is a value describing a rectangle of pixels. A view reuses
+the parent's storage, which lets a game cut sprites from a sheet, draw
+into a viewport, or move an area of the screen in place. The library
+uses integer math throughout and has no runtime dependencies outside Oil.
+
+## Render Dusk Relay
+
+[Dusk Relay](dusk.oil) is a static 480 × 270 scene with a sunset,
+a drilling platform, two courier drones and reflections on the water.
+From the repository root on Linux, run the following in a shell.
+
+```sh
+cd bootstrap/lib/raster
+case "$(uname -m)" in
+    x86_64) seed=../../seeds/oil-linux-x64 ;;
+    aarch64) seed=../../seeds/oil-linux-arm64 ;;
+esac
+d=$(mktemp -d)
+"$seed" build surface.oil shapes.oil paint.oil sprites.oil ppm.oil dusk.oil -o "$d/dusk"
+"$d/dusk" >"$d/dusk.ppm"
+echo "$d/dusk.ppm"
+```
+
+The output is a binary P6 portable pixmap. Open it in a PPM viewer.
+Both Linux targets produce the same frame. To use your own program,
+replace `dusk.oil` and keep the other sources in this order. You may omit
+`sprites.oil` or `ppm.oil` if you do not call their functions.
+
+## Surfaces and clipping
+
+All numeric arguments are `u64`. Use `raster_surface(base, width, height, pitch)`
+to construct a checked surface. Its `ok(s)` payload is an ordinary `u64`.
+Base and pitch are in **pixels**. Pitch is the distance between consecutive
+row starts. The constructor checks all of the following before encoding
+the layout.
+
+* Width and height each fall in 1–8192. Width ≤ pitch ≤ 8192.
+* The first pixel is at `base`. The last is at
+  `base + (height - 1) * pitch + width - 1`, below 16,777,216.
+* `raster_view(s, x, y, w, h)` returns a nonempty, fully contained subrectangle
+  with the original pitch. Drawing coordinates in a view start at (0, 0).
+
+The pure functions `raster_valid(s)`, `raster_base(s)`, `raster_width(s)`,
+`raster_height(s)` and `raster_pitch(s)` inspect a handle. The first returns
+a boolean. Use the other four on valid surfaces. Zero encodes a valid
+1 × 1 surface at pixel 0. A surface has no ownership or lifetime tracking.
+The application assigns space to its surfaces. The pixel buffer starts
+at zero and is independent of workspace cells.
+
+Drawing accepts coordinates from −32768 to 32767. Use `raster_minus(4)`
+for −4. It returns an invalid coordinate for magnitudes above 32768.
+Nonnegative extents and stroke widths can reach 65535. Empty or fully
+clipped draws succeed with `ok(0)`. All coordinates are local to the
+destination with positive X to the right and positive Y downwards.
+
+## Drawing
+
+Pixel operations require `needs { native }`. They return a `result`.
+A successful draw reports the number of covered destination pixels
+after clipping, including samples with zero alpha. Each draw checks
+all inputs before changing pixels. The helper functions used internally
+by the library assume those checks have run. Use the entry points below.
+
+| Call | Coverage and output |
+| --- | --- |
+| `raster_get(s, x, y)` | Read a pixel. Out-of-bounds reads report an error. |
+| `raster_put(s, x, y, color)` | Replace one pixel if visible. |
+| `raster_fill(s, x, y, w, h, color)` | Replace a rectangle, excluding its right and bottom edges. |
+| `raster_stroke(s, x, y, w, h, thickness, color)` | Inward frame. Clip after positioning the borders. |
+| `raster_line(s, x0, y0, x1, y1, color)` | Include both endpoints. Round nearest, resolving ties toward the larger coordinate. |
+| `raster_disk(s, x, y, r, color)` | Integer pixel centers of distance ≤ r from (x, y). Radius 0–32767. |
+| `raster_ring(s, x, y, r, thickness, color)` | Fill the disk except centers of distance ≤ r − thickness. Thickness above r fills the disk. |
+| `raster_triangle(s, x0, y0, x1, y1, x2, y2, color)` | Integer grid vertices, sample at pixel centers offset by ½, top and left inclusive. Accept either winding. |
+| `raster_gradient(s, x, y, w, h, axis, start, end)` | Linear channel interpolation from first to last pixel, 0 horizontal or 1 vertical. A single sample uses start. |
+
+Shapes and gradients replace all four channels. Pixels use straight
+alpha in **AARRGGBB** order from the high byte to the low byte.
+`raster_argb(a, r, g, b)` checks four 0–255 components and returns
+`ok(color)`. `raster_over(src, dst)` calculates source-over, returning
+`ok(color)`. Both are pure. A fully transparent source leaves the
+destination unchanged. Channel operations use stored values, round to
+nearest with ties up, and perform no gamma conversion.
+
+## Sprites and picking
+
+The source is a whole surface or a `raster_view`. The destination box
+is `(x, y, w, h)`. Modes 0–3 rotate the source by that many clockwise
+quarter turns. Modes 4–7 first mirror the source horizontally, then
+rotate by zero to three turns. Scaling samples the nearest source pixel
+at the center of each destination pixel. Ties select the greater index
+in the transformed image. Clipping preserves the original scale.
+
+| Call | Behavior |
+| --- | --- |
+| `raster_copy(dst, x, y, src)` | Copy pixels unchanged at source size. Overlap works for equal pitches, including scrolling in all directions. |
+| `raster_sprite(dst, x, y, src, w, h, mode)` | Transform, scale and composite source-over. |
+| `raster_tinted(dst, x, y, src, w, h, mode, tint)` | Multiply each channel, including alpha, by the corresponding tint channel divided by 255 before compositing. |
+| `raster_mask(dst, x, y, src, w, h, mode, ink)` | Use source alpha as a coverage mask for the ink color. |
+| `raster_hit(dst, x, y, src, w, h, mode, px, py, threshold)` | At visible (px, py), return `ok(1)` when the sampled source alpha reaches threshold, otherwise `ok(0)`. Threshold 1–255, evaluated before tint. |
+
+Transformed draws reject overlap between **any source pixel** and the
+clipped destination rectangle before sampling. Row padding does not
+count. Picking is read-only and works with overlapping surfaces.
+
+## Output and errors
+
+`raster_ppm(s, background, scratch)` requires `needs { native, stdout }`.
+It composites against a 24-bit RGB background, drops alpha and emits
+RGB bytes, returning the total file length. Scratch is a caller-owned
+**packed byte offset** in the 32 MiB cell workspace. Reserve
+`max(17, 3 * width)` bytes, also available from
+`raster_ppm_size(s)` as a pure `result`. The writer preserves memory
+outside this range. An I/O failure can leave a partial file.
+
+| Error | Cause |
+| --- | --- |
+| `err(1)` | Invalid surface or layout |
+| `err(2)` | Invalid coordinate, extent, view, read, orientation, axis or threshold |
+| `err(3)` | Color or channel outside its range |
+| `err(4)` | Unsupported overlap |
+| `err(5)` | PPM scratch range exceeds the byte workspace |
+| `err(65536 + errno)` | Linux output failure reported by `packed_write` |
+
+## Verification
+
+Run [verify.sh](verify.sh) in this directory. The test harness uses
+Python 3 and standard shell utilities. On Linux x64, set `QEMU_AARCH64`
+to the absolute path of a user-mode emulator to run ARM64 as well.
+On ARM64 use `QEMU_X86_64` for the reverse direction. With the emulator,
+both seeds build all four test programs for both targets and compare
+the executables byte for byte.
+
+[Independent pixel checks](tests/oracle.py) include row padding and
+unchanged neighbors, both triangle windings, clipping at extreme
+coordinates, simultaneous-copy semantics and all sprite transforms.
+[Full-capacity checks](tests/limits.oil) tile every pixel with two
+triangles and scroll the entire screen. [Export tests](tests/export.py)
+compare exact output bytes and exercise write failures. The final
+test pins the rendered scene's SHA-256 digest.
