@@ -44,7 +44,7 @@ def verify_tampering(data):
     # independently of the structural assertions in verify_image.
     text_size = 16384
     signature = text_size + 112
-    for index in (0, 1023, 1024, 1104, 4095, 4096, 8192, 12288, signature - 1,
+    for index in (0, 856, 1023, 1024, 1104, 4095, 4096, 8192, 12288, signature - 1,
                   signature, signature + 112, len(data) - 1):
         damaged = bytearray(data)
         damaged[index] ^= 1
@@ -70,16 +70,16 @@ def verify_image(data):
     expect(len(payload), length)
     text_size = (constant_start + len(payload) + 16383) // 16384 * 16384
     link_size = len(data) - text_size
-    expect(read("8I", 0), (0xFEEDFACF, 0x0100000C, 0, 2, 12, 832, 0x200085, 0))
+    expect(read("8I", 0), (0xFEEDFACF, 0x0100000C, 0, 2, 13, 856, 0x200085, 0))
     offsets = []
     cursor = 32
     for command, cmdsize in [(25, 72), (25, 232), (25, 152), (25, 72), (0x80000022, 48), (2, 24),
                           (11, 80), (14, 32), (50, 24), (0x80000028, 24), (12, 56),
-                          (29, 16)]:
+                          (27, 24), (29, 16)]:
         expect(read("II", cursor), (command, cmdsize))
         offsets.append(cursor + 8)
         cursor += cmdsize
-    expect(cursor, 32 + 832)
+    expect(cursor, 32 + 856)
     expect(data[cursor:1024], bytes(1024 - cursor))
     data_segment = offsets.pop(2)
     expect(read("16s4Q4I", data_segment),
@@ -109,7 +109,17 @@ def verify_image(data):
     expect(read("QQ", offsets[8]), (1024, 0))
     expect(read("4I32s", offsets[9]),
            (24, 0, 65536, 65536, b"/usr/lib/libSystem.B.dylib".ljust(32, b"\0")))
-    signature, length = read("II", offsets[10])
+    uuid_offset = offsets[10]
+    signature, length = read("II", offsets[11])
+    original = bytearray(data[:signature])
+    original[uuid_offset:uuid_offset + 16] = bytes(16)
+    digest = hashlib.sha256()
+    for start in range(0, signature, 4096):
+        digest.update(hashlib.sha256(original[start:start + 4096]).digest())
+    uuid = bytearray(digest.digest()[:16])
+    uuid[6] = (uuid[6] & 15) | 128
+    uuid[8] = (uuid[8] & 63) | 128
+    expect(data[uuid_offset:uuid_offset + 16], uuid)
     expect(signature, text_size + 112)
     trie = data[text_size:text_size + 48]
     expect(trie[:7], bytes([0, 1, ord("_"), 0, 5, 0, 2]))

@@ -89,7 +89,10 @@ Darwin's raw syscall interface may change across releases.
 [The digest implementation](sha256.oil) signs every 4 KiB chunk preceding
 the signature, including the final short chunk of link-edit data. The
 CodeDirectory contains SHA-256 hashes, an executable segment descriptor
-and the identifier `oil.macos.arm64`. An ad hoc signature provides no
+and the identifier `oil.macos.arm64`. For reproducible crash identifiers,
+the compiler derives a version-8 `LC_UUID` from the SHA-256 digest of the
+page hashes with the UUID zeroed. It updates the header and rehashes
+the first page before publishing the signature. An ad hoc signature provides no
 developer identity or notarization.
 
 ## Verification

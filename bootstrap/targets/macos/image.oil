@@ -62,8 +62,8 @@ fn mach_header(text: u64, signature: u64, code_size: u64, constants: u64) -> uni
     mach_word(16777228); // CPU_TYPE_ARM64
     mach_word(0);
     mach_word(2); // MH_EXECUTE
-    mach_word(12);
-    mach_word(832);
+    mach_word(13);
+    mach_word(856);
     mach_word(2097285); // NOUNDEFS | DYLDLINK | TWOLEVEL | PIE
     mach_word(0);
     segment("__PAGEZERO", 0, 4294967296, 0, 0, 0, 0);
@@ -123,12 +123,16 @@ fn mach_header(text: u64, signature: u64, code_size: u64, constants: u64) -> uni
     mach_word(65536);
     mach_word(65536);
     field("/usr/lib/libSystem.B.dylib", 32);
+    mach_word(27); // LC_UUID
+    mach_word(24);
+    let id = put_cell(65, mach_pos());
+    advance(16);
     mach_word(29); // LC_CODE_SIGNATURE
     mach_word(16);
     mach_word(wrap_add(text, 112));
     mach_word(signature);
-    layout_check(mach_pos() == 864, "invalid header length");
-    advance(160)
+    layout_check(mach_pos() == 888, "invalid header length");
+    advance(136)
 }
 
 fn exports() -> unit needs { native } {
@@ -164,6 +168,22 @@ fn big_quad(x: u64) -> unit needs { native } {
     big_word(x)
 }
 
+// Use the page hashes with an initially zero LC_UUID as a reproducible
+// fingerprint. A custom version-8 UUID changes only page zero, so the
+// remaining page hashes can serve directly in the final CodeDirectory.
+fn identify(hashes: u64, pages: u64) -> unit needs { native } {
+    let id = wrap_add(200000, cell(65));
+    sha256(hashes, wrap_mul(pages, 32), 272);
+    for i in range(16) {
+        let value = cell(272 + i);
+        let byte = if i == 6 { (value & 15) | 128 } else {
+            if i == 8 { (value & 63) | 128 } else { value }
+        };
+        let saved = put_cell(wrap_add(id, i), byte);
+    };
+    sha256(200000, 4096, hashes)
+}
+
 fn sign(text: u64, size: u64, pages: u64) -> unit needs { native } {
     let limit = mach_pos();
     big_word(4208856256); // CSMAGIC_EMBEDDED_SIGNATURE
@@ -194,6 +214,7 @@ fn sign(text: u64, size: u64, pages: u64) -> unit needs { native } {
         sha256(wrap_add(200000, start), count, wrap_add(200000, mach_pos()));
         advance(32)
     };
+    identify(wrap_add(200128, limit), pages);
     layout_check(mach_pos() == wrap_add(limit, size), "invalid signature length")
 }
 
