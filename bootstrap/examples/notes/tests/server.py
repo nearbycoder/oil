@@ -191,14 +191,39 @@ def exercise(cmd, cwd):
         call(port, "GET", "/notes/110", 200, expect=b"record 110")
 
 
+def interchange(commands, cwd):
+    # Reopen the same directory across architectures in both directions.
+    # Also check that an explicitly requested free port is honored.
+    cwd.mkdir(mode=0o700)
+    data = bytes(range(256)) * 256
+    key = "/notes/18446744073709551614"
+    for writer, reader in [(commands[0], commands[-1]), (commands[-1], commands[0])]:
+        with running(writer, cwd) as free_port:
+            pass
+        with running(writer, cwd, free_port) as port:
+            call(port, "POST", key, 201, data, data)
+        with running(reader, cwd) as port:
+            call(port, "GET", key, 200, expect=data)
+            call(port, "PUT", key, 200, b"changed", b"changed")
+        with running(writer, cwd) as port:
+            call(port, "GET", key, 200, expect=b"changed")
+            call(port, "DELETE", key, 204)
+        assert not list(cwd.iterdir())
+        if len(commands) == 1:
+            break
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        for cpu, cmd in binaries(root).items():
+        commands = binaries(root)
+        for cpu, cmd in commands.items():
             cwd = root / f"data-{cpu}"
             cwd.mkdir(mode=0o700)
             exercise(cmd, cwd)
             print(f"Verified persistent Notes over IPv4 loopback on linux-{cpu}")
+        interchange(list(commands.values()), root / "shared")
+        print("Verified explicit port and storage interchange on", ", ".join(commands))
 
 
 if __name__ == "__main__":
