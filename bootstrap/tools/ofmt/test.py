@@ -132,6 +132,13 @@ def formatting():
               b"    native, //e\n    stdout\n} {}\n")
     canonical(b"fn f()->unit{g(x, // note\nh(2,3))}",
               b"fn f() -> unit {\n    g(\n        x, // note\n        h(2, 3)\n    )\n}\n")
+    canonical(b"f(a,wrap(g(1,//nested\n2)),d)",
+              b"f(\n    a,\n    wrap(g(\n        1, //nested\n        2\n    )),\n    d\n)\n")
+    canonical(b"f(a,if ready(){b}else{c},d)",
+              b"f(\n    a,\n    if ready() {\n        b\n    } else {\n        c\n    },\n    d\n)\n")
+    canonical(b'f(a,h("// {"),if ready(){})', b'f(a, h("// {"), if ready() {})\n')
+    canonical(b"f(if ok{a}else{b})", b"f(if ok {\n    a\n} else {\n    b\n})\n")
+    check(b"f(x,g(1,// unclosed\n2)", status=2, stderr=b"ofmt unclosed delimiter at byte 1\n")
 
 
     lhs = b"a" * 75

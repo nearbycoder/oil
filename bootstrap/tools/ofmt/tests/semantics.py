@@ -25,7 +25,7 @@ def generated():
     for i in range(128):
         functions.append(f"""fn calc_{i}(n:u64)->u64{{
             let v=fold k in range({i}) with s=n{{wrap_add(s,k)}};
-            if (v&1)==0{{v/2}}else{{wrap_mul(v,3)}}
+            wrap_add(0,if (v&1)==0{{v/2}}else{{wrap_mul(v,3)}})
         }}""")
         calls.append(f"print(calc_{i}({i}));")
         value = i + i * (i - 1) // 2

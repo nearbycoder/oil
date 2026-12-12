@@ -24,7 +24,8 @@ fn choose_layout(i: u64) -> unit needs { native } {
     let info = cell(metadata(i));
     let column = wrap_sub(cell(2), cell(12));
     let width_here = wrap_add(column, info / 4294967296);
-    if (info & 8388608) != 0 || ((info & 4194304) != 0 && width_here > 96) {
+    let split_args = (info & 4194304) != 0 && (width_here > 96 || (info & 67108864) != 0);
+    if (info & 8388608) != 0 || split_args {
         let flags = if cell(20) == 1 {
             16777216 | 33554432
         } else {

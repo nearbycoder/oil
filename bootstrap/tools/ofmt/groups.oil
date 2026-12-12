@@ -82,6 +82,14 @@ fn close_group(depth: u64, i: u64) -> u64 needs { native, stdout } {
     };
     set(metadata(i), flag | open);
     let marked = cell(metadata(open));
+    // A comment or nonempty block anywhere inside an argument makes
+    // the argument multiline. Propagate that fact through parentheses,
+    // even if a wrapper has no commas of its own.
+    let block = kind(open) == 123 && !effect(open) && i > wrap_add(open, 1);
+    if depth > 1 && (block || (marked & (8388608 | 67108864)) != 0) {
+        let parent = metadata(opener(wrap_sub(depth, 1)));
+        set(parent, cell(parent) | 67108864)
+    };
     let span = wrap_add(1, wrap_sub(cell(8), marked / 4294967296));
     set(metadata(open), wrap_mul(span, 4294967296) | (marked & 4294967295) | i);
     wrap_sub(depth, 1)
