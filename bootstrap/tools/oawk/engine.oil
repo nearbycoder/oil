@@ -259,14 +259,41 @@ fn ae_number(v: u64) -> u64 needs { native } {
 fn ae_truth(v: u64) -> bool needs { native } {
     if ae_numeric(v) { an_cmp(ae_at(v,1),0) != 1 } else { ae_len(v) != 0 }
 }
-fn ae_text(v: u64) -> u64 needs { native } {
+// Print and string conversion formats diverge only for non-integral
+// numbers. Keep the original spelling of numeric input fields intact.
+fn ae_decimal(v: u64, out: u64, tag: u64) -> u64 needs { native } {
+    let fmt = ae_at(2300100,tag);
+    let s = ae_ptr(fmt);
+    let size = ae_len(fmt);
+    if v == an_int(v) || size == 0 { an_format(v,out) } else {
+        let alt = size > 1 && ae_at(s,1) == 35;
+        let start = if alt { 2 } else { 1 };
+        let last = wrap_sub(size,1);
+        let kind = ae_at(s,last);
+        let fixed = start < last && ae_at(s,start) == 46;
+        let precision = if fixed {
+            let from = wrap_add(start,1);
+            fold i in range(wrap_sub(last,from)) with value = 0 {
+                let c = ae_at(s,wrap_add(from,i));
+                if ae_digit(c) && value <= 18 { wrap_add(wrap_mul(value,10),wrap_sub(c,48)) } else { 19 }
+            }
+        } else { 6 };
+        if cell(s) != 37 || precision > 18 || (!fixed && start != last)
+            || !((kind >= 101 && kind <= 103) || (kind >= 69 && kind <= 71)) {
+            fail("oawk invalid numeric format at record",cell(6))
+        };
+        if alt { an_render_alt(v,out,kind,precision) } else { an_render(v,out,kind,precision) }
+    }
+}
+fn ae_formatted(v: u64, tag: u64) -> u64 needs { native } {
     if cell(v) == 1 {
         let out = ae_temp(384);
-        let n = an_format(ae_at(v,1),out);
+        let n = ae_decimal(ae_at(v,1),out,tag);
         ae_set(2300012,wrap_add(out,n));
         ae_string(out,n)
     } else { v }
 }
+fn ae_text(v: u64) -> u64 needs { native } { ae_formatted(v,18) }
 fn ae_clone(v: u64) -> u64 needs { native } {
     let n = ae_len(v);
     let start = ae_temp(n);
@@ -1185,7 +1212,7 @@ fn ae_print(expr: u64) -> unit needs { native, stdout } {
     while cell(2300070) != 0 {
         let item = cell(2300070);
         if item != expr { append_separator(2) };
-        let value = ae_text(ae_evaluate(item,0));
+        let value = ae_formatted(ae_evaluate(item,0),17);
         output_span(ae_ptr(value),ae_len(value));
         ae_set(2300070,ae_at(item,4))
     };
