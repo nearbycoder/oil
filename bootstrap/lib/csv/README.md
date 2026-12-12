@@ -54,7 +54,7 @@ CR and LF inside quotes are preserved. Outside quotes CR, LF and CRLF
 all end a row. CR delivers the row immediately and an optional LF is
 consumed on the next input span. Whitespace is data, including leading
 spaces. A quote in an unquoted field or text after a closing quote is
-invalid. No encoding conversion, BOM stripping, comment handling or
+invalid. By default no encoding conversion, BOM stripping, comment handling or
 spreadsheet formula escaping is performed.
 
 Blank lines have zero fields. A row containing only `""` has one empty
@@ -104,6 +104,13 @@ Load [reader.oil](reader.oil) after core.
    when zero bytes were consumed by that call. Empty final input after
    EOF is idempotent. `csv_reset(reader)` starts a new stream with the
    same limits and returns its cell count.
+
+Use `csv_init_bom(reader, separator, fields, bytes_limit)` in place of
+`csv_init` to skip one leading UTF-8 signature (`EF BB BF`) before parsing,
+including across page boundaries. A partial or mismatched prefix remains
+data. This does not validate UTF-8. Input offsets include the signature,
+so the first record starts at byte 3 when it was present. Signature-only
+input has no records. Reset retains this option.
 
 `csv_rows(reader)` counts complete records. `csv_row_offset(reader)`
 reports the current record start. `csv_offset(reader)` is the next source

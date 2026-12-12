@@ -1,0 +1,63 @@
+fn main() -> unit needs { native, stdin } {
+    let r = 24;
+    let plain = value(csv_init(r, 44, 2, 4));
+    let a = packed_set(0, 239);
+    let b = packed_set(1, 187);
+    let c = packed_set(2, 191);
+    let d = packed_set(3, 34);
+    let e = packed_set(4, 120);
+    let f = packed_set(5, 34);
+    expect(value(csv_feed(r, 0, 3, true)), 3);
+    expect(value(csv_length(r, 0)), 3);
+    reject(csv_init_bom(r, 10, 2, 1), 1);
+    let bom = value(csv_init_bom(r, 44, 2, 1));
+    for split in range(7) {
+        expect(value(csv_reset(r)), bom);
+        expect(value(csv_feed(r, 0, split, false)), split);
+        expect(value(csv_feed(r, 0, 0, false)), 0);
+        expect(csv_offset(r), split);
+        let n = wrap_sub(6, split);
+        expect(value(csv_feed(r, split, n, true)), n);
+        expect(csv_row_offset(r), 3);
+        expect(csv_offset(r), 6);
+        expect(value(csv_length(r, 0)), 1);
+        expect(packed_get(value(csv_start(r, 0))), 120)
+    };
+    let more = value(csv_init_bom(r, 44, 2, 3));
+    for n in range(4) {
+        expect(value(csv_reset(r)), more);
+        expect(value(csv_feed(r, 0, n, false)), n);
+        expect(value(csv_feed(r, 0, 0, true)), 0);
+        if n == 0 || n == 3 { require_true(csv_finished(r)) } else {
+            expect(value(csv_length(r, 0)), n);
+            for j in range(n) { expect(packed_get(wrap_add(value(csv_start(r, 0)), j)), packed_get(j)) }
+        }
+    };
+    let mark = packed_set(2, 120);
+    let special = value(csv_init_bom(r, 187, 2, 2));
+    expect(value(csv_feed(r, 0, 2, false)), 2);
+    expect(value(csv_feed(r, 2, 1, true)), 1);
+    expect(csv_fields(r), 2);
+    expect(packed_get(value(csv_start(r, 0))), 239);
+    expect(packed_get(value(csv_start(r, 1))), 120);
+    let small = value(csv_init_bom(r, 44, 2, 1));
+    expect(value(csv_feed(r, 0, 2, false)), 2);
+    reject(csv_feed(r, 2, 1, true), 4);
+    expect(csv_offset(r), 1);
+    expect(csv_error_field_offset(r), 0);
+    let restore = packed_set(2, 191);
+    expect(value(csv_reset(r)), small);
+    reject(csv_feed(r, 0, 5, true), 7);
+    expect(csv_error_field_offset(r), 3);
+    expect(csv_offset(r), 5);
+    let stream = 64;
+    let input = value(csv_init_bom(r, 44, 2, 3));
+    let page = value(csv_attach(stream, r, 1));
+    expect(value(csv_next(stream)), 1);
+    expect(csv_fields(r), 2);
+    expect(csv_row_offset(r), 3);
+    expect(value(csv_next(stream)), 1);
+    expect(csv_row_offset(r), 10);
+    expect(value(csv_length(r, 0)), 3);
+    expect(value(csv_next(stream)), 0)
+}

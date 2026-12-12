@@ -51,6 +51,9 @@ def main():
             run(cmd)
         for cmd in build(folder, "tests/reader.oil", "core", "reader", "tests/assertions").values():
             run(cmd)
+        for cmd in build(folder, "tests/bom.oil", "core", "reader", "stream",
+                         "tests/assertions").values():
+            run(cmd, data=b'\xef\xbb\xbf"x",y\r\n\xef\xbb\xbf')
         for cmd in build(folder, "tests/errors.oil", "core", "reader", "tests/assertions").values():
             run(cmd)
         for cmd in build(folder, "tests/columns.oil", "core", "reader", "columns",
