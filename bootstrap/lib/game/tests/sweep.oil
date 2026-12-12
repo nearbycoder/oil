@@ -1,0 +1,22 @@
+fn probe_sweep(base: u64) -> result needs { args } {
+    game_sweep(probe_number(base), probe_number(wrap_add(base, 1)),
+               probe_number(wrap_add(base, 2)), probe_number(wrap_add(base, 3)),
+               probe_number(wrap_add(base, 4)), probe_number(wrap_add(base, 5)),
+               probe_number(wrap_add(base, 6)), probe_number(wrap_add(base, 7)),
+               probe_number(wrap_add(base, 8)), probe_number(wrap_add(base, 9)))
+}
+
+fn main() -> unit needs { args, stdout } {
+    let last = fold i in range(argc() / 10) with prev = 0 {
+        match probe_sweep(wrap_mul(i, 10)) {
+            ok(hit) {
+                print(game_hit_axes(hit));
+                print(game_hit_num(hit));
+                print(game_hit_den(hit));
+                print(if game_hit_before(hit, prev) { 1 } else { 0 });
+                hit
+            }
+            err(code) { write("e"); print(code); prev }
+        }
+    };
+}

@@ -1,4 +1,5 @@
 """Run a standalone Oil probe with deterministic inputs and reference outputs."""
+from fractions import Fraction
 import random
 import subprocess
 import sys
@@ -107,5 +108,78 @@ def inputs(program):
     check(program, [x for pair in events for x in pair], expected)
 
 
+def collision(x, y, w, h, end_x, end_y, bx, by, bw, bh):
+    """Intersect the open slabs traced by the origin of the moving box."""
+    lo, hi, axes = 0, float("inf"), 0
+    for axis, origin, speed, left, right in (
+        (1, x, end_x - x, bx - w, bx + bw),
+        (2, y, end_y - y, by - h, by + bh),
+    ):
+        if speed == 0:
+            if not left < origin < right:
+                return 0, None
+            continue
+        enter, leave = sorted((Fraction(left - origin, speed), Fraction(right - origin, speed)))
+        if enter > lo:
+            lo, axes = enter, axis
+        elif enter == lo:
+            axes |= axis
+        hi = min(hi, leave)
+    if lo > 1 or lo >= hi:
+        return 0, None
+    return axes or 4, Fraction(lo)
+
+
+def sweeps(program):
+    rng = random.Random(213)
+    limit = 2**30 - 1
+    cases = [
+        [0, 0, 1, 1, 9, 9, 5, 3, 1, 1],       # graze
+        [0, 0, 1, 1, 9, 9, 5, 5, 1, 1],       # corner entry
+        [0, 0, 1, 1, 9, 9, 10, 10, 1, 1],     # at destination
+        [2, 2, 2, 2, 3, 3, 4, 4, 3, 3],       # touching, moving in
+        [4, 4, 3, 3, 6, 6, 2, 2, 2, 2],       # moving away
+        [0, 0, 1, 1, limit, 0, limit, 0, 1, 1],
+        [limit, limit, 1, 1, 0, 0, 0, 0, 1, 1],
+        [0, 0, 1, 1, limit, limit - 1, limit, limit - 1, 1, 1],
+        [limit] * 10,
+    ]
+    for index in range(10):
+        for invalid in ([limit + 1, MAX, 0] if index in (2, 3, 8, 9) else [limit + 1, MAX]):
+            case = [1] * 10
+            case[index] = invalid
+            cases.append(case)
+    for x in range(5):
+        for y in range(5):
+            for ex in range(5):
+                for ey in range(5):
+                    cases.append([x, y, 1, 1, ex, ey, 2, 2, 1, 1])
+    for bound in (7, limit):
+        for _ in range(350):
+            cases.append([rng.randint(int(i in (2, 3, 8, 9)), bound) for i in range(10)])
+
+    for start in range(0, len(cases), 250):
+        batch = cases[start:start + 250]
+        output = subprocess.check_output(
+            [*program, *(str(v) for row in batch for v in row)], text=True, timeout=10)
+        values = iter(output.splitlines())
+        previous = None
+        for case in batch:
+            if max(case) > limit or min(case[i] for i in (2, 3, 8, 9)) == 0:
+                assert next(values) == "e1", case
+                continue
+            axes, time = collision(*case)
+            observed, n, d, earlier = (int(next(values)) for _ in range(4))
+            assert observed == axes, (case, axes, observed)
+            if time is None:
+                assert (n, d) == (0, 0), case
+            else:
+                assert d > 0 and Fraction(n, d) == time, (case, time, n, d)
+            assert earlier == (time is not None and (previous is None or time < previous)), case
+            previous = time
+        assert next(values, None) is None
+
+
 if __name__ == "__main__":
-    {"clock": clock, "random": random_stream, "input": inputs}[sys.argv[1]](sys.argv[2:])
+    {"clock": clock, "random": random_stream, "input": inputs,
+     "sweep": sweeps}[sys.argv[1]](sys.argv[2:])

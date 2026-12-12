@@ -1,0 +1,80 @@
+// Sweep an axis-aligned rectangle to a new origin in one linear step.
+// Each entry time is a pair of 30-bit integers (numerator, denominator).
+// Zero means the intervals already overlap, 2^60 means no possible entry.
+fn _game_entry(start: u64, size: u64, end: u64, wall: u64, width: u64) -> u64 {
+    if wrap_add(start, size) <= wall {
+        if end > start && wrap_add(end, size) >= wall {
+            let gap = wrap_sub(wall, wrap_add(start, size));
+            wrap_add(wrap_mul(gap, 1073741824), wrap_sub(end, start))
+        } else {
+            1152921504606846976
+        }
+    } else {
+        if start >= wrap_add(wall, width) {
+            if end < start && end <= wrap_add(wall, width) {
+                let gap = wrap_sub(start, wrap_add(wall, width));
+                wrap_add(wrap_mul(gap, 1073741824), wrap_sub(start, end))
+            } else {
+                1152921504606846976
+            }
+        } else {
+            0
+        }
+    }
+}
+
+export fn game_hit_axes(hit: u64) -> u64 { hit & 7 }
+export fn game_hit_num(hit: u64) -> u64 { hit / 8589934592 }
+export fn game_hit_den(hit: u64) -> u64 { (hit / 8) & 1073741823 }
+
+// For a later entry on one axis, require strict overlap on the other
+// at that instant. An exit concurrent with an entry is only a graze.
+fn _game_crossing(time: u64, axis: u64, start: u64, size: u64, end: u64, wall: u64, width: u64) -> result {
+    let n = time / 1073741824;
+    let d = time & 1073741823;
+    let at = wrap_add(wrap_mul(start, wrap_sub(d, n)), wrap_mul(end, n));
+    let far = wrap_add(at, wrap_mul(size, d));
+    if at < wrap_mul(wrap_add(wall, width), d) && far > wrap_mul(wall, d) {
+        ok(wrap_add(wrap_mul(time, 8), axis) & 9223372036854775807)
+    } else {
+        ok(0)
+    }
+}
+
+export fn game_sweep(x: u64, y: u64, w: u64, h: u64, end_x: u64, end_y: u64, bx: u64, by: u64, bw: u64, bh: u64) -> result {
+    let fields = x | y | w | h | end_x | end_y | bx | by | bw | bh;
+    if fields > 1073741823 || w == 0 || h == 0 || bw == 0 || bh == 0 {
+        err(1)
+    } else {
+        let tx = _game_entry(x, w, end_x, bx, bw);
+        let ty = _game_entry(y, h, end_y, by, bh);
+        if tx >= 1152921504606846976 || ty >= 1152921504606846976 {
+            ok(0)
+        } else {
+            if tx == 0 && ty == 0 {
+                // Existing overlap has time 0/1 and no entry direction.
+                ok(12)
+            } else {
+                let a = wrap_mul(tx / 1073741824, ty & 1073741823);
+                let b = wrap_mul(ty / 1073741824, tx & 1073741823);
+                if ty == 0 || a > b {
+                    _game_crossing(tx, 1, y, h, end_y, by, bh)
+                } else {
+                    if tx == 0 || b > a {
+                        _game_crossing(ty, 2, x, w, end_x, bx, bw)
+                    } else {
+                        // Simultaneous entry, including a corner at time 0.
+                        ok(wrap_add(wrap_mul(tx, 8), 3) & 9223372036854775807)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A miss sorts after any hit. Keep the first obstacle on exact ties.
+export fn game_hit_before(candidate: u64, current: u64) -> bool {
+    let a = wrap_mul(game_hit_num(candidate), game_hit_den(current));
+    let b = wrap_mul(game_hit_num(current), game_hit_den(candidate));
+    candidate != 0 && (current == 0 || a < b)
+}

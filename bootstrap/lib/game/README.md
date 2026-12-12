@@ -94,6 +94,35 @@ directly to respond to taps that ended before the tick.
 States fit 63 bits. The sample, event and age operations return `err(1)`
 for oversized states or masks. Age requires exactly one button bit.
 
+## Continuous rectangle collisions
+
+[sweep.oil](sweep.oil) is pure. `game_sweep(x, y, w, h, end_x, end_y,
+bx, by, bw, bh)` moves one axis-aligned rectangle linearly from its
+minimum corner (x, y) to (end_x, end_y), testing against a stationary
+rectangle at (bx, by). Each input fits 30 bits. All four dimensions must
+be positive. Invalid fields return `err(1)`.
+
+On success `ok(0)` means no collision. For any other `ok(hit)`,
+`game_hit_num(hit) / game_hit_den(hit)` is the exact time of first contact
+as a fraction of this step. The fraction need not be reduced. Keep both
+integers to avoid truncating a fractional step. `game_hit_axes(hit)`
+describes the contact.
+
+| Value | Meaning |
+|---|---|
+| 1 | Entry on X |
+| 2 | Entry on Y |
+| 3 | Both axes enter at the same instant |
+| 4 | Interiors already overlap at time zero |
+
+A touching start counts only when moving into the obstacle. Entry exactly
+at the destination counts. Sliding along an edge and grazing a corner
+without entering are misses. To select the earliest obstacle, initialize
+the best hit to 0 and replace it whenever
+`game_hit_before(candidate, best)` is true. Exact ties retain the first
+obstacle. This tests one linear translation without rotation or resizing.
+The caller chooses how to resolve overlap or respond to contact.
+
 ## Verify
 
 Run `bootstrap/lib/game/verify.sh` from the repository root. Bash and Python 3
@@ -103,3 +132,4 @@ absolute emulator path to compare output images across seeds and execute
 both targets. The clock oracle uses unbounded integer arithmetic. Random streams are checked against
 modular exponentiation, including the seed-1 state after 10,000 draws.
 Input tests track simultaneous transitions with independent Python sets.
+Sweeps are compared with exact intersections of open time intervals.
