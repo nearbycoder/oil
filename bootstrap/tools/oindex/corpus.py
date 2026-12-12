@@ -17,7 +17,7 @@ for files in programs:
     assert check["ok"] and check["schema"] == "oil.check.v1", check
     parts = [Path(file).read_bytes() for file in files]
     combined = b"\n".join(parts)
-    for flags in [["--calls", "--locals"], ["--graph"]]:
+    for flags in [["--calls", "--arguments", "--locals"], ["--graph"]]:
         cmd = [*flags, *files]
         output = subprocess.check_output([index, *cmd], timeout=15)
         if emulator:
@@ -31,6 +31,15 @@ for files in programs:
             source = combined[symbol["start"]:symbol["end"]]
             assert re.match(rb"^(?:export\s+)?fn\s+" + symbol["name"].encode() + rb"\s*\(", source)
             assert source.endswith(b"}")
+            for call in symbol.get("calls", []):
+                if call["kind"] == "call":
+                    target = doc["declarations"][call["target"]]
+                    assert len(call["arguments"]) == len(target["parameters"]), (files, call, target)
+                    assert combined[call["callEnd"] - 1] == ord(")")
+                    prev = call["location"]["combinedByte"]
+                    for a, b in call["arguments"]:
+                        assert prev < a < b < call["callEnd"]
+                        prev = b
             for site in [symbol, *symbol["parameters"], *symbol.get("locals", []), *symbol.get("calls", [])]:
                 loc = site["location"]
                 part = parts[loc["file"]]

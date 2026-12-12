@@ -6,6 +6,7 @@ fn main() -> unit needs { native, fs, args, stdin, stdout } {
     if cell(34) != 0 { position_offset() };
     parse();
     if cell(19) != 0 || cell(20) != 0 || cell(10) >= 5 { references() };
+    if cell(776) != 0 { argument_pairs() };
     if cell(10) == 5 || cell(10) == 6 || cell(10) == 8 || cell(10) == 10 { closure() };
     if cell(10) == 8 { trace_path() };
     if cell(10) == 9 { index_cycles() };

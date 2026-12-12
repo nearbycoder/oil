@@ -15,6 +15,7 @@ bootstrap/seeds/oil-linux-x64 build bootstrap/tools/oindex/{scan,declarations,li
 out/oindex --help
 out/oindex --name lex bootstrap/oil.oil
 out/oindex --calls --locals --name main bootstrap/effects.oil
+out/oindex --arguments --refs cost bootstrap/smoke.oil
 out/oindex --refs update bootstrap/models/fixed.oil bootstrap/models/counter.oil
 out/oindex --graph bootstrap/smoke.oil
 out/oindex --impact cost < bootstrap/smoke.oil
@@ -31,7 +32,8 @@ beginning with a dash. A literal `-` after `--` is a filename.
 
 Use `--help` alone to read the usage, limits and coordinate conventions as
 JSON. Otherwise, choose one optional output modifier, then optionally
-`--locals`, then at most one selector, followed by paths. With no selector
+`--arguments` and `--locals` in that order, then at most one selector,
+followed by paths. With no selector
 the response contains every declaration.
 
 | Output modifier | Additional data |
@@ -39,6 +41,14 @@ the response contains every declaration.
 | `--calls` | Resolved references in each declaration, including nested calls and callback sites |
 | `--external` | All of the above plus unresolved names with a null target, including builtins |
 | `--graph` | Whole-bundle `edges` array with one row per distinct source and target pair. Takes no selector. |
+
+`--arguments` implies `--calls`. It also works with `--external` and
+`--refs`, and is incompatible with `--graph`. Direct calls gain a combined
+exclusive `callEnd` after the closing parenthesis, plus `arguments` with one
+`[start, end)` combined byte span per argument. Spans run from the first
+token through the last, keeping interior comments and whitespace. Empty
+lists give `[]`. A missing argument around a comma gives `null` in that
+slot. Callback references have neither field.
 
 `--locals` includes sites of `let` bindings, range and fold indices,
 accumulators, and `ok` and `err` pattern bindings. Function parameters

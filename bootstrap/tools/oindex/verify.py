@@ -147,6 +147,38 @@ assert [c["target"] for c in repeat["calls"]] == [0, 0]
 assert [c["location"]["byte"] for c in repeat["calls"]] == [calls.index(b"cost(cost"), calls.index(b"cost(n))")]
 assert [c["name"] for c in main["calls"]] == ["repeat"]
 assert query(calls, "--calls", "--name", "repeat")["declarations"] == [repeat]
+args_source = b"""fn f()->unit{}
+fn main()->unit{
+    f( f(), // skip, )
+       "x,y", if flag { f(1,2) } else { 9 }, (3 + 4) // end
+    );
+    other(,5,,); defer(f, 1)
+}"""
+args_main, = query(args_source, "--external", "--arguments", "--name", "main")["declarations"]
+outer, empty, inner, partial, callback = args_main["calls"]
+assert [args_source[a:b] for a, b in outer["arguments"]] == [
+    b"f()", b'"x,y"', b"if flag { f(1,2) } else { 9 }", b"(3 + 4)"
+]
+assert args_source[outer["callEnd"]:].startswith(b";\n    other")
+assert empty["arguments"] == [] and [args_source[a:b] for a, b in inner["arguments"]] == [b"1", b"2"]
+five = args_source.index(b"5")
+assert partial["arguments"] == [None, [five, five + 1], None, None]
+assert "arguments" not in callback and "callEnd" not in callback
+assert query(args_source, "--arguments", "--refs", "f")["declarations"][0]["calls"] == [outer, empty, inner, callback]
+assert "arguments" not in repeat["calls"][0]
+query(args_source, "--graph", "--arguments", error="usage")
+with tempfile.TemporaryDirectory() as folder:
+    a, b = Path(folder) / "a", Path(folder) / "b"
+    a.write_bytes(b"fn f()->unit{} fn g()->unit{f( 12 +")
+    b.write_bytes(b" 34, 56 )}")
+    call = query(b"", "--arguments", a, b)["declarations"][1]["calls"][0]
+    source = a.read_bytes() + b"\n" + b.read_bytes()
+    assert [source[x:y] for x, y in call["arguments"]] == [b"12 +\n 34", b"56"]
+    assert call["callEnd"] == len(source) - 1
+deep = b"fn f()->unit{" + b"f(" * 8191 + b"x" + b")" * 8191 + b"}"
+sites = query(deep, "--arguments")["declarations"][0]["calls"]
+assert len(sites) == 8191 and sites[0]["callEnd"] == len(deep) - 1
+assert sites[-1]["arguments"] == [[deep.index(b"x"), deep.index(b"x") + 1]]
 smoke = query(b"", "--calls", "smoke.oil")
 assert smoke["declarations"][1]["calls"][0]["name"] == "cost"
 effects = query(b"", "--calls", "--name", "main", "effects.oil")

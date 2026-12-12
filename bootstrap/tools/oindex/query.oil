@@ -1,6 +1,6 @@
 // A single selector keeps query results stable and argument errors explicit.
 fn synopsis() -> bytes {
-    "oindex --graph [--locals] [--] [FILE ...] or oindex [--calls | --external] [--locals] [--name NAME | --prefix TEXT | --effect CAP | --refs NAME | --deps NAME | --impact NAME | --path FROM TO | --cycles | --unreachable | --at BYTE | --position FILE_INDEX LINE COLUMN] [--] [FILE ...]"
+    "oindex --graph [--locals] [--] [FILE ...] or oindex [--calls | --external] [--arguments] [--locals] [--name NAME | --prefix TEXT | --effect CAP | --refs NAME | --deps NAME | --impact NAME | --path FROM TO | --cycles | --unreachable | --at BYTE | --position FILE_INDEX LINE COLUMN] [--] [FILE ...]"
 }
 fn usage() -> unit needs { native, stdout } {
     write("{\"schema\":\"oil.index.v1\",\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"");
@@ -67,6 +67,12 @@ fn options() -> unit needs { args, native, stdout } {
     if equal(arg(0), "--calls") { set(19, 1); inc(6) };
     if equal(arg(0), "--external") { set(19, 2); inc(6) };
     if equal(arg(0), "--graph") { set(20, 1); inc(6) };
+    if equal(arg(cell(6)), "--arguments") {
+        if cell(20) != 0 { usage() };
+        if cell(19) == 0 { set(19, 1) };
+        set(776, 1);
+        inc(6)
+    };
     if equal(arg(cell(6)), "--locals") { set(29, 1); inc(6) };
     let flag = arg(cell(6));
     if equal(flag, "--name") { set(10, 1) };
@@ -118,6 +124,26 @@ fn matches(t: u64, prefix: bool) -> bool needs { native } {
 }
 fn visible_call(i: u64) -> bool needs { native } {
     role(i) > 0 && (target(i) != 0 || cell(19) == 2) && (cell(10) != 4 || matches(i, false))
+}
+// Reuse the parser's stack for the same balanced body tokens. Opening
+// delimiters have spare link cells. A closing index fits below the role
+// bits, so these shortcuts cannot appear as calls during later queries.
+fn argument_pairs() -> unit needs { native } {
+    for n in range(cell(8)) {
+        let d = decl(n);
+        for j in range(body_length(d)) {
+            let i = wrap_add(body_start(d), j);
+            let c = first(i);
+            if c == 40 || c == 123 {
+                put(4050000, cell(12), i);
+                inc(12)
+            };
+            if c == 41 || c == 125 {
+                set(12, wrap_sub(cell(12), 1));
+                set(link(get(4050000, cell(12))), i)
+            }
+        }
+    }
 }
 fn direct_selection(d: u64) -> bool needs { native } {
     if cell(10) == 4 {

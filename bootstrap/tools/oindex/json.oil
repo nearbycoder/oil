@@ -77,6 +77,40 @@ fn index_path() -> unit needs { native, stdout } {
     };
     out("]")
 }
+// Only top-level commas separate arguments. Jump over nested expressions
+// in one step so deep call chains take linear time. Holes in unfinished
+// source are null, distinct from an empty argument list.
+fn argument_spans(i: u64) -> unit needs { native, stdout } {
+    let end = cell(link(wrap_add(i, 1)));
+    let begin = wrap_add(i, 2);
+    out(",\"callEnd\":");
+    number(wrap_add(start(end), 1));
+    out(",\"arguments\":[");
+    if begin < end {
+        set(777, begin);
+        while cell(777) <= end {
+            let a = cell(777);
+            if a != begin { out(",") };
+            while cell(777) < end && first(cell(777)) != 44 {
+                let c = first(cell(777));
+                if c == 40 || c == 123 { set(777, cell(link(cell(777)))) };
+                inc(777)
+            };
+            if cell(777) == a {
+                out("null")
+            } else {
+                let last = wrap_sub(cell(777), 1);
+                out("[");
+                number(start(a));
+                out(",");
+                number(wrap_add(start(last), size(last)));
+                out("]")
+            };
+            inc(777)
+        }
+    };
+    out("]")
+}
 fn calls(d: u64) -> unit needs { native, stdout } {
     out(",\"calls\":[");
     let count = fold j in range(body_length(d)) with n = 0 {
@@ -89,6 +123,7 @@ fn calls(d: u64) -> unit needs { native, stdout } {
             out(",\"target\":");
             if to == 0 { out("null") } else { number(symbol_id(to)) };
             site_fields(i);
+            if cell(776) != 0 && role(i) == 1 { argument_spans(i) };
             out("}");
             wrap_add(n, 1)
         } else { n }
