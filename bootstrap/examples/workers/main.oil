@@ -1,0 +1,150 @@
+// Find the longest input line in Unicode scalars. The reader owns the
+// input page. Each worker finishes with the receive buffer before yielding.
+fn require(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { fault("worker invariant failed", code) }
+    }
+}
+
+fn finish(g: u64, task: u64, outcome: result) -> unit needs { native } {
+    let done = require(task_finish(g, task, outcome));
+}
+
+// Keep filling the queue until blocked, failed or finished. Leave the
+// next record buffered on backpressure so the retry reads the same bytes.
+fn offer(g: u64, q: u64, reader: u64, trace: bool) -> bool needs { native, stdin, stdout } {
+    match stream_record(1024, 10, 1024) {
+        ok(raw) {
+            if raw == 0 {
+                let left = require(channel_close(q));
+                if trace { write("closed with "); print(left) };
+                finish(g, reader, ok(0));
+                false
+            } else {
+                let n = require(stream_payload(1024, raw, 10));
+                match channel_try_send(q, stream_start(1024), n) {
+                    ok(size) {
+                        let consumed = require(stream_consume(1024, raw));
+                        true
+                    }
+                    err(code) {
+                        if code == 11 {
+                            if trace { write("paused at byte "); print(stream_offset(1024)) };
+                            // The dispatcher stays at tick zero. A worker
+                            // explicitly wakes the reader after making room.
+                            let parked = require(task_sleep_until(g, reader, 1));
+                        } else { finish(g, reader, err(code)) };
+                        false
+                    }
+                }
+            }
+        }
+        err(code) {
+            finish(g, reader, err(code));
+            false
+        }
+    }
+}
+
+// A worker validates one line per turn. FIFO order lets both workers
+// share the next line's starting byte, including when a line is empty.
+fn work(g: u64, q: u64, reader: u64, task: u64, tag: u64, trace: bool) -> unit needs { native, stdout } {
+    match channel_try_recv(q, 4096, 1024) {
+        ok(n) {
+            let start = cell(0);
+            if trace { write("worker "); write(tag); write(" at byte "); print(start) };
+            match utf8_packed_validate(4096, n) {
+                ok(count) {
+                    if count > cell(tag) { let longest = put_cell(tag, count); };
+                    let next = put_cell(0, sat_add(start, sat_add(n, 1)));
+                    if require(channel_state(q)) == 0 {
+                        let resumed = require(task_wake(g, reader));
+                    };
+                    let yielded = require(task_yield(g, task));
+                }
+                err(at) {
+                    let bad = put_cell(0, sat_add(start, at));
+                    finish(g, task, err(84))
+                }
+            }
+        }
+        err(code) {
+            if code == 61 { finish(g, task, ok(cell(tag) & 2047)) } else {
+                if code == 11 {
+                    let yielded = require(task_yield(g, task));
+                } else { finish(g, task, err(code)) }
+            }
+        }
+    }
+}
+
+fn dispatch(g: u64, q: u64, reader: u64, trace: bool) -> unit needs { native, stdin, stdout } {
+    let task = require(task_next(g, 0));
+    if task == 0 { let stalled = fault("stalled with tasks", require(task_count(g))); };
+    let tag = require(task_tag(g, task));
+    if tag == 0 {
+        while offer(g, q, reader, trace) {}
+    } else { work(g, q, reader, task, tag, trace) }
+}
+
+// Join every member, including cancelled siblings. The first failure
+// replaces every partial maximum and survives the remaining joins.
+fn collect(g: u64, q: u64, previous: result, trace: bool) -> result needs { native, stdout } {
+    let task = require(task_completed(g));
+    let tag = require(task_tag(g, task));
+    let state = require(task_state(g, task));
+    let value = require(task_join(g, task)) & 9223372036854775807;
+    if trace {
+        write("joined "); write(tag);
+        if state == 4 { write(" ok ") };
+        if state == 5 { write(" failed ") };
+        if state == 6 { write(" cancelled ") };
+        print(value)
+    };
+    if state == 5 {
+        let dropped = require(channel_cancel(q));
+        let stopped = require(task_cancel_all(g, value));
+        if trace { write("dropped "); print(dropped) };
+        err(value)
+    } else {
+        match previous {
+            ok(best) { if value > best { ok(value) } else { previous } }
+            err(code) { previous }
+        }
+    }
+}
+
+fn main() -> unit needs { args, native, stdin, stdout, stderr } {
+    let trace = argc() == 1 && equal(arg(0), "--trace");
+    if argc() != 0 && !trace {
+        let usage = write_error("usage: workers [--trace]\n");
+        process_exit(2)
+    };
+    // Cells [0,3) hold the next byte and two maxima. Reserve [8,39)
+    // for tasks, [40,307) for the channel, [512,640) for the receive
+    // buffer and [1024,1544) for the input page.
+    let input = require(stream_input(1024, 4096));
+    let g = require(task_group(8, 3));
+    let q = require(channel_new(40, 3, 2048));
+    let reader = require(task_spawn(g, 0));
+    for i in range(2) { let worker = require(task_spawn(g, 1 + i)); };
+    let longest = fold i in range(3) with best = ok(0) {
+        while require(task_completed(g)) == 0 { dispatch(g, q, reader, trace) };
+        collect(g, q, best, trace)
+    };
+    let pending = require(task_count(g));
+    if pending != 0 { let failed = fault("unjoined tasks", pending); };
+    let expected = match longest { ok(n) { 1 } err(code) { 2 } };
+    if require(channel_state(q)) != expected || require(channel_len(q)) != 0 || require(channel_bytes(q)) != 0 {
+        let failed = fault("incomplete channel cleanup in state", require(channel_state(q)));
+    };
+    match longest {
+        ok(count) { print(count) }
+        err(code) {
+            if code == 84 { let failed = fault("invalid UTF-8 at byte", cell(0)); };
+            if code == 3 { let failed = fault("oversized line at byte", stream_offset(1024)); };
+            let failed = fault("pipeline error", code);
+        }
+    }
+}

@@ -1,0 +1,22 @@
+fn test_limits() -> unit needs { native } {
+    // Reserve through the very last workspace cell. The first allocation
+    // takes the highest slot. Inject a near-exhausted serial for this test.
+    let g = value(task_group(3, 699048));
+    let near_limit = put_cell(5, 2199023255550);
+    let t = value(task_spawn(g, 1));
+    expect(task_next(g, 0), t);
+    expect(task_finish(g, t, ok(123)), 0);
+    expect(task_join(g, t), 123);
+    reject(task_spawn(g, 2), 75);
+    expect(task_count(g), 0);
+    expect(task_group(g, 1), g);
+    reject(task_spawn(g, 3), 75)
+}
+
+fn main() -> unit needs { native } {
+    test_storage();
+    test_order();
+    test_cancel();
+    test_replay();
+    test_limits()
+}

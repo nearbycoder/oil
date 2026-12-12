@@ -1,0 +1,62 @@
+// Produce one job per length-prefixed frame. The stream retains the frame
+// until the channel accepts it, so backpressure needs no retry buffer.
+fn require_count(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { fault("pipeline error", code) }
+    }
+}
+
+fn produce(h: u64) -> bool needs { native, stdin } {
+    match stream_frame(0, 4096) {
+        ok(wire) {
+            if wire == 0 {
+                let backlog = require_count(channel_close(h));
+                false
+            } else {
+                let payload = wrap_add(stream_start(0), 4);
+                match channel_try_send(h, payload, wrap_sub(wire, 4)) {
+                    ok(n) {
+                        let consumed = require_count(stream_consume(0, wire));
+                        true
+                    }
+                    err(code) {
+                        if code != 11 { let failed = fault("send error", code); };
+                        false
+                    }
+                }
+            }
+        }
+        err(code) {
+            let dropped = require_count(channel_cancel(h));
+            if code == 2 { let failed = fault("truncated frame at byte", stream_offset(0)); };
+            if code == 3 { let failed = fault("oversized frame at byte", stream_offset(0)); };
+            let failed = fault("input error", code);
+            false
+        }
+    }
+}
+
+fn consume(h: u64) -> bool needs { native, stdout } {
+    match channel_try_recv(h, 16384, 4096) {
+        ok(n) {
+            print(require_count(codec_crc32(16384, n, 0)));
+            true
+        }
+        err(code) {
+            if code != 11 && code != 61 { let failed = fault("receive error", code); };
+            false
+        }
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    // Reserve cells [0,521) for input, [528,1568) for the channel and
+    // [2048,2560) for the consumer's packed buffer.
+    let reader = require_count(stream_input(0, 4100));
+    let h = require_count(channel_new(528, 8, 8192));
+    while require_count(channel_state(h)) == 0 {
+        while produce(h) {};
+        while consume(h) {}
+    }
+}

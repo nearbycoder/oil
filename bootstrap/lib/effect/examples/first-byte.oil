@@ -1,0 +1,53 @@
+// Poll two files for a status byte. An empty file means "not ready".
+// Use one logical tick per round, with a single retry after one tick.
+fn checked(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { fault("race error", code) }
+    }
+}
+
+fn status_byte(input: u64) -> result needs { native, stdin } {
+    match fx_input_read(input, 304, 1) {
+        ok(n) {
+            if n == 0 { fx_fail(1, 61) } else { ok(packed_get(304) & 255) }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn poll_path(race: u64, job: u64, tick: u64, path: bytes) -> unit needs { native, fs, stdin } {
+    let attempt = checked(fx_next(job, tick));
+    if attempt != 0 {
+        let open = defer(fx_input_open, 36);
+        let done = match run(open, path) {
+            ok(input) {
+                let body = status_byte(input);
+                let release = fx_input_close(input, ok(0));
+                fx_race_complete(race, job, attempt, tick, body, release)
+            }
+            err(code) { fx_race_complete(race, job, attempt, tick, err(code), ok(0)) }
+        };
+        let reported = checked(done);
+    }
+}
+
+fn main() -> unit needs { args, native, fs, stdin, stdout } {
+    if argc() != 2 { let bad = fault("expected two paths, got", argc()); };
+    // Cells 0..11 are scopes, 12..31 jobs, 32..35 race, 36 input, 38 data.
+    let parent = checked(fx_scope(0, 2));
+    let a = checked(fx_child(4, parent, 0));
+    let b = checked(fx_child(8, parent, 0));
+    let left = checked(fx_retry_new(12, a, 1, 2, 1, 1));
+    let right = checked(fx_retry_new(22, b, 1, 2, 1, 1));
+    let race = checked(fx_race_new(32, left, right));
+    for tick in range(2) {
+        poll_path(race, left, tick, arg(0));
+        poll_path(race, right, tick, arg(1))
+    };
+    let selected = checked(fx_race_join(race));
+    match fx_outcome(selected) {
+        ok(value) { print(value) }
+        err(code) { write("error "); print(fx_detail(code)); process_exit(1) }
+    }
+}

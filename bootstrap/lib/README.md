@@ -1,7 +1,7 @@
 # Freestanding Oil libraries
 
 Build with a [Linux seed](../README.md). Each guide lists the source files
-in declaration order, the effects required by its operations and how to
+to include, the effects required by its operations and how to
 run the tests. Libraries that use the workspace document the ranges a
 caller must reserve.
 
@@ -10,7 +10,8 @@ caller must reserve.
 | Decode and classify text | [UTF-8](utf8/), [Unicode properties](utf8/unicode/) |
 | Read and write data | [Byte codecs](codec/), [CSV](csv/), [DEFLATE](inflate/), [JSON](json/), [Buffered streams](streams/) |
 | Build commands and manage failures | [CLI options](cli/), [Deferred effects and retries](effect/) |
-| Track state | [Arenas](arena/), [Collections](collections/) |
+| Track state | [Arenas](arena/), [Scoped byte regions](regions/), [Collections and vectors](collections/) |
+| Coordinate workers | [Cooperative tasks](tasks/), [Binary channels](channel/), [UTF-8 workers example](../examples/workers/) |
 | Work with numbers and dates | [Fixed point](fixed/), [Time](time/) |
 | Handle requests and filenames | [HTTP](http/), [Paths](path/) |
 | Draw and exchange pixels | [Raster operations](raster/), [Images](image/) |
@@ -19,9 +20,9 @@ caller must reserve.
 ## Byte and number helpers
 
 The following functions need no capabilities or workspace cells. Pass the
-library sources before the calling program to the [self-hosted compiler](../README.md).
+library sources and the calling program to the [self-hosted compiler](../README.md).
 [ascii.oil](ascii.oil) and [hex.oil](hex.oil) each work alone.
-[parse.oil](parse.oil) needs `ascii.oil` first. All files share one namespace.
+[parse.oil](parse.oil) needs `ascii.oil`. All files share one namespace.
 
 ## Convert decimal to hexadecimal
 

@@ -1,0 +1,84 @@
+// Compare a continually full group with a small reference calendar. The
+// reference keeps one unordered record per tag and finds the minimum
+// (tick, enqueue order) by scanning all records. Poll exactly at the next
+// due tick so earlier deadlines never jump ahead of existing ready work.
+fn reference_record(i: u64) -> u64 { wrap_add(1000, wrap_mul(i, 3)) }
+
+fn reference_schedule(p: u64, tick: u64, order: u64) -> unit needs { native } {
+    let due = put_cell(wrap_add(p, 1), tick);
+    let enqueued = put_cell(wrap_add(p, 2), order);
+}
+
+fn reference_spawn(g: u64, i: u64, tick: u64, order: u64) -> unit needs { native } {
+    let p = reference_record(i);
+    let current = put_cell(p, value(task_spawn(g, i)));
+    reference_schedule(p, tick, order)
+}
+
+fn reference_first() -> u64 needs { native } {
+    fold i in range(31) with first = reference_record(0) {
+        let p = reference_record(i);
+        let at = cell(wrap_add(p, 1));
+        let best = cell(wrap_add(first, 1));
+        if at < best || (at == best && cell(wrap_add(p, 2)) < cell(wrap_add(first, 2))) {
+            p
+        } else { first }
+    }
+}
+
+fn reference_replace(g: u64, p: u64, tick: u64, order: u64, cancel: bool) -> unit needs { native } {
+    let t = cell(p);
+    let i = value(task_tag(g, t));
+    if cancel { expect(task_cancel(g, t, order), 1) } else {
+        expect(task_finish(g, t, ok(order & 9223372036854775807)), 0)
+    };
+    expect(task_completed(g), t);
+    expect(task_join(g, t), order);
+    reference_spawn(g, i, tick, order);
+    reject(task_state(g, t), 116)
+}
+
+fn replay_turn(g: u64, sample: u64, order: u64) -> unit needs { native } {
+    let p = reference_first();
+    let tick = cell(wrap_add(p, 1));
+    let t = cell(p);
+    expect(task_count(g), 31);
+    expect(task_completed(g), 0);
+    expect(task_deadline(g), tick);
+    expect(task_next(g, tick), t);
+    expect(task_state(g, t), 2);
+    let action = (sample / 65536) % 8;
+    if action < 2 {
+        reference_replace(g, p, tick, order, action == 0)
+    } else {
+        let at = wrap_add(tick, (sample / 256) % 40);
+        expect(task_sleep_until(g, t, at), 0);
+        reference_schedule(p, at, order)
+    };
+    let other = reference_record(sample % 31);
+    let next_order = wrap_add(order, 1);
+    let event = (sample / 1048576) % 8;
+    if event == 0 {
+        reference_replace(g, other, tick, next_order, true)
+    };
+    if event == 1 {
+        if cell(wrap_add(other, 1)) > tick {
+            expect(task_wake(g, cell(other)), 1);
+            reference_schedule(other, tick, next_order)
+        } else { expect(task_wake(g, cell(other)), 0) }
+    }
+}
+
+fn test_replay() -> unit needs { native } {
+    let g = value(task_group(300, 31));
+    for i in range(31) { reference_spawn(g, i, 0, i) };
+    let final = fold i in range(20000) with seed = 3811 {
+        let sample = wrap_add(wrap_mul(seed, 6364136223846793005), 1);
+        replay_turn(g, sample, 31 + i * 2);
+        sample
+    };
+    expect(task_cancel_all(g, 55), 31);
+    for i in range(31) { expect(task_join(g, cell(reference_record(i))), 55) };
+    expect(task_count(g), 0);
+    expect(task_next(g, 9223372036854775807), 0)
+}

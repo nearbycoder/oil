@@ -1,0 +1,91 @@
+// A race keeps four cells: marker, left job, right job, winning job (or 0).
+// The two retry jobs retain their own deadlines, delays and outcomes.
+// Race, scope and job handles are all one cell beyond their starts.
+fn _fx_race_apart(a: u64, size_a: u64, b: u64, size_b: u64) -> bool {
+    sat_sub(b, a) >= size_a || sat_sub(a, b) >= size_b
+}
+
+fn _fx_race_ready(job: u64, start: u64) -> bool needs { native } {
+    _fx_job_valid(job) && _fx_job_get(job, 5) == 0 && _fx_job_get(job, 6) == 0 &&
+    _fx_race_apart(wrap_add(start, 1), 4, job, 10) &&
+    _fx_reservable(cell(job), start, wrap_add(start, 4), 32)
+}
+
+fn fx_race_new(start: u64, left: u64, right: u64) -> result needs { native } {
+    if start > 4194300 || !_fx_race_ready(left, start) || !_fx_race_ready(right, start) ||
+       !_fx_race_apart(left, 10, right, 10) {
+        err(22)
+    } else {
+        let a = cell(left);
+        let b = cell(right);
+        if a == 0 || b == 0 || cell(a) == 0 || cell(a) != cell(b) ||
+           !_fx_race_apart(a, 4, b, 4) || !_fx_race_apart(a, 4, right, 10) ||
+           !_fx_race_apart(b, 4, left, 10) { err(22) } else {
+            let h = wrap_add(start, 1);
+            let marker = put_cell(start, wrap_add(1179920000, h));
+            let first = put_cell(h, left);
+            let second = put_cell(wrap_add(h, 1), right);
+            let clear = put_cell(wrap_add(h, 2), 0);
+            ok(h & 4194303)
+        }
+    }
+}
+
+fn _fx_race_valid(h: u64) -> bool needs { native } {
+    h > 0 && h <= 4194301 && cell(wrap_sub(h, 1)) == wrap_add(1179920000, h) &&
+    _fx_job_valid(cell(h)) && _fx_job_valid(cell(wrap_add(h, 1)))
+}
+
+// Cancel only a live peer. A sleeping job can settle immediately, but an
+// in-flight one still owes a completion, even if its body also succeeded.
+fn _fx_race_win(h: u64, job: u64, peer: u64, now: u64) -> unit needs { native } {
+    if cell(wrap_add(h, 2)) == 0 {
+        let winner = put_cell(wrap_add(h, 2), job);
+        let phase = _fx_job_get(peer, 6);
+        if phase < 2 {
+            let stopped = fx_cancel(cell(peer), 125);
+            if phase == 0 { let settled = fx_next(peer, now); }
+        }
+    }
+}
+
+// Report the release separately. A failed release makes repetition unsafe,
+// even when the primary error or the release error has the retryable kind.
+fn fx_race_complete(h: u64, job: u64, attempt: u64, now: u64, body: result, release: result) -> result needs { native } {
+    if !_fx_race_valid(h) { err(22) } else {
+        let left = cell(h);
+        let right = cell(wrap_add(h, 1));
+        let peer = if job == left { right } else { left };
+        if (job != left && job != right) ||
+           !_fx_scope_valid(cell(peer)) { err(22) } else {
+            if _fx_job_get(job, 6) != 1 || _fx_job_get(job, 5) != attempt { err(116) }
+            else {
+                if now < _fx_job_get(peer, 8) { err(22) } else {
+                    let clean = match release { ok(v) { true } err(e) { false } };
+                    let outcome = fx_finally(body, release);
+                    let status = _fx_complete(job, attempt, now, outcome, false, 0, clean);
+                    match status {
+                        ok(done) {
+                            if _fx_job_get(job, 6) == 2 { _fx_race_win(h, job, peer, now) };
+                            ok(done)
+                        }
+                        err(e) { err(e) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Keep status separate from application results (including err(115)).
+// Both failures select the left job so completion order cannot mask its cause.
+fn fx_race_join(h: u64) -> result needs { native } {
+    if !_fx_race_valid(h) { err(22) } else {
+        let left = cell(h);
+        let right = cell(wrap_add(h, 1));
+        if _fx_job_get(left, 6) < 2 || _fx_job_get(right, 6) < 2 { err(115) } else {
+            let winner = cell(wrap_add(h, 2));
+            if winner == 0 { ok(left & 4194303) } else { ok(winner & 4194303) }
+        }
+    }
+}

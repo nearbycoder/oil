@@ -1,0 +1,294 @@
+// Group header: marker, capacity, serial, unjoined count, last tick,
+// running slot, free list, then head/tail pairs for ready, timer, done.
+// Each slot: handle, caller tag, state, deadline or result, prev, next.
+// Links are absolute cell indices. Zero is never a slot address.
+fn task_cells(capacity: u64) -> result {
+    if capacity == 0 || capacity > 699048 { err(22) } else {
+        ok(13 + (capacity & 1048575) * 6)
+    }
+}
+
+fn _task_get(base: u64, field: u64) -> u64 needs { native } {
+    cell(wrap_add(base, field))
+}
+
+fn _task_set(base: u64, field: u64, value: u64) -> unit needs { native } {
+    let saved = put_cell(wrap_add(base, field), value);
+}
+
+fn _task_end(g: u64, capacity: u64) -> u64 {
+    wrap_add(wrap_add(g, 13), wrap_mul(capacity, 6))
+}
+
+fn _task_valid(g: u64) -> bool needs { native } {
+    g <= 4194285 && cell(g) == wrap_add(9223372036854775808, g) &&
+    _task_get(g, 1) > 0 && _task_get(g, 1) <= 699048 &&
+    _task_end(g, _task_get(g, 1)) <= 4194304
+}
+
+// Reopening an empty group at the same address preserves its serial.
+fn task_group(start: u64, capacity: u64) -> result needs { native } {
+    if start > 4194285 || capacity == 0 || capacity > 699048 ||
+       _task_end(start, capacity) > 4194304 {
+        err(22)
+    } else {
+        let old = _task_valid(start);
+        if old && _task_get(start, 3) != 0 { err(16) } else {
+            let serial = if old { _task_get(start, 2) } else { 0 };
+            _task_set(start, 0, wrap_add(9223372036854775808, start));
+            _task_set(start, 1, capacity);
+            _task_set(start, 2, serial);
+            for field in range(10) { _task_set(start, 3 + field, 0) };
+            for i in range(capacity) {
+                let p = _task_end(start, i);
+                _task_set(p, 0, 0);
+                _task_set(p, 5, _task_get(start, 6));
+                _task_set(start, 6, p)
+            };
+            ok(start & 4194303)
+        }
+    }
+}
+
+// A task handle packs the 41-bit serial above the 22-bit slot address.
+// Check alignment, group ownership and the generation before using a link.
+fn _task_lookup(g: u64, task: u64) -> result needs { native } {
+    let p = task & 4194303;
+    if !_task_valid(g) { err(22) } else {
+        let first = wrap_add(g, 13);
+        if task == 0 || p < first || p >= _task_end(g, _task_get(g, 1)) ||
+           wrap_sub(p, first) % 6 != 0 || cell(p) != task {
+            err(116)
+        } else { ok(p) }
+    }
+}
+
+fn task_count(g: u64) -> result needs { native } {
+    if !_task_valid(g) { err(22) } else { ok(_task_get(g, 3) & 1048575) }
+}
+
+fn task_tag(g: u64, task: u64) -> result needs { native } {
+    match _task_lookup(g, task) {
+        ok(p) { ok(_task_get(p, 1) & 9223372036854775807) }
+        err(e) { err(e) }
+    }
+}
+
+// 1 ready, 2 running, 3 sleeping, 4 succeeded, 5 failed, 6 cancelled.
+fn task_state(g: u64, task: u64) -> result needs { native } {
+    match _task_lookup(g, task) {
+        ok(p) { ok(_task_get(p, 2) & 7) }
+        err(e) { err(e) }
+    }
+}
+
+fn _task_link(g: u64, queue: u64, left: u64, right: u64) -> unit needs { native } {
+    if left == 0 { _task_set(g, queue, right) } else { _task_set(left, 5, right) };
+    if right == 0 { _task_set(g, wrap_add(queue, 1), left) } else { _task_set(right, 4, left) }
+}
+
+fn _task_remove(g: u64, queue: u64, p: u64) -> unit needs { native } {
+    _task_link(g, queue, _task_get(p, 4), _task_get(p, 5))
+}
+
+fn _task_append(g: u64, queue: u64, p: u64) -> unit needs { native } {
+    _task_link(g, queue, _task_get(g, wrap_add(queue, 1)), p);
+    _task_link(g, queue, p, 0)
+}
+
+fn _task_ready(g: u64, p: u64) -> unit needs { native } {
+    _task_set(p, 2, 1);
+    _task_append(g, 7, p)
+}
+
+fn task_spawn(g: u64, tag: u64) -> result needs { native } {
+    if !_task_valid(g) { err(22) } else {
+        let p = _task_get(g, 6);
+        let serial = _task_get(g, 2);
+        if tag > 9223372036854775807 || serial >= 2199023255551 { err(75) } else {
+            if p == 0 { err(11) } else {
+                let generation = wrap_add(serial, 1);
+                let task = wrap_add(wrap_mul(generation, 4194304), p);
+                _task_set(g, 6, _task_get(p, 5));
+                _task_set(g, 2, generation);
+                _task_set(g, 3, wrap_add(_task_get(g, 3), 1));
+                _task_set(p, 0, task);
+                _task_set(p, 1, tag);
+                _task_ready(g, p);
+                ok(task & 9223372036854775807)
+            }
+        }
+    }
+}
+
+fn _task_due(g: u64, now: u64) -> bool needs { native } {
+    let first = _task_get(g, 9);
+    first != 0 && _task_get(first, 3) <= now
+}
+
+// Promote all due timers in expiry order, after already runnable tasks.
+// An idle poll also advances the clock. An invalid poll changes nothing.
+fn task_next(g: u64, now: u64) -> result needs { native } {
+    if !_task_valid(g) || now > 9223372036854775807 || now < _task_get(g, 4) {
+        err(22)
+    } else {
+        if _task_get(g, 5) != 0 { err(16) } else {
+            _task_set(g, 4, now);
+            while _task_due(g, now) {
+                let timer = _task_get(g, 9);
+                _task_remove(g, 9, timer);
+                _task_ready(g, timer)
+            };
+            let p = _task_get(g, 7);
+            if p == 0 { ok(0) } else {
+                _task_remove(g, 7, p);
+                _task_set(g, 5, p);
+                _task_set(p, 2, 2);
+                ok(cell(p) & 9223372036854775807)
+            }
+        }
+    }
+}
+
+// Earliest absolute tick at which another poll can run a task.
+fn task_deadline(g: u64) -> result needs { native } {
+    if !_task_valid(g) { err(22) } else {
+        if _task_get(g, 5) != 0 { err(16) } else {
+            if _task_get(g, 7) != 0 { ok(_task_get(g, 4) & 9223372036854775807) } else {
+                let first = _task_get(g, 9);
+                if first == 0 { err(11) } else { ok(_task_get(first, 3) & 9223372036854775807) }
+            }
+        }
+    }
+}
+
+// Search backward so increasing deadlines append in constant time.
+// The new timer's prev field doubles as a cursor during insertion.
+fn _task_timer(g: u64, p: u64, at: u64) -> unit needs { native } {
+    _task_set(p, 2, 3);
+    _task_set(p, 3, at);
+    _task_set(p, 4, _task_get(g, 10));
+    while _task_get(p, 4) != 0 && _task_get(_task_get(p, 4), 3) > at {
+        _task_set(p, 4, _task_get(_task_get(p, 4), 4))
+    };
+    let left = _task_get(p, 4);
+    let right = if left == 0 { _task_get(g, 9) } else { _task_get(left, 5) };
+    _task_link(g, 9, left, p);
+    _task_link(g, 9, p, right)
+}
+
+fn task_sleep_until(g: u64, task: u64, at: u64) -> result needs { native } {
+    match _task_lookup(g, task) {
+        ok(p) {
+            if _task_get(g, 5) != p { err(16) } else {
+                if at > 9223372036854775807 { err(22) } else {
+                    _task_set(g, 5, 0);
+                    if at <= _task_get(g, 4) { _task_ready(g, p) } else { _task_timer(g, p, at) };
+                    ok(0)
+                }
+            }
+        }
+        err(e) { err(e) }
+    }
+}
+
+fn task_yield(g: u64, task: u64) -> result needs { native } {
+    task_sleep_until(g, task, 0)
+}
+
+fn task_wake(g: u64, task: u64) -> result needs { native } {
+    match _task_lookup(g, task) {
+        ok(p) {
+            let state = _task_get(p, 2);
+            if state == 1 { ok(0) } else {
+                if state != 3 { err(16) } else {
+                    _task_remove(g, 9, p);
+                    _task_ready(g, p);
+                    ok(1)
+                }
+            }
+        }
+        err(e) { err(e) }
+    }
+}
+
+fn _task_settle(g: u64, p: u64, state: u64, payload: u64) -> unit needs { native } {
+    let old = _task_get(p, 2);
+    if old == 1 { _task_remove(g, 7, p) };
+    if old == 2 { _task_set(g, 5, 0) };
+    if old == 3 { _task_remove(g, 9, p) };
+    _task_set(p, 2, state);
+    _task_set(p, 3, payload);
+    _task_append(g, 11, p)
+}
+
+fn task_finish(g: u64, task: u64, outcome: result) -> result needs { native } {
+    match _task_lookup(g, task) {
+        ok(p) {
+            if _task_get(g, 5) != p { err(16) } else {
+                match outcome {
+                    ok(value) { _task_settle(g, p, 4, value) }
+                    err(code) { _task_settle(g, p, 5, code) }
+                };
+                ok(0)
+            }
+        }
+        err(e) { err(e) }
+    }
+}
+
+fn task_cancel(g: u64, task: u64, reason: u64) -> result needs { native } {
+    match _task_lookup(g, task) {
+        ok(p) {
+            if reason > 9223372036854775807 { err(75) } else {
+                if _task_get(p, 2) >= 4 { ok(0) } else {
+                    _task_settle(g, p, 6, reason);
+                    ok(1)
+                }
+            }
+        }
+        err(e) { err(e) }
+    }
+}
+
+// Cancel the current set. Previously completed tasks keep their outcomes.
+fn task_cancel_all(g: u64, reason: u64) -> result needs { native } {
+    if !_task_valid(g) { err(22) } else {
+        if reason > 9223372036854775807 { err(75) } else {
+            let count = fold i in range(_task_get(g, 1)) with n = 0 {
+                let p = _task_end(g, i);
+                if cell(p) != 0 && _task_get(p, 2) < 4 {
+                    _task_settle(g, p, 6, reason);
+                    wrap_add(n, 1)
+                } else { n }
+            };
+            ok(count & 1048575)
+        }
+    }
+}
+
+// Peek the oldest task waiting for cleanup. Any terminal task can be
+// joined directly. Joining consumes its payload and releases the slot.
+fn task_completed(g: u64) -> result needs { native } {
+    if !_task_valid(g) { err(22) } else {
+        let p = _task_get(g, 11);
+        if p == 0 { ok(0) } else { ok(cell(p) & 9223372036854775807) }
+    }
+}
+
+fn task_join(g: u64, task: u64) -> result needs { native } {
+    match _task_lookup(g, task) {
+        ok(p) {
+            if _task_get(p, 2) < 4 { err(115) } else {
+                let payload = _task_get(p, 3);
+                _task_remove(g, 11, p);
+                _task_set(g, 3, wrap_sub(_task_get(g, 3), 1));
+                _task_set(p, 0, 0);
+                _task_set(p, 5, _task_get(g, 6));
+                _task_set(g, 6, p);
+                ok(payload & 9223372036854775807)
+            }
+        }
+        err(e) { err(e) }
+    }
+}

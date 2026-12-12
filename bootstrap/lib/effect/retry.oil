@@ -95,14 +95,19 @@ fn _fx_job_failed(h: u64, attempt: u64, now: u64, cause: u64, jitter: bool, samp
     }
 }
 
-fn _fx_complete(h: u64, attempt: u64, now: u64, outcome: result, jitter: bool, sample: u64) -> result needs { native } {
+fn _fx_complete(h: u64, attempt: u64, now: u64, outcome: result, jitter: bool, sample: u64, retry: bool) -> result needs { native } {
     if !_fx_job_valid(h) { err(22) } else {
         if _fx_job_get(h, 6) != 1 || _fx_job_get(h, 5) != attempt { err(116) } else {
             if now < _fx_job_get(h, 8) { err(22) } else {
                 _fx_job_set(h, 8, now);
                 match outcome {
                     ok(value) { _fx_job_state(h, 2, value); ok(1) }
-                    err(cause) { _fx_job_failed(h, attempt, now, cause, jitter, sample) }
+                    err(cause) {
+                        if retry { _fx_job_failed(h, attempt, now, cause, jitter, sample) } else {
+                            _fx_job_state(h, 3, cause);
+                            ok(1)
+                        }
+                    }
                 }
             }
         }
@@ -110,11 +115,11 @@ fn _fx_complete(h: u64, attempt: u64, now: u64, outcome: result, jitter: bool, s
 }
 
 fn fx_complete(h: u64, attempt: u64, now: u64, outcome: result) -> result needs { native } {
-    _fx_complete(h, attempt, now, outcome, false, 0)
+    _fx_complete(h, attempt, now, outcome, false, 0, true)
 }
 
 fn fx_complete_jitter(h: u64, attempt: u64, now: u64, outcome: result, sample: u64) -> result needs { native } {
-    _fx_complete(h, attempt, now, outcome, true, sample)
+    _fx_complete(h, attempt, now, outcome, true, sample, true)
 }
 
 fn fx_outcome(h: u64) -> result needs { native } {

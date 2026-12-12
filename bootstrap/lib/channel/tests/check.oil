@@ -1,0 +1,179 @@
+fn checked(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { fault("unexpected error", code) }
+    }
+}
+
+fn expect(n: u64, wanted: u64) -> unit needs { native } {
+    if n != wanted { let failed = fault("unexpected value", n); }
+}
+
+fn reject(r: result, wanted: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let failed = fault("unexpected success", n); }
+        err(code) { expect(code, wanted) }
+    }
+}
+
+fn invalid(h: u64) -> unit needs { native } {
+    reject(channel_len(h), 22);
+    reject(channel_bytes(h), 22);
+    reject(channel_state(h), 22);
+    reject(channel_try_send(h, 0, 0), 22);
+    reject(channel_try_recv(h, 0, 0), 22);
+    reject(channel_peek(h), 22);
+    reject(channel_close(h), 22);
+    reject(channel_cancel(h), 22)
+}
+
+fn bounds() -> unit needs { native } {
+    let max = 18446744073709551615;
+    reject(channel_cells(0, 0), 22);
+    reject(channel_cells(max, 1), 22);
+    reject(channel_cells(1, max), 22);
+    expect(checked(channel_cells(1, 33554360)), 4194304);
+    reject(channel_cells(1, 33554361), 22);
+    expect(checked(channel_cells(4194296, 0)), 4194304);
+    reject(channel_cells(4194296, 1), 22);
+    reject(channel_new(max, 1, 0), 22);
+    reject(channel_new(4194296, 1, 0), 22);
+    reject(channel_new(0, 0, 1), 22);
+    invalid(0);
+    invalid(max);
+
+    // A one-slot signal channel fits in the last nine cells. Both spans
+    // start exactly one past the final byte, including the payload ring.
+    let signals = checked(channel_new(4194295, 1, 0));
+    reject(channel_try_send(signals, 0, 1), 90);
+    expect(checked(channel_try_send(signals, 33554432, 0)), 0);
+    reject(channel_try_send(signals, 0, 0), 11);
+    expect(checked(channel_peek(signals)), 0);
+    expect(checked(channel_try_recv(signals, 33554432, 0)), 0);
+    reject(channel_try_recv(signals, 0, 0), 11);
+    expect(checked(channel_close(signals)), 0);
+    reject(channel_try_recv(signals, 0, 0), 61);
+
+    // Exact-fit layout, rejected replacement, then generation change.
+    let old = checked(channel_new(4194294, 1, 8));
+    reject(channel_new(4194294, 1, 9), 22);
+    expect(checked(channel_try_send(old, 0, 8)), 8);
+    let h = checked(channel_new(4194294, 1, 8));
+    invalid(old);
+    expect(checked(channel_len(h)), 0);
+    let input = packed_put_word(0, max);
+    expect(checked(channel_try_send(h, 0, 8)), 8);
+    expect(checked(channel_try_recv(h, 8, 8)), 8);
+    expect(packed_word(8), max)
+}
+
+fn overlaps() -> unit needs { native } {
+    // The reservation is [128,224), including seven bytes of padding.
+    expect(checked(channel_cells(2, 9)), 12);
+    let h = checked(channel_new(16, 2, 9));
+    let max = 18446744073709551615;
+    reject(channel_try_send(h, max, 0), 22);
+    reject(channel_try_send(h, 1, max), 22);
+    reject(channel_try_send(h, 33554431, 2), 22);
+    reject(channel_try_send(h, 127, 2), 22);
+    reject(channel_try_send(h, 128, 1), 22);
+    reject(channel_try_send(h, 192, 1), 22);
+    reject(channel_try_send(h, 208, 1), 22);
+    reject(channel_try_send(h, 223, 1), 22);
+    reject(channel_try_send(h, 0, 33554432), 22);
+    expect(checked(channel_len(h)), 0);
+    let src = packed_set(127, 255);
+    expect(checked(channel_try_send(h, 127, 1)), 1);
+    let changed = packed_set(127, 0);
+    reject(channel_try_recv(h, 127, 2), 22);
+    reject(channel_try_recv(h, 0, 225), 22);
+    reject(channel_try_recv(h, 223, 1), 22);
+    reject(channel_try_recv(h, 33554431, 2), 22);
+    reject(channel_try_recv(h, 1, max), 22);
+    reject(channel_try_recv(h, max, 0), 22);
+    reject(channel_try_recv(h, 0, 0), 105);
+    expect(packed_get(127), 0);
+    expect(checked(channel_peek(h)), 1);
+    expect(checked(channel_try_recv(h, 224, 1)), 1);
+    expect(packed_get(224), 255);
+    let last = packed_set(33554431, 129);
+    expect(checked(channel_try_send(h, 33554431, 1)), 1);
+    expect(checked(channel_try_recv(h, 127, 1)), 1);
+    expect(packed_get(127), 129)
+}
+
+fn corruption() -> unit needs { native } {
+    let h = checked(channel_new(16, 2, 9));
+    expect(checked(channel_try_send(h, 0, 9)), 9);
+    for i in range(9) {
+        let index = 16 + i;
+        let old = cell(index);
+        let corrupt = put_cell(index, 18446744073709551615);
+        invalid(h);
+        let restored = put_cell(index, old);
+    };
+    let wrong = put_cell(24, 8);
+    invalid(h);
+    let restored = put_cell(24, 9);
+    expect(checked(channel_try_recv(h, 16, 9)), 9)
+}
+
+fn lifecycle() -> unit needs { native } {
+    // Two channels occupy adjacent reservations. Cancellation of the
+    // second leaves a wrapped queue available to drain in the first.
+    let h = checked(channel_new(16, 3, 7));
+    let other = checked(channel_new(28, 1, 2));
+    expect(checked(channel_state(h)), 0);
+    reject(channel_peek(h), 11);
+    reject(channel_try_recv(h, 0, 8), 11);
+    for i in range(8) { let saved = packed_set(i, i * 36); };
+    expect(checked(channel_try_send(h, 0, 4)), 4);
+    reject(channel_try_send(h, 4, 4), 11);
+    expect(checked(channel_try_send(h, 4, 3)), 3);
+    expect(checked(channel_try_send(h, 0, 0)), 0);
+    reject(channel_try_send(h, 0, 8), 90);
+    reject(channel_try_send(h, 0, 0), 11);
+    expect(checked(channel_try_recv(h, 8, 4)), 4);
+    expect(checked(channel_try_send(h, 4, 4)), 4);
+    expect(checked(channel_len(h)), 3);
+    expect(checked(channel_bytes(h)), 7);
+    expect(checked(channel_close(h)), 3);
+    expect(checked(channel_state(h)), 1);
+    reject(channel_try_send(h, 0, 0), 32);
+    let sentinel = packed_put_word(16, 18446744073709551615);
+    reject(channel_try_recv(h, 16, 2), 105);
+    expect(packed_word(16), sentinel);
+    expect(checked(channel_try_recv(h, 16, 8)), 3);
+    expect(checked(channel_close(h)), 2);
+    expect(checked(channel_bytes(h)), 4);
+    expect(checked(channel_peek(h)), 0);
+    expect(checked(channel_try_recv(h, 8, 0)), 0);
+
+    expect(checked(channel_try_send(other, 0, 2)), 2);
+    expect(checked(channel_cancel(other)), 1);
+    expect(checked(channel_cancel(other)), 0);
+    expect(checked(channel_state(other)), 2);
+    expect(checked(channel_len(other)), 0);
+    expect(checked(channel_bytes(other)), 0);
+    reject(channel_peek(other), 125);
+    reject(channel_close(other), 125);
+    reject(channel_try_send(other, 0, 0), 125);
+    reject(channel_try_recv(other, 16, 8), 125);
+
+    expect(checked(channel_try_recv(h, 12, 4)), 4);
+    expect(packed_word(8), packed_word(0));
+    for i in range(3) { expect(packed_get(16 + i), packed_get(4 + i)) };
+    expect(packed_get(19), 255);
+    reject(channel_try_recv(h, 8, 8), 61);
+    reject(channel_peek(h), 61);
+    reject(channel_try_send(h, 0, 1), 32);
+    expect(checked(channel_len(h)), 0);
+    expect(checked(channel_bytes(h)), 0);
+
+    let c = checked(channel_new(0, 2, 5));
+    expect(checked(channel_try_send(c, 0, 0)), 0);
+    expect(checked(channel_try_send(c, 88, 5)), 5);
+    expect(checked(channel_close(c)), 2);
+    expect(checked(channel_cancel(c)), 2);
+    reject(channel_try_recv(c, 88, 5), 125)
+}

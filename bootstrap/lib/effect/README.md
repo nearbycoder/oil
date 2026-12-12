@@ -1,8 +1,8 @@
 # Composing deferred effects
 
 Use these modules with the [freestanding Oil compiler](../../README.md#deferred-effects).
-Pass each required source before your application. Oil resolves handlers
-statically, so the caller constructs the plan and chooses the service when
+Include each required source with your application. Oil resolves handlers
+statically, so the caller constructs the plan and chooses [one or two services](../../tests/services/) when
 calling `run`. All plans run synchronously. Values and errors in a `result`
 have 63 payload bits.
 
@@ -13,7 +13,8 @@ shows the source order.
 
 Run `bootstrap/lib/effect/verify.sh` from the repository root. It builds
 both Linux targets and runs the host. Set `QEMU_AARCH64` on x64 or
-`QEMU_X86_64` on ARM64 to an absolute emulator path to run both.
+`QEMU_X86_64` on ARM64 to an absolute emulator path to run both and
+compare the effect test binaries built by the two compiler seeds.
 
 ## Classifying and recovering failures
 
@@ -186,3 +187,55 @@ fn first_block(path: bytes) -> result needs { native, fs, stdin } {
 * The [resource tests](tests/resource.oil) read binary data, reject
   overlapping buffers and reopen a slot, checking stdin position after
   success, acquisition failure and a failing body.
+
+## Racing two retry jobs
+
+Add [race.oil](race.oil) after `failure.oil scope.oil schedule.oil
+retry.oil resource.oil`. A race selects the first successful attempt
+whose cleanup also succeeds. It requires `native` and uses the caller's
+event order to break ties at the same tick. All calls are synchronous.
+
+1. Create two distinct child scopes of the same parent and one fresh
+   retry job per child. Each can have its own deadline, retry kind and
+   backoff. Call `fx_race_new(start, left, right)` with the job handles.
+   Reserve four cells at `start`. Keep the jobs, their scopes and race
+   storage disjoint and dedicated to this race through the join.
+2. Poll either job with `fx_next` and use `fx_wake` as usual. Use one
+   nondecreasing clock across both jobs. Cancellation and deadlines
+   still govern new attempts. Guard work in progress with `fx_guard_at`.
+3. For each grant, run the body and release any acquired resource once.
+   Report both results with
+   `fx_race_complete(race, job, attempt, now, body, release)`. Use
+   `ok(0)` for an unnecessary release. This replaces `fx_complete` for
+   both jobs. It returns `ok(0)` for a scheduled retry or `ok(1)` for
+   a finished job. A failed release ends that job even for a retryable
+   error. As in `fx_finally`, a body error takes precedence.
+4. The first success cancels an unfinished peer with reason 125.
+   A waiting peer settles immediately. A running peer must still release
+   and report its attempt. Its late success cannot replace the winner.
+   `fx_race_join(race)` returns `err(115)` until both jobs finish, then
+   `ok(selected_job)`. Read the result with `fx_outcome(selected_job)`.
+   If both fail, the left job is selected. Both outcomes remain available.
+
+Invalid storage, handles, membership, scope relationships and backward
+completion times give `err(22)`. Duplicate or stale completions give
+`err(116)`. Save both results before reporting an attempt so you can
+correct a rejected report without repeating I/O or cleanup. See the
+[policy tests](tests/race.oil) and [cancelled file read](tests/race_input.oil).
+
+The [first-byte example](examples/first-byte.oil) checks two files for a
+status byte. It polls left then right for up to two rounds, retrying an
+empty file once. Each round advances a logical tick without sleeping.
+A successful read prints the unsigned byte. If neither succeeds it
+prints the left error detail and exits 1. Run this from the repository
+root on Linux x64, using `oil-linux-arm64` on ARM64.
+
+```sh
+d=$(mktemp -d)
+bootstrap/seeds/oil-linux-x64 build \
+    bootstrap/lib/effect/{failure,scope,schedule,retry,resource,race}.oil \
+    bootstrap/lib/effect/examples/first-byte.oil -o "$d/first-byte"
+touch "$d/empty"
+printf A >"$d/ready"
+"$d/first-byte" "$d/empty" "$d/ready"  # prints 65
+```

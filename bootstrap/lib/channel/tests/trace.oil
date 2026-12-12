@@ -1,0 +1,99 @@
+// The model shifts a flat array of message IDs on every successful read.
+// Derive the lengths and bytes independently of the channel's two cursors.
+fn trace_size(id: u64, capacity: u64) -> u64 {
+    if (id / 256) % 4 == 0 { 0 } else { (id / 65536) % ((capacity & 511) + 2) }
+}
+
+fn trace_byte(id: u64, index: u64) -> u64 {
+    wrap_add(id / 4294967296, wrap_mul(index, 37)) & 255
+}
+
+fn trace_used(count: u64, capacity: u64) -> u64 needs { native } {
+    fold i in range(count) with n = 0 { wrap_add(n, trace_size(cell(i), capacity)) }
+}
+
+fn trace_send(h: u64, slots: u64, capacity: u64, count: u64, id: u64) -> u64 needs { native } {
+    let n = trace_size(id, capacity);
+    for i in range(n) { let saved = packed_set(wrap_add(1027, i), trace_byte(id, i)); };
+    let outcome = channel_try_send(h, 1027, n);
+    if n > capacity {
+        reject(outcome, 90);
+        count
+    } else {
+        if count == slots || wrap_add(trace_used(count, capacity), n) > capacity {
+            reject(outcome, 11);
+            count
+        } else {
+            expect(checked(outcome), n);
+            let saved = put_cell(count, id);
+            wrap_add(count, 1)
+        }
+    }
+}
+
+fn trace_recv(h: u64, capacity: u64, count: u64, limit: u64) -> u64 needs { native } {
+    let dest = 1537;
+    let start = packed_set(1536, 90);
+    for i in range(wrap_add(limit, 1)) { let saved = packed_set(wrap_add(dest, i), 165); };
+    let outcome = channel_try_recv(h, dest, limit);
+    let n = trace_size(cell(0), capacity);
+    let after = if count == 0 {
+        reject(outcome, 11);
+        count
+    } else {
+        if n > limit {
+            reject(outcome, 105);
+            count
+        } else {
+            expect(checked(outcome), n);
+            for i in range(n) { expect(packed_get(wrap_add(dest, i)), trace_byte(cell(0), i)) };
+            let remain = wrap_sub(count, 1);
+            for i in range(remain) { let saved = put_cell(i, cell(wrap_add(i, 1))); };
+            remain
+        }
+    };
+    expect(packed_get(1536), 90);
+    let written = if count == after { 0 } else { n };
+    let untouched = wrap_add(wrap_sub(limit, written), 1);
+    expect(packed_count(wrap_add(dest, written), untouched, 165), untouched);
+    after
+}
+
+fn trace(slots: u64, capacity: u64) -> unit needs { native } {
+    let h = checked(channel_new(256, slots, capacity));
+    let seed = put_cell(64, wrap_add(wrap_mul(slots, 997), capacity));
+    let count = fold step in range(4096) with live = 0 {
+        let id = put_cell(64, wrap_add(wrap_mul(cell(64), 6364136223846793005), 1442695040888963407));
+        let next = if (id / 16777216) % 10 < 5 {
+            trace_send(h, slots, capacity, live, id)
+        } else {
+            let limit = if id % 3 == 0 { trace_size(id, capacity) } else { capacity };
+            trace_recv(h, capacity, live, limit)
+        };
+        expect(checked(channel_len(h)), next);
+        expect(checked(channel_bytes(h)), trace_used(next, capacity));
+        if next == 0 { reject(channel_peek(h), 11) } else {
+            expect(checked(channel_peek(h)), trace_size(cell(0), capacity))
+        };
+        next
+    };
+    expect(checked(channel_close(h)), count);
+    let drained = fold i in range(count) with left = count { trace_recv(h, capacity, left, capacity) };
+    expect(drained, 0);
+    reject(channel_try_recv(h, 1537, capacity), 61)
+}
+
+fn main() -> unit needs { native } {
+    bounds();
+    overlaps();
+    corruption();
+    lifecycle();
+    for i in range(5) {
+        let slots = 1 + i * 4;
+        trace(slots, 0);
+        trace(slots, 1);
+        trace(slots, 7);
+        trace(slots, 16);
+        trace(slots, 257)
+    }
+}

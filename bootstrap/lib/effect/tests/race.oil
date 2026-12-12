@@ -1,0 +1,124 @@
+// A retry that wins cancels its sleeping peer before its next wake.
+fn test_backoff(parent: u64, a: u64, b: u64) -> unit needs { native } {
+    let left = success(fx_retry_new(20, a, 7, 2, 2, 2));
+    let right = success(fx_retry_new(30, b, 3, 4, 9, 9));
+    let race = success(fx_race_new(4194300, left, right));
+    reject(fx_race_join(race), 115);
+    expect(fx_next(left, 1), 1);
+    expect(fx_next(right, 2), 1);
+    reject(fx_race_complete(race, left, 1, 1, ok(0), ok(0)), 22);
+    reject(fx_race_complete(race, parent, 1, 2, ok(0), ok(0)), 22);
+    expect(fx_race_complete(race, left, 1, 2, fx_fail(7, 11), ok(0)), 0);
+    expect(fx_race_complete(race, right, 1, 2, fx_fail(3, 9), ok(0)), 0);
+    expect(fx_wake(left), 4);
+    expect(fx_wake(right), 11);
+    reject(fx_next(left, 3), 11);
+    expect(fx_next(left, 4), 2);
+    reject(fx_race_complete(race, left, 1, 4, ok(999), ok(0)), 116);
+    expect(fx_race_complete(race, left, 2, 4, ok(0), ok(7)), 1);
+    expect(fx_race_join(race), left);
+    expect(fx_outcome(left), 0);
+    reject(fx_outcome(right), 125);
+    expect(fx_next(right, 11), 0);
+    expect(fx_check(parent, 4), 20);
+    expect(fx_check(a, 4), 20);
+    reject(fx_check(b, 4), 125)
+}
+
+// Same tick, right wins. A late success remains available for inspection
+// without replacing the selected result or cancelling the winner.
+fn test_late(a: u64, b: u64) -> unit needs { native } {
+    let left = success(fx_retry_new(20, a, 7, 2, 0, 0));
+    let right = success(fx_retry_new(30, b, 7, 2, 0, 0));
+    let race = success(fx_race_new(40, left, right));
+    expect(fx_next(left, 3), 1);
+    expect(fx_next(right, 3), 1);
+    expect(fx_race_complete(race, right, 1, 3, ok(9223372036854775807), ok(0)), 1);
+    reject(fx_guard_at(1, a, 3), 125);
+    reject(fx_race_join(race), 115);
+    reject(fx_race_complete(race, right, 1, 3, ok(9), ok(0)), 116);
+    expect(fx_race_complete(race, left, 1, 4, ok(12), ok(0)), 1);
+    reject(fx_race_complete(race, right, 1, 3, ok(9), ok(0)), 116);
+    expect(fx_race_join(race), right);
+    expect(fx_outcome(left), 12);
+    expect(fx_outcome(right), 9223372036854775807);
+    expect(fx_check(b, 3), 20);
+    expect(fx_race_join(race), right)
+}
+
+fn test_release(a: u64, b: u64) -> unit needs { native } {
+    let left = success(fx_retry_new(20, a, 7, 3, 0, 0));
+    let right = success(fx_retry_new(30, b, 7, 3, 0, 0));
+    let race = success(fx_race_new(40, left, right));
+    expect(fx_next(right, 0), 1);
+    let release = fx_fail(7, 1);
+    expect(fx_race_complete(race, right, 1, 0, ok(2), release), 1);
+    reject(fx_outcome(right), failure(release));
+    reject(fx_race_join(race), 115);
+    expect(fx_next(left, 0), 1);
+    let primary = fx_fail(7, 2);
+    expect(fx_race_complete(race, left, 1, 0, primary, release), 1);
+    expect(fx_race_join(race), left);
+    reject(fx_outcome(left), failure(primary))
+}
+
+fn test_deadline(parent: u64, a: u64, b: u64) -> unit needs { native } {
+    let left = success(fx_retry_new(20, a, 7, 3, 5, 5));
+    let right = success(fx_retry_new(30, b, 7, 3, 5, 5));
+    let race = success(fx_race_new(40, left, right));
+    expect(fx_next(left, 5), 1);
+    expect(fx_next(right, 5), 1);
+    expect(fx_race_complete(race, left, 1, 5, fx_fail(7, 11), ok(0)), 1);
+    reject(fx_outcome(left), 110);
+    expect(fx_race_complete(race, right, 1, 5, fx_fail(7, 11), ok(0)), 0);
+    expect(fx_wake(right), 10);
+    expect(fx_cancel(parent, 115), 115);
+    expect(fx_next(right, 6), 0);
+    reject(fx_outcome(right), 115);
+    expect(fx_race_join(race), left)
+}
+
+// A job only knows about its own ancestors at construction. A sibling
+// marker can overwrite a cancellation cell without invalidating its scope.
+fn test_overlap(parent: u64, sibling: u64) -> unit needs { native } {
+    let a = success(fx_child(100, parent, 0));
+    let b = success(fx_child(103, parent, 0));
+    let left = success(fx_retry_new(120, a, 1, 1, 0, 0));
+    let right = success(fx_retry_new(130, b, 1, 1, 0, 0));
+    reject(fx_race_new(140, left, right), 22);
+    let other = success(fx_retry_new(103, sibling, 1, 1, 0, 0));
+    reject(fx_race_new(140, other, left), 22)
+}
+
+fn main() -> unit needs { native } {
+    let parent = success(fx_scope(0, 20));
+    let a = success(fx_child(4, parent, 0));
+    let b = success(fx_child(8, parent, 0));
+    let nested = success(fx_child(12, b, 0));
+    let left = success(fx_retry_new(20, a, 7, 1, 0, 0));
+    let right = success(fx_retry_new(30, b, 7, 1, 0, 0));
+    let same = success(fx_retry_new(50, a, 7, 1, 0, 0));
+    let cousin = success(fx_retry_new(60, nested, 7, 1, 0, 0));
+    reject(fx_race_new(40, left, left), 22);
+    reject(fx_race_new(40, left, same), 22);
+    reject(fx_race_new(40, left, cousin), 22);
+    reject(fx_race_new(40, 0, right), 22);
+    reject(fx_race_new(4194301, left, right), 22);
+    reject(fx_race_new(3, left, right), 22);
+    reject(fx_race_new(11, left, right), 22);
+    reject(fx_race_new(17, left, right), 22);
+    reject(fx_race_new(39, left, right), 22);
+    reject(fx_race_join(18446744073709551615), 22);
+    reject(fx_race_complete(left, left, 1, 0, ok(1), ok(1)), 22);
+    expect(fx_next(left, 0), 1);
+    reject(fx_race_new(40, left, right), 22);
+    expect(fx_complete(left, 1, 0, ok(1)), 1);
+    test_overlap(parent, b);
+    test_backoff(parent, a, b);
+    expect(fx_child(8, parent, 0), b);
+    test_late(a, b);
+    expect(fx_child(4, parent, 0), a);
+    test_release(a, b);
+    expect(fx_child(4, parent, 10), a);
+    test_deadline(parent, a, b)
+}

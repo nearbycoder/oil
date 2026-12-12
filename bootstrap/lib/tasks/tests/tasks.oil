@@ -1,0 +1,210 @@
+fn value(actual: result) -> u64 needs { native } {
+    match actual {
+        ok(n) { n }
+        err(e) { fault("unexpected error", e) }
+    }
+}
+
+fn expect(actual: result, wanted: u64) -> unit needs { native } {
+    let n = value(actual);
+    if n != wanted { let failed = fault("unexpected value", n); }
+}
+
+fn reject(actual: result, code: u64) -> unit needs { native } {
+    match actual {
+        ok(n) { let failed = fault("unexpected success", n); }
+        err(e) { if e != code { let failed = fault("unexpected error", e); } }
+    }
+}
+
+fn test_storage() -> unit needs { native } {
+    expect(task_cells(1), 19);
+    reject(task_cells(0), 22);
+    expect(task_cells(699048), 4194301);
+    reject(task_cells(699049), 22);
+    reject(task_group(0, 0), 22);
+    reject(task_group(4, 699048), 22);
+    reject(task_group(4194286, 1), 22);
+    reject(task_group(18446744073709551615, 1), 22);
+    reject(task_group(0, 18446744073709551615), 22);
+    reject(task_next(18446744073709551615, 1), 22);
+    reject(task_count(10), 22);
+    reject(task_spawn(4194303, 1), 22);
+    reject(task_cancel_all(4194304, 1), 22);
+    reject(task_completed(18446744073709551615), 22);
+    reject(task_join(4194304, 1), 22);
+    let left = put_cell(4194284, 42);
+    let g = value(task_group(4194285, 1));
+    let other = value(task_group(0, 2));
+    let foreign = value(task_spawn(other, 1));
+    expect(task_count(g), 0);
+    expect(task_completed(g), 0);
+    reject(task_deadline(g), 11);
+    expect(task_next(g, 0), 0);
+    reject(task_spawn(g, 9223372036854775808), 75);
+    let a = value(task_spawn(g, 9223372036854775807));
+    expect(task_tag(g, a), 9223372036854775807);
+    reject(task_tag(g, foreign), 116);
+    reject(task_state(other, a), 116);
+    reject(task_state(g, wrap_add(a, 1)), 116);
+    reject(task_cancel(g, 0, 1), 116);
+    reject(task_join(g, 18446744073709551615), 116);
+    reject(task_spawn(g, 0), 11);
+    reject(task_group(g, 1), 16);
+    expect(task_count(g), 1);
+    expect(task_state(g, a), 1);
+    reject(task_join(g, a), 115);
+    reject(task_finish(g, a, ok(0)), 16);
+    reject(task_yield(g, a), 16);
+    expect(task_next(g, 100), a);
+    expect(task_state(g, a), 2);
+    reject(task_next(g, 105), 16);
+    reject(task_deadline(g), 16);
+    reject(task_join(g, a), 115);
+    reject(task_sleep_until(g, a, 9223372036854775808), 22);
+    reject(task_wake(g, a), 16);
+    expect(task_sleep_until(g, a, 100), 0);
+    expect(task_deadline(g), 100);
+    reject(task_next(g, 99), 22);
+    expect(task_next(g, 100), a);
+    expect(task_finish(g, a, err(115)), 0);
+    expect(task_state(g, a), 5);
+    expect(task_completed(g), a);
+    expect(task_cancel(g, a, 7), 0);
+    reject(task_finish(g, a, ok(9)), 16);
+    reject(task_wake(g, a), 16);
+    reject(task_spawn(g, 0), 11);
+    expect(task_join(g, a), 115);
+    reject(task_join(g, a), 116);
+    let b = value(task_spawn(g, 0));
+    reject(task_state(g, a), 116);
+    expect(task_next(g, 101), b);
+    reject(task_finish(g, a, ok(7)), 116);
+    expect(task_finish(g, b, ok(9223372036854775807)), 0);
+    expect(task_state(g, b), 4);
+    expect(task_join(g, b), 9223372036854775807);
+    expect(task_group(g, 1), g);
+    let c = value(task_spawn(g, 5));
+    reject(task_tag(g, a), 116);
+    expect(task_next(g, 0), c);
+    expect(task_cancel(g, c, 0), 1);
+    expect(task_join(g, c), 0);
+    expect(task_cancel(other, foreign, 2), 1);
+    expect(task_join(other, foreign), 2);
+    if cell(4194284) != left { let failed = fault("overwrote left guard", 0); }
+}
+
+fn test_order() -> unit needs { native } {
+    let right = put_cell(149, 55);
+    let g = value(task_group(100, 6));
+    let a = value(task_spawn(g, 10));
+    let b = value(task_spawn(g, 11));
+    let c = value(task_spawn(g, 12));
+    let d = value(task_spawn(g, 13));
+    let e = value(task_spawn(g, 14));
+    let f = value(task_spawn(g, 15));
+    expect(task_next(g, 0), a);
+    expect(task_yield(g, a), 0);
+    expect(task_next(g, 1), b);
+    expect(task_sleep_until(g, b, 20), 0);
+    expect(task_state(g, b), 3);
+    reject(task_join(g, b), 115);
+    expect(task_next(g, 1), c);
+    expect(task_sleep_until(g, c, 10), 0);
+    expect(task_next(g, 1), d);
+    expect(task_sleep_until(g, d, 20), 0);
+    expect(task_next(g, 1), e);
+    expect(task_sleep_until(g, e, 15), 0);
+    expect(task_next(g, 1), f);
+    expect(task_sleep_until(g, f, 9223372036854775807), 0);
+    expect(task_next(g, 2), a);
+    expect(task_sleep_until(g, a, 100), 0);
+    expect(task_next(g, 9), 0);
+    reject(task_next(g, 8), 22);
+    expect(task_deadline(g), 10);
+    expect(task_wake(g, a), 1);
+    expect(task_wake(g, a), 0);
+    expect(task_deadline(g), 9);
+    // One late poll. Already ready first, then sorted timers with stable ties.
+    expect(task_next(g, 21), a);
+    expect(task_yield(g, a), 0);
+    expect(task_next(g, 21), c);
+    expect(task_finish(g, c, ok(13)), 0);
+    expect(task_next(g, 21), e);
+    expect(task_finish(g, e, ok(15)), 0);
+    expect(task_next(g, 21), b);
+    expect(task_finish(g, b, ok(12)), 0);
+    expect(task_next(g, 21), d);
+    expect(task_finish(g, d, ok(14)), 0);
+    expect(task_next(g, 21), a);
+    expect(task_finish(g, a, ok(11)), 0);
+    expect(task_next(g, 22), 0);
+    expect(task_deadline(g), 9223372036854775807);
+    reject(task_next(g, 9223372036854775808), 22);
+    expect(task_next(g, 9223372036854775807), f);
+    expect(task_finish(g, f, ok(16)), 0);
+    expect(task_count(g), 6);
+    expect(task_completed(g), c);
+    expect(task_join(g, b), 12);
+    expect(task_completed(g), c);
+    expect(task_join(g, f), 16);
+    expect(task_join(g, c), 13);
+    expect(task_completed(g), e);
+    expect(task_join(g, e), 15);
+    expect(task_completed(g), d);
+    expect(task_join(g, d), 14);
+    expect(task_completed(g), a);
+    expect(task_join(g, a), 11);
+    expect(task_completed(g), 0);
+    expect(task_count(g), 0);
+    if cell(149) != right { let failed = fault("overwrote right guard", 0); }
+}
+
+fn test_cancel() -> unit needs { native } {
+    let g = value(task_group(200, 8));
+    let a = value(task_spawn(g, 0));
+    let b = value(task_spawn(g, 1));
+    let c = value(task_spawn(g, 2));
+    let d = value(task_spawn(g, 3));
+    let e = value(task_spawn(g, 4));
+    let f = value(task_spawn(g, 5));
+    let h = value(task_spawn(g, 6));
+    expect(task_next(g, 0), a);
+    expect(task_finish(g, a, ok(7)), 0);
+    expect(task_next(g, 0), b);
+    expect(task_sleep_until(g, b, 1), 0);
+    expect(task_next(g, 0), c);
+    expect(task_sleep_until(g, c, 7), 0);
+    expect(task_next(g, 0), d);
+    expect(task_sleep_until(g, d, 9), 0);
+    expect(task_next(g, 0), e);
+    reject(task_cancel_all(g, 9223372036854775808), 75);
+    reject(task_cancel(g, c, 9223372036854775808), 75);
+    expect(task_cancel(g, c, 12), 1);
+    expect(task_cancel(g, c, 13), 0);
+    expect(task_cancel(g, f, 29), 1);
+    expect(task_cancel_all(g, 9223372036854775807), 4);
+    expect(task_cancel_all(g, 1), 0);
+    reject(task_finish(g, e, ok(10)), 16);
+    expect(task_next(g, 100), 0);
+    reject(task_deadline(g), 11);
+    expect(task_completed(g), a);
+    expect(task_state(g, a), 4);
+    expect(task_join(g, a), 7);
+    expect(task_completed(g), c);
+    expect(task_join(g, c), 12);
+    expect(task_completed(g), f);
+    expect(task_join(g, f), 29);
+    for i in range(4) {
+        let done = value(task_completed(g));
+        expect(task_state(g, done), 6);
+        expect(task_join(g, done), 9223372036854775807);
+        reject(task_join(g, done), 116)
+    };
+    expect(task_count(g), 0);
+    expect(task_completed(g), 0);
+    let fresh = value(task_spawn(g, 10));
+    expect(task_next(g, 101), fresh);
+    expect(task_finish(g, fresh, err(0)), 0);
+    expect(task_join(g, fresh), 0)
+}

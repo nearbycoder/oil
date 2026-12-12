@@ -1,0 +1,10 @@
+fn channel_cells(slots: u64, capacity: u64) -> result
+fn channel_new(start: u64, slots: u64, capacity: u64) -> result needs { native }
+fn channel_len(h: u64) -> result needs { native }
+fn channel_bytes(h: u64) -> result needs { native }
+fn channel_state(h: u64) -> result needs { native }
+fn channel_close(h: u64) -> result needs { native }
+fn channel_cancel(h: u64) -> result needs { native }
+fn channel_try_send(h: u64, start: u64, size: u64) -> result needs { native }
+fn channel_peek(h: u64) -> result needs { native }
+fn channel_try_recv(h: u64, dest: u64, limit: u64) -> result needs { native }

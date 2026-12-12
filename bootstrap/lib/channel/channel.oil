@@ -1,0 +1,196 @@
+// Two rings share a header. The first holds one length per message, the
+// second holds packed payloads without gaps. An empty message costs one slot.
+fn channel_cells(slots: u64, capacity: u64) -> result {
+    if slots == 0 || slots > 4194296 || capacity > 33554432 { err(22) } else {
+        let cells = wrap_add(wrap_add(8, slots), wrap_add(capacity, 7) / 8);
+        if cells > 4194304 { err(22) } else { ok(cells & 8388607) }
+    }
+}
+
+// Handle bits, low to high: cell index (22), generation (26), "CH" (15).
+fn _channel_base(h: u64) -> u64 { h & 4194303 }
+
+fn _channel_get(h: u64, index: u64) -> u64 needs { native } {
+    cell(wrap_add(_channel_base(h), index))
+}
+
+fn _channel_put(h: u64, index: u64, value: u64) -> unit needs { native } {
+    let stored = put_cell(wrap_add(_channel_base(h), index), value);
+}
+
+// Header: handle, slots, byte capacity, first slot, message count,
+// first byte, byte count, state (0 open, 1 closed, 2 cancelled).
+fn channel_new(start: u64, slots: u64, capacity: u64) -> result needs { native } {
+    match channel_cells(slots, capacity) {
+        ok(cells) {
+            if start > wrap_sub(4194304, cells) { err(22) } else {
+                let generation = wrap_add(cell(start) / 4194304, 1) & 67108863;
+                let h = (17224 * 281474976710656) | (generation * 4194304) | (start & 4194303);
+                _channel_put(h, 0, h);
+                _channel_put(h, 1, slots);
+                _channel_put(h, 2, capacity);
+                for i in range(5) { _channel_put(h, 3 + i, 0) };
+                ok(h)
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn _channel_length(h: u64) -> u64 needs { native } {
+    _channel_get(h, wrap_add(8, _channel_get(h, 3)))
+}
+
+// Check both ring extents before inspecting the first live length.
+// A zero-capacity byte ring has just one possible cursor, zero.
+fn _channel_valid(h: u64) -> bool needs { native } {
+    let base = _channel_base(h);
+    if h / 281474976710656 != 17224 || base > 4194295 || cell(base) != h { false } else {
+        let slots = _channel_get(h, 1);
+        let capacity = _channel_get(h, 2);
+        match channel_cells(slots, capacity) {
+            ok(cells) {
+                let count = _channel_get(h, 4);
+                let used = _channel_get(h, 6);
+                let state = _channel_get(h, 7);
+                base <= wrap_sub(4194304, cells) &&
+                _channel_get(h, 3) < slots && count <= slots &&
+                _channel_get(h, 5) <= sat_sub(capacity, 1) && used <= capacity &&
+                state <= 2 && (state != 2 || count == 0) &&
+                (count != 0 || used == 0) && (count == 0 || _channel_length(h) <= used) &&
+                (count != 1 || _channel_length(h) == used)
+            }
+            err(code) { false }
+        }
+    }
+}
+
+fn channel_len(h: u64) -> result needs { native } {
+    if _channel_valid(h) { ok(_channel_get(h, 4) & 4194303) } else { err(22) }
+}
+
+fn channel_bytes(h: u64) -> result needs { native } {
+    if _channel_valid(h) { ok(_channel_get(h, 6) & 33554431) } else { err(22) }
+}
+
+fn channel_state(h: u64) -> result needs { native } {
+    if _channel_valid(h) { ok(_channel_get(h, 7) & 3) } else { err(22) }
+}
+
+// Closing preserves the backlog. Cancellation can interrupt a drain.
+fn channel_close(h: u64) -> result needs { native } {
+    if !_channel_valid(h) { err(22) } else {
+        if _channel_get(h, 7) == 2 { err(125) } else {
+            _channel_put(h, 7, 1);
+            ok(_channel_get(h, 4) & 4194303)
+        }
+    }
+}
+
+fn channel_cancel(h: u64) -> result needs { native } {
+    if !_channel_valid(h) { err(22) } else {
+        let count = _channel_get(h, 4);
+        _channel_put(h, 4, 0);
+        _channel_put(h, 6, 0);
+        _channel_put(h, 7, 2);
+        ok(count & 4194303)
+    }
+}
+
+fn _channel_data(h: u64) -> u64 needs { native } {
+    wrap_mul(8, wrap_add(wrap_add(_channel_base(h), 8), _channel_get(h, 1)))
+}
+
+// Check the caller's complete span against both workspace boundaries and
+// the whole channel reservation, including padding in the final cell.
+fn _channel_outside(h: u64, start: u64, size: u64) -> bool needs { native } {
+    let words = wrap_add(_channel_get(h, 2), 7) / 8;
+    let end = wrap_add(_channel_data(h), wrap_mul(words, 8));
+    start <= 33554432 && size <= wrap_sub(33554432, start) &&
+    (size == 0 || wrap_add(start, size) <= wrap_mul(_channel_base(h), 8) || start >= end)
+}
+
+// Both the cursor and the increment are at most the ring capacity.
+fn _channel_advance(cursor: u64, n: u64, capacity: u64) -> u64 {
+    let end = wrap_add(cursor, n);
+    if end >= capacity { wrap_sub(end, capacity) } else { end }
+}
+
+fn _channel_copy(h: u64, offset: u64, buffer: u64, n: u64, sending: bool) -> unit needs { native } {
+    let data = _channel_data(h);
+    let tail = wrap_sub(_channel_get(h, 2), offset);
+    let first = if tail < n { tail } else { n };
+    let rest = wrap_sub(n, first);
+    let at = wrap_add(data, offset);
+    let next = wrap_add(buffer, first);
+    if sending {
+        let copied = packed_copy(at, buffer, first);
+        if rest != 0 { let wrapped = packed_copy(data, next, rest); }
+    } else {
+        let copied = packed_copy(buffer, at, first);
+        if rest != 0 { let wrapped = packed_copy(next, data, rest); }
+    }
+}
+
+// All validation precedes the first write. A permanently oversized
+// message has a different outcome from temporary pressure on either ring.
+fn _channel_enqueue(h: u64, start: u64, size: u64) -> result needs { native } {
+    let slots = _channel_get(h, 1);
+    let capacity = _channel_get(h, 2);
+    let count = _channel_get(h, 4);
+    let used = _channel_get(h, 6);
+    if size > capacity { err(90) } else {
+        if count == slots || size > wrap_sub(capacity, used) { err(11) } else {
+            let slot = _channel_advance(_channel_get(h, 3), count, slots);
+            let offset = _channel_advance(_channel_get(h, 5), used, capacity);
+            _channel_copy(h, offset, start, size, true);
+            _channel_put(h, wrap_add(8, slot), size);
+            _channel_put(h, 4, wrap_add(count, 1));
+            _channel_put(h, 6, wrap_add(used, size));
+            ok(size & 33554431)
+        }
+    }
+}
+
+fn channel_try_send(h: u64, start: u64, size: u64) -> result needs { native } {
+    if !_channel_valid(h) || !_channel_outside(h, start, size) { err(22) } else {
+        let state = _channel_get(h, 7);
+        if state == 2 { err(125) } else {
+            if state == 1 { err(32) } else { _channel_enqueue(h, start, size) }
+        }
+    }
+}
+
+// An empty message is ok(0). Only an empty queue returns a status.
+fn _channel_front(h: u64) -> result needs { native } {
+    if _channel_get(h, 4) != 0 { ok(_channel_length(h) & 33554431) } else {
+        let state = _channel_get(h, 7);
+        if state == 2 { err(125) } else {
+            if state == 1 { err(61) } else { err(11) }
+        }
+    }
+}
+
+fn channel_peek(h: u64) -> result needs { native } {
+    if !_channel_valid(h) { err(22) } else { _channel_front(h) }
+}
+
+fn channel_try_recv(h: u64, dest: u64, limit: u64) -> result needs { native } {
+    if !_channel_valid(h) || !_channel_outside(h, dest, limit) { err(22) } else {
+        match _channel_front(h) {
+            ok(size) {
+                if size > limit { err(105) } else {
+                    let offset = _channel_get(h, 5);
+                    let slot = _channel_get(h, 3);
+                    _channel_copy(h, offset, dest, size, false);
+                    _channel_put(h, 3, _channel_advance(slot, 1, _channel_get(h, 1)));
+                    _channel_put(h, 4, wrap_sub(_channel_get(h, 4), 1));
+                    _channel_put(h, 5, _channel_advance(offset, size, _channel_get(h, 2)));
+                    _channel_put(h, 6, wrap_sub(_channel_get(h, 6), size));
+                    ok(size)
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}

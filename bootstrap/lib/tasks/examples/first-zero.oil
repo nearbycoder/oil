@@ -1,0 +1,95 @@
+// Find the earliest NUL byte across up to eight regular files. One tick
+// represents one byte per file. Check 4096 bytes ahead per turn and sleep
+// until the next block or the exact point at which a match can win.
+// Cells 0..60 belong to the group. Cells 64..71 hold lengths, 72..79
+// mark pending matches and 80 holds the exit status. Data starts at 128.
+fn checked(r: result) -> u64 needs { native } {
+    match r {
+        ok(v) { v }
+        err(code) { fault("scheduler error", code) }
+    }
+}
+
+fn settle_race(g: u64, t: u64, outcome: result) -> unit needs { native } {
+    let settled = checked(task_finish(g, t, outcome));
+    let cancelled = checked(task_cancel_all(g, 125));
+}
+
+fn scan_block(g: u64, t: u64, index: u64, base: u64, tick: u64, size: u64) -> unit needs { native } {
+    let remaining = sat_sub(size, tick);
+    let count = if remaining > 4096 { 4096 } else { remaining };
+    let stop = wrap_add(tick, count);
+    let first = fold i in range(count) with found = stop {
+        let pos = wrap_add(tick, i);
+        if found == stop && cell(wrap_add(base, pos)) == 0 { pos } else { found }
+    };
+    if first < stop {
+        let marked = put_cell(wrap_add(72, index), 1);
+        let pending = checked(task_sleep_until(g, t, wrap_add(first, 1)));
+    } else {
+        if stop < size {
+            let delayed = checked(task_sleep_until(g, t, stop));
+        } else {
+            let finished = checked(task_finish(g, t, ok(0)));
+        }
+    }
+}
+
+fn step(g: u64, t: u64, tick: u64) -> unit needs { native, args, fs } {
+    let index = checked(task_tag(g, t));
+    let base = wrap_add(128, wrap_mul(index, 262144));
+    let length = wrap_add(64, index);
+    if tick == 0 {
+        match file_read(arg(index), base, 262144) {
+            ok(size) {
+                let saved = put_cell(length, size);
+                scan_block(g, t, index, base, tick, size)
+            }
+            err(code) { settle_race(g, t, err(code)) }
+        }
+    } else {
+        if cell(wrap_add(72, index)) != 0 {
+            settle_race(g, t, ok(tick & 9223372036854775807))
+        } else {
+            scan_block(g, t, index, base, tick, cell(length))
+        }
+    }
+}
+
+fn collect(g: u64, t: u64) -> unit needs { native, args, stdout } {
+    let index = checked(task_tag(g, t));
+    let state = checked(task_state(g, t));
+    let payload = checked(task_join(g, t));
+    if state == 4 && payload != 0 {
+        write(arg(index));
+        write(" ");
+        print(wrap_sub(payload, 1));
+        let won = put_cell(80, 0);
+    };
+    if state == 5 {
+        write(arg(index));
+        write(" error ");
+        print(payload);
+        let failed = put_cell(80, 2);
+    }
+}
+
+fn main() -> unit needs { args, fs, native, stdout } {
+    if argc() == 0 || argc() > 8 {
+        let failed = fault_status("expected 1 to 8 files, got", argc(), 2);
+    };
+    let g = checked(task_group(0, argc()));
+    let no_match = put_cell(80, 1);
+    for i in range(argc()) { let spawned = checked(task_spawn(g, i)); };
+    while checked(task_count(g)) != 0 {
+        let done = checked(task_completed(g));
+        if done != 0 {
+            collect(g, done)
+        } else {
+            let now = checked(task_deadline(g));
+            let t = checked(task_next(g, now));
+            step(g, t, now)
+        }
+    };
+    process_exit(cell(80))
+}
