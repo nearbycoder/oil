@@ -35,7 +35,9 @@ specialized projection and column-total paths.
   operations and conditional expressions. A field assigned a number retains
   the original binary64 value after rebuilding the printable record.
 * Scalar associative arrays, `in`, `delete`, composite keys joined with
-  `SUBSEP`, `length`, `isarray`, `typeof`, `asort` and `asorti`. Iteration
+  `SUBSEP`, `length`, `isarray`, `typeof`, `asort` and `asorti`. Test a
+  composite key with `if ((region, month) in sales)`. Missing keys stay
+  absent and each component is evaluated once in source order. Iteration
   snapshots keys so the body can delete or replace the original array.
   Use a built-in `PROCINFO["sorted_in"]` order for predictable traversal.
   All ten combinations of index string or numeric order and value string,

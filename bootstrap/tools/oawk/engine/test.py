@@ -78,6 +78,19 @@ def numbers(rng):
     yield ['{print strtonum($1),strtonum($1 "")}'], b"0123\n045\n08\n0xff\n1.2e3\n"
 
 
+def composite_keys():
+    data = rows(["red 003", "red 3", "blue 003", "red 003", "blue 003"])
+    for script in [
+        '{if (($1,$2) in seen) print NR, seen[$1,$2]; seen[$1,$2]=NR} END{print length(seen)}',
+        '{a[$1,$2,NR]=1; print ($1,$2,NR) in a, ($1,$2,NR-1) in a, length(a)}',
+        'BEGIN{a[0,1]="ok"; print ((i++,i++) in a),i; delete a[0,1]; print ((0,1) in a),length(a)}',
+        'BEGIN{SUBSEP="::"; a["a::b"]=7; print (("a","b") in a); SUBSEP=""; print (("a","b") in a)}',
+        'BEGIN{a["bc",6]=1; print ((substr("abcd",2,2),2*3) in a), ((1+2) in a)}',
+        'BEGIN{print ((1,2) in a),length(a),isarray(a); print (0 && ((i++,i++) in a)),i+0}',
+    ]:
+        yield [script], data
+
+
 def flow():
     for body in [
         'a[1]=2; a[2]=3; for(k in a){delete a; a["xyz"]=1; total+=k} print total,length(a)',
@@ -167,7 +180,7 @@ def check(command):
     rng = random.Random(6533)
     env = dict(os.environ, LC_ALL="C")
     count = 0
-    for args, data in itertools.chain(expressions(rng), edited_fields(), types(), numbers(rng), flow(), patterns(rng), formatting(rng), sorting(rng)):
+    for args, data in itertools.chain(expressions(rng), edited_fields(), types(), numbers(rng), composite_keys(), flow(), patterns(rng), formatting(rng), sorting(rng)):
         expected = subprocess.run(["gawk", *args], input=data, capture_output=True, timeout=15, env=env)
         actual = subprocess.run([*command, *args], input=data, capture_output=True, timeout=20,
                                 env=dict(env, PATH=""))

@@ -606,7 +606,7 @@ fn ae_colon(lo: u64, hi: u64) -> u64 needs { native, stderr } {
     cell(2300028)
 }
 
-fn ae_build(p: u64) -> unit needs { native, stderr } {
+fn ae_build_expr(p: u64) -> unit needs { native, stderr } {
     ae_set(2300030,ae_at(p,6));
     ae_set(2300031,ae_at(p,7));
     while ae_kind(cell(2300030)) == 40 && wrap_add(ae_pair(cell(2300030)),1) == cell(2300031) {
@@ -645,7 +645,12 @@ fn ae_build(p: u64) -> unit needs { native, stderr } {
             if t == lo {
                 ae_put(p,1,ae_job(next,hi,depth))
             } else {
-                ae_put(p,1,ae_job(lo,t,depth));
+                let left = ae_job(lo,t,depth);
+                ae_put(p,1,left);
+                if op == 275 && ae_kind(lo) == 40 && ae_after(lo) == t
+                    && ae_find(wrap_add(lo,1),wrap_sub(t,1),44) < wrap_sub(t,1) {
+                    ae_set(left,281)
+                };
                 if op == 63 {
                     let colon = ae_colon(next,hi);
                     ae_put(p,2,ae_job(next,colon,depth));
@@ -656,6 +661,15 @@ fn ae_build(p: u64) -> unit needs { native, stderr } {
             }
         }
     }
+}
+fn ae_build(p: u64) -> unit needs { native, stderr } {
+    // Only the left operand of "in" admits a parenthesized key list.
+    // Preserve the list links and share the subscript evaluator.
+    if cell(p) == 281 {
+        let lo = wrap_add(ae_at(p,6),1);
+        let hi = wrap_sub(ae_at(p,7),1);
+        ae_put(p,1,ae_list(lo,hi,wrap_add(ae_at(p,8),1)))
+    } else { ae_build_expr(p) }
 }
 fn ae_expression(lo: u64, hi: u64) -> u64 needs { native, stderr } {
     let root = ae_job(lo,hi,0);
@@ -1795,7 +1809,7 @@ fn ae_call(t: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
 }
 
 fn ae_list_value(frame: u64, expr: u64, mode: u64, state: u64) -> unit needs { native, stdout } {
-    let array = cell(expr) == 91;
+    let array = cell(expr) == 91 || cell(expr) == 281;
     let token = ae_at(expr,5);
     if state == 0 {
         ae_put(frame,5,ae_at(expr,1));
@@ -1825,8 +1839,11 @@ fn ae_list_value(frame: u64, expr: u64, mode: u64, state: u64) -> unit needs { n
         ae_push(item,pass)
     } else {
         if array {
-            let place = ae_key(ae_location(expr),ae_at(frame,7),mode != 4);
-            ae_return(ae_read(place,mode))
+            let key = ae_at(frame,7);
+            if cell(expr) == 281 { ae_return(key) } else {
+                let place = ae_key(ae_location(expr),key,mode != 4);
+                ae_return(ae_read(place,mode))
+            }
         } else {
             ae_return(ae_call(token,ae_at(frame,7),ae_at(frame,6)))
         }
@@ -1881,7 +1898,7 @@ fn ae_step(frame: u64) -> unit needs { native, stdout } {
     if op >= 256 && op <= 259 {
         ae_return(ae_operand_value(expr,mode))
     } else {
-        if op == 40 || op == 91 {
+        if op == 40 || op == 91 || op == 281 {
             ae_list_value(frame,expr,mode,state)
         } else {
             if state == 0 {
