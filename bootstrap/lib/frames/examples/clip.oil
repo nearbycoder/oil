@@ -1,0 +1,77 @@
+// Keep the first eight bytes of each binary message. Cells 0 and 1
+// hold the cursor and buffered length, bytes 16..27 hold one reply.
+const INPUT: u64 = 32;
+const LIMIT: u64 = 4096;
+const CAPACITY: u64 = LIMIT + FRAME_HEADER;
+
+fn io(status: result) -> u64 needs { native } {
+    match status {
+        ok(count) {
+            count
+        }
+        err(code) {
+            fault("frame I/O error", code)
+        }
+    }
+}
+
+// Retain only the unfinished suffix. A complete, permitted message fits
+// in CAPACITY, so an incomplete one always leaves room for another read.
+fn refill(missing: u64) -> bool needs { native, stdin } {
+    let left = wrap_sub(cell(1), cell(0));
+    let kept = packed_copy(INPUT, wrap_add(INPUT, cell(0)), left);
+    let n = io(packed_read(wrap_add(INPUT, kept), wrap_sub(CAPACITY, kept)));
+    if n == 0 && kept != 0 {
+        let failed = fault("truncated frame, missing bytes", missing);
+    };
+    let start = put_cell(0, 0);
+    let end = put_cell(1, wrap_add(kept, n));
+    n != 0
+}
+
+fn step() -> bool needs { native, stdin, stdout } {
+    let input = packed_slice(INPUT, cell(1));
+    match frame_read(input, cell(0), LIMIT) {
+        ok(frame) {
+            let n = if frame.size > 8 {
+                8
+            } else {
+                frame.size
+            };
+            let prefix = subslice(input, frame.payload, n);
+            match frame_write(packed_slice(16, 12), 0, prefix, 8) {
+                ok(reply) {
+                    let written = io(packed_write(16, reply.next));
+                }
+                err(problem) {
+                    process_exit(2)
+                }
+            };
+            let consumed = put_cell(0, frame.next);
+            true
+        }
+        err(problem) {
+            match problem {
+                FrameError.Incomplete(missing) {
+                    refill(missing)
+                }
+                FrameError.Malformed(size) {
+                    let failed = fault("frame exceeds limit", size);
+                    false
+                }
+                FrameError.Full(missing) {
+                    process_exit(2);
+                    false
+                }
+                FrameError.Invalid(code) {
+                    process_exit(2);
+                    false
+                }
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    while step() {}
+}

@@ -1,0 +1,227 @@
+const MAX: u64 = 18446744073709551615;
+
+fn check(condition: bool, reason: bytes, at: u64) -> unit needs { native } {
+    if !condition {
+        let failed = fault(reason, at);
+    }
+}
+
+fn accept(r: result<FrameSpan, FrameError>, at: u64, size: u64) -> u64 needs { native } {
+    match r {
+        ok(span) {
+            check(span.payload == wrap_add(at, 4) && span.size == size, "wrong payload", at);
+            check(span.next == wrap_add(span.payload, size), "wrong cursor", at);
+            span.next
+        }
+        err(problem) {
+            fault("expected complete frame", at)
+        }
+    }
+}
+
+fn expect(problem: FrameError, kind: bytes, detail: u64) -> unit needs { native } {
+    let same = match problem {
+        FrameError.Invalid(code) {
+            equal(kind, "invalid") && code == detail
+        }
+        FrameError.Incomplete(n) {
+            equal(kind, "incomplete") && n == detail
+        }
+        FrameError.Malformed(n) {
+            equal(kind, "malformed") && n == detail
+        }
+        FrameError.Full(n) {
+            equal(kind, "full") && n == detail
+        }
+    };
+    check(same, kind, detail)
+}
+
+fn reject(r: result<FrameSpan, FrameError>, kind: bytes, detail: u64) -> unit needs { native } {
+    match r {
+        err(problem) {
+            expect(problem, kind, detail)
+        }
+        ok(span) {
+            let failed = fault("unexpected complete frame", span.next);
+        }
+    }
+}
+
+// Independent wire bytes. The first frame contains every byte once.
+// Keep the entire packet in memory even when showing the reader a prefix.
+fn prefixes() -> unit needs { native } {
+    for i in range(270) {
+        let zero = packed_set(i, 0);
+    };
+    let high = packed_set(5, 1);
+    for i in range(256) {
+        let body = packed_set(7 + i, i);
+    };
+    let tail = packed_set(269, 255);
+    borrow input = packed_slice(2, 268);
+    for n in range(260) {
+        let visible = subslice(input, 0, n + 1);
+        let missing = if n < 4 {
+            4 - n
+        } else {
+            260 - n
+        };
+        reject(frame_read(visible, 1, 256), "incomplete", missing)
+    };
+    reject(frame_read(subslice(input, 0, 5), 1, 255), "malformed", 256);
+    reject(frame_read(input, 1, 0), "malformed", 256);
+    let next = accept(frame_read(input, 1, 256), 1, 256);
+    let last = accept(frame_read(input, next, 0), 261, 0);
+    reject(frame_read(input, last, MAX), "incomplete", 1);
+    for i in range(256) {
+        check(packed_get(7 + i) == i, "read changed byte", i)
+    }
+}
+
+fn unchanged() -> unit needs { native } {
+    for i in range(48) {
+        check(packed_get(i) == 101 + i, "rejected write changed byte", i)
+    }
+}
+
+fn bounds() -> unit needs { native } {
+    for i in range(48) {
+        let saved = packed_set(i, 101 + i);
+    };
+    let output = packed_slice(3, 24);
+    let source = packed_slice(33, 11);
+    let bad = subslice(output, 23, 2);
+    for n in range(15) {
+        reject(frame_write(subslice(output, 0, 1 + n), 1, source, 11), "full", 15 - n);
+        unchanged();
+        reject(frame_write_within(output, 24 - n, 0, 11, MAX), "full", 15 - n);
+        unchanged()
+    };
+    reject(frame_read(bad, 0, MAX), "invalid", 22);
+    reject(frame_write(bad, 0, source, MAX), "invalid", 22);
+    reject(frame_write(output, 0, subslice(source, 1, 11), MAX), "invalid", 22);
+    reject(frame_write_within(output, 1, 14, 11, MAX), "invalid", 22);
+    reject(frame_write_within(output, 1, MAX, 0, MAX), "invalid", 22);
+    reject(frame_write_within(output, 1, 0, MAX, MAX), "invalid", 22);
+    reject(frame_read(output, MAX, MAX), "invalid", 34);
+    reject(frame_write(output, MAX, source, MAX), "invalid", 34);
+    reject(frame_write_within(output, 25, 0, 11, MAX), "invalid", 34);
+    reject(frame_write(output, 0, source, 10), "malformed", 11);
+    reject(frame_write_within(output, 0, 1, 11, 10), "malformed", 11);
+    reject(frame_write(output, 24, source, 0), "malformed", 11);
+    unchanged();
+    let next = accept(frame_write(output, 9, source, 11), 9, 11);
+    check(next == 24, "exact fit", next);
+    for i in range(48) {
+        let want = if i < 12 || i >= 27 {
+            101 + i
+        } else {
+            if i < 15 {
+                0
+            } else {
+                if i == 15 {
+                    11
+                } else {
+                    118 + i
+                }
+            }
+        };
+        check(packed_get(i) == want, "disjoint write", i)
+    }
+}
+
+// Model a move using the original byte index. Cover every legal placement
+// in a 16-byte view, including overlap with both the length and the body.
+fn moves() -> unit needs { native } {
+    let page = packed_slice(1, 16);
+    for n in range(13) {
+        for at in range(13 - n) {
+            for src in range(17 - n) {
+                for i in range(18) {
+                    let saved = packed_set(i, 200 + i);
+                };
+                let end = accept(frame_write_within(page, at, src, n, n), at, n);
+                for i in range(18) {
+                    let want = if i <= at || i > end {
+                        200 + i
+                    } else {
+                        if i < at + 4 {
+                            0
+                        } else {
+                            if i == at + 4 {
+                                n
+                            } else {
+                                wrap_add(201 + src, wrap_sub(i, at + 5))
+                            }
+                        }
+                    };
+                    check(packed_get(i) == want, "overlapping write", i)
+                }
+            }
+        }
+    }
+}
+
+// Distinct length digits expose byte-order mistakes. Check both buffers
+// directly, without decoding the output with frame_read.
+fn large_copy() -> unit needs { native } {
+    for i in range(66051) {
+        let saved = packed_set(i + 1, i & 255);
+        let poison = packed_set(i + 70005, (i & 255) ^ 255);
+    };
+    let payload = packed_slice(1, 66051);
+    let output = packed_slice(70001, 66055);
+    let next = accept(frame_write(output, 0, payload, 66051), 0, 66051);
+    check(
+        packed_get(70001) == 0 && packed_get(70002) == 1 && packed_get(70003) == 2 &&
+            packed_get(70004) == 3,
+        "length digits",
+        next
+    );
+    for i in range(66051) {
+        check(packed_get(i + 1) == (i & 255), "source changed", i);
+        check(packed_get(i + 70005) == (i & 255), "payload copy", i)
+    }
+}
+
+fn limits() -> unit needs { native } {
+    let page = packed_slice(0, 33554432);
+    let end = packed_slice(33554432, 0);
+    reject(frame_read(end, 0, MAX), "incomplete", 4);
+    reject(frame_write(end, 0, packed_slice(1, 0), MAX), "full", 4);
+    let next = accept(frame_write(page, 33554428, end, 0), 33554428, 0);
+    let last = accept(frame_read(page, 33554428, 0), 33554428, 0);
+    check(next == last && last == 33554432, "workspace end", last);
+    let full = accept(frame_write_within(page, 0, 4, 33554428, MAX), 0, 33554428);
+    check(
+        packed_get(0) == 1 && packed_get(1) == 255 && packed_get(2) == 255 &&
+            packed_get(3) == 252,
+        "largest prefix",
+        full
+    );
+    let n = accept(frame_read(page, 0, MAX), 0, 33554428);
+    let low = packed_set(3, 253);
+    reject(frame_read(page, 0, MAX), "malformed", 33554429);
+    reject(frame_write_within(page, 0, 0, 33554429, MAX), "malformed", 33554429);
+    for i in range(4) {
+        let high = packed_set(i, 255);
+    };
+    reject(frame_read(page, 0, MAX), "malformed", 4294967295);
+    match frame_size(MAX, MAX) {
+        ok(size) {
+            let failed = fault("wrapped size", size);
+        }
+        err(problem) {
+            expect(problem, "malformed", MAX)
+        }
+    }
+}
+
+fn main() -> unit needs { native } {
+    prefixes();
+    bounds();
+    moves();
+    large_copy();
+    limits()
+}

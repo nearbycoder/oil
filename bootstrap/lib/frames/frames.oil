@@ -1,0 +1,168 @@
+// Match streams and reactor: a big-endian u32 length and that many bytes.
+// Offsets are relative to the caller's slice. No borrowed view escapes.
+const FRAME_HEADER: u64 = 4;
+const FRAME_MAX_PAYLOAD: u64 = 33554432 - FRAME_HEADER;
+record FrameSpan(payload: u64, size: u64, next: u64);
+enum FrameError {
+    Invalid(u64), Incomplete(u64), Malformed(u64), Full(u64)
+}
+
+// Reject a frame that could never fit even after compacting the input.
+fn frame_size(size: u64, limit: u64) -> result<u64, FrameError> {
+    if size > limit || size > FRAME_MAX_PAYLOAD {
+        err(FrameError.Malformed(size))
+    } else {
+        ok(wrap_add(size, FRAME_HEADER))
+    }
+}
+
+// The end cursor is valid, including on an empty slice.
+private fn remaining(borrow data: slice, at: u64) -> result<u64, FrameError> {
+    if !slice_valid(data) {
+        err(FrameError.Invalid(22))
+    } else {
+        if at > slice_len(data) {
+            err(FrameError.Invalid(34))
+        } else {
+            ok(wrap_sub(slice_len(data), at))
+        }
+    }
+}
+
+// Preserve slice access errors across the typed result boundary.
+private fn checked(access: result) -> result<u64, FrameError> {
+    match access {
+        ok(value) {
+            ok(value)
+        }
+        err(code) {
+            err(FrameError.Invalid(code))
+        }
+    }
+}
+
+// Four base-256 digits fit in 32 bits.
+private fn read_length(borrow header: slice) -> result<u64, FrameError> needs { native } {
+    fold i in range(FRAME_HEADER) with state = ok(0) {
+        let n = try state;
+        let byte = try checked(slice_get(header, i));
+        ok(wrap_mul(n, 256) | byte)
+    }
+}
+
+// Share limit checks and cursor arithmetic between reads and writes.
+// Form end offsets only after the entire frame fits in the suffix.
+private fn fit(
+    at: u64,
+    left: u64,
+    size: u64,
+    limit: u64,
+    writing: bool
+) -> result<FrameSpan, FrameError> {
+    let total = try frame_size(size, limit);
+    if total > left {
+        let missing = wrap_sub(total, left);
+        if writing {
+            err(FrameError.Full(missing))
+        } else {
+            err(FrameError.Incomplete(missing))
+        }
+    } else {
+        ok(FrameSpan(wrap_add(at, FRAME_HEADER), size, wrap_add(at, total)))
+    }
+}
+
+// Check the limit as soon as the header is present. Incomplete reports
+// bytes missing from the header or, once known, the entire frame.
+fn frame_read(
+    borrow data: slice,
+    at: u64,
+    limit: u64
+) -> result<FrameSpan, FrameError> needs { native } {
+    let left = try remaining(data, at);
+    if left < FRAME_HEADER {
+        err(FrameError.Incomplete(wrap_sub(FRAME_HEADER, left)))
+    } else {
+        let size = try read_length(subslice(data, at, FRAME_HEADER));
+        fit(at, left, size, limit, false)
+    }
+}
+
+// Preflight both complete spans before any store. Subsequent indices
+// stay in those spans and every byte comes from a load or a mask.
+private fn plan_write(
+    borrow data: slice,
+    at: u64,
+    borrow payload: slice,
+    limit: u64
+) -> result<FrameSpan, FrameError> {
+    let left = try remaining(data, at);
+    if !slice_valid(payload) {
+        err(FrameError.Invalid(22))
+    } else {
+        fit(at, left, slice_len(payload), limit, true)
+    }
+}
+
+// Only write a header after a successful preflight and payload copy.
+private fn write_header(
+    data: slice,
+    at: u64,
+    span: FrameSpan
+) -> result<FrameSpan, FrameError> needs { native } {
+    let header = subslice(data, at, FRAME_HEADER);
+    let a = try checked(slice_put(header, 0, span.size / 16777216));
+    let b = try checked(slice_put(header, 1, (span.size / 65536) & 255));
+    let c = try checked(slice_put(header, 2, (span.size / 256) & 255));
+    let d = try checked(slice_put(header, 3, span.size & 255));
+    ok(span)
+}
+
+// Use disjoint slices here. For a shared buffer use frame_write_within.
+fn frame_write(
+    data: slice,
+    at: u64,
+    borrow payload: slice,
+    limit: u64
+) -> result<FrameSpan, FrameError> needs { native } {
+    let span = try plan_write(data, at, payload, limit);
+    let target = subslice(data, span.payload, span.size);
+    let copied: result<u64, FrameError> = fold i in range(span.size) with state = ok(0) {
+        let previous = try state;
+        let byte = try checked(slice_get(payload, i));
+        checked(slice_put(target, i, byte))
+    };
+    let done = try copied;
+    write_header(data, at, span)
+}
+
+// Like memmove, choose the direction before copying. Write the length
+// last because the incoming bytes may also overlap the header.
+fn frame_write_within(
+    data: slice,
+    at: u64,
+    from: u64,
+    size: u64,
+    limit: u64
+) -> result<FrameSpan, FrameError> needs { native } {
+    let payload = subslice(data, from, size);
+    let span = try plan_write(data, at, payload, limit);
+    let count = if from == span.payload {
+        0
+    } else {
+        size
+    };
+    let target = subslice(data, span.payload, size);
+    let copied: result<u64, FrameError> = fold i in range(count) with state = ok(0) {
+        let previous = try state;
+        let j = if from < span.payload {
+            wrap_sub(wrap_sub(size, 1), i)
+        } else {
+            i
+        };
+        let byte = try checked(slice_get(payload, j));
+        checked(slice_put(target, j, byte))
+    };
+    let done = try copied;
+    write_header(data, at, span)
+}
