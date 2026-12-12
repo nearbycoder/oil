@@ -95,8 +95,13 @@
       "fixedArrays": {
         "kind": "syntax",
         "element": "u64",
+        "wordsPerElement": 1,
         "minLength": 1,
         "maxLength": 8,
+        "maxArrayWords": 8,
+        "maxArgumentWords": 16,
+        "maxLocalSlots": 64,
+        "resultTag": {"argumentWords": 0, "localSlots": 1},
         "immutable": true,
         "indexBase": 0,
         "localConstantIndex": false,
@@ -112,6 +117,49 @@
             "hit": "ok(copy)",
             "miss": "err(index)",
             "evaluatesReplacementOnMiss": true
+          }
+        },
+        "optionElements": {
+          "syntax": "[option<T>; N]",
+          "payloadTypes": ["u64", "bool", "bytes"],
+          "wordsPerElement": 2,
+          "minLength": 1,
+          "maxLength": 4,
+          "maxResultLength": 3,
+          "literalInference": "firstElement",
+          "unboundNone": "compileError",
+          "functionTypeParameter": false,
+          "nestedOptions": false,
+          "recordField": false,
+          "enumPayload": false,
+          "optionPayload": false,
+          "export": false,
+          "operations": {
+            "a[K]": {"index": "constant", "returns": "option<T>", "miss": "compileError"},
+            "array_with": {"index": "constant", "returns": "[option<T>; N]", "hit": "copy", "miss": "compileError"},
+            "array_get": {"index": "u64", "returns": "result<option<T>, u64>", "hit": "ok(value)", "miss": "err(index)"},
+            "array_set": {
+              "index": "u64",
+              "maxLength": 3,
+              "returns": "result<[option<T>; N], u64>",
+              "hit": "ok(copy)",
+              "miss": "err(index)",
+              "evaluatesReplacementOnMiss": true
+            }
+          },
+          "examples": {
+            "states": {
+              "source": "fn main() -> unit needs { stdout } {\n    let labels: [option<bytes>; 2] = [none, some(\"\")];\n    for i in range(3) {\n        match array_get(labels, i) {\n            ok(item) { match item { some(s) { print(len(s)) } none { print(\"missing\") } } }\n            err(index) { write(\"miss \"); print(index) }\n        }\n    }\n}",
+              "stdout": "missing\n0\nmiss 2\n"
+            },
+            "unbound": {
+              "source": "fn main() -> unit { let a = [none, some(false)]; }",
+              "diagnostic": "cannot infer option payload"
+            },
+            "wideUpdate": {
+              "source": "fn main() -> unit { let a = [some(0), none, none, none]; let r = array_set(a, 0, none); }",
+              "diagnostic": "array_set result supports at most 3 option elements"
+            }
           }
         }
       }
@@ -140,7 +188,7 @@
       "lowering": {
         "oarray": {
           "localConstantIndex": true,
-          "additionalElements": ["i64", "bool", "option<u64>", "option<bool>", "option<bytes>", "record"],
+          "additionalElements": ["i64", "bool", "record"],
           "maxArrayWords": 8,
           "maxPayloadWords": 7
         },

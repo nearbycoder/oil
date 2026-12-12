@@ -15,6 +15,11 @@ import subprocess
 BOOT = Path(__file__).resolve().parents[2]
 MAIN = "fn main()->unit{}"
 MAX = 2**64 - 1
+OPTION_SAMPLES = {
+    "u64": ("42", "print(x)"),
+    "bool": ("true", "if x{print(42)}"),
+    "bytes": ('"42"', "print(x)"),
+}
 
 
 def run(command, cwd, status=0, *, data=b"", error=False, env=None, wasm_message=None):
@@ -147,7 +152,7 @@ def generics(profile, dialect, driver):
             yield label, box + f"fn f<T>(x:{signature})->unit{{}}" + MAIN, "invalid option payload type"
 
 
-def option_results(result, name, driver):
+def option_results(result, family, driver):
     """Check direct option successes independently of record fields and oarray."""
     cases = runpy.run_path(str(BOOT / "tests/result-option-cross/cases.py"))
     spec = result["optionSuccess"]
@@ -166,7 +171,7 @@ def option_results(result, name, driver):
         yield "result-option-" + label, direct[label], expected
 
     # Match the advertised pairs to the independent lookup programs.
-    if set(spec["payloadTypes"]) != direct.keys() - {"flow", "slots"}:
+    if set(spec["payloadTypes"]) != {kind for kind, *_ in cases["PAYLOADS"]}:
         raise AssertionError(spec["payloadTypes"])
     if spec["syntax"] != f'result<{spec["tryBinds"]}, {spec["requiresError"]}>':
         raise AssertionError(spec)
@@ -184,7 +189,6 @@ def option_results(result, name, driver):
         if spec[key] is not False:
             raise AssertionError(key)
 
-    family = "wasm" if name.startswith("wasm") else "pe" if name == "windows-x64" else "native"
     for label, marked, message in cases["rejections"](family, direct):
         before, after = marked.split("@")
         yield "bad-result-option-" + label, before + after, message
@@ -200,6 +204,72 @@ def option_results(result, name, driver):
         yield "result-option-abstract", source + MAIN, "invalid option payload type"
         source = "fn f<T>(x:T)->result<option<bool>,T>{ok(none)}"
         yield "result-error-abstract", source + MAIN, "invalid result payload type"
+
+
+def option_arrays(dialect, family):
+    fixed = dialect["fixedArrays"]
+    if fixed is None:
+        # Rust rejects both annotations and inferred literals at the opening bracket.
+        for kind, (value, _) in OPTION_SAMPLES.items():
+            yield "option-type-" + kind, f"fn f(a:[option<{kind}>;1])->unit{{}}" + MAIN, "unknown type '['"
+            source = f"fn main()->unit{{let a=[some({value})];}}"
+            yield "option-literal-" + kind, source, "expected an expression"
+        return
+
+    spec = fixed["optionElements"]
+    result = dialect["result"]
+    if (set(spec["payloadTypes"]) != OPTION_SAMPLES.keys()
+            or spec["payloadTypes"] != result["optionSuccess"]["payloadTypes"]
+            or spec["syntax"] != "[option<T>; N]" or spec["minLength"] != 1
+            or spec["literalInference"] != "firstElement" or spec["unboundNone"] != "compileError"):
+        raise AssertionError(spec)
+    for key in ("functionTypeParameter", "nestedOptions", "recordField", "enumPayload", "optionPayload", "export"):
+        if spec[key] is not False:
+            raise AssertionError(key)
+
+    # slots.oil fills both budgets, then the shared rejections add one word.
+    # Eight four-element arrays are live in full. In pair there are eight
+    # three-element results, a four-word tail and a copy of the tail.
+    words, tag = spec["wordsPerElement"], fixed["resultTag"]
+    full, payload = 4 * words, 3 * words
+    if (fixed["maxLength"] * fixed["wordsPerElement"] != fixed["maxArrayWords"]
+            or full != fixed["maxArrayWords"] or spec["maxLength"] != 4
+            or spec["maxResultLength"] != result["maxPayloadWords"] // words
+            or 2 * full != fixed["maxArgumentWords"] or 8 * full != fixed["maxLocalSlots"]
+            or 2 * (payload + tag["argumentWords"]) + 4 != fixed["maxArgumentWords"]
+            or 8 * (payload + tag["localSlots"]) + 8 != fixed["maxLocalSlots"]):
+        raise AssertionError(fixed)
+
+    # Only the element type and checked update limit change from u64 arrays.
+    returns = {
+        "a[K]": result["optionSuccess"]["tryBinds"],
+        "array_with": spec["syntax"],
+        "array_get": result["optionSuccess"]["syntax"],
+        "array_set": f'result<{spec["syntax"]}, {result["arraySuccessRequiresError"]}>',
+    }
+    for op, ty in returns.items():
+        expected = dict(fixed["operations"][op], returns=ty)
+        if op == "array_set":
+            expected["maxLength"] = spec["maxResultLength"]
+        if spec["operations"][op] != expected:
+            raise AssertionError((op, spec["operations"][op], expected))
+
+    yield from examples("option-array-example-", spec["examples"])
+    cases = runpy.run_path(str(BOOT / "tests/option-array-cross/cases.py"))
+    for label, source, expected in chain(cases["programs"](), cases["direct"](family == "native")):
+        yield "option-array-" + label, source, expected
+    for label, marked, message in cases["rejections"](family):
+        before, after = marked.split("@")
+        yield "bad-option-array-" + label, before + after + "\n" + MAIN, message
+
+    field = {"native": "expected integer, bool, option or type parameter field",
+             "pe": "expected integer, bool or option field", "wasm": "expected scalar field"}
+    yield "option-array-field", "record Row(a:[option<bool>;1]);" + MAIN, field[family]
+    for inner in ("unit", "Row"):
+        source = f"record Row(n:u64);fn f(a:[option<{inner}>;1])->unit{{}}"
+        yield "option-array-inner-" + inner, source + MAIN, "invalid option payload type"
+    source = f"fn f(r:result<[option<bool>;1],u64[0..={MAX}]>)->unit{{}}"
+    yield "option-array-ranged-error", source + MAIN, "invalid result payload type"
 
 
 def arrays(spec):
@@ -319,9 +389,6 @@ def extensions(lowering):
     elements = {
         "i64": ("-42", "print(a[0])"),
         "bool": ("true", "if a[0]{print(42)}"),
-        "option<u64>": ("some(42)", "match a[0]{some(x){print(x)}none{}}"),
-        "option<bool>": ("some(true)", "match a[0]{some(x){if x{print(42)}}none{}}"),
-        "option<bytes>": ('some("42")', "match a[0]{some(x){print(x)}none{}}"),
         "record": ("R(42)", "print(a[0].n)"),
     }
     for i, kind in enumerate(lowering["oarray"]["additionalElements"]):
@@ -329,6 +396,14 @@ def extensions(lowering):
         element = "R" if kind == "record" else kind
         source = "record R(n:u64);fn main()->unit needs{stdout}{" + f"let a:[{element};1]=[{value}];{body}}}"
         yield "oarray", f"element-{i}", source, b"-42\n" if kind == "i64" else b"42\n"
+    # Option elements are native. A local constant index still needs lowering.
+    for kind, (value, body) in OPTION_SAMPLES.items():
+        yield "oarray", "local-" + kind, f"""
+            fn main()->unit needs{{stdout}}{{
+                let a:[option<{kind}>;1]=[some({value})];let i=0;
+                match a[i]{{some(x){{{body}}}none{{}}}}
+            }}
+        """, b"42\n"
     ranking = (BOOT / "tools/oprotocol/ranking.oprotocol").read_text()
     yield "oprotocol", "ranking", ranking, b"High bid 42\nOpen route in minutes 9\n"
 
@@ -387,8 +462,9 @@ def exercise(profile, tmp, name, command, runner, target=None):
     strict = name in ("linux", "macos-arm64")
     magic = {"windows-x64": b"MZ", "macos-arm64": b"\xcf\xfa\xed\xfe"}
     accepted = rejected = 0
+    family = "wasm" if name.startswith("wasm") else "pe" if name == "windows-x64" else "native"
     cases = chain(programs(profile["constants"], dialect, strict), generics(profile, dialect, driver),
-                  option_results(dialect["result"], name, driver))
+                  option_results(dialect["result"], family, driver), option_arrays(dialect, family))
     if name == "linux":
         cases = chain(cases, lowering_programs(driver, work, runner, target))
     for label, text, expected in cases:
@@ -423,7 +499,7 @@ def exercise(profile, tmp, name, command, runner, target=None):
     print(f"{work.name} language probes: {accepted} {action}, {rejected} rejected")
 
 
-def verify(profile, tmp, seed, guest, emulator, rust):
+def verify(profile, tmp, seed, guest, emulator, rust, guest_seed=None):
     if profile["schema"] != "oil.profile.language.v1" or profile["ok"] is not True:
         raise AssertionError(profile)
     host = {"x86_64": "linux-x64", "aarch64": "linux-arm64"}[platform.machine()]
@@ -431,7 +507,8 @@ def verify(profile, tmp, seed, guest, emulator, rust):
         raise AssertionError(profile["drivers"]["linux"])
     exercise(profile, tmp, "linux", [seed], [], host)
     if emulator:
-        exercise(profile, tmp, "linux", [emulator, BOOT / "seeds" / f"oil-{guest}"], [emulator], guest)
+        compiler = guest_seed.resolve() if guest_seed else BOOT / "seeds" / f"oil-{guest}"
+        exercise(profile, tmp, "linux", [emulator, compiler], [emulator], guest)
 
     targets = BOOT / "targets"
     pe, wasm = tmp / "pe", tmp / "wasm-generator"

@@ -51,7 +51,8 @@ def verify(binary, language, emulator=None):
     types = sorted({row["returns"] for row in rows})
     for ret in types:
         query("returns", ret, matches=[row for row in rows if row["returns"] == ret])
-    for ret in ("", "u", "U64", "result<u64,u64>", "result<option<bool>,u64>", "unknown"):
+    for ret in ("", "u", "U64", "result<u64,u64>", "result<option<bool>,u64>",
+                "[option<bool>;1]", "result<[option<bool>;1],u64>", "unknown"):
         query("returns", ret, error="unknown_type")
 
     filters = {tuple(row["needs"]) for row in rows} | {(cap,) for cap in caps}
@@ -78,8 +79,15 @@ def verify(binary, language, emulator=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("seed", type=Path, help="Linux seed for the current CPU")
+    parser.add_argument("--guest-seed", type=Path, help="Linux seed for the other CPU when testing with QEMU")
     parser.add_argument("--rust", type=Path, help="Require Rust CLI probes with this binary")
     args = parser.parse_args()
+    if platform.machine() == "x86_64":
+        target, emulator = "linux-arm64", os.environ.get("QEMU_AARCH64")
+    else:
+        target, emulator = "linux-x64", os.environ.get("QEMU_X86_64")
+    if args.guest_seed and not emulator:
+        parser.error("--guest-seed requires QEMU_AARCH64 on x64 or QEMU_X86_64 on ARM64")
     seed = args.seed.resolve()
     subprocess.run([sys.executable, HERE / "generate.py", "--check"], check=True)
     language = json.loads((HERE / "language.json").read_bytes())
@@ -88,12 +96,8 @@ if __name__ == "__main__":
         build = [seed, "build", "--must-use", "--strict-borrows", HERE / "profile.oil", "-o"]
         subprocess.run([*build, binary], check=True, timeout=15)
         verify(binary, language)
-        if platform.machine() == "x86_64":
-            target, emulator = "linux-arm64", os.environ.get("QEMU_AARCH64")
-        else:
-            target, emulator = "linux-x64", os.environ.get("QEMU_X86_64")
         if emulator:
             cross = binary.with_name(f"profile-{target}")
             subprocess.run([*build, cross, "--target", target], check=True, timeout=15)
             verify(cross, language, emulator)
-        probes.verify(language, binary.parent, seed, target, emulator, args.rust)
+        probes.verify(language, binary.parent, seed, target, emulator, args.rust, args.guest_seed)

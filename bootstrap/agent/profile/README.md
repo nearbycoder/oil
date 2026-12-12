@@ -25,8 +25,8 @@ It does not inspect an installed compiler. The other commands keep their
 `oil.profile.v1` replies, including the Linux effect names in `capabilities`.
 
 Select a key in `drivers`, then use its `dialect` to look up the language
-rules in `dialects`. For example, to find the checked update limit on Windows
-with jq, run
+rules in `dialects`. For example, to find the checked update limit for
+arrays of `u64` on Windows with jq, run
 
 ```sh
 "$profile" language | jq '.dialects[.drivers["windows-x64"].dialect].fixedArrays.operations.array_set'
@@ -65,9 +65,56 @@ For Linux and Apple silicon, the argument arrays enable `--must-use` and
   The [payload limit](../../tests/typed/) applies to each arm separately.
   One word holds the tag, leaving seven words for a bootstrap array success.
 * `drivers.linux.lowering` lists separate source transformations.
-  [oarray](../../tools/oarray/) adds local constant indices and more element
-  types within its word limits. [oprotocol](../../tools/oprotocol/) specializes
-  static protocols. Pass the transformed source to the Linux compiler.
+  [oarray](../../tools/oarray/) adds local constant indices and arrays of
+  `i64`, `bool` or records within its word limits.
+  [oprotocol](../../tools/oprotocol/) specializes static protocols.
+  Pass the transformed source to the Linux compiler.
+
+## Arrays of scalar options
+
+Linux, Apple silicon, Windows and both Wasm modes accept
+[`[option<T>; N]`](../../tests/option-arrays/) directly. Read
+`fixedArrays.optionElements` for their lengths and operations. The
+outer `fixedArrays.element`, length limits and operations describe
+`u64` arrays. Rust has `fixedArrays: null` and rejects both array types
+and array literals.
+
+This query extracts a program that prints `missing`, `0` and `miss 2`
+on separate lines.
+
+```sh
+"$profile" language | jq -r '.dialects[.drivers.linux.dialect].fixedArrays.optionElements.examples.states.source'
+```
+
+Substitute `u64`, `bool` or `bytes` for `T`. The first element of
+`[some(false), none]` supplies the type. A leading `none` needs context
+from a local annotation, parameter or return type, even when a later
+element is present. Both updates take the replacement type from the
+receiver, so `array_with(a, 0, none)` clears slot zero on a copy.
+
+| Operation | Length | Return type |
+| --- | --- | --- |
+| `a[K]` | 1–4 | `option<T>` |
+| `array_with(a, K, item)` | 1–4 | `[option<T>; N]` |
+| `array_get(a, i)` | 1–4 | `result<option<T>, u64>` |
+| `array_set(a, i, item)` | 1–3 | `result<[option<T>; N], u64>` |
+
+A checked read distinguishes `ok(none)` from `ok(some(0))`,
+`ok(some(false))` or `ok(some(""))`. Only a miss returns `err(i)`,
+preserving all 64 bits. The constant index rules and visible function
+precedence in `fixedArrays` apply to both element kinds.
+
+Each element uses two words, including its presence tag. Four elements
+fill eight words. An array success requires a plain `u64` error and fits
+at most three elements in seven payload words. In
+[internal calls](../../tests/option-array-cross/slots.oil), all element
+words count toward the 16 argument words and 64 live slots.
+The outer result tag costs one live slot and zero argument words, so a
+three-element update result takes six argument words and seven live slots.
+
+Function type parameters and nested options cannot supply `T`. These
+arrays cannot be record fields, enum or option payloads, result errors
+or exported parameters or returns.
 
 ## Results with an optional value
 
@@ -223,6 +270,25 @@ three payloads, full-width misses, `try`, folds and both slot limits through
 the same driver arguments. The verifier checks the rejection messages for
 invalid pairs, constructors, bindings and exports. Rust must reject each
 typed lookup at the opening `<` of the result type.
+
+The [option array cases](../../tests/option-array-cross/) cover all 30
+presence patterns per payload, fixed and checked copies, full-width misses,
+evaluation order, `try`, slot limits and the corresponding diagnostics.
+Rust must reject both an annotation and an inferred literal for each
+payload. The Linux lowering probes use a local index for these arrays.
+
+To check compiler sources ahead of the seeds, build both Linux drivers
+in scratch space. With `QEMU_AARCH64` set on x64, use `--guest-seed` to
+select the rebuilt ARM64 compiler. Without this flag the emulator runs
+the checked-in guest seed.
+
+```sh
+work=$(mktemp -d)
+bootstrap/seeds/oil-linux-x64 build bootstrap/oil.oil -o "$work/oil-linux-x64"
+"$work/oil-linux-x64" build bootstrap/oil.oil -o "$work/oil-linux-arm64" --target linux-arm64
+OIL_SEED="$work/oil-linux-x64" python3 -IB bootstrap/agent/profile/verify.py \
+    "$work/oil-linux-x64" --guest-seed "$work/oil-linux-arm64"
+```
 
 Cross-compilers check sources and build PE and Mach-O images on Linux.
 The verifier does not execute those images. Node, when available, runs
