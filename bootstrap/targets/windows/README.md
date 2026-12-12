@@ -22,6 +22,7 @@ bootstrap/seeds/oil-linux-x64 build "$p/source.oil" "$p/expressions.oil" "$p/sta
 "$d/oil-pe" build "$p/narrow.oil" -o "$d/narrow.exe"
 "$d/oil-pe" build "$p/enums.oil" -o "$d/enums.exe"
 "$d/oil-pe" build bootstrap/tests/match-guards/pass/order.oil -o "$d/guards.exe"
+"$d/oil-pe" build "$p/options.oil" -o "$d/options.exe"
 "$d/oil-pe" build "$p/try.oil" -o "$d/pairs.exe"
 "$d/oil-pe" build "$p/wide-results.oil" -o "$d/wide-results.exe"
 "$d/oil-pe" build "$p/typed-results.oil" -o "$d/typed-results.exe"
@@ -87,7 +88,7 @@ Declare exactly one entry point, `main`, anywhere among up to 512
 [helper functions](functions.oil). Helpers accept up to 16 parameter
 words and may call one another in any declaration order. A record uses
 one word per field. An enum uses one word for its tag plus enough words
-for its widest payload. Each other parameter, including a `result`,
+for its widest payload. Each other parameter, including a `result` or `option`,
 uses one word. The checker rejects duplicate names and direct or
 indirect recursion, including in unused helpers. Only helpers are callable.
 Parameters use Win64 registers and stack slots. Each call gets its own frame.
@@ -95,8 +96,9 @@ A helper may declare effects. The caller must declare all of them as well.
 A helper returning `unit` accepts statements and is called as a statement.
 
 Immutable `let` bindings accept unsigned integers, `bool`, `bytes`, `slice`,
-`result`, records and enums, either inferred or declared. A function has
-64 local slots, including parameters. Each word uses one slot. Binding a name
+`result`, `option`, records and enums, either inferred or declared. A function
+has 64 local slots, including parameters. Each option counts as two live
+slots. Other values use one slot per word. Binding a name
 twice, using an undeclared name or printing a boolean is a compile-time
 error.
 
@@ -285,7 +287,38 @@ An enum can pass through helpers, branches
 and [folds](../../tests/variants/pass/mixed.oil) without changing its type.
 Two enum declarations with identical variants are distinct types. Use
 `match` to inspect a value. Direct field access and comparison are
-unsupported. A variant cannot carry another enum or a result.
+unsupported. A variant cannot carry another enum, a result or an option.
+
+### Options
+
+Use `option<u64>`, `option<bool>` or `option<bytes>` when a value may be
+absent. The [label example](options.oil) picks the first available label.
+An empty string is a valid choice. Running `options.exe` prints `[]`,
+`[group]`, `[default]` and `missing` on separate lines.
+
+```oil
+fn first(local: option<bytes>, group: option<bytes>, global: option<bytes>) -> option<bytes> {
+    match local {
+        some(label) { some(label) }
+        none { match group { none { global } some(label) { some(label) } } }
+    }
+}
+```
+
+`some(value)` infers its payload type and preserves checked integer bounds.
+Bare `none` needs an expected option type from a parameter, a return
+type or a binding such as `let label: option<bytes> = none;`. This context
+passes through parentheses, `if` branches, `match` arms and the initializer
+of a [fold](../../tests/option/pass/find.oil). The accumulator determines
+the body's type. Local names `some` and `none` remain usable as bare
+values. Both names are reserved as function names. Write `none`
+without parentheses.
+
+Statement and value matches evaluate the subject once. Supply exactly
+one `some(name)` arm and one `none` arm in either order. The binding is
+visible only inside the `some` arm. Both arms must have the same type.
+Use an [explicit match](../../tests/option/pass/mixed.oil) to convert
+between options and results. A `try` binding requires a result.
 
 ### Results
 
@@ -380,8 +413,8 @@ A `for i in range(n)` loop evaluates its exclusive upper bound once and
 uses two local slots. The checked index can access arguments by number.
 The [checksum example](checksum.oil) uses a `fold` expression. A fold
 uses two slots for the range limit and index. Its accumulator needs one
-additional slot for a `u64`, `slice`, `result` or `bool`, or one per word
-of a record or enum.
+additional slot for a `u64`, `slice`, `result` or `bool`, two for an
+option, or one per word of a record or enum.
 The accumulator starts at the initializer and takes the body value after
 each step. An empty range returns the initializer.
 
@@ -490,11 +523,11 @@ column, and zero-based byte offset within that file.
 
 ## Limits
 
-Results have one payload word. Records, enums, borrowed slices, nested
-results, `unit`, narrow integers and range annotations such as
+Options and results have one payload word. Records, enums, borrowed slices,
+nested options or results, `unit`, narrow integers and range annotations such as
 `result<u64[0..=9], bool>` are unsupported as payload types.
-Native slice and stream operations keep
-their numeric result types.
+An option cannot carry a `slice` or appear as a record field or enum payload.
+Native slice and stream operations keep their numeric result types.
 
 Pass source files explicitly. This target lacks `use` imports, `export`,
 deferred services (`defer`, `run`, `and_then` and `recover`), models,
@@ -541,18 +574,18 @@ MultiByteToWideChar, CreateFileW and CloseHandle from KERNEL32.
 
 ### Private Oil calling convention
 
-This convention is private to one generated image. For an Oil `result`,
-constructors, helpers and native slice and stream operations return the
-payload in RAX and a separate tag in RDX (0 for `ok`, 1 for `err`). RAX holds a
+This convention is private to one generated image. Oil results and options
+return the payload in RAX and a separate tag in RDX. The tag is 0 for
+`ok` or `some` and 1 for `err` or `none`. Bare `none` clears RAX. RAX holds a
 full-width integer, boolean, stable string pointer or slice descriptor.
 Passing a slice preserves its alias to the shared workspace. Both `match`
 and `try` test EDX without changing the payload. An early error therefore
 reaches its block exit with both registers intact.
 
-For up to three scalar or result parameters, RCX, RDX and R8 carry the argument
-values or payloads. R9 carries the caller's frame address for effectful
-helpers. Result arguments use the low byte of the corresponding extra
-stack argument at caller RSP + 32, 40 or 48. The caller writes these
+For up to three scalar, result or option parameters, RCX, RDX and R8 carry
+the argument values or payloads. R9 carries the caller's frame address
+for effectful helpers. Result and option tags use the low byte of the
+extra stack argument at caller RSP + 32, 40 or 48. The caller writes these
 tags after evaluating every argument. The callee saves all payloads
 before reusing RDX to copy tags into its own frame.
 
@@ -560,8 +593,8 @@ If any parameter is a record or enum, or there are more than three
 parameters, the caller saves each argument as it finishes evaluating it.
 RCX points to the contiguous
 payload words and RDX to the corresponding tag bytes. R9 still passes the
-service context. The callee copies the payloads and any result tags into
-its own locals. A record occupies consecutive words in field order.
+service context. The callee copies the payloads and any result or option
+tags into its own locals. A record occupies consecutive words in field order.
 An enum occupies two to eight consecutive words. The payload starts in
 the first word and the last word holds the zero-based variant index.
 Unused words are zero. Dispatch tests each distinct tag at most once.
@@ -576,9 +609,9 @@ and locals.
 
 Main and every helper use the same frame size. The base frame has 120 bytes
 for outgoing arguments, service state and scratch space, 64 local words,
-two banks of 64 temporaries and 192 result tag bytes. Programs declaring
+two banks of 64 temporaries and 192 tag bytes. Programs declaring
 records, enums or helpers with more than three parameters add 128 argument
-words and the eight-word value area, then reserve 320 result tag bytes.
+words and the eight-word value area, then reserve 320 tag bytes.
 Both frame sizes (1,848 and 3,064 bytes) keep RSP aligned to 16 bytes at
 calls. The shared writer uses a separate 72-byte frame. Images with over
 256 helpers reserve 2 MiB of stack so a chain of 512 extended frames fits.
@@ -625,6 +658,12 @@ nested matches, loop transfers, bounds and diagnostics. Its generated
 case interleaves eight variants with seven-field payloads at the 64-slot
 limit. Extra cases overwrite the value area in a guard and reuse the
 last local slot across successive matches.
+
+The [option tests](../../tests/option) fill all 64 live slots, exercise
+register and staged arguments, and compare PE images with equivalent
+`ok(value)` and `err(0)` programs. The verifier compares rejection reasons
+and byte offsets with Linux for the supported syntax. Cases using
+borrowing, exports or generics fail earlier in the Windows parser.
 Python models bit counts, overlapping copies, scan results and slice mutations.
 When `/dev/full` is available, the suite forces output failures and
 checks the platform-specific error codes as well.
@@ -635,7 +674,7 @@ With `wine` on PATH or `WINE` set to the executable, the verifier runs
 the images in a temporary prefix and checks output and status. It compares
 two successive Windows self-builds against the Linux-generated PE, then
 uses the last Windows stage to compile the packet example and to compile
-and run the rate example, [guard trace](../../tests/match-guards/pass/order.oil),
+and run the rate and label examples, [guard trace](../../tests/match-guards/pass/order.oil),
 word counter and host I/O test. It checks
 exclusive creation, Unicode paths, missing inputs,
 later-file diagnostics and the combined source-size boundary.
@@ -649,13 +688,13 @@ bootstrap/targets/windows/verify.sh --bundle oil-windows-tests
 
 Copy that directory to a writable location on Windows. In Command Prompt,
 run `verify.cmd`. The script rebuilds the bundled `oil-pe.exe` twice,
-compiles the rate example, guard trace and word counter and checks exclusive output.
+compiles the rate and label examples, guard trace and word counter and checks exclusive output.
 It checks each exit code and uses `fc.exe` to compare executables and stdout against expected
 bytes. It exits with status 0 on success. On a mismatch it exits with
 status 1 and leaves the `actual` directory for inspection. Remove that
 directory before retrying.
 
-The bundle includes `records.exe`, `narrow.exe`, `enums.exe`, `guards.exe`,
+The bundle includes `records.exe`, `narrow.exe`, `enums.exe`, `guards.exe`, `options.exe`,
 `wide-results.exe` and `typed-results.exe`,
 their sources and their expected output in the corresponding `.bin` files.
 The other bundled cases cover the no-argument programs and

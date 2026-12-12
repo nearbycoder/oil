@@ -13,12 +13,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 TYPED_TESTS = HERE / "../../tests/typed"
+OPTION_TESTS = HERE / "../../tests/option"
 RECORD_TESTS = HERE / "../../tests/records"
 VARIANT_TESTS = HERE / "../../tests/variants"
 MATCH_GUARDS = HERE / "../../tests/match-guards"
 GUARD_TRACE = MATCH_GUARDS / "pass/order.oil"
 PORTABLE_RECORDS = HERE / "../../tests/portable/records.oil"
 ENUM_OUTPUT = b"42\n21\n18446744073709551615\noffline\n"
+OPTION_OUTPUT = b"[]\n[group]\n[default]\nmissing\n"
 
 if not __debug__:
     raise SystemExit("Enable Python assertions when running the PE verifier")
@@ -576,6 +578,97 @@ def wide_result_cases():
             let empty=fold i in range(0) with r=err(9223372036854775808){ok(i)};
             match empty{ok(n){print(0)}err(e){print(e)}}
         }""", b"18446744073709551615\n9223372036854775808\n", 0)
+
+
+def option_cases(folder, runners):
+    yield (HERE / "options.oil").read_bytes(), OPTION_OUTPUT, 0
+    # The interleave fixture also requires generic records and constants.
+    for name in ("evaluation", "find", "mixed"):
+        src = OPTION_TESTS / "pass" / f"{name}.oil"
+        yield src.read_bytes(), src.with_suffix(".out").read_bytes(), 0
+
+    # Nested none arms introduce no local. They need distinct match
+    # state so the inner exit never patches its parent's branch.
+    yield (b"""enum Key { Use(u64), Skip(bool) }
+        fn pick(a:option<u64>, b:option<u64>, k:Key)->u64{
+            match a {
+                none {match b {
+                    none {match k {Key.Use(n) if n>0 {42/n} Key.Use(n){9} Key.Skip(b){0}}}
+                    some(n){n}
+                }}
+                some(n){n}
+            }
+        }
+        fn main()->unit needs{stdout}{
+            print(pick(none,none,Key.Use(2)));
+            print(pick(none,none,Key.Use(0)));
+            print(pick(none,some(17),Key.Skip(true)));
+            print(pick(some(8),some(1),Key.Use(2)))
+        }""", b"21\n9\n17\n8\n", 0)
+
+    # Share the native 16-parameter, 64-slot program and verify that each
+    # PE constructor and relay matches its ok(value) / err(0) equivalent.
+    tests = runpy.run_path(str(OPTION_TESTS / "verify.py"))
+    for arch, command in runners.items():
+        tests["compare_tags"](command, folder, arch, "windows-x64")
+    slots = folder / "slots.oil"
+    expected = tests["slots"](slots)
+    yield slots.read_bytes(), expected, 0
+
+    # The last register temporary's tag must survive evaluation of none.
+    yield (b"fn second(a:option<u64>,b:option<u64>,c:option<u64>)->option<u64>{b}"
+           b"fn main()->unit needs{stdout}{let b=some(18446744073709551615);let x=" +
+           b"(" * 63 + b"second(none,b,none)" + b")" * 63 +
+           b";match x{none{print(0)}some(n){print(n)}}}", b"18446744073709551615\n", 0)
+
+    # A wide argument separates the two staged tags. The enum match
+    # returns an option, and parameter names remain usable as values.
+    yield (b"""enum Choice { Left(bool), Right(bytes) }
+        fn make(some:u64,none:u64)->option<u64>{some(wrap_add(some,none))}
+        fn pick(left:option<u64>,key:Choice,right:option<u64>)->option<u64>{
+            match key {
+                Choice.Left(on){if on {left} else {none}}
+                Choice.Right(name){right}
+            }
+        }
+        fn show(x:option<u64>)->unit needs{stdout}{
+            match x {some(n){print(n)} none{print("-")}}
+        }
+        fn main()->unit needs{stdout}{
+            show(pick(make(40,2),Choice.Left(true),none));
+            show(pick(none,Choice.Right("right"),some(0)));
+            show(pick(some(7),Choice.Left(false),some(9)));
+            show(pick(some(7),Choice.Right("right"),none))
+        }""", b"42\n0\n-\n-\n", 0)
+
+
+def option_rejections(source):
+    failures = OPTION_TESTS / "fail"
+    for line in (failures / "expected.tsv").read_bytes().splitlines():
+        name, message = line.split(b"\t")
+        # Both compilers reject these files. The Windows subset stops at
+        # borrow, export or generic declarations before checking options.
+        if name in (b"borrow.oil", b"export.oil", b"generic.oil", b"type-variable.oil"):
+            message = None
+        yield failures / name.decode(), message
+
+    for text, reason in [
+        ("fn some(x:u64)->u64{x}", "duplicate function"),
+        ("fn none()->u64{0}", "duplicate function"),
+        ("record R(x:option<u64>);", "expected u64 or bool field"),
+        ("enum E{V(option<bool>)}", "invalid variant payload type"),
+        ("fn f()->option<u64>{some(none)}", "cannot infer option payload"),
+        ("fn f()->unit{let x=if false{some(1)}else{none};}", "cannot infer option payload"),
+        ("fn f()->unit{match some(0){some(n){}none{}none{}}}", "duplicate match arm"),
+        *[(f"record R(x:u64);enum E{{V(bool)}}fn f()->unit needs{{stdout}}{{let x=some({arg});}}",
+           "invalid option payload type")
+          for arg in ("some(0)", "packed_slice(0,0)", "print(0)", "R(0)", "E.V(true)")],
+        *[(f"fn f()->unit{{let x:option<u64>={expr};match x{{none{{}}some(n){{let bad=1/n;}}}}}}",
+           "possible division by zero")
+          for expr in ("if true{some(0)}else{some(1)}", "fold i in range(1) with y=some(1){none}")],
+    ]:
+        source.write_text(text + "fn main()->unit{}")
+        yield source, reason.encode()
 
 
 def record_fixtures(group):
@@ -1240,7 +1333,7 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     work = folder / "rebuild"
     work.mkdir()
     words = ["word-count.oil", "words.oil"]
-    for name in [*sources, *words, "host-io.oil", "narrow.oil", "enums.oil"]:
+    for name in [*sources, *words, "host-io.oil", "narrow.oil", "enums.oil", "options.oil"]:
         shutil.copyfile(HERE / name, work / name)
     shutil.copyfile(GUARD_TRACE, work / "guards.oil")
 
@@ -1270,6 +1363,7 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     narrow = cross_build("narrow", ["narrow.oil"])
     enums = cross_build("enums", ["enums.oil"])
     guards = cross_build("guards", ["guards.oil"])
+    options = cross_build("options", ["options.oil"])
     helpers = sum(len(re.findall(rb"^fn ", (work / name).read_bytes(), re.M)) for name in sources) - 1
     host_features = dict(uses_args=True, cells=True, output_page=True, file_read=True,
                          redirect=True, snapshots=True)
@@ -1317,12 +1411,13 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     invoke([*rebuilt, "build", "host-io.oil", "-o", "io.exe"])
     assert (work / "io.exe").read_bytes() == io
     host_io([wine, "io.exe"], "windows")
-    for name, expected in (("narrow", narrow), ("enums", enums), ("guards", guards)):
+    for name, expected in (("narrow", narrow), ("enums", enums), ("guards", guards), ("options", options)):
         image = f"rebuilt-{name}.exe"
         invoke([*rebuilt, "build", name + ".oil", "-o", image])
         assert (work / image).read_bytes() == expected
     invoke([wine, "rebuilt-enums.exe"], output=ENUM_OUTPUT)
     invoke([wine, "rebuilt-guards.exe"], output=GUARD_TRACE.with_suffix(".out").read_bytes())
+    invoke([wine, "rebuilt-options.exe"], output=OPTION_OUTPUT)
 
     # Fail a different build onto an existing file, an existing alias,
     # a dangling link, and a device. No truncation, following or creation.
@@ -1355,6 +1450,8 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
                               b"missing match arm"),
                              (b"enum E{A(u64)}\nfn f(e:E)->u64{match e{E.A(n) if n{1} E.A(n){0}}}",
                               b"expected bool"),
+                             (b"fn f()->option<bool>{\r\n  match some(7){none(n){none}some(x){some(true)}}}",
+                              b"none takes no payload"),
                              (b"record R(n:u8);enum E{V(R)}\nfn f()->E{E.V(R(256))}",
                               b"argument outside declared range"),
                              (b"// \0", b"NUL in source"),
@@ -1370,7 +1467,7 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     (work / main).write_bytes(b"fn main()->unit{}".ljust(262143))
     (work / part).write_bytes(b"")
     invoke([*rebuilt, "check", main, part])
-    print("Two byte-identical Windows x64 self-rebuilds, narrow integers, guarded enums, "
+    print("Two byte-identical Windows x64 self-rebuilds, narrow integers, guarded enums, options, "
           "word counter and host I/O passed under Wine")
     return damaged
 
@@ -1410,6 +1507,11 @@ def write_bundle(folder, cases, sources):
         'if not "%errorlevel%"=="0" goto failed',
         r"fc.exe guards.exe actual\guards.exe >nul",
         "if errorlevel 1 goto failed",
+        "set test=options",
+        r".\actual\stage3.exe build options.oil -o actual\options.exe",
+        'if not "%errorlevel%"=="0" goto failed',
+        r"fc.exe options.exe actual\options.exe >nul",
+        "if errorlevel 1 goto failed",
         "set test=count",
         r".\actual\stage3.exe build word-count.oil words.oil -o actual\count.exe",
         'if not "%errorlevel%"=="0" goto failed',
@@ -1421,7 +1523,7 @@ def write_bundle(folder, cases, sources):
         'if not "%errorlevel%"=="0" goto failed',
         r"fc.exe count.bin actual\output.bin >nul",
         "if errorlevel 1 goto failed",
-        r"del actual\stage2.exe actual\stage3.exe actual\count.exe actual\enums.exe actual\guards.exe",
+        r"del actual\stage2.exe actual\stage3.exe actual\count.exe actual\enums.exe actual\guards.exe actual\options.exe",
     ])
     for name, image, data, output, status in cases:
         # Keep quoting deterministic across cmd.exe versions and code pages.
@@ -1451,7 +1553,7 @@ def write_bundle(folder, cases, sources):
         "exit /b 1",
     ])
     (folder / "verify.cmd").write_bytes(("\r\n".join(commands) + "\r\n").encode("ascii"))
-    for name in ("wide-results.oil", "typed-results.oil", "narrow.oil", "enums.oil"):
+    for name in ("wide-results.oil", "typed-results.oil", "narrow.oil", "enums.oil", "options.oil"):
         shutil.copyfile(HERE / name, folder / name)
     shutil.copyfile(PORTABLE_RECORDS, folder / "records.oil")
     shutil.copyfile(HERE / "args.oil", folder / "quoted-args.oil")
@@ -1480,6 +1582,7 @@ def run(folder, host, sources):
         *host_cases(),
         *wide_result_cases(),
         *typed_result_cases(),
+        *option_cases(folder, runners),
         *record_cases(),
         *enum_cases(),
         *match_guard_cases(folder),
@@ -1965,6 +2068,15 @@ def run(folder, host, sources):
             offset = int(rejected.split(b" at byte ")[-1])
             assert path.read_bytes()[offset:].startswith(b"try "), rejected
         rejected_pairs += 1
+    rejected_options = matched_options = 0
+    for path, message in option_rejections(source):
+        linux = check_source([seed], 2, [path])
+        rejected = reject_sources([path])
+        rejected_options += 1
+        if message is not None:
+            assert message in linux and message in rejected, (path, linux, rejected)
+            assert int(linux.split()[-1]) == int(rejected.split(b" at byte ")[-1]), (path, linux, rejected)
+            matched_options += 1
     for program, expected in guards():
         source.write_text(program)
         for command in runners.values():
@@ -1974,7 +2086,7 @@ def run(folder, host, sources):
     damaged = {}
     suite = folder / "suite"
     examples = {(HERE / (name + ".oil")).read_bytes(): name
-                for name in ("wide-results", "typed-results", "narrow", "enums")}
+                for name in ("wide-results", "typed-results", "narrow", "enums", "options")}
     examples[PORTABLE_RECORDS.read_bytes()] = "records"
     examples[GUARD_TRACE.read_bytes()] = "guards"
     arg_example = (HERE / "args.oil").read_bytes()
@@ -2078,7 +2190,7 @@ def run(folder, host, sources):
         assert b"in file.oil: source read errno 2" in check_source(command, 2)
     if suite.is_dir():
         assert {case[0] for case in cases} >= {
-            "wide-results", "typed-results", "records", "quoted-args", "narrow", "enums", "guards"}
+            "wide-results", "typed-results", "records", "quoted-args", "narrow", "enums", "guards", "options"}
         write_bundle(suite, cases, sources)
         if wine:
             replay = subprocess.run([wine, "cmd", "/d", "/c", "verify.cmd"], cwd=suite,
@@ -2094,6 +2206,8 @@ def run(folder, host, sources):
           f"{rejected_records} record, {rejected_enums} enum, {rejected_guards} match guard "
           f"and {rejected_pairs} typed result rejections "
           "against the Linux compiler")
+    print(f"Checked {rejected_options} option rejections, including {matched_options} "
+          "diagnostics with matching reasons and byte offsets on Linux")
     print(f"Rejected {damaged_host + sum(damaged.values())} damaged PE images without execution")
     print("Windows x64 execution passed under Wine" if wine else "SKIP Wine execution (set WINE)")
 

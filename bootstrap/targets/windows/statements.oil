@@ -296,6 +296,7 @@ fn nominal_declaration(at: u64, variant: bool) -> unit needs { native } {
 
 fn helper_declaration() -> unit needs { native } {
     require(cell(27) < helper_limit(), "helper limit");
+    require(!eat("some") && !eat("none"), "duplicate function");
     require(!reserved_name(), "reserved function name");
     let d = helper(cell(27));
     let name = identifier();
@@ -310,7 +311,7 @@ fn helper_declaration() -> unit needs { native } {
 }
 
 // Resolve all signatures before checking bodies, including references
-// to a type declared in a later file. Only result tags use separate bytes.
+// to a type declared in a later file. Result and option tags use separate bytes.
 fn resolve_signature(d: u64) -> unit needs { native } {
     let words = fold i in range(arity(d)) with n = 0 {
         let p = parameter(d, i);
@@ -340,7 +341,8 @@ fn helper_body(d: u64) -> unit needs { native } {
         body()
     } else {
         need("{");
-        require(parse_expression(true, return_type(d)) == return_type(d), "function return type mismatch");
+        require_at(parse_expression(true, return_type(d)) == return_type(d),
+            "function return type mismatch", cell(d));
         check_signature_range(d, 16);
         end_try_block(return_type(d));
         need("}")

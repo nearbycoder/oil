@@ -1,0 +1,22 @@
+// An explicitly empty label overrides the fallback. Only none is missing.
+fn first(local: option<bytes>, group: option<bytes>, global: option<bytes>) -> option<bytes> {
+    match local {
+        some(label) { some(label) }
+        none { match group { none { global } some(label) { some(label) } } }
+    }
+}
+
+fn show(value: option<bytes>) -> unit needs { stdout } {
+    match value {
+        some(label) { write("["); write(label); print("]") }
+        none { print("missing") }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let missing: option<bytes> = none;
+    show(first(some(""), some("group"), some("default")));
+    show(first(missing, some("group"), first(none, none, some("default"))));
+    show(first(none, missing, some("default")));
+    show(first(none, none, missing))
+}

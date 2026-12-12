@@ -11,7 +11,7 @@ fn temporary() -> u64 needs { native } { add(63, cell(19)) }
 // Only a record update can select the index past the last parameter.
 fn at_update_base() -> bool needs { native } { field(3) == arity(field(2)) }
 
-// Only value positions inherit the enclosing result type (field 16).
+// Only value positions inherit the enclosing result or option type (field 16).
 // Conditions, match subjects, range limits and constructor payloads start
 // fresh. A helper argument or local initializer has its own annotation.
 fn expected_type() -> u64 needs { native } {
@@ -137,19 +137,19 @@ fn numeric(op: u64) -> unit needs { native } {
     unknown();
     if field(1) > 0 {
         if op == 20 {
-            require(add(b, y) >= y, "possible addition overflow");
+            require_at(add(b, y) >= y, "possible addition overflow", field(7));
             bounds(add(a, x), add(b, y))
         };
         if op == 21 {
-            require(a >= y, "possible subtraction underflow");
+            require_at(a >= y, "possible subtraction underflow", field(7));
             bounds(sub(a, y), sub(b, x))
         };
         if op == 22 {
-            if y > 0 { require(b <= 18446744073709551615 / y, "possible multiplication overflow") };
+            if y > 0 { require_at(b <= 18446744073709551615 / y, "possible multiplication overflow", field(7)) };
             bounds(mul(a, x), mul(b, y))
         };
         if op == 23 || op == 24 {
-            require(x != 0, "possible division by zero")
+            require_at(x != 0, "possible division by zero", field(7))
         };
         if op == 23 {
             if y > 0 { set(23, a / y) };
@@ -315,6 +315,35 @@ fn start_argument(d: u64, position: u64) -> unit needs { native } {
     }
 }
 
+// Only some(...) and an unbound bare none construct options. Existing
+// locals named some or none still load normally, including parameters.
+fn option_operand() -> bool needs { native } {
+    skip();
+    let name = cell(0);
+    let present = eat("some");
+    if !present && !eat("none") { false } else {
+        if eat("(") {
+            require_at(present, "none takes no payload", name);
+            push(52, 0);
+            skip(); save(7, cell(0));
+            true
+        } else {
+            if present || lookup(name) != 64 {
+                set(0, name);
+                false
+            } else {
+                let ty = expected_type();
+                require_at(is_option(ty), "cannot infer option payload", name);
+                enqueue(4, 0, 0);
+                enqueue(64, 0, 0);
+                set(20, ty);
+                unknown();
+                true
+            }
+        }
+    }
+}
+
 // Look ahead without consuming a local that happens to share a helper
 // name. A zero-argument call has no argument expression frame.
 fn user_operand() -> bool needs { native } {
@@ -370,7 +399,7 @@ fn primary() -> unit needs { native } {
                 push(op, 0);
                 if op == 63 || op == 64 { skip(); save(7, cell(0)) }
             } else {
-                if !user_operand() { set(20, leaf()) }
+                if !option_operand() && !user_operand() { set(20, leaf()) }
             }
         }
     }
@@ -476,9 +505,13 @@ fn builtin_argument(op: u64) -> bool needs { native } {
 // record or stack parameters. Nested calls use only the unfilled suffix.
 fn stage_argument(d: u64, i: u64) -> bool needs { native } {
     let expected = parameter_type(d, i);
-    require(cell(20) == expected, if is_result(expected) || is_result(cell(20)) {
-        "result argument mismatch"
-    } else { "function argument type mismatch" });
+    if is_option(expected) || is_option(cell(20)) {
+        require_at(cell(20) == expected, "option argument mismatch", field(4))
+    } else {
+        require(cell(20) == expected, if is_result(expected) || is_result(cell(20)) {
+            "result argument mismatch"
+        } else { "function argument type mismatch" })
+    };
     check_signature_range(d, i);
     let count = if field(6) == 0 { add(i, 1) } else { field(6) };
     if staged(d) {
@@ -618,6 +651,11 @@ fn finish_regular() -> unit needs { native } {
         if op == 69 { let comma = eat(","); };
         if field(1) == 0 { need(")") };
         if op == 50 { finish_call() };
+        if op == 52 {
+            // some infers its type and preserves the checked payload bounds.
+            set(20, option_type(cell(20), field(7)));
+            enqueue(63, 0, 0)
+        };
         if op == 69 { finish_variant() };
         if op == 44 || op == 45 {
             require((cell(2) & 2) != 0, "workspace requires native");
@@ -786,7 +824,7 @@ fn finish_binding(name: u64, declared: u64, start: u64, actual: u64, lo: u64, hi
     } else {
         require(actual != 4, "expected a value");
         require(declared == 0 || declared == actual, "binding type mismatch");
-        require(declared != 1 || fits_bounds(lo, hi), "binding outside declared range");
+        require_at(declared != 1 || fits_bounds(lo, hi), "binding outside declared range", name);
         bind(name, actual)
     };
     need(";")
@@ -809,16 +847,16 @@ fn value_body() -> unit needs { native } {
 }
 
 fn match_tag(subject: u64) -> u64 needs { native } {
-    skip();
     require(peek(0) != 125, "missing match arm");
     if is_enum(subject) {
         let name = identifier();
         require_at(same_name(cell(subject), name), "wrong enum in match", name);
         variant_index(subject)
     } else {
-        if eat("ok") { 0 } else {
-            require(eat("err"), "expected ok or err match arm");
-            1
+        if is_option(subject) {
+            if eat("some") { 0 } else { require(eat("none"), "expected some or none"); 1 }
+        } else {
+            if eat("ok") { 0 } else { require(eat("err"), "expected ok or err match arm"); 1 }
         }
     }
 }
@@ -827,15 +865,15 @@ fn clear_match_jumps(state: u64, count: u64) -> unit needs { native } {
     for i in range(add(count, 2)) { set(add(add(state, 5), i), 0) }
 }
 
-// A match binds at least one local before it can nest another match.
-// Its first payload slot therefore identifies a private row in 269000..269959.
+// A none arm has no binding. An inner match can start at the same local
+// count, so use the expression depth (1..64) to address 269000..269959.
 // Store incoming bounds, subject type, counts of unseen and uncovered tags,
 // the exit chain, the last tag mismatch and up to eight guard continuations.
 fn start_match(subject: u64) -> u64 needs { native } {
-    require(is_result(subject) || is_enum(subject), "match requires result or enum");
+    require(has_tag_byte(subject) || is_enum(subject), "match requires result, option or enum");
     need("{");
     require(cell(16) < 64, "local slot limit");
-    let state = add(269000, mul(cell(16), 15));
+    let state = add(269000, mul(sub(cell(19), 1), 15));
     let count = if is_enum(subject) { arity(subject) } else { 2 };
     set(state, cell(23)); set(add(state, 1), cell(24));
     set(add(state, 2), subject);
@@ -872,9 +910,17 @@ fn match_arm(state: u64, proof: u64) -> u64 needs { native } {
     let entry = add(add(state, 7), tag);
     let prior = cell(entry);
     require_at(prior != 1, "duplicate match arm", at);
-    need("(");
-    let name = identifier();
-    need(")");
+    let absent = is_option(subject) && tag == 1;
+    let name = if absent {
+        skip();
+        require(peek(0) != 40, "none takes no payload");
+        0
+    } else {
+        need("(");
+        let binding = identifier();
+        need(")");
+        binding
+    };
     if prior == 0 { test_tag(state, subject, tag) } else { finish_jump(sub(prior, 2)) };
     if is_enum(subject) {
         let ty = parameter_type(subject, tag);
@@ -884,11 +930,13 @@ fn match_arm(state: u64, proof: u64) -> u64 needs { native } {
             bind(name, ty)
         } else { declare(name, ty) }
     } else {
-        bounds(cell(state), cell(add(state, 1)));
-        bind(name, payload_type(subject, tag == 0))
+        if !absent {
+            bounds(cell(state), cell(add(state, 1)));
+            bind(name, if is_option(subject) { sub(subject, 64) } else { payload_type(subject, tag == 0) })
+        }
     };
     if eat("if") {
-        require(is_enum(subject), "result arms cannot have guards");
+        require(is_enum(subject), if is_option(subject) { "option arms cannot have guards" } else { "result arms cannot have guards" });
         skip();
         require(peek(0) != 123, "expected expression");
         entry
@@ -914,7 +962,12 @@ fn next_arm(state: u64) -> bool needs { native } {
         finish_jumps(add(state, 5));
         false
     } else {
-        require(is_enum(cell(add(state, 2))) || cell(add(state, 4)) != 0, "too many match arms");
+        let subject = cell(add(state, 2));
+        if is_option(subject) && cell(add(state, 4)) == 0 {
+            let at = cell(0);
+            require_at(!eat("some") && !eat("none"), "duplicate match arm", at)
+        };
+        require(is_enum(subject) || cell(add(state, 4)) != 0, "too many match arms");
         link_jump(add(state, 5));
         true
     }
@@ -971,6 +1024,7 @@ fn finish_value_arm(matching: bool, repeat: bool, phase: u64, proof: u64) -> uni
     // Merge every arm before saving the running interval for the
     // next one. A middle arm may be the only one that includes zero.
     if phase == 2 {
+        skip();
         require(field(2) == cell(20), if matching {
             "match branches have different types"
         } else { "branches have different types" });
@@ -1031,7 +1085,7 @@ fn fold_value() -> unit needs { native } {
     } else {
         let base = field(9);
         if phase == 1 {
-            require(cell(20) == 1 || cell(20) == 2 || is_result(cell(20)) ||
+            require(cell(20) == 1 || cell(20) == 2 || has_tag_byte(cell(20)) ||
                 cell(20) == 6 || is_nominal(cell(20)), "invalid accumulator");
             need("{");
             save(2, cell(20));
@@ -1099,8 +1153,11 @@ fn parse_expression(block: bool, expected: u64) -> u64 needs { native } {
             let op = infix();
             let priority = precedence(op);
             if priority > field(1) {
+                let at = cell(0);
                 advance(if op == 30 || op == 31 || op == 33 || op == 35 || op >= 37 { 2 } else { 1 });
                 push(op, priority);
+                // Bounds failures point at the operator even after a nested RHS.
+                if op >= 20 && op <= 24 { save(7, at) };
                 if op == 37 || op == 38 {
                     // Skip the RHS at runtime. The same checker still visits
                     // it so neither effects nor type errors can be hidden.

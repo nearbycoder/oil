@@ -31,7 +31,7 @@ fn exit_code(n: u64) -> unit needs { native } {
     emit(204)
 }
 
-// Oil results leave the entire payload in RAX and the tag in RDX.
+// Results and options leave the entire payload in RAX and the tag in RDX.
 fn result_tag(error: bool) -> unit needs { native } {
     code(if error { "ba01000000" } else { "31d2" })
 }
@@ -213,7 +213,7 @@ fn local(slot: u64, store: bool, ty: u64) -> unit needs { native } {
         require(slot < payload_slots(), "slot limit");
         code(if store { "48898424" } else { "488b8424" });
         word(offset);
-        if is_result(ty) {
+        if has_tag_byte(ty) {
             if store { store_tag(slot) } else { load_tag(tag_offset(slot)) }
         }
     }
@@ -333,7 +333,7 @@ fn byte_lookup(slot: u64) -> unit needs { native } {
     resolve(missing)
 }
 
-// Win64 stack arguments 5..7 carry the tags for result parameters 0..2.
+// Win64 stack arguments 5..7 carry result and option tags for parameters 0..2.
 fn argument_tag(i: u64) -> u64 { add(32, mul(i, 8)) }
 
 fn register_arguments(d: u64, slot: u64) -> unit needs { native } {
@@ -341,7 +341,7 @@ fn register_arguments(d: u64, slot: u64) -> unit needs { native } {
     // first, before loading earlier tags or moving a payload into RDX.
     for j in range(arity(d)) {
         let i = sub(arity(d), add(j, 1));
-        if is_result(parameter_type(d, i)) {
+        if has_tag_byte(parameter_type(d, i)) {
             if j != 0 { load_tag(tag_offset(add(slot, mul(i, 64)))) };
             code("885424"); emit(argument_tag(i))
         }
@@ -934,7 +934,7 @@ fn register_parameters(d: u64) -> unit needs { native } {
     // RDX is free after saving the payloads. Skip the return address
     // and read each tag from the caller's outgoing argument area.
     for i in range(arity(d)) {
-        if is_result(parameter_type(d, i)) {
+        if has_tag_byte(parameter_type(d, i)) {
             load_tag(add(add(frame_bytes(), 8), argument_tag(i)));
             store_tag(i)
         }
@@ -950,7 +950,7 @@ fn staged_parameters(d: u64) -> unit needs { native } {
     };
     let words = fold i in range(arity(d)) with slot = 0 {
         let ty = parameter_type(d, i);
-        if is_result(ty) {
+        if has_tag_byte(ty) {
             code("8a42"); emit(slot);
             code("888424"); word(tag_offset(slot))
         };

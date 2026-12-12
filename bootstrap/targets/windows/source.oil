@@ -199,6 +199,17 @@ fn uses_args() -> bool needs { native } { cell(14) != 0 }
 // payload IDs, including the one absent from a particular constructor.
 fn is_result(ty: u64) -> bool { ty == 5 || (ty >= 8 && ty < 64) }
 
+// IDs 65..67 carry one scalar type outside the result pair space.
+// Only the calling convention and tag tests are shared with results.
+fn is_option(ty: u64) -> bool { ty >= 65 && ty <= 67 }
+fn has_tag_byte(ty: u64) -> bool { is_result(ty) || is_option(ty) }
+
+fn option_type(payload: u64, at: u64) -> u64 needs { native } {
+    let ty = add(64, payload);
+    require_at(is_option(ty), "invalid option payload type", at);
+    ty
+}
+
 // Each nominal type is the address of its declaration. After the name,
 // arity and eight (name, type, low, high) rows, the final cell holds
 // zero for a record or the enum's widest payload width plus one tag.
@@ -272,8 +283,19 @@ fn result_annotation() -> u64 needs { native } {
     } else { 5 }
 }
 
+fn option_annotation() -> u64 needs { native } {
+    need("<");
+    skip();
+    let at = cell(0);
+    let ty = option_type(scalar_type(), at);
+    skip();
+    require_at(peek(0) != 91, "invalid option payload type", at);
+    need(">");
+    ty
+}
+
 // Narrow unsigned types share the u64 register and scalar ID. Keep them
-// out of scalar_type() because result payload IDs have no range slots.
+// out of scalar_type() because tagged payload IDs have no range slots.
 fn scalar_annotation() -> u64 needs { native } {
     let ty = scalar_type();
     if ty != 0 { ty } else {
@@ -308,7 +330,9 @@ fn type_reference() -> u64 needs { native } {
 }
 
 fn builtin_type() -> u64 needs { native } {
-    let ty = if eat("result") { result_annotation() } else { scalar_annotation() };
+    let ty = if eat("result") { result_annotation() } else {
+        if eat("option") { option_annotation() } else { scalar_annotation() }
+    };
     if ty == 1 && eat("[") {
         let limit = cell(24);
         let lo = integer_bound(limit);
@@ -361,6 +385,16 @@ fn declare(name: u64, ty: u64) -> unit needs { native } {
     let slot = cell(16);
     let end = add(slot, width(ty));
     require(end <= 64, "local slot limit");
+    // An option counts as two live slots even though its tag is stored
+    // separately. Up to 32 payload words always fit. Count only named
+    // slots beyond that point, ignoring stale types in anonymous words.
+    if end > 32 {
+        let tags = fold i in range(slot) with n = if is_option(ty) { 1 } else { 0 } {
+            let v = variable(i);
+            if cell(v) != 262144 && is_option(cell(add(v, 1))) { add(n, 1) } else { n }
+        };
+        require_at(add(end, tags) <= 64, "too many local slots (limit 64)", name)
+    };
     require(lookup(name) == 64, "duplicate or shadowed local");
     set(variable(slot), name);
     set(add(variable(slot), 1), ty);
@@ -464,8 +498,9 @@ fn leaf() -> u64 needs { native } {
                     if eat("false") {
                         enqueue(4, 0, 0); 2
                     } else {
-                        let slot = lookup(identifier());
-                        require(slot < 64, "unknown binding");
+                        let name = identifier();
+                        let slot = lookup(name);
+                        require_at(slot < 64, "unknown binding", name);
                         bounds(cell(add(variable(slot), 2)), cell(add(variable(slot), 3)));
                         let ty = cell(add(variable(slot), 1));
                         if eat(".") { project(ty, slot) } else {
