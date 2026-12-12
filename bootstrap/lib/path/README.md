@@ -103,6 +103,12 @@ case. Thus joining `C:/a/b` with `c:../k` yields `c:\a\k`, while
 joining it with `D:k` yields `D:k`. Joining never consults the current
 directory or per-drive process state.
 
+`path_resolve(base, text, windows, work, start, capacity)` requires an
+absolute base and produces an absolute result. An incomplete base or
+an input like `D:foo` without an explicit base on drive D gives error 5.
+An absolute replacement on another drive is allowed. This is lexical
+resolution only and does not follow links.
+
 ## Tests
 
 Run `./verify.sh` for differential tests. Use `QEMU_AARCH64` on x64

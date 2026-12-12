@@ -53,3 +53,20 @@ def joins():
     yield ('p', '/a', 'x' * 4097), ('e1',)
     yield ('p', 'a' * 4096, 'b' * 4096), ('v' + 'a' * 4096 + '/' + 'b' * 4096,)
     yield ('w', '//s/' + 'y' * 4092, 'x' * 4096), ('v\\\\s\\' + 'y' * 4092 + '\\' + 'x' * 4096,)
+
+
+def resolutions():
+    for args, (expected,) in joins():
+        mode, base, text = args
+        if expected.startswith('e'):
+            yield args, (expected,)
+            continue
+        if mode == 'p':
+            invalid = not base.startswith('/')
+        else:
+            drive, tail = ntpath.splitdrive(base)
+            full = drive.startswith(('//', '\\\\')) or (drive and tail.startswith(('\\', '/')))
+            other, rest = ntpath.splitdrive(text)
+            relative_drive = other.endswith(':') and not rest.startswith(('\\', '/'))
+            invalid = not full or (relative_drive and drive.lower() != other.lower())
+        yield args, ('e5' if invalid else expected,)

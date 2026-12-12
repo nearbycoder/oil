@@ -27,7 +27,7 @@ fn path_join_stage(left: bytes, right: bytes, windows: bool, a: u64, b: u64, wor
     }
 }
 
-fn path_join(left: bytes, right: bytes, windows: bool, work: u64, start: u64, capacity: u64) -> result needs { native } {
+fn path_merge(left: bytes, right: bytes, windows: bool, work: u64, start: u64, capacity: u64, absolute: bool) -> result needs { native } {
     if !path_buffers(work, start, capacity) {
         err(4)
     } else {
@@ -35,8 +35,13 @@ fn path_join(left: bytes, right: bytes, windows: bool, work: u64, start: u64, ca
             ok(a) {
                 match path_layout(right, windows) {
                     ok(b) {
-                        let width = path_join_stage(left, right, windows, a, b, work);
-                        path_deliver(work, path_finish(work, width), start, capacity)
+                        let unknown = b / 8192 == 3 && !path_same_drive(left, right, a / 8192);
+                        if absolute && (!path_complete(a / 8192) || unknown) {
+                            err(5)
+                        } else {
+                            let width = path_join_stage(left, right, windows, a, b, work);
+                            path_deliver(work, path_finish(work, width), start, capacity)
+                        }
                     }
                     err(code) { err(code) }
                 }
@@ -44,4 +49,12 @@ fn path_join(left: bytes, right: bytes, windows: bool, work: u64, start: u64, ca
             err(code) { err(code) }
         }
     }
+}
+
+fn path_join(left: bytes, right: bytes, windows: bool, work: u64, start: u64, capacity: u64) -> result needs { native } {
+    path_merge(left, right, windows, work, start, capacity, false)
+}
+
+fn path_resolve(base: bytes, text: bytes, windows: bool, work: u64, start: u64, capacity: u64) -> result needs { native } {
+    path_merge(base, text, windows, work, start, capacity, true)
 }
