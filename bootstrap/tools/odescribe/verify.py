@@ -140,11 +140,13 @@ def changed_compiler(tmp, compiler, target):
     return image
 
 
-def legacy_dispatch(tmp, compiler, target):
-    # Re-create the pre-i64 scalar writer and dispatcher without requiring
-    # Git history or an extra binary fixture.
+def legacy_dispatch(tmp, compiler, target, *, signed=False):
+    # Exercise both previous scalar writers without requiring Git history.
     text = SOURCE.read_text()
-    for before, after in [
+    array = '    if is_fixed_array(t) { write("[u64;"); write(sub(t, 20)); write("]") }\n'
+    assert text.count(array) == 1
+    text = text.replace(array, '')
+    for before, after in [] if signed else [
         ('    if t == 8 { write("i64") };\n', ''),
         ('        if f(3) == 8 {\n            signed_output();\n            save(3, 1)\n        };\n', ''),
         ('"expected bytes or u64 or i64"', '"expected bytes or u64"'),
@@ -153,7 +155,7 @@ def legacy_dispatch(tmp, compiler, target):
         text = text.replace(before, after)
     source = tmp / "legacy.oil"
     source.write_text(text)
-    image = tmp / f"legacy-{target}"
+    image = tmp / f"legacy-{target}-{signed}"
     run([compiler, "build", source, "-o", image, "--target", target])
     return image
 
@@ -203,9 +205,21 @@ def malformed(tool, image):
     for pos in (original.index(b"packed_read\0") - 1,
                 (original.index(b"packed_get\0") + len("packed_get") + 4) & ~3):
         reject(original[:pos] + bytes([original[pos] ^ 128]) + original[pos + 1:])
+    arm = original[18] == 183
+    if b"[u64;\0" in original:
+        reject(original.replace(b"[u64;\0", b"[u32;\0", 1))
+        # Changing the guard or the width bias must not silently fall
+        # back to the earlier scalar-only printer.
+        label = original.index(b"[u64;\0")
+        for start, stop, x64, arm64 in [
+            (0, label, "488b45104883f8150f93c0", "a00b40f91f5400f1e0379f9a"),
+            (label, label + 96, "488b45104883e81450", "a00b40f9005000d1e00f1ff8"),
+        ]:
+            sequence = bytes.fromhex(arm64 if arm else x64)
+            pos = original.index(sequence, start, stop) + (5 if arm else 7)
+            reject(original[:pos] + bytes([original[pos] ^ 4]) + original[pos + 1:])
     # Retain well-formed instructions but supply a bad parameter digit,
     # unknown result code and unassigned capability bit in turn.
-    arm = original[18] == 183
     load = (original.index(b"packed_get\0") + len("packed_get") + 4) & ~3
     for i, value in enumerate((7, 9, 1024)):
         pos = load + (12 + 8 * i if arm else 7 + 6 * i)
@@ -219,13 +233,14 @@ def verify(tmp):
     native = next(host for host, runner in runners.items() if not runner)
     output = tmp / "standalone"
     output.mkdir()
-    copies, changed, legacy, binaries = {}, {}, {}, {}
+    copies, changed, legacy, signed, binaries = {}, {}, {}, {}, {}
     for target in targets:
         copies[target] = output / f"copy {len(copies)}"
         copies[target].write_bytes(seed(target).read_bytes())
         copies[target].chmod(0o400)
         changed[target] = changed_compiler(tmp, seed(native), target)
         legacy[target] = legacy_dispatch(tmp, seed(native), target)
+        signed[target] = legacy_dispatch(tmp, seed(native), target, signed=True)
         binaries[target] = output / f"odescribe-{target}"
         run([HERE / "build.sh", binaries[target], target],
             env=dict(os.environ, OIL_SEED=str(seed(native))))
@@ -256,13 +271,14 @@ def verify(tmp):
         for target in targets:
             data = queries(tool, copies[target], target)
             assert request(tool, legacy[target]) == data
+            assert request(tool, signed[target]) == data
             modified = changes(tool, changed[target], target)
             malformed(tool, copies[target])
             malformed(tool, legacy[target])
             if host == target:
                 contracts(compiler, data, tmp / "probe.oil")
                 contracts([*runner, changed[target]], modified, tmp / "probe.oil")
-            print(f"{host} reader verified {target} queries, both dispatchers, changed build and malformed images")
+            print(f"{host} reader verified {target} queries, three type printers, changed build and malformed images")
     if len(runners) != len(targets):
         print("Both decoders ran. Set QEMU_AARCH64 or QEMU_X86_64 for second-host execution.")
 

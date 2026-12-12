@@ -52,6 +52,38 @@ fn type_guard(t: u64) -> u64 needs { native, stdout } {
     }
 }
 
+// Array types are printed after the scalar names. Follow the guarded
+// writes of "[u64;", t - 20 and "]" without registering them as builtins.
+fn array_types(writer: u64) -> unit needs { native, stdout } {
+    expect("488b4510", "a00b40f9");
+    push();
+    let guard = call_site(1);
+    expect("4885c07505", "400000b5");
+    let skip = destination(false);
+    require(same(literal(), "[u64;"));
+    push();
+    require(call_site(1) == writer);
+    expect("488b45104883e814", "a00b40f9005000d1");
+    push();
+    let decimal = call_site(1);
+    // The numeric builtin loads its stack argument and uses base ten.
+    require(decimal < writer && code(decimal, if arm() {
+        "e00340f9f90300b4ff8300d1e1830091430180d2"
+    } else {
+        "488b4424084d85e474544883ec20488d742420b90a000000"
+    }));
+    require(same(literal(), "]"));
+    push();
+    require(call_site(1) == writer && pc() == skip && epilogue(skip));
+
+    // The fixed array predicate accepts exactly the type codes 21..28.
+    body(guard);
+    expect("488b45104883f8150f93c00fb6c04885c07505", "a00b40f91f5400f1e0379f9a400000b5");
+    let done = destination(false);
+    expect("488b45104883f81c0f96c00fb6c0", "a00b40f91f7000f1e0879f9a");
+    require(pc() == done && epilogue(done))
+}
+
 // Only the first six scalar codes are used by builtin declarations.
 // Signed compilers also write the type for code 8 before borrow slice.
 fn read_types() -> bool needs { native, stdout } {
@@ -81,7 +113,8 @@ fn read_types() -> bool needs { native, stdout } {
     require(pc() == last);
     let borrow_name = literal();
     push();
-    require(call_site(1) == writer && pc() == exit && epilogue(exit));
+    require(call_site(1) == writer && pc() == exit);
+    if !epilogue(exit) { array_types(writer) };
     signed
 }
 

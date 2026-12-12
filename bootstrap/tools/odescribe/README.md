@@ -115,6 +115,9 @@ names from the scalar diagnostic writer, follows the capability parser's
 bit assignments and resolves the two overload pairs in `callee()`. It checks
 the optional `i64` type guard and requires the corresponding output
 diagnostic, supporting both the earlier and signed dispatchers.
+For fixed arrays it follows the type guard, validates the range of
+one to eight words and checks the bracket and length writes. The six
+scalar builtin type codes stay the same across these compiler versions.
 [limits.oil](limits.oil) reads the comparisons and constants near compiler
 diagnostics and checks the driver's target choices.
 
@@ -144,9 +147,10 @@ as an oracle. They compare every name, overload, argument and return
 type, effect filters and error replies. They ask the compiler to check
 the extracted calls and reject each missing effect and an unread result.
 Temporary compiler builds add a registration, rename a capability and
-change an inline effect and input limits. A separate build reproduces
-the earlier output dispatcher and must report identical declarations.
-Tests reject inconsistent signed type names and diagnostics. Both original
+change an inline effect and input limits. Two separate builds reproduce
+the earlier type printers with and without signed integers. Both must
+report identical declarations. Tests reject inconsistent signed type names,
+diagnostics, array type guards and lengths. Both original
 and changed compilers check inputs exactly at and one byte over the
 extracted source limit. Tests also cover malformed headers, truncated
 images, broken registrations and duplicate names.
