@@ -304,6 +304,17 @@ def strokes():
     case((15, DST, 0, 0, W, H, MASK, INK), SIGN + 2)
 
 
+def picks():
+    for args, samples in sprite_cases():
+        for x, y in [(-1, 0), (1, -1), (0, 0), (W - 1, H - 1),
+                     (5, 4), (W, H - 1), (1, 1), (7, 3)]:
+            threshold = rng.randint(1, 255)
+            src = samples.get(at(x, y), 0) if visible(x, y) else 0
+            case((16, *args, x, y, threshold), int((src >> 24) >= threshold))
+    case((16, DST, 0, 0, SRC, W, H, 0, 0, 0, 0), SIGN + 2)
+    case((16, DST, 0, 0, SRC, W, H, 0, 0, 0, 256), SIGN + 2)
+
+
 def verify():
     surfaces()
     views()
@@ -319,6 +330,7 @@ def verify():
     triangles()
     gradients()
     strokes()
+    picks()
     command = sys.argv[1:]
     got = subprocess.check_output(command, input=bytes(payload), timeout=30)
     assert len(got) == len(expected) * OUT.size, (len(got), len(expected))

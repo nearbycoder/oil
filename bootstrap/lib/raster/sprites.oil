@@ -78,6 +78,14 @@ fn raster_sample(i: u64, source: u64, target: u64) -> u64 {
     if target > 0 { (n / 2) / target } else { 0 }
 }
 
+fn raster_rotated_width(src: u64, mode: u64) -> u64 {
+    if (mode & 1) == 1 { raster_height(src) } else { raster_width(src) }
+}
+
+fn raster_rotated_height(src: u64, mode: u64) -> u64 {
+    if (mode & 1) == 1 { raster_width(src) } else { raster_height(src) }
+}
+
 fn raster_sprite_pixel(src: u64, u: u64, v: u64, mode: u64) -> u64 needs { native } {
     let rotation = mode & 3;
     let odd = (rotation & 1) == 1;
@@ -99,8 +107,8 @@ fn raster_blend_at(index: u64, color: u64) -> unit needs { native } {
 
 fn raster_sprite_rows(dst: u64, x: u64, y: u64, src: u64, w: u64, h: u64, mode: u64,
     left: u64, top: u64, cols: u64, rows: u64, tint: u64, stencil: bool) -> unit needs { native } {
-    let sw = if (mode & 1) == 1 { raster_height(src) } else { raster_width(src) };
-    let sh = if (mode & 1) == 1 { raster_width(src) } else { raster_height(src) };
+    let sw = raster_rotated_width(src, mode);
+    let sh = raster_rotated_height(src, mode);
     for j in range(rows) {
         let row = raster_at(dst, left, wrap_add(top, j));
         let v = raster_sample(wrap_add(wrap_sub(top, y), j), sh, h);
@@ -158,4 +166,29 @@ fn raster_tinted(dst: u64, x: u64, y: u64, src: u64, w: u64, h: u64, mode: u64, 
 
 fn raster_sprite(dst: u64, x: u64, y: u64, src: u64, w: u64, h: u64, mode: u64) -> result needs { native } {
     raster_tinted(dst, x, y, src, w, h, mode, 4294967295)
+}
+
+// Pick the source pixel that would be drawn at (px, py), including
+// destination clipping. Test its original alpha before an optional tint.
+fn raster_hit(dst: u64, x: u64, y: u64, src: u64, w: u64, h: u64, mode: u64,
+    px: u64, py: u64, threshold: u64) -> result needs { native } {
+    if !raster_valid(dst) || !raster_valid(src) {
+        err(1)
+    } else {
+        let valid = raster_pos(x) && raster_pos(y) && raster_pos(px) && raster_pos(py);
+        if !valid || w > 65535 || h > 65535 || mode > 7 || threshold == 0 || threshold > 255 {
+            err(2)
+        } else {
+            let i = wrap_sub(px, x);
+            let j = wrap_sub(py, y);
+            if px >= raster_width(dst) || py >= raster_height(dst) || i >= w || j >= h {
+                ok(0)
+            } else {
+                let sw = raster_rotated_width(src, mode);
+                let sh = raster_rotated_height(src, mode);
+                let color = raster_sprite_pixel(src, raster_sample(i, sw, w), raster_sample(j, sh, h), mode);
+                if color / 16777216 >= threshold { ok(1) } else { ok(0) }
+            }
+        }
+    }
 }
