@@ -1,0 +1,28 @@
+fn main() -> unit needs { native } {
+    let out = 128;
+    let data = fixture(0, "0123456789");
+    let nil = value(http_span(33554432, 0));
+    let marker = "Transfer-Encoding: chunked\r\n\r\n";
+    let wire = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\na\r\n0123456789\r\n0\r\n\r\n";
+    let init = value(http_response_init(out, 200, false, false, len(wire)));
+    reject(http_chunk(out, data), 2);
+    expect(value(http_chunks_begin(out)), len(marker));
+    reject(http_header_number(out, "X", 3), 2);
+    reject(http_chunk(out, nil), 2);
+    reject(http_finish(out, data), 2);
+    reject(http_chunk(out, value(http_span(1024, 1))), 1);
+    expect(value(http_chunk(out, data)), 15);
+    reject(http_chunk(out, data), 19);
+    reject(http_response(out), 2);
+    require_true(http_is(value(http_chunks_end(out)), wire));
+    reject(http_chunks_end(out), 2);
+    let short = value(http_response_init(out, 200, false, false, wrap_sub(len(wire), 16)));
+    reject(http_chunks_begin(out), 19);
+    let head = value(http_response_init(out, 200, false, true, 256));
+    reject(http_chunks_begin(out), 2);
+    let no_content = value(http_response_init(out, 204, false, false, 256));
+    reject(http_chunks_begin(out), 2);
+    let empty = value(http_response_init(out, 200, false, false, 256));
+    let begun = value(http_chunks_begin(out));
+    require_true(http_is(value(http_chunks_end(out)), "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"))
+}

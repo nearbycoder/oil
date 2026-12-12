@@ -69,6 +69,7 @@ def main():
         check(folder, "local", *REQUEST, "local")
         for cmd in build(folder, "tests/wire.oil", [*REQUEST, "local", "tests/assertions"]).values():
             wire(cmd, folder)
+        check(folder, "chunk_writer", *RESPONSE, "chunk_writer")
         print("HTTP checks passed on", ", ".join(RUNNERS))
 
 

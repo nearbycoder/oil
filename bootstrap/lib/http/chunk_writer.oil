@@ -1,0 +1,42 @@
+// A bounded chunked response is assembled before publication. Reserve
+// the zero chunk up front, so every successful append can be finalized.
+fn http_chunks_begin(out: u64) -> result needs { native } {
+    let marker = "Transfer-Encoding: chunked\r\n\r\n";
+    if !http_response_valid(out) { err(1) } else {
+        if http_get(out, 6) != 0 || http_get(out, 4) == 204 || http_get(out, 5) != 0 {
+            err(2)
+        } else {
+            if !http_room(out, wrap_add(len(marker), 5)) { err(19) } else {
+                http_append_text(out, marker);
+                http_put(out, 6, 1);
+                ok(len(marker) & 255)
+            }
+        }
+    }
+}
+
+fn http_chunk(out: u64, data: u64) -> result needs { native } {
+    if !http_response_valid(out) || !http_response_separate(out, data) { err(1) } else {
+        let n = http_size(data);
+        let required = wrap_add(wrap_add(n, http_digits(n, true)), 4);
+        if http_get(out, 6) != 1 || n == 0 { err(2) } else {
+            if !http_room(out, wrap_add(required, 5)) { err(19) } else {
+                http_append_number(out, n, true);
+                http_append_text(out, "\r\n");
+                http_append_span(out, data);
+                http_append_text(out, "\r\n");
+                ok(required & 67108863)
+            }
+        }
+    }
+}
+
+fn http_chunks_end(out: u64) -> result needs { native } {
+    if !http_response_valid(out) { err(1) } else {
+        if http_get(out, 6) != 1 { err(2) } else {
+            http_append_text(out, "0\r\n\r\n");
+            http_put(out, 6, 2);
+            http_response(out)
+        }
+    }
+}
