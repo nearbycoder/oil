@@ -1,0 +1,276 @@
+{
+  "seed": 1275,
+  "meta": {
+    "cpu": 11,
+    "warmups": 3,
+    "rounds": 21,
+    "sha256": {
+      "old": "a38b6bb0a52c9cde00c6966dfe4d873edd0959c3d5276334d4322a17274c6a06",
+      "final": "318fc96c3a1dbd3f523b47aaf4f6bdd583c85593280e44a146beca26d84b48c5",
+      "old-arm64": "e569fd67eacfcd9d970f720cee16d23a3477cf9fb688d16fa70a8f48187017cc",
+      "final-arm64": "00cd3fd93731773670ed78c97c4c3a62a0c8ea16acdcb7714399689bbe2f5e45"
+    }
+  },
+  "suite": {
+    "order": [
+      "ids",
+      "wide",
+      "prices",
+      "exponents",
+      "scores",
+      "paths",
+      "hashes",
+      "entries",
+      "projection",
+      "stable",
+      "precision",
+      "large",
+      "equality",
+      "fields",
+      "threshold",
+      "diff",
+      "match",
+      "nested",
+      "joined",
+      "control",
+      "multikey",
+      "iterator",
+      "decimalpairs",
+      "textpairs",
+      "escpairs",
+      "boolpairs",
+      "longpairs",
+      "numbers",
+      "csv",
+      "whitespace",
+      "identity",
+      "literal",
+      "self",
+      "length",
+      "first"
+    ],
+    "csv": {
+      "args": [
+        "-c",
+        "[.job.id,.job.user,.latency,.state] | @csv",
+        "csv.jsonl"
+      ],
+      "input_sha256": "d29cb2ccc66a42e25f7e46f5af40cb9fea90ce5400eb8c9d501767d52365f6fb",
+      "stdout_sha256": "2b6de690d6c29c3f5accc4b2b344077690d9fb591c35423171368b61a9e5811c",
+      "warmups_ns": [
+        {
+          "old": 43176029,
+          "final": 43265677
+        },
+        {
+          "final": 44651227,
+          "old": 42959235
+        },
+        {
+          "final": 42858849,
+          "old": 43490871
+        }
+      ],
+      "samples_ns": [
+        {
+          "final": 41538246,
+          "old": 40584973
+        },
+        {
+          "old": 42712794,
+          "final": 44619030
+        },
+        {
+          "final": 52168588,
+          "old": 44716438
+        },
+        {
+          "final": 42522910,
+          "old": 42330226
+        },
+        {
+          "final": 41951977,
+          "old": 40276844
+        },
+        {
+          "final": 42826733,
+          "old": 41978367
+        },
+        {
+          "final": 41828831,
+          "old": 41266197
+        },
+        {
+          "old": 39954155,
+          "final": 41538540
+        },
+        {
+          "old": 40128680,
+          "final": 40688954
+        },
+        {
+          "old": 40849630,
+          "final": 42042307
+        },
+        {
+          "old": 42989530,
+          "final": 39017791
+        },
+        {
+          "final": 41388206,
+          "old": 40235838
+        },
+        {
+          "old": 42185004,
+          "final": 41555881
+        },
+        {
+          "final": 39358673,
+          "old": 41642829
+        },
+        {
+          "old": 39172679,
+          "final": 41400296
+        },
+        {
+          "old": 40360566,
+          "final": 40684406
+        },
+        {
+          "old": 41120155,
+          "final": 41874564
+        },
+        {
+          "final": 40833094,
+          "old": 39154051
+        },
+        {
+          "final": 39885180,
+          "old": 38593617
+        },
+        {
+          "final": 40457794,
+          "old": 38628345
+        },
+        {
+          "final": 41043918,
+          "old": 40314909
+        }
+      ]
+    }
+  },
+  "isolated": {
+    "order": [
+      "csv"
+    ],
+    "csv": {
+      "args": [
+        "-c",
+        "[.job.id,.job.user,.latency,.state] | @csv",
+        "csv.jsonl"
+      ],
+      "input_sha256": "d29cb2ccc66a42e25f7e46f5af40cb9fea90ce5400eb8c9d501767d52365f6fb",
+      "stdout_sha256": "2b6de690d6c29c3f5accc4b2b344077690d9fb591c35423171368b61a9e5811c",
+      "warmups_ns": [
+        {
+          "final": 42594658,
+          "old": 41322504
+        },
+        {
+          "final": 41507729,
+          "old": 39493304
+        },
+        {
+          "final": 41507049,
+          "old": 41995275
+        }
+      ],
+      "samples_ns": [
+        {
+          "old": 40517537,
+          "final": 42651466
+        },
+        {
+          "old": 40172756,
+          "final": 42441312
+        },
+        {
+          "final": 41784191,
+          "old": 41034661
+        },
+        {
+          "old": 41538437,
+          "final": 41790441
+        },
+        {
+          "old": 40595364,
+          "final": 40338011
+        },
+        {
+          "old": 39356239,
+          "final": 40678352
+        },
+        {
+          "old": 38287578,
+          "final": 40604764
+        },
+        {
+          "final": 41137309,
+          "old": 40981693
+        },
+        {
+          "final": 41522789,
+          "old": 41048692
+        },
+        {
+          "final": 42325146,
+          "old": 42867491
+        },
+        {
+          "old": 32456082,
+          "final": 41892577
+        },
+        {
+          "old": 41232667,
+          "final": 41933016
+        },
+        {
+          "final": 41101211,
+          "old": 39653341
+        },
+        {
+          "final": 40979324,
+          "old": 41101620
+        },
+        {
+          "final": 40499627,
+          "old": 40288363
+        },
+        {
+          "old": 40241015,
+          "final": 39944363
+        },
+        {
+          "final": 41293335,
+          "old": 39950532
+        },
+        {
+          "final": 41464920,
+          "old": 41093571
+        },
+        {
+          "old": 40705111,
+          "final": 40979634
+        },
+        {
+          "final": 41584947,
+          "old": 40839937
+        },
+        {
+          "old": 41100181,
+          "final": 41664894
+        }
+      ]
+    }
+  }
+}
