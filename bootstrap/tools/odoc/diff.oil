@@ -38,17 +38,25 @@ fn same_type_name(a: u64, x: u64, b: u64, y: u64) -> bool needs { native } {
 // a too-wide value in an unchecked draft cannot wrap into a valid range.
 fn doc_bound(t: u64, high: bool) -> result needs { native } {
     let limit = unsigned_limit_at(t);
-    if after_type(t) == wrap_add(t, 1) {
+    let count = wrap_sub(after_type(t), t);
+    if count == 1 {
         ok(if high { limit } else { 0 })
     } else {
-        let part = wrap_add(t, if high { 6 } else { 2 });
-        fold i in range(size(part)) with state = ok(0) {
-            let n = try state;
-            let digit_value = wrap_sub(src(wrap_add(start(part), i)), 48);
-            if n > limit / 10 || (n == limit / 10 && digit_value > limit % 10) {
-                err(1)
-            } else { ok(wrap_add(wrap_mul(n, 10), digit_value)) }
+        // Only the eight-token form with decimal endpoints can be
+        // compared by value. Named or computed bounds require exact tokens.
+        if count != 8 { err(1) } else {
+            let part = wrap_add(t, if high { 6 } else { 2 });
+            if !digit(first(part)) { err(1) } else { decimal_bound(part, limit) }
         }
+    }
+}
+fn decimal_bound(part: u64, limit: u64) -> result needs { native } {
+    fold i in range(size(part)) with state = ok(0) {
+        let n = try state;
+        let digit_value = wrap_sub(src(wrap_add(start(part), i)), 48);
+        if n > limit / 10 || (n == limit / 10 && digit_value > limit % 10) {
+            err(1)
+        } else { ok(wrap_add(wrap_mul(n, 10), digit_value)) }
     }
 }
 fn same_unsigned_range(x: u64, y: u64) -> result<bool, u64> needs { native } {
@@ -161,14 +169,24 @@ fn same_doc(a: u64, b: u64) -> bool needs { native } {
             same && packed_get(wrap_add(x, j)) == packed_get(wrap_add(y, j))
         }
 }
+// The compiler evaluates constants. Only ignore trivia here, so a
+// changed operator, identifier or parenthesis is never silently lost.
+fn constant_delta(a: u64, b: u64) -> u64 needs { native } {
+    let types = if same_annotation(a, get(a, 5), b, get(b, 5)) { 0 } else { 67108864 };
+    let same = body_length(a) == body_length(b) && fold i in range(body_length(a)) with equal_tokens = true {
+        equal_tokens && same_name(wrap_add(body_start(a), i), wrap_add(body_start(b), i))
+    };
+    if same { types } else { types | 134217728 }
+}
 fn interface_delta(a: u64, b: u64) -> u64 needs { native } {
     if a == 0 {
         if b == 0 { 0 } else { 2 }
     } else {
         if b == 0 { 1 } else {
             let renamed = if same_name(cell(a), cell(b)) { 0 } else { 256 };
-            if get(a, 10) == 3 {
-                variants_delta(a, b) | renamed
+            if get(a, 10) >= 3 {
+                let delta = if get(a, 10) == 4 { constant_delta(a, b) } else { variants_delta(a, b) };
+                delta | renamed
             } else {
                 let ret = if get(a, 10) == 2 || same_annotation(a, get(a, 5), b, get(b, 5)) { 0 } else { 32 };
                 let added = if extra_caps(b, a) { 64 } else { 0 };
@@ -182,7 +200,8 @@ fn change_kind(flags: u64) -> bytes {
     if (flags & 1) != 0 { "removed" } else { if (flags & 2) != 0 { "added" } else { if (flags & 256) != 0 { "renamed" } else { "changed" } } }
 }
 fn breaks(flags: u64) -> bool {
-    (flags & (1 | 4 | 8 | 32 | 64 | 256 | 512 | 32768 | 65536 | 131072 | 262144 | 524288 | 1048576 | 8388608 | 16777216)) != 0
+    (flags & (1 | 4 | 8 | 32 | 64 | 256 | 512 | 32768 | 65536 | 131072 | 262144 | 524288 | 1048576 |
+        8388608 | 16777216 | 67108864 | 134217728)) != 0
 }
 // Resolve old references before opening the new version. Walk every
 // incoming edge at most once, starting from all breaking declarations.
@@ -315,6 +334,8 @@ fn reasons(flags: u64) -> unit needs { native, stdout } {
     reason(flags, 524288, "variant_name");
     reason(flags, 1048576, "variant_type");
     reason(flags, 2097152, "variant_order");
+    reason(flags, 67108864, "constant_type");
+    reason(flags, 134217728, "constant_value");
     reason(flags, 32, "return_type");
     reason(flags, 64, "effect_added");
     reason(flags, 128, "effect_removed");
@@ -460,7 +481,7 @@ fn md_change(i: u64, a: u64, b: u64, flags: u64) -> unit needs { native, stdout 
 }
 fn diff_markdown() -> unit needs { native, args, stdout } {
     out("# Oil API changes\n\n");
-    if cell(90) != 0 || cell(91) != 0 {
+    if cell(90) != 0 || cell(91) != 0 || cell(92) != 0 {
         out(if cell(40) == 1 { "All declarations" } else { "Public declarations" })
     } else {
         out(if cell(40) == 1 { "All functions" } else { "Exported functions" })

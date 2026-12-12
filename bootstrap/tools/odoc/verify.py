@@ -223,6 +223,72 @@ def diff(old, new, *flags, status=0):
         return docs(b"", "--diff", *flags, a, b, status=status)
 
 
+# Public ranges pull in constants through both initializers and type
+# bounds. A read confined to the implementation stays private.
+constants = (b"// The word size.\nconst WORD: u64 = 4;\n"
+             b"// Header size.\nconst HEADER:u64=2 * WORD;\n"
+             b"const LIMIT:u64[HEADER..=64]=16;\nconst BODY:u64=4;\n"
+             b"export fn cap()->u64[0..=(LIMIT+1)*2-2]{BODY}")
+spaced = constants.replace(b"2 * WORD", b"2 // not docs\n * WORD").replace(
+    b"[HEADER..=64]", b" [ HEADER // hidden\n ..= 64 ]")
+api = docs(spaced)
+word, header, limit = api["constants"]
+assert [c["name"] for c in api["constants"]] == ["WORD", "HEADER", "LIMIT"]
+assert api["matched"] == 4 and api["coverage"] == {"total": 4, "documented": 2, "missing": 2}
+assert header["kind"] == "const" and header["doc"] == "Header size." and header["value"] == "2*WORD"
+assert spaced[header["bodyStart"]] == ord("=") and spaced[header["end"] - 1] == ord(";")
+assert spaced[slice(*header["spans"]["value"])] == b"2 // not docs\n * WORD"
+assert spaced[slice(*limit["spans"]["type"])] == b"u64 [ HEADER // hidden\n ..= 64 ]"
+assert docs(spaced, "--search", "2*word")["constants"] == [header]
+assert docs(spaced, "--search", "HEADER..=")["constants"] == [limit]
+assert docs(spaced, "--search", "hidden")["matched"] == 0
+assert docs(spaced, "--prefix", "HEA", "--require-docs")["constants"] == [header]
+assert docs(spaced, "--missing", "--require-docs", status=1)["constants"] == [limit]
+assert docs(spaced, "--all", "--name", "BODY")["matched"] == 1
+assert docs(spaced, "--signature", "->u64[0..=( LIMIT + 1 ) * 2 - 2]")["functions"] == api["functions"]
+assert docs(spaced, "--signature", "->u64[0..=LIMIT*2]")["matched"] == 0
+assert b"const HEADER: u64 = 2*WORD;" in run(spaced, "--markdown")
+contract = run(spaced, "--contract")
+assert contract == run(constants, "--contract")
+assert json.loads(contract)["constants"] == [
+    {"name": "HEADER", "type": "u64", "value": "2*WORD"},
+    {"name": "LIMIT", "type": "u64[HEADER..=64]", "value": "16"},
+    {"name": "WORD", "type": "u64", "value": "4"},
+]
+assert "constants" not in docs(spaced, "--contract", "--signature", "->*")
+assert not diff(constants, spaced)["changes"]
+assert not diff(constants, constants.replace(b"BODY:u64=4", b"BODY:u64=5"))["changes"]
+for old, new, reason in [(b"2 * WORD", b"WORD*2", "constant_value"),
+                         (b"2 * WORD", b"(2*WORD)", "constant_value"),
+                         (b"2 * WORD", b"8", "constant_value"),
+                         (b"HEADER..=64", b"HEADER..=65", "constant_type"),
+                         (b"LIMIT+1", b"LIMIT+2", "return_type")]:
+    change, = diff(constants, constants.replace(old, new), "--all", status=1)["changes"]
+    assert change["reasons"] == [reason] and change["breaking"]
+changes = diff(constants, constants.replace(b"2 * WORD", b"8"), status=1)["changes"]
+assert [c["reasons"] for c in changes] == [["removed"], ["constant_value"]]
+impact = diff(constants, constants.replace(b"u64 = 4", b"u64 = 5"), "--impact", status=1)["impact"]
+assert [(c["name"], c["distance"], c["site"]["name"]) for c in impact["callers"]] == [
+    ("HEADER", 1, "WORD"), ("LIMIT", 2, "HEADER"), ("cap", 3, "LIMIT")]
+public = b"const N:u64=2;record R(n:u64[1..=N]);enum E{V(R)}export fn get()->E{E.V(R(1))}"
+assert docs(public)["constants"][0]["name"] == "N"
+assert docs(b"const N:u64=2;")["constants"] == []
+change, = diff(b"const N:u64=2;", b"const M:u64=2;", "--all", "--rename", "N", "M", status=1)["changes"]
+assert change["kind"] == "renamed" and change["reasons"] == ["renamed"]
+change, = diff(b"", b"const N:u64=2;", "--all", "--no-doc-regressions", status=1)["changes"]
+assert change["documentationIssue"] == "undocumented_addition"
+
+# A symbolic endpoint cannot be read as a decimal digit. A long search
+# pattern must survive the range scanner's use of its own scratch cells.
+symbolic = b"const M:u64=29;fn f(n:u8[0..=M])->u64{n}"
+change, = diff(symbolic, symbolic.replace(b"=M]", b"=29]"), "--all", status=1)["changes"]
+assert change["reasons"] == ["parameter_type"]
+assert docs(b"// " + b"a" * 256 + b"\n" + symbolic, "--all", "--search", "a" * 256)["matched"] == 1
+for invalid in ("->u64[0..=(M+1]", "u8[0..=M+]->*", "->u64[X()..=1]", "->u64[0..=A&&B]"):
+    assert docs(symbolic, "--signature", invalid, status=2)["error"]["code"] == "invalid_signature"
+for invalid in [b"const N:u64=;", b"const N:u64=(1;", b'const N:u64="bad";', b"const N:u64=1"]:
+    assert docs(invalid, "--markdown", status=2)["schema"] == "oil.index.v1"
+
 # Generic declarations are private. Their type parameters have independent
 # source spans, and calls infer them by position even after a rename.
 generic = (b"// Return the left input.\n"

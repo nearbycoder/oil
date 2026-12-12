@@ -2,7 +2,8 @@
 // For odoc, cells 40..127 hold options, counters and scanning cursors.
 // Keep persistent data between token and declaration records. Parenthesis
 // links can populate any slot in 3500000..4024287 even without references().
-// 2922000..2922255 search fallback lengths, 2923000..2923255 rename scratch,
+// 2922000..2922255 search fallback lengths, 2922300..2922555 search text,
+// 2923000..2923255 rename scratch,
 // 2924000..2924063 argv positions, 2925000..2941383 selection or diff flags.
 fn doc_help() -> unit needs { native, stdout } {
     write("{\"schema\":\"oil.doc.v1\",\"ok\":true,\"defaultScope\":\"exports\",\"formats\":[\"json\",\"markdown\"]");
@@ -124,35 +125,57 @@ fn doc_options() -> unit needs { native, args, stdout } {
     if cell(78) != 0 && (docs_only || cell(41) != 0) { doc_error("incompatible_options") };
     if (cell(67) != 0 || cell(43) != 0 || cell(76) != 0 || cell(84) != 0) && cell(42) == 0 { doc_error("expected_diff") }
 }
-// A record or enum has no export keyword. It is public when an exported signature
-// names it. A constructor in a function body alone stays an implementation
-// detail. Mark each bundle before diff mode replaces its name table.
+// Walk public layouts and the constants behind public ranges before diff
+// mode replaces this bundle's name table. The queue uses the future impact
+// root array. Each declaration enters once, even for a cyclic draft.
+fn expose_declaration(d: u64) -> unit needs { native } {
+    if d != 0 && get(d, 8) == 0 {
+        put(d, 8, 1);
+        put(2977000, cell(93), d);
+        inc(93)
+    }
+}
+fn expose_constants(begin: u64, end: u64) -> unit needs { native } {
+    for i in range(wrap_sub(end, begin)) {
+        let t = wrap_add(begin, i);
+        if alpha(first(t)) { expose_declaration(constant_target(t)) }
+    }
+}
 fn expose_type(t: u64) -> unit needs { native } {
-    // Both the success and error type can be public through a result.
-    for i in range(wrap_sub(after_type(t), t)) {
-        let d = nominal_type(wrap_add(t, i));
-        if d != 0 && get(d, 8) == 0 {
-            put(d, 8, 1);
-            // The public layout of an enum includes its payload records.
-            if get(d, 10) == 3 {
-                for j in range(get(d, 4)) {
-                    let record = nominal_type(wrap_add(variant_token(d, j), 2));
-                    if record != 0 { put(record, 8, 1) }
-                }
-            }
-        }
+    let end = after_type(t);
+    if unsigned_type_at(t) {
+        expose_constants(wrap_add(t, 1), end)
+    } else {
+        // Both result payloads can name public types.
+        for i in range(wrap_sub(end, t)) { expose_declaration(nominal_type(wrap_add(t, i))) }
     }
 }
 fn parse_surface() -> unit needs { native, stdout, args } {
     let begin = cell(8);
     parse();
+    set(93, 0);
+    set(94, 0);
     for i in range(wrap_sub(cell(8), begin)) {
         let d = decl(wrap_add(begin, i));
         if get(d, 10) == 2 { set(90, 1) };
         if get(d, 10) == 3 { set(91, 1) };
+        if get(d, 10) == 4 { set(92, 1) };
         if get(d, 10) == 0 && get(d, 8) == 1 {
             expose_type(get(d, 5));
             for j in range(get(d, 4)) { expose_type(wrap_add(parameter_token(d, j), 2)) }
+        }
+    };
+    while cell(94) < cell(93) {
+        let d = get(2977000, cell(94));
+        inc(94);
+        if get(d, 10) == 4 {
+            expose_type(get(d, 5));
+            expose_constants(body_start(d), get(d, 3))
+        } else {
+            for j in range(get(d, 4)) {
+                let t = wrap_add(parameter_token(d, j), 2);
+                if get(d, 10) == 3 || unsigned_type_at(t) { expose_type(t) }
+            }
         }
     }
 }

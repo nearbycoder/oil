@@ -28,16 +28,17 @@ out/odoc --all --contract --name Pulse bootstrap/tools/odoc/examples/enums.oil
 out/odoc --all --signature 'result<Header,bytes>,borrow slice,...->*' bootstrap/tests/typed/pass/borrow.oil
 out/odoc --all --signature 'u32,u8[1..=255]->u32' bootstrap/tests/narrow/widths.oil
 out/odoc --all --signature 'Entry<B,A>,B->Entry<B,A>' bootstrap/tests/generic-records/pass/updates.oil
+out/odoc --all --markdown --name MAX_BODY bootstrap/tests/const/protocol/{units,frame}.oil
 out/odoc --all --effect fs bootstrap/oil.oil
 out/odoc --missing --by-file bootstrap/lib/{ascii,parse}.oil
 out/odoc --require-docs < bootstrap/tools/odoc/examples/v1.oil
 ```
 
-By default, odoc lists `export fn` declarations and the records and enums
-named in their parameter or return types, including both result payloads
-and records carried by a public enum. A constructor or typed local in
-a function body doesn't make a type public. Pass `--all` to include internal
-functions, effectful host APIs and every record and enum. Models stay outside
+By default, odoc lists `export fn` declarations, the records and enums
+named in their parameter or return types and constants used by public ranges.
+It follows both result payloads and records carried by a public enum.
+References inside a function body stay private. Pass `--all` to include internal
+functions, effectful host APIs and every record, enum and constant. Models stay outside
 the API. Supply paths in compiler order. With no paths, documentation mode
 reads stdin. Put `--` before a first path that starts with a dash.
 
@@ -51,7 +52,7 @@ bundles and proposed signatures that expose a record or enum directly.
 
 ## Documentation and search
 
-A function, record or enum inherits the consecutive whole-line `//`, `///` or `//!`
+A function, record, enum or constant inherits the consecutive whole-line `//`, `///` or `//!`
 comments immediately above its declaration. Indentation before the comment,
 the marker and one optional space are removed. A blank source line, code
 or a file boundary stops attachment. Empty comment lines preserve paragraphs.
@@ -65,7 +66,7 @@ a replacement character when rendered.
 | `--markdown` | Emit Oil signatures, escaped comment text and numbered source locations. |
 | `--name ID`, `--prefix ID`, `--effect ID` | Choose at most one case-sensitive identifier selector. Only functions match an effect. |
 | `--signature 'TYPES->TYPE'` | Select functions by positional parameter and return types. Combine with an identifier selector and text search. |
-| `--search TEXT` | Also require a substring in declaration, argument, field or variant names, types, effects or normalized documentation. ASCII comparisons ignore case. Other bytes match exactly. |
+| `--search TEXT` | Also require a substring in declaration, argument, field or variant names, types, effects, constant expressions or normalized documentation. ASCII comparisons ignore case. Other bytes match exactly. |
 | `--missing` | List only declarations lacking documentation. The coverage totals still include all declarations matching the search. |
 | `--by-file` | Add coverage by source file and apply any minimum to each file. |
 | `--min-coverage N` | Require a whole percentage from 0 to 100. Use this or `--require-docs`. |
@@ -109,7 +110,7 @@ to `enum` and ordered `variants`. Each variant has a name, payload `type`
 and location. These arrays retain source order and can be empty after
 filtering. Each selected declaration counts once in coverage, regardless
 of its number of fields or variants. The `matched` total counts printed
-functions, records and enums.
+functions, records, enums and constants.
 
 * `location.file` indexes `files`. `byte` and exclusive `endByte` delimit
   the identifier within that file. Lines and byte columns start at 1.
@@ -132,6 +133,28 @@ functions, records and enums.
   and `spans.fieldTypes` holds a pair of offsets per field.
   For an enum, `bodyStart` points at `{`, `end` follows `}` and
   `spans.variantTypes` holds a pair of offsets per payload type.
+
+### Constants and named bounds
+
+An exported return type such as `u64[0..=LIMIT]` makes `LIMIT` public.
+If `LIMIT` depends on `WORD` in its initializer or type, `WORD` is public too.
+The same rule applies to bounds on public record fields. Use `--all` to see
+constants used only in function bodies or private declarations.
+
+In the [protocol example](../../tests/const/protocol/frame.oil), run
+`--all --name MAX_BODY` to inspect the constant or
+`--all --signature 'Frame -> u64[0..=MAX_BODY]'` to find `payload`.
+Signature queries accept names, decimal digits, parentheses and the
+[unsigned operators](../../tests/const/) in either endpoint. They match
+the expression's spelling after removing whitespace.
+
+Inputs declaring constants include a `constants` array. Each row has
+`kind` set to `const`, a name, location, documentation, declared `type`
+and a `value` string containing the initializer tokens. For example,
+`MAX_BODY` has value `CAPACITY-(HEADER+WORD)`. The strings omit comments
+and whitespace. The byte spans `spans.type` and `spans.value` preserve
+the original text between the first and last token. `bodyStart` points
+at `=` and `end` follows the semicolon.
 
 ### Generic functions
 
@@ -222,6 +245,8 @@ its fields. This captures positional construction and named field access.
 Matching enums appear in `enums`, sorted by enum name. Each entry preserves
 the enum name and its `variants` in declaration order, including each
 variant's name and payload type.
+The optional `constants` array is sorted by name and preserves `name`,
+`type` and `value` for each selected constant.
 
 This mode accepts `--json`, `--all`, an identifier selector and `--signature`.
 Text searches, Markdown, coverage checks and diff options are unavailable.
@@ -247,7 +272,7 @@ For example, this self-comparison exits 0.
 out/odoc --diff --before-files 2 bootstrap/lib/{ascii,parse}.oil bootstrap/lib/{ascii,parse}.oil
 ```
 
-Functions, records and enums are paired by exact name and declaration kind.
+Functions, records, enums and constants are paired by exact name and declaration kind.
 A rename requires an explicit `--rename OLD NEW` and both sides must have
 the same declaration kind. Repeat for up to 64 distinct, unmatched pairs.
 Missing or conflicting mappings exit 2. Without a mapping, the old name is removed
@@ -260,6 +285,7 @@ diff mode to avoid hiding removals.
 | Different parameter count, positional type or return type | Parameter name change |
 | Removed `borrow` on a slice parameter | Added `borrow` on a slice parameter |
 | Different field count, positional type or field name | |
+| Changed constant type or initializer | |
 | Variant added, removed, renamed or given a different payload type | Variant order change |
 | Additional required capability | Removed capability |
 | | Normalized documentation edit |
@@ -276,13 +302,20 @@ diff. Adding `borrow` lets a
 function accept both ordinary and read-only views (`borrow_added`).
 Removing it invalidates calls using a borrowed view (`borrow_removed`).
 
-For unsigned parameters, return types and record fields, `--diff` compares
-the effective lower and upper bounds. The [narrow types](../../tests/narrow/)
+For unsigned types with literal bounds, `--diff` compares the effective
+lower and upper bounds. The [narrow types](../../tests/narrow/)
 `u8`, `u16` and `u32` have lower bound zero and upper bounds 255, 65535
 and 4294967295 respectively. Replacing `u8` with `u64[0..=255]`, or
 `u16[01..=127]` with `u8[1..=127]`, changes the contract spelling and
 leaves the interface compatible. Changing either bound is breaking.
 Run `oil check` to validate the bounds in a draft.
+
+Named and computed bounds are compared token by token. A change to a
+constant's declared type (`constant_type`) or initializer (`constant_value`)
+is breaking. odoc ignores whitespace and comments but never evaluates
+expressions, so replacing `2 * WORD` with `WORD + WORD` counts as a change.
+Removing the last public reference to a constant removes that constant
+from the public contract, even if its declaration remains in the source.
 
 Changing the variant count (`variant_count`) breaks exhaustive matches,
 even when the change only adds a variant. With the same count, a different
@@ -297,10 +330,11 @@ the same way, so a pure reorder is advisory for source compatibility.
 out/odoc --all --diff --impact --markdown old.oil new.oil
 ```
 
-`--impact` finds other functions in the old release that could reach a
+`--impact` finds other declarations in the old release that could reach a
 breaking declaration. Each caller appears once in old source order.
 Traversal follows resolved calls, `defer`, `and_then` and `recover`
-callbacks, record references, enum annotations, constructors and match
+callbacks, constant reads in expressions and bounds, record references,
+enum annotations, constructors and match
 patterns. It can follow paths through private
 helpers. Only callers within the selected scope are listed. A function
 with its own breaking change already appears in `changes` and is omitted

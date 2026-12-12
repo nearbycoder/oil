@@ -127,8 +127,21 @@ renamed = Path(temp) / "renamed-parameter.oil"
 renamed.write_text(entries.read_text().replace("Value", "Item"))
 change, = json.loads(output("--all", "--diff", entries, renamed))["changes"]
 assert change["reasons"] == ["type_parameter_name"] and not change["breaking"]
+# Exercise declarations interleaved across multiple compiler-checked modules.
+protocol = [Path("tests/const/protocol") / f"{name}.oil" for name in ("units", "frame", "checksum", "main")]
+values = json.loads(output("--all", "--contract", *protocol))["constants"]
+assert [c["name"] for c in values] == ["CAPACITY", "HEADER", "LIMIT", "MASK", "MAX_BODY", "WORD"]
+assert values[4] == {"name": "MAX_BODY", "type": "u64[WORD..=CAPACITY-HEADER]", "value": "CAPACITY-(HEADER+WORD)"}
+assert b"const MAX_BODY: u64[WORD..=CAPACITY-HEADER] = CAPACITY-(HEADER+WORD);" in output("--all", "--markdown", *protocol)
+units = Path(temp) / "units.oil"
+units.write_text(protocol[0].read_text().replace("2 * WORD", "WORD + WORD"))
+args = ["--all", "--diff", "--impact", "--before-files", "4", *protocol, units, *protocol[1:]]
+report = json.loads(output(*args, status=1))
+change, = report["changes"]
+assert change["reasons"] == ["constant_value"] and change["before"]["name"] == "HEADER"
+assert {"Frame", "MAX_BODY", "payload", "checksum"} <= {r["name"] for r in report["impact"]["callers"]}
 total = 0
-bundles = [["oil.oil"], project, [widths], [entries], ["lib/ascii.oil", "lib/parse.oil", "lib/hex.oil", "smoke.oil"],
+bundles = [["oil.oil"], project, [widths], [entries], protocol, ["lib/ascii.oil", "lib/parse.oil", "lib/hex.oil", "smoke.oil"],
            ["tests/typed/pass/borrow.oil"], ["tests/typed/pass/decoder.oil"]]
 for bundle in bundles:
     api = json.loads(output("--all", *bundle))
@@ -160,4 +173,4 @@ for bundle in bundles:
     md = output("--all", "--markdown", *bundle)
     assert md.count(b"\n```oil\n") == api["matched"]
     total += api["matched"]
-print(f"Checked {total} functions across {len(bundles)} programs, API releases, records, enums and typed results")
+print(f"Checked {total} declarations across {len(bundles)} programs, API releases, constants, records, enums and typed results")

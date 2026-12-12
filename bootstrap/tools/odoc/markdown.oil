@@ -34,6 +34,18 @@ fn md_sources() -> unit needs { native, args, stdout } {
 }
 fn md_signature(d: u64) -> unit needs { native, stdout } {
     out("```oil\n");
+    if get(d, 10) == 4 {
+        out("const ");
+        raw_token(cell(d));
+        out(": ");
+        raw_type(get(d, 5));
+        out(" = ");
+        raw_tokens(body_start(d), get(d, 3));
+        out(";")
+    } else { md_callable_or_type(d) };
+    out("\n```\n\n")
+}
+fn md_callable_or_type(d: u64) -> unit needs { native, stdout } {
     let kind = get(d, 10);
     if kind == 0 {
         if get(d, 8) == 1 { out("export ") };
@@ -73,8 +85,7 @@ fn md_signature(d: u64) -> unit needs { native, stdout } {
             raw_token(wrap_add(get(d, 6), wrap_mul(i, 2)))
         };
         out(" }")
-    };
-    out("\n```\n\n")
+    }
 }
 fn md_location(d: u64) -> unit needs { native, stdout } {
     let t = token(cell(d));
@@ -131,7 +142,7 @@ fn docs_markdown() -> unit needs { native, args, stdout } {
     number(cell(48));
     out(" of ");
     number(cell(47));
-    if cell(90) != 0 || cell(91) != 0 {
+    if cell(90) != 0 || cell(91) != 0 || cell(92) != 0 {
         out(if cell(40) == 1 { " declarations documented.\n\n" } else { " public declarations documented.\n\n" })
     } else {
         out(if cell(40) == 1 { " functions documented.\n\n" } else { " exported functions documented.\n\n" })

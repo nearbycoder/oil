@@ -60,13 +60,16 @@ fn json_comment(d: u64) -> unit needs { native, stdout } {
 // Compact half-open combined-byte spans let a tool highlight the changed
 // type or effect itself, even on a signature spread over multiple files.
 // Include intervening trivia in ranged and typed result annotations.
-fn signature_span(t: u64) -> unit needs { native, stdout } {
-    let last = wrap_sub(after_type(t), 1);
+fn token_span(t: u64, end: u64) -> unit needs { native, stdout } {
+    let last = wrap_sub(end, 1);
     out("[");
     number(start(t));
     out(",");
     number(wrap_add(start(last), size(last)));
     out("]")
+}
+fn signature_span(t: u64) -> unit needs { native, stdout } {
+    token_span(t, after_type(t))
 }
 fn signature_spans(d: u64) -> unit needs { native, stdout } {
     let kind = get(d, 10);
@@ -132,7 +135,15 @@ fn doc_declaration(d: u64) -> unit needs { native, stdout } {
         out(",\"kind\":\"enum\"");
         enum_fields(d)
     };
-    signature_spans(d);
+    if get(d, 10) == 4 {
+        out(",\"kind\":\"const\"");
+        constant_fields(d);
+        out(",\"spans\":{\"type\":");
+        signature_span(get(d, 5));
+        out(",\"value\":");
+        token_span(body_start(d), get(d, 3));
+        out("}")
+    } else { signature_spans(d) };
     json_comment(d);
     out("}")
 }
@@ -190,8 +201,9 @@ fn docs_json() -> unit needs { native, args, stdout } {
     let functions = doc_rows(0);
     let records = if cell(90) != 0 { out("],\"records\":["); doc_rows(2) } else { 0 };
     let enums = if cell(91) != 0 { out("],\"enums\":["); doc_rows(3) } else { 0 };
+    let constants = if cell(92) != 0 { out("],\"constants\":["); doc_rows(4) } else { 0 };
     out("],\"matched\":");
-    number(wrap_add(wrap_add(functions, records), enums));
+    number(wrap_add(wrap_add(functions, records), wrap_add(enums, constants)));
     json_coverage();
     out("}\n")
 }
@@ -294,13 +306,18 @@ fn contract_type(d: u64) -> unit needs { native, stdout } {
 }
 // Optional arrays only appear if at least one declaration of that kind
 // was selected. An empty scope still has the original functions array.
-fn contract_types(kind: u64, count: u64) -> unit needs { native, stdout } {
+fn contract_rows(kind: u64, count: u64, header: bytes) -> unit needs { native, stdout } {
     let emitted = fold i in range(count) with n = 0 {
         let d = get(2943000, i);
         if get(d, 10) == kind {
-            if n == 0 { out(if kind == 2 { "],\"records\":[" } else { "],\"enums\":[" }) };
+            if n == 0 { out(header) };
             comma(n);
-            contract_type(d);
+            if kind == 4 {
+                out("{\"name\":");
+                name(cell(d));
+                constant_fields(d);
+                out("}")
+            } else { contract_type(d) };
             wrap_add(n, 1)
         } else { n }
     };
@@ -328,8 +345,9 @@ fn contract_json() -> unit needs { native, stdout } {
         } else { n }
     };
     if functions < count {
-        if cell(90) != 0 { contract_types(2, count) };
-        if cell(91) != 0 { contract_types(3, count) }
+        if cell(90) != 0 { contract_rows(2, count, "],\"records\":[") };
+        if cell(91) != 0 { contract_rows(3, count, "],\"enums\":[") };
+        if cell(92) != 0 { contract_rows(4, count, "],\"constants\":[") }
     };
     out("]}\n")
 }

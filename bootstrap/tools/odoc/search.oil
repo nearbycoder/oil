@@ -11,10 +11,10 @@ fn lower_ascii(c: u64) -> u64 {
 }
 fn advance_search(n: u64, c: u64) -> u64 needs { native } {
     set(64, n);
-    while cell(64) > 0 && get(600, cell(64)) != c {
+    while cell(64) > 0 && get(2922300, cell(64)) != c {
         set(64, get(2922000, wrap_sub(cell(64), 1)))
     };
-    if get(600, cell(64)) == c { wrap_add(cell(64), 1) } else { 0 }
+    if get(2922300, cell(64)) == c { wrap_add(cell(64), 1) } else { 0 }
 }
 fn query_text(text: bytes) -> unit needs { args, native, stdout } {
     if cell(46) != 0 { doc_error("duplicate_option") };
@@ -23,7 +23,7 @@ fn query_text(text: bytes) -> unit needs { args, native, stdout } {
     set(46, n);
     for i in range(n) {
         let c = lower_ascii(byte_or(text, i, 0));
-        put(600, i, c);
+        put(2922300, i, c);
         if i > 0 { put(2922000, i, advance_search(get(2922000, wrap_sub(i, 1)), c)) }
     };
     inc(6)
@@ -37,13 +37,16 @@ fn search_bytes(at: u64, size: u64, prefix: u64) -> u64 needs { native } {
 fn token_contains(t: u64) -> bool needs { native } {
     search_bytes(wrap_add(8192, start(t)), size(t), 0) == cell(46)
 }
-// Carry a partial match across type tokens, skipping spaces and comments.
-fn type_contains(t: u64) -> bool needs { native } {
-    let found = fold i in range(wrap_sub(after_type(t), t)) with prefix = 0 {
+// Carry a partial match across tokens, skipping spaces and comments.
+fn tokens_contain(t: u64, end: u64) -> bool needs { native } {
+    let found = fold i in range(wrap_sub(end, t)) with prefix = 0 {
         let part = wrap_add(t, i);
         search_bytes(wrap_add(8192, start(part)), size(part), prefix)
     };
     found == cell(46)
+}
+fn type_contains(t: u64) -> bool needs { native } {
+    tokens_contain(t, after_type(t))
 }
 fn found_text(d: u64) -> bool needs { native } {
     let parameters_match = fold i in range(get(d, 4)) with hit = false {
@@ -54,7 +57,9 @@ fn found_text(d: u64) -> bool needs { native } {
     let effects_match = fold i in range(get(d, 7)) with hit = false {
         hit || token_contains(wrap_add(get(d, 6), wrap_mul(i, 2)))
     };
-    parameters_match || effects_match || token_contains(cell(d)) || (get(d, 10) == 0 && type_contains(get(d, 5))) ||
+    parameters_match || effects_match || token_contains(cell(d)) ||
+        ((get(d, 10) == 0 || get(d, 10) == 4) && type_contains(get(d, 5))) ||
+        (get(d, 10) == 4 && tokens_contain(body_start(d), get(d, 3))) ||
         search_bytes(get(d, 13), get(d, 14), 0) == cell(46)
 }
 
@@ -77,10 +82,24 @@ fn sig_consume(text: bytes, expected: u64) -> unit needs { native, stdout } {
     sig_take(text)
 }
 fn sig_bound(text: bytes) -> unit needs { native, stdout } {
-    sig_space(text);
-    if !digit(sig_char(text)) { doc_error("invalid_signature") };
-    while digit(sig_char(text)) { sig_take(text) };
-    sig_space(text)
+    // Match the tokens of an unsigned expression without evaluating it.
+    set(95, 0);
+    while true {
+        sig_space(text);
+        while sig_char(text) == 40 { sig_take(text); inc(95); sig_space(text) };
+        if digit(sig_char(text)) {
+            while digit(sig_char(text)) { sig_take(text) };
+            sig_space(text)
+        } else { sig_ident(text) };
+        while sig_char(text) == 41 && cell(95) != 0 {
+            sig_take(text);
+            set(95, wrap_sub(cell(95), 1));
+            sig_space(text)
+        };
+        if !constant_operator_char(sig_char(text)) { break };
+        sig_take(text)
+    };
+    if cell(95) != 0 { doc_error("invalid_signature") }
 }
 fn sig_ident(text: bytes) -> unit needs { native, stdout } {
     if !alpha(sig_char(text)) { doc_error("invalid_signature") };
