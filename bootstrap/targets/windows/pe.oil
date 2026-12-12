@@ -127,7 +127,10 @@ fn headers() -> unit needs { native } {
     word(add(rva(4), 4096));
     word(1024); word(0);
     half(3); half(33120);
-    quad(1048576); quad(4096); quad(1048576); quad(4096);
+    // Acyclic calls can use one 3,064-byte frame per helper plus main.
+    // Allow space for the loader and Win32 calls even at maximum depth.
+    quad(if cell(27) > 256 { 2097152 } else { 1048576 });
+    quad(4096); quad(1048576); quad(4096);
     word(0); word(16);
     let dirs = pos();
     seek(add(dirs, 8)); directory(rva(2), if uses_args() { 60 } else { 40 });

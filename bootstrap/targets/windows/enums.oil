@@ -1,0 +1,19 @@
+record Window(count: u32, seconds: u8[1..=60]);
+enum Reading { Timed(Window), Rate(u64), Missing(bytes) }
+
+fn show(reading: Reading) -> unit needs { stdout } {
+    match reading {
+        Reading.Missing(reason) { print(reason) }
+        Reading.Timed(sample) { print(sample.count / sample.seconds) }
+        Reading.Rate(n) { print(n) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let sample = Window(seconds: 2, count: 84);
+    let first: Reading = Reading.Timed(sample);
+    show(first);
+    show(Reading.Timed(Window(seconds: 4, ..sample)));
+    show(Reading.Rate(18446744073709551615));
+    show(Reading.Missing("offline"))
+}

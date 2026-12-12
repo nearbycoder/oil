@@ -279,8 +279,8 @@ fn helper_call(d: u64, slot: u64, name: u64) -> unit needs { native } {
 fn start_argument(d: u64, position: u64) -> unit needs { native } {
     skip();
     let at = cell(0);
-    let update = is_record(d) && eat(".");
-    let labeled = if !update && is_record(d) && name_char(peek(0)) && !decimal(peek(0)) {
+    let update = is_nominal(d) && eat(".");
+    let labeled = if !update && is_nominal(d) && name_char(peek(0)) && !decimal(peek(0)) {
         let ignored = identifier();
         eat(":")
     } else { false };
@@ -319,29 +319,40 @@ fn user_operand() -> bool needs { native } {
     } else {
         let name = identifier();
         let call = eat("(");
-        let record = if call { find_record(name) } else { 0 };
-        let d = if call && record == 0 { find_helper(name) } else { record };
-        if d != 0 {
-            let required = if is_record(d) { 0 } else { cell(add(d, 4)) };
-            require((cell(2) & required) == required, "missing effect for helper call");
-            if arity(d) == 0 {
-                need(")");
-                helper_call(d, 0, name)
-            } else {
-                push(50, 0);
-                save(2, d); save(4, name); save(5, cell(68));
-                start_argument(d, 0)
-            };
+        let ty = if call || peek(0) == 46 { find_nominal(name) } else { 0 };
+        if is_enum(ty) && (call || lookup(name) == 64) {
+            require_at(!call, "expected qualified variant", name);
+            push(69, 0);
+            save(2, ty); save(3, variant_index(ty));
+            need("(");
+            skip(); save(7, cell(0));
             true
         } else {
-            if call {
-                set(0, name);
-                // argc() is handled by leaf() alongside local loads.
-                require(eat("argc"), "unknown function")
-            };
-            set(0, name);
-            false
+            if call { user_call(name, ty) } else { set(0, name); false }
         }
+    }
+}
+
+fn user_call(name: u64, ty: u64) -> bool needs { native } {
+    let d = if ty == 0 { find_helper(name) } else { ty };
+    if d != 0 {
+        let required = if is_nominal(d) { 0 } else { cell(add(d, 4)) };
+        require((cell(2) & required) == required, "missing effect for helper call");
+        if arity(d) == 0 {
+            need(")");
+            helper_call(d, 0, name)
+        } else {
+            push(50, 0);
+            save(2, d); save(4, name); save(5, cell(68));
+            start_argument(d, 0)
+        };
+        true
+    } else {
+        // argc() is handled by leaf() alongside local loads.
+        set(0, name);
+        require(eat("argc"), "unknown function");
+        set(0, name);
+        false
     }
 }
 
@@ -502,7 +513,7 @@ fn finish_call() -> unit needs { native } {
     let d = field(2);
     set(68, field(5));
     let slot = if staged(d) { add(argument_base(), cell(68)) } else { temporary() };
-    if is_record(d) {
+    if is_nominal(d) {
         if field(6) == 0 && !at_update_base() { enqueue(8, slot, d) } else {
             // A final base expression already filled the value area.
             // Copy only supplied fields, leaving inherited values intact.
@@ -511,7 +522,7 @@ fn finish_call() -> unit needs { native } {
                 if source != 0 {
                     let ty = parameter_type(d, i);
                     enqueue(8, source, ty);
-                    enqueue(9, add(record_value(), i), ty)
+                    enqueue(9, add(value_area(), i), ty)
                 }
             }
         };
@@ -520,6 +531,26 @@ fn finish_call() -> unit needs { native } {
     } else {
         helper_call(d, slot, field(4))
     }
+}
+
+// A record payload already occupies the start of the value area. Store
+// a scalar there explicitly, zero unused words, then append the full tag.
+fn finish_variant() -> unit needs { native } {
+    let d = field(2);
+    let tag = field(3);
+    let ty = parameter_type(d, tag);
+    require_at(cell(20) == ty, "variant payload type mismatch", field(7));
+    if !is_nominal(ty) { enqueue(9, value_area(), ty) };
+    let first = add(value_area(), width(ty));
+    let last = enum_tag(d);
+    if first < last {
+        enqueue(4, 0, 0);
+        for i in range(sub(last, first)) { enqueue(9, add(first, i), 1) }
+    };
+    enqueue(4, tag, 0);
+    enqueue(9, last, 1);
+    set(20, d);
+    unknown()
 }
 
 fn more_arguments(op: u64) -> bool needs { native } {
@@ -579,8 +610,10 @@ fn finish_regular() -> unit needs { native } {
     let op = field(0);
     if !more_arguments(op) {
         if op >= 41 && op <= 43 { string_operation(op) };
+        if op == 69 { let comma = eat(","); };
         if field(1) == 0 { need(")") };
         if op == 50 { finish_call() };
+        if op == 69 { finish_variant() };
         if op == 44 || op == 45 {
             require((cell(2) & 2) != 0, "workspace requires native");
             require(cell(20) == 1 && (op == 44 || field(2) == 1), "workspace requires u64");
@@ -770,40 +803,85 @@ fn value_body() -> unit needs { native } {
     }
 }
 
-// Operations 14 and 16 skip the first arm on err and ok respectively.
-// Save the subject's type, bounds and first arm across the first body.
-fn match_tag() -> u64 needs { native } {
+// Both match forms share six cells: incoming bounds, subject type,
+// seen tags, remaining arm count and a chain of jumps to the common exit.
+fn match_tag(subject: u64) -> u64 needs { native } {
     skip();
     require(peek(0) != 125, "missing match arm");
-    if eat("ok") { 14 } else {
-        require(eat("err"), "expected ok or err match arm");
-        16
+    if is_enum(subject) {
+        let name = identifier();
+        require_at(same_name(cell(subject), name), "wrong enum in match", name);
+        variant_index(subject)
+    } else {
+        if eat("ok") { 0 } else {
+            require(eat("err"), "expected ok or err match arm");
+            1
+        }
     }
 }
 
-fn match_arm(proof: u64, tag: u64) -> unit needs { native } {
+fn more_arms(proof: u64) -> bool needs { native } { cell(add(proof, 4)) != 0 }
+
+fn match_arm(proof: u64) -> u64 needs { native } {
+    let subject = cell(add(proof, 2));
+    let tag = match_tag(subject);
+    let bit = fold i in range(tag) with mask = 1 { mul(mask, 2) };
+    let seen = cell(add(proof, 3));
+    require((seen & bit) == 0, "duplicate match arm");
+    set(add(proof, 3), seen | bit);
+    set(add(proof, 4), sub(cell(add(proof, 4)), 1));
     need("(");
     let name = identifier();
     need(")"); need("{");
-    bounds(cell(proof), cell(add(proof, 1)));
-    bind(name, payload_type(cell(add(proof, 2)), tag == 14))
-}
-
-fn start_match(subject: u64, proof: u64) -> u64 needs { native } {
-    require(is_result(subject), "match requires result");
-    need("{");
-    let tag = match_tag();
-    set(proof, cell(23)); set(add(proof, 1), cell(24));
-    set(add(proof, 2), subject); set(add(proof, 3), tag);
-    let jump = forward_jump(tag);
-    match_arm(proof, tag);
+    // A skipped arm must not execute even its binding. After all other
+    // distinct tags have failed, the last arm always matches.
+    let jump = cell(3);
+    if more_arms(proof) {
+        let op = if is_enum(subject) { 17 } else { if tag == 0 { 14 } else { 16 } };
+        enqueue(op, 0, tag)
+    };
+    if is_enum(subject) {
+        let ty = parameter_type(subject, tag);
+        if !is_nominal(ty) { enqueue(8, value_area(), ty) };
+        unknown();
+        bind(name, ty)
+    } else {
+        bounds(cell(proof), cell(add(proof, 1)));
+        bind(name, payload_type(subject, tag == 0))
+    };
     jump
 }
 
-fn second_arm(proof: u64) -> unit needs { native } {
-    let tag = match_tag();
-    require(tag != cell(add(proof, 3)), "duplicate match arm");
-    match_arm(proof, tag)
+fn start_match(subject: u64, proof: u64) -> u64 needs { native } {
+    require(is_result(subject) || is_enum(subject), "match requires result or enum");
+    need("{");
+    set(proof, cell(23)); set(add(proof, 1), cell(24));
+    set(add(proof, 2), subject); set(add(proof, 3), 0);
+    set(add(proof, 4), if is_enum(subject) { arity(subject) } else { 2 });
+    set(add(proof, 5), 0);
+    // Keep the tag in RAX until an arm is selected. Its payload stays
+    // in the value area, even when the subject itself was a helper call.
+    if is_enum(subject) && arity(subject) > 1 { enqueue(8, enum_tag(subject), 1) };
+    match_arm(proof)
+}
+
+fn next_arm(proof: u64, jump: u64) -> u64 needs { native } {
+    let exits = add(proof, 5);
+    let site = cell(3);
+    enqueue(11, cell(exits), 0);
+    set(exits, add(site, 1));
+    finish_jump(jump);
+    match_arm(proof)
+}
+
+fn end_match(proof: u64) -> unit needs { native } {
+    require(eat("}"), "too many match arms");
+    let exits = add(proof, 5);
+    while cell(exits) != 0 {
+        let site = sub(cell(exits), 1);
+        set(exits, cell(add(descriptor(site), 1)));
+        finish_jump(site)
+    }
 }
 
 // Both branches are type checked. The result interval contains every
@@ -830,30 +908,42 @@ fn conditional_value() -> unit needs { native } {
         end_try_block(cell(20));
         need("}");
         set(16, field(8));
-        let alternative = phase == 1 && (matching || (!repeat && eat("else")));
+        // Merge every arm before saving the running interval for the
+        // next one. A middle arm may be the only one that includes zero.
+        if phase == 2 {
+            require(field(2) == cell(20), if matching {
+                "match branches have different types"
+            } else { "branches have different types" });
+            if field(3) < cell(23) { set(23, field(3)) };
+            if field(4) > cell(24) { set(24, field(4)) }
+        };
+        let alternative = if matching { more_arms(proof) } else {
+            phase == 1 && !repeat && eat("else")
+        };
         if !matching { restore_guard(proof, alternative) };
         if alternative {
             save(2, cell(20)); save(3, cell(23)); save(4, cell(24));
-            let skip_else = forward_jump(11);
-            finish_jump(field(5));
-            save(5, skip_else);
-            if matching { second_arm(proof) } else { need("{") };
+            if matching {
+                save(5, next_arm(proof, field(5)))
+            } else {
+                let skip_else = forward_jump(11);
+                finish_jump(field(5));
+                save(5, skip_else);
+                need("{")
+            };
             save(6, 2);
             start_try_block();
             value_body()
         } else {
-            if phase == 1 {
-                require(cell(20) == 4, if repeat { "while requires unit" } else { "missing else" });
-                if repeat { enqueue(11, field(14), 0) }
+            if matching {
+                end_match(proof)
             } else {
-                if matching { need("}") };
-                require(field(2) == cell(20), if matching {
-                    "match branches have different types"
-                } else { "branches have different types" });
-                if field(3) < cell(23) { set(23, field(3)) };
-                if field(4) > cell(24) { set(24, field(4)) }
+                if phase == 1 {
+                    require(cell(20) == 4, if repeat { "while requires unit" } else { "missing else" });
+                    if repeat { enqueue(11, field(14), 0) }
+                };
+                finish_jump(field(5))
             };
-            finish_jump(field(5));
             pop()
         }
     }
@@ -885,7 +975,7 @@ fn fold_value() -> unit needs { native } {
         let base = field(9);
         if phase == 1 {
             require(cell(20) == 1 || cell(20) == 2 || is_result(cell(20)) ||
-                cell(20) == 6 || is_record(cell(20)), "invalid accumulator");
+                cell(20) == 6 || is_nominal(cell(20)), "invalid accumulator");
             need("{");
             save(2, cell(20));
             save(16, cell(20)); // The initializer fixes the body's constructor context.
@@ -948,7 +1038,7 @@ fn parse_expression(block: bool, expected: u64) -> u64 needs { native } {
         if cell(20) == 0 {
             operand()
         } else {
-            if eat(".") { set(20, project(cell(20), record_value())) };
+            if eat(".") { set(20, project(cell(20), value_area())) };
             let op = infix();
             let priority = precedence(op);
             if priority > field(1) {

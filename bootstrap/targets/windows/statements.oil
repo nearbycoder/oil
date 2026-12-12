@@ -79,23 +79,21 @@ fn close_scope() -> unit needs { native } {
     set(16, cell(add(base, 1)));
     let proof = add(base, 4);
     let kind = cell(base);
-    if kind == 5 || (kind == 1 && eat("else")) {
-        set(add(base, 2), forward_jump(11));
-        finish_jump(jump);
+    if (kind == 5 && more_arms(proof)) || (kind == 1 && eat("else")) {
         if kind == 5 {
-            set(base, 6);
-            second_arm(proof)
+            set(add(base, 2), next_arm(proof, jump))
         } else {
+            set(add(base, 2), forward_jump(11));
+            finish_jump(jump);
             need("{");
             restore_guard(proof, true);
             set(base, 2)
         }
     } else {
         if kind == 1 || kind == 2 || kind == 4 { restore_guard(proof, false) };
-        if kind == 6 { need("}") };
         if kind == 3 { range_advance(add(cell(16), 1)) };
         if kind == 3 || kind == 4 { enqueue(11, cell(add(base, 3)), 0) };
-        finish_jump(jump);
+        if kind == 5 { end_match(proof) } else { finish_jump(jump) };
         set(22, sub(cell(22), 1));
         if !eat(";") { require(peek(0) == 125, "expected semicolon after block") }
     }
@@ -153,7 +151,7 @@ fn index_body(d: u64) -> unit needs { native } {
 
 // A field doubles as the corresponding positional constructor parameter.
 fn parameters(d: u64) -> unit needs { native } {
-    let fields = is_record(d);
+    let fields = is_nominal(d);
     need("(");
     while !eat(")") {
         let i = arity(d);
@@ -178,35 +176,73 @@ fn parameters(d: u64) -> unit needs { native } {
     }
 }
 
-fn record_declaration(at: u64) -> unit needs { native } {
+// A variant accepts one plain scalar or an earlier record. Integer bounds
+// belong on record fields, whose descriptors survive a round trip.
+fn variant_type() -> u64 needs { native } {
+    skip();
+    let at = cell(0);
+    let ty = if uppercase(at) { typename() } else { scalar_type() };
+    skip();
+    require_at(ty != 0 && !is_enum(ty) && width(ty) <= 7 && peek(0) != 91,
+        "invalid variant payload type", at);
+    ty
+}
+
+fn variants(d: u64) -> unit needs { native } {
+    need("{");
+    while !eat("}") {
+        let i = arity(d);
+        let name = identifier();
+        require_at(uppercase(name), "variant must start with an uppercase letter", name);
+        require_at(i < 8, "too many variants", name);
+        require_at(field_index(d, name) == 8, "duplicate variant", name);
+        need("(");
+        let ty = variant_type();
+        need(")");
+        let p = parameter(d, i);
+        set(p, name); set(add(p, 1), ty);
+        inc(add(d, 1));
+        let words = add(width(ty), 1);
+        if words > cell(add(d, 34)) { set(add(d, 34), words) };
+        skip();
+        if peek(0) != 125 { need(",") }
+    };
+    require(arity(d) != 0, "empty enum")
+}
+
+fn nominal_declaration(at: u64, variant: bool) -> unit needs { native } {
     // Cell 67 marks the end of the preceding function. A subsequent
-    // record must begin in a different input file.
+    // type must begin in a different input file.
     if cell(67) != 0 {
         let boundary = fold i in range(cell(63)) with found = false {
             let start = cell(source_file(i));
             found || (start > cell(67) && start <= at)
         };
-        require_at(boundary, "record must precede functions", at);
+        require_at(boundary, if variant { "enum must precede functions" } else { "record must precede functions" }, at);
         set(67, 0)
     };
     let name = identifier();
-    require_at(uppercase(name), "expected uppercase record name", name);
-    require_at(cell(65) < 256, "too many records", name);
-    require_at(find_record(name) == 0 && find_helper(name) == 0, "duplicate record", name);
-    let d = record_slot(cell(65));
+    require_at(uppercase(name), if variant { "expected uppercase enum name" } else { "expected uppercase record name" }, name);
+    require_at(cell(65) < 256, "too many records and enums", name);
+    require_at(find_nominal(name) == 0 && find_helper(name) == 0, "duplicate record or enum", name);
+    let d = nominal_slot(cell(65));
     set(d, name);
-    parameters(d);
-    require(arity(d) != 0, "empty record");
-    need(";");
+    if variant {
+        variants(d)
+    } else {
+        parameters(d);
+        require(arity(d) != 0, "empty record");
+        need(";")
+    };
     inc(65)
 }
 
 fn helper_declaration() -> unit needs { native } {
-    require(cell(27) < 256, "helper limit");
+    require(cell(27) < helper_limit(), "helper limit");
     require(!reserved_name(), "reserved function name");
     let d = helper(cell(27));
     let name = identifier();
-    require_at(find_helper(name) == 0 && find_record(name) == 0, "duplicate function", name);
+    require_at(find_helper(name) == 0 && find_nominal(name) == 0, "duplicate function", name);
     set(d, name);
     parameters(d);
     need("->");
@@ -217,13 +253,13 @@ fn helper_declaration() -> unit needs { native } {
 }
 
 // Resolve all signatures before checking bodies, including references
-// to a record declared in a later file. Tags do not consume payload slots.
+// to a type declared in a later file. Only result tags use separate bytes.
 fn resolve_signature(d: u64) -> unit needs { native } {
     let words = fold i in range(arity(d)) with n = 0 {
         let p = parameter(d, i);
         let ty = resolve_type(parameter_type(d, i));
         set(add(p, 1), ty);
-        if is_record(ty) || i >= 3 { set(add(d, 11), 1) };
+        if is_nominal(ty) || i >= 3 { set(add(d, 11), 1) };
         let next = add(n, width(ty));
         require_at(next <= 16, "too many argument slots", cell(p));
         next
@@ -305,12 +341,13 @@ fn parse() -> unit needs { native } {
             require(false, "NUL in source")
         }
     };
-    let entry = helper(256);
+    let entry = helper(helper_limit());
     skip();
     while cell(0) < cell(1) {
         let at = cell(0);
-        if eat("record") {
-            record_declaration(at)
+        let variant = eat("enum");
+        if variant || eat("record") {
+            nominal_declaration(at, variant)
         } else {
             need("fn");
             if eat("main") {

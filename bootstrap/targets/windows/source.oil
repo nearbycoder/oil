@@ -1,6 +1,6 @@
 // Source occupies cells 1024..263167. Descriptors at 300000 hold each
 // operation, operand and auxiliary value (type for slot loads/stores).
-// The literal pool starts at 500000.
+// The packed literal pool occupies cells 520000..557499.
 // Cells 0..6 track the cursor, input size, effects, operations, pool,
 // reserved state and whether the last statement terminates the program.
 fn add(x: u64, y: u64) -> u64 { wrap_add(x, y) }
@@ -131,9 +131,11 @@ fn number() -> u64 needs { native } {
     cell(8)
 }
 
+fn literal_base() -> u64 { mul(520000, 8) }
+
 fn literal(c: u64) -> unit needs { native } {
     require(cell(4) < 300000, "too many literal bytes");
-    set(add(500000, cell(4)), c);
+    let stored = packed_set(add(literal_base(), cell(4)), c);
     inc(4)
 }
 
@@ -197,12 +199,18 @@ fn uses_args() -> bool needs { native } { cell(14) != 0 }
 // payload IDs, including the one absent from a particular constructor.
 fn is_result(ty: u64) -> bool { ty == 5 || (ty >= 8 && ty < 64) }
 
-// Each nominal type is the address of its declaration. Its name and
-// arity precede up to eight (name, type, low, high) field descriptors.
-fn record_slot(i: u64) -> u64 { add(290000, mul(i, 34)) }
-fn is_record(ty: u64) -> bool { ty >= record_slot(0) && ty < record_slot(256) }
+// Each nominal type is the address of its declaration. After the name,
+// arity and eight (name, type, low, high) rows, the final cell holds
+// zero for a record or the enum's widest payload width plus one tag.
+fn nominal_slot(i: u64) -> u64 { add(290000, mul(i, 35)) }
+fn is_nominal(ty: u64) -> bool { ty >= nominal_slot(0) && ty < nominal_slot(256) }
+fn is_enum(ty: u64) -> bool needs { native } {
+    is_nominal(ty) && cell(add(ty, 34)) != 0
+}
 fn width(ty: u64) -> u64 needs { native } {
-    if is_record(ty) { arity(ty) } else { 1 }
+    if is_enum(ty) { cell(add(ty, 34)) } else {
+        if is_nominal(ty) { arity(ty) } else { 1 }
+    }
 }
 
 fn uppercase(name: u64) -> bool needs { native } {
@@ -210,10 +218,10 @@ fn uppercase(name: u64) -> bool needs { native } {
     first >= 65 && first <= 90
 }
 
-fn find_record(name: u64) -> u64 needs { native } {
+fn find_nominal(name: u64) -> u64 needs { native } {
     if uppercase(name) {
         fold i in range(cell(65)) with found = 0 {
-            if same_name(cell(record_slot(i)), name) { record_slot(i) } else { found }
+            if same_name(cell(nominal_slot(i)), name) { nominal_slot(i) } else { found }
         }
     } else { 0 }
 }
@@ -222,6 +230,14 @@ fn field_index(d: u64, name: u64) -> u64 needs { native } {
     fold i in range(arity(d)) with found = 8 {
         if same_name(cell(parameter(d, i)), name) { i } else { found }
     }
+}
+
+fn variant_index(d: u64) -> u64 needs { native } {
+    need(".");
+    let name = identifier();
+    let i = field_index(d, name);
+    require_at(i < 8, "unknown variant", name);
+    i
 }
 
 fn payload_type(ty: u64, success: bool) -> u64 {
@@ -308,7 +324,7 @@ fn builtin_type() -> u64 needs { native } {
 fn resolve_type(ref: u64) -> u64 needs { native } {
     if ref < 1024 { ref } else {
         let name = sub(ref, 1024);
-        let d = find_record(name);
+        let d = find_nominal(name);
         require_at(d != 0, "unknown type", name);
         d
     }
@@ -372,10 +388,10 @@ fn fits_bounds(lo: u64, hi: u64) -> bool needs { native } {
     lo <= cell(23) && cell(24) <= hi
 }
 
-// Helper parameters occupy 483000..499383. Constructors use the same
+// Helper parameters occupy 483000..515767. Constructors use the same
 // layout in their own declarations. Index 16 denotes a helper return.
 fn parameter(d: u64, i: u64) -> u64 {
-    let base = if is_record(d) { add(d, 2) } else {
+    let base = if is_nominal(d) { add(d, 2) } else {
         add(483000, mul(sub(d, helper(0)), 4))
     };
     add(base, mul(i, 4))
@@ -402,13 +418,14 @@ fn check_signature_range(d: u64, i: u64) -> unit needs { native } {
         if i == 16 { "return outside declared range" } else { "argument outside declared range" })
 }
 
-// A computed record occupies eight scratch words after the 128 argument
-// slots. A projection from a local can load its field directly instead.
+// Computed records and enums use eight words after the argument slots.
+// The last word of an enum holds its tag, independent of the active arm.
 fn argument_base() -> u64 { 192 }
-fn record_value() -> u64 { add(argument_base(), 128) }
+fn value_area() -> u64 { add(argument_base(), 128) }
+fn enum_tag(ty: u64) -> u64 needs { native } { add(value_area(), sub(width(ty), 1)) }
 
 fn project(ty: u64, slot: u64) -> u64 needs { native } {
-    require(is_record(ty), "field access requires a record");
+    require(is_nominal(ty) && !is_enum(ty), "field access requires a record");
     let name = identifier();
     let i = field_index(ty, name);
     require_at(i < 8, "unknown field", name);
@@ -478,11 +495,13 @@ fn finish_jump(site: u64) -> unit needs { native } {
 // The signature pass records each name, arity, body position, return type,
 // effects, operation span and emitted RVA. Slots 8..9 hold return bounds,
 // 10 the flattened parameter count, 11 the call convention and 14..15 the DFS.
-// Descriptor 256 holds main outside the callable helper table.
+// The last descriptor holds main outside the callable helper table.
+// Together they occupy 274000..282207, before the input files at 283000.
+fn helper_limit() -> u64 { 512 }
 fn helper(i: u64) -> u64 { add(274000, mul(i, 16)) }
 fn arity(d: u64) -> u64 needs { native } { cell(add(d, 1)) }
 fn parameter_type(d: u64, i: u64) -> u64 needs { native } { cell(add(parameter(d, i), 1)) }
-fn staged(d: u64) -> bool needs { native } { is_record(d) || cell(add(d, 11)) != 0 }
+fn staged(d: u64) -> bool needs { native } { is_nominal(d) || cell(add(d, 11)) != 0 }
 fn return_type(d: u64) -> u64 needs { native } { cell(add(d, 3)) }
 fn address(d: u64) -> u64 needs { native } { cell(add(d, 7)) }
 
