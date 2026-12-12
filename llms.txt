@@ -1,5 +1,14 @@
 Oil | Self-hosted Linux compiler
 
+Start with AGENTS.md for project workflows and other targets.
+https://nearbycoder.github.io/oil/#start installs a native compiler locally.
+On Apple silicon use oil-macos-arm64 for ARM64 Mach-O. Its OS builtins
+differ from Linux. Windows x64 uses the PE console subset. Run
+.\oil.exe check main.oil then .\oil.exe build main.oil -o app.exe
+from oil-demo. Omit --json and Linux flags on that compiler.
+Use the separate Wasm generator for browsers. The playground runs
+the Rust reference profile documented in llms-reference.txt.
+
 Oil is an experimental systems programming language for coding agents.
 This guide covers the native compiler used to build Oil itself, command-line
 tools, network services and the Crude UI framework. For browser applications
@@ -14,8 +23,9 @@ No C compiler or external runtime needed.
     "$oil" build main.oil -o "$dir/app"
     "$dir/app"
 
-Always build to a new path. Linux supports only --target linux-arm64 or
---target linux-x64. For other drivers and unsupported features see
+Always build to a new path. For Linux cross-compilation the target goes
+last, e.g. "$oil" build main.oil -o "$dir/arm" --target linux-arm64.
+The only other target for this driver is linux-x64. For other drivers see
 docs/platform-bootstrap.md and bootstrap/targets/.
 The Rust CLI and playground use llms-reference.txt. The seed has no
 describe, serve, run or fmt command.
@@ -120,6 +130,8 @@ u8, u16 and u32 as full words capped at 255, 65535 and 4294967295.
 Ranges like u8[1..=100] are inclusive. Prove bounds at compile time.
 No implicit truncation. Two u8 values can sum to 510, so return u16.
 Guard unsigned division with if d != 0. Nest comparisons for multiple bounds.
+For unsigned differences use if end >= start { end - start } else { 0 }.
+Guard the same immutable locals. Do not assume this proves a nonzero result.
 Explicit policies include wrap_add, wrap_sub, wrap_mul, sat_add and sat_sub.
 
 For signed arithmetic give the expression i64 context before computing.
@@ -133,9 +145,10 @@ and % exclude zero and the pair (-9223372036854775808, -1). A signed
 remainder follows the dividend. No signed casts or direct i64 payloads
 for option, result or enum. A concrete record may contain an i64 field.
 
-Declare const as u64 with optional bounds. Initializers and range endpoints
+Declare const as u64 with optional bounds. Initializers and unsigned range endpoints
 accept decimal literals, earlier constants, parentheses and + - * / % & | ^.
 Each intermediate must fit u64. Calls and forward references fail.
+Signed range endpoints are decimal literals with an optional minus sign.
 
 Use option<u64>, option<bool> or option<bytes> for absence. Annotate
 let x: option<u64> = none; or infer from some(0). Match both arms
@@ -166,6 +179,11 @@ See bootstrap/tests/portable/readings.oil.
 Use for i in range(n) or while condition for unit loops. break and continue
 target the nearest loop and cannot cross folds or pending operands.
 A fold carries state, e.g. fold i in range(3) with n = 0 { sat_add(n,i) }.
+
+For fixed arrays use the separate bootstrap/tools/oarray lowerer before
+checking. See bootstrap/examples/loadout for option elements. Static
+protocols also require lowering with bootstrap/tools/oprotocol.
+Direct native parsing of either extension is unavailable.
 
 Text and binary data
 
@@ -205,25 +223,36 @@ are exclusive. Gaps and EOF have no row. Check edits on the original.
 To map diagnostic byte offsets back to the original source file use
 ounmap --expect-input SHA256 ORIGINAL COMPACT MAP BYTE [BYTE ...].
 Pin the original source hash before editing. Use a separate map per file.
+For one compact file use ounmap --expect-input SHA256 --all REPORT
+ORIGINAL COMPACT MAP. The compiler report itself has no snapshot digest.
 
 Start locked projects with a passing full suite.
 
     bootstrap/tools/oproject/oproject test PROJECT --timeout 5 > before.json
     bootstrap/tools/oagent/oagent context PROJECT NAME
 
+For repeated private names use oagent context-position PROJECT FILE_INDEX
+LINE COLUMN. Use rename-position for the corresponding edit. Never flatten
+a project containing private helpers. File indexes start at zero.
 Context gives root source, callers, tests and snapshot. --deps follows
 dependencies. Before reordering fields run oagent label PROJECT RECORD
 --snapshot HASH -o NEW_PATCH. Review the diff including Oil.lock. Run
 oproject test PROJECT --baseline before.json --timeout 5 to catch lost
-tests. Use --only NAME separately. For explicit sibling dependencies run
-ovis check --direct-imports PROJECT on a locked project. For a checked
+tests. Use --only NAME separately. Private test_* helpers are excluded.
+For manual edits, test with --unlocked --baseline before.json, review the
+output of oproject lock PROJECT against Oil.lock, then update the lock and
+rerun the locked baseline. ovis check --direct-imports PROJECT imposes an
+extra policy. Cross-file calls need a visible declaration (for example
+// ovis export NAME in the module header) and direct import. For a checked
 repair run oheal diagnose PROJECT --must-use --strict-borrows and pass
 the same flags and snapshot to oheal repair. Review the patch before use.
 
 Build ocontext per oagent/native-context.md. Run ocontext --impact NAME
 FILE... for callers. Send osession FILE... JSON lines such as
 {"mode":"deps","name":"main"}. Restart after edits. For large queries include
-"offset":0,"limit":64 and follow nextOffset until null. These tools
+"offset":0,"limit":64 and follow nextOffset until null. For repeated names
+use {"mode":"deps","file":1,"byte":67} or an id from the same snapshot.
+Check the snapshot digest when reusing declaration IDs. These tools
 index explicit sources. Always type check proposed edits with the seed.
 
 olint --must-use --require-labels flags dropped results, swallowed errors
@@ -233,10 +262,13 @@ unresolved cases. Test that failed operations cannot print success.
 
 Take orepair snapshot FILE... before check --json --detail. Feed the report
 to orepair propose HASH FILE... for literal unquoting. Use ofield for one
-labeled field literal. Require status proposed. For multiple unquotes use
+labeled field literal. For ofield and obatch, select a private owner with
+FILE_INDEX:FUNCTION in the ordered inputs. Require status proposed. For multiple unquotes use
 ofix --snapshot HASH FILE... to recheck private copies after each edit.
 Exit 1 can include a partial patch that still fails.
 
 Keep a stable complete ordered file list. Verify snapshot, file SHA-256 and
 exact old bytes [byte,endByte). Edit a copy, recheck, build and test.
-See bootstrap/examples/telemetry/ for an application.
+See bootstrap/examples/telemetry/ for an application. For a persistent
+HTTP service with file storage and no C adapter see bootstrap/examples/notes/.
+For binary protocols see bootstrap/lib/frames/ and bootstrap/lib/wire/.

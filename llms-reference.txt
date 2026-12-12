@@ -63,8 +63,9 @@ walk, blocks512, file_size and scoped reads require fs. print adds LF and write 
 stdout and accept bytes, u64 or bool. Host errors can terminate a native CLI.
 
 Use "oil describe" for all builtins. Check with "oil check FILE --json".
-Fix the first diagnostic and repeat. Byte offsets start at 0. Line and column
-start at 1. Format to stdout with "oil fmt FILE". Use "oil eval FILE FN ARGS"
+A failed check exits 1. Fix the first diagnostic and repeat. Byte offsets
+start at 0. Line and column start at 1. Columns count Unicode scalar
+values here. The native Linux checker counts UTF-8 bytes. Format to stdout with "oil fmt FILE". Use "oil eval FILE FN ARGS"
 for a pure function, "oil run FILE" for a native main, or "oil build FILE -o
 OUT". For WebAssembly add "--target wasm" and export pure functions with
 unrestricted u64 parameters and numeric or bool returns. Use JS BigInt for
@@ -109,7 +110,10 @@ Match row.count as an option. Records with options can use up to eight words.
 Each option takes two even when absent. Embedded tags count toward the
 limits of 16 parameter words and 64 live slots.
 
-A CLI file may start with use math; to include sibling math.oil. Names share one namespace. The browser and stdin never resolve files.
+A CLI file may start with use math; to include sibling math.oil. Ordinary names are shared. Use private fn for a helper scoped to one file.
+Private names can repeat across files. The browser and stdin never resolve files.
+The reference test runner includes private test_* functions. The native
+oproject runner excludes them.
 Native argc() counts arguments after the executable name. arg(i) is zero-based, returning empty bytes if absent. Both need args. Pass values with oil run FILE -- ARGS.
 A native main() returns unit (status 0) or a declared subrange of u64[0..=255] for explicit exit codes.
 Use with data = read(path, limit) { ok(len(data)) } for native regular files. This needs fs, binds a scoped byte view and requires a result body. Errors 5, 6 and 7 mean I/O, size limit and allocation failure.
