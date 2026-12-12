@@ -90,7 +90,10 @@ def flag_errors(options):
 
 def invalid_payloads(options):
     for kind in ("slice", "unit", "i64", "u8", "u64[0..=1]", "option<bool>", "result<u64,bool>", "T"):
-        params = ("<T>(x:T," if kind == "T" else "(") + f"item:option<{kind}>)"
+        # Record parameters may fill an option field directly. Neither an
+        # embedded result nor an unconstrained function parameter can.
+        payload = "result<T,bool>" if options and kind == "T" else kind
+        params = ("<T>(x:T," if kind == "T" else "(") + f"item:option<{payload}>)"
         decl = "record Row" + params + ";" if options else "fn f" + params + "->unit{}"
         yield kind, decl + MAIN, "invalid option payload type"
 

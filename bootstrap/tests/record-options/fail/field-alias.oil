@@ -1,2 +1,2 @@
-record Cell<T>(owner: T, value: option<T>);
+record Cell<T>(owner: T, value: option<option<T>>);
 fn main() -> unit {}

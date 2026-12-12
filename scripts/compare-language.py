@@ -192,7 +192,7 @@ LINUX = {
     "Optional field in generic record": Probe("record Box<T>(val:T,n:option<bool>);"
                                               "fn main()->unit{let b=Box(true,none);}"),
     "Type parameter as option payload": Probe("record Box<T>(v:T,more:option<T>);"
-                                             "fn main()->unit{let b=Box(true,none);}", "invalid option payload type"),
+                                             "fn main()->unit{let b=Box(true,none);}"),
     "Option as type argument": Probe("record Box<T>(v:T);fn main()->unit{let b=Box(some(true));}",
                                      "invalid type argument"),
     "Option record in enum": Probe("record R(n:option<u64>);enum E{A(R)} "
