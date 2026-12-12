@@ -54,7 +54,22 @@ def report(source, status, **record):
         assert json.loads(run.stdout) == {"schema": "oil.fmt.v1", "ok": status != 2, **record}, run
 
 
+def literals():
+    # Quote, escape and non-ASCII runs end at every alignment modulo 64.
+    rows = []
+    for i in range(64):
+        rows.append(b'"' + b"x" * i + b'\\"' + b"\xff" * i + b'\\\\";\n')
+    block = b"".join(rows)
+    check(block, block)
+    for n in [7, 8, 15, 16, 63, 64, 4096, 65536]:
+        for letter in (b"x", b"\xff"):
+            start = b'"' + letter * n
+            check(start + b'\x1f"', status=2, stderr=f"ofmt invalid string byte at byte {n+1}\n".encode())
+            check(start, status=2, stderr=b"ofmt unterminated string at byte 0\n")
+
+
 def formatting():
+    literals()
     report(b"ok(1)\n", 0, changed=False, inputBytes=6, outputBytes=6)
     report(b"x", 1, changed=True, inputBytes=1, outputBytes=2, byte=1, line=1, column=2)
     report(b" ", 1, changed=True, inputBytes=1, outputBytes=0, byte=0, line=1, column=1)

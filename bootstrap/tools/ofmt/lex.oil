@@ -69,15 +69,31 @@ fn string_end(start: u64) -> unit needs { native, stdout } {
         let c = peek();
         if c == 0 { stop("lex", "ofmt unterminated string at byte", start) };
         if c < 32 { stop("lex", "ofmt invalid string byte at byte", cell(1)) };
-        if c == 92 {
-            add_to(1, 1);
-            let escaped = peek();
-            if escaped == 0 { stop("lex", "ofmt unterminated string at byte", start) };
-            if escaped != 110 && escaped != 114 && escaped != 116 && escaped != 34 && escaped != 92 {
-                stop("lex", "ofmt unsupported escape at byte", cell(1))
+        if c >= 32 && c < 128 && c != 92 {
+            // Skip an ASCII run, stopping before a quote (34), escape (92),
+            // control, or non-ASCII byte. Leave the sentinel at EOF intact.
+            let pos = wrap_add(input_base(), cell(1));
+            let n = wrap_sub(cell(0), cell(1));
+            let stop_at = packed_find_special(pos, n, 23586);
+            set(1, wrap_sub(stop_at, input_base()))
+        } else {
+            if c == 92 {
+                add_to(1, 1);
+                let escaped = peek();
+                if escaped == 0 { stop("lex", "ofmt unterminated string at byte", start) };
+                if escaped != 110 && escaped != 114 && escaped != 116 && escaped != 34 && escaped != 92 {
+                    stop("lex", "ofmt unsupported escape at byte", cell(1))
+                }
+            };
+            // A whole word with every high bit set cannot contain any
+            // ASCII delimiter or control. Never skip an escaped byte.
+            let high = 9259542123273814144;
+            if c >= 128 && wrap_sub(cell(0), cell(1)) >= 8 && (packed_word(wrap_add(input_base(), cell(1))) & high) == high {
+                add_to(1, 8)
+            } else {
+                add_to(1, 1)
             }
-        };
-        add_to(1, 1)
+        }
     };
     add_to(1, 1)
 }
