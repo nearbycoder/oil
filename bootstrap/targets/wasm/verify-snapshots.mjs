@@ -91,4 +91,51 @@ fn main()->unit needs{native}{
   ).api;
   pixels.main();
   assert.equal(new BigUint64Array(pixels.memory.buffer, 131072, 2)[1], 65n);
+
+  const unpack = `fn main()->unit needs{native}{
+    let text=if cell(2)==0 {"Aé!"} else {""};
+    match bytes_to_cells(text,cell(0),cell(1)) {
+      ok(n){let saved=put_cell(3,n);}
+      err(e){let saved=put_cell(3,1000+e);}
+    }
+  }`;
+  reject(unpack, /requires --runtime/);
+  reject('fn main()->unit{let status=bytes_to_cells("a",0,1);}', /missing effect/, runtime);
+  reject(unpack.replace("text,cell", "42,cell"), /argument type/, runtime);
+  reject(unpack.replace(",cell(1)", ""), /wrong argument count/, runtime);
+  const target = compile(unpack, undefined, runtime).api;
+  assert.equal(target.memory.buffer.byteLength, 33685504);
+  const dest = new BigUint64Array(target.memory.buffer, 131072);
+  dest.fill(-1n, dest.length - 6);
+  dest.set([4194300n, 4n]);
+  target.main();
+  assert.equal(dest[3], 4n);
+  assert.deepEqual([...dest.slice(-4)], [65n, 195n, 169n, 33n]);
+  for (const [start, capacity, empty, result] of [
+    [4194300n, 3n, 0n, 1027n],
+    [4194300n, 5n, 0n, 1022n],
+    [4194304n, 0n, 1n, 0n],
+    [4194304n, 1n, 0n, 1022n],
+    [0n, -1n, 1n, 1022n],
+    [-1n, 2n, 0n, 1022n],
+  ]) {
+    dest.fill(700n, dest.length - 6);
+    dest.set([start, capacity, empty]);
+    target.main();
+    assert.equal(dest[3], result);
+    assert(dest.slice(-6).every((v) => v === 700n));
+  }
+  const restore = compile(`fn main()->unit needs{native}{
+    let text=bytes_from_cells(16,65537);
+    let overwritten=put_cell(16,0);
+    let copied=bytes_to_cells(text,16,65538);
+    let remaining=put_cell(0,bytes_remaining());
+  }`, undefined, runtime).api;
+  const recovered = new BigUint64Array(restore.memory.buffer, 131072);
+  recovered.fill(255n, 16, 16 + 65537);
+  recovered[16 + 65537] = 900n;
+  restore.main();
+  assert(recovered.slice(16, 16 + 65537).every((v) => v === 255n));
+  assert.equal(recovered[16 + 65537], 900n);
+  assert.equal(recovered[0], 8388608n - 65538n);
 }

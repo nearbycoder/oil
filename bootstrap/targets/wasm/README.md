@@ -141,6 +141,13 @@ does not advance the arena cursor. Use the checked workspace for binary
 data. The host retains write access to exported memory, so it must leave
 the snapshot arena after the workspace and optional pixels intact.
 
+Use `bytes_to_cells(text, start, capacity)` with `--runtime` and `native`
+to copy a literal or snapshot back to mutable cells. The call writes one
+unsigned byte per cell without a terminator and returns `ok(length)`.
+It returns `err(22)` for an invalid destination span or `err(27)` when
+the text exceeds capacity. Both errors leave the destination intact.
+This direction uses no snapshot space.
+
 ### Verify Crude
 
 To verify a real UI built from [Crude](https://github.com/nearbycoder/crude),
