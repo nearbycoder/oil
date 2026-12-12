@@ -115,6 +115,7 @@ to 256 KiB, the function limit to 1,024 and the per-range limit to
 with a `WebAssembly.RuntimeError`. The default compiler still requires
 proofs of these bounds at compile time. Neither mode provides a total
 execution budget. Arithmetic and capability checks remain mandatory.
+See the [capacity guide](capacity.md) for exact compiler limits and tests.
 
 `while condition { ... }` is available in `--runtime` mode only. The
 condition must be boolean and is evaluated on every visit, including
@@ -150,6 +151,18 @@ and compares all 182,528 RGB cells with a native Oil executable.
 
 ```sh
 CRUDE_ROOT=/absolute/path/to/crude ./verify.sh
+```
+
+To compare the [whole gallery](verify-gallery.mjs), set
+`CRUDE_GALLERY=1`. This defaults to a sibling `crude` checkout.
+The verifier reads the scene manifest and each replay file, then
+checks both the initial and replayed RGB buffers and accessibility
+trees against native Oil. Each scene compiles to its own module.
+When a guest emulator is configured, the Wasm binaries from both
+generator architectures must also match byte for byte.
+
+```sh
+CRUDE_GALLERY=1 ./verify.sh
 ```
 
 ## Host output

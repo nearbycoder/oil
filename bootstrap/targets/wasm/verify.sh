@@ -103,7 +103,12 @@ else
     echo "Skipping $guest execution because no emulator was supplied"
 fi
 node verify.mjs "${args[@]}"
+node verify-capacity.mjs "${args[@]}"
 
+if [[ ${CRUDE_GALLERY:-0} == 1 ]]; then
+    export CRUDE_ROOT=${CRUDE_ROOT:-../../../../crude}
+    node verify-gallery.mjs "$CRUDE_ROOT" "$seed" "${args[@]}"
+fi
 if [[ -n ${CRUDE_ROOT:-} ]]; then
     ./verify-crude.sh "$tmp" "$seed" "$tmp/$host" "$emulator" "$tmp/$guest"
 fi
