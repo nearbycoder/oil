@@ -10,4 +10,4 @@ if (( $# < 1 || $# > 2 )); then
     exit 1
 fi
 dir=$(cd -- "$(dirname -- "$0")" && pwd)
-exec "$dir/../../seeds/oil-$host" build "$dir/main.oil" -o "$1" --target "${2:-$host}"
+exec "$dir/../../seeds/oil-$host" build "$dir/sets.oil" "$dir/main.oil" -o "$1" --target "${2:-$host}"

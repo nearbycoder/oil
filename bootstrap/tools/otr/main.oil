@@ -1,16 +1,3 @@
-// Slots 0..5 hold operand count, end of options, truncation, read size
-// and the two argument indexes. Cells 256..511 map each input byte.
-// Packed stream window starts at byte 524288. Expanded operands start
-// at bytes 2097152 and 3145728 (one MiB each).
-fn otr_set(slot: u64, value: u64) -> unit needs { native } {
-    let saved = put_cell(slot, value);
-}
-
-fn otr_fail(message: bytes) -> unit needs { native, stderr } {
-    let sent = write_error(message);
-    process_exit(1)
-}
-
 fn otr_options() -> unit needs { native, args, stderr, stdout } {
     for i in range(argc()) {
         let word = arg(i);
@@ -24,6 +11,7 @@ fn otr_options() -> unit needs { native, args, stderr, stdout } {
                 print("Usage: otr [-t] [--] STRING1 STRING2");
                 print("Translate bytes on stdin and write to stdout.");
                 print("  -t, --truncate-set1   truncate STRING1 to the length of STRING2");
+                print("Operands accept ranges like a-z, control escapes and octal bytes.");
                 process_exit(0)
             };
             if equal(word, "--") { otr_set(1, 1) } else {
@@ -40,21 +28,6 @@ fn otr_options() -> unit needs { native, args, stderr, stdout } {
     if cell(0) != 2 { otr_fail("otr: expected two operands\n") }
 }
 
-fn otr_expand(word: bytes, base: u64) -> u64 needs { native, stderr } {
-    match bytes_to_cells(word, 131072, 131072) {
-        ok(n) {
-            for i in range(n) {
-                let saved = packed_set(wrap_add(base, i), cell(wrap_add(131072, i)));
-            };
-            n
-        }
-        err(code) {
-            otr_fail("otr: operand exceeds 131072 bytes\n");
-            0
-        }
-    }
-}
-
 // Later occurrences of a source byte override earlier ones. Leave
 // unpaired entries alone under -t, otherwise extend with the final byte.
 fn otr_translate(n: u64, m: u64) -> unit needs { native, stderr } {
@@ -68,22 +41,50 @@ fn otr_translate(n: u64, m: u64) -> unit needs { native, stderr } {
     }
 }
 
-fn otr_block(size: u64) -> u64 needs { native } {
-    for i in range(size) {
-        let at = wrap_add(524288, i);
-        let written = packed_set(at, cell(wrap_add(256, packed_get(at))));
+// Only select the packed case conversion after checking all 256
+// mappings, including overlaps, truncation and bytes above ASCII.
+fn otr_case_start() -> u64 needs { native } {
+    let first = if cell(353) == 65 { 97 } else { 65 };
+    let exact = fold i in range(256) with good = true {
+        let mapped = if wrap_sub(i, first) < 26 { i ^ 32 } else { i };
+        good && cell(wrap_add(256, i)) == mapped
+    };
+    if exact { first } else { 0 }
+}
+
+fn otr_block(size: u64, first: u64) -> u64 needs { native } {
+    if first == 0 {
+        for i in range(size) {
+            let at = wrap_add(524288, i);
+            let written = packed_set(at, cell(wrap_add(256, packed_get(at))));
+        }
+    } else {
+        // Set bit 7 where a 7-bit lane meets the lower threshold
+        // but misses the upper. Neither addition can carry into a
+        // neighbor. Preserve non-ASCII bytes and toggle bit 5 of hits.
+        let lower = wrap_mul(wrap_sub(128, first), 72340172838076673);
+        let upper = wrap_mul(wrap_sub(102, first), 72340172838076673);
+        let high = 9259542123273814144;
+        // The unused tail of the final word fits in the aligned window.
+        for i in range(wrap_add(size, 7) / 8) {
+            let pos = wrap_add(524288, wrap_mul(i, 8));
+            let word = packed_word(pos);
+            let ascii = word & 9187201950435737471;
+            let hits = (wrap_add(ascii, lower) ^ wrap_add(ascii, upper)) & high & (word ^ high);
+            let saved = packed_put_word(pos, word ^ (hits / 4));
+        }
     };
     size
 }
 
-fn otr_stream() -> unit needs { native, stdin, stdout, stderr } {
+fn otr_stream(first: u64) -> unit needs { native, stdin, stdout, stderr } {
     otr_set(3, 1);
     while cell(3) > 0 {
         match packed_read(524288, 131072) {
             ok(n) {
                 otr_set(3, n);
                 if n > 0 {
-                    let size = otr_block(n);
+                    let size = otr_block(n, first);
                     if size > 0 {
                         match packed_write(524288, size) {
                             ok(written) {}
@@ -102,5 +103,5 @@ fn main() -> unit needs { native, args, stdin, stdout, stderr } {
     let n = otr_expand(arg(cell(4)), 2097152);
     let m = otr_expand(arg(cell(5)), 3145728);
     otr_translate(n, m);
-    otr_stream()
+    otr_stream(otr_case_start())
 }

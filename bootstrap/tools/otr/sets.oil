@@ -1,0 +1,96 @@
+// Slots 0..5 hold operand count, end of options, truncation, read size
+// and the two argument indexes. Cells 256..511 map each input byte.
+// Packed stream window starts at byte 524288. Expanded operands start
+// at bytes 2097152 and 3145728 (one MiB each).
+fn otr_set(slot: u64, value: u64) -> unit needs { native } {
+    let saved = put_cell(slot, value);
+}
+
+fn otr_fail(message: bytes) -> unit needs { native, stderr } {
+    let sent = write_error(message);
+    process_exit(1)
+}
+
+// Parse in place in cells 131072..262143. Bit 8 marks a quoted
+// byte so an escaped dash cannot accidentally start a range.
+fn otr_char(i: u64) -> u64 needs { native } {
+    cell(wrap_add(131072, i))
+}
+
+fn otr_escape(c: u64) -> u64 {
+    if c == 97 { 7 } else {
+        if c == 98 { 8 } else {
+            if c == 102 { 12 } else {
+                if c == 110 { 10 } else {
+                    if c == 114 { 13 } else {
+                        if c == 116 { 9 } else { if c == 118 { 11 } else { c } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn otr_decode(n: u64) -> u64 needs { native } {
+    otr_set(8, 0);
+    otr_set(9, 0);
+    while cell(8) < n {
+        let at = cell(8);
+        let raw = otr_char(at);
+        let next = wrap_add(at, 1);
+        otr_set(8, next);
+        let value = if raw == 92 && next < n {
+            let c = otr_char(next);
+            otr_set(8, wrap_add(next, 1));
+            if c >= 48 && c <= 55 {
+                // A third octal digit that would overflow a byte
+                // starts a new token, as in GNU tr's ambiguous \400.
+                let byte = fold j in range(2) with value = wrap_sub(c, 48) {
+                    let digit = if cell(8) < n { wrap_sub(otr_char(cell(8)), 48) } else { 8 };
+                    if value < 32 && digit < 8 {
+                        otr_set(8, wrap_add(cell(8), 1));
+                        wrap_add(wrap_mul(value, 8), digit)
+                    } else { value }
+                };
+                byte | 256
+            } else { otr_escape(c) | 256 }
+        } else { raw };
+        otr_set(wrap_add(131072, cell(9)), value);
+        otr_set(9, wrap_add(cell(9), 1))
+    };
+    cell(9)
+}
+
+fn otr_append(base: u64, c: u64) -> unit needs { native, stderr } {
+    if cell(9) >= 1048576 { otr_fail("otr: expanded operand exceeds 1 MiB\n") };
+    let saved = packed_set(wrap_add(base, cell(9)), c);
+    otr_set(9, wrap_add(cell(9), 1))
+}
+
+fn otr_expand(word: bytes, base: u64) -> u64 needs { native, stderr } {
+    let n = match bytes_to_cells(word, 131072, 131072) {
+        ok(size) { otr_decode(size) }
+        err(code) {
+            otr_fail("otr: operand exceeds 131072 bytes\n");
+            0
+        }
+    };
+    otr_set(8, 0);
+    otr_set(9, 0);
+    while cell(8) < n {
+        let at = cell(8);
+        let c = otr_char(at) & 255;
+        if wrap_add(at, 2) < n && otr_char(wrap_add(at, 1)) == 45 {
+            let end = otr_char(wrap_add(at, 2)) & 255;
+            if end < c { otr_fail("otr: descending byte range\n") };
+            for j in range(wrap_add(wrap_sub(end, c), 1)) {
+                otr_append(base, wrap_add(c, j))
+            };
+            otr_set(8, wrap_add(at, 3))
+        } else {
+            otr_append(base, c);
+            otr_set(8, wrap_add(at, 1))
+        }
+    };
+    cell(9)
+}

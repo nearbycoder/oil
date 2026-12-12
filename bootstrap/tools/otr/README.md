@@ -7,7 +7,7 @@ From the repository root, choose a new output path and run
 
 ```sh
 bootstrap/tools/otr/build.sh out/otr linux-x64
-printf 'a cab\n' | out/otr abc ABC
+printf 'a cab\n' | out/otr 'a-z' 'A-Z'
 bootstrap/tools/otr/verify.sh
 ```
 
@@ -23,8 +23,19 @@ The last mapping for a repeated byte wins. A short target repeats its last
 byte unless `-t` or `--truncate-set1` truncates the source. Extra target
 bytes have no effect. Use `--` before a source beginning with a dash.
 
-This subset currently accepts literal byte strings. Each operand can occupy
-up to 131072 bytes subject to the operating system's argument limit.
+Ranges such as `a-z` and `\000-\377` expand in ascending byte order. Escape
+a literal dash with `\-`. Operands accept `\a`, `\b`, `\f`, `\n`, `\r`, `\t`,
+`\v`, `\\` and one to three octal digits following a backslash. If the third
+digit would overflow a byte, it starts the next token. Other escapes quote
+the following byte. A trailing backslash stands for itself. This tool omits
+GNU warnings for trailing backslashes and ambiguous octal escapes.
+
+Each operand may occupy up to 131072 bytes before expansion, subject to
+the operating system's argument limit, and up to 1 MiB after expansion.
 Input can contain any bytes, including zero, and has no total size limit.
 The program processes up to 128 KiB per read. It exits 0 on success or 1
 for usage errors and reported I/O failures. Diagnostic text differs from GNU.
+
+For ASCII case conversion, the program checks the complete byte table and
+then processes eight bytes at a time with two packed comparisons. All
+other translations use a direct table lookup per byte.
