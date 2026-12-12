@@ -20,6 +20,7 @@ Submit only your first, untested source bytes, without Markdown or explanation.
 ## Guide
 
 """
+TASK_HEADER = b"\n\n## Task\n\n"
 
 
 def require(condition, message):
@@ -52,6 +53,7 @@ def validate_plan(plan):
             "expected unique private task IDs distinct from the public suite")
     require(isinstance(plan["model"], str) and plan["model"].strip() and "\0" not in plan["model"],
             "missing model identity")
+    plan["model"].encode("utf-8")
     for key in ("seconds", "maxOutputTokens"):
         require(type(plan[key]) is int and plan[key] > 0, f"missing {key} budget")
     for key in PINS:
@@ -111,12 +113,12 @@ def pack(source, dest):
     order = validate_plan(plan)
     guide = text(read(source / "guide.txt"))
     tasks = inputs(source / "prompts", order, "txt")
-    prompts = {k: INTRO + guide + b"\n\n## Task\n\n" + text(v) for k, v in tasks.items()}
+    prompts = {k: INTRO + guide + TASK_HEADER + text(v) for k, v in tasks.items()}
     cases = inputs(source / "cases", order, "json")
     salt = secrets.token_bytes(32)
     policy = {k: digest(read(HERE / file)) for k, file in POLICIES.items()}
     trial = {**plan, **versions(), **policy, "suiteSha256": oracle(salt, cases),
-             "prompts": prompt_info(prompts), "guideSha256": digest(guide)}
+             "prompts": prompt_info(prompts), "guideBytes": len(guide), "guideSha256": digest(guide)}
     data = encode(trial)
     require(source.resolve() not in dest.resolve().parents, "keep the package outside its source")
     with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
@@ -139,13 +141,25 @@ def load_draft(folder, trial_hash):
     directory(folder, {"trial.json", "prompts"})
     trial = decode(checked(folder / "trial.json", trial_hash))
     version = versions()
-    require(set(trial) == PLAN | version.keys() | POLICIES.keys() | {"suiteSha256", "guideSha256", "prompts"}
+    fields = PLAN | version.keys() | POLICIES.keys() | {"suiteSha256", "guideBytes", "guideSha256", "prompts"}
+    require(set(trial) == fields
             and all(trial[k] == v for k, v in version.items()), "private protocol or tool mismatch")
     order = validate_plan({k: trial[k] for k in PLAN})
     for key in ("suiteSha256", "guideSha256", *POLICIES):
         require(re.fullmatch("[0-9a-f]{64}", trial[key]), f"invalid {key}")
     prompts = inputs(folder / "prompts", order, "txt")
-    require(prompt_info(prompts) == trial["prompts"], "changed prompts")
+    require(prompt_info(prompts) == trial["prompts"]
+            and all(type(trial["prompts"][task]["bytes"]) is int for task in order), "changed prompts")
+    # The guide or a task can itself contain a Task heading. Use the committed
+    # byte length to check the exact shared prefix without splitting on text.
+    size = trial["guideBytes"]
+    require(type(size) is int and size > 0, "invalid guide length")
+    guide = prompts[order[0]][len(INTRO):len(INTRO) + size]
+    require(len(guide) == size and digest(text(guide)) == trial["guideSha256"], "guide mismatch")
+    prefix = INTRO + guide + TASK_HEADER
+    for prompt in prompts.values():
+        require(prompt.startswith(prefix), "inconsistent prompt instructions or guide")
+        text(prompt[len(prefix):])
     return trial, prompts
 
 
@@ -165,9 +179,7 @@ def verify(args):
               "runId": trial["runId"], "tasks": len(prompts), "scorerSha256": trial["scorerSha256"]}
     if args.mode in ("audit", "score"):
         from audit import check_collection, review_file
-        review = review_file(args)
-        for field in ("commitmentRecordedBeforeCollection", "casesWithheld"):
-            require(review.get(field) is True, f"unverified {field}")
+        review = review_file(args, ("commitmentRecordedBeforeCollection", "casesWithheld"))
         for key in ("runId", "runnerSha256", "modelSnapshotSha256"):
             require(review[key] == trial[key], f"review mismatch for {key}")
         require(review["trialSha256"] == args.trial_sha256, "review mismatch for precollection pin")

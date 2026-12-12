@@ -122,12 +122,14 @@ python3 -IB bench/agent/external/audit.py "$work/prepared" "$work/collection" \
 Obtain `review_hash` from the independent reviewer through a trusted
 channel. A digest supplied alongside the returned archive cannot establish
 its origin. The reviewer checks the original requests and environment
-records, then supplies a JSON object with these fields.
+records, then supplies a JSON object with exactly these fields for a
+public trial. [Private trials](private.md#transfer-and-intake) require
+two additional claims.
 
 | Field | Required evidence |
 | --- | --- |
 | `schema`, `origin` | `oil.external.review.v1` and `independent` |
-| `reviewer`, `runId` | Reviewer identity and the preassigned run ID |
+| `reviewer`, `runId` | Reviewer identity and the preassigned run ID as nonblank, NUL-free UTF-8 text |
 | `trialSha256`, `checksumsSha256` | Independently retained plan and collection digests |
 | `runnerSha256`, `modelSnapshotSha256` | SHA-256 of the reviewed executable and the exact weights or immutable model revision manifest |
 | `isolatedContexts`, `automaticFirstReplies`, `toolsDisabled` | Each must be JSON `true` following independent review |
@@ -137,8 +139,16 @@ preparer and collector against this checkout, and compares all five
 ordered events with their metadata, raw replies and stream sizes.
 Prepare with both time and output-token budgets. This audit requires
 both token counts in `usage.json` for nonempty answers. Unmeasured runs
-remain available to the ordinary importer. Missing attempts, errors,
-refusals, empty replies and timeouts stay in the denominator.
+remain available to the ordinary importer. Each planned attempt needs
+a record, even for a missing reply. Errors, refusals, missing or empty
+replies and timeouts stay in the denominator.
+
+Preserve the collector's UTC start time, exact event fields and integer
+measurements. The audit checks exit codes, reasons, stream sizes and
+usage against the recorded outcome, including on failures. A deadline
+requires at least the planned duration in elapsed milliseconds. A killed
+runner can leave a truncated usage file. Preserve it with the timeout
+and omit token counts the collector could not read.
 
 | Exit | Decision | Interpretation |
 | --- | --- | --- |

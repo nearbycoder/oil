@@ -1,4 +1,5 @@
 """Audit synthetic archives only. Never execute a runner, compiler or reply."""
+from copy import deepcopy
 import hashlib
 import json
 from pathlib import Path
@@ -36,7 +37,8 @@ class Intake(unittest.TestCase):
                            automaticFirstReplies=True, toolsDisabled=True, isolatedContexts=True,
                            trialSha256=json.loads(prompt)["trialSha256"], runId="test",
                            runnerSha256=sha(b"test runner"), modelSnapshotSha256=sha(b"test weights"))
-        self.record = dict(schema="oil.collection.v1", seconds=10, fileLimit=4 * 1024 * 1024,
+        self.record = dict(schema="oil.collection.v1", startedUtc="2026-01-01T00:00:00+00:00",
+                           seconds=10, fileLimit=4 * 1024 * 1024,
                            maxOutputTokens=10, order=trial["order"], model=trial["model"],
                            collectorSha256=sha((HERE / "collect.py").read_bytes()), attempts=[])
         for field in ("runnerSha256", "runId", "trialSha256"):
@@ -121,6 +123,55 @@ class Intake(unittest.TestCase):
         self.record["collectorSha256"] = sha(b"another version")
         self.seal()
         self.assertIn("collector mismatch", self.check()["reason"])
+
+    def test_resealed_manifest_and_event_mutations(self):
+        original = self.record
+        self.record = {k: v for k, v in original.items() if k != "startedUtc"}
+        self.seal()
+        self.check()
+        for change in (dict(seconds=10.0), dict(maxOutputTokens=10.0), dict(fileLimit=4194304.0),
+                       dict(startedUtc="yesterday"), dict(startedUtc="2026-01-01T00:00:00"),
+                       dict(retry=True), dict(attempts=original["attempts"][:-1])):
+            with self.subTest(change=change):
+                self.record = dict(original, **change)
+                self.seal()
+                self.check()
+        for task, change in (("batches", dict(elapsedMs=12.0)), ("batches", dict(outputTokens=5.0)),
+                             ("batches", dict(stderrBytes=False)), ("batches", dict(attemptNumber=2)),
+                             ("parcel", dict(outputTokens=1)), ("frames", dict(exitCode=-999)),
+                             ("slug", dict(exitCode=0)), ("slug", dict(reason="success")),
+                             ("slug", dict(reason="file_limit")), ("slug", dict(reason="token_budget")),
+                             ("slug", dict(exitCode=None, reason="launch_errno_2"))):
+            with self.subTest(task=task, change=change):
+                self.record = deepcopy(original)
+                next(e for e in self.record["attempts"] if e["task"] == task).update(change)
+                self.seal()
+                self.check()
+
+    def test_stream_at_limit_cannot_be_an_answer(self):
+        event = next(e for e in self.record["attempts"] if e["task"] == "batches")
+        event["stderrBytes"] = self.record["fileLimit"]
+        (self.logs / "batches.stderr").write_bytes(b"x" * event["stderrBytes"])
+        self.seal()
+        self.check()
+        meta = self.replies / "batches.json"
+        save(meta, dict(json.loads(meta.read_bytes()), status="error"))
+        event.update(status="error", outcome="error", reason="file_limit")
+        self.seal()
+        self.assertEqual(self.check(0)["outcomes"]["batches"], "error")
+
+    def test_usage_must_match_even_on_failure(self):
+        path = self.logs / "batches.usage"
+        original = path.read_bytes()
+        for data in (b'{"inputTokens":77,"outputTokens":5,"other":0}',
+                     b'{"inputTokens":77,"outputTokens":5,"outputTokens":5}', b'{"inputTokens":77}'):
+            path.write_bytes(data)
+            self.seal()
+            self.check()
+        path.write_bytes(original)
+        save(self.logs / "parcel.usage", dict(inputTokens=1))
+        self.seal()
+        self.check()
 
     def test_fixture_replays_are_quarantined(self):
         task = "batches"

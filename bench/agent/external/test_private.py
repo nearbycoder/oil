@@ -106,6 +106,8 @@ class PrivatePackage(PackageFixture, unittest.TestCase):
         for order in (["id-a", "id-a"], ["../escape"], ["slug"], []):
             save(self.source / "plan.json", dict(self.plan, order=order))
             command("pack", self.source, self.package, status=2)
+        save(self.source / "plan.json", dict(self.plan, model="\ud800"))
+        command("pack", self.source, self.package, status=2)
         save(self.source / "plan.json", self.plan)
         path = self.source / "cases/id-a.json"
         case = json.loads(path.read_bytes())["cases"][0]
@@ -121,6 +123,32 @@ class PrivatePackage(PackageFixture, unittest.TestCase):
         (self.source / "prompts/id-a.txt").symlink_to(path)
         command("pack", self.source, self.package, status=2)
         self.assertFalse(self.package.exists())
+
+    def test_reject_inconsistent_guide_even_with_matching_file_hashes(self):
+        guide = "☃\n\n## Task\n\npart of the guide".encode()
+        (self.source / "guide.txt").write_bytes(guide)
+        self.pack()
+        command("verify", self.package, *self.flags)
+        draft = self.package / "draft"
+        path = draft / "trial.json"
+        trial = json.loads(path.read_bytes())
+        self.assertEqual(trial["guideBytes"], len(guide))
+
+        def reject(manifest):
+            command("verify", self.package, "--trial-sha256", save(path, manifest),
+                    "--seed", self.seed, "--scorer", self.scorer, status=2)
+
+        reject(dict(trial, guideSha256=sha(b"another guide")))
+        reject(dict(trial, guideBytes=float(len(guide))))
+        prompt = draft / "prompts/id-a.txt"
+        raw = prompt.read_bytes()
+        task = (self.source / "prompts/id-a.txt").read_bytes()
+        trial["prompts"]["id-a"]["bytes"] = float(len(raw))
+        reject(trial)
+        for changed in (raw.replace(guide, b"another guide"), raw[1:], raw.replace(task, b" ")):
+            prompt.write_bytes(changed)
+            trial["prompts"]["id-a"] = dict(bytes=len(changed), sha256=sha(changed))
+            reject(trial)
 
     def test_tampering(self):
         self.pack()

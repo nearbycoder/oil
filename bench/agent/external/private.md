@@ -6,6 +6,10 @@ and compares independently observed executions against committed cases.
 It ships no private tasks or external results and runs no submitted code.
 The public five-task scorer cannot evaluate these packages.
 
+**A private result requires independent collection of fresh first replies.**
+The custodian must retain the run IDs, commitments and original records
+across repetitions. Synthetic tests and replays provide no model evidence.
+
 ## Custodian inputs
 
 On a private machine outside the checkout, create one source directory
@@ -71,6 +75,10 @@ the canonical map of task IDs to exact case-file digests. Keep the salt
 in `oracle/` with the cases to prevent guessing low-entropy outputs.
 Repacking changes the commitment. Retain the original package read-only.
 The verifier checks the data and hashes the supplied seed and scorer.
+The draft records `guideBytes` and `guideSha256` so both hosts can verify
+the common instructions and exact guide in every prompt, even when the
+guide includes a task heading. Replay older packages with their original
+pinned checkout. Never update a commitment after collection.
 
 ## Transfer and intake
 
@@ -86,11 +94,11 @@ python3 -IB bench/agent/external/collect.py "$draft" "$collection" --private \
     --runner "$runner" --trial-sha256 "$pin" --run-id "$run_id"
 ```
 
-Return the complete collection, including failures. The [independent
-review](README.md#audit-an-external-collection) also needs the Boolean
-fields `commitmentRecordedBeforeCollection` and `casesWithheld`, both
-confirmed by the reviewer. Obtain the review hash independently. On the
-custodian's machine run
+Return the complete collection, including failures. Supply exactly the
+[independent review fields](README.md#audit-an-external-collection) plus
+`commitmentRecordedBeforeCollection` and `casesWithheld`, both confirmed
+by the reviewer as JSON `true`. Obtain the review hash independently.
+On the custodian's machine run
 
 ```sh
 python3 -IB "$tool" audit "$package" "$collection" "$review" \
@@ -99,7 +107,8 @@ python3 -IB "$tool" audit "$package" "$collection" "$review" \
 
 The audit compares the independently retained pin, review, package,
 collector logs and replies. It applies the same quarantine and rejection
-rules as the public audit. Keep every attempted ID in the denominator.
+rules as the public audit. An absent attempt record invalidates the
+archive. A recorded missing reply or timeout counts as a failed attempt.
 Only a separate, isolated environment should execute submissions with
 the pinned harness and private case inputs. A digest alone cannot establish
 the timestamp, originality, prior exposure, actual model identity or
@@ -147,10 +156,18 @@ python3 -IB "$tool" score "$package" "$collection" "$review" "$observations" \
     --observations-sha256 "$observations_hash" --seed "$seed" --scorer "$scorer"
 ```
 
-The command repeats verification and audit before comparison. Duplicate or
-unknown IDs, altered inputs, mismatched identities or hashes, malformed
-fields and impossible stage sequences invalidate the log. The task order
-in the log does not affect scoring. Keep reports private.
+The command repeats verification and audit before comparison. Duplicate
+JSON keys, repeated or unknown IDs, altered inputs, mismatched identities
+or hashes, malformed rows and impossible stage sequences invalidate the
+log. Omitted task or case rows count as failures. A timeout fails even
+if the captured bytes match. Task and case order in the log do not
+affect scoring. Keep reports private.
+
+An exact match to a known starter, reference or pilot reply quarantines
+the entire collection. A log tied to a different review, collection or
+trial is rejected. Rechecking the same pinned evidence reproduces the
+same report. The scorer keeps no history and cannot detect reused run IDs
+across separately supplied packages or authenticate rewritten records.
 
 * `attempts` counts every planned task. `firstCheck` counts successful
   checks. `firstBehavior` additionally requires a successful build and
@@ -172,5 +189,7 @@ packaging, detached draft loading, tamper detection and audit with
 temporary placeholders. The tests replace process invocation with
 missing replies and never run a model, compiler, scorer or submission.
 Run `python3 -IB bench/agent/external/test_observations.py -v` to check
-deterministic comparison, disjoint run identities, full denominators,
-binary outputs and rejection of mutated evidence on synthetic data.
+deterministic comparison, full denominators, interrupted executions,
+stale reviews and replay quarantine. Run
+`python3 -IB bench/agent/external/test_audit.py -v` for synthetic archives
+with recomputed checksums and inconsistent events or usage.
