@@ -549,6 +549,19 @@ def relative_paths(root):
         compare(root, *flags, "./relative/", limited=True)
     compare(root, "-blc", "--files0-from=-", stdin=b"relative\0relative/next\0", limited=True)
 
+    # Visible leaves at the depth boundary and batched leaves below it
+    # must both reach the grand total, including under separate-dirs.
+    # The exclusion forces the full-path lookup route for the same tree.
+    for flags in (("-sklc",), ("-skc",), ("-aklcd0",), ("-abc", "-d1"),
+                  ("--inodes", "-acd2"), ("-aSclb", "-d2", "-t10"),
+                  ("-aScb", "-d1", "--exclude=file-10"),
+                  ("-aLclb", "-d1"), ("-axcd1",), ("-acd1", "--time")):
+        compare(base, *flags, "././.", limited=True)
+    # Use distinct lookup offsets in one process. Keep the original
+    # spelling in output, including .// and trailing separators.
+    compare(base, "-abcld2", "--files0-from=-",
+            stdin=b"././\0next\0.//next/\0./next/next\0", limited=True)
+
     # The failed lookup must name the missing leaf without disturbing the
     # cursor, so later valid siblings and operands are still processed.
     (base / "dangling").symlink_to("absent")

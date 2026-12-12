@@ -726,6 +726,13 @@ def main():
               ["-F,", "-v", "FPAT=[0-9]+", "{s+=$2} END{print s}"])
     reject(['BEGIN{patsplit("abc",a,"")}'], b"empty patsplit pattern")
     reject(['BEGIN{patsplit("abc",a,/a/,a)}'], b"distinct arrays")
+    for fmt in ["%1$d %d", "%d %2$d", "%2$*d", "%1$*2$.*f"]:
+        reject(['BEGIN{printf "' + fmt + '",1,2,3}'], b"mixed format argument")
+    for fmt in ["%0$d", "%$d", "%1$*2d", "%*$d"]:
+        reject(['BEGIN{printf "' + fmt + '",1,2,3}'], b"invalid format index")
+    for fmt in ["%4$d", "%2$*4$d", "%2$.*4$f"]:
+        reject(['{print sprintf("' + fmt + '",1,2,3)}'], b"missing format argument at record 1", b"x\n")
+    reject(['BEGIN{printf "%99999999999999999999$d",1}'], b"excessive format width or index")
     reject(["sum"], b"missing sum selector")
     reject(["sum", "1"], b"nonfinite value at record 2", b"1\n+Inf")
     reject(["sum", "1"], b"numeric overflow at record 1", b"-9223372036854775808")

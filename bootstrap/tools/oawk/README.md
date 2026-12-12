@@ -166,6 +166,12 @@ and substitution, and functions for numeric conversion and arithmetic.
 The CLI uses byte offsets. User-defined functions, general redirection,
 subprocesses and locale-sensitive Unicode processing are outside this subset.
 
+Both `printf` and `sprintf` accept numbered arguments. For example,
+`printf "%2$s %1$*3$.2f", amount, label, width` prints the label first and
+uses the third argument as the width for the amount. Numbered conversions
+can reuse an argument and evaluate it once. When using them, number every
+conversion and every dynamic width or precision, as in `%3$*1$.*2$f`.
+
 A script is limited to 4,096 bytes. Programs consisting of a selector
 projection or a single lowercase variable sum followed by `END { print s }`
 or `END { print s+0 }` use the optimized paths described above. A bare

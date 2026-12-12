@@ -85,19 +85,6 @@ fn j_opt_json(value: bytes) -> u64 needs { native, stdin } {
     node
 }
 
-// Copy one control-free ASCII span with a single arena allocation. The
-// scan stops before non-ASCII, LF or the page boundary, whichever comes first.
-fn j_raw_span() -> unit needs { native } {
-    let from = wrap_add(256, cell(0));
-    let count = wrap_sub(cell(1), cell(0));
-    let size = wrap_sub(packed_find_special(from, count, 0), from);
-    let start = j_alloc(size);
-    for i in range(size) {
-        let stored = put_cell(wrap_add(start, i), packed_get(wrap_add(from, i)));
-    };
-    j_set(0, wrap_add(cell(0), size))
-}
-
 // jq replaces a malformed sequence in raw input and preserves the byte
 // after its valid continuation prefix. JSON decoding remains strict.
 fn j_raw_utf8(lead: u64) -> unit needs { native, stdin } {
@@ -129,7 +116,7 @@ fn j_raw_text(line: bool) -> unit needs { native, stdin } {
     while j_peek() != 256 && (!line || j_peek() != 10) {
         let c = j_peek();
         if c >= 32 && c < 128 {
-            j_raw_span()
+            j_run(true)
         } else {
             if c >= 128 {
                 j_raw_utf8(c)

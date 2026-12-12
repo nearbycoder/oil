@@ -68,6 +68,9 @@ The long option is `--squeeze-repeats`. With two operands, translation
 runs first, then squeezing uses all of STRING2, including any excess bytes.
 Use `-ds STRING1 STRING2` to delete from STRING1 before squeezing STRING2.
 The previous byte carries across reads even when deletion empties a block.
+For one or two distinct squeeze bytes, the scanner checks 64 adjacent
+pairs at once. It skips complete runs, copies unchanged blocks and
+compacts mixed blocks in place. Larger sets use a membership table.
 
 ```sh
 printf 'a\t   b\n' | out/otr -s '\t ' ' '

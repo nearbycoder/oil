@@ -75,6 +75,42 @@ def fields():
         compare(args)
 
 
+def whitespace():
+    trimmed = "--whitespace-delimited=trimmed"
+    data = b" \ta\t b  c \nplain\n \t \n\n x  \ny \tz"
+    utf = {**ENV, "LC_ALL": "C.UTF-8"}
+    blanks = "a\u1680b\u2002c\u2007d\u205fe\u3000f\n".encode()
+    # Keep these checks useful with older coreutils lacking -w and -F.
+    for args, source, env, expected in [
+        (["-wf1,3"], data, ENV, b"\tb\nplain\n\n\n\t\ny\n"),
+        (["-sF1-"], data, ENV, b" a b c \n \n x \ny z\n"),
+        ([trimmed, "-f2"], data, ENV, b"b\nplain\n\n\nx\nz\n"),
+        ([trimmed, "-sF1-", "-O|"], data, ENV, b"a|b|c\ny|z\n"),
+        (["-F1-"], blanks, utf, "a b c\u2007d e f\n".encode()),
+    ]:
+        got = subprocess.check_output(COMMAND + args, input=source, env=env, timeout=10)
+        assert got == expected, (args, got, expected)
+    if subprocess.run(["cut", trimmed, "-F1"], input=b"", capture_output=True,
+                      env=ENV, timeout=10).returncode != 0:
+        return
+    rows = data + b"\n\v\f\r \xff\t\x00x\n   "
+    for flags in [["-w"], ["--whitespace-delimited"], [trimmed]]:
+        for value in ["1", "2", "1,3", "2-"]:
+            compare([*flags, "-f" + value], rows)
+            compare([*flags, "-sf" + value, "--complement", "-O::"], rows)
+        compare([*flags, "-zF1-", "-O", ""], rows.replace(b"\n", b"\0"))
+    for args in [["-F1-", "-d,"], ["-d,", "-F1-"], ["-O/", "-F1-"],
+                 ["-F", "1-", "-O/"], ["-w", trimmed, "-f1-"], [trimmed, "-wf1-"],
+                 ["-wb1"], ["-wc1"], ["-wf1", "-d,"], ["-F1", "-f1"], ["-F"],
+                 ["--whitespace-delimited=unknown", "-f1"]]:
+        compare(args, b" ,a,  ,,b\n  x  y\t \n")
+    compare(["-wf2"], b"a" * 131071 + b" \t" * 70000 + b"pick me")
+    compare([trimmed, "-sF1-"], b" " * 200000 + b"first\tlast" + b"\t" * 130000)
+    if subprocess.check_output(["cut", "-F2"], input=blanks, env=utf) == b"b\n":
+        compare(["-w", "-f1-"], blanks + b"\xe2\x80 x\xff \xe3\x80\n", env=utf)
+        compare([trimmed, "-sF2-"], b"x" * 131071 + "\u3000".encode() + blanks, env=utf)
+
+
 def separators():
     records = b"\x00plain\na\x00a,,c,d,\x00,\x00a,b,\xff\x00last"
     for flag in [[], ["--complement"]]:
@@ -192,6 +228,7 @@ def size_limit():
 byte_cases()
 lists()
 fields()
+whitespace()
 separators()
 mask_boundaries()
 characters()

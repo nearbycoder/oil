@@ -53,7 +53,7 @@ fn trim_records(pos: u64, size: u64, count: u64, sep: u64, end: u64) -> unit nee
     set(23, wrap_sub(complete, excess))
 }
 
-fn omit_suffix(label: bytes, count: u64, by_byte: bool, sep: u64) -> unit needs { native, stdin, stdout, stderr } {
+fn omit_stream(label: bytes, count: u64, by_byte: bool, sep: u64, standard: bool) -> unit needs { native, fs, stdin, stdout, stderr } {
     let bytes_mode = by_byte || count == 0;
     let capacity = if bytes_mode { smaller(count, 16777216) } else { 16777216 };
     let end = wrap_add(1179648, capacity);
@@ -66,6 +66,7 @@ fn omit_suffix(label: bytes, count: u64, by_byte: bool, sep: u64) -> unit needs 
         match bulk_read(pos, smaller(131072, wrap_sub(end, pos)), 50) {
             ok(size) {
                 if size == 0 {
+                    if standard && cell(21) != 0 { return_unread(label, cell(21)) };
                     set(22, 1)
                 } else {
                     let held = put_cell(21, wrap_add(cell(21), size));
@@ -88,4 +89,79 @@ fn omit_suffix(label: bytes, count: u64, by_byte: bool, sep: u64) -> unit needs 
             }
         }
     }
+}
+
+// The last byte always belongs to the last record. Search the bytes
+// before it backwards in blocks, never crossing the inherited position.
+// Only the block containing the cut needs a precise delimiter lookup.
+// A short read (e.g. concurrent truncation) requests a sequential retry.
+fn kept_records(start: u64, end: u64, count: u64, sep: u64) -> result needs { native, fs, stdin } {
+    set(20, wrap_sub(end, 1));
+    set(21, count);
+    set(22, 0);
+    while cell(20) > start && cell(21) != 0 && cell(22) == 0 {
+        let size = smaller(131072, wrap_sub(cell(20), start));
+        let pos = wrap_sub(cell(20), size);
+        set(20, pos);
+        let full = match stdin_seek(pos, 0) {
+            ok(offset) {
+                match packed_read(4096, size) {
+                    ok(n) { n == size }
+                    err(code) { false }
+                }
+            }
+            err(code) { false }
+        };
+        if full {
+            let hits = packed_count(4096, size, sep);
+            if hits >= cell(21) {
+                let rank = wrap_add(wrap_sub(hits, cell(21)), 1);
+                let keep = wrap_sub(record_end(4096, size, rank, sep), 4096);
+                set(20, wrap_add(pos, keep));
+                set(21, 0)
+            } else { set(21, wrap_sub(cell(21), hits)) }
+        } else { set(22, 1) }
+    };
+    if cell(22) == 0 { ok(wrap_sub(cell(20), start) & 9223372036854775807) } else { err(1) }
+}
+
+// Inspect the open descriptor, not a path that could have been replaced.
+// Zero and small page-aligned sizes may describe virtual files.
+fn regular_end() -> u64 needs { native, fs } {
+    match file_info("/proc/self/fd/0", 32, true) {
+        ok(info) {
+            let size = cell(33);
+            if (cell(32) & 61440) == 32768 && (cell(47) & 513) == 513 &&
+               (size > 65536 || size % 4096 != 0) { size } else { 0 }
+        }
+        err(code) { 0 }
+    }
+}
+
+fn omit_suffix(label: bytes, count: u64, by_byte: bool, sep: u64, standard: bool) -> unit needs { native, fs, stdin, stdout, stderr } {
+    let handled = match stdin_seek(0, 1) {
+        ok(start) {
+            let end = regular_end();
+            let available = sat_sub(end, start);
+            if end == 0 { false } else {
+                if by_byte || count == 0 || count >= available {
+                    prefix(label, sat_sub(available, count), true, sep, standard);
+                    true
+                } else {
+                    let kept = kept_records(start, end, count, sep);
+                    match stdin_seek(start, 0) {
+                        ok(pos) {
+                            match kept {
+                                ok(n) { prefix(label, n, true, sep, standard); true }
+                                err(code) { false }
+                            }
+                        }
+                        err(code) { input_error(label, "ohead: cannot reposition "); true }
+                    }
+                }
+            }
+        }
+        err(code) { false }
+    };
+    if !handled { omit_stream(label, count, by_byte, sep, standard) }
 }

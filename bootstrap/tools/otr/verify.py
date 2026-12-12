@@ -108,6 +108,25 @@ check("-s", r"\000", data=b"\0" * 400000 + b"X" + b"\0" * 65536)
 check("-ds", "0-9", "a", data=b"a" + b"1" * 400000 + b"aZa")
 check("-s", r"\t\n ", " ", data=b" \n\t" * 120000 + b" end ")
 
+# Put the second byte of a run at each position in a 64-byte block.
+# The long unselected runs also exercise overlapping block copies.
+boundaries = b"".join(b"r" * (63 + i) + b"\0\0" + b"y" * (63 - i) for i in range(64))
+check("-s", r"\0", data=boundaries + b"\0" * 130 + b"end")
+check("-s", "ry", "xx", data=boundaries)
+check("-s", r"\377", data=boundaries.replace(b"\0", b"\xff"))
+
+# Every possible pattern of eight equal/different adjacent pairs.
+# Switching between NUL and 255 also catches accidental signed bytes.
+patterns = bytearray(b"\0" * 64)
+for mask in range(256):
+    for i in range(8):
+        patterns.append(patterns[-1] ^ (0 if mask & (1 << i) else 255))
+for suffix in (0, 1, 2, 3, 7, 31, 63, 64, 65):
+    check("-s", r"\0\377", data=patterns + patterns[:suffix])
+check("-s", r"[\0*4][\377*3]", data=patterns)
+check("-s", r"\0\377a", data=patterns + b"aaabbb")
+check("-cs", r"\001-\376", data=patterns)
+
 for name in ("alnum", "alpha", "blank", "cntrl", "digit", "graph", "lower",
              "print", "punct", "space", "upper", "xdigit"):
     cls = f"[:{name}:]"
@@ -190,6 +209,15 @@ with tempfile.TemporaryFile() as source:
     actual = subprocess.run([*command, "a-z", "A-Z"], stdin=source,
                             capture_output=True, check=True, timeout=10)
     assert actual.stdout == data.upper()
+
+# Make both read boundaries fall inside one run after deleting an
+# entire middle block. The last block starts with a duplicate.
+with tempfile.TemporaryFile() as source:
+    source.write(b"b" * 131071 + b"a" + b"x" * 131072 + b"a" * 131072 + b"caa")
+    source.seek(0)
+    actual = subprocess.run([*command, "-ds", "x", "ab"], stdin=source,
+                            capture_output=True, check=True, timeout=10)
+    assert actual.stdout == b"baca"
 
 # Combine independently valid, partially escaped and malformed tokens.
 rng = random.Random(20261211)

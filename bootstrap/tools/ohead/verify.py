@@ -151,6 +151,25 @@ def files():
             compare(["-n", str(count), "large"], cwd=cwd)
 
 
+def regular_stdin():
+    # An independent reader sharing the descriptor must be able to
+    # continue where head stopped, even with no further '-' operands.
+    with tempfile.TemporaryFile(buffering=0) as source:
+        for base in (0, 2**32 + 23):
+            source.seek(base)
+            source.write(b"skip\nfirst\0second\n" + b"x" * 131072 + b"\0last\nend")
+            end = source.tell()
+            for offset in (base + 5, base + 9, end, end + 3):
+                for args in (["-n1"], ["-zn1"], ["-c-9"], ["-q", "-c-1", "-", "-"],
+                             ["-n-1"], ["-zn-1"], ["-n-0"]):
+                    source.seek(offset)
+                    expected = subprocess.check_output(["head", *args], stdin=source, timeout=5)
+                    source.seek(offset)
+                    actual = subprocess.check_output([*COMMAND, *args], stdin=source, timeout=5)
+                    assert actual == expected, (args, offset)
+                    assert source.tell() == offset + len(actual), (args, offset, source.tell())
+
+
 def negative_bytes():
     data = bytes(range(256)) * 2100 + b"end"
     for n in (0, 1, 3, 511, 4096, 8191, 131071, 131072, 131073,
@@ -168,8 +187,9 @@ def negative_bytes():
         limit = 16 * 1024 * 1024
         path.write_bytes(bytes(range(256)) * (limit // 256 + 1024))
         compare(["-c", f"-{limit}", "binary"], cwd=cwd)
-        too_big = subprocess.run([*COMMAND, "-c", f"-{limit + 1}", "binary"],
-                                 cwd=cwd, capture_output=True, timeout=10)
+        compare(["-c", f"-{limit + 1}", "binary"], cwd=cwd)
+        too_big = subprocess.run([*COMMAND, "-c", f"-{limit + 1}"],
+                                 input=path.read_bytes(), capture_output=True, timeout=10)
         assert too_big.returncode == 1 and not too_big.stdout
         assert b"16 MiB" in too_big.stderr
 
@@ -192,14 +212,17 @@ def negative_records():
         mib = 1024 * 1024
         path.write_bytes(b"a" * (2 * mib) + b"\n" + b"b" * mib + b"\n"
                          + b"c" * (14 * mib) + b"\nz")
-        compare(["-n-2", "large"], cwd=cwd)
-        compare(["-n-1", "large"], cwd=cwd)
+        for flag in ("-n-2", "-n-1"):
+            compare([flag, "large"], cwd=cwd)
+            compare([flag], path.read_bytes())
         path.write_bytes(b"x" * (16 * mib))
         compare(["-n-1", "large"], cwd=cwd)
         with path.open("ab") as stream:
             stream.write(b"y")
-        proc = subprocess.run([*COMMAND, "-q", "-n-1", "large", "-"], cwd=cwd,
-                              input=b"yes\nno", capture_output=True, timeout=10)
+        compare(["-n-1", "large"], cwd=cwd)
+        Path(cwd, "small").write_bytes(b"yes\nno")
+        proc = subprocess.run([*COMMAND, "-q", "-n-1", "-", "small"], cwd=cwd,
+                              input=path.read_bytes(), capture_output=True, timeout=10)
         assert proc.returncode == 1 and proc.stdout == b"yes\n"
         assert b"16 MiB" in proc.stderr
 
@@ -210,6 +233,7 @@ if __name__ == "__main__":
     counts()
     varied_records()
     files()
+    regular_stdin()
     io_errors()
     negative_bytes()
     negative_records()

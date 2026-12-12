@@ -40,23 +40,28 @@ fn input_error(label: bytes, reason: bytes) -> unit needs { native, stderr } {
     set(8, 1)
 }
 
-// GNU head seeks back after reading past a line limit on regular stdin.
-// Oil has no seek operation. Keep that suffix across intervening files
-// for any later '-' operands. Pipe read-ahead is discarded as in head.
-fn read_block(capacity: u64, standard: bool) -> result needs { native, stdin } {
-    if standard && cell(12) > 0 {
-        let size = packed_copy(4096, 524288, cell(12));
-        set(12, 0);
-        ok(size & 262143)
-    } else { bulk_read(4096, capacity, 50) }
+// Restore read-ahead for later '-' operands and for the caller sharing
+// stdin. Pipes have no position to restore. Seek offsets are unsigned.
+fn return_unread(label: bytes, extra: u64) -> unit needs { native, fs, stdin, stderr } {
+    match stdin_seek(0, 1) {
+        ok(pos) {
+            if pos >= extra {
+                match stdin_seek(wrap_sub(pos, extra), 0) {
+                    ok(restored) {}
+                    err(code) { input_error(label, "ohead: cannot reposition ") }
+                }
+            }
+        }
+        err(code) {}
+    }
 }
 
-fn prefix(label: bytes, count: u64, by_byte: bool, sep: u64, standard: bool) -> unit needs { native, stdin, stdout, stderr } {
+fn prefix(label: bytes, count: u64, by_byte: bool, sep: u64, standard: bool) -> unit needs { native, fs, stdin, stdout, stderr } {
     set(16, count);
     while cell(16) > 0 {
         let remaining = cell(16);
         let capacity = if by_byte { smaller(remaining, 131072) } else { 131072 };
-        match read_block(capacity, standard) {
+        match bulk_read(4096, capacity, 50) {
             ok(size) {
                 if size == 0 {
                     set(16, 0)
@@ -66,9 +71,8 @@ fn prefix(label: bytes, count: u64, by_byte: bool, sep: u64, standard: bool) -> 
                         record_end(4096, size, remaining, sep)
                     } else { wrap_add(4096, size) };
                     send(4096, wrap_sub(end, 4096));
-                    if standard && cell(13) == 1 && end < wrap_add(4096, size) {
-                        let extra = wrap_sub(wrap_add(4096, size), end);
-                        set(12, packed_copy(524288, end, extra))
+                    if standard && end < wrap_add(4096, size) {
+                        return_unread(label, wrap_sub(wrap_add(4096, size), end))
                     };
                     set(16, sat_sub(remaining, hits))
                 }

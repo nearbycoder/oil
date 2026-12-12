@@ -197,6 +197,49 @@ def file_cases():
                 print(f"Known difference for {flag} on a directory: GNU stopped after seeking")
 
 
+def regular_cases():
+    global cases
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory, "regular")
+        # Delimiters on both sides of a reverse scan boundary. A trailing
+        # delimiter belongs to the last record, just like a partial tail.
+        for sep, flags in ((b"\n", []), (b"\0", ["-z"])):
+            for delta in (-1, 0, 1):
+                for final in (b"", sep):
+                    path.write_bytes(b"first" + sep + b"middle" + sep +
+                                     b"x" * (131072 + delta - len(final)) + final)
+                    for count in (1, 2, 3):
+                        check([*flags, f"-n{count}", path])
+
+        # A regular-file suffix can be larger than the pipe buffer.
+        limit = 16 * 1024 * 1024
+        path.write_bytes(b"before\n" + b"a" * limit + b"z")
+        for args in (["-n1"], [f"-c{limit + 1}"]):
+            check([*args, path])
+
+        with path.open("w+b", buffering=0) as source:
+            base = 2**32 + 23
+            source.seek(base)
+            source.write(b"start\nmiddle\0more\nlast\0end")
+            end = source.tell()
+            # The backwards search must not include data before the
+            # inherited position, even when the suffix is longer.
+            for offset in (base, base + 8, end - 2, end, end + 5):
+                for args in (["-n2"], ["-zn2"], ["-c99"], ["-c+4"], ["-n1", "-", "-"]):
+                    results = []
+                    for command in (["tail"], COMMAND):
+                        source.seek(offset)
+                        proc = subprocess.run([*command, *args], stdin=source, env=ENV,
+                                              capture_output=True, timeout=10, check=True)
+                        assert not proc.stderr, (args, proc.stderr)
+                        results.append((proc.stdout, source.tell()))
+                    assert results[0] == results[1], (args, offset, results)
+                    cases += 1
+            # Read only the final bytes of a sparse file from offset zero.
+            for args in (["-c12"], ["-n1"], [f"-c+{base + 1}"]):
+                check([*args, path])
+
+
 def option_cases():
     data = bytes(range(256)) * 25 + b"trailer\0end\n"
     for args in (
@@ -287,6 +330,7 @@ if __name__ == "__main__":
     ring_cases()
     start_cases()
     file_cases()
+    regular_cases()
     option_cases()
     live_pipe_cases()
     fragmented_suffix_cases()

@@ -255,6 +255,32 @@ def formatting(rng):
         yield ['BEGIN{printf "' + fmt + '",' + ",".join([str(value)] * len(kinds)) + "}"], b""
 
 
+def numbered_formats():
+    for body in [
+        r'printf "%2$s: %1$+05d (%1$#x) %%\n",42,"answer"',
+        'print sprintf("%2$s|%1$s|%2$s",i++,i++),i',
+        'print sprintf("%2$s %1$s",sprintf("%02d",7),sprintf("%2$s%1$s","b","a"))',
+        'printf "%12$s %1$d %10$d %12$s",1,2,3,4,5,6,7,8,9,10,11,"end"',
+        'printf "[%1$*1$d][%2$.*1$s][%1$c]",4,"abcdef"',
+        'printf "[%*2$d][%d][%.*2$s]",7,4,"abcdef"',
+        'printf "%1$03d",7; printf "%03d",9; printf "%2$d",1,2',
+        'printf "%1$\'09d %1$\'.2f",12345.67',
+        'printf "%+2$04d|%01$5d",3,7',
+    ]:
+        yield ["BEGIN{" + body + "}"], b""
+    data = b"9 2 3.125\n-10 4 -21\n8 -1 37.125\n0 0 0\n"
+    for positions in itertools.permutations([1, 2, 3]):
+        args = ",".join("$" + str(i) for i in positions)
+        w, p, v = [positions.index(i) + 1 for i in (1, 2, 3)]
+        fmt = f"[%{v}$*{w}$.*{p}$f][%{v}$*{w}$.*{p}$s]"
+        yield ['{print sprintf("' + fmt + '",' + args + ')}'], data
+    # Repeated late positions in a runtime-supplied format, interleaved
+    # with a sequential one, exercise both argument cursors across rows.
+    yield ['{print sprintf($0,1,2,3,4,5,6,7,8,9,"x")}'], (
+        b"%10$s" * 4096 + b"\n%d %d\n%10$s %1$d %10$s\n"
+    )
+
+
 def check(command):
     if not command:
         raise SystemExit("Pass the oawk executable, optionally preceded by QEMU")
@@ -265,7 +291,7 @@ def check(command):
     for args, data in itertools.chain(
         expressions(rng), edited_fields(), types(), numbers(rng), composite_keys(), flow(),
         switches(), ignorecase(), patsplit(), fpat(), fieldwidths(), patterns(rng),
-        formatting(rng), sorting(rng),
+        formatting(rng), numbered_formats(), sorting(rng),
     ):
         expected = subprocess.run(["gawk", *args], input=data, capture_output=True, timeout=15, env=env)
         actual = subprocess.run([*command, *args], input=data, capture_output=True, timeout=20,

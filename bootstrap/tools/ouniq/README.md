@@ -48,14 +48,18 @@ symlinks are never replaced. Shell redirection can supply an open file.
 * `-f N`, `--skip-fields=N` skip N fields. Each consists of any leading
   spaces and tabs followed by a run of bytes other than space and tab.
 * `-s N`, `--skip-chars=N` skip N bytes after any skipped fields.
+* The historical forms `-N` and `+N` skip N fields and N bytes,
+  respectively. Digits in short option clusters accumulate until an
+  explicit `-f` or `--skip-fields` resets them. For example, `-1c2`
+  acts like `-c -f12`. Use `--` before numeric filenames such as `+3`.
 * `-w N`, `--check-chars=N` compare at most N bytes after both skips.
   With `-w0`, all lines have the same empty comparison key.
 * `--help` prints a summary.
 
 The comparison options leave output bytes intact. For example, `-cf1 -w3`
 merges `a abc` and `b abd` since both keys begin with a space and `ab`.
-Numeric arguments are nonnegative decimal integers. Short options can
-be combined, with a numeric option last in its cluster.
+Numeric arguments are nonnegative decimal integers. When combining
+short options, put `-f`, `-s` or `-w` last in the cluster.
 
 ## Limits
 

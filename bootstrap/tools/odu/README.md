@@ -41,7 +41,17 @@ descending or leaving the directory. Short tails after descent, exclusion filter
 and failed handle selections use `packed_file_info_at` on a reusable
 NUL-terminated path. Each entry still receives a metadata lookup before
 accounting. The directory type hint only guides selection of the lookup
-method.
+method. Descendant lookups skip redundant leading `./` components using
+one offset per operand. Output, diagnostics, exclusions and path limits
+use the original spelling.
+
+The walker can sum hidden regular files and symbolic links in batches,
+including below the last visible depth with `-a -d N`. For allocated
+space it converts each batch from 512-byte blocks to bytes once. The
+same batch contributes to the parent and, with `-c`, the grand total.
+`-S` keeps subdirectory sizes out of the parent without changing that
+grand total. Hard links requiring deduplication still use the inode table.
+Timestamp and single-filesystem checks keep individual accounting.
 
 Only an error diagnostic expands a path into individual
 cells. Successful visits consume no immutable strings, so the cumulative

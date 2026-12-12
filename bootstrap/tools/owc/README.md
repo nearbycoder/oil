@@ -76,19 +76,23 @@ terminator. A named list can include `-` to count stdin. With
 `--files0-from=-`, stdin supplies the names and a `-` record is an error.
 Empty names are errors. An empty list has no inputs.
 
-Pipes on stdin supply names incrementally. Nonregular lists use unpadded
-counts. Regular lists allow a metadata pass to align columns. Named lists
-are buffered until EOF so the original stdin can be restored. Buffered
-lists can occupy at most 8 MiB. List paths and individual names are limited
-to 4,095 bytes. The seed also has an 8 MiB string arena for option values
-and names opened from lists, including NUL terminators. Exhaustion exits
-with a diagnostic.
+Pipes on stdin supply names incrementally. List paths and individual names
+are limited to 4,095 bytes. An oversized name on a pipe is skipped through
+the next NUL or EOF, with one diagnostic for the record. Only the first
+4,096 bytes of an incomplete name need to survive between reads.
+Nonregular lists use unpadded counts. Regular lists allow a metadata pass
+to align columns. Named lists are buffered until EOF so the original stdin
+can be restored. Buffered lists can occupy at most 8 MiB. The seed also has
+an 8 MiB string arena for option values and names opened from lists,
+including NUL terminators. Exhaustion exits with a diagnostic.
 
 ## Implementation and limits
 
 The 128 KiB read buffer accepts short reads. `-c` uses the byte count
 returned by each read. `-l` uses `packed_count`. Word counting combines
 64-byte separator masks and carries one bit between blocks and reads.
+Each read checks for tabs and carriage returns separately from vertical
+tabs and form feeds, so tabular text and CRLF lines skip unused masks.
 There is no line or word length limit apart from the unsigned 64-bit
 counters. Counts and their totals are assumed to fit.
 

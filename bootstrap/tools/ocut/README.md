@@ -21,7 +21,7 @@ target too.
 
 ## Inputs
 
-Choose one of `-b`, `-c` and `-f`. Supply up to 131,072 file operands
+Choose one of `-b`, `-c`, `-f` and `-F`. Supply up to 131,072 file operands
 subject to Linux argument limits. Omit the files or use `-` for standard
 input. File operands are processed in order. A second `-` continues at
 the current stdin position. Use `--` before filenames beginning with
@@ -75,10 +75,21 @@ An undelimited record passes through unchanged unless `-s` or
 `--only-delimited` suppresses it. Delimited records where no fields match
 still produce a record terminator.
 
-This is literal splitting with a single byte. Quoting, escaped delimiters,
-and using the record terminator itself as a field delimiter are unsupported.
-The GNU whitespace modes `-w` and `-F`, long option abbreviations and
-`POSIXLY_CORRECT` option ordering are outside this subset.
+Use `-w` or `--whitespace-delimited` to treat each run of spaces and
+tabs as one delimiter. Leading and trailing runs create empty fields.
+`--whitespace-delimited=trimmed` removes these runs before selection and
+the `-s` check. At EOF, an unterminated record of only blanks then
+emits a terminator only if field 1 is selected and `-s` is off. UTF-8 mode
+also recognizes the horizontal blanks of C.UTF-8, excluding nonbreaking
+spaces. Line breaks under `-z` remain data.
+
+`-wf LIST` joins fields with a tab by default. `-F LIST` also splits on
+runs of blanks and joins with a space. An explicit `-d` or `-O` overrides
+the corresponding `-F` default in either order. `-w` conflicts with `-d`.
+
+Quoting, escaped delimiters, using the record terminator itself as a
+field delimiter, long option abbreviations and `POSIXLY_CORRECT` option
+ordering are outside this subset.
 
 The same record rules apply when a complement selects no fields.
 GNU cut 9.12 can differ on `--complement -f1-` with undelimited or
@@ -105,8 +116,8 @@ exceed the input record limit.
 
 ## Execution
 
-For one byte range or one field in the first 64 positions, the scanner
-uses packed 64-byte masks to locate record and field boundaries. A single
+For one byte range or one literal-delimited field in the first 64 positions,
+the scanner uses packed 64-byte masks to locate record and field boundaries. A single
 selected span cannot enlarge a terminated record, so a complete input
 block of up to 7 MiB fits the output window with room for word stores.
 Only the selected bytes and terminator are written. Larger blocks,

@@ -7,6 +7,8 @@ import tempfile
 
 command = sys.argv[1:]
 checks = 0
+# GNU enables the historical +N form for POSIX.1-2008 and later.
+os.environ["_POSIX2_VERSION"] = "200809"
 
 
 def run(argv, data=b"", **kwargs):
@@ -67,6 +69,20 @@ for args in [
     compare(fields, *args)
 compare((b"a value-a\n" + b"b" * 70000 + b" value-b\n") * 3, "-cf1", "-s1", "-w5")
 compare(b"x\xc3\xa9\nx\xc3\xa8\nx\xc3\xa8", "-cw2")
+# Numeric short options accumulate across clusters until -f resets
+# them. Keep differences before, at and after the twelfth field.
+many = fields + b"\n" + b"\n".join(
+    b"x " * 11 + row for row in (b"a one", b"b one", b"c two", b"d TWO")
+)
+for args in [
+    ("-0",), ("-c1",), ("-1c",), ("-1c2",), ("-1", "-c", "-2"),
+    ("-1", "-f0", "-2"), ("-1", "--skip-fields=2", "-0"),
+    ("-02i",), ("-1w2",), ("-1q",), ("-" + "9" * 100,),
+    ("+0",), ("+01", "-c"), ("+3", "-s1"), ("-s1", "+3"),
+    ("+1", "+3", "-c"), ("-1", "+2", "-iw2"), ("+" + "9" * 100,),
+]:
+    compare(many, *args)
+compare(b"1 x ab\0a y AB\0b y cd", "-zc1i", "+2")
 for args in [("-cf",), ("-s", ""), ("-w-1",), ("--skip-chars=",),
              ("--check-chars", "1x"), ("--skip-fields=1x",), ("-s1d",)]:
     compare(sample, *args)
@@ -137,6 +153,11 @@ with tempfile.TemporaryDirectory() as folder:
     assert (result.returncode, result.stdout, output.read_bytes()) == (0, b"", expected)
     result = run([*command, "-", str(output)], b"preserve existing file")
     assert result.returncode != 0 and output.read_bytes() == expected
+    for name in ("+", "+3.txt", "+ 3", "+3", "-3"):
+        (Path(folder) / name).write_bytes(sample)
+        args = ["-u", *(["--"] if name in ("+3", "-3") else []), name]
+        result = run([*command, *args], cwd=folder)
+        assert (result.returncode, result.stdout) == (0, expected), name
 
 # Exercise the inclusive size limit without writing a 15 MiB result.
 limit = 15 * 1024 * 1024

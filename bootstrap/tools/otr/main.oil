@@ -117,23 +117,80 @@ fn otr_block(size: u64, first: u64) -> u64 needs { native } {
 // A previous output byte survives reads, including blocks that
 // deletion emptied. Sentinel 256 differs from every input byte.
 fn otr_prepare_squeeze(base: u64, n: u64) -> unit needs { native } {
-    for i in range(n) {
-        otr_set(wrap_add(512, packed_get(wrap_add(base, i))), 1)
+    // Save matching pairs for small sets, counting repeated entries
+    // in an expanded operand only once. Multiplying by 257 duplicates
+    // the byte into both halves of the pair.
+    let count = fold i in range(n) with distinct = 0 {
+        let c = packed_get(wrap_add(base, i));
+        let slot = wrap_add(512, c);
+        if cell(slot) != 0 { distinct } else {
+            otr_set(slot, 1);
+            if distinct < 2 { otr_set(wrap_add(24, distinct), wrap_mul(257, c)) };
+            wrap_add(distinct, 1)
+        }
     };
+    if count == 0 { otr_set(12, 0) };
+    otr_set(26, count);
     otr_set(13, 256)
 }
 
-fn otr_squeeze(size: u64) -> u64 needs { native } {
-    let previous = cell(13);
-    let end = fold i in range(size) with out = 524288 {
-        let c = packed_get(wrap_add(524288, i));
-        // Earlier output can only overwrite the previous input byte
-        // with itself. Its original value remains available here.
-        let last = if i == 0 { previous } else { packed_get(wrap_add(524287, i)) };
-        if c == last && cell(wrap_add(512, c)) != 0 { out } else {
+// In-place compaction never overwrites the preceding input byte
+// except with itself, so each comparison still sees the original pair.
+fn otr_squeeze_bytes(start: u64, n: u64, dest: u64) -> u64 needs { native } {
+    fold i in range(n) with out = dest {
+        let at = wrap_add(start, i);
+        let c = packed_get(at);
+        if c == packed_get(wrap_sub(at, 1)) && cell(wrap_add(512, c)) != 0 { out } else {
             let saved = packed_set(out, c);
             wrap_add(out, 1)
         }
+    }
+}
+
+// Start each pair one byte before the block so bit i marks a duplicate
+// at position i. Move untouched blocks as a unit and skip whole runs.
+fn otr_squeeze_pairs(size: u64) -> u64 needs { native } {
+    let end = fold i in range(size / 64) with dest = 524288 {
+        let offset = wrap_mul(i, 64);
+        let at = wrap_add(524288, offset);
+        let from = wrap_sub(at, 1);
+        let first = packed_pair_mask(from, 64, cell(24));
+        let drops = if cell(26) == 2 { first | packed_pair_mask(from, 64, cell(25)) } else { first };
+        if drops == 0 {
+            if dest != at { let moved = packed_copy(dest, at, 64); };
+            wrap_add(dest, 64)
+        } else {
+            if drops == 18446744073709551615 { dest } else {
+                // Write each candidate and advance only for a set
+                // keep bit. The next store overwrites a dropped byte.
+                otr_set(27, drops ^ 18446744073709551615);
+                fold j in range(16) with out = dest {
+                    let bits = cell(27);
+                    let shifted = put_cell(27, bits / 16);
+                    let src = wrap_add(at, wrap_mul(j, 4));
+                    let a = packed_set(out, packed_get(src));
+                    let second = wrap_add(out, bits & 1);
+                    let b = packed_set(second, packed_get(wrap_add(src, 1)));
+                    let third = wrap_add(second, (bits / 2) & 1);
+                    let c = packed_set(third, packed_get(wrap_add(src, 2)));
+                    let fourth = wrap_add(third, (bits / 4) & 1);
+                    let d = packed_set(fourth, packed_get(wrap_add(src, 3)));
+                    wrap_add(fourth, (bits / 8) & 1)
+                }
+            }
+        }
+    };
+    let tail = size % 64;
+    otr_squeeze_bytes(wrap_add(524288, wrap_sub(size, tail)), tail, end)
+}
+
+fn otr_squeeze(size: u64) -> u64 needs { native } {
+    // Give the first byte a predecessor too. Before any output, use
+    // its complement so that the first comparison can never match.
+    let prev = if cell(13) == 256 { packed_get(524288) ^ 255 } else { cell(13) };
+    let before = packed_set(524287, prev);
+    let end = if cell(26) <= 2 { otr_squeeze_pairs(size) } else {
+        otr_squeeze_bytes(524288, size, 524288)
     };
     if end > 524288 { otr_set(13, packed_get(wrap_sub(end, 1))) };
     wrap_sub(end, 524288)
@@ -149,7 +206,7 @@ fn otr_stream(first: u64) -> unit needs { native, stdin, stdout, stderr } {
                     let count = if cell(6) == 1 { packed_remove(524288, n, 8192) } else {
                         if cell(0) == 1 { n } else { otr_block(n, first) }
                     };
-                    let size = if cell(12) == 1 { otr_squeeze(count) } else { count };
+                    let size = if cell(12) == 1 && count != 0 { otr_squeeze(count) } else { count };
                     if size > 0 {
                         match packed_write(524288, size) {
                             ok(written) {}

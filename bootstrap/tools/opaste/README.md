@@ -32,8 +32,10 @@ inputs then produce a blank row.
 Records end in LF by default. Use `-z` or `--zero-terminated` for NUL
 on both input and output. Each output row receives a terminator even
 when the last input record was unterminated. Other bytes, including
-embedded newlines under `-z`, pass through unchanged. Stdin and stdout
-each use a 64 KiB buffer with no limit on stdin record length.
+embedded newlines under `-z`, pass through unchanged. Serial mode, a
+single named file and repeated stdin operands stream through 64 KiB
+buffers with no file or record length limit. Internal record terminators
+are replaced in place. A skipped separator splits the output into spans.
 
 Use `-d LIST`, `-dLIST` or `--delimiters=LIST` to replace TAB. Each gap
 consumes one byte of the list, even between empty fields. The list wraps
@@ -51,10 +53,12 @@ A lone trailing backslash is invalid. For example, the following prints
 printf 'a\nb\nc\nd\n' | ./opaste -sd '\0,'
 ```
 
-Supply at most 4,096 operands. Named inputs are intended for regular files
-and share 4,000,000 bytes of storage. In serial mode that limit applies
-per file. A named input error stops parallel processing before the first
-row. Serial processing skips unreadable files and continues with later
-operands. Success exits 0. Invalid options, I/O and limit errors exit 1.
+Supply at most 4,096 operands. In parallel mode with multiple operands,
+named files share 32,000,000 bytes of packed storage. Stdin still streams.
+Use regular files for the named columns because they are read in full
+before the first row. An open failure stops parallel processing and skips
+only that operand in serial mode. Read errors end the affected file and
+set a failing exit status. Success exits 0. Invalid options, I/O and
+limit errors exit 1.
 Use full long options. GNU abbreviations, version output and localized
 diagnostics are outside this subset.

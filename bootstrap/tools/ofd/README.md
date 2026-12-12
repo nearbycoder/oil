@@ -74,13 +74,18 @@ has a broader set of options. Timings for that command do not apply here.
   required patterns with `--and`. Regex searches support anchors (`^`, `$`,
   `\A`, `\z`), word boundaries (`\b`, `\B`, `\<`, `\>` and the named
   `\b{start}`, `\b{end}`, `\b{start-half}`, `\b{end-half}` forms), groups,
-  alternation, ASCII POSIX classes, class intersection, escapes such as `\d`, and counted or unbounded
-  repetitions. Use inline or scoped `i`, `m`, `s` and `R` flags for case,
+  alternation, ASCII POSIX classes, class intersection, escapes such as
+  `\d`, and counted or unbounded repetitions. Hexadecimal escapes accept
+  two, four or eight digits with `\x`, `\u` or `\U`, respectively, or a
+  braced scalar such as `\x{1F642}`. These escapes and `\a \t \n \v \f \r`
+  work both as literals and as endpoints of bracket ranges. Brackets also
+  accept Unicode properties, for example `[\p{Greek}\d_]`.
+  Use inline or scoped `i`, `m`, `s` and `R` flags for case,
   multiline anchors, dotall and CRLF handling, for example `(?m-s:^foo.$)`.
   Dot matches newlines by default. Lazy suffixes and the `U` flag leave
   the set of paths unchanged. `-u` within regex flags switches word
-  boundaries and shorthand classes outside brackets to ASCII. It does
-  not enable arbitrary byte matching. A Thompson state machine visits each instruction at most
+  boundaries and shorthand classes to ASCII. It does not enable arbitrary
+  byte matching. A Thompson state machine visits each instruction at most
   once per input position. Regex and fixed-string matching use Unicode
   scalars. Globs use bytes and ASCII folding. Unicode properties include
   `\p{L}`, `\p{Greek}`, `\p{Nd}`, and their negations. This is a subset

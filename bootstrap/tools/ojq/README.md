@@ -97,9 +97,11 @@ The summary prints this single JSON value.
 The filter compiler supports pipelines, branching, dynamic keys, slices,
 string interpolation, destructuring, named filters and lexical variables.
 Definitions can capture other filters, accept multiple results per parameter
-and overload a name by argument count. The compiler selects a builtin handler
-once per call site. A local definition with the same name and argument count
-still takes precedence at runtime.
+and overload a name by argument count. The compiler resolves scalar builtins
+and literal formats such as `@uri` to numeric instructions once per call site.
+A local definition with the same name and argument count still takes precedence
+at runtime. Dynamic `format($name)` calls look up each result at runtime.
+As in jq, the first NUL byte terminates a format name.
 
 Use `try … catch` to handle runtime errors. Uncaught errors go to stderr.
 `halt_error` exits with the supplied status and prints a raw string or compact JSON.
@@ -217,14 +219,17 @@ expanded filter must fit in 4,096 bytes.
 
 ## Repeated record projections
 
-For raw output paths consisting of object keys, the first fully parsed object
+For paths consisting of object keys, the first fully parsed object
 can supply a template for subsequent objects. It records the exact syntax
 and decoded field selection. Variable spans accept strings, JSON numbers
 and booleans. Simple string and numeric selections can use packed output.
 Numbers are checked for signs, leading zeroes, fractions and exponents.
 If a selected number needs formatting, the regular reader and printer
 handle the record. Packed scans locate control bytes, non-ASCII bytes,
-quotes and backslashes. The regular string decoder handles escapes and UTF-8.
+quotes and backslashes. For JSON output the matcher includes the verified
+quotes around plain strings. It uses the regular decoder and printer for
+escapes, UTF-8 and strings containing DEL, which jq escapes in JSON output.
+ASCII-only and unbuffered output use the ordinary reader throughout.
 Every byte must still match the template or the lexical rules. The matcher
 emits only after checking the entire object, including the part after the
 selected field. A changed key, unsupported value or split token returns

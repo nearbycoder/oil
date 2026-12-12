@@ -152,30 +152,34 @@ fn suffix(name: bytes, count: u64) -> unit needs { native, stdin, stdout, stderr
     }
 }
 
-// Discard whole blocks until one contains the last delimiter to skip.
+// Find the end of a known record in the deciding block. Narrow the
+// range by counting whole spans before examining a single 64-byte mask.
+fn record_offset(n: u64, rank: u64, sep: u64) -> u64 needs { native } {
+    set(13, rank);
+    set(14, 0);
+    set(15, n);
+    while cell(15) > 64 {
+        let half = cell(15) / 2;
+        let hits = packed_count(wrap_add(base(), cell(14)), half, sep);
+        if hits < cell(13) {
+            set(13, wrap_sub(cell(13), hits));
+            set(14, wrap_add(cell(14), half));
+            set(15, wrap_sub(cell(15), half))
+        } else { set(15, half) }
+    };
+    let mask = packed_mask(wrap_add(base(), cell(14)), cell(15), sep);
+    let after = after_match(mask, wrap_sub(cell(13), 1));
+    set(13, 0);
+    wrap_add(cell(14), after)
+}
+
 // Cell 13 persists across short reads, including a split record.
 fn skip_records(n: u64, sep: u64) -> u64 needs { native } {
     let hits = packed_count(base(), n, sep);
     if hits < cell(13) {
         set(13, wrap_sub(cell(13), hits));
         n
-    } else {
-        set(14, 0);
-        while cell(13) != 0 {
-            let width = smaller(64, wrap_sub(n, cell(14)));
-            let mask = packed_mask(wrap_add(base(), cell(14)), width, sep);
-            let found = count_ones(mask);
-            if found < cell(13) {
-                set(13, wrap_sub(cell(13), found));
-                set(14, wrap_add(cell(14), width))
-            } else {
-                let after = after_match(mask, wrap_sub(cell(13), 1));
-                set(14, wrap_add(cell(14), after));
-                set(13, 0)
-            }
-        };
-        cell(14)
-    }
+    } else { record_offset(n, cell(13), sep) }
 }
 
 fn from_start(name: bytes, count: u64) -> unit needs { native, stdin, stdout, stderr } {
@@ -192,6 +196,85 @@ fn from_start(name: bytes, count: u64) -> unit needs { native, stdin, stdout, st
                 } else { skip_records(n, cell(2)) }
             };
             emit(wrap_add(base(), skip), wrap_sub(n, skip))
+        }
+    }
+}
+
+// Count delimiters backwards, excluding the very last byte whether or
+// not it terminates a record. Once the start is found, emit the rest of
+// that block and continue forward without storing the entire suffix.
+fn regular_records(name: bytes, start: u64, end: u64, count: u64) -> bool needs { native, fs, stdin, stdout, stderr } {
+    set(21, end);
+    set(22, count);
+    while cell(21) > start && cell(22) != 0 {
+        let width = smaller(131072, wrap_sub(cell(21), start));
+        let pos = wrap_sub(cell(21), width);
+        let span = if cell(21) == end { wrap_sub(width, 1) } else { width };
+        let full = match stdin_seek(pos, 0) {
+            ok(offset) {
+                match packed_read(base(), width) {
+                    ok(n) { n == width }
+                    err(code) { false }
+                }
+            }
+            err(code) { false }
+        };
+        set(21, pos);
+        if full {
+            let hits = packed_count(base(), span, cell(2));
+            if hits >= cell(22) || pos == start {
+                let skip = if hits < cell(22) { 0 } else {
+                    record_offset(span, wrap_add(wrap_sub(hits, cell(22)), 1), cell(2))
+                };
+                emit(wrap_add(base(), skip), wrap_sub(width, skip));
+                if wrap_add(pos, width) < end { from_start(name, 1) };
+                set(22, 0)
+            } else { set(22, wrap_sub(cell(22), hits)) }
+        } else { set(21, start) }
+    };
+    if cell(22) == 0 { true } else {
+        // No output yet. Retry sequentially after an unexpected short read.
+        match stdin_seek(start, 0) {
+            ok(offset) { false }
+            err(code) { input_error("cannot reposition ", name); true }
+        }
+    }
+}
+
+// Require both type and size from statx on the open descriptor.
+// Virtual files can advertise zero or a small page-aligned size.
+fn regular_end() -> u64 needs { native, fs } {
+    match file_info("/proc/self/fd/0", 32, true) {
+        ok(info) {
+            let size = cell(33);
+            if (cell(32) & 61440) == 32768 && (cell(47) & 513) == 513 &&
+               (size > 65536 || size % 4096 != 0) { size } else { 0 }
+        }
+        err(code) { 0 }
+    }
+}
+
+// Query the position before probing metadata so a pipe needs no stat.
+fn regular_input(name: bytes, count: u64, raw: bool, forward: bool) -> bool needs { native, fs, stdin, stdout, stderr } {
+    if forward && !raw { false } else {
+        match stdin_seek(0, 1) {
+            ok(start) {
+                let end = regular_end();
+                let available = sat_sub(end, start);
+                if end == 0 { false } else {
+                    if raw {
+                        let skip = if forward { sat_sub(count, 1) } else { sat_sub(available, count) };
+                        match stdin_seek(skip, 1) {
+                            ok(pos) { from_start(name, 1); true }
+                            err(code) { false }
+                        }
+                    } else {
+                        if count >= available { from_start(name, 1); true }
+                        else { regular_records(name, start, end, count) }
+                    }
+                }
+            }
+            err(code) { false }
         }
     }
 }

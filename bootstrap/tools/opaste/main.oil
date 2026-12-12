@@ -1,15 +1,19 @@
 // Slots 0..1 hold the end-of-options flag and input count.
 // Slots 2..6 hold the stdin cursor, end, EOF flag, stdout fill level and
 // current record completion flag. Slot 7 tracks named input bytes.
-// Slots 8..10 hold serial mode, final status and the serial field flag.
+// Slots 8..10 hold serial mode, final status and whether the last block
+// ended in a record terminator.
 // Slots 11..16 hold the next argument, grouped option cursor, delimiter
 // argument + 1, argument prefix length, list length and delimiter index.
 // Slots 17..18 hold a pending escape and the input/output record terminator.
+// Slot 19 records an explicit stdin column. Slots 20..21 hold the block
+// scan cursor and start of the next span to emit. Slots 22..23 hold the
+// current output column and whether any inputs are named.
 // Starting at cell 64, each of 4096 operands has three slots for
 // argument index + 1 (0 for stdin), packed cursor and exclusive end.
 // Packed bytes [131072,139264) hold the delimiter list.
 // Packed bytes [262144,327680) and [327680,393216) buffer stdin and stdout.
-// Cells [194304,4194304) hold regular files, packed in place after reads.
+// Packed bytes [524288,32524289) hold parallel files plus one overflow byte.
 fn op_set(slot: u64, value: u64) -> unit needs { native } {
     let ignored = put_cell(slot, value);
 }
@@ -119,7 +123,10 @@ fn op_options() -> unit needs { args, native, stderr, stdout } {
             if equal(s, "--") { op_set(0, 1) } else { op_option(s) }
         } else {
             if cell(1) == 4096 { op_stop("opaste: more than 4096 inputs\n") };
-            if !equal(s, "-") {
+            if equal(s, "-") {
+                op_set(19, 1)
+            } else {
+                op_set(23, 1);
                 op_set(op_column(cell(1)), cell(11))
             };
             op_set(1, wrap_add(cell(1), 1))
@@ -131,37 +138,36 @@ fn op_options() -> unit needs { args, native, stderr, stdout } {
     } else { op_list(arg(wrap_sub(cell(13), 1)), cell(14)) }
 }
 
-// Each file_read uses one cell per byte. Forward packing only overwrites
-// cells already consumed, and lets every column use the packed scanner.
-fn op_load(slot: u64) -> bool needs { args, fs, native, stderr } {
-    if cell(slot) == 0 {
-        true
-    } else {
-        let name = arg(wrap_sub(cell(slot), 1));
-        let start = wrap_add(194304, cell(7));
-        match file_read(name, start, wrap_sub(4000000, cell(7))) {
+fn op_error(name: bytes, message: bytes) -> unit needs { native, stderr } {
+    let prefix = write_error("opaste: ");
+    let path = write_error(name);
+    let reason = write_error(message);
+    op_set(9, 1)
+}
+
+// Parallel columns need independent cursors. Read into their final packed
+// positions and probe one byte beyond the limit to distinguish exact fits.
+fn op_load(slot: u64, name: bytes) -> unit needs { native, stdin, stderr } {
+    op_set(wrap_add(slot, 1), wrap_add(524288, cell(7)));
+    op_set(6, 0);
+    while cell(6) == 0 {
+        let used = cell(7);
+        match packed_read(wrap_add(524288, used), wrap_sub(32000001, used)) {
             ok(n) {
-                let base = wrap_mul(start, 8);
-                for i in range(n) {
-                    let saved = packed_set(wrap_add(base, i), cell(wrap_add(start, i)));
+                op_set(7, wrap_add(used, n));
+                if cell(7) > 32000000 {
+                    op_error(name, ": named inputs exceed 32000000 bytes\n");
+                    process_exit(1)
                 };
-                op_set(wrap_add(slot, 1), base);
-                op_set(wrap_add(slot, 2), wrap_add(base, n));
-                op_set(7, wrap_add(cell(7), n));
-                true
+                if n == 0 { op_set(6, 1) }
             }
             err(code) {
-                let prefix = write_error("opaste: ");
-                let path = write_error(name);
-                let reason = write_error(if code == 27 {
-                    ": named inputs exceed 4000000 bytes\n"
-                } else {
-                    ": cannot read file\n"
-                });
-                false
+                op_error(name, ": read error\n");
+                op_set(6, 1)
             }
         }
-    }
+    };
+    op_set(wrap_add(slot, 2), wrap_add(524288, cell(7)))
 }
 
 fn op_send(start: u64, size: u64) -> unit needs { native, stdout } {
@@ -184,11 +190,16 @@ fn op_byte(c: u64) -> unit needs { native, stdout } {
     if cell(5) == 65536 { op_flush() }
 }
 
-fn op_separator() -> unit needs { native, stdout } {
+fn op_delimiter() -> u64 needs { native } {
     let c = packed_get(wrap_add(131072, cell(16)));
-    if c != 0 { op_byte(c) };
     let next = wrap_add(cell(16), 1);
-    op_set(16, if next == cell(15) { 0 } else { next })
+    op_set(16, if next == cell(15) { 0 } else { next });
+    c
+}
+
+fn op_separator() -> unit needs { native, stdout } {
+    let c = op_delimiter();
+    if c != 0 { op_byte(c) }
 }
 
 fn op_span(start: u64, n: u64) -> unit needs { native, stdout } {
@@ -264,10 +275,7 @@ fn op_more_rows() -> bool needs { native, stdin, stdout } {
     }
 }
 
-fn op_parallel() -> unit needs { args, fs, native, stdin, stderr, stdout } {
-    for i in range(cell(1)) {
-        if !op_load(op_column(i)) { process_exit(1) }
-    };
+fn op_parallel() -> unit needs { native, stdin, stdout } {
     while op_more_rows() {
         op_set(16, 0);
         for i in range(cell(1)) {
@@ -278,30 +286,123 @@ fn op_parallel() -> unit needs { args, fs, native, stdin, stderr, stdout } {
     }
 }
 
-// Emit one row per readable operand, even when no records were available.
-// A later '-' keeps the same stdin position. Each file gets fresh storage.
-fn op_serial() -> unit needs { args, fs, native, stdin, stderr, stdout } {
-    for i in range(cell(1)) {
-        let slot = op_column(i);
-        op_set(7, 0);
-        if op_load(slot) {
-            op_set(10, 0);
-            op_set(16, 0);
-            while op_ready(slot) {
-                if cell(10) != 0 { op_separator() };
-                op_record(slot);
-                op_set(10, 1)
-            };
+// One input cursor suffices for serial mode (width 0), repeated stdin
+// operands and a single file. Replace internal separators in place and
+// start a new span after a skipped separator. In serial mode a terminator
+// at the end of a read is a gap only if another read follows.
+fn op_stream_block(n: u64, width: u64) -> unit needs { native, stdout } {
+    if width == 0 && cell(10) != 0 { op_separator() };
+    let end = wrap_add(262144, n);
+    let rs = cell(18);
+    op_set(10, if packed_get(wrap_sub(end, 1)) == rs { 1 } else { 0 });
+    let stop = if width == 0 { wrap_sub(end, cell(10)) } else { end };
+    op_set(20, 262144);
+    op_set(21, 262144);
+    while cell(20) < stop {
+        let at = packed_find(cell(20), wrap_sub(stop, cell(20)), rs);
+        if at < stop {
+            let col = wrap_add(cell(22), 1);
+            if col == width {
+                // The input terminator already ends this output row.
+                op_set(22, 0);
+                op_set(16, 0)
+            } else {
+                if width != 0 { op_set(22, col) };
+                let c = op_delimiter();
+                if c == 0 {
+                    op_span(cell(21), wrap_sub(at, cell(21)));
+                    op_set(21, wrap_add(at, 1))
+                } else {
+                    let saved = packed_set(at, c);
+                }
+            }
+        };
+        op_set(20, wrap_add(at, 1))
+    };
+    op_span(cell(21), wrap_sub(stop, cell(21)))
+}
+
+fn op_stream(name: bytes, width: u64) -> unit needs { native, stdin, stderr, stdout } {
+    op_set(6, 0);
+    op_set(10, if width == 0 { 0 } else { 1 });
+    op_set(16, 0);
+    op_set(22, 0);
+    while cell(6) == 0 {
+        op_flush();
+        match packed_read(262144, 65536) {
+            ok(n) { if n == 0 { op_set(6, 1) } else { op_stream_block(n, width) } }
+            err(code) {
+                op_error(name, ": read error\n");
+                op_set(6, 1)
+            }
+        }
+    };
+    if width == 0 {
+        op_byte(cell(18))
+    } else {
+        // The current column contains an unterminated record or the first
+        // missing record in a partial row. Pad out the remaining gaps.
+        if cell(22) != 0 || cell(10) == 0 {
+            for i in range(wrap_sub(wrap_sub(width, 1), cell(22))) { op_separator() };
             op_byte(cell(18))
-        } else {
-            op_set(9, 1)
+        }
+    }
+}
+
+fn op_file(slot: u64) -> unit needs { args, fs, native, stdin, stderr, stdout } {
+    let name = arg(wrap_sub(cell(slot), 1));
+    // A later path can refer to /dev/stdin, even without an explicit '-'.
+    // Parallel mode reads all named files before the first stdin record.
+    let later = slot < op_column(wrap_sub(cell(1), 1));
+    let save = if later || (cell(8) == 0 && cell(19) != 0) {
+        match stdin_save() {
+            ok(saved) { true }
+            err(code) {
+                // A closed stdin need not prevent processing named files.
+                if code != 9 || cell(19) != 0 { op_stop("opaste: cannot preserve stdin\n") };
+                false
+            }
+        }
+    } else { false };
+    match redirect_input(name) {
+        ok(opened) {
+            if cell(8) == 0 && cell(1) > 1 {
+                op_load(slot, name)
+            } else { op_stream(name, if cell(8) == 0 { 1 } else { 0 }) }
+        }
+        err(code) {
+            op_error(name, ": cannot open file\n");
+            if cell(8) == 0 { process_exit(1) }
+        }
+    };
+    if save {
+        match stdin_restore() {
+            ok(restored) {}
+            err(code) { op_stop("opaste: cannot restore stdin\n") }
         }
     }
 }
 
 fn main() -> unit needs { args, fs, native, stdin, stderr, stdout } {
     op_options();
-    if cell(8) == 0 { op_parallel() } else { op_serial() };
+    for i in range(cell(1)) {
+        let slot = op_column(i);
+        if cell(slot) != 0 { op_file(slot) } else {
+            if cell(8) != 0 {
+                if cell(4) == 0 {
+                    op_stream("standard input", 0);
+                    op_set(4, 1)
+                } else { op_byte(cell(18)) }
+            }
+        }
+    };
+    if cell(8) == 0 {
+        if cell(23) == 0 {
+            op_stream("standard input", cell(1))
+        } else {
+            if cell(1) > 1 { op_parallel() }
+        }
+    };
     op_flush();
     process_exit(cell(9))
 }

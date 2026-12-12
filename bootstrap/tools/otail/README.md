@@ -42,7 +42,16 @@ Use `--` to disambiguate traditional counts from filenames.
 
 ## Streaming and limits
 
-Byte mode reads binary data directly into a circular buffer and writes
+For seekable regular files with a known size, byte mode seeks directly to
+the requested position. Record suffixes are located by searching backwards
+in 128 KiB blocks. Both paths respect the initial position of stdin and
+stream the result without a suffix size limit. From-start record mode
+always scans forward.
+
+Pipes and files with uncertain sizes use sequential reads. This includes
+cases where `/proc/self/fd/0` metadata is unavailable or reports a zero or
+small page-aligned size, as some virtual files do. In sequential byte
+mode, otail reads binary data directly into a circular buffer and writes
 the selected suffix in at most two spans. The byte ring rounds up to a
 multiple of 64 KiB. The record ring starts at 256 KiB. When its newest
 half has more delimiters than the requested count, it can reuse the older
@@ -51,12 +60,12 @@ command searches backwards in 64-byte blocks. It counts an unterminated
 final record and preserves each delimiter without adding a newline. Both
 modes handle short reads.
 
-* The final suffix of each input must fit in 16 MiB. A larger count works
+* A sequentially buffered suffix must fit in 16 MiB. A larger count works
   when the actual result fits. A guard byte detects an incomplete first
   record at the boundary. An oversized result gives a diagnostic and
   status 1 without printing partial data for that input.
 * From-start mode skips the prefix and streams the rest through a 64 KiB
-  buffer without a result size limit. All inputs are read sequentially.
+  buffer without a result size limit.
 * Up to 4096 file operands are accepted. Headers use GNU coreutils 9.12
   shell-style quoting, including `'standard input'`. The C locale escapes
   non-ASCII bytes. Other locales assume printable non-ASCII filenames.
@@ -67,7 +76,7 @@ modes handle short reads.
   after a skip and write errors stop processing. Diagnostics use otail's
   own wording.
 * On filesystems that support seeks on a directory, GNU tail can seek in
-  byte mode and then stop on the directory read error. Oil always reads
+  byte mode and then stop on the directory read error. Oil reads directories
   sequentially. The tests report this difference separately and check
   recovery against GNU's sequential mode (`---presume-input-pipe`).
 
@@ -78,7 +87,8 @@ It validates both seeds and ELF layouts and compares exact stdout, status
 and the presence of diagnostics with the installed GNU tail in the C
 locale. Header tests target coreutils 9.12. Live pipes force short reads
 and verify when output becomes available. Other checks cover buffer growth,
-wraps, size limits, write failures and unsupported follow mode.
+wraps, size limits, sparse file offsets beyond 4 GiB, reverse searches
+across block boundaries, write failures and unsupported follow mode.
 
 Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to run both targets
 and compare both seeds' builds byte for byte. Test artifacts are temporary.

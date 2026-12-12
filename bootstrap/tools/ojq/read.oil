@@ -138,7 +138,7 @@ fn j_atom(c: u64) -> u64 needs { native, stdin } {
     }
 }
 
-// The reader records a candidate sequence only for a raw object path.
+// The reader records a candidate sequence only for a simple object path.
 // Each step records up to 16 bytes of validated syntax (including object
 // keys) in two overlapping words, then one token. A page refill, excessive
 // step count or unsupported result type cancels the candidate. Six parallel
@@ -167,13 +167,6 @@ fn j_record(end: u64, kind: u64, node: u64) -> unit needs { native } {
         };
         j_set(18, wrap_add(256, cell(0)))
     }
-}
-
-// Before the first non-digit, no byte can borrow or carry into the
-// next lane. The two results both have a clear high bit for 0x30..0x39.
-fn j_short_digits(word: u64) -> u64 {
-    trailing_zeros((wrap_sub(word, 3472328296227680304)
-        | wrap_add(word, 5063812098665367110)) & 9259542123273814144) / 8
 }
 
 fn j_sample(c: u64, mode: u64) -> u64 needs { native, stdin } {
@@ -207,7 +200,8 @@ fn j_finish_sample() -> unit needs { native } {
             let found = fold i in range(cell(17)) with matched = false {
                 let op = j_get(11298, i);
                 if op != 0 && j_get(11554, i) == cell(20) {
-                    j_put(11298, i, if op == 5 { 6 } else { 4 });
+                    let string_op = if (cell(8) & 1) != 0 { 6 } else { 7 };
+                    j_put(11298, i, if op == 5 { string_op } else { 4 });
                     true
                 } else {
                     matched

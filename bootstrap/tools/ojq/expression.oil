@@ -5,7 +5,7 @@
 // assign 300..327 to other operators and keywords. Internal opcodes are
 // 501 field, 502 iteration, 503 subscript, 504 slice, 505 array, 506 object,
 // 507 member, 508 group, 509 negate, 510 extra arguments, 511 destructure.
-// x_call_opcode assigns 512..530 to builtin calls during arity checking.
+// x_call_opcode assigns builtin opcodes from 512 during arity checking.
 fn x_path(source: bytes) -> bool needs { native } {
     j_set(12197, 0);
     // A bracket expression or interpolated string needs the evaluator.
@@ -143,7 +143,7 @@ fn x_string(t: u64) -> u64 needs { native, stdin } {
     while !j_eat(34) {
         let c = j_peek();
         x_check(c >= 32 && c < 256);
-        if j_plain(c, false) {
+        if j_plain(c) {
             j_run(false)
         } else {
             if j_eat(92) {
@@ -258,7 +258,8 @@ fn x_math_kind(name: u64) -> u64 needs { native } {
 // Resolve arity and the fallback handler once per call site. The name
 // remains in the instruction so lexical definitions still take precedence.
 // 65 is an ordinary call. 512..525 select stream and collection handlers,
-// 526 a scalar builtin, and 527..530 select, getpath, setpath and delpaths.
+// 527..530 select, getpath, setpath and delpaths. Higher opcodes encode
+// 530 + the scalar ID for this arity. The operands still carry the arity.
 // Zero means validation must find a definition of this name and arity.
 fn x_call_opcode(name: u64, arity: u64) -> u64 needs { native } {
     j_set(12236, 0);
@@ -298,7 +299,8 @@ fn x_call_opcode(name: u64, arity: u64) -> u64 needs { native } {
     };
     if arity <= 1 {
         if j_is(name, "halt_error") || j_is(name, "error") { j_set(12236, 65) };
-        if j_builtin_exists(name, arity == 1) { j_set(12236, 526) };
+        let scalar = jb_resolve(name, arity == 1);
+        if scalar != 0 { j_set(12236, wrap_add(530, scalar)) };
         if j_is(name, "paths") { j_set(12236, 512) };
         if j_is(name, "combinations") { j_set(12236, 516) }
     };
@@ -317,6 +319,12 @@ fn x_call_opcode(name: u64, arity: u64) -> u64 needs { native } {
     };
     if arity >= 2 && arity <= 4 && j_is(name, "JOIN") { j_set(12236, 520) };
     cell(12236)
+}
+
+// Desugared calls bypass the normal arity check but use the same lookup.
+fn x_scalar_call(builtin: bytes) -> u64 needs { native } {
+    let name = j_text(builtin);
+    x_make(wrap_add(530, jb_resolve(name, false)), name, 0, 0, 0)
 }
 
 // Check unresolved variables before consuming the first byte of stdin.
@@ -537,7 +545,7 @@ fn x_template(n: u64, text: u64, format: u64) -> unit needs { native, stdin } {
             };
             let first = x_lex(wrap_sub(end, source));
             let term = x_build(first, cell(12206));
-            let convert = if format == 0 { x_make(526, j_text("tostring"), 0, 0, 0) } else { x_make(64, format, 0, 0, 0) };
+            let convert = if format == 0 { x_scalar_call("tostring") } else { x_make(64, jb_format_id(format), 0, 0, 0) };
             j_set(12235, x_make(43, cell(12235), x_make(124, term, convert, 0, 0), 0, 0));
             j_set(12234, wrap_add(end, 1))
         }
@@ -666,12 +674,12 @@ fn x_decode(n: u64, start: u64, end: u64) -> unit needs { native, stdin } {
                 }
             };
             if j_is(x_arg(start), "del") {
-                x_op(n, 319, x_right(n), x_make(526, j_text("empty"), 0, 0, 0), 0)
+                x_op(n, 319, x_right(n), x_scalar_call("empty"), 0)
             };
             if j_is(x_arg(start), "with_entries") {
-                let entries = x_make(526, j_text("to_entries"), 0, 0, 0);
+                let entries = x_scalar_call("to_entries");
                 let apply = x_make(524, j_text("map"), x_right(n), 0, 0);
-                let collect = x_make(526, j_text("from_entries"), 0, 0, 0);
+                let collect = x_scalar_call("from_entries");
                 x_op(n, 124, entries, x_make(124, apply, collect, 0, 0), 0)
             }
         };
@@ -682,7 +690,8 @@ fn x_decode(n: u64, start: u64, end: u64) -> unit needs { native, stdin } {
         if cell(n) == 0 && start == last {
             if first == 36 { x_note(12237, x_arg(start)) };
             if first == 34 { x_op(n, 48, j_scalar(4, x_arg(start)), 0, 0) };
-            if first == 46 || first == 48 || first == 36 || first == 64 || first == 65 || first == 313 {
+            if first == 64 { x_op(n, 64, jb_format_id(x_arg(start)), 0, 0) };
+            if first == 46 || first == 48 || first == 36 || first == 65 || first == 313 {
                 x_op(n, first, x_arg(start), 0, 0)
             }
         };
@@ -1325,7 +1334,7 @@ fn x_basic(f: u64, name: u64, input: u64, a: u64, b: u64) -> unit needs { native
         if j_is(name, "input_line_number") { j_set(12217, if cell(12212) == 0 { j_int(0) } else { cell(12212) }) };
         if j_is(name, "halt") { j_flush(); process_exit(0) }
     };
-    if j_is(name, "format") && cell(a) == 4 && j_format_exists(x_arg(a)) {
+    if j_is(name, "format") && cell(a) == 4 {
         j_set(12217, j_format(x_arg(a), input))
     };
     if j_is(name, "trimstr") && cell(input) == 4 && cell(a) == 4 {
@@ -2301,7 +2310,7 @@ fn x_arguments(f: u64, code: u64, input: u64, state: u64) -> unit needs { native
                 let first = x_arg(at);
                 if cell(12209) == 0 {
                     if op == 65 { x_basic(f, name, input, first, second) };
-                    if op == 526 { x_emit(f, j_builtin(name, input, first, 0)) };
+                    if op > 530 { x_emit(f, jb_apply(wrap_sub(op, 530), input, first)) };
                     if op == 527 && cell(first) > 1 { x_emit(f, input) };
                     if op == 528 { x_emit(f, x_getpath(input, first)) };
                     if op == 529 { x_emit(f, x_setpath(input, first, second)) };
@@ -2517,11 +2526,11 @@ fn x_dispatch(f: u64, code: u64, input: u64, state: u64) -> unit needs { native,
         x_invoke(f, code, input, state, closure)
     } else {
         let op = cell(code);
-        if op == 65 || op >= 526 {
+        if op == 65 || op >= 527 {
             if x_right(code) != 0 {
                 x_arguments(f, code, input, state)
             } else {
-                if op == 526 { x_emit(f, j_builtin(name, input, 0, 0)) } else { x_basic(f, name, input, 0, 0) }
+                if op > 530 { x_emit(f, jb_apply(wrap_sub(op, 530), input, 0)) } else { x_basic(f, name, input, 0, 0) }
             }
         };
         if op == 524 { x_map(f, name, input, x_right(code), state) };
@@ -2628,8 +2637,8 @@ fn x_step(f: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
             }
         } else {
             if op == 64 {
-                if j_format_exists(x_arg(code)) {
-                    x_emit(f, j_format(x_arg(code), input))
+                if x_arg(code) != 0 {
+                    x_emit(f, jb_format(x_arg(code), input))
                 } else {
                     x_error("invalid format")
                 }

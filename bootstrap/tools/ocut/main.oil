@@ -125,14 +125,64 @@ fn cut_text(start: u64, end: u64, characters: bool) -> unit needs { native, stdo
     cut_byte(cell(5))
 }
 
+// C.UTF-8 adds horizontal blanks, excluding the nonbreaking spaces.
+// All the additional code points have three-byte UTF-8 encodings.
+fn cut_blank(at: u64, end: u64) -> bool needs { native } {
+    let c = packed_get(at);
+    if c == 9 || c == 32 { true } else {
+        if cell(32) == 0 || c < 225 || c > 227 { false } else {
+            match utf8_packed_decode(0, end, at) {
+                ok(s) { s == 5760 || (s >= 8192 && s <= 8202 && s != 8199) || s == 8287 || s == 12288 }
+                err(code) { false }
+            }
+        }
+    }
+}
+
+fn cut_skip_blanks(start: u64, end: u64) -> u64 needs { native } {
+    cut_set(33, start);
+    while cell(33) < end && cut_blank(cell(33), end) {
+        let n = if packed_get(cell(33)) < 128 { 1 } else { 3 };
+        cut_set(33, wrap_add(cell(33), n))
+    };
+    cell(33)
+}
+
+fn cut_field_end(start: u64, end: u64) -> u64 needs { native } {
+    let size = wrap_sub(end, start);
+    if cell(29) == 0 { packed_find(start, size, cell(3)) } else {
+        // 2336 pairs space and tab. UTF-8 also needs to inspect high bytes.
+        if cell(32) == 0 { packed_find2(start, size, 2336) } else {
+            cut_set(33, packed_find_special(start, size, 2336));
+            while cell(33) < end && !cut_blank(cell(33), end) {
+                let next = wrap_add(cell(33), cut_width(cell(33), end));
+                cut_set(33, packed_find_special(next, wrap_sub(end, next), 2336))
+            };
+            cell(33)
+        }
+    }
+}
+
+// The position end denotes a trailing empty field. Only end + 1 means
+// there are no fields left, including a trimmed trailing run of blanks.
+fn cut_next_field(stop: u64, end: u64) -> u64 needs { native } {
+    if stop == end || cell(29) == 0 { wrap_add(stop, 1) } else {
+        let next = cut_skip_blanks(stop, end);
+        if next == end && cell(29) == 2 { wrap_add(end, 1) } else { next }
+    }
+}
+
 // Cells 23..27 track the current range, field number, start, end,
 // and whether a field has already been emitted (even an empty one).
-fn cut_fields(start: u64, end: u64) -> unit needs { native, stdout } {
-    let fs = cell(3);
-    let first = packed_find(start, wrap_sub(end, start), fs);
-    if first == end {
+// Cell 34 holds the following field's position for the -s check.
+fn cut_fields(row: u64, end: u64) -> unit needs { native, stdout } {
+    let start = if cell(29) == 2 { cut_skip_blanks(row, end) } else { row };
+    let first = cut_field_end(start, end);
+    cut_set(34, cut_next_field(first, end));
+    if cell(34) > end {
         if cell(4) == 0 {
-            cut_append(start, wrap_add(wrap_sub(end, start), 1))
+            cut_append(start, wrap_sub(first, start));
+            cut_byte(cell(5))
         }
     } else {
         cut_set(23, 64);
@@ -153,11 +203,13 @@ fn cut_fields(start: u64, end: u64) -> unit needs { native, stdout } {
                     cut_set(23, wrap_add(range_at, 2))
                 }
             };
-            let next = wrap_add(stop, 1);
+            let next = cell(34);
             cut_set(24, wrap_add(field, 1));
             cut_set(25, next);
             if next <= end && cell(23) < cell(1) {
-                cut_set(26, packed_find(next, wrap_sub(end, next), fs))
+                let last = cut_field_end(next, end);
+                cut_set(26, last);
+                cut_set(34, cut_next_field(last, end))
             }
         };
         cut_byte(cell(5))
@@ -252,7 +304,7 @@ fn cut_records(start: u64, end: u64) -> unit needs { native, stdout } {
     if small && cell(0) == 98 {
         cut_one_range(start, end, rs)
     } else {
-        if small && cell(0) == 102 && cell(64) == cell(65) && cell(64) <= 64 {
+        if small && cell(0) == 102 && cell(29) == 0 && cell(64) == cell(65) && cell(64) <= 64 {
             cut_one_field(start, end, rs, cell(3), cell(64))
         } else {
             cut_set(20, start);
@@ -306,7 +358,11 @@ fn cut_stream(path: bytes) -> unit needs { native, stdin, stdout, stderr } {
         match bulk_read(next, 131072, 50) {
             ok(n) {
                 if n == 0 {
-                    if next > base {
+                    // In trimmed mode a final run of blanks at EOF has no
+                    // delimiter or terminator. GNU cut emits it only when
+                    // field one is selected (and -s is off).
+                    let first = cell(1) > 64 && cell(64) == 1;
+                    if next > base && (cell(29) != 2 || first || cut_skip_blanks(base, next) < next) {
                         let added = packed_set(next, rs);
                         cut_records(base, wrap_add(next, 1))
                     };

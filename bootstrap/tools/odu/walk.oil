@@ -3,10 +3,11 @@
 //            separate, total, null, inodes, one fs, depth, depth set,
 //            threshold, upper threshold, suffix, human base)
 //   17..31   argument state, status, grand total and traversal cursors
-//            (24 is 1 for a new pinned listing, otherwise a prefix or basename)
+//            (24 is 1 for a new pinned listing, otherwise 0 or a basename)
 //   32..47   file_info result
 //   48..63   option parser scratch, reused during traversal
-//            (48 is a leaf subtotal and 49 a pending directory length)
+//            (48 is a leaf subtotal, 49 a pending directory length,
+//             59 the last individual leaf depth, 61 the descendant lookup start)
 //   64..69 time source, grand timestamp, style and option state
 //   70..91 numeric scratch, 92..127 format cursor and zone
 //   128..4223 time format, 4224..4607 time zone scratch
@@ -1309,7 +1310,8 @@ fn du_push(path_len: u64, amount: u64) -> unit needs { native, fs, stdout, stder
         du_finish(amount, path_len, true, cell(64))
     } else {
         let terminated = packed_set(wrap_add(49152, path_len), 0);
-        match packed_dir_scan(49152, start, wrap_sub(limit, start)) {
+        let path = if parent == 0 { 49152 } else { cell(61) };
+        match packed_dir_scan(path, start, wrap_sub(limit, start)) {
             ok(n) {
                 // Keep this exact handle for the first batch of siblings.
                 // Empty listings, full-path exclusions and immediate descent
@@ -1536,6 +1538,14 @@ fn du_account(path_len: u64, directory: bool, amount: u64) -> unit needs { nativ
     }
 }
 
+// These leaves need neither individual output nor timestamp propagation.
+// Charge only their own sizes to the grand total, even with -S.
+fn du_add_leaves(parent: u64, amount: u64) -> unit needs { native } {
+    let subtotal = wrap_add(parent, 4);
+    let added = put_cell(subtotal, sat_add(cell(subtotal), amount));
+    if cell(7) != 0 { odu_store(21, sat_add(cell(21), amount)) }
+}
+
 fn du_visit(path_len: u64, start: u64, follow: bool) -> unit needs { native, fs, stdout, stderr } {
     match packed_file_info_at(start, 32, follow) {
         ok(done) {
@@ -1543,9 +1553,8 @@ fn du_visit(path_len: u64, start: u64, follow: bool) -> unit needs { native, fs,
             let directory = kind == 16384;
             let amount = du_size(kind);
             let parent = cell(22);
-            if !directory && parent != 0 && cell(59) != 0 && (cell(4) != 0 || cell(37) == 1) {
-                let total = wrap_add(parent, 4);
-                let added = put_cell(total, sat_add(cell(total), amount));
+            if !directory && parent != 0 && cell(23) > cell(59) && (cell(4) != 0 || cell(37) == 1) {
+                du_add_leaves(parent, amount)
             } else {
                 du_account(path_len, directory, amount)
             }
@@ -1567,7 +1576,7 @@ fn du_sibling(frame: u64, dest: u64, name: u64, width: u64) -> unit needs { nati
     } else {
         let kind = cell(32) & 61440;
         let size = wrap_add(wrap_sub(dest, 49152), width);
-        if kind == 16384 || cell(2) != 0 {
+        if kind == 16384 || (cell(2) != 0 && cell(23) <= cell(11)) {
             let copied = packed_copy(dest, name, step);
         };
         if kind == 16384 {
@@ -1585,12 +1594,11 @@ fn du_sibling(frame: u64, dest: u64, name: u64, width: u64) -> unit needs { nati
 // only when needed for output, a directory or an error.
 fn du_relative(frame: u64, dest: u64, limit: u64, follow: bool) -> unit needs { native, fs, stdout, stderr } {
     let cursor = wrap_add(frame, 1);
-    let subtotal = wrap_add(frame, 4);
     // Without -l, send multiply linked leaves through the inode table.
     let max_links = if cell(4) != 0 { 18446744073709551615 } else { 1 };
     // S_IFREG and S_IFLNK differ only by 0x2000 in the file type.
     // A zero mask disables batching when every leaf must be accounted.
-    let mask = if cell(59) != 0 { 53248 } else { 0 };
+    let mask = if cell(23) > cell(59) { 53248 } else { 0 };
     // In inode mode cell 9 holds the constant one. Otherwise select the
     // statx field for apparent bytes or allocated 512-byte blocks.
     let field = if cell(9) != 0 { 9 } else { if cell(0) != 0 { 33 } else { 34 } };
@@ -1634,7 +1642,7 @@ fn du_relative(frame: u64, dest: u64, limit: u64, follow: bool) -> unit needs { 
     // once yields the same byte total as converting each file separately.
     let units = cell(48);
     let amount = if field == 34 { du_allocated(units) } else { units };
-    let charge = put_cell(subtotal, sat_add(cell(subtotal), amount));
+    du_add_leaves(frame, amount);
     if cell(49) == 0 {
         let saved = put_cell(cursor, limit);
     } else {
@@ -1654,6 +1662,20 @@ fn du_suffix(length: u64) -> u64 needs { native } {
     }
 }
 
+// Every descendant shares the operand prefix, and each child name
+// is one component. Compute the lookup offset only once per directory root.
+fn du_lookup_prefix(dest: u64) -> unit needs { native } {
+    // Skip redundant leading current-directory components during metadata
+    // lookup. Preserve the original spelling for filtering, output, limits
+    // and diagnostics. Leave .// intact to avoid creating an absolute path.
+    let first = put_cell(61, 49152);
+    while wrap_add(cell(61), 2) <= dest && packed_get(cell(61)) == 46
+        && packed_get(wrap_add(cell(61), 1)) == 47
+        && (wrap_add(cell(61), 2) == dest || packed_get(wrap_add(cell(61), 2)) != 47) {
+        let advance = put_cell(61, wrap_add(cell(61), 2));
+    }
+}
+
 // Keep the full-path route for exclusions, short listings and cases
 // where a directory handle is unavailable.
 fn du_children(frame: u64, length: u64) -> unit needs { native, fs, stdout, stderr } {
@@ -1662,16 +1684,7 @@ fn du_children(frame: u64, length: u64) -> unit needs { native, fs, stdout, stde
     let limit = cell(wrap_add(frame, 2));
     let exclusions = cell(26) != 74096;
     let follow = cell(5) == 2;
-    // Skip redundant leading current-directory components during metadata
-    // lookup. Preserve the original spelling for filtering, output, limits
-    // and diagnostics. Leave .// intact to avoid creating an absolute path.
-    let first = put_cell(24, 49152);
-    while wrap_add(cell(24), 2) <= dest && packed_get(cell(24)) == 46
-        && packed_get(wrap_add(cell(24), 1)) == 47
-        && (wrap_add(cell(24), 2) == dest || packed_get(wrap_add(cell(24), 2)) != 47) {
-        let advance = put_cell(24, wrap_add(cell(24), 2));
-    };
-    let start = cell(24);
+    let start = cell(61);
     while cell(22) == frame && cell(cursor) < limit {
         // Each checked directory record is type, name bytes and NUL.
         let name = wrap_add(cell(cursor), 1);
@@ -1698,6 +1711,7 @@ fn du_walk(n: u64) -> unit needs { native, fs, stdout, stderr } {
     let length = cell(25);
     let terminated = packed_set(wrap_add(49152, length), 0);
     if cell(26) == 74096 || !du_excluded(length) { du_visit(length, 49152, cell(5) != 0) };
+    if cell(22) != 0 { du_lookup_prefix(du_suffix(length)) };
     while cell(22) != 0 {
         let frame = cell(22);
         let next = cell(wrap_add(frame, 1));
@@ -1716,7 +1730,8 @@ fn du_walk(n: u64) -> unit needs { native, fs, stdout, stderr } {
             } else {
                 if wrap_sub(limit, next) >= 64 && cell(26) == 74096 && packed_get(next) != 4 {
                     let stopped = packed_set(wrap_add(49152, path_len), 0);
-                    match packed_dir_select(49152) {
+                    let path = if cell(frame) == 0 { 49152 } else { cell(61) };
+                    match packed_dir_select(path) {
                         ok(done) { true }
                         err(code) { false }
                     }
@@ -1812,13 +1827,12 @@ fn du_list() -> unit needs { native, fs, stdin, stdout, stderr } {
 
 fn main() -> unit needs { native, fs, args, stdout, stderr, stdin, env } {
     du_options();
-    // A hidden leaf only needs its parent subtotal when the walk cannot
-    // revisit singly linked leaves and neither cross-device filtering
-    // nor a grand total is required. Still check multiply linked leaves.
+    // Batch below the last visible leaf depth, including under -a -d N.
+    // Keep individual accounting for timestamps, device checks and walks
+    // that may revisit singly linked leaves. Check hard links unless -l.
     let single = cell(19) <= 1 && cell(27) == 0 && cell(5) != 2;
-    if cell(64) == 0 && cell(10) == 0 && cell(2) == 0 && cell(7) == 0 && (cell(4) != 0 || single) {
-        odu_store(59, 1)
-    };
+    let batch = cell(64) == 0 && cell(10) == 0 && (cell(4) != 0 || single);
+    odu_store(59, if batch { if cell(2) == 0 { 0 } else { cell(11) } } else { 18446744073709551615 });
     if cell(27) != 0 {
         du_list()
     } else {

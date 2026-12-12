@@ -57,6 +57,16 @@ for args in (["-z"], ["-z", "-", "-"], ["--zero-terminated", "-s", "-", "-"],
         compare(args, data)
 compare(["-z", "-", "-"], b"\n" * 65535 + b"\0\0" + b"x" * 4_200_000 + b"\0end")
 compare(["-z", *(["-"] * 4096)], b"one\0two\0")
+# Grouping a single stream must retain the column across reads, reset the
+# separator cycle at the row boundary, and pad every partial final row.
+for separator, flags in [(b"\n", []), (b"\0", ["-z"])]:
+    for width in [2, 3, 5, 8]:
+        records = [b"x" * 65535, b"", b"abc", b"y" * 65537, b"end"] * 4
+        for extra in range(width):
+            data = separator.join(records[:2 * width + extra]) + separator
+            args = [*flags, "-d", r"\0:,\n", *(["-"] * width)]
+            compare(args, data)
+            compare(args, data + b"tail")
 too_many = subprocess.run([*command, "-z", *(["-"] * 4097)], input=b"x\0",
                           capture_output=True, timeout=10)
 assert too_many.returncode == 1 and not too_many.stdout and b"4096" in too_many.stderr
@@ -82,10 +92,13 @@ with TemporaryDirectory() as tmp:
     for args in (["left"], ["left", "right"], ["right", "empty", "left"],
                  ["empty", "empty"], ["empty", "right", "empty"],
                  ["-", "left", "right", "-", "left"], ["--", "-dash", "left"],
-                 ["left", "missing", "-"]):
+                 ["left", "missing", "-"], ["left", ".", "-", "right", "-"]):
         compare(args, b"a\nb\nc\n", root)
         compare(["-s", *args], b"a\nb\nc\n", root)
     compare(["left", "--serial", "missing", "right", "-", "-", "missing"], b"stdin", root)
+    if Path("/dev/stdin").exists():
+        compare(["left", "/dev/stdin", "right"], b"p\nq\n", root)
+        compare(["-s", "left", "/dev/stdin", "right"], b"p\nq\n", root)
     for args in (["-d", ",:"], ["--delimiters="], ["-sd|:"], ["-s", "--delimiters", ".;"]):
         compare([*args, "empty", "left", "right", "-", "empty", "right"], b"p\nq\nr", root)
     (root / "binary").write_bytes(b"\0one\ntwo\0\xff\0")
@@ -98,14 +111,42 @@ with TemporaryDirectory() as tmp:
         files = rng.choices(["left", "right", "empty", "binary", "-", "-"], k=rng.randrange(8))
         data = bytes(rng.choices([0, 1, 9, 10, 13, 32, 128, 255], k=rng.randrange(60)))
         compare([flags, "-d", delim, *files], data, root)
+    # Regular files give deterministic 64 KiB reads. Delimiters may fall
+    # just before, at, or just after the boundary, including at EOF.
+    for separator, flags in [(b"\n", []), (b"\0", ["-z"])]:
+        for length in [65534, 65535, 65536]:
+            block = b"x" * length + separator
+            (root / "edge").write_bytes(block)
+            (root / "runs").write_bytes(block + separator * 3 + b"last" + block * 2)
+            compare(["-sd", r"\0,:", *flags, "edge", "runs", "-", "edge", "-"],
+                    block + b"end", root)
+            compare(["-sd", "", *flags, "runs", "edge"], cwd=root)
     (root / "full").write_bytes(b"x" * 4_000_000)
     compare(["full", "empty"], cwd=root)
     compare(["-s", "full", "left"], cwd=root)
-    limit = subprocess.run([*command, "full", "left"], cwd=root, capture_output=True, timeout=10)
-    assert limit.returncode == 1 and limit.stdout == b"" and b"4000000" in limit.stderr
-    with (root / "full").open("ab") as oversized:
-        oversized.write(b"\0")
-    limit = subprocess.run([*command, "-sz", "full", "left"], cwd=root, capture_output=True,
-                           timeout=10)
-    assert limit.returncode == 1 and limit.stdout == b"\t\nA\n\0" and b"4000000" in limit.stderr
+    compare(["full", "left", "-", "full"], b"input", root)
+    with (root / "full").open("ab") as large:
+        large.write(b"\0")
+    compare(["-sz", "full", "left"], cwd=root)
+    # Include an empty operand after an exact fit, then overflow by one.
+    with (root / "full").open("ab") as large:
+        large.truncate(32_000_000)
+    subprocess.run([*command, "full", "empty"], cwd=root, stdout=subprocess.DEVNULL,
+                   timeout=10, check=True)
+    (root / "one").write_bytes(b"!")
+    limit = subprocess.run([*command, "full", "one"], cwd=root, capture_output=True, timeout=10)
+    assert limit.returncode == 1 and not limit.stdout and b"32000000" in limit.stderr
+    with (root / "full").open("ab") as large:
+        large.write(b"\nlast\n")
+    with (root / "result").open("w+b") as out:
+        subprocess.run([*command, "-sd,", "full", "one"], cwd=root, stdout=out,
+                       timeout=10, check=True)
+        assert out.tell() == 32_000_008
+        out.seek(-8, os.SEEK_END)
+        assert out.read() == b",last\n!\n"
+    with (root / "result").open("w+b") as out:
+        subprocess.run([*command, "full"], cwd=root, stdout=out, timeout=10, check=True)
+        assert out.tell() == 32_000_006
+        out.seek(-6, os.SEEK_END)
+        assert out.read() == b"\nlast\n"
 print(f"opaste passed {checks} GNU comparisons for {command[-1]}")

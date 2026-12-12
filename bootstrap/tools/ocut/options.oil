@@ -3,6 +3,7 @@
 // delimiter, 4 only delimited, 5 record delimiter, 6 next argument,
 // 7 end of options, 8 output delimiter length, 9 operand count,
 // 10 last stdin operand (one-based), 11..15 sort cursors, 28 no partial bytes.
+// 29 whitespace mode (1 runs, 2 trimmed), 32 UTF-8 whitespace.
 // Input operands use cells 270000..401071 for argument indices.
 // The range table starts at cell 64. Each pair holds inclusive bounds.
 fn cut_set(index: u64, value: u64) -> unit needs { native } {
@@ -192,13 +193,14 @@ fn cut_short(word: bytes, index: u64) -> unit needs { native, args, stderr } {
     let done = fold i in range(wrap_sub(n, 1)) with taken = false {
         if taken { true } else {
             let key = cut_char(i + 1);
-            if key == 110 || key == 115 || key == 122 {
+            if key == 110 || key == 115 || key == 119 || key == 122 {
                 if key == 110 { cut_set(28, 1) };
                 if key == 115 { cut_set(4, 1) };
+                if key == 119 { cut_set(29, 1) };
                 if key == 122 { cut_set(5, 0) };
                 false
             } else {
-                cut_require(key == 79 || key == 98 || key == 99 || key == 100 || key == 102, "ocut: unknown option\n");
+                cut_require(key == 70 || key == 79 || key == 98 || key == 99 || key == 100 || key == 102, "ocut: unknown option\n");
                 let skip = wrap_add(i, 2);
                 if skip == n {
                     cut_value(key, wrap_add(index, 1), 0)
@@ -210,11 +212,13 @@ fn cut_short(word: bytes, index: u64) -> unit needs { native, args, stderr } {
 }
 
 fn cut_help() -> unit needs { stdout } {
-    print("Usage: ocut [OPTION]... (-b LIST | -c LIST | -f LIST) [FILE|-]...");
+    print("Usage: ocut [OPTION]... (-b LIST | -c LIST | -f LIST | -F LIST) [FILE|-]...");
     print("  -b, --bytes=LIST    select byte positions");
     print("  -c, --characters=LIST  select characters (UTF-8 or single-byte)");
     print("  -n, --no-partial    with -b, keep UTF-8 characters whole");
     print("  -f, --fields=LIST   select fields, passing undelimited lines through");
+    print("  -F LIST             select fields, default to -w and a space for output");
+    print("  -w, --whitespace-delimited[=trimmed]  split on runs of blanks");
     print("  -d, --delimiter=D   use one byte D between fields (default tab)");
     print("  -s, --only-delimited  suppress undelimited lines");
     print("  -O, --output-delimiter=S  join selected fields or ranges with S");
@@ -228,12 +232,15 @@ fn cut_long(word: bytes, index: u64) -> unit needs { native, args, stdout, stder
     if equal(word, "--help") { cut_help(); process_exit(0) };
     if equal(word, "--version") { print("ocut (freestanding Oil)"); process_exit(0) };
     let flag = equal(word, "--complement") || equal(word, "--only-delimited") ||
-               equal(word, "--zero-terminated") || equal(word, "--no-partial");
+               equal(word, "--zero-terminated") || equal(word, "--no-partial") ||
+               equal(word, "--whitespace-delimited") || equal(word, "--whitespace-delimited=trimmed");
     if flag {
         if equal(word, "--complement") { cut_set(2, 1) };
         if equal(word, "--only-delimited") { cut_set(4, 1) };
         if equal(word, "--zero-terminated") { cut_set(5, 0) };
-        if equal(word, "--no-partial") { cut_set(28, 1) }
+        if equal(word, "--no-partial") { cut_set(28, 1) };
+        if equal(word, "--whitespace-delimited") { cut_set(29, 1) };
+        if equal(word, "--whitespace-delimited=trimmed") { cut_set(29, 2) }
     } else {
         cut_require(cut_named(word, index, "--bytes", 98) ||
                     cut_named(word, index, "--characters", 99) ||
@@ -289,7 +296,15 @@ fn cut_options() -> unit needs { native, args, env, stdout, stderr } {
         }
     };
     cut_require(cell(0) != 0, "ocut: missing selection list\n");
-    cut_require(cell(0) == 102 || (cell(3) == 256 && cell(4) == 0), "ocut: -d and -s require -f\n");
+    // -F supplies defaults only. An explicit -d or -O wins in either order.
+    if cell(0) == 70 {
+        cut_set(0, 102);
+        if cell(3) == 256 && cell(29) == 0 { cut_set(29, 1) };
+        if cell(8) == 0 { cut_separator(" ", 0) }
+    };
+    cut_require(cell(0) == 102 || (cell(3) == 256 && cell(4) == 0 && cell(29) == 0), "ocut: -d, -w and -s require fields\n");
+    cut_require(cell(3) == 256 || cell(29) == 0, "ocut: -d conflicts with -w\n");
+    if cell(29) != 0 && cut_utf8() { cut_set(32, 1) };
     if cell(3) == 256 { cut_set(3, 9) };
     cut_require(cell(3) != cell(5), "ocut: field delimiter equals record delimiter\n");
     if cell(0) == 99 || (cell(0) == 98 && cell(28) != 0) {

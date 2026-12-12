@@ -123,16 +123,70 @@ fn scalar_at(start: u64, n: u64, i: u64) -> u64 needs { native } {
     }
 }
 
-fn scalar_copy(dest: u64, source: u64, n: u64, strict: bool) -> u64 needs { native } {
+// Cell 160 is the input byte offset, just past x, u or U. Check the
+// accumulated scalar on each digit, including arbitrarily padded braces.
+fn hex_scalar(source: u64, n: u64, escape: u64) -> u64 needs { native } {
+    let braced = cell(160) < n && cell(wrap_add(source, cell(160))) == 123;
+    if braced { inc(160) };
+    let start = cell(160);
+    let width = if escape == 120 { 2 } else { if escape == 117 { 4 } else { 8 } };
+    let limit = if braced { n } else { wrap_add(start, width) };
+    syntax(limit <= n);
+    set(106, 0);
+    while cell(160) < limit && (!braced || cell(wrap_add(source, cell(160))) != 125) {
+        let c = lower(cell(wrap_add(source, cell(160))));
+        syntax(decimal_digit(c) || (c >= 97 && c <= 102));
+        let digit = if c < 97 { wrap_sub(c, 48) } else { wrap_sub(c, 87) };
+        set(106, wrap_add(wrap_mul(cell(106), 16), digit));
+        syntax(cell(106) <= 1114111);
+        inc(160)
+    };
+    syntax(cell(160) > start && utf8_width(cell(106)) != 0);
+    if braced { syntax(cell(160) < n); inc(160) };
+    cell(106)
+}
+
+// Decode escaped literals once, before smart case and range parsing.
+// Bit 21 keeps escaped metacharacters distinct from regex syntax. Leave
+// assertions, properties and shorthand classes for the regex compiler.
+fn regex_escape(source: u64, n: u64) -> u64 needs { native } {
+    syntax(cell(160) < n);
+    let c = cell(wrap_add(source, cell(160)));
+    let base = lower(c);
+    syntax(c < 128 && (c != 47 || cell(101) != 0));
+    if c == 65 || c == 122 || c == 60 || c == 62 || base == 98 || base == 112 ||
+            base == 100 || base == 119 || base == 115 { 92 } else {
+        inc(160);
+        let value = if c == 120 || c == 117 || c == 85 { hex_scalar(source, n, c) } else {
+            // The five escapes after BEL correspond to ASCII 9 through 13.
+            let control = fold i in range(5) with code = 0 {
+                if byte_or("tnvfr", i, 0) == c { wrap_add(9, i) } else { code }
+            };
+            if c == 97 { 7 } else {
+                if control != 0 { control } else {
+                    syntax(!((base >= 97 && base <= 122) || decimal_digit(c)));
+                    c
+                }
+            }
+        };
+        value | 2097152
+    }
+}
+
+fn literal_value(token: u64) -> u64 { token & 2097151 }
+
+fn scalar_copy(dest: u64, source: u64, n: u64, pattern_input: bool) -> u64 needs { native } {
+    let regex = pattern_input && cell(8) == 0;
     set(160, 0);
     set(161, 0);
     while cell(160) < n {
         let i = cell(160);
         let c = scalar_at(source, n, i);
-        if strict { syntax(c <= 1114111) };
-        set(wrap_add(dest, cell(161)), c);
-        inc(161);
-        set(160, wrap_add(i, if c > 1114111 { 1 } else { utf8_width(c) }))
+        if pattern_input { syntax(c <= 1114111) };
+        set(160, wrap_add(i, if c > 1114111 { 1 } else { utf8_width(c) }));
+        let token = if regex && c == 92 { regex_escape(source, n) } else { c };
+        set(wrap_add(dest, cell(161)), token);
+        inc(161)
     };
     cell(161)
 }
@@ -164,26 +218,26 @@ fn property_kind(name: bytes) -> u64 {
     }
 }
 
-fn property_op(negated: bool) -> unit needs { native } {
-    let limit = cell(105);
-    let first = wrap_add(cell(104), 1);
-    syntax(first < limit);
+// The property parser also serves bracket classes. Cell 165 points at
+// the first token following the property on return.
+fn parse_property(first: u64, limit: u64) -> u64 needs { native } {
+    syntax(first < limit && (cell(wrap_add(cell(103), 4)) & 2) == 0);
     let brace = cell(first) == 123;
     let start = if brace { wrap_add(first, 1) } else { first };
-    set(106, start);
+    set(165, start);
     if brace {
-        while cell(106) < limit && cell(cell(106)) != 125 { inc(106) };
-        syntax(cell(106) < limit)
-    } else { inc(106) };
-    let length = wrap_sub(cell(106), start);
+        while cell(165) < limit && cell(cell(165)) != 125 { inc(165) };
+        syntax(cell(165) < limit)
+    } else { inc(165) };
+    let length = wrap_sub(cell(165), start);
     let ascii = fold i in range(length) with valid = true {
         valid && cell(wrap_add(start, i)) < 128
     };
     syntax(ascii && length > 0 && length <= 32);
     let kind = property_kind(bytes_from_cells(start, length));
     syntax(kind != 0);
-    set(104, if brace { cell(106) } else { start });
-    append_op(if negated { 17 } else { 16 }, kind)
+    if brace { inc(165) };
+    kind
 }
 
 fn property_hit(kind: u64, c: u64) -> bool {
@@ -218,7 +272,7 @@ fn shorthand(kind: u64, c: u64, ascii: bool) -> bool {
 }
 
 // Classes use the immutable expression storage after compilation. Replace
-// POSIX names and the intersection operator with tags above U+10FFFF.
+// POSIX names, escapes and intersection with tags above U+10FFFF.
 fn posix_kind(name: bytes) -> u64 {
     if equal(name, "alnum") { 1 } else {
         if equal(name, "alpha") { 2 } else {
@@ -287,6 +341,35 @@ fn compile_posix(at: u64, limit: u64) -> u64 needs { native } {
     next
 }
 
+// Relative to U+110000, POSIX tags occupy 0..63, properties 64..79,
+// intersection 88 and shorthands 128+letter or 256+letter (ASCII).
+fn compile_class_escape(at: u64, limit: u64) -> u64 needs { native } {
+    let c = cell(wrap_add(at, 1));
+    let base = lower(c);
+    let start = wrap_add(at, 2);
+    set(165, start);
+    let tag = if base == 112 {
+        let kind = parse_property(start, limit);
+        wrap_add(if c == 80 { 72 } else { 64 }, kind)
+    } else {
+        syntax(base == 100 || base == 119 || base == 115);
+        wrap_add(if (cell(wrap_add(cell(103), 4)) & 2) == 0 { 128 } else { 256 }, c)
+    };
+    let next = cell(165);
+    syntax(wrap_add(next, 1) >= limit || cell(next) != 45 || cell(wrap_add(next, 1)) == 93);
+    set(at, wrap_add(1114112, tag));
+    set(wrap_add(at, 1), next);
+    next
+}
+
+fn class_tag_test(tag: u64, c: u64, sensitive: bool) -> bool {
+    if tag < 64 { posix_test(tag, c, sensitive) } else {
+        if tag < 80 { property_hit(tag & 7, c) == (tag < 72) } else {
+            shorthand(tag & 127, c, tag >= 256)
+        }
+    }
+}
+
 fn class_part_end(first: u64, limit: u64, glob: bool) -> u64 needs { native } {
     let invert = first < limit && (cell(first) == 94 || (glob && cell(first) == 33));
     let start = if invert { wrap_add(first, 1) } else { first };
@@ -302,12 +385,13 @@ fn class_part_end(first: u64, limit: u64, glob: bool) -> u64 needs { native } {
             set(p, 1114200);
             set(166, 1)
         } else {
-            if !glob && c == 91 && next == 58 && wrap_add(p, 1) < limit {
-                set(106, compile_posix(p, limit))
+            if !glob && (c == 92 || (c == 91 && next == 58)) && wrap_add(p, 1) < limit {
+                set(106, if c == 92 { compile_class_escape(p, limit) } else { compile_posix(p, limit) })
             } else {
                 if c == 92 { inc(106) } else {
                     if wrap_add(p, 2) < limit && next == 45 && after != 93 {
-                        syntax(c <= after);
+                        syntax(glob || after != 92);
+                        syntax(literal_value(c) <= literal_value(after));
                         set(106, wrap_add(p, 2))
                     }
                 };
@@ -336,23 +420,19 @@ fn class_part(first: u64, byte: u64, sensitive: bool) -> bool needs { native } {
     set(114, 0);
     while cell(113) == start || (cell(cell(113)) != 93 && cell(cell(113)) != 1114200) {
         let p = cell(113);
-        let lo = cell(p);
+        let lo = literal_value(cell(p));
         if lo >= 1114112 {
-            if posix_test(wrap_sub(lo, 1114112), byte, sensitive) { set(114, 1) };
+            if class_tag_test(wrap_sub(lo, 1114112), byte, sensitive) { set(114, 1) };
             set(113, cell(wrap_add(p, 1)))
         } else {
-            if lo == 92 {
+            if cell(p) == 92 {
                 let escaped = cell(wrap_add(p, 1));
-                let base = lower(escaped);
-                let special = cell(8) != 3 && (base == 100 || base == 119 || base == 115);
-                let hit = if special { shorthand(escaped, byte, false) } else {
-                    byte == escaped || (!sensitive && fold_scalar(byte) == fold_scalar(escaped))
-                };
+                let hit = byte == escaped || (!sensitive && fold_scalar(byte) == fold_scalar(escaped));
                 if hit { set(114, 1) };
                 set(113, wrap_add(p, 2))
             } else {
                 let range_pair = cell(wrap_add(p, 1)) == 45 && cell(wrap_add(p, 2)) != 93;
-                let hi = if range_pair { cell(wrap_add(p, 2)) } else { lo };
+                let hi = if range_pair { literal_value(cell(wrap_add(p, 2))) } else { lo };
                 let folded = fold_scalar(byte);
                 if (lo <= byte && byte <= hi) || (!sensitive && fold_scalar(lo) <= folded && folded <= fold_scalar(hi)) { set(114, 1) };
                 set(113, wrap_add(p, if range_pair { 3 } else { 1 }))
@@ -396,17 +476,7 @@ fn boundary_kind(c: u64) -> u64 needs { native } {
     }
 }
 
-fn escaped_literal(c: u64, sensitive: bool) -> unit needs { native } {
-    let base = lower(c);
-    if c == 110 || c == 114 || c == 116 {
-        literal_op(if c == 110 { 10 } else { if c == 114 { 13 } else { 9 } }, true)
-    } else {
-        syntax(!((base >= 97 && base <= 122) || decimal_digit(c)));
-        literal_op(c, sensitive)
-    }
-}
-
-fn escaped_op(c: u64, sensitive: bool) -> unit needs { native } {
+fn escaped_op(c: u64) -> unit needs { native } {
     let base = lower(c);
     let ascii = (cell(wrap_add(cell(103), 4)) & 2) != 0;
     if c == 65 || c == 122 {
@@ -415,9 +485,7 @@ fn escaped_op(c: u64, sensitive: bool) -> unit needs { native } {
         if base == 98 || c == 60 || c == 62 {
             append_op(7, wrap_add(boundary_kind(c), if ascii { 8 } else { 0 }))
         } else {
-            if base == 100 || base == 119 || base == 115 {
-                append_op(if ascii { 18 } else { 15 }, c)
-            } else { escaped_literal(c, sensitive) }
+            append_op(if ascii { 18 } else { 15 }, c)
         }
     }
 }
@@ -459,18 +527,20 @@ fn compile_atom(c: u64, regex: bool, glob: bool) -> unit needs { native } {
             syntax(cell(104) < cell(105));
             let escaped = cell(cell(104));
             if regex && (escaped == 112 || escaped == 80) {
-                property_op(escaped == 80)
+                let kind = parse_property(wrap_add(cell(104), 1), cell(105));
+                append_op(if escaped == 80 { 17 } else { 16 }, kind);
+                set(104, cell(165))
             } else {
-                if glob { literal_op(escaped, sensitive) } else { escaped_op(escaped, sensitive) }
-            };
-            inc(104)
+                if glob { literal_op(escaped, sensitive) } else { escaped_op(escaped) };
+                inc(104)
+            }
         } else {
             if glob && c == 63 { append_op(9, 0) } else {
                 if regex && c == 46 {
                     let mode = cell(wrap_add(cell(103), 4));
                     append_op(if (mode & 8) != 0 { 8 } else { 10 }, mode & 16)
                 } else {
-                    literal_op(c, sensitive)
+                    literal_op(literal_value(c), sensitive)
                 }
             }
         }
@@ -606,9 +676,10 @@ fn smart_case(start: u64, n: u64) -> unit needs { native } {
             set(104, class_end(first, end, true));
             if uppercase_class(first) { set(23, 1) }
         } else {
-            if (c >= 65 && c <= 90) || (cell(8) != 3 && c >= 128 && utf8_is_uppercase(c)) { set(23, 1) };
+            let value = literal_value(c);
+            if (value >= 65 && value <= 90) || (cell(8) != 3 && value >= 128 && utf8_is_uppercase(value)) { set(23, 1) };
             if cell(8) == 0 {
-                if cell(cell(211)) != 0 && utf8_is_lowercase(c) { set(23, 1) };
+                if cell(cell(211)) != 0 && utf8_is_lowercase(value) { set(23, 1) };
                 if c == 91 { set(214, 1) };
                 if c == 93 { set(214, 0) };
                 if c == 40 && cell(214) == 0 { smart_group(end) };
@@ -627,9 +698,9 @@ fn needs_hidden(start: u64, n: u64) -> bool needs { native } {
     let mode = cell(8);
     if cell(0) != 0 || cell(101) != 0 || n == 0 || mode == 1 { false } else {
         if mode == 2 || mode == 3 { cell(start) == 46 } else {
-            let literal = n >= 3 && cell(wrap_add(start, 1)) == 92 && cell(wrap_add(start, 2)) == 46;
-            let bracket = n >= 4 && cell(wrap_add(start, 1)) == 91 && cell(wrap_add(start, 2)) == 46 && cell(wrap_add(start, 3)) == 93;
-            let at = wrap_add(start, if literal { 3 } else { 4 });
+            let literal = n >= 2 && cell(wrap_add(start, 1)) == (2097152 | 46);
+            let bracket = n >= 4 && cell(wrap_add(start, 1)) == 91 && literal_value(cell(wrap_add(start, 2))) == 46 && cell(wrap_add(start, 3)) == 93;
+            let at = wrap_add(start, if literal { 2 } else { 4 });
             let end = wrap_add(start, n);
             let next = if at < end { cell(at) } else { 0 };
             let once = wrap_add(at, 2) < end && cell(wrap_add(at, 1)) == 49 && cell(wrap_add(at, 2)) == 125;

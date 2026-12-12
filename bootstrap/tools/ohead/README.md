@@ -57,18 +57,25 @@ record length limit. Zero returns without reading. Byte mode never reads
 past the requested count. Line mode preserves embedded NULs and does not
 add delimiters to unterminated records.
 
-A record read may consume extra bytes. For repeated `-` operands, ohead
-uses `/proc/self/fd/0` metadata to recognize regular files and retains
-unread bytes for the next operand. The seed exposes no seek operation to
-restore the offset seen by a parent process. Pipes and unavailable procfs
-use ordinary block read-ahead.
+A record read may consume extra bytes. On seekable stdin, ohead returns
+the shared file position to the end of the printed prefix. Both a later
+`-` operand and a parent process can continue there. Pipes retain ordinary
+block read-ahead.
 
 A leading minus in a count omits the final N bytes or records. For
 example, `-c-4` drops four bytes and `-zn -1` drops the final NUL-delimited
 record. A nonempty unterminated record counts. Negative zero copies all
-input. A packed ring can retain **16 MiB of pending suffix** plus one
-read block, regardless of total stream length. Even a larger count works
-for input up to 16 MiB. If the combined suffix still exceeds 16 MiB
+input. For seekable regular files with a known size, ohead computes the
+byte cutoff directly or searches backwards for the record boundary in
+128 KiB blocks. It then streams the prefix from the initial offset.
+The omitted suffix can be arbitrarily large.
+
+Pipes and files with uncertain sizes use a packed ring that can retain
+**16 MiB of pending suffix** plus one read block, regardless of total
+stream length. This path also applies when `/proc/self/fd/0` metadata is
+unavailable or reports a zero or small page-aligned size, as some
+virtual files do. Even a larger count works for input up to 16 MiB.
+If the combined suffix still exceeds 16 MiB
 after a read, ohead reports the error and exits with status 1 after the
 remaining files. Already written output stays visible.
 
@@ -78,7 +85,8 @@ Run `bootstrap/tools/ohead/verify.sh` with Python 3 and GNU head installed.
 It verifies seed checksums, checks the Oil sources, builds both ELF targets
 in a temporary directory and compares stdout bytes, exit status and
 diagnostic presence against GNU head. Tests also exercise short pipe
-reads with the writer open, record boundaries and the negative-count limit.
+reads with the writer open, record boundaries, shared stdin positions
+beyond 4 GiB and the negative-count limit on pipes.
 
 Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to the absolute path
 of the user-mode emulator to execute both suites and check that both

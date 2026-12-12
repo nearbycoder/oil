@@ -165,6 +165,35 @@ def unicode_names():
     ])
 
 
+def regex_escapes():
+    for name in ["A", "a", "B", "b", "z", "Z", "AA", "aA", "Ä", "ä", "λ", "Λ",
+                 "β", "δ", "🙂", "🙂🙂", "١", "0", "5", "\U0010ffff", "\udcff",
+                 "a\nb", "a\tb", "a b", "line\r\n", ".dot", "file.rs", "fileXrs",
+                 "a+b", r"\x41", "\\", "[", "]", "-", "^", "&", "|", "(", "{", "*",
+                 "\a", "\t", "\n", "\v", "\f", "\r", "\x1b", "\x7f"]:
+        write(name)
+    compare([[pattern] for pattern in [
+        r"^\x41$", r"^\x61$", r"^\x7A$", r"^\u00C4$", r"^\u00E4$",
+        r"^\U0001F642{2}$", r"^\x{1f642}+$", r"^\u{03BB}$", r"^\U{3bb}$",
+        r"^\x{00000000000000000041}$", r"^\x{10ffff}$", r"^\x00$", r"^\xFF$",
+        r"^a\x2bb$", r"file\x2ers$", r"^\\x41$", r"^\x5c$", r"^\x2e", r"^[\x2e]",
+        r"^a[\t\n ]b$", r"^\a$", r"^\v$", r"^\f$", r"line\r\n$", r"^[\a-\r]$",
+        r"^[\x41-\x5A]$", r"^[a-\x7a]$", r"^[\u03b1-δ]$", r"^[\x00-\x1f\x7f]$",
+        r"^[\x2d\x5d\x5e\x5b\x5c]$", r"^[\]\[\-\^\\]$", r"^[\x61-\x7a&&[^\x62]]$",
+        r"^[\p{Greek}\d_]$", r"^[\P{Letter}]$", r"^[\pL\p{Nd}]$",
+        r"^[\p{Greek}&&[^\u03bb]]$", r"^(?-u:[\d])$", r"^(?-u:[\w])$",
+        r"\x", r"\x2", r"\xGG", r"\u123", r"\U00110000", r"\uD800",
+        r"\x{}", r"\x{110000}", r"\x{10000000000000041}", r"\u{DC00}", r"\U{42",
+        r"[\x7a-a]", r"[\d-\x41]", r"[\x41-\w]", r"[\x]", r"[\b]", r"[\q]",
+        r"[\p{BadProperty}]", r"(?-u:[\pL])", r"(?-u:\pL)",
+    ]])
+    compare([
+        ["-i", r"^\x41$"], ["-s", r"^\u{3BB}$"], ["-H", r"^\x2edot$"],
+        [r"^\x61", "--and", r"\x41$"], ["-F", r"\x41"], ["--exact", r"\x41"],
+        ["-g", r"\\x41"],
+    ])
+
+
 def boundaries():
     for name in ["foo", "FOO", "x-foo-bar", "foo_", "foo2", "FOO1", "Foo.Bar",
                  "éfoo", "éFOO", "fooé", "🙂foo", "e\u0301foo", "中", "٣",
@@ -573,7 +602,7 @@ def benchmark():
 
 if __name__ == "__main__":
     for check in [
-        interface, regular, matching, unicode_names, boundaries, regex_modes, classes,
+        interface, regular, matching, unicode_names, regex_escapes, boundaries, regex_modes, classes,
         formatting, colors, custom_colors, path_modes,
         roots, dates, durations, owners, sizes, ignores, ignore_alternatives,
         ancestor_ignores, global_ignores, worktrees,

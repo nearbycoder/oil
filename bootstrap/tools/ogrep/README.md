@@ -91,11 +91,21 @@ including fixed-width lookaround and backreferences. No PCRE2 library
 is loaded. See the matcher limits before relying on extensions.
 
 `-E` or `--encoding` selects `auto`, `none`, UTF-8, UTF-16LE, UTF-16BE
-or Windows-1252. `latin1` is an alias for Windows-1252. Automatic mode
-recognizes UTF-8 and UTF-16 byte-order marks. `--encoding=none` preserves
-the original bytes. A decoder keeps incomplete scalars across reads and
-replaces malformed sequences with U+FFFD. Binary detection and offsets
-use the resulting stream.
+or a single-byte encoding. Automatic mode recognizes UTF-8 and UTF-16
+byte-order marks. With an explicit encoding, a UTF-8 mark is removed
+and a UTF-16 mark selects that byte order for the current file.
+`--encoding=none` preserves the original bytes. A decoder keeps incomplete
+scalars across reads and replaces malformed sequences with U+FFFD.
+Binary detection and offsets use the resulting UTF-8 stream.
+
+Supported single-byte labels include Windows-1250 through Windows-1258,
+Windows-874, ISO-8859-1 through ISO-8859-11, ISO-8859-13 through
+ISO-8859-16, ISO-8859-8-I, IBM866, KOI8-R, KOI8-U, Macintosh,
+x-mac-cyrillic and x-user-defined. Labels are case-insensitive.
+For example, `ogrep -Ecp1251 -in мир notes.txt` searches Cyrillic text.
+As in ripgrep, `latin1`, `ascii` and `ISO-8859-1` select Windows-1252.
+The decoder prepares a 256-entry UTF-8 lookup table once for the chosen
+code page and reuses it across files.
 
 `--max-bytes N` takes a decimal byte count. The budget starts over for
 each input and includes any byte-order mark. A cutoff acts like EOF,

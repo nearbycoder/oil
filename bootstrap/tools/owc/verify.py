@@ -71,6 +71,14 @@ def words():
         check(["-lw"], b" " * n + b"a b" + b"x" * n + b"\tq\n")
     for sep in b" \n\t\r\v\f":
         check(["--w"], (bytes([sep]) + b"z" * 63) * 401)
+    # The set of whitespace masks can change on every read. Keep a word
+    # open across a boundary, then close it with the next separator class.
+    blocks = b"".join((b"x" * 63 + bytes([sep]) + b"y" * (131072 - 64))
+                      for sep in b" \t\v\r\f\n\xa0")
+    Path("classes").write_bytes(blocks + b"\r\nlast\tword")
+    check(["-lw"], source="classes")
+    check(["-w"], blocks + b"\f\vx\t\ry\n")
+    check([], (b"a\tb\tc\r\n" * 20000) + b"last\vrow\fend\xa0")
     for data in [b"a\xa0b", (b"w\xa0" * 200) + b"word"]:
         check(["-w"], data)
         os.environ["POSIXLY_CORRECT"] = "1"
@@ -200,19 +208,27 @@ def lists():
     Path("list").write_bytes(data)
     check(["-lw", "--files0-from=list"])
     check(["-lw", "--files0-from=-"], data)
+    # A valid 4095-byte path must survive intact. A longer record is one
+    # failed input, even across many reads or at EOF without a trailing NUL.
+    limit = b"./" * 2047 + b"a"
+    for data in (limit + b"\0" + limit + b"x\0b", b"a\0" + b"x" * 131073,
+                 b"x" * (8 * 1024**2 + 1) + b"\0a\0b"):
+        check(["-c", "--files0-from=-"], data)
 
 
 def list_boundaries():
     # A pipe can deliver a complete record before EOF and split the next one.
-    with Popen([*command, "--files0-from=-", "-c"], stdin=PIPE, stdout=PIPE, stderr=PIPE) as p:
-        p.stdin.write(b"a\0reg")
-        p.stdin.flush()
-        if not select([p.stdout], [], [], 5)[0]:
-            p.kill()
-            raise AssertionError("first filename was buffered until EOF")
-        first = p.stdout.readline()
-        out, err = p.communicate(b"ular", timeout=5)
-        assert (p.returncode, first, out, err) == (0, b"2 a\n", b"200 regular\n202 total\n", b"")
+    for prefix, suffix, expected in [(b"reg", b"ular", b"200 regular\n202 total\n"),
+                                     (b"./" * 2047, b"a\0", b"2 " + b"./" * 2047 + b"a\n4 total\n")]:
+        with Popen([*command, "--files0-from=-", "-c"], stdin=PIPE, stdout=PIPE, stderr=PIPE) as p:
+            p.stdin.write(b"a\0" + prefix)
+            p.stdin.flush()
+            if not select([p.stdout], [], [], 5)[0]:
+                p.kill()
+                raise AssertionError("first filename was buffered until EOF")
+            first = p.stdout.readline()
+            out, err = p.communicate(suffix, timeout=5)
+            assert (p.returncode, first, out, err) == (0, b"2 a\n", expected, b"")
 
     # Reject a buffered list outside the documented capacity before using it.
     with open("overflow", "wb") as stream:

@@ -62,6 +62,17 @@ def verify(executable, runner):
         compare(["-R"], b"one\r\n\nlast")
         compare(["--raw-input", "--raw-output0", "."], "水\n\nΩ".encode())
         compare(["-Rc", "."], b"one\0two\n\r\n")
+        # A regular file gives us full 64 KiB scanner pages. Split a long
+        # integer at each word alignment, then end the final short page
+        # over stale digits from the first read. Neither reader may copy
+        # bytes outside the current page.
+        for offset in range(1, 9):
+            prefix = b'["' + b"7" * (65536 - offset - 4) + b'",'
+            (folder / "spans").write_bytes(prefix + b'123456789012345,"\\t\\\"' + "油".encode() + b'"]\n42')
+            compare(["-c", ".", "spans"])
+            compare(["--stream", "-c", ".", "spans"])
+        # Raw input must preserve both bytes that end a JSON string run.
+        compare(["-Rr", "."], b'a' * 65535 + b'\\' + b'"' * 65536 + b'\r\n')
         compare(["-Rje", "."], b"\n")
         compare(["-Re", "."], b"")
         compare(["--slurp", "-c", "."], b'[1,2]\nnull\n{"k":true}\n')

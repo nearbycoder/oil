@@ -1374,18 +1374,66 @@ fn ae_finish() -> u64 needs { native } { ae_string(cell(2300090),cell(2300091)) 
 fn ae_fmt_char() -> u64 needs { native } {
     if cell(2300300) >= cell(2300301) { 256 } else { cell(cell(2300300)) }
 }
+// Sequential conversions advance the argument list. An explicit n$ on
+// a conversion switches the whole format to numbered arguments. A *n$
+// width or precision can also look up an argument without advancing it.
 fn ae_fmt_arg() -> u64 needs { native, stdout } {
+    if cell(2300311) == 2 { ae_bad("oawk mixed format argument styles at record") };
+    ae_set(2300311,1);
     let node = cell(2300302);
     if node == 0 { ae_bad("oawk missing format argument at record") };
     ae_set(2300302,ae_at(node,1));
     cell(node)
 }
+fn ae_fmt_digits() -> u64 needs { native, stdout } {
+    ae_set(2300309,0);
+    while ae_digit(ae_fmt_char()) {
+        let value = wrap_add(wrap_mul(cell(2300309),10),wrap_sub(ae_fmt_char(),48));
+        if value > 131072 { ae_bad("oawk excessive format width or index at record") };
+        ae_set(2300309,value);
+        ae_inc(2300300)
+    };
+    cell(2300309)
+}
+fn ae_fmt_position(args: u64, star: bool) -> u64 needs { native, stdout } {
+    let start = cell(2300300);
+    let index = ae_fmt_digits();
+    if ae_fmt_char() == 36 {
+        if star && start == cell(2300300) { ae_bad("oawk invalid format index at record") };
+        if !star {
+            if index == 0 { ae_bad("oawk invalid format index at record") };
+            if cell(2300311) == 1 { ae_bad("oawk mixed format argument styles at record") };
+            ae_set(2300311,2)
+        };
+        ae_inc(2300300);
+        // Materialize the already evaluated values once, even when the
+        // format comes from input and repeatedly names a late argument.
+        if cell(2300312) == 0 {
+            ae_set(2300312,ae_temp(0));
+            ae_set(2300313,args);
+            while cell(2300313) != 0 {
+                let node = cell(2300313);
+                ae_set(ae_temp(1),cell(node));
+                ae_set(2300313,ae_at(node,1))
+            };
+            ae_set(2300313,wrap_sub(ae_temp(0),cell(2300312)))
+        };
+        if index >= cell(2300313) { ae_bad("oawk missing format argument at record") };
+        ae_at(cell(2300312),index)
+    } else {
+        if star && start != cell(2300300) { ae_bad("oawk invalid format index at record") };
+        // Digits without a dollar sign belong to the literal width.
+        ae_set(2300300,start);
+        0
+    }
+}
 fn ae_fmt_flags() -> unit needs { native } {
-    for i in range(5) { ae_set(2300303+i,0) };
     ae_set(2300308,1);
     while cell(2300308) == 1 {
         ae_set(2300308,0);
         let flag = ae_fmt_char();
+        // The C locale has no thousands separator.
+        if flag == 39 { ae_inc(2300300); ae_set(2300308,1) };
         for i in range(5) {
             if flag == byte_or("-+ 0#",i,0) {
                 ae_set(2300303+i,1); ae_inc(2300300); ae_set(2300308,1)
@@ -1393,25 +1441,18 @@ fn ae_fmt_flags() -> unit needs { native } {
         }
     }
 }
-fn ae_fmt_width(precision: bool) -> u64 needs { native, stdout } {
-    ae_set(2300309,0);
+fn ae_fmt_width(args: u64, precision: bool) -> u64 needs { native, stdout } {
     if ae_fmt_char() == 42 {
         ae_inc(2300300);
-        let n = ae_number(ae_fmt_arg());
+        let arg = ae_fmt_position(args,true);
+        let n = ae_number(if arg == 0 { ae_fmt_arg() } else { arg });
         if an_cmp(n,0) == 0 {
             if precision { ae_set(2300310,0) } else { ae_set(2300303,1) }
         };
-        ae_set(2300309,an_index(an_abs(n)))
-    } else {
-        while ae_digit(ae_fmt_char()) {
-            let value = wrap_add(wrap_mul(cell(2300309),10),wrap_sub(ae_fmt_char(),48));
-            if value > 131072 { ae_bad("oawk excessive format width at record") };
-            ae_set(2300309,value);
-            ae_inc(2300300)
-        }
-    };
-    if cell(2300309) > 131072 { ae_bad("oawk excessive format width at record") };
-    cell(2300309)
+        let width = an_index(an_abs(n));
+        if width > 131072 { ae_bad("oawk excessive format width at record") };
+        width
+    } else { ae_fmt_digits() }
 }
 fn ae_fmt_string(v: u64, kind: u64, width: u64, precision: u64) -> unit needs { native } {
     let text = ae_text(v);
@@ -1481,22 +1522,29 @@ fn ae_format(args: u64) -> u64 needs { native, stdout } {
     ae_set(2300300,ae_ptr(fmt));
     ae_set(2300301,wrap_add(ae_ptr(fmt),ae_len(fmt)));
     ae_set(2300302,ae_at(args,1));
+    ae_set(2300311,0);
+    ae_set(2300312,0);
     ae_begin();
     while cell(2300300) < cell(2300301) {
         let c = ae_fmt_char();
         ae_inc(2300300);
         if c != 37 { ae_byte_out(c) } else {
             if ae_fmt_char() == 37 { ae_byte_out(37); ae_inc(2300300) } else {
+                for i in range(5) { ae_set(2300303+i,0) };
                 ae_fmt_flags();
-                let width = ae_fmt_width(false);
+                let arg = ae_fmt_position(args,false);
+                if arg != 0 { ae_fmt_flags() };
+                let width = ae_fmt_width(args,false);
                 ae_set(2300310,0);
                 if ae_fmt_char() == 46 { ae_set(2300310,1); ae_inc(2300300) };
-                let precision = if cell(2300310) != 0 { ae_fmt_width(true) } else { 0 };
+                let precision = if cell(2300310) != 0 { ae_fmt_width(args,true) } else { 0 };
                 let kind = ae_fmt_char();
                 ae_inc(2300300);
-                let v = ae_fmt_arg();
-                if kind == 115 || kind == 99 { ae_fmt_string(v,kind,width,precision) }
-                else { ae_fmt_number(v,kind,width,precision) }
+                if kind == 37 { ae_byte_out(37) } else {
+                    let v = if arg == 0 { ae_fmt_arg() } else { arg };
+                    if kind == 115 || kind == 99 { ae_fmt_string(v,kind,width,precision) }
+                    else { ae_fmt_number(v,kind,width,precision) }
+                }
             }
         }
     };

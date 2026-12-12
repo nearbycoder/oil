@@ -448,6 +448,42 @@ def command_cases(modern):
     yield ["-EUTF-8", "-a", "-n", "."], b"x\xc2\x80\xf1\x81"
     yield ["--encoding=latin1", "-a", "-n", "."], b"\x80\x82\x97\xff"
     yield ["-Elatin1", "--no-encoding", "-n", "foo"], b"\xef\xbb\xbffoo\n"
+    # Every byte, including unmapped positions, replacements, combining
+    # characters and directional controls, must survive the comparison.
+    for label in (
+        *(f"windows-{i}" for i in range(1250, 1259)),
+        *(f"cp{i}" for i in range(1250, 1259)),
+        *(f"iso-8859-{i}" for i in range(1, 17) if i != 12),
+        *(f"latin{i}" for i in range(1, 7)),
+        "ascii", "cyrillic", "greek", "arabic", "hebrew", "iso-8859-8-i",
+        "windows-874", "tis-620", "ibm866", "cp866", "866", "koi8-r", "koi8",
+        "koi8-ru", "koi8-u", "macintosh", "mac", "x-mac-roman", "x-mac-cyrillic",
+        "x-mac-ukrainian", "x-user-defined",
+    ):
+        yield ["-E", label, "-a", "^"], bytes(range(256))
+    russian = "мир\nПривет, МИР!\nмир".encode("cp1251")
+    yield ["--encoding=WiNdOwS-1251", "-inbo", "--column", "мир"], russian
+    yield ["-Ekoi8-u", "-Ecp1251", "-r", "<$1>", "(Привет)"], russian
+    yield ["-Ecp1251", "-Elatin1", "-a", "^"], bytes(range(128, 256))
+    yield ["-Ecp1251", "-Eunknown", "."], russian
+    yield ["-Ecp1251", "-n", "мир"], b"\xef\xbb\xbf" + russian
+    yield ["-Elatin1", "-n", "café"], b"\xef\xbb\xbfcaf\xe9\n"
+    if modern:
+        for limit in (2, 3, 4, 9, 12):
+            yield ["-Ecp1251", f"--max-bytes={limit}", "-nb", "."], russian
+    # A UTF-16 BOM overrides the code page for just that file. The initial
+    # directory probe can hold more raw bytes than one decoded block.
+    Path("pages").mkdir()
+    Path("pages/a").write_bytes(b"\xff\xfe" + "мир\n".encode("utf-16le"))
+    Path("pages/b").write_bytes(b"\x88" * 65537 + russian)
+    Path("pages/c").write_bytes(russian)
+    for mode in ("-inbo --column", "-ic", "-i --count-matches", "-im1o"):
+        yield ["--sort=path", "-Ecp1251", *mode.split(), "мир", "pages"], b""
+    # Split a literal inside the 64 KiB raw staging buffer and a decoded
+    # output block, with a three-byte UTF-8 expansion before each match.
+    for offset in (1365, 65538, 131074):
+        Path("pages/block").write_bytes(b"\x80" * offset + b"caf\xe9\ncaf\xe9")
+        yield ["-Elatin1", "-nbo", "--column", "café", "pages/block"], b""
     for mode in ("-Unb", "-UnC1", "-Um1 -A2", "-Uvc", "-Unv", "-Uc", "-U --count-matches"):
         yield [*mode.split(), r"cat\ndog"], b"pre\ncat\ndog\nafter\nnext\ncat\ndog\n"
     yield ["-Un", "--crlf", r"a\r?\nb"], b"a\r\nb\r\nx\r\na\nb\n"
@@ -505,6 +541,7 @@ def live(command):
         (["-l", "abcd"], b"<stdin>\n"),
         (["-m1", "-n", "abcd"], b"1:abcd\n"),
         (["-Eutf-16le", "-m1", "-n", "abcd"], b"1:abcd\n"),
+        (["-Ecp1251", "-m1", "-n", "abcd"], b"1:abcd\n"),
         (["-Um1", "-n", "abcd"], b"1:abcd\n"),
         (["-Um1", "-n", "abc[d]"], b"1:abcd\n"),
         (["--stop-on-nonmatch", "-c", "abcd"], b"1\n"),

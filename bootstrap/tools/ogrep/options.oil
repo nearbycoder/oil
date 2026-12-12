@@ -19,6 +19,7 @@
 // 206..209 formatting, 210..213 pattern files, 214..221 replacements, 222..229 decoder,
 // 230..247 multiline, 248..249 raw byte budget and remaining bytes.
 // 250..255 path list state, ordered list options at 55000.
+// 2500400..2500655 byte-to-UTF-8 table for single-byte encodings.
 // Positional arguments at 35000, path option triples at 40000,
 // digit pairs at 50000..50199, pattern sources at 51000, joined pattern at 70000,
 // pattern file at 90000, replacement tokens at 100000.
@@ -265,11 +266,9 @@ fn encoding_option(s: bytes, skip: u64) -> unit needs { native } {
     if option_name(s, skip, "auto") { set(222, 0) };
     if option_name(s, skip, "none") { set(222, 1) };
     if option_name(s, skip, "utf-8") || option_name(s, skip, "utf8") { set(222, 2) };
-    if option_name(s, skip, "latin1") || option_name(s, skip, "windows-1252") ||
-        option_name(s, skip, "iso-8859-1") || option_name(s, skip, "ascii") ||
-        option_name(s, skip, "cp1252") { set(222, 3) };
     if option_name(s, skip, "utf-16le") || option_name(s, skip, "utf-16") { set(222, 4) };
     if option_name(s, skip, "utf-16be") { set(222, 5) };
+    if cell(222) == 6 { select_code_page(s, skip) };
     check(cell(222) != 6, "ogrep: unsupported encoding at byte", skip)
 }
 
@@ -562,7 +561,8 @@ fn usage() -> unit needs { stdout } {
     print("  --in FILE   --in0 FILE  read paths separated by newlines or NUL");
     print("  -w  word   -x  whole line   -v  invert   -m N  limit selected records");
     print("  --max-bytes N  search the first N bytes of each input");
-    print("  -E ENCODING  auto, none, UTF-8, UTF-16LE, UTF-16BE, windows-1252 or latin1");
+    print("  -E ENCODING  auto, none, UTF-8, UTF-16LE, UTF-16BE or a single-byte encoding");
+    print("               e.g. latin1, windows-1251, ISO-8859-2, KOI8-R or IBM866");
     print("  -U  multiline   --multiline-dotall   --no-unicode   --engine=default|auto|pcre2");
     print("  -P  enable limited extensions in the Oil matcher   -r TEXT  replace with captures");
     print("  -n  numbered   -b  byte offsets   --column   -o  only matches   --trim");

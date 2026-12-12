@@ -536,6 +536,26 @@ def test_builtin_arguments():
     compare(b'[0] [1]', "-nc", '[setpath(input; ("a","b"))]')
 
 
+def test_scalar_dispatch():
+    # Mix equal-length names from different arities, including a local
+    # definition shadowing just one overload, across document resets.
+    compare(b'"aBa" "b" ""', "-c",
+            'def endswith(x): [x, .]; [startswith("a"), endswith("a"), ltrimstr("a"), rtrimstr("a")]')
+    compare(b'["X","X",1,null] [false,"y"]', "-c",
+            "map([type, strings, numbers, objects, arrays, booleans, nulls, scalars, values])")
+    compare(b'[["X"],["a","b"]] [[],["hi"]]', "-c",
+            "def flatten(x): [x]; [flatten, flatten(1), has(0), all, any]")
+    compare(b'{"x":1,"gone":false} {"aa":"value"}', "-c",
+            r'with_entries(.key |= ascii_upcase) | [del(.GONE), "\(.X)"]')
+    # Static, interpolated and dynamic formats share the same registry.
+    compare(b'"A & b" "a/b" ""', "-c",
+            r'[@uri, @html, @base64, @json, @text, @uri "q=\(.)", format(("html","uri","json"))]')
+    compare(br'["a\"b",2,"a\nb"] []', "-c", '[@csv, @tsv, @sh, format("csv"), format("tsv")]')
+    compare(b'"a + b" "a/b" ""', "-c",
+            r'[format("uri\u0000tail"), (@base64 | format("base64d\u0000x")), '
+            r'(try @base64x catch false), (try format("sv ") catch false), @uri]')
+
+
 def test_branches():
     compare(b'{"a":0,"b":3}', "-c", '[if (false,.a,null,[]) then (.a,.b) else "fallback" end]')
     compare(b'1', "-c", '[if (1,false) then (1,2) elif (0,null) then 3 else 4 end]')
@@ -730,8 +750,20 @@ def test_packed():
             row = dict(reversed(list(row.items())))
         rows.append(json.dumps(row, ensure_ascii=i % 2 == 0, separators=(",", ":")).encode())
     stream = b"\n".join(rows)
-    for flags in (["-r"], ["-rc"], ["-je"], ["--raw-output0"]):
+    for flags in ([], ["-ce"], ["-r"], ["-rc"], ["-je"], ["--raw-output0"]):
         compare(stream, *flags, '.target["a.b"]')
+
+    # Quoted projection keeps both quotes only for plain ASCII. DEL is
+    # legal in input, but the printer must escape it. Exercise decoded
+    # values, changing schemas and a final false value under -e.
+    quoted = (b'{"s":"plain"}{"s":""}{"s":"a\x7fb"}{"s":"end\x7f"}'
+              br'{"s":"\u007f"}{"s":"\u0000"}{"s":"q\"\\\n"}'
+              + '{"s":"💧"}'.encode() + b'{"s":"x","s":"last"}')
+    for flags in (["-ce"], ["--tab", "-S"], ["-r"]):
+        compare(quoted * 512 + b'{"s":false}', *flags, ".s")
+    for width in (32765, 32766, 32767):
+        # The output limit includes the two quotes and the newline.
+        compare(b'{"s":"a"}{"s":"' + b'b' * width + b'"}{"s":"c"}', "-c", ".s")
 
     # Replacing a duplicate selects the last decoded key, with no accidental
     # reference to discarded entries reusing the same arena position.
@@ -802,7 +834,7 @@ def test_packed():
     many["x"] = "ok"
     many["a" * 2500] = 3
     compare(json.dumps(many).encode() * 3, "-r", ".x")
-    print(f"{ARCH}: repeated raw paths, schema changes, duplicate keys and packed-page boundaries passed")
+    print(f"{ARCH}: raw and quoted paths, schema changes, duplicate keys and packed-page boundaries passed")
 
 
 def test_numeric_projections():
@@ -820,7 +852,7 @@ def test_numeric_projections():
     rows.insert(0, b'{"scale":-1.23,"item":{"v":1},"n":-9.99}')
     rows.append(b'{"scale":-2.34,"item":{"v":31,"v":76},"n":5}')
     data = b"\n".join(rows * 160)
-    for flags in ("-r", "-rc", "-je", "--raw-output0"):
+    for flags in ("-c", "-e", "-r", "-rc", "-je", "--raw-output0"):
         compare(data, flags, ".item.v")
     compare(data + b'{"item":{"v":false}}', "-re", ".item.v")
     compare(data + b'{"item":{"v":null}}', "-re", ".item.v")
@@ -874,6 +906,7 @@ def test_packed_rejection():
         data = good * 5 + bad
         error = f"{message} {5 * len(good) + int(offset)}"
         assert execute("ojq", data, "-r", ".x", error=error) == b"accepted\n" * 5
+        assert execute("ojq", data, "-c", ".x", error=error) == b'"accepted"\n' * 5
     print(f"{ARCH}: {len(invalid)} packed fallback diagnostics and partial-output checks passed")
 
 
@@ -892,6 +925,7 @@ if __name__ == "__main__":
     test_array_operators()
     test_assignments()
     test_builtin_arguments()
+    test_scalar_dispatch()
     test_branches()
     test_strftime()
     test_arithmetic()

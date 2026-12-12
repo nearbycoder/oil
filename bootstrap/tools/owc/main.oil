@@ -168,18 +168,20 @@ fn options(gnu: bool) -> unit needs { native, args, stderr, stdout } {
 // The other bits count word starts in this read, at most 131072.
 fn count_words(n: u64, gnu: bool) -> unit needs { native } {
     let end = wrap_add(65536, n);
-    // Test for HT/CR and VT/FF once per read to skip their masks on plain text.
-    let extra = packed_find2(65536, n, 9 + 13 * 256) != end ||
-                packed_find2(65536, n, 11 + 12 * 256) != end;
+    // Test HT/CR independently of VT/FF. Tabular text and CRLF lines
+    // can skip the uncommon separators with one branch per block.
+    let tab_cr = packed_find2(65536, n, 9 + 13 * 256) != end;
+    let vt_ff = packed_find2(65536, n, 11 + 12 * 256) != end;
     let nbsp = gnu && packed_find(65536, n, 160) != end;
+    let extra = vt_ff || nbsp;
     let blocks = fold i in range(n / 64) with state = cell(5) {
         let at = wrap_add(65536, wrap_mul(i, 64));
         let common = packed_mask(at, 64, 32) | packed_mask(at, 64, 10);
-        let ascii = if extra {
-            common | packed_mask(at, 64, 9) | packed_mask(at, 64, 13) |
-                packed_mask(at, 64, 11) | packed_mask(at, 64, 12)
-        } else { common };
-        let spaces = if nbsp { ascii | packed_mask(at, 64, 160) } else { ascii };
+        let text = if tab_cr { common | packed_mask(at, 64, 9) | packed_mask(at, 64, 13) } else { common };
+        let spaces = if extra {
+            let ascii = if vt_ff { text | packed_mask(at, 64, 11) | packed_mask(at, 64, 12) } else { text };
+            if nbsp { ascii | packed_mask(at, 64, 160) } else { ascii }
+        } else { text };
         let previous = wrap_mul(spaces, 2) | (state & 1);
         let starts = previous & (spaces ^ 18446744073709551615);
         let count = wrap_add(state & 18446744073709551614, wrap_mul(2, count_ones(starts)));
@@ -535,12 +537,18 @@ fn list_input(gnu: bool) -> u64 needs { native, fs, stdin, stdout, stderr } {
             ok(n) {
                 if n == 0 { set(28, 1) } else {
                     let end = wrap_add(cell(27), n);
-                    if end > 8650752 { fail("owc: file list exceeds 8 MiB\n") };
                     if from_stdin && !regular {
                         let used = consume_names(end, true, 1, gnu);
-                        let left = packed_copy(262144, used, wrap_sub(end, used));
+                        // Keep at most one byte beyond the path limit. This
+                        // still marks an oversized name at NUL or EOF, without
+                        // rescanning or storing an unbounded prefix each read.
+                        let pending = wrap_sub(end, used);
+                        let left = packed_copy(262144, used, if pending > 4096 { 4096 } else { pending });
                         set(27, wrap_add(262144, left))
-                    } else { set(27, end) }
+                    } else {
+                        if end > 8650752 { fail("owc: file list exceeds 8 MiB\n") };
+                        set(27, end)
+                    }
                 }
             }
             err(code) { problem(path, code); set(28, 1) }

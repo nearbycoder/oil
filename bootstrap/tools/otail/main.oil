@@ -1,9 +1,11 @@
-fn stream(name: bytes) -> unit needs { native, env, stdin, stdout, stderr } {
+fn stream(name: bytes) -> unit needs { native, env, fs, stdin, stdout, stderr } {
     if cell(6) == 2 || (cell(6) == 0 && cell(5) > 1) { header(name) };
-    if cell(4) == 1 {
-        from_start(name, cell(0))
-    } else {
-        suffix(name, cell(0))
+    if !regular_input(name, cell(0), cell(1) == 1, cell(4) == 1) {
+        if cell(4) == 1 {
+            from_start(name, cell(0))
+        } else {
+            suffix(name, cell(0))
+        }
     }
 }
 
