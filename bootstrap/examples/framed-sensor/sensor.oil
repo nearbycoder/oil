@@ -1,0 +1,63 @@
+// A linear encoder sends an ID, a starting position and 1..128 movements.
+const MAX_STEPS: u64 = 128;
+const MAX_REQUEST: u64 = 5 + 2 * MAX_STEPS;
+const MAX_REPLY: u64 = 1 + 4 * MAX_STEPS;
+record StepCount(value: u64[1..=MAX_STEPS]);
+enum SensorError { Length(u64), ReservedId(u64), Overflow(u64), Access(u64) }
+
+private fn step_count(size: u64) -> result<StepCount, SensorError> {
+    if size < 7 { err(SensorError.Length(size)) } else {
+        if size > MAX_REQUEST { err(SensorError.Length(size)) } else {
+            if size % 2 == 0 { err(SensorError.Length(size)) } else { ok(StepCount((size - 5) / 2)) }
+        }
+    }
+}
+
+private fn access(status: result) -> result<u64, SensorError> {
+    match status {
+        ok(value) { ok(value) }
+        err(code) { err(SensorError.Access(code)) }
+    }
+}
+
+// The sum fits in i64. Both checks are needed before storing it as i32.
+private fn advance(position: i32, delta: i16, step: u64) -> result<WireI32, SensorError> {
+    let next = position + delta;
+    if next < -2147483648 { err(SensorError.Overflow(step)) } else {
+        if next > 2147483647 { err(SensorError.Overflow(step)) } else { ok(WireI32(next)) }
+    }
+}
+
+private fn positions(
+    borrow packet: slice,
+    output: slice,
+    base: WireI32,
+    count: u64[1..=MAX_STEPS]
+) -> result<u64, SensorError> needs { native } {
+    let scan: result<WireI32, SensorError> = fold i in range(count) with state = ok(base) {
+        let previous = try state;
+        match wire_read_i16_le(packet, 5 + 2 * i) {
+            err(code) { err(SensorError.Access(code)) }
+            ok(delta) {
+                let next = try advance(previous.value, delta.value, i + 1);
+                let saved = try access(wire_write_i32_be(output, 1 + 4 * i, next.value));
+                ok(next)
+            }
+        }
+    };
+    let last = try scan;
+    ok(1 + 4 * count)
+}
+
+// Output is disjoint scratch space. Publish only the prefix returned on success.
+fn expand(borrow packet: slice, output: slice) -> result<u64, SensorError> needs { native } {
+    let count = try step_count(slice_len(packet));
+    let id = try access(slice_get(packet, 0));
+    if id == 0 { err(SensorError.ReservedId(id)) } else {
+        let saved = try access(slice_put(output, 0, id));
+        match wire_read_i32_le(packet, 1) {
+            err(code) { err(SensorError.Access(code)) }
+            ok(base) { positions(packet, output, base, count.value) }
+        }
+    }
+}

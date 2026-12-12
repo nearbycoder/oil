@@ -1,0 +1,76 @@
+use sensor;
+
+// Cell 0 counts initialized bytes. Each buffer includes its own frame header.
+const INPUT: u64 = 8;
+const OUTPUT: u64 = INPUT + FRAME_HEADER + MAX_REQUEST;
+
+fn reject(problem: SensorError) -> unit needs { native } {
+    let stopped = match problem {
+        SensorError.Length(n) { fault_status("invalid payload size", n, 1) }
+        SensorError.ReservedId(id) { fault_status("reserved sensor ID", id, 1) }
+        SensorError.Overflow(step) { fault_status("position overflow at step", step, 1) }
+        SensorError.Access(code) { fault_status("sensor buffer error", code, 2) }
+    };
+}
+
+fn reply(borrow packet: slice) -> unit needs { native, stdout } {
+    let buffer = packed_slice(OUTPUT, FRAME_HEADER + MAX_REPLY);
+    let payload = subslice(buffer, FRAME_HEADER, MAX_REPLY);
+    match expand(packet, payload) {
+        err(problem) { reject(problem) }
+        ok(size) {
+            // The positions are already in place. Only the header needs writing.
+            match frame_write_within(buffer, 0, FRAME_HEADER, size, MAX_REPLY) {
+                err(problem) { let stopped = fault_status("cannot frame reply of size", size, 2); }
+                ok(frame) {
+                    match packed_write(OUTPUT, frame.next) {
+                        ok(written) { }
+                        err(code) { let stopped = fault_status("stdout error", code, 2); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Request only the missing header or body bytes. Even a full read stops
+// at this frame's boundary, so no following bytes need to be moved.
+fn refill(used: u64, missing: u64) -> bool needs { native, stdin } {
+    match packed_read(wrap_add(INPUT, used), missing) {
+        err(code) {
+            let stopped = fault_status("stdin error", code, 2);
+            false
+        }
+        ok(n) {
+            if n == 0 && used != 0 {
+                let part = if used < FRAME_HEADER { "truncated header, missing bytes" } else {
+                    "truncated payload, missing bytes"
+                };
+                let stopped = fault_status(part, missing, 1);
+            };
+            let saved = put_cell(0, wrap_add(used, n));
+            n != 0
+        }
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    while true {
+        let used = cell(0);
+        let input = packed_slice(INPUT, used);
+        match frame_read(input, 0, MAX_REQUEST) {
+            ok(frame) {
+                reply(subslice(input, frame.payload, frame.size));
+                let reset = put_cell(0, 0);
+            }
+            err(problem) {
+                match problem {
+                    FrameError.Incomplete(n) { if !refill(used, n) { break } }
+                    FrameError.Malformed(n) { let stopped = fault_status("payload too large", n, 1); }
+                    FrameError.Invalid(code) { let stopped = fault_status("frame buffer error", code, 2); }
+                    FrameError.Full(n) { let stopped = fault_status("frame buffer short by", n, 2); }
+                }
+            }
+        }
+    }
+}
