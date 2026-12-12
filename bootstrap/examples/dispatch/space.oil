@@ -1,0 +1,8 @@
+// A crane needs one clear slot beside the load.
+fn standard(slots: u64) -> u64 { slots }
+fn with_crane(slots: u64) -> u64 { sat_add(slots, 1) }
+
+fn remaining(free: u64, slots: u64, charge: fn(u64) -> u64) -> option<u64> {
+    let needed = charge(slots);
+    if needed <= free { some(sat_sub(free, needed)) } else { none }
+}

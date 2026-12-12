@@ -1,0 +1,56 @@
+record Box(bay: u8);
+record Pallet(bay: u8, width: u8, depth: u8);
+
+protocol Freight {
+    fn destination(load: Self) -> u64;
+    fn footprint(load: Self) -> u64;
+}
+
+impl Freight for Box {
+    destination = box_bay;
+    footprint = box_slots;
+}
+impl Freight for Pallet {
+    destination = pallet_bay;
+    footprint = pallet_slots;
+}
+
+fn box_bay(b: Box) -> u64 { b.bay }
+fn box_slots(b: Box) -> u64 { 1 }
+fn pallet_bay(p: Pallet) -> u64 { p.bay }
+fn pallet_slots(p: Pallet) -> u64 { p.width * p.depth }
+
+// Each request checks the same three bays without reserving space.
+fn dispatch<T: Freight>(load: T, crane: bool) -> unit needs { stdout } {
+    let free = [1, 6, 0];
+    let bay = T::destination(load);
+    match array_get(free, bay) {
+        ok(capacity) {
+            let slots = T::footprint(load);
+            let left = if crane {
+                remaining(capacity, slots, with_crane)
+            } else {
+                remaining(capacity, slots, standard)
+            };
+            write("bay "); write(bay);
+            match left {
+                some(n) { write(" accepted, free "); print(n) }
+                none { print(" insufficient space") }
+            }
+        }
+        err(index) { write("unknown bay "); print(index) }
+    }
+}
+
+instantiate dispatch<Box> as send_box;
+instantiate dispatch<Pallet> as send_pallet;
+
+fn main() -> unit needs { stdout } {
+    send_box(Box(0), false);
+    send_pallet(Pallet(1, 2, 2), true);
+    let large = Pallet(1, 2, 3);
+    send_pallet(large, false);
+    send_pallet(large, true);
+    send_box(Box(2), false);
+    send_box(Box(3), false)
+}
