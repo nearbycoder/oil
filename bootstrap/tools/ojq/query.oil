@@ -190,7 +190,11 @@ fn j_query(root: u64) -> unit needs { native, stdout } {
             }
         }
     };
-    j_flush()
+    // The event reader flushes pending output before it can block on a
+    // refill and before every diagnostic. Standalone slurp and null-input
+    // queries, raw NUL checks and --unbuffered always finish immediately.
+    let flags = cell(8);
+    if (flags & 40960) == 0 || (flags & 4584) != 0 { j_flush() }
 }
 // Shared helpers for compiled filters and builtins. A text address points at
 // its byte length. A string node contains a text address as its payload.

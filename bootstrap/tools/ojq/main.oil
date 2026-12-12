@@ -184,7 +184,8 @@ fn j_events(slurp: bool) -> unit needs { native, stdin, stdout, stderr, fs, args
         };
         j_set(12231, js_next())
     };
-    if slurp { x_query(events) }
+    if slurp { x_query(events) };
+    j_flush()
 }
 
 fn j_documents(flags: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {

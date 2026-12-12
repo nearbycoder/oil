@@ -410,6 +410,15 @@ def test_expressions():
     compare(b'[0,1,2]', "-c", "[label $x | .[] | if . == 9 then break $x else . end]")
     compare(br'["true","{\"k\":0}","bad"]', "-c", "map(try fromjson catch false)")
     compare(b'1\n{"k":}\n', "-nc", "[input, (try input catch type)]")
+    for query in (
+        r'gsub("(?<c>[ab])"; .c | ascii_upcase)',
+        r'gsub("(?<c>[ab])"; "[\(.c | ascii_upcase)]")',
+        r'gsub("(?<c>[ab])"; "\\(.c)")',
+        r'sub("(?<c>[ab])"; .c | gsub("a"; "x"))',
+        r'gsub("(?<c>[ab])"; if .c == "a" then ("A","Aa") else "B" end)',
+        r'gsub("(?<c>[ab])"; empty)',
+    ):
+        compare(b'"aXbY"', "-c", query)
     for invalid in (". +", "(.missing", "{a:1, b = 2}", "[1,2}", "map("):
         run = subprocess.run([*RUNNER, OUT / f"ojq-{ARCH}", "-n", invalid], capture_output=True, timeout=5)
         assert run.returncode == 3 and not run.stdout, (invalid, run)

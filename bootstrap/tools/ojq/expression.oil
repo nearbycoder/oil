@@ -392,18 +392,6 @@ fn x_template(n: u64, text: u64, format: u64) -> unit needs { native, stdin } {
     x_op(n, 508, cell(12235), 0, 0)
 }
 
-// The regex engine evaluates interpolations in a different context, using
-// the capture object of the match as input.
-fn x_replacement(text: u64) -> u64 needs { native } {
-    let spell = j_alloc(1);
-    for i in range(cell(text)) {
-        let c = j_get(text, wrap_add(i, 1));
-        if c == 256 { j_append(92) };
-        j_append(if c == 256 { 40 } else { if c == 257 { 41 } else { c } })
-    };
-    x_make(48, j_scalar(4, j_end_text(spell)), 0, 0, 0)
-}
-
 fn x_fold_clause(n: u64, start: u64, end: u64) -> unit needs { native } {
     let bind = x_find(x_next(start), end, 305, 305);
     let name = x_next(bind);
@@ -495,12 +483,7 @@ fn x_decode(n: u64, start: u64, end: u64) -> unit needs { native, stdin } {
             let semi = x_find(args, last, 59, 59);
             let second = x_next(semi);
             let stop = x_find(second, last, 59, 59);
-            let replace = j_is(x_arg(start), "sub") || j_is(x_arg(start), "gsub");
-            let arg2 = if semi >= last { 0 } else {
-                if replace && x_next(second) == stop && cell(second) == 34 {
-                    x_replacement(x_arg(second))
-                } else { x_build(second, stop) }
-            };
+            let arg2 = if semi >= last { 0 } else { x_build(second, stop) };
             x_op(n, 65, x_arg(start), x_build(args, semi), arg2);
             if stop < last {
                 let extra = x_find(x_next(stop), last, 59, 59);
@@ -1810,6 +1793,83 @@ fn x_resume(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, s
     }
 }
 
+// Each result position in a replacement's stream has a separate fragment
+// list. Joining once at the end avoids copying the accumulated prefix for
+// every match. Capture objects are ordinary filter inputs, including inside
+// an interpolation, variable binding or nested substitution.
+fn x_fragments(lists: u64, prefix: u64, stream: u64) -> unit needs { native } {
+    j_set(12228, x_arg(lists));
+    let unused = fold i in range(x_third(stream)) with at = x_arg(stream) {
+        let value = x_arg(at);
+        let current = cell(12228);
+        let fragments = if current == 0 {
+            let row = j_empty(5);
+            j_attach(lists, 0, row);
+            row
+        } else {
+            j_set(12228, cell(current));
+            x_arg(current)
+        };
+        j_attach(fragments, 0, prefix);
+        if cell(value) == 4 {
+            j_attach(fragments, 0, value)
+        } else {
+            if cell(value) != 0 { x_error("expected string replacement") }
+        };
+        cell(at)
+    };
+}
+
+fn x_substitution(f: u64, input: u64, lists: u64, tail: u64) -> unit needs { native } {
+    if x_third(lists) == 0 {
+        x_emit(f, input)
+    } else {
+        let unused = fold i in range(x_third(lists)) with item = x_arg(lists) {
+            let fragments = x_arg(item);
+            let text = j_alloc(1);
+            let copied = fold k in range(x_third(fragments)) with part = x_arg(fragments) {
+                jb_copy(x_arg(x_arg(part)));
+                cell(part)
+            };
+            jb_copy(x_arg(tail));
+            x_emit(f, j_scalar(4, j_end_text(text)));
+            cell(item)
+        };
+    }
+}
+
+fn x_sub(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, stdin, stdout } {
+    x_check(x_right(code) != 0 && x_third(code) != 0);
+    let flags = j_get(code, 4);
+    if state == 0 { x_eval(f, x_right(code), input, 1) };
+    if state == 1 {
+        j_put(f, 6, x_first(cell(12208)));
+        if flags > 1 { x_eval(f, flags, input, 2) }
+    };
+    if cell(12207) == f {
+        if state == 3 {
+            let literal = j_get(f, 7);
+            x_fragments(j_get(f, 8), x_arg(literal), cell(12208));
+            j_put(f, 7, cell(cell(literal)))
+        } else {
+            let options = if state == 2 { x_first(cell(12208)) } else { 0 };
+            let plan = jr_replacement_plan(x_arg(code), input, j_get(f, 6), options);
+            if plan == 0 { x_error("invalid regular expression") } else {
+                j_put(f, 7, x_arg(plan));
+                j_put(f, 8, j_empty(5))
+            }
+        };
+        if cell(12209) == 0 {
+            let part = j_get(f, 7);
+            if cell(part) == 0 {
+                x_substitution(f, input, j_get(f, 8), x_arg(part))
+            } else {
+                x_eval(f, x_third(code), x_arg(cell(part)), 3)
+            }
+        }
+    }
+}
+
 fn x_regex_call(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, stdin, stdout } {
     if state != 0 { j_put(f, wrap_add(5, state), x_first(cell(12208))) };
     let position = wrap_add(2, state);
@@ -1956,7 +2016,7 @@ fn x_dispatch(f: u64, code: u64, input: u64, state: u64) -> unit needs { native,
         if j_is(name, "setpath") || j_is(name, "delpaths") { j_set(12236, 3) };
         if j_is(name, "combinations") { j_set(12236, 4) };
         if j_is(name, "test") || j_is(name, "match") || j_is(name, "capture")
-                || j_is(name, "sub") || j_is(name, "gsub") || j_is(name, "scan")
+                || j_is(name, "scan")
                 || j_is(name, "splits") || (j_is(name, "split") && x_third(code) != 0) {
             j_set(12236, 5)
         };
@@ -1965,6 +2025,7 @@ fn x_dispatch(f: u64, code: u64, input: u64, state: u64) -> unit needs { native,
         if j_is(name, "INDEX") { j_set(12236, 8) };
         if j_is(name, "JOIN") { j_set(12236, 9) };
         if j_is(name, "walk") { j_set(12236, 10) };
+        if j_is(name, "sub") || j_is(name, "gsub") { j_set(12236, 11) };
         let kind = cell(12236);
         if kind == 0 { x_call(f, code, input, state) };
         if kind == 1 { x_paths(f, code, input, state) };
@@ -1978,6 +2039,7 @@ fn x_dispatch(f: u64, code: u64, input: u64, state: u64) -> unit needs { native,
             }
         };
         if kind == 5 { x_regex_call(f, code, input, state) };
+        if kind == 11 { x_sub(f, code, input, state) };
         if kind == 8 { x_index(f, code, input, state) };
         if kind == 9 { x_join(f, code, input, state) };
         if kind == 10 { x_walk(f, code, input, state) };
