@@ -477,6 +477,9 @@ def verify(tmp, arch, runner):
         cases.append((b'fn main()->unit needs{stdout}{write("' + b'a' * size + b'")}',
                       0, (), b'a' * size))
     cases.extend([
+        (b"fn main()->unit needs{stdout}{write(-2)}", 0, (), b"-2"),
+        (Path("../../tests/signed-native/temperature.oil").read_bytes(), 0, (),
+         b"-15\n5\n20\n-500\n500\n-9223372036854775807\n9223372036854775806\n"),
         (Path("../../../examples/variants.oil").read_bytes(), 0, (), b"true\nfalse\n"),
         (b"record Pair(lo:u64,hi:u64);fn upper(p:Pair,)->result{ok(p.hi)}"
          b"fn main()->unit needs{stdout}{let p=Pair(1,18446744073709551615,);"
@@ -587,7 +590,8 @@ def verify(tmp, arch, runner):
         b"fn main()->u64{0}",
         b"fn main()->unit needs{stdout}{print(1) print(2)}",
         b"fn main()->unit needs{stdout}{println(1)}",
-        b"fn main()->unit needs{stdout}{write(-2)}",
+        b"fn main()->unit needs{stdout}{write(-9223372036854775809)}",
+        b"fn f(x:i64)->i64{x+1}fn main()->unit{}",
         b"fn main()->unit needs{stdout}{print(18446744073709551616)}",
         b'fn main()->unit needs{stdout}{print("',
         b'fn main()->unit needs{stdout}{print("\\x00")}',

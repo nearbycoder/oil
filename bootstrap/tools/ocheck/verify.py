@@ -26,6 +26,9 @@ OPTION = b"fn f()->option<u64>{some(5)}fn main()->unit{let x=match f(){some(n){n
 LOCAL_OPTION = b"fn main()->unit{let x=some(3);let y=match x{some(n){9/n}none{0}};}"
 SLICE = b"fn f(borrow s:slice)->u64{slice_len(s)}fn main()->unit{let n=f(packed_slice(0,1));}"
 LOCAL_SLICE = b"fn main()->unit{let n=slice_len(packed_slice(33554432,0));}"
+SIGNED_ARG = b"fn f(n:i64[-2..=3])->bool{n<1}fn main()->unit{let x=f(-2);}"
+SIGNED_RETURN = b"fn f()->i64{-7}fn main()->unit{let x=f();}"
+SIGNED_LOCAL = b"fn f()->bool{let x:i64=-4;x/2<0}fn main()->unit{let x=f();}"
 FIELD = b"record R(n:u64);fn f(r:R)->u64{if r.n>0{6/r.n}else{0}}fn main()->unit{let n=f(R(2));}"
 VALID = [
     TINY,
@@ -46,6 +49,9 @@ VALID = [
     LOCAL_OPTION,
     SLICE,
     LOCAL_SLICE,
+    SIGNED_ARG,
+    SIGNED_RETURN,
+    SIGNED_LOCAL,
     FIELD,
     FORWARD,
     USER_RESET,
@@ -65,6 +71,8 @@ INVALID = [
     CALLBACK.replace(b"x/2", b"x/0"),
     LOCAL_OPTION.replace(b"some(3)", b"some(0)"),
     LOCAL_SLICE.replace(b"33554432,0", b"33554432,1"),
+    SIGNED_ARG.replace(b"f(-2)", b"f(-3)"),
+    SIGNED_LOCAL.replace(b"x/2", b"x/0"),
     FIELD.replace(b"r.n>0", b"r.n<1"),
     b"fn main()->unit{let a=A(1);}",
     b"fn f(x:u8)->u16{x}fn main()->unit{let a=f(256);}",
@@ -197,6 +205,17 @@ def edit_cases(x64):
     ]:
         yield from [(base, 3), (source, 0), (source, 0),
                     (source.replace(old, new), 0), (base, 0)]
+    # A signed parameter is indexed. A signed return alone also excludes
+    # reuse. An i64 inside an ordinary scalar body needs no extra tables.
+    for source, old, new in [
+        (SIGNED_ARG, b"f(-2)", b"f(-1)"), (SIGNED_RETURN, b"-7", b"-8"),
+    ]:
+        yield from [(source, 0), (source, 0), (source.replace(old, new), 0)]
+    yield from [
+        (SIGNED_LOCAL, 0), (SIGNED_LOCAL, 2),
+        (SIGNED_LOCAL.replace(b"x/2", b"x/3"), 1),
+        (SIGNED_LOCAL.replace(b"x/2", b"x/0"), None), (SIGNED_LOCAL, 0),
+    ]
     # The final callback receiver leaves cell 124 set. A subsequent
     # diagnostic must not restart the previous frame as a pending retry.
     last_receiver = b"fn main()->unit{}fn apply(f:fn()->unit)->unit{f()}"

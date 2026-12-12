@@ -79,7 +79,9 @@ For example, send these frames in order to `ocheck --stats`.
 
 - Only functions with unsigned, boolean or byte-string parameters and
   results, or a unit result, are eligible. Narrow unsigned types, bounds,
-  declared effects and forward calls work. Constants, records, enums,
+  declared effects and forward calls work. An `i64` parameter or return
+  forces a full check. An `i64` local alone permits reuse.
+  Constants, records, enums,
   generics, deferred effect plans, callback parameters and pixel loads or
   stores prevent caching. The checker also skips caching when the program
   uses options or slices only in local expressions. This last test is

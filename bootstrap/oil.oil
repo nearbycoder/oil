@@ -133,6 +133,7 @@ fn source_code(message: bytes) -> bytes needs { native } {
             } else {
                 if equal(message, "possible division by zero") || equal(message, "possible addition overflow") || equal(message, "possible underflow") || equal(message, "possible multiplication overflow") || equal(message, "slice outside workspace") ||
                     equal(message, "empty integer range") || equal(message, "integer bound exceeds type") || equal(message, "integer overflow") || equal(message, "constant outside declared range") ||
+                    equal(message, "i64 literal out of range") || equal(message, "possible i64 overflow") ||
                     equal(message, "argument outside declared range") || equal(message, "return outside declared range") || equal(message, "binding outside declared range") || equal(message, "field outside declared range") {
                     "range"
                 } else {
@@ -1534,7 +1535,7 @@ fn type_parameters() -> unit needs { native, args, stdout } {
 }
 
 // Keep the ordinary decimal signature for scalar parameters. Digit 7
-// indexes a nominal type, specialized result, option, callback or type variable. Digit 9
+// indexes i64, a nominal type, specialized result, option, callback or type variable. Digit 9
 // denotes a borrowed slice. The top 16 bits of the signature metadata
 // index the exact types in parameter order.
 fn parameter_digit(t: u64) -> u64 needs { native, args, stdout } {
@@ -1561,6 +1562,32 @@ fn unsigned_limit(t: u64) -> u64 needs { native } {
             }
         }
     }
+}
+
+// Type 8 uses two's complement in generated code. Flip the sign bit only
+// in the checker so MIN..MAX maps monotonically onto 0..2^64-1. Existing
+// range storage, joins and guard cuts then work for either integer type.
+fn signed_key(bits: u64) -> u64 {
+    bits ^ 9223372036854775808
+}
+
+fn integer_type(t: u64) -> bool {
+    t == 1 || t == 8
+}
+
+// Check the magnitude separately so MIN needs no positive i64 intermediate.
+fn signed_literal(t: u64, n: u64, negative: bool) -> u64 needs { native, args, stdout } {
+    require(n <= (if negative { 9223372036854775808 } else { 9223372036854775807 }),
+        "i64 literal out of range", sub(pos(t), 10000));
+    if negative { sub(9223372036854775808, n) } else { add(9223372036854775808, n) }
+}
+
+fn signed_decimal(negative: bool) -> u64 needs { native, args, stdout } {
+    let t = cursor();
+    must(kind(t) == 2, "expected i64 decimal literal");
+    let key = signed_literal(t, number(t), negative);
+    inc(5);
+    key
 }
 
 // The lexer already separates punctuation and recognizes every pair.
@@ -1689,20 +1716,21 @@ fn endpoint(limit: u64) -> u64 needs { native, args, stdout } {
 // the owning frame before parsing any nested expression or declaration.
 fn typename() -> u64 needs { native, args, stdout } {
     let limit = if token_byte(cursor(), 0) == 117 { unsigned_limit(cursor()) } else { 0 };
+    let signed = limit == 0 && eat("i64");
     set(70, 0);
     set(71, if limit == 0 { 18446744073709551615 } else { limit });
-    if limit != 0 {
-        inc(5);
+    if limit != 0 || signed {
+        if !signed { inc(5) };
         if eat("[") {
-            set(70, endpoint(limit));
+            set(70, if signed { signed_decimal(eat("-")) } else { endpoint(limit) });
             let dots = cursor();
             must(eat(".") && eat(".") && eat("=") && pos(sub(cursor(), 1)) == add(pos(dots), 2), "expected ..=");
             let high = offset();
-            set(71, endpoint(limit));
+            set(71, if signed { signed_decimal(eat("-")) } else { endpoint(limit) });
             require(cell(70) <= cell(71), "empty integer range", high);
             need("]")
         };
-        1
+        if signed { 8 } else { 1 }
     } else {
         if eat("bool") {
             2
@@ -1791,7 +1819,7 @@ fn payload_annotation(optional: bool) -> u64 needs { native, args, stdout } {
     } else {
         // The tag takes one of the eight product registers.
         // A 9-bit nominal payload ID cannot carry record type arguments.
-        require(t != 4 && t != 5 && t != 16 && record_arity(t) == 0 && value_width(t) <= 7 && plain_payload(start),
+        require(t != 4 && t != 5 && t != 8 && t != 16 && record_arity(t) == 0 && value_width(t) <= 7 && plain_payload(start),
             "invalid result payload type", sub(pos(start), 10000))
     };
     t
@@ -1905,7 +1933,7 @@ fn record_declaration() -> unit needs { native, args, stdout } {
         require(field_index(d, key) == 8, "duplicate field", position);
         need(":");
         let t = typename();
-        require(t == 1 || t == 2 || type_variable(t), "expected u64 or bool field", position);
+        require(integer_type(t) || t == 2 || type_variable(t), "expected integer or bool field", position);
         let p = field_slot(d, n);
         set(p, key);
         put(p, 1, t);
@@ -2108,7 +2136,7 @@ fn effects() -> u64 needs { native, args, stdout } {
 
 // Cell 8 holds the address of the current 16-cell continuation, or
 // zero between bodies. The root frame starts one stride above 1721000.
-// Slot 15 carries the expected type for result and option constructors.
+// Slot 15 carries the expected type for constructors and decimal literals.
 // Pop returns the expression type in cell 9 and range in 17..18.
 fn f(k: u64) -> u64 needs { native } {
     cell(wrap_add(cell(8), k))
@@ -2901,13 +2929,22 @@ fn header() -> unit needs { native, args, stdout } {
 
 // Finish validating an infix operation before selecting any instruction.
 fn valid_operator(priority: u64) -> bool needs { native, args, stdout } {
+    // Only a bare decimal on the left can acquire its type from the
+    // right. An unsigned constant, local or computed expression cannot.
+    if f(3) == 20 {
+        if cell(9) == 8 {
+            save(3, 8);
+            save(5, signed_literal(sub(f(2), 1), f(5), false));
+            save(6, f(5))
+        } else { save(3, 1) }
+    };
     let t = f(3);
     let message = if priority < 3 {
         if cell(9) == 2 { "" } else { "logical operator expects bool" }
     } else { if t != cell(9) { "operator type mismatch" } else {
         if priority == 3 {
-            if t == 1 || t == 2 { "" } else { "invalid comparison" }
-        } else { if t == 1 { "" } else { "expected u64" } }
+            if integer_type(t) || t == 2 { "" } else { "invalid comparison" }
+        } else { if integer_type(t) { "" } else { "expected u64" } }
     } };
     if len(message) == 0 { true } else { reject_body(message, offset()); false }
 }
@@ -2923,6 +2960,63 @@ fn valid_arithmetic(op: u64, symbol: u64, lo: u64, hi: u64) -> bool needs { nati
         if symbol == 42 && f(6) > 18446744073709551615 / hi { "possible multiplication overflow" } else { "" }
     } else { "" } } } };
     if len(message) == 0 { true } else { reject_body(message, sub(pos(op), 10000)); false }
+}
+
+fn signed_magnitude(key: u64) -> u64 {
+    let zero = 9223372036854775808;
+    if key < zero { sub(zero, key) } else { sub(key, zero) }
+}
+
+fn include_signed(key: u64) -> unit needs { native } {
+    if key < cell(17) { set(17, key) };
+    if key > cell(18) { set(18, key) }
+}
+
+// Check before every operation. Addition and subtraction move an ordered
+// endpoint by a magnitude. A negative product can have one more unit of
+// magnitude than a positive product. Division has already excluded zero
+// and the single overflowing quotient.
+fn signed_corner(symbol: u64, x: u64, y: u64) -> bool needs { native } {
+    let zero = 9223372036854775808;
+    let b = signed_magnitude(y);
+    if symbol == 43 || symbol == 45 {
+        if (symbol == 43) == (y < zero) {
+            if x < b { false } else { include_signed(sub(x, b)); true }
+        } else {
+            if x > sub(18446744073709551615, b) { false } else { include_signed(add(x, b)); true }
+        }
+    } else {
+        let a = signed_magnitude(x);
+        let negative = (x < zero) != (y < zero);
+        let limit = if negative { zero } else { 9223372036854775807 };
+        if b == 0 {
+            include_signed(zero);
+            symbol == 42
+        } else {
+            if symbol == 42 && a > limit / b { false } else {
+                let magnitude = if symbol == 42 { mul(a, b) } else { a / b };
+                include_signed(if negative { sub(zero, magnitude) } else { add(zero, magnitude) });
+                true
+            }
+        }
+    }
+}
+
+// Remainder is discontinuous. Bound its magnitude by both the dividend
+// and |divisor|-1, and keep the dividend's sign. Preserve exact literals.
+fn signed_remainder(a: u64, b: u64, lo: u64, hi: u64) -> unit needs { native } {
+    let zero = 9223372036854775808;
+    let divisor = signed_magnitude(if lo < zero { lo } else { hi });
+    if divisor != 0 {
+        if a == b && lo == hi {
+            let r = signed_magnitude(a) % divisor;
+            include_signed(if a < zero { sub(zero, r) } else { add(zero, r) })
+        } else {
+            let limit = sub(divisor, 1);
+            set(17, if a >= zero { zero } else { if signed_magnitude(a) < limit { a } else { sub(zero, limit) } });
+            set(18, if b <= zero { zero } else { if signed_magnitude(b) < limit { b } else { add(zero, limit) } })
+        }
+    }
 }
 
 fn project_field() -> unit needs { native, args, stdout } {
@@ -2951,6 +3045,8 @@ fn infix() -> unit needs { native, args, stdout } {
     let priority = prec();
     let p = cell(8);
     if priority < cell(wrap_add(p, 1)) {
+        // An unconstrained decimal defaults to u64 at the expression boundary.
+        if cell(9) == 20 { set(9, 1) };
         let popped = put_cell(8, wrap_sub(p, 16));
     } else {
         let op = cell(5);
@@ -2972,7 +3068,7 @@ fn infix() -> unit needs { native, args, stdout } {
             push_value()
         };
         let apply = put_cell(p, 3);
-        expr(wrap_add(priority, 1), 0)
+        expr(wrap_add(priority, 1), if cell(9) == 8 { 8 } else { 0 })
     }
 }
 
@@ -3233,15 +3329,24 @@ fn compact_operand(op: u64, token_index: u64, value: u64, site: u64) -> bool nee
     }
 }
 
-// Native unsigned condition codes. In both sets XOR 1 inverts the test.
+// In both sets XOR 1 inverts the test. EQ and NE are independent of sign.
 fn comparison_code(op: u64) -> u64 needs { native } {
     let c = token_byte(op, 0);
     if c == 61 { if arm() { 0 } else { 4 } } else {
         if c == 33 { if arm() { 1 } else { 5 } } else {
-            if c == 60 {
-                if size(op) == 1 { if arm() { 3 } else { 2 } } else { if arm() { 9 } else { 6 } }
+            if f(3) == 8 {
+                // LT, LE, GT, GE use the signed overflow flag as well as sign.
+                if c == 60 {
+                    if size(op) == 1 { if arm() { 11 } else { 12 } } else { if arm() { 13 } else { 14 } }
+                } else {
+                    if size(op) == 1 { if arm() { 12 } else { 15 } } else { if arm() { 10 } else { 13 } }
+                }
             } else {
-                if size(op) == 1 { if arm() { 8 } else { 7 } } else { if arm() { 2 } else { 3 } }
+                if c == 60 {
+                    if size(op) == 1 { if arm() { 3 } else { 2 } } else { if arm() { 9 } else { 6 } }
+                } else {
+                    if size(op) == 1 { if arm() { 8 } else { 7 } } else { if arm() { 2 } else { 3 } }
+                }
             }
         }
     }
@@ -3259,6 +3364,10 @@ fn comparison(op: u64, value: u64) -> unit needs { native, args, stdout } {
     // A logical operator owns a separate frame and needs its input value
     // on the short-circuit edge, even when the next token is an open brace.
     if (cell(parent) == 7 || cell(parent) == 57) && at_word("{") {
+        // Remember the actual comparison token and operand type until
+        // comparison_guard replaces these slots with the saved interval.
+        put(parent, 5, op);
+        put(parent, 6, f(3));
         if arm() {
             // Skip a full-range B when true. B.cond alone reaches only 1 MiB.
             word(1409286208 | cc)
@@ -3278,6 +3387,52 @@ fn comparison(op: u64, value: u64) -> unit needs { native, args, stdout } {
             code("c00fb6c0")
         }
     }
+}
+
+fn signed_arithmetic(op: u64, symbol: u64) -> unit needs { native, args, stdout } {
+    let at = sub(pos(op), 10000);
+    let lo = cell(17);
+    let hi = cell(18);
+    let division = symbol == 47 || symbol == 37;
+    if !division && symbol != 43 && symbol != 45 && symbol != 42 {
+        reject_body("unsupported i64 operator", at)
+    } else { if division && lo <= 9223372036854775808 && hi >= 9223372036854775808 {
+        reject_body("possible division by zero", at)
+    } else { if division && f(5) == 0 && hi == 9223372036854775807 {
+        // Reject MIN / -1 and MIN % -1 on both CPUs, including ARM64.
+        reject_body("possible i64 overflow", at)
+    } else {
+        result_type(8);
+        set(17, 18446744073709551615);
+        set(18, 0);
+        // For +, -, *, and truncating / on one side of zero, extrema
+        // occur at corners of the two operand intervals.
+        let safe = if symbol == 37 {
+            signed_remainder(f(5), f(6), lo, hi);
+            true
+        } else {
+            signed_corner(symbol, f(5), lo) && signed_corner(symbol, f(5), hi) &&
+            signed_corner(symbol, f(6), lo) && signed_corner(symbol, f(6), hi)
+        };
+        if !safe { reject_body("possible i64 overflow", at) } else {
+            if division {
+                pop_left();
+                // CQO and IDIV on x64. SDIV and, for remainder, MSUB on ARM64.
+                if symbol == 47 {
+                    ins("4889c74889c8489948f7ff", "200cc09a")
+                } else {
+                    ins("4889c74889c8489948f7ff4889d0", "220cc09a4084009b")
+                }
+            } else {
+                // Checked +, - and * use the same bit operations for
+                // either sign. Reuse only a verified one-token operand.
+                if !(cursor() == add(op, 2) && compact_operand(symbol, add(op, 1), signed_key(lo), f(7))) {
+                    binary(symbol)
+                }
+            };
+            state(2)
+        }
+    } } }
 }
 
 fn apply_operator(op: u64, priority: u64, symbol: u64) -> unit needs { native, args, stdout } {
@@ -3337,7 +3492,7 @@ fn apply_operator(op: u64, priority: u64, symbol: u64) -> unit needs { native, a
             }
         };
         if priority <= 4 {
-            comparison(op, lo)
+            comparison(op, if f(3) == 8 { signed_key(lo) } else { lo })
         } else {
             let one = cursor() == add(op, 2);
             if !(one && (if symbol == 47 || symbol == 37 {
@@ -3365,12 +3520,32 @@ fn by_label(s: bytes) -> u64 needs { native } {
     }
 }
 
+// print/write share the existing stdout and capture paths. If negative,
+// emit '-' and recover the unsigned magnitude from the saved value.
+// NEG here produces 2^63 for MIN, which the decimal writer accepts.
+fn signed_output() -> unit needs { native, args, stdout } {
+    ins("4885c07805", "1f0000f14b000054"); // Skip the branch if negative.
+    let done = branch(false);
+    push_value();
+    immediate(45);
+    push_value();
+    jump(getn(by_label("emit_byte"), 1), true);
+    discard(1);
+    pop_left();
+    ins("4889c848f7d8", "e00301cb");
+    resolve(done)
+}
+
 fn callee() -> u64 needs { native, args, stdout } {
     let d = f(14);
     if d == 0 && (is_at(f(2), "print") || is_at(f(2), "write")) {
         let t = f(2);
+        if f(3) == 8 {
+            signed_output();
+            save(3, 1)
+        };
         let sig = f(3);
-        must(sig == 1 || sig == 3, "expected bytes or u64");
+        must(sig == 1 || sig == 3, "expected bytes or u64 or i64");
         if is_at(t, "print") {
             by_label(if sig == 1 {
                 "print1"
@@ -3593,6 +3768,7 @@ fn write_scalar_type(t: u64) -> unit needs { native, stdout } {
     if t == 4 { write("unit") };
     if t == 5 { write("result") };
     if t == 6 { write("slice") };
+    if t == 8 { write("i64") };
     if t == 9 { write("borrow slice") }
 }
 
@@ -4095,7 +4271,9 @@ fn argument_expr(record_type: u64) -> unit needs { native, args, stdout } {
             // continuation active so loop exits see pending overrides.
             save(11, cursor())
         } else { record_label(record_type) };
-        expr(1, 0)
+        let n = if f(9) == 0 { f(4) } else { f(10) & 7 };
+        let signed = f(11) == 0 && n < getn(record_type, 1) && getn(field_slot(record_type, n), 1) == 8;
+        expr(1, if signed { 8 } else { 0 })
     } else {
         let d = f(14);
         let arity = getn(d, 5) & 255;
@@ -4172,7 +4350,7 @@ fn constructor_argument(d: u64) -> unit needs { native, args, stdout } {
     let field = getn(p, 1);
     if type_variable(field) { infer_argument(field, cell(9)) } else {
         require(cell(9) == field, "record field type mismatch", at);
-        require(field != 1 || fits_bounds(getn(p, 2), getn(p, 3)), "field outside declared range", at)
+        require(!integer_type(field) || fits_bounds(getn(p, 2), getn(p, 3)), "field outside declared range", at)
     }
 }
 
@@ -4211,10 +4389,10 @@ fn no_parameter() -> bool needs { native } {
     } else { f(4) >= (getn(d, 5) & 255) }
 }
 
-fn check_argument_range(mask: u64) -> unit needs { native, args, stdout } {
+fn check_argument_range(mask: u64, expected: u64) -> unit needs { native, args, stdout } {
     if (mask & 1) != 0 {
         let pair = range_pair(f(10));
-        if cell(9) == 1 {
+        if (cell(9) == 1 && expected == 0) || (cell(9) == 8 && expected == 8) {
             require(fits_bounds(cell(pair), getn(pair, 1)), "argument outside declared range", argument_offset())
         };
         save(10, add(f(10), 1))
@@ -4231,6 +4409,7 @@ fn indexed_argument(expected: u64, t: u64) -> unit needs { native, args, stdout 
             infer_argument(expected, t)
         } else {
             if type_variable(t) { argument_error("type argument mismatch", sub(pos(f(2)), 10000)) };
+            if expected == 8 && t != 8 { argument_error("expected i64 argument", argument_offset()) };
             product_argument(expected, t);
             push_fields(type_width(t))
         };
@@ -4253,9 +4432,9 @@ fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
             } }
         };
         let mask = cell(wrap_add(p, 9));
-        if mask != 0 { check_argument_range(mask) };
         let expected = if cell(wrap_add(p, 12)) == 0 { 0 } else { cell(wrap_add(p, 11)) };
-        let digit = if expected != 0 || (t > 6 && t != 9) {
+        if mask != 0 { check_argument_range(mask, expected) };
+        let digit = if expected != 0 || (t > 6 && t != 8 && t != 9) {
             indexed_argument(expected, t);
             7
         } else {
@@ -4297,12 +4476,12 @@ fn variant_payload() -> unit needs { native, args, stdout } {
 // Keep the last literal and the last local separately. A one-token
 // operand can only match its own entry, and a direct comparison can
 // reuse both entries in either order without resolving the names again.
-fn integer_literal(t: u64, value: u64) -> unit needs { native, args, stdout } {
+fn integer_literal(t: u64, value: u64, ty: u64) -> unit needs { native, args, stdout } {
     let token_id = put_cell(1718790, t);
     let number_value = put_cell(1718791, value);
     immediate(value);
     let origins = put_cell(1718785, 0);
-    let ty = put_cell(9, 1);
+    let actual = put_cell(9, ty);
     let low = put_cell(17, value);
     let high = put_cell(18, value);
     if must_use() { both_paths(pending()) }
@@ -4337,7 +4516,9 @@ fn simple(t: u64, c: u64) -> unit needs { native, args, stdout } {
     let next = put_cell(5, wrap_add(t, 1));
     let k = kind(t);
     if k == 2 {
-        integer_literal(t, number(t))
+        // Temporary type 20 lets an unannotated decimal on the left
+        // take its type from the right. Named constants stay unsigned.
+        integer_literal(t, number(t), 20)
     } else { if k == 3 {
         literal(t);
         result_type(3)
@@ -4348,7 +4529,7 @@ fn simple(t: u64, c: u64) -> unit needs { native, args, stdout } {
         let d = if cell(97) != 0 && c >= 65 && c <= 90 && at_word(".") { record_find(t) } else { 0 };
         if constant != 0 {
             if at_word("(") { stop("constant is not callable", sub(pos(t), 10000)) };
-            integer_literal(t, getn(constant, 1))
+            integer_literal(t, getn(constant, 1), 1)
         } else { if (c == 116 && is_at(t, "true")) || (c == 102 && is_at(t, "false")) {
             immediate(if c == 116 { 1 } else { 0 });
             result_type(2);
@@ -4379,7 +4560,22 @@ fn prefix() -> unit needs { native, args, stdout } {
     // expressions are ordinary names or literals.
     let t = cell(5);
     let c = packed_get(pos(t));
-    if c == 33 && eat("!") {
+    if (c == 45 && eat("-")) || (f(15) == 8 && kind(t) == 2) {
+        if kind(cursor()) == 2 {
+            let token_id = put_cell(1718790, cursor());
+            let key = signed_decimal(c == 45);
+            let bits = signed_key(key);
+            let number_value = put_cell(1718791, bits);
+            immediate(bits);
+            result_type(8);
+            set(17, key);
+            set(18, key)
+        } else {
+            save(2, t);
+            state(59);
+            expr(10, 8)
+        }
+    } else { if c == 33 && eat("!") {
         state(4);
         expr(10, 0)
     } else {
@@ -4428,7 +4624,7 @@ fn prefix() -> unit needs { native, args, stdout } {
                 }
             }
         }
-    }
+    } }
 }
 
 // Slots 5..6 save the incoming interval and 7..8 hold the else arm's.
@@ -4474,27 +4670,29 @@ fn split_guard(bounds: u64, op: u64, n: u64, reversed: bool) -> unit needs { nat
 
 // Only a whole comparison against an integer literal or constant proves
 // a bound. The other operand must be one local or its direct field.
-// The checked integer operand forces the other side to be u64, including
-// when it comes from a specialized generic field.
+// Use the checked comparison itself to separate the two token spans.
+// In particular, never mistake a subtraction for the sign of a literal.
 fn comparison_guard() -> unit needs { native } {
     let start = f(12);
     save(12, 0);
-    let field = cursor() == add(start, 5);
-    if field || cursor() == add(start, 3) {
-        let name = cell(48);
-        let integer = cell(1718790);
-        let reversed = integer == start && name == add(start, 2);
-        let direct = name == start && integer == sub(cursor(), 1);
-        // Exclude compound expressions such as x+1 by matching both
-        // operand tokens and the dot of a direct projection.
-        if (direct || reversed) && (!field || is_at(add(name, 1), ".")) {
+    if f(2) != 0 && integer_type(f(6)) {
+        let op = f(5);
+        let reversed = cell(48) > op;
+        let name = if reversed { add(op, 1) } else { start };
+        let end = if reversed { cursor() } else { op };
+        let field = end == add(name, 3) && is_at(add(name, 1), ".");
+        let first = if reversed { start } else { add(op, 1) };
+        let last = sub(if reversed { op } else { cursor() }, 1);
+        let negative = f(6) == 8 && last == add(first, 1) && is_at(first, "-");
+        if cell(48) == name && (field || end == add(name, 1)) &&
+            (first == last || negative) && cell(1718790) == last {
             let v = cell(49);
             let bounds = if field {
                 let d = record_base(getn(v, 1));
                 field_bounds(v, field_index(d, add(name, 2)))
             } else { add(v, 3) };
-            let op = if reversed { add(start, 1) } else { sub(cursor(), 2) };
-            split_guard(bounds, op, cell(1718791), reversed)
+            let bits = cell(1718791);
+            split_guard(bounds, op, if f(6) == 8 { signed_key(bits) } else { bits }, reversed)
         }
     }
 }
@@ -4593,12 +4791,18 @@ fn conditional(s: u64) -> unit needs { native, args, stdout } {
                 if eat("else") {
                     if must_use() { next_arm() };
                     if f(12) != 0 { guard_arm(true, f(7), f(8)) };
+                    // A bare decimal ending the then arm can also take
+                    // its type from a signed else arm. Slot 9 is free
+                    // after the while case. Slot 14 holds result obligations.
+                    let last = sub(cursor(), 3);
+                    save(9, if cell(9) == 1 && kind(last) == 2 &&
+                        (is_at(sub(last, 1), "{") || is_at(sub(last, 1), ";")) { last } else { 0 });
                     save(3, cell(9));
                     save_bounds();
                     save(4, branch(false));
                     resolve(f(2));
                     state(9);
-                    block(f(15))
+                    block(if cell(9) == 8 { 8 } else { f(15) })
                 } else {
                     must(cell(9) == 4, "missing else");
                     if must_use() { both_paths(pending() | f(13)) };
@@ -4611,6 +4815,11 @@ fn conditional(s: u64) -> unit needs { native, args, stdout } {
                 // Return the body's type and bounds to the enclosing match.
                 set(8, sub(cell(8), 16))
             } else {
+                if f(9) != 0 && cell(9) == 8 {
+                    save(3, 8);
+                    save(10, signed_literal(f(9), f(10), false));
+                    save(11, f(10))
+                };
                 must(cell(9) == f(3), "branches have different types");
                 if must_use() { join_arms() };
                 merge_bounds();
@@ -4738,7 +4947,7 @@ fn statements(s: u64) -> unit needs { native, args, stdout } {
             // An annotation may check the slice type but cannot erase a loan.
             if f(3) != 0 && f(3) != cell(9) && !(f(3) == 6 && cell(9) == 9) {
                 reject_body("binding type mismatch", offset())
-            } else { if f(3) == 1 && !fits_bounds(f(4), f(5)) {
+            } else { if integer_type(f(3)) && !fits_bounds(f(4), f(5)) {
                 reject_body("binding outside declared range", sub(pos(f(2)), 10000))
             } else {
                 let slot = cell(7);
@@ -4796,7 +5005,7 @@ fn loop_start() -> unit needs { native, args, stdout } {
     if f(4) == 1 {
         // Preserve the entire value across both the empty and back edges.
         must(cell(9) != 9, "cannot fold borrowed slice");
-        must(cell(9) == 1 || cell(9) == 2 || cell(9) == 6 || type_variable(cell(9)) || is_product(cell(9)), "invalid accumulator");
+        must(integer_type(cell(9)) || cell(9) == 2 || cell(9) == 6 || type_variable(cell(9)) || is_product(cell(9)), "invalid accumulator");
         save(8, cell(9));
         let slot = add(index, 2);
         bind_value(f(5), cell(9), slot, cell(1718785));
@@ -4919,8 +5128,27 @@ fn other_step(s: u64) -> unit needs { native, args, stdout } {
         let op = f(2);
         let priority = f(4);
         let symbol = token_byte(op, 0);
-        if valid_operator(priority) && (priority <= 4 || valid_arithmetic(op, symbol, cell(17), cell(18))) {
-            apply_operator(op, priority, symbol)
+        if valid_operator(priority) {
+            if priority > 4 && f(3) == 8 {
+                signed_arithmetic(op, symbol)
+            } else {
+                if priority <= 4 || valid_arithmetic(op, symbol, cell(17), cell(18)) {
+                    apply_operator(op, priority, symbol)
+                }
+            }
+        }
+    };
+    if s == 59 {
+        let at = sub(pos(f(2)), 10000);
+        if cell(9) != 8 { reject_body("negation expects i64", at) } else {
+            let lo = cell(17);
+            if lo == 0 { reject_body("possible i64 overflow", at) } else {
+                // Reflect the interval around the ordered key for zero.
+                set(17, add(sub(18446744073709551615, cell(18)), 1));
+                set(18, add(sub(18446744073709551615, lo), 1));
+                ins("48f7d8", "e00300cb");
+                state(2)
+            }
         }
     };
     if s == 4 {
@@ -4971,7 +5199,7 @@ fn finish_body() -> unit needs { native, args, stdout } {
     let ret = cell(wrap_add(root, 4));
     if must_use() { let parameters = leave_results(0, pending()); };
     if cell(9) != ret { reject_body("return type mismatch", wrap_sub(pos(name), 10000)) } else {
-        if ret == 1 && !fits_bounds(cell(wrap_add(root, 6)), cell(wrap_add(root, 7))) {
+        if integer_type(ret) && !fits_bounds(cell(wrap_add(root, 6)), cell(wrap_add(root, 7))) {
             reject_body("return outside declared range", wrap_sub(pos(name), 10000))
         } else { if cell(1718803) != 0 {
             reject_body(discard_message(), sub(pos(cell(1718803)), 10000))

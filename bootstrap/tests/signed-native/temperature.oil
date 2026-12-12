@@ -1,0 +1,32 @@
+// Readings and corrections are in tenths of a degree.
+record Reading(value: i64[-500..=500], channel: u8);
+
+fn main() -> unit needs { stdout } {
+    let sample = Reading(channel: 7, value: -15);
+    let adjusted = Reading(value: correct(sample.value, 20), ..sample);
+    print(sample.value);
+    print(adjusted.value);
+    print(distance(sample, adjusted));
+    print(correct(-490, -20));
+    print(correct(490, 20));
+    print(toward_zero(-9223372036854775808));
+    print(toward_zero(9223372036854775807))
+}
+
+fn correct(x: i64[-500..=500], offset: i64[-20..=20]) -> i64[-500..=500] {
+    let sum = x + offset;
+    if sum < -500 { -500 } else {
+        if sum > 500 { 500 } else { sum }
+    }
+}
+
+fn distance(a: Reading, b: Reading) -> i64[0..=1000] {
+    let delta = a.value - b.value;
+    if delta < 0 { -delta } else { delta }
+}
+
+fn toward_zero(x: i64) -> i64 {
+    if x < 0 { x + 1 } else {
+        if x > 0 { x - 1 } else { 0 }
+    }
+}
