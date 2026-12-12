@@ -873,15 +873,14 @@ fn clear_match_jumps(state: u64, count: u64) -> unit needs { native } {
     for i in range(add(count, 2)) { set(add(add(state, 5), i), 0) }
 }
 
-// A none arm has no binding. An inner match can start at the same local
-// count, so index by depth. Statement matches have no expression frame
+// A none or wildcard arm has no binding. An inner match can start at the
+// same local count, so index by depth. Statement matches have no expression frame
 // and stay live while expressions in their arms use the other stack.
 // Store incoming bounds, subject type, counts of unseen and uncovered tags,
 // the exit chain, the last tag mismatch and up to eight guard continuations.
 fn start_match(subject: u64) -> u64 needs { native } {
     require(has_tag_byte(subject) || is_enum(subject), "match requires result, option or enum");
     need("{");
-    require(cell(16) < 64, "local slot limit");
     let state = if cell(19) == 0 {
         add(572000, mul(sub(cell(22), 1), 15))
     } else { add(269000, mul(sub(cell(19), 1), 15)) };
@@ -890,7 +889,6 @@ fn start_match(subject: u64) -> u64 needs { native } {
     set(add(state, 2), subject);
     set(add(state, 3), count); set(add(state, 4), count);
     clear_match_jumps(state, count);
-    if is_enum(subject) && count > 1 { enqueue(8, enum_tag(subject), 1) };
     state
 }
 
@@ -902,21 +900,59 @@ fn test_tag(state: u64, subject: u64, tag: u64) -> unit needs { native } {
     let miss = add(state, 6);
     if cell(miss) != 0 { finish_jump(cell(miss)) };
     let unseen = add(state, 3);
+    if is_enum(subject) && cell(unseen) == arity(subject) && cell(unseen) > 1 {
+        enqueue(8, enum_tag(subject), 1)
+    };
     set(unseen, sub(cell(unseen), 1));
     if cell(unseen) != 0 {
         set(miss, cell(3));
         enqueue(if is_enum(subject) { 17 } else { if tag == 0 { 14 } else { 16 } }, 0, tag)
-    }
+    } else { set(miss, 0) }
 }
 
-// A tag entry is zero until seen, one after an unconditional arm,
-// otherwise the pending false branch plus two. Return the entry to fill
-// when the guard expression finishes, or zero for an unguarded body.
+// A wildcard has no payload. Resolve the mismatch for unseen tags and
+// each open guard chain before parsing the shared body. A zero subject
+// marks the match as closed to further arms.
+fn wildcard_arm(state: u64, subject: u64, at: u64) -> unit needs { native } {
+    require_at(is_enum(subject), "wildcard arm requires enum", at);
+    require_at(cell(add(state, 4)) != 0, "unreachable wildcard arm", at);
+    skip();
+    let after = cell(0);
+    require_at(!eat("if"), "wildcard arm cannot have a guard", after);
+    require(peek(0) != 40, "wildcard arm takes no payload");
+    let miss = cell(add(state, 6));
+    if miss != 0 { finish_jump(miss) };
+    for i in range(arity(subject)) {
+        let prior = cell(add(add(state, 7), i));
+        if prior > 1 { finish_jump(sub(prior, 2)) }
+    };
+    set(add(state, 2), 0);
+    set(add(state, 4), 0)
+}
+
 fn match_arm(state: u64, proof: u64) -> u64 needs { native } {
     set(proof, 0);
     let subject = cell(add(state, 2));
     skip();
     let at = cell(0);
+    let wildcard = eat("_");
+    require_at(subject != 0, if wildcard { "duplicate wildcard arm" } else { "wildcard arm must be last" }, at);
+    if wildcard {
+        wildcard_arm(state, subject, at);
+        0
+    } else { named_arm(state, subject, at) }
+}
+
+// A tag entry is zero until seen, one after an unconditional arm,
+// otherwise the pending false branch plus two. Return the entry to fill
+// when the guard expression finishes, or zero for an unguarded body.
+fn named_arm(state: u64, subject: u64, at: u64) -> u64 needs { native } {
+    if has_tag_byte(subject) && cell(add(state, 4)) == 0 {
+        if is_option(subject) {
+            require_at(!eat("some") && !eat("none"), "duplicate match arm", at)
+        };
+        require(false, "too many match arms")
+    };
     let tag = match_tag(subject);
     let entry = add(add(state, 7), tag);
     let prior = cell(entry);
@@ -973,12 +1009,6 @@ fn next_arm(state: u64) -> bool needs { native } {
         finish_jumps(add(state, 5));
         false
     } else {
-        let subject = cell(add(state, 2));
-        if is_option(subject) && cell(add(state, 4)) == 0 {
-            let at = cell(0);
-            require_at(!eat("some") && !eat("none"), "duplicate match arm", at)
-        };
-        require(is_enum(subject) || cell(add(state, 4)) != 0, "too many match arms");
         link_jump(add(state, 5));
         true
     }

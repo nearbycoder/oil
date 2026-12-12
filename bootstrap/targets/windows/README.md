@@ -23,6 +23,7 @@ bootstrap/seeds/oil-linux-x64 build "$p/source.oil" "$p/expressions.oil" "$p/sta
 "$d/oil-pe" build "$p/narrow.oil" -o "$d/narrow.exe"
 "$d/oil-pe" build "$p/enums.oil" -o "$d/enums.exe"
 "$d/oil-pe" build bootstrap/tests/match-guards/pass/order.oil -o "$d/guards.exe"
+"$d/oil-pe" build bootstrap/tests/wildcards/pass/order.oil -o "$d/wildcards.exe"
 "$d/oil-pe" build "$p/options.oil" -o "$d/options.exe"
 "$d/oil-pe" build "$p/try.oil" -o "$d/pairs.exe"
 "$d/oil-pe" build "$p/wide-results.oil" -o "$d/wide-results.exe"
@@ -301,25 +302,28 @@ fn show(reading: Reading) -> unit needs { stdout } {
 The example prints `42`, `21`, `18446744073709551615` and `offline` on
 separate lines. The third value uses all 64 bits of the payload.
 
-Both statement and value matches evaluate the subject once. Each variant
-needs one unconditional arm. You can put any number of guarded arms for
-that variant before it, interleaved with other variants. Only guards for
-the selected variant run, in source order. The first true guard selects
-its body. If all fail, the unconditional arm runs.
+Both statement and value matches evaluate the subject once. Only guards
+for the selected variant run, in source order. The first true guard selects
+its body. Each variant needs an unconditional arm after its guards, or a
+final `_ { ... }` to handle all remaining cases. This includes variants
+with no named arm and those whose guards all failed.
 
 ```oil
 fn seconds_for_84(reading: Reading) -> u64 {
     match reading {
         Reading.Rate(n) if n != 0 { 84 / n }
         Reading.Timed(sample) if sample.count == 84 { sample.seconds }
-        Reading.Rate(zero) { 0 }
-        Reading.Timed(other) { 0 }
-        Reading.Missing(reason) { 0 }
+        _ { 0 }
     }
 }
 ```
 
-The payload binding is visible in its boolean guard and body. A direct
+The [wildcard](../../tests/wildcards/pass/order.oil) can be the only arm,
+even with all 64 local slots in use. It binds no payload, takes no guard
+and must come last. The checker rejects it if every variant already has
+an unconditional arm. Options and results still require both named arms.
+
+A named arm's payload is visible in its boolean guard and body. A direct
 integer comparison can narrow the bounds of the payload or an outer
 local in that body. Here `n != 0` proves that division is safe. Later
 arms inherit no proof from a failed guard. The checker verifies types
@@ -655,7 +659,9 @@ Unused words are zero. Dispatch tests each distinct tag at most once.
 The last remaining tag needs no comparison. The first arm for a tag
 copies its payload into local slots. A false guard jumps to the next
 arm for that tag, which reuses the same words even if the guard computed
-another enum in the shared value area.
+another enum in the shared value area. With a final wildcard, the last
+failed guard for each uncovered tag and any unmatched tags branch to
+the same body. A lone wildcard skips the tag load and payload copy.
 Constructors and these calls share a limit of 128 live argument words
 across nested expressions. A record or enum return copies the value to a
 dedicated eight-word area in the caller, separate from pending arguments
@@ -712,6 +718,12 @@ nested matches, loop transfers, bounds and diagnostics. Its generated
 case interleaves eight variants with seven-field payloads at the 64-slot
 limit. Extra cases overwrite the value area in a guard and reuse the
 last local slot across successive matches.
+The [wildcard suite](../../tests/wildcards) checks all 216 combinations
+of tag, guard outcome and number of open guard chains. It also exercises
+nested matches at the slot limit, guard proofs, loop exits and invalid
+patterns. Windows reports a missing stdout effect by name and rejects
+`result<E, bytes>` at the unsupported enum payload. The verifier also
+checks wildcard rejection with a supported `result<u64, bytes>`.
 
 The [constant suite](../../tests/const/) covers every pair of operators,
 full-width arithmetic, exact error locations and literal-equivalent PE
@@ -738,7 +750,8 @@ the images in a temporary prefix and checks output and status. It compares
 two successive Windows self-builds against the Linux-generated PE, then
 uses the last Windows stage to compile the packet example and to compile
 and run the rate and label examples, [guard trace](../../tests/match-guards/pass/order.oil),
-imported protocol, constant chain, word counter and host I/O test. It checks
+[wildcard trace](../../tests/wildcards/pass/order.oil), imported protocol,
+constant chain, word counter and host I/O test. It checks
 exclusive creation, Unicode paths, missing inputs,
 later-file diagnostics and the combined source-size boundary.
 
@@ -751,15 +764,15 @@ bootstrap/targets/windows/verify.sh --bundle oil-windows-tests
 
 Copy that directory to a writable location on Windows. In Command Prompt,
 run `verify.cmd`. The script rebuilds the bundled `oil-pe.exe` twice,
-compiles the rate and label examples, guard trace, imported protocol and
-word counter, and checks exclusive output.
+compiles the rate and label examples, guard and wildcard traces, imported
+protocol and word counter, and checks exclusive output.
 It checks each exit code and uses `fc.exe` to compare executables and stdout against expected
 bytes. It exits with status 0 on success. On a mismatch it exits with
 status 1 and leaves the `actual` directory for inspection. Remove that
 directory before retrying.
 
-The bundle includes `records.exe`, `narrow.exe`, `enums.exe`, `guards.exe`, `options.exe`,
-`wide-results.exe` and `typed-results.exe`,
+The bundle includes `records.exe`, `narrow.exe`, `enums.exe`, `guards.exe`, `wildcards.exe`,
+`options.exe`, `wide-results.exe` and `typed-results.exe`,
 their sources and their expected output in the corresponding `.bin` files.
 The other bundled cases cover the no-argument programs and
 `quoted-args.exe "" "two words"`. The latter must preserve

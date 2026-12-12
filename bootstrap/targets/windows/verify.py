@@ -20,6 +20,8 @@ RECORD_TESTS = HERE / "../../tests/records"
 VARIANT_TESTS = HERE / "../../tests/variants"
 MATCH_GUARDS = HERE / "../../tests/match-guards"
 GUARD_TRACE = MATCH_GUARDS / "pass/order.oil"
+WILDCARDS = HERE / "../../tests/wildcards"
+WILDCARD_TRACE = WILDCARDS / "pass/order.oil"
 PORTABLE_RECORDS = HERE / "../../tests/portable/records.oil"
 ENUM_OUTPUT = b"42\n21\n18446744073709551615\noffline\n"
 OPTION_OUTPUT = b"[]\n[group]\n[default]\nmissing\n"
@@ -1132,19 +1134,22 @@ def match_guard_cases(folder):
            f"match E.V7(7){{{arms}}};match E.V7(8){{{arms}}}}}").encode(), b"7\n15\n", 0
 
 
-def match_guard_rejections():
-    failures = MATCH_GUARDS / "fail"
-    # The PE checker names the missing capability or the kind of binding.
-    diagnostics = {
-        "body-effect.oil": b"missing stdout effect",
-        "guard-effect.oil": b"workspace requires native",
-        "shadow.oil": b"duplicate or shadowed local",
-    }
+def match_rejections(suite, diagnostics):
+    failures = suite / "fail"
     rows = (failures / "expected.tsv").read_text().splitlines()
     assert {row.split("\t")[0] for row in rows} == {p.name for p in failures.glob("*.oil")}
     for row in rows:
         name, message = row.split("\t")
         yield (failures / name).read_bytes(), message.encode(), diagnostics.get(name, message.encode())
+
+
+def match_guard_rejections():
+    # The PE checker names the missing capability or the kind of binding.
+    yield from match_rejections(MATCH_GUARDS, {
+        "body-effect.oil": b"missing stdout effect",
+        "guard-effect.oil": b"workspace requires native",
+        "shadow.oil": b"duplicate or shadowed local",
+    })
 
     for body, message in [
         ("fn f(e:E,d:u64)->unit{match e{E.A(n) if d>0{let x=10/d;}E.A(n){}};let y=10/d;}",
@@ -1162,6 +1167,66 @@ def match_guard_rejections():
         yield b"enum E{A(u64)}" + body.encode() + b"fn main()->unit{}", message, message
     yield (b"fn main()->unit{match ok(1){ok(n) if n>0{} ok(n){} err(e){}}}",
            b"{", b"result arms cannot have guards")
+
+
+def wildcard_cases(folder, full_scope):
+    for path in sorted((WILDCARDS / "pass").glob("*.oil")):
+        yield path.read_bytes(), path.with_suffix(".out").read_bytes(), 0
+    # Exercise zero through eight pending guard chains, including the
+    # last distinct tag, which has no outstanding tag mismatch.
+    path = folder / "wildcard-widths.oil"
+    expected = runpy.run_path(str(WILDCARDS / "verify.py"))["widths"](path)
+    yield path.read_bytes(), expected, 0
+
+    # All three matches start at the same local count. Keep the outer
+    # exits live while parsing both statement and expression matches.
+    yield (b"""const Limit:u64=2*3;
+        enum E{A(u64),B(bool),C(bytes)}
+        fn show(e:E,x:option<u64>)->unit needs{stdout}{
+            match e {
+                E.A(n) if n > Limit { print(n) }
+                E.B(b) if b { print(1) }
+                _ {
+                    match e {
+                        E.A(n) if n == Limit { print(42/n) }
+                        _ {
+                            let item:option<u64>=match e {
+                                E.C(s) if len(s)>0 { some(len(s)) }
+                                _ { x }
+                            };
+                            match item { none{print(0)} some(v){print(v)} }
+                        }
+                    };
+                    write("+")
+                }
+            };
+            print(9)
+        }
+        fn main()->unit needs{stdout}{
+            show(E.A(7),none); show(E.A(6),none); show(E.A(0),some(4));
+            show(E.B(false),none); show(E.B(true),none); show(E.C("abc"),none)
+        }""", b"7\n9\n7\n+9\n4\n+9\n0\n+9\n1\n9\n3\n+9\n", 0)
+    yield (b"enum E{A(u64),B(bool)}fn main()->unit needs{stdout}{" + full_scope +
+           b"match E.A(0){_ {match E.B(false){_ {print(x63)}}}}}", b"63\n", 0)
+
+
+def wildcard_rejections(full_scope):
+    yield from match_rejections(WILDCARDS, {
+        "effect.oil": b"missing stdout effect",
+        # The Windows result ABI only permits scalar payloads.
+        "typed-result.oil": b"invalid result payload type",
+    })
+    prefix = b"enum E{A(u64)}fn main()->unit{"
+    for body, message in [
+        (b"let r:result<u64,bytes>=ok(1);match r{_ {}}", b"wildcard arm requires enum"),
+        (b"match some(1){none{}some(n){}_ {}}", b"wildcard arm requires enum"),
+        (b"match E.A(1){_more {}}", b"wrong enum in match"),
+    ]:
+        yield prefix + body + b"}", message, message
+    # A wildcard binds nothing, but named payloads and locals still need space.
+    for body in (b"E.A(n) if true{} _ {}", b"_ {let extra=1;}"):
+        yield (prefix + full_scope + b"match E.A(1){" + body + b"}}",
+               b"too many local slots (limit 64)", b"local slot limit")
 
 
 def typed_result_cases():
@@ -1415,6 +1480,7 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     for name in [*sources, *words, "host-io.oil", "narrow.oil", "enums.oil", "options.oil"]:
         shutil.copyfile(HERE / name, work / name)
     shutil.copyfile(GUARD_TRACE, work / "guards.oil")
+    shutil.copyfile(WILDCARD_TRACE, work / "wildcards.oil")
     shutil.copytree(CONST_TESTS / "protocol", work / "protocol")
 
     def invoke(command, status=0, data=b"", output=b""):
@@ -1443,6 +1509,7 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     narrow = cross_build("narrow", ["narrow.oil"])
     enums = cross_build("enums", ["enums.oil"])
     guards = cross_build("guards", ["guards.oil"])
+    wildcards = cross_build("wildcards", ["wildcards.oil"])
     options = cross_build("options", ["options.oil"])
     root, units = "protocol/main.oil", "protocol/units.oil"
     protocol = cross_build("protocol", [root])
@@ -1515,12 +1582,14 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     invoke([*rebuilt, "build", "host-io.oil", "-o", "io.exe"])
     assert (work / "io.exe").read_bytes() == io
     host_io([wine, "io.exe"], "windows")
-    for name, expected in (("narrow", narrow), ("enums", enums), ("guards", guards), ("options", options)):
+    for name, expected in (("narrow", narrow), ("enums", enums), ("guards", guards),
+                           ("wildcards", wildcards), ("options", options)):
         image = f"rebuilt-{name}.exe"
         invoke([*rebuilt, "build", name + ".oil", "-o", image])
         assert (work / image).read_bytes() == expected
     invoke([wine, "rebuilt-enums.exe"], output=ENUM_OUTPUT)
     invoke([wine, "rebuilt-guards.exe"], output=GUARD_TRACE.with_suffix(".out").read_bytes())
+    invoke([wine, "rebuilt-wildcards.exe"], output=WILDCARD_TRACE.with_suffix(".out").read_bytes())
     invoke([wine, "rebuilt-options.exe"], output=OPTION_OUTPUT)
     invoke([*rebuilt, "build", r"protocol\main.oil", "-o", "rebuilt-protocol.exe"])
     assert (work / "rebuilt-protocol.exe").read_bytes() == protocol
@@ -1567,6 +1636,8 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
                               b"missing match arm"),
                              (b"enum E{A(u64)}\nfn f(e:E)->u64{match e{E.A(n) if n{1} E.A(n){0}}}",
                               b"expected bool"),
+                             (b"enum E{A(u64)}\nfn f(e:E)->u64{match e{_ {1} E.A(n){n}}}",
+                              b"wildcard arm must be last"),
                              (b"fn f()->option<bool>{\r\n  match some(7){none(n){none}some(x){some(true)}}}",
                               b"none takes no payload"),
                              (b"record R(n:u8);enum E{V(R)}\nfn f()->E{E.V(R(256))}",
@@ -1584,7 +1655,7 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     (work / main).write_bytes(b"fn main()->unit{}".ljust(262143))
     (work / part).write_bytes(b"")
     invoke([*rebuilt, "check", main, part])
-    print("Two byte-identical Windows x64 self-rebuilds, narrow integers, guarded enums, options, constants, "
+    print("Two byte-identical Windows x64 self-rebuilds, narrow integers, guarded enums, wildcards, options, constants, "
           "word counter and host I/O passed under Wine")
     return damaged
 
@@ -1598,7 +1669,8 @@ def write_bundle(folder, cases, sources):
         'pushd "%~dp0" || exit /b 1',
         "mkdir actual || exit /b 1",
     ]
-    for name in [*sources, "oil-pe.exe", "count.exe", "word-count.oil", "words.oil", "guards.oil", "protocol.exe"]:
+    for name in [*sources, "oil-pe.exe", "count.exe", "word-count.oil", "words.oil",
+                 "guards.oil", "wildcards.oil", "protocol.exe"]:
         shutil.copyfile(folder.parent / "rebuild" / name, folder / name)
     shutil.copytree(CONST_TESTS / "protocol", folder / "protocol")
     (folder / "protocol.bin").write_bytes(PROTOCOL_OUTPUT)
@@ -1616,21 +1688,17 @@ def write_bundle(folder, cases, sources):
         'if not "%errorlevel%"=="0" goto failed',
         r"fc.exe oil-pe.exe actual\stage3.exe >nul",
         "if errorlevel 1 goto failed",
-        "set test=enums",
-        r".\actual\stage3.exe build enums.oil -o actual\enums.exe",
-        'if not "%errorlevel%"=="0" goto failed',
-        r"fc.exe enums.exe actual\enums.exe >nul",
-        "if errorlevel 1 goto failed",
-        "set test=guards",
-        r".\actual\stage3.exe build guards.oil -o actual\guards.exe",
-        'if not "%errorlevel%"=="0" goto failed',
-        r"fc.exe guards.exe actual\guards.exe >nul",
-        "if errorlevel 1 goto failed",
-        "set test=options",
-        r".\actual\stage3.exe build options.oil -o actual\options.exe",
-        'if not "%errorlevel%"=="0" goto failed',
-        r"fc.exe options.exe actual\options.exe >nul",
-        "if errorlevel 1 goto failed",
+    ])
+    for name in ("enums", "guards", "wildcards", "options"):
+        commands.extend([
+            f"set test={name}",
+            fr".\actual\stage3.exe build {name}.oil -o actual\{name}.exe",
+            'if not "%errorlevel%"=="0" goto failed',
+            fr"fc.exe {name}.exe actual\{name}.exe >nul",
+            "if errorlevel 1 goto failed",
+            fr"del actual\{name}.exe",
+        ])
+    commands.extend([
         "set test=protocol",
         r".\actual\stage3.exe build protocol\main.oil -o actual\protocol.exe",
         'if not "%errorlevel%"=="0" goto failed',
@@ -1652,7 +1720,7 @@ def write_bundle(folder, cases, sources):
         'if not "%errorlevel%"=="0" goto failed',
         r"fc.exe count.bin actual\output.bin >nul",
         "if errorlevel 1 goto failed",
-        r"del actual\stage2.exe actual\stage3.exe actual\count.exe actual\enums.exe actual\guards.exe actual\options.exe",
+        r"del actual\stage2.exe actual\stage3.exe actual\count.exe",
     ])
     for name, image, data, output, status in cases:
         # Keep quoting deterministic across cmd.exe versions and code pages.
@@ -1717,6 +1785,7 @@ def run(folder, host, sources):
         *record_cases(),
         *enum_cases(),
         *match_guard_cases(folder),
+        *wildcard_cases(folder, full_scope),
         ((HERE / "../../result-fold.oil").read_bytes(),
          b"ok 0\nerr 9223372036854775807\nok 42\nerr 2\nerr 7\n", 0),
         ((HERE / "../../bounds.oil").read_bytes(),
@@ -2227,6 +2296,16 @@ def run(folder, host, sources):
         rejected = reject_sources([source])
         assert message in rejected, (program, rejected)
         rejected_guards += 1
+    rejected_wildcards = matched_wildcards = 0
+    for program, expected, message in wildcard_rejections(full_scope):
+        source.write_bytes(program)
+        linux = check_source([seed], 2)
+        rejected = reject_sources([source])
+        assert expected in linux and message in rejected, (program, linux, rejected)
+        if expected == message:
+            assert linux.split()[-1] == rejected.split()[-1], (program, linux, rejected)
+            matched_wildcards += 1
+        rejected_wildcards += 1
     rejected_pairs = 0
     for path, message in typed_rejections():
         rejected = reject_sources([path])
@@ -2261,6 +2340,7 @@ def run(folder, host, sources):
                 for name in ("wide-results", "typed-results", "narrow", "enums", "options")}
     examples[PORTABLE_RECORDS.read_bytes()] = "records"
     examples[GUARD_TRACE.read_bytes()] = "guards"
+    examples[WILDCARD_TRACE.read_bytes()] = "wildcards"
     arg_example = (HERE / "args.oil").read_bytes()
     cases = []
     for index, (program, args, output, status, *streams) in enumerate(good):
@@ -2362,7 +2442,8 @@ def run(folder, host, sources):
         assert b"in file.oil: source read errno 2" in check_source(command, 2)
     if suite.is_dir():
         assert {case[0] for case in cases} >= {
-            "wide-results", "typed-results", "records", "quoted-args", "narrow", "enums", "guards", "options"}
+            "wide-results", "typed-results", "records", "quoted-args", "narrow", "enums",
+            "guards", "wildcards", "options"}
         write_bundle(suite, cases, sources)
         if wine:
             replay = subprocess.run([wine, "cmd", "/d", "/c", "verify.cmd"], cwd=suite,
@@ -2382,6 +2463,8 @@ def run(folder, host, sources):
           "against the Linux compiler")
     print(f"Checked {rejected_options} option rejections, including {matched_options} "
           "diagnostics with matching reasons and byte offsets on Linux")
+    print(f"Checked 216 wildcard dispatch cases and {rejected_wildcards} wildcard rejections, "
+          f"including {matched_wildcards} matching reasons and byte offsets on Linux")
     print(f"Rejected {damaged_host + sum(damaged.values())} damaged PE images without execution")
     print("Windows x64 execution passed under Wine" if wine else "SKIP Wine execution (set WINE)")
 
