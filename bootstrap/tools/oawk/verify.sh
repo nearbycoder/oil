@@ -8,8 +8,13 @@ case "$(uname -sm)" in
 esac
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
-seed="./seeds/oil-linux-$host"
-src=(tools/oawk/{number,regex,records,engine,main}.oil)
+# Use the same source and seed snapshots for both builds even during
+# active development. An edited input between runs is not a compiler mismatch.
+cp tools/oawk/{number,regex,records,engine,main,test_records}.oil "$d/"
+cp "seeds/oil-linux-$host" "$d/"
+if [[ -n $runner ]]; then cp "seeds/oil-linux-$other" "$d/"; fi
+seed="$d/oil-linux-$host"
+src=("$d"/{number,regex,records,engine,main}.oil)
 "$seed" check "${src[@]}"
 cat > "$d/record.expected" <<'EOF'
 3|a:bc:def|a|bc|def
@@ -20,7 +25,7 @@ cat > "$d/record.expected" <<'EOF'
 0|
 EOF
 for cpu in "$host" "$other"; do
-    "$seed" build tools/oawk/regex.oil tools/oawk/records.oil tools/oawk/test_records.oil -o "$d/edit-$cpu" --target "linux-$cpu"
+    "$seed" build "$d/regex.oil" "$d/records.oil" "$d/test_records.oil" -o "$d/edit-$cpu" --target "linux-$cpu"
     if [[ $cpu == "$host" ]]; then
         "$d/edit-$cpu" | cmp - "$d/record.expected"
     elif [[ -n $runner ]]; then
@@ -34,7 +39,7 @@ for cpu in "$host" "$other"; do
 done
 python3 tools/oawk/test.py "$d/$host"
 if [[ -n $runner ]]; then
-    "$runner" "./seeds/oil-linux-$other" build "${src[@]}" -o "$d/from-$other"
+    "$runner" "$d/oil-linux-$other" build "${src[@]}" -o "$d/from-$other"
     cmp "$d/$other" "$d/from-$other"
     python3 tools/oawk/test.py "$runner" "$d/$other"
 fi
