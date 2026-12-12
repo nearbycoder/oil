@@ -112,6 +112,29 @@ def flow():
     yield ['{if ($1=="stop") next; s+=$2} END{print s,NR}'], data
 
 
+def switches():
+    data = rows(["1 a", "01 b", "2", "-1", "a", "abc", "b", "c", "ABc", "x", ""])
+    for body in [
+        'case 1:print "one";break;case -1: print "minus"; break;default:print "else",$1',
+        'case "a":print 1;case "b":print 2;default:print 3',
+        'case 1:case 2:print "number";break;case /[a-z]+/: print $1;break',
+        'default:print "miss";case "x":print "last";break;case "b":print "b"',
+        'case "a":{print "block"; if(NF)break} case 1:print 1;break',
+        'case /ab/:print "abc";break;case /^a/:print "a";break;case /c$/:print "c"',
+        'case 1: switch($2){case "a": print "inner"; break; default:print $2} print "outer";break',
+        'case 1:for(i=0;i<4;i++){if(i==2)break; print i} print "after";break',
+        'case "b":next;case "c":break;default:print NR',
+        'case "":print "empty";break;case 2:default:',
+        '',
+    ]:
+        yield ['{switch($1){' + body + '} print "done",NR}'], data
+    yield ['{switch($1)\n{\ncase "ABc":\n print "hit"\n break\ndefault: print "miss"\n}}'], data
+    yield ['BEGIN{IGNORECASE=1}{switch($1){case "ABC":print 1;break;case /B/:print 2}}'], data
+    yield ['BEGIN{for(i=0;i<6;i++){switch(i){case 1:continue;case 2:break;default:print "other"} print i}}'], data
+    yield ['BEGIN{for(j=0;j<6;j++){switch(i++){case 0:break;case 3:print "three"} print i}}'], data
+    yield ['BEGIN{a[1]=a[2]=a[3]=1;for(k in a){switch(k){case 2:continue;default:break} print k}}'], data
+
+
 def sorting(rng):
     data = rows(f"key{i} {rng.choice(['x', '07', '99', '-12', '1.00', 'word'])}" for i in range(243))
     for by in ["ind_num", "ind_str", "val_num", "val_str", "val_type"]:
@@ -239,7 +262,11 @@ def check(command):
     rng = random.Random(6533)
     env = dict(os.environ, LC_ALL="C")
     count = 0
-    for args, data in itertools.chain(expressions(rng), edited_fields(), types(), numbers(rng), composite_keys(), flow(), ignorecase(), patsplit(), fpat(), fieldwidths(), patterns(rng), formatting(rng), sorting(rng)):
+    for args, data in itertools.chain(
+        expressions(rng), edited_fields(), types(), numbers(rng), composite_keys(), flow(),
+        switches(), ignorecase(), patsplit(), fpat(), fieldwidths(), patterns(rng),
+        formatting(rng), sorting(rng),
+    ):
         expected = subprocess.run(["gawk", *args], input=data, capture_output=True, timeout=15, env=env)
         actual = subprocess.run([*command, *args], input=data, capture_output=True, timeout=20,
                                 env=dict(env, PATH=""))

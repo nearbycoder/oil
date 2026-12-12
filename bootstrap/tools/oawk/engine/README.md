@@ -29,6 +29,11 @@ specialized projection and column-total paths.
   endpoints and can remain active across files.
 * Conditional and counted loops, `do … while`, array iteration, `if`,
   `else`, `break`, `continue`, `next`, `nextfile` and `exit`.
+* `switch (expr)` evaluates its selector once and selects the first matching
+  `case` or the optional `default`. Numeric and string constants use AWK
+  comparison rules. Regex literals match the selector text. Cases fall
+  through until a `break`, which leaves the nearest switch or loop.
+  `continue` always targets the enclosing loop.
 * Variable and field assignment, including indirect fields, compound
   arithmetic, prefix and postfix updates, implicit concatenation,
   comparisons, regular-expression matching, short-circuit Boolean

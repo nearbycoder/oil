@@ -254,6 +254,11 @@ def regex_record_cases():
 
 
 def interpreter_cases():
+    # GNU awk 5.4.1 aborts on unary plus in a case label. Check the
+    # positive literal directly, without invoking that oracle path.
+    signed = run([*sys.argv[1:], '{switch($1){case +2:print "hit";break;default:print "miss"}}'],
+                 b"2\n-2\n02\n")
+    assert (signed.returncode, signed.stdout, signed.stderr) == (0, b"hit\nmiss\nhit\n", b"")
     for script in [
         'BEGIN { print 2^3^2, (2^3)^2, -3^2, (-3)^2, 2^-3 }',
         '{print $1+2}', '{print $1,$1 $2, "[" $3 "]"}',
@@ -729,7 +734,14 @@ def main():
     reject(["sum", "1"], b"decimal scale exceeds 18", b"0.0000000000000000001")
     reject(["sum", "1"], b"exponent exceeds 18", b"1e19")
     reject(["sum", "1"], b"numeric overflow at record 2", b"9e18\n0.5")
-    for invalid in ["{print $1,}", "{print", "BEGIN {continue}", "BEGIN { x = }"]:
+    for invalid in [
+        "{print $1,}", "{print", "BEGIN {continue}", "BEGIN { x = }",
+        'BEGIN{switch(x){case 1:break; case "1":break}}',
+        'BEGIN{switch(x){default:break;default:break}}',
+        'BEGIN{switch(x){case 1:continue}}',
+        'BEGIN{switch(x){case y:print x}}',
+        'BEGIN{switch(x){print x}}',
+    ]:
         result = run([*sys.argv[1:], invalid], b"")
         assert result.returncode != 0 and result.stderr, (invalid, result)
     reject(["{print $1}" + " " * 4096], b"program exceeds 4096")

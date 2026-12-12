@@ -59,6 +59,9 @@ fn ae_word(p: u64, n: u64) -> u64 needs { native } {
     if ae_same(p,n,"nextfile") { ae_set(2300004,314) };
     if ae_same(p,n,"exit") { ae_set(2300004,315) };
     if ae_same(p,n,"delete") { ae_set(2300004,316) };
+    if ae_same(p,n,"switch") { ae_set(2300004,317) };
+    if ae_same(p,n,"case") { ae_set(2300004,318) };
+    if ae_same(p,n,"default") { ae_set(2300004,319) };
     cell(2300004)
 }
 
@@ -749,7 +752,8 @@ fn ae_simple(node: u64, level: u64) -> unit needs { native, stderr } {
     } else {
         if k >= 311 && k <= 314 {
             ae_require(lo == end);
-            if k <= 312 { ae_require(level > 0) };
+            if k == 311 { ae_require(level > 0 || cell(2300046) > 0) };
+            if k == 312 { ae_require(level > 0) };
             if k == 313 { ae_require(cell(2300045) == 1) };
             if k == 314 { ae_require(cell(2300045) == 1 || cell(2300045) == 3) }
         } else {
@@ -805,6 +809,88 @@ fn ae_stmt_push(dest: u64, level: u64) -> unit needs { native, stderr } {
 fn ae_stmt_pop() -> unit needs { native } {
     ae_set(2300042,wrap_sub(cell(2300042),1))
 }
+// Keep literal values with the syntax tree. Scalar labels must be
+// unique by their string spelling, even across string and number tokens.
+fn ae_case_value(node: u64, label: u64) -> unit needs { native, stderr } {
+    let sign = ae_current();
+    if sign == 43 || sign == 45 { ae_inc(2300040); ae_require(ae_current() == 257) };
+    let t = cell(2300040);
+    let k = ae_kind(t);
+    ae_require(k == 257 || k == 258 || k == 259);
+    let value = if k == 257 {
+        let number = ae_at(ae_token(t),4);
+        ae_num(if sign == 45 { an_neg(number) } else { number })
+    } else {
+        ae_value(if k == 259 { 5 } else { 2 },0,ae_first(t),ae_size(t))
+    };
+    let literal = ae_syntax(4);
+    ae_copy(literal,value,4);
+    ae_put(label,1,literal);
+    if k != 259 {
+        let text = ae_text(value);
+        let n = ae_len(text);
+        let key = ae_syntax(n);
+        ae_copy(key,ae_ptr(text),n);
+        ae_put(label,2,key);
+        ae_put(label,3,n);
+        ae_set(2300047,ae_at(node,2));
+        while cell(2300047) != 0 {
+            let other = cell(2300047);
+            if ae_at(other,2) != 0 {
+                ae_require(ae_compare(key,n,ae_at(other,2),ae_at(other,3),false) != 1)
+            };
+            ae_set(2300047,ae_at(other,5))
+        }
+    };
+    ae_inc(2300040)
+}
+
+// A label has two links. Slot 5 visits only labels during dispatch,
+// while slot 4 follows ordinary statements to implement fallthrough.
+fn ae_block_parse(frame: u64, node: u64, level: u64) -> unit needs { native, stderr } {
+    let selection = cell(node) == 317;
+    if ae_at(frame,2) == 0 {
+        if selection {
+            ae_inc(2300040);
+            ae_condition(node);
+            ae_skip();
+            ae_require(ae_current() == 123);
+            ae_inc(2300046);
+            ae_put(frame,3,wrap_add(node,2))
+        };
+        ae_inc(2300040);
+        ae_put(frame,2,1)
+    };
+    ae_skip();
+    let k = ae_current();
+    if k == 125 {
+        ae_inc(2300040);
+        if selection { ae_set(2300046,wrap_sub(cell(2300046),1)) };
+        ae_stmt_pop()
+    } else {
+        let link = ae_at(frame,3);
+        if k == 318 || k == 319 {
+            ae_require(selection);
+            let label = ae_node(k);
+            ae_inc(2300040);
+            if k == 318 { ae_case_value(node,label) } else {
+                ae_require(ae_at(node,3) == 0);
+                ae_put(node,3,label)
+            };
+            ae_require(ae_current() == 58);
+            ae_inc(2300040);
+            let prev = ae_at(node,5);
+            if prev != 0 { ae_put(prev,5,label) };
+            ae_put(node,5,label);
+            ae_set(link,label)
+        } else {
+            ae_require(!selection || ae_at(node,2) != 0);
+            ae_stmt_push(link,level)
+        };
+        ae_put(frame,3,wrap_add(cell(link),4))
+    }
+}
+
 fn ae_statement(dest: u64) -> unit needs { native, stderr } {
     ae_set(2300042,0);
     ae_stmt_push(dest,0);
@@ -814,17 +900,8 @@ fn ae_statement(dest: u64) -> unit needs { native, stderr } {
         let level = ae_at(frame,1);
         let state = ae_at(frame,2);
         let k = cell(node);
-        if k == 123 {
-            if state == 0 { ae_inc(2300040); ae_put(frame,2,1) };
-            ae_skip();
-            if ae_current() == 125 {
-                ae_inc(2300040);
-                ae_stmt_pop()
-            } else {
-                let link = ae_at(frame,3);
-                ae_stmt_push(link,level);
-                ae_put(frame,3,wrap_add(cell(link),4))
-            }
+        if k == 123 || k == 317 {
+            ae_block_parse(frame,node,level)
         } else {
             if k == 306 || k == 308 || k == 309 || k == 310 || k == 402 {
                 if state == 0 {
@@ -2093,6 +2170,30 @@ fn ae_action_loop(frame: u64, node: u64, k: u64) -> unit needs { native, stdout 
         } else { ae_exec_next(frame) }
     }
 }
+fn ae_switch_action(frame: u64, node: u64) -> unit needs { native, stdout } {
+    if ae_at(frame,1) == 0 {
+        let selector = ae_evaluate(ae_at(node,1),0);
+        ae_set(2300068,ae_at(node,2));
+        ae_set(2300069,0);
+        while cell(2300068) != 0 && cell(2300069) == 0 {
+            let label = cell(2300068);
+            if cell(label) == 318 {
+                let value = ae_at(label,1);
+                let matches = if cell(value) == 5 { ae_regex(selector,value,0) } else {
+                    ae_order(selector,value) == 1
+                };
+                if matches { ae_set(2300069,label) }
+            };
+            ae_set(2300068,ae_at(label,5))
+        };
+        let target = if cell(2300069) == 0 { ae_at(node,3) } else { cell(2300069) };
+        ae_put(frame,1,1);
+        if target != 0 { ae_exec_push(ae_at(target,4)) }
+    } else {
+        ae_set(2300063,0);
+        ae_exec_next(frame)
+    }
+}
 fn ae_simple_action(node: u64, k: u64) -> unit needs { native, stdout } {
     let expr = ae_at(node,1);
     if k == 401 { let ignored = ae_evaluate(expr,0); };
@@ -2129,11 +2230,15 @@ fn ae_execute(root: u64) -> unit needs { native, stdout } {
         let frame = wrap_add(2435992,wrap_mul(cell(2300060),8));
         let node = cell(frame);
         let k = cell(node);
-        if cell(2300063) != 0 && (!ae_loop(k) || ae_at(frame,1) == 0) {
+        let jump = cell(2300063);
+        let handles = ae_loop(k) || (k == 317 && jump == 311);
+        if jump != 0 && (!handles || ae_at(frame,1) == 0) {
             ae_set(2300060,wrap_sub(cell(2300060),1))
         } else {
-            if ae_loop(k) {
-                if k == 402 { ae_forin(frame,node) } else { ae_action_loop(frame,node,k) }
+            if ae_loop(k) || k == 317 {
+                if k == 317 { ae_switch_action(frame,node) } else {
+                    if k == 402 { ae_forin(frame,node) } else { ae_action_loop(frame,node,k) }
+                }
             } else {
                 ae_exec_next(frame);
                 ae_simple_action(node,k)
