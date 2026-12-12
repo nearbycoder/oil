@@ -1,0 +1,157 @@
+// Each fold consumes its remaining bits from the high end.
+record CheckedPower(value: u64, bits: u64);
+record CheckedFraction(whole: u64, remainder: u64, bits: u64);
+
+// The ceiling applies to the mathematical result, including when it is
+// smaller than an input. Detect a carry even if the wrapped sum fits.
+export fn checked_add_to(a: u64, b: u64, limit: u64) -> result {
+    let sum = wrap_add(a, b);
+    if sum < a || sum > limit { err(1) } else { ok(sum) }
+}
+
+export fn checked_sub_to(a: u64, b: u64, limit: u64) -> result {
+    let difference = wrap_sub(a, b);
+    if a < b || difference > limit { err(1) } else { ok(difference) }
+}
+
+export fn checked_mul_to(a: u64, b: u64, limit: u64) -> result {
+    if b == 0 { ok(0) } else {
+        if a > limit / b { err(1) } else { ok(wrap_mul(a, b)) }
+    }
+}
+
+// Match the numeric result codes of the reference compiler.
+export fn checked_add(a: u64, b: u64) -> result {
+    checked_add_to(a, b, 18446744073709551615)
+}
+
+export fn checked_sub(a: u64, b: u64) -> result {
+    checked_sub_to(a, b, 18446744073709551615)
+}
+
+export fn checked_mul(a: u64, b: u64) -> result {
+    checked_mul_to(a, b, 18446744073709551615)
+}
+
+export fn checked_div(n: u64, d: u64) -> result {
+    if d == 0 { err(2) } else { ok(n / d) }
+}
+
+export fn checked_rem(n: u64, d: u64) -> result {
+    if d == 0 { err(2) } else { ok(n % d) }
+}
+
+export fn checked_mul_add(a: u64, b: u64, c: u64) -> result {
+    let product = try checked_mul(a, b);
+    checked_add(product, c)
+}
+
+// Square for each exponent bit and multiply by base for a set bit.
+fn _checked_power(base: u64, exponent: u64) -> result<CheckedPower, u64> {
+    fold i in range(64) with state = ok(CheckedPower(1, exponent)) {
+        let p = try state;
+        let square = try checked_mul(p.value, p.value);
+        let value = try if p.bits < 9223372036854775808 { ok(square) } else { checked_mul(square, base) };
+        ok(CheckedPower(value, wrap_mul(p.bits, 2)))
+    }
+}
+
+export fn checked_pow(base: u64, exponent: u64) -> result {
+    let power = try _checked_power(base, exponent);
+    ok(power.value)
+}
+
+// Subtract before dividing so ceil(MAX / d) never needs MAX + d - 1.
+export fn checked_div_ceil(n: u64, d: u64) -> result {
+    if d == 0 { err(2) } else {
+        if n == 0 { ok(0) } else { ok(wrap_add(wrap_sub(n, 1) / d, 1)) }
+    }
+}
+
+export fn checked_align_down(n: u64, multiple: u64) -> result {
+    let extra = try checked_rem(n, multiple);
+    ok(wrap_sub(n, extra))
+}
+
+export fn checked_align_up(n: u64, multiple: u64) -> result {
+    let extra = try checked_rem(n, multiple);
+    if extra == 0 { ok(n) } else { checked_add(n, wrap_sub(multiple, extra)) }
+}
+
+// Add two fractions with denominator d. Subtract the distance to the
+// next whole unit on a carry, so the remainders never overflow.
+fn _checked_sum(whole: u64, left: u64, right: u64, d: u64, bits: u64) -> CheckedFraction {
+    let gap = wrap_sub(d, right);
+    if left >= gap {
+        CheckedFraction(wrap_add(whole, 1), wrap_sub(left, gap), bits)
+    } else {
+        CheckedFraction(whole, wrap_add(left, right), bits)
+    }
+}
+
+// Rebuild b from its high bits. Because r < d, each whole part is at
+// most the prefix of b consumed so far, including after a carry.
+fn _checked_fraction(r: u64, b: u64, d: u64) -> CheckedFraction {
+    fold i in range(64) with p = CheckedFraction(0, 0, b) {
+        let bits = wrap_mul(p.bits, 2);
+        let doubled = _checked_sum(wrap_mul(p.whole, 2), p.remainder, p.remainder, d, bits);
+        if p.bits < 9223372036854775808 { doubled } else {
+            _checked_sum(doubled.whole, doubled.remainder, r, d, bits)
+        }
+    }
+}
+
+// For a wide product, split a into whole units and a remainder before
+// multiplying by b. Only a quotient outside u64 is an overflow.
+fn _checked_scale(a: u64, b: u64, d: u64, up: bool) -> result {
+    if d == 0 { err(2) } else {
+        match checked_mul(a, b) {
+            ok(product) {
+                if up { checked_div_ceil(product, d) } else { ok(product / d) }
+            }
+            err(code) {
+                let whole = try checked_mul(a / d, b);
+                let tail = _checked_fraction(a % d, b, d);
+                let floor = try checked_add(whole, tail.whole);
+                if up && tail.remainder != 0 { checked_add(floor, 1) } else { ok(floor) }
+            }
+        }
+    }
+}
+
+export fn checked_mul_div(a: u64, b: u64, d: u64) -> result {
+    _checked_scale(a, b, d, false)
+}
+
+export fn checked_mul_div_ceil(a: u64, b: u64, d: u64) -> result {
+    _checked_scale(a, b, d, true)
+}
+
+// Saturating counters clamp the result to the inclusive range 0..limit.
+export fn sat_add_to(a: u64, b: u64, limit: u64) -> u64 {
+    let n = sat_add(a, b);
+    if n > limit { limit } else { n }
+}
+
+export fn sat_sub_to(a: u64, b: u64, limit: u64) -> u64 {
+    let n = sat_sub(a, b);
+    if n > limit { limit } else { n }
+}
+
+export fn sat_mul_to(a: u64, b: u64, limit: u64) -> u64 {
+    match checked_mul_to(a, b, limit) {
+        ok(n) { n }
+        err(code) { limit }
+    }
+}
+
+export fn sat_mul(a: u64, b: u64) -> u64 {
+    sat_mul_to(a, b, 18446744073709551615)
+}
+
+export fn sat_pow(base: u64, exponent: u64) -> u64 {
+    match checked_pow(base, exponent) {
+        ok(n) { n }
+        err(code) { 18446744073709551615 }
+    }
+}

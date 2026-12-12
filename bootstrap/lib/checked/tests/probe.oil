@@ -1,0 +1,44 @@
+fn number(index: u64) -> u64 needs { args, native } {
+    match parse_decimal_u64(arg(index)) {
+        ok(value) { value }
+        err(code) { fault("invalid input", index) }
+    }
+}
+
+fn field(value: result) -> unit needs { stdout } {
+    match value {
+        ok(n) { write(n) }
+        err(code) { write("e"); write(code) }
+    };
+    write(" ")
+}
+
+fn probe(a: u64, b: u64, c: u64) -> unit needs { stdout } {
+    field(checked_add(a, b));
+    field(checked_sub(a, b));
+    field(checked_mul(a, b));
+    field(checked_div(a, b));
+    field(checked_rem(a, b));
+    field(checked_div_ceil(a, b));
+    field(checked_align_up(a, b));
+    field(checked_align_down(a, b));
+    field(checked_pow(a, b));
+    field(checked_add_to(a, b, c));
+    field(checked_sub_to(a, b, c));
+    field(checked_mul_to(a, b, c));
+    field(checked_mul_add(a, b, c));
+    field(checked_mul_div(a, b, c));
+    field(checked_mul_div_ceil(a, b, c));
+    field(ok(sat_add_to(a, b, c)));
+    field(ok(sat_sub_to(a, b, c)));
+    field(ok(sat_mul_to(a, b, c)));
+    field(ok(sat_mul(a, b)));
+    print(sat_pow(a, b))
+}
+
+fn main() -> unit needs { args, native, stdout } {
+    for i in range(argc() / 3) {
+        let at = i * 3;
+        probe(number(at), number(at + 1), number(at + 2))
+    }
+}

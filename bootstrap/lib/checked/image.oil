@@ -1,0 +1,9 @@
+// The generated image_size range proves this subtraction is safe.
+fn main() -> unit needs { stdout } {
+    write("row bytes ");
+    print(image_stride());
+    write("pixel bytes ");
+    print(image_size() - 64);
+    write("pages including header ");
+    print(image_pages())
+}

@@ -1,0 +1,22 @@
+// Counts can approach 2^64. Even if 100 * done would overflow, the
+// percentage fits because done is capped at total before scaling.
+fn progress(previous: u64, incoming: u64, total: u64) -> result {
+    let done = sat_add_to(previous, incoming, total);
+    checked_mul_div(done, 100, total)
+}
+
+fn show(previous: u64, incoming: u64, total: u64) -> unit needs { stdout } {
+    match progress(previous, incoming, total) {
+        ok(percent) { write(percent); print("%") }
+        err(code) { print("unknown total") }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let max = 18446744073709551615;
+    show(120, 80, 250);
+    show(245, 20, 250);
+    show(sat_sub(max, 1), 0, max);
+    show(sat_sub(max, 1), 2, max);
+    show(0, 0, 0)
+}

@@ -1,0 +1,44 @@
+// Build step for an RGB image with a 64-byte header and 16-byte row alignment.
+record ImageLayout(stride: u64, size: u64, pages: u64);
+
+fn image_layout(width: u64, height: u64) -> result<ImageLayout, u64> {
+    if width == 0 || height == 0 { err(3) } else {
+        let row = try checked_mul(width, 3);
+        let stride = try checked_align_up(row, 16);
+        let size = try checked_mul_add(stride, height, 64);
+        let pages = try checked_div_ceil(size, 4096);
+        ok(ImageLayout(stride, size, pages))
+    }
+}
+
+fn dimension(text: bytes) -> u64 needs { native } {
+    match parse_decimal_u64(text) {
+        ok(n) { n }
+        err(code) { fault("bad dimension", code) }
+    }
+}
+
+// Emit both the value and the proof the next compilation can use.
+fn constant(name: bytes, n: u64) -> unit needs { stdout } {
+    write("fn ");
+    write(name);
+    write("() -> u64[");
+    write(n);
+    write("..=");
+    write(n);
+    write("] { ");
+    write(n);
+    print(" }")
+}
+
+fn main() -> unit needs { args, native, stdout } {
+    if argc() != 2 { let usage = fault("expected dimensions", 2); };
+    match image_layout(dimension(arg(0)), dimension(arg(1))) {
+        ok(layout) {
+            constant("image_stride", layout.stride);
+            constant("image_size", layout.size);
+            constant("image_pages", layout.pages)
+        }
+        err(code) { let failed = fault("invalid layout", code); }
+    }
+}
