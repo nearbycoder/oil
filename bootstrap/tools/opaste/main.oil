@@ -4,7 +4,7 @@
 // Slots 8..10 hold serial mode, final status and the serial field flag.
 // Slots 11..16 hold the next argument, grouped option cursor, delimiter
 // argument + 1, argument prefix length, list length and delimiter index.
-// Slot 17 tracks a pending backslash in the delimiter list.
+// Slots 17..18 hold a pending escape and the input/output record terminator.
 // Starting at cell 64, each of 4096 operands has three slots for
 // argument index + 1 (0 for stdin), packed cursor and exclusive end.
 // Packed bytes [131072,139264) hold the delimiter list.
@@ -74,7 +74,9 @@ fn op_short(s: bytes) -> unit needs { args, native, stderr } {
                 op_set(12, n)
             } else { op_next_list() }
         } else {
-            if c == 115 { op_set(8, 1) } else { op_stop("opaste: unknown option\n") }
+            if c == 115 { op_set(8, 1) } else {
+                if c == 122 { op_set(18, 0) } else { op_stop("opaste: unknown option\n") }
+            }
         }
     }
 }
@@ -87,14 +89,15 @@ fn op_prefix(s: bytes, prefix: bytes) -> bool {
 
 fn op_option(s: bytes) -> unit needs { args, native, stderr, stdout } {
     if equal(s, "--help") {
-        print("Usage: opaste [-s] [-d LIST] [--] [FILE ...]");
+        print("Usage: opaste [-sz] [-d LIST] [--] [FILE ...]");
         print("Paste corresponding lines in columns. Use - for stdin.");
         print("  -s, --serial           paste each input into a single row");
+        print("  -z, --zero-terminated  read and write NUL-terminated records");
         print("  -d, --delimiters=LIST  cycle through LIST (\\0 skips a separator)");
         process_exit(0)
     };
-    if equal(s, "--serial") {
-        op_set(8, 1)
+    if equal(s, "--serial") || equal(s, "--zero-terminated") {
+        if equal(s, "--serial") { op_set(8, 1) } else { op_set(18, 0) }
     } else {
         if equal(s, "--delimiters") {
             op_next_list()
@@ -108,6 +111,7 @@ fn op_option(s: bytes) -> unit needs { args, native, stderr, stdout } {
 }
 
 fn op_options() -> unit needs { args, native, stderr, stdout } {
+    op_set(18, 10);
     while cell(11) < argc() {
         let s = arg(cell(11));
         op_set(11, wrap_add(cell(11), 1));
@@ -219,7 +223,7 @@ fn op_stdin_record() -> unit needs { native, stdin, stdout } {
     op_set(6, 0);
     while cell(6) == 0 && op_more_stdin() {
         let start = cell(2);
-        let end = packed_find(start, wrap_sub(cell(3), start), 10);
+        let end = packed_find(start, wrap_sub(cell(3), start), cell(18));
         op_span(start, wrap_sub(end, start));
         if end == cell(3) {
             op_set(2, end)
@@ -246,7 +250,7 @@ fn op_record(slot: u64) -> unit needs { native, stdin, stdout } {
         let start = cell(cursor);
         let limit = cell(wrap_add(slot, 2));
         if start < limit {
-            let end = packed_find(start, wrap_sub(limit, start), 10);
+            let end = packed_find(start, wrap_sub(limit, start), cell(18));
             op_span(start, wrap_sub(end, start));
             op_set(cursor, if end == limit { end } else { wrap_add(end, 1) })
         }
@@ -270,7 +274,7 @@ fn op_parallel() -> unit needs { args, fs, native, stdin, stderr, stdout } {
             if i != 0 { op_separator() };
             op_record(op_column(i))
         };
-        op_byte(10)
+        op_byte(cell(18))
     }
 }
 
@@ -288,7 +292,7 @@ fn op_serial() -> unit needs { args, fs, native, stdin, stderr, stdout } {
                 op_record(slot);
                 op_set(10, 1)
             };
-            op_byte(10)
+            op_byte(cell(18))
         } else {
             op_set(9, 1)
         }

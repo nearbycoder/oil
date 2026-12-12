@@ -1,5 +1,7 @@
 # Freestanding opaste
 
+Join lines with a byte-oriented subset of GNU paste.
+
 Build from the repository root with a new output path.
 
 ```sh
@@ -7,25 +9,31 @@ bootstrap/tools/opaste/build.sh ./opaste linux-x64
 printf 'a\nb\nc\n' | ./opaste - -
 ./opaste names.txt values.txt
 printf 'a\nb\nc\n' | ./opaste -s -d,
+printf 'a\0b\0c\0' | ./opaste -z - -
 ```
 
 Use `linux-arm64` to target ARM64. The resulting Linux executable uses
 only Oil and system calls. Run `bootstrap/tools/opaste/verify.sh` with
-Python 3 and GNU paste to compare raw output and status. Set
+Python 3 and GNU paste to compare raw output and status, check storage
+boundaries and exercise I/O failures. Set
 `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to compare compiler
 images and run the other architecture as well.
 
-`opaste [-s] [-d LIST] [--] [FILE ...]` reads LF-delimited records. With no operands
-it reads stdin. Each `-` consumes the next record
-of the same stream. Named files have independent cursors, including
-repeated paths. Use `--` before names that start with a dash.
+`opaste [-sz] [-d LIST] [--] [FILE ...]` reads stdin with no operands.
+Each `-` consumes the next record of the same stream.
+Named files have independent cursors, including repeated paths. Use
+`--` before names that start with a dash and `./-` for a file named `-`.
 
 By default TAB separates corresponding fields until all inputs end.
 Exhausted inputs contribute empty fields. Use `-s` or `--serial` to
 join all records of each operand into one TAB-separated row. Empty
-inputs then produce a blank row. An unterminated final record receives
-an LF. Other bytes pass through unchanged. Stdin and stdout each use
-a 64 KiB buffer with no limit on stdin record length.
+inputs then produce a blank row.
+
+Records end in LF by default. Use `-z` or `--zero-terminated` for NUL
+on both input and output. Each output row receives a terminator even
+when the last input record was unterminated. Other bytes, including
+embedded newlines under `-z`, pass through unchanged. Stdin and stdout
+each use a 64 KiB buffer with no limit on stdin record length.
 
 Use `-d LIST`, `-dLIST` or `--delimiters=LIST` to replace TAB. Each gap
 consumes one byte of the list, even between empty fields. The list wraps
@@ -47,4 +55,6 @@ Supply at most 4,096 operands. Named inputs are intended for regular files
 and share 4,000,000 bytes of storage. In serial mode that limit applies
 per file. A named input error stops parallel processing before the first
 row. Serial processing skips unreadable files and continues with later
-operands. Invalid options, I/O and limit errors exit 1.
+operands. Success exits 0. Invalid options, I/O and limit errors exit 1.
+Use full long options. GNU abbreviations, version output and localized
+diagnostics are outside this subset.
