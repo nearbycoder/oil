@@ -109,6 +109,8 @@ fn baseline_rows() -> u64 needs { native } {
     let target = member(1, "target");
     require(matches_text(target, "linux-x64") || matches_text(target, "linux-arm64") || matches_text(target, "macos-arm64"));
     let suite = member(1, "suite");
+    // The six full-suite fields exclude focused reports with "partial",
+    // even when the caller explicitly selected every current test.
     require(checked(json_children(document(), suite)) == 6 && successful(suite));
     require(matches_text(member(suite, "schema"), "oil.test.v1"));
     let tests = member(suite, "tests");

@@ -35,7 +35,8 @@ Use `./` before a path beginning with a dash.
 | --- | --- |
 | `check [DIRECTORY]` | Check the application and report the native seed's counts and first diagnostic. |
 | `build [DIRECTORY] -o FILE [--target TARGET]` | Check, then compile a new executable. The host platform is the default. |
-| `test [DIRECTORY] [--timeout SECONDS] [--baseline FILE]` | Optionally compare test identities, then compile and execute pure tests from all reachable packages on the host. |
+| `test [DIRECTORY] [--timeout SECONDS] [--only NAME]...` | Run all pure tests on the host or select exact test names. |
+| `test [DIRECTORY] [--timeout SECONDS] --baseline FILE` | Require previous test identities before running the full suite. |
 | `lock [DIRECTORY]` | Print a candidate lock to stdout using the existing opack format. |
 
 The Linux seeds accept both `linux-x64` and `linux-arm64`. For example,
@@ -108,8 +109,10 @@ requests ignore the lock and use a separate key. The key covers the
 manifest digest, ordered paths and original bytes of every source across
 all dependencies, host, target, command, lock policy, driver scripts,
 seed executable and compiled packager. Test keys also cover the compiled
-suite helper, replacement path and generated source. Even a comment edit
-invalidates a whole project entry. Changing only the output name or
+suite helper, replacement path, generated source and any `--only` names
+in argument order. Focused and full runs have separate keys even when
+they generate the same runner. A comment edit invalidates a whole
+project entry. Changing only the output name or
 adding `--json` preserves the key.
 
 Use a **trusted local directory** outside the project and keep the
@@ -184,6 +187,33 @@ There is no `suite` field on timeout.
 
 Use the seed's separate `model` workflow for simulation drivers.
 
+### Run specific tests
+
+Repeat `--only NAME` to select exact, case-sensitive function names across
+all reachable packages. For example, run these two tests from the repository
+root.
+
+```bash
+bootstrap/tools/oproject/oproject test bootstrap/examples/project \
+    --only test_remaining --only test_exact_stock
+```
+
+The report lists `test_exact_stock` first because its file comes first in
+discovery order. Each selected test runs once, even if requested twice.
+The runner calls only the selected tests. The compiler still checks the
+project, and selected tests with invalid signatures still fail with `E080`.
+Rows keep their original files and source positions.
+
+Supply a complete `test_` identifier with each flag. An empty or malformed
+name is a usage error (status 2). If **any** name is absent, discovery
+reports the first missing name and exits 1 before cache lookup or execution.
+There is no prefix or wildcard matching.
+
+Completed focused runs set `suite.partial` to `true` and count only the
+selected tests, even when every test was named. Omit `--only` to run the
+full suite and save a baseline. The driver rejects `--only` together with
+`--baseline` and rejects focused reports as baseline inputs.
+
 ### Keep previously passing tests
 
 Save a successful test report **before** editing. Keep it outside the
@@ -245,7 +275,7 @@ envelope includes `command`, `locked` (requested policy), `target` and
 | Status | Meaning |
 | --- | --- |
 | 0 | Successful operation |
-| 1 | Missing required tests, failed tests, invalid signatures or an empty suite |
+| 1 | Unknown selected tests, missing required tests, failed tests, invalid signatures or an empty suite |
 | 2 | Usage, input, lock, discovery, compiler, execution or I/O failure |
 
 - A completed check or build includes `check`, the unchanged
@@ -285,6 +315,8 @@ bytes and verifies ELF headers on Linux or signatures on macOS.
 The tests also exercise stale locks, duplicate builds, dangling symlinks,
 directory targets, unsupported cross-builds, byte locations, invalid and
 effectful tests, corrupted result streams and the discovery limit.
+Selection cases check missing names, original row positions, skipped
+execution, cache separation and rejection of partial baselines.
 Baseline cases cover lost, renamed, moved, skipped and added tests,
 invalid reports and a runner that records whether it started.
 Timeout cases exercise a looping test on cold and warm runs, interruption

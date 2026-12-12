@@ -106,6 +106,55 @@ def verify_runner(folder, target, runner, before):
     (work / ".results").write_bytes(content)
     assert json.loads(run(work, *helper, "report", *PATHS)) == before["suite"]
 
+    selected = ["--only", "test_remaining", "--only", "test_exact_stock"]
+    assert run(work, *helper, "plan", *selected, "--only", "test_missing", *PATHS,
+               status=1) == b"test_missing\n"
+    assert run(work, *helper, "plan", *selected, *PATHS).decode().strip() == entry
+    (work / ".suite.oil").replace(work / entry)
+    run(work, *runner, ROOT / f"seeds/oil-{target}", "build", *PATHS, "-o", "focused")
+    result = run(work, *runner, work / "focused")
+    assert result == b"11"
+    shutil.copyfile(folder / entry, work / entry)
+    # The full result stream must fail validation against the shorter plan.
+    error = json.loads(run(work, *helper, "report", *selected, *PATHS, status=2))
+    assert error["error"]["code"] == "test_output"
+    (work / ".results").write_bytes(result)
+    report = json.loads(run(work, *helper, "report", *selected, *PATHS))
+    assert report == dict(before["suite"], partial=True, passed=2, tests=before["suite"]["tests"][::2])
+    (work / "partial").write_text(json.dumps(dict(before, suite=report)))
+    assert not run(work, *helper, "baseline", "partial", *PATHS, status=2)
+
+
+def selection(folder):
+    options = ["--cache-dir", "cache", "--timeout", "2"]
+    full = project(folder, "test", *options)
+    suite = full["suite"]
+    assert "partial" not in suite
+    first, second, third = suite["tests"]
+    only = ["--only", third["name"], "--only", first["name"], "--only", third["name"]]
+    focused = project(folder, "test", *only, *options)
+    assert focused["suite"] == dict(suite, partial=True, passed=2, tests=[first, third])
+    assert not focused["cache"]["hit"]
+    warm = project(folder, "test", *options, *only)
+    assert warm == dict(focused, cache=dict(focused["cache"], hit=True))
+    # Selecting every test produces the same driver as a full run.
+    every = project(folder, "test", *options, *only, "--only", second["name"])
+    assert every["suite"] == dict(suite, partial=True)
+    assert len({r["cache"]["key"] for r in (full, focused, every)}) == 3
+    for report in (focused, every):
+        (folder / "partial").write_text(json.dumps(report))
+        bad = project(folder, "test", *options, "--baseline", "partial", status=2, stage="baseline")
+        assert bad["cache"]["hit"] and "suite" not in bad
+    (folder / "full").write_text(json.dumps(full))
+    guard = ["--baseline", "full"]
+    for args in (only + guard, guard + only):
+        project(folder, "test", *args, status=2, stage="usage")
+    guarded = project(folder, "test", *guard, *options)
+    assert guarded["cache"]["hit"] and guarded["suite"] == suite
+    for name in ("test_remain", "test_Remaining", "test_remaining_more"):
+        bad = project(folder, "test", *options, *only, "--only", name, stage="discover", status=1)
+        assert name in bad["message"] and "suite" not in bad and "cache" not in bad
+
 
 def rename(folder):
     doc = json.loads(run(folder, TMP / "odoc", "--all", "--name", "Order", *PATHS))
@@ -148,6 +197,10 @@ def errors(folder):
                  ("test", "--locked", "--unlocked"), ("check", "-o", "output"),
                  ("check", "--timeout", "1"), ("build", "-o", "new", "--timeout", "1"),
                  ("test", "--timeout"), ("test", "--timeout", "1", "--timeout", "2"),
+                 ("check", "--only", "test_x"), ("build", "--only", "test_x", "-o", "new"),
+                 ("test", "--only"), ("test", "--only", ""), ("test", "--only", "--json"),
+                 ("test", "--only", "main"), ("test", "--only", "test_*"),
+                 ("test", "--only", "test_one,test_two"), ("test", "--only", "test_x\n"),
                  ("check", "--baseline", "a"), ("build", "-o", "new", "--baseline", "a"),
                  ("test", "--baseline"), ("test", "--baseline", "--json"),
                  ("test", "--baseline", "a", "--baseline", "b"),
@@ -158,6 +211,7 @@ def errors(folder):
         project(folder, "test", "--timeout", value, stage="usage", status=2)
     run(folder, DRIVER, "lock", "--cache-dir", "a", status=2, stderr=True)
     run(folder, DRIVER, "lock", "--timeout", "1", status=2, stderr=True)
+    run(folder, DRIVER, "lock", "--only", "test_x", status=2, stderr=True)
     run(folder, DRIVER, "lock", "--baseline", "a", status=2, stderr=True)
     dest = folder / "output"
     unsupported = ("linux-x64", "linux-arm64") if HOST == "macos-arm64" else ("macos-arm64",)
@@ -220,15 +274,29 @@ def cases(folder):
     assert (result["passed"], result["failed"]) == (1, 4)
     assert [t["diagnostic"]["code"] for t in result["tests"][:-1]] == ["E081"] + ["E080"] * 3
     assert result["tests"][-1]["ok"] and result["tests"][-1]["name"] == "test_true"
+    for name in ("test_comment", "test_fake"):
+        project(folder, "test", "--unlocked", "--only", name, status=1, stage="discover")
+    keys = set()
+    for row in result["tests"]:
+        one = project(folder, "test", "--unlocked", "--cache-dir", "single", "--only", row["name"],
+                      status=0 if row["ok"] else 1)
+        assert one["suite"] == dict(result, partial=True, tests=[row], ok=row["ok"],
+                                    passed=int(row["ok"]), failed=int(not row["ok"]))
+        keys.add(one["cache"]["key"])
+    assert len(keys) == len(result["tests"])  # Invalid signatures all generate the same runner.
     source.write_text("fn test_library()->bool{true}")
     assert project(folder, "test", "--unlocked")["suite"]["passed"] == 1
+    single = project(folder, "test", "--unlocked", "--only", "test_library")
+    assert single["suite"]["partial"] and single["suite"]["passed"] == 1
     for hit in (False, True):
         data = project(folder, "test", "--unlocked", "--cache-dir", "library")
         assert data["cache"]["hit"] is hit and data["suite"]["passed"] == 1
     source.write_text("fn main()->unit{undefined()} fn test_library()->bool{true}")
     assert project(folder, "test", "--unlocked", stage="check", status=2)["check"]["ok"] is False
+    project(folder, "test", "--unlocked", "--only", "test_library", stage="check", status=2)
     source.write_text("fn main()->unit{}")
     assert project(folder, "test", "--unlocked", status=1)["suite"]["diagnostics"][0]["code"] == "E082"
+    project(folder, "test", "--unlocked", "--only", "test_library", stage="discover", status=1)
     source.write_text("fn test_x()->bool{")
     bad = project(folder, "test", "--unlocked", stage="discover", status=2)
     assert bad["index"]["error"]["code"] == "unclosed_body"
@@ -339,6 +407,9 @@ def deadlines(folder):
     (folder / "demo.oil").write_text("fn test_first()->bool{true}\n"
                                     "fn test_loop()->bool{while true {}; true}\n")
     (folder / "Oil.lock").write_bytes(run(folder, DRIVER, "lock"))
+    # A focused runner must never call the unselected infinite loop.
+    focused = project(folder, "test", "--cache-dir", "cache", "--only", "test_first", "--timeout", "1")
+    assert focused["suite"]["passed"] == 1 and focused["suite"]["partial"]
     for attempt in ("cold", "warm", "interrupt", "killed"):
         cancel = attempt in ("interrupt", "killed")
         seconds = "60" if cancel else "1"
@@ -574,6 +645,8 @@ example(shutil.copytree(EXAMPLE, app))
 rename(app)
 errors(shutil.copytree(EXAMPLE, TMP / "errors"))
 cases(TMP / "cases")
+selection(shutil.copytree(EXAMPLE, TMP / "selection"))
+print("Verified exact test selection, report identities and isolation from full runs")
 baselines(shutil.copytree(EXAMPLE, TMP / "baselines"))
 print("Verified successful test baselines, rejection of missing tests and invalid reports")
 deadlines(TMP / "deadlines")

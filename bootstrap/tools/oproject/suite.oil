@@ -12,6 +12,28 @@ fn test_case(d: u64) -> bool needs { native } {
     get(d, 10) == 0 && test_name(cell(d))
 }
 
+// Mark field 11 on the original declarations so repeated names run once
+// and both passes keep discovery order and the original source locations.
+fn select_test(wanted: bytes) -> unit needs { native, stdout, args } {
+    let found = fold i in range(cell(8)) with yes = false {
+        let d = decl(i);
+        if is_name(cell(d), wanted) && test_case(d) {
+            put(d, 11, 1);
+            true
+        } else { yes }
+    };
+    if !found {
+        if equal(arg(0), "plan") { print(wanted); process_exit(1) };
+        process_exit(2)
+    }
+}
+
+// In plan and report, source paths start at argument 1 unless --only
+// pairs precede them. Baseline comparison always uses test_case directly.
+fn selected(d: u64) -> bool needs { native } {
+    if cell(6) == 1 { test_case(d) } else { get(d, 11) != 0 }
+}
+
 fn runnable(d: u64) -> bool needs { native } {
     get(d, 4) == 0 && get(d, 7) == 0 && is_name(get(d, 5), "bool")
 }
@@ -43,7 +65,7 @@ fn plan() -> unit needs { native, args, fs, stdout } {
     out("fn main()->unit needs{stdout}{\n");
     for i in range(cell(8)) {
         let d = decl(i);
-        if test_case(d) {
+        if selected(d) {
             if runnable(d) {
                 out("if ");
                 for j in range(size(cell(d))) { out_byte(src(wrap_add(start(cell(d)), j))) };
@@ -70,7 +92,7 @@ fn validate() -> u64 needs { native, fs, stdout, args } {
     };
     let count = fold i in range(cell(8)) with j = 0 {
         let d = decl(i);
-        if test_case(d) {
+        if selected(d) {
             let c = outcome(j);
             let valid = if runnable(d) { c == 48 || c == 49 } else { c == 45 };
             if !valid { error("test_output") };
@@ -114,6 +136,7 @@ fn report() -> unit needs { native, fs, args, stdout } {
     let success = n > 0 && passed == n;
     out("{\"schema\":\"oil.test.v1\",\"ok\":");
     out(if success { "true" } else { "false" });
+    if cell(6) != 1 { out(",\"partial\":true") };
     out(",\"passed\":");
     number(passed);
     out(",\"failed\":");
@@ -121,7 +144,7 @@ fn report() -> unit needs { native, fs, args, stdout } {
     out(",\"tests\":[");
     let total = fold i in range(cell(8)) with j = 0 {
         let d = decl(i);
-        if test_case(d) {
+        if selected(d) {
             if j > 0 { out(",") };
             row(d, outcome(j));
             wrap_add(j, 1)
@@ -139,10 +162,14 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     set(3, 1);
     let guard = argc() > 0 && equal(arg(0), "baseline");
     set(6, if guard { 2 } else { 1 });
+    while !guard && cell(6) < argc() && equal(arg(cell(6)), "--only") {
+        set(6, wrap_add(cell(6), 2))
+    };
     if argc() <= cell(6) || !(guard || equal(arg(0), "plan") || equal(arg(0), "report")) { error("usage") };
     inputs();
     parse();
     if guard { compare_baseline() } else {
+        for i in range(wrap_sub(cell(6), 1) / 2) { select_test(arg(wrap_add(2, wrap_mul(i, 2)))) };
         if equal(arg(0), "plan") { plan() } else { report() }
     }
 }

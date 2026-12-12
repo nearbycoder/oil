@@ -10,7 +10,7 @@ usage() {
     cat <<'HELP'
 Usage: oproject check [DIRECTORY] [--json] [--locked|--unlocked] [--cache-dir DIR]
        oproject build [DIRECTORY] -o FILE [--target TARGET] [--json] [--locked|--unlocked] [--cache-dir DIR]
-       oproject test  [DIRECTORY] [--json] [--locked|--unlocked] [--cache-dir DIR] [--timeout SECONDS] [--baseline FILE]
+       oproject test  [DIRECTORY] [--json] [--locked|--unlocked] [--cache-dir DIR] [--timeout SECONDS] [--only NAME [--only NAME]... | --baseline FILE]
        oproject lock  [DIRECTORY]
 Use the current directory by default. Check, build and test verify Oil.lock
 and print one JSON report. Use --unlocked while editing. Build requires a
@@ -18,7 +18,9 @@ new output path. Test runs pure test_*() -> bool functions on the host.
 Use --cache-dir with a trusted private directory to reuse successful
 checks and compiled images. Test results are never cached.
 Use --timeout with 1 to 86400 whole seconds to limit the entire test run.
-Use --baseline with a successful test JSON report to require every previous
+Repeat --only NAME to run exact test_* names. Every name must exist.
+Focused runs cannot use --baseline or serve as baselines.
+Use --baseline with a successful full test JSON report to require every previous
 test (file and name) to remain runnable before executing the suite.
 Lock prints a candidate Oil.lock to stdout and leaves the project unchanged.
 Targets default to the host. Linux supports linux-x64 and linux-arm64.
@@ -47,6 +49,7 @@ pending=
 timeout=
 baseline=
 comparison=
+suite_args=(plan)
 timed_out=false
 runner=
 timer=
@@ -65,7 +68,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Only fixed strings and opack's printable ASCII diagnostics enter message.
+# Messages use fixed strings, validated names and opack's ASCII diagnostics.
 # All nested JSON comes directly from Oil tools, never the tested program.
 finish() {
     trap - ERR
@@ -111,6 +114,10 @@ while (( $# )); do
                 finish 2 'expected one test timeout in whole seconds (1 to 86400)'
             timeout=$2
             shift ;;
+        --only)
+            [[ $cmd == test && ${2:-} =~ ^test_[A-Za-z0-9_]*$ ]] || finish 2 'expected --only test_NAME'
+            suite_args+=(--only "$2")
+            shift ;;
         --baseline)
             [[ $cmd == test && -z $baseline && -n ${2:-} && $2 != -* ]] || finish 2 'expected one test baseline file'
             baseline=$2
@@ -143,6 +150,9 @@ while (( $# )); do
     esac
     shift
 done
+if [[ -n $baseline && ${#suite_args[@]} -gt 1 ]]; then
+    finish 2 'cannot combine --only with --baseline'
+fi
 directory=${directory:-.}
 if [[ $cmd == build ]]; then
     [[ -n $output && $output != */ ]] || finish 2 'build requires -o FILE'
@@ -202,14 +212,22 @@ if [[ $cmd == test ]]; then
     "$seed" build "$tools"/oindex/{scan,declarations,buffer}.oil \
         "$tools"/../lib/json/{strings,parse,navigation,values}.oil \
         "$tools"/oproject/{baseline,suite}.oil -o "$tmp/suite"
-    if ! "$tmp/suite" plan "${sources[@]}" > "$tmp/entry"; then
+    status=0
+    "$tmp/suite" "${suite_args[@]}" "${sources[@]}" > "$tmp/entry" || status=$?
+    if (( status == 1 )); then finish 1 "unknown test: $(<"$tmp/entry")"; fi
+    if (( status != 0 )); then
         if [[ $(<"$tmp/entry") == '{"schema":"oil.index.v1",'* ]]; then
             finish 2 'cannot discover tests' index "$tmp/entry"
         fi
         finish 2 'cannot generate test driver'
     fi
     entry=$(<"$tmp/entry")
-    if [[ -n $cache_dir ]]; then cache_lookup suite entry project/.suite.oil; fi
+    if [[ -n $cache_dir ]]; then
+        # Different invalid signatures can generate identical '-' slots.
+        # Even an explicit selection of every test is a separate request.
+        printf '%s\n' "${suite_args[@]}" > "$tmp/selection"
+        cache_lookup suite entry project/.suite.oil selection
+    fi
     # Guard the same snapshot on hits and misses, before any runner is built
     # or started. The policy and its result never enter the compilation key.
     if [[ -n $baseline ]]; then
@@ -218,7 +236,7 @@ if [[ $cmd == test ]]; then
         status=0
         "$tmp/suite" baseline "$baseline" "${sources[@]}" > "$tmp/comparison" || status=$?
         if (( status > 1 )) || [[ ! -s $tmp/comparison ]]; then
-            finish 2 'expected a successful nonempty oproject test report'
+            finish 2 'expected a successful oproject test report for the full suite'
         fi
         comparison=$(<"$tmp/comparison")
         if (( status == 1 )); then finish 1 'required tests are missing or no longer runnable'; fi
@@ -327,6 +345,7 @@ else
     (( result == 0 )) || finish 2 'test executable failed'
 fi
 status=0
-"$tmp/suite" report "${sources[@]}" > "$tmp/report" || status=$?
+suite_args[0]=report
+"$tmp/suite" "${suite_args[@]}" "${sources[@]}" > "$tmp/report" || status=$?
 if (( status > 1 )); then finish 2 'invalid test output'; fi
 finish "$status" '' suite "$tmp/report"
