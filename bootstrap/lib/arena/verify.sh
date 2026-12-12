@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd -- "$(dirname -- "$0")"
+case "$(uname -sm)" in
+    'Linux x86_64') host=linux-x64; guest=linux-arm64; emulator=${QEMU_AARCH64:-} ;;
+    'Linux aarch64') host=linux-arm64; guest=linux-x64; emulator=${QEMU_X86_64:-} ;;
+    *) echo 'Expected Linux x64 or ARM64' >&2; exit 1 ;;
+esac
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+sources=(arena.oil)
+tests=(tests/check.oil tests/owner.oil tests/main.oil)
+
+verify_program() {
+    local name=$1
+    shift
+    local target binary
+    local -a run
+    for target in "$host" "$guest"; do
+        binary="$d/$name-$target"
+        "../../seeds/oil-$host" build "${sources[@]}" "$@" -o "$binary" --target "$target"
+        if [[ -n $emulator ]]; then
+            "$emulator" "../../seeds/oil-$guest" build "${sources[@]}" "$@" -o "$binary-cross" --target "$target"
+            cmp "$binary" "$binary-cross"
+        fi
+        if [[ $target == "$host" ]]; then
+            run=("$binary")
+        elif [[ -n $emulator ]]; then
+            run=("$emulator" "$binary")
+        else
+            echo "Compiled $guest. Set the guest emulator path for execution checks."
+            continue
+        fi
+        "${run[@]}" </dev/null >"$d/output"
+        cmp /dev/null "$d/output"
+        echo "Verified $name on $target"
+    done
+}
+
+verify_program allocator "${tests[@]}"

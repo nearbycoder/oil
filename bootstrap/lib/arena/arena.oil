@@ -1,0 +1,100 @@
+// Handle layout within the 63-bit result payload, low to high:
+// owner base (22), descriptor index (14), generation (27).
+// Index zero identifies the owner. Each generation is used at most once
+// during the lifetime of an owned workspace, including close and reopen.
+fn _arena_base(handle: u64) -> u64 { handle & 4194303 }
+fn _arena_slot(handle: u64) -> u64 { (handle / 4194304) & 16383 }
+fn _arena_gen(handle: u64) -> u64 { handle / 68719476736 }
+
+fn _arena_id(base: u64, index: u64, generation: u64) -> u64 {
+    base | wrap_mul(index, 4194304) | wrap_mul(generation, 68719476736)
+}
+
+fn _arena_read(a: u64, i: u64) -> u64 needs { native } {
+    cell(wrap_add(_arena_base(a), i))
+}
+
+fn _arena_write(a: u64, i: u64, value: u64) -> unit needs { native } {
+    let ignored = put_cell(wrap_add(_arena_base(a), i), value);
+}
+
+// Six header cells and four cells per descriptor. Packed data begins at
+// the following cell. Callers supply a disjoint, exclusively owned region.
+fn _arena_meta(slots: u64) -> u64 { wrap_add(6, wrap_mul(slots, 4)) }
+
+fn arena_size(slots: u64, capacity: u64) -> result {
+    if slots == 0 || slots > 16383 || capacity == 0 || capacity > 33554432 {
+        err(1)
+    } else {
+        let cells = wrap_add(_arena_meta(slots), wrap_add(capacity, 7) / 8);
+        if cells > 4194304 { err(3) } else { ok(cells & 8388607) }
+    }
+}
+
+fn _arena_fits(base: u64, cells: u64, slots: u64) -> bool {
+    slots > 0 && slots <= 16383 && cells > _arena_meta(slots) &&
+    cells <= 4194304 && base <= sat_sub(4194304, cells)
+}
+
+fn _arena_capacity(a: u64) -> u64 needs { native } {
+    let overhead = _arena_meta(_arena_read(a, 2));
+    wrap_mul(wrap_sub(_arena_read(a, 1), overhead), 8)
+}
+
+// Fields are owner id, total cells, slot limit, live descriptors, reserved
+// bytes and last generation. Check the six-cell span before any field read.
+fn _arena_valid(a: u64) -> bool needs { native } {
+    _arena_gen(a) > 0 && _arena_gen(a) <= 134217727 && _arena_slot(a) == 0 &&
+    _arena_base(a) <= 4194298 && _arena_read(a, 0) == a &&
+    _arena_fits(_arena_base(a), _arena_read(a, 1), _arena_read(a, 2)) &&
+    _arena_read(a, 3) <= _arena_read(a, 2) && _arena_read(a, 4) <= _arena_capacity(a) &&
+    _arena_read(a, 5) >= _arena_gen(a) && _arena_read(a, 5) <= 134217727
+}
+
+// A first use needs a zero control cell. On close its high bit becomes a
+// tombstone. Preserve this cell so reopening cannot revive prior handles.
+fn arena_new(start: u64, cells: u64, slots: u64) -> result needs { native } {
+    if !_arena_fits(start, cells, slots) {
+        err(1)
+    } else {
+        let old = cell(start);
+        let last = old & 134217727;
+        if old != 0 && old != (last | 9223372036854775808) {
+            err(8)
+        } else {
+            if last == 134217727 {
+                err(7)
+            } else {
+                let id = _arena_id(start, 0, last + 1);
+                _arena_write(id, 0, id);
+                _arena_write(id, 1, cells);
+                _arena_write(id, 2, slots);
+                _arena_write(id, 3, 0);
+                _arena_write(id, 4, 0);
+                _arena_write(id, 5, last + 1);
+                ok(id & 9223372036854775807)
+            }
+        }
+    }
+}
+
+fn arena_close(a: u64) -> result needs { native } {
+    if !_arena_valid(a) {
+        err(2)
+    } else {
+        _arena_write(a, 0, _arena_read(a, 5) | 9223372036854775808);
+        ok(0)
+    }
+}
+
+fn arena_remaining(a: u64) -> result needs { native } {
+    if !_arena_valid(a) { err(2) } else {
+        ok(wrap_sub(_arena_capacity(a), _arena_read(a, 4)) & 33554431)
+    }
+}
+
+fn arena_slots_left(a: u64) -> result needs { native } {
+    if !_arena_valid(a) { err(2) } else {
+        ok(wrap_sub(_arena_read(a, 2), _arena_read(a, 3)) & 16383)
+    }
+}

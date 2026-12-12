@@ -1,0 +1,37 @@
+fn test_owner() -> unit needs { native } {
+    let huge = 18446744073709551615;
+    expect(arena_size(1, 1), 11);
+    expect(arena_size(1, 8), 11);
+    expect(arena_size(2, 9), 16);
+    expect(arena_size(16383, 1), 65539);
+    expect(arena_size(1, 33554352), 4194304);
+    reject(arena_size(1, 33554353), 3);
+    reject(arena_size(0, 4), 1);
+    reject(arena_size(16384, 4), 1);
+    reject(arena_size(2, huge), 1);
+    reject(arena_new(huge, 12, 1), 1);
+    reject(arena_new(0, huge, 1), 1);
+    reject(arena_new(0, 12, huge), 1);
+    reject(arena_new(0, 10, 1), 1);
+    reject(arena_new(4194294, 11, 1), 1);
+    let left = put_cell(4194292, 79);
+    let a = must_value(arena_new(4194293, 11, 1));
+    expect(arena_remaining(a), 8);
+    expect(arena_slots_left(a), 1);
+    reject(arena_new(4194293, 11, 1), 8);
+    reject(arena_remaining(0), 2);
+    reject(arena_remaining(huge), 2);
+    reject(arena_remaining(68723671039), 2);
+    reject(arena_slots_left(a ^ 1), 2);
+    expect(arena_close(a), 0);
+    reject(arena_close(a), 2);
+    let b = must_value(arena_new(4194293, 11, 1));
+    reject(arena_remaining(a), 2);
+    expect(arena_remaining(b), 8);
+    expect(arena_close(b), 0);
+    require_test(cell(4194292) == left, "left boundary");
+    let life = put_cell(100, 9223372036988993534);
+    let final = must_value(arena_new(100, 12, 1));
+    expect(arena_close(final), 0);
+    reject(arena_new(100, 12, 1), 7)
+}

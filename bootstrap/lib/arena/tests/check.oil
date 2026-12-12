@@ -1,0 +1,24 @@
+fn must_value(r: result) -> u64 needs { native } {
+    match r {
+        ok(v) { v }
+        err(e) { let ignored = fault("unexpected error", e); 0 }
+    }
+}
+
+fn expect(r: result, wanted: u64) -> unit needs { native } {
+    let n = must_value(r);
+    if n != wanted { let ignored = fault("wrong value", n); }
+}
+
+fn reject(r: result, wanted: u64) -> unit needs { native } {
+    match r {
+        ok(v) { let ignored = fault("expected failure", v); }
+        err(e) {
+            if e != wanted { let ignored = fault("wrong error", e); }
+        }
+    }
+}
+
+fn require_test(condition: bool, label: bytes) -> unit needs { native } {
+    if !condition { let ignored = fault(label, 0); }
+}
