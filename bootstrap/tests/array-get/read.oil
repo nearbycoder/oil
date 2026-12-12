@@ -1,0 +1,45 @@
+const MAX: u64 = 18446744073709551615;
+
+fn mark(x: u64) -> u64 needs { stdout } {
+    print(x);
+    x
+}
+
+fn trace(a: [u64; 3]) -> [u64; 3] needs { stdout } {
+    [mark(a[0]), mark(a[1]), mark(a[2])]
+}
+
+fn show(r: result) -> unit needs { stdout } {
+    match r {
+        ok(x) { write("ok "); print(x) }
+        err(i) { write("err "); print(i) }
+    }
+}
+
+fn select(a: [u64; 3], i: u64) -> result<u64, u64> needs { stdout } {
+    let value = try array_get(a, i);
+    ok(mark(value))
+}
+
+fn main() -> unit needs { stdout } {
+    let a = [10, 20, 30];
+    let alias = a;
+    let b = array_with(a, 1, 42);
+    let hit: result = array_get(trace(b), mark(1),);
+    show(hit);
+    show(array_get([mark(11), mark(22)], mark(2)));
+    show(array_get(trace(alias), MAX));
+
+    // Only a successful try reaches mark in select.
+    show(select(a, 1));
+    show(select(b, MAX));
+
+    // The outer array stays live while a nested read selects its index.
+    show(array_get(trace(b), match array_get([mark(2)], mark(0)) {
+        err(i) { i }
+        ok(i) { i }
+    }));
+    print(a[1]);
+    print(alias[1]);
+    print(b[1])
+}
