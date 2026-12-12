@@ -1,4 +1,39 @@
-# Closing the four remaining gaps against Blood
+# Oil performance investigations
+
+## Self-hosted commands
+
+The [first Linux x64 run](results/history/freestanding-first.json) had
+eleven slower wall-time medians than Blood. The [latest three runs](README.md#self-hosted-tools-on-linux-x64)
+had lower medians than both peers on the same eleven workloads. The
+[site](https://nearbycoder.github.io/oil/#benchmarks) retains the intervening
+measurements. The comparisons below use the same input and command within
+each shuffled round.
+
+| Workload | Earlier bottleneck | Change to investigate or reuse |
+|---|---|---|
+| [Numbered search](../bootstrap/tools/ogrep/README.md) | Locating both ends of a matching line and formatting individual digits | Check two 64-byte windows, pack pairs of decimal digits and batch output. Resume the ordinary scan for longer records. |
+| [File listing](../bootstrap/tools/ofd/README.md) | Repeated copying and sorting of names | Read packed names and stream large listings in 32 KiB batches. |
+| [Disk usage](../bootstrap/tools/odu/README.md) | Repeated path resolution for siblings | Retain the directory used for enumeration during sibling metadata lookups. Preserve per-entry accounting and a path fallback. |
+| [JSON extraction](../bootstrap/tools/ojq/README.md) | Building intermediate values to project simple fields | Scan pages directly for supported shapes. Fall back to ordinary evaluation for other records. |
+| [Numeric fields](../bootstrap/tools/oawk/README.md) | Finding separators one byte at a time | Use delimiter masks for 64-byte spans and check numeric conversion before accumulating. |
+
+The observations measure entire builds. They cannot isolate the contribution
+of each change. Two results deserve particular scrutiny.
+
+* In run 3, numbered search had a 10.24% lower wall median than bgrep,
+  but the 95% interval for the median paired difference spanned −0.702
+  to +0.314 ms. The ratio of two medians and the median of paired
+  differences answer different questions.
+* For allocated disk usage against GNU du, Oil finished sooner in 69 of
+  93 rounds. The run 2 paired interval included zero. That run also had
+  substantial slowdowns across the other commands. Retain it and measure
+  independently on other filesystems before extrapolating.
+
+The [self-compilation study](selfhost.md) measures the compiler separately
+and checks the resulting bytes. Use `python3 bench/series.py --json` for
+command samples summarized by pair, including ties, losses and intervals.
+
+## Earlier hosted commands
 
 On Linux x86-64, the [prior CLI run](results/previous-cli.json) had four
 losses in eleven workloads. We changed two engines and ran the full suite

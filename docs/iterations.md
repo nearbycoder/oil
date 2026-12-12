@@ -67,3 +67,22 @@ run `git log --reverse --oneline 0a98478..cb094fa`.
 | 800 | `5affe49` | Compare compatibility reports across targets |
 | 900 | `98fff6c` | Test jq stream round trips and invalid events |
 | 1,000 | `cb094fa` | Check signed image sizes in the Darwin generator |
+
+## Verification after the first thousand
+
+* [The three-run study](../bench/README.md#self-hosted-tools-on-linux-x64)
+  at `09eb330` used the same self-hosted binaries throughout. All 11
+  workloads had lower median wall time than both peers in each batch.
+  The [audit](../bench/series.py) keeps every round and reports executable
+  size separately. The [optimization notes](../bench/optimization.md)
+  identify remaining uncertainty in search and disk accounting.
+* [The compiler study](../bench/selfhost.md) compares complete builds using
+  `70e9eb7` and `0d98969`. Self-compilation on Linux x64 took a median
+  10.91 ms after the change. The full suite also rebuilds both seeds
+  using the independent reference compiler and compares their bytes.
+* The [Wasm runtime tests](../bootstrap/targets/wasm/README.md#runtime-checks-and-crude-integration)
+  cover dynamic bounds, while loops, effects and immutable text snapshots.
+  For a repeatable scene set use [Crude at 2f3c0c2](https://github.com/nearbycoder/crude/tree/2f3c0c27052b239083f84db0d0acd513868f9f2a).
+  The host feeds keys, taps and timer values into a persistent instance
+  for each scene. Node runs the Wasm modules. Linux x64 and emulated
+  ARM64 run the Oil compilers.

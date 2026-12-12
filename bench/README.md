@@ -103,6 +103,20 @@ implementations, especially for numbered search. We kept all the measurements.
 Compare within each batch using the
 [interactive charts](https://nearbycoder.github.io/oil/#benchmarks).
 
+Oil also recorded lower median CPU time and peak RSS than either peer on
+all 11 tasks in each run. Peak RSS is a process high-water mark from
+`wait4`. Oil repeatedly registered 524 KiB in run 3. The measurement
+includes the forked child before execution. A separate check of an empty
+Oil main with the same meter returned 512–528 KiB in 31 launches. Treat
+small differences near that level as inconclusive. Peak RSS does not
+measure total virtual address space.
+
+Four of five Oil executables were smaller than both peers. The exception
+was ojq at 404,275 bytes versus jq at 30,800 bytes. The latter loads libjq
+and libonig dynamically. The size chart counts only each executable, with
+shared libraries excluded for every participant. The [optimization notes](optimization.md)
+identify which time comparisons still have appreciable uncertainty.
+
 [3f00865](https://github.com/nearbycoder/oil/tree/3f00865) combined wider
 byte searches, directory-relative lookups, packed JSON projections and a
 sparse workspace. It led Blood on all 11 tasks in
@@ -226,8 +240,15 @@ commands, executable hashes and recorded medians before comparing. It
 rejects duplicate reports. A historical loss remains visible when a new
 build improves the same task.
 
+Use `--require` once per metric for independent checks. The wall time,
+CPU time and peak RSS checks use medians in every batch. The size check
+counts each distinct command once after matching its executable hash and
+length across every workload. The current `--require executable_bytes`
+check exits 1 for ojq. The default report lists all ties and losses.
+
 ```sh
 python3 bench/series.py --json
+python3 bench/series.py --require wall_ms --require cpu_ms --require peak_rss_KiB
 python3 bench/series.py --require-wins bench/results/previous-run1.json bench/results/previous-run2.json bench/results/commands.json
 ```
 
