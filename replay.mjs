@@ -1,7 +1,7 @@
-import { elapsed, firstFinish, progress, duration } from "./race.mjs?v=01f5b8fe2bc1";
+import { elapsed, firstFinish, progress, duration } from "./race.mjs?v=58aa8ca89452";
 
 // The page ships with the first-finish frame already painted. A board only
-// requests frames while it is visible and playing, including inside <details>.
+// requests frames while it is visible and playing. Manual pause survives tab changes.
 export function startRace(board, env = window) {
   const select = (s) => board.querySelector(s);
   const timer = select(".race-timer"),
@@ -18,7 +18,7 @@ export function startRace(board, env = window) {
     playing = false,
     seen = false,
     visible = false;
-  let stop = 1,
+  let rest = 0,
     frame = null,
     tick = null;
   const doc = board.ownerDocument;
@@ -41,9 +41,18 @@ export function startRace(board, env = window) {
     frame = null;
     const seconds = tick === null ? 0 : (now - tick) / 1000;
     tick = now;
-    paint(Math.min(stop, position + seconds / 9));
-    if (position === stop) setPlaying(false);
-    else queue();
+    // Let the last finisher land before resetting the whole field.
+    if (position === 1) {
+      rest += seconds;
+      if (rest >= 0.9) {
+        rest = 0;
+        paint(0);
+      }
+    } else {
+      paint(Math.min(1, position + seconds / 9));
+      if (position === 1 && reduced.matches) setPlaying(false);
+    }
+    queue();
   }
   function queue() {
     if (playing && visible && !doc.hidden && !board.hidden) {
@@ -65,8 +74,8 @@ export function startRace(board, env = window) {
     toggle.title = label;
     queue();
   }
-  function playFromStart(until = 1) {
-    stop = until;
+  function playFromStart() {
+    rest = 0;
     seen = true;
     paint(0);
     tick = null;
@@ -81,7 +90,7 @@ export function startRace(board, env = window) {
     visible = isVisible;
     if (visible && !doc.hidden && !board.hidden && !seen) {
       seen = true;
-      if (!reduced.matches) playFromStart(firstFinish);
+      if (!reduced.matches) playFromStart();
     }
     queue();
   }
@@ -98,7 +107,6 @@ export function startRace(board, env = window) {
   });
   toggle.addEventListener("click", () => {
     seen = true;
-    stop = 1;
     if (position === 1) playFromStart();
     else setPlaying(!playing);
   });
@@ -121,8 +129,7 @@ export function initRaces(root) {
       for (const b of buttons)
         b.setAttribute("aria-pressed", String(b === button));
       for (const panel of boards) {
-        if (panel.dataset.course !== "reference")
-          panel.hidden = panel.dataset.course !== button.dataset.race;
+        panel.hidden = panel.dataset.course !== button.dataset.race;
       }
       for (const note of root.querySelectorAll("[data-note]"))
         note.hidden = note.dataset.note !== button.dataset.race;
