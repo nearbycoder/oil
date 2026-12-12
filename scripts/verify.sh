@@ -69,6 +69,8 @@ bootstrap/tests/ownership-probes/verify.sh --exact
 bootstrap/tests/capture-loans/verify.sh
 bootstrap/tests/deferred-loans/verify.sh
 bootstrap/tests/wrapped-loans/verify.sh
+bootstrap/tests/guard-loans/verify.sh
+bootstrap/tests/pair-spans/verify.sh
 bootstrap/tests/loan-records/verify.sh --exact
 bootstrap/tests/field-spans/verify.sh
 bootstrap/tests/helper-overlap/verify.sh --exact
