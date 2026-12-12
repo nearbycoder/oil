@@ -3146,7 +3146,15 @@ fn record_label(d: u64) -> unit needs { native, args, stdout } {
 // 12 the next exact type in the side table. Only a 7 digit consumes one.
 // Look up the parameter before parsing its argument so ok/err have context.
 fn argument_expr() -> unit needs { native, args, stdout } {
-    if f(13) != 0 { record_label(f(13)) };
+    if f(13) != 0 {
+        if eat(".") {
+            need(".");
+            must(f(4) == 0 || f(9) != 0, "mixed record arguments");
+            // Slot 11 is otherwise unused in a record call. Keep the call
+            // continuation active so loop exits see pending overrides.
+            save(11, cursor())
+        } else { record_label(f(13)) }
+    };
     if f(12) == 0 { expr(1, 0) } else {
         let d = f(14);
         let arity = getn(d, 5) & 255;
@@ -3176,7 +3184,7 @@ fn begin_call(t: u64) -> unit needs { native, args, stdout } {
         save(12, index);
         save(13, record_type);
         save(14, d);
-        if record_type != 0 { save(9, 0); save(10, 0) };
+        if record_type != 0 { save(9, 0); save(10, 0); save(11, 0) };
         if index != 0 { save(15, 0) };
         if eat(")") { invoke() } else {
             save(7, pc());
@@ -3194,6 +3202,23 @@ fn constructor_argument(d: u64) -> unit needs { native, args, stdout } {
     let p = field_slot(d, n);
     require(cell(9) == getn(p, 1), "record field type mismatch", at);
     require(cell(9) != 1 || fits_bounds(getn(p, 2), getn(p, 3)), "field outside declared range", at)
+}
+
+// The final base expression has already filled every result register.
+// Pop each earlier override directly into the register for its label.
+// Even a complete set of overrides must preserve the base's effects.
+fn record_update() -> unit needs { native, args, stdout } {
+    let d = f(13);
+    require(cell(9) == d, "record update base type mismatch", sub(pos(f(11)), 10000));
+    let trailing = eat(",");
+    must(eat(")"), "record update base must be last");
+    let last = sub(getn(d, 1), 1);
+    let unused = fold i in range(f(4)) with order = f(10) {
+        stack_field(sub(last, order & 7), false);
+        order / 8
+    };
+    result_type(d);
+    state(2)
 }
 
 fn argument() -> unit needs { native, args, stdout } {
@@ -3756,7 +3781,7 @@ fn other_step(s: u64) -> unit needs { native, args, stdout } {
         state(2)
     };
     if s == 6 {
-        argument()
+        if f(13) != 0 && f(11) != 0 { record_update() } else { argument() }
     };
     if s >= 7 && s <= 9 {
         conditional(s)
@@ -3920,7 +3945,9 @@ fn call_dependency(t: u64, first: u64, ch: u64) -> u64 needs { native } {
     let before = packed_get(cell(wrap_add(550000, prev)) / 67108864);
     let next = packed_get(cell(wrap_add(550001, t)) / 67108864);
     // No paired operator begins with a parenthesis or comma.
-    let direct = next == 40 && before != 46 &&
+    // A single dot qualifies a variant. Two introduce an update base,
+    // whose first token may be a forward call or part of a cycle.
+    let direct = next == 40 && (before != 46 || is_at(wrap_sub(t, 2), ".")) &&
         !(ch == 105 && is_at(t, "if")) && !(ch == 119 && is_at(t, "while")) &&
         !(ch == 114 && is_at(t, "range") && is_at(prev, "in")) &&
         !(ch == 116 && is_at(t, "try") && is_at(prev, "=") && is_at(wrap_sub(t, 3), "let"));

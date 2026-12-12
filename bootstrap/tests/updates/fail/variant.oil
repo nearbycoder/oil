@@ -1,0 +1,6 @@
+record Point(x: u64, y: u64);
+enum Event { Move(Point) }
+
+fn main() -> unit {
+    let e = Event.Move(..Point(1, 2));
+}

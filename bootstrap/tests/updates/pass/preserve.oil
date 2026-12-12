@@ -1,0 +1,36 @@
+record Sample(time: u64, elapsed: u64[1..=8], valid: bool);
+record Delay(ticks: u64[1..=8]);
+enum Event { Data(Sample) }
+
+fn revise(old: Sample, keep: bool) -> Sample {
+    Sample(elapsed: 8, ..if keep { old } else { Sample(0, 1, false) })
+}
+
+fn show(e: Event) -> unit needs { stdout } {
+    match e {
+        Event.Data(s) {
+            print(s.time);
+            print(16 / s.elapsed);
+            print(if s.valid { "yes" } else { "no" })
+        }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let old = Sample(valid: true, time: 18446744073709551615, elapsed: 1);
+    let next = fold i in range(3) with s = revise(old, true) {
+        Sample(valid: !s.valid, ..s)
+    };
+    show(Event.Data(Sample(..next,)));
+    show(Event.Data(Sample(valid: true, ..Sample(time: 42, ..next))));
+    show(Event.Data(revise(old, false)));
+    show(Event.Data(old));
+    let delay = Delay(Sample(valid: false, ..next).elapsed);
+    print(16 / Delay(ticks: old.elapsed, ..delay).ticks);
+    print(16 / Delay(..delay).ticks);
+    // With no pending override, the base may still exit this iteration.
+    for i in range(2) {
+        let d = Delay(..if i == 0 { continue; delay } else { delay });
+        print(d.ticks)
+    }
+}

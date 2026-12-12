@@ -1,0 +1,26 @@
+record Triple(first: u64, second: u64, third: u64);
+
+fn mark(n: u64) -> u64 needs { stdout } {
+    write(n);
+    n
+}
+
+fn base(tag: bytes) -> Triple needs { stdout } {
+    write(tag);
+    Triple(7, 8, 9)
+}
+
+fn main() -> unit needs { stdout } {
+    let t = Triple(
+        third: mark(1),
+        first: Triple(second: mark(2), ..base("A")).second,
+        ..base("B"),
+    );
+    write("="); write(t.first); write(t.second); print(t.third);
+    // A projection discards the override. Replacing every field discards
+    // the base. All expressions still run once, in written order.
+    print(Triple(first: mark(3), ..base("C")).third);
+    print(Triple(second: mark(4), third: mark(5), first: mark(6), ..base("D")).second);
+    print(Triple(..base("E")).first);
+    print(Triple(second: mark(7), ..Triple(third: mark(8), ..base("F"))).third)
+}

@@ -1,0 +1,7 @@
+record Count(value: u64);
+
+fn read() -> Count needs { native } { Count(cell(0)) }
+
+fn main() -> unit {
+    let c = Count(value: 1, ..read());
+}

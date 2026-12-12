@@ -1,0 +1,5 @@
+record Point(x: u64, y: u64);
+
+fn main() -> unit {
+    let p = Point(x: 1, 2, ..Point(3, 4));
+}

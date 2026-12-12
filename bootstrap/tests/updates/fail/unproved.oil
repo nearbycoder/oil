@@ -1,0 +1,7 @@
+record Ratio(n: u64, d: u64[1..=8]);
+
+fn replace(old: Ratio, value: u64) -> Ratio {
+    Ratio(d: value, ..old)
+}
+
+fn main() -> unit {}
