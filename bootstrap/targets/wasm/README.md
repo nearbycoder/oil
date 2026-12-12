@@ -76,8 +76,8 @@ fn group_size() -> u64 { 4 }
 - Parameters, immutable `let` bindings and return values use
   [unsigned integers](#checked-ranges-and-fallible-bindings), `bool`,
   `bytes` or `result`. Private signatures and local bindings can also use
-  `slice`, [typed results](#typed-results), [records](#immutable-records)
-  and [enums](#enums).
+  `slice`, [scalar options](#scalar-options), [typed results](#typed-results),
+  [records](#immutable-records) and [enums](#enums).
   Functions can return `unit`.
   Separate unit statements with semicolons. A unit `if` can omit its `else`.
 - Expressions support decimal integers, booleans, parentheses, function calls,
@@ -99,8 +99,8 @@ fn group_size() -> u64 { 4 }
   return unit. The index belongs to that body. Both modes support
   [`break` and `continue`](#loop-control).
 - A `fold i in range(limit) with state = initial { ... }` carries a u64,
-  bool, result, slice, record or enum. Default mode requires a proved upper bound
-  of 65,536 iterations for each range. The index is bounded by the range.
+  bool, option, result, slice, record or enum. Default mode requires a proved
+  upper bound of 65,536 iterations for each range. The index is bounded by the range.
   The changing accumulator has no implied numeric bounds from the initializer.
   A nested fold has its own limit and accumulator. There is no aggregate
   instruction budget.
@@ -111,7 +111,7 @@ fn group_size() -> u64 { 4 }
   includes parameters and shared temporaries. It covers the sum of the
   peak i32 and i64 slot counts, which can occur in different scopes.
   A `for` loop needs an index and a limit. A fold also needs an accumulator.
-  A numeric `result` parameter, local or accumulator uses one slot of each type.
+  An option or numeric `result` uses one slot of each type.
   A match saves the payload once. Arm bindings can reuse slots of the
   same Wasm type. See [capacity](capacity.md) for temporary slots.
   A `run` releases its service slots after its last handler. Bindings in a
@@ -253,6 +253,47 @@ to inspect an enum. Field projection, whole-value equality and exported
 enum signatures are unsupported. The [mixed example](../../tests/variants/pass/mixed.oil)
 uses a dynamic fold count and runs with `--runtime`.
 
+### Scalar options
+
+Both modes support `option<u64>`, `option<bool>` and `option<bytes>` in
+private signatures, local bindings and folds. Use `some(value)` for a
+present value and bare `none` for absence. The [byte search](../../tests/option/pass/find.oil)
+keeps the first match, including offset zero.
+
+```oil
+fn first(input: bytes) -> option<u64> {
+    if len(input) == 0 { none } else { some(byte_or(input, 0, 0)) }
+}
+
+export fn first_or(input: bytes, fallback: u64) -> u64 {
+    match first(input) {
+        some(n) { n }
+        none { fallback }
+    }
+}
+```
+
+`some` infers its type from its argument. For `none`, the compiler needs
+an option type from the return signature, a call parameter or an annotated
+local such as `let flag: option<bool> = none;`. That type flows through
+parentheses, `if` branches, match arms and fold initializers. Each branch
+is checked independently. A fold body uses the accumulator's type.
+The function names `some` and `none` are reserved. Bare references to
+locals with these names still work.
+
+A match evaluates the subject once and requires one arm of each kind, in
+either order. Only `some` binds a payload. Both arms must yield the same
+type. A direct `some(n)` preserves the checked integer bounds through a
+local binding. Parameters, calls and folds allow the full u64 range.
+
+Options use an i32 tag (0 for `some`, 1 for `none`) and an i64 payload,
+zeroed for `none`. This keeps all 64 bits and distinguishes `some(0)`,
+`some(false)` and `some("")` from absence. Options and results are distinct
+types. Use an [explicit match](../../tests/option/pass/mixed.oil) to convert
+between them. `try` and deferred handlers require results. Options cannot
+appear in records, enum variants, other tagged payloads or exported
+signatures, even with `--wide-results`.
+
 ### Typed results
 
 In both modes, each side of `result<Success, Error>` can be `u64`, `bool`,
@@ -342,7 +383,7 @@ Both modes accept `u8`, `u16` and `u32` on parameters, returns, typed
 `u64[0..=255]`, `u64[0..=65535]` and `u64[0..=4294967295]`. Arithmetic
 still uses a full unsigned word. For example, `fn sum(a:u8,b:u8)->u16{a+b}`
 can return 510. Changing its return type to `u8` fails the range check.
-The compiler rejects narrow types as direct result payloads.
+The compiler rejects narrow types as direct result or option payloads.
 
 An inclusive range such as `u8[1..=100]` can further restrict any unsigned
 type. Both endpoints must be unsigned decimal literals that fit the type.
@@ -721,6 +762,7 @@ each generator, checks emitted bytes and diagnostics across both CPUs,
 validates modules with the host WebAssembly engine, and compares exported
 calls with the same functions compiled to a native Oil executable.
 It also covers [both result ABIs](verify-wide.mjs),
+[scalar options and shared native fixtures](verify-options.mjs),
 [all 16 scalar result pairs and shared rejection cases](verify-typed.mjs),
 [record layouts, labeled arguments, updates and evaluation order](verify-records.mjs),
 [enum matches, nominal results and typed recovery](verify-enums.mjs),

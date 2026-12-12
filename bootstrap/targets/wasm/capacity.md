@@ -25,11 +25,13 @@ consume the literal pool.
 Each source function has room for inclusive bounds on all 16 parameters
 and its return type. A range annotation uses no additional Wasm local.
 
-An [enum](README.md#enums) or [result](README.md#typed-results) counts
-as one Oil parameter. Parameters, locals and fold accumulators each use
+An [option](README.md#scalar-options), [enum](README.md#enums) or
+[result](README.md#typed-results) counts as one Oil parameter.
+Parameters, locals and fold accumulators each use
 one i32 tag and as many i64 slots as the widest payload, even when the
-active variant is smaller. An enum carrying a six-field record fits inside
-a result. Together the two tags and six fields use eight slots. Packing
+active variant is smaller. Every option uses two slots, including `none`.
+An enum carrying a six-field record fits inside a result. Together the
+two tags and six fields use eight slots. Packing
 a payload with i32 components can temporarily use one i64 slot per word
 after the first i32.
 

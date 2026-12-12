@@ -203,12 +203,13 @@ fn string_token(start: u64) -> unit needs { native } {
     register_token(start, sub(cell(2), start), 4)
 }
 
-// Keep the assignment separate in "let r:result<T,E>=...". The call
+// Split ">=" in "let r:result<T,E>=..." and "let x:option<T>=...". The call
 // indexer needs to recognize "= try (...)" before type checking starts.
 // Each permitted payload name is a single token.
-fn closes_result(i: u64) -> bool needs { native } {
-    i >= 6 && is_at(sub(i, 6), ":") && is_at(sub(i, 5), "result") &&
-        is_at(sub(i, 4), "<") && is_at(sub(i, 2), ",")
+fn closes_annotation(i: u64) -> bool needs { native } {
+    (i >= 4 && is_at(sub(i, 4), ":") && is_at(sub(i, 3), "option") && is_at(sub(i, 2), "<")) ||
+    (i >= 6 && is_at(sub(i, 6), ":") && is_at(sub(i, 5), "result") &&
+        is_at(sub(i, 4), "<") && is_at(sub(i, 2), ","))
 }
 
 fn lex() -> unit needs { native } {
@@ -234,7 +235,7 @@ fn lex() -> unit needs { native } {
                     string_token(i)
                 } else {
                     if c != 32 && c != 10 && c != 13 && c != 9 {
-                        if pair(c, d) && !(c == 62 && closes_result(cell(1))) { inc(2) };
+                        if pair(c, d) && !(c == 62 && closes_annotation(cell(1))) { inc(2) };
                         register_token(i, sub(cell(2), i), 3)
                     }
                 }
