@@ -174,13 +174,15 @@ A useful first agent task is to add a pure function that caps an incoming value,
 
 ## Evidence and limits
 
-The [interactive benchmark graphs](https://nearbycoder.github.io/oil/#benchmarks)
-open on five [self-hosted Oil commands](bootstrap/tools/). Across three
+The [interactive benchmark graphs](https://nearbycoder.github.io/oil/?suite=pure#benchmarks)
+compare five [self-hosted Oil commands](bootstrap/tools/). Across three
 31-round runs on Linux x64, Oil recorded lower median wall time in
 all 33 comparisons with Blood and all 33 with native commands. Oil
-finished sooner in 989 of 1,023 paired rounds against Blood and 996
+finished sooner in 942 of 1,023 paired rounds against Blood and 979
 against native commands. These measurements cover 11 fixed workloads on
-one machine. **Behind Blood** and **Behind native** filter the graphs and CSV.
+one shared machine. The [paired comparison](bench/README.md#self-hosted-tools-on-linux-x64)
+with GNU du on apparent size was inconclusive in run 3.
+**Behind Blood** and **Behind native** filter the graphs and CSV.
 
 A [second suite](https://nearbycoder.github.io/oil/?suite=streams#benchmarks)
 compares seven more self-hosted commands with GNU coreutils. Oil led on

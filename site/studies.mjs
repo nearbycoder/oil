@@ -1,9 +1,17 @@
 // Every chart is one recorded run. Retain exact source revisions when
 // the current tree has moved on, including the freestanding compiler.
 export const suites = [
-  ...["./freestanding.json", "./freestanding-recovery-2.json", "./freestanding-recovery-1.json"].map((file, i) => ({
-    id: i === 0 ? "pure" : "pure-recovery-" + (3 - i),
+  ...["./freestanding.json", "./freestanding-arrays-2.json", "./freestanding-arrays-1.json"].map((file, i) => ({
+    id: i === 0 ? "pure" : "pure-arrays-" + (3 - i),
     label: "Pure Oil · " + (3 - i),
+    file,
+    source: "caa5c3639a8efce0195747da5e53b15411227d4c/bootstrap/tools",
+    scope:
+      "Self-hosted Oil, Blood and native commands on shared Linux x64. Each task ran for 31 shuffled rounds after two warmups. Run " + (3 - i) + " of 3.",
+  })),
+  ...["./freestanding-recovery-3.json", "./freestanding-recovery-2.json", "./freestanding-recovery-1.json"].map((file, i) => ({
+    id: "pure-recovery-" + (3 - i),
+    label: "Before native arrays · " + (3 - i),
     file,
     source: "e3054759d8b0ba52b401adb38fde8b24b86e8359/bootstrap/tools",
     scope:

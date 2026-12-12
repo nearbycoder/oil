@@ -76,10 +76,49 @@ bgrep in every batch.
 
 ### Self-hosted tools on Linux x64
 
+[Oil at caa5c363](https://github.com/nearbycoder/oil/tree/caa5c3639a8efce0195747da5e53b15411227d4c/bootstrap/tools)
+ran on CPU 6 on 12 December. [Run 1](results/history/freestanding-arrays-1.json),
+[run 2](results/history/freestanding-arrays-2.json) and [run 3](results/freestanding.json)
+used identical binary hashes and arguments. Each run matched the hosted
+study's input and output hashes, including the Blood and native programs.
+After checking the outputs, the harness discarded two warmups and recorded 31
+shuffled rounds. The table shows run 3 median wall time in milliseconds.
+
+| Workload | Pure Oil | Blood | Native |
+|---|---:|---:|---:|
+| Count, 1 in 17 | ogrep 4.225 | bgrep 5.648 | rg 6.010 |
+| Count, 1 in 2 | ogrep 4.524 | bgrep 7.987 | rg 9.458 |
+| Numbered lines | ogrep 5.215 | bgrep 6.239 | rg 9.981 |
+| List regular files | ofd 6.333 | bfd 7.059 | fd 13.017 |
+| List .rs files | ofd 6.116 | bfd 7.140 | fd 13.289 |
+| Allocated KiB | odu 15.322 | bdu 17.583 | du 16.519 |
+| Apparent bytes | odu 14.768 | bdu 15.484 | du 15.614 |
+| JSON paths | ojq 11.509 | bjq 18.206 | jq 197.328 |
+| JSON names | ojq 11.570 | bjq 18.560 | jq 210.140 |
+| Sum TSV column 1 | oawk 3.806 | bawk 8.754 | gawk 43.133 |
+| Sum CSV column 3 | oawk 12.763 | bawk 25.124 | gawk 100.620 |
+
+Oil had lower medians for wall time, CPU time and peak RSS in all 33
+comparisons per peer. It finished first in **942 of 1,023** pairs against
+Blood and **979 of 1,023** against native commands. The paired wall-time
+intervals favored Oil in 65 of 66 comparisons. Run 3 of apparent disk
+usage against GNU du was inconclusive (−1.398 to +0.105 ms). The ojq
+binary was 365,356 bytes versus 30,800 for jq, excluding shared libraries.
+
+These were warm inputs on a shared host. The system's one-minute load
+was 57.34, 34.51 and 39.56 at the start of each run. All eleven Oil
+wall medians in run 3 rose relative to the earlier run below, including
+the Rust file listing from 1.237 to 6.116 ms. Both peers also took longer
+on that workload. This comparison cannot attribute a change to one
+implementation. Use `python3 -B bench/series.py --json` to see every
+paired interval or [switch between runs](https://nearbycoder.github.io/oil/?suite=pure#benchmarks).
+
+### Before native fixed arrays
+
 [Oil at e305475](https://github.com/nearbycoder/oil/tree/e3054759d8b0ba52b401adb38fde8b24b86e8359/bootstrap/tools)
 ran on logical CPU 6 of an AMD Ryzen AI Max+ 395. [Run 1](results/history/freestanding-recovery-1.json),
 [run 2](results/history/freestanding-recovery-2.json) and
-[run 3](results/freestanding.json) used the same inputs, commands and
+[run 3](results/history/freestanding-recovery-3.json) used the same inputs, commands and
 executable hashes. Each run checked output, discarded two warmups and
 recorded 31 shuffled rounds. The table shows run 3 medians in milliseconds.
 

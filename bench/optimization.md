@@ -5,17 +5,18 @@
 The [first Linux x64 run](results/history/freestanding-first.json) trailed
 Blood on all eleven medians. The [latest three runs](README.md#self-hosted-tools-on-linux-x64)
 placed Oil ahead of Blood and the native commands on all 33 task
-medians each. The [site](https://nearbycoder.github.io/oil/#benchmarks)
+medians each. The [site](https://nearbycoder.github.io/oil/?suite=pure#benchmarks)
 retains earlier measurements. Each result describes a particular workload and host.
 
 ### Remaining costs
 
-Oil finished later in 34 paired rounds against Blood and 27 against native
-commands. Of those, 13 losses against Blood came from listing regular files,
-and 23 against the native commands came from disk accounting. File discovery
-and apparent size need investigation under load. All three series use warm
-inputs and one shared host. The preceding series had 9 and 11 losses, so the
-new medians alone do not establish more consistent performance.
+On the [caa5c363 build](README.md#self-hosted-tools-on-linux-x64), Oil
+finished later in 81 paired rounds against Blood and 44 against the
+original commands. Of the 81 losses, 30 came from file discovery and
+16 from numbered search. Of the 44 losses, 33 came from disk accounting.
+The [prior series](README.md#before-native-fixed-arrays) had 34 and 27
+losses respectively. The host was busy during the new study. Test both
+builds side by side before assigning a slowdown to a compiler change.
 
 The [mixed directory study](du-next/) found regressions on deep trees and
 runs of five files. The [follow-up](walk-followup/) compared the two walkers
@@ -33,7 +34,7 @@ Across all three batches, Oil led in 79 of 93 rounds against bdu and 76
 against du. Keep both statistics and measure the metadata path across
 filesystems before attributing the change to a code regression.
 
-The self-contained ojq executable grew from 333,778 to 334,186 bytes.
+The self-contained ojq executable grew from 334,186 to 365,356 bytes.
 The 30,800-byte jq executable loads shared libraries, so file size alone
 understates its installation cost.
 
