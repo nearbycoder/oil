@@ -1,0 +1,59 @@
+// Each tank is 2000 mm deep. A float measures from the bottom.
+// An ultrasonic sensor measures the air gap from the top.
+record FloatGauge(channel: u8, depth: i64[0..=2000]);
+record EchoGauge(channel: u8, gap: i64[0..=2000], online: bool);
+enum Fault { Offline(u64), Excluded(u64) }
+
+protocol Gauge {
+    fn select(sample: Self, enabled: fn(u64) -> bool) -> result<Self, Fault>;
+    fn deviation(sample: Self, correction: i64[-20..=20]) -> i64[-1020..=1020];
+}
+
+impl Gauge for FloatGauge { select = select_float; deviation = float_delta; }
+impl Gauge for EchoGauge { deviation = echo_delta; select = select_echo; }
+
+// Report the corrected water level relative to the 1000 mm set point.
+fn report<T: Gauge>(sample: T, correction: i64[-20..=20], enabled: fn(u64) -> bool)
+    -> unit needs { stdout } {
+    let reading: result<T, Fault> = T::select(sample, enabled);
+    match reading {
+        ok(gauge) {
+            write("Deviation in mm ");
+            print(T::deviation(gauge, correction))
+        }
+        err(problem) {
+            match problem {
+                Fault.Offline(id) { write("Offline channel "); print(id) }
+                Fault.Excluded(id) { write("Excluded channel "); print(id) }
+            }
+        }
+    }
+}
+
+instantiate report<FloatGauge> as report_float;
+instantiate report<EchoGauge> as report_echo;
+
+fn select_float(g: FloatGauge, keep: fn(u64) -> bool) -> result<FloatGauge, Fault> {
+    if keep(g.channel) { ok(g) } else { err(Fault.Excluded(g.channel)) }
+}
+fn select_echo(g: EchoGauge, keep: fn(u64) -> bool) -> result<EchoGauge, Fault> {
+    if !g.online { err(Fault.Offline(g.channel)) } else {
+        if keep(g.channel) { ok(g) } else { err(Fault.Excluded(g.channel)) }
+    }
+}
+
+fn float_delta(g: FloatGauge, by: i64[-20..=20]) -> i64[-1020..=1020] {
+    g.depth - 1000 + by
+}
+fn echo_delta(g: EchoGauge, by: i64[-20..=20]) -> i64[-1020..=1020] {
+    1000 - g.gap + by
+}
+
+fn monitored(channel: u64) -> bool { channel < 3 }
+fn main() -> unit needs { stdout } {
+    report_float(FloatGauge(1, 970), -5, monitored);
+    let echo = EchoGauge(2, 880, true);
+    report_echo(echo, 10, monitored);
+    report_echo(EchoGauge(online: false, ..echo), 10, monitored);
+    report_float(FloatGauge(3, 2000), 20, monitored)
+}

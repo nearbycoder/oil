@@ -1,11 +1,11 @@
 // Share oindex's scanner, cursor (7), declaration count (8), name table
 // and delimiter stack. Row fields 0..7 and 9..10 follow declarations.oil.
-// 8 is the first formal, 11 the capability mask, 15 the first non-flat
+// 8 is the first formal, 11 the capability mask, 15 the first unsupported
 // part of a signature. A template stores its variable, protocol and use
 // count in 12..14. An instance stores its template and record tokens in
 // 12..13 and the resolved template and implementation rows in 14..15.
-// Scratch 40..46 holds prefix state, implementation and instance counts,
-// argument cursor and count, output size and the trailing newline cursor.
+// Scratch 40..47 holds prefix state, implementation and instance counts,
+// argument cursor and count, output size, newline and callback cursors.
 // The 16 formal names at 100..115 are local to a single signature.
 const FUNCTION: u64 = 0;
 const RECORD: u64 = 2;
@@ -72,24 +72,74 @@ fn braced(d: u64) -> unit needs { native, stdout, args } {
     put(d, 3, previous(cell(7)))
 }
 
-fn nonflat(d: u64, t: u64) -> unit needs { native } {
+fn outside_contract(d: u64, t: u64) -> unit needs { native } {
     if get(d, 15) == 0 { put(d, 15, t) }
 }
 
-// Ordinary declarations can use ranges, typed results and generic
-// records. Never compare just the base token of one of these types.
+// Match the compiler's ordered u64 keys. Check before multiplying, even
+// for a method that will disappear without ever reaching the compiler.
+fn signed_bound(part: u64) -> u64 needs { native, args, stdout } {
+    let zero = 9223372036854775808;
+    let negative = first(part) == 45;
+    let digits = if negative { next_token(part) } else { part };
+    let limit = if negative { zero } else { previous(zero) };
+    let magnitude = fold i in range(size(digits)) with n = 0 {
+        let value = wrap_sub(src(wrap_add(start(digits), i)), 48);
+        if n > limit / 10 || (n == limit / 10 && value > limit % 10) {
+            syntax(part, "signed_bound_overflow")
+        };
+        wrap_add(wrap_mul(n, 10), value)
+    };
+    if negative { wrap_sub(zero, magnitude) } else { wrap_add(zero, magnitude) }
+}
+
+// Range tokens in a header need no delimiter links. Keep both endpoints
+// on 'i64' and '[' for exact comparisons across all implementations.
+fn signed_range(t: u64) -> unit needs { native, args, stdout } {
+    let end = after_type(t);
+    if end == next_token(t) { syntax(t, "expected_signed_range") };
+    let high = wrap_add(range_separator(t), 3);
+    let lo = signed_bound(wrap_add(t, 2));
+    let hi = signed_bound(high);
+    if lo > hi { syntax(high, "empty_signed_range") };
+    set(link(t), lo);
+    set(link(next_token(t)), hi);
+    set(7, end)
+}
+
 fn read_type(d: u64) -> u64 needs { native, args, stdout } {
     let t = ident();
-    if here("[") || here("<") {
-        nonflat(d, t);
-        if here("[") { group("[") } else {
-            inc(7);
-            let arg1 = ident();
-            while here(",") { inc(7); let argn = ident(); };
-            expect(">", "expected_type_close")
+    if here("[") {
+        if signed_type_at(t) { signed_range(t) } else {
+            // Ordinary Oil can still use computed unsigned bounds.
+            outside_contract(d, t);
+            group("[")
         }
-    };
+    } else { if here("<") {
+        let end = after_type(t);
+        if end == next_token(t) || !is_name(previous(end), ">") {
+            syntax(t, "unsupported_signature")
+        };
+        set(7, end)
+    } else { if is_name(t, "fn") {
+        let end = callback_type_end(t);
+        if end == 0 || is_name(end, "needs") || !is_name(previous(t), ":") ||
+            get(d, 10) == RECORD || get(d, 10) == CONSTANT {
+            syntax(t, "expected_callback_type")
+        };
+        set(7, end)
+    } } };
     t
+}
+
+// A callback can shadow a global function in a call. Chain its parameter
+// name onto the declaration name, independent of the other formal types.
+fn callback_named(d: u64, key: u64) -> bool needs { native } {
+    set(47, cell(link(cell(d))));
+    while cell(47) != 0 && !same_name(cell(47), key) {
+        set(47, cell(link(cell(47))))
+    };
+    cell(47) != 0
 }
 
 fn read_formals(d: u64) -> unit needs { native, args, stdout } {
@@ -98,7 +148,7 @@ fn read_formals(d: u64) -> unit needs { native, args, stdout } {
     while !here(")") {
         if get(d, 4) == 16 { syntax(cell(7), "parameter_limit") };
         if here("borrow") && alpha(first(next_token(cell(7)))) {
-            nonflat(d, cell(7));
+            outside_contract(d, cell(7));
             inc(7)
         };
         let key = ident();
@@ -108,6 +158,10 @@ fn read_formals(d: u64) -> unit needs { native, args, stdout } {
         put(100, get(d, 4), key);
         expect(":", "expected_colon");
         let t = read_type(d);
+        if is_name(t, "fn") {
+            set(link(key), cell(link(cell(d))));
+            set(link(cell(d)), key)
+        };
         inc(wrap_add(d, 4));
         if !here(")") { expect(",", "expected_comma") }
     };
@@ -198,7 +252,7 @@ fn read_function(d: u64) -> unit needs { native, args, stdout } {
             put(d, 13, upper_name());
             expect(">", "expected_constraint_close")
         } else {
-            nonflat(d, cell(7));
+            outside_contract(d, cell(7));
             type_parameters(d)
         }
     };

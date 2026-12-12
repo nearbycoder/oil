@@ -4,7 +4,8 @@
 It emits ordinary freestanding Oil with direct calls. The
 [ranking example](ranking.oprotocol) uses one algorithm to select the
 highest bid and the fastest open route. The two records have different
-layouts and different comparison rules.
+layouts and different comparison rules. The [tank gauges](tanks.oprotocol)
+combine signed measurements, a callback and a fallible method.
 
 ## Run the example
 
@@ -38,6 +39,46 @@ by a zero-based byte offset on stderr. For instance, deleting the
 `impl Ranked for Route` block reports `missing_impl` at `Route` in the
 instantiation. I/O errors give an errno instead of an offset. A failed
 write can leave a partial file.
+
+## Measure tank levels
+
+A float measures water depth from the bottom. An ultrasonic gauge
+measures the air gap from the top. In a 2000 mm tank, a depth of 970 mm
+with a correction of −5 mm puts the water 35 mm below the midpoint.
+An air gap of 880 mm with a correction of +10 mm puts it 130 mm above.
+
+The [example](tanks.oprotocol) selects channels with a pure callback.
+`select` returns the reading or a fault identifying a skipped channel.
+Only successful readings reach `deviation`. The correction is limited to
+±20 mm, so the seed can prove the result fits the declared interval.
+
+```oil
+protocol Gauge {
+    fn select(sample: Self, enabled: fn(u64) -> bool) -> result<Self, Fault>;
+    fn deviation(sample: Self, correction: i64[-20..=20]) -> i64[-1020..=1020];
+}
+```
+
+Run these commands after building the tool above.
+
+```bash
+"$work/oprotocol" "$dir/tanks.oprotocol" > "$work/tanks.oil"
+"$oil" check --strict-borrows --must-use --json "$work/tanks.oil"
+"$oil" build --map "$work/tanks.map" "$work/tanks.oil" -o "$work/tanks"
+"$work/tanks"
+```
+
+```text
+Deviation in mm -35
+Deviation in mm 130
+Offline channel 2
+Excluded channel 3
+```
+
+In `report_echo`, the annotated local becomes
+`let reading: result<EchoGauge, Fault> = select_echo(sample, enabled);`.
+The success arm calls `echo_delta` directly. The supplied `enabled`
+callback remains an ordinary Oil callback.
 
 ## Declare, implement and instantiate
 
@@ -105,18 +146,51 @@ specialization adds one function. There is no runtime method table.
   special forms such as `try` and `range` cannot be generated call
   targets. There is no inference, overload selection, blanket
   implementation, default method or automatic specialization.
-* Use the parameter as a complete input or return type, a local
-  `let winner: T = ...` annotation or the qualifier in `T::ahead(...)`.
+* Use the parameter as a complete input or return type, either payload of
+  an explicit `result<T, Error>` or `result<Value, T>`, a corresponding
+  local `let` annotation or the qualifier in `T::ahead(...)`.
   A parameter that collides with a declaration is ambiguous. Other uses
   of its exact identifier, including fields, labels, shadowing bindings,
-  constructors and nested type arguments, are rejected. Matching text in
+  constructors and scalar type arguments, are rejected. Matching text in
   comments and string literals does not trigger substitution.
-* Contract signatures accept ordinary non-generic records, `u8`, `u16`,
-  `u32`, `u64`, `bool`, `bytes`, `slice` and `unit` for returns. Narrow
-  integers must match by spelling. Borrows, explicit ranges, typed results,
-  enums, generic records and generic implementation functions are outside
-  this signature subset. Ordinary Oil code in the bundle can still use
-  those features. Only non-generic records can implement a protocol.
+
+## Contract types
+
+Only non-generic records can implement a protocol. The first parameter
+of each method must be exactly `Self`. Other parameters and the return
+type can use these forms.
+
+| Form | Agreement between method and target |
+| --- | --- |
+| `i64`, `i64[-20..=20]` | Both inclusive endpoints must match. A bare `i64` spans the full signed domain. |
+| `u8`, `u16`, `u32`, `u64`, `bool`, `bytes`, `slice`, return-only `unit` | Exact type name, including the unsigned width |
+| Concrete record or enum | Same declaration, even for identical layouts |
+| `Limits<u64, bool>` | Same generic record, arity and ordered arguments from `u64`, `bool`, `bytes`, `slice` |
+| `option<bytes>` | Same payload from `u64`, `bool`, `bytes` |
+| `result<Self, Fault>` | Both payloads must agree after substitution. Use unrestricted `u64`, `bool`, `bytes`, `slice`, a concrete record or an enum. |
+| Parameter-only `fn(u64, bool) -> bool` | Same ordered inputs and return under the [pure callback rules](../../tests/callbacks/). A trailing comma is optional. |
+
+[Signed bounds](../../tests/signed-native/) are decimal literals with
+an optional minus. The lowerer rejects malformed intervals, overflow and
+reversed endpoints even in unused protocols. It compares numeric values,
+so `-0` equals `0` and `-007` equals `-7`. A wider input or narrower
+output still fails the exact comparison. No signed type matches an
+unsigned type. The original source spelling survives in emitted code.
+
+An implementation target that a template's callback would intercept
+causes `shadowed_method_target` at the dispatch. This check covers every
+requested instance. A conflicting mapping for a method the template
+never calls is harmless.
+
+The [payload test](tests/payloads.oprotocol) uses a typed result as the
+only input containing the template parameter. It also passes a generic
+record, an enum, an option and a two-argument callback through methods.
+Keep `i64` inside a concrete record when using it as a result payload.
+The seed checks the seven-word payload limit. Options, callback inputs
+and generic record arguments cannot hold the implementing record.
+Borrows, explicit unsigned intervals, shorthand `result` and generic
+implementation functions remain outside the contract subset. Ordinary
+Oil declarations can still use them.
 
 ## Integration limits
 
@@ -159,9 +233,10 @@ targets, checks their ELF layouts and runs native tests. Set
 to run both compilers, both lowerers and both generated program targets.
 
 The suite compares source, diagnostics and binary images across CPUs.
-It compares the ranking executable with handwritten direct calls and
-a mapped build, exercises forward and nested dispatch, checks omissions
-of every published capability, tests the resource limits and rejects
-malformed or ambiguous inputs. It also checks that
-the seed rejects invalid concrete calls and undeclared body effects
-after a successful lowering.
+It compares ranking and signed boundary programs with handwritten
+direct calls, checks mapped builds and runs the generated programs
+through `--strict-borrows --must-use`. Tests cover both signed extremes,
+range mismatches, inactive payloads, callback capture, forward and nested
+dispatch, every published capability and the resource limits. Invalid
+concrete calls, overflow and effect violations must fail in the compiler
+without creating an executable or map.

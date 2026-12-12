@@ -1,0 +1,49 @@
+record Reading(value: i64);
+record Limits<A, B>(limit: A, inclusive: B);
+enum Direction { Up(u64), Down(u64) }
+
+protocol Review {
+    fn choose(x: Self, other: result<Self, Self>, dir: Direction) -> result<Self, Self>;
+    fn flag(x: Self, limits: Limits<u64, bool>, label: option<bytes>,
+            active: fn(u64, bool) -> bool) -> option<bytes>;
+}
+impl Review for Reading { flag = warning; choose = compare; }
+
+fn select<T: Review>(x: T, y: result<T, T>, dir: Direction) -> result<T, T> {
+    let chosen: result<T,T>=T::choose(x, y, dir);
+    chosen
+}
+fn label<T: Review>(input: result<T, T>, limits: Limits<u64, bool>,
+                    text: option<bytes>, active: fn(u64, bool) -> bool) -> option<bytes> {
+    match input {
+        ok(x) { T::flag(x, limits, text, active) }
+        err(y) { none }
+    }
+}
+instantiate select<Reading> as select_reading;
+instantiate label<Reading> as label_reading;
+
+fn compare(a: Reading, b: result<Reading, Reading>, mode: Direction) -> result<Reading, Reading> {
+    let v = try b;
+    match mode {
+        Direction.Up(n) { if a.value > v.value { ok(a) } else { ok(v) } }
+        Direction.Down(n) { if a.value < v.value { ok(a) } else { ok(v) } }
+    }
+}
+fn warning(v: Reading, spec: Limits<u64, bool>, text: option<bytes>,
+           check: fn(u64, bool,) -> bool) -> option<bytes> {
+    if v.value < 0 && check(spec.limit, spec.inclusive) { text } else { none }
+}
+fn enabled(n: u64, flag: bool) -> bool { n != 0 && flag }
+fn main() -> unit needs { stdout } {
+    let low = select_reading(Reading(5), ok(Reading(-7)), Direction.Down(1));
+    let failed = select_reading(Reading(5), err(Reading(-9)), Direction.Up(1));
+    match label_reading(low, Limits(1, true), some("below zero"), enabled) {
+        some(text) { print(text) }
+        none { print("ok") }
+    };
+    match label_reading(failed, Limits(1, true), some("unexpected"), enabled) {
+        some(text) { print(text) }
+        none { print("no label") }
+    }
+}

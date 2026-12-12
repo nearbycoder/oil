@@ -35,7 +35,7 @@ def lower(data=b"", *args, error=None, at=None):
     return output
 
 
-def program(name, raw, expected, manual=None):
+def program(name, raw, expected, manual=None, mapped_names=()):
     lowered = lower(raw)
     assert lower(lowered) == lowered, name
     path = work / f"{name}.oil"
@@ -43,6 +43,8 @@ def program(name, raw, expected, manual=None):
     images = {}
     for i, compiler in enumerate(compilers):
         report, err = execute(compiler + ["check", "--json", path])
+        assert not err and json.loads(report)["ok"]
+        report, err = execute(compiler + ["check", "--strict-borrows", "--must-use", "--json", path])
         assert not err and json.loads(report)["ok"]
         for target in (host, other):
             image = work / f"{name}-{i}-{target}"
@@ -52,17 +54,19 @@ def program(name, raw, expected, manual=None):
             if target in runners:
                 assert execute(runners[target] + [image]) == (expected, b""), (name, target)
     if manual:
-        direct = work / "direct.oil"
+        direct = work / f"{name}-direct.oil"
         direct.write_bytes(manual)
         for target in (host, other):
-            image = work / f"direct-{target}"
+            image = work / f"{name}-direct-{target}"
             execute(compilers[0] + ["build", direct, "-o", image, "--target", target])
             assert images[target] == image.read_bytes()
-            mapped = work / f"mapped-{target}"
-            table = work / f"{target}.map"
+    if mapped_names:
+        for target in (host, other):
+            mapped = work / f"{name}-mapped-{target}"
+            table = work / f"{name}-{target}.map"
             execute(compilers[0] + ["build", "--map", table, path, "-o", mapped, "--target", target])
             assert images[target] == mapped.read_bytes()
-            assert all(word in table.read_bytes() for word in (b"best_bid", b"best_route", bytes(path)))
+            assert all(word in table.read_bytes() for word in (*mapped_names, bytes(path)))
     return lowered
 
 
@@ -83,7 +87,8 @@ fn best_route(x: Route, y: Route, z: Route) -> Route needs { stdout } {
     q
 }
 """ + example[example.index(b"fn higher_bid"):]
-concrete = program("ranking", example, b"High bid 42\nOpen route in minutes 9\n", direct)
+concrete = program("ranking", example, b"High bid 42\nOpen route in minutes 9\n", direct,
+                   (b"best_bid", b"best_route"))
 assert lower(b"", ranking) == concrete
 assert b"let winner: Route =" in concrete and b"best_of_three" not in concrete
 assert lower(b"", "--help") == b"usage: oprotocol [FILE]\n"
@@ -92,9 +97,53 @@ lower(b"", "a", "b", error="expected at most one file, got", at=2)
 nested = (here / "tests/nested.oprotocol").read_bytes()
 output = program("nested", nested, b"44\n42\n")
 assert b"add(add(first, 0), by,)" in output and b"// Item::step" in output
-for original in ("oil.oil", "tests/generic-records/pass/pairs.oil", "tests/updates/pass/effects.oil"):
+for original in ("oil.oil", "tests/generic-records/pass/pairs.oil", "tests/updates/pass/effects.oil",
+                 "tests/signed-native/temperature.oil", "tests/callbacks/mixed.oil",
+                 "examples/dispatch/space.oil"):
     src = Path(original).read_bytes()
     assert lower(src) == src
+
+tanks = (here / "tanks.oprotocol").read_bytes()
+readings = b"Deviation in mm -35\nDeviation in mm 130\nOffline channel 2\nExcluded channel 3\n"
+out = program("tanks", tanks, readings, mapped_names=(b"report_float", b"report_echo"))
+assert b"result<FloatGauge, Fault> = select_float(sample, enabled)" in out
+assert b"result<EchoGauge, Fault> = select_echo(sample, enabled)" in out
+assert b"print(echo_delta(gauge, correction))" in out and b"T::" not in out
+
+payloads = (here / "tests/payloads.oprotocol").read_bytes()
+out = program("payloads", payloads, b"below zero\nno label\n")
+assert b"result<Reading,Reading>=compare(x, y, dir)" in out
+assert b"fn label_reading(input: result<Reading, Reading>" in out
+
+# The first and last signed endpoints fit. The lowerer compares endpoint
+# values, preserving the original tokens (even trivia) in the generated Oil.
+edges = b"""record Box(n: i64);
+protocol Signed {
+    fn value(x: Self, raw: i64, by: i64[-0007..=-0], keep: bool, other: Self) -> i64;
+    fn offset(x: Self, by: i64[-7..=0]) -> i64[-7..=0];
+}
+impl Signed for Box { value = pick; offset = shift; }
+fn pick(a: Box, n: i64[-9223372036854775808..=9223372036854775807], k: i64[-7..=0],
+        use_n: bool, b: Box) -> i64 { if use_n { n } else { b.n } }
+fn shift(a: Box, k: i64[-7..=0]) -> i64[-007..=00] { k }
+fn evaluate<V: Signed>(n: i64, v: V, by: i64[- // V::value
+    7..=0], other: V) -> i64 {
+    V::value(v, n, V::offset(v, by), by < 0, other)
+}
+instantiate evaluate<Box> as chosen;
+fn main() -> unit needs { stdout } {
+    print(chosen(-9223372036854775808, Box(1), -7, Box(2)));
+    print(chosen(0, Box(1), 0, Box(9223372036854775807)))
+}
+"""
+manual_edges = edges.split(b"protocol")[0] + edges[edges.index(b"fn pick"):edges.index(b"fn evaluate")] + b"""
+fn chosen(n: i64, v: Box, k: i64[-7..=0], b: Box) -> i64 {
+    pick(v, n, shift(v, k), k < 0, b)
+}
+""" + edges[edges.index(b"fn main"):]
+out = program("edges", edges, b"-9223372036854775808\n9223372036854775807\n",
+              manual_edges, (b"chosen",))
+assert b"by: i64[- // V::value\n    7..=0], other: Box)" in out
 
 base = b"""record A(n: u64);
 record B(n: u64);
@@ -154,7 +203,7 @@ cases = [
     ("unsupported_signature", b"b: u8) -> u64 {", b"b: u8[0..=5]) -> u64 {"),
     ("unsupported_signature", b"fn take(", b"fn take<U>("),
     ("unsupported_signature", b"take(a: A, b: u8", b"take(a: A, borrow b: slice"),
-    ("unsupported_signature", b"(v: T)", b"(v: result<T, u64>)"),
+    ("unsupported_contract_type", b"(v: T)", b"(v: option<T>)"),
     ("method_arity_mismatch", b"take(a: A, b: u8)", b"take(a: A)"),
     ("method_parameter_mismatch", b"take(a: A", b"take(a: B"),
     ("method_parameter_mismatch", b"take(a: A, b: u8", b"take(a: A, b: u64"),
@@ -167,6 +216,8 @@ cases = [
     ("duplicate_declaration", b"as read_a", b"as take"),
     ("duplicate_declaration", b"fn main", b"fn read_a()->unit{} fn main"),
     ("reserved_function", b"as read_a", b"as print"),
+    ("reserved_function", b"as read_a", b"as none"),
+    ("reserved_function", b"get = take", b"get = some"),
     ("reserved_function", b"get = take", b"get = try"),
     ("reserved_function", b"get = take", b"get = range"),
     ("reserved_self", b"record B", b"record Self"),
@@ -213,6 +264,80 @@ lower(b'//\0', error="nul", at=2)
 lower(b'"bad', error="unterminated_string", at=4)
 print(f"{len(cases)} declaration and dispatch mutations rejected")
 
+
+def reject(source, old, new, error, token=None):
+    assert source.count(old) == 1, old
+    at = source.index(old) + new.index(token) if token is not None else None
+    lower(source.replace(old, new), error=error, at=at)
+
+
+# A bad protocol declaration must fail even with no impl or instance.
+unused = b"protocol Idle { fn read(x: Self) -> i64[0..=1]; }"
+for bound in (b"0..1", b"0.. =1", b"0. .=1", b"0..=", b"+1..=2", b"0..=END",
+              b"0..=1+2", b"-..=2", b"--2..=0", b"0..=1,2", b"0..=1..=2"):
+    reject(unused, b"0..=1", bound, "expected_signed_range")
+for bound, bad in [(b"-9223372036854775809..=0", b"-9223372036854775809"),
+                   (b"0..=9223372036854775808", b"9223372036854775808"),
+                   (b"0..=18446744073709551616", b"18446744073709551616")]:
+    reject(unused, b"0..=1", bound, "signed_bound_overflow", bad)
+reject(unused, b"0..=1", b"-7..=-8", "empty_signed_range", b"-8")
+for actual in (b"i64", b"u64", b"i64[-8..=0]", b"i64[-6..=0]", b"i64[-7..=1]", b"i64[-7..=-1]"):
+    reject(edges, b"k: i64[-7..=0],", b"k: " + actual + b",", "method_parameter_mismatch", actual)
+    reject(edges, b"i64[-007..=00]", actual, "method_return_mismatch", actual)
+reject(edges, b"use_n: bool", b"use_n: u64", "method_parameter_mismatch", b"u64")
+reject(edges, b"b: Box", b"b: bool", "method_parameter_mismatch", b"bool")
+reject(edges, b"n: i64[-9223372036854775808..=9223372036854775807]",
+       b"n: i64[-9223372036854775807..=9223372036854775807]", "method_parameter_mismatch", b"i64")
+reject(edges, b"raw: i64", b"raw: u64", "method_parameter_mismatch")
+
+# Removing an instance cannot hide a broken mapping. Neither a wider
+# interval nor a different but equally sized payload satisfies a method.
+no_echo = tanks.replace(b"instantiate report<EchoGauge> as report_echo;", b"")
+reject(no_echo, b"echo_delta(g: EchoGauge, by: i64[-20..=20]",
+       b"echo_delta(g: EchoGauge, by: i64[-21..=20]", "method_parameter_mismatch", b"i64")
+reject(no_echo, b"result<EchoGauge, Fault>", b"result<FloatGauge, Fault>",
+       "method_return_mismatch", b"result")
+reject(tanks, b"result<FloatGauge, Fault>", b"result<FloatGauge, bytes>",
+       "method_return_mismatch", b"result")
+for old, new in [
+    (b"b: result<Reading, Reading>", b"b: result<Reading, bytes>"),
+    (b"mode: Direction", b"mode: Reading"),
+    (b"spec: Limits<u64, bool>", b"spec: Limits<bool, u64>"),
+    (b"text: option<bytes>,\n", b"text: option<bool>,\n"),
+    (b"fn(u64, bool,) -> bool", b"fn(bool, u64) -> bool"),
+    (b"fn(u64, bool,) -> bool", b"fn(u64) -> bool"),
+    (b"fn(u64, bool,) -> bool", b"fn(u64, bool) -> u64"),
+]:
+    reject(payloads, old, new, "method_parameter_mismatch")
+reject(payloads, b"bool,) -> bool) -> option<bytes>", b"bool,) -> bool) -> option<bool>",
+       "method_return_mismatch", b"option")
+for annotation in (b"option<Self>", b"option<i64>", b"option<slice>", b"result<i64, Self>",
+                   b"result<Self, u8>", b"Limits<Self, bool>", b"Limits<u64>", b"Self<u64>"):
+    reject(payloads, b"other: result<Self, Self>", b"other: " + annotation, "unsupported_contract_type")
+for callback in (b"fn(Self) -> bool", b"fn(i64) -> bool", b"fn(u64) -> T",
+                 b"fn(u64) -> bool needs { stdout }"):
+    reject(tanks, b"enabled: fn(u64) -> bool) -> result", b"enabled: " + callback + b") -> result",
+           "expected_callback_type")
+reject(tanks, b"result<T, Fault> =", b"option<T> =", "ambiguous_type_use")
+reject(tanks, b"result<T, Fault> =", b"result<T, i64> =", "unsupported_contract_type")
+reject(tanks, b"result<T, Fault> =", b"result<T, Fault> +", "ambiguous_type_use")
+reject(tanks, b"result<T, Fault> =", b"result<T, Fault> = let T =", "ambiguous_type_use")
+
+# Only the second implementation collides with the callback. The same
+# name is harmless if its method is never dispatched by this template.
+captured = tanks.replace(b"enabled", b"select_echo")
+lower(captured, error="shadowed_method_target", at=captured.index(b"select(sample, select_echo)"))
+assert b"select_float(sample, select_echo)" in lower(captured.replace(
+    b"instantiate report<EchoGauge> as report_echo;", b""))
+program("unused_mapping", captured.replace(b"T::select(sample, select_echo)", b"ok(sample)"),
+        b"Deviation in mm -35\nDeviation in mm 130\nDeviation in mm 130\nDeviation in mm 1020\n")
+shadow = changed(b"fn main", b"fn apply(value: fn(u64) -> u64) -> u64 { value(3) }\nfn main")
+shadow = shadow.replace(b"print(read_a(A(3)))", b"print(apply(twice))")
+shadow += b"fn twice(n: u64) -> u64 { wrap_add(n, n) }\n"
+program("shadow", shadow, b"6\n")
+reject(shadow, b"value(3)", b"value<A>(A(3))", "use_named_instance")
+print("Checked signed intervals, payload agreement and callback conflicts")
+
 # Use every published capability in reverse order on the target. Each
 # omission must be caught both on the mapping and at the dispatch site.
 caps = json.loads(Path("agent/builtins.json").read_bytes())["capabilities"]
@@ -234,23 +359,36 @@ for i in range(len(caps)):
     lower(effects(missing, caps), error="method_effect_mismatch")
     lower(effects(caps, missing), error="missing_method_effect")
 
-# The lowerer checks declarations, dispatch and substitution. Always check
-# the concrete bodies with Oil, even after a successful lowering.
+# Check concrete bodies with Oil, even after a successful lowering.
+def compiler_rejects(source, diagnostic):
+    invalid = work / "invalid.oil"
+    invalid.write_bytes(lower(source))
+    for compiler in compilers:
+        report, _ = execute(compiler + ["check", "--json", invalid], status=2)
+        info = json.loads(report)
+        assert not info["ok"] and info["diagnostics"][0]["message"] == diagnostic, info
+        absent = work / "invalid"
+        table = work / "invalid.map"
+        execute(compiler + ["build", "--map", table, invalid, "-o", absent], status=2)
+        assert not absent.exists() and not table.exists()
+
+
 for old, new, diagnostic in [
     (b"wrap_add(a.n, b)", b'write("oops"); wrap_add(a.n, b)', "missing effect"),
     (b"get(v, 1)", b"get(0, 1)", "record argument mismatch"),
     (b"read_a(A(3))", b"read_a(B(3))", "record argument mismatch"),
     (b"get(v, 1)", b"get(v, 256)", "argument outside declared range"),
 ]:
-    invalid = work / "invalid.oil"
-    invalid.write_bytes(lower(changed(old, new)))
-    for compiler in compilers:
-        report, _ = execute(compiler + ["check", "--json", invalid], status=2)
-        info = json.loads(report)
-        assert not info["ok"] and info["diagnostics"][0]["message"] == diagnostic, info
-        absent = work / "invalid"
-        execute(compiler + ["build", invalid, "-o", absent], status=2)
-        assert not absent.exists()
+    compiler_rejects(changed(old, new), diagnostic)
+for old, new, diagnostic in [
+    (b"970), -5", b"970), -21", "argument outside declared range"),
+    (b"g.depth - 1000 + by", b"g.depth - 1000 + by + 1", "return outside declared range"),
+    (b"g.depth - 1000 + by", b"g.depth + 9223372036854775807", "possible i64 overflow"),
+    (b"g.depth - 1000 + by", b"g.depth + g.channel", "operator type mismatch"),
+    (b"fn monitored(channel: u64) -> bool {", b"fn monitored(channel: u64) -> bool needs { stdout } {",
+     "callback must be pure"),
+]:
+    compiler_rejects(tanks.replace(old, new), diagnostic)
 
 
 def many(count):
@@ -286,6 +424,16 @@ fn main()->unit needs{{stdout}}{{print(call_last(R(27)))}}
 program("wide", wide, b"42\n")
 lower(wide.replace(b"fn f0", b"fn more(x:Self)->u64; fn f0"), error="method_limit")
 lower(wide.replace(b"x15:u64", b"x15:u64,x16:u64", 1), error="parameter_limit")
+
+# Exercise the final method and parameter after fourteen ranged formals,
+# including the return bound on the generated instance itself.
+bounded = wide.replace(b"->u64", b"->i64[-15..=15]").replace(b"wrap_add(x.n,x15)", b"-x15")
+for i in range(1, 16):
+    bounded = bounded.replace(f"x{i}:u64".encode(), f"x{i}:i64[-{i}..={i}]".encode())
+out = program("bounded", bounded, b"-15\n")
+assert b"fn call_last(x:R)->i64[-15..=15]" in out
+reject(bounded, b"x15:i64[-15..=15])->i64[-15..=15]{", b"x15:i64[-15..=16])->i64[-15..=15]{",
+       "method_parameter_mismatch", b"i64")
 
 # Sizes below exercise the lowerer's own limits, independent of the
 # compiler's token, parser-frame, signature and executable budgets.
