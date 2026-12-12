@@ -43,6 +43,29 @@ def compare(command, cases):
         assert actual == wanted, (case, actual, wanted)
 
 
+def shortest(command):
+    # GNU awk added shortest matches after POSIX ERE. Older versions
+    # compile these patterns with different semantics.
+    cases = [
+        ("aaab", "a+?", 0, 0), ("aaab", "a*?", 0, 0),
+        ("aaab", "a??", 0, 0), ("aaab", "a{1,2}?", 0, 0),
+        ("aaab", "a{1,}?", 0, 0), ("aaab", "a{2}?", 0, 0),
+        ("aaa", "(a+?)(a+?)", 0, 0), ("aaa", "(a*?)(a*)", 0, 0),
+        ("aaab", "(a+?b?)+", 0, 0), ("aaab", "(a*?)b", 0, 0),
+        ("aaab", "(a|aa)+?", 0, 0), ("aaab", "(aa|a)+?", 0, 0),
+        ("aaab", "a+?|aa", 0, 0), ("aaab", "a+?|a+?", 0, 0),
+        ("aaab", "a+?b|aa", 0, 0), ("aaab", "a*?|a+", 0, 0),
+        ("aaa", "a*?(a+)", 0, 0), ("aaa", "(a*)??", 0, 0),
+        ("xx,name,body", "(.*?),(.*?)", 0, 0),
+        ("<a> b <c>", "<.+?>", 0, 0), ("<a> b <c>", "<.+?>", 3, 0),
+    ]
+    if run("gawk", "--", ORACLE, "aaa", "a+?", "0", "0").strip() == b"0=0,1":
+        compare(command, cases)
+        return len(cases)
+    assert run(*command, "aaa", "a+?", "0", "0").split()[3:] == [b"0,1"]
+    return 0
+
+
 def streaming(command):
     # Partial and extendable separators versus complete, unambiguous matches.
     table = [
@@ -145,7 +168,8 @@ def verify():
                 HERE / "driver.oil", "-o", binary)
             compare([*runner, binary], cases())
             streaming([*runner, binary])
-            print(f"{len(cases())} GNU awk matches checked on Linux {host}")
+            count = len(cases()) + shortest([*runner, binary])
+            print(f"{count} GNU awk matches checked on Linux {host}")
 
 
 if __name__ == "__main__":

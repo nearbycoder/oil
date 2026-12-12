@@ -121,7 +121,8 @@ fn ar_literal(first: u64, length: u64, width: u64, offset: u64) -> unit needs { 
 // Thompson bytecode uses two cells per instruction, with relative jumps.
 // 1 byte, 2 any byte, 3 class, 4/5 begin/end, 6/7 captures, 8 jump,
 // 9/10 split preferring fallthrough/jump, 11 accept, 12 word boundary,
-// 13 nonempty close, 14 repeat. Jumps stay relative when code moves.
+// 13 nonempty close, 14 repeat, 15/16 begin and end a lazy repetition.
+// Jumps stay relative when code moves.
 fn ar_pc() -> u64 needs { native } { cell(3410005) }
 
 fn ar_emit(op: u64, operand: u64) -> unit needs { native } {
@@ -443,23 +444,60 @@ fn ar_close() -> unit needs { native } {
     }
 }
 
+// When a captured atom can itself match empty, visiting its empty
+// path before the skip preserves that capture. Forward jumps skip
+// optional pieces, and backward loops can always fall through.
+fn ar_empty_path(start: u64) -> bool needs { native } {
+    let stop = ar_pc();
+    let end = fold i in range(wrap_sub(stop, start) / 2) with pc = start {
+        if pc == stop || cell(pc) <= 3 { pc } else {
+            let op = cell(pc);
+            let target = wrap_add(pc, cell(wrap_add(pc, 1)));
+            if (op == 8 || op == 9 || op == 10) && target > pc { target } else { wrap_add(pc, 2) }
+        }
+    };
+    end == stop
+}
+
 // A back edge gives the atom one or more repetitions. An optional entry
 // skips the whole atom, including the back edge for a star.
-fn ar_optional(start: u64) -> unit needs { native } {
+fn ar_optional(start: u64, lazy: bool) -> unit needs { native } {
     if ar_pc() >= 3419192 { ar_fail(3) } else {
         let size = wrap_sub(ar_pc(), start);
+        let skip = lazy && (cell(start) != 6 || !ar_empty_path(start));
         ar_copy(wrap_add(start, 2), start, size);
-        ar_put(start, 9);
+        ar_put(start, if skip { 10 } else { 9 });
         ar_put(wrap_add(start, 1), wrap_add(size, 2));
         ar_put(3410005, wrap_add(ar_pc(), 2))
     }
 }
 
-fn ar_repeat(c: u64) -> unit needs { native } {
+// A lazy quantifier keeps its own pair of offsets after the public capture
+// spans. Tag the entire expanded atom so alternate paths outside this
+// quantifier can still win with a longer match.
+fn ar_lazy(start: u64) -> unit needs { native } {
+    if ar_error() == 0 {
+        if cell(3410031) >= 16 || ar_pc() > 3419188 { ar_fail(3) } else {
+            let id = cell(3410031);
+            ar_inc(3410031);
+            ar_copy(wrap_add(start, 2), start, wrap_sub(ar_pc(), start));
+            ar_put(start, 15);
+            ar_put(wrap_add(start, 1), id);
+            ar_put(3410005, wrap_add(ar_pc(), 2));
+            ar_emit(16, id)
+        }
+    }
+}
+
+fn ar_shortest() -> bool needs { native } {
+    if ar_peek() == 63 { ar_inc(3410004); true } else { false }
+}
+
+fn ar_repeat(c: u64, lazy: bool) -> unit needs { native } {
     let start = cell(3410007);
     if start == 0 { ar_fail(2) } else {
-        if c != 63 { ar_emit(14, wrap_sub(start, ar_pc())) };
-        if c != 43 { ar_optional(start) }
+        if c != 63 { ar_emit(if lazy { 9 } else { 14 }, wrap_sub(start, ar_pc())) };
+        if c != 43 { ar_optional(start, lazy) }
     }
 }
 
@@ -475,22 +513,22 @@ fn ar_interval_value() -> u64 needs { native } {
     cell(3410027)
 }
 
-fn ar_expand(start: u64, low: u64, high: u64) -> unit needs { native } {
+fn ar_expand(start: u64, low: u64, high: u64, lazy: bool) -> unit needs { native } {
     let unbounded = high == ar_none();
     let copies = if unbounded { low } else { high };
     let size = wrap_sub(ar_pc(), start);
     let slots = wrap_add(wrap_mul(copies, size), wrap_mul(wrap_sub(copies, low), 2));
     if copies == 0 {
-        if unbounded { ar_repeat(42) } else {
+        if unbounded { ar_repeat(42, lazy) } else {
             ar_put(3410005, start);
             ar_emit(8, 2)
         }
     } else {
         if wrap_add(start, slots) > 3419192 { ar_fail(3) } else {
-            if low == 0 { ar_optional(start) };
+            if low == 0 { ar_optional(start, lazy) };
             let source = if low == 0 { wrap_add(start, 2) } else { start };
             for i in range(wrap_sub(copies, 1)) {
-                if wrap_add(i, 1) >= low { ar_emit(9, wrap_add(size, 2)) };
+                if wrap_add(i, 1) >= low { ar_emit(if lazy { 10 } else { 9 }, wrap_add(size, 2)) };
                 ar_copy(ar_pc(), source, size);
                 ar_put(3410005, wrap_add(ar_pc(), size));
                 // An optional, empty tail must leave the last capture intact.
@@ -498,7 +536,7 @@ fn ar_expand(start: u64, low: u64, high: u64) -> unit needs { native } {
                     ar_put(wrap_sub(ar_pc(), 2), 13)
                 }
             };
-            if unbounded { ar_emit(14, wrap_sub(0, size)) }
+            if unbounded { ar_emit(if lazy { 9 } else { 14 }, wrap_sub(0, size)) }
         }
     }
 }
@@ -512,7 +550,11 @@ fn ar_interval() -> unit needs { native } {
     if ar_get() != 125 || high < low || cell(3410007) == 0 {
         ar_fail(2)
     } else {
-        if ar_error() == 0 { ar_expand(cell(3410007), low, high) }
+        if ar_error() == 0 {
+            let lazy = ar_shortest();
+            ar_expand(cell(3410007), low, high, lazy);
+            if lazy && high != low { ar_lazy(cell(3410007)) }
+        }
     }
 }
 
@@ -522,7 +564,11 @@ fn ar_decode(c: u64) -> unit needs { native } {
     } else {
         if c == 41 && cell(3410006) != 0 { ar_close() } else {
             if c == 124 { ar_alternate() } else {
-                if c == 42 || c == 43 || c == 63 { ar_repeat(c) } else {
+                if c == 42 || c == 43 || c == 63 {
+                    let lazy = ar_shortest();
+                    ar_repeat(c, lazy);
+                    if lazy { ar_lazy(cell(3410007)) }
+                } else {
                     if c == 123 && ar_digit(ar_peek()) { ar_interval() } else { ar_atom(c) }
                 }
             }
@@ -536,6 +582,7 @@ fn ar_compile() -> unit needs { native } {
     ar_put(3410005, 3411000);
     ar_put(3410006, 0);
     ar_put(3410008, 0);
+    ar_put(3410031, 0);
     ar_open(0);
     while ar_peek() != 256 && ar_error() == 0 {
         ar_decode(ar_get())
@@ -543,7 +590,9 @@ fn ar_compile() -> unit needs { native } {
     if ar_error() == 0 {
         if cell(3410006) != 0 { ar_fail(2) } else { ar_close() };
         ar_emit(11, 0);
-        let stride = wrap_add(3, wrap_mul(2, ar_count()));
+        let tags = wrap_add(3, wrap_mul(2, ar_count()));
+        ar_put(3410032, tags);
+        let stride = wrap_add(tags, wrap_mul(2, cell(3410031)));
         let instructions = wrap_sub(ar_pc(), 3411000) / 2;
         if wrap_mul(stride, wrap_add(1, instructions)) > 50000 { ar_fail(3) };
         ar_put(3410009, stride);
@@ -576,6 +625,15 @@ fn ar_advance(thread: u64, next: u64) -> unit needs { native } {
 
 fn ar_accept(thread: u64, position: u64) -> unit needs { native } {
     let start = cell(wrap_add(thread, 1));
+    if cell(3410031) != 0 {
+        for i in range(cell(3410031)) {
+            let src = wrap_add(thread, wrap_add(cell(3410032), wrap_mul(i, 2)));
+            let dest = wrap_add(3410500, wrap_mul(i, 2));
+            if start < cell(3410100) || cell(src) != ar_none() {
+                ar_copy(dest, src, 2)
+            }
+        }
+    };
     if start < cell(3410100) || (start == cell(3410100) && position > cell(3410101)) {
         ar_copy(3410100, wrap_add(thread, 1), wrap_sub(cell(3410009), 1));
         ar_put(3410101, position)
@@ -622,6 +680,14 @@ fn ar_transition(thread: u64, pc: u64, c: u64, pos: u64, length: u64) -> unit ne
             ar_put(thread, next)
         }
     };
+    if op == 15 || op == 16 {
+        let tag = wrap_add(thread, wrap_add(cell(3410032), wrap_mul(v, 2)));
+        if op == 15 {
+            if cell(tag) == ar_none() { ar_put(tag, pos) };
+            ar_put(wrap_add(tag, 1), ar_none())
+        } else { ar_put(wrap_add(tag, 1), pos) };
+        ar_put(thread, next)
+    };
     if op == 8 { ar_put(thread, target) };
     if op == 9 { ar_branch(thread, next, target) };
     if op == 10 || op == 14 { ar_branch(thread, target, next) };
@@ -636,13 +702,30 @@ fn ar_transition(thread: u64, pc: u64, c: u64, pos: u64, length: u64) -> unit ne
     }
 }
 
+// Drop only paths extending a lazy repetition already satisfied by a
+// match at the same start. Greedy suffixes and unrelated alternatives
+// stay live. Account for the byte a consuming instruction would take.
+fn ar_longer(thread: u64, pc: u64, pos: u64) -> bool needs { native } {
+    let next = if cell(pc) <= 3 { wrap_add(pos, 1) } else { pos };
+    fold i in range(cell(3410031)) with worse = false {
+        let index = wrap_add(cell(3410032), wrap_mul(2, i));
+        let winner = wrap_add(3410500, wrap_mul(i, 2));
+        let active = wrap_add(thread, index);
+        let end = cell(wrap_add(active, 1));
+        let limit = if end == ar_none() { next } else { end };
+        worse || (cell(winner) == cell(active) && cell(wrap_add(winner, 1)) < limit)
+    }
+}
+
 fn ar_closure(c: u64, pos: u64, length: u64) -> unit needs { native } {
     ar_put(3410025, 3540000);
     while cell(3410025) >= 3540000 {
         let thread = cell(3410025);
         let pc = cell(thread);
         let mark = wrap_add(3430000, wrap_sub(pc, 3411000) / 2);
-        if cell(mark) == cell(3410010) || cell(wrap_add(thread, 1)) > cell(3410100) {
+        let start = cell(wrap_add(thread, 1));
+        if (cell(mark) == cell(3410010) && (cell(3410031) == 0 || cell(pc) != 11)) || start > cell(3410100) ||
+            (start == cell(3410100) && cell(3410031) != 0 && ar_longer(thread, pc, pos)) {
             ar_drop()
         } else {
             ar_put(mark, cell(3410010));
