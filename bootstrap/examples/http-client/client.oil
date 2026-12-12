@@ -1,0 +1,111 @@
+record Connection(stream: u64, started: u64);
+
+// One transaction at a time. HEAD and 304 share the small reader at
+// cell 0 (1120 cells). The GET reader at cell 2048 (9312 cells) keeps
+// its entity tag and binary body live through revalidation. Cell 12000
+// counts interim messages. Requests use packed bytes [98304, 98560).
+fn client_begin(reader: u64, head: bool) -> result needs { native } {
+    let reset = put_cell(12000, 0);
+    http_reply_init(reader, 32, 8192, if reader == 0 { 0 } else { 65536 }, head)
+}
+
+fn client_interim(reader: u64) -> result needs { native } {
+    if cell(12000) >= 4 { err(30) } else {
+        if !http_keep_alive(reader) { err(31) } else {
+            let count = put_cell(12000, wrap_add(cell(12000), 1));
+            http_reset(reader)
+        }
+    }
+}
+
+// Feed a page through at most four 1xx replies and one final reply.
+// An empty page is EOF. The client never pipelines requests, so only
+// interim messages can have a suffix in the same page.
+fn client_feed(reader: u64, start: u64, n: u64) -> result needs { native } {
+    fold i in range(5) with progress = ok(0) {
+        let at = try progress;
+        if i != 0 && at == n { ok(at) } else {
+            let used = try http_feed(reader, wrap_add(start, at), wrap_sub(n, at), n == 0);
+            let end = wrap_add(at, used);
+            if !http_ready(reader) { ok(end) } else {
+                let status = try http_reply_status(reader);
+                if status < 200 {
+                    let reset = try client_interim(reader);
+                    ok(end)
+                } else {
+                    if end != n { err(32) } else { ok(end) }
+                }
+            }
+        }
+    }
+}
+
+// Only a single validated strong tag can be copied into a request.
+fn client_strong(tag: u64) -> bool needs { native } {
+    http_size(tag) <= 64 && http_valid_etag(tag) && packed_get(http_start(tag)) == 34
+}
+
+fn client_tag(reader: u64, expected: u64) -> result needs { native } {
+    let status = try http_reply_status(reader);
+    if status != expected { err(wrap_add(1000, status)) } else {
+        if expected != 304 && !http_keep_alive(reader) { err(31) } else {
+            let tag = try http_header(reader, "ETag");
+            if client_strong(tag) { ok(tag) } else { err(33) }
+        }
+    }
+}
+
+fn client_length(reader: u64) -> result needs { native } {
+    let field = try http_header(reader, "Content-Length");
+    let n = try http_number(field, false);
+    if n > 65536 { err(9) } else { ok(n) }
+}
+
+fn client_check_tag(reader: u64, status: u64, saved: u64) -> result needs { native } {
+    let tag = try client_tag(reader, status);
+    let same = try http_match_etags(tag, saved, true);
+    if same != 1 { err(34) } else { ok(tag) }
+}
+
+fn client_head() -> result needs { native } {
+    http_text(98304, 256, "HEAD /blob HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+}
+
+fn client_get(tag: u64, cached: bool) -> result needs { native } {
+    if !client_strong(tag) { err(33) } else {
+        let prefix = if cached {
+            "GET /blob HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nIf-None-Match: "
+        } else {
+            "GET /blob HTTP/1.1\r\nHost: 127.0.0.1\r\nIf-Match: "
+        };
+        let first = try http_text(98304, 188, prefix);
+        let next = wrap_add(98304, http_size(first));
+        let copied = packed_copy(next, http_start(tag), http_size(tag));
+        let end = try http_text(wrap_add(next, copied), 4, "\r\n\r\n");
+        http_span(98304, wrap_add(wrap_add(http_size(first), copied), http_size(end)))
+    }
+}
+
+// The transport supplies client_exchange. A separate reader for GET
+// keeps its bytes and validator alive while the 304 reuses cell 0.
+fn client_fetch(c: Connection) -> result needs { native, local, clock } {
+    let head = try client_head();
+    let first = try client_exchange(c, head, 0, true);
+    let tag = try client_tag(0, 200);
+    let size = try client_length(0);
+
+    let get = try client_get(tag, false);
+    let second = try client_exchange(c, get, 2048, false);
+    let saved = try client_check_tag(2048, 200, tag);
+    let body = try http_body(2048);
+    if http_size(body) != size { err(35) } else {
+        let conditional = try client_get(saved, true);
+        let third = try client_exchange(c, conditional, 0, false);
+        let confirmed = try client_check_tag(0, 304, saved);
+        // A 304 may advertise the length of the selected representation.
+        match client_length(0) {
+            ok(n) { if n == size { ok(body) } else { err(35) } }
+            err(code) { if code == 12 { ok(body) } else { err(code) } }
+        }
+    }
+}

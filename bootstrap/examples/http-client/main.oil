@@ -1,0 +1,37 @@
+fn client_error(code: u64) -> bytes {
+    if code == 30 { "too many informational replies" } else {
+        if code == 31 { "connection closed before revalidation" } else {
+            if code == 32 { "unexpected bytes after reply" } else {
+                if code == 33 { "expected a bounded strong ETag" } else {
+                    if code == 34 { "ETag changed" } else {
+                        if code == 35 { "body length changed" } else {
+                            if code == 366 { "loopback deadline expired" } else { http_error_text(code) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { args, native, local, network, clock, stdout, stderr } {
+    if argc() != 1 || !equal(arg(0), "--loopback") {
+        let usage = write_error("usage: http-client --loopback\n");
+        process_exit(2)
+    };
+    match client_run() {
+        ok(body) {
+            match packed_write(http_start(body), http_size(body)) {
+                ok(n) {}
+                err(code) { let failed = fault_status("stdout error", code, 1); }
+            }
+        }
+        err(code) {
+            if code >= 1100 && code <= 1599 {
+                let failed = fault_status("unexpected HTTP status", wrap_sub(code, 1000), 1);
+            } else {
+                let failed = fault_status(client_error(code), code, 1);
+            }
+        }
+    }
+}

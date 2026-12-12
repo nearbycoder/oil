@@ -1,0 +1,84 @@
+// In-process transport for client_fetch. Parse the actual requests and
+// let the Oil retrieval library evaluate their preconditions. The server
+// owns cells 21000 and above, separate from both client readers.
+fn client_exchange(c: Connection, request: u64, reader: u64, head: bool) -> result needs { native } {
+    let req = 22000;
+    let out = 23000;
+    let step = put_cell(21000, wrap_add(cell(21000), 1));
+    let init = try http_request_init(req, 8, 256, 0);
+    let used = try http_feed(req, http_start(request), http_size(request), true);
+    expect(used, http_size(request));
+    require_true(http_is(value(http_path(req)), "/blob"));
+    require_true(http_is(value(http_header(req, "Host")), "127.0.0.1"));
+    require_true(http_is_head(req) == head && head == (step == 1));
+    require_true(http_keep_alive(req) == (step != 3));
+    if step >= 2 {
+        let field = if step == 2 { "If-Match" } else { "If-None-Match" };
+        require_true(http_is(value(http_header(req, field)), "\"rev,1\""))
+    };
+    let current = if step == cell(21001) { "\"rev,2\"" } else { "\"rev,1\"" };
+    let tag = fixture(262144, current);
+    let body = try http_span(393216, 65536);
+    let selection = try http_retrieval_begin(req, out, 66560, false, body, tag, 0, true);
+    let wire = try http_finish(out, selection);
+    let cells = try client_begin(reader, head);
+    let received = try client_feed(reader, http_start(wire), http_size(wire));
+    expect(received, http_size(wire));
+    ok(used)
+}
+
+fn round_trip() -> unit needs { native, local, clock } {
+    for i in range(65536) {
+        let saved = packed_set(393216 + i, i % 256);
+    };
+    let body = value(client_fetch(Connection(0, 0)));
+    expect(cell(21000), 3);
+    expect(http_size(body), 65536);
+    for i in range(65536) { expect(value(http_at(body, i)), i % 256) };
+    // Change the version after HEAD. The 412 stops the transaction
+    // before the client can send the conditional cache check.
+    let reset = put_cell(21000, 0);
+    let change = put_cell(21001, 2);
+    reject(client_fetch(Connection(0, 0)), 1412);
+    expect(cell(21000), 2)
+}
+
+fn interim_splits() -> unit needs { native } {
+    let start = 131072;
+    let wire = fixture(start, "HTTP/1.1 100 A\r\n\r\nHTTP/1.1 103 B\r\n\r\nHTTP/1.1 102 C\r\n\r\nHTTP/1.1 103 D\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 42\r\nETag: \"test\"\r\n\r\n");
+    let n = http_size(wire);
+    for split in range(n) {
+        let init = value(client_begin(0, true));
+        if split > 0 { expect(value(client_feed(0, start, split)), split) };
+        require_true(!http_ready(0));
+        let left = wrap_sub(n, split);
+        expect(value(client_feed(0, wrap_add(start, split), left)), left);
+        expect(value(client_length(0)), 42);
+        require_true(http_is(value(client_tag(0, 200)), "\"test\""))
+    };
+    let init = value(client_begin(0, true));
+    let hint = fixture(start, "HTTP/1.1 103 Hint\r\n\r\n");
+    for i in range(4) {
+        expect(value(client_feed(0, start, http_size(hint))), http_size(hint))
+    };
+    reject(client_feed(0, start, http_size(hint)), 30)
+}
+
+fn malformed(text: bytes, code: u64) -> unit needs { native } {
+    let init = value(client_begin(2048, false));
+    let wire = fixture(131072, text);
+    reject(client_feed(2048, 131072, http_size(wire)), code)
+}
+
+fn main() -> unit needs { native, local, clock } {
+    round_trip();
+    interim_splits();
+    malformed("HTTP/1.1 200 OK\n\n", 14);
+    malformed("HTTP/1.1 200 OK\r\nContent-Length: 65537\r\n\r\n", 9);
+    malformed("HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nab", 32);
+    malformed("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nZ\r\n", 16);
+    malformed("HTTP/1.1 103 Hint\r\nConnection: close\r\n\r\n", 31);
+    reject(client_get(fixture(131072, "*"), false), 33);
+    reject(client_get(fixture(131072, "W/\"weak\""), true), 33);
+    reject(client_get(fixture(131072, "\"a\"\r\nX-Injected: value"), false), 33)
+}

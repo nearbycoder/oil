@@ -1,0 +1,108 @@
+// The accepted stream is nonblocking. Use cells 13000..13002 for poll,
+// 13003 for write progress, 13004 for errors, and 16384..20479 for the
+// byte-per-cell page. Pack received bytes in place before parsing.
+fn client_io(operation: result) -> result {
+    match operation {
+        ok(n) { ok(n) }
+        err(code) { err(wrap_add(256, code)) }
+    }
+}
+
+// The entire HTTP session shares one monotonic budget. Neither progress
+// nor a new request extends it. Accept has its own budget of the same size.
+fn client_remaining(started: u64) -> result needs { clock } {
+    let now = try client_io(monotonic_ms());
+    let elapsed = wrap_sub(now, started);
+    if elapsed >= 2000 { err(366) } else { ok(2000 - elapsed) }
+}
+
+fn client_wait(c: Connection, event: u64) -> result needs { native, local, clock } {
+    let handle = put_cell(13000, c.stream);
+    let mask = put_cell(13001, event);
+    let budget = try client_remaining(c.started);
+    let ready = try client_io(local_poll(13000, 1, budget));
+    if ready == 0 { err(366) } else { client_remaining(c.started) }
+}
+
+// Retry interrupted and would-block operations under the original deadline.
+fn client_failure(code: u64) -> unit needs { native } {
+    if code != 267 && code != 260 { let failure = put_cell(13004, code); }
+}
+
+fn client_send_some(c: Connection, size: u64) -> result needs { native, local, clock } {
+    let remaining = try client_wait(c, 4);
+    let sent = cell(13003);
+    let n = try client_io(local_write(c.stream, wrap_add(16384, sent), wrap_sub(size, sent)));
+    if n == 0 { err(261) } else { ok(wrap_add(sent, n)) }
+}
+
+fn client_send(c: Connection, request: u64) -> result needs { native, local, clock } {
+    let size = http_size(request);
+    for i in range(size) {
+        let byte = put_cell(wrap_add(16384, i), packed_get(wrap_add(http_start(request), i)));
+    };
+    let start = put_cell(13003, 0);
+    let clear = put_cell(13004, 0);
+    while cell(13003) < size && cell(13004) == 0 {
+        match client_send_some(c, size) {
+            ok(sent) { let next = put_cell(13003, sent); }
+            err(code) { client_failure(code) }
+        }
+    };
+    if cell(13004) != 0 { err(cell(13004)) } else { ok(size) }
+}
+
+fn client_read(c: Connection) -> result needs { native, local, clock } {
+    let remaining = try client_wait(c, 1);
+    client_io(local_read(c.stream, 16384, 4096))
+}
+
+fn client_page(c: Connection, reader: u64) -> result needs { native, local, clock } {
+    let n = try client_read(c);
+    for i in range(n) {
+        let byte = packed_set(wrap_add(131072, i), cell(wrap_add(16384, i)));
+    };
+    client_feed(reader, 131072, n)
+}
+
+fn client_exchange(c: Connection, request: u64, reader: u64, head: bool) -> result needs { native, local, clock } {
+    let cells = try client_begin(reader, head);
+    let sent = try client_send(c, request);
+    while !http_ready(reader) && cell(13004) == 0 {
+        match client_page(c, reader) {
+            ok(used) {}
+            err(code) { client_failure(code) }
+        }
+    };
+    if cell(13004) != 0 { err(cell(13004)) } else { ok(sent) }
+}
+
+// Require clean EOF after the final 304, even at a page boundary.
+fn client_session(stream: u64) -> result needs { native, local, clock } {
+    let started = try client_io(monotonic_ms());
+    let c = Connection(stream, started);
+    let body = try client_fetch(c);
+    let extra = try client_read(c);
+    if extra != 0 { err(32) } else { ok(body) }
+}
+
+fn client_accept(listener: u64) -> result needs { native, network, local, clock, stdout } {
+    let port = try client_io(loopback_port(listener));
+    print(port);
+    let now = try client_io(monotonic_ms());
+    let remaining = try client_wait(Connection(listener, now), 1);
+    client_io(local_try_accept(listener))
+}
+
+fn client_run() -> result needs { native, network, local, clock, stdout } {
+    let listener = try client_io(loopback_listen(0));
+    let accepted = client_accept(listener);
+    let closed = client_io(local_close(listener));
+    let stream = try accepted;
+    let outcome = match closed {
+        ok(done) { client_session(stream) }
+        err(code) { err(code) }
+    };
+    let ended = try client_io(local_close(stream));
+    outcome
+}
