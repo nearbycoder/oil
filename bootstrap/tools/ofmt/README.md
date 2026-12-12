@@ -107,6 +107,9 @@ the full source and layout.
   Keep field access tight after any expression, as in `p.x`, `shift(p).y`
   or `Point(1, 2, true).on`. When wrapping a declaration, count its final
   semicolon. When wrapping call arguments, count the projected field.
+- Keep enum payloads attached to their variants, as in `Move(Point)`,
+  `Data(bytes)` and `Region(slice)`. Put each variant on its own line
+  when the indented list exceeds the target width or contains comments.
 - Write parameter, binding and return bounds as `u64[0..=255]`. Treat
   `..=` as a single operator and match brackets like other delimiters.
   A comment inside the brackets moves the bounds onto indented lines.
@@ -114,9 +117,9 @@ the full source and layout.
   as in `fn first<T, U>(a: T, b: U) -> T`. Preserve an optional trailing
   comma and wrap the two lists independently. Calls use ordinary argument
   syntax, so `first(1, true) < 2` keeps comparison spacing.
-- Keep typed results together as `result<Header, DecodeError>` in
-  signatures and annotations. The comma separates payloads inside the
-  type, so it never splits a surrounding parameter list. A comparison
+- Keep typed results together as `result<Header, DecodeError>` or
+  `result<T, E>` in signatures and annotations. The comma separates payloads
+  inside the type, so it never splits a surrounding parameter list. A comparison
   such as `result < limit` keeps its spaces. For an assignment, prefer
   `let r: result<bool, bytes> = ok(true);`. If the input joins the
   closing angle and equals sign as `>=`, the formatter preserves that
@@ -125,7 +128,8 @@ the full source and layout.
 - Format propagation as `let x = try run(plan, first, second);`. Leave
   a space before a parenthesized operand, as in `let x = try (read());`.
   A function named `try` keeps ordinary call spacing in other contexts.
-- Indent blocks by four spaces. Keep empty blocks compact. Wrap comma
+- Indent blocks by four spaces. Put `break;` and `continue;` on their own
+  lines inside loops. Keep empty blocks compact. Wrap comma
   lists and boolean conditions around a soft 96-byte target. Long strings,
   comments and indivisible expressions can exceed that width.
 - A nonempty block or comment inside a nested argument puts each argument

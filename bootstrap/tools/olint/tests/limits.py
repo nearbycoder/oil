@@ -56,6 +56,15 @@ def verify(temp, command, emulator, other):
     src = b"enum Tag{N(u64)}fn id<T>(x:T)->T{x}fn f()->Tag{Tag.N(" + nested + b")}"
     row, = invoke(src, 1)["diagnostics"]
     assert row["code"] == "variant-payload" and row["actual"] == "bool"
+    # Each nested result has two requested type parameters. Following the
+    # two sides together keeps the work linear even at the nesting limit.
+    nested = b"echo(" * 8189 + b"r" + b")" * 8189
+    src = (b"enum Tag{N(u64)}fn echo<T,E>(r:result<T,E>)->result<T,E>{r}"
+           b"fn both<T>(r:result<T,T>)->T{match r{ok(v){v}err(e){e}}}"
+           b"fn f(r:result<bool,bool>)->Tag{Tag.N(both(" + nested + b"))}")
+    row, = invoke(src, 1)["diagnostics"]
+    assert row["code"] == "variant-payload" and row["actual"] == "bool"
+    assert not invoke(src.replace(b"bool,bool", b"bool,u64"), 0)["diagnostics"]
     # The innermost constructor reaches the delimiter limit. Result
     # summaries propagate out through every arm without recursive calls.
     chain = b"if true{ok(0)}else{" * 8190 + b"err(1)" + b"}" * 8190

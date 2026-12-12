@@ -10,30 +10,29 @@ fn after(i: u64) -> u64 needs { native } {
         if in_scope(d) && get(d, 15) == 0 { d } else { 0 }
     }
 }
-// Compare the same sequence of tokens printed by type_name. This keeps
-// changes to range bounds visible and ignores whitespace and comments.
-fn same_type(a: u64, b: u64) -> bool needs { native } {
-    let count = wrap_sub(after_type(a), a);
-    count == wrap_sub(after_type(b), b) && fold i in range(count) with same = true {
-        same && same_name(wrap_add(a, i), wrap_add(b, i))
-    }
-}
 // A caller never writes type arguments. Identify a type parameter by the
 // first argument that infers it, so renaming or reordering the names alone
 // preserves the relations between argument and return types. Read the links
 // before comments() replaces them with normalized documentation.
 fn inference_position(d: u64, key: u64) -> u64 needs { native } {
     fold j in range(get(d, 4)) with pos = 0 {
-        if pos == 0 && type_parameter_ref(wrap_add(parameter_token(d, j), 2)) == key {
-            wrap_add(j, 1)
-        } else { pos }
+        let slot = inference_slot(wrap_add(parameter_token(d, j), 2), key);
+        if pos == 0 && slot != 0 { wrap_add(wrap_mul(j, 3), slot) } else { pos }
     }
 }
-fn same_annotation(a: u64, x: u64, b: u64, y: u64) -> bool needs { native } {
+fn same_type_name(a: u64, x: u64, b: u64, y: u64) -> bool needs { native } {
     let left = type_parameter_ref(x);
     let right = type_parameter_ref(y);
-    if left == 0 || right == 0 { left == right && same_type(x, y) } else {
+    if left == 0 || right == 0 { left == right && same_name(x, y) } else {
         inference_position(a, left) == inference_position(b, right)
+    }
+}
+// Compare the tokens printed by type_name, preserving range bounds and
+// comparing each result payload by its own inference position.
+fn same_annotation(a: u64, x: u64, b: u64, y: u64) -> bool needs { native } {
+    let count = wrap_sub(after_type(x), x);
+    count == wrap_sub(after_type(y), y) && fold i in range(count) with same = true {
+        same && same_type_name(a, wrap_add(x, i), b, wrap_add(y, i))
     }
 }
 fn type_parameters_delta(a: u64, b: u64) -> u64 needs { native } {
@@ -79,7 +78,7 @@ fn variants_delta(a: u64, b: u64) -> u64 needs { native } {
         if y == 0 {
             if left == right { delta | 524288 } else { delta }
         } else {
-            if same_type(wrap_add(x, 2), wrap_add(y, 2)) { delta } else { delta | 1048576 }
+            if same_name(wrap_add(x, 2), wrap_add(y, 2)) { delta } else { delta | 1048576 }
         }
     };
     if (flags & (262144 | 524288)) == 0 && fold i in range(left) with moved = false {

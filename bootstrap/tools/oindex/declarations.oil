@@ -136,15 +136,25 @@ fn type_parameter_ref(i: u64) -> u64 needs { native } {
     let entry = cell(link(i));
     if entry / 524288 == 4 { entry & 524287 } else { 0 }
 }
-fn bind_type_parameter(d: u64, t: u64) -> unit needs { native, stdout, args } {
+fn bind_type_name(d: u64, t: u64) -> unit needs { native } {
+    let key = type_parameter(d, t);
+    if key != 0 { set(link(t), 2097152 | key) }
+}
+fn bind_type_parameter(d: u64, t: u64) -> unit needs { native } {
     if typed_result_at(t) {
-        for i in range(2) {
-            let part = wrap_add(wrap_add(t, 2), wrap_mul(i, 2));
-            if type_parameter(d, part) != 0 { syntax(part, "nested_type_parameter") }
+        bind_type_name(d, wrap_add(t, 2));
+        bind_type_name(d, wrap_add(t, 4))
+    } else { bind_type_name(d, t) }
+}
+// Identify the first input position that supplies a type argument.
+// The two sides of result<T,E> can infer different parameters.
+fn inference_slot(t: u64, key: u64) -> u64 needs { native } {
+    if type_parameter_ref(t) == key { 1 } else {
+        if !typed_result_at(t) { 0 } else {
+            if type_parameter_ref(wrap_add(t, 2)) == key { 2 } else {
+                if type_parameter_ref(wrap_add(t, 4)) == key { 3 } else { 0 }
+            }
         }
-    } else {
-        let key = type_parameter(d, t);
-        if key != 0 { set(link(t), 2097152 | key) }
     }
 }
 fn signature_type(d: u64) -> u64 needs { native, stdout, args } {
@@ -180,7 +190,7 @@ fn parameters(d: u64) -> unit needs { native, stdout, args } {
     for j in range(type_parameter_count(d)) {
         let key = type_parameter_token(d, j);
         if !fold p in range(get(d, 4)) with used = false {
-            used || type_parameter_ref(wrap_add(parameter_token(d, p), 2)) == key
+            used || inference_slot(wrap_add(parameter_token(d, p), 2), key) != 0
         } { syntax(key, "unused_type_parameter") }
     }
 }
@@ -194,6 +204,13 @@ fn record_body(d: u64) -> unit needs { native, args, stdout } {
     parameters(d);
     put(d, 3, cell(7));
     expect(";", "expected_semicolon")
+}
+// An enum has room for a tag and up to seven payload words. Only
+// declarations already registered in this bundle can supply a record.
+fn variant_payload(i: u64) -> bool needs { native } {
+    let d = if record_name(i) { resolve(i) } else { 0 };
+    is_name(i, "u64") || is_name(i, "bool") || is_name(i, "bytes") || is_name(i, "slice") ||
+        (d != 0 && get(d, 10) == 2 && get(d, 4) <= 7)
 }
 fn enum_body(d: u64) -> unit needs { native, args, stdout } {
     inc(7);
@@ -212,7 +229,7 @@ fn enum_body(d: u64) -> unit needs { native, args, stdout } {
             if same_name(key, variant_token(d, i)) { syntax(key, "duplicate_variant") }
         };
         expect("(", "expected_payload");
-        if !here("u64") && !here("bool") { syntax(cell(7), "expected_variant_type") };
+        if !variant_payload(cell(7)) { syntax(cell(7), "expected_variant_type") };
         inc(7);
         expect(")", "expected_close");
         inc(wrap_add(d, 4));

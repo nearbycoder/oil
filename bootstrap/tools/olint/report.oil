@@ -133,9 +133,13 @@ fn service_name(t: u64) -> bytes {
     if t == 1 { "u64" } else { if t == 2 { "bool" } else { "bytes" } }
 }
 
-fn payload_name(t: u64) -> bytes {
+fn record_type(t: u64) -> bool needs { native } {
+    t > 8 && get(t / 4, 10) == 2
+}
+
+fn payload_name(t: u64) -> bytes needs { native } {
     if t <= 3 { service_name(t) } else {
-        if t == 4 { "record" } else { if t == 5 { "result" } else { if t == 8 { "slice" } else { "enum" } } }
+        if record_type(t) { "record" } else { if t == 5 { "result" } else { if t == 8 { "slice" } else { "enum" } } }
     }
 }
 
@@ -185,11 +189,18 @@ fn finding(i: u64, bit: u64, code: bytes, message: bytes) -> unit needs { native
             };
             if bit == 33554432 {
                 let actual = get(token(i), 3) / 4194304;
+                let expected = variant_type(i);
                 out(",\"expected\":\"");
-                out(service_name(variant_type(i)));
+                out(payload_name(expected));
                 out("\",\"actual\":\"");
                 out(payload_name(actual));
-                out("\"")
+                out("\"");
+                if record_type(expected) && record_type(actual) {
+                    out(",\"expectedRecord\":");
+                    name(cell(expected / 4));
+                    out(",\"actualRecord\":");
+                    name(cell(actual / 4))
+                }
             };
             if bit == 2 || bit == 8 { literal_fix(i) }
         };
@@ -211,7 +222,7 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
         finding(i, 8, "unsigned-bound", "An unsigned value is always between zero and 18446744073709551615. Check the comparison direction.")
     };
     if (flags & 16) != 0 {
-        finding(i, 16, "after-exit", "This statement follows a guaranteed process exit. Remove the unreachable code or move it before the exit.")
+        finding(i, 16, "after-exit", "Control leaves this block before the statement can run. Remove the unreachable code or move it before the exit.")
     };
     if (flags & 32) != 0 {
         finding(i, 32, "shadowed-binding", "This name is already active in the enclosing scope. Choose a different name.")

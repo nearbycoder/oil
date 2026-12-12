@@ -80,7 +80,10 @@ def signatures(work, seed, index, suite, *runner):
 
     # Discovery only needs the shared reader. Even a seed predating generic
     # functions can build the tools and verify the exact generated driver.
-    helpers = (b"fn choose<T>(flag:bool,a:T,b:T)->T{if flag{a}else{b}}\n"
+    helpers = (b"record Point(x:u64);enum Event{Move(Point),Data(bytes),Region(slice)}\n"
+               b"fn unwrap<T,E>(r:result<T,E>,fallback:T)->T{match r{ok(v){v}err(e){fallback}}}\n"
+               b"fn echo<T,E>(r:result<T,E>)->result<T,E>{let v:result<T,E>=r;v}\n"
+               b"fn choose<T>(flag:bool,a:T,b:T)->T{if flag{a}else{b}}\n"
                b"fn test_choice()->bool{choose(true,true,false)}\n")
     after = b"\nfn test_first<T,U,>(a:T,b:U)->T{a}\n"
     (work / "generic.oil").write_bytes(helpers + b"fn main()->unit{}" + after)

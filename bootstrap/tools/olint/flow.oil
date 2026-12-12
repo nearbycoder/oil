@@ -44,6 +44,12 @@ fn following(last: u64, end: u64) -> unit needs { native } {
 
 fn flow(i: u64, end: u64) -> unit needs { native } {
     let prev = first(before(i));
+    // A loop transfer ends the current path just like process_exit.
+    // The loop body itself never propagates that fact past the loop.
+    if (prev == 123 || prev == 59) && (first(after(i)) == 59 || first(after(i)) == 125) &&
+        loop_keyword(i) && cell(63) == 0 && lookup(i) == 0 {
+        following(i, end)
+    };
     if (prev == 123 || prev == 59) && role(i) == 1 && target(i) == 0 && is_name(i, "process_exit") {
         following(mate(after(i)), end)
     };

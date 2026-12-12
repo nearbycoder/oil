@@ -154,26 +154,31 @@ unresolved annotations and projections even with `--external`.
 fn choose<T>(flag: bool, a: T, b: T) -> T { if flag { a } else { b } }
 fn first<T, U>(a: T, b: U) -> T { a }
 fn answer() -> u64 { choose(true, first(42, false), 0) }
+fn unwrap<T, E>(r: result<T, E>, fallback: T) -> T {
+    match r { ok(v) { v } err(e) { fallback } }
+}
 ```
 
 A private function can declare one to four distinct type parameters.
 Each name starts with an uppercase ASCII letter. A final comma is optional.
-Each type parameter must occur directly in a value parameter's type so
-ordinary calls can infer it as `u64`, `bool`, `bytes` or `slice`. Generic
-exports and nested annotations such as `result<T, u64>` are unsupported.
+Each type parameter must occur as an input type or as either payload of
+a `result` input. In `unwrap`, the success type must agree with the fallback
+and the error type comes from `r` alone. Calls infer `u64`, `bool`, `bytes`
+or `slice`. Generic exports and other containers are unsupported.
 Use `oil check` to validate argument types and the function body.
 
 Generic functions include a `typeParameters` array with a `name` and
 `location` for each definition. Value parameters retain their declared
-types. For the example above, `--refs T` finds annotations in both
-functions. Each has kind `typeParameter` and targets its enclosing
+types. For the example above, `--refs T` finds annotations in `choose`,
+`first` and `unwrap`. Each has kind `typeParameter` and targets its enclosing
 function. These local references add no graph edges or unresolved names.
 `--arguments --refs first` reports one ordinary call with two arguments.
 
 Use `--rename-position 0 1 11 Value` on the first line above to rename
 the first `T` and its uses. A cursor on a parameter, return or local
-type annotation works too. The plan leaves value names, calls and other
-functions' type parameters unchanged. A replacement must start with an
+type annotation works too, including either payload in `result<T, E>`.
+The plan leaves value names, calls and other functions' type parameters
+unchanged. A replacement must start with an
 uppercase letter and avoid other type parameters in that function,
 record and enum names, and unresolved annotations it would capture.
 
@@ -220,6 +225,13 @@ link to the owning enum and count as separate graph sites. The `target`
 IDs distinguish `Signal.Count` from `Event.Count`. An unknown member is
 omitted, while its known qualifier remains navigable. The local payload
 binding in an arm has kind `pattern` and is scoped to that arm.
+
+Each variant carries one `u64`, `bool`, `bytes`, `slice` or a record
+declared earlier in the supplied files with at most seven fields.
+For example, in `enum Event { Move(Point), Data(bytes), Region(slice) }`,
+`Point` is a `type` reference from `Event`. A record rename updates this
+site. In an arm such as `Event.Move(p) { p.x }`, a field rename follows
+the binding to the field on `Point`. An enum cannot carry another enum.
 
 The last command renames only `Signal.Count`, including its constructor
 and match arm. Use `--rename Signal Reading` to change the enum name,
@@ -283,9 +295,10 @@ whose name matches either the old or new field name.
 
 Failures exit 2 and omit the plan. Both name operands use ASCII identifiers
 of up to 256 bytes. A malformed operand gives `usage`. Model names over
-64 bytes give `invalid_model_name`. The indexer conservatively excludes
-language keywords, and protects `main` and builtin function names
-(`reserved_name`). A function and model with the same name require a
+64 bytes give `invalid_model_name`. The indexer rejects keywords such as
+`break` and `continue` as replacement names and protects `main` and builtins
+(`reserved_name`). Existing bindings and functions named `break` or
+`continue` can be renamed. A function and model with the same name require a
 cursor selector (`ambiguous_name`). A repeated name, overlapping bindings,
 or a change that would capture an unresolved site gives `rename_conflict`
 at the conflicting token. Incomplete local scopes can give `invalid_scope`.
@@ -328,14 +341,15 @@ include Linux `errno`. An interrupted output stream can leave partial JSON.
 The scanner understands the self-hosted declaration grammar, records, enums,
 line comments, byte strings and a trailing model. It checks signature
 punctuation, duplicate names, delimiters and string escapes. It accepts incomplete bundles,
-unknown named types, forward references and cycles to support navigation
-while editing. Use `oil check --json` for type, match coverage, range and effect
+unknown signature types, forward references and cycles to support navigation
+while editing. Enum payload records must already be in scope.
+Use `oil check --json` for type, match coverage, range and effect
 checks. Hosted modules, macro expansion and runtime dispatch are
 outside the supported subset.
 
 Limits are 2 MiB of combined input, 524,288 source tokens, 16,384 files,
 16,384 declarations, 8,192 nested delimiters, 16 fields per record,
-8 variants per enum (each with one `u64` or `bool` payload),
+8 variants per enum (up to 7 fields in a payload record),
 4 type parameters, 16 value parameters and 256 effect names per function.
 Identifier operands accept 1–256 ASCII bytes each.
 The `--at` decimal offset can be up to 2,097,152. Builtins and generated

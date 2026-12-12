@@ -163,6 +163,9 @@ fn groups() -> unit needs { native, stdout } {
             if k == 40 && depth == 0 && kind(cell(6)) == 256 && is_word(cell(7), "record") {
                 add_to(metadata(i), 268435456)
             };
+            if k == 123 && depth == 0 && kind(cell(6)) == 256 && is_word(cell(7), "enum") {
+                add_to(metadata(i), 536870912)
+            };
             set(wrap_add(64, depth), i);
             wrap_add(depth, 1)
         } else {

@@ -32,7 +32,8 @@ out/odoc --require-docs < bootstrap/tools/odoc/examples/v1.oil
 ```
 
 By default, odoc lists `export fn` declarations and the records and enums
-named in their parameter or return types. A constructor or typed local in
+named in their parameter or return types, including both result payloads
+and records carried by a public enum. A constructor or typed local in
 a function body doesn't make a type public. Pass `--all` to include internal
 functions, effectful host APIs and every record and enum. Models stay outside
 the API. Supply paths in compiler order. With no paths, documentation mode
@@ -142,11 +143,14 @@ Markdown renders `fn first<T, U>(a: T, b: U) -> T`. JSON includes ordered
 for the definition tokens. Contracts retain the ordered names as strings.
 Ordinary signatures omit these fields.
 
-Calls infer each type from its arguments. A consistent rename or reorder
+Calls infer each type from a direct input or either payload of a result
+input. For example, `--all --signature 'result<T,E>,T->T'` matches
+`fn unwrap<T, E>(r: result<T, E>, fallback: T) -> T`. A consistent rename or reorder
 of the type parameter list is advisory (`type_parameter_name`). Changing
 the number of type parameters (`type_parameter_count`), which arguments
 must agree (`parameter_type`), or which argument determines the return
-type (`return_type`) is breaking.
+type (`return_type`) is breaking. The comparison distinguishes success
+and error positions even when a single argument supplies both types.
 
 ### Checking coverage
 
@@ -308,8 +312,8 @@ for type, capability, binding and range checks.
 Both sides of a comparison share limits of 2 MiB of input, 16,384 files,
 524,288 tokens and 16,384 declarations. The indexer allows 8,192 nested
 delimiters, four type parameters, 16 value parameters or fields, eight
-variants per enum and 256 effects per declaration. Each variant must
-carry one `u64` or `bool` payload.
+variants per enum and 256 effects per declaration. Each variant carries
+a `u64`, `bool`, `bytes`, `slice` or an earlier record with up to seven fields.
 Identifiers used as CLI arguments and search text accept 1–256 bytes.
 
 Run `bootstrap/tools/odoc/verify.sh` to verify executable images, limit

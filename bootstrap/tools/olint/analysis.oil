@@ -47,7 +47,7 @@ fn inspect_fields(d: u64) -> unit needs { native } {
 }
 
 fn variant_type(i: u64) -> u64 needs { native } {
-    service_type(wrap_add(field_token(target(i), i), 2))
+    binding_type(wrap_add(field_token(target(i), i), 2))
 }
 
 // A resolved qualifier survives a misspelled variant. The name to its

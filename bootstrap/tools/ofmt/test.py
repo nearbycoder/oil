@@ -140,6 +140,9 @@ def modules_and_bindings():
     canonical(b"fn try(x:u64)->result{ok(x)}fn f()->result{let v=// get\ntry(ok(1));try(v)}",
               b"fn try(x: u64) -> result {\n    ok(x)\n}\n\nfn f() -> result {\n"
               b"    let v = // get\n        try (ok(1));\n    try(v)\n}\n")
+    canonical(b"for i in range(6){if i==3{break;};if i==1{continue;};}",
+              b"for i in range(6) {\n    if i == 3 {\n        break;\n    };\n"
+              b"    if i == 1 {\n        continue;\n    };\n}\n")
     report(b"// bounds\nu64[0..=255}", 2, code="groups", message="ofmt mismatched closer at byte",
            byte=21, line=2, column=12)
 
@@ -196,6 +199,22 @@ fn test_fold() -> bool {
         canonical(flat, split if size > 40 else flat, args)
 
 
+def enum_payloads():
+    canonical(b"record Point(x:u64,y:u64);enum Event{Move(Point),Data(bytes),Region(slice),"
+              b"Count(u64),Flag(bool),}enum State{On(bool)}record Key(n:u64);",
+              b"record Point(x: u64, y: u64);\nenum Event {\n    Move(Point),\n    Data(bytes),\n"
+              b"    Region(slice),\n    Count(u64),\n    Flag(bool),\n}\n\n"
+              b"enum State {\n    On(bool)\n}\n\nrecord Key(n: u64);\n", ("--width", "40"))
+    canonical(b"enum Message{Data(bytes),// raw\nRegion(slice),Done(bool)}",
+              b"enum Message {\n    Data(bytes), // raw\n    Region(slice),\n    Done(bool)\n}\n")
+    # Measure the variant line with indentation, independently of the header.
+    for size in (40, 41):
+        name = b"A" * (size - len(b"    (bytes), Data(slice)"))
+        flat = b"enum Event {\n    " + name + b"(bytes), Data(slice)\n}\n"
+        split = flat.replace(b", ", b",\n    ")
+        canonical(flat, split if size > 40 else flat, ("--width", "40"))
+
+
 def typed_results():
     canonical(b"fn f(borrow b:slice,h:result<u64,bytes>)->result<bool,bytes>{ok(true)}",
               b"fn f(\n    borrow b: slice,\n    h: result<u64, bytes>\n"
@@ -228,6 +247,9 @@ def type_parameters():
               b"fn first<\n    Val, // note\n    U_2,\n>(a: Val, b: U_2) -> Val {\n    a\n}\n")
     canonical(b"let r:result<u64,bytes>=(ok(1));", b"let r: result<u64, bytes>= (ok(1));\n")
     args = ("--width", "40")
+    canonical(b"fn pass<T,E>(r:result<T,E>)->result<T,E>{let v:result<T,E>=r;v}",
+              b"fn pass<T, E>(\n    r: result<T, E>\n) -> result<T, E> {\n"
+              b"    let v: result<T, E>= r;\n    v\n}\n", args)
     canonical(b"fn pick<A,B,C,D>(a:A,b:B,c:C,d:D)->A{a}",
               b"fn pick<A, B, C, D>(\n    a: A,\n    b: B,\n    c: C,\n    d: D\n) -> A {\n    a\n}\n", args)
     # The parameter list's opening parenthesis must still fit after '>'.
@@ -244,6 +266,7 @@ def formatting():
     crlf()
     modules_and_bindings()
     records()
+    enum_payloads()
     typed_results()
     type_parameters()
     report(b"ok(1)\n", 0, changed=False, inputBytes=6, outputBytes=6)

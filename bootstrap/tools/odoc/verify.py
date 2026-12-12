@@ -253,6 +253,24 @@ report = diff(compact + caller, compact.replace(b"->T{a}", b"->U{b}") + caller,
 assert report["changes"][0]["reasons"] == ["return_type"]
 assert [c["name"] for c in report["impact"]["callers"]] == ["caller"]
 
+# The two payloads are distinct inference sites even when they belong to
+# a single argument. A consistent rename preserves the same relationship.
+pair = b"fn pass<T,E>(r:result<T,E>)->result<T,E>{r}"
+row, = docs(pair, "--all", "--signature", "result<T,E> -> result<T,E>")["functions"]
+assert pair[slice(*row["spans"]["parameterTypes"][0])] == b"result<T,E>"
+assert b"fn pass<T, E>(r: result<T,E>) -> result<T,E>\n" in run(pair, "--markdown", "--all")
+renamed = pair.replace(b"T", b"Value").replace(b"E", b"Problem")
+change, = diff(pair, renamed, "--all", "--impact")["changes"]
+assert change["reasons"] == ["type_parameter_name"] and not change["breaking"]
+swapped = b"fn pass<T,E>(r:result<T,E>)->result<E,T>{match r{ok(x){err(x)}err(e){ok(e)}}}"
+change, = diff(pair, swapped, "--all", status=1)["changes"]
+assert change["reasons"] == ["return_type"]
+unwrap = b"fn unwrap<T,E>(r:result<T,E>,fallback:T)->T{match r{ok(x){x}err(e){fallback}}}"
+row, = docs(unwrap, "--all", "--contract")["functions"]
+assert row["parameterTypes"] == ["result<T,E>", "T"] and row["returns"] == "T"
+change, = diff(unwrap, unwrap.replace(b"fallback:T", b"fallback:E"), "--all", status=1)["changes"]
+assert change["reasons"] == ["parameter_type"]
+
 
 a = b"export fn a()->unit{}"
 b = b"export fn b()->unit{}"
@@ -727,6 +745,18 @@ assert contract == docs(right + left, "--all", "--contract")
 assert "records" not in docs(left + right, "--all", "--contract", "--name", "Z")
 assert docs(left + b"export fn f()->Z{Z.Out(0)}")["enums"][0]["name"] == "Z"
 assert docs(left + b"export fn f(z:Z)->unit{}", "--contract")["enums"] == contract["enums"][1:]
+# A proposed export exposes the record through its enum payload, but an
+# unrelated private enum must not pull in its own record.
+events = (b"record Point(x:u64,y:u64);record Hidden(n:u64);enum Private{Other(Hidden)}"
+          b"enum Event{Move(Point),Data(bytes),Region(slice),Count(u64),Flag(bool)}"
+          b"export fn read()->result<Event,bytes>{err(\"end\")}")
+api = docs(events, "--contract")
+assert [r["name"] for r in api["records"]] == ["Point"]
+event, = api["enums"]
+assert [v["type"] for v in event["variants"]] == ["Point", "bytes", "slice", "u64", "bool"]
+callers = diff(events, events.replace(b"x:u64", b"x:bool"), "--impact", status=1)["impact"]["callers"]
+assert [(c["name"], c["distance"], c["site"]["name"]) for c in callers] == [
+    ("Event", 1, "Point"), ("read", 2, "Event")]
 trivia = b"enum Z{Out( // ignored\nu64),In(bool),}"
 assert diff(left, trivia, "--all")["changes"] == []
 assert run(left, "--all", "--contract") == run(trivia, "--all", "--contract")

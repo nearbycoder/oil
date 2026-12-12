@@ -113,6 +113,26 @@ for pos, kind in [(generic.index(b"Left"), "definition"), (generic.rindex(b"Left
     assert cursor["cursor"]["kind"] == kind and cursor["declarations"][0]["name"] == "first"
 full = b"fn f<A,B,C,D,>(" + b",".join(f"x{i}:{'ABCD'[i%4]}".encode() for i in range(16)) + b")->D{x3}"
 assert len(query(full)["declarations"][0]["parameters"]) == 16
+# Both result positions infer type arguments. The compact local closing
+# token and an unrelated nominal payload must not disturb local links.
+pair = b"""record Failure(code:u64);
+fn unwrap<T,E>(r:result<T,E>,fallback:T)->T{match r{ok(v){v}err(e){fallback}}}
+fn echo<T,E>(r:result<T,E>)->result<T,E>{let copy:result<T,E>=r;copy}
+fn send<T>(x:T)->result<T,Failure>{ok(x)}
+fn keep<T>(x:T)->T{let y:result<u64,T>=err(x);x}"""
+rows = query(pair, "--external", "--unresolved")
+assert not rows["unresolved"]
+_, unwrap, echo, send, keep = rows["declarations"]
+assert [c["name"] for c in unwrap["calls"]] == ["T", "E", "T", "T"]
+assert [c["name"] for c in echo["calls"]] == ["T", "E"] * 3
+assert all(c["kind"] == "typeParameter" and c["target"] == echo["id"] for c in echo["calls"])
+assert echo["returns"] == echo["parameters"][0]["type"] == "result<T,E>"
+assert [(c["kind"], c["target"]) for c in send["calls"]] == [
+    ("typeParameter", 3), ("typeParameter", 3), ("type", 0)]
+assert len(keep["calls"]) == 3
+assert [(e["from"], e["to"]) for e in query(pair, "--graph")["edges"]] == [(3, 0)]
+cursor = query(pair, "--at", str(pair.index(b"E>=")))["cursor"]
+assert (cursor["kind"], cursor["name"], cursor["owner"]) == ("reference", "E", echo["id"])
 for bad, code in [
     (b"fn f<>(x:T)->T{x}", "expected_type_parameter"),
     (b"fn f<t>(x:t)->t{x}", "invalid_type_parameter"),
@@ -123,8 +143,9 @@ for bad, code in [
     (b"fn f<A,B,C,D,E>(x:A)->A{x}", "type_parameter_limit"),
     (b"fn f<T,U>(x:T)->U{x}", "unused_type_parameter"),
     (b"export fn f<T>(x:T)->T{x}", "generic_export"),
-    (b"fn f<T>(x:T)->result<T,u64>{ok(x)}", "nested_type_parameter"),
-    (b"fn f<T>(x:T)->T{let y:result<u64,T>=err(x);x}", "nested_type_parameter"),
+    (b"fn f<T,E>(x:result<T,T>)->result<T,E>{x}", "unused_type_parameter"),
+    (b"fn f<T>(x:result<result<T,u64>,u64>)->T{}", "expected_comma"),
+    (b"fn f<T>(x:box<T>)->T{}", "expected_comma"),
     (b"record Box<T>(x:T);", "expected_parameters"),
     (b"enum Box<T>{Item(T)}", "expected_body"),
 ]:
@@ -323,6 +344,22 @@ partial = b"enum E{X(bool)} fn f()->E{E.Unknown(true)}"
 assert query(partial, "--refs", "Unknown")["matched"] == 0
 assert len(query(partial, "--refs", "E")["declarations"][0]["calls"]) == 2
 assert query(b"enum E{E(u64)} fn f()->E{E.E(1)}", "--impact", "E")["matched"] == 2
+# The enum itself depends on its record. A pattern binding supplies the
+# receiver type only inside its arm, even across a local alias.
+events = b"""record Point(x:u64,y:u64);
+enum E{Move(Point),Data(bytes),Region(slice),Count(u64),Flag(bool)}
+fn read(e:E)->u64{match e{E.Move(p){let a=p;a.x}E.Data(p){len(p)}
+E.Region(p){slice_len(p)}E.Count(n){n}E.Flag(b){if b{1}else{0}}}}"""
+point, event, read = query(events, "--calls")["declarations"]
+assert [v["type"] for v in event["variants"]] == ["Point", "bytes", "slice", "u64", "bool"]
+assert [(s["kind"], s["target"]) for s in event["calls"]] == [("type", point["id"])]
+assert [(s["kind"], s["name"]) for s in read["calls"] if s["target"] == point["id"]] == [("field", "x")]
+hit = query(events, "--at", str(events.rindex(b"Point")))
+assert hit["cursor"]["owner"] == event["id"] and hit["declarations"][0]["name"] == "Point"
+assert query(events, "--path", "E", "Point")["path"] == [1, 0]
+seven = b",".join(f"x{i}:u64".encode() for i in range(7))
+assert query(b"record R(" + seven + b");enum E{A(R)}")["matched"] == 2
+query(b"record R(" + seven + b",last:bool);enum E{A(R)}", error="expected_variant_type")
 variants = b",".join(f"V{i}(u64)".encode() for i in range(8))
 assert len(query(b"enum E{" + variants + b",}")["declarations"][0]["variants"]) == 8
 query(b"enum E{" + variants + b",Last(bool)}", error="variant_limit")
@@ -330,7 +367,9 @@ for source, code in [
     (b"enum lower{A(u64)}", "invalid_enum_name"), (b"enum E{}", "expected_variant"),
     (b"enum E{a(u64)}", "invalid_variant_name"), (b"enum E{A(u64),A(bool)}", "duplicate_variant"),
     (b"enum E{A}", "expected_payload"), (b"enum E{A()}", "expected_variant_type"),
-    (b"enum E{A(bytes)}", "expected_variant_type"), (b"enum E{A(u64[0..=1])}", "expected_close"),
+    (b"enum E{A(result)}", "expected_variant_type"), (b"enum E{A(u64[0..=1])}", "expected_close"),
+    (b"enum E{A(E)}", "expected_variant_type"), (b"enum F{A(u64)}enum E{A(F)}", "expected_variant_type"),
+    (b"enum E{A(R)}record R(x:u64);", "expected_variant_type"),
     (b"enum E{A(u64) B(bool)}", "expected_comma"), (b"enum E{A(u64),", "expected_identifier"),
     (b"enum E{A(u64)} record E(n:u64);", "duplicate_declaration"),
     (b"enum E{A(u64)} fn E()->unit{}", "duplicate_declaration")

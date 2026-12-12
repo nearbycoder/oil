@@ -80,6 +80,8 @@ byte length. A diagnostic carries a rule `code`, a `message` and these fields.
   the field count and supplied argument count. For `variant-arity`, they
   are one and the supplied count. For `variant-payload`, they are the
   declared and inferred types. Nominal payloads use `record` or `enum`.
+  When two distinct records disagree, `expectedRecord` and `actualRecord`
+  give their names.
 - An optional `fix` has its own file-local `byte`, exclusive `endByte`
   and `replacement`. Only direct self-comparisons and unsigned bound
   comparisons have suggested replacements. Spans crossing file boundaries
@@ -102,7 +104,7 @@ default status. The default checks favor local evidence.
 | `impossible-mask` | An AND or OR mask cannot produce the compared constant |
 | `unsigned-bound` | An inequality against either extreme of the u64 range has a fixed outcome |
 | `remainder-bound` | A comparison with a remainder is constant for all residues of a positive literal divisor |
-| `after-exit` | A statement follows a direct exit or a guaranteed exit in every branch of an if or exhaustive match |
+| `after-exit` | A statement follows `process_exit`, `break;`, `continue;` or a guaranteed exit in every branch of an if or exhaustive match |
 | `shadowed-binding` | A new binding reuses a name still active in the enclosing scope |
 | `unused-result` | An unread binding holds a known result, including one produced by a branch or fold |
 | `missing-effect` | A direct call or `run` requires capabilities absent from the caller |
@@ -137,7 +139,10 @@ Use a leading underscore for intentionally unread bindings. The conventional
 local name `ignored` also suppresses unread binding warnings. Final
 placeholders after an exit may be necessary for type checking. The
 unreachable-statement rule allows simple values and nominal constructors
-with literal or named arguments in this position.
+with literal or named arguments in this position. The linter recognizes
+`break` and `continue` with an optional semicolon before `}`. A call or a
+read of an existing binding with either name keeps its usual meaning.
+Exiting an iteration does not make the statement after the loop unreachable.
 
 ## Scope and verification
 
@@ -169,12 +174,14 @@ printf '%s\n' 'enum Reading { Count(u64), Flag(bool) }' \
     'fn read(r:Reading)->u64{match r{Reading.Count(n){n}}}' | out/olint --context
 ```
 
-Pass the enum declaration with its users. Invalid declarations, including
-payloads other than `bool` or `u64`, produce a shared reader error even if
+Pass the enum declaration with its users. Each payload must be `bool`,
+`u64`, `bytes`, `slice` or an earlier record with at most seven fields.
+Other payloads, including enums, produce a shared reader error even if
 all enum rules are disabled. Payload checks recognize simple literals,
 typed bindings, aliases, direct calls and field projections. Each pattern
-introduces a local payload binding in that arm only. A nested call inside
-a constructor still contributes effects.
+introduces a local payload binding in that arm only. For example,
+`Event.Move(p) { Event.Count(p.x) }` checks the type of `x` on the record
+declared by `Move`. A nested call inside a constructor still contributes effects.
 
 The coverage check uses a simple subject's declared or inferred enum
 when available. Otherwise it checks against the enum of the first arm
@@ -197,7 +204,10 @@ checks. For a signature such as `fn first<T, U>(a: T, _b: U) -> T { a }`,
 the linter follows the first argument's type through aliases and nested
 calls. For example, `Reading.Count(first(true, 1))` reports a
 `variant-payload` mismatch when `Count` expects `u64`. Service checks use
-the same inference. Arguments matching the return parameter must all have
+the same inference. For `fn unwrap<T, E>(r: result<T, E>, fallback: T) -> T`,
+the success type of `r` and the type of `fallback` must agree. The linter
+also follows generic result payloads through calls, aliases, `match` and
+`try`. Arguments matching the return parameter must all have
 the same known type (`u64`, `bool`, `bytes` or `slice`). Unknown or
 conflicting types suppress the inference. Use `oil check` to validate
 all type arguments and the function body.

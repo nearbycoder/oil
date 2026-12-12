@@ -166,7 +166,8 @@ fn structural_breaks(
     } else {
         let at_end = prior == 125 && !effect(prev);
         if at_end && depth == 0 &&
-            (k == 258 || is_word(i, "fn") || is_word(i, "export") || is_word(i, "model")) {
+            (k == 258 || is_word(i, "fn") || is_word(i, "export") || is_word(i, "model") ||
+            is_word(i, "record") || is_word(i, "enum")) {
             2
         } else {
             let arm = at_end && k == 256 &&
@@ -279,6 +280,14 @@ fn layout() -> unit needs { native, stdout } {
         };
         if k == 40 || k == 91 || k == 261 || (k == 123 && effect(i)) {
             choose_layout(i)
+        };
+        // A top-level enum already has block indentation. The four bytes
+        // of "{ " and " }" in the flat width become four leading spaces.
+        if k == 123 && (cell(metadata(i)) & 536870912) != 0 {
+            let info = cell(metadata(i));
+            if info / 4294967296 > cell(22) || (info & (8388608 | 67108864)) != 0 {
+                add_to(metadata(i), 16777216)
+            }
         };
         copy(start_of(i), width(i));
         if k != 258 {

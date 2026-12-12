@@ -131,7 +131,16 @@ fn expose_type(t: u64) -> unit needs { native } {
     // Both the success and error type can be public through a result.
     for i in range(wrap_sub(after_type(t), t)) {
         let d = nominal_type(wrap_add(t, i));
-        if d != 0 { put(d, 8, 1) }
+        if d != 0 && get(d, 8) == 0 {
+            put(d, 8, 1);
+            // The public layout of an enum includes its payload records.
+            if get(d, 10) == 3 {
+                for j in range(get(d, 4)) {
+                    let record = nominal_type(wrap_add(variant_token(d, j), 2));
+                    if record != 0 { put(record, 8, 1) }
+                }
+            }
+        }
     }
 }
 fn parse_surface() -> unit needs { native, stdout, args } {

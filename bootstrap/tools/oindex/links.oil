@@ -41,6 +41,9 @@ fn borrow_statement(i: u64) -> bool needs { native } {
     i > 0 && is_name(i, "borrow") && alpha(first(wrap_add(i, 1))) &&
         (first(wrap_sub(i, 1)) == 123 || first(wrap_sub(i, 1)) == 59)
 }
+fn loop_keyword(i: u64) -> bool needs { native } {
+    is_name(i, "break") || is_name(i, "continue")
+}
 fn result_annotation(t: u64) -> bool needs { native } {
     t > 0 && (first(wrap_sub(t, 1)) == 58 || is_name(wrap_sub(t, 1), "->")) && typed_result_at(t)
 }
@@ -109,6 +112,13 @@ fn receiver_type(i: u64) -> u64 needs { native } {
 }
 fn payload_receiver(t: u64, success: bool) -> u64 needs { native } {
     if t != 0 && t < decl(0) { nominal_type(wrap_add(t, if success { 2 } else { 4 })) } else { 0 }
+}
+// Resolve the declared payload directly. The enum can occur after the
+// function in a partial bundle, before its own sites have been linked.
+fn variant_receiver(key: u64) -> u64 needs { native } {
+    if role(key) == 7 && get(target(key), 10) == 3 {
+        nominal_type(wrap_add(field_token(target(key), key), 2))
+    } else { 0 }
 }
 
 // Keep a scoped name table only while scanning a function in a bundle
@@ -187,7 +197,8 @@ fn nominal_enter(i: u64) -> unit needs { native } {
     if arm_binding(arm) {
         let variant = variant_binding(arm);
         let subject = get(4050000, wrap_sub(depth, 1)) / 274877906944;
-        nominal_bind(arm, if variant { 0 } else { payload_receiver(subject, is_name(wrap_sub(i, 4), "ok")) });
+        let tag = wrap_sub(i, 4);
+        nominal_bind(arm, if variant { variant_receiver(tag) } else { payload_receiver(subject, is_name(tag, "ok")) });
         if first(wrap_sub(i, if variant { 7 } else { 5 })) == 125 {
             put(4080000, depth, wrap_add(cell(795), 1))
         }
@@ -313,6 +324,9 @@ fn references() -> unit needs { native } {
     let nominals = fold n in range(cell(8)) with found = false { found || get(decl(n), 10) >= 2 };
     for n in range(cell(8)) {
         let d = decl(n);
+        if get(d, 10) == 3 {
+            for j in range(get(d, 4)) { payload_site(wrap_add(variant_token(d, j), 2), n) }
+        };
         if get(d, 10) < 2 {
             for j in range(body_length(d)) {
                 let i = wrap_add(body_start(d), j);

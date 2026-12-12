@@ -202,6 +202,30 @@ query("--rename", "E", "Missing", source=partial, error="rename_conflict")
 query("--rename-at", enum.index(b"A"), "Other", source=partial, error="rename_conflict")
 query("--rename-at", partial.rindex(b"A"), "Other", source=partial, error="rename_not_found")
 
+# The type inside a variant is a record reference, even if the variant
+# has the same spelling. Projections retain the arm's record identity.
+plan("Point", "Location", "record", ["definition", "type", "call"],
+     b"record @Point(x:u64);enum Event{Point(@Point),Data(bytes),Region(slice)}",
+     b"fn main()->unit{let e=Event.Point(@Point(42));}", build=None)
+plan("x", "distance", "field", ["definition", "field", "field"],
+     b"record Point(@x:u64);record Other(x:u64);enum Event{Move(Point),Wait(Other)}",
+     b"fn read(e:Event)->u64{match e{Event.Move(p){let a=p;wrap_add(p.@x,a.@x)}Event.Wait(p){p.x}}}"
+     b"fn main()->unit needs{stdout}{print(read(Event.Move(Point(21))))}", build=None)
+plan("p", "point", "pattern", ["definition", "read"],
+     b"record Point(x:u64);enum Event{Move(Point),Count(u64)}"
+     b"fn read(e:Event)->u64{match e{Event.Move(@p){@p.x}Event.Count(p){p}}}"
+     b"fn main()->unit needs{stdout}{print(read(Event.Move(Point(42))))}", build=None)
+plan("E", "Failure", "typeParameter", ["definition"] + ["typeParameter"] * 3,
+     b"fn echo<T,@E>(r:result<T,@E>)->result<T,@E>{let copy:result<T,@E>=r;copy}"
+     b"fn main()->unit{let a:result<bool,bytes>=ok(true);let b=echo(a);}", build=None)
+plan("T", "Value", "typeParameter", ["definition"] + ["typeParameter"] * 3,
+     b"fn unwrap<@T,E>(r:result<@T,E>,fallback:@T)->@T{match r{ok(v){v}err(e){fallback}}}"
+     b"fn main()->unit needs{stdout}{let a:result<u64,bytes>=ok(42);print(unwrap(a,0))}", build=None)
+plan("T", "value", "parameter", ["definition", "read"],
+     b"fn make<T>(@T:T)->result<T,u64>{let r:result<T,u64>=ok(@T);r}fn main()->unit{}", build=None)
+partial = b"fn f<T>(r:result<T,Missing>)->T{}"
+query("--rename-at", partial.index(b"T,"), "Missing", source=partial, error="rename_conflict")
+
 # Nominal names in either result position are type references, even when
 # an ordinary read has the same spelling. Compact locals tokenize >= together.
 plan("Head", "Header", "record", ["definition", "type", "type", "type", "call"],
@@ -276,11 +300,17 @@ plan("try", "attempt", "function", ["definition", "call"],
      b"fn @try(n:u64)->result{ok(n & 255)} fn f()->result{let x=try(ok(2));@try(x)}", build=None)
 plan("range", "bound", "function", ["definition", "call"],
      b"fn @range()->u64{3} fn main()->unit{for i in range(@range()){}}")
+plan("break", "limit", "function", ["definition", "call"],
+     b"fn @break()->u64{3}fn main()->unit{for i in range(@break()){if i==1{break}else{continue}}}",
+     build=None)
+plan("continue", "value", "parameter", ["definition", "read"],
+     b"fn f(@continue:u64)->u64{@continue}fn main()->unit{while true{continue}}", build=None)
 
 sample = b'fn f(a:u64,b:u64)->u64{let c=a; if true {let z=b;z} else {c}} fn g()->unit{print("f");}//f'
 for value in ("", "1abc", "a-b", "a.b", "a b", "é", "x" * 257):
     query("--rename", "f", value, source=sample, error="usage")
-for value in ("if", "for", "let", "defer", "try", "fn", "true", "print", "wrap_mul", "main", "file_info"):
+for value in ("if", "for", "let", "defer", "try", "fn", "true", "print", "wrap_mul", "main", "file_info",
+              "break", "continue"):
     query("--rename", "f", value, source=sample, error="reserved_name")
 for value in ("g", "f"):
     query("--rename", "f", value, source=sample, error="rename_conflict")

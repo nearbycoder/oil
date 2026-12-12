@@ -250,7 +250,9 @@ fn check_field(d: u64) -> unit needs { native, stdout, args } {
 }
 fn plan_rename() -> unit needs { native, stdout, args } {
     prepare_replacement();
-    if reserved_name(replacement()) { rename_error("reserved_name") };
+    // Existing bindings and calls named break or continue remain ordinary
+    // references. Introducing a new binding could capture a loop transfer.
+    if reserved_name(replacement()) || loop_keyword(replacement()) { rename_error("reserved_name") };
     if cell(10) == 11 {
         for j in range(cell(8)) {
             let d = decl(j);

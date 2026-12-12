@@ -171,6 +171,22 @@ def exits():
         check(head+body+b"}", [])
     check(b"fn process_exit(x:u64)->unit{}fn f()->unit needs{stdout}{process_exit(1);print(0)}", [])
 
+    # A loop transfer kills the rest of the iteration, never the statement
+    # following the loop. One exiting branch still permits fall-through.
+    loop = b"fn f(x:bool)->unit needs{stdout}{while x{"
+    for jump in (b"break;", b"continue;"):
+        source = loop + jump + b"print(1)};print(2)}"
+        row, = check(source, [("after-exit", b"print")])["diagnostics"]
+        assert row["byte"] == source.index(b"print")
+        check(loop + b"if x{" + jump + b"};print(1)};print(2)}", [])
+    check(head + b"for i in range(3){if x{break;}else{continue;};print(i)};print(2)}",
+          [("after-exit", b"print")])
+    check(loop + b"if x{break}else{continue};print(1)};print(2)}", [("after-exit", b"print")])
+    check(b"fn f(break:u64,continue:u64)->unit needs{stdout}{"
+          b"while true{break;continue;print(1)}}", [], ("--strict",))
+    check(b"fn break(x:u64)->unit{}fn continue(x:u64)->unit{}"
+          b"fn main()->unit needs{stdout}{for i in range(2){break(i);continue(i);print(i)}}", [])
+
 
 def paths():
     head = b"fn f(x:bool)->unit needs{native,stdout}{"
@@ -698,6 +714,32 @@ def enums():
     check(src, [("unused-result", b"dropped")])
 
 
+def enum_payloads():
+    types = (b"record Point(x:u64);record Other(x:u64);"
+             b"enum Event{Move(Point),Data(bytes),Region(slice),Count(u64),Flag(bool)}")
+    arms = (b"fn f(e:Event)->Event{match e{Event.Move(p){Event.Count(p.x)}"
+            b"Event.Data(s){Event.Data(s)}Event.Region(s){Event.Region(s)}"
+            b"Event.Count(n){Event.Move(Point(n))}Event.Flag(b){Event.Flag(b)}}}")
+    check(types + arms, [], ("--strict",))
+    # Recover the field type through a pattern, and keep each arm's s local.
+    bad = arms.replace(b"Count(p.x)", b"Flag(p.x)").replace(b"Region(s)}", b"Data(s)}")
+    rows = check(types + bad, [("variant-payload", b"Flag"), ("variant-payload", b"Data")])["diagnostics"]
+    assert [(row["expected"], row["actual"]) for row in rows] == [("bool", "u64"), ("bytes", "slice")]
+
+    head = types + b"fn make(p:Point,s:slice)->Event{"
+    for expr in (b"Move(p)", b"Move(Point(1))", b'Data("hi")', b"Region(s)"):
+        check(head + b"Event." + expr + b"}", [])
+    for expr, expected, actual in [(b"Move(1)", "record", "u64"), (b"Data(p)", "bytes", "record"),
+                                   (b'Region("hi")', "slice", "bytes")]:
+        key = expr.split(b"(")[0]
+        row, = check(head + b"Event." + expr + b"}", [("variant-payload", key)], ("--context",))["diagnostics"]
+        assert (row["expected"], row["actual"]) == (expected, actual)
+        assert row["related"]["byte"] == types.index(key)
+    # Identical record fields do not make nominal types interchangeable.
+    row, = check(head + b"let q=Other(1);Event.Move(q)}", [("variant-payload", b"Move")])["diagnostics"]
+    assert (row["expectedRecord"], row["actualRecord"]) == ("Point", "Other")
+
+
 def handles():
     head = b"fn f(fd:u64,other:u64)->unit needs{native,local,network}{"
     only = ("--context", "--only", "stale-handle")
@@ -892,6 +934,38 @@ def generic_calls():
     check(src.replace(b"3,4", b'3,"hi"'), [], strict)
 
 
+def generic_results():
+    helpers = (b"enum Tag{N(u64),B(bool)}"
+               b"fn unwrap<T,E>(r:result<T,E>,fallback:T)->T{match r{ok(v){v}err(e){fallback}}}"
+               b"fn error<T,E>(r:result<T,E>,fallback:E)->E{match r{ok(v){fallback}err(e){e}}}"
+               b"fn echo<T,E>(r:result<T,E>)->result<T,E>{let copy:result<T,E>=r;copy}")
+    head = helpers + b"fn f(r:result<bool,bytes>)->Tag{let a=r;"
+    check(head + b"Tag.B(unwrap(a,false))}", [])
+    for expr, actual in [(b"unwrap(a,true)", "bool"), (b'error(a,"")', "bytes"),
+                         (b"unwrap(echo(a),false)", "bool")]:
+        row, = check(head + b"Tag.N(" + expr + b")}", [("variant-payload", b"N")])["diagnostics"]
+        assert (row["expected"], row["actual"]) == ("u64", actual)
+    # Conflicting evidence from direct and payload arguments is inconclusive.
+    check(head + b"Tag.N(unwrap(a,1))}", [])
+    check(head + b"Tag.B(unwrap(a,1))}", [])
+    check(head + b"let lost=echo(a);Tag.N(0)}", [("unused-result", b"lost")])
+
+    # Specialize both result payloads at the call site, including when the
+    # result is stored and matched in reverse arm order.
+    src = head + b"let b=echo(a);match b{err(e){Tag.N(e)}ok(v){Tag.N(v)}}}"
+    rows = check(src, [("variant-payload", b"N")] * 2)["diagnostics"]
+    assert [row["actual"] for row in rows] == ["bytes", "bool"]
+    src = helpers + b"fn g(r:result<slice,u64>)->result<Tag,u64>{let s=try echo(r);ok(Tag.N(s))}"
+    row, = check(src, [("variant-payload", b"N")])["diagnostics"]
+    assert row["actual"] == "slice"
+    # A type can be inferred entirely from result slots, without a fallback.
+    same = b"fn both<T>(r:result<T,T>)->T{match r{ok(v){v}err(e){e}}}"
+    src = helpers + same + b"fn f(r:result<u64,u64>)->Tag{Tag.B(both(r))}"
+    row, = check(src, [("variant-payload", b"B")])["diagnostics"]
+    assert row["actual"] == "u64"
+    check(src.replace(b"result<u64,u64>", b"result<u64,bool>"), [])
+
+
 def intentional():
     diag = b'fn main()->unit needs{stderr}{let prefix=write_error("bad input");}'
     check(diag, [])
@@ -983,10 +1057,12 @@ if __name__ == "__main__":
     ranged_parameters()
     records()
     enums()
+    enum_payloads()
     handles()
     result_branches()
     typed_bindings()
     generic_calls()
+    generic_results()
     intentional()
     remainders()
     clock_directory()

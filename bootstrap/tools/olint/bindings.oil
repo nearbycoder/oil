@@ -2,7 +2,7 @@
 // former delimiter stack to remember the live count at each block.
 // Each slot holds the name token, disposition, read flag, plan effects,
 // expected plan service, value type, root slot, first close, result kind
-// and the type token for a result with known payloads.
+// and the two inferred payload types for a result.
 // Three 8192-cell stacks at 4060000, 4070000 and 4080000 save the handle
 // mask, last statement start and presence of try for each block.
 fn local_slot(index: u64) -> u64 {
@@ -135,34 +135,44 @@ fn expression_result(value: u64, stop: u64) -> u64 needs { native } {
     }
 }
 
-// Scalar service types occupy 1..3. Records (4), slices (8) and enums
-// (declaration address times four) leave both low bits clear so they
-// never masquerade as services. Keep the actual enum for match checks.
+// Scalar service types occupy 1..3. Slices (8) and nominal types
+// (declaration address times four) leave both service bits clear.
+// Preserve record identity even for two records with identical fields.
 fn binding_type(i: u64) -> u64 needs { native } {
     if role(i) == 6 && target(i) != 0 {
-        if get(target(i), 10) == 3 { wrap_mul(target(i), 4) } else { 4 }
+        wrap_mul(target(i), 4)
     } else { if is_name(i, "slice") { 8 } else { service_type(i) } }
 }
 
-// Use a result type token from a declaration, or the call name for a
-// numeric primitive. Complex expressions with unknown payloads stay unknown.
-fn result_origin(i: u64, stop: u64) -> u64 needs { native } {
+// Store both types at binding time so aliases retain the specialization
+// of a generic call even after an inner scope has closed.
+fn result_pair(success: u64, error_type: u64) -> u64 {
+    success | wrap_mul(error_type, 4294967296)
+}
+
+fn payload_type(pair: u64, success: bool) -> u64 {
+    if success { pair & 4294967295 } else { pair / 4294967296 }
+}
+
+fn declared_result(t: u64) -> u64 needs { native } {
+    if typed_result_at(t) {
+        result_pair(binding_type(wrap_add(t, 2)), binding_type(wrap_add(t, 4)))
+    } else { result_pair(1, 1) }
+}
+
+// A complete call supplies a return annotation or a numeric primitive.
+// Complex expressions with unknown payloads stay unknown.
+fn result_annotation_of_call(i: u64, stop: u64) -> u64 needs { native } {
+    if first(after(i)) == 40 && after(mate(after(i))) == stop && returns_result(i) {
+        if target(i) == 0 { i } else { get(target(i), 5) }
+    } else { 0 }
+}
+
+fn known_result(i: u64, stop: u64, t: u64) -> u64 needs { native } {
     if after(i) == stop {
         let p = lookup(i);
         if p == 0 { 0 } else { get(p, 9) }
-    } else {
-        if first(after(i)) == 40 && after(mate(after(i))) == stop && returns_result(i) {
-            if target(i) == 0 { i } else { get(target(i), 5) }
-        } else { 0 }
-    }
-}
-
-fn payload_type(origin: u64, success: bool) -> u64 needs { native } {
-    if origin == 0 { 0 } else {
-        if typed_result_at(origin) {
-            binding_type(wrap_add(origin, if success { 2 } else { 4 }))
-        } else { 1 }
-    }
+    } else { if t == 0 { 0 } else { declared_result(t) } }
 }
 
 fn constructor(i: u64) -> bool needs { native } {
@@ -200,7 +210,7 @@ fn simple_type(i: u64, stop: u64) -> u64 needs { native } {
         }
     } else {
         if alpha(first(i)) && role(i) == 1 && target(i) != 0 && after(mate(after(i))) == stop {
-            if constructor(i) { 4 } else { binding_type(get(target(i), 5)) }
+            if constructor(i) { wrap_mul(target(i), 4) } else { binding_type(get(target(i), 5)) }
         } else { if variant_call(i, stop) { binding_type(i) } else { projection_type(i, stop) } }
     }
 }
@@ -211,56 +221,102 @@ fn generic_return(i: u64, stop: u64) -> bool needs { native } {
         after(mate(after(i))) == stop && type_parameter_ref(get(d, 5)) != 0
 }
 
-// Follow only arguments whose declared type is the return parameter.
-// Cell 101 heads a list of nested calls linked above each '(' mate.
-// Cell 102 holds the agreed type. Unknown or conflicting evidence sets
-// 103 and suppresses the inference for the whole expression.
-fn return_argument(begin: u64, end: u64) -> unit needs { native } {
-    inner_expression(begin, end);
-    let i = cell(66);
-    let stop = cell(67);
-    if generic_return(i, stop) {
-        let open = after(i);
-        set(link(open), mate(open) | wrap_mul(cell(101), 1048576));
-        set(101, i)
-    } else {
-        let t = simple_type(i, stop);
-        if ((t >= 1 && t <= 3) || t == 8) && (cell(102) == 0 || t == cell(102)) {
-            set(102, t)
-        } else { set(103, 1) }
+// A result<T,T> input can require both outputs of a nested call to
+// agree. Queue that call just once, with up to two type parameter keys.
+// The high bits above the two mates hold the next call and the two
+// 19-bit keys. Restore both links on removal, even after a conflict.
+fn queue_inference(i: u64, a: u64, b: u64) -> unit needs { native } {
+    let open = after(i);
+    let close = mate(open);
+    set(link(open), close | wrap_mul(cell(101), 1048576));
+    set(link(close), open | wrap_mul(a, 1048576) | wrap_mul(b, 549755813888));
+    set(101, i)
+}
+
+fn evidence(t: u64) -> unit needs { native } {
+    if ((t >= 1 && t <= 3) || t == 8) && (cell(102) == 0 || t == cell(102)) {
+        set(102, t)
+    } else { set(103, 1) }
+}
+
+fn requested_type(t: u64, a: u64, b: u64) -> bool needs { native } {
+    let key = type_parameter_ref(t);
+    key != 0 && (key == a || key == b)
+}
+
+fn return_argument(begin: u64, end: u64, t: u64, a: u64, b: u64) -> unit needs { native } {
+    if requested_type(t, a, b) {
+        inner_expression(begin, end);
+        let i = cell(66);
+        if generic_return(i, cell(67)) {
+            queue_inference(i, type_parameter_ref(get(target(i), 5)), 0)
+        } else { evidence(simple_type(i, cell(67))) }
+    };
+    if typed_result_at(t) {
+        let success = requested_type(wrap_add(t, 2), a, b);
+        let failure = requested_type(wrap_add(t, 4), a, b);
+        if success || failure {
+            inner_expression(begin, end);
+            let i = cell(66);
+            let ret = result_annotation_of_call(i, cell(67));
+            let pair = known_result(i, cell(67), ret);
+            let typed = ret != 0 && typed_result_at(ret);
+            let x = if success && typed { type_parameter_ref(wrap_add(ret, 2)) } else { 0 };
+            let y = if failure && typed { type_parameter_ref(wrap_add(ret, 4)) } else { 0 };
+            if success && x == 0 { evidence(payload_type(pair, true)) };
+            if failure && y == 0 { evidence(payload_type(pair, false)) };
+            if x != 0 || y != 0 { queue_inference(i, x, y) }
+        }
     }
 }
 
-fn value_service(i: u64, stop: u64) -> u64 needs { native } {
-    if !generic_return(i, stop) { simple_type(i, stop) } else {
-        let saved_begin = cell(66);
-        let saved_end = cell(67);
-        set(101, i);
-        set(102, 0);
-        set(103, 0);
-        while cell(101) != 0 {
-            let call = cell(101);
-            let d = target(call);
-            let key = type_parameter_ref(get(d, 5));
-            let open = after(call);
-            let close = mate(open);
-            set(101, cell(link(open)) / 1048576);
-            set(link(open), close);
-            let next = fold p in range(get(d, 4)) with arg_start = after(open) {
-                let end = argument_end(arg_start, close);
-                if arg_start >= end { set(103, 1) } else {
-                    if type_parameter_ref(wrap_add(parameter_token(d, p), 2)) == key {
-                        return_argument(arg_start, end)
-                    }
-                };
-                after(end)
+// Cell 101 heads a list of nested calls. Cell 102 holds the agreed
+// type. Unknown or conflicting evidence sets 103 and suppresses inference.
+fn infer_type(i: u64, key: u64) -> u64 needs { native } {
+    let saved_begin = cell(66);
+    let saved_end = cell(67);
+    set(101, 0);
+    set(102, 0);
+    set(103, 0);
+    queue_inference(i, key, 0);
+    while cell(101) != 0 {
+        let call = cell(101);
+        let d = target(call);
+        let open = after(call);
+        let close = mate(open);
+        let keys = cell(link(close)) / 1048576;
+        set(101, cell(link(open)) / 1048576);
+        set(link(open), close);
+        set(link(close), open);
+        let next = fold p in range(get(d, 4)) with arg_start = after(open) {
+            let end = argument_end(arg_start, close);
+            if arg_start >= end { set(103, 1) } else {
+                let t = wrap_add(parameter_token(d, p), 2);
+                return_argument(arg_start, end, t, keys & 524287, keys / 524288)
             };
-            if next < close { set(103, 1) }
+            after(end)
         };
-        set(66, saved_begin);
-        set(67, saved_end);
-        if cell(103) == 0 { cell(102) } else { 0 }
-    }
+        if next < close { set(103, 1) }
+    };
+    set(66, saved_begin);
+    set(67, saved_end);
+    if cell(103) == 0 { cell(102) } else { 0 }
+}
+
+fn call_type(call: u64, t: u64) -> u64 needs { native } {
+    let key = type_parameter_ref(t);
+    if key == 0 { binding_type(t) } else { infer_type(call, key) }
+}
+
+fn result_types(i: u64, stop: u64) -> u64 needs { native } {
+    let ret = result_annotation_of_call(i, stop);
+    if ret != 0 && typed_result_at(ret) {
+        result_pair(call_type(i, wrap_add(ret, 2)), call_type(i, wrap_add(ret, 4)))
+    } else { known_result(i, stop, ret) }
+}
+
+fn value_service(i: u64, stop: u64) -> u64 needs { native } {
+    if generic_return(i, stop) { call_type(i, get(target(i), 5)) } else { simple_type(i, stop) }
 }
 
 // Chains are visited backwards. Compare the next outer handler with its
@@ -404,7 +460,7 @@ fn bind_try(key: u64, keyword: u64, semi: u64) -> unit needs { native } {
         0
     } else {
         put(4080000, cell(62), 1);
-        payload_type(result_origin(cell(66), cell(67)), true)
+        payload_type(result_types(cell(66), cell(67)), true)
     };
     // Propagation consumes the result. Only its success payload becomes live.
     bind(key, 65536);
@@ -420,8 +476,8 @@ fn bind_value(key: u64, value: u64, semi: u64) -> unit needs { native } {
     let call = alpha(first(rhs)) && first(after(rhs)) == 40 && after(mate(after(rhs))) == stop;
     let alias = if simple && alpha(first(rhs)) { lookup(rhs) } else { 0 };
     let result_kind = if inferred == 0 && annotated { 64 } else { inferred };
-    let origin = if annotated { wrap_add(key, 2) } else {
-        if result_kind != 0 { result_origin(rhs, stop) } else { 0 }
+    let origin = if annotated { declared_result(wrap_add(key, 2)) } else {
+        if result_kind != 0 { result_types(rhs, stop) } else { 0 }
     };
     let borrowed = borrow_statement(before(key));
     let value_type = if borrowed { 8 } else {
@@ -532,7 +588,7 @@ fn arm_type(key: u64) -> u64 needs { native } {
     let subject = match_subject(open);
     if subject == 0 { 0 } else {
         inner_expression(subject, open);
-        payload_type(result_origin(cell(66), cell(67)), is_name(tag, "ok"))
+        payload_type(result_types(cell(66), cell(67)), is_name(tag, "ok"))
     }
 }
 
@@ -624,7 +680,7 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         let initial = if b == 0 { 0 } else { expression_result(wrap_add(b, 2), i) };
         let state_type = if b == 0 { 0 } else { value_service(cell(66), cell(67)) };
         let origin = if initial != 0 && !is_name(cell(66), "ok") && !is_name(cell(66), "err") {
-            result_origin(cell(66), cell(67))
+            result_types(cell(66), cell(67))
         } else { 0 };
         if a != 0 {
             let key = wrap_sub(a, 2);
@@ -727,7 +783,7 @@ fn scopes(d: u64) -> unit needs { native } {
         put(local_slot(p), 5, binding_type(wrap_add(key, 2)));
         if is_name(wrap_add(key, 2), "result") {
             put(local_slot(p), 8, 64);
-            put(local_slot(p), 9, wrap_add(key, 2))
+            put(local_slot(p), 9, declared_result(wrap_add(key, 2)))
         }
     };
     for j in range(body_length(d)) {
