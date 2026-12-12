@@ -1,0 +1,35 @@
+// One record per legal single-byte delimiter. It contains a quoted copy
+// of every possible byte, then a trailing empty field. The payload covers
+// raw NUL, high bytes, both line terminators and the delimiter itself.
+fn dialect_record(separator: u64) -> unit needs { native } {
+    let reader = 256;
+    let header = value(csv_init(reader, separator, 2, 256));
+    let n = value(csv_encode(0, 256, separator, false, 512, 259));
+    expect(n, 259);
+    let delim = packed_set(771, separator);
+    let newline = packed_set(772, 10);
+    for split in range(262) {
+        let reset = value(csv_reset(reader));
+        expect(value(csv_feed(reader, 512, split, false)), split);
+        if split < 261 {
+            require_true(!csv_ready(reader));
+            let tail = wrap_sub(261, split);
+            expect(value(csv_feed(reader, wrap_add(512, split), tail, true)), tail)
+        };
+        expect(csv_fields(reader), 2);
+        expect(value(csv_length(reader, 0)), 256);
+        expect(value(csv_length(reader, 1)), 0);
+        expect(value(csv_encode_row(reader, separator, false, false, 1024, 261)), 261);
+        for i in range(32) {
+            expect(packed_word(512 + i * 8), packed_word(1024 + i * 8))
+        };
+        expect(packed_word(765), packed_word(1277))
+    }
+}
+
+fn main() -> unit needs { native } {
+    for i in range(256) { let byte = packed_set(i, i); };
+    for i in range(256) {
+        if csv_separator(i) { dialect_record(i) }
+    }
+}

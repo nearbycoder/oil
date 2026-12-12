@@ -63,6 +63,9 @@ def main():
             run(cmd)
         for cmd in build(folder, "tests/rows.oil", "core", "reader", "writer", "rows", "tests/assertions").values():
             run(cmd)
+        for cmd in build(folder, "tests/dialects.oil", "core", "reader", "writer", "rows",
+                         "tests/assertions").values():
+            run(cmd)
         for cmd in build(folder, "tests/stream.oil", "core", "reader", "stream", "tests/assertions").values():
             fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
             try:
