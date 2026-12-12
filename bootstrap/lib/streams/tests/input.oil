@@ -1,0 +1,53 @@
+fn main() -> unit needs { native, args, stdin } {
+    let big = 18446744073709551615;
+    reject(stream_space(big), 1);
+    reject(stream_space(33554369), 1);
+    expect(checked(stream_space(33554368)), 4194304);
+    reject(stream_input(big, 1), 1);
+    reject(stream_input(0, 0), 1);
+    reject(stream_input(4194296, 1), 1);
+    reject(stream_peek(big, 1), 1);
+    reject(stream_peek(0, 1), 1);
+    let h = 4194295;
+    expect(checked(stream_input(h, 5)), 9);
+    reject(stream_input(h, 9), 1);
+    reject(stream_peek(h, big), 1);
+    reject(stream_consume(h, 1), 1);
+    reject(stream_exact(h, 33554431, 1), 1);
+    reject(stream_exact(h, 33554359, 2), 1);
+    reject(stream_exact(h, 33554433, 0), 1);
+    reject(stream_exact(h, big, big), 1);
+    reject(stream_exact(h, 0, 6), 1);
+    expect(checked(stream_exact(h, 33554432, 0)), 0);
+    expect(checked(stream_peek(h, 0)), 0);
+    let sentinel = put_cell(0, big);
+    if equal(arg(0), "again") {
+        reject(stream_exact(h, 0, 4), 267);
+        expect(stream_available(h), 3);
+        expect(stream_offset(h), 0);
+        expect(cell(0), big);
+        expect(checked(stream_exact(h, 0, 3)), 3);
+        expect(packed_get(0), 0);
+        expect(packed_get(2), 255);
+        reject(stream_peek(h, 1), 267);
+        process_exit(0)
+    };
+    expect(checked(stream_peek(h, 5)), 5);
+    expect(packed_get(stream_start(h)), 0);
+    expect(checked(stream_consume(h, 3)), 3);
+    expect(stream_available(h), 2);
+    expect(checked(stream_peek(h, 4)), 4);
+    expect(stream_start(h), 33554424);
+    reject(stream_exact(h, 0, 5), 2);
+    expect(stream_offset(h), 3);
+    expect(stream_available(h), 4);
+    expect(cell(0), big);
+    expect(checked(stream_exact(h, 1, 4)), 4);
+    for i in range(4) { expect(packed_get(i + 1), i + 3) };
+    expect(packed_get(0), 255);
+    expect(packed_get(5), 255);
+    expect(stream_offset(h), 7);
+    expect(checked(stream_peek(h, 5)), 0);
+    expect(checked(stream_peek(h, 1)), 0);
+    reject(stream_exact(h, 0, 1), 2)
+}

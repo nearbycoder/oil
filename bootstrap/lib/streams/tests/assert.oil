@@ -1,0 +1,17 @@
+fn checked(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { fault("unexpected stream error", code) }
+    }
+}
+
+fn expect(got: u64, wanted: u64) -> unit needs { native } {
+    if got != wanted { let failed = fault("unexpected value", got); }
+}
+
+fn reject(r: result, wanted: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let failed = fault("unexpected success", n); }
+        err(code) { expect(code, wanted) }
+    }
+}

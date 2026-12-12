@@ -1,0 +1,50 @@
+// A handle is the first cell of a caller-owned header + packed page.
+// Slots 0 and 1 hold the kind and capacity. All spans use byte offsets.
+export fn stream_space(capacity: u64) -> result {
+    if capacity == 0 || capacity > 33554368 { err(1) } else {
+        ok(wrap_add(8, wrap_add(capacity, 7) / 8) & 8388607)
+    }
+}
+
+fn stream_get(h: u64, slot: u64) -> u64 needs { native } {
+    cell(wrap_add(h, slot))
+}
+
+fn stream_put(h: u64, slot: u64, n: u64) -> unit needs { native } {
+    let saved = put_cell(wrap_add(h, slot), n);
+}
+
+fn stream_base(h: u64) -> u64 {
+    wrap_mul(8, wrap_add(h, 8))
+}
+
+fn stream_init(h: u64, capacity: u64, kind: u64) -> result needs { native } {
+    match stream_space(capacity) {
+        ok(n) {
+            if h > wrap_sub(4194304, n) { err(1) } else {
+                stream_put(h, 0, kind);
+                stream_put(h, 1, capacity);
+                for i in range(6) { stream_put(h, 2 + i, 0) };
+                ok(n)
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn stream_valid(h: u64, kind: u64) -> bool needs { native } {
+    if h > 4194295 || cell(h) != kind { false } else {
+        match stream_space(stream_get(h, 1)) {
+            ok(n) { h <= wrap_sub(4194304, n) }
+            err(code) { false }
+        }
+    }
+}
+
+// Call only after validating the handle. Include final cell padding.
+fn stream_outside(h: u64, start: u64, size: u64) -> bool needs { native } {
+    let words = wrap_add(stream_get(h, 1), 7) / 8;
+    start <= 33554432 && size <= wrap_sub(33554432, start) &&
+        (size == 0 || wrap_add(start, size) <= wrap_mul(h, 8) ||
+         start >= wrap_add(stream_base(h), wrap_mul(words, 8)))
+}

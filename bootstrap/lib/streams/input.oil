@@ -1,0 +1,76 @@
+// Slots 2..5 = unread start within page, unread size, EOF, offset.
+// Slots 6..7 are scratch, never part of the logical input position.
+fn stream_input(h: u64, capacity: u64) -> result needs { native } {
+    stream_init(h, capacity, 1398035017)
+}
+
+fn stream_reader(h: u64) -> bool needs { native } {
+    stream_valid(h, 1398035017) && stream_get(h, 2) <= stream_get(h, 1) &&
+        stream_get(h, 3) <= wrap_sub(stream_get(h, 1), stream_get(h, 2)) &&
+        stream_get(h, 4) <= 1
+}
+
+fn stream_start(h: u64) -> u64 needs { native } {
+    if stream_reader(h) { wrap_add(stream_base(h), stream_get(h, 2)) } else { 0 }
+}
+
+fn stream_available(h: u64) -> u64 needs { native } {
+    if stream_reader(h) { stream_get(h, 3) } else { 0 }
+}
+
+fn stream_offset(h: u64) -> u64 needs { native } {
+    if stream_reader(h) { stream_get(h, 5) } else { 0 }
+}
+
+fn stream_consume(h: u64, size: u64) -> result needs { native } {
+    if !stream_reader(h) || size > stream_get(h, 3) { err(1) } else {
+        stream_put(h, 2, wrap_add(stream_get(h, 2), size));
+        stream_put(h, 3, wrap_sub(stream_get(h, 3), size));
+        stream_put(h, 5, sat_add(stream_get(h, 5), size));
+        ok(size & 33554431)
+    }
+}
+
+// Compact only when the request cannot fit in the suffix. A short
+// successful read may be followed by EAGAIN. Retain every byte in order.
+fn stream_peek(h: u64, minimum: u64) -> result needs { native, stdin } {
+    if !stream_reader(h) || minimum > stream_get(h, 1) { err(1) } else {
+        let cap = stream_get(h, 1);
+        if minimum > wrap_sub(cap, stream_get(h, 2)) && stream_get(h, 4) == 0 {
+            let moved = packed_copy(stream_base(h), stream_start(h), stream_get(h, 3));
+            stream_put(h, 2, 0)
+        };
+        let start = stream_start(h);
+        let room = wrap_sub(cap, stream_get(h, 2));
+        stream_put(h, 6, 0);
+        while stream_get(h, 3) < minimum && stream_get(h, 4) == 0 && stream_get(h, 6) == 0 {
+            let n = stream_get(h, 3);
+            match packed_read(wrap_add(start, n), wrap_sub(room, n)) {
+                ok(got) {
+                    if got == 0 { stream_put(h, 4, 1) } else {
+                        stream_put(h, 3, wrap_add(n, got))
+                    }
+                }
+                err(number) { stream_put(h, 6, wrap_add(256, number)) }
+            }
+        };
+        if stream_get(h, 6) != 0 { err(stream_get(h, 6) & 65535) } else {
+            ok(stream_get(h, 3) & 33554431)
+        }
+    }
+}
+
+// Copy and advance together, or preserve both on a short or failed read.
+fn stream_exact(h: u64, dest: u64, size: u64) -> result needs { native, stdin } {
+    if !stream_reader(h) || !stream_outside(h, dest, size) { err(1) } else {
+        match stream_peek(h, size) {
+            ok(n) {
+                if n < size { err(2) } else {
+                    let moved = packed_copy(dest, stream_start(h), size);
+                    stream_consume(h, moved)
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
