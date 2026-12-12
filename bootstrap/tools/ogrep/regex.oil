@@ -35,8 +35,11 @@ fn regex_unit(raw: bool, base: u64, size: u64, pos: u64) -> u64 needs { native }
     }
 }
 
-fn regex_case(c: u64, insensitive: bool) -> u64 {
-    if insensitive && c >= 65 && c <= 90 { wrap_add(c, 32) } else { c }
+fn regex_case(c: u64, insensitive: bool) -> u64 needs { native } {
+    if !insensitive { c } else {
+        if c < 128 { if c >= 65 && c <= 90 { wrap_add(c, 32) } else { c } }
+        else { if cell(88) == 0 { utf8_simple_fold(c) } else { c } }
+    }
 }
 
 fn regex_fold(c: u64) -> u64 needs { native } {
@@ -179,7 +182,8 @@ fn regex_push(id: u64, payload: u64) -> unit needs { native } {
 }
 
 // Encodings above the Unicode scalar limit identify class predicates.
-fn regex_posix(code: u64, c: u64, insensitive: bool) -> bool needs { native } {
+fn regex_posix(code: u64, scalar: u64, insensitive: bool) -> bool needs { native } {
+    let c = regex_case(scalar, insensitive);
     let upper = c >= 65 && c <= 90;
     let lower = c >= 97 && c <= 122;
     let digit = c >= 48 && c <= 57;
@@ -213,9 +217,22 @@ fn regex_symbol(code: u64, c: u64, insensitive: bool) -> bool needs { native } {
 
 fn regex_range_matches(lo: u64, hi: u64, c: u64, insensitive: bool) -> bool needs { native } {
     if lo <= c && c <= hi { true } else {
-        let folded = regex_case(c, insensitive);
-        (lo <= folded && folded <= hi) ||
-            (insensitive && c >= 97 && c <= 122 && lo <= wrap_sub(c, 32) && wrap_sub(c, 32) <= hi)
+        if !insensitive { false } else {
+            let folded = regex_case(c, true);
+            let width = wrap_sub(hi, lo);
+            if (lo <= folded && folded <= hi) ||
+               (folded >= 97 && folded <= 122 && lo <= wrap_sub(folded, 32) && wrap_sub(folded, 32) <= hi) {
+                true
+            } else {
+                // Unicode folding need not preserve order. A short
+                // non-ASCII range may contain multiple equivalents.
+                if hi < 128 || cell(88) != 0 || width > 256 { false } else {
+                    fold i in range(wrap_add(width, 1)) with matched = false {
+                        matched || utf8_simple_fold(wrap_add(lo, i)) == folded
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -924,7 +941,7 @@ fn regex_compile() -> unit needs { native } {
         literal && c < 128 && c != 10 && c != 13 && c != 46 && c != 94 && c != 36 && c != 92 && c != 42 && c != 43 &&
             c != 63 && c != 40 && c != 41 && c != 123 && c != 91 && c != 124
     };
-    if !plain || cell(10) != 0 {
+    if !plain || cell(10) != 0 || (cell(15) == 1 && cell(88) == 0) {
         regex_set(107, 0);
         regex_open();
         while cell(105) < cell(102) && cell(101) == 0 {
