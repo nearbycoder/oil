@@ -12,9 +12,9 @@ caller must reserve.
 | Build commands and manage failures | [CLI options](cli/), [Deferred effects and retries](effect/) |
 | Track state | [Owned storage and loans](owned/), [Arenas](arena/), [Scoped byte regions](regions/), [Collections and vectors](collections/), [Binary key map](keymap/) |
 | Coordinate workers | [Stream reactor](reactor/), [Cooperative tasks](tasks/), [Binary channels](channel/), [UTF-8 workers](../examples/workers/), [Concurrent key/value service](../examples/kv/) |
-| Work with numbers and dates | [Signed integer operations](int/), [Fixed point](fixed/), [Time](time/) |
-| Handle requests and filenames | [HTTP](http/), [Paths](path/) |
-| Draw and exchange pixels | [Raster operations](raster/), [Images](image/) |
+| Work with numbers and dates | [Checked arithmetic](checked/), [Signed integer operations](int/), [Fixed point](fixed/), [Time](time/) |
+| Handle requests and filenames | [HTTP](http/), [WebSocket frames](websocket/) and [message reassembly](websocket/session.md), [Paths](path/), [Application files](files/) |
+| Draw and exchange pixels | [Checked two-dimensional views](grid/), [Raster operations](raster/), [Images](image/) |
 | Simulate movement and input | [Game simulation and navigation](game/) |
 
 ## Byte and number helpers

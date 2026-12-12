@@ -97,3 +97,15 @@ Use [ofmt](ofmt/) to format a source stream, [oindex](oindex/) to find
 declarations and call sites, [olint](olint/) to check likely mistakes and
 [odoc](odoc/) to generate documentation or compare two releases. They all
 read Oil source without running the program.
+
+| Task | Tool |
+|---|---|
+| Find a builtin by name, result or allowed effects | [profile](../agent/profile/) |
+| Select affected tests across two snapshots | [odelta](odelta/) |
+| Check each structured exit for unread results | [oguard](oguard/) |
+| Inspect a declaration and its callers at a cursor | [ocontext](oagent/native-context.md) |
+| Propose a checked literal edit to a named record field | [ofield](ofield/) |
+| Propose an edit from a compiler call diagnostic | [orepair](orepair/) |
+
+Recheck and test the complete program after applying an edit. A local
+proposal checks only the evidence described by that tool.
