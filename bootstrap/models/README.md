@@ -19,8 +19,9 @@ case "$(uname -m)" in
     x86_64) target=linux-x64 ;;
     aarch64) target=linux-arm64 ;;
 esac
-oil="./seeds/oil-$target"
 d=$(mktemp -d)
+oil="$d/oil"
+"./seeds/oil-$target" build oil.oil -o "$oil" --target "$target"
 "$oil" check models/bug.oil models/counter.oil
 "$oil" model models/bug.oil models/counter.oil -o "$d/bug" --target "$target"
 "$oil" model models/fixed.oil models/counter.oil -o "$d/fixed" --target "$target"
@@ -106,6 +107,34 @@ tick 0, actor 1 is denied at tick 9, and actor 2 gets it at tick 10.
 "$d/lease" --replay oil1.Lease.000000100902001
 ```
 
+## Keep replays compatible across fixes
+
+The `oil1` prefix identifies the token format. The model name and its
+revision identify what the events mean. Keep both stable across a repair
+so the same schedule exercises the bug and the fix. If you reassign an
+action ID or change the duration of a tick, put `revision 2;` before
+`initial` in the declaration. Increase it again for each incompatible
+change. The runner cannot infer a change in meaning from the callbacks.
+
+The revision is a positive u64. Omitting it or declaring `revision 1;`
+keeps the original `oil1.Counter.` prefix. Later revisions use a tag such
+as `oil1.Counter@2.` in both `originalReplay` and `replay`. Tags use decimal
+digits without leading zeros. Revision 1 always omits the tag. A runner
+built for revision 2 rejects an untagged Counter token with
+`incompatible replay revision (expected 2), got 1`.
+
+For a rejected token, check the start of the stderr line.
+
+* `malformed replay` identifies a damaged header or event sequence, such
+  as a missing separator, a nondecimal event digit or a partial event.
+* `incompatible replay` identifies an unsupported format version, a
+  different model or revision, or an actor or action outside this build's
+  range. Use the matching runner or generate a fresh schedule.
+
+Byte offsets and event indices start at zero. The runner checks the format
+version first. For `oil1` it validates the entire token's syntax before
+checking compatibility or running any callbacks.
+
 ## Agent and CI contract
 
 * Use `--seed N` (default 1, unsigned 64-bit), `--runs N` (default 100,
@@ -113,14 +142,15 @@ tick 0, actor 1 is denied at tick 9, and actor 2 gets it at tick 10.
   appear once. SplitMix64 draws actor, action and delay in order by
   reducing successive words modulo their respective bounds. Its stream
   continues between runs.
-* Alternatively, pass only `--replay TOKEN`. A token begins with
-  `oil1.ModelName.` followed by five decimal digits per event. Two encode
-  the actor, two encode the action and one encodes the delay. An empty
-  suffix tests initialization alone. A replay stops at the first failure
-  and never shrinks. Change the model name when the event meanings change.
+* Alternatively, pass only `--replay TOKEN`. A token starts with the
+  [model prefix](#keep-replays-compatible-across-fixes) followed by up
+  to 256 events of five decimal digits each. Two encode the actor, two
+  encode the action and one encodes the delay. An empty suffix tests
+  initialization alone. A replay stops at the first failure and never shrinks.
 * Exit 0 means the checks passed. Exit 1 means an invariant or comparison
   failed. Both write one JSON object with schema `oil.model.v1` to stdout.
-  Invalid options and invalid tokens exit 2 with a diagnostic on stderr.
+  Invalid options and rejected tokens exit 2 with a diagnostic on stderr
+  and empty stdout.
 * `runs` counts runs started. `checkedSteps` counts events through the
   first failure, excluding replay and shrink attempts. Seeds and u64
   states are decimal strings so JavaScript preserves every bit.
@@ -135,8 +165,10 @@ tick 0, actor 1 is denied at tick 9, and actor 2 gets it at tick 10.
   `shrinkComplete: true` means no single remaining event can be removed
   while preserving that category. A shorter sequence may still exist.
 
-Run `bootstrap/verify.sh` from the project root to exercise the compiler
-and the [model suite](verify.sh). For a separate generator and counter
-implementation, run `python3 bootstrap/models/verify_counter.py`. This
-optional test checks JSON, original and reduced traces, deletion of each
-remaining event, replay on the repair and both examples at maximum budget.
+Run `models/verify.sh "$oil" "$target"` from the bootstrap directory to
+exercise the [model suite](verify.sh) with the compiler built above.
+For a separate generator and counter implementation, run
+`python3 models/verify_counter.py` from the same directory. This optional
+test uses the checked-in seed and checks JSON, original and reduced traces,
+deletion of each remaining event, replay on the repair and both examples
+at maximum budget.

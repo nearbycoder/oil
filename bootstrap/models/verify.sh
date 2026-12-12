@@ -37,6 +37,14 @@ reject_model() {
     grep -Fq "$message" "$d/err"
     test ! -e "$d/invalid"
 }
+reject_replay() {
+    expect_status 2 "$d/$1" --replay "$2"
+    if ! printf '%s\n' "$3" | cmp -s - "$d/err"; then
+        echo "Expected '$3' for $1 --replay '$2', got:" >&2
+        cat "$d/err" >&2
+        exit 1
+    fi
+}
 
 expect_status 0 "$compiler" check bug.oil counter.oil
 build_model bug bug.oil counter.oil
@@ -110,11 +118,77 @@ reject_model 'model callback must be pure' fixed.oil "$d/native.oil"
 sed 's/fn unexpired(lease: u64, now: u64) -> result {/fn unexpired(lease: u64, now: u64) -> result needs { args } { let arg_count = argc();/' lease.oil >"$d/impure.oil"
 reject_model 'missing effect' "$d/impure.oil"
 
-for token in '' oil2.Counter.00000 oil1.Another.00000 oil1.Counter.0 oil1.Counter.00A00 oil1.Counter.02000 oil1.Counter.00020; do
-    expect_status 2 "$d/bug" --replay "$token"
+# Declaring revision 1 preserves the original report byte for byte. Bumping
+# it changes both tokens, while keeping the schedule and trace identical.
+for revision in 1 0002 0 18446744073709551616; do
+    sed "s/model Counter {/model Counter { revision $revision;/" counter.oil >"$d/rev-$revision.oil"
 done
-printf -v oversized '%01285d' 0
-expect_status 2 "$d/bug" --replay "oil1.Counter.$oversized"
+reject_model 'expected positive model revision' bug.oil "$d/rev-0.oil"
+reject_model 'integer overflow' bug.oil "$d/rev-18446744073709551616.oil"
+build_model v1 bug.oil "$d/rev-1.oil"
+expect_status 1 "$d/v1" --seed 42
+cmp "$d/failure" "$d/out"
+expect_status 1 "$d/v1" --replay "$token"
+expect_status 0 "$compiler" check bug.oil "$d/rev-0002.oil"
+build_model v2 bug.oil "$d/rev-0002.oil"
+build_model repaired fixed.oil "$d/rev-0002.oil"
+expect_status 1 "$d/v2" --seed 42
+sed 's/oil1\.Counter\./oil1.Counter@2./g' "$d/failure" | cmp - "$d/out"
+for old in "$original" "$token"; do
+    tagged=${old/Counter/Counter@2}
+    expect_status 1 "$d/bug" --replay "$old"
+    sed 's/oil1\.Counter\./oil1.Counter@2./' "$d/out" >"$d/expected"
+    expect_status 1 "$d/v2" --replay "$tagged"
+    cmp "$d/expected" "$d/out"
+    expect_status 0 "$d/repaired" --replay "$tagged"
+    reject_replay v2 "$old" 'incompatible replay revision (expected 2), got 1'
+    reject_replay bug "$tagged" 'incompatible replay revision (expected 1), got 2'
+done
+expect_status 0 "$d/v2" --replay oil1.Counter@2.
+reject_replay v2 oil1.Counter@12. 'incompatible replay revision (expected 2), got 12'
+
+# Distinguish the wire version from the model name, revision and event IDs.
+# The incoming name may be shorter or longer than the expected name.
+reject_replay bug oil2.Counter.00000 'incompatible replay version (expected oil1), got 2'
+reject_replay bug oil1.Lease.00000 'incompatible replay model (expected Counter) at byte 5'
+reject_replay bug oil1.Another.00000 'incompatible replay model (expected Counter) at byte 5'
+reject_replay bug oil1.Count. 'incompatible replay model (expected Counter) at byte 10'
+reject_replay bug oil1.Counter_2. 'incompatible replay model (expected Counter) at byte 12'
+reject_replay bug oil1.Counter.02000 'incompatible replay actor at event 0'
+reject_replay bug oil1.Counter.0000000020 'incompatible replay action at event 1'
+reject_replay bug "${token}02000" 'incompatible replay actor at event 4'
+
+# Syntax errors win over any incompatible v1 fields or early model failure.
+reject_replay bug '' 'malformed replay prefix at byte 0'
+reject_replay bug oIl1.Counter. 'malformed replay prefix at byte 1'
+reject_replay bug oilX.Counter. 'malformed replay version at byte 3'
+reject_replay bug oil01.Counter. 'malformed replay version at byte 3'
+reject_replay bug oil1..00000 'malformed replay model at byte 5'
+reject_replay bug oil1.1Counter. 'malformed replay model at byte 5'
+reject_replay bug oil1.C-unter. 'malformed replay model at byte 6'
+reject_replay bug oil1.Counter 'malformed replay model at byte 12'
+reject_replay bug oil1.Counter@. 'malformed replay revision at byte 13'
+reject_replay bug oil1.Counter@0. 'malformed replay revision at byte 13'
+reject_replay bug oil1.Counter@1. 'malformed replay revision (omit @1) at byte 12'
+reject_replay bug oil1.Counter@02. 'malformed replay revision at byte 13'
+reject_replay bug oil1.Counter@18446744073709551616. 'malformed replay revision at byte 32'
+reject_replay bug oil1.Counter.0 'malformed replay incomplete event at index 0'
+reject_replay bug oil1.Counter.00A00 'malformed replay event digit at byte 15'
+reject_replay bug oil1.Lease.0000x 'malformed replay event digit at byte 15'
+reject_replay bug oil1.Counter@2.0200000x00 'malformed replay event digit at byte 22'
+reject_replay initial oil1.Lease.00000x 'malformed replay incomplete event at index 1'
+
+# Largest name, revision, event IDs and schedule, plus the first excess.
+printf -v name '_%063d' 0
+sed "s/model Counter {/model $name { revision 18446744073709551615;/; s/actions 2;/actions 100;/; s/actors 2;/actors 100;/" counter.oil >"$d/wide.oil"
+build_model wide fixed.oil "$d/wide.oil"
+printf -v events '%01275d99999' 0
+full="oil1.$name@18446744073709551615.$events"
+expect_status 0 "$d/wide" --replay "$full"
+grep -Fq "\"checkedSteps\":256,\"replay\":\"$full\"" "$d/out"
+reject_replay wide "oil1.${name}X." 'malformed replay model at byte 69'
+reject_replay wide "${full}00000" 'malformed replay exceeds 256 events at byte 1371'
+
 expect_status 2 "$d/bug" --replay oil1.Counter. --seed 0
 expect_status 2 "$d/bug" --steps 257
 expect_status 2 "$d/bug" --steps 0

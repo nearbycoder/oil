@@ -6264,9 +6264,14 @@ fn sim_text(s: bytes) -> unit needs { native, args, stdout } {
 }
 
 fn sim_copy(t: u64) -> unit needs { native, args, stdout } {
-    // sim_number already checked the u64 value. Any digits beyond the
-    // last 20 must be leading zeroes. Preserve model names verbatim.
-    let start = if kind(t) == 2 && size(t) > 20 { sub(size(t), 20) } else { 0 };
+    // Use canonical decimal even inside token prefixes and diagnostics.
+    // sim_number already checked that only the last 20 digits can matter.
+    let start = if kind(t) == 2 {
+        let base = if size(t) > 20 { sub(size(t), 20) } else { 0 };
+        fold i in range(sub(sub(size(t), base), 1)) with first = base {
+            if token_byte(t, first) == 48 { add(first, 1) } else { first }
+        }
+    } else { 0 };
     for i in range(sub(size(t), start)) {
         sim_byte(token_byte(t, add(start, i)))
     }
@@ -6327,11 +6332,22 @@ fn sim_bindings(start: u64) -> unit needs { native, args, stdout } {
     };
 }
 
+// A zero token index denotes revision 1, the original untagged spelling.
+fn sim_copy_revision(t: u64) -> unit needs { native, args, stdout } {
+    if t == 0 { sim_text("1") } else { sim_copy(t) }
+}
+
 fn sim_hooks() -> unit needs { native, args, stdout } {
     need("model");
     let name = ident();
     must(size(name) <= 64, "model name too long");
     need("{");
+    let revision = if at_word("revision") {
+        let t = sim_number("revision", false);
+        let value = number(t);
+        require(value != 0, "expected positive model revision", sub(pos(t), 10000));
+        if value == 1 { 0 } else { t }
+    } else { 0 };
     let initial = sim_number("initial", false);
     let actions = sim_number("actions", true);
     let actors = sim_number("actors", true);
@@ -6351,7 +6367,22 @@ fn sim_hooks() -> unit needs { native, args, stdout } {
     sim_text("\"}");
     sim_text("fn $prefix()->bytes{\"oil1.");
     sim_copy(name);
+    if revision != 0 {
+        sim_text("@");
+        sim_copy(revision)
+    };
     sim_text(".\"}");
+    sim_text("fn $bad(message:bytes, at:u64)->unit needs{native} { let ignored=fault(message,at); } ");
+    sim_text("fn $compatible(mismatch:u64, revision:u64)->unit needs{native} { ");
+    sim_text("    if mismatch!=0 { $bad(\"incompatible replay model (expected ");
+    sim_copy(name);
+    sim_text(") at byte\",mismatch) }; ");
+    sim_text("    if revision!=");
+    sim_copy_revision(revision);
+    sim_text(" { $bad(\"incompatible replay revision (expected ");
+    sim_copy_revision(revision);
+    sim_text("), got\",revision) } ");
+    sim_text("} ");
     sim_text("fn $initial()->u64{");
     sim_copy(initial);
     sim_text("}");
@@ -6390,7 +6421,6 @@ fn sim_driver() -> unit needs { native, args, stdout } {
     sim_text("fn $set(i:u64, x:u64)->unit needs{native} { let ignored = put_cell(i,x); } ");
     sim_text("fn $event(i:u64)->u64 needs{native} { cell(wrap_add(32,i)) } ");
     sim_text("fn $store(i:u64, x:u64)->unit needs{native} { $set(wrap_add(32,i),x) } ");
-    sim_text("fn $bad(message:bytes, at:u64)->unit needs{native} { let ignored=fault(message,at); } ");
     // SplitMix64. Each event consumes three words in actor, action, delay order.
     sim_text("fn $draw()->u64 needs{native} { ");
     sim_text("    let n=wrap_add(cell(5),11400714819323198485); ");
@@ -6467,26 +6497,62 @@ fn sim_driver() -> unit needs { native, args, stdout } {
     sim_text("        write(v/10000); write((v/1000)%10); write((v/100)%10); write((v/10)%10); write(v%10) ");
     sim_text("    } ");
     sim_text("} ");
-    sim_text("fn $parse(s:bytes, start:u64, n:u64)->u64 needs{native} { ");
+    sim_text("fn $parse(s:bytes, start:u64, n:u64, problem:bytes)->u64 needs{native} { ");
     sim_text("    if n==0 || n>20 { $bad(\"expected 1..20 decimal digits, got\",n) }; ");
     sim_text("    fold i in range(n) with v=0 { ");
     sim_text("        let d=wrap_sub(byte_or(s,wrap_add(start,i),0),48); ");
-    sim_text("        if d>9 || v>1844674407370955161 || (v==1844674407370955161 && d>5) { $bad(\"invalid u64 at byte\",wrap_add(start,i)) }; ");
+    sim_text("        if d>9 || v>1844674407370955161 || (v==1844674407370955161 && d>5) { $bad(problem,wrap_add(start,i)) }; ");
     sim_text("        wrap_add(wrap_mul(v,10),d) ");
     sim_text("    } ");
     sim_text("} ");
+    // Bound scans of untrusted argv. Use the supplied name to locate
+    // the event offset in oil1.Name[@revision].events.
+    sim_text("fn $fieldEnd(s:bytes, start:u64, limit:u64)->u64 { ");
+    sim_text("    fold i in range(limit) with j=start { ");
+    sim_text("        let c=byte_or(s,j,0); ");
+    sim_text("        if c==0 || c==46 || c==64 { j } else { wrap_add(j,1) } ");
+    sim_text("    } ");
+    sim_text("} ");
+    sim_text("fn $version(s:bytes, start:u64, end:u64, problem:bytes)->u64 needs{native} { ");
+    sim_text("    if start==end || byte_or(s,start,0)==48 { $bad(problem,start) }; ");
+    sim_text("    if byte_or(s,end,0)!=46 { $bad(problem,end) }; ");
+    sim_text("    $parse(s,start,wrap_sub(end,start),problem) ");
+    sim_text("} ");
     sim_text("fn $read(token:bytes)->u64 needs{native} { ");
-    sim_text("    let p=$prefix(); ");
-    sim_text("    let start=len(p); ");
-    sim_text("    let n=wrap_sub(len(token),start); ");
-    sim_text("    if len(token)<start || n>1280 || n%5!=0 { $bad(\"bad replay length\",len(token)) }; ");
-    sim_text("    for j in range(start) { ");
-    sim_text("        if byte_or(token,j,0)!=byte_or(p,j,0) { $bad(\"wrong replay version or model at byte\",j) } ");
+    sim_text("    for j in range(3) { ");
+    sim_text("        if byte_or(token,j,0)!=byte_or(\"oil\",j,0) { $bad(\"malformed replay prefix at byte\",j) } ");
     sim_text("    }; ");
+    sim_text("    let format=$version(token,3,$fieldEnd(token,3,20),\"malformed replay version at byte\"); ");
+    sim_text("    if format!=1 { $bad(\"incompatible replay version (expected oil1), got\",format) }; ");
+    sim_text("    let end=$fieldEnd(token,5,64); ");
+    sim_text("    let sep=byte_or(token,end,0); ");
+    sim_text("    if end==5 || (sep!=46 && sep!=64) { $bad(\"malformed replay model at byte\",end) }; ");
+    sim_text("    let name=$name(); ");
+    sim_text("    let size=wrap_sub(end,5); ");
+    sim_text("    let mismatch=fold i in range(size) with first=0 { ");
+    sim_text("        let at=wrap_add(5,i); ");
+    sim_text("        let c=byte_or(token,at,0); ");
+    sim_text("        if wrap_sub(c|32,97)>=26 && c!=95 && (i==0 || wrap_sub(c,48)>=10) { $bad(\"malformed replay model at byte\",at) }; ");
+    sim_text("        if first==0 && c!=byte_or(name,i,0) { at } else { first } ");
+    sim_text("    }; ");
+    sim_text("    let tag=wrap_add(end,1); ");
+    sim_text("    let last=if sep==64 { $fieldEnd(token,tag,20) } else { end }; ");
+    sim_text("    let revision=if sep==64 { $version(token,tag,last,\"malformed replay revision at byte\") } else { 1 }; ");
+    sim_text("    if sep==64 && revision==1 { $bad(\"malformed replay revision (omit @1) at byte\",end) }; ");
+    sim_text("    let start=wrap_add(last,1); ");
+    sim_text("    let n=wrap_sub(len(token),start); ");
+    sim_text("    if n>1280 { $bad(\"malformed replay exceeds 256 events at byte\",wrap_add(start,1280)) }; ");
+    sim_text("    if n%5!=0 { $bad(\"malformed replay incomplete event at index\",n/5) }; ");
+    // A damaged suffix takes precedence over model and event-domain
+    // mismatches, even if the simulation would fail before reaching it.
     sim_text("    for i in range(n/5) { ");
-    sim_text("        let e=$parse(token,wrap_add(start,wrap_mul(i,5)),5); ");
-    sim_text("        if e/1000>=$actors() || (e/10)%100>=$actions() { $bad(\"invalid actor or action at event\",i) }; ");
-    sim_text("        $store(i,e) ");
+    sim_text("        $store(i,$parse(token,wrap_add(start,wrap_mul(i,5)),5,\"malformed replay event digit at byte\")) ");
+    sim_text("    }; ");
+    sim_text("    $compatible(if mismatch==0 && size!=len(name) { end } else { mismatch },revision); ");
+    sim_text("    for i in range(n/5) { ");
+    sim_text("        let e=$event(i); ");
+    sim_text("        if e/1000>=$actors() { $bad(\"incompatible replay actor at event\",i) }; ");
+    sim_text("        if (e/10)%100>=$actions() { $bad(\"incompatible replay action at event\",i) } ");
     sim_text("    }; ");
     sim_text("    n/5 ");
     sim_text("} ");
@@ -6510,7 +6576,7 @@ fn sim_driver() -> unit needs { native, args, stdout } {
     sim_text("            let slot=if equal(key,\"--seed\"){8}else{if equal(key,\"--runs\"){9}else{if equal(key,\"--steps\"){10}else{0}}}; ");
     sim_text("            if slot==0 || cell(wrap_add(8,slot))!=0 { $bad(\"unknown or repeated option at index\",wrap_mul(i,2)) }; ");
     sim_text("            $set(wrap_add(8,slot),1); ");
-    sim_text("            $set(slot,$parse(s,0,len(s))) ");
+    sim_text("            $set(slot,$parse(s,0,len(s),\"invalid u64 at byte\")) ");
     sim_text("        } ");
     sim_text("    }; ");
     sim_text("    if cell(9)==0 || cell(9)>4096 { $bad(\"expected runs 1..4096, got\",cell(9)) }; ");
