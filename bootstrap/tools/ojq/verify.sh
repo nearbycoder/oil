@@ -41,11 +41,13 @@ compile ojq scan.oil read.oil output.oil query.oil contracts.oil builtins.oil re
 python3 "$script/tests/builtins.py"
 python3 "$script/tests/regex.py" --cli
 python3 "$script/tests/check.py" "$tmp" "$host"
+python3 -B "$script/tests/selector_errors.py" "$tmp" "$host"
 python3 "$script/tests/contracts.py" "$tmp" "$host"
 python3 "$script/tests/stream.py" "$tmp" "$host"
 python3 -B "$script/tests/compatibility.py" "$tmp" "$host"
 if [[ -n "$emulator" ]]; then
     python3 "$script/tests/check.py" "$tmp" "$other" "$emulator"
+    python3 -B "$script/tests/selector_errors.py" "$tmp" "$other" "$emulator"
     python3 "$script/tests/contracts.py" "$tmp" "$other" "$emulator"
     python3 "$script/tests/stream.py" "$tmp" "$other" "$emulator"
     python3 -B "$script/tests/compatibility.py" "$tmp" "$other" "$emulator"

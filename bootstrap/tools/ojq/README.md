@@ -111,6 +111,12 @@ nothing, on `{}` it emits `null`, and on `[]` the lookup of `a` raises an
 error. Use `(.a.b)?` to suppress errors from the whole path. A subscript
 such as `.a[.key]?` still reports errors from evaluating `.key` or `.a`.
 
+When a simple selector hits an incompatible value, `ojq` emits a `J408`
+diagnostic for that input and continues with the next JSON value. Earlier
+output stays visible. For example, `printf '[]\n{}\n' | ./ojq -ce '.a.b?'`
+prints `null` and exits 1. Reversing the inputs still prints `null` and
+exits 5 because the last input fails.
+
 Collection filters include `map`, `select`, `group_by`, `sort_by`, `INDEX`,
 `JOIN`, `walk`, `pick` and `combinations`. Stream operators include `first`,
 `last`, `nth`, `skip`, `limit`, `isempty`, `IN` and `add`. Use nonnegative
