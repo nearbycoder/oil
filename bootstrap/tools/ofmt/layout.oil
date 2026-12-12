@@ -4,9 +4,16 @@ fn put(c: u64) -> unit needs { native, stdout } {
     let ignored = packed_set(reserve(1), c);
 }
 
+fn line_ending() -> unit needs { native, stdout } {
+    if cell(24) == 1 {
+        put(13)
+    };
+    put(10)
+}
+
 fn newline(count: u64, depth: u64) -> unit needs { native, stdout } {
     for i in range(count) {
-        put(10)
+        line_ending()
     };
     set(12, cell(2));
     for i in range(wrap_mul(depth, 4)) {
@@ -238,6 +245,6 @@ fn layout() -> unit needs { native, stdout } {
         }
     };
     if cell(4) > 0 {
-        put(10)
+        line_ending()
     }
 }

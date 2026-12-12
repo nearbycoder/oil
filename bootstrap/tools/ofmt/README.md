@@ -47,6 +47,11 @@ Use a decimal integer from 40 through 240 without leading zeros. Flags
 can appear in any order and each can appear once. For example, use
 `ofmt --width 80` to format and `ofmt --check --width 80` to verify.
 
+Use `--crlf` in any mode to normalize line endings to CRLF, including
+the final newline. Both bytes count toward the output limit. Line
+width excludes the terminator. For example, `ofmt --crlf --json` checks
+for CRLF and reports the first changed byte in the original input.
+
 Formatting errors exit 2. Plain modes send diagnostics to stderr. JSON
 mode reports errors on stdout. Invalid options print usage to stderr
 and return 2. The formatter validates the entire input and output size
@@ -73,7 +78,7 @@ Failed reports have `ok: false`, `code` and `message`. Source errors
 
 - Keep the spelling of identifiers, numbers, literals and operators.
   Preserve comment content and trailing placement. Normalize line endings
-  to LF, removing terminal CR bytes from line comments.
+  to LF by default, removing terminal CR bytes from line comments.
 - Indent blocks by four spaces. Keep empty blocks compact. Wrap comma
   lists and boolean conditions around a soft 96-byte target. Long strings,
   comments and indivisible expressions can exceed that width.

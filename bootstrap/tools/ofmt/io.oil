@@ -3,7 +3,7 @@
 // Cells 3..5 track the current read or comment, token count and line gap.
 // Cells 6..8 hold group state, 12 the line start and 13 JSON mode.
 // Cells 14..17 track comparisons and coordinates, 18..20 continuations.
-// Cells 21..23 hold the argument cursor, target width and check flag.
+// Cells 21..24 hold the argument cursor, target width, check and CRLF flags.
 // Two extra zero bytes after the input provide lookahead at EOF.
 fn limit() -> u64 {
     2097152

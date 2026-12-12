@@ -21,6 +21,11 @@ def verify(command):
     report = json.loads(tail.stdout)
     assert report["byte"] == limit - 1 and report["column"] == limit
     assert report["changed"] and report["outputBytes"] == limit
+    # The second byte of a CRLF also counts against the output budget.
+    windows = exact[:-2] + b"\r\n"
+    assert run(0, ["--crlf"], input=windows, stdout=subprocess.PIPE).stdout == windows
+    overflow = run(2, ["--crlf"], input=exact, stdout=subprocess.PIPE)
+    assert overflow.stdout == b"" and overflow.stderr == b"ofmt output exceeds byte limit 2097152\n"
 
     nested = b"(" * 2048 + b"0" + b")" * 2048 + b"\n"
     assert run(0, input=nested, stdout=subprocess.PIPE).stdout == nested

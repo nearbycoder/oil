@@ -52,13 +52,17 @@ def verify(temp, host, other, emulator):
         files = tuple(Path("models", name + ".oil").read_bytes() for name in (variant, "counter"))
         cases.append((variant, "model", files, ("--seed", "42"), status))
     for name, verb, files, args, status in cases:
-        versions = {tag: [] for tag in ("original", "perturbed", "formatted")}
+        versions = {tag: [] for tag in ("original", "perturbed", "formatted", "narrow-crlf")}
         for index, source in enumerate(files):
             shuffled = perturb(source, rng)
             formatted = subprocess.check_output([work / host], input=shuffled, timeout=15)
             assert tokens(shuffled) == tokens(formatted), name
             assert subprocess.check_output([work / host], input=formatted, timeout=15) == formatted
-            for tag, payload in zip(versions, (source, shuffled, formatted)):
+            narrow = [work / host, "--width", "40", "--crlf"]
+            windows = subprocess.check_output(narrow, input=shuffled, timeout=15)
+            assert tokens(shuffled) == tokens(windows), name
+            assert subprocess.check_output(narrow, input=windows, timeout=15) == windows
+            for tag, payload in zip(versions, (source, shuffled, formatted, windows)):
                 path = work / f"{name}-{index}-{tag}.oil"
                 path.write_bytes(payload)
                 versions[tag].append(path)
@@ -70,7 +74,7 @@ def verify(temp, host, other, emulator):
                 subprocess.run([compiler, verb, *paths, "-o", exe, "--target", f"linux-{arch}"],
                                check=True, timeout=15)
                 images.append(exe.read_bytes())
-            assert images[0] == images[1] == images[2], (name, arch)
+            assert all(image == images[0] for image in images), (name, arch)
             if arch != host and not emulator:
                 continue
             # The last image came from the reformatted input.

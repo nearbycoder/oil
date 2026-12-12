@@ -4,7 +4,7 @@ import subprocess
 import sys
 
 COMMAND = sys.argv[2:]
-USAGE = b"Usage: ofmt [--width N] [--check] [--json] < source.oil\n"
+USAGE = b"Usage: ofmt [--width N] [--crlf] [--check] [--json] < source.oil\n"
 
 
 def check(source, expected=b"", *, status=0, stderr=b"", args=()):
@@ -92,9 +92,26 @@ def widths():
         check(b"(", args=options, status=2, stderr=USAGE)
 
 
+def crlf():
+    args = ("--crlf",)
+    source = b'// \xff\r\r\nfn f()->unit{print("\\r\\n")// end  \n}\n\nfn g()->unit{}'
+    lf = b'// \xff\nfn f() -> unit {\n    print("\\r\\n") // end  \n}\n\nfn g() -> unit {}\n'
+    windows = lf.replace(b"\n", b"\r\n")
+    canonical(source, windows, args)
+    canonical(windows, lf)
+    canonical(b" \r\n\t", b"", args)
+    canonical(b"// embedded\rdata", b"// embedded\rdata\r\n", args)
+    canonical(b"f(" + b"x" * 35 + b",y)",
+              b"f(\r\n    " + b"x" * 35 + b",\r\n    y\r\n)\r\n", (*args, "--width", "40"))
+    report(b"// a\r\nx\n", 1, args, changed=True, inputBytes=8, outputBytes=9, byte=7, line=2, column=2)
+    report(windows, 0, args, changed=False, inputBytes=len(windows), outputBytes=len(windows))
+    check(b"x", args=(*args, *args), status=2, stderr=USAGE)
+
+
 def formatting():
     literals()
     widths()
+    crlf()
     report(b"ok(1)\n", 0, changed=False, inputBytes=6, outputBytes=6)
     report(b"x", 1, changed=True, inputBytes=1, outputBytes=2, byte=1, line=1, column=2)
     report(b" ", 1, changed=True, inputBytes=1, outputBytes=0, byte=0, line=1, column=1)
@@ -108,7 +125,8 @@ def formatting():
     for option in ["-h", "--help"]:
         check(b"", USAGE + b"Write formatted Oil to stdout. --check is silent and exits 1 if changes are needed.\n"
               b"--json implies --check and emits a single oil.fmt.v1 report.\n"
-              b"--width N sets the soft line width in bytes (40 to 240, default 96).\n", args=(option,))
+              b"--width N sets the soft line width in bytes (40 to 240, default 96).\n"
+              b"--crlf writes and checks CRLF line endings. The default is LF.\n", args=(option,))
     check(b"(", status=2, stderr=b"ofmt unclosed delimiter at byte 0\n", args=("--check",))
     # Same size, different byte positions in a whole word and a partial tail.
     for n in range(16):
