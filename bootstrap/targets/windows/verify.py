@@ -593,7 +593,7 @@ def option_cases(folder, runners):
         fn pick(a:option<u64>, b:option<u64>, k:Key)->u64{
             match a {
                 none {match b {
-                    none {match k {Key.Use(n) if n>0 {42/n} Key.Use(n){9} Key.Skip(b){0}}}
+                    none {match k {Key.Use(n) if n>0 {42/n} Key.Use(n){9} Key.Skip(unused){0}}}
                     some(n){n}
                 }}
                 some(n){n}
@@ -605,6 +605,23 @@ def option_cases(folder, runners):
             print(pick(none,some(17),Key.Skip(true)));
             print(pick(some(8),some(1),Key.Use(2)))
         }""", b"21\n9\n17\n8\n", 0)
+
+    # Statement frames outlive expression parsing. Neither the nested
+    # statement nor the expression in it may overwrite an enclosing arm.
+    yield (b"""fn main()->unit needs{stdout}{
+        let a:option<u64>=none;
+        match a {
+            none {
+                match a {
+                    none {let b=match a {some(v){v} none{42}};print(b)}
+                    some(i){print(i)}
+                };
+                print(11)
+            }
+            some(n){print(n)}
+        };
+        print(9)
+    }""", b"42\n11\n9\n", 0)
 
     # Share the native 16-parameter, 64-slot program and verify that each
     # PE constructor and relay matches its ok(value) / err(0) equivalent.

@@ -2,7 +2,7 @@
 // current type (0 requests another operand), 23 and 24 hold u64 bounds.
 // A nonzero binding power marks an infix operator. Zero denotes a call
 // or a parenthesized subexpression. Each frame gets two temporary slots.
-fn expression_frame(depth: u64) -> u64 { add(271000, mul(depth, 18)) }
+fn expression_frame(depth: u64) -> u64 { add(271400, mul(depth, 18)) }
 fn frame() -> u64 needs { native } { expression_frame(cell(19)) }
 fn field(i: u64) -> u64 needs { native } { cell(add(frame(), i)) }
 fn save(i: u64, x: u64) -> unit needs { native } { set(add(frame(), i), x) }
@@ -866,14 +866,18 @@ fn clear_match_jumps(state: u64, count: u64) -> unit needs { native } {
 }
 
 // A none arm has no binding. An inner match can start at the same local
-// count, so use the expression depth (1..64) to address 269000..269959.
+// count. Expression matches use 269000..269959 by expression depth.
+// Statement matches have no expression frame. Give them a separate
+// stack at 270300..271259 by block depth, before expression frames.
 // Store incoming bounds, subject type, counts of unseen and uncovered tags,
 // the exit chain, the last tag mismatch and up to eight guard continuations.
 fn start_match(subject: u64) -> u64 needs { native } {
     require(has_tag_byte(subject) || is_enum(subject), "match requires result, option or enum");
     need("{");
     require(cell(16) < 64, "local slot limit");
-    let state = add(269000, mul(sub(cell(19), 1), 15));
+    let state = if cell(19) == 0 {
+        add(270300, mul(sub(cell(22), 1), 15))
+    } else { add(269000, mul(sub(cell(19), 1), 15)) };
     let count = if is_enum(subject) { arity(subject) } else { 2 };
     set(state, cell(23)); set(add(state, 1), cell(24));
     set(add(state, 2), subject);
