@@ -37,9 +37,10 @@ invocation cannot repair a missing local invocation.
 * **opt-in flag absent** in verbose output identifies selected additional
   modes outside the usual invocation. Check their prerequisites before
   enabling them. The audit requires `--exact` to reach both the shell
-  wrapper and Python runner for obligations, loan intervals and the
-  [ownership probes](../ownership-probes/). Omitting this flag would let
-  an accepted mutation pass the ownership check.
+  wrapper and Python runner for obligations, loan intervals,
+  [ownership probes](../ownership-probes/), [helper chains](../helper-chains/)
+  and [capture boundaries](../capture-edge/). Otherwise the runner could
+  report an accepted mutation and still exit successfully.
 
 Linux target verification can build and inspect an image while skipping
 execution. Nothing here establishes that QEMU, Wine, a debugger, another

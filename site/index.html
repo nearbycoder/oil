@@ -228,11 +228,12 @@
             </div>
           </div>
           <p class="fine">
-            A newer <a class="link" href="?suite=pure#benchmarks">11-workload comparison</a>
-            at 7dd04cad covers two runs on shared Linux x64. Oil had lower
-            median wall times than Blood and native tools throughout.
-            Three Oil workloads took more than twice as long on repeat.
-            See the <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/commands-current">paired results and limits</a>.
+            In <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/commands-checked">two runs at eb9798d1</a>
+            on shared Linux x64, Oil beat both peers in every round for sparse
+            counting and reading a JSON field. It lost every round for JSON
+            comparison and CSV arithmetic. Disk usage was inconclusive.
+            The earlier <a class="link" href="?suite=pure#benchmarks">11-workload comparison</a>
+            used <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/commands-current">different filters</a>.
           </p>
           <div id="latest-run-view">
             <div class="runs" role="group" aria-label="Latest comparison">

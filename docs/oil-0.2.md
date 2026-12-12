@@ -7,6 +7,16 @@ boundaries. A successful check covers the selected language rules. It
 cannot guarantee successful system calls, valid external data or enough
 memory at runtime.
 
+**Oil 0.2 remains open.** Before tagging, repeat the
+[checked command comparison](../bench/agent/commands-checked/) on the
+integrated binaries. Require wins against both Blood and the native
+tools for JSON `.status == 200`, CSV `$3+0 >= 95` and `$3 >= 95`,
+and both allocated and apparent disk usage. In each of two independent
+order-balanced runs, the paired 95% interval for Oil time minus peer
+time must lie below zero for each comparison. Check outputs and exit
+status, report ties and launch order, and check for regressions on the
+other workloads. An interval touching zero is inconclusive.
+
 The [native seeds](../bootstrap/SHA256SUMS) added fixed arrays and
 stricter slice checks at `873b4686`, constant-index updates at `be93fe4b`,
 checked runtime reads at `51c800f5` and checked updates at `9a2de405`.
@@ -18,8 +28,10 @@ slice fields through record updates, track selected payloads through
 add optional result successes and check selected writes across helper calls.
 With the `ee4b705d` seeds the [ownership suite](../bootstrap/tests/ownership-probes/)
 has **zero accepted mutations** on Linux x64, emulated Linux ARM64 and
-Apple silicon. This closes seven known examples. Other helper and
-capture cases still need work.
+Apple silicon. The `08aa53d3` seeds also protect the **14 additional
+cases** identified at `335f9f8e`. The same targets agree on all 277
+programs across the three suites. This is bounded evidence. Dynamic
+ranges and later commits can still escape the checks.
 The default [verification script](../scripts/verify.sh) passed on a clean
 Linux x64 archive of `66b949f3`. The coverage audit found 485 default
 checks, nine conditional checks and no missing required checks. Separate
@@ -79,6 +91,11 @@ Ask [oagent](../bootstrap/tools/oagent/) for a declaration, its callers and
 tests. Review [odelta](../bootstrap/tools/odelta/) after editing. Run the
 affected tests first and the complete suite before shipping.
 
+[oeffects](../bootstrap/tools/oeffects/) and [olint](../bootstrap/tools/olint/)
+now introduce the loop index and accumulator at the body of a fold even
+when the initializer contains an unparenthesized conditional, match or
+another fold. Names declared inside the initializer stay local to it.
+
 The [handoff regression](../bootstrap/tests/agent-handoff/) passes a prior
 full test report through repair and rename. A focused pass alone missed an
 unrelated failure. [oheal](../bootstrap/tools/oheal/) accepts the previous
@@ -122,7 +139,12 @@ This compares test identities and cannot detect a weakened assertion.
   can skip unchanged scalar functions after a numeric edit if every
   byte of the generic record prefix still matches. Changing a field
   bound or even whitespace in that prefix forces a full check.
-  The [strict editor session](../bootstrap/tools/olsp/)
+  At `4a6730df` a literal option array length of 1–4 in a signature
+  also permits reuse, with a maximum of three elements in an update
+  result. Computed lengths and scalar option signatures still require
+  a full check. Each Linux host matched 1,120 consecutive comparisons
+  and 5,934 edits in both ordinary and statistics modes, including
+  1,207 option array edits. The [strict editor session](../bootstrap/tools/olsp/)
   accepts `checked.sh SERVER CHECKER --strict-borrows`. It rechecks each
   whole snapshot, so its reuse count stays zero. The editor and a fresh
   compiler agreed on 34 edits across two buffers in each mode.
@@ -265,6 +287,15 @@ This compares test identities and cannot detect a weakened assertion.
   tests cover this process. Only synthetic data has been scored. Independent tasks, external model
   submissions and trusted execution logs are still needed.
 
+At `763d165e` the [project driver](../bootstrap/tools/oproject/#directory-creation-during-edits)
+skips redundant directory creation during snapshot extraction. Source
+directory processes fell from three to one for Tiles and from 32 to two
+for a two-directory fixture. Reports, cache decisions and program bytes
+agreed across three repeats. Flat projects and build hits saved no
+processes. These counts do not measure latency. Both Linux hosts passed
+the [cache replay](../bootstrap/tests/project-cache-replay/), including
+changed test membership and interrupted writes.
+
 **Next acceptance test.** Make the first cached build after a transitive
 change faster than a clean build. Repeat the cold and warm comparisons
 on larger projects, including renamed tests and failed edits.
@@ -391,8 +422,8 @@ with fixed signatures. They cannot capture local variables. Both Linux
 targets passed ten programs and 48 rejections. The [dispatch example](../bootstrap/examples/dispatch/)
 uses [oprotocol](../bootstrap/tools/oprotocol/) for static protocols
 and reads the bay with native `array_get`. [oarray](../bootstrap/tools/oarray/)
-still provides option and record elements and local constant aliases
-for fixed reads and `array_with`.
+still supports record elements and local constant aliases for fixed
+reads and `array_with`.
 
 The [tank gauge](../bootstrap/tools/oprotocol/tanks.oprotocol) combines
 signed intervals, a pure callback and a fallible protocol method. The
@@ -443,10 +474,21 @@ The tests distinguish a missing value from zero, false, an empty string
 and an invalid index. The [record examples](../bootstrap/tools/oarray/records.oil)
 also support checked reads and updates of nongeneric records. A value can
 use eight words, and an update returning a tagged result can use seven.
-Option and record elements still require the transform.
 
-**Next acceptance test.** Compile a reusable container with inline optional
-elements, nested payloads and indexed access in the compiler. Exercise
+At `08aa53d3`, [native option arrays](../bootstrap/tests/option-arrays/)
+store one to four optional `u64`, `bool` or `bytes` values. A checked
+update needs a result tag and fits up to three elements.
+[Charge board](../bootstrap/examples/charge-board/) keeps a missing
+reading distinct from 0% and from an invalid device index. It runs
+both directly and through the lowerer. The [cross-target suite](../bootstrap/tests/option-array-cross/)
+ran 57 direct programs and 36 lowered controls, checked 682 rejected
+builds and matched 87 lowerer errors. Each Linux host tested all 30
+slots, five lowered comparisons and 157 rejections. Fixed indices
+still require checked constant expressions. Use the lowerer for local
+index aliases and arrays of nongeneric records.
+
+**Next acceptance test.** Pass a generic container with optional elements
+through a typed result and support nested array or record fields. Exercise
 private names and independently compiled consumers. Check coherent
 trait resolution, signed and floating-point operations, richer patterns
 and bounded compile-time evaluation on every supported target.
@@ -566,18 +608,44 @@ hosts matched fresh compiler diagnostics. The separate [oloan](../bootstrap/tool
 checker reported 50 conflicts and 37 clear cases, with no unknowns in
 this suite.
 
-The [78 helper chains](../bootstrap/tests/helper-chains/) tell a
-different story. The [copy checks](../bootstrap/tests/helper-copies/)
-and parameter checks protected three more cases, leaving **two accepted
-mutations**. One helper writes twice (`multi.13`). The other forwards a
-local alias (`local-alias.14`). Both Linux hosts rejected 32 other
-mutations and three required conflicts, and allowed all 41 controls.
-The separate [capture boundary suite](../bootstrap/tests/capture-edge/)
-verified 45 exact rejections and 55 untouched controls on each Linux
-host. Its **12 additional limit probes still changed borrowed bytes**
-under strict checking. They include dynamic lengths, conditional output
-and captures spanning functions. General ownership and lifetime safety
-remain open.
+### Fourteen additional strict checks
+
+The three suites below ran with `--exact` at `08aa53d3` on Linux x64,
+QEMU ARM64 and Apple silicon. All 277 ordinary programs ran. On each
+Linux target the x64 compiler produced byte-identical ordinary
+executables and maps compared with `335f9f8e`. Exactly 14 strict decisions
+changed. The [coverage audit](../bootstrap/tests/coverage-audit/) requires
+the flag to reach all three runners.
+
+| Suite | Ordinary programs | Stable controls | Previously rejected | Additional rejections |
+|---|---:|---:|---:|---:|
+| [Ownership](../bootstrap/tests/ownership-probes/) | 87 | 37 | 50 | 0 |
+| [Helper chains](../bootstrap/tests/helper-chains/) | 78 | 41 | 35 | 2 |
+| [Capture boundaries](../bootstrap/tests/capture-edge/) | 112 | 55 | 45 | 12 |
+
+* [Two stores](../bootstrap/tests/helper-stores/) expose the second write
+  in `multi.13`. [Immutable address aliases](../bootstrap/tests/helper-alias/)
+  preserve the destination of `local-alias.14`. Each Linux host also
+  tested 5,120 second-store intervals and 5,795 alias intervals.
+* [Five value cases](../bootstrap/tests/capture-values/) use known packed
+  bytes to select lengths, destinations and capacities. [Three flow cases](../bootstrap/tests/capture-flow/)
+  cover a condition, an arm and a fixed loop.
+* [Two output cases](../bootstrap/tests/capture-output/) count direct
+  and deferred stdout. [Two helper-owned captures](../bootstrap/tests/capture-helpers/)
+  commit through a caller's loan or borrowed argument.
+  The [relay suite](../bootstrap/tests/capture-relay/) separately tests
+  helpers that end a capture opened by the caller.
+* [Byte lengths](../bootstrap/tests/loan-literals/) also survive a branch
+  when both arms agree. Linux x64, emulated ARM64 and adapted Darwin
+  each passed 37 executions and 16 exact rejections.
+
+The checker retains three recent byte stores, one eligible initialization
+loop, up to two fixed-width helper writes and one helper-owned commit.
+With an unknown condition it can keep the longer possible output. This
+can reject a shorter execution or miss a shorter commit when the longer
+one overflows. General lifetimes, dynamic bounds, interrupted loops and
+later writes remain open. In particular, `dynamic-start` and
+`dynamic-capacity` in the literal tests still change borrowed bytes.
 
 [oproject](../bootstrap/tools/oproject/) carries both choices through
 its caches. In the [result-use matrix](../bootstrap/tests/obligations/),
@@ -934,6 +1002,23 @@ sparse counting, listing all files and allocated disk usage more than
 doubled on the second run. The peers also slowed. The measurements do
 not isolate compiler improvements or cover the latest seeds.
 
+The [nine-workload comparison](../bench/agent/commands-options/) at
+`6166a08f` repeated five commands and varied JSON and CSV expressions.
+It also exposed discarded results in ogrep and odu. At `eb9798d1`,
+ogrep checks the matched span before using replayed captures. Its final
+error message is best effort when it is already exiting with status 2.
+odu now exits 1 if it cannot write a diagnostic, even for a warning.
+Both tools passed their command suites on Linux x64 and QEMU ARM64.
+
+In [two fresh runs](../bench/agent/commands-checked/) all five commands
+built with both strict flags and matched their default images. The two
+runs recorded 1,944 timed launches on shared Linux x64 CPU 9. Oil won
+all 72 rounds against each peer for sparse counting and JSON field
+reads. It lost all 72 against each for JSON comparison and CSV arithmetic.
+The latter took about 33 ms versus 3 ms for bawk and 6.5 ms for GNU awk.
+All eight disk usage intervals included zero. Inputs were warm and other
+tests ran concurrently. These timings cover whole programs.
+
 Two follow-ups paired the `e3054759` and `caa5c363` builds on warm inputs.
 The [stream repeat](../bench/agent/stream-controls/) used 256 pairs per
 workload. CSV summation slowed 0.71%, losing 176 pairs. TSV summation
@@ -984,13 +1069,13 @@ Repeat the full general-command matrix on physical ARM64.
 ## 5. Tools, libraries and platforms
 
 The [agent profile](../bootstrap/agent/profile/) command `profile language`
-describes driver arguments, checked constants, fixed arrays and result
-limits. At `6fb66390` the selected dialect's `result.optionSuccess` lists
-the three supported payloads or is null for Rust. Linux x64 and QEMU
-ARM64 each ran 35 profile examples and rejected 108. Each Wasm mode
-ran 26 and rejected 95. The Rust reference ran five and rejected 16.
-The profile checks for PE and Mach-O were cross-builds. The builtin
-list and lookup commands retain their existing format.
+describes driver arguments, checked constants, fixed arrays, optional
+elements and result limits. At `90575699` Linux x64 and QEMU ARM64 each
+ran 48 examples and rejected 236. Both Wasm modes each ran 38 and
+rejected 223. Rust ran five and rejected 22. The Windows profile checked
+40 builds and 220 rejections, and Darwin checked 40 builds and 228
+rejections by cross-compilation. All 103 builtin signatures remain
+unchanged.
 
 The [frame library](../bootstrap/lib/frames/) reads big-endian length
 prefixes through a borrowed slice and returns the next offset. Separate
@@ -1001,6 +1086,10 @@ and a truncated stream at EOF. On Linux, [`frame_next`](../bootstrap/lib/frames/
 reads one frame from stdin. It returns `ok(some(0))` for an empty frame,
 `ok(none)` for clean EOF and an error for truncation. The caller reserves
 two cells and space for a complete wire frame. The reader can block.
+On both Linux targets, the [resume test](../bootstrap/tests/frame-resume/)
+ran 4,365 calls across two pipes including 1,469 retries after EAGAIN,
+524 partial ends of input and 1,315 deliveries. It checked both readers
+and every interior split of a 260-byte frame.
 [Packet log](../bootstrap/examples/packet-log/)
 combines signed decoding and arrays of records to apply a whole batch
 of clock corrections or preserve the previous state. The
@@ -1140,25 +1229,35 @@ using a Linux syscall adapter. The [locked project suite](../bootstrap/targets/m
 at `f62e9904` checked 19 tests across five applications and matched the
 12 cross-built images on Apple silicon.
 
-**Next acceptance test.** Verify Intel Mac execution on hardware,
-match compiler capabilities across targets and close standard library
-and debugger gaps. Rebuild the whole toolchain on each supported host.
+At `08aa53d3`, Windows x64 hardware passed 293 cases, 111 new
+option array diagnostics, both PE self-rebuilds and both Linux seed
+rebuilds. Apple silicon reproduced the native compiler and both Linux
+seeds, ran the three strict suites above, and passed 35 tool comparisons.
+Both Linux Wasm generators passed 678 modules and 4,692 rejections.
+The [platform matrix](platform-bootstrap.md) distinguishes native,
+emulated and cross-build checks.
+
+**Next acceptance test.** Match compiler capabilities across targets
+and close standard library and debugger gaps. Rebuild the whole toolchain
+on each supported host. Intel Mac remains experimental and nonblocking.
 Keep Linux bootstrap and application execution independent of external
 libraries. Python, Bash, Node, QEMU, Wine and Rust remain development and
 verification dependencies for parts of the matrix.
 
 ## 6. Crude compatibility
 
-With Oil at `20b09944` and Crude at `4f0e1e31`, the [Wasm replay
-test](../bootstrap/targets/wasm/verify-gallery.mjs) compared the trees and
+With Oil at `08aa53d3` and Crude at `4f0e1e31`, the [gallery fixture
+check](../bootstrap/tests/gallery/) compared the trees and
 104,393,728 pixels of 80 demos and 200 walkthroughs for both the original
 and edited builds. The [event test](../bootstrap/tests/gallery/) checked
 1,545 trees and 463,256,064 pixels against the locked `bdf6d0c0`
 reference. Coverage included 77 scene replays, 200 walkthroughs, five
 focused cases, four edited replays and 1,259 events. All matched on x64,
 QEMU ARM64 and Wasm. The replay ran on a private archive of the
-committed Crude sources. Its lock stayed unchanged. The subsequent
-parameter rename at `0d43e002` left the generators and seed bytes unchanged.
+committed Crude sources. Its lock stayed unchanged.
+The separate [Wasm comparison](../bootstrap/targets/wasm/verify-gallery.mjs)
+at `90575699` also matched native frames and trees in 77 scenes,
+including ten at 992 × 736.
 
 **Next acceptance test.** Expand per-input checks to more scenes,
 repeat them on changed generators and test each actual window host.

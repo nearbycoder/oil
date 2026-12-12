@@ -293,6 +293,13 @@ replacement run once in order even when an index is out of bounds.
 One return word holds the result tag, so the updated array must fit
 in seven words. Constant updates support all eight.
 
+[Arrays of optional values](../bootstrap/tests/option-arrays/) accept
+one through four `option<u64>`, `option<bool>` or `option<bytes>` elements.
+A checked read distinguishes an invalid slot from an absent value or
+a present zero. A checked update needs an extra result word and accepts
+up to three elements. The [same programs](../bootstrap/tests/option-array-cross/)
+run on Linux, Darwin, PE and both Wasm modes.
+
 If a function borrows one ordinary slice parameter while it may write
 through another, [strict checking](../bootstrap/tests/borrow-conflicts/)
 requires distinct origins at the call. Wrappers propagate this constraint.
@@ -308,9 +315,9 @@ also rejects 82 formerly accepted mutations and passes all 90 stable
 controls. This includes replacing a borrowed field with a disjoint slice.
 The compiler preserves [selected payloads](../bootstrap/tests/field-spans/)
 through `match` and `try`, and follows [literal lengths](../bootstrap/tests/loan-literals/)
-through immutable locals. The [helper checks](../bootstrap/tests/helper-loans/)
-can follow one unconditional fixed-width store or a
-[bounded copy](../bootstrap/tests/helper-copies/) through direct calls.
+through copies and branches with equal lengths. The checker follows
+[up to two straight-line stores](../bootstrap/tests/helper-stores/)
+or a [bounded copy](../bootstrap/tests/helper-copies/) through direct calls.
 
 At `ee4b705d`, the [ownership suite](../bootstrap/tests/ownership-probes/)
 rejects all 46 mutations and four tracked aliases while allowing all 37
@@ -319,13 +326,16 @@ deferred handler, a record position, an enum wrapper, a guard and a
 result carrying a second descriptor. These checks run on Linux x64,
 Linux ARM64 under QEMU and Apple silicon.
 
-Two [helper chains](../bootstrap/tests/helper-chains/) still change
-borrowed bytes under strict checking. One writes twice and the other
-forwards an address through a local. The [capture tests](../bootstrap/tests/capture-edge/)
-show 12 further cases, including output of unknown length and a helper
-committing a capture started by its caller. Run [oloan](../bootstrap/tools/oloan/) and review
-unknown destinations. A borrow cannot freeze bytes or keep an allocation
-alive through a reset.
+At `08aa53d3` all three hosts also rejected the last two overlapping
+[helper chains](../bootstrap/tests/helper-chains/) and twelve more
+[capture cases](../bootstrap/tests/capture-edge/). All 41 helper controls
+and 55 capture controls still pass. The checker can lose information
+after a third store, a write through an unknown destination, a
+nonuniform loop or a later commit by the same helper. For example,
+the [literal suite](../bootstrap/tests/loan-literals/) still observes
+changed bytes with a destination or capacity supplied as a parameter.
+Run [oloan](../bootstrap/tools/oloan/) and review unknown destinations.
+A borrow cannot freeze bytes or keep an allocation alive through a reset.
 
 Both Apple silicon seeds rejected
 [an aliased call](../bootstrap/tests/loan-views/fail/aliased_params.oil)
@@ -355,7 +365,7 @@ release test. The examples name observable behavior, independent of syntax.
 | Records and variants | Both checkers support [labeled constructors](../bootstrap/tests/labeled/), [immutable updates](../bootstrap/tests/updates/) and guarded enum arms. Linux also accepts [record payloads](../bootstrap/tests/variants/). | Add nested records, tuples and destructuring. Adding a variant should identify every incomplete handler. |
 | Generics and errors | The self-hosted [decoder](../bootstrap/tests/typed/pass/decoder.oil) returns a record or a named error with a byte offset. `try` propagates a matching error type. Linux infers up to four type parameters for generic records and functions, including through `result<T,E>`. Both checkers support concrete option fields. Linux also infers `option<T>` in generic records. | Carry generic records through results, allow `option<T>` in generic function signatures and define constraints on type parameters. |
 | Numbers and binary layout | Both checkers treat [`u8`, `u16` and `u32`](../bootstrap/tests/narrow/) as bounds on a machine word. Linux also checks [`i64` intervals](../bootstrap/tests/signed-native/) and [signed widths](../bootstrap/tests/signed-narrow/). Libraries provide [fixed point](../bootstrap/lib/fixed/), [signed conversions](../bootstrap/lib/decimal-signed/) and [software binary32](../bootstrap/lib/float32/). | Add native floats, checked casts and explicit storage layout. Decode a signed image offset and reject a narrowing conversion that loses data. Define NaN and rounding behavior separately. |
-| Arrays | [Native arrays](../bootstrap/tests/native-arrays/) cross internal calls, branches and folds. [Checked reads](../bootstrap/tests/array-get/) return the value or the missed index. [Checked updates](../bootstrap/tests/array-set/) return a copy or the missed index for up to seven unsigned words. [oarray](../bootstrap/tools/oarray/) lowers option and nongeneric record elements. | Compile a dynamic lookup of an optional element directly. Distinguish an invalid index from a missing value. Support array fields, nested arrays and generic elements. |
+| Arrays | [Native arrays](../bootstrap/tests/native-arrays/) cross internal calls, branches and folds. [Checked reads](../bootstrap/tests/array-get/) return the value or the missed index. [Checked updates](../bootstrap/tests/array-set/) return a copy or the missed index for up to seven unsigned words. [Optional elements](../bootstrap/tests/option-arrays/) distinguish a missing value from an invalid index. [oarray](../bootstrap/tools/oarray/) lowers nongeneric record elements. | Support array fields, nested arrays and generic elements. |
 | Functions and control flow | Direct calls, immutable bindings, [loop exits](../bootstrap/tests/loop-control/), folds and static effect handlers work. Linux also accepts named [pure callbacks](../bootstrap/tests/callbacks/) as parameters. Recursive cycles are rejected. | Allow stored and returned functions, safe captures, controlled local updates, early function return and an explicit recursion policy. Pass a callback through a widget without losing its effect requirements or capturing expired memory. |
 | Memory and lifetimes | [Scoped read-only views](../bootstrap/tests/borrows/), [bounded arenas](../bootstrap/lib/arena/), packed storage and [collections](../bootstrap/lib/collections/) work. Callers coordinate workspace offsets. | Introduce typed slices, unique mutable access, owned buffers, explicit allocators, safe arena reset and cleanup on every exit. Reject mutation through overlapping descriptors while a loan is live and reads after reset. Test allocation failure without aborting the caller. |
 | Effects and resources | [Deferred plans](../bootstrap/lib/effect/) resolve statically, run synchronously and use one or two positional services with [typed failures](../bootstrap/tests/typed-effects/) and a numeric success value. | Allow typed service sets, typed successes, scoped acquisition and release, cancellation and deadlines. Reject an omitted service at compile time and release a file exactly once on success, failure or cancellation. |
