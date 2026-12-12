@@ -783,9 +783,9 @@ fn name_bucket(name: u64) -> u64 needs { native } {
 // required effects, packed arity and the next descriptor in the same bucket.
 // Arity uses one byte for arguments and six bits for extra slots (at
 // most 16 words plus 16 tags in total). Bit 14 marks a possible capture
-// begin in strict mode, bit 15 a callback dependency. Bits 16..36 identify a forwarded
-// arithmetic token, 37..47 summarize must-use paths and 48..63 mark
-// parameters reaching a returned view.
+// begin in strict mode, bit 15 a callback dependency. Bits 16..36 identify
+// a forwarded arithmetic token, 37..47 summarize must-use paths and
+// 48..63 mark parameters reaching a returned view.
 fn fnbase(id: u64) -> u64 {
     wrap_add(1600000, wrap_mul(id, 7))
 }
@@ -5071,9 +5071,19 @@ fn straight_store() -> bool needs { native } {
     }
 }
 
-// The root call_loans row holds length + 2, destination and capacity.
+// Grouping and the subject of a match are also eager. Never carry a
+// commit proof out of an arm, loop, short circuit or past a prior try.
+fn straight_capture() -> bool needs { native } {
+    cell(1721039) == 0 && fold i in range(sub(cell(8), 1721048) / 16) with eager = true {
+        let s = cell(add(1721048, mul(i, 16)));
+        eager && (s == 5 || s == 6 || s == 52)
+    }
+}
+
+// The root call_loans row holds length + 3, destination and capacity.
 // Zero is idle. One means a capture may be active but cannot prove a
-// commit. Only an unconditional end can return that state to idle.
+// commit. An unconditional end returns that state to idle. Two marks
+// an earlier direct exit, which prevents all further commits.
 // The first scalar interval is in slots 8 and 5, the last in 17 and 18.
 fn capture_output(name: u64) -> unit needs { native } {
     if is_at(name, "emit_byte") {
@@ -5083,10 +5093,10 @@ fn capture_output(name: u64) -> unit needs { native } {
         if n != cell(18) || f(8) != f(5) { set(1927200, 1) } else {
             // An invalid packed_write returns an error without appending.
             let packed = is_at(name, "packed_write");
-            if packed && span_fits(f(8), n, 33554432) ||
+            if (packed && span_fits(f(8), n, 33554432)) ||
                 (!packed && n <= 4096 && span_fits(f(8), n, 4194304)) {
                 set(1927200, add(cell(1927200), n))
-            } else { if !packed { set(1927200, 1) } }
+            } else { if !packed { set(1927200, 2) } }
         }
     } else {
         // Use the resolved primitive, including write/print overloads.
@@ -5118,31 +5128,33 @@ fn capture_output(name: u64) -> unit needs { native } {
 fn capture_overlap(d: u64) -> bool needs { native } {
     let state = cell(1927200);
     let name = cell(d);
-    if d >= fnbase(cell(29)) {
+    if state == 2 { false } else { if d >= fnbase(cell(29)) {
         if state != 0 || (getn(d, 5) & 16384) != 0 { set(1927200, 1) };
         false
     } else { if is_at(name, "capture_end") {
-        let eager = straight_store();
+        let eager = straight_capture();
         set(1927200, if eager { 0 } else { 1 });
-        eager && state > 2 && overlaps_cells(cell(1927201), sub(state, 2))
+        eager && state > 3 && overlaps_cells(cell(1927201), sub(state, 3))
     } else {
         if is_at(name, "capture_begin") {
             if state == 0 {
-                if !straight_store() || f(8) != f(5) || cell(17) != cell(18) {
+                if !straight_capture() || f(8) != f(5) || cell(17) != cell(18) {
                     set(1927200, 1)
                 } else { if span_fits(f(8), cell(17), 4194304) {
-                    set(1927200, 2);
+                    set(1927200, 3);
                     set(1927201, f(8));
                     set(1927202, cell(17))
                 } }
             }
-        } else { if state >= 2 {
-            if straight_store() { capture_output(name) } else { set(1927200, 1) };
+        } else { if state >= 3 {
+            if straight_capture() { capture_output(name) } else { set(1927200, 1) };
             // Latch overflow immediately, before a later addition can wrap.
-            if cell(1927200) > add(cell(1927202), 2) { set(1927200, 1) }
+            if cell(1927200) > add(cell(1927202), 3) {
+                set(1927200, 1)
+            }
         } };
         false
-    } }
+    } } }
 }
 
 // Root 13 holds the kind and an optional one-based byte value parameter.
@@ -5336,7 +5348,7 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
             let base = f(3);
             let caps = getn(base, 2);
             must((cell(10) & caps) == caps, "missing effect for run");
-            if cell(1718784) != 0 && (caps & 4) != 0 { set(1927200, 1) };
+            if cell(1718784) != 0 && (caps & 4) != 0 && cell(1927200) != 2 { set(1927200, 1) };
             // Only the first handler is unconditional. Later steps take
             // a result payload, never the captured input of the plan.
             let d = getn(base, 3);
@@ -5386,6 +5398,10 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
 
 fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout } {
     let ret = getn(d, 3);
+    if cell(1718784) != 0 && (cell(10) & 5) == 5 && d < fnbase(cell(29)) &&
+        getn(d, 4) == 1 && call_summary(d) == 16 && straight_capture() {
+        set(1927200, 2)
+    };
     if ret == 6 && is_at(f(2), "packed_slice") {
         require(f(8) <= 33554432 && cell(17) <= sub(33554432, f(8)), "slice outside workspace", at)
     };
@@ -5885,7 +5901,7 @@ fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
             let low = put_cell(wrap_add(p, 8), cell(17));
             // A bytes argument has no scalar bounds. Save its decoded
             // extent before consuming ')' or a trailing comma.
-            if t == 3 && cell(1718784) != 0 && cell(1927200) >= 2 {
+            if t == 3 && cell(1718784) != 0 && cell(1927200) >= 3 {
                 save(8, byte_extent(add(f(2), 2)))
             }
         };
