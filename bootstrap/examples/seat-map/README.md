@@ -7,9 +7,8 @@ answer, so a party can safely retry after losing a receipt.
 
 ## Try it on Linux
 
-Run from the repository root in Bash on x64 or ARM64. The checked-in seed
-can build the example after [oarray](../../tools/oarray/) lowers the
-combined source.
+Run from the repository root in Bash on x64 or ARM64. The checked-in
+seed can compile the source files directly.
 
 ```bash
 set -euo pipefail
@@ -22,10 +21,8 @@ app=bootstrap/examples/seat-map
 seed=bootstrap/seeds/oil-$target
 inputs=("$app/row.oil" bootstrap/lib/{ascii,parse_u64}.oil "$app/main.oil")
 strict=(--must-use --strict-borrows)
-bootstrap/tools/oarray/build.sh "$tmp/oarray"
-cat "${inputs[@]}" | "$tmp/oarray" > "$tmp/lowered.oil"
-"$seed" check "${strict[@]}" "$tmp/lowered.oil"
-"$seed" build "${strict[@]}" "$tmp/lowered.oil" -o "$tmp/seat-map" --target "$target"
+"$seed" check "${strict[@]}" "${inputs[@]}"
+"$seed" build "${strict[@]}" "${inputs[@]}" -o "$tmp/seat-map" --target "$target"
 requests=(11 0 6  22 1 6  22 1 2  22 1 2  33 3 18446744073709551615  33 3 4)
 "$tmp/seat-map" "${requests[@]}"
 ```
@@ -43,17 +40,14 @@ Party 22 first asks for seats 1 and 6. Party 11 already holds seat 6,
 so seat 1 stays free. Party 22 changes the second choice to 2, then
 repeats the request. Party 33 retries after an out-of-range second choice.
 
-With a [Linux compiler source](../../oil.oil) that supports `array_set`,
-continue in the same shell to compile the original files directly.
-The same requests produce the transcript above.
+To compare with [oarray](../../tools/oarray/), continue in the same
+shell. The lowered program should print the same transcript.
 
 ```bash
-source_file=${OIL_SOURCE:-bootstrap/oil.oil}
-"$seed" check "${strict[@]}" "$source_file"
-"$seed" build "${strict[@]}" "$source_file" -o "$tmp/oil" --target "$target"
-"$tmp/oil" check "${strict[@]}" "${inputs[@]}"
-"$tmp/oil" build "${strict[@]}" "${inputs[@]}" -o "$tmp/native" --target "$target"
-"$tmp/native" "${requests[@]}"
+bootstrap/tools/oarray/build.sh "$tmp/oarray"
+cat "${inputs[@]}" | "$tmp/oarray" > "$tmp/lowered.oil"
+"$seed" build "${strict[@]}" "$tmp/lowered.oil" -o "$tmp/lowered" --target "$target"
+"$tmp/lowered" "${requests[@]}"
 ```
 
 ## How a request works
@@ -87,9 +81,8 @@ QEMU_AARCH64=/usr/bin/qemu-aarch64 bootstrap/examples/seat-map/verify.sh
 
 On ARM64 set `QEMU_X86_64` instead. Without an emulator the verifier
 builds both Linux targets and runs only the host. It tests the lowered
-program first, then builds temporary native compilers when the checkout
-has `array_set`. Set `OIL_SOURCE` to a compiler source path to require
-the native pass with that source.
+program first, then builds temporary native compilers from
+[oil.oil](../../oil.oil). Set `OIL_SOURCE` to test another compiler source.
 
 The [Python oracle](oracle.py) checks both choices against a dictionary
 before assigning either seat. It compares every receipt, stderr and exit

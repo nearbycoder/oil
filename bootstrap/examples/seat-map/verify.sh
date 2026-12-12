@@ -56,10 +56,6 @@ verify() {
 
 verify lowered "$host" ''
 if [[ -n $emulator ]]; then verify lowered "$guest" "$emulator"; fi
-if [[ -n ${OIL_SOURCE:-} ]] || grep -q '"array_set"' "$source_file"; then
-    verify native "$host" ''
-    if [[ -n $emulator ]]; then verify native "$guest" "$emulator"; fi
-else
-    echo 'Compiler predates native array_set. Set OIL_SOURCE to test a newer compiler.'
-fi
+verify native "$host" ''
+if [[ -n $emulator ]]; then verify native "$guest" "$emulator"; fi
 if [[ -z $emulator ]]; then echo "Built $guest, skipped execution (no emulator configured)"; fi
