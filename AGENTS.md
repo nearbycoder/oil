@@ -101,6 +101,12 @@ work=$(mktemp -d)
    test discovery. Validate behavior, exit status and failure paths on the
    actual target.
 
+For repeated builds of the same snapshot, pass `--cache-dir "$work/cache"`
+to [oproject](bootstrap/tools/oproject/README.md) and inspect `cache.hit`
+in its JSON. Tests still execute on a hit. For a first build after an edit,
+the [measured projects](bench/agent/project-edits-next/README.md) built
+faster without a cache.
+
 ## Pick a tool for the next edit
 
 Use the [tool index](bootstrap/tools/README.md) to choose a command and
@@ -130,15 +136,17 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
 - On Linux, use `if end > start { 42 / (end - start) } else { 0 }` with
   the same unsigned locals. A weak `>=` guard admits zero. Choose signed
   types explicitly and handle out-of-range input.
-- On Linux and Apple silicon, use [native fixed arrays](bootstrap/tests/native-arrays/README.md)
+- On Linux, Apple silicon, Windows x64 and Wasm, use
+  [native fixed arrays](bootstrap/tests/native-arrays/README.md)
   for one to eight unsigned words. `let a: [u64; 2] = [10, 32];` allows
   `a[1]`. To [update a copy](bootstrap/tests/array-with/README.md), write
   `let b = array_with(a, 1, 42);`. Now `b[1]` is 42 and `a[1]` is still 32.
   Use a literal or module constant for the index. Lower dynamic reads
   and updates or arrays of options or records with [oarray](bootstrap/tools/oarray/README.md).
   [Protocols](bootstrap/tools/oprotocol/README.md) also require lowering.
-- Keep [model replay](bootstrap/models/README.md) revisions stable across
-  fixes. Bump the revision when the meaning of events changes.
+- Keep the [model replay](bootstrap/models/README.md) name and revision
+  stable across fixes. `oagent` refuses model renames because saved replays
+  contain the name. Bump the revision when the meaning of events changes.
 - Start from a working [HTTP service with persistent storage](bootstrap/examples/notes/README.md),
   [framed sensor](bootstrap/examples/framed-sensor/README.md), [signed PCM mixer](bootstrap/examples/pcm/README.md)
   or [locked tile project](bootstrap/examples/tiles/README.md). Check the

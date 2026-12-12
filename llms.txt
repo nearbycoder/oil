@@ -184,7 +184,8 @@ Use for i in range(n) or while condition for unit loops. break and continue
 target the nearest loop and cannot cross folds or pending operands.
 A fold carries state, e.g. fold i in range(3) with n = 0 { sat_add(n,i) }.
 
-Native immutable arrays hold one through eight u64 values.
+Native immutable arrays hold one through eight u64 values. Constant reads
+and updates work on Linux, Apple silicon, Windows x64 and both Wasm modes.
     fn second(a: [u64; 2]) -> u64 { a[1] }
     fn answer() -> u64 { second([10, 42]) }
 Length is part of the type. Indices start at zero and use literals, module
@@ -274,7 +275,9 @@ oloan --deny-unknown flags possible alias writes during borrows and
 unresolved cases. Test that failed operations cannot print success.
 
 Take orepair snapshot FILE... before check --json --detail. Feed the report
-to orepair propose HASH FILE... for literal unquoting. Use ofield for one
+to orepair propose HASH FILE... to unquote a boolean or unsigned integer.
+Earlier signed, option and callback parameters are allowed. Confirm the
+reported declaration and rerun the checker. Use ofield for one
 labeled field literal. For ofield and obatch, select a private owner with
 FILE_INDEX:FUNCTION in the ordered inputs. Require status proposed. For multiple unquotes use
 ofix --snapshot HASH FILE... to recheck private copies after each edit.

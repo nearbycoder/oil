@@ -255,16 +255,24 @@ the 63-bit limit.
 
 ### Array and loan checks outside the 123 probes
 
-With the `873b4686` seeds, Linux and Apple silicon accept immutable
-[fixed arrays](../bootstrap/tests/native-arrays/) of type `[u64; N]`
-for lengths one through eight. Lengths and zero-based indices accept
-unsigned constant expressions including module constants. A local
-cannot select a slot. Each read has the full `u64` range. Both Linux
-compilers checked all 36 positions against equivalent records and
-rejected 70 invalid cases. At `be93fe4b` the native seeds also accept
-[`array_with`](../bootstrap/tests/array-with/) to replace an element
-at a constant index in a copy. Both [Wasm modes](../bootstrap/targets/wasm/#fixed-arrays)
-at `5296a5c0` support constant reads. Updates remain unsupported there.
+[Fixed arrays](../bootstrap/tests/native-arrays/) of type `[u64; N]`
+hold one to eight words. Lengths and zero-based indices accept unsigned
+constant expressions including module constants. A local cannot select
+a slot. Each read has the full `u64` range. [`array_with`](../bootstrap/tests/array-with/)
+replaces one element at a constant index in a copy. Every element of
+the original runs before the replacement, including the discarded slot.
+
+| Target | Literals and constant reads | Constant updates |
+|---|---|---|
+| Linux x64 and emulated ARM64 | At `873b4686`, each compiler checked all 36 positions against records and rejected 70 invalid cases. | At `be93fe4b`, both checked all 36 updates and 54 rejections. |
+| [Apple silicon](platform-bootstrap.md) | Ran [window.oil](../bootstrap/tests/native-arrays/window.oil) with `873b4686`. | Ran [copy.oil](../bootstrap/tests/array-with/copy.oil) with `be93fe4b`. |
+| [Wasm standalone and runtime](../bootstrap/targets/wasm/#fixed-arrays) | At `5296a5c0`, 67 of 70 native rejection messages and offsets matched. | At `655d6765`, 52 of 54 matched. The test calls the example's callback directly. |
+| [Windows x64 PE](../bootstrap/targets/windows/#fixed-arrays) | At `857cfe98`, the generators checked all 36 positions. | The third-stage compiler on Windows rebuilt 16 array programs, including ten updates, and checked 128 array rejections. |
+
+The [cross-target suite](../bootstrap/tests/array-cross/) runs 12
+programs and checks 94 rejections on both Linux targets and both Wasm
+modes. The two compiler hosts produced identical bytes for each of the
+48 images. These checks exclude the Rust reference compiler.
 
 If a function borrows one ordinary slice parameter while it may write
 through another, [strict checking](../bootstrap/tests/borrow-conflicts/)
@@ -276,12 +284,9 @@ and two in both modes. Disjoint subslices can share an origin, while
 independent descriptors can overlap without detection. Raw writes bypass
 the check.
 
-On [Apple silicon](platform-bootstrap.md), separate spot checks ran
-[window.oil](../bootstrap/tests/native-arrays/window.oil) with `873b4686`
-and [copy.oil](../bootstrap/tests/array-with/copy.oil) with `be93fe4b`.
-Both rejected [an aliased call](../bootstrap/tests/loan-views/fail/aliased_params.oil)
-in strict mode. These checks give no coverage for the Windows PE generator
-or the Rust reference compiler.
+Both Apple silicon seeds rejected
+[an aliased call](../bootstrap/tests/loan-views/fail/aliased_params.oil)
+in strict mode. The Windows and Wasm array checks do not test this rule.
 
 ## What to borrow
 
@@ -322,7 +327,7 @@ release test. The examples name observable behavior, independent of syntax.
 | Area | Baseline | Next acceptance test |
 |---|---|---|
 | Targets | [Shared tests](../bootstrap/tests/portable/) compare Linux, Apple silicon, Windows x64 on hardware and under Wine, and two Wasm modes. [Crude](../bootstrap/targets/wasm/) uses the runtime mode for interactive scenes. | Check installation and networking on each OS. Reproduce the Linux ARM64 compiler on native hardware. |
-| Project workflow | [oproject](../bootstrap/tools/oproject/) runs locked builds and pure tests on Linux and Apple silicon, with a Bash driver and Oil helpers. Its [focused runner cache](../bootstrap/tools/oproject/#reuse-a-focused-test-runner-after-an-edit) can reuse a runner after an unrelated edit. Tests always execute. | Cache unchanged declarations, report invalidation across packages and support a single native entry point without a shell driver. |
+| Project workflow | [oproject](../bootstrap/tools/oproject/) runs locked builds and pure tests on Linux and Apple silicon. It reuses verified helpers and eligible runners. Tests always execute. The [Linux replay](../bootstrap/tests/project-cache-replay/) covers interrupted writes, stricter policies and moved tests. | Reuse unchanged declarations across packages. [First cached builds](../bench/agent/project-edits-next/) after valid edits still cost 4.17–4.81 ms more than clean builds on two Linux x64 projects. Support one native entry point without a shell driver. |
 | Agent and editor support | [oagent](../bootstrap/tools/oagent/) provides locked impact queries and tested rename and record-label patches. [Detailed call errors](../bootstrap/tests/call-diagnostics/), [ofmt](../bootstrap/tools/ofmt/), [oindex](../bootstrap/tools/oindex/), [olint](../bootstrap/tools/olint/) and [odoc](../bootstrap/tools/odoc/) exist. The seeds offer [multiple diagnostics](../bootstrap/tests/multi/). Linux [olsp](../bootstrap/tools/olsp/) supports single-file hover, go-to-definition and optional diagnostics through [ocheck](../bootstrap/tools/ocheck/). The reference tool has incremental `serve`. | Add cross-file navigation, type queries, repairs, effect explanations, rename and completion to the language server. Recheck only affected declarations after an edit. |
 | Testing and debugging | Reference tests, seed model replay, assertions, native comparisons and [Linux address maps](../bootstrap/tools/oaddr/) exist. | A single seed command should discover tests, reproduce a failure, print source locations and support coverage. Extend address maps to other targets and add debug symbols and useful stack traces. Test a release and a debug build from the same package. |
 | Optimization and scale | Fast direct emission, specialized vector routines and command benchmarks. The seed accepts 4 MiB of combined source, a 16 MiB image and 64 live slots per function. | Measure compile latency, memory, image size and steady-state throughput on large packages. Compare optimization passes against the checked baseline, including ARM64 hardware and Wasm. Verify that observable effects retain their order. |

@@ -25,7 +25,11 @@ support constant-index array updates.
 * [Model replays](../bootstrap/models/#keep-replays-compatible-across-fixes)
   distinguish malformed tokens from incompatible versions, actions and
   actors. Keep the default revision for compatible changes. Bump it
-  explicitly when event meanings change.
+  explicitly when event meanings change. At `558679fc`,
+  [oagent](../bootstrap/tools/oagent/#model-replay-on-linux) refuses
+  model renames because a saved replay includes the name. A private
+  hook can still be renamed by position. Replay a saved schedule after
+  the edit because the application image omits the model runner.
 * With `--strict-borrows`, a [direct call](../bootstrap/tests/borrow-conflicts/)
   can now fail when two ordinary slice arguments share an origin. If the
   helper borrows one, move writes through the other outside that loan
@@ -108,6 +112,22 @@ This compares test identities and cannot detect a weakened assertion.
   cached command beat the old cached command in 179 of 180 pairs. The
   new clean command beat the new cached command in 179 pairs as well.
   All 28 accepted requests ran their tests. Ten skipped a runner build.
+* At `8205ec9f` cached builds reuse a verified `opack`. The
+  [locked build study](../bench/agent/project-edits/) compared 1,920
+  measurements on Linux x64. The updated driver won 227 of 240 first
+  cached builds after edits. A separate [build key study](../bench/agent/project-edits-next/)
+  at `d2731883` hashed the snapshot and context together. Against
+  `558679fc` it won 565 of 768 first requests after valid edits and 640
+  of 768 after invalid edits. Valid first requests saved 0.62–0.80 ms
+  by paired median but still cost 4.17–4.81 ms more than clean builds.
+  Warm hits beat clean builds on Protocol and lost on Diamond. All
+  empty-cache intervals included zero. Neither study timed ARM64.
+* The [cache recovery tests](../bootstrap/tests/project-cache-replay/)
+  on Linux x64 and emulated ARM64 compared fresh builds with retries
+  after interrupted helper, runner and image publication. A moved test
+  still failed its baseline. Stale permissive entries could not hide a
+  dropped result or a borrow conflict under the stricter flags. These
+  tests cover process interruption. Filesystem crashes remain untested.
 * [Multiple diagnostics](../bootstrap/tests/multi/) report at most one
   independent error per function, up to 32. Parse and dependency errors
   can stop recovery earlier. [ofix](../bootstrap/tools/ofix/) checks a
@@ -120,6 +140,9 @@ This compares test identities and cannot detect a weakened assertion.
   Changing either one invalidates an earlier diagnosis. A misspelled
   record constructor in `check --json --all` now points to the callee
   and allows an independent function to report its own error.
+  At `47ba5369`, [orepair](../bootstrap/tools/orepair/#supported-repairs-and-limits)
+  can check signed and scalar option parameters before the argument
+  being repaired. It still unquotes only boolean and unsigned literals.
 * Follow a [locked repair](../bootstrap/examples/agent-cycle/) from
   diagnostics through verification. [orename](../bootstrap/tools/orename/)
   can plan a field or local rename and verify the inverse. For recursion,
@@ -163,9 +186,9 @@ This compares test identities and cannot detect a weakened assertion.
   Only synthetic data has been scored. Independent tasks, external model
   submissions and trusted execution logs are still needed.
 
-**Next acceptance test.** Reduce the cost of the first build after a
-transitive change. Measure cold and warm costs and check every result
-against a clean build, including renamed tests and failed edits.
+**Next acceptance test.** Make the first cached build after a transitive
+change faster than a clean build. Repeat the cold and warm comparisons
+on larger projects, including renamed tests and failed edits.
 Evaluate an independently collected set of agent submissions with
 failures and refusals retained.
 
@@ -222,12 +245,21 @@ and 54 rejections and ran nine programs in three modes. The
 array between frames. Each Linux target matched 268 ten-frame runs
 and rejected six invalid inputs.
 
-Both [Wasm modes](../bootstrap/targets/wasm/#fixed-arrays) at `5296a5c0`
-support literals and constant reads. Updates remain unsupported there.
-The [shared tests](../bootstrap/targets/wasm/verify-arrays.mjs) checked
-all 36 positions and matched diagnostics on 67 of 70 native
-rejections. Wasm rejects generic and borrow syntax earlier and accepts
-one unused result that native `--must-use` rejects.
+Both [Wasm modes](../bootstrap/targets/wasm/#fixed-arrays) added literals
+and constant reads at `5296a5c0` and `array_with` at `655d6765`. The
+[shared tests](../bootstrap/targets/wasm/verify-arrays.mjs) covered
+all 36 positions and matched native messages and byte offsets for 67
+of 70 read and literal rejections and 52 of 54 update rejections.
+Wasm rejects generic or borrow syntax earlier and accepts unused
+result bindings that native `--must-use` rejects. The Wasm examples
+replace the callback with a direct call.
+
+In the separate [array comparison](../bootstrap/tests/array-cross/),
+the two Linux compiler hosts matched all 48 images byte for byte.
+Each host ran 12 programs and checked 94 rejections per Linux
+target and Wasm mode. The [Windows PE tests](../bootstrap/targets/windows/#fixed-arrays)
+at `857cfe98` checked all 36 positions for reads and updates and 128
+array diagnostics. The Windows compiler rebuilt all 16 array programs.
 
 [Callbacks](../bootstrap/tests/callbacks/) take named pure functions
 with fixed signatures. They cannot capture local variables. Both Linux
@@ -343,6 +375,15 @@ handles for stale uses after resets or release. At `be265c92` its
 [contract table](../bootstrap/tools/oresource/model.oil) recognizes the
 revised ownership helpers. Unknown paths still require review.
 
+On both Linux targets [oguard](../bootstrap/tools/oguard/#native-arrays)
+matched `--must-use` on 456 functions, 233 boolean folds and 58
+loop index programs. It also checked 24 array evaluation orders. Every
+literal element runs, even if a read selects another slot. The whole
+receiver of `array_with` runs before its replacement. The effect, lint,
+loan and resource tools follow calls inside these expressions. An array
+read used as a slice offset can still cause a conservative conflict.
+`oresource` reports an unknown handle for a key read from an array.
+
 [oeffects](../bootstrap/tools/oeffects/) traces inferred capabilities
 through a closed bundle. At `288faf95`,
 [`oeffects --diff`](../bootstrap/tools/oeffects/#gate-an-edit-against-a-prior-snapshot)
@@ -372,10 +413,17 @@ failures. It checks 26 joins and 49 handle retirements, including one
 loan ended early. The caller handles retries and resources
 outside the scope. Cleanup cannot run after a trap or process exit.
 
+At `bdc8b82e` an [independent model](../bootstrap/tests/task-retirement/)
+matched 566 traces per Linux target. Each target ran 6,542 polls and saw
+1,132 joins across success, failure, timeout and cancellation. Cleanup
+retired 3,316 handles and callers ended 56 loans early. Five injected
+faults were detected. The tests use simulated ticks and eventually
+release outside readers. A permanently blocked cleanup remains untested.
+
 **Next acceptance test.** Reject dropped results, escaping references,
 write conflicts and use after reset in the compiler, including through
-calls. Demonstrate bounded cancellation and exactly-once release on
-success, failure and deadline expiry.
+calls. Check cancellation and exactly-once release with real deadlines,
+including a reader that never releases a loan.
 
 ## 4. Compiler and runtime performance
 
@@ -549,6 +597,27 @@ A separate comparison against `65061691`, before lexical callback
 tracking, measured a 5.82% improvement for x64 output and 6.42% for
 ARM64 output. The refreshed seeds were outside this study.
 
+Three [hosted Linux x64 runs](../bench/#general-commands) at `d3b55c5d`
+recorded lower Oil wall medians in 33 of 33 comparisons with Blood and
+32 of 33 with native tools. The exception against GNU du was inconclusive.
+The [third run](../bench/results/command-gaps.md) crossed the 5% slowdown
+threshold on nine workloads against the previous study. Load varied
+sharply and file discovery used one worker throughout.
+
+In three [freestanding runs](../bench/#self-hosted-tools-on-linux-x64)
+at `caa5c363`, Oil won 942 of 1,023 pairs against Blood and 979 against
+native tools. The paired intervals favored Oil in 65 of 66 comparisons.
+Apparent disk usage against GNU du was inconclusive in run three.
+All eleven Oil wall medians in that run rose against the earlier study.
+
+Two follow-ups paired the `e3054759` and `caa5c363` builds on warm inputs.
+The [stream repeat](../bench/agent/stream-controls/) used 256 pairs per
+workload. CSV summation slowed 0.71%, losing 176 pairs. TSV summation
+and both JSON queries improved. The three searches were inconclusive.
+For [directory walks](../bench/agent/walk-controls/) on tmpfs and Btrfs,
+all eight intervals included zero across 1,024 pairs. These comparisons
+cover whole builds on shared Linux x64 hardware.
+
 In [two physical Apple M6 runs](../bench/agent/apple-tools/) at
 `fbf7c9ff`, eight commands ran 17 workloads against macOS tools.
 Oil had lower medians on 14 workloads in each run. Reading the last
@@ -557,13 +626,26 @@ used 31 pairs per workload. There was no Blood executable for this host.
 The [updated comparison](../bench/agent/apple-tools/updated.md) and
 [repeat](../bench/agent/apple-tools/updated-repeat.md) at `e19e7308`
 favored Oil on 16 of 17 paired workloads. The last 1,000 lines had
-an inconclusive interval in each run. The [site](https://nearbycoder.github.io/oil/?suite=apple#benchmarks)
-shows all four runs.
+an inconclusive interval in each run.
+
+The [19-workload runs](../bench/agent/apple-tools/#adding-line-and-byte-counts)
+added line and byte counts. At `6a275ad8`, counting bytes took 13.20%
+and 17.61% longer than macOS `wc`. At `d4287493`, both
+[follow-ups](../bench/agent/apple-tools/#counting-bytes-from-the-open-descriptor)
+still favored the system command, by 5.02% and 5.46% of its runtime.
+Oil was faster on 17 workloads in each run. Tail remained inconclusive.
+The [site](https://nearbycoder.github.io/oil/?suite=apple#benchmarks)
+keeps the earlier results alongside the current comparisons.
 
 In the [million-entry study](../bench/agent/million-walk/), freestanding
 ofd used 562 KiB peak RSS at the median and returned the first full
 listing path in 0.575 ms. For a sparse search it buffered results for
 91.177 ms of the 91.259 ms walk. These are warm Linux x64 measurements.
+On a [separate 64,000-entry tree](../bench/agent/ofd-latency/),
+`ofd --stream` cut the median wait for the first sparse match from
+4.408 to 0.209 ms across 16 pairs. Completion time was inconclusive.
+Only the first record is flushed immediately.
+
 Separately, [hosted ofd](../tools/ofd/README.md#directory-workers)
 at `68d4afe5` can search directories with up to eight workers. Tests
 compare result sets at one, two and eight workers. Command execution
@@ -621,11 +703,25 @@ at `e17bd323` scales `i16` samples by `i8` gains, sums in `i32` and
 clips to `i16`. Tests cover all 65,536 sample values per channel and
 split or incomplete frames.
 
+The Linux [indexer](../bootstrap/tools/oindex/) follows references in
+array lengths and indices. [odoc](../bootstrap/tools/odoc/#native-fixed-arrays)
+preserves the declared length expression. The [formatters](../bootstrap/tools/ofmt/)
+keep array types and reads together, and [olsp](../bootstrap/tools/olsp/)
+checks diagnostic ranges across interleaved edits. At `03b051c8`
+[odescribe](../bootstrap/tools/odescribe/) read the current compiler
+and two earlier type printers on both Linux targets.
+
+The Linux verifiers for `ofmt`, `oformat`, [ofd](../bootstrap/tools/ofd/),
+[oawk](../bootstrap/tools/oawk/) and [ojq](../bootstrap/tools/ojq/)
+now apply `--must-use` and `--strict-borrows` to the complete linked
+sources. The earlier command timings retain their original build flags.
+
 The [Apple silicon runtime](../bootstrap/targets/macos/) at `e4d4a652`
 adds `packed_file_info_at` for up to 4,095 path bytes followed by NUL.
-The unmodified [owc](../bootstrap/tools/owc/) ran line and byte counts
-on Apple silicon. Its file-list alignment pass needs `/proc/self/fd/0`
-and ran in the Linux ARM64 adapter. Without procfs, owc streams counts.
+At `d4287493` [owc](../bootstrap/tools/owc/) falls back to `/dev/fd/0`
+for file-list alignment and byte counts on macOS. Apple silicon passed
+the [descriptor tests](../bootstrap/tools/owc/descriptor.py) with a file
+larger than 4 GiB, repeated input, pipe and EOF cases.
 [Native path tests](../bootstrap/targets/macos/tests/tools/cell-path.oil)
 cover both symlink modes, bounds and overlapping output.
 
@@ -640,13 +736,21 @@ Linux seeds. A separate run of [copy.oil](../bootstrap/tests/array-with/copy.oil
 checked array updates and the order of effects.
 
 The [Windows suite](../bootstrap/targets/windows/README.md#native-windows-verification-over-ssh)
-at `e4d4a652` passed 224 cases on Windows x64 and rebuilt the PE compiler twice.
-The third stage reproduced the Windows-hosted Linux compiler, which
-rebuilt both Linux seeds. The [JSON checks](../bootstrap/tests/pe-json/)
-matched six successes and 51 rejections on Windows.
+passed 224 cases at `e4d4a652`, 230 at `ee11c9af` and 240 at `857cfe98`
+on Windows x64. The last run rebuilt the PE compiler twice and checked 128 array
+rejections with the third stage. It reproduced the Windows-hosted
+Linux compiler, which rebuilt both Linux seeds. The
+[JSON checks](../bootstrap/tests/pe-json/) matched six successes and
+51 rejections on Windows.
 
-The [portable suite](../bootstrap/tests/portable/) with `873b4686`
-matched the earlier `8c1557bd` counts. Each Linux target and Apple
+The [full Wasm suite](../bootstrap/targets/wasm/verify.sh) went from
+532 modules and 3,937 rejections with fixed reads to 569 modules and
+4,064 rejections with updates. The latter run checked capacity limits
+with both Linux generators and [rebuilt the compiler](../bootstrap/examples/wasm-compiler/)
+twice under Node. Six programs matched both native targets.
+
+The [portable suite](../bootstrap/tests/portable/) with `be93fe4b`
+matched the earlier `873b4686` counts. Each Linux target and Apple
 silicon ran 27 programs and rejected 123. Linux ARM64 ran under QEMU.
 Windows x64 on hardware and under Wine ran 23 and rejected 110.
 Each Wasm mode ran 24 and rejected 110. The additional Wasm case passes
@@ -666,7 +770,7 @@ verification dependencies for parts of the matrix.
 
 ## 6. Crude compatibility
 
-With Oil at `8c1557bd` and Crude at `77ce9aab`, the [Wasm replay
+With Oil at `b82f0194` and Crude at `77ce9aab`, the [Wasm replay
 test](../bootstrap/targets/wasm/verify-gallery.mjs) compared the trees and
 104,393,728 pixels of 80 demos and 200 walkthroughs for both the original
 and edited builds. The [event test](../bootstrap/tests/gallery/) checked
