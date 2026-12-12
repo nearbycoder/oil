@@ -8,11 +8,13 @@ caller must reserve.
 | Task | Libraries |
 |---|---|
 | Decode and classify text | [UTF-8](utf8/), [Unicode properties](utf8/unicode/) |
-| Read and write data | [Byte codecs](codec/), [CSV](csv/), [DEFLATE](inflate/) |
+| Read and write data | [Byte codecs](codec/), [CSV](csv/), [DEFLATE](inflate/), [JSON](json/), [Buffered streams](streams/) |
+| Build commands and manage failures | [CLI options](cli/), [Deferred effects and retries](effect/) |
 | Track state | [Arenas](arena/), [Collections](collections/) |
 | Work with numbers and dates | [Fixed point](fixed/), [Time](time/) |
 | Handle requests and filenames | [HTTP](http/), [Paths](path/) |
 | Draw and exchange pixels | [Raster operations](raster/), [Images](image/) |
+| Simulate movement and input | [Game simulation and navigation](game/) |
 
 ## Byte and number helpers
 

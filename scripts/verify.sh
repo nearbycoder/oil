@@ -29,6 +29,7 @@ python3 bench/series.py bench/results/previous-run1.json bench/results/previous-
 python3 bench/conformance.py --baseline bench/results/conformance.json
 examples/pipelines/run.sh --check
 examples/pipelines/run.sh --oil --check
+bootstrap/examples/streams/run.sh --check
 python3 bench/report.py --cli
 bootstrap/verify.sh
 python3 bootstrap/tests/input/verify.py
@@ -52,9 +53,9 @@ bootstrap/models/lifecycle/verify.sh
 bootstrap/models/concurrency/verify.sh
 python3 -B bootstrap/examples/notes/storage/verify.py
 bootstrap/examples/notes/verify.sh
-for library in fixed utf8 codec collections csv raster time path arena inflate image http; do bootstrap/lib/"$library"/verify.sh; done
+for library in fixed utf8 codec collections csv raster time path arena inflate image http cli effect game json streams; do bootstrap/lib/"$library"/verify.sh; done
 for target in wasm windows macos; do bootstrap/targets/"$target"/verify.sh; done
-for command in ogrep ofd odu ojq oawk ofmt oindex olint odoc; do bootstrap/tools/"$command"/verify.sh; done
+for command in ogrep ofd odu ojq oawk ofmt oindex olint odoc owc ohead otail ocut ouniq opaste otr; do bootstrap/tools/"$command"/verify.sh; done
 bootstrap/reference/rebuild.sh
 dir=$(mktemp -d "$PWD/out/rebuild.XXXXXX")
 trap 'rm -rf "$dir"' EXIT

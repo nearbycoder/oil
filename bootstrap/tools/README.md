@@ -45,6 +45,45 @@ cover 735 selected cases. To check a new build against the installed native
 commands, run `python3 bench/standalone_parity.py --gaps`. These tests check
 stdout and exit status. Each tool guide describes remaining differences.
 
+## Seven streaming commands
+
+Run [the state log example](../examples/streams/run.sh) on Linux x64 or
+ARM64. It builds all seven programs in a temporary directory, skips a
+header and footer, extracts and normalizes state names, then collapses
+adjacent duplicates. Returning to a previous state starts a new visit.
+
+```sh
+bootstrap/examples/streams/run.sh
+bootstrap/examples/streams/run.sh --check
+```
+
+The first command prints five visits and the route
+`READY>RUNNING>PAUSED>RUNNING>COMPLETE`. The second compares the report
+with a fixed expected file and the same pipeline using GNU coreutils.
+The example uses a simple separator with no CSV quoting. Use the
+[CSV reader](../lib/csv/) when quoted fields are possible.
+
+| Command | Use |
+|---|---|
+| [owc](owc/) | Count lines, words, bytes and display columns |
+| [ohead](ohead/) | Take a prefix or omit a suffix by bytes or records |
+| [otail](otail/) | Read a suffix or start at a given position |
+| [ocut](ocut/) | Select field lists, byte ranges or UTF-8 characters |
+| [ouniq](ouniq/) | Group, count and filter consecutive runs |
+| [opaste](opaste/) | Merge parallel streams or join records with delimiters |
+| [otr](otr/) | Translate, delete and squeeze bytes |
+
+Each directory contains a `build.sh` that takes a new output path and
+`linux-x64` or `linux-arm64`. For example, to keep one command on x64,
+
+```sh
+mkdir -p out
+bootstrap/tools/ouniq/build.sh out/ouniq linux-x64
+printf 'red\nred\nblue\n' | out/ouniq -c
+```
+
+The guides describe buffer limits and differences from GNU behavior.
+
 ## Developer tools
 
 Use [ofmt](ofmt/) to format a source stream, [oindex](oindex/) to find

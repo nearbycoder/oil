@@ -1,0 +1,9 @@
+tick,state
+0,ready
+1,READY
+2,running
+3,running
+4,paused
+5,running
+6,complete
+7,end
