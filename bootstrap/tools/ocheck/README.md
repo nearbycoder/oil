@@ -172,6 +172,27 @@ counts toward the 64 live slots but is exempt from the 16 argument words.
 Each narrow or otherwise constrained integer parameter or result also
 uses one range pair. Both tables retain their independent 8,192-entry limits.
 
+### Results with optional successes
+
+Using [`result<option<T>,u64>`](../../tests/result-options/) as a parameter
+or return type forces a full check of every function. This applies to all
+three supported payload types, `u64`, `bool` and `bytes`. Even
+an identical repeat reports `"reused":0` with `--stats`. This holds when
+the function only returns `err(42)`. The value occupies three words, as
+does the eligible `result<[u64;2],u64>`, but the payload types differ.
+
+A local annotation alone can still allow reuse. Send this frame twice.
+
+```oil
+fn read()->u64{let r:result<option<u64>,u64>=err(8/2);match r{ok(v){1}err(e){e}}}
+fn main()->unit{let n=read();}
+```
+
+With `--stats`, the repeat reports two reused bodies. Changing `8/2` to
+`8/3` rechecks only `read`. Replacing `err(8/3)` with `ok(none)` or
+`ok(some(4))` introduces an excluded identifier. That frame, its repeat
+and the first undo to the previous `err` version all report zero reuse.
+
 ### Generic record prefixes
 
 The checker parses and validates the prefix on every frame. If it consists
@@ -305,6 +326,14 @@ It fills 16 argument words and 64 live slots, then grows an index
 expression to reach the frame limit.
 It checks that callbacks, options, slices and field guards get fresh
 results across retries and edits to otherwise eligible programs.
+
+The optional result tests swap the four-byte literals `1234`, `true`
+and `"ab"`. They change the producer and consumer independently on either
+side of a `try` binding in both declaration orders. They also replay
+[lookup.oil](../../tests/result-options/lookup.oil), where a change to
+the type or effects of `label` can invalidate an unchanged caller. The
+verifier checks each rejection against the fresh diagnostic and checks
+reuse again after recovery.
 
 The [generic prefix edits](verify.py) cover reordered declarations,
 swapped type parameters and two equal-length prefixes with the same

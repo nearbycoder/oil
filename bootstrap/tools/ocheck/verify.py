@@ -267,6 +267,7 @@ def edit_cases(x64):
     yield from array_get_edits()
     yield from array_set_edits()
     yield from array_result_edits()
+    yield from option_result_edits()
     # The final callback receiver leaves cell 124 set. A subsequent
     # diagnostic must not restart the previous frame as a pending retry.
     last_receiver = b"fn main()->unit{}fn apply(f:fn()->unit)->unit{f()}"
@@ -993,6 +994,99 @@ def array_result_edits():
             (native, 0), (native, 3), (shadow, 0), (shadow, 3),
             (shadow.replace(b"b[1]", b"b[2]"), None),
         ]
+
+
+def option_result_edits():
+    # Both results occupy three words. Change just one signature at a
+    # time, without any some/none identifiers that would mask a cache hit.
+    array = b"result<[u64;2],u64>"
+    give = b"fn give()->" + array + b"{err(8/2)}"
+    take = b"fn take(r:" + array + b")->unit{match r{ok(v){}err(e){}}}"
+    main = b"fn main()->unit{let x=give();take(err(9))}"
+    control = give + take + main
+    yield control, 0
+    payloads = [
+        (b"result<option<u64>,u64>", b"1234", b"1235", b"x/2"),
+        (b"result<option<bool>,u64>", b"true", b"false", b"if x{1}else{0}"),
+        (b"result<option<bytes>,u64>", b'"ab"', b'"cd"', b"len(x)"),
+    ]
+    for result, value, changed, use in payloads:
+        for cold in [give.replace(array, result) + take + main,
+                     give + take.replace(array, result) + main]:
+            yield from [(control, 3), (cold, 0), (cold, 0), (cold.replace(b"8/2", b"8/3"), 0),
+                        (control, 0), (control, 3), (cold.replace(b"8/2", b"8/0"), None), (control, 0)]
+
+        # An err-only local needs no option constructor. Keep the scalar
+        # signatures, then introduce some or none and undo the edit.
+        local = (b"fn read()->u64{let r:" + result + b"=err(8/2);match r{ok(v){1}err(e){e}}}"
+                 b"fn main()->unit{let n=read();}")
+        yield from [(local, 0), (local, 2), (local.replace(b"8/2", b"8/3"), 1),
+                    (local.replace(b"8/2", b"8/0"), None), (local, 0)]
+        for init in [b"ok(some(" + value + b"))", b"ok(none)"]:
+            success = local.replace(b"err(8/2)", init)
+            yield from [(local, 2), (success, 0), (success, 0), (local, 0)]
+
+        # try extracts the whole option. Its type must agree with both
+        # neighbors, even when the calls and the relay never change.
+        make = b"private fn make()->" + result + b"{ok(some(" + value + b"))}"
+        relay = b"fn relay(r:" + result + b")->" + result + b"{let item=try r;ok(item)}"
+        read = (b"fn read(r:" + result + b")->u64{match r{ok(v){match v{some(x){" +
+                use + b"}none{0}}}err(e){e/2}}}")
+        call = b"fn main()->unit{let n=read(relay(make()));}"
+        for forward in (False, True):
+            parts = (make, relay, read, call)
+            source = b"".join(reversed(parts) if forward else parts)
+            absent = source.replace(b"some(" + value + b")", b"none")
+            miss = absent.replace(b"ok(none)", b"err(18446744073709551615)")
+            overflow = absent.replace(b"ok(none)", b"err(18446744073709551616)")
+            yield from [(source, 0), (source, 0), (source.replace(value, changed), 0),
+                        (absent, 0), (miss, 0), (overflow, None), (source, 0)]
+            for other, wrong, _, consume in payloads:
+                if result == other:
+                    continue
+                # All three original literals are four bytes. Replacing
+                # just the literal leaves every subsequent offset intact.
+                producer = make.replace(result, other).replace(value, wrong)
+                consumer = read.replace(result, other).replace(use, consume)
+                fixed = source.replace(result, other).replace(value, wrong).replace(use, consume)
+                yield from [(source.replace(value, wrong), None), (source, 0),
+                            (source.replace(make, producer), None), (source, 0),
+                            (source.replace(read, consumer), None), (fixed, 0), (source, 0)]
+            for bad in [
+                source.replace(b"try r;", b"try r;let again=try item;"),
+                source.replace(b"->" + result + b"{let item=try r;ok(item)}",
+                               b"->result<u64,bool>{let item=try r;ok(0)}"),
+                source.replace(b"ok(item)", b"ok(some(item))"),
+                source.replace(b"e/2", b"e/0"),
+                source.replace(b"fn make", b"fn lost"),
+            ]:
+                yield from [(bad, None), (source, 0)]
+        yield control, 0
+
+    # Follow both tags through a local. The unchanged division depends
+    # on the exact payload bound in this frame.
+    known = (b"fn main()->unit{let r:result<option<u64>,u64>=ok(some(7));"
+             b"match r{ok(v){match v{some(n){let x=42/n;}none{}}}err(e){}}}")
+    yield from [(known, 0), (known.replace(b"7", b"6"), 0),
+                (known.replace(b"7", b"0"), None), (known, 0)]
+
+    # The real lookup combines two try bindings, a generic row and all
+    # three payloads. Edit the leaf of the forward call chain in isolation.
+    lookup = (Path(__file__).resolve().parents[2] / "tests/result-options/lookup.oil").read_bytes()
+    edited = lookup.replace(b'"sample"', b'"edited"')
+    assert edited != lookup
+    flag = edited.replace(b"fn label() -> bytes", b"fn label() -> bool").replace(b'"edited"', b"true")
+    yield from [(lookup, 0), (lookup, 0), (edited, 0), (flag, None), (edited, 0)]
+    for old, new in [
+        (b"fn label() -> bytes needs { stdout }", b"fn label() -> bytes needs { stdout, args }"),
+        (b"try lookup(i)", b"try enabled"),
+        (b"some(len(value))", b"some(value)"),
+        (b"option<bool>, u64", b"option<bool>, bool"),
+        (b"option<bytes>", b"option<option<bytes>>"),
+        (b"ok(some(false))", b'ok(some("bad"))'),
+    ]:
+        yield from [(edited.replace(old, new, 1), None), (edited, 0)]
+    yield from [(control, 0), (control, 3)]
 
 
 def token_count_edits(x64):
