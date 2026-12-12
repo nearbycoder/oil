@@ -1,5 +1,6 @@
 """Exercise the optional listener, launcher, and versioned LSP notifications."""
 from contextlib import contextmanager
+from importlib import import_module
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,9 @@ import tempfile
 
 from verify import changed, closed, finish, init, mib, opened, parse, point, query, rpc, span, uri
 from result_options import option_result_edits
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
+ownership = import_module("ownership-probes.programs")
 
 folder, host, emulator, other = sys.argv[1:]
 targets = [(host, [])] + ([(other, [emulator])] if emulator else [])
@@ -121,6 +125,8 @@ def stream(checker, regular, compiler):
     cases.extend(text for _, _, text, _ in array_set_edits())
     warm = len(cases)
     cases.extend(text for _, _, text, _ in loan_edits(strict=False))
+    cases.extend(text for _, _, text, _ in ownership_edits(strict=False))
+    cases.extend([edit, edit])
     messages = [packet(text) for text in cases]
     expected = subprocess.check_output([*regular, "--stats", label], input=b"".join(messages),
                                        timeout=15).splitlines(keepends=True)
@@ -128,6 +134,8 @@ def stream(checker, regular, compiler):
     # Establish actual body reuse before the record prefix arrives. Later
     # reuse counts may change, but every reply must still agree with stdio.
     assert [json.loads(line)["reused"] for line in expected[warm:warm + 3]] == [0, 2, 1]
+    # A fresh ordinary body cache can warm up again after the ownership probes.
+    assert [json.loads(line)["reused"] for line in expected[-2:]] == [0, 2]
     # The listener and stdio checker share reuse code. Compare each edit
     # with an independent compiler process, allowing only the exact hit count.
     with tempfile.TemporaryDirectory() as tmp:
@@ -567,6 +575,40 @@ def loan_edits(strict):
         yield path, version, text, result
 
 
+def ownership_edits(strict):
+    # Use the same live-loan mutations and disjoint repairs as the runtime probes.
+    programs = {case.name: case.program() for case in ownership.cases()}
+    pairs = [
+        ("transfer.capture-1", "transfer.capture-3", "capture_end"),
+        ("transfer.capture-2", "transfer.capture-3", "capture_end"),
+        ("indirect.deferred-15", "indirect.deferred-18", "run"),
+        ("payload.record-15", "payload.record-18", "poke"),
+        ("payload.enum-15", "payload.enum-18", "poke"),
+        ("payload.guard-15", "payload.guard-18", "poke"),
+        ("slice.result-overlap", "slice.result-disjoint", "edit"),
+    ]
+    assert len({conflict for conflict, _, _ in pairs}) == 7
+    peer = uri.replace("🌱", "🌲")
+    versions = {uri: 0, peer: 0}
+    for conflict, repair, call in pairs:
+        # Leave one error open while its peer succeeds and fails twice
+        # (escaped and literal Unicode), then repair each URI independently.
+        for path, name in [(uri, conflict), (peer, repair), (peer, conflict),
+                           (peer, conflict), (uri, repair), (peer, repair)]:
+            # The final marker selects capture_end or the call in main.
+            before, after = programs[name].rsplit("@", 1)
+            assert after.startswith(call + "("), (name, after)
+            before = before.replace("@", "")
+            if path == peer:
+                lines, line = before.rsplit("\n", 1)
+                before = lines + '\r\n    let label = "α🌱";' + line
+            result = 0
+            if strict and name == conflict:
+                result = ("write overlaps borrowed slice", len(before.encode()))
+            versions[path] += 1
+            yield path, versions[path], before + after, result
+
+
 def published_edits(server, checker, compiler, edits, encodings=("utf-16",), *,
                     flags=(), launcher=False, navigation=None):
     data = b""
@@ -588,8 +630,10 @@ def published_edits(server, checker, compiler, edits, encodings=("utf-16",), *,
                 issue, = issues
                 if isinstance(result, tuple):
                     result, byte = result
-                    assert issue["byte"] == byte, (path, version, byte, issue)
+                    assert issue["byte"] == issue["combinedByte"] == byte, (path, version, byte, issue)
                 assert issue["message"] == result, (path, version, issue)
+            else:
+                assert issues == [], (path, version, issues)
             answers = []
             if navigation:
                 for doc, method, position, expected in navigation[path, version]:
@@ -746,6 +790,7 @@ for target, runner in targets:
     server = [*runner, Path(folder, target)]
     checker = [*runner, Path(folder, "checker-" + target)]
     compiler = [*runner, Path("seeds", "oil-" + target).resolve()]
+    rebuilt = [*runner, Path(folder, "oil-" + target).resolve()]
     stats_checker = [*checker, "--stats"]
     rejected_flags(server, checker, launcher=not runner)
     stream(stats_checker, [*runner, Path(folder, "ocheck-" + target)], compiler)
@@ -769,6 +814,8 @@ for target, runner in targets:
         edits, navigation = option_result_edits(strict=bool(flags))
         published += (published_edits(server, checker, compiler, marked_edits(edits),
                                       flags=flags, launcher=not runner, navigation=navigation),)
+        published += (published_edits(server, checker, rebuilt, ownership_edits(strict=bool(flags)),
+                                      ("utf-16", "utf-8", "utf-32"), flags=flags, launcher=not runner),)
     if edit_reference is None:
         edit_reference = published
     assert published == edit_reference, "edited diagnostics differ between targets"

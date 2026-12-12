@@ -9,6 +9,8 @@ esac
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 for target in "$host" "$other"; do
+    # The listener embeds oil.oil, whose loan checks can be ahead of the seeds.
+    "seeds/oil-$host" build oil.oil -o "$tmp/oil-$target" --target "$target"
     "seeds/oil-$host" build tools/olsp/prepare.oil -o "$tmp/prepare-$target" --target "$target"
     python3 -B tests/targets/check_elf.py "$target" "$tmp/prepare-$target"
     tools/olsp/build.sh "$tmp/$target" "$target"

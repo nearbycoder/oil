@@ -320,6 +320,16 @@ verify the first error byte, versioned UTF-16 ranges and recovery through
 the launcher. Three snapshots fail in both modes. Strict checking rejects
 eight more, including six overlapping writes.
 
+The [ownership replay](../../tests/ownership-probes/) pairs seven writes
+with disjoint repairs. One URI uses the original programs. The other adds
+a CRLF and Unicode before the call, then repeats the error with escaped
+and literal text. All 42 snapshots pass ordinary checking. Strict checking
+rejects 21 at `capture_end`, `run`, `poke` or `edit`. The verifier rebuilds
+the compiler from the same [oil.oil](../../oil.oil) as the listener for
+each target. It compares replies with fresh checks, verifies the marked
+byte and published ranges in all three encodings, and checks that ordinary
+body reuse resumes after the replay. Strict sessions keep reuse at zero.
+
 The [optional result replay](result_options.py) checks 41 snapshots in
 both ordinary and strict sessions against fresh seed diagnostics. After
 each edit it requests symbols, definitions and hovers in every open
