@@ -86,7 +86,9 @@ fn option(word: bytes) -> bool needs { args, native, fs } {
         let flag = byte_or(word, 0, 0) == 45 && !equal(word, "-");
         if flag {
             // This implementation always counts bytes, including in UTF-8.
-            if !equal(word, "-b") && !equal(word, "--characters-as-bytes") {
+            let csv = equal(word, "-k") || equal(word, "--csv") || equal(word, "-bk") || equal(word, "-kb");
+            if csv { store(330, 1) };
+            if !csv && !equal(word, "-b") && !equal(word, "--characters-as-bytes") {
                 let kind = option_kind(word);
                 if kind != 70 && kind != 118 && kind != 101 && kind != 102 { invalid("oawk unknown option at argument") };
                 let offset = cell(320);
@@ -543,10 +545,23 @@ fn paragraph_byte(c: u64) -> unit needs { native, stdout } {
     }
 }
 
+// Quote parity tracks embedded line feeds across arbitrary pipe reads.
+// Delay a CR for one byte so CRLF normalization also covers quoted fields.
+fn csv_byte(c: u64) -> unit needs { native, stdout } {
+    if cell(340) != 0 && c != 10 { record_byte(13) };
+    store(340, if c == 13 { 1 } else { 0 });
+    if c != 13 {
+        if c == 34 { store(341, cell(341) ^ 1) };
+        if c == 10 && cell(341) == 0 { emit_record(10, 1) } else { record_byte(c) }
+    }
+}
+
 fn scan_buffered() -> unit needs { native, stdin, stdout } {
     store(8, 0);
     store(9, 0);
     store(336, 0);
+    store(340, 0);
+    store(341, 0);
     while cell(9) == 0 {
         match read_cells(4096, 4096) {
             ok(count) {
@@ -554,7 +569,11 @@ fn scan_buffered() -> unit needs { native, stdin, stdout } {
                     if cell(8) != 0 { emit_record(10, cell(336)) };
                     store(9, 1)
                 } else {
-                    for i in range(count & 8191) { paragraph_byte(cell(4096 + i)) }
+                    if cell(330) != 0 {
+                        for i in range(count & 8191) { csv_byte(cell(4096 + i)) }
+                    } else {
+                        for i in range(count & 8191) { paragraph_byte(cell(4096 + i)) }
+                    }
                 };
                 drain()
             }
@@ -830,7 +849,7 @@ fn scan() -> unit needs { stdin, native, stdout } {
     let fs = cell(0);
     let rs = cell(1);
     let column = cell(64);
-    if rs == 256 {
+    if cell(330) != 0 || rs == 256 {
         scan_buffered()
     } else {
         if cell(4) != 0 && cell(5) == 1 && column > 0 && column <= 1048577 && fs != 32 && fs != 256 && fs != rs {
@@ -870,6 +889,7 @@ fn main() -> unit needs { args, native, fs, stdin, stdout } {
         print("oawk [-F SEP] [-v FS|RS|OFS|ORS=SEP] [--] print [FIELD ...] [-- FILE ...]");
         print("oawk [options] sum FIELD [FIELD ...] [-- FILE ...]");
         print("oawk [options] '{ print $1, $2 }' or '{ s += $1 } END { print s }'");
+        print("Use -k or --csv to read quoted CSV records, -v RS= to read paragraphs.");
         print("Combine -e PROGRAM (--source) and -f PATH (--file) before input paths.");
         print("Use --field-separator for -F and --assign for -v. Fields always count bytes (-b).");
         print("Append filenames directly after a program, or after -- with print or sum.");

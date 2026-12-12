@@ -116,30 +116,66 @@ fn field(first: u64, end: u64) -> unit needs { native } {
     span(cell(7), first, end)
 }
 
+// Decode quoted CSV fields into the same bounded region that contains
+// the span table. A raw comma leaves at least one cell for the next span.
+// The normalized original record remains unchanged for $0.
+fn csv_fields(first: u64, end: u64) -> unit needs { native } {
+    store(337, first);
+    store(338, 1200000);
+    while cell(337) < end {
+        let quoted = cell(cell(337)) == 34;
+        if quoted { advance(337) };
+        let start = cell(338);
+        store(339, 0);
+        while cell(337) < end && cell(339) == 0 {
+            let c = cell(cell(337));
+            let next = wrap_add(cell(337), 1);
+            if (!quoted && c == 44) || (quoted && c == 34 && (next == end || cell(next) == 44)) {
+                if quoted { advance(337) };
+                store(339, 1)
+            } else {
+                store(cell(338), c);
+                advance(338);
+                if quoted && c == 34 && next < end && cell(next) == 34 { advance(337) };
+                advance(337)
+            }
+        };
+        field(start, cell(338));
+        if cell(337) < end {
+            advance(337);
+            if cell(337) == end { field(cell(338), cell(338)) }
+        }
+    }
+}
+
 fn split_record(first: u64, end: u64) -> unit needs { native } {
     store(7, 0);
     span(0, first, end);
     // Whole records and record counters do not depend on field boundaries.
     if cell(14) != 0 {
-        let length = wrap_sub(end, first);
-        let fs = cell(0);
-        if fs == 256 {
-            for i in range(length) {
-                let at = wrap_add(first, i);
-                field(at, wrap_add(at, 1))
-            }
+        if cell(330) != 0 {
+            csv_fields(first, end)
         } else {
-            let whitespace = fs == 32;
-            let paragraph = cell(1) == 256;
-            let last = fold i in range(length) with start = first {
-                let at = wrap_add(first, i);
-                let c = cell(at);
-                if c == fs || (whitespace && (c == 9 || c == 10)) || (paragraph && c == 10) {
-                    if !whitespace || start < at { field(start, at) };
-                    wrap_add(at, 1)
-                } else { start }
-            };
-            if length != 0 && (!whitespace || last < end) { field(last, end) }
+            let length = wrap_sub(end, first);
+            let fs = cell(0);
+            if fs == 256 {
+                for i in range(length) {
+                    let at = wrap_add(first, i);
+                    field(at, wrap_add(at, 1))
+                }
+            } else {
+                let whitespace = fs == 32;
+                let paragraph = cell(1) == 256;
+                let last = fold i in range(length) with start = first {
+                    let at = wrap_add(first, i);
+                    let c = cell(at);
+                    if c == fs || (whitespace && (c == 9 || c == 10)) || (paragraph && c == 10) {
+                        if !whitespace || start < at { field(start, at) };
+                        wrap_add(at, 1)
+                    } else { start }
+                };
+                if length != 0 && (!whitespace || last < end) { field(last, end) }
+            }
         }
     }
 }

@@ -115,6 +115,38 @@ def paragraph_cases():
     reject(["-vRS=", "print"], b"RT exceeds", b"a" + b"\n"*393217)
 
 
+def csv_cases():
+    import csv
+    import io
+
+    samples = [
+        b"", b"\n\n", b'a,b,\r\n"x,y","a""b","q\nz"\r\n\n"",""\n',
+        b'x,"",blue\r\n"x\r\ny",23,"red,blue"', b'"foo""",42\n',
+        b'a,"one\rpart",b\n,,""\nraw,\x00a,123\n',
+        b'"unclosed\n', b',"1,2","name"\r\n,,\n',
+        b'"q"stuff,"xx"x\n', b' , , "",hello\n',
+        b'x'*4095 + b'\r\n"y","123"\n',
+        b'x'*4094 + b',"\nq""z"\r\n\n',
+        b'x'*4093 + b',"""\n"\n"last",2',
+    ]
+    rng = random.Random(918)
+    for term in ("\r\n", "\n"):
+        stream = io.StringIO()
+        writer = csv.writer(stream, lineterminator=term)
+        for _ in range(80):
+            writer.writerow(["".join(rng.choices('abc,,"\n 01', k=rng.randrange(28)))
+                             for _ in range(rng.randrange(7))])
+        samples.append(stream.getvalue().encode())
+    for i, data in enumerate(samples):
+        args = [["-k", "--csv", "-bk", "-kb"][i % 4], "{print NR,NF,$1,$2,$3,$NF,$0}"]
+        yield args, data, args
+    for script in ["{s+=$2}END{print s}", "{print $0}"]:
+        args = ["-k", script]
+        yield args, b'"east,1","12"\r\n"west",3\r\n"q\nz","-2.5"', args
+    yield ["--csv", "print", "NF"], b"," * 1048576, ["-k", "{print NF}"]
+    reject(["--csv", "print"], b"exceeds 1 MiB", b'"'+b"x"*1048576)
+
+
 def projection_cases():
     samples = [
         ([], b""),
@@ -380,7 +412,7 @@ def streaming():
 def main():
     streaming()
     count = 0
-    for cases in [paragraph_cases, separator_cases, source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
+    for cases in [csv_cases, paragraph_cases, separator_cases, source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
         for args, data, expression in cases():
             reference(args, data, expression)
             count += 1

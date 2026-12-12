@@ -51,6 +51,11 @@ lines are skipped and a single trailing newline is removed. An internal
 newline also separates fields with a one-byte FS. Paragraph terminators
 are bounded at 384 KiB.
 
+Use `-k` or `--csv` for comma-delimited CSV. Quoted fields can include
+commas, doubled quotes and embedded newlines. CRLF becomes LF, including
+within quoted fields. The original record retains its quoting for `$0`.
+This mode overrides FS and RS. Output still uses OFS and ORS.
+
 Input can include embedded NULs. The reader accepts short pipe reads
 and emits complete records before EOF. Projection uses `read_cells`
 to read 4 KiB blocks and treats fields as spans, copying incomplete
@@ -59,8 +64,8 @@ are written in batches directly from the page. The limit is 1,048,576
 bytes per record excluding the separator. A selector can address at most
 1,048,577 fields. Larger records or invalid arguments stop with
 status 2 and a one-based diagnostic on stderr. Earlier records may
-already have been printed. Delimiters are literal, with no CSV quoting,
-regex matching or general AWK interpreter.
+already have been printed. Delimiters outside CSV are literal. Regex matching and
+a general AWK interpreter are outside this subset.
 
 ## Column totals
 
