@@ -76,7 +76,19 @@ def oracle(source):
         statements.append(f"let c=packed_set({start+135},42);let d=packed_set({start+136},64);")
         check(f"packed_find_pair({start},136,16426)", marker)
         check(f"packed_find2({start},136,16426)", marker)
+        check(f"packed_find({start},136,42)", marker)
         statements.append(f"let x=packed_set({marker},0);let y=packed_set({marker+1},0);}};")
+    # Unaligned final blocks can end exactly at the last workspace byte.
+    # Check a hit at the last valid start as well as no hit on each path.
+    statements.append("let z=packed_set(33554431,219);let w=packed_set(33554430,220);")
+    for n in range(64, 128):
+        pair = 220 + 256 * 219
+        check(f"packed_find({33554432-n},{n},219)", 33554431)
+        check(f"packed_find2({33554432-n},{n},{pair})", 33554430)
+        check(f"packed_find_pair({33554431-n},{n},{pair})", 33554430)
+        check(f"packed_find({33554432-n},{n},253)", 33554432)
+        check(f"packed_find2({33554432-n},{n},65278)", 33554432)
+        check(f"packed_find_pair({33554431-n},{n},65278)", 33554431)
     # All-zero pages fit 255 complete cache lines in one counter batch.
     for blocks in (0, 1, 254, 255, 256, 510, 511):
         for tail in range(64):
@@ -128,8 +140,14 @@ def verify():
                 if source == generated:
                     output = subprocess.check_output([*runner, exe], input=data, timeout=15)
                     assert output == expected
+                    if arch == "x64" and (emulator := os.environ.get("QEMU_X86_64")):
+                        for cpu in ("qemu64", "max,-avx2", "max"):
+                            args = [emulator, "-cpu", cpu, exe]
+                            assert subprocess.check_output(args, input=data, timeout=30) == expected, cpu
                     continue
-                for case in "get word put-end put-wrap set value dynamic dest src count find pair mask byte tail last last-pair invalid-pair count-end bad-byte".split():
+                for case in ("get word put-end put-wrap set value dynamic dest src count find pair "
+                             "mask byte tail last last-pair invalid-pair count-end bad-byte "
+                             "wide-overlap wide-overrun wide-byte wide-value").split():
                     r = subprocess.run([*runner, exe, case], capture_output=True, timeout=5)
                     assert (r.returncode, r.stdout) == (2, b""), (case, r)
                 small = bytes(range(8))

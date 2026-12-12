@@ -230,6 +230,14 @@ The pure functions `count_ones(n)`, `leading_zeros(n)` and
 `trailing_zeros(n)` return 0, 64 and 64 respectively for zero.
 See [byte and stream checks](tests/packed/bytes.oil).
 
+Linux x64 checks CPU features and OS support for saving vector state at
+startup. On supported systems `packed_find`, `packed_find2` and
+`packed_find_pair` use AVX2 for full 64-byte blocks. Other x64 systems
+use SSE2. Both paths check the complete range before reading. Set
+`QEMU_X86_64` to the emulator path when running
+`python3 bootstrap/tests/packed/verify.py` to compare the same executable
+with AVX2 enabled and disabled.
+
 ### Recoverable input and process status
 
 The following Linux input functions return `ok(value)` or `err(errno)`.

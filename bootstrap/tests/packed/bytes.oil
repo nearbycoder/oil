@@ -36,6 +36,10 @@ fn main() -> unit needs { native, args, stdin, stdout } {
     if equal(arg(0), "byte") { print(packed_mask(0, 0, 256)) };
     if equal(arg(0), "tail") { print(packed_mask(end, 1, 0)) };
     if equal(arg(0), "last-pair") { print(packed_find_pair(33554431, 1, 0)) };
+    if equal(arg(0), "wide-overlap") { print(packed_find_pair(33554368, 64, 0)) };
+    if equal(arg(0), "wide-overrun") { print(packed_find2(33554369, 64, 0)) };
+    if equal(arg(0), "wide-byte") { print(packed_find(0, 64, 256)) };
+    if equal(arg(0), "wide-value") { print(packed_find_pair(0, 64, 65536)) };
     if equal(arg(0), "last") { print(packed_pair_mask(33554431, 1, 0)) };
     if equal(arg(0), "invalid-pair") { print(packed_pair_mask(0, 1, 65536)) };
     if equal(arg(0), "count-end") { print(packed_count(33554431, 2, 0)) };
