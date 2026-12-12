@@ -6,6 +6,14 @@ open work on reusable containers, lifetime checks, edit latency, agent
 evaluation, platform parity and Crude compatibility. Keep historical
 measurements tied to the revisions that produced them.
 
+## Proposed for Oil 0.3
+
+The [0.3 proposal](oil-0.3.md) follows one application change from an
+agent's edit through a CLI, a persistent Oil service and Crude on desktop
+and the web. The [40 proposed tasks](oil-0.3.json) include dependencies,
+starting paths and acceptance tests. Ten can start independently.
+The proposal is separate from the 0.2.0 release.
+
 ## Earlier 100-item plan
 
 This round starts at [04c2886](https://github.com/nearbycoder/oil/commit/04c2886b801c80b3d5663218f284dad97fe6b955).

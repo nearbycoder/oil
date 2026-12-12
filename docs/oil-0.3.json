@@ -1,0 +1,426 @@
+{
+  "schema": "oil.roadmap.v1",
+  "release": "0.3",
+  "baseline": "v0.2.0",
+  "baselineCommit": "7f8c078f3cdfca4fc3184e1ba5fbecab2998840d",
+  "status": "proposed",
+  "items": [
+    {
+      "id": "LANG-1",
+      "milestone": "baseline",
+      "title": "Define the package boundary",
+      "requires": [],
+      "start": "bootstrap/examples/project",
+      "acceptance": "Give public declarations a package identity. Two independent consumers distinguish private types with equal names and reject an incompatible interface."
+    },
+    {
+      "id": "SAFE-1",
+      "milestone": "baseline",
+      "title": "Model writes and resets",
+      "requires": [],
+      "start": "bootstrap/tests/ownership-probes",
+      "acceptance": "Replay the 277 existing cases. Generate independent traces for three writes, data-dependent lengths, aliasing and reuse after a reset."
+    },
+    {
+      "id": "FX-1",
+      "milestone": "baseline",
+      "title": "Account for all resource exits",
+      "requires": [],
+      "start": "bootstrap/lib/tasks",
+      "acceptance": "Inject success, timeout, early return, disconnect and partial acquisition failure. Record each acquisition and release with a deterministic schedule."
+    },
+    {
+      "id": "BUILD-1",
+      "milestone": "baseline",
+      "title": "Record clean project edits",
+      "requires": [],
+      "start": "bench/agent/project-edits-tail",
+      "acceptance": "Capture clean builds, output, maps, diagnostics and test identities for body, signature, constant, effect, dependency, rename and failed edits."
+    },
+    {
+      "id": "AGENT-1",
+      "milestone": "baseline",
+      "title": "Specify a project edit transaction",
+      "requires": [],
+      "start": "bootstrap/tools/oagent",
+      "acceptance": "Freeze a versioned request and reply with target, snapshot, stable symbol identity within that snapshot, source range, intent and preconditions."
+    },
+    {
+      "id": "EVAL-1",
+      "milestone": "baseline",
+      "title": "Freeze the independent task study",
+      "requires": [],
+      "start": "bench/agent/external",
+      "acceptance": "A separate custodian commits the task hashes, hidden tests, run roster, budgets and scoring rules before submissions. Exclude pilot tasks."
+    },
+    {
+      "id": "HOST-1",
+      "milestone": "baseline",
+      "title": "Inventory the portable core",
+      "requires": [],
+      "start": "bootstrap/agent/profile",
+      "acceptance": "Record supported feature and OS capability IDs on every backend. Each unavailable feature must have a reproducible diagnostic."
+    },
+    {
+      "id": "PERF-1",
+      "milestone": "baseline",
+      "title": "Reproduce the release comparison",
+      "requires": [],
+      "start": "bench/agent/commands-passes",
+      "acceptance": "Verify the tagged image hashes, peer versions, test inputs, output bytes and exit codes. Preserve the release measurements and their execution order."
+    },
+    {
+      "id": "APP-1",
+      "milestone": "baseline",
+      "title": "Define the transit replay",
+      "requires": [],
+      "start": "bootstrap/lib/game",
+      "acceptance": "Freeze event format, IDs, stable ordering, validation and integer ticks. A recorded seed generates the same 10,000 events twice."
+    },
+    {
+      "id": "DIST-1",
+      "milestone": "baseline",
+      "title": "Measure installation dependencies",
+      "requires": [],
+      "start": "bootstrap/tools/oilbox",
+      "acceptance": "Describe which commands work offline with only the installed artifacts on each supported OS. Record every remaining external process and library requirement."
+    },
+    {
+      "id": "LANG-2",
+      "milestone": "playable",
+      "title": "Compose containers and results",
+      "requires": [
+        "LANG-1",
+        "HOST-1"
+      ],
+      "start": "bootstrap/tests/option-arrays",
+      "acceptance": "A generic record of optional values crosses a package boundary inside a typed result. Distinguish none, zero and an invalid index on successful and failed reads."
+    },
+    {
+      "id": "LANG-3",
+      "milestone": "playable",
+      "title": "Specify large value layout",
+      "requires": [
+        "LANG-1",
+        "HOST-1"
+      ],
+      "start": "bootstrap/tests/option-array-cross",
+      "acceptance": "Compare tag size, alignment and copy order across value sizes on both sides of the current eight-word boundary. Return a typed diagnostic for infinite layout."
+    },
+    {
+      "id": "SAFE-2",
+      "milestone": "playable",
+      "title": "Track lifetime facts through helpers",
+      "requires": [
+        "SAFE-1"
+      ],
+      "start": "bootstrap/tests/helper-chains",
+      "acceptance": "Reject a third overlapping store and a write through a forwarded alias. Disjoint writes remain usable. Unknown summaries cannot silently erase a possible conflict."
+    },
+    {
+      "id": "SAFE-3",
+      "milestone": "playable",
+      "title": "Check arena resets and scoped access",
+      "requires": [
+        "SAFE-1"
+      ],
+      "start": "bootstrap/lib/regions",
+      "acceptance": "Reject stale views after reset and escaping local borrows. A dynamic range can be checked and split into two reusable disjoint regions with an explicit failure path."
+    },
+    {
+      "id": "FX-2",
+      "milestone": "playable",
+      "title": "Guarantee scoped cleanup",
+      "requires": [
+        "FX-1",
+        "SAFE-1"
+      ],
+      "start": "bootstrap/lib/owned",
+      "acceptance": "Replay each FX-1 exit from nested scopes. Verify that every acquired resource is released exactly once and a failed acquisition is never released."
+    },
+    {
+      "id": "BUILD-2",
+      "milestone": "playable",
+      "title": "Expose actual dependency invalidation",
+      "requires": [
+        "BUILD-1",
+        "LANG-1"
+      ],
+      "start": "bootstrap/tests/project-cache-replay",
+      "acceptance": "Report precisely which declarations and downstream consumers changed across the entire frozen edit corpus. Record the invalidation reason for each."
+    },
+    {
+      "id": "AGENT-2",
+      "milestone": "playable",
+      "title": "Share project context across clients",
+      "requires": [
+        "AGENT-1",
+        "LANG-1"
+      ],
+      "start": "bootstrap/tools/osession",
+      "acceptance": "Headless and editor clients see identical types, effects, symbol locations and test membership. Pagination reconstructs the full query under a token budget."
+    },
+    {
+      "id": "APP-2",
+      "milestone": "playable",
+      "title": "Ship the headless replay fixture",
+      "requires": [
+        "APP-1",
+        "LANG-2"
+      ],
+      "start": "bootstrap/examples/tiles",
+      "acceptance": "The command records, reopens and executes the transit events. Two independent replays and the Wasm core agree on all state hashes."
+    },
+    {
+      "id": "PERF-2",
+      "milestone": "playable",
+      "title": "Isolate disk launch order",
+      "requires": [
+        "PERF-1"
+      ],
+      "start": "bench/agent/million-walk",
+      "acceptance": "Compare allocated and apparent size in balanced and earlier-launch groups on varied tree depths, link counts and filesystems. Publish all intervals."
+    },
+    {
+      "id": "LANG-4",
+      "milestone": "alpha",
+      "title": "Specialize constrained generic functions",
+      "requires": [
+        "LANG-2",
+        "LANG-3"
+      ],
+      "start": "bootstrap/tests/generic-options",
+      "acceptance": "Call the same function with two legal types and reject a third unimplemented or ambiguous type. Record instance count, emitted bytes and build time."
+    },
+    {
+      "id": "LANG-5",
+      "milestone": "alpha",
+      "title": "Specify portable numeric operations",
+      "requires": [
+        "HOST-1"
+      ],
+      "start": "bootstrap/lib/float32",
+      "acceptance": "Agree on signed boundaries, checked conversions, infinities, NaNs, signed zero and subnormals. Compare native binary32 with the software library and fixed vectors."
+    },
+    {
+      "id": "FX-3",
+      "milestone": "alpha",
+      "title": "Pass typed values through service plans",
+      "requires": [
+        "FX-2",
+        "LANG-2"
+      ],
+      "start": "bootstrap/tests/typed-effects",
+      "acceptance": "Return the route type and a named error through deferred handlers. Propagate declared capabilities and preserve the error through cancellation."
+    },
+    {
+      "id": "SAFE-4",
+      "milestone": "alpha",
+      "title": "Enforce the checked profile",
+      "requires": [
+        "SAFE-2",
+        "SAFE-3",
+        "FX-2"
+      ],
+      "start": "bootstrap/tests/capture-edge",
+      "acceptance": "Review each unresolved write or delayed output across branches. Produce a disjointness proof, an explicit checked operation or a source-located refusal. Retest all stable controls."
+    },
+    {
+      "id": "BUILD-3",
+      "milestone": "alpha",
+      "title": "Reuse checked project bodies",
+      "requires": [
+        "BUILD-2",
+        "LANG-3"
+      ],
+      "start": "bootstrap/tools/oproject",
+      "acceptance": "Replay transitive changes and interrupted updates. Require clean and cached diagnostics, tests, executables and maps to agree. Refuse stale compiler, target or effect keys."
+    },
+    {
+      "id": "DIST-2",
+      "milestone": "alpha",
+      "title": "Build a native locked project driver",
+      "requires": [
+        "DIST-1",
+        "LANG-1"
+      ],
+      "start": "bootstrap/tools/opack",
+      "acceptance": "Check, build, test, format and document a vendored project offline. Reject undeclared inputs and stale locks with a package-specific report. Run without an external shell or language runtime."
+    },
+    {
+      "id": "AGENT-3",
+      "milestone": "alpha",
+      "title": "Prepare a reversible migration",
+      "requires": [
+        "AGENT-2",
+        "BUILD-2",
+        "LANG-2"
+      ],
+      "start": "bootstrap/tools/oagent",
+      "acceptance": "Propose a new field and update all consumers. Require explicit handling of absent values, changed effects and ambiguous callers. Reject stale sources and removed test names."
+    },
+    {
+      "id": "AGENT-4",
+      "milestone": "alpha",
+      "title": "Connect the editor to project diagnostics",
+      "requires": [
+        "AGENT-2",
+        "BUILD-2"
+      ],
+      "start": "bootstrap/tools/olsp",
+      "acceptance": "Return equivalent diagnostics and references for cross-file symbols, UTF-8 edits and conflicting private names. Resolve source locations using the matching executable hash."
+    },
+    {
+      "id": "APP-3",
+      "milestone": "alpha",
+      "title": "Persist and recover acknowledged events",
+      "requires": [
+        "APP-2",
+        "FX-3",
+        "SAFE-4"
+      ],
+      "start": "bootstrap/examples/notes",
+      "acceptance": "Restart a local Oil service during a partial write and replay a duplicate ID. Preserve acknowledged events exactly once. Cancel a blocked client without stalling another client."
+    },
+    {
+      "id": "APP-4",
+      "milestone": "alpha",
+      "title": "Build the desktop and browser route editor",
+      "requires": [
+        "APP-2",
+        "HOST-1"
+      ],
+      "start": "bootstrap/tests/gallery",
+      "acceptance": "Run the same recorded keyboard, text and pointer actions in Crude on desktop and in a browser. Compare state, frame and accessibility evidence at both scales."
+    },
+    {
+      "id": "PERF-3",
+      "milestone": "alpha",
+      "title": "Exercise previously unseen inputs",
+      "requires": [
+        "PERF-1"
+      ],
+      "start": "bench/agent/commands-passes",
+      "acceptance": "Retain parity for alternate JSON fields, numeric CSV forms, irregular records and real source trees. Record both strict and scalar baselines before testing optimized paths."
+    },
+    {
+      "id": "HOST-2",
+      "milestone": "beta",
+      "title": "Run the shared corpus on every backend",
+      "requires": [
+        "LANG-4",
+        "LANG-5",
+        "SAFE-4",
+        "FX-3"
+      ],
+      "start": "bootstrap/tests/portable",
+      "acceptance": "Run portable text, binary buffer, collection and stream fixtures in both Wasm modes and on each native target. Check 0.2 sources, typed layouts, missing capabilities, diagnostic spans and migration guidance."
+    },
+    {
+      "id": "DIST-3",
+      "milestone": "beta",
+      "title": "Verify an offline installation",
+      "requires": [
+        "DIST-2",
+        "HOST-2",
+        "BUILD-3"
+      ],
+      "start": "bootstrap/tests/guide-portable",
+      "acceptance": "From fresh directories install and use the declared tools, test a locked application and reproduce per-target binaries. Record remaining OS facilities and every external dependency."
+    },
+    {
+      "id": "BUILD-4",
+      "milestone": "beta",
+      "title": "Measure latency after a transitive edit",
+      "requires": [
+        "BUILD-3",
+        "AGENT-4"
+      ],
+      "start": "bench/agent/project-edits-tail",
+      "acceptance": "Compare first-edit versus clean builds on frozen graphs. Report per-class paired intervals and the editor's 95th percentile. Keep regressions, stale-cache failures and failed edits in the results."
+    },
+    {
+      "id": "APP-5",
+      "milestone": "beta",
+      "title": "Perform the route migration end to end",
+      "requires": [
+        "AGENT-3",
+        "APP-3",
+        "APP-4",
+        "BUILD-3"
+      ],
+      "start": "bootstrap/examples/project",
+      "acceptance": "Use one transaction to add the speed limit. Demonstrate legacy events, zero, invalid inputs, an interrupted apply, exact rollback and a replay after restart on all declared clients."
+    },
+    {
+      "id": "EVAL-2",
+      "milestone": "beta",
+      "title": "Score unseen changes",
+      "requires": [
+        "EVAL-1",
+        "AGENT-3",
+        "AGENT-4",
+        "DIST-2"
+      ],
+      "start": "bench/agent/external",
+      "acceptance": "Run the frozen roster including missing, failed and refused attempts. Report behavior, time, tokens and uncertainty by task. Separate new features from common tasks."
+    },
+    {
+      "id": "PERF-4",
+      "milestone": "beta",
+      "title": "Measure real ARM64 and x64",
+      "requires": [
+        "PERF-2",
+        "PERF-3",
+        "DIST-2"
+      ],
+      "start": "bench/agent/commands-passes",
+      "acceptance": "Publish paired timings for pinned Oil, Blood and native programs on available physical hosts. Separate unsupported comparisons and emulation. Report launch-order splits and correctness."
+    },
+    {
+      "id": "APP-6",
+      "milestone": "beta",
+      "title": "Validate Crude and event replay",
+      "requires": [
+        "APP-5",
+        "HOST-2"
+      ],
+      "start": "bootstrap/tests/gallery",
+      "acceptance": "Compare unchanged Crude with the 0.2 pin and candidate on every available scene and input. Run the same 10,000-event simulation on all declared targets. Preserve the first divergent event."
+    },
+    {
+      "id": "RC-1",
+      "milestone": "candidate",
+      "title": "Freeze the exact release artifacts",
+      "requires": [
+        "DIST-3",
+        "BUILD-4",
+        "EVAL-2",
+        "APP-6",
+        "PERF-4"
+      ],
+      "start": "scripts/verify.sh",
+      "acceptance": "Self-rebuild twice per supported compiler host. Check clean builds, lockfiles and all binaries, system dependencies, fallback paths and documented limitations."
+    },
+    {
+      "id": "RC-2",
+      "milestone": "candidate",
+      "title": "Verify performance on the candidate",
+      "requires": [
+        "RC-1"
+      ],
+      "start": "bench/agent/commands-passes/gate.py",
+      "acceptance": "Repeat the required two runs and the controls on the exact strict binaries. Check peer versions and output equivalence. Block approval if a required interval includes zero or a measured image changes."
+    },
+    {
+      "id": "RC-3",
+      "milestone": "candidate",
+      "title": "Verify the release and migration guide",
+      "requires": [
+        "RC-2"
+      ],
+      "start": "scripts/pages.sh",
+      "acceptance": "From an isolated staging build verify manifests, hashes, offline installs, sample projects, rollback and a second previously unseen edit. Publish results and open limitations for a separate release decision."
+    }
+  ]
+}
