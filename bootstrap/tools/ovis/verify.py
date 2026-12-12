@@ -27,9 +27,11 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def check(project, status=0, codes=(), *, here=False, public=None):
+def check(project, status=0, codes=(), *, here=False, public=None, direct=False):
     global checks
     args = ["check"]
+    if direct:
+        args.append("--direct-imports")
     if public is not None:
         args.extend(["--public-needs", public])
     if not here:
@@ -46,6 +48,7 @@ def check(project, status=0, codes=(), *, here=False, public=None):
         assert len(rows) == 1 and "modules" not in obj, obj
         return obj
     assert obj.get("publicNeeds") == public
+    assert obj.get("directImports") is (True if direct else None)
     graph = json.loads(run([pack, "graph-locked", project]))
     assert obj["manifestSha256"] == graph["manifestSha256"] == sha(project / "Oil.pack")
     assert len(obj["modules"]) == len(graph["modules"])
@@ -198,6 +201,75 @@ def policies(p):
     check(p, 1, ["undeclared_dependency"])
     make(p, {}, manifest.replace("dep b", "dep b\ndep c"))
     check(p)
+
+
+def direct_imports(p):
+    # Both the compiler and the default visibility check accept a name
+    # reached transitively. Inspect even a call in a disabled branch.
+    lib = ("// ovis export Zero\n// ovis export signed\nconst Zero:u64=0;"
+           "fn signed(n:i64)->i64{n}export fn answer()->u64{42}")
+    mid = "use lib;export fn middle()->u64{answer()}"
+    app = """use mid;
+// use lib;
+fn main()->unit needs{stdout}{
+    let s="use lib;";
+    let y:i64=signed(-3);
+    if false {print(answer())}else{print(middle())};
+    let z=Zero;
+}"""
+    make(p, {"src/app.oil": app, "src/mid.oil": mid, "src/lib.oil": lib})
+    compiled(p)
+    run([seed, "check", p / "src/app.oil"])
+    check(p)
+    rows = check(p, 1, ["missing_import"] * 3, direct=True, public="pure")["diagnostics"]
+    assert [(r["name"], r["kind"]) for r in rows] == [
+        ("signed", "call"), ("answer", "call"), ("Zero", "const")]
+    assert all(r["file"] == "src/app.oil" and r["target"]["file"] == "src/lib.oil" for r in rows)
+    (p / "src/app.oil").write_text("use // dependency\r\n lib ;use lib;\n" + app)
+    check(p, 2, ["lock_mismatch"], direct=True)
+    lock(p)
+    compiled(p)
+    allowed = check(p, direct=True, public="pure", here=True)
+    for cmd in commands:
+        assert json.loads(run(cmd + ["check", "--public-needs", "pure", "--direct-imports", p])) == allowed
+
+    # Mere presence in Oil.pack, or an import in the reverse direction,
+    # cannot supply the missing edge. Filename order is irrelevant.
+    app = "fn f(on:bool)->u64{if on{answer()}else{0}}fn main()->unit{let v=f(false);}"
+    for header in ("", "use app;"):
+        for order in (["app.oil", "lib.oil"], ["lib.oil", "app.oil"]):
+            files = {"lib.oil": header + "export fn answer()->u64{42}", "app.oil": app}
+            make(p, {name: files[name] for name in order})
+            compiled(p)
+            check(p)
+            row, = check(p, 1, ["missing_import"], direct=True)["diagnostics"]
+            assert (row["file"], row["target"]["file"], row["caller"]) == ("app.oil", "lib.oil", "f")
+
+    # Type sites, callbacks and projections use the same edge as calls.
+    data = ("// ovis export Data\nrecord Data(value:u64);"
+            "export fn plus(n:u64)->u64{wrap_add(n,1)}")
+    use = ("fn apply(op:fn(u64)->u64,n:u64)->u64{op(n)}"
+           "fn read(x:Data)->u64{apply(plus,x.value)}fn main()->unit{let n=read(Data(1));}")
+    make(p, {"a/lib.oil": data, "a/app.oil": use})
+    compiled(p)
+    rows = check(p, 1, ["missing_import"] * 4, direct=True)["diagnostics"]
+    assert [r["kind"] for r in rows] == ["type", "callback", "member", "call"]
+    make(p, {"a/lib.oil": data, "a/app.oil": "use lib;" + use})
+    compiled(p)
+    check(p, direct=True)
+    # A same-named file in a different directory is not a sibling.
+    make(p, {"a/lib.oil": data, "b/lib.oil": "", "b/app.oil": "use lib;" + use})
+    compiled(p)
+    check(p, direct=True)
+
+    # The direct import requirement is independent of export and dep.
+    manifest = ("root a\npackage a\ndep b\nsource app.oil\npackage b\ndep c\nsource mid.oil\n"
+                "package c\nsource lib.oil\n")
+    make(p, {"app.oil": app, "lib.oil": "fn answer()->u64{42}", "mid.oil": ""}, manifest)
+    compiled(p)
+    check(p, 1, ["private_reference", "undeclared_dependency", "missing_import"], direct=True)
+    make(p, {"app.oil": "use lib;" + app}, manifest)
+    check(p, 1, ["private_reference", "undeclared_dependency"], direct=True)
 
 
 def scopes(p):
@@ -456,6 +528,22 @@ def generated_graph(p):
         ordered = sorted(expected, key=lambda pair: order[int(pair[0][1:]) % 12])
         assert [(r["caller"], r["name"]) for r in result["diagnostics"]] == ordered[:64]
 
+    # Change the manifest IDs while preserving the same import graph.
+    # Every module calls all earlier functions but imports only a subset.
+    edges = {(m, k) for m in modules for k in range(m) if rng.randrange(3) == 0}
+    missing = {(f"f{m}", f"f{k}") for m in modules for k in range(m) if (m, k) not in edges}
+    for m in modules:
+        imports = "".join(f"use m{k};" for k in range(m) if (m, k) in edges)
+        calls = "".join(f"f{k}();" for k in range(m))
+        files[f"m{m}.oil"] = imports + f"// ovis export f{m}\nfn f{m}()->unit{{{calls}}}"
+    files["m11.oil"] += "fn main()->unit{f11()}"
+    for _ in range(3):
+        rng.shuffle(modules)
+        make(p, {f"m{m}.oil": files[f"m{m}.oil"] for m in modules})
+        compiled(p)
+        rows = check(p, 1, ["missing_import"] * len(missing), direct=True)["diagnostics"]
+        assert {(r["caller"], r["name"]) for r in rows} == missing
+
 
 def limits(p):
     # The largest accepted file fills the shared packager/index scratch.
@@ -467,17 +555,30 @@ def limits(p):
     dense = b"fn f()->unit{" + b"f();" * 131070 + b"}"
     make(p, {"dense.oil": dense})
     assert check(p, 1, ["reference_cycle"] * 64)["violations"] == 131070
+    # Token storage overwrites the original opack matrix during scanning.
+    make(p, {"lib.oil": "// ovis export f\nfn f()->unit{}",
+             "dense.oil": b"use lib;fn g()->unit{" + b"f();" * 131060 + b"}"})
+    assert check(p, direct=True)["references"] == 131060
     make(p, {"dense.oil": b"!" * 524289})
     check(p, 2, ["token_limit"])
     make(p, {"oil.oil": Path("oil.oil").read_bytes()})
     assert check(p)["references"] > 2000
-    make(p, {f"empty{i}.oil": "" for i in range(1023)} | {"last.oil": "fn main()->unit{}"})
+    # The last two entries use the last pair in the saved import table.
+    files = {f"empty{i}.oil": "" for i in range(1022)}
+    files.update({"lib.oil": "export fn answer()->u64{42}", "last.oil": "fn main()->unit{let x=answer();}"})
+    make(p, files)
     assert len(check(p)["modules"]) == 1024
+    check(p, 1, ["missing_import"], direct=True)
+    files["last.oil"] = "use lib;" + files["last.oil"]
+    make(p, files)
+    assert len(check(p, direct=True)["modules"]) == 1024
 
 
 for cmd in commands:
     assert run(cmd + ["--help"]).startswith(b"usage: ovis check")
-    for args in [[], ["--unlocked"], ["check", ".", "."], ["check", "--public-needs"]]:
+    for args in [[], ["--unlocked"], ["check", ".", "."], ["check", "--public-needs"],
+                 ["check", "--direct-imports", "--direct-imports"],
+                 ["check", "--direct-imports", "--public-needs"]]:
         assert json.loads(run(cmd + args, 2)) == {
             "schema": "oil.vis.v1", "ok": False, "diagnostics": [{"code": "usage"}]}
 
@@ -486,6 +587,7 @@ with TemporaryDirectory() as tmp:
     project = root / "project"
     stability(root)
     policies(project)
+    direct_imports(project)
     scopes(project)
     public_needs(project)
     modern_surfaces(project)

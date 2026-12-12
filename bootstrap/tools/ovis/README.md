@@ -6,9 +6,12 @@ to its file until the file exports it.** The gate inspects every declaration,
 including unused helpers and tests. The compiler's shared namespace and the
 behavior of existing projects are unchanged.
 
+Use `ovis check --direct-imports [DIRECTORY]` to require every reference
+to a sibling file to have a direct `use` in the referring file.
 Use `ovis check --public-needs pure [DIRECTORY]` to require an effect-free
 public interface. A comma-separated list such as `native,stdout` gives
 exported functions a [capability allowance](#check-for-new-public-capabilities).
+The two options can appear together, in either order before the directory.
 
 ## Run the ticket example
 
@@ -48,6 +51,35 @@ The diagnostic names `extra`, the call in `src/main.oil` and the private
 definition in `vendor/fare.oil`. Calling `day_fare` keeps pricing decisions
 inside the fare module. In a real project, review intentional changes to
 both the sources and the lock before accepting them.
+
+## Require direct sibling imports
+
+If `main.oil` imports `receipt.oil` and `receipt.oil` imports `tax.oil`,
+the compiler can resolve a call in `main.oil` to an exported function in
+`tax.oil`. The default visibility check also accepts that call. With
+`--direct-imports`, the call gives a `missing_import` diagnostic until
+`main.oil` adds its own `use tax;` and the lock is updated.
+
+The ticket example already imports `receipt` directly. To check that
+edge and cap public functions at `stdout`, run
+
+```bash
+"$tmp/ovis" check --direct-imports --public-needs stdout "$project"
+```
+
+* The policy checks each reference site, even inside an unused function
+  or an `if false` branch. A repeated `use` counts once. An import in
+  the reverse direction, a comment or a string literal cannot satisfy it.
+* Siblings are distinct source files in the same directory, including
+  files in separate packages. The target's basename must work as an
+  [Oil import name](../opack/#sibling-imports). For example, rename
+  `tax-rate.oil` to `tax_rate.oil` to make it importable.
+* Oil has no relative import across directories. References across
+  directories keep the export and package checks. In the example,
+  `src/main.oil` may call `day_fare` because `vendor/fare.oil` exports
+  it and the `tickets` package directly depends on `fares`.
+* Export, package dependency and direct import violations are reported
+  independently. A direct import alone never grants private access.
 
 ## Check for new public capabilities
 
@@ -106,7 +138,7 @@ fn day_fare(rides: u64) -> Fare {
   files in one package. A cross-package reference also requires a
   **direct** `dep` from the caller's package to the owner's package.
   A `use` directive determines import order and grants no access.
-  Explicit sibling imports are optional. The check follows references
+  Explicit sibling imports are optional by default. The check follows references
   even when the files meet only through `Oil.pack`.
 * Public signatures may mention only public nominal types and constants,
   even within their own file. This includes generic record instances,
@@ -140,7 +172,7 @@ defaults to `.`. All paths in the report are relative to the project.
 | Exit | Meaning | Representative diagnostic codes |
 | --- | --- | --- |
 | 0 | All checks passed | Empty array |
-| 1 | Complete analysis with violations | `private_reference`, `private_signature`, `undeclared_dependency`, `reference_cycle`, `unresolved_reference`, `unresolved_type`, `unresolved_member`, `invalid_callback`, `disallowed_capability` |
+| 1 | Complete analysis with violations | `private_reference`, `private_signature`, `undeclared_dependency`, `missing_import`, `reference_cycle`, `unresolved_reference`, `unresolved_type`, `unresolved_member`, `invalid_callback`, `disallowed_capability` |
 | 2 | No complete analysis | `usage`, `invalid_public_needs`, `project_error`, `lock_mismatch`, `dependency_cycle`, `import_cycle`, `source_limit`, `duplicate_declaration`, `invalid_export`, `unknown_export`, `duplicate_export`, `misplaced_export`, `unresolved_binding`, `shadowed_binding`, scanner and parser errors |
 
 Complete reports include `manifestSha256` and `modules` in
@@ -149,6 +181,9 @@ its `path`, `package`, original `sha256` and `exports` in declaration order.
 `declarations` counts all declarations. `references` counts resolved
 user-declaration sites, including local calls and field projections.
 A constructor label or variant shares its explicit owner's site.
+With `--direct-imports`, complete reports include `"directImports":true`.
+Each `missing_import` row identifies the reference in `file` and the
+declaration in `target.file`.
 With `--public-needs`, complete reports also include the selected
 `publicNeeds` string. A violation has kind `capability`, the function in
 `caller`, the effect in `name` and a null `target`. Named function and
@@ -173,6 +208,9 @@ colliding helper names and error output at build time. The binary uses
 opack's `graph-locked` assembly with original import tokens preserved.
 [project.oil](project.oil) saves the graph metadata before reusing the
 workspace for the index. Each source reaches its own EOF during parsing.
+With `--direct-imports`, the checker saves sibling edges from the verified
+graph before scanning. Because a dependency always precedes its importer,
+one byte per unordered pair is sufficient, at most 523,776 bytes.
 The checker uses the [olint builtin catalogue](../olint/builtins.oil).
 
 Use a trusted lock and keep the tree stable during the check and subsequent
@@ -197,8 +235,9 @@ both Linux ELF targets, runs the example and uses Python to compare the
 inventory to `opack graph-locked`, verify source coordinates and test
 visibility against a generated graph with shuffled module order. It also
 checks compiler-accepted negative controls, stale locks, shadowing,
-signature leaks, callback forwarding, constant bounds, generic records,
-option and guarded scopes, capability changes, cycles and input boundaries. Set
+signature leaks, callback forwarding, signed annotations, constant bounds,
+generic records, option and guarded scopes, direct and transitive imports,
+capability changes, cycles and input boundaries. Set
 `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to the absolute path of
 a user-mode emulator to compare both seeds' executable bytes and both
 targets' output bytes.

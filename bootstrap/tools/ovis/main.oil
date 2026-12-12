@@ -29,21 +29,30 @@ fn fail(code: bytes, index: u64, off: u64, line: u64, col: u64) -> unit needs { 
 
 fn main() -> unit needs { native, stdout, fs, args } {
     if argc() == 1 && equal(arg(0), "--help") {
-        print("usage: ovis check [--public-needs pure|CAP[,CAP...]] [DIRECTORY]");
+        print("usage: ovis check [--direct-imports] [--public-needs pure|CAP[,CAP...]] [DIRECTORY]");
         print("Check Oil.lock and module visibility. Use // ovis export NAME in a source header.");
+        print("--direct-imports requires a direct use for references to sibling files.");
         process_exit(0)
     };
-    let limited = argc() >= 2 && equal(arg(1), "--public-needs");
-    let dir = if limited { 3 } else { 1 };
-    if argc() < dir || argc() > wrap_add(dir, 1) || !equal(arg(0), "check") { invalid_input("usage") };
-    let rule = if limited { arg(2) } else { "" };
+    let direct_first = argc() > 1 && equal(arg(1), "--direct-imports");
+    let policy = if direct_first { 2 } else { 1 };
+    let limited = argc() > policy && equal(arg(policy), "--public-needs");
+    let next = if limited { wrap_add(policy, 2) } else { policy };
+    let direct_last = argc() > next && equal(arg(next), "--direct-imports");
+    let dir = if direct_last { wrap_add(next, 1) } else { next };
+    if argc() < dir || argc() > wrap_add(dir, 1) || !equal(arg(0), "check") ||
+        (direct_first && direct_last) { invalid_input("usage") };
+    let rule = if limited { arg(wrap_add(policy, 1)) } else { "" };
+    let direct = if direct_first || direct_last { 1 } else { 0 };
     project_dir(if argc() > dir { arg(dir) } else { "." });
     // Same graph and lock checks as opack graph-locked. Keep original
     // import tokens for index positions, as in snapshot-locked.
     set(22, 1);
+    set(26, direct);
     assemble(false, false, true, false, true);
     index_project();
     set(812, if limited { 1 } else { 0 });
+    set(814, direct);
     if limited { public_needs(rule) };
     references();
     complete_links();

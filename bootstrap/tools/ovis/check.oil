@@ -52,7 +52,7 @@ fn problem(code: bytes, d: u64, i: u64, to: u64) -> unit needs { native, stdout 
 }
 
 fn primitive(i: u64) -> bool needs { native } {
-    unsigned_type_at(i) || is_name(i, "bool") || is_name(i, "unit") ||
+    unsigned_type_at(i) || signed_type_at(i) || is_name(i, "bool") || is_name(i, "unit") ||
         is_name(i, "bytes") || is_name(i, "slice") || is_name(i, "result") ||
         typed_option_at(i) || callback_type_at(i)
 }
@@ -108,6 +108,9 @@ fn check_site(d: u64, i: u64) -> unit needs { native, stdout } {
             if owner(from) != owner(dest) && cell(dependency_slot(owner(from), owner(dest))) == 0 {
                 problem("undeclared_dependency", d, i, to)
             };
+            if cell(814) != 0 && missing_import(from, dest) {
+                problem("missing_import", d, i, to)
+            };
             if get(d, 12) != 0 && get(d, 12) == get(to, 12) {
                 problem("reference_cycle", d, i, to)
             }
@@ -143,6 +146,7 @@ fn module_report() -> unit needs { native, stdout } {
 
 fn check(rule: bytes) -> unit needs { native, stdout } {
     out("{\"schema\":\"oil.vis.v1\"");
+    if cell(814) != 0 { out(",\"directImports\":true") };
     if cell(812) != 0 {
         out(",\"publicNeeds\":\"");
         out(rule);

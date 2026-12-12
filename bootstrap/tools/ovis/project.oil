@@ -33,12 +33,47 @@ fn pack_abort() -> unit needs { native, stdout } {
 // After lock verification, project the graph into the gaps between oindex
 // tables. 2112000..2399999 packed bytes hold names and paths (a subset
 // of the 128 KiB manifest) and 1025 SHA-256 strings. File entries hold
-// path, owner, digest and original packed source address. Package slots
-// hold names and the dependency matrix has a cell per ordered pair.
-fn module_slot(i: u64) -> u64 { wrap_add(3303000, wrap_mul(i, 4)) }
+// path, owner, digest, original packed source address and directory
+// prefix length. Package slots hold names and the dependency matrix
+// has a cell per ordered pair.
+fn module_slot(i: u64) -> u64 { wrap_add(3303000, wrap_mul(i, 5)) }
 fn owner(i: u64) -> u64 needs { native } { get(module_slot(i), 1) }
 fn package_number(p: u64) -> u64 { wrap_sub(p, 150000) / 8 }
 fn dependency_slot(a: u64, b: u64) -> u64 { wrap_add(3320000, wrap_add(wrap_mul(a, 256), b)) }
+
+// opack's import matrix is overwritten by the scanner. In graph order
+// only the later file can import the earlier one. Save one byte per
+// unordered pair in cells 2925000..2990471, between tokens and declarations.
+fn sibling_pair(later: u64, earlier: u64) -> u64 {
+    let row = wrap_mul(later, wrap_sub(later, 1)) / 2;
+    wrap_add(23400000, wrap_add(row, earlier))
+}
+
+fn save_imports(i: u64, id: u64, key: u64) -> unit needs { native } {
+    let prefix = fold k in range(width(key)) with last = 0 {
+        if get(key, k) == 47 { wrap_add(k, 1) } else { last }
+    };
+    put(module_slot(i), 4, prefix);
+    for j in range(i) {
+        let other = module_slot(j);
+        let same_dir = get(other, 4) == prefix && fold k in range(prefix) with same = true {
+            same && get(key, k) == packed_get(wrap_add(cell(other), k))
+        };
+        // 0 different directories, 1 siblings, 2 siblings with a use.
+        let edge = if same_dir {
+            wrap_add(1, packed_get(import_edge(id, get(171000, j))))
+        } else { 0 };
+        let saved = packed_set(sibling_pair(i, j), edge);
+    }
+}
+
+fn missing_import(from: u64, dest: u64) -> bool needs { native } {
+    if from == dest { false } else {
+        if from < dest { packed_get(sibling_pair(dest, from)) != 0 } else {
+            packed_get(sibling_pair(from, dest)) == 1
+        }
+    }
+}
 
 fn save_text(key: u64, n: u64) -> u64 needs { native } {
     let at = cell(25);
@@ -85,6 +120,7 @@ fn graph_report() -> unit needs { native, stdout } {
         let key = source_token(id);
         let m = module_slot(i);
         set(m, save_text(key, width(key)));
+        if cell(26) != 0 { save_imports(i, id, key) };
         put(m, 1, package_number(source_owner(id)));
         put(m, 2, save_digest(id));
         let addr = get(161000, id);
