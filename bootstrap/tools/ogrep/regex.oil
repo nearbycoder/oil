@@ -439,19 +439,21 @@ fn regex_expand(base: u64, size: u64, pos: u64, c: u64, thread: u64) -> unit nee
 }
 
 // Only skip ahead when the queue is empty and all possible paths
-// require the same leading byte or pair. Offsets stay relative to base.
+// require one of the compiled prefixes. Offsets stay relative to base.
 fn regex_candidate(base: u64, size: u64, pos: u64) -> u64 needs { native } {
     let hint = cell(109);
     if hint == 0 || cell(112) != 0 || pos >= size { pos } else {
         let left = wrap_sub(size, pos);
         let start = wrap_add(base, pos);
-        if hint >= 65536 {
+        if hint >= 131072 {
+            wrap_sub(packed_find2(start, left, hint & 65535), base)
+        } else { if hint >= 65536 {
             let count = wrap_sub(left, 1);
             let at = packed_find_pair(start, count, hint & 65535);
             if at == wrap_add(start, count) { size } else { wrap_sub(at, base) }
         } else {
             wrap_sub(packed_find(start, left, wrap_sub(hint, 1)), base)
-        }
+        } }
     }
 }
 
@@ -1315,21 +1317,39 @@ fn regex_parse(c: u64) -> unit needs { native } {
     }
 }
 
-// A single open jump chain has no alternatives. Do not infer a prefix
-// through a split, assertion, case-folded or non-ASCII instruction.
-fn regex_hint(entry: u64) -> u64 needs { native } {
-    regex_set(109, entry);
-    while cell(regex_pc(cell(109))) == 6 {
-        regex_set(109, cell(wrap_add(regex_pc(cell(109)), 2)))
+// Follow unconditional jumps and zero-width capture markers. Cycles
+// always pass a split, which stops the walk.
+fn regex_first(entry: u64) -> u64 needs { native } {
+    regex_set(109, regex_pc(entry));
+    while cell(cell(109)) == 6 || cell(cell(109)) == 12 || cell(cell(109)) == 13 {
+        regex_set(109, regex_pc(cell(wrap_add(cell(109), 2))))
     };
-    let ins = regex_pc(cell(109));
+    cell(109)
+}
+
+fn regex_lead(ins: u64) -> u64 needs { native } {
     let first = cell(wrap_add(ins, 1));
-    if cell(ins) != 1 || first > 127 { 0 } else {
-        let next = regex_pc(cell(wrap_add(ins, 2)));
-        let second = cell(wrap_add(next, 1));
-        if cell(next) == 1 && second <= 127 {
-            65536 | first | wrap_mul(second, 256)
-        } else { wrap_add(first, 1) }
+    if cell(ins) == 1 && first < 128 { first } else { 256 }
+}
+
+// Accept a pair of possible starts only if both branches require an
+// exact ASCII byte. A nullable or case-insensitive arm disables skipping.
+fn regex_hint(entry: u64) -> u64 needs { native } {
+    let ins = regex_first(entry);
+    if cell(ins) == 5 {
+        let left = regex_lead(regex_first(cell(wrap_add(ins, 2))));
+        let right = regex_lead(regex_first(cell(wrap_add(ins, 3))));
+        if left < 128 && right < 128 {
+            131072 | left | wrap_mul(right, 256)
+        } else { 0 }
+    } else {
+        let first = regex_lead(ins);
+        if first > 127 { 0 } else {
+            let second = regex_lead(regex_first(cell(wrap_add(ins, 2))));
+            if second < 128 {
+                65536 | first | wrap_mul(second, 256)
+            } else { wrap_add(first, 1) }
+        }
     }
 }
 
