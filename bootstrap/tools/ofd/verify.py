@@ -267,6 +267,23 @@ def durations():
              ["--changed-within", "-1h"], ["--changed-before=3years"]])
 
 
+def owners():
+    write("dir/file")
+    Path("link").symlink_to("dir/file")
+    Path("broken").symlink_to("missing")
+    uid = os.getuid()
+    gid = os.getgid()
+    other_uid, other_gid = uid ^ 1, gid ^ 1
+    compare([
+        ["--owner", str(uid)], [f"-o:{gid}"], ["-o", f"{uid}:{gid}"],
+        [f"-o!{uid}"], [f"-o:!{gid}"], [f"-o!{other_uid}:!{other_gid}"],
+        [f"-o{other_uid}", f"--owner={uid}"], ["--owner=:"], ["--owner="],
+        [f"--owner=+{uid}:+{gid}"], ["-o", f"{uid}:"], ["-L", f"-o{uid}"],
+        ["-oroot"], ["-o:root"], ["-o!root:root"], ["-o!"], ["-o1:2:3"],
+        ["--owner=4294967296"], ["--owner=:!"], ["-o", "ofd-missing-user-832952"],
+    ])
+
+
 def sizes():
     for name, size in [("empty", 0), ("one", 1), ("below", 999), ("decimal", 1000),
                        ("binary", 1024), ("more", 1025), ("data/sparse", 1 << 32)]:
@@ -395,7 +412,7 @@ def benchmark():
 
 
 if __name__ == "__main__":
-    for check in [regular, matching, unicode_names, classes, formatting, path_modes, roots, dates, durations, sizes, ignores, worktrees, ordering, batches, many_stats, benchmark]:
+    for check in [regular, matching, unicode_names, classes, formatting, path_modes, roots, dates, durations, owners, sizes, ignores, worktrees, ordering, batches, many_stats, benchmark]:
         with TemporaryDirectory() as temp:
             origin = Path.cwd()
             try:

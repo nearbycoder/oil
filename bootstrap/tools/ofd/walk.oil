@@ -619,11 +619,18 @@ fn size_matches(kind: u64) -> bool needs { native, fs } {
     }
 }
 
+fn owner_matches() -> bool needs { native } {
+    let user = cell(184) == 0 || ((cell(46006) == cell(185)) == (cell(184) == 1));
+    let group = cell(186) == 0 || ((cell(46007) == cell(187)) == (cell(186) == 1));
+    user && group
+}
+
 fn entry(kind: u64, name: u64, length: u64, prefix: u64, next: u64) -> unit needs { native, fs, stdout } {
     let follow = cell(12) == 1;
     let sized = cell(90) != 0;
     let timed = cell(167) != 0;
-    let stat = timed || kind == 0 || (kind == 4 && (follow || cell(93) != 0)) ||
+    let owned = cell(188) != 0;
+    let stat = timed || owned || kind == 0 || (kind == 4 && (follow || cell(93) != 0)) ||
         (kind == 10 && (follow || sized)) || (kind == 8 && (sized || cell(19) == 1 || cell(20) == 1));
     let check_rules = cell(80) != 1100000;
     let materialized = stat || check_rules || kind == 4 || cell(101) != 0;
@@ -633,13 +640,13 @@ fn entry(kind: u64, name: u64, length: u64, prefix: u64, next: u64) -> unit need
     };
     let actual = if stat {
         if path_info(follow) { (cell(46000) / 4096) & 15 } else {
-            if kind == 10 && (!timed || (follow && path_info(false))) { 10 } else { 0 }
+            if kind == 10 && ((!timed && !owned) || (follow && path_info(false))) { 10 } else { 0 }
         }
     } else { kind };
     if !check_rules || allowed(name, length, prefix, actual == 4) {
         let selected = actual != 0 && cell(30) >= cell(5) && selected_type(actual) && extensions(name, length) &&
             (if cell(101) != 0 { full_match(wrap_add(prefix, length)) } else { matches(name, length) }) &&
-            (!sized || size_matches(actual)) && (!timed || modified_between());
+            (!sized || size_matches(actual)) && (!timed || modified_between()) && (!owned || owner_matches());
         if actual == 4 {
             let n = wrap_add(prefix, length);
             directory(n, path_value(n), selected, next)

@@ -379,6 +379,79 @@ fn time_parameter(key: bytes) -> u64 {
     }
 }
 
+// Linux ownership filters accept numeric IDs and local account names.
+// The passwd and group formats both place the numeric ID in column three.
+// This buffer can be reused for directory listings once parsing finishes.
+fn local_identity(value: bytes, start: u64, end: u64, group: bool) -> u64 needs { native, fs } {
+    let size = wrap_sub(end, start);
+    let path = if group { "/etc/group" } else { "/etc/passwd" };
+    let n = match file_read(path, 1500000, 1048576) {
+        ok(bytes_read) { bytes_read }
+        err(code) { 0 }
+    };
+    let limit = wrap_add(1500000, n);
+    set(189, 1500000);
+    set(190, 4294967296);
+    while cell(189) < limit && cell(190) > 4294967295 {
+        let pos = cell(189);
+        let name = wrap_add(pos, size);
+        let hit = name < limit && cell(name) == 58 && fold i in range(size) with yes = true {
+            yes && cell(wrap_add(pos, i)) == byte_or(value, wrap_add(start, i), 0)
+        };
+        if hit {
+            set(189, wrap_add(name, 1));
+            while cell(189) < limit && cell(cell(189)) != 58 && cell(cell(189)) != 10 { inc(189) };
+            if cell(189) < limit && cell(cell(189)) == 58 {
+                inc(189);
+                let first = cell(189);
+                set(191, 0);
+                while cell(189) < limit && decimal_digit(cell(cell(189))) && cell(191) <= 4294967295 {
+                    let digit = wrap_sub(cell(cell(189)), 48);
+                    set(191, wrap_add(wrap_mul(cell(191), 10), digit));
+                    inc(189)
+                };
+                if cell(189) > first && cell(189) < limit && cell(cell(189)) == 58 { set(190, cell(191)) }
+            }
+        };
+        while cell(189) < limit && cell(cell(189)) != 10 { inc(189) };
+        inc(189)
+    };
+    cell(190)
+}
+
+fn identity(value: bytes, first: u64, end: u64, slot: u64) -> unit needs { native, fs } {
+    set(slot, 0);
+    if first < end {
+        let invert = byte_or(value, first, 0) == 33;
+        let start = if invert { wrap_add(first, 1) } else { first };
+        require(start < end, "ofd: empty negated identity", first);
+        let digits = if byte_or(value, start, 0) == 43 { wrap_add(start, 1) } else { start };
+        let n = wrap_sub(end, digits);
+        let numeric = n > 0 && fold i in range(n) with yes = true {
+            yes && decimal_digit(byte_or(value, wrap_add(digits, i), 0))
+        };
+        let id = if numeric {
+            number(slice(value, digits, n))
+        } else { local_identity(value, start, end, slot == 186) };
+        require(id <= 4294967295, "ofd: unknown user or group", first);
+        set(slot, if invert { 2 } else { 1 });
+        set(wrap_add(slot, 1), id)
+    }
+}
+
+fn owner(value: bytes) -> unit needs { native, fs } {
+    let n = len(value);
+    require(n <= 4095, "ofd: owner argument too long", n);
+    let colon = fold i in range(n) with split = n {
+        let c = byte_or(value, i, 0);
+        require(c != 10 && c != 13 && (c != 58 || split == n), "ofd: malformed owner", i);
+        if c == 58 { i } else { split }
+    };
+    identity(value, 0, colon, 184);
+    identity(value, wrap_add(colon, 1), n, 186);
+    set(188, if cell(184) != 0 || cell(186) != 0 { 1 } else { 0 })
+}
+
 fn path_parameter(c: u64, key: bytes) -> u64 {
     if equal(key, "--search-path") { 14 } else {
         if c == 67 || equal(key, "--base-directory") { 15 } else {
@@ -391,10 +464,12 @@ fn path_parameter(c: u64, key: bytes) -> u64 {
 
 fn parameter(c: u64, key: bytes) -> u64 {
     let time = if c == 0 { time_parameter(key) } else { 0 };
-    if time != 0 { time } else { path_parameter(c, key) }
+    if c == 111 || equal(key, "--owner") { 20 } else {
+        if time != 0 { time } else { path_parameter(c, key) }
+    }
 }
 
-fn apply(op: u64, value: bytes) -> unit needs { native, clock } {
+fn apply(op: u64, value: bytes) -> unit needs { native, clock, fs } {
     if op == 1 { select_type(value) };
     if op == 2 { extension(value) };
     if op >= 3 && op <= 5 {
@@ -421,6 +496,7 @@ fn apply(op: u64, value: bytes) -> unit needs { native, clock } {
         load(128, value, 0, n)
     };
     if op == 13 { size_filter(value) };
+    if op == 20 { owner(value) };
     if op == 18 || op == 19 { date_filter(value, if op == 18 { 168 } else { 171 }) };
     if op == 16 { output_template(value) };
     if op == 17 {
@@ -506,7 +582,7 @@ fn switch(c: u64, key: bytes, index: u64) -> unit needs { native } {
     require(cell(21) == 1, "ofd: unsupported option at argument", index)
 }
 
-fn operand(op: u64, index: u64, text: bytes, offset: u64) -> unit needs { native, args, clock } {
+fn operand(op: u64, index: u64, text: bytes, offset: u64) -> unit needs { native, args, clock, fs } {
     if offset == len(text) {
         let next = wrap_add(index, 1);
         require(next < argc(), "ofd: missing option operand at argument", index);
@@ -519,7 +595,7 @@ fn operand(op: u64, index: u64, text: bytes, offset: u64) -> unit needs { native
     }
 }
 
-fn options() -> unit needs { native, args, clock } {
+fn options() -> unit needs { native, args, clock, fs } {
     set(4, 18446744073709551615);
     set(18, 18446744073709551615);
     for i in range(argc()) {

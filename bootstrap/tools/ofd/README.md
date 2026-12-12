@@ -38,6 +38,9 @@ has a broader set of options. Timings for that command do not apply here.
 - `-t` selects files, directories, symlinks, sockets, FIFOs, block or character
   devices. `-te` selects empty files or directories and `-tx` selects executable
   files. Repeat `-e` to include multiple case-insensitive extensions.
+- `-o` or `--owner` accepts `USER:GROUP` with optional sides. Prefix
+  either with `!` to invert it. Use numeric IDs or names from local
+  `/etc/passwd` and `/etc/group` files up to 1 MiB each.
 - Repeated `-S` bounds intersect. For example, `-S+1k -S-1KiB` includes
   1,000 through 1,024 bytes. Supported units run from bytes to terabytes
   or tebibytes. Overflowing sizes are rejected.
