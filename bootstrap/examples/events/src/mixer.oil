@@ -1,0 +1,88 @@
+record Mixer(level: u64[0..=5], muted: bool);
+record Level(value: u64[0..=5]);
+enum Action { SetLevel(Level), SetMuted(bool) }
+enum ClickError { Missing(u64), Disabled(u64) }
+
+fn adjust(level: u64[0..=5], id: u64) -> result<Level, ClickError> {
+    if id == 1 {
+        if level > 0 { ok(Level(level - 1)) } else {
+            err(ClickError.Disabled(id))
+        }
+    } else {
+        if id == 2 {
+            if level < 5 { ok(Level(level + 1)) } else {
+                err(ClickError.Disabled(id))
+            }
+        } else { err(ClickError.Missing(id)) }
+    }
+}
+
+// Resolve the control before checking mute so unknown IDs stay missing.
+fn on_click(state: Mixer, id: u64) -> result<Action, ClickError> {
+    if id == 3 { ok(Action.SetMuted(!state.muted)) } else {
+        let next = try adjust(state.level, id);
+        if state.muted { err(ClickError.Disabled(id)) } else {
+            ok(Action.SetLevel(next))
+        }
+    }
+}
+
+fn dispatch(state: Mixer, click: result<Action, ClickError>) -> Mixer {
+    match click {
+        ok(action) {
+            match action {
+                Action.SetLevel(next) { Mixer(next.value, state.muted) }
+                Action.SetMuted(flag) { Mixer(state.level, flag) }
+            }
+        }
+        err(problem) { state }
+    }
+}
+
+fn test_bound_action() -> bool {
+    let initial = Mixer(2, false);
+    let click = on_click(initial, 2);
+    let changed = dispatch(initial, click);
+    // Reusing the same action sets the captured level again.
+    let repeated = dispatch(changed, click);
+    initial.level == 2 && changed.level == 3 && repeated.level == 3 && !repeated.muted
+}
+
+fn test_missing_while_muted() -> bool {
+    match on_click(Mixer(2, true), 9) {
+        ok(action) { false }
+        err(problem) {
+            match problem {
+                ClickError.Missing(id) { id == 9 }
+                ClickError.Disabled(id) { false }
+            }
+        }
+    }
+}
+
+fn disabled(state: Mixer, id: u64) -> bool {
+    match on_click(state, id) {
+        ok(action) { false }
+        err(problem) {
+            match problem {
+                ClickError.Disabled(target) { target == id }
+                ClickError.Missing(target) { false }
+            }
+        }
+    }
+}
+
+fn test_endpoints() -> bool {
+    disabled(Mixer(0, false), 1) && disabled(Mixer(5, false), 2)
+}
+
+fn test_mute_round_trip() -> bool {
+    let initial = Mixer(2, false);
+    let muted = dispatch(initial, on_click(initial, 3));
+    let ignored = dispatch(muted, on_click(muted, 1));
+    let restored = dispatch(ignored, on_click(ignored, 3));
+    let lower = dispatch(restored, on_click(restored, 1));
+    muted.muted && disabled(muted, 1) && disabled(muted, 2) &&
+        ignored.level == 2 && ignored.muted && !restored.muted &&
+        restored.level == 2 && lower.level == 1
+}

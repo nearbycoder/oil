@@ -1,0 +1,66 @@
+use mixer;
+
+fn json_bool(value: bool) -> unit needs { stdout } {
+    write(if value { "true" } else { "false" })
+}
+
+fn json_state(state: Mixer) -> unit needs { stdout } {
+    write("{\"level\":");
+    write(state.level);
+    write(",\"muted\":");
+    json_bool(state.muted);
+    write("}")
+}
+
+fn trace_click(state: Mixer, id: u64) -> Mixer needs { stdout } {
+    let click = on_click(state, id);
+    write("\"id\":");
+    match click {
+        ok(action) {
+            write(id);
+            write(",\"action\":{");
+            match action {
+                Action.SetLevel(next) { write("\"setLevel\":"); write(next.value) }
+                Action.SetMuted(flag) { write("\"setMuted\":"); json_bool(flag) }
+            };
+            write("}")
+        }
+        err(problem) {
+            match problem {
+                ClickError.Missing(target) { write(target); write(",\"error\":\"missing\"") }
+                ClickError.Disabled(target) { write(target); write(",\"error\":\"disabled\"") }
+            }
+        }
+    };
+    dispatch(state, click)
+}
+
+fn replay(input: bytes) -> unit needs { stdout } {
+    write("{\"events\":[");
+    let final = fold i in range(len(input)) with state = Mixer(2, false) {
+        if i > 0 { write(",") };
+        write("{");
+        let code = byte_or(input, i, 0);
+        let next = if code < 48 || code > 57 {
+            write("\"byte\":");
+            write(code);
+            write(",\"error\":\"invalid\"");
+            state
+        } else {
+            trace_click(state, sat_sub(code, 48))
+        };
+        write(",\"state\":");
+        json_state(next);
+        write("}");
+        next
+    };
+    write("],\"final\":");
+    json_state(final);
+    print("}")
+}
+
+fn main() -> unit needs { args, stdout } {
+    if argc() == 0 { replay("231931") } else {
+        for i in range(argc()) { replay(arg(i)) }
+    }
+}
