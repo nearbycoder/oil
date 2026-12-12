@@ -6111,43 +6111,69 @@ fn group_prefixes(first: u64) -> unit needs { native, args, stdout } {
         if eat("const") { constant_declaration() } else {
             if eat("record") { record_declaration() } else { need("enum"); enum_declaration() }
         }
+    };
+    // Type parameters may not shadow constants or nominal types. Check
+    // names introduced later in the same prefix or in a sibling as well.
+    // The validated header is Name < T , U ... >, up to four parameters.
+    for i in range(cell(97)) {
+        let d = record_slot(i);
+        for j in range(record_arity(d)) {
+            let name = add(cell(d), mul(add(j, 1), 2));
+            require(find_constant(name) == 0 && record_find(name) == 0,
+                "invalid type parameter", sub(pos(name), 10000))
+        }
     }
 }
 
 // An imported file must close its own delimiters. Check while copying
 // tokens, before DFS order or prefix grouping can hide a file boundary.
 // The code emitter's scratch is idle until declaration parsing starts.
-fn module_delimiter(entry: u64, depth: u64) -> u64 needs { native, args, stdout } {
-    let p = entry / 67108864;
+fn module_delimiter(index: u64, depth: u64) -> u64 needs { native, args, stdout } {
+    let p = pos(index);
     let c = packed_get(p);
     if c == 123 || c == 40 || c == 91 {
         require(depth < 70000, "nesting limit", sub(p, 10000));
-        put(1930000, depth, p);
+        put(1930000, depth, index);
         add(depth, 1)
     } else {
         if c == 125 || c == 41 || c == 93 {
             require(depth > 0, "unexpected closing delimiter", sub(p, 10000));
-            let open = packed_get(getn(1930000, sub(depth, 1)));
+            let start = getn(1930000, sub(depth, 1));
+            let open = packed_get(pos(start));
             require(open == sub(c, if c == 41 { 1 } else { 2 }), "mismatched delimiter", sub(p, 10000));
+            // A closed effects list still requires a function body.
+            if depth == 1 && c == 125 && !(start > cell(104) && is_at(sub(start, 1), "needs")) {
+                set(104, add(index, 1))
+            };
             sub(depth, 1)
-        } else { depth }
+        } else {
+            if depth == 0 && c == 59 { set(104, add(index, 1)) };
+            depth
+        }
     }
 }
 
 fn finish_module(d: u64, copy: bool, validate: bool) -> unit needs { native, args, stdout } {
     let t = getn(d, 5);
     let end = getn(d, 6);
+    // First token after the last complete top-level declaration. Prefix
+    // grouping reuses this scratch only after the last import is copied.
+    set(104, t);
     let depth = fold i in range(sub(end, t)) with n = 0 {
         let entry = cell(token(add(t, i)));
         if copy { put(3000000, cell(84), entry); inc(84) };
         // Only one-byte punctuation tokens can be delimiters.
-        if validate && (entry & 67108863) == 33554433 { module_delimiter(entry, n) } else { n }
+        if validate && (entry & 67108863) == 33554433 { module_delimiter(add(t, i), n) } else { n }
     };
     if depth != 0 {
-        let p = getn(1930000, sub(depth, 1));
+        let p = pos(getn(1930000, sub(depth, 1)));
         let c = packed_get(p);
         stop(if c == 123 { "unclosed {" } else { if c == 40 { "unclosed (" } else { "unclosed [" } }, sub(p, 10000))
     };
+    let pending = cell(104);
+    if validate && pending < end && (is_at(pending, "fn") || is_at(pending, "export")) {
+        stop("incomplete function declaration", sub(pos(pending), 10000))
+    }
 }
 
 fn visit_module() -> unit needs { native, args, fs, stdin, stdout } {

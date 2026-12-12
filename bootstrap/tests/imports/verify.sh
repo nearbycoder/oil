@@ -96,6 +96,51 @@ for body, message in [("fn price()->u64{(7}", "mismatched delimiter"),
     assert diagnostic["file"] == str(helper) and diagnostic["byte"] == len(body) - 1
 
 
+# Balanced punctuation is insufficient. A dependency cannot obtain the
+# rest of a declaration from a sibling, even across a closed effects list.
+for header, continuation in [
+    ("fn", "main()->unit{}"),
+    ("fn main()->unit", "{}"),
+    ("export fn value()->u64", "{42}fn main()->unit{}"),
+    ("fn id<T>(x:T)->T", "{x}fn main()->unit{}"),
+    ("fn main()->unit needs{stdout}", "{print(1)}"),
+    ("fn main()->unit needs{}", "{}"),
+]:
+    prefix = "// λ\nconst N:u64=4;fn first()->unit{}\n  "
+    helper = source("helper", prefix + header + " // pending")
+    tail = source("tail", continuation)
+    # Explicit source fragments remain composable without a dependency edge.
+    check(helper, tail)
+    for rest in (continuation, "use tail;", "fn other()->unit{}"):
+        caller = source("caller", "use helper;" + rest)
+        for paths in [(caller,), (helper, caller), (caller, helper)]:
+            issue = check(*paths, status=2)
+            assert issue["message"] == "incomplete function declaration", issue
+            assert (issue["file"], issue["byte"], issue["line"], issue["column"]) == (
+                str(helper), len(prefix.encode()), 3, 3), issue
+            assert issue["combinedByte"] == issue["byte"] + (
+                0 if paths[0] == helper else caller.stat().st_size + 1), issue
+        reject(caller, "incomplete function declaration")
+
+# Reusing a type parameter in another generic declaration is legal. A
+# global constant or nominal name conflicts in either declaration order.
+box = source("box", "record Box<A, B, C, D,>(a:A,b:B,c:C,d:D);")
+entry = source("entry", "fn main()->unit{}")
+for name in "ABCD":
+    for decl in ("const %s:u64=1;", "record %s(x:bool);", "enum %s{X(u64)}"):
+        other = source("other", decl % name)
+        for first, second in [(box, other), (other, box)]:
+            caller = source("caller", f"use {first.stem};use {second.stem};fn main()->unit{{}}")
+            for paths in [(caller,), (first, second, entry)]:
+                issue = check(*paths, status=2)
+                assert issue["message"] == "invalid type parameter", issue
+                assert issue["file"] == str(box), issue
+                assert issue["byte"] == box.read_bytes().index(name.encode(), 11), issue
+            reject(caller, "invalid type parameter")
+other = source("other", "record Second<A, B>(a:A,b:B);")
+check(box, other, entry)
+check(other, box, entry)
+
 # The same leaf is reachable three times. Comments can separate tokens.
 leaf = source("leaf_2", "fn value()->u64{21}// no final newline")
 left = source("left", "use leaf_2; fn a()->u64{value()}")

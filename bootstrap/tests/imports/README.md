@@ -34,8 +34,14 @@ and `model` in file mode. Standard input has no import resolver.
 * Imports must balance braces, parentheses and square brackets in each
   file. The compiler points to the unmatched opening delimiter in that
   file. A closing delimiter in its caller cannot finish the expression.
-  Command-line fragments can still share a function. If another file
-  imports a fragment, it must balance independently in either input order.
+  An imported function also needs its own body. An effects list ending
+  in `}` alone leaves the declaration incomplete. The diagnostic points
+  to the `fn` or `export` in the original file. Command-line fragments
+  can still share a function. If another file imports a fragment, it
+  must stand on its own in either input order.
+* Generic record parameters cannot shadow global constants, records or
+  enums. The diagnostic points to the parameter in either file order.
+  Unrelated generic records may still reuse local parameter names.
 * JSON diagnostics preserve each file's original byte, line and column.
   For `combinedByte` and `sourceBytes`, explicit files come first, followed
   by dependencies in discovery order. Each separator costs one byte. The
