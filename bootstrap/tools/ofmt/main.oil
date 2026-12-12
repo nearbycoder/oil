@@ -1,12 +1,22 @@
+fn same_word(offset: u64) -> bool needs { native } {
+    let a = packed_word(wrap_add(input_base(), offset));
+    let b = packed_word(wrap_add(output_base(), offset));
+    a == b
+}
+
 // Compare complete words, then locate the first differing byte in a word
 // or the partial tail. Neither load crosses the shorter input span.
 fn first_difference() -> u64 needs { native } {
-    let n = if cell(0) < cell(2) { cell(0) } else { cell(2) };
-    while wrap_add(cell(14), 8) <= n &&
-        packed_word(wrap_add(input_base(), cell(14))) == packed_word(wrap_add(output_base(), cell(14))) {
+    let n = if cell(0) < cell(2) {
+        cell(0)
+    } else {
+        cell(2)
+    };
+    while wrap_add(cell(14), 8) <= n && same_word(cell(14)) {
         add_to(14, 8)
     };
-    while cell(14) < n && source_byte(cell(14)) == packed_get(wrap_add(output_base(), cell(14))) {
+    while cell(14) < n &&
+        source_byte(cell(14)) == packed_get(wrap_add(output_base(), cell(14))) {
         add_to(14, 1)
     };
     cell(14)
@@ -17,15 +27,23 @@ fn check_output() -> unit needs { native, stdout } {
     let changed = first != cell(0) || first != cell(2);
     if cell(13) == 1 {
         write("{\"schema\":\"oil.fmt.v1\",\"ok\":true,\"changed\":");
-        write(if changed { "true" } else { "false" });
+        write(if changed {
+            "true"
+        } else {
+            "false"
+        });
         write(",\"inputBytes\":");
         write(cell(0));
         write(",\"outputBytes\":");
         write(cell(2));
-        if changed { location(first) };
+        if changed {
+            location(first)
+        };
         print("}")
     };
-    if changed { process_exit(1) }
+    if changed {
+        process_exit(1)
+    }
 }
 
 // Only stdin is read. No argument is ever interpreted as a path.
@@ -43,10 +61,16 @@ fn main() -> unit needs { args, native, stdin, stdout, stderr } {
         let ignored = write_error("Usage: ofmt [--check] [--json] < source.oil\n");
         process_exit(2)
     };
-    if json { set(13, 1) };
+    if json {
+        set(13, 1)
+    };
     read_source();
     scan();
     groups();
     layout();
-    if checking || json { check_output() } else { flush() }
+    if checking || json {
+        check_output()
+    } else {
+        flush()
+    }
 }

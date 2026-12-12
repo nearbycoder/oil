@@ -1,9 +1,20 @@
 // Keep packed input and pending output disjoint. Cell 0 stores the input
 // length, cell 1 the lexer cursor and cell 2 the output length, all in bytes.
+// Cells 3..5 track the current read or comment, token count and line gap.
+// Cells 6..8 hold group state, 12 the line start and 13 JSON mode.
+// Cells 14..17 track comparisons and coordinates, 18..20 continuations.
 // Two extra zero bytes after the input provide lookahead at EOF.
-fn limit() -> u64 { 2097152 }
-fn input_base() -> u64 { 65536 }
-fn output_base() -> u64 { 4194304 }
+fn limit() -> u64 {
+    2097152
+}
+
+fn input_base() -> u64 {
+    65536
+}
+
+fn output_base() -> u64 {
+    4194304
+}
 
 fn set(slot: u64, n: u64) -> unit needs { native } {
     let ignored = put_cell(slot, n);
@@ -47,7 +58,11 @@ fn stop(code: bytes, message: bytes, at: u64) -> unit needs { native, stdout } {
         write(message);
         write("\"");
         if equal(code, "io") || equal(code, "output") {
-            write(if equal(code, "io") { ",\"errno\":" } else { ",\"limit\":" });
+            write(if equal(code, "io") {
+                ",\"errno\":"
+            } else {
+                ",\"limit\":"
+            });
             write(at)
         } else {
             location(at)
@@ -60,8 +75,13 @@ fn stop(code: bytes, message: bytes, at: u64) -> unit needs { native, stdout } {
 
 fn amount(read: result) -> u64 needs { native, stdout } {
     match read {
-        ok(n) { n }
-        err(code) { stop("io", "ofmt I/O error", code); 0 }
+        ok(n) {
+            n
+        }
+        err(code) {
+            stop("io", "ofmt I/O error", code);
+            0
+        }
     }
 }
 
@@ -73,17 +93,23 @@ fn read_source() -> unit needs { native, stdin, stdout } {
         let count = wrap_sub(wrap_add(limit(), 1), cell(0));
         let n = amount(packed_read(offset, count));
         add_to(0, n);
-        if cell(0) > limit() { stop("input", "ofmt source exceeds byte limit", limit()) };
+        if cell(0) > limit() {
+            stop("input", "ofmt source exceeds byte limit", limit())
+        };
         set(3, n)
     };
     let end = wrap_add(input_base(), cell(0));
     let zero = packed_find(input_base(), cell(0), 0);
-    if zero < end { stop("lex", "ofmt NUL at byte", wrap_sub(zero, input_base())) }
+    if zero < end {
+        stop("lex", "ofmt NUL at byte", wrap_sub(zero, input_base()))
+    }
 }
 
 fn reserve(n: u64) -> u64 needs { native, stdout } {
     let start = cell(2);
-    if n > wrap_sub(limit(), start) { stop("output", "ofmt output exceeds byte limit", limit()) };
+    if n > wrap_sub(limit(), start) {
+        stop("output", "ofmt output exceeds byte limit", limit())
+    };
     add_to(2, n);
     wrap_add(output_base(), start)
 }
