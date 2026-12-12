@@ -54,6 +54,77 @@ fn cut_bytes(start: u64, end: u64) -> unit needs { native, stdout } {
     cut_byte(cell(5))
 }
 
+fn cut_width(at: u64, end: u64) -> u64 needs { native } {
+    if packed_get(at) < 128 { 1 } else {
+        match utf8_packed_decode(0, end, at) {
+            ok(scalar) { utf8_width(scalar) }
+            err(code) { 1 }
+        }
+    }
+}
+
+// Step across a run of characters, counting each invalid byte once.
+// A full word with no high bits holds exactly eight ASCII characters.
+fn cut_skip(start: u64, end: u64, count: u64) -> u64 needs { native } {
+    if count >= wrap_sub(end, start) { end } else {
+        cut_set(30, start);
+        cut_set(31, count);
+        while cell(30) < end && cell(31) > 0 {
+            let at = cell(30);
+            let n = cell(31);
+            if n >= 8 && wrap_sub(end, at) >= 8 && (packed_word(at) & 9259542123273814144) == 0 {
+                cut_set(30, wrap_add(at, 8));
+                cut_set(31, wrap_sub(n, 8))
+            } else {
+                cut_set(30, wrap_add(at, cut_width(at, end)));
+                cut_set(31, wrap_sub(n, 1))
+            }
+        };
+        cell(30)
+    }
+}
+
+// Both ends of a half-open byte range round down at an interior
+// boundary. Look back no more than three bytes and verify the scalar.
+fn cut_boundary(start: u64, end: u64, n: u64) -> u64 needs { native } {
+    if n >= wrap_sub(end, start) { end } else {
+        let raw = wrap_add(start, n);
+        if !utf8_continuation(packed_get(raw)) { raw } else {
+            let lead = fold i in range(3) with pos = raw {
+                if pos > start && utf8_continuation(packed_get(pos)) { wrap_sub(pos, 1) } else { pos }
+            };
+            if wrap_add(lead, cut_width(lead, end)) > raw { lead } else { raw }
+        }
+    }
+}
+
+fn cut_text(start: u64, end: u64, characters: bool) -> unit needs { native, stdout } {
+    cut_set(23, 64);
+    cut_set(24, start);
+    cut_set(25, 0);
+    cut_set(27, 0);
+    while cell(23) < cell(1) && cell(24) < end {
+        let at = cell(23);
+        let offset = wrap_sub(cell(at), 1);
+        let hi = cell(wrap_add(at, 1));
+        let first = if characters {
+            cut_skip(cell(24), end, wrap_sub(offset, cell(25)))
+        } else { cut_boundary(start, end, offset) };
+        let stop = if characters {
+            cut_skip(first, end, wrap_sub(hi, offset))
+        } else { cut_boundary(start, end, hi) };
+        if stop > first {
+            if cell(27) != 0 && cell(8) != 0 { cut_join() };
+            cut_append(first, wrap_sub(stop, first));
+            cut_set(27, 1)
+        };
+        cut_set(23, wrap_add(at, 2));
+        cut_set(24, stop);
+        cut_set(25, hi)
+    };
+    cut_byte(cell(5))
+}
+
 // Cells 23..27 track the current range, field number, start, end,
 // and whether a field has already been emitted (even an empty one).
 fn cut_fields(start: u64, end: u64) -> unit needs { native, stdout } {
@@ -188,7 +259,11 @@ fn cut_records(start: u64, end: u64) -> unit needs { native, stdout } {
             while cell(20) < end {
                 let row = cell(20);
                 let stop = packed_find(row, wrap_sub(end, row), rs);
-                if cell(0) == 102 { cut_fields(row, stop) } else { cut_bytes(row, stop) };
+                if cell(0) == 102 {
+                    cut_fields(row, stop)
+                } else {
+                    if cell(0) == 98 { cut_bytes(row, stop) } else { cut_text(row, stop, cell(0) == 99) }
+                };
                 cut_set(20, wrap_add(stop, 1))
             }
         }
@@ -211,7 +286,15 @@ fn cut_complete(first: u64, end: u64, rs: u64) -> u64 needs { native } {
     cell(22)
 }
 
-fn cut_stream() -> unit needs { native, stdin, stdout, stderr } {
+fn cut_input_error(path: bytes, detail: bytes) -> unit needs { native, stderr } {
+    let label = write_error("ocut: ");
+    let name = write_error(path);
+    let error = write_error(detail);
+    cut_set(18, 1);
+    cut_set(19, 1)
+}
+
+fn cut_stream(path: bytes) -> unit needs { native, stdin, stdout, stderr } {
     let base = 4194304;
     let limit = 16777216;
     let rs = cell(5);
@@ -232,27 +315,64 @@ fn cut_stream() -> unit needs { native, stdin, stdout, stderr } {
                     let end = wrap_add(next, n);
                     // Only the carried row can exceed the limit. If the
                     // new block closes it, check its exact length.
-                    if wrap_sub(end, base) > limit {
-                        let stop = packed_find(next, n, rs);
-                        cut_require(wrap_sub(stop, base) <= limit, "ocut: record exceeds 16 MiB\n")
-                    };
-                    let through = cut_complete(next, end, rs);
-                    if through == 0 {
-                        cut_set(17, end)
+                    if wrap_sub(end, base) > limit && wrap_sub(packed_find(next, n, rs), base) > limit {
+                        cut_input_error(path, ": record exceeds 16 MiB\n")
                     } else {
-                        cut_records(base, through);
-                        let tail = packed_copy(base, through, wrap_sub(end, through));
-                        cut_set(17, wrap_add(base, tail))
+                        let through = cut_complete(next, end, rs);
+                        if through == 0 {
+                            cut_set(17, end)
+                        } else {
+                            cut_records(base, through);
+                            let tail = packed_copy(base, through, wrap_sub(end, through));
+                            cut_set(17, wrap_add(base, tail))
+                        }
                     }
                 }
             }
-            err(code) { let failure = fault_status("ocut: read error", code, 1); }
+            err(code) { cut_input_error(path, ": read failed\n") }
         };
         cut_flush()
     }
 }
 
-fn main() -> unit needs { native, args, stdin, stdout, stderr } {
+fn cut_file(path: bytes) -> unit needs { native, fs, stdin, stdout, stderr } {
+    match redirect_input(path) {
+        ok(opened) { cut_stream(path) }
+        err(code) { cut_input_error(path, ": cannot open\n") }
+    }
+}
+
+// Preserve the original stdin only while a later "-" still needs it.
+// A saved descriptor shares the offset, so a repeated "-" resumes
+// the same stream rather than opening a fresh copy.
+fn cut_operand(path: bytes, save: bool) -> unit needs { native, fs, stdin, stdout, stderr } {
+    if equal(path, "-") {
+        cut_stream("standard input")
+    } else {
+        if save {
+            match stdin_save() {
+                ok(saved) {
+                    cut_file(path);
+                    match stdin_restore() {
+                        ok(restored) {}
+                        err(code) { let failure = fault_status("ocut: cannot restore stdin", code, 1); }
+                    }
+                }
+                err(code) { cut_input_error(path, ": cannot preserve stdin\n") }
+            }
+        } else { cut_file(path) }
+    }
+}
+
+fn main() -> unit needs { native, fs, args, env, stdin, stdout, stderr } {
     cut_options();
-    cut_stream()
+    if cell(9) == 0 {
+        cut_stream("standard input")
+    } else {
+        for i in range(cell(9)) {
+            let path = arg(cell(wrap_add(270000, i)));
+            cut_operand(path, wrap_add(i, 1) < cell(10))
+        }
+    };
+    process_exit(cell(19))
 }

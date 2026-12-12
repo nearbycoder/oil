@@ -10,4 +10,6 @@ case $(uname -sm) in
     *) echo "Need a Linux x64 or ARM64 host" >&2; exit 1 ;;
 esac
 here=$(dirname -- "$0")
-exec "$here/../../seeds/oil-$host" build "$here"/{options,main}.oil -o "$1" --target "$2"
+exec "$here/../../seeds/oil-$host" build \
+    "$here"/../../lib/utf8/{codec,packed}.oil "$here"/{options,main}.oil \
+    -o "$1" --target "$2"
