@@ -48,7 +48,7 @@ on the physical host. Wine does not verify execution on Windows hardware.
 | --- | --- | --- | --- | --- |
 | `p.x - p.y` under `p.x > p.y` | Reject | Reject | Reject | Run |
 | `p.x - b` in the else arm of `b > p.x` | Reject | Reject | Reject | Run |
-| `42 / (a - b)` in the else arm of `a <= b` | Reject | Reject | Reject | Run |
+| `42 / (a - b)` in the else arm of `a <= b` | Run | Reject | Reject | Run |
 | `a - 1 - b` under `a > b` | Reject | Run | Run | Reject |
 | Guarded enum payload minus a local | Reject | Run | Run | Run |
 | Guarded fold accumulator minus a local | Reject | Run | Run | Run |
@@ -64,6 +64,6 @@ positive upper bound in that arm. [Wasm](../../targets/wasm/compile.oil)
 accepts the order proof and saturates both inferred bounds at zero.
 These cases exercise the reachable else arm at runtime.
 
-A complete two-host run compares all 34 images byte for byte across
-hosts, executes 60 programs and checks 572 rejected builds. The counts
+A complete two-host run compares all 36 images byte for byte across
+hosts, executes 62 programs and checks 568 rejected builds. The counts
 include both Linux targets and both Wasm modes.
