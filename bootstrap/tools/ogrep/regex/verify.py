@@ -3,6 +3,7 @@
 import os
 import platform
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -254,4 +255,9 @@ def verify():
 
 
 if __name__ == "__main__":
+    if "--oracle" in sys.argv[1:]:
+        from oracle import generate
+
+        CASES.extend(generate(int(os.environ.get("REGEX_PATTERNS", "125")),
+                              int(os.environ.get("REGEX_SEED", "731"))))
     verify()
