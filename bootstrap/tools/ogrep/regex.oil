@@ -287,7 +287,7 @@ fn regex_take_scalar() -> u64 needs { native } {
     }
 }
 
-fn regex_escape(c: u64) -> u64 needs { native } {
+fn regex_control(c: u64) -> u64 needs { native } {
     let kind = c | 32;
     if kind == 100 || kind == 115 || kind == 119 {
         wrap_add(1114112, c)
@@ -307,6 +307,39 @@ fn regex_escape(c: u64) -> u64 needs { native } {
             }
         }
     }
+}
+
+fn regex_hex_digit(c: u64) -> u64 {
+    if c >= 48 && c <= 57 { wrap_sub(c, 48) } else {
+        let lower = c | 32;
+        if lower >= 97 && lower <= 102 { wrap_sub(lower, 87) } else { 16 }
+    }
+}
+
+fn regex_hex(code: u64) -> u64 needs { native } {
+    let width = if code == 120 { 2 } else { if code == 117 { 4 } else { 8 } };
+    let braces = regex_peek() == 123;
+    if braces { let opening = regex_take(); };
+    let first = cell(105);
+    regex_set(109, 0);
+    while cell(101) == 0 && (braces || wrap_sub(cell(105), first) < width) &&
+          regex_hex_digit(regex_peek()) < 16 {
+        let digit = regex_hex_digit(regex_take());
+        let value = wrap_add(wrap_mul(cell(109), 16), digit);
+        if value > 1114111 { regex_set(101, 2) };
+        regex_set(109, value)
+    };
+    let n = wrap_sub(cell(105), first);
+    let value = cell(109);
+    if n == 0 || (!braces && n != width) || (braces && regex_take() != 125) ||
+       (value >= 55296 && value <= 57343) {
+        regex_set(101, 2)
+    };
+    value
+}
+
+fn regex_escape(c: u64) -> u64 needs { native } {
+    if c == 120 || c == 117 || c == 85 { regex_hex(c) } else { regex_control(c) }
 }
 
 fn regex_literal(c: u64) -> u64 needs { native } {
