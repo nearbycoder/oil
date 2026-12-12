@@ -4,5 +4,7 @@ fn main() -> unit needs { native } {
     test_marks();
     test_reuse();
     test_bytes();
-    test_resize()
+    test_resize();
+    test_append();
+    test_copy()
 }

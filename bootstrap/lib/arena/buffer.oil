@@ -125,3 +125,57 @@ fn buf_resize(a: u64, h: u64, length: u64, fill: u64) -> result needs { native }
 }
 
 fn buf_clear(a: u64, h: u64) -> result needs { native } { buf_resize(a, h, 0, 0) }
+
+// Overwrite an initialized span with another initialized span. The two
+// ranges may overlap, including within the same allocation.
+fn buf_copy(a: u64, dest: u64, at: u64, source: u64, start: u64, count: u64) -> result needs { native } {
+    match _buf_range(a, source, start, count) {
+        ok(src) {
+            match _buf_range(a, dest, at, count) {
+                ok(dst) {
+                    let from = wrap_add(_buf_start(a, src), start);
+                    let to = wrap_add(_buf_start(a, dst), at);
+                    let copied = packed_copy(to, from, count);
+                    ok(copied & 33554431)
+                }
+                err(e) { err(e) }
+            }
+        }
+        err(e) { err(e) }
+    }
+}
+
+fn buf_extend(a: u64, dest: u64, source: u64, start: u64, count: u64) -> result needs { native } {
+    match _buf_range(a, source, start, count) {
+        ok(src) {
+            match _buf_room(a, dest, count) {
+                ok(dst) {
+                    let old = _buf_len(a, dst);
+                    let from = wrap_add(_buf_start(a, src), start);
+                    let to = wrap_add(_buf_start(a, dst), old);
+                    let copied = packed_copy(to, from, count);
+                    _buf_length(a, dst, wrap_add(old, copied))
+                }
+                err(e) { err(e) }
+            }
+        }
+        err(e) { err(e) }
+    }
+}
+
+// For short literals and argument strings. Use buf_extend or buf_read for
+// large inputs because the seed's byte_or accessor scans from the start.
+fn buf_append(a: u64, h: u64, text: bytes) -> result needs { native } {
+    let n = len(text);
+    match _buf_room(a, h, n) {
+        ok(pos) {
+            let old = _buf_len(a, pos);
+            let start = wrap_add(_buf_start(a, pos), old);
+            for i in range(n) {
+                let stored = packed_set(wrap_add(start, i), byte_or(text, i, 0));
+            };
+            _buf_length(a, pos, wrap_add(old, n))
+        }
+        err(e) { err(e) }
+    }
+}
