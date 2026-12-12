@@ -243,6 +243,7 @@ for target in [host, other]:
     print(f"{target} verified {len(functions)} compiler functions and {len(rows)} source ranges")
 
 query("--image", tmp / f"app-{host}", "--lines", tmp / f"app-{other}.map", status=2)
+query("--load-address", "0", "--lines", tmp / f"app-{host}.map", status=2)
 # The reader must not need to reopen any source.
 app.unlink()
 dep.unlink()

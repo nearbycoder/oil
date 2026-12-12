@@ -1,0 +1,81 @@
+// Inspect the optional executable before the map occupies the upper 24 MiB.
+// The Mach-O writer uses cells 200000..1257039 and SHA scratch below 288.
+// Keep the original signed bytes at 12 MiB while reconstructing the image.
+const INPUT: u64 = 12582912;
+const CODE: u64 = 2097152;
+record Image(machine: u64, length: u64, hash: u64, end: u64, constants: u64);
+
+fn matches(okay: bool) -> unit needs { native, stderr } {
+    if !okay { fail("oaddr: image does not match map\n") }
+}
+
+fn inspect_macho(length: u64, hash: u64) -> Image needs { native, stderr } {
+    matches(length >= 1024 && length <= 1057040);
+    let code_size = packed_word(INPUT + 216);
+    let constants = packed_word(INPUT + 296);
+    matches(code_size > 0 && code_size % 4 == 0 && code_size < 1048576 - 1024);
+    let end = wrap_add(1024, code_size);
+    matches(constants > 0 && constants <= wrap_sub(1048576, end) && wrap_add(end, constants) <= length);
+    // Accept only the two Oil zero-fill layouts. Recreate every load
+    // command, VM address, file offset, padding byte, UUID and signed page
+    // from the original instructions and literals, then compare all bytes.
+    set(45, if packed_word(INPUT + 448) == 113246240 { 1 } else { 0 });
+    for i in range(wrap_add(code_size, constants)) {
+        set(wrap_add(201024, i), packed_get(wrap_add(INPUT + 1024, i)))
+    };
+    image(code_size, constants);
+    matches(mach_pos() == length);
+    for i in range(length) {
+        matches(cell(wrap_add(200000, i)) == packed_get(wrap_add(INPUT, i)))
+    };
+    // Keep code for checking function boundaries after indexing the map.
+    let saved = packed_copy(CODE, INPUT, end);
+    Image(MACH_ARM64, length, hash, end, constants)
+}
+
+fn inspect_image(path: bytes) -> Image needs { native, fs, stdin, stderr } {
+    open_input(path);
+    set(8, 0);
+    set(9, 14695981039346656037);
+    while cell(8) <= 16777216 {
+        // Retain the header across short reads. For ELF only the first
+        // twenty bytes are needed. Reuse the next 64 KiB as a stream buffer.
+        let p = if cell(8) >= 20 && packed_word(INPUT) == 282584257676671 {
+            INPUT + 20
+        } else { wrap_add(INPUT, cell(8)) };
+        let n = read_block(p, 65536);
+        if n == 0 { break };
+        let hash = fold i in range(n) with h = cell(9) {
+            wrap_mul(h ^ packed_get(wrap_add(p, i)), 1099511628211)
+        };
+        set(9, hash);
+        set(8, wrap_add(cell(8), n))
+    };
+    matches(cell(8) >= 20 && cell(8) <= 16777216);
+    if packed_word(INPUT) == 282584257676671 {
+        let kind = packed_word(INPUT + 16) & 4294967295;
+        matches((kind & 65535) == 2);
+        Image(kind / 65536, cell(8), cell(9), 0, 0)
+    } else {
+        matches((packed_word(INPUT) & 4294967295) == 4277009103);
+        inspect_macho(cell(8), cell(9))
+    }
+}
+
+fn check_image(index: Index, actual: Image) -> unit needs { native, stderr } {
+    matches(actual.machine == index.machine && actual.hash == index.hash && actual.length == packed_word(8388608 + 16));
+    if index.machine == MACH_ARM64 {
+        matches(actual.end == index.end && actual.constants == packed_word(8388608 + 72));
+        for i in range(index.functions) {
+            let p = wrap_add(CODE, function_start(i));
+            let q = wrap_add(CODE, function_end(index, i));
+            // Fixed ARM64 frame prologue and epilogue, three words each.
+            matches((packed_word(p) & 4294967295) == 2847898621 &&
+                (packed_word(wrap_add(p, 4)) & 4294967295) == 2432697341 &&
+                (packed_word(wrap_add(p, 8)) & 4294967295) == 3507487743);
+            matches((packed_word(wrap_sub(q, 12)) & 4294967295) == 2432697279 &&
+                (packed_word(wrap_sub(q, 8)) & 4294967295) == 2831252477 &&
+                (packed_word(wrap_sub(q, 4)) & 4294967295) == 3596551104)
+        }
+    }
+}

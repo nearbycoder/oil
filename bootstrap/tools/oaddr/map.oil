@@ -1,7 +1,9 @@
-// Read oil.map1 as packed bytes. File and function indexes store sorted
+// Read oil.map1 and oil.map2 as packed bytes. File and function indexes store sorted
 // keys separately from pointers to the variable-length records in the map.
 // Cells 1024/4096 start the two file tables, 8192/24576 the function
 // tables and 65536/131072 the LF prefix indexes. The map starts at 8 MiB.
+const MACH_ARM64: u64 = 16777228;
+const MACH_BASE: u64 = 4294967296;
 record Index(files: u64, functions: u64, points: u64, marks: u64, lines: u64, end: u64, machine: u64, hash: u64);
 record Location(file: u64, line: u64, column: u64);
 
@@ -148,8 +150,8 @@ fn read_files(count: u64, size: u64) -> unit needs { native, stderr } {
     valid(total == wrap_add(size, 1))
 }
 
-fn read_functions(count: u64, end: u64, arm: bool) -> unit needs { native, stderr } {
-    let last = fold i in range(count) with previous = 4194480 {
+fn read_functions(count: u64, start: u64, end: u64, arm: bool) -> unit needs { native, stderr } {
+    let last = fold i in range(count) with previous = start {
         set(wrap_add(24576, i), cell(0));
         let address = word();
         valid(address > previous && address < end && (!arm || address % 4 == 0));
@@ -188,7 +190,7 @@ fn check_ranges(index: Index, arm: bool) -> unit needs { native, stderr } {
 }
 
 fn parse_map() -> Index needs { native, stderr } {
-    valid(word() == 3562454426808248687); // oil.map1
+    let magic = word();
     let machine = word();
     let length = word();
     let hash = word();
@@ -196,13 +198,27 @@ fn parse_map() -> Index needs { native, stderr } {
     let files = word();
     let functions = word();
     let points = word();
-    let arm = machine == 183;
-    valid((arm || machine == 62) && length > 176 && length <= 16777216 && (!arm || length % 4 == 0));
+    let mach = machine == MACH_ARM64;
+    let arm = mach || machine == 183;
+    let end = if mach {
+        valid(magic == 3634512020846176623); // oil.map2
+        let code_end = word();
+        let constants = word();
+        valid(code_end > 1024 && code_end % 4 == 0 && code_end < 1048576);
+        valid(constants > 0 && constants <= wrap_sub(1048576, code_end));
+        let text = wrap_mul(wrap_add(wrap_add(code_end, constants), 16383) / 16384, 16384);
+        // 112 link-edit bytes, 128 signature bytes and 32 per signed page.
+        valid(length == wrap_add(wrap_add(text, 272), text / 128));
+        code_end
+    } else {
+        valid(magic == 3562454426808248687); // oil.map1
+        valid((arm || machine == 62) && length > 176 && length <= 16777216 && (!arm || length % 4 == 0));
+        wrap_add(4194304, length)
+    };
     valid(size > 0 && size <= 4194304 && files > 0 && files <= 2048);
     valid(functions > 0 && functions <= 16384 && points <= 1048576);
-    let end = wrap_add(4194304, length);
     read_files(files, size);
-    read_functions(functions, end, arm);
+    read_functions(functions, if mach { 1024 } else { 4194480 }, end, arm);
     let marks = take(wrap_mul(points, 8));
     let lines = take(wrap_mul(wrap_add(size, 63) / 64, 8));
     valid(cell(0) == cell(1));
@@ -210,30 +226,4 @@ fn parse_map() -> Index needs { native, stderr } {
     let index = Index(files, functions, points, marks, lines, end, machine, hash);
     check_ranges(index, arm);
     index
-}
-
-// Optional image verification streams through a separate 64 KiB buffer.
-fn check_image(index: Index, path: bytes) -> unit needs { native, fs, stdin, stderr } {
-    open_input(path);
-    let length = wrap_sub(index.end, 4194304);
-    set(8, 0);
-    set(9, 14695981039346656037);
-    while cell(8) <= length {
-        let n = read_block(2097152, 65536);
-        if n == 0 { break };
-        // Keep ELF identification, type and machine even on short reads.
-        if cell(8) < 20 {
-            let need = wrap_sub(20, cell(8));
-            let saved = packed_copy(wrap_add(4096, cell(8)), 2097152, if n < need { n } else { need });
-        };
-        let hash = fold i in range(n) with h = cell(9) {
-            wrap_mul(h ^ packed_get(wrap_add(2097152, i)), 1099511628211)
-        };
-        set(9, hash);
-        set(8, wrap_add(cell(8), n))
-    };
-    if cell(8) != length || cell(9) != index.hash || packed_word(4096) != 282584257676671 ||
-        (packed_word(4112) & 4294967295) != (wrap_mul(index.machine, 65536) | 2) {
-        fail("oaddr: image does not match map\n")
-    }
 }

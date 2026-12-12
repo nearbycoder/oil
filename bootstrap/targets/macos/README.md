@@ -57,6 +57,46 @@ on failure. A successful check reports the combined source bytes, user token
 count, occupied slots including target builtins, and the size of the signed
 Mach-O image. Success returns 0 and errors return 2.
 
+## Optional source maps
+
+The default rebuild still reproduces the checked-in Apple silicon seed.
+Use `rebuild.sh --maps` to add the [map driver](maps.oil) to the compiler.
+This compiler accepts the same build and check commands and adds
+`build --map FILE sources... -o EXE`. A mapped build produces the same
+signed executable as an ordinary build. Both destination paths must be new.
+
+From the repository root on Apple silicon, build the compiler and the
+[freestanding address reader](../../tools/oaddr/) in a fresh directory.
+
+```sh
+tmp=$(mktemp -d)
+bootstrap/targets/macos/rebuild.sh --maps "$tmp/compiler"
+compiler="$tmp/compiler/oil-macos"
+bootstrap/tools/oaddr/build.sh "$tmp/oaddr" macos-arm64
+"$compiler" build --map "$tmp/hello.map" bootstrap/targets/macos/hello.oil -o "$tmp/hello"
+"$tmp/oaddr" --image "$tmp/hello" --lines "$tmp/hello.map"
+pc=$("$tmp/oaddr" --lines "$tmp/hello.map" | awk 'NR == 2 { print $1 }')
+"$tmp/oaddr" --image "$tmp/hello" "$tmp/hello.map" "$pc"
+```
+
+On Linux run the same rebuild, select `compiler="$tmp/compiler/oil-cross"`
+and build the reader with `linux-x64` or `linux-arm64` for the host.
+To cross-build the reader for Apple silicon, use
+`OIL_SEED="$compiler" bootstrap/tools/oaddr/build.sh "$tmp/oaddr-mac" macos-arm64`.
+
+The default addresses use the preferred `__TEXT` base of `0x100000000`.
+For a running process or crash report, pass the image's actual load
+address with `--load-address BASE`. For instruction file offsets pass
+`--load-address 0`. The last function ends exactly at the start of
+`__const`. Neither the runtime nor the rest of the signed image has
+source locations. With `--image`, the reader reconstructs the Oil
+container and checks every byte, including the UUID and signature.
+
+Run `python3 -B bootstrap/targets/macos/verify_maps.py` from the repository
+root for the focused verification. On Apple silicon this also runs the
+native compiler, reader and samples and checks signatures with `codesign`.
+The full verification below includes these checks.
+
 ## Rebuild the Linux compilers on a Mac
 
 The same Apple silicon seed can compile the complete Linux driver

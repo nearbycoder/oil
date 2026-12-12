@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # The same source selection and byte order on native and cross builds.
 set -euo pipefail
+maps=no
+if [[ ${1:-} == --maps ]]; then maps=yes; shift; fi
 if [[ $# != 1 || -z $1 ]]; then
-    echo "Usage: $0 NEW_DIRECTORY" >&2
+    echo "Usage: $0 [--maps] NEW_DIRECTORY" >&2
     exit 2
 fi
 case "$(uname -sm)" in
@@ -19,11 +21,19 @@ cd "$(dirname "$0")"
 seed=${OIL_SEED:-"$PWD/../../seeds/oil-$host"}
 mkdir "$bundle/src"
 env -i "$seed" build prepare.oil -o "$bundle/prepare"
-env -i "$bundle/prepare" ../../oil.oil "$bundle/src/before.oil" "$bundle/src/after.oil"
-cp literals.oil sha256.oil image.oil stat.oil redirect.oil runtime.oil macho.oil "$bundle/src/"
+prepare=(../../oil.oil "$bundle/src/before.oil" "$bundle/src/after.oil")
+sources=(src/{before,literals,after,sha256,image,stat,redirect,runtime,macho}.oil)
+if [[ $maps == yes ]]; then
+    prepare+=(macho.oil "$bundle/src/macho.oil")
+    cp maps.oil "$bundle/src/"
+    sources+=(src/maps.oil)
+else
+    cp macho.oil "$bundle/src/"
+fi
+env -i "$bundle/prepare" "${prepare[@]}"
+cp literals.oil sha256.oil image.oil stat.oil redirect.oil runtime.oil "$bundle/src/"
 cp hello.oil "$bundle/"
 cd "$bundle"
-sources=(src/{before,literals,after,sha256,image,stat,redirect,runtime,macho}.oil)
 printf '%s\n' "${sources[@]}" >sources.txt
 # On Linux, first build the cross-compiler. On macOS the seed emits Mach-O directly.
 if [[ $host != macos-arm64 ]]; then

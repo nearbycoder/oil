@@ -1,0 +1,108 @@
+// Optional driver for rebuild.sh --maps. The shared frontend has already
+// recorded statement PCs and rolled back rows from abandoned bodies.
+// File offsets fit in 32 bits even though Mach-O addresses start at 2^32.
+fn darwin_map(hash: u64) -> unit needs { native, args, stdout } {
+    let length = sub(cell(3), 1);
+    write("oil.map2");
+    map_word(16777228); // CPU_TYPE_ARM64
+    map_word(mach_pos());
+    map_word(hash);
+    map_word(length);
+    map_word(sub(cell(82), cell(80)));
+    map_word(sub(cell(6), cell(29)));
+    map_word(cell(123));
+    map_word(pc()); // exclusive __text end, also __const file offset
+    map_word(cell(50));
+    for i in range(sub(cell(82), cell(80))) {
+        let id = add(cell(80), i);
+        let d = module_slot(id);
+        map_word(sub(getn(d, 4), 10000));
+        if id < cell(81) {
+            let path = module_arg(id);
+            map_word(len(path));
+            write(path)
+        } else {
+            let n = module_length(d);
+            map_word(n);
+            for j in range(n) { let saved = packed_set(add(16000000, j), module_byte(d, j)); };
+            write_span(16000000, n)
+        }
+    };
+    for i in range(sub(cell(6), cell(29))) {
+        let d = fnbase(add(cell(29), i));
+        let name = cell(d);
+        map_word(getn(d, 1));
+        map_word(sub(pos(name), 10000));
+        map_word(size(name));
+        write_span(pos(name), size(name))
+    };
+    // Remove the ELF bias used by statements() from each packed row.
+    let rows = token(add(cell(4), 1));
+    for i in range(cell(123)) { put(rows, i, sub(getn(rows, i), 4194304)) };
+    write_span(mul(rows, 8), mul(cell(123), 8));
+    let words = add(length, 63) / 64;
+    for i in range(words) {
+        let p = mul(i, 64);
+        let left = sub(length, p);
+        put(2000000, i, packed_mask(add(10000, p), if left < 64 { left } else { 64 }, 10))
+    };
+    write_span(16000000, mul(words, 8))
+}
+
+// Signing uses one cell per output byte starting at 200000, overlapping
+// packed source, tokens and statement rows. Save those cells in the dead
+// plan/scratch and relocation arenas, on either side of the packed code.
+// Even the conservative bound (1048576 + 16383 + 8464 cells) leaves the
+// second backup below the pool at 3000000. Function and module tables stay put.
+fn preserve_cells(start: u64, backup: u64, n: u64, saving: bool) -> unit needs { native } {
+    let src = if saving { start } else { backup };
+    let dest = if saving { backup } else { start };
+    let copied = packed_copy(mul(dest, 8), mul(src, 8), mul(n, 8));
+}
+
+fn preserve_source(n: u64, saving: bool) -> unit needs { native } {
+    preserve_cells(200000, 1750000, if n < 250000 { n } else { 250000 }, saving);
+    if n > 250000 { preserve_cells(450000, 2150000, sub(n, 250000), saving) }
+}
+
+fn mapped_build() -> unit needs { native, args, fs, stdin, stdout } {
+    require(argc() >= 6 && equal(arg(sub(argc(), 2)), "-o"),
+            "usage: oil-macos build --map file sources... -o executable", 0);
+    let output = arg(sub(argc(), 1));
+    require(len(arg(2)) != 0 && !equal(arg(2), output), "expected separate map path", 0);
+    let count = sub(argc(), 5);
+    require(count <= 2048, "too many map inputs", 0);
+    set(122, 1);
+    set(80, 3);
+    set(81, add(3, count));
+    set(82, cell(81));
+    for i in range(count) {
+        let id = add(3, i);
+        let input = redirect(arg(id), 0);
+        read_input();
+        put(module_slot(id), 4, add(9999, cell(3)))
+    };
+    darwin_compile();
+    // At most one partial 16 KiB page and 8464 link-edit bytes.
+    let bound = add(add(pc(), cell(50)), add(16383, 8464));
+    // Skip the copy when the image starts after the packed source and
+    // finishes before the first token at 550001.
+    let overlaps = cell(3) > 1590000 || bound > 350000;
+    if overlaps { preserve_source(bound, true) };
+    darwin_image();
+    let hash = fold i in range(mach_pos()) with h = 14695981039346656037 {
+        mul(h ^ getn(200000, i), 1099511628211)
+    };
+    save_image(output);
+    if overlaps { preserve_source(mach_pos(), false) };
+    let map = redirect(arg(2), 2);
+    darwin_map(hash)
+}
+
+fn main() -> unit needs { native, args, fs, stdin, stdout } {
+    if equal(arg(0), "build") && equal(arg(1), "--map") {
+        mapped_build()
+    } else {
+        darwin_plain()
+    }
+}

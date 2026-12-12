@@ -21,6 +21,7 @@ cmp "$tmp/first/prepare" "$tmp/second/prepare"
 cmp "$tmp/first/src/before.oil" "$tmp/second/src/before.oil"
 cmp "$tmp/first/src/after.oil" "$tmp/second/src/after.oil"
 echo 'Verified two byte-identical native compiler rebuilds and source preparation'
+python3 -B verify_maps.py
 # Compiling the entire unmodified Linux driver on Darwin creates an
 # Apple silicon program that emits ELF. Neither Linux seed is executed.
 env -i "$previous" build ../../oil.oil -o "$tmp/linux-cross"

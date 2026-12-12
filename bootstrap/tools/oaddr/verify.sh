@@ -16,7 +16,7 @@ for target in "$host" "$other"; do
     python3 -B tests/targets/check_elf.py "$target" "$tmp/oil-$target" "$tmp/oaddr-$target"
     if [[ -n $emulator ]]; then
         "$emulator" "seeds/oil-$other" build oil.oil -o "$tmp/seed-$target" --target "$target"
-        "$emulator" "seeds/oil-$other" build "$dir"/{map,main}.oil -o "$tmp/tool-$target" --target "$target"
+        "$emulator" "seeds/oil-$other" build targets/macos/{sha256,image}.oil "$dir"/{map,image,main}.oil -o "$tmp/tool-$target" --target "$target"
         cmp "$tmp/oil-$target" "$tmp/seed-$target"
         cmp "$tmp/oaddr-$target" "$tmp/tool-$target"
     fi

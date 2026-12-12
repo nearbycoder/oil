@@ -72,6 +72,7 @@ if [[ -n $emulator ]]; then
 fi
 python3 -B -c 'from verify import verify_image; import sys; verify_image(open(sys.argv[1], "rb").read())' "$tmp/compiler/oil-macos"
 echo "Verified reproducible signed macOS compiler"
+python3 -B verify_maps.py
 check() {
     local target=$1
     shift
@@ -104,7 +105,9 @@ if [[ -n $destination ]]; then
     cp ../../seeds/oil-linux-{x64,arm64} "$boot/seeds/"
     cp -R ../../tests/{typed,generics,variants,parametric,loop-control} "$boot/tests/"
     cp ../../tests/input/{file.oil,verify.py} "$boot/tests/input/"
-    cp ./*.oil rebuild.sh verify-selfhost.sh verify-macos.sh "$mac/"
+    cp ./*.oil rebuild.sh verify-selfhost.sh verify-macos.sh verify.py verify_maps.py "$mac/"
+    mkdir -p "$boot/tools/oaddr"
+    cp ../../tools/oaddr/{build.sh,*.oil} "$boot/tools/oaddr/"
     mkdir -p "$mac/tests" "$boot/lib/game/tests" "$boot/lib/raster"
     cp -R tests/io tests/game "$mac/tests/"
     cp ../../lib/game/*.oil "$boot/lib/game/"

@@ -28,13 +28,19 @@ fn include_declarations(begin: u64, end: u64) -> unit needs { native, stdout } {
     write("\n")
 }
 
-fn main() -> unit needs { native, fs, stdout, args } {
-    if argc() != 3 { let failed = fault("usage: prepare oil.oil before.oil after.oil", 0); };
-    let end = match file_read(arg(0), 1024, 1048576) {
+fn read_source(path: bytes) -> u64 needs { native, fs } {
+    match file_read(path, 1024, 1048576) {
         ok(n) { wrap_add(n, 1024) }
         err(code) { let failed = fault("cannot read compiler", code); 0 }
+    }
+}
+
+fn main() -> unit needs { native, fs, stdout, args } {
+    if argc() != 3 && argc() != 5 {
+        let failed = fault("usage: prepare oil.oil before.oil after.oil [macho.oil driver.oil]", 0);
     };
-    // Find every boundary before opening either output. We omit the Linux
+    let end = read_source(arg(0));
+    // Locate the shared declarations before opening either output. Omit the Linux
     // ELF header, syscall implementations, absolute string and pixel addresses,
     // generated model driver and Linux command line.
     let elf = boundary(1024, end, "fn elf(");
@@ -55,5 +61,18 @@ fn main() -> unit needs { native, fs, stdout, args } {
     let second = redirect(arg(2), 2);
     include_declarations(symbols, pixels);
     include_declarations(scalar, models);
-    include_declarations(declarations, driver)
+    include_declarations(declarations, driver);
+    if argc() == 5 {
+        // The extended driver shares the packed span and little-endian
+        // word writers. Keep the seed and Intel driver selections intact.
+        let span = boundary(driver, end, "fn write_span(");
+        let linux_map = boundary(span, end, "fn write_map(");
+        include_declarations(span, linux_map);
+        let limit = read_source(arg(3));
+        let entry = boundary(1024, limit, "fn main(");
+        let third = redirect(arg(4), 2);
+        include_declarations(1024, entry);
+        write("fn darwin_plain(");
+        include_declarations(wrap_add(entry, len("fn main(")), limit)
+    }
 }
