@@ -257,6 +257,16 @@ whole pixels. A point segment returns its endpoint. A line through
 coincident endpoints returns error 3. A line projection can return
 error 2 on one axis independently of the other.
 
+`fixed_segment_distance(ax, ay, bx, by, x, y)` measures the shortest
+distance to the closed segment, rounding the length only once. Error 2
+means that length exceeds the range after rounding.
+`fixed_capsule_hit(x, y, ax, ay, bx, by, radius)` tests a round-ended
+stroke or a disk swept from A to B. A negative radius returns error 9.
+An exact three-word comparison includes tangency and rejects every gap
+without rounding. For example, at radius zero a distance of less than
+half a tick still misses unless the point lies exactly on the segment.
+If A and B coincide, these calls reduce to point distance and circle hit.
+
 `fixed_segments_touch(ax, ay, bx, by, cx, cy, dx, dy)` checks the closed
 segments AB and CD. Shared endpoints, collinear overlaps and point segments
 count as contact. `fixed_triangle_hit(x, y, ax, ay, bx, by, cx, cy)` checks

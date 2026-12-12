@@ -416,6 +416,43 @@ def projection():
                        "segment x": sx, "segment y": sy}
 
 
+def strokes():
+    rng = Random(7132)
+    samples = []
+    for span in (3, 2**32, Z):
+        for _ in range(256):
+            coords = [Z+rng.randint(-span, span) for _ in range(6)]
+            samples.append((*coords, Z+rng.randint(0, span)))
+    for r in EDGE:
+        samples.extend([(0, Z, 2*Z, Z, Z, 2*Z, r), (Z, Z, Z, Z, Z, r, r),
+                        (0, 0, 2*Z, 2*Z, 2*Z, 0, r), (Z, Z, Z+1, Z+1, Z, Z+1, r)])
+    # Tangent offsets in the interior and just past either end cap.
+    for n in (1, S, 2**32, Z//5):
+        for gap in (-1, 0, 1):
+            samples.extend([(Z-3*n, Z-4*n, Z+3*n, Z+4*n, Z+4*n+gap, Z-3*n, Z+5*n),
+                            (0, Z, Z, Z, Z+3*n, Z+4*n+gap, Z+5*n)])
+    # The unrounded distance is positive, yet less than half a tick.
+    samples.append((0, 0, 2*Z, 1, 1, 0, Z))
+    for i in range(7):
+        invalid = [Z]*7
+        invalid[i] = MAX_U64
+        samples.append(invalid)
+    for ax, ay, bx, by, x, y, r in samples:
+        inputs = ax, ay, bx, by, x, y, r
+        distance = hit = "e1"
+        if valid(*inputs[:6]):
+            dx, dy = bx-ax, by-ay
+            t = Fraction((x-ax)*dx+(y-ay)*dy, dx*dx+dy*dy or 1)
+            t = min(1, max(0, t))
+            squared = (ax+t*dx-x)**2 + (ay+t*dy-y)**2
+            n = math.isqrt(math.floor(squared))
+            ticks = n + (squared >= (n+Fraction(1, 2))**2)
+            distance = Z+ticks if ticks <= Z else "e2"
+            if valid(r):
+                hit = "e9" if r < Z else int(squared <= (r-Z)**2)
+        yield inputs, {"distance": distance, "capsule": hit}
+
+
 def intersections():
     def cross(u, v):
         return u[0]*v[1] - u[1]*v[0]
@@ -498,6 +535,7 @@ if __name__ == "__main__":
     groups["rotation"] = rotation
     groups["inverse"] = inverse
     groups["projection"] = projection
+    groups["strokes"] = strokes
     groups["intersections"] = intersections
     groups["reflection"] = reflection
     count = sum(verify(sys.argv[1:], name, list(cases())) for name, cases in groups.items())

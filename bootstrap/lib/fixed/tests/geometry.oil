@@ -86,6 +86,10 @@ fn main() -> unit needs { args, stdout } {
             probe_emit(fixed_closest_segment_axis(a, b, c, d, e, f));
             probe_emit(fixed_closest_segment_axis(b, a, d, c, f, e))
         };
+        if equal(group, "strokes") {
+            probe_emit(fixed_segment_distance(a, b, c, d, e, f));
+            probe_emit(fixed_capsule_hit(e, f, a, b, c, d, g))
+        };
         if equal(group, "intersections") {
             probe_emit(fixed_segments_touch(a, b, c, d, e, f, g, h));
             probe_emit(fixed_triangle_hit(g, h, a, b, c, d, e, f))
