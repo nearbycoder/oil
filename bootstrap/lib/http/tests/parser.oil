@@ -1,0 +1,55 @@
+fn malformed(text: bytes, code: u64) -> unit needs { native } {
+    let req = 128;
+    let n = value(http_request_init(req, 4, 128, 64));
+    let span = fixture(0, text);
+    reject(http_feed(req, 0, http_size(span), true), code);
+    reject(http_feed(req, 0, 0, true), code);
+    reject(http_body(req), 2);
+    require_true(!http_ready(req))
+}
+
+fn main() -> unit needs { native } {
+    let req = 128;
+    let head = fixture(0, "POST /path?a=b HTTP/1.1\r\nHost: t\r\nContent-Length: 4\r\n\r\n");
+    let len_head = http_size(head);
+    let first = wrap_add(len_head, 4);
+    let a = packed_set(len_head, 0);
+    let b = packed_set(wrap_add(len_head, 1), 255);
+    let c = packed_set(wrap_add(len_head, 2), 13);
+    let d = packed_set(wrap_add(len_head, 3), 10);
+    let other = fixture(first, "GET / HTTP/1.1\r\nHost: t\r\n\r\n");
+    let init = value(http_request_init(req, 2, len_head, 4));
+    for split in range(first) {
+        let cleared = value(http_reset(req));
+        expect(value(http_feed(req, 0, split, false)), split);
+        require_true(!http_ready(req));
+        reject(http_method(req), 2);
+        reject(http_feed(req, 1024, 1, false), 1);
+        expect(http_offset(req), split);
+        let left = wrap_sub(first, split);
+        expect(value(http_feed(req, split, wrap_add(left, http_size(other)), true)), left);
+        expect(http_offset(req), first);
+        require_true(http_is(value(http_method(req)), "POST"));
+        require_true(http_is(value(http_path(req)), "/path"));
+        require_true(http_is(value(http_query(req)), "a=b"));
+        require_true(http_is(value(http_header(req, "HOST")), "t"));
+        let body = value(http_body(req));
+        expect(http_size(body), 4);
+        for i in range(4) { expect(value(http_at(body, i)), http_byte(len_head, i)) };
+        reject(http_feed(req, first, http_size(other), true), 2);
+        let reset = value(http_reset(req));
+        expect(value(http_feed(req, first, http_size(other), true)), http_size(other));
+        require_true(http_ready(req) && !http_chunked(req));
+        expect(http_size(value(http_body(req))), 0)
+    };
+    let tight = value(http_request_init(req, 2, wrap_sub(len_head, 1), 4));
+    reject(http_feed(req, 0, first, false), 11);
+    expect(http_offset(req), wrap_sub(len_head, 1));
+    malformed("GET / HTTP/1.1\nHost: a\n\n", 14);
+    malformed("GET / HTTP/1.1\rX", 14);
+    malformed("POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\n\r\na", 15);
+    malformed("GET / HTTP/1.1\r\nHost: x\r\n", 15);
+    malformed("GET / HTTP/1.1\r\n\r\n", 7);
+    malformed("GET / HTTP/1.1\r\nHost: x\r\n bad\r\n\r\n", 5);
+    malformed("GET / HTTP/1.1\r\nHost: x\r\nContent-Length: 9\r\nContent-Length: 9\r\n\r\n", 8)
+}
