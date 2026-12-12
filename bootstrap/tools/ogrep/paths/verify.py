@@ -140,6 +140,14 @@ def verify(tmp):
             leaf.write_bytes(b"X")
             check("--files", "--one-file-system", "-L", "data", files={"data/a": b"X"},
                   links={"data/d": external, "data/leaf": leaf})
+    for root in ("r/src", "./r/src", "r/src/nest"):
+        check("--files", root, files=vcs, dirs=["r/.git"])
+    check("--files", "--no-ignore-parent", "r/src", files=vcs, dirs=["r/.git"])
+    parent = {".ignore": b"/r/s/one\n", "r/.ignore": b"/s/two\n", "r/s/one": b"X",
+              "r/s/two": b"X", "r/s/three": b"X", "r/t/two": b"X"}
+    check("--files", "r/s", files=parent)
+    check("--files", "r/s", "r/t", files=parent)
+    check("--files", "--no-ignore-parent", "r/s", files=parent)
     check("data/", files=tree)
     check("./data", files=tree)
     check(".", files=tree)

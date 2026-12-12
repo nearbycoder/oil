@@ -387,7 +387,7 @@ fn path_rule_file(frame: u64, name: bytes, priority: u64) -> unit needs { native
 }
 
 fn path_ignore_rules(frame: u64) -> unit needs { native, fs } {
-    let parent = cell(frame);
+    let parent = if cell(frame) == 0 { cell(2600009) } else { cell(frame) };
     let rules = if parent == 0 { 0 } else { cell(wrap_add(parent, 8)) };
     path_set(wrap_add(frame, 8), rules);
     // Frames increase monotonically along the active ancestry. Keep the
@@ -410,7 +410,7 @@ fn path_ignore_rules(frame: u64) -> unit needs { native, fs } {
     };
     if cell(2600021) != 0 {
         path_status(2);
-        path_set(2600000, parent)
+        path_set(2600000, cell(frame))
     }
 }
 
@@ -510,15 +510,72 @@ fn path_visit(frame: u64, row: u64) -> unit needs { native, fs, stdin, stdout } 
     }
 }
 
+// Parent rule frames have no directory entries and never become active
+// traversal frames. Probe only the named ignore files. Avoid enumerating
+// unrelated siblings or moving outside the supplied relative path.
+fn path_marker(prefix: u64, marker: bytes) -> u64 needs { native, fs } {
+    let n = len(marker);
+    let total = wrap_add(prefix, n);
+    if total > 4095 || total >= bytes_remaining() { 0 } else {
+        for i in range(n) {
+            path_set(wrap_add(wrap_add(2601000, prefix), i), byte_or(marker, i, 0))
+        };
+        let path = bytes_from_cells(2601000, total);
+        match file_info(path, 2600120, false) {
+            ok(value) { (cell(2600120) / 4096) & 15 }
+            err(code) { 0 }
+        }
+    }
+}
+
+fn path_ancestor(prefix: u64) -> unit needs { native, fs } {
+    let frame = cell(2600008);
+    if frame > 3499990 {
+        path_status(2);
+        path_set(2600008, 3500000)
+    } else {
+        path_set(frame, cell(2600009));
+        path_set(wrap_add(frame, 1), prefix);
+        path_set(wrap_add(frame, 4), wrap_add(frame, 10));
+        let git = path_marker(prefix, ".git");
+        let marker = if git == 4 { 40 } else {
+            if git == 8 || path_marker(prefix, ".jj") != 0 { 8 } else { 0 }
+        };
+        path_set(2600020, if cell(176) == 1 { marker & 24 } else { marker | 7 });
+        path_ignore_rules(frame);
+        if cell(2600021) == 0 {
+            path_set(2600009, frame);
+            path_set(2600008, cell(wrap_add(frame, 4)))
+        } else { path_set(2600008, 3500000) }
+    }
+}
+
+fn path_root(path: bytes, n: u64) -> unit needs { native, fs } {
+    path_set(2600008, 2700000);
+    path_set(2600009, 0);
+    let relative = n != 0 && byte_or(path, 0, 0) != 47;
+    let parents = relative && cell(123) == 0 && !equal(path, ".") && !equal(path, "./");
+    if parents { path_ancestor(0) };
+    for i in range(n) {
+        let c = byte_or(path, i, 0);
+        path_set(wrap_add(2601000, i), c);
+        if parents && c == 47 && wrap_add(i, 1) < n && i > 0 {
+            let previous = cell(wrap_add(2600999, i));
+            if previous != 47 && (i != 1 || previous != 46) { path_ancestor(wrap_add(i, 1)) }
+        }
+    };
+    path_set(2600000, 0)
+}
+
 fn walk_paths(path: bytes) -> unit needs { native, stdin, stdout, fs } {
     let n = len(path);
     path_set(2600000, 0);
     if n > 4095 { path_status(2) } else {
-        for i in range(n) { path_set(wrap_add(2601000, i), byte_or(path, i, 0)) };
+        path_root(path, n);
         let root = if n == 0 { "." } else { path };
         if path_type(root, 4) == 4 {
             path_set(2600007, cell(2600103));
-            path_push(root, n, 2700000)
+            path_push(root, n, cell(2600008))
         };
         while cell(2600000) != 0 && (cell(9) == 0 || cell(120) != 0) {
             let frame = cell(2600000);

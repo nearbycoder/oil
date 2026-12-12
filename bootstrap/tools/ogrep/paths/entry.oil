@@ -26,7 +26,8 @@ fn test_path_arg(operand: bytes) -> unit needs { native, fs, stdin, stdout } {
         let repo = test_path_switch(operand, "--no-ignore-exclude", 179, 1) || test_path_switch(operand, "--no-require-git", 180, 1);
         let ignore_case = test_path_switch(operand, "--ignore-file-case-insensitive", 181, 1);
         let extra = test_path_switch(operand, "--sortr=path", 182, 1) || test_path_switch(operand, "--one-file-system", 183, 1);
-        if !extra && !vcs && !repo && !ignore_case && !glob && !output && !mode && !limits && !hidden { walk_paths(operand) }
+        let parents = test_path_switch(operand, "--no-ignore-parent", 176, 1);
+        if !parents && !extra && !vcs && !repo && !ignore_case && !glob && !output && !mode && !limits && !hidden { walk_paths(operand) }
     }
 }
 
