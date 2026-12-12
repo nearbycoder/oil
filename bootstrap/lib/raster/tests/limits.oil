@@ -1,0 +1,44 @@
+// Hit the highest legal pixel through a whole surface and a nested
+// one-pixel view, preserving both ends of the packed byte workspace.
+fn require_value(op: result) -> u64 needs { native } {
+    match op {
+        ok(n) { n }
+        err(code) { let ignored = fault("raster error", code); 0 }
+    }
+}
+
+fn require_equal(a: u64, b: u64) -> unit needs { native } {
+    if a != b { let ignored = fault("pixel count or value", a); }
+}
+
+fn main() -> unit needs { native } {
+    let lo = packed_set(0, 255);
+    let hi = packed_set(33554431, 127);
+    let image = require_value(raster_surface(0, 8192, 2048, 8192));
+    let lower = require_value(raster_view(image, 0, 1024, 8192, 1024));
+    let last = require_value(raster_view(lower, 8191, 1023, 1, 1));
+    require_equal(raster_base(last), wrap_sub(pixel_capacity(), 1));
+    require_equal(require_value(raster_fill(image, raster_minus(32768), raster_minus(32768), 65535, 65535, 1)), pixel_capacity());
+    require_equal(require_value(raster_get(last, 0, 0)), 1);
+    let a = require_value(raster_triangle(image, 0, 0, 8192, 0, 8192, 2048, 2));
+    let b = require_value(raster_triangle(image, 0, 0, 0, 2048, 8192, 2048, 3));
+    require_equal(wrap_add(a, b), pixel_capacity());
+    // The diagonal is x = 4*y. Its sample at row y is x = 4*y + 2.
+    for y in range(2048) {
+        let row = y * 8192;
+        for x in range(8192) {
+            let expected = if x < y * 4 + 2 { 3 } else { 2 };
+            if pixel_load(row + x) != expected { let ignored = fault("diagonal mismatch", row + x); }
+        }
+    };
+    require_equal(require_value(raster_put(last, 0, 0, 4294967295)), 1);
+    require_equal(require_value(raster_get(image, 8191, 2047)), 4294967295);
+    // Scroll up by one. The last row remains unchanged, and the top
+    // row of the old lower view is now the final row of the upper half.
+    require_equal(require_value(raster_copy(image, 0, raster_minus(1), image)), 16769024);
+    require_equal(require_value(raster_get(image, 8191, 2046)), 4294967295);
+    require_equal(require_value(raster_get(image, 4097, 1023)), 3);
+    require_equal(require_value(raster_get(image, 4098, 1023)), 2);
+    require_equal(packed_get(0), 255);
+    require_equal(packed_get(33554431), 127)
+}
