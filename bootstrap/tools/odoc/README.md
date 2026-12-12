@@ -188,6 +188,22 @@ changes the parameter type. Changing the initializer of `LAST` alone
 reports `constant_value`. Use `--all --diff --impact` to trace callers
 through array lengths and indices as well as calls inside literals.
 
+In the [checked update example](../oindex/examples/arrays/checked.oil),
+`relay` takes one argument and returns the same array result. Its parameter
+uses `WIDTH` and its return uses `(LAST + 1)`. Both expression spellings
+survive in the contract.
+
+```sh
+files=(bootstrap/tools/oindex/examples/arrays/{width,checked}.oil)
+out/odoc --all --contract --signature 'result<[u64; WIDTH], u64> -> result<[u64; (LAST + 1)], u64>' "${files[@]}"
+```
+
+Only the success side can carry an array. The element and error types
+must both be `u64`. The native result can carry up to seven elements.
+The type span runs from `result` through the final `>` and preserves
+intervening comments. Use `--all --diff --impact` to follow changes to a length
+constant or to an effect required by any argument of `array_set`.
+
 ### Options and pure callbacks
 
 Use `--all` for the [option](../../tests/option/) and

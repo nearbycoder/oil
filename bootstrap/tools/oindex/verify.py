@@ -205,6 +205,22 @@ for ty in (b"result<[bool;1],u64>", b"result<[u64;1],bool>", b"result<u64,[u64;1
     query(b"fn f()->unit{let x:" + ty + b"=r;}", error="unsupported_array_payload")
 for n in (b"0", b"8", b"18446744073709551616"):
     query(b"fn f()->result<[u64;" + n + b"],u64>{}", error="array_result_width")
+for n in range(1, 8):
+    ty = f"result<[u64;{n}],u64>"
+    example = f"fn keep(r:{ty})->{ty}{{let a=try r;ok(a)}}".encode()
+    keep, = query(example)["declarations"]
+    assert keep["parameters"][0]["type"] == keep["returns"] == ty
+query(b"record R(a:result<[u64;1],u64>);", error="unsupported_array_field")
+query(b"export fn f()->result<[u64;1],u64>{}", error="unsupported_array_export")
+query(b"fn f()->result<[u64;1],u64>={}", error="expected_result_close")
+
+# The u64 after a literal's comma is a value. The u64 after an array
+# type's comma belongs to the annotation, even in a compact binding.
+names = b"fn f(u64:u64)->unit{let r:result<[u64;(2+0)],u64>=array_set([0,u64],u64,u64);}"
+edits = query(names, "--rename-at", str(names.index(b"u64:")), "word")["rename"]["edits"]
+assert [e["location"]["byte"] for e in edits] == [
+    names.index(b"u64:"), names.index(b"u64]"), names.index(b"u64,u64"), names.rindex(b"u64)")]
+query(names, "--rename-at", str(names.index(b"u64>")), "word", error="rename_not_found")
 
 # The type list has its own limit. References to its names are scoped to
 # the function and contribute neither dependency edges nor unresolved sites.

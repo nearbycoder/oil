@@ -1,0 +1,38 @@
+use width;
+
+fn receive(pair: [u64; WIDTH]) -> [u64; WIDTH] needs { stdout } {
+    write("array ");
+    pair
+}
+
+fn offset(i: u64) -> u64 needs { stdout } {
+    write("index ");
+    i
+}
+
+fn replacement() -> u64 needs { stdout } {
+    write("value ");
+    42
+}
+
+// Keep the array in the success arm and propagate a missed index unchanged.
+fn relay(r: result<[u64; WIDTH], u64>) -> result<[u64; (LAST + 1)], u64> {
+    let copy = try r;
+    ok(copy)
+}
+
+fn show(i: u64) -> unit needs { stdout } {
+    let original = [10, 20];
+    let changed: result<[u64; WIDTH], u64> =
+        array_set(receive(original), offset(i), replacement(),);
+    match relay(changed) {
+        ok(copy) { print(copy[LAST]) }
+        err(index) { print(index) }
+    };
+    print(original[LAST])
+}
+
+fn main() -> unit needs { stdout } {
+    show(LAST);
+    show(18446744073709551615)
+}

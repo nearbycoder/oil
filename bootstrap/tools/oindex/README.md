@@ -221,6 +221,46 @@ only calls in its own file. Callback parameters are local bindings.
 `--impact offset` follows the call in the index expression. Renaming a
 helper to `array_get` where it would capture the read gives `rename_conflict`.
 
+The [checked update example](examples/arrays/checked.oil) uses the same
+constants file. Follow the three arguments in source order or trace a
+length through the success payload of `relay`.
+
+```sh
+files=(bootstrap/tools/oindex/examples/arrays/{width,checked}.oil)
+out/oindex --arguments --refs array_set "${files[@]}"
+out/oindex --impact replacement "${files[@]}"
+out/oindex --calls --name relay "${files[@]}"
+```
+
+`array_set(receive(original), offset(i), replacement(),)` has three
+argument spans. Its target is null unless a visible helper takes precedence.
+The native operation evaluates each argument once, left to right, even
+when the index is out of bounds. A hit returns a new array. A miss
+preserves the full `u64` index through `try`. Running the example prints
+`array index value 42` and then `array index value 18446744073709551615`,
+each followed by a line containing the original value `20`. Check the trace
+with a Linux x64 compiler that supports `array_set` from this checkout.
+
+```bash
+(
+    set -eu
+    tmp=$(mktemp -d)
+    trap 'rm -rf -- "$tmp"' EXIT
+    bootstrap/seeds/oil-linux-x64 build bootstrap/oil.oil -o "$tmp/oil"
+    files=(bootstrap/tools/oindex/examples/arrays/{width,checked}.oil)
+    "$tmp/oil" check --json --must-use --strict-borrows "${files[@]}"
+    "$tmp/oil" build --must-use --strict-borrows "${files[@]}" -o "$tmp/app"
+    "$tmp/app" > "$tmp/trace"
+    printf '%s\n' 'array index value 42' 20 'array index value 18446744073709551615' 20 | cmp - "$tmp/trace"
+)
+```
+
+The array form of a typed result is `result<[u64; N], u64>` on internal
+parameters, returns and locals. The tag leaves room for one to seven
+elements. The reader rejects literal widths outside this range and
+indexes constants in length expressions. Use `oil check` to evaluate
+computed widths and verify that each success value has the declared type.
+
 The reader accepts native `[u64; N]` annotations on internal parameters,
 returns and locals. It checks bracket pairing and length syntax. Use
 `oil check` for the [native limits](../../tests/native-arrays/), including

@@ -224,6 +224,29 @@ assert change["reasons"] == ["constant_value"] and change["before"]["name"] == "
 assert [(c["name"], c["site"]["name"], c["distance"]) for c in report["impact"]["callers"]] == [
     ("WIDTH", "LAST", 1), ("rotate", "LAST", 1), ("main", "WIDTH", 2)]
 
+# A result's internal comma does not change arity. Track constants inside
+# its payload and effects inside each eager argument of a checked update.
+checked = [arrays[0], arrays[1].with_name("checked.oil")]
+query = ["--all", "--signature", "result<[u64; WIDTH], u64> -> result<[u64; (LAST + 1)], u64>"]
+assert not json.loads(output(*checked))["matched"]
+row, = json.loads(output("--contract", *query, *checked))["functions"]
+assert row == {"name": "relay", "parameterTypes": ["result<[u64;WIDTH],u64>"],
+               "returns": "result<[u64;(LAST+1)],u64>", "exported": False, "effects": []}
+assert b"fn relay(r: result<[u64;WIDTH],u64>) -> result<[u64;(LAST+1)],u64>" in output("--markdown", *query, *checked)
+report = json.loads(output("--all", "--diff", "--impact", "--before-files", "2",
+                           *checked, new, checked[1], status=1))
+assert ("relay", "LAST", 1) in [(c["name"], c["site"]["name"], c["distance"]) for c in report["impact"]["callers"]]
+revised = Path(temp) / "checked.oil"
+for operand in ("receive", "offset", "replacement"):
+    before, rest = checked[1].read_text().split("fn " + operand + "(")
+    revised.write_text(before + "fn " + operand + "(" + rest.replace("needs { stdout }", "needs { stdout, args }", 1))
+    report = json.loads(output("--all", "--diff", "--impact", "--before-files", "2",
+                               *checked, checked[0], revised, status=1))
+    change, = report["changes"]
+    assert change["before"]["name"] == operand and change["addedEffects"] == ["args"]
+    assert [(c["name"], c["site"]["name"], c["distance"]) for c in report["impact"]["callers"]] == [
+        ("show", operand, 1), ("main", "show", 2)]
+
 # Use the same selectors on both CPUs, including a callback next to a
 # typed result and two arrows separated only by a scalar return type.
 options = Path("tests/option/pass/find.oil")

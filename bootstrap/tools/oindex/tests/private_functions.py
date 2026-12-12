@@ -164,4 +164,55 @@ private fn array_with(n:u64)->u64{wrap_add(n,15)}"""
         assert [(e["kind"], e["location"]["byte"]) for e in edits] == [
             ("definition", param), ("read", local.index(name.encode() + b"(", param))]
 
+    # A checked update in one module must stay external when another
+    # module declares a private helper, callback and field named array_set.
+    checked = [Path("tools/oindex/examples/arrays", name + ".oil") for name in ("width", "checked")]
+    source = b"\n".join(p.read_bytes() for p in checked)
+    at = source.index(b"array_set(")
+    error = query(index, "--rename", "replacement", "array_set", *checked, error="rename_conflict")
+    assert error["error"]["combinedByte"] == at
+    query(index, "--rename-at", at, "step", *checked, error="rename_not_found")
+    b.write_text("""record Label(array_set:u64);
+fn custom()->u64{
+    let part=Label(array_set:array_set(40,));
+    apply(array_set,part.array_set)
+}
+fn apply(array_set:fn(u64)->u64,n:u64)->u64{array_set(n)}
+private fn array_set(n:u64)->u64{wrap_add(n,1)}""")
+    bundle = [*checked, b]
+    refs = query(index, "--unresolved", "--arguments", "--refs", "array_set", *bundle)
+    show, custom = refs["declarations"]
+    unresolved, = refs["unresolved"]
+    assert (unresolved["sites"], unresolved["callers"]) == (1, 1)
+    native_call, = show["calls"]
+    assert native_call["target"] is None and native_call["location"]["combinedByte"] == at
+    assert [source[x:y] for x, y in native_call["arguments"]] == [
+        b"receive(original)", b"offset(i)", b"replacement()"]
+    assert source[at:native_call["callEnd"]] == b"array_set(receive(original), offset(i), replacement(),)"
+    assert [(s["kind"], s["target"]) for s in custom["calls"]] == [
+        ("field", 8), ("call", 11), ("callback", 11), ("field", 8)]
+    call = custom["calls"][1]
+    hit, = query(index, "--position", *position(call["location"]), *bundle)["declarations"]
+    assert hit["id"] == call["target"] and hit["private"]
+    edits = query(index, "--rename", "array_set", "step", *bundle)["rename"]["edits"]
+    assert [(e["kind"], e["location"]["file"]) for e in edits] == [
+        ("call", 2), ("callback", 2), ("definition", 2)]
+    assert [r["name"] for r in query(index, "--effect", "stdout", *bundle)["declarations"]] == [
+        "receive", "offset", "replacement", "show", "main"]
+    for operand in ("receive", "offset", "replacement"):
+        assert [(r["name"], r["distance"]) for r in query(index, "--impact", operand, *bundle)["declarations"]] == [
+            (operand, 0), ("show", 1), ("main", 2)]
+    # Rebuild after a private rename. The field and callback parameter
+    # still have the original spelling and must retain their own meanings.
+    a.write_text("fn main()->unit needs{stdout}{print(custom())}")
+    revised = run(rewrite, "--rename-position", *position(call["location"]), "step", *bundle).split(b"\0")
+    assert revised[1:4:2] == [path.read_bytes() for path in checked]
+    c.write_bytes(revised[5])
+    assert c.read_bytes().count(b"array_set") == 5
+    for helper in (b, c):
+        app = Path(tmp, "shadow-" + helper.stem)
+        query(compiler, "check", "--json", *flags, a, helper)
+        run(compiler, "build", *flags, a, helper, "-o", app)
+        assert run(app) == b"42\n"
+
 print("Verified file-local calls, callbacks, models and scoped rewrites against the native compiler")

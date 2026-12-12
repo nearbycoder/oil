@@ -136,11 +136,11 @@ fn typed_result_end(i: u64) -> u64 needs { native } {
         let array = first(value) == 91;
         let comma = if array { array_type_end(value) } else { wrap_add(value, 1) };
         let error_type = wrap_add(comma, 1);
-        if comma != 0 && wrap_add(comma, 2) < cell(1) && first(comma) == 44 &&
-            first(wrap_add(comma, 2)) == 62 &&
-            (if array { is_name(error_type, "u64") } else { alpha(first(value)) && alpha(first(error_type)) }) {
-            wrap_add(comma, 3)
-        } else { 0 }
+        if comma == 0 || wrap_add(comma, 2) >= cell(1) || first(comma) != 44 ||
+            first(wrap_add(comma, 2)) != 62 { 0 } else {
+            let valid = if array { is_name(error_type, "u64") } else { alpha(first(value)) && alpha(first(error_type)) };
+            if valid { wrap_add(comma, 3) } else { 0 }
+        }
     }
 }
 fn typed_result_at(i: u64) -> bool needs { native } {
@@ -328,33 +328,37 @@ fn after_type(i: u64) -> u64 needs { native } {
         } else { wrap_add(i, wrap_add(2, wrap_mul(count, 2))) }
     }
 }
+fn check_array_payload(t: u64) -> unit needs { native, stdout, args } {
+    let value = wrap_add(t, 2);
+    let end = typed_result_end(t);
+    if end == 0 { syntax(value, "unsupported_array_payload") };
+    // Retain a reverse bracket link for payload_annotation. The type
+    // reader itself also works after odoc reuses the links.
+    let close = wrap_sub(end, 4);
+    set(link(close), value);
+    // The result tag occupies one of eight words. Leave evaluation of
+    // symbolic and computed widths to the compiler, as for bare arrays.
+    let width = wrap_add(value, 3);
+    if close == wrap_add(width, 1) && digit(first(width)) {
+        match decimal_bound(width, 7) {
+            ok(n) { if n == 0 { syntax(width, "array_result_width") } }
+            err(code) { syntax(width, "array_result_width") }
+        }
+    }
+}
 fn check_annotation(t: u64) -> unit needs { native, stdout, args } {
     if signed_type_at(t) && first(wrap_add(t, 1)) == 91 && after_type(t) == wrap_add(t, 1) {
         syntax(t, "expected_signed_range")
     };
     if is_name(wrap_add(t, 1), "<") {
-        let value = wrap_add(t, 2);
-        if first(value) == 91 {
-            let end = typed_result_end(t);
-            if end == 0 { syntax(value, "unsupported_array_payload") };
-            // Retain a reverse bracket link for payload_annotation. The
-            // type reader itself also works after odoc reuses the links.
-            let close = wrap_sub(end, 4);
-            set(link(close), value);
-            let width = wrap_add(value, 3);
-            if close == wrap_add(width, 1) && digit(first(width)) {
-                match decimal_bound(width, 7) {
-                    ok(n) { if n == 0 { syntax(width, "array_result_width") } }
-                    err(code) { syntax(width, "array_result_width") }
-                }
+        if first(wrap_add(t, 2)) == 91 { check_array_payload(t) } else {
+            if is_name(t, "result") && first(wrap_add(t, 3)) == 44 && first(wrap_add(t, 4)) == 91 {
+                syntax(wrap_add(t, 4), "unsupported_array_payload")
+            };
+            for j in range(annotation_arguments(t)) {
+                let arg = annotation_argument(t, j);
+                if signed_type_at(arg) { syntax(arg, "unsupported_signed_payload") }
             }
-        };
-        if is_name(t, "result") && first(wrap_add(t, 3)) == 44 && first(wrap_add(t, 4)) == 91 {
-            syntax(wrap_add(t, 4), "unsupported_array_payload")
-        };
-        for j in range(annotation_arguments(t)) {
-            let arg = annotation_argument(t, j);
-            if signed_type_at(arg) { syntax(arg, "unsupported_signed_payload") }
         }
     }
 }
@@ -426,7 +430,8 @@ fn signature_type(d: u64) -> u64 needs { native, stdout, args } {
     check_annotation(t);
     if get(d, 8) != 0 && signed_type_at(t) { syntax(t, "unsupported_signed_export") };
     let end = after_type(t);
-    if first(t) == 91 || (typed_result_at(t) && first(wrap_add(t, 2)) == 91) {
+    let pair = end > wrap_add(t, 1) && is_name(t, "result");
+    if first(t) == 91 || (pair && first(wrap_add(t, 2)) == 91) {
         if end == wrap_add(t, 1) { syntax(t, "expected_array_type") };
         if get(d, 10) == 2 { syntax(t, "unsupported_array_field") };
         if get(d, 8) != 0 { syntax(t, "unsupported_array_export") }
@@ -438,7 +443,7 @@ fn signature_type(d: u64) -> u64 needs { native, stdout, args } {
     if is_name(t, "option") && (!typed_option_at(t) || size(wrap_add(t, 3)) != 1) {
         syntax(t, "expected_option_type")
     };
-    if typed_result_at(t) && size(wrap_sub(end, 1)) != 1 {
+    if pair && size(wrap_sub(end, 1)) != 1 {
         syntax(wrap_sub(end, 1), "expected_result_close")
     };
     if record_name(t) && end != wrap_add(t, 1) && size(wrap_sub(end, 1)) != 1 {

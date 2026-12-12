@@ -708,18 +708,25 @@ row, = docs(spaced, "--all", "--signature", pattern)["functions"]
 assert spaced[slice(*row["spans"]["returns"])] == b"result<[u64;(W // slots\n + 0)] , u64 >"
 assert run(updated, "--all", "--contract") == run(spaced, "--all", "--contract", "--signature", pattern)
 assert not diff(updated, spaced, "--all")["changes"]
+assert docs(spaced, "--all", "--search", "result<[u64;(W+0)],u64>")["functions"] == [row]
+for old, reason in [(b";W]", "parameter_type"), (b";(W+0)]", "return_type")]:
+    change, = diff(updated, updated.replace(old, b";3]"), "--all", status=1)["changes"]
+    assert change["breaking"] and change["reasons"] == [reason]
 for invalid in ("result<[u8;1],u64>", "result<[u64;1],bool>", "result<u64,[u64;1]>", "option<[u64;1]>"):
     assert docs(updated, "--signature", "->" + invalid, status=2)["error"]["code"] == "invalid_signature"
 
 # Forward declarations override native array operations. Both direct calls
 # and named callback arguments reach the changed function, but the calls
 # through the same-named parameters of apply do not.
-named = b"""fn direct()->u64{array_get(array_with(1))}
-fn via()->u64{apply(array_get,array_with)}
-fn apply(array_get:fn(u64)->u64,array_with:fn(u64)->u64)->u64{array_with(array_get(1))}
+named = b"""fn direct()->u64{array_set(array_get(array_with(1)))}
+fn via()->u64{apply(array_get,array_with,array_set)}
+fn apply(array_get:fn(u64)->u64,array_with:fn(u64)->u64,array_set:fn(u64)->u64)->u64{
+    array_set(array_with(array_get(1)))
+}
 fn array_get(x:u64)->u64{x}
-fn array_with(x:u64)->u64{x}"""
-for name in ("array_get", "array_with"):
+fn array_with(x:u64)->u64{x}
+fn array_set(x:u64)->u64{x}"""
+for name in ("array_get", "array_with", "array_set"):
     signature = f"fn {name}(x:u64)->".encode()
     revised = named.replace(signature + b"u64{x}", signature + b"u8{x&255}")
     report = diff(named, revised, "--all", "--impact", status=1)
