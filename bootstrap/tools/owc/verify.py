@@ -2,11 +2,12 @@
 
 import os
 from pathlib import Path
-from subprocess import PIPE, run
-from threading import Thread
-import sys
 from random import Random
+from select import select
+from subprocess import PIPE, Popen, run
+import sys
 from tempfile import TemporaryDirectory
+from threading import Thread
 
 
 os.environ["LC_ALL"] = "C"
@@ -15,15 +16,15 @@ command = [str(Path(x).resolve()) for x in sys.argv[1:]]
 cases = 0
 
 
-def check(args, data=b"", *, source=None, sink=None, offset=0, closed=False, fifo=False):
+def check(args, data=b"", *, source=None, sink=None, offset=0, closed=False, fifo=None):
     global cases
 
     def invoke(program):
-        if fifo:
-            writer = Thread(target=feed, daemon=True)
+        if fifo is not None:
+            writer = Thread(target=feed, args=(fifo,), daemon=True)
             writer.start()
         result = call(program)
-        if fifo:
+        if fifo is not None:
             writer.join(timeout=5)
             assert not writer.is_alive()
         return result
@@ -52,6 +53,7 @@ def streams():
     Path("regular").write_bytes(b"abc\n" * 50)
     for args in (["-l"], ["-lc"], ["-cm", "-"]):
         check(args, source="regular")
+    check(["-" + "lw" * 4096], b"one two\n")
     for bad in ("-x", "-lx", "--unknown", "--bytes=4"):
         check([bad], b"input")
     with open("/dev/full", "wb") as sink:
@@ -118,12 +120,12 @@ def files():
     # Both programs must open and drain a named pipe rather than trust st_size.
     os.mkfifo("fifo")
     for fields in ("-c", "-lw"):
-        check([fields, "a", "fifo", "b"], fifo=True)
+        check([fields, "a", "fifo", "b"], fifo=b"text \n" * 100000)
 
 
-def feed():
+def feed(payload):
     with open("fifo", "wb") as stream:
-        stream.write(b"text \n" * 100000)
+        stream.write(payload)
 
 
 def formatting():
@@ -149,6 +151,51 @@ def formatting():
         assert expected in result.stdout and not result.stderr, result
 
 
+def lists():
+    for data in (b"", b"\0", b"\0\0", b"a", b"regular\0", b"b\0a\0a", b"b\0\0a",
+                 b"-\0a\0-\0", b"regular\0-\0", b"a\0.\0b\0", b"missing\0broken\0",
+                 b"before\nafter\0two words\0raw-\xff\0-l", b"/dev/null\0a\0", b"tab\0multi",
+                 b"x" * 4100 + b"\0a\0"):
+        Path("names").write_bytes(data)
+        check(["--files0-from=names"], b"text\n")
+        check(["--files0-from", "-"], data)
+        check(["--f=-"], source="names")
+        check(["-lLwmc", "--total=only", "--files=names"], b"xyz")
+        check(["-l", "--files0-from=-"], data)
+    for args in (["--files0-from=missing"], ["--files0-from=."], ["--files0-from="],
+                 ["--files0-from=-", "a"], ["a", "--files0-from=names"],
+                 ["--files0-from=-", "--total=always"], ["--files0-from"], ["--foo=names"],
+                 ["--files0-from=bad", "--files0-from=names"]):
+        check(args)
+    check(["--files0-from=fifo"], b"stream\n", fifo=b"regular\0-\0a\0")
+    check(["--files0-from=-", "--total=always"], closed=True)
+    check(["--files0-from=list", "a", "--files0-from=-"])
+    long_path = b"./" * 1000 + b"regular"
+    data = (long_path + b"\0") * 70 + b"two words"
+    Path("list").write_bytes(data)
+    check(["-lw", "--files0-from=list"])
+    check(["-lw", "--files0-from=-"], data)
+
+
+def list_boundaries():
+    # A pipe can deliver a complete record before EOF and split the next one.
+    with Popen([*command, "--files0-from=-", "-c"], stdin=PIPE, stdout=PIPE, stderr=PIPE) as p:
+        p.stdin.write(b"a\0reg")
+        p.stdin.flush()
+        if not select([p.stdout], [], [], 5)[0]:
+            p.kill()
+            raise AssertionError("first filename was buffered until EOF")
+        first = p.stdout.readline()
+        out, err = p.communicate(b"ular", timeout=5)
+        assert (p.returncode, first, out, err) == (0, b"2 a\n", b"200 regular\n202 total\n", b"")
+
+    # Reject a buffered list outside the documented capacity before using it.
+    with open("overflow", "wb") as stream:
+        stream.truncate(8 * 1024**2 + 1)
+    p = run([*command, "--files0-from=overflow"], input=b"", capture_output=True, timeout=10)
+    assert p.returncode == 1 and not p.stdout and b"8 MiB" in p.stderr, p
+
+
 with TemporaryDirectory() as directory:
     os.chdir(directory)
     streams()
@@ -156,5 +203,7 @@ with TemporaryDirectory() as directory:
     widths()
     files()
     formatting()
+    lists()
+    list_boundaries()
 
 print(f"owc: {cases} GNU wc cases passed on {command[-1]}")
