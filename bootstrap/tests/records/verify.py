@@ -31,6 +31,105 @@ def programs():
     return cases
 
 
+def tagged_values(folder, cases, invalid):
+    """Exercise the shared multi-register ABI, including nominal tags."""
+    cases[BOOT.parent / "examples/variants.oil"] = {(): b"true\nfalse\n"}
+
+    def program(name, text, expected):
+        path = folder / (name + ".oil")
+        path.write_text(text)
+        cases[path] = {(): expected.encode()}
+
+    # Every tag must reach exactly one arm. Use the same binding in each
+    # branch to test scope cleanup. First and middle exits must skip effects.
+    for width in range(1, 9):
+        tags = range(width)
+        names = ", ".join(f"V{i}(u64)" for i in tags)
+        calls = "".join(f"display(E.V{i}({2**64-1-i}));" for i in tags)
+        order = [*tags[1::2], *tags[::2]]
+        arms = "".join(f"E.V{i}(value){{write({i}); write(\" \"); value}}" for i in order)
+        program(f"enum-{width}", f"""
+            enum E {{ {names}, }}
+            fn main()->unit needs{{stdout}}{{ {calls} }}
+            fn display(t:E,)->unit needs{{stdout}}{{ print(match t {{ {arms} }}) }}
+        """, "".join(f"{i} {2**64-1-i}\n" for i in tags))
+
+    maximum = 2**64-1
+    params = ", ".join(f"r{i}:result" for i in range(16))
+    arguments = ", ".join(f"err({maximum-i})" if i % 2 else f"ok({i})" for i in range(16))
+    program("result-params", f"""
+        fn main()->unit needs{{stdout}}{{ print(pick({arguments},)) }}
+        fn pick({params},)->u64{{match r15{{ok(v){{0}}err(e){{e}}}}}}
+    """, f"{maximum-15}\n")
+    program("nested-tags", """
+        enum Item { State(bool), Value(u64) }
+        record Pair(lo:u64, hi:u64);
+        fn main()->unit needs{stdout}{
+            let p=Pair(9223372036854775808,18446744073709551615,);
+            let item=fold i in range(3) with acc=Item.State(false) {
+                turn(acc,p,ok(p.hi))
+            };
+            print(match turn(item,p,err(p.lo)) {
+                Item.State(b) { if b {1} else {0} }
+                Item.Value(n) { n }
+            });
+            print(match item { Item.Value(n){n} Item.State(b){0} })
+        }
+        fn turn(t:Item, p:Pair, r:result,)->Item{
+            match t {
+                Item.Value(n){match r{ok(v){Item.State(v==n)} err(e){Item.Value(e)}}}
+                Item.State(b){Item.Value(p.hi)}
+            }
+        }
+    """, f"{2**63}\n{maximum}\n")
+
+    # Both the order pass and the direct pass must distinguish qualified
+    # constructors from calls to functions with the same name.
+    (folder / "tokens.oil").write_text("enum Key { Hit(u64), Miss(bool) }")
+    program("modules", """
+        use tokens;
+        record P(x:u64);
+        fn main()->unit needs{stdout}{ print(Hit(P(41,))) }
+        fn Hit(p:P,)->u64{ match Key.Hit(p.x) {Key.Hit(n){n} Key.Miss(b){0}} }
+    """, "41\n")
+
+    bad = [
+        "enum E {}",
+        "enum e { Up(bool) }",
+        "enum E { down(u64) }",
+        "enum E { Up(u64), Up(bool) }",
+        "enum E { Up(u64[0..=1]) }",
+        "enum E { Up(result) }",
+        "enum E { Up() }",
+        "enum E { Up(u64,bool) }",
+        "enum E {" + ",".join(f"T{i}(bool)" for i in range(9)) + "}",
+        "record C(x:u64);",
+        "export fn f(x:C)->unit{}",
+        "export fn f()->C{C.On(true)}",
+        "fn f()->C{C(true,0)}",
+        "fn f()->C{C.Bad(true)}",
+        "fn f()->C{C.On(1)}",
+        "fn f()->C{C.On(true,false)}",
+        "fn f()->C{D.On(true)}",
+        "fn f(c:C)->bool{c.On}",
+        "fn f(c:C)->bool{match c{C.On(x){x}}}",
+        "fn f(c:C)->bool{match c{C.On(x){x}C.On(y){y}}}",
+        "fn f(c:C)->bool{match c{C.On(x){x}D.Off(y){false}}}",
+        "fn f(c:C)->bool{match c{C.On(x){x}C.Off(y){y}}}",
+        "fn f(c:C)->bool{match c{C.On(x){x}C.Off(y){x}}}",
+        "fn f(c:C)->unit{match c{C.On(x){print(1)}C.Off(y){}}}",
+        "fn f(c:C)->u64{1/match c{C.On(x){1}C.Off(n){0}}}",
+        "fn f(r:result)->result{let x=try r;ok(x+1)}",
+        "fn f()->u64{let t=if true{let x=try err(0);ok(9)}else{ok(9)};"
+        "match t{ok(v){1/v}err(e){1/e}}}",
+    ]
+    for i, snippet in enumerate(bad):
+        file = folder / f"invalid-tag-{i}.oil"
+        file.write_text("enum C{On(bool),Off(u64)} enum D{On(bool),Off(u64)} "
+                        + snippet + " fn main()->unit{}")
+        invalid.append(file)
+
+
 def capacity(folder, cases, limits):
     # Exercise the last nominal type ID, then add one otherwise unused record.
     records = "".join(f"record Tag{i}(value: u64);\n" for i in range(256))
@@ -182,7 +281,9 @@ def main():
         else:
             print("Using checked-in stdout only. Set OIL_REF to compare the Rust reference.", flush=True)
         if not args.reference_only:
-            native(folder, cases, negative + limits)
+            invalid = negative + limits
+            tagged_values(folder, cases, invalid)
+            native(folder, cases, invalid)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 In the self-hosted Linux compiler, `let name = try expression;` evaluates
 a `result` once. Success binds its payload as a `u64` in the range
-0 through 9,223,372,036,854,775,807. Failure skips the remaining statements
+0 through 18,446,744,073,709,551,615. Failure skips the remaining statements
 and returns the same tagged error from the **innermost block**. The block
 must end in a `result` expression. The binding cannot have a type annotation.
 

@@ -2,7 +2,7 @@
 // byte offsets and all patching happens before opening the destination.
 // Cell addresses: header 0..104, packed text 128..529999 (byte ranges
 // 1024..9999 builtins, 10000..4204303 input, 4210000..4239997 driver),
-// record descriptors 530000..538703, record parameters 539001..547192,
+// nominal descriptors 530000..538703, parameters 539001..547192, enum flags 548000..548255,
 // tokens 550001..1598576, functions 1600000..1714687, locals 1720000..1720511,
 // frames 1721000..1729999, plans 1730000..1927199, code scratch 1930000..1999999,
 // ELF 2000000..4097151, range signatures 4097152..4113535, range pairs
@@ -1152,10 +1152,15 @@ fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
     inc(7)
 }
 
-// A record type is its descriptor address. Each descriptor has a name,
-// width and eight (field name, scalar type, lower bound, upper bound) rows.
+// Nominal types share descriptor addresses and a parameter index. Each has
+// a name, count and up to eight rows of name, scalar type and field bounds.
+// Records lower to one register per field. Enums use a payload and a tag.
 fn is_record(t: u64) -> bool {
     t >= 530000 && t < 538704
+}
+
+fn is_enum(t: u64) -> bool needs { native } {
+    is_record(t) && getn(548000, sub(t, 530000) / 34) != 0
 }
 
 fn record_slot(i: u64) -> u64 {
@@ -1183,7 +1188,7 @@ fn field_index(d: u64, name: u64) -> u64 needs { native } {
 }
 
 fn type_width(t: u64) -> u64 needs { native } {
-    if t == 5 { 2 } else { if is_record(t) { getn(t, 1) } else { 1 } }
+    if t == 5 { 2 } else { if is_record(t) { if is_enum(t) { 2 } else { getn(t, 1) } } else { 1 } }
 }
 
 // Keep the ordinary decimal signature for scalar parameters. A digit 7
@@ -1251,16 +1256,47 @@ fn typename() -> u64 needs { native, args, stdout } {
     }
 }
 
-fn record_declaration() -> unit needs { native, args, stdout } {
+fn nominal_declaration(variant: bool) -> u64 needs { native, args, stdout } {
     let name = ident();
     let c = token_byte(name, 0);
     let at = sub(pos(name), 10000);
-    require(c >= 65 && c <= 90, "record name must start with an uppercase letter", at);
+    require(c >= 65 && c <= 90, if variant { "enum name must start with an uppercase letter" } else { "record name must start with an uppercase letter" }, at);
     require(record_find(name) == 0 && find_fn(name) == 0, "duplicate record", at);
     require(cell(97) < 256, "too many records", at);
     let d = record_slot(cell(97));
     set(d, name);
     put(d, 1, 0);
+    put(548000, cell(97), if variant { 1 } else { 0 });
+    d
+}
+
+fn enum_declaration() -> unit needs { native, args, stdout } {
+    let d = nominal_declaration(true);
+    need("{");
+    while !at_word("}") {
+        let key = ident();
+        let c = token_byte(key, 0);
+        let at = sub(pos(key), 10000);
+        let n = getn(d, 1);
+        require(c >= 65 && c <= 90, "variant must start with an uppercase letter", at);
+        require(n < 8, "too many variants", at);
+        require(field_index(d, key) == 8, "duplicate variant", at);
+        need("(");
+        let t = if eat("u64") { 1 } else { need("bool"); 2 };
+        need(")");
+        let p = field_slot(d, n);
+        set(p, key);
+        put(p, 1, t);
+        put(d, 1, add(n, 1));
+        if !at_word("}") { need(",") }
+    };
+    must(getn(d, 1) > 0, "empty enum");
+    need("}");
+    inc(97)
+}
+
+fn record_declaration() -> unit needs { native, args, stdout } {
+    let d = nominal_declaration(false);
     need("(");
     while !at_word(")") {
         let key = ident();
@@ -1697,6 +1733,79 @@ fn merge_bounds() -> unit needs { native } {
     }
 }
 
+fn variant_index(d: u64) -> u64 needs { native, args, stdout } {
+    need(".");
+    let key = ident();
+    let i = field_index(d, key);
+    require(i < getn(d, 1), "unknown variant", sub(pos(key), 10000));
+    i
+}
+
+// Keep the subject in the result registers until a tag matches. Skipped
+// arms jump around both the binding store and the body, including its effects.
+fn variant_arm() -> unit needs { native, args, stdout } {
+    let d = f(3);
+    let name = ident();
+    require(same(cell(d), name), "wrong enum in match", sub(pos(name), 10000));
+    let i = variant_index(d);
+    let bit = fold j in range(i) with mask = 1 { mul(mask, 2) };
+    must((f(4) & bit) == 0, "duplicate match arm");
+    save(4, f(4) | bit);
+    save(8, add(f(8), 1));
+    need("(");
+    let key = ident();
+    need(")");
+    if f(8) < getn(d, 1) {
+        // cmp x1,#tag ; b.eq +8  /  cmp ecx,tag ; je +5
+        if arm() {
+            word(4043309119 | mul(i, 1024));
+            word(1409286208)
+        } else {
+            code("83f9"); emit(i); code("7405")
+        };
+        save(7, branch(false))
+    };
+    let slot = cell(7);
+    bind(key, getn(field_slot(d, i), 1), slot);
+    local(slot, true);
+    block()
+}
+
+fn variant_match(s: u64) -> unit needs { native, args, stdout } {
+    if s == 52 {
+        need("{");
+        save(2, cell(7));
+        save(3, cell(9));
+        save(4, 0);
+        save(5, 0);
+        save(8, 0);
+        state(56);
+        variant_arm()
+    } else {
+        set(7, f(2));
+        if f(8) == 1 {
+            save(6, cell(9))
+        } else {
+            must(cell(9) == f(6), "match branches have different types");
+            merge_bounds()
+        };
+        save_bounds();
+        if eat("}") {
+            must(f(8) == getn(f(3), 1), "missing match arm");
+            if f(5) != 0 { resolve(f(5)) };
+            state(2)
+        } else {
+            must(f(8) < getn(f(3), 1), "too many match arms");
+            // Share the first arm's exit until the final address is known.
+            if f(5) == 0 { save(5, branch(false)) } else {
+                jump(if arm() { f(5) } else { sub(f(5), 1) }, false)
+            };
+            resolve(f(7));
+            variant_arm()
+        }
+    }
+}
+
 fn match_step(s: u64) -> unit needs { native, args, stdout } {
     if s == 52 {
         must(cell(9) == 5, "expected result");
@@ -1745,6 +1854,7 @@ fn header() -> unit needs { native, args, stdout } {
             need(":");
             let t = typename();
             must(t != 4, "unit argument");
+            if exported { must(!is_record(t), "export requires scalar parameters") };
             bind(key, t, 0);
             put(variable(i), 3, cell(70));
             put(variable(i), 4, cell(71));
@@ -1761,6 +1871,7 @@ fn header() -> unit needs { native, args, stdout } {
     record_bounds(0);
     let caps = effects();
     must(!exported || caps == 0, "export must be pure");
+    must(!exported || !is_record(ret), "export requires scalar return");
     must(!exported || !constrained(fnbase(cell(6))), "export requires unrestricted parameters");
     let n = cell(7);
     let words = fold j in range(n) with count = 0 {
@@ -1838,7 +1949,7 @@ fn project_field() -> unit needs { native, args, stdout } {
     let d = cell(9);
     let key = ident();
     let at = sub(pos(key), 10000);
-    require(is_record(d), "field access requires a record", at);
+    require(is_record(d) && !is_enum(d), "field access requires a record", at);
     let i = field_index(d, key);
     require(i < getn(d, 1), "unknown field", at);
     let p = field_slot(d, i);
@@ -2553,6 +2664,16 @@ fn argument() -> unit needs { native, args, stdout } {
     }
 }
 
+fn variant_payload() -> unit needs { native, args, stdout } {
+    let i = f(3);
+    must(cell(9) == getn(field_slot(f(2), i), 1), "variant payload type mismatch");
+    let comma = eat(",");
+    need(")");
+    if arm() { arm_immediate(i, 1) } else { emit(185); word(i) };
+    result_type(f(2));
+    state(2)
+}
+
 fn simple(t: u64) -> unit needs { native, args, stdout } {
     inc(5);
     if kind(t) == 2 {
@@ -2575,7 +2696,14 @@ fn simple(t: u64) -> unit needs { native, args, stdout } {
                 result_type(2)
             } else {
                 require(kind(t) == 1, "expected expression", sub(pos(t), 10000));
-                if special(t) {
+                if cell(97) != 0 && at_word(".") && is_enum(record_find(t)) && lookup(t) == 0 {
+                    let d = record_find(t);
+                    save(2, d);
+                    save(3, variant_index(d));
+                    need("(");
+                    state(55);
+                    expr(1)
+                } else { if special(t) {
                     need("(");
                     special_call(t)
                 } else {
@@ -2585,7 +2713,8 @@ fn simple(t: u64) -> unit needs { native, args, stdout } {
                         save(4, 0);
                         if cell(97) != 0 {
                             save(12, 0);
-                            save(13, record_find(t))
+                            save(13, record_find(t));
+                            must(!is_enum(f(13)), "expected qualified variant")
                         };
                         if eat(")") {
                             invoke()
@@ -2614,7 +2743,7 @@ fn simple(t: u64) -> unit needs { native, args, stdout } {
                         set(17, getn(v, 3));
                         set(18, getn(v, 4))
                     }
-                }
+                } }
             }
         }
     }
@@ -2990,8 +3119,12 @@ fn step() -> unit needs { native, args, stdout } {
     if s == 50 || s == 51 {
         effects_step(s)
     };
-    if s >= 52 && s <= 54 {
-        match_step(s)
+    if s >= 52 && s <= 56 {
+        if s == 55 { variant_payload() } else {
+            if s == 56 || (s == 52 && is_enum(cell(9))) {
+                variant_match(s)
+            } else { match_step(s) }
+        }
     };
     if s == 40 {
         require(cell(9) == f(4), "return type mismatch", sub(pos(f(1)), 10000));
@@ -3132,7 +3265,7 @@ fn call_dependency(t: u64, first: u64) -> u64 needs { native } {
     if ((entry / 8388608) & 7) == 1 && cell(wrap_add(1950000, ch)) != 0 {
         let prev = sub(t, 1);
         let next = token_byte(add(t, 1), 0);
-        let direct = next == 40 && !is_at(t, "if") && !is_at(t, "while") &&
+        let direct = next == 40 && token_byte(prev, 0) != 46 && !is_at(t, "if") && !is_at(t, "while") &&
             !(is_at(t, "range") && is_at(prev, "in")) &&
             !(is_at(t, "try") && is_at(prev, "=") && is_at(sub(t, 3), "let"));
         if direct || (token_byte(prev, 0) == 40 && is_at(sub(t, 2), "defer")) ||
@@ -3568,11 +3701,11 @@ fn dependency(d: u64, t: u64) -> u64 needs { native, args, fs, stdin, stdout } {
     }
 }
 
-// A module may contribute record declarations before its functions.
+// A module may contribute record and enum declarations before its functions.
 // Remember only the starts of such prefixes in the final token stream.
 // There are at most 2048 modules. The order scratch is free until DFS.
 fn mark_records(t: u64, destination: u64) -> unit needs { native } {
-    if is_at(t, "record") {
+    if is_at(t, "record") || is_at(t, "enum") {
         put(4176384, cell(100), destination);
         inc(100)
     }
@@ -3595,11 +3728,12 @@ fn group_records(first: u64) -> unit needs { native, args, stdout } {
             };
             set(101, next);
             let boundary = if add(i, 1) < cell(100) { getn(4176384, add(i, 1)) } else { cell(4) };
-            while cell(101) < boundary && is_at(cell(101), "record") {
+            while cell(101) < boundary && (is_at(cell(101), "record") || is_at(cell(101), "enum")) {
+                let terminator = if is_at(cell(101), "record") { ";" } else { "}" };
                 set(104, 0);
                 while cell(104) == 0 {
                     require(cell(101) < boundary, "missing record terminator", sub(pos(next), 10000));
-                    if is_at(cell(101), ";") { set(104, 1) };
+                    if is_at(cell(101), terminator) { set(104, 1) };
                     set(token(cell(102)), cell(token(cell(101))));
                     inc(101);
                     inc(102)
@@ -3608,7 +3742,9 @@ fn group_records(first: u64) -> unit needs { native, args, stdout } {
         };
         for i in range(cell(103)) { set(token(add(cell(102), i)), getn(3000000, i)) }
     };
-    while eat("record") { record_declaration() }
+    while at_word("record") || at_word("enum") {
+        if eat("record") { record_declaration() } else { need("enum"); enum_declaration() }
+    }
 }
 
 fn visit_module() -> unit needs { native, args, fs, stdin, stdout } {

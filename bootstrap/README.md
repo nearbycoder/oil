@@ -125,9 +125,8 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   `step <= 0`. Reversed operands work too. The proof belongs to the
   binding inside that branch. Compound conditions are conservative.
 * The checker bounds unsigned quotients from both operands. For example,
-  `ok(n / 2)` fits the 63-bit result payload for every `u64`, while
-  `ok(n / 1)` still needs a bound on `n`. A remainder never exceeds its
-  dividend. Bitwise OR and XOR keep the highest possible bit of either
+  `n / 2 + 1` fits a `u64` for every unsigned input. A remainder never
+  exceeds its dividend. Bitwise OR and XOR keep the highest possible bit of either
   input. Multiplication is allowed when the largest product fits a `u64`,
   even when an operand is wider than 32 bits.
 * Each build accepts up to **4 MiB** (4,194,304 bytes) of combined source,
@@ -136,7 +135,9 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   **16 MiB** executable including ELF headers, runtime and literals. Generated
   model code shares the token, function and image budgets. Each limit is
   checked independently before creating the destination.
-* Functions accept up to 16 parameters and 64 live slots. The parser has
+* Functions accept up to 16 parameter words and 64 live slots. Record
+  fields each take a word. An enum takes two. A result takes one parameter
+  word plus a separate tag, and occupies two live slots. The parser has
   512 frames. The zeroed workspace remains 4,194,304 words. The compiler
   packs eight source or image bytes per word. A token uses a single word
   for its byte position, 23-bit length and kind. Invalid workspace accesses terminate.
@@ -152,9 +153,41 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   generators support smaller subsets. The compiler itself runs on Linux
   x64 and ARM64.
 * This is the self-hosting subset of Oil. The original toolchain still
-  supplies records, full-width results, native extensions,
-  web playground, evaluator, agent server and Wasm target. The general CLI
+  supplies native extensions, a web playground, evaluator, agent server
+  and an additional Wasm target. The general CLI
   programs under [tools](../tools) still depend on C and third-party libraries.
+
+## Records and tagged values
+
+Declare nominal types before functions in each module. The compiler
+collects the declarations across files, including modules containing
+only types. Field and variant payloads must be `u64` or `bool`. A record
+field can also specify an inclusive unsigned range. Each enum arm binds
+its payload locally and every variant must appear exactly once.
+
+```oil
+record Point(x: u64[0..=800], visible: bool);
+enum Event { Move(u64), Toggle(bool) }
+
+fn position(point: Point, event: Event) -> u64 {
+    match event {
+        Event.Move(x) { x }
+        Event.Toggle(on) { if on { point.x } else { 0 } }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    print(position(Point(36, true), Event.Toggle(true)))
+}
+```
+
+[Records](examples/records/) and [enums](../examples/variants.oil)
+can cross internal calls, return from a branch or accumulate in a fold.
+The Linux seeds support 256 nominal types combined, eight fields or
+variants per type and 8,192 uses of nominal types as function parameters.
+Names of types and variants start with an uppercase letter. Exported
+signatures cannot expose nominal types. Nested payloads and whole-value
+equality remain unsupported.
 
 ## Deferred effects
 
@@ -172,10 +205,10 @@ No JavaScript runtime or Effect library is involved.
 * `run(plan, service)` or `run(plan, first, second)` checks the service types
   in order and requires the union of all
   handler capabilities. It runs synchronously and returns a result.
-  Match both `ok(value)` and `err(code)` with equal branch types. The
-  bootstrap representation reserves one tag bit. Payloads must be proven
-  to fit 63 bits. Apply an explicit mask only if truncation is intended.
-* A [fold](result-fold.oil) can accumulate a `result` as well as a `u64`
+  Match both `ok(value)` and `err(code)` with equal branch types. Both
+  arms carry the full `u64` range. The compiler places the tag in its own
+  register or slot, including across calls, recovery and early exits.
+* A [fold](result-fold.oil) can accumulate a `result`, record, enum, `u64`
   or `bool`. For example, `fold i in range(2) with state = ok(0) { state }`
   returns `ok(0)`. A zero-length fold returns its initializer. The body
   must produce the same type on every iteration. To preserve the first

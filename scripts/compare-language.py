@@ -14,6 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PROBES = {
+    "Enum": "enum Switch { On(bool), Off(u64) } fn main()->unit { let b=match Switch.On(true) { Switch.Off(n){n>0} Switch.On(x){x} }; }",
     "Record": "record Point(x: u64, y: u64); fn main() -> unit { let p = Point(2, 4); let x = p.x; }",
     "Sibling import": "use math; fn main() -> unit { let x = seven(); }",
     "Forward call": "fn main() -> unit { let x = seven(); } fn seven() -> u64 { 7 }",
@@ -31,7 +32,7 @@ PROBES = {
 COMMON = {
     "Guarded division": True, "Unguarded division": False, "Undeclared stdout": False,
     "Sibling import": True, "Forward call": True, "Direct recursion": False,
-    "Record": True, "Full-width success": True,
+    "Record": True, "Enum": True, "Full-width success": True,
     "Range parameter": True, "While loop": True, "Try binding": True,
 }
 

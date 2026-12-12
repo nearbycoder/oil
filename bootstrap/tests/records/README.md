@@ -46,6 +46,9 @@ the Linux compilers. All builds go into a temporary directory.
   8,192 record parameters across all functions.
 
 The suite covers the shared scalar-field subset with a unit `main`.
-It exercises trailing commas in record declarations and calls. Trailing
-commas in function parameter lists, exported records and non-Linux
-targets are outside its coverage.
+It exercises trailing commas in record declarations, calls and parameter
+lists. The native run adds tagged values, every supported enum width,
+argument and return layouts, scope, effect and exhaustiveness checks,
+mixed imports, full-width payloads and rejection of overflowing arithmetic.
+The reference-only pass runs the shared record fixtures and capacity cases.
+For additional reference enum checks, run `cargo test --test variants`.

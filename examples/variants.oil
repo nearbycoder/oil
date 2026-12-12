@@ -32,6 +32,6 @@ fn test_channels() -> bool {
 }
 
 fn main() -> unit needs { stdout } {
-    print(channel_high(0, 1));
-    print(channel_high(1, 1))
+    print(if channel_high(0, 1) { "true" } else { "false" });
+    print(if channel_high(1, 1) { "true" } else { "false" })
 }
