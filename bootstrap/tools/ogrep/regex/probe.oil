@@ -71,6 +71,7 @@ fn main() -> unit needs { native, args, stdout } {
         let skip = sat_sub(byte_or(options, 0, 48), 48);
         let from = sat_sub(byte_or(options, 1, 48), 48);
         let insensitive = put_cell(15, sat_sub(byte_or(options, 2, 48), 48));
+        let smart = put_cell(1, if insensitive == 2 { 2 } else { 0 });
         let boundary = put_cell(10, sat_sub(byte_or(options, 3, 48), 48));
         let byte_mode = put_cell(88, sat_sub(byte_or(options, 4, 48), 48));
         let tracking = put_cell(184, if len(options) >= 6 { 1 } else { 0 });

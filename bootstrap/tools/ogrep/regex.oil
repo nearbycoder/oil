@@ -461,7 +461,17 @@ fn regex_escape(c: u64) -> u64 needs { native } {
     if c == 120 || c == 117 || c == 85 { regex_hex(c) } else { regex_control(c) }
 }
 
+// Smart case looks at actual literal values. Syntax, capture names,
+// property names and uppercase digits inside hexadecimal escapes do not
+// count as uppercase letters. A pattern without literals stays sensitive.
+fn regex_observe(c: u64) -> unit needs { native } {
+    if cell(1) == 2 && c < 1114112 && cell(1298392) != 2 {
+        regex_set(1298392, if utf8_is_uppercase(c) { 2 } else { 1 })
+    }
+}
+
 fn regex_literal(c: u64) -> u64 needs { native } {
+    regex_observe(c);
     if (c == 10 && cell(13) != 2) || (c == 13 && cell(13) == 1) ||
        (c == 0 && (cell(13) == 2 || cell(14) == 0)) {
         regex_set(101, 2)
@@ -538,6 +548,8 @@ fn regex_class() -> u64 needs { native } {
             if low >= 1114112 || end >= 1114112 { regex_set(101, 2) };
             end
         } else { low };
+        regex_observe(low);
+        regex_observe(high);
         if high < low || cell(106) >= 8191 {
             regex_set(101, 2)
         } else {
@@ -813,8 +825,8 @@ fn regex_name() -> bool needs { native } {
     while cell(101) == 0 && regex_peek() != 62 {
         let first = start == cell(105);
         let c = regex_take_scalar();
-        let letter = (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95;
-        let suffix = !first && ((c >= 48 && c <= 57) || c == 46 || c == 91 || c == 93);
+        let letter = utf8_is_alphabetic(c) || c == 95;
+        let suffix = !first && (utf8_is_decimal(c) || c == 46 || c == 91 || c == 93);
         if !letter && !suffix { regex_set(101, 2) }
     };
     let n = wrap_sub(cell(105), start);
@@ -927,21 +939,21 @@ fn regex_hint(entry: u64) -> u64 needs { native } {
     }
 }
 
-fn regex_compile() -> unit needs { native } {
+fn regex_compile(case_mode: u64) -> unit needs { native } {
     regex_set(103, 0);
     regex_set(1298400, 0);
     regex_set(1298384, 0);
     regex_set(104, 0);
     regex_set(105, 0);
     regex_set(106, 0);
-    regex_set(108, cell(15) & 1);
+    regex_set(108, case_mode);
     regex_set(115, 0);
     let plain = fold i in range(cell(102)) with literal = true {
         let c = regex_raw(i);
         literal && c < 128 && c != 10 && c != 13 && c != 46 && c != 94 && c != 36 && c != 92 && c != 42 && c != 43 &&
             c != 63 && c != 40 && c != 41 && c != 123 && c != 91 && c != 124
     };
-    if !plain || cell(10) != 0 || (cell(15) == 1 && cell(88) == 0) {
+    if !plain || cell(1) == 2 || cell(10) != 0 || (case_mode == 1 && cell(88) == 0) {
         regex_set(107, 0);
         regex_open();
         while cell(105) < cell(102) && cell(101) == 0 {
@@ -969,7 +981,13 @@ fn regex_prepare(pattern: bytes, skip: u64) -> unit needs { native } {
             regex_set(wrap_add(1200000, i), byte_or(pattern, wrap_add(skip, i), 0))
         };
         regex_set(101, 0);
-        regex_compile()
+        let guess = cell(15) & 1;
+        regex_set(1298392, 0);
+        regex_compile(guess);
+        if cell(1) == 2 && cell(101) == 0 {
+            let resolved = if cell(1298392) == 1 { 1 } else { 0 };
+            if resolved != guess { regex_compile(resolved) }
+        }
     }
 }
 
