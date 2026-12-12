@@ -381,7 +381,7 @@ def test_expressions():
         "reduce .[] as $row (0; . + $row.points)",
         "foreach .[] as $r (0; . + $r.points; [$r.id, .])",
         "reduce .[] as $r ({}; .[$r.name] += 1)",
-        'foreach .[] as $r (0; . + 1; "\($r.id)=\(.)")',
+        r'foreach .[] as $r (0; . + 1; "\($r.id)=\(.)")',
         "reduce range(0;5) as $i ({}; setpath([\"cols\",$i]; $i*$i))",
     ):
         compare(rows_data, "-c", query)

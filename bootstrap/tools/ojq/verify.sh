@@ -16,6 +16,9 @@ compile() {
     local program=$1
     shift
     local files=(lib/ascii.oil)
+    if [[ "$program" == ojq ]]; then
+        files+=(lib/utf8/unicode/{category,classify,fold_data}.oil)
+    fi
     for src in "$@"; do files+=("$script/$src"); done
     for arch in "$host" "$other"; do
         "./seeds/oil-$host" build "${files[@]}" -o "$tmp/$program-$arch" --target "$arch"
