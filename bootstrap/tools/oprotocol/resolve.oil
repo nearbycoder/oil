@@ -41,11 +41,15 @@ fn variable_at(d: u64, t: u64) -> bool needs { native } {
     if get(d, 10) == METHOD { is_name(t, "Self") } else { same_name(get(d, 12), t) }
 }
 
-// The only rewritten tokens are marked explicitly. Reuse the file index
-// field of this single input after scanning. 1 denotes the concrete type,
-// 2..17 a method slot in the selected implementation.
+// Keep the file index intact for private lookups. A column in the 2 MiB
+// input fits in 22 bits. Above it, 1 denotes the concrete type and 2..17
+// a method slot in the selected implementation.
 fn mark_edit(t: u64, slot: u64) -> unit needs { native } {
-    put(token(t), 4, slot)
+    put(token(t), 3, get(token(t), 3) | wrap_mul(slot, EDIT_SCALE))
+}
+
+fn edit_slot(t: u64) -> u64 needs { native } {
+    get(token(t), 3) / EDIT_SCALE
 }
 
 fn data_type(t: u64) -> bool needs { native } {
@@ -426,10 +430,10 @@ fn check_body(d: u64) -> unit needs { native, args, stdout } {
             if qualifier(next_token(i)) {
                 dispatch(d, i)
             } else {
-                if get(token(i), 4) != 1 { syntax(i, "ambiguous_type_use") }
+                if edit_slot(i) != 1 { syntax(i, "ambiguous_type_use") }
             }
         } else {
-            if qualifier(i) && get(token(previous(i)), 4) < 2 { syntax(i, "unknown_qualifier") };
+            if qualifier(i) && edit_slot(previous(i)) < 2 { syntax(i, "unknown_qualifier") };
             // Skip variant constructors and qualified methods, but still
             // check a plain call after a record label or update prefix.
             if alpha(first(i)) && call_at(i, get(d, 3)) && !member_name(i) &&

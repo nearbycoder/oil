@@ -97,7 +97,7 @@ protocol Ranked {
 }
 
 impl Ranked for Bid { ahead = higher_bid; }
-fn higher_bid(a: Bid, b: Bid) -> bool { a.price > b.price }
+private fn higher_bid(a: Bid, b: Bid) -> bool { a.price > b.price }
 
 fn better<T: Ranked>(a: T, b: T) -> T {
     if T::ahead(b, a) { b } else { a }
@@ -121,6 +121,18 @@ fn better_bid(a: Bid, b: Bid) -> Bid {
 The original records, concrete functions and callers stay in the output.
 The protocol, implementation block and template disappear. Each
 specialization adds one function. There is no runtime method table.
+
+The generated `better_bid` can call `higher_bid` because both are in the
+same output file. The lowerer preserves `private fn` on ordinary Oil
+functions, including generic implementation targets. Keep each output
+in its own file when compiling with other sources. Concatenating files
+would give their callers access to each other's private helpers.
+
+Named instances are shared. A constrained template marked `private`
+fails with `private_template` before any output is written. The modifier
+is also invalid on protocol methods and `instantiate` declarations.
+`private fn main` fails with `private_main`. The word `private` remains
+available as a function or parameter name.
 
 ## Reuse an implementation for a generic record
 
@@ -315,7 +327,9 @@ direct calls, checks mapped builds and runs the generated programs
 through `--strict-borrows --must-use`. Tests cover both signed extremes,
 range mismatches, inactive payloads, callback capture, forward and nested
 dispatch, every published capability and the resource limits. The suite
-also runs all 256 ordered four-argument types through one shared
+compiles two separately lowered files with different private helpers of
+the same name and checks that removing one leaves its caller unresolved.
+It also runs all 256 ordered four-argument types through one shared
 implementation and through 256 distinct implementations. It checks all
 676 ordered pairs of two-argument patterns without requesting an instance.
 Invalid concrete calls, overflow and effect violations must fail in the

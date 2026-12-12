@@ -100,7 +100,7 @@ output = program("nested", nested, b"44\n42\n")
 assert b"add(add(first, 0), by,)" in output and b"// Item::step" in output
 for original in ("oil.oil", "tests/generic-records/pass/pairs.oil", "tests/updates/pass/effects.oil",
                  "tests/signed-native/temperature.oil", "tests/callbacks/mixed.oil",
-                 "examples/dispatch/space.oil"):
+                 "tests/private-functions/left.oil", "examples/dispatch/space.oil"):
     src = Path(original).read_bytes()
     assert lower(src) == src
 
@@ -133,10 +133,11 @@ out = program("batches", batches, b"bolts 28\n42\noven\n", direct_batches,
 assert out.count(b"fn total<K>") == 1 and b"merge_three" not in out
 assert b"let partial: Batch<u64, u64> = total(first, second)" in out
 assert b"let partial: Batch<bytes, bool> = alarm(first, second)" in out
-# Self in an ordinary function is a local type parameter, outside the
-# protocol's substitution scope.
-program("local_self", batches.replace(b"<K>", b"<Self>").replace(b"<K,", b"<Self,"),
-        b"bolts 28\n42\noven\n", direct_batches)
+# Self in an ordinary private function is a local type parameter, outside
+# the protocol's substitution scope.
+local_self = batches.replace(b"fn total<K>", b"private fn total<Self>").replace(b"<K,", b"<Self,")
+out = program("local_self", local_self, b"bolts 28\n42\noven\n", direct_batches)
+assert out.count(b"private fn total<Self>") == 1
 
 # The first and last signed endpoints fit. The lowerer compares endpoint
 # values, preserving the original tokens (even trivia) in the generated Oil.
@@ -292,6 +293,52 @@ def reject(source, old, new, error, token=None):
     assert source.count(old) == 1, old
     at = source.index(old) + new.index(token) if token is not None else None
     lower(source.replace(old, new), error=error, at=at)
+
+
+# Lower each input separately. The generated read_a and the ordinary
+# function named private must call different helpers with the same name.
+local = changed(b"fn take", b"private // local to the implementation\nfn take")
+owner = work / "owner.oil"
+out = lower(local.split(b"fn main")[0])
+assert b"private // local to the implementation\nfn take" in out
+assert b"fn read_a(v: A) -> u64 { take(v, 1) }" in out
+owner.write_bytes(out)
+peer = work / "peer.oil"
+outside = work / "outside.oil"
+helper = b"private fn take(a: A, b: u8) -> u64 { wrap_mul(a.n, b) }\n"
+caller = b"""fn private(private: u64) -> u64 { take(A(private), 2) }
+fn main() -> unit needs { stdout } { print(read_a(A(3))); print(private(3)) }
+"""
+peer.write_bytes(lower(helper + caller))
+assert peer.read_bytes() == helper + caller
+outside.write_bytes(caller)
+lower(b"", owner, peer, error="expected at most one file, got", at=2)
+for cpu, run in runners.items():
+    compiler = run + [work / f"oil-{cpu}"]
+    app = work / f"local-{cpu}"
+    assert execute(compiler + ["build", owner, peer, "-o", app]) == (b"", b"")
+    assert execute(run + [app]) == (b"4\n6\n", b"")
+    # Removing the peer's helper must leave its call unresolved.
+    report, _ = execute(compiler + ["check", "--json", owner, outside], status=2)
+    issue, = json.loads(report)["diagnostics"]
+    assert issue["file"] == str(outside) and issue["byte"] == caller.index(b"take"), issue
+    absent = work / f"outside-{cpu}"
+    execute(compiler + ["build", owner, outside, "-o", absent], status=2)
+    assert not absent.exists()
+
+reject(local, b"fn main", b"private fn main", "private_main", b"main")
+reject(local, b"fn value", b"private fn value", "private_template", b"private")
+reject(local, b"as read_a", b"as take", "duplicate_declaration", b"take")
+reject(local, b"fn get", b"private fn get", "expected_method", b"private")
+reject(local, b"instantiate", b"private instantiate", "expected_declaration", b"instantiate")
+for first, second in [(b"private", b"export"), (b"export", b"private"), (b"private", b"private")]:
+    prefix = first + b" "
+    lower(prefix + second + b" fn f()->unit{}", error="expected_declaration", at=len(prefix))
+for prefix in (b"", b"export ", b"private "):
+    extra = prefix + b"fn take()->unit{}\n"
+    lower(local + extra, error="duplicate_declaration", at=len(local) + extra.index(b"take"))
+    lower(extra + helper, error="duplicate_declaration", at=len(extra) + helper.index(b"take"))
+print("Checked private method targets, file-local calls and rejected visibility changes")
 
 
 # The argument tuple, including its order, is part of both keys. A second

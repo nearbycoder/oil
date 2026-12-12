@@ -19,6 +19,7 @@ const IMPLEMENTATION: u64 = 7;
 const TEMPLATE: u64 = 8;
 const INSTANCE: u64 = 9;
 const METHOD_LIMIT: u64 = 16;
+const EDIT_SCALE: u64 = 4194304;
 
 fn fail(code: bytes, index: u64, off: u64, line: u64, col: u64) -> unit needs { native } {
     let stopped = fault_status(code, if cell(14) == 0 { off } else { cell(14) }, 2);
@@ -253,13 +254,20 @@ fn read_instance(d: u64) -> unit needs { native, args, stdout } {
 }
 
 fn read_function(d: u64) -> unit needs { native, args, stdout } {
+    // Keep the modifier as the first token for oindex and for verbatim output.
     let exported = here("export");
-    if exported { inc(7) };
+    let local = here("private");
+    if exported || local { inc(7) };
     expect("fn", "expected_declaration");
-    declare(d, ident());
+    let name = ident();
+    if local && is_name(name, "main") { syntax(name, "private_main") };
+    declare(d, name);
     if here("<") {
         if exported { syntax(cell(7), "generic_export") };
         if wrap_add(cell(7), 2) < cell(1) && is_name(wrap_add(cell(7), 2), ":") {
+            // Only ordinary Oil functions have file-local names. A template
+            // disappears and its named instances declare shared functions.
+            if local { syntax(get(d, 1), "private_template") };
             put(d, 10, TEMPLATE);
             inc(7);
             put(d, 12, upper_name());

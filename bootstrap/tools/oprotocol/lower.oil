@@ -37,7 +37,7 @@ fn specialize(instance: u64) -> unit needs { native } {
     let end = get(d, 3);
     let tail = fold j in range(wrap_sub(end, begin)) with at = end_of(close_angle) {
         let t = wrap_add(begin, j);
-        let slot = get(token(t), 4);
+        let slot = edit_slot(t);
         if slot == 0 { at } else {
             copy_span(at, start(t));
             if slot == 1 {
