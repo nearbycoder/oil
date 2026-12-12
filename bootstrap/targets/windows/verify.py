@@ -601,6 +601,39 @@ def labeled_record_cases():
         }"""
     yield (rotation % b"h:r.a,c:r.d,g:r.h,b:r.c,e:r.f,f:r.g,d:r.e,a:r.b",
            rotation % b"r.b,r.c,r.d,r.e,r.f,r.g,r.h,r.a", b"45678123\n")
+    yield (rotation % b"h:r.a,a:r.h,..if r.a==1 {r} else {Row(..r,)}",
+           rotation % b"r.h,r.b,r.c,r.d,r.e,r.f,r.g,r.a", b"82345671\n")
+
+    # Trace nested updates and a fully overridden base, then copy the
+    # original in the same expression frame to catch stale field slots.
+    update = b"""
+        record Reading(value:u64,live:bool,divisor:u64[1..=4]);
+        fn main()->unit needs{stdout}{
+            let p=Reading(84,false,2);
+            %s
+            if q.live {print(q.value/q.divisor)};
+            %s
+            let copy=%s;
+            print(if copy.live {0} else {copy.value/copy.divisor})
+        }
+        fn mark(n:u64)->u64 needs{stdout}{write(n);n}
+        fn base(n:u64,r:Reading)->Reading needs{stdout}{write(n);r}
+    """
+    yield (update % (b"""
+               let q=Reading(live:mark(1)==1,
+                   value:Reading(value:mark(8),..base(2,p)).value,
+                   . // the dots are separate tokens
+                   . Reading(divisor:4,..base(3,p)),);
+           """, b"print(Reading(live:mark(4)==0,divisor:3,value:mark(9),..base(5,p)).value);",
+           b"Reading(..p)"),
+           update % (b"""
+               let live=mark(1)==1;
+               let value=mark(8);
+               let inner=base(2,p);
+               let outer=base(3,p);
+               let q=Reading(value,live,4);
+           """, b"let flag=mark(4)==0;let n=mark(9);let unused=base(5,p);print(n);", b"p"),
+           b"18232\n4959\n42\n")
 
 
 def record_rejections():
@@ -617,8 +650,8 @@ def record_rejections():
     yield (b"record P(x:u64,y:u64);fn f(p:P,r:result,q:P,n:u64[1..=2])->P{p}"
            b"fn main()->unit{let p=P(1,2);let q=f(p,ok(0),p,3);}", b"argument outside declared range")
     for args, message in [
-        (b"1,small:2,flag:true", b"cannot mix positional and labeled fields"),
-        (b"wide:1,2,true", b"cannot mix positional and labeled fields"),
+        (b"1,small:2,flag:true", b"mixed record arguments"),
+        (b"wide:1,2,true", b"mixed record arguments"),
         (b"flag:true,flag:false,wide:1", b"duplicate field"),
         (b"wide:1,small:2,flag:true,wide:3", b"duplicate field"),
         (b"small:2,n:1,flag:true", b"unknown field"),
@@ -629,9 +662,25 @@ def record_rejections():
         (b"small:0,wide:2,flag:true", b"argument outside declared range"),
         (b"small:5,wide:2,flag:true", b"argument outside declared range"),
         (b"small:n,wide:2,flag:true", b"argument outside declared range"),
+        (b"1,..p", b"mixed record arguments"),
+        (b"wide:1,2,..p", b"mixed record arguments"),
+        (b"wide:1,wide:2,..p", b"duplicate field"),
+        (b"missing:1,..p", b"unknown field"),
+        (b"flag:1,..p", b"argument type mismatch"),
+        (b"small:0,..p", b"argument outside declared range"),
+        (b"small:n,..p", b"argument outside declared range"),
+        (b"..n", b"record update base type mismatch"),
+        (b"flag:true,small:1,wide:0,..q", b"record update base type mismatch"),
+        (b"..p,..p", b"record update base must be last"),
+        (b"..p,wide:1", b"record update base must be last"),
+        (b"flag:true,..p,2", b"record update base must be last"),
+        (b"wide:1,..", b"expected identifier"),
+        (b"..,p", b"expected identifier"),
+        (b".p", None),
     ]:
-        yield (b"record P(wide:u64,small:u64[1..=4],flag:bool);"
-               b"fn f(n:u64)->P{P(" + args + b")}fn main()->unit{}", message)
+        fields = b"(wide:u64,small:u64[1..=4],flag:bool);"
+        yield (b"record P" + fields + b"record Q" + fields +
+               b"fn f(n:u64,p:P,q:Q)->P{P(" + args + b")}fn main()->unit{}", message)
     for snippet, message in [
         (b"fn f(a:A)->unit{a.v=2;}", b"immutable"),
         (b"fn f()->A{A()}", None),
@@ -641,6 +690,9 @@ def record_rejections():
         (b"fn f(a:A)->u64{match a{ok(n){n}err(e){e}}}", None),
         (b"fn f(a:A)->A{let n=try ok(3);a}", b"block containing try must return result"),
         (b"fn f(a:A)->A{f(a)}", b"recursive call cycle"),
+        (b"fn take(a:A)->A{a}fn f(a:A)->A{take(..a)}", b"expected identifier"),
+        (b"fn f(a:A)->A{A(v:0,..f(a))}", b"recursive call cycle"),
+        (b"fn f()->A{A(v:0,..g())}fn g()->A needs{stdout}{print(1);A(2)}", b"missing effect"),
     ]:
         yield b"record A(v:u64);" + snippet + b"fn main()->unit{}", message
 

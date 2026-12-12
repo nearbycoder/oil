@@ -7,12 +7,17 @@ fn field(i: u64) -> u64 needs { native } { cell(add(frame(), i)) }
 fn save(i: u64, x: u64) -> unit needs { native } { set(add(frame(), i), x) }
 fn temporary() -> u64 needs { native } { add(63, cell(19)) }
 
+// Only a record update can select the index past the last parameter.
+fn at_update_base() -> bool needs { native } { field(3) == arity(field(2)) }
+
 // Only value positions inherit the enclosing result type (field 16).
 // Conditions, match subjects, range limits and constructor payloads start
 // fresh. A helper argument or local initializer has its own annotation.
 fn expected_type() -> u64 needs { native } {
     let op = field(0);
-    if op == 50 { parameter_type(field(2), field(3)) } else {
+    if op == 50 {
+        if at_update_base() { field(2) } else { parameter_type(field(2), field(3)) }
+    } else {
         if op == 65 { field(8) } else {
             if cell(19) == 0 || op == 1 || field(15) != 0 || (op == 61 && field(6) == 1) {
                 field(16)
@@ -266,23 +271,29 @@ fn helper_call(d: u64, slot: u64, name: u64) -> unit needs { native } {
 fn start_argument(d: u64, position: u64) -> unit needs { native } {
     skip();
     let at = cell(0);
-    let labeled = if is_record(d) && name_char(peek(0)) && !decimal(peek(0)) {
+    let update = is_record(d) && eat(".");
+    let labeled = if !update && is_record(d) && name_char(peek(0)) && !decimal(peek(0)) {
         let ignored = identifier();
         eat(":")
     } else { false };
-    require_at(position == 0 || labeled == (field(6) != 0),
-        "cannot mix positional and labeled fields", at);
-    if labeled {
-        let i = field_index(d, at);
-        require_at(i < 8, "unknown field", at);
+    require_at(position == 0 || (labeled || update) == (field(6) != 0),
+        "mixed record arguments", at);
+    if labeled || update {
         if position == 0 {
             for j in range(arity(d)) { save(add(7, j), 0) }
         };
-        let key = add(7, i);
-        require_at(field(key) == 0, "duplicate field", at);
-        save(key, add(argument_base(), cell(68)));
-        save(6, add(position, 1));
-        save(3, i)
+        if update {
+            need(".");
+            save(3, arity(d))
+        } else {
+            let i = field_index(d, at);
+            require_at(i < 8, "unknown field", at);
+            let key = add(7, i);
+            require_at(field(key) == 0, "duplicate field", at);
+            save(key, add(argument_base(), cell(68)));
+            save(6, add(position, 1));
+            save(3, i)
+        }
     } else {
         // Restore the identifier when it begins an ordinary expression.
         set(0, at);
@@ -434,9 +445,7 @@ fn builtin_argument(op: u64) -> bool needs { native } {
 
 // Cell 68 counts live argument words for constructors and calls with
 // record or stack parameters. Nested calls use only the unfilled suffix.
-fn user_argument() -> bool needs { native } {
-    let d = field(2);
-    let i = field(3);
+fn stage_argument(d: u64, i: u64) -> bool needs { native } {
     let expected = parameter_type(d, i);
     require(cell(20) == expected, if is_result(expected) || is_result(cell(20)) {
         "result argument mismatch"
@@ -464,18 +473,33 @@ fn user_argument() -> bool needs { native } {
     }
 }
 
+fn user_argument() -> bool needs { native } {
+    if at_update_base() {
+        require(cell(20) == field(2), "record update base type mismatch");
+        let comma = eat(",");
+        skip();
+        require(peek(0) == 41, "record update base must be last");
+        false
+    } else {
+        stage_argument(field(2), field(3))
+    }
+}
+
 fn finish_call() -> unit needs { native } {
     let d = field(2);
     set(68, field(5));
     let slot = if staged(d) { add(argument_base(), cell(68)) } else { temporary() };
     if is_record(d) {
-        if field(6) == 0 { enqueue(8, slot, d) } else {
-            // Every expression has run in source order. Only now copy
-            // the staged scalars to the value area in declaration order.
+        if field(6) == 0 && !at_update_base() { enqueue(8, slot, d) } else {
+            // A final base expression already filled the value area.
+            // Copy only supplied fields, leaving inherited values intact.
             for i in range(arity(d)) {
-                let ty = parameter_type(d, i);
-                enqueue(8, field(add(7, i)), ty);
-                enqueue(9, add(record_value(), i), ty)
+                let source = field(add(7, i));
+                if source != 0 {
+                    let ty = parameter_type(d, i);
+                    enqueue(8, source, ty);
+                    enqueue(9, add(record_value(), i), ty)
+                }
             }
         };
         set(20, d);

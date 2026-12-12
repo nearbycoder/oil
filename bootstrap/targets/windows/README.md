@@ -141,13 +141,29 @@ fn swap(s: Sample) -> Sample {
 ```
 
 Use one to eight distinct field names. Each field is a `bool`, a `u64` or
-a bounded `u64`. If one argument has a label, supply every declared field
-exactly once by name. Both forms allow a trailing comma. Calls to helper
-functions remain positional.
+a bounded `u64`. Supply each field exactly once when constructing a record
+from scratch. Use either positional arguments or labels throughout.
+
+To copy a record with changes, put `..` and a base expression after the
+labeled fields. For example, this version of `swap` inherits `divisor` from
+`s` and leaves `s` unchanged.
+
+```oil
+fn swap(s: Sample) -> Sample {
+    Sample(swapped: !s.swapped, right: s.left, left: s.right, ..s)
+}
+```
+
+The base must have exactly the constructor's record type and come last.
+Whitespace and line comments may separate the two dots. Each label can
+occur at most once. `Sample(..s)` copies all fields.
+`Sample(left: 0, ..swap(s)).right` projects a field from an update whose
+base is a call. All constructor forms allow a trailing comma. Calls to
+helper functions remain positional.
 
 Constructor arguments run once from left to right as written, including
-fields discarded by a projection such as `swap(s).left`. The generator
-then places the values in declaration order. The checker uses each
+fields discarded by a projection. In an update the base runs once after
+the overrides, even when every field is overridden. The checker uses each
 label to look up the field's type and prove its range. Reading a field
 recovers its declared range, so `s.left / s.divisor` is safe. To narrow
 a field further, bind it to a local and test that local.
@@ -412,8 +428,8 @@ It deliberately damages and truncates temporary copies to verify that
 invalid images fail inspection without execution.
 It also uses the Linux bootstrap toolchain to check the expected output
 and exit status independently, including the [while loop stress test](../../while.oil).
-For labeled constructors it runs equivalent positional programs on Linux,
-with explicit bindings to preserve evaluation order. It compares both
+For labeled constructors and updates it runs equivalent positional programs
+on Linux with explicit bindings to preserve evaluation order. It compares both
 checkers on direct divisor guards, range errors and calls across files. The
 [range oracle](../../tests/ranges/verify.py) covers 768 outcomes near
 zero, an interior interval and the maximum u64. Tests also exercise
@@ -424,8 +440,9 @@ the last temporary tag slot, early errors in nested value blocks and
 folds, and diagnostic positions in later files. The
 [shared record fixtures](../../tests/records) cover positional constructors,
 projections with effects, bounded fields, branches, nested calls and folds.
-The Windows cases trace effects in nested labeled constructors, rotate
-all eight fields through a fold and reject mixed, duplicate, unknown or
+The Windows cases trace effects in nested constructors and updates, check
+copies and fully overridden bases, and rotate all eight fields through a
+fold. They reject misplaced or mistyped bases, mixed, duplicate, unknown or
 missing labels and values that violate the named field's type or bounds.
 Additional tests reach the last record, parameter, local and argument slots.
 Python models bit counts, overlapping copies, scan results and slice mutations.
