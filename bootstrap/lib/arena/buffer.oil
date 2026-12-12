@@ -165,15 +165,19 @@ fn buf_extend(a: u64, dest: u64, source: u64, start: u64, count: u64) -> result 
 
 // For short literals and argument strings. Use buf_extend or buf_read for
 // large inputs because the seed's byte_or accessor scans from the start.
+fn _buf_text(start: u64, text: bytes, n: u64) -> unit needs { native } {
+    for i in range(n) {
+        let stored = packed_set(wrap_add(start, i), byte_or(text, i, 0));
+    }
+}
+
 fn buf_append(a: u64, h: u64, text: bytes) -> result needs { native } {
     let n = len(text);
     match _buf_room(a, h, n) {
         ok(pos) {
             let old = _buf_len(a, pos);
             let start = wrap_add(_buf_start(a, pos), old);
-            for i in range(n) {
-                let stored = packed_set(wrap_add(start, i), byte_or(text, i, 0));
-            };
+            _buf_text(start, text, n);
             _buf_length(a, pos, wrap_add(old, n))
         }
         err(e) { err(e) }
@@ -198,6 +202,29 @@ fn buf_snapshot(a: u64, h: u64, start: u64, count: u64, capacity: u64) -> result
                     }
                     err(e) { err(e) }
                 }
+            }
+        }
+        err(e) { err(e) }
+    }
+}
+
+// Replace an initialized byte span with immutable text. A zero count
+// inserts, empty text deletes. The suffix may contain arbitrary bytes.
+fn buf_edit(a: u64, h: u64, start: u64, count: u64, text: bytes) -> result needs { native } {
+    match _buf_range(a, h, start, count) {
+        ok(pos) {
+            let kept = wrap_sub(_buf_len(a, pos), count);
+            let n = len(text);
+            if n > wrap_sub(_buf_cap(a, pos), kept) {
+                err(3)
+            } else {
+                let at = wrap_add(_buf_start(a, pos), start);
+                let suffix = wrap_sub(kept, start);
+                if count != n && suffix != 0 {
+                    let moved = packed_copy(wrap_add(at, n), wrap_add(at, count), suffix);
+                };
+                _buf_text(at, text, n);
+                _buf_length(a, pos, wrap_add(kept, n))
             }
         }
         err(e) { err(e) }

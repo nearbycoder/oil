@@ -9,5 +9,6 @@ fn main() -> unit needs { native } {
     test_copy();
     test_malformed();
     test_model();
-    test_snapshot()
+    test_snapshot();
+    test_edit()
 }
