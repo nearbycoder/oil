@@ -63,6 +63,7 @@ SOURCES = {
         "lib/utf8/unicode/category.oil",
         "lib/utf8/unicode/classify.oil",
         "lib/utf8/unicode/fold_data.oil",
+        "tools/oawk/number.oil",
         "tools/ojq/scan.oil",
         "tools/ojq/read.oil",
         "tools/ojq/output.oil",
