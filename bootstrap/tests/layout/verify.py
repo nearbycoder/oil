@@ -155,6 +155,16 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "(cell(pairs) & 255)", "(cell(pairs) & 1)", "conflicting_parameters: expected")
             mutate(oil, "cell(1721039) == 0", "cell(1721038) == 0", "straight_store: expected")
             mutate(oil, "add(1721048, mul(i, 16))", "add(1721048, mul(i, 17))", "straight_store: expected")
+            mutate(oil, "state == 50 || state == 51", "state == 50", "straight_store: expected")
+            mutate(oil, "getn(prev, add(3, i))", "getn(prev, add(4, i))", "plan: expected")
+            for old, new in [
+                ("put(base, 4, input)", "put(base, 5, input)"),
+                ("set(argument_origins(), getn(ty, 4))", "set(argument_origins(), getn(ty, 3))"),
+                ("put(argument_origins(), f(4),", "put(argument_origins(), f(5),"),
+                ("save(5, services % 10)", "save(4, services % 10)"),
+                ("let d = getn(base, 3)", "let d = getn(base, 5)"),
+            ]:
+                mutate(oil, old, new, "effects_step: expected")
             mutate(oil, "set(1721031, view)", "set(1721032, view)", "remember_store: expected")
             mutate(oil, "kind | mul(value / 4294967296, 256)", "kind | mul(value / 4294967296, 128)",
                    "remember_store: expected")
@@ -269,8 +279,12 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "range(i) with bits = prior", "range(8) with bits = prior", "field_fact: expected")
             mutate(oil, "aliases & (255 ^ replaced)", "aliases", "field_fact: expected")
             mutate(oil, "fact & 144115188075855871", "fact & 288230376151711743", "field_span: expected")
-            mutate(oil, "field_span(getn(row, add(mul(i, 2), 1)))", "getn(row, add(mul(i, 2), 1))",
-                   "project_field: expected")
+            mutate(oil, "getn(row, add(mul(i, 2), 1))", "getn(row, add(mul(i, 2), 2))", "field_value: expected")
+            mutate(oil, "field_span(field_value(i))", "field_value(i)", "project_field: expected")
+            mutate(oil, "let position = field_value(i)", "let position = field_value(add(i, 1))",
+                   "copy_field_loans: expected")
+            mutate(oil, "joined_span(getn(p, 1), position)", "joined_span(cell(p), position)", "copy_field_loans: expected")
+            mutate(oil, "put(dest, 1, if cell(9) == 1", "put(dest, 2, if cell(9) == 1", "constructor_argument: expected")
             mutate(oil, "put(p, 1, field_span(fact))", "put(p, 2, field_span(fact))", "bind_fields: expected")
             mutate(oil, "loan_product(t) { put(1719744, index", "loan_product(t) { put(1719744, slot",
                    "bind: expected")
@@ -543,6 +557,13 @@ class EmitterTests(unittest.TestCase):
         # words stale. Empty descriptors still publish three zeroes.
         probe([(prefix + direct + "}", copy), (idle, empty)], True, root=(0, 13, 29))
 
+        # All 32 steps fit. Only the first handler gets the original
+        # input. The final selector is adjacent to the recovery width.
+        handler = ("fn fire(i:u64,pad:u64,x:u64)->result needs{native}{ok(packed_set(i,x))}",
+                   (1 | (3 << 8), 1 << 32, 0))
+        plan = "recover(" * 31 + "defer(fire,31)" + ",fire)" * 31
+        probe([handler, (prefix + f"let p={plan};let _discard_r=run(p,29,1);}}", (1, 31, 0))], True)
+
         # An ineligible copy must leave the row available. A second
         # eligible copy must not replace the first, even after nested calls.
         invalid = (f"let a=packed_copy(7,{WORKSPACE - 1},2);let b=packed_copy({WORKSPACE},9,1);"
@@ -667,6 +688,12 @@ class EmitterTests(unittest.TestCase):
         probe(row + main + wide + "}", False, [42] * 64)
         probe(row + main + wide + "}", True, local, fields=pairs)
 
+        # Scalar fields also fill the entire table. A position has no
+        # origins, even when the probe poisoned both words of its pair.
+        numbers = "".join(f"let r{i}=Row(" + ",".join(map(str, range(i, i + 8))) + ");" for i in range(0, 64, 8))
+        probe(row + main + numbers + "}", False, [42] * 64)
+        probe(row + main + numbers + "}", True, local, fields=[word for i in range(64) for word in (0, i + 1)])
+
         # Two expired origins stay distinct. Field h shares g, exercising
         # temporary bit 63 and the highest two local bits at the same time.
         pad = "".join(f"let n{i}=0;" for i in range(56))
@@ -701,6 +728,13 @@ class EmitterTests(unittest.TestCase):
         writer = f"fn last({formals})->u64 needs{{native}}{{packed_set(p15,p0)}}"
         deep = "let x=" + "(" * 508 + f"last({args})" + ")" * 508 + ";"
         probe(writer + main + deep + "}", True, [0] * 16 + [42] * 48, caller=operands, ordered=True)
+
+        # Run keeps the deferred input in word zero and its two service
+        # operands in words one and two at the same maximum call depth.
+        fire = "fn fire(i:u64,pad:u64,x:u64)->result needs{native}{ok(packed_set(i,x))}"
+        pending = "let p=and_then(defer(fire,31),fire);"
+        deep = pending + "let _discard_r=" + "(" * 508 + "run(p,29,1)" + ")" * 508 + ";"
+        probe(fire + main + deep + "}", True, [0] * 3 + [42] * 61, caller=[31, 29, 1], ordered=True)
 
         # Root, block, print, 507 eager calls, mover and its arguments
         # use 512 frames. Grouping parentheses would prevent staging.
@@ -751,7 +785,7 @@ class EmitterTests(unittest.TestCase):
         conditional = mixed + main + escaped + "if true {print(packed_set(24,1))}}"
         for program, ordered in [(conditional, False), (adjacent, True)]:
             probe(program, True, [549536, 42, 42, 42, 549544, 42, 42, 42, right, right] + [42] * 54,
-                  fields=[42, 42, 2, left, 6, right, 42, 42, 42, 42, 32, rows[10], 70, right],
+                  fields=[0, 0, 2, left, 6, right, 42, 42, 0, 0, 32, rows[10], 70, right],
                   loans=[right], ordered=ordered)
 
         # A sibling can write the retired inner span while the outer
@@ -774,7 +808,14 @@ class EmitterTests(unittest.TestCase):
         via_try = ("fn via_try()->result needs{native}{let r:result<slice,u64>=ok(packed_slice(7,1));"
                    "let v=try r;borrow a=v;ok(packed_set(7,1))}fn main()->unit{}")
         limit = "too many local slots (limit 64)"
+        selected = ("record Pos(at:u64,len:u64);" + main +
+                    "let a=Pos(9,1);let b=if false {a} else {Pos(at:7,..a)};"
+                    "let i=b.at;borrow v=packed_slice(i,b.len);")
         cases = [
+            (selected + "print(packed_set(7,1))}", None, overlap),
+            (selected + "print(packed_set(8,1))}", None, None),
+            (fire + main + pending + "borrow v=packed_slice(31,1);let _discard_r=run(p,29,1);}", None, overlap),
+            (fire + main + pending + "borrow v=packed_slice(29,1);let _discard_r=run(p,29,1);}", None, None),
             (adjacent, None, None),
             (at_limit(64), None, None),
             (at_limit(63), None, overlap),

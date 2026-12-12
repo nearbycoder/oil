@@ -309,7 +309,7 @@ class Compiler:
                  f"put({local}, slot, cell({span})); if cell(9) == 9 {{"
                  f"put({loans}, cell({count}), cell({span})); inc({count}) }} }}",
                  f"if cell(1718784) != 0 && cell({span}) != 0 && loan_product(cell(9)) {{"
-                 f"if slice_record(cell(9)) {{ bind_fields(slot) }} else {{ put({local}, slot, cell({span})) }} }}",
+                 f"if loan_record(cell(9)) {{ bind_fields(slot) }} else {{ put({local}, slot, cell({span})) }} }}",
                  "if is_product(cell(9)) { reserve_fields(cell(9))")
         s.expect("overlaps_loan", f"fold i in range(cell({count})) with found = false {{"
                  f"let span = getn({loans}, i)")
@@ -364,20 +364,25 @@ class Compiler:
                  "let fact = getn(p, 1)", f"let bits = mul(scale, origin_bit(i) | (fact / {scale}))",
                  "set(p, cell(p) | bits)", "put(p, 1, field_span(fact))",
                  "put(variable(slot), 5, roots)", f"put({local}, slot, dest)")
-        s.expect("copy_field_loans", "fold i in range(getn(d, 1))", "if slice_field(t, i)",
-                 "let p = add(dest, mul(i, 2))", "if (replaced & origin_bit(i)) == 0",
+        s.expect("loan_record", "is_record(t) && !is_enum(t)")
+        s.expect("copy_field_loans", "fold i in range(getn(d, 1))", "let p = add(dest, mul(i, 2))",
+                 "if (replaced & origin_bit(i)) == 0", "if slice_field(t, i)",
                  "let fact = field_fact(t, i, replaced)", "set(p, field_origins(i)", "put(p, 1, if join",
                  "let prior = getn(p, 1)", "let shared = (prior | fact) ^ field_span(prior | fact)",
-                 "shared | joined_span(field_span(prior), field_span(fact))")
+                 "shared | joined_span(field_span(prior), field_span(fact))",
+                 "let position = field_value(i); set(p, 0);"
+                 "put(p, 1, if join { joined_span(getn(p, 1), position) } else { position })")
         s.expect("field_origins", f"let row = cell({span})", "if row == 0", "getn(row, mul(i, 2))")
+        s.expect("field_value", f"let row = cell({span})",
+                 "if row == 0 { 0 } else { getn(row, add(mul(i, 2), 1)) }")
         s.expect("field_fact", f"let row = cell({span})", "let p = add(row, mul(i, 2))",
-                 "let fact = if row == 0 { 0 } else { getn(p, 1) }", f"let prior = fact / {scale}",
+                 "let fact = field_value(i)", f"let prior = fact / {scale}",
                  "fold j in range(i) with bits = prior", "slice_field(t, j)", "getn(row, mul(j, 2))",
                  "bits | origin_bit(j)", f"field_span(fact) | mul(aliases & (255 ^ replaced), {scale})")
         s.expect("project_field", "let i = field_index(d, key)", "if i == 8 { stop(",
-                 "if cell(1718784) != 0 && slice_payload(ty)", "field_origins(i)", f"let row = cell({span})",
-                 "if row == 0 { 0 } else { field_span(getn(row, add(mul(i, 2), 1))) }",
-                 "result_type(ty)", f"set({span}, span)")
+                 "if cell(1718784) != 0 && (ty == 1 || slice_payload(ty))",
+                 "let roots = if ty == 1 { 0 } else { field_origins(i) }",
+                 "let fact = field_span(field_value(i))", "result_type(ty)", "set(1718785, roots)", f"set({span}, fact)")
 
     def tagged_facts(self, span, local):
         s = self.source
@@ -413,14 +418,16 @@ class Compiler:
                  "let p = if n < cell(wrap_add(record_type, 1)) { field_slot(record_type, n) } else { 0 }",
                  "put_cell(wrap_add(frame, 12), p)", "expr(1, expected)")
         s.expect("constructor_argument", "let p = cell(wrap_add(cell(8), 12))", "if p == 0 { stop(",
-                 "if cell(1718784) != 0 && (cell(9) == 6 || type_variable(cell(9)))",
+                 "if cell(1718784) != 0 {",
                  "let i = if f(9) == 0 { f(4) } else { f(10) & 7 }",
-                 "let dest = add(argument_origins(), mul(i, 2))", "set(dest, cell(1718785))",
+                 "let dest = add(argument_origins(), mul(i, 2))", "if cell(9) == 6 || type_variable(cell(9))",
+                 "set(dest, cell(1718785))",
                  f"put(dest, 1, if cell(9) == 6 {{ cell({span}) }} else {{ 0 }})",
-                 "let loans = call_loans()", "put(loans, 2, getn(loans, 2) | cell(1718785))")
-        s.expect("invoke", "if cell(1718784) != 0 && slice_record(cell(9))",
+                 "let loans = call_loans()", "put(loans, 2, getn(loans, 2) | cell(1718785))",
+                 "set(dest, 0); put(dest, 1, if cell(9) == 1 { position_fact() } else { 0 })")
+        s.expect("invoke", "result_type(record_instance(record_type, f(15)))", "if cell(1718784) != 0 {",
                  "set(1718785, getn(call_loans(), 2))", f"set({span}, argument_origins())")
-        s.expect("record_update", "let tracked = cell(1718784) != 0 && slice_record(base)",
+        s.expect("record_update", "let tracked = cell(1718784) != 0;",
                  "if tracked { copy_field_loans(argument_origins(), f(9), false) }",
                  "result_type(base)", "if tracked {", f"set({span}, argument_origins())")
         # A branch owns the same row throughout its arms. Its selector and
@@ -431,10 +438,11 @@ class Compiler:
         s.expect("joined_span", "let choice = cell(call_loans())",
                  "if choice == 1 || prior == current { prior } else { if choice == 2 { current } else { 0 } }")
         fact = f"if cell(9) == 1 {{ position_fact() }} else {{ cell({span}) }}"
-        s.expect("save_bounds", "if cell(1718784) != 0 && loan_product(cell(9))",
+        s.expect("save_bounds", "if cell(1718784) != 0 && loan_product(cell(9))", "if loan_record(cell(9))",
                  "copy_field_loans(argument_origins(), 0, false)", f"set({span}, argument_origins())",
                  f"set(argument_origins(), {fact})")
-        s.expect("merge_bounds", "if cell(1718784) != 0", "copy_field_loans(argument_origins(), 0, true)",
+        s.expect("merge_bounds", "if cell(1718784) != 0", "if loan_record(cell(9))",
+                 "copy_field_loans(argument_origins(), 0, true)",
                  f"set({span}, argument_origins())", f"let fact = {fact}",
                  f"set({span}, joined_span(cell(argument_origins()), fact))")
 
@@ -482,7 +490,22 @@ class Compiler:
         s.expect("block", "let p = enter(10)", "put_cell(wrap_add(p, 7), 0)")
         s.expect("try_binding", "if f(7) == 0", "save(7, site)")
         s.expect("straight_store", f"cell({body + 7}) == 0 && fold i in range(sub(cell(8), {body + 16}) / 16)",
-                 f"eager && cell(add({body + 16}, mul(i, 16))) == 6")
+                 f"let state = cell(add({body + 16}, mul(i, 16)))",
+                 "eager && (state == 6 || state == 50 || state == 51)")
+        # Step zero always runs. Its selector word holds the input while
+        # later steps retain their original descriptor and selector pairs.
+        s.expect("plan", "for i in range(mul(2, n)) { put(base, add(3, i), getn(prev, add(3, i))) }",
+                 "put(base, add(3, mul(2, n)), d)", "put(base, add(4, mul(2, n)), if on_error")
+        s.expect("special_call", "save(3, handler(1))", "save(4, 1)", "save(6, cursor())", "state(50)")
+        s.expect("effects_step", "if s == 51", "let services = f(5)",
+                 "if cell(1718784) != 0 { put(argument_origins(), f(4), store_operand(ty)) }",
+                 "save(4, add(f(4), 1))", "if services >= 10", "save(5, services % 10)",
+                 "save(6, cursor())", "state(51)", "let base = f(3)", "let d = getn(base, 3)",
+                 "if cell(1718788) != 0 && d >= cell(1718788) && helper_write(d)", "perform(base)",
+                 "let input = if cell(1718784) != 0 { store_operand(ty) } else { 0 }",
+                 "let base = plan(0, f(3), false); put(base, 4, input); result_type(base)",
+                 "save(3, ty)", "if cell(1718784) != 0 { set(argument_origins(), getn(ty, 4)) }",
+                 "save(4, 1)", "save(5, getn(ty, 1))", "save(6, cursor())", "state(51)")
         s.expect("remember_store", f"if cell({candidate}) == 0 && (dest & 4294967295) < {WORKSPACE}",
                  "straight_store() {",
                  f"set({candidate}, kind | mul(value / 4294967296, 256));"

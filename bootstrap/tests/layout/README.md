@@ -62,7 +62,7 @@ field pairs and active loans can all be live at once.
 
 | Cells, inclusive | Contents |
 | --- | --- |
-| 549536–549663 | 64 pairs of field origins and spans, immediately after the field bounds |
+| 549536–549663 | 64 pairs of field origins and facts, immediately after the field bounds |
 | 1718794 | Current expression's span, tagged fact or record row, according to type |
 | 1718795 | Number of active exact loans |
 | 1718796 | Most recent decoded literal length in strict mode |
@@ -86,10 +86,11 @@ storing a fact.
   for unknown. A result uses the low two of those bits and can carry
   an enum or option tag above them. The low 58 bits can hold the exact
   span of the selected slice payload. A nonempty start fits in 25 bits.
-- An immutable record containing slices stores a row address, or zero
+- An immutable record stores a row address, or zero
   for an opaque value. For a binding at slot `s`, logical field `i` uses
-  cells `549536 + 2 * (s + i)` and the next cell. Only slice-bearing
-  fields need pairs. The whole record must fit before binding, and each
+  cells `549536 + 2 * (s + i)` and the next cell. An unsigned field
+  holds zero origins and a position. Other non-slice fields clear both
+  words. The whole record must fit before binding, and each
   field consumes at least one slot. An option consumes two slots but
   advances the logical field index by one. Anonymous slots have no name.
 
@@ -146,6 +147,13 @@ Store helpers and tracked builtins save operands. A constructor, update or
 branch can use all 16 cells for eight field pairs in declaration order.
 A branch returning a scalar or tagged fact uses word zero. Its selector
 and match input use the first two cells of the separate three-cell row.
+
+Each 68-cell effect plan holds up to 32 descriptor and selector pairs in
+words 3–66. The first handler always runs, so word 4 can hold its input.
+Extending a plan copies this word. At `run`, operand zero receives that
+input and operands one and two receive the services in order. Only the
+first handler can supply a store summary. Word 67 still holds the extra
+stack space for recovery.
 
 The root continuation never evaluates arguments. Its first three operand
 cells, 1942000–1942002, hold the pending copy. Nested calls write these
@@ -217,7 +225,8 @@ the last local slot, with the slice at the last workspace byte. A
 reverse-labeled constructor fills frame 511's operand row while its
 arguments use frame 512. A 16-argument helper fills the same row after
 ordering has cleared the overlapping pending name initials. A zero-argument
-call uses the final call-loan row.
+call uses the final call-loan row. A deferred call in frame 511 checks
+the input and two services. A separate test fills all 32 plan steps.
 Two independent groups of aliases in slots 56–63 exercise the highest
 link bit while keeping the groups distinct.
 
