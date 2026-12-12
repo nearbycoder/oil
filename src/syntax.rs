@@ -117,8 +117,8 @@ pub enum Kind {
     Field(Box<Expr>, String),
     Ascribe(Type, Box<Expr>),
     Call(String, Vec<Expr>),
-    // Record id and (declaration index, value) pairs in source order.
-    Construct(usize, Vec<(usize, Expr)>),
+    // Record id, (declaration index, value) pairs in source order, then optional base.
+    Construct(usize, Vec<(usize, Expr)>, Option<Box<Expr>>),
     Bin(String, Box<Expr>, Box<Expr>),
     Not(Box<Expr>),
     Match(Box<Expr>, (String, Box<Expr>), (String, Box<Expr>)),
@@ -623,12 +623,44 @@ impl<'a> Parser<'a> {
     fn field_label(&self) -> Option<Token<'a>> {
         (ident(self.t()) && self.ts[self.i + 1].text == ":").then_some(self.ts[self.i])
     }
+    fn update_start(&self) -> bool {
+        self.t() == "." && self.ts[self.i + 1].text == "."
+    }
+    fn mixed_record_args(&self, id: usize) -> Error {
+        Error::new(
+            self.at(),
+            "E023",
+            format!(
+                "mixed record arguments in '{}'. You cannot mix positional fields with labels or a base",
+                self.records[id].name
+            ),
+        )
+    }
     fn construct(&mut self, id: usize, at: usize) -> Result<Kind> {
         let mut seen = self
             .field_label()
             .map(|_| vec![false; self.records[id].fields.len()]);
         let mut args = vec![];
         while !self.eat(")") {
+            if self.update_start() {
+                if seen.is_none() && !args.is_empty() {
+                    return Err(self.mixed_record_args(id));
+                }
+                self.i += 2;
+                if matches!(self.t(), ")" | "," | "") {
+                    return Err(self.err("expected a record update base expression"));
+                }
+                let base = self.expr(1)?;
+                if self.eat(",") && self.t() != ")" {
+                    return Err(Error::new(
+                        self.at(),
+                        "E023",
+                        "record update base must be last",
+                    ));
+                }
+                self.need(")")?;
+                return Ok(Kind::Construct(id, args, Some(Box::new(base))));
+            }
             let index = match (self.field_label(), &mut seen) {
                 (None, None) => args.len(),
                 (Some(label), Some(seen)) => {
@@ -652,16 +684,7 @@ impl<'a> Parser<'a> {
                     seen[index] = true;
                     index
                 }
-                _ => {
-                    return Err(Error::new(
-                        self.at(),
-                        "E023",
-                        format!(
-                            "cannot mix labeled and positional fields in record '{}'",
-                            self.records[id].name
-                        ),
-                    ));
-                }
+                _ => return Err(self.mixed_record_args(id)),
             };
             args.push((index, self.expr(1)?));
             if !self.eat(",") {
@@ -685,7 +708,7 @@ impl<'a> Parser<'a> {
                 format!("record '{name}' missing fields {}", missing.join(", ")),
             ));
         }
-        Ok(Kind::Construct(id, args))
+        Ok(Kind::Construct(id, args, None))
     }
     fn match_binding(&mut self) -> Result<String> {
         self.need("(")?;
@@ -861,6 +884,9 @@ impl<'a> Parser<'a> {
                     while !self.eat(")") {
                         if self.field_label().is_some() {
                             return Err(self.err("field labels require a record constructor"));
+                        }
+                        if self.update_start() {
+                            return Err(self.err("record updates require a record constructor"));
                         }
                         args.push(self.expr(1)?);
                         if !self.eat(",") {

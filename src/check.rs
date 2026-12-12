@@ -363,13 +363,29 @@ impl Context<'_> {
             Kind::Num(n) => Ok(Num(*n, *n)),
             Kind::Bool(_) => Ok(Bool),
             Kind::Bytes(_) => Ok(Bytes),
-            Kind::Construct(id, args) => {
+            Kind::Construct(id, args, base) => {
                 let record = &self.module.records[*id];
-                check_arity(&record.name, at, args.len(), record.fields.len())?;
+                if base.is_none() {
+                    check_arity(&record.name, at, args.len(), record.fields.len())?;
+                }
                 for (index, arg) in args {
                     let (field, want) = &record.fields[*index];
                     self.expect(self.infer(arg, env)?, *want, arg.at)
                         .map_err(|e| e.hint(format!("Check field '{}.{field}'.", record.name)))?;
+                }
+                if let Some(base) = base {
+                    let found = self.infer(base, env)?;
+                    if found != Record(*id) {
+                        return Err(Error::new(
+                            base.at,
+                            "E020",
+                            format!(
+                                "record update base type mismatch. Expected {}, found {}",
+                                record.name,
+                                self.module.type_name(found)
+                            ),
+                        ));
+                    }
                 }
                 Ok(Record(*id))
             }

@@ -142,13 +142,21 @@ impl<'a> Machine<'a> {
             Kind::Ascribe(_, x) => self.expr(x, vars, d)?,
             Kind::Unit => Unit,
             Kind::Var(name) => vars[name.as_str()].clone(),
-            Kind::Construct(id, args) => {
+            Kind::Construct(id, args, base) => {
                 let fields = &self.module.records[*id].fields;
                 let mut row = Scope::new();
                 for (index, arg) in args {
                     row.insert(&fields[*index].0, self.expr(arg, vars, d)?);
                 }
-                Row(row)
+                if let Some(base) = base {
+                    let Row(mut inherited) = self.expr(base, vars, d)? else {
+                        return Err(internal());
+                    };
+                    inherited.extend(row);
+                    Row(inherited)
+                } else {
+                    Row(row)
+                }
             }
             Kind::Field(obj, key) => {
                 let Row(mut fields) = self.expr(obj, vars, d)? else {

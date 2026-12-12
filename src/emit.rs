@@ -52,6 +52,7 @@ pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result
         ));
     }
     let mut c = Emitter {
+        records: &fs.records,
         enums: &fs.enums,
         functions: fs
             .iter()
@@ -146,6 +147,7 @@ pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result
 }
 
 struct Emitter<'a> {
+    records: &'a [Record],
     enums: &'a [EnumDef],
     functions: BTreeMap<&'a str, &'a Function>,
     json: bool,
@@ -203,17 +205,22 @@ impl Emitter<'_> {
                 text.push_str("\")");
                 text
             }
-            Kind::Construct(record, args) => {
-                // Evaluate in source order. Only the temporary reads are reordered.
+            Kind::Construct(record, args, base) => {
+                // Save the arguments before evaluating the base, even for a full update.
                 let mut out = String::from("({ ");
                 for (index, arg) in args {
                     write!(out, "__auto_type a{id}_{index} = {}; ", self.expr(arg)).unwrap();
                 }
-                write!(out, "(row_{record}){{").unwrap();
-                for index in 0..args.len() {
-                    write!(out, "a{id}_{index},").unwrap();
+                write!(out, "row_{record} r{id}").unwrap();
+                if let Some(base) = base {
+                    write!(out, " = {}", self.expr(base)).unwrap();
                 }
-                out.push_str("}; })");
+                out.push_str("; ");
+                for (index, _) in args {
+                    let field = &self.records[*record].fields[*index].0;
+                    write!(out, "r{id}.m_{field} = a{id}_{index}; ").unwrap();
+                }
+                write!(out, "r{id}; }})").unwrap();
                 out
             }
             Kind::Field(obj, key) => format!("({}).m_{key}", self.expr(obj)),

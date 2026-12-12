@@ -39,6 +39,7 @@ expr     = atom, [ ".", name ] | "!", expr | expr, op, expr ;
 atom     = number | string | "true" | "false" | name | "(", expr, ")"
          | name, "(", [ expr, { ",", expr }, [ "," ] ], ")"
          | name, "(", name, ":", expr, { ",", name, ":", expr }, [ "," ], ")"
+         | name, "(", { name, ":", expr, "," }, ".", ".", expr, [ "," ], ")"
          | name, ".", name, "(", expr, ")"
          | "if", expr, block, [ "else", block ]
          | "match", expr, "{", "ok", "(", name, ")", block,
@@ -69,7 +70,13 @@ From lowest to highest precedence, binary operators group as `||`, `&&`, `== !=`
 
 `use math;` loads the sibling file `math.oil` in CLI file mode. Put imports first, then record and enum declarations, then functions. All files share a single namespace. Cycles and symlink imports are rejected. Repeated imports contribute definitions once. Standard input, the playground and `serve` have no import resolver. `fmt` prints only the entry file. Use `fmt FILE --check` to verify its formatting without writing files.
 
-`record Point(x: u64, y: u64);` declares a nominal, immutable type. Names begin with an uppercase letter. Specify at least one field, each a number or boolean. Construct with `Point(x: 3, y: 4)` or `Point(y: 4, x: 3)` and access a field with `p.x`. Arguments run once in written order. Name every field exactly once or use the original positional form `Point(3, 4)`. The checker validates the field ranges at construction. An explicit `let n: u64[0..=9] = 3;` enforces a bound and keeps the more precise inferred value. Guards such as `if x >= y` can prove `x - y` safe.
+`record Point(x: u64, y: u64);` declares a nominal, immutable type. Names begin with an uppercase letter. Specify at least one field, each a number or boolean. Construct with `Point(x: 3, y: 4)` or `Point(y: 4, x: 3)` and access a field with `p.x`. Arguments run once in written order. Without a base, name every field exactly once or use the positional form `Point(3, 4)`.
+
+Use `Point(y: 7, ..p)` to make a new point with `y` set to 7 and `x` copied from `p`. The original `p` stays unchanged. Only record constructors accept a base introduced by `..`. Whitespace and line comments may separate the two dots. The base must have exactly the declared record type and must come last, with an optional trailing comma. Each override needs a distinct field label and must satisfy the field's type and bounds.
+
+Overrides run once each in written order, then the base expression runs once. This holds even for `Point(y: f(), x: g(), ..origin())`, where every field is replaced. `Point(..p)` copies the entire point. A base can itself be an update, as in `Point(y: 7, ..Point(x: 5, ..p)).x`, which evaluates to 5.
+
+The checker validates the field ranges at construction. An explicit `let n: u64[0..=9] = 3;` enforces a bound and keeps the more precise inferred value. Guards such as `if x >= y` can prove `x - y` safe.
 
 A `result` contains `ok(value)` or `err(code)`, both carrying one u64. Match both in order. The two branches must agree on the result type. The unannotated binding `let n = try operation();` binds the success value or returns the same error from the enclosing block, skipping the remainder of that block. The block must produce a result.
 
