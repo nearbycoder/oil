@@ -1,6 +1,7 @@
 // Include a readable first frame even on slow connections. Version every
 // local import, fetch, worker and stylesheet together on each deployment.
 import { readFileSync, writeFileSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import assert from "node:assert/strict";
 import { samples } from "../site/samples.mjs";
@@ -22,6 +23,7 @@ import {
   applicationBuilds,
   commandBuilds,
   checkSessions,
+  compilerCosts,
   compilerScaling,
   integratedBuilds,
   series,
@@ -60,7 +62,7 @@ function compileStudy(source, apps) {
     before: { sha256: study.sha256.before },
     after: { sha256: study.sha256.after },
   };
-  return { ...plots, applications: applicationBuilds(projects, { compilers }), projects };
+  return { ...plots, applications: applicationBuilds(projects, { compilers }), projects, study };
 }
 const parser = compileStudy("parser.json", "parser-apps.json");
 const updates = compileStudy("updates-compiler.json", "updates-applications.json");
@@ -68,7 +70,21 @@ const firstCommands = JSON.parse(read("updates-commands.json"));
 const followup = JSON.parse(read("command-followup.json"));
 const commands = commandBuilds(firstCommands, updates.projects);
 const repeat = commandBuilds(followup, updates.projects, firstCommands);
-const edits = checkSessions(JSON.parse(read("check-sessions.json")), followup);
+const sessions = JSON.parse(read("check-sessions.json"));
+const edits = checkSessions(sessions, followup);
+// The captions quote these two runs. Review them when replacing either dataset.
+function costReport(file, sha256) {
+  const data = read(file);
+  assert.equal(createHash("sha256").update(data).digest("hex"), sha256,
+    "Review compiler cost captions for changed " + file);
+  return JSON.parse(data);
+}
+const costs = compilerCosts(
+  costReport("compiler-cost.json", "73770c7bbe213f09c50c86273b4587566c25ec5a962e5af81edbac41cae6632a"),
+  costReport("compiler-batch.json", "4074d4fb5b3acc6c99d9b56c77efb504b4628921cd0e0e0651a4483848e5952c"),
+  sessions,
+  updates.study,
+);
 const race = raceHTML(
   JSON.parse(read("levenshtein.json")),
   JSON.parse(read("levenshtein-kernel.json")),
@@ -103,6 +119,7 @@ const slots = [
   ...Object.entries(edits).map(([stage, html]) => ["<!-- edit " + stage + " -->", html]),
   ["<!-- updates peers -->", commands.peers],
   ["<!-- updates changes -->", commands.changes],
+  ...Object.entries(costs).map(([id, html]) => ["<!-- cost " + id + " -->", html]),
   ["<!-- latest callees -->", latest.callees],
   ["<!-- latest callers -->", latest.callers],
   ["<!-- compiler scaling -->", compilerScaling(scaling)],
@@ -165,6 +182,8 @@ for (const [from, to] of [
   ["index.html", "updates-commands.json"],
   ["index.html", "command-followup.json"],
   ["index.html", "check-sessions.json"],
+  ["index.html", "compiler-cost.json"],
+  ["index.html", "compiler-batch.json"],
   ["index.html", "applications.json"],
   ["index.html", "applications-busy.json"],
   ["index.html", "language.json"],

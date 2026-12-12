@@ -533,6 +533,108 @@
               >Session samples <svg><use href="#download" /></svg></a>
           </div>
         </section>
+        <section id="compiler-cost" class="build-study" aria-labelledby="cost-title">
+          <div class="heading">
+            <h3 id="cost-title">Build cost and source maps</h3>
+            <div class="runs" role="group" aria-label="Compiler cost comparison">
+              <button id="cost-default" aria-controls="cost-default-view" aria-pressed="true">Default</button>
+              <button id="cost-steps" aria-controls="cost-steps-view" aria-pressed="false">By change</button>
+              <button id="cost-map" aria-controls="cost-map-view" aria-pressed="false">Map cost</button>
+              <button id="cost-batch" aria-controls="cost-batch-view" aria-pressed="false">Batching</button>
+            </div>
+          </div>
+          <div id="cost-default-view">
+            <p>
+              Median build times rose for all 34 cases from 048f3c5 to 1e0e261 with maps off.
+              Seven tools took 3.04–3.84% longer to compile. Nine generated cases
+              are flagged because their entire 95% interval exceeds 5%.
+            </p>
+            <div class="runs" role="group" aria-label="Build input and output CPU">
+              <button id="cost-tools-x64" aria-controls="cost-tools-x64-view" aria-pressed="true">x64 tools</button>
+              <button id="cost-tools-arm64" aria-controls="cost-tools-arm64-view" aria-pressed="false">ARM64 tools</button>
+              <button id="cost-generated-x64" aria-controls="cost-generated-x64-view" aria-pressed="false">x64 generated</button>
+              <button id="cost-generated-arm64" aria-controls="cost-generated-arm64-view" aria-pressed="false">ARM64 generated</button>
+            </div>
+            <div class="panel" id="cost-tools-x64-view"><!-- cost tools-x64 --></div>
+            <div class="panel" id="cost-tools-arm64-view" hidden><!-- cost tools-arm64 --></div>
+            <div class="panel" id="cost-generated-x64-view" hidden><!-- cost generated-x64 --></div>
+            <div class="panel" id="cost-generated-arm64-view" hidden><!-- cost generated-arm64 --></div>
+          </div>
+          <div id="cost-steps-view" hidden>
+            <p>
+              Each step compares consecutive x64 compilers on five inputs with
+              maps off. On 8,193 functions, the constants change added 16.96%
+              and the next revision cut 11.10%. These percentages do not add up.
+            </p>
+            <div class="runs" role="group" aria-label="Compiler change">
+              <button id="cost-bd2505a" aria-controls="cost-bd2505a-view" aria-pressed="true">Call recovery</button>
+              <button id="cost-6ffb722" aria-controls="cost-6ffb722-view" aria-pressed="false">Guards</button>
+              <button id="cost-5a3682a" aria-controls="cost-5a3682a-view" aria-pressed="false">Generics</button>
+              <button id="cost-a2fec08" aria-controls="cost-a2fec08-view" aria-pressed="false">Constants</button>
+              <button id="cost-1e0e261" aria-controls="cost-1e0e261-view" aria-pressed="false">Map support</button>
+            </div>
+            <div id="cost-bd2505a-view">
+              <p class="fine">048f3c5 → bd2505a</p>
+              <div class="panel"><!-- cost bd2505a --></div>
+            </div>
+            <div id="cost-6ffb722-view" hidden>
+              <p class="fine">bd2505a → 6ffb722</p>
+              <div class="panel"><!-- cost 6ffb722 --></div>
+            </div>
+            <div id="cost-5a3682a-view" hidden>
+              <p class="fine">6ffb722 → 5a3682a</p>
+              <div class="panel"><!-- cost 5a3682a --></div>
+            </div>
+            <div id="cost-a2fec08-view" hidden>
+              <p class="fine">5a3682a → a2fec08</p>
+              <div class="panel"><!-- cost a2fec08 --></div>
+            </div>
+            <div id="cost-1e0e261-view" hidden>
+              <p class="fine">a2fec08 → 1e0e261</p>
+              <div class="panel"><!-- cost 1e0e261 --></div>
+            </div>
+          </div>
+          <div id="cost-map-view" hidden>
+            <p>
+              At 1e0e261, adding <code>--map</code> to the same x64 build
+              took 15.91–385.50% longer. The timer includes writing the map.
+              The executable stayed byte-identical.
+            </p>
+            <div class="panel"><!-- cost map --></div>
+          </div>
+          <div id="cost-batch-view" hidden>
+            <p>
+              A separate x64 run compared 0f1aafc with 2c5b6ac. Batching function
+              records cut mapped build time 46.59% for 8,193 functions. Writes
+              fell from 32,786 to 15. Maps and executables stayed byte-identical.
+            </p>
+            <div class="runs" role="group" aria-label="Source map setting">
+              <button id="cost-mapped" aria-controls="cost-mapped-view" aria-pressed="true">With maps</button>
+              <button id="cost-plain" aria-controls="cost-plain-view" aria-pressed="false">Default builds</button>
+            </div>
+            <div class="panel" id="cost-mapped-view"><!-- cost mapped --></div>
+            <div class="panel" id="cost-plain-view" hidden><!-- cost plain --></div>
+            <p class="fine">
+              Both compilers made one write per default build. This run used
+              tmpfs. The earlier study used Btrfs. Compare times within each run.
+            </p>
+          </div>
+          <p class="fine">
+            Bars show median build times on Linux x64. Percentages show the median
+            change within 61 pairs. Positive means slower. Uncertain results
+            have a 95% interval that includes zero. Each row has its own scale.
+          </p>
+          <div class="jump">
+            <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/compiler-cost"
+              >Study method <svg><use href="#out" /></svg></a>
+            <a class="link" href="./compiler-cost.json" download
+              >Build samples <svg><use href="#download" /></svg></a>
+            <a class="link" href="https://github.com/nearbycoder/oil/blob/main/bench/agent/compiler-cost/batch.md"
+              >Batching method <svg><use href="#out" /></svg></a>
+            <a class="link" href="./compiler-batch.json" download
+              >Batching samples <svg><use href="#download" /></svg></a>
+          </div>
+        </section>
         <section id="scaling" class="build-study" aria-labelledby="scaling-title">
           <div class="heading">
             <h3 id="scaling-title">Compiling larger projects</h3>

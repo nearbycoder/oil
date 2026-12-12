@@ -29,6 +29,8 @@ for study in compiler applications commands; do
 done
 cp bench/updates/command-followup.json "$dir/"
 cp bench/agent/changes/linux-x64.json "$dir/check-sessions.json"
+cp bench/agent/compiler-cost/raw.json "$dir/compiler-cost.json"
+cp bench/agent/compiler-cost/batch.json "$dir/compiler-batch.json"
 cp bench/compile-apps/results.json "$dir/applications.json"
 cp bench/compile-apps/busy.json "$dir/applications-busy.json"
 cp bench/levenshtein/results.json "$dir/levenshtein.json"

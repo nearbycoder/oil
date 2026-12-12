@@ -589,6 +589,129 @@ export function checkSessions(study, followup) {
   return plots;
 }
 
+// Both compiler-cost reports record raw nanoseconds, without summaries.
+// Each 61-pair interval uses the 23rd and 39th ordered percentage changes.
+function costBar(title, pair, mode) {
+  const samples = (side) => {
+    const { warmups_ns: warm, samples_ns: times } = pair[side];
+    if (!Array.isArray(warm) || warm.length !== 2 || !warm.every(positive) ||
+        !Array.isArray(times) || times.length !== 61 || !times.every(positive))
+      throw new Error("Invalid build samples for " + title);
+    return times;
+  };
+  const before = samples("before"), after = samples("after");
+  const ordered = times => [...times].sort((a, b) => a - b);
+  const pct = ordered(after.map((n, i) => 100 * (n - before[i]) / before[i]));
+  const tone = pct[22] > 0 ? "behind" : pct[38] < 0 ? "ahead" : "uncertain";
+  const suffix = tone === "uncertain" ? " · uncertain" :
+    mode === "default" && pct[22] > 5 ? " · flagged" : "";
+  const note = (pct[30] > 0 ? "+" : "") + pct[30].toFixed(2) + "%" + suffix;
+  return graph(title, [
+    { role: "oil", name: mode === "map" ? "oil --map" : "oil", value: ordered(after)[30] / 1e6 },
+    { role: "earlier", name: mode === "map" ? "oil" : "prior", value: ordered(before)[30] / 1e6 },
+  ], "ms", { tone, note });
+}
+
+function costMatrix(report, jobs, filesystem) {
+  const env = report.environment;
+  if (!same(report.failures, []) || report.runs !== 61 || report.warmups !== 2 ||
+      report.random_seed !== 73547 || report.clock !== "perf_counter_ns" ||
+      !/^Linux-.*-x86_64-/.test(env.platform) || env.filesystem !== filesystem ||
+      !same(env.affinity, [env.core]) || report.pair_order_first_side.length !== 63 ||
+      Object.keys(report.results).length !== jobs.length ||
+      jobs.some(job => !same(Object.keys(report.results[job]).sort(), ["after", "before"])))
+    throw new Error("Incomplete compiler cost study");
+  for (const round of report.pair_order_first_side) {
+    const pending = new Set(jobs);
+    for (const id of round) {
+      const end = id.lastIndexOf("/");
+      if (!["before", "after"].includes(id.slice(end + 1)) || !pending.delete(id.slice(0, end)))
+        throw new Error("Invalid build pair " + id);
+    }
+    if (pending.size) throw new Error("Incomplete build round");
+  }
+}
+
+export function compilerCosts(study, batch, sessions, generated) {
+  const tools = ["oil", "ogrep", "ofd", "odu", "ojq", "oawk", "ofmt", "oindex"];
+  const shapes = {
+    many_functions: "8,193 functions", fanout: "2,048 callees",
+    deep_chain: "2,048 calls deep", repeated_files: "33 files",
+  };
+  const fixtures = Object.keys(shapes).flatMap(k => [k, k + "-forward"]).concat("records");
+  const probes = ["oil", "ojq", "many_functions", "fanout", "records"];
+  const steps = ["bd2505a", "6ffb722", "5a3682a", "a2fec08", "1e0e261"];
+  const modes = ["plain", "mapped"];
+  const targets = ["x64", "arm64"];
+  const names = [...tools, ...fixtures];
+  const image = item => digest(item.sha256) && positive(item.bytes);
+  const revisions = Object.keys(study.compilers);
+  if (!same(revisions.map(k => k.slice(0, 7)), ["048f3c5", ...steps]) ||
+      revisions[0] !== sessions.revision || revisions.at(-1) !== study.source_revision ||
+      study.compilers[revisions[0]].sha256 !== sessions.bootstrap_sha256["seeds/oil-linux-x64"] ||
+      !Object.values(study.compilers).every(image) ||
+      !same(study.outputs["oil/linux-x64"], study.compilers[study.source_revision]) ||
+      Object.keys(study.inputs).length !== names.length || Object.keys(study.outputs).length !== 34 ||
+      Object.keys(study.maps).length !== probes.length)
+    throw new Error("Mismatched compiler cost identities");
+  if (batch.source_revision !== study.source_revision ||
+      !batch.compilers.before.revision.startsWith("0f1aafc") ||
+      !batch.compilers.after.revision.startsWith("2c5b6ac") ||
+      !Object.values(batch.compilers).every(image) ||
+      ["inputs", "outputs", "maps"].some(k => Object.keys(batch[k]).length !== probes.length) ||
+      Object.keys(batch.writes).length !== 10)
+    throw new Error("Mismatched batching study");
+  costMatrix(study, [
+    ...targets.flatMap(cpu => names.map(name => "total/" + name + "/linux-" + cpu)),
+    ...[...steps, "map"].flatMap(step => probes.map(name => step + "/" + name)),
+  ], "btrfs");
+  costMatrix(batch, modes.flatMap(mode => probes.map(name => mode + "/" + name)), "tmpfs");
+
+  function buildTarget(name, cpu) {
+    const key = name + "/linux-" + cpu;
+    const input = study.inputs[name], output = study.outputs[key];
+    const shape = shapes[name.replace(/-forward$/, "")];
+    const fixture = generated.results[key];
+    if (!image(input) || !input.files.length || !image(output) ||
+        (shape && (input.sha256 !== fixture.input_sha256 || output.sha256 !== fixture.output_sha256 ||
+          !same(input.files, fixture.args.slice(1, -4)))))
+      throw new Error("Mismatched build fixture " + key);
+    const title = shape ? shape + (name.endsWith("-forward") ? " · callers first" : " · callees first") : name;
+    return costBar(title, study.results["total/" + key], "default");
+  }
+
+  // The follow-up repeats the same five x64 inputs, with new compiler seeds.
+  for (const name of probes) {
+    const input = study.inputs[name], key = name + "/linux-x64";
+    const map = study.maps[key], output = study.outputs[key];
+    if (!image(map) || !positive(map.functions) || !positive(map.points) ||
+        !same(input, batch.inputs[name]) || !same(output, batch.outputs[name]) ||
+        !same(map, batch.maps[name]))
+      throw new Error("Changed map fixture " + name);
+    for (const side of ["before", "after"]) {
+      const plain = batch.writes["plain/" + name][side];
+      const mapped = batch.writes["mapped/" + name][side];
+      const table = side === "before" ? 4 * map.functions : 1;
+      if (plain.syscw !== 1 || plain.wchar !== output.bytes ||
+          mapped.syscw !== 11 + 3 * input.files.length + table ||
+          mapped.wchar !== output.bytes + map.bytes)
+        throw new Error("Unexpected map writes for " + name);
+    }
+  }
+
+  const plots = {};
+  for (const cpu of targets) {
+    plots["tools-" + cpu] = tools.map(name => buildTarget(name, cpu)).join("");
+    plots["generated-" + cpu] = fixtures.map(name => buildTarget(name, cpu)).join("");
+  }
+  for (const group of [...steps, "map", ...modes]) {
+    const report = modes.includes(group) ? batch : study;
+    plots[group] = probes.map(name =>
+      costBar(shapes[name] ?? name, report.results[group + "/" + name], group)).join("");
+  }
+  return plots;
+}
+
 export function applicationBuilds(study, scaling) {
   const projects = { oil: "Oil compiler", ojq: "ojq", gallery: "Crude gallery" };
   const targets = { "linux-x64": "x64", "linux-arm64": "ARM64" };

@@ -155,7 +155,7 @@ for (const change of [
   change(badApps);
   assert.throws(() => integratedBuilds(parserStudy, ordered, badApps), /integrated/);
 }
-import { commandBuilds, checkSessions } from "../site/charts.mjs";
+import { commandBuilds, checkSessions, compilerCosts } from "../site/charts.mjs";
 const updates = read("bench/updates/compiler.json");
 const projects = read("bench/updates/applications.json");
 const commands = read("bench/updates/commands.json");
@@ -271,6 +271,75 @@ for (const mutate of [
   const damaged = structuredClone(sessions);
   mutate(damaged);
   assert.throws(() => checkSessions(damaged, followup));
+}
+const cost = read("bench/agent/compiler-cost/raw.json");
+const batch = read("bench/agent/compiler-cost/batch.json");
+const plots = compilerCosts(cost, batch, sessions, updates);
+const workloads = {
+  tools: ["oil", "ogrep", "ofd", "odu", "ojq", "oawk", "ofmt", "oindex"],
+  generated: ["many_functions", "many_functions-forward", "fanout", "fanout-forward",
+    "deep_chain", "deep_chain-forward", "repeated_files", "repeated_files-forward", "records"],
+};
+const probes = ["oil", "ojq", "many_functions", "fanout", "records"];
+const seen = [];
+for (const [panel, html] of Object.entries(plots)) {
+  const [axis, cpu] = panel.split("-");
+  const names = cpu ? workloads[axis] : probes;
+  const report = ["plain", "mapped"].includes(panel) ? batch : cost;
+  const rows = comparisonRows(html, names.length);
+  for (const [i, name] of names.entries()) {
+    const key = cpu ? "total/" + name + "/linux-" + cpu : panel + "/" + name;
+    seen.push(key);
+    const { before, after } = report.results[key];
+    const [title, newer, older] = rows[i].split('<div class="bar ');
+    assert.ok(newer.startsWith('oil"><span>' + (panel === "map" ? "oil --map" : "oil") + "</span>"));
+    assert.ok(older.startsWith('earlier"><span>' + (panel === "map" ? "oil" : "prior") + "</span>"));
+    const ascending = (a, b) => a - b;
+    for (const [bar, side] of [[newer, after], [older, before]]) {
+      const median = [...side.samples_ns].sort(ascending)[30];
+      assert.ok(bar.includes(microseconds.format(median / 1e6) + " ms"), key);
+    }
+    const deltas = after.samples_ns.map((n, i) => 100 * (n / before.samples_ns[i] - 1)).sort(ascending);
+    const tone = deltas[22] > 0 ? "behind" : deltas[38] < 0 ? "ahead" : "uncertain";
+    assert.ok(title.includes('class="comparison ' + tone + '"'), key);
+    assert.ok(title.includes(deltas[30].toFixed(2) + "%"), key);
+    assert.equal(title.includes(" · flagged"), Boolean(cpu) && deltas[22] > 5, key);
+    assert.equal(title.includes(" · uncertain"), tone === "uncertain", key);
+  }
+}
+assert.deepEqual(seen.sort(), [...Object.keys(cost.results), ...Object.keys(batch.results)].sort());
+assert.equal(Object.values(plots).join("").split(" · flagged").length - 1, 9);
+// The x64 fanout interval starts at 4.99973% even though it rounds to 5.00%.
+assert.match(plots["generated-x64"], /\+5\.51%<\/small>/);
+assert.match(plots.a2fec08, /\+16\.96%/);
+assert.match(plots.map, /\+385\.50%/);
+assert.match(plots.mapped, /-46\.59%/);
+assert.match(plots.plain, /-0\.23% · uncertain/);
+for (const mutate of [
+  s => s.failures.push("wrong output"),
+  s => s.runs--,
+  s => s.pair_order_first_side[1][0] = s.pair_order_first_side[1][1],
+  s => s.compilers[sessions.revision].sha256 = s.compilers[s.source_revision].sha256,
+  s => s.inputs.fanout.files.push("extra.oil"),
+  s => s.outputs["deep_chain/linux-arm64"].sha256 = s.outputs["deep_chain/linux-x64"].sha256,
+  s => delete s.results["total/ofmt/linux-x64"],
+  s => s.results["map/ojq"].before.warmups_ns.pop(),
+  s => s.results["bd2505a/records"].after.samples_ns[0] = -1,
+  (_, b) => b.environment.filesystem = "btrfs",
+  (_, b) => b.pair_order_first_side.pop(),
+  (_, b) => b.source_revision = sessions.revision,
+  (_, b) => b.compilers.after.revision = b.compilers.before.revision,
+  (_, b) => b.inputs.oil.sha256 = b.inputs.ojq.sha256,
+  (_, b) => b.outputs.fanout.bytes++,
+  (_, b) => b.maps.ojq.points++,
+  (_, b) => b.writes["plain/oil"].before.syscw++,
+  (_, b) => b.writes["mapped/many_functions"].after.wchar--,
+  (_, b) => b.results["plain/oil"].before.samples_ns.pop(),
+  (_, b) => b.results["mapped/ojq"].after.samples_ns[0] = 0,
+]) {
+  const damaged = structuredClone(cost), repeat = structuredClone(batch);
+  mutate(damaged, repeat);
+  assert.throws(() => compilerCosts(damaged, repeat, sessions, updates));
 }
 ordered.compilers.before.sha256 = "wrong";
 assert.throws(() => compilerScaling(ordered, true));

@@ -1230,6 +1230,7 @@ textarea::selection {
 #edit-study .runs button {
   white-space: nowrap;
 }
+#compiler-cost code,
 #edit-study code {
   font: 13px var(--mono);
   color: var(--sub);
@@ -1261,6 +1262,65 @@ textarea::selection {
 }
 .build-study .jump {
   margin-top: 15px;
+}
+
+/* Keep the compiler comparisons compact, with a separate scale per input. */
+#compiler-cost > div:not(.heading) > .runs {
+  margin-top: 18px;
+}
+#compiler-cost .panel {
+  margin-top: 18px;
+  overflow: hidden;
+}
+#compiler-cost .line {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 17px var(--pad);
+  gap: 7px;
+}
+#compiler-cost .line > strong {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  font-size: 16px;
+}
+#compiler-cost .comparison {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+#compiler-cost .bar {
+  min-height: 27px;
+}
+#cost-map-view .bar {
+  grid-template-columns: 9ch minmax(0, 1fr) 10ch;
+}
+#cost-map-view .bar > span:first-child {
+  white-space: nowrap;
+}
+@media (min-width: 960px) {
+  #compiler-cost .panel {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #compiler-cost .line:nth-child(even) {
+    border-left: 1px solid var(--line);
+  }
+  #compiler-cost .line:nth-child(2) {
+    border-top: 0;
+  }
+  #compiler-cost .line:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 550px) {
+  #compiler-cost .runs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #compiler-cost .runs button:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
 }
 
 /* Installation and footer */
