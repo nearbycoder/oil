@@ -330,7 +330,7 @@ fn help() -> unit needs { stdout } {
     print("  -q, --quiet              Report matches through the exit status");
     print("  -h, --help               Show this guide");
     print("  -V, --version            Show the ogrep version (--pcre2-version for PCRE2)");
-    print("  -j, --threads N          Up to 8 workers for directory counts and file reports");
+    print("  -j, --threads N          Up to 8 workers for independent directory results");
     print("Search defaults to one worker. Exit status is 0 for matches, 1 for none, 2 for errors.");
 }
 

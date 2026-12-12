@@ -9,10 +9,12 @@ typedef struct {
 } ot_worker;
 
 static o_bool ot_can_batch(void) {
-    // Only independent per-file output can be combined this way.
+    // Heading and context separators depend on whether an earlier file
+    // printed a row. JSON additionally owns a single summary for the run.
+    o_bool independent_lines = og.mode == OG_LINES && !og.heading && !og.before && !og.after;
     return ot.workers > 1 && !ot.files && !og.quiet && og.max &&
            ot.buffering != OT_LINE_BUFFER &&
-           (og.mode == OG_COUNT || og.mode == OG_OCCURRENCES ||
+           (independent_lines || og.mode == OG_COUNT || og.mode == OG_OCCURRENCES ||
             og.mode == OG_FILES || og.mode == OG_WITHOUT);
 }
 

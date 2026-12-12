@@ -86,6 +86,16 @@ def verify(binary):
         check(["-c", "--line-buffered", "one", "batch"])
         check(["-c", "-q", "one", "batch", "missing"])
         check(["-c", "absent", "batch"])
+        check(["-n", "one", "batch"], workers=4, observe=True)
+        check(["-Fnb", "one", "batch"])
+        check(["-o", "--column", "one", "batch"])
+        check(["--replace=[$1]", "(one)", "batch"])
+        check(["-v", "one", "batch"])
+        check(["-U", "one two", "batch"])
+        check(["-n", "one", "first", "batch", "last"])
+        check(["--heading", "-n", "one", "batch"])
+        check(["-C1", "-n", "one", "batch"])
+        check(["-n", "one", "batch"], workers=8, limited=True)
         print(f"{count} ordered directory worker checks passed")
 
 
