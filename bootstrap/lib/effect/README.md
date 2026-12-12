@@ -39,3 +39,36 @@ fn use_default(cause: u64, fallback: u64) -> result {
 
 Use `run(recover(defer(lookup, key), use_default), 17)` to supply the
 default. Neither handler needs access to global state.
+
+## Cooperative cancellation and deadlines
+
+[scope.oil](scope.oil) works alone. Each scope owns four consecutive
+workspace cells. Call `fx_scope(start, deadline)` for a root or
+`fx_child(start, parent, deadline)` for a child. Match `ok(handle)`
+before use. A deadline is an exclusive 63-bit time, with zero meaning
+unlimited. A child inherits the earlier nonzero deadline and observes
+cancellations made to any ancestor, including after creation.
+
+Use the handle as the service in a plan. For example,
+`run(and_then(defer(fx_guard, task), perform), handle)` checks cancellation
+before invoking `perform`. Insert guards at further boundaries as needed.
+A guard cannot interrupt a blocking call or undo a completed action.
+
+* `fx_check(handle, now)` returns the effective deadline on success.
+  `fx_guard_at(value, handle, now)` instead forwards the input value.
+  Both take explicit ticks, allowing deterministic tests. `fx_guard`
+  reads `monotonic_ms()` and requires `clock` in addition to `native`.
+  Use absolute monotonic milliseconds throughout when using this handler.
+* `fx_cancel(handle, reason)` records and returns the first local reason.
+  Any 63-bit cause including zero works. A check reports the nearest
+  cancellation, otherwise `err(110)` at or past the deadline.
+* Scope operations need `native`. Reserve distinct storage for every
+  live scope and keep ancestors live. Reinitializing a slot reuses its
+  handle. The library checks for overlap with ancestors during child
+  creation. It cannot see unrelated reservations or concurrent writes.
+* Invalid handles, invalid storage, deadlines outside the 63-bit range
+  and nesting beyond 32 scopes give `err(22)`. Oversized cancellation
+  reasons and values forwarded by a guard give `err(75)`. A clock error
+  propagates to the plan.
+
+See the [scope tests](tests/scope.oil) for cancellation between handlers.

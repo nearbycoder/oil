@@ -1,0 +1,107 @@
+// Four cells per scope. The handle is start+1, leaving zero for "no parent".
+// The marker includes the address to catch accidental copies.
+fn _fx_scope_valid(h: u64) -> bool needs { native } {
+    h > 0 && h <= 4194301 && cell(wrap_sub(h, 1)) == wrap_add(1179900000, h) &&
+    cell(wrap_add(h, 1)) <= 9223372036854775807 && cell(wrap_add(h, 2)) <= 9223372036854775808
+}
+
+// Check a live ancestor chain before reserving [start, end). A cycle or
+// over-deep chain cannot reach the root within the step limit.
+fn _fx_reservable(h: u64, start: u64, end: u64, limit: u64) -> bool needs { native } {
+    let last = fold i in range(limit) with node = h {
+        if node == 0 { 0 } else {
+            if !_fx_scope_valid(node) || (start < wrap_add(node, 3) && end > wrap_sub(node, 1)) {
+                4194304
+            } else { cell(node) }
+        }
+    };
+    last == 0
+}
+
+fn _fx_init_scope(start: u64, parent: u64, deadline: u64) -> result needs { native } {
+    let h = wrap_add(start, 1);
+    let marker = put_cell(start, wrap_add(1179900000, h));
+    let link = put_cell(h, parent);
+    let expiry = put_cell(wrap_add(h, 1), deadline);
+    let clear = put_cell(wrap_add(h, 2), 0);
+    ok(h & 4194303)
+}
+
+fn fx_scope(start: u64, deadline: u64) -> result needs { native } {
+    if start > 4194300 || deadline > 9223372036854775807 { err(22) } else {
+        _fx_init_scope(start, 0, deadline)
+    }
+}
+
+fn fx_child(start: u64, parent: u64, deadline: u64) -> result needs { native } {
+    if start > 4194300 || deadline > 9223372036854775807 || parent == 0 ||
+       !_fx_reservable(parent, start, wrap_add(start, 4), 31) { err(22) } else {
+        let inherited = cell(wrap_add(parent, 1));
+        let earlier = inherited != 0 && (deadline == 0 || deadline > inherited);
+        _fx_init_scope(start, parent, if earlier { inherited } else { deadline })
+    }
+}
+
+// Store reason+1 to distinguish cancellation with reason zero.
+fn fx_cancel(h: u64, reason: u64) -> result needs { native } {
+    if !_fx_scope_valid(h) { err(22) } else {
+        if reason > 9223372036854775807 { err(75) } else {
+            let previous = cell(wrap_add(h, 2));
+            if previous == 0 {
+                let saved = put_cell(wrap_add(h, 2), wrap_add(reason, 1));
+                ok(reason & 9223372036854775807)
+            } else { ok(wrap_sub(previous, 1) & 9223372036854775807) }
+        }
+    }
+}
+
+// The nearest cancellation wins, then the effective exclusive deadline.
+// Return that deadline (zero for none) to help callers schedule further work.
+fn fx_check(h: u64, now: u64) -> result needs { native } {
+    if !_fx_scope_valid(h) { err(22) } else {
+        let chain = fold i in range(32) with step = ok(h & 4194303) {
+            match step {
+                ok(node) {
+                    if node == 0 { ok(0) } else {
+                        if !_fx_scope_valid(node) { err(22) } else {
+                            let cancelled = cell(wrap_add(node, 2));
+                            let parent = cell(node);
+                            if cancelled != 0 { err(wrap_sub(cancelled, 1) & 9223372036854775807) } else {
+                                if parent > 4194301 { err(22) } else { ok(parent & 4194303) }
+                            }
+                        }
+                    }
+                }
+                err(code) { err(code) }
+            }
+        };
+        match chain {
+            ok(last) {
+                let deadline = cell(wrap_add(h, 1));
+                if last != 0 { err(22) } else {
+                    if deadline != 0 && now >= deadline { err(110) } else {
+                        ok(deadline & 9223372036854775807)
+                    }
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn fx_guard_at(value: u64, h: u64, now: u64) -> result needs { native } {
+    match fx_check(h, now) {
+        ok(deadline) {
+            if value > 9223372036854775807 { err(75) } else { ok(value & 9223372036854775807) }
+        }
+        err(code) { err(code) }
+    }
+}
+
+// Supply the scope handle as the deferred plan's service.
+fn fx_guard(value: u64, h: u64) -> result needs { native, clock } {
+    match monotonic_ms() {
+        ok(now) { fx_guard_at(value, h, now) }
+        err(code) { err(code) }
+    }
+}

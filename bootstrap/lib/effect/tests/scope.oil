@@ -1,0 +1,59 @@
+fn stop(value: u64, h: u64) -> result needs { native } { fx_cancel(h, 125) }
+fn counted(value: u64, h: u64) -> result needs { native } {
+    let written = put_cell(999, 1);
+    ok(1)
+}
+
+fn main() -> unit needs { native, clock } {
+    let max = 9223372036854775807;
+    let bad = 18446744073709551615;
+    reject(fx_scope(4194301, 0), 22);
+    reject(fx_scope(bad, 0), 22);
+    reject(fx_scope(0, bad), 22);
+    reject(fx_check(0, 9), 22);
+    reject(fx_check(bad, 9), 22);
+    reject(fx_cancel(4194302, 0), 22);
+    let root = success(fx_scope(0, 20));
+    let child = success(fx_child(4, root, 21));
+    let leaf = success(fx_child(4194300, child, 10));
+    let sibling = success(fx_child(8, root, 0));
+    expect(fx_check(root, 19), 20);
+    expect(fx_check(child, 0), 20);
+    expect(fx_check(sibling, 1), 20);
+    expect(fx_check(leaf, 9), 10);
+    reject(fx_check(leaf, 10), 110);
+    reject(fx_check(child, bad), 110);
+    reject(fx_guard_at(bad, root, 0), 75);
+    expect(fx_guard_at(max, root, 19), max);
+    reject(fx_child(1, leaf, 0), 22);
+    reject(fx_child(7, child, 0), 22);
+    reject(fx_child(12, 0, 0), 22);
+    reject(fx_child(12, bad, 0), 22);
+    reject(fx_cancel(child, bad), 75);
+    expect(fx_check(leaf, 0), 10);
+    expect(fx_cancel(child, max), max);
+    expect(fx_cancel(child, 9), max);
+    reject(fx_check(leaf, 20), max);
+    expect(fx_check(sibling, 0), 20);
+    expect(fx_cancel(leaf, 0), 0);
+    expect(fx_cancel(root, 125), 125);
+    reject(fx_check(leaf, 0), 0);
+    reject(fx_check(child, 2), max);
+    reject(fx_check(sibling, 2), 125);
+    let first = success(fx_scope(100, 0));
+    let last = fold i in range(31) with prev = first {
+        success(fx_child(104 + i * 4, prev, 0))
+    };
+    reject(fx_child(228, last, 0), 22);
+    expect(fx_check(last, bad), 0);
+    let plan = defer(fx_guard, 42);
+    expect(run(plan, last), 42);
+    let stopped = and_then(and_then(plan, stop), fx_guard);
+    reject(run(and_then(stopped, counted), first), 125);
+    expect_value(cell(999), 0);
+    reject(run(plan, last), 125);
+    let loop = put_cell(last, last);
+    reject(fx_check(last, 0), 22);
+    let broken = put_cell(last, bad);
+    reject(fx_check(last, 0), 22)
+}

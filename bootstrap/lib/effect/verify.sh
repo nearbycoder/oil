@@ -31,3 +31,17 @@ verify() {
     done
 }
 verify failure
+
+sources+=(scope.oil)
+verify scope
+
+reject_effect() {
+    local status=0
+    printf '%s\n' "$1" >"$d/incomplete.oil"
+    "$compiler" check --json "${sources[@]}" "$d/incomplete.oil" >"$d/check" || status=$?
+    [[ $status == 2 ]]
+    grep -Fq '"code":"effect"' "$d/check"
+    grep -Fq 'incomplete.oil"' "$d/check"
+}
+reject_effect 'fn main()->unit needs{native}{let r=run(defer(fx_guard,1),1);}'
+reject_effect 'fn main()->unit needs{clock}{let r=run(defer(fx_guard,1),1);}'
