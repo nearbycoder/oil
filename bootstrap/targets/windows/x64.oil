@@ -252,6 +252,9 @@ fn call_helper(d: u64, slot: u64) -> unit needs { native } {
     if arity(d) >= 2 {
         code("488b8c24"); word(add(120, mul(slot, 8)))
     };
+    // R9 is the fourth (private) argument for effectful helpers. It gives
+    // the callee access to the caller's handles and original argument list.
+    if cell(add(d, 4)) != 0 { code("4989e1") };
     emit(232);
     relative(address(d))
 }
@@ -272,7 +275,13 @@ fn lower(i: u64) -> unit needs { native } {
     if op == 6 { code("8b442448ffc8") };
     if op == 7 { read_arg() };
     if op == 8 || op == 9 { local(value, op == 9) };
-    if op == 10 { emit(233); relative(cell(17)) };
+    if op == 10 {
+        if cell(29) == 0 {
+            emit(233); relative(cell(17))
+        } else {
+            code("0fb6c8"); win_call(2); emit(204)
+        }
+    };
     if op >= 11 && op <= 13 {
         require(value <= cell(3), "unknown branch destination");
         if op == 11 { emit(233) } else {
@@ -305,12 +314,21 @@ fn lower_range(start: u64, end: u64) -> unit needs { native } {
     }
 }
 
+fn copy_service(offset: u64) -> unit needs { native } {
+    // mov rax,[r9+offset] / mov [rsp+offset],rax
+    code("498b41"); emit(offset); code("48894424"); emit(offset)
+}
+
 fn emit_helper(d: u64) -> unit needs { native } {
     set(add(d, 7), pc());
     code("4881ec78060000");
     if arity(d) >= 1 { code("48894c2478") };
     if arity(d) >= 2 { code("4889942480000000") };
     if arity(d) >= 3 { code("4c89842488000000") };
+    let caps = cell(add(d, 4));
+    if (caps & 1) != 0 { copy_service(64) };
+    if (caps & 4) != 0 { copy_service(72); copy_service(80) };
+    if (caps & 8) != 0 { copy_service(112) };
     lower_range(cell(add(d, 5)), cell(add(d, 6)))
 }
 
@@ -334,7 +352,9 @@ fn program() -> unit needs { native } {
         code("488b442470")
     };
     code("0fb6c8"); win_call(2); emit(204);
+    set(29, 1);
     for i in range(cell(27)) { emit_helper(helper(i)) };
+    set(29, 0);
     writer()
 }
 

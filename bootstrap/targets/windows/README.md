@@ -37,6 +37,8 @@ Up to 256 [helper functions](functions.oil) may precede main. Each
 accepts zero to three typed parameters, optional local declarations and
 a final expression. A call can only refer to a completed declaration.
 Parameters use Win64 registers and each call gets its own stack frame.
+A helper may declare effects. The caller must declare all of them as well.
+A helper returning `unit` accepts statements and is called as a statement.
 
 Immutable `let` bindings accept `u64`, `bool` and `bytes`, either inferred
 or declared. A function has 64 local slots. Binding a name twice, using

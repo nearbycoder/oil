@@ -198,6 +198,12 @@ def run(folder, host):
             b'if n==1{write("d")};if n!=1{write("e")};if !(full<n) == true{write("f")}}',
             ["x"] * size, [b"nonebcef", b"xabcdf", b"xaef", b"xaef", b"xaef"][size], 0))
     good += [
+        (b'fn echo(n:u64)->unit needs{args,stdout}{print(arg(n))}'
+         b'fn repeat()->unit needs{args,stdout}{for i in range(argc()){echo(i)}}'
+         b'fn read()->u64 needs{native,stdin}{read_byte()}'
+         b'fn finish(status:u64)->unit needs{native}{process_exit(status)}'
+         b'fn main()->unit needs{args,stdout,native,stdin}{repeat();finish(read())}',
+         ["no", "yes"], b"no\nyes\n", 33, b"!"),
         (b'fn answer()->u64{42} fn identity(value:bytes)->bytes{value}'
          b'fn sum(a:u64,b:u64)->u64{wrap_add(a,b)}'
          b'fn mix(a:u64,b:u64,c:u64)->u64{let product=wrap_mul(a,b);sum(product,c)}'
@@ -255,6 +261,11 @@ def run(folder, host):
          ["item"] * 257, b"", 1),
     ]
     bad = [
+        b'fn say()->unit needs{stdout}{print(1)} fn main()->unit{say()}',
+        b'fn say()->unit {print(1)} fn main()->unit needs{stdout}{say()}',
+        b'fn a()->unit needs{args}{} fn b()->unit {a()} fn main()->unit {}',
+        b'fn a()->unit {} fn main()->unit {let z=a();}',
+        b'fn n()->u64 {1} fn main()->unit {n()}',
         b'fn a()->u64{true} fn main()->unit{}',
         b'fn a()->u64{a()} fn main()->unit{}',
         b'fn a()->u64{b()} fn b()->u64{1} fn main()->unit{}',

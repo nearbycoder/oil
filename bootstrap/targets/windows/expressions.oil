@@ -157,6 +157,8 @@ fn user_operand() -> bool needs { native } {
         let name = identifier();
         let d = find_helper(name);
         if d != 0 && eat("(") {
+            let required = cell(add(d, 4));
+            require((cell(2) & required) == required, "missing effect for helper call");
             if arity(d) == 0 {
                 need(")");
                 helper_call(d, 0)

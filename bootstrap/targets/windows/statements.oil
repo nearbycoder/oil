@@ -14,6 +14,7 @@ fn binding() -> unit needs { native } {
     let declared = if eat(":") { typename() } else { 0 };
     need("=");
     let actual = expression();
+    require(actual != 4, "expected a value");
     require(declared == 0 || declared == actual, "binding type mismatch");
     bind(name, actual);
     need(";")
@@ -29,8 +30,11 @@ fn statement() -> unit needs { native } {
         set(6, 1)
     } else {
         let newline = eat("print");
-        if !newline { need("write") };
-        output(newline)
+        if newline || eat("write") {
+            output(newline)
+        } else {
+            require(expression() == 4, "unused value")
+        }
     };
     if !eat(";") { require(peek(0) == 125, "expected semicolon") }
 }
@@ -152,12 +156,20 @@ fn helper_declaration() -> unit needs { native } {
     };
     set(add(d, 1), cell(16));
     need("->");
-    set(add(d, 3), typename());
+    set(add(d, 3), if eat("unit") { 4 } else { typename() });
+    effects();
+    set(add(d, 4), cell(2));
     set(add(d, 5), cell(3));
-    need("{");
-    while eat("let") { binding() };
-    require(expression() == return_type(d), "function return type mismatch");
-    need("}");
+    if return_type(d) == 4 {
+        body()
+    } else {
+        need("{");
+        while eat("let") { binding() };
+        require(expression() == return_type(d), "function return type mismatch");
+        need("}")
+    };
+    set(2, 0);
+    set(6, 0);
     enqueue(51, 0, 0);
     set(add(d, 6), cell(3));
     inc(27);
