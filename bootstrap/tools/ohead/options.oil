@@ -11,17 +11,79 @@ fn fail(reason: bytes) -> unit needs { native, stderr } {
     process_exit(1)
 }
 
-fn decimal(word: bytes, start: u64) -> u64 needs { native, stderr } {
-    let end = len(word);
-    let first = if byte_or(word, start, 0) == 43 { wrap_add(start, 1) } else { start };
-    if first >= end { fail("ohead: missing count\n") };
-    fold i in range(wrap_sub(end, first)) with value = 0 {
-        let digit = wrap_sub(byte_or(word, wrap_add(first, i), 0), 48);
-        if digit > 9 { fail("ohead: invalid count\n") };
-        // GNU head clamps out-of-range positive counts to the largest u64.
-        if value > 1844674407370955161 { 18446744073709551615 } else {
-            sat_add(wrap_mul(value, 10), digit)
+// Stage option words in the future input area. Copy once so a very long
+// argument, including a string of leading zeroes, takes linear time.
+fn stage(word: bytes) -> u64 needs { native, stderr } {
+    match bytes_to_cells(word, 256, 2097152) {
+        ok(size) { set(wrap_add(256, size), 0); size }
+        err(code) { fail("ohead: option too long\n"); 0 }
+    }
+}
+
+fn ch(i: u64) -> u64 needs { native } {
+    cell(wrap_add(256, i))
+}
+
+fn digit(c: u64) -> bool {
+    c >= 48 && c <= 57
+}
+
+fn scale(value: u64, factor: u64) -> u64 {
+    if factor > 0 {
+        if value > 18446744073709551615 / factor { 18446744073709551615 } else {
+            wrap_mul(value, factor)
         }
+    } else { 0 }
+}
+
+// Leave slot 14 on the first non-digit, even after saturating at UINT64_MAX.
+fn decimal(first: u64) -> u64 needs { native } {
+    set(14, first);
+    set(15, 0);
+    while digit(ch(cell(14))) {
+        let d = wrap_sub(ch(cell(14)), 48);
+        set(15, sat_add(scale(cell(15), 10), d));
+        set(14, wrap_add(cell(14), 1))
+    };
+    cell(15)
+}
+
+fn suffix(value: u64, first: u64, size: u64) -> u64 needs { native, stderr } {
+    let key = ch(first);
+    let length = wrap_sub(size, first);
+    if length == 1 && key == 98 { scale(value, 512) } else {
+        let upper = if key == 107 || key == 109 { wrap_sub(key, 32) } else { key };
+        let units = "KMGTPEZYRQ";
+        let power = fold i in range(len(units)) with found = 0 {
+            if upper == byte_or(units, i, 0) { wrap_add(i, 1) } else { found }
+        };
+        if power == 0 || length > 3 ||
+            (length > 1 && ch(wrap_sub(size, 1)) != 66) ||
+            (length == 3 && ch(wrap_add(first, 1)) != 105) {
+            fail("ohead: invalid count suffix\n")
+        };
+        let base = if length == 2 { 1000 } else { 1024 };
+        fold i in range(power) with total = value { scale(total, base) }
+    }
+}
+
+fn space(c: u64) -> bool {
+    c == 32 || (c >= 9 && c <= 13)
+}
+
+fn number(start: u64, size: u64) -> u64 needs { native, stderr } {
+    let negative = ch(start) == 45;
+    set(10, if negative { 1 } else { 0 });
+    let pos = if negative { wrap_add(start, 1) } else { start };
+    set(14, pos);
+    while space(ch(cell(14))) { set(14, wrap_add(cell(14), 1)) };
+    let first = if ch(cell(14)) == 43 { wrap_add(cell(14), 1) } else { cell(14) };
+    let value = decimal(first);
+    let end = cell(14);
+    if end == first && (end == size || first != pos) { fail("ohead: invalid count\n") };
+    if end == size { value } else {
+        // A bare multiplier such as "K" specifies one unit.
+        suffix(if end == first { 1 } else { value }, end, size)
     }
 }
 
@@ -30,11 +92,8 @@ fn decimal(word: bytes, start: u64) -> u64 needs { native, stderr } {
 fn count_option(index: u64, start: u64, attached: bool, by_byte: bool) -> unit needs { native, args, stderr } {
     let value = if attached { index } else { wrap_add(index, 1) };
     if value >= argc() { fail("ohead: missing count\n") };
-    let word = arg(value);
-    let pos = if attached { start } else { 0 };
-    let negative = byte_or(word, pos, 0) == 45;
-    set(10, if negative { 1 } else { 0 });
-    set(0, decimal(word, if negative { wrap_add(pos, 1) } else { pos }));
+    let size = stage(arg(value));
+    set(0, number(if attached { start } else { 0 }, size));
     set(1, if by_byte { 1 } else { 0 });
     set(2, wrap_add(value, 1))
 }
@@ -47,21 +106,44 @@ fn flag(key: u64) -> unit needs { native, stderr } {
     }
 }
 
-fn short_options(word: bytes, index: u64) -> unit needs { native, args, stderr } {
-    let size = len(word);
-    let done = fold i in range(wrap_sub(size, 1)) with consumed = false {
-        if consumed { true } else {
-            let key = byte_or(word, wrap_add(i, 1), 0);
-            if key == 99 || key == 110 {
-                let next = wrap_add(i, 2);
-                count_option(index, next, next < size, key == 99);
-                true
-            } else {
-                flag(key);
-                false
+// Only the first argument can use GNU's historical -NUM[bcklmqvz]
+// form. The last byte unit wins and a trailing l selects records.
+fn legacy(size: u64) -> unit needs { native, stderr } {
+    let value = decimal(1);
+    let start = cell(14);
+    let factor = fold i in range(wrap_sub(size, start)) with multiplier = 1 {
+        let key = ch(wrap_add(start, i));
+        if key == 98 || key == 99 || key == 107 || key == 109 {
+            set(1, 1);
+            if key == 98 { 512 } else {
+                if key == 107 { 1024 } else { if key == 109 { 1048576 } else { 1 } }
             }
+        } else {
+            if key == 108 { set(1, 0) } else { flag(key) };
+            multiplier
         }
     };
+    set(0, scale(value, factor))
+}
+
+fn short_options(word: bytes, index: u64) -> unit needs { native, args, stderr } {
+    let size = stage(word);
+    if index == 0 && digit(ch(1)) {
+        legacy(size)
+    } else {
+        set(14, 1);
+        while cell(14) < size {
+            let key = ch(cell(14));
+            let next = wrap_add(cell(14), 1);
+            if key == 99 || key == 110 {
+                count_option(index, next, next < size, key == 99);
+                set(14, size)
+            } else {
+                flag(key);
+                set(14, next)
+            }
+        }
+    }
 }
 
 // Long options accept unambiguous abbreviations. "--ver" can designate
@@ -80,12 +162,14 @@ fn help() -> unit needs { native, stdout } {
     print("  -z, --zero-terminated end records at NUL instead of newline");
     print("  -q, --quiet, --silent suppress headers");
     print("  -v, --verbose         always print headers");
+    print("Counts accept b (512), K or KiB (1024), kB (1000) and larger units.");
+    print("Negative counts retain up to 16 MiB of pending data.");
     process_exit(0)
 }
 
 fn long_option(word: bytes, index: u64) -> unit needs { native, args, stdout, stderr } {
     let size = len(word);
-    let end = fold i in range(size) with first = size {
+    let end = fold i in range(if size > 18 { 18 } else { size }) with first = size {
         if i < first && byte_or(word, i, 0) == 61 { i } else { first }
     };
     let by_byte = named(word, end, "--bytes");
@@ -108,13 +192,15 @@ fn long_option(word: bytes, index: u64) -> unit needs { native, args, stdout, st
     }
 }
 
-fn options() -> unit needs { native, args, stdout, stderr } {
+fn options() -> unit needs { native, env, args, stdout, stderr } {
+    let posix = has_env("POSIXLY_CORRECT");
     set(0, 10);
     set(3, 10);
     for i in range(argc()) {
         if i >= cell(2) {
             let word = arg(i);
             if cell(5) == 1 || byte_or(word, 0, 0) != 45 || equal(word, "-") {
+                if posix { set(5, 1) };
                 if cell(6) == 1048576 { fail("ohead: too many operands\n") };
                 set(wrap_add(3145728, cell(6)), i);
                 set(6, wrap_add(cell(6), 1));

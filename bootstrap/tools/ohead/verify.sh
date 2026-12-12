@@ -9,13 +9,19 @@ esac
 sha256sum -c SHA256SUMS
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+sources=(tools/ohead/{options,stream,headers,omit,main}.oil)
+"./seeds/oil-$host" check "${sources[@]}"
 for target in "$host" "$other"; do
     tools/ohead/build.sh "$tmp/$target" "$target"
     python3 tests/targets/check_elf.py "$target" "$tmp/$target"
+    if [[ -n $emulator ]]; then
+        "$emulator" "./seeds/oil-$other" build "${sources[@]}" -o "$tmp/$target.cross" --target "$target"
+        cmp "$tmp/$target" "$tmp/$target.cross"
+    fi
 done
 python3 tools/ohead/verify.py "$tmp/$host"
 if [[ -n $emulator ]]; then
     python3 tools/ohead/verify.py "$emulator" "$tmp/$other"
 else
-    echo "Skipped $other execution (no emulator configured)"
+    echo "Skipped $other execution and second-seed comparison (no emulator configured)"
 fi

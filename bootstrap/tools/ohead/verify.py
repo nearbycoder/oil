@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+from random import Random
 from select import select
 import subprocess
 import sys
@@ -47,6 +48,15 @@ def short_reads(args, chunks):
                 proc.kill()
 
 
+def io_errors():
+    with open("/dev/full", "wb") as full:
+        for args in (["-n1"], ["-v", "-c0"], ["-c-1"], ["-n-1"]):
+            for cmd in (["head"], COMMAND):
+                proc = subprocess.run([*cmd, *args], input=b"a\nb\n", stdout=full,
+                                      stderr=subprocess.PIPE, timeout=5)
+                assert proc.returncode == 1 and proc.stderr, (cmd, args, proc)
+
+
 def prefixes():
     lines = b"data\x00" + b"\xff\r\n" + b"\n" * 15 + b"last"
     for args in ([], ["-n", "0"], ["-n1"], ["-n", "+2"], ["-n16"],
@@ -80,6 +90,35 @@ def options():
         assert fragment in subprocess.check_output([*COMMAND, option], timeout=5)
 
 
+def counts():
+    data = b"abc\x00\n" * 3500
+    for value in ("-0", "-K", "-2kB", "-1KiB", "-+2", "000004", "+13",
+                  "  +2", "b", "2b", "K", "kiB", "1KB", "2kB", "1m", "0MiB",
+                  "1Q", "0YB", "18446744073709551615", "18446744073709551616",
+                  "18446744073709551616K", "18446744073709551616x", "123abc",
+                  "++1", "+K", "  K", "1Ki", "1B", "1bB", "1 ", "0x3", "3.5k"):
+        compare(["-c", value], data)
+    compare(["-n" + "0" * 30000 + "2"], data)
+    compare(["--lines=1kB"], data)
+    compare(["--bytes=1MB"], bytes(range(256)) * 4200)
+    compare(["-c1MiB"], bytes(range(256)) * 4200)
+    for args in (["-0"], ["-1"], ["-2c"], ["-2zv"], ["-1b"], ["-3kl"],
+                 ["-2kq"], ["-2m"], ["-2qv"], ["-2ck"], ["-2lc"], ["-2kc"],
+                 ["-2", "-c1"], ["-3c", "-n2"], ["-q", "-2"], ["-2", "-1"],
+                 ["-2n"], ["-2K"], ["-1kB"], ["-1v2"]):
+        compare(args, data)
+
+
+def varied_records():
+    rng = Random(0x0EAD)
+    for _ in range(36):
+        data = rng.randbytes(rng.randrange(1, 220000))
+        sep = rng.choice([b"\n", b"\0"])
+        n = rng.choice([0, 1, 2, 63, 64, data.count(sep), rng.randrange(1000)])
+        mode = rng.choice(["-n", "-n-"])
+        compare((["-z"] if sep == b"\0" else []) + [mode + str(n)], data)
+
+
 def files():
     with tempfile.TemporaryDirectory() as cwd:
         inputs = {"a": b"one\ntwo\nthree", "two words": b"2\0three\n\xff",
@@ -95,6 +134,11 @@ def files():
                      ["-n1", "-", "-"], ["--zero", "empty", "-", "a"],
                      ["-n", "bad", "a"], ["a", "-c-"], ["--", *inputs]):
             compare(args, b"abcd\nef\ng\0h", cwd)
+        os.environ["POSIXLY_CORRECT"] = "1"
+        try:
+            compare(["a", "-n1"], cwd=cwd)
+        finally:
+            del os.environ["POSIXLY_CORRECT"]
         args = ["-n1", "-", "empty", "-", "a", "-"]
         with Path(cwd, "a").open("rb") as source:
             expected = subprocess.check_output(["head", *args], stdin=source, cwd=cwd)
@@ -163,7 +207,10 @@ def negative_records():
 if __name__ == "__main__":
     prefixes()
     options()
+    counts()
+    varied_records()
     files()
+    io_errors()
     negative_bytes()
     negative_records()
     print("ohead differential checks passed", *COMMAND)
