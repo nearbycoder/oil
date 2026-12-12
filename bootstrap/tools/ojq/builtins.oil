@@ -496,6 +496,54 @@ fn jb_keys(input: u64, sorted: bool) -> u64 needs { native } {
     result
 }
 
+fn jb_entries(input: u64) -> u64 needs { native } {
+    let result = j_empty(5);
+    let key = j_text("key");
+    let value = j_text("value");
+    j_set(12122, j_get(input, 1));
+    for i in range(j_get(input, 3)) {
+        let entry = cell(12122);
+        let item = j_empty(6);
+        let name = if cell(input) == 5 { j_int(i) } else { j_scalar(4, j_get(entry, 2)) };
+        j_attach(item, key, name);
+        j_attach(item, value, j_get(entry, 1));
+        j_attach(result, 0, item);
+        j_set(12122, cell(entry))
+    };
+    result
+}
+
+fn jb_from_entries(input: u64) -> u64 needs { native } {
+    let result = j_empty(6);
+    let names = j_alloc(4);
+    j_set(names, j_text("key"));
+    j_put(names, 1, j_text("Key"));
+    j_put(names, 2, j_text("name"));
+    j_put(names, 3, j_text("Name"));
+    let value = j_text("value");
+    let fallback = j_text("Value");
+    j_set(12122, j_get(input, 1));
+    let valid = fold i in range(j_get(input, 3)) with healthy = true {
+        let entry = cell(12122);
+        let item = j_get(entry, 1);
+        j_set(12122, cell(entry));
+        if !healthy || cell(item) != 6 { false } else {
+            // Key aliases use // semantics. The value alias is consulted
+            // only when the primary field is absent, retaining false/null.
+            let name = fold k in range(4) with chosen = 0 {
+                if chosen != 0 && cell(chosen) > 1 { chosen } else { j_lookup(item, j_get(names, k)) }
+            };
+            if name == 0 || cell(name) != 4 { false } else {
+                let lower = j_lookup(item, value);
+                let child = if lower != 0 { lower } else { j_lookup(item, fallback) };
+                j_attach(result, j_get(name, 1), if child == 0 { 24 } else { child });
+                true
+            }
+        }
+    };
+    if valid { result } else { 0 }
+}
+
 fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { native, stdin, stdout } {
     j_set(12120, 0);
     if first == 0 && second == 0 {
@@ -592,6 +640,10 @@ fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { nati
     if first == 0 && second == 0 && cell(input) >= 5 {
         if j_is(name, "keys") { j_set(12120, jb_keys(input, true)) };
         if j_is(name, "keys_unsorted") { j_set(12120, jb_keys(input, false)) }
+    };
+    if first == 0 && second == 0 && cell(input) >= 5 {
+        if j_is(name, "to_entries") { j_set(12120, jb_entries(input)) };
+        if j_is(name, "from_entries") { j_set(12120, jb_from_entries(input)) }
     };
     cell(12120)
 }

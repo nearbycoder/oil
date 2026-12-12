@@ -95,6 +95,14 @@ def cases():
                {f"key{i:03d}": i for i in range(72, -1, -1)}]
     for name in ("keys", "keys_unsorted"):
         yield name, [[v] for v in values + groups + objects]
+    yield "to_entries", [[v] for v in values + groups + objects]
+    entries = [[{"key": "a", "value": False, "Value": True}], [{"key": "z"}],
+               [{"key": None, "Key": "a\x00", "value": None, "Value": "fallback"}],
+               [{"key": False, "Name": "🔔", "Value": [1]}], [{"name": "x", "value": 2}],
+               [{"key": "x", "value": 1}, {"Key": "y", "Value": 2}, {"name": "x", "value": 3}],
+               [{"key": 1, "value": 2}], [{"Key": "x"}, {"name": False}],
+               {"x": {"key": "ok", "value": 2}}]
+    yield "from_entries", [[v] for v in values + entries]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)
