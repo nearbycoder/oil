@@ -120,6 +120,11 @@ def cases():
     yield "flatten", [[value] for value in boxes]
     yield "flatten", [[value, limit] for value in boxes for limit in
                       (0, 0.0, 1, 1.0, 2, 4, -0.25, 0.25, 1.25, 100000000, -1, "1", None, True)]
+    matrices = [[], [[]], [[], [], []], [None, None], [None, [], [1, True], [False]],
+                [[], [1, 2], [3]], [[{"r": "hi"}], [[1], [2]]], [[1], None], [None, [1], [2]],
+                [1, 2], [0], [0, [1]], [False], [[] , {}], [[], "x"], {"a": [1, 2], "b": [3]},
+                [[i * j for i in range(j % 25)] for j in range(128)]]
+    yield "transpose", [[value] for value in values + matrices]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)

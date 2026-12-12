@@ -717,6 +717,41 @@ fn jb_flatten(input: u64, arg: u64) -> u64 needs { native } {
     }
 }
 
+// Advance one entry cursor per row, so a ragged transpose visits only
+// the input rows and the cells that are actually emitted.
+fn jb_transpose(input: u64) -> u64 needs { native } {
+    let count = j_get(input, 3);
+    let rows = jb_vector(input);
+    j_set(12131, 0);
+    let valid = fold i in range(count) with ok_rows = true {
+        let row = j_get(rows, i);
+        let tag = cell(row);
+        if tag == 5 || tag == 0 {
+            j_put(rows, i, if tag == 0 { 0 } else { j_get(row, 1) });
+            if tag == 5 && j_get(row, 3) > cell(12131) { j_set(12131, j_get(row, 3)) };
+            ok_rows
+        } else {
+            let empty = (tag == 6 && j_get(row, 3) == 0) || (tag == 4 && cell(j_get(row, 1)) == 0)
+                || (tag == 3 && j_cmp(row, j_int(0)) == 1);
+            if !empty { j_set(12131, 1) };
+            false
+        }
+    };
+    if !valid && cell(12131) > 0 { j_set(4, rows); 0 } else {
+        let result = j_empty(5);
+        for c in range(cell(12131)) {
+            let column = j_empty(5);
+            for r in range(count) {
+                let entry = j_get(rows, r);
+                j_attach(column, 0, if entry == 0 { 24 } else { j_get(entry, 1) });
+                if entry != 0 { j_put(rows, r, cell(entry)) }
+            };
+            j_attach(result, 0, column)
+        };
+        result
+    }
+}
+
 fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { native, stdin, stdout } {
     j_set(12120, 0);
     if first == 0 && second == 0 {
@@ -823,5 +858,8 @@ fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { nati
         if j_is(name, "inside") { j_set(12120, jb_contains(first, input)) }
     };
     if second == 0 && j_is(name, "flatten") { j_set(12120, jb_flatten(input, first)) };
+    if first == 0 && second == 0 && cell(input) >= 5 && j_is(name, "transpose") {
+        j_set(12120, jb_transpose(input))
+    };
     cell(12120)
 }
