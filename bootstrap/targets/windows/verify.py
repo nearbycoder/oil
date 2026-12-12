@@ -1461,6 +1461,225 @@ def array_set_overrides():
     }
 
 
+def option_array_matrix(kind):
+    # Check every fixed and dynamic slot. Make an edit flip the option
+    # tag, then print *all* slots, including the untouched original alias.
+    maximum = 2**64 - 1
+    first, last, show = {
+        "u64": ("0", str(maximum), "x"),
+        "bool": ("false", "true", 'if x{"true"}else{"false"}'),
+        "bytes": ('""', '"end"', "x"),
+    }[kind]
+    item = f"option<{kind}>"
+    defs = [f'fn show(v:{item})->unit needs{{stdout}}{{match v{{'
+            f'some(x){{write("<");write({show});print(">")}}none{{print("-")}}}}}}',
+            f'fn read(r:result<{item},u64>)->unit needs{{stdout}}{{'
+            'match r{ok(v){show(v)}err(i){write("miss ");print(i)}}}']
+    calls, lines = [], []
+
+    def literal(x):
+        return f"some({x})" if x is not None else "none"
+
+    def printed(x):
+        return "<" + x.strip('"') + ">" if x is not None else "-"
+
+    for n in range(1, 5):
+        row = [first, None, last, None][:n]
+        ty = f"[{item};1+{n}-1]"
+        reads = "".join(f"show(a[({i}+4)%4]);" for i in range(n))
+        defs.append(f"fn dump{n}(a:{ty})->unit needs{{stdout}}{{{reads}}}")
+        if n <= 3:
+            defs.append(f'fn changed{n}(r:result<{ty},u64>)->unit needs{{stdout}}{{'
+                        f'match r{{ok(a){{dump{n}(a)}}err(i){{write("miss ");print(i)}}}}}}')
+        body = ["let a=[" + ",".join(map(literal, row)) + ",];let alias=a;"]
+        for i, old in enumerate(row):
+            new = last if old is None else None
+            body.append(f"dump{n}(array_with(a,({i}+4)%4,{literal(new)}));")
+            lines.extend(map(printed, row[:i] + [new] + row[i+1:]))
+        # Include indices whose low 32 bits or scaled byte offset are zero.
+        for index in ("i", 2**32, 2**60, 2**63, maximum):
+            if index == "i":
+                body.append(f"for i in range({n+1}){{")
+            body.append(f"read(array_get(a,{index},));")
+            if n <= 3:
+                body.append(f"changed{n}(array_set(a,{index},if {index}%2==0{{none}}else{{some({last})}},));")
+            if index == "i":
+                body.append("};")
+            for i in range(n+1) if index == "i" else [index]:
+                lines.append(printed(row[i]) if i < n else f"miss {i}")
+                if n <= 3:
+                    if i < n:
+                        new = last if i % 2 else None
+                        lines.extend(map(printed, row[:i] + [new] + row[i+1:]))
+                    else:
+                        lines.append(f"miss {i}")
+        body.append(f"dump{n}(alias)")
+        lines.extend(map(printed, row))
+        defs.append(f"fn test{n}()->unit needs{{stdout}}{{" + "\n".join(body) + "}")
+        calls.append(f"test{n}();")
+    source = "\n".join([*defs, "fn main()->unit needs{stdout}{", *calls, "}"])
+    return source.encode(), ("\n".join(lines) + "\n").encode()
+
+
+def option_array_staging(operation, extra=False):
+    # Eight pending calls use 120 words. The final tag, saved receiver
+    # or index must fit exactly. One extra scalar forces word 129.
+    last = {
+        "literal": "number([some(0),none,none,some(7)@][3])",
+        "with": "number(array_with(a,3,[some(7)@][0])[3])",
+        "get": "match array_get(a,@3){ok(x){number(x)}err(e){0}}",
+        "set": "[0,match array_set(b,2,@some(7)){ok(x){number(x[2])}err(e){0}}][1]",
+    }[operation]
+    last = "[0," + last + "][1]" if extra else last.replace("@", "")
+    return ("fn number(x:option<u64>)->u64{match x{some(n){n}none{0}}}"
+            "fn keep(a:[option<u64>;4],b:[option<u64>;3],n:u64,v:u64)->u64{"
+            "wrap_add(number(a[0]),wrap_add(number(b[0]),v))}"
+            "fn main()->unit needs{stdout}{let a=[some(1),none,none,some(7)];let b=[some(2),none,none];"
+            "print(" + "keep(a,b,0," * 8 + last + ")" * 8 + ")}")
+
+
+def option_array_limits():
+    # Two six-word results plus a four-word array fill the argument area.
+    # With two outer tags, six result copies and another array fill 64 slots.
+    pair = "result<[option<bool>;3],u64>"
+    return (f"fn choose(a:{pair},b:{pair},p:[option<bool>;2])->{pair}{{"
+            + "let c0=match a{ok(v){b}err(e){b}};" + "".join(f"let c{i}=c{i-1};" for i in range(1, 6)) +
+            "let last=p;c5}")
+
+
+def option_array_cases():
+    cases = {
+        "option-arrays": ((HERE / "option-arrays.oil").read_bytes(),
+                          b"ABCI<>\nABCI-\nABCI miss 3\nABCIABCV-<last><new>\n"
+                          b"ABCIABCV miss 18446744073709551615\n"),
+        "option-array-context": (b"""
+            const N:u64=2*2;
+            fn flags()->[option<bool>;N]{
+                fold i in range(2) with a=[none,none,none,none]{
+                    array_with(a,N-1,if i==0{none}else{some(false)})
+                }
+            }
+            fn show(x:option<bool>)->unit needs{stdout}{
+                match x{some(b){print(if b{1}else{0})}none{print("-")}}
+            }
+            fn pick(a:[option<bool>;2])->option<bool>{a[0]}
+            fn read(r:result<option<bool>,u64>)->unit needs{stdout}{
+                match r{ok(x){show(x)}err(i){print(i)}}
+            }
+            fn main()->unit needs{stdout}{
+                let a:[option<bool>;2]=if true{[none,some(false)]}else{[none,none]};
+                let b:result<[option<bool>;2],u64>=array_set([none,none],1,some(true));
+                let c:result<[option<bool>;2],u64>=ok([none,none]);
+                show(flags()[N-1]);show(pick([none,a[1]]));show([none][0]);
+                show(array_with([none],0,none)[0]);
+                read(array_get([none,some(true)],1));
+                read(array_get(match b{ok(v){v}err(e){a}},1));
+                read(array_get(match c{ok(v){v}err(e){a}},1));
+                let none=some(false);let some=some(true);
+                let d=[none,some];show(d[0]);show(d[1])
+            }""", b"0\n-\n-\n-\n1\n1\n-\n0\n1\n"),
+        "option-array-try": (b"""
+            fn copy(i:u64,j:u64)->result<[option<u64>;3],u64>{
+                let a=[some(0),none,some(42)];
+                let v=try array_get(a,i);
+                array_set(a,j,v)
+            }
+            fn number(i:u64,j:u64)->result{
+                let row=try copy(i,j);
+                let x=try array_get(row,1);
+                ok(match x{some(n){n}none{77}})
+            }
+            fn main()->unit needs{stdout}{
+                for i in range(4){
+                    match number(i,1){ok(n){print(n)}err(e){print(e)}}
+                };
+                match number(2,18446744073709551615){ok(n){print(n)}err(e){print(e)}}
+            }""", b"0\n77\n42\n3\n18446744073709551615\n"),
+        "option-array-limits": ((option_array_limits() + """
+            fn main()->unit needs{stdout}{
+                let a=[some(true),none,some(false)];
+                for i in range(4){
+                    match choose(err(7),array_set(a,i,none),[none,none]){
+                        ok(x){match x[2]{some(b){print(if b{1}else{0})}none{print("-")}}}
+                        err(e){print(e)}
+                    }
+                }
+            }""").encode(), b"0\n0\n-\n3\n"),
+        "option-array-helpers": (b"""
+            fn main()->unit needs{stdout}{
+                let i=9;let array_get=1;
+                let a=array_with([none],i,some(42));
+                print(array_set(a,i,none));print(array_get(a,array_get))
+            }
+            private fn array_with(a:[option<u64>;1],i:u64,x:option<u64>)->[option<u64>;1]{[x]}
+            fn array_set(a:[option<u64>;1],i:u64,x:option<u64>)->u64{array_get(a,i)}
+            fn array_get(a:[option<u64>;1],i:u64)->u64{match a[0]{some(n){wrap_add(n,i)}none{0}}}
+            """, b"51\n43\n"),
+    }
+    for kind in ("u64", "bool", "bytes"):
+        cases[f"option-array-{kind}"] = option_array_matrix(kind)
+    for op in ("literal", "with", "get", "set"):
+        cases[f"option-array-stage-{op}"] = option_array_staging(op).encode(), b"31\n"
+    return cases
+
+
+def option_array_rejections():
+    for kind, value, wrong in (("u64", "0", "false"), ("bool", "false", '""'), ("bytes", '""', "0")):
+        item = f"option<{kind}>"
+        row = f"[some({value}),none]"
+        for n in ("0", "2+3", "18446744073709551615"):
+            yield f"fn f(a:[{item};@{n}])->unit{{}}", "option array length must be 1..4"
+        yield (f"fn f()->unit{{let a=[some({value}),none,none,none,@none];}}",
+               "option array literal exceeds 4 elements")
+        yield f"fn f(a:result<@[{item};4],u64>)->unit{{}}", "invalid result payload type"
+        yield (f"fn f(a:[{item};4])->unit{{let r=array_set(@a,0,none);}}",
+               "array_set result supports at most 3 option elements")
+        for n in range(1, 5):
+            prefix = f"fn f(a:[{item};{n}])->unit{{let x="
+            yield prefix + f"a[@({n}-1)+1];}}", "array index out of bounds"
+            yield prefix + f"array_with(a,@{n},none);}}", "array index out of bounds"
+        for bad in (value, f"some({wrong})"):
+            yield f"fn f()->unit{{let a=[some({value}),@{bad}];}}", "mixed array element types"
+            for op in ("with", "set"):
+                yield f"fn f()->unit{{let x=array_{op}({row},0,@{bad});}}", "array replacement type mismatch"
+        for binding in (f"x:{kind}={row}[0]", f"x:[{item};1]=[some({wrong})]",
+                        f"x:result<[{item};1],u64>=array_get({row},0)",
+                        f"x:result<{item},u64>=array_set([some({value})],0,none)",
+                        f"x:result<{item},u64>=array_get([some({wrong})],0)"):
+            yield f"fn f()->unit{{let {binding}@;}}", "binding type mismatch"
+    for payload in ("i64", "u8", "u64[0..=1]", "slice", "unit", "[u64;1]", "option<bool>", "result", "T"):
+        yield f"fn f<T>(x:T,a:[option<@{payload}>;2])->unit{{}}", "invalid option payload type"
+    for op in ("literal", "with", "get", "set"):
+        yield option_array_staging(op, True), "argument temporary limit"
+    yield from [
+        ("fn f()->unit{let a=[@none,some(1)];}", "cannot infer option payload"),
+        ("fn f()->unit{let a=[some(@some(1))];}", "invalid option payload type"),
+        ("fn f()->unit{let a=[some(0),@none()];}", "none takes no payload"),
+        ("fn f(a:option<@[option<bool>;1]>)->unit{}", "invalid option payload type"),
+        ("fn f(a:result<u64,@[option<bool>;1]>)->unit{}", "invalid result payload type"),
+        ("fn f(a:result<[option<bool>;1],@option<bool>>)->unit{}", "invalid result payload type"),
+        ("fn f(a:result<@[option<bool>;1],bool>)->unit{}", "invalid result payload type"),
+        ("fn f(a:[option<bool>;1])->unit{a[0]@=none;}", "arrays are immutable"),
+        ("fn f(a:[option<u64>;1])->unit{let x=array_get(a,@a[0]);}", "array index must be u64"),
+        ("fn f(a:[option<bool>;1])->unit{let x=array_set(a,@false,none);}", "array index must be u64"),
+        ("fn f(a:[option<u64>;1])->unit{let i=0;let x=a[@i];}", "unknown constant"),
+        ("fn f()->unit{let x=array_with([some(1)],1@/0,none);}", "possible division by zero"),
+        ("fn f(a:[option<u64>;1@-2])->unit{}", "possible underflow"),
+        ("fn f()->unit{let x=[some(1)][18446744073709551615@+1];}", "possible addition overflow"),
+        ("fn f(a:[option<u64>;1])->unit{}fn g()->unit{@f([0,1])}", "array argument mismatch"),
+        ("fn f(a:[option<bool>;1])->unit{}fn g()->unit{@f([some(0)])}", "array argument mismatch"),
+        ("fn f<T>(x:T)->T{x}fn g()->unit{let a=f(@[some(0)]);}", "invalid type argument"),
+        ("fn f()->result{let v=@try [some(1)][0];ok(1)}", "try expects result"),
+        ("fn f()->u64{match [some(1)][0]{some(n){1@/n}none{0}}}", "possible division by zero"),
+        ("fn f()->result{let v=try array_get([some(1)],0);ok(match v{some(n){n@-1}none{0}})}",
+         "possible underflow"),
+        ("fn f()->unit{for i in range(2){let a=array_with([some(0),none],0,if i==0{@break;none}else{none});}}",
+         "loop control with pending operands"),
+        ("fn f(a:[option<bool>;4],b:[option<bool>;4],x:u64)->unit@{}", "too many argument slots"),
+        (option_array_limits().replace("let last=p;", "let last=p;let @extra=0;"), "too many local slots (limit 64)"),
+    ]
+
+
 def array_read_rejections():
     for arg in ("true", "-1", '"s"', "0", "ok(0)", "some(1)", "R(0)"):
         yield f"record R(x:u64);fn f()->result{{array_get(@{arg},0)}}", "expected an array"
@@ -2727,7 +2946,8 @@ def verify_rebuild(folder, runners, host, wine, env, sources):
     return damaged
 
 
-def write_bundle(folder, cases, sources, proofs, proof_errors, programs, array_errors, generic_errors, option_errors):
+def write_bundle(folder, cases, sources, proofs, proof_errors, programs, array_errors, generic_errors,
+                 option_errors, option_array_errors):
     """Replay the portable cases with just cmd.exe and Windows file comparison."""
     commands = [
         "@echo off",
@@ -2820,6 +3040,27 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, programs, array_e
         before, after = marked.encode().split(b"@")
         (folder / name).write_bytes(before + after)
         failures.append(([name], expected_diagnostic(name, before, message)))
+    # Replay both diagnostic formats on stage three. Check the JSON byte
+    # offsets against the same source markers as the plain build errors.
+    reports = bytearray()
+    for i, (marked, message) in enumerate(option_array_errors):
+        name = f"invalid-option-array-{i}.oil"
+        before, after = marked.encode().split(b"@")
+        (folder / name).write_bytes(before + after)
+        failures.append(([name], expected_diagnostic(name, before, message)))
+        reports.extend(json.dumps(check_failure(name, message, before), separators=(",", ":")).encode() + b"\n")
+        commands.extend([
+            f"set test=check --json {name}",
+            fr".\actual\stage3.exe check --json {name} >>actual\reports.bin 2>&1",
+            'if not "%errorlevel%"=="2" goto failed',
+        ])
+    (folder / "reports.bin").write_bytes(reports)
+    commands.extend([
+        "set test=option array JSON diagnostics",
+        r"fc.exe reports.bin actual\reports.bin >nul",
+        "if errorlevel 1 goto failed",
+        r"del actual\reports.bin",
+    ])
     for paths, expected in failures:
         errors.extend(expected)
         names = " ".join(paths)
@@ -2837,7 +3078,7 @@ def write_bundle(folder, cases, sources, proofs, proof_errors, programs, array_e
         "if errorlevel 1 goto failed",
         r"del actual\errors.bin",
         f"echo Checked {private_count} private, {len(standalone)} unsigned, "
-        f"{len(array_errors)} array, {len(generic_errors)} generic and "
+        f"{len(array_errors)} array, {len(option_array_errors)} option array, {len(generic_errors)} generic and "
         f"{len(option_errors)} option result rejections with stage three",
     ])
     for name in ("protocol", "private", "generic-imports"):
@@ -2930,7 +3171,15 @@ def run(folder, host, sources):
     arrays.update(checked_arrays)
     arrays.update(array_read_overrides())
     arrays.update(array_set_overrides())
+    option_arrays = option_array_cases()
+    arrays.update(option_arrays)
+    option_array_errors = [(marked if "fn main" in marked else marked + "fn main()->unit{}", message)
+                           for marked, message in option_array_rejections()]
     array_errors = list(array_rejections(array_tests, update_tests))
+    for kind in ("u64", "bool", "bytes"):
+        program = option_arrays[f"option-array-{kind}"][0]
+        literal = re.sub(rb"\((\d)\+4\)%4", rb"\1", program)
+        explicit_sources[program] = re.sub(rb"1\+(\d)-1", rb"\1", literal)
     explicit_sources[arrays["arrays"][0]] = array_tests["matrix"](True)[0].encode()
     explicit_sources[arrays["array-with-computed"][0]] = arrays["array-with-literal"][0]
     # Exactly 300,000 literal bytes including the initial LF and both
@@ -3402,6 +3651,11 @@ def run(folder, host, sources):
         return subprocess.run([oarray], input=program, stdout=subprocess.PIPE, check=True, timeout=15).stdout
 
     native_equivalents = {program: lower_array(program) for program, _ in checked_arrays.values()}
+    for name, (program, _) in option_arrays.items():
+        # oarray reserves these names. Keep the calls and signatures
+        # identical while giving the visible helpers ordinary names.
+        reference = program.replace(b"array_", b"named_") if name == "option-array-helpers" else program
+        native_equivalents[program] = lower_array(reference)
     option_results = {}
     for name, program, wrapped, output in option_result_cases():
         option_results[name] = program, output
@@ -3517,7 +3771,7 @@ def run(folder, host, sources):
     seed = folder / "rebuild" / f"linux-{host}.bin"
     option_errors = [(marked if "fn main" in marked else marked + "fn main()->unit{}", message)
                      for marked, message in option_result_rejections()]
-    for marked, message in option_errors:
+    for marked, message in option_errors + option_array_errors:
         check_marked_failure(marked, message)
     for marked, message in array_errors:
         check_marked_failure(marked, message)
@@ -3729,6 +3983,8 @@ def run(folder, host, sources):
             reference = folder / "equivalent.oil"
             reference.write_bytes(native_equivalents[program])
             native_paths = [reference]
+            if array_names.get(program) in option_arrays:
+                assert not check_source([seed], 0, [*array_tests["FLAGS"], reference])
         subprocess.run([seed, "build", *native_paths, "-o", native], check=True, timeout=15)
         actual = subprocess.run([native, *args], input=data, capture_output=True, timeout=15)
         assert (actual.returncode, actual.stdout) == (status, output), (index, actual)
@@ -3841,7 +4097,8 @@ def run(folder, host, sources):
             "enums", "guards", "wildcards", "options", "differences", *PORTABLE_OPTIONS, *arrays, *generic, *option_results,
             *(p.name for p in proofs.values())}
         write_bundle(suite, cases, sources, proofs.values(), proof_errors + difference_errors,
-                     {**arrays, **generic, **option_results}, array_errors, generic_errors, option_errors)
+                     {**arrays, **generic, **option_results}, array_errors, generic_errors, option_errors,
+                     option_array_errors)
         if wine:
             replay = subprocess.run([wine, "cmd", "/d", "/c", "verify.cmd"], cwd=suite,
                                     env=env, capture_output=True, timeout=120)
@@ -3854,6 +4111,8 @@ def run(folder, host, sources):
     print(f"Verified {len(good)} Windows x64 images and {len(bad)} rejections on {', '.join(runners)}")
     print(f"Checked all 36 array slots against records, 36 fixed updates, 36 checked reads, 28 checked "
           f"updates and 75 misses against oarray, {len(array_errors)} array diagnostics and the 128-word staging limit")
+    print(f"Checked {len(option_arrays)} option array programs against oarray, 30 fixed updates, "
+          f"30 checked reads, 18 checked updates, 105 misses and {len(option_array_errors)} rejections")
     print(f"Checked guarded differences, wrapping-equivalent PE bytes and {len(difference_errors)} rejections")
     print("Checked 468 exact unsigned returns, inline divisors, operand order and "
           f"{len(proof_errors)} rejections against Linux")

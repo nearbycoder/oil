@@ -40,6 +40,7 @@ bootstrap/seeds/oil-linux-x64 build "$p/source.oil" "$p/expressions.oil" "$p/sta
 "$d/oil-pe" build "$p/wide-results.oil" -o "$d/wide-results.exe"
 "$d/oil-pe" build "$p/typed-results.oil" -o "$d/typed-results.exe"
 "$d/oil-pe" build "$p/option-results.oil" -o "$d/option-results.exe"
+"$d/oil-pe" build "$p/option-arrays.oil" -o "$d/option-arrays.exe"
 "$d/oil-pe" build "$p/array-set.oil" -o "$d/array-set.exe"
 "$d/oil-pe" build bootstrap/tests/portable/records.oil -o "$d/records.exe"
 "$d/oil-pe" build bootstrap/tests/portable/record-options.oil -o "$d/record-options.exe"
@@ -346,10 +347,14 @@ fn ticks(n: u64, step: u64) -> u64 {
 
 ### Fixed arrays
 
-An immutable `[u64; N]` holds one through eight words. The length is part
-of the type, so even `[u64; 1]` is distinct from `u64`. A literal evaluates
-each element once, from left to right, even when immediately indexed.
-A final comma is optional.
+An immutable array has a fixed element type and length. Even `[u64; 1]`
+is distinct from `u64`. A literal evaluates each element once, from left
+to right, even when immediately indexed. A final comma is optional.
+
+| Element type | Words per element | Length for literals, fixed operations and `array_get` | Length for `array_set` |
+| --- | --- | --- | --- |
+| `u64` | 1 | 1–8 | 1–7 |
+| `option<u64>`, `option<bool>`, `option<bytes>` | 2 | 1–4 | 1–3 |
 
 ```oil
 const WIDTH: u64 = 3;
@@ -367,7 +372,7 @@ fn main() -> unit needs { stdout } {
 ```
 
 This prints 42 and 30. `array_with(a, K, value)` returns an array of the
-same length with one `u64` replaced. The original and its aliases keep
+same type with one element replaced. The original and its aliases keep
 their values. The entire array expression runs once, including the
 element being replaced, then the replacement runs once.
 
@@ -375,9 +380,10 @@ Lengths and the zero-based index `K` in `a[K]` and `array_with(a, K, value)`
 use [checked constant expressions](#checked-constants). A local or
 parameter cannot supply `K`, even under a guard.
 
-Use `array_get(a, i)` for a runtime `u64` index. The result is a plain
-[`result`](#results), equivalent to `result<u64, u64>`. The entire array
-expression runs once, then the index runs once, even on a miss.
+Use `array_get(a, i)` for a runtime `u64` index. For an array of `u64`
+the result is a plain [`result`](#results), equivalent to
+`result<u64, u64>`. The entire array expression runs once, then the
+index runs once, even on a miss.
 
 ```oil
 fn lookup(a: [u64; 3], i: u64) -> result {
@@ -390,7 +396,7 @@ For `[10, 20, 30]`, index 1 returns `ok(20)`. Every index from 3 through
 literal indices. Use `match` or `try` to handle the result.
 
 Use `array_set(a, i, value)` to replace an element at a runtime `u64`
-index. It accepts one through seven elements because the result tag
+index. The updated array must fit in seven words because the result tag
 needs the eighth word at maximum width. The array, index and replacement
 run once each, in that order, even for an out-of-bounds index.
 
@@ -405,13 +411,56 @@ For `[10, 20, 30]`, index 1 returns `ok([10, 42, 30])`. A miss returns
 stay unchanged. A visible helper named `array_get`, `array_with` or
 `array_set` takes precedence, even when declared after the call.
 
-Each read has the full `u64` range. For division, bind the element first
+Each unsigned read has the full `u64` range. For division, bind the element first
 and guard the binding, as in `let d = a[0]; if d > 0 { print(42 / d) }`.
 
-Arrays can pass through helpers, branches, matches and folds. Each element
-counts as one word toward the 16 argument words and 64 live slots. Arrays
-use no record or enum descriptors. Compare elements individually. Nested
+Arrays can pass through helpers, branches, matches and folds. All their
+words count toward the 16 argument words and 64 live slots. Arrays use
+no record or enum descriptors. Compare elements individually. Nested
 arrays, array fields and array payloads in options and enums are unsupported.
+
+#### Optional elements
+
+For `[option<bytes>; N]`, a fixed read returns an `option<bytes>` and
+`array_get` returns a `result<option<bytes>, u64>`. An empty string is a
+present value. An absent slot is a successful read. Only an invalid
+index produces an error.
+
+```oil
+fn main() -> unit needs { stdout } {
+    let labels: [option<bytes>; 2] = [none, some("")];
+    let revised = array_with(labels, 0, some("new"));
+    for i in range(3) {
+        match array_get(labels, i) {
+            ok(value) { match value { some(s) { print(len(s)) } none { print("absent") } } }
+            err(index) { write("miss "); print(index) }
+        }
+    };
+    match revised[0] { some(s) { print(s) } none { print("absent") } }
+}
+```
+
+This prints `absent`, `0`, `miss 2` and `new` on separate lines.
+Likewise, `some(0)` and `some(false)` are distinct from `none`.
+Inference proceeds left to right. In `[some(false), none]` the first
+element supplies the type. A leading `none` needs context from a binding,
+parameter or return type. Context passes through `ok`, fixed reads and
+the receivers of array operations. Both updates take the replacement
+type from the receiver, so `array_set(labels, i, none)` clears one slot
+on a copy and returns `result<[option<bytes>; 2], u64>`.
+
+The [label trace](option-arrays.oil) prints each receiver element
+(`ABC`), index (`I`) and replacement (`V`). Even on a miss, constructing
+the replacement evaluates its own three elements. A `try` binding
+propagates the original index. Running `option-arrays.exe` prints
+
+```text
+ABCI<>
+ABCI-
+ABCI miss 3
+ABCIABCV-<last><new>
+ABCIABCV miss 18446744073709551615
+```
 
 ### Records
 
@@ -650,7 +699,8 @@ between options and results. A `try` binding requires a result.
 A `result<Success, Error>` carries either `ok(value)` or `err(problem)`.
 Each payload can be `u64`, `bool`, `bytes`, `slice`, a scalar type parameter,
 a non-generic record or an enum.
-An array is allowed only as the success type in `result<[u64; N], u64>`.
+An array can be the success type when the error is `u64`. It may contain
+one to seven unsigned words or one to three scalar options.
 The length must match exactly, including for a one-element array.
 The limit is seven words per payload. When a result carries an enum,
 the enum's record payload has room for six words because both outer tags count.
@@ -936,7 +986,9 @@ This mode stops at the first error. The Linux compiler's `--detail` and
 
 ## Limits
 
-Options carry only `u64`, `bool` or `bytes`. An enum or result can carry a
+Options carry only `u64`, `bool` or `bytes`. Array elements require concrete
+payloads. Nested options, `[option<T>; N]` with a type parameter and
+option-valued errors are unsupported. An enum or result can carry a
 non-generic record with option fields. A direct option payload is allowed
 only on the success side of a result with a `u64` error. The checker rejects
 `result<option<T>, u64>` with a type parameter, nested results, borrowed
@@ -1033,8 +1085,8 @@ payloads and any result or option tags into its own locals.
 
 An array occupies consecutive words in index order. Even a single-element
 array uses the value area for a computed result. A record occupies
-consecutive words in field order.
-Each option field holds a full payload word followed by a full tag word.
+consecutive words in field order. Each option element or field holds a
+full payload word followed by a full tag word, including for `none`.
 Projections load both into RAX and RDX. Constructors and updates stage
 both words before evaluating later fields or the base.
 
@@ -1049,13 +1101,16 @@ failed guard for each uncovered tag and any unmatched tags branch to
 the same body. A lone wildcard skips the tag load and payload copy.
 Array operations, constructors and staged calls share a limit of
 128 live argument words across nested expressions. For `array_with` the
-compiler saves only the unchanged words (at most seven) while evaluating
-the replacement. Both checked operations save all the words in index
+compiler saves only the unchanged words (at most seven for unsigned
+elements or six for options) while evaluating the replacement.
+Both checked operations save all the words in index
 order while evaluating the index. For `array_set` the compiler also saves
 the index while evaluating the replacement. An unsigned 64-bit comparison
-precedes the scaled load or store. A hit updates only the staged copy
-for `array_set`. A miss sets the error tag in EDX and returns the index
-in RAX for `array_get` or in the first word of the value area for `array_set`.
+precedes scaling by eight or sixteen bytes. A successful option read
+copies both words into the value area and clears EDX. A successful
+`array_set` updates only the staged copy. A miss sets the error tag
+in EDX and returns the index in RAX for an unsigned read or in the first
+word of the value area for an option read or checked update.
 A return using the value area copies the payload to a
 dedicated eight-word area in the caller, separate from pending arguments
 and locals.
@@ -1120,6 +1175,17 @@ replacement runs once on both paths and that the original and its alias
 stay unchanged. The suite also tests `try` across result widths, helper
 precedence, the 16-word argument and 64-slot local limits, and the last
 staged index at word 128.
+
+The option array tests compare the PE programs with independent expected
+output and with [oarray](../../tools/oarray/) programs checked and run on
+Linux. The three element types cover 30 fixed updates, 30 checked reads,
+18 checked updates and 105 misses, including indices whose scaled byte
+offset would wrap to zero. Literal and computed lengths and indices must
+produce byte-identical images. Additional cases exercise contextual
+`none`, nested updates, aliases, visible helpers, `try` across result
+widths, and both sides of the 16, 64 and 128 word limits. The verifier
+renames the three overriding helpers only for the lowerer, which reserves
+the operation names.
 
 The [private function example](../../tests/private-functions/main.oil)
 uses direct calls in the PE suite. Its two `adjust` helpers have different
@@ -1264,12 +1330,13 @@ compares JSON success and failure output byte for byte, then reproduces
 the temperature, rate, label and portable option field examples, guard
 and wildcard traces, imported protocol, imported generic records, private
 helpers and word counter. The third stage also rebuilds 16 standalone
-generic programs, 31 array programs, the five option result programs and
-their record equivalents, `singletons.oil`, `controls.oil`,
+generic programs, 31 unsigned and 12 option array programs, the five
+option result programs and their record equivalents, `singletons.oil`, `controls.oil`,
 `operands.oil` and `differences.oil`. It compares diagnostics for
 119 standalone unsigned arithmetic cases, 39 guarded subtraction cases,
-203 array cases, 112 generic cases, 39 option result cases and 15 private
-function rejections.
+203 unsigned array cases, 112 generic cases, 39 option result cases and
+15 private function rejections. It checks both plain and JSON diagnostics
+for 111 additional option array rejections.
 It also tests exclusive output.
 It checks each exit code and uses `fc.exe` to compare executables and stdout
 against expected bytes. It exits with status 0 on success. On a mismatch it exits with

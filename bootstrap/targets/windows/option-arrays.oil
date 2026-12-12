@@ -1,0 +1,48 @@
+// Print an empty label as <> and a vacant slot as -. Each operation
+// traces its receiver, index and replacement in evaluation order.
+const SIZE: u64 = 1 + 2;
+
+fn label(mark: bytes, value: option<bytes>) -> option<bytes> needs { stdout } {
+    write(mark);
+    value
+}
+
+fn row() -> [option<bytes>; SIZE] needs { stdout } {
+    [label("A", some("")), label("B", none), label("C", some("last"))]
+}
+
+fn index(i: u64) -> u64 needs { stdout } {
+    write("I");
+    i
+}
+
+fn show(item: option<bytes>) -> unit needs { stdout } {
+    match item {
+        some(s) { write("<"); write(s); write(">") }
+        none { write("-") }
+    }
+}
+
+fn replace(i: u64) -> result<option<bytes>, u64> needs { stdout } {
+    let original = row();
+    let alias = original;
+    let next = try array_set(original, index(i), label("V", array_with(row(), SIZE - 1, some("new"))[SIZE - 1]));
+    show(original[1]);
+    show(alias[SIZE - 1]);
+    array_get(next, i)
+}
+
+fn report(r: result<option<bytes>, u64>) -> unit needs { stdout } {
+    match r {
+        ok(value) { show(value); print("") }
+        err(i) { write(" miss "); print(i) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    report(array_get(row(), index(0)));
+    report(array_get(row(), index(1)));
+    report(array_get(row(), index(SIZE)));
+    report(replace(1));
+    report(replace(18446744073709551615))
+}
