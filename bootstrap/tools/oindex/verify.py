@@ -259,6 +259,44 @@ assert query(records, "--path", "shift", "Point")["steps"][0]["kind"] == "type"
 assert [d["name"] for d in query(records, "--impact", "Point")["declarations"]] == ["Point", "shift", "width"]
 assert query(records, "--unreachable")["matched"] == 0
 assert query(records, "--cycles")["matched"] == 0
+
+# The label names a member of the nearest constructor. Its value can
+# start with a nested call, projection or bare read of the same spelling.
+labeled = b"""fn make(x:u64)->Point {
+    Point(y: Size(x: x,).x, x // label
+        : inc(x),)
+}
+record Size(x:u64);
+record Point(x:u64,y:u64);
+fn inc(x:u64)->u64{x}"""
+doc = query(labeled, "--external", "--unresolved", "--arguments", "--locals")
+make, size, point, inc = doc["declarations"]
+assert not doc["unresolved"] and not make["locals"]
+assert [(s["kind"], s["name"], s["target"]) for s in make["calls"]] == [
+    ("type", "Point", 2), ("call", "Point", 2), ("field", "y", 2), ("call", "Size", 1),
+    ("field", "x", 1), ("field", "x", 1), ("field", "x", 2), ("call", "inc", 3)
+]
+outer, inner, value = [s for s in make["calls"] if "arguments" in s]
+assert [labeled[a:b] for a, b in outer["arguments"]] == [b"y: Size(x: x,).x", b"x // label\n        : inc(x)"]
+assert labeled[outer["callEnd"]:].startswith(b"\n}")
+assert [labeled[a:b] for a, b in inner["arguments"]] == [b"x: x"]
+assert [labeled[a:b] for a, b in value["arguments"]] == [b"x"]
+refs, = query(labeled, "--arguments", "--refs", "x")["declarations"]
+assert refs["calls"] == make["calls"][4:7]
+for site, offset in zip(refs["calls"], [labeled.index(b"x: x"), labeled.index(b".x") + 1, labeled.index(b"x //")]):
+    assert site["location"]["byte"] == offset and site["location"]["endByte"] == offset + 1
+    hit = query(labeled, "--at", str(offset))
+    assert hit["cursor"]["kind"] == "reference" and hit["declarations"][0]["id"] == site["target"]
+assert query(labeled, "--at", str(labeled.index(b"x,)")))["cursor"]["kind"] == "enclosing"
+assert [(e["to"], e["sites"]) for e in query(labeled, "--graph")["edges"]] == [(2, 4), (1, 3), (3, 1)]
+
+# An argument label does not turn its value into a type annotation.
+# Preserve real annotations inside an expression and skip unknown labels.
+partial = b"""record Box(x:u64);
+fn make<T>(T:T)->Box{Box(missing: if true {let a:T=T; a} else {T}, x: T)}"""
+row, = query(partial, "--external", "--refs", "T")["declarations"]
+assert [s["location"]["byte"] for s in row["calls"]] == [partial.index(b"T)"), partial.index(b"T=")]
+assert not query(partial, "--external", "--refs", "missing")["matched"]
 # Incomplete code must not link the same token twice and create a cycle
 # in the incoming reference list when a record and its field share a name.
 for fragment in [b"p.X()", b"let p:X(1);"]:

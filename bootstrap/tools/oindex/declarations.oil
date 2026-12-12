@@ -270,15 +270,28 @@ fn close(i: u64, wanted: u64) -> unit needs { native, args, stdout } {
     if first(opener) != wanted { syntax(i, "mismatched_delimiter") };
     if wanted == 40 { set(link(i), opener) }
 }
+// Save the enclosing callee on a label's colon. Its token index fits
+// below the role bits, and the declaration may be in a later file.
+// Other colons introduce types, including in blocks inside an argument.
+fn body_colon(d: u64, i: u64) -> unit needs { native } {
+    let open = get(4050000, wrap_sub(cell(12), 1));
+    let boundary = first(wrap_sub(i, 2));
+    let callee = wrap_sub(open, 1);
+    if first(open) == 40 && (boundary == 40 || boundary == 44) &&
+        alpha(first(wrap_sub(i, 1))) && alpha(first(callee)) {
+        set(link(i), callee)
+    } else {
+        if type_parameter_count(d) != 0 { bind_type_parameter(d, wrap_add(i, 1)) }
+    }
+}
 fn body(d: u64) -> unit needs { native, stdout, args } {
-    let generic = type_parameter_count(d) != 0;
     put(d, 2, cell(7));
     expect("{", "expected_body");
     push_open(get(d, 2));
     while cell(12) != 0 {
         if cell(7) == cell(1) { syntax(cell(7), "unclosed_body") };
         let c = first(cell(7));
-        if generic && c == 58 { bind_type_parameter(d, wrap_add(cell(7), 1)) };
+        if c == 58 { body_colon(d, cell(7)) };
         if c == 123 || c == 40 { push_open(cell(7)) };
         if c == 125 { close(cell(7), 123) };
         if c == 41 { close(cell(7), 40) };

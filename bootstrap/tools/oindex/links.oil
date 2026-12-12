@@ -1,7 +1,7 @@
 // One optional link per source token, using cells 3500000..4024287.
 // Each link contains a 22-bit target address, 3-bit role, 19-bit previous
-// incoming token, then a 14-bit caller index. An opener index alone has
-// no role, as does a tagged type parameter reference. Token zero cannot
+// incoming token, then a 14-bit caller index. A delimiter or label link
+// has no role, as does a tagged type parameter reference. Token zero cannot
 // be inside a declaration body.
 fn target(i: u64) -> u64 needs { native } { if cell(link(i)) >= 4194304 { cell(link(i)) & 4194303 } else { 0 } }
 fn role(i: u64) -> u64 needs { native } { (cell(link(i)) / 4194304) & 7 }
@@ -32,7 +32,7 @@ fn field_token(d: u64, i: u64) -> u64 needs { native } {
             if same_name(key, i) { key } else { found }
         }
     } else {
-        // Walk the list once per projection, stopping at ')' or ';' on a miss.
+        // Walk the list once per field use, stopping at ')' or ';' on a miss.
         let end = wrap_sub(get(d, 3), 1);
         set(794, wrap_add(cell(d), 2));
         while cell(794) < end && !same_name(cell(794), i) {
@@ -56,8 +56,19 @@ fn borrow_statement(i: u64) -> bool needs { native } {
 fn loop_keyword(i: u64) -> bool needs { native } {
     is_name(i, "break") || is_name(i, "continue")
 }
+fn annotation_colon(i: u64) -> bool needs { native } {
+    first(i) == 58 && cell(link(i)) == 0
+}
+fn label_callee(i: u64) -> u64 needs { native } {
+    let colon = wrap_add(i, 1);
+    if first(colon) == 58 { cell(link(colon)) } else { 0 }
+}
+fn constructor_target(i: u64) -> u64 needs { native } {
+    let d = target(i);
+    if role(i) == 1 && d != 0 && get(d, 10) == 2 { d } else { 0 }
+}
 fn result_annotation(t: u64) -> bool needs { native } {
-    t > 0 && (first(wrap_sub(t, 1)) == 58 || is_name(wrap_sub(t, 1), "->")) && typed_result_at(t)
+    t > 0 && (annotation_colon(wrap_sub(t, 1)) || is_name(wrap_sub(t, 1), "->")) && typed_result_at(t)
 }
 fn payload_annotation(i: u64) -> bool needs { native } {
     (i >= 3 && result_annotation(wrap_sub(i, 2))) || (i >= 5 && result_annotation(wrap_sub(i, 4)))
@@ -253,18 +264,21 @@ fn nominal_leave(i: u64) -> unit needs { native } {
         set(795, cell(790))
     }
 }
+fn projection_owner(name: u64) -> u64 needs { native } {
+    let owner = target(name);
+    if role(name) == 6 && get(owner, 10) == 3 { owner } else {
+        if cell(790) >= decl(0) && get(cell(790), 10) == 2 { cell(790) } else { 0 }
+    }
+}
 fn nominal_word(i: u64, caller: u64) -> unit needs { native } {
     let prev = first(wrap_sub(i, 1));
-    if prev == 46 {
-        let name = wrap_sub(i, 2);
-        let owner = target(name);
-        let d = if role(name) == 6 && get(owner, 10) == 3 { owner } else {
-            if cell(790) >= decl(0) && get(cell(790), 10) == 2 { cell(790) } else { 0 }
-        };
+    let callee = label_callee(i);
+    if prev == 46 || callee != 0 {
+        let d = if callee != 0 { constructor_target(callee) } else { projection_owner(wrap_sub(i, 2)) };
         if d != 0 && field_token(d, i) != 0 { add_site(i, 7, caller, d) };
         set(790, 0)
     } else {
-        if prev == 58 { type_site(i, caller) };
+        if annotation_colon(wrap_sub(i, 1)) { type_site(i, caller) };
         if borrow_statement(i) || (is_name(i, "let") && (prev == 123 || prev == 59)) {
             let slot = wrap_sub(cell(793), 1);
             put(4050000, slot, (get(4050000, slot) & 524287) | wrap_mul(wrap_add(i, 1), 524288))
@@ -345,8 +359,8 @@ fn references() -> unit needs { native } {
                 // Even in partial code such as p.x(), only the projection
                 // pass may link x. Linking a token twice can cycle its
                 // incoming chain if the field and record share a name.
-                let prev = first(wrap_sub(i, 1));
-                if alpha(first(i)) && prev != 46 && prev != 58 {
+                let prev = wrap_sub(i, 1);
+                if alpha(first(i)) && first(prev) != 46 && !annotation_colon(prev) {
                     let kind = if get(d, 10) == 1 {
                         if j % 3 == 1 { 5 } else { 0 }
                     } else {

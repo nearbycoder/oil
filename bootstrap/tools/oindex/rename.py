@@ -157,6 +157,31 @@ plan("state", "next", "accumulator", ["definition", "read"],
 plan("n", "number", "fold", ["definition", "read"],
      b"record State(n:u64); fn test()->u64 needs{stdin}{"
      b"(fold line,@n in lines() with state=State(0){State(wrap_add(@n,state.n))}).n}", build="reference")
+
+# Select a label by byte in the first file and its definition by position
+# in the second. The seeds building oindex predate labeled construction.
+plan("width", "span", "field", ["field", "field", "field", "definition"],
+     b"fn make(width:u64)->Box{let b=Box(on:true, @width: Size(width:width).width,);"
+     b"Box(@width:b.@width,on:b.on)}",
+     b"record Size(width:u64); record Box(@width:u64,on:bool);", build=None)
+plan("width", "value", "parameter", ["definition", "read", "read"],
+     b"record Box(width:u64);fn make(@width:u64)->Box{let b=Box(width:@width);"
+     b"Box(width:if true{let width=b.width;width}else{@width})}", build=None)
+plan("Box", "Item", "record", ["definition", "call", "call"],
+     b"record @Box(Box:u64);fn f(Box:u64)->u64{@Box(Box:@Box(Box:Box).Box).Box}", build=None)
+plan("T", "Type", "typeParameter", ["definition", "typeParameter", "typeParameter"],
+     b"record R(x:u64);fn f<@T>(T:@T)->R{let a:@T=T;R(x:T)}", build=None)
+plan("T", "arg", "parameter", ["definition", "read"],
+     b"record R(x:u64);fn f<T>(@T:T)->R{R(x:@T)}", build=None)
+plan("inc", "step", "function", ["definition", "call"],
+     b"fn @inc(n:u64)->u64{n}record R(inc:u64);fn f(inc:u64)->R{R(inc:@inc(inc))}", build=None)
+partial = b"record R(x:u64);fn f(width:u64)->R{R(width:width,x:1)}"
+query("--rename-at", partial.index(b"x:"), "width", source=partial, error="rename_conflict")
+query("--rename-at", partial.index(b"width:width"), "v", source=partial, error="rename_not_found")
+plan("width", "v", "parameter", ["definition", "read"],
+     b"record R(x:u64);fn f(@width:u64)->R{R(width:@width,x:1)}", build=None)
+query("--rename-at", partial.index(b"width:"), "free", source=partial.replace(b"x:1", b"x:free"),
+      error="rename_conflict")
 sample = b"record Point(x:u64,y:u64);record Size(x:u64);fn f(p:Point)->u64{p.x}"
 query("--rename", "Point", "lower", source=sample, error="invalid_record_name")
 query("--rename", "Point", "Size", source=sample, error="rename_conflict")

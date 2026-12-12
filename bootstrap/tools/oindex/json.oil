@@ -133,7 +133,9 @@ fn argument_spans(i: u64) -> unit needs { native, stdout } {
                 number(start(a));
                 out(",");
                 number(wrap_add(start(last), size(last)));
-                out("]")
+                out("]");
+                // A final comma after a record argument is optional.
+                if wrap_add(cell(777), 1) == end && constructor_target(i) != 0 { inc(777) }
             };
             inc(777)
         }

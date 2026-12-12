@@ -64,8 +64,10 @@ exclusive `callEnd` after the closing parenthesis, plus `arguments` with one
 `[start, end)` combined byte span per argument. Spans run from the first
 token through the last, keeping interior comments and whitespace. Empty
 lists give `[]`. A missing argument around a comma gives `null` in that
-slot. Constructors include these spans. Callbacks, match patterns, type
-annotations and field projections have neither field.
+slot. Record constructors include the label and colon in each labeled
+argument's span, in source order. An optional trailing comma after a
+record argument adds no slot. Callbacks, match patterns, type annotations
+and field references have neither field.
 
 `--locals` includes sites of `let` and `borrow` bindings, `for` and `fold` variables,
 accumulators, and `ok`, `err` and enum pattern bindings. Function parameters
@@ -136,25 +138,29 @@ prefix alone does not make it an entry point.
 
 Given the following contents of `point.oil`, `out/oindex --refs Point point.oil`
 finds three type annotations and the constructor. `out/oindex --refs x point.oil`
-finds the field read on line 3.
+finds both the label and the field read on line 3.
 
 ```oil
 record Point(x: u64, y: u64[0..=10], on: bool);
 fn shift(p: Point) -> Point {
-    let q: Point = Point(p.x, p.y, p.on);
+    let q: Point = Point(on: p.on, x: p.x, y: p.y,);
     q
 }
 ```
 
 The `calls` array uses `kind: "type"` for record annotations, `"call"`
-for constructors and `"field"` for projections. Each targets the record
+for constructors and `"field"` for labels and projections. Each targets the record
 declaration, so these sites also count toward dependency edges. `--refs`
 matches the spelling at the site. When several records declare `x`, use
-the `target` IDs to distinguish them. A cursor on a resolved projection
+the `target` IDs to distinguish them. A cursor on a resolved label or projection
 selects its record, whose `fields` array gives the definition locations.
+In `x: x`, only the first `x` refers to the field. The second is a local read.
+Positional construction such as `Point(p.x, p.y, p.on)` also works.
 The indexer follows parameter and local types, constructor calls, function
 results, grouped expressions, matching branches and fold states. It omits
-unresolved annotations and projections even with `--external`.
+unresolved annotations, labels and projections even with `--external`.
+It indexes recognized labels in incomplete calls. Use `oil check` with a
+compiler that supports labels to validate completeness, uniqueness and types.
 
 ## Generic functions
 
@@ -261,9 +267,9 @@ the operands or pipe a single source file into stdin.
 | `--rename-position FILE_INDEX LINE COLUMN NEW` | Identifier at a file-local position, using the same coordinates as `--position` |
 
 The cursor may point anywhere in the name of a definition, call, callback,
-local read, type annotation, field projection or qualified variant. Renaming requires an
-exact identifier hit. A comment, string, punctuation mark, primitive type
-or unresolved reference produces `rename_not_found`.
+local read, type annotation, field label, projection or qualified variant.
+Renaming requires an exact identifier hit. A comment, string, punctuation
+mark, primitive type or unresolved reference produces `rename_not_found`.
 
 The response selects the declaration that owns the definition. Its
 top-level `rename` object contains `name`, `newName`, `kind`, the definition's
@@ -295,13 +301,14 @@ binding belongs to its own arm. Sibling scopes may reuse a name.
 
 Renaming a record updates the declaration, its constructors and its type
 annotations. Record names must start with an uppercase ASCII letter
-(`invalid_record_name`). To rename a field, select its declaration or a
-resolved projection with a cursor. For example,
-`out/oindex --rename-position 0 1 14 horizontal point.oil` changes `x` and
-`p.x` in the example above. The plan leaves local variables and fields of
-other records alone. A duplicate field in the same record gives
+(`invalid_record_name`). To rename a field, select its declaration, a
+resolved constructor label or a projection with a cursor. For example,
+`out/oindex --rename-position 0 1 14 horizontal point.oil` changes the
+declaration, the label and `p.x` in the example above. The plan leaves local
+variables and fields of other records alone. A duplicate field in the same record gives
 `rename_conflict`. The same error protects an unresolved projection
-whose name matches either the old or new field name.
+whose name matches either the old or new field name, or an unknown
+label on that record that would acquire the renamed field.
 
 Failures exit 2 and omit the plan. Both name operands use ASCII identifiers
 of up to 256 bytes. A malformed operand gives `usage`. Model names over
