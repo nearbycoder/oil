@@ -360,6 +360,15 @@ CASES = [
     ("ab(?=c)", "ab", "error 1", "00000-2"),
     ("(?!x)ab", "ab", "0 2", "00000-2"),
     ("(?<=ab", "ab", "error 2", "00000-2"),
+    (r"secret=\K[^;]+", "secret=123;secret=abc;", "7 3", "00000-2"),
+    (r"foo\Kbar", "xfoobar", "4 3", "00000-1"),
+    (r"foo\Kbar", "xfoobar", "error 2", ""),
+    (r"(?:a\Kbc|ab)", "ab", "0 2", "00000-2"),
+    (r"(foo)\K(bar)", "xfoobar", "1 3", "0000012"),
+    (r"(foo)\K(bar)", "xfoobar", "4 3", "0000022"),
+    (r"prefix\K", "prefix", "6 0", "00000-2"),
+    (r"(?i:key)=\K\d+", "KEY=42", "4 2", "00000-2"),
+    (r"(?:a?)*\Kx", "aaax", "3 1", "00000-2"),
 ]
 
 
