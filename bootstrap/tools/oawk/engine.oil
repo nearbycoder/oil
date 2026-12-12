@@ -855,8 +855,43 @@ fn ae_bad(message: bytes) -> unit needs { native, stdout } {
 fn ae_location(expr: u64) -> u64 needs { native } {
     ae_at(ae_token(ae_at(expr,5)),4)
 }
+// A rebuilt record holds each field's converted text. Preserve the
+// original type and binary64 value separately, so writing 1/3 to a field
+// does not round later arithmetic to six decimal digits. This sparse list
+// has no entries on ordinary unmodified input.
+fn ae_field_position(index: u64) -> u64 needs { native } {
+    ae_set(2300077,0);
+    while cell(2300077) < cell(2300078) && ae_at(2438000,cell(2300077)) != index {
+        ae_set(2300077,wrap_add(cell(2300077),3))
+    };
+    wrap_add(2438000,cell(2300077))
+}
 fn ae_field(index: u64) -> u64 needs { native } {
-    ae_input(field_start(index),field_size(index))
+    let start = field_start(index);
+    let size = field_size(index);
+    let slot = ae_field_position(index);
+    if cell(2300077) == cell(2300078) { ae_input(start,size) } else {
+        let kind = ae_at(slot,1);
+        let number = ae_at(slot,2);
+        if kind == 1 { ae_num(number) } else { ae_value(kind,number,start,size) }
+    }
+}
+fn ae_save_field(index: u64, kind: u64, number: u64) -> unit needs { native, stdout } {
+    let slot = ae_field_position(index);
+    if slot >= 2459998 { ae_bad("oawk edited field limit at record") };
+    if cell(2300077) == cell(2300078) { ae_set(2300078,wrap_add(cell(2300078),3)) };
+    ae_set(slot,index); ae_put(slot,1,kind); ae_put(slot,2,number)
+}
+fn ae_trim_fields(count: u64) -> unit needs { native, stdout } {
+    let keep = fold i in range(cell(2300078) / 3) with offset = 0 {
+        let source = wrap_add(2438000,wrap_mul(i,3));
+        if cell(source) <= count {
+            ae_copy(wrap_add(2438000,offset),source,3);
+            wrap_add(offset,3)
+        } else { offset }
+    };
+    ae_set(2300078,keep);
+    ae_save_field(0,2,0)
 }
 fn ae_field_ref(v: u64) -> u64 needs { native, stdout } {
     let n = an_int(ae_number(v));
@@ -887,7 +922,10 @@ fn ae_load(place: u64) -> u64 needs { native, stdout } {
 fn ae_commit(place: u64, value: u64) -> unit needs { native, stdout } {
     if place >= 5000000 {
         let text = ae_text(value);
-        set_field(wrap_sub(place,5000000),ae_ptr(text),ae_len(text))
+        let index = wrap_sub(place,5000000);
+        set_field(index,ae_ptr(text),ae_len(text));
+        if index == 0 { ae_set(2300078,0) } else { ae_save_field(0,2,0) };
+        ae_save_field(index,cell(value),ae_at(value,1))
     } else {
         let tag = ae_at(place,11);
         if tag > 0 && tag <= 5 {
@@ -903,7 +941,8 @@ fn ae_commit(place: u64, value: u64) -> unit needs { native, stdout } {
                 };
                 if tag == 7 {
                     if an_cmp(number,0) == 0 { ae_bad("oawk negative NF at record") };
-                    set_nf(n)
+                    set_nf(n);
+                    ae_trim_fields(n)
                 };
                 if tag == 8 { ae_set(22,wrap_sub(cell(6),n)) };
                 if tag == 9 { ae_set(328,n) }
@@ -1823,6 +1862,7 @@ fn ae_execute(root: u64) -> unit needs { native, stdout } {
     ae_set(2300067,0)
 }
 fn awk_run(phase: u64) -> u64 needs { native, stdout } {
+    if phase == 1 || phase == 3 { ae_set(2300078,0) };
     ae_set(2300061,0); ae_set(2300062,0);
     ae_set(2300065,ae_at(2300200,phase));
     while cell(2300065) != 0 && cell(2300062) == 0 {
