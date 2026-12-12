@@ -14,6 +14,7 @@ import {
   measurement,
 } from "../site/view.mjs";
 import { pickerTrigger } from "../site/picker.mjs";
+import { applePlots } from "./apple.mjs";
 import { commandInputs } from "./inputs.mjs";
 import { installation } from "./installs.mjs";
 import { inputPlots } from "../site/inputs.mjs";
@@ -96,6 +97,10 @@ function pinnedReport(file, sha256) {
     "Review benchmark captions for changed " + file);
   return JSON.parse(data);
 }
+const apple = applePlots(
+  pinnedReport("apple-first.json", "b23299712df5df249e9eb57e65a197e076ee47b9aa4e658b53350f47ba50e7a8"),
+  pinnedReport("apple-repeat.json", "568ca8587a0ebf94b41dd015300b7bdbb9c2382fdd609a3773db2f82b004d171"),
+);
 const matched = commandBuilds(
   pinnedReport("commands-8d822e8.json", "d614f9703eae32279359fd47e86a03954b16cff2ffb7cc827ee9c5cf53e9c575"),
   updates.projects, followup, study,
@@ -154,6 +159,8 @@ const slots = [
   ["<!-- updates callees -->", updates.callees],
   ["<!-- updates callers -->", updates.callers],
   ["<!-- updates applications -->", updates.applications],
+  ["<!-- apple first -->", apple.first],
+  ["<!-- apple repeat -->", apple.repeat],
   ["<!-- latest peers -->", matched.peers],
   ["<!-- latest changes -->", matched.changes],
   ["<!-- followup peers -->", repeat.peers],
@@ -215,6 +222,9 @@ for (const name of files.filter((f) => /\.(html|mjs|css)$/.test(f))) {
 for (const [from, to] of [
   ["index.html", "style.css"],
   ["index.html", "graphs.css"],
+  ["index.html", "apple.css"],
+  ["index.html", "apple-first.json"],
+  ["index.html", "apple-repeat.json"],
   ["index.html", "race.css"],
   ["index.html", "levenshtein.json"],
   ["index.html", "levenshtein-kernel.json"],

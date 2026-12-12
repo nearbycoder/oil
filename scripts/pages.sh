@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 cargo build --locked --release --lib --target wasm32-unknown-unknown
 node tests/playground.mjs
 node tests/charts.mjs
+node tests/apple.mjs
 node tests/race.mjs
 node tests/picker.mjs
 node tests/requests.mjs
@@ -31,6 +32,8 @@ for study in compiler applications commands; do
 done
 cp bench/updates/command-followup.json "$dir/"
 cp bench/updates/commands-8d822e8.json "$dir/"
+cp bench/agent/apple-tools/first.json "$dir/apple-first.json"
+cp bench/agent/apple-tools/repeat.json "$dir/apple-repeat.json"
 cp bench/agent/changes/linux-x64.json "$dir/check-sessions.json"
 cp bench/agent/compiler-cost/raw.json "$dir/compiler-cost.json"
 cp bench/agent/compiler-cost/batch.json "$dir/compiler-batch.json"
