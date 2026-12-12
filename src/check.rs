@@ -297,6 +297,17 @@ struct Context<'a> {
     defs: &'a Defs<'a>,
     needs: &'a BTreeSet<String>,
 }
+fn check_arity(name: &str, at: usize, found: usize, want: usize) -> Result<()> {
+    if found == want {
+        Ok(())
+    } else {
+        Err(Error::new(
+            at,
+            "E022",
+            format!("'{name}' takes {want} arguments, found {found}"),
+        ))
+    }
+}
 impl Context<'_> {
     fn join(&self, a: Type, b: Type, at: usize) -> Result<Type> {
         if let (Num(x, y), Num(u, v)) = (a, b) {
@@ -352,6 +363,16 @@ impl Context<'_> {
             Kind::Num(n) => Ok(Num(*n, *n)),
             Kind::Bool(_) => Ok(Bool),
             Kind::Bytes(_) => Ok(Bytes),
+            Kind::Construct(id, args) => {
+                let record = &self.module.records[*id];
+                check_arity(&record.name, at, args.len(), record.fields.len())?;
+                for (index, arg) in args {
+                    let (field, want) = &record.fields[*index];
+                    self.expect(self.infer(arg, env)?, *want, arg.at)
+                        .map_err(|e| e.hint(format!("Check field '{}.{field}'.", record.name)))?;
+                }
+                Ok(Record(*id))
+            }
             Kind::Field(obj, key) => {
                 let Record(id) = self.infer(obj, env)? else {
                     return Err(Error::new(at, "E023", "field access requires a record"));
@@ -593,17 +614,7 @@ impl Context<'_> {
         result.ok_or_else(|| Error::new(at, "E024", "expected at least one match arm"))
     }
     fn call(&self, name: &str, args: &[Expr], at: usize, env: &Env) -> Result<Type> {
-        let arity = |n: usize| {
-            if args.len() == n {
-                Ok(())
-            } else {
-                Err(Error::new(
-                    at,
-                    "E022",
-                    format!("'{name}' takes {n} arguments, found {}", args.len()),
-                ))
-            }
-        };
+        let arity = |n| check_arity(name, at, args.len(), n);
         if name == "http_serve" {
             arity(2)?;
             self.require("network", at, env)?;
@@ -645,19 +656,6 @@ impl Context<'_> {
                 return Err(Error::new(at, "E020", "output requires bytes, bool or u64"));
             }
             return Ok(Unit);
-        }
-        if let Some((id, record)) = self
-            .module
-            .records
-            .iter()
-            .enumerate()
-            .find(|(_, r)| r.name == name)
-        {
-            arity(record.fields.len())?;
-            for (arg, (_, want)) in args.iter().zip(&record.fields) {
-                self.expect(self.infer(arg, env)?, *want, arg.at)?
-            }
-            return Ok(Record(id));
         }
         if name == "at" {
             arity(2)?;

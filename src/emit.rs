@@ -75,24 +75,6 @@ pub fn generate_with_host(fs: &Module, wasm: bool, host: Option<&str>) -> Result
             writeln!(prototypes, "{} m_{field};", ty(*t)).unwrap()
         }
         writeln!(prototypes, "}} row_{id};").unwrap();
-        let params = r
-            .fields
-            .iter()
-            .map(|(key, t)| format!("{} v_{key}", ty(*t)))
-            .collect::<Vec<_>>()
-            .join(",");
-        let vals = r
-            .fields
-            .iter()
-            .map(|(key, _)| format!("v_{key}"))
-            .collect::<Vec<_>>()
-            .join(",");
-        writeln!(
-            prototypes,
-            "static row_{id} o_{}({params}) {{return (row_{id}){{{vals}}};}}",
-            r.name
-        )
-        .unwrap();
     }
     let mut bodies = String::new();
     for f in fs.iter() {
@@ -220,6 +202,19 @@ impl Emitter<'_> {
                 }
                 text.push_str("\")");
                 text
+            }
+            Kind::Construct(record, args) => {
+                // Evaluate in source order. Only the temporary reads are reordered.
+                let mut out = String::from("({ ");
+                for (index, arg) in args {
+                    write!(out, "__auto_type a{id}_{index} = {}; ", self.expr(arg)).unwrap();
+                }
+                write!(out, "(row_{record}){{").unwrap();
+                for index in 0..args.len() {
+                    write!(out, "a{id}_{index},").unwrap();
+                }
+                out.push_str("}; })");
+                out
             }
             Kind::Field(obj, key) => format!("({}).m_{key}", self.expr(obj)),
             Kind::Var(n) => format!("v_{n}"),

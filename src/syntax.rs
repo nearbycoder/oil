@@ -117,6 +117,8 @@ pub enum Kind {
     Field(Box<Expr>, String),
     Ascribe(Type, Box<Expr>),
     Call(String, Vec<Expr>),
+    // Record id and (declaration index, value) pairs in source order.
+    Construct(usize, Vec<(usize, Expr)>),
     Bin(String, Box<Expr>, Box<Expr>),
     Not(Box<Expr>),
     Match(Box<Expr>, (String, Box<Expr>), (String, Box<Expr>)),
@@ -618,6 +620,73 @@ impl<'a> Parser<'a> {
             })?;
         Ok((enum_id, variant))
     }
+    fn field_label(&self) -> Option<Token<'a>> {
+        (ident(self.t()) && self.ts[self.i + 1].text == ":").then_some(self.ts[self.i])
+    }
+    fn construct(&mut self, id: usize, at: usize) -> Result<Kind> {
+        let mut seen = self
+            .field_label()
+            .map(|_| vec![false; self.records[id].fields.len()]);
+        let mut args = vec![];
+        while !self.eat(")") {
+            let index = match (self.field_label(), &mut seen) {
+                (None, None) => args.len(),
+                (Some(label), Some(seen)) => {
+                    self.i += 2;
+                    let Record { name, fields } = &self.records[id];
+                    let key = label.text;
+                    let Some(index) = fields.iter().position(|(n, _)| n == key) else {
+                        return Err(Error::new(
+                            label.at,
+                            "E023",
+                            format!("unknown field '{key}' in record '{name}'"),
+                        ));
+                    };
+                    if seen[index] {
+                        return Err(Error::new(
+                            label.at,
+                            "E023",
+                            format!("duplicate field '{key}' in record '{name}'"),
+                        ));
+                    }
+                    seen[index] = true;
+                    index
+                }
+                _ => {
+                    return Err(Error::new(
+                        self.at(),
+                        "E023",
+                        format!(
+                            "cannot mix labeled and positional fields in record '{}'",
+                            self.records[id].name
+                        ),
+                    ));
+                }
+            };
+            args.push((index, self.expr(1)?));
+            if !self.eat(",") {
+                self.need(")")?;
+                break;
+            }
+        }
+        if let Some(seen) = seen
+            && args.len() != seen.len()
+        {
+            let Record { name, fields } = &self.records[id];
+            let missing = fields
+                .iter()
+                .zip(seen)
+                .filter(|(_, present)| !present)
+                .map(|((key, _), _)| format!("'{key}'"))
+                .collect::<Vec<_>>();
+            return Err(Error::new(
+                at,
+                "E023",
+                format!("record '{name}' missing fields {}", missing.join(", ")),
+            ));
+        }
+        Ok(Kind::Construct(id, args))
+    }
     fn match_binding(&mut self) -> Result<String> {
         self.need("(")?;
         let binding = self.name()?;
@@ -783,10 +852,16 @@ impl<'a> Parser<'a> {
                 let name = self.name()?;
                 if !self.eat("(") {
                     Kind::Var(name)
+                } else if let Some(id) = self.records.iter().position(|r| r.name == name) {
+                    self.calls.insert(name);
+                    self.construct(id, at)?
                 } else {
                     self.calls.insert(name.clone());
                     let mut args = vec![];
                     while !self.eat(")") {
+                        if self.field_label().is_some() {
+                            return Err(self.err("field labels require a record constructor"));
+                        }
                         args.push(self.expr(1)?);
                         if !self.eat(",") {
                             self.need(")")?;

@@ -27,6 +27,7 @@ pub fn describe() -> Value {
             "with data = read(path, limit) { result } -> result needs { fs }",
             "while bool { unit } -> unit",
             "at(bytes, proven_index) -> u64[0..=255]",
+            "record Point(x: u64, y: u64); accepts Point(1, 2) or Point(y: 2, x: 1). Label every field exactly once or none. Expressions run in source order.",
             "enum Choice { Count(u64), Ready(bool) } declares a nominal type with one u64 or bool per variant",
             "match Choice.Count(42) { Choice.Count(n) { n } Choice.Ready(b) { 0 } } handles every variant exactly once"
         ],

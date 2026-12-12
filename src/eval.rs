@@ -142,6 +142,14 @@ impl<'a> Machine<'a> {
             Kind::Ascribe(_, x) => self.expr(x, vars, d)?,
             Kind::Unit => Unit,
             Kind::Var(name) => vars[name.as_str()].clone(),
+            Kind::Construct(id, args) => {
+                let fields = &self.module.records[*id].fields;
+                let mut row = Scope::new();
+                for (index, arg) in args {
+                    row.insert(&fields[*index].0, self.expr(arg, vars, d)?);
+                }
+                Row(row)
+            }
             Kind::Field(obj, key) => {
                 let Row(mut fields) = self.expr(obj, vars, d)? else {
                     return Err(internal());
@@ -276,14 +284,6 @@ impl<'a> Machine<'a> {
                     .iter()
                     .map(|arg| self.expr(arg, vars, d))
                     .collect::<Result<Vec<_>>>()?;
-                if let Some(record) = self.module.records.iter().find(|r| r.name == *name) {
-                    return Ok(Row(record
-                        .fields
-                        .iter()
-                        .map(|(key, _)| key.as_str())
-                        .zip(args)
-                        .collect()));
-                }
                 match (name.as_str(), args.as_slice()) {
                     ("http_request", [S(method), S(target), S(body)]) => {
                         Request(method, target, body)
