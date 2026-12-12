@@ -1,0 +1,31 @@
+use left;
+use right;
+
+/// Count 64-pixel map tiles intersecting the viewport [left, right).
+fn visible_tiles(left: u64, right: u64) -> u64 {
+    let first = first_tile(left);
+    let end = past_last_tile(right);
+    if left >= right { 0 } else {
+        if end > first { wrap_sub(end, first) } else { 0 }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    print(visible_tiles(60, 132))
+}
+
+fn test_aligned() -> bool {
+    visible_tiles(64, 128) == 1
+}
+
+fn test_clipped() -> bool {
+    visible_tiles(60, 132) == 3 && visible_tiles(3, 4) == 1
+}
+
+fn test_empty() -> bool {
+    visible_tiles(5, 5) == 0 && visible_tiles(7, 3) == 0
+}
+
+fn test_limit() -> bool {
+    visible_tiles(0, 18446744073709551615) == 288230376151711744
+}

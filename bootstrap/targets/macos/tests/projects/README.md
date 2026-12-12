@@ -20,7 +20,7 @@ python3 -IB bootstrap/targets/macos/tests/projects/verify.py --stage \
 
 Staging runs the Linux workflows and saves their test reports, session
 replies, diagnostic and proposed patch. It also uses the cross-compiler
-to produce the expected macOS check reports and eleven Mach-O images.
+to produce the expected macOS check reports and twelve Mach-O images.
 The [image verifier](../../verify.py) checks their layouts and page hashes.
 
 ## Run on the Mac
@@ -52,14 +52,14 @@ The Mac needs native ARM64 Python 3, the system Bash and file utilities,
 `codesign` and an executable temporary filesystem that supports hard links.
 The suite executes trusted code and needs no checkout on the Mac.
 The native run verifies the compiler signature, then checks signatures
-and byte equality against the Linux cross-builds for six helpers, four
+and byte equality against the Linux cross-builds for six helpers, five
 applications and one focused test runner.
 
 ## Coverage
 
 Each example must reproduce its checked-in lock, pass a locked check and
 full test run, publish an executable with the reported size and digest,
-and run successfully. The suite checks all 15 pure tests plus the
+and run successfully. The suite checks all 19 pure tests plus the
 following application behavior.
 
 | Example | Executable checks | Impact query |
@@ -68,6 +68,7 @@ following application behavior.
 | [Inventory](../../../../examples/inventory/) | Three locker states | `reserve` |
 | [Events](../../../../examples/events/) | 125 mixer replays | `on_click` |
 | [Frames](../../../../examples/frames/) | 10 binary inputs including malformed frames | `validate` |
+| [Tiles](../../../../examples/tiles/) | Two file-local edge functions and a focused test with both strict flags | `visible_tiles` |
 
 For each project, the suite computes the different agent and session
 digests independently. It compares agent impact and dependency results

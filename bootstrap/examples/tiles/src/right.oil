@@ -1,0 +1,8 @@
+// The right pixel is excluded. Round up without adding 63 to the input.
+private fn edge(pixel: u64) -> u64 {
+    if pixel % 64 == 0 { pixel / 64 } else { pixel / 64 + 1 }
+}
+
+fn past_last_tile(pixel: u64) -> u64 {
+    edge(pixel)
+}

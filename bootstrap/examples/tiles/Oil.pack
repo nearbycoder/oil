@@ -1,0 +1,5 @@
+root tiles
+package tiles
+  source src/left.oil
+  source src/main.oil
+  source src/right.oil

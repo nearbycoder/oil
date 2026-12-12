@@ -19,6 +19,7 @@ PROJECTS = {
     "inventory": (["src/locker.oil", "src/main.oil"], "reserve", 5),
     "events": (["src/mixer.oil", "src/main.oil"], "on_click", 4),
     "frames": (["src/protocol.oil", "src/main.oil"], "validate", 3),
+    "tiles": (["src/left.oil", "src/right.oil", "src/main.oil"], "visible_tiles", 4),
 }
 
 
@@ -198,6 +199,12 @@ class Workflow:
         assert build["checkTarget"] == self.host and direct["imageBytes"] == artifact["bytes"], build
         if name == "project":
             assert run(app, image) == b"Remaining stock: 12\n"
+        elif name == "tiles":
+            assert run(app, image) == b"3\n"
+            focused = self.project_report(app, "test", "--only", "test_clipped",
+                                          "--strict-borrows", "--must-use", "--timeout", "10")
+            assert focused["suite"]["tests"] == [row for row in suite["tests"]
+                                                  if row["name"] == "test_clipped"], focused
         elif name == "inventory":
             assert run(app, image) == (b"SKU 4012 locker 17 available 12 held 0\n"
                                        b"SKU 4012 locker 17 available 5 held 7\n"

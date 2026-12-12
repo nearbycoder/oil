@@ -1,0 +1,8 @@
+// A partial tile at the left edge is already visible.
+private fn edge(pixel: u64) -> u64 {
+    pixel / 64
+}
+
+fn first_tile(pixel: u64) -> u64 {
+    edge(pixel)
+}
