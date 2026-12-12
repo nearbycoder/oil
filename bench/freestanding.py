@@ -98,7 +98,7 @@ def participants(cases):
     return {"o" + blood[1:]: native for native, blood, *_ in cases.values()}
 
 
-def build_tools(work, lab, programs):
+def build_tools(work, lab, programs, *, source_lists=SOURCES):
     # Compile immutable copies of exactly the inputs whose hashes we publish.
     def copy_source(path):
         data = (BOOT / path).read_bytes()
@@ -126,7 +126,7 @@ def build_tools(work, lab, programs):
 
     sources = {}
     for program in programs:
-        sources[program] = {path: copy_source(path) for path in SOURCES[program]}
+        sources[program] = {path: copy_source(path) for path in source_lists[program]}
         subprocess.run(
             [compiler, "build", *sources[program], "-o", lab / program],
             env={},
