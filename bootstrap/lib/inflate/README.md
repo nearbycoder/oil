@@ -25,6 +25,8 @@ prefix may have been produced. The input is never modified.
 | 6 | Preset dictionary required |
 | 7 | Truncated input |
 | 8 | Unexpected trailing bytes |
+| 9 | Invalid Huffman tree or branch |
+| 10 | Distance outside available history or window |
 
-This first stage supports stored blocks. Run `./verify.sh` and set
+The decoder supports stored and fixed Huffman blocks. Run `./verify.sh` and set
 `QEMU_AARCH64` on x64 to compare the two seeds and execute both targets.

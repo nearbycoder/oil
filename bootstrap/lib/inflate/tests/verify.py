@@ -41,7 +41,7 @@ def main():
         run_test(Path(folder), "tests/bits.oil", [([], b"", b"", 0, b"")])
         run_test(Path(folder), "tests/trees.oil", [([], b"", b"", 0, b"")])
         run_test(Path(folder), "tests/matches.oil", [([], b"", b"", 0, b"")])
-        run_test(Path(folder), "tests/decode.oil", [*streams.stored_cases(), *streams.zlib_cases()])
+        run_test(Path(folder), "tests/decode.oil", [*streams.stored_cases(), *streams.zlib_cases(), *streams.fixed_cases()])
 
 
 if __name__ == "__main__":

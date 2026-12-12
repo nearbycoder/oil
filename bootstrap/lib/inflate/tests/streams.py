@@ -52,3 +52,18 @@ def zlib_cases():
     for cmf in (0x79, 0x88):
         header = bytes([cmf, -(cmf * 256) % 31])
         yield error(header + data[2:], 4, "zlib")
+
+
+def fixed_cases():
+    for data in (b"", b"AA", b"a" * 259, b"abc" * 8192, bytes(range(256)) * 64,
+                 b"an ordinary sentence repeated twice\n" * 2):
+        stream = raw(data, 6, zlib.Z_FIXED)
+        assert stream[0] & 6 == 2
+        yield success(stream, data)
+        yield error(stream[:-1], 7)
+        yield error(stream + b"\0", 8)
+    yield error(raw(b"abcd", 6, zlib.Z_FIXED), 2, "raw", "small")
+    yield error(raw(b"a" * 258, 6, zlib.Z_FIXED), 2, "raw", "small")
+    yield success(b"\x03\x00", b"")
+    # A length of three and distance one before any literal.
+    yield error(b"\x03\x02\x00", 10)
