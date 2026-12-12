@@ -539,7 +539,7 @@ verification dependencies for parts of the matrix.
 
 ## 6. Crude compatibility
 
-With Oil at `480db0b7` and Crude at `77ce9aab`, the [Wasm replay
+With Oil at `2e2fd1ef` and Crude at `77ce9aab`, the [Wasm replay
 test](../bootstrap/targets/wasm/verify-gallery.mjs) compared the trees and
 104,393,728 pixels of 80 demos and 200 walkthroughs for both the original
 and edited builds. The [event test](../bootstrap/tests/gallery/) checked
