@@ -1,0 +1,45 @@
+// Configuration: 0 count, 1 byte mode, 2 next argument.
+fn set(slot: u64, value: u64) -> unit needs { native } {
+    let saved = put_cell(slot, value);
+}
+
+fn fail(reason: bytes) -> unit needs { native, stderr } {
+    let message = write_error(reason);
+    process_exit(1)
+}
+
+fn decimal(word: bytes, start: u64) -> u64 needs { native, stderr } {
+    let end = len(word);
+    let first = if byte_or(word, start, 0) == 43 { wrap_add(start, 1) } else { start };
+    if first >= end { fail("ohead: missing count\n") };
+    fold i in range(wrap_sub(end, first)) with value = 0 {
+        let digit = wrap_sub(byte_or(word, wrap_add(first, i), 0), 48);
+        if digit > 9 { fail("ohead: invalid count\n") };
+        // GNU head clamps out-of-range positive counts to the largest u64.
+        if value > 1844674407370955161 { 18446744073709551615 } else {
+            sat_add(wrap_mul(value, 10), digit)
+        }
+    }
+}
+
+fn options() -> unit needs { native, args, stderr } {
+    set(0, 10);
+    for i in range(argc()) {
+        if i >= cell(2) {
+            let word = arg(i);
+            let key = byte_or(word, 1, 0);
+            if byte_or(word, 0, 0) != 45 || (key != 110 && key != 99) {
+                fail("ohead: expected -n or -c and a count\n")
+            };
+            set(1, if key == 99 { 1 } else { 0 });
+            if len(word) > 2 {
+                set(0, decimal(word, 2))
+            } else {
+                let next = wrap_add(i, 1);
+                if next >= argc() { fail("ohead: missing count\n") };
+                set(0, decimal(arg(next), 0));
+                set(2, wrap_add(next, 1))
+            }
+        }
+    }
+}

@@ -1,0 +1,4 @@
+fn main() -> unit needs { native, args, stdin, stdout, stderr } {
+    options();
+    prefix(cell(0), cell(1) == 1, 10)
+}

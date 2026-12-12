@@ -1,0 +1,55 @@
+// Slots 16..18 are scratch. The packed input block starts at byte 4096.
+fn smaller(a: u64, b: u64) -> u64 {
+    if a < b { a } else { b }
+}
+
+fn send(start: u64, size: u64) -> unit needs { native, stdout, stderr } {
+    match packed_write(start, size) {
+        ok(written) {}
+        err(code) { fail("ohead: write error\n") }
+    }
+}
+
+// Locate the end of the requested record in the final block. Count whole
+// spans first so a long prefix costs no per-record Oil calls.
+fn record_end(start: u64, size: u64, wanted: u64, sep: u64) -> u64 needs { native } {
+    set(17, start);
+    set(18, wanted);
+    let width = fold i in range(11) with span = size {
+        let left = span / 2;
+        let hits = packed_count(cell(17), left, sep);
+        if hits < cell(18) {
+            set(17, wrap_add(cell(17), left));
+            set(18, wrap_sub(cell(18), hits));
+            wrap_sub(span, left)
+        } else { left }
+    };
+    let mask = packed_mask(cell(17), width, sep);
+    let bits = fold j in range(wrap_sub(cell(18), 1)) with rest = mask {
+        rest & wrap_sub(rest, 1)
+    };
+    wrap_add(cell(17), wrap_add(trailing_zeros(bits), 1))
+}
+
+fn prefix(count: u64, by_byte: bool, sep: u64) -> unit needs { native, stdin, stdout, stderr } {
+    set(16, count);
+    while cell(16) > 0 {
+        let remaining = cell(16);
+        let capacity = if by_byte { smaller(remaining, 131072) } else { 131072 };
+        match packed_read(4096, capacity) {
+            ok(size) {
+                if size == 0 {
+                    set(16, 0)
+                } else {
+                    let hits = if by_byte { size } else { packed_count(4096, size, sep) };
+                    let end = if !by_byte && hits >= remaining {
+                        record_end(4096, size, remaining, sep)
+                    } else { wrap_add(4096, size) };
+                    send(4096, wrap_sub(end, 4096));
+                    set(16, sat_sub(remaining, hits))
+                }
+            }
+            err(code) { fail("ohead: read error\n") }
+        }
+    }
+}
