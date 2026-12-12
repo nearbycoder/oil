@@ -113,6 +113,62 @@ fn ae_delimiter(t: u64, k: u64) -> unit needs { native, stderr } {
     }
 }
 
+fn ae_operand(k: u64) -> bool {
+    (k >= 256 && k <= 259) || k == 41 || k == 93 || k == 267 || k == 268
+}
+
+fn ae_escape_char(c: u64) -> u64 {
+    fold i in range(7) with code = 0 {
+        if byte_or("abtnvfr", i, 0) == c { 7 + i } else { code }
+    }
+}
+
+// Decode into the original literal's cells. Escapes always take at
+// least as many source bytes as the number of decoded bytes written.
+fn ae_quoted(first: u64, quote: u64) -> u64 needs { native, stderr } {
+    ae_set(2300005,first);
+    while ae_byte() != quote {
+        let c = ae_byte();
+        ae_require(c != 0 && c != 10);
+        ae_inc(2300000);
+        if c == 92 {
+            let esc = ae_byte();
+            ae_require(esc != 0);
+            ae_inc(2300000);
+            let control = ae_escape_char(esc);
+            if esc != 10 {
+                if control != 0 { ae_set(cell(2300005),control) } else {
+                    if esc == 120 || (esc >= 48 && esc <= 55) {
+                        let base = if esc == 120 { 16 } else { 8 };
+                        let initial = if esc == 120 { 0 } else { wrap_sub(esc,48) };
+                        let from = cell(2300000);
+                        let number = fold i in range(2) with value = initial {
+                            let digit = hex_digit(ae_byte());
+                            if digit < base {
+                                ae_inc(2300000);
+                                wrap_add(wrap_mul(value,base),digit)
+                            } else { value }
+                        };
+                        ae_set(cell(2300005),if esc == 120 && from == cell(2300000) { esc } else { number & 255 })
+                    } else {
+                        if quote == 47 && esc != 47 {
+                            ae_set(cell(2300005),92);
+                            ae_inc(2300005)
+                        };
+                        ae_set(cell(2300005),esc)
+                    }
+                };
+                ae_inc(2300005)
+            }
+        } else {
+            ae_set(cell(2300005),c);
+            ae_inc(2300005)
+        }
+    };
+    ae_inc(2300000);
+    wrap_sub(cell(2300005),first)
+}
+
 fn ae_lex(program: bytes) -> u64 needs { native, stderr } {
     ae_require(len(program) <= 4096);
     ae_literal(2322000,program);
@@ -133,7 +189,11 @@ fn ae_lex(program: bytes) -> u64 needs { native, stderr } {
                 if c != 32 && c != 9 && c != 13 {
                     let t = cell(2300001);
                     let token = ae_token(t);
-                    let k = if ae_letter(c) {
+                    let quoted = c == 34 || (c == 47 && !ae_operand(ae_kind(wrap_sub(t,1))));
+                    let k = if quoted {
+                        ae_put(token,2,ae_quoted(first,c));
+                        if c == 34 { 258 } else { 259 }
+                    } else { if ae_letter(c) {
                         while ae_letter(ae_byte()) || ae_digit(ae_byte()) { ae_inc(2300000) };
                         ae_word(first,wrap_sub(cell(2300000),first))
                     } else {
@@ -144,10 +204,10 @@ fn ae_lex(program: bytes) -> u64 needs { native, stderr } {
                         } else {
                             if c == 10 { 59 } else { ae_operator(c,ae_byte()) }
                         }
-                    };
+                    } };
                     ae_set(token,k);
                     ae_put(token,1,first);
-                    ae_put(token,2,wrap_sub(cell(2300000),first));
+                    if !quoted { ae_put(token,2,wrap_sub(cell(2300000),first)) };
                     ae_delimiter(t,k);
                     ae_inc(2300001)
                 }
