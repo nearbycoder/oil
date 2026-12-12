@@ -299,7 +299,12 @@ def find_cases(folder):
     large.write_bytes(b"x" * (4194304 - 2) + "π".encode())
     oversize = folder / "oversize.bin"
     oversize.write_bytes(b"x" * 4194305)
+    special = folder / "unassigned.bin"
+    special.write_bytes("a\u0378".encode())
     cases = [
+        (["gc", "Cs", special], b"", b"", 1, b""),
+        (["sc", "Unknown", special], b"1\n", b"", 0, b""),
+        (["scx", "Zzzz", special], b"1\n", b"", 0, b""),
         (["gc"], b"", b"", 2, b"expected KIND VALUE FILE, got arguments 1\n"),
         (["gc", "Lu", folder / "absent.bin"], b"", b"", 2, b"file read error 2\n"),
         (["gc", "Lu", damaged], b"", b"", 2, b"invalid UTF-8 at byte 1\n"),
@@ -316,6 +321,41 @@ def find_cases(folder):
         offsets = [len(text[:i].encode()) for i, c in enumerate(text) if c in selected]
         expected = "".join(f"{offset}\n" for offset in offsets).encode()
         cases.append(([kind, value, valid], expected, b"", 0 if offsets else 1, b""))
+    return cases
+
+
+def rg_cases(folder, oracle):
+    """Optional native comparison on stable code points shared by both versions."""
+    text = ("AaΣπь雪アーひ𐐨€£\x02\t_0٠¹Ⅳ⛄🙂![]()—“”\u200c\u200d\u200e\u0301\u20dd"
+            "\u093e\u0903\u2028\u2029\u0378\ue000\u02b0\u01c5\uffff")
+    path = folder / "native.txt"
+    path.write_bytes(text.encode())
+    # rg 16 omits the surrogate category and the Unknown script. The
+    # checked-in UCD includes both. Exercise those in find_cases instead.
+    categories = [row.split()[0] for row in (HERE / "unicode/category.aliases").read_text().splitlines()]
+    categories.remove("Cs")
+    cases = []
+    for kind, values in (
+        ("gc", categories),
+        ("sc", "Greek Latin Cyrillic Hebrew Hiragana Katakana Common Inherited Han".split()),
+        ("scx", "Grek Latn Cyrl Hebr Hira Kana Zyyy Zinh Hani".split()),
+        ("", ("Alphabetic Uppercase Lowercase White_Space XID_Start XID_Continue Default_Ignorable_Code_Point "
+              "Math Pattern_Syntax Pattern_White_Space Join_Control Emoji Extended_Pictographic").split()),
+    ):
+        for value in values:
+            query = f"{kind}={value}" if kind else value
+            native = subprocess.run([oracle, "--no-config", "--color", "never", "--only-matching",
+                                     "--byte-offset", r"\p{" + query + "}"],
+                                    input=text.encode(), capture_output=True, timeout=10)
+            if native.returncode not in (0, 1) or native.stderr:
+                raise AssertionError((query, native.returncode, native.stderr))
+            expected = bytearray()
+            for line in native.stdout.split(b"\n"):
+                if line:
+                    offset, _, match = line.partition(b":")
+                    assert offset.isdigit() and len(match.decode()) == 1, (query, line)
+                    expected.extend(offset + b"\n")
+            cases.append(([kind, value, path], expected, b"", native.returncode, b""))
     return cases
 
 
@@ -434,8 +474,14 @@ def main():
         check_program(folder, "fold", ["unicode/fold_data"], [([], fold, b"", 0, b"")])
         check_program(folder, "identifier", ["codec", "validate", "unicode/technical", "identifier"],
                       identifier_cases(folder))
+        searches = find_cases(folder)
+        if oracle := os.environ.get("UTF8_RG"):
+            native = rg_cases(folder, oracle)
+            searches.extend(native)
         check_program(folder, "find", ["codec", "validate", "unicode/classify"] + QUERIES,
-                      find_cases(folder), "examples")
+                      searches, "examples")
+        if oracle:
+            print(f"Matched ripgrep offsets and exit statuses on {len(native)} Unicode queries")
         check_program(folder, "names", NAMES, name_cases(folder))
         check_program(folder, "property", ["unicode/classify"] + QUERIES, [([], b"", b"", 0, b"")])
         extensions = (HERE / "unicode/extensions.sha256").read_text().strip()

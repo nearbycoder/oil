@@ -336,6 +336,13 @@ Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to run the other
 architecture through its user-mode emulator. With both seeds running,
 the tests compare each target's executable bytes across compilers.
 
+Optionally run `UTF8_RG="$(command -v rg)" ./verify.sh` for 68 property
+comparisons with ripgrep on a shared mixed-script fixture. The search
+example follows the full pinned Unicode categories and scripts. It accepts
+`gc=Cs`, `sc=Unknown` and `scx=Zzzz`, which ripgrep 16.0.0 rejects. These
+three cases have separate Oil tests. Well-formed UTF-8 can never match
+a surrogate.
+
 Run `python3 tests/benchmark.py` for a native validation microbenchmark.
 Pass `--baseline path/to/earlier/validate.oil` for an interleaved comparison
 using the same codec and seed. The JSON contains raw wall times and medians
