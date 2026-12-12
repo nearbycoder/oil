@@ -1,0 +1,69 @@
+// Fields 11..12 hold the raw comment span. Fields 13..14 hold a packed
+// pointer and byte count for the normalized text. Parenthesis links are
+// unused after parsing, so odoc can reuse their storage for those bytes.
+// Every normalized byte consumes at least one distinct source byte.
+fn horizontal(c: u64) -> bool { c == 32 || c == 9 || c == 13 }
+fn indentation(at: u64, limit: u64) -> u64 needs { native } {
+    set(61, at);
+    while cell(61) < limit && horizontal(src(cell(61))) { inc(61) };
+    cell(61)
+}
+fn trim_cr(end: u64, begin: u64) -> u64 needs { native } {
+    if end > begin && src(wrap_sub(end, 1)) == 13 { wrap_sub(end, 1) } else { end }
+}
+// Walk back over full comment lines, never crossing a source file
+// boundary, a blank line or the trailing comment of another declaration.
+fn comment_span(d: u64) -> unit needs { native } {
+    let t = get(d, 1);
+    let record = token(t);
+    let base = cell(file(get(record, 4)));
+    let line = wrap_sub(start(t), wrap_sub(get(record, 3), 1));
+    if indentation(line, start(t)) == start(t) {
+        set(62, line);
+        while cell(62) > base {
+            let end = wrap_sub(cell(62), 1);
+            set(62, end);
+            while cell(62) > base && src(wrap_sub(cell(62), 1)) != 10 {
+                set(62, wrap_sub(cell(62), 1))
+            };
+            let first_byte = indentation(cell(62), end);
+            if wrap_add(first_byte, 1) < end && src(first_byte) == 47 && src(wrap_add(first_byte, 1)) == 47 {
+                put(d, 11, first_byte);
+                if get(d, 12) == 0 { put(d, 12, trim_cr(end, first_byte)) }
+            } else {
+                set(62, base)
+            }
+        }
+    }
+}
+fn normalize(d: u64) -> unit needs { native } {
+    let limit = get(d, 12);
+    let at = cell(60);
+    put(d, 13, at);
+    set(63, get(d, 11));
+    while cell(63) < limit {
+        let begin = cell(63);
+        let end = wrap_sub(packed_find(wrap_add(begin, 8192), wrap_sub(limit, begin), 10), 8192);
+        let stop = trim_cr(end, begin);
+        let prefix = wrap_add(indentation(begin, stop), 2);
+        let extra = prefix < stop && (src(prefix) == 47 || src(prefix) == 33);
+        let content = if extra { wrap_add(prefix, 1) } else { prefix };
+        let p = if content < stop && src(content) == 32 { wrap_add(content, 1) } else { content };
+        let n = packed_copy(cell(60), wrap_add(8192, p), wrap_sub(stop, p));
+        set(60, wrap_add(cell(60), n));
+        if end != limit {
+            let newline = packed_set(cell(60), 10);
+            inc(60)
+        };
+        set(63, wrap_add(end, 1))
+    };
+    put(d, 14, wrap_sub(cell(60), at))
+}
+fn comments() -> unit needs { native } {
+    set(60, 28000000);
+    for i in range(cell(8)) {
+        let d = decl(i);
+        comment_span(d);
+        normalize(d)
+    }
+}

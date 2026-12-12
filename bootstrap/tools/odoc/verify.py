@@ -37,4 +37,22 @@ assert all(f["exported"] for f in lib["functions"])
 assert [f["name"] for f in lib["functions"]][-2:] == ["parse_decimal", "parse_hex"]
 assert lib["functions"][-1]["location"]["file"] == 1
 assert docs(b"", "--all", "oil.oil")["matched"] > 100
+comments = (' \t// A "quote" and a slash \\\r\n'
+            '\t/// line two\r\n'
+            '//\r\n'
+            '  //! Español\t🇪🇸\r\n'
+            '  export fn localized()->unit{} // trailing note\r\n'
+            'export fn bare()->unit{}\n'
+            '// detached\n\nexport fn empty()->bytes{"// skip"}').encode()
+a, b, c = docs(comments)["functions"]
+assert a["doc"] == 'A "quote" and a slash \\\nline two\n\nEspañol\t🇪🇸'
+assert comments[a["docStart"]:a["docEnd"]] == comments[2:comments.index(b"\r\n  export")]
+assert b["doc"] is None and c["doc"] is None
+assert docs(b"//\nexport fn f()->unit{}")["functions"][0]["doc"] == ""
+assert lib["functions"][0]["doc"].startswith("ASCII predicates")
+with tempfile.TemporaryDirectory() as d:
+    a, b = Path(d)/"a.oil", Path(d)/"b.oil"
+    a.write_text("// alone")
+    b.write_text("export fn no_leak()->unit{}")
+    assert docs(b"", a, b)["functions"][0]["doc"] is None
 print(f"Verified odoc on {command[-1]}")

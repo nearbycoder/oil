@@ -1,3 +1,27 @@
+fn json_comment(d: u64) -> unit needs { native, stdout } {
+    out(",\"doc\":");
+    if get(d, 12) == 0 {
+        out("null")
+    } else {
+        out_byte(34);
+        for i in range(get(d, 14)) {
+            let c = packed_get(wrap_add(get(d, 13), i));
+            if c < 32 {
+                out("\\u00");
+                out_byte(byte_or("0123456789abcdef", c / 16, 0));
+                out_byte(byte_or("0123456789abcdef", c % 16, 0))
+            } else {
+                if c == 34 || c == 92 { out_byte(92) };
+                out_byte(c)
+            }
+        };
+        out_byte(34);
+        out(",\"docStart\":");
+        number(get(d, 11));
+        out(",\"docEnd\":");
+        number(get(d, 12))
+    }
+}
 // Retain the same name, parameter and source coordinates as oindex.
 fn doc_function(d: u64) -> unit needs { native, stdout } {
     out("{\"name\":");
@@ -10,6 +34,7 @@ fn doc_function(d: u64) -> unit needs { native, stdout } {
     out(",\"end\":");
     number(wrap_add(start(get(d, 3)), 1));
     function_fields(d);
+    json_comment(d);
     out("}")
 }
 fn docs_json() -> unit needs { native, args, stdout } {

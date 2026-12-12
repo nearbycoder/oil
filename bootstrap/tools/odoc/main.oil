@@ -2,6 +2,7 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     doc_options();
     inputs();
     parse();
+    comments();
     docs_json();
     flush()
 }
