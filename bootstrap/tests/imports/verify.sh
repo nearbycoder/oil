@@ -83,6 +83,10 @@ for opener, closer in [("{", "}"), ("(", ")"), ("[", "]")]:
         assert diagnostic["file"] == str(helper), diagnostic
         assert diagnostic["byte"] == helper.read_bytes().rindex(opener.encode()), diagnostic
         assert diagnostic["line"] == 2 and diagnostic["column"] == body.rindex(opener) + 1
+        for paths in [(helper, caller), (caller, helper)]:
+            explicit = check(*paths, status=2)
+            assert explicit["file"] == str(helper) and explicit["message"] == "unclosed " + opener, explicit
+            assert explicit["byte"] == diagnostic["byte"], explicit
 
 caller = source("caller", "use helper;fn main()->unit{}")
 for body, message in [("fn price()->u64{(7}", "mismatched delimiter"),

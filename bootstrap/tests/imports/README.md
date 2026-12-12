@@ -34,6 +34,8 @@ and `model` in file mode. Standard input has no import resolver.
 * Imports must balance braces, parentheses and square brackets in each
   file. The compiler points to the unmatched opening delimiter in that
   file. A closing delimiter in its caller cannot finish the expression.
+  Command-line fragments can still share a function. If another file
+  imports a fragment, it must balance independently in either input order.
 * JSON diagnostics preserve each file's original byte, line and column.
   For `combinedByte` and `sourceBytes`, explicit files come first, followed
   by dependencies in discovery order. Each separator costs one byte. The

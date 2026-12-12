@@ -4266,7 +4266,8 @@ fn sim_driver() -> unit needs { native, args, stdout } {
 // unused tail of the ELF buffer in depth-first order, so dependencies are
 // checked first and an entry file's model still comes last. A descriptor
 // holds argv index, directory length, name position and length, source end,
-// next and past-last token, DFS parent (0 unseen, self root, 65535 done), bucket link.
+// next and past-last token, DFS parent (0 unseen, self root, 65534 copied
+// command-line fragment, 65535 complete module), bucket link.
 fn module_bucket(d: u64) -> u64 needs { native, args } {
     let hash = fold i in range(module_length(d)) with h = 5381 {
         add(mul(h, 33), module_byte(d, i))
@@ -4425,6 +4426,22 @@ fn module_delimiter(entry: u64, depth: u64) -> u64 needs { native, args, stdout 
     }
 }
 
+fn finish_module(d: u64, copy: bool, validate: bool) -> unit needs { native, args, stdout } {
+    let t = getn(d, 5);
+    let end = getn(d, 6);
+    let depth = fold i in range(sub(end, t)) with n = 0 {
+        let entry = cell(token(add(t, i)));
+        if copy { put(3000000, cell(84), entry); inc(84) };
+        // Only one-byte punctuation tokens can be delimiters.
+        if validate && (entry & 67108863) == 33554433 { module_delimiter(entry, n) } else { n }
+    };
+    if depth != 0 {
+        let p = getn(1930000, sub(depth, 1));
+        let c = packed_get(p);
+        stop(if c == 123 { "unclosed {" } else { if c == 40 { "unclosed (" } else { "unclosed [" } }, sub(p, 10000))
+    };
+}
+
 fn visit_module() -> unit needs { native, args, fs, stdin, stdout } {
     let id = cell(83);
     let d = module_slot(id);
@@ -4437,28 +4454,26 @@ fn visit_module() -> unit needs { native, args, fs, stdin, stdout } {
         put(d, 5, add(t, 3));
         let child = dependency(d, name);
         let state = getn(module_slot(child), 7);
-        require(state == 0 || state == 65535, "cyclic import", sub(pos(name), 10000));
+        require(state == 0 || state >= 65534, "cyclic import", sub(pos(name), 10000));
+        if state == 65534 {
+            // An earlier explicit input is now also a dependency. Check its
+            // original token range once without adding a second copy.
+            finish_module(module_slot(child), false, true);
+            put(module_slot(child), 7, 65535)
+        };
         if state == 0 {
             put(module_slot(child), 7, id);
             set(83, child)
         }
     } else {
         if t < end { mark_records(t, add(cursor(), cell(84))) };
-        let depth = fold i in range(sub(end, t)) with n = 0 {
-            let entry = cell(token(add(t, i)));
-            put(3000000, cell(84), entry);
-            inc(84);
-            // Only one-byte punctuation tokens can be delimiters.
-            if (entry & 67108863) == 33554433 { module_delimiter(entry, n) } else { n }
-        };
-        if depth != 0 {
-            let p = getn(1930000, sub(depth, 1));
-            let c = packed_get(p);
-            stop(if c == 123 { "unclosed {" } else { if c == 40 { "unclosed (" } else { "unclosed [" } }, sub(p, 10000))
-        };
         let parent = getn(d, 7);
+        // Multiple explicit inputs can split a function. Imported files
+        // must balance independently, even if also listed on the command line.
+        let fragment = parent == id && sub(cell(81), cell(80)) > 1;
+        finish_module(d, true, !fragment);
         set(83, if parent == id { 0 } else { parent });
-        put(d, 7, 65535)
+        put(d, 7, if fragment { 65534 } else { 65535 })
     }
 }
 
