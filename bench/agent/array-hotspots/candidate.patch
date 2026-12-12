@@ -1,0 +1,30 @@
+--- a/bootstrap/oil.oil
++++ b/bootstrap/oil.oil
+@@ -3078,7 +3078,15 @@
+         if is_record(ty) || is_fixed_array(ty) {
+             shift_payload(ty, false);
+             reserve_fields(ty);
+-            store_product(slot, ty)
++            // A whole arm returning its array binding can keep the untagged
++            // payload in registers. Mark just this read with a non-frame slot
++            // (64..127), distinct from locals and parameters. Check the body
++            // normally, including the binding and its local capacity.
++            if is_fixed_array(ty) && at_word("{") && same(name, add(cursor(), 1)) &&
++                is_at(add(cursor(), 2), "}") {
++                set(56, add(cursor(), 1));
++                set(57, add(64, slot))
++            } else { store_product(slot, ty) }
+         } else { local(slot, true) }
+     };
+     block(f(15))
+@@ -5473,7 +5481,9 @@
+         let slot = getn(v, 2);
+         let ty = getn(v, 1);
+         if is_callback(ty) { stop("callback requires a call or callback parameter", sub(pos(t), 10000)) };
+-        if is_product(ty) { load_product(slot, ty) } else {
++        if is_product(ty) {
++            if t != cell(56) || add(64, slot) != cell(57) { load_product(slot, ty) }
++        } else {
+             if t != cell(56) || slot != cell(57) { local(slot, false) }
+         };
+         let actual = put_cell(9, ty);
