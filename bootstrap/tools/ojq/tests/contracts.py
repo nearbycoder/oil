@@ -116,6 +116,9 @@ def verify(executable, runner):
         compare(["-R", ".", "left", "-"], b"\n\n")
         compare(["-R", ".", "left", "blank"])
         compare(["-Rc", ".", "left", "-", "right"], b"x" * 70000)
+        compare(["-Rr", "."], b"x" * 65535 + b"\n" + b"a" * 131072 + b"\n")
+        compare(["-Rsc", "."], b"a" * 65536 + b"\0\r\tb\n" + b"x" * 65537)
+        compare(["-R", "."], b'\\\x7f"\x1f' * 4000)
         compare(["--bad-option", "."], b"0")
         compare(["-rsz", "."], b"true")
 

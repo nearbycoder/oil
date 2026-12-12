@@ -349,6 +349,32 @@ fn j_source() -> bool needs { native, fs, args, stdin } {
     }
 }
 
+// Copy one control-free ASCII span with a single arena allocation. The
+// scan stops before non-ASCII, LF or the page boundary, whichever comes first.
+fn j_raw_span() -> unit needs { native } {
+    let from = wrap_add(256, cell(0));
+    let count = wrap_sub(cell(1), cell(0));
+    let size = wrap_sub(packed_find_special(from, count, 0), from);
+    let start = j_alloc(size);
+    for i in range(size) {
+        let stored = put_cell(wrap_add(start, i), packed_get(wrap_add(from, i)));
+    };
+    j_set(0, wrap_add(cell(0), size))
+}
+
+fn j_raw_text(line: bool) -> unit needs { native, stdin } {
+    while j_peek() != 256 && (!line || j_peek() != 10) {
+        let c = j_peek();
+        if c >= 32 && c < 128 {
+            j_raw_span()
+        } else {
+            if c == 10 { j_inc(12082) };
+            j_append(c);
+            j_inc(0)
+        }
+    }
+}
+
 // The scanner represents EOF with 256. NUL and carriage returns are
 // data. An unfinished line continues into the next source until LF.
 fn j_raw_line() -> u64 needs { native, args, fs, stdin } {
@@ -358,10 +384,7 @@ fn j_raw_line() -> u64 needs { native, args, fs, stdin } {
         let text = j_alloc(1);
         j_set(12087, 1);
         while cell(12087) != 0 {
-            while j_peek() != 256 && j_peek() != 10 {
-                j_append(j_peek());
-                j_inc(0)
-            };
+            j_raw_text(true);
             if j_eat(10) {
                 j_inc(12082);
                 j_set(12087, 0)
@@ -376,13 +399,7 @@ fn j_raw_line() -> u64 needs { native, args, fs, stdin } {
 fn j_collect() -> u64 needs { native, fs, args, stdin } {
     if (cell(8) & 32) != 0 {
         let text = j_alloc(1);
-        while j_source() {
-            while j_peek() != 256 {
-                if j_peek() == 10 { j_inc(12082) };
-                j_append(j_peek());
-                j_inc(0)
-            }
-        };
+        while j_source() { j_raw_text(false) };
         j_scalar(4, j_end_text(text))
     } else {
         let docs = j_empty(5);
