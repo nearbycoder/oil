@@ -1069,13 +1069,14 @@ python3 -IB bootstrap/targets/windows/verify-ssh.py WINDOWS_HOST
 ```
 
 The [runner](verify-ssh.py) builds a fresh test bundle on Linux, adds
-the [portable cases](../../tests/portable/windows.py) and sends it via
+the [portable cases](../../tests/portable/windows.py) and the
+[JSON diagnostics](../../tests/pe-json/windows.py), and sends it via
 SFTP. The Windows SSH and SFTP sessions must use the same user profile
-with SFTP starting at its root. It needs Windows PowerShell, tar.exe,
+with SFTP starting at its root. It needs Windows PowerShell, .NET ZIP support,
 cmd.exe, findstr.exe and fc.exe. No compiler installation is needed.
 
 The runner compares the archive SHA-256 before extraction. It checks
-both command exit codes and the two expected completion lines. It
+all three command exit codes and their expected completion lines. It
 removes its random directory under the user's local temporary directory
 on success or failure. If disconnected during cleanup, use the directory
 name in the SFTP log to inspect any remaining files.

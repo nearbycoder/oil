@@ -8,8 +8,8 @@ import re
 import runpy
 import secrets
 import subprocess
-import tarfile
 import tempfile
+import zipfile
 
 
 HERE = Path(__file__).resolve().parent
@@ -24,6 +24,7 @@ def run_suite(host, suite):
     runpy.run_path(str(HERE.parents[1] / "tests/portable/windows.py"))["prepare"](suite)
     portable = (suite / "portable/verify-portable.cmd").read_bytes()
     report, = re.findall(rb"^echo (windows-x64: \d+ executed, \d+ rejected)\r?$", portable, re.M)
+    json_report = runpy.run_path(str(HERE.parents[1] / "tests/pe-json/windows.py"))["prepare"](suite)
     name = "AppData/Local/Temp/oil-check-" + secrets.token_hex(16)
     ssh = ["ssh", "-T", *OPTIONS, host, "powershell.exe -NoProfile -NonInteractive -Command -"]
     sftp = ["sftp", "-b", "-", *OPTIONS, host]
@@ -38,27 +39,32 @@ def run_suite(host, suite):
         return result.stdout.splitlines()
 
     with tempfile.TemporaryDirectory() as tmp:
-        archive = Path(tmp) / "suite.tar.gz"
-        with tarfile.open(archive, "w:gz") as tar:
-            tar.add(suite, arcname="suite")
+        # Windows tar.exe can skip non-ASCII names on a redirected console.
+        # ZIP records names as UTF-8, which .NET decodes without a console.
+        archive = Path(tmp) / "suite.zip"
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
+            for entry in sorted(suite.rglob("*")):
+                bundle.write(entry, Path("suite") / entry.relative_to(suite))
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         subprocess.run(sftp, input=f"mkdir {name}\n".encode(), check=True, timeout=30)
         try:
-            subprocess.run(sftp, input=f"put suite.tar.gz {name}/\n".encode(),
+            subprocess.run(sftp, input=f"put suite.zip {name}/\n".encode(),
                            cwd=tmp, check=True, timeout=120)
             lines = remote(f"""
 if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {{ throw 'Requires Windows x64' }}
 Set-Location -LiteralPath $dir
 cmd.exe /d /c ver
-if ((Get-FileHash suite.tar.gz -Algorithm SHA256).Hash -ne '{digest}') {{ throw 'Bundle mismatch' }}
-tar.exe -xzf suite.tar.gz
-if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}
+if ((Get-FileHash suite.zip -Algorithm SHA256).Hash -ne '{digest}') {{ throw 'Bundle mismatch' }}
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $dir 'suite.zip'), $dir)
 Set-Location suite
 cmd.exe /d /c verify.cmd
 if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}
 cmd.exe /d /c portable\\verify-portable.cmd
+if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}
+cmd.exe /d /c pe-json\\verify-json.cmd
 exit $LASTEXITCODE""")
-            if lines.count(expected) != 1 or lines.count(report) != 1:
+            if any(lines.count(line) != 1 for line in (expected, report, json_report)):
                 raise RuntimeError("Missing Windows suite confirmation")
         finally:
             lines = remote("""

@@ -230,7 +230,10 @@ class Plan:
         elif path == "bootstrap/targets/wasm/verify.mjs":
             for name, argv in wasm_calls((self.root / path).read_text()):
                 self.record(resolve(posixpath.dirname(path), name), argv, guards, path, stack + (path,))
-        elif path in HELPERS or path in ("bootstrap/agent/profile/verify.py", "bootstrap/tests/local/listener.py"):
+        elif path in HELPERS or path in (
+            "bootstrap/agent/profile/verify.py", "bootstrap/tests/local/listener.py",
+            "bootstrap/tests/pe-json/verify.py",
+        ):
             for name, argv in python_calls(path, (self.root / path).read_text()):
                 self.record(resolve(posixpath.dirname(path), name), argv, guards, path, stack + (path,))
 

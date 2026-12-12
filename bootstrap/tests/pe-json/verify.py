@@ -156,6 +156,14 @@ def verify(tmp, hosts, wine):
         exe = generated
         exercise(tmp, host, native, pe, references, reports)
     print(f"oil-pe.exe: {exe.stat().st_size} bytes, SHA-256 {hashlib.sha256(exe.read_bytes()).hexdigest()}")
+    # Exercise staging even on builders without a Windows host or Wine.
+    shutil.copyfile(exe, tmp / "oil-pe.exe")
+    subprocess.run([sys.executable, "-IB", HERE / "windows.py", tmp], check=True)
+    for case in cases():
+        if not case.unix_only:
+            staged = tmp / "pe-json" / case.name / "expected.bin"
+            if staged.read_bytes() != reports[case.name][0]:
+                raise AssertionError(f"{case.name}: staged Windows report differs from PE checker")
     if not wine:
         print("SKIP Windows x64 execution (set WINE)")
         return

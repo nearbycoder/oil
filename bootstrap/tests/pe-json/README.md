@@ -22,6 +22,40 @@ once and runs the rebuilt executable on 57 cases. The remaining case
 uses a Unix filename containing quotes, a backslash and control bytes.
 Wine coverage does not establish behavior on Windows hardware.
 
+## Replay on Windows x64
+
+From Linux, use the [Windows SSH runner](../../targets/windows/README.md#native-windows-verification-over-ssh)
+with a configured host alias.
+
+```sh
+python3 -IB bootstrap/targets/windows/verify-ssh.py WINDOWS_HOST
+```
+
+The runner adds [the 57 portable JSON cases](windows.py) to the Windows
+and portable suites. Before upload, the Linux PE generator must reproduce
+the bundled compiler. Its reports must pass the same checks against
+the marked sources and expected messages as the local verifier.
+
+On Windows, each case runs from its own directory with the same relative
+paths, including spaces and Unicode. The replay checks exit status, empty
+stderr and byte-for-byte agreement with the Linux PE reports. It also
+rebuilds the six accepted inputs and compares the executable bytes.
+The SSH runner requires all three suites to exit successfully and print
+their completion lines.
+
+To prepare just the Windows bundle and JSON replay for manual testing,
+choose a fresh directory on Linux.
+
+```sh
+bootstrap/targets/windows/verify.sh --bundle oil-windows-tests
+python3 -IB bootstrap/tests/pe-json/windows.py oil-windows-tests
+```
+
+Copy the directory to Windows and run `pe-json\verify-json.cmd` from
+its root in Command Prompt. Expect `PE JSON: 6 successes, 51 rejections`.
+On failure, inspect `pe-json\actual` and remove that directory before
+retrying.
+
 ## What the comparison checks
 
 The [58 cases](cases.py) have independent expectations. The runner removes
