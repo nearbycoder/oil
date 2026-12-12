@@ -1,0 +1,26 @@
+const MAX: u64 = 18446744073709551615;
+
+fn mark(value: u64) -> u64 needs { stdout } {
+    write(value);
+    write(" ");
+    value
+}
+
+fn fetch(ids: [u64; 3], at: u64) -> result needs { stdout } {
+    let key = try array_get(ids, at);
+    array_get(array_with([mark(1), mark(2)], 0, mark(42)), mark(key))
+}
+
+fn show(value: result) -> unit needs { stdout } {
+    match value {
+        ok(n) { write("ok "); print(n) }
+        err(i) { write("miss "); print(i) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let ids = [0, 1, MAX];
+    for i in range(4) { show(fetch(ids, i)) };
+    show(array_get(ids, 2));
+    show(array_get(ids, 4294967296))
+}

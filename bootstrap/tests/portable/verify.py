@@ -13,6 +13,9 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 GOOD = {
+    "indexed": (b"1 2 42 0 ok 42\n1 2 42 1 ok 2\n"
+                b"1 2 42 18446744073709551615 miss 18446744073709551615\n"
+                b"miss 3\nok 18446744073709551615\nmiss 4294967296\n"),
     "signed": (b"-3 -2\n3 2\n-4611686018427387904 0\n-1\n"
                b"-9223372036854775808\n9223372036854775807\n"),
     "signed-guards": b"-6\n10\n-1\n-1\n",
@@ -38,6 +41,10 @@ GOOD = {
                         b"9223372036854775807\n3\n1 empty\n3 42\n3 12\n"),
 }
 BAD = {
+    "array index must be u64": "fn f()->result{array_get([1],false)}",
+    "expected an array": "fn f()->result{array_get(42,0)}",
+    "array index out of bounds": "fn f()->u64{[1][1]}",
+    "unknown constant": "fn f(i:u64)->[u64;1]{array_with([1],i,42)}",
     "division by zero": "fn f(x:u64)->u64{7/x}",
     "addition overflow": "fn f(x:u64)->u64{x+1}",
     "argument outside declared range": "fn f()->u64{g(7)} fn g(x:u64[0..=6])->u64{x}",
