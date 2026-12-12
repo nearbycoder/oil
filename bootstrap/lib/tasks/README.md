@@ -230,14 +230,13 @@ both Linux targets with maps and runs the host. Set `QEMU_AARCH64` on x64 or
 `QEMU_X86_64` on ARM64 to an absolute emulator path to execute both
 seeds and both targets and compare images and maps byte for byte.
 
-The base suite and file search build with `--strict-borrows --must-use`.
+All suites and examples build with `--strict-borrows --must-use`.
 The [delivery tests](tests/tasks.oil) pass successful and failed reads
 from a borrowed slice. The checker rejects a write during the loan,
 an unread delivery status and a helper that can return before reading
-the step result. The scope suite and lookup example use `--strict-borrows`.
-Adding `--must-use` to those bundles currently reports an unread
-`outcome` on the failed loan release path in
-[`own_finish`](../owned/owner.oil), even though neither calls it.
+the step result. The scope suite and lookup example include
+[owned storage](../owned/owner.oil), which consumes the operation result
+even when releasing the loan fails.
 
 The suite checks capability and type diagnostics, storage limits, stale
 handles, fairness, timer ties, failed and cancelled tasks, scoped release

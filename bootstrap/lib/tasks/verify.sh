@@ -11,9 +11,7 @@ trap 'rm -rf "$d"' EXIT
 host_seed="../../seeds/oil-$host"
 guest_seed="../../seeds/oil-$guest"
 core=(--strict-borrows --must-use tasks.oil)
-# The optional adapter pulls in owned/owner.oil, whose own_finish still
-# leaves its outcome unread on a failed own_end.
-scope=(--strict-borrows tasks.oil ../owned/table.oil ../owned/owner.oil scope.oil)
+scope=("${core[@]}" ../owned/table.oil ../owned/owner.oil scope.oil)
 suite_sources=(tests/tasks.oil tests/replay.oil tests/main.oil)
 
 reject_caller() {

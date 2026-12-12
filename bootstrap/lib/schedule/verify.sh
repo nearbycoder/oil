@@ -12,9 +12,7 @@ host_seed="../../seeds/oil-$host"
 guest_seed="../../seeds/oil-$guest"
 lib=(../tasks/tasks.oil ../deadline/deadline.oil schedule.oil)
 core=(--strict-borrows --must-use "${lib[@]}")
-# The optional adapter pulls in owned/owner.oil, whose own_finish still
-# leaves its outcome unread on a failed own_end.
-scope=(--strict-borrows "${lib[@]}" ../owned/table.oil ../owned/owner.oil ../tasks/scope.oil scope.oil)
+scope=("${core[@]}" ../owned/table.oil ../owned/owner.oil ../tasks/scope.oil scope.oil)
 checks=(../deadline/tests/assert.oil tests/check.oil)
 
 reject() {

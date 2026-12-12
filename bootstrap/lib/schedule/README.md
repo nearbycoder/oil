@@ -219,18 +219,15 @@ park a new job and promote just one due timer per credit.
 ## Verify
 
 Run `bootstrap/lib/schedule/verify.sh` from the repository root. It builds
-both Linux targets with `--strict-borrows` and `--map` and runs the host.
+both Linux targets with `--strict-borrows --must-use` and `--map` and runs the host.
 Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to an absolute
 emulator path to run both targets and compare images and maps from both
 seeds byte for byte.
 
-The core, capacity and replay suites also enable `--must-use`. The
-checker rejects missing effects, incorrect handle and payload types,
+The checker rejects missing effects, incorrect handle and payload types,
 out-of-range fields, dropped delivery results, early returns that
 skip reading an outcome and writes during a slice loan. The group
 suite and replica example include [owned storage](../owned/owner.oil).
-That dependency still fails `--must-use` in `own_finish` on a failed
-loan release, even for programs that never call it.
 
 The [boundary suite](tests/core.oil) includes counter exhaustion, clock
 overflow, stale references, delivery error precedence, cancellation races
