@@ -2,20 +2,20 @@
   font-family: DM Sans;
   font-weight: 100 1000;
   font-display: optional;
-  src: url(./dm-sans.woff2?v=9ec3795f7bbc) format("woff2");
+  src: url(./dm-sans.woff2?v=ce00dac7259b) format("woff2");
 }
 @font-face {
   font-family: Instrument Serif;
   font-weight: 400;
   font-style: italic;
   font-display: optional;
-  src: url(./instrument-serif.woff2?v=9ec3795f7bbc) format("woff2");
+  src: url(./instrument-serif.woff2?v=ce00dac7259b) format("woff2");
 }
 @font-face {
   font-family: Geist Mono;
   font-weight: 100 900;
   font-display: optional;
-  src: url(./geist-mono.woff2?v=9ec3795f7bbc) format("woff2");
+  src: url(./geist-mono.woff2?v=ce00dac7259b) format("woff2");
 }
 :root {
   color-scheme: dark;
@@ -279,7 +279,7 @@ footer {
     linear-gradient(to top, var(--bg), transparent 15%),
     linear-gradient(90deg, #070707 1%, #07070748 41%, transparent 67%),
     linear-gradient(180deg, #07070766, transparent 20%),
-    url(./current.webp?v=9ec3795f7bbc) calc(50% + clamp(0px, 30vw - 370px, 135px)) center/cover
+    url(./current.webp?v=ce00dac7259b) calc(50% + clamp(0px, 30vw - 370px, 135px)) center/cover
       no-repeat;
 }
 .release,
@@ -1724,7 +1724,7 @@ footer a:last-child {
     display: block;
     background:
       linear-gradient(#070707, transparent 30%, transparent 83%, var(--bg)),
-      url(./current.webp?v=9ec3795f7bbc) right 48%/141% auto no-repeat;
+      url(./current.webp?v=ce00dac7259b) right 48%/141% auto no-repeat;
     height: clamp(210px, 55vw, 335px);
     margin-top: 10px;
     z-index: -1;

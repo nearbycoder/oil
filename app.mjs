@@ -1,6 +1,6 @@
-import { initRaces } from "./replay.mjs?v=9ec3795f7bbc";
-import { picker } from "./picker.mjs?v=9ec3795f7bbc";
-import { samples } from "./samples.mjs?v=9ec3795f7bbc";
+import { initRaces } from "./replay.mjs?v=ce00dac7259b";
+import { picker } from "./picker.mjs?v=ce00dac7259b";
+import { samples } from "./samples.mjs?v=ce00dac7259b";
 const $ = (id) => document.getElementById(id);
 const platforms = [...document.querySelectorAll(".install .runs button")].map(b => b.id);
 switchRun(platforms, (index) => {
@@ -31,7 +31,7 @@ const example = picker(
   samples.map(([label]) => label),
   load,
 );
-import { gutter, highlight, checked, measurement } from "./view.mjs?v=9ec3795f7bbc";
+import { gutter, highlight, checked, measurement } from "./view.mjs?v=ce00dac7259b";
 function color() {
   document.querySelector(".gutter").textContent = gutter(editor.value);
   $("color").innerHTML = highlight(editor.value);
@@ -82,7 +82,7 @@ function resetWorker() {
 function run(action = "eval", initial = false) {
   clearTimeout(timer);
   if (timer) resetWorker();
-  if (!worker) worker = new Worker("./worker.mjs?v=9ec3795f7bbc", { type: "module" });
+  if (!worker) worker = new Worker("./worker.mjs?v=ce00dac7259b", { type: "module" });
   if (!initial) $("status").textContent = "Checking…";
   const fail = (message) => {
     resetWorker();
@@ -166,9 +166,9 @@ if (editor.defaultValue === samples[0][2]) {
   editor.value = editor.defaultValue;
   run("eval", true);
 } else load();
-import { metrics, laboratory, chartCsv, chartControls, pipeRounds, commandSuite } from "./charts.mjs?v=9ec3795f7bbc";
-import { suites, requestedStudy } from "./studies.mjs?v=9ec3795f7bbc";
-import { onDemand } from "./requests.mjs?v=9ec3795f7bbc";
+import { metrics, laboratory, chartCsv, chartControls, pipeRounds, commandSuite } from "./charts.mjs?v=ce00dac7259b";
+import { suites, requestedStudy } from "./studies.mjs?v=ce00dac7259b";
+import { onDemand } from "./requests.mjs?v=ce00dac7259b";
 
 function benchmarks() {
   let study,
@@ -246,7 +246,7 @@ function benchmarks() {
   });
   const suitePicker = picker(
     $("suite"),
-    [commandSuite, "Apple M6 · 17", ...suites.map(({ label }) => label)],
+    [commandSuite, "Apple M6 · 19", ...suites.map(({ label }) => label)],
     index => selectStudy(index + matched),
   );
   const featured = document.querySelector('.highlights a[href="#benchmarks"]');
@@ -333,7 +333,7 @@ function benchmarks() {
   }
 }
 benchmarks();
-import { compiler } from "./charts.mjs?v=9ec3795f7bbc";
+import { compiler } from "./charts.mjs?v=ce00dac7259b";
 async function loadData(url) {
   const response = await fetch(url);
   if (!response.ok) throw new Error("Cannot load " + url);
@@ -357,7 +357,20 @@ function switchPanels(ids) {
   });
 }
 switchPanels(["latest-run", "followup-run", "original-run", "inputs-run"]);
-switchPanels(["apple-updated", "apple-updated-repeat", "apple-first", "apple-repeat"]);
+// Each version has two runs. Keep the run and the slower-results filter
+// selected when changing versions.
+function showAppleRun() {
+  const version = $("apple-versions").querySelector('[aria-pressed="true"]');
+  const run = $("apple-runs").querySelector('[aria-pressed="true"]');
+  const views = run.getAttribute("aria-controls").split(" ");
+  const selected = version.getAttribute("aria-controls").split(" ").find(id => views.includes(id));
+  for (const panel of $("apple-study").querySelectorAll(".panel"))
+    panel.hidden = panel.id !== selected;
+  for (const item of $("apple-study").querySelectorAll("[data-apple]"))
+    item.hidden = item.dataset.apple !== version.id;
+}
+for (const group of $("apple-study").querySelectorAll(".runs"))
+  switchRun([...group.querySelectorAll("button")].map(button => button.id), showAppleRun);
 const appleLosses = $("apple-losses");
 appleLosses.onclick = () => {
   const onlyLosses = appleLosses.getAttribute("aria-pressed") !== "true";
@@ -368,7 +381,7 @@ appleLosses.onclick = () => {
 for (const group of document.querySelectorAll("#inputs-run-view .runs"))
   switchPanels([...group.querySelectorAll("button")].map(button => button.id));
 const loadInputs = onDemand(async () => {
-  const [module, data] = await Promise.all([import("./inputs.mjs?v=9ec3795f7bbc"), loadData("./command-inputs.json?v=9ec3795f7bbc")]);
+  const [module, data] = await Promise.all([import("./inputs.mjs?v=ce00dac7259b"), loadData("./command-inputs.json?v=ce00dac7259b")]);
   return module.inputPlots(data);
 }, {
   pending() {
@@ -404,7 +417,7 @@ function reviewGroup() {
   return revision === "combined" ? baseline : revision + "-" + baseline;
 }
 const loadReview = onDemand(async () => {
-  const [module, data] = await Promise.all([import("./signed.mjs?v=9ec3795f7bbc"), loadData("./signed-cost.json?v=9ec3795f7bbc")]);
+  const [module, data] = await Promise.all([import("./signed.mjs?v=ce00dac7259b"), loadData("./signed-cost.json?v=ce00dac7259b")]);
   return module.signedPlots(data);
 }, {
   pending() {
@@ -473,14 +486,14 @@ switchRun(["pure-checks", "hosted-checks"], (hosted) => {
     ? "Oil frontends with C engines. Each case compares stdout and exit status against a native command. Coverage is selective."
     : pureScope;
   $("case-results").href = hosted
-    ? "./conformance.json?v=9ec3795f7bbc"
-    : "./standalone-x64.json?v=9ec3795f7bbc";
+    ? "./conformance.json?v=ce00dac7259b"
+    : "./standalone-x64.json?v=ce00dac7259b";
   $("arm-results").hidden = !!hosted;
 });
 const sources = [
-  "./compiler.json?v=9ec3795f7bbc",
-  "./previous-compiler.json?v=9ec3795f7bbc",
-  "./initial-compiler.json?v=9ec3795f7bbc",
+  "./compiler.json?v=ce00dac7259b",
+  "./previous-compiler.json?v=ce00dac7259b",
+  "./initial-compiler.json?v=ce00dac7259b",
 ];
 const speedButtons = ["speed", "prior", "initial"];
 const firstPlot = $("latency").innerHTML;

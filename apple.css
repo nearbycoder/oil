@@ -1,9 +1,32 @@
 #apple-study {
   margin-top: 32px;
 }
-#apple-study .heading,
-#apple-study .runs {
+.apple-controls {
+  display: flex;
   flex-wrap: wrap;
+  gap: 10px;
+  max-width: 100%;
+}
+#apple-study .runs button {
+  padding-inline: 12px;
+}
+@media (max-width: 640px) {
+  .apple-controls {
+    width: 100%;
+  }
+  #apple-study .runs,
+  #apple-study .jump {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  #apple-study .jump {
+    justify-items: start;
+    column-gap: 12px;
+  }
+  #apple-study .jump .link:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
 }
 .apple-legend {
   display: flex;
@@ -13,11 +36,11 @@
   gap: 12px;
   margin-top: 18px;
 }
-/* The last two workloads share the final row at full width. Reflow from
-   three columns to one without leaving empty cells in the filtered view. */
+/* Reflow from three columns to one without leaving empty cells when filtered. */
 #apple-study .panel {
   display: flex;
   flex-wrap: wrap;
+  container-type: inline-size;
 }
 #apple-study .line {
   flex: 1 1 354px;
@@ -25,6 +48,13 @@
   padding: 14px 16px;
   border: 0;
   outline: 1px solid var(--line);
+}
+/* Give the two count comparisons a row together, then keep the original 17
+   in their existing order. Filtered results still share the available space. */
+@container (min-width: 1062px) {
+  #apple-study .panel:has(> .line:nth-child(19)) .line:nth-child(-n+2) {
+    flex-basis: 50%;
+  }
 }
 #apple-study .line > strong {
   padding-left: 37px;

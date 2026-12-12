@@ -1,4 +1,4 @@
-import { graph } from "./charts.mjs?v=9ec3795f7bbc";
+import { graph } from "./charts.mjs?v=ce00dac7259b";
 
 const recordCompiler = "b1a4951444b296f18ebd6a9e76b06e5aaf37b568";
 const tools = ["oil", "ogrep", "ofd", "odu", "ojq", "oawk", "ofmt", "oindex"];

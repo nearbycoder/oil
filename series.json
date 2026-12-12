@@ -12,47 +12,47 @@
       "leads_every_run": true,
       "batches": [
         {
-          "oil_ms": 3.194,
-          "rival_ms": 4.3691,
-          "saving_pct": 26.89569934311415,
+          "oil_ms": 4.6171,
+          "rival_ms": 6.318,
+          "saving_pct": 26.921494143716362,
           "paired": {
-            "wins": 30,
+            "wins": 31,
             "ties": 0,
-            "losses": 1,
-            "median_ms": -1.2196000000000002,
+            "losses": 0,
+            "median_ms": -1.7369000000000003,
             "interval_95_ms": [
-              -1.2797,
-              -1.1435000000000004
+              -1.8522999999999996,
+              -1.4724000000000004
             ]
           }
         },
         {
-          "oil_ms": 3.0824,
-          "rival_ms": 4.2274,
-          "saving_pct": 27.085206036807502,
+          "oil_ms": 3.7258,
+          "rival_ms": 5.0918,
+          "saving_pct": 26.82744805373346,
           "paired": {
             "wins": 30,
             "ties": 0,
             "losses": 1,
-            "median_ms": -1.1723000000000003,
+            "median_ms": -1.3677000000000001,
             "interval_95_ms": [
-              -1.21,
-              -1.1220999999999997
+              -1.4739999999999998,
+              -1.3447
             ]
           }
         },
         {
-          "oil_ms": 3.1904,
-          "rival_ms": 4.3913,
-          "saving_pct": 27.347254799262185,
+          "oil_ms": 4.2249,
+          "rival_ms": 5.6484,
+          "saving_pct": 25.201827066071804,
           "paired": {
-            "wins": 30,
+            "wins": 24,
             "ties": 0,
-            "losses": 1,
-            "median_ms": -1.2062999999999997,
+            "losses": 7,
+            "median_ms": -1.5199999999999996,
             "interval_95_ms": [
-              -1.2733999999999996,
-              -1.1413000000000002
+              -1.7717,
+              -1.1185
             ]
           }
         }
@@ -65,47 +65,47 @@
       "leads_every_run": true,
       "batches": [
         {
-          "oil_ms": 3.194,
-          "rival_ms": 4.8076,
-          "saving_pct": 33.56352441966886,
+          "oil_ms": 4.6171,
+          "rival_ms": 6.6273,
+          "saving_pct": 30.332111116140812,
           "paired": {
             "wins": 30,
             "ties": 0,
             "losses": 1,
-            "median_ms": -1.5909,
+            "median_ms": -1.8600000000000003,
             "interval_95_ms": [
-              -1.6223,
-              -1.5635999999999997
+              -2.2512000000000008,
+              -1.7179000000000002
             ]
           }
         },
         {
-          "oil_ms": 3.0824,
-          "rival_ms": 4.6151,
-          "saving_pct": 33.21054798379234,
+          "oil_ms": 3.7258,
+          "rival_ms": 5.5504,
+          "saving_pct": 32.873306428365524,
           "paired": {
-            "wins": 30,
+            "wins": 29,
             "ties": 0,
-            "losses": 1,
-            "median_ms": -1.5715,
+            "losses": 2,
+            "median_ms": -1.7951999999999995,
             "interval_95_ms": [
-              -1.5984000000000003,
-              -1.5288999999999997
+              -1.8530999999999995,
+              -1.7529
             ]
           }
         },
         {
-          "oil_ms": 3.1904,
-          "rival_ms": 4.8105,
-          "saving_pct": 33.67841180750442,
+          "oil_ms": 4.2249,
+          "rival_ms": 6.0096,
+          "saving_pct": 29.697484025559106,
           "paired": {
-            "wins": 30,
+            "wins": 27,
             "ties": 0,
-            "losses": 1,
-            "median_ms": -1.6002,
+            "losses": 4,
+            "median_ms": -1.8133,
             "interval_95_ms": [
-              -1.6516000000000002,
-              -1.5732
+              -1.9947,
+              -1.4430000000000005
             ]
           }
         }
@@ -118,47 +118,47 @@
       "leads_every_run": true,
       "batches": [
         {
-          "oil_ms": 3.953,
-          "rival_ms": 6.5138,
-          "saving_pct": 39.3134575823636,
+          "oil_ms": 5.3639,
+          "rival_ms": 8.6576,
+          "saving_pct": 38.04403067824801,
           "paired": {
             "wins": 31,
             "ties": 0,
             "losses": 0,
-            "median_ms": -2.5603,
+            "median_ms": -3.2379000000000007,
             "interval_95_ms": [
-              -2.615,
-              -2.5298
+              -3.7446,
+              -3.0029000000000012
             ]
           }
         },
         {
-          "oil_ms": 3.8896,
-          "rival_ms": 6.4469,
-          "saving_pct": 39.66712683615381,
+          "oil_ms": 4.832,
+          "rival_ms": 8.0317,
+          "saving_pct": 39.83839037812668,
           "paired": {
             "wins": 31,
             "ties": 0,
             "losses": 0,
-            "median_ms": -2.5745999999999998,
+            "median_ms": -3.1633000000000004,
             "interval_95_ms": [
-              -2.5845000000000002,
-              -2.5303
+              -3.248500000000001,
+              -2.9662000000000006
             ]
           }
         },
         {
-          "oil_ms": 3.9427,
-          "rival_ms": 6.4722,
-          "saving_pct": 39.08253762244677,
+          "oil_ms": 4.5242,
+          "rival_ms": 7.9875,
+          "saving_pct": 43.358998435054765,
           "paired": {
             "wins": 31,
             "ties": 0,
             "losses": 0,
-            "median_ms": -2.5906000000000002,
+            "median_ms": -3.2016999999999998,
             "interval_95_ms": [
-              -2.6715999999999998,
-              -2.5555
+              -3.6609999999999996,
+              -2.9074999999999998
             ]
           }
         }
@@ -171,47 +171,47 @@
       "leads_every_run": true,
       "batches": [
         {
-          "oil_ms": 3.953,
-          "rival_ms": 7.9148,
-          "saving_pct": 50.0555920553899,
+          "oil_ms": 5.3639,
+          "rival_ms": 10.4957,
+          "saving_pct": 48.89430909801156,
           "paired": {
             "wins": 31,
             "ties": 0,
             "losses": 0,
-            "median_ms": -3.9462,
+            "median_ms": -5.164499999999999,
             "interval_95_ms": [
-              -4.039300000000001,
-              -3.8696999999999995
+              -5.477,
+              -4.898300000000001
             ]
           }
         },
         {
-          "oil_ms": 3.8896,
-          "rival_ms": 7.8528,
-          "saving_pct": 50.468622656886716,
+          "oil_ms": 4.832,
+          "rival_ms": 9.6134,
+          "saving_pct": 49.73682568082052,
           "paired": {
             "wins": 31,
             "ties": 0,
             "losses": 0,
-            "median_ms": -3.9737,
+            "median_ms": -4.723400000000001,
             "interval_95_ms": [
-              -4.0029,
-              -3.9128
+              -4.9445,
+              -4.4921999999999995
             ]
           }
         },
         {
-          "oil_ms": 3.9427,
-          "rival_ms": 7.885,
-          "saving_pct": 49.99746353836399,
+          "oil_ms": 4.5242,
+          "rival_ms": 9.458,
+          "saving_pct": 52.165362655952634,
           "paired": {
             "wins": 31,
             "ties": 0,
             "losses": 0,
-            "median_ms": -3.9957,
+            "median_ms": -4.8681,
             "interval_95_ms": [
-              -4.0817,
-              -3.8982
+              -5.0661000000000005,
+              -4.509499999999999
             ]
           }
         }
@@ -224,47 +224,47 @@
       "leads_every_run": true,
       "batches": [
         {
-          "oil_ms": 3.9589,
-          "rival_ms": 4.8526,
-          "saving_pct": 18.416931129703663,
-          "paired": {
-            "wins": 31,
-            "ties": 0,
-            "losses": 0,
-            "median_ms": -0.8664999999999998,
-            "interval_95_ms": [
-              -0.9287000000000001,
-              -0.8445
-            ]
-          }
-        },
-        {
-          "oil_ms": 4.0239,
-          "rival_ms": 5.0059,
-          "saving_pct": 19.616852114504873,
-          "paired": {
-            "wins": 30,
-            "ties": 0,
-            "losses": 1,
-            "median_ms": -0.8915000000000006,
-            "interval_95_ms": [
-              -0.9216999999999995,
-              -0.8349000000000002
-            ]
-          }
-        },
-        {
-          "oil_ms": 4.2812,
-          "rival_ms": 5.1832,
-          "saving_pct": 17.40237691001698,
+          "oil_ms": 8.1427,
+          "rival_ms": 9.2536,
+          "saving_pct": 12.005057491138594,
           "paired": {
             "wins": 29,
             "ties": 0,
             "losses": 2,
-            "median_ms": -0.9123999999999999,
+            "median_ms": -1.1559000000000008,
             "interval_95_ms": [
-              -0.9934000000000003,
-              -0.8581000000000003
+              -1.3881999999999994,
+              -0.9718999999999998
+            ]
+          }
+        },
+        {
+          "oil_ms": 5.0134,
+          "rival_ms": 6.0874,
+          "saving_pct": 17.64300029569274,
+          "paired": {
+            "wins": 24,
+            "ties": 0,
+            "losses": 7,
+            "median_ms": -1.1225999999999994,
+            "interval_95_ms": [
+              -1.3697,
+              -0.8757000000000001
+            ]
+          }
+        },
+        {
+          "oil_ms": 5.2146,
+          "rival_ms": 6.2394,
+          "saving_pct": 16.424656216943937,
+          "paired": {
+            "wins": 24,
+            "ties": 0,
+            "losses": 7,
+            "median_ms": -1.0056000000000003,
+            "interval_95_ms": [
+              -1.3674,
+              -0.4977999999999998
             ]
           }
         }
@@ -277,47 +277,47 @@
       "leads_every_run": true,
       "batches": [
         {
-          "oil_ms": 3.9589,
-          "rival_ms": 7.7045,
-          "saving_pct": 48.61574404568759,
+          "oil_ms": 8.1427,
+          "rival_ms": 14.5587,
+          "saving_pct": 44.06986887565511,
           "paired": {
-            "wins": 31,
+            "wins": 30,
             "ties": 0,
-            "losses": 0,
-            "median_ms": -3.7707000000000006,
+            "losses": 1,
+            "median_ms": -6.1075,
             "interval_95_ms": [
-              -3.8477,
-              -3.73
+              -6.5421,
+              -5.0565999999999995
             ]
           }
         },
         {
-          "oil_ms": 4.0239,
-          "rival_ms": 8.001,
-          "saving_pct": 49.707536557930254,
+          "oil_ms": 5.0134,
+          "rival_ms": 9.7982,
+          "saving_pct": 48.83345920679308,
           "paired": {
             "wins": 31,
             "ties": 0,
             "losses": 0,
-            "median_ms": -4.0008,
+            "median_ms": -4.808700000000001,
             "interval_95_ms": [
-              -4.317399999999999,
-              -3.8061000000000003
+              -5.1315,
+              -4.1954
             ]
           }
         },
         {
-          "oil_ms": 4.2812,
-          "rival_ms": 8.346,
-          "saving_pct": 48.703570572729454,
+          "oil_ms": 5.2146,
+          "rival_ms": 9.9808,
+          "saving_pct": 47.753687079192055,
           "paired": {
             "wins": 31,
             "ties": 0,
             "losses": 0,
-            "median_ms": -4.0931999999999995,
+            "median_ms": -4.613599999999999,
             "interval_95_ms": [
-              -4.228400000000001,
-              -3.899400000000001
+              -6.046600000000001,
+              -4.329
             ]
           }
         }
@@ -330,683 +330,683 @@
       "leads_every_run": true,
       "batches": [
         {
-          "oil_ms": 1.2209,
-          "rival_ms": 1.6412,
-          "saving_pct": 25.609310260784785,
+          "oil_ms": 6.6856,
+          "rival_ms": 7.5418,
+          "saving_pct": 11.352727465591773,
           "paired": {
             "wins": 28,
             "ties": 0,
             "losses": 3,
-            "median_ms": -0.3956000000000002,
+            "median_ms": -0.8103999999999996,
             "interval_95_ms": [
-              -0.4321999999999999,
-              -0.361
+              -1.1602000000000006,
+              -0.6193
             ]
           }
         },
         {
-          "oil_ms": 1.384,
-          "rival_ms": 1.8405,
-          "saving_pct": 24.803042651453417,
+          "oil_ms": 5.1516,
+          "rival_ms": 5.5087,
+          "saving_pct": 6.482473178789913,
           "paired": {
-            "wins": 27,
+            "wins": 24,
             "ties": 0,
-            "losses": 4,
-            "median_ms": -0.4584999999999999,
+            "losses": 7,
+            "median_ms": -0.5699999999999998,
             "interval_95_ms": [
-              -0.5298,
-              -0.40460000000000007
+              -0.7298999999999998,
+              -0.06890000000000018
             ]
           }
         },
         {
-          "oil_ms": 2.3627,
-          "rival_ms": 2.926,
-          "saving_pct": 19.251537935748473,
-          "paired": {
-            "wins": 25,
-            "ties": 0,
-            "losses": 6,
-            "median_ms": -0.4647000000000001,
-            "interval_95_ms": [
-              -0.6276000000000002,
-              -0.16210000000000013
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "task": "allfiles",
-      "oil": "ofd",
-      "rival": "fd",
-      "leads_every_run": true,
-      "batches": [
-        {
-          "oil_ms": 1.2209,
-          "rival_ms": 5.4563,
-          "saving_pct": 77.62403093671536,
-          "paired": {
-            "wins": 31,
-            "ties": 0,
-            "losses": 0,
-            "median_ms": -4.2353,
-            "interval_95_ms": [
-              -4.4144,
-              -4.1610000000000005
-            ]
-          }
-        },
-        {
-          "oil_ms": 1.384,
-          "rival_ms": 6.1888,
-          "saving_pct": 77.63702171664944,
-          "paired": {
-            "wins": 30,
-            "ties": 0,
-            "losses": 1,
-            "median_ms": -4.8241,
-            "interval_95_ms": [
-              -5.024699999999999,
-              -4.7483
-            ]
-          }
-        },
-        {
-          "oil_ms": 2.3627,
-          "rival_ms": 7.3148,
-          "saving_pct": 67.69973205009022,
-          "paired": {
-            "wins": 31,
-            "ties": 0,
-            "losses": 0,
-            "median_ms": -4.709500000000001,
-            "interval_95_ms": [
-              -4.943,
-              -4.4656
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "task": "find",
-      "oil": "ofd",
-      "rival": "bfd",
-      "leads_every_run": true,
-      "batches": [
-        {
-          "oil_ms": 1.1366,
-          "rival_ms": 1.5328,
-          "saving_pct": 25.848121085594983,
-          "paired": {
-            "wins": 31,
-            "ties": 0,
-            "losses": 0,
-            "median_ms": -0.34420000000000006,
-            "interval_95_ms": [
-              -0.43920000000000003,
-              -0.31730000000000014
-            ]
-          }
-        },
-        {
-          "oil_ms": 1.2553,
-          "rival_ms": 1.6751,
-          "saving_pct": 25.061190376693926,
-          "paired": {
-            "wins": 29,
-            "ties": 0,
-            "losses": 2,
-            "median_ms": -0.4383999999999999,
-            "interval_95_ms": [
-              -0.47229999999999994,
-              -0.3670000000000002
-            ]
-          }
-        },
-        {
-          "oil_ms": 1.2368,
-          "rival_ms": 1.6058,
-          "saving_pct": 22.97920039855524,
-          "paired": {
-            "wins": 30,
-            "ties": 0,
-            "losses": 1,
-            "median_ms": -0.3350000000000002,
-            "interval_95_ms": [
-              -0.4554,
-              -0.22260000000000013
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "task": "find",
-      "oil": "ofd",
-      "rival": "fd",
-      "leads_every_run": true,
-      "batches": [
-        {
-          "oil_ms": 1.1366,
-          "rival_ms": 5.534,
-          "saving_pct": 79.46151066136609,
-          "paired": {
-            "wins": 31,
-            "ties": 0,
-            "losses": 0,
-            "median_ms": -4.3517,
-            "interval_95_ms": [
-              -4.5167,
-              -4.2307
-            ]
-          }
-        },
-        {
-          "oil_ms": 1.2553,
-          "rival_ms": 6.0693,
-          "saving_pct": 79.31721944870084,
-          "paired": {
-            "wins": 31,
-            "ties": 0,
-            "losses": 0,
-            "median_ms": -4.8134,
-            "interval_95_ms": [
-              -4.8423,
-              -4.7503
-            ]
-          }
-        },
-        {
-          "oil_ms": 1.2368,
-          "rival_ms": 5.727,
-          "saving_pct": 78.40405098655492,
-          "paired": {
-            "wins": 31,
-            "ties": 0,
-            "losses": 0,
-            "median_ms": -4.418900000000001,
-            "interval_95_ms": [
-              -4.5947000000000005,
-              -4.2742
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "task": "usage",
-      "oil": "odu",
-      "rival": "bdu",
-      "leads_every_run": true,
-      "batches": [
-        {
-          "oil_ms": 4.8202,
-          "rival_ms": 6.3084,
-          "saving_pct": 23.5907678650688,
-          "paired": {
-            "wins": 30,
-            "ties": 0,
-            "losses": 1,
-            "median_ms": -1.3523,
-            "interval_95_ms": [
-              -1.8470999999999993,
-              -1.1910999999999996
-            ]
-          }
-        },
-        {
-          "oil_ms": 5.0206,
-          "rival_ms": 6.8592,
-          "saving_pct": 26.80487520410544,
-          "paired": {
-            "wins": 30,
-            "ties": 0,
-            "losses": 1,
-            "median_ms": -1.6937999999999995,
-            "interval_95_ms": [
-              -1.9160000000000004,
-              -1.4127999999999998
-            ]
-          }
-        },
-        {
-          "oil_ms": 5.1202,
-          "rival_ms": 6.4228,
-          "saving_pct": 20.280874385003425,
-          "paired": {
-            "wins": 27,
-            "ties": 0,
-            "losses": 4,
-            "median_ms": -1.4632999999999994,
-            "interval_95_ms": [
-              -1.7157,
-              -1.2428000000000008
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "task": "usage",
-      "oil": "odu",
-      "rival": "du",
-      "leads_every_run": true,
-      "batches": [
-        {
-          "oil_ms": 4.8202,
-          "rival_ms": 5.5278,
-          "saving_pct": 12.800752559788707,
-          "paired": {
-            "wins": 29,
-            "ties": 0,
-            "losses": 2,
-            "median_ms": -0.7792000000000003,
-            "interval_95_ms": [
-              -0.8921999999999999,
-              -0.5537999999999998
-            ]
-          }
-        },
-        {
-          "oil_ms": 5.0206,
-          "rival_ms": 5.9491,
-          "saving_pct": 15.60740280042359,
-          "paired": {
-            "wins": 25,
-            "ties": 0,
-            "losses": 6,
-            "median_ms": -0.8902000000000001,
-            "interval_95_ms": [
-              -0.9674999999999994,
-              -0.7356999999999996
-            ]
-          }
-        },
-        {
-          "oil_ms": 5.1202,
-          "rival_ms": 5.9829,
-          "saving_pct": 14.419428705142995,
-          "paired": {
-            "wins": 25,
-            "ties": 0,
-            "losses": 6,
-            "median_ms": -0.8647999999999998,
-            "interval_95_ms": [
-              -1.1013000000000002,
-              -0.6053000000000006
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "task": "apparent",
-      "oil": "odu",
-      "rival": "bdu",
-      "leads_every_run": true,
-      "batches": [
-        {
-          "oil_ms": 4.308,
-          "rival_ms": 5.2191,
-          "saving_pct": 17.457032821750882,
-          "paired": {
-            "wins": 31,
-            "ties": 0,
-            "losses": 0,
-            "median_ms": -1.0078000000000005,
-            "interval_95_ms": [
-              -1.0471000000000004,
-              -0.9121000000000006
-            ]
-          }
-        },
-        {
-          "oil_ms": 4.7037,
-          "rival_ms": 6.1448,
-          "saving_pct": 23.45234995443301,
-          "paired": {
-            "wins": 29,
-            "ties": 0,
-            "losses": 2,
-            "median_ms": -1.4313000000000002,
-            "interval_95_ms": [
-              -1.5491000000000001,
-              -1.3338
-            ]
-          }
-        },
-        {
-          "oil_ms": 5.8195,
-          "rival_ms": 6.6715,
-          "saving_pct": 12.770741212620855,
-          "paired": {
-            "wins": 28,
-            "ties": 0,
-            "losses": 3,
-            "median_ms": -1.1523000000000003,
-            "interval_95_ms": [
-              -1.4771999999999998,
-              -0.9161000000000001
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "task": "apparent",
-      "oil": "odu",
-      "rival": "du",
-      "leads_every_run": true,
-      "batches": [
-        {
-          "oil_ms": 4.308,
-          "rival_ms": 4.8624,
-          "saving_pct": 11.401776900296156,
-          "paired": {
-            "wins": 31,
-            "ties": 0,
-            "losses": 0,
-            "median_ms": -0.6482999999999999,
-            "interval_95_ms": [
-              -0.7461000000000002,
-              -0.5408
-            ]
-          }
-        },
-        {
-          "oil_ms": 4.7037,
-          "rival_ms": 5.5206,
-          "saving_pct": 14.797304640799904,
-          "paired": {
-            "wins": 27,
-            "ties": 0,
-            "losses": 4,
-            "median_ms": -0.7616000000000005,
-            "interval_95_ms": [
-              -0.8454000000000006,
-              -0.6862000000000004
-            ]
-          }
-        },
-        {
-          "oil_ms": 5.8195,
-          "rival_ms": 6.2023,
-          "saving_pct": 6.1719039711075,
+          "oil_ms": 6.3331,
+          "rival_ms": 7.0588,
+          "saving_pct": 10.280784269280895,
           "paired": {
             "wins": 26,
             "ties": 0,
             "losses": 5,
-            "median_ms": -0.6882999999999999,
+            "median_ms": -0.6040000000000001,
             "interval_95_ms": [
-              -0.7904,
-              -0.1806000000000001
+              -1.2008999999999999,
+              -0.5080999999999998
             ]
           }
         }
       ]
     },
     {
-      "task": "paths",
-      "oil": "ojq",
-      "rival": "bjq",
+      "task": "allfiles",
+      "oil": "ofd",
+      "rival": "fd",
       "leads_every_run": true,
       "batches": [
         {
-          "oil_ms": 9.3966,
-          "rival_ms": 14.4797,
-          "saving_pct": 35.105009081679874,
+          "oil_ms": 6.6856,
+          "rival_ms": 13.3985,
+          "saving_pct": 50.10187707579207,
           "paired": {
             "wins": 31,
             "ties": 0,
             "losses": 0,
-            "median_ms": -5.0737000000000005,
+            "median_ms": -6.5335,
             "interval_95_ms": [
-              -5.2248,
-              -4.966100000000001
+              -7.271000000000001,
+              -6.292599999999999
             ]
           }
         },
         {
-          "oil_ms": 9.2489,
-          "rival_ms": 14.4751,
-          "saving_pct": 36.10475920719027,
+          "oil_ms": 5.1516,
+          "rival_ms": 11.3529,
+          "saving_pct": 54.62304785561398,
           "paired": {
             "wins": 31,
             "ties": 0,
             "losses": 0,
-            "median_ms": -5.184799999999999,
+            "median_ms": -6.139600000000001,
             "interval_95_ms": [
-              -5.312800000000001,
-              -5.052100000000001
+              -6.6808,
+              -5.6301000000000005
             ]
           }
         },
         {
-          "oil_ms": 9.328,
-          "rival_ms": 14.5489,
-          "saving_pct": 35.885187196282885,
+          "oil_ms": 6.3331,
+          "rival_ms": 13.0172,
+          "saving_pct": 51.34821620625019,
           "paired": {
             "wins": 31,
             "ties": 0,
             "losses": 0,
-            "median_ms": -5.1157,
+            "median_ms": -6.538,
             "interval_95_ms": [
-              -5.4285,
-              -5.0466
+              -6.962200000000001,
+              -5.9998
             ]
           }
         }
       ]
     },
     {
-      "task": "paths",
-      "oil": "ojq",
-      "rival": "jq",
+      "task": "find",
+      "oil": "ofd",
+      "rival": "bfd",
       "leads_every_run": true,
       "batches": [
         {
-          "oil_ms": 9.3966,
-          "rival_ms": 162.1342,
-          "saving_pct": 94.20443065065852,
+          "oil_ms": 6.6197,
+          "rival_ms": 7.2885,
+          "saving_pct": 9.176099334568157,
           "paired": {
-            "wins": 31,
+            "wins": 26,
             "ties": 0,
-            "losses": 0,
-            "median_ms": -153.0066,
+            "losses": 5,
+            "median_ms": -0.7463999999999995,
             "interval_95_ms": [
-              -157.54260000000002,
-              -152.0347
+              -1.1354000000000006,
+              -0.4538000000000002
             ]
           }
         },
         {
-          "oil_ms": 9.2489,
-          "rival_ms": 161.6116,
-          "saving_pct": 94.27708159562805,
+          "oil_ms": 4.302,
+          "rival_ms": 4.9506,
+          "saving_pct": 13.101442249424316,
           "paired": {
-            "wins": 31,
+            "wins": 26,
             "ties": 0,
-            "losses": 0,
-            "median_ms": -152.3324,
+            "losses": 5,
+            "median_ms": -0.5754000000000001,
             "interval_95_ms": [
-              -152.7192,
-              -151.36079999999998
+              -0.7999,
+              -0.19339999999999957
             ]
           }
         },
         {
-          "oil_ms": 9.328,
-          "rival_ms": 162.6055,
-          "saving_pct": 94.26341667409774,
+          "oil_ms": 6.116,
+          "rival_ms": 7.14,
+          "saving_pct": 14.341736694677872,
           "paired": {
-            "wins": 31,
+            "wins": 26,
             "ties": 0,
-            "losses": 0,
-            "median_ms": -153.28910000000002,
+            "losses": 5,
+            "median_ms": -0.8958000000000004,
             "interval_95_ms": [
-              -154.4006,
-              -152.4445
+              -1.0751999999999997,
+              -0.5670999999999999
             ]
           }
         }
       ]
     },
     {
-      "task": "names",
-      "oil": "ojq",
-      "rival": "bjq",
+      "task": "find",
+      "oil": "ofd",
+      "rival": "fd",
       "leads_every_run": true,
       "batches": [
         {
-          "oil_ms": 9.5066,
-          "rival_ms": 14.5516,
-          "saving_pct": 34.66972704032546,
-          "paired": {
-            "wins": 31,
-            "ties": 0,
-            "losses": 0,
-            "median_ms": -5.0321,
-            "interval_95_ms": [
-              -5.202400000000001,
-              -4.9384999999999994
-            ]
-          }
-        },
-        {
-          "oil_ms": 9.5052,
-          "rival_ms": 14.6843,
-          "saving_pct": 35.269641726197364,
-          "paired": {
-            "wins": 31,
-            "ties": 0,
-            "losses": 0,
-            "median_ms": -5.130799999999999,
-            "interval_95_ms": [
-              -5.413799999999998,
-              -4.9489
-            ]
-          }
-        },
-        {
-          "oil_ms": 9.4899,
-          "rival_ms": 14.6151,
-          "saving_pct": 35.06784079479442,
-          "paired": {
-            "wins": 31,
-            "ties": 0,
-            "losses": 0,
-            "median_ms": -5.0199,
-            "interval_95_ms": [
-              -5.140000000000001,
-              -4.9681
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "task": "names",
-      "oil": "ojq",
-      "rival": "jq",
-      "leads_every_run": true,
-      "batches": [
-        {
-          "oil_ms": 9.5066,
-          "rival_ms": 169.9173,
-          "saving_pct": 94.40516062814086,
-          "paired": {
-            "wins": 31,
-            "ties": 0,
-            "losses": 0,
-            "median_ms": -160.304,
-            "interval_95_ms": [
-              -161.2848,
-              -159.5944
-            ]
-          }
-        },
-        {
-          "oil_ms": 9.5052,
-          "rival_ms": 169.5981,
-          "saving_pct": 94.39545608117072,
-          "paired": {
-            "wins": 31,
-            "ties": 0,
-            "losses": 0,
-            "median_ms": -159.85,
-            "interval_95_ms": [
-              -160.9916,
-              -158.5631
-            ]
-          }
-        },
-        {
-          "oil_ms": 9.4899,
-          "rival_ms": 169.5441,
-          "saving_pct": 94.40269522796723,
-          "paired": {
-            "wins": 31,
-            "ties": 0,
-            "losses": 0,
-            "median_ms": -160.216,
-            "interval_95_ms": [
-              -161.26100000000002,
-              -159.3765
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "task": "tsv",
-      "oil": "oawk",
-      "rival": "bawk",
-      "leads_every_run": true,
-      "batches": [
-        {
-          "oil_ms": 1.8386,
-          "rival_ms": 3.395,
-          "saving_pct": 45.84388807069219,
-          "paired": {
-            "wins": 31,
-            "ties": 0,
-            "losses": 0,
-            "median_ms": -1.5710999999999997,
-            "interval_95_ms": [
-              -1.6279,
-              -1.4753999999999998
-            ]
-          }
-        },
-        {
-          "oil_ms": 1.7628,
-          "rival_ms": 3.343,
-          "saving_pct": 47.26892013161831,
-          "paired": {
-            "wins": 31,
-            "ties": 0,
-            "losses": 0,
-            "median_ms": -1.5714,
-            "interval_95_ms": [
-              -1.6265,
-              -1.5110999999999999
-            ]
-          }
-        },
-        {
-          "oil_ms": 1.8502,
-          "rival_ms": 3.4198,
-          "saving_pct": 45.897420901807116,
+          "oil_ms": 6.6197,
+          "rival_ms": 13.7395,
+          "saving_pct": 51.8199352232614,
           "paired": {
             "wins": 30,
             "ties": 0,
             "losses": 1,
-            "median_ms": -1.5912,
+            "median_ms": -7.126399999999999,
             "interval_95_ms": [
-              -1.7105,
-              -1.4743
+              -8.073899999999998,
+              -6.7269
+            ]
+          }
+        },
+        {
+          "oil_ms": 4.302,
+          "rival_ms": 10.9234,
+          "saving_pct": 60.61665781716316,
+          "paired": {
+            "wins": 31,
+            "ties": 0,
+            "losses": 0,
+            "median_ms": -6.3388,
+            "interval_95_ms": [
+              -6.6767,
+              -5.8431999999999995
+            ]
+          }
+        },
+        {
+          "oil_ms": 6.116,
+          "rival_ms": 13.2893,
+          "saving_pct": 53.97801238590446,
+          "paired": {
+            "wins": 29,
+            "ties": 0,
+            "losses": 2,
+            "median_ms": -7.0049,
+            "interval_95_ms": [
+              -7.529100000000001,
+              -6.118599999999999
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task": "usage",
+      "oil": "odu",
+      "rival": "bdu",
+      "leads_every_run": true,
+      "batches": [
+        {
+          "oil_ms": 15.4379,
+          "rival_ms": 17.5327,
+          "saving_pct": 11.947960097417955,
+          "paired": {
+            "wins": 28,
+            "ties": 0,
+            "losses": 3,
+            "median_ms": -2.0555000000000003,
+            "interval_95_ms": [
+              -2.5161000000000016,
+              -1.799999999999999
+            ]
+          }
+        },
+        {
+          "oil_ms": 13.7135,
+          "rival_ms": 15.293,
+          "saving_pct": 10.328254757078398,
+          "paired": {
+            "wins": 29,
+            "ties": 0,
+            "losses": 2,
+            "median_ms": -1.6651000000000007,
+            "interval_95_ms": [
+              -1.9530999999999992,
+              -1.3314000000000004
+            ]
+          }
+        },
+        {
+          "oil_ms": 15.3218,
+          "rival_ms": 17.5832,
+          "saving_pct": 12.861140179262032,
+          "paired": {
+            "wins": 29,
+            "ties": 0,
+            "losses": 2,
+            "median_ms": -1.9809,
+            "interval_95_ms": [
+              -2.6979000000000006,
+              -1.5172000000000025
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task": "usage",
+      "oil": "odu",
+      "rival": "du",
+      "leads_every_run": true,
+      "batches": [
+        {
+          "oil_ms": 15.4379,
+          "rival_ms": 16.6595,
+          "saving_pct": 7.332753083826048,
+          "paired": {
+            "wins": 28,
+            "ties": 0,
+            "losses": 3,
+            "median_ms": -1.3690999999999995,
+            "interval_95_ms": [
+              -1.6003000000000007,
+              -0.8102
+            ]
+          }
+        },
+        {
+          "oil_ms": 13.7135,
+          "rival_ms": 14.4794,
+          "saving_pct": 5.289583822534085,
+          "paired": {
+            "wins": 26,
+            "ties": 0,
+            "losses": 5,
+            "median_ms": -0.9062999999999999,
+            "interval_95_ms": [
+              -1.1212999999999997,
+              -0.5625999999999998
+            ]
+          }
+        },
+        {
+          "oil_ms": 15.3218,
+          "rival_ms": 16.5188,
+          "saving_pct": 7.246289076688375,
+          "paired": {
+            "wins": 26,
+            "ties": 0,
+            "losses": 5,
+            "median_ms": -1.280199999999999,
+            "interval_95_ms": [
+              -1.8607000000000014,
+              -0.9660999999999991
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task": "apparent",
+      "oil": "odu",
+      "rival": "bdu",
+      "leads_every_run": true,
+      "batches": [
+        {
+          "oil_ms": 15.5622,
+          "rival_ms": 16.8521,
+          "saving_pct": 7.654238937580477,
+          "paired": {
+            "wins": 28,
+            "ties": 0,
+            "losses": 3,
+            "median_ms": -1.1748000000000012,
+            "interval_95_ms": [
+              -1.4868000000000006,
+              -1.067400000000001
+            ]
+          }
+        },
+        {
+          "oil_ms": 13.6449,
+          "rival_ms": 14.8239,
+          "saving_pct": 7.9533725942565745,
+          "paired": {
+            "wins": 27,
+            "ties": 0,
+            "losses": 4,
+            "median_ms": -1.3101000000000003,
+            "interval_95_ms": [
+              -1.8262,
+              -0.9116
+            ]
+          }
+        },
+        {
+          "oil_ms": 14.7677,
+          "rival_ms": 15.4841,
+          "saving_pct": 4.626681563668538,
+          "paired": {
+            "wins": 23,
+            "ties": 0,
+            "losses": 8,
+            "median_ms": -1.1509999999999998,
+            "interval_95_ms": [
+              -1.8446999999999996,
+              -0.28609999999999935
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task": "apparent",
+      "oil": "odu",
+      "rival": "du",
+      "leads_every_run": true,
+      "batches": [
+        {
+          "oil_ms": 15.5622,
+          "rival_ms": 16.4428,
+          "saving_pct": 5.355535553555342,
+          "paired": {
+            "wins": 27,
+            "ties": 0,
+            "losses": 4,
+            "median_ms": -0.9983000000000004,
+            "interval_95_ms": [
+              -1.360199999999999,
+              -0.6479999999999979
+            ]
+          }
+        },
+        {
+          "oil_ms": 13.6449,
+          "rival_ms": 14.406,
+          "saving_pct": 5.2832153269471105,
+          "paired": {
+            "wins": 25,
+            "ties": 0,
+            "losses": 6,
+            "median_ms": -0.7711000000000006,
+            "interval_95_ms": [
+              -1.2162000000000006,
+              -0.49130000000000074
+            ]
+          }
+        },
+        {
+          "oil_ms": 14.7677,
+          "rival_ms": 15.6136,
+          "saving_pct": 5.417712763232056,
+          "paired": {
+            "wins": 21,
+            "ties": 0,
+            "losses": 10,
+            "median_ms": -0.9164999999999992,
+            "interval_95_ms": [
+              -1.3979,
+              0.10529999999999973
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task": "paths",
+      "oil": "ojq",
+      "rival": "bjq",
+      "leads_every_run": true,
+      "batches": [
+        {
+          "oil_ms": 11.9102,
+          "rival_ms": 18.2862,
+          "saving_pct": 34.867823823429696,
+          "paired": {
+            "wins": 29,
+            "ties": 0,
+            "losses": 2,
+            "median_ms": -6.4239999999999995,
+            "interval_95_ms": [
+              -6.801199999999998,
+              -5.799200000000001
+            ]
+          }
+        },
+        {
+          "oil_ms": 11.4142,
+          "rival_ms": 17.8081,
+          "saving_pct": 35.90444797592107,
+          "paired": {
+            "wins": 31,
+            "ties": 0,
+            "losses": 0,
+            "median_ms": -6.4672,
+            "interval_95_ms": [
+              -6.821299999999999,
+              -6.074
+            ]
+          }
+        },
+        {
+          "oil_ms": 11.5092,
+          "rival_ms": 18.2059,
+          "saving_pct": 36.78313074333046,
+          "paired": {
+            "wins": 30,
+            "ties": 0,
+            "losses": 1,
+            "median_ms": -6.8111999999999995,
+            "interval_95_ms": [
+              -8.016499999999999,
+              -6.392500000000002
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task": "paths",
+      "oil": "ojq",
+      "rival": "jq",
+      "leads_every_run": true,
+      "batches": [
+        {
+          "oil_ms": 11.9102,
+          "rival_ms": 199.4075,
+          "saving_pct": 94.02720559657986,
+          "paired": {
+            "wins": 31,
+            "ties": 0,
+            "losses": 0,
+            "median_ms": -185.6061,
+            "interval_95_ms": [
+              -188.9709,
+              -183.4853
+            ]
+          }
+        },
+        {
+          "oil_ms": 11.4142,
+          "rival_ms": 196.1653,
+          "saving_pct": 94.18133584278158,
+          "paired": {
+            "wins": 31,
+            "ties": 0,
+            "losses": 0,
+            "median_ms": -184.6659,
+            "interval_95_ms": [
+              -187.15560000000002,
+              -182.573
+            ]
+          }
+        },
+        {
+          "oil_ms": 11.5092,
+          "rival_ms": 197.328,
+          "saving_pct": 94.16747749939188,
+          "paired": {
+            "wins": 31,
+            "ties": 0,
+            "losses": 0,
+            "median_ms": -185.3984,
+            "interval_95_ms": [
+              -188.3355,
+              -182.6258
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task": "names",
+      "oil": "ojq",
+      "rival": "bjq",
+      "leads_every_run": true,
+      "batches": [
+        {
+          "oil_ms": 11.8526,
+          "rival_ms": 18.6406,
+          "saving_pct": 36.41513685181807,
+          "paired": {
+            "wins": 30,
+            "ties": 0,
+            "losses": 1,
+            "median_ms": -6.419799999999999,
+            "interval_95_ms": [
+              -6.8149999999999995,
+              -6.091399999999998
+            ]
+          }
+        },
+        {
+          "oil_ms": 12.1204,
+          "rival_ms": 19.1624,
+          "saving_pct": 36.749050223354075,
+          "paired": {
+            "wins": 30,
+            "ties": 0,
+            "losses": 1,
+            "median_ms": -7.511600000000001,
+            "interval_95_ms": [
+              -12.158900000000001,
+              -6.5321
+            ]
+          }
+        },
+        {
+          "oil_ms": 11.5696,
+          "rival_ms": 18.56,
+          "saving_pct": 37.66379310344828,
+          "paired": {
+            "wins": 31,
+            "ties": 0,
+            "losses": 0,
+            "median_ms": -6.908900000000001,
+            "interval_95_ms": [
+              -7.329700000000001,
+              -6.4026
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task": "names",
+      "oil": "ojq",
+      "rival": "jq",
+      "leads_every_run": true,
+      "batches": [
+        {
+          "oil_ms": 11.8526,
+          "rival_ms": 211.6614,
+          "saving_pct": 94.40020712326385,
+          "paired": {
+            "wins": 31,
+            "ties": 0,
+            "losses": 0,
+            "median_ms": -199.666,
+            "interval_95_ms": [
+              -203.1033,
+              -194.8278
+            ]
+          }
+        },
+        {
+          "oil_ms": 12.1204,
+          "rival_ms": 210.9436,
+          "saving_pct": 94.25419875265237,
+          "paired": {
+            "wins": 31,
+            "ties": 0,
+            "losses": 0,
+            "median_ms": -199.2408,
+            "interval_95_ms": [
+              -205.2762,
+              -196.00359999999998
+            ]
+          }
+        },
+        {
+          "oil_ms": 11.5696,
+          "rival_ms": 210.1396,
+          "saving_pct": 94.49432662858405,
+          "paired": {
+            "wins": 31,
+            "ties": 0,
+            "losses": 0,
+            "median_ms": -197.6324,
+            "interval_95_ms": [
+              -200.345,
+              -194.48919999999998
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "task": "tsv",
+      "oil": "oawk",
+      "rival": "bawk",
+      "leads_every_run": true,
+      "batches": [
+        {
+          "oil_ms": 2.5447,
+          "rival_ms": 4.7935,
+          "saving_pct": 46.91352873683112,
+          "paired": {
+            "wins": 31,
+            "ties": 0,
+            "losses": 0,
+            "median_ms": -2.2122,
+            "interval_95_ms": [
+              -2.3245999999999998,
+              -2.1096999999999997
+            ]
+          }
+        },
+        {
+          "oil_ms": 3.2775,
+          "rival_ms": 6.3595,
+          "saving_pct": 48.46292947558771,
+          "paired": {
+            "wins": 31,
+            "ties": 0,
+            "losses": 0,
+            "median_ms": -3.0432,
+            "interval_95_ms": [
+              -6.2841000000000005,
+              -2.4283
+            ]
+          }
+        },
+        {
+          "oil_ms": 3.806,
+          "rival_ms": 8.7536,
+          "saving_pct": 56.52074575031987,
+          "paired": {
+            "wins": 31,
+            "ties": 0,
+            "losses": 0,
+            "median_ms": -4.9235,
+            "interval_95_ms": [
+              -5.1259000000000015,
+              -3.4981
             ]
           }
         }
@@ -1019,47 +1019,47 @@
       "leads_every_run": true,
       "batches": [
         {
-          "oil_ms": 1.8386,
-          "rival_ms": 17.8269,
-          "saving_pct": 89.68637284104359,
+          "oil_ms": 2.5447,
+          "rival_ms": 21.9388,
+          "saving_pct": 88.4009152733969,
           "paired": {
             "wins": 31,
             "ties": 0,
             "losses": 0,
-            "median_ms": -15.9554,
+            "median_ms": -19.4326,
             "interval_95_ms": [
-              -16.1169,
-              -15.832600000000001
+              -19.918400000000002,
+              -18.863
             ]
           }
         },
         {
-          "oil_ms": 1.7628,
-          "rival_ms": 17.7233,
-          "saving_pct": 90.05377102458345,
+          "oil_ms": 3.2775,
+          "rival_ms": 30.3299,
+          "saving_pct": 89.19383182931695,
           "paired": {
             "wins": 31,
             "ties": 0,
             "losses": 0,
-            "median_ms": -15.9494,
+            "median_ms": -27.6161,
             "interval_95_ms": [
-              -16.1801,
-              -15.777099999999999
+              -47.1803,
+              -21.6701
             ]
           }
         },
         {
-          "oil_ms": 1.8502,
-          "rival_ms": 18.0475,
-          "saving_pct": 89.74816456572931,
+          "oil_ms": 3.806,
+          "rival_ms": 43.1332,
+          "saving_pct": 91.17617056003265,
           "paired": {
             "wins": 31,
             "ties": 0,
             "losses": 0,
-            "median_ms": -16.1588,
+            "median_ms": -39.423300000000005,
             "interval_95_ms": [
-              -16.348300000000002,
-              -15.9012
+              -40.334199999999996,
+              -32.5477
             ]
           }
         }
@@ -1072,47 +1072,47 @@
       "leads_every_run": true,
       "batches": [
         {
-          "oil_ms": 10.0719,
-          "rival_ms": 19.6479,
-          "saving_pct": 48.73803307223673,
+          "oil_ms": 12.3533,
+          "rival_ms": 24.547,
+          "saving_pct": 49.67490935755896,
           "paired": {
             "wins": 31,
             "ties": 0,
             "losses": 0,
-            "median_ms": -9.6233,
+            "median_ms": -12.241999999999999,
             "interval_95_ms": [
-              -9.7823,
-              -9.491999999999999
+              -12.8452,
+              -11.7951
             ]
           }
         },
         {
-          "oil_ms": 10.3931,
-          "rival_ms": 19.8793,
-          "saving_pct": 47.71898406885554,
+          "oil_ms": 13.6937,
+          "rival_ms": 26.0634,
+          "saving_pct": 47.460039749226894,
           "paired": {
             "wins": 31,
             "ties": 0,
             "losses": 0,
-            "median_ms": -9.6837,
+            "median_ms": -13.013000000000002,
             "interval_95_ms": [
-              -10.3413,
-              -9.2701
+              -17.602900000000005,
+              -11.7434
             ]
           }
         },
         {
-          "oil_ms": 11.0641,
-          "rival_ms": 21.2994,
-          "saving_pct": 48.05440528841188,
+          "oil_ms": 12.7627,
+          "rival_ms": 25.1239,
+          "saving_pct": 49.20096004203169,
           "paired": {
             "wins": 31,
             "ties": 0,
             "losses": 0,
-            "median_ms": -10.3146,
+            "median_ms": -12.3547,
             "interval_95_ms": [
-              -10.5249,
-              -9.9403
+              -13.0176,
+              -11.843800000000002
             ]
           }
         }
@@ -1125,47 +1125,47 @@
       "leads_every_run": true,
       "batches": [
         {
-          "oil_ms": 10.0719,
-          "rival_ms": 83.3812,
-          "saving_pct": 87.92065837383007,
+          "oil_ms": 12.3533,
+          "rival_ms": 99.0879,
+          "saving_pct": 87.53298838707853,
           "paired": {
             "wins": 31,
             "ties": 0,
             "losses": 0,
-            "median_ms": -73.215,
+            "median_ms": -86.16590000000001,
             "interval_95_ms": [
-              -73.8017,
-              -72.72550000000001
+              -88.3783,
+              -85.199
             ]
           }
         },
         {
-          "oil_ms": 10.3931,
-          "rival_ms": 84.4393,
-          "saving_pct": 87.6916317401968,
+          "oil_ms": 13.6937,
+          "rival_ms": 104.1971,
+          "saving_pct": 86.85788759955891,
           "paired": {
             "wins": 31,
             "ties": 0,
             "losses": 0,
-            "median_ms": -73.8135,
+            "median_ms": -90.5034,
             "interval_95_ms": [
-              -74.6641,
-              -73.4992
+              -110.7035,
+              -87.9855
             ]
           }
         },
         {
-          "oil_ms": 11.0641,
-          "rival_ms": 86.6912,
-          "saving_pct": 87.23734358273965,
+          "oil_ms": 12.7627,
+          "rival_ms": 100.6198,
+          "saving_pct": 87.31591595292379,
           "paired": {
             "wins": 31,
             "ties": 0,
             "losses": 0,
-            "median_ms": -75.4673,
+            "median_ms": -87.9835,
             "interval_95_ms": [
-              -76.7046,
-              -73.9212
+              -90.3721,
+              -86.9921
             ]
           }
         }
@@ -1195,7 +1195,7 @@
         {
           "subject": "ojq",
           "rival": "jq",
-          "oil": 334186,
+          "oil": 365356,
           "peer": 30800
         }
       ]
