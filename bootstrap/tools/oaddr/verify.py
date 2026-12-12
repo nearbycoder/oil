@@ -10,7 +10,7 @@ import sys
 sys.path.insert(0, "tests/targets")
 from check_elf import check_elf
 from verify_breaks import imported_batch, large_batch, pinned, reject_breaks, verify_breaks
-from verify_stack import (ARRAY_GET, ARRAY_SET, CALL_SOURCE, PRIVATE_PATHS, SET_OUTPUT, call_target,
+from verify_stack import (ARRAY_GET, CALL_SOURCE, PRIVATE_PATHS, SET_OUTPUT, array_set_fixtures, call_target,
                           frame_limit, invalid_requests, mac_frames, snapshot, source_options,
                           verify_array_get, verify_array_set, verify_frames, verify_neighbors, verify_private)
 
@@ -214,6 +214,7 @@ last = source("part:\t2\n\\λ.oil", b"\tprint(1);\r\n" + b" "*130 + b"print(2) }
 blank = source("blank.oil", b"fn main()->unit{}")
 simple = source("simple.oil", b"fn main()->unit needs{stdout}{print(1);print(2)}")
 calls = source("calls.oil", CALL_SOURCE)
+sets = array_set_fixtures(tmp)
 for target in [host, other]:
     for tag, flags in [("private", []), ("private-reachable", ["--reachable"])]:
         exe, side = build(tag, target, *flags, PRIVATE_PATHS[0])
@@ -231,10 +232,11 @@ for target in [host, other]:
     if target in runners:
         assert run(*runners[target], exe) == b"42\n7\n"
     verify_array_get(query, target, exe, side, decode(target, exe, side, [ARRAY_GET]))
-    exe, side = build("array-set", target, "--must-use", "--strict-borrows", ARRAY_SET, compare_seed=False)
-    if target in runners:
-        assert run(*runners[target], exe) == SET_OUTPUT
-    verify_array_set(query, target, exe, side, decode(target, exe, side, [ARRAY_SET]))
+    for path in sets:
+        exe, side = build(path.stem, target, "--must-use", "--strict-borrows", path, compare_seed=False)
+        if target in runners:
+            assert run(*runners[target], exe) == SET_OUTPUT
+        verify_array_set(query, target, exe, side, path, decode(target, exe, side, [path]))
     exe, side = build("app", target, app)
     if target in runners:
         assert run(*runners[target], exe) == "λ42\n".encode()
@@ -289,7 +291,7 @@ for target in [host, other]:
 
 query("--image", tmp / f"app-{host}", "--lines", tmp / f"app-{other}.map", status=2)
 query("--load-address", "0", "--lines", tmp / f"app-{host}.map", status=2)
-exe, side, rows = mac_frames(tmp, host, runners, run, query, app, dep, calls)
+exe, side, rows = mac_frames(tmp, host, runners, run, query, app, dep, calls, sets)
 for base in (None, 0, 0x10009c000, MASK - 3 - rows[1][-1][1]):
     verify_breaks(query, exe, side, [app, dep], rows, escape, base)
 for base in (1, MASK - rows[1][-1][1] + 1):

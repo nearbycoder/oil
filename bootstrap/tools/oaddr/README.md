@@ -380,9 +380,15 @@ The native array fixtures use compilers rebuilt from [oil.oil](../../oil.oil).
 The [array_get fixture](fixtures/array_get.oil) checks every byte from a
 direct or callback index call through the bounds check, indexed load and
 stack cleanup. The [array_set fixture](fixtures/array_set.oil) checks
-positional PCs and stack frames at every byte of two updates in near and
-far frame slots. It follows the index and replacement calls, the conditional
-store and an eight-word result passed to and returned from a helper.
+positional PCs and stack frames at every byte of the near and far updates
+and the update inside `mirror_last`. The verifier recognizes both compiler
+layouts for a bare binding and requires the same layout at all three sites.
+For a direct update it checks the branch over the copy, all seven frame
+addresses, the indexed store and the result registers. A second build
+passes each receiver through a function call to exercise the stack copy
+and the final x64 `cmovae` or ARM64 `csel` on both compiler revisions.
+Both builds follow the index and replacement calls, the callback and
+the eight-word result passed to and returned from the helper.
 Only the address immediately after each call is a valid saved return.
 The tests reconstruct both the hit and miss stacks from the helper back
 to `main` and check signed Mach-O lookups at file offsets and a slid base.
