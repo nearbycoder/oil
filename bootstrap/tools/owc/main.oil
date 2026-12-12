@@ -240,10 +240,21 @@ fn measure_width(n: u64) -> unit needs { native } {
     }
 }
 
+// Query the open descriptor, including redirected files. Darwin exposes
+// descriptors under /dev/fd and has no procfs. Preserve other stat errors.
+fn input_metadata() -> result needs { native, fs } {
+    match file_info("/proc/self/fd/0", 32, true) {
+        ok(info) { ok(info) }
+        err(code) {
+            if code == 2 { file_info("/dev/fd/0", 32, true) } else { err(code) }
+        }
+    }
+}
+
 // Stat the descriptor after opening, so a failed open never yields a count.
 // A zero size or a small whole-page size can describe a virtual file.
 fn known_size() -> u64 needs { native, fs } {
-    match file_info("/proc/self/fd/0", 32, true) {
+    match input_metadata() {
         ok(info) {
             let n = cell(33);
             if (cell(32) & 61440) == 32768 && (n > 65536 || n % 4096 != 0) { n } else { 0 }
@@ -334,13 +345,16 @@ fn include_size() -> unit needs { native } {
 
 fn measure_file(path: bytes) -> unit needs { native, fs } {
     let stream = equal(path, "-");
-    match file_info(if stream { "/proc/self/fd/0" } else { path }, 32, true) {
+    let metadata = if stream { input_metadata() } else { file_info(path, 32, true) };
+    match metadata {
         ok(info) { include_size() }
         err(code) {
             if stream {
-                match file_info("/proc/self/fd", 32, true) {
-                    ok(info) { set(26, 1) }
-                    err(unavailable) { set(25, 7) }
+                if code == 9 { set(26, 1) } else {
+                    match file_info("/proc/self/fd", 32, true) {
+                        ok(info) { set(26, 1) }
+                        err(unavailable) { set(25, 7) }
+                    }
                 }
             }
         }
@@ -550,7 +564,7 @@ fn list_input(gnu: bool) -> u64 needs { native, args, fs, stdin, stdout, stderr 
             err(code) { problem(path, code); process_exit(1) }
         }
     };
-    let regular = match file_info("/proc/self/fd/0", 32, true) {
+    let regular = match input_metadata() {
         ok(info) { (cell(32) & 61440) == 32768 }
         err(code) { false }
     };

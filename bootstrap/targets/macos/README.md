@@ -321,9 +321,10 @@ The verifier builds the [freestanding owc](../../tools/owc/) unchanged.
 It checks line and byte counts on pipes and uses a regular NUL-separated
 file list to exercise packed metadata lookups. The Linux adapter translates
 `fstatat64` to `newfstatat`, converts the metadata layout and supplies a
-synthetic device number. Linux procfs enables the list width calculation.
-Without `/proc/self/fd/0`, `owc` falls back to streaming counts and skips
-the metadata pass for alignment. The [path tests](tests/tools/cell-path.oil)
+synthetic device number. On macOS the tool finds regular input through
+`/dev/fd/0` when `/proc/self/fd/0` is absent. The native suite checks
+the unread suffix of a sparse file larger than 4 GiB, a repeated input
+descriptor, pipes and name list alignment. The [path tests](tests/tools/cell-path.oil)
 exercise both symlink modes and overlapping output independently of procfs.
 
 ### Native Apple silicon verification

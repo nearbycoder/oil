@@ -15,6 +15,9 @@ if [ "$#" = 2 ] && [ "$1" = --suite ]; then
     if [ -f "$dir/cases.json" ]; then
         python3 -IB "$dir/native_suite.py"
     fi
+    if [ -f "$dir/descriptor.py" ]; then
+        python3 -IB "$dir/descriptor.py" "$dir"/owc-*
+    fi
     if [ -d "$dir/bootstrap" ]; then
         "$dir/bootstrap/targets/macos/verify-selfhost.sh"
     fi

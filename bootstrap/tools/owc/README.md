@@ -108,14 +108,15 @@ There is no line or word length limit apart from the unsigned 64-bit
 counters. Counts and their totals are assumed to fit.
 
 For regular files with just `-c` and/or `-m`, owc checks the open
-descriptor via `/proc/self/fd/0`, including sparse files. On inherited
+descriptor via `/proc/self/fd/0`, including sparse files. When that path
+is absent it tries `/dev/fd/0`, available on macOS. On inherited
 regular stdin it seeks to EOF and counts only the bytes after the
 original offset. A repeated `-` resumes there. It reads zero-size files,
 small page multiples up to 64 KiB and nonseekable streams. Use stable
 files. Virtual files reporting
-other inaccurate positive sizes may give inaccurate byte counts. Without
-procfs, owc reads all bytes, uses stream padding for stdin and treats
-name lists as nonregular.
+other inaccurate positive sizes may give inaccurate byte counts. If both
+descriptor paths are unavailable, owc reads the bytes, uses stream padding
+for stdin and treats name lists as nonregular.
 
 ## Verification
 
@@ -129,7 +130,11 @@ exercise short reads followed by errors, failed diagnostics, live name
 delivery and exact fits and overflows of both 8 MiB limits. GNU wc 9.12 can
 undercount a large page-aligned regular file starting at a nonzero offset.
 For that case we check the exact unread length and final descriptor
-position independently. All outputs are temporary.
+position independently. The [descriptor tests](descriptor.py) also run
+with the procfs lookup disabled on Linux and on the Apple silicon host.
+They check a sparse file larger than 4 GiB, repeated `-`, offsets past
+EOF, empty files, a pipe and field widths from a regular name list.
+All outputs are temporary.
 
 Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to the user-mode
 emulator path to execute both targets and compare both seeds' output

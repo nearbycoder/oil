@@ -95,6 +95,7 @@ if [[ -n $destination ]]; then
         "$tmp/shared-$host" "$example.oil" -o "$tmp/suite/$example"
     done
     cp verify-macos.sh verify-samples.sh native_suite.py "$tmp/suite/"
+    cp ../../tools/owc/descriptor.py "$tmp/suite/"
     # Ship the complete shared source so native verification cannot
     # accidentally use the Linux preparation tool or its split outputs.
     boot="$tmp/suite/bootstrap"
