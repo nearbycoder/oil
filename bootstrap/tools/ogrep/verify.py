@@ -143,6 +143,19 @@ def cases(modern):
         for flags in ("-c", "-vc", "-nb", "-vnb", "-nC1", "-cm2"):
             yield [flags, pattern, "boundary.txt"], b""
 
+    # At the end of a 256 KiB read, retain a suffix on either side of
+    # the one-page cutoff. Check the next record and its byte offset.
+    for pending in (0, 1, 4095, 4096, 4097, 262142):
+        data = b"ok\n" + b"x" * (262143 - pending) + b"\n" + b"y" * pending
+        Path("staged.txt").write_bytes(data + b"needle\n" + b"needle\n" * 6)
+        yield ["-nb", "needle", "staged.txt"], b""
+    # Fill one read with the maximum number of selected records and
+    # both numeric fields, then switch to a row longer than the buffer.
+    for sep, flags in ((b"\n", []), (b"\0", ["--null-data"])):
+        Path("staged.txt").write_bytes(b"ok" + sep + (b"a" + sep) * 131072 +
+                                       b"z" * 270000 + b"a" + sep + b"a")
+        yield [*flags, "-nb", "a", "staged.txt"], b""
+
     # Interleaved count cursors split at a real terminator. Exercise
     # mismatched candidate pairs, unequal halves, an earlier hit carried
     # through a read and the transition to a finite match budget.

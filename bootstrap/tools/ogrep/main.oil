@@ -124,8 +124,11 @@ fn tail_length(base: u64, size: u64, length: u64, sep: u64, binary: bool) -> u64
 }
 
 // Plain output is flushed once per input block, before another read can
-// block on a pipe. An unfinished row, 65536 new bytes and at most two
-// 20-digit fields per new line fit in 7 MiB starting at byte 10485760.
+// block on a pipe. The 7 MiB output window starts at byte 10485760.
+// A long row retains at most 4,000,000 bytes plus a 65,536-byte read
+// and two 20-digit fields with colons per new line. Larger reads keep
+// at most 4,096 bytes and select only nonempty matching rows, so each
+// output row except the first consumes at least two new input bytes.
 // Format groups of eight digits from a 100-entry table of digit pairs.
 // The packed word is little-endian. Leading ASCII zeroes correspond to
 // trailing zero bytes in the XOR with eight copies of '0'.
@@ -409,8 +412,8 @@ fn indexed_rows(path: bytes, base: u64, n: u64, length: u64, separator: u64, bin
     next
 }
 
-// Keep complete records in place, moving only an unfinished suffix when
-// the reader reaches the end of its four-million-byte workspace window.
+// Reuse the same input pages for short records. Long rows and context
+// continue in place until the reader reaches the end of the input window.
 // Slots 42 and 43 are the first byte of the record and the read cursor.
 fn read_block(path: bytes, n: u64, length: u64) -> unit needs { native, stdout } {
     let base = cell(43);
@@ -440,17 +443,26 @@ fn read_block(path: bytes, n: u64, length: u64) -> unit needs { native, stdout }
     if cell(39) == 0 {
         let pending = wrap_sub(end, next);
         check(pending <= 4000000, "ogrep: record exceeds 4000000 bytes at offset", cell(33));
-        if end > 9367552 {
-            let retained = remembered();
-            let keep = wrap_add(retained, pending);
-            check(keep <= 4124672, "ogrep: before-context and record exceed window at offset", cell(33));
-            let from = wrap_sub(next, retained);
-            let copy = packed_copy(5242880, from, keep);
-            set(42, wrap_add(5242880, retained));
-            set(43, wrap_add(5242880, keep))
+        if length > 0 && length <= 32 && cell(31) == 0 && pending <= 4096 && pending <= n {
+            // Place a short unfinished row immediately before a page
+            // boundary. Do not repeatedly move a row arriving piecemeal.
+            let dest = wrap_sub(5246976, pending);
+            let moved = packed_copy(dest, next, pending);
+            set(42, dest);
+            set(43, 5246976)
         } else {
-            set(42, next);
-            set(43, end)
+            if end > 9367552 {
+                let retained = remembered();
+                let keep = wrap_add(retained, pending);
+                check(keep <= 4124672, "ogrep: before-context and record exceed window at offset", cell(33));
+                let from = wrap_sub(next, retained);
+                let copy = packed_copy(5242880, from, keep);
+                set(42, wrap_add(5242880, retained));
+                set(43, wrap_add(5242880, keep))
+            } else {
+                set(42, next);
+                set(43, end)
+            }
         }
     }
 }
@@ -602,13 +614,19 @@ fn scan(path: bytes) -> unit needs { native, stdin, stdout } {
         }
     } else {
         let length = if simple && cell(0) == 0 && cell(5) == 0 && cell(6) == 0 && cell(199) == 0 && cell(184) == 0 { cell(16) } else { 0 };
-        let block = if length > 0 && length <= 32 && cell(31) == 0 && cell(26) == 0 { 65536 } else { 4096 };
+        let block = if length > 0 && length <= 32 && cell(31) == 0 && cell(26) == 0 {
+            if cell(97) == 0 && cell(2) == 0 && cell(8) == 18446744073709551615 { 262144 } else { 65536 }
+        } else { 4096 };
         set(42, 5242880);
         set(43, 5242880);
         set(48, decoded_start());
         while cell(48) != 0 && cell(39) == 0 {
             read_block(path, cell(48), length);
-            if cell(39) == 0 { set(48, decoded_read(cell(43), block)) }
+            if cell(39) == 0 {
+                // A large read starts only at the aligned short-row window.
+                let capacity = if block > 65536 && cell(43) != 5246976 { 65536 } else { block };
+                set(48, decoded_read(cell(43), capacity))
+            }
         };
         if cell(39) == 0 && cell(43) > cell(42) {
             record(path, cell(42), wrap_sub(cell(43), cell(42)), false, match_tag(cell(46), length))

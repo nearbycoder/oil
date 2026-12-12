@@ -120,10 +120,12 @@ advances both cursors. A partial match, a false prefix or very frequent
 matches return the remaining spans to the ordinary scanner. Small limits
 and inverted searches keep input order.
 
-Simple line output reads up to
-64 KiB, batches complete selected rows with their line numbers and
-offsets, and flushes before reading again. The general reader uses
-4 KiB blocks. It retains unfinished records and pending before-context
+Simple line output stages up to 4 KiB of an unfinished row before a
+page boundary so successive reads reuse the same memory. It reads up to
+256 KiB for ordinary matching lines and up to 64 KiB for long records,
+inverted searches, directory walks and finite limits. It batches selected
+rows with their line numbers and offsets and flushes before reading
+again. The general reader uses 4 KiB blocks. It retains unfinished records and pending before-context
 when it compacts the input window. Empty patterns, short reads, UTF-8
 BOMs, final records without a newline and binary offsets have separate
 test cases.
