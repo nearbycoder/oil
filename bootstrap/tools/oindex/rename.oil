@@ -18,7 +18,6 @@ fn prepare_replacement() -> unit needs { native } {
     }
 }
 fn reserved_name(i: u64) -> bool needs { native } {
-    is_name(i, "enum") || is_name(i, "record") ||
     is_name(i, "fn") || is_name(i, "export") || is_name(i, "extern") || is_name(i, "model") || is_name(i, "use") ||
     is_name(i, "needs") || is_name(i, "let") || is_name(i, "if") || is_name(i, "else") ||
     is_name(i, "while") || is_name(i, "match") || is_name(i, "ok") || is_name(i, "err") ||

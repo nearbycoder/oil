@@ -177,6 +177,9 @@ if reference:
 
 # Compile edits with both seeds. A same-spelled variant in another enum
 # and a same-spelled binding in the next arm must stay unchanged.
+plan("record", "enum", "function", ["definition", "call"],
+     b"record R(n:u64); enum E{Some(u64)} fn @record()->u64{42}"
+     b"fn main()->unit needs{stdout}{print(@record())}")
 plan("Signal", "Reading", "enum", ["definition"] + ["type"] * 5,
      b"enum @Signal{Count(u64),Switch(bool)}",
      b"fn value(s:@Signal)->u64{match s{@Signal.Count(n){n}@Signal.Switch(n){if n{1}else{0}}}}"
