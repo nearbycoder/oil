@@ -335,8 +335,11 @@ function switchPanels(ids) {
 switchPanels(["followup-run", "original-run"]);
 switchPanels(["followup-changes", "followup-peers"]);
 switchPanels(["command-peers", "command-changes"]);
+switchPanels(["reuse-study", "process-study"]);
+switchPanels(["reuse-total", "reuse-cold", "reuse-repeat", "reuse-edit", "reuse-resize", "reuse-error", "reuse-repair"]);
 switchPanels(["edit-total", "edit-cold", "edit-warm", "edit-invalid", "edit-recovery"]);
-switchPanels(["cost-default", "cost-steps", "cost-map", "cost-batch"]);
+switchPanels(["cost-default", "cost-steps", "cost-map", "cost-batch", "cost-reader"]);
+switchPanels(["reader-x64", "reader-arm64", "reader-check"]);
 switchPanels(["cost-tools-x64", "cost-tools-arm64", "cost-generated-x64", "cost-generated-arm64"]);
 switchPanels(["cost-bd2505a", "cost-6ffb722", "cost-5a3682a", "cost-a2fec08", "cost-1e0e261"]);
 switchPanels(["cost-mapped", "cost-plain"]);

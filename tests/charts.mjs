@@ -155,7 +155,7 @@ for (const change of [
   change(badApps);
   assert.throws(() => integratedBuilds(parserStudy, ordered, badApps), /integrated/);
 }
-import { commandBuilds, checkSessions, compilerCosts } from "../site/charts.mjs";
+import { commandBuilds, checkSessions, compilerCosts, readerCosts, bodyReuse } from "../site/charts.mjs";
 const updates = read("bench/updates/compiler.json");
 const projects = read("bench/updates/applications.json");
 const commands = read("bench/updates/commands.json");
@@ -340,6 +340,91 @@ for (const mutate of [
   const damaged = structuredClone(cost), repeat = structuredClone(batch);
   mutate(damaged, repeat);
   assert.throws(() => compilerCosts(damaged, repeat, sessions, updates));
+}
+const readerStudy = read("bench/agent/const-cost/local.json");
+const reuseStudy = read("bench/agent/body-reuse/linux-x64.json");
+const readerPlots = readerCosts(readerStudy);
+const reusePlots = bodyReuse(reuseStudy, readerStudy);
+function checkBars(row, labels, values, unit) {
+  const bars = row.split('<div class="bar ').slice(1);
+  assert.equal(bars.length, 3);
+  for (const [index, label] of labels.entries()) {
+    assert.ok(bars[index].includes("<span>" + label + "</span>"));
+    assert.ok(bars[index].includes("<span>" + microseconds.format(values[index]) + " " + unit + "</span>"));
+  }
+}
+assert.deepEqual(Object.keys(readerPlots), ["linux-x64", "linux-arm64", "check"]);
+for (const [target, plot] of Object.entries(readerPlots)) {
+  const rows = comparisonRows(plot, 9);
+  for (const [i, name] of Object.keys(readerStudy.inputs).entries()) {
+    const { before, reader, after } = readerStudy.results[name + "/" + target].median_ms;
+    checkBars(rows[i], ["oil", "reader", "prior"], [after, reader, before], "ms");
+    assert.ok(rows[i].includes((100 * (after / before - 1)).toFixed(2) + "% vs prior"));
+    assert.ok(rows[i].includes((100 * (after / reader - 1)).toFixed(2) + "% vs reader"));
+  }
+}
+assert.match(readerPlots["linux-x64"], /-16\.43% vs prior · -9\.70% vs reader/);
+assert.match(readerPlots.check, /-1\.95% vs prior · \+0\.57% vs reader \(uncertain\)/);
+assert.equal(Object.values(readerPlots).join("").split("(uncertain)").length, 2);
+for (const mutate of [
+  s => s.candidate = s.baseline,
+  s => s.compilers.reader.sha256 = s.compilers.after.sha256,
+  s => s.compilers.before.source_sha256 = s.compilers.after.source_sha256,
+  s => s.inputs.named["linux-arm64"].sha256 = s.inputs.oil["linux-arm64"].sha256,
+  s => s.inputs.router.imports.pop(),
+  s => s.inputs.oawk.report.imageBytes++,
+  s => delete s.results["mixed/check"],
+  s => s.results["oil/check"].samples_ns.reader.pop(),
+  s => s.results["ojq/linux-x64"].median_ms.after++,
+  s => s.results["oil/linux-arm64"].reader_minus_before.wins++,
+  s => s.results["crowded/check"].after_minus_before = null,
+  s => s.results["router/check"].after_minus_reader.interval_95_ms[0] = 1,
+]) {
+  const damaged = structuredClone(readerStudy);
+  mutate(damaged);
+  assert.throws(() => readerCosts(damaged));
+}
+const reusePhases = ["cold", "repeat", "edit", "resize", "error", "repair"];
+assert.deepEqual(Object.keys(reusePlots), ["total", ...reusePhases]);
+for (const [stage, html] of Object.entries(reusePlots)) {
+  const rows = comparisonRows(html, 4);
+  for (const [i, name] of ["smoke", "distance", "opaste", "packet"].entries()) {
+    const series = ["after", "before", "fresh"].map(side =>
+      reuseStudy.samples_ns[name][side].slice(2).map(row =>
+        stage === "total" ? row.reduce((a, b) => a + b) : row[reusePhases.indexOf(stage)]));
+    const sorted = times => [...times].sort((a, b) => a - b);
+    checkBars(rows[i], ["ocheck", "prior", "oil"], series.map(s => sorted(s)[30] / 1000), "µs");
+    const changes = sorted(series[0].map((n, j) => 100 * (n / series[1][j] - 1)));
+    assert.ok(rows[i].includes(changes[30].toFixed(1) + "%"));
+    assert.equal(rows[i].includes(" · uncertain"), changes[22] <= 0 && changes[38] >= 0);
+  }
+}
+assert.match(reusePlots.edit, /Levenshtein · 11\/12 skipped<small class="comparison ahead">-70\.7%/);
+assert.match(reusePlots.edit, /Packet decoder · 0\/4 skipped<small class="comparison behind">\+7\.1%/);
+assert.match(reusePlots.repeat, /opaste · 28\/28 skipped/);
+assert.match(reusePlots.error, /\+38\.4%/);
+for (const phase of ["cold", "resize", "repair"])
+  assert.equal(reusePlots[phase].split('class="comparison behind"').length - 1, 4);
+const reuseWarm = structuredClone(reuseStudy);
+reuseWarm.samples_ns.distance.after[0].fill(1);
+assert.deepEqual(bodyReuse(reuseWarm, readerStudy), reusePlots);
+for (const mutate of [
+  s => s.inputs.revisions.after = s.inputs.revisions.before,
+  s => s.binaries.fresh = s.binaries["check-before"],
+  s => s.inputs.sha256.after["bootstrap/oil.oil"] = s.binaries.fresh,
+  s => s.inputs.frames.distance.edit.skipped++,
+  s => s.inputs.frames.packet.resize.bytes++,
+  s => s.inputs.frames.smoke.repair.sha256 = s.inputs.frames.smoke.cold.sha256,
+  s => s.fresh_json.opaste[4] = s.fresh_json.smoke[4].replace("unknown function", "other"),
+  s => s.fresh_json.distance[5] = s.fresh_json.distance[0],
+  s => s.order[0][1] = s.order[0][0],
+  s => s.samples_ns.packet.fresh.pop(),
+  s => s.samples_ns.distance.before[0].pop(),
+  s => s.samples_ns.smoke.after[61][3] = -1,
+]) {
+  const damaged = structuredClone(reuseStudy);
+  mutate(damaged);
+  assert.throws(() => bodyReuse(damaged, readerStudy));
 }
 ordered.compilers.before.sha256 = "wrong";
 assert.throws(() => compilerScaling(ordered, true));

@@ -24,6 +24,8 @@ import {
   commandBuilds,
   checkSessions,
   compilerCosts,
+  readerCosts,
+  bodyReuse,
   compilerScaling,
   integratedBuilds,
   series,
@@ -72,11 +74,11 @@ const commands = commandBuilds(firstCommands, updates.projects);
 const repeat = commandBuilds(followup, updates.projects, firstCommands);
 const sessions = JSON.parse(read("check-sessions.json"));
 const edits = checkSessions(sessions, followup);
-// The captions quote these two runs. Review them when replacing either dataset.
+// The compiler captions quote pinned runs. Review them with any dataset change.
 function costReport(file, sha256) {
   const data = read(file);
   assert.equal(createHash("sha256").update(data).digest("hex"), sha256,
-    "Review compiler cost captions for changed " + file);
+    "Review compiler captions for changed " + file);
   return JSON.parse(data);
 }
 const costs = compilerCosts(
@@ -84,6 +86,12 @@ const costs = compilerCosts(
   costReport("compiler-batch.json", "4074d4fb5b3acc6c99d9b56c77efb504b4628921cd0e0e0651a4483848e5952c"),
   sessions,
   updates.study,
+);
+const builds = costReport("const-cost.json", "bfdb6ecc873fe4760a1d80fc187a40bc4051b271749d46d23ac2fc0172657312");
+const reader = readerCosts(builds);
+const reuse = bodyReuse(
+  costReport("body-reuse.json", "69bc74f705125a7804a9d4224328a2b6dbd65b1d0862eb2e07199fcf7ed71a92"),
+  builds,
 );
 const race = raceHTML(
   JSON.parse(read("levenshtein.json")),
@@ -117,6 +125,8 @@ const slots = [
   ["<!-- followup peers -->", repeat.peers],
   ["<!-- followup changes -->", repeat.changes],
   ...Object.entries(edits).map(([stage, html]) => ["<!-- edit " + stage + " -->", html]),
+  ...Object.entries(reuse).map(([stage, html]) => ["<!-- reuse " + stage + " -->", html]),
+  ...Object.entries(reader).map(([id, html]) => ["<!-- reader " + id + " -->", html]),
   ["<!-- updates peers -->", commands.peers],
   ["<!-- updates changes -->", commands.changes],
   ...Object.entries(costs).map(([id, html]) => ["<!-- cost " + id + " -->", html]),
@@ -184,6 +194,8 @@ for (const [from, to] of [
   ["index.html", "check-sessions.json"],
   ["index.html", "compiler-cost.json"],
   ["index.html", "compiler-batch.json"],
+  ["index.html", "const-cost.json"],
+  ["index.html", "body-reuse.json"],
   ["index.html", "applications.json"],
   ["index.html", "applications-busy.json"],
   ["index.html", "language.json"],

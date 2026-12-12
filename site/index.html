@@ -474,7 +474,93 @@
         ></a>
         <section id="edit-study" class="build-study" aria-labelledby="edit-title">
           <div class="heading">
-            <h3 id="edit-title">Four checks in one process</h3>
+            <h3 id="edit-title">Checking edits</h3>
+            <div class="runs" role="group" aria-label="Checker study">
+              <button id="reuse-study" aria-controls="reuse-study-view" aria-pressed="true">Body reuse</button>
+              <button id="process-study" aria-controls="process-study-view" aria-pressed="false">Four checks</button>
+            </div>
+          </div>
+          <div id="reuse-study-view" class="compact-charts">
+            <div class="runs" role="group" aria-label="Request in a six-check session">
+              <button id="reuse-total" aria-controls="reuse-total-view" aria-pressed="false">All six</button>
+              <button id="reuse-cold" aria-controls="reuse-cold-view" aria-pressed="false">Cold</button>
+              <button id="reuse-repeat" aria-controls="reuse-repeat-view" aria-pressed="false">Repeat</button>
+              <button id="reuse-edit" aria-controls="reuse-edit-view" aria-pressed="true">Edit</button>
+              <button id="reuse-resize" aria-controls="reuse-resize-view" aria-pressed="false">Resize</button>
+              <button id="reuse-error" aria-controls="reuse-error-view" aria-pressed="false">Error</button>
+              <button id="reuse-repair" aria-controls="reuse-repair-view" aria-pressed="false">Repair</button>
+            </div>
+            <div id="reuse-total-view" hidden>
+              <p>
+                Across six requests, reusing checked function bodies saved 8.4% on
+                Levenshtein and 11.8% on opaste. The small program took 6.4% longer.
+                Totals sum the six responses in each round before taking medians.
+              </p>
+              <div class="panel"><!-- reuse total --></div>
+            </div>
+            <div id="reuse-cold-view" hidden>
+              <p>
+                The first request starts a new process. With no previous bodies
+                to reuse, ocheck took 2.2–7.0% longer than its prior version.
+                The operating system could still cache files.
+              </p>
+              <div class="panel"><!-- reuse cold --></div>
+            </div>
+            <div id="reuse-repeat-view" hidden>
+              <p>
+                Resending the same file let ocheck skip every body on three
+                programs. Records, enums and borrowed slices ruled out reuse
+                for the packet decoder. Every request still reads and lexes the source.
+              </p>
+              <div class="panel"><!-- reuse repeat --></div>
+            </div>
+            <div id="reuse-edit-view">
+              <p>
+                Changing a digit kept token positions stable. Reusing checked
+                function bodies cut response time 70.7% on Levenshtein and 60.2%
+                on opaste. The packet decoder skipped no bodies and took 7.1% longer.
+              </p>
+              <div class="panel"><!-- reuse edit --></div>
+            </div>
+            <div id="reuse-resize-view" hidden>
+              <p>
+                Adding one digit moved later tokens. All four programs needed
+                a complete check and took 5.9–16.0% longer than before.
+              </p>
+              <div class="panel"><!-- reuse resize --></div>
+            </div>
+            <div id="reuse-error-view" hidden>
+              <p>
+                A zero divisor in Levenshtein cost 38.4% more. After attempting
+                reuse, ocheck can retry a full check to preserve diagnostic order.
+                Error replies have no reuse count.
+              </p>
+              <div class="panel"><!-- reuse error --></div>
+            </div>
+            <div id="reuse-repair-view" hidden>
+              <p>
+                Restoring the resized source after an error forced a full check
+                and took 6.9–18.6% longer. Reset work can fall on either side
+                of the error reply.
+              </p>
+              <div class="panel"><!-- reuse repair --></div>
+            </div>
+            <p class="fine">
+              ocheck with <code>--stats</code> (8892c19) versus prior (6768d6b).
+              Both stay open. <code>oil</code> starts fresh for each check. Bars show
+              median microseconds on Linux x64. Percentages give the median
+              change from prior to ocheck within 61 pairs. An uncertain result
+              has a 95% interval that includes zero.
+              Each row has its own scale.
+            </p>
+            <div class="jump">
+              <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/body-reuse"
+                >Reuse method <svg><use href="#out" /></svg></a>
+              <a class="link" href="./body-reuse.json" download
+                >Reuse samples <svg><use href="#download" /></svg></a>
+            </div>
+          </div>
+          <div id="process-study-view" hidden>
             <div class="runs" role="group" aria-label="Response time by check">
               <button id="edit-total" aria-controls="edit-total-view" aria-pressed="true">Total</button>
               <button id="edit-cold" aria-controls="edit-cold-view" aria-pressed="false">First</button>
@@ -482,58 +568,58 @@
               <button id="edit-invalid" aria-controls="edit-invalid-view" aria-pressed="false">Error</button>
               <button id="edit-recovery" aria-controls="edit-recovery-view" aria-pressed="false">Repair</button>
             </div>
-          </div>
-          <div id="edit-total-view">
-            <p>
-              Keeping ocheck open cut total response time by 26–40% across
-              three programs. It won all 93 paired sessions, though its first
-              response took 6.7% longer on the smallest program.
+            <div id="edit-total-view">
+              <p>
+                Keeping ocheck open cut total response time by 26–40% across
+                three programs. It won all 93 paired sessions, though its first
+                response took 6.7% longer on the smallest program.
+              </p>
+              <div class="panel"><!-- edit total --></div>
+            </div>
+            <div id="edit-cold-view" hidden>
+              <p>
+                Both tools start a new process. On the small program, ocheck
+                took 6.7% longer and lost 28 of 31 pairs. The packet decoder’s
+                95% interval includes zero, so its small difference is uncertain.
+              </p>
+              <div class="panel"><!-- edit cold --></div>
+            </div>
+            <div id="edit-warm-view" hidden>
+              <p>
+                The second request changes an expression. Both tools check the
+                entire edited file. Only ocheck keeps the process open.
+              </p>
+              <div class="panel"><!-- edit warm --></div>
+            </div>
+            <div id="edit-invalid-view" hidden>
+              <p>
+                The third request introduces a source error. Both tools had
+                to return the same diagnostic, including its position.
+              </p>
+              <div class="panel"><!-- edit invalid --></div>
+            </div>
+            <div id="edit-recovery-view" hidden>
+              <p>
+                The fourth request undoes the error. Resetting the checker can
+                affect either adjacent response, so read error and repair times together.
+              </p>
+              <div class="panel"><!-- edit recovery --></div>
+            </div>
+            <p class="fine">
+              One persistent ocheck session versus a fresh <code>oil check --json</code>
+              for each request. Medians cover 31 pairs per file on Linux x64, in
+              microseconds to the complete reply. Totals sum all four times in
+              each session before taking the median. Each row has its own scale.
             </p>
-            <div class="panel"><!-- edit total --></div>
-          </div>
-          <div id="edit-cold-view" hidden>
-            <p>
-              Both tools start a new process. On the small program, ocheck
-              took 6.7% longer and lost 28 of 31 pairs. The packet decoder’s
-              95% interval includes zero, so its small difference is uncertain.
-            </p>
-            <div class="panel"><!-- edit cold --></div>
-          </div>
-          <div id="edit-warm-view" hidden>
-            <p>
-              The second request changes an expression. Both tools check the
-              entire edited file. Only ocheck keeps the process open.
-            </p>
-            <div class="panel"><!-- edit warm --></div>
-          </div>
-          <div id="edit-invalid-view" hidden>
-            <p>
-              The third request introduces a source error. Both tools had
-              to return the same diagnostic, including its position.
-            </p>
-            <div class="panel"><!-- edit invalid --></div>
-          </div>
-          <div id="edit-recovery-view" hidden>
-            <p>
-              The fourth request undoes the error. Resetting the checker can
-              affect either adjacent response, so read error and repair times together.
-            </p>
-            <div class="panel"><!-- edit recovery --></div>
-          </div>
-          <p class="fine">
-            One persistent ocheck session versus a fresh <code>oil check --json</code>
-            for each request. Medians cover 31 pairs per file on Linux x64, in
-            microseconds to the complete reply. Totals sum all four times in
-            each session before taking the median. Each row has its own scale.
-          </p>
-          <div class="jump">
-            <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/changes"
-              >Reproduce the checks <svg><use href="#out" /></svg></a>
-            <a class="link" href="./check-sessions.json" download
-              >Session samples <svg><use href="#download" /></svg></a>
+            <div class="jump">
+              <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/changes"
+                >Reproduce the checks <svg><use href="#out" /></svg></a>
+              <a class="link" href="./check-sessions.json" download
+                >Session samples <svg><use href="#download" /></svg></a>
+            </div>
           </div>
         </section>
-        <section id="compiler-cost" class="build-study" aria-labelledby="cost-title">
+        <section id="compiler-cost" class="build-study compact-charts" aria-labelledby="cost-title">
           <div class="heading">
             <h3 id="cost-title">Build cost and source maps</h3>
             <div class="runs" role="group" aria-label="Compiler cost comparison">
@@ -541,6 +627,7 @@
               <button id="cost-steps" aria-controls="cost-steps-view" aria-pressed="false">By change</button>
               <button id="cost-map" aria-controls="cost-map-view" aria-pressed="false">Map cost</button>
               <button id="cost-batch" aria-controls="cost-batch-view" aria-pressed="false">Batching</button>
+              <button id="cost-reader" aria-controls="cost-reader-view" aria-pressed="false">Input reader</button>
             </div>
           </div>
           <div id="cost-default-view">
@@ -618,6 +705,39 @@
               Both compilers made one write per default build. This run used
               tmpfs. The earlier study used Btrfs. Compare times within each run.
             </p>
+          </div>
+          <div id="cost-reader-view" hidden>
+            <p>
+              Replacing only the input reader cut the x64 compiler build time
+              7.44%. Including the changes to constant lookup and call handling
+              cut it 16.43% from the same baseline.
+            </p>
+            <div class="runs" role="group" aria-label="Compiler work">
+              <button id="reader-x64" aria-controls="reader-x64-view" aria-pressed="true">x64 builds</button>
+              <button id="reader-arm64" aria-controls="reader-arm64-view" aria-pressed="false">ARM64 builds</button>
+              <button id="reader-check" aria-controls="reader-check-view" aria-pressed="false">JSON checks</button>
+            </div>
+            <div class="panel" id="reader-x64-view"><!-- reader linux-x64 --></div>
+            <div class="panel" id="reader-arm64-view" hidden><!-- reader linux-arm64 --></div>
+            <div id="reader-check-view" hidden>
+              <p>
+                The frame router check took 0.57% longer than with the reader
+                alone. The 95% interval for paired differences includes zero.
+              </p>
+              <div class="panel"><!-- reader check --></div>
+            </div>
+            <p class="fine">
+              <code>oil</code> (d814013) versus the reader alone and prior (69248b7).
+              Percentages compare median times over 31 shuffled rounds on Linux
+              x64. ARM64 is a cross-build. All 27 jobs had identical outputs
+              across the three compilers. Each row has its own scale.
+            </p>
+            <div class="jump">
+              <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/const-cost"
+                >Reader method <svg><use href="#out" /></svg></a>
+              <a class="link" href="./const-cost.json" download
+                >Reader samples <svg><use href="#download" /></svg></a>
+            </div>
           </div>
           <p class="fine">
             Bars show median build times on Linux x64. Percentages show the median
