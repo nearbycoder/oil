@@ -238,7 +238,7 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
         finding(i, constant_arithmetic(), "constant-arithmetic", "This constant expression exceeds the u64 range or divides by zero. Check each intermediate value.")
     };
     if (flags & constant_range()) != 0 {
-        finding(i, constant_range(), "constant-range", "Check that both bounds fit the unsigned type and the inclusive range contains the declared value.")
+        finding(i, constant_range(), "constant-range", "Check that both bounds fit the integer type and the inclusive range contains the declared value.")
     };
     if (flags & constant_order()) != 0 {
         finding(i, constant_order(), "constant-order", "Only earlier constants are available here. Check for a forward reference or a cycle.")
@@ -319,7 +319,7 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
         finding(i, update_base_type(), "record-update-base", "Record update base type mismatch. Use a value of the same record type.")
     };
     if (flags & 4194304) != 0 {
-        finding(i, 4194304, "record-field-type", "Use bool, i64, u8, u16, u32, u64, option<u64>, option<bool>, option<bytes> or a type parameter declared on this record. Integer fields may have a range.")
+        finding(i, 4194304, "record-field-type", "Use bool, i8, i16, i32, i64, u8, u16, u32, u64, option<u64>, option<bool>, option<bytes> or a type parameter declared on this record. Integer fields may have a range.")
     };
     if (flags & 8388608) != 0 {
         finding(i, 8388608, "unknown-variant", "The enum has no variant with this name.")

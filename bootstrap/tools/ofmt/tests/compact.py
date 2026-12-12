@@ -40,6 +40,8 @@ def verify(command):
     case(b"a // name\nb2 _3 007 8 1x; x/ // comment\n /y", b"a b2 _3 007 8 1 x;x/ /y")
     case(b"let n : option < u8 > // binding\n = none; x >= 0", b"let n:option<u8> =none;x>=0")
     case(b"i64[ - 20 ..= - 2 ];x - - 1 / - 2 % 3", b"i64[-20..=-2];x--1/-2%3")
+    case(b"fn f(x: i8 [ - 128 ..= - // upper\n 1 ], y: i16) -> i32 [ - 0 ..= 07 ] { - 0 }",
+         b"fn f(x:i8[-128..=-1],y:i16)->i32[-0..=07]{-0}")
     case(b"R(x: - 0, . // update\n . r ) . x", b"R(x:-0,..r).x")
     case(b"..= =; ..== =; ..=== ==; R(. . =)", b"..= =;..== =;..=== ==;R(.. =)")
     for pair in (b"->", b"==", b"!=", b"<=", b">=", b"&&", b"||", b"//"):

@@ -391,9 +391,13 @@ for bad, code in [
     (b"export fn f(x:i64)->unit{}", "unsupported_signed_export"),
     (b"export fn f()->i64{-1}", "unsupported_signed_export"),
 ]:
-    query(bad, error=code)
+    for width in (b"i8", b"i16", b"i32", b"i64"):
+        query(bad.replace(b"i64", width), error=code)
 # The compiler checks endpoint order and magnitude, as for unsigned drafts.
 assert query(b"fn f()->i64[0..=-1]{}")["declarations"][0]["returns"] == "i64[0..=-1]"
+assert query(b"fn f()->i8[-129..=128]{}")["declarations"][0]["returns"] == "i8[-129..=128]"
+for name in (b"i08", b"i32x"):
+    query(b"fn f(x:" + name + b"[-1..=1])->unit{}", error="expected_comma")
 query(b"record R(n:i64);enum E{A(R)}fn f()->result<R,bool>{ok(R(-1))}")
 temperature = Path("tests/signed-native/temperature.oil").read_bytes()
 correct, = query(temperature, "--name", "correct")["declarations"]
@@ -403,6 +407,13 @@ main, = query(temperature, "--arguments", "--refs", "toward_zero")["declarations
 assert [temperature[a:b] for site in main["calls"] for a, b in site["arguments"]] == [
     b"-9223372036854775808", b"9223372036854775807"
 ]
+samples = Path("tests/signed-narrow/samples.oil").read_bytes()
+sample, main, correct, negative, advance = query(samples, "--arguments", "--locals")["declarations"]
+assert [field["type"] for field in sample["fields"]] == ["u8", "i16", "i8", "i32"]
+assert correct["returns"] == "i16" and correct["locals"][0]["name"] == "n"
+assert negative["parameters"][0]["type"] == negative["returns"] == "i8[-128..=-1]"
+assert [samples[a:b] for a, b in main["calls"][0]["arguments"]] == [
+    b"index: -2147483648", b"raw: -32768", b"channel: 7", b"offset: -128"]
 
 # Constants link from earlier expressions, all type positions and normal
 # code. Preserve the source spelling rather than evaluating expressions.

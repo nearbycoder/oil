@@ -128,8 +128,11 @@ fn sig_word(text: bytes) -> bytes needs { native, stdout } {
     sig_ident(text);
     bytes_from_cells(wrap_add(2942000, begin), wrap_sub(cell(89), begin))
 }
+fn sig_signed(word: bytes) -> bool {
+    equal(word, "i8") || equal(word, "i16") || equal(word, "i32") || equal(word, "i64")
+}
 fn sig_payload(text: bytes) -> unit needs { native, stdout } {
-    if equal(sig_word(text), "i64") { doc_error("invalid_signature") }
+    if sig_signed(sig_word(text)) { doc_error("invalid_signature") }
 }
 // An option has one payload and a result has two. A record has one to four
 // positional arguments. The inner commas belong to this single type.
@@ -199,7 +202,7 @@ fn sig_type(text: bytes, parameter: bool) -> unit needs { native, stdout } {
             if sig_char(text) == 60 || equal(word, "option") { sig_arguments(text, word) }
         };
         if sig_char(text) == 91 {
-            let signed = equal(word, "i64");
+            let signed = sig_signed(word);
             if !(signed || equal(word, "u8") || equal(word, "u16") || equal(word, "u32") || equal(word, "u64")) {
                 doc_error("invalid_signature")
             };

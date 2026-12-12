@@ -27,6 +27,7 @@ out/odoc --all --markdown --search Toggle bootstrap/tools/odoc/examples/enums.oi
 out/odoc --all --contract --name Pulse bootstrap/tools/odoc/examples/enums.oil
 out/odoc --all --signature 'result<Header,bytes>,borrow slice,...->*' bootstrap/tests/typed/pass/borrow.oil
 out/odoc --all --signature 'u32,u8[1..=255]->u32' bootstrap/tests/narrow/widths.oil
+out/odoc --all --signature 'i8[-128..=-1]->i8[-128..=-1]' bootstrap/tests/signed-narrow/samples.oil
 out/odoc --all --signature 'i64[-500..=500],i64[-20..=20]->i64[-500..=500]' bootstrap/tests/signed-native/temperature.oil
 out/odoc --all --signature 'Entry<B,A>,B->Entry<B,A>' bootstrap/tests/generic-records/pass/updates.oil
 out/odoc --all --signature 'option<bool> -> option<bytes>' bootstrap/tests/option/pass/find.oil
@@ -93,8 +94,8 @@ Signature queries match the declared spelling. Plain `u8` matches only
 keep the width and decimal digits while omitting comments and whitespace
 inside a range. For example, `u16 [ 01 ..= 127 ]` becomes `u16[01..=127]`.
 
-Signed `i64` ranges use a decimal literal with an optional minus sign at
-each end. In the [temperature example](../../tests/signed-native/temperature.oil),
+Signed ranges on `i8`, `i16`, `i32` and `i64` use a decimal literal with an
+optional minus sign at each end. In the [temperature example](../../tests/signed-native/temperature.oil),
 `--all --signature 'i64[-500..=500],i64[-20..=20]->i64[-500..=500]'`
 selects `correct`. A selector preserves the digits and sign, so
 `i64[-0..=07]` and `i64[0..=7]` match different spellings.
@@ -133,7 +134,7 @@ functions, records, enums and constants.
 * `spans` records pairs of start and exclusive end offsets for `export`,
   `parameterTypes`, `returns` and `effects`. The export span is null on
   an internal function. Type and effect spans follow signature order.
-  A range span includes the original source from the unsigned type through `]`.
+  A range span includes the original source from the integer type through `]`.
   Options, typed results and record instances span the type name through `>`.
   Callback spans run from `fn` through the callback return type.
   Spans include intervening comments. A borrowed
@@ -173,8 +174,8 @@ Callback signatures accept zero to sixteen inputs of type `u64`, `bool`,
 An optional trailing comma in the callback input list is ignored for
 signature matching, contracts and compatibility.
 
-The native compiler permits `i64` in internal function parameters, return
-types and concrete record fields. It excludes direct signed exports,
+The native compiler permits all signed widths in internal function
+parameters, return types and record fields. It excludes direct signed exports,
 module constants, enum payloads, generic type arguments, option and result
 payloads, and callback inputs or returns. The reader rejects these
 declarations before emitting documentation. A record containing a signed
@@ -363,8 +364,10 @@ and 4294967295 respectively. Replacing `u8` with `u64[0..=255]`, or
 leaves the interface compatible. Changing either bound is breaking.
 Run `oil check` to validate the bounds in a draft.
 
-For signed types, `--diff` treats bare `i64` as
-`i64[-9223372036854775808..=9223372036854775807]`. Leading zeros and the
+For [signed widths](../../tests/signed-narrow/), `--diff` uses the full
+interval of each bare type. For example, `i8`, `i16[-128..=127]` and
+`i64[-128..=127]` are compatible. Changing `i8` to bare `i16` changes
+both endpoints and breaks compatibility. Leading zeros and the
 sign of zero do not change the interval. Different spellings of an empty
 or out-of-range interval are never treated as equivalent. Changing either
 endpoint or switching between signed and unsigned types is breaking, even

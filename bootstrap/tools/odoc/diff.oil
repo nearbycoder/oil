@@ -50,30 +50,15 @@ fn unsigned_doc_bound(t: u64, high: bool) -> result needs { native } {
         }
     }
 }
-fn decimal_bound(part: u64, limit: u64) -> result needs { native } {
-    fold i in range(size(part)) with state = ok(0) {
-        let n = try state;
-        let digit_value = wrap_sub(src(wrap_add(start(part), i)), 48);
-        if n > limit / 10 || (n == limit / 10 && digit_value > limit % 10) {
-            err(1)
-        } else { ok(wrap_add(wrap_mul(n, 10), digit_value)) }
-    }
-}
-// Represent signed endpoints by their distance from the minimum i64.
-// This preserves ordering in a u64 and lets the magnitude of the minimum
-// fit. Both spellings of zero have the same distance.
 fn doc_bound(t: u64, high: bool) -> result needs { native } {
-    if signed_type_at(t) {
+    let limit = signed_limit_at(t);
+    if limit != 0 {
         let dots = range_separator(t);
         if dots == 0 {
-            ok(if high { 18446744073709551615 } else { 0 })
+            ok(signed_extreme(limit, high))
         } else {
             let part = if high { wrap_add(dots, 3) } else { wrap_add(t, 2) };
-            let negative = first(part) == 45;
-            let zero = 9223372036854775808;
-            let magnitude = try decimal_bound(if negative { wrap_add(part, 1) } else { part },
-                                              if negative { zero } else { wrap_sub(zero, 1) });
-            ok(if negative { wrap_sub(zero, magnitude) } else { wrap_add(zero, magnitude) })
+            signed_literal_key(part, limit)
         }
     } else { unsigned_doc_bound(t, high) }
 }

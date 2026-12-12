@@ -174,7 +174,44 @@ fn unsigned_limit_at(i: u64) -> u64 needs { native } {
     }
 }
 fn unsigned_type_at(i: u64) -> bool needs { native } { unsigned_limit_at(i) != 0 }
-fn signed_type_at(i: u64) -> bool needs { native } { is_name(i, "i64") }
+// A signed width admits magnitudes through limit on the negative side
+// and limit - 1 on the positive side. Zero means a different type.
+fn signed_limit_at(i: u64) -> u64 needs { native } {
+    if first(i) != 105 { 0 } else {
+        if is_name(i, "i64") { 9223372036854775808 } else {
+            if is_name(i, "i8") { 128 } else {
+                if is_name(i, "i16") { 32768 } else {
+                    if is_name(i, "i32") { 2147483648 } else { 0 }
+                }
+            }
+        }
+    }
+}
+fn signed_type_at(i: u64) -> bool needs { native } { signed_limit_at(i) != 0 }
+// Lint and documentation compare bounds by value. The structural reader
+// keeps the original tokens even when an endpoint is out of range.
+fn decimal_bound(part: u64, limit: u64) -> result needs { native } {
+    fold i in range(size(part)) with state = ok(0) {
+        let n = try state;
+        let digit_value = wrap_sub(src(wrap_add(start(part), i)), 48);
+        if n > limit / 10 || (n == limit / 10 && digit_value > limit % 10) {
+            err(1)
+        } else { ok(wrap_add(wrap_mul(n, 10), digit_value)) }
+    }
+}
+// Use a common origin at the minimum i64 so different widths compare
+// in the same order, including the minimum value and both signs of zero.
+fn signed_extreme(limit: u64, high: bool) -> u64 {
+    let zero = 9223372036854775808;
+    if high { wrap_add(zero, wrap_sub(limit, 1)) } else { wrap_sub(zero, limit) }
+}
+fn signed_literal_key(part: u64, limit: u64) -> result needs { native } {
+    let negative = first(part) == 45;
+    let magnitude = try decimal_bound(if negative { wrap_add(part, 1) } else { part },
+                                      if negative { limit } else { wrap_sub(limit, 1) });
+    let zero = 9223372036854775808;
+    ok(if negative { wrap_sub(zero, magnitude) } else { wrap_add(zero, magnitude) })
+}
 fn constant_operator_char(c: u64) -> bool {
     c == 43 || c == 45 || c == 42 || c == 47 || c == 37 || c == 38 || c == 94 || c == 124
 }

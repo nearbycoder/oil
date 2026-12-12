@@ -1173,6 +1173,33 @@ for blocked, code in [(b"export fn f()->i64{0}", "unsupported_signed_export"),
                       (b"const C:i64=-1;", "expected_constant_type")]:
     assert diff(plain, blocked, "--all", status=2)["error"]["code"] == code
 
+# Narrow signed types have implicit lower and upper limits. Preserve the
+# declaration in contracts, but compare valid ranges in common i64 order.
+for bits in (8, 16, 32):
+    ty = f"i{bits}".encode()
+    limit = 1 << (bits - 1)
+    interval = f"[-{limit}..={limit - 1}]".encode()
+    source = (b"record Row(note:option<bytes>,delta:i64,flag:option<bool>);" + identity).replace(b"i64", ty)
+    explicit = source.replace(ty, b"i64" + interval)
+    bounded = source.replace(ty, ty + interval)
+    pattern = (ty + interval).decode()
+    row, = docs(bounded, "--all", "--signature", f"{pattern}->{pattern}")["functions"]
+    assert row["returns"] == row["parameters"][0]["type"] == pattern
+    assert docs(source, "--all", "--signature", f"{pattern}->{pattern}")["matched"] == 0
+    assert run(source, "--all", "--contract") != run(explicit, "--all", "--contract")
+    assert diff(source, explicit, "--all")["changes"] == []
+    assert diff(explicit, bounded, "--all")["changes"] == []
+    changes = diff(source, source.replace(ty, b"i64"), "--all", status=1)["changes"]
+    assert [row["reasons"] for row in changes] == [["field_type"], ["parameter_type", "return_type"]]
+    for bounds in (f"[-{limit + 1}..=0]", f"[0..={limit}]", "[-1..=-2]"):
+        # The same digits under a wider type cannot legitimize an invalid draft.
+        old = wide.replace(b"u64", ty + bounds.encode())
+        row, = diff(old, old.replace(ty, b"i64"), "--all", status=1)["changes"]
+        assert row["reasons"] == ["return_type"]
+    for invalid in ("option<{}>", "result<bool,{}>", "Pair<{},T>", "{}[-1..=MAX]"):
+        selector = invalid.format(ty.decode()) + "->*"
+        assert docs(source, "--signature", selector, status=2)["error"]["code"] == "invalid_signature"
+
 # A record with a signed field remains a valid enum or result payload.
 wrapped = (b"record Reading(value:i64[-500..=500]);enum Event{At(Reading)}"
            b"fn read()->result<Reading,bytes>{err(\"missing\")}")

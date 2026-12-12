@@ -693,6 +693,48 @@ def signed_integers():
     check(b"fn f(x:i64)->result{let y=try x;ok(y)}", [("invalid-try", b"try")])
 
 
+def signed_widths():
+    main = b"fn main()->unit{}"
+    check(Path("tests/signed-narrow/samples.oil").read_bytes(), [], ("--strict",))
+    # Keep the signed type through an update, a return and an alias.
+    record = b"record Row(note:option<bytes>,delta:i8[-128..=-1],raw:i16,flag:option<bool>,seq:i32);"
+    read = b"fn read(r:Row)->i8[-128..=-1]{r.delta}"
+    src = record + read + (b"fn test(r:Row)->bool{let q=Row(raw:-32768,seq:-2147483648,..r);"
+                           b"let delta=read(q);let alias:i32[-128..=-1]=delta;"
+                           b"alias<0 || 0>q.raw || q.seq%7<0 || q.delta<0}")
+    compiler_check(src + main)
+    check(src, [], ("--strict",))
+    for value in (b"read(r)", b"r.raw", b"r.seq"):
+        bad = record + b"enum E{N(u64)}" + read + b"fn f(r:Row)->E{E.N(" + value + b")}"
+        compiler_check(bad + main, "variant payload type mismatch")
+        row, = check(bad, [("variant-payload", b"N")])["diagnostics"]
+        assert (row["expected"], row["actual"]) == ("u64", "i64")
+    check(b"record R(x:i08,y:i32x);", [("record-field-type", b"i08"), ("record-field-type", b"i32x")])
+
+    for bits in (8, 16, 32):
+        ty = f"i{bits}"
+        limit = 1 << (bits - 1)
+        good = (f"fn low()->{ty}[-{limit}..=-1]{{-{limit}}}"
+                f"fn high()->{ty}{{{limit-1}}}fn zero()->{ty}[-0..=0]{{-0}}").encode()
+        compiler_check(good + main)
+        check(good, [])
+        for source, token, reason in [
+            (f"fn f(x:{ty}[-{limit+1}..=0])->unit{{}}", "-", "integer bound exceeds type"),
+            (f"fn f()->{ty}[0..={limit}]{{0}}", str(limit), "integer bound exceeds type"),
+            (f"record R(x:{ty}[-1..=-2]);", "-", "empty integer range"),
+            (f"fn f()->unit{{let n:{ty}[-2..=-1]=-0;}}", "n", "binding outside declared range"),
+            (f"fn f()->{ty}{{(-{limit+1})}}", "f", "return outside declared range"),
+            (f"fn f()->{ty}[-1..=0]{{1}}", "f", "return outside declared range"),
+            (f"fn f()->unit{{g({limit})}}fn g(x:{ty})->unit{{}}", str(limit), "argument outside declared range"),
+            (f"record R(note:option<bytes>,x:{ty}[-2..=-1]);fn f(r:R)->R{{R(x:-3,..r)}}",
+             "-", "field outside declared range"),
+        ]:
+            compiler_check(source.encode() + main, reason)
+            check(source.encode(), [("constant-range", token.encode())])
+    check(b"fn min()->i64{-9223372036854775808}fn max()->i64{9223372036854775807}", [])
+    check(b"fn f()->i8{-18446744073709551617}", [("constant-range", b"f")])
+
+
 def constants():
     main = b"fn main()->unit{}"
     head = (b"const ZERO:u64=1-1;const MAX:u64=6148914691236517205*3;"
@@ -1803,6 +1845,7 @@ if __name__ == "__main__":
     ranged_parameters()
     narrow_unsigned()
     signed_integers()
+    signed_widths()
     constants()
     option_values()
     option_fields()

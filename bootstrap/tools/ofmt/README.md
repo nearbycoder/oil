@@ -176,10 +176,11 @@ with schema `oil.compact.v1` and omit `tokens`.
   Align a final `_ { ... }` with the named arms, even with a comment
   between `_` and the opening brace. The wildcard binds no payload.
   In `Value.Number(_)` the underscore remains a payload name.
-- Preserve `u8`, `u16`, `u32` and `u64` as written. Attach explicit bounds
-  to the type in fields, parameters, bindings and return values, as in
-  `u8[1..=127]` or `u64[0..=255]`. Treat `..=` as a single operator.
-  Keep a leading minus attached in `i64[-10..=10]` and `delta: -2`.
+- Preserve `u8`, `u16`, `u32`, `u64`, `i8`, `i16`, `i32` and `i64` as written.
+  Attach explicit bounds to the type in fields, parameters, bindings and
+  return values, as in `u8[1..=127]` or `u64[0..=255]`. Treat `..=` as a
+  single operator.
+  Keep a leading minus attached in `i8[-128..=-1]` and `delta: -2`.
   Keep spaces around subtraction, as in `row.delta - 1`.
   A comment inside the brackets moves the bounds onto indented lines.
   The same words can also be ordinary identifiers, as in `u16(packet.u8)`.
@@ -252,6 +253,7 @@ or a temporary directory.
 
 The record tests check typed bindings, constructors, field access and a
 record-valued fold. The [unsigned integer example](tests/unsigned.oil),
+[signed widths](../../tests/signed-narrow/samples.oil),
 [typed examples](../../tests/typed/pass/),
 [record updates](../../tests/updates/pass/),
 [generic records](../../tests/generic-records/pass/),

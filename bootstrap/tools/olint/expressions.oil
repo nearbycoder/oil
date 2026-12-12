@@ -205,11 +205,29 @@ fn checked_value(begin: u64, end: u64, diagnose: bool) -> bool needs { native } 
     cell(130) == end && cell(129) == 0 && cell(131) == 0
 }
 
+// Only a complete signed decimal has a known value here. Leave arithmetic
+// and control-flow refinements to the compiler. As in checked_value, cell
+// 60 holds the value on success, in signed key order for signed types.
+fn checked_integer(t: u64, key: u64, begin: u64, end: u64, diagnose: bool) -> bool needs { native } {
+    let limit = signed_limit_at(t);
+    if limit == 0 { checked_value(begin, end, diagnose) } else {
+        inner_expression(begin, end);
+        let part = cell(66);
+        if part >= cell(67) || range_endpoint_end(t, part) != cell(67) { false } else {
+            match signed_literal_key(part, limit) {
+                ok(value) { set(60, value); true }
+                err(code) { note(key, constant_range()); false }
+            }
+        }
+    }
+}
+
 // Return the inclusive endpoints in cells 132 and 133. An unresolved
 // bound cannot prove that a handler rejects a valid service value.
 fn checked_bounds(t: u64) -> bool needs { native } {
-    let limit = unsigned_limit_at(t);
-    set(132, 0);
+    let signed = signed_limit_at(t);
+    let limit = if signed == 0 { unsigned_limit_at(t) } else { signed_extreme(signed, true) };
+    set(132, if signed == 0 { 0 } else { signed_extreme(signed, false) });
     set(133, limit);
     if first(after(t)) != 91 { true } else {
         let dots = range_separator(t);
@@ -217,9 +235,9 @@ fn checked_bounds(t: u64) -> bool needs { native } {
         if dots == 0 || end == after(t) { false } else {
             let low = wrap_add(t, 2);
             let high = wrap_add(dots, 3);
-            let a = checked_value(low, dots, true);
+            let a = checked_integer(t, low, low, dots, true);
             set(132, cell(60));
-            let b = checked_value(high, before(end), true);
+            let b = checked_integer(t, high, high, before(end), true);
             set(133, cell(60));
             if a && cell(132) > limit { note(low, constant_range()) };
             if b && (cell(133) > limit || (a && cell(132) > cell(133))) { note(high, constant_range()) };
@@ -232,7 +250,7 @@ fn checked_bounds(t: u64) -> bool needs { native } {
 // Keep the reader's '[' -> ']' cache for fields following a long bound.
 // Only a checked ']' points to '..', with each dot holding one endpoint.
 fn signature_bounds(t: u64) -> unit needs { native } {
-    if first(after(t)) == 91 && unsigned_type_at(t) && checked_bounds(t) {
+    if first(after(t)) == 91 && (unsigned_type_at(t) || signed_type_at(t)) && checked_bounds(t) {
         let close = before(after_type(t));
         let dots = range_separator(t);
         set(link(after(t)), close);
@@ -244,8 +262,8 @@ fn signature_bounds(t: u64) -> unit needs { native } {
 
 fn exact_use(t: u64, key: u64, begin: u64, end: u64) -> unit needs { native } {
     let limit = unsigned_limit_at(t);
-    if limit != 0 && (first(after(t)) == 91 || limit != 18446744073709551615) &&
-        checked_value(begin, end, false) {
+    if (signed_type_at(t) || (limit != 0 && (first(after(t)) == 91 || limit != 18446744073709551615))) &&
+        checked_integer(t, key, begin, end, false) {
         if first(after(t)) == 91 {
             let close = cell(link(after(t)));
             let dots = if close != 0 { cell(link(close)) } else { 0 };
@@ -253,7 +271,8 @@ fn exact_use(t: u64, key: u64, begin: u64, end: u64) -> unit needs { native } {
                 note(key, constant_range())
             }
         } else {
-            if cell(60) > limit { note(key, constant_range()) }
+            // signed_literal_key already checked both width limits.
+            if limit != 0 && cell(60) > limit { note(key, constant_range()) }
         }
     }
 }
@@ -321,7 +340,7 @@ fn bounded_check(begin: u64, end: u64, i: u64) -> unit needs { native } {
 }
 
 // Require proof that the named operand is unsigned. A bare decimal
-// comparison against an i64 takes its signed context from either side.
+// comparison takes its signed context from either side.
 fn unsigned_bound(i: u64) -> unit needs { native } {
     let left = comparison_start(i);
     let right = comparison_end(i);

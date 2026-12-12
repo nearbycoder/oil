@@ -88,6 +88,9 @@ def verify(temp, host, other, emulator):
     signed = Path("tests/signed-native/temperature.oil")
     cases.append(("signed", "build", (signed.read_bytes(),), (), 0))
     examples["signed"] = b"-15\n5\n20\n-500\n500\n-9223372036854775807\n9223372036854775806\n"
+    samples = Path("tests/signed-narrow/samples.oil")
+    cases.append(("signed-widths", "build", (samples.read_bytes(),), (), 0))
+    examples["signed-widths"] = b"-32768\n32767\n-1\n-2147483647\n2147483647\n7\n"
     packet = Path("tests/portable/packet.oil")
     cases.append(("packet", "build", (packet.read_bytes(),), (), 0))
     for variant, status in [("bug", 1), ("fixed", 0)]:

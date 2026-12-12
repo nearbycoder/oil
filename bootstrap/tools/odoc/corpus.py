@@ -83,6 +83,21 @@ change, = report["changes"]
 assert change["reasons"] == ["parameter_type"] and change["before"]["name"] == "correct"
 caller, = report["impact"]["callers"]
 assert caller["name"] == "main" and caller["site"]["name"] == "correct"
+# Signed widths survive signature lookup and rendering. Widen just the
+# return type of correct and check the report for its existing caller.
+samples = Path("tests/signed-narrow/samples.oil")
+query = "i8 [ - 128 ..= - 1 ] -> i8[-128..=-1]"
+row, = json.loads(output("--all", "--signature", query, samples))["functions"]
+assert row["name"] == "negative" and row["returns"] == "i8[-128..=-1]"
+assert b"record Sample(channel: u8, raw: i16, offset: i8, index: i32);" in output("--all", "--markdown", samples)
+revised = Path(temp) / "samples.oil"
+revised.write_text(samples.read_text().replace("-> i16", "-> i32"))
+subprocess.run([compiler, "check", revised], check=True, capture_output=True, timeout=15)
+report = json.loads(output("--all", "--diff", "--impact", samples, revised, status=1))
+change, = report["changes"]
+assert change["reasons"] == ["return_type"] and change["before"]["name"] == "correct"
+caller, = report["impact"]["callers"]
+assert caller["name"] == "main" and caller["site"]["name"] == "correct"
 # Compare full record reports across CPUs, then optionally check the
 # library's layout and run its exported function in the reference evaluator.
 sample = Path("tools/odoc/examples/records.oil")
@@ -186,7 +201,7 @@ caller, = report["impact"]["callers"]
 assert caller["name"] == "main" and caller["site"]["name"] == "increment"
 assert caller["distance"] == 1 and caller["site"]["location"]["byte"] == apply.read_bytes().index(b"increment")
 total = 0
-bundles = [["oil.oil"], project, [widths], [temperature], [entries], protocol, [options], [attempt], [callbacks],
+bundles = [["oil.oil"], project, [widths], [temperature], [samples], [entries], protocol, [options], [attempt], [callbacks],
            ["lib/ascii.oil", "lib/parse.oil", "lib/hex.oil", "smoke.oil"],
            ["tests/typed/pass/borrow.oil"], ["tests/typed/pass/decoder.oil"]]
 for bundle in bundles:

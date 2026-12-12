@@ -174,7 +174,7 @@ def constants():
         canonical(flat, flat.replace(b"= ", b"=\n    ") if size > 40 else flat, narrow)
 
 
-def unsigned_bounds():
+def integer_bounds():
     # The same spelling can be a type, parameter, function, field or local.
     canonical(b"record Packet(u8:u8 [ 1 ..= 127 ],count:u16,length:u32 [ 0 ..=65535 ]);"
               b"let u32:u32=65535;let q=Packet(u8:127,length:u32,..p);u16(q.u8)<u32",
@@ -185,6 +185,12 @@ def unsigned_bounds():
               ("--width", "40"))
     canonical(b"let n:u8 [1 ..=// high\n127]=p.u8;",
               b"let n: u8[\n    1..= // high\n    127\n] = p.u8;\n")
+    canonical(b"record Reading(note:option<bytes>,i8:i8 [ - 128 ..= - 1],raw:i16,seq:i32 [ - 2147483648 ..= 2147483647 ]);"
+              b"fn i16(i8:i8 [- 128..= - 1])->i16 [ - 128..= - 1]{let i32:i32 [- 128..= - 1]=i8;i32}",
+              b"record Reading(\n    note: option<bytes>,\n    i8: i8[-128..=-1],\n    raw: i16,\n"
+              b"    seq: i32[-2147483648..=2147483647]\n);\n"
+              b"fn i16(\n    i8: i8[-128..=-1]\n) -> i16[-128..=-1] {\n    let i32: i32[-128..=-1] = i8;\n    i32\n}\n",
+              ("--width", "40"))
 
 
 def records():
@@ -448,7 +454,7 @@ def formatting():
     crlf()
     modules_and_bindings()
     constants()
-    unsigned_bounds()
+    integer_bounds()
     records()
     labeled_records()
     record_updates()

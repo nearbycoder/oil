@@ -117,7 +117,7 @@ default status. The default checks favor local evidence.
 | `shadowed-binding` | A binding reuses an active name, including a constant hidden by a parameter or local. A type parameter cannot shadow a constant, record or enum in either declaration order. |
 | `constant-order` | A constant initializer or a constant or record bound refers to the same or a later constant in the same file |
 | `constant-arithmetic` | A constant initializer or unsigned bound has an overflowing literal, overflow, underflow or a zero divisor |
-| `constant-range` | An unsigned range is empty, an endpoint exceeds the width or a known value lies outside the declared range |
+| `constant-range` | An integer range is empty, an endpoint exceeds the width or a known value lies outside the declared range |
 | `callback-mismatch` | A named callback target declares effects, restricts a parameter or differs from the expected signature, or a forwarded callback has a different signature |
 | `callback-arguments` | A call through a callback parameter supplies the wrong count or a known incompatible type |
 | `option-payload` | An option payload is unsupported, a constructor has the wrong arity or a known value has the wrong option type for a field, binding, argument or return |
@@ -347,10 +347,14 @@ For example, passing a `u8` field to a variant expecting `bool` reports
 the bounds. A record with narrow fields can serve as a result or enum
 payload. A direct unsigned payload requires plain `u64`.
 
-[Signed integers](../../tests/signed-native/) can appear in parameters,
-locals, return types and concrete record fields, including ranges such
-as `i64[-500..=500]`. The linter distinguishes simple signed values from
-`u64` in variant payload checks. The unsigned bound and remainder rules
+[Signed widths](../../tests/signed-narrow/) `i8`, `i16`, `i32` and [`i64`](../../tests/signed-native/)
+can appear in parameters, locals, return types and record fields.
+`constant-range` checks the endpoints of explicit ranges such as
+`i8[-128..=-1]`. It also checks decimal literals, including negative
+ones, in local initializers, direct returns, arguments and record
+constructors or updates. For example, `fn low() -> i8 { -129 }` reports
+the error at `low`. A signed value in a variant payload mismatch appears
+as `i64` for every width. The unsigned bound and remainder rules
 require a known unsigned operand. They skip signed or unresolved values,
 including a fold accumulator whose bare decimal seed might receive
 signed context. In particular, `x < 0` can be true for a signed value.

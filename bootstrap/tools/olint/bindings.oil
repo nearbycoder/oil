@@ -926,7 +926,8 @@ fn bind_let(key: u64, semi: u64) -> unit needs { native } {
     let value = after(let_equal(key));
     if first(after(key)) == 58 {
         let t = wrap_add(key, 2);
-        if unsigned_type_at(t) && checked_bounds(t) && checked_value(value, semi, false) &&
+        if (unsigned_type_at(t) || signed_type_at(t)) && checked_bounds(t) &&
+            checked_integer(t, key, value, semi, false) &&
             (cell(60) < cell(132) || cell(60) > cell(133)) { note(key, constant_range()) }
     };
     if is_name(value, "try") {
