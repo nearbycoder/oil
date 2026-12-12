@@ -97,15 +97,64 @@ const lookupCases = {
   },
 };
 
-function plot(report, groups, runs, oil, blood, native) {
+// The studies share labels for repeated inputs. Each plot always gets
+// all its measurements from one report, including its baseline and peers.
+function labels(source, keys) {
+  return Object.fromEntries(keys.map(key => [key, source[key]]));
+}
+const files = ordering["Ordering · 11 files"];
+const radixCases = {
+  "Compact scalar arrays": labels(files, ["ids", "scores", "wide", "prices", "paths", "hashes"]),
+  "Other ordering files": labels(files, ["large", "exponents", "precision", "entries", "stable"]),
+  "Controls": ordering.Controls,
+};
+const searchCases = {
+  "Six searches with matches": occurrenceCases["Print or count individual matches"],
+  "Four searches without matches": labels(occurrenceCases.Controls, [
+    "1009/--count-matches/offset_Z", "1009/--count-matches/xy", "1009/-Foc/Z", "1009/--count-matches/Xet",
+  ]),
+};
+
+function percent(value, reference) {
+  const change = 100 * (value / reference - 1);
+  // Scientific notation in the radix study changes by less than 0.005%.
+  const digits = Math.abs(change) < 0.005 ? 3 : Math.abs(change) < 0.05 ? 2 : 1;
+  return (change > 0 ? "+" : "") + change.toFixed(digits) + "%";
+}
+
+function panels(report, groups, runs, oil, row) {
   const { cases } = report;
   const keys = Object.values(groups).flatMap(group => Object.keys(group));
   if (report.runs !== runs || Object.keys(cases).length !== keys.length ||
       keys.some(key => !cases[key]))
     throw new Error("Incomplete input study for " + oil);
 
-  function row(key, title) {
-    const { median_ms: ms, interval_95_ms: interval } = cases[key];
+  return Object.entries(groups).map(([heading, tasks]) =>
+    "<h4>" + heading + '</h4><div class="panel">' +
+    Object.entries(tasks).map(([key, title]) => row(cases[key], key, title)).join("") + "</div>"
+  ).join("");
+}
+
+// The three-way search measured one Oil executable. Differences are
+// ratios of medians within that run, with no prior Oil bar.
+function searchPlot(report) {
+  return panels(report, searchCases, 51, "ogrep", ({ median_ms: ms }, key, title) => {
+    const bars = [
+      { name: "ogrep", role: "oil", value: ms.ogrep },
+      { name: "bgrep", role: "blood", value: ms.bgrep },
+      { name: "rg", role: "native", value: ms.rg },
+    ];
+    if (Object.keys(ms).length !== bars.length ||
+        !bars.every(bar => Number.isFinite(bar.value) && bar.value > 0))
+      throw new Error("Invalid search measurements for " + key);
+    const note = percent(ms.ogrep, ms.bgrep) + " vs bgrep · " + percent(ms.ogrep, ms.rg) + " vs rg";
+    return graph(title, bars, "ms", { peerNotes: [{ tone: "measured", note }] });
+  });
+}
+
+function plot(report, groups, runs, oil, blood, native) {
+  return panels(report, groups, runs, oil, (data, key, title) => {
+    const { median_ms: ms, interval_95_ms: interval } = data;
     const excluded = oil === "oawk" && key === "nested";
     const bars = [
       { name: oil, role: "oil", value: ms.after },
@@ -122,22 +171,18 @@ function plot(report, groups, runs, oil, blood, native) {
     // Only the two Oil builds are adjacent in each round. Replace graph's
     // automatic peer annotation with the paired Oil comparison.
     const tone = interval[0] > 0 ? "behind" : interval[1] < 0 ? "ahead" : "uncertain";
-    const change = 100 * (ms.after / ms.before - 1);
-    const note = (change > 0 ? "+" : "") + change.toFixed(1) + "% vs baseline" +
+    const note = percent(ms.after, ms.before) + " vs baseline" +
       (tone === "uncertain" ? " · uncertain" : "");
     const peerNotes = [{ tone, note }];
     if (excluded) peerNotes.push({ tone: "unavailable", note: "bawk rejected the syntax · no timing" });
     return graph(title, bars, "ms", { peerNotes });
-  }
-
-  return Object.entries(groups).map(([heading, tasks]) =>
-    "<h4>" + heading + '</h4><div class="panel">' +
-    Object.entries(tasks).map(([key, title]) => row(key, title)).join("") + "</div>"
-  ).join("");
+  });
 }
 
-export function inputPlots({ ojq, oawk, occurrences, lookup }) {
+export function inputPlots({ radix, search, ojq, oawk, occurrences, lookup }) {
   return {
+    radix: plot(radix, radixCases, 51, "ojq", "bjq", "jq"),
+    search: searchPlot(search),
     ojq: plot(ojq, ordering, 31, "ojq", "bjq", "jq"),
     oawk: plot(oawk, grouping, 51, "oawk", "bawk", "gawk"),
     occurrences: plot(occurrences, occurrenceCases, 51, "ogrep", null, "rg"),

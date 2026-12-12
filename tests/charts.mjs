@@ -772,7 +772,58 @@ const commandPage = readFileSync("site/index.html", "utf8");
 const groupKeys = ["unfiltered", "grouped", "field", "many_keys", "delimited", "nested", "wide",
   "records", "long", "all_match", "mixed_branches", "packed"];
 const groups = read("bench/updates/oawk-groups/samples.json");
+// A repeated query can have the same arguments and binary but different
+// timings. Validate all three bars from the single three-way sample.
+const freshPin = "8a8e14486321832d6f26eef0e42f75a6a64e621a";
+const search = read("bench/updates/ogrep-blood/samples.json");
+const priorSearch = read("bench/updates/ogrep-occurrences/samples.json");
+const searchPanel = commandPage.split('id="search-inputs-view"')[1].split('id="search-results"')[0];
+assert.ok(searchPanel.includes("https://github.com/nearbycoder/oil/blob/" + freshPin +
+  "/bench/updates/ogrep-blood/samples.json"));
+for (const revision of [search.pins.source_revision, search.pins.compiler_revision])
+  assert.ok(searchPanel.includes(revision.slice(0, 8)));
+assert.equal(search.executables.ogrep.sha256, priorSearch.build.executables.after.sha256);
+assert.equal(search.executables.bgrep.sha256, matchedReport.results.ogrep.tools.bgrep.executable_sha256);
+assert.equal(search.executables.rg.sha256, priorSearch.build.executables.rg.sha256);
+assert.deepEqual(search.common_flags, ["--no-config", "-j1"]);
+assert.equal(search.runs, 51);
+assert.equal(search.warmups, 2);
+const queries = [
+  "1009/-Fo/fn", "17/-Fo/fn", "2/-Fo/fn", "1009/--count-matches/fn",
+  "17/--count-matches/fn", "2/--count-matches/fn", "1009/--count-matches/offset_Z",
+  "1009/--count-matches/xy", "1009/-Foc/Z", "1009/--count-matches/Xet",
+];
+assert.deepEqual(Object.keys(search.cases).sort(), [...queries].sort());
+assert.doesNotMatch(inputCharts.search, /baseline|bar earlier|uncertain/);
+assert.ok(JSON.stringify(inputs.search).length < queries.length * 160);
+const searchRows = comparisonRows(inputCharts.search, queries.length);
+for (const [i, key] of queries.entries()) {
+  const trial = search.cases[key];
+  const row = searchRows[i];
+  for (const field of ["args", "input_sha256", "stdout_sha256", "status"])
+    assert.deepEqual(trial[field], priorSearch.cases[key][field]);
+  assert.equal(trial.status, i < 6 ? 0 : 1);
+  assert.equal(trial.samples_ns.length, search.runs);
+  const tools = ["ogrep", "bgrep", "rg"];
+  for (const round of trial.samples_ns) {
+    assert.deepEqual(Object.keys(round).sort(), [...tools].sort());
+    assert.ok(round.ogrep < round.bgrep && round.ogrep < round.rg);
+  }
+  const ms = tools.map(t => trial.samples_ns.map(r => r[t]).sort((a, b) => a - b)[25] / 1e6);
+  checkBars(row, tools, ms, "ms");
+  assert.deepEqual([...row.matchAll(/class="bar (\w+)"/g)].map(m => m[1]), ["oil", "blood", "native"]);
+  for (const j of [1, 2]) assert.ok(row.includes(
+    (100 * (ms[0] / ms[j] - 1)).toFixed(1) + "% vs " + tools[j]));
+  const args = trial.args.map(a => a === "fn " ? "'fn '" : a).join(" ");
+  const stride = Number(trial.fixture).toLocaleString("en-US");
+  assert.ok(row.startsWith("<strong>" + args + " · stride " + stride + "<svg"));
+}
+const priorOrder = read("bench/updates/ojq-order2/samples.json");
 for (const [id, oil, study, blood, native, runs, lo, keys] of [
+  ["radix", "ojq", "ojq-radix", "bjq", "jq", 51, 18, [
+    "ids", "scores", "wide", "prices", "paths", "hashes", "large", "exponents", "precision",
+    "entries", "stable", "equality", "projection",
+  ]],
   ["ojq", "ojq", "ojq-order2", "bjq", "jq", 31, 9, [
     "ids", "wide", "prices", "exponents", "scores", "paths", "hashes", "entries",
     "stable", "large", "precision", "equality", "projection",
@@ -800,7 +851,8 @@ for (const [id, oil, study, blood, native, runs, lo, keys] of [
   assert.ok(commandPage.includes('id="' + id + '-inputs" aria-controls="' + id + '-inputs-view"'));
   const panel = commandPage.split('id="' + id + '-inputs-view"')[1].split('class="compact-charts"')[0];
   const original = id === oil;
-  const pin = original ? "fd10fa41b20c790112c8f0766184332342f66598" : "9081eeba7209ac5de2ce74989ffc85cea5987fde";
+  const pin = id === "radix" ? freshPin :
+    original ? "fd10fa41b20c790112c8f0766184332342f66598" : "9081eeba7209ac5de2ce74989ffc85cea5987fde";
   const reports = "https://github.com/nearbycoder/oil/blob/" + pin + "/" + folder;
   assert.ok(panel.includes(reports + "samples.json"));
   if (original) {
@@ -812,10 +864,16 @@ for (const [id, oil, study, blood, native, runs, lo, keys] of [
     assert.ok(panel.includes(reports + "manifest.json"));
     assert.doesNotMatch(panel, /c4a08aab/);
     for (const role of ["before", "after", "compiler"]) {
-      const revision = pins.archives?.[role].revision ?? pins[role];
+      const revision = pins.archives?.[role].revision ?? pins[role] ?? pins.before;
       assert.ok(panel.includes(revision.slice(0, 8)));
     }
-    if (id === "occurrences") {
+    if (id === "radix") {
+      assert.equal(raw.build.baseline, pins.before);
+      assert.equal(raw.build.compiler_sha256, pins.compiler_files["seeds/oil-linux-x64"]);
+      assert.deepEqual(raw.build.executables.before, priorOrder.build.executables.after);
+      for (const peer of [blood, native])
+        assert.deepEqual(raw.build.executables[peer], priorOrder.build.executables[peer]);
+    } else if (id === "occurrences") {
       assert.equal(raw.build.revision, pins.before);
       assert.match(panel, /no Blood timings/);
       assert.match(panel, /three of 141 extra untimed cases[^]*late NUL/);
@@ -833,6 +891,10 @@ for (const [id, oil, study, blood, native, runs, lo, keys] of [
     const trial = raw.cases[key];
     const samples = trial.samples_ns;
     assert.equal(samples.length, runs);
+    if (id === "radix") {
+      for (const field of ["args", "input_sha256", "output_sha256"])
+        assert.deepEqual(trial[field], priorOrder.cases[key][field]);
+    }
     if (id === "lookup" && groups.cases[key]) {
       assert.equal(trial.input_sha256, groups.cases[key].input_sha256);
       assert.deepEqual(trial.args, groups.cases[key].args);
@@ -849,7 +911,7 @@ for (const [id, oil, study, blood, native, runs, lo, keys] of [
       assert.match(rows[i], /Nested arrays.*bawk rejected the syntax · no timing/);
       assert.doesNotMatch(rows[i], /class="bar blood"/);
     } else {
-      if (blood) assert.equal(trial[blood + "_skip"], original ? null : undefined);
+      if (blood) assert.equal(trial[blood + "_skip"], id === "lookup" ? undefined : null);
       assert.doesNotMatch(rows[i], /no timing/);
     }
     const tools = ["after", "before", ...peers];
@@ -862,12 +924,17 @@ for (const [id, oil, study, blood, native, runs, lo, keys] of [
       peers.length === 1 ? ["oil", "earlier", "native"] : ["oil", "earlier", "blood", "native"]);
     const differences = samples.map(r => r.after - r.before).sort((a, b) => a - b);
     const uncertain = differences[lo] <= 0 && differences[runs - 1 - lo] >= 0;
-    if (id !== "occurrences") assert.equal(uncertain, key === "equality" || key === "packed");
-    const pct = (100 * (medians[0] / medians[1] - 1)).toFixed(1);
+    if (id === "radix") {
+      assert.equal(uncertain, ["large", "exponents", "precision", "entries", "stable", "projection"].includes(key));
+    } else if (id !== "occurrences") assert.equal(uncertain, key === "equality" || key === "packed");
+    const digits = id !== "radix" ? 1 : key === "exponents" ? 3 : key === "stable" ? 2 : 1;
+    const pct = (100 * (medians[0] / medians[1] - 1)).toFixed(digits);
     assert.ok(rows[i].includes(pct + "% vs baseline" + (uncertain ? " · uncertain" : "") + "</small>"));
     assert.doesNotMatch(rows[i], /above|below|Tied with|gap uncertain/);
   }
 }
+assert.doesNotMatch(inputCharts.radix, /[+-]0\.0%/);
+assert.match(inputCharts.radix, /<h4>Controls<\/h4>.*Structural equality.*Packed projection/);
 assert.equal(inputCharts.occurrences.split('class="comparison uncertain"').length - 1, 11);
 assert.match(inputCharts.lookup, /64-byte first field · use field 1.*64-byte first field · use field 2/);
 assert.match(inputCharts.ojq, /<h4>Controls<\/h4>.*Structural equality.*Packed projection/);
@@ -886,6 +953,12 @@ for (const mutate of [
   s => delete s.lookup.cases.key_64_1024.median_ms.after,
   s => delete s.lookup.cases.length_64_use_2,
   s => s.lookup.cases = s.oawk.cases,
+  s => s.radix = s.ojq,
+  s => delete s.radix.cases.projection.median_ms.bjq,
+  s => s.search = s.occurrences,
+  s => s.search.cases["17/-Fo/fn"].median_ms.before = 1,
+  s => delete s.search.cases["1009/-Foc/Z"].median_ms.bgrep,
+  s => s.search.cases["2/-Fo/fn"].median_ms.ogrep = null,
 ]) {
   const damaged = structuredClone(inputs);
   mutate(damaged);

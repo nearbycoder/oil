@@ -734,6 +734,7 @@ textarea::selection {
 #command-study {
   margin-top: 32px;
 }
+#search-inputs-view:not([hidden]) ~ #inputs-baseline,
 #inputs-run-view:not([hidden]) ~ .fine,
 #latest-run-view:not([hidden]) ~ .fine {
   display: none;
@@ -759,17 +760,20 @@ textarea::selection {
 #inputs-status:not(:empty) {
   margin-top: 20px;
 }
-@media (max-width: 600px) {
+@media (max-width: 960px) {
   #inputs-run-view > .runs {
     display: grid;
     width: 100%;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   #inputs-run-view > .runs button {
     padding-inline: 4px;
   }
 }
 @media (max-width: 450px) {
+  #inputs-run-view > .runs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   #command-study > .heading .runs {
     display: grid;
     width: 100%;

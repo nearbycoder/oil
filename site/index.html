@@ -330,12 +330,72 @@
           </div>
           <div id="inputs-run-view" hidden>
             <div class="runs" role="group" aria-label="Command workloads">
-              <button id="ojq-inputs" aria-controls="ojq-inputs-view" aria-pressed="true">ojq ordering</button>
-              <button id="oawk-inputs" aria-controls="oawk-inputs-view" aria-pressed="false">oawk grouping</button>
-              <button id="occurrences-inputs" aria-controls="occurrences-inputs-view" aria-pressed="false">ogrep matches</button>
+              <button id="radix-inputs" aria-controls="radix-inputs-view" aria-pressed="true">ojq radix</button>
+              <button id="search-inputs" aria-controls="search-inputs-view" aria-pressed="false">ogrep vs Blood</button>
               <button id="lookup-inputs" aria-controls="lookup-inputs-view" aria-pressed="false">oawk lookup</button>
+              <button id="ojq-inputs" aria-controls="ojq-inputs-view" aria-pressed="false">ojq ordering</button>
+              <button id="occurrences-inputs" aria-controls="occurrences-inputs-view" aria-pressed="false">ogrep matches</button>
+              <button id="oawk-inputs" aria-controls="oawk-inputs-view" aria-pressed="false">oawk grouping</button>
             </div>
-            <div id="ojq-inputs-view">
+            <div id="radix-inputs-view" role="region" aria-labelledby="radix-inputs">
+              <p>
+                Radix sorting cut ojq’s median time by 62–83% on six scalar
+                files. Changes on the other five ordering files were uncertain.
+                Across all 11, ojq had a lower median than jq on 10 files and
+                than bjq on four.
+              </p>
+              <div class="keys">
+                <b class="oil"><svg><use href="#drop" /></svg>ojq update</b>
+                <b class="earlier"><svg><use href="#drop" /></svg>baseline</b>
+                <b class="blood"><svg><use href="#drop" /></svg>Blood bjq 0.1.1</b>
+                <b class="native"><svg><use href="#drop" /></svg>jq 1.8.2</b>
+              </div>
+              <p class="fine">
+                Median wall time per named Btrfs file over 51 rounds on CPU 15.
+                All four tools agreed on all 13 files. The baseline and seed
+                came from fd10fa41, the updated ojq from 9ae15cc9.
+                The equality control’s code was unchanged.
+              </p>
+              <div class="jump">
+                <a class="link" href="https://github.com/nearbycoder/oil/blob/8a8e14486321832d6f26eef0e42f75a6a64e621a/bench/updates/ojq-radix/samples.json"
+                  >Raw radix samples <svg><use href="#out" /></svg></a>
+                <a class="link" href="https://github.com/nearbycoder/oil/blob/8a8e14486321832d6f26eef0e42f75a6a64e621a/bench/updates/ojq-radix/manifest.json"
+                  >Measured builds <svg><use href="#out" /></svg></a>
+                <a class="link" href="https://github.com/nearbycoder/oil/tree/8a8e14486321832d6f26eef0e42f75a6a64e621a/bench/updates/ojq-radix"
+                  >Files and method <svg><use href="#out" /></svg></a>
+              </div>
+              <div id="radix-results" class="compact-charts"></div>
+            </div>
+            <div id="search-inputs-view" role="region" aria-labelledby="search-inputs" hidden>
+              <p>
+                For these ten fixed-string searches, ogrep finished before
+                both peers in all 51 rounds per search. All three programs
+                matched the expected output and exit status.
+              </p>
+              <div class="keys">
+                <b class="oil"><svg><use href="#drop" /></svg>ogrep</b>
+                <b class="blood"><svg><use href="#drop" /></svg>Blood bgrep 0.1.7</b>
+                <b class="native"><svg><use href="#drop" /></svg>ripgrep 16.0.0</b>
+              </div>
+              <p class="fine">
+                Each synthetic file has 300,000 lines. Two copies of “fn ”
+                appear every 1,009, 17 or 2 lines. All tools ran with
+                --no-config -j1 on CPU 14, reading Btrfs files through stdin.
+                Oil used ogrep from b473d444 and the 90b6e9ec seed.
+              </p>
+              <div class="jump">
+                <a class="link" href="https://github.com/nearbycoder/oil/blob/8a8e14486321832d6f26eef0e42f75a6a64e621a/bench/updates/ogrep-blood/samples.json"
+                  >Raw three-way samples <svg><use href="#out" /></svg></a>
+                <a class="link" href="https://github.com/nearbycoder/oil/tree/8a8e14486321832d6f26eef0e42f75a6a64e621a/bench/updates/ogrep-blood"
+                  >Searches and method <svg><use href="#out" /></svg></a>
+              </div>
+              <p class="fine">
+                Each row has its own scale. Percentages compare ogrep’s
+                median wall time with each peer in the same run.
+              </p>
+              <div id="search-results" class="compact-charts"></div>
+            </div>
+            <div id="ojq-inputs-view" hidden>
               <p>
                 Updated ojq cut median time on all 11 ordering files. Its
                 median was lower than jq’s on 10 files. Only prices and
@@ -469,7 +529,7 @@
             </div>
             <p id="inputs-status" role="status"></p>
             <button class="link" id="inputs-retry" hidden>Retry loading these workloads</button>
-            <p class="fine">
+            <p class="fine" id="inputs-baseline">
               Each row has its own scale. Percentages compare median wall time
               with the Oil baseline from the same study. The two Oil builds ran
               back to back in random order. An uncertain change means their

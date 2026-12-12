@@ -15,10 +15,9 @@ function compact(study, sha256, interval = "interval_95_ms") {
   const { runs, cases } = pinned(study, "samples.json", sha256);
   const rows = {};
   for (const [name, row] of Object.entries(cases)) {
-    rows[name] = {
-      median_ms: row.median_ms,
-      interval_95_ms: row.after_minus_before[interval],
-    };
+    rows[name] = { median_ms: row.median_ms };
+    // The three-way search has no before/after Oil pair.
+    if (interval !== null) rows[name].interval_95_ms = row.after_minus_before[interval];
   }
   return { runs, cases: rows };
 }
@@ -32,6 +31,8 @@ function fromManifest(study, hash, interval) {
 
 export function commandInputs() {
   return {
+    radix: fromManifest("ojq-radix", "e3e56ded6345962160670c85b434548791893f4853fb61cc152a118fbe4c163b"),
+    search: compact("ogrep-blood", "b1653d1221dbcfb47384d5bfc66f26912a7298fa0d070dd6a5d2e2d893be6a93", null),
     ojq: compact("ojq-order2", "503c30e935b3639ee4bf9ff69a754d42067253650d5e4182179bb69b68631328"),
     oawk: compact("oawk-groups", "5217c5138e3ef17687eb3884e545268ab88e81f3ea6b46bd8aa7a8822d3e4c52"),
     occurrences: fromManifest("ogrep-occurrences", "4b655a394a8996353e8bbd7728431b71c2c8bc9bcfa3e2fe151126ab8a595bf1"),
