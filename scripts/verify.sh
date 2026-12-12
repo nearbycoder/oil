@@ -55,6 +55,8 @@ bootstrap/tests/index-reads/verify.sh
 bootstrap/tests/ordered-sub/verify.sh
 bootstrap/tests/order-ranges/verify.sh
 python3 -IB bootstrap/tests/ordered-cross/verify.py
+bootstrap/tests/pe-json/verify.sh
+python3 -IB tests/agent-guide/verify.py
 bootstrap/tests/result-paths/verify.sh --exact
 bootstrap/tests/constant-folding/verify.sh
 python3 -IB bootstrap/tests/multi/verify.py
