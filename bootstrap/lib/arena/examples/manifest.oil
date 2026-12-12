@@ -1,0 +1,34 @@
+// Build two asset conversion records. The final report outlives each
+// temporary path. Only the temporary buffer needs its capacity adjusted.
+fn checked(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { let ignored = fault("manifest error", code); 0 }
+    }
+}
+
+fn asset(a: u64, report: u64, path: bytes, suffix: bytes) -> unit needs { native } {
+    let start = checked(buf_len(a, report));
+    let end = checked(buf_append(a, report, path));
+    let mark = checked(arena_mark(a));
+    let n = wrap_sub(end, start);
+    let copy = checked(buf_snapshot(a, report, start, n, n));
+    // Fixture paths have a single extension separator.
+    let dot = checked(buf_find(a, copy, 0, n, 46));
+    let needed = sat_add(dot, len(suffix));
+    if needed > n { let reserved = checked(buf_reserve(a, copy, needed)); };
+    let length = checked(buf_edit(a, copy, dot, wrap_sub(n, dot), suffix));
+    let arrow = checked(buf_append(a, report, " -> "));
+    let copied = checked(buf_extend(a, report, copy, 0, length));
+    let newline = checked(buf_push(a, report, 10));
+    let released = checked(arena_rewind(a, mark));
+}
+
+fn main() -> unit needs { native, stdout } {
+    let a = checked(arena_new(0, checked(arena_size(3, 160)), 3));
+    let report = checked(arena_alloc(a, 128));
+    asset(a, report, "sprites/hero.png", ".rgba");
+    asset(a, report, "font/body.ttf", ".atlas");
+    let emitted = checked(buf_write(a, report, 0, checked(buf_len(a, report))));
+    let closed = checked(arena_close(a));
+}

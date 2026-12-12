@@ -1,0 +1,2 @@
+sprites/hero.png -> sprites/hero.rgba
+font/body.ttf -> font/body.atlas

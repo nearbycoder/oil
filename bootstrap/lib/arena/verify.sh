@@ -52,6 +52,10 @@ verify_program() {
                 "${run[@]}" </dev/null >"$d/output"
                 printf '\n' | cmp - "$d/output"
                 ;;
+            manifest)
+                "${run[@]}" >"$d/output"
+                cmp examples/manifest.txt "$d/output"
+                ;;
         esac
         echo "Verified $name on $target"
     done
@@ -60,3 +64,4 @@ verify_program() {
 verify_program allocator "${tests[@]}"
 verify_program streams tests/check.oil tests/streams.oil
 verify_program hex examples/hex.oil
+verify_program manifest examples/manifest.oil
