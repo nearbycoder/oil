@@ -16,6 +16,7 @@ SOURCE_LIMIT = 512 * 1024
 TYPED_TESTS = HERE / "../../tests/typed"
 CONST_TESTS = HERE / "../../tests/const"
 SIGNED_TESTS = HERE / "../../tests/signed-native"
+SIGNED_NARROW = HERE / "../../tests/signed-narrow"
 FIELD_GUARDS = HERE / "../../tests/field-guards"
 OPTION_TESTS = HERE / "../../tests/option"
 RECORD_OPTIONS = HERE / "../../tests/record-options"
@@ -349,7 +350,31 @@ def signed_cases():
         ("fn f(x:i64)->i64{if x!=0{1@/x}else{0}}", tests["ZERO"]),
         ("fn f(x:i64)->i64{if x<0{x@/-1}else{x}}", tests["OVERFLOW"]),
     ])
-    return cases, rejected
+
+    # Compare every narrow program with its equivalent explicit i64 ranges.
+    # Include signed fields after embedded option tags in the PE slot layout.
+    widths = runpy.run_path(str(SIGNED_NARROW / "verify.py"))
+    programs = list(widths["programs"]())
+    programs.append(("option-fields", """
+        record Row(label:option<bytes>,delta:i8,active:option<bool>,value:i16,index:i32);
+        fn lower(r:Row)->Row {
+            if r.value > -32768 { Row(value:r.value-1,..r) } else { r }
+        }
+        fn main()->unit needs{stdout}{
+            let r=lower(Row(some("low"),-128,some(true),-32767,-2147483648));
+            match r.label { some(s){print(s)} none{print("-")} };
+            match r.active { some(b){if b{print(r.delta)}} none{} };
+            print(lower(r).value);print(r.index)
+        }
+    """, ["low", -128, -32768, -2147483648]))
+    explicit = {}
+    for _, program, values in programs:
+        cases.append((program.encode(), b"".join(f"{n}\n".encode() for n in values), 0))
+        explicit[program.encode()] = widths["explicit"](program).encode()
+    rejected.extend(widths["failures"]())
+    rejected.append(("record R(tag:option<bool>,n:i8);fn f(r:R)->R{R(n:@r.n-1,..r)}",
+                     "field outside declared range"))
+    return cases, rejected, explicit
 
 
 def constant_cases(folder, runners, tests):
@@ -1100,7 +1125,7 @@ def record_rejections():
         (b"flag:false", b"missing field"),
         (b"wide:1,small:2,", b"missing field"),
         # These values would pass if checked by position.
-        (b"flag:1,small:2,wide:true", b"argument type mismatch"),
+        (b"flag:1,small:2,wide:true", b"record field type mismatch"),
         (b"small:0,wide:2,flag:true", b"field outside declared range"),
         (b"small:5,wide:2,flag:true", b"field outside declared range"),
         (b"small:n,wide:2,flag:true", b"field outside declared range"),
@@ -1108,7 +1133,7 @@ def record_rejections():
         (b"wide:1,2,..p", b"mixed record arguments"),
         (b"wide:1,wide:2,..p", b"duplicate field"),
         (b"missing:1,..p", b"unknown field"),
-        (b"flag:1,..p", b"argument type mismatch"),
+        (b"flag:1,..p", b"record field type mismatch"),
         (b"small:0,..p", b"field outside declared range"),
         (b"small:n,..p", b"field outside declared range"),
         (b"..n", b"record update base type mismatch"),
@@ -1666,6 +1691,7 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     shutil.copyfile(GUARD_TRACE, work / "guards.oil")
     shutil.copyfile(WILDCARD_TRACE, work / "wildcards.oil")
     shutil.copyfile(SIGNED_TESTS / "temperature.oil", work / "temperature.oil")
+    shutil.copyfile(SIGNED_NARROW / "samples.oil", work / "samples.oil")
     for name in PORTABLE_OPTIONS:
         shutil.copyfile(PORTABLE / f"{name}.oil", work / f"{name}.oil")
     shutil.copytree(CONST_TESTS / "protocol", work / "protocol")
@@ -1702,6 +1728,7 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     io = cross_build("host-io", ["host-io.oil"])
     narrow = cross_build("narrow", ["narrow.oil"])
     temperature = cross_build("temperature", ["temperature.oil"])
+    samples = cross_build("samples", ["samples.oil"])
     enums = cross_build("enums", ["enums.oil"])
     guards = cross_build("guards", ["guards.oil"])
     wildcards = cross_build("wildcards", ["wildcards.oil"])
@@ -1742,6 +1769,7 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     damaged += reject_damaged(enums, False, False, 1, False, False, True, enum_dispatch=True)
     check_pe(narrow, False, helpers=4, extended=True)
     check_pe(temperature, False, helpers=3, extended=True)
+    check_pe(samples, False, helpers=3, extended=True)
     check_pe(count, True, helpers=2)
     print(f"Generated Windows x64 oil-pe.exe on {', '.join(runners)} "
           f"({len(compiler)} bytes, SHA-256 {hashlib.sha256(compiler).hexdigest()})")
@@ -1808,13 +1836,15 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     invoke([*rebuilt, "build", "host-io.oil", "-o", "io.exe"])
     assert (work / "io.exe").read_bytes() == io
     host_io([wine, "io.exe"], "windows")
-    for name, expected in (("narrow", narrow), ("temperature", temperature), ("enums", enums),
+    for name, expected in (("narrow", narrow), ("temperature", temperature), ("samples", samples),
+                           ("enums", enums),
                            ("guards", guards), ("wildcards", wildcards), ("options", options),
                            *option_records.items()):
         image = f"rebuilt-{name}.exe"
         invoke([*rebuilt, "build", name + ".oil", "-o", image])
         assert (work / image).read_bytes() == expected
     invoke([wine, "rebuilt-temperature.exe"], output=b"-15\n5\n20\n-500\n500\n-9223372036854775807\n9223372036854775806\n")
+    invoke([wine, "rebuilt-samples.exe"], output=b"-32768\n32767\n-1\n-2147483647\n2147483647\n7\n")
     invoke([wine, "rebuilt-enums.exe"], output=ENUM_OUTPUT)
     invoke([wine, "rebuilt-guards.exe"], output=GUARD_TRACE.with_suffix(".out").read_bytes())
     invoke([wine, "rebuilt-wildcards.exe"], output=WILDCARD_TRACE.with_suffix(".out").read_bytes())
@@ -1865,6 +1895,7 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     for contents, reason in [(None, b"source read errno 2"),
                              (b"fn f()->unit{\r\n  print(0)}", b"missing stdout effect"),
                              (b"fn f(x:i64)->i64{\r\n  x%-1}", b"possible i64 overflow"),
+                             (b"fn f(x:i8[\r\n  -129..=1])->i8{x}", b"integer bound exceeds type"),
                              (b"enum E{A(u64),B(bool)}\nfn f(e:E)->u64{match e{E.A(n){n}}}",
                               b"missing match arm"),
                              (b"enum E{A(u64)}\nfn f(e:E)->u64{match e{E.A(n) if n{1} E.A(n){0}}}",
@@ -1905,7 +1936,7 @@ def write_bundle(folder, cases, sources):
         "mkdir actual || exit /b 1",
     ]
     for name in [*sources, "oil-pe.exe", "count.exe", "word-count.oil", "words.oil",
-                 "temperature.oil", "guards.oil", "wildcards.oil", "protocol.exe",
+                 "temperature.oil", "samples.oil", "guards.oil", "wildcards.oil", "protocol.exe",
                  "oil.oil", "oil-linux.exe", "linux-x64.bin", "linux-arm64.bin"]:
         shutil.copyfile(folder.parent / "rebuild" / name, folder / name)
     shutil.copytree(CONST_TESTS / "protocol", folder / "protocol")
@@ -1940,7 +1971,7 @@ def write_bundle(folder, cases, sources):
             fr"del actual\linux-{arch}.bin",
         ])
     commands.append(r"del actual\oil-linux.exe")
-    for name in ("temperature", "enums", "guards", "wildcards", "options", *PORTABLE_OPTIONS):
+    for name in ("temperature", "samples", "enums", "guards", "wildcards", "options", *PORTABLE_OPTIONS):
         commands.extend([
             f"set test={name}",
             fr".\actual\stage3.exe build {name}.oil -o actual\{name}.exe",
@@ -2024,7 +2055,7 @@ def run(folder, host, sources):
     values = [255 + 65535 + maximum, 65535 + maximum, maximum // 7, maximum**2, 255]
     constants = runpy.run_path(str(CONST_TESTS / "verify.py"))
     option_fields = runpy.run_path(str(RECORD_OPTIONS / "cases.py"))
-    signed, signed_failures = signed_cases()
+    signed, signed_failures, signed_explicit = signed_cases()
     # Exactly 300,000 literal bytes including the initial LF and both
     # terminators. The first print takes four operations, the conditional
     # takes three and each skipped print takes three. Its exit jumps to
@@ -2604,8 +2635,8 @@ def run(folder, host, sources):
             assert message.encode() in rejected and rejected.endswith(f" at byte {at}\n".encode()), (
                 marked[-120:], rejected)
             matched_signed += 1
-    assert wider_signatures == 2
-    print(f"Checked {len(signed_failures) - wider_signatures} i64 rejections, {matched_signed} with matching reasons and "
+    assert wider_signatures == 4
+    print(f"Checked {len(signed_failures) - wider_signatures} signed rejections, {matched_signed} with matching reasons and "
           f"byte offsets on Linux, and {sum(len(out.splitlines()) for _, out, _ in signed)} expected lines")
     main = constants["MAIN"]
     for rejected_constants, (marked, message) in enumerate(constant_rejections(constants), 1):
@@ -2725,6 +2756,7 @@ def run(folder, host, sources):
     examples[PORTABLE_RECORDS.read_bytes()] = "records"
     examples.update({(PORTABLE / f"{name}.oil").read_bytes(): name for name in PORTABLE_OPTIONS})
     examples[(SIGNED_TESTS / "temperature.oil").read_bytes()] = "temperature"
+    examples[(SIGNED_NARROW / "samples.oil").read_bytes()] = "samples"
     examples[GUARD_TRACE.read_bytes()] = "guards"
     examples[WILDCARD_TRACE.read_bytes()] = "wildcards"
     arg_example = (HERE / "args.oil").read_bytes()
@@ -2768,12 +2800,15 @@ def run(folder, host, sources):
             compile_image(command, 2, paths)
             assert artifact.read_bytes() == images[0]
             artifact.unlink()
+            # Width annotations cannot change code generation or truncate values.
+            explicit = signed_explicit.get(program)
             if examples.get(program) in ("narrow", "enums"):
-                # Width annotations cannot change code generation or truncate values.
                 explicit = re.sub(rb"\bu(8|16|32)\b(?!\[)",
                                   lambda m: f"u64[0..={(1 << int(m[1])) - 1}]".encode(), program)
+                explicit = re.sub(rb"\bu(8|16|32)\[", b"u64[", explicit)
+            if explicit is not None:
                 reference = folder / "explicit.oil"
-                reference.write_bytes(re.sub(rb"\bu(8|16|32)\[", b"u64[", explicit))
+                reference.write_bytes(explicit)
                 assert not compile_image(command, 0, [reference])
                 assert artifact.read_bytes() == images[0]
                 artifact.unlink()
@@ -2833,7 +2868,7 @@ def run(folder, host, sources):
         assert b"in file.oil: source read errno 2" in check_source(command, 2)
     if suite.is_dir():
         assert {case[0] for case in cases} >= {
-            "wide-results", "typed-results", "records", "quoted-args", "narrow", "temperature",
+            "wide-results", "typed-results", "records", "quoted-args", "narrow", "temperature", "samples",
             "enums", "guards", "wildcards", "options", *PORTABLE_OPTIONS}
         write_bundle(suite, cases, sources)
         if wine:

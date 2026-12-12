@@ -365,17 +365,22 @@ fn option_annotation() -> u64 needs { native } {
     ty
 }
 
-// Keep i64 and narrow unsigned annotations out of scalar_type() so they
+// Keep signed and narrow unsigned annotations out of scalar_type() so they
 // cannot be used as direct result, option or variant payloads.
 fn scalar_annotation() -> u64 needs { native } {
     let ty = if eat("i64") { I64 } else { scalar_type() };
     if ty != 0 { ty } else {
-        let limit = if eat("u8") { 255 } else {
-            if eat("u16") { 65535 } else { if eat("u32") { 4294967295 } else { 0 } }
+        let signed = peek(0) == 105; // 'i'
+        let span = if eat("u8") || eat("i8") { 255 } else {
+            if eat("u16") || eat("i16") { 65535 } else {
+                if eat("u32") || eat("i32") { 4294967295 } else { 0 }
+            }
         };
-        require(limit != 0, "unknown type");
-        bounds(0, limit);
-        1
+        require(span != 0, "unknown type");
+        // Signed widths exclude equally many keys at either end of i64.
+        let lo = if signed { (18446744073709551615 - span) / 2 } else { 0 };
+        bounds(lo, add(lo, span));
+        if signed { I64 } else { 1 }
     }
 }
 
@@ -389,18 +394,18 @@ fn signed_literal(n: u64, negative: bool, at: u64) -> u64 needs { native } {
     if negative { sub(SIGN_BIT, n) } else { add(SIGN_BIT, n) }
 }
 
-fn integer_bound(ty: u64, limit: u64) -> u64 needs { native } {
-    let negative = ty == I64 && eat("-");
+fn integer_bound(ty: u64, lo: u64, hi: u64) -> u64 needs { native } {
     skip();
     let start = cell(0);
-    if ty == I64 {
+    let n = if ty == I64 {
+        let negative = eat("-");
+        skip();
+        let digits = cell(0);
         require(decimal(peek(0)), "expected i64 decimal literal");
-        signed_literal(number(), negative, start)
-    } else {
-        let n = constant_expression(true);
-        require_at(n <= limit, "integer bound exceeds type", start);
-        n
-    }
+        signed_literal(number(), negative, digits)
+    } else { constant_expression(true) };
+    require_at(n >= lo && n <= hi, "integer bound exceeds type", start);
+    n
 }
 
 // Keep uppercase type references as source addresses until every file's
@@ -425,12 +430,13 @@ fn builtin_type() -> u64 needs { native } {
 
 fn integer_range(ty: u64) -> unit needs { native } {
     if eat("[") {
-        let limit = cell(24);
-        let lo = integer_bound(ty, limit);
+        let minimum = cell(23);
+        let maximum = cell(24);
+        let lo = integer_bound(ty, minimum, maximum);
         require(eat("..="), "expected ..=");
         skip();
         let high = cell(0);
-        let hi = integer_bound(ty, limit);
+        let hi = integer_bound(ty, minimum, maximum);
         require_at(lo <= hi, "empty integer range", high);
         need("]");
         bounds(lo, hi)

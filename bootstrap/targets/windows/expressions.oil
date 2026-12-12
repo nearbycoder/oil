@@ -671,16 +671,13 @@ fn builtin_argument(op: u64) -> bool needs { native } {
 // record or stack parameters. Nested calls use only the unfilled suffix.
 fn stage_argument(d: u64, i: u64) -> bool needs { native } {
     let expected = parameter_type(d, i);
-    if !is_nominal(d) && expected != cell(20) {
+    let actual = cell(20);
+    if expected != actual {
+        require_at(!is_nominal(d), "record field type mismatch", field(16));
         require_at(expected != I64, "expected i64 argument", field(16));
-        require_at(cell(20) != I64, "invalid arguments", field(4))
-    };
-    if is_option(expected) || is_option(cell(20)) {
-        require_at(cell(20) == expected, if is_nominal(d) { "record field type mismatch" } else {
-            "option argument mismatch"
-        }, if is_nominal(d) { field(16) } else { field(4) })
-    } else {
-        require(cell(20) == expected, if is_result(expected) || is_result(cell(20)) {
+        require_at(actual != I64, "invalid arguments", field(4));
+        require_at(!is_option(expected) && !is_option(actual), "option argument mismatch", field(4));
+        require(false, if is_result(expected) || is_result(actual) {
             "result argument mismatch"
         } else { "function argument type mismatch" })
     };
