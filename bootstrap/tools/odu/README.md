@@ -62,9 +62,14 @@ one offset per operand. Output, diagnostics, exclusions and path limits
 use the original spelling.
 
 The walker can sum hidden regular files and symbolic links in batches,
-including below the last visible depth with `-a -d N`. For allocated
-space it converts each batch from 512-byte blocks to bytes once. The
-same batch contributes to the parent and, with `-c`, the grand total.
+including below the last visible depth with `-a -d N`. With `-l`, if all
+remaining bytes in the listing fit after the parent path and separator,
+the walker checks the path limit once for the batch. It still reads each
+entry's metadata and uses the returned mode to detect directories, including
+symbolic links to directories under `-L`. Longer listings keep the individual
+length checks. For allocated space the walker converts each batch from
+512-byte blocks to bytes once. The same batch contributes to the parent
+and, with `-c`, the grand total.
 `-S` keeps subdirectory sizes out of the parent without changing that
 grand total. Hard links requiring deduplication still use the inode table.
 Timestamp and single-filesystem checks keep individual accounting.

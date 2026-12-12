@@ -577,6 +577,20 @@ def limits(root):
     for flags in ("-ab", "-sbl", "-skl", "-sb", "-s", "-bS"):
         compare(root, flags, "names")
 
+    # One basename plus its NUL fits exactly. Adding one byte must
+    # restore the individual path check and skip the oversized leaf.
+    (root / "trim").mkdir()
+    operand = "./" * 2013 + "trim"
+    leaf = root / "trim" / ("f" * 64)
+    leaf.write_bytes(b"charged")
+    assert len(operand) + 1 + len(leaf.name) == 4095
+    compare(root, "-sbl", operand, limited=True)
+    leaf.rename(leaf.with_name(leaf.name + "x"))
+    proc = subprocess.run([*sys.argv[1:], "-sbl", operand], cwd=root,
+                          capture_output=True, timeout=20)
+    assert (proc.returncode, proc.stdout, proc.stderr) == (
+        1, b"0\t" + operand.encode() + b"\n", b"odu: path exceeds 4095 bytes\n"), proc
+
     # Open the final directory by descriptor to avoid counting the
     # temporary directory prefix against the test's own path length.
     edge = Path("edge")
@@ -673,6 +687,29 @@ def relative_paths(root):
     result = subprocess.run([*sys.argv[1:], "-sLb", "relative"], cwd=root,
                             capture_output=True, timeout=20)
     assert result.returncode == 1 and b"relative/dangling" in result.stderr
+
+
+def compact_listings(root):
+    # Every basename fits even if the whole listing is treated as one
+    # path component. Only metadata reveals that a followed link descends.
+    base = root / "compact"
+    base.mkdir()
+    (base / "original").write_bytes(b"data" * 1203)
+    (base / "alias").hardlink_to(base / "original")
+    (base / "link").symlink_to("original")
+    (base / "folder").symlink_to("../nested")
+    (root / "nested").mkdir()
+    (root / "nested" / "child").write_bytes(b"nested contents")
+    os.mkfifo(base / "pipe")
+    for flags in (("-sbl",), ("-skl",), ("-sb",), ("-sblL",), ("-sklLc",),
+                  ("-blLSc",), ("-slL", "--inodes"), ("-alLbc", "-d1"),
+                  ("-sblL", "--exclude=*as")):
+        compare(root, *flags, "compact", limited=True)
+    (base / "broken").symlink_to("absent")
+    compare(root, "-sblL", "./compact/", "compact/original", limited=True)
+    proc = subprocess.run([*sys.argv[1:], "-sblL", "./compact/"], cwd=root,
+                          capture_output=True, timeout=20)
+    assert proc.returncode == 1 and proc.stderr == b"odu: cannot access ./compact/broken\n", proc
 
 
 def mixed_runs(root):
@@ -779,6 +816,7 @@ if __name__ == "__main__":
         deep(Path(tmp))
         packed_paths(Path(tmp))
         relative_paths(Path(tmp))
+        compact_listings(Path(tmp))
         mixed_runs(Path(tmp))
         resumed_runs(Path(tmp))
         ancestor_collision(Path(tmp))

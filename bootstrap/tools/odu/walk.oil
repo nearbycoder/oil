@@ -1796,13 +1796,24 @@ fn du_sibling(frame: u64, dest: u64, name: u64, width: u64) -> unit needs { nati
     }
 }
 
+fn du_sibling_error(dest: u64, limit: u64, room: u64) -> unit needs { native, stderr } {
+    let name = cell(24);
+    let end = packed_find(name, wrap_sub(limit, name), 0);
+    let advance = put_cell(24, wrap_add(end, 2));
+    let width = wrap_sub(end, name);
+    if width > room {
+        du_warn("path exceeds 4095 bytes")
+    } else {
+        let copied = packed_copy(dest, name, wrap_add(width, 1));
+        du_path_problem("cannot access ", wrap_add(wrap_sub(dest, 49152), width))
+    }
+}
+
 // No exclusion depends on the complete pathname here. Look up each
 // basename directly in the packed listing. Reconstruct the full spelling
 // only when needed for output, a directory or an error.
 fn du_relative(frame: u64, dest: u64, limit: u64, follow: bool) -> unit needs { native, fs, stdout, stderr } {
     let cursor = wrap_add(frame, 1);
-    // Without -l, send multiply linked leaves through the inode table.
-    let max_links = if cell(4) != 0 { 18446744073709551615 } else { 1 };
     // S_IFREG and S_IFLNK differ only by 0x2000 in the file type.
     // A zero mask disables batching when every leaf must be accounted.
     let mask = if cell(23) > cell(59) { 53248 } else { 0 };
@@ -1815,32 +1826,42 @@ fn du_relative(frame: u64, dest: u64, limit: u64, follow: bool) -> unit needs { 
     let initial = put_cell(24, wrap_add(cell(cursor), 1));
     let cleared = put_cell(48, 0);
     let pending = put_cell(49, 0);
-    // Only timestamp output reads beyond the first six metadata fields.
-    let timestamps = cell(64) != 0;
-    while cell(24) < limit {
-        let info = if timestamps {
-            packed_file_info_in(cell(24), 32, follow)
-        } else { packed_usage_in(cell(24), 32, follow) };
-        match info {
-            ok(n) {
-                if (cell(32) & mask) == 32768 && n <= room && cell(37) <= max_links {
-                    let advance = put_cell(24, wrap_add(wrap_add(cell(24), n), 2));
-                    let charge = put_cell(48, sat_add(cell(48), cell(field)));
-                } else {
-                    du_sibling(frame, dest, cell(24), n)
+    // With -l, a batch needs no link-count checks. If all remaining
+    // bytes fit, each name including its NUL fits too. Still use the
+    // returned mode: following a symlink can require directory descent.
+    if mask != 0 && cell(4) != 0 && wrap_sub(limit, cell(24)) <= wrap_add(room, 1) {
+        while cell(24) < limit {
+            match packed_usage_in(cell(24), 32, follow) {
+                ok(n) {
+                    if (cell(32) & mask) == 32768 {
+                        let advance = put_cell(24, wrap_add(wrap_add(cell(24), n), 2));
+                        let charge = put_cell(48, sat_add(cell(48), cell(field)));
+                    } else {
+                        du_sibling(frame, dest, cell(24), n)
+                    }
                 }
+                err(code) { du_sibling_error(dest, limit, room) }
             }
-            err(code) {
-                let name = cell(24);
-                let end = packed_find(name, wrap_sub(limit, name), 0);
-                let advance = put_cell(24, wrap_add(end, 2));
-                let width = wrap_sub(end, name);
-                if width > room {
-                    du_warn("path exceeds 4095 bytes")
-                } else {
-                    let copied = packed_copy(dest, name, wrap_add(width, 1));
-                    du_path_problem("cannot access ", wrap_add(wrap_sub(dest, 49152), width))
+        }
+    } else {
+        // Without -l, send multiply linked leaves through the inode table.
+        let max_links = if cell(4) != 0 { 18446744073709551615 } else { 1 };
+        // Only timestamp output reads beyond the first six metadata fields.
+        let timestamps = cell(64) != 0;
+        while cell(24) < limit {
+            let info = if timestamps {
+                packed_file_info_in(cell(24), 32, follow)
+            } else { packed_usage_in(cell(24), 32, follow) };
+            match info {
+                ok(n) {
+                    if (cell(32) & mask) == 32768 && n <= room && cell(37) <= max_links {
+                        let advance = put_cell(24, wrap_add(wrap_add(cell(24), n), 2));
+                        let charge = put_cell(48, sat_add(cell(48), cell(field)));
+                    } else {
+                        du_sibling(frame, dest, cell(24), n)
+                    }
                 }
+                err(code) { du_sibling_error(dest, limit, room) }
             }
         }
     };
