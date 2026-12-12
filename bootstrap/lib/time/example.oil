@@ -1,0 +1,29 @@
+// Normalize log timestamps. Cells 0..1 hold input fields, 2..36 output.
+fn normalize(text: bytes, position: u64, keep_zone: bool) -> unit needs { native, stdout } {
+    match time_read_stamp(text, 0) {
+        ok(stamp) {
+            let zone = if keep_zone { cell(1) } else { time_utc() };
+            match time_format_stamp(stamp, cell(0), zone, 2, 35) {
+                ok(width) {
+                    let written = write_cells(2, width);
+                    print("")
+                }
+                err(code) { let unused = fault("format error", code); }
+            }
+        }
+        err(code) { let unused = fault("invalid timestamp at argument", position); }
+    }
+}
+
+fn main() -> unit needs { args, native, stderr, stdout } {
+    let keep_zone = equal(arg(0), "--keep-zone");
+    let skip = if keep_zone { 1 } else { 0 };
+    if argc() <= skip {
+        let usage = write_error("usage: timestamps [--keep-zone] STAMP...\n");
+        process_exit(2)
+    };
+    for i in range(sat_sub(argc(), skip)) {
+        let index = wrap_add(skip, i);
+        normalize(arg(index), wrap_add(index, 1), keep_zone)
+    }
+}

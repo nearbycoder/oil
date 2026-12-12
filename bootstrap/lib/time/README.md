@@ -5,6 +5,25 @@ a freestanding Oil seed. All dates use the proleptic Gregorian calendar
 from January 1 of year 1 through December 31 of year 9999. A day number is
 zero-based. Day 0 is a Monday and `time_day_limit()` is exclusive.
 
+## Normalize log timestamps
+
+Build the [example](example.oil) from this directory with an x64 seed.
+Use `oil-linux-arm64` instead on ARM64.
+
+```sh
+../../seeds/oil-linux-x64 build calendar.oil arithmetic.oil parse.oil format.oil example.oil -o ./timestamps
+./timestamps 2024-03-01T00:15:00.1200+05:45
+# 2024-02-29T18:30:00.12Z
+./timestamps --keep-zone 2024-03-01T00:15:00.1200+05:45
+# 2024-03-01T00:15:00.12+05:45
+```
+
+Pass multiple timestamps to process them in order. An invalid argument
+stops the program with status 2 and its one-based index on stderr.
+Earlier output is retained.
+
+## Calendar API
+
 | Function | Success |
 | --- | --- |
 | `time_date(year, month, day)` | Day number |
