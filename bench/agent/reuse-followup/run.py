@@ -21,8 +21,9 @@ from bench.agent.regression import compare
 study = import_module("bench.agent.body-reuse.run")
 SAVED = Path(__file__).with_name("linux-x64.json")
 BASE = "8d822e80b956ea03289a95ef103cd54b53533f49"
+AFTER = "1f625e79159df3463e4bed782c8ff5211ced0b6c"
 # SHA-256 of the sorted, compact JSON map of checker file digests.
-# The measured checker and the report can land together on main.
+# The measured report predates the Git ID for the updated checker.
 AFTER_SHA256 = "ed3d0502c4253b86473896303131748c767e9d892a0b58c25cfd5f09d1198b6a"
 FILES = ("build.sh", "builder.oil", "checker.oil", "oneshot.oil", "prepare.oil",
          "reuse.oil", "single.oil", "verify.py")
@@ -64,12 +65,13 @@ def prepare(work):
     helper_paths = [Path(m.__file__).relative_to(selfhost.ROOT).as_posix() for m in helpers]
     common = {"bootstrap/SHA256SUMS", study.COMPILER, study.SEED, *helper_paths,
               *(case[0] for case in study.CASES.values())}
-    selfhost.archive(work, BASE, common | {f"{study.CHECKER}/{p}" for p in FILES})
+    checker = {f"{study.CHECKER}/{p}" for p in FILES}
     folders = {"before": work / study.CHECKER, "after": work / "bootstrap/tools/after"}
-    folders["after"].mkdir()
-    for filename in FILES:
-        source = selfhost.ROOT / study.CHECKER / filename
-        (folders["after"] / filename).write_bytes(source.read_bytes())
+    # Both build scripts resolve ../../oil.oil and ../../seeds relative
+    # to their own folder. Place the two checkers beside each other.
+    selfhost.archive(work, AFTER, checker)
+    folders["before"].rename(folders["after"])
+    selfhost.archive(work, BASE, common | checker)
     for path in helper_paths:
         if (work / path).read_bytes() != (selfhost.ROOT / path).read_bytes():
             raise ValueError(f"study helper changed: {path}")

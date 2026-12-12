@@ -9,10 +9,13 @@ packet functions on every successful request.
 The [body-reuse study](../body-reuse/) found regressions on first checks,
 resizes and an ineligible program. This [follow-up](run.py) compares
 two checkers that already support reuse. Both use the signed-integer
-seed, compiler and inputs from
-`8d822e80b956ea03289a95ef103cd54b53533f49`. The updated
-[checker](../../../bootstrap/tools/ocheck/) comes from the working tree.
-The runner verifies its build scripts, Oil sources and test suite against
+seed, compiler and inputs from the base commit
+[`8d822e80b956ea03289a95ef103cd54b53533f49`](https://github.com/nearbycoder/oil/tree/8d822e80b956ea03289a95ef103cd54b53533f49).
+The updated checker was measured before it was committed in
+[`1f625e79159df3463e4bed782c8ff5211ced0b6c`](https://github.com/nearbycoder/oil/tree/1f625e79159df3463e4bed782c8ff5211ced0b6c/bootstrap/tools/ocheck).
+The runner extracts the two checkers from these local Git commits into
+sibling directories so both build scripts use the same base compiler.
+It verifies the updated build script, Oil sources and test suite against
 the SHA-256 digest of a sorted, compact JSON map of file names to SHA-256
 digests. The measured map hashes to
 `ed3d0502c4253b86473896303131748c767e9d892a0b58c25cfd5f09d1198b6a`.
@@ -96,7 +99,7 @@ The initial repeat is byte-identical.
 The [raw report](linux-x64.json) records the Git inputs, SHA-256 digests,
 frame identities, exact fresh JSON and every session. The x64 compiler
 rebuilt its manifest-checked seed byte for byte. Both checkers passed the
-[expanded suite](../../../bootstrap/tools/ocheck/verify.py) before timing.
+[expanded suite](https://github.com/nearbycoder/oil/blob/1f625e79159df3463e4bed782c8ff5211ced0b6c/bootstrap/tools/ocheck/verify.py) before timing.
 Each binary passed 950 consecutive seed comparisons, 228 edits in both
 modes and protocol checks. These cover colliding names and builtins, stale
 bounds and guards, signed inputs, failed reuse before a forward call,
@@ -128,8 +131,10 @@ cores, multi-file checks or general editor latency.
 
 ## Reproduce locally
 
-Use Python 3.11+ and Git from the repository root with the measured
-checker sources and the base commit available locally. The first two commands
+Use Python 3.11+ and Git from the repository root with both pinned commits
+available locally. Changes to the checkout's checker files do not affect
+replay or measurement. The runner checks that its imported benchmark
+helpers still match the base commit. The first two commands
 validate the saved inputs, pair schedule and samples without executing Oil.
 Replay rebuilds both checkers, runs the expanded suite and rechecks every
 program and mode against fresh output. Replay and measurement require

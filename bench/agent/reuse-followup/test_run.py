@@ -2,6 +2,7 @@
 
 import json
 import unittest
+from pathlib import Path
 from statistics import median
 from unittest.mock import patch
 
@@ -57,11 +58,27 @@ class Followup(unittest.TestCase):
             self.assertEqual(summary["wins"], sum(value < 0 for value in changes))
 
     def test_reject_unpinned_checker(self):
+        # The committed versions differ. Pulling the base in place of
+        # the candidate must fail before any checker is built.
+        with patch.object(run, "AFTER", run.BASE):
+            with self.assertRaisesRegex(ValueError, "updated checker source changed"):
+                run.analyze(self.data)
         # A matching report header cannot excuse a different source digest.
         self.data["inputs"]["after_checker_sha256"] = "0" * 64
         with patch.object(run, "AFTER_SHA256", "0" * 64):
             with self.assertRaisesRegex(ValueError, "updated checker source changed"):
                 run.analyze(self.data)
+
+    def test_analysis_uses_archived_checker_only(self):
+        read = Path.read_bytes
+        checkout = run.selfhost.ROOT / run.study.CHECKER
+
+        def archived_only(path):
+            self.assertNotEqual(path.parent, checkout, f"read live checker file {path}")
+            return read(path)
+
+        with patch.object(Path, "read_bytes", archived_only):
+            run.analyze(self.data)
 
     def test_reject_drift(self):
         report = self.data
