@@ -40,17 +40,21 @@ const IMAGE_LIMIT: u64 = 16 * 1024 * 1024;
 // Keep signed words outside the scalar and option (65..67) IDs.
 const I64: u64 = 68;
 const SIGN_BIT: u64 = 9223372036854775808;
-// IDs 129..136 encode one to eight u64s. The next three groups of
-// four encode one to four options with payloads u64, bool and bytes.
+// IDs 129..136 encode one to eight u64s. Each option payload ID,
+// including pending and field variables, has a group of four lengths.
 const ARRAY_BASE: u64 = 128;
 const OPTION_ARRAY_BASE: u64 = ARRAY_BASE + 8;
-// Typed results sit above nominal descriptors.
-// Each nine-bit payload ID names a scalar, an option, an array or a nominal type.
-const RESULT_BASE: u64 = 1048576;
+// A result packs two 25-bit payloads. Each holds a nine-bit ID and
+// the four type argument nibbles of a concrete record instance.
+const PAYLOAD_SCALE: u64 = 33554432;
+const RESULT_BASE: u64 = PAYLOAD_SCALE * PAYLOAD_SCALE;
 // A record instance keeps its declaration address in the low 21 bits.
 // Four nibbles above it hold the type arguments in declaration order.
 const INSTANCE_SCALE: u64 = 2097152;
 const PENDING_OPTION: u64 = 64;
+const LARGE_FRAME: u64 = 85;
+const ENUM_FLAG: u64 = 32;
+const ARRAY_FIELD_FLAG: u64 = 64;
 
 // Cells 0..6 track the cursor, input size, effects, operations, pool,
 // last grouped expression end and whether the last statement terminates the program.
@@ -321,23 +325,28 @@ fn uses_stdin() -> bool needs { native } { cell(26) != 0 }
 fn uses_args() -> bool needs { native } { cell(14) != 0 }
 
 // Keep 5 for both spellings of result<u64,u64> and 7 for a try binding.
-fn is_result(ty: u64) -> bool { ty == 5 || (ty >= RESULT_BASE && ty < INSTANCE_SCALE) }
+fn is_result(ty: u64) -> bool { ty == 5 || ty >= RESULT_BASE }
+fn is_instance(ty: u64) -> bool { ty >= INSTANCE_SCALE && ty < RESULT_BASE }
 
 // IDs 65..67 carry one scalar type outside the result pair space.
 // Only the calling convention and tag tests are shared with results.
 fn is_option(ty: u64) -> bool { ty >= 65 && ty <= 67 }
 fn has_tag_byte(ty: u64) -> bool { is_result(ty) || is_option(ty) }
 
-fn is_array(ty: u64) -> bool { ty > ARRAY_BASE && ty <= OPTION_ARRAY_BASE + 12 }
+fn is_array(ty: u64) -> bool { ty > ARRAY_BASE && ty <= OPTION_ARRAY_BASE + 56 }
 
-fn array_type(item: u64, n: u64) -> u64 needs { native } {
-    set(66, 1); // Even a standalone literal needs the extended frame.
-    let base = if item == 1 { ARRAY_BASE } else { add(OPTION_ARRAY_BASE, mul(sub(item, 65), 4)) };
+fn array_id(item: u64, n: u64) -> u64 {
+    let base = if item == 1 { ARRAY_BASE } else { add(OPTION_ARRAY_BASE, mul(sub(item, 64), 4)) };
     add(base, n)
 }
 
+fn array_type(item: u64, n: u64) -> u64 needs { native } {
+    set(66, 1); // Even a standalone literal needs the extended frame.
+    array_id(item, n)
+}
+
 fn array_item(ty: u64) -> u64 {
-    if ty <= OPTION_ARRAY_BASE { 1 } else { add(65, sub(ty, OPTION_ARRAY_BASE + 1) / 4) }
+    if ty <= OPTION_ARRAY_BASE { 1 } else { add(64, sub(ty, OPTION_ARRAY_BASE + 1) / 4) }
 }
 
 fn array_length(ty: u64) -> u64 {
@@ -352,19 +361,22 @@ fn option_type(payload: u64, at: u64) -> u64 needs { native, stdout } {
 
 // Each nominal type is the address of its declaration. After the name,
 // arity and eight (name, type, low, high) rows, the final cell holds
-// the physical word count in its low nibble and bit 4 marks an enum.
+// the physical word count in bits 0..4 and the enum and array-field flags.
 fn nominal_slot(i: u64) -> u64 { add(550000, mul(i, 35)) }
-fn declaration(ty: u64) -> u64 { ty & (INSTANCE_SCALE - 1) }
+fn declaration(ty: u64) -> u64 { if ty >= RESULT_BASE { 0 } else { ty & (INSTANCE_SCALE - 1) } }
 fn is_nominal(ty: u64) -> bool {
     let d = declaration(ty);
     d >= nominal_slot(0) && d < nominal_slot(256)
 }
 fn is_enum(ty: u64) -> bool needs { native } {
-    is_nominal(ty) && (cell(add(declaration(ty), 34)) & 16) != 0
+    is_nominal(ty) && (cell(add(declaration(ty), 34)) & ENUM_FLAG) != 0
+}
+fn has_array_field(ty: u64) -> bool needs { native } {
+    is_nominal(ty) && (cell(add(declaration(ty), 34)) & ARRAY_FIELD_FLAG) != 0
 }
 fn plain_width(ty: u64) -> u64 needs { native } {
-    if is_nominal(ty) { cell(add(declaration(ty), 34)) & 15 } else {
-        if is_array(ty) { mul(array_length(ty), field_width(array_item(ty))) } else { 1 }
+    if is_nominal(ty) { cell(add(declaration(ty), 34)) & 31 } else {
+        if is_array(ty) { field_width(ty) } else { 1 }
     }
 }
 
@@ -377,7 +389,7 @@ fn payload_width(ty: u64) -> u64 needs { native } {
 // A wide result keeps either payload in the value area, even when the
 // active arm is scalar. Zero denotes the scalar RAX ABI.
 fn result_words(ty: u64) -> u64 needs { native } {
-    if ty < RESULT_BASE || ty >= INSTANCE_SCALE { 0 } else {
+    if ty < RESULT_BASE { 0 } else {
         let success = payload_type(ty, true);
         let error = payload_type(ty, false);
         if is_option(success) || is_array(success) || is_nominal(success) || is_nominal(error) {
@@ -400,8 +412,12 @@ fn uses_value_area(ty: u64) -> bool needs { native } {
 
 // Embedded tags travel with the record through every whole-value copy.
 // Keep the logical index for name, type and range lookups.
+fn field_item(ty: u64) -> u64 { if is_array(ty) { array_item(ty) } else { ty } }
+
 fn field_width(ty: u64) -> u64 {
-    if is_option(ty) || option_variable(ty) || ty == PENDING_OPTION { 2 } else { 1 }
+    let item = field_item(ty);
+    let stride = if is_option(item) || option_variable(item) || item == PENDING_OPTION { 2 } else { 1 };
+    if is_array(ty) { mul(array_length(ty), stride) } else { stride }
 }
 
 fn field_offset(d: u64, i: u64) -> u64 needs { native } {
@@ -458,13 +474,19 @@ fn record_argument(ty: u64, v: u64) -> u64 { type_binding(ty / INSTANCE_SCALE, v
 
 fn option_parameter(d: u64, v: u64) -> bool needs { native } {
     fold i in range(arity(d)) with found = false {
-        found || parameter_type(d, i) == add(64, v)
+        found || field_item(parameter_type(d, i)) == add(64, v)
     }
+}
+
+fn option_field_type(ty: u64, payload: u64) -> u64 {
+    let item = add(64, payload);
+    if is_array(ty) { array_id(item, array_length(ty)) } else { item }
 }
 
 fn substituted(ty: u64, types: u64) -> u64 {
     if type_variable(ty) { type_binding(types, ty) } else {
-        if option_variable(ty) { add(64, type_binding(types, sub(ty, 64))) } else { ty }
+        let item = field_item(ty);
+        if option_variable(item) { option_field_type(ty, type_binding(types, sub(item, 64))) } else { ty }
     }
 }
 
@@ -497,8 +519,9 @@ fn variant_index(d: u64) -> u64 needs { native, stdout } {
 
 fn payload_type(ty: u64, success: bool) -> u64 {
     if ty == 5 { 1 } else {
-        let id = if success { sub(ty, RESULT_BASE) / 512 } else { ty & 511 };
-        if id < 256 { id } else { nominal_slot(sub(id, 256)) }
+        let packed = if success { sub(ty, RESULT_BASE) / PAYLOAD_SCALE } else { ty & (PAYLOAD_SCALE - 1) };
+        let id = packed & 511;
+        if id < 256 { id } else { instance(nominal_slot(sub(id, 256)), packed / 512) }
     }
 }
 
@@ -510,8 +533,8 @@ fn scalar_type() -> u64 needs { native } {
     }
 }
 
-fn array_annotation() -> u64 needs { native, stdout } {
-    let item = if eat("option") { option_annotation(false) } else {
+fn array_annotation(fields: bool) -> u64 needs { native, stdout } {
+    let item = if eat("option") { option_annotation(fields) } else {
         require(eat("u64"), "array element type must be u64");
         1
     };
@@ -520,7 +543,7 @@ fn array_annotation() -> u64 needs { native, stdout } {
     let at = cell(0);
     let n = constant_expression(false);
     require(eat("]"), "expected ] after array length");
-    if is_option(item) {
+    if item != 1 {
         require_at(n >= 1 && n <= 4, "option array length must be 1..4", at)
     } else { require_at(n >= 1 && n <= 8, "array length must be 1..8", at) };
     array_type(item, n)
@@ -533,30 +556,34 @@ fn result_payload(success: bool) -> u64 needs { native, stdout } {
     let ty = if success && eat("option") {
         set(66, 1); // A local or return alone needs the extended frame.
         option_annotation(false)
-    } else { if success && eat("[") { array_annotation() } else {
+    } else { if success && eat("[") { array_annotation(false) } else {
         if uppercase(start) {
             let name = identifier();
             let v = variable_type(name);
             if v != 0 { v } else {
                 let d = find_nominal(name);
                 require_at(d != 0, "unknown type", name);
-                d
+                skip();
+                require_at(cell(type_scope(d)) == 0 || peek(0) == 60, "invalid result payload type", start);
+                record_annotation(d, true)
             }
         } else { scalar_type() }
     } };
     skip();
-    require_at(ty != 0 && payload_width(ty) <= 7 && peek(0) != 91 &&
-        (!is_nominal(ty) || cell(type_scope(ty)) == 0), "invalid result payload type", start);
+    let limit = if has_array_field(ty) { 15 } else { 7 };
+    require_at(ty != 0 && payload_width(ty) <= limit && peek(0) != 91, "invalid result payload type", start);
     ty
 }
 
 fn payload_id(ty: u64) -> u64 {
-    if is_nominal(ty) { add(256, sub(ty, nominal_slot(0)) / 35) } else { ty }
+    if is_nominal(ty) {
+        add(256, sub(declaration(ty), nominal_slot(0)) / 35) | mul(ty / INSTANCE_SCALE, 512)
+    } else { ty }
 }
 
 fn result_type(success: u64, error: u64) -> u64 {
     if success == 1 && error == 1 { 5 } else {
-        add(RESULT_BASE, add(mul(payload_id(success), 512), payload_id(error)))
+        add(RESULT_BASE, add(mul(payload_id(success), PAYLOAD_SCALE), payload_id(error)))
     }
 }
 
@@ -640,7 +667,7 @@ fn integer_bound(ty: u64, lo: u64, hi: u64) -> u64 needs { native, stdout } {
     n
 }
 
-fn record_annotation(d: u64) -> u64 needs { native, stdout } {
+fn record_annotation(d: u64, concrete: bool) -> u64 needs { native, stdout } {
     let count = cell(type_scope(d));
     if count == 0 {
         skip();
@@ -663,6 +690,7 @@ fn record_annotation(d: u64) -> u64 needs { native, stdout } {
             require_at(type_argument(ty) && peek(0) != 91, "invalid type argument", at);
             let v = add(10, i);
             require_at(option_scalar(ty) || !option_parameter(d, v), "invalid option payload type", at);
+            require_at(!concrete || option_scalar(ty), "invalid type argument", at);
             packed | mul(ty, type_scale(v))
         };
         require(peek(0) != 44, "wrong record type argument count");
@@ -682,10 +710,10 @@ fn typename(fields: bool) -> u64 needs { native, stdout } {
         if v != 0 { v } else {
             let d = find_nominal(name);
             require_at(d != 0, "unknown type", name);
-            record_annotation(d)
+            record_annotation(d, false)
         }
     } else {
-        if eat("[") { array_annotation() } else { builtin_type(fields) }
+        if eat("[") { array_annotation(fields) } else { builtin_type(fields) }
     }
 }
 
@@ -942,7 +970,7 @@ fn check_signature_range(d: u64, i: u64, at: u64) -> unit needs { native, stdout
         }, at)
 }
 
-// Computed records, enums and arrays use eight words after the argument slots.
+// Computed values use eight or sixteen words after the argument slots.
 // The last word of an enum holds its tag, independent of the active arm.
 fn argument_base() -> u64 { 192 }
 fn value_area() -> u64 { add(argument_base(), 128) }
@@ -951,8 +979,15 @@ fn enum_tag(ty: u64) -> u64 needs { native } { add(value_area(), sub(width(ty), 
 // An embedded option uses consecutive payload and tag words. A top-level option
 // instead uses the frame's separate tag bytes (operations 8 and 9).
 fn embedded_access(slot: u64, ty: u64, store: bool) -> unit needs { native, stdout } {
-    let op = if field_width(ty) == 2 { 53 } else { 8 };
+    let op = if !is_array(ty) && field_width(ty) == 2 { 53 } else { 8 };
     enqueue(if store { add(op, 1) } else { op }, slot, ty)
+}
+
+// A labeled array override must not use the start of the value area as
+// scratch. Its inherited fields can still be live there. Both slots fit
+// in nine bits. For a computed projection the copy moves towards word 0.
+fn copy_array_field(src: u64, dest: u64, ty: u64) -> unit needs { native, stdout } {
+    if src != dest { enqueue(55, add(mul(src, 512), dest), ty) }
 }
 
 fn project(ty: u64, slot: u64) -> u64 needs { native, stdout } {
@@ -968,9 +1003,13 @@ fn project(ty: u64, slot: u64) -> u64 needs { native, stdout } {
         let v = variable(word_slot);
         bounds(cell(add(v, 2)), cell(add(v, 3)))
     } else { load_signature_range(d, i) };
-    let scalar = substituted(parameter_type(d, i), ty / INSTANCE_SCALE);
-    embedded_access(word_slot, scalar, false);
-    scalar
+    let member = substituted(parameter_type(d, i), ty / INSTANCE_SCALE);
+    if is_array(member) && peek(0) == 91 { project_element(member, word_slot) } else {
+        if is_array(member) { copy_array_field(word_slot, value_area(), member) } else {
+            embedded_access(word_slot, member, false)
+        };
+        member
+    }
 }
 
 fn array_index(ty: u64, update: bool) -> u64 needs { native, stdout } {

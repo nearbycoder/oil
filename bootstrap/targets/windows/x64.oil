@@ -183,12 +183,12 @@ fn write_string() -> unit needs { native, stdout } {
 }
 
 // Slots 0..63 are local bindings and 64..191 hold expression temporaries.
-// Wide calls and arrays add 128 argument slots and an eight-word value area.
-// Only locals and temporaries can need tags. Both frames fit in a page.
+// Wide calls and arrays add 128 argument slots and a value area of
+// eight or sixteen words. All three frame sizes fit in a page.
 fn extended_frame() -> bool needs { native } { cell(65) != 0 || cell(66) != 0 }
 fn payload_offset(slot: u64) -> u64 { add(120, mul(slot, 8)) }
 fn payload_slots() -> u64 needs { native } {
-    if extended_frame() { add(value_area(), 8) } else { argument_base() }
+    if extended_frame() { add(value_area(), if cell(LARGE_FRAME) != 0 { 16 } else { 8 }) } else { argument_base() }
 }
 fn tag_offset(slot: u64) -> u64 needs { native } { add(payload_offset(payload_slots()), slot) }
 fn frame_bytes() -> u64 needs { native } {
@@ -203,8 +203,9 @@ fn store_tag(slot: u64) -> unit needs { native, stdout } {
     code("889424"); word(tag_offset(slot))
 }
 
-// The value area never aliases a local or a staged argument. A return
-// copies it to the corresponding area in the caller before popping RSP.
+// A return copies the value area to the caller before popping RSP.
+// A projection within the area always has dest <= src, so a forward
+// copy also works when the two ranges overlap.
 fn copy_value(src: u64, dest: u64, ty: u64) -> unit needs { native, stdout } {
     for i in range(width(ty)) {
         code("488b8424"); word(add(src, mul(i, 8)));
@@ -1082,8 +1083,8 @@ fn whole_file(slot: u64) -> unit needs { native, stdout } {
 // A try error keeps its type and tag, but the block's other arm may
 // change the storage required. A zero width denotes an RAX payload.
 fn try_jump(dest: u64, widths: u64) -> unit needs { native, stdout } {
-    let src = widths / 8;
-    let out = widths & 7;
+    let src = widths / 16;
+    let out = widths & 15;
     if src == out || (src > out && out != 0) {
         code("85d20f85"); relative(dest)
     } else {
@@ -1125,6 +1126,14 @@ fn lower(i: u64) -> unit needs { native, stdout } {
         }
     };
     if op == 53 || op == 54 { embedded_option(value, op == 54) };
+    if op == 55 {
+        let src = value / 512;
+        let dest = value & 511;
+        let ty = cell(add(d, 2));
+        require(add(src, width(ty)) <= payload_slots() && add(dest, width(ty)) <= payload_slots(),
+            "array field slot limit");
+        copy_value(payload_offset(src), payload_offset(dest), ty)
+    };
     if op == 10 {
         if cell(29) == 0 {
             emit(233); relative(cell(17))
