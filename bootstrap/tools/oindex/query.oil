@@ -1,6 +1,6 @@
 // A single selector keeps query results stable and argument errors explicit.
 fn synopsis() -> bytes {
-    "oindex --graph [--locals] [--] [FILE ...] or oindex [--calls | --external] [--locals] [--name NAME | --prefix TEXT | --effect CAP | --refs NAME | --deps NAME | --impact NAME | --path FROM TO | --cycles | --at BYTE | --position FILE_INDEX LINE COLUMN] [--] [FILE ...]"
+    "oindex --graph [--locals] [--] [FILE ...] or oindex [--calls | --external] [--locals] [--name NAME | --prefix TEXT | --effect CAP | --refs NAME | --deps NAME | --impact NAME | --path FROM TO | --cycles | --unreachable | --at BYTE | --position FILE_INDEX LINE COLUMN] [--] [FILE ...]"
 }
 fn usage() -> unit needs { native, stdout } {
     write("{\"schema\":\"oil.index.v1\",\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"");
@@ -79,6 +79,7 @@ fn options() -> unit needs { args, native, stdout } {
     if equal(flag, "--position") { set(10, 7); set(34, 1) };
     if equal(flag, "--path") { set(10, 8) };
     if equal(flag, "--cycles") { set(10, 9); inc(6) };
+    if equal(flag, "--unreachable") { set(10, 10); inc(6) };
     if cell(20) != 0 && cell(10) != 0 { usage() };
     if cell(10) != 0 && cell(10) <= 8 {
         let text = arg(wrap_add(cell(6), 1));
@@ -146,7 +147,13 @@ fn visit(d: u64, level: u64, site: u64) -> unit needs { native } {
 }
 fn closure() -> unit needs { native } {
     for i in range(cell(8)) {
-        if matches(cell(decl(i)), false) { visit(decl(i), 1, 0) }
+        let d = decl(i);
+        let root = if cell(10) == 10 {
+            get(d, 8) == 1 || get(d, 10) == 1 || is_name(cell(d), "main")
+        } else {
+            matches(cell(d), false)
+        };
+        if root { visit(d, 1, 0) }
     };
     while cell(22) < cell(23) {
         let d = get(4060000, cell(22));
@@ -279,13 +286,14 @@ fn locate() -> unit needs { native } {
     }
 }
 fn selected(d: u64) -> bool needs { native } {
-    if cell(10) == 7 {
-        d == cell(26)
+    let mode = cell(10);
+    if mode <= 4 {
+        direct_selection(d)
     } else {
-        if cell(10) == 8 { get(d, 11) != 0 } else {
-            if cell(10) == 9 { get(d, 12) != 0 } else {
-                if cell(10) >= 5 { get(d, 13) != 0 } else { direct_selection(d) }
-            }
-        }
+        (mode <= 6 && get(d, 13) != 0) ||
+        (mode == 7 && d == cell(26)) ||
+        (mode == 8 && get(d, 11) != 0) ||
+        (mode == 9 && get(d, 12) != 0) ||
+        (mode == 10 && get(d, 13) == 0)
     }
 }

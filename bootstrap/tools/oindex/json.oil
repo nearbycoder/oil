@@ -29,6 +29,32 @@ fn site_fields(i: u64) -> unit needs { native, stdout } {
     out("\"");
     location(i)
 }
+// Report the assumptions behind --unreachable even though entry points
+// themselves are excluded from its declarations array.
+fn entry_points() -> unit needs { native, stdout } {
+    out(",\"reachable\":");
+    number(cell(23));
+    out(",\"entryPoints\":[");
+    let count = fold i in range(cell(8)) with n = 0 {
+        let d = decl(i);
+        if get(d, 13) == 1 {
+            comma(n);
+            out("{\"id\":");
+            number(i);
+            out(",\"name\":");
+            name(cell(d));
+            out(",\"kind\":\"");
+            if get(d, 10) == 1 { out("model") } else {
+                if is_name(cell(d), "main") { out("main") } else { out("export") }
+            };
+            out("\"");
+            location(cell(d));
+            out("}");
+            wrap_add(n, 1)
+        } else { n }
+    };
+    out("]")
+}
 fn index_path() -> unit needs { native, stdout } {
     out(",\"path\":[");
     for i in range(cell(39)) {

@@ -54,6 +54,7 @@ are always included. References to local variables are outside this index.
 | `--impact NAME` | Named roots and every transitive caller |
 | `--path FROM TO` | A shortest chain of resolved dependencies, with evidence for each step |
 | `--cycles` | Declarations in recursive dependency groups, including self-calls |
+| `--unreachable` | Declarations outside the combined dependency closure of main, exports and models |
 | `--at BYTE` | Definition referenced under a zero-based combined byte offset, or its enclosing declaration |
 | `--position FILE_INDEX LINE COLUMN` | Same cursor query using file-local coordinates from a location or compiler diagnostic |
 
@@ -87,6 +88,14 @@ counts such groups, including singletons only if they have a self-edge.
 Use `--calls --cycles` to see the sites, including calls outside a group.
 This structural query is useful for partial source and callback loops.
 It does not imply the compiler accepts recursion.
+
+`--unreachable` reports each assumed entry point's ID, name, location and
+kind (`main`, `export` or `model`) in `entryPoints`. An exported main is
+listed once as `main`. The `reachable` count includes those roots and all
+their transitive dependencies, including callbacks. The declarations
+array contains the remainder, even if they call each other. With no entry
+points every declaration matches. Treat this as a bundle-level result.
+Missing files or callers outside the bundle can change it.
 
 ## Reading the response
 

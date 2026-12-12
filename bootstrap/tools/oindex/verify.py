@@ -231,6 +231,38 @@ assert [(f["id"], f["component"], f["componentSize"]) for f in groups["declarati
 ]
 callback_loop = b"fn a()->unit{defer(b, 0)} fn b()->unit{recover(t, a)} model C{step b;}"
 assert query(callback_loop, "--cycles")["matched"] == 2
+islands = b"""fn shared()->unit{}
+fn live()->unit{defer(shared, 0)}
+export fn main()->unit{live()}
+fn helper()->unit{shared()}
+export fn api()->unit{helper()}
+fn dead()->unit{other(); shared()}
+fn other()->unit{dead()}
+fn abandoned()->unit{other()}
+fn observe()->unit{api()}
+model Demo{observe observe; step missing;}"""
+doc = query(islands, "--calls", "--unreachable")
+assert [(p["id"], p["name"], p["kind"]) for p in doc["entryPoints"]] == [
+    (2, "main", "main"), (4, "api", "export"), (9, "Demo", "model")
+]
+assert doc["reachable"] == 7 and doc["matched"] == 3
+assert [d["name"] for d in doc["declarations"]] == ["dead", "other", "abandoned"]
+assert [c["name"] for c in doc["declarations"][0]["calls"]] == ["other", "shared"]
+doc = query(cycle, "--unreachable")
+assert doc["entryPoints"] == [] and doc["reachable"] == 0 and doc["matched"] == 4
+assert query(b"", "--unreachable")["matched"] == 0
+assert query(b"", "--unreachable", "effects.oil")["matched"] == 0
+assert query(b"", "--unreachable", "models/fixed.oil", "models/counter.oil")["entryPoints"][0]["kind"] == "model"
+doc = query(compiler, "--unreachable")
+roots = [f["id"] for f in compiler_links if f["name"] == "main" or f["exported"]]
+assert [p["id"] for p in doc["entryPoints"]] == roots
+active = set(roots)
+while roots:
+    new = {c["target"] for c in compiler_links[roots.pop()]["calls"]} - active
+    active.update(new)
+    roots.extend(new)
+assert doc["reachable"] == len(active)
+assert [f["id"] for f in doc["declarations"]] == [f["id"] for f in compiler_links if f["id"] not in active]
 # Obtain strongly connected groups independently by closing a relation.
 rng = random.Random(5381)
 for probability in (0.015, 0.035, 0.055, 0.2):
