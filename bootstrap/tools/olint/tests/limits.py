@@ -1,0 +1,63 @@
+"""Reject malformed input before any lint output and exercise all bounded tables."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+
+def verify(temp, command, emulator, other):
+    runners = [[command]]
+    if emulator:
+        runners.append([emulator, other])
+
+    def invoke(source, status, args=()):
+        seen = []
+        for runner in runners:
+            result = subprocess.run([*runner, *args], input=source, timeout=25, capture_output=True)
+            assert result.returncode == status and not result.stderr, (status, result.returncode, result.stderr)
+            seen.append(result.stdout)
+        assert seen[0] == seen[-1]
+        return json.loads(seen[0])
+
+    for src, code in [
+        (b"fn f()->unit{/*", "unclosed_body"),
+        (b'fn f()->bytes{"\\q"}', "unsupported_escape"),
+        (b"// bad\0comment", "nul"),
+        (b"fn f(x:u64,x:u64)->unit{}", "duplicate_parameter"),
+        (b"fn f()->unit needs{native,native}{}", "duplicate_effect"),
+        (b"fn f()->bool{x==x}fn f()->unit{}", "duplicate_declaration"),
+        (b"fn f()->unit{(}", "mismatched_delimiter"),
+        (b"fn f()->unit{" + b"(" * 8192, "nesting_limit"),
+        (b" " * (2**21 + 1), "source_limit"),
+        (b";" * (2**19 + 1), "token_limit"),
+    ]:
+        obj = invoke(src, 2)
+        assert obj["schema"] == "oil.index.v1" and not obj["ok"]
+        assert obj["error"]["code"] == code and "diagnostics" not in obj, obj
+    missing = Path(temp) / "absent.oil"
+    error = invoke(b"", 2, [missing])["error"]
+    assert error["code"] == "open" and error["file"] == str(missing) and error["errno"] == 2
+
+    # Exact nested limit and high token indices in the final function.
+    nested = b"fn f()->u64{" + b"(" * 8191 + b"1" + b")" * 8191 + b"}"
+    assert not invoke(nested, 0)["diagnostics"]
+    late = b"fn f()->unit{" + b";" * 520000 + b"if x==x{}}"
+    hit = invoke(late, 1)["diagnostics"]
+    assert len(hit) == 1 and hit[0]["byte"] == late.index(b"==")
+    source = b"fn f()->bool{x==x}"
+    exact = b"\n" * (2**21 - len(source)) + source
+    row = invoke(exact, 1)["diagnostics"][0]
+    assert row["line"] == 2**21 - len(source) + 1 and row["column"] == source.index(b"==") + 1
+
+    # Stress buffered reports with many individual suggestions.
+    many = b"fn f(x:u64)->bool{" + b"&&".join([b"x!=x"] * 2048) + b"}"
+    rows = invoke(many, 1)["diagnostics"]
+    assert len(rows) == 2048
+    for i, item in enumerate(rows):
+        assert item["fix"]["replacement"] == "false"
+        assert item["byte"] == many.index(b"!=") + i * 6
+    print("Verified olint input limits, high token indices, malformed sources and large JSON reports")
+
+
+if __name__ == "__main__":
+    verify(*sys.argv[1:])
