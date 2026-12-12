@@ -56,42 +56,73 @@ also checks the combined size of code and constants at relocation.
   space for the EOF checkpoint. The oarray model checks discovery edits,
   template and output bounds, and reuse of the token table on recheck.
 
-## Exact slice spans
+## Local facts and exact loans
 
-All five layouts reserve these cells during compilation. The two tables
-can be live together and must stay clear of the boolean exclusions below
-them and the local descriptors above them.
+All five layouts reserve these cells during compilation. The local facts,
+field pairs and active loans can all be live at once.
 
 | Cells, inclusive | Contents |
 | --- | --- |
-| 1718794 | Current slice span, zero for an unknown or empty view |
+| 549536–549663 | 64 pairs of field origins and spans, immediately after the field bounds |
+| 1718794 | Current expression's span, tagged fact or record row, according to type |
 | 1718795 | Number of active exact loans |
 | 1718796 | Most recent decoded literal length in strict mode |
-| 1719744–1719807 | Slice span or decoded byte length plus one, by descriptor type |
+| 1719744–1719807 | One fact per local descriptor, immediately after the boolean exclusions |
 | 1719808–1719871 | Stack of live loan spans |
 
-Every slice or bytes binding clears its descriptor's entry. For bytes,
-zero means unknown and one means a known empty value. A literal can
-initialize a local before a loan begins. After a successful bind,
-the checker can push at most one loan for that local. The 64-slot local
-limit therefore bounds both tables. A block saves the loan count in frame
+The descriptor type determines how to read a local fact. Binding a slice
+or bytes clears the entry in both modes. Strict checking also clears it
+for booleans, options, results, enums and records before storing a fact.
+
+- A slice span packs the byte start above a 32-bit length. Zero means
+  unknown or empty. For bytes, `byte_extent` stores the decoded length
+  plus one, so a known empty literal is distinct from an unknown length.
+  An immutable alias can carry this length across later literals.
+- For a tagged value, the high six bits hold a one-based tag or zero
+  for unknown. A result uses the low two of those bits and can carry
+  an enum tag above them. The low 58 bits can hold the exact span of
+  the selected slice payload. A nonempty start fits in 25 bits.
+- An immutable record containing slices stores a row address, or zero
+  for an opaque value. For a binding at slot `s`, logical field `i` uses
+  cells `549536 + 2 * (s + i)` and the next cell. Only slice-bearing
+  fields need pairs. The whole record must fit before binding, and each
+  field consumes at least one slot. An option consumes two slots but
+  advances the logical field index by one. Anonymous slots have no name.
+
+An origin mask can use all 64 bits. A temporary field's separate span
+word uses its low 57 bits for the span. Its high seven bits identify
+earlier fields that share an expired origin. An update drops links to
+replaced fields. Binding preserves surviving origins and adds a bit for
+the field itself and each linked earlier field. Both binding and projection
+strip the links before the span can become a loan.
+
+Each successful binding pushes at most one loan. The 64-slot local limit
+therefore bounds the loan stack. A block saves the loan count in frame
 word 13 alongside the local count in word 1. It restores both on exit,
 so sibling arms can reuse the same storage. Each function header starts
 the loan count at zero, including after a forward-call restart.
 
-The strict `argument origins` region has 512 rows of 16 cells. Calls to
-user functions with published pairs store origins. Builtins use the same
-rows for operands, and branches save the prior arm's span in word zero.
+## Caller scratch
+
+Each of the 512 parser frames has a three-cell `call loans` row at
+1927200–1928735 and a 16-cell `argument origins` row at 1942000–1950191
+in strict mode. User calls with published pairs save argument origins.
+Builtins save operands. A constructor, update or branch can use all
+16 cells for eight field pairs in declaration order. A branch returning
+a scalar or tagged fact uses word zero. Its selector and match input
+use the first two cells of the separate three-cell row.
+
 These uses occupy distinct parser continuations. Nested expressions
-advance to a new row. A request for ordering abandons the active frames
-before graph traversal can overwrite those rows. The next body starts
-at the root again.
+advance to a new row. An immutable binding copies temporary field pairs
+to the local table before the next expression can overwrite them.
+A request for ordering abandons active frames before graph traversal
+can overwrite the rows. The next body starts at the root again.
 
 The [ocheck reset](../../tools/ocheck/checker.oil) stops just before
-1718794 and 1719744. The stream and listener run in ordinary mode.
+549536, 1718794 and 1719744. The stream and listener run in ordinary mode.
 Even a [reused body](../../tools/ocheck/reuse.oil) runs the header.
 Fresh bodies clear each slice or bytes slot on binding. Only strict
-checking records exact spans and byte lengths. With zero live loans
+checking stores field pairs, tags, exact spans and byte lengths. With zero live loans
 the loan stack is unused. The checker flags direct attempts to enable strict
 mode in these adapters for review.
 
@@ -102,15 +133,25 @@ overruns and a legal move to adjacent storage. On Linux x64 or ARM64 it
 builds a fresh stage with the host seed and links probes with the real
 ocheck and Mac selectors. [linux.oil](linux.oil) checks exact fit and one
 byte over for both decoder capacities. It also measures both Linux runtime
-prefixes against the 32 KiB pre-import reservation. The host can generate
-either instruction set. No emulator or native Mac execution is required.
-Other hosts skip the emitter probes.
+prefixes against the 32 KiB pre-import reservation. Set `QEMU_AARCH64`
+on x64 or `QEMU_X86_64` on ARM64 to run the other Linux seed, stage and
+probes under emulation as well. Other hosts skip the emitter probes.
+The Darwin driver runs on Linux and emits ARM64 code without executing it.
 
-The Linux probe fills both span tables and their neighbors with a marker,
-then checks all 64 bindings in ordinary and strict mode. The Linux and
-Darwin ARM64 drivers check the 65th binding, the 512-frame nesting limit,
-sibling scopes and nested calls. An escaped two-byte literal exercises
-both decoders with a loan in the second or third destination cell.
+The Linux probe fills the tables and neighboring cells with a marker.
+It checks all 64 loans, byte lengths and field pairs in ordinary and
+strict mode. It unpacks the eighth enum variant inside an error into
+the last local slot, with the slice at the last workspace byte. A
+reverse-labeled constructor fills frame 511's operand row while its
+arguments use frame 512. A zero-argument call uses the final call-loan row.
+Two independent groups of aliases in slots 56–63 exercise the highest
+link bit while keeping the groups distinct.
+
+Both drivers check the 65th slot, excess fields, the 512-frame nesting
+limit, sibling scopes, a successful `try` payload and an update of two
+views whose original local has gone out of scope. An escaped two-byte
+literal exercises both decoders with a loan in the second or third
+destination cell.
 
 This is a consistency test for reviewed expressions. Equivalent refactors
 may require updating anchors. New accesses, computed offsets and paths

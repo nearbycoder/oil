@@ -177,14 +177,17 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "type_width(t)) > 64", "type_width(t)) > 65", "local origin mask")
             mutate(oil, "reserve_slots(sub(type_width(t), 1))", "reserve_slots(sub(type_width(t), 2))",
                    "reserve_fields: expected")
-            mutate(oil, "origin_bit(add(slot, i))", "origin_bit(slot)", "bind_fields: expected")
+            mutate(oil, "mul(scale, origin_bit(i)", "mul(scale, origin_bit(slot)", "bind_fields: expected")
             mutate(oil, "add(dest, mul(i, 2))", "add(dest, mul(i, 3))", "bind_fields: expected")
             mutate(oil, "put(p, 1, if join", "put(p, 2, if join", "copy_field_loans: expected")
             mutate(oil, "getn(row, mul(i, 2))", "getn(row, i)", "field_origins: expected")
             mutate(oil, "getn(row, mul(j, 2))", "getn(row, mul(j, 3))", "field_fact: expected")
-            mutate(oil, "getn(p, 1) | if alias", "getn(p, 2) | if alias", "field_fact: expected")
-            mutate(oil, "field_fact(t, i) & 9223372036854775807", "field_fact(t, i)", "project_field: expected")
-            mutate(oil, "if alias { put(p, 1,", "if alias { put(p, 2,", "bind_fields: expected")
+            mutate(oil, "range(i) with bits = prior", "range(8) with bits = prior", "field_fact: expected")
+            mutate(oil, "aliases & (255 ^ replaced)", "aliases", "field_fact: expected")
+            mutate(oil, "fact & 144115188075855871", "fact & 288230376151711743", "field_span: expected")
+            mutate(oil, "field_span(getn(row, add(mul(i, 2), 1)))", "getn(row, add(mul(i, 2), 1))",
+                   "project_field: expected")
+            mutate(oil, "put(p, 1, field_span(fact))", "put(p, 2, field_span(fact))", "bind_fields: expected")
             mutate(oil, "loan_product(t) { put(1719744, index", "loan_product(t) { put(1719744, slot",
                    "bind: expected")
             mutate(oil, "loan_product(ty) {", "loan_product(t) {", "read_name: expected")
@@ -312,7 +315,7 @@ class EmitterTests(unittest.TestCase):
         probe(main + aliases + "}", True, [1, 3] * 32, length=2)
 
         # Eight records fill all 128 cells. The final origin is bit 63
-        # of an origin word, independent of the shared flag in a span word.
+        # of an origin word, independent of alias bits in a temporary span.
         row = "record Row<T>(a:T,b:T,c:T,d:T,e:T,f:T,g:T,h:T);"
         wide = ""
         local = [42] * 64
@@ -326,6 +329,18 @@ class EmitterTests(unittest.TestCase):
         probe(row + main + wide + "}", False, [42] * 64)
         probe(row + main + wide + "}", True, local, fields=pairs)
 
+        # Two expired origins stay distinct. Field h shares g, exercising
+        # temporary bit 63 and the highest two local bits at the same time.
+        pad = "".join(f"let n{i}=0;" for i in range(56))
+        group = "{let x=packed_slice(1,1);let y=packed_slice(2,1);Row(x,y,x,y,x,y,x,x)}"
+        source = row + main + pad + f"let r=if true {group} else {group};}}"
+        masks = [1, 2, 5, 10, 21, 42, 85, 213]
+        grouped = []
+        for mask in masks:
+            grouped.extend([mask << 56, rows[1 if mask & 1 else 2]])
+        probe(source, False, [42] * 56 + [0, 0] + [42] * 6)
+        probe(source, True, [42] * 56 + [549648, rows[2]] + [42] * 6, fields=[42] * 112 + grouped)
+
         # With 508 groups the constructor runs in frame 511, its final
         # operand in 512. A separate nullary call can itself use frame 512.
         inputs = "".join(f"let s{i}=packed_slice({i},1);" for i in range(8))
@@ -334,7 +349,10 @@ class EmitterTests(unittest.TestCase):
         idle = "fn idle()->unit{}"
         source = row + idle + main + deep + "(" * 509 + "idle()" + ")" * 509 + "}"
         probe(source, False, [0] * 8 + [42] * 56)
-        probe(source, True, rows[:8] + [549552] + [42] * 55, fields=[42] * 16 + pairs[:16],
+        bound = pairs[:16]
+        for i in range(8):
+            bound[2 * i] |= 1 << (8 + i)
+        probe(source, True, rows[:8] + [549552] + [42] * 55, fields=[42] * 16 + bound,
               last_call=[0] * 3, caller=pairs[:16])
 
         # The eighth variant nested inside err uses all six tag bits.
@@ -351,7 +369,7 @@ class EmitterTests(unittest.TestCase):
               [34 * tag | end, 42, 42, 2 * tag, 42, tag, 42] + [tag] * 54 + [8 * tag | end, 42, end])
 
         # The two-word option uses one logical field. Both views of s
-        # outlive its slot and share a new bit, with distinct exact spans.
+        # outlive its slot and share a bit, with distinct exact spans.
         mixed = "record Mixed<T>(pad:option<u64>,left:T,right:T);"
         escaped = ("let pair=if true {let s=packed_slice(20,4);"
                    "Mixed(right:subslice(s,2,2),pad:some(42),left:subslice(s,0,2))}"
@@ -362,7 +380,7 @@ class EmitterTests(unittest.TestCase):
         adjacent = mixed + main + escaped + "print(packed_set(24,1))}"
         probe(adjacent, False, [0] + [42] * 7 + [0, 0] + [42] * 54)
         probe(adjacent, True, [549536, 42, 42, 42, 549544, 42, 42, 42, right, right] + [42] * 54,
-              fields=[42, 42, 2, left, 2, right, 42, 42, 42, 42, 32, rows[10], 2, right], loans=[right])
+              fields=[42, 42, 2, left, 6, right, 42, 42, 42, 42, 32, rows[10], 70, right], loans=[right])
 
         # A sibling can write the retired inner span while the outer
         # loan remains live. Nested calls must preserve the first arm.

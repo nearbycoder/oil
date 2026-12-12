@@ -344,23 +344,29 @@ class Compiler:
         s.expect("value_width", "if is_record(t)", "if width < 16 { width } else { width / 16 }")
         s.expect("reserve_fields", "reserve_slots(sub(type_width(t), 1))")
         s.expect("reserve_slots", "let start = cell(7)", "set(variable(add(start, i)), 0)", "set(7, add(start, n))")
-        shared = 1 << 63
-        s.expect("bind_fields", "let v = variable(slot)", "put(v, 5, copy_field_loans(dest, 0, false))",
+        # The upper seven bits of a temporary span point to earlier
+        # logical fields sharing an expired descriptor. Only origins and
+        # the low 57 span bits survive in the local table.
+        scale = 1 << 57
+        s.expect("field_span", f"fact & {scale - 1}")
+        s.expect("bind_fields", "let scale = origin_bit(slot)", "let saved = copy_field_loans(dest, 0, false)",
                  "fold i in range(getn(d, 1))", "if slice_field(t, i)", "let p = add(dest, mul(i, 2))",
-                 f"let alias = getn(p, 1) >= {shared}", "origin_bit(add(slot, i))", "set(p, cell(p) | bit)",
-                 "put(v, 5, getn(v, 5) | bit)", f"if alias {{ put(p, 1, getn(p, 1) & {shared - 1})",
-                 f"put({local}, slot, dest)")
+                 "let fact = getn(p, 1)", f"let bits = mul(scale, origin_bit(i) | (fact / {scale}))",
+                 "set(p, cell(p) | bits)", "put(p, 1, field_span(fact))",
+                 "put(variable(slot), 5, roots)", f"put({local}, slot, dest)")
         s.expect("copy_field_loans", "fold i in range(getn(d, 1))", "if slice_field(t, i)",
                  "let p = add(dest, mul(i, 2))", "if (replaced & origin_bit(i)) == 0",
-                 "let fact = field_fact(t, i)", "set(p, field_origins(i)", "put(p, 1, if join",
-                 "let prior = getn(p, 1)", f"let shared = (prior | fact) & {shared}",
-                 f"shared | joined_span(prior & {shared - 1}, fact & {shared - 1})")
+                 "let fact = field_fact(t, i, replaced)", "set(p, field_origins(i)", "put(p, 1, if join",
+                 "let prior = getn(p, 1)", "let shared = (prior | fact) ^ field_span(prior | fact)",
+                 "shared | joined_span(field_span(prior), field_span(fact))")
         s.expect("field_origins", f"let row = cell({span})", "if row == 0", "getn(row, mul(i, 2))")
-        s.expect("field_fact", f"let row = cell({span})", f"let shared = {shared}", "if row == 0",
-                 "let p = add(row, mul(i, 2))", "fold j in range(getn(record_base(t), 1))",
-                 "slice_field(t, j)", "getn(row, mul(j, 2))", "getn(p, 1) | if alias { shared }")
+        s.expect("field_fact", f"let row = cell({span})", "let p = add(row, mul(i, 2))",
+                 "let fact = if row == 0 { 0 } else { getn(p, 1) }", f"let prior = fact / {scale}",
+                 "fold j in range(i) with bits = prior", "slice_field(t, j)", "getn(row, mul(j, 2))",
+                 "bits | origin_bit(j)", f"field_span(fact) | mul(aliases & (255 ^ replaced), {scale})")
         s.expect("project_field", "let i = field_index(d, key)", "if i == 8 { stop(",
-                 "if cell(1718784) != 0 && slice_payload(ty)", "field_origins(i)", f"field_fact(t, i) & {shared - 1}",
+                 "if cell(1718784) != 0 && slice_payload(ty)", "field_origins(i)", f"let row = cell({span})",
+                 "if row == 0 { 0 } else { field_span(getn(row, add(mul(i, 2), 1))) }",
                  "result_type(ty)", f"set({span}, span)")
 
     def tagged_facts(self, span, local):
