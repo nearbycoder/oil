@@ -109,6 +109,12 @@ def verify(tmp):
     check("--files", "d", files={"d/.ignore": b"!hide\nhide\n", "d/hide": b"X"})
     check("--files", "d", files={"d/.ignore": b"dir/**/temp?.log\n", "d/dir/temp1.log": b"X",
                                  "d/dir/a/temp2.log": b"X", "d/other/temp1.log": b"X"})
+    local = {"r/.rgignore": b"*.rs\n!keep.rs\n", "r/.ignore": b"keep.rs\n*.md\n",
+             "r/sub/.ignore": b"!sub.rs\n", "r/sub/sub.rs": b"X", "r/keep.rs": b"X",
+             "r/sub/keep.rs": b"X", "r/doc.md": b"X", "r/more.rs": b"X"}
+    for opts in [(), ("--no-ignore",), ("-g", "*.rs")]:
+        check("--files", *opts, "r", files=local)
+    check("r", files={**local, "r/sub/.rgignore": b"!sub.rs\n"})
     check("data/", files=tree)
     check("./data", files=tree)
     check(".", files=tree)

@@ -78,7 +78,8 @@ fn path_named(name: u64, text: bytes) -> bool needs { native } {
 
 fn path_note(name: u64) -> unit needs { native } {
     if cell(123) == 0 && cell(name) == 46 {
-        if path_named(name, ".ignore") { path_set(2600020, cell(2600020) | 1) }
+        if path_named(name, ".ignore") { path_set(2600020, cell(2600020) | 1) };
+        if path_named(name, ".rgignore") { path_set(2600020, cell(2600020) | 2) }
     }
 }
 
@@ -383,6 +384,7 @@ fn path_ignore_rules(frame: u64) -> unit needs { native, fs } {
     path_set(wrap_add(frame, 8), rules);
     path_set(2600021, 0);
     if (cell(2600020) & 1) != 0 { path_rule_file(frame, ".ignore", 3) };
+    if (cell(2600020) & 2) != 0 { path_rule_file(frame, ".rgignore", 4) };
     if cell(2600021) != 0 {
         path_status(2);
         path_set(2600000, parent)
