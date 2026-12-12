@@ -877,6 +877,46 @@ fn regex_boundary_code(c: u64) -> u64 needs { native } {
     }
 }
 
+fn regex_same_name(name: u64, start: u64, n: u64) -> bool needs { native } {
+    if ((name / 16384) & 16383) != n { false } else {
+        fold i in range(n) with same = true {
+            same && regex_raw(wrap_add(name & 16383, i)) == regex_raw(wrap_add(start, i))
+        }
+    }
+}
+
+fn regex_reference_id(first: u64) -> u64 needs { native } {
+    if first >= 49 && first <= 57 {
+        regex_set(109, wrap_sub(first, 48));
+        while regex_peek() >= 48 && regex_peek() <= 57 && cell(101) == 0 {
+            let digit = wrap_sub(regex_take(), 48);
+            let id = wrap_add(wrap_mul(cell(109), 10), digit);
+            if id > 8191 { regex_set(101, 2) };
+            regex_set(109, id)
+        };
+        cell(109)
+    } else {
+        let opener = regex_take();
+        let end = if opener == 60 { 62 } else { if opener == 123 { 125 } else { 39 } };
+        if opener != 60 && opener != 123 && opener != 39 { regex_set(101, 2) };
+        let start = cell(105);
+        while cell(101) == 0 && regex_peek() != end { let skipped = regex_take(); };
+        let length = wrap_sub(cell(105), start);
+        let close = regex_take();
+        fold i in range(cell(1298400)) with index = 0 {
+            let item = cell(wrap_add(1298401, i));
+            if regex_same_name(item, start, length) { item / 268435456 } else { index }
+        }
+    }
+}
+
+fn regex_reference_atom(c: u64) -> u64 needs { native } {
+    let id = regex_reference_id(c);
+    if id == 0 || id > cell(1298384) { regex_set(101, 2) };
+    regex_set(1298397, 1);
+    regex_emit(if (cell(108) & 1) != 0 { 31 } else { 15 }, id, 0, 0)
+}
+
 fn regex_escaped_atom() -> u64 needs { native } {
     let c = regex_take();
     if c == 65 { regex_emit(3, 0, 0, 0) } else {
@@ -884,9 +924,11 @@ fn regex_escaped_atom() -> u64 needs { native } {
             if c == 98 || c == 66 || c == 60 || c == 62 {
                 regex_emit(9, regex_boundary_code(c), 0, 0)
             } else {
-                if c == 75 && cell(188) != 0 {
-                    regex_set(1298397, 1);
-                    regex_emit(15, 0, 0, 0)
+                if cell(188) != 0 && (c == 75 || c == 107 || (c >= 49 && c <= 57)) {
+                    if c == 75 {
+                        regex_set(1298397, 1);
+                        regex_emit(15, 0, 0, 0)
+                    } else { regex_reference_atom(c) }
                 } else {
                     let raw = cell(88) != 0 && c == 120 && regex_peek() != 123;
                     let value = regex_escape(c);
@@ -1137,14 +1179,6 @@ fn regex_flags() -> bool needs { native } {
 
 // Named groups participate in matching like ordinary groups. Keep
 // source slices for duplicate checks without retaining captured text.
-fn regex_same_name(name: u64, start: u64, n: u64) -> bool needs { native } {
-    if ((name / 16384) & 16383) != n { false } else {
-        fold i in range(n) with same = true {
-            same && regex_raw(wrap_add(name & 16383, i)) == regex_raw(wrap_add(start, i))
-        }
-    }
-}
-
 fn regex_name() -> bool needs { native } {
     let start = cell(105);
     while cell(101) == 0 && regex_peek() != 62 {
@@ -1391,6 +1425,41 @@ fn regex_register(index: u64) -> u64 {
     wrap_add(1287000, wrap_mul(index, 2))
 }
 
+fn regex_scalar_bytes(c: u64) -> u64 needs { native } {
+    if cell(88) != 0 || c < 128 { 1 } else {
+        if c < 2048 { 2 } else { if c < 65536 { 3 } else { 4 } }
+    }
+}
+
+// Compare the saved slice and input at the current cursor. Simple
+// folding can equate different UTF-8 widths, so advance independently.
+fn regex_reference_match(base: u64, size: u64, id: u64, insensitive: bool) -> unit needs { native } {
+    let slot = regex_register(id);
+    let begin = cell(slot);
+    let end = cell(wrap_add(slot, 1));
+    if begin == 0 || end < begin {
+        regex_resume()
+    } else {
+        let stop = wrap_sub(end, 1);
+        regex_set(117, wrap_sub(begin, 1));
+        regex_set(118, cell(110));
+        while cell(117) < stop && cell(118) < size && cell(113) != 0 {
+            regex_set(113, wrap_sub(cell(113), 1));
+            let left = regex_right(base, stop, cell(117));
+            let right = regex_right(base, size, cell(118));
+            if left >= 1114112 || right >= 1114112 || regex_case(left, insensitive) != regex_case(right, insensitive) {
+                regex_set(118, size)
+            } else {
+                regex_set(117, wrap_add(cell(117), regex_scalar_bytes(left)));
+                regex_set(118, wrap_add(cell(118), regex_scalar_bytes(right)))
+            }
+        };
+        if cell(117) == stop { regex_set(110, cell(118)) } else {
+            if cell(113) == 0 { regex_set(114, 2) } else { regex_resume() }
+        }
+    }
+}
+
 fn regex_extended_step(base: u64, size: u64) -> unit needs { native } {
     let pos = cell(110);
     let id = cell(111);
@@ -1410,10 +1479,14 @@ fn regex_extended_step(base: u64, size: u64) -> unit needs { native } {
                 regex_remember(slot, wrap_add(pos, 1))
             }
         } else {
-            if op == 12 || op == 13 || op == 15 {
-                let slot = if op == 13 { wrap_add(regex_register(value), 1) } else { regex_register(value) };
-                regex_remember(slot, wrap_add(pos, 1));
-                if op == 12 { regex_remember(wrap_add(slot, 1), 0) }
+            if op == 12 || op == 13 || op == 15 || op == 31 {
+                if (op == 15 || op == 31) && value != 0 {
+                    regex_reference_match(base, size, value, op == 31)
+                } else {
+                    let slot = if op == 13 { wrap_add(regex_register(value), 1) } else { regex_register(value) };
+                    regex_remember(slot, wrap_add(pos, 1));
+                    if op == 12 { regex_remember(wrap_add(slot, 1), 0) }
+                }
             } else {
                 if !regex_assert(op, value, base, size, pos) {
                     let c = regex_right(base, size, pos);
