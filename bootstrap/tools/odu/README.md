@@ -32,21 +32,27 @@ Rows use a 64 KiB packed output buffer. A failed flush stops the walk
 and reports an output error with status 1.
 
 This is a bounded subset of the [host-backed command](../../../tools/odu).
-The path limit is 4,095 bytes. `packed_file_info_at` reads a reusable
-NUL-terminated path directly from the workspace. Directory listings use
-`packed_dir_read_at`. Each listing stores a type byte, name and terminator
-per entry. Only a directory read or error diagnostic expands a path into
-individual cells. Successful visits consume no immutable strings, so the
-cumulative length of visited paths is unrestricted. At most 65,536
-command-line operands and one million remembered inode pairs fit.
+The path limit is 4,095 bytes. Directory listings use `packed_dir_read_at`
+and store a type byte, name and terminator per entry. The walker can
+hold one directory open while `packed_file_info_in` looks up the next
+siblings directly from the listing. It releases the handle before
+descending or leaving the directory. Short listings, exclusion filters
+and failed handle selections use `packed_file_info_at` on a reusable
+NUL-terminated path. Each entry still receives a metadata lookup before
+accounting. The directory type hint only guides selection of the lookup
+method.
+
+Only a directory read or error diagnostic expands a path into individual
+cells. Successful visits consume no immutable strings, so the cumulative
+length of visited paths is unrestricted. At most 65,536 command-line
+operands and one million remembered inode pairs fit.
 The first 131,072 keys use a 3 MiB table. Only larger walks need to
 populate the remaining 868,928 slots. Both tables are initialized on
 first use, so a walk with no keys to remember leaves them untouched.
 Duplicate checks always consult the first table, including once full.
-The packed listing buffers for all
-active directories and seven-cell stack frames share 1,120,192 cells, or
-4,120,208 with `-l`. Each frame starts on a cell boundary. Timestamp
-tracking adds two cells per frame. No directory descriptors stay open between calls.
+The packed listing buffers for all active directories and seven-cell
+stack frames share 1,120,192 cells, or 4,120,208 with `-l`. Each frame
+starts on a cell boundary. Timestamp tracking adds two cells per frame.
 Use stable trees because names can change between metadata reads and
 opening a directory. The command reports exhaustion, without spilling to
 disk. Display units default to 1,024 bytes. The first of `DU_BLOCK_SIZE`,
@@ -164,13 +170,17 @@ linear in capacity.
 ## Verification
 
 Run `bootstrap/tools/odu/verify.sh` from the repository root. The CLI
-needs [Oil 279dfce](https://github.com/nearbycoder/oil/tree/279dfce/bootstrap)
-or newer for packed path metadata. The [CLI tests](check_cli.py) use Python 3.11+
+needs [Oil 30683d2](https://github.com/nearbycoder/oil/tree/30683d2/bootstrap)
+or newer for directory-relative metadata. With
+[Oil a0666cc](https://github.com/nearbycoder/oil/tree/a0666cc/bootstrap)
+or newer a successful lookup supplies the basename length directly. The [CLI tests](check_cli.py) use Python 3.11+
 and GNU du to check shuffled records, wide totals, input failures, hard
 links, a symlink and a sparse file larger than 5 GiB.
 The [walker tests](check_walk.py) also compare output bytes and exit status
 on real directories with nested symlink cycles, FIFOs, non-UTF-8 names,
-hard links, failure paths and 128 levels of nesting. Two cases exceed
+hard links, failure paths and 128 levels of nesting. A separate group
+limits the walker to one descriptor in addition to standard input,
+output and error during traversal, including failed lookups. Two cases exceed
 8 MiB of cumulative path bytes using streamed operands and children under
 a 3,800-byte root. They include all
 [30 general disk usage cases](../../../tests/cases/odu-sizes.json)

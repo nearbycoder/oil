@@ -2,6 +2,7 @@
 import datetime
 import json
 import os
+import resource
 import subprocess
 import sys
 import tempfile
@@ -13,7 +14,11 @@ REPO = Path(__file__).resolve().parents[3]
 CHECKS = 0
 
 
-def compare(root, *args, stdin=b"", env=None, reset=None):
+def one_spare_descriptor():
+    resource.setrlimit(resource.RLIMIT_NOFILE, (4, 4))
+
+
+def compare(root, *args, stdin=b"", env=None, reset=None, limited=False):
     global CHECKS
     CHECKS += 1
     options = dict(input=stdin, capture_output=True, timeout=20, cwd=root,
@@ -26,6 +31,8 @@ def compare(root, *args, stdin=b"", env=None, reset=None):
     expected = subprocess.run(["du", *args], **options)
     if reset:
         reset()
+    if limited:
+        options["preexec_fn"] = one_spare_descriptor
     actual = subprocess.run([*sys.argv[1:], *args], **options)
     assert actual.returncode == expected.returncode and actual.stdout == expected.stdout, (
         args, actual.returncode, expected.returncode, actual.stderr[:150], expected.stderr[:150],
@@ -378,6 +385,38 @@ def packed_paths(root):
     compare(root, "-abc", "--files0-from=-", stdin=b"./packed/dd\0.//packed/d\0")
 
 
+def relative_paths(root):
+    # Exercise directory-relative lookups, directory changes and full-path
+    # fallback with ordinary files, wide names, hard links and symbolic links.
+    base = root / "relative"
+    base.mkdir()
+    folder = base
+    for level in range(5):
+        for i in range(24):
+            (folder / f"file-{i:02}").write_bytes(b"x" * (i + level))
+        (folder / ("x" * 255)).touch()
+        (folder / "bad-\udcff").touch()
+        (folder / "link").hardlink_to(base / "file-12")
+        (folder / "symlink").symlink_to("file-10")
+        child = folder / "next"
+        child.mkdir()
+        folder = child
+    for flags in (("-sbl",), ("-skl",), ("-a0b",), ("-a0Lcl",),
+                  ("--inodes", "-ac"), ("-x", "-bS"), ("-shc",),
+                  ("-akt-2K",), ("-abc", "--exclude=next/file-10"),
+                  ("-bac", "--time=mtime", "--time-style=+%s.%N")):
+        compare(root, *flags, "./relative/", limited=True)
+    compare(root, "-blc", "--files0-from=-", stdin=b"relative\0relative/next\0", limited=True)
+
+    # The failed lookup must name the missing leaf without disturbing the
+    # cursor, so later valid siblings and operands are still processed.
+    (base / "dangling").symlink_to("absent")
+    compare(root, "-aLbc", "relative", "sibling", limited=True)
+    result = subprocess.run([*sys.argv[1:], "-sLb", "relative"], cwd=root,
+                            capture_output=True, timeout=20)
+    assert result.returncode == 1 and b"relative/dangling" in result.stderr
+
+
 def deep(root):
     path = root / "deep"
     path.mkdir()
@@ -398,6 +437,7 @@ if __name__ == "__main__":
         options(Path(tmp))
         deep(Path(tmp))
         packed_paths(Path(tmp))
+        relative_paths(Path(tmp))
         scales(Path(tmp))
         limits(Path(tmp))
         output(Path(tmp))

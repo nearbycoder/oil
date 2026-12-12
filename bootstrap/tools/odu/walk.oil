@@ -3,6 +3,7 @@
 //            separate, total, null, inodes, one fs, depth, depth set,
 //            threshold, upper threshold, suffix, human base)
 //   17..31   argument state, status, grand total and traversal cursors
+//            (24 is the lookup prefix or active directory flag)
 //   32..47   file_info result
 //   48..63   option parser scratch
 //   64..69 time source, grand timestamp, style and option state
@@ -1016,9 +1017,11 @@ fn du_get(frame: u64, field: u64) -> u64 needs { native } {
 }
 
 fn du_active(device: u64, inode: u64) -> bool needs { native } {
-    odu_store(25, cell(22));
-    while cell(25) != 0 && (du_get(cell(25), 5) != device || du_get(cell(25), 6) != inode) {
-        odu_store(25, cell(cell(25)))
+    // Ancestors usually share a device. Check the more selective inode
+    // first, then confirm the device on every possible match.
+    let initial = put_cell(25, cell(22));
+    while cell(25) != 0 && (cell(wrap_add(cell(25), 6)) != inode || cell(wrap_add(cell(25), 5)) != device) {
+        let next = put_cell(25, cell(cell(25)));
     };
     cell(25) != 0
 }
@@ -1079,7 +1082,8 @@ fn du_finish(amount: u64, path_len: u64, directory: bool, source: u64) -> unit n
         du_print(amount, path_len, source)
     };
     if parent != 0 && (!directory || cell(6) == 0) {
-        odu_store(wrap_add(parent, 4), sat_add(du_get(parent, 4), amount));
+        let subtotal = wrap_add(parent, 4);
+        let added = put_cell(subtotal, sat_add(cell(subtotal), amount));
         if cell(64) != 0 { du_latest(wrap_add(parent, 7), source) }
     }
 }
@@ -1106,7 +1110,7 @@ fn du_push(path_len: u64, amount: u64) -> unit needs { native, fs, stdout, stder
     let parent = cell(22);
     // A frame header occupies whole cells. Its pending names occupy
     // consecutive bytes, with the next header rounded up to a cell.
-    let frame = if parent == 0 { cell(28) } else { wrap_add(du_get(parent, 2), 7) / 8 };
+    let frame = if parent == 0 { cell(28) } else { wrap_add(cell(wrap_add(parent, 2)), 7) / 8 };
     let start = wrap_mul(wrap_add(frame, if cell(64) == 0 { 7 } else { 9 }), 8);
     let limit = wrap_mul(if cell(4) == 0 { odu_walk_base() } else { 4194304 }, 8);
     if start > limit {
@@ -1116,19 +1120,19 @@ fn du_push(path_len: u64, amount: u64) -> unit needs { native, fs, stdout, stder
         du_unpack_path(path_len);
         match packed_dir_read_at(65536, start, wrap_sub(limit, start)) {
             ok(n) {
-                odu_store(frame, parent);
-                odu_store(wrap_add(frame, 1), start);
-                odu_store(wrap_add(frame, 2), wrap_add(start, n));
-                odu_store(wrap_add(frame, 3), path_len);
-                odu_store(wrap_add(frame, 4), amount);
-                odu_store(wrap_add(frame, 5), cell(35));
-                odu_store(wrap_add(frame, 6), cell(36));
+                let link = put_cell(frame, parent);
+                let cursor = put_cell(wrap_add(frame, 1), start);
+                let end = put_cell(wrap_add(frame, 2), wrap_add(start, n));
+                let length = put_cell(wrap_add(frame, 3), path_len);
+                let subtotal = put_cell(wrap_add(frame, 4), amount);
+                let device = put_cell(wrap_add(frame, 5), cell(35));
+                let inode = put_cell(wrap_add(frame, 6), cell(36));
                 if cell(64) != 0 {
-                    odu_store(wrap_add(frame, 7), cell(cell(64)));
-                    odu_store(wrap_add(frame, 8), cell(wrap_add(cell(64), 1)))
+                    let seconds = put_cell(wrap_add(frame, 7), cell(cell(64)));
+                    let nanos = put_cell(wrap_add(frame, 8), cell(wrap_add(cell(64), 1)));
                 };
-                odu_store(22, frame);
-                odu_store(23, wrap_add(cell(23), 1))
+                let pushed = put_cell(22, frame);
+                let depth = put_cell(23, wrap_add(cell(23), 1));
             }
             err(code) {
                 du_path_problem(if code == 27 { "directory workspace exhausted at " } else { "cannot read directory " }, path_len);
@@ -1295,6 +1299,20 @@ fn du_excluded(path_len: u64) -> bool needs { native } {
     cell(58) != 0
 }
 
+fn du_account(path_len: u64, directory: bool, amount: u64) -> unit needs { native, fs, stdout, stderr } {
+    if du_accept(directory, amount) {
+        if cell(7) != 0 {
+            odu_store(21, sat_add(cell(21), amount));
+            if cell(64) != 0 { du_latest(65, cell(64)) }
+        };
+        if directory {
+            du_push(path_len, amount)
+        } else {
+            du_finish(amount, path_len, false, cell(64))
+        }
+    }
+}
+
 fn du_visit(path_len: u64, start: u64, follow: bool) -> unit needs { native, fs, stdout, stderr } {
     match packed_file_info_at(start, 32, follow) {
         ok(done) {
@@ -1306,33 +1324,96 @@ fn du_visit(path_len: u64, start: u64, follow: bool) -> unit needs { native, fs,
                 let total = wrap_add(parent, 4);
                 let added = put_cell(total, sat_add(cell(total), amount));
             } else {
-                if du_accept(directory, amount) {
-                    if cell(7) != 0 {
-                        odu_store(21, sat_add(cell(21), amount));
-                        if cell(64) != 0 { du_latest(65, cell(64)) }
-                    };
-                    if directory {
-                        du_push(path_len, amount)
-                    } else {
-                        du_finish(amount, path_len, false, cell(64))
-                    }
-                }
+                du_account(path_len, directory, amount)
             }
         }
         err(code) { du_path_problem("cannot access ", path_len) }
     }
 }
 
-// Stay in the same listing until a directory pushes a new frame. Its
-// descendants can only overwrite bytes after the current path prefix.
-fn du_children(frame: u64, length: u64) -> unit needs { native, fs, stdout, stderr } {
+// A directory descriptor never survives a descent. Close it before a
+// nested read so an arbitrary depth still needs at most one descriptor.
+fn du_release() -> unit needs { native, fs, stderr } {
+    match dir_release() {
+        ok(done) {}
+        err(code) { du_warn("cannot release directory") }
+    };
+    odu_store(24, 0)
+}
+
+// No exclusion depends on the complete pathname here. Look up each
+// basename directly in the packed listing. Reconstruct the full spelling
+// only when needed for output, a directory or an error.
+fn du_relative(frame: u64, dest: u64, limit: u64, follow: bool) -> unit needs { native, fs, stdout, stderr } {
+    let cursor = wrap_add(frame, 1);
+    let subtotal = wrap_add(frame, 4);
+    let count = cell(4) != 0;
+    let hidden = cell(59) != 0;
+    let visible = cell(2) != 0;
+    odu_store(24, 1);
+    while cell(24) != 0 && cell(cursor) < limit {
+        let name = wrap_add(cell(cursor), 1);
+        // The lookup validates the basename and returns its byte length.
+        // The original spelling still determines whether the path fits.
+        match packed_file_info_in(name, 32, follow) {
+            ok(n) {
+                let width = if n != 0 { n } else {
+                    // Older seeds returned ok(0) on a successful lookup.
+                    wrap_sub(packed_find(name, wrap_sub(limit, name), 0), name)
+                };
+                let step = wrap_add(width, 1);
+                let advance = put_cell(cursor, wrap_add(name, step));
+                let size = wrap_add(wrap_sub(dest, 49152), width);
+                if size > 4095 {
+                    du_warn("path exceeds 4095 bytes")
+                } else {
+                    let kind = cell(32) & 61440;
+                    let directory = kind == 16384;
+                    let amount = du_size(kind);
+                    if !directory && hidden && (count || cell(37) == 1) {
+                        let added = put_cell(subtotal, sat_add(cell(subtotal), amount));
+                    } else {
+                        if directory || visible {
+                            let copied = packed_copy(dest, name, step);
+                        };
+                        if directory { du_release() };
+                        du_account(size, directory, amount)
+                    }
+                }
+            }
+            err(code) {
+                let end = packed_find(name, wrap_sub(limit, name), 0);
+                let advance = put_cell(cursor, wrap_add(end, 1));
+                let width = wrap_sub(end, name);
+                let size = wrap_add(wrap_sub(dest, 49152), width);
+                if size > 4095 {
+                    du_warn("path exceeds 4095 bytes")
+                } else {
+                    let copied = packed_copy(dest, name, wrap_add(width, 1));
+                    du_path_problem("cannot access ", size)
+                }
+            }
+        }
+    };
+    if cell(24) != 0 { du_release() }
+}
+
+// Reserve a separator only when the input path does not already end in
+// one. Existing bytes are preserved for diagnostics, output and exclusions.
+fn du_suffix(length: u64) -> u64 needs { native } {
     let prefix = wrap_add(49152, length);
-    let dest = if packed_get(wrap_sub(prefix, 1)) == 47 {
+    if packed_get(wrap_sub(prefix, 1)) == 47 {
         prefix
     } else {
         let slash = packed_set(prefix, 47);
         wrap_add(prefix, 1)
-    };
+    }
+}
+
+// Keep the full-path route for exclusions, short listings and cases
+// where a directory handle is unavailable.
+fn du_children(frame: u64, length: u64) -> unit needs { native, fs, stdout, stderr } {
+    let dest = du_suffix(length);
     let cursor = wrap_add(frame, 1);
     let limit = cell(wrap_add(frame, 2));
     let exclusions = cell(26) != 74096;
@@ -1377,12 +1458,27 @@ fn du_walk(n: u64) -> unit needs { native, fs, stdout, stderr } {
         let frame = cell(22);
         let next = cell(wrap_add(frame, 1));
         let path_len = cell(wrap_add(frame, 3));
-        if next == cell(wrap_add(frame, 2)) {
-            odu_store(22, cell(frame));
-            odu_store(23, wrap_sub(cell(23), 1));
-            du_finish(du_get(frame, 4), path_len, true, wrap_add(frame, 7))
+        let limit = cell(wrap_add(frame, 2));
+        if next == limit {
+            let popped = put_cell(22, cell(frame));
+            let depth = put_cell(23, wrap_sub(cell(23), 1));
+            du_finish(cell(wrap_add(frame, 4)), path_len, true, wrap_add(frame, 7))
         } else {
-            du_children(frame, path_len)
+            // A second open rarely pays for a short listing or immediate
+            // descent. The type byte is a hint only. Every entry still gets
+            // a metadata lookup before accounting.
+            let relative = if wrap_sub(limit, next) >= 64 && cell(26) == 74096 && packed_get(next) != 4 {
+                let stopped = packed_set(wrap_add(49152, path_len), 0);
+                match packed_dir_select(49152) {
+                    ok(done) { true }
+                    err(code) { false }
+                }
+            } else { false };
+            if relative {
+                du_relative(frame, du_suffix(path_len), limit, cell(5) == 2)
+            } else {
+                du_children(frame, path_len)
+            }
         }
     }
 }
