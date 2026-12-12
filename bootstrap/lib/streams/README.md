@@ -74,3 +74,26 @@ record after a final delimiter.
   delimiter. If equal to `n`, no delimiter was seen. Process that
   payload at `stream_start(h)` before calling `stream_consume(h, n)`.
   For fragments, keep going until the delimiter or EOF.
+
+## Multi-byte binary delimiters
+
+Add [patterns.oil](patterns.oil) after input. Use this instead of the
+byte scanner for a sequence such as CRLF or a binary marker with
+overlapping prefixes.
+
+1. Reserve `3 + size` cells at `p`, separate from the reader. Call
+   `stream_pattern(p, start, size)` to copy a nonempty packed pattern
+   from outside the allocation and build a Knuth–Morris–Pratt prefix
+   table. Success returns its total cell count. The source may now be
+   reused. Protect the table throughout its lifetime.
+2. `stream_match(h, p, limit)` needs stdin. Reserve page capacity for
+   `limit + size`. The result is the raw record length including the
+   first complete delimiter, zero at EOF or error 3 above the payload
+   limit. Nothing is consumed. An incomplete delimiter at EOF counts as
+   data. A search runs in linear time even for repeated prefixes.
+   Retrying a partial read starts a fresh search of buffered input.
+3. On success, `stream_matched(p)` returns a boolean indicating whether
+   the record ended in the delimiter. Subtract `size` from the raw count
+   only when true. This flag remains meaningful until the next search
+   with the pattern. Process the payload at `stream_start(h)`, then
+   pass the raw count to `stream_consume`.

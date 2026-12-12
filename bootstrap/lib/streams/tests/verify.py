@@ -63,4 +63,21 @@ for cmd in builds("tests/records", "page", "input", "records", "tests/assert"):
         for mode in ("one", "long"):
             run(cmd, mode, arg, data=large, output=large.replace(sep, b"*"))
 
+for cmd in builds("tests/patterns", "page", "input", "patterns", "tests/assert"):
+    partial(cmd, b"\x03abcab")
+    for sep in (b"\0", b"\r\n", b"ababa", b"\xff\x00\xff", b"aaaaab", b"ababaca"):
+        header = bytes([len(sep)]) + sep
+        # Move every possible delimiter split across the input page.
+        for i in range(len(sep)):
+            lead = b"x" * (37 - len(header) - i)
+            data = sep.join([lead, b"", sep[:-1] * 3 + b"q", b"z" * (37 - len(sep)),
+                             b"", b"tail" + sep[:-1]])
+            parts = data.split(sep)
+            expected = b"*".join(str(len(part)).encode() + b"\n" + part
+                                 for part in parts)
+            run(cmd, data=header + data, output=expected)
+        tail = b"xy" + (sep[:-1] or b"z")
+        run(cmd, "limit", data=header + tail,
+            output=str(len(tail)).encode() + b"\n" + tail)
+
 print("streams passed")

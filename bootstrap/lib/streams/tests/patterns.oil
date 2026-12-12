@@ -1,0 +1,45 @@
+fn next_pattern(h: u64, p: u64, width: u64) -> bool needs { native, stdin, stdout } {
+    let size = checked(stream_match(h, p, wrap_sub(37, width)));
+    if size == 0 { false } else {
+        let n = if stream_matched(p) { wrap_sub(size, width) } else { size };
+        print(n);
+        expect(checked(packed_write(stream_start(h), n)), n);
+        if stream_matched(p) { let marker = emit_byte(42); };
+        expect(checked(stream_consume(h, size)), size);
+        true
+    }
+}
+
+fn main() -> unit needs { native, args, stdin, stdout } {
+    let h = 0;
+    let p = 64;
+    let big = 18446744073709551615;
+    reject(stream_pattern(big, 0, 1), 1);
+    reject(stream_pattern(0, big, 1), 1);
+    reject(stream_pattern(0, 0, big), 1);
+    reject(stream_pattern(0, 0, 0), 1);
+    reject(stream_pattern(0, 1, 1), 1);
+    reject(stream_pattern(4194300, 33554430, 2), 1);
+    expect(checked(stream_pattern(4194300, 0, 1)), 4);
+    expect(checked(stream_input(h, 37)), 13);
+    reject(stream_match(h, big, 0), 1);
+    expect(checked(stream_exact(h, 256, 1)), 1);
+    let width = packed_get(256);
+    expect(checked(stream_exact(h, 256, width)), width);
+    expect(checked(stream_pattern(p, 256, width)), wrap_add(width, 3));
+    for i in range(width) { let changed = packed_set(wrap_add(256, i), 0); };
+    reject(stream_match(h, p, 37), 1);
+    reject(stream_match(h, p, big), 1);
+    if equal(arg(0), "again") {
+        reject(stream_match(h, p, 20), 267);
+        expect(stream_available(h), 2);
+        expect(stream_offset(h), wrap_add(width, 1));
+        process_exit(0)
+    };
+    if equal(arg(0), "limit") {
+        reject(stream_match(h, p, 2), 3);
+        expect(stream_offset(h), wrap_add(width, 1))
+    };
+    while next_pattern(h, p, width) {};
+    expect(checked(stream_match(h, p, 0)), 0)
+}

@@ -1,0 +1,98 @@
+// A compiled delimiter uses three header cells and one word per byte.
+// Low 8 bits store the byte. Upper bits hold the length of the longest
+// proper prefix which is also a suffix at that position (KMP).
+fn stream_pattern_word(p: u64, index: u64) -> u64 needs { native } {
+    stream_get(p, wrap_add(index, 3))
+}
+
+fn stream_pattern_valid(p: u64) -> bool needs { native } {
+    p <= 4194300 && cell(p) == 1398035024 && stream_get(p, 1) > 0 &&
+        stream_get(p, 1) <= wrap_sub(4194301, p)
+}
+
+// Reuse slot 2 for the current prefix length during construction and
+// search. Call only when this length is strictly less than pattern size.
+fn stream_pattern_step(p: u64, byte: u64) -> unit needs { native } {
+    while stream_get(p, 2) > 0 && (stream_pattern_word(p, stream_get(p, 2)) & 255) != byte {
+        let last = wrap_sub(stream_get(p, 2), 1);
+        stream_put(p, 2, stream_pattern_word(p, last) / 256)
+    };
+    let index = stream_get(p, 2);
+    if (stream_pattern_word(p, index) & 255) == byte {
+        stream_put(p, 2, wrap_add(index, 1))
+    }
+}
+
+fn stream_pattern(p: u64, start: u64, size: u64) -> result needs { native } {
+    let cells = wrap_add(size, 3);
+    if size == 0 || size > 4194301 || p > wrap_sub(4194304, cells) ||
+        start > wrap_sub(33554432, size) ||
+        (start < wrap_mul(wrap_add(p, cells), 8) && wrap_add(start, size) > wrap_mul(p, 8)) {
+        err(1)
+    } else {
+        stream_put(p, 0, 1398035024);
+        stream_put(p, 1, size);
+        stream_put(p, 2, 0);
+        for i in range(size) {
+            let byte = packed_get(wrap_add(start, i));
+            if i != 0 { stream_pattern_step(p, byte) };
+            stream_put(p, wrap_add(3, i), wrap_add(wrap_mul(stream_get(p, 2), 256), byte))
+        };
+        stream_put(p, 2, 0);
+        ok(cells & 8388607)
+    }
+}
+
+fn stream_matched(p: u64) -> bool needs { native } {
+    stream_pattern_valid(p) && stream_get(p, 2) == stream_get(p, 1)
+}
+
+fn stream_search_page(h: u64, p: u64, start: u64, n: u64, limit: u64) -> unit needs { native } {
+    let width = stream_get(p, 1);
+    let first = stream_pattern_word(p, 0) & 255;
+    while stream_get(h, 7) < n && stream_get(h, 6) == 0 {
+        let i = stream_get(h, 7);
+        let at = if stream_get(p, 2) == 0 {
+            wrap_sub(packed_find(wrap_add(start, i), wrap_sub(n, i), first), start)
+        } else { i };
+        if at == n {
+            stream_put(h, 7, n)
+        } else {
+            stream_pattern_step(p, packed_get(wrap_add(start, at)));
+            stream_put(h, 7, wrap_add(at, 1))
+        };
+        // A partial delimiter is still a candidate, so count only
+        // confirmed payload against the limit until EOF.
+        if wrap_sub(stream_get(h, 7), stream_get(p, 2)) > limit {
+            stream_put(h, 6, 3)
+        } else {
+            if stream_get(p, 2) == width { stream_put(h, 6, 1) }
+        }
+    }
+}
+
+fn stream_match(h: u64, p: u64, limit: u64) -> result needs { native, stdin } {
+    if !stream_reader(h) || !stream_pattern_valid(p) || limit > stream_get(h, 1) ||
+        stream_get(p, 1) > wrap_sub(stream_get(h, 1), limit) ||
+        !stream_outside(h, wrap_mul(p, 8), wrap_mul(wrap_add(3, stream_get(p, 1)), 8)) {
+        err(1)
+    } else {
+        stream_put(p, 2, 0);
+        stream_put(h, 6, 0);
+        stream_put(h, 7, 0);
+        while stream_get(h, 6) == 0 {
+            let i = stream_get(h, 7);
+            match stream_peek(h, wrap_add(i, 1)) {
+                ok(n) {
+                    if i == n {
+                        stream_put(h, 6, if n > limit { 3 } else { 1 })
+                    } else { stream_search_page(h, p, stream_start(h), n, limit) }
+                }
+                err(code) { stream_put(h, 6, code) }
+            }
+        };
+        if stream_get(h, 6) == 1 { ok(stream_get(h, 7) & 33554431) } else {
+            err(stream_get(h, 6) & 65535)
+        }
+    }
+}
