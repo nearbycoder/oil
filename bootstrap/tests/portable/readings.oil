@@ -1,0 +1,42 @@
+// Stop at the end of the stream. Missing readings are recoverable only
+// when a cached value is available for the same sequence number.
+record Gap(sequence: u64, cached: bool, previous: u64);
+enum ReadError { Missing(Gap), End(bytes) }
+
+fn read(sequence: u64, limit: u64, cached: bool) -> result<u64, ReadError> {
+    if sequence >= limit { err(ReadError.End("end")) } else {
+        if sequence % 2 == 0 { ok(sequence) } else {
+            err(ReadError.Missing(Gap(sequence, cached, sat_sub(sequence, 1))))
+        }
+    }
+}
+
+fn recover_gap(problem: ReadError, limit: u64, cached: bool) -> result<u64, ReadError> {
+    match problem {
+        ReadError.End(reason) { err(problem) }
+        ReadError.Missing(gap) {
+            if gap.cached && gap.sequence < limit { ok(gap.previous) } else { err(problem) }
+        }
+    }
+}
+
+fn relay<T>(input: result<T, ReadError>) -> result<T, ReadError> {
+    let value = try input;
+    ok(value)
+}
+
+fn main() -> unit needs { stdout } {
+    for sequence in range(10) {
+        let plan = recover(defer(read, sequence), recover_gap);
+        match relay(run(plan, 4, sequence == 3)) {
+            ok(value) { print(value) }
+            err(problem) {
+                match problem {
+                    ReadError.Missing(gap) { write("skip "); print(gap.sequence); continue }
+                    ReadError.End(reason) { print(reason); break }
+                }
+            }
+        };
+        print("accepted")
+    }
+}

@@ -16,6 +16,9 @@ GOOD = {
     "flow": b"read step ok 42\nread err 41\n",
     "wide": (b"ok 9223372036854775808\nerr 9223372036854775808\n"
              b"ok 18446744073709551615\nerr 18446744073709551615\n"),
+    "records": b"swapped 9 42\noriginal 42 9\n",
+    "typed": b"41\n42\nmissing flag\nempty\n",
+    "band": b"outside\ninside\ninside\noutside\nmissing reading\n",
 }
 BAD = {
     "division by zero": "fn f(x:u64)->u64{7/x}",
@@ -25,15 +28,9 @@ BAD = {
     "binding type mismatch": "fn f()->unit{let x:u64=false;}",
     "recursive call cycle": "fn f()->u64{g()} fn g()->u64{f()}",
     "effect": "fn f()->unit{print(42)}",
-}
-RECORD_GOOD = {"records": b"swapped 9 42\noriginal 42 9\n"}
-RECORD_BAD = {
     "unknown field": "record A(v:u64);fn f(a:A)->u64{a.other}",
     "outside declared range": "record A(v:u64[1..=4]);fn f()->A{A(0)}",
     "return type mismatch": "record A(v:bool);record B(v:bool);fn f()->A{B(true)}",
-}
-TYPED_GOOD = {"typed": b"41\n42\nmissing flag\nempty\n"}
-TYPED_BAD = {
     "result payload type mismatch": "fn f()->result<bool,bytes>{ok(1)}",
     "result argument mismatch":
         "fn accept(x:result<bool,u64>)->unit{}"
@@ -45,6 +42,7 @@ TYPED_BAD = {
 SEED_GOOD = {
     "packet": b"255 42\ntruncated at 1\nbad kind 42\n",
     "generics": b"ready\n18446744073709551615\n3\n",
+    "readings": b"0\naccepted\nskip 1\n2\naccepted\n2\naccepted\nend\n",
 }
 SEED_BAD = {
     "result payload type mismatch":
@@ -60,6 +58,15 @@ SEED_BAD = {
     "invalid type argument":
         "fn identity<T>(x:T)->T{x}fn f(borrow data:slice)->slice{identity(data)}",
     "unused type parameter": "fn first<T,U>(a:T)->T{a}",
+    "loop control outside loop": "fn stop()->unit{break}",
+    "cannot infer result payload":
+        "fn relay<T,E>(r:result<T,E>)->result<T,E>{r}"
+        "fn leak<A,B>(x:A,y:B)->result<A,B>{relay(ok(x))}",
+    "recovery handler input type mismatch":
+        "record A(n:u64);record B(n:u64);"
+        "fn start(n:u64,s:bool)->result<u64,A>{err(A(n))}"
+        "fn retry(b:B,s:bool)->result<u64,A>{ok(b.n)}"
+        "fn plan()->unit{let p=recover(defer(start,1),retry);}",
 }
 
 
@@ -68,12 +75,6 @@ def cases(label, wide=True):
     programs = {name: expected for name, expected in GOOD.items() if wide or name != "wide"}
     # A diagnostic can be expected by multiple independent cases.
     failures = list(BAD.items())
-    if seed or label in ("wasm", "wasm-runtime"):
-        programs.update(RECORD_GOOD)
-        failures.extend(RECORD_BAD.items())
-    if seed or label == "windows-x64":
-        programs.update(TYPED_GOOD)
-        failures.extend(TYPED_BAD.items())
     if seed:
         programs.update(SEED_GOOD)
         failures.extend(SEED_BAD.items())

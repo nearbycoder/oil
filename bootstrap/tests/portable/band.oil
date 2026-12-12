@@ -1,0 +1,23 @@
+// Pass a record and a tagged reading together, including a missing reading.
+record Band(low: u64, high: u64);
+
+fn main() -> unit needs { stdout } {
+    let band = Band(36, 40);
+    show(in_band(band, ok(35)));
+    show(in_band(band, ok(36)));
+    show(in_band(band, ok(40)));
+    show(in_band(band, ok(41)));
+    show(in_band(band, err("missing reading")))
+}
+
+fn in_band(band: Band, reading: result<u64, bytes>) -> result<bool, bytes> {
+    let n = try reading;
+    ok(n >= band.low && n <= band.high)
+}
+
+fn show(status: result<bool, bytes>) -> unit needs { stdout } {
+    match status {
+        ok(inside) { if inside { print("inside") } else { print("outside") } }
+        err(message) { print(message) }
+    }
+}
