@@ -629,6 +629,7 @@ fn search_stream(label_text: bytes) -> u64 needs { native, stdin, stdout } {
     for i in range(43) { set(wrap_add(32, i), 0) };
     set(8, cell(78));
     set(99, 0);
+    set(197, 0);
     scan(label_text);
     if cell(99) == 1 {
         if cell(0) == 4 { 0 } else { 1 }

@@ -124,8 +124,19 @@ fn field(slot: u64) -> unit needs { native, stdout } {
 
 fn label(path: bytes, sep: u64) -> unit needs { native, stdout } {
     if cell(11) == 1 {
-        output_path(path);
-        if cell(12) == 1 { nul() } else { field(sep) }
+        if cell(196) == 1 && sep != 0 {
+            // Delay a heading until the first visible row in this file.
+            if cell(197) == 0 {
+                if cell(198) == 1 { ending() };
+                output_path(path);
+                if cell(12) == 1 { nul() } else { ending() };
+                set(197, 1);
+                set(198, 1)
+            }
+        } else {
+            output_path(path);
+            if cell(12) == 1 { nul() } else { field(sep) }
+        }
     }
 }
 
@@ -310,7 +321,8 @@ fn remembered() -> u64 needs { native } {
 
 fn context_row(path: bytes, start: u64, size: u64, terminated: bool, selected: bool, col: u64) -> unit needs { native, stdout } {
     // 54 tracks the last printed row to merge touching or overlapping groups.
-    if cell(96) == 1 && cell(30) == 0 && (cell(54) == 0 || cell(32) > wrap_add(cell(54), 1)) {
+    if cell(96) == 1 && cell(30) == 0 && (cell(54) != 0 || cell(196) == 0 || cell(11) == 0) &&
+        (cell(54) == 0 || cell(32) > wrap_add(cell(54), 1)) {
         field(193);
         ending()
     };
