@@ -285,6 +285,28 @@ fn workspace(store: bool, slot: u64) -> unit needs { native } {
     code(if store { "488904ca" } else { "488b04ca" })
 }
 
+// Use baseline x64 instructions. BSF and BSR leave their destination
+// undefined for zero, which Oil defines to have 64 leading/trailing zeros.
+fn bit_count(op: u64) -> unit needs { native } {
+    if op == 46 {
+        code("4889c131c0");
+        let loop = pc();
+        code("4885c9");
+        let empty = branch("0f84");
+        // Clear the lowest set bit of RCX, increment the result and repeat.
+        code("488d51ff4821d148ffc0e9"); relative(loop);
+        resolve(empty)
+    } else {
+        code("4885c0");
+        let nonzero = branch("0f85");
+        code("b840000000");
+        let done = branch("e9");
+        resolve(nonzero);
+        code(if op == 47 { "480fbdc04883f03f" } else { "480fbcc0" });
+        resolve(done)
+    }
+}
+
 fn lower(i: u64) -> unit needs { native } {
     let d = descriptor(i);
     let op = cell(d);
@@ -329,6 +351,7 @@ fn lower(i: u64) -> unit needs { native } {
     if op == 42 { string_equal(value) };
     if op == 43 { byte_lookup(value) };
     if op == 44 || op == 45 { workspace(op == 45, value) };
+    if op >= 46 && op <= 48 { bit_count(op) };
     if op == 50 { call_helper(cell(add(d, 2)), value) };
     if op == 51 { code("4881c478060000c3") }
 }

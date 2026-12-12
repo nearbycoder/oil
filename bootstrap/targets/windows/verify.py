@@ -178,6 +178,19 @@ def guards():
                0 if accepted else 2)
 
 
+def bit_counts():
+    values = [0, (1 << 64) - 1, 0xFF0103FF00F0F0FF] + [1 << i for i in range(64)]
+    source = """fn show(n:u64)->unit needs{stdout}{
+        print(count_ones(n));print(leading_zeros(n));print(trailing_zeros(n))
+    } fn main()->unit needs{stdout}{"""
+    output = []
+    for n in values:
+        source += f"show({n});"
+        output.extend([bin(n).count("1"), 64 - n.bit_length(),
+                       (n & -n).bit_length() - 1 if n else 64])
+    return (source + "}").encode(), "".join(f"{n}\n" for n in output).encode(), 0
+
+
 def run(folder, host):
     runners = {host: [folder / ("pe-" + host)]}
     if host == "x64" and os.getenv("QEMU_AARCH64"):
@@ -188,6 +201,12 @@ def run(folder, host):
     env.pop("DISPLAY", None)
     env.pop("WAYLAND_DISPLAY", None)
     fixed = [
+        bit_counts(),
+        (b'fn main()->unit needs{args,stdout}{let d=if argc()==0{4}else{5};'
+         b'print((22/d)-4);print((3%d)-3);print((argc()/2)*2);'
+         b'print(4294967297*4294967295);print(8/(1|(argc()&3)));'
+         b'print(((argc()&7)^8)+18446744073709551600)}',
+         b"1\n0\n0\n18446744073709551615\n8\n18446744073709551608\n", 0),
         ((HERE / "functions.oil").read_bytes(), b"expected --count or -c\n", 0),
         ((HERE / "hello.oil").read_bytes(), b"Oil on Windows 42\n", 7),
         (b"fn main()->unit {}", b"", 0),
@@ -318,6 +337,14 @@ def run(folder, host):
          ["item"] * 257, b"", 1),
     ]
     bad = [
+        b'fn main()->unit{let x=count_ones(true);}',
+        b'fn main()->unit{let x=trailing_zeros("1");}',
+        b'fn main()->unit{let x=leading_zeros(1,2);}',
+        b'fn main()->unit{let x=4294967297*4294967296;}',
+        b'fn main()->unit{let x=1/(3^3);}',
+        b'fn main()->unit{let x=1/(2%2);}',
+        b'fn main()->unit needs{args}{let x=(argc()/2)*3;}',
+        b'fn main()->unit needs{args}{let x=((argc()&7)|8)+18446744073709551601;}',
         b'fn f(d:u64)->u64{if d==0{42/d}else{0}} fn main()->unit{}',
         b'fn f(d:u64)->u64{if 0<d{0}else{42%d}} fn main()->unit{}',
         b'fn f(d:u64)->u64{if d>0 || true{42/d}else{0}} fn main()->unit{}',

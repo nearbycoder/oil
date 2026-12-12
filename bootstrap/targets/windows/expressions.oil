@@ -94,6 +94,16 @@ fn compare(op: u64) -> unit needs { native } {
     enqueue(op, temporary(), 0)
 }
 
+// A bitwise combination can fill every bit up to the highest input bit.
+fn bit_ceiling_mask(n: u64) -> u64 {
+    let a = n | (n / 2);
+    let b = a | (a / 4);
+    let c = b | (b / 16);
+    let d = c | (c / 256);
+    let e = d | (d / 65536);
+    e | (e / 4294967296)
+}
+
 fn numeric(op: u64) -> unit needs { native } {
     require(field(2) == 1 && cell(20) == 1, "operator requires u64");
     let a = field(3);
@@ -111,14 +121,23 @@ fn numeric(op: u64) -> unit needs { native } {
             bounds(sub(a, y), sub(b, x))
         };
         if op == 22 {
-            require(b == 0 || y == 0 || (b <= 4294967295 && y <= 4294967295), "possible multiplication overflow");
+            if y > 0 { require(b <= 18446744073709551615 / y, "possible multiplication overflow") };
             bounds(mul(a, x), mul(b, y))
         };
         if op == 23 || op == 24 {
             require(x != 0, "possible division by zero")
         };
-        if op == 24 { bounds(0, sub(y, 1)) };
-        if op == 25 { bounds(0, if b < y { b } else { y }) }
+        if op == 23 {
+            if y > 0 { set(23, a / y) };
+            if x > 0 { set(24, b / x) }
+        };
+        if op == 24 {
+            if b < x { bounds(a, b) } else { bounds(0, if b < y { b } else { sub(y, 1) }) }
+        };
+        if op == 25 { bounds(0, if b < y { b } else { y }) };
+        if op == 26 || op == 27 {
+            bounds(if op == 26 { if a > x { a } else { x } } else { 0 }, bit_ceiling_mask(b | y))
+        }
     };
     enqueue(op, temporary(), 0)
 }
@@ -141,9 +160,17 @@ fn string_or_numeric() -> u64 needs { native } {
     }
 }
 
+fn bit_or_numeric() -> u64 needs { native } {
+    if eat("count_ones") { 46 } else {
+        if eat("leading_zeros") { 47 } else {
+            if eat("trailing_zeros") { 48 } else { string_or_numeric() }
+        }
+    }
+}
+
 fn named_operation() -> u64 needs { native } {
     if eat("cell") { 44 } else {
-        if eat("put_cell") { 45 } else { string_or_numeric() }
+        if eat("put_cell") { 45 } else { bit_or_numeric() }
     }
 }
 
@@ -290,6 +317,11 @@ fn finish_regular() -> unit needs { native } {
             require(cell(20) == 1 && (op == 44 || field(2) == 1), "workspace requires u64");
             set(30, 1);
             enqueue(op, temporary(), 0);
+            unknown()
+        };
+        if op >= 46 && op <= 48 {
+            require(cell(20) == 1, "bit count requires u64");
+            enqueue(op, 0, 0);
             unknown()
         };
         if op == 39 {

@@ -53,6 +53,11 @@ a variable divisor safe, e.g. `if step > 0 { n / step } else { 0 }`.
 The proof applies only to the relevant arm. Compound conditions do not
 establish a proof. Expressions use at most 64 parser frames.
 
+Bounds include full-width products that fit in u64, quotients, remainders
+and the highest possible bit of OR and XOR. The pure `count_ones`,
+`leading_zeros` and `trailing_zeros` functions use baseline x64 instructions.
+For zero they return 0, 64 and 64 respectively.
+
 Compare unsigned integers with the six relational operators. Booleans
 support `==`, `!=`, prefix `!` and short-circuit `&&` and `||`. Use
 a boolean `if` condition with optional `else` to select a statement
