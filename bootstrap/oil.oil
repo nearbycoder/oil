@@ -2045,7 +2045,7 @@ fn option_annotation(field: bool) -> u64 needs { native, args, stdout } {
     let t = typename();
     require((option_scalar(t) || (field && type_variable(t))) && plain_payload(start),
         "invalid option payload type", sub(pos(start), 10000));
-    add(if type_variable(t) { 32 } else { 16 }, t)
+    t
 }
 
 fn option_parameter(d: u64, v: u64) -> bool needs { native } {
@@ -2054,18 +2054,20 @@ fn option_parameter(d: u64, v: u64) -> bool needs { native } {
     }
 }
 
-fn result_payload_annotation() -> u64 needs { native, args, stdout } {
-    let start = cursor();
-    let t = typename();
-    // The tag takes one of the eight product registers.
-    // A 9-bit nominal payload ID cannot carry record type arguments.
-    // Only the success side of result<[u64; N], u64> admits an array.
-    // The error annotation still checks for a narrow or ranged type.
-    let array_success = is_fixed_array(t) && at_word(",") && is_at(add(cursor(), 1), "u64");
-    require(t != 4 && t != 5 && t != 8 && t != 16 && record_arity(t) == 0 &&
-        value_width(t) <= 7 && (plain_payload(start) || array_success),
-        "invalid result payload type", sub(pos(start), 10000));
-    t
+fn payload_annotation(optional: bool) -> u64 needs { native, args, stdout } {
+    if optional { option_annotation(false) } else {
+        let start = cursor();
+        let t = typename();
+        // The tag takes one of the eight product registers.
+        // A 9-bit nominal payload ID cannot carry record type arguments.
+        // Only the success side of result<[u64; N], u64> admits an array.
+        // The error annotation still checks for a narrow or ranged type.
+        let array_success = is_fixed_array(t) && at_word(",") && is_at(add(cursor(), 1), "u64");
+        require(t != 4 && t != 5 && t != 8 && t != 16 && record_arity(t) == 0 &&
+            value_width(t) <= 7 && (plain_payload(start) || array_success),
+            "invalid result payload type", sub(pos(start), 10000));
+        t
+    }
 }
 
 // A local annotation also consumes its assignment, since the lexer
@@ -2098,10 +2100,10 @@ fn annotation(binding: bool) -> u64 needs { native, args, stdout } {
     let t = typename();
     if t == 16 || (t == 5 && at_word("<")) {
         need("<");
-        let ty = if t == 16 { option_annotation(false) } else {
-            let first = result_payload_annotation();
+        let first = payload_annotation(t == 16);
+        let ty = if t == 16 { add(16, first) } else {
             need(",");
-            result_pair(first, result_payload_annotation())
+            result_pair(first, payload_annotation(false))
         };
         end_type_arguments(binding);
         ty
@@ -2181,9 +2183,9 @@ fn record_declaration() -> unit needs { native, args, stdout } {
         let raw = typename();
         let t = if raw == 16 {
             need("<");
-            let option = option_annotation(true);
+            let payload = option_annotation(true);
             need(">");
-            option
+            add(if type_variable(payload) { 32 } else { 16 }, payload)
         } else {
             require(integer_type(raw) || raw == 2 || type_variable(raw),
                 "expected integer, bool, option or type parameter field", position);
@@ -2949,6 +2951,17 @@ fn merge_bounds() -> unit needs { native } {
     }
 }
 
+// In an unresolved option field, a typed arm can supply the payload for
+// another arm's none. Two absent arms still wait for the record binding.
+fn check_branch_type(first: u64, message: bytes) -> unit needs { native, args, stdout } {
+    let next = cell(9);
+    if next != first {
+        if next == 16 && is_option(first) { set(9, first) } else {
+            must(first == 16 && is_option(next), message)
+        }
+    }
+}
+
 fn variant_index(d: u64) -> u64 needs { native, args, stdout } {
     need(".");
     let key = ident();
@@ -3089,12 +3102,11 @@ fn variant_match(s: u64) -> unit needs { native, args, stdout } {
         variant_pattern()
     } else {
         restore_locals(f(2));
-        if f(5) == 0 {
-            save(6, cell(9))
-        } else {
-            must(cell(9) == f(6), "match branches have different types");
+        if f(5) != 0 {
+            check_branch_type(f(6), "match branches have different types");
             merge_bounds()
         };
+        save(6, cell(9));
         save_bounds();
         if must_use() { join_arms(); save_arm() };
         if at_word("}") {
@@ -3145,7 +3157,7 @@ fn match_step(s: u64) -> unit needs { native, args, stdout } {
             must(!at_word(arm_name(f(8), f(9) == 1)), "duplicate match arm");
             match_arm(f(9) == 0)
         } else {
-            must(cell(9) == f(4), "match branches have different types");
+            check_branch_type(f(4), "match branches have different types");
             must(!at_word("_"), "wildcard arm requires enum");
             must(!at_word(arm_name(f(8), true)) && !at_word(arm_name(f(8), false)), "duplicate match arm");
             need("}");
@@ -5608,7 +5620,7 @@ fn conditional(s: u64) -> unit needs { native, args, stdout } {
                     save(10, signed_literal(f(9), f(10), false));
                     save(11, f(10))
                 };
-                must(cell(9) == f(3), "branches have different types");
+                check_branch_type(f(3), "branches have different types");
                 if must_use() { join_arms() };
                 merge_bounds();
                 resolve(f(4));
