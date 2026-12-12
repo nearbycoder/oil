@@ -1,0 +1,25 @@
+fn expect_value(actual: u64, expected: u64) -> unit needs { native } {
+    if actual != expected { let ignored = fault("unexpected value", actual); }
+}
+
+fn success(r: result) -> u64 needs { native } {
+    match r {
+        ok(v) { v }
+        err(e) { let ignored = fault("unexpected error", e); 0 }
+    }
+}
+
+fn failure(r: result) -> u64 needs { native } {
+    match r {
+        ok(v) { let ignored = fault("expected error, got", v); 0 }
+        err(e) { e }
+    }
+}
+
+fn expect(r: result, expected: u64) -> unit needs { native } {
+    expect_value(success(r), expected)
+}
+
+fn reject(r: result, expected: u64) -> unit needs { native } {
+    expect_value(failure(r), expected)
+}

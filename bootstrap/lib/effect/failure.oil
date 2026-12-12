@@ -1,0 +1,35 @@
+// A cause uses the same 63 bits as an Oil result payload. Kind zero is
+// reserved for raw, unclassified errors (including Linux errno values).
+fn fx_kind(cause: u64) -> u64 { cause / 140737488355328 }
+fn fx_detail(cause: u64) -> u64 { cause & 140737488355327 }
+
+fn fx_fail(kind: u64, detail: u64) -> result {
+    if kind == 0 || kind > 65535 { err(22) } else {
+        if detail > 140737488355327 { err(75) } else {
+            err(((kind & 65535) * 140737488355328) | (detail & 140737488355327))
+        }
+    }
+}
+
+// Attach context at a service boundary. The innermost classification wins.
+fn fx_tag(outcome: result, kind: u64) -> result {
+    match outcome {
+        ok(value) { ok(value) }
+        err(cause) {
+            if fx_kind(cause) == 0 { fx_fail(kind, cause) } else { err(cause) }
+        }
+    }
+}
+
+// Use inside a recover handler. Preserve unrelated failures verbatim.
+fn fx_catch(cause: u64, kind: u64, fallback: u64) -> result {
+    if cause > 9223372036854775807 { err(75) } else {
+        if kind == 0 || kind > 65535 { err(22) } else {
+            if fx_kind(cause) != kind { err(cause & 9223372036854775807) } else {
+                if fallback > 9223372036854775807 { err(75) } else {
+                    ok(fallback & 9223372036854775807)
+                }
+            }
+        }
+    }
+}

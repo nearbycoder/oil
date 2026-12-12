@@ -1,0 +1,34 @@
+fn lookup(key: u64, fallback: u64) -> result {
+    if key == 0 { fx_fail(1, 2) } else {
+        if key == 1 { fx_tag(err(2), 3) } else { ok(42) }
+    }
+}
+
+fn use_default(cause: u64, fallback: u64) -> result { fx_catch(cause, 1, fallback) }
+
+fn main() -> unit needs { native } {
+    let max = 9223372036854775807;
+    let over = 9223372036854775808;
+    reject(fx_fail(0, 1), 22);
+    reject(fx_fail(65536, 1), 22);
+    reject(fx_fail(1, 140737488355328), 75);
+    reject(fx_fail(1, 0), 140737488355328);
+    reject(fx_fail(65535, 140737488355327), max);
+    expect_value(fx_kind(max), 65535);
+    expect_value(fx_detail(max), 140737488355327);
+    expect(fx_tag(ok(max), 1), max);
+    reject(fx_tag(err(0), 1), 140737488355328);
+    reject(fx_tag(fx_fail(2, 7), 1), 281474976710663);
+    reject(fx_catch(2, 1, 55), 2);
+    reject(fx_catch(2, 0, 55), 22);
+    reject(fx_catch(max, 65535, over), 75);
+    reject(fx_catch(max, 42, over), max);
+    reject(fx_catch(over, 42, 0), 75);
+    let missing = recover(defer(lookup, 0), use_default);
+    let broken = recover(defer(lookup, 1), use_default);
+    let found = recover(defer(lookup, 2), use_default);
+    expect(run(missing, 17), 17);
+    expect(run(missing, max), max);
+    reject(run(broken, 17), 422212465065986);
+    expect(run(found, 17), 42)
+}
