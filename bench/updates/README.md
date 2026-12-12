@@ -150,3 +150,43 @@ TMPDIR="$d" python3 -B -m bench.agent.commands.run \
   --before 07b14d6 --after cfef96e --core "$core" --runs 31 > "$d/commands.json"
 printf 'Reports saved in %s\n' "$d"
 ```
+
+## Follow-up on odu exclusion filtering
+
+The [follow-up samples](command-followup.json) compare cfef96e with
+[ea3d089](https://github.com/nearbycoder/oil/tree/ea3d089a172ac986c498b31bb129bc74c1742d58).
+The newer [odu walker](../../bootstrap/tools/odu/#walking-the-filesystem)
+can reject names matching `*.r?` before fetching their metadata. On the
+same 16,384-file tmpfs fixture, **odu's median fell 16.05%** and the new
+binary won 25 of 31 pairs. The compiler and all five command executables
+changed between these revisions, so this measures the combined update.
+
+| Command | cfef96e (ms) | ea3d089 (ms) | Median time change | Faster pairs | Paired difference [95% interval], ms |
+|---|---:|---:|---:|---:|---:|
+| odu | 7.877 | 6.613 | −16.05% | 25/31 | −1.831 [−3.622, −0.472] |
+| ofd | 2.170 | 2.473 | +13.97% | 13/31 | +0.300 [−0.311, +0.811] |
+| ogrep | 1.211 | 1.048 | −13.47% | 17/31 | −0.213 [−0.283, +0.073] |
+| oawk | 2.886 | 2.926 | +1.38% | 16/31 | −0.053 [−0.126, +0.143] |
+| ojq | 3.310 | 3.344 | +1.03% | 14/31 | +0.051 [−0.136, +0.163] |
+
+Positive changes mean slower runs. The other four workloads serve as
+controls. Median times rose for ofd, oawk and ojq, and fell for ogrep.
+All four paired intervals include zero, leaving the direction uncertain.
+The same cfef96e odu binary took 9.854 ms in the earlier study and
+7.877 ms here. Compare revisions within each run to limit the impact of
+changing host conditions.
+
+The new odu median was 0.57% slower than GNU du (6.575 ms) and 6.94%
+faster than bdu (7.105 ms). It beat them in 19 and 20 rounds respectively.
+Both within-round intervals for odu minus the peer still include zero,
+at [−1.971, +0.733] ms and [−3.428, +0.256] ms.
+
+The [same runner](../agent/commands/) used logical CPU 8, two warmups
+and the same input hashes, output hashes and shuffled schedule. To repeat
+with the same reference commands and tmpfs setup, run from the repository
+root with the pinned bawk and bdu on PATH.
+
+```sh
+python3 -B -m bench.agent.commands.run \
+  --before cfef96e --after ea3d089 --core 8 --runs 31 > command-followup.json
+```
