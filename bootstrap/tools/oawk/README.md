@@ -20,7 +20,9 @@ On ARM64 substitute `oil-linux-arm64`.
 A field number starts at 1, optionally prefixed with `$`. Missing fields
 print empty. Use 0 or omit selectors for the whole original record. `NR`
 is the global record number, `FNR` restarts for each file, `NF` counts
-fields, and `$NF` selects the last one.
+fields, and `$NF` selects the last one. Select `FILENAME` for the active
+input path, `ARGIND` for its one-based position (zero for implicit stdin),
+and `RT` for the exact terminator or an empty string on an unterminated row.
 
 The long forms of `-F` and `-v` are `--field-separator` and `--assign`.
 Use `=` or a separate argument for the value. The command always uses

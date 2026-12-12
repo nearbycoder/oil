@@ -147,6 +147,22 @@ def csv_cases():
     reject(["--csv", "print"], b"exceeds 1 MiB", b'"'+b"x"*1048576)
 
 
+def metadata_cases():
+    for options, data in [
+        ([], b"a\nb\n\nc"), (["-k"], b'"a\nb",123\r\nx,y\r\nz'),
+        (["-vRS="], b"\nfoo\n\n\nz\n"), (["-vRS=\\0"], b"a\x00b\nc"),
+    ]:
+        args = [*options, "{print FILENAME,ARGIND,NR,FNR,$0,RT}"]
+        yield args, data, args
+        yield [*options, "print", "FILENAME", "ARGIND", "NR", "FNR", "0", "RT"], data, args
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "space file"
+        path.write_bytes(b"abc\nlast")
+        for script in ("{print FILENAME,ARGIND,NR,FNR,$1,RT}", "{n+=ARGIND}END{print n}"):
+            args = [script, str(path), "-", str(path)]
+            yield args, b"d\ne", args
+
+
 def projection_cases():
     samples = [
         ([], b""),
@@ -412,7 +428,7 @@ def streaming():
 def main():
     streaming()
     count = 0
-    for cases in [csv_cases, paragraph_cases, separator_cases, source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
+    for cases in [metadata_cases, csv_cases, paragraph_cases, separator_cases, source_cases, option_cases, projection_cases, sum_cases, script_cases, paged_sums, packed_sums, digit_lanes, file_cases]:
         for args, data, expression in cases():
             reference(args, data, expression)
             count += 1

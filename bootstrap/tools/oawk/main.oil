@@ -111,7 +111,7 @@ fn option(word: bytes) -> bool needs { args, native, fs } {
 
 fn add_selector(key: u64) -> unit needs { native } {
     if cell(5) == 64 { invalid("oawk over 64 selectors at argument") };
-    if key != 0 && key != 2000001 && key != 2000004 { store(14, 1) };
+    if (key > 0 && key <= 1048577) || key == 2000002 || key == 2000003 { store(14, 1) };
     store(wrap_add(64, cell(5)), key);
     advance(5)
 }
@@ -128,12 +128,18 @@ fn field_index(word: bytes, start: u64, end: u64) -> u64 needs { native } {
 }
 
 fn selector(word: bytes) -> u64 needs { native } {
-    if equal(word, "FNR") { 2000004 } else {
-        if equal(word, "NR") { 2000001 } else {
-            if equal(word, "NF") { 2000002 } else {
-                if equal(word, "$NF") { 2000003 } else {
-                    let start = if byte_or(word, 0, 0) == 36 { 1 } else { 0 };
-                    field_index(word, start, len(word))
+    if equal(word, "ARGIND") { 2000005 } else {
+        if equal(word, "FILENAME") { 2000006 } else {
+            if equal(word, "RT") { 2000007 } else {
+                if equal(word, "FNR") { 2000004 } else {
+                    if equal(word, "NR") { 2000001 } else {
+                        if equal(word, "NF") { 2000002 } else {
+                            if equal(word, "$NF") { 2000003 } else {
+                                let start = if byte_or(word, 0, 0) == 36 { 1 } else { 0 };
+                                field_index(word, start, len(word))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -203,7 +209,8 @@ fn expression(program: bytes) -> u64 needs { native } {
             if !equal(name, "NF") { syntax_error() };
             2000003
         } else {
-            if !equal(name, "NR") && !equal(name, "FNR") && !equal(name, "NF") { syntax_error() };
+            let counter = equal(name, "NR") || equal(name, "FNR") || equal(name, "NF") || equal(name, "ARGIND");
+            if !counter && !equal(name, "FILENAME") && !equal(name, "RT") { syntax_error() };
             selector(name)
         }
     }
@@ -492,7 +499,9 @@ fn total() -> unit needs { native, stdout } {
 
 fn counter(key: u64) -> u64 needs { native } {
     if key == 2000001 { cell(6) } else {
-        if key == 2000002 { cell(7) } else { wrap_sub(cell(6), cell(22)) }
+        if key == 2000002 { cell(7) } else {
+            if key == 2000005 { cell(328) } else { wrap_sub(cell(6), cell(22)) }
+        }
     }
 }
 
@@ -503,16 +512,18 @@ fn process(first: u64, end: u64) -> unit needs { native, stdout } {
     for i in range(cell(5)) {
         let key = cell(wrap_add(64, i));
         let index = if key == 2000003 { cell(7) } else { key };
-        if summing {
-            let base = wrap_add(128, wrap_mul(i, 3));
-            if index > 1048577 {
-                accumulate(base, counter(index), 0, false)
-            } else {
-                add_field(base, index)
-            }
+        if !summing && i != 0 { append_separator(2) };
+        let base = wrap_add(128, wrap_mul(i, 3));
+        if index == 2000006 || index == 2000007 {
+            let start = if index == 2000006 { 30000 } else { sep_start(4) };
+            let size = if index == 2000006 { cell(329) } else { sep_size(4) };
+            if summing { add_number(base, start, wrap_add(start, size)) } else { output_span(start, size) }
         } else {
-            if i != 0 { append_separator(2) };
-            if index > 1048577 { append_counter(counter(index)) } else { output_field(index) }
+            if index > 1048577 {
+                if summing { accumulate(base, counter(index), 0, false) } else { append_counter(counter(index)) }
+            } else {
+                if summing { add_field(base, index) } else { output_field(index) }
+            }
         }
     };
     if !summing { append_separator(3) }
@@ -597,6 +608,7 @@ fn carry(first: u64, end: u64) -> unit needs { native } {
 
 fn scan_records() -> unit needs { stdin, native, stdout } {
     let rs = cell(1);
+    set_sep(4, sep_start(1), 1);
     // Whole-record output with unchanged separators can pass contiguous
     // completed records straight to write_cells. Slot 33 skips any carried
     // record at the start of a page, which still needs ordinary processing.
@@ -607,7 +619,10 @@ fn scan_records() -> unit needs { stdin, native, stdout } {
         match read_cells(4096, 4096) {
             ok(count) {
                 if count == 0 {
-                    if cell(8) != 0 { process(65536, wrap_add(65536, cell(8))) };
+                    if cell(8) != 0 {
+                        set_sep(4, 0, 0);
+                        process(65536, wrap_add(65536, cell(8)))
+                    };
                     store(9, 1)
                 } else {
                     store(33, 4096);
@@ -860,13 +875,23 @@ fn scan() -> unit needs { stdin, native, stdout } {
     }
 }
 
+fn source_path(path: bytes, index: u64) -> unit needs { native } {
+    let n = len(path);
+    if n > 4096 { fail("oawk filename exceeds 4096 bytes at argument", index) };
+    store(328, index);
+    store(329, n);
+    for i in range(n) { store(wrap_add(30000, i), byte_or(path, i, 0)) }
+}
+
 fn inputs() -> unit needs { args, native, fs, stdin, stdout } {
     let first = cell(10);
     if first == argc() {
+        source_path("-", 0);
         scan()
     } else {
         for i in range(wrap_sub(argc(), first)) {
             let path = arg(wrap_add(first, i));
+            source_path(path, wrap_add(i, 1));
             if equal(path, "-") {
                 scan()
             } else {
@@ -900,7 +925,7 @@ fn main() -> unit needs { args, native, fs, stdin, stdout } {
         print("Combine -e PROGRAM (--source) and -f PATH (--file) before input paths.");
         print("Use --field-separator for -F and --assign for -v. Fields always count bytes (-b).");
         print("Append filenames directly after a program, or after -- with print or sum.");
-        print("Default input is stdin. Fields are 1-based. Use 0, NR, FNR, NF or $NF.")
+        print("Default input is stdin. Fields start at 1. Also 0, NR, FNR, NF, $NF, RT, ARGIND, FILENAME.")
     } else {
         configure();
         inputs();
