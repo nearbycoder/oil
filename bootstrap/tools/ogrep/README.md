@@ -7,7 +7,7 @@ a C host, an external search executable or a shared library.
 From this directory, on Linux x64, run
 
 ```sh
-../../seeds/oil-linux-x64 build options.oil regex.oil search.oil main.oil paths.oil entry.oil -o ./ogrep
+../../seeds/oil-linux-x64 build ../../lib/utf8/unicode/fold_data.oil ../../lib/utf8/unicode/classify.oil options.oil regex.oil search.oil main.oil paths.oil entry.oil -o ./ogrep
 printf 'one\nOil and oil\n' | ./ogrep -Fino --column oil
 ./ogrep -Fc 'fn ' search.oil
 ./ogrep -n '^fn (search|scan)' main.oil entry.oil
