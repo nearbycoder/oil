@@ -70,7 +70,7 @@ bootstrap/tests/borrow-conflicts/verify.sh
 bootstrap/tests/ownership-probes/verify.sh --exact
 bootstrap/tests/capture-loans/verify.sh
 bootstrap/tests/capture-relay/verify.sh
-bootstrap/tests/capture-edge/verify.sh
+bootstrap/tests/capture-edge/verify.sh --exact
 bootstrap/tests/deferred-loans/verify.sh
 bootstrap/tests/record-positions/verify.sh
 bootstrap/tests/wrapped-loans/verify.sh
@@ -82,7 +82,8 @@ bootstrap/tests/helper-overlap/verify.sh --exact
 bootstrap/tests/helper-loans/verify.sh
 bootstrap/tests/helper-copies/verify.sh
 bootstrap/tests/helper-alias/verify.sh
-bootstrap/tests/helper-chains/verify.sh
+bootstrap/tests/helper-stores/verify.sh
+bootstrap/tests/helper-chains/verify.sh --exact
 bootstrap/tests/loan-intervals/verify.sh --exact
 bootstrap/tests/strict-spans/verify.sh
 python3 -IB bootstrap/tests/loan-literals/verify.py

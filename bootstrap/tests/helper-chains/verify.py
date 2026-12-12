@@ -316,7 +316,7 @@ fn relay(p: u64, x: u64) -> u64 needs { native } {
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("compilers", type=Path, nargs="?", help="directory of staged Linux compilers")
+    parser.add_argument("compilers", type=Path, nargs="?", help="directory of staged compilers")
     parser.add_argument("--both", action="store_true", help="require both Linux hosts")
     parser.add_argument("--verbose", action="store_true", help="show samples and diagnostic offsets")
     parser.add_argument("--exact", action="store_true", help="fail on any accepted mutation")
@@ -331,16 +331,18 @@ def main():
                 return
         parser.error("unknown case, use --verbose to see names")
     runners, _ = hosts()
-    if not sys.platform.startswith("linux") or (args.both and len(runners) != 2):
-        parser.error("Linux required, configure QEMU_AARCH64 on x64 or QEMU_X86_64 on ARM64 for --both")
+    if args.both and len(runners) != 2:
+        parser.error("--both requires QEMU_AARCH64 on x64 or QEMU_X86_64 on ARM64")
     native = next(host for host, runner in runners.items() if not runner)
     reference = None
     with tempfile.TemporaryDirectory() as folder:
         for host, runner in runners.items():
             tmp = Path(folder) / host
             tmp.mkdir()
-            stage = (args.compilers or tmp).resolve() / f"oil-{host}"
-            if not args.compilers:
+            darwin = host == "macos-arm64"
+            directory = args.compilers or (BOOT / "seeds" if darwin else tmp)
+            stage = directory.resolve() / f"oil-{host}"
+            if not args.compilers and not darwin:
                 build([BOOT / "seeds" / f"oil-{native}"], BOOT / "oil.oil", stage, host)
             results, gaps = loans.verify([*runner, stage], host, tmp, cases, args.verbose)
             if reference is not None:

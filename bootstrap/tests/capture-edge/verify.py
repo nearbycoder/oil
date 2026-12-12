@@ -1,4 +1,4 @@
-"""Verify exact capture_end borrow boundaries and traces on Linux x64 and ARM64."""
+"""Verify capture_end borrow boundaries on Linux and Apple silicon."""
 import argparse
 from collections import Counter
 from itertools import accumulate
@@ -49,8 +49,10 @@ def strip_markers(marked):
 def build_and_run(compiler, host, source, suffix, flags, expected_error, expected_out, expected_err, expected_exit=0):
     image = source.with_suffix(f".{suffix}")
     side = source.with_suffix(f".{suffix}.map")
-    proc = run(*compiler, "build", "--must-use", *flags, "--map", side,
-               source, "-o", image, "--target", host)
+    mapped = host.startswith("linux-")
+    maps = ["--map", side] if mapped else []
+    target = ["--target", host] if mapped else []
+    proc = run(*compiler, "build", "--must-use", *flags, *maps, source, "-o", image, *target)
     if expected_error is not None:
         message, byte = expected_error
         assert proc.returncode == 2 and not proc.stdout, proc
@@ -58,12 +60,12 @@ def build_and_run(compiler, host, source, suffix, flags, expected_error, expecte
         assert not image.exists() and not side.exists(), (image, side)
         return None
     assert proc.returncode == 0 and not proc.stdout and not proc.stderr, proc
-    assert image.is_file() and side.is_file(), (image, side)
+    assert image.is_file() and side.is_file() == mapped, (image, side)
     exec_proc = run(*compiler[:-1], image)
     assert exec_proc.returncode == expected_exit, (source, expected_exit, exec_proc)
     assert exec_proc.stderr == expected_err, (source, expected_err, exec_proc.stderr)
     assert exec_proc.stdout == expected_out, (source, expected_out, exec_proc.stdout)
-    return image.read_bytes(), side.read_bytes()
+    return image.read_bytes(), side.read_bytes() if mapped else None
 
 
 def verify_cases(compiler, host, tmp, suite, verbose):
@@ -221,7 +223,7 @@ fn main() -> unit needs { native, stdout } {
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("compilers", nargs="?", type=Path, help="directory of staged Linux compilers")
+    parser.add_argument("compilers", nargs="?", type=Path, help="directory of staged compilers")
     parser.add_argument("--both", action="store_true", help="require both Linux hosts")
     parser.add_argument("--verbose", action="store_true", help="print every case decision and trace")
     parser.add_argument("--exact", action="store_true", help="also fail on any accepted limit probe")
@@ -239,8 +241,6 @@ def main():
                 return
         parser.error("unknown case, use --verbose to see case names")
 
-    if not sys.platform.startswith("linux"):
-        parser.error("requires Linux x64 or ARM64")
     runners, _ = hosts()
     if args.both and len(runners) != 2:
         parser.error("--both requires QEMU_AARCH64 on x64 or QEMU_X86_64 on ARM64")
@@ -252,8 +252,10 @@ def main():
         for host, runner in runners.items():
             tmp = Path(folder) / host
             tmp.mkdir()
-            stage = (args.compilers or tmp).resolve() / f"oil-{host}"
-            if not args.compilers:
+            darwin = host == "macos-arm64"
+            directory = args.compilers or (BOOT / "seeds" if darwin else tmp)
+            stage = directory.resolve() / f"oil-{host}"
+            if not args.compilers and not darwin:
                 build([BOOT / "seeds" / f"oil-{native}"], BOOT / "oil.oil", stage, host)
             compiler = [*runner, stage]
             decisions, counts = verify_cases(compiler, host, tmp, suite, args.verbose)

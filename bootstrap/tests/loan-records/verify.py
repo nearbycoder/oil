@@ -38,7 +38,8 @@ def execute(compiler, host, source, expected, strict):
     assert issue == check(compiler, source, "--must-use", *flags), (source, issue)
     assert strict or not issue, (source, issue)
     image = source.with_suffix(".strict" if strict else ".ordinary")
-    proc = run(*compiler, "build", *flags, source, "-o", image, "--target", host)
+    target = ["--target", host] if host.startswith("linux-") else []
+    proc = run(*compiler, "build", *flags, source, "-o", image, *target)
     if issue:
         message, byte = issue
         assert proc.returncode == 2 and not proc.stdout and not image.exists(), proc
