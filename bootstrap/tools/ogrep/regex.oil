@@ -8,6 +8,33 @@ fn regex_raw(index: u64) -> u64 needs { native } {
     if index < cell(102) { cell(wrap_add(1200000, index)) } else { 256 }
 }
 
+// Decode from either pattern cells or packed subject bytes. A decoded
+// unit packs width in the high bits and the scalar in the low 21 bits.
+// Invalid subject bytes advance one byte and never satisfy a consuming
+// transition. Invalid scalars in the expression are compile errors.
+fn regex_byte(raw: bool, base: u64, index: u64) -> u64 needs { native } {
+    if raw { regex_raw(index) } else { packed_get(wrap_add(base, index)) }
+}
+
+fn regex_unit(raw: bool, base: u64, size: u64, pos: u64) -> u64 needs { native } {
+    let c = regex_byte(raw, base, pos);
+    if c < 128 { 2097152 | c } else {
+        let n = if c < 224 { 2 } else { if c < 240 { 3 } else { 4 } };
+        if c < 194 || c > 244 || n > wrap_sub(size, pos) { 3211264 } else {
+            let mask = if n == 2 { 31 } else { if n == 3 { 15 } else { 7 } };
+            let value = fold i in range(wrap_sub(n, 1)) with scalar = c & mask {
+                let next = regex_byte(raw, base, wrap_add(wrap_add(pos, i), 1));
+                if scalar >= 1114112 || next < 128 || next > 191 { 1114112 }
+                else { wrap_mul(scalar, 64) | (next & 63) }
+            };
+            if value >= 1114112 || (value >= 55296 && value <= 57343) ||
+                (n == 3 && value < 2048) || (n == 4 && value < 65536) {
+                3211264
+            } else { wrap_mul(n, 2097152) | value }
+        }
+    }
+}
+
 fn regex_fold(c: u64) -> u64 needs { native } {
     if cell(15) == 1 && c >= 65 && c <= 90 { wrap_add(c, 32) } else { c }
 }
@@ -183,7 +210,7 @@ fn regex_visit(base: u64, size: u64, pos: u64, c: u64, origin: u64, id: u64) -> 
             if regex_assert(op, value, base, size, pos) {
                 regex_push(next)
             } else {
-                if pos < size && regex_accepts(op, value, c) {
+                if pos < size && c < 1114112 && regex_accepts(op, value, c) {
                     let queue = regex_other(cell(111));
                     regex_set(wrap_add(queue, cell(113)), wrap_mul(origin, 8192) | next);
                     regex_set(113, wrap_add(cell(113), 1))
@@ -216,7 +243,8 @@ fn regex_vm(base: u64, size: u64, from: u64) -> result needs { native } {
     regex_set(116, 0);
     while cell(110) <= size && (cell(116) == 0 || cell(112) > 0) {
         let pos = cell(110);
-        let c = if pos < size { packed_get(wrap_add(base, pos)) } else { 256 };
+        let unit_value = if pos < size { regex_unit(false, base, size, pos) } else { 3211264 };
+        let c = unit_value & 2097151;
         regex_set(113, 0);
         regex_set(115, wrap_add(cell(115), 1));
         regex_set(118, 0);
@@ -230,7 +258,7 @@ fn regex_vm(base: u64, size: u64, from: u64) -> result needs { native } {
         };
         regex_set(111, regex_other(cell(111)));
         regex_set(112, cell(113));
-        regex_set(110, wrap_add(pos, 1))
+        regex_set(110, wrap_add(pos, unit_value / 2097152))
     };
     if cell(116) == 0 { err(1) } else {
         let offset = wrap_sub(cell(116), 1);
@@ -247,6 +275,16 @@ fn regex_take() -> u64 needs { native } {
     let c = regex_peek();
     if c > 255 { regex_set(101, 2) } else { regex_set(105, wrap_add(cell(105), 1)) };
     c
+}
+
+fn regex_take_scalar() -> u64 needs { native } {
+    if regex_peek() < 128 || regex_peek() > 255 { regex_take() } else {
+        let unit_value = regex_unit(true, 0, cell(102), cell(105));
+        let scalar = unit_value & 2097151;
+        if scalar == 1114112 { regex_set(101, 2) };
+        regex_set(105, wrap_add(cell(105), unit_value / 2097152));
+        scalar
+    }
 }
 
 fn regex_escape(c: u64) -> u64 needs { native } {
@@ -280,7 +318,7 @@ fn regex_literal(c: u64) -> u64 needs { native } {
 }
 
 fn regex_class_item() -> u64 needs { native } {
-    let c = regex_take();
+    let c = regex_take_scalar();
     if c == 92 {
         regex_escape(regex_take())
     } else { c }
@@ -567,14 +605,14 @@ fn regex_compile() -> unit needs { native } {
     regex_set(115, 0);
     let plain = fold i in range(cell(102)) with literal = true {
         let c = regex_raw(i);
-        literal && c != 10 && c != 13 && c != 46 && c != 94 && c != 36 && c != 92 && c != 42 && c != 43 &&
+        literal && c < 128 && c != 10 && c != 13 && c != 46 && c != 94 && c != 36 && c != 92 && c != 42 && c != 43 &&
             c != 63 && c != 40 && c != 41 && c != 123 && c != 91 && c != 124
     };
     if !plain || cell(10) != 0 {
         regex_set(107, 0);
         regex_open();
         while cell(105) < cell(102) && cell(101) == 0 {
-            regex_parse(regex_take())
+            regex_parse(regex_take_scalar())
         };
         if cell(107) != 0 { regex_set(101, 2) };
         let program = regex_alternative(regex_frame());
