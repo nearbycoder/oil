@@ -175,6 +175,23 @@ def boundaries():
     compare([["-p", r"\bsrc\b", "--and", r"foo\.rs\z"], ["-s", r"\bfoo\b"]])
 
 
+def regex_modes():
+    for name in ["foo", "Foo", "FOO", "FooBar", "FOObar", "fooBAR", "foobar",
+                 "x\nfoo", "foo\rbar", "foo\r\nbar", "x\rfoo", "x\nFOO\ny",
+                 "Foo\nBAR", "éfoo", "fooé", "aaab", "abb", "xaab"]:
+        write(name)
+    compare([[pattern] for pattern in [
+        "(?i)^FOO$", "(?-i)^foo$", "(?i:FOO)(?-i:bar)", "(?i)foo(?-i)bar",
+        "^(?i:Foo(?-i:B)ar)$", "(?i-m:foo)bar", "(?mi)^foo$", "(?m)^foo",
+        "(?mR)^foo$", "(?Rm)^bar", "(?R)foo.bar", "(?sR)foo.*bar",
+        "foo.bar", "(?-s)foo.bar", "(?R-s)foo.bar", "(?s:foo.bar)", "(?m-s:^foo$)",
+        r"(?m)\Afoo\z", r"(?-u:\b)(?u:foo)", "(?-i:foo)bar",
+        "(?U)foo.*", "^a+?b$", "^a??bb$", "a{1,2}?b", "(?:fo)+?o",
+        "(?ii)foo", "(?i-i)foo", "(?s-:foo)", "(?-)foo", "(?)foo", "(?t)foo",
+    ]])
+    compare([["-s", "(?i)foo"], ["-i", "(?-i)foo"], ["(?i)foo", "--and", "(?-i)bar"]])
+
+
 def classes():
     for name in ["abc", "abc123", "123", "café", "δ", "文", "٣", "a_b", "Q", "A",
                  "M", "m", "4", "a", " ", "tab\t", "line\nbreak", "punct-uation", "%$!",
@@ -503,7 +520,7 @@ def benchmark():
 
 if __name__ == "__main__":
     for check in [
-        interface, regular, matching, unicode_names, boundaries, classes, formatting, path_modes,
+        interface, regular, matching, unicode_names, boundaries, regex_modes, classes, formatting, path_modes,
         roots, dates, durations, owners, sizes, ignores, ignore_alternatives,
         ancestor_ignores, global_ignores, worktrees,
         ordering, batches, many_stats, benchmark,

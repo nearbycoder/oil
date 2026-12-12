@@ -75,7 +75,12 @@ has a broader set of options. Timings for that command do not apply here.
   `\A`, `\z`), word boundaries (`\b`, `\B`, `\<`, `\>` and the named
   `\b{start}`, `\b{end}`, `\b{start-half}`, `\b{end-half}` forms), groups,
   alternation, ASCII POSIX classes, class intersection, escapes such as `\d`, and counted or unbounded
-  repetitions. A Thompson state machine visits each instruction at most
+  repetitions. Use inline or scoped `i`, `m`, `s` and `R` flags for case,
+  multiline anchors, dotall and CRLF handling, for example `(?m-s:^foo.$)`.
+  Dot matches newlines by default. Lazy suffixes and the `U` flag leave
+  the set of paths unchanged. `-u` within regex flags switches word
+  boundaries and shorthand classes outside brackets to ASCII. It does
+  not enable arbitrary byte matching. A Thompson state machine visits each instruction at most
   once per input position. Regex and fixed-string matching use Unicode
   scalars. Globs use bytes and ASCII folding. Unicode properties include
   `\p{L}`, `\p{Greek}`, `\p{Nd}`, and their negations. This is a subset

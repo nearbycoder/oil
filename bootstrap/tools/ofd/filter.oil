@@ -466,9 +466,25 @@ fn compile_atom(c: u64, regex: bool, glob: bool) -> unit needs { native } {
             inc(104)
         } else {
             if glob && c == 63 { append_op(9, 0) } else {
-                if regex && c == 46 { append_op(10, 0) } else {
+                if regex && c == 46 {
+                    let mode = cell(wrap_add(cell(103), 4));
+                    append_op(if (mode & 8) != 0 { 8 } else { 10 }, mode & 16)
+                } else {
                     literal_op(c, sensitive)
                 }
+            }
+        }
+    }
+}
+
+// Group mode bits: case-sensitive, ASCII shorthands, multiline, dotall,
+// CRLF and ungreedy. The last bit only changes which match would win,
+// immaterial to a search that returns a boolean for each path.
+fn mode_bit(c: u64) -> u64 {
+    if c == 105 { 1 } else {
+        if c == 117 { 2 } else {
+            if c == 109 { 4 } else {
+                if c == 115 { 8 } else { if c == 82 { 16 } else { if c == 85 { 32 } else { 0 } } }
             }
         }
     }
@@ -477,22 +493,47 @@ fn compile_atom(c: u64, regex: bool, glob: bool) -> unit needs { native } {
 fn scoped_group() -> unit needs { native } {
     let p = cell(104);
     let limit = cell(105);
-    let current = cell(wrap_add(cell(103), 4));
+    let slot = wrap_add(cell(103), 4);
+    let current = cell(slot);
     if p < limit && cell(p) == 63 {
-        let option = cell(wrap_add(p, 1));
-        let ascii = option == 45 && cell(wrap_add(p, 2)) == 117;
-        let colon = wrap_add(p, if option == 58 { 1 } else { if ascii { 3 } else { 2 } });
-        syntax(colon < limit && cell(colon) == 58 && (option == 58 || option == 105 || ascii));
-        let mode = if ascii { current | 2 } else { if option == 105 { current & 2 } else { current } };
-        group_start(mode);
-        set(104, wrap_add(colon, 1))
+        inc(104);
+        set(208, current);
+        set(209, 0);
+        set(210, 0);
+        while cell(104) < limit && cell(cell(104)) != 58 && cell(cell(104)) != 41 {
+            let c = cell(cell(104));
+            if c == 45 {
+                syntax(cell(210) == 0);
+                set(210, 1)
+            } else {
+                let bit = mode_bit(c);
+                syntax(bit != 0 && (cell(209) & bit) == 0);
+                set(209, cell(209) | bit);
+                let enable = (bit <= 2) == (cell(210) == 1);
+                set(208, if enable { cell(208) | bit } else { cell(208) & wrap_sub(63, bit) })
+            };
+            inc(104)
+        };
+        syntax(cell(104) < limit && cell(wrap_sub(cell(104), 1)) != 45);
+        if cell(cell(104)) == 58 { group_start(cell(208)) } else {
+            syntax(cell(209) != 0);
+            set(slot, cell(208));
+            set(wrap_add(cell(103), 3), 0)
+        };
+        inc(104)
     } else { group_start(current) }
+}
+
+fn lazy_suffix() -> unit needs { native } {
+    if cell(104) < cell(105) && cell(cell(104)) == 63 { inc(104) }
 }
 
 fn compile_token(c: u64, regex: bool, glob: bool) -> unit needs { native } {
     if regex && (c == 94 || c == 36) {
-        set(wrap_add(cell(103), 3), 0);
-        append_op(if c == 94 { 3 } else { 4 }, 0)
+        begin_term();
+        let mode = cell(wrap_add(cell(103), 4));
+        let line = if (mode & 4) == 0 { 0 } else { if (mode & 16) == 0 { 1 } else { 2 } };
+        append_op(if c == 94 { 3 } else { 4 }, line)
     } else {
         if (regex && c == 40) || (glob && c == 123) {
             if regex { scoped_group() } else { group_start(cell(23)) }
@@ -505,9 +546,10 @@ fn compile_token(c: u64, regex: bool, glob: bool) -> unit needs { native } {
                     alternative()
                 } else {
                     if regex && (c == 42 || c == 43 || c == 63) {
-                        repeat_term(if c == 43 { 1 } else { 0 }, 1, c != 63)
+                        repeat_term(if c == 43 { 1 } else { 0 }, 1, c != 63);
+                        lazy_suffix()
                     } else {
-                        if regex && c == 123 { counted() } else {
+                        if regex && c == 123 { counted(); lazy_suffix() } else {
                             if glob && c == 42 { glob_star() } else { compile_atom(c, regex, glob) }
                         }
                     }
@@ -526,9 +568,35 @@ fn uppercase_class(first: u64) -> bool needs { native } {
     }
 }
 
+// Explicit (?i:foo) contributes both cases of its letters to fd's smart
+// case decision for the surrounding pattern. Reuse the idle group stack.
+fn smart_group(end: u64) -> unit needs { native } {
+    let depth = cell(211);
+    set(212, cell(depth));
+    let flags = cell(104) < end && cell(cell(104)) == 63;
+    if flags {
+        inc(104);
+        set(213, 1);
+        while cell(104) < end && (mode_bit(cell(cell(104))) != 0 || cell(cell(104)) == 45) {
+            let c = cell(cell(104));
+            if c == 45 { set(213, 0) };
+            if c == 105 { set(212, cell(213)) };
+            inc(104)
+        }
+    };
+    if flags && cell(104) < end && cell(cell(104)) == 41 { inc(104) } else {
+        require(depth < 1480255, "ofd: pattern nesting limit", 256);
+        inc(211)
+    };
+    set(cell(211), cell(212))
+}
+
 fn smart_case(start: u64, n: u64) -> unit needs { native } {
     let end = wrap_add(start, n);
     set(104, start);
+    set(211, 1480000);
+    set(1480000, 0);
+    set(214, 0);
     while cell(104) < end && cell(23) == 0 {
         let pos = cell(104);
         let c = cell(pos);
@@ -539,6 +607,13 @@ fn smart_case(start: u64, n: u64) -> unit needs { native } {
             if uppercase_class(first) { set(23, 1) }
         } else {
             if (c >= 65 && c <= 90) || (cell(8) != 3 && c >= 128 && utf8_is_uppercase(c)) { set(23, 1) };
+            if cell(8) == 0 {
+                if cell(cell(211)) != 0 && utf8_is_lowercase(c) { set(23, 1) };
+                if c == 91 { set(214, 1) };
+                if c == 93 { set(214, 0) };
+                if c == 40 && cell(214) == 0 { smart_group(end) };
+                if c == 41 && cell(214) == 0 && cell(211) > 1480000 { set(211, wrap_sub(cell(211), 1)) }
+            };
             if c == 92 && (cell(8) == 3 || cell(8) == 0) && cell(104) < end {
                 let escaped = cell(cell(104));
                 if cell(8) == 3 && escaped >= 65 && escaped <= 90 { set(23, 1) };
@@ -575,7 +650,8 @@ fn compile_pattern(start: u64, n: u64) -> unit needs { native } {
     set(104, start);
     set(105, wrap_add(start, n));
     set(107, start);
-    group_start(cell(23));
+    // fd enables dotall by default because a filename may contain LF.
+    group_start(if regex { cell(23) | 8 } else { cell(23) });
     while cell(104) < cell(105) {
         let c = cell(cell(104));
         syntax(c != 47 || cell(101) != 0);
@@ -634,7 +710,7 @@ fn consumes(op: u64, val: u64, c: u64) -> bool needs { native } {
             if op == 13 || op == 14 { class_test(val, c, op == 13) } else {
                 if op == 15 || op == 18 { shorthand(val, c, op == 18) } else {
                     if op == 16 || op == 17 { property_hit(val, c) == (op == 16) } else {
-                        op == 8 || (op == 9 && c != 47) || (op == 10 && c != 10)
+                        op == 8 || (op == 9 && c != 47) || (op == 10 && c != 10 && (val == 0 || c != 13))
                     }
                 }
             }
@@ -697,7 +773,11 @@ fn execute(start: u64, n: u64, entry_pc: u64) -> bool needs { native } {
             let val = cell(wrap_add(1444000, pc));
             let next = wrap_add(pc, 1);
             if op == 1 || op == 2 { activate(val) };
-            if op == 2 || op == 6 || (op == 3 && i == 0) || (op == 4 && i == n) { activate(next) };
+            if op == 2 || op == 6 { activate(next) };
+            if op == 3 && (i == 0 || (val != 0 && cell(207) == 10) ||
+                    (val == 2 && cell(207) == 13 && c != 10)) { activate(next) };
+            if op == 4 && (i == n || (val == 1 && c == 10) ||
+                    (val == 2 && (c == 13 || (c == 10 && cell(207) != 13)))) { activate(next) };
             if op == 7 && word_assertion(val, cell(207), c) { activate(next) };
             if op == 5 { set(112, 1) };
             if op >= 8 && i < n && c <= 1114111 && consumes(op, val, c) {
