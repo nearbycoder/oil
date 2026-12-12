@@ -2,7 +2,7 @@
 // both emitted runtimes on the host, before any user code is generated.
 fn diagnostic_end() -> unit needs { native } { process_exit(2) }
 
-fn main() -> unit needs { native, args, stdout } {
+fn main() -> unit needs { native, args, stdin, stdout } {
     if argc() == 2 {
         // Start output beyond the first image cell so both modes can
         // check the cell immediately following the decoder buffer.
@@ -17,9 +17,24 @@ fn main() -> unit needs { native, args, stdout } {
     };
     if equal(arg(0), "arm64") { set(2, 1) };
     set(24, 2);
+    if equal(arg(0), "strict-spans") { set(1718784, 1) };
     elf();
     runtime();
     finish_runtime();
+    if equal(arg(0), "strict-spans") || equal(arg(0), "ordinary-spans") {
+        // Poison both tables, their neighbors and the state outside
+        // ocheck's clear spans. Inspect the rows left after the body pops.
+        for i in range(130) { put(1719743, i, 42) };
+        set(1718794, 42);
+        set(1718795, 42);
+        set(1718796, 42);
+        read_input();
+        single_source();
+        print(cell(1718795));
+        print(cell(1718796));
+        for i in range(130) { print(getn(1719743, i)) };
+        process_exit(0)
+    };
     print(pc());
     print(cell(12));
     print(cell(29))

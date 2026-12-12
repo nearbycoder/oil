@@ -37,10 +37,10 @@ also checks the combined size of code and constants at relocation.
 - The native drivers use all 70,000 cells for ordinary template decoding.
   With `--strict-borrows`, the decoder uses the first 12,000 cells. The
   `strict` ranges in the listing must fit within the ordinary decoder area
-  and remain disjoint from one another. Argument origins use 16 cells per
-  parser frame and loan pairs use three cells per function. The first
-  nonempty pair summary triggers ordering before publication so the
-  [loan tables](../borrow-conflicts/) can reuse the graph storage.
+  and remain disjoint from one another. Loan pairs use three cells per
+  function. The first nonempty pair summary triggers ordering before
+  publication so the [loan tables](../borrow-conflicts/) can reuse the
+  graph storage.
   For models the compiler retires those summaries before ordering the
   generated driver. Only scalar model hooks cross that boundary.
 - [check.py](check.py) checks both Mac literal tables and pools, packed
@@ -56,6 +56,43 @@ also checks the combined size of code and constants at relocation.
   space for the EOF checkpoint. The oarray model checks discovery edits,
   template and output bounds, and reuse of the token table on recheck.
 
+## Exact slice spans
+
+All five layouts reserve these cells during compilation. The two tables
+can be live together and must stay clear of the boolean exclusions below
+them and the local descriptors above them.
+
+| Cells, inclusive | Contents |
+| --- | --- |
+| 1718794 | Current slice span, zero for an unknown or empty view |
+| 1718795 | Number of active exact loans |
+| 1718796 | Decoded literal length while an exact loan is live |
+| 1719744–1719807 | One span per local descriptor |
+| 1719808–1719871 | Stack of live loan spans |
+
+Every slice binding clears its descriptor's span. After a successful bind,
+the checker can push at most one loan for that local. The 64-slot local
+limit therefore bounds both tables. A block saves the loan count in frame
+word 13 alongside the local count in word 1. It restores both on exit,
+so sibling arms can reuse the same storage. Each function header starts
+the loan count at zero, including after a forward-call restart.
+
+The strict `argument origins` region has 512 rows of 16 cells. Calls to
+user functions with published pairs store origins. Builtins use the same
+rows for operands, and branches save the prior arm's span in word zero.
+These uses occupy distinct parser continuations. Nested expressions
+advance to a new row. A request for ordering abandons the active frames
+before graph traversal can overwrite those rows. The next body starts
+at the root again.
+
+The [ocheck reset](../../tools/ocheck/checker.oil) stops just before
+1718794 and 1719744. The stream and listener run in ordinary mode.
+Even a [reused body](../../tools/ocheck/reuse.oil) runs the header.
+Fresh bodies clear each slice slot on binding, and only strict checking
+creates exact spans. With zero live loans the literal length and loan
+stack are unused. The checker flags direct attempts to enable strict
+mode in these adapters for review.
+
 ## Evidence and limits
 
 [verify.py](verify.py) changes actual source copies, including one-byte
@@ -66,6 +103,12 @@ byte over for both decoder capacities. It also measures both Linux runtime
 prefixes against the 32 KiB pre-import reservation. The host can generate
 either instruction set. No emulator or native Mac execution is required.
 Other hosts skip the emitter probes.
+
+The Linux probe fills both span tables and their neighbors with a marker,
+then checks all 64 bindings in ordinary and strict mode. The Linux and
+Darwin ARM64 drivers check the 65th binding, the 512-frame nesting limit,
+sibling scopes and nested calls. An escaped two-byte literal exercises
+both decoders with a loan in the second or third destination cell.
 
 This is a consistency test for reviewed expressions. Equivalent refactors
 may require updating anchors. New accesses, computed offsets and paths

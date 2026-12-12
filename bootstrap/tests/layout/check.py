@@ -18,7 +18,7 @@ def native(c, target):
     c.tables(m)
     # read_input probes one extra byte before rejecting oversized input.
     m.packed("source and overflow probe", c.text, c.limit + 1, m.mapped)
-    s.expect("compile", "runtime()", "load_imports()", "declarations(true)")
+    s.expect("compile", "runtime()", "set(29, cell(6))", "load_imports()", "declarations(true)")
     m.packed("runtime before imports", c.image, 32768, "load")
     temp = s.number("finish_module", "put(#, cell(84), entry)")
     s.expect("load_imports", f"getn({temp}, i)")
@@ -120,8 +120,14 @@ def mac(c, root, arm):
     sha = Source(root, "targets/macos/sha256.oil")
     driver = Source(root, "targets/macos/macho.oil" if arm else "targets/macos-x64/x64.oil")
     reloc = literals if arm else driver
-    driver.expect("darwin_compile", "set(1, 1024)", "darwin_runtime()", "load_imports()",
+    driver.expect("darwin_compile", "set(1, 1024)", "darwin_runtime()", "set(29, cell(6))", "load_imports()",
                   "constant_byte(0)", "declarations(true)", "resolve_literals()")
+    # Both Darwin generators substitute their own literal decoder. The
+    # shared operand reader needs the decoded size before the trailing NUL.
+    live = m.regions["live loan count"].start // CELL
+    length = m.regions["decoded literal length"].start // CELL
+    literals.expect("literal", "literal_address()", "let start = cell(50)", "constant_byte(c)",
+                    f"if cell({live}) != 0 {{ set({length}, sub(cell(50), start)) }}; constant_byte(0)")
     pool = literals.number("constant_byte", "put(#, cell(50), c)")
     max_pool = literals.number("constant_byte", "must(cell(50) < #,")
     m.cells("literal pool", pool, max_pool, "order emit copy sign" + (" save" if arm else ""))
@@ -189,7 +195,9 @@ def check_reset(c, m, s):
         f"{base('field bounds')}, {size('field bounds')}",
         f"wrap_add({c.token_base + 1}, builtins), wrap_sub(cell(4), builtins)",
         "fnbase(builtins), wrap_mul(wrap_sub(cell(6), builtins), 7)",
-        "1718784, 4", "1718790, 4", "1718800, 596", f"1719528, {size('local outcomes')}",
+        f"{base('borrow state')}, {size('borrow state')}",
+        f"{base('last integer')}, {base('last local read frame') + 1 - base('last integer')}",
+        "1718800, 596", f"1719528, {size('local outcomes')}",
         f"{base('true exclusions')}, {size('true exclusions') + size('false exclusions')}",
         "1720000, 10000", "1730000, wrap_mul(cell(22), 68)",
         f"{base('call loans')}, {size('call loans') + size('arm paths')}",
@@ -209,6 +217,7 @@ def check_reset(c, m, s):
 
 def stream(c, root):
     s = Source(root, "tools/ocheck/checker.oil")
+    single = Source(root, "tools/ocheck/single.oil")
     reuse = Source(root, "tools/ocheck/reuse.oil")
     builder = Source(root, "tools/ocheck/builder.oil")
     local = Source(root, "tools/olsp/checker-layout.oil")
@@ -216,10 +225,19 @@ def stream(c, root):
     listener = Source(root, "tools/olsp/listener.oil")
     m = Layout("ocheck+olsp")
     c.tables(m, single=True)
+    # clear_request stops before the current span and the local span table.
+    # In ordinary mode bind clears every readable slot, and header resets
+    # the loan count even when a cached body skips the statement checker.
+    for adapter in (s, single, reuse, listener):
+        require(not re.search(r"\bdriver_options?\s*\(|\b(?:set|inc|dec|put|put_cell)\s*\(\s*1718784\b",
+                              adapter.code), f"{adapter.path}: review strict scratch reuse")
+    single.expect("single_source", "check_declarations()")
+    reuse.expect("check_declarations", "declarations(true)")
     image = m.packed("ELF", c.image, c.image_size)
     frame = s.number("request", "if size > # {")
     s.expect("request", f"packed_read(wrap_add({c.text}, pos),")
-    s.expect("check_frame", "set(117, 1)", "set(3, wrap_add(size, 1))", f"packed_find({c.text}, size, 0)")
+    s.expect("check_frame", "set(117, 1)", "set(3, wrap_add(size, 1))", f"packed_find({c.text}, size, 0)",
+             "single_source()")
     # Include cell rounding of the reset span, including the sentinel.
     live = m.packed("request", c.text, ((frame + CELL) // CELL) * CELL, FRONTEND)
     retry = m.cells("retry length", reuse.constant("RETRY"))
@@ -248,7 +266,7 @@ def stream(c, root):
     reuse.expect("cached_row", "wrap_add(OLD_ROWS, wrap_mul(id, 7))")
     reuse.expect("remember_program", f"packed_copy(OLD_TEXT, {c.text}, sub(cell(3), 1))",
                  "packed_copy(mul(add(OLD_TOKENS, first), 8), mul(token(first), 8), mul(count, 8))")
-    reuse.expect("reuse_body", f"end > {c.image_size} {{")
+    reuse.expect("reuse_body", "header()", f"end > {c.image_size} {{", "set(8, 0)")
     reuse.expect("compatible_row", "put(row, 6, 0)", "put(row, 6, 1)")
     # Both restart implementations preserve the initial 128 KiB. Pin the
     # address and length instructions, including the private string arena.

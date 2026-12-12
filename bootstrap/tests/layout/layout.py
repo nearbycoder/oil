@@ -226,12 +226,16 @@ class Compiler:
             s.expect("conditional_bool", f"put({address}, slot,")
             s.expect("read_outcome", f"getn({address}, slot)")
             m.cells(name, address, slots)
+        self.span_tables(m, slots)
         s.expect("variable", "wrap_add(1720000, wrap_mul(i, 7))")
         m.cells("locals", 1720000, slots * 7)
         s.expect("variant_branches", f"add(1720448, mul(slot, {fields}))")
         m.cells("enum branches", 1720448, slots * fields)
         last = s.number("enter", "if parent >= # {")
-        s.expect("enter", "wrap_add(parent, 16)")
+        s.expect("f", "cell(wrap_add(cell(8), k))")
+        s.expect("save", "put_cell(wrap_add(cell(8), k), x)")
+        s.expect("enter", "let parent = cell(8)", f"if parent >= {last} {{ stop(",
+                 "let p = wrap_add(parent, 16)", "put_cell(8, p)")
         require((last - self.root) % 16 == 0, "unaligned final parser frame")
         frames = (last - self.root) // 16 + 1
         m.cells("parser frames", self.root, frames * 16)
@@ -266,6 +270,50 @@ class Compiler:
         m.cells("constant rows", s.number("constant_declaration", "add(#, mul(cell(119), 2))"), count * 2)
         self.scratch_tables(m, single, frames)
 
+    def span_tables(self, m, slots):
+        s = self.source
+        span = s.number("unbounded_type", "let span = put_cell(#, 0)")
+        count = s.number("block", "save(13, cell(#))")
+        length = s.number("literal", "set(#, sub(add(pc(), 4194304), address))")
+        local = s.number("bind", "if t == 6 || t == 9 { put(#, index, 0) }")
+        loans = s.number("overlaps_loan", "let span = getn(#, i)")
+        m.cells("current slice span", span)
+        m.cells("live loan count", count)
+        m.cells("decoded literal length", length)
+        m.cells("local slice spans", local, slots)
+        m.cells("loan spans", loans, slots)
+
+        # A successful bind reserves at least one local before publishing
+        # at most one loan. Its descriptor index need not equal stack depth.
+        s.expect("bind", "let index = cell(7)", f"if add(index, type_width(t)) > {slots} {{ stop(",
+                 f"put({local}, index, 0)", "put_cell(7, wrap_add(index, 1))")
+        s.expect("bind_value", "bind(name, t, slot)")
+        s.expect("read_name", "let v = lookup(t)", "let ty = getn(v, 1)",
+                 f"if ty == 6 || ty == 9 {{ set({span}, getn({local}, sub(v, variable(0)) / 7)) }}")
+        s.expect("statements", "let slot = cell(7); bind_value(f(2), cell(9), slot, cell(1718785));"
+                 f"if (cell(9) == 6 || cell(9) == 9) && f(6) == 0 && cell({span}) != 0 {{"
+                 f"put({local}, slot, cell({span})); if cell(9) == 9 {{"
+                 f"put({loans}, cell({count}), cell({span})); inc({count}) }} }}")
+        s.expect("overlaps_loan", f"fold i in range(cell({count})) with found = false {{"
+                 f"let span = getn({loans}, i)")
+
+        # Restarts discard the whole frame chain. A block restores both
+        # counts before the next arm can reuse the slots.
+        s.expect("compile_body", "header()", "while cell(8) != 0", "if s == 6 {", "argument(p, record_type)",
+                 "if s <= 12 { statements(s) }")
+        s.expect("header", "set(7, 0)", f"set(1718787, 0); set({count}, 0);", "put_cell(8, root)", "block(ret)")
+        s.expect("block", "let p = enter(10)", "put_cell(wrap_add(p, 1), cell(7))",
+                 f"if cell(1718784) != 0 {{ save(13, cell({count})) }}",
+                 "if must_use() { save(12, 0) }")
+        s.expect("end_block", "let p = cell(8)", "restore_locals(f(1))",
+                 f"if cell(1718784) != 0 {{ set({count}, f(13)) }}", "put_cell(8, wrap_sub(p, 16))")
+        s.expect("restore_locals", "set(7, count)")
+        s.expect("result_type", "unbounded_type(t)")
+        s.expect("literal", "let address = add(pc(), 4194304)", "emit(c)",
+                 f"if cell({count}) != 0 {{ set({length}, sub(add(pc(), 4194304), address)) }}; emit(0)")
+        s.expect("span_operand", f"if t == 6 || t == 9 {{ cell({span}) }}", "let first = add(f(2), 2)",
+                 f"if t == 3 && cursor() == add(first, 1) && kind(first) == 3 {{ cell({length}) }}")
+
     def strict_tables(self, m, frames):
         s = self.source
         # The first nonempty summary forces ordering before any pair is
@@ -283,15 +331,36 @@ class Compiler:
         s.expect("loan_conflict", f"let formals = cell({self.root + 12})",
                  f"let row = add({self.root + 9}, pair_row(i))")
         s.expect("pair_row", "if i < 8 { 0 } else { sub(i / 4, 1) }")
-        s.expect("argument", "let n = cell(wrap_add(p, 4))", "if n >= 16 ||",
-                 "if cell(1718788) != 0 && f(14) >= cell(1718788)",
-                 "put(argument_origins(), n, cell(1718785))")
-        s.expect("invoke_known", "if (slots & 255) != f(4)", "if cell(1718784) != 0 && conflicting_parameters(d)")
+        span = m.regions["current slice span"].start // CELL
+        count = m.regions["live loan count"].start // CELL
+        # Calls and branches use distinct continuations. In a call the
+        # builtin prefix ends before the first published user pair summary.
+        s.expect("expr", "let p = enter(1)")
+        s.expect("begin_call", "put_cell(wrap_add(p, 4), 0)", "put_cell(wrap_add(p, 14), d)",
+                 "put_cell(p, 6)", "expr(1, 0)")
+        s.expect("argument", "let n = cell(wrap_add(p, 4))", "if n >= 16 ||", "argument_error(",
+                 "if cell(1718788) != 0 && f(14) >= cell(1718788) { put(argument_origins(), n, cell(1718785)) }",
+                 "if cell(1718784) != 0 && f(14) != 0 && f(14) < fnbase(cell(29)) &&"
+                 f"(cell({count}) != 0 || getn(f(14), 3) == 6) {{ put(argument_origins(), n, span_operand(t)) }}",
+                 "put_cell(wrap_add(p, 4), wrap_add(n, 1))", "if more_arguments()", "expr(1, 0)")
+        s.expect("argument_error", "stop(message, at)")
+        s.expect("invoke_known", "if (slots & 255) != f(4)", "if cell(1718784) != 0 && conflicting_parameters(d)",
+                 f"if cell({count}) != 0 && d < fnbase(cell(29)) && (caps & 1) != 0 &&"
+                 "f(4) >= 2 && overlapping_write(f(2))")
+        s.expect("emit_known", "result_type(", "if cell(1718784) != 0 && carries_slice(cell(9))",
+                 f"if ret == 6 && d < fnbase(cell(29)) {{ set({span}, slice_span(f(2))) }}")
+        for fn in ("slice_span", "overlapping_write"):
+            s.expect(fn, "let args = argument_origins()", "let a = cell(args)", "let b = getn(args, 1)",
+                     "getn(args, 2)")
+        s.expect("save_bounds", f"if cell(1718784) != 0 && cell(9) == 6 {{ set(argument_origins(), cell({span})) }}",
+                 "save(13, cell(1718785))")
+        s.expect("merge_bounds", f"if cell(9) == 6 && cell({span}) != 0 && cell({span}) != cell(argument_origins())"
+                 f"{{ set({span}, 0) }}", "cell(1718785) | f(13)")
         s.expect("conflicting_parameters", "if cell(1718788) == 0 || d < cell(1718788)",
                  "let pairs = loan_pairs(d)", "getn(pairs, 1) | getn(pairs, 2)",
                  "let args = argument_origins()", "fold i in range(f(4))", "getn(pairs, pair_row(i))",
                  "fold j in range(i)", "getn(args, j)", "getn(args, i)")
-        # One mask per argument, one 16-cell row per parser frame. Each
+        # One shared 16-cell row per parser frame, including branch word 0. Each
         # function descriptor has three words for its 120 possible pairs.
         origins = s.number("argument_origins", f"add(#, sub(cell(8), {self.root}))")
         s.expect("compile", "sim_hooks()", "sim_bindings(cursor())", "set(1718788, 0)", "declarations(false)")

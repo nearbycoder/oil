@@ -1,4 +1,5 @@
 """Mutate temporary copies of the real layout sources and measure actual emitters."""
+import json
 from pathlib import Path
 import platform
 import shutil
@@ -31,6 +32,17 @@ class LayoutTests(unittest.TestCase):
         linux = tables["linux"]
         self.assertEqual(linux["ELF"].end, linux["range signatures"].start)
         self.assertEqual(linux["module delimiters"].end, linux["ELF"].start)
+        for target, areas in tables.items():
+            for name, first, end in [
+                ("current slice span", 1718794, 1718795),
+                ("live loan count", 1718795, 1718796),
+                ("decoded literal length", 1718796, 1718797),
+                ("local slice spans", 1719744, 1719808),
+                ("loan spans", 1719808, 1719872),
+            ]:
+                area = areas[name]
+                self.assertEqual((area.start, area.end), (first * CELL, end * CELL), (target, name))
+                self.assertIn("emit", area.phases)
         for target in ("linux", "macos-arm64", "macos-x64"):
             areas = tables[target]
             for name, first, end in [
@@ -78,6 +90,11 @@ class LayoutTests(unittest.TestCase):
             for start in ("1950192", "1950848"):
                 file.write_text(original.replace("1950800", start))
                 check(root)
+            # Leave the local spans in place and move all loan stack
+            # accesses up to the last possible start before the locals.
+            file.write_text(original.replace("1719808", "1719936"))
+            linux = check(root)[0].regions
+            self.assertEqual(linux["loan spans"].end, linux["locals"].start)
             file.write_text(original)
 
             def mutate(path, before, after, error):
@@ -121,6 +138,31 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "1990000", "1999488", "callback delimiter stack.*outside scratch")
             mutate(oil, "1994000", "1993512", "callback accumulator stack.*overlaps callback index")
             mutate(oil, "getn(1719680, slot)", "getn(1719681, slot)", "read_outcome")
+            mutate(oil, "1718794", "1718793", "current slice span.*overlaps last local read frame")
+            mutate(oil, "1718795", "1718794", "live loan count.*overlaps current slice span")
+            mutate(oil, "1718796", "1718800", "decoded literal length.*overlaps must-use state")
+            mutate(oil, "1719744", "1719743", "local slice spans.*overlaps false exclusions")
+            mutate(oil, "1719808", "1719807", "loan spans.*overlaps local slice spans")
+            mutate(oil, "1719808", "1719937", "locals.*overlaps loan spans")
+            mutate(oil, "put(1719744, index, 0)", "put(1719744, slot, 0)", "bind: expected")
+            mutate(oil, "sub(v, variable(0)) / 7", "sub(v, variable(0)) / 6", "read_name: expected")
+            mutate(oil, "put(1719744, slot,", "put(1719744, add(slot, 1),", "statements: expected")
+            mutate(oil, "put(1719808, cell(1718795),", "put(1719808, slot,", "statements: expected")
+            mutate(oil, "inc(1718795)", "inc(1718795); inc(1718795)", "statements: expected")
+            mutate(oil, "range(cell(1718795))", "range(add(cell(1718795), 1))", "overlaps_loan: expected")
+            mutate(oil, "set(1718795, 0)", "set(1718795, 1)", "header: expected")
+            mutate(oil, "save(13, cell(1718795))", "save(12, cell(1718795))", "block: expected")
+            mutate(oil, "set(1718795, f(13))", "set(1718795, f(12))", "end_block: expected")
+            mutate(oil, "put_cell(wrap_add(cell(8), k), x)", "put_cell(wrap_add(cell(8), 16), x)", "save: expected")
+            mutate(oil, "set(argument_origins(), cell(1718794))", "put(argument_origins(), 16, cell(1718794))",
+                   "save_bounds: expected")
+            mutate(oil, "!= cell(argument_origins())", "!= cell(arm_path())", "merge_bounds: expected")
+            mutate(oil, "f(14) < fnbase(cell(29)) &&", "f(14) <= fnbase(cell(29)) &&", "argument: expected")
+            mutate(oil, "n, span_operand(t)", "add(n, 1), span_operand(t)", "argument: expected")
+            for value, fn in [("n", "slice_span"), ("c", "overlapping_write")]:
+                mutate(oil, f"let {value} = getn(args, 2)", f"let {value} = getn(args, 16)", f"{fn}: expected")
+            mutate(oil, "cell(1718796)", "cell(1718797)", "span_operand: expected")
+            mutate(oil, "set(1718796, sub(", "set(1718797, sub(", "span_operand: expected")
             mutate(oil, "1970000", "1967383", "callback bits.*overlaps callback masks")
             mutate(oil, "getn(1970000, t / 64)", "getn(1970001, t / 64)", "call_dependency")
             mutate(oil, "parent >= 1729192", "parent >= 1729208", "arm paths.*overlaps call loans")
@@ -141,7 +183,11 @@ class LayoutTests(unittest.TestCase):
             mutate(stream, "clear_slots(1990000, 513)", "clear_slots(1990000, 512)", "clear_request")
             mutate(stream, "clear_slots(1994000, 513)", "clear_slots(1994000, 512)", "clear_request")
             mutate(stream, "clear_slots(1719616, 128)", "clear_slots(1719616, 127)", "clear_request")
+            mutate(stream, "clear_slots(1719616, 128)", "clear_slots(1719616, 129)", "clear_request")
             mutate(stream, "clear_slots(1718790, 4)", "clear_slots(1718790, 2)", "clear_request")
+            mutate(stream, "clear_slots(1718790, 4)", "clear_slots(1718790, 5)", "clear_request")
+            mutate(stream, "set(117, 1)", "set(117, 1); set(1718784, 1)", "review strict scratch reuse")
+            mutate(reuse, "header();", "set(8, BODY_ROOT);", "reuse_body: expected")
             mutate(reuse, "REPORT: u64 = 4130400", "REPORT: u64 = 4130327", "response.*overlaps")
             mutate(stream, "wrap_mul(4145000, 8)", "wrap_mul(4130600, 8)", "zero source.*overlaps response")
             mutate(stream, "wrap_mul(4130200, 8), 1024", "wrap_mul(4130201, 8), 1024", "clear_request")
@@ -172,6 +218,8 @@ class LayoutTests(unittest.TestCase):
             mutate(arrays, "= 4130732;", "= 4130731;", "FirstBox.*overlaps")
             mutate(arrays, "= 512;", "= 256;", "shape or edit bit width")
             mac = "targets/macos/"
+            mutate(mac + "literals.oil", "set(1718796,", "set(1718797,", "literal: expected")
+            mutate(mac + "literals.oil", "sub(cell(50), start)", "cell(50)", "literal: expected")
             mutate(mac + "runtime.oil", 'code("2f0080d2570000b4")', 'code("' + "aa" * 6001 + '")',
                    "template exceeds decoder capacity")
             mutate(mac + "literals.oil", "cell(51) < 15000", "cell(51) < 15001", "literal offsets.*overlaps")
@@ -189,6 +237,55 @@ class LayoutTests(unittest.TestCase):
 @unittest.skipUnless(platform.system() == "Linux" and platform.machine() in ("x86_64", "aarch64"),
                      "runtime probes require a Linux seed host")
 class EmitterTests(unittest.TestCase):
+    def check_spans(self, d, run):
+        main = "fn main()->unit needs{native,stdout}{"
+        full = "".join(f"borrow v{i}=packed_slice({i},1);" for i in range(64))
+        source = (main + full + 'print("a\\n")}').encode()
+        rows = [(i << 32) | 1 for i in range(64)]
+        for mode, length, local, loans in [
+            ("ordinary-spans", 42, [0] * 64, [42] * 64),
+            ("strict-spans", 2, rows, rows),
+        ]:
+            probe = run(d / "linux", mode, source=source)
+            self.assertEqual(list(map(int, probe.stdout.split())), [0, length, 42, *local, *loans, 42], mode)
+
+        # A sibling can write the retired inner span while the outer
+        # loan remains live. Nested calls must preserve the first arm.
+        siblings = ("borrow outer=packed_slice(80,1);"
+                    "if true {borrow inner=packed_slice(16,1);} else {print(packed_set(16,1))};")
+
+        def literal_write(start):
+            return (siblings + f"let s=if true {{packed_slice({start},1)}} else "
+                    f"{{subslice(packed_slice({start - 1},2),1,1)}};borrow v=s;"
+                    'let _discard_n=bytes_to_cells("a\\n",0,3);')
+
+        def nested(depth):
+            # Root, block, call and argument consume four of the 512 frames.
+            view = "(" * depth + "packed_slice(0,1)" + ")" * depth
+            return f"borrow v={view};print(packed_set(0,1))"
+
+        overlap = "write overlaps borrowed slice"
+        path = d / "spans.oil"
+        for body, error in [
+            (full + "print(packed_set(64,1))", None),
+            (full + "print(packed_set(63,1))", overlap),
+            (full + "borrow extra=packed_slice(64,1);", "too many local slots (limit 64)"),
+            (nested(508), overlap),
+            (nested(509), "nesting limit"),
+            (siblings + "print(packed_set(80,1))", overlap),
+            # The escaped literal writes two cells, despite capacity three.
+            (literal_write(8), overlap),
+            (literal_write(16), None),
+        ]:
+            path.write_text(main + body + "}")
+            for compiler in ("stage", "darwin"):
+                with self.subTest(compiler=compiler, body=body[-80:], expected=error):
+                    proc = run(d / compiler, "check", "--json", "--strict-borrows", "--must-use", path,
+                               status=2 if error else 0)
+                    report = json.loads(proc.stdout)
+                    self.assertEqual([issue["message"] for issue in report["diagnostics"]], [error] if error else [])
+        print("Verified 64 loan rows, ordinary reuse, nested frames and Linux/Darwin decoded lengths")
+
     def test_measured_sizes(self):
         host = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
         c = Compiler(ROOT)
@@ -230,6 +327,7 @@ class EmitterTests(unittest.TestCase):
             parts = [mac / f"{name}.oil" for name in ("sha256", "image", "stat", "redirect", "runtime")]
             run(stage, "build", before, mac / "literals.oil", after, *parts, driver,
                 HERE / "darwin.oil", "-o", d / "darwin")
+            self.check_spans(d, run)
             tiny = run(d / "darwin", source=b"fn main()->unit{}")
             prefix, names, count, site, end, saved = map(int, tiny.stdout.split())
             self.assertTrue(0 < site == saved < prefix < end <= 32768)
