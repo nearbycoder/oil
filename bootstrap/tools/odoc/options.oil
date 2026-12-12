@@ -6,7 +6,7 @@
 // 2924000..2924063 argv positions, 2925000..2941383 selection or diff flags.
 fn doc_help() -> unit needs { native, stdout } {
     write("{\"schema\":\"oil.doc.v1\",\"ok\":true,\"defaultScope\":\"exports\",\"formats\":[\"json\",\"markdown\"]");
-    write(",\"usage\":[\"odoc [--json | --markdown] [--all] [--name ID | --prefix ID | --effect ID] [--search TEXT] [--missing] [--require-docs] [--] [FILE ...]\"");
+    write(",\"usage\":[\"odoc [--json | --markdown] [--all] [--name ID | --prefix ID | --effect ID] [--signature TYPES->TYPE] [--search TEXT] [--missing] [--require-docs] [--] [FILE ...]\"");
     write(",\"odoc --diff [--json | --markdown] [--all] [--rename OLD NEW]... [--before-files N] [--] OLD... NEW...\"]");
     write(",\"limits\":{\"combinedBytes\":2097152,\"declarations\":16384,\"files\":16384,\"tokens\":524288,\"queryBytes\":256,\"renames\":64}");
     write(",\"coordinates\":{\"byteBase\":0,\"endExclusive\":true,\"spanUnit\":\"combined bytes\",\"lineBase\":1,\"columnBase\":1}");
@@ -81,7 +81,9 @@ fn doc_argument(flag: bytes) -> unit needs { native, args, stdout } {
         } else {
             if equal(flag, "--search") { query_text(arg(cell(6))) } else {
                 if equal(flag, "--rename") { rename_option() } else {
-                    if equal(flag, "--before-files") { old_file_count() } else { doc_error("usage") }
+                    if equal(flag, "--before-files") { old_file_count() } else {
+                        if equal(flag, "--signature") { signature_query(arg(cell(6))) } else { doc_error("usage") }
+                    }
                 }
             }
         }
@@ -111,7 +113,8 @@ fn in_scope(d: u64) -> bool needs { native } {
     get(d, 10) == 0 && (cell(40) != 0 || get(d, 8) == 1)
 }
 fn doc_selected(d: u64) -> bool needs { native } {
-    in_scope(d) && direct_selection(d) && (cell(46) == 0 || found_text(d))
+    in_scope(d) && direct_selection(d) && (cell(69) == 0 || signature_matches(d)) &&
+        (cell(46) == 0 || found_text(d))
 }
 
 fn has_text(d: u64) -> bool needs { native } {

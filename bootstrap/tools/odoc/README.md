@@ -19,6 +19,7 @@ bootstrap/seeds/oil-linux-x64 build \
   -o out/odoc
 out/odoc --help
 out/odoc --json --search digit bootstrap/lib/ascii.oil
+out/odoc --signature 'bytes,... -> result' bootstrap/lib/parse.oil
 out/odoc --markdown --name ascii_hex_value bootstrap/lib/ascii.oil
 out/odoc --all --effect fs bootstrap/oil.oil
 out/odoc --missing bootstrap/lib/{ascii,parse}.oil
@@ -46,9 +47,18 @@ a replacement character when rendered.
 | `--json` | Return a single JSON object. This is the default. |
 | `--markdown` | Emit Oil signatures, escaped comment text and numbered source locations. |
 | `--name ID`, `--prefix ID`, `--effect ID` | Choose at most one case-sensitive identifier selector. |
+| `--signature 'TYPES->TYPE'` | Require the positional parameter and return types. Combine with an identifier selector and text search. |
 | `--search TEXT` | Also require a substring in the name, argument names, types, effects or normalized documentation. ASCII comparisons ignore case. Other bytes match exactly. |
 | `--missing` | List only functions lacking documentation. The coverage totals still include all functions matching the search. |
 | `--require-docs` | Exit 1 if any matched function lacks a comment with a byte greater than ASCII space. |
+
+Quote the signature so the shell preserves the arrow and wildcards.
+A comma separates parameter types, `*` matches exactly one type and a final
+`...` before the arrow matches zero or more trailing parameters. For example,
+`'->unit'` selects zero-argument procedures, `'...,u64->*'` is invalid,
+`'...->bool'` finds predicates of any arity and `'bytes,*,...->*'` requires
+at least two arguments with `bytes` first. Identifiers match case exactly.
+Spaces and tabs between tokens are optional. The pattern limit is 256 bytes.
 
 The `oil.doc.v1` object contains `files`, `scope`, `functions`, `matched`
 and `coverage`. Each function records its name, visibility, parameters,

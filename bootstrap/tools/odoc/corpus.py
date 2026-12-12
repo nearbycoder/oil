@@ -38,6 +38,11 @@ for bundle in [["oil.oil"], project, ["lib/ascii.oil", "lib/parse.oil", "lib/hex
     api = json.loads(output("--all", *bundle))
     oracle = subprocess.check_output([compiler, "check", "--json", *bundle], timeout=15)
     assert json.loads(oracle)["count"] == len(api["functions"])
+    # Cross-check a positional type query against independently filtered
+    # signatures without using the query path to derive expected results.
+    actual = json.loads(output("--all", "--signature", "u64,...->bool", *bundle))
+    assert actual["functions"] == [f for f in api["functions"] if f["returns"] == "bool"
+                                   and f["parameters"] and f["parameters"][0]["type"] == "u64"]
     raw = b"\n".join(Path(p).read_bytes() for p in bundle)
     for f in api["functions"]:
         a, b = f["spans"]["returns"]

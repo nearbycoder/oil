@@ -84,6 +84,32 @@ for term, count in [("Enabled", 1), ("native", 1), ("U64", 2), ("choose", 1), ("
 assert docs(comments, "--search", "español")["matched"] == 1
 assert docs(comments, "--search", "two\n\nES")["matched"] == 1
 assert docs(b"", "--prefix", "ascii_", "--search", "both supported", "lib/ascii.oil")["matched"] == 1
+# Signature queries match types in order without searching documentation,
+# names or effects. The final ellipsis may consume zero types.
+typed = (b"// u64\nexport fn a()->unit{} export fn b(x:bytes)->u64{0} "
+         b"export fn c(n:u64, text:bytes)->u64{n} export fn d(n:U64)->u64{0} "
+         b"fn e(n:u64,a:bytes,b:bool)->bool needs{stdout}{b}")
+for pattern, expected in [
+    ("->unit", ["a"]), ("bytes->u64", ["b"]), ("u64->u64", []),
+    ("* -> *", ["b", "d"]), (" ... -> u64 ", ["b", "c", "d"]),
+    ("u64, * ,... -> *", ["c", "e"]),
+    ("u64,bytes,...->u64", ["c"]), ("U64 -> u64", ["d"]),
+    ("*,bytes, * -> bool", ["e"]), ("...->*", list("abcde")),
+]:
+    result = docs(typed, "--all", "--signature", pattern)
+    assert [f["name"] for f in result["functions"]] == expected
+assert docs(typed, "--signature", "...->bool")["matched"] == 0
+assert docs(typed, "--all", "--signature", "...->*", "--effect", "stdout", "--search", "bool")["matched"] == 1
+assert docs(typed, "--signature", "*->u64", "--missing", "--prefix", "d", "--require-docs", status=1)["matched"] == 1
+assert b"## `c`" in run(typed, "--markdown", "--signature", "u64,bytes->*")
+assert docs(typed, "--signature", (" " * 249) + " ->unit")["matched"] == 1
+sixteen = b"export fn all(" + b",".join(f"p{i}:u64".encode() for i in range(16)) + b")->unit{}"
+assert docs(sixteen, "--signature", ",".join(["u64"] * 16) + "->*")["matched"] == 1
+for pattern in ["", "u64", "u64, ...,bool->*", ",u64->*", "*,->*", "...*->*", "->...", "bool- >*", "->*x", "1->*",
+                "*," * 16 + "*->bool", " " * 254 + "->*"]:
+    assert docs(typed, "--signature", pattern, status=2)["error"]["code"] == "invalid_signature"
+assert docs(typed, "--signature", "->*", "--signature", "->*", status=2)["error"]["code"] == "duplicate_option"
+assert docs(typed, "--signature", "->*", "--diff", status=2)["error"]["code"] == "incompatible_options"
 overlap = b"// " + b"a" * 100000 + b"b\nexport fn f()->unit{}"
 assert docs(overlap, "--search", "A" * 255 + "b")["matched"] == 1
 assert docs(overlap, "--search", "A" * 255 + "c")["matched"] == 0
