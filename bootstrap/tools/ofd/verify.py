@@ -139,6 +139,22 @@ def unicode_names():
     ])
 
 
+def classes():
+    for name in ["abc", "abc123", "123", "café", "δ", "文", "٣", "a_b", "Q", "A",
+                 "M", "m", "4", "a", " ", "tab\t", "line\nbreak", "punct-uation", "%$!",
+                 "underscore_", "MIXED", "lower", "a1b", "abcDEF012", "βΩ", "汉字"]:
+        write(name)
+    compare([["-s", f"^[[:{kind}:]]+$"] for kind in [
+        "alnum", "alpha", "ascii", "blank", "cntrl", "digit", "graph", "lower",
+        "print", "punct", "space", "upper", "word", "xdigit", "^digit",
+    ]])
+    compare([
+        ["^[A-Z&&[^Q]]$"], ["-i", "^[a-z&&[^q]]+$"], ["^[a-z&&[a-c]]+$"],
+        ["-s", "^[[:alpha:]_[:digit:]]+$"], [r"^[\d_]+$"], [r"^[\w-]+$"],
+        ["^[[:digit:]$"], ["^[a-z&&[^abc]$"],
+    ])
+
+
 def formatting():
     for name in ["app/deep/x.tar.gz", "app/new\nline", "app/.env.local", "-dir/item",
                  "app/..item", "..item", "trailing.", "no-extension", ".env", "...item",
@@ -289,7 +305,7 @@ def benchmark():
 
 
 if __name__ == "__main__":
-    for check in [regular, matching, unicode_names, formatting, path_modes, roots, sizes, ignores, ordering, benchmark]:
+    for check in [regular, matching, unicode_names, classes, formatting, path_modes, roots, sizes, ignores, ordering, benchmark]:
         with TemporaryDirectory() as temp:
             origin = Path.cwd()
             try:

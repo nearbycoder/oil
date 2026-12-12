@@ -55,7 +55,7 @@ has a broader set of options. Timings for that command do not apply here.
   `-F` selects literal substring matching, `--exact` matches the full basename,
   and `-g` supports `?`, `*`, character ranges and brace alternatives. Add
   required patterns with `--and`. Regex searches support anchors, groups,
-  alternation, classes, escapes such as `\d`, and counted or unbounded
+  alternation, ASCII POSIX classes, class intersection, escapes such as `\d`, and counted or unbounded
   repetitions. A Thompson state machine visits each instruction at most
   once per input position. Regex and fixed-string matching use Unicode
   scalars. Globs use bytes and ASCII folding. Unicode properties include

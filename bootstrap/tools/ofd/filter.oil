@@ -217,46 +217,155 @@ fn shorthand(kind: u64, c: u64, ascii: bool) -> bool {
     hit == (positive == kind)
 }
 
-// Character classes refer to the checked, immutable pattern cells.
-fn class_end(first: u64, limit: u64, glob: bool) -> u64 needs { native } {
+// Classes use the immutable expression storage after compilation. Replace
+// POSIX names and the intersection operator with tags above U+10FFFF.
+fn posix_kind(name: bytes) -> u64 {
+    if equal(name, "alnum") { 1 } else {
+        if equal(name, "alpha") { 2 } else {
+            if equal(name, "ascii") { 3 } else {
+                if equal(name, "blank") { 4 } else {
+                    if equal(name, "cntrl") { 5 } else {
+                        if equal(name, "digit") { 6 } else {
+                            if equal(name, "graph") { 7 } else {
+                                if equal(name, "lower") { 8 } else {
+                                    if equal(name, "print") { 9 } else {
+                                        if equal(name, "punct") { 10 } else {
+                                            if equal(name, "space") { 11 } else {
+                                                if equal(name, "upper") { 12 } else {
+                                                    if equal(name, "word") { 13 } else {
+                                                        if equal(name, "xdigit") { 14 } else { 0 }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn posix_test(tag: u64, c: u64, sensitive: bool) -> bool {
+    let kind = tag & 31;
+    let digit = c >= 48 && c <= 57;
+    let up = c >= 65 && c <= 90;
+    let low = c >= 97 && c <= 122;
+    let alpha = low || up;
+    let graph = c >= 33 && c <= 126;
+    let hex = (c >= 65 && c <= 70) || (c >= 97 && c <= 102);
+    let hit = (kind == 1 && (alpha || digit)) || (kind == 2 && alpha) ||
+        (kind == 3 && c < 128) || (kind == 4 && (c == 9 || c == 32)) ||
+        (kind == 5 && (c < 32 || c == 127)) || (kind == 6 && digit) ||
+        (kind == 7 && graph) || (kind == 8 && (low || (!sensitive && up))) ||
+        (kind == 9 && (graph || c == 32)) || (kind == 10 && graph && !alpha && !digit) ||
+        (kind == 11 && ((c >= 9 && c <= 13) || c == 32)) ||
+        (kind == 12 && (up || (!sensitive && low))) ||
+        (kind == 13 && (alpha || digit || c == 95)) || (kind == 14 && (hex || digit));
+    hit != (tag >= 32)
+}
+
+fn compile_posix(at: u64, limit: u64) -> u64 needs { native } {
+    let first = wrap_add(at, 2);
+    let invert = first < limit && cell(first) == 94;
+    let start = if invert { wrap_add(first, 1) } else { first };
+    set(165, start);
+    while cell(165) < limit && cell(cell(165)) != 58 {
+        syntax(cell(cell(165)) < 128);
+        inc(165)
+    };
+    let stop = cell(165);
+    syntax(wrap_add(stop, 1) < limit && cell(wrap_add(stop, 1)) == 93);
+    let kind = posix_kind(bytes_from_cells(start, wrap_sub(stop, start)));
+    syntax(kind != 0);
+    set(at, wrap_add(if invert { 1114144 } else { 1114112 }, kind));
+    let next = wrap_add(stop, 2);
+    set(wrap_add(at, 1), next);
+    next
+}
+
+fn class_part_end(first: u64, limit: u64, glob: bool) -> u64 needs { native } {
     let invert = first < limit && (cell(first) == 94 || (glob && cell(first) == 33));
     let start = if invert { wrap_add(first, 1) } else { first };
     set(106, start);
-    while cell(106) < limit && (cell(106) == start || cell(cell(106)) != 93) {
+    set(166, 0);
+    while cell(106) < limit && cell(166) == 0 && (cell(106) == start || cell(cell(106)) != 93) {
         let p = cell(106);
-        if cell(p) == 92 { inc(106) } else {
-            if wrap_add(p, 2) < limit && cell(wrap_add(p, 1)) == 45 && cell(wrap_add(p, 2)) != 93 {
-                syntax(cell(p) <= cell(wrap_add(p, 2)));
-                set(106, wrap_add(p, 2))
+        let c = cell(p);
+        let next = cell(wrap_add(p, 1));
+        let after = cell(wrap_add(p, 2));
+        if !glob && c == 38 && next == 38 && after == 91 && wrap_add(p, 2) < limit {
+            syntax(p != start);
+            set(p, 1114200);
+            set(166, 1)
+        } else {
+            if !glob && c == 91 && next == 58 && wrap_add(p, 1) < limit {
+                set(106, compile_posix(p, limit))
+            } else {
+                if c == 92 { inc(106) } else {
+                    if wrap_add(p, 2) < limit && next == 45 && after != 93 {
+                        syntax(c <= after);
+                        set(106, wrap_add(p, 2))
+                    }
+                };
+                inc(106)
             }
-        };
-        inc(106)
+        }
     };
     syntax(cell(106) < limit);
-    wrap_add(cell(106), 1)
+    cell(106)
 }
 
-fn class_test(first: u64, byte: u64, sensitive: bool) -> bool needs { native } {
+fn class_end(first: u64, limit: u64, glob: bool) -> u64 needs { native } {
+    let p = class_part_end(first, limit, glob);
+    if cell(p) == 1114200 {
+        let stop = class_part_end(wrap_add(p, 3), limit, false);
+        let outer = wrap_add(stop, 1);
+        syntax(cell(stop) == 93 && outer < limit && cell(outer) == 93);
+        wrap_add(outer, 1)
+    } else { wrap_add(p, 1) }
+}
+
+fn class_part(first: u64, byte: u64, sensitive: bool) -> bool needs { native } {
     let invert = cell(first) == 94 || (cell(8) == 3 && cell(first) == 33);
     let start = if invert { wrap_add(first, 1) } else { first };
     set(113, start);
     set(114, 0);
-    while cell(113) == start || cell(cell(113)) != 93 {
+    while cell(113) == start || (cell(cell(113)) != 93 && cell(cell(113)) != 1114200) {
         let p = cell(113);
-        if cell(p) == 92 {
-            let escaped = cell(wrap_add(p, 1));
-            if byte == escaped || (!sensitive && fold_scalar(byte) == fold_scalar(escaped)) { set(114, 1) };
-            set(113, wrap_add(p, 2))
+        let lo = cell(p);
+        if lo >= 1114112 {
+            if posix_test(wrap_sub(lo, 1114112), byte, sensitive) { set(114, 1) };
+            set(113, cell(wrap_add(p, 1)))
         } else {
-            let range_pair = cell(wrap_add(p, 1)) == 45 && cell(wrap_add(p, 2)) != 93;
-            let hi = if range_pair { cell(wrap_add(p, 2)) } else { cell(p) };
-            let lo = cell(p);
-            let folded = fold_scalar(byte);
-            if (lo <= byte && byte <= hi) || (!sensitive && fold_scalar(lo) <= folded && folded <= fold_scalar(hi)) { set(114, 1) };
-            set(113, wrap_add(p, if range_pair { 3 } else { 1 }))
+            if lo == 92 {
+                let escaped = cell(wrap_add(p, 1));
+                let base = lower(escaped);
+                let special = cell(8) != 3 && (base == 100 || base == 119 || base == 115);
+                let hit = if special { shorthand(escaped, byte, false) } else {
+                    byte == escaped || (!sensitive && fold_scalar(byte) == fold_scalar(escaped))
+                };
+                if hit { set(114, 1) };
+                set(113, wrap_add(p, 2))
+            } else {
+                let range_pair = cell(wrap_add(p, 1)) == 45 && cell(wrap_add(p, 2)) != 93;
+                let hi = if range_pair { cell(wrap_add(p, 2)) } else { lo };
+                let folded = fold_scalar(byte);
+                if (lo <= byte && byte <= hi) || (!sensitive && fold_scalar(lo) <= folded && folded <= fold_scalar(hi)) { set(114, 1) };
+                set(113, wrap_add(p, if range_pair { 3 } else { 1 }))
+            }
         }
     };
     (cell(114) == 1) != invert
+}
+
+fn class_test(first: u64, byte: u64, sensitive: bool) -> bool needs { native } {
+    let hit = class_part(first, byte, sensitive);
+    let p = cell(113);
+    hit && (cell(p) != 1114200 || class_part(wrap_add(p, 3), byte, sensitive))
 }
 
 fn literal_op(c: u64, sensitive: bool) -> unit needs { native } {
