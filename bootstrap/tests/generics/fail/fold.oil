@@ -1,0 +1,5 @@
+fn select<A, B>(start: A, next: B) -> A {
+    fold i in range(1) with current = start { next }
+}
+
+fn main() -> unit {}

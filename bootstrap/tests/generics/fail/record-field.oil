@@ -1,0 +1,5 @@
+record Count(value: u64);
+
+fn box<T>(x: T) -> Count { Count(x) }
+
+fn main() -> unit {}

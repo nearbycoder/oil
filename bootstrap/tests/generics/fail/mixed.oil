@@ -1,0 +1,7 @@
+record Point(x: u64, y: u64);
+
+fn pick<T>(a: T, status: result<bool, bytes>, p: Point, b: T) -> T { b }
+
+fn main() -> unit {
+    let x = pick(true, ok(true), Point(1, 2), 42);
+}

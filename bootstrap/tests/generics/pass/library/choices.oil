@@ -1,0 +1,6 @@
+// Names of type variables are scoped to one function signature and body.
+fn second<Right, Left>(a: Left, b: Right) -> Right { b }
+
+fn last<Left, Right>(a: Left, b: Right) -> Right {
+    second(a, b)
+}

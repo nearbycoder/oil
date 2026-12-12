@@ -1,0 +1,12 @@
+use choices;
+
+fn main() -> unit needs { stdout } {
+    print(through(7, "selected"));
+    print(last(false, 17));
+    print(if second("first", true) { "second" } else { "first" })
+}
+
+fn through<Key_1, Payload2>(key: Key_1, payload: Payload2) -> Payload2 {
+    let selected: Payload2 = last(key, payload);
+    selected
+}

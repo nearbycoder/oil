@@ -1,0 +1,3 @@
+fn same<T>(x: T) -> bool { x == x }
+
+fn main() -> unit {}

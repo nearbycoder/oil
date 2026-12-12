@@ -1,0 +1,6 @@
+fn choose<T>(flag: bool, a: T, b: T) -> T { if flag { a } else { b } }
+
+fn main() -> unit {
+    let d = choose(false, 1, 0);
+    let x = 1 / d;
+}

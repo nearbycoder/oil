@@ -1,0 +1,21 @@
+// Each call has its own substitutions, including calls nested inside arguments.
+fn first<T, U>(a: T, b: U) -> T { a }
+
+fn keep<Left, Right>(a: Left, b: Right) -> Right {
+    let alias: Right = first(b, a);
+    first(alias, first(a, b))
+}
+
+fn select_middle<A, B, C>(x: A, y: B, z: C) -> B {
+    keep(first(z, x), first(first(y, y), keep(x, z)))
+}
+
+fn main() -> unit needs { stdout } {
+    print(first("left", first(0, true)));
+    print(first(9223372036854775808, first("ignored", false)));
+    print(keep("left", "right"));
+    print(select_middle(true, "middle", 42));
+    print(if select_middle("left", true, false) { "on" } else { "off" });
+    print(slice_len(select_middle(3, packed_slice(25, 21), "end")));
+    print(select_middle(0, keep(1, select_middle(2, 3, 4)), 5))
+}

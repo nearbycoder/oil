@@ -1,0 +1,24 @@
+// A generic value occupies one word even next to a multiword result, a
+// borrowed slice and a record. Only the chosen value leaves the function.
+record Bounds(minimum: u64, maximum: u64);
+
+fn main() -> unit needs { stdout } {
+    let limit = Bounds(2, 5);
+    let body = packed_slice(10, 3);
+    borrow view = body;
+    print(pick("yes", ok(true), view, limit, "no"));
+    print(pick(0, err("no flag"), view, limit, 18446744073709551615));
+    print(if pick(true, ok(true), subslice(view, 0, 1), limit, false) { "yes" } else { "short" });
+    print(slice_len(pick(body, ok(false), view, limit, packed_slice(99, 12))))
+}
+
+fn pick<Value>(yes: Value, enabled: result<bool, bytes>, borrow data: slice,
+               limit: Bounds, no: Value) -> Value {
+    let n = slice_len(data);
+    match enabled {
+        ok(on) {
+            if on && n >= limit.minimum && n <= limit.maximum { yes } else { no }
+        }
+        err(message) { no }
+    }
+}

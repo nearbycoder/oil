@@ -1,0 +1,5 @@
+fn identity<T>(value: T) -> T { value }
+
+fn stale(x: T) -> T { x }
+
+fn main() -> unit {}

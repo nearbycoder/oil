@@ -1,0 +1,3 @@
+fn box<T>(x: T) -> result { ok(x) }
+
+fn main() -> unit {}

@@ -1,0 +1,7 @@
+fn choose<T>(flag: bool, left: T, right: T) -> T { if flag { left } else { right } }
+
+fn main() -> unit needs { native } {
+    let data = packed_slice(0, 2);
+    borrow view = data;
+    let x = choose(false, data, view);
+}

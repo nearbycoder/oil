@@ -55,8 +55,9 @@ Each payload may be `u64`, `bool`, `bytes`, `slice`, a declared enum, or a
 record with one to seven fields. Records retain their field range checks.
 Nested results, direct range arguments such as `result<u64[1..=9], bool>`,
 `unit` and eight-field record payloads are rejected. Only the built-in
-result type takes parameters here. User-defined generic types and generic
-functions remain outside this subset. Exports, syscall adapters and deferred
+result type takes parameters here. [Generic functions](../generics/) can
+use concrete result types alongside their type parameters, but a result
+payload cannot itself be a type variable. Exports, syscall adapters and deferred
 effect handlers retain their existing numeric result interface.
 
 The first payload word stays in rax on x64 or x0 on ARM64. The result tag

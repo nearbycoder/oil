@@ -33,6 +33,7 @@ echo 'Reproduced both Linux seeds byte for byte using only the native Mac compil
 env -i "$previous" build hello.oil -o "$tmp/hello"
 sh verify-macos.sh "$tmp/hello"
 ../../tests/typed/run.sh "$previous"
+../../tests/generics/verify.sh
 sh tests/io/run.sh "$previous"
 env -i "$previous" build ../../tests/input/file.oil -o "$tmp/file"
 codesign --verify --strict "$tmp/file"

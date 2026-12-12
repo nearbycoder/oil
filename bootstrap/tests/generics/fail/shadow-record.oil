@@ -1,0 +1,5 @@
+record Point(x: u64);
+
+fn hide<Point>(x: Point) -> Point { x }
+
+fn main() -> unit {}

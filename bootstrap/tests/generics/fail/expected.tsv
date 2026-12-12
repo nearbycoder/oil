@@ -1,0 +1,67 @@
+argument.oil	type argument mismatch
+arithmetic.oil	expected u64
+arity.oil	invalid arguments
+binding.oil	binding type mismatch
+borrow-parameter.oil	borrow requires slice
+branch.oil	branches have different types
+compare.oil	invalid comparison
+concrete-argument.oil	invalid arguments
+concrete-range.oil	argument outside declared range
+condition.oil	expected bool
+conflict.oil	type argument mismatch
+constant-return.oil	return type mismatch
+defer.oil	expected u64 input
+double-comma.oil	expected identifier
+duplicate.oil	duplicate type parameter
+empty.oil	invalid type parameter
+enum.oil	invalid type argument
+explicit.oil	unknown binding
+export.oil	generic export
+field.oil	field access requires a record
+fifth.oil	too many type parameters
+fold.oil	fold type changed
+fourth.oil	type argument mismatch
+fresh-calls.oil	binding type mismatch
+generic-concrete.oil	type argument mismatch
+generic-conflict.oil	type argument mismatch
+generic-forward.oil	return type mismatch
+handler-input.oil	handler must accept u64 and one or two services and return result
+handler-service.oil	handler must accept u64 and one or two services and return result
+inferred-divisor.oil	possible division by zero
+last-argument.oil	type argument mismatch
+legacy-payload.oil	result requires a u64 payload
+loan-alias.oil	invalid type argument
+loan-concrete.oil	borrowed slice requires borrow parameter
+loan-forward.oil	invalid type argument
+loan-repeat.oil	invalid type argument
+loan-unused.oil	invalid type argument
+loan.oil	invalid type argument
+lowercase.oil	invalid type parameter
+missing-comma.oil	,
+missing-effect.oil	missing effect
+mixed.oil	type argument mismatch
+nested-conflict.oil	type argument mismatch
+nested-parameter.oil	,
+nested-result.oil	binding type mismatch
+one-field-record.oil	invalid type argument
+phantom-last.oil	unused type parameter
+phantom.oil	unused type parameter
+plan.oil	invalid argument
+record-field.oil	record field type mismatch
+record.oil	invalid type argument
+result-input.oil	invalid result payload type
+result-output.oil	invalid result payload type
+result.oil	invalid type argument
+return-only.oil	unused type parameter
+run.oil	wrong service type
+scope-next.oil	unknown type
+scope.oil	unknown type
+shadow-enum.oil	invalid type parameter
+shadow-record.oil	invalid type parameter
+slice-primitive.oil	type argument mismatch
+try.oil	try expects result
+typed-payload.oil	result payload type mismatch
+typed-result.oil	invalid type argument
+unit.oil	invalid argument
+unknown.oil	unknown type
+wrong-return.oil	return type mismatch

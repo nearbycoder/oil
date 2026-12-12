@@ -1,0 +1,3 @@
+fn reject<T>(value: T) -> result<u64, bytes> { err(value) }
+
+fn main() -> unit {}

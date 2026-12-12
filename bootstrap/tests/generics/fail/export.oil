@@ -1,0 +1,3 @@
+export fn discard<T>(value: T) -> unit {}
+
+fn main() -> unit {}

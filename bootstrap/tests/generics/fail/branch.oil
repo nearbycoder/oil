@@ -1,0 +1,3 @@
+fn wrong<T, U>(flag: bool, x: T, y: U) -> T { if flag { x } else { y } }
+
+fn main() -> unit {}

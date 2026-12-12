@@ -11,6 +11,11 @@ read-only access. Do not return a loan, store it in a result or call slice_put
 through it. Other aliases can still change the underlying bytes. See
 bootstrap/examples/frames for a complete locked package. Run
 bootstrap/tools/oproject/oproject test bootstrap/examples/frames from the root.
+For a shared implementation, declare fn pick<T>(a: T, b: T, left: bool) -> T
+{ if left { a } else { b } }. Call pick(1, 2, true) or pick("a", "b", false).
+Declare one to four type parameters, each used directly in an input.
+Types are inferred from arguments and must agree at every occurrence.
+Use u64, bool, bytes or an unborrowed slice. Keep result payloads concrete.
 
 The examples and commands below target the reference toolchain unless noted.
 

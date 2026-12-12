@@ -1,0 +1,5 @@
+fn fetch(n: u64, enabled: bool) -> result { ok(n) }
+
+fn invoke<T>(x: T) -> result { run(defer(fetch, 1), x) }
+
+fn main() -> unit {}

@@ -1,0 +1,3 @@
+fn get_length<T>(x: T) -> u64 { slice_len(x) }
+
+fn main() -> unit {}

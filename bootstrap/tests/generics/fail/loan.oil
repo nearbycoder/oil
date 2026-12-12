@@ -1,0 +1,6 @@
+fn identity<T>(value: T) -> T { value }
+
+fn main() -> unit needs { native } {
+    borrow view = packed_slice(0, 2);
+    let x = identity(view);
+}

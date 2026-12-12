@@ -1,0 +1,5 @@
+enum Flag { Ready(bool) }
+
+fn hide<Flag>(x: Flag) -> Flag { x }
+
+fn main() -> unit {}

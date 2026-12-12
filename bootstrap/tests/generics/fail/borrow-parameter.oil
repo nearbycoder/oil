@@ -1,0 +1,3 @@
+fn alias<T>(borrow x: T) -> T { x }
+
+fn main() -> unit {}

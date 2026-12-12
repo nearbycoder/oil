@@ -1,0 +1,5 @@
+fn log<T>(value: T) -> T needs { stdout } { print(0); value }
+
+fn main() -> unit {
+    let x = log("hi");
+}

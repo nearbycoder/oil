@@ -1,0 +1,5 @@
+fn take<T>(value: T, n: u64[1..=3]) -> T { value }
+
+fn main() -> unit {
+    let x = take("value", 4);
+}

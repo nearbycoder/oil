@@ -1,0 +1,29 @@
+// Calls before the declaration use the same body with four argument types.
+fn main() -> unit needs { native, stdout } {
+    let high = 18446744073709551615;
+    print(choose(false, high, 0));
+    print(choose(choose(true, true, false), high, 0));
+    print(choose(false, "wrong", choose(false, "", "Oil")));
+    print(len(choose(true, "", "unused")));
+    print(if choose(false, true, false) { "wrong" } else { "off" });
+
+    let page = packed_slice(64, 16);
+    let head = subslice(page, 0, 4);
+    let tail = subslice(page, 12, 4);
+    let selected = choose(false, head, tail);
+    let saved = slice_put(selected, 2, 255);
+    report(slice_get(page, 14));
+    report(slice_get(page, 2));
+    print(slice_len(choose(true, subslice(page, 16, 0), head)))
+}
+
+fn choose<T>(flag: bool, a: T, b: T) -> T {
+    if flag { a } else { b }
+}
+
+fn report(reading: result) -> unit needs { stdout } {
+    match reading {
+        ok(value) { print(value) }
+        err(code) { write("read error "); print(code) }
+    }
+}

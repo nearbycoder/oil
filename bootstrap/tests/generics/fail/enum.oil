@@ -1,0 +1,7 @@
+enum State { Ready(u64), Pending(bool) }
+
+fn identity<T>(value: T) -> T { value }
+
+fn main() -> unit {
+    let x = identity(State.Ready(1));
+}

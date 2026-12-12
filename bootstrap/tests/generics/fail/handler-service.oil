@@ -1,0 +1,5 @@
+fn fetch<T>(n: u64, service: T) -> result { ok(n) }
+
+fn main() -> unit {
+    let task = defer(fetch, 1);
+}

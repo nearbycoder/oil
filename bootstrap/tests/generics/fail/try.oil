@@ -1,0 +1,3 @@
+fn unwrap<T>(x: T) -> result { let n = try x; ok(n) }
+
+fn main() -> unit {}

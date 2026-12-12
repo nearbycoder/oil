@@ -1,0 +1,3 @@
+fn wrong<T, U>(x: T, y: U) -> T { let other: T = y; x }
+
+fn main() -> unit {}

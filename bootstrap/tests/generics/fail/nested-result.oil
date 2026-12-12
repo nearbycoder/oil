@@ -1,0 +1,7 @@
+fn first<T, U>(left: T, right: U) -> T { left }
+
+fn identity<T>(value: T) -> T { value }
+
+fn main() -> unit {
+    let x: u64 = first(identity(false), identity(1));
+}

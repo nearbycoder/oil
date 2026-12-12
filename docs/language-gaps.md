@@ -10,15 +10,15 @@ which types, fields, effects and branches are missing.
 The [original assessment](https://github.com/nearbycoder/oil/tree/7f9f3da90a5c30565fbdd03814a6da274a0c41b7)
 found seven disagreements in thirteen small checker probes. The current
 compilers agree on those thirteen, enums and rejecting an escaped loan.
-The self-hosted seeds also accept borrowed slice parameters and typed
-results. The reference checker rejects both forms. The [portable
+The self-hosted seeds also accept borrowed slice parameters, typed
+results and generic functions. The reference checker rejects these forms. The [portable
 tests](../bootstrap/tests/portable/) check actual outputs as well as
 acceptance and rejection.
 
 | Phase | Working now | Next acceptance test |
 |---|---|---|
 | 1. Common language | [Records and multi-file tests](../bootstrap/tests/records/), [forward calls](../bootstrap/tests/forward/), ranges and loops on Linux and the reference compiler | Keep nominal types intact across modules with private names and aliases. |
-| 2. Types and failures | [Typed results and propagation](../bootstrap/tests/typed/), exhaustive matches and [checked signed arithmetic](../bootstrap/lib/int/) | Pass a record as an enum payload and infer type parameters in a user-defined generic function. |
+| 2. Types and failures | [Typed results](../bootstrap/tests/typed/), [inferred generic functions](../bootstrap/tests/generics/), exhaustive matches and [checked signed arithmetic](../bootstrap/lib/int/) | Pass a record as an enum payload and preserve its type through a generic function. |
 | 3. Memory | [Read-only slice borrows](../bootstrap/tests/borrows/) reject writes and escapes. [Generational ownership](../bootstrap/lib/owned/) checks shared and exclusive loans at runtime. | Reject writes through other aliases and access after an arena reset. |
 | 4. Effects | [Two services](../bootstrap/tests/services/) and a [reactor](../bootstrap/lib/reactor/) for up to 16 nonblocking clients on Linux | Use typed service errors and prove cleanup on cancellation. |
 | 5. Platforms | Linux x64, Linux ARM64 and [Apple silicon](../bootstrap/targets/macos/) self-host. [Wasm](../bootstrap/targets/wasm/) and [Windows](../bootstrap/targets/windows/) preserve full-width results. | Port nominal types, typed results and borrows to Windows and standalone Wasm. Rebuild the compiler on Windows. |
@@ -55,6 +55,8 @@ program here passed checking only.
 | Typed result | Reject | Accept | Accept |
 | Borrowed slice | Reject | Accept | Accept |
 | Borrow escape | Reject | Reject | Reject |
+| Generic function | Reject | Accept | Accept |
+| Generic mismatch | Reject | Reject | Reject |
 | Signed integer | Reject | Reject | Reject |
 | Float | Reject | Reject | Reject |
 
@@ -98,7 +100,7 @@ release test. The examples name observable behavior, independent of syntax.
 | One language | Linux shares a parser and checker between CPUs. Wasm and Windows have separate subsets. | Define one grammar, typed representation and capability table. Run the same success and rejection corpus across targets, with an explicit diagnostic for unavailable OS features. |
 | Modules | Both compilers resolve sibling imports and forward calls in one shared namespace. | Add visibility and module aliases. Allow two modules to each define a private `parse` and compile identically when input order changes. |
 | Records and variants | Linux and the reference compiler support immutable scalar records, enums and exhaustive matches. | Add nested records, tuples, multi-field variants and destructuring. Add an event variant and report every incomplete handler. |
-| Generics and errors | The self-hosted [decoder](../bootstrap/tests/typed/pass/decoder.oil) returns a record or a named error with a byte offset. `try` propagates a matching error type. | Support nested results, optional values, generic containers and constrained functions. Infer both type arguments across a call. |
+| Generics and errors | The self-hosted [decoder](../bootstrap/tests/typed/pass/decoder.oil) returns a record or a named error with a byte offset. `try` propagates a matching error type. Functions infer up to four independent type arguments from scalars and ordinary slices. | Support nested results, optional values, generic containers and constrained functions. Preserve types inside `result<T, E>`. |
 | Numbers and binary layout | The seed names `u64`, `bool`, `unit`, `bytes`, `slice` and `result`. Libraries provide [fixed point](../bootstrap/lib/fixed/) and [signed operations](../bootstrap/lib/int/). | Add fixed-width signed and unsigned integers, floats, checked casts, arrays, alignment, endianness and explicit overflow policy. Decode a signed image offset and reject a narrowing conversion that loses data. Define NaN and rounding behavior separately. |
 | Functions and control flow | Direct calls, immutable bindings, loops, folds and static effect handlers work. Recursive cycles are rejected. | Add typed function values, safe captures, controlled local updates, early exit and an explicit recursion policy. Pass a callback through a widget without losing its effect requirements or capturing expired memory. |
 | Memory and lifetimes | [Scoped read-only views](../bootstrap/tests/borrows/), [bounded arenas](../bootstrap/lib/arena/), packed storage and [collections](../bootstrap/lib/collections/) work. Callers coordinate workspace offsets. | Introduce typed slices, unique mutable access, owned buffers, explicit allocators, safe arena reset and cleanup on every exit. Reject mutation through a different alias while a loan is live and reads after reset. Test allocation failure without aborting the caller. |
@@ -126,7 +128,7 @@ release test. The examples name observable behavior, independent of syntax.
    Port nominal types to the standalone Wasm generator and support private module names. Keep
    negative tests for cycles, field types, arithmetic and effects. Preserve
    byte-identical self-rebuilds on both Linux targets.
-2. **Make invalid application states hard to express.** Add generic functions,
+2. **Make invalid application states hard to express.** Add generic containers,
    optionals and record payloads for tagged variants.
    Convert one Notes operation from numeric codes to a typed response.
 3. **Make storage and callbacks safe.** Add the numeric widths, typed arrays,

@@ -1,0 +1,5 @@
+fn fourth<A, B, C, D>(a: A, b: B, c: C, d: D, e: D) -> D { d }
+
+fn main() -> unit {
+    let x = fourth(1, true, "c", false, 5);
+}

@@ -1,0 +1,5 @@
+fn wrong<T>(x: T) -> T { true }
+
+fn main() -> unit {
+    let x = wrong(true);
+}

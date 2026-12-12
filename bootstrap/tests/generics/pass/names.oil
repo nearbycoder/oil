@@ -1,0 +1,18 @@
+// Function names, value bindings and type variables resolve independently.
+fn Label(n: u64) -> u64 { wrap_add(n, 1) }
+
+fn mark<Label>(text: bytes, Label: Label) -> Label needs { stdout } {
+    let saved: Label = Label;
+    write(text);
+    print(Label(0));
+    saved
+}
+
+fn first<Label, Other>(a: Label, b: Other) -> Label { a }
+
+fn main() -> unit needs { stdout } {
+    // Even a discarded generic argument runs its effects exactly once.
+    print(first(mark("left ", 7), mark("right ", "unused")));
+    print(mark("outer ", mark("inner ", "result")));
+    print(Label(99))
+}

@@ -1,0 +1,5 @@
+fn leak(borrow view: slice) -> slice { identity(view) }
+
+fn identity<T>(value: T) -> T { value }
+
+fn main() -> unit {}

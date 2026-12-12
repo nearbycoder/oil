@@ -1,0 +1,5 @@
+fn choose<T>(flag: bool, left: T, right: T) -> T { if flag { left } else { right } }
+
+fn wrong<T, U>(x: T, y: U) -> T { choose(false, x, y) }
+
+fn main() -> unit {}

@@ -1,0 +1,5 @@
+fn number(x: u64) -> u64 { x }
+
+fn convert<T>(x: T) -> u64 { number(x) }
+
+fn main() -> unit {}

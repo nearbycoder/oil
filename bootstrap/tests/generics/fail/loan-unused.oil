@@ -1,0 +1,6 @@
+fn first<T, U>(x: T, ignored: U) -> T { x }
+
+fn main() -> unit {
+    borrow view = packed_slice(0, 2);
+    let x = first(false, view);
+}

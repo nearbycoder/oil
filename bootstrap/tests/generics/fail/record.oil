@@ -1,0 +1,7 @@
+record Point(x: u64, y: u64);
+
+fn identity<T>(value: T) -> T { value }
+
+fn main() -> unit {
+    let x = identity(Point(1, 2));
+}

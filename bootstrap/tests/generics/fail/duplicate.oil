@@ -1,0 +1,3 @@
+fn duplicate<T, U, T>(x: T, y: U) -> T { x }
+
+fn main() -> unit {}

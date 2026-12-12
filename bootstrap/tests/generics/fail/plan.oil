@@ -1,0 +1,7 @@
+fn fetch(n: u64, enabled: bool) -> result { ok(n) }
+
+fn identity<T>(value: T) -> T { value }
+
+fn main() -> unit {
+    let x = identity(defer(fetch, 1));
+}

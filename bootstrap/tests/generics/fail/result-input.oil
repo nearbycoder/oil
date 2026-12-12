@@ -1,0 +1,3 @@
+fn hide<T>(x: T, y: result<T, bytes>) -> T { x }
+
+fn main() -> unit {}

@@ -119,8 +119,13 @@ The self-build requires only a seed, Oil source and a Linux kernel.
 * [Typed results](tests/typed/) such as `result<Point, ParseError>` let a
   parser return a record or a named error. A `try` binding propagates the
   exact error type within its block. Each payload can hold up to seven
-  words. Bare `result` means `result<u64, u64>`. General user-defined
-  generics are still unsupported.
+  words. Bare `result` means `result<u64, u64>`.
+* [Generic functions](tests/generics/) can declare up to four types.
+  For example, `fn choose<T>(flag: bool, a: T, b: T) -> T { if flag { a } else { b } }`
+  works for `u64`, `bool`, `bytes` and ordinary `slice` arguments. The compiler
+  infers each type from the inputs and checks a single body. Generic types,
+  constraints and nested type arguments such as `result<T, Error>` remain
+  unsupported. A borrowed slice cannot bind to a type parameter.
 * [Read-only borrows](tests/borrows/) use `borrow data = buffer;` or
   `fn size(borrow data: slice) -> u64 { slice_len(data) }`. The checker
   follows aliases and subslices and rejects writes or escapes through
@@ -205,7 +210,8 @@ fn main() -> unit needs { stdout } {
 [Records](examples/records/) and [enums](../examples/variants.oil)
 can cross internal calls, return from a branch or accumulate in a fold.
 The Linux seeds support 256 nominal types combined, eight fields or
-variants per type and 8,192 uses of nominal types as function parameters.
+variants per type and a shared limit of 8,192 function parameters that
+require a nominal type, specialized result or type variable.
 Names of types and variants start with an uppercase letter. Exported
 signatures cannot expose nominal types. Nested payloads and whole-value
 equality remain unsupported.

@@ -1,0 +1,7 @@
+fn identity<T>(value: T) -> T { value }
+
+fn choose<T>(flag: bool, left: T, right: T) -> T { if flag { left } else { right } }
+
+fn main() -> unit {
+    let x = choose(true, identity("a"), identity(false));
+}

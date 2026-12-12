@@ -29,13 +29,15 @@ PROBES = {
     "Typed result": "record Point(x:u64); fn point()->result<Point,bytes>{ok(Point(1))} fn main()->unit{}",
     "Borrowed slice": "fn size(borrow data:slice)->u64{slice_len(data)} fn main()->unit{}",
     "Borrow escape": "fn escape(borrow data:slice)->result<slice,bool>{ok(data)} fn main()->unit{}",
+    "Generic function": "fn keep<T,U>(x:T,y:U)->T{x} fn main()->unit{let answer:u64=keep(42,true);}",
+    "Generic mismatch": "fn pick<T>(x:T,y:T)->T{x} fn main()->unit{let answer=pick(42,true);}",
     "Signed integer": "fn identity(x:i32) -> i32 { x } fn main() -> unit {}",
     "Float": "fn identity(x:f32) -> f32 { x } fn main() -> unit {}",
 }
 COMMON = {
     "Guarded division": True, "Unguarded division": False, "Undeclared stdout": False,
     "Sibling import": True, "Forward call": True, "Direct recursion": False,
-    "Borrow escape": False,
+    "Borrow escape": False, "Generic mismatch": False,
     "Record": True, "Enum": True, "Full-width success": True,
     "Range parameter": True, "While loop": True, "Try binding": True,
 }

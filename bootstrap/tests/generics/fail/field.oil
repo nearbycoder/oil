@@ -1,0 +1,5 @@
+record Box(value: u64);
+
+fn inspect<T>(x: T) -> u64 { x.value }
+
+fn main() -> unit {}

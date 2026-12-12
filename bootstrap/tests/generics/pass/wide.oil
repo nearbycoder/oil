@@ -1,0 +1,13 @@
+// All 16 argument words are live. The last type variable is declared first.
+// A call with a different permutation changes every inferred type.
+fn main() -> unit needs { stdout } {
+    let s = packed_slice(9, 42);
+    print(wide(1, true, s, "a", 2, false, s, "b", 3, true, s, "c", 4, false, s, "d"));
+    print(wide(false, s, "a", 1, true, s, "b", 2, false, s, "c", 3, true, s, "d", 18446744073709551615));
+    print(slice_len(wide("a", 1, true, s, "b", 2, false, s, "c", 3, true, s, "d", 4, false, s,)))
+}
+
+fn wide<D, C, B, A,>(a: A, b: B, c: C, d: D, e: A, f: B, g: C, h: D,
+                     i: A, j: B, k: C, l: D, m: A, n: B, o: C, p: D) -> D {
+    p
+}

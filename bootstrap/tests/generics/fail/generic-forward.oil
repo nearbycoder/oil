@@ -1,0 +1,5 @@
+fn reverse<A, B>(x: A, y: B) -> A { first(y, x) }
+
+fn first<T, U>(left: T, right: U) -> T { left }
+
+fn main() -> unit {}

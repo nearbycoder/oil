@@ -1,0 +1,6 @@
+fn identity<T>(value: T) -> T { value }
+
+fn main() -> unit {
+    let first = identity(7);
+    let second: u64 = identity(true);
+}

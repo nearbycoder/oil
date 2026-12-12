@@ -1,0 +1,3 @@
+fn noop<T>() -> unit {}
+
+fn main() -> unit {}

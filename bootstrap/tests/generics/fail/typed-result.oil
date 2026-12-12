@@ -1,0 +1,6 @@
+fn identity<T>(value: T) -> T { value }
+
+fn main() -> unit {
+    let status: result<bool, bytes> = ok(true);
+    let x = identity(status);
+}

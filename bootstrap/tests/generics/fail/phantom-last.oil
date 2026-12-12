@@ -1,0 +1,3 @@
+fn keep<T, U, V, W,>(a: T, b: U, c: V) -> T { a }
+
+fn main() -> unit {}

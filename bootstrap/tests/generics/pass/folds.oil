@@ -1,0 +1,20 @@
+fn alternate<Item>(n: u64, start: Item, other: Item) -> Item {
+    fold i in range(n) with current = start {
+        let next: Item = if i % 2 == 0 { other } else { start };
+        choose(i == 0, next, choose(i % 3 == 0, current, next))
+    }
+}
+
+fn choose<T>(flag: bool, a: T, b: T) -> T {
+    if flag { a } else { b }
+}
+
+fn main() -> unit needs { stdout } {
+    for n in range(6) {
+        print(alternate(n, "a", "b"))
+    };
+    print(alternate(0, 18446744073709551615, 0));
+    print(alternate(13, 0, 9223372036854775808));
+    print(if alternate(10, true, false) { "on" } else { "off" });
+    print(slice_len(alternate(5, packed_slice(1, 7), packed_slice(8, 12))))
+}
