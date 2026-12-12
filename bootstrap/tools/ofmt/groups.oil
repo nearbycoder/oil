@@ -35,17 +35,22 @@ fn opener(depth: u64) -> u64 needs { native } {
     cell(wrap_add(63, depth))
 }
 
-// Angle groups follow a function declaration name or an annotated result.
-// Inside expressions, result < n and f < n remain comparisons. Keep the
-// lexer's >= token intact when it closes an annotation before assignment.
+// Functions and records declare type parameters. Record instances and
+// results take arguments in annotations. A constructor infers them, so
+// comparisons in its labeled fields stay ordinary expressions.
 fn angle_delimiter(i: u64, k: u64, depth: u64) -> u64 needs { native } {
-    let before = cell(7);
-    let annotation = (kind(before) == 58 && partner(before) == 0) ||
-        (kind(before) == 259 && source_byte(start_of(before)) == 45);
-    let parameters = depth == 0 && kind(cell(6)) == 256 && is_word(before, "fn");
-    if k == 60 && (parameters || (annotation && is_word(cell(6), "result"))) {
-        261
+    if k == 60 && kind(cell(6)) == 256 {
+        let before = cell(7);
+        let annotation = (kind(before) == 58 && partner(before) == 0) ||
+            (kind(before) == 259 && source_byte(start_of(before)) == 45);
+        let parameters = depth == 0 && (is_word(before, "fn") || is_word(before, "record"));
+        if parameters || annotation || (depth != 0 && kind(opener(depth)) == 261) {
+            261
+        } else {
+            k
+        }
     } else {
+        // Keep the lexer's >= token intact before a binding initializer.
         if depth != 0 && kind(opener(depth)) == 261 && source_byte(start_of(i)) == 62 {
             262
         } else {
@@ -84,6 +89,11 @@ fn measure(depth: u64, i: u64, k: u64) -> unit needs { native } {
         if c == 38 || c == 124 {
             add_to(wrap_add(1000000, i), 72057594037927936)
         }
+    };
+    // An arm guard follows a parenthesized binding. The last three
+    // non-comment tokens are '(', the binding and ')'.
+    if k == 256 && kind(cell(6)) == 41 && kind(cell(9)) == 40 && is_word(i, "if") {
+        add_to(wrap_add(1000000, i), 72057594037927936)
     };
     add_to(8, width(i));
     if opening(k) {
@@ -162,7 +172,7 @@ fn groups() -> unit needs { native, stdout } {
                 add_to(metadata(i), 2097152)
             };
             // Keep type annotations in declarations and bare parameter
-            // fragments. A generic function's parameter list follows '>'.
+            // fragments. Generic declarations have a '>' before '('.
             if k == 40 && depth == 0 &&
                 (kind(cell(6)) != 256 || is_word(cell(7), "record") || is_word(cell(7), "fn")) {
                 add_to(metadata(i), 268435456)

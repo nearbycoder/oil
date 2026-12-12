@@ -72,6 +72,9 @@ def verify(command):
     case(b"Point(y:Point(. .p).y, // base\n. // keep\n. (q),).x", "--width", "40", "--crlf")
     case(b"record Packet(u8:u8 [1 ..=127],count:u16,length:u32);Packet(u8:p .u8,. .p).count",
          "--width", "40", "--crlf")
+    case(b"record Pair < T >(x:T,y:T);let p:Pair<u64>=Pair(1,2);"
+         b"match e{E.V(n)if n<p.y{Pair(x:n,. .p)}E// fallback\n.V(n){p}}",
+         "--width", "40", "--crlf")
     case(b"P(.. = x)")
     case(b"x" * (2**21 - 1))  # Seven-digit offset, exact-fit formatted result.
     case(b"f(a,b); " * 4000, "--crlf")  # Several 64 KiB output buffers.

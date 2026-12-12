@@ -52,7 +52,7 @@ fn capabilities(after: u64) -> u64 needs { native } {
     }
 }
 
-// Include the return type's bounds or result payloads, capabilities
+// Include the return type's bounds or type arguments, capabilities
 // and opening brace. A comment ends the line.
 fn signature_tail(arrow: u64) -> u64 needs { native } {
     let result_type = wrap_add(arrow, 1);
@@ -149,6 +149,16 @@ fn closes_block(i: u64, k: u64) -> bool needs { native } {
     (k == 125 && !effect(i)) || (closing(k) && expanded(i))
 }
 
+// A comment can separate an enum name from its variant dot. Keep the
+// name on a fresh arm line even when the dot must follow the comment.
+fn variant_follows(i: u64) -> bool needs { native } {
+    set(3, wrap_add(i, 1));
+    while kind(cell(3)) == 258 {
+        add_to(3, 1)
+    };
+    kind(cell(3)) == 46
+}
+
 fn structural_breaks(
     i: u64,
     depth: u64,
@@ -171,7 +181,7 @@ fn structural_breaks(
             2
         } else {
             let arm = at_end && k == 256 &&
-                (is_word(i, "err") || is_word(i, "ok") || kind(wrap_add(i, 1)) == 46);
+                (is_word(i, "err") || is_word(i, "ok") || variant_follows(i));
             let statement = opens_block(prev, prior) || prior == 59 || arm;
             let separator = prior == 44 && expanded(partner(prev));
             if separator || statement || prior == 258 || k == 258 {
@@ -211,7 +221,7 @@ fn wrap_condition(i: u64, indent: u64) -> bool needs { native } {
     while cell(18) <= cell(4) && cell(19) <= cell(22) {
         let j = cell(18);
         let k = kind(j);
-        if logical(j) || k == 123 || closing(k) || k == 44 || k == 59 || k == 258 {
+        if condition_break(j) || k == 123 || closing(k) || k == 44 || k == 59 || k == 258 {
             if k != 258 && k != 125 {
                 if space_before(j) {
                     add_to(19, 1)
@@ -243,7 +253,7 @@ fn pending_operand(i: u64) -> bool needs { native } {
     let k = kind(i);
     k == 259 || k == 263 || k == 33 || k == 37 || k == 38 || k == 42 || k == 43 || k == 45 ||
         k == 46 || k == 47 || k == 60 || k == 61 || k == 62 || k == 94 || k == 124 ||
-        (k == 256 && propagates(i)) || (k == 262 && width(i) == 2) ||
+        (k == 256 && (propagates(i) || condition_break(i))) || (k == 262 && width(i) == 2) ||
         (k == 58 && partner(i) != 0)
 }
 
@@ -261,7 +271,8 @@ fn layout() -> unit needs { native, stdout } {
         if t != 0 {
             let n = line_count(i, indent, k, closer);
             if n != 0 {
-                if k == 46 || (pending_operand(cell(6)) && !closer) {
+                if k == 46 || (k == 256 && condition_break(i)) ||
+                    (pending_operand(cell(6)) && !closer) {
                     newline(n, wrap_add(indent, 1));
                     set(20, 1)
                 } else {
@@ -269,7 +280,7 @@ fn layout() -> unit needs { native, stdout } {
                     set(20, continuation_indent(i))
                 }
             } else {
-                if logical(t) && k != 258 && wrap_condition(i, indent) {
+                if condition_break(t) && k != 258 && wrap_condition(i, indent) {
                     newline(1, wrap_add(indent, 1));
                     set(20, 1)
                 } else {

@@ -1,6 +1,6 @@
 // Keep packed input and pending output disjoint. Cell 0 stores the input
 // length, cell 1 the lexer cursor and cell 2 the output length, all in bytes.
-// Cells 3..5 track the current read or comment, token count and line gap.
+// Cells 3..5 track reads or trivia lookahead, token count and line gap.
 // Cells 6..9 hold group state, 12 the line start and 13 JSON mode.
 // Cells 14..17 track comparisons and coordinates, 18..20 continuations.
 // Cells 21..24 hold the argument cursor, target width, check and CRLF flags.

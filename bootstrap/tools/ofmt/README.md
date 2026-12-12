@@ -116,15 +116,20 @@ the full source and layout.
 - Keep enum payloads attached to their variants, as in `Move(Point)`,
   `Data(bytes)` and `Region(slice)`. Put each variant on its own line
   when the indented list exceeds the target width or contains comments.
+- Start each match arm on a new line. Keep an enum guard with its
+  binding, as in `Value.Number(n) if n != 0 {`. Long predicates can wrap
+  after `if`, `&&` or `||`. Keep guarded arms and fallbacks in source order.
 - Preserve `u8`, `u16`, `u32` and `u64` as written. Attach explicit bounds
   to the type in fields, parameters, bindings and return values, as in
   `u8[1..=127]` or `u64[0..=255]`. Treat `..=` as a single operator.
   A comment inside the brackets moves the bounds onto indented lines.
   The same words can also be ordinary identifiers, as in `u16(packet.u8)`.
-- Attach type parameters to the function name and value parameter list,
-  as in `fn first<T, U>(a: T, b: U) -> T`. Preserve an optional trailing
-  comma and wrap the two lists independently. Calls use ordinary argument
-  syntax, so `first(1, true) < 2` keeps comparison spacing.
+- Attach type parameters to the function or record name, as in
+  `fn first<T, U>(a: T, b: U) -> T` or `record Pair<T>(x: T, y: T);`.
+  Preserve an optional trailing comma and wrap the two lists independently.
+  Keep type arguments together in annotations such as `let p: Pair<u64> = Pair(1, 2);`.
+  Calls and constructors infer their type arguments. Comparisons in
+  expressions such as `Pair(x: a < b, ..flags)` keep their spaces.
 - Keep typed results together as `result<Header, DecodeError>` or
   `result<T, E>` in signatures and annotations. The comma separates payloads
   inside the type, so it never splits a surrounding parameter list. A comparison
@@ -177,7 +182,9 @@ or a temporary directory.
 The record tests check typed bindings, constructors, field access and a
 record-valued fold. The [unsigned integer example](tests/unsigned.oil),
 [typed examples](../../tests/typed/pass/),
-[record updates](../../tests/updates/pass/) and
+[record updates](../../tests/updates/pass/),
+[generic records](../../tests/generic-records/pass/),
+[guarded matches](../../tests/match-guards/pass/) and
 [packet decoder](../../tests/portable/packet.oil) also check identical
 executables and expected stdout after formatting with inserted comments,
 narrow widths and CRLF. Set `OIL_REFERENCE` to the absolute path of the reference

@@ -52,6 +52,8 @@ def groups():
     check(b"x:result<u64,bool]", status=2, stderr=b"ofmt mismatched closer at byte 17\n")
     check(b"fn first<T,U", status=2, stderr=b"ofmt unclosed delimiter at byte 8\n")
     check(b"fn first<T,U)", status=2, stderr=b"ofmt mismatched closer at byte 12\n")
+    check(b"record Pair<T", status=2, stderr=b"ofmt unclosed delimiter at byte 11\n")
+    check(b"let p:Pair<u64]", status=2, stderr=b"ofmt mismatched closer at byte 14\n")
     check(b"{}\n(", status=2, stderr=b"ofmt unclosed delimiter at byte 3\n")
     check(b"(" * 2049, status=2, stderr=b"ofmt too deeply nested at byte 2048\n")
 
@@ -312,6 +314,44 @@ def type_parameters():
         canonical(compact, split if size > 40 else compact, args)
 
 
+def generic_records():
+    canonical(b"record Pair < T > (first:T,second:T);fn reverse<T>(p:Pair<T>)->Pair<T>{Pair(p.second,p.first)}",
+              b"record Pair<T>(first: T, second: T);\nfn reverse<T>(p: Pair<T>) -> Pair<T> {\n"
+              b"    Pair(p.second, p.first)\n}\n")
+    # Preserve the lexer's >= token. A field label does not introduce a type.
+    canonical(b"let p:Pair<u64>=Pair(1,2);let q:Pair<bool> = Pair(first:a<limit,second:b>limit);"
+              b"Pair(first:pair<limit,..q)",
+              b"let p: Pair<u64>= Pair(1, 2);\nlet q: Pair<bool> = Pair(first: a < limit, second: b > limit);\n"
+              b"Pair(first: pair < limit, ..q)\n")
+    narrow = ("--width", "40")
+    canonical(b"record Entry<Key,// key\nValue>(key:Key,value:Value);"
+              b"fn change<A,B>(old:Entry<B,A>,value:A)->Entry<B,A>{Entry(value:value,..old)}",
+              b"record Entry<\n    Key, // key\n    Value\n>(key: Key, value: Value);\n"
+              b"fn change<A, B>(\n    old: Entry<B, A>,\n    value: A\n) -> Entry<B, A> {\n"
+              b"    Entry(value: value, ..old)\n}\n", narrow)
+    canonical(b"fn f(p:Pair<First,// keep\nSecond>,x:T)->Pair<First,Second>{Pair(second:x,. .p)}",
+              b"fn f(\n    p: Pair<\n        First, // keep\n        Second\n    >,\n    x: T\n"
+              b") -> Pair<First, Second> {\n    Pair(second: x, ..p)\n}\n", narrow)
+
+
+def match_guards():
+    canonical(b"let row:Entry<bytes,u64> =Entry(value:2,..old);"
+              b"match e{E.N(n)if row.value<n{Entry(value:n,..row)}E.N(v){row}}",
+              b"let row: Entry<bytes, u64> = Entry(value: 2, ..old);\n"
+              b"match e {\n    E.N(n) if row.value < n {\n        Entry(value: n, ..row)\n"
+              b"    }\n    E.N(v) {\n        row\n    }\n}\n")
+    narrow = ("--width", "40")
+    canonical(b"match v{Value.N(n)if(n!=0){42/n}Value.N(v)if v<limit&&eligible(v){v}Value.N(n){0}}",
+              b"match v {\n    Value.N(n) if (n != 0) {\n        42 / n\n    }\n"
+              b"    Value.N(v) if v < limit &&\n        eligible(v) {\n        v\n    }\n"
+              b"    Value.N(n) {\n        0\n    }\n}\n", narrow)
+    canonical(b"match x{Value.A(n)if matches_range(n,lower,upper){n}"
+              b"Value// tag\n.A(v)if// guard\nv>1{1}Value.A(n){0}}",
+              b"match x {\n    Value.A(n) if\n        matches_range(n, lower, upper) {\n        n\n    }\n"
+              b"    Value // tag\n        .A(v) if // guard\n        v > 1 {\n        1\n    }\n"
+              b"    Value.A(n) {\n        0\n    }\n}\n", narrow)
+
+
 def formatting():
     literals()
     widths()
@@ -324,6 +364,8 @@ def formatting():
     enum_payloads()
     typed_results()
     type_parameters()
+    generic_records()
+    match_guards()
     report(b"ok(1)\n", 0, changed=False, inputBytes=6, outputBytes=6)
     report(b"x", 1, changed=True, inputBytes=1, outputBytes=2, byte=1, line=1, column=2)
     report(b" ", 1, changed=True, inputBytes=1, outputBytes=0, byte=0, line=1, column=1)
