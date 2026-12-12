@@ -1,0 +1,358 @@
+"""Check byte ranges of the native compiler and its shared-source adapters."""
+import argparse
+import json
+from pathlib import Path
+import re
+import sys
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from layout import (CELL, FRONTEND, QUOTED, ROOT, WORKSPACE, Compiler,
+                    Layout, LayoutError, Source, require)
+
+
+def native(c, target):
+    s = c.source
+    m = Layout(target)
+    c.tables(m)
+    # read_input probes one extra byte before rejecting oversized input.
+    m.packed("source and overflow probe", c.text, c.limit + 1, m.mapped)
+    s.expect("compile", "runtime()", "load_imports()", "declarations(true)")
+    m.packed("runtime before imports", c.image, 32768, "load")
+    temp = s.number("finish_module", "put(#, cell(84), entry)")
+    s.expect("load_imports", f"getn({temp}, i)")
+    s.expect("group_prefixes", f"put({temp}, cell(103),", f"getn({temp}, i)")
+    m.cells("import and prefix token copies", temp, c.tokens, "load")
+    modules = s.number("dependency", "sub(id, cell(80)) < #,")
+    s.expect("main", f"if count <= {modules} {{")
+    # File IDs include argv flags. Reserve eight leading IDs (command, flags
+    # and map path), plus the trial descriptor built even when the table is full.
+    m.cells("module descriptors and candidate", s.number("module_slot", "add(#, mul(file, 9))"),
+            (8 + modules + 1) * 9, m.mapped + (" copy sign" if target == "macos-arm64" else ""))
+    m.cells("module buckets", s.number("module_bucket", "add(#, mul(hash & 2047, 2))"),
+            2048 * 2, FRONTEND)
+    path = s.number("dependency", "module_length(child) <= #,")
+    s.expect("source_path", "put(4155000, i,", "bytes_from_cells(4155000, length)")
+    m.cells("import path", 4155000, path, FRONTEND)
+    s.expect("check_module_file", "file_info(path, 4159100, false)", "cell(4159100)")
+    m.cells("file metadata", 4159100, 16, "load")
+    s.expect("mark_prefix", "put(4176384, cell(100),")
+    m.cells("module prefixes", 4176384, modules, "load")
+    if target != "macos-x64":
+        # Module paths, function rows and LF masks are flushed sequentially.
+        fn, writer = ("write_map", s) if target == "linux" else ("darwin_map", c.maps)
+        s.expect("map_word", f"set({c.image // CELL}, value)", f"write_span({c.image}, 8)")
+        writer.expect(fn, f"packed_set(add({c.image}, j), module_byte(d, j))",
+                      "add(length, 63) / 64", f"put({c.image // CELL}, i, packed_mask(add({c.text}, p)")
+        batch = 0
+        if target == "linux":
+            s.expect(fn, f"with p = {c.image} {{", "packed_put_word(add(p, 16), size(name))",
+                     "let text = add(p, 24)", "write_span(mul(token(add(cell(4), 1)), 8)")
+            batch = c.limit + 24 * c.functions
+        m.packed("map output buffer", c.image, max(path, batch, ((c.limit + 63) // 64) * CELL), "map")
+    return m
+
+
+def linux(c):
+    m = native(c, "linux")
+    s = c.source
+    start = s.number("sim_hooks", "set(23, #)")
+    end = s.number("sim_byte", "must(cell(23) < #,")
+    s.expect("compile", f"lex_span({start}, cell(23))", f"add(cell(4), cell(85)) <= {c.tokens},")
+    m.packed("model driver", start, end - start)
+    s.expect("main", f"write_span({c.image}, pc())", "write_map()")
+    m.packed("ELF", c.image, c.image_size)
+    return m
+
+
+def mac_backups(m, c, flat, limit, rounding, linkedit):
+    s = c.maps
+    s.expect("preserve_cells", "if saving { start } else { backup }",
+             "if saving { backup } else { start }", "packed_copy(mul(dest, 8), mul(src, 8), mul(n, 8))")
+    s.expect("mapped_build", "darwin_compile()", "let bound = add(add(pc(), cell(50)),",
+             "if overlaps { preserve_source(bound, true) }", "darwin_image()", "save_image(output)",
+             "if overlaps { preserve_source(mach_pos(), false) }", "darwin_map(hash)")
+    pad = s.number("mapped_build", "cell(50)), add(#,")
+    extra = s.number("mapped_build", f"cell(50)), add({pad}, #))")
+    require(pad >= rounding - 1 and extra >= linkedit, "Mac backup bound misses padding or signature")
+    source_skip = s.number("mapped_build", "let overlaps = cell(3) > # ||")
+    row_skip = s.number("mapped_build", "|| bound > #;")
+    require(c.text + source_skip - 1 <= flat * CELL and flat + row_skip <= c.token_base + 1,
+            "Mac skipped backup could overwrite source or tokens")
+    split = s.number("preserve_source", "if n < # { n }")
+    low = s.number("preserve_source", f"preserve_cells({flat}, #, if n < {split}")
+    high = s.number("preserve_source", f"preserve_cells({flat + split}, #, sub(n, {split}), saving)")
+    s.expect("preserve_source", f"else {{ {split} }}, saving)", f"if n > {split} {{")
+    m.cells("first map backup", low, split, "save copy sign")
+    m.cells("second map backup", high, limit + pad + extra - split, "save copy sign")
+
+
+def intel_limits(c, special, limit):
+    # specialize.oil rewrites the four Linux guards as source text.
+    changes = re.findall(r'\breplace\((' + QUOTED + r'),\s*(' + QUOTED + r')\)', special.clean)
+    replacements = {json.loads(a): json.loads(b) for a, b in changes}
+    for condition, operand, replacement in [
+        (f"p >= {c.image_size}", "p", f"p < {limit}"),
+        (f"end > {c.image_size}", c.image_size, f"end <= {limit}"),
+        (f"p > {c.image_size - 2}", c.image_size, f"p <= {limit - 2}"),
+        (f"p > {c.image_size - 4}", c.image_size, f"p <= {limit - 4}"),
+    ]:
+        marker = f'if {condition} {{ stop("output too large", {operand}) }}'
+        require(marker in c.source.clean and
+                replacements.get(marker) == f'must({replacement}, "macOS code too large")',
+                f"macos-x64: missing emission guard {replacement}")
+    require(replacements.get("wrap_add(end, 16383) / 16384, 16384") ==
+            "wrap_add(end, 4095) / 4096, 4096", "macos-x64: unexpected image alignment")
+
+
+def mac(c, root, arm):
+    m = native(c, "macos-arm64" if arm else "macos-x64")
+    image = Source(root, "targets/macos/image.oil")
+    literals = Source(root, "targets/macos/literals.oil")
+    sha = Source(root, "targets/macos/sha256.oil")
+    driver = Source(root, "targets/macos/macho.oil" if arm else "targets/macos-x64/x64.oil")
+    reloc = literals if arm else driver
+    driver.expect("darwin_compile", "set(1, 1024)", "darwin_runtime()", "load_imports()",
+                  "constant_byte(0)", "declarations(true)", "resolve_literals()")
+    pool = literals.number("constant_byte", "put(#, cell(50), c)")
+    max_pool = literals.number("constant_byte", "must(cell(50) < #,")
+    m.cells("literal pool", pool, max_pool, "order emit copy sign" + (" save" if arm else ""))
+    count = reloc.number("literal_address", "must(cell(51) < #,")
+    sites = reloc.number("literal_address", "put(#, cell(51), pc())")
+    offsets = reloc.number("literal_address", "put(#, cell(51), cell(50))")
+    reloc.expect("resolve_literals", f"getn({sites}, i)", f"getn({offsets}, i)")
+    m.cells("literal sites", sites, count, FRONTEND)
+    m.cells("literal offsets", offsets, count, FRONTEND)
+    limit = literals.number("resolve_literals", "must(add(pc(), cell(50)) <= #,")
+    flat = image.number("octet", "put_cell(wrap_add(#, mach_pos()),")
+    image.expect("image", f"code_size <= {limit} && constants <= {max_pool}",
+                 "wrap_add(wrap_add(1024, code_size), constants)",
+                 "wrap_add(end, 16383) / 16384, 16384", "wrap_add(text / 4096, 1)",
+                 "wrap_add(128, wrap_mul(pages, 32))", f"put_cell({flat} + i, 0)")
+    image.expect("exports", "mach_pos() == wrap_add(base, 112)")
+    image.expect("sign", f"sha256(wrap_add({flat}, start), count, wrap_add({flat}, mach_pos()))",
+                 "advance(32)", f"identify(wrap_add({flat + 128}, limit), pages)")
+    image.expect("save_image", f"write_cells(wrap_add({flat}, offset)")
+    if arm:
+        driver.expect("darwin_image", f"getn({c.image // CELL}, start / 8)", f"add({flat}, start)")
+        end, page = limit, 16384
+    else:
+        intel_limits(c, Source(root, "targets/macos-x64/specialize.oil"), limit)
+        driver.expect("darwin_image", f"put({flat + 1024}, i, packed_get(add({c.image + 1024}, i)))")
+        end, page = limit + max_pool, 4096
+    driver.expect("darwin_image", f"put(add({flat}, pc()), i, getn({pool}, i))",
+                  "image(sub(pc(), 1024), cell(50))")
+    # x64 copies code first. Its subsequent constant copy and signing may
+    # overwrite packed code, but must never overwrite the literal pool.
+    m.packed("packed Mach-O code", c.image, limit, "order emit copy" + (" save" if arm else ""))
+    m.cells("flat code copy", flat, limit, "copy")
+    padded = ((end + page - 1) // page) * page
+    linkedit = 112 + 128 + (padded // 4096 + 1) * 32
+    m.cells("signed image", flat, padded + linkedit, "sign")
+    sha.expect("sha_reset", *(f"sha_words({i}," for i in range(128, 200, 8)))
+    sha.expect("sha256", "put_cell(200 + i, word)", "range(48)", "put_cell(216 + i,",
+               "range(8) { sha_set(264 + i,")
+    m.cells("SHA-256 scratch", 128, 144, "sign")
+    digest = image.number("identify", "sha256(hashes, wrap_mul(pages, 32), #)")
+    image.expect("identify", f"cell({digest} + i)")
+    uuid = m.cells("UUID digest", digest, 32, "sign")
+    if arm:
+        require(uuid.end <= c.text, "Mac UUID digest must stay below packed input")
+        mac_backups(m, c, flat, limit, page, linkedit)
+    return m
+
+
+def check_reset(c, m, s):
+    # These are separate writes into *dead* tables. The one-row lookahead
+    # after the last signature may also clear the first dead range pair.
+    def base(name):
+        return m.regions[name].start // CELL
+
+    def size(name):
+        row = m.regions[name]
+        return (row.end - row.start) // CELL
+
+    spans = [
+        f"{c.text // CELL}, wrap_add(cell(3), 7) / 8", "RETRY, 3",
+        f"{base('nominal descriptors')}, wrap_mul(cell(97), 34)",
+        f"{base('indexed parameters') - 1}, wrap_add(cell(98), 1)",
+        f"{base('enum widths')}, cell(97)", f"{base('type parameter counts')}, cell(97)",
+        f"{base('field bounds')}, {size('field bounds')}",
+        f"wrap_add({c.token_base + 1}, builtins), wrap_sub(cell(4), builtins)",
+        "fnbase(builtins), wrap_mul(wrap_sub(cell(6), builtins), 7)",
+        "1718784, 4", "1718790, 2", "1718800, 596", f"1719528, {size('local outcomes')}",
+        "1720000, 10000", "1730000, wrap_mul(cell(22), 68)",
+        f"{base('call loans')}, {size('call loans') + size('arm paths')}",
+        # code() overwrites its input, even for templates longer than 1024.
+        f"{c.scratch}, 1024", f"{base('pending name initials')}, 256",
+        f"{base('callback masks')}, cell(6)", f"{base('callback bits')}, wrap_add(cell(4), 63) / 64",
+        f"{base('callback delimiter stack')}, {size('callback delimiter stack')}",
+        f"{c.image // CELL}, wrap_add(pc(), 7) / 8", "4097152, wrap_add(cell(6), 1)",
+        "4113536, wrap_mul(cell(72), 2)", "4160000, cell(94)", "1719400, 128",
+        "4188192, wrap_add(1024, wrap_mul(cell(119), 2))",
+    ]
+    s.expect("clear_request", *(f"clear_slots({span})" for span in spans))
+    require(s.body("clear_request").count("clear_slots(") == len(spans),
+            "ocheck: unexpected reset span")
+
+
+def stream(c, root):
+    s = Source(root, "tools/ocheck/checker.oil")
+    reuse = Source(root, "tools/ocheck/reuse.oil")
+    builder = Source(root, "tools/ocheck/builder.oil")
+    local = Source(root, "tools/olsp/checker-layout.oil")
+    listener = Source(root, "tools/olsp/listener.oil")
+    m = Layout("ocheck+olsp")
+    c.tables(m, single=True)
+    m.packed("ELF", c.image, c.image_size)
+    frame = s.number("request", "if size > # {")
+    s.expect("request", f"packed_read(wrap_add({c.text}, pos),")
+    s.expect("check_frame", "set(117, 1)", "set(3, wrap_add(size, 1))", f"packed_find({c.text}, size, 0)")
+    # Include cell rounding of the reset span, including the sentinel.
+    live = m.packed("request", c.text, ((frame + CELL) // CELL) * CELL, FRONTEND)
+    retry = m.cells("retry length", reuse.constant("RETRY"))
+    reused = m.cells("reused count", reuse.constant("REUSED"))
+    other = m.cells("non-scalar flag", reuse.constant("NONSCALAR"))
+    require(reused.start == retry.end and other.start == reused.end, "ocheck RETRY clear must cover 3 cells")
+    require(reuse.constant("BODY_ROOT") == c.root, "ocheck: stale body frame root")
+    for name in ("OLD_LENGTH", "OLD_SLOTS", "OLD_COUNT"):
+        m.cells(name, reuse.constant(name))
+    old = reuse.constant("OLD_TEXT", r"\s*\*\s*8") * CELL
+    m.packed("cached text", old, frame)
+    require(f"constTEXT_SHIFT:u64=OLD_TEXT-{c.text};" in "".join(reuse.code.split()),
+            "ocheck: cached text shift")
+    # One token per source byte plus the builtins and EOF. Token IDs start at 1.
+    m.cells("cached tokens", reuse.constant("OLD_TOKENS") + 1, frame + len(c.builtins) + 1)
+    m.cells("cached declarations", reuse.constant("OLD_ROWS"), c.functions * 7)
+    reuse.expect("cached_row", "wrap_add(OLD_ROWS, wrap_mul(id, 7))")
+    reuse.expect("remember_program", f"packed_copy(OLD_TEXT, {c.text}, sub(cell(3), 1))",
+                 "packed_copy(mul(add(OLD_TOKENS, first), 8), mul(token(first), 8), mul(count, 8))")
+    reuse.expect("reuse_body", f"end > {c.image_size} {{")
+    reuse.expect("compatible_row", "put(row, 6, 0)", "put(row, 6, 1)")
+    # Both restart implementations preserve the initial 128 KiB. Pin the
+    # address and length instructions, including the private string arena.
+    require(re.search(r'ins\("bf00000210be08007e02[0-9a-f]+",\s*"4000a2d2010180d2c14fa0f2',
+                      builder.clean), "ocheck: review changed restart span on x64/ARM64")
+    preserved = 128 * 1024
+    peer = m.cells("olsp peer", local.constant("PEER"))
+    require(max(live.end, peer.end, retry.end) <= preserved <= reused.start,
+            "ocheck: frame, PEER and RETRY must survive restart, counters must not")
+    m.cells("olsp transfer", local.constant("TRANSFER"), local.constant("PAGE"))
+    m.cells("olsp progress", local.constant("PROGRESS"))
+    require(min(area.start for area in m.regions.values()
+                if area.name.startswith(("cached ", "OLD_", "olsp transfer", "olsp progress"))) >= preserved,
+            "ocheck: cache and transfer cells must be discarded by restart")
+    reset = f"clear_slots(0, if pending == 0 {{ {preserved // CELL} }} else {{ {c.text // CELL} }})"
+    s.expect("main", reset)
+    listener.expect("main", reset, f"packed_word({c.text})", f"if size > {frame} {{")
+    listener.expect("receive", "local_read(peer, TRANSFER, if left < PAGE", f"packed_set(add(add({c.text}, pos), j)")
+    runtime = s.number("remember_runtime", "if pc() > # {")
+    for name, src, length in [("header", "0", c.names),
+                              ("buckets", "wrap_mul(4180000, 8)", 8192 * CELL),
+                              ("image", str(c.image), "pc()")]:
+        dest = s.number("remember_runtime", f"let {name} = packed_copy(wrap_mul(#, 8), {src}, {length})")
+        s.expect("clear_request", f"packed_copy({src}, wrap_mul({dest}, 8), {length})")
+        m.packed("saved " + name, dest * CELL, runtime if name == "image" else length, FRONTEND)
+    blank = s.number("clear_slots", "wrap_mul(#, 8), wrap_mul(count, 8)")
+    chunk = s.number("clear_slots", "let j = wrap_mul(i, #)")
+    s.expect("clear_slots", f"wrap_add(n, {chunk - 1}) / {chunk}",
+             f"if left < {chunk} {{ left }} else {{ {chunk} }}")
+    m.cells("zero source", blank, chunk, FRONTEND)
+    check_reset(c, m, s)
+    require(frame <= 64 * 1024 and runtime >= 32768, "ocheck: review frame or runtime snapshot budget")
+    return m
+
+
+def arrays(c, root):
+    s = Source(root, "tools/oarray/main.oil")
+    a = Source(root, "tools/oarray/arrays.oil")
+    e = Source(root, "tools/oarray/emit.oil")
+    m = Layout("oarray discovery")
+    start = e.constant("Templates")
+    stop = s.number("discover", "set(OutLimit, #)")
+    limit = s.number("discover", "sub(cell(4), first) <= #,")
+    # Edits are enabled only after the user token limit is checked. Bound
+    # generated tokens by one per template byte, even for malformed input.
+    s.expect("discover", "lex()", f"sub(cell(4), first) <= {limit},", "set(117, 1)", "render(first)")
+    bound = len(c.builtins) + (stop - start) + limit + 1
+    require(bound <= c.tokens, "oarray discovery exceeds token budget")
+    c.tables(m, single=True, token_limit=bound)
+    m.packed("input", c.text, c.limit + 1, FRONTEND + " render")
+    m.packed("array templates", start, stop - start)
+    m.packed("discovery image", c.image, c.image_size)
+    m.cells("token edits", a.number("edit_slot", "add(#, t)") + 1, bound, "order emit render")
+    shapes = a.constant("ShapeCount")
+    ops = a.constant("RemoveIndex")
+    m.cells("used shapes", a.number("used_slot", f"add(#, add(mul({shapes}, op), shape))"),
+            ops * shapes, "order emit render")
+    for name in ("OutPos", "OutLimit", "CopiedTo"):
+        m.cells(name, e.constant(name), 1, "order emit render")
+    m.cells("recheck flag", s.constant("Rechecking"), 1, "order emit recheck")
+    # No edits survive the reset. The second lexer can fill the token table.
+    m.cells("recheck tokens", c.token_base + 1, c.tokens, "recheck")
+    s.expect("stop", "len(message) < 1024", "put(4155000, i,", "put(4155000, add(len(label), i),")
+    require('let label = "lowered Oil: ";' in s.clean, "review oarray diagnostic label length")
+    m.cells("lowering diagnostic", 4155000, 1023 + len("lowered Oil: "), "recheck")
+    s.expect("clear", "if left < 20000 { left } else { 20000 }", "mul(4131000, 8), mul(n, 8)")
+    m.cells("zero source", 4131000, 20000, "order emit render")
+    s.expect("recheck", f"packed_copy({c.text}, Output, n)", f"packed_set(add({c.text}, n), 0)",
+             f"clear(0, {c.text // CELL})", "clear(530000, 4131000)",
+             f"clear(4151000, {WORKSPACE // CELL})", "set(Rechecking, 1)", "single_source()")
+    output = e.constant("Output")
+    length = e.number("render", "set(OutLimit, add(Output, #))")
+    require(c.image <= output and output + length <= c.image + c.image_size and length <= c.limit,
+            "oarray rendered source must fit dead image and recheck input")
+    m.packed("lowered source", output, length, "render")
+    return m
+
+
+def check(root=ROOT):
+    c = Compiler(root)
+    for path in ["tools/ocheck/prepare.oil", "targets/macos/prepare.oil"]:
+        prep = Source(root, path)
+        if path.startswith("tools"):
+            prep.expect("main", "put_cell(2, 1024)", "while cell(2) < 1049600", "if end >= 1049600")
+            prep.expect("main", "include(1024, paths)", "include(prefixes, imports)", "include(bodies, driver)")
+        else:
+            prep.expect("read_source", "file_read(path, 1024, 1048576)")
+            prep.expect("main", "include_declarations(1024, elf)", "include_declarations(declarations, driver)")
+        require(len(c.source.raw.encode()) < 1048576, f"{path}: compiler source too large")
+    for path in ["targets/macos/runtime.oil", "targets/macos/stat.oil", "targets/macos/redirect.oil",
+                 "targets/macos/literals.oil", "targets/macos-x64/runtime.oil", "targets/macos-x64/x64.oil",
+                 "tools/ocheck/single.oil", "tools/ocheck/builder.oil"]:
+        require(Source(root, path).templates() <= c.capacity, f"{path}: template exceeds decoder capacity")
+    arm = mac(c, root, True)
+    layouts = [linux(c), arm, mac(c, root, False), stream(c, root), arrays(c, root)]
+    # Unlike Intel's specialization, the ARM64 selector inherits the Linux
+    # emission guards. Report the unsafe transient range even on a clean tree.
+    warnings = []
+    sites = arm.regions["literal sites"]
+    if c.image + c.image_size > sites.start:
+        warnings.append(f"macos-arm64: before resolve_literals the {c.image_size}-byte emission limit "
+                        f"can overwrite {sites} after {sites.start - c.image} bytes of code")
+    return layouts, warnings
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--list", action="store_true", help="show half-open byte ranges and lifetimes")
+    parser.add_argument("--strict", action="store_true", help="fail also on the known transient Mac overlap")
+    args = parser.parse_args()
+    try:
+        layouts, warnings = check()
+    except (LayoutError, OSError) as exc:
+        sys.exit(f"layout error: {exc}")
+    for m in layouts:
+        print(f"{m.target}: {len(m.regions)} regions")
+        if args.list:
+            for r in sorted(m.regions.values(), key=lambda r: r.start):
+                print(f"  {str(r):56} {' '.join(sorted(r.phases))}")
+    for warning in warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+    if args.strict and warnings:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

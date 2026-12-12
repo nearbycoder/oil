@@ -1,0 +1,22 @@
+// Link with the --maps selection. Observe the first live relocation
+// across declarations, before resolve_literals enforces the ADR limit.
+fn main() -> unit needs { native, args, stdin, stdout, fs } {
+    read_input();
+    set(2, 1);
+    set(32, 1);
+    for i in range(7) { put(33, i, mul(getn(32, i), 256)) };
+    set(1, 1024);
+    darwin_runtime();
+    set(29, cell(6));
+    print(pc());
+    print(cell(12));
+    print(cell(29));
+    print(cell(2200000));
+    lex();
+    load_imports();
+    constant_byte(0);
+    declarations(true);
+    print(pc());
+    print(cell(2200000));
+    resolve_literals()
+}

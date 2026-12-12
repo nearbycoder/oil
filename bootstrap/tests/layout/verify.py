@@ -1,0 +1,179 @@
+"""Mutate temporary copies of the real layout sources and measure actual emitters."""
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from check import check
+from layout import CELL, ROOT, WORKSPACE, Compiler, Layout, LayoutError
+
+
+class LayoutTests(unittest.TestCase):
+    def test_byte_edges_and_reuse(self):
+        m = Layout("test")
+        m.cells("last cell", WORKSPACE // CELL - 1, phases="emit")
+        m.packed("adjacent", WORKSPACE - CELL - 1, 1, "emit")
+        m.packed("later", WORKSPACE - 1, 1, "map")
+        with self.assertRaisesRegex(LayoutError, "overlaps last cell"):
+            m.packed("one byte", WORKSPACE - 1, 1, "emit map")
+        with self.assertRaisesRegex(LayoutError, "outside"):
+            m.packed("overrun", WORKSPACE - 1, 2)
+
+    def test_active_layouts(self):
+        layouts, warnings = check()
+        tables = {m.target: m.regions for m in layouts}
+        linux = tables["linux"]
+        self.assertEqual(linux["ELF"].end, linux["range signatures"].start)
+        self.assertEqual(linux["module delimiters"].end, linux["ELF"].start)
+        self.assertEqual(linux["source and overflow probe"].end, 4_204_305)
+        self.assertEqual(tables["macos-arm64"]["signed image"].end, (200000 + 1048576 + 8464) * CELL)
+        self.assertEqual(tables["macos-x64"]["signed image"].end, (200000 + 2097152 + 16656) * CELL)
+        self.assertEqual(tables["ocheck+olsp"]["retry length"].end, 131072)
+        self.assertEqual(tables["oarray discovery"]["lowered source"].end, 16000000 + 4194304)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("1600000 bytes", warnings[0])
+        strict = subprocess.run([sys.executable, "-IB", HERE / "check.py", "--strict"], capture_output=True)
+        self.assertEqual(strict.returncode, 1)
+        self.assertIn(warnings[0].encode(), strict.stderr)
+
+    def test_source_mutations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for pattern in ("oil.oil", "tools/ocheck/*.oil", "tools/olsp/*.oil", "tools/oarray/*.oil",
+                            "targets/macos*/*.oil"):
+                for src in ROOT.glob(pattern):
+                    dest = root / src.relative_to(ROOT)
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(src, dest)
+            check(root)
+            # A one-cell gap is optional. Adjacency with the masks is legal
+            # when every reader, writer and reset site moves together.
+            for file in [root / "oil.oil", root / "tools/ocheck/checker.oil"]:
+                file.write_text(file.read_text().replace("1970000", "1967384"))
+            layouts, _ = check(root)
+            linux = layouts[0].regions
+            self.assertEqual(linux["callback bits"].start, linux["callback masks"].end)
+            for file in [root / "oil.oil", root / "tools/ocheck/checker.oil"]:
+                shutil.copyfile(ROOT / file.relative_to(root), file)
+
+            def mutate(path, before, after, error):
+                with self.subTest(path=path, before=before, after=after[:70]):
+                    file = root / path
+                    original = file.read_text()
+                    self.assertIn(before, original)
+                    file.write_text(original.replace(before, after))
+                    try:
+                        with self.assertRaisesRegex(LayoutError, error):
+                            check(root)
+                    finally:
+                        file.write_text(original)
+
+            oil = "oil.oil"
+            mutate(oil, "set(124, 0)", "set(117, 0)", "cell 117")
+            mutate(oil, "set(124, 0)", "set(128, 0)", "packed text")
+            mutate(oil, "set(124, 0)", "set(4194304, 0)", "outside workspace")
+            mutate(oil, "let limit = 4194304;", "let limit = 4200000;", "model driver.*overlaps")
+            mutate(oil, "bytes_to_cells(s, 1930000, 70000)", "bytes_to_cells(s, 1930000, 70001)",
+                   "overlaps template decoder")
+            mutate(oil, "depth < 70000", "depth < 70001", "module delimiters.*outside scratch")
+            mutate(oil, "1951000", "1950255", "callback masks.*overlaps pending name")
+            mutate(oil, "1990000", "1999488", "callback delimiter stack.*outside scratch")
+            mutate(oil, "1970000", "1967383", "callback bits.*overlaps callback masks")
+            mutate(oil, "getn(1970000, t / 64)", "getn(1970001, t / 64)", "call_dependency")
+            mutate(oil, "parent >= 1729192", "parent >= 1729208", "arm paths.*overlaps call loans")
+            mutate(oil, "cell(119) < 2048", "cell(119) < 2545", "constant rows.*outside")
+            mutate(oil, "last < token(1048576)", "last <= token(1048576)", "statements")
+            mutate(oil, "16000001, p", "16000002, p", "half")
+            mutate(oil, "cell(72) < 8192", "cell(72) < 8233", "module descriptors.*overlaps range pairs")
+            mutate(oil, "module_length(child) <= 4095", "module_length(child) <= 4101",
+                   "file metadata.*overlaps import path")
+            mutate(oil, "4210000", "4204304", "model driver.*overlaps")
+            mutate(oil, 'code("31c0")', 'code("' + "aa" * 35001 + '")', "largest hex template")
+            mutate(oil, "fn add(", "//" + "x" * 1048576 + "\nfn add(", "compiler source too large")
+            stream = "tools/ocheck/checker.oil"
+            reuse = "tools/ocheck/reuse.oil"
+            mutate(stream, "clear_slots(1990000, 513)", "clear_slots(1990000, 512)", "clear_request")
+            mutate(stream, "wrap_mul(4130400, 8)", "wrap_mul(4130327, 8)", "saved buckets.*overlaps")
+            mutate(stream, "pc() > 32768", "pc() > 40001", "zero source.*overlaps saved image")
+            mutate(stream, "wrap_mul(4130200, 8), 1024", "wrap_mul(4130201, 8), 1024", "clear_request")
+            mutate(stream, "size > 65536", "size > 121073", "retry length.*overlaps request")
+            mutate(reuse, "21000 * 8", "21000 * 1", "OLD_TEXT")
+            mutate(reuse, "21000 * 8", "22000 * 8", "cached tokens.*overlaps cached text")
+            mutate(reuse, "= 110000;", "= 95000;", "cached declarations.*overlaps cached tokens")
+            mutate(reuse, "= 1721016;", "= 1721000;", "stale body frame")
+            mutate("tools/ocheck/builder.oil", "bf00000210", "bf00000110", "restart span")
+            mutate("tools/olsp/checker-layout.oil", "= 3072;", "= 3073;", "olsp progress.*overlaps")
+            mutate("tools/oarray/arrays.oil", "add(1100000, t)", "add(700000, t)", "token edits.*overlaps")
+            mac = "targets/macos/"
+            mutate(mac + "literals.oil", "cell(51) < 15000", "cell(51) < 15001", "literal offsets.*overlaps")
+            mutate(mac + "maps.oil", "1750000", "1750001", "first map backup.*overlaps packed Mach-O")
+            mutate(mac + "maps.oil", "2150000", "2180000", "second map backup.*overlaps literal pool")
+            mutate(mac + "maps.oil", "16383, 8464", "16383, 8463", "backup bound")
+            mutate(mac + "maps.oil", "bound > 350000", "bound > 350002", "skipped backup")
+            mutate(mac + "maps.oil", "mul(n, 8)", "mul(n, 1)", "preserve_cells")
+            mutate(mac + "image.oil", "sha256(hashes, wrap_mul(pages, 32), 272)",
+                   "sha256(hashes, wrap_mul(pages, 32), 271)", "identify")
+            mutate("targets/macos-x64/specialize.oil", "p <= 1048572", "p <= 1048573", "emission guard")
+
+
+@unittest.skipUnless(platform.system() == "Linux" and platform.machine() in ("x86_64", "aarch64"),
+                     "runtime probes require a Linux seed host")
+class EmitterTests(unittest.TestCase):
+    def test_measured_sizes(self):
+        host = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
+        c = Compiler(ROOT)
+        layouts, _ = check()
+        tables = {m.target: m.regions for m in layouts}
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            stage = d / "stage"
+
+            def run(*args, source=b"", status=0):
+                process = subprocess.run(args, cwd=ROOT, input=source, capture_output=True, timeout=60)
+                self.assertEqual(process.returncode, status, (args, process.stdout[:128], process.stderr[:256]))
+                return process
+
+            run(f"seeds/oil-linux-{host}", "build", "oil.oil", "-o", stage, "--target", f"linux-{host}")
+            run(stage, "build", "tools/ocheck/prepare.oil", "-o", d / "prepare")
+            shared = d / "shared.oil"
+            shared.write_bytes(run(d / "prepare", source=c.source.raw.encode()).stdout)
+            run(stage, "build", shared, "tools/ocheck/single.oil", "tools/ocheck/oneshot.oil",
+                HERE / "linux.oil", "-o", d / "linux")
+            for arch in ("x64", "arm64"):
+                prefix, names, count = map(int, run(d / "linux", arch).stdout.split())
+                self.assertEqual((names, count), (sum(map(len, c.builtins)), len(c.builtins)))
+                for area in (tables["linux"]["runtime before imports"], tables["ocheck+olsp"]["saved image"]):
+                    self.assertTrue(0 < prefix <= area.end - area.start, (arch, prefix, area))
+                print(f"linux-{arch} prefix {prefix} bytes, {count} builtin names in {names} bytes")
+
+            mac = Path("targets/macos")
+            run(stage, "build", mac / "prepare.oil", "-o", d / "mac-prepare")
+            before, after, driver = [d / name for name in ("before.oil", "after.oil", "driver.oil")]
+            run(d / "mac-prepare", "oil.oil", before, after, mac / "macho.oil", driver)
+            parts = [mac / f"{name}.oil" for name in ("sha256", "image", "stat", "redirect", "runtime")]
+            run(stage, "build", before, mac / "literals.oil", after, *parts, driver,
+                HERE / "darwin.oil", "-o", d / "darwin")
+            tiny = run(d / "darwin", source=b"fn main()->unit{}")
+            prefix, names, count, site, end, saved = map(int, tiny.stdout.split())
+            self.assertTrue(0 < site == saved < prefix < end <= 32768)
+            self.assertTrue(0 < count <= names <= c.text - c.names)
+            print(f"macos-arm64 prefix {prefix} bytes, {count} builtin names in {names} bytes")
+            # A reproducer, never run as a user program. Keep this separate
+            # from the valid-image checks so a fix forces review of the warning.
+            large = b"fn main()->unit{" + b"for i in range(0){};" * 40000 + b"}"
+            failure = run(d / "darwin", source=large, status=2)
+            self.assertIn(b"macOS image exceeds ADR range", failure.stderr)
+            _, _, _, original, pc, changed = map(int, failure.stdout.split())
+            self.assertGreater(c.image + pc, tables["macos-arm64"]["literal sites"].start)
+            self.assertNotEqual(original, changed)
+            print(f"Reproduced Mac ARM64 relocation overwrite before rejection at {pc} bytes")
+
+
+if __name__ == "__main__":
+    unittest.main()

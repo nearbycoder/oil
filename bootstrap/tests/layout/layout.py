@@ -1,0 +1,279 @@
+"""Source anchors and byte ranges shared by the compiler layout checks."""
+from dataclasses import dataclass
+from pathlib import Path
+import re
+
+
+ROOT = Path(__file__).resolve().parents[2]
+CELL = 8
+WORKSPACE = 4_194_304 * CELL
+COMPILE = "order emit"
+FRONTEND = "load order emit"
+QUOTED = r'"(?:\\.|[^"\\])*"'
+
+
+class LayoutError(ValueError):
+    pass
+
+
+def require(condition, message):
+    if not condition:
+        raise LayoutError(message)
+
+
+class Source:
+    """Match reviewed expressions inside one declaration, ignoring comments and trivia."""
+
+    def __init__(self, root, path):
+        self.path = path
+        self.raw = (root / path).read_text(encoding="utf-8")
+        self.clean = re.sub(QUOTED + r'|//[^\n]*',
+                            lambda m: m[0] if m[0].startswith('"') else '', self.raw)
+        self.code = re.sub(QUOTED, '""', self.clean)
+        self.functions = {}
+        parts = re.split(r"(?m)^fn\s+(\w+)\s*\(", self.code)
+        for name, body in zip(parts[1::2], parts[2::2]):
+            require(name not in self.functions, f"{path}: duplicate fn {name}")
+            self.functions[name] = "".join(body.split())
+
+    def body(self, fn):
+        require(fn in self.functions, f"{self.path}: missing fn {fn}")
+        return self.functions[fn]
+
+    def expect(self, fn, *expressions):
+        """Check a single expression or a sequence in execution order."""
+        body = self.body(fn)
+        for expr in expressions:
+            _, match, body = body.partition("".join(expr.split()))
+            require(match, f"{self.path} {fn}: expected {expr}")
+
+    def number(self, fn, expr):
+        pattern = re.escape("".join(expr.split())).replace(r"\#", r"(\d+)(?!\d)")
+        matches = re.findall(pattern, self.body(fn))
+        require(len(matches) == 1, f"{self.path} {fn}: expected one {expr}")
+        return int(matches[0])
+
+    def constant(self, name, suffix=""):
+        pattern = rf"\bconst\s+{name}\s*:\s*u64\s*=\s*(\d+){suffix}\s*;"
+        matches = re.findall(pattern, self.code)
+        require(len(matches) == 1, f"{self.path}: missing or ambiguous const {name}")
+        return int(matches[0])
+
+    def templates(self):
+        # Include the string arguments of helpers such as builtin and ins.
+        # A conservative maximum over hex strings, independent of call count.
+        strings = re.findall(QUOTED, self.clean)
+        return max((len(s) - 2 for s in strings if re.fullmatch('"[0-9a-f]+"', s)), default=0)
+
+
+@dataclass(frozen=True)
+class Region:
+    name: str
+    start: int
+    end: int
+    phases: frozenset
+
+    def __str__(self):
+        return f"{self.name} [{self.start}, {self.end})"
+
+
+class Layout:
+    def __init__(self, target):
+        self.target = target
+        self.regions = {}
+        self.mapped = FRONTEND
+        if target == "linux":
+            self.mapped += " map"
+        if target == "macos-arm64":
+            self.mapped += " save map"
+
+    def packed(self, name, start, size, phases=COMPILE):
+        area = Region(name, start, start + size, frozenset(phases.split()))
+        require(name not in self.regions and area.phases, f"invalid region {name}")
+        require(size > 0 and 0 <= start < area.end <= WORKSPACE,
+                f"{self.target}: {area} outside {WORKSPACE}-byte workspace")
+        for other in self.regions.values():
+            live = other.phases & area.phases
+            if live and start < other.end and other.start < area.end:
+                raise LayoutError(f"{self.target} {','.join(sorted(live))}: {area} overlaps {other}")
+        self.regions[name] = area
+        return area
+
+    def cells(self, name, start, count=1, phases=COMPILE):
+        return self.packed(name, start * CELL, count * CELL, phases)
+
+
+class Compiler:
+    """Read shared dimensions from live allocation code and cross-check consumers."""
+
+    def __init__(self, root):
+        s = self.source = Source(root, "oil.oil")
+        self.maps = Source(root, "targets/macos/maps.oil")
+        s.expect("scalar_call", f"f(5) >= {WORKSPACE // CELL}")
+        s.expect("packed_call", f"f(5) > {WORKSPACE - CELL}", f"f(5) >= {WORKSPACE}")
+        for addr in re.findall(r"\b(?:cell|put_cell|set|inc|dec|getn|put)\(\s*(\d+)\b", s.code):
+            require(int(addr) < WORKSPACE // CELL, f"oil.oil: cell {addr} outside workspace")
+            require(int(addr) != 117 and not 128 <= int(addr) < 530000,
+                    f"oil.oil: direct cell {addr} aliases adapter or packed text")
+        self.text = s.number("read_input", "let p = add(#, i)")
+        self.limit = s.number("read_input", "let limit = #;")
+        s.expect("read_input", f"packed_set(add({self.text - 1}, start), 0)",
+                 "sub(add(limit, 1), i)", "packed_read(p, count)")
+        s.expect("lex", f"lex_span({self.text}, add({self.text - 1}, cell(3)))")
+        self.names = s.number("builtin_type", "let p = add(#, cell(12))")
+        s.expect("builtin_type", f"add(p, len(name)) <= {self.text},")
+        self.tokens = s.number("tok", "if next > # {")
+        self.token_base = s.number("token", "wrap_add(#, i)")
+        for fn, index in [("tok", "next"), ("pos", "i"), ("kind", "i"), ("size", "i")]:
+            s.expect(fn, f"wrap_add({self.token_base}, {index})")
+        s.expect("statements", "token(add(cell(4), cell(123)))",
+                 f"last < token({self.tokens})", "inc(123)", "set(token(add(cell(4), cell(123)))")
+        self.functions = s.number("register", "must(cell(6) < #,")
+        s.expect("header", f"must(cell(6) < {self.functions},")
+        s.expect("discover_header", f"if cell(6) >= {self.functions} {{")
+        self.fn_base = s.number("fnbase", "wrap_add(#, wrap_mul(id, 7))")
+        self.root = s.number("header", "let root = #;")
+        self.image = s.number("emit", "packed_set(wrap_add(#, p),")
+        self.image_size = s.number("emit", "if p >= # {")
+        s.expect("code", f"if end > {self.image_size} {{", f"wrap_add({self.image}, begin)")
+        s.expect("half", f"if p > {self.image_size - 2} {{", f"wrap_add({self.image}, p)",
+                 f"wrap_add({self.image + 1}, p)")
+        s.expect("word", f"if p > {self.image_size - 4} {{")
+        s.expect("image_word", f"wrap_add({self.image}, p)")
+        s.expect("main", f"write_span({self.image}, pc())")
+        self.scratch = s.number("code", "let j = wrap_add(#, wrap_mul(i, 2))")
+        self.capacity = s.number("code", f"bytes_to_cells(s, {self.scratch}, #)")
+        self.builtins = re.findall(r'\b(?:inline_)?builtin\(\s*"([a-zA-Z0-9_]+)"', s.clean)
+        require(len(self.builtins) == len(re.findall(r'\b(?:inline_)?builtin\(\s*"', s.clean)),
+                "review non-identifier builtin name")
+        require(sum(map(len, self.builtins)) <= self.text - self.names, "builtin names exceed packed area")
+        require(self.functions > len(self.builtins) and self.tokens > len(self.builtins),
+                "builtin table exceeds function or token capacity")
+        self.template_size = s.templates()
+        require(0 < self.template_size <= self.capacity,
+                f"largest hex template ({self.template_size} cells) exceeds decoder capacity {self.capacity}")
+
+    def tables(self, m, *, single=False, token_limit=None):
+        s = self.source
+        signing = " copy sign" if m.target.startswith("macos-") else ""
+        render = " render" if token_limit else ""
+        m.cells("header", 0, 117, m.mapped + signing + render)
+        if single:
+            m.cells("adapter state", 117, 1, FRONTEND)
+        m.cells("constants and flags", 118, 6, m.mapped + signing)
+        m.cells("callback state", 124, 4, FRONTEND)
+        m.packed("builtin names", self.names, self.text - self.names, FRONTEND)
+        records = s.number("nominal_declaration", "require(cell(97) < #,")
+        fields = s.number("record_declaration", "require(n < #,")
+        s.expect("enum_declaration", f"require(n < {fields},")
+        s.expect("field_slot", "add(add(d, 2), mul(i, 4))")
+        stride = 2 + 4 * fields
+        base = s.number("record_slot", f"add(#, mul(i, {stride}))")
+        m.cells("nominal descriptors", base, records * stride)
+        s.expect("is_record", f"d >= {base} && d < {base + records * stride}")
+        parameters = s.number("parameter_digit", "must(cell(98) < #,")
+        s.expect("parameter_digit", "inc(98)", "put(539000, cell(98), t)")
+        m.cells("indexed parameters", 539001, parameters)
+        s.expect("nominal_declaration", "put(548000, cell(97),")
+        s.expect("record_declaration", "put(548256, sub(cell(97), 1),")
+        m.cells("enum widths", 548000, records)
+        m.cells("type parameter counts", 548256, records)
+        slots = s.number("bind", "if add(cell(7), type_width(t)) > # {")
+        s.expect("field_bounds", f"add(548512, add(mul(index, {fields * 2}), mul(i, 2)))")
+        m.cells("field bounds", 548512, slots * fields * 2)
+        m.cells("tokens and trailing map rows", self.token_base + 1, token_limit or self.tokens, m.mapped + render)
+        m.cells("functions", self.fn_base, self.functions * 7,
+                m.mapped + (signing if m.target == "macos-arm64" else ""))
+        s.expect("failed_bucket", "add(1714688, sub(name_bucket(name), 4180000) / 2)")
+        m.cells("failed names", 1714688, 4096)
+        s.expect("header", "set(1718785, 0)", "set(1718786, 0)", "set(1718787, 0)")
+        m.cells("borrow state", 1718784, 4)
+        s.expect("integer_literal", "put_cell(1718790, t)", "put_cell(1718791, value)")
+        m.cells("last integer", 1718790, 2)
+        s.expect("paths", "set(1718801, yes)", "set(1718802, no)")
+        m.cells("must-use state", 1718800, 4)
+        s.expect("driver_options", "set(1718804, first)", "set(1718805, argc())")
+        s.expect("driver_option", "set(1718806, cell(1718804))")
+        m.cells("driver options", 1718804, 3, FRONTEND)
+        s.expect("guard_paths", "add(1718820, sub(entry, 1720448))")
+        m.cells("guard paths", 1718820, slots * fields)
+        s.expect("result_bit", "getn(1719332, slot)")
+        m.cells("slot bits", 1719332, slots)
+        s.expect("constant_declaration", "put(1719400, token_byte(name, 0), 1)")
+        m.cells("ASCII constant initials", 1719400, 128)
+        s.expect("bind", "put(1719528, cell(7), 0)")
+        m.cells("local outcomes", 1719528, slots)
+        s.expect("order_functions", "cell(1719601)", "cell(1719603)", "set(1719602, cell(94))")
+        m.cells("reachability", 1719601, 3)
+        s.expect("variable", "wrap_add(1720000, wrap_mul(i, 7))")
+        m.cells("locals", 1720000, slots * 7)
+        s.expect("variant_branches", f"add(1720448, mul(slot, {fields}))")
+        m.cells("enum branches", 1720448, slots * fields)
+        last = s.number("enter", "if parent >= # {")
+        s.expect("enter", "wrap_add(parent, 16)")
+        require((last - self.root) % 16 == 0, "unaligned final parser frame")
+        frames = (last - self.root) // 16 + 1
+        m.cells("parser frames", self.root, frames * 16)
+        plans = s.number("plan", "n < 32 && cell(22) < #,")
+        s.expect("plan", "add(1730000, mul(cell(22), 68))", "put(base, 67,")
+        m.cells("effect plans", 1730000, plans * 68)
+        s.expect("is_plan", f"t >= 1730000 && t < {1730000 + plans * 68}")
+        index = f"sub(cell(8), {self.root}) / 16"
+        m.cells("call loans", s.number("call_loans", f"add(#, mul({index}, 3))"), frames * 3)
+        m.cells("arm paths", s.number("arm_path", f"add(#, {index})"), frames)
+        s.expect("parameter_digit", "add(4097152, cell(6))")
+        s.expect("record_bounds", "add(4097152, cell(6))")
+        m.cells("range signatures", 4097152, self.functions)
+        pairs = s.number("record_bounds", "must(cell(72) < #,")
+        m.cells("range pairs", s.number("range_pair", "add(#, mul(sub(i, 1), 2))"), pairs * 2)
+        s.expect("visit_functions", "wrap_add(4160000, cell(94))")
+        s.expect("attempt_body", "add(4160000, index)")
+        m.cells("body order and consumed failure links", 4160000, self.functions)
+        depth = s.number("constant_push", "must(cell(120) < #,")
+        stack = s.number("constant_push", "add(#, mul(cell(120), 3))")
+        s.expect("constant_expression", f"add({stack - 3}, mul(cell(120), 3))")
+        m.cells("constant stack", stack, depth * 3)
+        s.expect("name_bucket", "wrap_add(4180000, wrap_mul(hash & 4095, 2))")
+        m.cells("name buckets", 4180000, 4096 * 2, FRONTEND)
+        s.expect("constant_bucket", "add(4188192, name_bucket(name) & 1023)")
+        m.cells("constant buckets", 4188192, 1024)
+        count = s.number("constant_declaration", "require(cell(119) < #,")
+        m.cells("constant rows", s.number("constant_declaration", "add(#, mul(cell(119), 2))"), count * 2)
+        self.scratch_tables(m, single)
+
+    def scratch_tables(self, m, single):
+        s = self.source
+        arena = m.cells("template decoder", self.scratch, self.capacity, "emit")
+        if not single:
+            depth = s.number("module_delimiter", "require(depth < #,")
+            stack = s.number("module_delimiter", "put(#, depth, p)")
+            s.expect("module_delimiter", f"getn({stack}, sub(depth, 1))")
+            s.expect("finish_module", f"getn({stack}, sub(depth, 1))")
+            m.cells("module delimiters", stack, depth, "load")
+        words = (self.tokens + 63) // 64
+        s.expect("chain_parenthesis", f"add({self.scratch}, cell(93) / 64)",
+                 f"add({self.scratch}, cell(93) / 64)")
+        s.expect("call_dependency", f"getn({self.scratch}, wrap_sub(cell(93), 1) / 64)")
+        m.cells("chain bits", self.scratch, words, "order")
+        initials = s.number("discover_header", "put_cell(wrap_add(#, token_byte(name, 0)), 1)")
+        s.expect("index_functions", f"range(256) {{ put({initials}, i, 0)")
+        m.cells("pending name initials", initials, 256, "order")
+        masks = s.number("index_callbacks", "let row = add(#, id)")
+        s.expect("callback_mask", f"getn({masks}, sub(d, fnbase(0)) / 7)")
+        m.cells("callback masks", masks, self.functions, "order")
+        bits = s.number("mark_callback_edges", "let row = add(#, name / 64)")
+        s.expect("index_callbacks", f"range(add(cell(4), 63) / 64) {{ put({bits}, i, 0)")
+        s.expect("call_dependency", f"getn({bits}, t / 64)")
+        m.cells("callback bits", bits, words, "order")
+        depth = s.number("mark_callback_edges", "require(cell(127) < #,")
+        stack = s.number("mark_callback_edges", "put(#, cell(127),")
+        s.expect("mark_callback_edges", f"set({stack}, 0)", "inc(127)", f"add({stack}, cell(127))")
+        m.cells("callback delimiter stack", stack, depth + 1, "order")
+        scratch = ["chain bits", "pending name initials", "callback masks", "callback bits",
+                   "callback delimiter stack"]
+        if not single:
+            scratch.append("module delimiters")
+        for name in scratch:
+            area = m.regions[name]
+            require(arena.start <= area.start and area.end <= arena.end,
+                    f"{area} outside scratch {arena}")

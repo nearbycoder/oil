@@ -1,0 +1,14 @@
+// Link with the same selected declarations as the ocheck builder. Measure
+// both emitted runtimes on the host, before any user code is generated.
+fn diagnostic_end() -> unit needs { native } { process_exit(2) }
+
+fn main() -> unit needs { native, args, stdout } {
+    if equal(arg(0), "arm64") { set(2, 1) };
+    set(24, 2);
+    elf();
+    runtime();
+    finish_runtime();
+    print(pc());
+    print(cell(12));
+    print(cell(29))
+}
