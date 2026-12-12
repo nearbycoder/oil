@@ -149,6 +149,29 @@ over overflow. The unsigned reader checks the full magnitude range before
 the sign, then checks the 63-bit payload bound. Original token spans remain
 available for larger values and applications requiring other rounding rules.
 
+## Quote and format
+
+Add [quote.oil](quote.oil) after strings to encode a packed UTF-8 span as
+a JSON string. `json_quote_size(start, size)` validates the entire span
+and returns its encoded byte count. `json_quote(start, size, dest,
+capacity)` includes both quotes and returns the number of bytes written.
+It uses short escapes where available and lowercase hexadecimal escapes
+for other controls. Non-ASCII characters retain their UTF-8 bytes. NUL
+becomes `\u0000`. Malformed UTF-8 produces code 3 at the sequence start.
+
+Load [format.oil](format.oil) after strings, parse and quote for output
+of any parsed token. `json_format_size(doc, id, indent)` measures it and
+`json_format(doc, id, indent, dest, capacity)` writes it. Both return
+the byte count. Zero indentation removes insignificant whitespace.
+Values 1..8 select that many spaces per level with LF line breaks. Neither
+form adds a final newline. Keys, numbers and string spellings are copied
+exactly, including duplicate keys and escape choices. This preserves the
+input's representation and does no key sorting or canonicalization.
+
+These operations check output capacity and overlap before writing.
+The formatter rejects output larger than the workspace with code 2,
+including at measurement time.
+
 ## Verification
 
 Run `bootstrap/lib/json/verify.sh` from the repository root with Python 3
@@ -163,3 +186,5 @@ Navigation checks include nested iteration, escaped and ambiguous names,
 NUL keys, selection diagnostics and a full 1 MiB document.
 Number checks compare exact integer and fixed-scale conversions with
 Python Decimal and cover full-width boundaries and 4096-digit exponents.
+Writer checks compare quoted and formatted outputs with Python, round-trip
+arbitrary controls, preserve numeric spellings and reject oversized output.

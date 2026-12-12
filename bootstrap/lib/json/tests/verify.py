@@ -157,8 +157,38 @@ def values():
         run(cmd, data, "".join(f"{n}\n" for n in expected).encode())
 
 
+def writing():
+    raw = ["", "/\\\n\"\r\t", "".join(map(chr, range(256))), "\U0010ffff🙂中文\0",
+           ("mix /雪 \r\n" + chr(1)) * 1024]
+    for cmd in builds("tests/quote", "strings", "quote", "tests/io"):
+        for name in raw:
+            data = name.encode()
+            run(cmd, data, json.dumps(name, ensure_ascii=False).encode() + data)
+        for bad in (b"\x80", b"\xf0", b"\xed\xa0\x80", b"\xc0\x80"):
+            run(cmd, b"abc" + bad, b"3\n", 3)
+    objects = [None, {}, [], [{"empty": [], "other": {}, "x": [1, 2, 3]}],
+               {"\\\": [ ]": [True, False, "ä  / , { }", -120, "line\n"]}]
+    for cmd in builds("tests/format", "strings", "parse", "quote", "format", "tests/io"):
+        for value in objects:
+            data = json.dumps(value, ensure_ascii=False, indent=4)
+            expected = [json.dumps(value, ensure_ascii=False, separators=(",", ":"))]
+            expected += [json.dumps(value, ensure_ascii=False, indent=i) for i in (2, 8)]
+            run(cmd, data.encode(), ("\n".join(expected) + "\n").encode())
+        # Lexemes, duplicate names and order must survive, including escape spelling.
+        special = br'{"n":-0.20E+002,"n":" \u00e9 \/ "}'
+        output = special + b"\n"
+        for width in (2, 8):
+            pad = b" " * width
+            output += (b"{\n" + pad + b'"n": -0.20E+002,\n' + pad +
+                       br'"n": " \u00e9 \/ "' + b"\n}\n")
+        run(cmd, special, output)
+        deep = b"[" * 5000 + b"]" * 5000
+        run(cmd, deep, deep + b"\noversize\noversize\n")
+
+
 strings()
 parser()
 navigation()
 values()
+writing()
 print("JSON checks passed")

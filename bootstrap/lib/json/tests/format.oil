@@ -1,0 +1,31 @@
+fn main() -> unit needs { native, stdin, stdout } {
+    let size = test_read();
+    let doc = 200000;
+    let out = 3000001;
+    let count = test_ok(json_parse(doc, 8192, 8192, 4097, size));
+    test_equal(test_err(json_format_size(doc, 1, 9)), 1);
+    test_equal(test_err(json_format_size(doc, 0, 2)), 13);
+    test_equal(test_err(json_format(doc, 1, 0, wrap_mul(doc, 8), size)), 1);
+    test_equal(test_err(json_format(doc, 1, 0, 4097, size)), 1);
+    for i in range(3) {
+        let indent = if i == 2 { 8 } else { i * 2 };
+        let sentinel = packed_set(out, 255);
+        match json_format_size(doc, 1, indent) {
+            ok(n) {
+                test_equal(test_err(json_format(doc, 1, indent, out, wrap_sub(n, 1))), 2);
+                test_equal(packed_get(out), 255);
+                let guard = packed_set(wrap_add(out, n), 13);
+                test_equal(test_ok(json_format(doc, 1, indent, out, n)), n);
+                test_equal(packed_get(wrap_add(out, n)), 13);
+                let written = test_ok(packed_write(out, n));
+                print("")
+            }
+            err(error) {
+                test_equal(error, 2);
+                test_equal(test_err(json_format(doc, 1, indent, out, 1)), 2);
+                test_equal(packed_get(out), 255);
+                print("oversize")
+            }
+        }
+    }
+}

@@ -1,0 +1,74 @@
+// State packs emitted length, depth (at most 699049), and mode.
+// Modes are normal, in string, escaped, after open and after comma.
+// A count past the whole workspace saturates, including when indentation
+// alone would exceed it. Measure before writing a single output byte.
+fn json_render_byte(state: u64, b: u64, indent: u64, emit: bool, dest: u64) -> u64 needs { native } {
+    let used = state / 8388608;
+    let mode = state % 8;
+    let depth = (state / 8) % 1048576;
+    let p = wrap_add(dest, used);
+    if used > 33554432 { state } else {
+        if mode == 1 || mode == 2 {
+            if emit { json_set(p, b) };
+            let next = if mode == 2 { 1 } else {
+                if b == 34 { 0 } else { if b == 92 { 2 } else { 1 } }
+            };
+            wrap_add(wrap_mul(wrap_add(used, 1), 8388608), wrap_add(wrap_mul(depth, 8), next))
+        } else {
+            if json_blank(b) { state } else {
+                let close = b == 93 || b == 125;
+                let open = b == 91 || b == 123;
+                let level = if close { wrap_sub(depth, 1) } else { depth };
+                let newline = indent != 0 && (mode == 4 || (close && mode != 3) || (!close && mode == 3));
+                let prefix = if newline { wrap_add(1, wrap_mul(indent, level)) } else { 0 };
+                let space = b == 58 && indent != 0;
+                if emit {
+                    if newline {
+                        json_set(p, 10);
+                        for i in range(wrap_sub(prefix, 1)) { json_set(wrap_add(wrap_add(p, 1), i), 32) }
+                    };
+                    json_set(wrap_add(p, prefix), b);
+                    if space { json_set(wrap_add(p, 1), 32) }
+                };
+                let n = wrap_add(wrap_add(used, prefix), if space { 2 } else { 1 });
+                let next_depth = if open { wrap_add(depth, 1) } else { level };
+                let next = if open { 3 } else {
+                    if b == 44 { 4 } else { if b == 34 { 1 } else { 0 } }
+                };
+                wrap_add(wrap_mul(n, 8388608), wrap_add(wrap_mul(next_depth, 8), next))
+            }
+        }
+    }
+}
+
+fn json_render(token: u64, indent: u64, emit: bool, dest: u64) -> u64 needs { native } {
+    let start = json_get(token, 1);
+    let size = wrap_sub(json_get(token, 2), start);
+    let state = fold i in range(size) with prior = 0 {
+        json_render_byte(prior, packed_get(wrap_add(start, i)), indent, emit, dest)
+    };
+    state / 8388608
+}
+
+fn json_format_size(doc: u64, id: u64, indent: u64) -> result needs { native } {
+    let kind = json_kind(doc, id);
+    if kind == 0 { err(13) } else {
+        if indent > 8 { err(1) } else {
+            let n = json_render(json_token(doc, id), indent, false, 0);
+            if n > 33554432 { err(2) } else { ok(n & 67108863) }
+        }
+    }
+}
+
+fn json_format(doc: u64, id: u64, indent: u64, dest: u64, capacity: u64) -> result needs { native } {
+    match json_format_size(doc, id, indent) {
+        ok(n) {
+            if !json_free(doc, dest, capacity) { err(1) } else {
+                if n > capacity { err(2) } else {
+                    ok(json_render(json_token(doc, id), indent, true, dest) & 67108863)
+                }
+            }
+        }
+        err(code) { err(code) }
+    }
+}

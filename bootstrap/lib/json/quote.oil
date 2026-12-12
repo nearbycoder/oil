@@ -1,0 +1,103 @@
+// JSON short-escape tags, or zero for an ordinary byte / long escape.
+fn json_escape_tag(b: u64) -> u64 {
+    if b == 34 || b == 92 { b } else {
+        if b == 8 { 98 } else {
+            if b == 9 { 116 } else {
+                if b == 10 { 110 } else {
+                    if b == 12 { 102 } else { if b == 13 { 114 } else { 0 } }
+                }
+            }
+        }
+    }
+}
+
+fn json_hex_char(digit: u64) -> u64 {
+    if digit < 10 { wrap_add(digit, 48) } else { wrap_add(digit, 87) }
+}
+
+fn json_set(at: u64, b: u64) -> unit needs { native } {
+    let saved = packed_set(at, b);
+}
+
+fn json_quote_byte(b: u64, dest: u64, emit: bool) -> u64 needs { native } {
+    let tag = json_escape_tag(b);
+    if tag != 0 {
+        if emit {
+            json_set(dest, 92);
+            json_set(wrap_add(dest, 1), tag)
+        };
+        2
+    } else {
+        if b < 32 {
+            if emit {
+                json_set(dest, 92);
+                json_set(wrap_add(dest, 1), 117);
+                json_set(wrap_add(dest, 2), 48);
+                json_set(wrap_add(dest, 3), 48);
+                json_set(wrap_add(dest, 4), json_hex_char(b / 16));
+                json_set(wrap_add(dest, 5), json_hex_char(b % 16))
+            };
+            6
+        } else {
+            if emit { json_set(dest, b) };
+            1
+        }
+    }
+}
+
+// Each valid non-ASCII lead consumes exactly its continuation bytes.
+// Keep the number pending beside the measured output count.
+fn json_quote_size(start: u64, size: u64) -> result needs { native } {
+    if !json_span(start, size) { err(1) } else {
+        let end = wrap_add(start, size);
+        let state = fold i in range(size) with prior = ok(8) {
+            match prior {
+                ok(v) {
+                    let p = wrap_add(start, i);
+                    let b = packed_get(p);
+                    if v % 4 != 0 { ok(wrap_sub(v, 1) & 1073741823) } else {
+                        if b < 128 {
+                            let n = json_quote_byte(b, 0, false);
+                            ok(wrap_add(v, wrap_mul(n, 4)) & 1073741823)
+                        } else {
+                            match json_utf8(p, end) {
+                                ok(unit_value) {
+                                    let width = unit_value / 2097152;
+                                    ok(wrap_sub(wrap_add(v, wrap_mul(width, 5)), 1) & 1073741823)
+                                }
+                                err(at) { json_failure(3, i) }
+                            }
+                        }
+                    }
+                }
+                err(error) { err(error) }
+            }
+        };
+        match state {
+            ok(v) { ok(v / 4) }
+            err(error) { err(error) }
+        }
+    }
+}
+
+fn json_quoted(start: u64, size: u64, dest: u64) -> unit needs { native } {
+    json_set(dest, 34);
+    let end = fold i in range(size) with p = wrap_add(dest, 1) {
+        wrap_add(p, json_quote_byte(packed_get(wrap_add(start, i)), p, true))
+    };
+    json_set(end, 34)
+}
+
+fn json_quote(start: u64, size: u64, dest: u64, capacity: u64) -> result needs { native } {
+    if !json_span(dest, capacity) || json_overlap(start, size, dest, capacity) { err(1) } else {
+        match json_quote_size(start, size) {
+            ok(n) {
+                if n > capacity { err(2) } else {
+                    json_quoted(start, size, dest);
+                    ok(n)
+                }
+            }
+            err(error) { err(error) }
+        }
+    }
+}

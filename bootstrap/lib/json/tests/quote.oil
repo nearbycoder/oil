@@ -1,0 +1,27 @@
+fn main() -> unit needs { native, stdin, stdout } {
+    let size = test_read();
+    let out = 2000001;
+    let sentinel = packed_set(out, 255);
+    test_equal(test_err(json_quote_size(33554433, 0)), 1);
+    test_equal(test_err(json_quote(4097, size, 33554431, 2)), 1);
+    match json_quote_size(4097, size) {
+        ok(n) {
+            if size > 0 { test_equal(test_err(json_quote(4097, size, 4097, n)), 1) };
+            test_equal(test_err(json_quote(4097, size, out, wrap_sub(n, 1))), 2);
+            test_equal(packed_get(out), 255);
+            let guard = packed_set(wrap_add(out, n), 13);
+            test_equal(test_ok(json_quote(4097, size, out, n)), n);
+            test_equal(packed_get(wrap_add(out, n)), 13);
+            let written = test_ok(packed_write(out, n));
+            test_equal(test_ok(json_unquote(out, n, 4097, size)), size);
+            let copy = test_ok(packed_write(4097, size));
+        }
+        err(error) {
+            test_equal(test_err(json_quote(4097, size, out, 1048576)), error);
+            test_equal(packed_get(out), 255);
+            test_equal(json_error_code(error), 3);
+            print(json_error_offset(error));
+            process_exit(3)
+        }
+    }
+}
