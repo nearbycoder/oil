@@ -126,20 +126,51 @@ fn tail_length(base: u64, size: u64, length: u64, sep: u64, binary: bool) -> u64
 // Plain output is flushed once per input block, before another read can
 // block on a pipe. An unfinished row, 65536 new bytes and at most two
 // 20-digit fields per new line fit in 7 MiB starting at byte 10485760.
+// Format groups of eight digits from a 100-entry table of digit pairs.
+// The packed word is little-endian. Leading ASCII zeroes correspond to
+// trailing zero bytes in the XOR with eight copies of '0'.
+fn prepare_digits() -> unit needs { native } {
+    if cell(50000) == 0 {
+        for i in range(100) {
+            let pair = wrap_add(48, i / 10) | wrap_mul(wrap_add(48, i % 10), 256);
+            set(wrap_add(50000, i), pair)
+        }
+    }
+}
+
+fn digit_group(value: u64) -> u64 needs { native } {
+    let high = value / 10000;
+    let low = wrap_sub(value, wrap_mul(high, 10000));
+    let a = high / 100;
+    let b = wrap_sub(high, wrap_mul(a, 100));
+    let c = low / 100;
+    let d = wrap_sub(low, wrap_mul(c, 100));
+    let top = cell(wrap_add(50000, a)) | wrap_mul(65536, cell(wrap_add(50000, b)));
+    let bottom = cell(wrap_add(50000, c)) | wrap_mul(65536, cell(wrap_add(50000, d)));
+    top | wrap_mul(4294967296, bottom)
+}
+
 fn append_number(at: u64, value: u64) -> u64 needs { native } {
-    let digits = put_cell(67, value);
-    let scratch_end = put_cell(68, 20000000);
-    while cell(67) >= 10 {
-        let n = cell(67);
-        let pos = put_cell(68, wrap_sub(cell(68), 1));
-        let rest = n / 10;
-        let digit = packed_set(pos, wrap_sub(wrap_add(48, n), wrap_mul(rest, 10)));
-        let remain = put_cell(67, rest);
+    // Reserve three adjacent 8-byte cells for all 20 digits of a u64.
+    let head = if value < 100000000 {
+        let saved = put_cell(2500000, digit_group(value));
+        2500000
+    } else {
+        let high = value / 100000000;
+        let low = put_cell(2500000, digit_group(wrap_sub(value, wrap_mul(high, 100000000))));
+        let upper = high / 100000000;
+        let middle = put_cell(2499999, digit_group(wrap_sub(high, wrap_mul(upper, 100000000))));
+        if upper == 0 {
+            2499999
+        } else {
+            let saved = put_cell(2499998, digit_group(upper));
+            2499998
+        }
     };
-    let first = packed_set(at, wrap_add(48, cell(67)));
-    let size = wrap_sub(20000000, cell(68));
-    let tail = packed_copy(wrap_add(at, 1), cell(68), size);
-    let last = wrap_add(wrap_add(at, 1), size);
+    let start = if value == 0 { 7 } else { trailing_zeros(cell(head) ^ 3472328296227680304) / 8 };
+    let first = wrap_add(wrap_mul(head, 8), start);
+    let copied = packed_copy(at, first, wrap_sub(20000008, first));
+    let last = wrap_add(at, copied);
     let colon = packed_set(last, 58);
     wrap_add(last, 1)
 }
@@ -546,6 +577,7 @@ fn scan(path: bytes) -> unit needs { native, stdin, stdout } {
             set(wrap_add(128, i), pair)
         }
     };
+    if simple && !count_only && (cell(3) == 1 || cell(4) == 1) { prepare_digits() };
     if count_only && simple && (cell(28) == 0 || cell(8) == 18446744073709551615) {
         if cell(16) <= 32 && cell(26) == 0 {
             short_counts()

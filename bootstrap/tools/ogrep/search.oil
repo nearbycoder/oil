@@ -2,8 +2,8 @@
 // packed pattern and masks at 80..87, adjacent pairs at 128..158,
 // literal bytes at 256..8447, KMP failure lengths at 8448..16639.
 // Record ends occupy 17000..21095. The before-context ring uses
-// 22000..34287. Packed input starts at byte 5242880, the 7 MiB output
-// window at byte 10485760 and numeric scratch ends at byte 20000000.
+// 22000..34287. Digit pairs occupy 50000..50099. Packed input starts at byte 5242880, the 7 MiB output
+// window at byte 10485760 and numeric scratch ends at byte 20000007.
 //
 // 32 line number, 33 absolute line offset, 34 selected lines, 35 match total,
 // 36 matches on this line, 37 first position, 38 first binary offset + 1,
