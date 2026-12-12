@@ -238,7 +238,7 @@ fn ae_lex(program: bytes) -> u64 needs { native, stderr } {
 fn ae_allocate(cursor: u64, end: u64, count: u64) -> u64 needs { native } {
     let start = cell(cursor);
     if count > wrap_sub(end,start) { fail("oawk workspace exhausted at record",cell(6)) };
-    ae_set(cursor,wrap_add(start,count));
+    let next = put_cell(cursor,wrap_add(start,count));
     start
 }
 fn ae_syntax(n: u64) -> u64 needs { native } { ae_allocate(2300010,2432000,n) }
@@ -249,10 +249,10 @@ fn ae_reset() -> unit needs { native } {
 }
 fn ae_value(k: u64, number: u64, start: u64, length: u64) -> u64 needs { native } {
     let v = ae_temp(4);
-    ae_set(v,k);
-    ae_put(v,1,number);
-    ae_put(v,2,start);
-    ae_put(v,3,length);
+    let tag = put_cell(v,k);
+    let value = put_cell(wrap_add(v,1),number);
+    let bytes = put_cell(wrap_add(v,2),start);
+    let size = put_cell(wrap_add(v,3),length);
     v
 }
 fn ae_num(n: u64) -> u64 needs { native } { ae_value(1,n,0,0) }
@@ -1307,7 +1307,9 @@ fn ae_operand_value(expr: u64, mode: u64) -> u64 needs { native, stdout } {
 fn ae_field_key(expr: u64, index: u64, create: bool) -> u64 needs { native } {
     let owner = ae_location(expr);
     if cell(2300078) == 0 {
-        ae_lookup(ae_map(owner),field_start(index),field_size(index),create)
+        let map = ae_map(owner);
+        let span = field_span(index);
+        ae_lookup(map,span / 4194304,span & 4194303,create)
     } else { ae_key(owner,ae_field(index),create) }
 }
 
@@ -2312,13 +2314,15 @@ fn ae_evaluate(expr: u64, mode: u64) -> u64 needs { native, stdout } {
 // Edited fields and computed operands still use the typed evaluator.
 fn ae_test(expr: u64) -> bool needs { native, stdout } {
     let op = cell(expr);
-    let left = ae_at(expr,1);
-    let right = ae_at(expr,2);
+    let left = cell(wrap_add(expr,1));
+    let right = cell(wrap_add(expr,2));
     if cell(2300078) == 0 && (op == 259 || ((op == 126 || op == 266) &&
-        cell(left) == 36 && ae_at(left,3) != 0 && cell(right) == 259)) {
-        let index = if op == 259 { 0 } else { wrap_sub(ae_at(left,3),5000000) };
-        let token = ae_at(if op == 259 { expr } else { right },5);
-        ae_match_span(field_start(index),field_size(index),ae_first(token),ae_size(token),0) == (op != 266)
+        cell(left) == 36 && cell(wrap_add(left,3)) != 0 && cell(right) == 259)) {
+        let index = if op == 259 { 0 } else { wrap_sub(cell(wrap_add(left,3)),5000000) };
+        let token = ae_token(cell(wrap_add(if op == 259 { expr } else { right },5)));
+        let span = field_span(index);
+        ae_match_span(span / 4194304,span & 4194303,
+            cell(wrap_add(token,1)),cell(wrap_add(token,2)),0) == (op != 266)
     } else { ae_truth(ae_evaluate(expr,0)) }
 }
 
@@ -2465,9 +2469,9 @@ fn ae_accumulate(node: u64, target: u64) -> unit needs { native, stdout } {
     if cell(dest) == 4 { ae_bad("oawk array used as scalar at record") };
     let result = ae_calculate(ae_at(node,2),ae_number(dest),right);
     // Preserve any reusable string buffer and its capacity.
-    ae_set(dest,1);
-    ae_put(dest,1,result);
-    ae_put(dest,3,0)
+    let number = put_cell(dest,1);
+    let value = put_cell(wrap_add(dest,1),result);
+    let clear = put_cell(wrap_add(dest,3),0);
 }
 fn ae_simple_action(node: u64, k: u64) -> unit needs { native, stdout } {
     let expr = ae_at(node,1);
@@ -2524,19 +2528,30 @@ fn ae_execute(root: u64) -> unit needs { native, stdout } {
     ae_set(2300067,0)
 }
 fn awk_run(phase: u64) -> u64 needs { native, stdout } {
-    if phase == 1 || phase == 3 { ae_set(2300078,0) };
-    ae_set(2300061,0); ae_set(2300062,0);
-    ae_set(2300065,ae_at(2300200,phase));
+    if phase == 1 || phase == 3 { let edited = put_cell(2300078,0); };
+    let status = put_cell(2300061,0);
+    let done = put_cell(2300062,0);
+    let head = put_cell(2300065,cell(wrap_add(2300200,phase)));
     while cell(2300065) != 0 && cell(2300062) == 0 {
         let rule = cell(2300065);
-        let pattern = ae_at(rule,1);
-        let stop = ae_at(rule,3);
+        let pattern = cell(wrap_add(rule,1));
+        let stop = cell(wrap_add(rule,3));
         ae_reset();
-        if pattern == 0 || ae_at(rule,5) != 0 || ae_test(pattern) {
+        if pattern == 0 || cell(wrap_add(rule,5)) != 0 || ae_test(pattern) {
             if stop != 0 { ae_put(rule,5,if ae_test(stop) { 0 } else { 1 }) };
-            ae_execute(ae_at(rule,2))
+            // A leading run of standalone updates has no control flow.
+            // Preserve each scratch reset and enter the normal action stack
+            // at the first statement that could branch or stop the rule.
+            let first = put_cell(2300066,cell(wrap_add(rule,2)));
+            while cell(2300066) != 0 && cell(cell(2300066)) == 404 {
+                let update = cell(2300066);
+                ae_reset();
+                ae_accumulate(update,cell(wrap_add(update,1)));
+                let next = put_cell(2300066,cell(wrap_add(update,4)));
+            };
+            if cell(2300066) != 0 { ae_execute(cell(2300066)) }
         };
-        ae_set(2300065,ae_at(rule,4))
+        let next_rule = put_cell(2300065,cell(wrap_add(rule,4)));
     };
     cell(2300061)
 }

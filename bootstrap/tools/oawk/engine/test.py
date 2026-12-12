@@ -400,6 +400,33 @@ def regex_starts():
         yield ['BEGIN{RS="AB|ABCD|XY"} {print NR,length($0),RT}'], b"x" * width + b"ABCDzXY"
 
 
+def literal_alternatives():
+    lines = rows(["ab", "abcd", "bc", "zabcd", "zzab", "abcabc", "x", "", "ababab"])
+    for script in [
+        '{print match($0,/a|abc|abcd|ab/),RLENGTH}',
+        '{print match($0,/^abc|ab|bc/),RLENGTH}',
+        '{print match($0,/ab{1}|a{2}|bc/),RLENGTH}',
+        '{print gsub(/^ab|abc|bc/,"[&]"),$0}',
+        '{print gsub(/^ab/,"[&]"),$0}',
+        '{p=NR%2 ? "^ab|bc" : "^(ab)|bc"; print match($0,p),RLENGTH}',
+        '{IGNORECASE=NR%2; print match($0,/^AB|abc|BC/),RLENGTH}',
+    ]:
+        yield [script], lines
+
+
+def update_prefixes():
+    lines = rows(["a 2", "b 4", "a -3", "c", "b 6", ""])
+    for script in [
+        '{s[$1]+=$2; n[$1]++; rows++} END{print s["a"],n["b"],rows}',
+        '{n++; if(NR%2) next; s[$1]+=$2} END{print n,s["b"]}',
+        '{++n; x-=2; for(i=1;i<3;i++) s+=$2; print n,x,s}',
+        'NR==2,NR==4 {s[$1]+=$2; n++} {k++} END{print n,k,s["a"]}',
+        '{$2+=1} {s[$1]+=$2; print s[$1]}',
+        'BEGIN{a++; b-=1} {k++} END{a+=2; b++; print a,b,k}',
+    ]:
+        yield [script], lines
+
+
 def formatting(rng):
     for body in [
         r'printf "[%*.*f] %s %3c\n",-8,2,123.456,"test",65',
@@ -471,7 +498,8 @@ def check(command):
         expressions(rng), edited_fields(), grouped_updates(), lookup_collisions(), partial_fields(),
         types(), numbers(rng), composite_keys(), nested_arrays(), flow(),
         switches(), ignorecase(), patsplit(), fpat(), fieldwidths(), patterns(rng), anchored_patterns(),
-        regex_starts(), formatting(rng), numbered_formats(), sorting(rng),
+        regex_starts(), literal_alternatives(), update_prefixes(),
+        formatting(rng), numbered_formats(), sorting(rng),
     ):
         compare(args, data, (0, 9))
         count += 1

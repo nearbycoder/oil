@@ -112,6 +112,8 @@ def streaming(command):
         ("ER", "^ERROR", 1), ("xER", "^ERROR", 0), ("ERROR", "^ERROR", 0),
         ("ERROR", "^(ERR|ERROR)$", 1), ("xER", "^WARN|ERROR", 1),
         ("xxE", "^WARN|ERROR", 1), ("xxEx", "^WARN|ERROR", 0),
+        ("AB", "^AB|ABC", 1), ("xxAB", "^ABC|AB", 0),
+        ("xxAB", "ABC|B", 1), ("xxABC", "ABC|B", 0),
         ("xxA", "AB|AC", 1), ("xxAB", "AB|AC", 0), ("xxABC", "AB|ABCD", 1),
     ]
     args = [x for text, pattern, _ in table for x in (text, pattern, "0", "0")]

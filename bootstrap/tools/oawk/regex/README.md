@@ -75,6 +75,13 @@ active. A final candidate byte still reaches the machine so a separator
 split across input pages can set `ar_pending()`. An empty alternative,
 a leading class or optional atom, or case folding disables this filter.
 
+When every branch consists entirely of literal bytes after a possible
+begin assertion, the matcher compares the compiled bytes directly.
+Each branch occupies two cells in the unused active path list. At the
+first matching position the longest alternative wins. An incomplete
+earlier or longer match still sets `ar_pending()`. Captures, case folding,
+character classes and nonliteral instructions use the normal matcher.
+
 An instruction can expand once at a given input position, except that
 shortest-match alternatives can share an accepting instruction. Nullable
 loops therefore terminate without recursively calling the matcher.

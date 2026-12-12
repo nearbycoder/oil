@@ -171,6 +171,12 @@ fn missing_field(index: u64) -> bool needs { native } {
     index > cell(7) || (cell(369) != 0 && index >= cell(369))
 }
 
+// Resolve lazy fields once when both parts of a span are needed.
+// Field zero is the record itself and is always present.
+fn field_span(index: u64) -> u64 needs { native } {
+    if index != 0 && missing_field(index) { 0 } else { cell(wrap_sub(2248577, index)) }
+}
+
 fn field_start(index: u64) -> u64 needs { native } {
     if missing_field(index) { 0 } else { cell(wrap_sub(2248577, index)) / 4194304 }
 }

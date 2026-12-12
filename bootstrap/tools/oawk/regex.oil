@@ -412,6 +412,21 @@ fn ar_initial(branch: u64) -> unit needs { native } {
         if branch == 3411002 {
             for i in range(256) { let clear = put_cell(3410600 + i, 0); }
         };
+        // When every alternative is literal, its start and width suffice.
+        // The direct scan never needs the active path lists. Reserve two
+        // cells there per branch, bounded by the instruction count.
+        if cell(3410035) != ar_none() {
+            let width = wrap_sub(ar_pc(), start) / 2;
+            let plain = fold i in range(width) with okay = true {
+                okay && cell(wrap_add(start, wrap_mul(i, 2))) == 1
+            };
+            if plain {
+                let dest = wrap_add(3440000, wrap_mul(cell(3410035), 2));
+                ar_put(dest, branch);
+                ar_put(wrap_add(dest, 1), width);
+                ar_inc(3410035)
+            } else { ar_put(3410035, ar_none()) }
+        };
         let slot = wrap_add(3410600, cell(wrap_add(start, 1)));
         let next = wrap_add(start, 2);
         let second = if next < ar_pc() && cell(next) == 1 {
@@ -626,6 +641,7 @@ fn ar_compile() -> unit needs { native } {
     ar_put(3410006, 0);
     ar_put(3410008, 0);
     ar_put(3410031, 0);
+    ar_put(3410035, 0);
     // Only exact byte comparisons qualify. A branch can disable the filter.
     ar_put(3410034, if ar_ignores_case() { 0 } else { 1 });
     ar_open(0);
@@ -822,6 +838,41 @@ fn ar_seek_start(first: u64, length: u64) -> unit needs { native } {
     }
 }
 
+// Match literal alternatives directly, testing every branch at the
+// earliest viable start. A longer incomplete branch may still change RT.
+fn ar_options(first: u64, length: u64, offset: u64) -> unit needs { native } {
+    let anchored_only = cell(3411001) == 2 && cell(3411002) == 4;
+    ar_put(3410020, offset);
+    while cell(3410020) < length && (!anchored_only || cell(3410020) == 0) {
+        if !anchored_only { ar_seek_start(first, length) };
+        let pos = cell(3410020);
+        if pos == length { break };
+        let at = wrap_add(first, pos);
+        for j in range(cell(3410035)) {
+            let desc = wrap_add(3440000, wrap_mul(j, 2));
+            let branch = cell(desc);
+            let anchored = cell(branch) == 4;
+            if !anchored || pos == 0 {
+                let operand = wrap_add(branch, if anchored { 3 } else { 1 });
+                let width = cell(wrap_add(desc, 1));
+                for i in range(width) {
+                    if wrap_add(pos, i) == length { ar_defer(pos); break };
+                    if cell(wrap_add(at, i)) != cell(wrap_add(operand, wrap_mul(i, 2))) { break };
+                    if wrap_add(i, 1) == width {
+                        let end = wrap_add(pos, width);
+                        if cell(3410100) == ar_none() || end > cell(3410101) {
+                            ar_put(3410100, pos);
+                            ar_put(3410101, end)
+                        }
+                    }
+                }
+            }
+        };
+        if cell(3410100) != ar_none() { break };
+        ar_put(3410020, wrap_add(pos, 1))
+    }
+}
+
 fn ar_search(first: u64, length: u64, offset: u64) -> unit needs { native } {
     ar_put(3410020, offset);
     ar_put(3410021, 3440000);
@@ -889,7 +940,9 @@ fn ar_match(first: u64, length: u64, pattern: u64, width: u64, offset: u64) -> b
                     if !cached { ar_compile() };
                     if ar_error() == 0 {
                         if cell(3410033) != 0 { ar_run(first, length, offset) } else {
-                            ar_search(first, length, offset)
+                            if cell(3410034) != 0 && cell(3410035) != ar_none() {
+                                ar_options(first, length, offset)
+                            } else { ar_search(first, length, offset) }
                         }
                     }
                 }
