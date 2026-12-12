@@ -270,4 +270,11 @@ for binding in local_fn["locals"]:
 assert "locals" not in query(local_source)["declarations"][0]
 main, = query(b"", "--locals", "--name", "main", "effects.oil")["declarations"]
 assert [b["kind"] for b in main["locals"]].count("ok") == 3
+# Vector scans must stop at escaped quotes, control bytes and file ends.
+for width in [0, 15, 16, 63, 64, 65535, 65536]:
+    body = b'fn f()->bytes{"' + b'k' * width + b'\\"//\xff"} '
+    source = body + b'fn after()->unit{}//' + b'x' * width
+    loc = query(source)["declarations"][1]["location"]
+    assert loc["byte"] == len(body) + 3 and loc["column"] == len(body) + 4
+    assert query(source + b"\x00", error="nul")["error"]["byte"] == len(source)
 print(f"Verified oindex on {command[-1]}")

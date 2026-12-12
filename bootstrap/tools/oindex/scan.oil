@@ -108,9 +108,11 @@ fn error(code: bytes) -> unit needs { native, stdout, args } {
 // that could not be accepted, counting only bytes already in this file.
 fn input_error(code: bytes, off: u64) -> unit needs { native, args, stdout } {
     let base = cell(file(cell(5)));
-    for i in range(wrap_sub(off, base)) {
-        if src(wrap_add(base, i)) == 10 { inc(2); set(3, 1) } else { inc(3) }
-    };
+    let lines = packed_count(wrap_add(8192, base), wrap_sub(off, base), 10);
+    set(2, wrap_add(lines, 1));
+    set(33, if lines == 0 { base } else { off });
+    while cell(33) > base && src(wrap_sub(cell(33), 1)) != 10 { set(33, wrap_sub(cell(33), 1)) };
+    set(3, wrap_add(wrap_sub(off, cell(33)), 1));
     fail(code, cell(5), off, cell(2), cell(3))
 }
 fn read_input() -> unit needs { native, stdin, stdout, args } {
@@ -142,18 +144,28 @@ fn mark() -> unit needs { native } {
     put(t, 3, cell(3));
     put(t, 4, cell(5))
 }
+// Skip a run known to contain neither LF nor NUL in one position update.
+fn skip_plain(end: u64) -> unit needs { native } {
+    let stop = wrap_sub(end, 8192);
+    set(3, wrap_add(cell(3), wrap_sub(stop, cell(0))));
+    set(0, stop)
+}
 fn scan_string() -> unit needs { native, stdout, args } {
     while cell(0) < cell(4) && peek() != 34 {
-        if peek() == 92 {
-            advance();
-            if cell(0) == cell(4) { error("unterminated_string") };
-            let c = peek();
-            if c == 0 { error("nul") };
-            if c != 34 && c != 92 && c != 110 && c != 114 && c != 116 { error("unsupported_escape") }
-        } else {
-            if peek() > 0 && peek() < 32 { error("invalid_string_byte") }
-        };
-        advance()
+        // Stop on quote, backslash, any control byte, or a non-ASCII byte.
+        skip_plain(packed_find_special(wrap_add(8192, cell(0)), wrap_sub(cell(4), cell(0)), 34 + 92 * 256));
+        if cell(0) < cell(4) && peek() != 34 {
+            if peek() == 92 {
+                advance();
+                if cell(0) == cell(4) { error("unterminated_string") };
+                let c = peek();
+                if c == 0 { error("nul") };
+                if c != 34 && c != 92 && c != 110 && c != 114 && c != 116 { error("unsupported_escape") }
+            } else {
+                if peek() > 0 && peek() < 32 { error("invalid_string_byte") }
+            };
+            advance()
+        }
     };
     if cell(0) == cell(4) { error("unterminated_string") };
     advance()
@@ -180,7 +192,8 @@ fn scan() -> unit needs { native, stdout, args } {
         let c = peek();
         let next = src(wrap_add(cell(0), 1));
         if c == 47 && next == 47 {
-            while cell(0) < cell(4) && peek() != 10 { advance() }
+            skip_plain(packed_find2(wrap_add(8192, cell(0)), wrap_sub(cell(4), cell(0)), 10));
+            if cell(0) < cell(4) && peek() == 0 { error("nul") }
         } else {
             if c == 32 || c == 10 || c == 9 || c == 13 {
                 advance()
