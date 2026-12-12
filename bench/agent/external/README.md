@@ -1,8 +1,9 @@
-# Import external first replies
+# Collect and import external first replies
 
-[run.py](run.py) accepts local files from one independent run of the
-[five-task suite](../tasks/). It makes no model or network calls. Import
-and scoring are separate commands. The tests use controlled inputs only.
+[collect.py](collect.py) can invoke a trusted local runner once per prompt.
+[run.py](run.py) accepts those files or an independently produced batch
+for the [five-task suite](../tasks/). Import and scoring are separate
+commands. The tests use controlled inputs only.
 **No held-out model result is reported here.**
 
 ## Freeze the run
@@ -28,6 +29,76 @@ Disable tools and access to the checkout, private cases, other tasks,
 previous replies and scorer. Enforce budgets and capture the first raw
 reply automatically, before checks, retries or edits. Archive the original
 request and response logs, including errors, outside the scoring machine.
+
+## Collect through a local executable
+
+For an offline trial, provide an executable adapter configured for the
+declared model and weights. The adapter reads one prompt from stdin,
+performs one inference with fresh state and writes the exact first reply
+to stdout. It must disable tools, history, retries and automatic source
+extraction. Send diagnostic messages only to stderr. A local wrapper
+can supply any required arguments to the model runtime.
+
+The collection host needs the prepared trial and three Python scripts in
+their relative locations, `external/collect.py`, `external/run.py` and
+`trials/prepare.py`. Neither the compiler nor the private cases belong
+there. Set `runner` to the executable path and run the following command
+with the plan and ID chosen above.
+
+```sh
+python3 -IB bench/agent/external/collect.py "$work/prepared" "$work/collection" \
+    --runner "$runner" --trial-sha256 "$trial_hash" --run-id run-001 > "$work/collected.json"
+```
+
+The collector validates **all** prompt bytes before launching anything.
+It follows the frozen order, passing no arguments to the executable.
+Each invocation gets a new empty temporary directory for its working
+directory, `HOME` and `TMPDIR`. The only other environment variables are
+`PATH=/usr/bin:/bin`, `LC_ALL=C.UTF-8`, `OIL_MODEL` and, when set in the
+plan, `OIL_MAX_OUTPUT_TOKENS`. Use absolute paths for local dependencies.
+
+* Prepare with a positive `--seconds` limit. At timeout the collector kills
+  the process group and saves any partial reply as a timeout. It limits
+  regular file writes to 4 MiB per file, including stdout and stderr.
+  A stream reaching that cap fails the attempt.
+* Runner exit 0 means answer, 3 means refusal and 4 means missing with
+  empty stdout. Other exits, signals and launch failures count as errors.
+  Empty or whitespace-only answers remain in the archive and fail scoring.
+* The runner must enforce its token limit. It may write `usage.json` in
+  its working directory with optional nonnegative integer fields
+  `inputTokens` and `outputTokens`. Invalid usage or a reported overrun
+  fails the attempt. Unmeasured counts stay absent. The controller measures
+  elapsed wall time including runner startup.
+
+The new directory contains importer-compatible `replies/`, raw stderr and
+optional usage files in `logs/`, and `collection.json` with the runner
+and collector hashes, per-task request IDs, timings, exit codes and
+outcomes. Request IDs are local sequence IDs. Pin the adapter's interpreter,
+dependencies, configuration and weights separately. The runner digest
+covers only the supplied executable.
+
+Collection exits 0 for five nonempty answers, 1 for a complete archive
+with failures, and 2 for a setup or controller error. Import a complete
+archive even when collection exits 1. Keep an interrupted archive for
+audit and never replay its tasks under the same run ID. Existing output
+directories are refused. Keep the printed `checksumsSha256` independently.
+Before import compare it with `SHA256SUMS` and verify the archived files.
+
+```sh
+(cd "$work/collection" && sha256sum SHA256SUMS && sha256sum -c SHA256SUMS)
+python3 -IB "$tool" import "$work/prepared" "$work/collection/replies" "$work/bundle" \
+    --trial-sha256 "$trial_hash" --run-id run-001 > "$work/import.json"
+```
+
+**This collector does not sandbox the runner.** A fresh process and
+environment still allow host file and network access. Use a trusted
+adapter that launches isolated offline inference for each prompt and
+waits for its descendants. Independently audit the runner and record
+how state, model identity, sampling settings and limits were controlled.
+Shared model services can carry state across process launches. A genuine
+held-out study also needs independently sourced tasks and checks that
+were unavailable during training and tuning. The public tasks here can
+exercise that workflow but cannot establish lack of prior exposure.
 
 ## Collection format
 
@@ -122,6 +193,11 @@ are public. Require independent evidence of these conditions and use
 fresh hidden tasks for release decisions.
 
 ## Verify locally
+
+Run `python3 -IB bench/agent/external/test_collect.py -v` for fake local
+executables in a detached collector. These tests cover exact first replies,
+clean working directories and environment, order, duplicate prevention,
+changed prompts, launch failures, timeouts, invalid metrics and import.
 
 Run `python3 -IB bench/agent/external/test.py -v` on Linux x64 or ARM64.
 The tests compare both formats, exercise rejection and tamper checks,
