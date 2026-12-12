@@ -1,0 +1,78 @@
+const AXES: u64 = 4;
+const SAMPLE_BYTES: u64 = 3;
+const MAX_PAYLOAD: u64 = 16 * SAMPLE_BYTES;
+const REPLY_BYTES: u64 = 2 + AXES;
+
+// Store the reply octets directly. A negative direction is i8(-1) on the wire.
+const NEGATIVE: u64 = 255;
+const NEUTRAL: u64 = 0;
+const POSITIVE: u64 = 1;
+record Pad(left_x: u64, left_y: u64, right_x: u64, right_y: u64);
+record Sample(axis: u64, position: i16);
+enum PadError { Length(u64), Axis(u64), Position(u64), Access(u64) }
+
+// A named record can travel with PadError in a result. Use a native array
+// for the checked lookup and replacement selected by each sample.
+fn axes(pad: Pad) -> [u64; AXES] {
+    [pad.left_x, pad.left_y, pad.right_x, pad.right_y]
+}
+
+fn sticks(a: [u64; AXES]) -> Pad {
+    Pad(left_x: a[0], left_y: a[1], right_x: a[2], right_y: a[3])
+}
+
+private fn read_sample(borrow data: slice) -> result<Sample, u64> needs { native } {
+    let axis = try slice_get(data, 0);
+    let position = try wire_read_i16_be(data, 1);
+    ok(Sample(axis: axis, position: position.value))
+}
+
+// Engage at 60% travel. Keep a held direction until it reaches 40%.
+private fn direction(previous: u64, x: i16) -> u64 {
+    if x <= -600 || (previous == NEGATIVE && x < -400) { NEGATIVE } else {
+        if x >= 600 || (previous == POSITIVE && x > 400) { POSITIVE } else { NEUTRAL }
+    }
+}
+
+private fn sample(pad: Pad, reading: Sample, number: u64) -> result<Pad, PadError> {
+    let values = axes(pad);
+    match array_get(values, reading.axis) {
+        err(index) { err(PadError.Axis(number)) }
+        ok(previous) {
+            let x = reading.position;
+            if x < -1000 || x > 1000 { err(PadError.Position(number)) } else {
+                match array_set(values, reading.axis, direction(previous, x)) {
+                    ok(next) { ok(sticks(next)) }
+                    err(index) { err(PadError.Axis(number)) }
+                }
+            }
+        }
+    }
+}
+
+// Repeated axes see tentative edits. A failed fold returns only the first
+// error, leaving the caller's entire pad available for the rejection reply.
+fn update_pad(pad: Pad, borrow payload: slice) -> result<Pad, PadError> needs { native } {
+    let size = slice_len(payload);
+    if size > MAX_PAYLOAD || size % SAMPLE_BYTES != 0 { err(PadError.Length(size)) } else {
+        fold i in range(size / SAMPLE_BYTES) with pending = ok(pad) {
+            let current = try pending;
+            match read_sample(subslice(payload, i * SAMPLE_BYTES, SAMPLE_BYTES)) {
+                ok(reading) { sample(current, reading, i + 1) }
+                err(code) { err(PadError.Access(code)) }
+            }
+        }
+    }
+}
+
+fn encode_reply(output: slice, status: u8, detail: u64, pad: [u64; AXES])
+        -> result needs { native } {
+    let code = try slice_put(output, 0, status);
+    let where = try slice_put(output, 1, detail);
+    fold i in range(AXES) with written = ok(2) {
+        let at = try written;
+        let value = try array_get(pad, i);
+        let saved = try slice_put(output, at, value);
+        ok(i + 3)
+    }
+}

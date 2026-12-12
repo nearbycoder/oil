@@ -1,0 +1,93 @@
+// Four committed directions, a retained byte count and a cursor occupy
+// cells 0..5. All offsets after these six cells count packed bytes.
+const USED: u64 = AXES;
+const CURSOR: u64 = USED + 1;
+const INPUT: u64 = (CURSOR + 1) * 8;
+const CHUNK: u64 = 31;
+const BUFFER: u64 = INPUT + CHUNK;
+const OUTPUT: u64 = BUFFER + FRAME_HEADER + MAX_PAYLOAD;
+
+private fn require(status: result, message: bytes) -> u64 needs { native } {
+    match status {
+        ok(n) { n }
+        err(code) { fault_status(message, code, 2) }
+    }
+}
+
+private fn stop(problem: FrameError) -> unit needs { native } {
+    let stopped = match problem {
+        FrameError.Malformed(n) { fault_status("payload too large", n, 1) }
+        FrameError.Incomplete(n) { fault_status("truncated frame, missing bytes", n, 1) }
+        FrameError.Invalid(code) { fault_status("frame buffer error", code, 2) }
+        FrameError.Full(n) { fault_status("frame buffer short by", n, 2) }
+    };
+}
+
+private fn reply(status: u8, detail: u64, pad: [u64; AXES]) -> unit needs { native, stdout } {
+    let buffer = packed_slice(OUTPUT, FRAME_HEADER + REPLY_BYTES);
+    let payload = subslice(buffer, FRAME_HEADER, REPLY_BYTES);
+    let size = require(encode_reply(payload, status, detail, pad), "reply buffer error");
+    match frame_write_within(buffer, 0, FRAME_HEADER, size, REPLY_BYTES) {
+        ok(frame) { let sent = require(packed_write(OUTPUT, frame.next), "stdout error"); }
+        err(problem) { let stopped = fault_status("cannot frame reply of size", size, 2); }
+    }
+}
+
+private fn commit(pad: [u64; AXES], outcome: result<Pad, PadError>) -> unit needs { native, stdout } {
+    match outcome {
+        ok(updated) {
+            let next = axes(updated);
+            for i in range(AXES) {
+                let saved = put_cell(i, require(array_get(next, i), "missing axis"));
+            };
+            reply(0, 0, next)
+        }
+        err(problem) {
+            match problem {
+                PadError.Length(n) { reply(1, n, pad) }
+                PadError.Axis(i) { reply(2, i, pad) }
+                PadError.Position(i) { reply(3, i, pad) }
+                PadError.Access(code) { let stopped = fault_status("request buffer error", code, 2); }
+            }
+        }
+    }
+}
+
+private fn drain(buffer: slice, count: u64) -> unit needs { native, stdout } {
+    let input = packed_slice(INPUT, count);
+    let start = put_cell(CURSOR, 0);
+    while cell(CURSOR) < count {
+        match frame_feed(buffer, cell(USED), input, cell(CURSOR), MAX_PAYLOAD) {
+            err(problem) { stop(problem) }
+            ok(event) {
+                match event {
+                    FrameFeed.Pending(part) {
+                        let saved = put_cell(USED, part.used);
+                        break
+                    }
+                    FrameFeed.Ready(frame) {
+                        let pad = [cell(0), cell(1), cell(2), cell(3)];
+                        let payload = subslice(buffer, FRAME_HEADER, frame.size);
+                        let outcome = update_pad(sticks(pad), payload);
+                        commit(pad, outcome);
+                        let reset = put_cell(USED, 0);
+                        let next = put_cell(CURSOR, frame.next);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    let buffer = packed_slice(BUFFER, FRAME_HEADER + MAX_PAYLOAD);
+    while true {
+        let n = require(packed_read(INPUT, CHUNK), "stdin error");
+        if n == 0 { break };
+        drain(buffer, n)
+    };
+    match frame_finish(buffer, cell(USED), MAX_PAYLOAD) {
+        ok(done) {}
+        err(problem) { stop(problem) }
+    }
+}
