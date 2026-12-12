@@ -140,6 +140,35 @@ fn bit_ceiling_mask(n: u64) -> u64 {
     e | (e / 4294967296)
 }
 
+// An unsigned local or direct field occupies one immutable slot. Loads
+// from the computed value area and other temporaries cannot prove order.
+fn unsigned_load(d: u64) -> bool needs { native } {
+    cell(d) == 8 && cell(add(d, 2)) == 1 && cell(add(d, 1)) < cell(16)
+}
+
+// Two cells per pair of the 64 slots at 540000..548191. The first
+// describes lower-index minus higher-index, the second the reverse.
+// Zero means unknown, one means nonnegative and two means positive.
+fn order_pair(x: u64, y: u64) -> u64 {
+    let index = if x < y { add(mul(x, 64), y) } else { add(mul(y, 64), x) };
+    add(540000, mul(index, 2))
+}
+
+// Field 5 starts the left operand. Require exactly load, save, load.
+// An if or match can also end in a load without returning that value
+// on every path.
+fn difference_proof() -> u64 needs { native } {
+    let start = field(5);
+    let lhs = descriptor(start);
+    let rhs = descriptor(add(start, 2));
+    if cell(3) == add(start, 3) && cell(5) <= start && unsigned_load(lhs) &&
+            cell(descriptor(add(start, 1))) == 9 && unsigned_load(rhs) {
+        let x = cell(add(lhs, 1));
+        let y = cell(add(rhs, 1));
+        cell(add(order_pair(x, y), if x < y { 0 } else { 1 }))
+    } else { 0 }
+}
+
 fn unsigned_bounds(op: u64) -> unit needs { native } {
     let a = field(3);
     let b = field(4);
@@ -156,8 +185,13 @@ fn unsigned_bounds(op: u64) -> unit needs { native } {
             bounds(add(a, x), add(b, y))
         };
         if op == 21 {
-            require_at(a >= y, "possible underflow", field(7));
-            bounds(sub(a, y), sub(b, x))
+            let proof = if a <= y { difference_proof() } else { 0 };
+            // Keep the independent upper bound. Even an unreachable
+            // branch must not create a wrapped or inverted interval.
+            require_at(a >= y || (proof == 1 && b >= x) || (proof == 2 && b > x),
+                "possible underflow", field(7));
+            let low = if proof == 2 { 1 } else { 0 };
+            bounds(if a > y { sub(a, y) } else { low }, sub(b, x))
         };
         if op == 22 {
             if y > 0 { require_at(b <= 18446744073709551615 / y, "possible multiplication overflow", field(7)) };
@@ -908,20 +942,24 @@ fn finish_regular() -> unit needs { native } {
     }
 }
 
-// A proof holds the local's lower-bound address, its incoming interval
-// and the else interval. Install the true interval immediately. If one
-// arm is impossible, check that arm with the incoming bounds.
+// A proof saves two adjacent cells and their values for the else arm.
+// Install the true arm immediately and restore both cells on scope exit.
 fn guard_interval(proof: u64, first: bool, lo: u64, hi: u64) -> unit needs { native } {
     let dest = if first { cell(proof) } else { add(proof, 3) };
     set(dest, lo); set(add(dest, 1), hi)
 }
 
+fn save_guard(proof: u64, dest: u64) -> unit needs { native } {
+    set(proof, dest);
+    set(add(proof, 1), cell(dest)); set(add(proof, 2), cell(add(dest, 1)));
+    guard_interval(proof, false, cell(dest), cell(add(dest, 1)))
+}
+
+// If one arm is impossible, check that arm with the incoming bounds.
 fn split_guard(proof: u64, v: u64, op: u64, n: u64, reversed: bool) -> unit needs { native } {
     let lo = cell(add(v, 2));
     let hi = cell(add(v, 3));
-    set(proof, add(v, 2));
-    set(add(proof, 1), lo); set(add(proof, 2), hi);
-    guard_interval(proof, false, lo, hi);
+    save_guard(proof, add(v, 2));
     if op == 30 || op == 31 {
         if lo <= n && n <= hi {
             guard_interval(proof, op == 30, n, n);
@@ -942,14 +980,34 @@ fn split_guard(proof: u64, v: u64, op: u64, n: u64, reversed: bool) -> unit need
     }
 }
 
-// A literal or constant must be compared directly with a scalar local
-// or one immutable field. A computed record uses the separate value area.
+// The complement reverses the operands and toggles strictness. Preserve
+// any stronger fact from an enclosing guard on the same pair.
+fn split_order(proof: u64, high: u64, low: u64, strict: bool) -> unit needs { native } {
+    let pair = order_pair(high, low);
+    save_guard(proof, pair);
+    let yes = add(pair, if high < low { 0 } else { 1 });
+    let no = add(proof, if high < low { 4 } else { 3 });
+    let strength = if strict { 2 } else { 1 };
+    if cell(yes) < strength { set(yes, strength) };
+    if cell(no) < sub(3, strength) { set(no, sub(3, strength)) }
+}
+
+// Match only a whole comparison with a literal, constant or second load.
 fn comparison_guard(start: u64, proof: u64) -> unit needs { native } {
     set(proof, 0);
     if cell(3) == add(start, 4) && cell(descriptor(add(start, 1))) == 9 {
         let lhs = descriptor(start);
         let rhs = descriptor(add(start, 2));
         let op = cell(descriptor(add(start, 3)));
+        if op >= 32 && op <= 35 && unsigned_load(lhs) && unsigned_load(rhs) {
+            let x = cell(add(lhs, 1));
+            let y = cell(add(rhs, 1));
+            if x != y {
+                if op >= 34 { split_order(proof, x, y, op == 34) } else {
+                    split_order(proof, y, x, op == 32)
+                }
+            }
+        };
         let reversed = cell(lhs) == 4;
         let local = if reversed { rhs } else { lhs };
         let literal_op = if reversed { lhs } else { rhs };
@@ -1396,6 +1454,7 @@ fn parse_expression(block: bool, expected: u64) -> u64 needs { native } {
     set(21, 1);
     if block { start_try_block(); value_body() };
     while cell(21) == 1 {
+        let start = cell(3);
         let decimal_at = if cell(20) == 0 { operand() } else { 0 };
         if cell(20) != 0 {
             if eat(".") { set(20, project(cell(20), value_area())) };
@@ -1407,6 +1466,7 @@ fn parse_expression(block: bool, expected: u64) -> u64 needs { native } {
                 push(op, priority);
                 // Bounds failures point at the operator even after a nested RHS.
                 save(7, at); save(8, decimal_at);
+                if op == 21 { save(5, start) };
                 if op == 37 || op == 38 {
                     // Skip the RHS at runtime. The same checker still visits
                     // it so neither effects nor type errors can be hidden.

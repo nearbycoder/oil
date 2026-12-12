@@ -293,6 +293,64 @@ def range_guards():
     return program.encode(), expected, 0
 
 
+def difference_cases():
+    example = (HERE / "differences.oil").read_bytes()
+    yield example, b"18446744073709551615\n" * 6 + b"0\n" + b"7\n" * 4 + b"0\n" * 6
+
+    # Each arm must prove the tight upper bound and, exactly when strict,
+    # exclude zero. Exercise both slot orders at the local slot limit.
+    body = "".join(f"let pad{i}=0;" for i in range(59)) + "let a=x;let b=y;"
+    for (left, right), op in product(("ab", "ba"), ("<", "<=", ">", ">=")):
+        high, low = (left, right) if op.startswith(">") else (right, left)
+        strict = int(len(op) == 1)
+        body += (f"print(if {left}{op}{right}{{let d:u8[{strict}..=254]={high} - {low};d}}"
+                 f"else{{let d:u8[{1-strict}..=254]={low} - {high};d}});")
+    program = (f"fn show(x:u8[1..=255],y:u8[1..=255])->unit needs{{stdout}}{{{body}}}"
+               "fn main()->unit needs{stdout}{show(1,255);show(63,63);show(100,99)}")
+    yield program.encode(), b"254\n" * 8 + b"0\n" * 8 + b"1\n" * 8
+
+
+def difference_reference(source):
+    # Older Linux checkers need explicit wrapping operations. The guarded
+    # program must compile to exactly the same PE instructions.
+    source = re.sub(rb"let d:u8\[[01]\.\.=254\]", b"let d", source)
+    return re.sub(rb"([\w.]+) - ([\w.]+)", rb"wrap_sub(\1, \2)", source)
+
+
+def difference_rejections():
+    underflow = "possible underflow"
+    for (left, right), op in product(("ab", "ba"), ("<", "<=", ">", ">=")):
+        high, low = (left, right) if op.startswith(">") else (right, left)
+        test = f"if {left}{op}{right}"
+        for arms in (f"{{{low}@-{high}}}else{{0}}", f"{{0}}else{{{high}@-{low}}}"):
+            yield f"fn f(a:u64,b:u64)->u64{{{test}{arms}}}", underflow
+    for expr in (
+        "if a>b{a@-c}else{0}", "if a>b{c@-b}else{0}",
+        "if a!=b{a@-b}else{0}", "if a>b||a==0{a@-b}else{0}",
+        "if wrap_add(a,1)>b{a@-b}else{0}", "if a>b{a@-wrap_add(b,2)}else{0}",
+        "if a>b{(if c==0{0}else{a})@-b}else{0}",
+        "if a>b{a@-if c==0{c}else{b}}else{0}",
+        "if a>b{let d=a-b;d@-b}else{0}",
+        "let d=if a>b{a-b}else{b-a};a@-b",
+        "let d=if a>b{a-b}else{b-a};b@-a",
+        "if a>b{let d=a-b;};a@-b",
+        "while a>b{let d=a-b;break};a@-b",
+    ):
+        yield "fn f(a:u64,b:u64,c:u64)->u64{" + expr + "}", underflow
+    for body in ("if a>b{let d=a-b;};let e=a@-b;",
+                 "if a>b{}else{let d=b-a;};let e=b@-a;",
+                 "while a>b{break};let e=a@-b;"):
+        yield "fn f(a:u64,b:u64)->unit{" + body + "}", underflow
+    yield ("enum E{A(u64),B(bool)}fn f(e:E,b:u64)->u64{match e{"
+           "E.A(a) if a>b{a-b} E.A(c){c@-b} _{0}}}", underflow)
+    yield "record P(a:u64,b:u64);fn f(p:P,q:P)->u64{if p.a>p.b{q.a@-p.b}else{0}}", underflow
+    yield "fn f(a:u8[0..=2],b:u8[3..=5])->u64{if a>=b{a@-b}else{0}}", underflow
+    yield "fn f(a:u64,b:u64)->u64{if a>=b{1@/(a-b)}else{0}}", "possible division by zero"
+    yield "fn f(a:u64,b:u64)->u64{if a<b{0}else{1@/(a-b)}}", "possible division by zero"
+    yield "fn f(a:u64,b:u64)->u64{if a>b{(a-b)@+1}else{0}}", "possible addition overflow"
+    yield "fn f(a:i64,b:i64)->i64{if a>b{a@-b}else{0}}", "possible i64 overflow"
+
+
 def signed_cases():
     tests = runpy.run_path(str(SIGNED_TESTS / "verify.py"))
     cases = []
@@ -2104,7 +2162,7 @@ def write_bundle(folder, cases, sources, proofs, proof_errors):
     commands.append(r"del actual\oil-linux.exe")
     for program in proofs:
         write_proof(folder, program)
-    for name in ("temperature", "samples", "enums", "guards", "wildcards", "options", *PORTABLE_OPTIONS,
+    for name in ("temperature", "samples", "enums", "guards", "wildcards", "options", "differences", *PORTABLE_OPTIONS,
                  *(p.name for p in proofs)):
         commands.extend([
             f"set test={name}",
@@ -2198,7 +2256,7 @@ def write_bundle(folder, cases, sources, proofs, proof_errors):
         "exit /b 1",
     ])
     (folder / "verify.cmd").write_bytes(("\r\n".join(commands) + "\r\n").encode("ascii"))
-    for name in ("wide-results.oil", "typed-results.oil", "narrow.oil", "enums.oil", "options.oil"):
+    for name in ("wide-results.oil", "typed-results.oil", "narrow.oil", "enums.oil", "options.oil", "differences.oil"):
         shutil.copyfile(HERE / name, folder / name)
     shutil.copyfile(PORTABLE_RECORDS, folder / "records.oil")
     for name in PORTABLE_OPTIONS:
@@ -2223,7 +2281,7 @@ def run(folder, host, sources):
     folding = runpy.run_path(str(FOLDING_TESTS / "cases.py"))
     proofs = unsigned_proofs(folding)
     option_fields = runpy.run_path(str(RECORD_OPTIONS / "cases.py"))
-    signed, signed_failures, signed_explicit = signed_cases()
+    signed, signed_failures, explicit_sources = signed_cases()
     # Exactly 300,000 literal bytes including the initial LF and both
     # terminators. The first print takes four operations, the conditional
     # takes three and each skipped print takes three. Its exit jumps to
@@ -2684,10 +2742,13 @@ def run(folder, host, sources):
         b"fn main()->unit needs{stdout,args}{" + b"print(arg(0));" * 16385 + b"}",
     ]
     try_cases(good, bad)
-    positional = {}
+    native_equivalents = {}
     for program, equivalent, output in labeled_record_cases():
         good.append((program, [], output, 0))
-        positional[program] = equivalent
+        native_equivalents[program] = equivalent
+    for program, output in difference_cases():
+        good.append((program, [], output, 0))
+        native_equivalents[program] = explicit_sources[program] = difference_reference(program)
     source = folder / "in file.oil"
     artifact = folder / "my program.exe"
 
@@ -2818,6 +2879,12 @@ def run(folder, host, sources):
     proof_errors = list(proof_rejections(folding, main))
     for marked, message, caller in proof_errors:
         reject_constant(marked, message, caller)
+    difference_errors = [(marked + main, message, None) for marked, message in difference_rejections()]
+    for marked, message, _ in difference_errors:
+        before, after = marked.encode().split(b"@")
+        source.write_bytes(before + after)
+        rejected = reject_sources([source])
+        assert rejected == expected_diagnostic(source, before, message), (marked, rejected)
     for rejected_constants, (marked, message) in enumerate(constant_rejections(constants), 1):
         reject_constant(marked + main, message)
     reject_constant("// λ\nconst N:u64=2;\nconst Z:u64=N@-3;", "possible underflow", "use invalid;" + main)
@@ -2931,7 +2998,7 @@ def run(folder, host, sources):
     damaged = {}
     suite = folder / "suite"
     examples = {(HERE / (name + ".oil")).read_bytes(): name
-                for name in ("wide-results", "typed-results", "narrow", "enums", "options")}
+                for name in ("wide-results", "typed-results", "narrow", "enums", "options", "differences")}
     examples[PORTABLE_RECORDS.read_bytes()] = "records"
     examples.update({(PORTABLE / f"{name}.oil").read_bytes(): name for name in PORTABLE_OPTIONS})
     examples[(SIGNED_TESTS / "temperature.oil").read_bytes()] = "temperature"
@@ -2946,9 +3013,9 @@ def run(folder, host, sources):
         paths, program = write_sources(program)
         native = folder / f"linux-{index}"
         native_paths = paths
-        if program in positional:
-            reference = folder / "positional.oil"
-            reference.write_bytes(positional[program])
+        if program in native_equivalents:
+            reference = folder / "equivalent.oil"
+            reference.write_bytes(native_equivalents[program])
             native_paths = [reference]
         subprocess.run([seed, "build", *native_paths, "-o", native], check=True, timeout=15)
         actual = subprocess.run([native, *args], input=data, capture_output=True, timeout=15)
@@ -2981,7 +3048,7 @@ def run(folder, host, sources):
             assert artifact.read_bytes() == images[0]
             artifact.unlink()
             # Exact proofs and width annotations must preserve runtime operations.
-            explicit = proofs[program].literal.encode() if program in proofs else signed_explicit.get(program)
+            explicit = proofs[program].literal.encode() if program in proofs else explicit_sources.get(program)
             if examples.get(program) in ("narrow", "enums"):
                 explicit = re.sub(rb"\bu(8|16|32)\b(?!\[)",
                                   lambda m: f"u64[0..={(1 << int(m[1])) - 1}]".encode(), program)
@@ -3054,8 +3121,8 @@ def run(folder, host, sources):
     if suite.is_dir():
         assert {case[0] for case in cases} >= {
             "wide-results", "typed-results", "records", "quoted-args", "narrow", "temperature", "samples",
-            "enums", "guards", "wildcards", "options", *PORTABLE_OPTIONS, *(p.name for p in proofs.values())}
-        write_bundle(suite, cases, sources, proofs.values(), proof_errors)
+            "enums", "guards", "wildcards", "options", "differences", *PORTABLE_OPTIONS, *(p.name for p in proofs.values())}
+        write_bundle(suite, cases, sources, proofs.values(), proof_errors + difference_errors)
         if wine:
             replay = subprocess.run([wine, "cmd", "/d", "/c", "verify.cmd"], cwd=suite,
                                     env=env, capture_output=True, timeout=120)
@@ -3066,6 +3133,7 @@ def run(folder, host, sources):
         if server.exists():
             subprocess.run([server, "-w"], env=env, check=True, timeout=30)
     print(f"Verified {len(good)} Windows x64 images and {len(bad)} rejections on {', '.join(runners)}")
+    print(f"Checked guarded differences, wrapping-equivalent PE bytes and {len(difference_errors)} rejections")
     print("Checked 468 exact unsigned returns, inline divisors, operand order and "
           f"{len(proof_errors)} rejections against Linux")
     print(f"Checked literal-equivalent PE bytes, named field guards, imports and {rejected_constants + 4} "

@@ -1,0 +1,37 @@
+record Span(start: u64, end: u64);
+enum Point { At(u64), Missing(bool) }
+
+fn width(a: u64, b: u64) -> u64 {
+    if b > a { b - a } else { 0 }
+}
+
+fn distance(a: u64, b: u64) -> u64 {
+    if a < b { b - a } else { a - b }
+}
+
+fn offset(origin: u64, point: Point) -> u64 {
+    match point {
+        Point.At(n) if n >= origin { n - origin }
+        _ { 0 }
+    }
+}
+
+fn show(span: Span) -> unit needs { stdout } {
+    let a = span.start;
+    let b = span.end;
+    print(width(a, b));
+    print(distance(a, b));
+    if a <= b { print(b - a) } else { print(a - b) };
+    if b >= a {
+        if span.end > span.start { print(span.end - span.start) };
+        print(b - a)
+    } else { print(a - b) };
+    while a > b { print(a - b); break };
+    print(offset(a, Point.At(b)))
+}
+
+fn main() -> unit needs { stdout } {
+    show(Span(0, 18446744073709551615));
+    show(Span(9, 2));
+    show(Span(42, 42))
+}

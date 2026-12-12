@@ -28,6 +28,7 @@ bootstrap/seeds/oil-linux-x64 build "$p/source.oil" "$p/expressions.oil" "$p/sta
 "$d/oil-pe" check "$p/word-count.oil" "$p/words.oil"
 "$d/oil-pe" build "$p/word-count.oil" "$p/words.oil" -o "$d/count.exe"
 "$d/oil-pe" build "$p/ranges.oil" -o "$d/ranges.exe"
+"$d/oil-pe" build "$p/differences.oil" -o "$d/differences.exe"
 "$d/oil-pe" build bootstrap/tests/signed-native/temperature.oil -o "$d/temperature.exe"
 "$d/oil-pe" build bootstrap/tests/const/protocol/main.oil -o "$d/protocol.exe"
 "$d/oil-pe" build "$p/narrow.oil" -o "$d/narrow.exe"
@@ -181,6 +182,24 @@ zero divisor, and offers explicit `wrap_add`, `wrap_sub`, `wrap_mul`,
 a variable divisor safe, e.g. `if step > 0 { n / step } else { 0 }`.
 The proof applies only to the relevant arm. Compound conditions do not
 establish a proof. Expressions use at most 64 parser frames.
+
+A direct comparison of two unsigned bindings or their immutable fields
+can also prove a subtraction safe. For example, both arms of the
+[distance function](differences.oil) subtract the smaller value from the
+larger one.
+
+```oil
+fn distance(a: u64, b: u64) -> u64 {
+    if a < b { b - a } else { a - b }
+}
+```
+
+The first difference is positive. The second can be zero because the
+`else` arm includes equality. The checker recognizes `<`, `<=`, `>` and
+`>=` in either order. The proof applies to the same two operands in the
+selected arm, a `while` body or a guarded enum arm. It expires at the end
+of the block. Calls, copies and arithmetic expressions cannot stand in
+for either operand.
 
 If each operand has exactly one possible value, the checker uses the
 [constant evaluator](#checked-constants) to prove the exact unsigned result.
@@ -866,6 +885,12 @@ and exit status independently, including the [while loop stress test](../../whil
 For labeled constructors and updates it runs equivalent positional programs
 on Linux with explicit bindings to preserve evaluation order. It compares both
 checkers on direct divisor guards, range errors and calls across files.
+For guarded differences it tests both arms of all four comparisons in
+both operand orders, including equality and the unsigned endpoints.
+It runs a Linux reference with explicit `wrap_sub` calls and checks that
+those calls produce the same PE bytes as the proved subtractions.
+Rejection tests check the operator location for reversed subtractions,
+unrelated operands and proofs used after the guard ends.
 The [private function example](../../tests/private-functions/main.oil)
 uses direct calls in the PE suite. Its two `adjust` helpers have different
 signatures and produce `22` and `42`. The verifier checks imports, explicit
@@ -984,15 +1009,16 @@ run `verify.cmd`. The script rebuilds the bundled `oil-pe.exe` twice,
 then reproduces `oil-linux.exe` and both Linux ELF compilers. It compiles
 the temperature, rate, label and portable option field examples, guard
 and wildcard traces, imported protocol, private helpers and word counter.
-The third stage also rebuilds `singletons.oil`, `controls.oil` and
-`operands.oil`, compares diagnostics for 119 standalone unsigned and
-15 private function rejections and tests exclusive output.
+The third stage also rebuilds `singletons.oil`, `controls.oil`,
+`operands.oil` and `differences.oil`. It compares diagnostics for
+119 standalone unsigned arithmetic cases, 39 guarded subtraction cases
+and 15 private function rejections, and tests exclusive output.
 It checks each exit code and uses `fc.exe` to compare executables and stdout
 against expected bytes. It exits with status 0 on success. On a mismatch it exits with
 status 1 and leaves the `actual` directory for inspection. Remove that
 directory before retrying.
 
-The bundle includes `records.exe`, `narrow.exe`, `temperature.exe`, `enums.exe`,
+The bundle includes `records.exe`, `narrow.exe`, `differences.exe`, `temperature.exe`, `enums.exe`,
 `guards.exe`, `wildcards.exe`, `options.exe`, `record-options.exe`,
 `record-option-limits.exe`, `wide-results.exe` and `typed-results.exe`,
 their sources and their expected output in the corresponding `.bin` files.
