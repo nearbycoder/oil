@@ -77,6 +77,19 @@ def cases():
         ("abab", r"(ab|a)\1"), ("aba", r"(a|ab)\1|aba"),
         ("bad", r"\1"), ("bad", r"(a)\2"), ("bad", r"\k<unknown>"),
     ]
+    basic += [
+        ("foo bar", "foo(?= bar)"), ("foo", "foo(?= bar)"), ("foo", "foo(?! bar)"),
+        ("foobar", "foo(?!bar)"), ("foobar", "(?<=foo)bar"), ("foobar", "(?<!foo)bar"),
+        ("bar", "(?<!foo)bar"), ("abcb", "(?<!a)b"), ("abab", "(?<=a)b"),
+        ("ababc", "(?<=ab{1})c"), ("abc123", r"(?<=[a-z]{3})\d+"),
+        ("a12b", r"(?<=([0-9]{2}))b"), ("🌅猫猫", "(?<=🌅)猫"),
+        ("aabc", "a(?=ab|ac)"), ("abc", "a(?!(b)c)"), ("abc", "(?=(ab))a"),
+        ("foo:32", r"(?=(?<word>\w+):)\w+"), ("xyz", "(?!x|y)."),
+        ("aab", "(?>a+)ab"), ("aab", "(?>a|aa)b"), ("aab", "(?>aa|a)b"),
+        ("abc", "a(?=b)c|ab"), ("abc", "a(?!b)c|ab"), ("123abc", r"\d+(?=[a-z])"),
+        ("abcd", "(?=(..))"), ("aaa", "(?=(aa))"), ("abc", "(?=.(?<x>.))", "g"),
+        ("abc", "(?<=([ab]))", "g"), ("abc", "(?=(?<x>b)?)", "g"),
+    ]
     for name in ("test", "match", "capture"):
         for pattern in (["ab"], ["ab", "ig"], ["ab", None], ["ab", "g", "i"], ["a", False], []):
             yield [name, "abAB", pattern]
