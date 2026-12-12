@@ -67,6 +67,9 @@ fn atom(f: u64) -> unit needs { native, args, stdout } {
 fn operand(f: u64) -> unit needs { native, args, stdout } {
     set(f, 2);
     while take("!") { put(f, 7, get(f, 7) ^ 1) };
+    // Unary minus evaluates its operand even when the value is a call
+    // or a match. Its signed result carries no known boolean or tag.
+    while take("-") { put(f, 3, 1) };
     if take("(") {
         set(f, 3);
         push(1)
