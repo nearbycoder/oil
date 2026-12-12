@@ -1374,6 +1374,101 @@ fn ae_split_fn(args: u64, count: u64) -> u64 needs { native, stdout } {
     ae_count(cell(2300321))
 }
 
+fn ae_matched(source: u64, group: u64) -> unit needs { native } {
+    let start = ar_start(group);
+    if start != ar_none() { ae_append(wrap_add(source,start),wrap_sub(ar_end(group),start)) }
+}
+fn ae_replacement(source: u64, replacement: u64, generic: bool) -> unit needs { native } {
+    let p = ae_ptr(replacement);
+    let n = ae_len(replacement);
+    ae_set(2300345,0);
+    while cell(2300345) < n {
+        let c = ae_at(p,cell(2300345));
+        ae_inc(2300345);
+        if c == 38 { ae_matched(source,0) } else {
+            if c != 92 { ae_byte_out(c) } else {
+                if generic {
+                    if cell(2300345) < n {
+                        let code = ae_at(p,cell(2300345));
+                        ae_inc(2300345);
+                        if ae_digit(code) { ae_matched(source,wrap_sub(code,48)) } else { ae_byte_out(code) }
+                    } else { ae_byte_out(92) }
+                } else {
+                    // In sub/gsub, four runtime backslashes become two.
+                    // An odd trailing slash quotes the following ampersand.
+                    let from = wrap_sub(cell(2300345),1);
+                    while cell(2300345) < n && ae_at(p,cell(2300345)) == 92 { ae_inc(2300345) };
+                    let slashes = wrap_sub(cell(2300345),from);
+                    let amp = cell(2300345) < n && ae_at(p,cell(2300345)) == 38;
+                    let tail = if amp { (slashes % 4) / 2 } else { slashes % 4 };
+                    ae_repeat(92,wrap_add(wrap_mul(slashes / 4,2),tail));
+                    if amp && slashes % 2 != 0 { ae_byte_out(38); ae_inc(2300345) }
+                }
+            }
+        }
+    }
+}
+
+// Track search and output positions separately. Suppress an empty match
+// immediately after a nonempty one. Later empty matches advance one byte.
+fn ae_replace(text: u64, pattern: u64, replacement: u64, generic: bool, global: bool, which: u64) -> u64 needs { native, stdout } {
+    let p = ae_ptr(text);
+    let n = ae_len(text);
+    for i in range(5) { ae_set(2300340+i,0) };
+    ae_begin();
+    while cell(2300340) <= n && (global || cell(2300343) == 0) {
+        let scan = cell(2300340);
+        if !ae_regex(text,pattern,scan) { ae_set(2300340,wrap_add(n,1)) } else {
+            let start = ar_start(0);
+            let end = ar_end(0);
+            if cell(2300344) == 0 || start != end || start != scan {
+                ae_inc(2300342);
+                if global || which == cell(2300342) {
+                    let previous = cell(2300341);
+                    ae_append(wrap_add(p,previous),wrap_sub(start,previous));
+                    ae_replacement(p,replacement,generic);
+                    ae_set(2300341,end);
+                    ae_inc(2300343)
+                }
+            };
+            // A numbered gensub counts a zero-width match after a
+            // skipped nonempty match, including at the end of input.
+            ae_set(2300344,if start == end || !global { 0 } else { 1 });
+            ae_set(2300340,if start == end { wrap_add(end,1) } else { end })
+        }
+    };
+    if cell(2300343) == 0 { text } else {
+        let previous = cell(2300341);
+        ae_append(wrap_add(p,previous),wrap_sub(n,previous));
+        ae_finish()
+    }
+}
+fn ae_sub_fn(t: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
+    let generic = ae_is(t,"gensub");
+    let min = if generic { 3 } else { 2 };
+    if count < min || count > wrap_add(min,1) { ae_bad("oawk invalid substitution arguments at record") };
+    let pattern = ae_text(ae_arg(args,0));
+    let replacement = ae_text(ae_arg(args,1));
+    if generic {
+        let selector = ae_arg(args,2);
+        let how = ae_text(selector);
+        let all = ae_len(how) != 0 && (cell(ae_ptr(how)) | 32) == 103;
+        let number = an_index(ae_number(selector));
+        let text = if count == 4 { ae_text(ae_arg(args,3)) } else { ae_field(0) };
+        ae_replace(text,pattern,replacement,true,all,if number == 0 { 1 } else { number })
+    } else {
+        let place = if count == 3 { ae_arg(args,2) } else { 5000000 };
+        if place >= 5000000 {
+            let index = wrap_sub(place,5000000);
+            extend_fields(index)
+        };
+        let text = ae_text(ae_load(place));
+        let result = ae_replace(text,pattern,replacement,false,ae_is(t,"gsub"),1);
+        if cell(2300343) > 0 { ae_commit(place,result) };
+        ae_count(cell(2300343))
+    }
+}
+
 fn ae_call(t: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
     let first = ae_arg(args,0);
     if ae_is(t,"length") && count <= 1 {
@@ -1382,7 +1477,9 @@ fn ae_call(t: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
     } else {
         if ae_is(t,"match") { ae_match_fn(args,count) } else {
             if ae_is(t,"split") { ae_split_fn(args,count) } else {
-                if ae_is(t,"sprintf") { ae_format(args) } else { ae_scalar_fn(t,args,count) }
+                if ae_is(t,"sub") || ae_is(t,"gsub") || ae_is(t,"gensub") { ae_sub_fn(t,args,count) } else {
+                    if ae_is(t,"sprintf") { ae_format(args) } else { ae_scalar_fn(t,args,count) }
+                }
             }
         }
     }
