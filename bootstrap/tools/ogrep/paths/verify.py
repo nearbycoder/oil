@@ -283,7 +283,10 @@ def verify(tmp):
     for command in engines.values():
         got = run(guarded, [*command, "--files", "r"])
         assert got.returncode == 0 and got.stdout == b"r/present\n", got
-    print(f"{count} path cases and 5 safety checks passed on {', '.join(engines)}")
+    for command in engines.values():
+        got = run(guarded, [*command, "--files", "--test-no-arena", "r"])
+        assert got.returncode == 0 and got.stdout == b"r/present\n", got
+    print(f"{count} path cases and 6 safety checks passed on {', '.join(engines)}")
 
 
 if __name__ == "__main__":

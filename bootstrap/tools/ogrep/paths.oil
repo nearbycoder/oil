@@ -1029,14 +1029,19 @@ fn path_rule_file(frame: u64, name: bytes, priority: u64) -> unit needs { native
     let origin = wrap_add(2601000, prefix);
     let count = len(name);
     let total = wrap_add(prefix, count);
-    if total > 4095 || total >= bytes_remaining() { path_set(2600021, 1) } else {
+    if total > 4095 { path_set(2600021, 1) } else {
         if slash { path_set(wrap_add(2601000, n), 47) };
         for i in range(count) { path_set(wrap_add(origin, i), byte_or(name, i, 0)) };
-        let full = bytes_from_cells(2601000, total);
-        // A FIFO named .ignore must never block an ordinary search.
-        match file_info(full, 2600120, false) {
+        path_set(wrap_add(2601000, total), 0);
+        // A FIFO named .ignore must never block an ordinary search. Avoid
+        // consuming immutable bytes for absent or non-regular ignore files.
+        match file_info_at(2601000, 2600120, false) {
             ok(value) {
-                if ((cell(2600120) / 4096) & 15) == 8 { path_rule_read(frame, full, origin, priority) }
+                if ((cell(2600120) / 4096) & 15) == 8 {
+                    if total >= bytes_remaining() { path_set(2600021, 1) } else {
+                        path_rule_read(frame, bytes_from_cells(2601000, total), origin, priority)
+                    }
+                }
             }
             err(code) { if code != 2 { path_set(2600021, 1) } }
         }
@@ -1176,12 +1181,12 @@ fn path_visit(frame: u64, row: u64) -> unit needs { native, fs, stdin, stdout } 
 fn path_marker(prefix: u64, marker: bytes) -> u64 needs { native, fs } {
     let n = len(marker);
     let total = wrap_add(prefix, n);
-    if total > 4095 || total >= bytes_remaining() { 0 } else {
+    if total > 4095 { 0 } else {
         for i in range(n) {
             path_set(wrap_add(wrap_add(2601000, prefix), i), byte_or(marker, i, 0))
         };
-        let path = bytes_from_cells(2601000, total);
-        match file_info(path, 2600120, false) {
+        path_set(wrap_add(2601000, total), 0);
+        match file_info_at(2601000, 2600120, false) {
             ok(value) { (cell(2600120) / 4096) & 15 }
             err(code) { 0 }
         }

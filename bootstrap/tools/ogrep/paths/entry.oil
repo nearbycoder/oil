@@ -19,6 +19,15 @@ fn test_path_value(key: u64, operand: bytes) -> unit needs { native } {
     }
 }
 
+// Exercise listing with the entire process snapshot arena consumed.
+fn test_path_exhaust() -> unit needs { native } {
+    for i in range(8191) { path_set(wrap_add(3500000, i), 65) };
+    for i in range(1024) {
+        let snapshot = bytes_from_cells(3500000, 8191);
+    };
+    if bytes_remaining() != 0 { process_exit(3) }
+}
+
 fn test_path_option(operand: bytes) -> unit needs { native, fs, stdin, stdout } {
     let glob = test_path_switch(operand, "-g", 150, 127) || test_path_switch(operand, "--iglob", 150, 128);
     let output = test_path_switch(operand, "--files", 126, 1) || test_path_switch(operand, "-0", 12, 1);
@@ -36,7 +45,9 @@ fn test_path_option(operand: bytes) -> unit needs { native, fs, stdin, stdout } 
     let types = test_path_switch(operand, "-t", 150, 190) || test_path_switch(operand, "-T", 150, 191);
     let define = test_path_switch(operand, "--type-add", 150, 192) || test_path_switch(operand, "--type-clear", 150, 193);
     let listing = test_path_switch(operand, "--type-list", 194, 1);
-    if !listing && !define && !types && !manual && !separators && !folding && !parents && !extra && !vcs && !repo && !ignore_case && !glob && !output && !mode && !limits && !hidden { walk_paths(operand) }
+    let consume = equal(operand, "--test-no-arena");
+    if consume { test_path_exhaust() };
+    if !consume && !listing && !define && !types && !manual && !separators && !folding && !parents && !extra && !vcs && !repo && !ignore_case && !glob && !output && !mode && !limits && !hidden { walk_paths(operand) }
 }
 
 fn test_path_arg(operand: bytes) -> unit needs { native, fs, stdin, stdout } {
