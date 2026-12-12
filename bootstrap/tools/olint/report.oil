@@ -141,9 +141,13 @@ fn record_type(t: u64) -> bool needs { native } {
 }
 
 fn payload_name(t: u64) -> bytes needs { native } {
-    if t == 6 { "option" } else { if t <= 3 { service_name(t) } else {
-        if record_type(t) { "record" } else { if t == 5 { "result" } else { if t == 8 { "slice" } else { "enum" } } }
-    } }
+    if t <= 3 { service_name(t) } else {
+        if t == 4 { "i64" } else { if t == 5 { "result" } else {
+            if t == 6 { "option" } else { if t == 8 { "slice" } else {
+                if record_type(t) { "record" } else { "enum" }
+            } }
+        } }
+    }
 }
 
 fn service_details(i: u64, count: bool) -> unit needs { native, stdout } {
@@ -315,7 +319,7 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
         finding(i, update_base_type(), "record-update-base", "Record update base type mismatch. Use a value of the same record type.")
     };
     if (flags & 4194304) != 0 {
-        finding(i, 4194304, "record-field-type", "Use bool, u8, u16, u32, u64 or a type parameter declared on this record. Unsigned fields may have a range.")
+        finding(i, 4194304, "record-field-type", "Use bool, i64, u8, u16, u32, u64 or a type parameter declared on this record. Integer fields may have a range.")
     };
     if (flags & 8388608) != 0 {
         finding(i, 8388608, "unknown-variant", "The enum has no variant with this name.")

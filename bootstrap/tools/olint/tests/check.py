@@ -664,6 +664,35 @@ def narrow_unsigned():
     check(b"fn f()->unit{let x:u32[0..=10]=1;}", [("unused-binding", b"x")], ("--strict",))
 
 
+def signed_integers():
+    main = b"fn main()->unit{}"
+    check(Path("tests/signed-native/temperature.oil").read_bytes(), [], ("--strict",))
+    for src in (
+        b"fn f(x:i64)->bool{x<0 || 0>x || x>=0 || 0<=x || x%7<0 || 0<=(x%7)}",
+        b"fn f(x:i64[-10..=10])->bool{let y=x;let z:i64=0;y<0 || z>=0}",
+        b"fn f()->bool{let x= -1;let y= -0;x<0 || 0<=y}",
+        b"fn f()->i64{fold i in range(2) with n=0{if n<0{-1}else{1}}}",
+        b"fn f(x:i64)->i64{fold i in range(2) with n=x{if n<0{-1}else{1}}}",
+        b"enum E{A(u64),B(bool)}fn f(e:E,x:i64)->i64{match e{E.A(n){x}_{0}}}",
+        b"record R(x:i64);enum E{A(R)}fn f(e:E)->bool{match e{E.A(r) if r.x<0{true}_{false}}}",
+    ):
+        compiler_check(src + main)
+        check(src, [])
+    check(b"fn f()->bool{let x=external();x<0 || x%3<0}", [])
+    src = (b"record R(x:i64,u:u16);fn f(p:R)->bool{let q=p;"
+           b"q.x<0 || 0>q.u || q.x % 7<0 || q.u % 7>=7}")
+    compiler_check(src + main)
+    doc = check(src, [("unsigned-bound", b">"), ("remainder-bound", b">=")])
+    edit = doc["diagnostics"][0]["fix"]
+    assert src[edit["byte"]:edit["endByte"]] == b"0>q.u" and edit["replacement"] == "false"
+    for value in (b"x", b"row.signed", b"-1"):
+        bad = b"record Row(signed:i64);enum E{A(u64)}fn f(x:i64,row:Row)->E{E.A(" + value + b")}"
+        compiler_check(bad + main, "variant payload type mismatch")
+        row, = check(bad, [("variant-payload", b"A")])["diagnostics"]
+        assert (row["expected"], row["actual"]) == ("u64", "i64")
+    check(b"fn f(x:i64)->result{let y=try x;ok(y)}", [("invalid-try", b"try")])
+
+
 def constants():
     main = b"fn main()->unit{}"
     head = (b"const ZERO:u64=1-1;const MAX:u64=6148914691236517205*3;"
@@ -1679,6 +1708,7 @@ if __name__ == "__main__":
     forward_calls()
     ranged_parameters()
     narrow_unsigned()
+    signed_integers()
     constants()
     option_values()
     pure_callbacks()

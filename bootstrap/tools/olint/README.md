@@ -111,8 +111,8 @@ default status. The default checks favor local evidence.
 | `empty-range` | A constant zero bound in a range loop or fold |
 | `self-comparison` | The same bare identifier or direct field access on both sides of a comparison |
 | `impossible-mask` | An AND or OR mask cannot produce the compared constant |
-| `unsigned-bound` | An inequality against either extreme of the u64 range has a fixed outcome |
-| `remainder-bound` | A comparison with a remainder is constant for all residues of a positive constant divisor |
+| `unsigned-bound` | A known unsigned operand compared with either extreme of the u64 range has a fixed outcome |
+| `remainder-bound` | A comparison is constant for every residue of an unsigned dividend and positive constant divisor |
 | `after-exit` | A statement follows `process_exit`, `break;`, `continue;` or a guaranteed exit in every branch of an if or exhaustive match |
 | `shadowed-binding` | A binding reuses an active name, including a constant hidden by a parameter, type parameter or local |
 | `constant-order` | A constant initializer or a constant or record bound refers to the same or a later constant in the same file |
@@ -134,7 +134,7 @@ default status. The default checks favor local evidence.
 | `mixed-record-arguments` | A positional field appears alongside a labeled field or an update base |
 | `record-update` | A base is empty, precedes another argument or appears in an ordinary call, or an override lacks a distinct, known field label or a value |
 | `record-update-base` | The inferred base type differs from the record being updated |
-| `record-field-type` | A record field needs `bool`, an unsigned type with optional bounds or a type parameter of this record |
+| `record-field-type` | A record field needs `bool`, `i64` or an unsigned type with optional bounds, or a type parameter of this record |
 | `unknown-variant` | A resolved enum has no variant with this name |
 | `unqualified-variant` | A bare call uses the name of an enum |
 | `variant-arity` | A variant constructor has zero or multiple payload arguments |
@@ -329,6 +329,15 @@ For example, passing a `u8` field to a variant expecting `bool` reports
 `expected` as `bool` and `actual` as `u64`. Use `oil check` to verify
 the bounds. A record with narrow fields can serve as a result or enum
 payload. A direct unsigned payload requires plain `u64`.
+
+[Signed integers](../../tests/signed-native/) can appear in parameters,
+locals, return types and concrete record fields, including ranges such
+as `i64[-500..=500]`. The linter distinguishes simple signed values from
+`u64` in variant payload checks. The unsigned bound and remainder rules
+require a known unsigned operand. They skip signed or unresolved values,
+including a fold accumulator whose bare decimal seed might receive
+signed context. In particular, `x < 0` can be true for a signed value.
+Use `oil check` for signed interval arithmetic and conversions.
 
 Include record declarations with their users to check constructor arity
 and resolve field types. For example, this command reports two arguments

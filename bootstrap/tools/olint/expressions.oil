@@ -272,7 +272,8 @@ fn masked(operator: u64, i: u64, value: u64) -> unit needs { native } {
 fn bounded_comparison(operator: u64, i: u64, value: u64) -> unit needs { native } {
     let c = first(operator);
     let equality = c == 61 || c == 33;
-    if first(i) == 37 && alpha(first(before(i))) && integer(after(i)) && cell(60) != 0 {
+    if first(i) == 37 && alpha(first(before(i))) && value_service(comparison_start(i), i) == 1 &&
+        integer(after(i)) && cell(60) != 0 {
         let high = before(cell(60));
         let constant = if equality {
             value > high || high == 0
@@ -316,7 +317,8 @@ fn bounded_check(begin: u64, end: u64, i: u64) -> unit needs { native } {
     }
 }
 
-// An inclusive extreme comparison is always true, the strict variant false.
+// Require proof that the named operand is unsigned. A bare decimal
+// comparison against an i64 takes its signed context from either side.
 fn unsigned_bound(i: u64) -> unit needs { native } {
     let left = comparison_start(i);
     let right = comparison_end(i);
@@ -325,7 +327,9 @@ fn unsigned_bound(i: u64) -> unit needs { native } {
         if reversed || (alpha(first(left)) && integer(right)) {
             let zero_bound = (first(i) == 60) != reversed;
             let zero_case = (size(i) == 1) == zero_bound;
-            if (zero_case && cell(60) == 0) || (!zero_case && cell(60) == 18446744073709551615) {
+            let extreme = (zero_case && cell(60) == 0) || (!zero_case && cell(60) == 18446744073709551615);
+            if extreme && value_service(if reversed { after(i) } else { left },
+                if reversed { after(right) } else { i }) == 1 {
                 note(i, 8)
             }
         }

@@ -275,13 +275,15 @@ fn expression_result(value: u64, stop: u64) -> u64 needs { native } {
     }
 }
 
-// Scalar service types occupy 1..3. Slices (8) and nominal types
+// Scalar service types occupy 1..3. Signed values (4), slices (8) and nominal types
 // (declaration address times four) leave both service bits clear.
 // Preserve record identity even for two records with identical fields.
 fn binding_type(i: u64) -> u64 needs { native } {
     if role(i) == 6 && target(i) != 0 {
         wrap_mul(target(i), 4)
-    } else { if is_name(i, "slice") { 8 } else { service_type(i) } }
+    } else {
+        if signed_type_at(i) { 4 } else { if is_name(i, "slice") { 8 } else { service_type(i) } }
+    }
 }
 
 // Store both types at binding time so aliases retain the specialization
@@ -369,7 +371,7 @@ fn projection_type(i: u64, stop: u64) -> u64 needs { native } {
         (close == i || (first(close) == 41 && (mate(close) == i ||
             (mate(close) == after(i) && role(i) == 1)))) {
         let field = field_token(d, key);
-        if field != 0 { service_type(wrap_add(field, 2)) } else { 0 }
+        if field != 0 { binding_type(wrap_add(field, 2)) } else { 0 }
     } else { 0 }
 }
 
@@ -385,7 +387,7 @@ fn simple_type(i: u64, stop: u64) -> u64 needs { native } {
                 }
             }
         }
-    } else {
+    } else { if first(i) == 45 && wrap_add(i, 2) == stop && digit(first(after(i))) { 4 } else {
         if alpha(first(i)) && role(i) == 1 && target(i) != 0 && after(mate(after(i))) == stop {
             if constructor(i) { wrap_mul(target(i), 4) } else { binding_type(get(target(i), 5)) }
         } else {
@@ -394,7 +396,7 @@ fn simple_type(i: u64, stop: u64) -> u64 needs { native } {
                 binding_type(before(callback_type_end(wrap_add(key, 2))))
             } else { if variant_call(i, stop) { binding_type(i) } else { projection_type(i, stop) } }
         }
-    } }
+    } } }
 }
 
 fn generic_return(i: u64, stop: u64) -> bool needs { native } {
@@ -1142,7 +1144,11 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
         start_block(i);
         let b = cell(link(i)) / 1099511627776;
         let initial = if b == 0 { 0 } else { expression_result(wrap_add(b, 2), i) };
-        let state_type = if b == 0 { 0 } else { value_service(cell(66), cell(67)) };
+        // A surrounding signed annotation can type a bare fold seed.
+        // Only a named unsigned value fixes its type independently.
+        let state_type = if b == 0 || (digit(first(cell(66))) && after(cell(66)) == cell(67)) {
+            0
+        } else { value_service(cell(66), cell(67)) };
         let slots = record_slots(state_type, 0, cell(66), cell(67));
         let origin = if initial != 0 && !option_kind(initial) && !is_name(cell(66), "ok") && !is_name(cell(66), "err") {
             result_types(cell(66), cell(67))
@@ -1309,6 +1315,16 @@ fn scopes(d: u64) -> unit needs { native } {
     for j in range(body_length(d)) {
         let i = wrap_add(body_start(d), j);
         flow(i, get(d, 3));
+        // Check comparison operands with their declarations live. The
+        // closing >= of a compact Pair<T>=value annotation is not a test.
+        if j > 0 && after(i) < get(d, 3) && comparison(i) &&
+            !(first(i) == 62 && payload_annotation(before(i))) {
+            compare(i);
+            if cell(63) == 0 {
+                bounded_check(body_start(d), get(d, 3), i);
+                if first(i) == 60 || first(i) == 62 { unsigned_bound(i) }
+            }
+        };
         // Check the base with parameters and preceding aliases still live.
         if alpha(first(i)) && constructor(i) { record_arguments(i) };
         if cell(63) == 0 { local_token(i, get(d, 3)) }

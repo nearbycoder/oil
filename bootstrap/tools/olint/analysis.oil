@@ -58,7 +58,8 @@ fn inspect_fields(d: u64) -> unit needs { native } {
     for p in range(get(d, 4)) {
         let t = wrap_add(parameter_token(d, p), 2);
         signature_bounds(t);
-        if !is_name(t, "bool") && !unsigned_type_at(t) && type_parameter_ref(t) == 0 { note(t, 4194304) }
+        if !is_name(t, "bool") && !unsigned_type_at(t) && !signed_type_at(t) &&
+            type_parameter_ref(t) == 0 { note(t, 4194304) }
     }
 }
 
@@ -110,7 +111,7 @@ fn callback_count(t: u64) -> u64 needs { native } {
 }
 
 fn callback_output(t: u64) -> u64 needs { native } {
-    if is_name(t, "unit") { 4 } else { binding_type(t) }
+    if is_name(t, "unit") { 7 } else { binding_type(t) }
 }
 
 fn callback_input(t: u64, j: u64) -> u64 needs { native } {
@@ -403,7 +404,10 @@ fn enum_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
                 set(137, summary)
             } else {
                 if cell(137) != summary {
-                    if fallback && cell(98) != 0 && cell(137) != 0 && summary != 0 &&
+                    // A bare nonnegative decimal may acquire signed
+                    // context from the surrounding expression.
+                    let contextual = (summary == 1 && cell(137) == 4) || (summary == 4 && cell(137) == 1);
+                    if !contextual && fallback && cell(98) != 0 && cell(137) != 0 && summary != 0 &&
                         cell(99) == 0 && block_result(last) == 0 { note(arm, match_arm_type()) };
                     set(137, 0)
                 };
@@ -443,14 +447,6 @@ fn inspect(d: u64) -> unit needs { native } {
     let end = get(d, 3);
     for j in range(body_length(d)) {
         let i = wrap_add(body_start(d), j);
-        // A compact let p:Pair<T>=value annotation can otherwise look like
-        // an unsigned comparison if T and value share their spelling.
-        if j > 0 && after(i) < end && comparison(i) &&
-            !(first(i) == 62 && payload_annotation(before(i))) {
-            compare(i);
-            bounded_check(body_start(d), end, i);
-            if first(i) == 60 || first(i) == 62 { unsigned_bound(i) }
-        };
         if j >= 3 && wrap_add(i, 3) < end && is_name(i, "range") && is_name(wrap_sub(i, 1), "in") &&
             (is_name(wrap_sub(i, 3), "for") || is_name(wrap_sub(i, 3), "fold")) &&
             first(after(i)) == 40 && checked_value(wrap_add(i, 2), mate(after(i)), false) && cell(60) == 0 {
