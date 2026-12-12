@@ -824,6 +824,10 @@ fn rule_matches(pattern_start: u64, end: u64, start: u64, limit: u64) -> bool ne
     cell(76) == 2
 }
 
+fn rule_root() -> u64 needs { native } {
+    if cell(197) == 1 { 1486100 } else { 30000 }
+}
+
 // Increasing priority: global fd, explicit ignore file, global Git,
 // repository exclude, .gitignore, .ignore, .fdignore and -E.
 // A rule record stores its end, rank, scope (0 means basename),
@@ -852,7 +856,7 @@ fn add_rule(start: u64, end: u64, rank: u64, base: u64) -> unit needs { native }
         require(limit <= 1350000, "ofd: too many active ignore rules", limit);
         set(record, limit);
         set(wrap_add(record, 1), rank);
-        set(wrap_add(record, 2), if path { wrap_add(30000, base) } else { 0 });
+        set(wrap_add(record, 2), if path { wrap_add(rule_root(), base) } else { 0 });
         set(wrap_add(record, 3), if dir { 1 } else { 0 });
         set(wrap_add(record, 4), if negate { 1 } else { 0 });
         copy(dest, lo, n);
@@ -892,6 +896,7 @@ fn allowed(name: u64, length: u64, prefix: u64, directory: bool) -> bool needs {
     set(82, 1100000);
     set(83, 0);
     set(84, if cell(0) == 1 || cell(name) != 46 { 1 } else { 0 });
+    set(198, 0);
     while cell(82) < cell(80) {
         let record = cell(82);
         let rank = cell(wrap_add(record, 1));
@@ -902,7 +907,17 @@ fn allowed(name: u64, length: u64, prefix: u64, directory: bool) -> bool needs {
             let base = cell(wrap_add(record, 2));
             let start = if base == 0 { wrap_add(30000, prefix) } else { base };
             let pat = wrap_add(record, 5);
-            if pat == next || rule_matches(pat, next, start, end) {
+            // The canonical root and its now idle link queue have room
+            // for a 4096-byte prefix and the complete discovered suffix.
+            if start >= 1486100 && cell(198) == 0 {
+                let source = wrap_add(30000, cell(196));
+                let count = wrap_sub(end, source);
+                let dest = wrap_add(1486100, cell(195));
+                copy(dest, source, count);
+                set(198, wrap_add(dest, count))
+            };
+            let limit = if start >= 1486100 { cell(198) } else { end };
+            if pat == next || rule_matches(pat, next, start, limit) {
                 set(83, rank);
                 set(84, cell(wrap_add(record, 4)))
             }

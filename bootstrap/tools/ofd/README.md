@@ -60,8 +60,10 @@ has a broader set of options. Timings for that command do not apply here.
   Supply more rules with `--ignore-file`, exclude globs with `-E`, or skip
   marked subtrees with `--ignore-contain`. `-I` disables automatic ignore
   files. `--no-ignore-vcs`, `--no-require-git` and `--no-ignore-parent` adjust
-  which rules load. Relative roots inherit rules back to the working
-  directory. Linked Git worktrees can inherit shared `info/exclude` rules
+  which rules load. Each root inherits rules from its physical ancestors,
+  including directories above the working directory. Anchored rules use
+  that physical path even when the root is a symlink or output is relative.
+  Linked Git worktrees can inherit shared `info/exclude` rules
   through `commondir`. Global `fd/ignore` and `git/ignore` files load under
   `XDG_CONFIG_HOME` or `$HOME/.config`.
 - Patterns use Unicode smart case with `-i` and `-s` overrides.

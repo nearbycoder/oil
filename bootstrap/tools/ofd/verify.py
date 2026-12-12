@@ -351,6 +351,28 @@ def ignores():
     ])
 
 
+def ancestor_ignores():
+    write("repo/.git/info/exclude", b"secret\n")
+    write("repo/.gitignore", b"*.o\n")
+    write("repo/.ignore", b"/src/nested/pkg.lock\n")
+    write("repo/.fdignore", b"/src/*.tmp\n")
+    write("repo/src/.gitignore", b"*.local\n")
+    for name in ["src/secret", "src/main.o", "src/a.tmp", "src/data.local",
+                 "src/nested/pkg.lock", "src/nested/show.tmp", "other/show.tmp"]:
+        write("repo/" + name)
+    Path("alias").symlink_to("repo/src")
+    src = str(Path("repo/src").resolve())
+    compare([
+        ["", src], ["-a", "", "repo/src"], ["--search-path=" + src],
+        ["--no-ignore-parent", "", src], ["--no-ignore-vcs", "", src],
+        ["", "alias"], ["-C", "alias"], ["-C", "repo", "", "src"],
+        ["-a", "", "alias", "repo/other"], ["", src, "repo/other"],
+        ["-C", src, "-0"], ["-C", src, "--no-ignore-parent"],
+    ])
+    os.chdir("repo/src")
+    compare([[], ["-a"], ["--no-ignore-parent"], ["", "."], ["", "../src"]])
+
+
 def global_ignores():
     write("fd/ignore", b"*.tmp\n")
     write("git/ignore", b"*.o\n")
@@ -448,7 +470,7 @@ def benchmark():
 if __name__ == "__main__":
     for check in [
         interface, regular, matching, unicode_names, classes, formatting, path_modes,
-        roots, dates, durations, owners, sizes, ignores, global_ignores, worktrees,
+        roots, dates, durations, owners, sizes, ignores, ancestor_ignores, global_ignores, worktrees,
         ordering, batches, many_stats, benchmark,
     ]:
         with TemporaryDirectory() as temp:

@@ -80,7 +80,7 @@ fn canonical(source: u64, n: u64) -> u64 needs { native, fs } {
 }
 
 fn prepare_paths() -> unit needs { native, fs, stderr } {
-    if cell(117) != 0 || cell(118) != 0 || cell(101) != 0 {
+    if cell(117) != 0 || cell(118) != 0 || cell(101) != 0 || cell(1) == 0 {
         match cwd(1482000, 4096) {
             ok(n) { set(119, n) }
             err(code) {
@@ -433,7 +433,7 @@ fn near_path(prefix: u64, name: bytes) -> bytes needs { native } {
     let size = len(name);
     let n = wrap_add(prefix, size);
     require(n <= 8192 && n < bytes_remaining(), "ofd: ignore path limit", n);
-    copy(1416000, 30000, prefix);
+    copy(1416000, rule_root(), prefix);
     load(wrap_add(1416000, prefix), name, 0, size);
     bytes_from_cells(1416000, n)
 }
@@ -547,6 +547,35 @@ fn prepare_global() -> unit needs { native, fs, env } {
     set(192, cell(80))
 }
 
+// Ancestors follow the physical search root, even for an implicit "." or a
+// root spelled through a symlink. Keep this prefix separate from the user's
+// spelling so inherited /anchored rules can compare the physical path.
+fn ancestor_rules(prefix: u64) -> unit needs { native, fs } {
+    let skip = if cell(94) != 0 && cell(95) != 0 { cell(94) } else { 0 };
+    let n = if cell(117) != 0 {
+        copy(1486100, 30000, prefix);
+        prefix
+    } else {
+        if prefix == skip {
+            copy(1486100, 1482000, cell(119));
+            cell(119)
+        } else { canonical(wrap_add(30000, skip), wrap_sub(prefix, skip)) }
+    };
+    if n != 0 {
+        let slash = cell(wrap_add(1486099, n)) == 47;
+        if !slash { set(wrap_add(1486100, n), 47) };
+        set(195, if slash { n } else { wrap_add(n, 1) });
+        set(196, prefix);
+        set(197, 1);
+        for i in range(wrap_sub(cell(195), 1)) {
+            if cell(wrap_add(1486100, i)) == 47 {
+                local_rules(wrap_add(i, 1), cell(69) == 0)
+            }
+        };
+        set(197, 0)
+    }
+}
+
 fn initial_rules(prefix: u64) -> unit needs { native, fs } {
     set(80, cell(192));
     set(193, 1100000);
@@ -557,14 +586,7 @@ fn initial_rules(prefix: u64) -> unit needs { native, fs } {
     };
     set(81, 0);
     set(85, 0);
-    if cell(1) == 0 && cell(30000) != 47 && !(prefix == 2 && cell(30000) == 46) {
-        local_rules(0, cell(69) == 0);
-        for i in range(wrap_sub(prefix, 1)) {
-            if cell(wrap_add(30000, i)) == 47 && !(i == 1 && cell(30000) == 46) {
-                local_rules(wrap_add(i, 1), cell(69) == 0)
-            }
-        }
-    };
+    if cell(1) == 0 { ancestor_rules(prefix) };
     set(86, 35000);
     while cell(86) < wrap_add(35000, cell(65)) {
         let pos = cell(86);
