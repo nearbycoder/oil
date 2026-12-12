@@ -52,11 +52,15 @@ copying the borrowed descriptor into the return value.
 ## Representation and limits
 
 Each payload may be `u64`, `bool`, `bytes`, `slice`, a declared enum of at most
-seven words, or a record with one to seven fields. An [enum carrying a
+seven words, or a nongeneric record of up to seven words. An [enum carrying a
 record](../variants/pass/typed.oil) uses one of those words for its own tag.
 Records retain their field range checks. A [fixed array](../array-set/)
 of one through seven unsigned words can be the success payload when
 the error type is `u64`, as in `result<[u64; 3], u64>`.
+With a plain `u64` error the success can also be
+[`option<u64>`, `option<bool>` or `option<bytes>`](../result-options/).
+After `try`, match both arms of the remaining option. An option cannot
+be the error payload.
 Nested results, direct range arguments such as `result<u64[1..=9], bool>`,
 `unit` and eight-field record payloads are rejected. Only the built-in
 result type takes parameters here. [Generic functions](../parametric/) infer

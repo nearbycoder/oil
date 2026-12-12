@@ -32,8 +32,10 @@ other platforms. The [platform matrix](docs/platform-bootstrap.md) records
 hardware, emulation and cross-build coverage.
 
 For a machine-readable summary, use [`profile language`](bootstrap/agent/profile/README.md)
-in a Linux checkout. It lists driver arguments, generic records, array operations and limits
-for that revision. Use `profile lookup NAME` for Linux builtin signatures.
+in a Linux checkout. It lists driver arguments, generic records, array
+operations and limits for that revision. Check `result.optionSuccess`
+in the selected dialect before returning an optional value. Use
+`profile lookup NAME` for Linux builtin signatures.
 Run the target compiler to verify the combination you plan to use.
 
 ## Check and run a first program
@@ -174,7 +176,9 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
   reports an error. After `let item = try lookup(i);`, match `some` and
   `none` on `item`. The success can hold `u64`, `bool` or `bytes`. The error
   must be `u64`. Try the [portable lookup](bootstrap/tests/result-options/lookup.oil)
-  on Linux, Apple silicon, Windows x64 or Wasm.
+  on Linux, Apple silicon, Windows x64 or Wasm. On Linux, the
+  [frame reader](bootstrap/lib/frames/examples/lengths.oil) uses this
+  distinction for an empty message, end of input and a truncated message.
 - For an optional field in a [generic record](bootstrap/tests/generic-options/README.md),
   declare `record Box<T>(item: option<T>);`. Use `Box(some(false))`
   or supply a type for absence with `let b: Box<bool> = Box(none);`.

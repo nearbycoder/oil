@@ -345,3 +345,8 @@ exact old bytes [byte,endByte). Edit a copy, recheck, build and test.
 See bootstrap/examples/telemetry/ for an application. For a persistent
 HTTP service with file storage and no C adapter see bootstrap/examples/notes/.
 For binary protocols see bootstrap/lib/frames/ and bootstrap/lib/wire/.
+For Linux stdin, include bootstrap/lib/frames/frames.oil followed by
+bootstrap/lib/frames/input.oil.
+frame_next(reader, capacity, limit) returns ok(none) at clean EOF,
+ok(some(0)) for an empty frame and err(FRAME_TRUNCATED) at partial EOF.
+Reserve two control cells followed by capacity bytes including the header.
