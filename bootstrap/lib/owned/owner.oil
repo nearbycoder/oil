@@ -64,11 +64,18 @@ fn own_end(t: u64, h: u64) -> result needs { native } {
     ok(0)
 }
 
-// Keep try bindings inside the operation that supplies outcome. A failed
-// end takes precedence because the owner may still be locked.
+// Both results are available. Return the first error or the second success.
+// Match the second result before try can propagate the first error.
+fn _own_first_error(first: result, second: result) -> result {
+    match second {
+        ok(value) { let done = try first; ok(value) }
+        err(code) { let done = try first; err(code) }
+    }
+}
+
+// A failed end takes precedence because the owner may still be locked.
 fn own_finish(t: u64, loan: u64, outcome: result) -> result needs { native } {
-    let ended = try own_end(t, loan);
-    outcome
+    _own_first_error(own_end(t, loan), outcome)
 }
 
 // An exclusive loan can write but cannot transfer or destroy its owner.
@@ -109,7 +116,7 @@ fn own_reset(t: u64) -> result needs { native } {
     }
 }
 
-// Fixed-size allocations expose zero-initialized, result-sized words.
+// Fixed-size allocations expose zero-initialized 63-bit values.
 // Full u64 values are available in 64-bit vectors via two half reads.
 fn _own_raw(t: u64, h: u64, write: bool) -> result needs { native } {
     let d = try _own_access(t, h, write);

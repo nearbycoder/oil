@@ -69,8 +69,7 @@ fn test_full_scope() -> unit needs { native } {
 
 // The middle loan is ended early. Reuse its slot for a new loan on a
 // replacement owner. Both neighbors must still end, even on cleanup error.
-fn test_stale_member() -> unit needs { native } {
-    let t = take(own_new(200, 42, 6));
+fn test_stale_member(t: u64, outcome: result) -> unit needs { native } {
     let h = take(own_alloc(t, 1));
     let old = take(own_alloc(t, 1));
     let scope = take(own_scope_new(t));
@@ -81,7 +80,7 @@ fn test_stale_member() -> unit needs { native } {
     expect(own_release(t, old), 0);
     let fresh = take(own_alloc(t, 1));
     let keep = take(own_borrow_mut(t, fresh));
-    reject(own_scope_finish(t, scope, err(125)), 4);
+    reject(own_scope_finish(t, scope, outcome), 4);
     reject(own_scope_finish(t, scope, ok(1)), 4);
     reject(own_end(t, a), 4);
     reject(own_end(t, c), 4);
@@ -116,7 +115,8 @@ fn test_identity() -> unit needs { native } {
 
     let inner = take(own_scope_new(t));
     let second = take(own_scope_borrow(t, inner, h));
-    expect(own_scope_finish(t, inner, ok(1)), 1);
+    let wide = 18446744073709551615;
+    expect(own_scope_finish(t, inner, ok(wide)), wide);
     reject(own_end(t, second), 4);
     expect(own_get(t, outer, 0), 0);
     reject(own_release(t, h), 6);
@@ -124,7 +124,7 @@ fn test_identity() -> unit needs { native } {
     let current = take(own_scope_borrow(t, next, h));
     reject(own_scope_borrow(t, inner, h), 4);
     reject(own_scope_finish(t, inner, err(5)), 4);
-    expect(own_scope_finish(t, s, ok(0)), 0);
+    reject(own_scope_finish(t, s, err(wide)), wide);
     expect(own_get(t, current, 0), 0);
     expect(own_scope_finish(t, next, ok(2)), 2);
     expect(own_release(t, h), 0);
@@ -134,6 +134,8 @@ fn test_identity() -> unit needs { native } {
 fn main() -> unit needs { native } {
     test_copy();
     test_full_scope();
-    test_stale_member();
+    let t = take(own_new(200, 42, 6));
+    test_stale_member(t, ok(18446744073709551615));
+    test_stale_member(t, err(18446744073709551615));
     test_identity()
 }

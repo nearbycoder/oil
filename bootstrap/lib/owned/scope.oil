@@ -43,19 +43,18 @@ fn own_scope_borrow_mut(t: u64, scope: u64, h: u64) -> result needs { native } {
 // End in reverse order. An independently ended loan can have a replacement
 // in the same slot. own_end checks the exact ID, and a failure must not
 // strand the other loans. Consume the scope before returning any error.
-fn own_scope_finish(t: u64, scope: u64, outcome: result) -> result needs { native } {
+fn _own_scope_end(t: u64, scope: u64) -> result needs { native } {
     let d = try _own_scope(t, scope);
     let cleanup = fold i in range(4) with first = ok(0) {
         let loan = _own_get(d, 5 - i);
         if loan == 0 { first } else {
-            let ended = own_end(t, loan);
-            match first {
-                ok(n) { ended }
-                err(e) { err(e) }
-            }
+            _own_first_error(first, own_end(t, loan))
         }
     };
     _own_put(d, 0, 0);
-    let ended_all = try cleanup;
-    outcome
+    cleanup
+}
+
+fn own_scope_finish(t: u64, scope: u64, outcome: result) -> result needs { native } {
+    _own_first_error(_own_scope_end(t, scope), outcome)
 }

@@ -22,7 +22,8 @@ use `oil-linux-arm64`.
 ```bash
 cd bootstrap/lib/owned
 d=$(mktemp -d)
-../../seeds/oil-linux-x64 build table.oil owner.oil vector.oil examples/unique.oil -o "$d/unique"
+../../seeds/oil-linux-x64 build --strict-borrows --must-use \
+    table.oil owner.oil vector.oil examples/unique.oil -o "$d/unique"
 printf 'red\nred\nblue\nred' | "$d/unique"
 ```
 
@@ -106,11 +107,17 @@ fn update(t: u64, owner: u64, i: u64) -> result needs { native } {
 }
 ```
 
-For a one-word allocation, `update(t, owner, 1)` returns error 5 and
-`own_release(t, owner)` can immediately succeed. If `own_end` itself fails,
-`own_finish` returns the cleanup error instead, since the loan may still
-be live. To inspect both outcomes, save the operation's result and call
-`own_end` separately.
+For a one-word allocation, `update(t, owner, 0)` returns `ok(42)` and
+`update(t, owner, 1)` returns `err(5)`. Both end the loan, so
+`own_release(t, owner)` can immediately succeed.
+
+Both `own_finish` and `own_scope_finish` preserve the operation's tag and
+all 64 bits of its success value or error code when cleanup succeeds.
+The 63-bit limit on raw words applies only to the storage API. If cleanup
+fails, its error takes precedence over either outcome. For example, using
+a different table to finish a live loan returns `err(4)` even if the
+operation returned `err(5)`. The original loan stays live. To inspect both
+results, save the operation's result and call `own_end` separately.
 
 Cleanup is explicit. A failing `try` in `update` between acquisition and
 `own_finish` would skip the call. Finish before `break` or `continue` and
@@ -211,17 +218,31 @@ release, ending a loan and finishing a scope take O(1).
 | 2 | Invalid table or header |
 | 3 | No descriptor, insufficient contiguous space, length beyond capacity or full scope |
 | 4 | Foreign, stale, wrong-kind or inconsistent handle |
-| 5 | Invalid index, empty pop, oversized field or value too wide for a result |
+| 5 | Invalid index, empty pop, oversized field or value above the 63-bit raw word or single-read limit |
 | 6 | Outstanding loan, open scope blocking reset or incompatible access |
 | 7 | Generation limit reached |
 | 8 | First control cell already occupied |
 
 ## Verify
 
-Run [verify.sh](verify.sh) from this directory. It builds both Linux targets
-and runs the host tests. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64
-to the emulator executable to run the guest suite and compare binaries from
-both compiler seeds byte for byte.
+Run [`./verify.sh`](verify.sh) from this directory. It builds for Linux x64
+and ARM64 and runs the host tests. Every `check` and `build` uses
+`--strict-borrows --must-use` together. Set `QEMU_AARCH64` on x64 or
+`QEMU_X86_64` on ARM64 to the emulator executable to run the guest suite
+and compare binaries and maps from both compiler seeds byte for byte.
+
+The compiler checks reject a write through a borrowed slice's source,
+discarded finish results and a `try own_end` that can skip reading
+`outcome`. The [borrow check](../../tests/exclusive/) tracks slice aliases.
+The [result check](../../tests/must-use/) tracks reads on each modeled path.
+The table still checks handle lifetimes and access rights at runtime.
+
+The cleanup tests exercise both result tags, including zero and full-width
+payloads, and check that failed cleanup leaves replacement loans intact.
+The verifier also builds temporary copies that truncate either payload,
+skip a loan end, prefer an operation error over a cleanup error or stop
+scoped cleanup early. Each mutation must compile and fail the expected
+runtime assertion.
 
 The suite covers [loan cleanup](tests/finish.oil),
 [scoped acquisition and cleanup](tests/scope.oil), [misuse](tests/misuse.oil),

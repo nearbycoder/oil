@@ -55,8 +55,30 @@ fn test_cleanup_error() -> unit needs { native } {
     expect(own_release(t, h), 0)
 }
 
+// The tag is independent of every payload bit, even for err(0). The
+// writer reuses the reader's slot and must survive failed cleanup.
+fn check_outcomes(t: u64, h: u64, word: u64) -> unit needs { native } {
+    let reader = take(own_borrow(t, h));
+    expect(own_finish(t, reader, ok(word)), word);
+    let writer = take(own_borrow_mut(t, h));
+    reject(own_finish(t, reader, err(word)), 4);
+    reject(own_finish(0, writer, ok(word)), 2);
+    reject(own_finish(0, writer, err(word)), 2);
+    reject(own_get(t, h, 0), 6);
+    expect(own_set(t, writer, 0, 23), 23);
+    reject(own_finish(t, writer, err(word)), word);
+    reject(own_end(t, writer), 4);
+    expect(own_get(t, h, 0), 23)
+}
+
 fn main() -> unit needs { native } {
     test_early_return();
     test_loop();
-    test_cleanup_error()
+    test_cleanup_error();
+    let t = take(own_new(128, 17, 2));
+    let h = take(own_alloc(t, 1));
+    check_outcomes(t, h, 0);
+    check_outcomes(t, h, 9223372036854775809);
+    check_outcomes(t, h, 18446744073709551615);
+    expect(own_release(t, h), 0)
 }
