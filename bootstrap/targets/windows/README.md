@@ -192,6 +192,14 @@ For zero they return 0, 64 and 64 respectively.
 
 ### Signed integers
 
+The [portable signed-width example](../../tests/portable/signed-widths.oil)
+subtracts two `i16` positions, then clips the `i32` difference to `i8`.
+These types occupy one word each and have the same representation as
+`i64[-32768..=32767]`, `i64[-2147483648..=2147483647]` and
+`i64[-128..=127]`, respectively. The checker rejects values outside the
+declared interval. A narrower annotation such as `i8[-127..=127]` also
+allows safe negation without exceeding the return type.
+
 An `i64` occupies one word and spans `-9223372036854775808` through
 `9223372036854775807`. Parameters, helper returns, locals and record fields
 can specify an inclusive interval with decimal endpoints, each optionally
