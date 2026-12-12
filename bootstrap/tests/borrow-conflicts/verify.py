@@ -50,8 +50,8 @@ def accepted():
     yield PROTECT + HELPERS + START + """
         protect(s,t);protect(t,s);mutate(s);
         protect(first(s,t),keep(t));
-        protect(s,packed_slice(0,2));
-        protect(packed_slice(0,2),s)
+        protect(s,packed_slice(2,2));
+        protect(packed_slice(2,2),s)
     }"""
     # Two independent loans in one body must not create cross-pairs.
     yield PROTECT + """
@@ -67,6 +67,8 @@ def accepted():
 
 def rejected():
     # @ marks the exact byte where the first static conflict is observable.
+    for args in ["s,packed_slice(0,2)", "packed_slice(0,2),s"]:
+        yield PROTECT + HELPERS + START + f"@protect({args})}}", "write overlaps borrowed slice"
     for args in ["s,s", "subslice(s,0,1),subslice(s,1,1)", "first(s,t),keep(s)",
                  "s,if true {t} else {s}", "if false {s} else {t},s",
                  "s,match ok(0){ok(n){t}err(e){s}}"]:

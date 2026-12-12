@@ -10,8 +10,11 @@ fn protect(a: slice, b: slice) -> result needs { native } {
 ```
 
 With `--strict-borrows`, calling `protect(s, s)` reports
-`arguments alias during a borrow` at `protect`. Calling it with two
-independent descriptor origins is allowed. A helper that only reads both
+`arguments alias during a borrow` at `protect`. If `s` covers bytes
+`[0,2)`, a separate `packed_slice(0,2)` in either argument still overlaps.
+The compiler reports `write overlaps borrowed slice` at the call.
+The adjacent `packed_slice(2,2)` passes in both orders.
+A helper that only reads both
 slices or writes after the loan ends can take the same slice twice.
 The [ordinary-mode example](../loan-views/fail/aliased_params.oil)
 shows the change observed through the borrowed view without strict checking.
