@@ -1,4 +1,5 @@
 """Compare jq streaming modes, path events and JSON sequences on both targets."""
+import json
 import os
 import subprocess
 import sys
@@ -122,6 +123,30 @@ def verify(executable, runner):
         ]:
             compare(["--stream-errors", "-c", "."], data)
             compare(["--seq", "-c", "."], b"\x1e" + data + b"\n")
+
+        reads = "(try input catch .),(try input catch .),(try input catch .)"
+        for data in [
+            *malformed, b'bad\nfalse\ntrue\n', b'[1,] 2\n3\n', b'1 2', b'',
+            b']\n]\n]', b'\xef\xbb\xbf42', b'\xef\xba\xbf4', b'\xef\xbb',
+            b'{"x":\n]', b'{"k":1:2}', b'{"k":"a":2}', b'{{}}', b'{[1]:2}',
+        ]:
+            compare(["-nc", reads], data)
+
+        texts = [
+            "", "   ", "1 2", "null", " [1] ", "\ufeff[42]", "false\n",
+            '"hi"', "[{},{}]", '{"x":1}{"a":2}', '{"nested":[1,{"a":3,"a":4}]}',
+            "[1,]", "word", "-12.3e4", r'"\uD83D\uDCA7"', r'"\n"', "true",
+            "0", "[1,,2]", "{foo:true}", "[", "true false", "bad\n[3]",
+            "[\"unterminated]", "[[]] \r\n", ' {\n"nested":{}\n}', "NaN", "-inf",
+        ]
+        compare(["-c", "fromjson?"], b"\n".join(json.dumps(t).encode() for t in texts))
+        # A filter decoding individual leaves must never consume source bytes
+        # from the next event or disturb the active key and array-index stack.
+        nested = (json.dumps({"entry": texts, "rest": [texts]}) + "\n"
+                  + json.dumps({"next": texts})).encode()
+        for mode in (["--stream"], ["--stream-errors"], ["--seq", "--stream"]):
+            source = b"\x1e" + nested if "--seq" in mode else nested
+            compare(["-c", *mode, ".[1] | strings | fromjson?"], source)
 
     print(f"{executable.name}: {count} streaming comparisons passed")
 
