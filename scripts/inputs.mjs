@@ -34,6 +34,7 @@ function fromManifest(study, hash, interval) {
 
 export function commandInputs() {
   return {
+    grouped: fromManifest("oawk-groups-next", "2fdcf74c2b85cd9e3141f4c8c284836aa1d74eb069229f8e1abb081e27b5615d", "ci_ms"),
     radix: fromManifest("ojq-radix", "e3e56ded6345962160670c85b434548791893f4853fb61cc152a118fbe4c163b"),
     search: compact("ogrep-blood", "b1653d1221dbcfb47384d5bfc66f26912a7298fa0d070dd6a5d2e2d893be6a93", null),
     ojq: compact("ojq-order2", "503c30e935b3639ee4bf9ff69a754d42067253650d5e4182179bb69b68631328"),

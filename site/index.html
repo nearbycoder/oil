@@ -533,7 +533,8 @@
             <div id="regex-inputs-view" role="region" aria-labelledby="regex-inputs" hidden>
               <div class="heading">
                 <div class="runs" role="group" aria-label="oawk regex studies">
-                  <button id="literals-inputs" aria-controls="literals-inputs-view" aria-pressed="true">Literal branches</button>
+                  <button id="grouped-inputs" aria-controls="grouped-inputs-view" aria-pressed="true">Group filters</button>
+                  <button id="literals-inputs" aria-controls="literals-inputs-view" aria-pressed="false">Literal branches</button>
                   <button id="repeat-inputs" aria-controls="repeat-inputs-view" aria-pressed="false">16-case repeat</button>
                   <button id="starts-inputs" aria-controls="starts-inputs-view" aria-pressed="false">Regex starts</button>
                 </div>
@@ -544,7 +545,34 @@
                   <b class="native"><svg><use href="#drop" /></svg>GNU awk 5.4.1</b>
                 </div>
               </div>
-              <div id="literals-inputs-view" role="region" aria-labelledby="literals-inputs">
+              <div id="grouped-inputs-view" role="region" aria-labelledby="grouped-inputs">
+                <p>
+                  Grouping 8,000 log records by region took 3.565 ms in oawk,
+                  down from 30.480 ms. GNU awk took 3.404 ms and bawk took
+                  5.579 ms. The new matcher skips bytes where a match cannot start.
+                </p>
+                <p class="fine">
+                  Six workloads improved, four slowed down and two were uncertain.
+                  The new oawk had a lower median than GNU awk on 4 of 12 inputs
+                  and bawk on 3 of 11. We omitted bawk on the case-insensitive
+                  filter because it returned a different total.
+                </p>
+                <p class="fine">
+                  Median wall time over 51 rounds on CPU 13, Linux x64.
+                  Compiler 480db0b7 built both the baseline 37554ac1 and update
+                  8691a458. The ARM64 runs checked output only.
+                </p>
+                <div class="jump">
+                  <a class="link" href="https://github.com/nearbycoder/oil/blob/8ff2bef9ef45af854713c65a7646124fe40e6b0c/bench/updates/oawk-groups-next/samples.json"
+                    >Raw filter samples <svg><use href="#out" /></svg></a>
+                  <a class="link" href="https://github.com/nearbycoder/oil/blob/8ff2bef9ef45af854713c65a7646124fe40e6b0c/bench/updates/oawk-groups-next/manifest.json"
+                    >Measured builds <svg><use href="#out" /></svg></a>
+                  <a class="link" href="https://github.com/nearbycoder/oil/tree/8ff2bef9ef45af854713c65a7646124fe40e6b0c/bench/updates/oawk-groups-next"
+                    >Programs and method <svg><use href="#out" /></svg></a>
+                </div>
+                <div id="grouped-results" class="compact-charts"></div>
+              </div>
+              <div id="literals-inputs-view" role="region" aria-labelledby="literals-inputs" hidden>
                 <p>
                   Filtering 8,000 log records for ERROR, WARN or timeout and
                   grouping the matches took 2.53 ms, down from 3.72 ms.

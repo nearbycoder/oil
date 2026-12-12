@@ -818,7 +818,7 @@ const scannerKeys = [
 // Only one view is selected in each group. The two nested groups open on the latest study.
 const inputArea = commandPage.split('id="inputs-run-view"')[1].split('id="inputs-status"')[0];
 const selectedInputs = [...inputArea.matchAll(/<button id="(\w+)-inputs" [^>]*aria-pressed="true"/g)];
-assert.deepEqual(selectedInputs.map(m => m[1]), ["radix", "literals", "scan"]);
+assert.deepEqual(selectedInputs.map(m => m[1]), ["radix", "grouped", "scan"]);
 for (const [, id, view, pressed] of inputArea.matchAll(
   /<button id="(\w+)-inputs" aria-controls="([^"]+)" aria-pressed="(\w+)"/g)) {
   assert.equal(view, id + "-inputs-view");
@@ -908,6 +908,10 @@ function checkCsvPilots(raw, folder, panel, reports) {
   }
 }
 for (const [id, oil, study, blood, native, runs, lo, keys] of [
+  ["grouped", "oawk", "oawk-groups-next", "bawk", "gawk", 51, 18, [
+    "group_totals", "nullable_totals", "branches_totals", "class", "case", "empty", "dense", "dynamic",
+    "grouped", "unfiltered", "value_decimal", "packed",
+  ]],
   ["scan", "ojq", "ojq-scan", "bjq", "jq", 31, 9, [...scannerKeys, ...compareKeys]],
   ["literals", "oawk", "oawk-literals", "bawk", "gawk", 51, 18, regexKeys],
   ["repeat", "oawk", "oawk-literals/repeat", "bawk", "gawk", 51, 18, repeatKeys],
@@ -939,13 +943,14 @@ for (const [id, oil, study, blood, native, runs, lo, keys] of [
   const original = id === oil;
   const latest = ["scan", "literals", "repeat"].includes(id);
   const predecessor = id === "starts" || id === "compare";
-  const pin = latest ? "2612dcffc09ad30f169a1f0255cec15030b7764b" :
+  const pin = id === "grouped" ? "8ff2bef9ef45af854713c65a7646124fe40e6b0c" :
+    latest ? "2612dcffc09ad30f169a1f0255cec15030b7764b" :
     predecessor ? "39e64114e66b38bf1f9da4a2855fcb69fab2348f" : id === "radix" ? freshPin :
     original ? "fd10fa41b20c790112c8f0766184332342f66598" : "9081eeba7209ac5de2ce74989ffc85cea5987fde";
   const reports = "https://github.com/nearbycoder/oil/blob/" + pin + "/" + folder;
   assert.ok(panel.includes(reports + "samples.json"));
   if (id === "scan") checkCsvPilots(raw, folder, panel, reports);
-  if (latest || predecessor) {
+  if (latest || predecessor || id === "grouped") {
     const method = reports.replace("/blob/", "/tree/").replace(/(?:\/repeat)?\/$/, "");
     assert.ok(panel.includes(method + '"'));
     assert.ok(panel.includes(runs + " rounds"));
@@ -972,6 +977,19 @@ for (const [id, oil, study, blood, native, runs, lo, keys] of [
       assert.deepEqual(raw.build.executables.before, prior.after);
       for (const peer of [blood, native])
         assert.deepEqual(raw.build.executables[peer], prior[peer]);
+    } else if (id === "grouped") {
+      for (const role of ["before", "after", "compiler"])
+        assert.equal(raw.revisions[role], pins.archives[role].revision);
+      assert.deepEqual(raw.build, pins.build);
+      const trials = Object.values(raw.cases);
+      for (const [peer, wins, total] of [["gawk", 4, 12], ["bawk", 3, 11]]) {
+        const matched = trials.map(t => t.median_ms).filter(ms => ms[peer] != null);
+        assert.equal(matched.length, total);
+        assert.equal(matched.filter(ms => ms.after < ms[peer]).length, wins);
+        assert.ok(panel.includes(wins + " of " + total));
+      }
+      for (const value of Object.values(raw.cases.group_totals.median_ms))
+        assert.ok(panel.includes(value.toFixed(3) + " ms"));
     } else if (id === "occurrences") {
       assert.equal(raw.build.revision, pins.before);
       assert.match(panel, /no Blood timings/);
@@ -1045,7 +1063,11 @@ for (const [id, oil, study, blood, native, runs, lo, keys] of [
     const uncertain = low <= 0 && high >= 0;
     const tone = uncertain ? "uncertain" : low > 0 ? "behind" : "ahead";
     if (latest && !uncertain) assert.equal(tone, "ahead", study + "/" + key);
-    if (id === "scan") {
+    if (id === "grouped") {
+      const slower = ["empty", "branches_totals", "value_decimal", "dynamic"];
+      assert.equal(tone, slower.includes(key) ? "behind" :
+        ["packed", "unfiltered"].includes(key) ? "uncertain" : "ahead");
+    } else if (id === "scan") {
       assert.equal(uncertain, ["escpairs", "boolpairs", "longpairs", "csv", "projection",
         "ids", "scores", "wide", "prices"].includes(key));
       if (directComparisons.includes(key)) assert.ok(samples.every(r => r.jq < r.after && r.bjq < r.after));
@@ -1086,6 +1108,9 @@ assert.match(inputCharts.scan, /<h4>Scanner inputs<\/h4>.*5,000 nested job recor
 assert.match(inputCharts.literals, /32 near misses per line/);
 assert.match(inputCharts.repeat, /Packed sum.*\+1\.4% vs baseline · uncertain/);
 for (const mutate of [
+  s => s.grouped.cases.case.median_ms.bawk = 1,
+  s => delete s.grouped.cases.dense,
+  s => delete s.grouped.cases.class.median_ms.bawk,
   s => s.literals = s.starts,
   s => s.starts = s.literals,
   s => s.literals.cases.word.median_ms.bawk = 1,
