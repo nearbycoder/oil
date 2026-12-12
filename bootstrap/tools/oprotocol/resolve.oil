@@ -16,12 +16,6 @@ fn concrete(d: u64) -> bool needs { native } {
     d != 0 && get(d, 10) == RECORD && type_parameter_count(d) == 0
 }
 
-fn record_for(key: u64) -> u64 needs { native, args, stdout } {
-    let d = resolve(key);
-    if !concrete(d) { syntax(key, "expected_concrete_record") };
-    d
-}
-
 fn protocol_for(key: u64) -> u64 needs { native, args, stdout } {
     let p = resolve(key);
     if p == 0 || get(p, 10) != PROTOCOL { syntax(key, "unknown_protocol") };
@@ -65,6 +59,15 @@ fn variable_use(d: u64, t: u64) -> bool needs { native } {
     used
 }
 
+fn type_arg(t: u64, i: u64) -> u64 { wrap_add(wrap_add(t, 2), wrap_mul(i, 2)) }
+
+// Oil's result payload descriptor has no space for record arguments.
+// Remember the first such use on 'fn', including annotated locals.
+fn reject_generic_payload(d: u64) -> unit needs { native, args, stdout } {
+    let arg = cell(link(get(d, 1)));
+    if arg != 0 { syntax(arg, "generic_record_payload") }
+}
+
 // Only a whole type or a direct result payload may stand for a record.
 // Options and generic records have scalar slots. Never rewrite their
 // arguments, even if the spelling happens to match the type parameter.
@@ -85,8 +88,9 @@ fn check_type(d: u64, t: u64, output: bool) -> bool needs { native, args, stdout
             }
         };
         fold j in range(count) with used = false {
-            let arg = wrap_add(wrap_add(t, 2), wrap_mul(j, 2));
+            let arg = type_arg(t, j);
             let variable = pair && variable_use(d, arg);
+            if variable && cell(link(get(d, 1))) == 0 { set(link(get(d, 1)), arg) };
             let scalar = callback_scalar_at(arg, false) && (!optional || !is_name(arg, "slice"));
             if !variable && !scalar && !(pair && data_type(arg)) { syntax(arg, "unsupported_contract_type") };
             used || variable
@@ -134,61 +138,161 @@ fn type_part(t: u64, i: u64, comma: u64) -> u64 {
 fn type_length(t: u64, comma: u64) -> u64 needs { native } {
     wrap_sub(wrap_sub(after_type(t), t), if comma == 0 { 0 } else { 1 })
 }
-fn same_type(a: u64, b: u64, r: u64) -> bool needs { native } {
+fn same_type(expected: u64, b: u64, receiver: u64) -> bool needs { native } {
+    let a = if is_name(expected, "Self") { receiver } else { expected };
     if signed_type_at(a) {
         signed_type_at(b) && signed_endpoint(a, false) == signed_endpoint(b, false) &&
             signed_endpoint(a, true) == signed_endpoint(b, true)
     } else {
+        // A generic target may have its own local parameter named Self.
+        // Only a protocol result can still need token-wise substitution.
+        let payload = typed_result_at(expected);
         let left = callback_trailing_comma(a);
         let right = callback_trailing_comma(b);
         let count = type_length(a, left);
         count == type_length(b, right) && fold i in range(count) with same = true {
             let key = type_part(a, i, left);
-            same && same_name(if is_name(key, "Self") { cell(r) } else { key }, type_part(b, i, right))
+            let part = if payload && is_name(key, "Self") { receiver } else { key };
+            same && same_name(part, type_part(b, i, right))
         }
     }
 }
 
+// The receiver binds every target variable. Names and declaration order
+// may change, but fixed arguments and the positions sharing a variable
+// must agree. Subsequent uses of Self match this exact receiver.
+fn same_receiver(impl: u64, target: u64, actual: u64) -> bool needs { native } {
+    let head = get(impl, 13);
+    let count = type_parameter_count(get(impl, 8));
+    same_name(head, actual) && record_argument_count(actual) == count &&
+        fold i in range(count) with same = true {
+            let a = type_arg(head, i);
+            let b = type_arg(actual, i);
+            if cell(link(a)) < 4 { same && same_name(a, b) } else {
+                same && type_parameter(target, b) != 0 && fold j in range(i) with agrees = true {
+                    agrees && (same_name(a, type_arg(head, j)) == same_name(b, type_arg(actual, j)))
+                }
+            }
+        }
+}
+
 // Compare every mapping, even in unused implementations.
-fn check_target(m: u64, r: u64, key: u64) -> unit needs { native, args, stdout } {
+fn check_target(m: u64, impl: u64, key: u64) -> unit needs { native, args, stdout } {
     check_callable(key);
     let d = resolve(key);
     if d == 0 || get(d, 10) != FUNCTION { syntax(key, "expected_method_function") };
     require_supported(d);
+    if type_parameter_count(d) != type_parameter_count(impl) {
+        syntax(next_token(cell(d)), "unsupported_signature")
+    };
     if get(d, 4) != get(m, 4) { syntax(key, "method_arity_mismatch") };
+    let receiver = formal_type(d, 0);
+    if !same_receiver(impl, d, receiver) { syntax(receiver, "method_parameter_mismatch") };
     for i in range(get(m, 4)) {
         let actual = formal_type(d, i);
-        if !same_type(formal_type(m, i), actual, r) { syntax(actual, "method_parameter_mismatch") }
+        if i != 0 && !same_type(formal_type(m, i), actual, receiver) {
+            syntax(actual, "method_parameter_mismatch")
+        }
     };
-    if !same_type(get(m, 5), get(d, 5), r) {
+    if !same_type(get(m, 5), get(d, 5), receiver) {
         syntax(get(d, 5), "method_return_mismatch")
     };
     if get(m, 11) != get(d, 11) { syntax(key, "method_effect_mismatch") }
 }
 
+fn slot_bit(slot: u64) -> u64 {
+    fold i in range(slot) with bit = 1 { wrap_mul(bit, 2) }
+}
+
+// Four scalar types in at most four positions give 256 ordered lists.
+// Argument links hold scalar digits 0..3 or local variable slots 4..7.
+fn argument_code(d: u64, t: u64) -> u64 needs { native, args, stdout } {
+    if is_name(t, "u64") { 0 } else { if is_name(t, "bool") { 1 } else {
+        if is_name(t, "bytes") { 2 } else { if is_name(t, "slice") { 3 } else {
+            let key = type_parameter(d, t);
+            if key == 0 { syntax(t, "invalid_record_argument") };
+            wrap_add(4, wrap_sub(key, type_parameter_token(d, 0)) / 2)
+        } }
+    } }
+}
+
+fn argument_digit(code: u64, binding: u64) -> u64 {
+    if code < 4 { code } else {
+        let rest = fold i in range(wrap_sub(code, 4)) with n = binding { n / 4 };
+        rest % 4
+    }
+}
+
+// Build the full set before looking up a mapping. Repeated occurrences
+// of a variable read the same base-four digit from each substitution.
+// An instance has no binders and always sets exactly one bit.
+fn prepare_head(d: u64) -> unit needs { native, args, stdout } {
+    let head = get(d, 13);
+    let r = resolve(head);
+    if r == 0 || get(r, 10) != RECORD || record_argument_count(head) != type_parameter_count(r) {
+        syntax(head, "expected_concrete_record")
+    };
+    put(d, 8, r);
+    let count = type_parameter_count(r);
+    let used = fold i in range(count) with bits = 0 {
+        let arg = type_arg(head, i);
+        let code = argument_code(d, arg);
+        set(link(arg), code);
+        bits | slot_bit(code)
+    };
+    for i in range(type_parameter_count(d)) {
+        let param = type_parameter_token(d, i);
+        if is_name(param, "Self") || resolve(param) != 0 { syntax(param, "ambiguous_type_parameter") };
+        if (used & slot_bit(wrap_add(4, i))) == 0 { syntax(param, "unused_type_parameter") }
+    };
+    let choices = fold i in range(type_parameter_count(d)) with n = 1 { wrap_mul(n, 4) };
+    for binding in range(choices) {
+        let index = fold i in range(count) with n = 0 {
+            let code = cell(link(type_arg(head, i)));
+            wrap_add(wrap_mul(n, 4), argument_digit(code, binding))
+        };
+        let word = wrap_add(d, wrap_add(4, index / 64));
+        set(word, cell(word) | slot_bit(index % 64))
+    }
+}
+
+fn same_coverage(a: u64, b: u64) -> bool needs { native } {
+    get(a, 8) == get(b, 8) && fold i in range(4) with same = true {
+        same && get(a, wrap_add(4, i)) == get(b, wrap_add(4, i))
+    }
+}
+
+fn overlaps(a: u64, b: u64) -> bool needs { native } {
+    get(a, 8) == get(b, 8) && fold i in range(4) with found = false {
+        found || (get(a, wrap_add(4, i)) & get(b, wrap_add(4, i))) != 0
+    }
+}
+
 // After the scanner's EOF row, 256 rows of 18 cells hold the protocol,
-// record and up to 16 function name tokens. Keys are resolved declaration
-// addresses. Neither source order nor a spelling prefix can break a tie.
+// implementation declaration and up to 16 function name tokens.
 fn impl_row(i: u64) -> u64 { wrap_add(2922000, wrap_mul(METHOD_LIMIT + 2, i)) }
 fn method_slot(p: u64, m: u64) -> u64 {
     wrap_add(1, wrap_sub(symbol_id(m), symbol_id(p)))
 }
-fn lookup_impl(p: u64, r: u64) -> u64 needs { native } {
+fn lookup_impl(p: u64, d: u64) -> u64 needs { native } {
     fold i in range(cell(41)) with found = 0 {
         let row = impl_row(i);
-        if cell(row) == p && get(row, 1) == r { row } else { found }
+        if cell(row) == p && overlaps(get(row, 1), d) { row } else { found }
     }
 }
 
 fn check_impl(d: u64) -> unit needs { native, args, stdout } {
-    let p = protocol_for(cell(d));
-    let r = record_for(get(d, 13));
-    if lookup_impl(p, r) != 0 { syntax(get(d, 13), "duplicate_impl") };
-    if cell(41) == 256 { syntax(cell(d), "impl_limit") };
+    let p = protocol_for(get(d, 12));
+    prepare_head(d);
+    let other = lookup_impl(p, d);
+    if other != 0 {
+        syntax(get(d, 13), if same_coverage(get(other, 1), d) { "duplicate_impl" } else { "overlapping_impl" })
+    };
+    if cell(41) == 256 { syntax(get(d, 12), "impl_limit") };
     let row = impl_row(cell(41));
     inc(41);
     set(row, p);
-    put(row, 1, r);
+    put(row, 1, d);
     set(7, next_token(get(d, 2)));
     while cell(7) < get(d, 3) {
         let key = ident();
@@ -199,16 +303,13 @@ fn check_impl(d: u64) -> unit needs { native, args, stdout } {
         expect("=", "expected_assignment");
         let target = ident();
         expect(";", "expected_semicolon");
-        check_target(m, r, target);
+        if type_parameter_count(get(d, 8)) != 0 { reject_generic_payload(m) };
+        check_target(m, d, target);
         put(row, slot, target)
     };
     for i in range(get(p, 4)) {
         if get(row, wrap_add(i, 2)) == 0 { syntax(get(d, 3), "missing_method") }
     }
-}
-
-fn slot_bit(slot: u64) -> u64 {
-    fold i in range(slot) with bit = 1 { wrap_mul(bit, 2) }
 }
 
 // A direct call in the emitted function must never resolve to a local
@@ -228,13 +329,13 @@ fn check_instance(d: u64) -> unit needs { native, args, stdout } {
     check_callable(cell(d));
     let generic = resolve(get(d, 12));
     if generic == 0 || get(generic, 10) != TEMPLATE { syntax(get(d, 12), "unknown_template") };
-    let r = record_for(get(d, 13));
-    let row = lookup_impl(get(generic, 13), r);
+    prepare_head(d);
+    let row = lookup_impl(get(generic, 13), d);
     if row == 0 { syntax(get(d, 13), "missing_impl") };
     if cell(42) == 256 { syntax(cell(d), "instance_limit") };
     for i in range(cell(42)) {
         let other = get(2927000, i);
-        if get(other, 14) == generic && get(other, 15) == row {
+        if get(other, 14) == generic && same_coverage(other, d) {
             syntax(cell(d), "duplicate_instance")
         }
     };
@@ -243,7 +344,8 @@ fn check_instance(d: u64) -> unit needs { native, args, stdout } {
     put(d, 14, generic);
     put(d, 15, row);
     check_capture(generic, row);
-    inc(wrap_add(generic, 14))
+    let flag = if type_parameter_count(get(d, 8)) == 0 { 1 } else { 2 };
+    put(generic, 14, get(generic, 14) | flag)
 }
 
 // Count top-level arguments exactly once per call, skipping complete
@@ -291,9 +393,11 @@ fn qualifier(i: u64) -> bool needs { native } {
 }
 
 fn call_at(i: u64, end: u64) -> bool needs { native } {
-    first(next_token(i)) == 40 ||
-        (is_name(next_token(i), "<") && wrap_add(i, 4) < end &&
-         alpha(first(wrap_add(i, 2))) && is_name(wrap_add(i, 3), ">") && first(wrap_add(i, 4)) == 40)
+    let arg = wrap_add(i, 2);
+    if is_name(next_token(i), "<") && arg < end && alpha(first(arg)) {
+        let close = after_type(arg);
+        next_token(close) < end && is_name(close, ">") && first(next_token(close)) == 40
+    } else { first(next_token(i)) == 40 }
 }
 
 // Recognize the entire annotated binding before marking any payload.
@@ -337,7 +441,8 @@ fn check_body(d: u64) -> unit needs { native, args, stdout } {
                 }
             }
         }
-    }
+    };
+    if generic && (get(d, 14) & 2) != 0 { reject_generic_payload(d) }
 }
 
 fn validate() -> unit needs { native, args, stdout } {

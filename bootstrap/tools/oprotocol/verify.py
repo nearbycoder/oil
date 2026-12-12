@@ -1,4 +1,5 @@
 """Run from verify.sh. The executable does all parsing and substitution."""
+from itertools import product
 import json
 from pathlib import Path
 import subprocess
@@ -114,6 +115,28 @@ payloads = (here / "tests/payloads.oprotocol").read_bytes()
 out = program("payloads", payloads, b"below zero\nno label\n")
 assert b"result<Reading,Reading>=compare(x, y, dir)" in out
 assert b"fn label_reading(input: result<Reading, Reading>" in out
+
+batches = (here / "tests/batches.oprotocol").read_bytes()
+direct_batches = batches.split(b"protocol Merge")[0] + b"""
+fn by_name(a: Batch<bytes,u64>, b: Batch<bytes,u64>, c: Batch<bytes,u64>) -> Batch<bytes,u64> {
+    let first = total(a, b); total(first, c)
+}
+fn by_id(a: Batch<u64,u64>, b: Batch<u64,u64>, c: Batch<u64,u64>) -> Batch<u64,u64> {
+    let first = total(a, b); total(first, c)
+}
+fn alarms(a: Batch<bytes,bool>, b: Batch<bytes,bool>, c: Batch<bytes,bool>) -> Batch<bytes,bool> {
+    let first = alarm(a, b); alarm(first, c)
+}
+""" + batches[batches.index(b"fn total"):]
+out = program("batches", batches, b"bolts 28\n42\noven\n", direct_batches,
+              (b"by_name", b"by_id", b"alarms", b"total"))
+assert out.count(b"fn total<K>") == 1 and b"merge_three" not in out
+assert b"let partial: Batch<u64, u64> = total(first, second)" in out
+assert b"let partial: Batch<bytes, bool> = alarm(first, second)" in out
+# Self in an ordinary function is a local type parameter, outside the
+# protocol's substitution scope.
+program("local_self", batches.replace(b"<K>", b"<Self>").replace(b"<K,", b"<Self,"),
+        b"bolts 28\n42\noven\n", direct_batches)
 
 # The first and last signed endpoints fit. The lowerer compares endpoint
 # values, preserving the original tokens (even trivia) in the generated Oil.
@@ -271,6 +294,107 @@ def reject(source, old, new, error, token=None):
     lower(source.replace(old, new), error=error, at=at)
 
 
+# The argument tuple, including its order, is part of both keys. A second
+# specialization of the same template can share an implementation.
+reject(batches, b"Batch<u64, u64>> as by_id", b"Batch < bytes, u64 > > as duplicate",
+       "duplicate_instance", b"duplicate")
+reject(batches, b"Batch<bytes, bool>> as alarms", b"Batch<u64, bool>> as alarms", "missing_impl", b"Batch")
+reject(batches, b"by_name(Batch", b"merge_three<Batch<bytes, u64>>(Batch", "use_named_instance", b"merge_three")
+reject(batches, b"impl<Key>", b"impl<Key, Key>", "duplicate_type_parameter")
+reject(batches, b"impl<Key>", b"impl<Key, More>", "unused_type_parameter", b"More")
+reject(batches, b"impl<Key>", b"impl<Key, Batch>", "ambiguous_type_parameter", b"Batch")
+reject(batches, b"impl<Key>", b"impl<Key, Self>", "ambiguous_type_parameter", b"Self")
+reject(batches, b"impl<Key>", b"impl<Key, B, C, D, E>", "type_parameter_limit", b"E")
+reject(batches, b"Batch<Key, u64>", b"Batch<Other, u64>", "invalid_record_argument", b"Other")
+for invalid in (b"Key", b"Batch", b"i64", b"u8", b"unit", b"Self"):
+    reject(batches, b"Batch<bytes, u64>>", b"Batch<" + invalid + b", u64>>",
+           "invalid_record_argument", invalid + b",")
+for head in (b"Batch", b"Batch<u64>", b"Batch<u64, bool, u64>"):
+    reject(batches, b"Batch<Key, u64>", head, "expected_concrete_record", b"Batch")
+for args in (b"<>", b"<bytes,>", b"<,u64>", b"<Batch<u64, bool>, bool>", b"<u64,bool,u64,bool,u64>"):
+    reject(batches, b"Batch<Key, u64>", b"Batch" + args, "expected_record_arguments", b"Batch")
+reject(batches, b"Batch<bytes, u64>>", b"Batch<bytes, u64>", "expected_type_close")
+reject(batches, b"combine(a: Self, b: Self)", b"combine(a: Self, b: result<u64, Self>)",
+       "generic_record_payload", b"Self>")
+reject(batches, b"third: T) -> T", b"third: T) -> result<T, bool>", "generic_record_payload", b"T,")
+reject(batches, b"partial: T =", b"partial: result<bool,T>=", "generic_record_payload", b"T>")
+
+# Unused mappings must still agree for every possible receiver, even if
+# the only requested instance would make the disagreement invisible.
+unused_batches = (batches[:batches.index(b"fn merge_three")] +
+                  batches[batches.index(b"fn total"):batches.index(b"fn main")])
+reject(unused_batches, b"fn total<K>", b"fn total", "unsupported_signature")
+reject(unused_batches, b"fn total<K>", b"fn total<K, U>", "unsupported_signature")
+reject(unused_batches, b"x: Batch<K, u64>", b"x: Batch<K, bool>", "method_parameter_mismatch", b"Batch")
+reject(unused_batches, b"x: Batch<K, u64>", b"x: Batch<bytes, u64>", "method_parameter_mismatch", b"Batch")
+reject(unused_batches, b"y: Batch<K, u64>", b"y: Batch<u64, K>", "method_parameter_mismatch", b"Batch")
+reject(unused_batches, b"-> Batch<K, u64>", b"-> Batch<u64, K>", "method_return_mismatch", b"Batch")
+reject(unused_batches, b"-> Batch<K, u64>", b"-> Batch<K, u64> needs { stdout }", "method_effect_mismatch")
+reject(unused_batches, b"x: Batch<bytes, bool>", b"x: Batch<bool, bytes>", "method_parameter_mismatch")
+
+# The diagonal does not overlap the off-diagonal concrete pair. Two
+# different protocols can cover exactly the same concrete type.
+pair = b"""record Pair<L,R>(left:L,right:R);
+protocol Turn { fn turn(x:Self)->Self; }
+protocol Keep { fn turn(x:Self)->Self; }
+fn swap<V>(v:Pair<V,V>)->Pair<V,V>{Pair(v.right,v.left)}
+fn flag(v:Pair<u64,bool>)->Pair<u64,bool>{Pair(v.left,!v.right)}
+fn keep<B,A>(v:Pair<A,B>)->Pair<A,B>{v}
+"""
+diagonal = b"impl<X> Turn for Pair<X,X>{turn=swap;}\n"
+off_diagonal = b"impl Turn for Pair<u64,bool>{turn=flag;}\n"
+all_pairs = b"impl<A,B> Turn for Pair<A,B>{turn=keep;}\n"
+turns = pair + b"""instantiate turn<Pair<bytes, // first
+    bytes>> as flip;
+instantiate turn<Pair<u64, bool>> as toggle;
+instantiate retain<Pair<u64, bool>> as unchanged;
+fn turn<T:Turn>(v:T)->T{let next:T=T::turn(v);next}
+fn retain<T:Keep>(v:T)->T{T::turn(v)}
+fn main()->unit needs{stdout}{
+    print(flip(Pair("left","right")).left);
+    if unchanged(toggle(Pair(1,false))).right { print("on") }
+}
+""" + diagonal + off_diagonal + all_pairs.replace(b"Turn", b"Keep")
+out = program("pairs", turns, b"right\non\n")
+assert b"let next:Pair<bytes, // first\n    bytes>=swap(v)" in out
+reject(turns, b"Pair<u64, bool>> as toggle", b"Pair<bool,u64>> as toggle", "missing_impl", b"Pair")
+reject(turns, b"v:Pair<V,V>", b"v:Pair<V,bool>", "method_parameter_mismatch", b"Pair")
+reject(turns, b"v:Pair<A,B>", b"v:Pair<A,A>", "method_parameter_mismatch", b"Pair")
+reject(turns, b"->Pair<A,B>", b"->Pair<B,A>", "method_return_mismatch", b"Pair")
+for a, b in [(diagonal, diagonal.replace(b"X", b"Y")),
+             (all_pairs, all_pairs.replace(b"Pair<A,B>", b"Pair<B,A>"))]:
+    lower(pair + a + b, error="duplicate_impl", at=len(pair + a) + b.index(b"Pair"))
+
+
+# Compare every ordered pair of patterns against ordinary Python sets.
+# Up to renaming there are 16 fixed, eight partially fixed, one diagonal
+# and one unrestricted pattern. No named instance triggers these checks.
+scalars = ("u64", "bool", "bytes", "slice")
+
+
+def pair_pattern(a, b):
+    params = "<X,Y>" if b == "Y" else "<X>" if "X" in (a, b) else ""
+    head = f"Pair<{a},{b}>"
+    source = (f"impl{params} Turn for {head}{{turn=TARGET;}}"
+              f"fn TARGET{params}(x:{head})->{head}{{x}}\n").encode()
+    covered = {(x, y) for x, y in product(scalars, repeat=2)
+               if a in (x, "X") and b in (y, "X", "Y") and (a != b or x == y)}
+    return source, covered
+
+
+patterns = [pair_pattern(a, b) for a, b in product((*scalars, "X"), repeat=2)]
+patterns.append(pair_pattern("X", "Y"))
+for (first, left), (second, right) in product(patterns, repeat=2):
+    prefix = pair.split(b"fn swap")[0] + first.replace(b"TARGET", b"first")
+    source = prefix + second.replace(b"TARGET", b"second")
+    if left & right:
+        lower(source, error="duplicate_impl" if left == right else "overlapping_impl",
+              at=len(prefix) + second.index(b"Pair"))
+    else:
+        lower(source)
+print(f"Checked {len(patterns)**2} ordered implementation pairs without instantiation")
+
+
 # A bad protocol declaration must fail even with no impl or instance.
 unused = b"protocol Idle { fn read(x: Self) -> i64[0..=1]; }"
 for bound in (b"0..1", b"0.. =1", b"0. .=1", b"0..=", b"+1..=2", b"0..=END",
@@ -389,6 +513,48 @@ for old, new, diagnostic in [
      "callback must be pure"),
 ]:
     compiler_rejects(tanks.replace(old, new), diagnostic)
+
+compiler_rejects(batches.replace(b"by_name(Batch", b"by_id(Batch"), "record argument mismatch")
+
+
+def substitutions(shared):
+    # One record declaration and every ordered tuple. The generic target
+    # reads the tag, while each of the 256 concrete targets knows its tag.
+    lines = [
+        "record Quad<A,B,C,D>(a:A,b:B,c:C,d:D,tag:u64);",
+        "protocol Tagged { fn tag(x:Self)->u64; }",
+        "fn read<T:Tagged>(x:T)->u64{T::tag(x)}",
+    ]
+    if shared:
+        lines += [
+            "impl<W,X,Y,Z> Tagged for Quad<Z,W,Y,X>{tag=read_tag;}",
+            "fn read_tag<A,B,C,D>(x:Quad<A,B,C,D>)->u64{x.tag}",
+        ]
+    values = {"u64": "12", "bool": "true", "bytes": '"key"', "slice": "packed_slice(0,2)"}
+    calls = []
+    for index, kinds in enumerate(product(values, repeat=4)):
+        record = f"Quad<{','.join(kinds)}>"
+        if not shared:
+            lines += [
+                f"impl Tagged for {record}{{tag=read_tag{index};}}",
+                f"fn read_tag{index}(x:{record})->u64{{{index}}}",
+            ]
+        lines.append(f"instantiate read<{record}> as read{index};")
+        args = ",".join(values[k] for k in kinds)
+        calls.append(f"print(read{index}(Quad({args},{index})));")
+    return "\n".join(lines + ["fn main()->unit needs{stdout}{"] + calls + ["}"]).encode()
+
+
+expected_tags = b"".join(f"{i}\n".encode() for i in range(256))
+matrix = substitutions(True)
+out = program("shared", matrix, expected_tags)
+assert out.count(b"fn read_tag") == 1 and out.count(b"read_tag(x)") == 256
+program("distinct", substitutions(False), expected_tags)
+last = b"impl Tagged for Quad<slice,slice,slice,slice>{tag=read_tag;}"
+lower(matrix + last, error="overlapping_impl", at=len(matrix) + last.index(b"Quad"))
+lower(matrix + b"fn another<X:Tagged>(x:X)->X{x} instantiate another<Quad<u64,u64,u64,u64>> as extra;",
+      error="instance_limit")
+print("Checked coherence and all 256 argument lists with shared and distinct implementations")
 
 
 def many(count):

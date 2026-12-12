@@ -27,6 +27,8 @@ fn after_removed(d: u64) -> u64 needs { native } {
 fn specialize(instance: u64) -> unit needs { native } {
     let d = get(instance, 14);
     let row = get(instance, 15);
+    let record = get(instance, 13);
+    let record_end = end_of(previous(after_type(record)));
     copy_span(start(get(d, 1)), start(cell(d)));
     copy_token(cell(instance));
     // Skip the template name and <T: Protocol>. Preserve trivia after '>'.
@@ -39,7 +41,7 @@ fn specialize(instance: u64) -> unit needs { native } {
         if slot == 0 { at } else {
             copy_span(at, start(t));
             if slot == 1 {
-                copy_token(get(instance, 13));
+                copy_span(start(record), record_end);
                 end_of(t)
             } else {
                 // Keep comments between the four tokens of T::method.

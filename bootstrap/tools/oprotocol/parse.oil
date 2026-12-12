@@ -2,8 +2,10 @@
 // and delimiter stack. Row fields 0..7 and 9..10 follow declarations.oil.
 // 8 is the first formal, 11 the capability mask, 15 the first unsupported
 // part of a signature. A template stores its variable, protocol and use
-// count in 12..14. An instance stores its template and record tokens in
-// 12..13 and the resolved template and implementation rows in 14..15.
+// flags in 12..14. Implementations and instances use 4..7 for the set of
+// concrete argument lists, 8 for the record declaration and 12..13 for
+// the protocol/template and record tokens. An instance stores the
+// resolved template and implementation rows in 14..15.
 // Scratch 40..47 holds prefix state, implementation and instance counts,
 // argument cursor and count, output size, newline and callback cursors.
 // The 16 formal names at 100..115 are local to a single signature.
@@ -107,6 +109,12 @@ fn signed_range(t: u64) -> unit needs { native, args, stdout } {
     set(7, end)
 }
 
+fn read_arguments(t: u64, code: bytes) -> unit needs { native, args, stdout } {
+    let end = after_type(t);
+    if end == next_token(t) || !is_name(previous(end), ">") { syntax(t, code) };
+    set(7, end)
+}
+
 fn read_type(d: u64) -> u64 needs { native, args, stdout } {
     let t = ident();
     if here("[") {
@@ -116,11 +124,7 @@ fn read_type(d: u64) -> u64 needs { native, args, stdout } {
             group("[")
         }
     } else { if here("<") {
-        let end = after_type(t);
-        if end == next_token(t) || !is_name(previous(end), ">") {
-            syntax(t, "unsupported_signature")
-        };
-        set(7, end)
+        read_arguments(t, "unsupported_signature")
     } else { if is_name(t, "fn") {
         let end = callback_type_end(t);
         if end == 0 || is_name(end, "needs") || !is_name(previous(t), ":") ||
@@ -215,12 +219,23 @@ fn read_protocol(d: u64) -> unit needs { native, args, stdout } {
     inc(7)
 }
 
+// One nominal record, optionally applied to one to four names. The outer
+// '>' of an instantiation is separate from the record's own closing '>'.
+fn read_record_type() -> u64 needs { native, args, stdout } {
+    let t = upper_name();
+    if here("<") { read_arguments(t, "expected_record_arguments") };
+    t
+}
+
 fn read_impl(d: u64) -> unit needs { native, args, stdout } {
     put(d, 10, IMPLEMENTATION);
+    // 'impl' anchors the same type parameter list as a function name.
+    set(d, cell(7));
     inc(7);
-    set(d, upper_name());
+    if here("<") { type_parameters(d) };
+    put(d, 12, upper_name());
     expect("for", "expected_for");
-    put(d, 13, upper_name());
+    put(d, 13, read_record_type());
     braced(d)
 }
 
@@ -229,7 +244,7 @@ fn read_instance(d: u64) -> unit needs { native, args, stdout } {
     inc(7);
     put(d, 12, ident());
     expect("<", "expected_type_argument");
-    put(d, 13, upper_name());
+    put(d, 13, read_record_type());
     expect(">", "expected_type_close");
     expect("as", "expected_as");
     declare(d, ident());
@@ -252,7 +267,6 @@ fn read_function(d: u64) -> unit needs { native, args, stdout } {
             put(d, 13, upper_name());
             expect(">", "expected_constraint_close")
         } else {
-            outside_contract(d, cell(7));
             type_parameters(d)
         }
     };

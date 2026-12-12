@@ -1,0 +1,35 @@
+record Batch<Label, Value>(label: Label, value: Value);
+
+protocol Merge {
+    fn combine(a: Self, b: Self) -> Self;
+}
+
+// Keep the first label. Counts add, while alarm flags latch.
+impl<Key> Merge for Batch<Key, u64> { combine = total; }
+impl Merge for Batch<bytes, bool> { combine = alarm; }
+
+fn merge_three<T: Merge>(first: T, second: T, third: T) -> T {
+    let partial: T = T::combine(first, second);
+    T::combine(partial, third)
+}
+
+instantiate merge_three<Batch<bytes, u64>> as by_name;
+instantiate merge_three<Batch<u64, u64>> as by_id;
+instantiate merge_three<Batch<bytes, bool>> as alarms;
+
+fn total<K>(x: Batch<K, u64>, y: Batch<K, u64>) -> Batch<K, u64> {
+    Batch(value: wrap_add(x.value, y.value), ..x)
+}
+fn alarm(x: Batch<bytes, bool>, y: Batch<bytes, bool>) -> Batch<bytes, bool> {
+    Batch(value: x.value || y.value, ..x)
+}
+
+fn main() -> unit needs { stdout } {
+    let parts = by_name(Batch("bolts", 12), Batch("bolts", 9), Batch("bolts", 7));
+    write(parts.label);
+    write(" ");
+    print(parts.value);
+    print(by_id(Batch(1, 10), Batch(1, 20), Batch(1, 12)).value);
+    let hot = alarms(Batch("oven", false), Batch("oven", true), Batch("oven", false));
+    if hot.value { print(hot.label) }
+}

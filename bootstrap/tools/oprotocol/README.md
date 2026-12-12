@@ -6,6 +6,8 @@ It emits ordinary freestanding Oil with direct calls. The
 highest bid and the fastest open route. The two records have different
 layouts and different comparison rules. The [tank gauges](tanks.oprotocol)
 combine signed measurements, a callback and a fallible method.
+The [batch example](tests/batches.oprotocol) shares one implementation
+across several concrete types of a generic record.
 
 ## Run the example
 
@@ -120,6 +122,74 @@ The original records, concrete functions and callers stay in the output.
 The protocol, implementation block and template disappear. Each
 specialization adds one function. There is no runtime method table.
 
+## Reuse an implementation for a generic record
+
+In [batches.oprotocol](tests/batches.oprotocol), counts add for any label
+type. Alarm flags use a separate function for byte-string labels.
+
+```oil
+record Batch<Label, Value>(label: Label, value: Value);
+
+protocol Merge {
+    fn combine(a: Self, b: Self) -> Self;
+}
+
+impl<Key> Merge for Batch<Key, u64> { combine = total; }
+impl Merge for Batch<bytes, bool> { combine = alarm; }
+
+fn total<K>(x: Batch<K, u64>, y: Batch<K, u64>) -> Batch<K, u64> {
+    Batch(value: wrap_add(x.value, y.value), ..x)
+}
+```
+
+Specify every argument when requesting an instance. These two functions
+call the same `total`. Oil infers its scalar parameter at each direct call.
+
+```oil
+instantiate merge_three<Batch<bytes, u64>> as by_name;
+instantiate merge_three<Batch<u64, u64>> as by_id;
+```
+
+Run the complete example with the variables from the first section.
+
+```bash
+"$work/oprotocol" "$dir/tests/batches.oprotocol" > "$work/batches.oil"
+"$oil" check --strict-borrows --must-use --json "$work/batches.oil"
+"$oil" build "$work/batches.oil" -o "$work/batches"
+"$work/batches"
+```
+
+```text
+bolts 28
+42
+oven
+```
+
+An `impl` can bind one to four distinct type parameters. Each name must
+start with an uppercase letter, avoid `Self` and top-level names, and
+appear in the record arguments. A fixed argument or a concrete instance
+argument must be `u64`, `bool`, `bytes` or `slice`. Repeating a parameter
+requires equal types in those positions. For example, `Pair<X, X>` covers
+four pairs and `Pair<X, Y>` covers sixteen.
+
+The lowerer checks all possible argument lists for each protocol and
+record declaration, including types never requested by `instantiate`.
+The second conflicting record name gets the diagnostic.
+
+| First implementation | Second implementation | Resolution |
+| --- | --- | --- |
+| `Pair<X, X>` | `Pair<u64, bool>` | Disjoint, both allowed |
+| `Pair<X, X>` | `Pair<Y, Y>` | `duplicate_impl` for identical coverage |
+| `Pair<X, bool>` | `Pair<u64, Y>` | `overlapping_impl` at the shared type `Pair<u64, bool>` |
+| `Pair<X, Y>` | `Pair<bytes, bool>` | `overlapping_impl` even for a single concrete exception |
+
+Each mapped function must declare as many scalar type parameters as
+the `impl`. Their names and declaration order may differ. The first
+argument must preserve the same record, fixed arguments and repeated
+positions. Each additional `Self` and a `Self` return must match that
+receiver exactly. A fully concrete implementation maps to a non-generic
+function. All targets remain ordinary Oil functions in the output.
+
 ## Resolution rules
 
 * The entire input shares one top-level namespace. Records, enums and
@@ -128,7 +198,8 @@ specialization adds one function. There is no runtime method table.
   Method names belong to their protocol.
   [The counter example](tests/nested.oprotocol) implements two protocols
   that both declare `step` for the same record.
-* Each protocol and concrete record pair has at most one implementation.
+* A protocol can have at most one implementation for a concrete record type.
+  Record identity includes all ordered type arguments.
   Each member needs exactly one mapping. Missing, extra and repeated
   mappings fail, including in unused implementations. A record with
   identical fields and a different name needs its own implementation.
@@ -140,12 +211,12 @@ specialization adds one function. There is no runtime method table.
   method names and argument counts and never adds permissions.
 * Each constrained function has one uppercase type parameter with one
   protocol bound. It must appear in an input. Each template needs at least
-  one named instantiation and each template and record pair gets one
-  name. Call `better_bid(a, b)` directly. Both `better(a, b)` and
+  one named instantiation. Give each concrete type one name per template.
+  Call `better_bid(a, b)` directly. Both `better(a, b)` and
   `better<Bid>(a, b)` report `use_named_instance`. Builtins, `main` and
   special forms such as `try` and `range` cannot be generated call
-  targets. There is no inference, overload selection, blanket
-  implementation, default method or automatic specialization.
+  targets. There is no automatic instantiation, fallback implementation,
+  priority order or default method.
 * Use the parameter as a complete input or return type, either payload of
   an explicit `result<T, Error>` or `result<Value, T>`, a corresponding
   local `let` annotation or the qualifier in `T::ahead(...)`.
@@ -156,18 +227,17 @@ specialization adds one function. There is no runtime method table.
 
 ## Contract types
 
-Only non-generic records can implement a protocol. The first parameter
-of each method must be exactly `Self`. Other parameters and the return
-type can use these forms.
+The first parameter of each method must be exactly `Self`. Other
+parameters and the return type can use these forms.
 
 | Form | Agreement between method and target |
 | --- | --- |
 | `i64`, `i64[-20..=20]` | Both inclusive endpoints must match. A bare `i64` spans the full signed domain. |
 | `u8`, `u16`, `u32`, `u64`, `bool`, `bytes`, `slice`, return-only `unit` | Exact type name, including the unsigned width |
-| Concrete record or enum | Same declaration, even for identical layouts |
+| Non-generic record or enum | Same declaration, even for identical layouts |
 | `Limits<u64, bool>` | Same generic record, arity and ordered arguments from `u64`, `bool`, `bytes`, `slice` |
 | `option<bytes>` | Same payload from `u64`, `bool`, `bytes` |
-| `result<Self, Fault>` | Both payloads must agree after substitution. Use unrestricted `u64`, `bool`, `bytes`, `slice`, a concrete record or an enum. |
+| `result<Self, Fault>` | Both payloads must agree after substitution. Use unrestricted `u64`, `bool`, `bytes`, `slice`, a non-generic record or an enum. |
 | Parameter-only `fn(u64, bool) -> bool` | Same ordered inputs and return under the [pure callback rules](../../tests/callbacks/). A trailing comma is optional. |
 
 [Signed bounds](../../tests/signed-native/) are decimal literals with
@@ -185,12 +255,15 @@ never calls is harmless.
 The [payload test](tests/payloads.oprotocol) uses a typed result as the
 only input containing the template parameter. It also passes a generic
 record, an enum, an option and a two-argument callback through methods.
-Keep `i64` inside a concrete record when using it as a result payload.
-The seed checks the seven-word payload limit. Options, callback inputs
-and generic record arguments cannot hold the implementing record.
-Borrows, explicit unsigned intervals, shorthand `result` and generic
-implementation functions remain outside the contract subset. Ordinary
-Oil declarations can still use them.
+Keep `i64` inside a non-generic record when using it as a result payload.
+The seed checks the seven-word payload limit. The seed cannot encode a
+[generic record](../../tests/generic-records/) in a result. The lowerer
+reports `generic_record_payload` if such an implementation would put
+`Self` in a result, or an instance would put the template parameter in
+a result signature or local annotation. Options, callback inputs and
+generic record arguments cannot hold the implementing record. Borrows,
+explicit unsigned intervals and shorthand `result` remain outside the
+contract subset. Ordinary Oil declarations can still use them.
 
 ## Integration limits
 
@@ -217,12 +290,16 @@ generated file. Keep that file alongside the map.
 | Declarations including methods, implementations and instances | 16,384 |
 | Methods per protocol | 16 |
 | Parameters per function or method | 16 |
+| Type parameters per implementation | 4 |
+| Concrete argument lists per record declaration | 256 |
 | Implementations per input | 256 |
 | Named instantiations per input | 256 |
 | Generated source | 4 MiB |
 
 These limits are independent of the [seed limits](../../README.md#implementation-boundaries).
 For example, each field of a record argument consumes a parameter word.
+One reusable implementation counts once, regardless of how many types
+it covers. Only explicit instantiations consume the named instance budget.
 
 ## Verify
 
@@ -233,10 +310,13 @@ targets, checks their ELF layouts and runs native tests. Set
 to run both compilers, both lowerers and both generated program targets.
 
 The suite compares source, diagnostics and binary images across CPUs.
-It compares ranking and signed boundary programs with handwritten
+It compares ranking, batch and signed boundary programs with handwritten
 direct calls, checks mapped builds and runs the generated programs
 through `--strict-borrows --must-use`. Tests cover both signed extremes,
 range mismatches, inactive payloads, callback capture, forward and nested
-dispatch, every published capability and the resource limits. Invalid
-concrete calls, overflow and effect violations must fail in the compiler
-without creating an executable or map.
+dispatch, every published capability and the resource limits. The suite
+also runs all 256 ordered four-argument types through one shared
+implementation and through 256 distinct implementations. It checks all
+676 ordered pairs of two-argument patterns without requesting an instance.
+Invalid concrete calls, overflow and effect violations must fail in the
+compiler without creating an executable or map.
