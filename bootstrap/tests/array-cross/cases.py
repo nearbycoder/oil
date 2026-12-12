@@ -72,12 +72,60 @@ def matrix(form, direct):
     return "\n".join([*declarations, *functions, main]), "".join(f"{v}\n" for v in expected).encode()
 
 
+def updates(form):
+    """Update every position of both a binding and an effectful call result."""
+    functions = ["const LIMIT:u64=2*4;", "fn tap(x:u64)->u64 needs{stdout}{print(x);x}"]
+    calls, expected = [], []
+    for n in range(1, 9):
+        slots = range(n)
+        ty = f"[u64;{n}]"
+        original = WORDS[:n]
+        traced = tuple((x + 10) & MAX for x in original)
+        elements = ",".join(f"tap(wrap_add(a[{j}],10))" for j in slots)
+        functions.append(f"fn trace{n}(a:{ty})->{ty} needs{{stdout}}{{[{elements}]}}")
+        prints = "".join(f"print({arg}[{j}]);" for arg in ("a", "b") for j in slots)
+        functions.append(f"fn show{n}(a:{ty},b:{ty})->unit needs{{stdout}}{{{prints}}}")
+        body = [f"fn run{n}(a:{ty})->unit needs{{stdout}}{{let alias=a;"]
+        for i in slots:
+            delta = 100 * n + i
+            add = f"tap(wrap_add(a[{i}],{delta}))"
+            sub = f"tap(wrap_sub(a[{i}],{delta}))"
+            if form == "control":
+                # Pass both arguments once, then reconstruct the entire row
+                # with ordinary reads. No update operation in this program.
+                name = f"copy{n}_{i}"
+                row = ",".join("v" if j == i else f"r[{j}]" for j in slots)
+                functions.append(f"fn {name}(r:{ty},v:u64)->{ty}{{[{row}]}}")
+                bound = f"{name}(alias,{add})"
+                computed = f"{name}(trace{n}(alias),{sub})"
+            else:
+                index = f"(LIMIT+{i})%LIMIT" if form == "constants" else str(i)
+                bound = f"array_with(alias,{index},{add})"
+                computed = f"array_with(trace{n}(alias),{index},{sub})"
+
+            # Read the alias after the first update. Keep the whole original
+            # live across the second update (16 argument words at width 8).
+            body.append(f"show{n}({bound},alias);")
+            body.append(f"show{n}(a,{computed});")
+            added = (original[i] + delta) & MAX
+            subtracted = (original[i] - delta) & MAX
+            expected.extend((added, *original[:i], added, *original[i + 1:], *original))
+            expected.extend((*traced, subtracted, *original, *traced[:i], subtracted, *traced[i + 1:]))
+        functions.extend([*body, "}"])
+        calls.append(f"run{n}({list(original)});")
+    main = "fn main()->unit needs{stdout}{" + "".join(calls) + "}"
+    return "\n".join([*functions, main]), "".join(f"{v}\n" for v in expected).encode()
+
+
 def programs():
     for direct in (False, True):
         group = "direct" if direct else "bound"
         for form in ("arrays", "constants", "records"):
             yield f"{group}-{form}", *matrix(form, direct)
-    yield "flow", (HERE / "flow.oil").read_text(), (HERE / "flow.out").read_bytes()
+    for form in ("literal", "constants", "control"):
+        yield f"update-{form}", *updates(form)
+    for name in ("flow", "updates"):
+        yield name, (HERE / f"{name}.oil").read_text(), (HERE / f"{name}.out").read_bytes()
     yield ("full", full() + "fn main()->unit needs{stdout}{"
            "print(full([0,1,2,3,4,5,6,7],[11,12,13,14,15,16,17,44]))}", b"42\n")
 
@@ -90,6 +138,8 @@ def rejections():
         yield (f"past-{n}", f"const N:u64={n};fn f()->u64{{{row}[@N]}}",
                "array index out of bounds", "range")
         yield (f"call-past-{n}", f"fn make()->[u64;{n}]{{{row}}}fn f()->u64{{make()[@({n}*2)/2]}}",
+               "array index out of bounds", "range")
+        yield (f"update-past-{n}", f"fn f(a:[u64;{n}])->u64{{array_with(a,@({n}-1)+1,9)[0]}}",
                "array index out of bounds", "range")
         other = row[:-1] if n > 1 else [0, 1]
         yield (f"wrong-width-{n}", f"fn take(x:[u64;{n}])->u64{{x[0]}}fn f()->u64{{@take({other})}}",
@@ -105,6 +155,7 @@ def rejections():
     ]:
         yield f"index-{name}", f"fn f()->u64{{[5][{expr}]}}", reason, "range"
         yield f"length-{name}", f"fn f()->[u64;{expr}]{{[5]}}", reason, "range"
+        yield f"update-index-{name}", f"fn f()->u64{{array_with([5],{expr},7)[0]}}", reason, "range"
     yield "maximum", f"fn f()->u64{{[0][@{MAX}]}}", "array index out of bounds", "range"
     yield "guard", "fn f(i:u64)->u64{if i<2{[1,2][@i]}else{0}}", "unknown constant", "name"
     yield "alias", "fn f()->u64{let k=0;[1][@k]}", "unknown constant", "name"
@@ -143,3 +194,32 @@ def rejections():
          "array argument mismatch"),
     ]:
         yield name, source, message, "check"
+
+    # A guard, local alias or arithmetic bound cannot turn a runtime
+    # value into a constant. Mark the offending name even within an index.
+    for name, source in [
+        ("parameter", "fn f(a:[u64;2],i:u64)->[u64;2]{array_with(a,@i,3)}"),
+        ("guard", "fn f(i:u64)->u64{if i<2{array_with([1,2],@i,3)[0]}else{0}}"),
+        ("alias", "fn f()->u64{let k=1;array_with([1,2],@k,3)[1]}"),
+        ("modulo", "const N:u64=2;fn f(i:u64)->u64{\n  array_with([1,2],(N+@i)%N,3)[0]}"),
+    ]:
+        yield f"update-{name}", source, "unknown constant", "name"
+    for name, source, message in [
+        ("call", "fn k()->u64{0}fn f()->u64{array_with([1],@k(),2)[0]}", "call in constant expression"),
+        ("receiver", "record R(x:u64);fn f()->u64{array_with(@R(1),0,2)[0]}", "expected an array"),
+        ("value", "fn f()->u64{array_with([1,2],1,@[3])[0]}", "array replacement type mismatch"),
+        ("width", "fn @f()->[u64;2]{array_with([1],0,2)}", "return type mismatch"),
+        ("assign", "fn f()->unit{array_with([1],0,2)[0]@=3;}", "arrays are immutable"),
+        ("extra", "fn f()->u64{array_with([1],0,2,@3)[0]}", "expected ) after array operation"),
+    ]:
+        yield f"update-{name}", source, message, "check"
+    for jump in ("break", "continue"):
+        yield (f"update-{jump}", "fn f()->unit{for i in range(2){"
+               f"let a=array_with([1,2],1,if i==0{{@{jump};0}}else{{1}});}}}}",
+               "loop control with pending operands", "check")
+    yield "update-overwritten", "fn f()->u64{array_with([1,@cell(0)],1,3)[0]}", "missing effect", "effect"
+    yield "update-discarded", "fn f()->u64{array_with([1,2],1,@cell(0))[0]}", "missing effect", "effect"
+    yield ("update-overflow", "fn f(n:u64)->u64{array_with([1,2],1,n@+1)[0]}",
+           "possible addition overflow", "range")
+    yield ("update-division", "fn f()->u64{42@/array_with([0],0,1)[0]}",
+           "possible division by zero", "range")

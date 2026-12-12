@@ -67,6 +67,8 @@ def check(native, path, issue=None):
 
 
 def compare(target, images):
+    if images["update-literal"] != images["update-constants"]:
+        raise AssertionError(f"{target}: constant update indexes changed code")
     for group in ("bound", "direct"):
         arrays = images[group + "-arrays"]
         if arrays != images[group + "-constants"]:

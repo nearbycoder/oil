@@ -1,0 +1,42 @@
+const LAST: u64 = 3 - 1;
+
+fn main() -> unit needs { stdout } {
+    // The read discards both replacements, but neither call may be skipped.
+    print(array_with(
+        array_with([tap(10), tap(11), tap(12)], 1, tap(13)),
+        LAST, tap(14),
+    )[0]);
+
+    let start = [1, 2, 3];
+    let alias = start;
+    let folded = fold i in range(3) with row = alias {
+        array_with(row, LAST, tap(wrap_add(row[LAST], row[1])))
+    };
+    print(folded[LAST]);
+    let changed = array_with(
+        if folded[LAST] == 9 { folded } else { start },
+        1, array_with([tap(20), tap(21)], 0, tap(22))[0]
+    );
+    print(changed[0]);
+    print(changed[1]);
+    print(changed[LAST]);
+    print(folded[1]);
+    print(alias[LAST]);
+    print(start[LAST]);
+
+    // No words need saving across the replacement for a one-word array.
+    for i in range(4) {
+        let a = array_with(
+            if i == 0 { continue; [0] } else { [tap(i)] },
+            0, if i == 2 { break; 0 } else { tap(42) }
+        );
+        print(a[0])
+    };
+    print(99)
+}
+
+fn tap(n: u64) -> u64 needs { stdout } {
+    write(n);
+    write(" ");
+    n
+}

@@ -37,11 +37,24 @@ host and calls `main` with output captured through `oil.emit_byte`.
   a guarded divisor and the original binding against [a fixed trace](flow.out).
   Another program reads an eight-word literal with all 16 argument words
   and 64 local slots in use.
-* The 66 rejections include one-past indexes on literals and calls at
-  every width, width mismatches, invalid constants, dynamic indexes,
-  unchecked arithmetic, missing effects and the first excess argument
-  and local. An `@` marks the expected byte. A UTF-8 comment precedes
-  each test. For a second index on `[1][0]`, Linux reports `}` and
+* The update matrix applies `array_with` at all 36 positions to both a
+  binding and a call result. Python predicts every word of the original,
+  its alias and both copies. The call prints every element once,
+  including the overwritten word, before the replacement prints once.
+  Literal and computed update indexes must produce identical images.
+  A separate control constructs each copy from ordinary reads and a new
+  array literal. It must print the same trace regardless of code generation.
+* [Nested updates](updates.oil) check the [exact order of effects](updates.out)
+  when a read discards both replacements, a fold updates its accumulator
+  and one update supplies another's replacement. The loop uses `continue`
+  in the receiver and `break` in the replacement for a one-word array.
+* The 94 rejections include one-past indexes on reads and updates at
+  every width, width mismatches, invalid constants, unchecked arithmetic,
+  missing effects and the first excess argument and local. An update
+  index cannot come from a parameter, a local alias or a call, even
+  under a guard or inside arithmetic. A jump cannot leave the replacement
+  for a multiword array. An `@` marks the expected byte. A UTF-8 comment
+  precedes each test. For a second index on `[1][0]`, Linux reports `}` and
   Wasm reports `expected an array` at the same opening bracket.
 
 Native checks and builds enable `--must-use` and `--strict-borrows`.
@@ -50,5 +63,5 @@ Every failed build must exit 2 with empty stdout, the exact diagnostic
 on stderr and no output file or map. The checks remain active under
 `python3 -O`.
 
-A full run executes 8 programs on each of 4 targets from both compiler
-hosts, checks 528 rejected builds and compares all 32 images across hosts.
+A full run executes 12 programs on each of 4 targets from both compiler
+hosts, checks 752 rejected builds and compares all 48 images across hosts.
