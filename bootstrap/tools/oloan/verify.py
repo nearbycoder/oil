@@ -754,7 +754,10 @@ def captures():
     }
     fn external(borrow v:slice)->result needs{native,stdout}{capture_end()}
     fn main()->unit{}"""
-    issues = strict_case(src, 0, 7, 2)
+    # The compiler follows output() and counts the trailing newline.
+    # The structural checker still classifies these effects as unknown.
+    issues = strict_case(src, 0, 7, 2, fields.spans.OVERLAP,
+                         strict_byte=src.index("capture_end", src.index("let h=")))
     assert report(0, 7, 2, source=src, flags=("--deny-unknown",)) == issues
     assert ["destinationSpan" in d for d in issues] == [True] * 5 + [False] * 2
     strict_case("""fn f(capture_begin:fn(u64,u64)->u64,capture_end:fn()->u64)->unit needs{stdout}{
@@ -1012,7 +1015,7 @@ def caller_captures():
     strict_case(src.replace('write("!")', 'write("")'), 0, 0, 1)
     for changed, rejection in (
         (src.replace("pos=2", "pos=cell(0)"), None),
-        (src.replace('write("!")', 'if cell(0)==0 {write("!")}'), None),
+        (src.replace('write("!")', 'if cell(0)==0 {write("!")}'), fields.spans.OVERLAP),
         (src.replace("finish(3)", "finish(emit_byte(65))"), fields.spans.OVERLAP),
         (src.replace("relay()\n", "let b=capture_begin(3,1); relay()\n"), fields.spans.OVERLAP),
         (src.replace('write("!");', "").replace("relay()\n", 'for i in range(2){ if i==1 {relay()}; write("!"); }\n'), None),
