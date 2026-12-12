@@ -91,13 +91,63 @@ fn x_name() -> u64 needs { native, stdin } {
     j_end_text(name)
 }
 
+// Decoded text occupies one word per byte. During filter compilation only,
+// 256 and 257 delimit embedded expressions. Escaped literal backslashes
+// remain ordinary bytes, even if a parenthesis follows one.
+fn x_embedded() -> unit needs { native, stdin } {
+    j_append(256);
+    j_set(12232, 1);
+    j_set(12233, 0);
+    while cell(12232) != 0 {
+        let c = j_peek();
+        x_check(c != 256);
+        j_inc(0);
+        if cell(12233) == 0 {
+            if c == 40 { j_inc(12232) };
+            if c == 41 { j_set(12232, wrap_sub(cell(12232), 1)) }
+        };
+        if cell(12233) == 2 {
+            j_set(12233, 1)
+        } else {
+            if c == 34 { j_set(12233, 1 ^ cell(12233)) };
+            if c == 92 && cell(12233) == 1 { j_set(12233, 2) }
+        };
+        if cell(12232) != 0 { j_append(c) }
+    };
+    j_append(257)
+}
+
+fn x_string(t: u64) -> u64 needs { native, stdin } {
+    j_inc(0);
+    let start = j_alloc(1);
+    while !j_eat(34) {
+        let c = j_peek();
+        x_check(c >= 32 && c < 256);
+        if j_plain(c, false) {
+            j_run(false)
+        } else {
+            if j_eat(92) {
+                if j_eat(40) {
+                    j_put(t, 3, 1);
+                    x_embedded()
+                } else {
+                    j_escape()
+                }
+            } else {
+                j_utf8(c)
+            }
+        }
+    };
+    j_end_text(start)
+}
+
 fn x_token(t: u64, first: u64, c: u64) -> unit needs { native, stdin } {
     j_put(t, 1, 0);
     j_put(t, 2, x_next(t));
     j_put(t, 3, 0);
     if c == 34 {
         j_set(t, 34);
-        j_put(t, 1, j_string())
+        j_put(t, 1, x_string(t))
     } else {
         if ascii_is_digit(c) {
             j_set(t, 48);
@@ -265,7 +315,71 @@ fn x_definition(n: u64, start: u64, end: u64) -> unit needs { native } {
     j_put(n, 4, x_build(x_next(semi), end))
 }
 
-fn x_decode(n: u64, start: u64, end: u64) -> unit needs { native } {
+fn x_lex(size: u64) -> u64 needs { native, stdin } {
+    j_input(false, size);
+    let first = j_alloc(wrap_mul(4, wrap_add(size, 1)));
+    j_set(12206, first);
+    while j_nonspace() != 256 {
+        if j_peek() == 35 {
+            while j_peek() != 256 && j_peek() != 10 { j_inc(0) }
+        } else {
+            x_token(cell(12206), first, j_peek());
+            j_set(12206, x_next(cell(12206)))
+        }
+    };
+    x_check(cell(12199) == 0);
+    first
+}
+
+fn x_text_literal(start: u64, end: u64) -> u64 needs { native } {
+    let text = j_alloc(1);
+    for i in range(wrap_sub(end, start)) { j_append(j_get(start, i)) };
+    x_make(48, j_scalar(4, j_end_text(text)), 0, 0, 0)
+}
+
+// Terms are compiled by the normal filter compiler. Formatted interpolation
+// applies the formatter only to embedded values, preserving literal text.
+fn x_template(n: u64, text: u64, format: u64) -> unit needs { native, stdin } {
+    let stop = wrap_add(text, wrap_add(cell(text), 1));
+    j_set(12234, wrap_add(text, 1));
+    j_set(12235, 0);
+    while cell(12234) <= stop {
+        let begin = cell(12234);
+        let at = j_marker(begin, stop, 256, 256);
+        let part = x_text_literal(begin, at);
+        if cell(12235) == 0 { j_set(12235, part) } else {
+            j_set(12235, x_make(43, cell(12235), part, 0, 0))
+        };
+        if at == stop { j_set(12234, wrap_add(stop, 1)) } else {
+            let source = wrap_add(at, 1);
+            let end = j_marker(source, stop, 257, 257);
+            x_check(end < stop);
+            for i in range(wrap_sub(end, source)) {
+                let byte = packed_set(wrap_add(256, i), j_get(source, i));
+            };
+            let first = x_lex(wrap_sub(end, source));
+            let term = x_build(first, cell(12206));
+            let convert = if format == 0 { x_make(65, j_text("tostring"), 0, 0, 0) } else { x_make(64, format, 0, 0, 0) };
+            j_set(12235, x_make(43, cell(12235), x_make(124, term, convert, 0, 0), 0, 0));
+            j_set(12234, wrap_add(end, 1))
+        }
+    };
+    x_op(n, 508, cell(12235), 0, 0)
+}
+
+// The regex engine evaluates interpolations in a different context, using
+// the capture object of the match as input.
+fn x_replacement(text: u64) -> u64 needs { native } {
+    let spell = j_alloc(1);
+    for i in range(cell(text)) {
+        let c = j_get(text, wrap_add(i, 1));
+        if c == 256 { j_append(92) };
+        j_append(if c == 256 { 40 } else { if c == 257 { 41 } else { c } })
+    };
+    x_make(48, j_scalar(4, j_end_text(spell)), 0, 0, 0)
+}
+
+fn x_decode(n: u64, start: u64, end: u64) -> unit needs { native, stdin } {
     let first = cell(start);
     let last = x_prev(end);
     let tail = cell(last);
@@ -314,7 +428,13 @@ fn x_decode(n: u64, start: u64, end: u64) -> unit needs { native } {
             let semi = x_find(args, last, 59, 59);
             let second = x_next(semi);
             let stop = x_find(second, last, 59, 59);
-            x_op(n, 65, x_arg(start), x_build(args, semi), if semi < last { x_build(second, stop) } else { 0 });
+            let replace = j_is(x_arg(start), "sub") || j_is(x_arg(start), "gsub");
+            let arg2 = if semi >= last { 0 } else {
+                if replace && x_next(second) == stop && cell(second) == 34 {
+                    x_replacement(x_arg(second))
+                } else { x_build(second, stop) }
+            };
+            x_op(n, 65, x_arg(start), x_build(args, semi), arg2);
             if stop < last { j_put(n, 4, x_build(x_next(stop), last)) };
             if j_is(x_arg(start), "del") {
                 x_op(n, 319, x_right(n), x_make(65, j_text("empty"), 0, 0, 0), 0)
@@ -326,6 +446,10 @@ fn x_decode(n: u64, start: u64, end: u64) -> unit needs { native } {
                 x_op(n, 124, entries, x_make(124, apply, collect, 0, 0), 0)
             }
         };
+        if cell(n) == 0 && first == 64 && next == last && tail == 34 {
+            x_template(n, x_arg(last), x_arg(start))
+        };
+        if cell(n) == 0 && first == 34 && start == last && x_third(start) != 0 { x_template(n, x_arg(start), 0) };
         if cell(n) == 0 && start == last {
             if first == 34 { x_op(n, 48, j_scalar(4, x_arg(start)), 0, 0) };
             if first == 46 || first == 48 || first == 36 || first == 64 || first == 65 || first == 313 {
@@ -346,18 +470,7 @@ fn x_compile(filter: bytes) -> unit needs { native, stdin } {
         for i in range(len(filter)) {
             let copied = packed_set(wrap_add(256, i), byte_or(filter, i, 0));
         };
-        j_input(false, len(filter));
-        let first = j_alloc(wrap_mul(4, wrap_add(len(filter), 1)));
-        j_set(12206, first);
-        while j_nonspace() != 256 {
-            if j_peek() == 35 {
-                while j_peek() != 256 && j_peek() != 10 { j_inc(0) }
-            } else {
-                x_token(cell(12206), first, j_peek());
-                j_set(12206, x_next(cell(12206)))
-            }
-        };
-        x_check(cell(12199) == 0);
+        let first = x_lex(len(filter));
         j_set(12197, x_build(first, cell(12206)));
         while cell(12198) != 0 {
             let node = cell(12198);
@@ -759,6 +872,7 @@ fn x_basic(f: u64, name: u64, input: u64, a: u64, b: u64) -> unit needs { native
             x_results(f, js_tostream(input));
             j_set(12217, 1)
         };
+        if j_is(name, "modulemeta") { j_set(12217, j_modulemeta(input)) };
         if j_is(name, "input") {
             let node = x_read();
             if node == 0 { x_error("break") };
@@ -1416,6 +1530,21 @@ fn x_cross(f: u64, op: u64, left: u64, right: u64) -> unit needs { native } {
     };
 }
 
+fn x_negate(node: u64) -> u64 needs { native } {
+    if cell(node) != 3 { 0 } else {
+        let source = x_arg(node);
+        if j_numeric_kind(source) == 0 || (j_whole(node) && j_integer(node) == 0) { node } else {
+            let minus = x_arg(source) == 45;
+            let text = j_alloc(1);
+            if !minus { j_append(45) };
+            for i in range(cell(source)) {
+                if i != 0 || !minus { j_append(j_get(source, wrap_add(i, 1))) }
+            };
+            j_scalar(3, j_end_text(text))
+        }
+    }
+}
+
 fn x_resume(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, stdout } {
     let op = cell(code);
     let stream = cell(12208);
@@ -1425,7 +1554,7 @@ fn x_resume(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, s
     if op == 509 {
         let unused = fold i in range(x_third(stream)) with current = x_arg(stream) {
             let node = x_arg(current);
-            x_emit(f, if j_whole(node) { x_arithmetic(45, 0, j_integer(node)) } else { 0 });
+            x_emit(f, x_negate(node));
             cell(current)
         };
     };
@@ -1485,6 +1614,66 @@ fn x_resume(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, s
     }
 }
 
+fn x_regex_call(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, stdin, stdout } {
+    if state != 0 { j_put(f, wrap_add(5, state), x_first(cell(12208))) };
+    let position = wrap_add(2, state);
+    if position <= 4 && j_get(code, position) > 1 {
+        x_eval(f, j_get(code, position), input, wrap_add(1, state))
+    } else {
+        x_results(f, jr_filter(x_arg(code), input, j_get(f, 6), j_get(f, 7), j_get(f, 8)))
+    }
+}
+
+fn x_path_call(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } {
+    if state == 0 {
+        x_check(x_right(code) != 0);
+        x_eval(f, x_right(code), input, 1)
+    } else {
+        let arg = x_first(cell(12208));
+        if state == 1 && j_is(x_arg(code), "setpath") {
+            x_check(x_third(code) != 0);
+            j_put(f, 6, arg);
+            x_eval(f, x_third(code), input, 2)
+        } else {
+            if arg != 0 {
+                if state == 1 { x_emit(f, x_delete(input, arg)) } else { x_emit(f, x_setpath(input, j_get(f, 6), arg)) }
+            }
+        }
+    }
+}
+
+fn x_dispatch(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
+    let name = x_arg(code);
+    let closure = x_local(x_third(f), name, true);
+    if closure != 0 {
+        x_invoke(f, code, input, state, closure)
+    } else {
+        j_set(12236, 0);
+        if j_is(name, "path") || j_is(name, "paths") { j_set(12236, 1) };
+        if j_is(name, "recurse") { j_set(12236, 2) };
+        if j_is(name, "setpath") || j_is(name, "delpaths") { j_set(12236, 3) };
+        if j_is(name, "combinations") { j_set(12236, 4) };
+        if j_is(name, "test") || j_is(name, "match") || j_is(name, "capture")
+                || j_is(name, "sub") || j_is(name, "gsub") || j_is(name, "scan")
+                || j_is(name, "splits") || (j_is(name, "split") && x_third(code) != 0) {
+            j_set(12236, 5)
+        };
+        let kind = cell(12236);
+        if kind == 0 { x_call(f, code, input, state) };
+        if kind == 1 { x_paths(f, code, input, state) };
+        if kind == 2 { x_recurse(f, code, input, state) };
+        if kind == 3 { x_path_call(f, code, input, state) };
+        if kind == 4 {
+            if state == 0 && x_right(code) != 0 {
+                x_eval(f, x_right(code), input, 1)
+            } else {
+                x_combinations(f, input, if state == 0 { 0 } else { x_first(cell(12208)) })
+            }
+        };
+        if kind == 5 { x_regex_call(f, code, input, state) }
+    }
+}
+
 fn x_step(f: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
     j_set(12225, j_get(f, 14));
     let code = x_arg(f);
@@ -1502,47 +1691,7 @@ fn x_step(f: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
             x_check(j_format_exists(x_arg(code)));
             x_emit(f, j_format(x_arg(code), input))
         };
-        if op == 65 {
-            let closure = x_local(x_third(f), x_arg(code), true);
-            let name = x_arg(code);
-            if closure != 0 {
-                x_invoke(f, code, input, state, closure)
-            } else {
-                if j_is(name, "path") || j_is(name, "paths") {
-                    x_paths(f, code, input, state)
-                } else {
-                    if j_is(name, "recurse") {
-                        x_recurse(f, code, input, state)
-                    } else {
-                        if j_is(name, "setpath") || j_is(name, "delpaths") {
-                            if state == 0 {
-                                x_check(x_right(code) != 0);
-                                x_eval(f, x_right(code), input, 1)
-                            } else {
-                                let arg = x_first(cell(12208));
-                                if state == 1 && j_is(name, "setpath") {
-                                    x_check(x_third(code) != 0);
-                                    j_put(f, 6, arg);
-                                    x_eval(f, x_third(code), input, 2)
-                                } else {
-                                    if arg != 0 {
-                                        if state == 1 { x_emit(f, x_delete(input, arg)) } else { x_emit(f, x_setpath(input, j_get(f, 6), arg)) }
-                                    }
-                                }
-                            }
-                        } else {
-                        if j_is(name, "combinations") {
-                            if state == 0 && x_right(code) != 0 {
-                                x_eval(f, x_right(code), input, 1)
-                            } else {
-                                x_combinations(f, input, if state == 0 { 0 } else { x_first(cell(12208)) })
-                            }
-                        } else { x_call(f, code, input, state) }
-                        }
-                    }
-                }
-            }
-        };
+        if op == 65 { x_dispatch(f, code, input, state) };
         let edit = op == 61 || (op >= 319 && op <= 323);
         if edit { x_update(f, code, input, state) };
         if op == 312 { x_define(f, code, input, state) };

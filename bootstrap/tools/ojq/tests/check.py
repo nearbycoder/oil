@@ -368,6 +368,15 @@ def test_expressions():
         '. as $old | .rows[1].v += 2 | [$old, .]',
     ):
         compare(record, "-c", query)
+    compare(b'"a1 b2 cat"', "-c", r'[match("(?<word>[a-z]+)(?<n>[0-9])?";"g") | [.offset, .length, .captures[].string]]')
+    compare(b'"Cat and cAt"', "-r", r'gsub("(?<word>cat)"; "[\(.word)]"; "i")')
+    compare(b'["/home 1","bad","/test 2"]', "-c", r'[.[] | capture("^(?<name>[^ ]+) (?<n>[0-9]+)$") | [.name, (.n|tonumber)]]')
+    compare(b'"Hi and others"', "-c", r'[test("hi";"i"), scan("[a-z]+"), splits(" +")]')
+    compare(b'{"q":"hello / world","v":"a+b"}', "-r", r'@uri "/search?q=\(.q)&v=\(.v)"')
+    compare(b'{"id":3,"name":"Ada"}', "-r", r'"\(.name)=\(.id*2)/\(.id+1) literal \\(.id)"')
+    compare(b'{"id":3}', "-c", r'"a\(.)b"')
+    compare(b'"2024-02-29T03:04:05Z"', "-c", "fromdateiso8601 | [., todateiso8601, (gmtime | .[:6])]")
+    compare(b'"one two"', "-c", "[@base64, (@base64 | @base64d)]")
     for invalid in (". +", "(.missing", "{a:1, b = 2}", "[1,2}", "map("):
         run = subprocess.run([*RUNNER, OUT / f"ojq-{ARCH}", "-n", invalid], capture_output=True, timeout=5)
         assert run.returncode == 3 and not run.stdout, (invalid, run)

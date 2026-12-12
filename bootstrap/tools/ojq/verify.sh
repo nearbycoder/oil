@@ -34,8 +34,9 @@ compile scan scan.oil tests/scan.oil
 compile read scan.oil read.oil tests/read.oil
 compile output scan.oil read.oil output.oil tests/output.oil
 compile compare scan.oil read.oil output.oil query.oil tests/compare.oil
-compile ojq scan.oil read.oil output.oil query.oil contracts.oil builtins.oil stream.oil expression.oil main.oil
+compile ojq scan.oil read.oil output.oil query.oil contracts.oil builtins.oil regex.oil stream.oil expression.oil main.oil
 python3 "$script/tests/builtins.py"
+python3 "$script/tests/regex.py"
 python3 "$script/tests/check.py" "$tmp" "$host"
 python3 "$script/tests/contracts.py" "$tmp" "$host"
 python3 "$script/tests/stream.py" "$tmp" "$host"

@@ -12,7 +12,7 @@ substitute `oil-linux-arm64` as the seed.
 
 ```sh
 cd bootstrap/tools/ojq
-../../seeds/oil-linux-x64 build ../../lib/ascii.oil scan.oil read.oil output.oil query.oil contracts.oil builtins.oil stream.oil expression.oil main.oil -o ./ojq
+../../seeds/oil-linux-x64 build ../../lib/ascii.oil scan.oil read.oil output.oil query.oil contracts.oil builtins.oil regex.oil stream.oil expression.oil main.oil -o ./ojq
 ./ojq -r .user.name <examples/events.jsonl
 ./ojq -r .path examples/events.jsonl
 ./ojq -rc '.tags[-1]' examples/events.jsonl
