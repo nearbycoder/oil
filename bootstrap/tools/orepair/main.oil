@@ -47,9 +47,7 @@ fn plan(snapshot: bytes) -> unit needs { native, args, stdin, stdout } {
     };
     let span = location(id);
     let expected = field(id, "expectedType");
-    if !equal(field(id, "actualType"), "bytes") || (!equal(expected, "bool") && !equal(expected, "u64")) {
-        unsupported("type_pair")
-    };
+    if !equal(field(id, "actualType"), "bytes") { unsupported("type_pair") };
     let value = replacement(span, expected);
     let callee = field(id, "callee");
     let index = number(id, "argumentIndex");

@@ -123,21 +123,36 @@ fn check_signature(id: u64, callee: bytes, index: u64, expected: bytes) -> unit 
     }
 }
 
+// Zero marks an unsupported type. check_parameter separately verifies
+// the source spelling and refuses any bracketed range.
+fn decimal_limit(expected: bytes) -> u64 {
+    if equal(expected, "u8") { 255 } else {
+        if equal(expected, "u16") { 65535 } else {
+            if equal(expected, "u32") { 4294967295 } else {
+                if equal(expected, "u64") { 18446744073709551615 } else { 0 }
+            }
+        }
+    }
+}
+
 // Only strip a single pair of quotes. No evaluation, escape decoding,
 // inferred truth values, discarded expressions or invented arguments.
 fn replacement(span: Span, expected: bytes) -> bytes needs { native, stdout } {
+    let boolean = equal(expected, "bool");
+    let limit = decimal_limit(expected);
+    if !boolean && limit == 0 { unsupported("type_pair") };
     let start = wrap_add(base(span.file), span.start);
     let n = wrap_sub(span.end, span.start);
     if n < 3 || n > 22 || cell(start) != 34 || cell(wrap_add(start, wrap_sub(n, 1))) != 34 {
         unsupported("not_literal")
     };
     let value = bytes_from_cells(wrap_add(start, 1), wrap_sub(n, 2));
-    if equal(expected, "bool") {
+    if boolean {
         if !equal(value, "true") && !equal(value, "false") { unsupported("ambiguous_boolean") }
     } else {
         if len(value) > 1 && byte_or(value, 0, 0) == 48 { unsupported("noncanonical_decimal") };
         match parse_decimal_u64(value) {
-            ok(number) {}
+            ok(number) { if number > limit { unsupported("decimal_out_of_range") } }
             err(code) { unsupported("invalid_decimal") }
         }
     };

@@ -53,6 +53,7 @@ def candidate_bytes(paths, value, kind):
     digest = snapshot(paths)
     report = check(paths)
     issue, = json.loads(report)["diagnostics"]
+    assert issue["expectedType"] == kind and issue["actualType"] == "bytes"
     result = propose(paths, digest, report)
     assert result["snapshot"] == digest and result["code"] == "call.type"
     assert result["rule"] == "unquote." + kind
@@ -110,6 +111,53 @@ def positive(folder):
         src = folder / f"pass-{kind}.oil"
         src.write_bytes(new_source)
     repaired([lib, src], "1", "u64", b"43\n")
+
+
+def narrow(folder):
+    src, lib = folder / "app.oil", folder / "lib.oil"
+    paths = [src, lib]
+    for width in (8, 16, 32):
+        kind = f"u{width}"
+        maximum = (1 << width) - 1
+        declaration = f"fn value(enabled:bool,n:{kind})->u64{{if enabled{{n}}else{{0}}}}"
+        lib.write_text(declaration)
+        for n in (0, 42, maximum):
+            src.write_bytes(MAIN + f'value(true,"{n}"))}}'.encode())
+            repaired(paths, str(n), kind, f"{n}\n".encode())
+
+        # Changing only the declared width invalidates the snapshot and
+        # the old report, even if the literal also fits the wider type.
+        digest = snapshot(paths)
+        report = check(paths)
+        lib.write_text(declaration.replace(kind, "u64"))
+        propose(paths, digest, report, "rejected", "stale_snapshot")
+        propose(paths, snapshot(paths), report, "rejected", "declaration_mismatch")
+
+        # Bracketed refinements share expectedType with the plain width.
+        lib.write_text(declaration.replace(kind, f"{kind}[0..={maximum}]"))
+        propose(paths, snapshot(paths), check(paths), "unsupported", "bounded_parameter")
+        lib.write_text(declaration)
+        for argument, reason in [
+            ('"01"', "noncanonical_decimal"), ('"-1"', "invalid_decimal"),
+            ('"1.0"', "invalid_decimal"), ('("1")', "not_literal"), ("true", "type_pair"),
+        ]:
+            src.write_bytes(MAIN + f"value(true,{argument}))}}".encode())
+            propose(paths, snapshot(paths), check(paths), "unsupported", reason)
+
+        # A forged wider type cannot authorize the one-past-maximum value.
+        src.write_bytes(MAIN + f'value(true,"{maximum + 1}"))}}'.encode())
+        digest = snapshot(paths)
+        report = json.loads(check(paths))
+        propose(paths, digest, report, "unsupported", "decimal_out_of_range")
+        report["diagnostics"][0]["expectedType"] = "u64"
+        propose(paths, digest, report, "rejected", "declaration_mismatch")
+
+    src.write_bytes(MAIN + b'wrap_add(7,"35"))}')
+    report = json.loads(check([src]))
+    report["diagnostics"][0]["expectedType"] = "u8"
+    propose([src], snapshot([src]), report, "rejected", "declaration_mismatch")
+    report["diagnostics"][0]["expectedType"] = "u24"
+    propose([src], snapshot([src]), report, "unsupported", "type_pair")
 
 
 def unsupported(folder):
@@ -191,6 +239,7 @@ def guards(folder):
 with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)
     positive(root)
+    narrow(root)
     unsupported(root)
     guards(root)
     print(f"Verified guarded proposals, candidate checks and executions, and refusals with {SEED}")

@@ -1,9 +1,10 @@
 # Propose a record field edit
 
-`ofield` replaces one explicit `bool` or `u64` literal in a labeled record
-constructor or update. It uses [oindex](../oindex/) to resolve the field
-inside a named function, then prints a guarded byte edit. The freestanding
-Oil tool never writes a file or runs the input program.
+`ofield` proposes a replacement for one explicit boolean or unsigned integer
+literal in a labeled record constructor or update. It uses
+[oindex](../oindex/) to resolve the field inside a named function, then
+prints a guarded byte edit. The freestanding Oil tool never writes a file
+or runs the input program.
 
 ## Example
 
@@ -49,9 +50,13 @@ spellings. Each invocation reads each supplied path once.
 * `OLD` must match the entire operand token exactly. Calls, reads, grouped
   literals and larger expressions are ineligible. Both literals must match
   the declared field type. Use `true` or `false` for a boolean, or decimal
-  digits with no redundant leading zeros for an unsigned integer. The
-  tool checks overflow and inclusive bounds such as `u64[1..=8]`.
+  digits with no redundant leading zeros for an unsigned integer.
   A proposal must change the literal.
+* For `u8`, `u16`, `u32` and `u64`, both literals must fit the
+  [declared width](../../tests/narrow/) and any inclusive range.
+  For example, `u8[2..=10]` permits 2 and 10. Either literal outside
+  this interval gives `out_of_range`. A declaration such as
+  `u8[2..=256]` gives `invalid_range` even when both literals fit in a byte.
 
 ## Applying a proposal
 

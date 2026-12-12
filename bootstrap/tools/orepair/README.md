@@ -61,15 +61,18 @@ and `replacement`. Both texts are JSON strings. Offsets count UTF-8 bytes.
 
 ## Supported repairs and limits
 
-* `unquote.bool` accepts exactly `"true"` or `"false"` for a `bool`.
-  `unquote.u64` accepts unsigned decimal digits from `"0"` through
-  `"18446744073709551615"`, with no redundant leading zeros. Both require
-  an actual type of `bytes` and a single bare literal as the whole argument.
+* Every repair requires a single bare `bytes` literal as the whole argument.
+  `unquote.bool` accepts exactly `"true"` or `"false"` for a `bool`.
+* `unquote.u8`, `unquote.u16`, `unquote.u32` and `unquote.u64` accept
+  decimal digits from zero through the declared type's maximum, with no
+  redundant leading zeros. For a `u8` parameter, `"255"` becomes `255`
+  and `"256"` produces no edit.
 * The tool checks local and combined offsets, line and byte column,
   token boundaries, callee, argument index, parameter name and declared
-  type. It skips generic and range-constrained parameters. Without a
-  source declaration it recognizes only `wrap_add`, `wrap_sub`, `wrap_mul`,
-  `sat_add` and `sat_sub`. The scanner checks local syntax only.
+  type. It skips generic parameters and all bracketed ranges, even
+  `u8[0..=255]`. Without a source declaration it recognizes only the
+  `u64` arguments of `wrap_add`, `wrap_sub`, `wrap_mul`, `sat_add` and
+  `sat_sub`. The scanner checks local syntax only.
 * No insertion, argument removal, truthiness conversion, escape decoding
   or expression evaluation. `"yes"`, a missing flag and even a constant
   surplus argument produce no edit.

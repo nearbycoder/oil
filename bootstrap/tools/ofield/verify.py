@@ -129,6 +129,41 @@ def fixtures(root):
     assert fingerprint(paths) == digest
 
 
+def unsigned_fields(src):
+    for bits in (8, 16, 32):
+        maximum = (1 << bits) - 1
+        interval = f"02..={maximum - 1}"
+        code = (f"record Item(prefix:u8[0..=1],count:u{bits},step:u{bits}[{interval}]);"
+                "fn make()->Item{Item(prefix:0,count:0,step:3)}"
+                "fn revise(p:Item)->Item{Item(step:4,..p)}"
+                "fn main()->unit needs{stdout}{let p=revise(make());print(p.count);print(p.step)}")
+        src.write_text(code)
+        applied([src], "make", "count", "0", str(maximum),
+                code.replace("count:0", f"count:{maximum}").encode(), f"{maximum}\n4\n".encode())
+        for endpoint in (2, maximum - 1):
+            applied([src], "revise", "step", "4", str(endpoint),
+                    code.replace("step:4", f"step:{endpoint}").encode(), f"0\n{endpoint}\n".encode())
+
+        # Refuse invalid replacements and invalid old values alike.
+        for owner, field, good, bad in [("make", "count", 0, maximum + 1),
+                                        ("revise", "step", 4, maximum),
+                                        ("revise", "step", 4, 1)]:
+            src.write_text(code)
+            rejected("out_of_range", "propose", snapshot([src]), owner, "Item", field,
+                     str(good), str(bad), src)
+            src.write_text(code.replace(f"{field}:{good}", f"{field}:{bad}"))
+            rejected("out_of_range", "propose", snapshot([src]), owner, "Item", field,
+                     str(bad), str(good), src)
+            run(SEED, "check", "--json", src, status=2)
+
+        # The indexer recognizes range tokens even in incomplete declarations.
+        # Verify the endpoints and the contiguous '..=' operator independently.
+        for invalid in (f"2..={maximum + 1}", "5..=4", "2. .=9", "2..=18446744073709551616"):
+            src.write_text(code.replace(interval, invalid))
+            rejected("invalid_range", "propose", snapshot([src]), "revise", "Item", "step", "4", "5", src)
+            run(SEED, "check", "--json", src, status=2)
+
+
 def guards(src):
     def attempt(source, reason):
         src.write_bytes(source)
@@ -172,5 +207,6 @@ def guards(src):
 
 with tempfile.TemporaryDirectory() as folder:
     fixtures(Path(folder))
+    unsigned_fields(Path(folder) / "widths.oil")
     guards(Path(folder) / "guards.oil")
     print(f"Verified field proposals, refusals and independently compiled edits with {SEED}")
