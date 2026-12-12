@@ -189,3 +189,22 @@ from the full input span. The scratch size is independent of dimensions.
 All opcodes, including runs across row boundaries, produce straight-alpha
 AARRGGBB. The channel hint never discards alpha. No colorspace conversion
 is performed. Any failure leaves all destination pixels unchanged.
+
+Add `qoi_encode.oil` after `qoi.oil` to write QOI. Choose 3 channels for
+opaque images (error 15 on alpha loss) or 4 for arbitrary surfaces.
+Colorspace 0 tags sRGB with linear alpha and 1 tags linear channels.
+The encoder does not change the color values.
+
+| Call | Result |
+| --- | --- |
+| `qoi_encode_bound(s, channels)` | Pure bound of 22 + (channels + 1) × pixel count |
+| `qoi_encode_size(s, channels, work, available)` | Exact size based on the current pixels |
+| `qoi_encode(s, channels, space, dst, cap, work, available)` | File length in the destination span |
+
+Sizing and encoding both need the same aligned 536-byte scratch area as
+decoding. The full declared destination and scratch spans must be disjoint.
+An exact size or bound can exceed packed capacity. Errors leave the
+destination unchanged. Four-channel encoding with room for the upper
+bound skips the sizing pass. Smaller buffers work whenever the actual
+file fits. Set `QOI_MAGICK` to an ImageMagick executable with QOI support
+to check both directions in [verify.sh](verify.sh).

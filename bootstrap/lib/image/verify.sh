@@ -24,7 +24,7 @@ build() {
     done
 }
 (
-    sources=(../raster/surface.oil ../codec/common.oil ../codec/wire.oil qoi.oil)
+    sources=(../raster/surface.oil ../codec/common.oil ../codec/wire.oil qoi.oil qoi_encode.oil)
     build qoi tests/qoi.oil
 )
 build probe tests/probe.oil

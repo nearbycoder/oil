@@ -59,8 +59,51 @@ fn decode_file(n: u64) -> unit needs { args, native, stdout } {
     let sent = checked(packed_write(0, wrap_mul(4, wrap_mul(w, h))));
 }
 
+fn encode_file(n: u64) -> unit needs { args, native, stdout } {
+    let w = checked(codec_u32_read(13, 2, true));
+    let h = checked(codec_u32_read(15, 2, true));
+    if n != wrap_add(4, wrap_mul(4, wrap_mul(w, h))) { process_exit(96) };
+    let s = checked(raster_surface(9, w, h, wrap_add(w, 5)));
+    for y in range(h) {
+        for x in range(w) {
+            let pos = wrap_add(17, wrap_mul(4, wrap_add(x, wrap_mul(y, w))));
+            let rgba = qoi_be32(pos);
+            let color = wrap_mul(rgba & 255, 16777216) | (rgba / 256);
+            let saved = pixel_store(raster_at(s, x, y), color);
+        }
+    };
+    let c = wrap_sub(byte_or(arg(1), 0, 0), 48);
+    let hint = wrap_sub(byte_or(arg(2), 0, 0), 48);
+    let bound = checked(qoi_encode_bound(s, c));
+    if bound != wrap_add(22, wrap_mul(wrap_mul(w, h), wrap_add(c, 1))) { process_exit(91) };
+    let exact = match qoi_encode_size(s, c, 0, 536) {
+        ok(size) { size }
+        err(code) { if code != 15 { process_exit(92) }; bound }
+    };
+    let cap = if equal(arg(3), "short") { wrap_sub(exact, 1) } else {
+        if equal(arg(3), "bound") { bound } else { exact }
+    };
+    let space = if equal(arg(3), "scratch") { 535 } else { 536 };
+    let work = if equal(arg(3), "alias") { 544 } else { 0 };
+    for i in range(wrap_add(bound, 2)) { let mark = packed_set(wrap_add(536, i), 113); };
+    match qoi_encode(s, c, hint, 537, cap, work, space) {
+        ok(bytes_out) {
+            if bytes_out != exact || exact > bound || packed_get(536) != 113 { process_exit(93) };
+            if packed_get(wrap_add(537, bytes_out)) != 113 { process_exit(94) };
+            let sent = checked(packed_write(537, bytes_out));
+        }
+        err(code) {
+            for i in range(bound) {
+                if packed_get(wrap_add(537, i)) != 113 { process_exit(97) }
+            };
+            process_exit(code)
+        }
+    }
+}
+
 fn main() -> unit needs { args, native, stdin, stdout } {
     let n = read_file();
+    if equal(arg(0), "encode") { encode_file(n); process_exit(0) };
     if equal(arg(0), "decode") { decode_file(n); process_exit(0) };
     let shape = if equal(arg(0), "header") {
         checked(qoi_probe(13, n))

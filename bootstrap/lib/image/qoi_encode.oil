@@ -1,0 +1,144 @@
+// The worst case emits one literal per pixel. A valid bound can be
+// larger than the workspace, while the exact compressed size can fit.
+export fn qoi_encode_bound(s: u64, channels: u64) -> result {
+    if !raster_valid(s) { err(4) } else {
+        if channels != 3 && channels != 4 { err(9) } else {
+            let pixels = wrap_mul(raster_width(s), raster_height(s));
+            ok(wrap_add(22, wrap_mul(pixels, wrap_add(channels, 1))) & 134217727)
+        }
+    }
+}
+
+// Each candidate has a one-byte tag above a 32-bit payload. Differences
+// are biased modulo 256 before testing their representable ranges.
+fn qoi_opcode(color: u64, prev: u64, slot: u64, hit: bool) -> u64 {
+    if hit { wrap_mul(slot, 4294967296) } else {
+        let rgb = color & 16777215;
+        if color / 16777216 != prev / 16777216 {
+            wrap_mul(255, 4294967296) | wrap_mul(rgb, 256) | (color / 16777216)
+        } else {
+            let r = wrap_sub(color / 65536, prev / 65536);
+            let g = wrap_sub(color / 256, prev / 256);
+            let b = wrap_sub(color, prev);
+            let dr = wrap_add(r, 2) & 255;
+            let dg = wrap_add(g, 2) & 255;
+            let db = wrap_add(b, 2) & 255;
+            if dr < 4 && dg < 4 && db < 4 {
+                wrap_mul(64 | wrap_mul(dr, 16) | wrap_mul(dg, 4) | db, 4294967296)
+            } else {
+                let luma = wrap_add(g, 32) & 255;
+                let rg = wrap_add(wrap_sub(r, g), 8) & 255;
+                let bg = wrap_add(wrap_sub(b, g), 8) & 255;
+                if luma < 64 && rg < 16 && bg < 16 {
+                    wrap_mul(128 | luma, 4294967296) | wrap_mul(rg, 16) | bg
+                } else { wrap_mul(254, 4294967296) | rgb }
+            }
+        }
+    }
+}
+
+fn qoi_emit(frame: u64, op: u64, emit: bool) -> unit needs { native } {
+    let at = qoi_load(frame, 64);
+    let tag = op / 4294967296;
+    let size = qoi_length(tag);
+    if emit {
+        let saved = packed_set(at, tag);
+        if size > 1 {
+            let body = codec_u32_write(op & 4294967295, wrap_add(at, 1), wrap_sub(size, 1), true);
+        }
+    };
+    qoi_save(frame, 64, wrap_add(at, size))
+}
+
+fn qoi_flush(frame: u64, emit: bool) -> unit needs { native } {
+    let repeats = qoi_load(frame, 65);
+    if repeats > 0 {
+        qoi_emit(frame, wrap_mul(wrap_add(191, repeats), 4294967296), emit);
+        qoi_save(frame, 65, 0)
+    }
+}
+
+fn qoi_push(frame: u64, color: u64, emit: bool) -> unit needs { native } {
+    let prev = qoi_load(frame, 66);
+    if color == prev {
+        let repeats = wrap_add(qoi_load(frame, 65), 1);
+        qoi_save(frame, 65, repeats);
+        if repeats == 62 { qoi_flush(frame, emit) }
+    } else {
+        qoi_flush(frame, emit);
+        let slot = qoi_slot(color);
+        let hit = qoi_load(frame, slot) == color;
+        qoi_emit(frame, qoi_opcode(color, prev, slot, hit), emit);
+        qoi_save(frame, slot, color);
+        qoi_save(frame, 66, color)
+    }
+}
+
+// Use identical decisions for exact sizing and writing. A trailing run
+// belongs to the image, independent of the row or stride boundaries.
+fn qoi_pack(s: u64, channels: u64, dst: u64, frame: u64, emit: bool) -> result needs { native } {
+    qoi_init(frame, wrap_add(dst, 14));
+    let valid = fold y in range(raster_height(s)) with good = true {
+        let start = raster_at(s, 0, y);
+        fold x in range(raster_width(s)) with accept = good {
+            let color = pixel_load(wrap_add(start, x));
+            qoi_push(frame, color, emit);
+            accept && (channels == 4 || color / 16777216 == 255)
+        }
+    };
+    qoi_flush(frame, emit);
+    if !valid { err(15) } else {
+        ok(wrap_add(wrap_sub(qoi_load(frame, 64), dst), 8) & 134217727)
+    }
+}
+
+fn qoi_encode_size(s: u64, channels: u64, work: u64, space: u64) -> result needs { native } {
+    let code = qoi_buffers(0, 0, work, space);
+    if code != 0 { err(code & 7) } else {
+        match qoi_encode_bound(s, channels) {
+            ok(bound) { qoi_pack(s, channels, 0, work / 8, false) }
+            err(status) { err(status) }
+        }
+    }
+}
+
+fn qoi_write(s: u64, channels: u64, space: u64, dst: u64, frame: u64) -> result needs { native } {
+    let magic = codec_u32_write(1903126886, dst, 4, true);
+    let w = codec_u32_write(raster_width(s), wrap_add(dst, 4), 4, true);
+    let h = codec_u32_write(raster_height(s), wrap_add(dst, 8), 4, true);
+    let c = packed_set(wrap_add(dst, 12), channels);
+    let hint = packed_set(wrap_add(dst, 13), space);
+    match qoi_pack(s, channels, dst, frame, true) {
+        ok(size) {
+            let end = wrap_sub(wrap_add(dst, size), 8);
+            let a = codec_u32_write(0, end, 4, true);
+            let b = codec_u32_write(1, wrap_add(end, 4), 4, true);
+            ok(size)
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn qoi_encode(s: u64, channels: u64, space: u64, dst: u64, cap: u64, work: u64, available: u64) -> result needs { native } {
+    let code = qoi_buffers(dst, cap, work, available);
+    if code != 0 { err(code & 7) } else {
+        if space > 1 { err(9) } else {
+            match qoi_encode_bound(s, channels) {
+                ok(bound) {
+                    // RGBA with worst-case space cannot fail. Otherwise
+                    // check opaque alpha and exact size before writing.
+                    let needed = if channels == 4 && bound <= cap { ok(bound) } else {
+                        qoi_pack(s, channels, 0, work / 8, false)
+                    };
+                    match needed {
+                        ok(size) {
+                            if size > cap { err(2) } else { qoi_write(s, channels, space, dst, work / 8) }
+                        }
+                        err(status) { err(status) }
+                    }
+                }
+                err(status) { err(status) }
+            }
+        }
+    }
+}

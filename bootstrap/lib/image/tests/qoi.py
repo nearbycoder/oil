@@ -1,6 +1,7 @@
 """Wire tests for Oil QOI. The small golden file was independently
 encoded from the RGBA bytes by FFmpeg n9.0.2 and ImageMagick 7.1.2-34.
 """
+import os
 import struct
 import subprocess
 import sys
@@ -69,7 +70,44 @@ def decode():
     run("decode", GOLDEN[:-1] + b"\0", 7)
 
 
+def encode():
+    prefix = struct.pack(">HH", 5, 2)
+    for flag in ("exact", "bound"):
+        run("encode", prefix + RGBA, 0, GOLDEN, "4", "0", flag)
+    for flag, code in [("short", 2), ("alias", 3), ("scratch", 2)]:
+        run("encode", prefix + RGBA, code, None, "4", "0", flag)
+    run("encode", prefix + RGBA, 9, None, "4", "2")
+    run("encode", prefix + RGBA, 9, None, "2", "0")
+    run("encode", struct.pack(">HH", 1, 2) + bytes.fromhex("112233ff 112233fe"), 15, None, "3", "1")
+    for n, body in [(1, b"\xc0"), (62, b"\xfd"), (63, b"\xfd\xc0"), (125, b"\xfd\xfd\xc0")]:
+        run("encode", struct.pack(">HH", 1, n) + b"\0\0\0\xff" * n,
+            0, header(1, n, 3, 1) + body + END, "3", "1")
+    for rgba, body in [("feff01ff", "47"), ("d8e0d8ff", "8000"), ("261f26ff", "bfff"),
+                       ("331199ff", "fe331199"), ("00000000", "00"), ("0000ff01", "ff0000ff01")]:
+        run("encode", struct.pack(">HH", 1, 1) + bytes.fromhex(rgba),
+            0, header() + bytes.fromhex(body) + END, "4", "0")
+    for channels in (3, 4):
+        raw = bytes((i * 133 + i // 7) % 256 if channels == 4 or i % 4 != 3 else 255
+                    for i in range(119 * 131 * 4))
+        packed = run("encode", struct.pack(">HH", 119, 131) + raw, 0, None, str(channels), "1")
+        run("decode", packed, expected=raw)
+
+
+def interop(magick):
+    w, h = 73, 51
+    raw = bytes(((i // 16) * 239 + (i % 4) * 13) % 256 for i in range(w * h * 4))
+    native = subprocess.check_output([magick, "-size", f"{w}x{h}", "-depth", "8",
+                                      "rgba:-", "qoi:-"], input=raw, timeout=15)
+    run("decode", native, expected=raw)
+    encoded = run("encode", struct.pack(">HH", w, h) + raw, 0, None, "4", "0")
+    assert subprocess.check_output([magick, "qoi:-", "-depth", "8", "rgba:-"],
+                                   input=encoded, timeout=15) == raw
+
+
 if __name__ == "__main__":
     validate()
     decode()
+    encode()
+    if os.getenv("QOI_MAGICK"):
+        interop(os.environ["QOI_MAGICK"])
     print("QOI comparisons passed")
