@@ -54,6 +54,7 @@ def main():
         seeds(folder)
         check(folder, "core", "core")
         check(folder, "request", "core", "request")
+        check(folder, "headers", "core", "request", "headers")
         print("HTTP checks passed on", ", ".join(RUNNERS))
 
 

@@ -1,0 +1,45 @@
+fn one(req: u64, start: u64, line: bytes) -> unit needs { native } {
+    let span = fixture(start, line);
+    http_field_line(req, start, http_size(span), false)
+}
+
+fn bad(req: u64, line: bytes) -> unit needs { native } {
+    let n = value(http_reset(req));
+    one(req, 0, line);
+    expect(http_get(req, 22), 5)
+}
+
+fn main() -> unit needs { native } {
+    let req = 128;
+    let n = value(http_request_init(req, 4, 512, 0));
+    one(req, 0, "X-Key:\t  hello\tworld \t");
+    one(req, 64, "X-Empty: \t ");
+    one(req, 128, "X-Dup:A");
+    one(req, 192, "x-duP:B");
+    http_put(req, 6, 8);
+    expect(http_fields(req), 4);
+    require_true(http_is(value(http_name_at(req, 0)), "X-Key"));
+    require_true(http_is(value(http_header(req, "x-KEY")), "hello\tworld"));
+    require_true(http_is(value(http_value_at(req, 1)), ""));
+    require_true(http_is(value(http_value_at(req, 3)), "B"));
+    reject(http_header(req, "x-Dup"), 13);
+    reject(http_header(req, "missing"), 12);
+    reject(http_value_at(req, 4), 2);
+    one(req, 256, "x:1");
+    expect(http_get(req, 22), 6);
+    bad(req, ": bad");
+    bad(req, " a: b");
+    bad(req, "a :b");
+    bad(req, "missing");
+    bad(req, "a:one\rtwo");
+    bad(req, "a:one\ntwo");
+    require_true(http_host(fixture(0, "localhost")));
+    require_true(http_host(fixture(0, "abc-12.test.:65535")));
+    require_true(!http_host(fixture(0, "a:65536")));
+    require_true(!http_host(fixture(0, "")));
+    require_true(!http_host(fixture(0, "x:")));
+    require_true(!http_host(fixture(0, "a..z")));
+    require_true(!http_host(fixture(0, "-abc")));
+    require_true(!http_host(fixture(0, "abc-")));
+    require_true(!http_host(fixture(0, "a@b")))
+}

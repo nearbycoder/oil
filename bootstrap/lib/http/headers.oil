@@ -1,0 +1,122 @@
+fn http_ows(c: u64) -> bool { c == 32 || c == 9 }
+
+// Trim only the two whitespace bytes allowed around a field value.
+fn http_trim(start: u64, n: u64) -> u64 needs { native } {
+    let begin = fold i in range(n) with offset = 0 {
+        if i == offset && http_ows(http_byte(start, i)) { wrap_add(offset, 1) } else { offset }
+    };
+    let end = fold i in range(wrap_sub(n, begin)) with cursor = n {
+        let previous = wrap_sub(cursor, 1);
+        if wrap_add(i, cursor) == n && http_ows(http_byte(start, previous)) { previous } else { cursor }
+    };
+    http_pack(wrap_add(start, begin), wrap_sub(end, begin))
+}
+
+fn http_ci(span: u64, name: bytes) -> bool needs { native } {
+    http_matches(http_start(span), http_size(span), name, true)
+}
+
+fn http_field_slot(index: u64) -> u64 { wrap_add(32, wrap_mul(index, 2)) }
+
+fn http_fields(req: u64) -> u64 needs { native } {
+    if http_ready(req) { http_get(req, 11) } else { 0 }
+}
+
+fn http_name_at(req: u64, index: u64) -> result needs { native } {
+    if index >= http_fields(req) { err(2) } else { http_component(req, http_field_slot(index)) }
+}
+
+fn http_value_at(req: u64, index: u64) -> result needs { native } {
+    if index >= http_fields(req) { err(2) } else {
+        http_component(req, wrap_add(http_field_slot(index), 1))
+    }
+}
+
+// Require a unique value for convenience lookups. Indexed access is
+// available to consumers that know how to interpret repeated names.
+fn http_lookup(req: u64, first: u64, count: u64, name: bytes) -> result needs { native } {
+    if len(name) == 0 || len(name) > 256 { err(1) } else {
+        fold i in range(count) with found = err(12) {
+            let slot = http_field_slot(wrap_add(first, i));
+            if http_ci(http_get(req, slot), name) {
+                match found {
+                    ok(previous) { err(13) }
+                    err(code) {
+                        if code == 13 { err(13) } else { http_component(req, wrap_add(slot, 1)) }
+                    }
+                }
+            } else { found }
+        }
+    }
+}
+
+fn http_header(req: u64, name: bytes) -> result needs { native } {
+    if !http_ready(req) { err(2) } else { http_lookup(req, 0, http_get(req, 11), name) }
+}
+
+fn http_record_field(req: u64, name: u64, value: u64, trailer: bool) -> unit needs { native } {
+    let index = wrap_add(http_get(req, 11), http_get(req, 12));
+    if index >= http_get(req, 1) { http_fail(req, 6) } else {
+        let slot = http_field_slot(index);
+        http_put(req, slot, name);
+        http_put(req, wrap_add(slot, 1), value);
+        let counter = if trailer { 12 } else { 11 };
+        http_put(req, counter, wrap_add(http_get(req, counter), 1))
+    }
+}
+
+fn http_field_line(req: u64, start: u64, n: u64, trailer: bool) -> unit needs { native } {
+    let colon = packed_find(start, n, 58);
+    let width = wrap_sub(colon, start);
+    if width == n || width > 256 || !http_token(start, width) {
+        http_fail(req, 5)
+    } else {
+        let body = wrap_add(colon, 1);
+        let size = wrap_sub(n, wrap_add(width, 1));
+        let clean = fold i in range(size) with valid = true {
+            valid && http_value_byte(http_byte(body, i))
+        };
+        if !clean { http_fail(req, 5) } else {
+            http_record_field(req, http_pack(start, width), http_trim(body, size), trailer)
+        }
+    }
+}
+
+// The private listener accepts an ASCII hostname with an optional numeric
+// port. IPv6 literals, userinfo, whitespace and empty labels are outside
+// this subset. A final dot denotes an absolute name.
+fn http_host_name(start: u64, n: u64) -> bool needs { native } {
+    if n == 0 || n > 254 { false } else {
+        let label = fold i in range(n) with width = 0 {
+            let c = http_byte(start, i);
+            let lower = http_lower(c);
+            if width > 63 { 64 } else {
+                if c == 46 {
+                    if width == 0 || http_byte(start, wrap_sub(i, 1)) == 45 { 64 } else { 0 }
+                } else {
+                    if (lower >= 97 && lower <= 122) || (c >= 48 && c <= 57) ||
+                        (c == 45 && width != 0) {
+                        wrap_add(width, 1)
+                    } else { 64 }
+                }
+            }
+        };
+        label <= 63 && http_byte(start, wrap_sub(n, 1)) != 45 && (n < 254 || label == 0)
+    }
+}
+
+fn http_host(value: u64) -> bool needs { native } {
+    let start = http_start(value);
+    let n = http_size(value);
+    let colon = packed_find(start, n, 58);
+    let width = wrap_sub(colon, start);
+    if !http_host_name(start, width) { false } else {
+        if width == n { true } else {
+            let port = http_pack(wrap_add(colon, 1), wrap_sub(n, wrap_add(width, 1)));
+            match http_number(port, false) {
+                ok(x) { x <= 65535 }
+                err(code) { false }
+            }
+        }
+    }
+}
