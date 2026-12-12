@@ -1,0 +1,61 @@
+// Convert an exact RGB24 raster into an 8-bit truecolor PNG. Dimensions
+// are 1..65535 and the input limit is 8 MiB. Reserve separate byte ranges
+// for the original raster, filtered rows, PNG and CRC scratch.
+fn png_dimension(text: bytes) -> u64 {
+    match parse_decimal(text) {
+        ok(value) { if value > 65535 { 0 } else { value } }
+        err(code) { 0 }
+    }
+}
+
+fn png_field(pos: u64, value: u64) -> unit needs { native } {
+    let width = checked_number(codec_u32_write(value, pos, 4, true), "field error");
+}
+
+fn png_chunk(pos: u64, kind: u64, size: u64) -> unit needs { native } {
+    png_field(pos, size);
+    let tag = wrap_add(pos, 4);
+    png_field(tag, kind);
+    let count = wrap_add(size, 4);
+    let crc = checked_number(codec_crc32_fast(tag, count, 0, 31000000), "CRC error");
+    png_field(wrap_add(tag, count), crc)
+}
+
+fn png_header(start: u64, width: u64, height: u64) -> unit needs { native } {
+    png_field(start, 2303741511);
+    png_field(wrap_add(start, 4), 218765834);
+    png_field(wrap_add(start, 16), width);
+    png_field(wrap_add(start, 20), height);
+    let depth = packed_set(wrap_add(start, 24), 8);
+    let mode = packed_set(wrap_add(start, 25), 2);
+    for i in range(3) {
+        let disabled = packed_set(wrap_add(start, 26 + i), 0);
+    };
+    png_chunk(wrap_add(start, 8), 1229472850, 13)
+}
+
+fn main() -> unit needs { native, stdin, stdout, stderr, args } {
+    let width = png_dimension(arg(0));
+    let height = png_dimension(arg(1));
+    let row = wrap_mul(width, 3);
+    let n = wrap_mul(row, height);
+    if argc() != 2 || n == 0 || n > 8388608 {
+        let message = write_error("expected width and height for up to 8 MiB of RGB24\n");
+        process_exit(2)
+    };
+    let actual = bounded_input();
+    if actual != n { let ignored = fault("expected RGB24 bytes", n); };
+    let filtered = 8388608;
+    for i in range(height) {
+        let source = wrap_mul(i, row);
+        let dest = wrap_add(filtered, wrap_add(source, i));
+        let none = packed_set(dest, 0);
+        let copied = packed_copy(wrap_add(dest, 1), source, row);
+    };
+    let start = 17100000;
+    png_header(start, width, height);
+    let size = checked_number(codec_zlib_store(filtered, wrap_add(n, height), start + 41, 9000000), "zlib error");
+    png_chunk(start + 33, 1229209940, size);
+    png_chunk(wrap_add(start + 45, size), 1229278788, 0);
+    let sent = checked_number(packed_write(start, wrap_add(size, 57)), "PNG output error");
+}

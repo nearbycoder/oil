@@ -51,3 +51,28 @@ def zlib_stream():
         raw = rng.randbytes(n)
         cases.append(([], raw, stored(raw), 0, b""))
     return cases
+
+
+def png_cases():
+    import struct
+    import zlib
+
+    def chunk(tag, payload):
+        return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", zlib.crc32(tag + payload))
+
+    rng = random.Random(2083)
+    cases = []
+    for width, height in ((1, 1), (4, 3), (21844, 1), (21845, 1), (496, 368), (1, 65535)):
+        row = width * 3
+        raw = rng.randbytes(row * height)
+        filtered = b"".join(b"\0" + raw[i:i+row] for i in range(0, len(raw), row))
+        header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+        png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) +
+               chunk(b"IDAT", stored(filtered)) + chunk(b"IEND", b""))
+        cases.append(([str(width), str(height)], raw, png, 0, b""))
+    for args in ([], ["1"], ["0", "1"], ["-1", "2"], ["65536", "1"],
+                 ["4096", "4096"], ["1", "1", "1"]):
+        cases.append((args, b"", b"", 2, b"expected width and height for up to 8 MiB of RGB24\n"))
+    for raw in (b"", b"\0", b"\0" * 4):
+        cases.append((["1", "1"], raw, b"", 2, b"expected RGB24 bytes 3\n"))
+    return cases

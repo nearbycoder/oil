@@ -69,6 +69,8 @@ def main():
                examples.base64_stream())
         zlib = ["common.oil", "wire.oil", "checksum.oil", "zlib.oil", "examples/bounded.oil"]
         verify(folder, "stored zlib streams", [*zlib, "examples/zlib.oil"], examples.zlib_stream())
+        verify(folder, "RGB24 PNG", ["../ascii.oil", "../parse.oil", *zlib, "examples/png.oil"],
+               examples.png_cases())
 
 
 if __name__ == "__main__":

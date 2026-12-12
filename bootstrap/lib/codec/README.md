@@ -153,3 +153,20 @@ an Adler-32 trailer. The [stdin example](examples/zlib.oil) accepts up to
   examples/bounded.oil examples/zlib.oil -o ./zlib-store
 printf 'hello' | ./zlib-store > hello.zlib
 ```
+
+## RGB24 to PNG
+
+The [PNG example](examples/png.oil) reads a tightly packed RGB24 raster
+in top-to-bottom row order, verifies the pixel count and writes an 8-bit
+truecolor PNG. Each dimension must be 1–65,535 and the raw raster must
+fit 8 MiB. The output uses filter 0, stored DEFLATE blocks, one IDAT chunk
+and no interlacing.
+
+```sh
+../../seeds/oil-linux-x64 build ../ascii.oil ../parse.oil common.oil wire.oil \
+  checksum.oil zlib.oil examples/bounded.oil examples/png.oil -o ./rgb-png
+./rgb-png 496 368 < frame.rgb > frame.png
+```
+
+Tests check signature, dimensions, chunk lengths, checksums and deflated
+scanlines including a 496 × 368 frame and both sides of a block boundary.
