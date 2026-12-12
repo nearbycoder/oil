@@ -1287,8 +1287,18 @@ textarea::selection {
   margin-bottom: 16px;
 }
 #cost-reader-view:not([hidden]) ~ .fine,
-#cost-reader-view:not([hidden]) ~ .jump {
+#cost-reader-view:not([hidden]) ~ .jump,
+#cost-review-view:not([hidden]) ~ .fine,
+#cost-review-view:not([hidden]) ~ .jump {
   display: none;
+}
+#cost-review-view .runs {
+  margin-bottom: 16px;
+}
+#review-results h4 {
+  margin-top: 24px;
+  font-weight: 550;
+  letter-spacing: -0.02em;
 }
 #compiler-cost > div:not(.heading) > .runs {
   margin-top: 18px;

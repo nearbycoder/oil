@@ -18,6 +18,7 @@ cp bench/results/freestanding.json bench/results/history/freestanding-*.json "$d
 cp bench/results/standalone-{x64,arm64}.json "$dir/"
 cp bench/results/streams.json bench/results/history/streams-*.json bench/results/selfhost.json "$dir/"
 python3 bench/series.py --json > "$dir/series.json"
+python3 -B -m scripts.signed_cost > "$dir/signed-cost.json"
 cp bench/results/commands.json bench/results/conformance.json bench/results/compiler.json "$dir/"
 cp bench/language/{order,callers}.json "$dir/"
 cp bench/order-followup/integrated.json "$dir/"

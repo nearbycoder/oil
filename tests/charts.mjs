@@ -445,6 +445,69 @@ for (const [key, row] of Object.entries(results)) {
   );
 }
 import { execFileSync } from "node:child_process";
+import { signedPlots } from "../site/signed.mjs";
+
+// Keep the browser payload bounded and check each derived value against the
+// measured pairs independently of the Python checker used for site generation.
+const reportData = execFileSync("python3", ["-B", "-m", "scripts.signed_cost"]);
+assert.ok(reportData.length < 12000);
+const reviewData = JSON.parse(reportData);
+const reviewPlots = signedPlots(reviewData);
+const reviewFull = read("bench/agent/signed-cost/raw.json");
+const reviewSteps = read("bench/agent/signed-cost/steps.json");
+const reviewFields = { focus: 6, "tools-x64": 8, "tools-arm64": 8,
+  "generated-x64": 9, "generated-arm64": 9, steps: 12, signed: 4 };
+assert.deepEqual(Object.keys(reviewPlots).sort(), Object.keys(reviewFields).sort());
+const reviewRows = Object.entries(reviewFields).flatMap(([id, count]) =>
+  comparisonRows(reviewPlots[id], count));
+assert.equal(reviewRows.length, 56); // Three full-run cases appear alongside the repeats too.
+for (const [suite, { results }] of [["default", reviewFull.default],
+  ["signed", reviewFull.signed], ["steps", reviewSteps.steps]]) {
+  assert.deepEqual(Object.keys(reviewData[suite]), Object.keys(results));
+  for (const [job, { before, after }] of Object.entries(results)) {
+    const a = after.build.samples_ns, b = before.build.samples_ns;
+    const ascending = (a, b) => a - b;
+    const pct = a.map((ns, i) => 100 * (ns - b[i]) / b[i]).sort(ascending);
+    const losses = a.filter((n, i) => n > b[i]).length;
+    const first = [...b].sort(ascending)[100] / 1e6;
+    const last = [...a].sort(ascending)[100] / 1e6;
+    assert.deepEqual(reviewData[suite][job], { before_ms: first, after_ms: last,
+      paired_median_pct: pct[100], interval_95_pct: [pct[86], pct[114]], losses });
+    const row = reviewRows.find(text => text.includes(microseconds.format(first) + " ms") &&
+      text.includes(microseconds.format(last) + " ms") && text.includes(pct[100].toFixed(2) + "%"));
+    assert.ok(row, "Missing signed-cost graph " + job);
+    assert.ok(row.includes('class="bar oil"><span>oil</span>'));
+    assert.ok(row.includes('class="bar earlier"><span>prior</span>'));
+    assert.ok(row.includes("[" + pct[86].toFixed(2) + ", " + pct[114].toFixed(2) + "]"));
+    assert.ok(row.includes(" · " + losses + " loss"));
+    assert.equal(row.includes(" · flagged"), pct[86] > 5);
+    assert.equal(row.includes(" · uncertain"), pct[86] <= 0 && pct[114] >= 0);
+  }
+}
+assert.match(reviewPlots.focus, /\+6\.65% \[6\.42, 6\.88\] · flagged · 197 losses/);
+assert.match(reviewPlots.focus, /\+7\.21% \[6\.80, 7\.51\] · flagged · 192 losses/);
+assert.match(reviewPlots.focus, /\+4\.99% \[4\.87, 5\.17\] · \d+ losses/);
+assert.match(reviewPlots.focus, /\+5\.64% \[5\.21, 5\.85\] · flagged/);
+assert.equal(reviewPlots.signed.split(" · uncertain").length - 1, 2);
+assert.match(reviewPlots.steps, /Signed integers · ae9e60ee → 8d822e80/);
+const boundary = structuredClone(reviewData);
+const limits = boundary.default["deep_chain-forward/linux-x64"].interval_95_pct;
+limits[0] = 5;
+assert.doesNotMatch(signedPlots(boundary)["generated-x64"], / · flagged/);
+limits[0] = 5.00001;
+assert.match(signedPlots(boundary)["generated-x64"], /\[5\.00, 6\.88\] · flagged/);
+for (const change of [
+  s => s.runs--,
+  s => delete s.default["ojq/linux-arm64"],
+  s => delete s.steps["repeat/deep_chain/linux-x64"],
+  s => s.steps["7347f6fd/fanout-forward/linux-x64"].before_ms = 0,
+  s => s.signed["guards/linux-x64"].losses = 202,
+  s => s.default["oil/linux-x64"].interval_95_pct.reverse(),
+]) {
+  const damaged = structuredClone(reviewData);
+  change(damaged);
+  assert.throws(() => signedPlots(damaged));
+}
 import { series } from "../site/charts.mjs";
 const paired = JSON.parse(
   execFileSync("python3", ["bench/series.py", "--json"], { encoding: "utf8" }),

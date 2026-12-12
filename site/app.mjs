@@ -355,7 +355,36 @@ switchPanels(["command-peers", "command-changes"]);
 switchPanels(["reuse-study", "process-study"]);
 switchPanels(["reuse-total", "reuse-cold", "reuse-repeat", "reuse-edit", "reuse-resize", "reuse-error", "reuse-repair"]);
 switchPanels(["edit-total", "edit-cold", "edit-warm", "edit-invalid", "edit-recovery"]);
-switchPanels(["cost-default", "cost-steps", "cost-map", "cost-batch", "cost-reader"]);
+switchPanels(["cost-default", "cost-steps", "cost-map", "cost-batch", "cost-reader", "cost-review"]);
+// Load the compact statistics only when the regression study is opened.
+const reviewButtons = [...document.querySelectorAll("#cost-review-view .runs button")];
+let review = "focus";
+const loadReview = onDemand(async () => {
+  const [module, data] = await Promise.all([import("./signed.mjs"), loadData("./signed-cost.json")]);
+  return module.signedPlots(data);
+}, {
+  pending() {
+    $("review-retry").hidden = true;
+    $("review-results").textContent = "Loading comparisons…";
+  },
+  display(_, plots) {
+    $("review-results").innerHTML = plots[review];
+  },
+  failed() {
+    $("review-results").textContent = "Couldn’t load the paired build results.";
+    $("review-retry").hidden = false;
+  },
+});
+const showReview = () => loadReview("builds");
+$("cost-review").addEventListener("click", showReview);
+$("review-retry").onclick = showReview;
+switchRun(reviewButtons.map(b => b.id), index => {
+  review = reviewButtons[index].id.slice("review-".length);
+  const note = review.includes("-") ? "default" : review;
+  for (const group of ["focus", "default", "steps", "signed"])
+    $("review-" + group + "-note").hidden = group !== note;
+  showReview();
+});
 switchPanels(["reader-x64", "reader-arm64", "reader-check"]);
 switchPanels(["cost-tools-x64", "cost-tools-arm64", "cost-generated-x64", "cost-generated-arm64"]);
 switchPanels(["cost-bd2505a", "cost-6ffb722", "cost-5a3682a", "cost-a2fec08", "cost-1e0e261"]);

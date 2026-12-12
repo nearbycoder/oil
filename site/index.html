@@ -682,6 +682,7 @@
               <button id="cost-map" aria-controls="cost-map-view" aria-pressed="false">Map cost</button>
               <button id="cost-batch" aria-controls="cost-batch-view" aria-pressed="false">Batching</button>
               <button id="cost-reader" aria-controls="cost-reader-view" aria-pressed="false">Input reader</button>
+              <button id="cost-review" aria-controls="cost-review-view" aria-pressed="false">Regressions</button>
             </div>
           </div>
           <div id="cost-default-view">
@@ -791,6 +792,71 @@
                 >Reader method <svg><use href="#out" /></svg></a>
               <a class="link" href="./const-cost.json" download
                 >Reader samples <svg><use href="#download" /></svg></a>
+            </div>
+          </div>
+          <div id="cost-review-view" hidden>
+            <p>
+              From 1462112e to 15cafea7, all 34 default builds slowed by
+              2.82–6.65%. All 34 executables stayed byte-identical. Only the
+              chain with callers first on x64 cleared the 5% regression threshold.
+            </p>
+            <div class="runs" role="group" aria-label="Build regression evidence">
+              <button id="review-focus" aria-controls="review-results" aria-pressed="true">Repeat</button>
+              <button id="review-tools-x64" aria-controls="review-results" aria-pressed="false">x64 tools</button>
+              <button id="review-tools-arm64" aria-controls="review-results" aria-pressed="false">ARM64 tools</button>
+              <button id="review-generated-x64" aria-controls="review-results" aria-pressed="false">x64 generated</button>
+              <button id="review-generated-arm64" aria-controls="review-results" aria-pressed="false">ARM64 generated</button>
+              <button id="review-steps" aria-controls="review-results" aria-pressed="false">Seed changes</button>
+              <button id="review-signed" aria-controls="review-results" aria-pressed="false">Signed inputs</button>
+            </div>
+            <div id="review-focus-note">
+              <p>
+                We repeated three x64 jobs selected after the full run. With
+                callers first, the chain exceeded 5% in both runs. The fanout
+                exceeded it only in the repeat. The runs used separate shuffles.
+              </p>
+            </div>
+            <div id="review-default-note" hidden>
+              <p>
+                The newer compiler lost 6,581 of 6,834 pairs across the full run.
+                All 17 inputs came from the earlier study. None uses signed syntax.
+              </p>
+            </div>
+            <div id="review-steps-note" hidden>
+              <p>
+                Each step compares consecutive compiler binaries on the three
+                x64 inputs. The comparisons include changes to code layout.
+                Each percentage has its own baseline.
+              </p>
+            </div>
+            <div id="review-signed-note" hidden>
+              <p>
+                The original compiler rejected <code>i64</code>. These four
+                separate builds compare the first signed-capable compiler
+                (8d822e80) with 15cafea7. Both guard intervals include zero.
+              </p>
+            </div>
+            <div id="review-results" aria-live="polite"></div>
+            <button id="review-retry" class="link" hidden>Retry loading the study</button>
+            <p class="fine">
+              Bars give median build times in ms for <code>oil</code> and its
+              prior version. Changes are median percentages within 201 pairs
+              with 95% intervals in brackets. Positive means slower. Flagged
+              intervals lie entirely above 5%. Uncertain intervals include zero.
+              Losses count slower builds for the newer compiler.
+            </p>
+            <p class="fine">
+              Warm files on one shared Linux x64 host. Each build launched a
+              fresh compiler. ARM64 is a cross-build. Each row has its own scale.
+              Separate instrumented builds are in the full tables.
+            </p>
+            <div class="jump">
+              <a class="link" href="https://github.com/nearbycoder/oil/tree/bb7f70b715d172fda1eab911cc93f0dc17edd61f/bench/agent/signed-cost"
+                >Method and tables <svg><use href="#out" /></svg></a>
+              <a class="link" href="https://raw.githubusercontent.com/nearbycoder/oil/bb7f70b715d172fda1eab911cc93f0dc17edd61f/bench/agent/signed-cost/raw.json"
+                >Full samples <svg><use href="#out" /></svg></a>
+              <a class="link" href="https://raw.githubusercontent.com/nearbycoder/oil/bb7f70b715d172fda1eab911cc93f0dc17edd61f/bench/agent/signed-cost/steps.json"
+                >Repeat samples <svg><use href="#out" /></svg></a>
             </div>
           </div>
           <p class="fine">

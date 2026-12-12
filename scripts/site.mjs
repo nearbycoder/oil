@@ -16,6 +16,7 @@ import {
 import { pickerTrigger } from "../site/picker.mjs";
 import { raceHTML } from "../site/race.mjs";
 import { suites } from "../site/studies.mjs";
+import { signedPlots } from "../site/signed.mjs";
 import {
   laboratory,
   compiler,
@@ -94,6 +95,13 @@ const costs = compilerCosts(
 );
 const builds = pinnedReport("const-cost.json", "bfdb6ecc873fe4760a1d80fc187a40bc4051b271749d46d23ac2fc0172657312");
 const reader = readerCosts(builds);
+// Verify all the lazy views before publishing a page that links to them.
+const review = signedPlots(JSON.parse(read("signed-cost.json")));
+for (const [id, markup] of Object.entries(review)) {
+  assert.ok(read("index.html").includes('id="review-' + id + '"'));
+  for (const row of markup.split('<div class="line">').slice(1))
+    assert.ok(row.includes('class="bar oil"'));
+}
 const reuse = bodyReuse(
   pinnedReport("body-reuse.json", "69bc74f705125a7804a9d4224328a2b6dbd65b1d0862eb2e07199fcf7ed71a92"),
   builds,
@@ -204,6 +212,9 @@ for (const [from, to] of [
   ["index.html", "compiler-batch.json"],
   ["index.html", "const-cost.json"],
   ["index.html", "body-reuse.json"],
+  ["app.mjs", "signed-cost.json"],
+  ["app.mjs", "signed.mjs"],
+  ["signed.mjs", "charts.mjs"],
   ["index.html", "applications.json"],
   ["index.html", "applications-busy.json"],
   ["index.html", "language.json"],
