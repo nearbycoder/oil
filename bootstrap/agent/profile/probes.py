@@ -1,0 +1,270 @@
+"""Generate boundary programs from the language profile and run its argument arrays."""
+
+from itertools import chain
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+
+
+BOOT = Path(__file__).resolve().parents[2]
+MAIN = "fn main()->unit{}"
+MAX = 2**64 - 1
+
+
+def run(command, cwd, status=0, *, data=b"", error=False, env=None):
+    result = subprocess.run(command, cwd=cwd, capture_output=True, input=data, timeout=30, env=env)
+    if result.returncode != status or bool(result.stderr) != error:
+        raise AssertionError((command, status, result.returncode, result.stdout[:500], result.stderr[:500]))
+    return result.stdout
+
+
+def arrays(spec):
+    """One program exercises each supported length, including the last hit and a full-width miss."""
+    ops = spec["operations"]
+    constants = [f"const TOP:u64={MAX};"]
+    functions = ["fn replacement()->u64 needs{stdout}{print(99);42}"]
+    calls, output = [], []
+    for n in range(spec["minLength"], spec["maxLength"] + 1):
+        width = f"W{n}"
+        constants.append(f"const {width}:u64=1+{n-1};")
+        literal = ",".join(["0"] * (n - 1) + ["TOP"])
+        fixed = ops["array_with"]["returns"].replace("N", width)
+        changes = ""
+        if n <= ops["array_set"]["maxLength"]:
+            updated = ops["array_set"]["returns"].replace("N", width)
+            changes = f"""
+                let update:{updated}=array_set(a,i,replacement());
+                match update {{ok(c){{print(c[{width}-1])}}err(e){{print(0);print(e)}}}};
+            """
+        functions.append(f"""
+            fn probe{n}(i:u64)->unit needs{{stdout}}{{
+                let a:[{spec["element"]};{width}]=[{literal}];
+                let b:{fixed}=array_with(a,{width}-1,13);
+                let last:{ops["a[K]"]["returns"]}=b[{width}-1];
+                print(last);
+                let read:{ops["array_get"]["returns"]}=array_get(a,i);
+                match read {{ok(v){{print(v)}}err(e){{print(0);print(e)}}}};
+                {changes}
+                print(a[{width}-1])
+            }}
+        """)
+        for index in (n - 1, n, MAX):
+            calls.append(f"probe{n}({index});")
+            output.extend([13, MAX] if index < n else [13, 0, index])
+            if changes:
+                if index < n or ops["array_set"]["evaluatesReplacementOnMiss"]:
+                    output.append(99)
+                output.extend([42] if index < n else [0, index])
+            output.append(MAX)
+    source = "\n".join(constants + functions + ["fn main()->unit needs{stdout}{", *calls, "}"])
+    return source, "".join(f"{value}\n" for value in output).encode()
+
+
+def programs(constants, dialect, strict):
+    # A None output denotes a rejection. Keep each invalid feature isolated.
+    count, depth = constants["maxDeclarations"], constants["maxDepth"]
+    table = "".join(f"const C{i}:u64={i};" for i in range(1, count))
+    nested = "(" * depth + "1" + ")" * depth
+    full = table + f"const LAST:u64={nested};"
+    yield "capacity", full + MAIN, b""
+    yield "constant-count", full + "const EXTRA:u64=0;" + MAIN, None
+    yield "constant-depth", f"const DEEP:u64=({nested});" + MAIN, None
+    yield "constants", f"""
+        const A:u64=5;
+        const B:u64[1..=A+4]=A*2/2+3-2&7^3|8%4;
+        fn number()->result{{ok({MAX})}}
+        fn main()->unit needs{{stdout}}{{
+            print(B);
+            match number(){{ok(n){{print(n)}}err(e){{print(0)}}}}
+        }}
+    """, f"5\n{MAX}\n".encode()
+    for name, source in [
+        ("forward", "const X:u64=Y;const Y:u64=1;"),
+        ("late", "fn f()->unit{}const X:u64=1;"),
+        ("range", "const X:u64[1..=2]=3;"),
+        ("overflow", f"const X:u64=({MAX}+1)*0;"),
+        ("division", "const X:u64=1/0;"),
+        ("call", "const X:u64=wrap_add(1,2);"),
+    ]:
+        yield name, source + MAIN, None
+
+    result = dialect["result"]
+    yield "typed", "fn f()->result<u64,u64>{ok(42)}" + MAIN, b"" if result["typed"] else None
+    spec = dialect["fixedArrays"]
+    yield "literal", "fn main()->unit{let a=[42];}", b"" if spec else None
+    if not spec:
+        return
+    yield "arrays", *arrays(spec)
+    yield "precedence", """
+        fn main()->unit needs{stdout}{print(array_get(array_with(array_set(42))))}
+        fn array_get(n:u64)->u64{n}
+        fn array_with(n:u64)->u64{n}
+        fn array_set(n:u64)->u64{n}
+    """, b"42\n"
+    yield "unread", "fn main()->unit{let r=array_get([42],0);}", None if strict else b""
+    limit = result["maxPayloadWords"]
+    for n in (limit, limit + 1):
+        fields = ",".join(f"x{i}:u64" for i in range(n))
+        source = f"record R({fields});fn pass(x:result<R,R>)->result<R,R>{{x}}"
+        yield f"record-{n}", source + MAIN, b"" if n == limit else None
+    for name, pair in [
+        ("wide-payload", f"[u64;{limit+1}],u64"),
+        ("error-array", "u64,[u64;1]"),
+        ("wrong-error", "[u64;1],bool"),
+    ]:
+        yield name, f"fn pass(x:result<{pair}>)->result<{pair}>{{x}}" + MAIN, None
+    for n in (spec["minLength"] - 1, spec["maxLength"] + 1):
+        yield f"length-{n}", f"fn pass(a:[u64;{n}])->[u64;{n}]{{a}}" + MAIN, None
+    wide = spec["operations"]["array_set"]["maxLength"] + 1
+    bad = f"fn f(a:[u64;{wide}])->unit{{" + "match array_set(a,0,42){ok(b){}err(e){}}}"
+    yield "wide-update", bad + MAIN, None
+    for name, expr in [
+        ("read-past", "a[1]"), ("with-past", "array_with(a,1,2)"),
+        ("read-local", "a[i]"), ("with-local", "array_with(a,i,2)"),
+        ("get-index", "array_get(a,true)"), ("set-index", "array_set(a,true,0)"),
+    ]:
+        yield name, f"fn main()->unit{{let a=[1];let i=0;let _discard_test={expr};}}", None
+
+
+def extensions(lowering):
+    yield "oarray", "local", """
+        fn main()->unit needs{stdout}{
+            let a=[10,20];let last=1;let b=array_with(a,last,42);print(b[last])
+        }
+    """, b"42\n"
+    elements = {
+        "i64": ("-42", "print(a[0])"),
+        "bool": ("true", "if a[0]{print(42)}"),
+        "option<u64>": ("some(42)", "match a[0]{some(x){print(x)}none{}}"),
+        "option<bool>": ("some(true)", "match a[0]{some(x){if x{print(42)}}none{}}"),
+        "option<bytes>": ('some("42")', "match a[0]{some(x){print(x)}none{}}"),
+        "record": ("R(42)", "print(a[0].n)"),
+    }
+    for i, kind in enumerate(lowering["oarray"]["additionalElements"]):
+        value, body = elements[kind]
+        element = "R" if kind == "record" else kind
+        source = "record R(n:u64);fn main()->unit needs{stdout}{" + f"let a:[{element};1]=[{value}];{body}}}"
+        yield "oarray", f"element-{i}", source, b"-42\n" if kind == "i64" else b"42\n"
+    ranking = (BOOT / "tools/oprotocol/ranking.oprotocol").read_text()
+    yield "oprotocol", "ranking", ranking, b"High bid 42\nOpen route in minutes 9\n"
+
+
+def lowering_programs(driver, work, runner, target):
+    for tool in ("oarray", "oprotocol"):
+        run([BOOT / "tools" / tool / "build.sh", work / tool, target], work)
+    for tool, label, source, expected in extensions(driver["lowering"]):
+        # Every example must fail before lowering and run successfully afterwards.
+        yield label, source, None
+        lowered = run([*runner, work / tool], work, data=source.encode())
+        yield "lowered-" + label, lowered.decode(), expected
+
+
+def check(command, work, status):
+    report = json.loads(run(command, work, status))
+    if (report["schema"] != "oil.check.v1" or report["ok"] is not (status == 0)
+            or len(report["diagnostics"]) != int(status != 0)
+            or (status and report["diagnostics"][0]["code"] == "io")):
+        raise AssertionError((command, report))
+
+
+def flags(command, work, name, driver):
+    # Invoke each mutually exclusive JSON mode separately. On PE an extra
+    # flag is actually a file name. Rust accepts exactly SOURCE --json.
+    source = "constants.oil"
+    modes = driver["checkModes"]
+    if name in ("linux", "macos-arm64"):
+        if modes != ["--all", "--detail"]:
+            raise AssertionError(modes)
+        for mode in modes:
+            check([*command, "check", "--json", mode, source], work, 0)
+    else:
+        if modes:
+            raise AssertionError(modes)
+        if name == "windows-x64":
+            run([*command, "check", source, "--json"], work, 2, error=True)
+        elif name == "rust":
+            run([*command, "check", "--json", source], work, 2, error=True)
+        for flag in ("--all", "--detail", "--must-use", "--strict-borrows"):
+            if name == "windows-x64":
+                report = json.loads(run([*command, "check", "--json", flag, source], work, 2))
+                issue, = report["diagnostics"]
+                if issue["code"] != "io" or issue["file"] != flag:
+                    raise AssertionError(report)
+            else:
+                run([*command, "check", source, "--json", flag], work, 1, error=True)
+
+
+def exercise(profile, tmp, name, command, runner, target=None):
+    driver = profile["drivers"][name]
+    dialect = profile["dialects"][driver["dialect"]]
+    work = tmp / (target or name)
+    work.mkdir()
+    strict = name in ("linux", "macos-arm64")
+    magic = {"windows-x64": b"MZ", "macos-arm64": b"\xcf\xfa\xed\xfe"}
+    accepted = rejected = 0
+    cases = programs(profile["constants"], dialect, strict)
+    if name == "linux":
+        cases = chain(cases, lowering_programs(driver, work, runner, target))
+    for label, text, expected in cases:
+        source, output = work / f"{label}.oil", work / label
+        source.write_text(text)
+        paths = dict(source=source.name, output=output.name, target=target)
+        if driver["checkArgs"]:
+            args = [arg.format(**paths) for arg in driver["checkArgs"]]
+            check([*command, *args], work, driver["checkErrorExit"] if expected is None else 0)
+        build = [*command, *(arg.format(**paths) for arg in driver["buildArgs"])]
+        if expected is None:
+            if not driver["checkArgs"]:
+                if run(build, work, 2, error=True) or output.exists():
+                    raise AssertionError(build)
+            rejected += 1
+            continue
+        if run(build, work) or not output.stat().st_size:
+            raise AssertionError(build)
+        if name in magic and not output.read_bytes().startswith(magic[name]):
+            raise AssertionError(f"{build} produced the wrong image format")
+        if runner is not None:
+            actual = run([*runner, output], work)
+            if actual != expected:
+                raise AssertionError((build, expected, actual))
+        accepted += 1
+    if driver["checkArgs"]:
+        flags(command, work, name, driver)
+    action = "ran" if runner is not None else "built only"
+    print(f"{work.name} language probes: {accepted} {action}, {rejected} rejected")
+
+
+def verify(profile, tmp, seed, guest, emulator, rust):
+    if profile["schema"] != "oil.profile.language.v1" or profile["ok"] is not True:
+        raise AssertionError(profile)
+    host = {"x86_64": "linux-x64", "aarch64": "linux-arm64"}[platform.machine()]
+    if set(profile["drivers"]["linux"]["targets"]) != {host, guest}:
+        raise AssertionError(profile["drivers"]["linux"])
+    exercise(profile, tmp, "linux", [seed], [], host)
+    if emulator:
+        exercise(profile, tmp, "linux", [emulator, BOOT / "seeds" / f"oil-{guest}"], [emulator], guest)
+
+    targets = BOOT / "targets"
+    pe, wasm = tmp / "pe", tmp / "wasm-generator"
+    for folder, parts, output in [
+        ("windows", "source expressions statements pe x64 main", pe),
+        ("wasm", "source binary compile", wasm),
+    ]:
+        sources = [targets / folder / f"{part}.oil" for part in parts.split()]
+        run([seed, "build", *sources, "-o", output], tmp)
+    exercise(profile, tmp, "windows-x64", [pe], None)
+    node = shutil.which("node")
+    for mode in ("wasm", "wasm-runtime"):
+        runner = [node, BOOT / "tests/portable/run.mjs"] if node else None
+        exercise(profile, tmp, mode, [wasm], runner)
+    mac = tmp / "mac"
+    run([targets / "macos/rebuild.sh", mac], tmp, env=dict(os.environ, OIL_SEED=str(seed)))
+    exercise(profile, tmp, "macos-arm64", [mac / "oil-cross"], None)
+    reference = BOOT.parent / "target/release/oil"
+    if rust or reference.is_file():
+        exercise(profile, tmp, "rust", [(rust or reference).resolve()], [])
+    else:
+        print("Rust CLI probes skipped (provide --rust PATH)")

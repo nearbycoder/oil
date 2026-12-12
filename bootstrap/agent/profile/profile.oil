@@ -23,10 +23,7 @@ fn row(key: bytes, filter: Filter, name: bytes, ret: bytes, required: u64,
     }
 }
 
-fn main() -> unit needs { args, native, stdout } {
-    let n = argc();
-    if n == 0 { fail("usage") };
-    let command = arg(0);
+fn signatures(command: bytes, n: u64) -> unit needs { args, native, stdout } {
     let by_type = equal(command, "returns");
     if by_type || equal(command, "lookup") {
         if n != 2 { fail("usage") };
@@ -48,4 +45,16 @@ fn main() -> unit needs { args, native, stdout } {
     write("],\"count\":");
     write(cell(0));
     print("}")
+}
+
+fn main() -> unit needs { args, native, stdout } {
+    let n = argc();
+    if n == 0 { fail("usage") };
+    let command = arg(0);
+    if equal(command, "language") {
+        if n != 1 { fail("usage") };
+        language()
+    } else {
+        signatures(command, n)
+    }
 }
