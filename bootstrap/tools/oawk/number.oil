@@ -700,12 +700,146 @@ fn an_binary(op: u64, a: u64, b: u64) -> u64 needs { native } {
     an_checked(value)
 }
 
+fn an_pi_half() -> u64 { 4609753056924675352 }
+fn an_pi_quarter() -> u64 { 4605249457297304856 }
+
+// Payne-Hanek reduction for the whole finite binary64 exponent range.
+// The limbs below are floor(2^1281/pi), least significant first.
+// Machin's formula for pi reproduces them in number/test.py.
+fn an_phase_product(m: u64) -> unit needs { native } {
+    an_set(3403000, 2599695901);
+    an_set(3403001, 4040145952);
+    an_set(3403002, 4235946923);
+    an_set(3403003, 1443049542);
+    an_set(3403004, 529358088);
+    an_set(3403005, 1811636145);
+    an_set(3403006, 2320667370);
+    an_set(3403007, 1023883767);
+    an_set(3403008, 3957715323);
+    an_set(3403009, 1965537991);
+    an_set(3403010, 2657085997);
+    an_set(3403011, 1330003814);
+    an_set(3403012, 667617719);
+    an_set(3403013, 1832287951);
+    an_set(3403014, 1510632735);
+    an_set(3403015, 4012839307);
+    an_set(3403016, 3724908559);
+    an_set(3403017, 536385535);
+    an_set(3403018, 3187222587);
+    an_set(3403019, 2625920907);
+    an_set(3403020, 2203269620);
+    an_set(3403021, 965858873);
+    an_set(3403022, 3026157121);
+    an_set(3403023, 3919343654);
+    an_set(3403024, 784024708);
+    an_set(3403025, 3900847605);
+    an_set(3403026, 2972297022);
+    an_set(3403027, 4263373596);
+    an_set(3403028, 164729372);
+    an_set(3403029, 105459434);
+    an_set(3403030, 1112396512);
+    an_set(3403031, 3072618042);
+    an_set(3403032, 3736847713);
+    an_set(3403033, 4266746795);
+    an_set(3403034, 1011060801);
+    an_set(3403035, 3680671129);
+    an_set(3403036, 4113882560);
+    an_set(3403037, 4230436817);
+    an_set(3403038, 1313084713);
+    an_set(3403039, 2734261102);
+    for i in range(42) { an_set(wrap_add(3403200, i), 0) };
+    for half in range(2) {
+        let factor = if half == 0 { m & 4294967295 } else { m / 4294967296 };
+        let base = wrap_add(3403200, half);
+        let high = fold i in range(40) with carry = 0 {
+            let at = wrap_add(base, i);
+            let product = wrap_mul(factor, cell(wrap_add(3403000, i)));
+            let next = wrap_add(product, wrap_add(carry, cell(at)));
+            an_set(at, next & 4294967295);
+            next / 4294967296
+        };
+        an_set(wrap_add(base, 40), high)
+    }
+}
+
+fn an_phase_bit(i: u64) -> u64 needs { native } {
+    an_right(cell(wrap_add(3403200, i / 32)), i % 32) & 1
+}
+
+fn an_angle(x: u64) -> u64 needs { native } {
+    if x <= an_pi_quarter() {
+        an_set(3400022, 0);
+        x
+    } else {
+        an_phase_product(an_significand(x));
+        // The binary point is after 1280 + 52 - unbiased exponent bits.
+        let point = wrap_sub(4403, an_exponent(x));
+        let k = wrap_add(an_phase_bit(point), wrap_mul(2, an_phase_bit(wrap_add(point, 1))));
+        let first = wrap_sub(point, 1);
+        let up = an_phase_bit(first);
+        an_set(3400022, wrap_add(k, up) & 3);
+        // Complement the fractional bits when rounding to the next
+        // quadrant. Keep the residual even near huge multiples of pi/2.
+        an_set(3400023, first);
+        while cell(3400023) != 0 && an_phase_bit(cell(3400023)) == up {
+            an_set(3400023, wrap_sub(cell(3400023), 1))
+        };
+        let lead = cell(3400023);
+        let sig = fold i in range(56) with n = 0 {
+            let bit = if i > lead { 0 } else { an_phase_bit(wrap_sub(lead, i)) ^ up };
+            wrap_add(wrap_mul(n, 2), bit)
+        };
+        let e = wrap_sub(wrap_add(3071, lead), point);
+        an_sign(up != 0, an_mul(an_pack(e, sig | 1), an_pi_half()))
+    }
+}
+
+fn an_trig(v: u64, cosine: bool) -> u64 needs { native } {
+    let r = an_angle(an_abs(v));
+    let quadrant = cell(3400022);
+    let odd = (quadrant & 1) != 0;
+    let even_terms = cosine != odd;
+    let square = an_mul(r, r);
+    let polynomial = fold i in range(10) with y = an_one() {
+        let n = wrap_mul(wrap_sub(10, i), 2);
+        let other = if even_terms { wrap_sub(n, 1) } else { wrap_add(n, 1) };
+        an_sub(an_one(), an_div(an_mul(square, y), an_uint(wrap_mul(n, other))))
+    };
+    let result = if even_terms { polynomial } else { an_mul(r, polynomial) };
+    let flip = (quadrant >= 2) != (cosine && odd);
+    if flip != (an_negative(v) && !cosine) { an_neg(result) } else { result }
+}
+
+// Reduce atan to |z| <= tan(pi/8), then reconstruct the original quadrant.
+fn an_atan2(y: u64, x: u64) -> u64 needs { native } {
+    an_set(3400000, 0);
+    let a = an_abs(y);
+    let b = an_abs(x);
+    let slope = if a == 0 { 0 } else { if a > b { an_div(b, a) } else { an_div(a, b) } };
+    let rotate = slope > 4601133428098527028;
+    let z = if rotate {
+        an_div(an_sub(slope, an_one()), an_add(slope, an_one()))
+    } else { slope };
+    let sq = an_mul(z, z);
+    let series = fold i in range(23) with r = 0 {
+        let divisor = an_uint(wrap_sub(45, wrap_mul(i, 2)));
+        an_sub(an_div(an_one(), divisor), an_mul(sq, r))
+    };
+    let angle = an_mul(z, series);
+    let theta = if rotate { an_add(an_pi_quarter(), angle) } else { angle };
+    let acute = if a > b { an_sub(an_pi_half(), theta) } else { theta };
+    let result = if an_negative(x) { an_sub(4614256656552045848, acute) } else { acute };
+    an_sign(an_negative(y), result)
+}
+
 fn an_math(kind: u64, v: u64) -> u64 needs { native } {
     an_set(3400000, 0);
     if kind == 105 { an_int(v) } else {
         if kind == 113 { an_sqrt(v) } else {
             if kind == 108 { an_log(v) } else {
-                if kind == 101 { an_exp(v) } else { an_bad(3) }
+                if kind == 101 { an_exp(v) } else {
+                    if kind == 115 || kind == 99 { an_trig(v, kind == 99) } else { an_bad(3) }
+                }
             }
         }
     }

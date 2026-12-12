@@ -233,3 +233,49 @@ native_numeric("math", [
     ("exp($1)", exp_samples, lambda x: f"an_math(101,{x})"),
     ("$1 ^ $2", powers, lambda x, y: f"an_binary(94,{x},{y})"),
 ])
+
+
+def phase_limbs():
+    """Independently regenerate the fixed-point constant by Machin's identity."""
+    from decimal import Decimal, localcontext
+    import re
+
+    with localcontext() as context:
+        context.prec = 448
+
+        def inverse_tangent(n):
+            x = Decimal(1) / n
+            total = term = x
+            k = 3
+            while True:
+                term *= -(x * x)
+                new = total + term / k
+                if new == total:
+                    return total
+                total = new
+                k += 2
+
+        pi = 16 * inverse_tangent(5) - 4 * inverse_tangent(239)
+        constant = int((1 << 1281) / pi)
+    module = Path(__file__).resolve().parent.parent / "number.oil"
+    limbs = re.findall(r"an_set\((34030\d\d), (\d+)\);", module.read_text())
+    assert len(limbs) == 40
+    for index, (address, limb) in enumerate(limbs):
+        assert int(address) == 3403000 + index
+        assert int(limb) == (constant >> (index * 32)) & 0xffffffff
+
+
+phase_limbs()
+angles = ["0", "-0", "5e-324", "-1e-308", "0.3", "1.3", "-1.5", "1e15", "1e34", "1e59", "1.7976931348623157e308"]
+for k in (1, 2, 3, 7, 16, 100, 1 << 30, 1 << 60, 1 << 256, 1 << 1022):
+    angle = math.pi * k / 2
+    angles.extend(map(str, [angle, -angle, math.nextafter(angle, 0), math.nextafter(angle, math.inf)]))
+for _ in range(140):
+    angles.append(str(value(rng.randrange(bits(math.inf))) * rng.choice((-1, 1))))
+points = [f"{y} {x}" for y in (-1, "-0", 0, 1) for x in (-1, "-0", 0, 1)]
+points += [f"{rng.uniform(-50,50)} {rng.uniform(-50,50)}" for _ in range(90)]
+native_numeric("trig", [
+    ("sin($1)", angles, lambda x: f"an_math(115,{x})"),
+    ("cos($1)", angles, lambda x: f"an_math(99,{x})"),
+    ("atan2($1,$2)", points, lambda y, x: f"an_atan2({y},{x})"),
+])
