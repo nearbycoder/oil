@@ -1146,6 +1146,108 @@ def graph_edits(host, runner):
     print(f"Verified clean and cached checks, images and full test runner reuse across edits on {host}")
 
 
+def transitive_edits(host, runner):
+    root = TMP / f"transitive {host}"
+    driver, _, _, trace = mode_driver(root, host, runner)
+    folder = root / "project"
+    folder.mkdir()
+    manifest = folder / "Oil.pack"
+    manifest.write_text("root app\npackage app\ndep middle\nsource main.oil\n"
+                        "package middle\ndep base\nsource bridge.oil\n"
+                        "package base\nsource route.oil\nsource left.oil\nsource right.oil\n")
+    (folder / "main.oil").write_text("use bridge;\nfn main()->unit{}\nfn test_main()->bool{bridge(2,7)==2}\n")
+    (folder / "bridge.oil").write_text("use route;\nfn bridge(x:u64,y:u64)->u64{pick(x,y)}\n")
+    route = folder / "route.oil"
+    route.write_text("use left; use right;\nfn pick(x:u64,y:u64)->u64{left(x,y)}\n"
+                     "fn test_route()->bool{pick(4,4)==4}\n")
+    left, right = folder / "left.oil", folder / "right.oil"
+    for path in (left, right):
+        path.write_text(f"fn {path.stem}(a:u64,b:u64)->u64{{a}}\n"
+                        f"fn test_{path.stem}()->bool{{{path.stem}(3,8)==3}}\n")
+    lock = folder / "Oil.lock"
+    baseline = folder / "before"
+    cache = ("--cache-dir", "cache")
+    full = ("--baseline", baseline)
+    only = ("--only", "test_main", "--only", "test_route")
+
+    def test(*args, **kwargs):
+        trace.write_text("")
+        return project(folder, "test", *args, driver=driver, host=host, **kwargs)
+
+    def snapshot(*failed, order=("left", "right"), reuse_full=False, reuse_only=False):
+        if lock.exists():
+            for args in (full, only):
+                stale = test(*args, *cache, status=2, stage="pack")
+                assert "Oil.lock mismatch" in stale["message"] and "cache" not in stale
+                assert not trace.read_text()
+        lock.write_bytes(run(folder, driver, "lock"))
+        paths = [f"{name}.oil" for name in (*order, "route", "bridge", "main")]
+        assert [line.split()[1] for line in lock.read_text().splitlines()] == ["Oil.pack", *paths]
+        if not baseline.exists():
+            baseline.write_text(json.dumps(test()))
+        for args, names, reuse in ((full, (*order, "route", "main"), reuse_full),
+                                   (only, ("route", "main"), reuse_only)):
+            status = int(any(name in failed for name in names))
+            clean = test(*args, status=status)
+            if args == full:
+                assert clean["baseline"] == dict(ok=True, required=4, discovered=4, missing=[], added=[])
+            rows = clean["suite"]["tests"]
+            assert [(r["file"], r["name"], r["ok"]) for r in rows] == [
+                (f"{name}.oil", f"test_{name}", name not in failed) for name in names
+            ], rows
+            for row in rows:
+                assert row["byte"] == (folder / row["file"]).read_bytes().index(row["name"].encode())
+            calls = ["check --json " + " ".join(paths)]
+            if not reuse:
+                calls.append("build .focused.oil")
+            for warm in (False, True):
+                actual = test(*args, *cache, status=status)
+                info = actual.pop("cache")
+                assert actual == clean and info["hit"] is warm, (actual, clean, info)
+                assert trace.read_text().splitlines() == ([] if warm else calls), (info, trace.read_text())
+                if args == only:
+                    assert info["runner"]["hit"] is (warm or reuse)
+
+    snapshot()
+    # Swapping just the leaf's parameter names makes the unchanged body
+    # return the second argument to callers three levels up.
+    original = left.read_text()
+    left.write_text(original.replace("a:u64,b:u64", "b:u64,a:u64"))
+    snapshot("left", "main")
+    route.write_text(route.read_text().replace("left(x,y)", "right(x,y)"))
+    snapshot("left")
+    # The former dependency still owns a test in the full suite.
+    left.write_text(original)
+    snapshot(reuse_only=True)
+    right.write_text(right.read_text().replace("{a}", "{b}"))
+    snapshot("right", "main")
+
+    # Swap only the import edges. The focused source bytes are unchanged,
+    # but the ordered paths change. A repeated edge then shifts the route
+    # test's location without changing either runner or duplicating tests.
+    swapped = ("right", "left")
+    route.write_text(route.read_text().replace("use left; use right;", "use right; use left;"))
+    snapshot("right", "main", order=swapped)
+    route.write_text("use right;\n" + route.read_text())
+    snapshot("right", "main", order=swapped, reuse_full=True, reuse_only=True)
+    # Make base a direct dependency too. Its tests must still run once.
+    manifest.write_text(manifest.read_text().replace("dep middle", "dep base\ndep middle"))
+    snapshot("right", "main", order=swapped)
+
+    # Breaking the old leaf's signature must stop even the focused run
+    # before it can reuse the otherwise unchanged runner.
+    left.write_text(original.replace("a:u64,b:u64", "a:u64"))
+    lock.write_bytes(run(folder, driver, "lock"))
+    for args in (full, only):
+        clean = test(*args, status=2, stage="check")
+        bad = test(*args, *cache, status=2, stage="check")
+        info = bad.pop("cache")
+        assert bad == clean and not info["hit"] and "runner" not in info and "suite" not in bad
+        assert "build " not in trace.read_text() and not (folder / "cache/oproject-v1" / info["key"]).exists()
+        assert bad["check"]["diagnostics"][0]["file"] == "left.oil"
+    print(f"Verified full and focused test identities across transitive calls and import changes on {host}")
+
+
 def modes(host, runner):
     root = TMP / f"checks {host}"
     driver, compiler, wrapper, trace = mode_driver(root, host, runner)
@@ -1422,10 +1524,12 @@ example(shutil.copytree(EXAMPLE, app))
 private_projects(HOST, [])
 modes(HOST, [])
 graph_edits(HOST, [])
+transitive_edits(HOST, [])
 if EMULATOR:
     private_projects(OTHER, [EMULATOR])
     modes(OTHER, [EMULATOR])
     graph_edits(OTHER, [EMULATOR])
+    transitive_edits(OTHER, [EMULATOR])
 rename(app)
 errors(shutil.copytree(EXAMPLE, TMP / "errors"))
 cases(TMP / "cases")

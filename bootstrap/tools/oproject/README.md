@@ -525,6 +525,11 @@ seed wrapper records checks, helper builds, runner builds and executions across 
 Full-suite cases compare cached and clean reports and application bytes
 after body, signature, imported constant, test membership and policy
 changes. They also exercise damaged helpers and helper source changes.
+A three-package project compares clean, newly checked and warm runs
+after swapping a helper's parameters, redirecting a transitive call,
+reordering or repeating imports and adding a shared dependency. It checks
+test identities, order, locations and outcomes in both full and focused
+runs, and traces which edits require a new runner on each available host.
 Locked multi-file cases check same-named private callbacks and generic
 helpers, private test exclusion, cross-file rejection, dependency
 membership, path restrictions and cache invalidation when a declaration
