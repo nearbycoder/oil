@@ -1,0 +1,137 @@
+// Four-byte big-endian groups using the RFC 1924 alphabet. Keep only
+// n+1 digits of a final n-byte group. No padding or line framing.
+export fn codec_base85_encoded_size(n: u64) -> result {
+    if n > 33554432 { err(1) }
+    else { ok(wrap_add(n, wrap_add(n, 3) / 4) & 67108863) }
+}
+
+fn codec_base85_char(digit: u64) -> u64 {
+    if digit < 10 { wrap_add(digit, 48) } else {
+        if digit < 36 { wrap_add(digit, 55) } else {
+            if digit < 62 { wrap_add(digit, 61) } else {
+                byte_or("!#$%&()*+-;<=>?@^_`{|}~", wrap_sub(digit, 62), 0)
+            }
+        }
+    }
+}
+
+fn codec_base85_value(c: u64) -> u64 {
+    if c >= 48 && c <= 57 { wrap_sub(c, 48) } else {
+        if c >= 65 && c <= 90 { wrap_sub(c, 55) } else {
+            if c >= 97 && c <= 122 { wrap_sub(c, 61) } else {
+                // The remaining symbols are ordered ASCII punctuation runs.
+                if c < 48 {
+                    if c >= 35 && c <= 38 { wrap_add(c, 28) } else {
+                        if c >= 40 && c <= 43 { wrap_add(c, 27) } else {
+                            if c == 33 { 62 } else { if c == 45 { 71 } else { 85 } }
+                        }
+                    }
+                } else {
+                    if c >= 59 && c <= 64 { wrap_add(c, 13) } else {
+                        if c >= 94 && c <= 96 { wrap_sub(c, 16) } else {
+                            if c >= 123 && c <= 126 { wrap_sub(c, 42) } else { 85 }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn codec_base85_encode(src: u64, n: u64, dst: u64, cap: u64) -> result needs { native } {
+    let status = codec_buffers(src, n, dst, cap);
+    if status != 0 { err(status & 7) } else {
+        match codec_base85_encoded_size(n) {
+            ok(size) {
+                if size > cap { err(2) } else {
+                    for i in range(wrap_add(n, 3) / 4) {
+                        let offset = wrap_mul(i, 4);
+                        let start = wrap_add(src, offset);
+                        let remain = wrap_sub(n, offset);
+                        let word = fold j in range(4) with bits = 0 {
+                            let byte = if j < remain { packed_get(wrap_add(start, j)) } else { 0 };
+                            wrap_mul(bits, 256) | byte
+                        };
+                        let out = wrap_add(dst, wrap_mul(i, 5));
+                        let rest = fold j in range(5) with value = word {
+                            let index = 4 - j;
+                            if index <= remain {
+                                let placed = packed_set(wrap_add(out, index), codec_base85_char(value % 85));
+                            };
+                            value / 85
+                        };
+                    };
+                    ok(size)
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+// Missing low digits are 84. Return 85^5 as a distinct invalid-digit
+// sentinel, since even some syntactically valid groups exceed 32 bits.
+fn codec_base85_word(src: u64, chars: u64) -> u64 needs { native } {
+    fold j in range(5) with word = 0 {
+        let digit = if j < chars { codec_base85_value(packed_get(wrap_add(src, j))) } else { 84 };
+        if digit == 85 || word == 4437053125 { 4437053125 }
+        else { wrap_add(wrap_mul(word, 85), digit) }
+    }
+}
+
+fn codec_base85_canonical(word: u64, chars: u64) -> bool {
+    // With the unused bytes zeroed, the same digit prefix must survive.
+    if chars == 2 { word / 614125 == (word & 4278190080) / 614125 } else {
+        if chars == 3 { word / 7225 == (word & 4294901760) / 7225 } else {
+            chars >= 5 || word / 85 == (word & 4294967040) / 85
+        }
+    }
+}
+
+fn codec_base85_decoded_size(src: u64, n: u64) -> result needs { native } {
+    if !codec_span(src, n) { err(1) } else {
+        if n % 5 == 1 { err(7) } else {
+            let groups = wrap_add(n, 4) / 5;
+            fold i in range(groups) with state = ok(wrap_sub(n, groups) & 33554431) {
+                match state {
+                    ok(size) {
+                        let offset = wrap_mul(i, 5);
+                        let chars = wrap_sub(n, offset);
+                        let word = codec_base85_word(wrap_add(src, offset), chars);
+                        if word == 4437053125 { err(4) } else {
+                            if word > 4294967295 { err(6) } else {
+                                if codec_base85_canonical(word, chars) { state } else { err(5) }
+                            }
+                        }
+                    }
+                    err(code) { state }
+                }
+            }
+        }
+    }
+}
+
+fn codec_base85_decode(src: u64, n: u64, dst: u64, cap: u64) -> result needs { native } {
+    let status = codec_buffers(src, n, dst, cap);
+    if status != 0 { err(status & 7) } else {
+        match codec_base85_decoded_size(src, n) {
+            ok(size) {
+                if size > cap { err(2) } else {
+                    for i in range(wrap_add(n, 4) / 5) {
+                        let offset = wrap_mul(i, 5);
+                        let chars = wrap_sub(n, offset);
+                        let word = codec_base85_word(wrap_add(src, offset), chars);
+                        let out = wrap_add(dst, wrap_mul(i, 4));
+                        let count = if chars >= 5 { 4 } else { wrap_sub(chars, 1) };
+                        let rest = fold j in range(count) with bits = word {
+                            let placed = packed_set(wrap_add(out, j), (bits / 16777216) & 255);
+                            wrap_mul(bits, 256)
+                        };
+                    };
+                    ok(size)
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}

@@ -25,6 +25,11 @@ fn main() -> unit needs { native } {
     expect_code(codec_base64_encode(0, 1, 0, 4, false, true), 3);
     expect_code(codec_base64_decode(4, 4, 2, 3, false, true), 3);
     expect_code(codec_base32_encode(7, 1, 0, 8, false, true), 3);
+    expect_code(codec_base85_encode(7, 1, 0, 8), 3);
+    expect_code(codec_base85_decode(0, 5, 4, 4), 3);
+    expect_code(codec_base85_encoded_size(huge), 1);
+    expect_code(codec_base85_decoded_size(last, 2), 1);
+    expect_number(codec_base85_encoded_size(end), 41943040);
     expect_code(codec_base32_decode(0, 8, 7, 1, false, true), 3);
     expect_code(codec_percent_encode(last, 1, 33554429, 3, true), 3);
     expect_code(codec_percent_decode(6, 1, 0, 7, false), 3);
@@ -57,6 +62,8 @@ fn main() -> unit needs { native } {
     expect_number(codec_zlib_stored_size(end), 33557003);
     expect_number(codec_base64_decode(end, 0, end, 0, false, true), 0);
     expect_number(codec_base32_decode(end, 0, end, 0, true, true), 0);
+    expect_number(codec_base85_encode(last, 1, 0, 2), 2);
+    expect_number(codec_base85_decode(0, 2, last, 1), 1);
     expect_number(codec_hex_encode(last, 1, 0, 2, true), 2);
     expect_number(codec_u32_read(0, 2, true), 17990);
     expect_number(codec_base64_encode(last, 1, 0, 2, false, false), 2);

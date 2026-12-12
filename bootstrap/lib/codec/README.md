@@ -62,6 +62,30 @@ scratch bytes and selects the direct decoder below 512 input bytes.
 A malformed input may change scratch, while the output stays untouched.
 Both decoders use the same validation for padding and unused tail bits.
 
+## Base85
+
+[base85.oil](base85.oil) implements the unpadded variant used by Python's
+`base64.b85encode`. Each big-endian four-byte group encodes to five digits
+of the RFC 1924 alphabet. A short final group of 1–3 bytes uses 2–4 digits.
+The format excludes framing, whitespace and Ascii85 abbreviations.
+
+Use `codec_base85_encode(src, n, dst, cap)` and
+`codec_base85_decode(src, n, dst, cap)`. The pure
+`codec_base85_encoded_size(n)` returns the exact output length.
+`codec_base85_decoded_size(src, n)` validates the same conditions as the
+decoder. A lone trailing digit is incomplete (7), a group exceeding 32
+bits overflows (6), and a short tail that would change when re-encoded
+is noncanonical (5).
+
+The [binary filter](examples/base85.oil) reads up to 8 MiB per invocation
+and adds no newline. Run from this directory with a new output path.
+
+```sh
+../../seeds/oil-linux-x64 build common.oil base85.oil examples/bounded.oil \
+  examples/base85.oil -o ./base85
+printf 'hello' | ./base85 encode | ./base85 decode
+```
+
 ## Base32
 
 [base32.oil](base32.oil) provides `codec_base32_encode(src, n, dst, cap, hex, pad)`.

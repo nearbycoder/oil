@@ -1,0 +1,16 @@
+// Process up to 8 MiB at once. No output is emitted on a validation error.
+fn main() -> unit needs { args, native, stdin, stdout, stderr } {
+    let decode = equal(arg(0), "decode");
+    if argc() != 1 || (!decode && !equal(arg(0), "encode")) {
+        let message = write_error("usage: base85 encode|decode\n");
+        process_exit(2)
+    };
+    let n = bounded_input();
+    let transformed = if decode {
+        codec_base85_decode(0, n, 8388608, 8388608)
+    } else {
+        codec_base85_encode(0, n, 8388608, 10485760)
+    };
+    let size = checked_number(transformed, "base85 error");
+    let sent = checked_number(packed_write(8388608, size), "output error");
+}

@@ -76,3 +76,18 @@ def png_cases():
     for raw in (b"", b"\0", b"\0" * 4):
         cases.append((["1", "1"], raw, b"", 2, b"expected RGB24 bytes 3\n"))
     return cases
+
+
+def base85_cases():
+    cases = []
+    rng = random.Random(85)
+    for size in (0, 1, 2, 3, 4, 128, 65537):
+        raw = rng.randbytes(size)
+        text = base64.b85encode(raw)
+        cases.append((["encode"], raw, text, 0, b""))
+        cases.append((["decode"], text, raw, 0, b""))
+    for args in ([], ["enc"], ["decode", "extra"]):
+        cases.append((args, b"", b"", 2, b"usage: base85 encode|decode\n"))
+    for text, code in ((b" ", 7), (b"0 ", 4), (b"0000001", 5), (b"|NsC1", 6)):
+        cases.append((["decode"], text, b"", 2, f"base85 error {code}\n".encode()))
+    return cases

@@ -343,3 +343,33 @@ def sleb_vectors(v):
     for last in range(256):
         if last not in (0, 127):
             v.case(read, b"\x80" * 9 + bytes([last]), 6, 8)
+
+
+def base85_vectors(v):
+    import base64
+    encode = "codec_base85_encode(s,n,d,c)"
+    decode = "codec_base85_decode(s,n,d,c)"
+    alphabet = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;<=>?@^_`{|}~"
+    for raw in [*samples(), *(b"\xff" * n for n in range(1, 10)), *(bytes([x]) for x in range(256))]:
+        text = base64.b85encode(raw)
+        v.valid(encode, raw, text)
+        v.valid(decode, text, raw)
+    for c in range(256):
+        if c not in alphabet:
+            for index in range(5):
+                v.case(decode, b"00000" + b"0" * index + bytes([c]) + b"0" * (4 - index), 4)
+    for first in alphabet:
+        for second in alphabet:
+            text = bytes([first, second])
+            try:
+                raw = base64.b85decode(text)
+            except ValueError:
+                v.case(decode, text, 6)
+            else:
+                v.case(decode, text, raw if base64.b85encode(raw) == text else 5)
+    for tail in (b"001", b"0001"):
+        v.case(decode, b"00000" + tail, 5)
+    for invalid in (b"~~~~~", b"|NsC1", b"~~~~", b"~~~"):
+        v.case(decode, b"00000" + invalid, 6)
+    for text in (b"0", b"000000"):
+        v.case(decode, text, 7)
