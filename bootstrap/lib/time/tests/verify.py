@@ -8,6 +8,7 @@ import platform
 import subprocess
 import tempfile
 
+import duration_cases
 import example
 import format_cases
 import text_cases
@@ -206,6 +207,8 @@ def main():
         fmt = programs(directory, 'format', ['calendar.oil', 'arithmetic.oil', 'format.oil', 'tests/format.oil'])
         cli = programs(directory, 'timestamps', ['calendar.oil', 'arithmetic.oil', 'parse.oil',
                                                   'format.oil', 'example.oil'])
+        duration = programs(directory, 'duration', ['calendar.oil', 'arithmetic.oil', 'duration.oil',
+                                                      'tests/duration.oil'])
         reference = cycle_digest()
         for cpu, command in builds.items():
             checks = compare(command, 'date', dates())
@@ -234,6 +237,7 @@ def main():
             checks += compare(fmt[cpu], 'stamp', format_cases.stamps())
             checks += example.examples(cli[cpu])
             checks += example.roundtrips(cli[cpu])
+            checks += compare(duration[cpu], 'elapsed', duration_cases.intervals())
             digest = int(subprocess.check_output(cycles[cpu], timeout=20))
             if digest != reference:
                 raise AssertionError(f'Gregorian cycle mismatch on {cpu}')

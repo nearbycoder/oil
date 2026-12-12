@@ -1,0 +1,32 @@
+// A supported timestamp can be hundreds of billions of seconds from
+// day zero. Keep the whole part and fractional nanos separate everywhere.
+fn time_elapsed(first: u64, first_ns: u64, last: u64, last_ns: u64, fraction: bool) -> result {
+    if first >= time_stamp_limit() || last >= time_stamp_limit() {
+        err(3)
+    } else {
+        if first_ns >= 1000000000 || last_ns >= 1000000000 {
+            err(6)
+        } else {
+            let borrow = last_ns < first_ns;
+            if first > last || (first == last && borrow) {
+                err(8)
+            } else {
+                if fraction {
+                    let end = if borrow { wrap_add(last_ns, 1000000000) } else { last_ns };
+                    ok(wrap_sub(end, first_ns) & 1073741823)
+                } else {
+                    let seconds = wrap_sub(last, first);
+                    ok(wrap_sub(seconds, if borrow { 1 } else { 0 }) & 549755813887)
+                }
+            }
+        }
+    }
+}
+
+export fn time_elapsed_seconds(first: u64, first_ns: u64, last: u64, last_ns: u64) -> result {
+    time_elapsed(first, first_ns, last, last_ns, false)
+}
+
+export fn time_elapsed_nanos(first: u64, first_ns: u64, last: u64, last_ns: u64) -> result {
+    time_elapsed(first, first_ns, last, last_ns, true)
+}

@@ -62,6 +62,16 @@ To move January 31 one month forward, pass `true` for `clamp` to select
 the last day of February. Passing `false` returns `err(1)` when the
 day does not exist. Shifting two months at once ends on March 31.
 
+## Elapsed time
+
+Add [duration.oil](duration.oil) after the calendar and arithmetic files.
+Use `time_elapsed_seconds(first, first_ns, last, last_ns)` and
+`time_elapsed_nanos(first, first_ns, last, last_ns)` to get the whole
+and fractional parts of an interval. The latter gives the remainder,
+in 0–999,999,999. For example, from 10.8 s to 12.2 s the pair is
+1 second and 400,000,000 nanoseconds. A negative interval produces
+`err(8)`. This representation handles the entire calendar range.
+
 ## Fixed offsets
 
 `time_zone(west, hours, minutes)` returns the code for an explicit
