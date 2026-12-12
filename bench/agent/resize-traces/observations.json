@@ -1,0 +1,1584 @@
+{
+  "schema": "oil.resize-traces.v1",
+  "inputs": {
+    "compiler": "1e15b7d97d62c6eced45703ae68a90f9b86b57bf",
+    "checker": "a04df27ed1b261c420559861f0a8b9688fd8cc60",
+    "files": {
+      "bench/agent/incremental/cases.py": "273b9de75783c91f1508a80c09131657471e17a33d929967e1be7455c30b3d72",
+      "bench/agent/incremental/oracle.py": "e764b8dd65a380321d974c1495a0404d29fe88f1722250359b60ec1f9427de33",
+      "bench/agent/incremental/risk.py": "a35af5ac917a8ee8668777701c125fb8166bc96c325a457e725cf22237b19bbc",
+      "bench/agent/incremental/risk_cases.py": "91a6964fc4aecc4974a094126737acef20698a20b035187d9c6ddb989509bdcc",
+      "bench/agent/incremental/run.py": "cfd2f7c426a54b4afeef6e4a4a04961b87ed0f564c23c18c82799bc94e946067",
+      "bootstrap/SHA256SUMS": "2e53f5cd5c1b943a68371521cc4c22abe052b92165e322b47d23d8c2436e6051",
+      "bootstrap/examples/project/Oil.lock": "50b60fbc27c240ea5846e5ba635d21de5866285a53b3db4ac77de89e2926feb5",
+      "bootstrap/examples/project/Oil.pack": "83fcbdcdb08aff0b550acaab2476f4dfee7d4b4e139ddfe08d014e02bd7a8b92",
+      "bootstrap/examples/project/src/main.oil": "e2fc92a6b1aa1a1f94fbd524b957849d25a9b19a62662b02b78bec66aa70de79",
+      "bootstrap/examples/project/src/receipt.oil": "9bf9f78104ad7002de8a01868f0334a901a02b4671087fd8dc9897a59a0ae127",
+      "bootstrap/examples/project/vendor/stock/order.oil": "249130bcd72ea592951658ec93f1f2e571a148708f815e65544f812d6a2e60ca",
+      "bootstrap/lib/ascii.oil": "011ab15f89fb7102c3244cd7f94316f069e5e60d4b2dc01597f645c89cf0753b",
+      "bootstrap/lib/json/navigation.oil": "8954a297c2c882fbfda118d5f2c15b52c230a5cf3f55d699c9bdd3a56796a22b",
+      "bootstrap/lib/json/parse.oil": "12a828f95ac2c315663b0d591733b291a69db9b3d899bc347e3de9f6d740a1bc",
+      "bootstrap/lib/json/strings.oil": "299792627700088be5faba74d81922c868ccad4d7cf374a48040f3e82d76c18e",
+      "bootstrap/lib/json/values.oil": "ed44576a2e9c86832cae306b76ac0fb3ed035efab11bf2104eb4a62f9a89b3c6",
+      "bootstrap/oil.oil": "222528d82fa91d5f8cfa295a5a305d80cef6d0246440fa2706a56cef7cc5f095",
+      "bootstrap/seeds/oil-linux-arm64": "e92cff7ee6da53ba45914e0ecc648f4399a996c67dd838771d5d5d80fbb09602",
+      "bootstrap/seeds/oil-linux-x64": "c1b96de12aed7896e0fb72784878d16391f7a7d6727d3875e2cfe0639a56d3e3",
+      "bootstrap/targets/macos/sha256.oil": "ab98270ecd082f74153b8d64d513b7dbdf405ced43941f8a7ffa11eb1be0c5f3",
+      "bootstrap/tools/ocheck/build.sh": "2028d28564d212f8e971191a6cc3859d230ea4526715f7b679408dd92675a783",
+      "bootstrap/tools/ocheck/builder.oil": "963fead853c19bfe593fdf61ff41f60c012d88c632352142bfd713ba219bf68c",
+      "bootstrap/tools/ocheck/checker.oil": "681a9fd4ad829c9a6984b8584dd1b38c68fdb8fb368d5ee13512c94dfa87607a",
+      "bootstrap/tools/ocheck/oneshot.oil": "463f20183bb26c08e023b28858ea1798973d0041017c74f76c59038711333343",
+      "bootstrap/tools/ocheck/prepare.oil": "00793b035b92b994b293ad0e1a5a1c10fb2a704b4120402ebec331ad1b4cc519",
+      "bootstrap/tools/ocheck/reuse.oil": "168747dbe51791431c1bd293847c02d6de7e086fb51cae7382a471893ce08eaa",
+      "bootstrap/tools/ocheck/single.oil": "7f1472f625f4876b3c365fcbc2bb3066d3411f6d3b991e7f7bea2f9b01cdc4ef",
+      "bootstrap/tools/oindex/buffer.oil": "2b1600ed69f103d3dfd531aa8fb244104fc793719130a5489493af088652916e",
+      "bootstrap/tools/oindex/declarations.oil": "6cde6f11b950564ca6b991e5c69a8cef29375e73e3761a789e83c591ad499920",
+      "bootstrap/tools/oindex/scan.oil": "07a7616d3656f307ccf3d4986ece8b5fbafe1cf37f239ccf4d52cf1e44893b10",
+      "bootstrap/tools/opack/build.sh": "2186bbcfb397fb218257b9efd7340cd2ec5d978863562f030072d819c9603269",
+      "bootstrap/tools/opack/imports.oil": "fc7754980da60f6ffd0b514531166ce2d5dc9664b5650bda89e20141022cc74e",
+      "bootstrap/tools/opack/main.oil": "1721ee57ec9f0a63bdee7427194a3b9fa73a41e261b30d5f8758462f39fd2395",
+      "bootstrap/tools/opack/manifest.oil": "3720001b548d82e029f7ea2b6200676a0ff076fcce8b2ed63c10284c1ea01153",
+      "bootstrap/tools/opack/order.oil": "6193b1505ca651801957f10c68b6fe8b6c7d275f61fd827dff30116e3dccf7a5",
+      "bootstrap/tools/oproject/baseline.oil": "a2a3ecfcd4ffd66ab8fc83d47f9803f6b0f06a8af8d91a72a594ca6c60d9906f",
+      "bootstrap/tools/oproject/cache.sh": "cc9c0437758d3e12eef6ab782e23d257c984a4176ac588cedf5c00860c1448b0",
+      "bootstrap/tools/oproject/oproject": "72982cdb8bc74886dff04f0fe7abfd1bec0076c96d8f1ae9f9c6bab97299cf01",
+      "bootstrap/tools/oproject/suite.oil": "bd6b127de742d49c436299877edb956ad23cd5658ea2ec198c2d01bc64a12774"
+    },
+    "checkers": {
+      "linux-x64": "6a12dc2c61ba678830658eed41fce75a9689d9a35f0704289a557bec7c6a4c02",
+      "linux-arm64": "65746e46843728265fa9210d18c9fb0cdf84a5f01388304da8af65d5446ea359"
+    }
+  },
+  "projects": {
+    "imported": [
+      {
+        "step": "cold",
+        "lock": "b3a86c2da7af9ce71cbe111a57cf9f3f8c68255f3edd432d4199e441878ed1fd",
+        "sourceBytes": 1319,
+        "checks": {
+          "linux-x64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1319,
+            "tokens": 285,
+            "tokenSlots": 385,
+            "imageBytes": 18444,
+            "reused": 0,
+            "diagnostics": []
+          },
+          "linux-arm64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1319,
+            "tokens": 285,
+            "tokenSlots": 385,
+            "imageBytes": 16504,
+            "reused": 0,
+            "diagnostics": []
+          }
+        },
+        "images": {
+          "linux-x64": "b27ba79bc356c5f391899751532e5e3df45c20b403046269bbfe3d03b33962a5",
+          "linux-arm64": "086c44aee9b020505f3be442b25a709570296d9a0bc633087056cc824412ca9b"
+        },
+        "stdout": "Remaining stock: 12\n",
+        "only": [
+          "test_remaining",
+          "test_exact_stock"
+        ],
+        "stage": "test",
+        "tests": [
+          {
+            "name": "test_exact_stock",
+            "file": "vendor/stock/order.oil",
+            "byte": 365,
+            "line": 16,
+            "column": 4,
+            "ok": true
+          },
+          {
+            "name": "test_remaining",
+            "file": "src/main.oil",
+            "byte": 247,
+            "line": 10,
+            "column": 4,
+            "ok": true
+          }
+        ],
+        "message": null,
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": false
+        },
+        "full": {
+          "failed": [],
+          "missing": []
+        }
+      },
+      {
+        "step": "resize-pack",
+        "lock": "1b18e494a8ab26fa90983100efe006bdf626d75c2217536778efd24a6d1e6819",
+        "sourceBytes": 1319,
+        "checks": {
+          "linux-x64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1319,
+            "tokens": 285,
+            "tokenSlots": 385,
+            "imageBytes": 18444,
+            "reused": 0,
+            "diagnostics": []
+          },
+          "linux-arm64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1319,
+            "tokens": 285,
+            "tokenSlots": 385,
+            "imageBytes": 16504,
+            "reused": 0,
+            "diagnostics": []
+          }
+        },
+        "images": {
+          "linux-x64": "9b00f07cc46f21c672da008247bc6b1ca29dbbfe98f8a3e62ce5ad0db82c747a",
+          "linux-arm64": "f4864c1e608b1a952e92536d21039cd82085b967d2401203a714180186443d44"
+        },
+        "stdout": "Remaining stock: 10\n",
+        "only": [
+          "test_remaining",
+          "test_exact_stock"
+        ],
+        "stage": "test",
+        "tests": [
+          {
+            "name": "test_exact_stock",
+            "file": "vendor/stock/order.oil",
+            "byte": 365,
+            "line": 16,
+            "column": 4,
+            "ok": true
+          },
+          {
+            "name": "test_remaining",
+            "file": "src/main.oil",
+            "byte": 247,
+            "line": 10,
+            "column": 4,
+            "ok": false,
+            "diagnostic": {
+              "code": "E081",
+              "message": "test returned false"
+            }
+          }
+        ],
+        "message": null,
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": false
+        },
+        "full": {
+          "failed": [
+            "test_remaining"
+          ],
+          "missing": []
+        }
+      },
+      {
+        "step": "move-expectation",
+        "lock": "58e4d231088083180e48a83e0242e2c50f205353ff1ced353420f314b13cac22",
+        "sourceBytes": 1319,
+        "checks": {
+          "linux-x64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1319,
+            "tokens": 285,
+            "tokenSlots": 385,
+            "imageBytes": 18444,
+            "reused": 0,
+            "diagnostics": []
+          },
+          "linux-arm64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1319,
+            "tokens": 285,
+            "tokenSlots": 385,
+            "imageBytes": 16504,
+            "reused": 0,
+            "diagnostics": []
+          }
+        },
+        "images": {
+          "linux-x64": "2637d1f6cc7b496c03fd49111491a41ecc02ab74ba434deaa69fc7447d3350cb",
+          "linux-arm64": "2e1d5f689ee3abaf51e48a1fdedb7e9ab8135fd4c5ba3bedfca75871a3792442"
+        },
+        "stdout": "Remaining stock: 10\n",
+        "only": [
+          "test_remaining",
+          "test_exact_stock"
+        ],
+        "stage": "test",
+        "tests": [
+          {
+            "name": "test_exact_stock",
+            "file": "vendor/stock/order.oil",
+            "byte": 365,
+            "line": 16,
+            "column": 4,
+            "ok": true
+          },
+          {
+            "name": "test_remaining",
+            "file": "src/main.oil",
+            "byte": 247,
+            "line": 10,
+            "column": 4,
+            "ok": true
+          }
+        ],
+        "message": null,
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": false
+        },
+        "full": {
+          "failed": [],
+          "missing": []
+        }
+      },
+      {
+        "step": "over-limit",
+        "lock": "705a489fe00fd0c17bfdddfb152d3118200f69991ee175882d2d900f7027754e",
+        "sourceBytes": 1320,
+        "checks": {
+          "linux-x64": {
+            "schema": "oil.check.v1",
+            "ok": false,
+            "diagnostics": [
+              {
+                "code": "range",
+                "message": "constant outside declared range",
+                "file": "src/main.oil",
+                "byte": 20,
+                "combinedByte": 979,
+                "line": 3,
+                "column": 7
+              }
+            ]
+          },
+          "linux-arm64": {
+            "schema": "oil.check.v1",
+            "ok": false,
+            "diagnostics": [
+              {
+                "code": "range",
+                "message": "constant outside declared range",
+                "file": "src/main.oil",
+                "byte": 20,
+                "combinedByte": 979,
+                "line": 3,
+                "column": 7
+              }
+            ]
+          }
+        },
+        "images": {
+          "linux-x64": null,
+          "linux-arm64": null
+        },
+        "stdout": null,
+        "only": [
+          "test_remaining",
+          "test_exact_stock"
+        ],
+        "stage": "check",
+        "tests": null,
+        "message": "compiler rejected project",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": null
+        },
+        "full": null
+      },
+      {
+        "step": "repeat-error",
+        "lock": "705a489fe00fd0c17bfdddfb152d3118200f69991ee175882d2d900f7027754e",
+        "sourceBytes": 1320,
+        "checks": {
+          "linux-x64": {
+            "schema": "oil.check.v1",
+            "ok": false,
+            "diagnostics": [
+              {
+                "code": "range",
+                "message": "constant outside declared range",
+                "file": "src/main.oil",
+                "byte": 20,
+                "combinedByte": 979,
+                "line": 3,
+                "column": 7
+              }
+            ]
+          },
+          "linux-arm64": {
+            "schema": "oil.check.v1",
+            "ok": false,
+            "diagnostics": [
+              {
+                "code": "range",
+                "message": "constant outside declared range",
+                "file": "src/main.oil",
+                "byte": 20,
+                "combinedByte": 979,
+                "line": 3,
+                "column": 7
+              }
+            ]
+          }
+        },
+        "images": {
+          "linux-x64": null,
+          "linux-arm64": null
+        },
+        "stdout": null,
+        "only": [
+          "test_remaining",
+          "test_exact_stock"
+        ],
+        "stage": "check",
+        "tests": null,
+        "message": "compiler rejected project",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": null
+        },
+        "full": null
+      },
+      {
+        "step": "restore",
+        "lock": "b3a86c2da7af9ce71cbe111a57cf9f3f8c68255f3edd432d4199e441878ed1fd",
+        "sourceBytes": 1319,
+        "checks": {
+          "linux-x64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1319,
+            "tokens": 285,
+            "tokenSlots": 385,
+            "imageBytes": 18444,
+            "reused": 0,
+            "diagnostics": []
+          },
+          "linux-arm64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1319,
+            "tokens": 285,
+            "tokenSlots": 385,
+            "imageBytes": 16504,
+            "reused": 0,
+            "diagnostics": []
+          }
+        },
+        "images": {
+          "linux-x64": "b27ba79bc356c5f391899751532e5e3df45c20b403046269bbfe3d03b33962a5",
+          "linux-arm64": "086c44aee9b020505f3be442b25a709570296d9a0bc633087056cc824412ca9b"
+        },
+        "stdout": "Remaining stock: 12\n",
+        "only": [
+          "test_remaining",
+          "test_exact_stock"
+        ],
+        "stage": "test",
+        "tests": [
+          {
+            "name": "test_exact_stock",
+            "file": "vendor/stock/order.oil",
+            "byte": 365,
+            "line": 16,
+            "column": 4,
+            "ok": true
+          },
+          {
+            "name": "test_remaining",
+            "file": "src/main.oil",
+            "byte": 247,
+            "line": 10,
+            "column": 4,
+            "ok": true
+          }
+        ],
+        "message": null,
+        "cache": {
+          "check": true,
+          "build": true,
+          "test": true,
+          "runner": true
+        },
+        "full": {
+          "failed": [],
+          "missing": []
+        }
+      }
+    ],
+    "membership": [
+      {
+        "step": "cold",
+        "lock": "50b60fbc27c240ea5846e5ba635d21de5866285a53b3db4ac77de89e2926feb5",
+        "sourceBytes": 1231,
+        "checks": {
+          "linux-x64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1231,
+            "tokens": 262,
+            "tokenSlots": 362,
+            "imageBytes": 18444,
+            "reused": 0,
+            "diagnostics": []
+          },
+          "linux-arm64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1231,
+            "tokens": 262,
+            "tokenSlots": 362,
+            "imageBytes": 16504,
+            "reused": 0,
+            "diagnostics": []
+          }
+        },
+        "images": {
+          "linux-x64": "b27ba79bc356c5f391899751532e5e3df45c20b403046269bbfe3d03b33962a5",
+          "linux-arm64": "086c44aee9b020505f3be442b25a709570296d9a0bc633087056cc824412ca9b"
+        },
+        "stdout": "Remaining stock: 12\n",
+        "only": [
+          "test_remaining",
+          "test_exact_stock"
+        ],
+        "stage": "test",
+        "tests": [
+          {
+            "name": "test_exact_stock",
+            "file": "vendor/stock/order.oil",
+            "byte": 365,
+            "line": 16,
+            "column": 4,
+            "ok": true
+          },
+          {
+            "name": "test_remaining",
+            "file": "src/main.oil",
+            "byte": 193,
+            "line": 9,
+            "column": 4,
+            "ok": true
+          }
+        ],
+        "message": null,
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": false
+        },
+        "full": {
+          "failed": [],
+          "missing": []
+        }
+      },
+      {
+        "step": "warm",
+        "lock": "50b60fbc27c240ea5846e5ba635d21de5866285a53b3db4ac77de89e2926feb5",
+        "sourceBytes": 1231,
+        "checks": {
+          "linux-x64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1231,
+            "tokens": 262,
+            "tokenSlots": 362,
+            "imageBytes": 18444,
+            "reused": 0,
+            "diagnostics": []
+          },
+          "linux-arm64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1231,
+            "tokens": 262,
+            "tokenSlots": 362,
+            "imageBytes": 16504,
+            "reused": 0,
+            "diagnostics": []
+          }
+        },
+        "images": {
+          "linux-x64": "b27ba79bc356c5f391899751532e5e3df45c20b403046269bbfe3d03b33962a5",
+          "linux-arm64": "086c44aee9b020505f3be442b25a709570296d9a0bc633087056cc824412ca9b"
+        },
+        "stdout": "Remaining stock: 12\n",
+        "only": [
+          "test_remaining",
+          "test_exact_stock"
+        ],
+        "stage": "test",
+        "tests": [
+          {
+            "name": "test_exact_stock",
+            "file": "vendor/stock/order.oil",
+            "byte": 365,
+            "line": 16,
+            "column": 4,
+            "ok": true
+          },
+          {
+            "name": "test_remaining",
+            "file": "src/main.oil",
+            "byte": 193,
+            "line": 9,
+            "column": 4,
+            "ok": true
+          }
+        ],
+        "message": null,
+        "cache": {
+          "check": true,
+          "build": true,
+          "test": true,
+          "runner": true
+        },
+        "full": null
+      },
+      {
+        "step": "rename",
+        "lock": "94841be4068bf99efc50f37b6f4acac08db3ca6aac4c783832940a0872b79466",
+        "sourceBytes": 1231,
+        "checks": {
+          "linux-x64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1231,
+            "tokens": 262,
+            "tokenSlots": 362,
+            "imageBytes": 18444,
+            "reused": 0,
+            "diagnostics": []
+          },
+          "linux-arm64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1231,
+            "tokens": 262,
+            "tokenSlots": 362,
+            "imageBytes": 16504,
+            "reused": 0,
+            "diagnostics": []
+          }
+        },
+        "images": {
+          "linux-x64": "b27ba79bc356c5f391899751532e5e3df45c20b403046269bbfe3d03b33962a5",
+          "linux-arm64": "086c44aee9b020505f3be442b25a709570296d9a0bc633087056cc824412ca9b"
+        },
+        "stdout": "Remaining stock: 12\n",
+        "only": [
+          "test_remaining",
+          "test_exact_stock"
+        ],
+        "stage": "discover",
+        "tests": null,
+        "message": "unknown test: test_remaining",
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": null,
+          "runner": null
+        },
+        "full": {
+          "failed": [],
+          "missing": [
+            "test_remaining"
+          ]
+        }
+      },
+      {
+        "step": "retarget",
+        "lock": "94841be4068bf99efc50f37b6f4acac08db3ca6aac4c783832940a0872b79466",
+        "sourceBytes": 1231,
+        "checks": {
+          "linux-x64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1231,
+            "tokens": 262,
+            "tokenSlots": 362,
+            "imageBytes": 18444,
+            "reused": 0,
+            "diagnostics": []
+          },
+          "linux-arm64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1231,
+            "tokens": 262,
+            "tokenSlots": 362,
+            "imageBytes": 16504,
+            "reused": 0,
+            "diagnostics": []
+          }
+        },
+        "images": {
+          "linux-x64": "b27ba79bc356c5f391899751532e5e3df45c20b403046269bbfe3d03b33962a5",
+          "linux-arm64": "086c44aee9b020505f3be442b25a709570296d9a0bc633087056cc824412ca9b"
+        },
+        "stdout": "Remaining stock: 12\n",
+        "only": [
+          "test_inventory",
+          "test_exact_stock"
+        ],
+        "stage": "test",
+        "tests": [
+          {
+            "name": "test_exact_stock",
+            "file": "vendor/stock/order.oil",
+            "byte": 365,
+            "line": 16,
+            "column": 4,
+            "ok": true
+          },
+          {
+            "name": "test_inventory",
+            "file": "src/main.oil",
+            "byte": 193,
+            "line": 9,
+            "column": 4,
+            "ok": true
+          }
+        ],
+        "message": null,
+        "cache": {
+          "check": true,
+          "build": true,
+          "test": false,
+          "runner": false
+        },
+        "full": null
+      },
+      {
+        "step": "invalid-signature",
+        "lock": "d12cedda156b44e4e838ee01d45f4d5bd804d3d9464eacbc83ca96bc6b5255f9",
+        "sourceBytes": 1235,
+        "checks": {
+          "linux-x64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1235,
+            "tokens": 265,
+            "tokenSlots": 365,
+            "imageBytes": 18444,
+            "reused": 0,
+            "diagnostics": []
+          },
+          "linux-arm64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1235,
+            "tokens": 265,
+            "tokenSlots": 365,
+            "imageBytes": 16504,
+            "reused": 0,
+            "diagnostics": []
+          }
+        },
+        "images": {
+          "linux-x64": "974f2273cace9457bfe6026c600e7017030c5a2a50e270e68cfed2bddcb93d86",
+          "linux-arm64": "ca9eb21ce6de053721c17958af62fef598d9ff0d53a95659605f6f90c811571f"
+        },
+        "stdout": "Remaining stock: 12\n",
+        "only": [
+          "test_inventory",
+          "test_exact_stock"
+        ],
+        "stage": "test",
+        "tests": [
+          {
+            "name": "test_exact_stock",
+            "file": "vendor/stock/order.oil",
+            "byte": 365,
+            "line": 16,
+            "column": 4,
+            "ok": true
+          },
+          {
+            "name": "test_inventory",
+            "file": "src/main.oil",
+            "byte": 193,
+            "line": 9,
+            "column": 4,
+            "ok": false,
+            "diagnostic": {
+              "code": "E080",
+              "message": "expected a pure test with no parameters returning bool"
+            }
+          }
+        ],
+        "message": null,
+        "cache": {
+          "check": false,
+          "build": false,
+          "test": false,
+          "runner": null
+        },
+        "full": null
+      },
+      {
+        "step": "repeat-invalid",
+        "lock": "d12cedda156b44e4e838ee01d45f4d5bd804d3d9464eacbc83ca96bc6b5255f9",
+        "sourceBytes": 1235,
+        "checks": {
+          "linux-x64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1235,
+            "tokens": 265,
+            "tokenSlots": 365,
+            "imageBytes": 18444,
+            "reused": 0,
+            "diagnostics": []
+          },
+          "linux-arm64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1235,
+            "tokens": 265,
+            "tokenSlots": 365,
+            "imageBytes": 16504,
+            "reused": 0,
+            "diagnostics": []
+          }
+        },
+        "images": {
+          "linux-x64": "974f2273cace9457bfe6026c600e7017030c5a2a50e270e68cfed2bddcb93d86",
+          "linux-arm64": "ca9eb21ce6de053721c17958af62fef598d9ff0d53a95659605f6f90c811571f"
+        },
+        "stdout": "Remaining stock: 12\n",
+        "only": [
+          "test_inventory",
+          "test_exact_stock"
+        ],
+        "stage": "test",
+        "tests": [
+          {
+            "name": "test_exact_stock",
+            "file": "vendor/stock/order.oil",
+            "byte": 365,
+            "line": 16,
+            "column": 4,
+            "ok": true
+          },
+          {
+            "name": "test_inventory",
+            "file": "src/main.oil",
+            "byte": 193,
+            "line": 9,
+            "column": 4,
+            "ok": false,
+            "diagnostic": {
+              "code": "E080",
+              "message": "expected a pure test with no parameters returning bool"
+            }
+          }
+        ],
+        "message": null,
+        "cache": {
+          "check": true,
+          "build": true,
+          "test": true,
+          "runner": null
+        },
+        "full": null
+      },
+      {
+        "step": "restore-signature",
+        "lock": "94841be4068bf99efc50f37b6f4acac08db3ca6aac4c783832940a0872b79466",
+        "sourceBytes": 1231,
+        "checks": {
+          "linux-x64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1231,
+            "tokens": 262,
+            "tokenSlots": 362,
+            "imageBytes": 18444,
+            "reused": 0,
+            "diagnostics": []
+          },
+          "linux-arm64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1231,
+            "tokens": 262,
+            "tokenSlots": 362,
+            "imageBytes": 16504,
+            "reused": 0,
+            "diagnostics": []
+          }
+        },
+        "images": {
+          "linux-x64": "b27ba79bc356c5f391899751532e5e3df45c20b403046269bbfe3d03b33962a5",
+          "linux-arm64": "086c44aee9b020505f3be442b25a709570296d9a0bc633087056cc824412ca9b"
+        },
+        "stdout": "Remaining stock: 12\n",
+        "only": [
+          "test_inventory",
+          "test_exact_stock"
+        ],
+        "stage": "test",
+        "tests": [
+          {
+            "name": "test_exact_stock",
+            "file": "vendor/stock/order.oil",
+            "byte": 365,
+            "line": 16,
+            "column": 4,
+            "ok": true
+          },
+          {
+            "name": "test_inventory",
+            "file": "src/main.oil",
+            "byte": 193,
+            "line": 9,
+            "column": 4,
+            "ok": true
+          }
+        ],
+        "message": null,
+        "cache": {
+          "check": true,
+          "build": true,
+          "test": true,
+          "runner": true
+        },
+        "full": null
+      },
+      {
+        "step": "restore-name",
+        "lock": "50b60fbc27c240ea5846e5ba635d21de5866285a53b3db4ac77de89e2926feb5",
+        "sourceBytes": 1231,
+        "checks": {
+          "linux-x64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1231,
+            "tokens": 262,
+            "tokenSlots": 362,
+            "imageBytes": 18444,
+            "reused": 0,
+            "diagnostics": []
+          },
+          "linux-arm64": {
+            "schema": "oil.check.v1",
+            "ok": true,
+            "count": 6,
+            "sourceBytes": 1231,
+            "tokens": 262,
+            "tokenSlots": 362,
+            "imageBytes": 16504,
+            "reused": 0,
+            "diagnostics": []
+          }
+        },
+        "images": {
+          "linux-x64": "b27ba79bc356c5f391899751532e5e3df45c20b403046269bbfe3d03b33962a5",
+          "linux-arm64": "086c44aee9b020505f3be442b25a709570296d9a0bc633087056cc824412ca9b"
+        },
+        "stdout": "Remaining stock: 12\n",
+        "only": [
+          "test_remaining",
+          "test_exact_stock"
+        ],
+        "stage": "test",
+        "tests": [
+          {
+            "name": "test_exact_stock",
+            "file": "vendor/stock/order.oil",
+            "byte": 365,
+            "line": 16,
+            "column": 4,
+            "ok": true
+          },
+          {
+            "name": "test_remaining",
+            "file": "src/main.oil",
+            "byte": 193,
+            "line": 9,
+            "column": 4,
+            "ok": true
+          }
+        ],
+        "message": null,
+        "cache": {
+          "check": true,
+          "build": true,
+          "test": true,
+          "runner": true
+        },
+        "full": {
+          "failed": [],
+          "missing": []
+        }
+      }
+    ]
+  },
+  "streams": {
+    "linux-x64": [
+      {
+        "step": "cold",
+        "bytes": 181,
+        "sha256": "e033347010043cc1f4aecbd7709d6948088abc69c4a100f331cb54692a443522",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":181,\"tokens\":88,\"tokenSlots\":188,\"imageBytes\":18054,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "repeat",
+        "bytes": 181,
+        "sha256": "e033347010043cc1f4aecbd7709d6948088abc69c4a100f331cb54692a443522",
+        "reused": 5,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":181,\"tokens\":88,\"tokenSlots\":188,\"imageBytes\":18054,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "grow-two",
+        "bytes": 185,
+        "sha256": "c38cfb7268d4886eb1982e5b484bce3988452ac936d01b54cad09396ccab38d0",
+        "reused": 3,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":18062,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "shrink-one",
+        "bytes": 183,
+        "sha256": "daf88ba7907f0f59fbecb53b2429f18e1f5395b947b304469660998069860729",
+        "reused": 4,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":183,\"tokens\":90,\"tokenSlots\":190,\"imageBytes\":18058,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "cancel-deltas",
+        "bytes": 183,
+        "sha256": "dd79ab51136eadda32bb0bfbdb8ce9f6bb1a183099b4722c16589d31c5f5b54c",
+        "reused": 3,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":183,\"tokens\":90,\"tokenSlots\":190,\"imageBytes\":18058,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "repeat-balanced",
+        "bytes": 183,
+        "sha256": "dd79ab51136eadda32bb0bfbdb8ce9f6bb1a183099b4722c16589d31c5f5b54c",
+        "reused": 5,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":183,\"tokens\":90,\"tokenSlots\":190,\"imageBytes\":18058,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "swap-back",
+        "bytes": 183,
+        "sha256": "daf88ba7907f0f59fbecb53b2429f18e1f5395b947b304469660998069860729",
+        "reused": 3,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":183,\"tokens\":90,\"tokenSlots\":190,\"imageBytes\":18058,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "shrink-other",
+        "bytes": 181,
+        "sha256": "e033347010043cc1f4aecbd7709d6948088abc69c4a100f331cb54692a443522",
+        "reused": 4,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":181,\"tokens\":88,\"tokenSlots\":188,\"imageBytes\":18054,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "widen-two",
+        "bytes": 183,
+        "sha256": "cd065b8e9fea0b320d4c25b3dd9859d7a70070be604a4fe857355a5c0efbe58a",
+        "reused": 3,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":183,\"tokens\":88,\"tokenSlots\":188,\"imageBytes\":18070,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "narrow-two",
+        "bytes": 181,
+        "sha256": "e033347010043cc1f4aecbd7709d6948088abc69c4a100f331cb54692a443522",
+        "reused": 3,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":181,\"tokens\":88,\"tokenSlots\":188,\"imageBytes\":18054,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "widen-one",
+        "bytes": 182,
+        "sha256": "0c1e193c7d22db56a4a87a72670cb4ee4c40495ba5613aa89d14722f39257fe3",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":182,\"tokens\":88,\"tokenSlots\":188,\"imageBytes\":18070,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "undo-width",
+        "bytes": 181,
+        "sha256": "e033347010043cc1f4aecbd7709d6948088abc69c4a100f331cb54692a443522",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":181,\"tokens\":88,\"tokenSlots\":188,\"imageBytes\":18054,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "late-zero",
+        "bytes": 185,
+        "sha256": "bbf95a37b408b033248a31c900f12c40a3e227052528c82c8be2342db2423ee4",
+        "reused": null,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":false,\"diagnostics\":[{\"code\":\"range\",\"message\":\"possible division by zero\",\"file\":\"src/main.oil\",\"byte\":181,\"combinedByte\":181,\"line\":5,\"column\":24}]}\n"
+      },
+      {
+        "step": "repair",
+        "bytes": 185,
+        "sha256": "c38cfb7268d4886eb1982e5b484bce3988452ac936d01b54cad09396ccab38d0",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":18062,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "repeat-repair",
+        "bytes": 185,
+        "sha256": "c38cfb7268d4886eb1982e5b484bce3988452ac936d01b54cad09396ccab38d0",
+        "reused": 5,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":18062,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "narrow-signature",
+        "bytes": 181,
+        "sha256": "d4e9b5821bc963c1f891198557077e1d25e4e8e705fa55d88810bc87543b1ac3",
+        "reused": null,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":false,\"diagnostics\":[{\"code\":\"range\",\"message\":\"argument outside declared range\",\"file\":\"src/main.oil\",\"byte\":30,\"combinedByte\":30,\"line\":1,\"column\":31}]}\n"
+      },
+      {
+        "step": "repair-caller",
+        "bytes": 181,
+        "sha256": "fd0492d89bf79c62b244531f5122103fb95005a0c7be8bfed4bd26463861c6bb",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":181,\"tokens\":88,\"tokenSlots\":188,\"imageBytes\":18054,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "repeat-caller",
+        "bytes": 181,
+        "sha256": "fd0492d89bf79c62b244531f5122103fb95005a0c7be8bfed4bd26463861c6bb",
+        "reused": 5,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":181,\"tokens\":88,\"tokenSlots\":188,\"imageBytes\":18054,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "widen-signature",
+        "bytes": 181,
+        "sha256": "e033347010043cc1f4aecbd7709d6948088abc69c4a100f331cb54692a443522",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":181,\"tokens\":88,\"tokenSlots\":188,\"imageBytes\":18054,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "regrow",
+        "bytes": 185,
+        "sha256": "c38cfb7268d4886eb1982e5b484bce3988452ac936d01b54cad09396ccab38d0",
+        "reused": 3,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":18062,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "change-test-body",
+        "bytes": 185,
+        "sha256": "87913f258ccd5c1a373344af8d5317ede628ac368c7f19b3621fb265b2d17acf",
+        "reused": 4,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":18062,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "rename-test",
+        "bytes": 185,
+        "sha256": "7b6b331b1ad2440ae9551fadc3abef47d529a086e17e5aa604091c302796b7be",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":18062,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "repeat-rename",
+        "bytes": 185,
+        "sha256": "7b6b331b1ad2440ae9551fadc3abef47d529a086e17e5aa604091c302796b7be",
+        "reused": 5,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":18062,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "parameterized-test",
+        "bytes": 189,
+        "sha256": "0224eb83efaeda0c49ef73c6a5341646b9dc3341774488bbe3c36ed9c7b8246b",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":189,\"tokens\":95,\"tokenSlots\":195,\"imageBytes\":18062,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "repeat-parameterized",
+        "bytes": 189,
+        "sha256": "0224eb83efaeda0c49ef73c6a5341646b9dc3341774488bbe3c36ed9c7b8246b",
+        "reused": 5,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":189,\"tokens\":95,\"tokenSlots\":195,\"imageBytes\":18062,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "restore-name",
+        "bytes": 185,
+        "sha256": "c38cfb7268d4886eb1982e5b484bce3988452ac936d01b54cad09396ccab38d0",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":18062,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "unknown-callee",
+        "bytes": 185,
+        "sha256": "4cffa33dbdcd5a3c72bc9fb4c2e4c8ff17fc68f1d7d1d08b09fbda5936353560",
+        "reused": null,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":false,\"diagnostics\":[{\"code\":\"name\",\"message\":\"unknown function\",\"file\":\"src/main.oil\",\"byte\":61,\"combinedByte\":61,\"line\":2,\"column\":27}]}\n"
+      },
+      {
+        "step": "repair-name",
+        "bytes": 185,
+        "sha256": "c38cfb7268d4886eb1982e5b484bce3988452ac936d01b54cad09396ccab38d0",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":18062,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "repeat-name",
+        "bytes": 185,
+        "sha256": "c38cfb7268d4886eb1982e5b484bce3988452ac936d01b54cad09396ccab38d0",
+        "reused": 5,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":18062,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "constant",
+        "bytes": 216,
+        "sha256": "f1729a34fcb2a6b083260a088be4cb3d58c79bbf9fe5c0aedf53b9de1098a5d5",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":216,\"tokens\":99,\"tokenSlots\":199,\"imageBytes\":18062,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "change-constant",
+        "bytes": 216,
+        "sha256": "5fdc70934b2ce8e56758e8fb5b2007bb6a03646f514beef5d5882a6a62fef372",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":216,\"tokens\":99,\"tokenSlots\":199,\"imageBytes\":18062,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "repeat-constant",
+        "bytes": 216,
+        "sha256": "5fdc70934b2ce8e56758e8fb5b2007bb6a03646f514beef5d5882a6a62fef372",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":216,\"tokens\":99,\"tokenSlots\":199,\"imageBytes\":18062,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "restore-eligible",
+        "bytes": 185,
+        "sha256": "c38cfb7268d4886eb1982e5b484bce3988452ac936d01b54cad09396ccab38d0",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":18062,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "warm-before-import",
+        "bytes": 185,
+        "sha256": "c38cfb7268d4886eb1982e5b484bce3988452ac936d01b54cad09396ccab38d0",
+        "reused": 5,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":18062,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "import",
+        "bytes": 361,
+        "sha256": "e0a48bb9f11dac678aacef569dad2a34d61b8b577d1f18bd848f57c6b950ea3e",
+        "reused": null,
+        "reference": "unsupported-import",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":false,\"diagnostics\":[{\"code\":\"check\",\"message\":\"ocheck does not support imports\",\"file\":\"src/main.oil\",\"byte\":0,\"combinedByte\":0,\"line\":1,\"column\":1}]}\n"
+      },
+      {
+        "step": "repeat-import",
+        "bytes": 361,
+        "sha256": "e0a48bb9f11dac678aacef569dad2a34d61b8b577d1f18bd848f57c6b950ea3e",
+        "reused": null,
+        "reference": "unsupported-import",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":false,\"diagnostics\":[{\"code\":\"check\",\"message\":\"ocheck does not support imports\",\"file\":\"src/main.oil\",\"byte\":0,\"combinedByte\":0,\"line\":1,\"column\":1}]}\n"
+      },
+      {
+        "step": "after-import",
+        "bytes": 185,
+        "sha256": "c38cfb7268d4886eb1982e5b484bce3988452ac936d01b54cad09396ccab38d0",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":18062,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "repeat-after-import",
+        "bytes": 185,
+        "sha256": "c38cfb7268d4886eb1982e5b484bce3988452ac936d01b54cad09396ccab38d0",
+        "reused": 5,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":18062,\"reused\":0,\"diagnostics\":[]}\n"
+      }
+    ],
+    "linux-arm64": [
+      {
+        "step": "cold",
+        "bytes": 181,
+        "sha256": "e033347010043cc1f4aecbd7709d6948088abc69c4a100f331cb54692a443522",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":181,\"tokens\":88,\"tokenSlots\":188,\"imageBytes\":16024,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "repeat",
+        "bytes": 181,
+        "sha256": "e033347010043cc1f4aecbd7709d6948088abc69c4a100f331cb54692a443522",
+        "reused": 5,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":181,\"tokens\":88,\"tokenSlots\":188,\"imageBytes\":16024,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "grow-two",
+        "bytes": 185,
+        "sha256": "c38cfb7268d4886eb1982e5b484bce3988452ac936d01b54cad09396ccab38d0",
+        "reused": 3,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":16032,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "shrink-one",
+        "bytes": 183,
+        "sha256": "daf88ba7907f0f59fbecb53b2429f18e1f5395b947b304469660998069860729",
+        "reused": 4,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":183,\"tokens\":90,\"tokenSlots\":190,\"imageBytes\":16028,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "cancel-deltas",
+        "bytes": 183,
+        "sha256": "dd79ab51136eadda32bb0bfbdb8ce9f6bb1a183099b4722c16589d31c5f5b54c",
+        "reused": 3,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":183,\"tokens\":90,\"tokenSlots\":190,\"imageBytes\":16028,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "repeat-balanced",
+        "bytes": 183,
+        "sha256": "dd79ab51136eadda32bb0bfbdb8ce9f6bb1a183099b4722c16589d31c5f5b54c",
+        "reused": 5,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":183,\"tokens\":90,\"tokenSlots\":190,\"imageBytes\":16028,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "swap-back",
+        "bytes": 183,
+        "sha256": "daf88ba7907f0f59fbecb53b2429f18e1f5395b947b304469660998069860729",
+        "reused": 3,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":183,\"tokens\":90,\"tokenSlots\":190,\"imageBytes\":16028,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "shrink-other",
+        "bytes": 181,
+        "sha256": "e033347010043cc1f4aecbd7709d6948088abc69c4a100f331cb54692a443522",
+        "reused": 4,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":181,\"tokens\":88,\"tokenSlots\":188,\"imageBytes\":16024,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "widen-two",
+        "bytes": 183,
+        "sha256": "cd065b8e9fea0b320d4c25b3dd9859d7a70070be604a4fe857355a5c0efbe58a",
+        "reused": 3,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":183,\"tokens\":88,\"tokenSlots\":188,\"imageBytes\":16048,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "narrow-two",
+        "bytes": 181,
+        "sha256": "e033347010043cc1f4aecbd7709d6948088abc69c4a100f331cb54692a443522",
+        "reused": 3,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":181,\"tokens\":88,\"tokenSlots\":188,\"imageBytes\":16024,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "widen-one",
+        "bytes": 182,
+        "sha256": "0c1e193c7d22db56a4a87a72670cb4ee4c40495ba5613aa89d14722f39257fe3",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":182,\"tokens\":88,\"tokenSlots\":188,\"imageBytes\":16048,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "undo-width",
+        "bytes": 181,
+        "sha256": "e033347010043cc1f4aecbd7709d6948088abc69c4a100f331cb54692a443522",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":181,\"tokens\":88,\"tokenSlots\":188,\"imageBytes\":16024,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "late-zero",
+        "bytes": 185,
+        "sha256": "bbf95a37b408b033248a31c900f12c40a3e227052528c82c8be2342db2423ee4",
+        "reused": null,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":false,\"diagnostics\":[{\"code\":\"range\",\"message\":\"possible division by zero\",\"file\":\"src/main.oil\",\"byte\":181,\"combinedByte\":181,\"line\":5,\"column\":24}]}\n"
+      },
+      {
+        "step": "repair",
+        "bytes": 185,
+        "sha256": "c38cfb7268d4886eb1982e5b484bce3988452ac936d01b54cad09396ccab38d0",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":16032,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "repeat-repair",
+        "bytes": 185,
+        "sha256": "c38cfb7268d4886eb1982e5b484bce3988452ac936d01b54cad09396ccab38d0",
+        "reused": 5,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":16032,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "narrow-signature",
+        "bytes": 181,
+        "sha256": "d4e9b5821bc963c1f891198557077e1d25e4e8e705fa55d88810bc87543b1ac3",
+        "reused": null,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":false,\"diagnostics\":[{\"code\":\"range\",\"message\":\"argument outside declared range\",\"file\":\"src/main.oil\",\"byte\":30,\"combinedByte\":30,\"line\":1,\"column\":31}]}\n"
+      },
+      {
+        "step": "repair-caller",
+        "bytes": 181,
+        "sha256": "fd0492d89bf79c62b244531f5122103fb95005a0c7be8bfed4bd26463861c6bb",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":181,\"tokens\":88,\"tokenSlots\":188,\"imageBytes\":16024,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "repeat-caller",
+        "bytes": 181,
+        "sha256": "fd0492d89bf79c62b244531f5122103fb95005a0c7be8bfed4bd26463861c6bb",
+        "reused": 5,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":181,\"tokens\":88,\"tokenSlots\":188,\"imageBytes\":16024,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "widen-signature",
+        "bytes": 181,
+        "sha256": "e033347010043cc1f4aecbd7709d6948088abc69c4a100f331cb54692a443522",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":181,\"tokens\":88,\"tokenSlots\":188,\"imageBytes\":16024,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "regrow",
+        "bytes": 185,
+        "sha256": "c38cfb7268d4886eb1982e5b484bce3988452ac936d01b54cad09396ccab38d0",
+        "reused": 3,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":16032,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "change-test-body",
+        "bytes": 185,
+        "sha256": "87913f258ccd5c1a373344af8d5317ede628ac368c7f19b3621fb265b2d17acf",
+        "reused": 4,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":16032,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "rename-test",
+        "bytes": 185,
+        "sha256": "7b6b331b1ad2440ae9551fadc3abef47d529a086e17e5aa604091c302796b7be",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":16032,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "repeat-rename",
+        "bytes": 185,
+        "sha256": "7b6b331b1ad2440ae9551fadc3abef47d529a086e17e5aa604091c302796b7be",
+        "reused": 5,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":16032,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "parameterized-test",
+        "bytes": 189,
+        "sha256": "0224eb83efaeda0c49ef73c6a5341646b9dc3341774488bbe3c36ed9c7b8246b",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":189,\"tokens\":95,\"tokenSlots\":195,\"imageBytes\":16032,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "repeat-parameterized",
+        "bytes": 189,
+        "sha256": "0224eb83efaeda0c49ef73c6a5341646b9dc3341774488bbe3c36ed9c7b8246b",
+        "reused": 5,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":189,\"tokens\":95,\"tokenSlots\":195,\"imageBytes\":16032,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "restore-name",
+        "bytes": 185,
+        "sha256": "c38cfb7268d4886eb1982e5b484bce3988452ac936d01b54cad09396ccab38d0",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":16032,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "unknown-callee",
+        "bytes": 185,
+        "sha256": "4cffa33dbdcd5a3c72bc9fb4c2e4c8ff17fc68f1d7d1d08b09fbda5936353560",
+        "reused": null,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":false,\"diagnostics\":[{\"code\":\"name\",\"message\":\"unknown function\",\"file\":\"src/main.oil\",\"byte\":61,\"combinedByte\":61,\"line\":2,\"column\":27}]}\n"
+      },
+      {
+        "step": "repair-name",
+        "bytes": 185,
+        "sha256": "c38cfb7268d4886eb1982e5b484bce3988452ac936d01b54cad09396ccab38d0",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":16032,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "repeat-name",
+        "bytes": 185,
+        "sha256": "c38cfb7268d4886eb1982e5b484bce3988452ac936d01b54cad09396ccab38d0",
+        "reused": 5,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":16032,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "constant",
+        "bytes": 216,
+        "sha256": "f1729a34fcb2a6b083260a088be4cb3d58c79bbf9fe5c0aedf53b9de1098a5d5",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":216,\"tokens\":99,\"tokenSlots\":199,\"imageBytes\":16032,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "change-constant",
+        "bytes": 216,
+        "sha256": "5fdc70934b2ce8e56758e8fb5b2007bb6a03646f514beef5d5882a6a62fef372",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":216,\"tokens\":99,\"tokenSlots\":199,\"imageBytes\":16032,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "repeat-constant",
+        "bytes": 216,
+        "sha256": "5fdc70934b2ce8e56758e8fb5b2007bb6a03646f514beef5d5882a6a62fef372",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":216,\"tokens\":99,\"tokenSlots\":199,\"imageBytes\":16032,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "restore-eligible",
+        "bytes": 185,
+        "sha256": "c38cfb7268d4886eb1982e5b484bce3988452ac936d01b54cad09396ccab38d0",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":16032,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "warm-before-import",
+        "bytes": 185,
+        "sha256": "c38cfb7268d4886eb1982e5b484bce3988452ac936d01b54cad09396ccab38d0",
+        "reused": 5,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":16032,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "import",
+        "bytes": 361,
+        "sha256": "e0a48bb9f11dac678aacef569dad2a34d61b8b577d1f18bd848f57c6b950ea3e",
+        "reused": null,
+        "reference": "unsupported-import",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":false,\"diagnostics\":[{\"code\":\"check\",\"message\":\"ocheck does not support imports\",\"file\":\"src/main.oil\",\"byte\":0,\"combinedByte\":0,\"line\":1,\"column\":1}]}\n"
+      },
+      {
+        "step": "repeat-import",
+        "bytes": 361,
+        "sha256": "e0a48bb9f11dac678aacef569dad2a34d61b8b577d1f18bd848f57c6b950ea3e",
+        "reused": null,
+        "reference": "unsupported-import",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":false,\"diagnostics\":[{\"code\":\"check\",\"message\":\"ocheck does not support imports\",\"file\":\"src/main.oil\",\"byte\":0,\"combinedByte\":0,\"line\":1,\"column\":1}]}\n"
+      },
+      {
+        "step": "after-import",
+        "bytes": 185,
+        "sha256": "c38cfb7268d4886eb1982e5b484bce3988452ac936d01b54cad09396ccab38d0",
+        "reused": 0,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":16032,\"reused\":0,\"diagnostics\":[]}\n"
+      },
+      {
+        "step": "repeat-after-import",
+        "bytes": 185,
+        "sha256": "c38cfb7268d4886eb1982e5b484bce3988452ac936d01b54cad09396ccab38d0",
+        "reused": 5,
+        "reference": "seed",
+        "response": "{\"schema\":\"oil.check.v1\",\"ok\":true,\"count\":5,\"sourceBytes\":185,\"tokens\":92,\"tokenSlots\":192,\"imageBytes\":16032,\"reused\":0,\"diagnostics\":[]}\n"
+      }
+    ]
+  }
+}
