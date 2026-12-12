@@ -5,6 +5,11 @@ from string import Template
 
 HERE = Path(__file__).resolve().parent
 MAX = 2**64 - 1
+PAYLOADS = [
+    ("u64", "0", str(MAX), "x", "0", str(MAX)),
+    ("bool", "false", "true", 'if x { "true" } else { "false" }', "false", "true"),
+    ("bytes", '""', '"ready"', "x", "", "ready"),
+]
 
 
 def unwrap(source):
@@ -18,15 +23,12 @@ def unwrap(source):
 
 
 def lookups():
-    indices = (0, 1, 2, 3, 2**63, MAX)
+    # Truncating these misses could turn them into absence or a present value.
+    indices = (0, 1, 2, 3, 2**32 + 1, 2**63 - 1, 2**63, 2**63 + 2, 2**63 + 3, MAX)
     pairs = list(product(indices, repeat=2))
     calls = "\n    ".join(f"check({i}, {j});" for i, j in pairs)
     template = Template((HERE / "lookup.oil.in").read_text())
-    for kind, low, high, display, small, large in [
-        ("u64", "0", str(MAX), "x", "0", str(MAX)),
-        ("bool", "false", "true", 'if x { "true" } else { "false" }', "false", "true"),
-        ("bytes", '""', '"ready"', "x", "", "ready"),
-    ]:
+    for kind, low, high, display, small, large in PAYLOADS:
         control = template.substitute(kind=kind, low=low, high=high, display=display, calls=calls)
         values = {1: "none", 2: f"[{small}]", 3: f"[{large}]"}
         lines = []
@@ -46,40 +48,63 @@ def lookups():
         yield kind, control, "".join(lines).encode()
 
 
-def slots():
+def slots(kind, low, high, display, small, large):
     # 8 two-word payloads fill the argument budget. The outer result tags
     # count only toward live slots, so 24 + 13 * 3 + 1 = 64 at the call.
     params = ", ".join(f"r{i}: result<Entry, u64>" for i in range(8))
     copies = "\n    ".join(f"let c{i} = c{i - 1};" for i in range(1, 13))
-    return f"""record Entry(item: option<u64>);
+    # Rotate every state through every parameter, including the one copied
+    # to the end of the frame. Predict the output without executing Oil.
+    row = [
+        (f"ok(Entry(some({low})))", f"[{small}]"),
+        ("ok(Entry(none))", "none"),
+        ("err(0)", "miss 0"),
+        ("ok(Entry(some(37)))", "[37]") if kind == "u64" else ("err(1)", "miss 1"),
+        (f"err({MAX})", f"miss {MAX}"),
+        (f"err({2**63 + 2})", f"miss {2**63 + 2}"),
+        (f"err({2**63})", f"miss {2**63}"),
+        (f"ok(Entry(some({high})))", f"[{large}]"),
+    ]
+    calls, lines = [], []
+    for i in range(len(row)):
+        args = row[i:] + row[:i]
+        calls.append("full(" + ", ".join(expr for expr, _ in args) + ");")
+        lines.extend(expected for _, expected in reversed(args))
+        lines.append("42")
+    main = "\n    ".join(calls)
+    return f"""record Entry(item: option<{kind}>);
 
 fn show(r: result<Entry, u64>) -> unit needs {{ stdout }} {{
     match r {{
-        ok(slot) {{ match slot.item {{ none {{ print("none") }} some(x) {{ print(x) }} }} }}
+        ok(slot) {{ match slot.item {{
+            none {{ print("none") }}
+            some(x) {{ write("["); write({display}); print("]") }}
+        }} }}
         err(e) {{ write("miss "); print(e) }}
     }}
 }}
 
 fn full({params}) -> unit needs {{ stdout }} {{
+    let guard = 42;
     let c0 = r7;
     {copies}
-    let guard = 42;
     show(c12); show(r6); show(r5); show(r4);
     show(r3); show(r2); show(r1); show(r0);
     print(guard)
 }}
 
 fn main() -> unit needs {{ stdout }} {{
-    full(ok(Entry(some(0))), ok(Entry(none)), err(0), ok(Entry(some(37))),
-         err({MAX}), ok(Entry(none)), err(9223372036854775808), ok(Entry(some({MAX}))))
+    {main}
 }}
-""", f"{MAX}\nmiss 9223372036854775808\nnone\nmiss {MAX}\n37\nmiss 0\nnone\n0\n42\n".encode()
+""", ("\n".join(lines) + "\n").encode()
 
 
 def programs():
     yield from lookups()
-    yield "flow", (HERE / "flow.oil").read_text(), (HERE / "flow.out").read_bytes()
-    yield "slots", *slots()
+    for name in ("flow", "branches"):
+        yield name, (HERE / f"{name}.oil").read_text(), (HERE / f"{name}.out").read_bytes()
+    for payload in PAYLOADS:
+        yield "slots-" + payload[0], *slots(*payload)
 
 
 DROP = "discarded result (use it on every path or bind with let _discard_REASON)"
@@ -139,11 +164,28 @@ def rejections(family, direct):
     arms = "match empty { ok(x) { empty } err(e) { flag(empty) }" + ("}@" if wasm else "@}")
     yield "match", report(arms), "match branches have different types"
     yield "fold", report("fold i in range(2) with a = empty { flag(a) }@"), "fold type changed"
-    yield ("arguments", edit("slots", "r7: result<option<u64>, u64>) -> unit needs { stdout } {",
-                             "r7: result<option<u64>, u64>, extra: bool) -> unit needs { stdout } @{"),
-           "too many argument slots")
-    yield ("locals", edit("slots", "let guard = 42;", "let guard = 42; let @extra = 0;"),
-           "too many local slots (limit 64)")
+
+    # Both sides of the if and both option arms ran in the unmodified program.
+    guard = {"native": "expected bool", "wasm": "expected bool condition", "pe": "if requires bool"}
+    yield "guard", edit("branches", "if use_right {", "if choice @{"), guard[family]
+    branch = edit("branches", "ok(a)", "side(left)")
+    yield "if-join", branch.replace("}\n    };", "@}\n    };"), "branches have different types"
+    arms = edit("branches", 'write("-"); ok(none)', 'write("-"); side(key)')
+    yield "match-join", arms.replace("};", "}@;" if wasm else "@};"), "match branches have different types"
+    # The preceding ✓ occupies three bytes on the diagnostic line.
+    left = "@ok(choice)" if wasm else "ok(@choice)"
+    right = "@err(b)" if wasm else "err(@b)"
+    yield "left-ok", edit("branches", "ok(a)", left), "result payload type mismatch"
+    yield "right-err", edit("branches", "ok(b)", right), "result payload type mismatch"
+
+    for kind, *_ in PAYLOADS:
+        name = "slots-" + kind
+        last = f"r7: result<option<{kind}>, u64>"
+        yield ("arguments-" + kind, edit(name, last + ") -> unit needs { stdout } {",
+                                         last + ", extra: bool) -> unit needs { stdout } @{"),
+               "too many argument slots")
+        yield ("locals-" + kind, edit(name, "let c12 = c11;", "let c12 = c11; let @extra = 0;"),
+               "too many local slots (limit 64)")
     call = "lookup(@i)" if pe else "@lookup(i)"
     yield ("effect", edit("bool", "needs { stdout } {\n    let original = lookup(i)",
                           "{\n    let original = " + call), "missing effect for helper call" if pe else "missing effect")

@@ -1,0 +1,66 @@
+record Side(item: option<bool>);
+record Text(item: option<bytes>);
+
+fn side(i: u64) -> result<Side, u64> {
+    if i == 1 { ok(Side(none)) } else {
+        if i == 2 { ok(Side(some(false))) } else {
+            if i == 3 { ok(Side(some(true))) } else { err(i) }
+        }
+    }
+}
+
+fn row(i: u64) -> result<Text, u64> needs { stdout } {
+    write(i);
+    if i == 1 { ok(Text(none)) } else {
+        if i == 2 { ok(Text(some(""))) } else {
+            if i == 3 { ok(Text(some("ready"))) } else { err(i) }
+        }
+    }
+}
+
+// A failed side exits pick. A failed row exits just the selected arm.
+fn pick(key: u64, left: u64, right: u64) -> result<Text, u64> needs { stdout } {
+    let choice = try side(key);
+    let selected: result<Text, u64> = match choice.item {
+        none { write("-"); ok(Text(none)) }
+        some(use_right) {
+            if use_right {
+                write("R");
+                let b = try row(right);
+                write("✓"); ok(b)
+            } else {
+                write("L");
+                let a = try row(left);
+                write("✓"); ok(a)
+            }
+        }
+    };
+    write("=");
+    selected
+}
+
+fn show(r: result<Text, u64>) -> unit needs { stdout } {
+    match r {
+        err(e) { write("!"); print(e) }
+        ok(v) { match v.item {
+            none { print("none") }
+            some(s) { write("["); write(s); print("]") }
+        } }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    show(pick(0, 2, 3));
+    show(pick(18446744073709551615, 2, 3));
+    show(pick(1, 0, 18446744073709551615));
+    show(pick(2, 1, 2));
+    show(pick(3, 1, 2));
+    show(pick(2, 2, 1));
+    show(pick(3, 2, 1));
+    show(pick(2, 3, 0));
+    show(pick(3, 0, 3));
+    show(pick(2, 0, 3));
+    show(pick(3, 2, 18446744073709551615));
+    show(pick(2, 9223372036854775810, 0));
+    show(pick(3, 18446744073709551615, 4294967297))
+}
