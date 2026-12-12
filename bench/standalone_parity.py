@@ -12,6 +12,8 @@ Exit 0 means all selected cases match, 1 indicates differences and 2 means
 there are invalid inputs or incomplete observations. With --baseline, exit 1
 means new differences or changed Oil failures. Use matching targets, filters,
 native binaries and fixture sets. Oil and its self-hosted compiler may change.
+For search fixtures, a temporary root inside a repository or under ignore rules
+is replaced with a clean system temporary directory. Builds still use TMPDIR.
 """
 
 import argparse
@@ -41,6 +43,7 @@ sha = freestanding.run.sha
 PEERS = {"ogrep": "rg", "ofd": "fd", "odu": "du", "ojq": "jq", "oawk": "gawk"}
 ENV = {"LC_ALL": "C", "PATH": os.environ["PATH"], "HOME": "/nonexistent", "TZ": "UTC"}
 PREVIEW = 200
+SEARCH_POLICY = "outside repository and ignore rules"
 
 
 @dataclass(frozen=True)
@@ -220,9 +223,35 @@ def execute(command, spec, root, env=ENV, *, timeout=TIMEOUT, limit=PIPE_LIMIT):
         return Capture(None, stderr=str(exc).encode(), error="exec-error")
 
 
-def experiment(case, reference, command, env=ENV):
+def fixture_parent(tools):
+    # Both fd and rg inspect parent directories. In particular, a .git
+    # ancestor activates .gitignore inside nominally non-repository fixtures.
+    preferred = Path(tempfile.gettempdir()).resolve()
+    if "ofd" not in tools and "ogrep" not in tools:
+        return preferred
+    markers = {".git", ".gitignore", ".ignore"}
+    if "ofd" in tools:
+        markers.add(".fdignore")
+    if "ogrep" in tools:
+        markers.add(".rgignore")
+    for candidate in (preferred, Path("/tmp").resolve()):
+        if not any(
+            (ancestor / name).exists()
+            for ancestor in (candidate, *candidate.parents)
+            for name in markers
+        ):
+            if candidate != preferred:
+                print(
+                    "Using /tmp for cases to avoid inherited repository or ignore rules",
+                    file=sys.stderr,
+                )
+            return candidate
+    raise ValueError("search fixtures require TMPDIR outside repositories and ignore rules")
+
+
+def experiment(case, reference, command, env=ENV, *, parent=None):
     """Run the original argv and stdin in the same fresh tree as the native peer."""
-    with tempfile.TemporaryDirectory(prefix="oil-conformance-") as folder:
+    with tempfile.TemporaryDirectory(prefix="oil-conformance-", dir=parent) as folder:
         root = Path(folder)
         try:
             fixtures.prepare(root, case.spec)
@@ -360,6 +389,7 @@ def summary(rows):
 def measure(target=HOST, only=(), pattern="", qemu=None):
     cases, groups = select(only, pattern)
     tools = sorted({case.tool for case in cases})
+    parent = fixture_parent(tools)
     prefix, env, engine = runner(target, qemu)
     references = {}
     paths = {}
@@ -381,13 +411,18 @@ def measure(target=HOST, only=(), pattern="", qemu=None):
                 rows.append(compare(case, missing[tool], None))
             else:
                 # Use the exact path hashed above even after chdir into the fixture.
-                rows.append(experiment(case, paths[tool], [*prefix, root / target / tool], env))
+                rows.append(
+                    experiment(
+                        case, paths[tool], [*prefix, root / target / tool], env, parent=parent
+                    )
+                )
     return {
         "schema": SCHEMA,
         "target": target,
         "runner": engine,
         "limits": LIMITS.copy(),
         "selection": {"tools": sorted(only), "case": pattern},
+        "search_fixtures": SEARCH_POLICY,
         "fixtures_sha256": sha(Path(fixtures.__file__).read_bytes()),
         "groups": groups,
         "references": references,
@@ -447,6 +482,7 @@ def validate(report, *, current=True):
     """Check all fixture and result invariants. Never run commands from a report."""
     target = report["target"]
     require(report["schema"] == SCHEMA and target in (HOST, ARM), "incompatible report")
+    require(report.get("search_fixtures") == SEARCH_POLICY, "unverified search fixture isolation")
     require(report["limits"] == LIMITS, "measurement limits changed")
     require(
         report["fixtures_sha256"] == sha(Path(fixtures.__file__).read_bytes()),

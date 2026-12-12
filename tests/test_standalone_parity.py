@@ -458,5 +458,37 @@ class Gaps(unittest.TestCase):
         self.assertIn("1 more", text)
 
 
+class SearchIsolation(unittest.TestCase):
+    def test_parent_repository_and_ignore_rules_must_not_affect_search(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            local = root / "tmp"
+            local.mkdir()
+            with (
+                mock.patch.object(tempfile, "gettempdir", return_value=str(local)),
+                mock.patch("sys.stderr", new_callable=io.StringIO),
+            ):
+                self.assertEqual(parity.fixture_parent(["odu"]), local.resolve())
+                for marker, tool in [
+                    (".git", "ofd"),
+                    (".git", "ogrep"),
+                    (".ignore", "ofd"),
+                    (".rgignore", "ogrep"),
+                    (".fdignore", "ofd"),
+                ]:
+                    (root / marker).touch()
+                    self.assertEqual(parity.fixture_parent([tool]), Path("/tmp").resolve())
+                    (root / marker).unlink()
+                with (
+                    mock.patch.object(Path, "exists", return_value=True),
+                    self.assertRaisesRegex(ValueError, "TMPDIR"),
+                ):
+                    parity.fixture_parent(["ofd"])
+
+    def test_old_search_policy_cannot_become_a_baseline(self):
+        with self.assertRaisesRegex(ValueError, "isolation"):
+            parity.validate({"schema": parity.SCHEMA, "target": parity.HOST}, current=False)
+
+
 if __name__ == "__main__":
     unittest.main()
