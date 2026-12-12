@@ -1,6 +1,6 @@
 // Oil's freestanding compiler. Dependency-ordered declarations. All locations are
 // byte offsets and all patching happens before opening the destination.
-// Cell addresses: header 0..110, packed text 128..529999 (byte ranges
+// Cell addresses: header 0..113, packed text 128..529999 (byte ranges
 // 1024..9999 builtins, 10000..4204303 input, 4210000..4239997 driver),
 // nominal descriptors 530000..538703, parameters 539001..547192, enum widths 548000..548255,
 // tokens 550001..1598576, functions 1600000..1714687, locals 1720000..1720511,
@@ -168,7 +168,7 @@ fn source_path(file: u64) -> bytes needs { native, args } {
     }
 }
 
-fn diagnostic(message: bytes, off: u64) -> unit needs { native, args, stdout } {
+fn diagnostic_location(off: u64) -> unit needs { native, args, stdout } {
     // 26 is the first path's argv index. 27 is set only while opening a
     // path, 28 holds errno. Coordinates are byte based, starting at 1.
     let limit = if off > 4194304 { 4194304 } else { off };
@@ -197,11 +197,7 @@ fn diagnostic(message: bytes, off: u64) -> unit needs { native, args, stdout } {
             }
         }
     };
-    write("{\"schema\":\"oil.check.v1\",\"ok\":false,\"diagnostics\":[{\"code\":");
-    json_string(source_code(message));
-    write(",\"message\":");
-    json_string(message);
-    write(",\"file\":");
+    write("\"file\":");
     json_string(source_path(cell(40)));
     write(",\"byte\":");
     write(sub(off, cell(41)));
@@ -210,13 +206,30 @@ fn diagnostic(message: bytes, off: u64) -> unit needs { native, args, stdout } {
     write(",\"line\":");
     write(cell(42));
     write(",\"column\":");
-    write(cell(43));
+    write(cell(43))
+}
+
+fn diagnostic_start(code: bytes, message: bytes, off: u64) -> unit needs { native, args, stdout } {
+    write("{\"schema\":\"oil.check.v1\",\"ok\":false,\"diagnostics\":[{\"code\":");
+    json_string(code);
+    write(",\"message\":");
+    json_string(message);
+    write(",");
+    diagnostic_location(off)
+}
+
+fn diagnostic_end() -> unit needs { native, stdout } {
+    print("}]}");
+    process_exit(2)
+}
+
+fn diagnostic(message: bytes, off: u64) -> unit needs { native, args, stdout } {
+    diagnostic_start(source_code(message), message, off);
     if cell(28) != 0 {
         write(",\"errno\":");
         write(cell(28))
     };
-    print("}]}");
-    process_exit(2)
+    diagnostic_end()
 }
 
 fn stop(s: bytes, offset: u64) -> unit needs { native, args, stdout } {
@@ -2816,6 +2829,170 @@ fn inline_call(name: u64) -> bool needs { native, args, stdout } {
     }
 }
 
+// Ordinary calls no longer need the outer expression's expected type.
+// Reuse slot 15 for four substitutions, one nibble per formal. A callee
+// can bind to a caller's abstract type. Look it up exactly once.
+fn substitution_scale(t: u64) -> u64 {
+    if t == 10 { 1 } else { if t == 11 { 16 } else { if t == 12 { 256 } else { 4096 } } }
+}
+
+fn substitution(t: u64) -> u64 needs { native } {
+    let scale = substitution_scale(t);
+    if scale != 0 { (f(15) / scale) & 15 } else { 0 }
+}
+
+// Only --json --detail (111) needs argument spans. Walk the tokens of the
+// failing call once, reusing the cursor on this terminal path. Nested calls,
+// blocks and string literals cannot introduce top-level separators.
+fn skip_call_argument() -> unit needs { native } {
+    set(112, 0);
+    while cursor() < cell(4) && (cell(112) != 0 || (!at_word(",") && !at_word(")") && !at_word("}"))) {
+        if at_word("(") || at_word("{") { inc(112) };
+        if at_word(")") || at_word("}") { dec(112) };
+        inc(5)
+    }
+}
+
+// Find the formal in a checked header. Only parameter names precede colons,
+// even with type parameters, borrowed slices, ranges and typed results.
+fn parameter_name(d: u64, index: u64) -> u64 needs { native } {
+    set(5, cell(d));
+    for i in range(add(index, 1)) {
+        while cursor() < cell(4) && !eat(":") { inc(5) }
+    };
+    sub(cursor(), 2)
+}
+
+fn parameter_type(d: u64, index: u64) -> u64 needs { native } {
+    let after = sub(getn(d, 5) & 255, add(index, 1));
+    let digits = fold i in range(after) with sig = getn(d, 2) { sig / 10 };
+    // Indexed mismatches stop before slot 12 advances. After a short
+    // call the same slot points to the first missing indexed parameter.
+    if digits % 10 == 7 { getn(539000, f(12)) } else { digits % 10 }
+}
+
+// Only lexer-validated ASCII identifiers are emitted inside JSON strings.
+fn write_identifier(t: u64) -> unit needs { native, stdout } {
+    for i in range(size(t)) { json_emit(token_byte(t, i)) }
+}
+
+fn write_value_type(t: u64, d: u64) -> unit needs { native, stdout } {
+    let bound = if d != 0 && type_variable(t) { substitution(t) } else { t };
+    if bound == 0 {
+        // A missing argument can leave the callee's type variable unbound.
+        write_identifier(add(add(cell(d), 2), mul(sub(t, 10), 2)))
+    } else { if type_variable(bound) {
+        write_identifier(getn(107, sub(bound, 10)))
+    } else { if is_record(bound) {
+        write_identifier(cell(bound))
+    } else {
+        if bound == 1 { write("u64") };
+        if bound == 2 { write("bool") };
+        if bound == 3 { write("bytes") };
+        if bound == 4 { write("unit") };
+        if bound == 5 { write("result") };
+        if bound == 6 { write("slice") };
+        if bound == 9 { write("borrow slice") };
+        if bound >= 1730000 { write("deferred effect") }
+    } } }
+}
+
+fn json_type(t: u64, d: u64) -> unit needs { native, stdout } {
+    json_emit(34);
+    if is_result(t) && t != 5 {
+        write("result<");
+        write_value_type(payload_type(t, true), d);
+        write(",");
+        write_value_type(payload_type(t, false), d);
+        write(">")
+    } else { write_value_type(t, d) };
+    json_emit(34)
+}
+
+// Index is zero-based. Highlight the first extra argument, the whole
+// mismatched expression or the insertion point before the closing ')'.
+fn call_detail(d: u64, failed: u64, actual: u64) -> unit needs { native, args, stdout } {
+    let arity = getn(d, 5) & 255;
+    let extra = failed >= arity;
+    let index = if extra { arity } else { failed };
+    set(5, add(f(2), 2));
+    for i in range(index) {
+        skip_call_argument();
+        let comma = eat(",");
+    };
+    let start = pos(cursor());
+    let missing = at_word(")");
+    if !missing { skip_call_argument() };
+    let last = sub(cursor(), 1);
+    let end = if missing { start } else { add(pos(last), size(last)) };
+    let off = sub(start, 10000);
+    if extra {
+        set(113, add(index, 1));
+        while eat(",") && !at_word(")") {
+            skip_call_argument();
+            inc(113)
+        };
+        diagnostic_start("call.excess", "too many arguments", off)
+    } else { if missing {
+        diagnostic_start("call.missing", "too few arguments", off)
+    } else {
+        diagnostic_start("call.type", "argument type mismatch", off)
+    } };
+    // An explicit input boundary can fall inside an expression. Never
+    // suggest a file-local edit beyond EOF or across reordered modules.
+    let local_span = end >= start && fold i in range(sub(end, start)) with valid = true {
+        valid && packed_get(add(start, i)) != 0
+    };
+    if local_span {
+        write(",\"endByte\":");
+        write(sub(sub(end, 10000), cell(41)))
+    } else {
+        write(",\"combinedEndByte\":");
+        write(sub(end, 10000))
+    };
+    write(",\"callee\":\"");
+    write_identifier(f(2));
+    write("\",\"argumentIndex\":");
+    write(index);
+    if missing || extra {
+        write(",\"expectedCount\":");
+        write(arity);
+        write(",\"actualCount\":");
+        write(if missing { index } else { cell(113) })
+    };
+    if !extra {
+        write(",\"expectedType\":");
+        json_type(parameter_type(d, index), d);
+        if !missing {
+            write(",\"actualType\":");
+            json_type(actual, 0)
+        }
+    };
+    if d >= fnbase(cell(29)) {
+        let name = if extra { cell(d) } else { parameter_name(d, index) };
+        if !extra {
+            write(",\"parameter\":\"");
+            write_identifier(name);
+            json_emit(34)
+        };
+        // 2047 imports leave room for just one worst-case path snapshot.
+        if sub(cell(82), cell(81)) < 2047 || cell(40) < cell(81) {
+            let declaration = sub(pos(name), 10000);
+            write(",\"declaration\":{");
+            diagnostic_location(declaration);
+            write(",\"endByte\":");
+            write(add(sub(declaration, cell(41)), size(name)));
+            write("}")
+        }
+    };
+    diagnostic_end()
+}
+
+fn argument_error(message: bytes, at: u64) -> unit needs { native, args, stdout } {
+    if cell(111) != 0 && f(13) == 0 && f(14) != 0 { call_detail(f(14), f(4), cell(9)) };
+    stop(message, at)
+}
+
 // A plain slice (6) can satisfy a borrowed parameter (9), never the
 // reverse. Only the read-only slice primitives accept a loan without
 // a marked parameter. Compare digits from the right using slot 14.
@@ -2827,28 +3004,20 @@ fn check_borrow_arguments(d: u64, at: u64) -> unit needs { native, args, stdout 
         if arg == 9 && param == 6 {
             let name = f(2);
             require(!is_at(name, "slice_put"), "cannot write through borrowed slice", at);
+            if cell(111) != 0 && d >= fnbase(cell(29)) { call_detail(d, sub(f(4), add(i, 1)), arg) };
             require(d < fnbase(cell(29)) &&
                 (is_at(name, "slice_len") || is_at(name, "slice_valid") ||
                  is_at(name, "slice_get") || is_at(name, "subslice")),
                 "borrowed slice requires borrow parameter", at)
         } else {
-            require(arg == param || (arg == 6 && param == 9), "invalid arguments", at)
+            if arg != param && !(arg == 6 && param == 9) {
+                if cell(111) != 0 { call_detail(d, sub(f(4), add(i, 1)), arg) };
+                stop("invalid arguments", at)
+            }
         };
         save(14, f(14) / 10);
         actual / 10
     };
-}
-
-// Ordinary calls no longer need the outer expression's expected type.
-// Reuse slot 15 for four substitutions, one nibble per formal. A callee
-// can bind to a caller's abstract type. Look it up exactly once.
-fn substitution_scale(t: u64) -> u64 {
-    if t == 10 { 1 } else { if t == 11 { 16 } else { if t == 12 { 256 } else { 4096 } } }
-}
-
-fn substitution(t: u64) -> u64 needs { native } {
-    let scale = substitution_scale(t);
-    if scale != 0 { (f(15) / scale) & 15 } else { 0 }
 }
 
 // A callee's unbound variables must never become the caller's type IDs.
@@ -2866,15 +3035,15 @@ fn resolve_pair(t: u64) -> u64 needs { native } {
 fn infer_argument(t: u64, actual: u64) -> unit needs { native, args, stdout } {
     let start = if f(4) == 0 { add(f(2), 2) } else { f(6) };
     let at = sub(pos(start), 10000);
-    require(type_argument(actual), "invalid type argument", at);
+    if !type_argument(actual) { argument_error("invalid type argument", at) };
     let prior = substitution(t);
-    require(prior == 0 || prior == actual, "type argument mismatch", at);
+    if prior != 0 && prior != actual { argument_error("type argument mismatch", at) };
     if prior == 0 { save(15, f(15) | mul(actual, substitution_scale(t))) }
 }
 
 fn infer_payload(expected: u64, actual: u64) -> unit needs { native, args, stdout } {
     if type_variable(expected) { infer_argument(expected, actual) } else {
-        require(expected == actual, "result argument mismatch", sub(pos(f(2)), 10000))
+        if expected != actual { argument_error("result argument mismatch", sub(pos(f(2)), 10000)) }
     }
 }
 
@@ -2882,7 +3051,11 @@ fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
     let at = wrap_sub(pos(f(2)), 10000);
     require(d != 0, "unknown function", at);
     let slots = getn(d, 5);
-    require((slots & 255) == f(4), "invalid arguments", at);
+    let arity = slots & 255;
+    if arity != f(4) {
+        if cell(111) != 0 { call_detail(d, f(4), 0) };
+        stop("invalid arguments", at)
+    };
     if getn(d, 2) != f(3) { check_borrow_arguments(d, at) };
     let caps = getn(d, 4);
     require((caps & cell(10)) == caps, "missing effect", at);
@@ -3020,7 +3193,7 @@ fn constructor_argument(d: u64) -> unit needs { native, args, stdout } {
 }
 
 fn argument() -> unit needs { native, args, stdout } {
-    must(f(4) < 16 && cell(9) != 4 && cell(9) < 1730000, "invalid argument");
+    if f(4) >= 16 || cell(9) == 4 || cell(9) >= 1730000 { argument_error("invalid argument", offset()) };
     if f(13) != 0 {
         constructor_argument(f(13))
     };
@@ -3047,15 +3220,15 @@ fn argument() -> unit needs { native, args, stdout } {
         if type_variable(expected) {
             infer_argument(expected, cell(9))
         } else {
-            require(!type_variable(cell(9)), "type argument mismatch", sub(pos(f(2)), 10000));
+            if type_variable(cell(9)) { argument_error("type argument mismatch", sub(pos(f(2)), 10000)) };
             if is_result(expected) && is_result(cell(9)) {
                 infer_payload(payload_type(expected, true), payload_type(cell(9), true));
                 infer_payload(payload_type(expected, false), payload_type(cell(9), false))
-            } else {
-                require(expected == cell(9), if is_result(expected) || is_result(cell(9)) {
+            } else { if expected != cell(9) {
+                argument_error(if is_result(expected) || is_result(cell(9)) {
                     "result argument mismatch"
                 } else { "record argument mismatch" }, sub(pos(f(2)), 10000))
-            };
+            } };
             push_fields(type_width(cell(9)))
         };
         save(12, add(f(12), 1))
@@ -4459,17 +4632,21 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
         set(24, 2)
     };
     let front = checking && equal(arg(1), "--json");
-    let back = checking && !front && equal(arg(sub(argc(), 1)), "--json");
-    let first = if front { 2 } else { 1 };
+    let detail = checking && (if front { equal(arg(2), "--detail") } else {
+        equal(arg(sub(argc(), 2)), "--json") && equal(arg(sub(argc(), 1)), "--detail")
+    });
+    let back = checking && !front && (detail || equal(arg(sub(argc(), 1)), "--json"));
+    let flags = if detail { set(111, 1); 2 } else { 1 };
+    let first = if front { add(1, flags) } else { 1 };
     if front || back { set(26, first) };
     let building = equal(arg(0), "build") || cell(24) == 1;
     let explicit = building && equal(arg(sub(argc(), 2)), "--target");
     let end = if explicit {
         sub(argc(), 2)
     } else {
-        if back { sub(argc(), 1) } else { argc() }
+        if back { sub(argc(), flags) } else { argc() }
     };
-    require(argc() == 0 || (checking && end > first) || (building && end >= 4 && equal(arg(sub(end, 2)), "-o")), "usage: oil build|model sources... -o destination [--target linux-x64|linux-arm64] or oil check [--json] sources...", 0);
+    require(argc() == 0 || (checking && end > first) || (building && end >= 4 && equal(arg(sub(end, 2)), "-o")), "usage: oil build|model sources... -o destination [--target linux-x64|linux-arm64] or oil check [--json [--detail]] sources...", 0);
     if explicit {
         let target = arg(add(end, 1));
         require(equal(target, "linux-x64") || equal(target, "linux-arm64"), "unsupported target", 0);
