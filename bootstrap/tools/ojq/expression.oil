@@ -1188,8 +1188,8 @@ fn x_slice(input: u64, first: u64, last: u64) -> u64 needs { native } {
 }
 
 // A frame stores parent, instruction, input, lexical environment, output
-// stream, resume state and eight private scratch words. The VM has an
-// explicit bounded stack. It never recurses through the native call stack.
+// stream, resume state, six scratch words, deferred error stage and value,
+// and the input path. The VM never recurses through the native call stack.
 fn x_push(instruction: u64, input: u64, env: u64) -> unit needs { native } {
     j_require(cell(12210) < 1024, "J701 expression depth exceeded at byte");
     j_inc(12210);
@@ -1209,6 +1209,14 @@ fn x_eval(f: u64, child: u64, input: u64, state: u64) -> unit needs { native } {
     x_push(child, input, x_third(f))
 }
 
+// Finish the results preceding this error with a clear error slot. This
+// keeps the pending error outside the scope of try in a downstream filter.
+fn x_defer_error(f: u64, stage: u64) -> unit needs { native } {
+    j_put(f, 12, stage);
+    j_put(f, 13, cell(12209));
+    j_set(12209, 0)
+}
+
 fn x_first(stream: u64) -> u64 needs { native } {
     if x_arg(stream) == 0 { 0 } else { x_arg(x_arg(stream)) }
 }
@@ -1219,7 +1227,7 @@ fn x_emit(f: u64, node: u64) -> unit needs { native } {
     if node == 0 {
         x_error("invalid filter input")
     } else {
-        if node != 1 {
+        if node != 1 && cell(12209) == 0 {
             let entry = j_link(j_get(f, 4), node, 5);
             j_put(entry, 4, cell(12225));
             j_put(entry, 2, cell(12211));
@@ -1673,6 +1681,12 @@ fn x_getpath(input: u64, keys: u64) -> u64 needs { native } {
     }
 }
 
+// In a Cartesian product the first iteration of an outer stream reaches
+// the inner stream's error. Later outer values cannot contribute results.
+fn x_product_count(f: u64, stream: u64, stage: u64) -> u64 needs { native } {
+    if j_get(f, 12) > stage && x_arg(stream) != 0 { 1 } else { x_third(stream) }
+}
+
 fn x_object_step(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } {
     if state == 0 {
         let initial = j_empty(5);
@@ -1682,18 +1696,17 @@ fn x_object_step(f: u64, code: u64, input: u64, state: u64) -> unit needs { nati
     };
     if state == 1 {
         j_put(f, 8, cell(12208));
-        x_eval(f, x_third(j_get(f, 7)), input, 2)
+        if x_arg(cell(12208)) != 0 { x_eval(f, x_third(j_get(f, 7)), input, 2) }
     } else {
         if state == 2 {
             let objects = j_get(f, 6);
             let keys = j_get(f, 8);
             let values = cell(12208);
             let product = j_empty(5);
-            let unused = fold i in range(x_third(objects)) with obj = x_arg(objects) {
-                let fields = fold k in range(x_third(keys)) with key = x_arg(keys) {
-                    if cell(x_arg(key)) != 4 {
-                        x_error("object key must be a string")
-                    } else {
+            let unused = fold i in range(x_product_count(f, objects, 0)) with obj = x_arg(objects) {
+                let fields = fold k in range(x_product_count(f, keys, 1)) with key = x_arg(keys) {
+                    if cell(x_arg(key)) != 4 && x_arg(values) != 0 { x_error("object key must be a string") };
+                    if cell(12209) == 0 {
                         let pairs = fold v in range(x_third(values)) with value = x_arg(values) {
                             let member = j_empty(6);
                             x_members(member, x_arg(obj));
@@ -1706,6 +1719,9 @@ fn x_object_step(f: u64, code: u64, input: u64, state: u64) -> unit needs { nati
                 };
                 cell(obj)
             };
+            // All surviving objects still need the remaining fields.
+            if cell(12209) != 0 { x_defer_error(f, 0) };
+            j_put(f, 12, 0);
             j_put(f, 6, product);
             j_put(f, 7, x_arg(j_get(f, 7)))
         };
@@ -1717,7 +1733,7 @@ fn x_object_step(f: u64, code: u64, input: u64, state: u64) -> unit needs { nati
                 cell(obj)
             };
         } else {
-            x_eval(f, x_right(field), input, 1)
+            if x_arg(j_get(f, 6)) != 0 { x_eval(f, x_right(field), input, 1) }
         }
     }
 }
@@ -1993,7 +2009,9 @@ fn x_combinations(f: u64, input: u64, times: u64) -> unit needs { native } {
 fn x_access(f: u64, code: u64, stream: u64, arg: u64, stop: u64) -> unit needs { native } {
     let op = cell(code);
     let optional = j_get(code, 4) == 1;
-    let unused = fold i in range(x_third(stream)) with current = x_arg(stream) {
+    j_put(f, 8, x_arg(stream));
+    while j_get(f, 8) != 0 && cell(12209) == 0 {
+        let current = j_get(f, 8);
         let value = x_arg(current);
         if op == 501 && (!optional || cell(value) == 6 || cell(value) == 0) {
             let key = if cell(12224) == 0 { 0 } else { j_scalar(4, x_right(code)) };
@@ -2022,8 +2040,8 @@ fn x_access(f: u64, code: u64, stream: u64, arg: u64, stop: u64) -> unit needs {
             let item = x_slice(value, arg, stop);
             if item != 0 || !optional { x_selected(f, item, current, key) }
         };
-        cell(current)
-    };
+        j_put(f, 8, cell(current))
+    }
 }
 
 // jq evaluates a subscript (or both slice bounds) before its base. Each
@@ -2040,7 +2058,10 @@ fn x_subscript(f: u64, code: u64, input: u64, state: u64) -> unit needs { native
         if bounded { j_put(f, 7, cell(j_get(f, 7))) }
     };
     if state != 1 && j_get(f, 7) == 0 { j_put(f, 6, cell(j_get(f, 6))) };
-    if j_get(f, 6) != 0 && cell(12209) == 0 {
+    // A failed base ends this access. A failed end bound can still have
+    // several values to apply, but must not start the next key.
+    let stage = j_get(f, 12);
+    if j_get(f, 6) != 0 && cell(12209) == 0 && stage < 3 && (stage < 2 || j_get(f, 7) != 0) {
         if bounded && j_get(f, 7) == 0 {
             x_eval(f, x_third(code), input, 2)
         } else {
@@ -2244,7 +2265,7 @@ fn x_update(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } 
 }
 
 fn x_cross(f: u64, op: u64, left: u64, right: u64) -> unit needs { native } {
-    let unused = fold i in range(x_third(right)) with y = x_arg(right) {
+    let unused = fold i in range(x_product_count(f, right, 1)) with y = x_arg(right) {
         let pairs = fold j in range(x_third(left)) with x = x_arg(left) {
             x_emit(f, x_binary(op, x_arg(x), x_arg(y)));
             cell(x)
@@ -2284,6 +2305,7 @@ fn x_branch(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } 
             };
         }
     };
+    if j_get(f, 12) == 2 { j_put(f, 6, 0) };
     while op != 300 && j_get(f, 6) != 0 && (cell(x_arg(j_get(f, 6))) > 1) == (op == 307) {
         x_emit(f, x_bool(op == 307));
         j_put(f, 6, cell(j_get(f, 6)))
@@ -2329,16 +2351,16 @@ fn x_resume(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, s
                 if cell(x_arg(at)) > 1 { x_emit(f, x_arg(at)) };
                 cell(at)
             };
-            if x_third(j_get(f, 4)) == 0 { x_eval(f, x_right(code), input, 2) }
+            if x_third(j_get(f, 4)) == 0 && j_get(f, 13) == 0 { x_eval(f, x_right(code), input, 2) }
         } else { x_splice(f, stream) }
     };
     if op == 503 || op == 504 { x_subscript(f, code, input, state) };
     if op < 501 && x_binary_rank(op) != 100 {
         if state == 1 {
             j_put(f, 6, stream);
-            x_eval(f, x_right(code), input, 2)
+            if x_arg(stream) != 0 { x_eval(f, x_arg(code), input, 2) }
         } else {
-            x_cross(f, op, j_get(f, 6), stream)
+            x_cross(f, op, stream, j_get(f, 6))
         }
     }
 }
@@ -2460,7 +2482,7 @@ fn x_arguments(f: u64, code: u64, input: u64, state: u64) -> unit needs { native
             };
             if b != 0 { j_put(f, 6, cell(j_get(f, 6))) }
         };
-        if j_get(f, 6) != 0 && cell(12209) == 0 { x_eval(f, a, input, 2) }
+        if j_get(f, 6) != 0 && cell(12209) == 0 && j_get(f, 12) != 2 { x_eval(f, a, input, 2) }
     }
 }
 
@@ -2829,6 +2851,36 @@ fn x_direct_access(code: u64, input: u64) -> u64 needs { native } {
     }
 }
 
+// A failed child may already have produced complete results. Forward those
+// directly for a group, comma or pipeline body. Only the protected arm of
+// try catches the error. A failing handler unwinds to the next outer try.
+// Return true when the normal evaluator should consume the child's prefix.
+fn x_resume_prefix(f: u64, code: u64, state: u64) -> bool needs { native } {
+    let op = cell(code);
+    let stream = cell(12208);
+    let pipe = op == 124 || op == 305 || op == 511;
+    let call = op == 65 || op >= 512;
+    let local = call && x_third(f) != 0 && x_local(x_third(f), x_arg(code), x_signature(code)) != 0;
+    if op == 308 || op == 508 || op == 324 || op == 312 || op == 44 || local
+            || (pipe && state == 2) {
+        x_splice(f, stream);
+        if op == 308 && state == 1 {
+            let error = cell(12209);
+            j_set(12209, 0);
+            if x_right(code) != 0 { x_eval(f, x_right(code), error, 2) }
+        };
+        false
+    } else {
+        // Collectors such as [...] and map need a complete child stream.
+        let consume = pipe || (op >= 501 && op <= 504) || op == 506 || op == 509
+            || op == 314 || x_binary_rank(op) != 100
+            || op == 300 || op == 306 || op == 307 || op == 512 || op == 65 || op >= 527;
+        let resume = consume && x_arg(stream) != 0;
+        if resume { x_defer_error(f, state) };
+        resume
+    }
+}
+
 fn x_step(f: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
     j_set(12225, j_get(f, 14));
     let code = x_arg(f);
@@ -2843,13 +2895,7 @@ fn x_step(f: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
         };
         if cell(12239) == f { j_set(12239, 0) }
     } else {
-        if cell(12209) != 0 {
-            if op == 308 && state == 1 {
-                let error = cell(12209);
-                j_set(12209, 0);
-                if x_right(code) != 0 { x_eval(f, x_right(code), error, 2) }
-            }
-        } else {
+        if cell(12209) == 0 || x_resume_prefix(f, code, state) {
             if op == 64 {
                 if x_arg(code) != 0 {
                     x_emit(f, jb_format(x_arg(code), input))
@@ -2894,7 +2940,9 @@ fn x_step(f: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
                         }
                     };
                     if direct == 0 {
-                        let first = if op == 503 || op == 504 { x_right(code) } else { x_arg(code) };
+                        // Binary products iterate the right operand on the outside.
+                        let right = op == 503 || op == 504 || x_binary_rank(op) != 100;
+                        let first = if right { x_right(code) } else { x_arg(code) };
                         x_eval(f, first, input, 1)
                     } else { x_emit(f, direct) }
                 } else { x_resume(f, code, input, state) }
@@ -2902,6 +2950,8 @@ fn x_step(f: u64) -> unit needs { native, stdin, stdout, stderr, fs, args } {
         }
     };
     if cell(12207) == f {
+        // An error or break while processing the prefix happens first.
+        if j_get(f, 13) != 0 && cell(12209) == 0 && cell(12239) == 0 { j_set(12209, j_get(f, 13)) };
         j_set(12208, j_get(f, 4));
         j_set(12207, cell(f));
         j_set(12210, wrap_sub(cell(12210), 1))
