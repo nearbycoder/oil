@@ -148,7 +148,8 @@ fn source_code(message: bytes) -> bytes needs { native } {
             } else {
                 if equal(message, "possible division by zero") || equal(message, "possible addition overflow") || equal(message, "possible underflow") || equal(message, "possible multiplication overflow") || equal(message, "slice outside workspace") ||
                     equal(message, "empty integer range") || equal(message, "integer bound exceeds type") || equal(message, "integer overflow") || equal(message, "constant outside declared range") ||
-                    equal(message, "array length must be 1..8") || equal(message, "array index out of bounds") ||
+                    equal(message, "array length must be 1..8") || equal(message, "option array length must be 1..4") ||
+                    equal(message, "array index out of bounds") ||
                     equal(message, "i64 literal out of range") || equal(message, "possible i64 overflow") ||
                     equal(message, "argument outside declared range") || equal(message, "return outside declared range") || equal(message, "binding outside declared range") || equal(message, "field outside declared range") {
                     "range"
@@ -1656,10 +1657,22 @@ fn option_scalar(t: u64) -> bool {
     t >= 1 && t <= 3
 }
 
-// IDs 21..28 follow the temporary decimal type. Each array is a distinct
-// product of 1..8 u64 words without consuming a nominal descriptor.
+// IDs 21..28 hold 1..8 unsigned words. IDs 29..40 hold 1..4 inline
+// options per scalar type. All fit a result payload ID without a descriptor.
 fn is_fixed_array(t: u64) -> bool {
-    t >= 21 && t <= 28
+    t >= 21 && t <= 40
+}
+
+fn fixed_type(item: u64, n: u64) -> u64 {
+    if item == 1 { add(20, n) } else { add(add(28, mul(sub(item, 17), 4)), n) }
+}
+
+fn fixed_item(t: u64) -> u64 {
+    if t <= 28 { 1 } else { add(17, sub(t, 29) / 4) }
+}
+
+fn fixed_length(t: u64) -> u64 {
+    if t <= 28 { sub(t, 20) } else { add(1, sub(t, 29) % 4) }
 }
 
 fn is_product(t: u64) -> bool {
@@ -1678,7 +1691,9 @@ fn value_width(t: u64) -> u64 needs { native } {
         let d = record_base(t);
         let width = getn(548000, sub(d, 530000) / 34);
         if width < 16 { width } else { width / 16 }
-    } else { if is_fixed_array(t) { sub(t, 20) } else { if is_option(t) { 2 } else { 1 } } }
+    } else { if is_fixed_array(t) {
+        if t <= 28 { sub(t, 20) } else { mul(2, fixed_length(t)) }
+    } else { if is_option(t) { 2 } else { 1 } } }
 }
 
 fn type_width(t: u64) -> u64 needs { native } {
@@ -2098,6 +2113,32 @@ fn endpoint(signed: bool, lo: u64, hi: u64) -> u64 needs { native, args, stdout 
     n
 }
 
+// Parse only a concrete scalar here. Re-entering typename would allow
+// unbounded nesting in a type position that cannot contain another array.
+fn fixed_annotation() -> u64 needs { native, args, stdout } {
+    let item = if eat("option") {
+        need("<");
+        let at = offset();
+        let ty = if eat("u64") { 17 } else { if eat("bool") { 18 } else { if eat("bytes") { 19 } else { 0 } } };
+        require(ty != 0 && !at_word("["), "invalid option payload type", at);
+        need(">");
+        ty
+    } else {
+        must(eat("u64"), "array element type must be u64");
+        1
+    };
+    must(eat(";"), "expected ; before array length");
+    let at = offset();
+    let n = constant_expression(false);
+    must(eat("]"), "expected ] after array length");
+    if item == 1 {
+        require(n >= 1 && n <= 8, "array length must be 1..8", at)
+    } else {
+        require(n >= 1 && n <= 4, "option array length must be 1..4", at)
+    };
+    fixed_type(item, n)
+}
+
 // 70 and 71 hold the last type's inclusive endpoints. Preserve them in
 // the owning frame before parsing any nested expression or declaration.
 fn typename() -> u64 needs { native, args, stdout } {
@@ -2127,13 +2168,7 @@ fn typename() -> u64 needs { native, args, stdout } {
         if signed { 8 } else { 1 }
     } else { if c == 91 {
         inc(5);
-        must(eat("u64"), "array element type must be u64");
-        must(eat(";"), "expected ; before array length");
-        let at = offset();
-        let n = constant_expression(false);
-        must(eat("]"), "expected ] after array length");
-        require(n >= 1 && n <= 8, "array length must be 1..8", at);
-        add(20, n)
+        fixed_annotation()
     } else {
         // Nominal types and type parameters must start with an uppercase letter.
         if c >= 65 && c <= 90 {
@@ -2206,7 +2241,7 @@ fn callback_params(t: u64) -> u64 {
 }
 
 // Only record descriptors can store option<T>. Encode these as 32 + T
-// (42..45), distinct from concrete options and the fixed arrays at 21..28.
+// (42..45), distinct from concrete options and the fixed arrays at 21..40.
 // Every instantiation must resolve the payload to a concrete option scalar.
 fn option_annotation(field: bool) -> u64 needs { native, args, stdout } {
     let start = cursor();
@@ -2980,9 +3015,9 @@ fn special_call(t: u64) -> unit needs { native, args, stdout } {
     };
     if cell(8) != 0 {
         state(50);
-        // Only a concrete option success gives bare none a payload type.
+        // A success can supply the context for none or an array of options.
         let ty = if is_result(f(15)) && is_at(t, "ok") { payload_type(f(15), true) } else { 0 };
-        expr(1, if is_option(ty) { ty } else { 0 })
+        expr(1, if is_option(ty) || is_fixed_array(ty) { ty } else { 0 })
     }
 }
 
@@ -3703,16 +3738,19 @@ fn array_register(update: bool) -> u64 needs { native, args, stdout } {
         must(eat("]"), "expected ] after array index");
         must(!at_word("="), "arrays are immutable")
     };
-    let n = value_width(cell(9));
+    let n = fixed_length(cell(9));
     require(i < n, "array index out of bounds", at);
-    sub(sub(n, 1), i)
+    mul(sub(sub(n, 1), i), value_width(fixed_item(cell(9))))
 }
 
 fn project_element() -> unit needs { native, args, stdout } {
     must(is_fixed_array(cell(9)), "expected an array");
     inc(5);
-    read_field(array_register(false));
-    result_type(1)
+    let src = array_register(false);
+    let item = fixed_item(cell(9));
+    read_field(src);
+    if src != 0 && is_option(item) { move_field(add(src, 1), 1) };
+    result_type(item)
 }
 
 fn infix() -> unit needs { native, args, stdout } {
@@ -4496,7 +4534,6 @@ fn write_scalar_type(t: u64) -> unit needs { native, stdout } {
     if t == 6 { write("slice") };
     if t == 8 { write("i64") };
     if t == 9 { write("borrow slice") };
-    if is_fixed_array(t) { write("[u64;"); write(sub(t, 20)); write("]") }
 }
 
 fn write_callback_type(t: u64) -> unit needs { native, stdout } {
@@ -4523,10 +4560,15 @@ fn write_value_type(t: u64, d: u64) -> unit needs { native, stdout } {
         write_identifier(getn(107, sub(bound, 10)))
     } else { if is_record(bound) {
         write_identifier(cell(record_base(bound)))
-    } else { if is_option(bound) {
-        write("option<");
-        write_scalar_type(option_payload(bound));
-        write(">")
+    } else { if is_option(bound) || is_fixed_array(bound) {
+        let array = is_fixed_array(bound);
+        let item = if array { write("["); fixed_item(bound) } else { bound };
+        if is_option(item) {
+            write("option<");
+            write_scalar_type(option_payload(item));
+            write(">")
+        } else { write_scalar_type(item) };
+        if array { write(";"); write(fixed_length(bound)); write("]") }
     } else {
         if is_callback(bound) { write_callback_type(bound) } else {
             if is_plan(bound) { write("deferred effect") } else { write_scalar_type(bound) }
@@ -5774,7 +5816,12 @@ fn begin_call(t: u64, c: u64) -> unit needs { native, args, stdout } {
             save(4, 0);
             save(6, cursor());
             if f(0) != 61 { save(3, pc()) };
-            expr(1, 0)
+            // A checked read supplies the element type, a checked update
+            // the array type. A fixed copy can itself be projected.
+            let ty = if f(0) == 61 { f(15) } else {
+                if is_result(f(15)) { payload_type(f(15), true) } else { 0 }
+            };
+            expr(1, if (f(0) != 63 && is_option(ty)) || (f(0) != 62 && is_fixed_array(ty)) { ty } else { 0 })
         } else {
             // Without a signature a callback argument or constructor label
             // would be misread as a binding. Diagnose the callee first.
@@ -6140,23 +6187,35 @@ fn simple(t: u64, c: u64, k: u64) -> unit needs { native, args, stdout } {
     } }
 }
 
-// State 60 holds the number of earlier elements on the stack in slot 4.
-// Evaluate each element once, in order, before assembling the product.
+// State 60 remembers the first element's type and the number of earlier
+// elements. As in a positional record, push each option tag before its
+// payload. The last payload stays in register zero.
 fn fixed_element() -> unit needs { native, args, stdout } {
-    require(cell(9) == 1, "array element must be u64", sub(pos(f(6)), 10000));
+    let item = cell(9);
+    let at = sub(pos(f(6)), 10000);
+    if f(4) == 0 {
+        require(item == 1 || is_option(item), "array element must be u64", at);
+        save(3, item)
+    } else {
+        require(item == f(3), if f(3) == 1 { "array element must be u64" } else { "mixed array element types" }, at)
+    };
     let n = add(f(4), 1);
+    if is_option(item) { stack_field(1, true) };
     let comma = eat(",");
     if eat("]") {
-        pop_fields(n);
-        result_type(add(20, n));
+        let ty = fixed_type(item, n);
+        pop_fields(value_width(ty));
+        result_type(ty);
         state(2)
     } else {
         must(comma, "expected , or ] in array literal");
-        must(n < 8, "array literal exceeds 8 elements");
+        if is_option(item) {
+            must(n < 4, "option array literal exceeds 4 elements")
+        } else { must(n < 8, "array literal exceeds 8 elements") };
         push_value();
         save(4, n);
         save(6, cursor());
-        expr(1, 1)
+        expr(1, item)
     }
 }
 
@@ -6231,51 +6290,70 @@ fn checked_frame_element(n: u64, slot: u64, update: bool) -> unit needs { native
     }
 }
 
-// For a set, recover the index in r11/x8, outside the product registers.
-// Element zero is now on top of the stack. Compare before scaling so a
-// miss preserves all 64 bits of the index and skips the load or store.
-fn checked_element(n: u64, update: bool) -> unit needs { native, args, stdout } {
-    if update { stack_field(8, false) };
+// Element zero is on top of the stack, tag first for an option. Compare
+// before scaling so a miss preserves all 64 index bits. For a set, keep
+// the index in r11/x8 and move the option tag out of the result tag slot.
+fn checked_element(ty: u64, update: bool) -> unit needs { native, args, stdout } {
+    let item = fixed_item(ty);
+    let pair = is_option(item);
+    let n = fixed_length(ty);
+    if update {
+        stack_field(8, false);
+        if pair { move_field(1, 2) }
+    };
     if arm() {
         word((if update { 4043309343 } else { 4043309087 }) | mul(n, 1024)); // cmp x8/x0, #n
-        code("e1379f9a62000054"); // cset x1, hs; b.hs +12
+        code("e1379f9a"); // cset x1, hs
+        code(if pair { "a2000054" } else { "62000054" }); // b.hs +20/+12
     } else {
         code("31c9"); // xor ecx, ecx
         code(if update { "4983fb" } else { "4883f8" }); emit(n); // cmp r11/rax, n
-        code("0f93c17304") // setae cl; jae +4
+        code("0f93c173"); emit(if pair { 13 } else { 4 }) // setae cl; jae
     };
+    // Two slots per option. LEA and LSL preserve the comparison flags
+    // through the pops and final selection of the original index on a miss.
     if update {
-        ins("4a8904dc", "08ed7cd3e06b28f8"); // copy[index] = replacement
-        pop_updated(n);
+        if pair {
+            ins("4f8d1c1b4a8914dc4a8944dc08", "09e97bd3e963298b220100f9200900f9")
+        } else { ins("4a8904dc", "08ed7cd3e06b28f8") };
+        pop_updated(value_width(ty));
         ins("490f43c3", "0021809a"); // cmovae rax, r11; csel x0, x8, x0, hs
-        result_type(result_pair(add(20, n), 1))
+        result_type(result_pair(ty, 1))
     } else {
-        ins("488b04c4", "00ec7cd3e06b60f8"); // load copy[index]
-        discard(n);
-        result_type(5)
+        if pair {
+            ins("488d0400488b14c4488b44c408", "09e87bd3e963298b220140f9200940f9")
+        } else { ins("488b04c4", "00ec7cd3e06b60f8") };
+        discard(value_width(ty));
+        result_type(result_pair(item, 1))
     }
 }
 
-// Slot 4 is zero during the receiver, then holds its width. State 61
-// saves only unchanged words before the replacement. In states 62 and 63 slot 3
-// starts as the receiver PC, then holds the element-zero slot plus one
-// for a bare binding, or zero for a copy on the expression stack.
+// Slot 4 is zero during the receiver, then holds its length. Slot 5
+// keeps the array type. State 61 saves only unchanged words before the
+// replacement. In states 62 and 63 slot 3 starts as the receiver PC,
+// then holds the element-zero slot plus one for a bare u64 array binding,
+// or zero for a copy on the expression stack.
 // State 64 also saves the checked update index.
 fn fixed_operation(s: u64) -> unit needs { native, args, stdout } {
     let at = sub(pos(f(6)), 10000);
     if f(4) == 0 {
-        require(is_fixed_array(cell(9)), "expected an array", at);
+        let ty = cell(9);
+        require(is_fixed_array(ty), "expected an array", at);
         must(eat(","), "expected array index argument");
-        let n = value_width(cell(9));
-        require(s != 63 || n <= 7, "array_set result supports at most 7 elements", at);
+        let item = fixed_item(ty);
+        let n = value_width(ty);
+        require(s != 63 || n <= 7, if is_option(item) {
+            "array_set result supports at most 3 option elements"
+        } else { "array_set result supports at most 7 elements" }, at);
         if s == 61 {
             let dest = array_register(true);
+            let end = add(dest, value_width(item));
             for i in range(n) {
                 let src = sub(sub(n, 1), i);
-                if src != dest { stack_field(src, true) }
+                if src < dest || src >= end { stack_field(src, true) }
             };
             save(3, dest)
-        } else { if cell(48) == f(6) && cursor() == add(f(6), 2) {
+        } else { if item == 1 && cell(48) == f(6) && cursor() == add(f(6), 2) {
             // read_name checked this one token before the comma. The binding
             // stays live across the other operands. Rewind just its load_product.
             set(1, f(3));
@@ -6284,30 +6362,39 @@ fn fixed_operation(s: u64) -> unit needs { native, args, stdout } {
             save(3, 0);
             for i in range(n) { stack_field(i, true) }
         } };
-        save(4, n);
+        save(4, fixed_length(ty));
+        save(5, ty);
         save(6, cursor());
-        expr(1, 1)
+        expr(1, if s == 61 { item } else { 1 })
     } else { if s == 63 {
         require(cell(9) == 1, "array index must be u64", at);
         must(eat(","), "expected replacement element");
         push_value();
         save(6, cursor());
         state(64);
-        expr(1, 1)
+        expr(1, fixed_item(f(5)))
     } else {
-        require(cell(9) == 1, if s == 62 { "array index must be u64" } else { "array replacement type mismatch" }, at);
+        let ty = f(5);
+        let item = fixed_item(ty);
+        if s == 62 {
+            require(cell(9) == 1, "array index must be u64", at)
+        } else { require(cell(9) == item, "array replacement type mismatch", at) };
         let comma = eat(",");
         must(eat(")"), "expected ) after array operation");
         if s == 61 {
             let dest = f(3);
-            if dest != 0 { move_field(0, dest) };
-            for i in range(f(4)) {
-                if i != dest { stack_field(i, false) }
+            let end = add(dest, value_width(item));
+            if dest != 0 {
+                move_field(0, dest);
+                if is_option(item) { move_field(1, add(dest, 1)) }
             };
-            result_type(add(20, f(4)))
+            for i in range(value_width(ty)) {
+                if i < dest || i >= end { stack_field(i, false) }
+            };
+            result_type(ty)
         } else { if f(3) != 0 {
             checked_frame_element(f(4), sub(f(3), 1), s == 64)
-        } else { checked_element(f(4), s == 64) } };
+        } else { checked_element(ty, s == 64) } };
         state(2)
     } }
 }
@@ -6346,7 +6433,8 @@ fn prefix() -> unit needs { native, args, stdout } {
         state(60);
         save(4, 0);
         save(6, cursor());
-        expr(1, 1)
+        let ty = f(15);
+        expr(1, if is_fixed_array(ty) { fixed_item(ty) } else { if is_option(ty) { ty } else { 1 } })
     } else { if c == 33 && eat("!") {
         state(4);
         expr(10, 0)
