@@ -1,0 +1,57 @@
+record Sample(time: u64, elapsed: u64, success: bool);
+enum Event { Reading(Sample), Heartbeat(u64) }
+enum Problem {
+    BadEvent(u64), BadNumber(u64), BadFlag(u64), OutOfOrder(u64),
+    Overflow(u64), TooLong(u64)
+}
+
+fn fallback<T, E>(input: result<T, E>, default_value: T) -> T {
+    match input {
+        ok(value) { value }
+        err(problem) { default_value }
+    }
+}
+
+fn checked<T>(value: T, valid: bool, problem: Problem) -> result<T, Problem> {
+    if valid { ok(value) } else { err(problem) }
+}
+
+// The input span is [start, end). Reject overflow before appending a digit.
+fn decimal(start: u64, end: u64, row: u64) -> result<u64, Problem> needs { native } {
+    if start >= end { err(Problem.BadNumber(row)) } else {
+        fold i in range(sat_sub(end, start)) with state = ok(0) {
+            let prefix = try state;
+            let raw = wrap_sub(packed_get(wrap_add(start, i)), 48);
+            let digit = try checked(raw, raw <= 9, Problem.BadNumber(row));
+            if prefix > 1844674407370955161 || (prefix == 1844674407370955161 && digit > 5) {
+                err(Problem.Overflow(row))
+            } else { ok(wrap_add(wrap_mul(prefix, 10), digit)) }
+        }
+    }
+}
+
+// R,time,elapsed_ms,success or H,time. A missing byte compares unequal
+// to every valid input byte, including zero.
+fn decode(start: u64, size: u64, row: u64) -> result<Event, Problem> needs { native } {
+    let line = packed_slice(start, size);
+    let kind = fallback(slice_get(line, 0), 256);
+    let comma = fallback(slice_get(line, 1), 256);
+    let first = wrap_add(start, 2);
+    let end = wrap_add(start, size);
+    if comma != 44 || (kind != 72 && kind != 82) { err(Problem.BadEvent(row)) } else {
+        if kind == 72 {
+            let time = try decimal(first, end, row);
+            ok(Event.Heartbeat(time))
+        } else {
+            let sep = packed_find(first, sat_sub(end, first), 44);
+            let time = try decimal(first, sep, row);
+            let next = wrap_add(sep, 1);
+            let last = packed_find(next, sat_sub(end, next), 44);
+            let elapsed = try decimal(next, last, row);
+            let flag = fallback(slice_get(line, sat_sub(size, 1)), 256);
+            let valid = wrap_add(last, 2) == end && (flag == 48 || flag == 49);
+            let success = try checked(flag == 49, valid, Problem.BadFlag(row));
+            ok(Event.Reading(Sample(time, elapsed, success)))
+        }
+    }
+}

@@ -1,0 +1,95 @@
+use events;
+
+record Window(time: u64, requests: u64, failed: u64, total: u64, peak: u64);
+
+fn summary(time: u64, w: Window) -> unit needs { stdout } {
+    let n = w.requests;
+    let mean = if n == 0 { 0 } else { w.total / n };
+    write(time); write(",");
+    write(n); write(",");
+    write(w.failed); write(",");
+    write(mean); write(",");
+    print(w.peak)
+}
+
+fn advance(w: Window, row: u64, size: u64) -> result<Window, Problem> needs { native, stdout } {
+    let event = try decode(64, size, row);
+    match event {
+        Event.Heartbeat(time) {
+            if time < w.time { err(Problem.OutOfOrder(row)) } else {
+                summary(time, w);
+                ok(Window(time, 0, 0, 0, 0))
+            }
+        }
+        Event.Reading(sample) {
+            if sample.time < w.time { err(Problem.OutOfOrder(row)) } else {
+                let max = 18446744073709551615;
+                if w.requests == max || sample.elapsed > max - w.total {
+                    err(Problem.Overflow(row))
+                } else {
+                    let failures = if sample.success { w.failed } else { wrap_add(w.failed, 1) };
+                    let peak = if sample.elapsed > w.peak { sample.elapsed } else { w.peak };
+                    ok(Window(sample.time, wrap_add(w.requests, 1), failures,
+                              wrap_add(w.total, sample.elapsed), peak))
+                }
+            }
+        }
+    }
+}
+
+fn stop(problem: Problem) -> unit needs { native } {
+    let stopped = match problem {
+        Problem.BadEvent(row) { fault_status("expected R or H event on line", row, 1) }
+        Problem.BadNumber(row) { fault_status("expected decimal on line", row, 1) }
+        Problem.BadFlag(row) { fault_status("expected success flag 0 or 1 on line", row, 1) }
+        Problem.OutOfOrder(row) { fault_status("timestamp went backwards on line", row, 1) }
+        Problem.Overflow(row) { fault_status("integer overflow on line", row, 1) }
+        Problem.TooLong(row) { fault_status("64-byte limit exceeded on line", row, 1) }
+    };
+}
+
+// Cells 0..4 hold the window, 5 the completed row count, 6 the pending
+// length and 7 the EOF flag. Packed bytes 64..127 hold one unfinished row.
+fn window() -> Window needs { native } {
+    Window(cell(0), cell(1), cell(2), cell(3), cell(4))
+}
+
+fn finish_line() -> unit needs { native, stdout } {
+    let row = put_cell(5, sat_add(cell(5), 1));
+    match advance(window(), row, cell(6)) {
+        err(problem) { stop(problem) }
+        ok(w) {
+            let time = put_cell(0, w.time);
+            let count = put_cell(1, w.requests);
+            let failed = put_cell(2, w.failed);
+            let total = put_cell(3, w.total);
+            let peak = put_cell(4, w.peak);
+            let clear = put_cell(6, 0);
+        }
+    }
+}
+
+fn feed(byte: u64) -> unit needs { native, stdout } {
+    if byte == 10 { finish_line() } else {
+        let used = cell(6);
+        if used == 64 { stop(Problem.TooLong(sat_add(cell(5), 1))) } else {
+            let saved = packed_set(wrap_add(64, used), byte);
+            let size = put_cell(6, wrap_add(used, 1));
+        }
+    }
+}
+
+fn main() -> unit needs { native, stdin, stdout } {
+    while cell(7) == 0 {
+        match packed_read(128, 4096) {
+            err(code) { let stopped = fault_status("stdin error", code, 2); }
+            ok(count) {
+                if count == 0 { let eof = put_cell(7, 1); };
+                for i in range(count) { feed(packed_get(wrap_add(128, i))) }
+            }
+        }
+    };
+    if cell(6) > 0 { finish_line() };
+    let pending = window();
+    if pending.requests > 0 { summary(pending.time, pending) }
+}

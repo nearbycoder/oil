@@ -64,6 +64,7 @@ bootstrap/models/concurrency/verify.sh
 python3 -B bootstrap/examples/notes/storage/verify.py
 bootstrap/examples/notes/verify.sh
 bootstrap/examples/checked-config/verify.sh
+bootstrap/examples/telemetry/verify.sh
 bootstrap/examples/workers/verify.sh
 bootstrap/examples/kv/verify.sh
 for library in owned reactor int regions channel tasks fixed utf8 codec collections keymap csv raster time path arena inflate image http cli effect game json streams; do bootstrap/lib/"$library"/verify.sh; done

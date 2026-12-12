@@ -63,6 +63,10 @@ a point or a named error, [borrowed slices](bootstrap/tests/borrows/)
 for read-only packet inspection, or the [multi-client server](bootstrap/examples/multiplex/)
 for handling simultaneous local requests.
 
+The [streaming telemetry example](bootstrap/examples/telemetry/) turns
+request logs into latency summaries. It uses record payloads for readings,
+generic results for validation and a heartbeat to flush each interval.
+
 Try [checked configuration](bootstrap/examples/checked-config/) for range proofs,
 two typed services and early error returns. The [workers example](bootstrap/examples/workers/)
 moves UTF-8 lines through a bounded channel. [opack](bootstrap/tools/opack/)
