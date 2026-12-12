@@ -98,11 +98,22 @@ def streaming(command):
         ("ab", "ab|abc", 1), ("ab", "a|b+", 0), ("a", "ab|$", 1),
         ("abcd", "abcde|b", 1), ("abcdf", "abcde|b", 0),
         ("", "abc", 0), ("", "", 0), ("", "^$", 1),
+        ("abc", "[a-z]+", 1), ("abc!", "[a-z]+", 0), ("!", "[a-z]+", 0),
+        (",", "[, ]", 0), (",", "[, ]+", 1), ("xy", ".+", 1),
+        ("", "[a-z]+", 0), ("a", "a{1,}", 1), ("x", "[x]", 0),
     ]
     args = [x for text, pattern, _ in table for x in (text, pattern, "0", "0")]
     lines = run(*command, *args).splitlines()
     for case, line in zip(table, lines, strict=True):
         assert line.split()[:2] == [str(case[2]).encode(), b"0"], (case, line)
+
+
+def simple_runs():
+    words = ["", "a", "AaAa", ",,a,", "x     y", "\n. X.!\t", "0.1+2", "z_3.z"]
+    atoms = [".", "[x]", "[^x]", "[, ]", "[[:digit:]]", r"\.", r"\w", r"\S", "a"]
+    return [(word, atom + q, offset, fold)
+            for word in words for atom in atoms for q in ["", "+", "{1,}"]
+            for offset in range(min(len(word) + 1, 3)) for fold in [0, 1]]
 
 
 def cases():
@@ -193,8 +204,9 @@ def verify():
                 HERE / "bounds.oil", "-o", bounds)
             assert run(*runner, bounds) == b""
             compare([*runner, binary], cases())
+            compare([*runner, binary], simple_runs())
             streaming([*runner, binary])
-            count = len(cases()) + shortest([*runner, binary])
+            count = len(cases()) + len(simple_runs()) + shortest([*runner, binary])
             errors = malformed([*runner, binary])
             print(f"{count} matches and {errors} invalid patterns checked against GNU awk on Linux {host}")
 
