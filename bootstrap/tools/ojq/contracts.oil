@@ -324,6 +324,182 @@ fn j_opt_script(path: bytes) -> bytes needs { native, fs } {
     }
 }
 
+// Data imports have a separate namespace from $ARGS.named. Search the
+// working directory first, then command-line roots in declaration order.
+fn j_mod_check(valid: bool) -> unit needs { native } {
+    j_require(valid, "J611 invalid module declaration at byte")
+}
+
+fn j_mod_copy(text: u64, first: u64) -> unit needs { native } {
+    for i in range(wrap_sub(cell(text), first)) {
+        j_append(j_get(text, wrap_add(wrap_add(first, i), 1)))
+    }
+}
+
+fn j_mod_tail(path: u64) -> u64 needs { native } {
+    j_mod_check(cell(path) != 0 && j_get(path, 1) != 47);
+    let tail = fold i in range(cell(path)) with start = 0 {
+        let c = j_get(path, wrap_add(i, 1));
+        j_mod_check(c != 0);
+        if i == start && c == 46 && wrap_add(i, 1) < cell(path) && j_get(path, wrap_add(i, 2)) == 46 {
+            j_mod_check(wrap_add(i, 2) < cell(path) && j_get(path, wrap_add(i, 3)) != 47)
+        };
+        if c == 47 { wrap_add(i, 1) } else { start }
+    };
+    j_mod_check(tail < cell(path));
+    tail
+}
+
+fn j_mod_try(root: u64, path: u64, tail: u64, nested: bool) -> bool needs { native, fs } {
+    let mark = cell(4);
+    if root != 0 && cell(root) != 0 {
+        j_mod_copy(root, 0);
+        j_append(47)
+    };
+    j_mod_copy(path, 0);
+    if nested {
+        j_append(47);
+        j_mod_copy(path, tail)
+    };
+    j_append(46);
+    j_append(106);
+    j_append(115);
+    j_append(111);
+    j_append(110);
+    let name = bytes_from_cells(mark, wrap_sub(cell(4), mark));
+    j_set(4, mark);
+    match redirect_input(name) {
+        ok(unused) { true }
+        err(code) { false }
+    }
+}
+
+fn j_mod_find(root: u64, path: u64, tail: u64) -> bool needs { native, fs } {
+    j_mod_try(root, path, tail, false) || j_mod_try(root, path, tail, true)
+}
+
+fn j_mod_load(path: u64) -> u64 needs { native, fs, stdin } {
+    let tail = j_mod_tail(path);
+    match stdin_save() {
+        ok(unused) {}
+        err(code) { let failed = fault("J603 save stdin failed, errno", code); }
+    };
+    let roots = cell(12088);
+    j_set(12091, if roots == 0 { 0 } else { j_get(roots, 1) });
+    j_set(12092, if j_mod_find(0, path, tail) { 1 } else { 0 });
+    while cell(12092) == 0 && cell(12091) != 0 {
+        let entry = cell(12091);
+        if j_mod_find(j_get(entry, 1), path, tail) { j_set(12092, 1) };
+        j_set(12091, cell(entry))
+    };
+    j_require(cell(12092) != 0, "J612 module not found at byte");
+    let docs = j_empty(5);
+    j_input(true, 0);
+    j_collect_docs(docs);
+    match stdin_restore() {
+        ok(unused) {}
+        err(code) { let failed = fault("J603 restore stdin failed, errno", code); }
+    };
+    docs
+}
+
+fn j_mod_space() -> u64 needs { native, stdin } {
+    while j_nonspace() == 35 {
+        while j_peek() != 256 && j_peek() != 10 { j_inc(0) }
+    };
+    j_peek()
+}
+
+fn j_mod_prefix() -> bool needs { native, stdin } {
+    let i = j_mod_space();
+    let start = cell(0);
+    let matched = i == 105 && j_eat(105) && j_eat(109) && j_eat(112) && j_eat(111) && j_eat(114) && j_eat(116)
+        && !ascii_is_alnum(j_peek()) && j_peek() != 95;
+    if !matched { j_set(0, start) };
+    matched
+}
+
+fn j_mod_ident() -> u64 needs { native, stdin } {
+    j_mod_check(ascii_is_alpha(j_peek()) || j_peek() == 95);
+    let name = j_alloc(1);
+    while ascii_is_alnum(j_peek()) || j_peek() == 95 {
+        j_append(j_peek());
+        j_inc(0)
+    };
+    j_end_text(name)
+}
+
+fn j_mod_bind(name: u64, value: u64) -> unit needs { native } {
+    let entry = j_alloc(3);
+    j_set(entry, cell(12090));
+    j_put(entry, 1, name);
+    j_put(entry, 2, value);
+    j_set(12090, entry)
+}
+
+fn j_mod_variable(name: u64) -> u64 needs { native } {
+    j_set(12094, cell(12090));
+    while cell(12094) != 0 && !j_text_equal(name, j_get(cell(12094), 1)) {
+        j_set(12094, cell(cell(12094)))
+    };
+    if cell(12094) == 0 { 0 } else { j_get(cell(12094), 2) }
+}
+
+// Load each declaration with the regular JSON decoder. It borrows the
+// scanner page, so restore the immutable filter suffix before continuing.
+fn j_mod_scan(filter: bytes, start: u64) -> unit needs { native } {
+    for i in range(wrap_sub(len(filter), start)) {
+        let at = wrap_add(start, i);
+        let copied = packed_set(wrap_add(256, at), byte_or(filter, at, 0));
+    };
+    j_input(false, len(filter));
+    j_set(0, start)
+}
+
+fn j_mod_imports(filter: bytes) -> bytes needs { native, stdin, fs } {
+    let first = byte_or(filter, 0, 0);
+    if len(filter) <= 4096 && (first == 105 || first == 35 || j_space(first)) {
+        let status = cell(12222);
+        j_set(12222, 3);
+        j_mod_scan(filter, 0);
+        while j_mod_prefix() {
+            let path = j_read_string(j_mod_space());
+            j_mod_check(j_mod_space() == 97 && j_eat(97) && j_eat(115));
+            j_mod_check(j_mod_space() == 36 && j_eat(36));
+            let name = j_mod_ident();
+            j_mod_check(j_mod_space() == 59 && j_eat(59));
+            let start = cell(0);
+            let value = j_mod_load(path);
+            j_mod_bind(name, value);
+            let alias = j_alloc(1);
+            j_mod_copy(name, 0);
+            j_append(58);
+            j_append(58);
+            j_mod_copy(name, 0);
+            j_mod_bind(j_end_text(alias), value);
+            j_mod_scan(filter, start)
+        };
+        let start = cell(0);
+        if cell(12090) != 0 { j_mod_check(start < len(filter)) };
+        j_input(false, 0);
+        j_set(12082, 0);
+        j_set(12222, status);
+        if cell(12090) == 0 {
+            filter
+        } else {
+            let mark = cell(4);
+            for i in range(wrap_sub(len(filter), start)) {
+                j_append(byte_or(filter, wrap_add(start, i), 0))
+            };
+            let result_text = bytes_from_cells(mark, wrap_sub(cell(4), mark));
+            j_set(4, mark);
+            result_text
+        }
+    } else {
+        filter
+    }
+}
+
 fn j_cli() -> bytes needs { args, native, fs, stdin, stdout } {
     j_set(14, 4);
     j_set(12068, argc());
@@ -357,12 +533,13 @@ fn j_cli() -> bytes needs { args, native, fs, stdin, stdout } {
             }
         }
     };
-    if cell(12070) != 0 {
+    let filter = if cell(12070) != 0 {
         j_require(cell(12068) != argc(), "J605 missing filter file at byte");
         j_opt_script(arg(cell(12068)))
     } else {
         if cell(12068) == argc() { "." } else { arg(cell(12068)) }
-    }
+    };
+    j_mod_imports(filter)
 }
 
 fn j_source_name() -> bytes needs { native, args } {
@@ -464,9 +641,14 @@ fn j_collect() -> u64 needs { native, fs, args, stdin } {
 }
 
 fn j_variable(name: u64) -> u64 needs { native } {
-    if j_is(name, "ARGS") {
-        if cell(12078) == 0 { j_opt_args(j_empty(6), j_empty(5)) } else { cell(12078) }
+    let imported = if cell(12090) == 0 { 0 } else { j_mod_variable(name) };
+    if imported != 0 {
+        imported
     } else {
-        if cell(12076) == 0 { 0 } else { j_lookup(cell(12076), name) }
+        if j_is(name, "ARGS") {
+            if cell(12078) == 0 { j_opt_args(j_empty(6), j_empty(5)) } else { cell(12078) }
+        } else {
+            if cell(12076) == 0 { 0 } else { j_lookup(cell(12076), name) }
+        }
     }
 }
