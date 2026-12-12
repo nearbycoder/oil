@@ -2,6 +2,8 @@
 // Slots 0..3 are FS, RS, OFS, ORS. Slot 4 selects the operation, 5 counts
 // selectors, 6 is NR and 7 is NF. Working state uses 8..33. The 64
 // selectors at 64..127 each have three cells for a total at 128..319.
+// Packed projection uses 64..128 for up to 64 outputs and an optional
+// predicate, 129..193 for their spans and 194..199 for comparison state.
 // Input, program tokens and output start at 4096, 8192 and 12288.
 // Records start at 65536. Packed field spans grow down from 2248577.
 // The decoded CSV payload grows up from 1200000. Since every field

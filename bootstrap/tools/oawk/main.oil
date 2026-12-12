@@ -346,13 +346,17 @@ fn script(program: bytes) -> unit needs { args, native, stderr } {
     for i in range(wrap_sub(argc(), cell(10))) {
         if assignment_operand(arg(wrap_add(cell(10), i))) { generic_program() }
     };
-    if cell(350) == 0 { try_simple_program(program) };
+    // Variable assignments can change field modes, number formatting or
+    // even the input list. Only plan a packed filter for fixed inputs.
+    let fixed_inputs = cell(350) == 0;
+    if fixed_inputs { try_simple_program(program) };
     if cell(350) != 0 {
         store(4, 3);
         store(5, 0);
         store(14, 1);
         let status = awk_compile(program);
-        if status != 0 { process_exit(status) }
+        if status != 0 { process_exit(status) };
+        if fixed_inputs { awk_plan_filter() }
     }
 }
 
@@ -913,11 +917,14 @@ fn scan_records() -> unit needs { stdin, native, stdout } {
 // (cell 3670016), above all field spans and the decimal scratch record.
 // The ordinary decimal parser handles whitespace, nonfinite spellings
 // and long inputs, including significands that require overflow checks.
-fn packed_general(start: u64, end: u64) -> unit needs { native } {
-    let size = wrap_sub(end, start);
+fn unpack_field(start: u64, size: u64) -> unit needs { native } {
     for i in range(size) {
         let saved = put_cell(wrap_add(65536, i), packed_get(wrap_add(start, i)));
-    };
+    }
+}
+fn packed_general(start: u64, end: u64) -> unit needs { native } {
+    let size = wrap_sub(end, start);
+    unpack_field(start, size);
     add_number(128, 65536, wrap_add(65536, size))
 }
 
@@ -1269,14 +1276,39 @@ fn sum_words(first: u64, end: u64, rs: u64, target: u64) -> unit needs { native 
     }
 }
 
-// Packed projection uses a 4 MiB output window over the otherwise idle
-// record and span buffers. Each append fits after at most one flush.
+// Packed projection uses bytes [9 MiB, 13 MiB) for output. Keep this above
+// the full 1 MiB field expanded to cells at 65536 for typed comparisons.
 fn projection_flush(cursor: u64) -> unit needs { native, stdout } {
-    if cursor > 8388608 {
-        match packed_write(8388608, wrap_sub(cursor, 8388608)) {
+    if cursor > 9437184 {
+        match packed_write(9437184, wrap_sub(cursor, 9437184)) {
             ok(n) {}
-            err(code) { fail("oawk output error, errno", code) }
+            err(code) {
+                // Interpreted print uses write_cells, which exits silently
+                // on write failure. Keep that behavior for filtered scripts.
+                if cell(4) == 3 { process_exit(2) };
+                fail("oawk output error, errno", code)
+            }
         }
+    }
+}
+
+// A complete run of 1..8 ASCII digits is numeric and exactly representable.
+// For every other spelling use normal AWK typing.
+fn filter_order(span: u64) -> u64 needs { native } {
+    let start = span / 4194304;
+    let size = span & 4194303;
+    let short = size > 0 && size <= 8;
+    let x = if short {
+        let stop = wrap_add(start, size);
+        (packed_word(wrap_sub(stop, 8)) ^ 3472328296227680304) & cell(wrap_add(40, size))
+    } else { 0 };
+    if short && ((x | wrap_add(x, 8536140394893047414)) & 9259542123273814144) == 0 {
+        let number = unpack_digits(x);
+        let cut = cell(198);
+        if number < cut { 0 } else { if number > cut { 2 } else { cell(199) } }
+    } else {
+        unpack_field(start, size);
+        awk_filter_order(65536, size)
     }
 }
 
@@ -1290,15 +1322,18 @@ fn projection_end(from: u64, stop: u64, fs: u64, newline: bool) -> u64 needs { n
 }
 
 // Store only requested spans in selector order, using the idle totals
-// area at 128..191. Each input window yields up to 64 field starts. For
-// a literal FS, consecutive delimiters produce consecutive starts. With
+// area at 129..193. A filtered print has one extra selector at the end.
+// Each input window yields up to 64 field starts. For a literal FS,
+// consecutive delimiters produce consecutive starts. With
 // FS=" ", each run of whitespace can only produce one field.
 fn project_records(first: u64, end: u64, fs: u64, rs: u64, highest: u64) -> unit needs { native, stdout } {
-    let count = cell(5);
+    let entries = cell(5);
+    let filtered = cell(4) == 3;
+    let count = if filtered { wrap_sub(entries, 1) } else { entries };
     let whitespace = fs == 32;
     let newline = whitespace && rs != 10;
     let initial = put_cell(25, first);
-    let output = put_cell(28, 8388608);
+    let output = put_cell(28, 9437184);
     while cell(25) < end {
         let row = cell(25);
         let stop = packed_find(row, wrap_sub(end, row), rs);
@@ -1318,7 +1353,7 @@ fn project_records(first: u64, end: u64, fs: u64, rs: u64, highest: u64) -> unit
             let starts = if whitespace { previous & (gaps ^ 18446744073709551615) } else { previous };
             let before = cell(37);
             let total = wrap_add(before, count_ones(starts));
-            for i in range(count) {
+            for i in range(entries) {
                 let key = cell(wrap_add(64, i));
                 if key > before && key <= total {
                     let skip = wrap_sub(wrap_sub(key, before), 1);
@@ -1335,7 +1370,7 @@ fn project_records(first: u64, end: u64, fs: u64, rs: u64, highest: u64) -> unit
                             projection_end(wrap_add(at, width), stop, fs, newline)
                         }
                     };
-                    let saved = put_cell(wrap_add(128, i), wrap_mul(start, 4194304) | wrap_sub(last, start));
+                    let saved = put_cell(wrap_add(129, i), wrap_mul(start, 4194304) | wrap_sub(last, start));
                 }
             };
             let consumed = put_cell(37, total);
@@ -1344,12 +1379,16 @@ fn project_records(first: u64, end: u64, fs: u64, rs: u64, highest: u64) -> unit
         };
         // Missing fields use an empty span instead of a previous row's
         // value. A final separator can also mark a zero-length span at stop.
+        if filtered {
+            let span = if cell(wrap_add(64, count)) <= cell(37) { cell(wrap_add(129, count)) } else { 0 };
+            if cell(wrap_add(194, filter_order(span))) == 0 { continue }
+        };
         for i in range(count) {
-            let span = if cell(wrap_add(64, i)) <= cell(37) { cell(wrap_add(128, i)) } else { 0 };
+            let span = if cell(wrap_add(64, i)) <= cell(37) { cell(wrap_add(129, i)) } else { 0 };
             let size = span & 4194303;
-            let out = if wrap_add(cell(28), size) >= 12582912 {
+            let out = if wrap_add(cell(28), size) >= 13631488 {
                 projection_flush(cell(28));
-                8388608
+                9437184
             } else { cell(28) };
             let copied = packed_copy(out, span / 4194304, size);
             let tail = wrap_add(out, copied);
@@ -1362,7 +1401,7 @@ fn project_records(first: u64, end: u64, fs: u64, rs: u64, highest: u64) -> unit
 }
 
 fn packed_records(first: u64, end: u64, fs: u64, rs: u64, target: u64) -> unit needs { native, stdout } {
-    if cell(4) == 0 {
+    if cell(4) == 0 || cell(4) == 3 {
         project_records(first, end, fs, rs, target)
     } else {
         if fs == 32 {
@@ -1446,7 +1485,7 @@ fn scan_packed(fs: u64, rs: u64, target: u64) -> unit needs { native, stdin, std
 fn scan() -> unit needs { stdin, native, stdout } {
     let fs = cell(0);
     let rs = cell(1);
-    let column = if cell(4) == 0 {
+    let column = if cell(4) == 0 || cell(4) == 3 {
         // Only numbered fields and one-byte output separators can use
         // packed projection. Reject any metadata or whole-record key.
         if cell(2) < 256 && cell(3) < 256 {
@@ -1456,17 +1495,14 @@ fn scan() -> unit needs { stdin, native, stdout } {
             }
         } else { 0 }
     } else { if cell(5) == 1 { cell(64) } else { 0 } };
-    if cell(330) == 0 && (cell(4) == 3 || rs == 257) {
-        scan_window()
+    if cell(330) == 0 && cell(374) == 0 && column > 0 && column <= 1048577
+        && fs < 256 && rs < 256 && fs != rs {
+        scan_packed(fs, rs, column)
     } else {
-        if cell(330) != 0 || rs == 256 {
-            scan_buffered()
+        if cell(330) == 0 && (cell(4) == 3 || rs == 257) {
+            scan_window()
         } else {
-            if cell(374) == 0 && column > 0 && column <= 1048577 && fs < 256 && fs != rs {
-                scan_packed(fs, rs, column)
-            } else {
-                scan_records()
-            }
+            if cell(330) != 0 || rs == 256 { scan_buffered() } else { scan_records() }
         }
     }
 }

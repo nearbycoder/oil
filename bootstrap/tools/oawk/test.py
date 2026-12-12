@@ -447,6 +447,68 @@ def packed_projections():
            b"ok row\nx " + b"x" * 1048575, b"ok\n")
 
 
+def filtered_projections():
+    # A numeric prefix alone does not make the field numeric. Preserve the
+    # original spelling in print, even for the field used in the comparison.
+    values = [b"0", b"1", b"2", b"002", b"10", b"95", b"099", b"99", b"00000000",
+              b"00000002", b"99999999", b"100000000", b"9007199254740992",
+              b"+2", b"-2", b"-0", b" 2 ", b"2.", b".25", b"2e+1", b"2.5",
+              b"", b" ", b"1e", b"0x2", b"12kg", b"99x", b"a", b"2\0x", b"\xff"]
+    data = b"\n".join([b"%d,tag,%s,tail" % (i, v) for i, v in enumerate(values)]
+                      + [b"short", b"", b"last,only"])
+    for op in ("<", "<=", "==", "!=", ">=", ">"):
+        for left, right in [("$3", "2"), ("2.5", "$3"), ("$3", "-2"), ("-0", "$3")]:
+            args = ["-F,", "-vOFS=:", f"({left} {op} {right}) {{print ($4,$2,$3,$1,$3,$7)}}"]
+            yield args, data, args
+    for limit in ("+2", "0x10", "010", "1e-9", "1e30", "99999999.5", "9007199254740992"):
+        args = ["-F,", f"$3 >= {limit} {{print $2,$1}}"]
+        yield args, data, args
+
+    # Empty, missing and previously present columns across mask boundaries.
+    for fs in (b",", b" "):
+        args = ["-F", fs.decode(), r"-vRS=\0", "-vORS=|", "$65 < 5 {print $66,$1,$65,$64}"]
+        rows = [fs.join([b"x" * n] + [b"a"] * 63 + [str(n % 10).encode(), b"end"])
+                for n in range(134)]
+        rows.extend([fs * 64 + b"9", b"a", b"", fs.join([b"a"] * 64), b"end"])
+        yield args, b"\0".join(rows), args
+    for n in (64, 65):
+        args = ["-F,", "$3 > 0 {print " + ",".join(["$1", "$2"] * 32 + ["$3"] * (n - 64)) + "}"]
+        yield args, data, args
+    args = ["-F,", "$1 >= 1 {print $2,$2,$2,$2,$2,$1}"]
+    yield args, b"1," + b"x" * 1048574 + b"\n2,ok", args
+    args = ["-F,", "$1 > 0 {print $2,$1}"]
+    yield args, b"1,start\n" + b"z" * 1048576 + b"\n2,last", args
+    reject(args, b"exceeds 1 MiB at record 3", b"0,no\n1,ok\n" + b"0" * 1048577, b"ok 1\n")
+    if Path("/dev/full").is_char_device():
+        with open("/dev/full", "wb") as full:
+            failed = subprocess.run([*sys.argv[1:], *args], input=b"1,ok\n", stdout=full,
+                                    stderr=subprocess.PIPE, timeout=5)
+            assert (failed.returncode, failed.stderr) == (2, b""), failed
+
+    # Near misses must keep the full program, including other phases,
+    # computed print expressions, ranges and changes to the field mode.
+    for script in [
+        '$3 >= "2" {print $2,$1}', '$3+0 >= 2 {print $2,$1}',
+        '$3 >= 2 {print $2,$1+1}', '$3 >= 2 {print $2,$1; print NR}',
+        '$3 >= 2 {print $2,$1} {print NR}', '$3 >= 2, $3 < 2 {print $2,$1}',
+        'BEGIN {OFS="!"} $3 >= 2 {print $2,$1}', '$3 >= 2 {print $2,$1} END {print NR}',
+        'BEGINFILE {print "begin"} $3 >= 2 {print $2,$1} ENDFILE {print "end"}',
+    ]:
+        args = ["-F,", script]
+        yield args, data, args
+    for options in (["-F[,;]"], ["-F,", "-vOFS=->"], ["-F,", "-vORS="],
+                    ["-vFPAT=[0-9]+"], ["--csv"]):
+        args = [*options, "$3 >= 2 {print $2,$1}"]
+        yield args, b'1,ok,3\n2,"a,b",1\n3;tag;4\n4,one,9', args
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "boundary"
+        path.write_bytes(b"a" * 65534 + b",95\nb,94\nc,101")
+        args = ["-F,", "$2 >= 95 {print $2,$1}", str(path), "-", str(path)]
+        yield args, b"mid,98", args
+        args = [*args[:-1], "FS=:", str(path)]
+        yield args, b"mid,98", args
+
+
 def sum_cases():
     samples = [
         ([], ["1", "2"], b""),
@@ -734,12 +796,13 @@ def file_cases():
 def streaming():
     # Finish fields at 4095, 4096 and 4097. Keep stdin open while waiting
     # for output to ensure a short read neither terminates nor blocks.
-    for key in ("NR", "3"):
+    for key in ("NR", "3", "filter"):
         stream_field(key)
 
 
 def stream_field(key):
-    with subprocess.Popen([*sys.argv[1:], "-F,", "print", key, "2"],
+    args = ["$1 > 0 {print $3,$2}"] if key == "filter" else ["print", key, "2"]
+    with subprocess.Popen([*sys.argv[1:], "-F,", *args],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE) as child:
         try:
@@ -773,7 +836,8 @@ def main():
     count = 0
     for cases in [
         file_hook_cases, option_cases, source_cases, variable_cases, assignment_cases, file_cases,
-        projection_cases, packed_projections, metadata_cases, separator_cases, paragraph_cases, csv_cases,
+        projection_cases, packed_projections, filtered_projections, metadata_cases,
+        separator_cases, paragraph_cases, csv_cases,
         regex_field_cases, regex_record_cases, changing_rs_cases, regex_edit_cases,
         sum_cases, paged_sums, packed_sums, whitespace_sums, digit_lanes, numeric_delimiters,
         script_cases, interpreter_cases,
@@ -832,6 +896,7 @@ def main():
     reject(["sum", "1"], b"numeric overflow at record 2", b"9e18\n0.5")
     for invalid in [
         "{print $1,}", "{print", "BEGIN {continue}", "BEGIN { x = }",
+        "$3 >= 95 {print $2,$1,}", "$3 >= 95 {print $2,$1} {",
         'BEGIN{switch(x){case 1:break; case "1":break}}',
         'BEGIN{switch(x){default:break;default:break}}',
         'BEGIN{switch(x){case 1:continue}}',

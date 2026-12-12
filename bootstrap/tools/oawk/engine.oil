@@ -600,6 +600,9 @@ fn ae_update_op(op: u64) -> u64 {
     if ae_inc_dec(op) { if op == 267 || op == 279 { 43 } else { 45 } }
     else { byte_or("+-*/%^",wrap_sub(op,269),0) }
 }
+fn ae_comparison(op: u64) -> bool {
+    op == 60 || op == 62 || (op >= 260 && op <= 263)
+}
 fn ae_priority(k: u64) -> u64 needs { native } {
     ae_set(2300024,99);
     if ae_assignment(k) { ae_set(2300024,1) };
@@ -608,7 +611,7 @@ fn ae_priority(k: u64) -> u64 needs { native } {
     if k == 264 { ae_set(2300024,4) };
     if k == 275 { ae_set(2300024,5) };
     if k == 126 || k == 266 { ae_set(2300024,6) };
-    if k == 60 || k == 62 || (k >= 260 && k <= 263) { ae_set(2300024,7) };
+    if ae_comparison(k) { ae_set(2300024,7) };
     if k == 276 { ae_set(2300024,8) };
     if k == 43 || k == 45 { ae_set(2300024,9) };
     if k == 42 || k == 47 || k == 37 { ae_set(2300024,10) };
@@ -2554,4 +2557,74 @@ fn awk_run(phase: u64) -> u64 needs { native, stdout } {
         let next_rule = put_cell(2300065,cell(wrap_add(rule,4)));
     };
     cell(2300061)
+}
+
+// Only a single, side-effect-free rule can bypass the record evaluator.
+// Reuse the parser's cached field locations and binary64 literal, including
+// its handling of parentheses, radix and unary sign. Publish the selector
+// count only after validating the entire print list.
+fn ae_column(expr: u64) -> u64 needs { native } {
+    let place = ae_at(expr,3);
+    if cell(expr) == 36 && place > 5000000 && place <= 6048577 {
+        wrap_sub(place,5000000)
+    } else { 0 }
+}
+fn ae_filter_plan(pattern: u64, first: u64) -> unit needs { native } {
+    let left = ae_at(pattern,1);
+    let right = ae_at(pattern,2);
+    let reverse = cell(right) == 36;
+    let column = ae_column(if reverse { right } else { left });
+    let value = if reverse { left } else { right };
+    let sign = cell(value);
+    let literal = if sign == 277 || sign == 278 { ae_at(value,1) } else { value };
+    if column != 0 && cell(literal) == 257 {
+        ae_set(2300070,first);
+        ae_set(2300071,0);
+        while cell(2300070) != 0 && cell(2300071) < 64 {
+            let item = cell(2300070);
+            let field = ae_column(item);
+            if field == 0 { break };
+            ae_put(64,cell(2300071),field);
+            ae_inc(2300071);
+            ae_set(2300070,ae_at(item,4))
+        };
+        if cell(2300070) == 0 && cell(2300071) != 0 {
+            // Append the predicate column after the output columns. Cache
+            // whether less, equal and greater pass, in field-first order.
+            ae_put(64,cell(2300071),column);
+            ae_set(5,wrap_add(cell(2300071),1));
+            for i in range(3) {
+                let order = if reverse { 2 - i } else { i };
+                ae_put(194,i,if ae_compare_op(cell(pattern),order) { 1 } else { 0 })
+            };
+            let magnitude = ae_location(literal);
+            let number = if sign == 278 { an_neg(magnitude) } else { magnitude };
+            ae_set(197,number);
+            // an_index truncates and clamps to [0, u64::MAX]. For short
+            // unsigned fields, only equality with that cut needs rounding
+            // or sign information (e.g. 2 vs 2.5, or 0 vs -1).
+            let cut = an_index(number);
+            ae_set(198,cut);
+            ae_set(199,an_cmp(an_uint(cut),number))
+        }
+    }
+}
+fn awk_plan_filter() -> unit needs { native } {
+    let rule = cell(2300201);
+    if rule != 0 && cell(2300200) == 0 && cell(2300202) == 0 && cell(2300203) == 0
+        && cell(2300204) == 0 && ae_at(rule,3) == 0 && ae_at(rule,4) == 0 {
+        let pattern = ae_at(rule,1);
+        let action = ae_at(rule,2);
+        if pattern != 0 && ae_comparison(cell(pattern)) && action != 0
+            && cell(action) == 304 && ae_at(action,4) == 0 {
+            ae_filter_plan(pattern,ae_at(action,1))
+        }
+    }
+}
+
+// A non-numeric field compares as text against the formatted literal.
+// Empty and missing fields both compare as an empty string here.
+fn awk_filter_order(start: u64, size: u64) -> u64 needs { native } {
+    ae_reset();
+    ae_order(ae_input(start,size),ae_num(cell(197)))
 }

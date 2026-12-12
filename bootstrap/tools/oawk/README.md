@@ -163,6 +163,7 @@ the script through stdin with separate data files, or `-E PATH`
 
 ```sh
 printf 'a,b,c\n' | ./oawk -F, '{print NR, $3, $1, NF}'
+printf 'ink,blue,12\npen,red,30' | ./oawk -F, '$3 >= 20 {print $2, $1}'
 printf 'a,b,12\nx,y,30' | ./oawk -F, '{ s += $3 } END { print s }'
 ```
 
@@ -192,6 +193,20 @@ between paths. Expression evaluation has separate storage bounds of 530,000
 persistent cells for variables and arrays, and 400,000 scratch cells shared
 by transient values. Scripts can exhaust either pool while processing a
 record within the input size limit.
+
+The packed projection scanner also handles a single rule that compares
+a numbered field with a numeric literal and prints up to 64 numbered
+fields. Either operand can come first. All six comparisons work, including
+with signed and fractional literals. Output order, duplicates and original
+field spellings are preserved. A field containing one to eight decimal
+digits can be compared directly. Other fields go through the interpreter's
+binary64 and string comparison rules. For example, `003` compares as a
+number and `3kg` compares as text.
+
+This path requires distinct single-byte FS and RS and single-byte OFS and
+ORS. The default whitespace splitting is supported. CSV mode, extra rules
+or actions, computed expressions, file-list assignments and non-separator
+variable options keep the general interpreter.
 
 For example, group a column total by another field with an associative array.
 
