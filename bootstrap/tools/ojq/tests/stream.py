@@ -211,6 +211,21 @@ def verify(executable, runner):
         document = b'{"outer":{"deep":[' + b",".join([chunk] * 130) + b']}}'
         compare(["--stream", "-c", ".[0]"], document)
 
+        # Metadata reflects newline-terminated input read from the current
+        # source. Recoverable parse errors advance physical lines separately.
+        for data in [
+            b'1', b'1\n', b'1 2', b'1 2\n', b'1 2\n\n3\n', b'1\n2\n3',
+            b'[]\n[3]', b'\n\n[1,\n2\n]', b'{"k":1}\n{"k":2}',
+        ]:
+            compare(["--stream", "-c", "input_line_number"], data)
+            compare(["-nc", "inputs | input_line_number"], data)
+        for data in [b'bad\n[3]\n', b'bad\n[3]', b'[1,]\n2\n[3]', b']\n]\n]']:
+            compare(["--stream-errors", "-c", "input_line_number"], data)
+        (folder / "left").write_bytes(b'[1,\n')
+        (folder / "right").write_bytes(b'2]\n3\n')
+        for query in ("input_filename", "input_line_number"):
+            compare(["--stream", "-c", query, "left", "right"], b"")
+
     print(f"{executable.name}: {count} streaming comparisons passed")
 
 

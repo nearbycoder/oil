@@ -315,6 +315,7 @@ fn js_bare() -> u64 needs { native, stdin, stdout, fs, args } {
     let digits = if cell(12272) == 0 && cell(0) < cell(1) && ascii_is_digit(packed_get(wrap_add(256, cell(0)))) {
         let before = cell(0);
         j_run(true);
+        j_set(12271, packed_get(wrap_add(255, cell(0))));
         let size = wrap_sub(cell(0), before);
         j_set(12267, wrap_add(cell(12267), size));
         size
