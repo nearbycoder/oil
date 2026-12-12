@@ -234,6 +234,24 @@ An empty span may start one byte past the workspace. Both spans must
 fit in full before the first write. Default mode requires provable ranges.
 With `--runtime`, unresolved ranges trap on failure before any mutation.
 
+### Searching packed events
+
+Each search takes `(start, count, pattern)`, requires `native` and returns
+the first absolute matching byte offset or `start + count` if none matches.
+The compiler checks the entire span and the pattern width before a scan,
+including when the count is zero. Unproved bounds require `--runtime`.
+
+| Function | Pattern |
+| --- | --- |
+| `packed_find` | One byte, 0 through 255 |
+| `packed_find2` | Either byte of a 16-bit pattern |
+| `packed_find_special` | Either pattern byte, a byte below 32 or a byte at least 128 |
+| `packed_find_pair` | Both bytes consecutively, low byte first |
+
+For adjacent pairs, count measures candidate positions. Nonempty searches
+need one additional byte in the workspace. For example,
+`packed_find_pair(100, 9, 2573)` looks for CRLF in ten bytes at offset 100.
+
 ## Drip game model
 
 [Drip](drip.oil) uses a deterministic falling drop, three lives, bounded

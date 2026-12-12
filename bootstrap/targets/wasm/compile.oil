@@ -89,6 +89,8 @@ fn intrinsic(name: u64) -> u64 needs { native } {
     named(name, "bytes_remaining", 21) | named(name, "bytes_from_cells", 22) |
     named(name, "bytes_to_cells", 23) |
     named(name, "packed_put_word", 24) | named(name, "packed_copy", 25) |
+    named(name, "packed_find", 26) | named(name, "packed_find2", 27) |
+    named(name, "packed_find_special", 28) | named(name, "packed_find_pair", 29) |
     named(name, "leading_zeros", 121) | named(name, "trailing_zeros", 122) |
     named(name, "count_ones", 123) | named(name, "wrap_add", 124) |
     named(name, "wrap_sub", 125) | named(name, "wrap_mul", 126)
@@ -100,11 +102,13 @@ fn result_tag(opcode: u64) -> bool { opcode == 3 || opcode == 4 }
 
 fn formatted(opcode: u64) -> bool { opcode == 17 || opcode == 18 }
 
+fn packed_scan(opcode: u64) -> bool { opcode >= 26 && opcode <= 29 }
+
 fn arity(opcode: u64) -> u64 {
     if opcode == 13 || opcode == 21 { 0 } else {
         if formatted(opcode) || bit_count(opcode) || result_tag(opcode) || opcode == 5 || opcode == 14 ||
                 opcode == 8 || opcode == 10 || opcode == 12 || opcode == 16 { 1 } else {
-            if opcode == 6 || opcode == 23 || opcode == 25 { 3 } else { 2 }
+            if opcode == 6 || opcode == 23 || opcode == 25 || packed_scan(opcode) { 3 } else { 2 }
         }
     }
 }
@@ -627,17 +631,25 @@ fn unpack_text() -> unit needs { native } {
     unknown(5)
 }
 
-fn packed_fits(at: u64, count: u64) -> bool {
-    at <= 33554432 && count <= sub(33554432, at)
+fn packed_fits(at: u64, count: u64, adjacent: bool) -> bool {
+    at <= 33554432 && count <= sub(33554432, at) &&
+        (!adjacent || count == 0 || count < sub(33554432, at))
 }
 
 // Default mode proves every span. Runtime mode still rejects a span
 // that cannot fit at the lowest possible start and count.
-fn check_packed(at: u64, count: u64, lo: u64, hi: u64, nlo: u64, nhi: u64) -> unit needs { native } {
-    if !packed_fits(hi, nhi) {
-        must(cell(27) != 0 && packed_fits(lo, nlo), "unproved packed span");
+fn check_packed(at: u64, count: u64, lo: u64, hi: u64, nlo: u64, nhi: u64, adjacent: bool) -> unit needs { native } {
+    if !packed_fits(hi, nhi, adjacent) {
+        must(cell(27) != 0 && packed_fits(lo, nlo, adjacent), "unproved packed span");
         invalid_span(at, count, 33554432);
-        trap_if()
+        trap_if();
+        if adjacent {
+            // A pair scan uses count candidate starts. Only a nonempty
+            // scan needs one extra byte beyond the last candidate.
+            emit(32); unsigned(count); emit(80); emit(69);
+            emit(32); unsigned(at); emit(32); unsigned(count); emit(124);
+            constant(33554432); emit(81); emit(113); trap_if()
+        }
     }
 }
 
@@ -651,8 +663,8 @@ fn move_packed() -> unit needs { native } {
     let step = scratch(4);
     set(16, 1); set(18, 1); set(21, 1);
     emit(33); unsigned(count); emit(33); unsigned(start); emit(33); unsigned(dest);
-    check_packed(dest, count, field(6), field(7), cell(9), cell(10));
-    check_packed(start, count, field(10), field(11), cell(9), cell(10));
+    check_packed(dest, count, field(6), field(7), cell(9), cell(10), false);
+    check_packed(start, count, field(10), field(11), cell(9), cell(10), false);
     emit(32); unsigned(count); emit(80); emit(69); emit(4); emit(64);
     emit(32); unsigned(dest); emit(32); unsigned(start); emit(86);
     emit(4); emit(64);
@@ -673,6 +685,53 @@ fn move_packed() -> unit needs { native } {
     emit(11); emit(11);
     emit(32); unsigned(count);
     value(126, cell(9), if cell(10) < 33554432 { cell(10) } else { 33554432 })
+}
+
+// Load only the bytes covered by the checked span. Pair matches use
+// unaligned little-endian loads. Either-byte matches split the needle.
+fn packed_match(opcode: u64, needle: u64, adjacent: bool) -> unit needs { native } {
+    emit(if adjacent { 51 } else { 49 }); emit(0); unsigned(131072);
+    if opcode == 27 || opcode == 28 {
+        let byte = scratch(4);
+        emit(34); unsigned(byte);
+        emit(32); unsigned(needle); constant(255); emit(131); emit(81);
+        emit(32); unsigned(byte); emit(32); unsigned(needle);
+        constant(8); emit(136); emit(81); emit(114);
+        if opcode == 28 {
+            // Unsigned (byte - 32) > 95 also finds controls and high bytes.
+            emit(32); unsigned(byte); constant(32); emit(125);
+            constant(95); emit(86); emit(114)
+        }
+    } else {
+        emit(32); unsigned(needle); emit(81)
+    }
+}
+
+fn scan_packed(opcode: u64) -> unit needs { native } {
+    let start = scratch(0);
+    let count = scratch(1);
+    let needle = scratch(2);
+    let i = scratch(3);
+    let adjacent = opcode == 29;
+    let limit = if opcode == 26 { 255 } else { 65535 };
+    set(16, 1); set(18, 1); set(21, 1);
+    if cell(10) > limit {
+        must(cell(27) != 0 && cell(9) <= limit, "unproved packed pattern");
+        limit_top(limit)
+    };
+    emit(33); unsigned(needle); emit(33); unsigned(count); emit(33); unsigned(start);
+    check_packed(start, count, field(6), field(7), field(10), field(11), adjacent);
+    constant(0); emit(33); unsigned(i);
+    emit(2); emit(64); emit(3); emit(64);
+    emit(32); unsigned(i); emit(32); unsigned(count); emit(81); emit(13); emit(1);
+    emit(32); unsigned(start); emit(32); unsigned(i); emit(124); emit(167);
+    packed_match(opcode, needle, adjacent);
+    emit(13); emit(1);
+    emit(32); unsigned(i); constant(1); emit(124); emit(33); unsigned(i);
+    emit(12); emit(0); emit(11); emit(11);
+    emit(32); unsigned(start); emit(32); unsigned(i); emit(124);
+    let end = sat_add(field(7), field(11));
+    value(126, field(6), if end < 33554432 { end } else { 33554432 })
 }
 
 fn builtin_call(opcode: u64) -> unit needs { native } {
@@ -708,6 +767,7 @@ fn builtin_call(opcode: u64) -> unit needs { native } {
     if opcode == 22 { snapshot() };
     if opcode == 23 { unpack_text() };
     if opcode == 25 { move_packed() };
+    if packed_scan(opcode) { scan_packed(opcode) };
     if opcode == 13 { constant(16777216); value(126, 16777216, 16777216) };
     if opcode < 3 || opcode >= 124 { arithmetic_call(opcode) };
     if bit_count(opcode) { emit(opcode); value(126, 0, 64) }
@@ -733,7 +793,9 @@ fn call(name: u64) -> unit needs { native } {
     require(cell(27) != 0 || op < 19 || op > 23, "requires --runtime", pos(name));
     let caps = if op == 0 { get(d, 7) } else {
         if formatted(op) { 2 } else {
-            if op == 16 || op == 20 { 3 } else { if op == 19 || (op >= 21 && op <= 25) || workspace_op(op) { 1 } else { 0 } }
+            if op == 16 || op == 20 { 3 } else {
+                if op == 19 || (op >= 21 && op <= 25) || workspace_op(op) || packed_scan(op) { 1 } else { 0 }
+            }
         }
     };
     require((get(current_fn(), 7) & caps) == caps, "missing effect", pos(name));

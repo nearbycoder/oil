@@ -72,4 +72,59 @@ export function packedTests(compile, reject) {
   reject("fn main()->unit{let n=packed_copy(0,0,1);}", /missing effect/);
   reject("fn main()->unit{let w=packed_put_word(0,1);}", /missing effect/);
   reject(main("let n=packed_copy(0,false,1);"), /argument type/);
+  searchTests(compile, reject);
+}
+
+function searchTests(compile, reject) {
+  const ops = ["packed_find", "packed_find2", "packed_find_special", "packed_find_pair"];
+  const source = main(ops.map((op, j) =>
+    `if cell(3)==${j} {let result=put_cell(4,${op}(cell(0),cell(1),cell(2)));}`
+  ).join(";"));
+  const api = compile(source, undefined, runtime).api;
+  const args = new BigUint64Array(api.memory.buffer, 131072, 5);
+  const data = new Uint8Array(api.memory.buffer, 131072, size);
+  const base = size - 136;
+  const tail = data.subarray(base);
+  for (let i = 0; i < tail.length; i++) tail[i] = [32, 65, 127, 128, 0, 255, 31, 10][i % 8];
+  for (const [kind, op] of ops.entries()) {
+    const limit = kind === 0 ? 255 : 65535;
+    const adjacent = kind === 3;
+    for (const pair of [0, 65, 99, 0xff00, 0x807f, 0xffff]) {
+      const pattern = pair & limit;
+      const lo = pattern & 255, hi = pattern >> 8;
+      for (let n = 0; n <= 132; n++) {
+        const start = size - n - Number(adjacent && n > 0);
+        const hit = data.subarray(start, start + n).findIndex((x, i) => {
+          if (adjacent) return x === lo && data[start + i + 1] === hi;
+          return x === lo || (kind > 0 && x === hi) || (kind === 2 && (x < 32 || x >= 128));
+        });
+        args.set([BigInt(start), BigInt(n), BigInt(pattern), BigInt(kind)]);
+        api.main();
+        assert.equal(args[4], BigInt(start + (hit < 0 ? n : hit)), op);
+      }
+    }
+    for (const [start, count, pattern] of [
+      [max, 0n, 0n], [1n, max, 0n], [BigInt(size - 1), 2n, 0n],
+      [0n, 0n, BigInt(limit + 1)], [0n, 1n, max],
+      ...(adjacent ? [[BigInt(size - 1), 1n, 0n]] : []),
+    ]) {
+      args.set([start, count, pattern, BigInt(kind), max]);
+      assert.throws(() => api.main(), WebAssembly.RuntimeError);
+      assert.equal(args[4], max);
+    }
+    reject(main(`let i=${op}(0,cell(0),0);`), /unproved packed span/);
+    reject(main(`let i=${op}(0,1,cell(0));`), /unproved packed pattern/);
+    reject(main(`let i=${op}(0,1,${limit + 1});`), /unproved packed pattern/, runtime);
+    reject(`fn main()->unit{let i=${op}(0,0,0);}`, /missing effect/);
+  }
+  reject(main("let i=packed_find_pair(33554431,1,0);"), /unproved packed span/, runtime);
+  const proof = compile(main(`
+    let a=packed_set(9,13);
+    let b=packed_set(10,10);
+    let c=packed_set(packed_find_pair(4,8,2573),50);
+    let d=packed_set(13,packed_find(5,10,50)-5);
+    let none=packed_find_pair(33554432,0,0);
+  `)).api;
+  proof.main();
+  assert.equal(new Uint8Array(proof.memory.buffer, 131072)[13], 4);
 }
