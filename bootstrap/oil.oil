@@ -1693,20 +1693,38 @@ fn request_order() -> unit needs { native } {
     set(8, 0)
 }
 
-fn handler() -> u64 needs { native, args, stdout } {
+fn handler(input: u64) -> u64 needs { native, args, stdout } {
     let d = find_fn(ident());
     if d == 0 && cell(96) == 0 {
         0
     } else {
         let sig = getn(d, 2);
-        // Decimal type digits: u64 input, then one or two u64/bool/bytes services.
+        let ret = getn(d, 3);
+        // Only recovery can take a nominal input. Digit 7 also represents
+        // type variables and typed results, so check the exact parameter.
+        let first = if input == 1 { 1 } else { 7 };
         let head = sig / 10;
         let last = sig % 10;
-        let valid = (head == 1 || (head >= 11 && head <= 13)) && last >= 1 && last <= 3;
-        must(d != 0 && getn(d, 3) == 5 && valid, "handler must accept u64 and one or two services and return result");
+        let valid = (head == first || (head / 10 == first && head % 10 >= 1 && head % 10 <= 3)) &&
+            last >= 1 && last <= 3;
+        let typed = is_result(ret) && payload_type(ret, true) == 1 && is_record(payload_type(ret, false));
+        // Inline intrinsics have no entry point for the deferred call.
+        must(d != 0 && getn(d, 1) != 0 && (ret == 5 || typed) && valid, if input == 1 {
+            "handler must accept u64 and one or two services and return result"
+        } else { "recovery handler must accept the plan error and one or two services and return result" });
+        if first == 7 {
+            let index = range_signature(d) / 281474976710656;
+            must(getn(539000, index) == input, "recovery handler input type mismatch")
+        };
         must(!constrained(d), "handler requires unrestricted parameters");
         d
     }
+}
+
+// Each step stores a function descriptor and a branch selector. The
+// bypass path retains the previous result, so the pair is invariant.
+fn plan_result(base: u64) -> u64 needs { native } {
+    getn(getn(base, 3), 3)
 }
 
 fn plan(prev: u64, d: u64, on_error: bool) -> u64 needs { native, args, stdout } {
@@ -1719,6 +1737,7 @@ fn plan(prev: u64, d: u64, on_error: bool) -> u64 needs { native, args, stdout }
     let services = if sig >= 100 { sig % 100 } else { sig % 10 };
     must(n < 32 && cell(22) < 2900, "effect limit");
     must(prev == 0 || getn(prev, 1) == services, "mismatched service");
+    must(prev == 0 || plan_result(prev) == getn(d, 3), "mismatched handler result");
     let base = add(1730000, mul(cell(22), 68));
     inc(22);
     set(base, add(n, 1));
@@ -1732,16 +1751,21 @@ fn plan(prev: u64, d: u64, on_error: bool) -> u64 needs { native, args, stdout }
     for i in range(mul(2, n)) {
         put(base, add(3, i), getn(prev, add(3, i)))
     };
-    put(base, add(3, mul(2, n)), getn(d, 1));
+    put(base, add(3, mul(2, n)), d);
     put(base, add(4, mul(2, n)), if on_error {
         1
     } else {
         0
     });
+    // Slots 3..66 hold all 32 steps. Slot 67 counts extra argument
+    // words needed only if a recovery takes a multiword error.
+    put(base, 67, if on_error { getn(d, 5) / 256 } else {
+        if prev == 0 { 0 } else { getn(prev, 67) }
+    });
     base
 }
 
-// User functions carry a full u64 payload in rax/x0 and an independent
+// User functions carry the first payload word in rax/x0 and an independent
 // tag in ecx/x1. Only the internal syscall adapters use a packed low bit.
 fn unpack_host_result() -> unit needs { native, args, stdout } {
     ins("4889c183e10148d1e8", "0100409200fc41d3")
@@ -1757,33 +1781,45 @@ fn skip_tag(on_error: bool) -> u64 needs { native, args, stdout } {
     branch(false)
 }
 
+fn call_handler(d: u64) -> unit needs { native, args, stdout } {
+    jump(getn(d, 1), true);
+    if d < fnbase(cell(29)) { unpack_host_result() }
+}
+
 fn perform(base: u64) -> unit needs { native, args, stdout } {
-    let pair = getn(base, 1) >= 10;
+    let services = if getn(base, 1) >= 10 { 2 } else { 1 };
+    let words = add(1, getn(base, 67));
     let caps = getn(base, 2);
     must((cell(10) & caps) == caps, "missing effect for run");
     push_value();
-    jump(getn(base, 3), true);
+    call_handler(getn(base, 3));
     for i in range(sub(cell(base), 1)) {
         let offset = add(5, mul(2, i));
-        let bypass = skip_tag(getn(base, add(offset, 1)) == 0);
-        // Replace only the input below the saved services. Argument slots
-        // occupy 8 bytes on x64 and 16 bytes on ARM64.
-        if pair {
-            ins("4889442410", "e01300f9")
-        } else {
-            ins("4889442408", "e00b00f9")
+        let on_error = getn(base, add(offset, 1)) != 0;
+        let bypass = skip_tag(!on_error);
+        // Replace the input below the saved services. Skip register 1
+        // (the result tag). Stack slots are 16 bytes on ARM64 and 8 on x64.
+        for j in range(if on_error { words } else { 1 }) {
+            if j != 0 { read_field(add(j, 1)) };
+            let slot = add(services, j);
+            if arm() {
+                word(4177527776 | mul(slot, 2048))
+            } else {
+                code("48894424");
+                emit(mul(slot, 8))
+            }
         };
-        jump(getn(base, offset), true);
+        call_handler(getn(base, offset));
         resolve(bypass)
     };
-    discard(if pair { 3 } else { 2 });
-    result_type(5)
+    discard(add(services, words));
+    result_type(plan_result(base))
 }
 
 fn special_call(t: u64) -> unit needs { native, args, stdout } {
     save(2, t);
     if is_at(t, "defer") {
-        save(3, handler());
+        save(3, handler(1));
         if f(3) == 0 { request_order() } else { need(",") }
     };
     if cell(8) != 0 {
@@ -1859,7 +1895,8 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
                 must(ty >= 1730000, "expected a deferred effect");
                 if is_at(t, "run") {
                     must(eat(",") && !at_word(")") && !at_word(","), "missing service");
-                    push_value();
+                    // Reserve any extra recovery words below the input.
+                    for i in range(add(1, getn(ty, 67))) { push_value() };
                     save(3, ty);
                     save(4, getn(ty, 1));
                     save(5, cursor());
@@ -1867,12 +1904,13 @@ fn effects_step(s: u64) -> unit needs { native, args, stdout } {
                     expr(1, 0)
                 } else {
                     need(",");
-                    let d = handler();
+                    let on_error = is_at(t, "recover");
+                    let d = handler(payload_type(plan_result(ty), !on_error));
                     if d == 0 {
                         request_order()
                     } else {
                         need(")");
-                        result_type(plan(ty, d, is_at(t, "recover")))
+                        result_type(plan(ty, d, on_error))
                     }
                 }
             }

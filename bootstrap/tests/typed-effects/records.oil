@@ -1,0 +1,40 @@
+// Exercise all seven payload registers and a narrowed field.
+record Failure(id: u64, retry: bool, a: u64, b: u64, c: u64, d: u64, attempt: u64[1..=3]);
+
+fn fetch(id: u64, limit: u64) -> result<u64, Failure> {
+    err(Failure(id, true, 11, 22, 33, 44, 2))
+}
+
+fn retry(failure: Failure, limit: u64) -> result<u64, Failure> {
+    if failure.retry && failure.attempt < limit && failure.a == 11 && failure.b == 22 &&
+        failure.c == 33 && failure.d == 44 { ok(failure.id) } else { err(failure) }
+}
+
+fn previous(id: u64, limit: u64) -> result<u64, Failure> { ok(wrap_sub(id, 1)) }
+
+fn check(limit: u64) -> result<bool, Failure> {
+    let pending = defer(fetch, 18446744073709551615);
+    let plan = and_then(recover(pending, retry), previous);
+    let value = try run(plan, limit);
+    ok(value == 18446744073709551614)
+}
+
+fn show(outcome: result<bool, Failure>) -> unit needs { stdout } {
+    match outcome {
+        ok(full) { print(if full { "recovered" } else { "truncated" }) }
+        err(failure) {
+            print(failure.id);
+            print(if failure.retry { "retry" } else { "stop" });
+            print(failure.a);
+            print(failure.b);
+            print(failure.c);
+            print(failure.d);
+            print(failure.attempt)
+        }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    show(check(3));
+    show(check(2))
+}

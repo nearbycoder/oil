@@ -1,0 +1,44 @@
+// Each run supplies a fresh directory and access policy.
+enum LookupError { Missing(u64), Denied(bool) }
+
+fn main() -> unit needs { stdout } {
+    let lookup = defer(find, 41);
+    let next = and_then(lookup, advance);
+    let cached = recover(next, fallback);
+    show(run(cached, "live", true));
+    show(run(cached, "", true));
+    show(run(cached, "private", false));
+    show(run(next, "", true))
+}
+
+fn find(id: u64, directory: bytes, allowed: bool) -> result<u64, LookupError> {
+    if !allowed { err(LookupError.Denied(false)) } else {
+        if len(directory) == 0 { err(LookupError.Missing(id)) } else { ok(id) }
+    }
+}
+
+fn advance(id: u64, directory: bytes, allowed: bool) -> result<u64, LookupError> needs { stdout } {
+    print(directory);
+    ok(wrap_add(id, 1))
+}
+
+fn fallback(problem: LookupError, directory: bytes, allowed: bool) -> result<u64, LookupError> needs { stdout } {
+    match problem {
+        LookupError.Missing(id) {
+            if allowed { print("cache"); ok(id) } else { err(problem) }
+        }
+        LookupError.Denied(retry) { print(directory); err(problem) }
+    }
+}
+
+fn show(outcome: result<u64, LookupError>) -> unit needs { stdout } {
+    match outcome {
+        ok(id) { print(id) }
+        err(problem) {
+            match problem {
+                LookupError.Missing(id) { write("missing "); print(id) }
+                LookupError.Denied(retry) { print(if retry { "retry" } else { "denied" }) }
+            }
+        }
+    }
+}
