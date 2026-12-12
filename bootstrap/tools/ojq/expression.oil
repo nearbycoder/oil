@@ -971,16 +971,12 @@ fn x_binary(op: u64, a: u64, b: u64) -> u64 needs { native } {
             || (op == 315 && order == 1) || (op == 316 && order != 1)
             || (op == 317 && order != 0) || (op == 318 && order != 2))
     } else {
-        if op == 306 || op == 307 {
-            x_bool(if op == 306 { cell(a) > 1 && cell(b) > 1 } else { cell(a) > 1 || cell(b) > 1 })
-        } else {
-            if op == 45 && cell(a) == 5 && cell(b) == 5 { x_difference(a, b) } else {
-                if op == 47 && cell(a) == 4 && cell(b) == 4 {
-                    jb_split(x_arg(a), x_arg(b))
-                } else {
-                    if op == 42 { x_product(a, b) } else {
-                        if op == 43 { x_plus(a, b) } else { x_arithmetic(op, a, b) }
-                    }
+        if op == 45 && cell(a) == 5 && cell(b) == 5 { x_difference(a, b) } else {
+            if op == 47 && cell(a) == 4 && cell(b) == 4 {
+                jb_split(x_arg(a), x_arg(b))
+            } else {
+                if op == 42 { x_product(a, b) } else {
+                    if op == 43 { x_plus(a, b) } else { x_arithmetic(op, a, b) }
                 }
             }
         }
@@ -2085,6 +2081,34 @@ fn x_negate(node: u64) -> u64 needs { native } {
     }
 }
 
+// Every condition result chooses its own branch on the original input.
+// For and/or, consume runs of short-circuited values without starting
+// another child filter. A nonempty right side may itself yield many values.
+fn x_branch(f: u64, code: u64, input: u64, state: u64) -> unit needs { native } {
+    let op = cell(code);
+    let stream = cell(12208);
+    if state == 1 {
+        j_put(f, 6, x_arg(stream))
+    } else {
+        if op == 300 { x_splice(f, stream) } else {
+            let unused = fold i in range(x_third(stream)) with at = x_arg(stream) {
+                x_emit(f, x_bool(cell(x_arg(at)) > 1));
+                cell(at)
+            };
+        }
+    };
+    while op != 300 && j_get(f, 6) != 0 && (cell(x_arg(j_get(f, 6))) > 1) == (op == 307) {
+        x_emit(f, x_bool(op == 307));
+        j_put(f, 6, cell(j_get(f, 6)))
+    };
+    let next = j_get(f, 6);
+    if next != 0 {
+        j_put(f, 6, cell(next));
+        let branch = if op == 300 && cell(x_arg(next)) <= 1 { x_third(code) } else { x_right(code) };
+        x_eval(f, branch, input, 2)
+    }
+}
+
 fn x_resume(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, stdout } {
     let op = cell(code);
     let stream = cell(12208);
@@ -2111,12 +2135,7 @@ fn x_resume(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, s
         };
         if state == 1 { x_eval(f, x_right(code), input, 2) }
     };
-    if op == 300 {
-        if state == 1 {
-            let condition = x_first(stream);
-            if condition != 0 { x_eval(f, if cell(condition) > 1 { x_right(code) } else { x_third(code) }, input, 2) }
-        } else { x_splice(f, stream) }
-    };
+    if op == 300 || op == 306 || op == 307 { x_branch(f, code, input, state) };
     if op == 314 {
         if state == 1 {
             let unused = fold i in range(x_third(stream)) with at = x_arg(stream) {
@@ -2139,15 +2158,11 @@ fn x_resume(f: u64, code: u64, input: u64, state: u64) -> unit needs { native, s
             }
         }
     };
-    if op == 503 || (x_rank(op) < 100 && op != 124 && op != 44 && op != 314) {
+    let rank = x_rank(op);
+    if op == 503 || (rank >= 7 && rank <= 9) {
         if state == 1 {
-            let value = x_first(stream);
-            if x_third(stream) == 1 && ((op == 306 && cell(value) <= 1) || (op == 307 && cell(value) > 1)) {
-                x_emit(f, x_bool(op == 307))
-            } else {
-                j_put(f, 6, stream);
-                x_eval(f, x_right(code), input, 2)
-            }
+            j_put(f, 6, stream);
+            x_eval(f, x_right(code), input, 2)
         } else {
             if op == 503 { x_access(f, code, j_get(f, 6), stream, 0) } else { x_cross(f, op, j_get(f, 6), stream) }
         }

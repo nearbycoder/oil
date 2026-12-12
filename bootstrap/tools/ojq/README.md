@@ -133,6 +133,10 @@ Scalar builtin arguments can produce multiple results. For example,
 `[8,27,16,81]`. Each result of the second argument starts a new
 evaluation of the first in `pow`, `atan2` and `setpath`.
 
+`if` evaluates one branch per condition result, on the original input.
+Likewise, `and` and `or` short-circuit independently for each left
+result. For example, `[(false,true) and empty]` returns `[false]`.
+
 The evaluator uses bounded stacks for syntax and execution. General filters
 materialize intermediate results in the arena. A raw path can process an
 unbounded stream of small objects. Explicit `inputs`, including the summary

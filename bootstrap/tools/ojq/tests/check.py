@@ -521,6 +521,17 @@ def test_builtin_arguments():
     compare(b'[0] [1]', "-nc", '[setpath(input; ("a","b"))]')
 
 
+def test_branches():
+    compare(b'{"a":0,"b":3}', "-c", '[if (false,.a,null,[]) then (.a,.b) else "fallback" end]')
+    compare(b'1', "-c", '[if (1,false) then (1,2) elif (0,null) then 3 else 4 end]')
+    compare(b'1', "-c", '[if (false,true) then .+1 end, if empty then error("wrong") else . end]')
+    for op in ("and", "or"):
+        for right in ("(true,null,0)", "empty", "input"):
+            compare(b'false 0 null 1 2', "-nc", f'[((1,false,0,null) {op} {right}), inputs]')
+    compare(b'null', "-c", '[empty and error("wrong"), (0,"") or error("wrong"), (null,false) and error("wrong")]')
+    compare(b'{"x":1,"y":2}', "-c", '(if (true,false) then .x else .y end) += 1')
+
+
 def test_arithmetic():
     rng = random.Random(4590)
     pairs = [
@@ -858,6 +869,7 @@ if __name__ == "__main__":
     test_array_operators()
     test_assignments()
     test_builtin_arguments()
+    test_branches()
     test_arithmetic()
     test_reachable()
     test_pipe()
