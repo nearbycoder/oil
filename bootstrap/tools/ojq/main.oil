@@ -73,6 +73,24 @@ fn j_span_number(start: u64, end: u64, select: bool) -> u64 needs { native } {
     }
 }
 
+// Only a projection can switch between true, false and null. Their
+// little-endian spellings can go directly into the packed output batch.
+fn j_span_literal(start: u64, failed: u64) -> u64 needs { native } {
+    let word = packed_word(start);
+    let short = word & 4294967295;
+    let size = if short == 1702195828 || short == 1819047278 {
+        4
+    } else {
+        if (word & 1099511627775) == 435728179558 { 5 } else { 0 }
+    };
+    if size == 0 { failed } else {
+        j_set(20, if short == 1702195828 { 0 } else { 1 });
+        j_set(21, start);
+        j_set(22, size);
+        wrap_add(start, size)
+    }
+}
+
 // A field projection can replay an earlier value's syntax. Every byte must
 // either match its recorded literal or be part of a validated token. A
 // mismatch resumes the full reader at the start of the current document.
@@ -82,7 +100,8 @@ fn j_span_number(start: u64, end: u64, select: bool) -> u64 needs { native } {
 // advance at most 23 bytes each across at most 256 steps, well inside
 // the workspace even at the end of the 64 KiB input page.
 // Opcodes are 0 literal, 1 short integer, 2 boolean, 3 numeric span,
-// 4 numeric projection, 5 string, 6 raw string, 7 quoted string.
+// 4 numeric projection, 5 boolean or null projection, 6 string,
+// 7 raw string, 8 quoted string.
 fn j_batch() -> unit needs { native, stdin, stdout } {
     let end = wrap_add(256, cell(1));
     let flags = cell(8);
@@ -91,6 +110,9 @@ fn j_batch() -> unit needs { native, stdin, stdout } {
     let extra = if joined { 0 } else { 1 };
     let original = wrap_add(256, cell(0));
     j_set(29, original);
+    // During replay the sample identity slot holds the tentative -e
+    // status. Commit it only after the whole record has matched.
+    j_set(20, 0);
     let failed = wrap_add(end, 1);
     let mark = cell(9);
     let steps = cell(17);
@@ -121,21 +143,21 @@ fn j_batch() -> unit needs { native, stdin, stdout } {
                         wrap_add(next, digits)
                     }
                 } else {
-                    if op >= 5 {
+                    if op >= 6 {
                         // 23586 packs the quote and backslash bytes (0x5c22).
                         let quote = packed_find_special(next, sat_sub(end, next), 23586);
                         if quote >= end || packed_get(quote) != 34 {
-                            j_special_string(next, quote, end, op != 5)
+                            j_special_string(next, quote, end, op != 6)
                         } else {
                             // The normal JSON printer escapes DEL, which is
                             // valid in a string and passes the ASCII scan.
-                            if op == 7 && packed_find(next, wrap_sub(quote, next), 127) != quote {
+                            if op == 8 && packed_find(next, wrap_sub(quote, next), 127) != quote {
                                 j_special_string(next, quote, end, true)
                             } else {
-                                if op != 5 {
+                                if op != 6 {
                                     // The opening quote was validated as
                                     // the final byte of the literal prefix.
-                                    let padding = if op == 7 { 1 } else { 0 };
+                                    let padding = if op == 8 { 1 } else { 0 };
                                     let from = put_cell(21, wrap_sub(next, padding));
                                     let size = put_cell(22, wrap_add(wrap_sub(quote, next), wrap_mul(2, padding)));
                                 };
@@ -151,7 +173,9 @@ fn j_batch() -> unit needs { native, stdin, stdout } {
                                 if (word & 1099511627775) == 435728179558 { wrap_add(next, 5) } else { failed }
                             }
                         } else {
-                            if op == 0 { next } else { j_span_number(next, end, op == 4) }
+                            if op == 5 { j_span_literal(next, failed) } else {
+                                if op == 0 { next } else { j_span_number(next, end, op == 4) }
+                            }
                         }
                     }
                 }
@@ -162,9 +186,9 @@ fn j_batch() -> unit needs { native, stdin, stdout } {
         let finish = wrap_add(cursor, tail_width);
         if finish > end || (packed_word(cursor) & tail_mask) != tail_value
                 || (cell(22) >= 32768 && cell(21) != 0) {
-            // Publish cursor and exit status once per run of matches.
+            // Publish the cursor once per run of matches.
             j_set(0, wrap_sub(cell(29), 256));
-            if original != cell(29) { j_set(30, 0); j_set(14, 0) };
+            if original != cell(29) { j_set(30, 0) };
             if j_space(packed_get(cell(29))) {
                 // Keep inter-document whitespace inside this page. Calling
                 // the full scanner here might refill before output flushes.
@@ -181,6 +205,7 @@ fn j_batch() -> unit needs { native, stdin, stdout } {
                 j_set(29, 0)
             }
         } else {
+            let status = put_cell(14, cell(20));
             if cell(21) == 0 {
                 j_set(0, wrap_sub(finish, 256));
                 j_output(j_scalar(4, cell(22)));
@@ -219,7 +244,6 @@ fn j_batch() -> unit needs { native, stdin, stdout } {
     };
     if cell(29) == end {
         j_set(0, cell(1));
-        j_set(14, 0);
         j_set(30, 0)
     };
     // A pipe reader may wait for results before writing the next page.

@@ -177,7 +177,7 @@ fn j_sample(c: u64, mode: u64) -> u64 needs { native, stdin } {
         if tag == 4 {
             // Include the opening quote in the static part. Only scalar
             // nodes retained by the reader can identify a selected value.
-            j_record(wrap_add(start, 1), 5, if mode == 0 { node } else { 0 })
+            j_record(wrap_add(start, 1), 6, if mode == 0 { node } else { 0 })
         } else {
             if tag == 3 {
                 // A short unsigned integer can be checked in one word.
@@ -186,7 +186,14 @@ fn j_sample(c: u64, mode: u64) -> u64 needs { native, stdin } {
                 let short = size < 8 && j_short_digits(packed_word(start)) == size;
                 j_record(start, if short { 1 } else { 3 }, if mode == 0 { node } else { 0 })
             } else {
-                if tag == 2 || tag == 1 { j_record(start, 2, 0) }
+                // A boolean or null has no unique node. Record its owner
+                // only at the final selected key, never inside a selected
+                // container. A null on an intermediate key must stay
+                // literal: changing it to a boolean can invalidate the path.
+                let leaf = mode == 0 && cell(5) == cell(16);
+                if tag != 0 || leaf {
+                    j_record(start, 2, if leaf { cell(j_frame()) } else { 0 })
+                }
             }
         }
     };
@@ -194,20 +201,18 @@ fn j_sample(c: u64, mode: u64) -> u64 needs { native, stdin } {
 }
 
 fn j_finish_sample() -> unit needs { native } {
-    if cell(18) != 0 && cell(20) != 0 && (cell(cell(20)) == 4 || cell(cell(20)) == 3) {
+    if cell(18) != 0 && cell(20) != 0 {
         j_record(wrap_add(256, cell(0)), 0, 0);
         if cell(18) != 0 {
-            let found = fold i in range(cell(17)) with matched = false {
-                let op = j_get(11298, i);
-                if op != 0 && j_get(11554, i) == cell(20) {
-                    let string_op = if (cell(8) & 1) != 0 { 6 } else { 7 };
-                    j_put(11298, i, if op == 5 { string_op } else { 4 });
-                    true
-                } else {
-                    matched
-                }
+            // Duplicate singleton values share an owner. Only the last
+            // occurrence at that key supplies the result.
+            let found = fold i in range(cell(17)) with matched = 256 {
+                if j_get(11298, i) != 0 && j_get(11554, i) == cell(20) { i } else { matched }
             };
-            if !found { j_set(17, 0) } else {
+            if found == 256 { j_set(17, 0) } else {
+                let op = j_get(11298, found);
+                let string_op = if (cell(8) & 1) != 0 { 7 } else { 8 };
+                j_put(11298, found, if op == 6 { string_op } else { if op == 2 { 5 } else { 4 } });
                 // The final step always ends with literal syntax. Move
                 // a short closing sequence into the final boundary test.
                 let last = wrap_sub(cell(17), 1);

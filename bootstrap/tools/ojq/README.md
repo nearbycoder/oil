@@ -221,8 +221,11 @@ expanded filter must fit in 4,096 bytes.
 
 For paths consisting of object keys, the first fully parsed object
 can supply a template for subsequent objects. It records the exact syntax
-and decoded field selection. Variable spans accept strings, JSON numbers
-and booleans. Simple string and numeric selections can use packed output.
+and decoded field selection. String, number, boolean and explicit null
+fields can use packed output. A selected field can alternate between
+`true`, `false` and `null` within a batch. For shared boolean and null
+values, the reader tracks the containing object and the last occurrence
+of the selected key. Only a complete match updates the `-e` status.
 Numbers are checked for signs, leading zeroes, fractions and exponents.
 If a selected number needs formatting, the regular reader and printer
 handle the record. Packed scans locate control bytes, non-ASCII bytes,

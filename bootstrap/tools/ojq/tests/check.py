@@ -837,6 +837,55 @@ def test_packed():
     print(f"{ARCH}: raw and quoted paths, schema changes, duplicate keys and packed-page boundaries passed")
 
 
+def test_literal_projections():
+    # Vary the selected token independently of identical shared singleton
+    # nodes elsewhere, with both delimiters and trailing whitespace under -e.
+    def row(value):
+        return b'{"before":true,"audit":{"ok":' + value + b',"other":false},"tail":true}'
+
+    literals = (b"true", b"false", b"null")
+    stream = b"\n".join(row(token) for token in literals) + b"\r\n"
+    for first in literals:
+        for last in literals:
+            data = row(first) + stream * 400 + row(last) + b" \t\n"
+            for flags in (["-ce"], ["-je"], ["--raw-output0", "-e"]):
+                compare(data, *flags, ".audit.ok")
+
+    # Last decoded key wins. Replacing the whole parent with an object
+    # lacking that key must not select a singleton from the old parent.
+    duplicates = b"".join(
+        br'{"audit":{"ok":true,"\u006fk":' + value + b'},"other":true}'
+        for value in literals
+    )
+    replaced = br'{"audit":{"ok":true},"\u0061udit":{"other":false}}'
+    compare(duplicates * 500 + replaced * 10 + duplicates, "-re", ".audit.ok")
+    compare(row(b"null") * 5 + b'{"audit":null}{"audit":true}', "-ce", ".audit.ok?")
+    # A late mismatch must discard the tentative value and exit status.
+    suppressed = row(b"true")[:-1] + b',"audit":true}'
+    compare(row(b"false") * 5 + suppressed, "-re", ".audit.ok?")
+    compare(row(b"true") * 5 + row(b"false").replace(b'"tail":true', b'"tail":[]'),
+            "-re", ".audit.ok")
+    for token in literals:
+        sample = row(token)
+        start = sample.index(token, sample.index(b'"ok"'))
+        for split in range(start, start + len(token) + 1):
+            data = b" " * (65536 - len(sample) - split) + sample * 3
+            compare(data, "-re", ".audit.ok")
+
+    command = [*RUNNER, OUT / f"ojq-{ARCH}"]
+    for bad in (row(b"trux"), row(b"false1"), row(b"nul"), row(b"nulL"), row(b"null")[:-1]):
+        data = row(b"true") * 6 + bad
+        fast, slow = (
+            subprocess.run([*command, *flags, "-re", ".audit.ok"], input=data,
+                           capture_output=True, timeout=10)
+            for flags in ([], ["--unbuffered"])
+        )
+        assert fast.returncode == slow.returncode == 5, (bad, fast, slow)
+        assert fast.stdout == slow.stdout == b"true\n" * 6, (bad, fast, slow)
+        assert fast.stderr == slow.stderr, (bad, fast, slow)
+    print(f"{ARCH}: boolean and null projections, duplicate keys, statuses and fallback passed")
+
+
 def test_numeric_projections():
     # Signed values, short and long integers, changing decimal scales and
     # normalized exponents all occur at both selected and skipped positions.
@@ -934,4 +983,5 @@ if __name__ == "__main__":
     test_gap_flush()
     test_packed()
     test_packed_rejection()
+    test_literal_projections()
     test_numeric_projections()

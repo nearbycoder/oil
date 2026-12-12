@@ -158,7 +158,11 @@ fn j_query(root: u64) -> unit needs { native, stdout } {
         let node = cell(frame);
         let pending = j_get(frame, 1);
         if depth == cell(7) {
-            j_set(20, node);
+            // For shared null/boolean nodes, identify the sampled field by
+            // the parent in the previous query frame (see j_sample).
+            if cell(18) != 0 {
+                j_set(20, if depth != 0 && cell(node) < 3 { cell(wrap_sub(frame, 2)) } else { node })
+            };
             j_output(node);
             j_query_pop()
         } else {
