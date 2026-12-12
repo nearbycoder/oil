@@ -7,6 +7,38 @@ fn probe_rejected(start: u64, size: u64) -> bool needs { native } {
     }
 }
 
+fn probe_hit(base: u64, size: u64, from: u64, offset: u64, n: u64) -> bool needs { native } {
+    match regex_find(base, size, from) {
+        ok(position) { position == offset && cell(100) == n }
+        err(code) { false }
+    }
+}
+
+fn probe_reuse() -> bool needs { native } {
+    let base = 33554424;
+    let sample = "aa bb cc";
+    for i in range(8) {
+        let saved = packed_set(wrap_add(base, i), byte_or(sample, i, 0));
+    };
+    regex_prepare("[a-z]+", 0);
+    let words = probe_hit(base, 8, 0, 0, 2) && probe_hit(base, 8, 2, 3, 2) &&
+        probe_hit(base, 8, 5, 6, 2) && probe_hit(base, 8, 1, 1, 1);
+    let miss = match regex_find(base, 8, 8) {
+        ok(position) { false }
+        err(code) { code == 1 && cell(100) == 0 }
+    };
+    regex_prepare("cc+", 0);
+    let suffix = probe_hit(base, 8, 0, 6, 2);
+    regex_prepare("$", 0);
+    let empty = probe_hit(33554432, 0, 0, 0, 0);
+    let text_mode = put_cell(14, 1);
+    let zero = packed_set(base, 0);
+    regex_prepare("\\x00a", 0);
+    let binary = probe_hit(base, 8, 0, 0, 2);
+    let reset = put_cell(14, 0);
+    words && miss && suffix && empty && binary
+}
+
 fn main() -> unit needs { native, args, stdout } {
     if !probe_rejected(5242883, 0) { print("uninitialized match") };
     regex_prepare("a", 0);
@@ -19,6 +51,7 @@ fn main() -> unit needs { native, args, stdout } {
     let following = put_cell(120, 777);
     let low = put_cell(1199999, 123);
     let high = put_cell(1300000, 456);
+    if !probe_reuse() { print("regex state or packed endpoint failure") };
     for i in range(argc() / 3) {
         let at = wrap_mul(i, 3);
         let pattern = arg(at);
