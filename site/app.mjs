@@ -258,6 +258,16 @@ function switchRun(ids, select) {
     };
   });
 }
+const hostedMarkup = $("checks").innerHTML;
+const hostedScope = $("check-scope").textContent;
+switchRun(["hosted-checks", "pure-checks"], (pure) => {
+  $("checks").innerHTML = pure ? $("pure-results").innerHTML : hostedMarkup;
+  $("check-scope").textContent = pure
+    ? "Self-hosted Oil, using Linux system calls. Native x64 and emulated ARM64 matched the same number of cases. Includes expected errors."
+    : hostedScope;
+  $("case-results").href = pure ? "./standalone-x64.json" : "./conformance.json";
+  $("arm-results").hidden = !pure;
+});
 const sources = [
   "./compiler.json",
   "./previous-compiler.json",

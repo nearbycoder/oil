@@ -211,3 +211,23 @@ for (const key of ["compiler", "previous-compiler", "initial-compiler"]) {
     assert.match(slices[i], /class="median"/);
   }
 }
+
+import { standaloneChecks } from "../site/charts.mjs";
+const hostedChecks = read("bench/results/conformance.json");
+const x64Study = read("bench/results/standalone-x64.json");
+const armStudy = read("bench/results/standalone-arm64.json");
+const overall = standaloneChecks(x64Study, hostedChecks);
+assert.deepEqual(overall, standaloneChecks(armStudy, hostedChecks));
+assert.equal(overall.total, compatibility(hostedChecks).total);
+assert.equal(overall.passed, x64Study.summary.total.match);
+for (const change of [
+  (s) => s.records.pop(),
+  (s) => s.records.push(s.records[0]),
+  (s) => (s.records[0].result = "skipped"),
+  (s) => s.summary.total.match++,
+  (s) => (s.groups[s.records[0].group].cases_sha256 = "changed"),
+]) {
+  const invalid = structuredClone(x64Study);
+  change(invalid);
+  assert.throws(() => standaloneChecks(invalid, hostedChecks));
+}

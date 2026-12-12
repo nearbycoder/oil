@@ -19,6 +19,7 @@ import {
   compiler,
   metrics,
   compatibility,
+  standaloneChecks,
   highlights,
 } from "../site/charts.mjs";
 
@@ -34,11 +35,15 @@ const result = invoke({ source, action: "eval" });
 assert.equal(result.ok, true);
 const checks = JSON.parse(read("conformance.json"));
 const summary = compatibility(checks);
+const standalone = standaloneChecks(JSON.parse(read("standalone-x64.json")), checks);
+const emulated = standaloneChecks(JSON.parse(read("standalone-arm64.json")), checks);
+assert.deepEqual(standalone, emulated, "Give divergent target results their own display");
 const timings = JSON.parse(read("compiler.json"));
 const slots = [
   ["<!-- graph art -->", read("stream.svg")],
   ["<!-- measurements -->", highlights(study.results, summary, timings)],
-  ['id="checks">', summary.html],
+  ['id="checks" aria-live="polite">', summary.html],
+  ['id="pure-results">', standalone.html],
   ['id="suite" data-label="Benchmark suite">', pickerTrigger(suites[0].label)],
   ['id="example" data-label="Example">', pickerTrigger(sample)],
   ['id="metric" data-label="Metric">', pickerTrigger(metrics[0])],

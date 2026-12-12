@@ -298,9 +298,13 @@
       <section class="wrap block" id="compatibility">
         <div class="intro">
           <h2>Command compatibility</h2>
-          <p>
-            Oil and each native tool ran the same cases. A match means both
-            stdout and exit status agreed. The suite covers selected behaviors.
+          <div class="runs" role="group" aria-label="Oil command implementation">
+            <button id="hosted-checks" aria-pressed="true">Hosted</button>
+            <button id="pure-checks" aria-pressed="false">Pure Oil</button>
+          </div>
+          <p id="check-scope">
+            Oil frontends with C engines. Each case compares stdout and exit
+            status against a native command. Coverage is selective.
           </p>
           <div class="jump">
             <a
@@ -308,12 +312,16 @@
               href="https://github.com/nearbycoder/oil/tree/main/tests/cases"
               >Explore fixtures <svg><use href="#out" /></svg
             ></a>
-            <a class="link" href="./conformance.json" download
-              >Test results <svg><use href="#download" /></svg
+            <a class="link" id="case-results" href="./conformance.json" download
+              >x64 results <svg><use href="#download" /></svg
+            ></a>
+            <a class="link" id="arm-results" href="./standalone-arm64.json" download hidden
+              >ARM64 results <svg><use href="#download" /></svg
             ></a>
           </div>
         </div>
-        <div id="checks"></div>
+        <div id="checks" aria-live="polite"></div>
+        <template id="pure-results"></template>
       </section>
       <section class="wrap block" id="compiler">
         <div class="heading">

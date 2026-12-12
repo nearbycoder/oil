@@ -838,6 +838,12 @@ textarea::selection {
 .intro p {
   margin-top: 20px;
 }
+#compatibility .runs {
+  margin-top: 24px;
+}
+#arm-results[hidden] {
+  display: none;
+}
 #checks {
   --arc0: #ffd980;
   --arc1: #f0a541;
