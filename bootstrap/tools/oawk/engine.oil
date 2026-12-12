@@ -986,16 +986,79 @@ fn ae_call_mode(t: u64, i: u64) -> u64 needs { native } {
         }
     }
 }
+fn ae_find_text(text: u64, needle: u64) -> u64 needs { native } {
+    let p = ae_ptr(text);
+    let q = ae_ptr(needle);
+    let n = ae_len(text);
+    let m = ae_len(needle);
+    ae_set(2300080,0);
+    while wrap_add(cell(2300080),m) <= n && ae_compare(wrap_add(p,cell(2300080)),m,q,m) != 1 {
+        ae_inc(2300080)
+    };
+    if wrap_add(cell(2300080),m) <= n { wrap_add(cell(2300080),1) } else { 0 }
+}
+fn ae_case(text: u64, upper: bool) -> u64 needs { native } {
+    let out = ae_temp(ae_len(text));
+    for i in range(ae_len(text)) {
+        let c = ae_at(ae_ptr(text),i);
+        let change = if upper { c >= 97 && c <= 122 } else { c >= 65 && c <= 90 };
+        ae_put(out,i,if change { c ^ 32 } else { c })
+    };
+    ae_string(out,ae_len(text))
+}
+fn ae_substr(text: u64, args: u64, count: u64) -> u64 needs { native } {
+    let start = sat_sub(an_index(ae_number(ae_arg(args,1))),1);
+    let n = ae_len(text);
+    let pos = if start < n { start } else { n };
+    let remaining = wrap_sub(n,pos);
+    let requested = if count == 3 { an_index(ae_number(ae_arg(args,2))) } else { remaining };
+    ae_string(wrap_add(ae_ptr(text),pos),if requested < remaining { requested } else { remaining })
+}
+fn ae_math_kind(t: u64) -> u64 needs { native } {
+    ae_set(2300080,0);
+    if ae_is(t,"int") { ae_set(2300080,105) };
+    if ae_is(t,"sqrt") { ae_set(2300080,113) };
+    if ae_is(t,"sin") { ae_set(2300080,115) };
+    if ae_is(t,"cos") { ae_set(2300080,99) };
+    if ae_is(t,"log") { ae_set(2300080,108) };
+    if ae_is(t,"exp") { ae_set(2300080,101) };
+    cell(2300080)
+}
+fn ae_scalar_fn(t: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
+    let first = ae_arg(args,0);
+    if count == 0 { ae_bad("oawk missing argument at record") };
+    ae_set(2300081,0);
+    if count == 1 {
+        let kind = ae_math_kind(t);
+        if kind != 0 {
+            let answer = an_math(kind,ae_number(first));
+            if an_error() != 0 { ae_bad("oawk math domain error at record") };
+            ae_set(2300081,ae_num(answer))
+        };
+        if ae_is(t,"tolower") || ae_is(t,"toupper") {
+            ae_set(2300081,ae_case(ae_text(first),ae_is(t,"toupper")))
+        }
+    };
+    if count == 2 && ae_is(t,"atan2") {
+        ae_set(2300081,ae_num(an_atan2(ae_number(first),ae_number(ae_arg(args,1)))))
+    };
+    if count == 2 && ae_is(t,"index") {
+        ae_set(2300081,ae_count(ae_find_text(ae_text(first),ae_text(ae_arg(args,1)))))
+    };
+    if (count == 2 || count == 3) && ae_is(t,"substr") {
+        ae_set(2300081,ae_substr(ae_text(first),args,count))
+    };
+    if cell(2300081) == 0 { ae_bad("oawk unknown function or invalid arguments at record") };
+    cell(2300081)
+}
+
 fn ae_call(t: u64, args: u64, count: u64) -> u64 needs { native, stdout } {
     let first = ae_arg(args,0);
     if ae_is(t,"length") && count <= 1 {
         let value = if count == 0 { ae_field(0) } else { first };
         ae_count(ae_len(ae_text(value)))
     } else {
-        if count == 1 && ae_is(t,"int") { ae_num(an_int(ae_number(first))) } else {
-            ae_bad("oawk unknown function or invalid arguments at record");
-            0
-        }
+        ae_scalar_fn(t,args,count)
     }
 }
 
