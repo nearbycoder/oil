@@ -376,6 +376,14 @@ def test_expressions():
     compare(b'{"id":3,"name":"Ada"}', "-r", r'"\(.name)=\(.id*2)/\(.id+1) literal \\(.id)"')
     compare(b'{"id":3}', "-c", r'"a\(.)b"')
     compare(b'"2024-02-29T03:04:05Z"', "-c", "fromdateiso8601 | [., todateiso8601, (gmtime | .[:6])]")
+    dynamic = br'{"id":2,"key":"id","k2":"X","k3":"Y","a":{"id":3,"k2":"Z"},"[]":"brackets","\\(.id)":true}'
+    for query in (
+        r'{"k\(.id)":.key}', r'{"k\(.id)"}', r'."k\(.id)"', r'.["k\(.id)"]',
+        r'.a."k\(.id)"', r'."k\(.id)" |= ascii_downcase', r'.["k\(.id + 1)"]',
+        r'.[ .key ]', r'.[.key]', r'.["[]"]', r'."\\(.id)"', r'.["\\(.id)"]',
+    ):
+        compare(dynamic, "-c", query)
+    compare(b'[1,2,3]', "-c", ".[ length ]")
     compare(b'"one two"', "-c", "[@base64, (@base64 | @base64d)]")
     for query in (
         "reduce .[] as $row (0; . + $row.points)",

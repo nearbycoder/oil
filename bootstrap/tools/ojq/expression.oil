@@ -3,25 +3,33 @@
 // Other expressions compose streams of JSON nodes, including the empty stream.
 fn x_path(source: bytes) -> bool needs { native } {
     j_set(12197, 0);
+    // A bracket expression or interpolated string needs the evaluator.
+    // Track brackets outside quotes so literal keys can contain [] or dots.
+    j_set(12198, 0);
     let valid = fold i in range(len(source)) with yes = true {
         let c = byte_or(source, i, 0);
         let prev = byte_or(source, wrap_sub(i, 1), 0);
         if cell(12197) != 0 {
-            if cell(12197) == 2 {
+            let escaped = cell(12197) == 2;
+            if escaped {
                 j_set(12197, 1)
             } else {
                 if c == 92 { j_set(12197, 2) };
                 if c == 34 { j_set(12197, 0) }
             };
-            yes
+            yes && !(escaped && c == 40)
         } else {
+            let computed = cell(12198) != 0 && (ascii_is_alpha(c) || c == 95 || c == 46 || c == 91);
+            if c == 91 { j_set(12198, 1) };
+            if c == 93 { j_set(12198, 0) };
             if c == 34 { j_set(12197, 1) };
-            yes && !(c == 46 && prev == 46) && !(prev == 91 && ascii_is_alpha(c))
+            yes && !computed && !(c == 46 && prev == 46)
                 && (ascii_is_alnum(c) || c == 95 || c == 34 || c == 46 || c == 91
                     || c == 93 || c == 63 || (c == 45 && prev == 91) || j_space(c))
         }
     };
     j_set(12197, 0);
+    j_set(12198, 0);
     while cell(12197) < len(source) && j_space(byte_or(source, cell(12197), 0)) { j_inc(12197) };
     valid && byte_or(source, cell(12197), 0) == 46
 }
@@ -292,12 +300,16 @@ fn x_object(n: u64, start: u64, end: u64) -> unit needs { native } {
         let colon = x_find(key, comma, 58, 58);
         let named = cell(key) == 65 || cell(key) == 34 || cell(key) == 36;
         x_check((named && x_next(key) == colon) || (cell(key) == 40 && x_right(key) == colon));
-        let field = if named { x_make(48, j_scalar(4, x_arg(key)), 0, 0, 0) } else { x_build(key, colon) };
+        let template = cell(key) == 34 && x_third(key) != 0;
+        let field = if named && !template { x_make(48, j_scalar(4, x_arg(key)), 0, 0, 0) } else { x_build(key, colon) };
         let value = if colon < comma {
             x_build(x_next(colon), comma)
         } else {
             x_check(named);
-            if cell(key) == 36 { x_build(key, comma) } else { x_make(501, x_make(46, 0, 0, 0, 0), x_arg(key), 0, 0) }
+            if cell(key) == 36 { x_build(key, comma) } else {
+                let base = x_make(46, 0, 0, 0, 0);
+                if template { x_make(503, base, field, 0, 0) } else { x_make(501, base, x_arg(key), 0, 0) }
+            }
         };
         let entry = x_make(507, 0, field, value, 0);
         j_put(cell(12205), 1, entry);
@@ -476,7 +488,12 @@ fn x_decode(n: u64, start: u64, end: u64) -> unit needs { native, stdin } {
         };
         if cell(n) == 0 && last > start && (tail == 65 || tail == 34) && cell(x_prev(last)) == 46 {
             let dot = x_prev(last);
-            x_op(n, 501, x_build(start, if dot == start { last } else { dot }), x_arg(last), 0)
+            let base = x_build(start, if dot == start { last } else { dot });
+            if tail == 34 && x_third(last) != 0 {
+                x_op(n, 503, base, x_build(last, end), 0)
+            } else {
+                x_op(n, 501, base, x_arg(last), 0)
+            }
         };
         if cell(n) == 0 && first == 65 && next < end && cell(next) == 40 && x_right(next) == end {
             let args = x_next(next);
