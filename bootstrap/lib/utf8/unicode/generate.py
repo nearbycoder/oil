@@ -158,6 +158,65 @@ def alternating(values):
         i = j
 
 
+def packed_runs(values):
+    """Pack up to four (start,value) transitions per 256-codepoint page.
+
+    The tree supplies the first start and the low nine bits hold its
+    value. Each further transition takes eight bits of offset and nine
+    of value. Zero offset marks an unused slot. Alternating ranges stay
+    as parity expressions. Keep large uniform runs as a single leaf.
+    """
+    assert len(values) == 0x110000 and max(values) < 512
+    previous = None
+    for base in range(0, len(values), 256):
+        page = list(alternating(values[base:base + 256]))
+        i = 0
+        while i < len(page):
+            start, word = page[i]
+            i += 1
+            if isinstance(word, int):
+                for j in range(3):
+                    if i == len(page) or not isinstance(page[i][1], int):
+                        break
+                    offset, value = page[i]
+                    word |= (offset | (value << 8)) << (9 + 17 * j)
+                    i += 1
+            # Adjacent multi-transition pages may also share the same
+            # descriptor because all offsets refer to the current page.
+            if word != previous:
+                yield base + start, word
+                previous = word
+
+
+def packed_table(name, values):
+    # Keep the heavily used ASCII branch shallow and unpack non-ASCII
+    # properties without variable shifts, pointers or mutable storage.
+    data = tree(list(packed_runs(values)))
+    ascii_data = tree(list(transitions(values[:128])))
+    return f'''// A leaf holds either a single value or four successive values
+// indexed by the low byte of the code point. See packed_runs.
+fn {name}(c: u64) -> u64 {{
+  if c < 128 {{
+    {ascii_data}
+  }} else {{
+    let word = {data};
+    if word < 512 {{ word }} else {{
+      let p = c & 255;
+      let third = (word / 67108864) & 255;
+      if third != 0 && p >= third {{
+        let fourth = (word / 8796093022208) & 255;
+        if fourth != 0 && p >= fourth {{ word / 2251799813685248 }}
+        else {{ (word / 17179869184) & 511 }}
+      }} else {{
+        if p >= ((word / 512) & 255) {{ (word / 131072) & 511 }}
+        else {{ word & 511 }}
+      }}
+    }}
+  }}
+}}
+'''
+
+
 def classification(root):
     props = [0] * 0x110000
     for span, (category,) in properties(root, 'extracted/DerivedGeneralCategory.txt'):
@@ -184,7 +243,7 @@ def classification(root):
         digest.update(mask.to_bytes(2, 'little'))
     (HERE / 'classify.sha256').write_text(digest.hexdigest() + '\n')
     source = HEADER + '// Categories L, M and Nd, Script=Greek and the Unicode regex word set.\n'
-    source += 'fn utf8_class_mask(c: u64) -> u64 {\n' + tree(list(alternating(props))) + '\n}\n'
+    source += packed_table('utf8_class_mask', props)
     names = 'letter greek decimal whitespace uppercase word lowercase alphabetic mark'.split()
     for bit, name in enumerate(names):
         source += f'\nexport fn utf8_is_{name}(c: u64) -> bool {{\n    (utf8_class_mask(c) & {1 << bit}) != 0\n}}\n'
