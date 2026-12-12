@@ -562,6 +562,47 @@ def record_cases():
         b"42\n20\ninner outer 27\nerr 18446744073709551615\n", 0)
 
 
+def labeled_record_cases():
+    # Give the Linux seed a positional equivalent with explicit evaluation
+    # order. The inner projection must still run the discarded live field.
+    prefix = b"""
+        record Reading(value:u64,live:bool,divisor:u64[1..=4]);
+        fn mark(n:u64)->u64 needs{stdout}{write(n);n}
+        fn show(a:Reading,b:Reading)->unit needs{stdout}{
+            write("=");
+            if a.live {print(a.value/a.divisor)};
+            if b.live {print(b.value/b.divisor)}
+        }
+        fn main()->unit needs{stdout}{
+            let divisor=2;
+    """
+    yield (prefix + b"""
+            show(Reading(9,true,3,), Reading(
+                live:mark(1)==1,
+                divisor // a label may share a local's name
+                    : divisor,
+                value:Reading(live:mark(2)==0,value:mark(84),divisor:4).value,
+            ))
+        }""", prefix + b"""
+            let outer=mark(1)==1;
+            let inner=mark(2)==0;
+            let r=Reading(mark(84),inner,4);
+            show(Reading(9,true,3,),Reading(r.value,outer,divisor))
+        }""", b"1284=3\n42\n")
+
+    # Exercise all eight map entries, a record return and a fold update.
+    rotation = b"""
+        record Row(a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64);
+        fn rotate(r:Row)->Row{Row(%s)}
+        fn main()->unit needs{stdout}{
+            let row=fold i in range(3) with x=Row(1,2,3,4,5,6,7,8){rotate(x)};
+            write(row.a);write(row.b);write(row.c);write(row.d);
+            write(row.e);write(row.f);write(row.g);print(row.h)
+        }"""
+    yield (rotation % b"h:r.a,c:r.d,g:r.h,b:r.c,e:r.f,f:r.g,d:r.e,a:r.b",
+           rotation % b"r.b,r.c,r.d,r.e,r.f,r.g,r.h,r.a", b"45678123\n")
+
+
 def record_rejections():
     messages = {
         "unknown-field": b"unknown field", "nominal-return": b"return type mismatch",
@@ -575,6 +616,22 @@ def record_rejections():
     yield record_fold(55), None
     yield (b"record P(x:u64,y:u64);fn f(p:P,r:result,q:P,n:u64[1..=2])->P{p}"
            b"fn main()->unit{let p=P(1,2);let q=f(p,ok(0),p,3);}", b"argument outside declared range")
+    for args, message in [
+        (b"1,small:2,flag:true", b"cannot mix positional and labeled fields"),
+        (b"wide:1,2,true", b"cannot mix positional and labeled fields"),
+        (b"flag:true,flag:false,wide:1", b"duplicate field"),
+        (b"wide:1,small:2,flag:true,wide:3", b"duplicate field"),
+        (b"small:2,n:1,flag:true", b"unknown field"),
+        (b"flag:false", b"missing field"),
+        (b"wide:1,small:2,", b"missing field"),
+        # These values would pass if checked by position.
+        (b"flag:1,small:2,wide:true", b"argument type mismatch"),
+        (b"small:0,wide:2,flag:true", b"argument outside declared range"),
+        (b"small:5,wide:2,flag:true", b"argument outside declared range"),
+        (b"small:n,wide:2,flag:true", b"argument outside declared range"),
+    ]:
+        yield (b"record P(wide:u64,small:u64[1..=4],flag:bool);"
+               b"fn f(n:u64)->P{P(" + args + b")}fn main()->unit{}", message)
     for snippet, message in [
         (b"fn f(a:A)->unit{a.v=2;}", b"immutable"),
         (b"fn f()->A{A()}", None),
@@ -1241,6 +1298,10 @@ def run(folder, host):
         b"fn main()->unit needs{stdout,args}{" + b"print(arg(0));" * 16385 + b"}",
     ]
     try_cases(good, bad)
+    positional = {}
+    for program, equivalent, output in labeled_record_cases():
+        good.append((program, [], output, 0))
+        positional[program] = equivalent
     source = folder / "in file.oil"
     artifact = folder / "my program.exe"
 
@@ -1347,7 +1408,12 @@ def run(folder, host):
         data = streams[0] if streams else b""
         paths, program = write_sources(program)
         native = folder / f"linux-{index}"
-        subprocess.run([seed, "build", *paths, "-o", native], check=True, timeout=15)
+        native_paths = paths
+        if program in positional:
+            reference = folder / "positional.oil"
+            reference.write_bytes(positional[program])
+            native_paths = [reference]
+        subprocess.run([seed, "build", *native_paths, "-o", native], check=True, timeout=15)
         actual = subprocess.run([native, *args], input=data, capture_output=True, timeout=15)
         assert (actual.returncode, actual.stdout) == (status, output), (index, actual)
         images = []

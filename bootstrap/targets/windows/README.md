@@ -122,20 +122,33 @@ defined in a later file. The name must begin with an uppercase ASCII
 letter and must be unique among records and functions.
 
 The [portable example](../../tests/portable/records.oil) swaps two readings
-three times in a fold. The helper constructs a new value on each step.
+three times in a fold. Its helper uses the positional constructor
+`Sample(s.right, s.left, s.divisor, !s.swapped)`, which takes arguments
+in declaration order. With labels, the helper can supply the same fields
+in any order.
 
 ```oil
 record Sample(left: u64, right: u64, divisor: u64[1..=4], swapped: bool);
 
 fn swap(s: Sample) -> Sample {
-    Sample(s.right, s.left, s.divisor, !s.swapped)
+    Sample(
+        swapped: !s.swapped,
+        right: s.left,
+        left: s.right,
+        divisor: s.divisor,
+    )
 }
 ```
 
 Use one to eight distinct field names. Each field is a `bool`, a `u64` or
-a bounded `u64`. Constructor arguments run once in declaration order,
-including fields discarded by a projection such as `swap(s).left`.
-The checker proves every field's range at construction. Reading a field
+a bounded `u64`. If one argument has a label, supply every declared field
+exactly once by name. Both forms allow a trailing comma. Calls to helper
+functions remain positional.
+
+Constructor arguments run once from left to right as written, including
+fields discarded by a projection such as `swap(s).left`. The generator
+then places the values in declaration order. The checker uses each
+label to look up the field's type and prove its range. Reading a field
 recovers its declared range, so `s.left / s.divisor` is safe. To narrow
 a field further, bind it to a local and test that local.
 
@@ -397,10 +410,11 @@ sections, file and page alignment, directory bounds, import names,
 unwind records, permissions, deterministic output and source rejection.
 It deliberately damages and truncates temporary copies to verify that
 invalid images fail inspection without execution.
-It also runs each valid source with the normal Linux bootstrap toolchain
-to check the expected output and exit status independently, including
-the [while loop stress test](../../while.oil). It compares both checkers
-on direct divisor guards, range errors and calls across files. The
+It also uses the Linux bootstrap toolchain to check the expected output
+and exit status independently, including the [while loop stress test](../../while.oil).
+For labeled constructors it runs equivalent positional programs on Linux,
+with explicit bindings to preserve evaluation order. It compares both
+checkers on direct divisor guards, range errors and calls across files. The
 [range oracle](../../tests/ranges/verify.py) covers 768 outcomes near
 zero, an interior interval and the maximum u64. Tests also exercise
 256 nested helper calls, both tags of all 16 supported payload pairs,
@@ -410,6 +424,9 @@ the last temporary tag slot, early errors in nested value blocks and
 folds, and diagnostic positions in later files. The
 [shared record fixtures](../../tests/records) cover positional constructors,
 projections with effects, bounded fields, branches, nested calls and folds.
+The Windows cases trace effects in nested labeled constructors, rotate
+all eight fields through a fold and reject mixed, duplicate, unknown or
+missing labels and values that violate the named field's type or bounds.
 Additional tests reach the last record, parameter, local and argument slots.
 Python models bit counts, overlapping copies, scan results and slice mutations.
 When `/dev/full` is available, the suite forces output failures and
@@ -435,7 +452,7 @@ inspection. Remove the `actual` directory before retrying.
 
 The bundle includes `records.exe`, `wide-results.exe` and `typed-results.exe`,
 their sources and their expected output in the corresponding `.bin` files.
-The 109 bundled cases cover the no-argument programs and
+The 111 bundled cases cover the no-argument programs and
 `quoted-args.exe "" "two words"`. The latter must preserve
 an empty first argument and a space in the second and exit with status 2.
 The Linux verifier adds Unicode and long arguments and device errors

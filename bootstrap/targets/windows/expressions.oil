@@ -12,7 +12,7 @@ fn temporary() -> u64 needs { native } { add(63, cell(19)) }
 // fresh. A helper argument or local initializer has its own annotation.
 fn expected_type() -> u64 needs { native } {
     let op = field(0);
-    if op == 50 { parameter_type(field(7), field(8)) } else {
+    if op == 50 { parameter_type(field(2), field(3)) } else {
         if op == 65 { field(8) } else {
             if cell(19) == 0 || op == 1 || field(15) != 0 || (op == 61 && field(6) == 1) {
                 field(16)
@@ -260,6 +260,37 @@ fn helper_call(d: u64, slot: u64, name: u64) -> unit needs { native } {
     load_signature_range(d, 16)
 }
 
+// Call frames hold the declaration, selected parameter, call site and
+// saved argument depth in fields 2..5. For labeled constructors, field 6
+// counts labels and fields 7..14 map declaration indices to staged slots.
+fn start_argument(d: u64, position: u64) -> unit needs { native } {
+    skip();
+    let at = cell(0);
+    let labeled = if is_record(d) && name_char(peek(0)) && !decimal(peek(0)) {
+        let ignored = identifier();
+        eat(":")
+    } else { false };
+    require_at(position == 0 || labeled == (field(6) != 0),
+        "cannot mix positional and labeled fields", at);
+    if labeled {
+        let i = field_index(d, at);
+        require_at(i < 8, "unknown field", at);
+        if position == 0 {
+            for j in range(arity(d)) { save(add(7, j), 0) }
+        };
+        let key = add(7, i);
+        require_at(field(key) == 0, "duplicate field", at);
+        save(key, add(argument_base(), cell(68)));
+        save(6, add(position, 1));
+        save(3, i)
+    } else {
+        // Restore the identifier when it begins an ordinary expression.
+        set(0, at);
+        require(position < arity(d) && peek(0) != 41, "wrong argument count");
+        save(3, position)
+    }
+}
+
 // Look ahead without consuming a local that happens to share a helper
 // name. A zero-argument call has no argument expression frame.
 fn user_operand() -> bool needs { native } {
@@ -279,10 +310,8 @@ fn user_operand() -> bool needs { native } {
                 helper_call(d, 0, name)
             } else {
                 push(50, 0);
-                save(7, d); save(8, 0); save(9, name);
-                save(10, cell(68));
-                skip();
-                require(peek(0) != 41, "wrong argument count")
+                save(2, d); save(4, name); save(5, cell(68));
+                start_argument(d, 0)
             };
             true
         } else {
@@ -406,44 +435,53 @@ fn builtin_argument(op: u64) -> bool needs { native } {
 // Cell 68 counts live argument words for constructors and calls with
 // record or stack parameters. Nested calls use only the unfilled suffix.
 fn user_argument() -> bool needs { native } {
-    let d = field(7);
-    let i = field(8);
+    let d = field(2);
+    let i = field(3);
     let expected = parameter_type(d, i);
     require(cell(20) == expected, if is_result(expected) || is_result(cell(20)) {
         "result argument mismatch"
     } else { "function argument type mismatch" });
     check_signature_range(d, i);
-    let more = add(i, 1) < arity(d);
+    let count = if field(6) == 0 { add(i, 1) } else { field(6) };
     if staged(d) {
         let next = add(cell(68), width(expected));
         require(next <= 128, "argument temporary limit");
         enqueue(9, add(argument_base(), cell(68)), expected);
         set(68, next)
     } else {
-        if more { enqueue(9, add(temporary(), mul(i, 64)), expected) }
+        if count < arity(d) { enqueue(9, add(temporary(), mul(i, 64)), expected) }
     };
     let comma = eat(",");
-    if more {
-        require(comma, "wrong argument count");
-        save(8, add(i, 1));
-        set(20, 0)
+    skip();
+    if peek(0) == 41 {
+        require(count == arity(d), if field(6) == 0 { "wrong argument count" } else { "missing field" });
+        false
     } else {
-        skip();
-        require(peek(0) == 41, "wrong argument count")
-    };
-    more
+        require(comma, "wrong argument count");
+        start_argument(d, count);
+        set(20, 0);
+        true
+    }
 }
 
 fn finish_call() -> unit needs { native } {
-    let d = field(7);
-    set(68, field(10));
+    let d = field(2);
+    set(68, field(5));
     let slot = if staged(d) { add(argument_base(), cell(68)) } else { temporary() };
     if is_record(d) {
-        enqueue(8, slot, d);
+        if field(6) == 0 { enqueue(8, slot, d) } else {
+            // Every expression has run in source order. Only now copy
+            // the staged scalars to the value area in declaration order.
+            for i in range(arity(d)) {
+                let ty = parameter_type(d, i);
+                enqueue(8, field(add(7, i)), ty);
+                enqueue(9, add(record_value(), i), ty)
+            }
+        };
         set(20, d);
         unknown()
     } else {
-        helper_call(d, slot, field(9))
+        helper_call(d, slot, field(4))
     }
 }
 
