@@ -1,7 +1,13 @@
 // Refuse the entire proposal on uncertainty. olint reuses the high bits of
 // each token's location, so use its masked location reader after analysis.
 fn reject(i: u64, code: bytes) -> unit needs { native, stdout } {
-    out("{\"schema\":\"oil.effects.v1\",\"ok\":false,\"error\":{\"code\":\"");
+    if cell(920) == 0 {
+        out("{\"schema\":\"oil.effects.v1\",\"ok\":false,\"error\":{")
+    } else {
+        out("{\"schema\":\"oil.effects.diff.v1\",\"ok\":false,\"error\":{\"side\":");
+        out(if cell(920) == 1 { "\"before\"," } else { "\"after\"," })
+    };
+    out("\"code\":\"");
     out(code);
     out("\",");
     location(i);
@@ -145,7 +151,7 @@ fn check_body(d: u64) -> unit needs { native, stdout } {
 }
 
 fn validate() -> unit needs { native, stdout } {
-    let stop = fold n in range(cell(8)) with next = 0 {
+    let stop = fold n in range(cell(8)) with next = cell(922) {
         let d = decl(n);
         let key = cell(d);
         if next != get(d, 1) { reject(next, "unresolved_import") };
@@ -164,7 +170,7 @@ fn validate() -> unit needs { native, stdout } {
                 let name = parameter_token(d, p);
                 let t = wrap_add(name, 2);
                 if callback_type_at(t) {
-                    if get(d, 8) != 0 || borrowed_parameter(name) || plan_call(name) ||
+                    if get(d, 8) == 1 || borrowed_parameter(name) || plan_call(name) ||
                         is_name(name, "run") || is_name(name, "some") || is_name(name, "none") ||
                         is_name(name, "ok") || is_name(name, "err") || is_name(name, "try") ||
                         is_name(name, "if") || is_name(name, "while") || is_name(name, "match") ||
@@ -357,8 +363,10 @@ fn infer(d: u64) -> unit needs { native, stdout } {
     if ((get(token(cell(d)), 4) / 16384) & option_payload_error()) != 0 { reject(cell(d), "invalid_option") };
     witnesses(d);
     let inferred = cell(73);
-    if get(d, 8) != 0 && inferred != 0 { reject(cell(d), "impure_export") };
-    if inferred != declared {
+    // A diff can explain an invalid Oil export or a commented clause.
+    // Only the ordinary edit plan needs a safe replacement span.
+    if cell(920) == 0 && get(d, 8) != 0 && inferred != 0 { reject(cell(d), "impure_export") };
+    if cell(920) == 0 && inferred != declared {
         if get(d, 6) != 0 && !plain_gap(after_type(get(d, 5)), before(get(d, 2))) {
             reject(cell(d), "commented_needs")
         };
@@ -367,6 +375,10 @@ fn infer(d: u64) -> unit needs { native, stdout } {
     put(d, 11, inferred);
     put(d, 12, 1);
     put(d, 13, declared);
+    if cell(920) == 2 {
+        put(4130000, cell(924), d);
+        inc(924)
+    };
     // olint checks the target's effect count when checking a caller.
     // An excess-only clause disappears in the proposed complete bundle.
     if inferred == 0 { put(d, 7, 0) }

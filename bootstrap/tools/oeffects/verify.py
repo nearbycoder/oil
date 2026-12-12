@@ -24,18 +24,22 @@ def execute(command, data=b""):
     return p.returncode, p.stdout
 
 
-def analyze(*args, data=b"", error=None):
+def response(*args, data=b""):
     outputs = [execute([*tool, *args], data) for tool in TOOLS]
     assert outputs[0] == outputs[-1], args
     status, raw = outputs[0]
     assert raw.count(b"\n") == 1, (status, raw[:300])
-    obj = json.loads(raw)
+    return status, json.loads(raw)
+
+
+def analyze(*args, data=b"", error=None):
+    status, obj = response(*args, data=data)
     if error:
-        assert status == 2 and not obj["ok"] and obj["error"]["code"] == error, (error, raw[:500])
-        assert "functions" not in obj and "fix" not in obj
+        assert status == 2 and not obj["ok"] and obj["error"]["code"] == error, (error, str(obj)[:500])
+        assert obj.keys().isdisjoint({"functions", "fix", "before", "after", "exports", "regressions"})
         return obj["error"]
-    assert obj["ok"] and obj["schema"] == "oil.effects.v1", (args, raw[:500])
-    assert status == int(bool(obj.get("changes"))), (status, raw[:300])
+    assert obj["ok"] and obj["schema"] == "oil.effects.v1", (args, str(obj)[:500])
+    assert status == int(bool(obj.get("changes"))), (status, str(obj)[:300])
     return obj
 
 
@@ -51,9 +55,15 @@ def check(paths, expected=None):
 
 def inspect(report, sources):
     """Check all byte locations, partitions, chain links and edit preconditions."""
-    rows = {r["name"]: r for r in report["functions"]}
-    assert len(rows) == len(report["functions"]) <= report["total"]
+    rows = inspect_rows(report["functions"], sources)
+    assert len(rows) <= report["total"]
     assert sum("fix" in r for r in rows.values()) == report["changes"]
+    return rows
+
+
+def inspect_rows(functions, sources, diff=False):
+    rows = {r["name"]: r for r in functions}
+    assert len(rows) == len(functions)
     previous = (-1, -1)
     for name, r in rows.items():
         current = r["file"], r["byte"]
@@ -82,11 +92,12 @@ def inspect(report, sources):
                 for caller, callee in zip(chain, chain[1:]):
                     step, = [v for v in rows[caller]["via"] if cap in v["effects"]]
                     assert step.get("call", step.get("builtin")) == callee
-        if declared == inferred:
-            assert "fix" not in r
-        else:
+        if diff or declared != inferred:
             assert r["missing"] == [c for c in inferred if c not in declared]
             assert r["excess"] == [c for c in declared if c not in inferred]
+        if diff or declared == inferred:
+            assert "fix" not in r
+        else:
             edit = r["fix"]
             assert r["byte"] < edit["byte"] <= edit["endByte"] <= len(src)
             assert src[edit["byte"]:edit["endByte"]] == edit["expected"].encode()
@@ -355,14 +366,26 @@ def primitives():
 
     # Retain every other inferred capability. The real compiler must
     # reject omission of each individual bit, including on multi-bit calls.
-    omissions = 0
+    omissions = []
     path = WORK / "omit.oil"
     for i, r in enumerate(entries):
         for cap in r["needs"]:
-            path.write_text(probe(i, r, cap) + "\nfn main()->unit{}\n")
+            j = len(omissions)
+            path.write_text(probe(j, r, cap) + "\nfn main()->unit{}\n")
             check([path], "effect")
-            omissions += 1
-    print(f"Checked {len(entries)} direct signatures, {len(handlers)} builtin handlers and {omissions} omissions")
+            omissions.append((r, cap))
+
+    # Export each probe with its complete contract, then omit one bit at
+    # a time in separate functions, including multi-capability primitives.
+    headers = "".join(f"// ovis export probe{i}\n" for i in range(len(omissions)))
+    complete = headers + "\n".join(probe(i, r) for i, (r, _) in enumerate(omissions))
+    partial = headers + "\n".join(probe(i, r, cap) for i, (r, cap) in enumerate(omissions))
+    changes, _, _ = compare([complete.encode()], [partial.encode()], len(omissions))
+    for i, (_, cap) in enumerate(omissions):
+        row = changes[f"probe{i}"]
+        assert row["missing"] == row["declaredRemoved"] == [cap]
+        assert not (row["added"] or row["removed"] or row["chainsChanged"])
+    print(f"Checked {len(entries)} direct signatures, {len(handlers)} builtin handlers and {len(omissions)} omissions")
 
 
 def graph():
@@ -410,11 +433,227 @@ def corpus():
     files = [Path("tools", tool, f"{name}.oil")
              for tool, names in [("oindex", "scan declarations links buffer"),
                                  ("olint", "report options expressions flow builtins effects bindings analysis"),
-                                 ("oeffects", "shapes infer main")]
+                                 ("ovis", "surface"), ("oeffects", "shapes infer diff main")]
              for name in names.split()]
     rows = roundtrip([p.read_bytes() for p in files], before=None)
     assert all(not row.get("missing") for row in rows.values())
     print(f"Checked {len(core)} compiler, model and example bundles, two negative fixtures and the analyzer itself")
+
+
+def compare(before, after, regressions, *, compiles=None):
+    sources = before + after
+    paths = [WORK / f'diff-{i} "π".oil' for i in range(len(sources))]
+    for path, src in zip(paths, sources):
+        path.write_bytes(src)
+    split = len(before)
+    if compiles is not None:
+        check(paths[:split], compiles[0])
+        check(paths[split:], compiles[1])
+    options = [] if len(paths) == 2 else ["--before-files", str(split)]
+    status, obj = response("--json", "--diff", *options, "--", *paths)
+    assert obj["schema"] == "oil.effects.diff.v1" and obj["ok"], str(obj)[:500]
+    assert obj["beforeFiles"] == split
+    start = 0
+    for path, src, entry in zip(paths, sources, obj["files"], strict=True):
+        assert path.read_bytes() == src
+        assert entry == {"path": str(path), "start": start, "bytes": len(src)}
+        start += len(src) + 1
+    old = inspect_rows(obj["before"], sources, diff=True)
+    new = inspect_rows(obj["after"], sources, diff=True)
+    assert all(r["file"] < split for r in old.values())
+    assert all(r["file"] >= split for r in new.values())
+    # Check the shared evidence against the ordinary whole-bundle report
+    # on compiler-accepted snapshots. Ignore only extra handler metadata.
+    if compiles is not None:
+        for (side, rows, files, base), error in zip(
+                [("before", old, paths[:split], 0), ("after", new, paths[split:], split)], compiles):
+            if error:
+                continue
+            full = analyze("--all", *files)
+            assert obj[side + "Omitted"] == full["total"] - len(rows)
+            for r in full["functions"]:
+                if r["name"] in rows:
+                    actual = rows[r["name"]]
+                    assert actual["file"] == r["file"] + base
+                    for key in ("byte", "declared", "inferred"):
+                        assert actual[key] == r[key]
+                    assert [{k: v for k, v in step.items() if k != "handler"}
+                            for step in actual["via"]] == r["via"]
+    current = [k for k, r in new.items() if r["export"]]
+    removed = [k for k, r in old.items() if r["export"] and not new.get(k, {}).get("export")]
+    changes = {r["name"]: r for r in obj["exports"]}
+    assert list(changes) == current + removed
+    assert len(changes) == len(obj["exports"]) == obj["total"]
+    assert obj["unchanged"] == sum(r["status"] == "unchanged" for r in changes.values())
+    assert obj["regressions"] == sum(r["regression"] for r in changes.values()) == regressions, obj["exports"][:5]
+    assert status == int(regressions > 0)
+    return changes, old, new
+
+
+def chain(rows, root, cap):
+    names = [root]
+    while len(names) <= len(rows):
+        step, = [v for v in rows[names[-1]]["via"] if cap in v["effects"]]
+        if "builtin" in step:
+            return names + [step["builtin"]]
+        names.append(step["call"])
+    raise AssertionError("cycle in evidence")
+
+
+def export_diffs():
+    # The public union and every declaration stay unchanged. Two exports
+    # begin using previously unused permissions. Only the private leaf
+    # changes, replacing a stdout witness too. The compiler accepts both.
+    api = b'''// ovis export render
+// ovis export always
+// ovis export stable
+fn render()->unit needs{stdout,native,stdin}{service()}
+fn always()->u64 needs{native,stdin}{read_byte()}
+fn stable()->unit needs{stdout}{print(7)}
+fn main()->unit{}'''
+    lib = b'''// ovis export service
+fn service()->unit needs{native,stdin,stdout}{compute()}
+fn compute()->unit needs{native,stdin,stdout}{print(1)}
+fn dormant()->unit needs{fs}{} // no LF'''
+    edit = lib.replace(b"print(1)", b'write("hello");let v=read_byte();')
+    changes, old, new = compare([api, lib], [edit, api], 2, compiles=(None, None))
+    assert list(changes) == ["service", "render", "always", "stable"]
+    for k in ("render", "service"):
+        assert changes[k] == dict(name=k, status="changed", regression=True, added=["native", "stdin"],
+                                  removed=[], declaredAdded=[], declaredRemoved=[], chainsChanged=["stdout"],
+                                  missing=[], impureExport=False)
+        assert old[k]["excess"] == ["native", "stdin"] and new[k]["excess"] == []
+    assert all(changes[k]["status"] == "unchanged" for k in ("always", "stable"))
+    assert "dormant" not in old and "main" not in new
+    assert chain(old, "render", "stdout") == ["render", "service", "compute", "print"]
+    assert chain(new, "render", "stdout") == ["render", "service", "compute", "write"]
+    assert chain(new, "render", "stdin") == ["render", "service", "compute", "read_byte"]
+    assert new["compute"]["file"] == 2 and new["render"]["file"] == 3
+    # Reordering files, comments, columns, effect names and paths has
+    # no significance. A changed suffix with the same effects is advisory.
+    moved = b"// \xcf\x80\r\n" + lib.replace(b"native,stdin,stdout", b"stdout,stdin,native")
+    changes, _, _ = compare([api, lib], [moved, api], 0)
+    assert all(r["status"] == "unchanged" for r in changes.values())
+    reroute = moved.replace(b"print(1)", b'write("edited")')
+    changes, _, _ = compare([api, lib], [reroute, api], 0, compiles=(None, None))
+    assert changes["render"]["chainsChanged"] == changes["service"]["chainsChanged"] == ["stdout"]
+    detour = edit.replace(b"compute()", b"via_helper()", 1) + b"\nfn via_helper()->unit needs{native,stdin,stdout}{compute()}"
+    changes, old, new = compare([api, edit], [api, detour], 0, compiles=(None, None))
+    assert changes["render"]["chainsChanged"] == ["native", "stdin", "stdout"]
+    assert chain(new, "render", "stdin") == ["render", "service", "via_helper", "compute", "read_byte"]
+    changes, _, _ = compare([api, edit], [api, lib], 0)
+    assert changes["render"]["removed"] == ["native", "stdin"]
+
+    # Omit a declaration even though the body and its chain stayed fixed.
+    # Also check a grant with no body evidence and an actual widening.
+    omit = api.replace(b"stdout,native,stdin", b"stdout,native")
+    changes, _, new = compare([api, edit], [omit, edit], 1, compiles=(None, "effect"))
+    assert changes["render"]["added"] == changes["render"]["chainsChanged"] == []
+    assert changes["render"]["declaredRemoved"] == new["render"]["missing"] == ["stdin"]
+    changes, _, _ = compare([omit, edit], [omit, edit], 1)
+    assert changes["render"]["status"] == "unchanged" and changes["render"]["regression"]
+    extra = api.replace(b"stdout,native,stdin", b"stdout,native,stdin,network")
+    changes, _, new = compare([api, lib], [extra, lib], 1, compiles=(None, None))
+    assert changes["render"]["declaredAdded"] == ["network"] and changes["render"]["added"] == []
+    assert new["render"]["excess"] == ["native", "stdin", "network"]
+    commented = extra.replace(b",network", b",// review\nnetwork")
+    assert compare([api, lib], [commented, lib], 1)[0] == changes
+    pure = b'export fn answer()->u64{1}fn main()->unit{}'
+    impure = pure.replace(b"{1}", b" needs{args}{argc()}")
+    changes, _, new = compare([pure], [impure], 1, compiles=(None, "check"))
+    assert changes["answer"]["impureExport"] and new["answer"]["export"] == "oil"
+    assert changes["answer"]["added"] == changes["answer"]["declaredAdded"] == ["args"]
+    changes, _, new = compare([pure], [pure.replace(b"1", b"argc()")], 1, compiles=(None, "effect"))
+    assert changes["answer"]["missing"] == ["args"] and chain(new, "answer", "args") == ["answer", "argc"]
+
+    # Public -> private still counts as removal when the function
+    # survives in the other side's witnesses. Same rule in reverse.
+    old_header = b"// ovis export send\n// ovis export print_one\n"
+    new_header = b"// ovis export send\n// ovis export print_two\n// ovis export clean\n"
+    body = b'''fn send()->unit needs{stdout}{print_one();print_two()}
+fn print_one()->unit needs{stdout}{print(1)}
+fn print_two()->unit needs{stdout}{print(2)}
+fn clean()->unit{}
+fn decoy()->unit needs{stdout}{write("// ovis export decoy")}
+fn main()->unit{}'''
+    changes, old, new = compare([old_header + body], [new_header + body], 2, compiles=(None, None))
+    assert new["print_one"]["export"] is None and "decoy" not in new
+    assert changes["print_one"]["status"] == "removed" and changes["print_one"]["removed"] == ["stdout"]
+    assert changes["print_two"]["status"] == "added" and changes["print_two"]["added"] == ["stdout"]
+    assert changes["send"]["status"] == "unchanged" and not changes["clean"]["regression"]
+    changes, _, _ = compare([b"// ovis export clean\n" + body], [body], 1)
+    assert changes["clean"]["status"] == "removed" and not changes["clean"]["removed"]
+    assert compare([body], [b""], 0) == ({}, {}, {})
+
+    # Same handler spelling and bitset, different activation. A dormant
+    # plan has no chain. An exported typed callback receiver stays legal.
+    plan = b'''// ovis export load
+// ovis export apply
+fn load()->result needs{native,stdin}{packed_read(0,1)}
+fn apply(f:fn(u64)->u64)->u64{f(0)}
+fn main()->unit{}'''
+    run = plan.replace(b"packed_read(0,1)", b"let job=defer(packed_read,0);run(job,1)")
+    changes, _, new = compare([plan], [run], 0, compiles=(None, None))
+    assert changes["load"]["chainsChanged"] == ["native", "stdin"]
+    assert new["load"]["via"] == [dict(effects=["native", "stdin"], handler="defer",
+                                       builtin="packed_read", byte=run.index(b"packed_read"),
+                                       runByte=run.index(b"run("))]
+    idle = run.replace(b"run(job,1)", b"ok(0)")
+    changes, _, _ = compare([idle], [run], 1, compiles=(None, None))
+    assert changes["load"]["added"] == ["native", "stdin"]
+    fare = [Path("tools/ovis/example", p).read_bytes() for p in ("vendor/fare.oil", "src/receipt.oil")]
+    changes, _, _ = compare(fare, fare, 0)
+    assert list(changes) == ["day_fare", "receipt"]
+    print("Checked cross-module public requirements, changed witnesses, omissions, exports and deferred calls")
+
+
+def diff_errors():
+    for args in [(), ("a",), ("a", "b", "c"), ("--all", "a", "b"),
+                 ("--before-files",), ("--before-files", "2", "a", "b"),
+                 ("--before-files", "1z", "a", "b"), ("--before-files", "0", "a", "b")]:
+        analyze("--diff", *args, error="usage")
+    valid, bad = WORK / "valid.oil", WORK / "bad.oil"
+    valid.write_bytes(b"// ovis export f\nfn f()->unit{old()}fn old()->unit{}")
+    for src, code in [
+        (b"fn f()->unit{old()}", "unknown_call"),
+        (b"fn f()->unit needs{bogus}{}", "unknown_effect"),
+        (b"fn f()->unit{f()}", "recursive_call"),
+        (b"use external;fn f()->unit{}", "unresolved_import"),
+        (b"fn f()->unit{let p=defer(missing,0);}", "unknown_handler"),
+        (b"fn f()->unit{}fn private()->unit{unresolved()}", "unknown_call"),
+    ]:
+        bad.write_bytes(src)
+        for side, paths in enumerate(((bad, valid), (valid, bad))):
+            e = analyze("--diff", *paths, error=code)
+            assert e["side"] == ("before", "after")[side] and e["file"] == side
+            assert src[e["byte"]:e["endByte"]] == e["name"].encode()
+            assert e["combinedByte"] == e["byte"] + side * (valid.stat().st_size + 1)
+    for src, code in [
+        (b"// ovis export old\nfn g()->unit{}", "unknown_export"),
+        (b"// ovis export g more\nfn g()->unit{}", "invalid_export"),
+        (b"// ovis export g\nexport fn g()->u64{1}", "duplicate_export"),
+        (b"fn g()->unit{} // ovis export g", "misplaced_export"),
+        (b"fn g()->unit{", "unclosed_body"),
+    ]:
+        bad.write_bytes(src)
+        assert analyze("--diff", "--before-files", "1", valid, valid, bad, error=code)["file"] == str(bad)
+    analyze("--diff", valid, WORK / "not-here.oil", error="open")
+    print("Checked diff usage, per-file headers, independent resolution and refusal on either side")
+
+
+def diff_depth():
+    # All 16,384 roots share a suffix. Expanding a path for every row
+    # would require over 134 million names on each side of this edit.
+    headers = "".join(f"// ovis export f{i}\n" for i in range(16384))
+    calls = "".join(f"fn f{i}()->unit needs{{stdout}}{{f{i+1}()}}" for i in range(16383))
+    prefix = (headers + calls + "fn f16383()->unit needs{stdout}{").encode()
+    changes, old, new = compare([prefix + b"print(1)}"], [prefix + b'write("end")}'], 0)
+    assert len(changes) == len(old) == len(new) == 16384
+    assert all(r["chainsChanged"] == ["stdout"] and r["status"] == "changed" for r in changes.values())
+    path = [f"f{i}" for i in range(16384)]
+    assert chain(old, "f0", "stdout") == path + ["print"]
+    assert chain(new, "f0", "stdout") == path + ["write"]
+    print("Compared 16,384 exports per snapshot with a shared changed suffix")
 
 
 def failures():
@@ -543,6 +782,9 @@ if __name__ == "__main__":
     primitives()
     graph()
     corpus()
+    export_diffs()
+    diff_errors()
+    diff_depth()
     failures()
     limits()
     print("Matched response bytes on both targets" if EMULATOR else "Executed on host only")

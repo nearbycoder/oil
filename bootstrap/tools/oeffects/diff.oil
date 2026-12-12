@@ -1,0 +1,220 @@
+// Diff workspace: 920 is the active snapshot (0 normal, 1 before, 2 after),
+// 921 the path split, 922 the first token, 923 the number of saved rows,
+// 924 the number of current functions, 925..928 output counters.
+// The two row lists above the output buffer each hold 16,384 addresses.
+fn diff_options() -> unit needs { native, stdout, args } {
+    set(920, 1);
+    if take_option("--before-files") {
+        let text = arg(cell(6));
+        if len(text) == 0 || len(text) > 5 { effects_usage(false) };
+        let count = fold i in range(len(text)) with n = 0 {
+            let c = byte_or(text, i, 0);
+            if !digit(c) { effects_usage(false) };
+            wrap_add(wrap_mul(n, 10), wrap_sub(c, 48))
+        };
+        if count == 0 { effects_usage(false) };
+        set(921, count);
+        inc(6)
+    }
+}
+
+// Supply the small opack/CLI dependencies of ovis/surface.oil. Its header
+// parser handles comment boundaries, duplicate names and module ownership.
+fn space(c: u64) -> bool { c == 32 || c == 9 || c == 13 }
+fn word_byte(c: u64) -> bool { alpha(c) || digit(c) }
+fn invalid_input(code: bytes) -> unit needs { native, stdout } {
+    out("{\"schema\":\"oil.effects.diff.v1\",\"ok\":false,\"error\":{\"code\":\"");
+    out(code); out("\"}}\n");
+    flush();
+    process_exit(2)
+}
+
+// As in oindex.inputs, retain one LF between adjacent files. Parse each
+// file at its own EOF so an export header can never reach into a sibling.
+fn diff_file(i: u64) -> unit needs { native, fs, args, stdin, stdout } {
+    if i != 0 {
+        if cell(4) == 2097152 { error("source_limit") };
+        let separator = packed_set(wrap_add(8192, cell(4)), 10);
+        inc(4);
+        inc(0)
+    };
+    set(5, i);
+    set(2, 1);
+    set(3, 1);
+    set(file(i), cell(4));
+    match redirect_input(arg(wrap_add(cell(6), i))) {
+        ok(fd) {}
+        err(code) { set(14, code); error("open") }
+    };
+    let first_token = cell(1);
+    let first_decl = cell(8);
+    read_input();
+    put(file(i), 1, wrap_sub(cell(4), cell(file(i))));
+    scan();
+    parse();
+    if first_decl != 0 && get(decl(before(first_decl)), 10) == 1 && first_token != cell(1) {
+        syntax(first_token, "model_must_be_last")
+    };
+    exports(i, first_token, first_decl);
+    for j in range(wrap_sub(cell(8), first_decl)) {
+        let d = decl(wrap_add(first_decl, j));
+        // Keep the compiler's pure export ABI distinct from an ordinary
+        // function published by ovis, which may take typed callbacks.
+        if get(d, 8) != 0 && !is_name(get(d, 1), "export") { put(d, 8, 2) }
+    }
+}
+
+fn snapshot(begin: u64, end: u64) -> unit needs { native, args, fs, stdin, stdout } {
+    set(922, cell(1));
+    for j in range(wrap_sub(end, begin)) { diff_file(wrap_add(begin, j)) };
+    references();
+    analyze();
+    choose_rows()
+}
+
+// Preserve selected rows in their own dead signature tokens. Even the
+// shortest function has four tokens between the name and opening brace
+// ( ) -> unit, giving 20 cells for the 16-field descriptor. Names, source
+// bytes, body tokens and via sites stay in place. Read only the role and
+// presence of a target from old links after reusing the declaration table.
+fn save_snapshot() -> unit needs { native } {
+    for i in range(cell(8)) {
+        let d = decl(i);
+        if get(d, 10) == 0 && get(d, 12) == 2 {
+            let row = token(after(cell(d)));
+            for k in range(16) { put(row, k, get(d, k)) };
+            put(row, 15, 0);
+            put(4110000, cell(923), row);
+            inc(923)
+        };
+        set(bucket(cell(d)), 0);
+        set(type_parameter_slot(d), 0);
+        set(callback_dependency(d), 0);
+        for k in range(16) { put(d, k, 0) }
+    };
+    // The linter's block stack aliases oindex's local name buckets.
+    for j in range(8192) { put(4070000, j, 0) };
+    set(928, wrap_sub(cell(904), cell(923)));
+    set(8, 0);
+    set(903, 0);
+    set(904, 0);
+    set(906, 0);
+    set(914, 0)
+}
+
+// Field 15 now pairs exact names, including private witness functions.
+// Field 14 records changed witness chains for common bits. The second DFS
+// finished callees first, so each shared suffix is compared just once.
+// Source positions are evidence, not identity.
+fn compare_chains(old: u64, d: u64) -> u64 needs { native } {
+    let shared = get(old, 11) & get(d, 11);
+    fold j in range(effect_width()) with changed = 0 {
+        let bit = argument_bit(j);
+        if (shared & bit) == 0 { changed } else {
+            let a = witness(old, bit);
+            let b = witness(d, bit);
+            let to = target(b);
+            if role(a) != role(b) || (target(a) == 0) != (to == 0) || !same_name(a, b) ||
+                (to != 0 && (get(to, 14) & bit) != 0) {
+                changed | bit
+            } else { changed }
+        }
+    }
+}
+
+fn pair_snapshots() -> unit needs { native } {
+    for i in range(cell(924)) { put(get(4130000, i), 15, 0) };
+    for i in range(cell(923)) {
+        let old = get(4110000, i);
+        let d = resolve(cell(old));
+        if d != 0 && get(d, 10) == 0 && get(d, 12) == 2 {
+            put(old, 15, d);
+            put(d, 15, old)
+        }
+    };
+    for i in range(cell(924)) {
+        let d = get(4130000, i);
+        let old = get(d, 15);
+        put(d, 14, if old != 0 { compare_chains(old, d) } else { 0 })
+    }
+}
+
+fn export_change(old: u64, d: u64) -> unit needs { native, stdout } {
+    let prior = if old == 0 { 0 } else { get(old, 11) };
+    let required_now = if d == 0 { 0 } else { get(d, 11) };
+    let prior_declared = if old == 0 { 0 } else { get(old, 13) };
+    let declared = if d == 0 { 0 } else { get(d, 13) };
+    let added = required_now & (effect_bits() ^ prior);
+    let granted = declared & (effect_bits() ^ prior_declared);
+    let missing = required_now & (effect_bits() ^ declared);
+    let impure = d != 0 && get(d, 8) == 1 && (required_now | declared) != 0;
+    let changed = if old == 0 || d == 0 { 0 } else { get(d, 14) };
+    let stable = old != 0 && d != 0 && prior == required_now && prior_declared == declared &&
+        changed == 0 && get(old, 8) == get(d, 8);
+    let regression = d == 0 || added != 0 || granted != 0 || missing != 0 || impure;
+    if cell(925) != 0 { out(",") };
+    inc(925);
+    if stable { inc(926) };
+    if regression { inc(927) };
+    out("{\"name\":"); name(cell(if d != 0 { d } else { old }));
+    out(",\"status\":");
+    if old == 0 { out("\"added\"") } else {
+        if d == 0 { out("\"removed\"") } else {
+            out(if stable { "\"unchanged\"" } else { "\"changed\"" })
+        }
+    };
+    out(",\"regression\":"); out(if regression { "true" } else { "false" });
+    out(",\"added\":"); effect_list(added, true);
+    out(",\"removed\":"); effect_list(prior & (effect_bits() ^ required_now), true);
+    out(",\"declaredAdded\":"); effect_list(granted, true);
+    out(",\"declaredRemoved\":"); effect_list(prior_declared & (effect_bits() ^ declared), true);
+    out(",\"chainsChanged\":"); effect_list(changed, true);
+    out(",\"missing\":"); effect_list(missing, true);
+    out(",\"impureExport\":"); out(if impure { "true" } else { "false" });
+    out("}")
+}
+
+fn diff_report() -> unit needs { native, stdout, args } {
+    out("{\"schema\":\"oil.effects.diff.v1\",\"ok\":true");
+    files();
+    out(",\"beforeFiles\":"); number(cell(921));
+    out(",\"beforeOmitted\":"); number(cell(928));
+    out(",\"afterOmitted\":"); number(wrap_sub(cell(904), cell(903)));
+    out(",\"before\":"); function_rows(true);
+    out(",\"after\":"); function_rows(false);
+    out(",\"exports\":[");
+    for i in range(cell(8)) {
+        let d = decl(i);
+        if get(d, 10) == 0 && get(d, 8) != 0 {
+            let old = get(d, 15);
+            export_change(if old != 0 && get(old, 8) != 0 { old } else { 0 }, d)
+        }
+    };
+    for j in range(cell(923)) {
+        let old = get(4110000, j);
+        let d = get(old, 15);
+        if get(old, 8) != 0 && (d == 0 || get(d, 8) == 0) { export_change(old, 0) }
+    };
+    out("],\"total\":"); number(cell(925));
+    out(",\"unchanged\":"); number(cell(926));
+    out(",\"regressions\":"); number(cell(927));
+    out("}\n");
+    flush();
+    if cell(927) != 0 { process_exit(1) }
+}
+
+fn effects_diff() -> unit needs { native, args, fs, stdin, stdout } {
+    set(15, wrap_sub(argc(), cell(6)));
+    if cell(921) == 0 {
+        if cell(15) != 2 { effects_usage(false) };
+        set(921, 1)
+    };
+    if cell(921) >= cell(15) { effects_usage(false) };
+    if cell(15) > 16384 { invalid_input("file_limit") };
+    snapshot(0, cell(921));
+    save_snapshot();
+    set(920, 2);
+    snapshot(cell(921), cell(15));
+    pair_snapshots();
+    diff_report()
+}

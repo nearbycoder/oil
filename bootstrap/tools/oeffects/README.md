@@ -5,6 +5,8 @@ bundle of freestanding Oil source. It proposes edits, shows which calls
 account for each capability and exits without changing files or running
 the input. The compiler still checks explicit effects. Removing excess
 permissions is optional, and adding permissions deserves review.
+Use [`--diff`](#gate-an-edit-against-a-prior-snapshot) to gate a change
+to public capabilities against a prior source bundle.
 
 ## Try it
 
@@ -41,7 +43,7 @@ edits. The chain ends at the builtin that requires permission.
 ]
 ```
 
-## Reading the result
+## Reading an edit proposal
 
 ```text
 oeffects [--json] [--all | --explain NAME] [--] [FILE ...]
@@ -91,6 +93,118 @@ in descending byte order within each file on private copies. Run
 accepting any edit. Review effects on callers outside the bundle, public
 contracts and `test_*` eligibility.
 
+## Gate an edit against a prior snapshot
+
+`--diff` compares **each public function** with its previous requirements.
+It catches a previously unused permission starting to matter, even if
+both versions compile and every `needs` clause stays the same.
+
+```text
+oeffects [--json] --diff [--before-files N] [--] BEFORE... AFTER...
+```
+
+For two files, run `oeffects --diff old.oil new.oil`. For multiple files,
+give the number of paths in the first bundle, then both complete lists in
+compiler order. Supply at least one path per side. Use an empty file for
+an empty snapshot. Keep inputs stable. Each path occurrence is read once.
+
+The public functions are Oil's `export fn` and functions named in
+[`// ovis export NAME` headers](../ovis/#declare-a-surface). The shared
+header parser checks the exact name and owning file. Types and constants
+have no effect rows. An ordinary `main` or helper is private. Supply
+closed bundles without `use`. Run `ovis` separately for project lock,
+import and visibility checks.
+
+Try this with the executable and temporary directory from above.
+
+```bash
+printf '%s\n' '// ovis export render' \
+    'fn render()->unit needs{native,stdin,stdout}{service()}' \
+    'fn main()->unit{}' > "$work/api.oil"
+printf '%s\n' '// ovis export service' \
+    'fn service()->unit needs{native,stdin,stdout}{leaf()}' \
+    'fn leaf()->unit needs{native,stdin,stdout}{print(1)}' > "$work/old.oil"
+sed 's/print(1)/write("new");let v=read_byte();/' "$work/old.oil" > "$work/new.oil"
+"$work/oeffects" --diff --before-files 2 \
+    "$work/api.oil" "$work/old.oil" "$work/api.oil" "$work/new.oil" || test "$?" = 1
+```
+
+Only `leaf` changed. The gate exits 1 with two regressions. Here is the
+first row of `exports`.
+
+```json
+{
+  "name": "render", "status": "changed", "regression": true,
+  "added": ["native", "stdin"], "removed": [],
+  "declaredAdded": [], "declaredRemoved": [],
+  "chainsChanged": ["stdout"], "missing": [], "impureExport": false
+}
+```
+
+To verify `stdin`, index the `after` array by name. Follow the `via` entry
+containing `stdin` from `render` (file 2, byte 67) to `service` (file 3,
+byte 69), then `leaf` (file 3, byte 139 at `read_byte`). The same sites
+explain `native`. Compare `stdout` on both sides. The path through
+`service` and `leaf` now ends at `write` instead of `print`, both at byte
+120 of their respective files. The two public declarations already
+covered all three capabilities.
+
+### Reading a comparison
+
+A complete `oil.effects.diff.v1` response has `ok: true`. Check the exit
+status **and** `regressions` when deciding whether to accept an edit.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Complete comparison, zero regressions |
+| 1 | Complete comparison, at least one export failed the gate |
+| 2 | Usage, input or analysis error. Discard incomplete output |
+
+* `files` covers both lists, separated like all other adjacent inputs by
+  one LF. The first `beforeFiles` entries belong to the baseline. File
+  indices address this single table. Byte offsets are local to the file.
+* `before` and `after` contain every public function and the private
+  functions needed to follow its witnesses, in source order. Each row
+  carries the ordinary name, location, sets and `via` evidence, plus
+  `export` (`"oil"`, `"ovis"` or null), `missing` and `excess`. Handler
+  sites include `handler` (`defer`, `and_then` or `recover`) and `runByte`.
+  The comparison never suggests fixes. It can report commented clauses.
+  `beforeOmitted` and `afterOmitted` count other private functions analyzed
+  but left out of the evidence. No public rows are truncated.
+* `exports` pairs public functions by exact name across files. Rows follow
+  current source order, then removals in previous order. `status` is
+  `added`, `removed`, `changed` or `unchanged`. Losing visibility counts
+  as removal, gaining it as addition. A rename gives both. A missing
+  side contributes empty sets. `total` counts rows. Check that it covers
+  the intended surface. Two bundles without exports give zero rows.
+* `added` and `removed` compare body requirements. `declaredAdded` and
+  `declaredRemoved` compare public grants. `missing` lists current body
+  requirements absent from the declaration. `impureExport` flags a current
+  Oil `export fn` with declared or inferred effects.
+* `chainsChanged` lists retained capabilities whose first witness path
+  changed in any function name, builtin or handler role. File moves,
+  offsets and other possible paths do not count. `unchanged` counts
+  matches with equal export kind, declarations, requirements and
+  witness paths. It makes no claim about runtime behavior or types.
+* A row has `regression: true` on removal, any new requirement or grant,
+  any current omission or an impure Oil export. Current omissions and
+  impurity fail even if present on both sides. `regressions` counts these
+  rows once each. A chain change alone, a reduction or a new pure
+  function passes. Private helper omissions can appear in the evidence.
+  Always check both complete bundles with the compiler.
+* Unknown calls, unresolved imports, cycles and other analysis failures
+  on **either** side abort the comparison, including in private code.
+  Analysis errors give `error.side`, `code` and source location. For
+  example, deleting the definition of `leaf` while keeping its call gives
+  `unknown_call` on `after`. Scanner, parser, header and reader errors
+  retain `oil.index.v1` and the path. No partial comparison is returned.
+
+The two snapshots have separate namespaces and declaration limits.
+Together they share the source, token and file limits below. The analyzer
+compares witnesses once per matched function and capability, visiting
+callees first. Shared suffixes stay compact even when every caller is
+public.
+
 ## How inference works
 
 [The indexer](../oindex/) supplies the scanner, declarations and resolved
@@ -137,7 +251,7 @@ pure caller without granting it filesystem access.
 
 ## Limits and verification
 
-No partial plan is emitted for unresolved calls, handlers, effects,
+No partial edit plan is emitted for unresolved calls, handlers, effects,
 imports, unsupported plan expressions at `run`, recursive cycles, impure
 exports or impure callbacks. A callback target that depends on another
 callback receiver, even through a helper or dormant deferred handler,
@@ -168,8 +282,11 @@ to propose no changes. It checks every [published signature](../../agent/),
 single-permission omissions, shared call graphs, malformed inputs and
 the maximum declaration depth. It also checks edits inside nested guards
 and option arms, generic record updates and forwarded callbacks, including
-refusal of indirect dependencies and impure targets. No primitive probe
-is executed.
+refusal of indirect dependencies and impure targets. Comparison tests
+check two compiler-accepted bundles with the same public grants, every
+single-permission omission in the builtin inventory, header and analysis
+errors, deferred handlers and two 16,384-export graphs with a changed
+shared suffix. No primitive probe is executed.
 
 After changing compiler registrations, first refresh the shared
 [olint contracts](../olint/#updating-compiler-contracts) and

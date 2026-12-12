@@ -2,26 +2,30 @@
 // hold selection options, 903..907 track output rows and paths. Inference
 // uses 910..911 for a plan, 912 for DFS and 913..914 for builtin handlers.
 fn effects_usage(success: bool) -> unit needs { native, stdout } {
-    write("{\"schema\":\"oil.effects.v1\",\"ok\":");
+    write(if cell(920) == 0 { "{\"schema\":\"oil.effects.v1\",\"ok\":" } else {
+        "{\"schema\":\"oil.effects.diff.v1\",\"ok\":"
+    });
     write(if success { "true" } else { "false,\"error\":{\"code\":\"usage\"}" });
-    print(",\"usage\":\"oeffects [--json] [--all | --explain NAME] [--] [FILE ...]\"}");
+    write(",\"usage\":\"oeffects [--json] [--all | --explain NAME] [--] [FILE ...]");
+    print(" | oeffects [--json] --diff [--before-files N] [--] BEFORE... AFTER...\"}");
     process_exit(if success { 0 } else { 2 })
 }
 
 fn effects_options() -> unit needs { native, stdout, args } {
     if argc() == 1 && equal(arg(0), "--help") { effects_usage(true) };
     let json = take_option("--json");
-    if take_option("--all") { set(901, 1) } else {
-        if take_option("--explain") {
-            let key = arg(cell(6));
-            if !alpha(byte_or(key, 0, 0)) { effects_usage(false) };
-            for j in range(len(key)) {
-                let c = byte_or(key, j, 0);
-                if !alpha(c) && !digit(c) { effects_usage(false) }
-            };
-            set(902, cell(6));
-            inc(6)
-        }
+    if take_option("--diff") { diff_options() } else {
+        if take_option("--all") { set(901, 1) }
+    };
+    if cell(920) == 0 && cell(901) == 0 && take_option("--explain") {
+        let key = arg(cell(6));
+        if !alpha(byte_or(key, 0, 0)) { effects_usage(false) };
+        for j in range(len(key)) {
+            let c = byte_or(key, j, 0);
+            if !alpha(c) && !digit(c) { effects_usage(false) }
+        };
+        set(902, cell(6));
+        inc(6)
     };
     if !take_option("--") && cell(6) < argc() && byte_or(arg(cell(6)), 0, 0) == 45 { effects_usage(false) }
 }
@@ -53,13 +57,18 @@ fn old_clause(begin: u64, end: u64) -> unit needs { native, stdout } {
     }
 }
 
-fn proposal(d: u64) -> unit needs { native, stdout } {
+fn deficits(d: u64) -> unit needs { native, stdout } {
     let inferred = get(d, 11);
     let declared = get(d, 13);
     out(",\"missing\":");
     effect_list(inferred & (effect_bits() ^ declared), true);
     out(",\"excess\":");
-    effect_list(declared & (effect_bits() ^ inferred), true);
+    effect_list(declared & (effect_bits() ^ inferred), true)
+}
+
+fn proposal(d: u64) -> unit needs { native, stdout } {
+    deficits(d);
+    let inferred = get(d, 11);
     let existing = get(d, 6) != 0;
     let next = after_type(get(d, 5));
     let insert = wrap_add(start(before(next)), size(before(next)));
@@ -97,7 +106,10 @@ fn choose_rows() -> unit needs { native, stdout, args } {
         let d = decl(n);
         if get(d, 10) == 0 {
             inc(904);
-            if cell(901) != 0 || get(d, 11) != get(d, 13) { include_row(d) };
+            let root = if cell(920) != 0 { get(d, 8) != 0 } else {
+                cell(901) != 0 || get(d, 11) != get(d, 13)
+            };
+            if root { include_row(d) };
             if cell(902) != 0 && is_name(cell(d), arg(cell(902))) {
                 set(905, d);
                 include_row(d)
@@ -130,6 +142,12 @@ fn evidence_rows(d: u64) -> unit needs { native, stdout } {
             out(if target(i) == 0 { ",\"builtin\":" } else { ",\"call\":" });
             name(i);
             if role(i) != 1 {
+                if cell(920) != 0 {
+                    out(",\"handler\":");
+                    out(if role(i) == 2 { "\"defer\"" } else {
+                        if role(i) == 3 { "\"and_then\"" } else { "\"recover\"" }
+                    })
+                };
                 out(",\"runByte\":"); number(offset(get(token(i), 3) / 4194304))
             };
             out("}");
@@ -137,6 +155,13 @@ fn evidence_rows(d: u64) -> unit needs { native, stdout } {
         }
     };
     out("]")
+}
+
+fn witness(owner: u64, bit: u64) -> u64 needs { native } {
+    fold j in range(body_length(owner)) with found = 0 {
+        let key = wrap_add(body_start(owner), j);
+        if (site_caps(key) & bit) != 0 { key } else { found }
+    }
 }
 
 // Expand only one requested root. The shared via rows are sufficient to
@@ -151,11 +176,7 @@ fn chains(d: u64) -> unit needs { native, stdout } {
             name(cell(d));
             set(907, d);
             while cell(907) != 0 {
-                let owner = cell(907);
-                let i = fold j in range(body_length(owner)) with found = 0 {
-                    let key = wrap_add(body_start(owner), j);
-                    if (site_caps(key) & bit) != 0 { key } else { found }
-                };
+                let i = witness(cell(907), bit);
                 out(","); name(i);
                 set(907, target(i))
             };
@@ -166,30 +187,46 @@ fn chains(d: u64) -> unit needs { native, stdout } {
     out("}")
 }
 
+fn function_row(d: u64) -> unit needs { native, stdout } {
+    out("{\"name\":"); name(cell(d));
+    out(",\"file\":"); number(file_id(cell(d)));
+    out(",\"byte\":"); number(offset(cell(d)));
+    out(",\"declared\":"); effect_list(get(d, 13), true);
+    out(",\"inferred\":"); effect_list(get(d, 11), true);
+    if cell(920) != 0 {
+        out(",\"export\":");
+        out(if get(d, 8) == 0 { "null" } else { if get(d, 8) == 1 { "\"oil\"" } else { "\"ovis\"" } });
+        deficits(d)
+    } else {
+        if get(d, 11) != get(d, 13) { proposal(d) }
+    };
+    evidence_rows(d);
+    if cell(905) == d { chains(d) };
+    out("}")
+}
+
+fn function_rows(prior: bool) -> unit needs { native, stdout } {
+    out("[");
+    let count = if prior { cell(923) } else { cell(8) };
+    let printed = fold j in range(count) with any = false {
+        let d = if prior { get(4110000, j) } else { decl(j) };
+        // For a constant, field 12 stores its exact value, possibly 2.
+        if get(d, 10) != 0 || get(d, 12) != 2 { any } else {
+            if any { out(",") };
+            function_row(d);
+            true
+        }
+    };
+    out("]")
+}
+
 fn effects_report() -> unit needs { native, stdout, args } {
     out("{\"schema\":\"oil.effects.v1\",\"ok\":true");
     files();
     out(",\"total\":"); number(cell(904));
     out(",\"changes\":"); number(cell(900));
-    out(",\"functions\":[");
-    let printed = fold j in range(cell(8)) with any = false {
-        let d = decl(j);
-        // For a constant, field 12 stores its exact value, possibly 2.
-        if get(d, 10) != 0 || get(d, 12) != 2 { any } else {
-            if any { out(",") };
-            out("{\"name\":"); name(cell(d));
-            out(",\"file\":"); number(file_id(cell(d)));
-            out(",\"byte\":"); number(offset(cell(d)));
-            out(",\"declared\":"); effect_list(get(d, 13), true);
-            out(",\"inferred\":"); effect_list(get(d, 11), true);
-            if get(d, 11) != get(d, 13) { proposal(d) };
-            evidence_rows(d);
-            if cell(905) == d { chains(d) };
-            out("}");
-            true
-        }
-    };
-    out("]}\n");
+    out(",\"functions\":"); function_rows(false);
+    out("}\n");
     flush();
     if cell(900) != 0 { process_exit(1) }
 }
@@ -198,10 +235,12 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
     set(2, 1);
     set(3, 1);
     effects_options();
-    inputs();
-    parse();
-    references();
-    analyze();
-    choose_rows();
-    effects_report()
+    if cell(920) != 0 { effects_diff() } else {
+        inputs();
+        parse();
+        references();
+        analyze();
+        choose_rows();
+        effects_report()
+    }
 }

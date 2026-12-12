@@ -14,4 +14,4 @@ if [[ $target != macos-arm64 || $target != "$host" ]]; then set -- "$@" --target
 exec "${OIL_SEED:-$root/seeds/oil-$host}" build \
     "$root/tools/oindex/"{scan,declarations,links,buffer}.oil \
     "$root/tools/olint/"{report,options,expressions,flow,builtins,effects,bindings,analysis}.oil \
-    "$root/tools/oeffects/"{shapes,infer,main}.oil "$@"
+    "$root/tools/ovis/surface.oil" "$root/tools/oeffects/"{shapes,infer,diff,main}.oil "$@"
