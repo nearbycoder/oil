@@ -116,9 +116,11 @@ the full source and layout.
 - Keep enum payloads attached to their variants, as in `Move(Point)`,
   `Data(bytes)` and `Region(slice)`. Put each variant on its own line
   when the indented list exceeds the target width or contains comments.
-- Write parameter, binding and return bounds as `u64[0..=255]`. Treat
-  `..=` as a single operator and match brackets like other delimiters.
+- Preserve `u8`, `u16`, `u32` and `u64` as written. Attach explicit bounds
+  to the type in fields, parameters, bindings and return values, as in
+  `u8[1..=127]` or `u64[0..=255]`. Treat `..=` as a single operator.
   A comment inside the brackets moves the bounds onto indented lines.
+  The same words can also be ordinary identifiers, as in `u16(packet.u8)`.
 - Attach type parameters to the function name and value parameter list,
   as in `fn first<T, U>(a: T, b: U) -> T`. Preserve an optional trailing
   comma and wrap the two lists independently. Calls use ordinary argument
@@ -173,7 +175,8 @@ rebuilds of the compiler and formatter. All formatted copies stay in memory
 or a temporary directory.
 
 The record tests check typed bindings, constructors, field access and a
-record-valued fold. The [typed examples](../../tests/typed/pass/),
+record-valued fold. The [unsigned integer example](tests/unsigned.oil),
+[typed examples](../../tests/typed/pass/),
 [record updates](../../tests/updates/pass/) and
 [packet decoder](../../tests/portable/packet.oil) also check identical
 executables and expected stdout after formatting with inserted comments,

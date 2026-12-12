@@ -60,6 +60,8 @@ fn requires_space(i: u64, b: u64) -> bool needs { native } {
     let call = b == 40 && a == 256 && !is_word(prev, "if") && !is_word(prev, "while") &&
         !is_word(prev, "match") && !propagates(prev);
     let parameters = a == 262 && b == 40 && width(prev) == 1;
+    // Attach bounds to the preceding word. A name such as u8 can also
+    // be a field or a function, so its spelling alone has no layout role.
     let bounds = (a == 256 && b == 91) || a == 91 || a == 260 || b == 260 || b == 93;
     // Keep separate tokens from merging into !=, <= or ..= in partial input.
     let tight = (a == 33 || a == 46 || a == 261) && b != 61 && b != 259;

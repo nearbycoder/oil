@@ -67,7 +67,9 @@ def verify(temp, host, other, emulator):
     cases = [(name, "build", (Path(name + ".oil").read_bytes(),), (), 0)
              for name in ("effects", "while", "divisors", "result-fold")]
     cases.append(("generated", "build", (program,), (), 0))
-    examples = {}
+    unsigned = Path("tools/ofmt/tests/unsigned.oil")
+    cases.append(("unsigned", "build", (unsigned.read_bytes(),), (), 0))
+    examples = {"unsigned": b"127\n2\n65535\n"}
     for suite in ("typed", "updates"):
         paths = sorted(Path("tests", suite, "pass").glob("*.oil"))
         assert paths, suite
@@ -136,8 +138,8 @@ def verify(temp, host, other, emulator):
                     assert json.loads(trace)["trace"] == report["trace"]
             outputs.append(output)
         assert outputs[0] == outputs[-1], name
-    print("Verified imports, bounds, borrowed slices, typed results, record updates, try, effects, "
-          "folds, loops, guards and replay after trivia changes")
+    print("Verified imports, unsigned bounds, borrowed slices, typed results, record updates, "
+          "try, effects, folds, loops, guards and replay after trivia changes")
 
 
 if __name__ == "__main__":

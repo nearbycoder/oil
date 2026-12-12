@@ -148,6 +148,19 @@ def modules_and_bindings():
            byte=21, line=2, column=12)
 
 
+def unsigned_bounds():
+    # The same spelling can be a type, parameter, function, field or local.
+    canonical(b"record Packet(u8:u8 [ 1 ..= 127 ],count:u16,length:u32 [ 0 ..=65535 ]);"
+              b"let u32:u32=65535;let q=Packet(u8:127,length:u32,..p);u16(q.u8)<u32",
+              b"record Packet(u8: u8[1..=127], count: u16, length: u32[0..=65535]);\n"
+              b"let u32: u32 = 65535;\nlet q = Packet(u8: 127, length: u32, ..p);\nu16(q.u8) < u32\n")
+    canonical(b"fn u16(u8:u8 [1 ..=127])->u16 [1 ..=127]{u8}",
+              b"fn u16(\n    u8: u8[1..=127]\n) -> u16[1..=127] {\n    u8\n}\n",
+              ("--width", "40"))
+    canonical(b"let n:u8 [1 ..=// high\n127]=p.u8;",
+              b"let n: u8[\n    1..= // high\n    127\n] = p.u8;\n")
+
+
 def records():
     source = (b"record Point(x:u64,y:u64 [0 ..= 10],on:bool);"
               b"fn shift(p:Point)->Point{Point(wrap_add(p . x,1),p.y,!p.on)}"
@@ -304,6 +317,7 @@ def formatting():
     widths()
     crlf()
     modules_and_bindings()
+    unsigned_bounds()
     records()
     labeled_records()
     record_updates()

@@ -1,0 +1,14 @@
+record Packet(u8: u8[1..=127], count: u16, length: u32[0..=65535]);
+
+fn u16(u8: u8[1..=127]) -> u16[1..=127] {
+    u8
+}
+
+fn main() -> unit needs { stdout } {
+    let u32: u32 = 65535;
+    let p = Packet(1, 2, 3);
+    let q = Packet(u8: 127, length: u32, ..p);
+    print(u16(q.u8));
+    print(q.count);
+    print(q.length)
+}
