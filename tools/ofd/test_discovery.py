@@ -68,7 +68,7 @@ def verify():
             [binary, "--test-abi"], cwd=root, env=env, capture_output=True, timeout=5, check=True
         )
         assert result.stdout == b"AbC\n", result
-        for flag in ("exec", "exec-batch", "threads=2", "color=invalid",
+        for flag in ("exec-arg=orphan", "threads=2", "color=invalid",
                      "hidden=true", "unknown-option"):
             result = subprocess.run(
                 [binary, flag, "--"], cwd=root, env=env, capture_output=True, timeout=5

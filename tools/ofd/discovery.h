@@ -72,6 +72,8 @@ typedef struct {
 
 typedef struct ofd_detail ofd_detail;
 typedef struct ofd_palette ofd_palette;
+typedef struct ofd_command ofd_command;
+static o_num ofd_command_word(o_bytes value, o_bool first, o_bool batch);
 
 static struct {
     ofd_strings roots, patterns, extensions;
@@ -105,6 +107,9 @@ static struct {
     o_num batch_size;
     ofd_detail *rows;
     size_t row_cap;
+    ofd_command *commands, *last_command;
+    o_bool exec_batch, exec_failed;
+    size_t queued_bytes, batch_budget;
 } ofd;
 
 static o_num ofd_error(o_num status, const char *message) {
@@ -309,6 +314,8 @@ static o_num o_fd_option(o_bytes name, o_bytes value) {
         return ofd.status;
     if (!value.n && (OFD_OPT("base-directory") || OFD_OPT("ignore-file")))
         return ofd_error(2, "expected a nonempty path");
+    if (OFD_OPT("exec") || OFD_OPT("exec-batch") || OFD_OPT("exec-arg"))
+        return ofd_command_word(value, !OFD_OPT("exec-arg"), OFD_OPT("exec-batch"));
     if (OFD_OPT("type"))
         return ofd_type(value);
     if (OFD_OPT("size"))
@@ -613,7 +620,8 @@ static void ofd_prepare(void) {
     if (ofd.fixed + ofd.exact + ofd.glob > 1 || (ofd.limit_set && ofd.quiet) ||
         (ofd.details && (ofd.format || ofd.nul || ofd.absolute || ofd.limit_set || ofd.quiet)) ||
         (ofd.prune && (ofd.exact_set || ofd.sized)) ||
-        (ofd.batch_set && !ofd.details && !ofd.quiet && !ofd.limit_set) ||
+        (ofd.commands && (ofd.quiet || ofd.limit_set || ofd.details)) ||
+        (ofd.batch_set && !ofd.commands && !ofd.details && !ofd.quiet && !ofd.limit_set) ||
         (ofd.roots.n && ofd.strip_set) ||
         (ofd.exact_set && (ofd.min_set || ofd.max_set))) {
         ofd_error(2, "conflicting options");
@@ -1039,12 +1047,17 @@ static void ofd_flush_bytes(void) {
 }
 
 #include "details.h"
+#include "commands.h"
 
 static void ofd_record(const ofd_scan *scan, size_t start_name, const char *name, size_t bytes,
                        o_bool directory) {
     ofd.found++;
     if (ofd.quiet)
         return;
+    if (ofd.commands) {
+        ofd_execute(scan);
+        return;
+    }
     if (ofd.details) {
         ofd_add_detail(scan);
         return;
@@ -1452,7 +1465,7 @@ static void ofd_walk(ofd_scan *scan, size_t length, size_t offset, o_num depth,
     close(fd);
     // A known leaf can be selected and printed by name alone in the
     // absence of path rules, metadata filters and decorated output.
-    o_bool names_only = !ofd.nrules && !ofd.full_path && !ofd.stat_filter &&
+    o_bool names_only = !ofd.commands && !ofd.nrules && !ofd.full_path && !ofd.stat_filter &&
                         !(ofd.types & OFD_EXEC) && !ofd.details && !ofd.palette &&
                         ofd.hyperlink != OFD_ALWAYS;
     unsigned accepted = depth + 1 < ofd.min_depth ? 0 : ofd.types ? ofd.types : ~0u;
@@ -1515,7 +1528,7 @@ static void ofd_search(void) {
     ofd.implicit = !ofd.roots.n;
     o_bool valid = 0;
     o_bool strip = ofd.implicit && (ofd.strip == OFD_ALWAYS ||
-                                    (ofd.strip == OFD_AUTO && !ofd.nul && !ofd.details));
+                                    (ofd.strip == OFD_AUTO && !ofd.nul && !ofd.details && !ofd.commands));
     char *first = NULL;
     ofd_scan scan = {0};
     if (ofd.implicit)
@@ -1565,11 +1578,18 @@ static void ofd_search(void) {
 static o_num o_fd_finish(void) {
     if (!ofd.status)
         ofd_prepare();
+    if (!ofd.status && ofd.commands)
+        ofd_prepare_commands();
     if (!ofd.status) {
-        ofd_color_setup();
+        if (!ofd.commands)
+            ofd_color_setup();
         ofd_search();
     }
-    if (ofd.details)
+    if (ofd.commands) {
+        if (ofd.exec_batch)
+            ofd_flush_commands();
+        ofd_free_commands();
+    } else if (ofd.details)
         ofd_flush_details();
     else if (ofd.streaming)
         ofd_flush_bytes();
@@ -1600,7 +1620,8 @@ static o_num o_fd_finish(void) {
     ofd_clear(&ofd.excludes);
     ofd_clear(&ofd.custom);
     ofd_clear(&ofd.markers);
-    o_num status = ofd.status ? ofd.status : ofd.detail_failed || (ofd.quiet && !ofd.found);
+    o_num status = ofd.status ? ofd.status :
+                   ofd.detail_failed || ofd.exec_failed || (ofd.quiet && !ofd.found);
     ofd = (typeof(ofd)){0};
     return status;
 }
