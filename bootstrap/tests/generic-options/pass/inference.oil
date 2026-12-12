@@ -1,0 +1,51 @@
+record Box<T>(item: option<T>);
+record Pair<T>(left: option<T>, right: option<T>);
+record Cell<T>(owner: T, value: option<T>);
+enum Event { Count(u64), Switch(bool), Label(bytes) }
+
+fn show(value: option<bytes>) -> unit needs { stdout } {
+    match value { some(s) { print(s) } none { print("-") } }
+}
+
+fn describe(event: Event) -> unit needs { stdout } {
+    let box = Box(match event {
+        Event.Count(n) { none }
+        Event.Switch(flag) { if flag { some("on") } else { none } }
+        Event.Label(text) { some(text) }
+    });
+    show(box.item)
+}
+
+fn select(input: option<bool>) -> Box<bytes> {
+    fold i in range(2) with row = Box(none) {
+        Box(item: match input {
+            some(flag) { if flag { some("chosen") } else { none } }
+            none { row.item }
+        }, ..row)
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    let a = Pair(none, some("right"));
+    let b = Pair(right: none, left: a.right);
+    let c = Pair(some("first"), fold i in range(1) with s = none { b.left });
+    show(a.left);
+    show(b.left);
+    show(c.right);
+    let d = Cell(value: none, owner: "key");
+    let e = Cell(true, none);
+    show(d.value);
+    print(d.owner);
+    print(if e.owner { "yes" } else { "no" });
+    let f = Box(if false { none } else { some("branch") });
+    let g = Box(match e.value { some(flag) { f.item } none { none } });
+    show(f.item);
+    show(g.item);
+    describe(Event.Count(0));
+    describe(Event.Switch(true));
+    describe(Event.Label("label"));
+    show(select(none).item);
+    show(select(some(true)).item);
+    let h = Box(item: some("outer"), ..Box(none));
+    show(h.item)
+}

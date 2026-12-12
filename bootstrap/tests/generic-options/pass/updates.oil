@@ -1,0 +1,38 @@
+record Entry<K, V>(value: option<V>, key: K, size: u8[1..=4],
+                   prior: option<V>, ready: option<bool>);
+
+fn clear<K>(row: Entry<K, bytes>) -> Entry<K, bytes> {
+    Entry(prior: row.value, value: none, ..row)
+}
+
+fn mark(tag: bytes) -> bytes needs { stdout } {
+    write(tag);
+    tag
+}
+
+fn base() -> Entry<u64, bytes> needs { stdout } {
+    write("B");
+    Entry(some("old"), 3, 2, none, some(false))
+}
+
+fn show(row: Entry<u64, bytes>) -> unit needs { stdout } {
+    write(" ");
+    match row.value { some(s) { write(s) } none { write("-") } };
+    match row.prior { some(s) { write(s) } none { write("-") } };
+    match row.ready { some(flag) { write(if flag { "T" } else { "F" }) } none { write("-") } };
+    write(row.key); print(8 / row.size)
+}
+
+fn main() -> unit needs { stdout } {
+    let before = Entry(prior: some(mark("P")), value: some(mark("V")), ..base());
+    show(before);
+    let after = clear(before);
+    show(after);
+    show(before);
+    show(Entry(prior: none, ready: some(true), key: 8,
+               size: 1, value: some(mark("F")), ..base()));
+    let source = packed_slice(0, 5);
+    let view = clear(Entry(some("saved"), source, 4, none, none));
+    print(slice_len(view.key));
+    match view.prior { some(text) { print(text) } none { print("-") } }
+}

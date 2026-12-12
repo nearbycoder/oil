@@ -1,0 +1,38 @@
+record Box<T>(item: option<T>);
+
+fn empty() -> Box<bool> { Box(item: (none)) }
+
+fn text(b: Box<bytes>) -> option<bytes> { b.item }
+
+fn show(b: Box<bytes>) -> unit needs { stdout } {
+    match text(b) {
+        some(s) { write("["); write(s); print("]") }
+        none { print("-") }
+    }
+}
+
+fn flag(b: Box<bool>) -> bytes {
+    match b.item { some(value) { if value { "yes" } else { "no" } } none { "-" } }
+}
+
+fn number(b: Box<u64>) -> unit needs { stdout } {
+    match b.item { none { print("-") } some(n) { print(n) } }
+}
+
+fn main() -> unit needs { stdout } {
+    let label = Box(some(""));
+    let cleared = Box(item: none, ..label);
+    show(cleared);
+    show(Box(item: some("after"), ..cleared));
+    show(label);
+    show(Box(none));
+    let absent:Box<u64>=Box(none);
+    number(absent);
+    number(Box(some(0)));
+    number(Box(item: some(18446744073709551615), ..absent));
+    print(flag(empty()));
+    print(flag(Box(some(false))));
+    print(flag(Box(item: some(true), ..Box(none))));
+    let none = some("local");
+    show(Box(none))
+}
