@@ -146,11 +146,33 @@ def estimates():
                 run(["size"], data + END, expected=b"%d\n" % count)
 
 
+def compressed():
+    raw = bytes(range(26))
+    stream = zlib.compress(raw, 0)
+
+    def image(*parts):
+        return header() + b"".join(chunk(b"IDAT", part) for part in parts) + END
+
+    run(["raw"], image(stream), expected=raw)
+    for i in range(len(stream) + 1):
+        run(["raw"], image(stream[:i], b"", stream[i:]), expected=raw)
+    run(["raw"], image(*[bytes([v]) for v in stream]), expected=raw)
+    run(["raw", "short"], image(stream), 2)
+    run(["raw", "short"], image(stream[:3], stream[3:]), 2)
+    run(["raw"], image(zlib.compress(raw[:-1], 0)), 12)
+    run(["raw"], image(zlib.compress(raw + b"1", 0)), 12)
+    run(["raw"], image(b"XX" + stream[2:]), 104)
+    run(["raw"], image(stream[:-1] + bytes([stream[-1] ^ 1])), 105)
+    run(["raw"], image(stream[:-1]), 107)
+    run(["raw"], image(stream, b"junk"), 108)
+
+
 def main():
     headers()
     chunks()
     palettes()
     estimates()
+    compressed()
     print(f"{Path(sys.argv[-1]).name} passed {COUNT} PNG comparisons")
 
 

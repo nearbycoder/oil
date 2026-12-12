@@ -9,7 +9,7 @@ esac
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 sources=(../raster/surface.oil ../codec/common.oil ../codec/wire.oil ../codec/checksum.oil ../codec/zlib.oil
-         header.oil chunks.oil passes.oil)
+         ../inflate/inflate.oil header.oil chunks.oil passes.oil stream.oil)
 build() {
     local name=$1 source=$2 arch
     for arch in "$host" "$guest"; do

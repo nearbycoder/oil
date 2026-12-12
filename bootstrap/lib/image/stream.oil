@@ -1,0 +1,51 @@
+// Read-only IDAT spans are consecutive after validation. Skip the 12
+// framing bytes between bodies, including those of zero-length chunks.
+// The compressed destination is separate from both input and output.
+fn png_compressed(frame: u64, work: u64) -> u64 needs { native } {
+    let first = png_meta(frame, 12);
+    let count = png_meta(frame, 13);
+    if count == 1 {
+        first
+    } else {
+        let start = wrap_add(work, 33024);
+        png_note(frame, 14, start);
+        let end = fold i in range(count) with data = first {
+            let size = png_be32(wrap_sub(data, 8));
+            let dst = png_meta(frame, 14);
+            let copied = packed_copy(dst, data, size);
+            png_note(frame, 14, wrap_add(dst, copied));
+            wrap_add(wrap_add(data, size), 12)
+        };
+        start
+    }
+}
+
+fn png_expand(frame: u64, work: u64) -> result needs { native } {
+    let raw = wrap_add(work, png_raw_offset(frame));
+    let expected = png_raw_size(frame);
+    let stream = png_compressed(frame, work);
+    match inflate_zlib(stream, png_meta(frame, 3), raw, expected, wrap_add(work, 256)) {
+        ok(n) {
+            if n == expected { ok(n) } else { err(12) }
+        }
+        err(code) {
+            // Inflate's capacity failure means the image claims too
+            // few raw bytes. Other inflate errors keep their detail.
+            if code == 2 { err(12) } else { err(wrap_add(100, code) & 255) }
+        }
+    }
+}
+
+fn png_inflate(src: u64, n: u64, work: u64, cap: u64) -> result needs { native } {
+    let status = codec_buffers(src, n, work, cap);
+    if status != 0 { err(status & 7) } else {
+        if cap < 2304 { err(2) } else {
+            match png_decode_size(src, n, work) {
+                ok(needed) {
+                    if cap < needed { err(2) } else { png_expand(work / 8, work) }
+                }
+                err(code) { err(code) }
+            }
+        }
+    }
+}

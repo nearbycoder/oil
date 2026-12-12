@@ -32,6 +32,17 @@ fn value(r: result) -> u64 needs { native } {
 
 fn main() -> unit needs { native, args, stdin, stdout } {
     let n = input();
+    if equal(arg(0), "raw") {
+        let before = value(codec_crc32(13, n, 0));
+        let required = value(png_decode_size(13, n, 5000000));
+        let short = if equal(arg(1), "short") { 1 } else { 0 };
+        let cap = wrap_sub(required, short);
+        let total = value(png_inflate(13, n, 5000000, cap));
+        if before != value(codec_crc32(13, n, 0)) { process_exit(95) };
+        let raw = wrap_add(5000000, png_raw_offset(625000));
+        let wrote = value(packed_write(raw, total));
+        process_exit(0)
+    };
     if equal(arg(0), "size") {
         print(value(png_decode_size(13, n, 5000000)));
         process_exit(0)
