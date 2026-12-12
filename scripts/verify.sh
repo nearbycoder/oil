@@ -42,6 +42,7 @@ bootstrap/tests/record-options/verify.sh
 bootstrap/tests/container-updates/verify.sh
 python3 -IB bootstrap/tests/native-arrays/verify.py
 python3 -IB bootstrap/tests/array-with/verify.py
+python3 -IB bootstrap/tests/array-get/verify.py
 python3 -IB bootstrap/tests/array-cross/verify.py
 bootstrap/tests/obligations/verify.sh --exact
 bootstrap/tests/layout/verify.sh
@@ -93,6 +94,7 @@ bootstrap/examples/frame-router/verify.sh
 bootstrap/examples/framed-sensor/verify.sh
 bootstrap/examples/packet-log/verify.sh
 bootstrap/examples/array-kernel/verify.sh
+bootstrap/examples/event-counts/verify.sh bootstrap/seeds
 bootstrap/examples/http-client/verify.sh
 python3 -IB bootstrap/examples/local-api/verify.py
 python3 -m unittest bench.language.test_run
