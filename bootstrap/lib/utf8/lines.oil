@@ -1,0 +1,91 @@
+// One packed byte range per line, excluding its terminator. A final line
+// exists even when empty. Reuse the position module's CR/LF/CRLF rules.
+fn utf8_line_map(base: u64, size: u64, out: u64, capacity: u64) -> result needs { native } {
+    let overlap = size != 0 && base < wrap_add(out, capacity) && out < wrap_add(base, size);
+    if !utf8_span(base, size) || !utf8_span(out, capacity) || capacity == 0 || overlap {
+        err(1)
+    } else {
+        match utf8_validate(base, size) {
+            ok(scalars) {
+                let breaks = utf8_position_line(utf8_lines_before(base, size, size, 4194304));
+                if breaks >= capacity { err(1) } else {
+                    let start = fold i in range(size) with cursor = 0 {
+                        let p = wrap_add(base, i);
+                        let c = cell(p);
+                        let pair = c == 10 && i > 0 && cell(wrap_sub(p, 1)) == 13;
+                        if c == 10 || (c == 13 && (wrap_add(i, 1) == size || cell(wrap_add(p, 1)) != 10)) {
+                            let line = utf8_position_line(cursor);
+                            let last = if pair { wrap_sub(i, 1) } else { i };
+                            let saved = put_cell(wrap_add(out, line), utf8_range(utf8_position_column(cursor), last));
+                            wrap_mul(wrap_add(line, 1), 8388608) | wrap_add(i, 1)
+                        } else { cursor }
+                    };
+                    let final = put_cell(wrap_add(out, breaks), utf8_range(utf8_position_column(start), size));
+                    ok(wrap_add(breaks, 1) & 8388607)
+                }
+            }
+            err(at) { err(2) }
+        }
+    }
+}
+
+fn utf8_line_range(table: u64, count: u64, line: u64) -> result needs { native } {
+    if line >= count || !utf8_span(table, count) { err(1) } else {
+        let span = cell(wrap_add(table, line));
+        if utf8_range_start(span) > utf8_range_end(span) || utf8_range_end(span) > 4194304 {
+            err(1)
+        } else { ok(span & 70368744177663) }
+    }
+}
+
+fn utf8_lines_valid(base: u64, size: u64, table: u64, count: u64) -> bool needs { native } {
+    utf8_span(base, size) && count > 0 && utf8_span(table, count)
+        && utf8_range_start(cell(table)) == 0
+        && utf8_range_end(cell(wrap_sub(wrap_add(table, count), 1))) == size
+}
+
+// Binary search the last start <= offset. The maximum line index fits
+// in 22 bits. Only the selected line needs scanning for UTF-16 units.
+fn utf8_indexed_position(base: u64, size: u64, table: u64, count: u64, offset: u64) -> result needs { native } {
+    if offset > size || !utf8_lines_valid(base, size, table, count) { err(1) } else {
+        let search = fold step in range(22) with state = 2097152 {
+            let bit = state & 4194303;
+            let best = state / 4194304;
+            let next = best | bit;
+            let take = next < count && utf8_range_start(cell(wrap_add(table, next))) <= offset;
+            wrap_mul(if take { next } else { best }, 4194304) | (bit / 2)
+        };
+        let line = search / 4194304;
+        match utf8_line_range(table, count, line) {
+            ok(span) {
+                let start = utf8_range_start(span);
+                let end = utf8_range_end(span);
+                if end > size || offset < start || offset > end { err(2) } else {
+                    match utf8_utf16_index(wrap_add(base, start), wrap_sub(end, start), wrap_sub(offset, start)) {
+                        ok(column) { ok((wrap_mul(line, 8388608) | column) & 70368744177663) }
+                        err(code) { err(code) }
+                    }
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}
+
+fn utf8_indexed_offset(base: u64, size: u64, table: u64, count: u64, line: u64, column: u64) -> result needs { native } {
+    if !utf8_lines_valid(base, size, table, count) { err(1) } else {
+        match utf8_line_range(table, count, line) {
+            ok(span) {
+                let start = utf8_range_start(span);
+                let end = utf8_range_end(span);
+                if end > size { err(1) } else {
+                    match utf8_utf16_offset(wrap_add(base, start), wrap_sub(end, start), column) {
+                        ok(n) { ok(wrap_add(start, n) & 8388607) }
+                        err(code) { err(code) }
+                    }
+                }
+            }
+            err(code) { err(code) }
+        }
+    }
+}

@@ -1,0 +1,45 @@
+fn main() -> unit needs { native, args, fs } {
+    expect(utf8_line_map(4194304, 0, 4194303, 1), 1);
+    expect(utf8_indexed_position(4194304, 0, 4194303, 1, 0), 0);
+    put_text(10, "A\r\n🙂");
+    let guard = put_cell(20, 88888);
+    let bad = put_cell(17, 255);
+    reject(utf8_line_map(10, 8, 20, 4), 2);
+    reject(utf8_line_map(10, 7, 20, 1), 1);
+    reject(utf8_line_map(10, 7, 9, 2), 1);
+    reject(utf8_line_map(10, 7, 4194304, 2), 1);
+    if cell(20) != 88888 || cell(10) != 65 { let failed = fault("partial map", 0); };
+    expect(utf8_line_map(10, 7, 20, 2), 2);
+    expect(utf8_line_range(20, 2, 0), utf8_range(0, 1));
+    expect(utf8_line_range(20, 2, 1), utf8_range(3, 7));
+    reject(utf8_line_range(20, 2, 2), 1);
+    reject(utf8_indexed_position(10, 7, 20, 0, 0), 1);
+    reject(utf8_indexed_position(10, 7, 20, 1, 0), 1);
+    reject(utf8_indexed_position(10, 7, 20, 2, 8), 1);
+    reject(utf8_indexed_offset(10, 7, 20, 2, 0, 2), 1);
+    reject(utf8_indexed_offset(10, 7, 20, 2, 1, 1), 2);
+    reject(utf8_indexed_offset(10, 7, 20, 2, 2, 0), 1);
+    for i in range(65536) { let lf = put_cell(wrap_add(10, i), 10); };
+    expect(utf8_line_map(10, 65536, 66000, 65537), 65537);
+    expect(utf8_indexed_position(10, 65536, 66000, 65537, 65535), 65535 * 8388608);
+    expect(utf8_indexed_position(10, 65536, 66000, 65537, 65536), 65536 * 8388608);
+    let limit = wrap_add(512, get(file_read(arg(0), 512, 4193792)));
+    let init = put_cell(0, 512);
+    while cell(0) < limit {
+        let n = cell(cell(0));
+        let base = wrap_add(cell(0), 1);
+        let expected = wrap_add(base, n);
+        let lines = get(utf8_line_map(base, n, 32, 256));
+        for i in range(wrap_add(n, 1)) {
+            let p = wrap_add(expected, wrap_mul(2, i));
+            let line = cell(p);
+            let column = cell(wrap_add(p, 1));
+            if line == 255 { reject(utf8_indexed_position(base, n, 32, lines, i), 2) } else {
+                expect(utf8_indexed_position(base, n, 32, lines, i), wrap_mul(line, 8388608) | column);
+                expect(utf8_indexed_offset(base, n, 32, lines, line, column), i);
+                if i == n && lines != wrap_add(line, 1) { let failed = fault("wrong line count", lines); }
+            }
+        };
+        let next = put_cell(0, wrap_add(expected, wrap_mul(wrap_add(n, 1), 2)));
+    }
+}

@@ -4,3 +4,4 @@ set -euo pipefail
 cd -- "$(dirname -- "$0")"
 (cd ../.. && sha256sum -c SHA256SUMS)
 python3 tests/verify.py
+python3 -B tests/operations.py

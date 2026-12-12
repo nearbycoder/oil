@@ -136,6 +136,7 @@ public API. Helpers may assume already validated inputs.
 | Full case fold | `unicode/fold_data.oil unicode/full_data.oil casefold.oil` |
 | Folded text or equality | Full case fold, then `transform.oil` or `compare.oil` |
 | UTF-16 positions | `utf16.oil positions.oil` |
+| Indexed document positions | UTF-16 positions, then `unicode/classify.oil ranges.oil lines.oil` |
 | Packed UTF-8 | `packed.oil packed_scan.oil` |
 | Lossy recovery | `repair.oil` |
 
@@ -202,6 +203,29 @@ include the end. Reverse lookups use at most 22 probes.
   `utf8_document_offset(base, size, line, column)` reverses it. Lines end
   at CR, LF or CRLF. A position splitting CRLF, a UTF-8 sequence or a
   surrogate pair gives `err(2)`. Each conversion checks the whole document.
+
+#### Repeated document lookups
+
+Call `utf8_line_map(base, size, table, capacity)` once after a document
+change. It validates the full input and returns `ok(lines)`. Allow one cell
+per line, disjoint from the text. Empty input has one line. A trailing
+line break creates an empty final line. On failure the table is unchanged.
+Keep the table and input intact for all subsequent queries.
+
+* `utf8_line_range(table, lines, line)` returns the line's half-open byte
+  range excluding CR, LF or CRLF. Read it with `utf8_range_start` and
+  `utf8_range_end`.
+* `utf8_indexed_position(base, size, table, lines, offset)` returns the
+  same opaque position as `utf8_position`, using at most 22 line probes
+  and scanning just the selected line.
+* `utf8_indexed_offset(base, size, table, lines, line, column)` looks up
+  the selected line directly, then converts its UTF-16 column to a byte
+  offset in the document. Both conversions reject split scalar values,
+  surrogate pairs and CRLF interiors as above.
+
+For example, with `A\r\n🙂` in cells 10–16, `utf8_line_map(10, 7, 20, 2)`
+returns `ok(2)`. Then `utf8_indexed_offset(10, 7, 20, 2, 1, 2)` returns
+`ok(7)`. Column 1 on the same line returns `err(2)`.
 
 ### Searching, comparing and trimming
 

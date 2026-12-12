@@ -1,0 +1,24 @@
+fn get(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { fault("unexpected error", code) }
+    }
+}
+
+fn expect(r: result, expected: u64) -> unit needs { native } {
+    let n = get(r);
+    if n != expected { let failed = fault("unexpected value", n); }
+}
+
+fn reject(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let failed = fault("unexpected success", n); }
+        err(code) { if code != expected { let failed = fault("wrong error", code); } }
+    }
+}
+
+fn put_text(base: u64, text: bytes) -> unit needs { native } {
+    for i in range(len(text)) {
+        let saved = put_cell(wrap_add(base, i), byte_or(text, i, 0));
+    }
+}
