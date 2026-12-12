@@ -35,7 +35,8 @@
 // 43 counts open Wasm labels enclosing source expressions.
 // 44 counts published constants. 45..46 hold the constant expression
 // depth and current value. 47..48 hold a constant's declared bounds.
-// 49..51 list output writers in order of first use.
+// 49..51 list output writers in order of first use. 52 counts input
+// boundaries during lexing, including those around empty files.
 // 100 enables --locations, 101 identifies a path being opened. Diagnostics
 // use 102..106 for coordinates and formatting, 128..456 for the message.
 
@@ -175,14 +176,22 @@ fn pair(c: u64, d: u64) -> bool {
 fn token(i: u64) -> u64 { add(3363000, mul(i, 3)) }
 fn pos(i: u64) -> u64 needs { native } { cell(token(i)) }
 fn size(i: u64) -> u64 needs { native } { get(token(i), 1) }
-fn kind(i: u64) -> u64 needs { native } { get(token(i), 2) }
+// Low three bits are the token kind. Bit 3 marks a private declaration's
+// name. The remaining bits identify the input containing this token.
+fn kind(i: u64) -> u64 needs { native } { get(token(i), 2) & 7 }
+fn source_file(i: u64) -> u64 needs { native } { get(token(i), 2) / 16 }
+fn private_name(i: u64) -> bool needs { native } { (get(token(i), 2) & 8) != 0 }
+
+fn mark_private(i: u64) -> unit needs { native } {
+    put(token(i), 2, get(token(i), 2) | 8)
+}
 
 fn register_token(start: u64, n: u64, k: u64) -> unit needs { native } {
     // Each token consumes at least one byte, except the terminal sentinel.
     let t = token(cell(1));
     set(t, start);
     put(t, 1, n);
-    put(t, 2, k);
+    put(t, 2, mul(cell(52), 16) | k);
     inc(1)
 }
 
@@ -239,6 +248,7 @@ fn lex() -> unit needs { native } {
         let c = source(i);
         let d = source(add(i, 1));
         inc(2);
+        if c == 10 && get(10000, i) == 266 { inc(52) };
         if c == 47 && d == 47 {
             while cell(2) < cell(0) && source(cell(2)) != 10 {
                 inc(2)

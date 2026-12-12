@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Test-only tools. The generator itself is a freestanding Oil binary.
 set -euo pipefail
+seeds=$(cd -- "${1:-$(dirname -- "$0")/../../seeds}" && pwd)
 cd -- "$(dirname -- "$0")"
 case "$(uname -sm)" in
     'Linux x86_64') host=linux-x64; guest=linux-arm64; emulator=${QEMU_AARCH64:-} ;;
@@ -9,17 +10,22 @@ case "$(uname -sm)" in
 esac
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-seed=../../seeds/oil-$host
+seed=$seeds/oil-$host
 sources=(source.oil binary.oil compile.oil)
 for target in "$host" "$guest"; do
     "$seed" build "${sources[@]}" -o "$tmp/$target" --target "$target"
     if [[ -n $emulator ]]; then
-        "$emulator" "../../seeds/oil-$guest" build "${sources[@]}" \
+        "$emulator" "$seeds/oil-$guest" build "${sources[@]}" \
             -o "$tmp/$target-from-guest" --target "$target"
         cmp "$tmp/$target" "$tmp/$target-from-guest"
     fi
 done
 
+# The checked-in seeds can build the current compiler even before they
+# understand private declarations themselves.
+"$seed" build ../../oil.oil -o "$tmp/native-oil"
+"$tmp/native-oil" build ../../tests/private-functions/main.oil -o "$tmp/native-private"
+"$tmp/native-private" > "$tmp/private"
 "$seed" build output.oil -o "$tmp/native-output"
 "$tmp/native-output" > "$tmp/stdout"
 "$seed" build ../../slices.oil -o "$tmp/native-slices"

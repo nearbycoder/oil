@@ -63,8 +63,10 @@ The latter becomes a callable `main` export. Instantiation never calls it.
 checked coordinates, a zero-safe average, a predicate and wrapping arithmetic.
 
 Both modes accept calls to functions declared later, including in another
-input file. Functions, records, enums and [constants](#unsigned-constants) share a namespace across
-files. The compiler checks callees before callers and keeps Wasm function
+input file. By default, functions, records, enums and
+[constants](#unsigned-constants) share a namespace across files.
+Use [`private fn`](#file-private-functions) for a file-local helper.
+The compiler checks callees before callers and keeps Wasm function
 indices and exports in source order. Duplicate functions, unknown callees
 and recursive cycles are errors, including cycles in unused private functions.
 
@@ -75,7 +77,7 @@ fn group_size() -> u64 { 4 }
 
 - Parameters, immutable `let` bindings and return values use
   [unsigned integers](#checked-ranges-and-fallible-bindings), `bool`,
-  `bytes` or `result`. Private signatures and local bindings can also use
+  `bytes` or `result`. Unexported signatures and local bindings can also use
   [signed integers](#signed-integers), `slice`, [scalar options](#scalar-options), [typed results](#typed-results),
   [records](#immutable-records) and [enums](#enums).
   Functions can return `unit`.
@@ -122,6 +124,39 @@ fn group_size() -> u64 { 4 }
 - This is a separate subset compiler. Neither mode implements recursion.
   The Linux compiler still emits ELF directly.
 
+### File-private functions
+
+A plain `fn` is callable from every input. An `export fn` is also callable
+by the Wasm host. A `private fn` is callable only from its own input and
+never appears in the module's exports. For example, these two files can
+each declare `adjust` in either order.
+
+```oil
+// left.oil
+export fn left(x: u64) -> u64 { adjust(x) }
+private fn adjust(x: u64) -> u64 { wrap_add(x, 1) }
+```
+
+```oil
+// right.oil
+export fn right(x: u64) -> u64 { adjust(x) }
+private fn adjust(x: u64) -> u64 { wrap_mul(x, 2) }
+```
+
+Pass the paths separately with `oil-wasm left.oil right.oil -o pair.wasm`.
+The compiler tracks the input of each call, including handlers passed to
+`defer`, `and_then` and `recover`. The Wasm subset does not support
+function-typed parameters, generic functions or `use` imports.
+Stdin and the [in-memory compiler](../../examples/wasm-compiler/) each
+accept one source. Concatenating files before compilation erases their
+boundaries and changes which helpers are visible.
+
+The whole private declaration, from `private` through the closing brace,
+must be in one input. Shared functions can still span inputs. A private
+name cannot repeat in its own input or conflict with a shared function,
+export, record, enum or constant in any input. `main` cannot be private.
+The word `private` remains valid as a function, parameter or local name.
+
 ### Loop control
 
 `break` exits the nearest enclosing loop body. `continue` skips the rest
@@ -153,7 +188,7 @@ those contexts. See [the bounded example](loop-control.oil).
 ### Immutable records
 
 Declare records before functions in each file. A caller can precede the
-file that defines the record or a private helper. Both modes support up
+file that defines the record or a shared helper. Both modes support up
 to 256 records and enums combined. Record names start with an uppercase
 ASCII letter. A record needs at least one field, unique field names and
 at most eight words. An integer or `bool` uses one word. An `option<u64>`,
@@ -216,7 +251,7 @@ on that binding. Reads from other bindings or computed records keep the
 declared bounds. Records with the same fields but
 different names are distinct types, even if they each have only one field.
 
-Private functions can take and return records. All arms of an `if` or
+Unexported functions can take and return records. All arms of an `if` or
 `match` can produce the same record type, and a `fold` can carry
 one between iterations. Record words appear in declaration order, with
 each option's i32 tag immediately before its i64 payload. Multi-word
@@ -277,7 +312,7 @@ the required effects of every guard and body, including skipped ones.
 See the [evaluation trace](../../tests/match-guards/pass/order.oil).
 Only named enum patterns can take guards.
 
-Enums work in private signatures, bindings, branches and folds. Types
+Enums work in unexported signatures, bindings, branches and folds. Types
 with identical variants but different names stay distinct. Use `match`
 to inspect an enum. Field projection, whole-value equality and exported
 enum signatures are unsupported. The [mixed example](../../tests/variants/pass/mixed.oil)
@@ -286,7 +321,7 @@ uses a dynamic fold count and runs with `--runtime`.
 ### Scalar options
 
 Both modes support `option<u64>`, `option<bool>` and `option<bytes>` in
-private signatures, local bindings, record fields and folds. Use
+unexported signatures, local bindings, record fields and folds. Use
 `some(value)` for a present value and bare `none` for absence.
 The [byte search](../../tests/option/pass/find.oil)
 keeps the first match, including offset zero.
@@ -334,7 +369,7 @@ In both modes, each side of `result<Success, Error>` can be `u64`, `bool`,
 including an enum's tag. This leaves room for six record words inside
 an enum carried by a result. The [nested example](../../tests/record-options/pass/nested.oil)
 uses all six for three options and forwards both result arms through `try`.
-These pairs work in private signatures, local bindings, branches and
+These pairs work in unexported signatures, local bindings, branches and
 folds. The checker compares both types even
 when only one variant is constructed. The short spelling `result` means
 `result<u64, u64>`.
@@ -452,7 +487,7 @@ is wider. Constants use no Wasm functions, locals or runtime storage.
 
 ### Signed integers
 
-Both modes accept `i8`, `i16`, `i32` and `i64` on private parameters and
+Both modes accept `i8`, `i16`, `i32` and `i64` on unexported parameters and
 returns, local bindings and record fields. Each value occupies one Wasm
 i64 slot. The narrower annotations generate the same module as their
 explicit inclusive intervals.
@@ -900,7 +935,9 @@ JS
 
 ## Verification
 
-Run `./verify.sh` with Bash, Node and Python 3. On x64, set `QEMU_AARCH64` to the
+Run `./verify.sh` with Bash, Node and Python 3. An optional directory
+argument selects staged compilers in place of `bootstrap/seeds`.
+On x64, set `QEMU_AARCH64` to the
 path of an ARM64 user-mode emulator for cross-seed checks. On ARM64,
 set `QEMU_X86_64` for the reverse. The suite compares both builds of
 each generator, checks emitted bytes and diagnostics across both CPUs,
@@ -918,6 +955,7 @@ It also covers [both result ABIs](verify-wide.mjs),
 [range proofs](verify-ranges.mjs), [try bindings](verify-try.mjs),
 [loop control and the native loop fixtures](verify-loop-control.mjs),
 [multi-file diagnostics](verify-modules.mjs),
+[file-private calls, handler lookup and split declarations](verify-private.mjs),
 [forward calls and cycles](verify-forward.mjs), signed LEB128 boundaries,
 long names and sections, scope, type and arithmetic errors, resource limits
 and file creation.

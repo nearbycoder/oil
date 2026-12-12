@@ -1,22 +1,28 @@
+// References and private declarations skip other files' private names.
+// A shared declaration must conflict with a matching name in any file.
+fn name_matches(known: u64, name: u64, scoped: bool) -> bool needs { native } {
+    (!scoped || !private_name(known) || source_file(known) == source_file(name)) && same(known, name)
+}
+
 // Linear probing with a separate table for constants. Even at capacity
 // both tables have empty slots. Every descriptor starts with a name token.
-fn name_slot(name: u64, base: u64, mask: u64) -> u64 needs { native } {
+fn name_slot(name: u64, base: u64, mask: u64, scoped: bool) -> u64 needs { native } {
     let hash = fold i in range(size(name)) with h = 0 {
         add(mul(h, 131), source(add(pos(name), i)))
     };
     set(31, hash & mask);
-    while get(base, cell(31)) != 0 && !same(cell(get(base, cell(31))), name) {
+    while get(base, cell(31)) != 0 && !name_matches(cell(get(base, cell(31))), name, scoped) {
         set(31, add(cell(31), 1) & mask)
     };
     add(base, cell(31))
 }
 
-fn function_slot(name: u64) -> u64 needs { native } {
-    name_slot(name, 955000, 2047)
+fn function_slot(name: u64, scoped: bool) -> u64 needs { native } {
+    name_slot(name, 955000, 2047, scoped)
 }
 
 fn constant_slot(name: u64) -> u64 needs { native } {
-    name_slot(name, CONSTANT_SLOTS, CONSTANT_MASK)
+    name_slot(name, CONSTANT_SLOTS, CONSTANT_MASK, false)
 }
 
 fn find_constant(t: u64) -> u64 needs { native } {
@@ -156,7 +162,7 @@ fn payload_name(allow_enum: bool) -> u64 needs { native } {
     let start = pos(cursor());
     let first = source(start);
     let t = if first >= 65 && first <= 90 {
-        let d = cell(function_slot(ident()));
+        let d = cell(function_slot(ident(), true));
         require(is_nominal(d), "unknown type", start);
         d
     } else { scalar_type() };
@@ -222,7 +228,7 @@ fn type_name(bounds: u64) -> u64 needs { native } {
             if eat("option") { option_annotation() } else {
                 if eat("unit") { 64 } else {
                     let name = ident();
-                    let t = cell(function_slot(name));
+                    let t = cell(function_slot(name, true));
                     require(is_nominal(t), "unknown type", pos(name));
                     t
                 }
@@ -242,11 +248,7 @@ fn member_index(t: u64, name: u64) -> u64 needs { native } {
 // nominal declarations can alternate in the same input.
 fn before_functions(reason: bytes) -> unit needs { native } {
     if cell(24) != 0 && get(summary(descriptor(sub(cell(24), 1))), 2) == cursor() {
-        let start = add(pos(sub(cursor(), 1)), 1);
-        let boundary = fold i in range(sub(pos(cursor()), start)) with found = false {
-            found || get(10000, add(start, i)) == 266
-        };
-        must(boundary, reason)
+        must(source_file(sub(cursor(), 1)) != source_file(cursor()), reason)
     }
 }
 
@@ -263,7 +265,7 @@ fn constant_declaration() -> unit needs { native } {
     must(identifier() && !tagged_constructor(op) && !at_word("none") && !plan_operator(name) &&
         !at_word("try") && !at_word("break") && !at_word("continue"), "invalid constant name");
     let slot = constant_slot(name);
-    must(cell(slot) == 0 && cell(function_slot(name)) == 0 && op == 0, "duplicate constant");
+    must(cell(slot) == 0 && cell(function_slot(name, false)) == 0 && op == 0, "duplicate constant");
     must(cell(44) < CONSTANT_LIMIT, "too many constants");
     inc(2);
     need(":");
@@ -292,7 +294,7 @@ fn nominal_declaration() -> unit needs { native } {
     require(first >= 65 && first <= 90,
         if variants { "expected uppercase enum name" } else { "expected uppercase record name" }, pos(name));
     require(cell(34) < 256, "too many records or enums", pos(name));
-    let slot = function_slot(name);
+    let slot = function_slot(name, false);
     require(cell(slot) == 0, if variants { "duplicate enum" } else { "duplicate record" }, pos(name));
     let t = nominal(cell(34));
     inc(34);
@@ -681,11 +683,16 @@ fn index_token(info: u64) -> unit needs { native } {
 
 fn declaration() -> unit needs { native } {
     let visible = eat("export");
+    let local = !visible && eat("private");
     need("fn");
     let name = ident();
+    if local {
+        require(!is_at(name, "main"), "private main", pos(name));
+        mark_private(name)
+    };
     require(find_constant(name) == 0, "duplicate constant", pos(name));
     require(cell(24) < (if cell(27) != 0 { 1024 } else { 256 }), "too many functions", pos(name));
-    let slot = function_slot(name);
+    let slot = function_slot(name, local);
     require(cell(slot) == 0, "duplicate function", pos(name));
     require(intrinsic(name) == 0 && !is_at(name, "none") && !plan_operator(name),
         "reserved function name", pos(name));
@@ -694,17 +701,21 @@ fn declaration() -> unit needs { native } {
     set(slot, d);
     set(d, name);
     if visible { put(d, 1, 1) };
-    // Another file can start with a constant or type declaration. Keep
-    // all three keywords usable as ordinary bindings inside a function.
+    // Only the pair "private fn" starts a declaration. Keep private usable
+    // as a name inside a function, like record, enum and const.
     let info = summary(d);
     set(30, 0);
     while kind(cursor()) != 0 && !at_word("fn") && !at_word("export") &&
+            !(at_word("private") && is_at(add(cursor(), 1), "fn")) &&
             !((at_word("record") || at_word("enum") || at_word("const")) && is_at(sub(cursor(), 1), "}")) {
         // Brackets only enclose integer bounds. Leave calls there to
         // the constant checker, even if they name this function.
         if eat("[") {
             while kind(cursor()) != 0 && !eat("]") { inc(2) }
         } else { index_token(info) }
+    };
+    if local {
+        require(source_file(sub(name, 2)) == source_file(sub(cursor(), 1)), "split private function", pos(name))
     };
     put(info, 2, cursor())
 }
@@ -2008,7 +2019,7 @@ fn reference(name: u64) -> unit needs { native } {
         emit(65); emit(1); constant(0);
         unknown(field(12))
     } else { if b == 0 {
-        let d = cell(function_slot(name));
+        let d = cell(function_slot(name, true));
         require(is_enum(d) && at_word("."), "unknown binding", pos(name));
         let i = variant_index(d);
         need("(");
@@ -2816,7 +2827,7 @@ fn check_tree(root: u64) -> unit needs { native } {
         let name = cell(info);
         if name != 0 {
             set(info, cell(token_link(name)));
-            let d = cell(function_slot(name));
+            let d = cell(function_slot(name, true));
             set(token_link(name), d);
             if d != 0 && !is_nominal(d) {
                 let state = get(summary(d), 3);

@@ -57,6 +57,12 @@ for (const [args, count] of [[[], 256], [runtime, 1024]]) {
   check(chain + "1}", args, BigInt(count));
   check(chain + "probe()}", args, /recursive call cycle/);
   check(chain + "1}\nfn extra()->u64{1}", args, /too many functions/);
+
+  // Every input gets its own private name, even when paths repeat. The
+  // final call must probe past every earlier definition in a full table.
+  writeFileSync(a, "private fn helper()->u64{0}");
+  writeFileSync(b, "export fn probe()->u64{helper()} private fn helper()->u64{42}");
+  check("", [...args, ...Array(count - 2).fill(a), b], 42n);
 }
 const pool = (n) => `export fn probe()->u64{len("${"x".repeat(n)}")}`;
 check(pool(65536), runtime, 65536n);
