@@ -89,9 +89,36 @@ def chunks():
     validate(header() + corrupt + body + END, 8)
 
 
+def palettes():
+    table = chunk(b"PLTE", b"rgb" * 2)
+    alpha = chunk(b"tRNS", b"X")
+    body = chunk(b"IDAT", b"compressed bytes")
+    indexed = header(depth=1, mode=3)
+    validate(indexed + table + body + END)
+    validate(indexed + table + alpha + body + END)
+    validate(indexed + table + chunk(b"tRNS", b"xy") + body + END)
+    validate(header() + table + body + END)
+    validate(header(mode=0) + chunk(b"tRNS", b"12") + body + END)
+    validate(header(mode=2) + table + chunk(b"tRNS", b"123456") + body + END)
+    for bad in [b"", table * 2, chunk(b"PLTE", b"X"), chunk(b"PLTE"),
+                chunk(b"PLTE", b"rgb" * 3), chunk(b"PLTE", b"rgb" * 257)]:
+        validate(indexed + bad + body + END, 10)
+    for mode in (0, 4):
+        validate(header(mode=mode) + table + body + END, 10)
+    validate(indexed + body + table + END, 10)
+    validate(header(mode=2) + chunk(b"tRNS", b"123456") + table + body + END, 10)
+    validate(indexed + alpha + table + body + END, 11)
+    validate(indexed + table + alpha * 2 + body + END, 11)
+    validate(indexed + table + chunk(b"tRNS", b"xyz") + body + END, 11)
+    validate(indexed + table + body + alpha + END, 11)
+    for mode in (0, 2, 4, 6):
+        validate(header(mode=mode) + alpha + body + END, 11)
+
+
 def main():
     headers()
     chunks()
+    palettes()
     print(f"{Path(sys.argv[-1]).name} passed {COUNT} PNG comparisons")
 
 

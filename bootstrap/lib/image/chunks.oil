@@ -19,6 +19,53 @@ fn png_name(tag: u64) -> bool {
     png_letter(tag / 16777216) && png_letter((tag / 65536) & 255) && third >= 65 && third <= 90 && png_letter(tag & 255)
 }
 
+fn png_sample_max(depth: u64) -> u64 {
+    if depth == 16 { 65535 } else {
+        if depth == 8 { 255 } else {
+            if depth == 4 { 15 } else { if depth == 2 { 3 } else { 1 } }
+        }
+    }
+}
+
+fn png_palette(frame: u64, data: u64, n: u64) -> u64 needs { native } {
+    let mode = png_meta(frame, 9);
+    let limit = if mode == 3 { wrap_add(1, png_sample_max(png_meta(frame, 8))) } else { 256 };
+    let placed = png_meta(frame, 2) == 0 && png_meta(frame, 4) == 0 && png_meta(frame, 6) == 0;
+    if !placed || mode == 0 || mode == 4 || n == 0 || n % 3 != 0 || n / 3 > limit {
+        10
+    } else {
+        png_note(frame, 4, data);
+        png_note(frame, 5, n / 3);
+        0
+    }
+}
+
+fn png_transparency(frame: u64, data: u64, n: u64) -> u64 needs { native } {
+    let mode = png_meta(frame, 9);
+    let palette = mode == 3 && png_meta(frame, 4) != 0 && n <= png_meta(frame, 5);
+    let key = (mode == 0 && n == 2) || (mode == 2 && n == 6);
+    if png_meta(frame, 2) != 0 || png_meta(frame, 6) != 0 || (!palette && !key) {
+        11
+    } else {
+        png_note(frame, 6, data);
+        png_note(frame, 7, n);
+        0
+    }
+}
+
+fn png_nondata(frame: u64, tag: u64, data: u64, n: u64) -> u64 needs { native } {
+    if tag == 1347179589 { png_palette(frame, data, n) } else {
+        if tag == 1951551059 { png_transparency(frame, data, n) } else {
+            if tag == 1229472850 { 7 } else {
+                // Single-image PNG only. Unknown ancillary chunks are
+                // skipped after CRC validation, without interpreting them.
+                let animated = tag == 1633899596 || tag == 1717785676 || tag == 1717846356;
+                if animated || (tag & 536870912) == 0 { 16 } else { 0 }
+            }
+        }
+    }
+}
+
 // Phase 0 is before IDAT, 1 is the contiguous run of IDAT chunks,
 // 2 is after the run, 3 is a complete IEND.
 fn png_chunk_rule(frame: u64, tag: u64, data: u64, bytes_in: u64) -> u64 needs { native } {
@@ -39,12 +86,7 @@ fn png_chunk_rule(frame: u64, tag: u64, data: u64, bytes_in: u64) -> u64 needs {
             }
         } else {
             if phase == 1 { png_note(frame, 2, 2) };
-            if tag == 1229472850 { 7 } else {
-                // Single-image PNG only. Unknown ancillary chunks are
-                // skipped after CRC validation, without interpreting them.
-                let animated = tag == 1633899596 || tag == 1717785676 || tag == 1717846356;
-                if animated || (tag & 536870912) == 0 { 16 } else { 0 }
-            }
+            png_nondata(frame, tag, data, bytes_in)
         }
     }
 }
@@ -89,7 +131,11 @@ fn png_scan(src: u64, n: u64, shape: u64, work: u64) -> result needs { native } 
     };
     let status = png_meta(frame, 1);
     if status != 0 { err(status & 255) } else {
-        if png_meta(frame, 0) != limit { err(7) } else { ok(shape & 9223372036854775807) }
+        if png_meta(frame, 0) != limit { err(7) } else {
+            if png_meta(frame, 9) == 3 && png_meta(frame, 4) == 0 {
+                err(10)
+            } else { ok(shape & 9223372036854775807) }
+        }
     }
 }
 
