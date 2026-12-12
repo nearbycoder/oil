@@ -1,7 +1,7 @@
 # Platform bootstrap checks
 
-These checks cover Darwin at `08c8728a`, Wasm at `2a70eef4`, Windows
-at `6264e696` and the shared portable corpus at `9ae7459a`. The [Linux driver](../bootstrap/oil.oil)
+These checks cover Darwin at `1e15b7d9`, Wasm at `2a70eef4`, Windows
+at `6264e696` and the shared portable corpus at `1e15b7d9`. The [Linux driver](../bootstrap/oil.oil)
 accepts `linux-x64` and `linux-arm64` after `--target`. The other targets
 use separate drivers. A self-build below means that a generated compiler
 ran and rebuilt its own Oil sources.
@@ -16,7 +16,7 @@ The linked scripts also report skipped runners.
 | --- | --- | --- |
 | [Windows x64](../bootstrap/targets/windows/verify.sh) | Verified 213 PE images and 233 source rejections. Rejected 1,981 damaged images without executing them. | Under Wine, two successive rebuilds of the [six-source PE compiler](../bootstrap/targets/windows/README.md#rebuild-the-generator) matched the Linux-produced PE byte for byte. The last stage built and ran the word counter and host I/O test. Native Windows remains unverified. |
 | [macOS ARM64](../bootstrap/targets/macos/verify.sh) | Both Linux generators reproduced the signed seed and checked 123 Darwin programs each. The Linux ARM64 harness passed 16 scripted file I/O cases. | Apple silicon on macOS 27.3 passed 128 signature checks and 164 sample and replay runs. Two native compiler rebuilds matched the seed. The Mac compiler also reproduced both Linux seeds and five native tools. |
-| [macOS x64](../bootstrap/targets/macos-x64/verify.sh) | Verified 68 signed Mach-O images and 282 rejections. The [Linux harness](../bootstrap/targets/macos-x64/linux_harness.py) passed 108 runs with adapted system calls. | On Apple silicon, all six samples passed `lipo -archs` and `codesign --verify --strict`. Launching `hello` failed with `Bad CPU type in executable`. Execution on Intel hardware and under translation remains unverified. |
+| [macOS x64](../bootstrap/targets/macos-x64/verify.sh) | Verified 70 signed Mach-O images and 294 rejections. The [Linux harness](../bootstrap/targets/macos-x64/linux_harness.py) passed 110 runs with adapted system calls. | On Apple silicon, all six samples passed `lipo -archs` and `codesign --verify --strict`. Launching `hello` failed with `Bad CPU type in executable`. Execution on Intel hardware and under translation remains unverified. |
 | [Wasm](../bootstrap/targets/wasm/verify.sh) | Verified 388 modules, 2,473 rejections and capacity boundaries with both generators. | The [in-memory compiler](../bootstrap/examples/wasm-compiler/) rebuilt itself twice byte for byte in Node. Six programs matched both Linux-hosted Wasm generators for module bytes and both native Oil backends for stdout. |
 
 The [portable suite](../bootstrap/tests/portable/) ran 24 programs and

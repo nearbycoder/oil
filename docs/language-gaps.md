@@ -31,7 +31,7 @@ and the [platform matrix](platform-bootstrap.md).
 ## Two compilers, different contracts
 
 The [Rust reference compiler](language.md) used `c5716f5f` and both
-Linux seeds came from `1e62d99e`. The reference and x64 seed ran on
+Linux seeds came from `1e15b7d9`. The reference and x64 seed ran on
 Linux x64. The ARM64 seed ran under QEMU. These probes compare source
 acceptance and first diagnostics from `check --json`. See the
 [portable tests](../bootstrap/tests/portable/) for runtime comparisons.
