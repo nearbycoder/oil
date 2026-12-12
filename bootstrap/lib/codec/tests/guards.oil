@@ -1,0 +1,64 @@
+// Test the actual codec entry points in addition to the common predicate.
+// Put the last input quantum flush against the end of addressable memory.
+fn expect_code(state: result, wanted: u64) -> unit needs { native } {
+    match state {
+        ok(n) { let ignored = fault("expected error", n); }
+        err(code) { if code != wanted { let ignored = fault("error code", code); } }
+    }
+}
+
+fn expect_number(state: result, wanted: u64) -> unit needs { native } {
+    match state {
+        ok(n) { if n != wanted { let ignored = fault("unexpected result", n); } }
+        err(code) { let ignored = fault("codec error", code); }
+    }
+}
+
+fn main() -> unit needs { native } {
+    let huge = 18446744073709551615;
+    let end = 33554432;
+    let last = 33554431;
+    let first = put_cell(0, huge);
+    let final = put_cell(4194303, huge);
+    expect_code(codec_hex_encode(last, 1, last, 1, false), 3);
+    expect_code(codec_hex_decode(0, 2, 1, 1), 3);
+    expect_code(codec_base64_encode(0, 1, 0, 4, false, true), 3);
+    expect_code(codec_base64_decode(4, 4, 2, 3, false, true), 3);
+    expect_code(codec_base32_encode(7, 1, 0, 8, false, true), 3);
+    expect_code(codec_base32_decode(0, 8, 7, 1, false, true), 3);
+    expect_code(codec_percent_encode(last, 1, 33554429, 3, true), 3);
+    expect_code(codec_percent_decode(6, 1, 0, 7, false), 3);
+    expect_code(codec_varint_read(0, 1, 0), 3);
+    expect_code(codec_varint_write(0, huge, 1), 1);
+    expect_code(codec_varint_read(0, 1, 33554425), 1);
+    expect_code(codec_base32_encoded_size(huge, true), 1);
+    expect_code(codec_base64_encoded_size(huge, true), 1);
+    expect_code(codec_zlib_stored_size(huge), 1);
+    expect_code(codec_base32_decoded_size(last, 8, false, true), 1);
+    expect_code(codec_base64_decoded_size(huge, 4, false, true), 1);
+    expect_code(codec_percent_encoded_size(1, huge, false), 1);
+    expect_code(codec_percent_decoded_size(last, 2), 1);
+    expect_code(codec_zlib_store(0, 8, huge, 20), 1);
+    expect_code(codec_hex_encode(last, 2, 0, 4, false), 1);
+    if cell(0) != first || cell(4194303) != final {
+        let ignored = fault("changed input", 0);
+    };
+    expect_number(codec_base64_encoded_size(end, true), 44739244);
+    expect_number(codec_base64_encoded_size(end, false), 44739243);
+    expect_number(codec_base32_encoded_size(end, true), 53687096);
+    expect_number(codec_base32_encoded_size(end, false), 53687092);
+    expect_number(codec_zlib_stored_size(end), 33557003);
+    expect_number(codec_base64_decode(end, 0, end, 0, false, true), 0);
+    expect_number(codec_base32_decode(end, 0, end, 0, true, true), 0);
+    expect_number(codec_hex_encode(last, 1, 0, 2, true), 2);
+    expect_number(codec_u32_read(0, 2, true), 17990);
+    expect_number(codec_base64_encode(last, 1, 0, 2, false, false), 2);
+    expect_number(codec_u32_read(0, 2, true), 12151);
+    expect_number(codec_base32_encode(last, 1, 0, 2, false, false), 2);
+    expect_number(codec_u32_read(0, 2, true), 14132);
+    expect_number(codec_percent_encode(last, 1, 0, 3, false), 3);
+    expect_number(codec_u32_read(0, 3, true), 2442822);
+    let incomplete = packed_set(last, 37);
+    expect_code(codec_percent_decode(last, 1, 0, 1, false), 7);
+    expect_code(codec_varint_size(end, 0), 7)
+}

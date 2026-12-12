@@ -47,7 +47,6 @@ def main():
         folder = Path(tmp)
         verify(folder, "spans", ["common.oil", "tests/spans.oil"], [([], b"", b"", 0, b"")])
 
-
         v = vectors.Vectors()
         vectors.hex_vectors(v)
         vectors.base64_encode_vectors(v)
@@ -63,7 +62,9 @@ def main():
         vectors.zlib_vectors(v)
         dispatch, cases = v.build(folder)
         libs = ["common.oil", "hex.oil", "base64.oil", "base32.oil", "percent.oil", "varint.oil",
-                "checksum.oil", "wire.oil", "zlib.oil", "tests/integers.oil", "tests/checksums.oil"]
+                "checksum.oil", "wire.oil", "zlib.oil"]
+        verify(folder, "codec guards", [*libs, "tests/guards.oil"], [([], b"", b"", 0, b"")])
+        libs.extend(["tests/integers.oil", "tests/checksums.oil"])
         verify(folder, f"{v.count:,} codec cases", [*libs, dispatch, "tests/transform.oil"], cases)
         verify(folder, "streaming Base64", ["common.oil", "base64.oil", "examples/base64.oil"],
                examples.base64_stream())
