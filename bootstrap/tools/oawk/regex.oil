@@ -137,8 +137,64 @@ fn ar_copy(dest: u64, source: u64, count: u64) -> unit needs { native } {
     let copied = packed_copy(wrap_mul(dest, 8), wrap_mul(source, 8), wrap_mul(count, 8));
 }
 
+// AWK expands byte escapes before interpreting ERE syntax. Keep the raw
+// cache intact so edits at the same input address trigger recompilation.
+fn ar_raw() -> u64 needs { native } {
+    if cell(3410029) < cell(3410003) { cell(wrap_add(3420000, cell(3410029))) } else { 256 }
+}
+
+fn ar_cook(c: u64) -> unit needs { native } {
+    ar_put(wrap_add(3435000, cell(3410028)), c);
+    ar_inc(3410028)
+}
+
+fn ar_hex(c: u64) -> u64 {
+    if c >= 48 && c <= 57 { wrap_sub(c, 48) } else {
+        let x = ar_lower(c);
+        if x >= 97 && x <= 102 { wrap_sub(x, 87) } else { 16 }
+    }
+}
+
+fn ar_escaped_number(c: u64) -> unit needs { native } {
+    let octal = c >= 48 && c <= 55;
+    let radix = if octal { 8 } else { 16 };
+    let limit = if c == 117 { 8 } else { 2 };
+    let start = cell(3410029);
+    let value = fold i in range(limit) with n = if octal { ar_hex(c) } else { 0 } {
+        let digit = ar_hex(ar_raw());
+        if digit < radix {
+            ar_inc(3410029);
+            wrap_add(wrap_mul(n, radix), digit)
+        } else { n }
+    };
+    if !octal && cell(3410029) == start { ar_cook(c) } else {
+        if c == 117 && value > 127 { ar_cook(92); ar_cook(63) } else { ar_cook(value & 255) }
+    }
+}
+
+fn ar_prepare() -> unit needs { native } {
+    ar_put(3410028, 0);
+    ar_put(3410029, 0);
+    while ar_raw() != 256 {
+        let c = ar_raw();
+        ar_inc(3410029);
+        if c == 92 && ar_raw() != 256 {
+            let next = ar_raw();
+            ar_inc(3410029);
+            if (next >= 48 && next <= 55) || next == 120 || next == 117 {
+                ar_escaped_number(next)
+            } else {
+                let code = fold i in range(7) with n = 0 {
+                    if next == byte_or("abtnvfr", i, 0) { 7 + i } else { n }
+                };
+                if code != 0 { ar_cook(code) } else { ar_cook(92); ar_cook(next) }
+            }
+        } else { ar_cook(c) }
+    }
+}
+
 fn ar_peek() -> u64 needs { native } {
-    if cell(3410004) < cell(3410003) { cell(wrap_add(3420000, cell(3410004))) } else { 256 }
+    if cell(3410004) < cell(3410028) { cell(wrap_add(3435000, cell(3410004))) } else { 256 }
 }
 
 fn ar_get() -> u64 needs { native } {
@@ -181,7 +237,7 @@ fn ar_invert(table: u64) -> unit needs { native } {
 
 fn ar_look(n: u64) -> u64 needs { native } {
     let i = wrap_add(cell(3410004), n);
-    if i < cell(3410003) { cell(wrap_add(3420000, i)) } else { 256 }
+    if i < cell(3410028) { cell(wrap_add(3435000, i)) } else { 256 }
 }
 
 fn ar_digit(c: u64) -> bool { c >= 48 && c <= 57 }
@@ -426,6 +482,7 @@ fn ar_decode(c: u64) -> unit needs { native } {
 }
 
 fn ar_compile() -> unit needs { native } {
+    ar_prepare();
     ar_put(3410004, 0);
     ar_put(3410005, 3411000);
     ar_put(3410006, 0);
