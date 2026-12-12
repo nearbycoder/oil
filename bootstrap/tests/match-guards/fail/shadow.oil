@@ -1,0 +1,9 @@
+enum Value { Flag(bool) }
+
+fn main() -> unit {
+    let b = true;
+    match Value.Flag(false) {
+        Value.Flag(b) if b {}
+        Value.Flag(other) {}
+    }
+}

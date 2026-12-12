@@ -1,0 +1,11 @@
+enum Value { Flag(bool), Number(u64) }
+
+fn divide(input: Value, d: u64) -> u64 {
+    match input {
+        Value.Flag(b) if d > 0 { 10 / d }
+        Value.Number(n) { n / d }
+        Value.Flag(b) { 0 }
+    }
+}
+
+fn main() -> unit {}

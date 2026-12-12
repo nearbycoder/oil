@@ -1,0 +1,21 @@
+enum Step { Visit(u64) }
+
+fn main() -> unit needs { stdout } {
+    // A guard and its body can each transfer directly to the loop.
+    for i in range(2000000) {
+        match Step.Visit(i) {
+            Step.Visit(n) if if n < 1000000 { continue; false } else { false } { print(0) }
+            Step.Visit(n) if n < 1999998 { continue }
+            Step.Visit(n) if n == 1999998 { print(n) }
+            Step.Visit(n) { break }
+        };
+        print(7)
+    };
+    let total = fold i in range(6) with sum = 0 {
+        wrap_add(sum, match Step.Visit(i) {
+            Step.Visit(n) if n % 2 == 0 { n }
+            Step.Visit(n) { 0 }
+        })
+    };
+    print(total)
+}

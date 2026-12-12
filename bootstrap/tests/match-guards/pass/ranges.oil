@@ -1,0 +1,17 @@
+enum Value { Number(u64) }
+
+fn divisor(value: Value, backup: u64) -> u64[1..=8] {
+    match value {
+        Value.Number(n) if n == 0 { 1 }
+        Value.Number(n) if n == 4 { n }
+        Value.Number(n) if backup == 2 { backup }
+        Value.Number(n) { 8 }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    for i in range(6) {
+        let n = 64 / divisor(Value.Number(i), i);
+        print(n)
+    }
+}

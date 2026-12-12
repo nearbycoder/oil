@@ -1,0 +1,10 @@
+enum Value { Number(u64), Flag(bool) }
+
+fn main() -> unit {
+    match Value.Number(1) {
+        Value.Number(n) if n == 0 {}
+        Value.Number(n) {}
+        Value.Number(m) {}
+        Value.Flag(b) {}
+    }
+}

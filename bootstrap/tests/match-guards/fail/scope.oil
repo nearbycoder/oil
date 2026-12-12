@@ -1,0 +1,9 @@
+enum Value { Flag(bool) }
+
+fn main() -> unit {
+    match Value.Flag(true) {
+        Value.Flag(b) if b {}
+        Value.Flag(other) {}
+    };
+    let copy = b;
+}

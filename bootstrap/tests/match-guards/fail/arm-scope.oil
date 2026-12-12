@@ -1,0 +1,9 @@
+enum Value { Number(u64) }
+
+fn main() -> unit {
+    match Value.Number(1) {
+        Value.Number(n) if n == 0 {}
+        Value.Number(m) if n == 1 {}
+        Value.Number(n) {}
+    }
+}

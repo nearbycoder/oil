@@ -1,0 +1,10 @@
+enum Value { Number(u64) }
+
+fn main() -> unit {
+    for i in range(3) {
+        let x = wrap_add(i, match Value.Number(i) {
+            Value.Number(n) if if n == 0 { continue; false } else { true } { n }
+            Value.Number(n) { 0 }
+        });
+    }
+}

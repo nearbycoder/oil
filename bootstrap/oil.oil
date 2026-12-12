@@ -4,7 +4,8 @@
 // 1024..9999 builtins, 10000..4204303 input, 4210000..4239997 driver),
 // nominal descriptors 530000..538703, parameters 539001..547192, enum widths 548000..548255,
 // tokens 550001..1598576, functions 1600000..1714687,
-// failed name buckets 1714688..1718783, locals 1720000..1720511,
+// failed name buckets 1714688..1718783, locals 1720000..1720319,
+// pending enum guard branches 1720320..1720831,
 // frames 1721000..1729999, plans 1730000..1927199, code scratch 1930000..1999999,
 // ELF 2000000..4097151, range signatures 4097152..4113535, range pairs
 // 4113536..4129919, imports 4130000..4159115, ordered bodies
@@ -2048,71 +2049,94 @@ fn variant_index(d: u64) -> u64 needs { native, args, stdout } {
     i
 }
 
-// Keep the subject in the result registers until a tag matches. Skipped
-// arms jump around both the binding store and the body, including its effects.
+// Test each tag only on its first occurrence. A failed guard jumps to
+// the next arm for that tag, where the immutable payload is still in the
+// same local slots. Slot 7 links tag mismatches to the next new tag.
 fn variant_arm() -> unit needs { native, args, stdout } {
     let d = f(3);
     let name = ident();
     require(same(cell(d), name), "wrong enum in match", sub(pos(name), 10000));
     let i = variant_index(d);
-    let bit = fold j in range(i) with mask = 1 { mul(mask, 2) };
-    must((f(4) & bit) == 0, "duplicate match arm");
-    save(4, f(4) | bit);
-    save(8, add(f(8), 1));
     need("(");
     let key = ident();
     need(")");
-    if f(8) < getn(d, 1) {
-        // cmp x1,#tag ; b.eq +8  /  cmp ecx,tag ; je +5
-        if arm() {
-            word(4043309119 | mul(i, 1024));
-            word(1409286208)
-        } else {
-            code("83f9"); emit(i); code("7405")
-        };
-        save(7, branch(false))
-    };
     let slot = cell(7);
     let ty = getn(field_slot(d, i), 1);
     bind(key, ty, slot);
-    if is_record(ty) {
-        shift_payload(ty, false);
-        reserve_fields(ty);
-        store_product(slot, ty)
-    } else { local(slot, true) };
-    block(f(15))
+    if is_record(ty) { reserve_fields(ty) };
+    // Each active arm binds at least one word, so a nested match always
+    // has a different base slot. Zero means unseen, one means covered.
+    let table = add(1720320, mul(slot, 8));
+    if f(8) == 0 { for j in range(getn(d, 1)) { put(table, j, 0) } };
+    let entry = add(table, i);
+    let prior = cell(entry);
+    require(prior != 1, "duplicate match arm", sub(pos(name), 10000));
+    if prior == 0 {
+        if f(7) != 0 { resolve(f(7)) };
+        save(8, add(f(8), 1));
+        if f(8) < getn(d, 1) {
+            // cmp x1,#tag ; b.eq +8  /  cmp ecx,tag ; je +5
+            if arm() {
+                word(4043309119 | mul(i, 1024));
+                word(1409286208)
+            } else {
+                code("83f9"); emit(i); code("7405")
+            };
+            save(7, branch(false))
+        };
+        if is_record(ty) {
+            shift_payload(ty, false);
+            store_product(slot, ty)
+        } else { local(slot, true) }
+    } else { resolve(prior) };
+    if eat("if") {
+        // A separate conditional frame keeps the guard's range proof
+        // independent of the match's running union of result bounds.
+        let expected = f(15);
+        let guard = enter(57);
+        put(guard, 2, 0);
+        put(guard, 3, entry);
+        put(guard, 12, cursor());
+        put(guard, 15, expected);
+        expr(1, 0)
+    } else {
+        set(entry, 1);
+        save(4, add(f(4), 1));
+        block(f(15))
+    }
 }
 
 fn variant_match(s: u64) -> unit needs { native, args, stdout } {
     if s == 52 {
         need("{");
+        must(!at_word("}"), "missing match arm");
         save(2, cell(7));
         save(3, cell(9));
-        save(4, 0);
+        save(4, 0); // Variants with an unconditional arm.
         save(5, 0);
-        save(8, 0);
+        save(7, 0);
+        save(8, 0); // Distinct tags tested so far.
         state(56);
         variant_arm()
     } else {
         set(7, f(2));
-        if f(8) == 1 {
+        if f(5) == 0 {
             save(6, cell(9))
         } else {
             must(cell(9) == f(6), "match branches have different types");
             merge_bounds()
         };
         save_bounds();
-        if eat("}") {
-            must(f(8) == getn(f(3), 1), "missing match arm");
+        if at_word("}") {
+            must(f(4) == getn(f(3), 1), "missing match arm");
+            inc(5);
             if f(5) != 0 { resolve(f(5)) };
             state(2)
         } else {
-            must(f(8) < getn(f(3), 1), "too many match arms");
             // Share the first arm's exit until the final address is known.
             if f(5) == 0 { save(5, branch(false)) } else {
                 jump(if arm() { f(5) } else { sub(f(5), 1) }, false)
             };
-            resolve(f(7));
             variant_arm()
         }
     }
@@ -2623,10 +2647,10 @@ fn comparison(op: u64, value: u64) -> unit needs { native, args, stdout } {
     };
     let cc = comparison_code(op);
     let parent = wrap_sub(cell(8), 16);
-    // Only a complete, direct if/while test can skip materializing a bool.
+    // Only a complete, direct if/while test or guard can skip materializing a bool.
     // A logical operator owns a separate frame and needs its input value
     // on the short-circuit edge, even when the next token is an open brace.
-    if cell(parent) == 7 && at_word("{") {
+    if (cell(parent) == 7 || cell(parent) == 57) && at_word("{") {
         if arm() {
             // Skip a full-range B when true. B.cond alone reaches only 1 MiB.
             word(1409286208 | cc)
@@ -3619,12 +3643,17 @@ fn loop_transfer() -> unit needs { native, args, stdout } {
 }
 
 fn conditional(s: u64) -> unit needs { native, args, stdout } {
-    if s == 7 {
+    if s == 7 || s == 57 {
         must(cell(9) == 2, "expected bool");
         comparison_guard();
         if f(2) == 0 { save(2, condition(false)) };
-        if f(14) != 0 { save(10, 0) };
-        state(8);
+        if s == 57 {
+            set(f(3), f(2));
+            state(58)
+        } else {
+            if f(14) != 0 { save(10, 0) };
+            state(8)
+        };
         block(f(15))
     } else {
         // Restore the exact outer proof after each arm, including loops.
@@ -3653,10 +3682,15 @@ fn conditional(s: u64) -> unit needs { native, args, stdout } {
                 }
             }
         } else {
-            must(cell(9) == f(3), "branches have different types");
-            merge_bounds();
-            resolve(f(4));
-            state(2)
+            if s == 58 {
+                // Return the body's type and bounds to the enclosing match.
+                set(8, sub(cell(8), 16))
+            } else {
+                must(cell(9) == f(3), "branches have different types");
+                merge_bounds();
+                resolve(f(4));
+                state(2)
+            }
         }
     }
 }
@@ -3893,7 +3927,7 @@ fn other_step(s: u64) -> unit needs { native, args, stdout } {
         need(")");
         state(2)
     };
-    if s >= 7 && s <= 9 {
+    if (s >= 7 && s <= 9) || s == 57 || s == 58 {
         conditional(s)
     };
     if s >= 20 && s <= 22 {

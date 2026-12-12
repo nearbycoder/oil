@@ -1,0 +1,18 @@
+after-coverage.oil	duplicate match arm
+after-fallback.oil	duplicate match arm
+arm-scope.oil	unknown binding
+arm-type.oil	match branches have different types
+body-effect.oil	missing effect
+bounds.oil	possible division by zero
+compound-proof.oil	possible division by zero
+duplicate.oil	duplicate match arm
+fallback-proof.oil	possible division by zero
+guard-effect.oil	missing effect
+guard-only.oil	missing match arm
+incomplete.oil	missing match arm
+missing-predicate.oil	expected expression
+outer-proof.oil	possible division by zero
+pending.oil	loop control with pending operands
+predicate.oil	expected bool
+scope.oil	unknown binding
+shadow.oil	shadowed binding

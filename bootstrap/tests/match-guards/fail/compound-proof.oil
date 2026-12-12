@@ -1,0 +1,8 @@
+enum Value { Number(u64) }
+
+fn main() -> unit {
+    let x = match Value.Number(0) {
+        Value.Number(n) if n != 0 || true { 10 / n }
+        Value.Number(n) { 1 }
+    };
+}

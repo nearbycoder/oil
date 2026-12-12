@@ -1,0 +1,35 @@
+enum Event { Number(u64), Label(bytes), Flag(bool) }
+
+fn describe(event: Event) -> bytes needs { stdout } {
+    match subject(event) {
+        Event.Number(n) if test("A", n == 0) { write("!"); "zero" }
+        Event.Label(s) if test("X", len(s) == 0) { "empty" }
+        Event.Number(n) if n < 10 && test("B", n == 5) { "five" }
+        Event.Flag(b) if b || test("F", false) { "on" }
+        Event.Number(value) if test("C", value < 10) { "small" }
+        Event.Label(value) { value }
+        Event.Number(value) { write(value); "large" }
+        Event.Flag(value) { "off" }
+    }
+}
+
+fn subject(event: Event) -> Event needs { stdout } {
+    write(">");
+    event
+}
+
+fn test(label: bytes, condition: bool) -> bool needs { stdout } {
+    write(label);
+    condition
+}
+
+fn main() -> unit needs { stdout } {
+    print(describe(Event.Number(0)));
+    print(describe(Event.Number(5)));
+    print(describe(Event.Number(6)));
+    print(describe(Event.Number(12)));
+    print(describe(Event.Label("")));
+    print(describe(Event.Label("text")));
+    print(describe(Event.Flag(true)));
+    print(describe(Event.Flag(false)))
+}

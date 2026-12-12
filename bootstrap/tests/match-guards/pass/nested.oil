@@ -1,0 +1,35 @@
+enum Input { Count(u64), Data(slice) }
+enum Option { Use(bool) }
+
+fn read(input: Input, enabled: Option) -> result<u64, bytes> {
+    match input {
+        Input.Count(n) if match enabled {
+            Option.Use(b) if b { n == 0 }
+            Option.Use(b) { true }
+        } { err("disabled or zero") }
+        Input.Data(data) if slice_len(data) != 0 { ok(slice_len(data)) }
+        Input.Count(n) if 0 < n {
+            match enabled {
+                Option.Use(b) if b { ok(84 / n) }
+                Option.Use(other) { err("unexpected") }
+            }
+        }
+        Input.Data(empty) { err("empty") }
+        Input.Count(other) { err("unexpected") }
+    }
+}
+
+fn show(input: Input, flag: bool) -> unit needs { stdout } {
+    match read(input, Option.Use(flag)) {
+        ok(n) { print(n) }
+        err(message) { print(message) }
+    }
+}
+
+fn main() -> unit needs { stdout } {
+    show(Input.Count(7), true);
+    show(Input.Count(0), true);
+    show(Input.Count(7), false);
+    show(Input.Data(packed_slice(12, 4)), false);
+    show(Input.Data(packed_slice(0, 0)), true)
+}
