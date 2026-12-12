@@ -76,6 +76,7 @@ def main():
             ["--no-ignore-parent"],
             ["--no-ignore-parent", "--type=all"],
             ["--no-ignore-parent", "--type=rust"],
+            ["--no-ignore-parent", "--type=rust", "--max-filesize=1K"],
             ["--no-ignore", "--glob=*.rs"],
         ]
         results = [sample(root, tools, flags, args.rounds) for flags in cases]

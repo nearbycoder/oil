@@ -209,7 +209,22 @@ static o_num ot_physical(const char *root, size_t n, o_bool implicit, ot_scope *
             }
             f = nested;
         } else {
-            o_num code = ot_collect((o_bytes){(unsigned char *)entry.path, entry.path_len}, implicit, NULL);
+            // Apply globs, type selectors and ignore rules before requesting
+            // a size, timestamp or output identity. Recheck the entry type
+            // if it changed between directory enumeration and lstat.
+            struct stat st;
+            o_bool metadata = ot.size_limited || ot.regular_output || abs(ot.sort) > OT_PATH;
+            if (metadata) {
+                if (lstat(entry.path, &st)) {
+                    ot_problem(entry.path, errno);
+                    status = 2;
+                    continue;
+                }
+                if (!S_ISREG(st.st_mode) || ot_skip_file(&st))
+                    continue;
+            }
+            o_bytes source = {(unsigned char *)entry.path, entry.path_len};
+            o_num code = ot_collect(source, implicit, metadata ? &st : NULL);
             if (status == 1 || code == 2)
                 status = code;
         }

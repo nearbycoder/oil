@@ -1368,8 +1368,7 @@ static o_num ot_walk(o_bytes path, o_bool implicit) {
                 continue;
             }
 #ifdef OT_DIRECTORY_TYPES
-            if (!e->fts_level && !ot.follow && !ot.same_device && !ot.size_limited &&
-                !ot.regular_output && abs(ot.sort) <= OT_PATH) {
+            if (!e->fts_level && !ot.follow && !ot.same_device) {
                 status = ot_physical(root, path.n, implicit, &scope);
                 break;
             }

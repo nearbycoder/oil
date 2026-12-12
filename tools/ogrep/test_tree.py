@@ -204,11 +204,15 @@ def physical_walk(check, root):
     for options in [
         ["files"], ["files", "glob=*.rs"], ["files", "type=rust"],
         ["files", "no-ignore"], ["files", "max-depth=48"], ["files", "hidden"],
+        ["files", "max-filesize=3", "type=rust"],
+        ["files", "max-filesize=4", "type=rust"],
+        ["files", "max-filesize=0", "glob=*.rs"],
         ["regexp=hit", "count"], ["regexp=hit", "line-number", "type=rust"],
         ["regexp=hit", "quiet"], ["regexp=absent", "quiet"],
     ]:
         check([*options, "sort=path"], ".", cwd=root, exact=True)
     check(["files", "sortr=path"], ".", cwd=root, exact=True)
+    check(["files", "sort=modified", "type=rust", "max-filesize=4"], ".", cwd=root, exact=True)
     check(["files", "sort=path"], "directory-link", cwd=root, exact=True)
     check(["files", "sort=path"], "child///", cwd=root, exact=True)
 
