@@ -138,6 +138,7 @@ public API. Helpers may assume already validated inputs.
 | UTF-16 positions | `utf16.oil positions.oil` |
 | Indexed document positions | UTF-16 positions, then `unicode/classify.oil ranges.oil lines.oil` |
 | UTF-16 transcoding | `utf16.oil buffers.oil transcode.oil` |
+| Caseless substring search | Full case fold, then `unicode/classify.oil ranges.oil buffers.oil search.oil` |
 | Packed UTF-8 | `packed.oil packed_scan.oil` |
 | Lossy recovery | `repair.oil` |
 
@@ -282,6 +283,41 @@ Their [Unicode definitions and input files](unicode/README.md) are pinned.
   spans without allocating folded text. It returns `ok(1)` for equality
   and `ok(0)` otherwise. Full default folding equates `Straße` with
   `STRASSE`. No locale tailoring or normalization is applied.
+
+#### Caseless substring search
+
+Use `utf8_pattern_cells(needle, size)` to budget the compiled pattern.
+`utf8_compile_pattern(needle, size, table, capacity)` validates the
+needle and writes a disjoint table, returning `ok(length)` in **folded
+scalars**. A nonempty pattern uses `2 * length + 2` cells. An empty
+pattern uses zero. Failure leaves all cells untouched. The original
+needle may be discarded after compilation.
+
+Pass the returned length and the same table to
+`utf8_caseless_find(base, size, table, length)`. Keep the table disjoint
+from the input and unchanged between calls. Searches reuse its scratch
+cells, so concurrent callers need separate tables. The result is the
+first half-open source byte range or `err(3)` for no match. An empty
+needle matches at byte zero. Even an early hit requires valid UTF-8
+through the end of the text.
+
+For example, to find `SS` in `Straße`, put the needle at cell 0 and
+the text at cell 10. The following returns the byte range [4, 6).
+
+```oil
+fn first_hit() -> result needs { native } {
+    match utf8_compile_pattern(0, 2, 32, 6) {
+        ok(length) { utf8_caseless_find(10, 7, 32, length) }
+        err(code) { err(code) }
+    }
+}
+```
+
+Only whole source scalars match. A single `S` never matches half of
+`ß`. Matches may split a grapheme. The search uses full default case
+folding without normalization or locale tailoring. A KMP prefix table
+and a ring of original offsets keep work linear in the folded input
+and pattern lengths, including for repetitive text.
 
 ### Named property search
 
