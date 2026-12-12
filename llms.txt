@@ -1,5 +1,9 @@
 Oil 0.1 · writing a module
 
+For the self-hosted subset, use bootstrap/seeds/oil-linux-x64, oil-linux-arm64
+or oil-macos-arm64 on the matching host. Run check --json before build.
+See bootstrap/README.md and bootstrap/targets/macos/README.md for limits.
+
 Start with a single UTF-8 .oil file. Use ASCII identifiers and // comments.
 Files may import siblings with use name; at the top. No implicit casts, mutation,
 recursion, pointers, exceptions, arrays, macros or implicit I/O.

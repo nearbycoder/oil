@@ -1,0 +1,24 @@
+// file_info(path, start, follow) writes the same 16 cells as the Linux
+// backend. XNU bsd/sys/stat.h defines the 144-byte user64_stat64 layout.
+fn darwin_stat() -> unit needs { native, args, stdout } {
+    let arity = builtin_type("file_info", 312, 5, 17, pc());
+    // Load the Oil arguments. Check start <= 4194304 - 16 before
+    // scaling. Keep the destination, path and flags in x9, x10 and x11.
+    code("e01340f9e10b40f9e20340f9");
+    code("0908a0d2294100d13f0009eb68050054090f018bea0300aa4b0040d26be97bd3");
+    // fstatat64(AT_FDCWD = -2, path, sp, follow ? 0 : 0x20), trap 470.
+    // Carry signals a positive errno. Retry EINTR with fresh arguments
+    // and leave all destination cells intact on any error.
+    code("ff4302d120008092e1030aaae2030091e3030baad03a80d2011000d4");
+    code("c30000541f1000f100ffff540000008b0004009118000014");
+    // Mode, size, 512-byte blocks and device. Darwin encodes an 8-bit
+    // major and 24-bit minor. Oil places the major in the high 32 bits.
+    code("e20b4079e31346a9e50340b9a67c1853a55c0012a58006aa220d00a9241501a9");
+    // Inode, link count, uid, gid, then mtime, atime and ctime.
+    // Copy each pair of seconds and nanoseconds without truncation.
+    code("e20740f9e30f4079e4174229220d02a9241503a9");
+    code("e20f43a9e41742a9e61f44a9220d04a9241505a9261d06a9");
+    // Block size and the Oil basic-stat mask (0x7ff). Return ok(0),
+    // (errno << 1) | 1 on syscall failure, or err(22) for a bad span.
+    code("e27340b9e3ff80d2220d07a9000080d2ff430291c0035fd6a00580d2c0035fd6")
+}

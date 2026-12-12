@@ -1,0 +1,25 @@
+// Exit with the Darwin errno. Reserve high statuses for incorrect values.
+fn count(r: result, expected: u64) -> unit needs { native } {
+    match r {
+        ok(n) { if n != expected { process_exit(240) } }
+        err(e) { process_exit(e) }
+    }
+}
+
+fn main() -> unit needs { native, args, fs } {
+    if equal(arg(0), "redirect") { process_exit(redirect("x", 1)) };
+    if equal(arg(0), "write") {
+        for i in range(4097) { let stored = put_cell(16 + i, 256 + i); };
+        count(file_write_new("x", 16, 4097), 4097)
+    } else {
+        let expected = if equal(arg(0), "short") { 3 } else { 4097 };
+        // Make the last byte (possibly NUL) and a one-byte overrun observable.
+        let last = put_cell(15 + expected, 256);
+        let guard = put_cell(16 + expected, 257);
+        count(file_read("x", 16, 4097), expected);
+        for i in range(expected) {
+            if cell(16 + i) != (i & 255) { process_exit(241) }
+        };
+        if cell(16 + expected) != 257 { process_exit(242) }
+    }
+}

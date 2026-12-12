@@ -1,0 +1,24 @@
+// redirect(path: bytes, mode: u64) -> u64 needs { native, fs }
+// Darwin ARM64. The caller leaves mode at [sp] and path at [sp+16].
+// x9 is the destination descriptor. x10 and x11 retain flags and mode
+// across interrupted opens. The saved stdin (x22) is independent.
+fn darwin_redirect() -> unit needs { native, args, stdout } {
+    let arity = builtin_type("redirect", 31, 1, 17, pc());
+    // Reject mode > 2 before opening anything. Input uses descriptor 0
+    // and O_RDONLY | O_NOCTTY | O_CLOEXEC (0x01020000).
+    code("e90340f93f0900f1a80400544a20a0d20b0080d2c90000b4");
+    // Both outputs use descriptor 1 and add O_WRONLY | O_CREAT | O_EXCL
+    // (0x0a01). Request 0755 for executables or 0666 for data before umask.
+    code("2a4081f2ab3d80d263000054290080d2cb3680d2");
+    // open (5). Reload all arguments on EINTR and fail on other errors.
+    code("e00b40f9e1030aaae2030baab00080d2011000d4830000541f1000f120ffff5414000014");
+    // If open returned the destination itself, skip both dup2 and close.
+    code("1f0009eb00020054ea0300aa");
+    // dup2 (90). Retry EINTR. On failure mark x9 = 2 so the temporary
+    // descriptor in x10 still gets closed before the common error exit.
+    code("e0030aaae10309aa500b80d2011000d4830000541f1000f140ffff54490080d2");
+    // close (6) exactly once. A failed close or dup2 exits with status 2.
+    code("e0030aaad00080d2011000d4a20000543f0900f160000054");
+    code("000080d2c0035fd6"); // return 0
+    jump(cell(44), false)
+}

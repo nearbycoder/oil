@@ -24,9 +24,9 @@ Removing the guard makes the compiler report `E041` at the division. The zero-re
 
 ## Compile Oil with Oil
 
-The [self-hosted compiler](bootstrap/) builds itself on Linux x64 and
-ARM64. It contains the parser, type checker, code generators and ELF
-writer in Oil. Check the [seed provenance](bootstrap/README.md#verification-and-provenance)
+Oil rebuilds itself on [Linux x64 and ARM64](bootstrap/) and
+[Apple silicon](bootstrap/targets/macos/). The parser, type checker, code
+generators and executable writers are written in Oil. Check the [seed provenance](bootstrap/README.md#verification-and-provenance)
 before running binaries. From this checkout on Linux x64, try the following.
 
 ```sh

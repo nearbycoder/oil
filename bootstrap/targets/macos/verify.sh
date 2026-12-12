@@ -15,6 +15,13 @@ if (( $# )); then
     fi
 fi
 cd "$(dirname "$0")"
+if [[ $(uname -sm) == 'Darwin arm64' ]]; then
+    if [[ -n $destination ]]; then
+        echo "Use ./rebuild.sh NEW_DIRECTORY on macOS" >&2
+        exit 2
+    fi
+    exec ./verify-selfhost.sh
+fi
 case "$(uname -sm)" in
     "Linux x86_64") host=x64; other=arm64; emulator=${QEMU_AARCH64:-} ;;
     "Linux aarch64") host=arm64; other=x64; emulator=${QEMU_X64:-} ;;
@@ -47,13 +54,24 @@ sh verify-samples.sh "$tmp"
 
 build sha sha256.oil sha_test.oil
 build prepare prepare.oil
-"$tmp/prepare-$host" ../../oil.oil "$tmp/before.oil" "$tmp/after.oil"
+./rebuild.sh "$tmp/compiler"
+cmp "$tmp/compiler/oil-macos" ../../seeds/oil-macos-arm64
+cmp "$tmp/compiler/prepare" "$tmp/prepare-$host"
+sources=()
+while IFS= read -r source; do
+    sources+=("$tmp/compiler/$source")
+done <"$tmp/compiler/sources.txt"
+build shared "${sources[@]}"
+cmp "$tmp/compiler/oil-cross" "$tmp/shared-$host"
 if [[ -n $emulator ]]; then
     "$emulator" "$tmp/prepare-$other" ../../oil.oil "$tmp/guest-before" "$tmp/guest-after"
-    cmp "$tmp/before.oil" "$tmp/guest-before"
-    cmp "$tmp/after.oil" "$tmp/guest-after"
+    cmp "$tmp/compiler/src/before.oil" "$tmp/guest-before"
+    cmp "$tmp/compiler/src/after.oil" "$tmp/guest-after"
+    "$emulator" "$tmp/shared-$other" build "${sources[@]}" -o "$tmp/guest-macos"
+    cmp "$tmp/compiler/oil-macos" "$tmp/guest-macos"
 fi
-build shared "$tmp/before.oil" literals.oil "$tmp/after.oil" sha256.oil image.oil runtime.oil macho.oil
+python3 -B -c 'from verify import verify_image; import sys; verify_image(open(sys.argv[1], "rb").read())' "$tmp/compiler/oil-macos"
+echo "Verified reproducible signed macOS compiler"
 check() {
     local target=$1
     shift
@@ -62,6 +80,9 @@ check() {
 
 if [[ -n $destination ]]; then mkdir "$tmp/suite"; fi
 check "$host"
+if [[ $host == arm64 || -n $emulator ]]; then
+    python3 -IB tests/faults/run.py "$tmp/shared-$host"
+fi
 if [[ -n $emulator ]]; then
     check "$other" "$emulator"
 else
@@ -73,6 +94,21 @@ if [[ -n $destination ]]; then
         "$tmp/shared-$host" "$example.oil" -o "$tmp/suite/$example"
     done
     cp verify-macos.sh verify-samples.sh native_suite.py "$tmp/suite/"
+    # Ship the complete shared source so native verification cannot
+    # accidentally use the Linux preparation tool or its split outputs.
+    boot="$tmp/suite/bootstrap"
+    mac="$boot/targets/macos"
+    mkdir -p "$boot/seeds" "$boot/tests/input" "$mac"
+    cp ../../oil.oil "$boot/"
+    cp "$tmp/compiler/oil-macos" "$boot/seeds/oil-macos-arm64"
+    cp ../../tests/input/{file.oil,verify.py} "$boot/tests/input/"
+    cp ./*.oil rebuild.sh verify-selfhost.sh verify-macos.sh "$mac/"
+    mkdir -p "$mac/tests" "$boot/lib/game/tests" "$boot/lib/raster"
+    cp -R tests/io tests/game "$mac/tests/"
+    cp ../../lib/game/*.oil "$boot/lib/game/"
+    cp ../../lib/game/tests/oracle.py "$boot/lib/game/tests/"
+    cp ../../lib/raster/*.oil "$boot/lib/raster/"
+    python3 -IB tests/tools/verify.py --stage "$mac/tests/tools" "$host_seed" "$tmp/shared-$host"
     mkdir "$destination"
     cp -R "$tmp/suite/." "$destination/"
     echo "Mac verification bundle written to $destination"

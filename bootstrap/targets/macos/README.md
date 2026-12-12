@@ -1,35 +1,45 @@
-# Oil to macOS ARM64
+# Self-hosting Oil on Apple silicon
 
-This experimental cross-compiler runs on Linux using a freestanding Oil
-seed. It emits an Apple silicon Mach-O executable with an embedded ad hoc
-signature. The generator uses Oil for parsing, ARM64 instructions, load
-commands, symbols, SHA-256 and signing. Generation requires no SDK, linker
-or signing utility. The regular bootstrap compiler still targets Linux.
+The [macOS seed](../../seeds/oil-macos-arm64) builds programs and its own
+compiler directly on Apple silicon. Oil emits ARM64 instructions, Mach-O
+load commands, symbols, SHA-256 hashes and an embedded ad hoc signature.
+Building an executable requires no SDK, external linker or signing tool.
+The same sources also build a cross-compiler on Linux x64 or ARM64.
 
 ## Build a sample
 
-Run these commands from the repository root on Linux x64. Use
-`oil-linux-arm64` for an ARM64 Linux host.
+From the repository root on an Apple silicon Mac, verify the checked-in
+hashes and compile a program into a fresh directory.
+
+```sh
+(cd bootstrap && shasum -a 256 -c SHA256SUMS)
+tmp=$(mktemp -d)
+bootstrap/seeds/oil-macos-arm64 build bootstrap/targets/macos/hello.oil -o "$tmp/hello"
+"$tmp/hello"
+```
+
+To rebuild the compiler from Oil source on macOS or Linux, run these
+commands from the repository root. The output programs target macOS.
 
 ```sh
 cd bootstrap/targets/macos
-build=$(mktemp -d)
-seed=../../seeds/oil-linux-x64
-"$seed" build prepare.oil -o "$build/prepare"
-"$build/prepare" ../../oil.oil "$build/before.oil" "$build/after.oil"
-"$seed" build "$build/before.oil" literals.oil "$build/after.oil" \
-  sha256.oil image.oil runtime.oil macho.oil -o "$build/oil-macos"
-"$build/oil-macos" hello.oil -o "$build/hello"
-"$build/oil-macos" args.oil -o "$build/args"
-"$build/oil-macos" ../../tests/input/environment.oil -o "$build/environment"
-"$build/oil-macos" ../../tests/targets/pixels.oil -o "$build/pixels"
-"$build/oil-macos" ../../tests/capture/main.oil -o "$build/capture"
-"$build/oil-macos" ../../../examples/modules/main.oil -o "$build/modules"
-"$build/oil-macos" mirror.oil -o "$build/mirror"
-"$build/oil-macos" stream.oil -o "$build/stream"
-"$build/oil-macos" packed-stream.oil -o "$build/packed-stream"
-"$build/oil-macos" check --json counts.oil wc.oil
-"$build/oil-macos" build wc.oil counts.oil -o "$build/wc"
+tmp=$(mktemp -d)
+build="$tmp/compiler"
+./rebuild.sh "$build"
+cmp "$build/oil-macos" ../../seeds/oil-macos-arm64
+compiler="$build/oil-macos"
+if [ -x "$build/oil-cross" ]; then compiler="$build/oil-cross"; fi
+"$compiler" hello.oil -o "$build/hello"
+"$compiler" args.oil -o "$build/args"
+"$compiler" ../../tests/input/environment.oil -o "$build/environment"
+"$compiler" ../../tests/targets/pixels.oil -o "$build/pixels"
+"$compiler" ../../tests/capture/main.oil -o "$build/capture"
+"$compiler" ../../../examples/modules/main.oil -o "$build/modules"
+"$compiler" mirror.oil -o "$build/mirror"
+"$compiler" stream.oil -o "$build/stream"
+"$compiler" packed-stream.oil -o "$build/packed-stream"
+"$compiler" check --json counts.oil wc.oil
+"$compiler" build wc.oil counts.oil -o "$build/wc"
 ```
 
 [The preparation step](prepare.oil) selects complete declarations from
@@ -78,6 +88,9 @@ returns `18446744073709551615` from a function that accepts a record.
 | `capture_begin(start, capacity)`, `capture_end()` | `native, stdout` |
 | `read_cells(start, count)` with 1 to 4,096 bytes, returning `ok(n)` or `err(errno)` | `native, stdin` |
 | `read_byte` with EOF sentinel 256 | `native, stdin` |
+| `file_info(path, start, follow)` for 16 metadata cells | `native, fs` |
+| `file_read(path, start, capacity)`, `file_write_new(path, start, count)` | `native, fs` |
+| `redirect(path, mode)` | `native, fs` |
 | `redirect_input(path)` | `native, fs` |
 | `stdin_save()`, `stdin_restore()`, `stdin_seek(offset, origin)` | `native, fs, stdin` |
 | `argc`, `arg` excluding the executable name | `args` |
@@ -229,13 +242,29 @@ and I/O errors.
 
 ### Native Apple silicon verification
 
+On macOS, run `bootstrap/targets/macos/verify.sh` from the repository root.
+The test uses Python 3 and the system signature verifier. Each of two
+successive compiler generations rebuilds the source preparation tool and
+the compiler in an empty environment. The resulting images must match the
+checked-in compiler byte for byte. Tests then exercise imports, diagnostics,
+file permissions, symlinks, independent file I/O, gameplay and rendering.
+
+`file_read` and `file_write_new` transfer one low byte per workspace cell,
+up to 4,194,304 cells, without replacing stdin or stdout. They return
+`ok(count)` or `err(errno)`. Writes exclusively create a new file with mode
+0600 before umask. A failed transfer may leave partial data. In contrast,
+`redirect` changes stdin (0) or creates a new stdout destination using
+mode 0755 (1) or 0666 (2) before umask. It exits with status 2 on failure.
+The [fault tests](tests/faults/) exercise interrupted and partial transfers
+using a Linux ARM64 syscall simulator.
+
 On 12 December 2026 UTC, an Apple silicon Mac running macOS 27.3
 accepted all 126 original ad hoc signatures from the
 [Linux build](https://github.com/nearbycoder/oil/tree/9b7c778/bootstrap/targets/macos).
 The six sample runs and 156 replay cases passed, including 94 cases
 with deliberate nonzero exits. This covers the loader, signatures and
-runtime on this macOS version. Other OS versions, Intel Macs, notarization
-and building the compiler on macOS remain unverified.
+runtime on this macOS version. The self-hosted compiler also passed both rebuilds on macOS 27.3.
+Other OS versions, Intel Macs and notarization remain unverified.
 
 Use the Linux cross-compiler to prepare a portable directory of executables,
 binary test input and expected output. From the repository root, choose a
@@ -271,8 +300,8 @@ They do not sign the programs again.
 For a smoke test without Python, copy just `hello` and
 [verify-macos.sh](verify-macos.sh) and run `sh verify-macos.sh ./hello`.
 The six samples also work without the manifest if both shell scripts are
-present. A native run exercises the generated executables. Building the
-compiler itself still requires Linux.
+present. A full bundle also checks that the Mac can rebuild the compiler
+and [developer tools](tests/tools/) locally.
 
 ### Repeating the suite over SSH
 

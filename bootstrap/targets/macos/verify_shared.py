@@ -11,6 +11,11 @@ from native_suite import Bundle, test_environment
 from verify import expect, verify_image, verify_sha, verify_tampering
 
 
+# Insert a full 16 KiB page for syscall adapters, preserving every relative
+# address and the distance from the original instruction stream to __bss.
+FUNCTION = 16384 + 1024
+
+
 def branch(start, end, link=False):
     return (0x94000000 if link else 0x14000000) | (((end - start) // 4) & 0x3FFFFFF)
 
@@ -26,12 +31,17 @@ def route_io(image, end, mode):
               0xCB0003E0, 0xEB00001F, 0xD61F0200]
     struct.pack_into(f"<{len(common)}I", image, stub, *common)
     stub += 4 * len(common)
-    for site in range(1024, end, 4):
+    for site in range(FUNCTION, end, 4):
         if struct.unpack_from("<I", image, site)[0] != 0xD4001001:
             continue
         load, = struct.unpack_from("<I", image, site - 4)
         expect(load & 0xFFE0001F, 0xD2800010)  # mov x16, #number
         number = (load >> 5) & 0xFFFF
+        if number == 470:
+            # Linux and Darwin stat layouts differ. Fail loudly if a QEMU
+            # case attempts to use the native-only metadata test path.
+            struct.pack_into("<I", image, site, 0xD4200000)  # brk #0
+            continue
         target = numbers[number]
         struct.pack_into("<I", image, site, branch(site, stub))
         resume = site + 4
@@ -51,9 +61,10 @@ def route_io(image, end, mode):
                 if number in (3, 4):
                     words += [0xD28000E8, 0xEB08005F, 0x9A889042]
             if number == 5:
-                # open -> openat(AT_FDCWD, path, O_CLOEXEC | O_NOCTTY, 0).
-                expect(struct.unpack_from("<I", image, site - 12)[0], 0xD2A02041)
-                words += [0xD2800003, 0xAA0003E1, 0x92800C60, 0xD2802002, 0xF2A00102]
+                # open -> openat(AT_FDCWD, path, flags, mode). Transfer
+                # mode before replacing x2. Output adds WRONLY|CREAT|EXCL.
+                words += [0xAA0203E3, 0xF240003F, 0xD2A00102, 0xAA0003E1,
+                          0x92800C60, 0xF2802002, 0x54000040, 0xF2803822]
             elif number == 90:
                 words += [0xD2800002]  # dup2 -> dup3 with flags = 0
             elif number == 92:
@@ -64,19 +75,19 @@ def route_io(image, end, mode):
             words.append(0x10000010 | ((delta // 4) << 5))  # adr x16, return
             resume = syscall
         words.append(branch(stub + len(words) * 4, resume))
-        if stub + len(words) * 4 > 1024:
+        if stub + len(words) * 4 > FUNCTION:
             raise ValueError("test stub space exhausted")
         struct.pack_into(f"<{len(words)}I", image, stub, *words)
         stub += len(words) * 4
 
 
-def execute(tmp, runner, image, args=(), data=b"", mode="normal", *, pixels=False):
+def execute(tmp, runner, image, args=(), data=b"", mode="normal", *, pixels=False, router=route_io):
     # Run the exact entry code with the Darwin main(argc, argv, envp) calling
     # convention inside a disposable Linux ARM64 executable.
     end, constants = verify_image(image, pixels=pixels)
-    base, entry, function = 0x400000, 192, 1024
-    test = bytearray(end + len(constants))
-    test[function:] = image[function:len(test)]
+    base, entry, function = 0x400000, 192, FUNCTION
+    test = bytearray(function) + image[1024:end + len(constants)]
+    end += function - 1024
     struct.pack_into("<16sHHIQQQIHHHHHH", test, 0, b"\x7fELF\x02\x01\x01", 2, 183,
                      1, base + entry, 64, 0, 0, 64, 56, 2, 0, 0, 0)
     struct.pack_into("<IIQQQQQQ", test, 64, 1, 5, 0, base, base, len(test), len(test), 16384)
@@ -97,7 +108,7 @@ def execute(tmp, runner, image, args=(), data=b"", mode="normal", *, pixels=Fals
     if entry + len(words) * 4 > 448:
         raise ValueError("test entry space exhausted")
     struct.pack_into(f"<{len(words)}I", test, entry, *words)
-    route_io(test, end, mode)
+    router(test, end, mode)
     path = tmp / "arm-main"
     path.write_bytes(test)
     path.chmod(0o700)
@@ -601,6 +612,10 @@ def verify(tmp, arch, runner):
         b'fn main()->unit needs{native}{let r=redirect_input("file");}',
         b'fn main()->unit needs{fs}{let r=redirect_input("file");}',
         b'fn main()->unit needs{native,fs}{let r=redirect_input(0);}',
+        b'fn main()->unit needs{native}{let r=redirect("file",1);}',
+        b'fn main()->unit needs{fs}{let r=file_read("file",0,1);}',
+        b'fn main()->unit needs{native}{let r=file_write_new("file",0,1);}',
+        b'fn main()->unit needs{native,fs}{let r=file_info("file",0,1);}',
         b'fn main()->unit{let x=bytes_remaining();}',
         b'fn main()->unit{let x=packed_slice(33554432,1);}',
         b'fn main()->unit{let x=packed_slice(18446744073709551615,0);}',

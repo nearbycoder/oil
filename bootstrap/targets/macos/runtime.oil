@@ -105,6 +105,37 @@ fn darwin_number(name: bytes, newline: bool) -> unit needs { native, args, stdou
     jump(cell(53), false)
 }
 
+// Independent file I/O. Both entry points validate the complete span
+// before opening a path. x14 selects read (0) or exclusive creation (1).
+fn darwin_files() -> unit needs { native, args, stdout } {
+    let save = builtin_type("file_write_new", 311, 5, 17, pc());
+    code("2e0080d202000014");
+    let load = builtin_type("file_read", 311, 5, 17, pc());
+    // x9 = current cell address, x10 = remaining bytes. Invalid spans
+    // return err(EINVAL) without touching the filesystem.
+    code("0e0080d2ea0340f9e90b40f90b08a0d26b010aeb630900543f010beb28090054");
+    code("090f098b");
+    // open(path, O_NOCTTY | O_CLOEXEC [| O_CREAT | O_EXCL | O_WRONLY], 0600)
+    // Retry EINTR. Keep the private fd in x12 and the total count in x11.
+    code("e01340f94120a0d24e0000b4214081f2023080d2b00080d2011000d483000054");
+    code("1f1000f1e0feff543e000014ec0300aa0b0080d2ff0740d1");
+    // Transfer up to one stack page per syscall. At zero capacity read
+    // one extra byte to distinguish EOF from EFBIG before widening.
+    code("020082d25f0102eb4231829a4e0200b55f0000f142149f9ae0030caae1030091");
+    code("700080d2011000d422040054a00400b41f000aeb88030054e3030091e40300aa");
+    code("65144038258500f8840400f1a1ffff5410000014");
+    // Pack low bytes. Only advance past bytes actually written so that
+    // an interrupted or partial write can resume from the same cells.
+    code("620300b4e3030091040080d2257964f865682438840400919f0002eb83ffff54");
+    code("e0030caae1030091900080d2011000d442010054a00000b4290d008b6b01008b");
+    code("4a0100cbdaffff17");
+    // A zero write is EIO. Close exactly once, preserving the first
+    // failure. Return the runtime's packed (payload << 1) | error tag.
+    code("a00080d205000014600380d2030000141f1000f180faff540bf87fd36b050091");
+    code("020000146bf97fd3ff074091e0030caad00080d2011000d4430000548b000036");
+    code("e0030baac0035fd6c00280d200f87fd300040091c0035fd6")
+}
+
 fn darwin_input() -> unit needs { native, args, stdout } {
     // Keep one private descriptor above stderr with fcntl(0,
     // F_DUPFD_CLOEXEC, 3). Retry EINTR, reject a nested save.
@@ -322,6 +353,9 @@ fn darwin_runtime() -> unit needs { native, args, stdout } {
     darwin_scans();
     darwin_snapshots();
     darwin_input();
+    darwin_stat();
+    darwin_redirect();
+    darwin_files();
     darwin_read_byte();
     darwin_read_cells();
     darwin_write_cells();

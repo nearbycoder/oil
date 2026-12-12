@@ -1,5 +1,10 @@
 # Freestanding Oil
 
+On **Apple silicon**, use [the macOS seed and rebuild instructions](targets/macos/).
+The Mac compiler shares this frontend and emits signed ARM64 Mach-O files.
+
+## Linux bootstrap
+
 [oil.oil](oil.oil) compiles itself and other programs directly
 to ELF64. The checked-in Linux seeds contain only machine code and literals.
 They have no interpreter, linker, C runtime or dynamic library dependency.
@@ -656,4 +661,4 @@ cover that arithmetic on both CPU targets.
 | Widget state and handlers | Numbered cells and statically bound effect handlers | Typed records and safe callback values in the self-hosted subset |
 | Coordinates | Unsigned integer arithmetic and checked nonzero divisors | Signed offsets and fractional layout |
 | Rendering | Bounded workspace shared by nodes, output buffers and pixels | Checked larger surfaces and multiple independent buffers |
-| Desktop targets | Direct Linux x64 and ARM64 ELF generation | Windows and macOS executables and native I/O, tracked in [the roadmap](../docs/roadmap.md#targets-and-portability) |
+| Desktop targets | Linux x64 and ARM64 ELF, Apple silicon Mach-O and Windows x64 PE | Windows self-hosting and broader native I/O, tracked in [the roadmap](../docs/roadmap.md#targets-and-portability) |

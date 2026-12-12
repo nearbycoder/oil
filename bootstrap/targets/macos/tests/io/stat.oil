@@ -1,0 +1,39 @@
+// Exercise the last complete metadata span and check failed calls for writes.
+fn expect(actual: u64, wanted: u64) -> unit needs { native } {
+    if actual != wanted { let failed = fault("unexpected value", actual); }
+}
+
+fn failure(r: result, wanted: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let failed = fault("unexpected success", n); }
+        err(e) { expect(e, wanted) }
+    }
+}
+
+fn main() -> unit needs { native, args, fs, stdout } {
+    let path = arg(0);
+    for i in range(17) { let mark = put_cell(4194287 + i, 7000 + i); };
+    if equal(arg(1), "bounds") {
+        failure(file_info(path, 4194289, false), 22);
+        failure(file_info(path, 18446744073709551615, true), 22);
+        failure(file_info(arg(2), 4194288, true), 2);
+        for i in range(17) { expect(cell(4194287 + i), 7000 + i) };
+        process_exit(0)
+    };
+    let follow = equal(arg(1), "follow");
+    match file_info(path, 4194288, follow) {
+        ok(n) { expect(n, 0) }
+        err(e) { let failed = fault("unexpected errno", e); }
+    };
+    expect(cell(4194287), 7000);
+    let mark = put_cell(16, 12345);
+    match file_info(path, 0, follow) {
+        ok(n) { expect(n, 0) }
+        err(e) { let failed = fault("unexpected errno", e); }
+    };
+    expect(cell(16), 12345);
+    for i in range(16) {
+        expect(cell(i), cell(4194288 + i));
+        print(cell(i))
+    }
+}

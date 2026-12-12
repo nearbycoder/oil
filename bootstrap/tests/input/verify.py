@@ -3,6 +3,7 @@ import os
 import platform
 import resource
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -107,6 +108,33 @@ def environment(compiler, folder, host, runner, images):
                 assert subprocess.check_output([*runner, exe, *args], env=env, timeout=10) == expected
 
 
+def verify_files(folder, command):
+    folder.mkdir()
+    empty, data, full, absent = [folder / n for n in ("empty", "a file", "full", "absent")]
+    empty.touch()
+    data.write_bytes(bytes(range(256)) * 4096)
+    full.write_bytes(bytes(range(256)) * 16384)
+    create_files(command, folder / "save")
+    with (folder / "write-only").open("wb") as handle:
+        subprocess.run([*command, "unreadable"], stdin=handle, check=True, timeout=10)
+    for argument, status, message in [
+        ("syntax", 3, b"syntax error 18446744073709551615\n"),
+        ("runtime", 5, b"runtime error 0\n"),
+    ]:
+        r = subprocess.run([*command, argument], capture_output=True, timeout=5)
+        assert (r.returncode, r.stdout, r.stderr) == (status, b"", message), r
+    for args, status, output in [
+        ([empty, data, absent], 0, b"\0\xffBdone\n"),
+        (["exit"], 1, b""),
+        (["diff"], 2, b""),
+        (["full", full], 0, b""),
+        (["seek", data], 0, b""),
+    ]:
+        r = subprocess.run([*command, *args], input=b"A\0\xffB",
+                           preexec_fn=cap_descriptors, capture_output=True, timeout=20)
+        assert (r.returncode, r.stdout, r.stderr) == (status, output, b""), r
+
+
 def verify():
     arch = {"aarch64": "arm64", "x86_64": "x64"}[platform.machine()]
     targets = {arch: []}
@@ -114,10 +142,6 @@ def verify():
         targets["arm64"] = [os.environ["QEMU_AARCH64"]]
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
-        empty, data, full, absent = [folder / n for n in ("empty", "a file", "full", "absent")]
-        empty.touch()
-        data.write_bytes(bytes(range(256)) * 4096)
-        full.write_bytes(bytes(range(256)) * 16384)
         images = {}
         for host, runner in targets.items():
             compiler = [*runner, ROOT / "seeds" / f"oil-linux-{host}"]
@@ -165,27 +189,16 @@ def verify():
                 assert images.setdefault(target, exe.read_bytes()) == exe.read_bytes()
                 if host != target:
                     continue
-                create_files([*runner, exe], folder / ("save-" + target))
-                with (folder / "write-only").open("wb") as handle:
-                    subprocess.run([*runner, exe, "unreadable"], stdin=handle, check=True, timeout=10)
-                for argument, status, message in [
-                    ("syntax", 3, b"syntax error 18446744073709551615\n"),
-                    ("runtime", 5, b"runtime error 0\n"),
-                ]:
-                    r = subprocess.run([*runner, exe, argument], capture_output=True, timeout=5)
-                    assert (r.returncode, r.stdout, r.stderr) == (status, b"", message), r
-                for args, status, output in [
-                    ([empty, data, absent], 0, b"\0\xffBdone\n"),
-                    (["exit"], 1, b""),
-                    (["diff"], 2, b""),
-                    (["full", full], 0, b""),
-                    (["seek", data], 0, b""),
-                ]:
-                    r = subprocess.run([*runner, exe, *args], input=b"A\0\xffB",
-                                       preexec_fn=cap_descriptors, capture_output=True, timeout=20)
-                    assert (r.returncode, r.stdout, r.stderr) == (status, output, b""), r
+                verify_files(folder / target, [*runner, exe])
                 print(f"Verified file, stdin, exit, effects and descriptor bounds on linux-{target}")
 
 
 if __name__ == "__main__":
-    verify()
+    if len(sys.argv) == 3 and sys.argv[1] == "--native-file":
+        with tempfile.TemporaryDirectory() as tmp:
+            verify_files(Path(tmp) / "native", [Path(sys.argv[2]).resolve()])
+        print("Verified independent file I/O, descriptor limits and stdin on the native host")
+    elif len(sys.argv) == 1:
+        verify()
+    else:
+        sys.exit("Usage: verify.py [--native-file EXECUTABLE]")
