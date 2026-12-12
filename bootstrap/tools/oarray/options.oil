@@ -1,0 +1,33 @@
+// A channel can be empty even when its index is valid. Show the sample
+// before and after clearing the selected channel on a copy.
+const CHANNELS: u64 = 3;
+
+fn show(sample: option<u64>) -> unit needs { stdout } {
+    match sample {
+        some(n) { write(n) }
+        none { write("empty") }
+    }
+}
+
+fn clear(row: [option<u64>; CHANNELS], i: u64) -> result<option<u64>, u64> needs { stdout } {
+    let old = try array_get(row, i);
+    let next = try array_set(row, i, none);
+    show(old);
+    write(" -> ");
+    array_get(next, i)
+}
+
+fn main() -> unit needs { stdout } {
+    let samples = [some(0), none, some(18446744073709551615)];
+    let last = CHANNELS - 1;
+    let revised = array_with(samples, last, some(42));
+    for i in range(CHANNELS + 1) {
+        match clear(revised, i) {
+            ok(current) { show(current); print("") }
+            err(index) { write("invalid channel "); print(index) }
+        }
+    };
+    write("original ");
+    show(samples[last]);
+    print("")
+}

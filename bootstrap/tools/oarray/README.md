@@ -20,7 +20,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 dir=bootstrap/tools/oarray
 oil=bootstrap/seeds/oil-$target
 "$dir/build.sh" "$tmp/oarray" "$target"
-for name in example frame signed; do
+for name in example frame signed options; do
     "$tmp/oarray" < "$dir/$name.oil" > "$tmp/$name.oil"
     "$oil" check --strict-borrows --must-use "$tmp/$name.oil"
     "$oil" build --strict-borrows --must-use "$tmp/$name.oil" -o "$tmp/$name" --target "$target"
@@ -63,6 +63,18 @@ invalid channel 3
 -9223372036854775808
 ```
 
+[The optional samples example](options.oil) clears each channel on a
+copy. An empty channel is a successful read. An invalid channel returns
+its index. The original last sample retains all 64 bits.
+
+```text
+0 -> empty
+empty -> empty
+42 -> empty
+invalid channel 3
+original 18446744073709551615
+```
+
 ## Array expressions
 
 ```oil
@@ -89,16 +101,21 @@ This prints `30` and `41`. The length and element type are both part of
 the value's type. Arrays can cross internal calls, return from branches,
 be copied into new bindings, and accumulate in a fold. A literal infers
 its type and length from its expressions. Every element must have the
-same scalar type. A final comma is allowed.
+same type. A final comma is allowed.
+
+| Element type `T` | Words per slot | Lengths for literals, fixed access and `array_get` | Lengths for `array_set` |
+| --- | --- | --- | --- |
+| `u64`, `i64`, `bool` | 1 | 1–8 | 1–7 |
+| `option<u64>`, `option<bool>`, `option<bytes>` | 2 | 1–4 | 1–3 |
 
 | Form | Result | Check |
 | --- | --- | --- |
-| `[T; N]` | Array type | `T` is `u64`, `i64` or `bool`, `N` is 1 through 8 |
-| `[x, y, z]` | `[T; 3]` | One to eight homogeneous elements |
+| `[T; N]` | Array type | Constant `N` must fit the element type's limit |
+| `[x, y, z]` | `[T; 3]` | All three elements have type `T` |
 | `a[K]` | `T` | Constant `K` must be less than `N` |
 | `array_with(a, K, x)` | `[T; N]` | Same bound, replacement must have type `T` |
 | `array_get(a, i)` | `result<T, u64>` | `ok(value)` or `err(i)` |
-| `array_set(a, i, x)` | `result<[T; N], u64>` | `ok(copy)` or `err(i)`, for lengths 1 through 7 |
+| `array_set(a, i, x)` | `result<[T; N], u64>` | `ok(copy)` or `err(i)` when the array fits in seven words |
 
 Indices are zero-based. Dynamic indices use the full `u64` range.
 An out-of-bounds dynamic access returns the offending index even if the
@@ -108,6 +125,48 @@ Both updates leave the original unchanged. Literal elements and call
 arguments run once in source order. This includes the replacement value
 on a failed dynamic update. Use `match` or `try` to handle a dynamic result.
 The prototype adds no implicit fallback or mutation.
+
+## Inline option elements
+
+```oil
+let labels: [option<bytes>; 3] = [none, some(""), some("ready")];
+let changed = array_with(labels, 2, none);
+let sample: result<option<bytes>, u64> = array_get(changed, 1);
+match sample {
+    ok(value) {
+        match value {
+            some(s) { print(len(s)) }
+            none { print("empty slot") }
+        }
+    }
+    err(index) { print(index) }
+}
+```
+
+This prints `0`. Index 1 contains an empty string. Index 2 would yield
+`ok(none)` and index 3 would yield `err(3)`. The index check and the
+option have independent tags. A `try` binding on the read propagates
+only the index error and leaves an option to match.
+
+- An option occupies two words inline in the generated record, even
+  when absent. `some(0)`, `some(false)` and `some("")` are present values.
+  Literals and replacements require the exact option type. Wrap a
+  scalar explicitly with `some` and use `match` to extract it.
+- As in [Oil options](../../tests/option/), bare `none` needs an expected
+  type. An annotation, parameter, return type or preceding element can
+  supply it. `[some(0), none]` infers `[option<u64>; 2]`. Annotate
+  `[none, some(0)]` because inference proceeds from left to right.
+  Both update operations take the replacement type from the receiver.
+- The Linux seeds support [native option fields](../../tests/record-options/).
+  Array syntax and `result<option<T>, u64>` require **oarray**. For the
+  latter the transform puts the option in a private one-field record
+  and projects it on reads of the `ok` or `try` binding. Each payload
+  type has a distinct wrapper, separate from a length-one array and any
+  user record. The generated program uses ordinary native records and
+  results. The transform adds no general support for nested tagged types.
+- Direct `bytes` arrays, signed, narrow or ranged option payload types,
+  nested options, options of arrays, and option-valued result errors
+  remain unsupported. An option success requires an exact `u64` error.
 
 ## Checked sizes and fixed indexes
 
@@ -151,7 +210,8 @@ fn latest(raw: [u64; HEADER + SAMPLES * FIELDS + 1], check: u64) -> u64 {
   Subtraction below zero, multiplication overflow, and division or
   remainder by zero also fail at the operator. An oversized decimal
   fails at its first digit.
-- The final value must be 1 through 8 for a length and 0 through
+- The final value must be 1 through 8 for a scalar array length,
+  1 through 4 for an option array length and 0 through
   `N - 1` for a fixed index. Bounds errors point to the first token
   of the expression. For example, `a[(N - 1) + 1]` fails at `(`.
   Equivalent expressions select the same field and share the same
@@ -200,15 +260,18 @@ let sample: result<i64, u64> = array_get(calibrated, 2);
   a labeled record update to the evaluated base. Dynamic helpers compare
   the index to each valid slot, then return `err(index)` on a miss.
   Generated code needs no workspace storage, slices or native effects.
-- The [record and payload limits](../../README.md#records-and-tagged-values)
-  apply. Eight elements fit a record, but a result or enum payload can
-  hold only seven words alongside its tag. Length eight supports
-  `array_get` and `array_with`. Nested arrays, array fields inside records,
+- The [record and payload limits](../../README.md#implementation-boundaries)
+  allow eight words in a record and seven in a result or enum payload.
+  A full eight-word array supports `array_get` and `array_with`. It
+  cannot be returned by `array_set` or carried in a result or enum.
+  Nested arrays, array fields inside records,
   whole-array equality, generic type arguments containing arrays and
   exported array signatures are unsupported.
 - Input and output each fit in 4 MiB. Input has a 262,144-token limit.
   Discovery reserves 24 array types and one signed payload record out
-  of 256 nominal slots, leaving 231 user types.
+  of 256 nominal slots, leaving 231 user types. Input containing the
+  token pairs `option <` or `some (` also reserves 12 option array types
+  and three payload records, leaving 216 user types.
   The usual 16 flattened argument words, 64 live slots and other
   compiler budgets still apply. Generated declarations count in the
   final check.
@@ -234,7 +297,8 @@ span, using a fixed nominal slot per array type. This lets the receiver
 be any array expression, including a call, match payload or fold state.
 After Oil checks an unsigned `let`, the pass evaluates a constant
 initializer once and saves its value alongside the declaration token.
-The 64 pairs occupy cells 4130504 through 4130631 during discovery.
+The 64 pairs occupy cells 4130604 through 4130731 during discovery.
+Cell 4130732 holds the index of the first private result record.
 Only live entries participate in index lookup. Every new binding clears
 the entry for its slot, including on a forward-call restart.
 [The renderer](emit.oil) copies untouched source spans and emits only the
@@ -260,9 +324,12 @@ independently in Python, run the program and compare its lowered source
 byte for byte with the literal version. They exercise chains of 64 local
 bindings, slot reuse across scopes, the constant table and nesting
 limits, intermediate overflow, and mutations of the weather station frame.
-They also cover all 108 slots across 24 array types, dynamic
+They also cover all 138 slots across 36 array types, dynamic
 misses at the length and the largest `u64`, evaluation order, immutable
 copies, signed limits, guarded matches, folds and resource limits.
+They test all eight presence patterns of three optional booleans inside
+an enum in both result arms. They also distinguish a missing value from
+zero, false, empty bytes and an invalid index.
 The lowered programs pass `--strict-borrows --must-use`. Rejection tests
 check the full diagnostic and byte offset, including changes to the
 signed example, and require empty stdout.

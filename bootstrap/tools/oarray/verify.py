@@ -14,6 +14,7 @@ MAX = 2**64 - 1
 MIN_I64, MAX_I64 = -(2**63), 2**63 - 1
 SIGNED = (HERE / "signed.oil").read_bytes()
 FRAME = (HERE / "frame.oil").read_bytes()
+OPTIONS = (HERE / "options.oil").read_bytes()
 TMP = Path(sys.argv[1])
 HOST, OTHER, EMULATOR = sys.argv[2:]
 RUNNERS = {HOST: []}
@@ -62,16 +63,22 @@ def program(name, source, expected):
 
 
 def matrix():
-    """All 108 slots. Compare whole arrays to a separate copy after each edit."""
+    """All 138 slots. Compare whole arrays to a separate copy after each edit."""
     functions, calls, lines = [], [], []
     for ty, scalar, values, replacements, new in [
         ("u64", "number", [MAX - i for i in range(8)], list(range(8)), "i"),
         ("bool", "flag", [True, False] * 4, [False, True] * 4, "i % 2 == 1"),
         ("i64", "signed", [MIN_I64, MAX_I64, -1, 0, -(2**40), 2**40, -23, 17],
          [MAX_I64, MIN_I64] * 4, f"if i % 2 == 0 {{ {MAX_I64} }} else {{ {MIN_I64} }}"),
+        ("option<u64>", "count", ["some(0)", "none", f"some({MAX})", "none"],
+         ["none", f"some({MAX})", "none", "some(0)"], f"if i%2==0 {{none}} else {{some({MAX})}}"),
+        ("option<bool>", "status", ["none", "some(false)", "none", "some(true)"],
+         ["some(true)", "none", "some(true)", "none"], "if i%2==0 {some(true)} else {none}"),
+        ("option<bytes>", "label", ['some("")', "none", 'some("abc")', "none"],
+         ["none", 'some("xyz")', "none", 'some("")'], 'if i%2==0 {none} else {some("xyz")}'),
     ]:
-        for n in range(1, 9):
-            tag = ty + str(n)
+        for n in range(1, len(values) + 1):
+            tag = scalar + str(n)
             base = values[:n]
             literal = ", ".join(str(x).lower() for x in base)
             show = f"dump{tag}"
@@ -84,12 +91,12 @@ def matrix():
                 lines.extend([*base[:i], val, *base[i + 1:]])
             body.append(f"for i in range({n+1}) {{")
             body.append(f"match array_get(a,i) {{ ok(x) {{ {scalar}(x) }} err(k) {{ miss(k) }} }};")
-            if n < 8:
+            if n < len(values):
                 body.append(f"match array_set(a,i,{new}) {{ ok(b) {{ {show}(b) }} err(k) {{ miss(k) }} }};")
             body.append("};")
             for i in range(n + 1):
                 lines.append(base[i] if i < n else f"miss {i}")
-                if n < 8:
+                if n < len(values):
                     if i < n:
                         val = replacements[i]
                         lines.extend([*base[:i], val, *base[i + 1:]])
@@ -97,7 +104,7 @@ def matrix():
                         lines.append(f"miss {i}")
             body.append(f"match array_get(a,{MAX}) {{ ok(x) {{ {scalar}(x) }} err(k) {{ miss(k) }} }};")
             lines.append(f"miss {MAX}")
-            if n < 8:
+            if n < len(values):
                 body.append(f"match array_set(a,{MAX},a[0]) {{ ok(b) {{ {show}(b) }} err(k) {{ miss(k) }} }};")
                 lines.append(f"miss {MAX}")
             body.append(f"{show}(a)")
@@ -109,24 +116,30 @@ def matrix():
         'fn flag(b:bool)->unit needs{stdout}{print(if b {1} else {0})}',
         'fn number(x:u64)->unit needs{stdout}{print(x)}',
         'fn signed(x:i64)->unit needs{stdout}{print(x)}',
+        'fn count(x:option<u64>)->unit needs{stdout}{match x{'
+        'some(n){write("some(");write(n);print(")")} none{print("none")}}}',
+        'fn status(x:option<bool>)->unit needs{stdout}{match x{'
+        'some(b){print(if b {"some(true)"}else{"some(false)"})} none{print("none")}}}',
+        r'fn label(x:option<bytes>)->unit needs{stdout}{match x{'
+        r'some(s){write("some(\"");write(s);print("\")")} none{print("none")}}}',
         *functions, "fn main()->unit needs{stdout}{", *calls, "}",
     ])
     expected = "".join(f"{int(x) if isinstance(x, bool) else x}\n" for x in lines)
     # Keep all lets identical and change only fixed index operands.
     output = program("matrix", source.replace("#", "k").encode(), expected.encode())
     assert output == lower(source.replace("#", "").encode())
-    assert output.count(b"record Oarray") == 25
+    assert output.count(b"record Oarray") == 40
     assert output.count(b"record OarraySigned(") == 1
-    assert output.count(b"fn OarrayWith") == 108
-    assert output.count(b"fn OarrayGet") == 24
-    assert output.count(b"fn OarraySet") == 21
+    assert output.count(b"fn OarrayWith") == 138
+    assert output.count(b"fn OarrayGet") == 36
+    assert output.count(b"fn OarraySet") == 30
     assert b"native" not in output and b"cell(" not in output and b"slice" not in output
 
 
 def applications():
     # Surface syntax is deliberately absent from the checked-in seeds.
     for host, runner in RUNNERS.items():
-        for name in ("example.oil", "signed.oil", "frame.oil"):
+        for name in ("example.oil", "signed.oil", "frame.oil", "options.oil"):
             run([*runner, f"../../seeds/oil-{host}", "check", name], status=2)
     out = program("channels", Path("example.oil").read_bytes(),
                   b"11 15 0 2\n11 15 65 2\ninvalid channel 4\n")
@@ -384,6 +397,130 @@ fn replace(r:result<[i64;2],u64>,i:u64)->result<i64,u64>{
      b"0\n-1\n9223372036854775807\n")
 
 
+def option_arrays():
+    # Isolate the native result boundary from array syntax. Even with no
+    # array in the input, direct option successes require the transform.
+    tagged = b"""fn report(r:result<option<bool>,u64>)->unit needs{stdout}{
+    match r {
+        ok(v){match v{some(b){print(if b{"on"}else{"off"})} none{print("empty")}}}
+        err(k){print(k)}
+    }
+}
+fn main()->unit needs{stdout}{report(ok(some(false)));report(ok(none));report(err(0))}
+"""
+    raw = TMP / "raw-option-result.oil"
+    raw.write_bytes(tagged)
+    for host, runner in RUNNERS.items():
+        error = run([*runner, f"../../seeds/oil-{host}", "check", raw], status=2)
+        assert error == b"invalid result payload type 19\n", error
+    out = program("option-result-only", tagged, b"off\nempty\n0\n")
+    assert out.count(b"record Oarray") == 1 and b"fn Oarray" not in out
+
+    out = program("options", OPTIONS, b"0 -> empty\nempty -> empty\n42 -> empty\n"
+                  b"invalid channel 3\noriginal 18446744073709551615\n")
+    assert out.count(b"record Oarray") == 2
+    assert b"record OarrayOptU(OarrayValue: option<u64>);" in out
+    assert b"result<OarrayOptU, u64>" in out and b"result<option" not in out
+    assert b"show(old.OarrayValue)" in out and b"show(samples.OarrayItem2)" in out
+
+    # Four inline options exactly fill a record. No dynamic read means
+    # there is no payload wrapper. The fold's initial none takes its type
+    # from the return annotation. Bare names still take precedence.
+    out = program("option-fixed", b"""
+const N:u64=2*2;
+fn flags()->[option<bool>;N]{
+    fold i in range(2) with v=[none,none,none,none] {
+        let k=N-1;
+        array_with(array_with(v,k,if i==0{none}else{some(false)}),0,some(true))
+    }
+}
+fn show(v:option<bool>)->unit needs{stdout}{
+    match v{some(b){print(if b{"on"}else{"off"})} none{print("empty")}}
+}
+fn full(a:[option<bool>;4],b:[option<bool>;4])->unit needs{stdout}{
+    let c=a;let d=b;let e=c;let f=d;let g=e;let h=f;
+    show(g[0]); show(h[0]); show(h[3]); show(g[2])
+}
+fn main()->unit needs{stdout}{
+    let a=flags();
+    let b=array_with(a,0,none);
+    full(a,b); show([none][0]);
+    let none=some(false); let some=some(true);
+    let c=[none,some]; show(c[0]); show(c[1])
+}
+""", b"on\nempty\noff\nempty\nempty\noff\non\n")
+    assert out.count(b"record Oarray") == 3 and b"record OarrayOptB(" not in out
+
+    # Trace evaluation even on a failed update. Exercise explicit and
+    # inferred results, both orders of matching, and two uses of one read.
+    out = program("option-results", b"""
+fn main()->unit needs{stdout}{
+    let r:result<option<bytes>,u64>=array_get([none,some("")],0);
+    show(r); show(ok(none)); show(ok(some(""))); show(err(0));
+    let changed:result<[option<bytes>;2],u64>=array_set([none,none],1,some("new"));
+    show(pick(changed,1)); show(pick(ok([none,some("x")]),0));
+    show(pick(err(47),1)); show(pick(ok([none,none]),2));
+    match array_set(base(),index(),value("V",none)){
+        ok(row){show(array_get(row,0))} err(k){print(k)}
+    };
+    show(array_get(array_with(base(),0,value("W",some("ok"))),0))
+}
+fn value(mark:bytes,x:option<bytes>)->option<bytes> needs{stdout}{write(mark);x}
+fn base()->[option<bytes>;2]needs{stdout}{[value("A",some("")),value("B",none)]}
+fn index()->u64 needs{stdout}{write("I");18446744073709551615}
+fn pick(input:result<[option<bytes>;2],u64>,i:u64)->result<option<bytes>,u64>{
+    let row=try input;
+    let x=try array_get(row,i);
+    let copy:option<bytes>=x;
+    ok(copy)
+}
+fn show(r:result<option<bytes>,u64>)->unit needs{stdout}{
+    match r {
+        err(x){write("miss ");print(x)}
+        ok(x){
+            let copy=x;
+            match x{none{write("-")} some(s){write("<");write(s);write(">")}};
+            match copy{some(s){print(len(s))} none{print("-")}}
+        }
+    }
+}
+""", b"--\n--\n<>0\nmiss 0\n<new>3\n--\nmiss 47\nmiss 2\n"
+     b"ABIV18446744073709551615\nABW<ok>2\n")
+    assert b"ok(OarrayOptBytes(none))" in out and b"ok(OarrayOptBytes(copy))" in out
+    assert b"copy=x.OarrayValue;" in out and b'write("miss ");print(x)' in out
+
+    # Six inline words plus the enum and result tags fill all eight
+    # registers. Cross every presence pattern with both result arms.
+    calls, expected = [], []
+    for arm, prefix in [("ok", "+"), ("err", "-")]:
+        for mask in range(8):
+            row = [x if mask & (1 << i) else "none"
+                   for i, x in enumerate(["some(false)", "some(true)", "some(false)"])]
+            calls.append(f"show({arm}(Batch.Row([{','.join(row)}])));")
+            expected.append(prefix + "".join("." if v == "none" else "010"[i]
+                                             for i, v in enumerate(row)))
+        calls.append(f"show({arm}(Batch.Empty(0)));")
+        expected.append(prefix + "empty")
+    source = """
+enum Batch { Row([option<bool>;3]), Empty(u64) }
+fn relay(r:result<Batch,Batch>)->result<Batch,Batch>{let b=try r;ok(b)}
+fn flag(x:option<bool>)->unit needs{stdout}{
+    match x{none{write(".")} some(b){write(if b{"1"}else{"0"})}}
+}
+fn dump(b:Batch)->unit needs{stdout}{
+    match b{
+        Batch.Row(a){flag(a[0]);flag(a[1]);flag(a[2]);print("")}
+        Batch.Empty(n){print("empty")}
+    }
+}
+fn show(r:result<Batch,Batch>)->unit needs{stdout}{
+    match relay(r){ok(b){write("+");dump(b)} err(b){write("-");dump(b)}}
+}
+fn main()->unit needs{stdout}{
+""" + "\n".join(calls) + "}"
+    program("option-tags", source.encode(), ("\n".join(expected) + "\n").encode())
+
+
 def refused(marked, message):
     """Demand the entire diagnostic at the marked input byte, with no output."""
     source = marked.encode()
@@ -518,6 +655,102 @@ def alias_rejections(fixed):
     yield "fn main()->unit{let i=1;let k=i;let a=[0][@k];}", bounds
 
 
+def option_rejections(fixed, immutable):
+    prefix = "// UTF-8 π\r\nfn main()->unit{"
+    for ty, value, plain, wrong in [
+        ("u64", "some(0)", "0", "some(false)"),
+        ("bool", "some(false)", "false", 'some("")'),
+        ("bytes", 'some("")', '""', "some(0)"),
+    ]:
+        opt = f"option<{ty}>"
+        for n in ("0", "2+3", str(MAX)):
+            yield prefix + f"let a:[{opt};@{n}]=[none];}}", "option array length must be 1..4"
+        row = f"[{value},none,{value},none]"
+        yield prefix + f"let a={row[:-1]},@none];}}", "option array literal exceeds 4 elements"
+        yield prefix + f"let a={row};let r=array_set(@a,0,none);}}", \
+            "array_set result supports at most 3 option elements"
+        yield prefix + f"let r:result<@[{opt};4],u64>=err(0);}}", "invalid result payload type"
+        yield f"enum Row{{Big(@[{opt};4])}}fn main()->unit{{}}", "invalid variant payload type"
+        for n in range(1, 5):
+            base = prefix + f"let a:[{opt};{n}]=[{','.join(['none']*n)}];let end={n};"
+            yield base + "let x=a[@end];}", "array index out of bounds"
+            yield base + "let x=array_with(a,@end,none);}", "array index out of bounds"
+        base = prefix + f"let a=[{value},none];"
+        for replacement in [plain, wrong, "ok(0)", "a"]:
+            for op in ["array_set", "array_with"]:
+                yield base + f"let r={op}(a,0,@{replacement});}}", "array replacement type mismatch"
+        for item in [plain, wrong]:
+            message = ("array elements must be u64, i64, bool or a scalar option"
+                       if ty == "bytes" and item == plain else "mixed array element types")
+            yield base + f"let b=[a[0],@{item}];}}", message
+            yield base + f"let r:result<{opt},u64>=ok(@{item});}}", "result payload type mismatch"
+        # These all have overlapping layouts. The private result payload
+        # must not unify with an array, a different option or a plain scalar.
+        for binding in [
+            f"x:{ty}=a[0]", f"x:{opt}=array_get(a,0)",
+            f"x:result<{ty},u64>=array_get(a,0)",
+            f"x:result<[{opt};1],u64>=array_get(a,0)",
+            f"x:result<{opt},u64>=array_set([{value}],0,none)",
+            f"x:result<{opt},u64>=array_get([{wrong}],0)",
+            f"x:[{opt};1]=[{wrong}]",
+        ]:
+            yield base + "let " + binding + "@;}", "binding type mismatch"
+        yield base + "let r=array_get(a,@a[0]);}", "array index must be u64"
+        yield base + "let r=array_set(a,@a[0],none);}", "array index must be u64"
+        yield base + "let k=a[0];let r=a[@k];}", fixed
+        yield base + "a[0] @= none;}", immutable
+        yield base + "let x=@try a[0];}", "try expects result"
+        yield base + "match a[0]{@ok(v){} err(i){}}}", "expected some or none"
+        yield base + "match array_get(a,0){@some(v){} none{}}}", "expected ok or err"
+        yield base + "match array_get(a,0){ok(v){let x=v@[0];} err(i){}}}", "expected an array"
+    for payload in ["i64", "u8", "u64[0..=1]", "slice", "unit", "[u64;1]",
+                    "option<u64>", "result<u64,u64>"]:
+        for declared in [f"[option<@{payload}>;1]", f"result<option<@{payload}>,u64>"]:
+            yield prefix + f"let a:{declared}=[none];}}", "invalid option payload type"
+    for snippet, message in [
+        ("let x=[@none,some(0)];", "cannot infer option payload"),
+        ("let x=[some(@-1)];", "invalid option payload type"),
+        ("let x=[some(@some(0))];", "invalid option payload type"),
+        ("let x=[some(0),@none()];", "none takes no payload"),
+        ("let x=[0,@some(0)];", "mixed array element types"),
+        ("let x=[true,@some(false)];", "mixed array element types"),
+        ("let x=array_with([1],0,@some(1));", "array replacement type mismatch"),
+        ("let x=array_set([true],0,@some(false));", "array replacement type mismatch"),
+        ("let none=0;let x:[option<u64>;1]=[none]@;", "binding type mismatch"),
+        ("let x:option<@[option<u64>;1]>=none;", "invalid option payload type"),
+        ("let x:result<@option<u64>,bool>=ok(none);", "invalid result payload type"),
+        ("let x:result<@option<u64>,u8>=ok(none);", "invalid result payload type"),
+        ("let x:result<option<u64>,@u64[0..=1]>=ok(none);", "invalid result payload type"),
+        ("let x:result<u64,@option<bool>>=ok(1);", "invalid result payload type"),
+        ("let x:result<option<u64>,u64>=err(@some(0));", "result payload type mismatch"),
+        ("let x:result<option<u64>,u64>=array_get([0],0)@;", "binding type mismatch"),
+        ("let x:result<option<u64>,u64>=array_get([-1],0)@;", "binding type mismatch"),
+        ("let x=[some(true)];if x[0] @{}", "expected bool"),
+        ("let x=[some(0)];let b=x[0]==x[0]@;", "invalid comparison"),
+        ("let x=[some(1)];match x[0]{some(n){let v=n@-1;} none{}}", "possible underflow"),
+        ("match array_get([some(1)],0){ok(x){match x{some(n){let v=n@-1;} none{}}} err(k){}}",
+         "possible underflow"),
+        ("let a=[some(0),none];let b=if true{a}else{[0,0]}@;", "branches have different types"),
+        ("let a=fold i in range(2) with v=[some(0)]{[some(false)]}@;", "fold type changed"),
+        ("let x=@OarrayOptU(some(1));", "Oarray prefix is reserved"),
+    ]:
+        yield prefix + snippet + "}", message
+    for param, arg, message in [
+        ("option<u64>", "[some(0)]", "option argument mismatch"),
+        ("[option<u64>;1]", "[0]", "record argument mismatch"),
+        ("[option<u64>;1]", "[some(false)]", "record argument mismatch"),
+        ("result<option<u64>,u64>", "array_get([some(false)],0)", "result argument mismatch"),
+    ]:
+        yield f"fn f(a:{param})->unit{{}}fn main()->unit{{@f({arg})}}", message
+    yield ("record Item(v:option<u64>);fn main()->unit{"
+           "let r:result<Item,u64>=array_get([some(0)],0)@;}"), "binding type mismatch"
+    yield ("fn f(a:[option<bool>;4],b:[option<bool>;4],x:u64)->unit@{}"
+           "fn main()->unit{}"), "too many argument slots"
+    copies = "".join(f"let a{i}=a;" for i in range(7))
+    yield (prefix + "let a:[option<u64>;4]=[none,none,none,none];" + copies +
+           "let @extra=0;}"), "too many local slots (limit 64)"
+
+
 def rejections():
     # An @ marks the exact diagnostic byte, before any text is rewritten.
     constant = "expected constant array index (use array_get or array_set for dynamic access)"
@@ -526,8 +759,8 @@ def rejections():
         ("let a:[u64; @0]=[0];", "array length must be 1..8"),
         ("let a:[bool; @9]=[false];", "array length must be 1..8"),
         ("let a:[u64; @18446744073709551615]=[1];", "array length must be 1..8"),
-        ("let a:[@u8; 2]=[1,2];", "array element type must be u64, i64 or bool"),
-        ("let a:[@[u64;1]; 1]=[[1]];", "array element type must be u64, i64 or bool"),
+        ("let a:[@u8; 2]=[1,2];", "array element type must be u64, i64, bool or a scalar option"),
+        ("let a:[@[u64;1]; 1]=[[1]];", "array element type must be u64, i64, bool or a scalar option"),
         ("let a:[u64@, 1]=[1];", "expected ; before array length"),
         ("let a:[u64; @]=[1];", "expected constant expression"),
         ("let a:[u64; @unknown]=[1];", "unknown constant"),
@@ -539,9 +772,9 @@ def rejections():
         ("let a=[0,1,2,3,4,5,6,7,@8];", "array literal exceeds 8 elements"),
         ("let a=[true,@0];", "mixed array element types"),
         ("let a=[0,@false];", "mixed array element types"),
-        ("let a=[@[1]];", "array elements must be u64, i64 or bool"),
-        ('let a=[@"bytes"];', "array elements must be u64, i64 or bool"),
-        ("let a=[@array_get([0], 0)];", "array elements must be u64, i64 or bool"),
+        ("let a=[@[1]];", "array elements must be u64, i64, bool or a scalar option"),
+        ('let a=[@"bytes"];', "array elements must be u64, i64, bool or a scalar option"),
+        ("let a=[@array_get([0], 0)];", "array elements must be u64, i64, bool or a scalar option"),
         ("let a=[1 @2];", "expected , or ] in array literal"),
         ("let a=[1,2@;", "expected , or ] in array literal"),
         ("let a=[1,@,2];", "expected expression"),
@@ -666,6 +899,7 @@ def rejections():
         refused("// UTF-8 π\r\nfn main()->unit{" + snippet + "}", message)
     failures.extend(constant_rejections(constant, immutable))
     failures.extend(alias_rejections(constant))
+    failures.extend(option_rejections(constant, immutable))
     for snippet, message in failures:
         refused(snippet, message)
     for old, new, message in mutations:
@@ -677,9 +911,11 @@ def rejections():
 def limits():
     assert b"Usage: oarray" in lower(b"", args=("--help",))
     assert b"usage: oarray" in lower(b"", 2, args=("bad",))
-    records = b"".join(f"record R{i}(v:u64);".encode() for i in range(231))
-    assert lower(records + b"fn main()->unit{let a=[-1];let r=array_get(a,0);}")
-    assert b"too many records" in lower(records + b"record R231(v:u64);fn main()->unit{}", 2)
+    for limit, literal in [(231, "[-1]"), (216, "[some(0)]")]:
+        records = "".join(f"record R{i}(v:u64);" for i in range(limit))
+        main = f"fn main()->unit{{let a={literal};let r=array_get(a,0);}}"
+        assert lower((records + main).encode())
+        refused(records + f"record @R{limit}(v:u64);" + main, "too many records")
     assert b"oarray input exceeds 262144 tokens" in lower(b"(" * 262145, 2)
     # Exactly 8192 nominal parameters fit the discovery pass. Only the
     # emitted update helper needs another one. Check the second gate too.
@@ -698,13 +934,14 @@ def limits():
 
 applications()
 signed_arrays()
+option_arrays()
 matrix()
 pairs = constant_operators()
 index_aliases()
 constant_limits()
 count = rejections()
 limits()
-print(f"oarray passed 14 programs, all 108 slots, {pairs} constant expressions, "
+print(f"oarray passed 19 programs, all 138 slots, {pairs} constant expressions, "
       f"{count} rejections and limit checks")
 if EMULATOR:
     print("Both Linux targets executed. Both seeds produced identical images per target.")

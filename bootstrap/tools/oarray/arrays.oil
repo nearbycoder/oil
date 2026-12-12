@@ -1,8 +1,13 @@
-// Shapes 0..7, 8..15 and 16..23 are u64, bool and i64 arrays in
-// increasing length order. Slot 24 is a private signed result payload.
-// The final check sees only the records actually used by this program.
-const ShapeCount: u64 = 24;
+// The first three groups have eight lengths each (u64, bool, i64).
+// The next three have four (option<u64>, option<bool>, option<bytes>).
+// Four private result payloads follow, distinct even from length one.
+const ScalarShapes: u64 = 24;
+const ShapeCount: u64 = 36;
 const SignedPayload: u64 = ShapeCount;
+const TemplateCount: u64 = ShapeCount + 4;
+// Without option syntax, skip the twelve option arrays and three option
+// payloads. The signed payload then immediately follows the scalar arrays.
+const FirstBox: u64 = 4130732;
 const TypeName: u64 = 1;
 const OpenLiteral: u64 = 2;
 const CloseLiteral: u64 = 3;
@@ -11,9 +16,9 @@ const GetElement: u64 = 5;
 const SetElement: u64 = 6;
 const WithElement: u64 = 7; // plus the constant index
 const RemoveIndex: u64 = 15;
-const OpenSigned: u64 = 16;
-const CloseSigned: u64 = 17;
-const ReadSigned: u64 = 18;
+const OpenBox: u64 = 16;
+const CloseBox: u64 = 17;
+const ReadBox: u64 = 18;
 
 // Cell 117 is zero during the plain Oil check and one during discovery.
 // While the compiler evaluates a constant, remember which delimiter and
@@ -23,42 +28,69 @@ const ReadSlot: u64 = 3;
 const UpdateSlot: u64 = 4;
 const AliasInitializer: u64 = 5;
 
-fn width(shape: u64) -> u64 { 1 + shape % 8 }
+fn width(shape: u64) -> u64 {
+    if shape < ScalarShapes { 1 + shape % 8 } else { 1 + shape % 4 }
+}
 fn element(shape: u64) -> u64 {
-    if shape < 8 { 1 } else { if shape < 16 { 2 } else { 8 } }
+    if shape >= ShapeCount {
+        if shape == SignedPayload { 8 } else { add(16, sub(shape, SignedPayload)) }
+    } else { if shape >= ScalarShapes { add(17, sub(shape, ScalarShapes) / 4) } else {
+        if shape < 8 { 1 } else { if shape < 16 { 2 } else { 8 } }
+    } }
 }
 fn shape_id(ty: u64, count: u64) -> u64 {
-    add(if ty == 1 { 0 } else { if ty == 2 { 8 } else { 16 } }, sub(count, 1))
+    let base = if is_option(ty) { add(ScalarShapes, mul(sub(ty, 17), 4)) } else {
+        if ty == 1 { 0 } else { if ty == 2 { 8 } else { 16 } }
+    };
+    add(base, sub(count, 1))
 }
-fn signed_array(ty: u64) -> bool {
-    ty >= record_slot(16) && ty < record_slot(ShapeCount)
+fn box_shape(ty: u64) -> u64 {
+    if ty == 8 { SignedPayload } else { add(SignedPayload, option_payload(ty)) }
+}
+fn needs_box(ty: u64) -> bool { ty == 8 || is_option(ty) }
+fn box_type(shape: u64) -> u64 needs { native } {
+    record_slot(if shape == SignedPayload { cell(FirstBox) } else { shape })
+}
+fn template_count() -> u64 needs { native } {
+    if cell(FirstBox) == ShapeCount { TemplateCount } else { ScalarShapes + 1 }
+}
+fn is_box(ty: u64) -> bool needs { native } {
+    ty >= record_slot(cell(FirstBox)) && ty < record_slot(template_count())
+}
+fn is_array(ty: u64) -> bool needs { native } {
+    ty >= record_slot(0) && ty < record_slot(cell(FirstBox))
+}
+fn item_type_id(ty: u64) -> u64 needs { native } {
+    getn(field_slot(ty, 0), 1)
 }
 fn array_shape(ty: u64, at: u64) -> u64 needs { native, args, stdout } {
     let shape = sub(ty, record_slot(0)) / 34;
-    require(shape < ShapeCount && record_slot(shape) == ty, "expected an array", at);
+    require(shape < cell(FirstBox) && record_slot(shape) == ty, "expected an array", at);
     shape
 }
 
 // One edit per first token, with an exclusive token end. A forward call
 // may restart a body. Repeating the same edits and used bits is harmless.
 // The upper token table is free under the discovery token limit. Used
-// bits live in the absent import loader's workspace. Both shape and op
-// need five bits. Keep the used table below the renderer at 4130500.
+// bits live in the absent import loader's workspace. Each edit stores
+// six shape bits and five op bits. Used rows end before cell 4130600.
 fn edit_slot(t: u64) -> u64 { add(1100000, t) }
-fn used_slot(op: u64, shape: u64) -> u64 { add(4130000, add(mul(32, op), shape)) }
+fn used_slot(op: u64, shape: u64) -> u64 { add(4130000, add(mul(40, op), shape)) }
 fn edit(t: u64, end: u64, op: u64, shape: u64) -> unit needs { native } {
-    set(edit_slot(t), mul(end, 1024) | mul(op, 32) | shape);
+    set(edit_slot(t), mul(end, 2048) | mul(op, 64) | shape);
     if op == TypeName || op == OpenLiteral || (op >= GetElement && op < RemoveIndex) {
         set(used_slot(TypeName, shape), 1);
         set(used_slot(op, shape), 1);
-        if op == GetElement && element(shape) == 8 { set(used_slot(TypeName, SignedPayload), 1) }
+        if op == GetElement && needs_box(element(shape)) {
+            set(used_slot(TypeName, box_shape(element(shape))), 1)
+        }
     }
 }
 
 // One (declaration token, full u64) pair per live local in the unused
 // import area, after the renderer state and before the zero buffer.
 // A pair has the same value offset as a compiler constant descriptor.
-fn alias_slot(i: u64) -> u64 { add(4130504, mul(i, 2)) }
+fn alias_slot(i: u64) -> u64 { add(4130604, mul(i, 2)) }
 
 fn find_constant(name: u64) -> u64 needs { native } {
     let d = oil_find_constant(name);
@@ -137,7 +169,9 @@ fn array_constant(context: u64, limit: u64) -> u64 needs { native, args, stdout 
     // Check the complete expression at full width before encoding a shape
     // or field number. A write still takes priority over a bad read index.
     if context == ArrayLength {
-        require(n >= 1 && n <= limit, "array length must be 1..8", at)
+        require(n >= 1 && n <= limit, if limit == 4 {
+            "option array length must be 1..4"
+        } else { "array length must be 1..8" }, at)
     } else {
         if context == ReadSlot { must(!at_word("="), immutable_message()) };
         require(n < limit, "array index out of bounds", at)
@@ -185,16 +219,32 @@ fn array_error(message: bytes, off: u64) -> unit needs { native, args, stdout } 
     oil_stop(message, off)
 }
 
+// Reuse Oil's payload checks, including the ban on narrow and ranged
+// annotations. Only the three concrete native scalar options are inline.
+fn option_element() -> u64 needs { native, args, stdout } {
+    need("option");
+    need("<");
+    let start = cursor();
+    must(!at_word("["), "invalid option payload type");
+    let ty = oil_typename();
+    require(option_scalar(ty) && oil_plain_payload(start),
+        "invalid option payload type", sub(pos(start), 10000));
+    need(">");
+    add(16, ty)
+}
+
 fn typename() -> u64 needs { native, args, stdout } {
     if cell(117) == 0 || !at_word("[") { oil_typename() } else {
         let start = cursor();
         inc(5);
-        let ty = if eat("u64") { 1 } else { if eat("i64") { 8 } else {
-            must(eat("bool"), "array element type must be u64, i64 or bool");
-            2
-        } };
+        let ty = if at_word("option") { option_element() } else {
+            if eat("u64") { 1 } else { if eat("i64") { 8 } else {
+                must(eat("bool"), "array element type must be u64, i64, bool or a scalar option");
+                2
+            } }
+        };
         must(eat(";"), "expected ; before array length");
-        let n = array_constant(ArrayLength, 8);
+        let n = array_constant(ArrayLength, if is_option(ty) { 4 } else { 8 });
         let shape = shape_id(ty, n);
         edit(start, cursor(), TypeName, shape);
         set(70, 0);
@@ -209,37 +259,39 @@ fn plain_payload(start: u64) -> bool needs { native } {
     (cell(117) != 0 && is_at(start, "[")) || oil_plain_payload(start)
 }
 
-// Native Oil allows i64 in a record but not directly in a result. Give
-// result<i64, u64> a private one-field record, distinct from [i64; 1].
-// Keep both the error type and all other payload restrictions unchanged.
+// Native Oil allows signed and optional fields but neither directly in a
+// result. Only extend the success side with the exact u64 index error.
 fn payload_annotation(optional: bool) -> u64 needs { native, args, stdout } {
     let t = cursor();
-    if cell(117) != 0 && !optional && at_word("i64") && is_at(sub(t, 1), "<") &&
-        is_at(add(t, 1), ",") && is_at(add(t, 2), "u64") {
-        let ty = oil_typename();
-        edit(t, cursor(), TypeName, SignedPayload);
-        record_slot(SignedPayload)
+    if cell(117) != 0 && !optional && is_at(sub(t, 1), "<") &&
+        (at_word("option") || (at_word("i64") && is_at(add(t, 1), ","))) {
+        let ty = if at_word("option") { option_element() } else { oil_typename() };
+        require(at_word(",") && is_at(add(cursor(), 1), "u64"),
+            "invalid result payload type", sub(pos(t), 10000));
+        let shape = box_shape(ty);
+        edit(t, cursor(), TypeName, shape);
+        box_type(shape)
     } else { oil_payload_annotation(optional) }
 }
 
-// Propagate signed context into ok(value) and into array literals in
-// either result arm. The plain checker gets it from the record fields.
+// Supply the same expected type as the generated record field, so both
+// signed literals and bare none work inside constructors.
 fn special_call(t: u64) -> unit needs { native, args, stdout } {
     let expected = f(15);
     oil_special_call(t);
     if cell(117) != 0 && is_result(expected) && (is_at(t, "ok") || is_at(t, "err")) {
         let ty = payload_type(expected, is_at(t, "ok"));
-        if ty == record_slot(SignedPayload) { save(15, 8) };
-        if signed_array(ty) { save(15, ty) }
+        if is_box(ty) { save(15, item_type_id(ty)) };
+        if is_array(ty) { save(15, ty) }
     }
 }
 
 fn tagged_constructor(t: u64, ty: u64) -> unit needs { native, args, stdout } {
-    let box = record_slot(SignedPayload);
-    if cell(117) != 0 && f(15) == result_pair(box, 1) && is_at(t, "ok") {
-        require(ty == 8, "result payload type mismatch", sub(pos(add(t, 2)), 10000));
-        edit(add(t, 1), add(t, 2), OpenSigned, 0);
-        edit(cursor(), add(cursor(), 1), CloseSigned, 0);
+    let box = if is_result(f(15)) { payload_type(f(15), true) } else { 0 };
+    if cell(117) != 0 && is_box(box) && is_at(t, "ok") {
+        require(ty == item_type_id(box), "result payload type mismatch", sub(pos(add(t, 2)), 10000));
+        edit(add(t, 1), add(t, 2), OpenBox, box_shape(ty));
+        edit(cursor(), add(cursor(), 1), CloseBox, 0);
         result_type(box);
         oil_tagged_constructor(t, box)
     } else { oil_tagged_constructor(t, ty) }
@@ -250,9 +302,9 @@ fn tagged_constructor(t: u64, ty: u64) -> unit needs { native, args, stdout } {
 // normally without introducing extra locals or evaluating a call twice.
 fn read_name(t: u64) -> unit needs { native, args, stdout } {
     oil_read_name(t);
-    if cell(117) != 0 && cell(9) == record_slot(SignedPayload) {
-        edit(t, cursor(), ReadSigned, 0);
-        set(9, 8)
+    if cell(117) != 0 && is_box(cell(9)) {
+        edit(t, cursor(), ReadBox, 0);
+        set(9, item_type_id(cell(9)))
     }
 }
 
@@ -274,17 +326,19 @@ fn array_operand(expected: u64) -> unit needs { native, args, stdout } {
     expr(1, expected)
 }
 
-// Only the signed element context affects how Oil parses a decimal.
-// Forward it through a copy or checked operation to a literal receiver.
-fn receiver_context(op: u64, expected: u64) -> u64 {
+// Forward context through a copy or checked operation to its receiver.
+fn receiver_context(op: u64, expected: u64) -> u64 needs { native } {
     if op == OpenLiteral {
-        if signed_array(expected) || expected == record_slot(SignedPayload) { 8 } else { 0 }
+        // A fixed projection can also be the whole option expression.
+        if is_array(expected) || is_box(expected) { item_type_id(expected) } else {
+            if is_option(expected) { expected } else { 0 }
+        }
     } else {
         let ty = if op == WithElement { expected } else {
             if is_result(expected) { payload_type(expected, true) } else { 0 }
         };
-        if (op != SetElement && ty == record_slot(SignedPayload)) ||
-            (op != GetElement && signed_array(ty)) { ty } else { 0 }
+        if (op == WithElement && is_option(ty)) || (op != SetElement && is_box(ty)) ||
+            (op != GetElement && is_array(ty)) { ty } else { 0 }
     }
 }
 
@@ -296,10 +350,10 @@ fn prefix() -> unit needs { native, args, stdout } {
     // spare block slot 14, independent of annotations and nested lets.
     if cell(117) != 0 && cell(parent) == 11 { put(parent, 14, t) };
     // Native enum constructors normally parse a payload without context.
-    // A signed array variant can type a literal containing only positives.
+    // An array variant can type a literal beginning with none.
     if cell(117) != 0 && cell(parent) == 55 {
         let ty = getn(field_slot(getn(parent, 2), getn(parent, 3)), 1);
-        if signed_array(ty) { save(15, ty) }
+        if is_array(ty) { save(15, ty) }
     };
     if op == 0 { oil_prefix() } else {
         inc(5);
@@ -350,10 +404,10 @@ fn comparison_guard() -> unit needs { native } {
         let first = if reversed { start } else { add(op, 1) };
         let last = sub(if reversed { op } else { cursor() }, 1);
         let negative = f(6) == 8 && last == add(first, 1) && is_at(first, "-");
-        if cell(48) == name && (row / 32) & 31 == ReadIndex && row / 1024 == end &&
+        if cell(48) == name && (row / 64) & 31 == ReadIndex && row / 2048 == end &&
             (first == last || negative) && cell(1718790) == last {
             let bits = cell(1718791);
-            let bounds = field_bounds(sub(cell(49), variable(0)) / 7, row & 31);
+            let bounds = field_bounds(sub(cell(49), variable(0)) / 7, row & 63);
             split_guard(bounds, op, if f(6) == 8 { signed_key(bits) } else { bits }, reversed)
         }
     }
@@ -367,7 +421,8 @@ fn finish_array(ty: u64) -> unit needs { native } {
 fn literal_item() -> unit needs { native, args, stdout } {
     let at = sub(pos(f(6)), 10000);
     let ty = cell(9);
-    require(integer_type(ty) || ty == 2, "array elements must be u64, i64 or bool", at);
+    require(integer_type(ty) || ty == 2 || is_option(ty),
+        "array elements must be u64, i64, bool or a scalar option", at);
     if f(4) == 0 { save(3, ty) };
     // A later signed element can give earlier bare decimals their type.
     // Never reinterpret a computed unsigned value, constant or binding.
@@ -392,9 +447,11 @@ fn literal_item() -> unit needs { native, args, stdout } {
         finish_array(record_slot(shape))
     } else {
         must(comma, "expected , or ] in array literal");
-        must(n < 8, "array literal exceeds 8 elements");
+        if is_option(ty) {
+            must(n < 4, "option array literal exceeds 4 elements")
+        } else { must(n < 8, "array literal exceeds 8 elements") };
         save(4, n);
-        array_operand(if ty == 8 { 8 } else { 0 })
+        array_operand(ty)
     }
 }
 
@@ -405,7 +462,11 @@ fn array_argument(op: u64) -> unit needs { native, args, stdout } {
     let at = sub(pos(f(6)), 10000);
     if f(4) == 0 {
         let shape = array_shape(cell(9), at);
-        require(op != SetElement || width(shape) <= 7, "array_set result supports at most 7 elements", at);
+        if op == SetElement {
+            require(value_width(cell(9)) <= 7, if is_option(element(shape)) {
+                "array_set result supports at most 3 option elements"
+            } else { "array_set result supports at most 7 elements" }, at)
+        };
         save(3, shape);
         must(eat(","), "expected array index argument");
         let helper = if op == WithElement {
@@ -434,7 +495,8 @@ fn array_argument(op: u64) -> unit needs { native, args, stdout } {
             must(eat(")"), "expected ) after array operation");
             let array = record_slot(shape);
             finish_array(if op == WithElement { array } else {
-                let item = if element(shape) == 8 { record_slot(SignedPayload) } else { element(shape) };
+                let ty = element(shape);
+                let item = if needs_box(ty) { box_type(box_shape(ty)) } else { ty };
                 result_pair(if op == GetElement { item } else { array }, 1)
             })
         }

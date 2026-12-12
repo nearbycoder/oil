@@ -1,4 +1,4 @@
-const Rechecking: u64 = 4130503;
+const Rechecking: u64 = 4130603;
 
 // The checker is linked as a library. It never reads imports, runs the
 // submitted source, or opens an output file. Use ordinary stderr diagnostics.
@@ -33,24 +33,18 @@ fn reserved(t: u64) -> bool needs { native } {
 
 fn discover() -> u64 needs { native, args, stdout } {
     init_check();
-    // Register the 24 shapes and the signed payload before the user's tokens.
-    set(OutPos, Templates);
-    set(OutLimit, 4239998);
-    records(true);
-    set(5, add(cell(4), 1));
-    lex_span(Templates, cell(OutPos));
-    tok(cell(OutPos), 0, 0);
-    group_prefixes(cursor());
-    must(cell(97) == add(ShapeCount, 1) && cursor() == cell(4), "invalid array templates");
-    dec(4);
     lex();
     let first = cursor();
     require(sub(cell(4), first) <= 262144, "oarray input exceeds 262144 tokens", 0);
-    set(117, 1);
+    set(FirstBox, ScalarShapes);
     for i in range(sub(cell(4), first)) {
         let t = add(first, i);
         if kind(t) == 1 {
             require(!reserved(t), "Oarray prefix is reserved", sub(pos(t), 10000));
+            // With no imports, every option originates in an annotation
+            // or a some constructor. Bare local names do not enable either.
+            if (is_at(t, "option") && is_at(add(t, 1), "<")) ||
+                (is_at(t, "some") && is_at(add(t, 1), "(")) { set(FirstBox, ShapeCount) };
             if operation(t) != 0 {
                 require(is_at(add(t, 1), "(") && !is_at(sub(t, 1), "fn"),
                     "reserved array operation", sub(pos(t), 10000))
@@ -58,6 +52,20 @@ fn discover() -> u64 needs { native, args, stdout } {
         }
     };
     must(!at_word("use"), "oarray requires a single program without imports");
+    // Register templates after the input EOF. Their names remain live,
+    // but they never enter the input token range parsed and rendered below.
+    let end = cell(4);
+    set(OutPos, Templates);
+    set(OutLimit, 4239998);
+    records(true);
+    set(5, add(end, 1));
+    lex_span(Templates, cell(OutPos));
+    tok(cell(OutPos), 0, 0);
+    group_prefixes(cursor());
+    must(cell(97) == template_count() && cursor() == cell(4), "invalid array templates");
+    set(4, end);
+    set(5, first);
+    set(117, 1);
     group_prefixes(first);
     declarations(true);
     must(!at_word("model"), "oarray does not support models");
