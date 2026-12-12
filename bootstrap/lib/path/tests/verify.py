@@ -57,6 +57,7 @@ def main():
         probes = builds(directory, 'probe', [*library, 'tests/probe.oil'])
         spans = builds(directory, 'spans', [*library, 'tests/spans.oil'])
         library.append('normalize.oil')
+        bounds = builds(directory, 'bounds', [*library, 'tests/bounds.oil'])
         paths = builds(directory, 'paths', [*library, 'tests/paths.oil'])
         for cpu, command in probes.items():
             checks = compare(command, 'separator', cases.separators())
@@ -67,6 +68,7 @@ def main():
             checks += compare(command, 'index', cases.indices())
             if subprocess.check_output(spans[cpu], timeout=15) != b'bcd':
                 raise AssertionError('wrong copied span')
+            subprocess.run(bounds[cpu], timeout=15, check=True)
             checks += compare(paths[cpu], 'normalize', normalize.normalizations())
             print(f'{checks} lexical path comparisons passed on linux-{cpu}')
         if GUEST not in RUNNERS:

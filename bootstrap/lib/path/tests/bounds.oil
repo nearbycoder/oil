@@ -1,0 +1,53 @@
+fn path_must_fail(value: result, expected: u64) -> unit needs { native } {
+    match value {
+        ok(n) { let unused = fault("unexpected path", n); }
+        err(code) {
+            if code != expected { let unused = fault("wrong error", code); }
+        }
+    }
+}
+
+fn path_must_fit(value: result, expected: u64) -> unit needs { native } {
+    match value {
+        ok(n) {
+            if n != expected { let unused = fault("wrong width", n); }
+        }
+        err(code) { let unused = fault("path failed", code); }
+    }
+}
+
+fn main() -> unit needs { native } {
+    let max = 18446744073709551615;
+    let end = 4194304;
+    let width = path_workspace();
+    let last = wrap_sub(end, width);
+    let first = put_cell(0, 888);
+    let overlap = put_cell(wrap_sub(width, 1), 888);
+    let final = put_cell(4194303, 888);
+    path_must_fail(path_normalize("x", false, 0, 0, 1), 4);
+    path_must_fail(path_normalize("x", false, 0, wrap_sub(width, 1), 1), 4);
+    path_must_fail(path_normalize("x", false, 1, 0, 2), 4);
+    path_must_fail(path_normalize("x", false, last, 4194303, 1), 4);
+    path_must_fail(path_normalize("x", false, wrap_add(last, 1), 0, 1), 4);
+    path_must_fail(path_normalize("x", false, max, 0, 1), 4);
+    path_must_fail(path_normalize("x", false, 0, max, 1), 4);
+    path_must_fail(path_normalize("x", false, 0, 4194303, 2), 4);
+    path_must_fail(path_normalize("x", false, 0, width, max), 4);
+    if cell(0) != 888 || cell(wrap_sub(width, 1)) != 888 || cell(4194303) != 888 {
+        let unused = fault("overlap touched output", 0);
+    };
+    path_must_fail(path_normalize("x", false, 0, end, 0), 4);
+    for j in range(20) { path_store(j, 999) };
+    path_must_fail(path_normalize("lengthy", false, last, 1, 6), 4);
+    path_must_fail(path_normalize("//host", true, last, 1, 6), 2);
+    path_must_fail(path_normalize("//h/s", true, last, 1, 5), 4);
+    for j in range(20) {
+        if cell(j) != 999 { let unused = fault("partial output", j); }
+    };
+    path_must_fit(path_normalize("folder/../x", false, last, 0, 1), 1);
+    if cell(0) != 120 || cell(1) != 999 { let unused = fault("min destination", 0); };
+    path_must_fit(path_normalize("x/./a/..", true, 0, 4194303, 1), 1);
+    if cell(4194303) != 120 { let unused = fault("max destination", 0); };
+    path_must_fit(path_normalize("", false, 0, width, 1), 1);
+    if cell(width) != 46 { let unused = fault("adjacent destination", 0); }
+}
