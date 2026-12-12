@@ -54,6 +54,31 @@ def properties():
 def cases():
     source, expected = properties()
     yield "properties", source, expected, 0
+    # Both actual arguments must run once, in order, even when their
+    # ranges are exact. Keep ordinary calls for near matches.
+    yield "forwarded", """
+        fn main()->unit needs{stdout}{
+            let high=18446744073709551615;
+            print(diff(left(),right()));
+            print(sum(high,1));
+            print(product(high,high));
+            print(up(high,1));
+            print(down(0,1));
+            print(reverse(3,9));
+            print(twice(4,5));
+            print(noisy(2,3))
+        }
+        fn left()->u64[9..=9] needs{stdout}{print("left");9}
+        fn right()->u64[3..=3] needs{stdout}{print("right");3}
+        fn diff(a:u64,b:u64)->u64{wrap_sub(a,b)}
+        fn sum(a:u64,b:u64)->u64{wrap_add(a,b)}
+        fn product(a:u64,b:u64)->u64{wrap_mul(a,b)}
+        fn up(a:u64,b:u64)->u64{sat_add(a,b)}
+        fn down(a:u64,b:u64)->u64{sat_sub(a,b)}
+        fn reverse(a:u64,b:u64)->u64{wrap_sub(b,a)}
+        fn twice(a:u64,b:u64)->u64{wrap_add(a,a)}
+        fn noisy(a:u64,b:u64)->u64 needs{stdout}{print("body");wrap_add(a,b)}
+    """, f"left\nright\n6\n0\n1\n{MASK}\n0\n6\n8\nbody\n5\n".encode(), 0
     yield "branches", (HERE / "branches.oil").read_text(), (
         b"10\n20\n30\n40\n50\n60\n123456789\n70\n80\n90\n100\n110\n400\n7\n41\n42\n43\n44\n"
     ), 0
@@ -74,9 +99,15 @@ def invalid(directory, compiler):
         ("let x=fold i in range(3) with x=0{x+1};", b"addition overflow"),
         ("if 1==true{};", b"operator type mismatch"),
         ("if cell(0)==0{};", b"missing effect"),
+        ("let n=sum(1,2);", b"missing effect"),
+        ("let n=diff(2,0);", b"argument outside declared range"),
     ]:
         source = directory / "invalid.oil"
-        source.write_text("fn main()->unit{" + text + "}")
+        source.write_text(
+            "fn sum(a:u64,b:u64)->u64 needs{stdout}{wrap_add(a,b)}"
+            "fn diff(a:u64,b:u64[1..=9])->u64{wrap_sub(a,b)}"
+            "fn main()->unit{" + text + "}"
+        )
         proc = subprocess.run([compiler, "check", source], capture_output=True, timeout=5)
         assert proc.returncode == 2 and reason in proc.stderr, (text, proc)
 
@@ -91,7 +122,10 @@ def check_sizes(directory, compiler, arch):
     # runtime and ELF headers do not decide the instruction budget.
     def size(name, body):
         source = directory / f"{name}.oil"
-        source.write_text("fn f(a:u64)->u64 needs{native}{" + body + "}fn main()->unit{}")
+        source.write_text(
+            "fn sum(x:u64,y:u64)->u64{wrap_add(x,y)}"
+            "fn f(a:u64)->u64 needs{native}{" + body + "}fn main()->unit{}"
+        )
         image = directory / f"{name}-{arch}"
         build([compiler], source, arch, image)
         return image.stat().st_size
@@ -100,6 +134,7 @@ def check_sizes(directory, compiler, arch):
     for name, expression, limit in [
         ("branch", "if a<127{1}else{2}", 25 if arch == "x64" else 24),
         ("add", "wrap_add(a,11)", 4),
+        ("forwarded-add", "sum(a,11)", 4),
         ("load", "cell(4095)", 4),
     ]:
         delta = size(name, expression) - base

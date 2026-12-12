@@ -675,7 +675,9 @@ fn name_bucket(name: u64) -> u64 needs { native } {
 }
 
 // Descriptors contain name token, address, packed parameter types, result,
-// required effects, arity and the next descriptor in the same bucket.
+// required effects, packed arity and the next descriptor in the same bucket.
+// Arity uses one byte each for arguments and extra stack slots. The high
+// bits optionally identify a forwarded arithmetic primitive by token.
 fn fnbase(id: u64) -> u64 {
     wrap_add(1600000, wrap_mul(id, 7))
 }
@@ -1834,7 +1836,7 @@ fn plan(prev: u64, d: u64, on_error: bool) -> u64 needs { native, args, stdout }
     });
     // Slots 3..66 hold all 32 steps. Slot 67 counts extra argument
     // words needed only if a recovery takes a multiword error.
-    put(base, 67, if on_error { getn(d, 5) / 256 } else {
+    put(base, 67, if on_error { (getn(d, 5) / 256) & 255 } else {
         if prev == 0 { 0 } else { getn(prev, 67) }
     });
     base
@@ -2231,6 +2233,7 @@ fn header() -> unit needs { native, args, stdout } {
     let arity = put_cell(wrap_add(root, 5), wrap_add(n, wrap_mul(wrap_sub(words, n), 256)));
     let low = put_cell(wrap_add(root, 6), cell(70));
     let high = put_cell(wrap_add(root, 7), cell(71));
+    let body = put_cell(wrap_add(root, 8), wrap_add(cell(5), 1));
     prologue();
     block(ret)
 }
@@ -3128,14 +3131,17 @@ fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout 
     if ret == 6 && is_at(f(2), "packed_slice") {
         require(f(8) <= 33554432 && cell(17) <= sub(33554432, f(8)), "slice outside workspace", at)
     };
-    if getn(d, 1) == 0 {
-        must(inline_call(f(2)), "unknown intrinsic")
+    // Argument evaluation, type, range and capability checks are unchanged.
+    // A forwarding call now shares the primitive's operand selection.
+    if getn(d, 1) == 0 || slots >= 65536 {
+        let primitive = if slots >= 65536 { slots / 65536 } else { f(2) };
+        must(inline_call(primitive), "unknown intrinsic")
     } else {
         if f(4) != 0 {
             push_value()
         };
         jump(getn(d, 1), true);
-        discard(add(f(4), slots / 256))
+        discard(add(f(4), (slots / 256) & 255))
     };
     result_type(if ret >= 10 && ret < 14 { substitution(ret) } else {
         if ret >= 512 && ret < 262144 { resolve_pair(ret) } else { ret }
@@ -3888,6 +3894,20 @@ fn other_step(s: u64) -> unit needs { native, args, stdout } {
     }
 }
 
+// Match the entire checked body, from the first token through the closing
+// brace. Both parameters must be passed once, unchanged and in order.
+// The parameter bindings are still live after leaving the body block.
+fn forwarded_arithmetic(first: u64) -> u64 needs { native } {
+    if cursor() == add(first, 7) &&
+        (is_at(first, "wrap_add") || is_at(first, "wrap_sub") || is_at(first, "wrap_mul") ||
+         is_at(first, "sat_add") || is_at(first, "sat_sub")) &&
+        is_at(add(first, 1), "(") && same(add(first, 2), cell(variable(0))) &&
+        is_at(add(first, 3), ",") && same(add(first, 4), cell(variable(1))) &&
+        is_at(add(first, 5), ")") {
+        first
+    } else { 0 }
+}
+
 fn finish_body() -> unit needs { native, args, stdout } {
     let root = cell(8);
     let name = cell(wrap_add(root, 1));
@@ -3897,7 +3917,10 @@ fn finish_body() -> unit needs { native, args, stdout } {
             reject_body("return outside declared range", wrap_sub(pos(name), 10000))
         } else {
             epilogue();
-            register(name, cell(wrap_add(root, 2)), cell(wrap_add(root, 3)), ret, cell(10), cell(wrap_add(root, 5)));
+            let params = cell(wrap_add(root, 3));
+            let slots = cell(wrap_add(root, 5));
+            let tag = if params == 11 && ret == 1 { forwarded_arithmetic(cell(wrap_add(root, 8))) } else { 0 };
+            register(name, cell(wrap_add(root, 2)), params, ret, cell(10), slots | wrap_mul(tag, 65536));
             let done = put_cell(8, 0);
         }
     }
