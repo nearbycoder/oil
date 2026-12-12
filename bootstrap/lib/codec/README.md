@@ -154,6 +154,16 @@ including 24-bit values at unaligned offsets. Use
 Set `big` for big-endian order. Widths outside 1–4 fail with code 1.
 Values too wide for the requested field fail with code 6 without writing.
 
+For any width from 1 to 8 bytes, use
+`codec_int_write(value, dst, width, big, signed)` and
+`codec_int_read(src, width, big, signed, dst)`. Both return the number
+of wire bytes on success. Use `signed = true` for two's-complement
+values represented as 64-bit patterns. The read operation sign-extends
+or zero-extends into **eight** separate destination bytes. Recover all
+64 bits with `packed_word(dst)`. Writes check the selected signed or
+unsigned range before changing the destination. For example, a signed
+one-byte field accepts 127 and the bit pattern for −128, but rejects 128.
+
 ## Stored zlib streams
 
 Combine [wire.oil](wire.oil), [checksum.oil](checksum.oil) and

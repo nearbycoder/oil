@@ -66,6 +66,7 @@ def main():
         vectors.adler_vectors(v)
         vectors.crc_vectors(v)
         vectors.wire_vectors(v)
+        vectors.int_vectors(v)
         vectors.zlib_vectors(v)
         dispatch, cases = v.build(folder)
         libs = ["common.oil", "hex.oil", "base64.oil", "base64-table.oil", "base32.oil", "percent.oil", "varint.oil",

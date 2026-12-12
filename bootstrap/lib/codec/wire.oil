@@ -1,25 +1,51 @@
-// Read or write one unsigned 8-, 16-, 24- or 32-bit field. Exactly width
-// bytes must be available. The wire order may differ from the machine's.
-fn codec_u32_read(src: u64, width: u64, big: bool) -> result needs { native } {
-    if width == 0 || width > 4 || !codec_span(src, width) { err(1) } else {
-        let value = fold i in range(width) with bits = 0 {
-            let offset = if big { i } else { wrap_sub(wrap_sub(width, i), 1) };
-            wrap_mul(bits, 256) | packed_get(wrap_add(src, offset))
-        };
-        ok(value & 4294967295)
+// Unsigned values and signed two's-complement bit patterns use the same
+// wire order. Start with the sign extension and shift the field into it.
+fn codec_int_bits(src: u64, width: u64, big: bool, signed: bool) -> u64 needs { native } {
+    let top = if big { src } else { wrap_add(src, wrap_sub(width, 1)) };
+    let fill = if signed && packed_get(top) >= 128 { 18446744073709551615 } else { 0 };
+    fold i in range(width) with bits = fill {
+        let offset = if big { i } else { wrap_sub(wrap_sub(width, i), 1) };
+        wrap_mul(bits, 256) | packed_get(wrap_add(src, offset))
     }
 }
 
-fn codec_u32_write(value: u64, dst: u64, width: u64, big: bool) -> result needs { native } {
-    if width == 0 || width > 4 || !codec_span(dst, width) { err(1) } else {
-        let bits = wrap_sub(64, leading_zeros(value));
+fn codec_int_write(value: u64, dst: u64, width: u64, big: bool, signed: bool) -> result needs { native } {
+    if width == 0 || width > 8 || !codec_span(dst, width) { err(1) } else {
+        // Count the bits below the leading run of zeros or sign bits.
+        let magnitude = if signed && value >= 9223372036854775808 {
+            value ^ 18446744073709551615
+        } else { value };
+        let bits = wrap_sub(if signed { 65 } else { 64 }, leading_zeros(magnitude));
         if bits > wrap_mul(width, 8) { err(6) } else {
             let rest = fold i in range(width) with remaining = value {
                 let offset = if big { wrap_sub(wrap_sub(width, i), 1) } else { i };
                 let placed = packed_set(wrap_add(dst, offset), remaining & 255);
                 remaining / 256
             };
-            ok(width & 7)
+            ok(width & 15)
         }
     }
+}
+
+// A tagged result cannot hold all 64 bits. Write one little-endian word
+// for packed_word(dst), returning the number of wire bytes consumed.
+fn codec_int_read(src: u64, width: u64, big: bool, signed: bool, dst: u64) -> result needs { native } {
+    let status = codec_buffers(src, width, dst, 8);
+    if width == 0 || width > 8 { err(1) } else {
+        if status != 0 { err(status & 7) } else {
+            let value = codec_int_bits(src, width, big, signed);
+            let saved = codec_int_write(value, dst, 8, false, false);
+            ok(width & 15)
+        }
+    }
+}
+
+// Narrow unsigned entry points keep the direct value result.
+fn codec_u32_read(src: u64, width: u64, big: bool) -> result needs { native } {
+    if width == 0 || width > 4 || !codec_span(src, width) { err(1) }
+    else { ok(codec_int_bits(src, width, big, false) & 4294967295) }
+}
+
+fn codec_u32_write(value: u64, dst: u64, width: u64, big: bool) -> result needs { native } {
+    if width > 4 { err(1) } else { codec_int_write(value, dst, width, big, false) }
 }

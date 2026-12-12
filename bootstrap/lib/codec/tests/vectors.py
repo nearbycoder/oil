@@ -284,3 +284,31 @@ def zlib_vectors(v):
         v.valid("codec_zlib_store(s,n,d,c)", raw, stored(raw))
     v.case("codec_zlib_store(0,1,0,20)", b"", 3)
     v.case("codec_zlib_store(0,0,33554432,1)", b"", 1)
+
+
+def int_vectors(v):
+    rng = random.Random(0x1A7)
+    for order in ("big", "little"):
+        for signed in (False, True):
+            flags = f"{str(order == 'big').lower()},{str(signed).lower()}"
+            put = f"int_write_test(s,n,d,c,{flags})"
+            get = f"int_read_test(s,n,d,c,{flags})"
+            for width in range(1, 9):
+                limit = 1 << (8 * width - signed)
+                lo = -limit if signed else 0
+                values = [lo, lo + 1, 0, 1, limit - 2, limit - 1]
+                if signed:
+                    values.extend([-1, -2])
+                values.extend(rng.randrange(lo, limit) for _ in range(64))
+                for x in values:
+                    raw = x.to_bytes(8, "little", signed=signed)
+                    wire = x.to_bytes(width, order, signed=signed)
+                    v.valid(put, bytes([width]) + raw, wire)
+                    v.valid(get, wire, raw)
+                if width < 8:
+                    for x in (lo - 1, limit):
+                        raw = (x % (1 << 64)).to_bytes(8, "little")
+                        v.case(put, bytes([width]) + raw, 6, width)
+            for width in (0, 9):
+                v.case(get, bytes(width), 1, 8)
+                v.case(put, bytes([width]) + bytes(8), 1, 9)

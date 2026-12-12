@@ -43,3 +43,19 @@ fn wire_test(src: u64, n: u64, dst: u64, cap: u64, big: bool) -> result needs { 
         }
     }
 }
+
+fn int_write_test(src: u64, n: u64, dst: u64, cap: u64, big: bool, signed: bool) -> result needs { native } {
+    let width = packed_get(src);
+    if n != 9 || width > cap { err(2) } else {
+        codec_int_write(packed_word(wrap_add(src, 1)), dst, width, big, signed)
+    }
+}
+
+fn int_read_test(src: u64, n: u64, dst: u64, cap: u64, big: bool, signed: bool) -> result needs { native } {
+    if cap < 8 { err(2) } else {
+        match codec_int_read(src, n, big, signed, dst) {
+            ok(width) { if width == n { ok(8) } else { err(98) } }
+            err(code) { err(code) }
+        }
+    }
+}
