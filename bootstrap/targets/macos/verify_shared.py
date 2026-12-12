@@ -1,5 +1,6 @@
 """Compare the Darwin backend against the standard Linux backend."""
 from pathlib import Path
+import os
 import runpy
 import struct
 import subprocess
@@ -8,6 +9,14 @@ import json
 import shutil
 
 from verify import expect, verify_image, verify_sha, verify_tampering
+
+
+def probe_environment():
+    # Preserve loader settings for the emulator while making absent names
+    # and case sensitivity independent of the user's shell.
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("OIL_TEST_")}
+    env.update(OIL_TEST_AB="longer", OIL_TEST_A="a=b λ", OIL_TEST_EMPTY="")
+    return env
 
 
 def branch(start, end, link=False):
@@ -44,7 +53,7 @@ def route_io(image, end, mode):
 
 
 def execute(tmp, runner, image, args=(), data=b"", mode="normal"):
-    # Run the exact entry code with the Darwin main(argc, argv) calling
+    # Run the exact entry code with the Darwin main(argc, argv, envp) calling
     # convention inside a disposable Linux ARM64 executable.
     end, constants = verify_image(image)
     base, entry, function = 0x400000, 192, 1024
@@ -59,6 +68,7 @@ def execute(tmp, runner, image, args=(), data=b"", mode="normal"):
     # markers and x29 with the entry sp. Fail with 254 on any corruption,
     # including when process_exit unwinds a nested call.
     words = [0xF94003E0, 0x910023E1, 0xD2800011, 0x910003FD]
+    words += [0x8B000C22, 0x91002042]  # x2 = argv + 8 * (argc + 1)
     for reg in range(18, 29):
         words.append(0xD2800000 | (reg << 5) | reg)
     words.append(branch(entry + 4 * len(words), function, True))
@@ -72,7 +82,8 @@ def execute(tmp, runner, image, args=(), data=b"", mode="normal"):
     path = tmp / "arm-main"
     path.write_bytes(test)
     path.chmod(0o700)
-    return subprocess.run([*runner, path, *args], input=data, capture_output=True, timeout=10)
+    return subprocess.run([*runner, path, *args], input=data, capture_output=True,
+                          env=probe_environment(), timeout=10)
 
 
 def verify_checks(tmp, seed, command):
@@ -169,6 +180,13 @@ def verify(tmp, arch, runner):
         (b'fn main()->unit needs{native,args}{process_exit(argc())}', 3,
          ("alpha", "", "two words")),
         (b'fn main()->unit needs{native,args}{process_exit(len(arg(0)))}', 0),
+        (Path("../../tests/input/environment.oil").read_bytes(), 0,
+         ("OIL_TEST_AB", "OIL_TEST_", "oil_test_a", "OIL_TEST_A=a", "OIL_TEST_UNKNOWN"),
+         b"present=longer\nabsent=\nabsent=\nabsent=\nabsent=\n"
+         b"present=a=b \xce\xbb\npresent=\nabsent=\nabsent=\n"),
+        (b'fn main()->unit needs{env,stdout}{let value=env("OIL_TEST_A");'
+         b'if has_env("OIL_TEST_EMPTY"){print(value);print(len(env("OIL_TEST_EMPTY")))}}',
+         0, (), b"a=b \xce\xbb\n0\n"),
         (b'fn main()->unit needs{native,args}{process_exit(len(arg(1)))}', 4,
          ("one", "💧")),
         (b'fn main()->unit needs{native,args}{process_exit(if equal(arg(0),"a b"){8}else{0})}',
@@ -298,7 +316,8 @@ def verify(tmp, arch, runner):
         native = tmp / f"reference-{arch}-{i}"
         apple = tmp / f"target-{arch}-{i}"
         subprocess.run([*seed, "build", src, "-o", native], check=True, timeout=10)
-        oracle = subprocess.run([*runner, native, *args], input=data, capture_output=True, timeout=10)
+        oracle = subprocess.run([*runner, native, *args], input=data, capture_output=True,
+                                env=probe_environment(), timeout=10)
         expect((oracle.returncode, oracle.stdout, oracle.stderr), (expected, stdout, stderr))
         subprocess.run([*command, src, "-o", apple], check=True, timeout=10)
         image = apple.read_bytes()
@@ -413,6 +432,10 @@ def verify(tmp, arch, runner):
         b'fn main()->unit needs{stdout}{let x=emit_byte(0);}',
         b'fn main()->unit{let bad=arg(1);}',
         b'fn main()->unit{let bad=argc();}',
+        b'fn main()->unit needs{args}{let bad=env("OIL_TEST_A");}',
+        b'fn main()->unit needs{args}{let bad=has_env("OIL_TEST_A");}',
+        b'fn main()->unit needs{env}{let bad=env(9);}',
+        b'fn main()->unit needs{env}{let bad=has_env(true);}',
         b'fn main()->unit needs{args}{let bad=arg(true);}',
         b'fn main()->unit{let bad=len(5);}',
         b'fn main()->unit{let bad="\\z";}',

@@ -1,9 +1,10 @@
-// The system enters _main with argc in w0 and argv in x1. Preserve the
+// The system enters _main with argc in w0, argv in x1 and envp in x2. Preserve the
 // caller's frame and every callee-saved register used by our runtime.
 // A nested process_exit unwinds directly to the saved stack pointer.
 fn darwin_entry() -> unit needs { native, args, stdout } {
     code("fd7bbfa9fd030091fb73bfa9f96bbfa9f763bfa9");
     code("fc030091fb0301aa1a0400715a239f1a"); // x28 = sp, x27 = argv, w26 = max(argc - 1, 0)
+    code("f90302aa"); // x25 = initial environment vector
     set(54, pc());
     word(0); // ADR x24, __bss
     set(15, branch(true));
@@ -231,6 +232,21 @@ fn darwin_scans() -> unit needs { native, args, stdout } {
     darwin_scan("packed_count", "430300541f0003eb080300545ffc03f1c8020054e30318aa6300008b000080d2400c014e3f4000f1230100546104c13c218c206e2104096f21b8314e243c010e0000048b214000d1f7ffff17c10000b4641440389f00026b0014809a210400d1fbffff17c0035fd6")
 }
 
+// Compare a nonempty name against entries in the initial envp vector.
+// x6 selects presence (1) or the value pointer (0). An exact match must
+// end at '=' in the entry and cannot contain '=' in the requested name.
+fn darwin_environment(empty: u64) -> unit needs { native, args, stdout } {
+    let present = builtin_type("has_env", 3, 2, 256, pc());
+    code("e00340f9260080d203000014");
+    let value = builtin_type("env", 3, 3, 256, pc());
+    code("e00340f9060080d2");
+    code("0100403981020034e10319aa410200b4228440f8020200b4e30300aa"); // reject empty, walk x25
+    code("64144038e40000349ff4007160010054451440389f00056b40ffff54f6ffff17");
+    code("441440389ff4007161feff54df0000f14000869ac0035fd6"); // return value or true
+    code("660000b4000080d2c0035fd6"); // has_env miss returns false
+    jump(empty, false) // env miss shares arg's empty string
+}
+
 fn darwin_runtime() -> unit needs { native, args, stdout } {
     darwin_entry();
     darwin_write();
@@ -253,9 +269,11 @@ fn darwin_runtime() -> unit needs { native, args, stdout } {
     // arguments share a real empty string in the read-only constant pool.
     let arity = builtin_type("arg", 1, 3, 8, pc());
     code("e00340f91f001aeb82000054600f008b000440f9c0035fd6");
+    let empty = pc();
     literal_address();
     constant_byte(0);
     code("c0035fd6");
+    darwin_environment(empty);
     // These pure AArch64 byte primitives share the Linux calling convention.
     builtin("len", 3, 1, 0, "", "020080d2036862386300003442040091fdffff17e00302aa");
     builtin("equal", 33, 2, 0, "", "02144038231440385f00036b8100005482ffff35200080d202000014000080d2");

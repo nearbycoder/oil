@@ -21,6 +21,7 @@ seed=../../seeds/oil-linux-x64
   sha256.oil image.oil runtime.oil macho.oil -o "$build/oil-macos"
 "$build/oil-macos" hello.oil -o "$build/hello"
 "$build/oil-macos" args.oil -o "$build/args"
+"$build/oil-macos" ../../tests/input/environment.oil -o "$build/environment"
 "$build/oil-macos" mirror.oil -o "$build/mirror"
 "$build/oil-macos" stream.oil -o "$build/stream"
 "$build/oil-macos" packed-stream.oil -o "$build/packed-stream"
@@ -66,6 +67,7 @@ loops, folds and conditionals share the bootstrap language rules.
 | `read_cells(start, count)` with 1 to 4,096 bytes, returning `ok(n)` or `err(errno)` | `native, stdin` |
 | `read_byte` with EOF sentinel 256 | `native, stdin` |
 | `argc`, `arg` excluding the executable name | `args` |
+| `env(name)`, `has_env(name)` from the initial environment | `env` |
 | `bytes_to_cells`, `bytes_from_cells`, `bytes_remaining` | `native` |
 | `packed_read` with short reads and EOF | `native, stdin` |
 | `packed_write` with interrupted and short writes retried | `native, stdout` |
@@ -79,6 +81,14 @@ loops, folds and conditionals share the bootstrap language rules.
 | `fault_status(message, value, code)` writes to stderr and exits with `code & 255` | `native` |
 | `process_exit` with the low eight bits of the status | `native` |
 | `is_arm64`, `len`, `equal`, `byte_or`, wrapping and saturating arithmetic, bit counts | None |
+
+Environment calls scan the `envp` vector supplied at startup. A match
+requires a nonempty, case-sensitive key without `=`. A missing or invalid
+key produces empty bytes and false. An empty value produces empty bytes
+and true. Lookup uses no snapshot space. To test this separately on a
+Mac, run the [environment example](../../tests/input/environment.oil)
+with `OIL_TEST_A='a=b' OIL_TEST_EMPTY='' ./environment`. Expect
+`present=a=b`, `present=`, then two `absent=` lines.
 
 The packed byte view aliases the same 32 MiB of cells in little-endian
 order. Unaligned word loads and overlapping byte copies are supported.
