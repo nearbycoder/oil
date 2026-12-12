@@ -125,7 +125,15 @@ def verify(tmp, arch, runner):
          b'print(cell(4194303))}err(e){process_exit(2)}}}', 0, (), b"3\n0\n255\n888\n", b"\0\xff!"),
         (b'fn main()->unit needs{native,stdin}{match read_cells(0,4096){'
          b'ok(n){process_exit(n)}err(e){process_exit(e)}}}', 0),
+        (b'fn main()->unit needs{native,stdout}{let x=put_cell(4194303,511);'
+         b'let done=write_cells(4194302,2);process_exit(done)}', 0, (), b"\0\xff"),
+        (b'fn main()->unit needs{native,stdout}{let done=write_cells(4194304,0);}', 0),
+        (b'fn main()->unit needs{native,stdout}{let done=write_cells(4194303,2);}', 2),
+        (b'fn main()->unit needs{native,stdout}{let done=write_cells(0,4097);}', 2),
+        (b'fn main()->unit needs{native,stdout}{let done=write_cells(18446744073709551615,1);}', 2),
     ]
+    for data in (b"", bytes(range(256)) * 16, bytes(range(256)) * 33 + b"\0"):
+        cases.append((Path("stream.oil").read_bytes(), 0, (), data, data))
     for start, count in [(0, 0), (0, 4097), (4194304, 1), (2**64 - 1, 2), (1, 2**64 - 1)]:
         cases.append((f'fn main()->unit needs{{native,stdin}}{{match read_cells({start},{count})'
                       '{ok(n){process_exit(n)}err(e){process_exit(e)}}}'.encode(), 22))
@@ -183,6 +191,8 @@ def verify(tmp, arch, runner):
         b'fn main()->unit needs{stdout}{print("',
         b'fn main()->unit needs{stdout}{print("\\x00")}',
         b'fn main()->unit needs{stdout}{print("\0")}',
+        b'fn main()->unit needs{native}{let n=write_cells(0,2);}',
+        b'fn main()->unit needs{stdout}{let n=write_cells(0,2);}',
         b'fn main()->unit needs{native}{let n=read_cells(0,8);}',
         b'fn main()->unit needs{stdin}{let n=read_cells(0,8);}',
         b'fn main()->unit{let x=cell(0);}',

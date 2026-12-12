@@ -71,6 +71,19 @@ fn darwin_read_cells() -> unit needs { native, args, stdout } {
         "e10300b43f0440f1a80300540908a0d2290101cb1f0009eb28030054090f008bea0301aaff0740d1000080d2e1030091e2030aaa700080d2011000d442010054030080d27f0000eba2000054e46b6338247923f863040091fbffff1700f87fd3050000141f1000f100feff540000008b00040091ff074091c0035fd6a00580d2")
 }
 
+// Validate (start, count), save the link register and pack the low
+// bytes into a 4096-byte page. The shared write loop pops its own
+// scratch space on success, leaving only the page and frame to release.
+fn darwin_write_cells() -> unit needs { native, args, stdout } {
+    let writer = builtin_type("write_cells", 11, 1, 5, pc());
+    code("e00b40f9ea0340f95f0540f1e80200540208a0d242000acb1f0002eb68020054");
+    code("fd7bbfa9fd030091ff0740d1030f008b020080d25f000aeba2000054");
+    code("64844038e46b223842040091fbffff17e90300910b0080d2ff8300d1");
+    jump(cell(53), true);
+    code("ff074091fd7bc1a8c0035fd6");
+    jump(cell(44), false)
+}
+
 // x24 points at the zero-initialized workspace. Check the full u64
 // index before scaling by eight, including when indexing the last cell.
 fn darwin_cells() -> unit needs { native, args, stdout } {
@@ -88,6 +101,7 @@ fn darwin_runtime() -> unit needs { native, args, stdout } {
     darwin_cells();
     darwin_read_byte();
     darwin_read_cells();
+    darwin_write_cells();
     darwin_number("write1", false);
     darwin_number("print1", true);
     darwin_string("write3", false);

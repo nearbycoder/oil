@@ -1,0 +1,15 @@
+// Copy stdin to stdout until EOF. Reads may fill only part of the page.
+fn main() -> unit needs { native, stdin, stdout } {
+    while cell(4096) == 0 {
+        match read_cells(0, 4096) {
+            ok(count) {
+                if count == 0 {
+                    let done = put_cell(4096, 1);
+                } else {
+                    let sent = write_cells(0, count);
+                }
+            }
+            err(code) { process_exit(2) }
+        }
+    }
+}

@@ -21,6 +21,7 @@ seed=../../seeds/oil-linux-x64
   sha256.oil image.oil runtime.oil macho.oil -o "$build/oil-macos"
 "$build/oil-macos" hello.oil -o "$build/hello"
 "$build/oil-macos" mirror.oil -o "$build/mirror"
+"$build/oil-macos" stream.oil -o "$build/stream"
 ```
 
 [The preparation step](prepare.oil) selects complete declarations from
@@ -34,13 +35,15 @@ refuses to replace existing files.
 ## Source subset
 
 [Hello](hello.oil) writes text and unsigned integers. [Mirror](mirror.oil)
-copies up to 4,096 bytes from stdin, including NULs. User-defined functions,
+copies up to 4,096 bytes from stdin, including NULs. [Stream](stream.oil) copies binary input until EOF in
+bounded pages. User-defined functions,
 typed bindings, guarded division, result matching, loops, folds and
 conditionals share the bootstrap language rules.
 
 | Builtins | Required effects |
 | --- | --- |
 | `write`, `print` for bytes and u64 | `stdout` |
+| `write_cells(start, count)` with 0 to 4,096 low bytes | `native, stdout` |
 | `emit_byte` | `native, stdout` |
 | `read_cells(start, count)` with 1 to 4,096 bytes, returning `ok(n)` or `err(errno)` | `native, stdin` |
 | `read_byte` with EOF sentinel 256 | `native, stdin` |
