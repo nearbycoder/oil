@@ -19,6 +19,8 @@ def verify(temp, command, emulator, other):
         assert seen[0] == seen[-1]
         return json.loads(seen[0])
 
+    wide = b"record Wide(a:option<bool>,b:option<u64>,c:option<bytes>,d:option<bool>);"
+    assert not invoke(wide, 0)["diagnostics"]
     for src, code in [
         (b"const N:bool=1;", "expected_constant_type"),
         (b"const N:u64=(1+);", "expected_constant_expression"),
@@ -30,6 +32,12 @@ def verify(temp, command, emulator, other):
         (b"record point(x:u64);", "invalid_record_name"),
         (b"record Point();", "expected_field"),
         (b"record Point(x:u64,x:bool);", "duplicate_field"),
+        (b"record Item<T>(key:T,x:option<T>);", "expected_option_payload"),
+        (b"record Item(x:option<u8>);", "expected_option_payload"),
+        (b"record Item(x:option<i64>);", "unsupported_signed_payload"),
+        (b"record Item(x:option<option<bool>>);", "expected_option_type"),
+        (wide.replace(b");", b",n:u64);"), "record_word_limit"),
+        (wide + b"enum Entry{Item(Wide)}", "expected_variant_type"),
         (b"fn f()->bool{x==x}enum E{}", "expected_variant"),
         (b"enum E{A(u64),A(bool)}", "duplicate_variant"),
         (b"enum E{A(result)}", "expected_variant_type"),

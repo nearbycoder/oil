@@ -229,12 +229,14 @@ fn checked_bounds(t: u64) -> bool needs { native } {
 }
 
 // Cache checked signature bounds on punctuation outside function bodies.
-// The '[' points to '..', with each dot holding one endpoint. A failed
-// check leaves the pointer zero. Calls never re-evaluate a long bound.
+// Keep the reader's '[' -> ']' cache for fields following a long bound.
+// Only a checked ']' points to '..', with each dot holding one endpoint.
 fn signature_bounds(t: u64) -> unit needs { native } {
     if first(after(t)) == 91 && unsigned_type_at(t) && checked_bounds(t) {
+        let close = before(after_type(t));
         let dots = range_separator(t);
-        set(link(after(t)), dots);
+        set(link(after(t)), close);
+        set(link(close), dots);
         set(link(dots), cell(132));
         set(link(after(dots)), cell(133))
     }
@@ -244,8 +246,9 @@ fn exact_use(t: u64, key: u64, begin: u64, end: u64) -> unit needs { native } {
     let limit = unsigned_limit_at(t);
     if limit != 0 && (first(after(t)) == 91 || limit != 18446744073709551615) &&
         checked_value(begin, end, false) {
-        let dots = cell(link(after(t)));
         if first(after(t)) == 91 {
+            let close = cell(link(after(t)));
+            let dots = if close != 0 { cell(link(close)) } else { 0 };
             if dots != 0 && (cell(60) < cell(link(dots)) || cell(60) > cell(link(after(dots)))) {
                 note(key, constant_range())
             }

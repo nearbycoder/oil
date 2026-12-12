@@ -120,8 +120,8 @@ default status. The default checks favor local evidence.
 | `constant-range` | An unsigned range is empty, an endpoint exceeds the width or a known value lies outside the declared range |
 | `callback-mismatch` | A named callback target declares effects, restricts a parameter or differs from the expected signature, or a forwarded callback has a different signature |
 | `callback-arguments` | A call through a callback parameter supplies the wrong count or a known incompatible type |
-| `option-payload` | An option payload is unsupported, a constructor has the wrong arity or a known value disagrees with an option annotation |
-| `option-arms` | A match starting with an option arm fails to cover `some(value)` and `none` exactly once each |
+| `option-payload` | An option payload is unsupported, a constructor has the wrong arity or a known value has the wrong option type for a field, binding, argument or return |
+| `option-arms` | The known subject type disagrees with the option patterns, or an option match fails to cover `some(value)` and `none` exactly once each |
 | `unused-result` | An unread binding holds a known result, including one produced by a branch or fold |
 | `missing-effect` | A direct call or `run` requires capabilities absent from the caller |
 | `invalid-handler` | A resolved deferred handler has the wrong parameter types, ranges, arity or return type |
@@ -134,7 +134,7 @@ default status. The default checks favor local evidence.
 | `mixed-record-arguments` | A positional field appears alongside a labeled field or an update base |
 | `record-update` | A base is empty, precedes another argument or appears in an ordinary call, or an override lacks a distinct, known field label or a value |
 | `record-update-base` | The inferred base type differs from the record being updated |
-| `record-field-type` | A record field needs `bool`, `i64` or an unsigned type with optional bounds, or a type parameter of this record |
+| `record-field-type` | A record field needs `bool`, a signed or unsigned integer with optional bounds, a concrete scalar option or a type parameter of this record |
 | `unknown-variant` | A resolved enum has no variant with this name |
 | `unqualified-variant` | A bare call uses the name of an enum |
 | `variant-arity` | A variant constructor has zero or multiple payload arguments |
@@ -247,7 +247,9 @@ payload. The linter proposes no replacement because the subject can
 have effects. Distinct literals, named fallbacks and arms containing
 other statements are left alone.
 
-For enum matches with a final wildcard, the result check accounts for
+For a complete option match, a result first read inside the match must
+be read in both arms or used again later. For enum matches with a final
+wildcard, the result check accounts for
 which variants can reach each guard. A read in one guard can discharge
 the obligation for that tag. An unseen tag reaches the wildcard with
 no guard reads. Reads before or after the match also count. This check
@@ -302,14 +304,29 @@ limits, runtime arithmetic and bounds that depend on local control flow.
 
 For [scalar options](../../tests/option/), the linter recognizes
 `option<u64>`, `option<bool>` and `option<bytes>`. It follows declared
-types, direct `some` constructors, aliases and resolved calls into
-matches in either arm order. Only `some` introduces a payload binding.
+types, direct `some` constructors, field projections, aliases and
+resolved calls into matches in either arm order. Only `some` introduces
+a payload binding.
 Locals named `some` and `none` retain their meaning as bare values.
 Known options cannot be propagated with `try`. The must-use checks
 follow branches, complete matches and folds that consistently produce
 options. Unresolved calls and complex expressions can leave the payload
 unknown. Use the compiler for full contextual inference of `none`,
 payload bounds and consistency across branches.
+
+An option field takes one constructor argument and two of the record's
+eight words. Positional and labeled constructors and updates check known
+payloads. For example, `Item(label: none, ..item)` clears the field.
+Omitting the label preserves it. The following command reports
+`option-payload` because the new label carries a number.
+
+```bash
+printf '%s\n' 'record Item(id:u64,label:option<bytes>);' \
+    'fn rename(item:Item)->Item{Item(label:some(7),..item)}' | out/olint
+```
+
+Use `oil check` for result payload widths, parameter and local slot
+limits, and bounds on the value inside `some`.
 
 Pass the receiver and target declarations together for
 [pure callbacks](../../tests/callbacks/). A named target counts as a
@@ -383,7 +400,7 @@ printf '%s\n' 'enum Reading { Count(u64), Flag(bool) }' \
 ```
 
 Pass the enum declaration with its users. Each payload must be `bool`,
-`u64`, `bytes`, `slice` or an earlier record with at most seven fields.
+`u64`, `bytes`, `slice` or an earlier record with at most seven words.
 Other payloads, including enums, produce a shared reader error even if
 all enum rules are disabled. Payload checks recognize simple literals,
 typed bindings, aliases, direct calls and field projections. Each pattern

@@ -857,6 +857,90 @@ def option_values():
         check(prefix + b"fn f()->u64{match read(){" + arms + b"}}", [], mode)
 
 
+def option_fields():
+    main = b"fn main()->unit{}"
+    mode = ("--must-use",)
+    fields = b"record R(n:u8[1..=4],v:option<bool>,note:option<bytes>,count:option<u64>);"
+    read = b'fn read()->R{R(1,some(true),some("a"),none)}'
+    valid = fields + b"record Box<T>(value:T,v:option<bool>);" + read + (
+        b"fn reset(r:R)->R{R(count:some(r.n),v:none,n:3,note:r.note,..r)}"
+        b"fn copy(r:R)->R{R(v:r.v,note:none,count:r.count,n:r.n)}"
+        b"fn label(r:R)->option<bytes>{reset(r).note}"
+        b"fn clear(b:Box<bool>)->Box<bool>{Box(v:none,..b)}"
+    )
+    compiler_check(valid + main)
+    check(valid, [], ("--strict", *mode))
+    row, = check(fields + b"fn f()->R{R(1,none)}", [("record-arity", b"R")])["diagnostics"]
+    assert (row["expected"], row["actual"]) == (4, 2)
+    check(fields + read, [("positional-record", b"R")], ("--require-labels",))
+    # A failed bound check must leave the reader's cached close bracket
+    # distinct from the linter's checked range endpoints.
+    check(fields.replace(b"1..=4", b"3..=2") + read, [("constant-range", b"2")])
+    for body, message, code, word in [
+        (b"R{R(1,some(1),none,none)}", "record field type mismatch", "option-payload", b"some"),
+        (b"R{R(v:r.note,..r)}", "record field type mismatch", "option-payload", b"r"),
+        (b"R{R(v:match r.v{some(n){some(2)}none{some(1)}},..r)}",
+         "record field type mismatch", "option-payload", b"match"),
+        (b"R{R(v:err(1),..r)}", "record field type mismatch", "option-payload", b"err"),
+        (b"R{R(n:r.count,..r)}", "record field type mismatch", "option-payload", b"r"),
+        (b"R{R(v:none,..r.v)}", "record update base type mismatch", "record-update-base", b"R"),
+        (b"R{R(v:none,n:7,..r)}", "field outside declared range", "constant-range", b"7"),
+        (b"option<u64>{r.v}", "return type mismatch", "option-payload", b"f"),
+        (b"bool{let a=r.v;a}", "return type mismatch", "option-payload", b"f"),
+        (b"unit{let x:u64=r.count;}", "binding type mismatch", "option-payload", b"x"),
+        (b"unit{match r.v{ok(n){}err(k){}}}", "expected some or none", "option-arms", b"ok"),
+        (b"unit{match r.n{some(n){}none{}}}", "expected result or option", "option-arms", b"some"),
+        (b"result{let x=try r.v;ok(1)}", "try expects result", "invalid-try", b"try"),
+    ]:
+        src = fields + b"fn f(r:R)->" + body
+        compiler_check(src + main, message)
+        row, = check(src, [(code, word)])["diagnostics"]
+        if code == "record-update-base":
+            assert row["actual"] == "option"
+
+    tags = fields + b"enum E{N(u64),F(bool),Row(R)}" + read
+    src = tags + b"fn f(r:R)->unit{match r.v{E.N(n){}_{}}}"
+    compiler_check(src + main, "expected some or none")
+    check(src, [("option-arms", b"E")])
+    for body, actual in [
+        (b"E.F(r.v)", "option"),
+        (b"E.N(match r.v{some(u){u}none{false}})", "bool"),
+        (b"match r.v{some(n){E.N(n)}none{E.N(0)}}", "bool"),
+        (b"match (r).note{none{E.N(0)}some(n){E.N(n)}}", "bytes"),
+        (b"match R(v:none,..r).v{some(n){E.N(n)}none{E.N(0)}}", "bool"),
+        (b"match read().count{none{E.N(0)}some(n){E.F(n)}}", "u64"),
+        (b"let a=r.v;let x=match a{none{false}some(n){n}};E.N(x)", "bool"),
+    ]:
+        src = tags + b"fn f(r:R)->E{" + body + b"}"
+        compiler_check(src + main, "variant payload type mismatch")
+        row, = check(src, [("variant-payload", b"F" if actual in ("option", "u64") else b"N")])["diagnostics"]
+        assert row["actual"] == actual
+    check(b"enum E{N(u64)}fn f(r:Imported)->E{match r.v{some(n){E.N(n)}none{E.N(0)}}}", [])
+    fetch = b"fn fetch()->result<R,bytes>{ok(read())}"
+    src = tags + fetch + (b"fn f(r:R)->result<R,bytes>{let row=try match r.v{some(a){fetch()}none{fetch()}};"
+                          b"match row.v{some(n){let e=E.N(n);ok(row)}none{ok(row)}}}")
+    compiler_check(src + main, "variant payload type mismatch")
+    row, = check(src, [("variant-payload", b"N")])["diagnostics"]
+    assert row["actual"] == "bool"
+
+    src = fields + read + fetch + (b"fn f(r:R)->unit{let v=r.v;let alias=v;let _discard_note=r.note;"
+                                   b"let lost=match r.count{some(n){ok(n)}none{err(1)}};let missing=fetch();}")
+    compiler_check(src + main)
+    check(src, [("unused-result", b"lost"), ("unused-result", b"missing")])
+    check(src, [("discarded-option", b"alias"), ("discarded-result", b"lost"), ("discarded-result", b"missing")], mode)
+    for body, dropped in [
+        (b"match r.v{some(flag){x}none{ok(0)}}", True),
+        (b"match r.v{none{x}some(flag){ok(0)}}", True),
+        (b"match r.v{none{x}some(flag){x}}", False),
+        (b"let q=try x;match r.v{some(flag){x}none{ok(q)}}", False),
+        (b"let q=try match r.v{some(flag){x}none{ok(0)}};x", False),
+    ]:
+        src = fields + b"fn f(r:R,x:result)->result{" + body + b"}"
+        message = "discarded result (use it on every path or bind with let _discard_REASON)"
+        compiler_check(src + main, message if dropped else None, mode)
+        check(src, [("discarded-result", b"x")] if dropped else [], mode)
+
+
 def pure_callbacks():
     for file in sorted(Path("tests/callbacks").glob("*.oil")):
         check(file.read_bytes(), [], ("--strict", "--must-use"))
@@ -1721,6 +1805,7 @@ if __name__ == "__main__":
     signed_integers()
     constants()
     option_values()
+    option_fields()
     pure_callbacks()
     records()
     record_updates()

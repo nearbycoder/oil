@@ -250,10 +250,10 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
         finding(i, callback_arguments(), "callback-arguments", "Check the number and types of arguments against the callback parameter.")
     };
     if (flags & option_payload_error()) != 0 {
-        finding(i, option_payload_error(), "option-payload", "Use some(value) with the expected u64, bool or bytes payload, or bare none.")
+        finding(i, option_payload_error(), "option-payload", "Use some(value) with the expected u64, bool or bytes payload, or bare none. Match an option before using its payload.")
     };
     if (flags & option_arms()) != 0 {
-        finding(i, option_arms(), "option-arms", "Match some(value) and none exactly once each.")
+        finding(i, option_arms(), "option-arms", "Match an option with some(value) and none exactly once each. Use ok and err for a result.")
     };
     if (flags & discarded_option()) != 0 {
         finding(i, discarded_option(), "discarded-option", "This option is discarded. Match it, forward it or document an intentional discard with let _discard_REASON.")
@@ -319,7 +319,7 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
         finding(i, update_base_type(), "record-update-base", "Record update base type mismatch. Use a value of the same record type.")
     };
     if (flags & 4194304) != 0 {
-        finding(i, 4194304, "record-field-type", "Use bool, i64, u8, u16, u32, u64 or a type parameter declared on this record. Integer fields may have a range.")
+        finding(i, 4194304, "record-field-type", "Use bool, i64, u8, u16, u32, u64, option<u64>, option<bool>, option<bytes> or a type parameter declared on this record. Integer fields may have a range.")
     };
     if (flags & 8388608) != 0 {
         finding(i, 8388608, "unknown-variant", "The enum has no variant with this name.")

@@ -58,7 +58,7 @@ fn inspect_fields(d: u64) -> unit needs { native } {
     for p in range(get(d, 4)) {
         let t = wrap_add(parameter_token(d, p), 2);
         signature_bounds(t);
-        if !is_name(t, "bool") && !unsigned_type_at(t) && !signed_type_at(t) &&
+        if !is_name(t, "bool") && !unsigned_type_at(t) && !signed_type_at(t) && !typed_option_at(t) &&
             type_parameter_ref(t) == 0 { note(t, 4194304) }
     }
 }
@@ -178,13 +178,18 @@ fn check_indirect_call(i: u64, key: u64) -> unit needs { native } {
 // An unresolved expression may still supply the expected option. An
 // explicit annotation provides its payload type for subsequent reads.
 fn check_option_value(t: u64, key: u64, actual: u64) -> u64 needs { native } {
-    let expected = declared_option(t);
-    if (actual == 0 && value_service(cell(66), cell(67)) != 0) ||
-        (actual != 0 && !option_kind(actual)) ||
-        (actual > 128 && option_kind(actual) && expected > 128 && actual != expected) {
-        note(key, option_payload_error())
-    };
-    expected
+    if typed_option_at(t) {
+        let expected = declared_option(t);
+        if (actual == 0 && value_service(cell(66), cell(67)) != 0) ||
+            (actual != 0 && !option_kind(actual)) ||
+            (actual > 128 && option_kind(actual) && expected > 128 && actual != expected) {
+            note(key, option_payload_error())
+        };
+        expected
+    } else {
+        if option_kind(actual) { note(key, option_payload_error()) };
+        actual
+    }
 }
 
 fn check_option_constructor(i: u64) -> unit needs { native } {
@@ -209,10 +214,8 @@ fn call_bounds(i: u64) -> unit needs { native } {
             if param != 0 && value < end && !lint_update_start(value) {
                 let t = wrap_add(param, 2);
                 exact_use(t, value, value, end);
-                if typed_option_at(t) {
-                    let kind = expression_result(value, end);
-                    let checked = check_option_value(t, value, kind);
-                };
+                let kind = expression_result(value, end);
+                let checked = check_option_value(t, value, kind);
                 if callback_type_at(t) && after(value) == end { check_callback(t, value) }
             };
             after(end)
@@ -258,7 +261,8 @@ fn check_variant(key: u64, pattern: bool) -> unit needs { native } {
 // Trace only a whole, simple match subject. Complex expressions can
 // still be checked for coverage against the first resolved arm.
 fn match_subject(open: u64) -> u64 needs { native } {
-    let last = before(open);
+    let key = before(open);
+    let last = if alpha(first(key)) && projection_member(key) { wrap_sub(key, 2) } else { key };
     let begin = if first(last) == 41 {
         let args_start = mate(last);
         let fn_name = before(args_start);
@@ -373,8 +377,10 @@ fn enum_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
     let t = if subject == 0 { 0 } else { value_service(cell(66), cell(67)) };
     let first_arm = after(open);
     let d = if t > 8 { t / 4 } else { if role(first_arm) == 6 { target(first_arm) } else { 0 } };
-    if d == 0 || get(d, 10) != 3 {
-        if wildcard_start(first_arm) && (kind != 0 || t != 0) { note(first_arm, invalid_wildcard()) };
+    if option_kind(kind) || d == 0 || get(d, 10) != 3 {
+        if wildcard_start(first_arm) && (kind != 0 || t != 0) {
+            note(first_arm, invalid_wildcard())
+        } else { if option_kind(kind) { note(first_arm, option_arms()) } };
         0
     } else {
         for j in range(get(d, 4)) { put(90, j, 0) };

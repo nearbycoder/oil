@@ -177,7 +177,11 @@ fn result_match(open: u64, close: u64) -> u64 needs { native } {
         let extra = after(mate(wrap_add(right, 4)));
         if extra < close && wildcard_start(extra) { note(extra, invalid_wildcard()) }
     };
-    if wrap_add(right, 5) < close && (is_name(right, "ok") || is_name(right, "err")) &&
+    let subject = match_subject(open);
+    if subject != 0 && option_kind(expression_result(subject, open)) {
+        note(left, option_arms());
+        0
+    } else { if wrap_add(right, 5) < close && (is_name(right, "ok") || is_name(right, "err")) &&
         arm_binding(wrap_add(right, 2)) &&
         mate(wrap_add(right, 4)) == before(close) && !same_name(left, right) {
         if (cell(53) & swallowed_error()) != 0 && cell(104) == 0 {
@@ -186,7 +190,7 @@ fn result_match(open: u64, close: u64) -> u64 needs { native } {
             if ignores_error(success, failure) { note(failure, swallowed_error()) }
         };
         join_results(block_result(before(right)), block_result(before(close)))
-    } else { 0 }
+    } else { 0 } }
 }
 
 fn option_arm_open(tag: u64) -> u64 needs { native } {
@@ -202,7 +206,12 @@ fn option_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
     let a = option_arm_open(left);
     let right = after(mate(a));
     let b = if right >= close { 0 } else { option_arm_open(right) };
-    if b == 0 || same_name(left, right) || mate(b) != before(close) {
+    let subject = match_subject(open);
+    let kind = if subject != 0 { expression_result(subject, open) } else { 0 };
+    if subject != 0 && !option_kind(kind) && (kind != 0 || value_service(cell(66), cell(67)) != 0) {
+        note(left, option_arms());
+        0
+    } else { if b == 0 || same_name(left, right) || mate(b) != before(close) {
         let bad = if b != 0 && mate(b) < before(close) { after(mate(b)) } else { right };
         note(bad, if wildcard_start(bad) { invalid_wildcard() } else { option_arms() });
         0
@@ -212,12 +221,18 @@ fn option_match(open: u64, close: u64, end: u64) -> u64 needs { native } {
             let y = lone_literal(after(b), mate(b));
             if x != 0 && y != 0 && same_name(x, y) { note(right, redundant_option_match()) }
         };
-        if terminates(mate(a)) && terminates(mate(b)) {
-            let subject = match_subject(open);
-            if subject != 0 && statement_start(before(subject)) { following(close, end) }
+        if terminates(mate(a)) && terminates(mate(b)) && subject != 0 && statement_start(before(subject)) {
+            following(close, end)
         };
-        join_results(block_result(mate(a)), block_result(mate(b)))
-    }
+        let first_kind = block_result(mate(a));
+        let second_kind = block_result(mate(b));
+        let summary = arm_summary(mate(a));
+        if (first_kind == 0) == (second_kind == 0) && summary == arm_summary(mate(b)) {
+            save_arm_summary(close, summary)
+        };
+        if (cell(53) & discarded_result()) != 0 { require_common_reads(open) };
+        join_results(first_kind, second_kind)
+    } }
 }
 
 fn branch_result(i: u64, close: u64) -> u64 needs { native } {
@@ -251,7 +266,12 @@ fn expression_result(value: u64, stop: u64) -> u64 needs { native } {
     inner_expression(value, stop);
     let i = cell(66);
     let end = cell(67);
-    if i >= end || !alpha(first(i)) { 0 } else {
+    let field = if wrap_add(i, 3) <= end && first(wrap_sub(end, 2)) == 46 {
+        projection_annotation(i, end)
+    } else { 0 };
+    if field != 0 || i >= end || !alpha(first(i)) {
+        if field != 0 && typed_option_at(field) { declared_option(field) } else { 0 }
+    } else {
         if after(i) == end {
             let p = lookup(i);
             if p != 0 { get(p, 8) } else {
@@ -356,7 +376,9 @@ fn variant_call(i: u64, stop: u64) -> bool needs { native } {
 
 // Only a complete projection has the type of its field. For example,
 // assigning a == p.x to a service must not infer the type of x.
-fn projection_type(i: u64, stop: u64) -> u64 needs { native } {
+// Keep the annotation intact until expression_result has checked for
+// an option. Only a some arm can expose the scalar inside that option.
+fn projection_annotation(i: u64, stop: u64) -> u64 needs { native } {
     let key = before(stop);
     let close = wrap_sub(stop, 3);
     // An older reader can miss the receiver in ..p.x. Recover a bare
@@ -371,8 +393,13 @@ fn projection_type(i: u64, stop: u64) -> u64 needs { native } {
         (close == i || (first(close) == 41 && (mate(close) == i ||
             (mate(close) == after(i) && role(i) == 1)))) {
         let field = field_token(d, key);
-        if field != 0 { binding_type(wrap_add(field, 2)) } else { 0 }
+        if field != 0 { wrap_add(field, 2) } else { 0 }
     } else { 0 }
+}
+
+fn projection_type(i: u64, stop: u64) -> u64 needs { native } {
+    let t = projection_annotation(i, stop);
+    if t != 0 { binding_type(t) } else { 0 }
 }
 
 fn simple_type(i: u64, stop: u64) -> u64 needs { native } {
@@ -862,9 +889,8 @@ fn bind_value(key: u64, value: u64, semi: u64) -> unit needs { native } {
     let annotation = if first(after(key)) == 58 { wrap_add(key, 2) } else { 0 };
     let call = alpha(first(rhs)) && first(after(rhs)) == 40 && after(mate(after(rhs))) == stop;
     let alias = if simple && alpha(first(rhs)) { lookup(rhs) } else { 0 };
-    let result_kind = if annotation != 0 && typed_option_at(annotation) {
-        check_option_value(annotation, key, inferred)
-    } else { if inferred == 0 && annotated { 64 } else { inferred } };
+    let checked = if annotation == 0 { inferred } else { check_option_value(annotation, key, inferred) };
+    let result_kind = if checked == 0 && annotated { 64 } else { checked };
     let origin = if annotated { declared_result(wrap_add(key, 2)) } else {
         if result_kind != 0 && !option_kind(result_kind) { result_types(rhs, stop) } else { 0 }
     };
@@ -1094,7 +1120,14 @@ fn finish_reads(open: u64) -> unit needs { native } {
         };
         set(135, 0)
     } else {
-        set(135, cell(135) | parent)
+        // A complete option match reaches either some or none. The
+        // parent of the second arm holds the first arm's read mask.
+        let tag = if a != 0 && arm_binding(a) && is_name(wrap_sub(a, 2), "some") {
+            wrap_sub(a, 2)
+        } else { if none_pattern(before(open)) { before(open) } else { 0 } };
+        if tag != 0 && first(before(tag)) == 125 {
+            set(135, cell(135) & parent)
+        } else { set(135, cell(135) | parent) }
     }
 }
 
@@ -1108,15 +1141,17 @@ fn join_enum_reads(d: u64, open: u64, fallback: u64) -> unit needs { native } {
         // an all-ones mask and cannot constrain entry to the wildcard.
         set(135, get(row, 8) & (incoming | cell(135)))
     };
-    if fallback != 0 {
-        for j in range(cell(61)) {
-            let p = local_slot(j);
-            if get(p, 2) > open && discard_rule(get(p, 8)) == discarded_result() &&
-                (cell(135) & argument_bit(j)) == 0 {
-                // An earlier read or a later use can still discharge the
-                // obligation. Only undo a first read inside this match.
-                put(p, 2, 0)
-            }
+    if fallback != 0 { require_common_reads(open) }
+}
+
+fn require_common_reads(open: u64) -> unit needs { native } {
+    for j in range(cell(61)) {
+        let p = local_slot(j);
+        if get(p, 2) > open && discard_rule(get(p, 8)) == discarded_result() &&
+            (cell(135) & argument_bit(j)) == 0 {
+            // An earlier read or a later use can still discharge the
+            // obligation. Only undo a first read inside this match.
+            put(p, 2, 0)
         }
     }
 }
@@ -1187,7 +1222,8 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
             } else {
                 let outcome = expression_result(get(4070000, cell(62)), i);
                 let key = (cell(link(open)) / 1048576) & 1048575;
-                if (key != 0 && variant_binding(key)) || wildcard_marker(before(open)) {
+                if (key != 0 && (variant_binding(key) || is_name(wrap_sub(key, 2), "some"))) ||
+                    wildcard_marker(before(open)) || none_pattern(before(open)) {
                     summarize_arm(i, outcome)
                 };
                 outcome
@@ -1215,7 +1251,6 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
     if alpha(c) && (first(before(i)) != 46 || lint_update_start(wrap_sub(i, 2))) && !argument_label(i) {
         let indirect = indirect_parameter(i);
         if indirect != 0 { check_indirect_call(i, indirect) };
-        if role(i) == 1 && target(i) != 0 { call_bounds(i) };
         if option_marker(i) && first(after(i)) == 40 && !arm_binding(wrap_add(i, 2)) {
             check_option_constructor(i)
         };
@@ -1240,7 +1275,8 @@ fn local_token(i: u64, end: u64) -> unit needs { native } {
                 }
             };
             if role(i) == 6 && first(after(i)) == 46 && get(target(i), 10) == 3 {
-                check_variant(wrap_add(i, 2), pattern)
+                let tag = wrap_add(i, 2);
+                if role(tag) != 7 || first(after(tag)) != 40 { check_variant(tag, pattern) }
             }
         };
         let prev = before(i);
@@ -1325,12 +1361,22 @@ fn scopes(d: u64) -> unit needs { native } {
                 if first(i) == 60 || first(i) == 62 { unsigned_bound(i) }
             }
         };
-        // Check the base with parameters and preceding aliases still live.
-        if alpha(first(i)) && constructor(i) { record_arguments(i) };
+        // At ')' the summaries of nested option matches are available
+        // and the receiver's enclosing bindings are still live.
+        if first(i) == 41 {
+            let key = before(mate(i));
+            if alpha(first(key)) {
+                if constructor(key) { record_arguments(key) };
+                if cell(63) == 0 && role(key) == 1 && target(key) != 0 { call_bounds(key) };
+                if cell(63) == 0 && role(key) == 7 && get(target(key), 10) == 3 {
+                    check_variant(key, variant_binding(wrap_add(key, 2)))
+                }
+            }
+        };
         if cell(63) == 0 { local_token(i, get(d, 3)) }
     };
     if cell(63) == 0 { check_try_block(get(d, 3), !is_name(get(d, 5), "result")) };
-    if typed_option_at(get(d, 5)) && cell(63) == 0 {
+    if cell(63) == 0 {
         let kind = expression_result(cell(4070000), get(d, 3));
         let checked = check_option_value(get(d, 5), cell(d), kind);
     };
