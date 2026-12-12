@@ -1,6 +1,6 @@
 // Oil's freestanding compiler. Dependency-ordered declarations. All locations are
 // byte offsets and all patching happens before opening the destination.
-// Cell addresses: header 0..116, packed text 128..529999 (byte ranges
+// Cell addresses: header 0..116, 118 (117 reserved by ocheck), packed text 128..529999 (byte ranges
 // 1024..9999 builtins, 10000..4204303 input, 4210000..4239997 driver),
 // nominal descriptors 530000..538703, parameters 539001..547192, enum widths 548000..548255,
 // tokens 550001..1598576, functions 1600000..1714687,
@@ -173,19 +173,26 @@ fn diagnostic_location(off: u64) -> unit needs { native, args, stdout } {
     // 26 is the first path's argv index. 27 is set only while opening a
     // path, 28 holds errno. Coordinates are byte based, starting at 1.
     let limit = if off > 4194304 { 4194304 } else { off };
-    set(40, cell(26));
-    set(41, 0);
-    set(42, 1);
-    set(43, 1);
+    // Later --all errors can often resume at the last source position.
+    // A dependency may move us backwards, so restart in that case.
+    let start = if cell(115) == 0 || limit < cell(118) {
+        set(40, cell(26));
+        set(41, 0);
+        set(42, 1);
+        set(43, 1);
+        0
+    } else { cell(118) };
+    set(118, limit);
     if cell(27) != 0 {
         set(40, cell(27));
         set(41, off)
     } else {
-        for i in range(limit) {
-            let c = packed_get(add(10000, i));
+        let begin = add(10000, start);
+        for i in range(sub(limit, start)) {
+            let c = packed_get(add(begin, i));
             if c == 0 {
                 inc(40);
-                set(41, add(i, 1));
+                set(41, add(add(start, i), 1));
                 set(42, 1);
                 set(43, 1)
             } else {
@@ -3305,6 +3312,13 @@ fn record_update() -> unit needs { native, args, stdout } {
     state(2)
 }
 
+fn no_parameter() -> bool needs { native } {
+    let d = f(14);
+    if d == 0 {
+        !is_at(f(2), "print") && !is_at(f(2), "write")
+    } else { f(4) >= (getn(d, 5) & 255) }
+}
+
 fn argument() -> unit needs { native, args, stdout } {
     if f(4) >= 16 || cell(9) == 4 || cell(9) >= 1730000 { argument_error("invalid argument", offset()) };
     if f(13) != 0 {
@@ -3329,7 +3343,10 @@ fn argument() -> unit needs { native, args, stdout } {
     };
     let expected = if f(12) == 0 { 0 } else { f(11) };
     let indexed = expected != 0 || (cell(9) > 6 && cell(9) != 9);
-    if indexed {
+    // In --all mode an unknown function or an excess argument has no
+    // formal type to compare. Let invoke_known report the call itself
+    // and resume at the next body. Neither path can emit a valid call.
+    if indexed && !(cell(114) != 0 && f(13) == 0 && no_parameter()) {
         if type_variable(expected) {
             infer_argument(expected, cell(9))
         } else {

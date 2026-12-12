@@ -73,6 +73,28 @@ def independent(compiler, folder):
 
 
 def dependencies(compiler, path):
+    # A nominal actual has no formal type when there is no corresponding
+    # parameter. Report the call, then recover the next independent body.
+    issues = expect(compiler, path, """record One(n:u64);
+fn take(x:u64)->u64{x}
+fn first()->u64{absent(One(1))}
+fn second()->u64{take(1,One(2))}
+fn main()->unit{let x=bad;}""",
+                    ["unknown function", "invalid arguments", "unknown binding"])
+    assert [issue["line"] for issue in issues] == [3, 4, 5]
+
+    # Dependency order can jump backward in the input. Cached positions
+    # must restart from the beginning before locating the next error.
+    issues = expect(compiler, path, """fn first()->unit{let x=third();let a=unknown;}
+fn second()->u64{missing}
+fn third()->u64{1}
+fn main()->unit{let y=void;}""", ["unknown binding"] * 3)
+    text = path.read_bytes()
+    for issue in issues:
+        prefix = text[:issue["byte"]]
+        assert issue["line"] == prefix.count(b"\n") + 1
+        assert issue["column"] == len(prefix.rsplit(b"\n", 1)[-1]) + 1
+
     # Callers of the failed leaf must not generate unknown-function errors.
     chain = "".join(f"fn f{i}()->u64{{f{i+1}()}}\n" for i in range(4096))
     issues = expect(compiler, path, "fn main()->unit{let a=f0();}\n" + chain +
