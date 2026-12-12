@@ -1,0 +1,59 @@
+seeds/oil-linux-arm64: OK
+seeds/oil-linux-x64: OK
+seeds/oil-macos-arm64: OK
+Verified 7506 freestanding ojq builtins cases on linux-x64
+Verified 7506 freestanding ojq builtins cases on linux-arm64
+Verified 2822 freestanding ojq regex cases on linux-x64
+Verified 29 integrated ojq regex stdout and status comparisons
+Verified 2822 freestanding ojq regex cases on linux-arm64
+Verified 29 integrated ojq regex stdout and status comparisons
+linux-x64: 2046 string tokens and 16 rejection checks passed
+linux-x64: 145 number tokens, 11 rejection and 27 boundary checks passed
+linux-x64: iterative containers, arena reuse, exact capacity and 15 invalid cases passed
+linux-x64: jq compact output matches 3000 numbers, 1500 documents and edge cases
+linux-x64: 1703 structural comparisons, JSON captures and sorted ASCII outputs match jq
+linux-x64: stable ordering, decimal and string collisions, key streams and output spans match jq
+linux-x64: compact scalar ordering, stable ties, page splits and fallback diagnostics passed
+linux-x64: raw/compact projections, keys, iteration, files and exit statuses match jq
+linux-x64: 13 CLI errors checked with exact offsets and no partial values
+linux-x64: catchable errors, stderr output, and halt_error statuses passed
+linux-x64: report, reduction, redaction and query examples match jq
+linux-x64: expressions, pipelines, bindings, collection operators and invalid programs passed
+linux-x64: log grouping, time conversion and dynamic strptime formats match jq
+linux-x64: binary64 arithmetic, decimal rendering and scratch overlap checks passed
+linux-x64: skipped subtree validation, arena reuse and duplicate path replacement passed
+linux-x64: pipe output available before EOF across split Unicode and number tokens
+linux-x64: packed output flushes before a refill across split CRLF and tabs
+linux-x64: raw and quoted paths, schema changes, duplicate keys and packed-page boundaries passed
+linux-x64: 20 packed fallback diagnostics and partial-output checks passed
+linux-x64: boolean and null projections, duplicate keys, statuses and fallback passed
+linux-x64: static pipelines, literal alternatives, array positions and fallback passed
+linux-x64: packed numeric projections and 39 malformed-number comparisons passed
+ojq-linux-x64: 187 argument and input comparisons passed
+ojq-linux-x64: 463 streaming comparisons passed
+ojq-linux-x64: 158 repository fixtures match jq stdout and exit status
+linux-arm64: 2046 string tokens and 16 rejection checks passed
+linux-arm64: 145 number tokens, 11 rejection and 27 boundary checks passed
+linux-arm64: iterative containers, arena reuse, exact capacity and 15 invalid cases passed
+linux-arm64: jq compact output matches 3000 numbers, 1500 documents and edge cases
+linux-arm64: 1703 structural comparisons, JSON captures and sorted ASCII outputs match jq
+linux-arm64: stable ordering, decimal and string collisions, key streams and output spans match jq
+linux-arm64: compact scalar ordering, stable ties, page splits and fallback diagnostics passed
+linux-arm64: raw/compact projections, keys, iteration, files and exit statuses match jq
+linux-arm64: 13 CLI errors checked with exact offsets and no partial values
+linux-arm64: catchable errors, stderr output, and halt_error statuses passed
+linux-arm64: report, reduction, redaction and query examples match jq
+linux-arm64: expressions, pipelines, bindings, collection operators and invalid programs passed
+linux-arm64: log grouping, time conversion and dynamic strptime formats match jq
+linux-arm64: binary64 arithmetic, decimal rendering and scratch overlap checks passed
+linux-arm64: skipped subtree validation, arena reuse and duplicate path replacement passed
+linux-arm64: pipe output available before EOF across split Unicode and number tokens
+linux-arm64: packed output flushes before a refill across split CRLF and tabs
+linux-arm64: raw and quoted paths, schema changes, duplicate keys and packed-page boundaries passed
+linux-arm64: 20 packed fallback diagnostics and partial-output checks passed
+linux-arm64: boolean and null projections, duplicate keys, statuses and fallback passed
+linux-arm64: static pipelines, literal alternatives, array positions and fallback passed
+linux-arm64: packed numeric projections and 39 malformed-number comparisons passed
+ojq-linux-arm64: 187 argument and input comparisons passed
+ojq-linux-arm64: 463 streaming comparisons passed
+ojq-linux-arm64: 158 repository fixtures match jq stdout and exit status
