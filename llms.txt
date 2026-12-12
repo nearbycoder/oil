@@ -70,7 +70,7 @@ Find overloads, argument order, returns and effects in
 bootstrap/agent/builtins.json (published as builtins.json). The profile
 tool queries this inventory. odescribe reads a Linux compiler binary
 without running the binary being inspected. Both omit syntax such as
-array_get and array_with. Check the complete program for those forms.
+array_get, array_set and array_with. Check the complete program for those forms.
 
     (
       set -eu
@@ -216,8 +216,16 @@ For a runtime index, use array_get. Both sides of the result use all 64 bits.
     fn choose(i: u64) -> result { let n = try lookup([10, 42], i); ok(n) }
 choose(1) gives ok(42). choose(2) gives err(2). The array runs once before
 the index runs once. A visible function or callback named array_get wins.
-Brackets and array_with still require constant indices. Lower dynamic
-updates, options or record elements with bootstrap/tools/oarray first.
+Brackets and array_with still require constant indices. To update a copy
+at a runtime index, use array_set on one through seven u64 elements.
+    fn revise(a: [u64; 2], i: u64) -> result<[u64; 2], u64> {
+        let n = try array_get(a, i);
+        array_set(a, i, sat_add(n, 1))
+    }
+revise([10, 41], 1) gives ok([10, 42]). A miss gives err(i).
+array_set evaluates the array, index and replacement in that order,
+once each, even on a miss. The tag takes the eighth return word.
+For option or record elements, lower with bootstrap/tools/oarray first.
 See bootstrap/examples/loadout and bootstrap/examples/packet-log.
 Static protocols also require lowering with bootstrap/tools/oprotocol.
 

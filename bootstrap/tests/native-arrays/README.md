@@ -31,19 +31,21 @@ This prints `20`, `10`, `42` and `missing 2` on separate lines.
   is `ok(value)` for `i` below the length and `err(i)` otherwise, even for a
   literal. Both payloads preserve all 64 bits. Match both arms or propagate
   the error with [`try`](../try/).
+* [`array_set(a, i, x)`](../array-set/) returns `ok(copy)` or `err(i)` for
+  up to seven elements. The original array stays unchanged.
 
-Both calls evaluate the whole array once, including any word being
-replaced, then evaluate the replacement or index once. A read has the
-full `u64` interval. Bind the value before guarding it for division or
-checked arithmetic.
+Calls evaluate all arguments once in order, including the replacement
+on a miss. A read has the full `u64` interval. Bind the value before
+guarding it for division or checked arithmetic.
 
 Arrays can cross internal calls, branches, matches and folds. They use
 the same word order as positional records and count toward the existing
 16 argument words and 64 live slots. They consume no nominal descriptors.
-Exported array signatures, array fields, nested arrays, tagged payloads,
+Only `result<[u64; N], u64>` can carry an array as a tagged payload.
+Exported array signatures, array fields, nested arrays,
 generic substitutions and whole-array comparisons are unsupported.
 Use [oarray](../../tools/oarray/) for local constant aliases in fixed
-indices, dynamic updates with `array_set` or arrays of options or records.
+indices or arrays of options or records.
 
 ## Verify on Linux
 

@@ -19,12 +19,15 @@ for lengths 1 through 8.
   The result is `ok(value)` for a valid slot and `err(i)` otherwise, preserving
   all 64 bits. Even `array_get([42], 1)` returns `err(1)`. Handle the
   `result<u64, u64>` with `match` or propagate the error with `try`.
+- Use [`array_set(a, i, x)`](../../tests/array-set/) for a checked update
+  with a runtime index. For one to seven words it returns
+  `result<[u64; N], u64>` and leaves the original array unchanged.
 
-Lower the program for `array_set` (checked updates), local constant
-aliases in fixed indices, additional element types or arrays carried
-in results or enums. The [limits below](#array-expressions) apply.
-Native calls can resolve to a user function or callback named `array_get`
-or `array_with`. The tool reserves both names and `array_set`.
+Lower the program for local constant aliases in fixed indices, additional
+element types or arrays in other result shapes or enums.
+The [limits below](#array-expressions) apply. The compiler gives visible
+functions and callbacks precedence over `array_get`, `array_with` and
+`array_set`. The tool reserves all three names.
 
 ## Run the examples
 
@@ -117,8 +120,8 @@ open 7
 
 ## Array expressions
 
-This example needs lowering for the local index `last`, `array_set`
-and the array in the result.
+This example needs lowering for the local index `last`. Replace both uses
+of `last` with `SIZE - 1` to compile directly.
 
 ```oil
 const SIZE: u64 = 3;

@@ -54,7 +54,9 @@ copying the borrowed descriptor into the return value.
 Each payload may be `u64`, `bool`, `bytes`, `slice`, a declared enum of at most
 seven words, or a record with one to seven fields. An [enum carrying a
 record](../variants/pass/typed.oil) uses one of those words for its own tag.
-Records retain their field range checks.
+Records retain their field range checks. A [fixed array](../array-set/)
+of one through seven unsigned words can be the success payload when
+the error type is `u64`, as in `result<[u64; 3], u64>`.
 Nested results, direct range arguments such as `result<u64[1..=9], bool>`,
 `unit` and eight-field record payloads are rejected. Only the built-in
 result type takes parameters here. [Generic functions](../parametric/) infer

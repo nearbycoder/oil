@@ -23,7 +23,8 @@ stack. It emits no runtime index or helper call.
 
 As in `a[K]`, the index must be a zero-based [unsigned constant expression](../const/)
 less than the length. Named module constants work. Use [oarray](../../tools/oarray/)
-for local constant aliases or for dynamic updates through `array_set`.
+for local constant aliases. Use [`array_set`](../array-set/) for dynamic
+updates of up to seven unsigned words.
 A visible function or callback named `array_with` retains its ordinary
 meaning, including a function declared after its caller.
 

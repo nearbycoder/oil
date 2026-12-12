@@ -168,9 +168,12 @@ The self-build requires only a seed, Oil source and a Linux kernel.
   For a zero-based constant `K` in bounds, `a[K]` reads a word and
   [`array_with(a, K, x)`](tests/array-with/) replaces it on a copy.
   [`array_get(a, i)`](tests/array-get/) accepts any `u64` index and returns
-  `ok(value)` or `err(i)` with all 64 bits intact. Both operations evaluate
-  the entire array once before evaluating the replacement or index once.
-  Use [oarray](tools/oarray/) for dynamic updates or arrays of options or records.
+  `ok(value)` or `err(i)` with all 64 bits intact.
+  [`array_set(a, i, x)`](tests/array-set/) returns `ok(copy)` or `err(i)`
+  for one to seven elements. Its type is `result<[u64; N], u64>`.
+  Arguments run once each, left to right, including the replacement on
+  a miss. See the [seat map](examples/seat-map/) for a batch that rolls
+  back on error. Use [oarray](tools/oarray/) for arrays of options or records.
 * [Read-only borrows](tests/borrows/) use `borrow data = buffer;` or
   `fn size(borrow data: slice) -> u64 { slice_len(data) }`. The checker
   follows aliases and subslices and rejects writes or escapes through

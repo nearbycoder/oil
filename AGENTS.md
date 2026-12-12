@@ -144,11 +144,15 @@ The workflow below assumes the Linux checkout unless a tool lists another host.
   for one to eight unsigned words. `let a: [u64; 2] = [10, 32];` allows
   `a[1]`. To [update a copy](bootstrap/tests/array-with/README.md), write
   `let b = array_with(a, 1, 42);`. Now `b[1]` is 42 and `a[1]` is still 32.
-  Brackets and updates take constant indices. For a runtime index, use
-  [`array_get(b, i)`](bootstrap/tests/array-get/README.md). Match
-  `ok(value)` and `err(index)` or use `try` to pass the bad index to the
-  caller. Both payloads retain all 64 bits. Use [oarray](bootstrap/tools/oarray/README.md)
-  for dynamic updates or arrays of options or records.
+  Brackets and `array_with` take constant indices.
+- For an index known only at runtime, [`array_get(b, i)`](bootstrap/tests/array-get/README.md)
+  returns `ok(value)` or `err(i)`. To update one through seven words,
+  [`array_set(b, i, x)`](bootstrap/tests/array-set/README.md) returns
+  `ok(copy)` or `err(i)`. The replacement runs even on a miss. Handle
+  both cases with `match` or propagate the full index with `try`.
+  See the [seat reservations](bootstrap/examples/seat-map/README.md)
+  for handling a failed update without losing prior state.
+  Use [oarray](bootstrap/tools/oarray/README.md) for arrays of options or records.
   [Protocols](bootstrap/tools/oprotocol/README.md) also require lowering.
 - Keep the [model replay](bootstrap/models/README.md) name and revision
   stable across fixes. `oagent` refuses model renames because saved replays

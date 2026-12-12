@@ -4,6 +4,7 @@
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import subprocess
 import sys
@@ -59,6 +60,33 @@ class AgentGuide(unittest.TestCase):
         (signature,) = profile["builtins"]
         self.assertEqual(signature["name"], "packed_read")
         self.assertIn(signature, allowed["builtins"])
+
+    def test_checked_array_recipes(self):
+        guide = Path("llms.txt").read_text(encoding="utf-8")
+        section = guide.split("Native immutable arrays", 1)[1].split("\nText and binary data", 1)[0]
+        snippets = "\n".join(line for line in section.splitlines() if line.startswith("    "))
+        source = self.tmp / "arrays.oil"
+        image = self.tmp / "arrays"
+        source.write_text(snippets + """
+fn main() -> unit needs { stdout } {
+    print(answer());
+    match choose(2) { ok(n) { print(n) } err(i) { write("miss "); print(i) } };
+    let a = [10, 41];
+    for i in range(3) {
+        match revise(a, i) {
+            ok(b) { write(b[0]); write(" "); print(b[1]) }
+            err(index) { write("miss "); print(index) }
+        }
+    };
+    print(a[1])
+}
+""", encoding="utf-8")
+        target = {("Linux", "x86_64"): "linux-x64", ("Linux", "aarch64"): "linux-arm64",
+                  ("Darwin", "arm64"): "macos-arm64"}[platform.system(), platform.machine()]
+        subprocess.run([f"bootstrap/seeds/oil-{target}", "build", "--must-use", "--strict-borrows",
+                        source, "-o", image], check=True, timeout=15)
+        self.assertEqual(subprocess.check_output([image], timeout=5),
+                         b"42\nmiss 2\n11 41\n10 42\nmiss 2\n41\n")
 
     def test_locked_project(self):
         impact, deps, after = map(json.loads, self.example("bash"))

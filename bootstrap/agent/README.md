@@ -65,10 +65,10 @@ matching signatures. An unknown name exits 2 with `error.code` set to
 * [Borrowed slices](../tests/borrows/) work with `slice_len`,
   `slice_valid`, `slice_get` and `subslice`. A subslice preserves the
   borrow. `slice_put` requires a writable slice.
-* The compiler handles [`array_get`](../tests/array-get/) and
-  [`array_with`](../tests/array-with/) directly for fixed arrays. Neither
-  has an inventory row. A visible function or callback with either name
-  takes precedence.
+* The compiler handles [`array_get`](../tests/array-get/),
+  [`array_with`](../tests/array-with/) and [`array_set`](../tests/array-set/)
+  directly for fixed arrays. These operations have no inventory rows.
+  A visible function or callback with the same name takes precedence.
 * The compiler parses `ok`, `err`, `range` and the
   [deferred effect forms](../README.md#deferred-effects) as syntax.
   Functions from [libraries](../lib/) require their source files.
