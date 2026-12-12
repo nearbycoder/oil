@@ -54,3 +54,11 @@ Use `inflate_gzip_all(src, n, dst, cap, work)` for one or more adjacent
 members without extra padding. It returns the total uncompressed length
 and starts each member with empty history. A later failure invalidates
 the entire result. No member may reuse another's output as a dictionary.
+
+## Performance checks
+
+Run `python3 -B tests/timing.py` here for a local comparison of stored
+blocks, Huffman-only literals and repeated matches. Each workload emits
+1 MiB. The script discards one warmup, shuffles eleven rounds and
+verifies the bytes from every timed process. Timings include launch,
+file input and piped output.
