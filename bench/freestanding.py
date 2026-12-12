@@ -61,6 +61,8 @@ SOURCES = {
         "tools/ojq/query.oil",
         "tools/ojq/contracts.oil",
         "tools/ojq/builtins.oil",
+        "tools/ojq/regex.oil",
+        "tools/ojq/stream.oil",
         "tools/ojq/expression.oil",
         "tools/ojq/main.oil",
     ],
