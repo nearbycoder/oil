@@ -91,11 +91,12 @@ byte-identical and have no string literals.
 
 [reuse.oil](reuse.oil) uses these conservative limits.
 
-- Only functions with unsigned, boolean or byte-string parameters and
-  results, or a unit result, are eligible. Narrow unsigned types, bounds,
-  declared effects and forward calls work. An `i64` parameter or return
-  forces a full check. An `i64` local alone permits reuse.
-  Constants, records, enums, generics, deferred effect plans, callback
+- Parameters and results can be signed or unsigned integers, booleans
+  or byte strings. A unit result is also eligible. All four signed
+  widths (`i8`, `i16`, `i32` and `i64`) support explicit ranges, declared
+  effects and forward calls. Changing a parameter or result width or
+  range forces a full check, even if the edit preserves token positions.
+- Constants, records, enums, generics, deferred effect plans, callback
   parameters and pixel loads or stores prevent caching. The checker also
   skips caching when the program uses options or slices only in local
   expressions. Any identifier spelled `some`, `none` or `packed_slice`
@@ -132,6 +133,14 @@ byte-identical and have no string literals.
 - The first frame, the frame after any error and the frame after any
   ineligible program get full checks. A successful full check of an eligible
   program establishes a new baseline.
+
+The compiler uses signature digit 7 for several indexed parameter types.
+The checker inspects the actual parameter bindings after a successful
+body check. Only signed integers (type 8) qualify among indexed types.
+Each skipped body's header rebuilds the indexed types and range pairs
+in registration order. A signed parameter uses one indexed entry. Each
+narrow or otherwise constrained integer parameter or result also uses
+one range pair. Both tables retain their independent 8,192-entry limits.
 
 ## How it resets
 
@@ -202,6 +211,10 @@ It grows and shrinks arithmetic expressions across forward calls, moved
 arithmetic wrappers and constrained signatures. It covers multiple edits
 whose byte and token counts cancel, failures after earlier matches and
 changes across 1,000 functions at the 65,536-byte frame limit.
+It checks both endpoints of every signed width, edits to mixed signed
+and unsigned calls, and changes to parameter and return ranges. One
+sequence fills both signature tables, edits the last argument after 512
+skipped bodies and checks recovery from each table's overflow.
 It checks that callbacks, options, slices and field guards get fresh
 results across retries and edits to otherwise eligible programs.
 It requires fresh diagnostics after removing colliding names, changing

@@ -205,17 +205,7 @@ def edit_cases(x64):
     ]:
         yield from [(base, 3), (source, 0), (source, 0),
                     (source.replace(old, new), 0), (base, 0)]
-    # A signed parameter is indexed. A signed return alone also excludes
-    # reuse. An i64 inside an ordinary scalar body needs no extra tables.
-    for source, old, new in [
-        (SIGNED_ARG, b"f(-2)", b"f(-1)"), (SIGNED_RETURN, b"-7", b"-8"),
-    ]:
-        yield from [(source, 0), (source, 0), (source.replace(old, new), 0)]
-    yield from [
-        (SIGNED_LOCAL, 0), (SIGNED_LOCAL, 2),
-        (SIGNED_LOCAL.replace(b"x/2", b"x/3"), 1),
-        (SIGNED_LOCAL.replace(b"x/2", b"x/0"), None), (SIGNED_LOCAL, 0),
-    ]
+    yield from signed_edits()
     # The final callback receiver leaves cell 124 set. A subsequent
     # diagnostic must not restart the previous frame as a pending retry.
     last_receiver = b"fn main()->unit{}fn apply(f:fn()->unit)->unit{f()}"
@@ -271,6 +261,78 @@ def edit_cases(x64):
 
     yield from token_count_edits(x64)
     yield from multiple_resizes(x64)
+
+
+def signed_edits():
+    for source, old, new in [
+        (SIGNED_ARG, b"f(-2)", b"f(-1)"), (SIGNED_RETURN, b"-7", b"-8"),
+        (SIGNED_LOCAL, b"x/2", b"x/3"),
+    ]:
+        yield from [(source, 0), (source, 2), (source.replace(old, new), 1)]
+    yield from [(SIGNED_LOCAL.replace(b"x/2", b"x/0"), None), (SIGNED_LOCAL, 0)]
+
+    # Exercise each implicit range at both endpoints. An unchanged callee
+    # must supply the signed context for positive decimals and the result
+    # bounds for the caller's annotated locals. A failed retry clears both.
+    for width in (8, 16, 32, 64):
+        ty = f"i{width}"
+        half = 1 << (width - 1)
+        base = (f"fn f(n:{ty})->{ty}{{n/2}}fn main()->unit{{"
+                f"let a:{ty}=f({-half});let b:{ty}=f({half-1});}}").encode()
+        negative = base.replace(b"n/2", b"n/-2")
+        yield from [(base, 0), (base, 2), (negative, 1), (negative, 2),
+                    (negative.replace(b"n/-2", b"n/-1"), None), (base, 0)]
+        for edge, inside, outside in [(-half, -half + 1, -half - 1), (half - 1, half - 2, half)]:
+            call = f"f({edge})".encode()
+            yield from [(base.replace(call, f"f({inside})".encode()), 1),
+                        (base.replace(call, f"f({outside})".encode()), None), (base, 0)]
+        yield from [(base.replace(b"n/2", b"n+1"), None), (base, 0)]
+
+    # A signed header is abandoned on the first forward call. The index
+    # and range cursors advance at different rates in the retried headers.
+    step = (b"fn step(x:i16[-9..=9])->i8{let q:i8=-6/2;"
+            b"mix(x,true,255,-7,4,1)+1}")
+    main = b"fn main()->unit{let n:i8=step(-9);}"
+    mix = (b"fn mix(a:i64,b:bool,c:u8,d:i8[-7..=-1],e:i32,f:i16[1..=4])"
+           b"->i8[-8..=8]{d+1}")
+    base = step + main + mix
+    grown = base.replace(b"-6/2", b"-6/2+1").replace(b"d+1", b"d+1-1")
+    yield from [
+        (base, 0), (base, 3), (grown, 1), (grown, 3),
+        (grown.replace(b"255,-7", b"255,-6"), 2), (grown, 2), (base, 1),
+        (base.replace(b"a:i64", b"a:i32"), 0), (base, 0),
+        (base.replace(b"[-8..=8]", b"[-8..=7]"), 0), (base, 0),
+    ]
+    for bad in [
+        base.replace(b"255", b"256"), base.replace(b"-7,4", b"-8,4"),
+        base.replace(b"4,1)", b"4,0)"), base.replace(b"[-9", b"[-8"),
+        base.replace(b"[-8..=8]", b""), base.replace(b"[-7..=-1]", b"[-7..=-8]"),
+        base.replace(b"i16[1", b"i16[-32769"), base.replace(b"i16[1", b"i16[-"),
+        base.replace(b"-6/2", b"-6/0").replace(b"d+1", b"d/0"),
+        grown.replace(b"d+1-1", b"d+1-"), grown.replace(b"d+1-1", b"d//1-1"),
+        grown[:-1], grown[:-1] + b"\0",
+    ]:
+        yield from [(base, 3), (bad, None), (base, 0)]
+
+    # Other digit-7 parameters and non-scalar returns must stay cold,
+    # even after a signed parameter in the same row.
+    for declaration in [
+        b"fn f<T>(x:i8,y:T)->i8{x}", b"fn f(x:i8,y:result<bool,u64>)->i8{x}",
+        b"fn f(x:i8,y:option<u64>)->i8{x}", b"fn f(x:i8)->result{ok(1)}",
+    ]:
+        cold = declaration + TINY
+        yield from [(base, 3), (cold, 0), (cold, 0), (base, 0)]
+
+    # Fill both 8192-entry tables. Edit the final argument after skipping
+    # all 512 callees, then independently exhaust each table on a full check.
+    params = ",".join(f"{name}:i{(8, 16, 32)[i % 3]}" for i, name in enumerate("abcdefghijklmnop"))
+    rows = b"".join(f"fn f{i}({params})->i64{{p}}".encode() for i in range(512))
+    call = b"fn main()->unit{let n=f511(" + b"0," * 15 + b"-128);}"
+    full = (rows + call).rjust(65536)
+    yield from [(full, 0), (full, 513), (full.replace(b"-128", b"-127"), 512),
+                (full.replace(b"-128", b"-129"), None), (full, 0)]
+    for extra in [b"fn more(x:i64)->unit{}", b"fn more()->i8{0}"]:
+        yield from [(full, 513), (rows + extra + call, None), (full, 0)]
 
 
 def token_count_edits(x64):

@@ -225,11 +225,14 @@ fn compatible_program() -> bool needs { native } {
             }) || relocate_program(first))
 }
 
-// Only successful scalar signatures can be replayed. Parameters are
-// still live after the body block, just as in forwarded_arithmetic.
+// Signature digit 7 is shared by all indexed types. Use the live
+// parameter bindings after the body block to admit only type 8 among
+// them. All signed widths use this one-word type with separate bounds.
 fn scalar_signature() -> bool needs { native } {
-    getn(BODY_ROOT, 4) <= 4 && fold i in range(getn(BODY_ROOT, 5) & 255) with yes = true {
-        yes && getn(variable(i), 1) <= 3
+    let ret = getn(BODY_ROOT, 4);
+    (ret <= 4 || ret == 8) && fold i in range(getn(BODY_ROOT, 5) & 255) with yes = true {
+        let t = getn(variable(i), 1);
+        yes && (t <= 3 || t == 8)
     }
 }
 
@@ -260,7 +263,8 @@ fn stable_size(row: u64, address: u64) -> bool needs { native } {
 }
 
 fn reuse_body(row: u64, address: u64) -> unit needs { native, args, stdout } {
-    // Rebuild names, bindings, ranges, effects and main at the new PC.
+    // Rebuild names, indexed parameter types, ranges, effects and main
+    // at the new PC. Never cache indices into either signature table.
     // Only the length is observable. No image is written or executed.
     header();
     let end = add(address, getn(row, 4));
@@ -321,7 +325,7 @@ fn check_declarations() -> unit needs { native, args, stdout } {
 fn remember_program() -> unit needs { native } {
     // Never publish a partial frame or carry stateful tables across it.
     set(OLD_LENGTH, 0);
-    let eligible = cell(NONSCALAR) == 0 && cell(97) == 0 && cell(98) == 0 &&
+    let eligible = cell(NONSCALAR) == 0 && cell(97) == 0 &&
         cell(119) == 0 && cell(126) == 0 && cell(22) == 0 && cell(45) == 0 &&
         (cell(RETRY) != 0 || scalar_program());
     if cell(RETRY) != 0 && (!eligible || sub(cell(6), cell(29)) != cell(OLD_COUNT)) { restart_check() };
