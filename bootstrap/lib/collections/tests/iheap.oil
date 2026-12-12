@@ -1,0 +1,94 @@
+// Independent model: one priority per ID, scanned in ascending ID order.
+fn trace_iheap(capacity: u64) -> unit needs { native } {
+    let cells = value(arena_cells(value(iheap_cells(capacity))));
+    let a = value(coll_arena(wrap_sub(4194304, cells), cells));
+    let h = value(iheap_new(a, capacity));
+    expect(coll_space(a), 0);
+    let missing = 18446744073709551615;
+    for id in range(capacity) { let init = put_cell(id, missing); };
+    let last = fold i in range(2048) with seed = capacity {
+        let r = trace_random(seed);
+        let id = if capacity > 0 { (r / 65536) % capacity } else { 0 };
+        let p = (r / 4294967296) % 13;
+        let action = (r / 256) % 6;
+        let n = fold j in range(capacity) with count = 0 {
+            if cell(j) == missing {
+                expect(iheap_has(h, j), 0);
+                failure(iheap_priority(h, j), 4);
+                count
+            } else {
+                expect(iheap_has(h, j), 1);
+                expect(iheap_priority(h, j), cell(j));
+                wrap_add(count, 1)
+            }
+        };
+        expect(coll_len(h), n);
+        let best = fold j in range(capacity) with least = capacity {
+            if cell(j) != missing && (least == capacity || cell(j) < cell(least)) { j } else { least }
+        };
+        if n > 0 { expect(iheap_peek(h), best) } else { failure(iheap_peek(h), 4) };
+        let old = cell(id);
+        if action < 2 {
+            expect(iheap_set(h, id, p), if old == missing { 1 } else { 0 });
+            let store = put_cell(id, p);
+        } else {
+            if action < 4 {
+                expect(iheap_relax(h, id, p), if p < old { 1 } else { 0 });
+                if p < old { let store = put_cell(id, p); }
+            } else {
+                if action == 4 {
+                    if old == missing {
+                        failure(iheap_remove(h, id), 4)
+                    } else {
+                        expect(iheap_remove(h, id), old);
+                        let erase = put_cell(id, missing);
+                    }
+                } else {
+                    if n == 0 {
+                        failure(iheap_pop(h), 4)
+                    } else {
+                        expect(iheap_pop(h), best);
+                        let erase = put_cell(best, missing);
+                    }
+                }
+            }
+        };
+        r
+    };
+}
+
+fn test_iheap() -> unit needs { native } {
+    let max = 9223372036854775807;
+    failure(iheap_cells(0), 1);
+    expect(iheap_cells(1398099), 4194300);
+    failure(iheap_cells(1398100), 3);
+    let a = value(coll_arena(0, 26));
+    let ordinary = value(heap_new(a, 1));
+    failure(iheap_new(a, 6), 3);
+    let h = value(iheap_new(a, 5));
+    expect(coll_space(a), 0);
+    failure(iheap_set(ordinary, 0, 1), 2);
+    failure(heap_push(h, 0, 2), 2);
+    failure(iheap_set(h, 5, 2), 4);
+    failure(iheap_remove(h, 18446744073709551615), 4);
+    failure(iheap_peek(h), 4);
+    for i in range(5) { expect(iheap_set(h, 4 - i, max), 1) };
+    expect(coll_space(h), 0);
+    expect(iheap_peek(h), 0);
+    expect(iheap_relax(h, 4, 1), 1);
+    expect(iheap_relax(h, 4, 1), 0);
+    expect(iheap_relax(h, 4, 2), 0);
+    failure(iheap_set(h, 4, 9223372036854775808), 5);
+    expect(iheap_peek(h), 4);
+    expect(iheap_priority(h, 4), 1);
+    expect(iheap_set(h, 4, max), 0);
+    for i in range(5) { expect(iheap_pop(h), i) };
+    expect(iheap_set(h, 3, 22), 1);
+    expect(iheap_clear(h), 0);
+    failure(iheap_remove(h, 3), 4);
+    expect(iheap_set(h, 3, 24), 1);
+    expect(iheap_remove(h, 3), 24);
+    trace_iheap(1);
+    trace_iheap(31);
+    trace_iheap(67)
+}

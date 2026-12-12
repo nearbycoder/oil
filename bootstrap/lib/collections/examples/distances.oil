@@ -1,0 +1,60 @@
+// Dijkstra's algorithm for directed edges of weight 0..99. Keeping the
+// destination and cost in one column lets a paired sort group outgoing
+// edges by source. Each vertex can occupy at most one queue slot.
+fn distance_value(r: result) -> u64 needs { native } {
+    match r {
+        ok(v) { v }
+        err(e) { let ignored = fault(coll_error(e), e); 0 }
+    }
+}
+
+fn arc(sources: u64, edges: u64, from: u64, to: u64, cost: u64) -> unit needs { native } {
+    let n = distance_value(stack_push(sources, from));
+    let m = distance_value(stack_push(edges, wrap_add(wrap_mul(to, 100), cost)));
+}
+
+fn distances(sources: u64, edges: u64, queue: u64, settled: u64) -> unit needs { native } {
+    let count = distance_value(stack_sort_pairs(sources, edges));
+    let start = distance_value(iheap_set(queue, 0, 0));
+    while distance_value(coll_len(queue)) > 0 {
+        let first = distance_value(iheap_peek(queue));
+        let distance = distance_value(iheap_priority(queue, first));
+        let v = distance_value(iheap_pop(queue));
+        let saved = distance_value(map_put(settled, v, distance));
+        let lo = distance_value(stack_lower_bound(sources, v));
+        let hi = distance_value(stack_upper_bound(sources, v));
+        for i in range(wrap_sub(hi, lo)) {
+            let edge = distance_value(stack_at(edges, wrap_add(lo, i)));
+            let to = edge / 100;
+            if distance_value(map_has(settled, to)) == 0 {
+                let updated = distance_value(iheap_relax(queue, to, sat_add(distance, edge % 100)));
+            }
+        }
+    }
+}
+
+fn main() -> unit needs { native, stdout } {
+    let arena = distance_value(coll_arena(0, 70));
+    let sources = distance_value(stack_new(arena, 10));
+    let edges = distance_value(stack_new(arena, 10));
+    let queue = distance_value(iheap_new(arena, 7));
+    let settled = distance_value(map_new(arena, 7));
+    arc(sources, edges, 5, 0, 1);
+    arc(sources, edges, 0, 1, 7);
+    arc(sources, edges, 0, 5, 14);
+    arc(sources, edges, 1, 3, 15);
+    arc(sources, edges, 2, 5, 2);
+    arc(sources, edges, 0, 2, 9);
+    arc(sources, edges, 5, 4, 9);
+    arc(sources, edges, 2, 3, 11);
+    arc(sources, edges, 3, 4, 6);
+    arc(sources, edges, 1, 2, 10);
+    distances(sources, edges, queue, settled);
+    for v in range(7) {
+        write(v);
+        write(" ");
+        if distance_value(map_has(settled, v)) == 1 {
+            print(distance_value(map_get(settled, v)))
+        } else { print("unreachable") }
+    }
+}

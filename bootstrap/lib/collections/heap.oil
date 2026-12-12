@@ -14,10 +14,17 @@ fn _heap_before(h: u64, i: u64, j: u64) -> bool needs { native } {
     p < q || (p == q && _coll_read(h, wrap_add(a, 1)) < _coll_read(h, wrap_add(b, 1)))
 }
 
+// The indexed variant appends an inverse position array to the pairs.
+// Route every write through this helper so swaps also update the index.
+fn _iheap_index(h: u64, id: u64) -> u64 {
+    wrap_add(_heap_offset(_coll_limit(h)), id)
+}
+
 fn _heap_pair(h: u64, i: u64, priority: u64, value: u64) -> unit needs { native } {
     let at = _heap_offset(i);
     _coll_write(h, at, priority);
-    _coll_write(h, wrap_add(at, 1), value)
+    _coll_write(h, wrap_add(at, 1), value);
+    if _coll_kind(h) == 11 { _coll_write(h, _iheap_index(h, value), i) }
 }
 
 fn _heap_move(h: u64, from: u64, dest: u64) -> unit needs { native } {
@@ -153,6 +160,122 @@ fn heap_replace(h: u64, priority: u64, value: u64) -> result needs { native } {
                 ok(old)
             }
         }
+        err(code) { err(code) }
+    }
+}
+
+// Indexed queue of unique IDs in [0, capacity). Capacity in the inverse
+// array means absent. The existing pair comparison breaks ties by ID.
+fn _iheap_reset(h: u64) -> unit needs { native } {
+    let cap = _coll_limit(h);
+    for id in range(cap) { _coll_write(h, _iheap_index(h, id), cap) };
+    _coll_write(h, 1, 0)
+}
+
+fn iheap_new(arena: u64, capacity: u64) -> result needs { native } {
+    match _coll_open(arena, capacity, 11) {
+        ok(h) { _iheap_reset(h); ok(h) }
+        err(code) { err(code) }
+    }
+}
+
+fn iheap_clear(h: u64) -> result needs { native } {
+    if !_coll_is(h, 11) { err(2) } else { _iheap_reset(h); ok(0) }
+}
+
+fn _iheap_slot(h: u64, id: u64) -> result needs { native } {
+    if !_coll_is(h, 11) {
+        err(2)
+    } else {
+        if id >= _coll_limit(h) { err(4) } else { ok(_coll_read(h, _iheap_index(h, id)) & 4194303) }
+    }
+}
+
+fn iheap_has(h: u64, id: u64) -> result needs { native } {
+    match _iheap_slot(h, id) {
+        ok(i) { if i == _coll_limit(h) { ok(0) } else { ok(1) } }
+        err(code) { err(code) }
+    }
+}
+
+fn iheap_priority(h: u64, id: u64) -> result needs { native } {
+    match _iheap_slot(h, id) {
+        ok(i) {
+            if i == _coll_limit(h) { err(4) } else { ok(_coll_read(h, _heap_offset(i)) & 9223372036854775807) }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn _iheap_store(h: u64, id: u64, priority: u64, lower_only: bool) -> result needs { native } {
+    match _iheap_slot(h, id) {
+        ok(i) {
+            if priority > 9223372036854775807 {
+                err(5)
+            } else {
+                if i == _coll_limit(h) {
+                    // A missing in-range ID guarantees a free slot.
+                    let n = _coll_count(h);
+                    _heap_pair(h, n, priority, id);
+                    _coll_write(h, 1, wrap_add(n, 1));
+                    _heap_repair(h, n, true);
+                    ok(1)
+                } else {
+                    let old = _coll_read(h, _heap_offset(i));
+                    if priority < old || (!lower_only && priority > old) {
+                        _heap_pair(h, i, priority, id);
+                        _heap_repair(h, i, priority < old);
+                        if lower_only { ok(1) } else { ok(0) }
+                    } else { ok(0) }
+                }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn iheap_set(h: u64, id: u64, priority: u64) -> result needs { native } {
+    _iheap_store(h, id, priority, false)
+}
+
+fn iheap_relax(h: u64, id: u64, priority: u64) -> result needs { native } {
+    _iheap_store(h, id, priority, true)
+}
+
+// Fill an arbitrary hole from the end. The replacement can move in
+// either direction. Compare the whole pair with its new parent first.
+fn _iheap_delete(h: u64, id: u64, i: u64) -> unit needs { native } {
+    let last = wrap_sub(_coll_count(h), 1);
+    _coll_write(h, _iheap_index(h, id), _coll_limit(h));
+    _coll_write(h, 1, last);
+    if i != last {
+        _heap_move(h, last, i);
+        let up = i > 0 && _heap_before(h, i, wrap_sub(i, 1) / 2);
+        _heap_repair(h, i, up)
+    }
+}
+
+fn iheap_remove(h: u64, id: u64) -> result needs { native } {
+    match iheap_priority(h, id) {
+        ok(priority) {
+            _iheap_delete(h, id, _coll_read(h, _iheap_index(h, id)));
+            ok(priority)
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn iheap_peek(h: u64) -> result needs { native } {
+    if !_coll_is(h, 11) {
+        err(2)
+    } else {
+        if _coll_count(h) == 0 { err(4) } else { ok(_coll_read(h, 4) & 4194303) }
+    }
+}
+
+fn iheap_pop(h: u64) -> result needs { native } {
+    match iheap_peek(h) {
+        ok(id) { _iheap_delete(h, id, 0); ok(id) }
         err(code) { err(code) }
     }
 }

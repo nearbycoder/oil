@@ -5,9 +5,9 @@ files compile with the [self-hosted Linux seeds](../../README.md) and use
 the program's existing workspace. A program needs no allocator, external
 library or host adapter.
 
-## Run three examples
+## Run four examples
 
-From the repository root on Linux x64, use Bash to build all three examples.
+From the repository root on Linux x64, use Bash to build all four examples.
 On ARM64 choose `oil-linux-arm64` instead.
 
 ```bash
@@ -19,8 +19,10 @@ lib=(arena.oil stack.oil deque.oil heap.oil table.oil bitset.oil
 "$oil" build "${lib[@]}" examples/route.oil -o "$d/route"
 "$oil" build "${lib[@]}" examples/frequency.oil -o "$d/frequency"
 "$oil" build "${lib[@]}" examples/spanning.oil -o "$d/spanning"
+"$oil" build "${lib[@]}" examples/distances.oil -o "$d/distances"
 "$d/route"
 "$d/spanning"
+"$d/distances"
 printf 'aaa\000\377\377bc' | "$d/frequency"
 ```
 
@@ -32,6 +34,9 @@ including NUL, and uses a priority queue to print up to five
 The [minimum spanning tree](examples/spanning.oil) sorts paired weight
 and edge columns and uses disjoint sets to skip cycles. It prints the
 endpoints and weight of each selected edge, then the total weight.
+The [weighted shortest paths](examples/distances.oil) example uses an
+indexed priority queue to update tentative distances in place. Binary
+search over sorted source IDs locates each vertex's outgoing edges.
 
 ## Allocate and check
 
@@ -40,8 +45,8 @@ endpoints and weight of each selected edge, then the total weight.
    `[0, 4194304)`. An arena needs at least four cells.
 2. Match the returned `result`. The `ok` branch contains a `u64` handle.
    Use it with `stack_new(arena, capacity)`, `deque_new`, `heap_new`,
-   `set_new`, `map_new`, `bitset_new`, `ordset_new`, `fenwick_new` or
-   `dsu_new`. Each constructor returns another checked handle.
+   `iheap_new`, `set_new`, `map_new`, `bitset_new`, `ordset_new`,
+   `fenwick_new` or `dsu_new`. Each returns another checked handle.
    Capacities are positive and fixed.
 3. Use `coll_len(h)`, `coll_capacity(h)` and `coll_space(h)` for the live,
    total and remaining entries. For an arena these count payload cells.
@@ -63,6 +68,7 @@ the arena header. For example, a queue of 7 and a map of 11 use
 | `arena_cells(n)` | 3 + n | Total payload cells |
 | `stack_cells(n)`, `deque_cells(n)` | 3 + n | Values |
 | `heap_cells(n)` | 3 + 2n | Priority and value pairs |
+| `iheap_cells(n)` | 3 + 3n | Priority, ID and inverse position |
 | `set_cells(n)`, `ordset_cells(n)` | 3 + n | Distinct keys |
 | `map_cells(n)` | 3 + 2n | Distinct keys with values |
 | `dsu_cells(n)` | 3 + n | Vertex IDs in [0, n) |
@@ -72,7 +78,7 @@ the arena header. For example, a queue of 7 and a map of 11 use
 Each function in [api.txt](api.txt) returns a `result` except for
 `coll_error(code)`, which returns a message as `bytes`. Planners and
 `coll_error` are pure. All other calls require `needs { native }`.
-Unsigned values, priorities and hash keys must fit the result payload,
+Unsigned values, priorities and sparse keys must fit the result payload,
 from 0 through 9,223,372,036,854,775,807. A bitset can cover up to
 4,194,303 keys.
 
@@ -209,6 +215,27 @@ internal links while preserving the partition. No scratch space is needed.
   two equally sized stacks, pairing entries by index. It leaves the stacks
   intact and returns the length. Use empty stacks to clear a heap.
 
+### Indexed priority queue
+
+Use `iheap_new(arena, n)` for dense IDs in [0, n), with one pending
+priority per ID. Lower priorities come first. Ties prefer smaller IDs.
+The queue stores an extra cell per ID to locate it after each heap swap.
+
+* `iheap_set(h, id, priority)` inserts or replaces a priority in either
+  direction. It returns one on insertion and zero on replacement.
+* `iheap_relax(h, id, priority)` inserts a missing ID or lowers its
+  priority. It returns one if the queue changed and zero otherwise.
+  A popped ID can be reinserted. In Dijkstra's algorithm, track settled
+  vertices separately as shown in the shortest paths example.
+* `iheap_has(h, id)` tests membership. `iheap_priority(h, id)` reads
+  the priority and `iheap_remove(h, id)` removes that ID and returns
+  its old priority. An absent ID returns error 4 for these last two calls.
+* `iheap_peek(h)` and `iheap_pop(h)` return the first ID, with pop
+  removing it. Both return error 4 for an empty queue.
+
+Construction and `iheap_clear(h)` take O(n) time. Lookups are constant
+time. Other updates take O(log n) time and require no scratch reservation.
+
 ### Sparse keys and counts
 
 * `set_has(h, key)` and `map_has(h, key)` return one for presence and zero
@@ -259,6 +286,7 @@ Run [verify.sh](verify.sh) in this directory. It builds x64 and ARM64
 binaries and runs the host version. Set `QEMU_AARCH64` on x64 or
 `QEMU_X86_64` on ARM64 to execute both and compare each target's bytes
 across compilers. The tests cover exact workspace fits, overflow, every
-gap position in a full wrapped collision cluster, 98,304 deterministic
-steps against independent reference models, all three examples, invalid calls
-and drift in the public signature list.
+gap position in a full wrapped collision cluster and 112,640 deterministic
+steps against independent reference models. They also check all ranks of
+a duplicate-heavy stack, adversarial selection pivots, the four examples,
+invalid calls and drift in the public signature list.

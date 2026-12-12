@@ -13,6 +13,7 @@ fn bitset_cells(capacity: u64) -> result
 fn ordset_cells(capacity: u64) -> result
 fn fenwick_cells(capacity: u64) -> result
 fn dsu_cells(capacity: u64) -> result
+fn iheap_cells(capacity: u64) -> result
 fn coll_error(code: u64) -> bytes
 fn stack_new(arena: u64, capacity: u64) -> result needs { native }
 fn stack_push(h: u64, value: u64) -> result needs { native }
@@ -37,6 +38,15 @@ fn heap_peek(h: u64) -> result needs { native }
 fn heap_pop(h: u64) -> result needs { native }
 fn heap_build(h: u64, priorities: u64, values: u64) -> result needs { native }
 fn heap_replace(h: u64, priority: u64, value: u64) -> result needs { native }
+fn iheap_new(arena: u64, capacity: u64) -> result needs { native }
+fn iheap_clear(h: u64) -> result needs { native }
+fn iheap_has(h: u64, id: u64) -> result needs { native }
+fn iheap_priority(h: u64, id: u64) -> result needs { native }
+fn iheap_set(h: u64, id: u64, priority: u64) -> result needs { native }
+fn iheap_relax(h: u64, id: u64, priority: u64) -> result needs { native }
+fn iheap_remove(h: u64, id: u64) -> result needs { native }
+fn iheap_peek(h: u64) -> result needs { native }
+fn iheap_pop(h: u64) -> result needs { native }
 fn set_new(arena: u64, capacity: u64) -> result needs { native }
 fn set_has(h: u64, key: u64) -> result needs { native }
 fn set_insert(h: u64, key: u64) -> result needs { native }

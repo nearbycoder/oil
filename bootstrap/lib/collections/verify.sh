@@ -13,7 +13,7 @@ sources=(arena.oil stack.oil deque.oil heap.oil table.oil bitset.oil order.oil f
 tests=(
     tests/assert.oil tests/arena.oil tests/stack.oil tests/deque.oil
     tests/heap.oil tests/table.oil tests/bitset.oil tests/differential.oil tests/order.oil
-    tests/fenwick.oil tests/dsu.oil tests/main.oil
+    tests/fenwick.oil tests/dsu.oil tests/iheap.oil tests/main.oil
 )
 verify_program() {
     local name=$1 expected=$2 input=$3
@@ -47,6 +47,7 @@ verify_program() {
 verify_program collections /dev/null /dev/null "${tests[@]}"
 verify_program route examples/route.txt /dev/null examples/route.oil
 verify_program spanning examples/spanning.txt /dev/null examples/spanning.oil
+verify_program distances examples/distances.txt /dev/null examples/distances.oil
 # Two full reads followed by a binary tail with ties across the top-five cutoff.
 printf '%16384s\000\377\377helloz' '' >"$d/binary"
 printf '32 16384\n108 2\n255 2\n0 1\n101 1\n' >"$d/counts"
@@ -77,6 +78,7 @@ reject_caller() {
 }
 reject_caller effect 'missing effect' 'fn main()->unit{let h=coll_arena(0,64);}'
 reject_caller effect 'missing effect' 'fn main()->unit{let n=table_next(0,0);}'
+reject_caller effect 'missing effect' 'fn main()->unit{let n=iheap_relax(0,1,2);}'
 for expr in 'stack_new(coll_arena(0,80),5)' 'map_put(0,4,false)' 'heap_push(0,4)' 'coll_space("abc")'; do
     reject_caller check 'invalid arguments' "fn main()->unit needs{native}{let v=$expr;}"
 done
