@@ -1211,6 +1211,12 @@ fn builtin_call(opcode: u64) -> unit needs { native } {
 
 // A labeled constructor keeps the declaration index of each argument in
 // source order. Each parser depth has its own list for nested constructors.
+fn has_field(order: u64, count: u64, index: u64) -> bool needs { native } {
+    fold j in range(count) with found = false {
+        found || get(order, j) == index
+    }
+}
+
 fn record_argument(d: u64, i: u64) -> u64 needs { native } {
     let labeled = kind(cursor()) == 1 && is_at(add(cursor(), 1), ":");
     if i == 0 && labeled { save(9, add(300000, mul(cell(6), 8))) };
@@ -1221,32 +1227,53 @@ fn record_argument(d: u64, i: u64) -> u64 needs { native } {
         need(":");
         let index = member_index(d, name);
         require(index < width(d), "unknown field", pos(name));
-        let seen = fold j in range(i) with found = false {
-            found || get(order, j) == index
-        };
-        require(!seen, "duplicate field", pos(name));
+        require(!has_field(order, i, index), "duplicate field", pos(name));
         index
     } else { i }
 }
 
-// All expressions have finished. Leave the correctly ordered prefix on
-// the stack, then pop the suffix into locals indexed by declaration order.
-fn arrange_fields(d: u64, order: u64) -> unit needs { native } {
-    let n = width(d);
-    let prefix = fold i in range(n) with count = 0 {
-        if i == count && get(order, i) == i { add(count, 1) } else { count }
+fn save_field(d: u64, index: u64) -> unit needs { native } {
+    let slot = reserve(component(d, index));
+    put(35, index, slot);
+    emit(33); unsigned(slot)
+}
+
+// Leave the correctly ordered prefix on the stack. Save the remaining
+// explicit fields alongside any inherited fields, then reload in order.
+fn arrange_fields(d: u64, order: u64, count: u64) -> unit needs { native } {
+    let prefix = fold i in range(count) with n = 0 {
+        if i == n && get(order, i) == i { add(n, 1) } else { n }
     };
-    for i in range(sub(n, prefix)) {
-        let index = get(order, sub(sub(n, 1), i));
-        let slot = reserve(component(d, index));
-        put(35, index, slot);
-        emit(33); unsigned(slot)
+    for i in range(sub(count, prefix)) {
+        save_field(d, get(order, sub(sub(count, 1), i)))
     };
-    for i in range(sub(n, prefix)) {
+    for i in range(sub(width(d), prefix)) {
         let slot = get(35, add(prefix, i));
         emit(32); unsigned(slot);
         release_local(slot)
     }
+}
+
+fn finish_update() -> unit needs { native } {
+    let d = field(2);
+    require(cell(8) == d, "record update base type mismatch", field(6));
+    if eat(",") { must(at_word(")"), "record update base must be last") };
+    need(")");
+    // The entire base is above the overrides on the stack. With no
+    // overrides it is already the answer. Otherwise pop it in reverse,
+    // saving only the fields that were not supplied explicitly.
+    let count = field(3);
+    if count != 0 {
+        let order = field(9);
+        let n = width(d);
+        for i in range(n) {
+            let index = sub(sub(n, 1), i);
+            if has_field(order, count, index) { emit(26) } else { save_field(d, index) }
+        };
+        arrange_fields(d, order, count)
+    };
+    unknown(d);
+    phase(2)
 }
 
 fn invoke() -> unit needs { native } {
@@ -1261,7 +1288,7 @@ fn invoke() -> unit needs { native } {
         builtin_call(field(5))
     } else {
         if is_record(d) {
-            if labeled { arrange_fields(d, field(9)) };
+            if labeled { arrange_fields(d, field(9), field(3)) };
             unknown(d)
         } else {
             emit(16);
@@ -1273,20 +1300,31 @@ fn invoke() -> unit needs { native } {
 }
 
 fn begin_argument() -> unit needs { native } {
-    // Direct calls keep the argument's start, type and signature index
-    // across nested expressions. Intrinsics reuse these slots for bounds.
-    let index = if field(5) == 0 && is_record(field(2)) {
-        record_argument(field(2), field(3))
-    } else { field(3) };
-    must(field(3) < field(4), "wrong argument count");
-    if field(5) == 0 {
-        if field(9) != 0 { put(field(9), field(3), index) };
+    let record = field(5) == 0 && is_record(field(2));
+    // A base is legal even after all eight labels. It never occupies a
+    // field index or contributes to the argument count.
+    if at_word(".") && is_at(add(cursor(), 1), ".") {
+        must(record, "expected record constructor");
+        must(field(3) == 0 || field(9) != 0, "mixed record arguments");
+        set(2, add(cursor(), 2));
+        must(!at_word(")") && !at_word(",") && kind(cursor()) != 0, "expected record update base");
         save(6, pos(cursor()));
-        save(7, parameter_type(field(2), index));
-        save(8, index);
-        expression(1, field(7))
+        phase(19);
+        expression(1, field(2))
     } else {
-        expression(1, 0)
+        // Direct calls keep the argument's start, type and signature index
+        // across nested expressions. Intrinsics reuse these slots for bounds.
+        let index = if record { record_argument(field(2), field(3)) } else { field(3) };
+        must(field(3) < field(4), "wrong argument count");
+        if field(5) == 0 {
+            if field(9) != 0 { put(field(9), field(3), index) };
+            save(6, pos(cursor()));
+            save(7, parameter_type(field(2), index));
+            save(8, index);
+            expression(1, field(7))
+        } else {
+            expression(1, 0)
+        }
     }
 }
 
@@ -1916,6 +1954,7 @@ fn step() -> unit needs { native } {
     if p >= 10 && p <= 12 { statements(p) };
     if p >= 13 && p <= 15 { reduction(p) };
     if p >= 16 && p <= 18 { match_result(p) };
+    if p == 19 { finish_update() };
     if p == 20 { finish_function() };
     if p == 21 || p == 22 { action_step(p) };
     if p == 23 {

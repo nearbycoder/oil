@@ -39,7 +39,10 @@ computed record can use one temporary slot, released immediately after
 the read. Positional constructors and labels in declaration order need
 no slots for reordering. After evaluating all arguments, an out-of-order
 constructor uses one temporary slot per field from the first misplaced
-argument to the end. These slots are released before the record is used.
+argument to the end. An update keeps the initial overrides that match
+declaration order on the stack and uses one temporary slot per remaining
+field, including inherited fields. A copy with no overrides needs no
+temporary slots. These slots are released before the record is used.
 Constructors do not count against the function limit.
 
 Only the numeric pair can appear in an exported signature.

@@ -143,15 +143,24 @@ fn total(h: Header) -> u64[2..=257] { h.size + 2 }
 Construct a record with positional arguments in declaration order or
 label every field exactly once in any order. Both forms allow a trailing
 comma. The checker verifies each expression against the type and inclusive
-bounds of its field. Mixing forms, repeating a label, naming an unknown
-field or omitting a field is an error.
+bounds of its field. Mixing forms, repeating a label or naming an unknown
+field is an error.
 
-Arguments run once, left to right as written, before the values are
-arranged in declaration order. For example, `Header(size: f(), channel: g()).size`
-calls `f()` and then `g()` even though only the size is read. A field read uses
-the declared bounds. To narrow a field further, bind it to a local and
-guard the local. Records with the same fields but different names are
-distinct types, even if they each have only one field.
+To update a record, put `..base` last, after any labeled overrides.
+For example, `Header(size: 32, ..header)` keeps `header.channel` and
+leaves `header` unchanged. The base can be any expression of exactly
+the same record type. It supplies every omitted field. A trailing comma
+is optional. `Header(..header)` copies the whole value. Whitespace or a
+line comment can separate the two dots.
+
+Arguments run once each in written order, including the base even when
+every field is overridden. For example,
+`Header(size: f(), channel: g(), ..make_header()).size` calls `f()`,
+`g()` and `make_header()` in that order even though only the size is read.
+
+A field read uses the declared bounds. To narrow a field further, bind
+it to a local and guard the local. Records with the same fields but
+different names are distinct types, even if they each have only one field.
 
 Private functions can take and return records. Both arms of an `if` or
 result `match` can produce the same record type, and a `fold` can carry
@@ -612,7 +621,7 @@ validates modules with the host WebAssembly engine, and compares exported
 calls with the same functions compiled to a native Oil executable.
 It also covers [both result ABIs](verify-wide.mjs),
 [all 16 typed pairs and shared rejection cases](verify-typed.mjs),
-[record layouts, labeled arguments and evaluation order](verify-records.mjs),
+[record layouts, labeled arguments, updates and evaluation order](verify-records.mjs),
 [range proofs](verify-ranges.mjs), [try bindings](verify-try.mjs),
 [multi-file diagnostics](verify-modules.mjs),
 [forward calls and cycles](verify-forward.mjs), signed LEB128 boundaries,

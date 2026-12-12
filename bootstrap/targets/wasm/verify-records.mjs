@@ -73,6 +73,71 @@ export fn test(x:u64)->u64 { Window(`;
   }
 }
 
+function updates(compile, reject, args) {
+  // Nested overrides and bases have independent field orders. Even when
+  // every field is replaced or the result is projected, the base runs last.
+  const output = [];
+  compile(`
+record Row(left:u64, ready:bool, right:u64);
+fn main()->unit needs{stdout} {
+    let p=Row(8,false,9);
+    let r=Row(right:mark(1), left:Row(left:mark(2), ..p).left,
+              ..Row(ready:mark(3)==3, ..base(4)),);
+    if r.ready { write("="); write(r.left); print(r.right) };
+    print(Row(right:mark(5), ready:mark(6)==6, left:mark(7), ..base(8)).left);
+    print(Row(..base(9)).right)
+}
+fn base(n:u64)->Row needs{stdout} {
+    write("[");
+    let r=Row(mark(n),false,mark(0));
+    write("]");
+    r
+}
+fn mark(n:u64)->u64 needs{stdout} { write(n); n }
+`, (b) => output.push(b), args).api.main();
+  assert.equal(Buffer.from(output).toString(), "123[40]=21\n567[80]7\n[90]0\n");
+
+  const types = `record Window(lo:u64[1..=3], hi:u64[8..=12], open:bool);
+record Other(lo:u64[1..=3], hi:u64[8..=12], open:bool);`;
+  const { api } = compile(types + `
+export fn test(first:bool)->u64 {
+    let w=Window(1,9,true);
+    let updated=Window(hi:12, . // two dot tokens
+                             . if first {w} else {Window(3,8,false)},);
+    let copy=Window(..updated);
+    if copy.open { w.hi + copy.hi / copy.lo } else { copy.hi / copy.lo }
+}`, undefined, args);
+  assert.equal(api.test(1), 21n);
+  assert.equal(api.test(0), 4n);
+
+  const start = types + `
+fn effect()->Window needs{stdout}{write("!");Window(1,8,true)}
+fn take(w:Window)->Window{w}
+fn test(w:Window,x:u64)->Window{`;
+  for (const [expr, message] of [
+    ["Window(1, @..w)", "mixed record arguments"],
+    ["Window(lo:1, @8, ..w)", "mixed positional and labeled fields"],
+    ["Window(lo:1, @lo:2, ..w)", "duplicate field"],
+    ["Window(@other:1, ..w)", "unknown field"],
+    ["Window(open:@1, ..w)", "argument type mismatch"],
+    ["Window(hi:@3, ..w)", "argument outside declared range"],
+    ["Window(lo:@x, ..w)", "argument outside declared range"],
+    ["Window(..@)", "expected record update base"],
+    ["Window(hi:8, ..@,)", "expected record update base"],
+    ["Window(..@w.lo)", "record update base type mismatch"],
+    ["Window(lo:1, hi:8, open:true, ..@Other(1,8,true))", "record update base type mismatch"],
+    ["Window(..w, @..w)", "record update base must be last"],
+    ["Window(..w, @lo:1)", "record update base must be last"],
+    ["Window(..w, @2)", "record update base must be last"],
+    ["Window(lo:1, hi:8, open:true, ..@effect())", "missing effect"],
+    ["take(@..w)", "expected record constructor"],
+    ["Window(hi:wrap_add(8, @..w), ..w)", "expected record constructor"],
+  ]) {
+    const source = start + expr + "}fn main()->unit{}";
+    reject(source.replace("@", ""), new RegExp(`^${message} ${source.indexOf("@")}\\n$`), args);
+  }
+}
+
 function capacity(compile, reject, args) {
   const declarations = Array.from({ length: 256 }, (_, i) =>
     `record Tag${i}(value:u64);`,
@@ -105,6 +170,13 @@ export fn probe()->u64 {
   // Repeated permutations of all eight fields must recycle their locals.
   const reversed = full.replaceAll(words, "Words(h:8,g:7,f:6,e:5,d:4,c:3,b:2,a:1)");
   assert.equal(compile(reversed, undefined, args).api.probe(), 42n);
+  const updated = full.replaceAll(words,
+    "Words(h:8,g:7,f:6,e:5,d:4,c:3,b:2,a:1,..Words(0,0,0,0,0,0,0,0))");
+  assert.equal(compile(updated, undefined, args).api.probe(), 42n);
+  // Copying uses no temporaries, even at the 64-slot limit.
+  const copy = full + `fn copy(a:Words,${params})->Words{Words(..a)}`;
+  assert.equal(compile(copy, undefined, args).api.probe(), 42n);
+  reject(copy.replace("..a", "h:1,..a"), /too many local slots/, args);
   reject(full + `fn extra(a:Words,${params},x:bool)->unit{}`, /too many local slots/, args);
 }
 
@@ -112,6 +184,7 @@ export function recordTests(compile, reject) {
   for (const args of [[], ["--runtime"]]) {
     fixtures(compile, reject, args);
     labeled(compile, reject, args);
+    updates(compile, reject, args);
     capacity(compile, reject, args);
 
     // These guards prove the bounds used by the frames example. "record"
