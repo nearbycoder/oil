@@ -1,0 +1,153 @@
+// Dusk Relay. A 480 x 270 pixel-art scene, rendered directly to stdout.
+// The image and the little courier share the independent pixel buffer.
+fn dusk_value(op: result) -> u64 needs { native } {
+    match op {
+        ok(n) { n }
+        err(code) { let ignored = fault("dusk", code); 0 }
+    }
+}
+
+fn draw(op: result) -> unit needs { native } { let n = dusk_value(op); }
+
+fn rgb(r: u64, g: u64, b: u64) -> u64 needs { native } {
+    dusk_value(raster_argb(255, r, g, b))
+}
+
+fn noise(i: u64) -> u64 {
+    let n = wrap_add(i, 721);
+    wrap_mul(wrap_mul(n, n), 2654435769) & 4294967295
+}
+
+fn sky(s: u64) -> unit needs { native } {
+    let haze = rgb(124, 75, 129);
+    draw(raster_gradient(s, 0, 0, 480, 97, 1, rgb(22, 21, 53), haze));
+    draw(raster_gradient(s, 0, 97, 480, 82, 1, haze, rgb(255, 166, 94)));
+    for i in range(160) {
+        let n = noise(i);
+        let x = n % 480;
+        let y = (n / 1024) % 88;
+        let star = if i % 9 == 0 { rgb(247, 208, 166) } else { rgb(147, 122, 166) };
+        draw(raster_put(s, x, y, star))
+    };
+    let glow = rgb(255, 206, 122);
+    draw(raster_disk(s, 331, 127, 51, glow));
+    draw(raster_disk(s, 331, 127, 46, rgb(255, 231, 159)));
+    draw(raster_fill(s, 265, 124, 134, 1, glow));
+    draw(raster_fill(s, 265, 137, 132, 2, glow));
+    draw(raster_fill(s, 267, 147, 122, 3, glow));
+    for i in range(18) {
+        let n = noise(71 + i);
+        let x = n % 465;
+        let y = wrap_add(82, (n / 2048) % 65);
+        let ink = if y < 114 { rgb(180, 103, 139) } else { rgb(248, 148, 111) };
+        draw(raster_fill(s, x, y, wrap_add(18, n % 43), 1, ink));
+        draw(raster_fill(s, wrap_add(x, 13), wrap_add(y, 2), n % 18, 1, ink))
+    };
+    for j in range(12) {
+        let x = wrap_sub(j * 48, 52);
+        let peak = wrap_add(119, noise(j) % 40);
+        draw(raster_triangle(s, x, 179, wrap_add(x, 42), peak, wrap_add(x, 109), 179, rgb(157, 84, 120)))
+    };
+    for j in range(16) {
+        let x = wrap_sub(j * 34, 37);
+        let peak = wrap_add(148, noise(40 + j) % 26);
+        draw(raster_triangle(s, x, 179, wrap_add(x, 35), peak, wrap_add(x, 94), 179, rgb(81, 57, 102)))
+    }
+}
+
+fn ocean(s: u64) -> unit needs { native } {
+    draw(raster_gradient(s, 0, 179, 480, 91, 1, rgb(86, 56, 115), rgb(20, 24, 56)));
+    for i in range(380) {
+        let n = noise(i);
+        let x = (n / 8) % 480;
+        let y = wrap_add(179, (n / 65536) % 91);
+        let wave = if y > 216 { rgb(46, 43, 82) } else { rgb(114, 70, 129) };
+        draw(raster_fill(s, x, y, wrap_add(2, n % 23), 1, wave))
+    };
+    for i in range(66) {
+        let n = noise(90 + i);
+        let x = wrap_add(297, n % 50);
+        let w = wrap_add(3, (n / 64) % 31);
+        let glint = if i < 27 { rgb(255, 158, 114) } else { rgb(180, 89, 122) };
+        draw(raster_fill(s, x, 179 + i, w, 1, glint))
+    }
+}
+
+fn rig(s: u64) -> unit needs { native } {
+    let steel = rgb(30, 25, 55);
+    let edge = rgb(76, 48, 85);
+    let warm = rgb(255, 186, 99);
+    // Derrick legs, cross braces and an illuminated service ladder.
+    for i in range(6) {
+        let y = 49 + i * 16;
+        let a = sat_sub(123, i * 4);
+        let b = 135 + i * 4;
+        draw(raster_line(s, a, y, b + 4, y + 16, steel));
+        draw(raster_line(s, b, y, wrap_sub(a, 4), y + 16, steel));
+        draw(raster_fill(s, wrap_sub(a, 3), y, 19 + i * 8, 2, steel));
+        draw(raster_fill(s, b, y, 2, 1, warm))
+    };
+    for i in range(4) {
+        draw(raster_line(s, 121 + i, 49, 97 + i, 145, steel));
+        draw(raster_line(s, 133 + i, 49, 157 + i, 145, steel))
+    };
+    draw(raster_fill(s, 126, 49, 2, 96, edge));
+    draw(raster_fill(s, 117, 43, 24, 7, steel));
+    draw(raster_fill(s, 129, 25, 1, 21, steel));
+    draw(raster_disk(s, 129, 25, 3, rgb(226, 75, 95)));
+    draw(raster_put(s, 129, 25, warm));
+    // A crane and a suspended hook.
+    draw(raster_fill(s, 178, 98, 7, 48, steel));
+    draw(raster_triangle(s, 181, 111, 244, 87, 181, 118, steel));
+    draw(raster_line(s, 181, 98, 244, 87, steel));
+    draw(raster_line(s, 238, 90, 238, 121, steel));
+    draw(raster_ring(s, 238, 123, 2, 1, steel));
+    draw(raster_fill(s, 165, 117, 28, 12, steel));
+    draw(raster_fill(s, 182, 119, 8, 4, warm));
+    // Deck, cabin and piers.
+    draw(raster_fill(s, 35, 142, 185, 11, steel));
+    draw(raster_fill(s, 43, 118, 44, 26, steel));
+    draw(raster_fill(s, 57, 109, 26, 12, steel));
+    draw(raster_fill(s, 48, 91, 6, 33, steel));
+    draw(raster_fill(s, 47, 90, 8, 2, warm));
+    for i in range(5) { draw(raster_fill(s, 48 + 7 * i, 124, 4, 5, warm)) };
+    for i in range(24) { draw(raster_fill(s, 36 + 8 * i, 136, 1, 6, steel)) };
+    draw(raster_fill(s, 36, 136, 185, 1, steel));
+    draw(raster_fill(s, 35, 145, 185, 1, edge));
+    for i in range(4) {
+        let x = 46 + i * 48;
+        draw(raster_fill(s, x, 152, 11, 32, steel));
+        draw(raster_fill(s, x + 11, 155, 2, 24, edge));
+        draw(raster_fill(s, x + 6, 145, 4, 1, warm));
+        draw(raster_line(s, x + 11, 166, x + 28, 152, steel));
+        for j in range(7) {
+            draw(raster_fill(s, x + j % 3, 186 + j * 3, 11 + j % 4, 2, edge))
+        }
+    }
+}
+
+// One sprite and a mirrored, tinted second instance.
+fn couriers(s: u64) -> unit needs { native } {
+    let bird = dusk_value(raster_surface(129600, 18, 9, 18));
+    let body = rgb(31, 29, 60);
+    draw(raster_fill(bird, 4, 2, 10, 5, body));
+    draw(raster_fill(bird, 6, 1, 6, 7, body));
+    draw(raster_fill(bird, 0, 0, 6, 1, body));
+    draw(raster_fill(bird, 12, 0, 6, 1, body));
+    draw(raster_fill(bird, 2, 1, 1, 4, body));
+    draw(raster_fill(bird, 15, 1, 1, 4, body));
+    draw(raster_fill(bird, 2, 4, 14, 1, body));
+    draw(raster_fill(bird, 9, 3, 4, 2, rgb(101, 250, 235)));
+    draw(raster_fill(bird, 6, 8, 2, 1, rgb(255, 122, 61)));
+    draw(raster_sprite(s, 294, 94, bird, 36, 18, 0));
+    draw(raster_tinted(s, 361, 72, bird, 18, 9, 4, rgb(255, 168, 166)))
+}
+
+fn main() -> unit needs { native, stdout } {
+    let image = dusk_value(raster_surface(0, 480, 270, 480));
+    sky(image);
+    ocean(image);
+    rig(image);
+    couriers(image);
+    draw(raster_ppm(image, 0, 0))
+}

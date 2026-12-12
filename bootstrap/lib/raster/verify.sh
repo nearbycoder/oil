@@ -24,11 +24,19 @@ build() {
 }
 build probe tests/probe.oil
 build export tests/export.oil
-python3 tests/oracle.py "$d/probe-$host"
-python3 -B tests/export.py "$d/export-$host"
+build dusk dusk.oil
+verify_output() {
+    local arch=$1
+    shift
+    python3 tests/oracle.py "$@" "$d/probe-$arch"
+    python3 -B tests/export.py "$@" "$d/export-$arch"
+    "$@" "$d/dusk-$arch" >"$d/dusk-$arch.ppm"
+    echo "a22fda9811c7a135fd323eb6e39a64ac82ae13cbd43191580b5e2e95282d6e13  $d/dusk-$arch.ppm" | sha256sum -c -
+}
+verify_output "$host"
 if [[ -n "$emulator" ]]; then
-    python3 tests/oracle.py "$emulator" "$d/probe-$guest"
-    python3 -B tests/export.py "$emulator" "$d/export-$guest"
+    verify_output "$guest" "$emulator"
+    cmp "$d/dusk-$host.ppm" "$d/dusk-$guest.ppm"
 else
     echo "Compiled linux-$guest. Set the guest QEMU path to run and compare both seeds."
 fi
