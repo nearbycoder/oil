@@ -30,3 +30,13 @@ prefix may have been produced. The input is never modified.
 
 The decoder supports stored, fixed and dynamic Huffman blocks. Run `./verify.sh` and set
 `QEMU_AARCH64` on x64 to compare the two seeds and execute both targets.
+
+## Embedded streams
+
+`inflate_raw_prefix(src, n, dst, cap, work)` accepts bytes after the end
+of one raw stream. On `ok(info)`, use `inflate_consumed(info)` to advance
+the source by complete bytes, including the last partially used byte.
+`inflate_written(info)` gives the output length. No decoder state remains
+live between calls. Each stream must fit the supplied input slice and
+destination capacity. The [prefix example](tests/prefix.oil) walks
+consecutive independent streams at an unaligned input offset.

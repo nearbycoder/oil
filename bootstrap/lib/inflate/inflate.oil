@@ -325,13 +325,36 @@ fn inf_finish(b: u64) -> result needs { native } {
     }
 }
 
-fn inflate_raw(src: u64, n: u64, dst: u64, cap: u64, work: u64) -> result needs { native } {
+// Prefix results carry the consumed input bytes and output length in
+// two 26-bit fields. Even a full 32 MiB span fits without losing a bit.
+export fn inflate_consumed(info: u64) -> u64 { (info / 67108864) & 67108863 }
+export fn inflate_written(info: u64) -> u64 { info & 67108863 }
+
+fn inf_prefix(b: u64, src: u64) -> result needs { native } {
+    let status = inf_at(b, 7);
+    if status != 0 { err(status & 255) } else {
+        let used = wrap_sub(inf_at(b, 0), src);
+        ok((wrap_mul(used, 67108864) | inf_at(b, 6)) & 4503599627370495)
+    }
+}
+
+fn inflate_raw_prefix(src: u64, n: u64, dst: u64, cap: u64, work: u64) -> result needs { native } {
     let status = inf_buffers(src, n, dst, cap, work);
     if status != 0 { err(status & 7) } else {
         let b = work / 8;
         inf_init(b, src, n, dst, cap, 32768);
         inf_blocks(b);
-        inf_finish(b)
+        inf_prefix(b, src)
+    }
+}
+
+fn inflate_raw(src: u64, n: u64, dst: u64, cap: u64, work: u64) -> result needs { native } {
+    match inflate_raw_prefix(src, n, dst, cap, work) {
+        ok(info) {
+            if inflate_consumed(info) != n { err(8) }
+            else { ok(inflate_written(info) & 67108863) }
+        }
+        err(code) { err(code) }
     }
 }
 

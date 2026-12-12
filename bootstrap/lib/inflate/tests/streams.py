@@ -85,3 +85,12 @@ def dynamic_cases():
         yield success(raw(data, 6, strategy), data)
     yield error(bytes.fromhex("fdff7f"), 9)
     yield error(bytes.fromhex("05000000"), 9)
+
+
+def prefix_cases():
+    data = [b"", b"\0"*32768, bytes(range(256)), b"hello", b"a" * 1024]
+    sources = [raw(data[0]), raw(data[1]), raw(data[2], 0), raw(data[3], 6, zlib.Z_FIXED),
+               raw(data[4], 6, zlib.Z_HUFFMAN_ONLY)]
+    expected = b"".join(f"{len(s)}\n{len(d)}\n".encode() + d for s, d in zip(sources, data))
+    yield success(b"".join(sources), expected)
+    yield ([], b"".join(sources) + b"\x07", expected, 2, b"inflate 4\n")
