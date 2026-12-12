@@ -593,6 +593,31 @@ def relative_paths(root):
     assert result.returncode == 1 and b"relative/dangling" in result.stderr
 
 
+def mixed_runs(root):
+    # Alternate subdirectories with short and long runs of files. Include
+    # a DT_DIR byte inside names and vary the NUL position across the end
+    # of the lookahead. Lookup choices must preserve traversal order.
+    base = root / "mixed"
+    base.mkdir()
+    shared = base / "shared"
+    shared.write_bytes(b"linked")
+    for i, count in enumerate((1, 2, 3, 4, 5, 8, 3, 2, 1)):
+        child = base / f"d{i}"
+        child.mkdir()
+        (child / "alias").hardlink_to(shared)
+        (child / "leaf").write_bytes(b"data" * i)
+        for j in range(count):
+            (base / f"f{i}\x04{j}").write_bytes(b"x" * (i + j))
+    for width in (60, 61, 62, 63, 64):
+        (base / f"sub{width}").mkdir()
+        (base / ("x" * width)).write_bytes(b"tail")
+    for flags in ((), ("--apparent-size",), ("-sbl",), ("-skl",), ("-ab0c",),
+                  ("-bSc",), ("--inodes", "-ac"), ("--time", "-abc")):
+        compare(root, *flags, "mixed", limited=True)
+    (base / "broken").symlink_to("absent")
+    compare(root, "-Labcl", "mixed", "sibling", limited=True)
+
+
 def deep(root):
     path = root / "deep"
     path.mkdir()
@@ -617,6 +642,7 @@ if __name__ == "__main__":
         deep(Path(tmp))
         packed_paths(Path(tmp))
         relative_paths(Path(tmp))
+        mixed_runs(Path(tmp))
         scales(Path(tmp))
         large_units(Path(tmp))
         limits(Path(tmp))

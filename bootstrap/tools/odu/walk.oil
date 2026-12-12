@@ -1705,6 +1705,15 @@ fn du_children(frame: u64, length: u64) -> unit needs { native, fs, stdout, stde
     }
 }
 
+// Look for NUL followed by DT_DIR (4) across the next 64 type or name
+// bytes. The caller already ruled out DT_DIR at next, so any match
+// starts at or after next. Count earlier terminators, excluding the one
+// in the pair. An unknown type (0) may favor an extra reopen.
+fn du_short_run(next: u64) -> bool needs { native } {
+    let end = packed_find_pair(wrap_sub(next, 1), 64, 1024);
+    end < wrap_add(next, 63) && packed_count(next, wrap_sub(end, next), 0) < 4
+}
+
 // The first n path bytes have been filled by the argument or list
 // reader. The whole walk reuses them, including after a directory pop.
 fn du_walk(n: u64) -> unit needs { native, fs, stdout, stderr } {
@@ -1727,12 +1736,14 @@ fn du_walk(n: u64) -> unit needs { native, fs, stdout, stderr } {
             du_finish(cell(wrap_add(frame, 4)), path_len, true, wrap_add(frame, 7))
         } else {
             // A fresh scan already owns the directory. On return from a child,
-            // reopen it only for a long run of siblings. The type is a hint,
-            // each entry still gets a metadata lookup before accounting.
+            // avoid reopening a shallow parent for up to four files before
+            // another descent. Long paths and deep trees cost more to
+            // resolve repeatedly. Every entry still gets a metadata lookup.
             let relative = if cell(24) == 1 {
                 true
             } else {
-                if wrap_sub(limit, next) >= 64 && cell(26) == 74096 && packed_get(next) != 4 {
+                if wrap_sub(limit, next) >= 64 && cell(26) == 74096 && packed_get(next) != 4
+                    && (path_len > 32 || cell(23) > 3 || !du_short_run(next)) {
                     let stopped = packed_set(wrap_add(49152, path_len), 0);
                     let path = if cell(frame) == 0 { 49152 } else { cell(61) };
                     match packed_dir_select(path) {

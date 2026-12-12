@@ -37,9 +37,15 @@ and store a type byte, name and terminator per entry. The walker can
 hold one directory open while `packed_usage_in` obtains mode, size,
 blocks, device, inode and link count for each sibling. Timestamp output
 uses `packed_file_info_in` for the full record. It releases the handle before
-descending or leaving the directory. Short tails after descent, exclusion filters
-and failed handle selections use `packed_file_info_at` on a reusable
-NUL-terminated path. Each entry still receives a metadata lookup before
+descending or leaving the directory. After a descent, the walker looks
+ahead 64 bytes in shallow listings before reopening the parent. If the
+next directory appears after at most four files, those entries use
+`packed_file_info_at` on a reusable NUL-terminated path. This avoids
+[repeated opens in mixed directories](../../../bench/du-next/). Parents
+deeper than three levels (including the root) or longer than 32 path
+bytes skip this lookahead because repeated path resolution can cost more.
+Short tails under 64 bytes, exclusion filters and failed handle selections
+also use full paths. Each entry still receives a metadata lookup before
 accounting. The directory type hint only guides selection of the lookup
 method. Descendant lookups skip redundant leading `./` components using
 one offset per operand. Output, diagnostics, exclusions and path limits
