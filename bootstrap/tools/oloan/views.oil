@@ -12,10 +12,9 @@ fn opaque(i: u64, typed: bool) -> View {
 
 // Each activation has 64 names. The caller's loans (linked through
 // field 8 from cell 58) remain visible, but its names never leak into
-// the callee. Field 9 holds a bounded scalar or unknown(). A nonzero
-// field 10 names an ok/err tag: the slot describes its payload, which
-// only the matching arm can read. Cells 2948000..2993759 cover the
-// owner plus 64 nested calls.
+// the callee. Field 9 holds a bounded scalar or unknown(). Field 10
+// points to a record or tagged payload when known. Cells 2948000..2993759
+// cover the owner plus 64 nested calls.
 fn binding_at(base: u64, n: u64) -> u64 { wrap_add(base, wrap_mul(n, 11)) }
 fn slot(depth: u64, n: u64) -> u64 {
     binding_at(2948000, wrap_add(wrap_mul(depth, 64), n))
@@ -118,7 +117,7 @@ fn view_primitive(i: u64, name: bytes) -> bool needs { native } {
     is_name(i, name) && role(i) == 1 && target(i) == 0
 }
 
-// Reopen a constructor only in the activation containing its initializer.
+// Reopen a deferred plan only in the activation containing its initializer.
 // A parameter's root may point back into a different function.
 fn local_source(s: Span) -> Span needs { native } {
     let a = inner(s);
@@ -131,36 +130,71 @@ fn local_source(s: Span) -> Span needs { native } {
     } else { a }
 }
 
-// One projection of an explicitly labeled field in a local constructor.
-// Require both labels to resolve to the same record. Inherited fields,
-// positional arguments and opaque records retain their original spans.
-fn projected(s: Span) -> Span needs { native } {
+// Field 10 points to an immutable aggregate. The header is a record
+// declaration or a constructor tag token, followed by one binding row
+// per declared field (one payload for a tag). Copies share their table.
+// Use the gap between the indexer's file and hash tables. Exhaustion
+// loses precision, never reuses another live value's fields.
+fn aggregate(header: u64, count: u64) -> u64 needs { native } {
+    let base = cell(94);
+    let end = binding_at(next(base), count);
+    if end > 3400000 { 0 } else {
+        set(94, end);
+        set(base, header);
+        base
+    }
+}
+
+fn member(data: u64, n: u64) -> u64 { binding_at(next(data), n) }
+
+fn field_number(d: u64, field: u64) -> u64 needs { native } {
+    fold j in range(get(d, 4)) with found = get(d, 4) {
+        if same_name(parameter_token(d, j), field) { j } else { found }
+    }
+}
+
+// The high bits distinguish fields of one opaque record or join. Only
+// the low bits of a root are a source location.
+fn field_root(token_id: u64, index: u64) -> u64 {
+    token_id | wrap_mul(next(index), 524288)
+}
+
+fn field_value(data: u64, field: u64) -> u64 needs { native } {
+    let d = target(field);
+    if data == 0 || d < decl(0) || cell(data) != d || role(field) != 7 { 0 } else {
+        let n = field_number(d, field);
+        if n < get(d, 4) && get(member(data, n), 2) != 0 { member(data, n) } else { 0 }
+    }
+}
+
+fn projection(s: Span) -> bool needs { native } {
+    let field = prev(s.end);
+    s.end >= wrap_add(s.begin, 3) && first(prev(field)) == 46 && role(field) == 7 &&
+        target(field) != 0 && get(target(field), 10) == 2
+}
+
+// Scalars used as bounds may themselves be named record fields. Use the
+// value captured at construction, even if its source is now out of scope.
+fn scalar_bound(s: Span) -> u64 needs { native } {
     let a = inner(s);
-    let field = wrap_add(a.begin, 2);
-    if next(field) == a.end && first(next(a.begin)) == 46 && role(field) == 7 {
-        let value = local_source(Span(a.begin, next(a.begin)));
-        if whole_call(value) && constructor_target(value.begin) != 0 && constructor_target(value.begin) == target(field) {
-            set(79, wrap_add(value.begin, 2));
-            let end = prev(value.end);
-            while cell(79) < end && !(label_callee(cell(79)) == value.begin && same_name(field, cell(79))) {
-                set(79, next(argument(cell(79), end).end))
-            };
-            if cell(79) < end { inner(argument(wrap_add(cell(79), 2), end)) } else { a }
-        } else { a }
-    } else { a }
+    if a.end == wrap_add(a.begin, 3) && projection(a) {
+        let p = local_name(a.begin);
+        let q = if p == 0 { 0 } else { field_value(get(p, 10), prev(a.end)) };
+        if q != 0 { get(q, 9) } else { unknown() }
+    } else { scalar_atom(a) }
 }
 
 // A single unshadowed wrap_add of bounded operands cannot wrap a u64.
 // Keep larger sums, nested arithmetic and opaque values unknown.
 fn scalar(s: Span) -> u64 needs { native } {
-    let a = projected(s);
+    let a = inner(s);
     if whole_call(a) && view_primitive(a.begin, "wrap_add") {
         let end = prev(a.end);
         let x = argument(wrap_add(a.begin, 2), end);
         let y = argument(next(x.end), end);
-        let sum = wrap_add(scalar_atom(x), scalar_atom(y));
+        let sum = wrap_add(scalar_bound(x), scalar_bound(y));
         if y.end == end && sum <= 33554432 { sum } else { unknown() }
-    } else { scalar_atom(a) }
+    } else { scalar_bound(a) }
 }
 
 // Callback calls have no direct target in the index. The signature tells
@@ -177,27 +211,263 @@ fn returns_slice(i: u64) -> bool needs { native } {
 
 fn base_view(s: Span) -> View needs { native } {
     let i = s.begin;
-    if next(i) == s.end && alpha(first(i)) { lookup(i) } else {
-        if whole_call(s) && view_primitive(i, "packed_slice") {
-            let a = argument(wrap_add(i, 2), prev(s.end));
-            let offset = scalar(a);
-            let length = scalar(argument(next(a.end), prev(s.end)));
-            let absolute = offset != unknown();
-            View(i, 0, if absolute { offset } else { 0 }, length, absolute, true, 0)
-        } else {
-            opaque(i, whole_call(s) && returns_slice(i))
+    if whole_call(s) && view_primitive(i, "packed_slice") {
+        let a = argument(wrap_add(i, 2), prev(s.end));
+        let offset = scalar(a);
+        let length = scalar(argument(next(a.end), prev(s.end)));
+        let absolute = offset != unknown();
+        View(i, 0, if absolute { offset } else { 0 }, length, absolute, true, 0)
+    } else {
+        opaque(i, whole_call(s) && returns_slice(i))
+    }
+}
+
+// Expression results use the same rows as bindings. Keep the producer
+// token of an inline field as its identity, distinct from every sibling.
+fn save_value(p: u64, v: View, n: u64) -> unit needs { native } {
+    store_binding(p, v.binding, v, false, 0, n);
+    put(p, 2, v.root)
+}
+
+fn copy_value(p: u64, q: u64) -> unit needs { native } {
+    save_value(p, view(q), get(q, 9));
+    put(p, 10, get(q, 10))
+}
+
+fn bind_value(key: u64, p: u64, typed: bool, end: u64) -> unit needs { native } {
+    let dest = slot(cell(76), cell(51));
+    bind(key, view(p), typed, end, get(p, 9));
+    put(dest, 10, get(p, 10))
+}
+
+fn tag_token(a: Span) -> u64 needs { native } {
+    let i = a.begin;
+    let variant = wrap_add(i, 2);
+    if (is_name(i, "ok") || is_name(i, "err") || is_name(i, "some")) && whole_call(a) { i } else {
+        if variant < a.end && first(next(i)) == 46 && role(variant) == 7 && target(variant) != 0 &&
+            get(target(variant), 10) == 3 && whole_call(Span(variant, a.end)) { variant } else { 0 }
+    }
+}
+
+fn matching_tag(data: u64, tag: u64) -> bool needs { native } {
+    data != 0 && cell(data) < decl(0) && same_name(cell(data), tag) &&
+        (role(tag) != 7 || (role(cell(data)) == 7 && target(cell(data)) == target(tag)))
+}
+
+// A matching guard can fail, so its body alone cannot supply a value.
+// Nonmatching guards do not affect selection. The lexical walk still
+// inspects calls in every guard and arm, selected or not.
+fn selected_arm(data: u64, open: u64) -> u64 needs { native } {
+    set(96, next(open));
+    set(98, 0);
+    while data != 0 && cell(data) < decl(0) && cell(96) < mate(open) {
+        let i = cell(96);
+        let bare = bare_pattern(i);
+        let variant = first(next(i)) == 46;
+        let tag = if variant { wrap_add(i, 2) } else { i };
+        let arm = wrap_add(tag, 2);
+        let body = if bare { next(i) } else {
+            if variant { variant_body(arm) } else { wrap_add(arm, 2) }
+        };
+        if body <= i || body >= mate(open) || first(body) != 123 { break };
+        if (bare && is_name(i, "_")) || matching_tag(data, tag) {
+            if !variant || !guarded_binding(arm) { set(98, body) };
+            break
+        };
+        set(96, next(mate(body)))
+    };
+    cell(98)
+}
+
+fn condition(s: Span) -> u64 needs { native } {
+    let a = inner(s);
+    let negated = is_name(a.begin, "!");
+    let b = if negated { inner(Span(next(a.begin), a.end)) } else { a };
+    if next(b.begin) != b.end || !(is_name(b.begin, "true") || is_name(b.begin, "false")) {
+        0
+    } else { if is_name(b.begin, "true") != negated { 1 } else { 2 } }
+}
+
+// A join keeps a common root or an agreed absolute interval. For a new
+// identity use the if token and a field number above its low 19 bits.
+// Two fields can share this identity only if they alias in BOTH arms.
+fn same_descriptor(a: View, b: View) -> bool {
+    a.root != 0 && a.root == b.root && a.absolute == b.absolute && a.offset != unknown() &&
+        a.offset == b.offset && a.length == b.length
+}
+
+fn join_value(p: u64, left: u64, right: u64, root: u64) -> unit needs { native } {
+    let a = view(left);
+    let b = view(right);
+    let n = if get(left, 9) == get(right, 9) { get(left, 9) } else { unknown() };
+    if same_descriptor(a, b) { save_value(p, a, n) } else {
+        let exact = a.absolute && b.absolute && a.offset == b.offset && a.length == b.length;
+        let v = View(root, root & 524287, if exact { a.offset } else { 0 },
+            if a.length == b.length { a.length } else { unknown() }, exact, a.known_slice && b.known_slice, 0);
+        save_value(p, v, n)
+    }
+}
+
+fn join_branches(p: u64, q: u64, header: u64) -> unit needs { native } {
+    let a = get(p, 10);
+    let b = get(q, 10);
+    if a == 0 && b == 0 { join_value(p, p, q, header) } else {
+        save_value(p, opaque(header, false), unknown());
+        if a != 0 && b != 0 && cell(a) >= decl(0) && cell(a) == cell(b) {
+            let count = get(cell(a), 4);
+            let data = aggregate(cell(a), count);
+            if data != 0 {
+                for n in range(count) {
+                    let x = member(a, n);
+                    let y = member(b, n);
+                    let root = fold j in range(n) with id = field_root(header, n) {
+                        if same_descriptor(view(x), view(member(a, j))) &&
+                            same_descriptor(view(y), view(member(b, j))) { get(member(data, j), 2) } else { id }
+                    };
+                    if get(x, 2) == 0 || get(y, 2) == 0 {
+                        put(member(data, n), 2, 0)
+                    } else { join_value(member(data, n), x, y, root) }
+                };
+                put(p, 10, data)
+            }
         }
     }
 }
 
-// Peel complete subslice calls. Replay the bounds inside out, preserving
-// the actual named base even when several levels occur in one argument.
-// The parser's nesting limit also bounds this stack of comma positions.
-fn expression(s: Span) -> View needs { native } {
-    let a = projected(s);
+// Evaluate only the immutable values needed by the analysis. Frames
+// occupy cells 3280000..3282303. Each holds a result row, source span,
+// continuation, cursor, field index and saved name count. Compound
+// expressions nest at most 128 deep here. Plain subslices retain the
+// full delimiter limit via their separate stack of comma positions.
+fn eval_start_value() -> u64 { 0 }
+fn eval_arm_let() -> u64 { 1 }
+fn eval_pass_value() -> u64 { 2 }
+fn eval_if_left() -> u64 { 3 }
+fn eval_project_field() -> u64 { 4 }
+fn eval_set_field() -> u64 { 5 }
+fn eval_inherit_fields() -> u64 { 6 }
+fn eval_subslice_base() -> u64 { 7 }
+fn eval_wrap_payload() -> u64 { 8 }
+fn eval_match_subject() -> u64 { 9 }
+fn eval_try_subject() -> u64 { 10 }
+fn eval_if_right() -> u64 { 11 }
+
+fn operand(depth: u64) -> u64 { wrap_add(3280000, wrap_mul(depth, 18)) }
+
+fn push_value(s: Span) -> unit needs { native } {
+    let a = inner(s);
+    let p = operand(cell(97));
+    save_value(p, opaque(a.begin, false), unknown());
+    put(p, 11, a.begin);
+    put(p, 12, a.end);
+    put(p, 13, eval_start_value());
+    put(p, 16, cell(51));
+    inc(97)
+}
+
+fn yield_value(p: u64) -> unit needs { native } {
+    set(51, get(p, 16));
+    set(97, prev(cell(97)))
+}
+
+// Leading lets in an arm can name descriptors which escape in its
+// result. Resolve them in order, without starting loans or visiting
+// effects a second time. Other statements leave the value opaque.
+fn arm_value(p: u64, begin: u64, end: u64) -> unit needs { native } {
+    let i = next(begin);
+    if begin >= end { yield_value(p) } else {
+        if is_name(begin, "let") && mate(i) > i && mate(i) < end && cell(51) < 64 {
+            put(p, 13, eval_arm_let());
+            put(p, 14, i);
+            put(p, 15, end);
+            push_value(Span(next(assignment(i)), mate(i)))
+        } else {
+            put(p, 13, eval_pass_value());
+            push_value(Span(begin, end))
+        }
+    }
+}
+
+fn block_value(open: u64) -> unit needs { native } {
+    push_value(Span(open, next(mate(open))))
+}
+
+fn start_if(p: u64, a: Span) -> unit needs { native } {
+    let other = mate(prev(a.end));
+    let yes = mate(wrap_sub(other, 2));
+    if other > wrap_add(a.begin, 3) && is_name(prev(other), "else") &&
+        first(other) == 123 && yes > a.begin && first(yes) == 123 && mate(yes) == wrap_sub(other, 2) {
+        let truth = condition(Span(next(a.begin), yes));
+        put(p, 13, if truth == 0 { eval_if_left() } else { eval_pass_value() });
+        put(p, 14, other);
+        block_value(if truth == 2 { other } else { yes })
+    } else { yield_value(p) }
+}
+
+fn opaque_field(p: u64, receiver: u64, index: u64) -> unit needs { native } {
+    let v = view(receiver);
+    save_value(p, View(field_root(v.root, index), v.root & 524287, 0, unknown(), false, false, v.binding), unknown())
+}
+
+fn project_value(p: u64, q: u64, field: u64) -> unit needs { native } {
+    let row = field_value(get(q, 10), field);
+    if row != 0 {
+        copy_value(p, row)
+    } else {
+        opaque_field(p, q, field_number(target(field), field))
+    };
+    if cell(p) == 0 { set(p, if cell(q) != 0 { cell(q) } else { field_token(target(field), field) }) };
+    yield_value(p)
+}
+
+// A replacement takes precedence over the base, even if it has no
+// known address. Missing fields inherit only from the same record.
+fn record_argument(p: u64, begin: u64, n: u64) -> unit needs { native } {
+    let end = prev(get(p, 12));
+    let data = get(p, 10);
+    if begin >= end { yield_value(p) } else {
+        let part = argument(begin, end);
+        let base = first(begin) == 46 && first(next(begin)) == 46;
+        let label = label_callee(begin) == get(p, 11);
+        let index = if label { field_number(cell(data), begin) } else { n };
+        if !base && index >= get(cell(data), 4) { yield_value(p) } else {
+            put(p, 13, if base { eval_inherit_fields() } else { eval_set_field() });
+            put(p, 14, next(part.end));
+            put(p, 15, index);
+            push_value(Span(if base || label { wrap_add(begin, 2) } else { begin }, part.end))
+        }
+    }
+}
+
+fn start_record(p: u64, i: u64, d: u64) -> unit needs { native } {
+    let count = get(d, 4);
+    let data = aggregate(d, count);
+    if data == 0 { yield_value(p) } else {
+        put(p, 10, data);
+        for n in range(count) { put(member(data, n), 2, 0) };
+        record_argument(p, wrap_add(i, 2), 0)
+    }
+}
+
+fn inherit_fields(p: u64, q: u64) -> unit needs { native } {
+    let data = get(p, 10);
+    let base = get(q, 10);
+    for n in range(get(cell(data), 4)) {
+        let row = member(data, n);
+        if get(row, 2) == 0 {
+            if base != 0 && cell(base) == cell(data) && get(member(base, n), 2) != 0 {
+                copy_value(row, member(base, n))
+            } else { opaque_field(row, q, n) }
+        }
+    };
+    yield_value(p)
+}
+
+fn start_subslice(p: u64, a: Span) -> unit needs { native } {
+    put(p, 13, eval_subslice_base());
+    put(p, 17, cell(63));
     set(61, a.begin);
     set(62, a.end);
-    set(63, 0);
     while cell(61) < cell(62) && view_primitive(cell(61), "subslice") && whole_call(Span(cell(61), cell(62))) {
         let base = argument(wrap_add(cell(61), 2), prev(cell(62)));
         put(4075000, cell(63), base.end);
@@ -207,16 +477,153 @@ fn expression(s: Span) -> View needs { native } {
         set(61, part.begin);
         set(62, part.end)
     };
-    fold n in range(cell(63)) with v = base_view(Span(cell(61), cell(62))) {
+    push_value(Span(cell(61), cell(62)))
+}
+
+fn finish_subslice(p: u64, q: u64) -> unit needs { native } {
+    let result = fold n in range(wrap_sub(cell(63), get(p, 17))) with v = view(q) {
         let k = prev(wrap_sub(cell(63), n));
         let end = get(4084000, k);
         let at = argument(next(get(4075000, k)), end);
         narrow(v, scalar(at), scalar(argument(next(at.end), end)))
+    };
+    set(63, get(p, 17));
+    save_value(p, result, unknown());
+    yield_value(p)
+}
+
+fn start_control(p: u64, a: Span) -> unit needs { native } {
+    let i = a.begin;
+    let open = mate(prev(a.end));
+    if first(i) == 123 && next(mate(i)) == a.end {
+        arm_value(p, next(i), mate(i))
+    } else {
+        if is_name(i, "if") { start_if(p, a) } else {
+            if is_name(i, "match") && open > i && cell(link(open)) / 524288 == i {
+                put(p, 13, eval_match_subject());
+                put(p, 14, open);
+                push_value(Span(next(i), open))
+            } else { yield_value(p) }
+        }
     }
 }
 
-// Preserve both descriptors and scalar offsets through a matching
-// constructor. A parameter payload was evaluated in the caller's scope.
+fn start_call(p: u64, a: Span) -> unit needs { native } {
+    let i = a.begin;
+    let d = constructor_target(i);
+    let tag = tag_token(a);
+    if d != 0 && whole_call(a) { start_record(p, i, d) } else {
+        if view_primitive(i, "subslice") && whole_call(a) { start_subslice(p, a) } else {
+            if tag != 0 {
+                put(p, 13, eval_wrap_payload());
+                put(p, 14, tag);
+                push_value(argument(wrap_add(tag, 2), prev(a.end)))
+            } else {
+                save_value(p, base_view(a), scalar(a));
+                yield_value(p)
+            }
+        }
+    }
+}
+
+fn start_value(p: u64, a: Span) -> unit needs { native } {
+    let i = a.begin;
+    if i >= a.end { yield_value(p) } else {
+        if next(i) == a.end {
+            let name = if alpha(first(i)) { local_name(i) } else { 0 };
+            if name != 0 { copy_value(p, name) } else {
+                if is_name(i, "none") { put(p, 10, aggregate(i, 0)) };
+                if digit(first(i)) { put(p, 9, scalar_atom(a)) }
+            };
+            yield_value(p)
+        } else {
+            if try_initializer(i) {
+                put(p, 13, eval_try_subject());
+                push_value(Span(next(i), a.end))
+            } else {
+                if projection(a) {
+                    put(p, 13, eval_project_field());
+                    push_value(Span(i, wrap_sub(a.end, 2)))
+                } else {
+                    if first(prev(a.end)) == 125 { start_control(p, a) } else { start_call(p, a) }
+                }
+            }
+        }
+    }
+}
+
+fn match_value(p: u64, data: u64) -> unit needs { native } {
+    let body = selected_arm(data, get(p, 14));
+    if body == 0 || cell(51) == 64 { yield_value(p) } else {
+        if !bare_pattern(prev(body)) { bind_value(wrap_sub(body, 2), member(data, 0), false, 0) };
+        put(p, 13, eval_pass_value());
+        block_value(body)
+    }
+}
+
+fn value_step(p: u64, q: u64) -> unit needs { native } {
+    let action = get(p, 13);
+    let cursor = get(p, 14);
+    let index = get(p, 15);
+    let data = get(q, 10);
+    if action == eval_start_value() { start_value(p, Span(get(p, 11), get(p, 12))) };
+    if action == eval_arm_let() {
+        bind_value(cursor, q, false, 0);
+        arm_value(p, next(mate(cursor)), index)
+    };
+    if action == eval_pass_value() { copy_value(p, q); yield_value(p) };
+    if action == eval_if_left() {
+        copy_value(p, q);
+        put(p, 13, eval_if_right());
+        block_value(cursor)
+    };
+    if action == eval_project_field() { project_value(p, q, prev(get(p, 12))) };
+    if action == eval_set_field() {
+        copy_value(member(get(p, 10), index), q);
+        record_argument(p, cursor, next(index))
+    };
+    if action == eval_inherit_fields() { inherit_fields(p, q) };
+    if action == eval_subslice_base() { finish_subslice(p, q) };
+    if action == eval_wrap_payload() {
+        let wrapper = aggregate(cursor, 1);
+        if wrapper != 0 { copy_value(member(wrapper, 0), q) };
+        put(p, 10, wrapper);
+        yield_value(p)
+    };
+    if action == eval_match_subject() { match_value(p, data) };
+    if action == eval_try_subject() {
+        if data != 0 && cell(data) < decl(0) && is_name(cell(data), "ok") {
+            copy_value(p, member(data, 0))
+        };
+        yield_value(p)
+    };
+    if action == eval_if_right() { join_branches(p, q, get(p, 11)); yield_value(p) }
+}
+
+fn evaluate(s: Span) -> u64 needs { native } {
+    let names = cell(51);
+    let saved = cell(94);
+    set(63, 0);
+    set(97, 0);
+    push_value(s);
+    while cell(97) != 0 && cell(97) < 128 {
+        value_step(operand(prev(cell(97))), operand(cell(97)))
+    };
+    if cell(97) != 0 {
+        set(51, names);
+        save_value(operand(0), opaque(s.begin, false), unknown())
+    };
+    if get(operand(0), 10) == 0 { set(94, saved) };
+    operand(0)
+}
+
+fn expression(s: Span) -> View needs { native } {
+    let saved = cell(94);
+    let v = view(evaluate(s));
+    set(94, saved);
+    v
+}
+
 fn bind_arm(arm: u64) -> unit needs { native } {
     let tag = wrap_sub(arm, 2);
     let d = target(tag);
@@ -224,20 +631,11 @@ fn bind_arm(arm: u64) -> unit needs { native } {
         is_name(wrap_add(field_token(d, tag), 2), "slice");
     let open = cell(frame(prev(cell(50))));
     let header = cell(link(open)) / 524288;
-    let subject = if header != 0 && is_name(header, "match") {
-        local_source(Span(next(header), open))
-    } else { Span(arm, arm) };
-    let p = if next(subject.begin) == subject.end { local_name(subject.begin) } else { 0 };
-    if p != 0 && get(p, 10) != 0 && !variant_binding(arm) && same_name(get(p, 10), tag) {
-        bind(arm, view(p), typed, 0, get(p, 9))
-    } else {
-        let variant = variant_binding(arm);
-        let name = if variant { wrap_add(subject.begin, 2) } else { subject.begin };
-        if name < subject.end && same_name(name, tag) && whole_call(Span(name, subject.end)) &&
-            (!variant || (first(next(subject.begin)) == 46 && role(name) == 7 && d != 0 && target(name) == d)) {
-            let payload = argument(wrap_add(name, 2), prev(subject.end));
-            bind(arm, expression(payload), typed, 0, scalar(payload))
-        } else { bind(arm, opaque(arm, typed), typed, 0, unknown()) }
+    let data = if header != 0 && is_name(header, "match") {
+        get(evaluate(Span(next(header), open)), 10)
+    } else { 0 };
+    if matching_tag(data, tag) { bind_value(arm, member(data, 0), typed, 0) } else {
+        bind(arm, opaque(arm, typed), typed, 0, unknown())
     }
 }
 

@@ -138,6 +138,37 @@ leaves the report identical.
   established, the pass emits `unknown-alias`. A named result and its
   direct aliases still share an identity even if the producer is opaque.
 
+### Slice fields and record updates
+
+The pass follows a descriptor through positional and labeled constructors,
+local copies, projections and updates. It uses declaration order for
+positional arguments, including when an option occupies two words.
+For example, the update below retains `p.b` and replaces only `a`.
+
+```oil
+record Pair<T>(a: T, b: T);
+fn main() -> unit needs { native } {
+    let p = Pair(packed_slice(14, 4), packed_slice(30, 4));
+    let r = Pair(a: packed_slice(22, 4), ..p);
+    borrow v = r.a;
+    let old = packed_set(16, 66);
+    let overlap = put_cell(3, 66);
+}
+```
+
+Byte 16 belongs to the original field and lies outside the loan. Cell 3
+writes bytes 24 through 31 and overlaps the replacement at bytes 24 and
+25. A computed replacement address can leave both writes uncertain.
+The pass never assumes the old span still applies to a replaced field.
+
+A literal boolean can select an `if` arm. When either arm can run,
+each field keeps any span both arms agree on. Two fields keep a shared
+descriptor identity when both arms establish that alias. Other fields
+can vary independently. A known option, result or enum tag can select
+an unguarded match arm. A successful `try` can carry the `ok` payload.
+A matching guard, an opaque helper result or a changing fold can leave
+the selected span unknown. The pass still checks writes in every arm.
+
 ### Writes through helpers
 
 While a loan is live, the pass follows ordinary calls to possible
@@ -161,8 +192,8 @@ descriptors, decimal offsets and widths through immutable locals and
 parameters. It recognizes a single unshadowed `wrap_add` of two bounded
 values per expression. Operands and sums must fit in 0 through 33,554,432.
 Direct matching `ok`, `err`, `some` and enum constructors can supply
-payloads. A projection such as `item.pos` can use a locally constructed
-record's explicit field label.
+payloads. Record arguments carry their fields into the helper, including
+bounded scalar offsets such as `item.pos`.
 
 A helper's own loans are counted and checked once in its body. If its
 only reference in the bundle is a direct call from `main` and the helper
@@ -313,6 +344,16 @@ The [interval matrix](../../tests/loan-intervals/) and a second version
 that forwards each operation through two helpers each gave 2,588 conflicts
 and 4,182 clear controls per target. Neither version produced unknowns.
 
+With the Linux compilers at `3225f800`, the [record suite](../../tests/loan-records/)
+checks 174 ordinary executions against both loan samples and the final
+workspace bytes. `oloan` flags all 84 mutations at the marked writes and
+clears 90 stable controls. Strict checking rejects the same 84 writes.
+The [field probes](../../tests/field-spans/) give 11 conflicts, three
+clear controls and 15 unknowns. The separate escaped alias example
+prints 66 and reports a shared root. Two strictly accepted programs
+replace a field at a computed address. One observes the old field's
+write and the other stays stable. Both give `unknown-alias`.
+
 ## Limits and verification
 
 This is a lexical check. A conflict describes a possible write,
@@ -336,6 +377,12 @@ body costs its token count plus one against a budget of 4,194,304 per
 bundle. A cycle on a possible write path or an expansion beyond these
 limits supplies an unknown witness. The compiler can exhaust its slots
 sooner for multiword types.
+
+Compound values use a stack of 128 frames and a pool of 67,000 cells
+shared with saved argument values. A record or tag takes one cell plus
+eleven per field or payload. Copies share storage. Reaching either
+limit leaves the affected value opaque. Chains of plain `subslice`
+calls use the separate delimiter stack.
 
 Run `bootstrap/tools/oloan/verify.sh` with Bash and Python 3. Each run
 uses a private temporary directory. The suite builds a local compiler

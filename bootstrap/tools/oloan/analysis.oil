@@ -172,12 +172,9 @@ fn actuals(i: u64, d: u64, input: Span, base: u64) -> unit needs { native } {
         let typed = is_name(t, "slice");
         let p = binding_at(base, n);
         if value.begin < value.end {
-            let a = if is_name(t, "result") { local_source(value) } else { value };
-            if is_name(t, "result") && whole_call(a) && (is_name(a.begin, "ok") || is_name(a.begin, "err")) {
-                let payload = argument(wrap_add(a.begin, 2), prev(a.end));
-                store_binding(p, key, expression(payload), false, 0, scalar(payload));
-                put(p, 10, a.begin)
-            } else { store_binding(p, key, expression(value), typed, 0, scalar(value)) }
+            let q = evaluate(value);
+            store_binding(p, key, view(q), typed, 0, get(q, 9));
+            put(p, 10, get(q, 10))
         } else {
             store_binding(p, key, opaque(key, typed), typed, 0, unknown())
         };
@@ -190,7 +187,7 @@ fn actuals(i: u64, d: u64, input: Span, base: u64) -> unit needs { native } {
 // continues above the caller's frames while the loan list stays fixed.
 // Cell 78 bounds total expansion across the bundle, including repeated
 // calls in a diamond. Field 13 marks functions on the active path.
-fn invocation(n: u64) -> u64 { wrap_add(2922000, wrap_mul(n, 8)) }
+fn invocation(n: u64) -> u64 { wrap_add(2922000, wrap_mul(n, 9)) }
 
 // Expansion visits the call token before its arguments. Only inherit a
 // pending capture when argument evaluation cannot append or replace it.
@@ -219,6 +216,7 @@ fn follow(i: u64, d: u64, input: Span) -> unit needs { native, stdout } {
             put(p, 2, cell(51));
             save_pending(wrap_add(p, 3));
             put(p, 7, cell(73));
+            put(p, 8, cell(94));
             actuals(i, d, input, slot(next(cell(76)), 0));
             inc(76);
             put(d, 13, 1);
@@ -244,6 +242,7 @@ fn resume_caller() -> unit needs { native, stdout } {
     load_pending(wrap_add(p, 3));
     if cell(71) == 0 && pending != 0 { set(71, unknown()) };
     set(73, get(p, 7));
+    set(94, get(p, 8));
     if cell(76) == 0 { report_helper(cell(p)) }
 }
 
@@ -298,23 +297,26 @@ fn returned_view(call: u64, d: u64, arm: u64) -> View needs { native } {
         next(value.begin) == value.end && same_name(value.begin, arm) {
         let owner = cell(57);
         let names = cell(51);
+        let saved = cell(94);
         actuals(call, d, Span(0, 0), slot(next(cell(76)), 0));
         inc(76);
         set(57, d);
         set(51, get(d, 4));
         let v = expression(argument(wrap_add(tag, 2), prev(result.end)));
+        set(94, saved);
         set(51, names);
         set(57, owner);
         set(76, prev(cell(76)));
         if v.absolute && v.offset != unknown() && v.length != unknown() {
             // Independent calls with inline inputs share the formal's
             // spelling, but each result needs its own descriptor root.
-            if v.root >= get(d, 1) && v.root < get(d, 3) { View(binding: 0, ..v) } else { v }
+            let producer = v.root & 524287;
+            if producer >= get(d, 1) && producer < get(d, 3) { View(binding: 0, ..v) } else { v }
         } else { opaque(prev(call), false) }
     } else { opaque(prev(call), false) }
 }
 
-fn binding_view(s: Span) -> View needs { native } {
+fn binding_value(s: Span) -> u64 needs { native } {
     let a = inner(s);
     let call = next(a.begin);
     if is_name(a.begin, "match") && call < a.end && role(call) == 1 && target(call) != 0 &&
@@ -325,9 +327,11 @@ fn binding_view(s: Span) -> View needs { native } {
         if work <= 4194304 && open < a.end && first(open) == 123 && next(mate(open)) == a.end &&
             variant_binding(arm) && !guarded_binding(arm) {
             set(78, work);
-            returned_view(call, target(call), arm)
-        } else { opaque(a.begin, false) }
-    } else { expression(a) }
+            let v = returned_view(call, target(call), arm);
+            save_value(operand(0), v, unknown())
+        } else { save_value(operand(0), opaque(a.begin, false), unknown()) };
+        operand(0)
+    } else { evaluate(a) }
 }
 
 fn lexical_step(i: u64, loans: bool) -> unit needs { native, stdout } {
@@ -357,7 +361,7 @@ fn lexical_step(i: u64, loans: bool) -> unit needs { native, stdout } {
         let end = if loans && borrow_statement(prev(key)) { mate(cell(frame(prev(cell(50))))) } else { 0 };
         let typed = first(next(key)) == 58 && is_name(wrap_add(key, 2), "slice");
         let value = Span(next(assignment(key)), i);
-        bind(key, binding_view(value), typed, end, scalar(value))
+        bind_value(key, binding_value(value), typed, end)
     }
 }
 
@@ -385,6 +389,9 @@ fn collect_inputs(d: u64) -> unit needs { native, stdout } {
                     save_pending(cell(91));
                     set(cell(91), pending);
                     actuals(i, to, Span(0, 0), base);
+                    for param in range(get(to, 4)) {
+                        if get(binding_at(base, param), 10) != 0 { set(95, cell(94)) }
+                    };
                     set(91, end)
                 } else {
                     // A local begin could fail against an incoming capture.
@@ -412,6 +419,7 @@ fn visit(i: u64) -> unit needs { native, stdout } {
 }
 
 fn analyze(d: u64) -> unit needs { native, stdout } {
+    set(94, cell(95));
     set(57, d);
     set(51, 0);
     set(58, 0);

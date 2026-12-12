@@ -10,6 +10,10 @@ fn main() -> unit needs { native, args, fs, stdin, stdout } {
         if get(d, 10) == 0 { prepare(d) }
     };
     find_writers();
+    // Cell 94 allocates aggregate values. Cell 95 protects the prefix
+    // needed by saved caller arguments across function analyses.
+    set(94, 3333000);
+    set(95, cell(94));
     for n in range(cell(8)) {
         let d = decl(n);
         if main_function(d) && get(d, 4) == 0 { collect_inputs(d) }

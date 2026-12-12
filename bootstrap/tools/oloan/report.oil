@@ -116,9 +116,9 @@ fn emit_diagnostic(call: u64, position: u64, arg_span: Span, v: View, loan: u64,
     related("owner", cell(cell(57)));
     related("borrow", cell(loan));
     related("scopeEnd", get(loan, 1));
-    related("root", get(loan, 2));
+    related("root", get(loan, 2) & 524287);
     related("binding", v.binding);
-    related("accessRoot", v.root);
+    related("accessRoot", v.root & 524287);
     related("parameter", formal);
     if evidence == 1 {
         related("borrowOrigin", get(loan, 3));

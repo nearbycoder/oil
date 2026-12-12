@@ -1,6 +1,7 @@
 """Run from verify.sh. All generated inputs and executables are private to this run."""
 
 from collections import Counter
+from importlib import import_module
 from itertools import accumulate
 import json
 from pathlib import Path
@@ -8,8 +9,10 @@ import shutil
 import subprocess
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests" / "ownership-probes"))
-from programs import cases
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
+ownership = import_module("ownership-probes.programs")
+fields = import_module("field-spans.verify")
+loans = import_module("loan-records.verify")
 
 folder, host, other, emulator, *bundle = sys.argv[1:]
 tmp = Path(folder).resolve()
@@ -210,11 +213,14 @@ def scopes():
         b"s", b"later", b"middle", b"middle", b"middle"]
     assert raw[slice(*found[2]["argumentSpan"])] == b"(subslice(subslice(middle, 1, 5), 3, 1))"
 
-    program("""fn main()->unit needs{native}{
+    # Only the write after the selected initializer runs under this loan.
+    src = """fn main()->unit needs{native}{
         let s=packed_slice(0,4);
         borrow v=if true { let before=slice_put(s,0,3); s } else { s };
         let a=slice_put(s,0,4);
-    }""", 0, 1, 1)
+    }"""
+    d, = strict_case(src, 1, 0, 1, "cannot write to slice while borrowed")
+    assert d["byte"] == src.rindex("slice_put") and d["evidence"] == "same-root"
     src = """fn f(s:slice,t:slice)->result needs{native}{
         borrow original=s;
         borrow other=t;
@@ -940,7 +946,8 @@ def caller_inputs():
     d, = strict_case(src, 1, 0, 1)
     assert d["binding"]["byte"] == src.index("out)") and d["accessRoot"]["byte"] == src.index("data=")
     strict_case(src.replace("16,4", "17,4"), 0, 0, 1)
-    for expr in ("ok(7)", "if true {err(data)} else {ok(0)}"):
+    strict_case(src.replace("err(data)", "if true {err(data)} else {ok(0)}"), 1, 0, 1)
+    for expr in ("ok(7)", "if cell(0)==0 {err(data)} else {ok(0)}"):
         d, = strict_case(src.replace("err(data)", expr), 0, 1, 1)
         assert d["accessOrigin"] == d["binding"]
 
@@ -1040,7 +1047,7 @@ def ownership_probes():
     # Use the generator's oracle and marked operations. Do not count an
     # unrelated diagnostic, or treat an unknown as a detected conflict.
     totals = {key: Counter() for key in ("mutation", "stable", "tracked")}
-    for case in cases():
+    for case in ownership.cases():
         marked = case.program().encode()
         sites = set(accumulate(map(len, marked.split(b"@")[:-1])))
         trace = case.trace()
@@ -1081,6 +1088,135 @@ def ownership_probes():
               f"{counts['conflict']} conflicts, {counts['unknown']} unknown, {counts['clear']} clear")
 
 
+def record_probes():
+    # Use the independent byte oracle and each marked operation. Build
+    # ordinary images so that even the strict rejections can be observed.
+    changed = 0
+    probes = list(loans.cases())
+    for case in probes:
+        prefix, suffix = case.marked.split("@")
+        source = prefix + suffix
+        trace = case.trace()
+        n = len(case.loan)
+        mutation = trace[:n] != trace[n:2*n]
+        changed += mutation
+        issues = report(int(mutation), 0, source.count("borrow "), source=source)
+        if mutation:
+            issue, = issues
+            assert issue["byte"] == len(prefix) and issue["argument"] == 1, (case.name, issue)
+            assert issue["borrow"]["byte"] == source.index("borrow view") + len("borrow ")
+            assert issue["evidence"] == ("same-root" if case.required == loans.ORIGIN else "packed-overlap")
+        for target, runner in runners:
+            path = tmp / f"record-{target}-{case.name}.oil"
+            path.write_text(source, encoding="ascii")
+            compiler = [*runner, tmp / f"oil-{target}"]
+            loans.execute(compiler, target, path, trace, False)
+            error = loans.check(compiler, path, "--must-use", "--strict-borrows")
+            expected = (case.required or fields.spans.OVERLAP, len(prefix)) if mutation else None
+            assert error == expected, (case.name, error, expected)
+    stable = len(probes) - changed
+    assert (changed, stable) == (84, 90)
+    print(f"Record projections matched {changed} mutations and {stable} stable controls per target")
+
+
+def field_probes():
+    # Three unmarked writers are provably disjoint. An accepted program
+    # with an opaque or varying span must not turn into a clear report.
+    clear = {"f13", "via_try1", "wide6"}
+    expected = []
+    source = fields.DECLS + "fn main()->unit{}\n"
+    for row in fields.probes():
+        name = row.split("(")[0].split()[1]
+        clean = row.replace("^", "").replace("@", "")
+        if name not in clear:
+            op = "slice_put" if "slice_put(" in row else "packed_set"
+            site = len(source) + clean.index(op)
+            evidence = "same-root" if "^" in row else "packed-overlap" if "@" in row else "unknown"
+            expected.append((site, evidence))
+        source += clean + "\n"
+    source += "fn opaque(p:Pair<slice>)->Pair<slice>{p}\n"
+    for target, runner in runners:
+        compiler = [*runner, tmp / f"oil-{target}"]
+        path = tmp / f"fields-{target}.oil"
+        assert fields.verify(compiler, path) == (29, 11)
+        assert path.read_text() == source
+        alias = tmp / f"escaped-{target}.oil"
+        fields.escaped_alias(compiler, target, alias)
+    issues = report(11, 15, source.count("borrow "), source=source)
+    assert [(d["byte"], d["evidence"]) for d in issues] == expected, issues
+    assert all(d["code"] == "unknown-alias" for d in issues if d["kind"] == "unknown")
+    escaped = alias.read_text()
+    d, = report(1, 0, 1, source=escaped)
+    assert d["byte"] == escaped.index("slice_put") and d["evidence"] == "same-root"
+    assert d["accessRoot"] == d["root"]
+    print("Field spans matched 11 strict rejections, 3 clear controls, 15 unknowns and the escaped alias")
+
+
+def record_updates():
+    # The compiler admits both replacements. The same write through the
+    # old field changes the new loan only when the runtime address is 16.
+    for at, after in [(16, 66), (17, 65)]:
+        src = f"""record Pair<T>(a:T,b:T);
+        fn main()->unit needs{{native,stdout}}{{
+            let addr=put_cell(42,{at});
+            let init=packed_set({at},65);
+            let p=Pair(packed_slice(16,1),packed_slice(30,1));
+            let r=Pair(a:packed_slice(cell(42),1),..p);
+            borrow v=r.a;
+            let _discard_write=slice_put(p.a,0,66);
+            match slice_get(v,0){{ok(n){{print(n)}} err(e){{process_exit(1)}}}}
+        }}"""
+        d, = strict_case(src, 0, 1, 1)
+        assert d["byte"] == src.index("slice_put") and d["code"] == "unknown-alias"
+        assert report(0, 1, 1, source=src, flags=("--deny-unknown",)) == [d]
+        for target, runner in runners:
+            image = tmp / f"replacement-{at}-{target}"
+            assert invoke([*runner, tmp / f"oil-{target}"], "build", "--must-use", "--strict-borrows",
+                          "input.oil", "-o", image, "--target", target, cwd=tmp) == (0, b"")
+            assert invoke([*runner, image]) == (0, f"{after}\n".encode())
+
+    # Inheriting an opaque field preserves its identity. Its siblings
+    # and a fresh replacement can still overlap it at unknown addresses.
+    src = """record Pair<T>(a:T,b:T);
+    fn f(p:Pair<slice>)->unit needs{native}{
+        let r=Pair(a:packed_slice(16,1),..p);
+        borrow v=r.b;
+        let a=slice_put(p.b,0,66);
+        let b=slice_put(p.a,0,66);
+        let c=slice_put(r.a,0,66);
+    }
+    fn main()->unit{}"""
+    a, b, c = strict_case(src, 1, 2, 1, "cannot write to slice while borrowed")
+    assert a["evidence"] == "same-root" and b["code"] == c["code"] == "unknown-alias"
+
+    # Aliasing in just one arm does not prove a common descriptor.
+    src = """record Pair<T>(a:T,b:T);
+    fn f(x:slice,y:slice,flag:bool)->unit needs{native}{
+        let p=if flag {Pair(x,x)} else {Pair(x,y)};
+        borrow v=p.a;let w=slice_put(p.b,0,66);
+    }
+    fn main()->unit{}"""
+    d, = program(src, 0, 1, 1)
+    assert d["code"] == "unknown-alias"
+
+    # Evaluate each call's actuals in the caller's scope. A replacement
+    # passed to the first call must not leak into the second call.
+    src = """record Pair<T>(a:T,b:T);
+    fn store(p:Pair<slice>)->unit needs{native}{
+        let r=Pair(b:p.a,..p);
+        let _discard_w=slice_put(r.b,0,66);
+    }
+    fn main()->unit needs{native}{
+        let p=Pair(packed_slice(7,1),packed_slice(19,1));
+        borrow v=p.a;
+        store(Pair(a:p.b,..p));
+        store(p)
+    }"""
+    d, = strict_case(src, 1, 0, 1, "cannot pass borrowed source to mutable parameter")
+    assert d["byte"] == src.rindex("store") and d["effectSite"]["byte"] == src.index("slice_put")
+    assert d["root"] == d["accessRoot"] and d["root"]["byte"] == src.index("packed_slice")
+
+
 def limits():
     assert "usage" in run("--help")
     assert run("--bad", code=2)["error"]["code"] == "unknown_option"
@@ -1113,6 +1249,19 @@ def limits():
     report(1, 0, 1, source="fn f(x0:slice)->result{" + aliases + "borrow v=x62; slice_put(x0,0,1)}")
     deep = "subslice(" * 8190 + "s" + ",0,1)" * 8190
     report(1, 0, 1, source=f"fn f(s:slice)->result{{borrow v=s;slice_put({deep},0,1)}}")
+    # The value stack and field pool have independent bounds. When a
+    # lookup no longer fits, never fall back to an earlier disjoint view.
+    decl = "record Pair<T>(a:T,b:T);"
+    deep = "Pair(.." * 130 + "p" + ")" * 130
+    src = decl + "fn f(s:slice)->unit{let p=Pair(s,s);" + (
+        f"let r={deep};borrow v=r.a;let w=packed_set(7,1);}}")
+    d, = report(0, 1, 1, source=src, flags=("--deny-unknown",))
+    assert d["code"] == "unknown-alias"
+    capacity = 67000 // (1 + 2 * 11)
+    src = decl + "fn f(s:slice)->unit{" + "if true{let r=Pair(s,s);};" * capacity + (
+        "let r=Pair(packed_slice(7,1),s);borrow v=r.a;let w=packed_set(7,1);}")
+    d, = report(0, 1, 1, source=src, flags=("--deny-unknown",))
+    assert d["code"] == "unknown-alias"
     # Exercise the output buffer across many flushes with a repeated
     # binding name in independent scopes.
     report(512, 0, 512, source="fn f(s:slice)->unit{" +
@@ -1149,6 +1298,9 @@ helpers()
 caller_inputs()
 caller_captures()
 ownership_probes()
+record_probes()
+field_probes()
+record_updates()
 limits()
 print(f"Verified {runs} reports on {', '.join(cpu for cpu, _ in runners)}, "
       f"{checked} compiler-checked bundles, 168 interval cases and both ELF images")

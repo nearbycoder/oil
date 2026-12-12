@@ -1,5 +1,5 @@
 // The indexer has already checked balanced delimiters. Give each opener
-// its closing token, and link each local name to its semicolon both ways.
+// its closing token. Link block braces and name/semicolon pairs both ways.
 // Above the low 19 bits a block can carry a loop, match or guard header.
 fn next(i: u64) -> u64 { wrap_add(i, 1) }
 fn prev(i: u64) -> u64 { wrap_sub(i, 1) }
@@ -65,7 +65,7 @@ fn prepare_block(i: u64, p: u64) -> unit needs { native, stdout, args } {
         put(p, 1, prev(cell(51)))
     } else {
         if arm_binding(arm) { reserve_name(arm) } else {
-            if cell(52) != 0 && !none_pattern(prev(i)) {
+            if cell(52) != 0 && !bare_pattern(prev(i)) {
                 set(52, prev(cell(52)));
                 let h = get(4109000, cell(52));
                 if is_name(h, "for") || is_name(h, "fold") { loop_scope(h, i) };
@@ -100,7 +100,7 @@ fn prepare(d: u64) -> unit needs { native, stdout, args } {
         if closing_delimiter(c) {
             set(50, prev(cell(50)));
             let p = frame(cell(50));
-            if c == 125 { statement(p, i) };
+            if c == 125 { statement(p, i); set(link(i), cell(p)) };
             set(51, get(p, 1));
             let open = link(cell(p));
             set(open, cell(open) | i)
