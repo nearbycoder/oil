@@ -22,6 +22,7 @@ seed=../../seeds/oil-linux-x64
 "$build/oil-macos" hello.oil -o "$build/hello"
 "$build/oil-macos" args.oil -o "$build/args"
 "$build/oil-macos" ../../tests/input/environment.oil -o "$build/environment"
+"$build/oil-macos" ../../tests/targets/pixels.oil -o "$build/pixels"
 "$build/oil-macos" mirror.oil -o "$build/mirror"
 "$build/oil-macos" stream.oil -o "$build/stream"
 "$build/oil-macos" packed-stream.oil -o "$build/packed-stream"
@@ -77,6 +78,8 @@ loops, folds and conditionals share the bootstrap language rules.
 | `packed_slice`, `subslice`, `slice_valid`, `slice_len` | None |
 | `slice_get`, `slice_put` | `native` |
 | `cell`, `put_cell` with indices 0 through 4,194,303 | `native` |
+| `pixel_capacity()` returns 16,777,216 | None |
+| `pixel_load(index)`, `pixel_store(index, value)` for unsigned 32-bit pixels | `native` |
 | `fault(message, value)` writes to stderr and exits with status 2 | `native` |
 | `fault_status(message, value, code)` writes to stderr and exits with `code & 255` | `native` |
 | `process_exit` with the low eight bits of the status | `native` |
@@ -116,6 +119,15 @@ into an immutable string. An 8 MiB arena holds all snapshots for the life
 of the program. Each snapshot consumes its length plus one terminator.
 Use `bytes_remaining()` to check capacity. A bad value, an out-of-bounds
 source range or exhausted arena ends the program with status 2.
+
+Emitting a pixel load or store reserves a separate, initially zeroed
+64 MiB array after the snapshot arena. Its contents occupy no file
+space. Calling only `pixel_capacity()` keeps the smaller memory layout.
+Loads and stores return the unsigned value. An index at or above
+16,777,216 or a store above 4,294,967,295 exits with status 2.
+The [pixel example](../../tests/targets/pixels.oil) checks every
+slot, reads in reverse order and checks that the snapshot and cell
+workspace survive. Running `./pixels` should print `A` then `16777216`.
 
 `write_error(text)` returns `ok(byte_count)` or `err(errno)`. It shares
 the `packed_write` retry loop for interrupted calls and short writes.
@@ -162,6 +174,11 @@ On Linux x64, set `QEMU_AARCH64` to an absolute emulator path to run
 the second generator and compare its output byte for byte. On ARM64
 Linux, use `QEMU_X64` for the reverse comparison.
 
+For example, from this directory on Linux x64 with QEMU on PATH,
+run `QEMU_AARCH64="$(command -v qemu-aarch64)" ./verify.sh`.
+The verifier checks both zero-fill layouts, including the position of
+`__LINKEDIT` and all signature hashes.
+
 The tests obtain reference output and status from the Linux backend.
 They compile the [packed workspace conformance program](../../tests/packed/bytes.oil)
 unchanged. When ARM64 code can run, a test harness copies the generated
@@ -173,8 +190,9 @@ and I/O errors.
 
 **Platform validation remains open.** Linux cannot verify Apple's loader,
 the Darwin syscall ABI or acceptance of the embedded signature.
-For native testing, copy the six trusted example executables (with their
-execute bits) to an Apple silicon Mac along with
+For native testing, copy the six suite executables (`hello`, `args`,
+`mirror`, `stream`, `packed-stream`, `wc`) with their execute bits to
+an Apple silicon Mac along with
 [verify-macos.sh](verify-macos.sh) and [verify-samples.sh](verify-samples.sh). Keep the scripts together and run the following
 in a native ARM64 shell.
 

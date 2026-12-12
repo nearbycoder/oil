@@ -279,6 +279,9 @@ fn darwin_runtime() -> unit needs { native, args, stdout } {
     builtin("equal", 33, 2, 0, "", "02144038231440385f00036b8100005482ffff35200080d202000014000080d2");
     builtin("byte_or", 311, 1, 0, "", "0314403883000034810000b4210400d1fcffff17e30302aae00303aa");
     builtin("is_arm64", 0, 1, 0, "", "200080d2");
+    inline_builtin("pixel_capacity", 0, 1, 0);
+    inline_builtin("pixel_load", 1, 1, 1);
+    inline_builtin("pixel_store", 11, 1, 1);
     inline_builtin("wrap_add", 11, 1, 0);
     inline_builtin("wrap_sub", 11, 1, 0);
     inline_builtin("wrap_mul", 11, 1, 0);

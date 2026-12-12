@@ -35,7 +35,7 @@ fn main() -> unit needs { native, fs, stdout, args } {
         err(code) { let failed = fault("cannot read compiler", code); 0 }
     };
     // Find every boundary before opening either output. We omit the Linux
-    // ELF header, syscall implementations, absolute string addresses,
+    // ELF header, syscall implementations, absolute string and pixel addresses,
     // generated model driver and Linux command line.
     let elf = boundary(1024, end, "fn elf(");
     let tokens = boundary(elf, end, "fn token(");
@@ -43,7 +43,9 @@ fn main() -> unit needs { native, fs, stdout, args } {
     let binary = boundary(local, end, "fn binary(");
     let literals = boundary(binary, end, "fn literal(");
     let symbols = boundary(literals, end, "fn find_fn(");
-    let models = boundary(symbols, end, "fn sim_byte(");
+    let pixels = boundary(symbols, end, "fn pixel_access(");
+    let scalar = boundary(pixels, end, "fn scalar_call(");
+    let models = boundary(scalar, end, "fn sim_byte(");
     let declarations = boundary(models, end, "fn declarations(");
     let driver = boundary(declarations, end, "fn compile(");
     let first = redirect(arg(1), 2);
@@ -51,6 +53,7 @@ fn main() -> unit needs { native, fs, stdout, args } {
     include_declarations(tokens, local);
     include_declarations(binary, literals);
     let second = redirect(arg(2), 2);
-    include_declarations(symbols, models);
+    include_declarations(symbols, pixels);
+    include_declarations(scalar, models);
     include_declarations(declarations, driver)
 }

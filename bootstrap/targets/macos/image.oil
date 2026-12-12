@@ -71,20 +71,22 @@ fn mach_header(text: u64, signature: u64, code_size: u64, constants: u64) -> uni
     section("__text", 1024, code_size, 2, 2147484672);
     section("__const", wrap_add(1024, code_size), constants, 0, 0);
     // A zero-fill section reserves the 32 MiB cell workspace, an 8-byte
-    // cursor and 8 MiB snapshot arena without storing any of it on disk.
+    // cursor, 8 MiB snapshot arena and optional 64 MiB of pixels.
     let data = wrap_add(4294967296, text);
-    segment("__DATA", data, 41959424, text, 0, 3, 1);
+    let bss = if cell(45) != 0 { 41943048 + 67108864 } else { 41943048 };
+    let data_size = wrap_mul(wrap_add(bss, 16383) / 16384, 16384);
+    segment("__DATA", data, data_size, text, 0, 3, 1);
     field("__bss", 16);
     field("__DATA", 16);
     mach_quad(data);
-    mach_quad(41943048);
+    mach_quad(bss);
     mach_word(0);
     mach_word(3);
     advance(8);
     mach_word(1); // S_ZEROFILL
     advance(12);
     let link_size = wrap_add(112, signature);
-    segment("__LINKEDIT", wrap_add(data, 41959424), link_size, text, link_size, 1, 0);
+    segment("__LINKEDIT", wrap_add(data, data_size), link_size, text, link_size, 1, 0);
     mach_word(2147483682); // LC_DYLD_INFO_ONLY
     mach_word(48);
     advance(32); // No rebasing or imports.

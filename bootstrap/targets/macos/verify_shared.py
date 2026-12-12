@@ -52,10 +52,10 @@ def route_io(image, end, mode):
         stub += len(words) * 4
 
 
-def execute(tmp, runner, image, args=(), data=b"", mode="normal"):
+def execute(tmp, runner, image, args=(), data=b"", mode="normal", *, pixels=False):
     # Run the exact entry code with the Darwin main(argc, argv, envp) calling
     # convention inside a disposable Linux ARM64 executable.
-    end, constants = verify_image(image)
+    end, constants = verify_image(image, pixels=pixels)
     base, entry, function = 0x400000, 192, 1024
     test = bytearray(end + len(constants))
     test[function:] = image[function:len(test)]
@@ -63,7 +63,8 @@ def execute(tmp, runner, image, args=(), data=b"", mode="normal"):
                      1, base + entry, 64, 0, 0, 64, 56, 2, 0, 0, 0)
     struct.pack_into("<IIQQQQQQ", test, 64, 1, 5, 0, base, base, len(test), len(test), 16384)
     workspace = base + (len(test) + 16383) // 16384 * 16384
-    struct.pack_into("<IIQQQQQQ", test, 120, 1, 6, 0, workspace, workspace, 0, 0x2804000, 16384)
+    memory = 0x6804000 if pixels else 0x2804000
+    struct.pack_into("<IIQQQQQQ", test, 120, 1, 6, 0, workspace, workspace, 0, memory, 16384)
     # Seed the Apple-reserved x18 and callee-saved x19..x28 with distinct
     # markers and x29 with the entry sp. Fail with 254 on any corruption,
     # including when process_exit unwinds a nested call.
@@ -83,7 +84,29 @@ def execute(tmp, runner, image, args=(), data=b"", mode="normal"):
     path.write_bytes(test)
     path.chmod(0o700)
     return subprocess.run([*runner, path, *args], input=data, capture_output=True,
-                          env=probe_environment(), timeout=10)
+                          env=probe_environment(), timeout=60 if pixels else 10)
+
+
+def verify_pixels(tmp, arch, runner, command, seed):
+    # The Linux example checks every pixel and both neighboring arenas.
+    source = "../../tests/targets/pixels.oil"
+    native = tmp / f"pixel-reference-{arch}"
+    apple = tmp / f"pixel-target-{arch}"
+    subprocess.run([*seed, "build", source, "-o", native], check=True, timeout=15)
+    subprocess.run([*command, "build", source, "-o", apple], check=True, timeout=15)
+    image = apple.read_bytes()
+    verify_image(image, pixels=True)
+    other = tmp / f"pixel-target-{'x64' if arch == 'arm64' else 'arm64'}"
+    if other.exists():
+        expect(other.read_bytes(), image)
+    for flag in ("", "load", "store", "huge", "huge-store", "color", "cell"):
+        args = (flag,) if flag else ()
+        expected = (2, b"", b"") if flag else (0, b"A\n16777216\n", b"")
+        actual = subprocess.run([*runner, native, *args], capture_output=True, timeout=60)
+        expect((actual.returncode, actual.stdout, actual.stderr), expected)
+        if arch == "arm64":
+            actual = execute(tmp, runner, image, args=args, pixels=True)
+            expect((actual.returncode, actual.stdout, actual.stderr), expected)
 
 
 def verify_checks(tmp, seed, command):
@@ -92,6 +115,7 @@ def verify_checks(tmp, seed, command):
     for sources, status in [
         (["counts.oil", "wc.oil"], 0),
         (["hello.oil"], 0),
+        (["../../tests/targets/pixels.oil"], 0),
         (["counts.oil", broken], 2),
         ([broken], 2),
         (["counts.oil", tmp / "missing.oil"], 2),
@@ -131,6 +155,7 @@ def verify(tmp, arch, runner):
     seed = [*runner, f"../../seeds/oil-linux-{arch}"]
     verify_sha(tmp, [*runner, tmp / f"sha-{arch}"])
     verify_checks(tmp, seed, command)
+    verify_pixels(tmp, arch, runner, command, seed)
     # Reuse the independent byte oracle, including the randomized child
     # views and sentinels that detect writes outside a slice.
     slices, observations = runpy.run_path("../../tests/slices.py")["program"]()
@@ -158,6 +183,8 @@ def verify(tmp, arch, runner):
          b'ok(n){process_exit(n)}err(e){process_exit(e)}}}',
          1, (), b"A", b"", b"", {"zero": 5, "error": 5, "denied": 13}),
         (b"fn main()->unit{}", 0),
+        # verify_image requires the smaller data segment for a pure query.
+        (b"fn main()->unit needs{stdout}{print(pixel_capacity())}", 0, (), b"16777216\n"),
         (Path("../../slices.oil").read_bytes(), 0, (), b"255\n255\nerror 34\n0\n"),
         (slices.encode(), 0, (), observations),
         (b"fn twice(u:u64)->u64{wrap_mul(u,2)}"
@@ -425,6 +452,9 @@ def verify(tmp, arch, runner):
         b'fn main()->unit needs{native}{let v=fault_status("missing",0,true);}',
         b'fn main()->unit{let x=cell(0);}',
         b'fn main()->unit{let x=put_cell(0,1);}',
+        b'fn main()->unit{let x=pixel_load(0);}',
+        b'fn main()->unit{let x=pixel_store(0,1);}',
+        b'fn main()->unit needs{native}{let x=pixel_store(0,true);}',
         b'fn main()->unit{write("no")}',
         b'fn main()->unit needs{stdin}{let b=read_byte();}',
         b'fn main()->unit needs{native}{let b=read_byte();}',
@@ -465,7 +495,7 @@ def verify(tmp, arch, runner):
         for symbol in ("_main", "__mh_execute_header", "svc", "ret"):
             if symbol not in listing:
                 raise AssertionError(f"missing {symbol} in llvm-objdump")
-    print(f"Verified signatures, {len(cases) + 2} compiled Darwin programs and checker errors from linux-{arch}")
+    print(f"Verified signatures, {len(cases) + 3} compiled Darwin programs and checker errors from linux-{arch}")
 
 
 if __name__ == "__main__":

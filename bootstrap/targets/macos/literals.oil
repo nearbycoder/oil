@@ -49,3 +49,21 @@ fn resolve_literals() -> unit needs { native, args, stdout } {
         patch(site, 268435456 | mul(distance & 3, 536870912) | mul(distance / 4, 32))
     }
 }
+
+// Replace the Linux emitter's absolute pixel address with a displacement
+// from __bss. Cell 45 requests 64 MiB of additional zero-fill only when
+// we actually emit a load or store. x0 holds the last argument.
+fn pixel_access(store: bool) -> unit needs { native, args, stdout } {
+    set(45, 1);
+    if store { pop_left() }; // x1 = index
+    code("0220a0d2"); // x2 = 16777216
+    code(if store { "3f0002eb" } else { "1f0002eb" });
+    code("43000054"); // index < capacity
+    jump(cell(44), false);
+    if store {
+        code("1f4020eb40000054"); // reject values that cannot fit in w0
+        jump(cell(44), false)
+    };
+    code("0250a0d20203028b42200091"); // x2 = x24 + 0x2800008
+    code(if store { "407821b8" } else { "407860b8" })
+}
