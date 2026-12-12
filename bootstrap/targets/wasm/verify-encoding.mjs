@@ -162,7 +162,7 @@ export fn probe(b:bool, r:result)->result {
   }
 
   // Fill all 1,024 source slots. Distinct packed adapters, three writers
-  // and all 22 array helpers coexist with the import and main.
+  // and all 22 unsigned array helpers coexist with the import and main.
   const exports = Array.from({ length: 1023 }, (_, i) => {
     const params = Array.from(
       { length: 10 },
@@ -193,4 +193,27 @@ export fn probe(b:bool, r:result)->result {
   assert.equal(full.api.a1022(84n, 0n, ...Array(9).fill(0)), 2128n);
   full.api.main();
   assert.equal(Buffer.from(trace).toString(), "ok " + "1".repeat(7) + "42".repeat(8) + "-1\n42\n");
+
+  // Add every option helper alongside the existing writers, adapters
+  // and u64 operations. All three payload types share the same helpers.
+  const options = ["0", "false", '""'].flatMap(value =>
+    Array.from({ length: 4 }, (_, i) => {
+      const row = `[some(${value}),${"none,".repeat(i)}]`;
+      const get = `let r=array_get(${row},${i});`;
+      const set = i < 3 ? `let s=array_set(${row},${i},none);` : "";
+      const fixed = i ? `let x=array_with(${row},0,none)[${i}];` : "";
+      return `if true{${get}${set}${fixed}};`;
+    })).join("");
+  const allHelpers = compile(
+    exports + `fn main()->unit needs{stdout}{${options}${sets}${updates}${reads}print(-1);print("ok")}`,
+    b => trace.push(b),
+    ["--runtime"],
+  );
+  // Four reads, three sets, three suffix updates and three projections.
+  assert.equal(section(allHelpers.bytes, 3)(), 2072 + 13);
+  assert.equal(section(allHelpers.bytes, 1)(), 2077 + 13);
+  assert.equal(allHelpers.api.a1022(84n, 0n, ...Array(9).fill(0)), 2128n);
+  trace.length = 0;
+  allHelpers.api.main();
+  assert.equal(Buffer.from(trace).toString(), "1".repeat(7) + "42".repeat(8) + "-1\nok\n");
 }

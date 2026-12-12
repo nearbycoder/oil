@@ -192,10 +192,15 @@ See [the bounded example](loop-control.oil).
 
 ### Fixed arrays
 
-Both modes support immutable arrays of one through eight `u64` values.
-The length is part of the type. A one-element array stays distinct from
-its element. A literal evaluates every element once, left to right, even
-when followed by an immediate read. A trailing comma is optional.
+Both modes support immutable arrays of `u64` or [scalar options](#scalar-options).
+The element type and length must match. A one-element array stays
+distinct from its element. A literal evaluates every element once, left
+to right, even when followed by an immediate read. A trailing comma is optional.
+
+| Element | Length | `array_get` result | Length for `array_set` |
+| --- | --- | --- | --- |
+| `u64` | 1–8 | `result<u64, u64>` | 1–7 |
+| `option<T>` for `u64`, `bool` or `bytes` | 1–4 | `result<option<T>, u64>` | 1–3 |
 
 ```oil
 const WIDTH: u64 = 1 + 2;
@@ -211,7 +216,8 @@ fn rotate(a: [u64; WIDTH]) -> [u64; WIDTH] {
 ```
 
 `array_with(a, index, value)` returns a copy of the same length with one
-`u64` replaced. The original array and its aliases keep all their values.
+element replaced. The replacement must have the exact element type.
+The original array and its aliases keep all their values.
 
 ```oil
 const WIDTH: u64 = 3;
@@ -235,8 +241,8 @@ out-of-bounds constants and dynamic indexes in these positions. A local
 `let` or a guard cannot supply a constant index.
 
 Use `array_get(a, i)` for any `u64` index. It evaluates the entire array
-once, then the index once, and leaves the array unchanged. The plain
-`result` is `ok(value)` with the selected element when `i` is below the
+once, then the index once, and leaves the array unchanged. It
+returns `ok(value)` with the selected element when `i` is below the
 length, and `err(i)` otherwise.
 Even an out-of-bounds literal returns its full value as an error.
 
@@ -249,14 +255,14 @@ export fn sample(i: u64) -> result {
 
 `sample(1)` returns `ok(21)` and `sample(3)` returns `err(3)`. Use
 [`--wide-results`](#result-abi) to pass all 64 payload bits to the host.
-Both forms of array read give the element the full `u64` interval.
+Both forms of array read give an unsigned element the full `u64` interval.
 To use it as a divisor, bind it first and guard that binding.
 
 Use `array_set(a, i, x)` for a checked update at any `u64` index. It
 evaluates the array, index and replacement once each in that order,
-even on a miss. For an array of length `N` from 1 through 7, the type
-is `result<[u64; N], u64>`. A hit returns `ok(copy)` with just element
-`i` replaced by `x`. A miss returns `err(i)` with all 64 bits intact.
+even on a miss. For an array of type `[T; N]` that fits in seven words,
+the return type is `result<[T; N], u64>`. A hit returns `ok(copy)` with
+just element `i` replaced by `x`. A miss returns `err(i)` with all 64 bits intact.
 The original and its aliases keep their values in both cases.
 
 ```oil
@@ -271,15 +277,37 @@ export fn middle(i: u64) -> result {
 ```
 
 `middle(1)` returns `ok(42)`, `middle(0)` returns `ok(20)` and
-`middle(3)` returns `err(3)`. An eight-element array still supports
-`array_get` and `array_with`. It exceeds the seven-word result payload limit.
+`middle(3)` returns `err(3)`. Eight unsigned elements or four options
+fill eight words. These arrays still support `array_get` and `array_with`.
+
+For an option element, a valid index can name an empty slot. A `try`
+binding propagates only the invalid index and leaves an option to match.
+
+```oil
+fn label(i: u64) -> result<option<bytes>, u64> {
+    let a: [option<bytes>; 3] = [none, some(""), some("ready")];
+    let b = try array_set(a, 2, none);
+    array_get(b, i)
+}
+```
+
+`label(1)` returns `ok(some(""))`, `label(2)` returns `ok(none)` and
+`label(3)` returns `err(3)`. The original last slot still holds `"ready"`.
+Zero, false and empty bytes all count as present when wrapped in `some`.
+
+Inference proceeds from left to right. `[some(false), none]` infers
+`[option<bool>; 2]`. For a leading `none`, supply the type with an
+annotation, parameter or return type. This context also flows through
+a fixed projection, a typed `ok` and the receiver of the three operations.
+Both updates take the replacement type from the receiver.
 
 All three array operations accept a trailing comma. A visible
 function with the same name takes precedence, even if declared later.
 A local binding remains readable in `array_get(array_get, i)`.
 
 Arrays can pass through local bindings, internal calls, branches, matches
-and folds. They use one i64 per element and require no linear memory.
+and folds. Each unsigned element uses one i64. Each option uses an i32
+tag and an i64 payload. The array itself needs no linear memory.
 Functions taking arrays directly or in results have a
 [16-word argument limit](capacity.md). Exported array signatures, array
 fields, nested arrays, arrays in options, enums or error payloads,
@@ -465,8 +493,8 @@ uses a dynamic fold count and runs with `--runtime`.
 ### Scalar options
 
 Both modes support `option<u64>`, `option<bool>` and `option<bytes>` in
-unexported signatures, local bindings, record fields and folds. Use
-`some(value)` for a present value and bare `none` for absence.
+unexported signatures, local bindings, record fields, [arrays](#fixed-arrays)
+and folds. Use `some(value)` for a present value and bare `none` for absence.
 The [byte search](../../tests/option/pass/find.oil)
 keeps the first match, including offset zero.
 
@@ -485,8 +513,8 @@ export fn first_or(input: bytes, fallback: u64) -> u64 {
 
 `some` infers its type from its argument. For `none`, the compiler needs
 an option type from the return signature, a call parameter, a record field,
-a [typed `ok`](#typed-results) or an annotated local such as
-`let flag: option<bool> = none;`. That type
+an earlier array element, a [typed `ok`](#typed-results) or an annotated
+local such as `let flag: option<bool> = none;`. That type
 flows through parentheses, `if` branches, match arms and fold initializers.
 Only a [generic option field](#generic-records) can defer the payload type
 of `none` to another branch. A fold body uses the accumulator's type.
@@ -518,7 +546,7 @@ an enum carried by a result. The [nested example](../../tests/record-options/pas
 uses all six for three options and forwards both result arms through `try`.
 An [array](#fixed-arrays) or a [scalar option](#scalar-options) can also
 be the success type when the error type is exactly `u64`. The array
-length or the option's element type must match.
+length, element type and any option payload type must match.
 These pairs work in unexported signatures, local bindings, branches and
 folds. The checker compares both types even
 when only one variant is constructed. The short spelling `result` means
@@ -573,9 +601,9 @@ must produce the same type, including both payload types for a result.
 The [typed variant example](../../tests/variants/pass/typed.oil) forwards
 an enum error through `try` while changing the success type. Borrowed
 slices, nested results, `unit` and ranges such as `result<u64[1..=9], bool>`
-are unsupported. Apart from `array_set`, built-in operations that return
-a result use the numeric pair. Use `match` to translate a numeric error
-into another type.
+are unsupported. The builtins `array_set` and `array_get` can return
+typed results. Other fallible builtins use the numeric pair. Use `match`
+to translate a numeric error into another type.
 
 ### Result ABI
 
@@ -1149,6 +1177,7 @@ It also covers [both result ABIs](verify-wide.mjs),
 [all 16 scalar result pairs and shared rejection cases](verify-typed.mjs),
 [record layouts, labeled arguments, updates and evaluation order](verify-records.mjs),
 [fixed array calls, projections, checked reads, updates and limits](verify-arrays.mjs),
+[option arrays, contextual absence and helper visibility](verify-option-arrays.mjs),
 [all 79 layouts with option fields, projection slots and tagged payloads](verify-record-options.mjs),
 [generic record substitutions, inference and layout](verify-generics.mjs),
 [enum matches, nominal results and typed recovery](verify-enums.mjs),
@@ -1205,6 +1234,11 @@ The tests compare all 36 read positions and all 28 checked updates,
 including every word of the copy, original and alias. They check misses
 at each length, indices with high bits set through the maximum `u64`,
 and the order of effects on success and failure.
+
+The same comparison covers all 30 positions in the 12 option array
+types, including fixed updates at every position and 18 checked updates.
+The [option array tests](verify-option-arrays.mjs) also check inferred
+types, calls at the 64-slot limit and diagnostics from the rebuilt compiler.
 
 The [range tests](verify-ranges.mjs) use the [rebuilt native compiler](../../oil.oil)
 for the [strict difference cases](../../tests/order-ranges/). Both Wasm
