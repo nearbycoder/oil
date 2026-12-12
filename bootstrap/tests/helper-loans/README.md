@@ -32,10 +32,12 @@ print `65` twice.
   checks](../borrow-conflicts/) still run first.
 
 An accepted program can still change borrowed bytes. A function with
-parameter-pair constraints keeps those constraints in place of a store.
-Further stores, variable-length transfers, conditional effects, deferred
-handlers and some values flowing through aggregates or callees can escape
-this analysis. End the loan before reusing the buffer. For wider coverage
+parameter-pair constraints can also track a [selected byte](../pair-spans/).
+For other helpers the checker can use a [bounded copy](../helper-copies/)
+when there is no fixed store. A [deferred plan](../deferred-loans/)
+can expose its first unconditional handler at `run`. Later stores and
+conditional handlers can escape this analysis. End the loan before
+reusing the buffer. For wider coverage
 run [oloan](../../tools/oloan/) and review unknown destinations.
 
 ## Bounded storage
@@ -52,7 +54,8 @@ span.
 Each of the 16,384 descriptors already has three words in the loan table.
 The low byte of the first word is always empty for parameter pairs because
 parameter zero has no earlier neighbor. A nonzero low byte identifies a
-store instead. Both use the same dependency ordering and publication
+store, a copy or a [pure enum wrapper](../wrapped-loans/).
+They use the same dependency ordering and publication
 rules. Each of 512 continuations still has 16 operand words. A call saves
 either origins for pair checks or exact and symbolic store operands.
 Nested arguments use separate rows.
@@ -74,8 +77,8 @@ checks all 16 parameter positions, 49 controls, 33 exact diagnostics and
 15 previously accepted [ownership probes](../ownership-probes/). On the
 same hosts the complete ownership suite went from 22 accepted mutations
 at `3225f800` to seven at `f6a59d38`, with all 37 stable controls accepted.
-The remaining mutations involve two capture destinations, a deferred
-call, record, enum and guard payloads, and a result-carried slice.
+The [ownership suite](../ownership-probes/) records how the compiler
+at `ee4b705d` rejects those last seven mutations.
 
 The [interval generator](../loan-intervals/programs.py) supplies 5,120
 cases for the four stores. The runner sends each through two helpers,

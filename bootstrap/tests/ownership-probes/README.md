@@ -12,7 +12,7 @@ programs printed by `--emit`.
 | Probe | Strict diagnostic | Why the bytes change in ordinary mode |
 | --- | --- | --- |
 | `transfer.capture-1` | `capture_end` at 561 | Committing [cell 1](../capture-loans/) replaces bytes 14 and 15 with zeros. |
-| `transfer.capture-2` | `capture_end` at 561 | Cell 2 replaces bytes 16 and 17 with `!` and zero. |
+| `transfer.capture-2` | `capture_end` at 561 | [Cell 2](../capture-edge/) replaces bytes 16 and 17 with `!` and zero. |
 | `indirect.deferred-15` | `run` at 612 | The [first handler](../deferred-loans/) writes to byte 15 when the plan runs. |
 | `payload.record-15` | `poke` at 640 | A record field supplies the destination. |
 | `payload.enum-15` | `poke` at 754 | A [pure wrapper](../wrapped-loans/) returns a slice in an enum. |
@@ -146,4 +146,6 @@ These are bounded witnesses. Two equal samples cannot exclude a write
 that restores the original bytes. The suite does not cover arbitrary
 callees, all workspace writers or arena lifetimes.
 The [chain probes](../helper-chains/) separately cover several stores
-in one helper, forwarded offsets and variable-length transfers.
+in one helper, forwarded offsets and variable-length transfers. The
+[capture boundary suite](../capture-edge/) also probes dynamic lengths,
+conditional writes and captures that span functions.

@@ -46,6 +46,14 @@ Expect `4f 50 51 52 21 50 51 52` (`OPQR` then `!PQR`).
 
 ## Evidence per host
 
+At `ee4b705d`, the [copy checks](../helper-copies/) reject both
+overlapping copies and the [parameter checks](../pair-spans/) reject
+`pair.fresh`. Both hosts rejected 32 of 34 mutation probes and all
+three required conflicts. All 41 stable controls passed. The remaining
+mutations are `multi.13` and `local-alias.14`.
+
+### Earlier measurements
+
 Native Linux x64 and emulated QEMU ARM64 agreed byte for byte on all 78
 ordinary executions, strict diagnostics, and executable traces.
 
