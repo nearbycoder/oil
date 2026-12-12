@@ -126,6 +126,14 @@ entries. Short names use the parent path as well, since a suffix can span
 slashes. This leaves directory-relative metadata lookups available. Other
 patterns and combinations keep the full-path matcher.
 
+For a literal suffix without slashes, optionally followed by `?`, the
+walker can scan listings of at least 64 bytes in 64-byte blocks. It looks
+for name terminators and a required literal byte near each one. It checks
+the complete suffix and path limit at each candidate and copies runs of
+retained entries together. An unknown directory entry type is encoded
+as zero, so the scan ignores zeroes at the start of a record. Suffixes
+that can match across a slash keep the individual checks.
+
 `--time` prints each modification timestamp and tracks the latest value
 in directory subtotals and the overall total. `--time=access` selects
 access time and `--time=status` selects inode change time. The

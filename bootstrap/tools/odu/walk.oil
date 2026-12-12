@@ -16,6 +16,7 @@
 //   4608..4612 calendar cache, 4616..4871 directive set, 5120..5123 ISO prefix
 //   5124..5126 exclusion mode (0 none, 1..8 suffix width, 9 general),
 //              suffix value and mask
+//   5127..5128 optional distance and literal byte for block filtering
 //   6144..6655 NUL-terminated packed path at byte 49152
 //   6656..7167 active directory counts by low inode bits
 //   8192..16383 output buffer, 16384..32767 packed list input
@@ -610,7 +611,19 @@ fn du_fixed_suffix() -> unit needs { native } {
                     let mask = packed_set(wrap_add(at, 8), 255);
                 }
             };
-            odu_store(5124, width)
+            odu_store(5124, width);
+            // A trailing ? still allows a search on the preceding byte.
+            // Interior wildcards can span a slash and need the path.
+            let distance = if packed_get(41015) != 0 { 1 } else { 2 };
+            let count = wrap_sub(wrap_add(width, 1), distance);
+            let local = fold i in range(count) with exact = true {
+                let at = wrap_add(dest, i);
+                exact && packed_get(at) != 47 && packed_get(wrap_add(at, 8)) != 0
+            };
+            if count != 0 && local {
+                odu_store(5127, distance);
+                odu_store(5128, packed_get(wrap_sub(41008, distance)))
+            }
         }
     }
 }
@@ -1348,6 +1361,63 @@ fn du_release() -> unit needs { native, fs, stderr } {
     odu_store(24, 0)
 }
 
+// A suffix without a slash or an interior wildcard must fit in the
+// basename. Look for a mandatory byte one or two places before the NUL.
+// Copy entire runs of retained records, including their type bytes.
+fn du_filter_blocks(start: u64, n: u64, path_len: u64) -> u64 needs { native } {
+    let width = cell(5124);
+    let room = sat_sub(53247, du_suffix(path_len));
+    let limit = wrap_add(start, n);
+    let first = put_cell(25, start);
+    let output = put_cell(50, start);
+    let kept = put_cell(51, start);
+    let initial = put_cell(52, start);
+    let distance = cell(5127);
+    let needle = cell(5128);
+    let value = cell(5125);
+    let mask = cell(5126);
+    while cell(52) < limit {
+        let at = cell(52);
+        let size = if wrap_sub(limit, at) < 64 { wrap_sub(limit, at) } else { 64 };
+        let zero = packed_mask(at, size, 0);
+        // An entry is type, nonempty name, NUL. DT_UNKNOWN is zero,
+        // either at the very start or immediately after a terminator.
+        let prev = if at == start || packed_get(wrap_sub(at, 1)) == 0 { 1 } else { 0 };
+        let ends = zero & ((wrap_mul(zero, 2) | prev) ^ 18446744073709551615);
+        let hits = ends & packed_mask(wrap_sub(at, distance), size, needle);
+        let candidates = put_cell(53, hits);
+        while cell(53) != 0 {
+            let bits = cell(53);
+            let end = wrap_add(at, trailing_zeros(bits));
+            // Keep only terminators below this hit. The last one
+            // starts the current record at its following byte. If
+            // none precedes it here, use the previous block's cursor.
+            let earlier = ends & ((bits ^ wrap_sub(bits, 1)) / 2);
+            let entry = if earlier == 0 { cell(25) } else { wrap_sub(wrap_add(at, 64), leading_zeros(earlier)) };
+            let name = wrap_add(entry, 1);
+            let length = wrap_sub(end, name);
+            if length >= width && length <= room && (packed_word(wrap_sub(end, 8)) & mask) == value {
+                let count = wrap_sub(entry, cell(51));
+                if count != 0 && cell(50) != cell(51) {
+                    let moved = packed_copy(cell(50), cell(51), count);
+                };
+                let saved = put_cell(50, wrap_add(cell(50), count));
+                let begin = put_cell(51, wrap_add(end, 1));
+            };
+            let pop = put_cell(53, bits & wrap_sub(bits, 1));
+        };
+        if ends != 0 {
+            let next = put_cell(25, wrap_sub(wrap_add(at, 64), leading_zeros(ends)));
+        };
+        let step = put_cell(52, wrap_add(at, size));
+    };
+    let count = wrap_sub(limit, cell(51));
+    if count != 0 && cell(50) != cell(51) {
+        let moved = packed_copy(cell(50), cell(51), count);
+    };
+    wrap_add(wrap_sub(cell(50), start), count)
+}
+
 // Compact retained entries in directory order. A suffix can span
 // slashes, so short basenames still need the original path prefix.
 // Leave overlong paths in place for diagnostics at the usual point.
@@ -1401,7 +1471,8 @@ fn du_push(path_len: u64, amount: u64) -> unit needs { native, fs, stdout, stder
         match packed_dir_scan(path, start, wrap_sub(limit, start)) {
             ok(n) {
                 let count = if n != 0 && cell(5124) != 0 && cell(5124) <= 8 {
-                    du_filter_suffix(start, n, path_len)
+                    if n >= 64 && cell(5127) != 0 { du_filter_blocks(start, n, path_len) }
+                    else { du_filter_suffix(start, n, path_len) }
                 } else { n };
                 // Keep this exact handle for the first batch of siblings.
                 // Empty listings, full-path exclusions and immediate descent

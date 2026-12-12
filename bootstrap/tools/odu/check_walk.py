@@ -314,6 +314,28 @@ def packed_suffixes(root):
     compare(base, "-Labcl", "--exclude=*nest??", "drop.rs///", limited=True)
 
 
+def suffix_blocks(root):
+    folder = root / "blocks"
+    folder.mkdir()
+    # An odd record width walks every possible terminator offset in a
+    # 64-byte window. Mix full matches with identical last bytes.
+    for i in range(192):
+        ext = ("rs", "rb", "xs", "md", "rs", "xs")[i % 6]
+        (folder / f"f{i:03}.{ext}").write_bytes(b"x" * (i + 1))
+    for size in (60, 61, 62, 63, 64, 127, 128, 252):
+        (folder / ("x" * size + ".rs")).touch()
+    (folder / "a").touch()
+    (folder / "a\udcff").touch()
+    (folder / "alias").hardlink_to(folder / "f000.rs")
+    (folder / "nested.rs").mkdir()
+    (folder / "nested.rs" / "leaf").write_bytes(b"pruned")
+    for pattern in ("*.rs", "*.r?", "*xs", "*s", "*a?", "*\udcff", "*missing",
+                    "*ks/a", "*ks?a", "*?????", "*x??", "*x.r?"):
+        compare(root, "-a0bc", "--exclude=" + pattern, "blocks", limited=True)
+    compare(root, "-skl", "--exclude=*.r?", "blocks", limited=True)
+    compare(root, "-aSkc", "--exclude=*.rs", "--time", "blocks", limited=True)
+
+
 def lab_cases():
     sys.path.insert(0, str(REPO / "bench"))
     from fixtures import prepare
@@ -735,6 +757,7 @@ if __name__ == "__main__":
         suffix_patterns(Path(tmp))
         glob_retries(Path(tmp))
         packed_suffixes(Path(tmp))
+        suffix_blocks(Path(tmp))
         collating_symbols(Path(tmp))
         options(Path(tmp))
         deep(Path(tmp))
