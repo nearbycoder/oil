@@ -60,6 +60,11 @@ def flow():
         'for(i=0;i<40000;i++){a[i]=i;delete a[i]} print length(a)',
         'for(i=0;i<3000;i++) a[i]=1; for(k in a) if(k%3) delete a[k]; print length(a)',
         'for(i=0;i<20;++i) {j=0; do {++j; if(j==2) continue; if(j>i) break; s+=j} while(j<6)} print s',
+        'while (i++<3); print i; for(i=0;i<4;i++); print i',
+        'if(0); else print "selected"',
+        'for(i=0;\ni<3;\ni++)\n print i',
+        'do ;while (n++ < 4); print n',
+        'print 1,\n 2,\n (1 &&\n 1)',
         'print "before"; exit 3} END {print "after"; exit 9',
     ]:
         yield ["BEGIN{" + body + "}"], b""

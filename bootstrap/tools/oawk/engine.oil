@@ -193,7 +193,9 @@ fn ae_lex(program: bytes) -> u64 needs { native, stderr } {
             if c == 92 && ae_byte() == 10 {
                 ae_inc(2300000)
             } else {
-                if c != 32 && c != 9 && c != 13 {
+                let prev = ae_kind(wrap_sub(cell(2300001),1));
+                let continuation = c == 10 && (prev == 59 || prev == 44 || prev == 264 || prev == 265);
+                if c != 32 && c != 9 && c != 13 && !continuation {
                     let t = cell(2300001);
                     let token = ae_token(t);
                     let quoted = c == 34 || (c == 47 && !ae_operand(ae_kind(wrap_sub(t,1))));
@@ -728,7 +730,9 @@ fn ae_condition(node: u64) -> unit needs { native, stderr } {
     ae_set(2300040,wrap_add(end,1))
 }
 fn ae_stmt_push(dest: u64, level: u64) -> unit needs { native, stderr } {
-    ae_skip();
+    // A newline may precede a body. An explicit semicolon *is* the
+    // empty body, so a following statement must remain outside the loop.
+    while ae_current() == 59 && cell(ae_first(cell(2300040))) == 10 { ae_inc(2300040) };
     ae_require(cell(2300042) < 128 && ae_current() != 0 && ae_current() != 125);
     let node = ae_node(ae_current());
     ae_set(dest,node);
@@ -785,7 +789,7 @@ fn ae_statement(dest: u64) -> unit needs { native, stderr } {
                     }
                 }
             } else {
-                ae_simple(node,level);
+                if k == 59 { ae_set(node,403); ae_inc(2300040) } else { ae_simple(node,level) };
                 ae_stmt_pop()
             }
         }
