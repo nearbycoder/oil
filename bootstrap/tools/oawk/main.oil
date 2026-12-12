@@ -974,7 +974,7 @@ fn sum_row(first: u64, end: u64, fs: u64, column: u64) -> unit needs { native } 
 // Each low set bit in rows marks the next record end. Isolate the field
 // delimiters before it, then remove them from the mask for the next row.
 fn sum_records(first: u64, end: u64, fs: u64, rs: u64, target: u64) -> unit needs { native } {
-    store(25, first);
+    let initial_pos = put_cell(25, first);
     while cell(25) < end {
         let pos = cell(25);
         let left = wrap_sub(end, pos);
@@ -985,7 +985,7 @@ fn sum_records(first: u64, end: u64, fs: u64, rs: u64, target: u64) -> unit need
             // first row extends beyond the entire 64-byte window.
             let row_end = packed_find(wrap_add(pos, width), wrap_sub(left, width), rs);
             sum_row(pos, row_end, fs, target);
-            store(25, wrap_add(row_end, 1))
+            let after_long = put_cell(25, wrap_add(row_end, 1));
         } else {
             let before = put_cell(26, packed_mask(pos, width, fs));
             let initial = put_cell(27, rows);
@@ -1014,13 +1014,28 @@ fn sum_records(first: u64, end: u64, fs: u64, rs: u64, target: u64) -> unit need
                         if selected != 0 {
                             let start = wrap_add(wrap_add(pos, trailing_zeros(selected)), 1);
                             let after = (selected & wrap_sub(selected, 1)) | bit;
-                            add_packed(start, wrap_add(pos, trailing_zeros(after)))
+                            let stop = wrap_add(pos, trailing_zeros(after));
+                            let size = wrap_sub(stop, start);
+                            // These spans begin and end at known delimiters.
+                            // For up to two digits, validate the high pair
+                            // and add 10*tens+ones without leaving this loop.
+                            // The masks and validation are the same as in
+                            // add_packed. Empty fields contribute zero.
+                            if size <= 2 && (cell(129) | cell(130)) == 0 {
+                                let x = (packed_word(wrap_sub(stop, 8)) ^ 3472328296227680304) & cell(wrap_add(40, size));
+                                if ((x | wrap_add(x, 8536140394893047414)) & 9259542123273814144) == 0 {
+                                    let pair = wrap_mul(x, 2561) / 72057594037927936;
+                                    let total = wrap_add(cell(128), pair);
+                                    if total > 9223372036854775807 { numeric_error("oawk sum overflow at record") };
+                                    let saved_sum = put_cell(128, total);
+                                } else { add_packed(start, stop) }
+                            } else { add_packed(start, stop) }
                         }
                     }
                 };
                 let next = put_cell(27, remaining ^ bit);
             };
-            store(25, wrap_add(pos, wrap_sub(64, leading_zeros(rows))))
+            let after_short = put_cell(25, wrap_add(pos, wrap_sub(64, leading_zeros(rows))));
         }
     }
 }

@@ -529,6 +529,21 @@ def digit_lanes():
         rows.extend(b"\x81" * (i % 10) + b"," +
                     bytes(rng.choices(b"0123456789", k=width)) for i in range(1000))
         yield args, b"\n".join(rows), args
+    # Exercise both short inline lanes with every byte, then switch
+    # between unsigned totals and the signed decimal accumulator.
+    for column in (2, 3, 8):
+        args = ["-F,", "{s+=$" + str(column) + "}END{print s}"]
+        prefix = b"\xff," * (column - 1)
+        for base in (b"", b"7", b"8"):
+            rows = [prefix + (base + bytes([c]) if base != b"8" else bytes([c]) + base) + b",end"
+                    for c in range(256) if c not in (10, 44)]
+            yield args, b"\n".join(rows), args
+        yield args, b"\n".join(prefix + token for token in [
+            b"", b"1", b"23", b"+5", b"-9", b"-99", b"2", b"53",
+            b".5", b"34", b"-.5", b"12", b" 5", b".", b"1x", b""
+        ]), args
+    reject(["-F,", "sum", "2"], b"sum overflow at record 2", b",9223372036854775807\n,01")
+    reject(["-F,", "sum", "3"], b"sum overflow at record 3", b",,9223372036854775707\n,,99\n,,02")
     # Make every possible prefix of a numeric field the start of a file.
     for width in range(1, 9):
         first = ["-F,", "{ s += $1 } END { print s }"]
