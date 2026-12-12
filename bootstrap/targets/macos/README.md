@@ -65,7 +65,7 @@ loops, folds and conditionals share the bootstrap language rules.
 | `read_cells(start, count)` with 1 to 4,096 bytes, returning `ok(n)` or `err(errno)` | `native, stdin` |
 | `read_byte` with EOF sentinel 256 | `native, stdin` |
 | `argc`, `arg` excluding the executable name | `args` |
-| `bytes_from_cells`, `bytes_remaining` | `native` |
+| `bytes_to_cells`, `bytes_from_cells`, `bytes_remaining` | `native` |
 | `packed_read` with short reads and EOF | `native, stdin` |
 | `packed_write` with interrupted and short writes retried | `native, stdout` |
 | `packed_find`, `packed_find2`, `packed_find_special`, `packed_find_pair` | `native` |
@@ -81,6 +81,12 @@ order. Unaligned word loads and overlapping byte copies are supported.
 All memory operations check the full span before accessing it. Search and
 mask operations follow the [bootstrap packed byte rules](../../README.md#packed-workspace-bytes).
 `packed_count` compares 16 bytes at a time using ARM64 NEON instructions.
+
+`bytes_to_cells(text, start, capacity)` copies one unsigned byte per cell
+without the string terminator. It returns `ok(length)` on success.
+The entire capacity must fit in the 4,194,304 cells. An invalid span
+returns `err(22)` and excess text returns `err(27)`. Both errors leave
+the destination unchanged. Empty text fits at the end with capacity zero.
 
 `bytes_from_cells(start, count)` copies cells with values 1 through 255
 into an immutable string. An 8 MiB arena holds all snapshots for the life

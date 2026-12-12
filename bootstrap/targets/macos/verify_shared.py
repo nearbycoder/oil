@@ -197,6 +197,14 @@ def verify(tmp, arch, runner):
         (b'fn main()->unit needs{native}{let a=put_cell(0,256);let v=bytes_from_cells(0,1);}', 2),
         (b'fn main()->unit needs{native}{let v=bytes_from_cells(18446744073709551615,0);}', 2),
         (b'fn main()->unit needs{native}{let v=bytes_from_cells(4194303,2);}', 2),
+        (b'fn main()->unit needs{args,native,stdout}{let s=put_cell(3,700);'
+         b'match bytes_to_cells(arg(0),1,3){ok(n){print(n);print(cell(1));print(cell(2));'
+         b'print(cell(3));print(bytes_from_cells(1,n))}err(e){process_exit(e)}}}',
+         0, ("λ",), b"2\n206\n187\n700\n\xce\xbb\n"),
+        (b'fn main()->unit needs{native,stdout}{match bytes_to_cells("hi",4194302,2){'
+         b'ok(n){print(n);print(cell(4194303))}err(e){process_exit(e)}}}', 0, (), b"2\n105\n"),
+        (b'fn main()->unit needs{native}{match bytes_to_cells("",4194304,0){'
+         b'ok(n){process_exit(n)}err(e){process_exit(e)}}}', 0),
         (b'fn main()->unit needs{native,stdout}{for i in range(8){let v=packed_set(i,i);};'
          b'print(cell(0));print(packed_copy(1,0,8));print(packed_word(1));'
          b'print(packed_copy(0,1,8));print(cell(0));print(packed_copy(33554432,33554432,0));'
@@ -210,6 +218,12 @@ def verify(tmp, arch, runner):
          b'print(count_ones(0));print(count_ones(129));print(trailing_zeros(0));'
          b'print(leading_zeros(1))}', 0, (), b"64\n0\n2\n64\n63\n"),
     ]
+    for start, size, error in [(0, 0, 27), (0, 2, 27), (4194303, 2, 22),
+                               (2**64 - 1, 0, 22), (1, 2**64 - 1, 22)]:
+        cases.append((('fn main()->unit needs{native,stdout}{let mark=put_cell(0,555);'
+                       f'match bytes_to_cells("abc",{start},{size})'
+                       '{ok(n){process_exit(99)}err(e){print(e);print(cell(0));print(cell(1))}}}'
+                       ).encode(), 0, (), f"{error}\n555\n0\n".encode()))
     for call in ["packed_get(33554432)", "packed_set(33554432,0)", "packed_set(0,256)",
                  "packed_word(33554425)", "packed_copy(0,33554432,1)",
                  "packed_put_word(33554425,1)", "packed_put_word(18446744073709551615,0)",
@@ -349,6 +363,8 @@ def verify(tmp, arch, runner):
         b'fn main()->unit needs{native}{let n=read_cells(0,8);}',
         b'fn main()->unit needs{stdin}{let n=read_cells(0,8);}',
         b'fn main()->unit{let x=bytes_remaining();}',
+        b'fn main()->unit{let x=bytes_to_cells("",0,1);}',
+        b'fn main()->unit needs{native}{let x=bytes_to_cells(1,0,1);}',
         b'fn main()->unit{let x=bytes_from_cells(0,1);}',
         b'fn main()->unit{let v=fault("missing",0);}',
         b'fn main()->unit{let x=cell(0);}',

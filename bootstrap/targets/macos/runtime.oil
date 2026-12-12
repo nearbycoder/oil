@@ -119,6 +119,11 @@ fn darwin_cells() -> unit needs { native, args, stdout } {
 // x9 addresses its cursor. Commit x11 only after validating all source
 // cells, copying their values and storing a trailing zero.
 fn darwin_snapshots() -> unit needs { native, args, stdout } {
+    // bytes_to_cells checks start <= cell_count - capacity with borrow
+    // detection. Scan through the NUL or the first excess byte before
+    // widening any bytes into x24 + 8 * start. Errors leave cells intact.
+    builtin("bytes_to_cells", 311, 5, 1, "",
+        "0308a0d2630002eb830200543f0003eb48020054030080d204686338a40000347f0002ebe201005463040091fbffff17030100b4040f018b050080d206686538867825f8a5040091bf0003eb83ffff5460f87fd3c0035fd6a00580d2c0035fd6e00680d2");
     let snapshot = builtin_type("bytes_from_cells", 11, 3, 1, pc());
     code("e00b40f9e10340f90208a0d2420000eb430300543f0002eb080300540c0f008b");
     code("0940a0d20903098b2a0140f94b01018b6b0500910210a0d27f0102ebe8010054");
