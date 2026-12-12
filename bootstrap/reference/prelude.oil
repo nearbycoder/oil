@@ -53,6 +53,24 @@ fn packed_set(index: u64, byte: u64) -> u64 needs { native } {
     byte & 255
 }
 
+// The source map table stores little-endian fields between variable-length
+// names. These unaligned stores and disjoint copies use the byte interface.
+fn packed_put_word(index: u64, value: u64) -> u64 needs { native } {
+    let high = fold i in range(8) with word = value {
+        let stored = packed_set(wrap_add(index, i), word & 255);
+        word / 256
+    };
+    value
+}
+
+fn packed_copy(dest: u64, start: u64, count: u64) -> u64 needs { native } {
+    for i in range(count) {
+        let offset = if dest <= start { i } else { wrap_sub(count, wrap_add(i, 1)) };
+        let stored = packed_set(wrap_add(dest, offset), packed_get(wrap_add(start, offset)));
+    };
+    count
+}
+
 // Read byte by byte for this optional bridge only.
 fn packed_read(start: u64, count: u64) -> result needs { native, stdin } {
     if count == 0 || count > 4096 || start > wrap_sub(33554432, count) {

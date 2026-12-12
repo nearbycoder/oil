@@ -5688,14 +5688,19 @@ fn write_map() -> unit needs { native, args, stdout } {
             write_span(16000000, n)
         }
     };
-    for i in range(sub(cell(6), cell(29))) {
+    // Function names occupy disjoint token spans in at most 4 MiB of
+    // source. Even 16,384 rows add only 384 KiB of fixed fields. Reuse
+    // the 16 MiB image workspace and write this whole table in one call.
+    let end = fold i in range(sub(cell(6), cell(29))) with p = 16000000 {
         let d = fnbase(add(cell(29), i));
         let name = cell(d);
-        map_word(add(4194304, getn(d, 1)));
-        map_word(sub(pos(name), 10000));
-        map_word(size(name));
-        write_span(pos(name), size(name))
+        let address = packed_put_word(p, add(4194304, getn(d, 1)));
+        let offset = packed_put_word(add(p, 8), sub(pos(name), 10000));
+        let name_length = packed_put_word(add(p, 16), size(name));
+        let text = add(p, 24);
+        add(text, packed_copy(text, pos(name), name_length))
     };
+    write_span(16000000, sub(end, 16000000));
     write_span(mul(token(add(cell(4), 1)), 8), mul(cell(123), 8));
     // One LF bit per source byte, independent of declaration order.
     let words = add(length, 63) / 64;
