@@ -45,7 +45,7 @@ part of the value.
 All numeric arguments are `u64`. Every call with an `out` argument needs
 `native` and returns a `result`. On success it writes the entire word to
 one caller-owned cell and returns `ok(out)`. This keeps all 64 bits intact
-even though a bootstrap `result` can carry only 63 bits. Use `cell(out)` to
+while keeping the status separate from the output. Use `cell(out)` to
 read the word. Cell indices run from 0 through 4,194,303.
 
 Inputs are passed by value, so an operation may replace its own input.

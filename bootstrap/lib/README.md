@@ -10,9 +10,9 @@ caller must reserve.
 | Decode and classify text | [UTF-8](utf8/), [Unicode properties](utf8/unicode/) |
 | Read and write data | [Byte codecs](codec/), [CSV](csv/), [DEFLATE](inflate/), [JSON](json/), [Buffered streams](streams/) |
 | Build commands and manage failures | [CLI options](cli/), [Deferred effects and retries](effect/) |
-| Track state | [Arenas](arena/), [Scoped byte regions](regions/), [Collections and vectors](collections/) |
-| Coordinate workers | [Cooperative tasks](tasks/), [Binary channels](channel/), [UTF-8 workers example](../examples/workers/) |
-| Work with numbers and dates | [Fixed point](fixed/), [Time](time/) |
+| Track state | [Owned storage and loans](owned/), [Arenas](arena/), [Scoped byte regions](regions/), [Collections and vectors](collections/) |
+| Coordinate workers | [Stream reactor](reactor/), [Cooperative tasks](tasks/), [Binary channels](channel/), [UTF-8 workers example](../examples/workers/) |
+| Work with numbers and dates | [Signed integer operations](int/), [Fixed point](fixed/), [Time](time/) |
 | Handle requests and filenames | [HTTP](http/), [Paths](path/) |
 | Draw and exchange pixels | [Raster operations](raster/), [Images](image/) |
 | Simulate movement and input | [Game simulation and navigation](game/) |
@@ -65,14 +65,14 @@ consume the whole input and report the first error from left to right.
 
 | Result | Meaning |
 | --- | --- |
-| `ok(n)` | Unsigned value from 0 through 9223372036854775807 (`7fffffffffffffff` in hex) |
+| `ok(n)` | Unsigned value from 0 through 18446744073709551615 (`ffffffffffffffff` in hex) |
 | `err(1)` | Empty input |
 | `err(2)` | Invalid digit, including signs, whitespace, separators and the `x` in `0x` |
-| `err(3)` | Value exceeds the 63-bit payload of a bootstrap `result` |
+| `err(3)` | Value exceeds the largest `u64` |
 
 The parser checks each digit against the remaining range before multiplying
-and adding. Even a value that fits in a `u64` can overflow the payload because
-one bit stores the result tag.
+and adding. A result-valued fold preserves the first error, even if a later
+digit would have caused a different error.
 
 ## Hex formatting
 

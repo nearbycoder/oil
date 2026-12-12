@@ -106,7 +106,7 @@ initialized elements. Raw word access rejects vector handles.
 | Call | Success |
 | --- | --- |
 | `ovec_len(t, h)`, `ovec_capacity(t, h)`, `ovec_bits(t, h)` | Live count, reserved count or element width |
-| `ovec_at(t, h, i)` | Element at i if it fits the 63-bit result payload |
+| `ovec_at(t, h, i)` | Element at i if it fits the 63-bit single-read limit |
 | `ovec_low32(t, h, i)`, `ovec_high32(t, h, i)` | Halves of the unsigned element, including full-width 64-bit values |
 | `ovec_set(t, h, i, value)` | Replace an initialized element and return the unchanged length |
 | `ovec_push(t, h, value)`, `ovec_pop(t, h)` | Append or remove the last element and return the new length |

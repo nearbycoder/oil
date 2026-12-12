@@ -1,4 +1,4 @@
-// Handle layout within the 63-bit result payload, low to high:
+// Handle layout within the 63-bit arena identifier, low to high:
 // owner base (22), descriptor index (14), generation (27).
 // Index zero identifies the owner. Each generation is used at most once
 // during the lifetime of an owned workspace, including close and reopen.

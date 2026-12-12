@@ -78,7 +78,7 @@ fn codec_sleb_size(src: u64, n: u64) -> result needs { native } {
     codec_leb_size(src, n, true)
 }
 
-// The result tag leaves 63 bits. Preserve bit 63 in an eight-byte little-
+// For compatibility with older callers, preserve bit 63 in an eight-byte little-
 // endian output so packed_word(dst) can recover any u64 without truncation.
 fn codec_leb_read(src: u64, n: u64, dst: u64, signed: bool) -> result needs { native } {
     let status = codec_buffers(src, n, dst, 8);

@@ -95,7 +95,7 @@ the full range of the selected width. A bitset can cover up to 4,194,303 keys.
 | 2 | Invalid handle, wrong collection kind or inconsistent header |
 | 3 | Full collection or insufficient workspace |
 | 4 | Missing key, empty collection, invalid index or invalid range |
-| 5 | Value exceeds its element width or the 63-bit result payload |
+| 5 | Value exceeds its element width or the 63-bit single-read limit |
 
 These codes apply to collection results. I/O results carry Linux errors
 separately. Failed collection operations preserve live entries.
@@ -114,7 +114,7 @@ Use `arena.oil` followed by [vector.oil](vector.oil). The call
 occupy consecutive fields from the low bits of each cell upward. A vector
 of 17 four-bit values needs two data cells and three header cells.
 
-* `vec_at(h, i)` reads a live element. For values above the 63-bit result
+* `vec_at(h, i)` reads a live element. For values above the 63-bit single-read
   limit it returns error 5. To read any 64-bit value, unpack
   `vec_low32(h, i)` and `vec_high32(h, i)` and combine their payloads with
   `lo | wrap_mul(hi, 4294967296)` before any intervening mutation.

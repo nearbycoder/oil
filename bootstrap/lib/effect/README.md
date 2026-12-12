@@ -4,7 +4,7 @@ Use these modules with the [freestanding Oil compiler](../../README.md#deferred-
 Include each required source with your application. Oil resolves handlers
 statically, so the caller constructs the plan and chooses [one or two services](../../tests/services/) when
 calling `run`. All plans run synchronously. Values and errors in a `result`
-have 63 payload bits.
+each have 64 payload bits. The helpers below retain their own time and handle bounds.
 
 Try the [streaming CRC-32 application](examples/stream-crc/). It combines
 scoped file input, bounded retries and recovery to produce one result for
