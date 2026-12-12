@@ -38,6 +38,13 @@ affected tests first and the complete suite before shipping.
   [resize replay](../bench/agent/resize-traces/) compared 144 checker
   replies with fresh checks, verified eight unsupported-import replies
   and matched 56 clean and cached commands across 14 project snapshots.
+  The [transitive edit study](../bench/agent/project-graph/) found no
+  stale results in 850 requests against two projects at `9081eeba`.
+  Each first request after an edit missed the whole-project cache.
+  Focused tests reused 12 of 28 eligible runners and all 132 reverts
+  hit. First requests with caching took longer than clean requests in
+  741 of 750 timed pairs. An unchanged check report could still hide
+  different executable bytes after an imported constant changed.
 * [Multiple diagnostics](../bootstrap/tests/multi/) report at most one
   independent error per function, up to 32. Parse and dependency errors
   can stop recovery earlier. [ofix](../bootstrap/tools/ofix/) checks a
@@ -64,6 +71,14 @@ affected tests first and the complete suite before shipping.
   and token, but every byte offset moved. Expanding the compiler source
   through the formatter took longer than a single build. Model edit
   quality, retries and billing remain unmeasured.
+  [ofmt](../bootstrap/tools/ofmt/) now exposes a compact copy and a
+  per-file token map. It strips line comments. Keep the original.
+  An [independent scanner](../bootstrap/tests/compact/) checked 30
+  byte-identical images and mapped 12 compiler diagnostics back to
+  the original bytes, including a repeated name in an imported file.
+  [ounmap](../bootstrap/tools/ounmap/) checks the map against both
+  files and translates offsets in one batch. Supply the source SHA-256
+  to distinguish revisions with the same token layout.
 * The [pilot](../bench/agent/pilot/) replayed five drafts through 38
   behavioral cases. The contexts shared an environment. A reproducible
   replay does not establish performance on unseen external projects.
@@ -77,9 +92,9 @@ affected tests first and the complete suite before shipping.
   Only synthetic data has been scored. Independent tasks, external model
   submissions and trusted execution logs are still needed.
 
-**Next acceptance test.** Change a body, then a signature, an imported
-constant and a test name. Compare every incremental result to a clean
-build, including failures. Record actual reused work and cold costs.
+**Next acceptance test.** Reduce the cost of the first build after a
+transitive change. Measure cold and warm costs and check every result
+against a clean build, including renamed tests and failed edits.
 Evaluate an independently collected set of agent submissions with
 failures and refusals retained.
 
@@ -100,6 +115,10 @@ a [record field](../bootstrap/tests/record-options/). The field counts as
 two words of eight. Constructors and updates can infer the type of `none`.
 All 79 mixed-width layouts passed on Linux x64 and emulated ARM64.
 The field needs a concrete payload type even inside a generic record.
+The [reference checker](language-gaps.md#two-compilers-different-contracts),
+the Windows generator and both Wasm modes also accept concrete fields.
+The reference accepts a record of nine scalar fields. The Linux compiler
+limits a record to eight physical words.
 [Callbacks](../bootstrap/tests/callbacks/) take named pure
 functions with fixed signatures. They cannot capture local variables.
 The [dispatch example](../bootstrap/examples/dispatch/) uses two standalone
@@ -127,8 +146,10 @@ cannot shadow a global type or constant declared later.
 [portable corpus](../bootstrap/tests/portable/) exercises division,
 remainder, overflow, sign guards and wildcard arms across backends.
 The [language probes](language-gaps.md) track differences from the
-reference checker. Signed widths other than 64 and native floating-point
-types remain open.
+reference checker. [Signed narrow types](../bootstrap/tests/signed-narrow/)
+at `281d4c5a` check `i8`, `i16` and `i32` as full-word intervals.
+Both Linux compilers matched 9,813 values and 140 rejected builds per
+target. Native floating-point types and packed scalar layouts remain open.
 
 The [telemetry example](../bootstrap/examples/telemetry/#compare-windows-with-latency-budgets)
 uses two named callback policies, optional means, signed summary statistics
@@ -172,6 +193,11 @@ across accept, receive and reply and reports cleanup failures separately.
 This covers one framed request on a private local stream.
 The [cooperative scheduler](../bootstrap/lib/schedule/) can cancel a
 group in cutoff order. It reports each job's cleanup outcome separately.
+The scheduler and task libraries consume the supplied outcome before
+attempting fallible delivery. The complete suites
+pass with both policies. The [group cancellation example](../bootstrap/examples/cancel-group/)
+checks 21 joins and 42 handle retirements, including failed cleanup,
+repeated cancellation and retries.
 The caller still owns retries and any resources outside the tracked scope.
 
 **Next acceptance test.** Reject dropped results, escaping references,
@@ -229,6 +255,14 @@ of those inputs on real ARM64 hardware. Against `1462112e`, the records
 build targeting x64 took 1.09% and 1.07% longer. Both native Mac runs
 matched the ten expected Linux images. The ARM64-target records intervals
 included zero. These are compiler timings only.
+
+At `b1a49514`, compiling records for x64 improved against `1462112e`
+by 4.46% on the [first run](../bench/agent/recovery/record-checks-first.md)
+and 8.30% on the [repeat](../bench/agent/recovery/record-checks.md).
+Nine other builds slowed on the first run and improved on the repeat.
+All 34 jobs improved against `15cafea7` in both runs. The published
+charts keep both sets of samples separate. This tests fixed inputs
+on one shared host and predates the signed-width compiler.
 
 The [command follow-up](../bench/updates/command-followup.json) compared
 cfef96e with ea3d089. The median for odu fell from 7.877 to 6.613 ms.
@@ -304,19 +338,23 @@ and folding bytes through pure callbacks. It reads the whole file first.
 The [streaming decoder](../bootstrap/lib/utf8/) also accepts chunks from
 other input sources and reports absolute byte offsets across splits.
 
-At `9081eeba`, Apple silicon rebuilt its signed compiler twice, reproduced
-both Linux seeds and five tool builds, and rejected an incomplete import
-and oversized code without creating output. The expanded portable suite
-at the same revision executed 26 programs and rejected 114 on each Linux target
-and on Apple silicon. Each Wasm mode and Windows x64 under Wine executed
-20 and rejected 89. Linux ARM64 ran under QEMU. Native Apple silicon also ran
-[four locked projects](../bootstrap/targets/macos/tests/projects/) after
-a macOS Bash array fix. Eleven signed images matched Linux cross-builds.
-The Windows generator built the unmodified Linux compiler as `oil-linux.exe`
-at `90b6e9ec`. It reproduced both Linux seeds under Wine. The Intel Mac
-compiler rebuilt twice at `f1efc604` using a Linux syscall adapter.
+At `626dd29c`, Apple silicon rebuilt its signed compiler twice,
+reproduced both Linux seeds and five tool builds, and rejected an
+incomplete import and oversized code without creating output. The
+[Windows suite](../bootstrap/targets/windows/README.md#native-windows-verification-over-ssh)
+passed 212 cases on Windows x64 and rebuilt the PE compiler twice.
+The rebuilt compiler generated the Windows-hosted Linux compiler,
+which reproduced both Linux seeds. The Intel Mac compiler rebuilt
+twice using a Linux syscall adapter.
 
-**Next acceptance test.** Validate real Windows and Intel Mac execution,
+The [portable suite](../bootstrap/tests/portable/) ran 26 programs
+and rejected 115 on each Linux target and on Apple silicon. Windows x64
+on hardware and under Wine ran 22 programs and rejected 102.
+Each Wasm mode ran 23 and rejected 102. Linux ARM64 ran under QEMU.
+The additional Wasm case passes two eight-word records and a boolean.
+The native backends reject a 17-word call.
+
+**Next acceptance test.** Verify Intel Mac execution on hardware,
 match compiler capabilities across targets and close standard library
 and debugger gaps. Rebuild the whole toolchain on each supported host.
 Keep Linux bootstrap and application execution independent of external
