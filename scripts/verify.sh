@@ -40,6 +40,8 @@ for suite in lexing forward imports module-graph ranges try services optim recor
 done
 bootstrap/tests/record-options/verify.sh
 bootstrap/tests/generic-options/verify.sh
+bootstrap/tests/result-options/verify.sh
+python3 -IB bootstrap/tests/result-option-cross/verify.py
 python3 -IB bootstrap/tests/generic-cross/verify.py
 bootstrap/tests/container-updates/verify.sh
 python3 -IB bootstrap/tests/native-arrays/verify.py
@@ -66,7 +68,9 @@ bootstrap/tests/borrow-conflicts/verify.sh
 bootstrap/tests/ownership-probes/verify.sh
 bootstrap/tests/loan-records/verify.sh --exact
 bootstrap/tests/field-spans/verify.sh
-bootstrap/tests/helper-overlap/verify.sh
+bootstrap/tests/helper-overlap/verify.sh --exact
+bootstrap/tests/helper-loans/verify.sh
+bootstrap/tests/helper-chains/verify.sh
 bootstrap/tests/loan-intervals/verify.sh --exact
 bootstrap/tests/strict-spans/verify.sh
 python3 -IB bootstrap/tests/loan-literals/verify.py
@@ -110,6 +114,7 @@ bootstrap/examples/framed-recovery/verify.sh
 bootstrap/examples/reading-cache/verify.sh
 bootstrap/examples/telemetry-window/verify.sh
 bootstrap/examples/status-board/verify.sh
+bootstrap/examples/gauge-log/verify.sh
 bootstrap/examples/packet-log/verify.sh
 bootstrap/examples/array-kernel/verify.sh
 bootstrap/examples/event-counts/verify.sh bootstrap/seeds
