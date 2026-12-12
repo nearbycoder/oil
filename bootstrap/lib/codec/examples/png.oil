@@ -40,7 +40,7 @@ fn main() -> unit needs { native, stdin, stdout, stderr, args } {
     let row = wrap_mul(width, 3);
     let n = wrap_mul(row, height);
     if argc() != 2 || n == 0 || n > 8388608 {
-        let message = write_error("expected width and height for up to 8 MiB of RGB24\n");
+        let _discard_usage = write_error("expected width and height for up to 8 MiB of RGB24\n");
         process_exit(2)
     };
     let actual = bounded_input();

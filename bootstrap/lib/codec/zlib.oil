@@ -13,20 +13,24 @@ export fn codec_zlib_stored_size(n: u64) -> result {
 
 // Preflight verifies all field widths and the full output span. Header
 // 0x7801 selects DEFLATE, a 32 KiB window, no dictionary and level zero.
-fn codec_zlib_payload(src: u64, n: u64, dst: u64, size: u64, adler: u64) -> unit needs { native } {
-    let header = codec_u32_write(30721, dst, 2, true);
+fn codec_zlib_payload(src: u64, n: u64, dst: u64, size: u64, adler: u64) -> result needs { native } {
+    let header = try codec_u32_write(30721, dst, 2, true);
     let blocks = codec_zlib_blocks(n);
-    for i in range(blocks) {
+    let body = fold i in range(blocks) with state = ok(wrap_add(dst, header)) {
+        let pos = try state;
         let offset = wrap_mul(i, 65535);
-        let pos = wrap_add(wrap_add(dst, 2), wrap_mul(i, 65540));
         let last = wrap_add(i, 1) == blocks;
         let count = if last { wrap_sub(n, offset) } else { 65535 };
         let final = packed_set(pos, if last { 1 } else { 0 });
-        let length = codec_u32_write(count, wrap_add(pos, 1), 2, false);
-        let inverse = codec_u32_write(count ^ 65535, wrap_add(pos, 3), 2, false);
-        let copied = packed_copy(wrap_add(pos, 5), wrap_add(src, offset), count);
+        let length = try codec_u32_write(count, wrap_add(pos, 1), 2, false);
+        let inverse = try codec_u32_write(count ^ 65535, wrap_add(pos, 3), 2, false);
+        let data = wrap_add(pos, 5);
+        let copied = packed_copy(data, wrap_add(src, offset), count);
+        ok(wrap_add(data, copied))
     };
-    let trailer = codec_u32_write(adler, wrap_sub(wrap_add(dst, size), 4), 4, true);
+    let end = try body;
+    let trailer = try codec_u32_write(adler, end, 4, true);
+    ok(size)
 }
 
 fn codec_zlib_store(src: u64, n: u64, dst: u64, cap: u64) -> result needs { native } {
@@ -36,10 +40,7 @@ fn codec_zlib_store(src: u64, n: u64, dst: u64, cap: u64) -> result needs { nati
             ok(size) {
                 if size > cap { err(2) } else {
                     match codec_adler32(src, n, 1) {
-                        ok(adler) {
-                            codec_zlib_payload(src, n, dst, size, adler);
-                            ok(size)
-                        }
+                        ok(adler) { codec_zlib_payload(src, n, dst, size, adler) }
                         err(code) { err(code) }
                     }
                 }

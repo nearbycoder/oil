@@ -23,7 +23,7 @@ fn main() -> unit needs { args, native, stdin, stdout, stderr } {
     let decode = equal(arg(0), "decode") || equal(arg(0), "decode-url");
     let url = equal(arg(0), "encode-url") || equal(arg(0), "decode-url");
     if argc() != 1 || (!decode && !url && !equal(arg(0), "encode")) {
-        let message = write_error("usage: base64 encode|decode|encode-url|decode-url\n");
+        let _discard_usage = write_error("usage: base64 encode|decode|encode-url|decode-url\n");
         process_exit(2)
     };
     let block = if decode { 65536 } else { 49152 };

@@ -2,7 +2,7 @@
 fn main() -> unit needs { args, native, stdin, stdout, stderr } {
     let decode = equal(arg(0), "decode");
     if argc() != 1 || (!decode && !equal(arg(0), "encode")) {
-        let message = write_error("usage: base85 encode|decode\n");
+        let _discard_usage = write_error("usage: base85 encode|decode\n");
         process_exit(2)
     };
     let n = bounded_input();

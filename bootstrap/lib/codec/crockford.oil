@@ -58,7 +58,7 @@ fn codec_crockford_end(src: u64, n: u64) -> u64 needs { native } {
     }
 }
 
-// Reserve the final five bits so the prefix always fits a tagged result.
+// Limit the prefix to 59 bits so the last digit fits in the decoded u64.
 fn codec_crockford_prefix(src: u64, n: u64) -> result needs { native } {
     fold i in range(n) with state = ok(0) {
         match state {

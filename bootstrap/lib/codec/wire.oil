@@ -27,15 +27,15 @@ fn codec_int_write(value: u64, dst: u64, width: u64, big: bool, signed: bool) ->
     }
 }
 
-// A tagged result cannot hold all 64 bits. Write one little-endian word
-// for packed_word(dst), returning the number of wire bytes consumed.
+// Store the extended value for packed_word(dst) and return the number
+// of wire bytes consumed, even when the source is narrower than a word.
 fn codec_int_read(src: u64, width: u64, big: bool, signed: bool, dst: u64) -> result needs { native } {
     let status = codec_buffers(src, width, dst, 8);
     if width == 0 || width > 8 { err(1) } else {
         if status != 0 { err(status & 7) } else {
             let value = codec_int_bits(src, width, big, signed);
-            let saved = codec_int_write(value, dst, 8, false, false);
-            ok(width & 15)
+            let saved = try codec_int_write(value, dst, 8, false, false);
+            ok(width)
         }
     }
 }

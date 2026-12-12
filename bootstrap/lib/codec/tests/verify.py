@@ -25,7 +25,7 @@ def verify(folder, name, sources, cases, extra=None):
         seed = [*runner, SEEDS / f"oil-linux-{host}"]
         for target in ("x64", "arm64"):
             binary = folder / f"{name}-{host}-{target}"
-            subprocess.run([*seed, "build", *sources, "-o", binary,
+            subprocess.run([*seed, "build", "--must-use", "--strict-borrows", *sources, "-o", binary,
                             "--target", "linux-" + target], timeout=30, check=True)
             image = binary.read_bytes()
             if images.setdefault(target, image) != image:
