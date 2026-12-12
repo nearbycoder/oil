@@ -1,0 +1,5136 @@
+{
+ "schema": "oil.project-reuse.v1",
+ "study": {
+  "prepared": {
+   "pin": "d55ba3ef1203da1ec5618d94948c2592c1393833",
+   "seed": "807a2592bae0199c4f7f36dd14d910cea247fda14f8f6f22cecbf593dbbbd0cc",
+   "driver": "48e837ea54b67a22630dd5eeb2aa754def94c68b5bd43200eff87dc1ef568a7c",
+   "opack": "c9fa50da9fd45ae06ae9b1c904b152775e0679f7a49c843e5dc27b2648d4a263"
+  },
+  "update": "85b4cc2ef94a5c9e1cec9f94ef824f2daff3092d",
+  "previous": "114b828ee65657e2b8b0e0a2a4579a3a617376e3",
+  "helpers": {
+   "old": {
+    "oproject": "72982cdb8bc74886dff04f0fe7abfd1bec0076c96d8f1ae9f9c6bab97299cf01",
+    "cache.sh": "cc9c0437758d3e12eef6ab782e23d257c984a4176ac588cedf5c00860c1448b0",
+    "suite.oil": "bd6b127de742d49c436299877edb956ad23cd5658ea2ec198c2d01bc64a12774"
+   },
+   "new": {
+    "oproject": "48e837ea54b67a22630dd5eeb2aa754def94c68b5bd43200eff87dc1ef568a7c",
+    "cache.sh": "d9d123abad2d19e72911430f9d93a81fde12cdbb03e7d73b1af97402452a1eb2",
+    "suite.oil": "e76bb781aa480c388c654c8cf6f068a0387133d1400efa9e4b2dd34feb4417c7"
+   }
+  },
+  "rounds": 15,
+  "warmups": 2,
+  "shuffle": 73547
+ },
+ "identities": 128,
+ "audit": {
+  "diamond": {
+   "base": {
+    "lock": "f21db94608c3f17676e91ccf9f91bd280479c8425c7a59732f2ca7315f86ab72",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 7,
+     "sourceBytes": 927,
+     "tokens": 290,
+     "tokenSlots": 390,
+     "imageBytes": 18229,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "traces": {
+     "old/full": {
+      "prime": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ]
+     },
+     "old/api": {
+      "prime": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ]
+     },
+     "new/full": {
+      "prime": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ]
+     },
+     "new/api": {
+      "prime": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ]
+     }
+    },
+    "suite": {
+     "schema": "oil.test.v1",
+     "ok": true,
+     "passed": 2,
+     "failed": 0,
+     "tests": [
+      {
+       "name": "test_local",
+       "file": "main.oil",
+       "byte": 134,
+       "line": 11,
+       "column": 4,
+       "ok": true
+      },
+      {
+       "name": "test_api",
+       "file": "main.oil",
+       "byte": 175,
+       "line": 12,
+       "column": 4,
+       "ok": true
+      }
+     ],
+     "diagnostics": []
+    },
+    "images": {
+     "full": {
+      "bytes": 18317,
+      "sha256": "e4b90f69039a3ed9af9032f6e8d2e5ef48a39c54b8745b4f23bcbb692d3484a3"
+     },
+     "api": {
+      "bytes": 18169,
+      "sha256": "97436c920a15ee8bff86d33285744e334d77b1f4a4981072f0aa00cafb6cc238"
+     },
+     "standalone": {
+      "bytes": 18317,
+      "sha256": "e4b90f69039a3ed9af9032f6e8d2e5ef48a39c54b8745b4f23bcbb692d3484a3"
+     }
+    },
+    "graph": {
+     "schema": "oil.pack.graph.v1",
+     "root": "app",
+     "manifestSha256": "9e8c58d3932e6380b7bf59bb150ef474126d23a3b823f97becafb435bf662d42",
+     "packages": [
+      {
+       "name": "shared",
+       "dependencies": []
+      },
+      {
+       "name": "local",
+       "dependencies": [
+        "shared"
+       ]
+      },
+      {
+       "name": "api",
+       "dependencies": [
+        "shared"
+       ]
+      },
+      {
+       "name": "app",
+       "dependencies": [
+        "local",
+        "api"
+       ]
+      }
+     ],
+     "modules": [
+      {
+       "path": "limits.oil",
+       "package": "shared",
+       "sha256": "58f20c0fe86a3ab45c4dc8d76e6cda3f0b16b4fcfb0433759e88e94042d02d44",
+       "imports": []
+      },
+      {
+       "path": "window.oil",
+       "package": "shared",
+       "sha256": "4f2e5550c9fee51779666e97465106fdd4d60653408a365740930b1217477fb8",
+       "imports": [
+        "limits.oil"
+       ]
+      },
+      {
+       "path": "reading.oil",
+       "package": "shared",
+       "sha256": "85a7f33ebbe4d0f8689d2c892517dc6ff13c4d6a3fec191aa26abae2b15eb833",
+       "imports": [
+        "limits.oil"
+       ]
+      },
+      {
+       "path": "inspect.oil",
+       "package": "shared",
+       "sha256": "efaff1426c63beaa54a61a0e32dee0dd65e0a834daa7e3e6184e34489c6808e5",
+       "imports": [
+        "window.oil",
+        "reading.oil"
+       ]
+      },
+      {
+       "path": "sample.oil",
+       "package": "shared",
+       "sha256": "ff2b67bc18966e8e883f4ac2721ce619bebdd3b9859c76bc90ec3ad39b01b965",
+       "imports": [
+        "window.oil",
+        "reading.oil"
+       ]
+      },
+      {
+       "path": "lower.oil",
+       "package": "local",
+       "sha256": "8fcacb1a0635efa3cc659bf36fb4869619bfbb40364cfce5a8687f3788885cdd",
+       "imports": [
+        "inspect.oil",
+        "sample.oil"
+       ]
+      },
+      {
+       "path": "upper.oil",
+       "package": "api",
+       "sha256": "a487635b94163cb869697ccd8d2e9fe867e558a76b92855d67cb90c30f3621ce",
+       "imports": [
+        "inspect.oil",
+        "sample.oil"
+       ]
+      },
+      {
+       "path": "main.oil",
+       "package": "app",
+       "sha256": "0147884606bd78cee50a64ff3492c0ef63fffbf06e6dee69e86a35f428e2a679",
+       "imports": [
+        "lower.oil",
+        "upper.oil"
+       ]
+      }
+     ]
+    }
+   },
+   "outside": {
+    "lock": "5a559f8094902705bcae8ac1ed1420791c4830b38598b318107f611aaa68a4c1",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 8,
+     "sourceBytes": 952,
+     "tokens": 299,
+     "tokenSlots": 399,
+     "imageBytes": 18247,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "traces": {
+     "old/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "old/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     }
+    },
+    "suite": {
+     "schema": "oil.test.v1",
+     "ok": true,
+     "passed": 2,
+     "failed": 0,
+     "tests": [
+      {
+       "name": "test_local",
+       "file": "main.oil",
+       "byte": 134,
+       "line": 11,
+       "column": 4,
+       "ok": true
+      },
+      {
+       "name": "test_api",
+       "file": "main.oil",
+       "byte": 175,
+       "line": 12,
+       "column": 4,
+       "ok": true
+      }
+     ],
+     "diagnostics": []
+    },
+    "images": {
+     "full": {
+      "bytes": 18335,
+      "sha256": "18edfae27bbe047b2d5f3800a37f597a991a9322f02692ac91a2a97ed2d07439"
+     },
+     "api": {
+      "bytes": 18169,
+      "sha256": "97436c920a15ee8bff86d33285744e334d77b1f4a4981072f0aa00cafb6cc238"
+     },
+     "standalone": {
+      "bytes": 18317,
+      "sha256": "e4b90f69039a3ed9af9032f6e8d2e5ef48a39c54b8745b4f23bcbb692d3484a3"
+     }
+    },
+    "stale_lock": "opack: Oil.lock mismatch: main.oil"
+   },
+   "private": {
+    "lock": "6c56520d3183137c3e5eaf58b94ab8138640e99985064f0a2ac47608e3a2bb2f",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 7,
+     "sourceBytes": 930,
+     "tokens": 290,
+     "tokenSlots": 390,
+     "imageBytes": 18229,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "traces": {
+     "old/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "old/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     }
+    },
+    "suite": {
+     "schema": "oil.test.v1",
+     "ok": false,
+     "passed": 1,
+     "failed": 1,
+     "tests": [
+      {
+       "name": "test_local",
+       "file": "main.oil",
+       "byte": 134,
+       "line": 11,
+       "column": 4,
+       "ok": false,
+       "diagnostic": {
+        "code": "E081",
+        "message": "test returned false"
+       }
+      },
+      {
+       "name": "test_api",
+       "file": "main.oil",
+       "byte": 175,
+       "line": 12,
+       "column": 4,
+       "ok": true
+      }
+     ],
+     "diagnostics": []
+    },
+    "images": {
+     "full": {
+      "bytes": 18317,
+      "sha256": "567a94f354041655819985538b0e5a9645fe187f32b1e105082687afdd416a22"
+     },
+     "api": {
+      "bytes": 18169,
+      "sha256": "97436c920a15ee8bff86d33285744e334d77b1f4a4981072f0aa00cafb6cc238"
+     },
+     "standalone": {
+      "bytes": 18317,
+      "sha256": "567a94f354041655819985538b0e5a9645fe187f32b1e105082687afdd416a22"
+     }
+    },
+    "stale_lock": "opack: Oil.lock mismatch: lower.oil"
+   },
+   "signature": {
+    "lock": "ccfe6994f1246def66ccc6cc14c977fb4752dde1609cb5b3dc370bbc9b174ec3",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 7,
+     "sourceBytes": 915,
+     "tokens": 283,
+     "tokenSlots": 383,
+     "imageBytes": 18229,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "traces": {
+     "old/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "old/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     }
+    },
+    "suite": {
+     "schema": "oil.test.v1",
+     "ok": true,
+     "passed": 2,
+     "failed": 0,
+     "tests": [
+      {
+       "name": "test_local",
+       "file": "main.oil",
+       "byte": 134,
+       "line": 11,
+       "column": 4,
+       "ok": true
+      },
+      {
+       "name": "test_api",
+       "file": "main.oil",
+       "byte": 175,
+       "line": 12,
+       "column": 4,
+       "ok": true
+      }
+     ],
+     "diagnostics": []
+    },
+    "images": {
+     "full": {
+      "bytes": 18317,
+      "sha256": "e4b90f69039a3ed9af9032f6e8d2e5ef48a39c54b8745b4f23bcbb692d3484a3"
+     },
+     "api": {
+      "bytes": 18169,
+      "sha256": "97436c920a15ee8bff86d33285744e334d77b1f4a4981072f0aa00cafb6cc238"
+     },
+     "standalone": {
+      "bytes": 18317,
+      "sha256": "e4b90f69039a3ed9af9032f6e8d2e5ef48a39c54b8745b4f23bcbb692d3484a3"
+     }
+    },
+    "stale_lock": "opack: Oil.lock mismatch: upper.oil"
+   },
+   "constant": {
+    "lock": "53e73c082d2128bb9b4cbc8e2e0eedfd45b64d8ae16dd6f48d8f872ca2a1a470",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 7,
+     "sourceBytes": 927,
+     "tokens": 290,
+     "tokenSlots": 390,
+     "imageBytes": 18229,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "traces": {
+     "old/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "old/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     }
+    },
+    "suite": {
+     "schema": "oil.test.v1",
+     "ok": false,
+     "passed": 0,
+     "failed": 2,
+     "tests": [
+      {
+       "name": "test_local",
+       "file": "main.oil",
+       "byte": 134,
+       "line": 11,
+       "column": 4,
+       "ok": false,
+       "diagnostic": {
+        "code": "E081",
+        "message": "test returned false"
+       }
+      },
+      {
+       "name": "test_api",
+       "file": "main.oil",
+       "byte": 175,
+       "line": 12,
+       "column": 4,
+       "ok": false,
+       "diagnostic": {
+        "code": "E081",
+        "message": "test returned false"
+       }
+      }
+     ],
+     "diagnostics": []
+    },
+    "images": {
+     "full": {
+      "bytes": 18317,
+      "sha256": "75139ce4e8f6da97ee15def2f83a99030721b932996b2edcea175211f46e3ae2"
+     },
+     "api": {
+      "bytes": 18169,
+      "sha256": "e3778592d5ff3c26b90534f8a97326349f321025c609b9f403a5b3474755a60b"
+     },
+     "standalone": {
+      "bytes": 18317,
+      "sha256": "75139ce4e8f6da97ee15def2f83a99030721b932996b2edcea175211f46e3ae2"
+     }
+    },
+    "stale_lock": "opack: Oil.lock mismatch: limits.oil"
+   },
+   "test": {
+    "lock": "1b742d259d1eea552ccedb0f0b4432ee64adbdc0f25ca3e51b69f80f8ab4abed",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 7,
+     "sourceBytes": 927,
+     "tokens": 290,
+     "tokenSlots": 390,
+     "imageBytes": 18229,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "traces": {
+     "old/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "old/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     }
+    },
+    "suite": {
+     "schema": "oil.test.v1",
+     "ok": false,
+     "passed": 1,
+     "failed": 1,
+     "tests": [
+      {
+       "name": "test_local",
+       "file": "main.oil",
+       "byte": 134,
+       "line": 11,
+       "column": 4,
+       "ok": true
+      },
+      {
+       "name": "test_api",
+       "file": "main.oil",
+       "byte": 175,
+       "line": 12,
+       "column": 4,
+       "ok": false,
+       "diagnostic": {
+        "code": "E081",
+        "message": "test returned false"
+       }
+      }
+     ],
+     "diagnostics": []
+    },
+    "images": {
+     "full": {
+      "bytes": 18317,
+      "sha256": "19529822dcc72be6e9d81734ccd876c2fe4d3f444edf012663103b22c31a1e34"
+     },
+     "api": {
+      "bytes": 18169,
+      "sha256": "99d053a148b64bbafd181f5353ac6b2bc54ef7be38e642b0a6a407ca2525101f"
+     },
+     "standalone": {
+      "bytes": 18317,
+      "sha256": "19529822dcc72be6e9d81734ccd876c2fe4d3f444edf012663103b22c31a1e34"
+     }
+    },
+    "stale_lock": "opack: Oil.lock mismatch: main.oil"
+   },
+   "location": {
+    "lock": "6de24178bebe41967066ad47879d86e785d7e0419ae321b9efa0df1b2147c177",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 7,
+     "sourceBytes": 944,
+     "tokens": 290,
+     "tokenSlots": 390,
+     "imageBytes": 18229,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "traces": {
+     "old/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "old/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     }
+    },
+    "suite": {
+     "schema": "oil.test.v1",
+     "ok": true,
+     "passed": 2,
+     "failed": 0,
+     "tests": [
+      {
+       "name": "test_local",
+       "file": "main.oil",
+       "byte": 134,
+       "line": 11,
+       "column": 4,
+       "ok": true
+      },
+      {
+       "name": "test_api",
+       "file": "main.oil",
+       "byte": 192,
+       "line": 13,
+       "column": 4,
+       "ok": true
+      }
+     ],
+     "diagnostics": []
+    },
+    "images": {
+     "full": {
+      "bytes": 18317,
+      "sha256": "e4b90f69039a3ed9af9032f6e8d2e5ef48a39c54b8745b4f23bcbb692d3484a3"
+     },
+     "api": {
+      "bytes": 18169,
+      "sha256": "97436c920a15ee8bff86d33285744e334d77b1f4a4981072f0aa00cafb6cc238"
+     },
+     "standalone": {
+      "bytes": 18317,
+      "sha256": "e4b90f69039a3ed9af9032f6e8d2e5ef48a39c54b8745b4f23bcbb692d3484a3"
+     }
+    },
+    "stale_lock": "opack: Oil.lock mismatch: main.oil"
+   },
+   "manifest": {
+    "lock": "2b6afbb219387528addd043aad42cfaf9702b6743820b71f089a6cac5b38561c",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 7,
+     "sourceBytes": 927,
+     "tokens": 290,
+     "tokenSlots": 390,
+     "imageBytes": 18229,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "traces": {
+     "old/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "old/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     }
+    },
+    "suite": {
+     "schema": "oil.test.v1",
+     "ok": true,
+     "passed": 2,
+     "failed": 0,
+     "tests": [
+      {
+       "name": "test_local",
+       "file": "main.oil",
+       "byte": 134,
+       "line": 11,
+       "column": 4,
+       "ok": true
+      },
+      {
+       "name": "test_api",
+       "file": "main.oil",
+       "byte": 175,
+       "line": 12,
+       "column": 4,
+       "ok": true
+      }
+     ],
+     "diagnostics": []
+    },
+    "images": {
+     "full": {
+      "bytes": 18317,
+      "sha256": "e4b90f69039a3ed9af9032f6e8d2e5ef48a39c54b8745b4f23bcbb692d3484a3"
+     },
+     "api": {
+      "bytes": 18169,
+      "sha256": "97436c920a15ee8bff86d33285744e334d77b1f4a4981072f0aa00cafb6cc238"
+     },
+     "standalone": {
+      "bytes": 18317,
+      "sha256": "e4b90f69039a3ed9af9032f6e8d2e5ef48a39c54b8745b4f23bcbb692d3484a3"
+     }
+    },
+    "stale_lock": "opack: Oil.lock mismatch: Oil.pack"
+   },
+   "bad-private": {
+    "lock": "e418fb4ee45cb5a5a8d085e616b30996cbd45d6bce933afaacbe5cf6b148a85d",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": false,
+     "diagnostics": [
+      {
+       "code": "range",
+       "message": "argument outside declared range",
+       "file": "lower.oil",
+       "byte": 80,
+       "combinedByte": 530,
+       "line": 5,
+       "column": 24
+      }
+     ]
+    },
+    "traces": {
+     "old/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ]
+     },
+     "old/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ]
+     },
+     "new/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "check"
+      ]
+     },
+     "new/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "check"
+      ]
+     }
+    },
+    "stale_lock": "opack: Oil.lock mismatch: lower.oil"
+   },
+   "bad-signature": {
+    "lock": "20e1431fef73464e4b7915e3b757688fb502b72f8417de7f47162256b906f55d",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": false,
+     "diagnostics": [
+      {
+       "code": "check",
+       "message": "invalid arguments",
+       "file": "main.oil",
+       "byte": 101,
+       "combinedByte": 826,
+       "line": 7,
+       "column": 11
+      }
+     ]
+    },
+    "traces": {
+     "old/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ]
+     },
+     "old/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ]
+     },
+     "new/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "check"
+      ]
+     },
+     "new/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "check"
+      ]
+     }
+    },
+    "stale_lock": "opack: Oil.lock mismatch: upper.oil"
+   },
+   "bad-constant": {
+    "lock": "93120981f4adfcade9f6ee0c230e42eeb70a5e75b3969cc0acc6e9626956b713",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": false,
+     "diagnostics": [
+      {
+       "code": "range",
+       "message": "integer bound exceeds type",
+       "file": "reading.oil",
+       "byte": 44,
+       "combinedByte": 181,
+       "line": 3,
+       "column": 32
+      }
+     ]
+    },
+    "traces": {
+     "old/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ]
+     },
+     "old/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ]
+     },
+     "new/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "check"
+      ]
+     },
+     "new/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "check"
+      ]
+     }
+    },
+    "stale_lock": "opack: Oil.lock mismatch: limits.oil"
+   },
+   "bad-test": {
+    "lock": "fc0ac706e6e86f4a03a29c55ee7ae5be20a22e2cbb297b8066ea65de3389fcb9",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": false,
+     "diagnostics": [
+      {
+       "code": "check",
+       "message": "return type mismatch",
+       "file": "main.oil",
+       "byte": 175,
+       "combinedByte": 890,
+       "line": 12,
+       "column": 4
+      }
+     ]
+    },
+    "traces": {
+     "old/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ]
+     },
+     "old/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ]
+     },
+     "new/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "check"
+      ]
+     },
+     "new/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "check"
+      ]
+     }
+    },
+    "stale_lock": "opack: Oil.lock mismatch: main.oil"
+   }
+  },
+  "protocol": {
+   "base": {
+    "lock": "ddd4886680e0ef063e0909fdc9deb22e684da89dfaeaa774a906150dbb7edccb",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 4087,
+     "sourceBytes": 211487,
+     "tokens": 61799,
+     "tokenSlots": 61899,
+     "imageBytes": 132768,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "traces": {
+     "old/full": {
+      "prime": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ]
+     },
+     "old/api": {
+      "prime": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ]
+     },
+     "new/full": {
+      "prime": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ]
+     },
+     "new/api": {
+      "prime": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ]
+     }
+    },
+    "suite": {
+     "schema": "oil.test.v1",
+     "ok": true,
+     "passed": 2,
+     "failed": 0,
+     "tests": [
+      {
+       "name": "test_local",
+       "file": "main.oil",
+       "byte": 579,
+       "line": 26,
+       "column": 4,
+       "ok": true
+      },
+      {
+       "name": "test_api",
+       "file": "main.oil",
+       "byte": 642,
+       "line": 27,
+       "column": 4,
+       "ok": true
+      }
+     ],
+     "diagnostics": []
+    },
+    "images": {
+     "full": {
+      "bytes": 132769,
+      "sha256": "2f7f83cd34f20ece2d14492ef1210fc19fbfa208b47ef50f2786fcfca9bf20e8"
+     },
+     "api": {
+      "bytes": 132569,
+      "sha256": "9ce9daecb050234e7d38255f49cafd50e8997c46646b2e3f4da5af9556b60a5e"
+     },
+     "standalone": {
+      "bytes": 132769,
+      "sha256": "2f7f83cd34f20ece2d14492ef1210fc19fbfa208b47ef50f2786fcfca9bf20e8"
+     }
+    },
+    "graph": {
+     "schema": "oil.pack.graph.v1",
+     "root": "app",
+     "manifestSha256": "10f20abc3094f6764809c438fdd236d4e6ad49dc8a3351c02c2665fb99979e1f",
+     "packages": [
+      {
+       "name": "shared",
+       "dependencies": []
+      },
+      {
+       "name": "local",
+       "dependencies": [
+        "shared"
+       ]
+      },
+      {
+       "name": "api",
+       "dependencies": [
+        "shared"
+       ]
+      },
+      {
+       "name": "app",
+       "dependencies": [
+        "local",
+        "api"
+       ]
+      }
+     ],
+     "modules": [
+      {
+       "path": "units.oil",
+       "package": "shared",
+       "sha256": "05ea4cd69f668b83d6721679c207d878abc1fa9456bfe4ddbf4a9010e6dd009a",
+       "imports": []
+      },
+      {
+       "path": "checksum.oil",
+       "package": "shared",
+       "sha256": "88682d4d92c4f5ef406dd63e753b4ad9727dc9411f0db1b31423ec6dc23c500a",
+       "imports": [
+        "units.oil"
+       ]
+      },
+      {
+       "path": "frame.oil",
+       "package": "local",
+       "sha256": "de8f97e0b0eafc048cce5e79fea1a2f382b9f151204746c55036799a9245d472",
+       "imports": [
+        "units.oil"
+       ]
+      },
+      {
+       "path": "part0.oil",
+       "package": "api",
+       "sha256": "91a144481bc9457c2e90032ebe2bff3a5938c881348361b2d00f3831886a59d1",
+       "imports": [
+        "checksum.oil"
+       ]
+      },
+      {
+       "path": "part1.oil",
+       "package": "api",
+       "sha256": "75bfa5288ae7a781ef9050cb6bfaf4f95c14abf023eeed0b6308f4fb9ce11b75",
+       "imports": [
+        "checksum.oil"
+       ]
+      },
+      {
+       "path": "part2.oil",
+       "package": "api",
+       "sha256": "074e63110bb24fcd64fc6c3badaff55a997820d9efc0018a714fa6ef155d0974",
+       "imports": [
+        "checksum.oil"
+       ]
+      },
+      {
+       "path": "part3.oil",
+       "package": "api",
+       "sha256": "85d8cc01188df199d596db3206e2fc507ac2d75cda957b760fe2ab580b250e37",
+       "imports": [
+        "checksum.oil"
+       ]
+      },
+      {
+       "path": "part4.oil",
+       "package": "api",
+       "sha256": "dd43525a5cebb08920661ded9c71e16987d0307aedcd5c41a1a38414db18d95f",
+       "imports": [
+        "checksum.oil"
+       ]
+      },
+      {
+       "path": "part5.oil",
+       "package": "api",
+       "sha256": "535e6cfe3db00e35cea9e94322ddcaab0de8a2dc380d53a0dce633a7a4fd91e9",
+       "imports": [
+        "checksum.oil"
+       ]
+      },
+      {
+       "path": "part6.oil",
+       "package": "api",
+       "sha256": "6ff81095aa4298a3c6685578eaf3bf5e2b022db270bdb65d0030022db317d47b",
+       "imports": [
+        "checksum.oil"
+       ]
+      },
+      {
+       "path": "part7.oil",
+       "package": "api",
+       "sha256": "74a4bf0355c3eb92cfa32d1b887df7de86d81b022c631fc9f85089e791206d47",
+       "imports": [
+        "checksum.oil"
+       ]
+      },
+      {
+       "path": "part8.oil",
+       "package": "api",
+       "sha256": "632fd59eedc8aa116869793123f99576cd7c2d94cf9c6f223622438c5280a08a",
+       "imports": [
+        "checksum.oil"
+       ]
+      },
+      {
+       "path": "part9.oil",
+       "package": "api",
+       "sha256": "ccdcdc898883b5e796a49c46dbda07bdb5ec62040e6396f7f88fb18f08b8282b",
+       "imports": [
+        "checksum.oil"
+       ]
+      },
+      {
+       "path": "part10.oil",
+       "package": "api",
+       "sha256": "cafba967844b7d1a29435785d4ad6309e604361fb8419c2cebca41f29e5ba144",
+       "imports": [
+        "checksum.oil"
+       ]
+      },
+      {
+       "path": "part11.oil",
+       "package": "api",
+       "sha256": "ef08a9e5d886f9568422427205b0a235c5ec2f83ceba5a0fc1b25d2bc954f950",
+       "imports": [
+        "checksum.oil"
+       ]
+      },
+      {
+       "path": "part12.oil",
+       "package": "api",
+       "sha256": "2fb5edc7f2e2f6cb79da32d6893b9477eb66257a2df48b568b8e7692e5b94534",
+       "imports": [
+        "checksum.oil"
+       ]
+      },
+      {
+       "path": "part13.oil",
+       "package": "api",
+       "sha256": "5285d52695b0f188f647f6ae6164ab8110abf0d3f74e7328cfc6bdb82551ac91",
+       "imports": [
+        "checksum.oil"
+       ]
+      },
+      {
+       "path": "part14.oil",
+       "package": "api",
+       "sha256": "194ae24350b87eba38df7e67e18e81f46ebf796355cefc06b33b7cf656998f88",
+       "imports": [
+        "checksum.oil"
+       ]
+      },
+      {
+       "path": "part15.oil",
+       "package": "api",
+       "sha256": "727dc7bab619ba2ec63f454c31c10466c0d6436e3920baa90380151717609f81",
+       "imports": [
+        "checksum.oil"
+       ]
+      },
+      {
+       "path": "totals.oil",
+       "package": "api",
+       "sha256": "3e7d843d027230f272bb36cae106ed78751ea384e12737692023e3152b88e258",
+       "imports": [
+        "part0.oil",
+        "part1.oil",
+        "part2.oil",
+        "part3.oil",
+        "part4.oil",
+        "part5.oil",
+        "part6.oil",
+        "part7.oil",
+        "part8.oil",
+        "part9.oil",
+        "part10.oil",
+        "part11.oil",
+        "part12.oil",
+        "part13.oil",
+        "part14.oil",
+        "part15.oil"
+       ]
+      },
+      {
+       "path": "main.oil",
+       "package": "app",
+       "sha256": "8d29353097a25785e6bfc76a610d094f7738a1e13b93b136394e57cf6005dd64",
+       "imports": [
+        "checksum.oil",
+        "frame.oil",
+        "totals.oil"
+       ]
+      }
+     ]
+    }
+   },
+   "outside": {
+    "lock": "7ce0470d7e069d1787ff1d2065b3969811471f083b25965291002c530e61099c",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 4088,
+     "sourceBytes": 211512,
+     "tokens": 61808,
+     "tokenSlots": 61908,
+     "imageBytes": 132786,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "traces": {
+     "old/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "old/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     }
+    },
+    "suite": {
+     "schema": "oil.test.v1",
+     "ok": true,
+     "passed": 2,
+     "failed": 0,
+     "tests": [
+      {
+       "name": "test_local",
+       "file": "main.oil",
+       "byte": 579,
+       "line": 26,
+       "column": 4,
+       "ok": true
+      },
+      {
+       "name": "test_api",
+       "file": "main.oil",
+       "byte": 642,
+       "line": 27,
+       "column": 4,
+       "ok": true
+      }
+     ],
+     "diagnostics": []
+    },
+    "images": {
+     "full": {
+      "bytes": 132787,
+      "sha256": "6217957bd18ec9ee4fe88d7fcd032bedb6fef19ae3f86ff086fe2c2d2683e5db"
+     },
+     "api": {
+      "bytes": 132569,
+      "sha256": "9ce9daecb050234e7d38255f49cafd50e8997c46646b2e3f4da5af9556b60a5e"
+     },
+     "standalone": {
+      "bytes": 132769,
+      "sha256": "2f7f83cd34f20ece2d14492ef1210fc19fbfa208b47ef50f2786fcfca9bf20e8"
+     }
+    },
+    "stale_lock": "opack: Oil.lock mismatch: main.oil"
+   },
+   "private": {
+    "lock": "80c954b02c0d12b3bcf604e172682f565aa2808a5c64ae0d42e032fc02323378",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 4087,
+     "sourceBytes": 211493,
+     "tokens": 61803,
+     "tokenSlots": 61903,
+     "imageBytes": 132772,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "traces": {
+     "old/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "old/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     }
+    },
+    "suite": {
+     "schema": "oil.test.v1",
+     "ok": false,
+     "passed": 1,
+     "failed": 1,
+     "tests": [
+      {
+       "name": "test_local",
+       "file": "main.oil",
+       "byte": 579,
+       "line": 26,
+       "column": 4,
+       "ok": false,
+       "diagnostic": {
+        "code": "E081",
+        "message": "test returned false"
+       }
+      },
+      {
+       "name": "test_api",
+       "file": "main.oil",
+       "byte": 642,
+       "line": 27,
+       "column": 4,
+       "ok": true
+      }
+     ],
+     "diagnostics": []
+    },
+    "images": {
+     "full": {
+      "bytes": 132773,
+      "sha256": "a97b59843ae00f4f0d0d1fa57e7a983249c23fb9b600b0a44122af5905f809d4"
+     },
+     "api": {
+      "bytes": 132569,
+      "sha256": "9ce9daecb050234e7d38255f49cafd50e8997c46646b2e3f4da5af9556b60a5e"
+     },
+     "standalone": {
+      "bytes": 132773,
+      "sha256": "a97b59843ae00f4f0d0d1fa57e7a983249c23fb9b600b0a44122af5905f809d4"
+     }
+    },
+    "stale_lock": "opack: Oil.lock mismatch: frame.oil"
+   },
+   "signature": {
+    "lock": "4cf68849a9c73aa9d0cad0b72c050406d3018d66e3a4117dd0e41cf9d4c17337",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 4087,
+     "sourceBytes": 211487,
+     "tokens": 61799,
+     "tokenSlots": 61899,
+     "imageBytes": 132768,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "traces": {
+     "old/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "old/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     }
+    },
+    "suite": {
+     "schema": "oil.test.v1",
+     "ok": true,
+     "passed": 2,
+     "failed": 0,
+     "tests": [
+      {
+       "name": "test_local",
+       "file": "main.oil",
+       "byte": 579,
+       "line": 26,
+       "column": 4,
+       "ok": true
+      },
+      {
+       "name": "test_api",
+       "file": "main.oil",
+       "byte": 642,
+       "line": 27,
+       "column": 4,
+       "ok": true
+      }
+     ],
+     "diagnostics": []
+    },
+    "images": {
+     "full": {
+      "bytes": 132769,
+      "sha256": "2f7f83cd34f20ece2d14492ef1210fc19fbfa208b47ef50f2786fcfca9bf20e8"
+     },
+     "api": {
+      "bytes": 132569,
+      "sha256": "9ce9daecb050234e7d38255f49cafd50e8997c46646b2e3f4da5af9556b60a5e"
+     },
+     "standalone": {
+      "bytes": 132769,
+      "sha256": "2f7f83cd34f20ece2d14492ef1210fc19fbfa208b47ef50f2786fcfca9bf20e8"
+     }
+    },
+    "stale_lock": "opack: Oil.lock mismatch: totals.oil"
+   },
+   "constant": {
+    "lock": "438ed65aadfbe12ab4a116b26444f13e7efd17bd51e8297d9aae862f5ce20876",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 4087,
+     "sourceBytes": 211487,
+     "tokens": 61799,
+     "tokenSlots": 61899,
+     "imageBytes": 132768,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "traces": {
+     "old/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "old/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     }
+    },
+    "suite": {
+     "schema": "oil.test.v1",
+     "ok": false,
+     "passed": 0,
+     "failed": 2,
+     "tests": [
+      {
+       "name": "test_local",
+       "file": "main.oil",
+       "byte": 579,
+       "line": 26,
+       "column": 4,
+       "ok": false,
+       "diagnostic": {
+        "code": "E081",
+        "message": "test returned false"
+       }
+      },
+      {
+       "name": "test_api",
+       "file": "main.oil",
+       "byte": 642,
+       "line": 27,
+       "column": 4,
+       "ok": false,
+       "diagnostic": {
+        "code": "E081",
+        "message": "test returned false"
+       }
+      }
+     ],
+     "diagnostics": []
+    },
+    "images": {
+     "full": {
+      "bytes": 132769,
+      "sha256": "ce454b418c62fb302eedaa0c07b76f40cacd269b7ce2ecb2e8f13028b6a9dda8"
+     },
+     "api": {
+      "bytes": 132569,
+      "sha256": "7ccaca7c2c0ff6e69aadca6cb9fad500d5030f0f6d6a993178e319ea3e31d72b"
+     },
+     "standalone": {
+      "bytes": 132769,
+      "sha256": "ce454b418c62fb302eedaa0c07b76f40cacd269b7ce2ecb2e8f13028b6a9dda8"
+     }
+    },
+    "stale_lock": "opack: Oil.lock mismatch: units.oil"
+   },
+   "test": {
+    "lock": "be174c915e5c7048bf9284288c09599448a0c466f5a00322b606d2ba50a3f41b",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 4087,
+     "sourceBytes": 211487,
+     "tokens": 61799,
+     "tokenSlots": 61899,
+     "imageBytes": 132768,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "traces": {
+     "old/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "old/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     }
+    },
+    "suite": {
+     "schema": "oil.test.v1",
+     "ok": false,
+     "passed": 1,
+     "failed": 1,
+     "tests": [
+      {
+       "name": "test_local",
+       "file": "main.oil",
+       "byte": 579,
+       "line": 26,
+       "column": 4,
+       "ok": true
+      },
+      {
+       "name": "test_api",
+       "file": "main.oil",
+       "byte": 642,
+       "line": 27,
+       "column": 4,
+       "ok": false,
+       "diagnostic": {
+        "code": "E081",
+        "message": "test returned false"
+       }
+      }
+     ],
+     "diagnostics": []
+    },
+    "images": {
+     "full": {
+      "bytes": 132769,
+      "sha256": "8b3d6d1b2962c842bee102056bf2832686b61a1555057f896b10dad97d9b118a"
+     },
+     "api": {
+      "bytes": 132569,
+      "sha256": "6bac3ccc99258677ec15165be439db0b7173e2c959469720b9c0362efec83db0"
+     },
+     "standalone": {
+      "bytes": 132769,
+      "sha256": "8b3d6d1b2962c842bee102056bf2832686b61a1555057f896b10dad97d9b118a"
+     }
+    },
+    "stale_lock": "opack: Oil.lock mismatch: main.oil"
+   },
+   "location": {
+    "lock": "85e7075db8360f97f1fde4dc52b3f851439c38cd296d2ef2660c5cebd04c0b88",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 4087,
+     "sourceBytes": 211504,
+     "tokens": 61799,
+     "tokenSlots": 61899,
+     "imageBytes": 132768,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "traces": {
+     "old/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "old/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     }
+    },
+    "suite": {
+     "schema": "oil.test.v1",
+     "ok": true,
+     "passed": 2,
+     "failed": 0,
+     "tests": [
+      {
+       "name": "test_local",
+       "file": "main.oil",
+       "byte": 579,
+       "line": 26,
+       "column": 4,
+       "ok": true
+      },
+      {
+       "name": "test_api",
+       "file": "main.oil",
+       "byte": 659,
+       "line": 28,
+       "column": 4,
+       "ok": true
+      }
+     ],
+     "diagnostics": []
+    },
+    "images": {
+     "full": {
+      "bytes": 132769,
+      "sha256": "2f7f83cd34f20ece2d14492ef1210fc19fbfa208b47ef50f2786fcfca9bf20e8"
+     },
+     "api": {
+      "bytes": 132569,
+      "sha256": "9ce9daecb050234e7d38255f49cafd50e8997c46646b2e3f4da5af9556b60a5e"
+     },
+     "standalone": {
+      "bytes": 132769,
+      "sha256": "2f7f83cd34f20ece2d14492ef1210fc19fbfa208b47ef50f2786fcfca9bf20e8"
+     }
+    },
+    "stale_lock": "opack: Oil.lock mismatch: main.oil"
+   },
+   "manifest": {
+    "lock": "50ba77b4a4b029a44c7ea6b2a70e76d09c049801c8fba8e6290861df0a5957b8",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": true,
+     "count": 4087,
+     "sourceBytes": 211487,
+     "tokens": 61799,
+     "tokenSlots": 61899,
+     "imageBytes": 132768,
+     "reused": 0,
+     "diagnostics": []
+    },
+    "traces": {
+     "old/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "old/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     },
+     "new/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check",
+       "build-runner",
+       "run",
+       "report"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "run",
+       "report"
+      ]
+     }
+    },
+    "suite": {
+     "schema": "oil.test.v1",
+     "ok": true,
+     "passed": 2,
+     "failed": 0,
+     "tests": [
+      {
+       "name": "test_local",
+       "file": "main.oil",
+       "byte": 579,
+       "line": 26,
+       "column": 4,
+       "ok": true
+      },
+      {
+       "name": "test_api",
+       "file": "main.oil",
+       "byte": 642,
+       "line": 27,
+       "column": 4,
+       "ok": true
+      }
+     ],
+     "diagnostics": []
+    },
+    "images": {
+     "full": {
+      "bytes": 132769,
+      "sha256": "2f7f83cd34f20ece2d14492ef1210fc19fbfa208b47ef50f2786fcfca9bf20e8"
+     },
+     "api": {
+      "bytes": 132569,
+      "sha256": "9ce9daecb050234e7d38255f49cafd50e8997c46646b2e3f4da5af9556b60a5e"
+     },
+     "standalone": {
+      "bytes": 132769,
+      "sha256": "2f7f83cd34f20ece2d14492ef1210fc19fbfa208b47ef50f2786fcfca9bf20e8"
+     }
+    },
+    "stale_lock": "opack: Oil.lock mismatch: Oil.pack"
+   },
+   "bad-private": {
+    "lock": "febfbb1d9588d9ca9f2a05e5115e1a6152ee741173fe429930fb5edf39568b19",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": false,
+     "diagnostics": [
+      {
+       "code": "range",
+       "message": "return outside declared range",
+       "file": "frame.oil",
+       "byte": 220,
+       "combinedByte": 445,
+       "line": 8,
+       "column": 4
+      }
+     ]
+    },
+    "traces": {
+     "old/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ]
+     },
+     "old/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ]
+     },
+     "new/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "check"
+      ]
+     },
+     "new/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "check"
+      ]
+     }
+    },
+    "stale_lock": "opack: Oil.lock mismatch: frame.oil"
+   },
+   "bad-signature": {
+    "lock": "071d52a24a0503462a2980a3d93deef3d91f803523bf04a6f62d0617c716b0bd",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": false,
+     "diagnostics": [
+      {
+       "code": "check",
+       "message": "invalid arguments",
+       "file": "main.oil",
+       "byte": 316,
+       "combinedByte": 211131,
+       "line": 13,
+       "column": 11
+      }
+     ]
+    },
+    "traces": {
+     "old/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ]
+     },
+     "old/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ]
+     },
+     "new/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "check"
+      ]
+     },
+     "new/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "check"
+      ]
+     }
+    },
+    "stale_lock": "opack: Oil.lock mismatch: totals.oil"
+   },
+   "bad-constant": {
+    "lock": "9ede4a450e451a676c3ee262e91b2fe5f6eb4ce636d9695b31db279459024e44",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": false,
+     "diagnostics": [
+      {
+       "code": "range",
+       "message": "possible division by zero",
+       "file": "main.oil",
+       "byte": 66,
+       "combinedByte": 210871,
+       "line": 5,
+       "column": 29
+      }
+     ]
+    },
+    "traces": {
+     "old/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ]
+     },
+     "old/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ]
+     },
+     "new/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "check"
+      ]
+     },
+     "new/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "check"
+      ]
+     }
+    },
+    "stale_lock": "opack: Oil.lock mismatch: units.oil"
+   },
+   "bad-test": {
+    "lock": "8215e8bb34f8403e644b33876ee5a63eed309461c70571fc229b3e2cb6dd068f",
+    "check": {
+     "schema": "oil.check.v1",
+     "ok": false,
+     "diagnostics": [
+      {
+       "code": "check",
+       "message": "return type mismatch",
+       "file": "main.oil",
+       "byte": 642,
+       "combinedByte": 211447,
+       "line": 27,
+       "column": 4
+      }
+     ]
+    },
+    "traces": {
+     "old/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ]
+     },
+     "old/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ]
+     },
+     "new/full": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "check"
+      ]
+     },
+     "new/api": {
+      "clean": [
+       "build-opack",
+       "pack",
+       "build-suite",
+       "discover",
+       "check"
+      ],
+      "changed": [
+       "pack",
+       "discover",
+       "check"
+      ],
+      "repeat": [
+       "pack",
+       "discover",
+       "check"
+      ]
+     }
+    },
+    "stale_lock": "opack: Oil.lock mismatch: main.oil"
+   }
+  }
+ },
+ "samples_ns": {
+  "diamond/outside/full": {
+   "old": {
+    "clean": [
+     11331635,
+     10925806,
+     11004705,
+     11003664,
+     10405851,
+     10789120,
+     10752941,
+     10489049,
+     10732853,
+     10917687,
+     10991565,
+     11299927,
+     11254518,
+     11574720,
+     10937837
+    ],
+    "changed": [
+     18217851,
+     18360897,
+     19674432,
+     18918642,
+     17787113,
+     17706545,
+     17679206,
+     18038697,
+     19018770,
+     20248227,
+     20502211,
+     20621538,
+     18454146,
+     18323879,
+     18883024
+    ]
+   },
+   "new": {
+    "clean": [
+     10803520,
+     10672403,
+     11237398,
+     10836899,
+     10573086,
+     11004555,
+     10401471,
+     10712402,
+     11068113,
+     11222469,
+     10644704,
+     11450893,
+     11945270,
+     11755365,
+     10862619
+    ],
+    "changed": [
+     14603838,
+     14849021,
+     15776627,
+     14805793,
+     13933087,
+     15867304,
+     14372715,
+     14743034,
+     14801793,
+     15829955,
+     15851625,
+     16700542,
+     14708136,
+     15320219,
+     15239831
+    ]
+   }
+  },
+  "diamond/outside/api": {
+   "old": {
+    "clean": [
+     11149090,
+     11742455,
+     10602265,
+     10954346,
+     10652184,
+     10024122,
+     10878758,
+     10508018,
+     10452399,
+     10699083,
+     10649195,
+     11075433,
+     12645971,
+     11615969,
+     10865659
+    ],
+    "changed": [
+     20083060,
+     21502503,
+     19497496,
+     21204751,
+     18827574,
+     18442975,
+     20500160,
+     20209638,
+     19497238,
+     21120614,
+     21241200,
+     21006958,
+     23563338,
+     21409236,
+     21517014
+    ]
+   },
+   "new": {
+    "clean": [
+     11017824,
+     11183680,
+     10837540,
+     10710483,
+     10187927,
+     10495108,
+     10461249,
+     10583416,
+     11112662,
+     10560937,
+     10735272,
+     11004605,
+     12034168,
+     11606009,
+     11107203
+    ],
+    "changed": [
+     14921779,
+     15249431,
+     14547660,
+     15148543,
+     14381014,
+     14189379,
+     14545850,
+     14534561,
+     14899181,
+     14855222,
+     15304590,
+     14541370,
+     16753531,
+     16578166,
+     15732789
+    ]
+   }
+  },
+  "diamond/constant/full": {
+   "old": {
+    "clean": [
+     10648684,
+     10979905,
+     10647924,
+     10715712,
+     11240448,
+     10909157,
+     10963836,
+     10575746,
+     10005292,
+     10971926,
+     11161761,
+     10687954,
+     11188441,
+     11633098,
+     10654954
+    ],
+    "changed": [
+     17766722,
+     18798155,
+     17810342,
+     19607603,
+     18996440,
+     18132464,
+     17219228,
+     17391673,
+     17387254,
+     19446438,
+     18686728,
+     17296116,
+     19440409,
+     19850938,
+     17460702
+    ]
+   },
+   "new": {
+    "clean": [
+     10815300,
+     11115602,
+     10957476,
+     10628255,
+     11438523,
+     10439950,
+     10679353,
+     10941536,
+     10612916,
+     11198690,
+     11256819,
+     10813200,
+     10896488,
+     10868229,
+     10599896
+    ],
+    "changed": [
+     15475564,
+     16997503,
+     15683859,
+     15694049,
+     17320286,
+     15084585,
+     15539773,
+     15693230,
+     15639511,
+     16173816,
+     17460432,
+     15857415,
+     15581532,
+     15502764,
+     17229499
+    ]
+   }
+  },
+  "diamond/constant/api": {
+   "old": {
+    "clean": [
+     11011084,
+     10515768,
+     10677964,
+     10450809,
+     10829829,
+     10459139,
+     10391972,
+     10761031,
+     10247365,
+     10841719,
+     11461413,
+     10746602,
+     10968366,
+     12115195,
+     11897131
+    ],
+    "changed": [
+     20638275,
+     22821477,
+     22062408,
+     20558068,
+     22373989,
+     20170769,
+     20042582,
+     21986960,
+     20515070,
+     22375450,
+     21613590,
+     22207724,
+     21402956,
+     21295840,
+     22394130
+    ]
+   },
+   "new": {
+    "clean": [
+     11294957,
+     10595955,
+     10409311,
+     10927616,
+     11814763,
+     10837589,
+     10468189,
+     10740882,
+     10476649,
+     11173091,
+     11674017,
+     10507659,
+     10971086,
+     11924110,
+     11507622
+    ],
+    "changed": [
+     15806236,
+     15409246,
+     15895854,
+     16621674,
+     15639690,
+     15595661,
+     15493295,
+     15557663,
+     15089655,
+     16019440,
+     17015214,
+     17272557,
+     16601685,
+     16239395,
+     16483459
+    ]
+   }
+  },
+  "diamond/bad-signature/full": {
+   "old": {
+    "clean": [
+     10559436,
+     9652421,
+     9109296,
+     9176444,
+     9169824,
+     8736265,
+     9017278,
+     8903641,
+     8848402,
+     9263262,
+     9766108,
+     9153295,
+     10062801,
+     11122132,
+     9018119
+    ],
+    "changed": [
+     15533143,
+     14492201,
+     15609571,
+     14014934,
+     14980058,
+     14064503,
+     13815899,
+     13443669,
+     13368612,
+     14283217,
+     15204802,
+     16559646,
+     14529571,
+     16308563,
+     14754564
+    ]
+   },
+   "new": {
+    "clean": [
+     9205213,
+     10608575,
+     9980642,
+     9947573,
+     9563444,
+     8992458,
+     9126335,
+     9070857,
+     9308980,
+     9179583,
+     9715169,
+     9823916,
+     9696470,
+     11524562,
+     9351149
+    ],
+    "changed": [
+     9803296,
+     10972285,
+     11092383,
+     10688853,
+     10576476,
+     9817226,
+     10553627,
+     9774538,
+     9598773,
+     10125718,
+     10467009,
+     12134155,
+     11221440,
+     11824554,
+     10955217
+    ]
+   }
+  },
+  "diamond/bad-signature/api": {
+   "old": {
+    "clean": [
+     9604622,
+     10203986,
+     9349829,
+     8970460,
+     9496285,
+     9041357,
+     9058326,
+     9088496,
+     9787017,
+     9655152,
+     9325140,
+     9116505,
+     9396088,
+     9617742,
+     9155205
+    ],
+    "changed": [
+     14423282,
+     15707368,
+     15521363,
+     15463965,
+     15254790,
+     14174540,
+     14197949,
+     15974882,
+     15123735,
+     16405330,
+     16391510,
+     14972489,
+     15101655,
+     15366419,
+     15190923
+    ]
+   },
+   "new": {
+    "clean": [
+     9644861,
+     9375049,
+     10127288,
+     9221433,
+     9295270,
+     9021808,
+     9394748,
+     9183064,
+     9600392,
+     9639821,
+     9430507,
+     9120946,
+     9494836,
+     9756758,
+     9576333
+    ],
+    "changed": [
+     9902374,
+     10189466,
+     11090073,
+     10238065,
+     10133078,
+     10190767,
+     11341106,
+     9500406,
+     10526978,
+     11229759,
+     10845070,
+     9719759,
+     11546231,
+     11261018,
+     10445560
+    ]
+   }
+  },
+  "protocol/outside/full": {
+   "old": {
+    "clean": [
+     41594223,
+     42853419,
+     41756769,
+     41781378,
+     41576794,
+     41404709,
+     41106787,
+     41826058,
+     41821709,
+     41607404,
+     45634637,
+     42037344,
+     47382110,
+     42192210,
+     41202266
+    ],
+    "changed": [
+     52643886,
+     51346491,
+     51520446,
+     52031274,
+     50237331,
+     50623182,
+     50075096,
+     50037668,
+     51128579,
+     49889033,
+     51512179,
+     50447158,
+     57895629,
+     51806522,
+     51110090
+    ]
+   },
+   "new": {
+    "clean": [
+     33491501,
+     34742346,
+     34330798,
+     34062496,
+     34110455,
+     33390994,
+     33702586,
+     34765758,
+     34642421,
+     33391165,
+     37185453,
+     34264032,
+     40030568,
+     34095847,
+     34430588
+    ],
+    "changed": [
+     35561515,
+     37213451,
+     37058185,
+     36770123,
+     36724484,
+     38433169,
+     36954148,
+     36615668,
+     35673563,
+     36547170,
+     41868507,
+     36721026,
+     38504768,
+     36563780,
+     38132769
+    ]
+   }
+  },
+  "protocol/outside/api": {
+   "old": {
+    "clean": [
+     41704560,
+     41587644,
+     41983323,
+     41543155,
+     40787885,
+     41020939,
+     41381850,
+     42225737,
+     41783779,
+     44658013,
+     43234651,
+     42210599,
+     41718892,
+     42683906,
+     41647305
+    ],
+    "changed": [
+     50074735,
+     51595315,
+     50814155,
+     50597482,
+     49306867,
+     46887682,
+     50180684,
+     51463559,
+     49689797,
+     51538838,
+     49966691,
+     51582717,
+     49908442,
+     49858265,
+     49468535
+    ]
+   },
+   "new": {
+    "clean": [
+     33738524,
+     34030137,
+     34365878,
+     34070826,
+     33416374,
+     33493092,
+     34037667,
+     34613782,
+     33710525,
+     33909090,
+     33965849,
+     33717046,
+     34058047,
+     35932707,
+     34362920
+    ],
+    "changed": [
+     35227744,
+     36634507,
+     37010947,
+     37041236,
+     35677792,
+     35393770,
+     36558530,
+     36392063,
+     35578596,
+     37191293,
+     38476789,
+     37965882,
+     37707970,
+     39792684,
+     38042881
+    ]
+   }
+  },
+  "protocol/constant/full": {
+   "old": {
+    "clean": [
+     46729215,
+     50481344,
+     41860326,
+     43556011,
+     41459257,
+     40750237,
+     41500177,
+     42126790,
+     42025053,
+     42776643,
+     41698852,
+     42710185,
+     42649168,
+     42676376,
+     42245339
+    ],
+    "changed": [
+     53527113,
+     63469856,
+     51516866,
+     51107668,
+     49581979,
+     50340499,
+     51688163,
+     50661611,
+     55159860,
+     50902595,
+     49482904,
+     52634079,
+     53430858,
+     50153417,
+     52041936
+    ]
+   },
+   "new": {
+    "clean": [
+     35395110,
+     38622713,
+     34420676,
+     34299739,
+     33586239,
+     32994214,
+     34128835,
+     34548293,
+     33906721,
+     37860625,
+     34063007,
+     34163194,
+     35921717,
+     34556784,
+     34266302
+    ],
+    "changed": [
+     43085413,
+     48710062,
+     42163618,
+     41716290,
+     41015209,
+     39279667,
+     40511043,
+     41246634,
+     40181132,
+     43153193,
+     45213898,
+     40933293,
+     43887984,
+     41138998,
+     40937153
+    ]
+   }
+  },
+  "protocol/constant/api": {
+   "old": {
+    "clean": [
+     41528275,
+     41533625,
+     43640769,
+     41727780,
+     41318872,
+     41145056,
+     41508717,
+     42776683,
+     41745721,
+     41715272,
+     41869837,
+     42024914,
+     42238738,
+     48212328,
+     41702433
+    ],
+    "changed": [
+     59563481,
+     55045832,
+     58624596,
+     54249344,
+     55290766,
+     54247975,
+     54528797,
+     55256698,
+     53255542,
+     54006912,
+     56189514,
+     54124909,
+     55581471,
+     54762973,
+     53252593
+    ]
+   },
+   "new": {
+    "clean": [
+     34433415,
+     34329608,
+     34495995,
+     33671436,
+     34085935,
+     33353486,
+     34122215,
+     33678927,
+     34208293,
+     34963523,
+     35241575,
+     33776105,
+     35413661,
+     33576530,
+     35514739
+    ],
+    "changed": [
+     40624239,
+     41630602,
+     40924501,
+     42473600,
+     40922652,
+     40210061,
+     40638520,
+     41680672,
+     41070178,
+     43507903,
+     40644820,
+     40431066,
+     41452019,
+     40476345,
+     46805226
+    ]
+   }
+  },
+  "protocol/bad-signature/full": {
+   "old": {
+    "clean": [
+     29268734,
+     38120566,
+     29363951,
+     27872882,
+     28828657,
+     27500462,
+     27938100,
+     28541444,
+     27975490,
+     29439471,
+     28444608,
+     28295782,
+     29996526,
+     30178412,
+     28520416
+    ],
+    "changed": [
+     34898422,
+     35537046,
+     33667636,
+     33077802,
+     33920830,
+     32126488,
+     32851908,
+     33462392,
+     34024037,
+     38923576,
+     34873695,
+     34616482,
+     36304527,
+     34407498,
+     33151532
+    ]
+   },
+   "new": {
+    "clean": [
+     28927033,
+     29928666,
+     28297040,
+     28506795,
+     28484306,
+     27846782,
+     28248122,
+     28493836,
+     27769985,
+     32561697,
+     28492056,
+     29388512,
+     37453196,
+     29807891,
+     28736150
+    ],
+    "changed": [
+     32072539,
+     33756044,
+     32195426,
+     31531134,
+     31340938,
+     30711166,
+     31305631,
+     32914027,
+     31034198,
+     35582086,
+     32483300,
+     32117779,
+     109738950,
+     33465563,
+     32488280
+    ]
+   }
+  },
+  "protocol/bad-signature/api": {
+   "old": {
+    "clean": [
+     28415616,
+     28260581,
+     28339769,
+     28209813,
+     28212702,
+     27358566,
+     28186984,
+     28257492,
+     28318341,
+     28678222,
+     28663961,
+     28395339,
+     28373259,
+     28839927,
+     28003770
+    ],
+    "changed": [
+     36058482,
+     36080011,
+     37338468,
+     36862891,
+     36509931,
+     35685682,
+     36500491,
+     36654817,
+     35437649,
+     37047257,
+     37281860,
+     36623428,
+     36919781,
+     36857812,
+     36101223
+    ]
+   },
+   "new": {
+    "clean": [
+     28631131,
+     28211713,
+     28282441,
+     28318630,
+     27731415,
+     27578910,
+     28510916,
+     29046031,
+     28700811,
+     28313351,
+     28767468,
+     29289005,
+     28444247,
+     31964174,
+     29250976
+    ],
+    "changed": [
+     32090918,
+     32182816,
+     34673149,
+     32163327,
+     30727026,
+     31254811,
+     31787748,
+     31881475,
+     31932513,
+     31067917,
+     32976006,
+     33077223,
+     32771892,
+     34481806,
+     32586507
+    ]
+   }
+  }
+ },
+ "samples_sha256": "5537444530c18553d4fa83d10557b9ef42d7e93366aae11f277f2fefe46dc566",
+ "summary": {
+  "diamond/outside/full": {
+   "old": {
+    "clean_ms": 10.937837,
+    "changed_ms": 18.454146,
+    "paired": {
+     "wins": 0,
+     "ties": 0,
+     "losses": 15,
+     "median_ms": 7.5496479999999995,
+     "interval_95_ms": [
+      6.926265000000001,
+      8.669727
+     ]
+    }
+   },
+   "new": {
+    "clean_ms": 10.862619,
+    "changed_ms": 14.849021,
+    "paired": {
+     "wins": 0,
+     "ties": 0,
+     "losses": 15,
+     "median_ms": 4.030631999999999,
+     "interval_95_ms": [
+      3.7336799999999997,
+      4.607486
+     ]
+    }
+   },
+   "new_vs_old_changed": {
+    "wins": 15,
+    "ties": 0,
+    "losses": 0,
+    "median_ms": -3.746010000000002,
+    "interval_95_ms": [
+     -4.112848999999999,
+     -3.306491000000001
+    ]
+   }
+  },
+  "diamond/outside/api": {
+   "old": {
+    "clean_ms": 10.865659,
+    "changed_ms": 21.006958,
+    "paired": {
+     "wins": 0,
+     "ties": 0,
+     "losses": 15,
+     "median_ms": 9.760048000000001,
+     "interval_95_ms": [
+      8.93397,
+      10.421531
+     ]
+    }
+   },
+   "new": {
+    "clean_ms": 10.83754,
+    "changed_ms": 14.899181,
+    "paired": {
+     "wins": 0,
+     "ties": 0,
+     "losses": 15,
+     "median_ms": 4.084600999999999,
+     "interval_95_ms": [
+      3.786519,
+      4.569317999999999
+     ]
+    }
+   },
+   "new_vs_old_changed": {
+    "wins": 15,
+    "ties": 0,
+    "losses": 0,
+    "median_ms": -5.784224999999999,
+    "interval_95_ms": [
+     -6.253072000000001,
+     -4.83107
+    ]
+   }
+  },
+  "diamond/constant/full": {
+   "old": {
+    "clean_ms": 10.909157,
+    "changed_ms": 18.132464,
+    "paired": {
+     "wins": 0,
+     "ties": 0,
+     "losses": 15,
+     "median_ms": 7.381961999999998,
+     "interval_95_ms": [
+      6.815927,
+      8.217839999999999
+     ]
+    }
+   },
+   "new": {
+    "clean_ms": 10.868229,
+    "changed_ms": 15.69323,
+    "paired": {
+     "wins": 0,
+     "ties": 0,
+     "losses": 15,
+     "median_ms": 4.9751259999999995,
+     "interval_95_ms": [
+      4.6850439999999995,
+      5.881762999999999
+     ]
+    }
+   },
+   "new_vs_old_changed": {
+    "wins": 15,
+    "ties": 0,
+    "losses": 0,
+    "median_ms": -1.800652000000003,
+    "interval_95_ms": [
+     -3.272622000000002,
+     -1.6761540000000004
+    ]
+   }
+  },
+  "diamond/constant/api": {
+   "old": {
+    "clean_ms": 10.761031,
+    "changed_ms": 21.61359,
+    "paired": {
+     "wins": 0,
+     "ties": 0,
+     "losses": 15,
+     "median_ms": 10.43459,
+     "interval_95_ms": [
+      9.71163,
+      11.461122
+     ]
+    }
+   },
+   "new": {
+    "clean_ms": 10.927616,
+    "changed_ms": 15.895854,
+    "paired": {
+     "wins": 0,
+     "ties": 0,
+     "losses": 15,
+     "median_ms": 4.846349,
+     "interval_95_ms": [
+      4.613006,
+      5.486542999999999
+     ]
+    }
+   },
+   "new_vs_old_changed": {
+    "wins": 15,
+    "ties": 0,
+    "losses": 0,
+    "median_ms": -5.056445,
+    "interval_95_ms": [
+     -6.356010000000001,
+     -4.598375999999998
+    ]
+   }
+  },
+  "diamond/bad-signature/full": {
+   "old": {
+    "clean_ms": 9.169824,
+    "changed_ms": 14.529571,
+    "paired": {
+     "wins": 0,
+     "ties": 0,
+     "losses": 15,
+     "median_ms": 5.019955000000001,
+     "interval_95_ms": [
+      4.798621000000001,
+      5.736445
+     ]
+    }
+   },
+   "new": {
+    "clean_ms": 9.563444,
+    "changed_ms": 10.576476,
+    "paired": {
+     "wins": 0,
+     "ties": 0,
+     "losses": 15,
+     "median_ms": 0.8247680000000006,
+     "interval_95_ms": [
+      0.598082999999999,
+      1.4272920000000013
+     ]
+    }
+   },
+   "new_vs_old_changed": {
+    "wins": 15,
+    "ties": 0,
+    "losses": 0,
+    "median_ms": -4.157499,
+    "interval_95_ms": [
+     -4.484009,
+     -3.5199160000000003
+    ]
+   }
+  },
+  "diamond/bad-signature/api": {
+   "old": {
+    "clean_ms": 9.349829,
+    "changed_ms": 15.25479,
+    "paired": {
+     "wins": 0,
+     "ties": 0,
+     "losses": 15,
+     "median_ms": 5.7585049999999995,
+     "interval_95_ms": [
+      5.336717999999999,
+      6.493505000000001
+     ]
+    }
+   },
+   "new": {
+    "clean_ms": 9.430507,
+    "changed_ms": 10.44556,
+    "paired": {
+     "wins": 0,
+     "ties": 0,
+     "losses": 15,
+     "median_ms": 0.9627850000000002,
+     "interval_95_ms": [
+      0.8144169999999988,
+      1.5042600000000004
+     ]
+    }
+   },
+   "new_vs_old_changed": {
+    "wins": 15,
+    "ties": 0,
+    "losses": 0,
+    "median_ms": -4.745362999999999,
+    "interval_95_ms": [
+     -5.25273,
+     -4.1054010000000005
+    ]
+   }
+  },
+  "protocol/outside/full": {
+   "old": {
+    "clean_ms": 41.781378,
+    "changed_ms": 51.128579,
+    "paired": {
+     "wins": 0,
+     "ties": 0,
+     "losses": 15,
+     "median_ms": 9.218473000000003,
+     "interval_95_ms": [
+      8.409814000000004,
+      9.907823999999998
+     ]
+    }
+   },
+   "new": {
+    "clean_ms": 34.264032,
+    "changed_ms": 36.770123,
+    "paired": {
+     "wins": 1,
+     "ties": 0,
+     "losses": 14,
+     "median_ms": 2.614028999999995,
+     "interval_95_ms": [
+      2.0700140000000005,
+      3.251562000000007
+     ]
+    }
+   },
+   "new_vs_old_changed": {
+    "wins": 15,
+    "ties": 0,
+    "losses": 0,
+    "median_ms": -13.726132,
+    "interval_95_ms": [
+     -15.261151000000005,
+     -13.120947999999999
+    ]
+   }
+  },
+  "protocol/outside/api": {
+   "old": {
+    "clean_ms": 41.718892,
+    "changed_ms": 50.074735,
+    "paired": {
+     "wins": 0,
+     "ties": 0,
+     "losses": 15,
+     "median_ms": 8.370174999999996,
+     "interval_95_ms": [
+      7.174359000000003,
+      9.054327
+     ]
+    }
+   },
+   "new": {
+    "clean_ms": 34.030137,
+    "changed_ms": 37.010947,
+    "paired": {
+     "wins": 0,
+     "ties": 0,
+     "losses": 15,
+     "median_ms": 2.6450689999999994,
+     "interval_95_ms": [
+      1.9006780000000063,
+      3.6799609999999987
+     ]
+    }
+   },
+   "new_vs_old_changed": {
+    "wins": 15,
+    "ties": 0,
+    "losses": 0,
+    "median_ms": -13.622154000000002,
+    "interval_95_ms": [
+     -14.347544999999997,
+     -11.493911999999995
+    ]
+   }
+  },
+  "protocol/constant/full": {
+   "old": {
+    "clean_ms": 42.245339,
+    "changed_ms": 51.516866,
+    "paired": {
+     "wins": 0,
+     "ties": 0,
+     "losses": 15,
+     "median_ms": 9.590262000000003,
+     "interval_95_ms": [
+      7.7840519999999955,
+      10.187986000000002
+     ]
+    }
+   },
+   "new": {
+    "clean_ms": 34.299739,
+    "changed_ms": 41.246634,
+    "paired": {
+     "wins": 0,
+     "ties": 0,
+     "losses": 15,
+     "median_ms": 6.770099000000002,
+     "interval_95_ms": [
+      6.3822079999999985,
+      7.742941999999999
+     ]
+    }
+   },
+   "new_vs_old_changed": {
+    "wins": 15,
+    "ties": 0,
+    "losses": 0,
+    "median_ms": -9.542873999999998,
+    "interval_95_ms": [
+     -11.177120000000002,
+     -9.014418999999997
+    ]
+   }
+  },
+  "protocol/constant/api": {
+   "old": {
+    "clean_ms": 41.72778,
+    "changed_ms": 54.762973,
+    "paired": {
+     "wins": 0,
+     "ties": 0,
+     "losses": 15,
+     "median_ms": 13.02008,
+     "interval_95_ms": [
+      12.099995,
+      13.971893999999999
+     ]
+    }
+   },
+   "new": {
+    "clean_ms": 34.208293,
+    "changed_ms": 40.924501,
+    "paired": {
+     "wins": 0,
+     "ties": 0,
+     "losses": 15,
+     "median_ms": 6.8565750000000065,
+     "interval_95_ms": [
+      6.428505999999999,
+      8.001745
+     ]
+    }
+   },
+   "new_vs_old_changed": {
+    "wins": 15,
+    "ties": 0,
+    "losses": 0,
+    "median_ms": -13.890276999999998,
+    "interval_95_ms": [
+     -14.368113999999998,
+     -12.185364
+    ]
+   }
+  },
+  "protocol/bad-signature/full": {
+   "old": {
+    "clean_ms": 28.541444,
+    "changed_ms": 34.024037,
+    "paired": {
+     "wins": 1,
+     "ties": 0,
+     "losses": 14,
+     "median_ms": 5.0921730000000025,
+     "interval_95_ms": [
+      4.626026000000003,
+      6.308001000000001
+     ]
+    }
+   },
+   "new": {
+    "clean_ms": 28.506795,
+    "changed_ms": 32.195426,
+    "paired": {
+     "wins": 0,
+     "ties": 0,
+     "losses": 15,
+     "median_ms": 3.2642130000000016,
+     "interval_95_ms": [
+      3.0203889999999944,
+      3.8983859999999986
+     ]
+    }
+   },
+   "new_vs_old_changed": {
+    "wins": 14,
+    "ties": 0,
+    "losses": 1,
+    "median_ms": -1.5466679999999968,
+    "interval_95_ms": [
+     -2.579892000000001,
+     -0.9419349999999937
+    ]
+   }
+  },
+  "protocol/bad-signature/api": {
+   "old": {
+    "clean_ms": 28.318341,
+    "changed_ms": 36.623428,
+    "paired": {
+     "wins": 0,
+     "ties": 0,
+     "losses": 15,
+     "median_ms": 8.313506999999998,
+     "interval_95_ms": [
+      8.017885000000003,
+      8.546522
+     ]
+    }
+   },
+   "new": {
+    "clean_ms": 28.510916,
+    "changed_ms": 32.163327,
+    "paired": {
+     "wins": 0,
+     "ties": 0,
+     "losses": 15,
+     "median_ms": 3.459787000000002,
+     "interval_95_ms": [
+      2.9956110000000002,
+      3.971103000000003
+     ]
+    }
+   },
+   "new_vs_old_changed": {
+    "wins": 15,
+    "ties": 0,
+    "losses": 0,
+    "median_ms": -4.147888999999999,
+    "interval_95_ms": [
+     -4.712742999999996,
+     -3.514716
+    ]
+   }
+  }
+ }
+}
