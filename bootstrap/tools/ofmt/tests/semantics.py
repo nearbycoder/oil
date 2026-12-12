@@ -66,8 +66,8 @@ def checked_format(command, data, name):
     return result
 
 
-def private_diagnostics(work, compiler, formatter):
-    work = work / "private-diagnostics"
+def diagnostics(work, compiler, formatter):
+    work = work / "diagnostics"
     work.mkdir(exist_ok=True)
     entry, owner = work / "main.oil", work / "owner.oil"
 
@@ -75,13 +75,8 @@ def private_diagnostics(work, compiler, formatter):
         for path, data in files.items():
             path.write_bytes(data)
         rows = json.loads(run(compiler, ["check", "--json", flag, entry], 2))["diagnostics"]
-        if flag == "--all":
-            assert [(row["code"], row["file"]) for row in rows] == [
-                ("name", str(owner)), ("name", str(entry))], rows
-        else:
+        if flag == "--detail":
             issue, = rows
-            assert (issue["code"], issue["callee"], issue["parameter"]) == (
-                "call.type", "private", "second"), issue
             rows = [issue, issue["declaration"]]
         for row in rows:
             path, offset = Path(row["file"]), row["byte"]
@@ -92,6 +87,35 @@ def private_diagnostics(work, compiler, formatter):
             assert row["column"] == offset - prefix.rfind(b"\n"), row
         return rows
 
+    def compare(source, flag):
+        pretty = {p: checked_format([*formatter, "--width", "40", "--crlf"], data, p)
+                  for p, data in source.items()}
+        command = [*formatter, "--compact"]
+        compact = {p: subprocess.check_output(command, input=data, timeout=15)
+                   for p, data in source.items()}
+        restored = {p: checked_format(formatter, data, p) for p, data in compact.items()}
+        projected = check(compact, flag)
+        original = check(source, flag)
+        for files, rows in ((source, original), (pretty, check(pretty, flag)),
+                            (restored, check(restored, flag))):
+            maps = {}
+            for path, data in files.items():
+                assert subprocess.check_output(command, input=data, timeout=15) == compact[path], path
+                report = subprocess.check_output([*command, "--json"], input=data, timeout=15)
+                maps[path] = json.loads(report)["tokens"]
+            assert len(rows) == len(projected)
+            for row, small in zip(rows, projected):
+                for key in ("file", "code", "message", "callee", "parameter", "argumentIndex",
+                            "expectedType", "actualType"):
+                    assert row.get(key) == small.get(key), (row, small)
+                spans = maps[Path(row["file"])]
+                starts = {start: original for _, original, _, start, _ in spans}
+                assert starts[small["byte"]] == row["byte"], row
+                if flag == "--detail":
+                    ends = {end: original for _, _, original, _, end in spans}
+                    assert ends[small["endByte"]] == row["endByte"], row
+        return original
+
     # In one run the generic body fails and the importing file cannot see
     # private(). In the other, a local call has a multi-token bad argument.
     for flag, call, body in [("--all", b"private(1,2)", b"missing"),
@@ -101,36 +125,46 @@ def private_diagnostics(work, compiler, formatter):
             owner: b"fn owner()->u64{private(1,2 // \xce\xbb\r\n== 3)}private// local\r\n"
                    b"fn private < T, > (first:T,second:T)->T{" + body + b"}",
         }
-        pretty = {p: checked_format([*formatter, "--width", "40", "--crlf"], data, p)
-                  for p, data in source.items()}
-        command = [*formatter, "--compact"]
-        compact = {p: subprocess.check_output(command, input=data, timeout=15)
-                   for p, data in source.items()}
-        restored = {p: checked_format(formatter, data, p) for p, data in compact.items()}
-        projected = check(compact, flag)
-        for files in (source, pretty, restored):
-            maps = {}
-            for path, data in files.items():
-                assert subprocess.check_output(command, input=data, timeout=15) == compact[path], path
-                report = subprocess.check_output([*command, "--json"], input=data, timeout=15)
-                maps[path] = json.loads(report)["tokens"]
-            for row, small in zip(check(files, flag), projected):
-                assert row["file"] == small["file"]
-                spans = maps[Path(row["file"])]
-                starts = {start: original for _, original, _, start, _ in spans}
-                assert starts[small["byte"]] == row["byte"], row
-                if flag == "--detail":
-                    ends = {end: original for _, _, original, _, end in spans}
-                    assert ends[small["endByte"]] == row["endByte"], row
+        rows = compare(source, flag)
+        if flag == "--all":
+            assert [(row["code"], row["file"]) for row in rows] == [
+                ("name", str(owner)), ("name", str(entry))], rows
+        else:
+            issue = rows[0]
+            assert (issue["code"], issue["callee"], issue["parameter"]) == (
+                "call.type", "private", "second"), issue
+
+    # Mark the exact token the compiler should blame, on either side of
+    # comments in array lengths and nested projections.
+    for fragment, code, message in [
+        (b"fn f(x:[u64; // length\r\n@MISSING])->unit{}", "name", "unknown constant"),
+        (b"fn f()->[u64;2@/ // divisor\n0]{[1]}", "range", "possible division by zero"),
+        (b"fn f()->[u64;@(WIDTH+7)]{[1]}", "range", "array length must be 1..8"),
+        (b"fn f(i:u64)->u64{[[1][ // index\n@i],2][0]}", "name", "unknown constant"),
+        (b"fn f()->u64{[[1,2][@(WIDTH-1)+1],3][0]}", "range", "array index out of bounds"),
+        (b"fn f()->u64{[1][0 // subtract\n@-1]}", "range", "possible underflow"),
+        (b"fn f()->u64{[1][(18446744073709551615@+1)%2]}", "range", "possible addition overflow"),
+    ]:
+        prefix, suffix = (b"const WIDTH:u64=2;// \xce\xbb\r\n" + fragment).split(b"@")
+        issue, = compare({entry: prefix + suffix + b"fn main()->unit{}"}, "--all")
+        assert (issue["code"], issue["message"], issue["byte"]) == (code, message, len(prefix)), issue
+
+    head = b"fn f(a:[u64;2],b:[u64;1])->unit{}fn main()->unit{f([1,2],"
+    bad = b"[[2,3] // first\r\n[0],wrap_add([4][0],5),]"
+    issue, decl = compare({entry: head + bad + b")}"}, "--detail")
+    assert (issue["code"], issue["argumentIndex"], issue["expectedType"], issue["actualType"],
+            issue["byte"], issue["endByte"]) == ("call.type", 1, "[u64;1]", "[u64;2]",
+                                                 len(head), len(head + bad)), issue
+    assert head[decl["byte"]:decl["endByte"]] == b"b", decl
 
 
 def verify(temp, host, other, emulator):
     work = Path(temp)
     compiler = work / "compiler"
-    private_diagnostics(work, [compiler], [work / host])
+    diagnostics(work, [compiler], [work / host])
     if emulator:
-        private_diagnostics(work, [emulator, f"seeds/oil-linux-{other}"], [emulator, work / other])
-    print("Mapped compact private function diagnostics to original and formatted source spans")
+        diagnostics(work, [emulator, f"seeds/oil-linux-{other}"], [emulator, work / other])
+    print("Mapped compact private function and array diagnostics to original and formatted source spans")
     rng = random.Random(1963)
     program, expected = generated()
     cases = [(name, "build", (Path(name + ".oil").read_bytes(),), (), 0)
@@ -170,6 +204,12 @@ def verify(temp, host, other, emulator):
     files = tuple((protocol / file).read_bytes() for file in modules["constants"])
     cases.append(("constants", "build", files, (), 0))
     examples["constants"] = b"253\n0\n65527\n"
+    for name, path, output in [
+        ("window", "tests/native-arrays/window.oil", b"10\n20\n30\n20\n18446744073709551615\n0\n2\n0\n7\n42\n"),
+        ("arrays", "tools/ofmt/tests/arrays.oil", b"42\n32\n32\n"),
+    ]:
+        cases.append((name, "build", (Path(path).read_bytes(),), (), 0))
+        examples[name] = output
     narrow = [work / host, "--width", "40", "--crlf"]
     for name, verb, files, args, status in cases:
         tags = ("original", "canonical", "perturbed", "formatted", "narrow-crlf", "compact")
@@ -182,6 +222,8 @@ def verify(temp, host, other, emulator):
             command = [work / host, "--compact"]
             compact = subprocess.check_output(command, input=shuffled, timeout=15)
             assert compact == subprocess.check_output(command, input=source, timeout=15), name
+            if name == "arrays":
+                assert checked_format([work / host], compact, name) == source
             for tag, payload in zip(versions, (source, canonical, shuffled, formatted, windows, compact)):
                 if name in modules:
                     # Each main resolves its own dependencies. The protocol
@@ -224,8 +266,8 @@ def verify(temp, host, other, emulator):
                     assert json.loads(trace)["trace"] == report["trace"]
             outputs.append(output)
         assert outputs[0] == outputs[-1], name
-    print("Verified imports, private helpers, constants, unsigned bounds, borrowed slices, typed results, options, "
-          "option fields, generic records, updates, try, effects, folds, loops, match guards, "
+    print("Verified imports, private helpers, constants, native arrays, unsigned bounds, borrowed slices, "
+          "typed results, options, option fields, generic records, updates, try, effects, folds, loops, match guards, "
           "signed arithmetic, wildcards and replay after formatting and compaction")
 
 

@@ -46,6 +46,14 @@ def verify(command):
     case(b"fn f(x: i8 [ - 128 ..= - // upper\n 1 ], y: i16) -> i32 [ - 0 ..= 07 ] { - 0 }",
          b"fn f(x:i8[-128..=-1],y:i16)->i32[-0..=07]{-0}")
     case(b"R(x: - 0, . // update\n . r ) . x", b"R(x:-0,..r).x")
+    # Each delimiter, including the type semicolon and both sides of
+    # "][", has its own native row. A slash before a comment is division.
+    arrays = (b"fn pick(a:[u64 // ;]\r\n; // count\nWIDTH],n:u64[0..=1])->u64{"
+              b"[[a[0],a[1],] // row\n[WIDTH / // half\n2],(a) [0],] [1]}")
+    projection = b"fn pick(a:[u64;WIDTH],n:u64[0..=1])->u64{[[a[0],a[1],][WIDTH/2],(a)[0],][1]}"
+    case(arrays, projection)
+    case(invoke(arrays, "--width", "40", "--crlf"), projection)
+    case(invoke(projection), projection)
     # Check the native map on both sides of a pretty-print pass. Include
     # both kinds of minus before either spelling of the closing angle.
     fragments = b"..= =; ..= ==; ..== =; ..=== ==; ..====; R(. . =); ..= // gap\n ==;"

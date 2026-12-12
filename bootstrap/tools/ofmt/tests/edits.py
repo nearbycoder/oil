@@ -86,6 +86,9 @@ def verify(command):
     case(b"const WORD:u64=4;const HEADER:u64[WORD ..= (WORD+2)*3]=// bytes\n"
          b"WORD+ // next\n(3*WORD);enum Size{N(u64)}const LAST:u64=HEADER-1;",
          "--width", "40", "--crlf")
+    case(b"fn flip(a:[u64 // type \xff  \r\n;WIDTH])->[u64;// size\nWIDTH]{"
+         b"[a[WIDTH-// last\n1],a[0],]}fn f()->u64{[flip([1,2]) [0], // row\n"
+         b"[3,4] // keep ] ;\r\n[1],] [0]}", "--width", "40", "--crlf")
     case(b"use math;record Point(x:u64,y:u64 [0 ..= 10],on:bool);record Flag(on:bool);"
          b"fn keep(p:Point)->Flag{let q:Point=Point(p .x,p.y,p.on);Flag(q .// enabled\non)}",
          "--width", "40", "--crlf")

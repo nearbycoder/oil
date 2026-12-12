@@ -53,13 +53,22 @@ fn capabilities(after: u64) -> u64 needs { native } {
 }
 
 // Include the return type's bounds or type arguments, capabilities
-// and opening brace. A callback parameter can end in a comma instead.
+// and opening brace. An array return type starts at the bracket itself.
 fn signature_tail(arrow: u64) -> u64 needs { native } {
     let result_type = wrap_add(arrow, 1);
     if result_type <= cell(4) && kind(arrow) == 259 && source_byte(start_of(arrow)) == 45 &&
-        kind(result_type) == 256 {
-        let result_bytes = wrap_add(4, width(result_type));
-        let after = wrap_add(result_type, 1);
+        (kind(result_type) == 256 || kind(result_type) == 91) {
+        let array = kind(result_type) == 91;
+        let result_bytes = if array {
+            4
+        } else {
+            wrap_add(4, width(result_type))
+        };
+        let after = if array {
+            result_type
+        } else {
+            wrap_add(result_type, 1)
+        };
         let rest = if after <= cell(4) && (kind(after) == 91 || kind(after) == 261) {
             let info = cell(metadata(after));
             if (info & 8388608) != 0 {
@@ -80,31 +89,45 @@ fn signature_tail(arrow: u64) -> u64 needs { native } {
     }
 }
 
-// Budget for the opening parenthesis after a type parameter list, or a
-// declaration terminator or projected field after a parenthesized list.
+// Include the opening parenthesis after type parameters, or a projection
+// after a call, parenthesized expression or array literal.
 fn list_tail(i: u64) -> u64 needs { native } {
     let end = partner(i);
     let next = wrap_add(end, 1);
-    if kind(i) != 40 || end == wrap_add(i, 1) || next > cell(4) {
-        if kind(i) == 261 && next <= cell(4) && kind(next) == 40 && width(end) == 1 {
+    let nonempty = end != wrap_add(i, 1) && next <= cell(4);
+    if nonempty && (kind(i) == 40 || kind(i) == 91) && kind(next) == 91 {
+        let info = cell(metadata(next));
+        if (info & 8388608) != 0 {
             1
         } else {
-            0
+            info / 4294967296
         }
     } else {
-        if kind(next) == 59 && (cell(metadata(i)) & 268435456) != 0 {
-            1
+        if nonempty && kind(i) == 40 {
+            paren_tail(i, next)
         } else {
-            if kind(next) == 46 {
-                let field = wrap_add(next, 1);
-                if kind(field) == 256 {
-                    wrap_add(1, width(field))
-                } else {
-                    1
-                }
+            if kind(i) == 261 && next <= cell(4) && kind(next) == 40 && width(end) == 1 {
+                1
             } else {
-                signature_tail(next)
+                0
             }
+        }
+    }
+}
+
+fn paren_tail(i: u64, next: u64) -> u64 needs { native } {
+    if kind(next) == 59 && (cell(metadata(i)) & 268435456) != 0 {
+        1
+    } else {
+        if kind(next) == 46 {
+            let field = wrap_add(next, 1);
+            if kind(field) == 256 {
+                wrap_add(1, width(field))
+            } else {
+                1
+            }
+        } else {
+            signature_tail(next)
         }
     }
 }
@@ -200,8 +223,10 @@ fn structural_breaks(
             let arm = at_end && k == 256 &&
                 (is_word(i, "err") || is_word(i, "ok") || is_word(i, "some") ||
                 is_word(i, "none") || enum_arm(i));
-            let statement = opens_block(prev, prior) || prior == 59 || arm;
-            let separator = prior == 44 && expanded(partner(prev));
+            let statement = opens_block(prev, prior) || (prior == 59 && partner(prev) == 0) ||
+                arm;
+            let separator = (prior == 44 || (prior == 59 && kind(wrap_sub(prev, 1)) != 258)) &&
+                expanded(partner(prev));
             if separator || statement || prior == 258 || k == 258 {
                 1
             } else {
@@ -221,7 +246,8 @@ fn line_count(i: u64, depth: u64, k: u64, closer: bool) -> u64 needs { native } 
         let prior = kind(prev);
         let trailing = prior == 258 && breaks(prev) == 0 && prev > 1 &&
             kind(wrap_sub(prev, 1)) == 125 && !effect(wrap_sub(prev, 1));
-        let paragraph = breaks(i) == 2 && (prior == 258 || prior == 59) && !closer;
+        let paragraph = breaks(i) == 2 &&
+            (prior == 258 || (prior == 59 && partner(prev) == 0)) && !closer;
         if (depth == 0 && trailing && !closer) || paragraph {
             2
         } else {
@@ -291,8 +317,8 @@ fn layout() -> unit needs { native, stdout } {
         if t != 0 {
             let n = line_count(i, indent, k, closer);
             if n != 0 {
-                if k == 46 || (k == 256 && expression_break(i)) ||
-                    (pending_operand(cell(6)) && !closer) {
+                if k == 46 || (k == 91 && takes_suffix(cell(6))) ||
+                    (k == 256 && expression_break(i)) || (pending_operand(cell(6)) && !closer) {
                     newline(n, wrap_add(indent, 1));
                     set(20, 1)
                 } else {

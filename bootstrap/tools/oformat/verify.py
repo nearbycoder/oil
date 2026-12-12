@@ -132,11 +132,18 @@ def examples():
         '"A\\n//\\\"🌱"+  "é"\r+ "中"// 🍵\r\n  "🎈"'.encode(),
         'record Pair<T>(x:T,y:T);fn f(p:Pair<u8>)->Pair<u8>{Pair(x:2,. //🌻\r\n. p)}'.encode(),
         b"fn invoke(f:fn(u64,u64)->u64,n:u8[1..=127])->u64{f(n,n)}",
+        ('fn flip(a: [u64 // 🌱 ; ]  \r\n; WIDTH])->[u64;// π\nWIDTH]{[a[WIDTH-1],a[0],]}'
+         'fn f()->u64{let a:[u64;\n\n2]=[1,2];[flip(a) // index 🧮\r\n[0],'
+         '[3,4] [1],] // select\n[ WIDTH -// last\r\n1 ]}').encode(),
         b"match e{E.V(n)if n<p.y{some(n)}E// fallback\n.V(n){none}}",
     ):
         check(source, version=-(1 << 31), again=True)
         check(source, "--width", "40", "--crlf", version=(1 << 31)-1, ascii=True, again=True)
     check(b"a+b", "--crlf", "--width", "240", version=0, path="x" * 4096)
+    arrays = Path("tools/ofmt/tests/arrays.oil").read_bytes()
+    compact = subprocess.check_output([formatter, "--compact"], input=arrays, timeout=10)
+    assert subprocess.check_output([formatter], input=compact, timeout=10) == arrays
+    assert check(compact, again=True) > 0
     # Escapes in identity fields and keys must compare by decoded value.
     raw = encode(request(b"x", version=0)).replace(b'"uri"', b'"ur\\u0069"', 1)
     raw = raw.replace("🌱".encode(), b"\\ud83c\\udf31", 1).replace(b'"version":0', b'"version":-0', 1)
@@ -199,6 +206,8 @@ def errors():
                          (b"f(a,b);" * 6000 + b"(", "groups")):
         problem = refused(request(source), code)
         assert 0 <= problem["byte"] <= len(source)
+    source = "let a:[u64;2]=[[1,2] // 🌱 ]\r\n[0),3];".encode()
+    assert refused(request(source), "groups")["byte"] == source.index(b")")
     for flags in (["--check"], ["file"], ["--width"], ["--width", "039"], ["--width", "241"],
                   ["--width", "4x"], ["--width", "80"] * 2, ["--crlf", "--crlf"]):
         for cmd in commands:

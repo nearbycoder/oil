@@ -110,6 +110,9 @@ Run `bootstrap/tools/oformat/verify.sh` with Python 3. It builds both Linux
 targets, checks their ELF layouts and compares each bootstrap source against
 both plain `ofmt` and `ofmt --edits`. Tests apply edits in an independent
 UTF-16 buffer, check token identity and exercise mixed line endings, Unicode,
-stale guards, malformed requests and limits. Set `QEMU_AARCH64` on x64 or
+stale guards, malformed requests and limits. They reconstruct the
+[native array example](../ofmt/tests/arrays.oil) from compact input and
+check edits around comments in array types and nested reads.
+Set `QEMU_AARCH64` on x64 or
 `QEMU_X86_64` on ARM64 to run both targets and compare binaries from both
 seeds as well as response bytes.

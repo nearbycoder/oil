@@ -191,6 +191,52 @@ def constants():
         canonical(flat, flat.replace(b"= ", b"=\n    ") if size > 40 else flat, narrow)
 
 
+def native_arrays():
+    narrow = ("--width", "40")
+    canonical(b"fn rotate(a:[u64;\n\nN])->[u64;N]{[a[N-1],a[0],a[1],]}",
+              b"fn rotate(a: [u64; N]) -> [u64; N] {\n    [a[N - 1], a[0], a[1],]\n}\n", narrow)
+    canonical(b"fn pick(a:[u64;2])->u64{[[1,2] [0],flip(a) [1],(a) [0]] [(2-1)]}",
+              b"fn pick(a: [u64; 2]) -> u64 {\n    [\n        [1, 2][0],\n"
+              b"        flip(a)[1],\n        (a)[0]\n    ][(2 - 1)]\n}\n", narrow)
+    canonical(b"if[1][0]>0{[1]}else{[2]} [0];while[0][0]>1{break;};match[1][0]{_ {0}}",
+              b"if [1][0] > 0 {\n    [1]\n} else {\n    [2]\n}[0];\n"
+              b"while [0][0] > 1 {\n    break;\n};\nmatch [1][0] {\n    _ {\n        0\n    }\n}\n")
+    # A semicolon nested in an element block still terminates a statement.
+    # The initializer uses ordinary call wrapping, even inside a literal.
+    canonical(b"[if ok{let x=make(first_value,second_value);x}else{0},1]",
+              b"[\n    if ok {\n        let x = make(\n            first_value,\n"
+              b"            second_value\n        );\n        x\n    } else {\n"
+              b"        0\n    },\n    1\n]\n", narrow)
+    canonical(b"let a:[u64 // word\n;\n\nWIDTH]=// values\n[1,// first\n2,]// index\n"
+              b"[WIDTH -// last\n1];next()",
+              b"let a: [\n    u64 // word\n    ; WIDTH\n] = // values\n    [\n"
+              b"        1, // first\n        2,\n    ] // index\n    [\n"
+              b"        WIDTH - // last\n            1\n    ];\nnext()\n", narrow)
+    canonical(b"let a:[u64;// length\n2]=[one(1,2),[3,4] // row\n[0],];"
+              b"print(a // index\n[// first\n0]);",
+              b"let a: [\n    u64; // length\n    2\n] = [\n    one(1, 2),\n"
+              b"    [3, 4] // row\n        [0],\n];\nprint(\n    a // index\n"
+              b"        [ // first\n            0\n        ]\n);\n", narrow)
+    terms = b"FIRST_TERM+SECOND_TERM+THIRD_TERM+FOURTH_TERM"
+    wrapped = b"    FIRST_TERM + SECOND_TERM +\n        THIRD_TERM + FOURTH_TERM\n"
+    canonical(b"let a:[u64;" + terms + b"]=[0];print(a[" + terms + b"])",
+              b"let a: [\n    u64;\n" + wrapped + b"] = [0];\nprint(a[\n" + wrapped + b"])\n", narrow)
+    # Count the full suffix at the exact fit and one byte past it.
+    for size in (40, 41):
+        for left, right in ((b"[", b"]"), (b"f(", b")")):
+            name = b"x" * (size - len(left + b", b" + right + b"[N - 1]"))
+            flat = left + name + b", b" + right + b"[N - 1]\n"
+            split = left + b"\n    " + name + b",\n    b\n" + right + b"[N - 1]\n"
+            canonical(flat, split if size > 40 else flat, narrow)
+    for size in (48, 49):
+        tail = b") -> [u64; N] needs { stdout } {"
+        param = b"x" * (size - len(b"fn f(: u64" + tail)) + b": u64"
+        header = b"fn f(" + param + tail
+        split = b"fn f(\n    " + param + b"\n" + tail
+        body = b"\n    [1]\n}\n"
+        canonical(header + body, (split if size > 48 else header) + body, ("--width", "48"))
+
+
 def integer_bounds():
     # The same spelling can be a type, parameter, function, field or local.
     canonical(b"record Packet(u8:u8 [ 1 ..= 127 ],count:u16,length:u32 [ 0 ..=65535 ]);"
@@ -482,6 +528,7 @@ def formatting():
     modules_and_bindings()
     private_functions()
     constants()
+    native_arrays()
     integer_bounds()
     records()
     labeled_records()

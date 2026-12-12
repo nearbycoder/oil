@@ -167,6 +167,13 @@ with schema `oil.compact.v1` and omit `tokens`.
   would exceed the width, wrap after `=` and then after binary operators
   as needed. Long bounds such as `u64[HEADER..=CAPACITY - WORD]` can
   expand onto indented lines.
+- Keep the type and length together in a short [native array](../../tests/native-arrays/)
+  such as `[u64; WIDTH]`. The semicolon separates the type from the length.
+  Semicolons inside element blocks still end statements. Keep index reads
+  tight after names, calls, blocks and literals, including nested reads
+  such as `[a[0], flip(a)[1]][WIDTH - 1]`. A comment before an index moves
+  the index to an indented continuation. Lengths and indexes use constant
+  expression wrapping. Literal elements use ordinary expression layout.
 - Format nominal records as `record Point(x: u64, y: u64[0..=10], on: bool);`.
   Keep field access tight after any expression, as in `p.x`, `shift(p).y`
   or `Point(1, 2, true).on`. When wrapping a declaration, count its final
@@ -260,13 +267,16 @@ build with shared constants in arithmetic, field ranges and return bounds.
 The [private functions example](../../tests/private-functions/) checks
 that two modules keep their own callbacks and generic helpers. Error
 cases map compact diagnostics back to the original and formatted files,
-including the argument and parameter spans of a private generic call.
+including array length and index errors and the argument and parameter
+spans of private generic calls and mismatched array arguments.
 It also checks generated programs, multi-file model replays and byte-identical
 rebuilds of the compiler and formatter in both modes. Copies stay in memory
 or a temporary directory.
 
 The record tests check typed bindings, constructors, field access and a
-record-valued fold. The [unsigned integer example](tests/unsigned.oil),
+record-valued fold. The [nested array reads](tests/arrays.oil),
+[array window](../../tests/native-arrays/window.oil),
+[unsigned integer example](tests/unsigned.oil),
 [signed widths](../../tests/signed-narrow/samples.oil),
 [typed examples](../../tests/typed/pass/),
 [record updates](../../tests/updates/pass/),

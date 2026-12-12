@@ -72,16 +72,22 @@ fn prefix_minus() -> bool needs { native } {
     }
 }
 
+// A bracket can follow a value (or a type with bounds), or start a
+// literal. In particular, "if [1][0] > 0" starts with a literal.
+fn takes_suffix(i: u64) -> bool needs { native } {
+    let k = kind(i);
+    k == 41 || k == 93 || k == 125 ||
+        (k == 256 && !is_word(i, "if") && !is_word(i, "while") && !is_word(i, "match") &&
+        !propagates(i))
+}
+
 fn requires_space(i: u64, b: u64) -> bool needs { native } {
     let prev = wrap_sub(i, 1);
     let a = kind(prev);
-    let call = b == 40 && a == 256 && !is_word(prev, "if") && !is_word(prev, "while") &&
-        !is_word(prev, "match") && !propagates(prev);
+    let call = b == 40 && a == 256 && takes_suffix(prev);
     let parameters = a == 262 && b == 40 && width(prev) == 1;
-    // Attach bounds to the preceding word. A name such as u8 can also
-    // be a field or a function, so its spelling alone has no layout role.
     let range = a == 260 && source_byte(start_of(i)) != 61;
-    let bounds = (a == 256 && b == 91) || a == 91 || range || b == 260 || b == 93;
+    let bounds = (b == 91 && takes_suffix(prev)) || a == 91 || range || b == 260 || b == 93;
     // Keep separate tokens from merging into !=, <=, ..= or -> in partial input.
     let tight = (a == 33 || a == 46 || a == 261 || (a == 264 && b != 62)) && b != 61 &&
         b != 259;
@@ -110,15 +116,21 @@ fn measure(depth: u64, i: u64, k: u64) -> unit needs { native } {
     if k == 260 {
         set(31, range_end(i))
     };
-    // A const declaration can itself have bounds. Track both contexts
-    // through parentheses without changing ordinary runtime arithmetic.
-    if k == 91 || (depth == 0 && k == 58 && is_word(cell(7), "const")) {
-        add_to(10, 1)
+    // Keep the outer constant context through parentheses and a const's
+    // own bounds. Literal elements, including nested blocks, are runtime
+    // expressions. Only a direct semicolon introduces an array length.
+    if (k == 91 && cell(10) == 0 && takes_suffix(cell(6))) ||
+        (depth == 0 && k == 58 && is_word(cell(7), "const")) {
+        set(10, i)
     };
-    if k == 93 && cell(10) != 0 {
-        set(10, wrap_sub(cell(10), 1))
+    if k == 59 && depth != 0 && kind(opener(depth)) == 91 {
+        set(metadata(i), opener(depth));
+        if cell(10) == 0 {
+            set(10, opener(depth))
+        }
     };
-    if depth == 0 && (k == 59 || k == 123) {
+    if (k == 93 && depth != 0 && cell(10) == opener(depth)) ||
+        (depth == 0 && (k == 59 || k == 123)) {
         set(10, 0)
     };
     if k == 259 {
