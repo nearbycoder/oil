@@ -36,6 +36,12 @@ def normalizations():
         yield (mode, text, ''), ('v' + canonical(mode, text),)
 
 
+    for part in ('C:logs', 'z:stream', '1:test', 'x:/logs', 'a:'):
+        expected = 'v.\\' + part.replace('/', '\\')
+        for prefix in ('./', '.\\', '././', 'dir/../'):
+            yield ('w', prefix + part, ''), (expected,)
+
+
 def joins():
     for mode, choices, lib in [
         ('p', ['', '.', '..', 'a', '../foo', 'a/b/..', 'a/b', '/root', '/', '//',
@@ -53,6 +59,11 @@ def joins():
     yield ('p', '/a', 'x' * 4097), ('e1',)
     yield ('p', 'a' * 4096, 'b' * 4096), ('v' + 'a' * 4096 + '/' + 'b' * 4096,)
     yield ('w', '//s/' + 'y' * 4092, 'x' * 4096), ('v\\\\s\\' + 'y' * 4092 + '\\' + 'x' * 4096,)
+
+
+    yield ('w', 'logs', '../c:today'), ('v.\\c:today',)
+    yield ('w', '', './d:test'), ('v.\\d:test',)
+    yield ('w', 'dir/sub', '../../e:dir/file'), ('v.\\e:dir\\file',)
 
 
 def resolutions():

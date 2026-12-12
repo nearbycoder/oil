@@ -102,8 +102,23 @@ fn path_canonical(text: bytes, windows: bool, layout: u64, work: u64) -> u64 nee
     path_reduce(text, windows, first, work, anchor, anchor, path_has_root(layout / 8192))
 }
 
-fn path_finish(work: u64, width: u64) -> u64 needs { native } {
-    if width == 0 { path_store(work, 46); 1 } else { width }
+// Removing a leading relative component must not turn an opaque name
+// such as "c:log" into a drive-relative operand on the next parse.
+fn path_finish(work: u64, width: u64, guard_drive: bool) -> u64 needs { native } {
+    if width == 0 {
+        path_store(work, 46);
+        1
+    } else {
+        if guard_drive && width >= 2 && cell(wrap_add(work, 1)) == 58 {
+            for j in range(width) {
+                let pos = wrap_add(work, wrap_sub(wrap_sub(width, 1), j));
+                path_store(wrap_add(pos, 2), cell(pos))
+            };
+            path_store(work, 46);
+            path_store(wrap_add(work, 1), 92);
+            wrap_add(width, 2)
+        } else { width }
+    }
 }
 
 fn path_normalize(text: bytes, windows: bool, work: u64, start: u64, capacity: u64) -> result needs { native } {
@@ -113,7 +128,7 @@ fn path_normalize(text: bytes, windows: bool, work: u64, start: u64, capacity: u
         match path_layout(text, windows) {
             ok(layout) {
                 let width = path_canonical(text, windows, layout, work);
-                path_deliver(work, path_finish(work, width), start, capacity)
+                path_deliver(work, path_finish(work, width, windows && layout == 0), start, capacity)
             }
             err(code) { err(code) }
         }

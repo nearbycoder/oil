@@ -40,7 +40,7 @@ fn path_merge(left: bytes, right: bytes, windows: bool, work: u64, start: u64, c
                             err(5)
                         } else {
                             let width = path_join_stage(left, right, windows, a, b, work);
-                            path_deliver(work, path_finish(work, width), start, capacity)
+                            path_deliver(work, path_finish(work, width, windows && a == 0 && b == 0), start, capacity)
                         }
                     }
                     err(code) { err(code) }

@@ -87,7 +87,10 @@ Normalization merges separators, removes `.`, cancels a name with the
 following `..` and discards parent steps above a root. An unmatched
 parent survives in a relative path. An empty relative path becomes
 `.`, a drive alone stays `C:`, and a bare UNC volume gains its root
-separator. An output of 4097 cells covers every supported single input.
+separator. On Windows, if removing components would expose a drive-like
+name at the start of a relative path, the output keeps a leading `.\`.
+For example, `logs/../c:today` becomes `.\c:today`.
+An output of 4097 cells covers every supported single input.
 
 ## Joining
 
