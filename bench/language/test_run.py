@@ -37,6 +37,18 @@ class Benchmark(unittest.TestCase):
             )
             self.assertEqual(case.arguments("linux-arm64")[1:-4], list(case.files))
 
+    def test_order_reverses_only_whole_functions_and_paths(self):
+        for original in self.cases.values():
+            changed = original.with_reverse_order().forward
+            self.assertEqual(list(changed.files), list(reversed(original.files)))
+            self.assertEqual(changed.stdout, original.stdout)
+            for path, data in original.files.items():
+                self.assertEqual(
+                    changed.files[path], b"".join(reversed(data.splitlines(keepends=True)))
+                )
+            self.assertTrue(next(iter(changed.files.values())).startswith(b"fn main()"))
+            self.assertEqual(changed.with_reverse_order().forward.files, original.files)
+
     def test_pinned_seed_must_match_manifest(self):
         with (
             patch.object(run, "baseline", side_effect=[b"wrong", b"bad  seeds/oil-linux-x64\n"]),
@@ -141,6 +153,25 @@ class Benchmark(unittest.TestCase):
         for row in report["results"]:
             self.assertEqual(row["before"]["output_sha256"], row["after"]["output_sha256"])
         subprocess.run([*command, "--check", saved], timeout=60, check=True)
+
+        command = [sys.executable, "-B", run.__file__, "--compare-order"]
+        saved.write_bytes(
+            subprocess.check_output([*command, "--runs", "1", "--warmups", "0"], timeout=60)
+        )
+        report = json.loads(saved.read_bytes())
+        self.assertEqual(report["schema"], "oil.order.v1")
+        self.assertEqual(report["compilers"]["before"], report["compilers"]["after"])
+        for row in report["results"]:
+            self.assertNotEqual(row["input_sha256"], row["forward_input_sha256"])
+            if row["files"] > 1:
+                self.assertEqual(row["forward_args"][1], "main.oil")
+                self.assertNotEqual(row["args"], row["forward_args"])
+        subprocess.run([*command, "--check", saved], timeout=60, check=True)
+        report["results"][0]["forward_input_sha256"] = "wrong"
+        saved.write_text(json.dumps(report))
+        failed = subprocess.run([*command, "--check", saved], timeout=60, capture_output=True)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn(b"report differs", failed.stderr)
 
 
 if __name__ == "__main__":

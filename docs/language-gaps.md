@@ -20,7 +20,7 @@ the count measures consistency alone.
 | 4. Effects | [Two services](../bootstrap/tests/services/), [first-success races](../bootstrap/lib/effect/) and [cooperative workers](../bootstrap/examples/workers/) | Cancel a blocked operation without stopping unrelated tasks. Blocking I/O can still stall the scheduler. |
 | 5. Platforms | [Wasm](../bootstrap/targets/wasm/) resolves forward calls, [Windows](../bootstrap/targets/windows/) reuses local slots and [macOS](../bootstrap/targets/macos/) supports more byte I/O | Run the same CLI on physical Windows and macOS hosts. Wine and Mach-O validation cover different parts of that test. |
 | 6. Developer tools | [Locked offline packages](../bootstrap/tools/opack/), [rename plans](../bootstrap/tools/oindex/), formatting, linting and API documentation | Feed the same resolved project to the checker and editor, with cached incremental updates. |
-| 7. Performance | [Compiler scaling](../bench/language/), [scalar code generation](../bootstrap/tests/optim/) and [tool comparisons](../bench/README.md) | Time forward-ordered projects and real-world rebuilds in addition to the four dependency-first fixtures. |
+| 7. Performance | [Compiler scaling](../bench/language/), [scalar code generation](../bootstrap/tests/optim/) and [tool comparisons](../bench/README.md) | Reduce the [19.5% to 24.7% time cost](../bench/language/#declaration-order) of putting callers first and measure real-world rebuilds. |
 
 ## Two compilers, different contracts
 

@@ -22,8 +22,10 @@ The self-contained ojq executable shrank by 76,349 bytes and still weighs
 file size alone understates its installation cost. The x64 compiler seed
 grew by 12,392 bytes as it gained imports, call ordering and type checks.
 [Generated programs](language/) compiled in 4.1% to 6.3% less time across
-eight dependency-first builds. Time the new graph traversal separately
-before projecting that result onto arbitrary source orders.
+eight dependency-first builds. With the new compiler alone,
+[putting callers first](language/#declaration-order) raised median
+build times by 19.5% to 24.7%. Reducing that overhead without penalizing
+already ordered inputs is the next compiler performance target.
 
 ## Input delivery
 

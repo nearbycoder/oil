@@ -138,6 +138,8 @@ inputs, sample spread, output checks and hardware.
 
 The [compiler scaling study](bench/language/) measured 4.1% to 6.3% shorter
 median builds on four dependency-first programs targeting x64 and ARM64.
+With the new compiler alone, [putting callers first](bench/language/#declaration-order)
+took 19.5% to 24.7% longer than putting dependencies first.
 The x64 seed grew from 151,140 to 163,532 bytes.
 
 In an earlier [compiler study](bench/selfhost.md), the self-hosted compiler

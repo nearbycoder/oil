@@ -1,4 +1,6 @@
-"""Deterministic Oil programs accepted by the original declaration-order seed."""
+"""Deterministic Oil programs with one complete function declaration per line."""
+
+from __future__ import annotations
 
 from dataclasses import dataclass
 
@@ -8,6 +10,19 @@ class Case:
     name: str
     files: dict[str, bytes]
     stdout: bytes
+    forward: Case | None = None
+
+    def with_reverse_order(self):
+        # Keep each declaration and its file intact. Reverse file order in
+        # argv and declaration order in each file to put main first.
+        files = {}
+        for name in reversed(self.files):
+            lines = self.files[name].splitlines(keepends=True)
+            if not all(line.startswith(b"fn ") and line.endswith(b"}\n") for line in lines):
+                raise ValueError("expected one generated function per line")
+            files[name] = b"".join(reversed(lines))
+        forward = Case(self.name + "-forward", files, self.stdout)
+        return Case(self.name, self.files, self.stdout, forward)
 
     def arguments(self, target):
         return ["build", *self.files, "-o", "image", "--target", target]

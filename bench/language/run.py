@@ -1,4 +1,4 @@
-"""Compare two self-hosted Oil compilers on four generated workloads, offline."""
+"""Compare compiler versions or source order on four generated Oil workloads offline."""
 
 import argparse
 import hashlib
@@ -86,10 +86,13 @@ def schedule(cases, rounds):
 
 
 def prepare(work, cases):
-    for name, case in cases.items():
-        (work / name).mkdir()
-        for path, data in case.files.items():
-            (work / name / path).write_bytes(data)
+    for case in cases.values():
+        for inputs in (case, case.forward):
+            if inputs is None:
+                continue
+            (work / inputs.name).mkdir()
+            for path, data in inputs.files.items():
+                (work / inputs.name / path).write_bytes(data)
 
 
 def invoke(compiler_path, directory, case, target):
@@ -132,13 +135,16 @@ def builds(work, cases, runners, order):
         for job in jobs:
             name, target, side = job.split("/")
             case = cases[name]
-            elapsed, image = invoke(work / side, work / name, case, target)
+            if side == "after" and case.forward:
+                case = case.forward
+            directory = work / case.name
+            elapsed, image = invoke(work / side, directory, case, target)
             if job not in images:
-                execute(work / name, runners[target], target, case, image)
+                execute(directory, runners[target], target, case, image)
                 images[job] = image
             elif image != images[job]:
                 raise ValueError(f"non-deterministic executable from {job}")
-            (work / name / "image").unlink()
+            (directory / "image").unlink()
             samples.setdefault(job, []).append(elapsed)
     return samples, images
 
@@ -159,6 +165,11 @@ def summary(samples, image, runs, warmups):
 
 
 def report(cases, compilers, environment, samples, images, runs, warmups):
+    ordering = any(case.forward for case in cases.values())
+    if ordering and (
+        not all(case.forward for case in cases.values()) or compilers["before"] != compilers["after"]
+    ):
+        raise ValueError("source order comparison requires one compiler and paired fixtures")
     rows = []
     for name, case in cases.items():
         source = b"\n".join(case.files.values())
@@ -173,6 +184,9 @@ def report(cases, compilers, environment, samples, images, runs, warmups):
                 "functions": source.count(b"fn "),
                 "stdout": case.stdout.decode(),
             }
+            if case.forward:
+                row["forward_args"] = case.forward.arguments(target)
+                row["forward_input_sha256"] = sha(b"\n".join(case.forward.files.values()))
             for side in SIDES:
                 key = f"{name}/{target}/{side}"
                 row[side] = summary(samples[key], images[key], runs, warmups)
@@ -181,7 +195,7 @@ def report(cases, compilers, environment, samples, images, runs, warmups):
             row["bytes_delta"] = after["output_bytes"] - before["output_bytes"]
             rows.append(row)
     return {
-        "schema": "oil.language.v1",
+        "schema": "oil.order.v1" if ordering else "oil.language.v1",
         "environment": environment,
         "compilers": compilers,
         "clock": "perf_counter_ns",
@@ -267,14 +281,24 @@ def main():
     parser.add_argument("--warmups", type=int, default=2, help="warmup rounds (default 2)")
     parser.add_argument("--core", type=int, help="logical CPU (default first allowed)")
     parser.add_argument("--check", type=Path, help="verify a saved report with one build per job")
+    parser.add_argument("--compare-order", action="store_true",
+                        help="compare dependencies first vs callers first using the checkout seed")
     args = parser.parse_args()
+    if args.compare_order and (args.before or args.after):
+        parser.error("--compare-order always uses the same checked-out compiler")
     if platform.system() != "Linux" or HOST is None:
         parser.error("requires Linux x64 or ARM64")
     runners = {target: runner(target, HOST) for target in MACHINES}
     with tempfile.TemporaryDirectory(prefix="oil-language-") as tmp:
         work = Path(tmp)
-        compilers = {side: compiler(work, HOST, side, getattr(args, side)) for side in SIDES}
         cases = {case.name: case for case in generate()}
+        if args.compare_order:
+            info = compiler(work, HOST, "after", None)
+            (work / "before").hardlink_to(work / "after")
+            compilers = dict.fromkeys(SIDES, info)
+            cases = {name: case.with_reverse_order() for name, case in cases.items()}
+        else:
+            compilers = {side: compiler(work, HOST, side, getattr(args, side)) for side in SIDES}
         prepare(work, cases)
         if args.check:
             verify(work, cases, compilers, runners, json.loads(args.check.read_text()), HOST)

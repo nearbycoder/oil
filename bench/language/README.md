@@ -37,6 +37,47 @@ at the revision linked above and pass the saved JSON path to `--check`.
 The runner validates source, compiler, program and sample integrity.
 Replays do not require identical wall times.
 
+## Declaration order
+
+The [order study](order.json) uses the same x64 seed from
+[0a601d1](https://github.com/nearbycoder/oil/tree/0a601d12e49d5dbe08aec7f9464b38ed13d37e15)
+for both sides. It reverses whole function declarations within each
+fixture and reverses input file order for the 33-file project. The
+caller-first programs start with `main`. Each CPU label identifies the
+output target. All builds ran on the same x64 host and core as the
+compiler comparison, with 31 timed rounds after two warmups.
+
+| Program | Target | Callees first (ms) | Callers first (ms) | Change in time |
+|---|---|---:|---:|---:|
+| `many_functions` | linux-x64 | 20.693 | 24.870 | +20.2% |
+| `many_functions` | linux-arm64 | 22.744 | 27.183 | +19.5% |
+| `fanout` | linux-x64 | 17.220 | 21.354 | +24.0% |
+| `fanout` | linux-arm64 | 18.084 | 22.191 | +22.7% |
+| `deep_chain` | linux-x64 | 14.874 | 18.546 | +24.7% |
+| `deep_chain` | linux-arm64 | 15.555 | 19.212 | +23.5% |
+| `repeated_files` | linux-x64 | 14.704 | 17.879 | +21.6% |
+| `repeated_files` | linux-arm64 | 15.340 | 18.392 | +19.9% |
+
+Executable sizes and observed program outputs stayed the same. Function
+layout changed the executable hashes for `many_functions` and
+`repeated_files`. The current compiler builds the dependency graph only
+when needed. The timing difference includes changes in declaration order,
+lookup and layout, so it cannot be attributed to a single function.
+
+Use these commands for a new run. The comparison requires only the
+current seed and the matching emulator. No earlier compiler is used.
+
+```sh
+python3 bench/language/run.py --compare-order --core 19 > order-local.json
+python3 bench/language/run.py --compare-order --check order-local.json
+```
+
+The `oil.order.v1` report uses `before` for callees first and `after`
+for callers first. `forward_args` and `forward_input_sha256` identify
+the reordered inputs. Both columns must use the same compiler digest.
+The ratio `speedup` divides the median with callees first by the median
+with callers first. The table shows the percentage change in time.
+
 ## Reproduce offline
 
 Use a Linux x64 or ARM64 host, Python 3.11 or later, an executable temporary
@@ -75,7 +116,7 @@ python3 bench/language/run.py --before ./old-oil --after ./new-oil --check custo
 
 ## Programs
 
-The inputs place callees before callers so both seeds accept the same bytes.
+The default inputs place callees before callers so both seeds accept the same bytes.
 Counts include `main` and exclude builtins. Each program must exit zero, keep
 stderr empty and print exactly the decimal value shown plus one newline.
 
