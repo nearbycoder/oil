@@ -178,15 +178,11 @@ The Linux compiler's [`--must-use`](../../tests/must-use/) check runs
 during `check` or `build`. The separate `oguard` report provides a first
 read and an uncovered exit, and can report several bindings in one body.
 The compiler's `--all` mode reports one issue per independent body.
-Two other differences are covered by regression tests.
-
-* Both checks narrow a direct enum constructor to the known variant.
-  `oguard` also remembers the variant through immutable aliases. For
-  named enum locals, the compiler considers every variant, including
-  paths through a wildcard.
-* The compiler can prove numeric bounds for expressions such as
-  `range(1 + 1)`. The worker treats arithmetic in the loop header as
-  unknown, so it can report a possible empty iteration there.
+Both checks narrow a direct enum constructor to the known variant
+and remember that variant through immutable aliases, including paths
+through a wildcard. The compiler can prove numeric bounds for expressions
+such as `range(1 + 1)`. The worker treats arithmetic in the loop header as
+unknown, so it can report a possible empty iteration there.
 
 ## Verification
 

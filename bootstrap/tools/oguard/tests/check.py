@@ -385,6 +385,9 @@ fn valid(r:result)->bool{match r{ok(v){true}err(e){false}}}
         "fn active(p:result,n:u64[1..=4])->unit{for i in range(n){use(p)}}",
         "fn direct(p:result)->unit{match E.A(true){E.A(x){use(p)}_{}}}",
         "fn selected(p:result)->unit{match ((E.B(true))){E.A(x){}_{use(p)}}}",
+        "fn alias(d:result)->unit{let e=E.A(true);match e{E.A(x){use(d)}_{}}}",
+        "fn chain(p:result)->unit{let a=E.B(true);let b=a;match b{E.A(x){}_{use(p)}}}",
+        "fn dropped(@p:result)->unit{let a=E.B(true);let b=a;match b{E.A(x){use(p)}_{}}}",
         "fn omitted(@p:result)->unit{match E.A(true){E.A(x){}_{use(p)}}}",
         "fn guarded(p:result)->unit{match E.A(true){E.A(x) if valid(p){}_{}}}",
         "fn jump(e:E)->unit{for i in range(1){let @a=err(1);match e{E.A(x){use(a)}_{continue}}}}",
@@ -401,14 +404,13 @@ fn valid(r:result)->bool{match r{ok(v){true}err(e){false}}}
     print(f"{len(examples)} nested arms, transfers and shadowed names matched --must-use")
 
     source = header + """
-fn alias(d:result)->unit{let e=E.A(true);match e{E.A(x){use(d)}_{}}}
 fn interval(i:result)->unit{for j in range(1+1){use(i)}}
 fn multiple(first:result,second:result)->unit{}
 fn main()->unit{}
 """
     compare_native("differences", source,
                    [source.index(s) for s in ("i:result", "first:result", "second:result")],
-                   [source.index(s) for s in ("d:result", "first:result")])
+                   [source.index("first:result")])
 
 
 def constant_ranges():
