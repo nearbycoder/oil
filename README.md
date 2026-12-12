@@ -129,7 +129,15 @@ The pure call prints `128`. The native simulation prints `96`. The host assertio
 
 ## Working with an agent
 
-Start with `oil describe` for JSON containing the vocabulary and the [writing guide](llms.txt). Pass source to `oil check - --json` to get a diagnostic or a list of signatures, effects, calls and dependency hashes. Use `oil serve` for repeated edits. These two requests should report 0 then 1 reused definitions.
+For the self-hosted Linux compiler, start with the [seed guide](llms.txt) and
+[machine-readable signatures](bootstrap/agent/builtins.json). Run
+`bootstrap/seeds/oil-linux-x64 check --json main.oil` on x64. Read the
+[agent review](docs/agent-review.md) for the current limitations and experiments.
+
+For the **reference compiler**, `target/release/oil describe` returns its own
+[guide](llms-reference.txt) and vocabulary. Use `target/release/oil check - --json`
+for signatures, effects, calls and dependency hashes. These two reference
+requests should report 0 then 1 reused definitions.
 
 ```sh
 ./target/release/oil serve <<'EOF'
@@ -146,7 +154,7 @@ The [interactive benchmark graphs](https://nearbycoder.github.io/oil/#benchmarks
 open on five [self-hosted Oil commands](bootstrap/tools/). Across three
 31-round runs on Linux x64, Oil recorded lower median wall time in
 all 33 comparisons with Blood and all 33 with native commands. Oil
-finished sooner in 1,014 of 1,023 paired rounds against Blood and 1,012
+finished sooner in 989 of 1,023 paired rounds against Blood and 996
 against native commands. These measurements cover 11 fixed workloads on
 one machine. **Behind Blood** and **Behind native** filter the graphs and CSV.
 
