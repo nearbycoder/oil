@@ -235,6 +235,8 @@ def command_cases(modern):
         yield [*flags.split(), pattern], "cat 猫cat CAT\nΣ ς σ\nA.b aXb\nK k\n".encode()
     yield ["--files", "--sort=path", "--type-add", "src:include:rust,py", "-tsrc", "repo"], sample
     yield ["--files", "--type-clear=rust", "--type-add=rust:*.TXT", "-trust", "repo"], sample
+    for mode in ("", "-o", "-b", "-I", "-N", "-C1", "-v"):
+        yield ["--vimgrep", *mode.split(), "a|t"], sample
     for flag in ("", "--binary", "-uuu", "-a"):
         for mode in ("-n", "-c", "-q", "-l", "--files-without-match", "--count-matches"):
             yield [*flag.split(), mode, "foo", "binary"], sample

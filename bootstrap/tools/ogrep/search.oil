@@ -238,7 +238,11 @@ fn hit(path: bytes, start: u64, pos: u64, length: u64, render: u64) -> unit need
     set(36, wrap_add(cell(36), 1));
     if render != 0 {
         prefix(path, render == 1, true, pos, pos);
-        output(wrap_add(start, pos), length, false)
+        if cell(199) == 1 && cell(6) == 0 {
+            output(start, cell(206), cell(207) == 1)
+        } else {
+            output(wrap_add(start, pos), length, false)
+        }
     }
 }
 
@@ -337,6 +341,10 @@ fn regular_matches(path: bytes, start: u64, size: u64, terminated: bool, render:
 fn inspect(path: bytes, start: u64, size: u64, terminated: bool, render: u64) -> unit needs { native, stdout } {
     set(36, 0);
     set(44, 0);
+    if cell(199) == 1 {
+        set(206, size);
+        set(207, if terminated { 1 } else { 0 })
+    };
     let cr = terminated && cell(13) == 1 && size > 0 && packed_get(wrap_sub(wrap_add(start, size), 1)) == 13;
     let width = if cr { wrap_sub(size, 1) } else { size };
     if cell(77) == 1 {
@@ -369,7 +377,7 @@ fn context_row(path: bytes, start: u64, size: u64, terminated: bool, selected: b
         field(193);
         ending()
     };
-    if col != 0 && cell(6) == 1 {
+    if col != 0 && (cell(6) == 1 || cell(199) == 1) {
         // Replay only the visible -o spans, in their original record order.
         inspect(path, start, size, terminated, if selected { 1 } else { 2 })
     } else {
@@ -417,7 +425,7 @@ fn record(path: bytes, start: u64, size: u64, terminated: bool, tag: u64) -> uni
         // Passthru turns trailing records into plain context at -m.
         // Explicit -A still highlights hits in the final context window.
         if keep_matching || cell(2) == 1 {
-            let render = if !groups && cell(6) == 1 && show_lines() && (cell(2) == 0 || passthru()) {
+            let render = if !groups && (cell(6) == 1 || cell(199) == 1) && show_lines() && (cell(2) == 0 || passthru()) {
                 if cell(2) == 0 && !limit { 1 } else { 2 }
             } else {
                 0
@@ -450,7 +458,7 @@ fn record(path: bytes, start: u64, size: u64, terminated: bool, tag: u64) -> uni
             set(53, sat_sub(cell(53), 1))
         }
     } else {
-        if (selected || passthru()) && show_lines() && (cell(6) == 0 || !matching) {
+        if (selected || passthru()) && show_lines() && ((cell(6) == 0 && cell(199) == 0) || !matching) {
             prefix(path, selected, matching, cell(37), 0);
             output(start, size, terminated)
         }

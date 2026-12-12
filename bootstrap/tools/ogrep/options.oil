@@ -173,6 +173,14 @@ fn switch(c: u64, word: bytes, index: u64) -> unit needs { native } {
     if equal(word, "--heading") { flag(196, 1) };
     if equal(word, "--no-heading") { flag(196, 0) };
     if equal(word, "--type-list") { flag(205, 1) };
+    if equal(word, "--vimgrep") {
+        flag(199, 1);
+        set(3, 1);
+        set(5, 1);
+        set(11, 1);
+        set(76, 1);
+        set(196, 0)
+    };
     if c == 70 || equal(word, "--fixed-strings") { flag(75, 1) };
     if equal(word, "--no-fixed-strings") { flag(75, 0) };
     if equal(word, "--no-unicode") { flag(88, 1) };
