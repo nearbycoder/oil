@@ -3511,6 +3511,8 @@ fn header() -> unit needs { native, args, stdout } {
         // body or ordering restart must never leave a candidate behind.
         put(root, 13, 0)
     };
+    // The root is never a call. Its operand row stages a fallback copy.
+    if cell(1718784) != 0 { set(argument_origins(), 0) };
     prologue();
     block(ret)
 }
@@ -4900,7 +4902,8 @@ fn overlapping_write(name: u64) -> bool needs { native } {
     } else {
         let c = getn(args, 2);
         let unknown = 18446744073709551615;
-        (is_at(name, "packed_copy") && (b == unknown || span_fits(b, c, 33554432)) && overlaps_loan(a, c)) ||
+        // A symbolic source is still unknown for the direct writer check.
+        (is_at(name, "packed_copy") && (b >= 4294967296 || span_fits(b, c, 33554432)) && overlaps_loan(a, c)) ||
         (is_at(name, "packed_remove") && overlaps_loan(a, b) &&
             (c == unknown || (c <= 33554176 && (add(c, 256) <= a || add(a, b) <= c)))) ||
         ((is_at(name, "packed_dir_read") || is_at(name, "packed_dir_read_at") ||
@@ -4943,13 +4946,14 @@ fn span_operand(t: u64) -> u64 needs { native } {
     }
 }
 
-// The four stores have a fixed width and no data-dependent transfer
-// length. Only a successful byte value can witness a byte store.
+// Kinds 1..4 have fixed widths. A copy needs three scalar operands.
 fn store_kind(name: u64) -> u64 needs { native } {
     if is_at(name, "packed_set") { 1 } else {
         if is_at(name, "packed_put_word") { 2 } else {
             if is_at(name, "put_cell") { 3 } else {
-                if is_at(name, "slice_put") { 4 } else { 0 }
+                if is_at(name, "slice_put") { 4 } else {
+                    if is_at(name, "packed_copy") { 5 } else { 0 }
+                }
             }
         }
     }
@@ -4998,6 +5002,23 @@ fn remember_store(kind: u64, dest: u64, view: u64, value: u64) -> unit needs { n
     }
 }
 
+// Keep the first possible copy without displacing a fixed-width store.
+// The root operand row survives nested calls. The count fits
+// above the kind byte: at most 16 parameters and a 32-bit addend. Check
+// both minimum extents before packing, excluding unknowns and empty copies.
+fn remember_copy(dest: u64, source: u64, count: u64) -> unit needs { native } {
+    let row = 1942000;
+    let n = count & 4294967295;
+    let minimum = if n == 0 { 1 } else { n };
+    if cell(1721029) == 0 && cell(row) == 0 && count != 0 &&
+        span_fits(dest & 4294967295, minimum, 33554432) &&
+        span_fits(source & 4294967295, minimum, 33554432) && straight_store() {
+        set(row, 5 | mul(count, 256));
+        put(row, 1, dest);
+        put(row, 2, source)
+    }
+}
+
 // Substitute a scalar only within the small workspace domain. Neither
 // an unknown operand nor an out-of-range literal can wrap into a proof.
 fn store_address(args: u64, dest: u64) -> u64 needs { native } {
@@ -5012,7 +5033,7 @@ fn store_address(args: u64, dest: u64) -> u64 needs { native } {
 // Lexical loans are already live. Parameter loans begin together here,
 // after all arguments, even when the borrowed argument came first.
 fn store_overlap(d: u64, args: u64, start: u64, count: u64) -> bool needs { native } {
-    span_fits(start, count, 33554432) && (overlaps_loan(start, count) ||
+    count != 0 && span_fits(start, count, 33554432) && (overlaps_loan(start, count) ||
         (fold i in range(f(4)) with digits = getn(d, 2) {
             let j = sub(f(4), add(i, 1));
             let view = getn(args, j);
@@ -5032,7 +5053,9 @@ fn helper_write(d: u64) -> bool needs { native } {
     if d < fnbase(cell(29)) {
         if cell(1721029) == 0 {
             let kind = store_kind(f(2));
-            if kind != 0 {
+            if kind == 5 {
+                remember_copy(cell(args), getn(args, 1), getn(args, 2))
+            } else { if kind != 0 {
                 let index = if kind == 4 { 1 } else { 0 };
                 let byte = (kind == 1 || kind == 4) && cell(18) > 255;
                 remember_store(kind, getn(args, index), if kind == 4 { cell(args) } else { 0 },
@@ -5040,26 +5063,33 @@ fn helper_write(d: u64) -> bool needs { native } {
             } else {
                 // A direct terminating primitive can bypass later stores.
                 if call_summary(d) == 16 { set(1721029, 255) }
-            }
+            } }
         };
         false
     } else {
         let row = loan_pairs(d);
         if cell(1718788) == 0 || d < cell(1718788) || (cell(row) & 255) == 0 { false } else {
             let kind = cell(row) & 255;
-            let param = cell(row) / 256;
-            let value = if param == 0 { 0 } else { getn(args, sub(param, 1)) };
             let dest = store_address(args, getn(row, 1));
             let saved = getn(row, 2);
-            let view = if saved != 0 && (saved & 4294967295) == 0 {
-                getn(args, sub(saved / 4294967296, 1))
-            } else { saved };
-            remember_store(kind, dest, view, value);
-            value <= 255 && dest < 33554432 && (if kind == 4 {
-                dest < (view & 4294967295) && store_overlap(d, args, add(view / 4294967296, dest), 1)
+            let operand = cell(row) / 256;
+            if kind == 5 {
+                let source = store_address(args, saved);
+                let count = store_address(args, operand);
+                remember_copy(dest, source, count);
+                span_fits(source, count, 33554432) && store_overlap(d, args, dest, count)
             } else {
-                store_overlap(d, args, if kind == 3 { mul(dest, 8) } else { dest }, if kind == 1 { 1 } else { 8 })
-            })
+                let value = if operand == 0 { 0 } else { getn(args, sub(operand, 1)) };
+                let view = if saved != 0 && (saved & 4294967295) == 0 {
+                    getn(args, sub(saved / 4294967296, 1))
+                } else { saved };
+                remember_store(kind, dest, view, value);
+                value <= 255 && dest < 33554432 && (if kind == 4 {
+                    dest < (view & 4294967295) && store_overlap(d, args, add(view / 4294967296, dest), 1)
+                } else {
+                    store_overlap(d, args, if kind == 3 { mul(dest, 8) } else { dest }, if kind == 1 { 1 } else { 8 })
+                })
+            }
         }
     }
 }
@@ -6622,6 +6652,10 @@ fn finish_body() -> unit needs { native, args, stdout } {
         save(9, f(13));
         save(10, f(14));
         save(11, f(15))
+    };
+    // Publish a copy only if neither a pair nor a fixed store used the row.
+    if cell(1718784) != 0 && (f(9) | f(10) | f(11)) == 0 && cell(argument_origins()) != 0 {
+        for i in range(3) { save(add(9, i), getn(argument_origins(), i)) }
     };
     if cell(9) != ret { reject_body("return type mismatch", wrap_sub(pos(name), 10000)) } else {
         if integer_type(ret) && !fits_bounds(cell(wrap_add(root, 6)), cell(wrap_add(root, 7))) {
