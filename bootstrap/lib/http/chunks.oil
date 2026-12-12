@@ -4,13 +4,7 @@
 fn http_set_chunk_size(req: u64, start: u64, n: u64) -> unit needs { native } {
     match http_number(http_pack(start, n), true) {
         ok(size) {
-            if size == 0 { http_put(req, 6, 7) } else {
-                let room = wrap_sub(http_get(req, 3), http_get(req, 20));
-                if size > room { http_fail(req, 9) } else {
-                    http_put(req, 19, size);
-                    http_put(req, 6, 4)
-                }
-            }
+            if size == 0 { http_put(req, 6, 7) } else { http_payload_size(req, size) }
         }
         err(code) { http_fail(req, 16) }
     }

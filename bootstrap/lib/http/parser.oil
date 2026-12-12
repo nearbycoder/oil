@@ -1,10 +1,39 @@
-// Modes in slot 6 are 0 request line, 1 headers, 2 fixed data,
+// Require the space after the three status digits even when the reason
+// phrase is empty. Keep the phrase verbatim, including any extra spaces.
+fn http_status_line(req: u64, start: u64, n: u64) -> unit needs { native } {
+    if n < 13 || !http_matches(start, 9, "HTTP/1.1 ", false) || http_byte(start, 12) != 32 {
+        http_fail(req, 27)
+    } else {
+        let reason = wrap_add(start, 13);
+        let size = wrap_sub(n, 13);
+        match http_number(http_pack(wrap_add(start, 9), 3), false) {
+            ok(status) {
+                if status < 100 || status > 599 || !http_clean_value(reason, size) {
+                    http_fail(req, 27)
+                } else {
+                    if status == 101 { http_fail(req, 10) } else {
+                        http_put(req, 27, status);
+                        http_put(req, 28, http_pack(reason, size));
+                        http_put(req, 6, 1)
+                    }
+                }
+            }
+            err(code) { http_fail(req, 27) }
+        }
+    }
+}
+
+// Modes in slot 6 are 0 start line, 1 headers, 2 fixed or EOF data,
 // 3 chunk size, 4 chunk data, 5..6 chunk CRLF, 7 trailers,
 // 8 complete, 9 failed. Slot 7 counts accepted wire bytes, 8 and 9
 // track metadata usage and the next line start. Slot 10 is page-local.
 fn http_line(req: u64, start: u64, n: u64) -> unit needs { native } {
     let mode = http_get(req, 6);
-    if mode == 0 { http_request_line(req, start, n) } else {
+    if mode == 0 {
+        if http_get(req, 26) == 0 { http_request_line(req, start, n) } else {
+            http_status_line(req, start, n)
+        }
+    } else {
         if mode == 1 {
             if n == 0 { http_begin_content(req) } else {
                 http_field_line(req, start, n, false)
@@ -37,18 +66,25 @@ fn http_metadata_byte(req: u64, c: u64) -> unit needs { native } {
 }
 
 // Length and destination bounds are established by the framing check.
-// Copy only this message's bytes, even when another request follows.
+// Copy only this message's bytes, even when another message follows.
+// For EOF framing, slot 19 counts free space. Filling the last byte
+// succeeds, but a subsequent byte is a sticky error at that offset.
 fn http_content_segment(req: u64, start: u64, size: u64) -> u64 needs { native } {
     let remaining = http_get(req, 19);
-    let count = if remaining < size { remaining } else { size };
-    let used = http_get(req, 20);
-    let copied = packed_copy(wrap_add(http_get(req, 5), used), start, count);
-    http_put(req, 20, wrap_add(used, copied));
-    http_put(req, 19, wrap_sub(remaining, copied));
-    if remaining == copied {
-        http_put(req, 6, if http_get(req, 6) == 4 { 5 } else { 8 })
-    };
-    copied
+    if remaining == 0 {
+        http_fail(req, if http_get(req, 27) == 205 { 8 } else { 9 });
+        0
+    } else {
+        let count = if remaining < size { remaining } else { size };
+        let used = http_get(req, 20);
+        let copied = packed_copy(wrap_add(http_get(req, 5), used), start, count);
+        http_put(req, 20, wrap_add(used, copied));
+        http_put(req, 19, wrap_sub(remaining, copied));
+        if remaining == copied && http_get(req, 17) != 3 {
+            http_put(req, 6, if http_get(req, 6) == 4 { 5 } else { 8 })
+        };
+        copied
+    }
 }
 
 fn http_consume(req: u64, start: u64, size: u64) -> unit needs { native } {
@@ -76,7 +112,9 @@ fn http_feed(req: u64, start: u64, size: u64, final: bool) -> result needs { nat
     if !http_request_valid(req) || !http_request_separate(req, start, size) { err(1) } else {
         if http_get(req, 6) == 8 { err(2) } else {
             http_consume(req, start, size);
-            if final && http_get(req, 6) < 8 { http_fail(req, 15) };
+            if final && http_get(req, 6) < 8 {
+                if http_get(req, 17) == 3 { http_put(req, 6, 8) } else { http_fail(req, 15) }
+            };
             if http_get(req, 6) == 9 { err(http_get(req, 22) & 255) } else {
                 ok(http_get(req, 10) & 67108863)
             }

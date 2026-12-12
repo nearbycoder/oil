@@ -1,0 +1,41 @@
+// Read replies produced by the server helpers a byte at a time from
+// their original, separate output allocation.
+fn roundtrip_wire(reader: u64, wire: u64, head: bool, status: u64) -> unit needs { native } {
+    let init = value(http_reply_init(reader, 16, 1024, 16, head));
+    for i in range(http_size(wire)) {
+        require_true(!http_ready(reader));
+        expect(value(http_feed(reader, wrap_add(http_start(wire), i), 1, false)), 1)
+    };
+    expect(value(http_reply_status(reader)), status);
+    reject(http_query_value(reader, "a", 5000, 16, false), 2);
+    reject(http_preconditions(reader, 0, 0), 2);
+    reject(http_encoding_quality(reader, 0), 2);
+    reject(http_retrieval_begin(reader, 0, 512, false, 0, 0, 0, false), 2)
+}
+
+fn main() -> unit needs { native } {
+    let req = 0;
+    let out = 128;
+    let reader = 256;
+    let data = fixture(4096, "0123456789");
+    let tag = fixture(4112, "\"v1\"");
+    let wire = fixture(4200, "GET /test HTTP/1.1\r\nHost: local\r\nRange: bytes=3-7\r\n\r\n");
+    let init = value(http_request_init(req, 2, 256, 0));
+    expect(value(http_feed(req, 4200, http_size(wire), true)), http_size(wire));
+    let part = value(http_retrieval_begin(req, out, 512, false, data, tag, 0, false));
+    roundtrip_wire(reader, value(http_finish(out, part)), false, 206);
+    require_true(http_is(value(http_header(reader, "Content-Range")), "bytes 3-7/10"));
+    require_true(http_is(value(http_body(reader)), "34567"));
+    require_true(http_keep_alive(reader));
+    let header = value(http_response_init(out, 200, false, true, 512));
+    roundtrip_wire(reader, value(http_finish(out, data)), true, 200);
+    require_true(http_is(value(http_header(reader, "Content-Length")), "10"));
+    expect(http_size(value(http_body(reader))), 0);
+    let streaming = value(http_response_init(out, 200, true, false, 512));
+    let begin = value(http_chunks_begin(out));
+    let chunk = value(http_chunk(out, data));
+    let more = value(http_chunk(out, part));
+    roundtrip_wire(reader, value(http_chunks_end(out)), false, 200);
+    require_true(http_is(value(http_body(reader)), "012345678934567"));
+    require_true(http_chunked(reader) && !http_keep_alive(reader))
+}

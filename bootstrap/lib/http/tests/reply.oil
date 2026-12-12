@@ -1,0 +1,150 @@
+// Leave a complete second response in the same input page at every
+// possible split of the first message, including inside the payload.
+fn reply_pipeline() -> unit needs { native } {
+    let reader = 128;
+    let header = fixture(0, "HTTP/1.1 206 Part\tA \r\nSet-Cookie: one\r\nSet-Cookie: two\r\nContent-Length: 4\r\n\r\n");
+    let size = http_size(header);
+    let end = wrap_add(size, 4);
+    let a = packed_set(size, 0);
+    let b = packed_set(wrap_add(size, 1), 255);
+    let c = packed_set(wrap_add(size, 2), 13);
+    let d = packed_set(wrap_add(size, 3), 10);
+    let next = fixture(end, "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+    let cells = value(http_reply_space(3, size, 4));
+    expect(value(http_reply_init(reader, 3, size, 4, false)), cells);
+    for split in range(end) {
+        expect(value(http_reset(reader)), cells);
+        reject(http_feed(reader, 1024, 1, false), 1);
+        expect(value(http_feed(reader, 0, split, false)), split);
+        reject(http_reply_status(reader), 2);
+        reject(http_reply_reason(reader), 2);
+        let left = wrap_sub(end, split);
+        expect(value(http_feed(reader, split, wrap_add(left, http_size(next)), false)), left);
+        expect(http_offset(reader), end);
+        expect(value(http_reply_status(reader)), 206);
+        require_true(http_is(value(http_reply_reason(reader)), "Part\tA "));
+        require_true(http_keep_alive(reader) && !http_chunked(reader));
+        expect(http_fields(reader), 3);
+        reject(http_header(reader, "set-cookie"), 13);
+        require_true(http_is(value(http_value_at(reader, 1)), "two"));
+        let body = value(http_body(reader));
+        expect(http_size(body), 4);
+        for i in range(4) { expect(value(http_at(body, i)), http_byte(size, i)) };
+        reject(http_method(reader), 2);
+        reject(http_path(reader), 2);
+        reject(http_feed(reader, end, http_size(next), true), 2);
+        expect(value(http_reset(reader)), cells);
+        expect(value(http_feed(reader, end, http_size(next), true)), http_size(next));
+        expect(value(http_reply_status(reader)), 204);
+        require_true(!http_keep_alive(reader));
+        expect(http_size(value(http_body(reader))), 0)
+    };
+    let short = value(http_reply_init(reader, 3, wrap_sub(size, 1), 4, false));
+    reject(http_feed(reader, 0, end, true), 11);
+    expect(http_offset(reader), wrap_sub(size, 1))
+}
+
+fn reply_chunks() -> unit needs { native } {
+    let reader = 128;
+    let wire = fixture(0, "HTTP/1.1 200 OK\r\nTransfer-Encoding: ChUnKeD\r\nTrailer: Digest\r\n\r\n2;v=\"x;y\"\r\nab\r\n1\r\nc\r\n0\r\nDigest: sum\r\n\r\n");
+    let n = http_size(wire);
+    let extra = fixture(n, "HTTP/1.1 200 OK\r\n");
+    let init = value(http_reply_init(reader, 3, wrap_sub(n, 3), 3, false));
+    for split in range(n) {
+        let reset = value(http_reset(reader));
+        expect(value(http_feed(reader, 0, split, false)), split);
+        require_true(!http_ready(reader));
+        let left = wrap_sub(n, split);
+        expect(value(http_feed(reader, split, wrap_add(left, http_size(extra)), true)), left);
+        require_true(http_chunked(reader) && http_keep_alive(reader));
+        expect(http_fields(reader), 2);
+        reject(http_header(reader, "Digest"), 12);
+        require_true(http_is(value(http_trailer(reader, "digest")), "sum"));
+        require_true(http_is(value(http_body(reader)), "abc"))
+    };
+    let short = value(http_reply_init(reader, 2, n, 3, false));
+    reject(http_feed(reader, 0, n, true), 6)
+}
+
+fn reply_eof() -> unit needs { native } {
+    let reader = 128;
+    let wire = fixture(0, "HTTP/1.1 599 \r\nConnection: keep-alive\r\n\r\nabc");
+    let n = http_size(wire);
+    let init = value(http_reply_init(reader, 1, wrap_sub(n, 3), 3, false));
+    for split in range(wrap_add(n, 1)) {
+        let reset = value(http_reset(reader));
+        expect(value(http_feed(reader, 0, split, false)), split);
+        require_true(!http_ready(reader));
+        let left = wrap_sub(n, split);
+        expect(value(http_feed(reader, split, left, true)), left);
+        expect(value(http_reply_status(reader)), 599);
+        expect(http_size(value(http_reply_reason(reader))), 0);
+        require_true(!http_keep_alive(reader));
+        require_true(http_is(value(http_body(reader)), "abc"))
+    };
+    let reset = value(http_reset(reader));
+    expect(value(http_feed(reader, 0, n, false)), n);
+    expect(value(http_feed(reader, 0, 0, false)), 0);
+    reject(http_feed(reader, 0, 1, false), 9);
+    expect(http_offset(reader), n);
+    let empty = value(http_reply_init(reader, 1, n, 0, false));
+    let header = wrap_sub(n, 3);
+    expect(value(http_feed(reader, 0, header, true)), header);
+    expect(http_size(value(http_body(reader))), 0)
+}
+
+// A 1xx is a complete, visible message. Reset must preserve HEAD mode.
+fn reply_head() -> unit needs { native } {
+    let reader = 128;
+    let hint = fixture(0, "HTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\n");
+    let start = http_size(hint);
+    let answer = fixture(start, "HTTP/1.1 200 OK\r\nContent-Length: 999999\r\n\r\n");
+    let n = http_size(answer);
+    let suffix = fixture(wrap_add(start, n), "next");
+    let size = wrap_add(n, http_size(suffix));
+    let init = value(http_reply_init(reader, 1, 96, 0, true));
+    expect(value(http_feed(reader, 0, wrap_add(start, size), false)), start);
+    expect(value(http_reply_status(reader)), 103);
+    require_true(http_is(value(http_header(reader, "link")), "</a>"));
+    let reset = value(http_reset(reader));
+    expect(value(http_feed(reader, start, size, false)), n);
+    expect(value(http_reply_status(reader)), 200);
+    require_true(http_is_head(reader));
+    reject(http_header(reader, "link"), 12);
+    require_true(http_is(value(http_header(reader, "content-length")), "999999"));
+    expect(http_size(value(http_body(reader))), 0);
+    let ordinary = value(http_reply_init(reader, 1, 96, 0, false));
+    reject(http_feed(reader, start, size, false), 9)
+}
+
+fn reply_empty(text: bytes, status: u64, head: bool) -> unit needs { native } {
+    let reader = 128;
+    let wire = fixture(0, text);
+    let n = http_size(wire);
+    let more = fixture(n, "next");
+    let init = value(http_reply_init(reader, 2, n, 0, head));
+    expect(value(http_feed(reader, 0, wrap_add(n, http_size(more)), false)), n);
+    expect(value(http_reply_status(reader)), status);
+    expect(http_size(value(http_body(reader))), 0)
+}
+
+fn main() -> unit needs { native } {
+    reject(http_reply_space(0, 1, 0), 1);
+    reject(http_reply_init(4194270, 1, 1, 0, false), 1);
+    reply_pipeline();
+    reply_chunks();
+    reply_eof();
+    reply_head();
+    reply_empty("HTTP/1.1 100 Continue\r\n\r\n", 100, false);
+    reply_empty("HTTP/1.1 304 Not Modified\r\nContent-Length: 1000\r\n\r\n", 304, false);
+    reply_empty("HTTP/1.1 304 Not Modified\r\nTransfer-Encoding: chunked\r\n\r\n", 304, false);
+    reply_empty("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n", 200, true);
+    reply_empty("HTTP/1.1 200 OK\r\n\r\n", 200, true);
+    reply_empty("HTTP/1.1 205 Reset Content\r\nContent-Length: 0\r\n\r\n", 205, false);
+    reply_empty("HTTP/1.1 205 Reset Content\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n", 205, false);
+    let request = fixture(0, "GET / HTTP/1.1\r\nHost: local\r\n\r\n");
+    let init = value(http_request_init(128, 1, 64, 0));
+    expect(value(http_feed(128, 0, http_size(request), true)), http_size(request));
+    reject(http_reply_status(128), 2);
+    reject(http_reply_reason(128), 2)
+}

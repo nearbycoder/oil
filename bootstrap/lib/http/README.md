@@ -1,6 +1,7 @@
 # HTTP/1.1 over packed bytes in freestanding Oil
 
-The request parser and response writer run on the [Linux Oil seeds](../../README.md).
+The request and response parsers and response writer run on the
+[Linux Oil seeds](../../README.md).
 They use caller-owned workspace storage. Socket I/O is a separate adapter.
 The [sample server](examples/server.oil) accepts one connection through a
 private Unix-domain socket. The [Notes example](../../examples/notes/README.md)
@@ -73,7 +74,7 @@ lifetime and must keep live allocations intact and exclusive. Reinitializing
 a handle invalidates prior spans into that storage. Treat helpers outside
 the documented interface as internal.
 
-### Parsing
+### Parsing requests
 
 1. `http_request_space(fields, metadata, body)` returns the required cells.
    Reserve 1–256 fields, a positive metadata byte budget and a decoded
@@ -108,6 +109,49 @@ and the first equals sign, then decode percent escapes. With `form`
 enabled, an unescaped plus becomes a space. Missing and duplicate names
 return distinct errors. Lookup names use 1–256 bytes. Binary values may
 contain NUL.
+
+### Parsing responses
+
+The same seven modules in the `request` array also read HTTP/1.1 responses.
+Use a separate reader allocation if the original request or the response
+writer is still live. [The round-trip test](tests/roundtrip.oil) reads a
+partial GET, a HEAD reply and a chunked reply from the writer's wire spans.
+
+1. Reserve `http_reply_space(fields, metadata, body)` cells. Initialize with
+   `http_reply_init(reader, fields, metadata, body, head)`. Set `head` to
+   true only for a reply to HEAD. The limits and layout match the request
+   parser. No Host field is required.
+2. Call `http_feed(reader, start, n, final)` for each packed input span.
+   Advance by the returned count. Set `final` only at stream EOF. An empty
+   final span works too. If `http_ready(reader)` is false, read more data.
+3. On completion, `http_reply_status(reader)` returns the numeric status
+   and `http_reply_reason(reader)` returns a packed span of the reason
+   phrase, possibly empty. Use the status for decisions. The phrase is
+   untrusted text. Use the same field, trailer, body, offset and
+   connection accessors as for requests.
+4. Each call stops at the first complete message, including an informational
+   1xx. After an interim message, call `http_reset(reader)` and feed the
+   unconsumed suffix to read the next message. Bound the number of interim
+   messages in the caller and require a final status of 200 or above.
+   Reset preserves the limits and HEAD setting. To switch that setting
+   for a new request, call `http_reply_init` again.
+
+The status line requires `HTTP/1.1`, a space, three digits in 100–599,
+another space and an optional reason phrase. Protocol switches (101),
+CONNECT tunnels and HTTP/1.0 are outside the subset. Only use the reader
+for replies to non-CONNECT methods.
+
+* Informational and 204 replies end at the header terminator and cannot
+  specify Content-Length or Transfer-Encoding. HEAD and 304 also stop
+  there, even with an advertised length larger than the body budget or
+  an advertised chunked transfer coding. `http_chunked` reports the
+  advertised coding. A 205 requires zero content.
+* Other responses use Content-Length or chunked framing when present.
+  Without either field, all bytes through EOF belong to the body.
+  `http_keep_alive` is false for this case. A close-delimited body may
+  fill the entire body budget and still requires an EOF signal. Treat
+  a read error as a transport failure. EOF alone cannot distinguish
+  a truncated close-delimited body from a complete one.
 
 ### Parsing choices
 
@@ -297,13 +341,16 @@ primitives. Scratch start and size are **byte counts** divisible by eight.
 Use at least 40 bytes. Four cells hold progress. Each remaining cell
 holds one socket byte up to 4096 bytes per call.
 
-* `http_receive(stream, req, start, n)` is for one request per connection.
-  It returns 1 for a complete request or 0 on clean EOF. Extra bytes in
+* `http_receive(stream, req, start, n)` is for one message per connection.
+  It returns 1 for a complete message or 0 on clean EOF. Extra bytes in
   the input page are discarded. Each read waits up to five seconds.
-* For persistent connections call `http_input_init(start, n)` once.
-  Use `http_receive_more(stream, req, start, n)` for each request, then
-  reset the request after handling it. Keep the input page unchanged.
-  Its unread suffix may contain the next request.
+* For persistent connections or replies that may include interim 1xx
+  messages, call `http_input_init(start, n)` once. Use
+  `http_receive_more(stream, req, start, n)` for each message, then
+  reset the reader after handling it. Keep the input page unchanged.
+  Its unread suffix may contain the next message. Both receive calls
+  use the parser selected by `http_request_init` or `http_reply_init`.
+  A return of 0 while awaiting a final response means it never arrived.
 * `http_send(stream, span, start, n)` retries partial sends and returns
   the total bytes sent. A failed send can have emitted a prefix. Use
   separate scratch for output on a persistent connection.
@@ -324,6 +371,7 @@ holds one socket byte up to 4096 bytes per call.
 | 22 | Malformed entity tag or tag list |
 | 23–24 | Unsupported or malformed range, unsatisfiable range |
 | 25–26 | Malformed Accept-Encoding, no acceptable content coding |
+| 27 | Invalid HTTP/1.1 response status line |
 | 256 + errno | Socket error, including 366 for an expired input wait |
 
 Run `bootstrap/lib/http/verify.sh` with Python 3 on Linux. Set

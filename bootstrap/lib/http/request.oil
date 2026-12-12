@@ -1,7 +1,9 @@
 // Caller owns a contiguous cell allocation. The 32-cell header stores
 // configuration in 0..5, parser state in 6..12, method/target/path in
-// 13..15, framing in 16..23 and query in 24. The span table contains
-// pairs of name and value spans. Metadata and decoded body bytes follow.
+// 13..15, framing in 16..23, query in 24 and a pending CR in 25.
+// Slot 26 selects request (0), reply (1) or reply to HEAD (2). Slots
+// 27..28 hold reply status and reason. The span table contains pairs
+// of name and value spans. Metadata and decoded body bytes follow.
 export fn http_request_space(fields: u64, metadata: u64, body: u64) -> result {
     if fields == 0 || fields > 256 || metadata == 0 ||
         metadata > 33554432 || body > 33554432 {
@@ -17,7 +19,11 @@ fn http_metadata_base(req: u64, fields: u64) -> u64 {
     wrap_mul(wrap_add(wrap_add(req, 32), wrap_mul(fields, 2)), 8)
 }
 
-fn http_request_init(req: u64, fields: u64, metadata: u64, body: u64) -> result needs { native } {
+export fn http_reply_space(fields: u64, metadata: u64, body: u64) -> result {
+    http_request_space(fields, metadata, body)
+}
+
+fn http_reader_init(req: u64, fields: u64, metadata: u64, body: u64, kind: u64) -> result needs { native } {
     match http_request_space(fields, metadata, body) {
         ok(n) {
             if req > wrap_sub(4194304, n) { err(1) } else {
@@ -29,11 +35,20 @@ fn http_request_init(req: u64, fields: u64, metadata: u64, body: u64) -> result 
                 http_put(req, 4, start);
                 http_put(req, 5, wrap_add(start, metadata));
                 for i in range(26) { http_put(req, wrap_add(6, i), 0) };
+                http_put(req, 26, kind);
                 ok(n)
             }
         }
         err(code) { err(code) }
     }
+}
+
+fn http_request_init(req: u64, fields: u64, metadata: u64, body: u64) -> result needs { native } {
+    http_reader_init(req, fields, metadata, body, 0)
+}
+
+fn http_reply_init(req: u64, fields: u64, metadata: u64, body: u64, head: bool) -> result needs { native } {
+    http_reader_init(req, fields, metadata, body, if head { 2 } else { 1 })
 }
 
 fn http_request_valid(req: u64) -> bool needs { native } {
@@ -42,7 +57,7 @@ fn http_request_valid(req: u64) -> bool needs { native } {
         let metadata = http_get(req, 2);
         match http_request_space(fields, metadata, http_get(req, 3)) {
             ok(n) {
-                req <= wrap_sub(4194304, n) &&
+                req <= wrap_sub(4194304, n) && http_get(req, 26) <= 2 &&
                     http_get(req, 4) == http_metadata_base(req, fields) &&
                     http_get(req, 5) == wrap_add(http_get(req, 4), metadata)
             }
@@ -60,12 +75,16 @@ fn http_request_separate(req: u64, start: u64, size: u64) -> bool needs { native
 
 fn http_reset(req: u64) -> result needs { native } {
     if !http_request_valid(req) { err(1) } else {
-        http_request_init(req, http_get(req, 1), http_get(req, 2), http_get(req, 3))
+        http_reader_init(req, http_get(req, 1), http_get(req, 2), http_get(req, 3), http_get(req, 26))
     }
 }
 
 fn http_ready(req: u64) -> bool needs { native } {
     http_request_valid(req) && http_get(req, 6) == 8
+}
+
+fn http_request_ready(req: u64) -> bool needs { native } {
+    http_ready(req) && http_get(req, 26) == 0
 }
 
 fn http_offset(req: u64) -> u64 needs { native } {
@@ -76,10 +95,28 @@ fn http_component(req: u64, slot: u64) -> result needs { native } {
     if !http_ready(req) { err(2) } else { ok(http_get(req, slot) & 4503599627370495) }
 }
 
-fn http_method(req: u64) -> result needs { native } { http_component(req, 13) }
-fn http_target(req: u64) -> result needs { native } { http_component(req, 14) }
-fn http_path(req: u64) -> result needs { native } { http_component(req, 15) }
-fn http_query(req: u64) -> result needs { native } { http_component(req, 24) }
+fn http_request_part(req: u64, slot: u64) -> result needs { native } {
+    if !http_request_ready(req) { err(2) } else {
+        ok(http_get(req, slot) & 4503599627370495)
+    }
+}
+
+fn http_method(req: u64) -> result needs { native } { http_request_part(req, 13) }
+fn http_target(req: u64) -> result needs { native } { http_request_part(req, 14) }
+fn http_path(req: u64) -> result needs { native } { http_request_part(req, 15) }
+fn http_query(req: u64) -> result needs { native } { http_request_part(req, 24) }
+
+fn http_reply_status(req: u64) -> result needs { native } {
+    if !http_ready(req) || http_get(req, 26) == 0 { err(2) } else {
+        ok(http_get(req, 27) & 1023)
+    }
+}
+
+fn http_reply_reason(req: u64) -> result needs { native } {
+    if !http_ready(req) || http_get(req, 26) == 0 { err(2) } else {
+        ok(http_get(req, 28) & 4503599627370495)
+    }
+}
 
 fn http_body(req: u64) -> result needs { native } {
     if !http_ready(req) { err(2) } else { http_span(http_get(req, 5), http_get(req, 20)) }
@@ -150,5 +187,5 @@ fn http_request_line(req: u64, start: u64, size: u64) -> unit needs { native } {
 // Even if later fields are malformed, a parsed HEAD request must not
 // receive a response body. No other incomplete request data is exposed.
 fn http_is_head(req: u64) -> bool needs { native } {
-    http_request_valid(req) && http_is(http_get(req, 13), "HEAD")
+    http_request_valid(req) && (http_get(req, 26) == 2 || http_is(http_get(req, 13), "HEAD"))
 }

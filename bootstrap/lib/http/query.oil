@@ -90,7 +90,7 @@ fn http_query_value(req: u64, name: bytes, dest: u64, capacity: u64, form: bool)
         len(name) == 0 || len(name) > 256 {
         err(1)
     } else {
-        if !http_ready(req) { err(2) } else {
+        if !http_request_ready(req) { err(2) } else {
             match http_argument(http_get(req, 24), name, form) {
                 ok(found) { http_decode(found, dest, capacity, form) }
                 err(code) { err(code) }

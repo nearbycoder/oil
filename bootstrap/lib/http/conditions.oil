@@ -51,7 +51,7 @@ fn http_none_condition(req: u64, current: u64, modified: u64) -> result needs { 
 }
 
 fn http_preconditions(req: u64, current: u64, modified: u64) -> result needs { native } {
-    if !http_ready(req) { err(2) } else {
+    if !http_request_ready(req) { err(2) } else {
         if !http_valid_span(current) { err(1) } else {
             if http_size(current) != 0 && !http_valid_etag(current) { err(22) } else {
                 if http_size(current) != 0 && modified > 253402300799 { err(21) } else {

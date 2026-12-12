@@ -65,6 +65,12 @@ fn http_record_field(req: u64, name: u64, value: u64, trailer: bool) -> unit nee
     }
 }
 
+fn http_clean_value(start: u64, n: u64) -> bool needs { native } {
+    fold i in range(n) with valid = true {
+        valid && http_value_byte(http_byte(start, i))
+    }
+}
+
 fn http_field_line(req: u64, start: u64, n: u64, trailer: bool) -> unit needs { native } {
     let colon = packed_find(start, n, 58);
     let width = wrap_sub(colon, start);
@@ -73,10 +79,7 @@ fn http_field_line(req: u64, start: u64, n: u64, trailer: bool) -> unit needs { 
     } else {
         let body = wrap_add(colon, 1);
         let size = wrap_sub(n, wrap_add(width, 1));
-        let clean = fold i in range(size) with valid = true {
-            valid && http_value_byte(http_byte(body, i))
-        };
-        if !clean { http_fail(req, 5) } else {
+        if !http_clean_value(body, size) { http_fail(req, 5) } else {
             http_record_field(req, http_pack(start, width), http_trim(body, size), trailer)
         }
     }

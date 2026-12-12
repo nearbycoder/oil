@@ -1,6 +1,6 @@
 // Framing policy is evaluated before accepting any content bytes.
-// Slot 16 records Host, 17 the framing kind (0 none, 1 length, 2 chunks),
-// 18 the declared length, 19 remaining bytes, 20 decoded bytes,
+// Slot 16 records Host, 17 the framing kind (0 none, 1 length, 2 chunks,
+// 3 until EOF), 18 the declared length, 19 remaining bytes, 20 decoded bytes,
 // 21 Connection close, 22 sticky error and 23 a Trailer declaration.
 fn http_connection_value(req: u64, span: u64) -> unit needs { native } {
     let start = http_start(span);
@@ -38,7 +38,7 @@ fn http_transfer_encoding(req: u64, span: u64) -> unit needs { native } {
 }
 
 fn http_policy(req: u64, name: u64, value: u64) -> unit needs { native } {
-    if http_ci(name, "host") {
+    if http_get(req, 26) == 0 && http_ci(name, "host") {
         if http_get(req, 16) != 0 || !http_host(value) {
             http_fail(req, 7)
         } else { http_put(req, 16, 1) }
@@ -54,6 +54,50 @@ fn http_policy(req: u64, name: u64, value: u64) -> unit needs { native } {
     }
 }
 
+// A 205 carries no content but still needs a message boundary. Demand
+// zero bytes whether framed by length, an empty chunk stream or EOF.
+fn http_payload_size(req: u64, n: u64) -> unit needs { native } {
+    if http_get(req, 27) == 205 && n != 0 { http_fail(req, 8) } else {
+        let room = wrap_sub(http_get(req, 3), http_get(req, 20));
+        if n > room { http_fail(req, 9) } else {
+            http_put(req, 19, n);
+            let mode = if http_get(req, 17) == 2 { 4 } else { 2 };
+            http_put(req, 6, if n == 0 { 8 } else { mode })
+        }
+    }
+}
+
+fn http_start_body(req: u64, framing: u64) -> unit needs { native } {
+    if framing == 2 { http_put(req, 6, 3) } else {
+        if http_get(req, 26) != 0 && framing == 0 {
+            // A reply without a declared boundary consumes the stream.
+            http_put(req, 17, 3);
+            http_put(req, 19, if http_get(req, 27) == 205 { 0 } else { http_get(req, 3) });
+            http_put(req, 21, 1);
+            http_put(req, 6, 2)
+        } else { http_payload_size(req, http_get(req, 18)) }
+    }
+}
+
+fn http_check_framing(req: u64) -> unit needs { native } {
+    let kind = http_get(req, 26);
+    let status = http_get(req, 27);
+    let framing = http_get(req, 17);
+    if kind == 0 && http_get(req, 16) == 0 { http_fail(req, 7) } else {
+        if framing != 2 && http_get(req, 23) != 0 { http_fail(req, 8) } else {
+            if kind != 0 && (status < 200 || status == 204) {
+                if framing != 0 { http_fail(req, 8) } else { http_put(req, 6, 8) }
+            } else {
+                // HEAD and 304 can advertise a representation larger
+                // than the body allocation without sending its bytes.
+                if kind == 2 || status == 304 { http_put(req, 6, 8) } else {
+                    http_start_body(req, framing)
+                }
+            }
+        }
+    }
+}
+
 fn http_begin_content(req: u64) -> unit needs { native } {
     for i in range(http_get(req, 11)) {
         if http_get(req, 6) != 9 {
@@ -61,19 +105,7 @@ fn http_begin_content(req: u64) -> unit needs { native } {
             http_policy(req, http_get(req, slot), http_get(req, wrap_add(slot, 1)))
         }
     };
-    if http_get(req, 6) != 9 {
-        if http_get(req, 16) == 0 { http_fail(req, 7) } else {
-            if http_get(req, 17) == 2 { http_put(req, 6, 3) } else {
-                if http_get(req, 23) != 0 { http_fail(req, 8) } else {
-                    let n = http_get(req, 18);
-                    if n > http_get(req, 3) { http_fail(req, 9) } else {
-                        http_put(req, 19, n);
-                        http_put(req, 6, if n == 0 { 8 } else { 2 })
-                    }
-                }
-            }
-        }
-    }
+    if http_get(req, 6) != 9 { http_check_framing(req) }
 }
 
 fn http_chunked(req: u64) -> bool needs { native } {

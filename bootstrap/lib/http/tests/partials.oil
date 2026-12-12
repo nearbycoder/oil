@@ -1,9 +1,9 @@
-// For each invalid request, report the same class and position whether
+// For each invalid message, report the same class and position whether
 // the offending byte arrives in the first or second span.
 fn all_splits(text: bytes, code: u64) -> unit needs { native } {
     let reader = 128;
     let n = http_size(fixture(0, text));
-    let init = value(http_request_init(reader, 4, 512, 8));
+    let init = value(http_reset(reader));
     reject(http_feed(reader, 0, n, true), code);
     let offset = http_offset(reader);
     for split in range(wrap_add(n, 1)) {
@@ -22,11 +22,12 @@ fn all_splits(text: bytes, code: u64) -> unit needs { native } {
 }
 
 fn main() -> unit needs { native } {
-    for i in range(26) {
+    for i in range(27) {
         let message = http_error_text(i + 1);
         require_true(len(message) > 0 && !equal(message, "unknown HTTP error"))
     };
     require_true(equal(http_error_text(366), "input wait timed out"));
+    let request = value(http_request_init(128, 4, 512, 8));
     all_splits("GET /%G2 HTTP/1.1\r\nHost: t\r\n\r\n", 4);
     all_splits("GET / HTTP/1.1\r\n bad\r\n\r\n", 5);
     all_splits("GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n", 7);
@@ -36,5 +37,42 @@ fn main() -> unit needs { native } {
     all_splits("GET / HTTP/1.1\r\nHost: t\n\n", 14);
     all_splits("POST / HTTP/1.1\r\nHost: t\r\nContent-Length: 4\r\n\r\nxy", 15);
     all_splits("POST / HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n", 16);
-    all_splits("POST / HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nX: y\r\n\r\n", 17)
+    all_splits("POST / HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nX: y\r\n\r\n", 17);
+    let reply = value(http_reply_init(128, 4, 512, 8, false));
+    all_splits("HTTP/1.0 200 OK\r\n\r\n", 27);
+    all_splits("HTTP/1.1 200\r\n\r\n", 27);
+    all_splits("HTTP/1.1  200 OK\r\n\r\n", 27);
+    all_splits("HTTP/1.1 20x OK\r\n\r\n", 27);
+    all_splits("HTTP/1.1 099 Early\r\n\r\n", 27);
+    all_splits("HTTP/1.1 600 Late\r\n\r\n", 27);
+    all_splits("HTTP/1.1 101 Switching Protocols\r\n\r\n", 10);
+    all_splits("HTTP/1.1 200 OK\n\n", 14);
+    all_splits("HTTP/1.1 200 OK\r\n folded\r\n\r\n", 5);
+    all_splits("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nContent-Length: 4\r\n\r\nabcd", 8);
+    all_splits("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 0\r\n\r\n", 8);
+    all_splits("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\n\r\n", 10);
+    all_splits("HTTP/1.1 200 OK\r\nContent-Length: 9223372036854775808\r\n\r\n", 8);
+    all_splits("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n", 8);
+    all_splits("HTTP/1.1 100 Continue\r\nTransfer-Encoding: chunked\r\n\r\n", 8);
+    all_splits("HTTP/1.1 205 Reset Content\r\nContent-Length: 1\r\n\r\nx", 8);
+    all_splits("HTTP/1.1 205 Reset Content\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nx\r\n0\r\n\r\n", 8);
+    all_splits("HTTP/1.1 205 Reset Content\r\n\r\nx", 8);
+    all_splits("HTTP/1.1 400 Bad Request\r\nContent-Length: 9\r\n\r\n", 9);
+    all_splits("HTTP/1.1 200 OK\r\n\r\n123456789", 9);
+    all_splits("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nabcde\r\n4\r\n", 9);
+    all_splits("HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\n123", 15);
+    all_splits("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n", 15);
+    all_splits("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nDigest: sum\r\n\r\n", 17);
+    all_splits("HTTP/1.1 200 OK\r\nX: a\r\n", 15);
+    let head = value(http_reply_init(128, 4, 512, 0, true));
+    all_splits("HTTP/1.1 200 OK\r\nContent-Length: 3\r\nTransfer-Encoding: chunked\r\n\r\n", 8);
+    all_splits("HTTP/1.1 204 No Content\r\nTransfer-Encoding: chunked\r\n\r\n", 8);
+    let bad = fixture(0, "HTTP/1.1 200 Bad\r\n\r\n");
+    for i in range(33) {
+        if i != 9 {
+            let reset = value(http_reset(128));
+            let control = packed_set(14, if i == 32 { 127 } else { i });
+            reject(http_feed(128, 0, http_size(bad), true), if i == 10 || i == 13 { 14 } else { 27 })
+        }
+    }
 }

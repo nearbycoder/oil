@@ -104,7 +104,7 @@ fn http_retrieval_space(req: u64, out: u64, capacity: u64, body: u64, tag: u64) 
 // Begin an existing representation's GET or HEAD response. The result is
 // the span to pass unchanged to http_finish after application headers.
 fn http_retrieval_begin(req: u64, out: u64, capacity: u64, closing: bool, body: u64, tag: u64, modified: u64, strong_date: bool) -> result needs { native } {
-    if !http_ready(req) || (!http_is_head(req) && !http_is(http_get(req, 13), "GET")) { err(2) } else {
+    if !http_request_ready(req) || (!http_is_head(req) && !http_is(http_get(req, 13), "GET")) { err(2) } else {
         if !http_retrieval_space(req, out, capacity, body, tag) || http_size(tag) == 0 { err(1) } else {
             match http_preconditions(req, tag, modified) {
                 ok(status) {

@@ -78,7 +78,7 @@ fn http_encoding_field(field: u64, wanted: u64, state: u64) -> result needs { na
 }
 
 fn http_encoding_quality(req: u64, coding: u64) -> result needs { native } {
-    if !http_ready(req) { err(2) } else {
+    if !http_request_ready(req) { err(2) } else {
         if !http_valid_span(coding) || !http_token(http_start(coding), http_size(coding)) ||
             http_is(coding, "*") { err(1) } else {
             let weights = fold i in range(http_fields(req)) with acc = ok(0) {

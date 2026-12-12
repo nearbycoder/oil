@@ -105,6 +105,8 @@ def main():
         check_retrieval(folder)
         check(folder, "framing", "core", "request", "headers", "trailers", "framing")
         check(folder, "parser", *REQUEST)
+        check(folder, "reply", *REQUEST)
+        check(folder, "roundtrip", *RETRIEVAL, "query", "encoding", "chunk_writer")
         check(folder, "partials", *REQUEST, "errors")
         check(folder, "chunks", *REQUEST)
         check(folder, "trailers", *REQUEST)
