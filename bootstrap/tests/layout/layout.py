@@ -425,10 +425,64 @@ class Compiler:
         s.expect("merge_bounds", "if cell(1718784) != 0", "copy_field_loans(argument_origins(), 0, true)",
                  f"set({span}, argument_origins())", f"set({span}, joined_span(cell(argument_origins()), cell({span})))")
 
+    def store_summaries(self):
+        s = self.source
+        # The root owns a three-word candidate at offsets 13..15. The
+        # body block immediately above it has a separate try site at 7.
+        candidate = self.root + 13
+        body = self.root + 16
+        s.expect("block", "let p = enter(10)", "put_cell(wrap_add(p, 7), 0)")
+        s.expect("try_binding", "if f(7) == 0", "save(7, site)")
+        s.expect("straight_store", f"cell({body + 7}) == 0 && fold i in range(sub(cell(8), {body + 16}) / 16)",
+                 f"eager && cell(add({body + 16}, mul(i, 16))) == 6")
+        s.expect("remember_store", f"if cell({candidate}) == 0 && (dest & 4294967295) < {WORKSPACE}",
+                 "straight_store() {",
+                 f"set({candidate}, kind | mul(value / 4294967296, 256));"
+                 f"set({candidate + 1}, dest); set({candidate + 2}, view)")
+
+        # A symbolic operand indexes one of up to 16 logical arguments.
+        # Only the low byte of the packed arity counts formal descriptors.
+        s.expect("header", "let n = cell(7)", "put_cell(wrap_add(root, 5),"
+                 "wrap_add(n, wrap_mul(wrap_sub(words, n), 256)))")
+        s.expect("read_name", "let v = lookup(t)", "put_cell(48, t)", "put_cell(49, v)")
+        s.expect("store_operand", "let value = span_operand(t)",
+                 "let first = if f(4) == 0 { add(f(2), 2) } else { f(6) }", "let v = cell(49)",
+                 f"let formal = v >= variable(0) && v < variable(cell({self.root + 5}) & 255) && getn(v, 1) == t",
+                 "let ref = mul(add(sub(v, variable(0)) / 7, 1), 4294967296)",
+                 "if formal && cursor() == add(first, 1) && cell(48) == first { ref }",
+                 "if formal && t == 1 && cursor() == add(first, 6) && cell(48) == add(first, 2)",
+                 f"cell(1718790) == add(first, 4) && cell(1718791) < {WORKSPACE}", "ref | cell(1718791)")
+        s.expect("store_address", "let param = dest / 4294967296", "if param == 0 { dest } else {"
+                 "let base = getn(args, sub(param, 1))", "let delta = dest & 4294967295",
+                 f"if span_fits(base & 4294967295, delta, {WORKSPACE}) {{ add(base, delta) }}")
+        s.expect("store_overlap", "fold i in range(f(4)) with digits = getn(d, 2) {"
+                 "let j = sub(f(4), add(i, 1)); let view = getn(args, j)", "digits % 10 == 9")
+
+        # Only the user branch dereferences a published row. Its low byte
+        # must be nonzero before interpreting the remaining cells as operands.
+        s.expect("helper_write", "let args = argument_origins()", "if d < fnbase(cell(29)) {",
+                 f"if cell({candidate}) == 0", "let kind = store_kind(f(2))", "if kind != 0",
+                 "let index = if kind == 4 { 1 } else { 0 }",
+                 "remember_store(kind, getn(args, index), if kind == 4 { cell(args) } else { 0 },"
+                 "if byte { getn(args, add(index, 1)) } else { 0 })",
+                 f"if call_summary(d) == 16 {{ set({candidate}, 255) }}",
+                 "false } else { let row = loan_pairs(d);"
+                 "if cell(1718788) == 0 || d < cell(1718788) || (cell(row) & 255) == 0 { false } else {"
+                 "let kind = cell(row) & 255; let param = cell(row) / 256;",
+                 "let value = if param == 0 { 0 } else { getn(args, sub(param, 1)) }",
+                 "let dest = store_address(args, getn(row, 1))", "let saved = getn(row, 2)",
+                 "let view = if saved != 0 && (saved & 4294967295) == 0 {"
+                 "getn(args, sub(saved / 4294967296, 1)) } else { saved }",
+                 "remember_store(kind, dest, view, value)", "store_overlap(d, args,", "store_overlap(d, args,")
+
     def strict_tables(self, m, frames):
         s = self.source
         # The first nonempty summary forces ordering before any row is
         # published. The graph tables can then be reused for strict checks.
+        s.expect("register", f"must(cell(6) < {self.functions},", "let id = cell(6)", "let p = fnbase(id)",
+                 "put_cell(wrap_add(p, 6), cell(head))", "put_cell(6, wrap_add(id, 1))")
+        s.expect("order_functions", "let prefix = cell(6)", "index_functions(first, limit)",
+                 "visit_functions(prefix, n, false)", "set(6, prefix)")
         s.expect("finish_body", "if cell(1718784) != 0 && (f(9) | f(10) | f(11)) == 0 && f(13) != 0 && f(13) != 255 {"
                  "save(9, f(13)); save(10, f(14)); save(11, f(15)) }",
                  "if cell(9) != ret { reject_body(", "if integer_type(ret) && !fits_bounds(",
@@ -441,7 +495,8 @@ class Compiler:
         s.expect("request_order", "if cell(96) == 0 { set(96, 1)", "set(8, 0)")
         s.expect("declarations", "if cell(96) == 1 { set(96, 2)", "order_functions(cursor(), limit)",
                  "for i in range(cell(94))")
-        s.expect("header", "while cell(7) < 16 &&", "let n = cell(7)", "put_cell(8, root)",
+        s.expect("header", f"must(cell(6) < {self.functions},", "set(7, 0)", "while cell(7) < 16 &&",
+                 "let n = cell(7)", "put_cell(8, root)",
                  "if cell(1718784) != 0 { put(root, 9, 0); put(root, 10, 0); put(root, 11, 0);"
                  "put(root, 12, sub(origin_bit(n), 1)); put(root, 13, 0) }", "block(ret)")
         s.expect("loan_conflict", f"let formals = cell({self.root + 12})",
@@ -455,7 +510,8 @@ class Compiler:
         # Calls and branches use distinct continuations. In a call the
         # builtin prefix ends before the first published user summary.
         s.expect("expr", "let p = enter(1)")
-        s.expect("begin_call", "put_cell(wrap_add(p, 4), 0)", "put_cell(wrap_add(p, 14), d)",
+        s.expect("begin_call", "let d = if record_type == 0 && callback == 0 { find_fn(t, false) } else { 0 }",
+                 "put_cell(wrap_add(p, 4), 0)", "put_cell(wrap_add(p, 14), d)",
                  "if cell(1718784) != 0 { let loans = call_loans(); set(loans, 0);"
                  "put(loans, 1, 0); put(loans, 2, 0) }",
                  "put_cell(p, 6)", "expr(1, 0)")
@@ -467,10 +523,14 @@ class Compiler:
                  "if cell(1718784) != 0 && f(14) != 0 && f(14) < fnbase(cell(29)) {"
                  f"if cell({self.root + 13}) == 0 && (getn(f(14), 4) & 1) != 0 && store_kind(f(2)) != 0 {{"
                  "put(argument_origins(), n, store_operand(t))"
-                 f"}} else {{ if cell({count}) != 0 || getn(f(14), 3) == 6 {{ put(argument_origins(), n, span_operand(t)) }} }} }}",
-                 "put_cell(wrap_add(p, 4), wrap_add(n, 1))", "if more_arguments()", "expr(1, 0)")
+                 f"}} else {{ if cell({count}) != 0 || getn(f(14), 3) == 6 {{"
+                 "put(argument_origins(), n, span_operand(t)) } } }",
+                 "put_cell(wrap_add(p, 4), wrap_add(n, 1))", "if more_arguments()",
+                 "put_cell(wrap_add(p, 6), cell(5))", "expr(1, 0)")
         s.expect("argument_error", "stop(message, at)")
-        s.expect("invoke_known", "if (slots & 255) != f(4)", "if cell(1718784) != 0 && conflicting_parameters(d)",
+        s.expect("invoke", "let function = f(14)", "if function != 0 { invoke_known(function) }")
+        s.expect("invoke_known", "if (slots & 255) != f(4)", "if getn(d, 2) != f(3) { check_borrow_arguments(d, at) }",
+                 "let caps = getn(d, 4)", "if cell(1718784) != 0 && conflicting_parameters(d)",
                  f"if cell({count}) != 0 && d < fnbase(cell(29)) && (caps & 1) != 0 &&"
                  "f(4) >= 2 && overlapping_write(f(2))",
                  "if cell(1718784) != 0 && (caps & 1) != 0 && helper_write(d)", "emit_known(d, slots, at)")
@@ -488,6 +548,7 @@ class Compiler:
                  "if (cell(pairs) & 255) != 0 || (cell(pairs) | getn(pairs, 1) | getn(pairs, 2)) == 0 { false }",
                  "let args = argument_origins()", "fold i in range(f(4))", "getn(pairs, pair_row(i))",
                  "fold j in range(i)", "getn(args, j)", "getn(args, i)")
+        self.store_summaries()
         self.field_scratch(span)
         # Each continuation owns 16 operands or eight temporary field pairs.
         # Each descriptor has three words for 120 possible pairs or one store.

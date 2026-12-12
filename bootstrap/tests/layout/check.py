@@ -224,7 +224,9 @@ def stream(c, root):
     listener = Source(root, "tools/olsp/listener.oil")
     m = Layout("ocheck+olsp")
     c.tables(m, single=True)
-    # clear_request stops before the current span and the local span table.
+    # clear_request stops before the first summary descriptor, the current
+    # span and the local span table. The summary descriptor must remain
+    # zero in the ordinary stream, including when a body is reused.
     # In ordinary mode bind clears every readable slot, and header resets
     # the loan count even when a cached body skips the statement checker.
     # Only the editor listener can enable strict mode. It discards the whole
@@ -232,20 +234,21 @@ def stream(c, root):
     for adapter in (s, single, reuse, listener):
         calls = re.findall(r"\bdriver_options?\s*\(", adapter.code)
         require(len(calls) == (1 if adapter is listener else 0) and not re.search(
-                r"\b(?:set|inc|dec|put|put_cell)\s*\(\s*1718784\b", adapter.code),
+                r"\b(?:set|inc|dec|put|put_cell)\s*\(\s*(?:1718784|1718788)\b", adapter.code),
                 f"{adapter.path}: review strict scratch reuse")
     require(re.search(r'\blet\s+strict\s*=\s*argc\(\)\s*==\s*add\(option,\s*1\)\s*&&\s*'
                       r'equal\(arg\(option\),\s*"--strict-borrows"\)\s*;', listener.clean),
             "olsp: review strict session option")
     c.source.expect("driver_option", "inc(1718784)")
     single.expect("single_source", "group_prefixes(cursor())", "check_declarations()")
-    reuse.expect("check_declarations", "if supported { if compatible_program() { set(RETRY, cell(3)) };"
+    reuse.expect("check_declarations", "let supported = cell(119) == 0 && fold i in range(cell(97))",
+                 "record_arity(record_slot(i)) != 0", "if supported { if compatible_program() { set(RETRY, cell(3)) };"
                  "set(OLD_FIRST, cursor()) } else { set(NONSCALAR, 1) }", "declarations(true)")
     image = m.packed("ELF", c.image, c.image_size)
     frame = s.number("request", "if size > # {")
     s.expect("request", f"packed_read(wrap_add({c.text}, pos),")
     s.expect("check_frame", "set(117, 1)", "set(3, wrap_add(size, 1))", f"packed_find({c.text}, size, 0)",
-             "single_source()")
+             "single_source()", "remember_program()", "check_report()")
     # Include cell rounding of the reset span, including the sentinel.
     live = m.packed("request", c.text, ((frame + CELL) // CELL) * CELL, FRONTEND)
     retry = m.cells("retry length", reuse.constant("RETRY"))
@@ -307,6 +310,8 @@ def stream(c, root):
     require(min(area.start for area in m.regions.values()
                 if area.name.startswith(("cached ", "OLD_", "olsp transfer", "olsp progress"))) >= preserved,
             "ocheck: cache and transfer cells must be discarded by restart")
+    for name in ("first loan summary descriptor", "parser frames", "argument origins", "loan pairs"):
+        require(m.regions[name].start >= preserved, f"olsp: restart must discard {name}")
     reset = f"clear_slots(0, if pending == 0 {{ {preserved // CELL} }} else {{ {c.text // CELL} }})"
     s.expect("main", reset)
     listener.expect("main", "let option = add(label, 2)", "let strict =", "let restarting = cell(117) != 0",
@@ -321,8 +326,10 @@ def stream(c, root):
     listener.expect("check_one", "capture_begin(TRANSFER, CHECK_REPLY_LIMIT)",
                     "check_frame(n); if strict { restart_check() }; finish_capture(peer, false)",
                     "clear_request()")
+    s.expect("diagnostic", "if cell(RETRY) != 0 { restart_check() }", "fresh_diagnostic(message, off)")
     s.expect("diagnostic_end", "if cell(117) == 1 { restart_check() }")
-    listener.expect("finish_capture", "capture_end()", "if left < CHECK_CHUNK { left } else { CHECK_CHUNK }",
+    listener.expect("finish_capture", "capture_end()", "if retry { if n != 0 { process_exit(2) } } else {",
+                    "if left < CHECK_CHUNK { left } else { CHECK_CHUNK }",
                     "local_write(peer, add(TRANSFER, pos), count)")
     # The streaming checker counts emitted bytes and restores the header.
     # Function buckets roll back in reverse registration order.

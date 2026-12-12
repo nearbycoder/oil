@@ -37,10 +37,9 @@ also checks the combined size of code and constants at relocation.
 - The native drivers use all 70,000 cells for ordinary template decoding.
   With `--strict-borrows`, the decoder uses the first 12,000 cells. The
   `strict` ranges in the listing must fit within the ordinary decoder area
-  and remain disjoint from one another. Loan pairs use three cells per
-  function. The first nonempty pair summary triggers ordering before
-  publication so the [loan tables](../borrow-conflicts/) can reuse the
-  graph storage.
+  and remain disjoint from one another. The first nonempty loan summary
+  triggers ordering before publication so the [loan tables](../borrow-conflicts/)
+  can reuse the graph storage.
   For models the compiler retires those summaries before ordering the
   generated driver. Only scalar model hooks cross that boundary.
 - [check.py](check.py) checks both Mac literal tables and pools, packed
@@ -80,8 +79,8 @@ for booleans, options, results, enums and records before storing a fact.
   An immutable alias can carry this length across later literals.
 - For a tagged value, the high six bits hold a one-based tag or zero
   for unknown. A result uses the low two of those bits and can carry
-  an enum tag above them. The low 58 bits can hold the exact span of
-  the selected slice payload. A nonempty start fits in 25 bits.
+  an enum or option tag above them. The low 58 bits can hold the exact
+  span of the selected slice payload. A nonempty start fits in 25 bits.
 - An immutable record containing slices stores a row address, or zero
   for an opaque value. For a binding at slot `s`, logical field `i` uses
   cells `549536 + 2 * (s + i)` and the next cell. Only slice-bearing
@@ -102,15 +101,41 @@ word 13 alongside the local count in word 1. It restores both on exit,
 so sibling arms can reuse the same storage. Each function header starts
 the loan count at zero, including after a forward-call restart.
 
+## Strict helper summaries
+
+The `loan pairs` area at cells 1950800–1999951 holds one three-cell row
+per function descriptor, including space for the builtin prefix. Descriptor
+`d` uses row `(d - fnbase(0)) / 7`. Cell 1718788 holds the address of the
+first descriptor with a published summary. Zero means none. Earlier rows
+may still contain graph data. From that descriptor onward, each successful
+body overwrites all three cells, even for an empty summary.
+
+The low byte of the first word selects the interpretation.
+
+- Zero marks a row of parameter pairs. Each parameter can pair only with
+  earlier parameters, leaving the byte for parameter zero free. Eight
+  8-bit masks and eight 16-bit masks cover all 120 possible pairs.
+- A [straight-line store](../helper-overlap/) uses kinds 1–4 for
+  `packed_set`, `packed_put_word`, `put_cell` and `slice_put`. The first
+  word can also hold a one-based byte value parameter above the kind.
+  The other words hold the destination and the slice view. A symbolic
+  destination packs a one-based parameter above a 32-bit addend.
+
+Root words 9–11 collect pairs and word 12 masks the formals. Words 13–15
+stage a store. The header clears word 13 on every attempt, making the
+other two words inactive. A terminating primitive can set word 13 to 255
+to suppress a later store. Only a body with no pairs can copy its store
+into words 9–11 for publication. A failed body publishes nothing.
+
 ## Caller scratch
 
 Each of the 512 parser frames has a three-cell `call loans` row at
 1927200–1928735 and a 16-cell `argument origins` row at 1942000–1950191
 in strict mode. User calls with published pairs save argument origins.
-Builtins save operands. A constructor, update or branch can use all
-16 cells for eight field pairs in declaration order. A branch returning
-a scalar or tagged fact uses word zero. Its selector and match input
-use the first two cells of the separate three-cell row.
+Store helpers and tracked builtins save operands. A constructor, update or
+branch can use all 16 cells for eight field pairs in declaration order.
+A branch returning a scalar or tagged fact uses word zero. Its selector
+and match input use the first two cells of the separate three-cell row.
 
 These uses occupy distinct parser continuations. Nested expressions
 advance to a new row. An immutable binding copies temporary field pairs
@@ -119,16 +144,19 @@ A request for ordering abandons active frames before graph traversal
 can overwrite the rows. The next body starts at the root again.
 
 The [ocheck reset](../../tools/ocheck/checker.oil) stops just before
-549536, 1718794 and 1719744. The stream and ordinary editor sessions
+549536, 1718788, 1718794 and 1719744. The stream and ordinary editor sessions
 use this selective reset. Even a [reused body](../../tools/ocheck/reuse.oil)
 runs the header. Fresh bodies clear each slice or bytes slot on binding.
-With zero live loans the loan stack is unused.
+With zero live loans the loan stack is unused. Cell 20006 (`OLD_FIRST`)
+keeps the first function token after a generic record prefix. Reuse checks
+the rebuilt prefix against the saved boundary and source bytes before
+examining cached rows.
 
 The [editor listener](../../tools/olsp/listener.oil) can enable
 `--strict-borrows` for a whole session. In this mode both a successful
 check and a diagnostic trigger a full restart. The connection and reply
-survive. Field pairs, tags, exact spans, byte lengths and cached bodies
-are discarded before the next check. The layout tests cover the strict
+survive. The restart discards helper summaries, field pairs, tags, exact
+spans, byte lengths and cached bodies. The layout tests cover the strict
 tables, option handling and restart order, including a pending retry.
 
 ## Evidence and limits
@@ -145,12 +173,22 @@ The Darwin driver runs on Linux and emits ARM64 code without executing it.
 
 The Linux probe fills the tables and neighboring cells with a marker.
 It checks all 64 loans, byte lengths and field pairs in ordinary and
-strict mode. It unpacks the eighth enum variant inside an error into
+strict mode. It checks both option tags inside a successful result
+and unpacks the eighth enum variant inside an error into
 the last local slot, with the slice at the last workspace byte. A
 reverse-labeled constructor fills frame 511's operand row while its
-arguments use frame 512. A zero-argument call uses the final call-loan row.
+arguments use frame 512. A 16-argument helper fills the same row after
+ordering has cleared the overlapping pending name initials. A zero-argument
+call uses the final call-loan row.
 Two independent groups of aliases in slots 56–63 exercise the highest
 link bit while keeping the groups distinct.
+
+The probe also reads back all 16,384 summary rows and both guards. It
+checks the unpublished prefix, all 120 pairs in one body, all four store
+kinds, clearing of empty rows and a final slice store with three nonzero
+words. The Linux compiler rejects one extra function in both modes. Both
+drivers check that a rejected store body leaves the next descriptor clean
+and that a later valid writer still reports overlap at its call site.
 
 Both drivers check the 65th slot, excess fields, the 512-frame nesting
 limit, sibling scopes, a successful `try` payload and an update of two

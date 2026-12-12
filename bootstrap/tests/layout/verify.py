@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import platform
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -62,6 +63,7 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(tables["macos-arm64"]["signed image"].end, (200000 + 1048576 + 8464) * CELL)
         self.assertEqual(tables["macos-x64"]["signed image"].end, (200000 + 2097152 + 16656) * CELL)
         self.assertEqual(tables["ocheck+olsp"]["retry length"].end, 131072)
+        self.assertEqual(tables["ocheck+olsp"]["OLD_FIRST"].start, 20006 * CELL)
         transfer = tables["ocheck+olsp"]["olsp transfer"]
         self.assertEqual(transfer.end - transfer.start, 163840 * CELL)
         self.assertEqual(tables["oarray discovery"]["lowered source"].end, 16000000 + 4194304)
@@ -132,10 +134,37 @@ class LayoutTests(unittest.TestCase):
             mutate(oil, "sub(d, fnbase(0)) / 7, 3", "sub(d, fnbase(0)) / 7, 4", "loan_pairs: expected")
             mutate(oil, "sub(i / 4, 1)", "sub(i / 4, 0)", "pair_row: expected")
             mutate(oil, "mul(i % 4, 16)", "mul(i % 4, 17)", "pair_scale: expected")
+            mutate(oil, "let earlier = (if (a & bit) != 0 { b } else { a }) & sub(bit, 1)",
+                   "let earlier = a | b", "loan_conflict: expected")
+            mutate(oil, "set(6, prefix)", "set(6, add(prefix, 1))", "order_functions: expected")
             mutate(oil, "put(root, 13, 0)", "put(root, 14, 0)", "header: expected")
+            mutate(oil, "(f(9) | f(10) | f(11)) == 0", "(f(9) | f(10)) == 0", "finish_body: expected")
             mutate(oil, "f(13) != 255", "f(13) != 254", "finish_body: expected")
             mutate(oil, "save(11, f(15))", "save(11, f(16))", "finish_body: expected")
             mutate(oil, "(cell(pairs) & 255)", "(cell(pairs) & 1)", "conflicting_parameters: expected")
+            mutate(oil, "cell(1721039) == 0", "cell(1721038) == 0", "straight_store: expected")
+            mutate(oil, "add(1721048, mul(i, 16))", "add(1721048, mul(i, 17))", "straight_store: expected")
+            mutate(oil, "set(1721031, view)", "set(1721032, view)", "remember_store: expected")
+            mutate(oil, "kind | mul(value / 4294967296, 256)", "kind | mul(value / 4294967296, 128)",
+                   "remember_store: expected")
+            mutate(oil, "variable(cell(1721021) & 255)", "variable(cell(1721021))", "store_operand: expected")
+            mutate(oil, "mul(add(sub(v, variable(0)) / 7, 1),", "mul(add(sub(v, variable(0)) / 7, 2),",
+                   "store_operand: expected")
+            mutate(oil, "let base = getn(args, sub(param, 1))", "let base = getn(args, param)",
+                   "store_address: expected")
+            mutate(oil, "let view = getn(args, j)", "let view = getn(args, add(j, 1))", "store_overlap: expected")
+            mutate(oil, "&& helper_write(d)", "&& helper_write(f(14))", "invoke_known: expected")
+            for old, new in [
+                ("set(1721029, 255)", "set(1721030, 255)"),
+                ("d < cell(1718788) || (cell(row)", "d <= cell(1718788) || (cell(row)"),
+                ("(cell(row) & 255) == 0", "(cell(row) & 255) != 0"),
+                ("let param = cell(row) / 256", "let param = cell(row) / 128"),
+                ("else { getn(args, sub(param, 1)) }", "else { getn(args, param) }"),
+                ("store_address(args, getn(row, 1))", "store_address(args, getn(row, 2))"),
+                ("let saved = getn(row, 2)", "let saved = getn(row, 3)"),
+                ("getn(args, sub(saved / 4294967296, 1))", "getn(args, saved / 4294967296)"),
+            ]:
+                mutate(oil, old, new, "helper_write: expected")
             mutate(oil, "range(3) { put(pairs,", "range(4) { put(pairs,", "finish_body: expected")
             mutate(oil, "set(1718788, d)", "set(1718789, d)", "finish_body: expected")
             mutate(oil, "set(1718788, 0)", "set(1718789, 0)", "compile: expected")
@@ -244,6 +273,7 @@ class LayoutTests(unittest.TestCase):
             mutate(stream, "clear_slots(1719616, 128)", "clear_slots(1719616, 127)", "clear_request")
             mutate(stream, "clear_slots(1719616, 128)", "clear_slots(1719616, 129)", "clear_request")
             mutate(stream, "clear_slots(548512, 1024)", "clear_slots(548512, 1025)", "clear_request")
+            mutate(stream, "clear_slots(1718784, 4)", "clear_slots(1718784, 5)", "clear_request")
             mutate(stream, "clear_slots(1718790, 4)", "clear_slots(1718790, 2)", "clear_request")
             mutate(stream, "clear_slots(1718790, 4)", "clear_slots(1718790, 5)", "clear_request")
             mutate(stream, "set(117, 1)", "set(117, 1); set(1718784, 1)", "review strict scratch reuse")
@@ -253,9 +283,15 @@ class LayoutTests(unittest.TestCase):
             mutate(session, "check_one(peer, size, strict)", "check_one(peer, size, false)", "main: expected")
             mutate(session, "check_one(peer, sub(pending, 1), strict)",
                    "check_one(peer, sub(pending, 1), false)", "main: expected")
+            mutate(session, "let pending = cell(RETRY)", "let pending = 0", "main: expected")
+            mutate(session, "finish_capture(peer, pending != 0)", "finish_capture(peer, false)", "main: expected")
+            mutate(session, "if pending == 0 { 16384 }", "if pending == 0 { 16383 }", "main: expected")
             mutate(session, "if strict { restart_check() }", "if strict { clear_request() }", "check_one: expected")
             mutate(session, "remember_runtime();", "inc(1718784); remember_runtime();", "review strict scratch reuse")
+            mutate(session, "remember_runtime();", "set(1718788, 1); remember_runtime();", "review strict scratch reuse")
             mutate(stream, "if cell(117) == 1", "if cell(117) == 2", "diagnostic_end: expected")
+            mutate(stream, "if cell(RETRY) != 0", "if cell(RETRY) == 0", "diagnostic: expected")
+            mutate(session, "if retry {", "if !retry {", "finish_capture: expected")
             mutate(reuse, "header();", "set(8, BODY_ROOT);", "reuse_body: expected")
             mutate(reuse, "REPORT: u64 = 4130400", "REPORT: u64 = 4130327", "response.*overlaps")
             mutate(stream, "wrap_mul(4145000, 8)", "wrap_mul(4130600, 8)", "zero source.*overlaps response")
@@ -264,6 +300,8 @@ class LayoutTests(unittest.TestCase):
             mutate(reuse, "= 20003;", "= 20002;", "SPLICE.*overlaps")
             mutate(reuse, "= 20005;", "= 20004;", "RESIZES.*overlaps")
             mutate(reuse, "= 20006;", "= 20005;", "OLD_FIRST.*overlaps")
+            mutate(reuse, "= 20006;", "= 16000;", "cache and transfer cells must be discarded")
+            mutate(reuse, "set(OLD_FIRST, cursor())", "set(OLD_FIRST, cell(29))", "check_declarations")
             mutate(reuse, "first == cell(OLD_FIRST)", "first == add(cell(29), 1)", "compatible_program")
             mutate(reuse, "add(sub(cell(4), first), 1)", "add(sub(cell(4), first), 2)", "remember_program")
             mutate(reuse, "= 225000;", "= 224686;", "cached source order.*overlaps cached declarations")
@@ -273,6 +311,7 @@ class LayoutTests(unittest.TestCase):
             mutate(reuse, "= 110000;", "= 95000;", "cached declarations.*overlaps cached tokens")
             mutate(reuse, "= 1721016;", "= 1721000;", "stale body frame")
             mutate("tools/ocheck/builder.oil", "bf00000210", "bf00000110", "restart span")
+            mutate("tools/ocheck/builder.oil", "4000a2d2010180d2", "4000a2d2000180d2", "restart span")
             listener = "tools/olsp/checker-layout.oil"
             mutate(listener, "= 16400;", "= 16384;", "olsp progress.*overlaps")
             mutate(listener, "= 2100000;", "= 2001027;", "olsp transfer.*overlaps cycle coordinates")
@@ -309,6 +348,91 @@ class LayoutTests(unittest.TestCase):
 @unittest.skipUnless(platform.system() == "Linux" and platform.machine() in ("x86_64", "aarch64"),
                      "runtime probes require a Linux seed host")
 class EmitterTests(unittest.TestCase):
+    def check_summaries(self, c, d, run):
+        # Use descriptor order, independently of loan_pairs() in the compiler.
+        # The non-callback graph does not touch these rows before publication.
+        untouched = (42, 42, 42)
+        empty = (0, 0, 0)
+        builtins = len(c.builtins)
+
+        def probe(program, strict):
+            mode = "strict-rows" if strict else "ordinary-rows"
+            source = "".join(body for body, _ in program)
+            proc = run(d / "linux", mode, source=source.encode())
+            count, order, first, guard, data = proc.stdout.split(b"\n", 4)
+            rows = [untouched] * c.functions
+            start = 0
+            if strict:
+                for i, (_, row) in enumerate(program, builtins):
+                    if row != empty and not start:
+                        start = c.fn_base + i * 7
+                    if start:
+                        rows[i] = row
+            self.assertEqual(list(map(int, (count, order, first, guard))),
+                             [builtins + len(program), 2 if start else 0, start, 42])
+            words = struct.unpack(f"<{3 * c.functions + 2}Q", data)
+            self.assertEqual((words[0], words[-1]), (42, 42))
+            for i, expected in enumerate(rows):
+                offset = 1 + 3 * i
+                self.assertEqual(words[offset:offset + 3], expected, (mode, i))
+            return source
+
+        # A conditional store cannot start publication. After the first
+        # published row, even an empty body must clear all three words.
+        skip = "fn skip()->unit needs{native}{if true {let x=packed_set(7,1);}}"
+        probe([(skip, empty), ("fn main()->unit needs{native}{skip()}", empty)], True)
+        params = ",".join(f"p{i}:slice" for i in range(16))
+        calls = "".join(f"compare(p{j},p{i});" for i in range(16) for j in range(i))
+        # Every earlier parameter is paired with each later one. These
+        # masks take precedence over a store staged in the same body.
+        masks = (0x7F3F1F0F07030100, 0x07FF03FF01FF00FF, 0x7FFF3FFF1FFF0FFF)
+        program = [
+            (skip, empty),
+            ("fn byte_at(i:u64,x:u64)->u64 needs{native}{packed_set(wrap_add(i,7),x)}",
+             (1 | (2 << 8), (1 << 32) | 7, 0)),
+            ("fn word_at()->u64 needs{native}{packed_put_word(11,42)}", (2, 11, 0)),
+            ("fn cell_at(i:u64)->u64 needs{native}{put_cell(i,42)}", (3, 1 << 32, 0)),
+            ("fn compare(borrow a:slice,b:slice)->unit{}", empty),
+            (f"fn pairs({params})->unit needs{{native}}{{let x=packed_set(7,1);{calls}}}", masks),
+            ("fn quit()->unit needs{native}{process_exit(0);let x=packed_set(7,1);}", empty),
+        ]
+        # The penultimate descriptor uses the last three formal positions.
+        # Substitution in main puts nonzero values in all three final cells.
+        formals = ",".join(f"p{i}:u64" for i in range(14))
+        tail = [
+            (f"fn writer({formals},s:slice,x:u64)->result needs{{native}}{{slice_put(s,wrap_add(p13,2),x)}}",
+             (4 | (16 << 8), (14 << 32) | 2, 15 << 32)),
+            ("fn main()->unit needs{native}{skip();let _discard_n=writer(" + "0," * 13 +
+             "1,packed_slice(10,4),255);}", (4, 3, (10 << 32) | 4)),
+        ]
+        probe(program + tail, False)
+        available = c.functions - builtins - len(program) - len(tail)
+        program.extend((f"fn idle{i}()->unit{{}}", empty) for i in range(available))
+        full = probe(program + tail, True)
+        path = d / "full.oil"
+        path.write_text(full + "fn extra()->unit{}")
+        for flags in [(), ("--strict-borrows",)]:
+            proc = run(d / "stage", "check", "--json", *flags, path, status=2)
+            issues = json.loads(proc.stdout)["diagnostics"]
+            self.assertEqual([issue["message"] for issue in issues], ["too many functions"])
+
+        # The rejected body had already staged a store. The next successful
+        # descriptor must not inherit it, but the following writer must work.
+        recovery = ("fn bad()->bool needs{native}{packed_set(31,1)}"
+                    "fn idle()->unit needs{native}{}"
+                    "fn good()->u64 needs{native}{packed_set(31,1)}"
+                    "fn main()->unit needs{native}{borrow v=packed_slice(31,1);idle();let k=good();}")
+        path.write_text(recovery)
+        for compiler in ("stage", "darwin"):
+            for flags in [(), ("--strict-borrows",)]:
+                proc = run(d / compiler, "check", "--json", "--all", "--must-use", *flags, path, status=2)
+                issues = json.loads(proc.stdout)["diagnostics"]
+                expected = [("return type mismatch", recovery.index("bad"))]
+                if flags:
+                    expected.append(("write overlaps borrowed slice", recovery.rindex("good")))
+                self.assertEqual([(issue["message"], issue["byte"]) for issue in issues], expected)
+        print(f"Verified {c.functions} summary rows, all 120 pairs, four stores and descriptor overflow")
+
     def check_spans(self, d, run):
         # Mirror the guarded dumps in linux.oil. Untouched entries retain
         # the marker, including anonymous slots in a multiword binding.
@@ -378,6 +502,15 @@ class EmitterTests(unittest.TestCase):
         probe(source, True, rows[:8] + [549552] + [42] * 55, fields=[42] * 16 + bound,
               last_call=[0] * 3, caller=pairs[:16])
 
+        # Also fill the same row with 16 store operands after ordering.
+        # The final argument runs in the last frame and must leave its row clear.
+        operands = range(1, 17)
+        args = ",".join(map(str, operands))
+        formals = ",".join(f"p{i}:u64" for i in range(16))
+        writer = f"fn last({formals})->u64 needs{{native}}{{packed_set(p15,p0)}}"
+        deep = "let x=" + "(" * 508 + f"last({args})" + ")" * 508 + ";"
+        probe(writer + main + deep + "}", True, [42] * 64, caller=operands, ordered=True)
+
         # The eighth variant nested inside err uses all six tag bits.
         # Unpack into slots 61 and 63 with the highest valid byte start.
         event = "enum Event{A(u64),B(u64),C(u64),D(u64),E(u64),F(u64),G(u64),H(slice)}"
@@ -390,6 +523,12 @@ class EmitterTests(unittest.TestCase):
         probe(event + main + tagged + "}", False, [42] * 63 + [0])
         probe(event + main + tagged + "}", True,
               [34 * tag | end, 42, 42, 2 * tag, 42, tag, 42] + [tag] * 54 + [8 * tag | end, 42, end])
+
+        # An option nested in ok also carries its tag through a result match.
+        for payload, inner in [("some(42)", 1), ("none", 2)]:
+            source = (main + f"let r:result<option<u64>,u64>=ok({payload});"
+                      "match r{ok(p){match p{some(n){print(n)}none{}}}err(e){}}}")
+            probe(source, True, [(4 * inner + 1) * tag, 42, 42, inner * tag] + [42] * 60)
 
         # The two-word option uses one logical field. Both views of s
         # outlive its slot and share a bit, with distinct exact spans.
@@ -511,6 +650,7 @@ class EmitterTests(unittest.TestCase):
             run(stage, "build", before, mac / "literals.oil", after, *parts, driver,
                 HERE / "darwin.oil", "-o", d / "darwin")
             self.check_spans(d, run)
+            self.check_summaries(c, d, run)
             tiny = run(d / "darwin", source=b"fn main()->unit{}")
             prefix, names, count, site, end, saved = map(int, tiny.stdout.split())
             self.assertTrue(0 < site == saved < prefix < end <= 32768)

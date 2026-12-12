@@ -17,10 +17,29 @@ fn main() -> unit needs { native, args, stdin, stdout } {
     };
     if equal(arg(0), "arm64") { set(2, 1) };
     set(24, 2);
-    if equal(arg(0), "strict-spans") { set(1718784, 1) };
+    if equal(arg(0), "strict-spans") || equal(arg(0), "strict-rows") { set(1718784, 1) };
     elf();
     runtime();
     finish_runtime();
+    if equal(arg(0), "strict-rows") || equal(arg(0), "ordinary-rows") {
+        // No callbacks in these programs. Ordering leaves this part of
+        // scratch untouched. Include both neighbors of the entire table.
+        for i in range(49154) { put(1950799, i, 42) };
+        set(1718789, 42);
+        set(1721029, 42);
+        read_input();
+        single_source();
+        print(cell(6));
+        print(cell(96));
+        print(cell(1718788));
+        print(cell(1718789));
+        let size = mul(49154, 8);
+        match packed_write(mul(1950799, 8), size) {
+            ok(n) { if n != size { process_exit(2) } }
+            err(e) { process_exit(2) }
+        };
+        process_exit(0)
+    };
     if equal(arg(0), "strict-spans") || equal(arg(0), "ordinary-spans") {
         // Poison local facts, loans and field pairs with one guard on
         // each side. No input here needs the adjacent field bounds.
