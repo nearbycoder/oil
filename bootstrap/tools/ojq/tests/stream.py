@@ -148,6 +148,15 @@ def verify(executable, runner):
             source = b"\x1e" + nested if "--seq" in mode else nested
             compare(["-c", *mode, ".[1] | strings | fromjson?"], source)
 
+        for raw in [
+            b"\x80", b"\xc0\xaf", b"\xe0\x80\x80", b"\xe2x", b"\xed\xa0\x80",
+            b"\xf0\x9f", b"\xf4\x90\x80\x80", b"\xffx", b"ok\xe2\x82\xac",
+            b"\xe2\x82x", b"\xf0\x9f\x92\xa7", b"\x80\\n\xff", b"\xc0\\u00e9",
+        ]:
+            data = b'{"' + raw + b'":["prefix' + raw + b'",42]}'
+            compare(["--stream", "-c", "."], data)
+            compare(["--seq", "-ac", "."], b"\x1e" + data + b"\n")
+
     print(f"{executable.name}: {count} streaming comparisons passed")
 
 

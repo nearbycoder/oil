@@ -200,16 +200,16 @@ fn js_decode(start: u64) -> u64 needs { native } {
     j_end_text(start)
 }
 
-fn js_string() -> u64 needs { native, stdin } {
-    let quote = js_take();
-    let start = j_alloc(1);
+fn js_string_tail(start: u64) -> u64 needs { native, stdin } {
     j_set(12270, 0);
+    j_set(12277, 0);
     while cell(12270) == 0 {
         let c = js_take();
         if c == 34 || c == 256 || (c == 30 && js_sequence()) {
             j_set(12270, 1)
         } else {
             j_append(c);
+            if c >= 128 { j_set(12277, 1) };
             if c == 92 {
                 let escaped = js_take();
                 if escaped == 256 || (escaped == 30 && js_sequence()) {
@@ -222,10 +222,32 @@ fn js_string() -> u64 needs { native, stdin } {
     };
     if cell(12271) == 34 {
         let text = js_decode(start);
-        if cell(12269) == 0 { j_scalar(4, text) } else { 0 }
+        if cell(12269) == 0 {
+            // Repair invalid literal UTF-8 after escape decoding. Valid
+            // escaped code points were already encoded by js_unicode.
+            j_scalar(4, if cell(12277) != 0 { jb_repair(text) } else { text })
+        } else { 0 }
     } else {
         js_fail(if cell(12271) == 256 { "Unfinished string at EOF" } else { "Truncated value" });
         0
+    }
+}
+
+fn js_string() -> u64 needs { native, stdin } {
+    let quote = js_take();
+    let start = j_alloc(1);
+    if cell(12272) == 0 && cell(0) < cell(1) {
+        let before = cell(0);
+        j_run(false);
+        j_set(12267, wrap_add(cell(12267), wrap_sub(cell(0), before)))
+    };
+    // A plain string was decoded directly into its final storage. Escape
+    // and Unicode handling only inspect the slower mixed-content cases.
+    if js_peek() == 34 {
+        let closing = js_take();
+        j_scalar(4, j_end_text(start))
+    } else {
+        js_string_tail(start)
     }
 }
 
