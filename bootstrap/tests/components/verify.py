@@ -12,6 +12,10 @@ HERE = Path(__file__).resolve().parent
 SEEDS = HERE.parents[1] / "seeds"
 
 
+def descriptor_limit():
+    resource.setrlimit(resource.RLIMIT_NOFILE, (32, 32))
+
+
 def short_write():
     # Force an initial 127-byte write followed by EFBIG on the next call.
     signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
@@ -22,7 +26,7 @@ def check(command, root):
     def call(op, path, size=0, variant="", *, error=None, data=None, limited=False):
         argv = [*command, op, path, str(size), variant]
         r = subprocess.run(argv, cwd=root, input=b"", capture_output=True, timeout=10,
-                           umask=0o027, preexec_fn=short_write if limited else None)
+                           umask=0o027, preexec_fn=short_write if limited else descriptor_limit)
         if error is not None:
             expected = f"err {error}\n".encode()
         elif op == "read":
@@ -70,6 +74,15 @@ def check(command, root):
     check_bounds(call, root)
     check_types(call, root)
     check_updates(call, root)
+    call("cycle", "lifetime", 128)
+    # The input overlaps the filename as well as the destination. The
+    # component must be copied to separate storage before any writes.
+    size = 4194304
+    call("new", "abc", size)
+    data = b"abc\0" + (bytes(range(256)) * 16384)[4:]
+    assert (root / "abc").read_bytes() == data
+    call("read", "abc", size, data=data)
+    call("remove", "abc")
     assert not list(root.iterdir())
 
 

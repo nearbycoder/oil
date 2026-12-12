@@ -21,11 +21,34 @@ fn probe_name(path: bytes, variant: bytes) -> u64 needs { native } {
     }
 }
 
+fn probe_expect(r: result, wanted: u64) -> unit needs { native } {
+    match r {
+        ok(n) {
+            if n != wanted { let ignored = fault("unexpected length", n); }
+        }
+        err(e) { let ignored = fault("unexpected file error", e); }
+    }
+}
+
+fn probe_cycles(path: u64, start: u64) -> result needs { native, fs } {
+    for i in range(128) {
+        probe_expect(file_write_new_at(path, start, 8), 8);
+        probe_expect(file_read_at(path, start, 8), 8);
+        probe_expect(file_replace_at(path, start, 7), 7);
+        match file_read_at(path, start, 6) {
+            ok(n) { let ignored = fault("expected EFBIG", n); }
+            err(e) { if e != 27 { let ignored = fault("wrong errno", e); } }
+        };
+        probe_expect(file_remove_at(path), 0)
+    };
+    ok(128)
+}
+
 fn probe_call(op: bytes, path: u64, start: u64, count: u64) -> result needs { native, fs } {
     if equal(op, "read") { file_read_at(path, start, count) } else {
         if equal(op, "new") { file_write_new_at(path, start, count) } else {
             if equal(op, "replace") { file_replace_at(path, start, count) } else {
-                file_remove_at(path)
+                if equal(op, "cycle") { probe_cycles(path, start) } else { file_remove_at(path) }
             }
         }
     }
