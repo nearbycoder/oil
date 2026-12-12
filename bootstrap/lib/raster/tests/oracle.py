@@ -409,6 +409,35 @@ def smooth_lines():
     case((19, DST, 0, 0, 5, 4, MASK), SIGN + 3)
 
 
+def rounded_rects():
+    # Count individual subpixels by distance to the rectangular core.
+    # This also tests clipped fringes at a near-maximum radius.
+    layouts = list(boxes()) + [(0, 0, 8, 8), (-2, -1, 13, 11), (0, 0, 1, 7),
+                               (-9593, -9593, 65535, 65535), (0, 0, 0, H)]
+    for x, y, w, h in layouts:
+        for radius in [0, 1, 4, 65535]:
+            ink = rng.choice([0x00FF00FF, 0xFFDDCC00, INK, 0x010000FF])
+            r = min(radius, w // 2, h // 2) * 16
+            pixels = IMAGE.copy()
+            count = 0
+            for a in range(max(x, 0), min(x + w, W)):
+                xs = [16 * (a - x) + i for i in range(1, 16, 2)]
+                dx = [max(r - u, u - (w * 16 - r), 0) for u in xs]
+                for b in range(max(y, 0), min(y + h, H)):
+                    ys = [16 * (b - y) + j for j in range(1, 16, 2)]
+                    dy = [max(r - v, v - (h * 16 - r), 0) for v in ys]
+                    hits = sum(i * i + j * j <= r * r for i in dx for j in dy)
+                    if hits:
+                        idx = at(a, b)
+                        pixels[idx] = over(coverage_color(ink, Fraction(hits, 64)), IMAGE[idx])
+                        count += 1
+            case((20, DST, x, y, w, h, radius, ink), count, pixels)
+    case((20, SIGN, 0, 0, W, H, 4, INK), SIGN + 1)
+    case((20, DST, 32768, 0, W, H, 4, INK), SIGN + 2)
+    case((20, DST, 0, 0, W, H, 65536, INK), SIGN + 2)
+    case((20, DST, 0, 0, W, H, 4, MASK), SIGN + 3)
+
+
 def verify():
     surfaces()
     views()
@@ -427,6 +456,7 @@ def verify():
     picks()
     layers()
     smooth_lines()
+    rounded_rects()
     command = sys.argv[1:]
     got = subprocess.check_output(command, input=bytes(payload), timeout=30)
     assert len(got) == len(expected) * OUT.size, (len(got), len(expected))

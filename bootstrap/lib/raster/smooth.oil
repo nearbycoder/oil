@@ -67,3 +67,107 @@ fn raster_line_aa(s: u64, x0: u64, y0: u64, x1: u64, y1: u64, ink: u64) -> resul
         ok(n & 32767)
     }
 }
+
+// Integer square root for subpixel distances. The initial bit is 2^18
+// for a corner radius of up to 32767 pixels at 16 units per pixel.
+fn raster_smooth_root(n: u64) -> u64 {
+    fold i in range(19) with state = 137438953472 {
+        let bit = state / 524288;
+        let root = state & 524287;
+        let trial = wrap_add(root, bit);
+        let next = if wrap_mul(trial, trial) <= n { trial } else { root };
+        wrap_add(next, wrap_mul(bit / 2, 524288))
+    }
+}
+
+// dx and dy measure the corner of this pixel farthest from the center
+// of its quadrant. Sample the centers of 8 x 8 subpixels.
+fn raster_corner_samples(dx: u64, dy: u64, rr: u64) -> u64 {
+    fold j in range(8) with count = 0 {
+        let y = wrap_sub(dy, 1 + 2 * j);
+        let yy = wrap_mul(y, y);
+        fold i in range(8) with row = count {
+            let x = wrap_sub(dx, 1 + 2 * i);
+            if wrap_add(wrap_mul(x, x), yy) <= rr { wrap_add(row, 1) } else { row }
+        }
+    }
+}
+
+fn raster_round_edge(row: u64, first: u64, end: u64, x: u64, w: u64, radius: u64,
+    dy: u64, rr: u64, ink: u64) -> unit needs { native } {
+    for i in range(wrap_sub(end, first)) {
+        let col = wrap_add(first, i);
+        let offset = wrap_sub(col, x);
+        let inset = raster_min(offset, wrap_sub(wrap_sub(w, 1), offset));
+        let dx = wrap_mul(wrap_sub(radius, inset), 16);
+        let hits = raster_corner_samples(dx, dy, rr);
+        raster_blend_at(wrap_add(row, col), raster_coverage(ink, hits, 64))
+    }
+}
+
+fn raster_over_span(row: u64, n: u64, ink: u64) -> unit needs { native } {
+    if ink >= 4278190080 {
+        raster_span(row, n, ink)
+    } else {
+        if ink >= 16777216 {
+            for i in range(n) {
+                let p = wrap_add(row, i);
+                let stored = pixel_store(p, raster_composite(ink, pixel_load(p)));
+            }
+        }
+    }
+}
+
+// Two roots per curved scanline find the first nonempty pixel and
+// the first completely covered pixel. Only the fringe needs sampling.
+fn raster_round_row(s: u64, x: u64, y: u64, w: u64, radius: u64, inset: u64,
+    ink: u64) -> u64 needs { native } {
+    let limit = raster_width(s);
+    let row = raster_at(s, 0, y);
+    if inset >= radius {
+        let left = raster_clip(x, 0, limit);
+        let n = wrap_sub(raster_clip(x, w, limit), left);
+        raster_over_span(wrap_add(row, left), n, ink);
+        n
+    } else {
+        let r = wrap_mul(radius, 16);
+        let rr = wrap_mul(r, r);
+        let dy = wrap_mul(wrap_sub(radius, inset), 16);
+        let near = wrap_sub(dy, 15);
+        let far = wrap_sub(dy, 1);
+        let outer = raster_smooth_root(wrap_sub(rr, wrap_mul(near, near)));
+        let inner = raster_smooth_root(wrap_sub(rr, wrap_mul(far, far)));
+        let first = wrap_sub(radius, wrap_add(outer, 15) / 16);
+        let solid = wrap_sub(radius, wrap_add(inner, 1) / 16);
+        let left = raster_clip(x, first, limit);
+        let right = raster_clip(x, wrap_sub(w, first), limit);
+        let a = raster_clip(x, solid, limit);
+        let b = raster_clip(x, wrap_sub(w, solid), limit);
+        raster_round_edge(row, left, a, x, w, radius, dy, rr, ink);
+        raster_over_span(wrap_add(row, a), wrap_sub(b, a), ink);
+        raster_round_edge(row, b, right, x, w, radius, dy, rr, ink);
+        wrap_sub(right, left)
+    }
+}
+
+fn raster_round_rect(s: u64, x: u64, y: u64, w: u64, h: u64, radius: u64, ink: u64) -> result needs { native } {
+    let code = raster_box_error(s, x, y, w, h, ink);
+    if code != 0 || radius > 65535 {
+        if code != 0 { err(code & 7) } else { err(2) }
+    } else {
+        let r = raster_min(radius, raster_min(w, h) / 2);
+        let top = raster_clip(y, 0, raster_height(s));
+        let end = raster_clip(y, h, raster_height(s));
+        if raster_clip(x, 0, raster_width(s)) == raster_clip(x, w, raster_width(s)) {
+            ok(0)
+        } else {
+            let total = fold j in range(wrap_sub(end, top)) with count = 0 {
+                let row = wrap_add(top, j);
+                let offset = wrap_sub(row, y);
+                let inset = raster_min(offset, wrap_sub(wrap_sub(h, 1), offset));
+                wrap_add(count, raster_round_row(s, x, row, w, r, inset, ink))
+            };
+            ok(total & 33554431)
+        }
+    }
+}

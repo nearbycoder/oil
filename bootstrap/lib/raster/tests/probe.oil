@@ -59,7 +59,11 @@ fn raster_test_effects(op: u64) -> result needs { native } {
         if op == 18 {
             raster_layer(cell(1), cell(2), cell(3), cell(4), cell(5), cell(6))
         } else {
-            raster_line_aa(cell(1), cell(2), cell(3), cell(4), cell(5), cell(6))
+            if op == 19 {
+                raster_line_aa(cell(1), cell(2), cell(3), cell(4), cell(5), cell(6))
+            } else {
+                raster_round_rect(cell(1), cell(2), cell(3), cell(4), cell(5), cell(6), cell(7))
+            }
         }
     }
 }

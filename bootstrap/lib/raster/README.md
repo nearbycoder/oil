@@ -118,6 +118,14 @@ isolated point has full coverage. Reversing the endpoints is exact.
 The line retains its original slope and coverage when clipped. Drawing
 two joined segments separately blends the shared endpoint twice.
 
+`raster_round_rect(s, x, y, w, h, radius, ink)` fills a rectangle with
+circular corners. A radius of zero is a source-over rectangle. Larger
+radii (up to 65535) clamp to half the shorter side, rounded down, so
+an even square can produce a disk. Coverage samples the centers of an
+8 × 8 grid in each pixel and includes points exactly on the arc. Only
+partially covered pixels need the full grid calculation. For example,
+`raster_round_rect(hud, 8, 6, 96, 14, 7, ink)` draws a pill-shaped meter.
+
 ## Compositing layers
 
 Add `layers.oil` after `sprites.oil`. Use `raster_blend(src, dst, mode, opacity)`
