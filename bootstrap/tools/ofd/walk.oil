@@ -698,13 +698,14 @@ fn before(left: u64, right: u64) -> bool needs { native } {
     if cell(42) == limit { m <= n } else {
         let x = cell(wrap_add(a, cell(42)));
         let y = cell(wrap_add(b, cell(42)));
-        x == 47 || (y != 47 && x < y)
+        // GNU ls sorts whole names in the C locale for -l.
+        if cell(234) != 0 { x < y } else { x == 47 || (y != 47 && x < y) }
     }
 }
 
 fn bounded(a: u64, b: u64) -> u64 { if a < b { a } else { b } }
 
-fn merge(start: u64, middle: u64, end: u64) -> unit needs { native } {
+fn merge(start: u64, middle: u64, end: u64, stride: u64) -> unit needs { native } {
     set(43, start);
     set(44, middle);
     for i in range(wrap_sub(end, start)) {
@@ -712,13 +713,13 @@ fn merge(start: u64, middle: u64, end: u64) -> unit needs { native } {
         let right = cell(44);
         let take_left = right == end || (left < middle && before(cell(left), cell(right)));
         let index = if take_left { 43 } else { 44 };
-        set(wrap_add(wrap_add(1000, start), i), cell(cell(index)));
+        set(wrap_add(wrap_add(stride, start), i), cell(cell(index)));
         inc(index)
     };
-    copy(start, wrap_add(start, 1000), wrap_sub(end, start))
+    copy(start, wrap_add(start, stride), wrap_sub(end, start))
 }
 
-fn sort(count: u64) -> unit needs { native } {
+fn sort(count: u64, stride: u64) -> unit needs { native } {
     set(45, 1);
     let end = wrap_add(100000, count);
     while cell(45) < count {
@@ -727,7 +728,7 @@ fn sort(count: u64) -> unit needs { native } {
         while wrap_add(cell(46), width) < end {
             let mid = wrap_add(cell(46), width);
             let last = bounded(wrap_add(mid, width), end);
-            merge(cell(46), mid, last);
+            merge(cell(46), mid, last, stride);
             set(46, last)
         };
         set(45, wrap_add(width, width))
@@ -736,7 +737,7 @@ fn sort(count: u64) -> unit needs { native } {
 
 fn pending(order: bool) -> unit needs { native, stdout } {
     let count = cell(35);
-    if order { sort(count) };
+    if order { sort(count, 1000) };
     for i in range(count) {
         let record = cell(wrap_add(100000, i));
         send_path(wrap_add(record, 2), cell(record), cell(wrap_add(record, 1)))
@@ -794,9 +795,37 @@ fn report(problem: bytes, path: bytes) -> unit needs { stderr } {
     let newline = write_error("\n");
 }
 
+// With one worker, fd pushes the entries in kernel order and processes
+// them last-in first-out. Only result limits and detailed batches need
+// that order here. Reverse each record, then reverse the whole listing.
+fn reverse_bytes(start: u64, end: u64) -> unit needs { native } {
+    for i in range(wrap_sub(end, start) / 2) {
+        let left = wrap_add(start, i);
+        let right = wrap_sub(wrap_sub(end, 1), i);
+        let saved = packed_get(left);
+        let first = packed_set(left, packed_get(right));
+        let second = packed_set(right, saved);
+    }
+}
+
+fn reverse_entries(start: u64, n: u64) -> unit needs { native } {
+    let end = wrap_add(start, n);
+    set(255, start);
+    while cell(255) < end {
+        let name = wrap_add(cell(255), 1);
+        let next = wrap_add(packed_find(name, wrap_sub(end, name), 0), 1);
+        reverse_bytes(cell(255), next);
+        set(255, next)
+    };
+    reverse_bytes(start, end)
+}
+
 fn list(path: bytes, start: u64) -> u64 needs { native, fs, stderr } {
     match packed_dir_read(path, start, wrap_sub(33554432, start)) {
-        ok(n) { n }
+        ok(n) {
+            if cell(234) != 0 || cell(18) != 18446744073709551615 { reverse_entries(start, n) };
+            n
+        }
         err(code) {
             require(code != 27, "ofd: directory workspace exhausted at byte", start);
             if cell(194) != 0 { report("ofd cannot list ", path) };
@@ -1026,7 +1055,7 @@ fn directory(size: u64, path: bytes, selected: bool, start: u64) -> unit needs {
         let need_entries = (descend && !(selected && cell(13) == 1)) || (selected && cell(19) == 1);
         let n = if need_entries { list(path, start) } else { 33554433 };
         let accepted = selected && (cell(19) == 0 || n == 0);
-        if accepted { emit(size, true) };
+        if accepted { list_result(size, true) };
         if n > 0 && n <= 33554432 && descend && !(accepted && cell(13) == 1) {
             push(size, start, n)
         }
@@ -1100,7 +1129,7 @@ fn entry(kind: u64, name: u64, length: u64, prefix: u64, next: u64) -> unit need
                 let n = if materialized { wrap_add(prefix, length) } else {
                     child(name, length, prefix)
                 };
-                emit(n, false)
+                list_result(n, false)
             }
         }
     }
@@ -1320,5 +1349,290 @@ fn walk(root: bytes) -> unit needs { native, fs, stdout, stderr } {
         if size == 0 {
             let msg = write_error("ofd: invalid search root\n");
         } else { traverse(bytes_from_cells(1486100, size)) }
+    }
+}
+
+// Detailed output uses the normal result arena as two 32768-entry sort
+// arrays, two 65536-cell account files and records in 300000..1099999.
+// Each record holds the name length, metadata address, display name,
+// 16 stat cells and optional literal link target. The directory stack and
+// the current path remain usable while a batch is printed.
+fn detail_accounts(path: bytes, start: u64) -> u64 needs { native, fs } {
+    match file_read(path, start, 65536) {
+        ok(n) { wrap_add(start, n) }
+        err(code) { start }
+    }
+}
+
+fn prepare_details() -> unit needs { native, clock, fs, env } {
+    if cell(235) == 0 || cell(235) > 32768 { set(235, 32768) };
+    set(238, valid_time(time_from_unix(valid_time(unix_ms()) / 1000)));
+    set(240, detail_accounts("/etc/passwd", 165536));
+    set(241, detail_accounts("/etc/group", 231072));
+    if has_env("TIME_STYLE") {
+        let style = env("TIME_STYLE");
+        if equal(style, "iso") { set(252, 1) };
+        if equal(style, "long-iso") { set(252, 2) };
+        if equal(style, "full-iso") { set(252, 3) }
+    }
+}
+
+// Keep the most recent uid and gid lookups in 246..249. Zero is a
+// valid ID, so store id+1. Missing entries display their numeric ID.
+fn detail_account(id: u64, group: bool) -> u64 needs { native, fs } {
+    let slot = if group { 248 } else { 246 };
+    let saved = wrap_add(slot, 1);
+    let key = wrap_add(id, 1);
+    if cell(slot) != key {
+        let end = if group { cell(241) } else { cell(240) };
+        set(slot, key);
+        set(saved, 0);
+        set(189, if group { 231072 } else { 165536 });
+        while cell(189) < end && cell(saved) == 0 {
+            let start = cell(189);
+            while cell(189) < end && cell(cell(189)) != 58 && cell(cell(189)) != 10 { inc(189) };
+            if cell(189) < end && cell(189) != start && cell(cell(189)) == 58 {
+                if account_id(wrap_add(cell(189), 1), end) == id { set(saved, start) }
+            };
+            while cell(189) < end && cell(cell(189)) != 10 { inc(189) };
+            inc(189)
+        }
+    };
+    cell(saved)
+}
+
+fn detail_digits(n: u64) -> u64 needs { native } {
+    set(251, n);
+    set(253, 0);
+    while cell(251) != 0 || cell(253) == 0 {
+        set(wrap_add(46032, cell(253)), wrap_add(48, cell(251) % 10));
+        inc(253);
+        set(251, cell(251) / 10)
+    };
+    cell(253)
+}
+
+fn detail_number(n: u64, width: u64, pad: u64) -> unit needs { native, stdout } {
+    let count = detail_digits(n);
+    for i in range(sat_sub(width, count)) { send_one(pad) };
+    for i in range(count) { send_one(cell(wrap_sub(wrap_add(46031, count), i))) }
+}
+
+fn account_width(name: u64, id: u64) -> u64 needs { native } {
+    if name == 0 { detail_digits(id) } else {
+        set(251, name);
+        while cell(cell(251)) != 58 { inc(251) };
+        wrap_sub(cell(251), name)
+    }
+}
+
+fn detail_text(start: u64, n: u64) -> unit needs { native, stdout } {
+    for i in range(n) {
+        let c = cell(wrap_add(start, i));
+        send_one(if c == 10 { 63 } else { c })
+    }
+}
+
+fn detail_owner(name: u64, id: u64, width: u64) -> unit needs { native, stdout } {
+    let n = account_width(name, id);
+    if name == 0 { detail_number(id, n, 32) } else { detail_text(name, n) };
+    for i in range(wrap_add(1, sat_sub(width, n))) { send_one(32) }
+}
+
+// GNU ls -h rounds up, keeping one decimal below ten units. Encode
+// unit * 2048 plus the displayed integer, or 1024 plus tenths.
+fn detail_size(n: u64) -> u64 needs { native } {
+    if n < 1024 { n } else {
+        set(239, 0);
+        let divisor = fold i in range(6) with scale = 1 {
+            let next = wrap_mul(scale, 1024);
+            if n < next { scale } else { inc(239); next }
+        };
+        if divisor != 0 {
+            let whole = n / divisor;
+            let remainder = n % divisor;
+            let base = wrap_mul(cell(239), 2048);
+            if whole < 10 {
+                let fraction = wrap_add(wrap_mul(remainder, 10), wrap_sub(divisor, 1)) / divisor;
+                let tenths = wrap_add(wrap_mul(whole, 10), fraction);
+                wrap_add(base, if tenths == 100 { 10 } else { wrap_add(1024, tenths) })
+            } else {
+                let rounded = if remainder == 0 { whole } else { wrap_add(whole, 1) };
+                wrap_add(base, if rounded == 1024 { 3082 } else { rounded })
+            }
+        } else { 0 }
+    }
+}
+
+fn size_width(code: u64) -> u64 needs { native } {
+    let n = code % 2048;
+    if n >= 1024 { 4 } else { wrap_add(detail_digits(n), if code < 2048 { 0 } else { 1 }) }
+}
+
+fn show_size(code: u64) -> unit needs { native, stdout } {
+    for i in range(sat_sub(cell(245), size_width(code))) { send_one(32) };
+    let n = code % 2048;
+    if n >= 1024 {
+        let tenths = wrap_sub(n, 1024);
+        send_one(wrap_add(48, tenths / 10));
+        send_one(46);
+        send_one(wrap_add(48, tenths % 10))
+    } else { detail_number(n, 0, 32) };
+    if code >= 2048 { send_one(byte_or(" KMGTPE", code / 2048, 63)) }
+}
+
+fn detail_permissions(mode: u64) -> unit needs { native, stdout } {
+    send_one(byte_or("?pc?d?b?-?l?s???", (mode / 4096) & 15, 63));
+    for i in range(3) {
+        let bits = mode / (if i == 0 { 64 } else { if i == 1 { 8 } else { 1 } });
+        let special = (mode & (if i == 0 { 2048 } else { if i == 1 { 1024 } else { 512 } })) != 0;
+        send_one(if (bits & 4) != 0 { 114 } else { 45 });
+        send_one(if (bits & 2) != 0 { 119 } else { 45 });
+        let x = (bits & 1) != 0;
+        if special {
+            let upper = if i == 2 { 84 } else { 83 };
+            send_one(if x { wrap_add(upper, 32) } else { upper })
+        } else { send_one(if x { 120 } else { 45 }) }
+    }
+}
+
+fn detail_time(seconds: u64, nanos: u64) -> unit needs { native, stdout } {
+    let stamp = wrap_add(time_epoch(), seconds);
+    let date = valid_time(time_fields(stamp / 86400));
+    let month = (date / 100) % 100;
+    let recent = stamp <= cell(238) && wrap_sub(cell(238), stamp) < 15778476;
+    let style = cell(252);
+    if style == 0 {
+        let first = wrap_mul(wrap_sub(month, 1), 3);
+        for i in range(3) { send_one(byte_or("JanFebMarAprMayJunJulAugSepOctNovDec", wrap_add(first, i), 63)) };
+        send_one(32);
+        detail_number(date % 100, 2, 32);
+        send_one(32);
+        if !recent { detail_number(date / 10000, 5, 32) }
+    } else {
+        if style != 1 || !recent { detail_number(date / 10000, 4, 48); send_one(45) };
+        detail_number(month, 2, 48);
+        send_one(45);
+        detail_number(date % 100, 2, 48);
+        send_one(32)
+    };
+    if recent || style >= 2 {
+        detail_number((stamp / 3600) % 24, 2, 48);
+        send_one(58);
+        detail_number((stamp / 60) % 60, 2, 48)
+    };
+    if style == 3 {
+        send_one(58);
+        detail_number(stamp % 60, 2, 48);
+        send_one(46);
+        detail_number(nanos, 9, 48);
+        send_one(32);
+        send_one(43);
+        detail_number(0, 4, 48)
+    }
+}
+
+fn detail_batch() -> unit needs { native, stdout } {
+    let count = cell(35);
+    sort(count, 32768);
+    for i in range(count) {
+        let record = cell(wrap_add(100000, i));
+        let meta = cell(wrap_add(record, 1));
+        detail_permissions(cell(meta));
+        send_one(32);
+        detail_number(cell(wrap_add(meta, 5)), cell(242), 32);
+        send_one(32);
+        detail_owner(cell(wrap_add(meta, 3)), cell(wrap_add(meta, 6)), cell(243));
+        detail_owner(cell(wrap_add(meta, 4)), cell(wrap_add(meta, 7)), cell(244));
+        show_size(cell(wrap_add(meta, 2)));
+        send_one(32);
+        detail_time(cell(wrap_add(meta, 8)), cell(wrap_add(meta, 9)));
+        send_one(32);
+        detail_text(wrap_add(record, 2), cell(record));
+        if cell(wrap_add(meta, 10)) != 0 {
+            send_one(32); send_one(45); send_one(62); send_one(32);
+            detail_text(wrap_add(meta, 16), cell(wrap_add(meta, 10)))
+        };
+        send_one(10)
+    };
+    set(35, 0);
+    set(41, 0);
+    for i in range(4) { set(wrap_add(242, i), 0) }
+}
+
+fn widen(slot: u64, width: u64) -> unit needs { native } {
+    if width > cell(slot) { set(slot, width) }
+}
+
+// Recreate the name passed to ls, retaining -C's physical base only for
+// the lookup. Keep this scratch path separate from the active walk.
+fn detail_path(size: u64) -> u64 needs { native } {
+    let skip = cell(95);
+    let first = wrap_add(30000, skip);
+    let base = if cell(first) == 47 { 0 } else { cell(94) };
+    copy(1416000, 1425000, base);
+    let start = wrap_add(1416000, base);
+    let protect = cell(29) == 0 && cell(first) == 45;
+    if protect { set(start, 46); set(wrap_add(start, 1), 47) };
+    let begin = if protect { wrap_add(start, 2) } else { start };
+    let end = fold i in range(wrap_sub(size, skip)) with dest = begin {
+        let c = cell(wrap_add(first, i));
+        if cell(24) != 0 && c == 47 {
+            require(wrap_add(dest, cell(25)) < 1420096, "ofd: detail path too long", size);
+            copy(dest, 128, cell(25));
+            wrap_add(dest, cell(25))
+        } else {
+            require(dest < 1420095, "ofd: detail path too long", size);
+            set(dest, c);
+            wrap_add(dest, 1)
+        }
+    };
+    set(end, 0);
+    set(254, start);
+    wrap_sub(end, start)
+}
+
+fn list_result(size: u64, directory: bool) -> unit needs { native, fs, stdout, stderr } {
+    if cell(234) == 0 { emit(size, directory) } else {
+        let n = detail_path(size);
+        // Leave room for a maximum-length link target before doing lstat.
+        if cell(35) == cell(235) || wrap_add(wrap_add(cell(41), n), 4114) > 800000 { detail_batch() };
+        let record = wrap_add(300000, cell(41));
+        let start = wrap_add(record, 2);
+        let meta = wrap_add(start, n);
+        match file_info_at(1416000, meta, false) {
+            err(code) {
+                if cell(250) == 0 { let msg = write_error("ofd: cannot access detailed listing path\n"); };
+                set(250, 1)
+            }
+            ok(value) {
+                let link = wrap_add(meta, 16);
+                let target = if ((cell(meta) / 4096) & 15) != 10 { 0 } else {
+                    let len_path = wrap_sub(wrap_add(cell(254), n), 1416000);
+                    match read_link(bytes_from_cells(1416000, len_path), link, 4096) {
+                        ok(length) { length }
+                        err(code) { set(250, 1); 0 }
+                    }
+                };
+                set(wrap_add(meta, 10), target);
+                let user = detail_account(cell(wrap_add(meta, 6)), false);
+                let group = detail_account(cell(wrap_add(meta, 7)), true);
+                let human = detail_size(cell(wrap_add(meta, 1)));
+                set(wrap_add(meta, 2), human);
+                set(wrap_add(meta, 3), user);
+                set(wrap_add(meta, 4), group);
+                widen(242, detail_digits(cell(wrap_add(meta, 5))));
+                widen(243, account_width(user, cell(wrap_add(meta, 6))));
+                widen(244, account_width(group, cell(wrap_add(meta, 7))));
+                widen(245, size_width(human));
+                set(record, n);
+                set(wrap_add(record, 1), meta);
+                copy(start, cell(254), n);
+                set(wrap_add(100000, cell(35)), record);
+                inc(35);
+                inc(28);
+                set(41, wrap_sub(wrap_add(link, target), 300000))
+            }
+        }
     }
 }

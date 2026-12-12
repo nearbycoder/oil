@@ -103,6 +103,18 @@ has a broader set of options. Timings for that command do not apply here.
   separators replace malformed UTF-8, while plain output preserves raw bytes.
   `--hyperlink=always` wraps each label in a percent-encoded file URL.
   The host comes from Linux procfs when available.
+- `-l` or `--list-details` prints permissions, link count, owner, group,
+  human-readable size, modification time, path and any symlink target.
+  Oil renders the listing directly. As with fd and GNU `ls -lhd`, a
+  followed link still shows its own metadata. Relative names normally
+  start with `./`. Use `--batch-size N` to sort and align each group of N
+  results separately. Zero selects the largest available batch.
+  Details conflict with `-a`, `-0`, `-q`, `-1`, `--max-results` and `--format`.
+  Output uses plain text, C-locale ordering and UTC. `TIME_STYLE` accepts
+  `iso`, `long-iso` and `full-iso`. Other values use the default date style.
+  Detailed listings read local account files up to 64 KiB each and fall
+  back to numeric IDs. They omit ACL markers and show sizes for device
+  nodes instead of major and minor numbers.
 - `-c always` or `--color=always` colors directory prefixes, basenames and
   trailing directory separators separately. The built-in palette covers
   common file suffixes, executables, symlinks, broken links, FIFOs and
@@ -123,8 +135,8 @@ has a broader set of options. Timings for that command do not apply here.
   `--show-errors` prints directory read failures and symlink cycles to stderr.
   Diagnostic text is specific to Oil.
 
-For a full option summary, run `./ofd --help`. External command execution,
-detailed listings and parallel traversal are unsupported.
+For a full option summary, run `./ofd --help`. External command execution
+and parallel traversal are unsupported.
 
 ## Bounds and verification
 
@@ -162,6 +174,10 @@ directory releases its listing storage on return. Up to 1,000 results are
 sorted by path components when they fit the 995,000-cell staging area.
 Larger listings stream in discovery order. fd also has a time cutoff for
 sorting, so slow or limited walks can differ in order or selected paths.
+Detailed listings use a separate batch limit of 32,768 results and
+800,000 cells for names, metadata and link targets. A full batch is printed
+and its storage reused. For detailed batches and result limits, entries
+within each directory are visited in reverse kernel order as in `fd -j1`.
 
 Run `bootstrap/tools/ofd/verify.sh` with Python 3 and fd available. Set
 `QEMU_AARCH64` to a user-mode emulator for Linux ARM64 execution on x64.
@@ -169,4 +185,5 @@ The checks compare executable bytes across seeds, output and status on
 private trees, nested patterns and ignore rules, the ordering transition,
 raw Unix filenames, link cycles and the 16,384-file fixture. The fixture
 checks file and extension listings, anchored regexes, alternation, character
-classes, a glob and a literal substring. Only the large listings compare sorted records.
+classes, a glob and a literal substring. Detailed output is compared with
+both fd and GNU ls. Only large streaming listings compare sorted records.

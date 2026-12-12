@@ -14,11 +14,15 @@ def write(path, data=b""):
     p.write_bytes(data)
 
 
-def compare(cases, unordered=False, ls_colors=None):
+def compare(cases, unordered=False, ls_colors=None, time_style=None):
     runners = [[sys.argv[1]]]
     if len(sys.argv) > 2:
         runners.append(sys.argv[2:])
     env = dict(os.environ, LC_ALL="C", TZ="UTC", NO_COLOR="1", HOME=os.getcwd(), XDG_CONFIG_HOME=os.getcwd())
+    if time_style is None:
+        env.pop("TIME_STYLE", None)
+    else:
+        env["TIME_STYLE"] = time_style
     if ls_colors is None:
         env.pop("LS_COLORS", None)
     else:
@@ -50,7 +54,9 @@ def interface():
             info = subprocess.run([*runner, flag], check=True, capture_output=True, timeout=15)
             assert b"ofd" in info.stdout and not info.stderr
             if flag in ["--help", "-h"]:
-                assert all(word in info.stdout for word in [b"--show-errors", b"--format", b"--owner"])
+                assert all(word in info.stdout for word in [
+                    b"--show-errors", b"--format", b"--owner", b"--list-details", b"--batch-size",
+                ])
         loop = subprocess.run([*runner, "-IL", "--show-errors"], check=True,
                               capture_output=True, timeout=15)
         assert b"cycle" in loop.stderr and b"src/back" in loop.stderr
@@ -320,6 +326,46 @@ def formatting():
         ["--format=", "-tf"], ["-q", "--format=found {}", "-etxt"],
         ["--format", all_fields, "", "app"], ["--format", all_fields, "", "."],
         ["--format={}", "--format={/}"], ["--format", "λ {}/{{}} !"],
+    ])
+
+
+def details():
+    for size in [0, 999, 1000, 1023, 1024, 1025, 1126, 1127, 9123, 10239,
+                 10240, 10241, 1048575, 1048576, 1048577, 1073741823]:
+        with open(f"size-{size:010}", "wb") as f:
+            f.truncate(size)
+    for name in ["-flag", "a file", "a\nb", "a\tb", "raw-\udcfe", "δ", "src/a", "src/a.rs",
+                 "src-a", "src/deep/x.rs", "src/target name", "program", "mode"]:
+        write(name, b"abc")
+    Path("program").chmod(0o4751)
+    Path("mode").chmod(0o2644)
+    Path("src/deep").chmod(0o1777)
+    for i in range(11):
+        os.link("program", f"copy-{i}")
+    os.mkfifo("pipe")
+    Path("alias").symlink_to("src")
+    Path("shortcut").symlink_to("src/target name")
+    Path("broken").symlink_to("no such file")
+    os.utime("mode", ns=(0, 123456789))
+    os.utime("program", (4102444800, 4102444800))
+    recent = time.time_ns() - 86400 * 1000000000
+    os.utime("src/a", ns=(recent, recent))
+    # Check the GNU ls contract independently of fd's command construction.
+    paths = [os.path.join(root, name) for root, dirs, files in os.walk(".") for name in dirs + files]
+    env = dict(os.environ, LC_ALL="C", TZ="UTC", NO_COLOR="1", TIME_STYLE="long-iso")
+    expected = subprocess.check_output(["ls", "-l", "-h", "-d", "--color=never", *paths], env=env)
+    assert subprocess.check_output(["fd", "-j1", "-Il", "-cnever"], env=env) == expected
+    for style in ["iso", "long-iso", "full-iso"]:
+        compare([["-j1", "-Il", "-cnever"]], time_style=style)
+    compare([
+        ["-l"], ["--list-details", "-tf"], ["-ltl"], ["-ltd"], ["-lL"], ["-lL", "-td", "alias"],
+        ["-l", "-C", "src"], ["-l", "--search-path=src"], ["-l", "", "src", "alias"],
+        ["-l", "-e", "rs"], ["-l", "--strip-cwd-prefix"], ["-l", "--strip-cwd-prefix=auto"],
+        ["-l", "--path-separator=::"], ["-l", "unmatched"], ["-l", "--batch-size=0"],
+        ["-j1", "-l", "--batch-size=1", "size-"], ["-j1", "-l", "--batch-size", "3"],
+        ["-j1", "--batch-size=7", "--list-details"], ["--batch-size=3"], ["-l", "--batch-size=bad"],
+        ["-la"], ["-l0"], ["-lq"], ["-l1"], ["-l", "--max-results=0"], ["-l", "--format={}"],
+        ["-j1", "-1"], ["-j1", "-tf", "--max-results=5"], ["-j1", "--max-results=8", "-e", "rs"],
     ])
 
 
@@ -608,6 +654,7 @@ def ordering():
     compare([["-j1"]])
     write("stream")
     compare([["-j1"]], unordered=True)
+    compare([["-j1", "-Il"], ["-j1", "-Il", "--batch-size=300"]])
     for i in range(20):
         write(f"-more/child-{i:04}")
         write(f"-leaf-{i:04}")
@@ -675,7 +722,7 @@ if __name__ == "__main__":
     for check in [
         interface, regular, matching, literal_basenames, cached_patterns, unicode_names,
         regex_escapes, boundaries, regex_modes, dot_names, classes,
-        formatting, colors, custom_colors, path_modes,
+        formatting, details, colors, custom_colors, path_modes,
         roots, dates, durations, owners, sizes, ignores, ignore_alternatives,
         ancestor_ignores, global_ignores, worktrees,
         ordering, batches, many_stats, benchmark,

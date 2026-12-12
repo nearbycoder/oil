@@ -380,7 +380,24 @@ fn time_parameter(key: bytes) -> u64 {
 }
 
 // Linux ownership filters accept numeric IDs and local account names.
-// The passwd and group formats both place the numeric ID in column three.
+// Both local account databases put the ID in column three. Resume just
+// after the first colon and leave the cursor at the end of the ID.
+fn account_id(start: u64, limit: u64) -> u64 needs { native } {
+    set(189, start);
+    while cell(189) < limit && cell(cell(189)) != 58 && cell(cell(189)) != 10 { inc(189) };
+    if cell(189) >= limit || cell(cell(189)) != 58 { 4294967296 } else {
+        inc(189);
+        let first = cell(189);
+        set(191, 0);
+        while cell(189) < limit && decimal_digit(cell(cell(189))) && cell(191) <= 4294967295 {
+            let digit = wrap_sub(cell(cell(189)), 48);
+            set(191, wrap_add(wrap_mul(cell(191), 10), digit));
+            inc(189)
+        };
+        if cell(189) > first && cell(189) < limit && cell(cell(189)) == 58 { cell(191) } else { 4294967296 }
+    }
+}
+
 // This buffer can be reused for directory listings once parsing finishes.
 fn local_identity(value: bytes, start: u64, end: u64, group: bool) -> u64 needs { native, fs } {
     let size = wrap_sub(end, start);
@@ -398,21 +415,7 @@ fn local_identity(value: bytes, start: u64, end: u64, group: bool) -> u64 needs 
         let hit = name < limit && cell(name) == 58 && fold i in range(size) with yes = true {
             yes && cell(wrap_add(pos, i)) == byte_or(value, wrap_add(start, i), 0)
         };
-        if hit {
-            set(189, wrap_add(name, 1));
-            while cell(189) < limit && cell(cell(189)) != 58 && cell(cell(189)) != 10 { inc(189) };
-            if cell(189) < limit && cell(cell(189)) == 58 {
-                inc(189);
-                let first = cell(189);
-                set(191, 0);
-                while cell(189) < limit && decimal_digit(cell(cell(189))) && cell(191) <= 4294967295 {
-                    let digit = wrap_sub(cell(cell(189)), 48);
-                    set(191, wrap_add(wrap_mul(cell(191), 10), digit));
-                    inc(189)
-                };
-                if cell(189) > first && cell(189) < limit && cell(cell(189)) == 58 { set(190, cell(191)) }
-            }
-        };
+        if hit { set(190, account_id(wrap_add(name, 1), limit)) };
         while cell(189) < limit && cell(cell(189)) != 10 { inc(189) };
         inc(189)
     };
@@ -465,7 +468,7 @@ fn path_parameter(c: u64, key: bytes) -> u64 {
 fn parameter(c: u64, key: bytes) -> u64 {
     let time = if c == 0 { time_parameter(key) } else { 0 };
     if c == 111 || equal(key, "--owner") { 20 } else {
-        if time != 0 { time } else { path_parameter(c, key) }
+        if equal(key, "--batch-size") { 21 } else { if time != 0 { time } else { path_parameter(c, key) } }
     }
 }
 
@@ -546,6 +549,7 @@ fn apply(op: u64, value: bytes) -> unit needs { native, clock, fs } {
     };
     if op == 13 { size_filter(value) };
     if op == 20 { owner(value) };
+    if op == 21 { set(235, number(value)); set(236, 1) };
     if op == 18 || op == 19 { date_filter(value, if op == 18 { 168 } else { 171 }) };
     if op == 16 { output_template(value) };
     if op == 17 {
@@ -589,6 +593,7 @@ fn switch(c: u64, key: bytes, index: u64) -> unit needs { native } {
     if c == 72 || equal(key, "--hidden") { flag(0, 1) };
     if c == 112 || equal(key, "--full-path") { flag(101, 1) };
     if c == 97 || equal(key, "--absolute-path") { flag(117, 1) };
+    if c == 108 || equal(key, "--list-details") { flag(234, 1) };
     if equal(key, "--relative-path") { flag(117, 0) };
     if equal(key, "--hyperlink=always") { flag(118, 1) };
     if equal(key, "--hyperlink") || equal(key, "--hyperlink=auto") { flag(118, 2) };
@@ -680,7 +685,15 @@ fn options() -> unit needs { native, args, clock, fs } {
     };
     require(cell(88) == 0 || cell(6) == 0, "ofd: --max-results conflicts with quiet mode", 0);
     require(cell(11) == 0 || cell(14) == 0, "ofd: --strip-cwd-prefix conflicts with roots", 0);
-    let prefix = cell(11) != 0 || cell(14) == 2 || (cell(7) == 1 && cell(14) != 1);
+    let details = cell(234) != 0;
+    require(details || cell(236) == 0, "ofd: --batch-size requires --list-details", 0);
+    if details {
+        require(cell(7) == 0 && cell(117) == 0 && cell(97) == 0 && cell(6) == 0 &&
+            cell(88) == 0 && cell(18) != 1, "ofd: incompatible option with --list-details", 0);
+        set(215, 0);
+        set(118, 0)
+    };
+    let prefix = cell(11) != 0 || cell(14) == 2 || ((cell(7) == 1 || details) && cell(14) != 1);
     if cell(118) == 2 { set(118, cell(215)) };
     if cell(97) != 0 { set(215, 0) };
     if prefix || cell(117) != 0 { set(29, 1) }

@@ -33,6 +33,8 @@ fn usage() -> unit needs { stdout } {
     print("");
     print("Output");
     print("  -a, --absolute-path      Print absolute paths");
+    print("  -l, --list-details       Show permissions, links, owner, size and UTC time");
+    print("      --batch-size N       Sort and align N detailed results at a time");
     print("  -0, --print0             End each result with a zero byte");
     print("  -q, --quiet              Suppress output and exit 1 on no matches");
     print("  -1, --max-results N      Stop after one or N results");
@@ -60,7 +62,8 @@ fn main() -> unit needs { args, fs, native, stdout, stderr, clock, env } {
     prepare_paths();
     prepare_global();
     if cell(215) != 0 { prepare_colors() };
-    let plain = cell(24) == 0 && cell(97) == 0 && cell(118) == 0 && cell(215) == 0;
+    if cell(234) != 0 { prepare_details() };
+    let plain = cell(24) == 0 && cell(97) == 0 && cell(118) == 0 && cell(215) == 0 && cell(234) == 0;
     let metadata = cell(19) != 0 || cell(20) != 0 || cell(90) != 0 || cell(167) != 0 || cell(188) != 0;
     if plain && !metadata && selected_type(8) {
         if cell(27) == 1 || cell(227) != 0 { set(174, 1) } else {
@@ -76,7 +79,7 @@ fn main() -> unit needs { args, fs, native, stdout, stderr, clock, env } {
             }
         }
     };
-    pending(true);
+    if cell(234) != 0 { detail_batch() } else { pending(true) };
     flush();
-    if cell(33) == 0 || cell(6) != 0 { process_exit(1) }
+    if cell(33) == 0 || cell(6) != 0 || cell(250) != 0 { process_exit(1) }
 }
