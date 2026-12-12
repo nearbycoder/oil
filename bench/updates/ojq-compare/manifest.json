@@ -1,0 +1,21 @@
+{
+  "before": "35540f852855338f3c9ef5145962f71adbb5b511",
+  "after": "88d315f9e71bf6fdd3f48b589205db0037a16aca",
+  "compiler_files": {
+    "SHA256SUMS": "cd7428461e92eb2720f3ae8ba61908378022a37af66ca3422b69b974e6417ac4",
+    "seeds/oil-linux-x64": "88dbe4880369d676ad2ba26ae5208078d22b35eb935b439db619593671ad8e0f",
+    "seeds/oil-linux-arm64": "f74acfd9a4bc2d54fe0f45c9c369c4e36bd67de20da5a3893cd9668452f236af"
+  },
+  "candidate_files": {
+    "tools/ojq/expression.oil": "f17dbdd31de652eab3bc4ab5fa28fd429171e9ac696c12a98088bf785657d190",
+    "tools/ojq/tests/check.py": "81e8f99bf7e6ba388e4f26754ee8442867b95fd671e9980347508bf77f1d1926"
+  },
+  "prior_studies": {
+    "ojq-followup/run.py": "4f907189172102d562d1dda70bdf58da15a3f8d99869a55f21f51353ad0acbf5",
+    "ojq-followup/samples.json": "cd33e5f1878a60906afcc2166340741a722745ee4aa4747c2b27237e5753b188",
+    "ojq-order2/run.py": "052234c68a5c6a971d38aa25d68ee1fa7e79f711b8aaec697519885b10111268",
+    "ojq-radix/run.py": "8d46ce61e8db127a5798e21f5d9e2b3c8dfa181c1c3123ffd2287447ea0b6bcf",
+    "ojq-radix/samples.json": "d1322c2abb5af3d0742c37e3a60c5b92710ca62d37fe018e412b5cb2aae4c378"
+  },
+  "samples_sha256": "957162737aca6340699f1b5bfff6320d5d78527fa7e75f83c7f4d96da3c7bef0"
+}
