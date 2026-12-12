@@ -156,14 +156,34 @@ fn regex_right(base: u64, size: u64, pos: u64) -> u64 needs { native } {
     }
 }
 
-fn regex_begin(base: u64, pos: u64) -> bool needs { native } {
-    if cell(10) == 2 { pos == 0 } else {
+fn regex_line_start(base: u64, size: u64, pos: u64) -> bool needs { native } {
+    if pos == 0 { true } else {
+        let previous = packed_get(wrap_sub(wrap_add(base, pos), 1));
+        if cell(13) == 2 { previous == 0 } else {
+            previous == 10 || (cell(13) == 1 && previous == 13 &&
+                (pos == size || packed_get(wrap_add(base, pos)) != 10))
+        }
+    }
+}
+
+fn regex_line_end(base: u64, size: u64, pos: u64) -> bool needs { native } {
+    if pos == size { true } else {
+        let current = packed_get(wrap_add(base, pos));
+        if cell(13) == 2 { current == 0 } else {
+            (cell(13) == 1 && current == 13) || (current == 10 &&
+                (cell(13) != 1 || pos == 0 || packed_get(wrap_sub(wrap_add(base, pos), 1)) != 13))
+        }
+    }
+}
+
+fn regex_begin(base: u64, size: u64, pos: u64) -> bool needs { native } {
+    if cell(10) == 2 { pos == 0 || (cell(189) == 1 && regex_line_start(base, size, pos)) } else {
         cell(10) != 1 || pos == 0 || !regex_word_scalar(regex_left(base, pos))
     }
 }
 
 fn regex_end(base: u64, size: u64, pos: u64) -> bool needs { native } {
-    if cell(10) == 2 { pos == size } else {
+    if cell(10) == 2 { pos == size || (cell(189) == 1 && regex_line_end(base, size, pos)) } else {
         cell(10) != 1 || pos == size || !regex_word_scalar(regex_right(base, size, pos))
     }
 }
@@ -326,7 +346,8 @@ fn regex_assert(op: u64, value: u64, base: u64, size: u64, pos: u64) -> bool nee
         (value == 2 && !left && right) || (value == 3 && left && !right) ||
         (value == 4 && !left) || (value == 5 && !right)
     } else {
-        op == 6 || (op == 3 && pos == 0) || (op == 4 && pos == size)
+        op == 6 || (op == 3 && (pos == 0 || (value != 0 && regex_line_start(base, size, pos)))) ||
+            (op == 4 && (pos == size || (value != 0 && regex_line_end(base, size, pos))))
     }
 }
 
@@ -429,7 +450,7 @@ fn regex_vm(base: u64, size: u64, from: u64) -> result needs { native } {
                 regex_expand(base, size, pos, c, cell(wrap_add(cell(111), i)))
             }
         };
-        if cell(116) == 0 && (!replay || pos == from) && regex_begin(base, pos) {
+        if cell(116) == 0 && (!replay || pos == from) && regex_begin(base, size, pos) {
             let thread = if replay { cell(104) } else { wrap_mul(pos, 8192) | cell(104) };
             regex_expand(base, size, pos, c, thread)
         };
@@ -688,8 +709,9 @@ fn regex_observe(c: u64) -> unit needs { native } {
 
 fn regex_literal(c: u64) -> u64 needs { native } {
     regex_observe(c);
-    if (c == 10 && cell(13) != 2) || (c == 13 && cell(13) == 1) ||
-       (c == 0 && (cell(13) == 2 || cell(14) == 0)) {
+    let conflict = (c == 10 && cell(13) != 2) || (c == 13 && cell(13) == 1) ||
+        (c == 0 && cell(13) == 2);
+    if (cell(189) == 0 && conflict) || (c == 0 && cell(13) != 2 && cell(14) == 0) {
         regex_set(101, 2)
     };
     regex_emit(1, c, 0, 0)
@@ -845,8 +867,8 @@ fn regex_escaped_atom() -> u64 needs { native } {
 
 fn regex_atom(c: u64) -> u64 needs { native } {
     if c == 46 { regex_emit(2, 0, 0, 0) } else {
-        if c == 94 { regex_emit(3, 0, 0, 0) } else {
-            if c == 36 { regex_emit(4, 0, 0, 0) } else {
+        if c == 94 { regex_emit(3, cell(108) & 16, 0, 0) } else {
+            if c == 36 { regex_emit(4, cell(108) & 16, 0, 0) } else {
                 if c == 92 {
                     regex_escaped_atom()
                 } else {
@@ -1200,7 +1222,8 @@ fn regex_compile(case_mode: u64) -> unit needs { native } {
     regex_set(104, 0);
     regex_set(105, 0);
     regex_set(106, 0);
-    regex_set(108, case_mode);
+    let modes = if cell(189) == 1 { if cell(190) == 1 { 18 } else { 16 } } else { 0 };
+    regex_set(108, case_mode | modes);
     regex_set(115, 0);
     let plain = fold i in range(cell(102)) with literal = true {
         let c = regex_raw(i);

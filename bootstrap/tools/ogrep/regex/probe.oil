@@ -74,7 +74,12 @@ fn main() -> unit needs { native, args, stdout } {
         let smart = put_cell(1, if insensitive == 2 { 2 } else { 0 });
         let boundary = put_cell(10, sat_sub(byte_or(options, 3, 48), 48));
         let byte_mode = put_cell(88, sat_sub(byte_or(options, 4, 48), 48));
-        let tracking = put_cell(184, if len(options) >= 6 { 1 } else { 0 });
+        let tracking = put_cell(184, if byte_or(options, 5, 45) != 45 { 1 } else { 0 });
+        let engine = put_cell(188, sat_sub(byte_or(options, 6, 48), 48));
+        let multiline = put_cell(189, sat_sub(byte_or(options, 7, 48), 48));
+        let dotall = put_cell(190, sat_sub(byte_or(options, 8, 48), 48));
+        let delimiter = put_cell(13, sat_sub(byte_or(options, 9, 48), 48));
+        let text_mode = put_cell(14, sat_sub(byte_or(options, 10, 48), 48));
         let start = 5242883;
         for j in range(len(text)) {
             let saved = packed_set(wrap_add(start, j), byte_or(text, j, 0));
