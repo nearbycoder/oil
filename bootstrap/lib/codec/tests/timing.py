@@ -11,7 +11,7 @@ from pathlib import Path
 from verify import HERE, HOST, SEEDS
 
 
-def measure(name, sources, raw, expected):
+def measure(name, sources, raw, expected, *args):
     with tempfile.TemporaryDirectory() as tmp:
         rng = random.Random(412)
         exe = Path(tmp) / "codec"
@@ -25,7 +25,7 @@ def measure(name, sources, raw, expected):
                 for mode in rng.sample(list(results), len(results)):
                     f.seek(0)
                     start = time.perf_counter_ns()
-                    proc = subprocess.run([exe, mode], stdin=f, capture_output=True,
+                    proc = subprocess.run([exe, mode, *args], stdin=f, capture_output=True,
                                           timeout=20, check=True)
                     elapsed = time.perf_counter_ns() - start
                     if proc.stdout != expected or proc.stderr:
@@ -40,8 +40,10 @@ def measure(name, sources, raw, expected):
 def main():
     raw = random.Random(412).randbytes(1048576)
     measure("CRC-32", ["checksum.oil", "tests/crc-bench.oil"], raw, f"{zlib.crc32(raw)}\n".encode())
-    measure("Base64", ["base64.oil", "base64-table.oil", "tests/base64-bench.oil"],
-            raw, base64.b64encode(raw))
+    base = ["base64.oil", "base64-table.oil", "tests/base64-bench.oil"]
+    measure("Base64 encode", base, raw, base64.b64encode(raw))
+    payload = raw[:786432]
+    measure("Base64 decode", base, base64.b64encode(payload), payload, "decode")
 
 
 if __name__ == "__main__":

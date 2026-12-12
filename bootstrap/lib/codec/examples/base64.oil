@@ -11,7 +11,7 @@ fn stream_value(value: result, label: bytes) -> u64 needs { native } {
 
 fn transcode_page(n: u64, decode: bool, url: bool, last: bool) -> unit needs { native, stdout } {
     let result_bytes = if decode {
-        codec_base64_decode(0, n, 65544, 65536, url, last && !url)
+        codec_base64_decode_fast(0, n, 65544, 65536, url, last && !url, 131088)
     } else {
         codec_base64_encode_fast(0, n, 65544, 65536, url, !url, 131088)
     };

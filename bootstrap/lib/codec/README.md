@@ -53,6 +53,11 @@ scratch range must be separate from both buffers. Inputs under 192 bytes
 use the direct encoder after range checks. The stream filter selects this
 entry point automatically.
 
+`codec_base64_decode_fast(src, n, dst, cap, url, pad, work)` uses 256
+scratch bytes and selects the direct decoder below 512 input bytes.
+A malformed input may change scratch, while the output stays untouched.
+Both decoders use the same validation for padding and unused tail bits.
+
 ## Base32
 
 [base32.oil](base32.oil) provides `codec_base32_encode(src, n, dst, cap, hex, pad)`.
@@ -114,9 +119,9 @@ The scratch range must be disjoint from input. Each call generates its
 own table for blocks of at least 256 bytes.
 
 Run `python3 -B tests/timing.py` for a local comparison on the current
-machine. It checks every output against an independent checksum, discards
-a warm-up and times 21 shuffled rounds including startup, regular file
-input and table generation.
+machine. It compares CRC-32 and Base64 encoding and decoding to independent
+reference results, discards a warm-up and times 21 shuffled rounds
+including startup, regular file input, table generation and output.
 
 ## Stream binary input
 

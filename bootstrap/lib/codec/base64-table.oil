@@ -41,3 +41,49 @@ fn codec_base64_encode_fast(src: u64, n: u64, dst: u64, cap: u64, url: bool, pad
         }
     }
 }
+
+fn codec_base64_table_size(src: u64, n: u64, url: bool, pad: bool, work: u64) -> result needs { native } {
+    match codec_base64_symbols(src, n, pad) {
+        ok(count) {
+            for i in range(256) {
+                let t = packed_set(wrap_add(work, i), codec_base64_value(i, url));
+            };
+            let valid = fold i in range(count) with clean = true {
+                clean && packed_get(wrap_add(work, packed_get(wrap_add(src, i)))) < 64
+            };
+            if !valid { err(4) } else { codec_base64_tail(src, count, url) }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn codec_base64_decode_fast(src: u64, n: u64, dst: u64, cap: u64, url: bool, pad: bool, work: u64) -> result needs { native } {
+    let status = codec_base64_scratch(src, n, dst, cap, work, 256);
+    if status != 0 { err(status & 7) } else {
+        if n < 512 { codec_base64_decode(src, n, dst, cap, url, pad) } else {
+            match codec_base64_table_size(src, n, url, pad, work) {
+                ok(size) {
+                    if size > cap { err(2) } else {
+                        let blocks = size / 3;
+                        for i in range(blocks) {
+                            let p = wrap_add(src, wrap_mul(i, 4));
+                            let q = wrap_add(dst, wrap_mul(i, 3));
+                            let a = packed_get(wrap_add(work, packed_get(p)));
+                            let b = packed_get(wrap_add(work, packed_get(wrap_add(p, 1))));
+                            let c = packed_get(wrap_add(work, packed_get(wrap_add(p, 2))));
+                            let d = packed_get(wrap_add(work, packed_get(wrap_add(p, 3))));
+                            let x = packed_set(q, wrap_mul(a, 4) | (b / 16));
+                            let y = packed_set(wrap_add(q, 1), ((b & 15) * 16) | (c / 4));
+                            let z = packed_set(wrap_add(q, 2), ((c & 3) * 64) | d);
+                        };
+                        if size % 3 != 0 {
+                            codec_base64_unpack(wrap_add(src, wrap_mul(blocks, 4)), wrap_add(dst, wrap_mul(blocks, 3)), size % 3, url)
+                        };
+                        ok(size)
+                    }
+                }
+                err(code) { err(code) }
+            }
+        }
+    }
+}

@@ -70,26 +70,36 @@ fn codec_base64_value(c: u64, url: bool) -> u64 {
 
 // Validate every symbol and all unused bits before modifying the destination.
 // At most two '=' bytes may be removed. Earlier '=' fails the alphabet check.
-fn codec_base64_decoded_size(src: u64, n: u64, url: bool, pad: bool) -> result needs { native } {
+fn codec_base64_symbols(src: u64, n: u64, pad: bool) -> result needs { native } {
     if !codec_span(src, n) { err(1) } else {
         if n % 4 == 1 || (pad && n % 4 != 0) { err(7) } else {
             let end = wrap_add(src, n);
             let padding = if pad && n != 0 && packed_get(wrap_sub(end, 1)) == 61 {
                 if packed_get(wrap_sub(end, 2)) == 61 { 2 } else { 1 }
             } else { 0 };
-            let count = wrap_sub(n, padding);
+            ok(wrap_sub(n, padding) & 67108863)
+        }
+    }
+}
+
+// The direct and table-based paths share the same canonical tail test.
+fn codec_base64_tail(src: u64, count: u64, url: bool) -> result needs { native } {
+    let mask = if count % 4 == 2 { 15 } else { if count % 4 == 3 { 3 } else { 0 } };
+    let last = wrap_sub(wrap_add(src, count), 1);
+    if mask != 0 && (codec_base64_value(packed_get(last), url) & mask) != 0 {
+        err(5)
+    } else { ok((wrap_mul(count, 3) / 4) & 33554431) }
+}
+
+fn codec_base64_decoded_size(src: u64, n: u64, url: bool, pad: bool) -> result needs { native } {
+    match codec_base64_symbols(src, n, pad) {
+        ok(count) {
             let valid = fold i in range(count) with clean = true {
                 clean && codec_base64_value(packed_get(wrap_add(src, i)), url) < 64
             };
-            if !valid { err(4) } else {
-                let mask = if count % 4 == 2 { 15 } else { if count % 4 == 3 { 3 } else { 0 } };
-                if mask != 0 && (codec_base64_value(packed_get(wrap_sub(wrap_add(src, count), 1)), url) & mask) != 0 {
-                    err(5)
-                } else {
-                    ok((wrap_mul(count, 3) / 4) & 33554431)
-                }
-            }
+            if !valid { err(4) } else { codec_base64_tail(src, count, url) }
         }
+        err(code) { err(code) }
     }
 }
 
