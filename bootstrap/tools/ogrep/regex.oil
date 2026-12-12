@@ -529,7 +529,13 @@ fn regex_repeat(fragment: u64, q: u64, lazy: bool) -> u64 needs { native } {
         regex_emit(5, 0, head, done)
     };
     regex_link(fragment / 8192, if q == 63 { done } else { branch });
-    regex_fragment(if q == 43 { head } else { branch }, done)
+    // Give the initial star decision its own state. If the body is
+    // nullable, returning to the loop on the same byte must still try
+    // its exit before a lower-priority consuming branch in the body.
+    let entry = if q == 42 {
+        if lazy { regex_emit(5, 0, done, head) } else { regex_emit(5, 0, head, done) }
+    } else { if q == 43 { head } else { branch } };
+    regex_fragment(entry, done)
 }
 
 fn regex_skip_spaces() -> unit needs { native } {
