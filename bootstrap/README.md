@@ -166,6 +166,23 @@ uses it for executable files and [Crude](https://github.com/nearbycoder/crude)
 uses it for PNG output. These primitives are synchronous. Invalid ranges
 or I/O failures exit with status 2.
 
+### Capturing stdout
+
+`capture_begin(start, capacity) -> result` and `capture_end() -> result`
+require `needs { native, stdout }`. Begin validates a destination span of
+up to 4,194,304 cells and returns `ok(0)`. While active, `write`, `print`,
+`emit_byte`, `write_cells` and `packed_write` append to a bounded private
+mapping. Newlines and zero bytes are preserved. Stderr remains separate.
+
+End resumes normal output and copies the complete capture into one byte
+per destination cell. It returns `ok(length)`, or `err(27)` after overflow
+with the destination unchanged. Output beyond capacity is discarded.
+An invalid range gives `err(22)`, nested begin gives `err(16)`, and end
+without a capture gives `err(9)`. The runtime never redirects descriptor 1.
+An explicit file redirect still changes the destination for later normal
+output. Finish before reusing the destination cells.
+See [the scene writer and tests](tests/capture/main.oil).
+
 ### Packed workspace bytes
 
 The same 4,194,304 cells have a little-endian view of 33,554,432 bytes.

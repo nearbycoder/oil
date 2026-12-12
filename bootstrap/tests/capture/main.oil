@@ -1,0 +1,70 @@
+fn same(x: u64, y: u64) -> unit needs { native } {
+    if x != y { let ignored = fault("unexpected number", x); }
+}
+
+fn expect(value: result, expected: u64) -> unit needs { native } {
+    match value {
+        ok(n) { same(n, expected) }
+        err(e) { let ignored = fault("unexpected error", e); }
+    }
+}
+
+fn reject(value: result, expected: u64) -> unit needs { native } {
+    match value {
+        ok(n) { let ignored = fault("expected error", n); }
+        err(e) { same(e, expected) }
+    }
+}
+
+fn tree() -> unit needs { stdout } {
+    write("{\"scene\":");
+    print(18446744073709551615);
+    print("λ}");
+    write(0)
+}
+
+fn main() -> unit needs { native, stdout, stderr, stdin, fs } {
+    print("before");
+    reject(capture_end(), 9);
+    reject(capture_begin(4194304, 1), 22);
+    reject(capture_begin(18446744073709551615, 2), 22);
+    reject(capture_begin(0, 18446744073709551615), 22);
+    expect(capture_begin(4194304, 0), 0);
+    expect(capture_end(), 0);
+    let mark = put_cell(100, 4242);
+    expect(capture_begin(100, 5), 0);
+    reject(capture_begin(0, 4), 16);
+    print("hello");
+    write("more");
+    reject(capture_end(), 27);
+    same(cell(100), 4242);
+    reject(capture_end(), 9);
+    expect(stdin_save(), 0);
+    let a = put_cell(1, 321);
+    let b = put_cell(2, 322);
+    expect(capture_begin(100, 128), 0);
+    tree();
+    let nul = emit_byte(256);
+    let cells = write_cells(1, 2);
+    expect(packed_write(8, 2), 2);
+    reject(packed_write(33554432, 1), 22);
+    expect(write_error("diagnostic"), 10);
+    same(cell(100), 4242);
+    expect(capture_end(), 40);
+    expect(stdin_restore(), 0);
+    let output = write_cells(100, 40);
+    for i in range(128) {
+        expect(capture_begin(4194301, 3), 0);
+        print("OK");
+        expect(capture_end(), 3);
+        same(cell(4194303), 10)
+    };
+    let last = write_cells(4194301, 3);
+    expect(capture_begin(0, 4194304), 0);
+    for i in range(1024) {
+        let done = write_cells(0, 4096);
+    };
+    expect(capture_end(), 4194304);
+    same(cell(4194304 - 4095), 65);
+    print("after")
+}
