@@ -32,17 +32,21 @@ Rows use a 64 KiB packed output buffer. A failed flush stops the walk
 and reports an output error with status 1.
 
 This is a bounded subset of the [host-backed command](../../../tools/odu).
-The path limit is 4,095 bytes. `file_info_at` and `dir_read_at` share a
-reusable workspace path. Successful visits consume no immutable strings,
-so the cumulative length of visited paths is unrestricted. At most 65,536
+The path limit is 4,095 bytes. `packed_file_info_at` reads a reusable
+NUL-terminated path directly from the workspace. Directory listings use
+`packed_dir_read_at`. Each listing stores a type byte, name and terminator
+per entry. Only a directory read or error diagnostic expands a path into
+individual cells. Successful visits consume no immutable strings, so the
+cumulative length of visited paths is unrestricted. At most 65,536
 command-line operands and one million remembered inode pairs fit.
 The first 131,072 keys use a 3 MiB table. Only larger walks need to
 populate the remaining 868,928 slots. Both tables are initialized on
-first use, so a walk with no keys to remember leaves them untouched. Duplicate checks always consult
-the first table, including once full. The listing buffers for all active
-directories and seven-cell stack frames share 1,120,192 cells, or
-4,120,208 with `-l`. Timestamp tracking adds
-two cells per frame. No directory descriptors stay open between calls.
+first use, so a walk with no keys to remember leaves them untouched.
+Duplicate checks always consult the first table, including once full.
+The packed listing buffers for all
+active directories and seven-cell stack frames share 1,120,192 cells, or
+4,120,208 with `-l`. Each frame starts on a cell boundary. Timestamp
+tracking adds two cells per frame. No directory descriptors stay open between calls.
 Use stable trees because names can change between metadata reads and
 opening a directory. The command reports exhaustion, without spilling to
 disk. Display units default to 1,024 bytes. The first of `DU_BLOCK_SIZE`,
@@ -160,8 +164,8 @@ linear in capacity.
 ## Verification
 
 Run `bootstrap/tools/odu/verify.sh` from the repository root. The CLI
-needs [Oil b4b6433](https://github.com/nearbycoder/oil/tree/b4b6433/bootstrap)
-or newer for workspace path access. The [CLI tests](check_cli.py) use Python 3.11+
+needs [Oil 279dfce](https://github.com/nearbycoder/oil/tree/279dfce/bootstrap)
+or newer for packed path metadata. The [CLI tests](check_cli.py) use Python 3.11+
 and GNU du to check shuffled records, wide totals, input failures, hard
 links, a symlink and a sparse file larger than 5 GiB.
 The [walker tests](check_walk.py) also compare output bytes and exit status

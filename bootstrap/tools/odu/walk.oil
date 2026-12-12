@@ -9,8 +9,9 @@
 //   70..91 numeric scratch, 92..127 format cursor and zone
 //   128..4223 time format, 4224..4607 time zone scratch
 //   4608..4612 calendar cache, 4616..4871 directive set, 5120..5123 ISO prefix
+//   6144..6655 NUL-terminated packed path at byte 49152
 //   8192..16383 output buffer, 16384..32767 packed list input
-//   32768..65535 paired operand indexes, 65536..69999 current path
+//   32768..65535 paired operand indexes, 65536..69631 unpacked scratch
 //   70000..74095 --files0-from path, 74096..1194287 length-prefixed
 //   exclusions followed by pending directories.
 //   1194288..4194303 inode tables.
@@ -986,13 +987,9 @@ fn du_print(amount: u64, path_len: u64, source: u64) -> unit needs { native, std
     if path_len == 0 {
         du_text("total")
     } else {
-        // Paths use one low byte per cell. Reserve one contiguous span
-        // before the copy to avoid checking the output limit per byte.
         if wrap_add(cell(63), path_len) > 65536 { du_flush() };
         let dest = wrap_add(65536, cell(63));
-        for i in range(path_len) {
-            let sent = packed_set(wrap_add(dest, i), cell(wrap_add(65536, i)));
-        };
+        let sent = packed_copy(dest, 49152, path_len);
         odu_store(63, wrap_add(cell(63), path_len))
     };
     du_byte(if cell(8) == 0 { 10 } else { 0 });
@@ -1087,10 +1084,18 @@ fn du_finish(amount: u64, path_len: u64, directory: bool, source: u64) -> unit n
     }
 }
 
-// Traversal uses a reusable NUL-terminated path. Only exceptional
-// paths allocate immutable strings for the diagnostic stream.
+// Metadata lookups and normal output use the packed path directly. Expand
+// it only for a directory read or an exceptional diagnostic.
+fn du_unpack_path(size: u64) -> unit needs { native } {
+    for i in range(size) {
+        let copied = put_cell(wrap_add(65536, i), packed_get(wrap_add(49152, i)));
+    };
+    let terminated = put_cell(wrap_add(65536, size), 0);
+}
+
 fn du_path_problem(text: bytes, size: u64) -> unit needs { native, stderr } {
     if size < bytes_remaining() {
+        du_unpack_path(size);
         du_problem(text, bytes_from_cells(65536, size))
     } else {
         du_warn(text)
@@ -1099,14 +1104,17 @@ fn du_path_problem(text: bytes, size: u64) -> unit needs { native, stderr } {
 
 fn du_push(path_len: u64, amount: u64) -> unit needs { native, fs, stdout, stderr } {
     let parent = cell(22);
-    let frame = if parent == 0 { cell(28) } else { du_get(parent, 2) };
-    let start = wrap_add(frame, if cell(64) == 0 { 7 } else { 9 });
-    let limit = if cell(4) == 0 { odu_walk_base() } else { 4194304 };
+    // A frame header occupies whole cells. Its pending names occupy
+    // consecutive bytes, with the next header rounded up to a cell.
+    let frame = if parent == 0 { cell(28) } else { wrap_add(du_get(parent, 2), 7) / 8 };
+    let start = wrap_mul(wrap_add(frame, if cell(64) == 0 { 7 } else { 9 }), 8);
+    let limit = wrap_mul(if cell(4) == 0 { odu_walk_base() } else { 4194304 }, 8);
     if start > limit {
         du_path_problem("directory workspace exhausted at ", path_len);
         du_finish(amount, path_len, true, cell(64))
     } else {
-        match dir_read_at(65536, start, wrap_sub(limit, start)) {
+        du_unpack_path(path_len);
+        match packed_dir_read_at(65536, start, wrap_sub(limit, start)) {
             ok(n) {
                 odu_store(frame, parent);
                 odu_store(wrap_add(frame, 1), start);
@@ -1241,7 +1249,7 @@ fn du_glob(first: u64, end: u64, text: u64, limit: u64) -> bool needs { native }
             odu_store(55, wrap_add(p, 1));
             odu_store(56, t)
         } else {
-            let next = du_one(p, end, cell(t));
+            let next = du_one(p, end, packed_get(t));
             if next == 0 && cell(55) != 0 {
                 odu_store(56, wrap_add(cell(56), 1));
                 odu_store(53, cell(55));
@@ -1259,7 +1267,7 @@ fn du_glob(first: u64, end: u64, text: u64, limit: u64) -> bool needs { native }
 }
 
 fn du_excluded(path_len: u64) -> bool needs { native } {
-    let limit = wrap_add(65536, path_len);
+    let limit = wrap_add(49152, path_len);
     odu_store(57, 74096);
     odu_store(58, 0);
     while cell(57) < cell(26) && cell(58) == 0 {
@@ -1269,15 +1277,15 @@ fn du_excluded(path_len: u64) -> bool needs { native } {
         let literal = header / 65536;
         let matched = if literal != 0 {
             let suffix = wrap_sub(limit, literal);
-            if literal <= path_len && (literal == path_len || cell(wrap_sub(suffix, 1)) == 47) {
+            if literal <= path_len && (literal == path_len || packed_get(wrap_sub(suffix, 1)) == 47) {
                 fold i in range(literal) with same = true {
-                    same && cell(wrap_add(first, i)) == cell(wrap_add(suffix, i))
+                    same && cell(wrap_add(first, i)) == packed_get(wrap_add(suffix, i))
                 }
             } else { false }
         } else {
             fold i in range(path_len) with found = false {
-                let t = wrap_add(65536, i);
-                let boundary = i == 0 || (cell(wrap_sub(t, 1)) == 47 && cell(t) != 47);
+                let t = wrap_add(49152, i);
+                let boundary = i == 0 || (packed_get(wrap_sub(t, 1)) == 47 && packed_get(t) != 47);
                 found || (boundary && du_glob(first, end, t, limit))
             }
         };
@@ -1287,10 +1295,8 @@ fn du_excluded(path_len: u64) -> bool needs { native } {
     cell(58) != 0
 }
 
-fn du_visit(path_len: u64) -> unit needs { native, fs, stdout, stderr } {
-    let follow = cell(5) == 2 || (cell(5) == 1 && cell(22) == 0);
-    let terminated = put_cell(wrap_add(65536, path_len), 0);
-    match file_info_at(65536, 32, follow) {
+fn du_visit(path_len: u64, start: u64, follow: bool) -> unit needs { native, fs, stdout, stderr } {
+    match packed_file_info_at(start, 32, follow) {
         ok(done) {
             let kind = cell(32) & 61440;
             let directory = kind == 16384;
@@ -1317,51 +1323,56 @@ fn du_visit(path_len: u64) -> unit needs { native, fs, stdout, stderr } {
     }
 }
 
-fn du_child(frame: u64, p: u64, length: u64) -> unit needs { native, fs, stdout, stderr } {
-    let prefix = wrap_add(65536, length);
-    let name = wrap_add(p, 1);
-    let dest = if cell(wrap_sub(prefix, 1)) == 47 {
+// Stay in the same listing until a directory pushes a new frame. Its
+// descendants can only overwrite bytes after the current path prefix.
+fn du_children(frame: u64, length: u64) -> unit needs { native, fs, stdout, stderr } {
+    let prefix = wrap_add(49152, length);
+    let dest = if packed_get(wrap_sub(prefix, 1)) == 47 {
         prefix
     } else {
-        odu_store(prefix, 47);
+        let slash = packed_set(prefix, 47);
         wrap_add(prefix, 1)
     };
-    // Directory names come from the checked dir_read entry format. Keep
-    // the entire prefix live until the frame is emitted in postorder.
-    // Read two bytes per iteration. Every nonzero byte is followed by
-    // another name byte or the terminator, even in the final entry.
-    let init = put_cell(24, name);
-    // The modular difference maps source offsets onto the path buffer.
-    let shift = wrap_sub(dest, name);
-    while cell(cell(24)) != 0 {
-        let input = cell(24);
-        let target = wrap_add(input, shift);
-        let pair = cell(wrap_add(input, 1));
-        if target < 69631 {
-            let copied = put_cell(target, cell(input));
-            let copied2 = put_cell(wrap_add(target, 1), pair);
-        };
-        let advanced = put_cell(24, wrap_add(input, if pair == 0 { 1 } else { 2 }));
+    let cursor = wrap_add(frame, 1);
+    let limit = cell(wrap_add(frame, 2));
+    let exclusions = cell(26) != 74096;
+    let follow = cell(5) == 2;
+    // Skip redundant leading current-directory components during metadata
+    // lookup. Preserve the original spelling for filtering, output, limits
+    // and diagnostics. Leave .// intact to avoid creating an absolute path.
+    let first = put_cell(24, 49152);
+    while wrap_add(cell(24), 2) <= dest && packed_get(cell(24)) == 46
+        && packed_get(wrap_add(cell(24), 1)) == 47
+        && (wrap_add(cell(24), 2) == dest || packed_get(wrap_add(cell(24), 2)) != 47) {
+        let advance = put_cell(24, wrap_add(cell(24), 2));
     };
-    let end = cell(24);
-    let consumed = put_cell(wrap_add(frame, 1), wrap_add(end, 1));
-    let size = wrap_sub(wrap_add(dest, wrap_sub(end, name)), 65536);
-    if size > 4095 {
-        du_warn("path exceeds 4095 bytes")
-    } else {
-        if cell(26) == 74096 || !du_excluded(size) { du_visit(size) }
+    let start = cell(24);
+    while cell(22) == frame && cell(cursor) < limit {
+        // Each checked directory record is type, name bytes and NUL.
+        let name = wrap_add(cell(cursor), 1);
+        let end = packed_find(name, wrap_sub(limit, name), 0);
+        let consumed = put_cell(cursor, wrap_add(end, 1));
+        let width = wrap_sub(end, name);
+        let size = wrap_sub(wrap_add(dest, width), 49152);
+        if size > 4095 {
+            du_warn("path exceeds 4095 bytes")
+        } else {
+            let copied = packed_copy(dest, name, wrap_add(width, 1));
+            if !exclusions || !du_excluded(size) { du_visit(size, start, follow) }
+        }
     }
 }
 
-// The first n path cells have been filled by the argument or list
+// The first n path bytes have been filled by the argument or list
 // reader. The whole walk reuses them, including after a directory pop.
 fn du_walk(n: u64) -> unit needs { native, fs, stdout, stderr } {
     odu_store(25, n);
-    while cell(25) > 2 && cell(wrap_add(65535, cell(25))) == 47 && cell(wrap_add(65534, cell(25))) == 47 {
+    while cell(25) > 2 && packed_get(wrap_add(49151, cell(25))) == 47 && packed_get(wrap_add(49150, cell(25))) == 47 {
         odu_store(25, wrap_sub(cell(25), 1))
     };
     let length = cell(25);
-    if cell(26) == 74096 || !du_excluded(length) { du_visit(length) };
+    let terminated = packed_set(wrap_add(49152, length), 0);
+    if cell(26) == 74096 || !du_excluded(length) { du_visit(length, 49152, cell(5) != 0) };
     while cell(22) != 0 {
         let frame = cell(22);
         let next = cell(wrap_add(frame, 1));
@@ -1371,7 +1382,7 @@ fn du_walk(n: u64) -> unit needs { native, fs, stdout, stderr } {
             odu_store(23, wrap_sub(cell(23), 1));
             du_finish(du_get(frame, 4), path_len, true, wrap_add(frame, 7))
         } else {
-            du_child(frame, next, path_len)
+            du_children(frame, path_len)
         }
     }
 }
@@ -1381,7 +1392,7 @@ fn du_operand(root: bytes) -> unit needs { native, fs, stdout, stderr } {
     if n == 0 || n > 4095 {
         du_problem("invalid path ", root)
     } else {
-        for i in range(n) { odu_store(wrap_add(65536, i), byte_or(root, i, 0)) };
+        for i in range(n) { let written = packed_set(wrap_add(49152, i), byte_or(root, i, 0)); };
         du_walk(n)
     }
 }
@@ -1391,7 +1402,7 @@ fn du_operand(root: bytes) -> unit needs { native, fs, stdout, stderr } {
 // so a later valid name can still be visited, even across read boundaries.
 fn du_list_name(from_stdin: bool) -> unit needs { native, fs, stdout, stderr } {
     let n = cell(31);
-    if n == 0 || n > 4095 || (from_stdin && n == 1 && cell(65536) == 45) {
+    if n == 0 || n > 4095 || (from_stdin && n == 1 && packed_get(49152) == 45) {
         du_warn("invalid name in --files0-from")
     } else {
         du_walk(n)
@@ -1408,10 +1419,8 @@ fn du_list_chunk(count: u64, from_stdin: bool) -> unit needs { native, fs, stdou
         let size = wrap_sub(stop, start);
         let used = cell(31);
         if wrap_add(used, size) <= 4095 {
-            let dest = wrap_add(65536, used);
-            for i in range(size) {
-                let copied = put_cell(wrap_add(dest, i), packed_get(wrap_add(start, i)));
-            };
+            let dest = wrap_add(49152, used);
+            let copied = packed_copy(dest, start, size);
             odu_store(31, wrap_add(used, size))
         } else {
             odu_store(31, 4096)

@@ -357,6 +357,27 @@ def limits(root):
     assert proc.returncode == 1 and proc.stdout.endswith(b"\tnames/uu\n") and b"invalid name" in proc.stderr
 
 
+def packed_paths(root):
+    # Vary the size of the pending listing modulo eight so child frame
+    # alignment cannot overwrite a parent's next unread entry.
+    folder = root / "packed"
+    folder.mkdir()
+    for n in range(1, 9):
+        parent = folder / ("d" * n)
+        parent.mkdir()
+        nested = parent / "nested"
+        nested.mkdir()
+        (nested / ("x" * 255)).write_bytes(b"x" * n)
+        (parent / ("z" * n)).write_bytes(b"end")
+        (parent / "sibling").symlink_to("nested")
+    for path in ("packed", "./packed/", "././packed", ".//packed", "././/packed"):
+        compare(root, "-a0b", path)
+        compare(root, "-sblL", path)
+        compare(root, "-akl", "--time=mtime", "--time-style=full-iso", path)
+        compare(root, "-abc", "--exclude=**/zzz", "--exclude=dd/nested", path)
+    compare(root, "-abc", "--files0-from=-", stdin=b"./packed/dd\0.//packed/d\0")
+
+
 def deep(root):
     path = root / "deep"
     path.mkdir()
@@ -376,6 +397,7 @@ if __name__ == "__main__":
         lists(Path(tmp))
         options(Path(tmp))
         deep(Path(tmp))
+        packed_paths(Path(tmp))
         scales(Path(tmp))
         limits(Path(tmp))
         output(Path(tmp))
