@@ -292,7 +292,12 @@ fn parameters(d: u64) -> unit needs { native } {
         if fields { require_at(field_index(d, name) == 8, "duplicate field", name) };
         need(":");
         let ty = type_reference();
-        if fields { require_at(integer_type(ty) || ty == 2, "expected integer or bool field", name) };
+        if fields {
+            require_at(integer_type(ty) || ty == 2 || is_option(ty), "expected integer, bool or option field", name);
+            let words = add(width(d), field_width(ty));
+            require_at(words <= 8, "too many record words", name);
+            set(add(d, 34), words)
+        };
         let p = parameter(d, i);
         set(p, name);
         set(add(p, 1), ty);
@@ -330,7 +335,7 @@ fn variants(d: u64) -> unit needs { native } {
         set(p, name); set(add(p, 1), ty);
         inc(add(d, 1));
         let words = add(width(ty), 1);
-        if words > cell(add(d, 34)) { set(add(d, 34), words) };
+        if words > width(d) { set(add(d, 34), 16 | words) };
         skip();
         if peek(0) != 125 { need(",") }
     };
@@ -381,11 +386,10 @@ fn resolve_signature(d: u64) -> unit needs { native } {
         let p = parameter(d, i);
         let ty = resolve_type(parameter_type(d, i));
         set(add(p, 1), ty);
-        if is_nominal(ty) || i >= 3 { set(add(d, 11), 1) };
-        let next = add(n, width(ty));
-        require_at(next <= 16, "too many argument slots", cell(p));
-        next
+        if uses_value_area(ty) || i >= 3 { set(add(d, 11), 1) };
+        add(n, width(ty))
     };
+    require_at(words <= 16, "too many argument slots", cell(add(d, 2)));
     set(add(d, 10), words);
     set(add(d, 3), resolve_type(return_type(d)));
     if staged(d) { set(66, 1) }

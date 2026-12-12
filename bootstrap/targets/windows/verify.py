@@ -18,13 +18,17 @@ CONST_TESTS = HERE / "../../tests/const"
 SIGNED_TESTS = HERE / "../../tests/signed-native"
 FIELD_GUARDS = HERE / "../../tests/field-guards"
 OPTION_TESTS = HERE / "../../tests/option"
+RECORD_OPTIONS = HERE / "../../tests/record-options"
 RECORD_TESTS = HERE / "../../tests/records"
 VARIANT_TESTS = HERE / "../../tests/variants"
 MATCH_GUARDS = HERE / "../../tests/match-guards"
 GUARD_TRACE = MATCH_GUARDS / "pass/order.oil"
 WILDCARDS = HERE / "../../tests/wildcards"
 WILDCARD_TRACE = WILDCARDS / "pass/order.oil"
-PORTABLE_RECORDS = HERE / "../../tests/portable/records.oil"
+PORTABLE = HERE / "../../tests/portable"
+PORTABLE_RECORDS = PORTABLE / "records.oil"
+PORTABLE_TESTS = runpy.run_path(str(PORTABLE / "verify.py"))
+PORTABLE_OPTIONS = PORTABLE_TESTS["RECORD_OPTION_GOOD"]
 ENUM_OUTPUT = b"42\n21\n18446744073709551615\noffline\n"
 OPTION_OUTPUT = b"[]\n[group]\n[default]\nmissing\n"
 PROTOCOL_OUTPUT = b"253\n0\n65527\n"
@@ -860,6 +864,76 @@ def option_rejections(source):
         yield source, reason.encode()
 
 
+def nested_option_fields(extra):
+    # Eight calls save 15 words each. The final embedded tag occupies
+    # word 128. Staging a one-word record first crosses the limit by one.
+    last = b'Wide(none,some(false),some(""),some(18446744073709551615)).last'
+    if extra:
+        last = b"take(One(0)," + last + b")"
+    return (b"record One(x:u64);"
+            b"record Wide(a:option<u64>,b:option<bool>,c:option<bytes>,last:option<u64>);"
+            b"record Other(a:option<u64>,b:option<bool>,c:option<bytes>,d:u64);"
+            b"fn keep(a:Wide,b:Other,n:option<u64>)->option<u64>{n}"
+            b"fn take(x:One,n:option<u64>)->option<u64>{n}"
+            b"fn main()->unit needs{stdout}{let a=Wide(none,none,none,none);"
+            b"let b=Other(none,none,none,7);let x=" + b"keep(a,b," * 8 + last + b")" * 8 +
+            b';match x{none{print("-")}some(n){print(n)}}}')
+
+
+def record_option_cases(tests):
+    for name, expected in PORTABLE_OPTIONS.items():
+        yield (PORTABLE / f"{name}.oil").read_bytes(), expected, 0
+    # The remaining shared pass case uses generics and borrow declarations.
+    for name in ("effects", "guards", "nested", "updates"):
+        path = RECORD_OPTIONS / f"pass/{name}.oil"
+        yield path.read_bytes(), path.with_suffix(".out").read_bytes(), 0
+    layouts = runpy.run_path(str(RECORD_OPTIONS / "layouts.py"))
+    for options in (False, True):
+        source, expected = layouts["matrix"](options)
+        yield source.encode(), expected, 0
+        yield tests["slots"](options).encode(), b"7\n", 0
+    yield nested_option_fields(False), b"18446744073709551615\n", 0
+
+    # try changes the success type while retaining the exact error.
+    # Exercise both directions between scalar and nominal storage, plus
+    # promotion of a two-word error to a seven-word result payload.
+    yield (b"""
+        record Note(text:option<bytes>);
+        record Row(n:option<u64>,label:option<bytes>,active:option<bool>,id:u64);
+        fn widen(r:result<u64,bytes>)->result<Row,bytes>{
+            let n=try r;ok(Row(some(n),none,some(false),42))
+        }
+        fn narrow(r:result<Row,bytes>)->result<u64,bytes>{
+            let row=try r;ok(match row.n{some(n){n}none{0}})
+        }
+        fn promote(r:result<bool,Note>)->result<Row,Note>{
+            let flag=try r;ok(Row(none,none,some(flag),1))
+        }
+        fn main()->unit needs{stdout}{
+            match narrow(widen(err("kept"))){ok(n){print(n)}err(e){print(e)}};
+            match narrow(widen(ok(18446744073709551615))){ok(n){print(n)}err(e){print(e)}};
+            match promote(err(Note(some("error")))){
+                ok(r){print(r.id)}
+                err(e){match e.text{none{print("-")}some(s){print(s)}}}
+            }
+        }""", b"kept\n18446744073709551615\nerror\n", 0)
+
+
+def record_option_rejections(tests):
+    # PE has no generics or borrowed parameters. Those declarations fail
+    # before the shared suite can exercise the field or alias checks.
+    for name, source, reason in [*tests["invalid_payloads"](True), *tests["type_errors"](True),
+                                 *tests["field_errors"]()]:
+        if name not in ("T", "borrow-escape", "borrow-payload"):
+            yield source.encode(), reason.encode(), b"duplicate field" if name == "duplicate" else reason.encode()
+    for reason, source in PORTABLE_TESTS["record_option_rejections"]():
+        yield (source + tests["MAIN"]).encode(), reason.encode(), reason.encode()
+    yield from match_rejections(RECORD_OPTIONS, {
+        "bare-bytes.oil": b"expected integer, bool or option field",
+        "field-alias.oil": b"unsupported type parameters",
+    })
+
+
 def record_fixtures(group):
     # Import cases need their sibling files and run separately.
     for path in sorted((RECORD_TESTS / group).glob("*/*/main.oil")):
@@ -1127,14 +1201,12 @@ def enum_cases():
 
 
 def enum_rejections():
-    # Borrowed slices and nominal result payloads are outside this subset.
+    # Borrowed slices are outside this subset.
     failures = VARIANT_TESTS / "fail"
     for row in (failures / "expected.tsv").read_bytes().splitlines():
         name, message = row.split(b"\t")
-        if name.startswith(b"borrow-") or name == b"try-nominal.oil":
+        if name.startswith(b"borrow-"):
             continue
-        if name == b"local-slots.oil":
-            message = b"local slot limit"
         yield (failures / name.decode()).read_bytes(), message
     yield record_table(256) + b"enum Extra{X(u64)}fn main()->unit{}", b"too many records"
     for declaration, reason in [
@@ -1319,8 +1391,6 @@ def wildcard_cases(folder, full_scope):
 def wildcard_rejections(full_scope):
     yield from match_rejections(WILDCARDS, {
         "effect.oil": b"missing stdout effect",
-        # The Windows result ABI only permits scalar payloads.
-        "typed-result.oil": b"invalid result payload type",
     })
     prefix = b"enum E{A(u64)}fn main()->unit{"
     for body, message in [
@@ -1332,16 +1402,17 @@ def wildcard_rejections(full_scope):
     # A wildcard binds nothing, but named payloads and locals still need space.
     for body in (b"E.A(n) if true{} _ {}", b"_ {let extra=1;}"):
         yield (prefix + full_scope + b"match E.A(1){" + body + b"}}",
-               b"too many local slots (limit 64)", b"local slot limit")
+               b"too many local slots (limit 64)", b"too many local slots (limit 64)")
 
 
 def typed_result_cases():
     yield ((HERE / "typed-results.oil").read_bytes(),
            b"on\noff\ninvalid flag\ntruncated frame\nmissing flag\nmissing length\n", 0)
-    # The shared Linux case mixes legacy and specialized results across
-    # three argument registers, including UINT64_MAX with either tag.
-    wide = TYPED_TESTS / "pass/full-width.oil"
-    yield wide.read_bytes(), wide.with_suffix(".out").read_bytes(), 0
+    for name in ("full-width", "blocks", "decoder", "readings", "switches", "wide"):
+        path = TYPED_TESTS / f"pass/{name}.oil"
+        yield path.read_bytes(), path.with_suffix(".out").read_bytes(), 0
+    path = OPTION_TESTS / "pass/parcel.oil"
+    yield path.read_bytes(), path.with_suffix(".out").read_bytes(), 0
 
     # Exercise both tags of every pair through a forward call and try.
     # The same payload with different tags must remain distinguishable.
@@ -1424,14 +1495,14 @@ def typed_result_cases():
 
 
 def typed_rejections():
-    # Share the Linux diagnostic contract for the single-word subset.
+    # Share the Linux diagnostic contract for scalar and nominal payloads.
     folder = TYPED_TESTS / "fail"
     messages = dict(line.split("\t") for line in (folder / "expected.tsv").read_text().splitlines())
     for case in (
         "argument-payload", "argument", "binding", "branches", "err-payload", "fold",
         "legacy-payload", "match-branches", "match-duplicate", "match-missing", "nested",
         "ok-payload", "range", "return", "try-block", "try-inferred", "try-legacy",
-        "try-multiple", "try-range", "try-success", "unit",
+        "try-multiple", "try-range", "try-success", "unit", "nominal-error", "slots", "try-nominal", "wide",
     ):
         name = case + ".oil"
         yield folder / name, messages[name].encode()
@@ -1595,6 +1666,8 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     shutil.copyfile(GUARD_TRACE, work / "guards.oil")
     shutil.copyfile(WILDCARD_TRACE, work / "wildcards.oil")
     shutil.copyfile(SIGNED_TESTS / "temperature.oil", work / "temperature.oil")
+    for name in PORTABLE_OPTIONS:
+        shutil.copyfile(PORTABLE / f"{name}.oil", work / f"{name}.oil")
     shutil.copytree(CONST_TESTS / "protocol", work / "protocol")
 
     def invoke(command, status=0, data=b"", output=b""):
@@ -1633,6 +1706,7 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     guards = cross_build("guards", ["guards.oil"])
     wildcards = cross_build("wildcards", ["wildcards.oil"])
     options = cross_build("options", ["options.oil"])
+    option_records = {name: cross_build(name, [f"{name}.oil"]) for name in PORTABLE_OPTIONS}
     root, units = "protocol/main.oil", "protocol/units.oil"
     protocol = cross_build("protocol", [root])
     check_pe(protocol, False, helpers=3, extended=True)
@@ -1735,7 +1809,8 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     assert (work / "io.exe").read_bytes() == io
     host_io([wine, "io.exe"], "windows")
     for name, expected in (("narrow", narrow), ("temperature", temperature), ("enums", enums),
-                           ("guards", guards), ("wildcards", wildcards), ("options", options)):
+                           ("guards", guards), ("wildcards", wildcards), ("options", options),
+                           *option_records.items()):
         image = f"rebuilt-{name}.exe"
         invoke([*rebuilt, "build", name + ".oil", "-o", image])
         assert (work / image).read_bytes() == expected
@@ -1744,6 +1819,8 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     invoke([wine, "rebuilt-guards.exe"], output=GUARD_TRACE.with_suffix(".out").read_bytes())
     invoke([wine, "rebuilt-wildcards.exe"], output=WILDCARD_TRACE.with_suffix(".out").read_bytes())
     invoke([wine, "rebuilt-options.exe"], output=OPTION_OUTPUT)
+    for name, output in PORTABLE_OPTIONS.items():
+        invoke([wine, f"rebuilt-{name}.exe"], output=output)
     invoke([*rebuilt, "build", r"protocol\main.oil", "-o", "rebuilt-protocol.exe"])
     assert (work / "rebuilt-protocol.exe").read_bytes() == protocol
     invoke([wine, "rebuilt-protocol.exe"], output=PROTOCOL_OUTPUT)
@@ -1798,6 +1875,8 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
                               b"none takes no payload"),
                              (b"record R(n:u8);enum E{V(R)}\nfn f()->E{E.V(R(256))}",
                               b"field outside declared range"),
+                             (b"record R(x:option<u64>,y:option<bool>);\nfn f(r:R)->R{R(x:r.y,..r)}",
+                              b"record field type mismatch"),
                              (b"// \0", b"NUL in source"),
                              (b" " * SOURCE_LIMIT, b"source read errno 27")]:
         if contents is not None:
@@ -1812,7 +1891,7 @@ def verify_rebuild(folder, runners, seed, wine, env, sources):
     (work / part).write_bytes(b"")
     invoke([*rebuilt, "check", main, part])
     print("Two byte-identical Windows x64 self-rebuilds, signed and narrow integers, guarded enums, "
-          "wildcards, options, constants, word counter and host I/O passed under Wine")
+          "wildcards, options, option fields, constants, word counter and host I/O passed under Wine")
     return damaged
 
 
@@ -1861,7 +1940,7 @@ def write_bundle(folder, cases, sources):
             fr"del actual\linux-{arch}.bin",
         ])
     commands.append(r"del actual\oil-linux.exe")
-    for name in ("temperature", "enums", "guards", "wildcards", "options"):
+    for name in ("temperature", "enums", "guards", "wildcards", "options", *PORTABLE_OPTIONS):
         commands.extend([
             f"set test={name}",
             fr".\actual\stage3.exe build {name}.oil -o actual\{name}.exe",
@@ -1925,6 +2004,8 @@ def write_bundle(folder, cases, sources):
     for name in ("wide-results.oil", "typed-results.oil", "narrow.oil", "enums.oil", "options.oil"):
         shutil.copyfile(HERE / name, folder / name)
     shutil.copyfile(PORTABLE_RECORDS, folder / "records.oil")
+    for name in PORTABLE_OPTIONS:
+        shutil.copyfile(PORTABLE / f"{name}.oil", folder / f"{name}.oil")
     shutil.copyfile(HERE / "args.oil", folder / "quoted-args.oil")
 
 
@@ -1942,6 +2023,7 @@ def run(folder, host, sources):
     maximum = (1 << 32) - 1
     values = [255 + 65535 + maximum, 65535 + maximum, maximum // 7, maximum**2, 255]
     constants = runpy.run_path(str(CONST_TESTS / "verify.py"))
+    option_fields = runpy.run_path(str(RECORD_OPTIONS / "cases.py"))
     signed, signed_failures = signed_cases()
     # Exactly 300,000 literal bytes including the initial LF and both
     # terminators. The first print takes four operations, the conditional
@@ -1995,6 +2077,7 @@ def run(folder, host, sources):
         *wide_result_cases(),
         *typed_result_cases(),
         *option_cases(folder, runners),
+        *record_option_cases(option_fields),
         *record_cases(),
         *enum_cases(),
         *match_guard_cases(folder),
@@ -2599,11 +2682,27 @@ def run(folder, host, sources):
             offset = int(rejected.split(b" at byte ")[-1])
             assert path.read_bytes()[offset:].startswith(b"try "), rejected
         rejected_pairs += 1
-    # The shared Linux compiler accepts an option field. The PE emitter
-    # currently accepts standalone options only.
-    source.write_text("record R(x:option<u64>);fn main()->unit{let r=R(none);}")
-    check_source([seed], 0, [source])
-    assert b"expected integer or bool field" in reject_sources([source])
+    rejected_fields = matched_fields = 0
+    for program, expected, message in record_option_rejections(option_fields):
+        source.write_bytes(program)
+        linux = check_source([seed], 2)
+        rejected = reject_sources([source])
+        assert expected in linux and message in rejected, (program, linux, rejected)
+        if expected == message:
+            assert linux.split()[-1] == rejected.split()[-1], (program, linux, rejected)
+            matched_fields += 1
+        rejected_fields += 1
+    source.write_bytes(nested_option_fields(True))
+    check_source([seed], 0)
+    assert b"argument temporary limit" in reject_sources([source])
+    # Existing scalar results use a dedicated tag byte and only one PE
+    # local slot. The native compiler charges two slots for these values.
+    results = "".join(f"let r{i}=ok({i});" for i in range(64))
+    source.write_text("fn main()->unit{" + results + "}")
+    for command in runners.values():
+        assert not check_source(command, 0)
+    source.write_text("fn main()->unit{" + results + "let overflow=0;}")
+    assert b"too many local slots" in reject_sources([source])
     rejected_options = matched_options = 0
     for path, message in option_rejections(source):
         linux = check_source([seed], 2, [path])
@@ -2624,6 +2723,7 @@ def run(folder, host, sources):
     examples = {(HERE / (name + ".oil")).read_bytes(): name
                 for name in ("wide-results", "typed-results", "narrow", "enums", "options")}
     examples[PORTABLE_RECORDS.read_bytes()] = "records"
+    examples.update({(PORTABLE / f"{name}.oil").read_bytes(): name for name in PORTABLE_OPTIONS})
     examples[(SIGNED_TESTS / "temperature.oil").read_bytes()] = "temperature"
     examples[GUARD_TRACE.read_bytes()] = "guards"
     examples[WILDCARD_TRACE.read_bytes()] = "wildcards"
@@ -2734,7 +2834,7 @@ def run(folder, host, sources):
     if suite.is_dir():
         assert {case[0] for case in cases} >= {
             "wide-results", "typed-results", "records", "quoted-args", "narrow", "temperature",
-            "enums", "guards", "wildcards", "options"}
+            "enums", "guards", "wildcards", "options", *PORTABLE_OPTIONS}
         write_bundle(suite, cases, sources)
         if wine:
             replay = subprocess.run([wine, "cmd", "/d", "/c", "verify.cmd"], cwd=suite,
@@ -2754,6 +2854,8 @@ def run(folder, host, sources):
           "against the Linux compiler")
     print(f"Checked {rejected_options} option rejections, including {matched_options} "
           "diagnostics with matching reasons and byte offsets on Linux")
+    print(f"Checked 79 option field layouts and scalar controls, {rejected_fields} rejections "
+          f"and {matched_fields} matching reasons and byte offsets on Linux")
     print(f"Checked 216 wildcard dispatch cases and {rejected_wildcards} wildcard rejections, "
           f"including {matched_wildcards} matching reasons and byte offsets on Linux")
     print(f"Rejected {damaged_host + sum(damaged.values())} damaged PE images without execution")

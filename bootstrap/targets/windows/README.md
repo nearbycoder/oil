@@ -37,6 +37,8 @@ bootstrap/seeds/oil-linux-x64 build "$p/source.oil" "$p/expressions.oil" "$p/sta
 "$d/oil-pe" build "$p/wide-results.oil" -o "$d/wide-results.exe"
 "$d/oil-pe" build "$p/typed-results.oil" -o "$d/typed-results.exe"
 "$d/oil-pe" build bootstrap/tests/portable/records.oil -o "$d/records.exe"
+"$d/oil-pe" build bootstrap/tests/portable/record-options.oil -o "$d/record-options.exe"
+"$d/oil-pe" build bootstrap/tests/portable/record-option-limits.oil -o "$d/record-option-limits.exe"
 ```
 
 On an ARM64 Linux host use `oil-linux-arm64` to build the same generator.
@@ -134,9 +136,11 @@ zero on this x64 target, independent of the generator's host.
 Declare exactly one entry point, `main`, anywhere among up to 1,024
 [helper functions](functions.oil). Helpers accept up to 16 parameter
 words and may call one another in any declaration order. A record uses
-one word per field. An enum uses one word for its tag plus enough words
-for its widest payload. Each other parameter, including a `result` or `option`,
-uses one word. The checker rejects duplicate names and direct or
+two words per option field and one per other field. An enum uses one
+word for its tag plus enough words for its widest payload. A result
+parameter counts its wider payload. An option parameter counts one word.
+Only top-level result and option tags are excluded from the argument
+budget. The checker rejects duplicate names and direct or
 indirect recursion, including in unused helpers. Only helpers are callable.
 Parameters use Win64 registers and stack slots. Each call gets its own frame.
 A helper may declare effects. The caller must declare all of them as well.
@@ -144,8 +148,10 @@ A helper returning `unit` accepts statements and is called as a statement.
 
 Immutable `let` bindings accept integers, `bool`, `bytes`, `slice`,
 `result`, `option`, records and enums, either inferred or declared. A function
-has 64 local slots, including parameters. Each option counts as two live
-slots. Other values use one slot per word. Binding a name
+has 64 local slots, including parameters. An option counts as two live
+slots. A result carrying a record or enum uses its wider payload plus
+one tag. Scalar-only results retain the Windows target's one-slot
+layout. Other values use one slot per word. Binding a name
 twice, using an undeclared name or printing a boolean is a compile-time
 error.
 
@@ -306,9 +312,25 @@ fn swap(s: Sample) -> Sample {
 }
 ```
 
-Use one to eight distinct field names. Each field is a `bool` or an
-integer with an optional range. Supply each field exactly once when constructing a record
-from scratch. Use either positional arguments or labels throughout.
+Use one to eight distinct field names and at most eight words. An
+integer with an optional range or a `bool` uses one word. Each `option<u64>`, `option<bool>`
+or `option<bytes>` uses two words, even when its value is `none`. Supply
+each field exactly once when constructing a record from scratch. Use
+either positional arguments or labels throughout.
+
+The [optional readings example](../../tests/portable/record-options.oil)
+fits three options and two integers into eight words. Its `revise` helper
+takes two readings and uses all 16 argument words. A field's declared
+type supplies the context for `none` in a constructor or update.
+
+```oil
+record Reading(number: option<u64>, scale: u64[1..=4], active: option<bool>,
+               offset: i64[-10..=10], label: option<bytes>);
+
+fn clear(row: Reading) -> Reading {
+    Reading(number: none, active: some(false), label: some(""), ..row)
+}
+```
 
 To copy a record with changes, put `..` and a base expression after the
 labeled fields. For example, this version of `swap` inherits `divisor` from
@@ -339,8 +361,8 @@ field ranges.
 Records are immutable. Bindings, helper arguments and returns, both arms
 of an `if` or `match`, and fold updates must agree on the record type.
 Two different declarations with identical fields are distinct types.
-Compare individual fields to test equality. Nested records and records
-inside results are unsupported.
+Compare individual scalar fields to test equality. Use `match` to inspect
+an option field. A record cannot directly contain another record.
 
 Running `records.exe` prints the final readings followed by the unchanged
 original readings and exits with status 0.
@@ -356,7 +378,7 @@ An enum has one to eight variants. Each variant starts with an uppercase
 ASCII letter, has a unique name within the enum and takes exactly one
 payload. Use a qualified name such as `Reading.Rate(42)` to construct a
 value. A payload can be `u64`, `bool`, `bytes`, `slice` or a previously
-declared record with up to seven fields.
+declared record with up to seven words.
 
 Use a record for narrow integers and ranges. In the [rate example](enums.oil),
 the checker verifies `seconds` on each construction and update. The
@@ -429,9 +451,9 @@ fn first(local: option<bytes>, group: option<bytes>, global: option<bytes>) -> o
 ```
 
 `some(value)` infers its payload type and preserves checked integer bounds.
-Bare `none` needs an expected option type from a parameter, a return
-type or a binding such as `let label: option<bytes> = none;`. This context
-passes through parentheses, `if` branches, `match` arms and the initializer
+Bare `none` needs an expected option type from a parameter, a record
+field, a return type or a binding such as `let label: option<bytes> = none;`.
+This context passes through parentheses, `if` branches, `match` arms and the initializer
 of a [fold](../../tests/option/pass/find.oil). The accumulator determines
 the body's type. Local names `some` and `none` remain usable as bare
 values. Both names are reserved as function names. Write `none`
@@ -446,7 +468,11 @@ between options and results. A `try` binding requires a result.
 ### Results
 
 A `result<Success, Error>` carries either `ok(value)` or `err(problem)`.
-Each payload type can independently be `u64`, `bool`, `bytes` or `slice`.
+Each payload can be `u64`, `bool`, `bytes`, `slice`, a record or an enum.
+The limit is seven words per payload. When a result carries an enum,
+the enum's record payload has room for six words because both outer tags count.
+The [nested example](../../tests/record-options/pass/nested.oil) passes
+three independent options through both `ok` and `err`.
 The checker compares both types at calls, returns, bindings, branch joins
 and fold updates. The short spelling `result` means `result<u64, u64>`.
 
@@ -535,9 +561,8 @@ Each loop re-evaluates its boolean condition without growing the stack.
 A `for i in range(n)` loop evaluates its exclusive upper bound once and
 uses two local slots. The checked index can access arguments by number.
 The [checksum example](checksum.oil) uses a `fold` expression. A fold
-uses two slots for the range limit and index. Its accumulator needs one
-additional slot for a `u64`, `i64`, `slice`, `result` or `bool`, two for an
-option, or one per word of a record or enum.
+uses two slots for the range limit and index. Its accumulator uses the
+same number of slots as a local binding of its type.
 The accumulator starts at the initializer and takes the body value after
 each step. An empty range returns the initializer.
 
@@ -673,10 +698,10 @@ column, and zero-based byte offset within that file.
 
 ## Limits
 
-Options and results have one payload word. Records, enums, borrowed slices,
-nested options or results, `unit`, narrow integers and range annotations such as
-`result<u64[0..=9], bool>` are unsupported as payload types.
-An option cannot carry a `slice` or appear as a record field or enum payload.
+Options carry only `u64`, `bool` or `bytes`. An enum or result can carry a
+record with option fields. Direct option or result payloads, borrowed
+slices, `unit`, narrow integers and range annotations such as
+`result<u64[0..=9], bool>` are unsupported.
 Native slice and stream operations keep their numeric result types.
 
 This target lacks generic records and functions, `export`,
@@ -737,27 +762,35 @@ Recoverable opens use GetLastError even in programs without reads.
 
 ### Private Oil calling convention
 
-This convention is private to one generated image. Oil results and options
-return the payload in RAX and a separate tag in RDX. The tag is 0 for
-`ok` or `some` and 1 for `err` or `none`. Bare `none` clears RAX. RAX holds a
-full-width integer, boolean, stable string pointer or slice descriptor.
+This convention is private to one generated image. Scalar results and
+standalone options return the payload in RAX and a separate tag in RDX.
+The tag is 0 for `ok` or `some` and 1 for `err` or `none`. Bare `none`
+clears RAX. RAX holds a full-width integer, boolean, stable string
+pointer or slice descriptor.
 Passing a slice preserves its alias to the shared workspace. Both `match`
-and `try` test EDX without changing the payload. An early error therefore
-reaches its block exit with both registers intact.
+and `try` test EDX. If a result can carry a record or enum, both arms
+use the value area. The shorter payload is padded with zeros.
+The tag stays in RDX. When `try` changes the success type, its
+error path moves the payload between RAX and the value area as needed.
 
-For up to three scalar, result or option parameters, RCX, RDX and R8 carry
-the argument values or payloads. R9 carries the caller's frame address
-for effectful helpers. Result and option tags use the low byte of the
+For up to three parameters with scalar payloads, RCX, RDX and R8 carry
+the arguments. R9 carries the caller's frame address for effectful
+helpers. Result and option tags use the low byte of the
 extra stack argument at caller RSP + 32, 40 or 48. The caller writes these
 tags after evaluating every argument. The callee saves all payloads
 before reusing RDX to copy tags into its own frame.
 
-If any parameter is a record or enum, or there are more than three
+If any parameter uses the value area, or there are more than three
 parameters, the caller saves each argument as it finishes evaluating it.
-RCX points to the contiguous
-payload words and RDX to the corresponding tag bytes. R9 still passes the
-service context. The callee copies the payloads and any result or option
-tags into its own locals. A record occupies consecutive words in field order.
+RCX points to the contiguous payload words and RDX to the corresponding
+tag bytes. R9 still passes the service context. The callee copies the
+payloads and any result or option tags into its own locals.
+
+A record occupies consecutive words in field order.
+Each option field holds a full payload word followed by a full tag word.
+Projections load both into RAX and RDX. Constructors and updates stage
+both words before evaluating later fields or the base.
+
 An enum occupies two to eight consecutive words. The payload starts in
 the first word and the last word holds the zero-based variant index.
 Unused words are zero. Dispatch tests each distinct tag at most once.
@@ -768,9 +801,9 @@ another enum in the shared value area. With a final wildcard, the last
 failed guard for each uncovered tag and any unmatched tags branch to
 the same body. A lone wildcard skips the tag load and payload copy.
 Constructors and these calls share a limit of 128 live argument words
-across nested expressions. A record or enum return copies the value to a
-dedicated eight-word area in the caller, separate from pending arguments
-and locals.
+across nested expressions. A return using the value area copies the
+payload to a dedicated eight-word area in the caller, separate from
+pending arguments and locals.
 
 Main and every helper use the same frame size. The base frame has 120 bytes
 for outgoing arguments, service state and scratch space, 64 local words,
@@ -804,7 +837,7 @@ helpers exercise both stack reserve transitions and all 16,384 parameter
 slots. The verifier rejects a back edge from the last helper and a 1,025th
 declaration. One image fills the source, operation and literal limits at
 once and branches to the end of main. Tests also cover
-both tags of all 16 supported payload pairs,
+both tags of all 16 scalar result pairs and mixed scalar and nominal results,
 the [shared Linux typed result diagnostics](../../tests/typed/fail/expected.tsv)
 for this subset, all eight combinations of three result tags,
 the last temporary tag slot, early errors in nested value blocks and
@@ -816,6 +849,12 @@ copies and fully overridden bases, and rotate all eight fields through a
 fold. They reject misplaced or mistyped bases, mixed, duplicate, unknown or
 missing labels and values that violate the named field's type or bounds.
 Additional tests reach the last record, parameter, local and argument slots.
+The [record option suite](../../tests/record-options) exercises all 79
+ordered layouts with at least one option, along with scalar controls.
+The verifier runs the concrete effects, updates, guards and nested
+payload cases, checks the 128th staged word and rejects word 129.
+The [portable limit case](../../tests/portable/record-option-limits.oil)
+fills all 64 local slots and uses a seven-word record in both result arms.
 The [enum fixtures](../../tests/variants) cover scalar and record payloads,
 including [eight-word values](../../tests/variants/pass/wide.oil).
 Generated programs exercise one to eight arms in different orders and
@@ -830,9 +869,8 @@ last local slot across successive matches.
 The [wildcard suite](../../tests/wildcards) checks all 216 combinations
 of tag, guard outcome and number of open guard chains. It also exercises
 nested matches at the slot limit, guard proofs, loop exits and invalid
-patterns. Windows reports a missing stdout effect by name and rejects
-`result<E, bytes>` at the unsupported enum payload. The verifier also
-checks wildcard rejection with a supported `result<u64, bytes>`.
+patterns. Windows reports a missing stdout effect by name. The verifier
+checks wildcard rejection with both scalar and enum result payloads.
 
 The [signed integer suite](../../tests/signed-native/) supplies arithmetic
 and comparison cases, guard proofs, the 8,192-parameter test and rejection
@@ -867,7 +905,7 @@ With `wine` on PATH or `WINE` set to the executable, the verifier runs
 the images in a temporary prefix and checks output and status. It compares
 two successive Windows self-builds against the Linux-generated PE, then
 uses the last Windows stage to compile the packet example and to compile
-and run the temperature, rate and label examples,
+and run the temperature, rate, label and portable option field examples,
 [guard trace](../../tests/match-guards/pass/order.oil),
 [wildcard trace](../../tests/wildcards/pass/order.oil), imported protocol,
 constant chain, word counter and host I/O test. It checks
@@ -889,15 +927,17 @@ bootstrap/targets/windows/verify.sh --bundle oil-windows-tests
 Copy that directory to a writable location on Windows. In Command Prompt,
 run `verify.cmd`. The script rebuilds the bundled `oil-pe.exe` twice,
 then reproduces `oil-linux.exe` and both Linux ELF compilers. It compiles
-the temperature, rate and label examples, guard and wildcard traces,
-imported protocol and word counter, and checks exclusive output.
+the temperature, rate, label and portable option field examples, guard
+and wildcard traces, imported protocol and word counter. It also checks
+exclusive output.
 It checks each exit code and uses `fc.exe` to compare executables and stdout
 against expected bytes. It exits with status 0 on success. On a mismatch it exits with
 status 1 and leaves the `actual` directory for inspection. Remove that
 directory before retrying.
 
 The bundle includes `records.exe`, `narrow.exe`, `temperature.exe`, `enums.exe`,
-`guards.exe`, `wildcards.exe`, `options.exe`, `wide-results.exe` and `typed-results.exe`,
+`guards.exe`, `wildcards.exe`, `options.exe`, `record-options.exe`,
+`record-option-limits.exe`, `wide-results.exe` and `typed-results.exe`,
 their sources and their expected output in the corresponding `.bin` files.
 The other bundled cases cover the no-argument programs and
 `quoted-args.exe "" "two words"`. The latter must preserve

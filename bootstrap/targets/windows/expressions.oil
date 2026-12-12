@@ -676,7 +676,9 @@ fn stage_argument(d: u64, i: u64) -> bool needs { native } {
         require_at(cell(20) != I64, "invalid arguments", field(4))
     };
     if is_option(expected) || is_option(cell(20)) {
-        require_at(cell(20) == expected, "option argument mismatch", field(4))
+        require_at(cell(20) == expected, if is_nominal(d) { "record field type mismatch" } else {
+            "option argument mismatch"
+        }, if is_nominal(d) { field(16) } else { field(4) })
     } else {
         require(cell(20) == expected, if is_result(expected) || is_result(cell(20)) {
             "result argument mismatch"
@@ -685,9 +687,11 @@ fn stage_argument(d: u64, i: u64) -> bool needs { native } {
     check_signature_range(d, i, field(16));
     let count = if field(6) == 0 { add(i, 1) } else { field(6) };
     if staged(d) {
-        let next = add(cell(68), width(expected));
+        let words = if is_nominal(d) { field_width(expected) } else { width(expected) };
+        let next = add(cell(68), words);
         require(next <= 128, "argument temporary limit");
-        enqueue(9, add(argument_base(), cell(68)), expected);
+        let slot = add(argument_base(), cell(68));
+        if is_nominal(d) { record_access(slot, expected, true) } else { enqueue(9, slot, expected) };
         set(68, next)
     } else {
         if count < arity(d) { enqueue(9, add(temporary(), mul(i, 64)), expected) }
@@ -707,7 +711,7 @@ fn stage_argument(d: u64, i: u64) -> bool needs { native } {
 
 fn user_argument() -> bool needs { native } {
     if at_update_base() {
-        require(cell(20) == field(2), "record update base type mismatch");
+        require_at(cell(20) == field(2), "record update base type mismatch", field(16));
         let comma = eat(",");
         skip();
         require(peek(0) == 41, "record update base must be last");
@@ -729,8 +733,8 @@ fn finish_call() -> unit needs { native } {
                 let source = field(add(7, i));
                 if source != 0 {
                     let ty = parameter_type(d, i);
-                    enqueue(8, source, ty);
-                    enqueue(9, add(value_area(), i), ty)
+                    record_access(source, ty, false);
+                    record_access(add(value_area(), field_offset(d, i)), ty, true)
                 }
             }
         };
@@ -741,22 +745,26 @@ fn finish_call() -> unit needs { native } {
     }
 }
 
-// A record payload already occupies the start of the value area. Store
-// a scalar there explicitly, zero unused words, then append the full tag.
+// A nominal payload already occupies the start of the value area.
+// Store a scalar there explicitly and clear padding in the wider arm.
+fn pack_payload(ty: u64, words: u64) -> unit needs { native } {
+    if !is_nominal(ty) { enqueue(9, value_area(), ty) };
+    let first = add(value_area(), width(ty));
+    let last = add(value_area(), words);
+    if first < last {
+        enqueue(4, 0, 0);
+        for i in range(sub(last, first)) { enqueue(9, add(first, i), 1) }
+    }
+}
+
 fn finish_variant() -> unit needs { native } {
     let d = field(2);
     let tag = field(3);
     let ty = parameter_type(d, tag);
     require_at(cell(20) == ty, "variant payload type mismatch", field(7));
-    if !is_nominal(ty) { enqueue(9, value_area(), ty) };
-    let first = add(value_area(), width(ty));
-    let last = enum_tag(d);
-    if first < last {
-        enqueue(4, 0, 0);
-        for i in range(sub(last, first)) { enqueue(9, add(first, i), 1) }
-    };
+    pack_payload(ty, sub(width(d), 1));
     enqueue(4, tag, 0);
-    enqueue(9, last, 1);
+    enqueue(9, enum_tag(d), 1);
     set(20, d);
     unknown()
 }
@@ -851,6 +859,7 @@ fn finish_regular() -> unit needs { native } {
                 if pair == 5 { "result requires a u64 payload" } else { "result payload type mismatch" },
                 field(7));
             // Construction preserves the payload's checked interval.
+            if result_words(pair) != 0 { pack_payload(cell(20), width(pair)) };
             enqueue(op, 0, 0);
             set(20, pair)
         };
@@ -971,7 +980,7 @@ fn try_binding(actual: u64, at: u64) -> unit needs { native } {
     let site = cell(3);
     // Share the per-operation source map with calls. A type error may
     // only become apparent at the end of a much larger inferred block.
-    enqueue(15, field(15), payload_type(actual, false));
+    enqueue(15, field(15), actual);
     set(add(OP_SOURCES, site), at);
     save(15, add(site, 2))
 }
@@ -982,8 +991,13 @@ fn end_try_block(ty: u64) -> unit needs { native } {
     if field(15) > 1 { unknown() };
     while field(15) > 1 {
         let site = sub(field(15), 2);
-        require_at(cell(add(descriptor(site), 2)) == payload_type(ty, false),
+        let aux = add(descriptor(site), 2);
+        let actual = cell(aux);
+        require_at(payload_type(actual, false) == payload_type(ty, false),
             "try error type mismatch", cell(add(OP_SOURCES, site)));
+        // An unchanged error may move between RAX and the value area
+        // when the block has a different success type. Keep both widths.
+        set(aux, add(mul(result_words(actual), 8), result_words(ty)));
         save(15, cell(add(descriptor(site), 1)));
         finish_jump(site)
     };
@@ -999,10 +1013,16 @@ fn binding_type() -> u64 needs { native } {
     } else { declared }
 }
 
+fn bind_payload(name: u64, pair: u64, success: bool) -> unit needs { native } {
+    let ty = payload_type(pair, success);
+    if result_words(pair) != 0 && !is_nominal(ty) { enqueue(8, value_area(), ty) };
+    bind(name, ty)
+}
+
 fn finish_binding(name: u64, declared: u64, start: u64, actual: u64, lo: u64, hi: u64) -> unit needs { native } {
     if declared == 7 {
         try_binding(actual, sub(start, 3)); // The initializer starts just after "try".
-        bind(name, payload_type(actual, true))
+        bind_payload(name, actual, true)
     } else {
         require(actual != 4, "expected a value");
         require(declared == 0 || declared == actual, "binding type mismatch");
@@ -1153,7 +1173,9 @@ fn named_arm(state: u64, subject: u64, at: u64) -> u64 needs { native } {
     } else {
         if !absent {
             bounds(cell(state), cell(add(state, 1)));
-            bind(name, if is_option(subject) { sub(subject, 64) } else { payload_type(subject, tag == 0) })
+            if is_option(subject) { bind(name, sub(subject, 64)) } else {
+                bind_payload(name, subject, tag == 0)
+            }
         }
     };
     if eat("if") {

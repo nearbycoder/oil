@@ -31,7 +31,7 @@ fn exit_code(n: u64) -> unit needs { native } {
     emit(204)
 }
 
-// Results and options leave the entire payload in RAX and the tag in RDX.
+// Scalar payloads use RAX. Every result and option leaves its tag in RDX.
 fn result_tag(error: bool) -> unit needs { native } {
     code(if error { "ba01000000" } else { "31d2" })
 }
@@ -214,17 +214,17 @@ fn copy_value(src: u64, dest: u64, ty: u64) -> unit needs { native } {
 
 fn local(slot: u64, store: bool, ty: u64) -> unit needs { native } {
     let offset = payload_offset(slot);
-    if is_nominal(ty) {
+    if uses_value_area(ty) {
         require(add(slot, width(ty)) <= value_area(), "nominal slot limit");
         let value = payload_offset(value_area());
         if store { copy_value(value, offset, ty) } else { copy_value(offset, value, ty) }
     } else {
         require(slot < payload_slots(), "slot limit");
         code(if store { "48898424" } else { "488b8424" });
-        word(offset);
-        if has_tag_byte(ty) {
-            if store { store_tag(slot) } else { load_tag(tag_offset(slot)) }
-        }
+        word(offset)
+    };
+    if has_tag_byte(ty) {
+        if store { store_tag(slot) } else { load_tag(tag_offset(slot)) }
     }
 }
 
@@ -1001,6 +1001,31 @@ fn whole_file(slot: u64) -> unit needs { native } {
     resolve(done)
 }
 
+// A try error keeps its type and tag, but the block's other arm may
+// change the storage required. A zero width denotes an RAX payload.
+fn try_jump(dest: u64, widths: u64) -> unit needs { native } {
+    let src = widths / 8;
+    let out = widths & 7;
+    if src == out || (src > out && out != 0) {
+        code("85d20f85"); relative(dest)
+    } else {
+        code("85d2");
+        let success = branch("0f84");
+        if out == 0 {
+            local(value_area(), false, 1)
+        } else {
+            if src == 0 { local(value_area(), true, 1) };
+            let start = if src == 0 { 1 } else { src };
+            if start < out {
+                code("31c0");
+                for i in range(sub(out, start)) { local(add(value_area(), add(start, i)), true, 1) }
+            }
+        };
+        emit(233); relative(dest);
+        resolve(success)
+    }
+}
+
 fn lower(i: u64) -> unit needs { native } {
     let d = descriptor(i);
     let op = cell(d);
@@ -1017,6 +1042,13 @@ fn lower(i: u64) -> unit needs { native } {
     if op == 6 { code("8b442448ffc8") };
     if op == 7 { read_arg() };
     if op == 8 || op == 9 { local(value, op == 9, cell(add(d, 2))) };
+    if op == 53 || op == 54 {
+        // The tag is part of the record, even in the untagged value area.
+        require(add(value, 2) <= payload_slots(), "option field slot limit");
+        local(value, op == 54, 1);
+        code(if op == 54 { "48899424" } else { "488b9424" });
+        word(payload_offset(add(value, 1)))
+    };
     if op == 10 {
         if cell(29) == 0 {
             emit(233); relative(cell(17))
@@ -1028,10 +1060,10 @@ fn lower(i: u64) -> unit needs { native } {
         require(value <= cell(3), "unknown branch destination");
         if op == 11 { emit(233) };
         if op == 12 || op == 13 { code(if op == 12 { "4885c00f84" } else { "4885c00f85" }) };
-        // Match and try branches preserve the tag and the entire payload.
-        if op >= 14 && op <= 16 { code(if op == 16 { "85d20f84" } else { "85d20f85" }) };
+        if op == 14 || op == 16 { code(if op == 16 { "85d20f84" } else { "85d20f85" }) };
         if op == 17 { code("4883f8"); emit(cell(add(d, 2))); code("0f85") }; // cmp rax,tag; jne
-        relative(cell(add(OP_ADDRESSES, value)))
+        let dest = cell(add(OP_ADDRESSES, value));
+        if op == 15 { try_jump(dest, cell(add(d, 2))) } else { relative(dest) }
     };
     if op == 18 { code("48f7d8") };
     if op >= 20 && op <= 29 { arithmetic(op, value, cell(add(d, 2)) == I64) };
@@ -1052,7 +1084,7 @@ fn lower(i: u64) -> unit needs { native } {
     if op == 50 { call_helper(cell(add(d, 2)), value) };
     if op == 51 {
         let ty = cell(add(d, 2));
-        if is_nominal(ty) {
+        if uses_value_area(ty) {
             let offset = payload_offset(value_area());
             copy_value(offset, add(add(frame_bytes(), 8), offset), ty)
         };
