@@ -1,0 +1,84 @@
+// The launcher sets cwd to the private data directory. Only canonical,
+// positive decimal IDs become path components. No request bytes are paths.
+// Scratch cells 3000000..3199999 alias packed bytes [24000000,25600000).
+// The first 32 cells contain the path and two cursors. File I/O uses the
+// next 65536 cells, one per byte, without allocating immutable strings.
+
+fn notes_storage_span(id: u64, start: u64, n: u64) -> result {
+    if id == 0 { err(22) } else {
+        if n > 65536 { err(27) } else {
+            let outside = start > wrap_sub(33554432, n);
+            let aliases = n != 0 && start < 25600000 && wrap_add(start, n) > 24000000;
+            if outside || aliases { err(22) } else { ok(0) }
+        }
+    }
+}
+
+// Write from right to left. Even the longest ID fits in twenty digits
+// and leaves five cells for "note-" immediately before it.
+fn notes_storage_path(id: u64) -> u64 needs { native } {
+    let number = put_cell(3000030, id);
+    let end = put_cell(3000031, 3000025);
+    while cell(3000030) != 0 {
+        let value = cell(3000030);
+        let next = wrap_sub(cell(3000031), 1);
+        let digit = put_cell(next, 48 + value % 10);
+        let cursor = put_cell(3000031, next);
+        let rest = put_cell(3000030, value / 10);
+    };
+    let first = wrap_sub(cell(3000031), 5);
+    for i in range(5) {
+        let prefix = put_cell(wrap_add(first, i), byte_or("note-", i, 0));
+        let suffix = put_cell(3000025 + i, byte_or(".bin", i, 0));
+    };
+    first
+}
+
+// Stage the entire file before publishing bytes. An error, including a
+// short destination, always leaves the caller's output span unchanged.
+fn notes_load(id: u64, dst: u64, cap: u64) -> result needs { native, fs } {
+    match notes_storage_span(id, dst, cap) {
+        ok(valid) {
+            let path = notes_storage_path(id);
+            match file_read_at(path, 3000032, cap) {
+                ok(n) {
+                    for i in range(n) {
+                        let copied = packed_set(wrap_add(dst, i), cell(wrap_add(3000032, i)));
+                    };
+                    ok(n)
+                }
+                err(code) { err(code) }
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn notes_storage_write(id: u64, src: u64, n: u64, replace: bool) -> result needs { native, fs } {
+    match notes_storage_span(id, src, n) {
+        ok(valid) {
+            let path = notes_storage_path(id);
+            for i in range(n) {
+                let copied = put_cell(wrap_add(3000032, i), packed_get(wrap_add(src, i)));
+            };
+            if replace {
+                file_replace_at(path, 3000032, n)
+            } else {
+                file_write_new_at(path, 3000032, n)
+            }
+        }
+        err(code) { err(code) }
+    }
+}
+
+fn notes_create(id: u64, src: u64, n: u64) -> result needs { native, fs } {
+    notes_storage_write(id, src, n, false)
+}
+
+fn notes_update(id: u64, src: u64, n: u64) -> result needs { native, fs } {
+    notes_storage_write(id, src, n, true)
+}
+
+fn notes_delete(id: u64) -> result needs { native, fs } {
+    if id == 0 { err(22) } else { file_remove_at(notes_storage_path(id)) }
+}

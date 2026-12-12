@@ -1,0 +1,213 @@
+// Each command runs in a fresh process. The Python test harness checks
+// the bytes on disk independently between steps.
+fn store_require(valid: bool, where: u64) -> unit needs { native } {
+    if !valid { let stopped = fault("unexpected storage state", where); }
+}
+
+fn store_ok(outcome: result, expected: u64) -> unit needs { native } {
+    match outcome {
+        ok(n) { store_require(n == expected, n) }
+        err(code) { let stopped = fault("unexpected errno", code); }
+    }
+}
+
+fn store_error(outcome: result, expected: u64) -> unit needs { native } {
+    match outcome {
+        ok(n) { let stopped = fault("expected storage error", n); }
+        err(code) { store_require(code == expected, code) }
+    }
+}
+
+fn store_rejected(outcome: result) -> unit needs { native } {
+    match outcome {
+        ok(n) { let stopped = fault("unsafe storage operation", n); }
+        err(code) { store_require(code != 0, code) }
+    }
+}
+
+fn store_fill(start: u64, n: u64, value: u64) -> unit needs { native } {
+    for i in range(n) { let set = packed_set(wrap_add(start, i), value); }
+}
+
+fn store_pattern(start: u64) -> unit needs { native } {
+    for i in range(65536) { let set = packed_set(wrap_add(start, i), i % 256); }
+}
+
+fn store_check_pattern(start: u64) -> unit needs { native } {
+    for i in range(65536) {
+        store_require(packed_get(wrap_add(start, i)) == i % 256, i)
+    }
+}
+
+fn store_absent(id: u64) -> unit needs { native, fs } {
+    store_error(notes_load(id, 0, 65536), 2);
+    store_error(notes_update(id, 0, 0), 2);
+    store_error(notes_delete(id), 2)
+}
+
+fn store_create_records() -> unit needs { native, fs } {
+    let high = 18446744073709551615;
+    store_absent(high);
+    store_pattern(7);
+    store_ok(notes_create(high, 7, 65536), 65536);
+    store_check_pattern(7);
+    store_error(notes_create(high, 7, 0), 17);
+    store_ok(notes_create(9223372036854775808, 33554432, 0), 0);
+    // 1 and 4294967297 have identical low words.
+    store_ok(notes_create(4294967297, 262, 1), 1);
+    let zero = packed_set(4, 0);
+    let last = packed_set(5, 255);
+    for i in range(160) {
+        let id = i + 1;
+        let saved = packed_set(3, id);
+        store_ok(notes_create(id, 3, 3), 3);
+        store_error(notes_create(id, 3, 1), 17)
+    }
+}
+
+fn store_reopen() -> unit needs { native, fs } {
+    let high = 18446744073709551615;
+    store_ok(notes_load(high, 23934464, 65536), 65536);
+    store_check_pattern(23934464);
+    store_ok(notes_load(high, 25600000, 65536), 65536);
+    store_check_pattern(25600000);
+    store_ok(notes_load(high, 33488896, 65536), 65536);
+    store_check_pattern(33488896);
+    store_ok(notes_load(9223372036854775808, 33554432, 0), 0);
+    store_ok(notes_load(4294967297, 33554431, 1), 1);
+    store_require(packed_get(33554431) == 255, 1);
+    for i in range(160) {
+        store_fill(6, 12, 43);
+        store_ok(notes_load(i + 1, 7, 10), 3);
+        store_require(packed_get(7) == i + 1 && packed_get(8) == 0 && packed_get(9) == 255, i);
+        store_require(packed_get(6) == 43 && packed_get(10) == 43 && packed_get(17) == 43, i)
+    }
+}
+
+fn store_invalid_span(start: u64, n: u64, code: u64) -> unit needs { native, fs } {
+    store_error(notes_create(777, start, n), code);
+    store_error(notes_update(1, start, n), code);
+    store_error(notes_load(1, start, n), code)
+}
+
+fn store_bounds() -> unit needs { native, fs } {
+    let max = 18446744073709551615;
+    store_error(notes_load(0, 0, 1), 22);
+    store_error(notes_create(0, 0, 1), 22);
+    store_error(notes_update(0, 0, 1), 22);
+    store_error(notes_delete(0), 22);
+    store_invalid_span(33554432, 1, 22);
+    store_invalid_span(33554433, 0, 22);
+    store_invalid_span(33488897, 65536, 22);
+    store_invalid_span(max, 2, 22);
+    store_invalid_span(23999999, 2, 22);
+    store_invalid_span(24000000, 1, 22);
+    store_invalid_span(25599999, 1, 22);
+    store_invalid_span(0, 65537, 27);
+    store_invalid_span(0, max, 27);
+    store_fill(257, 65538, 171);
+    store_error(notes_load(max, 258, 65535), 27);
+    store_error(notes_load(max, 258, 0), 27);
+    store_error(notes_load(777, 258, 65536), 2);
+    for i in range(65538) { store_require(packed_get(257 + i) == 171, i) }
+}
+
+fn store_replace_records() -> unit needs { native, fs } {
+    let high = 18446744073709551615;
+    let a = packed_set(23999997, 255);
+    let b = packed_set(23999998, 0);
+    let c = packed_set(23999999, 9);
+    store_ok(notes_update(high, 23999997, 3), 3);
+    store_pattern(25600000);
+    store_ok(notes_update(1, 25600000, 65536), 65536);
+    store_check_pattern(25600000);
+    store_ok(notes_update(2, 33554432, 0), 0);
+    store_ok(notes_update(9223372036854775808, 25600042, 1), 1);
+    // Repeated replacements exercise temporary cleanup and descriptor
+    // lifetimes while preserving a stable final body.
+    for i in range(64) {
+        store_ok(notes_update(4294967297, 25600255, 1), 1)
+    };
+    store_error(notes_update(777, 1, 1), 2)
+}
+
+fn store_delete_records() -> unit needs { native, fs } {
+    let high = 18446744073709551615;
+    store_ok(notes_load(high, 0, 65536), 3);
+    store_require(packed_get(0) == 255 && packed_get(1) == 0 && packed_get(2) == 9, high);
+    store_ok(notes_load(1, 0, 65536), 65536);
+    store_check_pattern(0);
+    store_ok(notes_load(2, 0, 0), 0);
+    store_ok(notes_load(9223372036854775808, 0, 1), 1);
+    store_require(packed_get(0) == 42, 2);
+    store_ok(notes_delete(high), 0);
+    store_ok(notes_delete(9223372036854775808), 0);
+    store_ok(notes_delete(4294967297), 0);
+    for i in range(160) { store_ok(notes_delete(i + 1), 0) }
+}
+
+fn store_size(n: u64) -> unit needs { native, fs } {
+    let key = 777;
+    store_pattern(15);
+    store_fill(100000, 65537, 191);
+    store_ok(notes_create(key, 15, n), n);
+    if n != 0 { store_error(notes_load(key, 100000, wrap_sub(n, 1)), 27) };
+    for i in range(n) { store_require(packed_get(wrap_add(100000, i)) == 191, i) };
+    store_ok(notes_load(key, 100000, n), n);
+    for i in range(n) { store_require(packed_get(wrap_add(100000, i)) == i % 256, i) };
+    store_require(packed_get(wrap_add(100000, n)) == 191, n);
+    store_ok(notes_update(key, 100000, n), n);
+    store_ok(notes_delete(key), 0)
+}
+
+fn store_bad_files() -> unit needs { native, fs } {
+    store_fill(0, 65536, 253);
+    store_error(notes_load(400, 0, 65536), 27);
+    for i in range(4) {
+        let id = 401 + i;
+        store_error(notes_load(id, 0, 65536), 22);
+        store_rejected(notes_create(id, 0, 5));
+        store_error(notes_update(id, 0, 5), 22);
+        store_error(notes_delete(id), 22)
+    };
+    for i in range(65536) { store_require(packed_get(i) == 253, i) }
+}
+
+fn main() -> unit needs { args, native, fs, stdout } {
+    let operation = arg(0);
+    let before = bytes_remaining();
+    if equal(operation, "create") { store_create_records() };
+    if equal(operation, "load") { store_reopen() };
+    if equal(operation, "bounds") { store_bounds() };
+    if equal(operation, "update") { store_replace_records() };
+    if equal(operation, "delete") { store_delete_records() };
+    if equal(operation, "absent") {
+        for i in range(160) { store_absent(i + 1) };
+        store_absent(18446744073709551615);
+        store_absent(9223372036854775808);
+        store_absent(4294967297)
+    };
+    if equal(operation, "sizes") {
+        store_size(0);
+        store_size(1);
+        store_size(4095);
+        store_size(4096);
+        store_size(4097);
+        store_size(8191);
+        store_size(8192);
+        store_size(8193);
+        store_size(65535);
+        store_size(65536)
+    };
+    if equal(operation, "bad-files") { store_bad_files() };
+    if equal(operation, "failed-create") {
+        store_pattern(0);
+        store_error(notes_create(777, 0, 65536), 27)
+    };
+    if equal(operation, "failed-update") {
+        store_pattern(0);
+        store_error(notes_update(1, 0, 65536), 27)
+    };
+    store_require(bytes_remaining() == before, 3);
+    print(operation)
+}
