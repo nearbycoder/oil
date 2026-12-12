@@ -146,6 +146,7 @@ bootstrap/examples/workers/verify.sh
 bootstrap/examples/cancel-group/verify.sh
 bootstrap/tests/task-retirement/verify.sh
 bootstrap/tests/live-deadlines/verify.sh
+bootstrap/tests/frame-deadlines/verify.sh
 bootstrap/examples/compact-issue/verify.sh
 bootstrap/examples/pcm/verify.sh
 bootstrap/examples/loadout/verify.sh
