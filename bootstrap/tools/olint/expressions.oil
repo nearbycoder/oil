@@ -77,27 +77,51 @@ fn masked(operator: u64, i: u64, value: u64) -> unit needs { native } {
     }
 }
 
+// For an unsigned dividend and positive literal divisor d the only
+// possible residues are 0 through d-1, even for the largest u64 literal.
+// Swap comparison direction when the residue is on the right.
+fn bounded_comparison(operator: u64, i: u64, value: u64) -> unit needs { native } {
+    let c = first(operator);
+    let equality = c == 61 || c == 33;
+    if first(i) == 37 && alpha(first(before(i))) && integer(after(i)) && cell(60) != 0 {
+        let high = before(cell(60));
+        let constant = if equality {
+            value > high || high == 0
+        } else {
+            let less = (c == 60) != (i > operator);
+            if less == (size(operator) == 1) {
+                value == 0 || value > high
+            } else {
+                value >= high
+            }
+        };
+        if constant { note(operator, 256) }
+    } else {
+        if equality { masked(operator, i, value) }
+    }
+}
+
 // Accept the entire expression x & mask, optionally inside one parenthesis
 // pair. The same proof works for OR and either ordering of both operators.
-fn mask_check(begin: u64, end: u64, i: u64) -> unit needs { native } {
+fn bounded_check(begin: u64, end: u64, i: u64) -> unit needs { native } {
     let left = before(i);
     let right = after(i);
     if wrap_add(begin, 3) <= i && right_boundary(after(right)) && integer(right) {
         if first(left) == 41 {
             if wrap_add(begin, 5) <= i && mate(left) == wrap_sub(i, 5) && left_boundary(wrap_sub(i, 6)) {
-                masked(i, wrap_sub(i, 3), cell(60))
+                bounded_comparison(i, wrap_sub(i, 3), cell(60))
             }
         } else {
-            if left_boundary(wrap_sub(i, 4)) { masked(i, wrap_sub(i, 2), cell(60)) }
+            if left_boundary(wrap_sub(i, 4)) { bounded_comparison(i, wrap_sub(i, 2), cell(60)) }
         }
     };
     if wrap_add(i, 3) < end && left_boundary(before(left)) && integer(left) {
         if first(right) == 40 {
             if wrap_add(i, 5) < end && mate(right) == wrap_add(i, 5) && right_boundary(wrap_add(i, 6)) {
-                masked(i, wrap_add(i, 3), cell(60))
+                bounded_comparison(i, wrap_add(i, 3), cell(60))
             }
         } else {
-            if right_boundary(wrap_add(i, 4)) { masked(i, wrap_add(i, 2), cell(60)) }
+            if right_boundary(wrap_add(i, 4)) { bounded_comparison(i, wrap_add(i, 2), cell(60)) }
         }
     }
 }

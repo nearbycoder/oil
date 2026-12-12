@@ -161,6 +161,9 @@ fn rules(i: u64, flags: u64) -> unit needs { native, stdout, args } {
     };
     if (flags & 1048576) != 0 {
         finding(i, 1048576, "unchecked-diagnostic", "This diagnostic write is best-effort. Check the result if delivering stderr output is required.")
+    };
+    if (flags & 256) != 0 {
+        finding(i, 256, "remainder-bound", "A nonzero divisor bounds the remainder below itself. Check this comparison for an off-by-one error.")
     }
 }
 

@@ -221,6 +221,27 @@ def intentional():
           [("after-exit", b"print")])
 
 
+def remainders():
+    import operator
+    ops = {"==": operator.eq, "!=": operator.ne, "<": operator.lt, "<=": operator.le,
+           ">": operator.gt, ">=": operator.ge}
+    functions, expected = [], []
+    for divisor in [1, 2, 7]:
+        for n in range(divisor + 2):
+            for op, fn in ops.items():
+                for reverse in [False, True]:
+                    comparison = f"{n}{op}(x%{divisor})" if reverse else f"x%{divisor}{op}{n}"
+                    values = {fn(n, v) if reverse else fn(v, n) for v in range(divisor)}
+                    functions.append(f"fn r{len(functions)}(x:u64)->bool{{{comparison}}}")
+                    if len(values) == 1:
+                        expected.append(("remainder-bound", op.encode()))
+    check("\n".join(functions).encode(), expected)
+    for expr in (b"x%0==1", b"x%4+1==4", b"y*x%7<8", b"0==(x%7)+1", b"3<(x&2)"):
+        check(b"fn f(x:u64,y:u64)->bool{" + expr + b"}", [])
+    check(b"fn f(x:u64)->bool{(x%18446744073709551615)>=18446744073709551615}",
+          [("remainder-bound", b">=")])
+
+
 if __name__ == "__main__":
     folder = Path(sys.argv[1])
     COMMANDS = [[sys.argv[2]]]
@@ -240,5 +261,6 @@ if __name__ == "__main__":
     capabilities()
     deficits()
     intentional()
+    remainders()
     fixtures(folder)
     print("Verified olint examples and source spans on", len(COMMANDS), "architectures")
