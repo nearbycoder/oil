@@ -5,8 +5,36 @@ The [runner](run.py) compares one trusted local compiler revision with
 `15cafea740fef3fc42b397a493d69f8c0f9204c0`. Each comparison gets its own
 adjacent pair of builds in the same shuffled round. No samples carry over
 from the [integrated](../integrated-cost/) or [signed](../signed-cost/)
-study. This directory provides the runner and checker. The rehearsal
-described below supplies no performance estimates.
+study.
+
+## Combined compiler at `1e15b7d9`
+
+The [full results](results.md) come from [201 shuffled pairs](raw.json)
+per job against each baseline, with two warmups per pair schedule.
+The 17 inputs are fixed at the original compiler study's revisions.
+The compiler ran on logical CPU 6 of a shared Ryzen AI Max+ 395 Linux
+x64 machine, targeting both x64 and ARM64. All 34 executable images
+matched their original bytes. The separate instrumented runs help
+locate costs and do not enter the unmodified compiler timings.
+
+* Against `15cafea7`, all 34 jobs were faster. The caller-first chain
+  targeting x64 improved 9.13% [8.94%, 9.36%].
+* Against `1462112e`, 30 jobs were faster. The same chain improved
+  4.86% [4.64%, 5.10%]. Both ARM64 cross-builds of ofd and ojq were
+  inconclusive. Records were slower by 0.27% [0.05%, 0.64%] on x64
+  and 0.26% [0.02%, 0.54%] targeting ARM64. The latter changed sign
+  with the order in which the two compilers ran.
+* No comparison crossed the 5% regression allowance. The intervals
+  describe individual jobs on this host. Dedicated ARM64 hardware and
+  fresh input sets remain untested here.
+
+Rebuild the table and repeat the untimed checks from a trusted checkout.
+
+```sh
+candidate=1e15b7d97d62c6eced45703ae68a90f9b86b57bf
+d=bench/agent/recovery
+python3 -B -m bench.agent.recovery.check --candidate "$candidate" --replay --markdown "$d/raw.json" | diff -u "$d/results.md" -
+```
 
 ## Requirements
 
