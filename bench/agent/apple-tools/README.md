@@ -113,3 +113,22 @@ python3 -IB bench/agent/apple-tools/run.py --check raw.json --json
   These runs cover specific command lines on one host. The verifier can
   check the format of reported system binary hashes but cannot authenticate
   the host or reproduce macOS binaries on Linux.
+
+## Physical Apple M6 results
+
+On macOS 27.3 the Oil commands had lower median elapsed times than the
+system tools on 14 of 17 workloads in both the [first run](first.md)
+and [repeat](repeat.md). The same three workloads favored the system
+commands in both runs. Reading the last 1,000 lines with `otail`, selecting
+and reordering fields with `oawk`, and filtering events with `ojq` all took
+longer. The JSON filter had the largest relative gap. Its first median
+was 35.11 ms against 15.98 ms for system jq.
+
+Each run used 31 pairs per workload on one physical machine with an
+independent order seed. Every timed output matched. These are warm
+command measurements including startup and file I/O. There was no Blood
+executable in this comparison. To reproduce the report verification,
+use the [recorded revision](https://github.com/nearbycoder/oil/tree/fbf7c9ff4a064217377121dff68ce4e10704ff02)
+with the [first](first.json) and [repeat](repeat.json) raw files.
+`run.py --check` rebuilds its plan from the checkout, so a changed
+compiler or tool can invalidate that comparison.
