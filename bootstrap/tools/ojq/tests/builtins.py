@@ -158,6 +158,14 @@ def cases():
               (1, 400, 1000, 1582, 1800, 1900, 1969, 2000, 2023, 2024, 2100, 2400) for month in range(1, 13)]
     for name in ("fromdate", "fromdateiso8601"):
         yield name, [[v] for v in values + dates]
+    calendar = [[], [1970], [1970, 0, 1], [2020, 1, 29, 12, 3, 4, 6, 59],
+                [1970, 0, 1, 0, 0, 59.5], [1970, 0, 1, 0, 0, -2], [1970, 0, 1, 0, 0, -3],
+                [2000, 0, 0], [2000, -1, 45], [2000, 12, 31, 24, -1, 61], [2000, 0, 1, 0, 0, None],
+                [2000, 0, 1, 0, 0, 0, {}, 0], [1900, 1, 29, 0, 0, 0, 0, 0, {}],
+                [1, 0, 1, 0, 0, 0], [9999, 11, 31, 23, 59, 59]]
+    calendar.extend([[year, month, 1, 12, 30, 45] for year in (1900, 1970, 2000, 2024, 2100)
+                     for month in range(-2, 14)])
+    yield "mktime", [[v] for v in values + calendar]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)
