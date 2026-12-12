@@ -22,6 +22,9 @@ def check_api(directory, compiler, modules):
         'time_rounded_stamp(1, 999999999, 6, time_round_ceil())',
         'time_from_unix_ticks(0, 3)',
         'time_from_unix_tick_nanos(1, 9)',
+        'time_transition_local(0, 1234, 1450, 1460)',
+        'time_transition_count(0, 1, 1440, 1450)',
+        'time_transition_utc(0, 1, 1440, 1460, false)',
     ]
     native = [
         'time_write_unix_ticks(0, 0, 3, 0)',

@@ -196,3 +196,42 @@ def tickwrite():
             args = [EPOCH, 0, 0, 0]
             args[pos] = value
             yield tuple(args), (error, 42)
+
+
+def transition_values(value, change, before, after):
+    limit = LIMIT * 86400
+    if not (1 <= before <= 2879 and 1 <= after <= 2879):
+        return ('e4',) * 4
+    if value >= limit or change >= limit:
+        return ('e3',) * 4
+    local = value + 60 * ((before if value < change else after) - 1440)
+    forward = local if 0 <= local < limit else 'e3'
+    # Invert both fixed offsets in signed integers and check the UTC rule.
+    possible = set()
+    for zone in (before, after):
+        candidate = value - (zone - 1440) * 60
+        if zone == (before if candidate < change else after):
+            possible.add(candidate)
+    candidates = sorted(t for t in possible if 0 <= t < limit)
+    if not possible:
+        return forward, 0, 'e10', 'e10'
+    if not candidates:
+        return forward, 'e3', 'e3', 'e3'
+    return forward, len(candidates), candidates[0], candidates[-1]
+
+
+def transitions():
+    limit = LIMIT * 86400
+    offsets = ((1140, 1200), (2070, 2100), (1440, 1785), (1, 2879),
+               (1439, 1440), (1440, 1441), (1440, 1440), (0, 1), (1440, 2880), (MAX, 1440))
+    changes = (0, 3600, EPOCH, limit - 3600, limit - 1, limit, MAX)
+    for (a, b), change in product(offsets, changes):
+        for before, after in ((a, b), (b, a)):
+            values = {0, 1, limit - 1, limit, MAX}
+            for base in (0, change, limit):
+                for shift in (0, (before - 1440) * 60, (after - 1440) * 60):
+                    values.update(base + shift + i for i in (-1, 0, 1))
+            for value in sorted(values):
+                if 0 <= value <= MAX:
+                    args = value, change, before, after
+                    yield args, transition_values(*args)

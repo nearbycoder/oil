@@ -1,0 +1,60 @@
+// A caller-provided offset change at a UTC stamp. Both offsets must
+// be known, even when the input is far from the change.
+fn time_known_offset(zone: u64) -> bool {
+    zone > time_unknown_zone() && zone <= 2879
+}
+
+export fn time_transition_local(stamp: u64, change: u64, before: u64, after: u64) -> result {
+    if !time_known_offset(before) || !time_known_offset(after) {
+        err(4)
+    } else {
+        if change >= time_stamp_limit() {
+            err(3)
+        } else {
+            time_local(stamp, if stamp < change { before } else { after })
+        }
+    }
+}
+
+// Field 0 counts representable instants. Fields 1 and 2 select the
+// earlier or later UTC stamp in a fold. In a gap neither rule applies.
+fn time_transition_part(local: u64, change: u64, before: u64, after: u64, field: u64) -> result {
+    if !time_known_offset(before) || !time_known_offset(after) {
+        err(4)
+    } else {
+        if local >= time_stamp_limit() || change >= time_stamp_limit() {
+            err(3)
+        } else {
+            // Pad UTC by one day to compare even out-of-calendar candidates.
+            // Zone codes already have a bias of 1440 minutes, hence two days.
+            let base = wrap_add(local, 172800);
+            let boundary = wrap_add(change, 86400);
+            let early = wrap_sub(base, wrap_mul(before, 60));
+            let late = wrap_sub(base, wrap_mul(after, 60));
+            if early >= boundary && late < boundary {
+                if field == 0 { ok(0) } else { err(10) }
+            } else {
+                let first = early < boundary && early >= 86400;
+                let second = late >= boundary && late < wrap_add(time_stamp_limit(), 86400);
+                if !first && !second {
+                    err(3)
+                } else {
+                    if field == 0 {
+                        if first && second { ok(2) } else { ok(1) }
+                    } else {
+                        let chosen = if first && (!second || field == 1) { early } else { late };
+                        ok(wrap_sub(chosen, 86400) & 549755813887)
+                    }
+                }
+            }
+        }
+    }
+}
+
+export fn time_transition_count(local: u64, change: u64, before: u64, after: u64) -> result {
+    time_transition_part(local, change, before, after, 0)
+}
+
+export fn time_transition_utc(local: u64, change: u64, before: u64, after: u64, later: bool) -> result {
+    time_transition_part(local, change, before, after, if later { 2 } else { 1 })
+}

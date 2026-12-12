@@ -93,6 +93,32 @@ unchanged.
 offsets with `err(4)` and calendar overflow with `err(3)`.
 The library has no timezone database or daylight-saving rules.
 
+## One offset change
+
+Build with `calendar.oil arithmetic.oil transition.oil`. Supply one
+UTC stamp `change` and two known offset codes. The `before` offset
+applies strictly before that instant, and `after` applies from that
+instant onward. These pure functions need no workspace or zone files.
+
+- `time_transition_local(stamp, change, before, after)` returns the
+  corresponding wall-clock stamp.
+- `time_transition_count(local, change, before, after)` returns the
+  number of representable UTC instants for a wall reading. A gap
+  gives 0, an ordinary reading 1 and a repeated reading 2.
+- `time_transition_utc(local, change, before, after, later)` returns
+  the only valid UTC stamp or chooses between two. Pass `true` to
+  select the later occurrence. A gap gives `err(10)`.
+
+For example, suppose the offset drops from +01:00 to UTC at
+`time_epoch()`. Local 00:30 on January 1, 1970 occurs twice.
+`time_transition_count(62135598600, time_epoch(), 1500, 1440)`
+returns `ok(2)`. The UTC choices are December 31 at 23:30 and
+January 1 at 00:30. Reversing the offsets skips that reading.
+
+Invalid stamps or a result outside the calendar return `err(3)`.
+Unknown and invalid offsets return `err(4)`. The caller chooses which
+change applies and supplies any historical rules.
+
 ## Parsing
 
 Add [parse.oil](parse.oil) after the calendar and arithmetic files.
@@ -229,7 +255,7 @@ trailing zeros.
 
 Build with `calendar.oil ticks.oil`. A tick count is a signed 64-bit
 Unix timestamp passed as its `u64` bit pattern. Set `digits` from 0 to
-9 for 10 raised to that power ticks per second. Use 3 for milliseconds, 6 for
+9 to specify decimal places of seconds. Use 3 for milliseconds, 6 for
 microseconds and 9 for nanoseconds.
 
 - `time_from_unix_ticks(raw, digits)` and
@@ -252,10 +278,12 @@ Run `./verify.sh` for differential checks against Python's standard
 library. The tests cover every day across one 400-year cycle, including
 ISO week-year boundaries, all supported minute offsets and an unknown
 offset. They check timestamp normalization against UTC and reparse both
-UTC and local canonical output. Compiler checks build all time modules
-together and verify that pure callers can use calendar math, parsing
-and intervals. Reading multiple fields into cells and formatting require
-the explicit `native` effect.
+UTC and local canonical output. Additional comparisons cover weekday
+recurrences, all 127 workweek masks, every fiscal starting month, decimal
+rounding ties, signed tick limits and local gaps and folds. Compiler
+checks build all time modules together and verify that pure callers can
+use calendar math, parsing and intervals. Multi-field reads, formatting
+and writing signed ticks require the explicit `native` effect.
 
 On Linux x64 set `QEMU_AARCH64` to a user-mode emulator for
 execution on ARM64 and byte-for-byte cross checks. On ARM64 set

@@ -49,6 +49,12 @@ fn main() -> unit needs { args, native, stdout } {
             let guard = put_cell(pos, 42);
             test_show(time_write_unix_ticks(a, b, c, d));
             print(cell(pos))
+        };
+        if equal(kind, "transitions") {
+            test_show(time_transition_local(a, b, c, d));
+            test_show(time_transition_count(a, b, c, d));
+            test_show(time_transition_utc(a, b, c, d, false));
+            test_show(time_transition_utc(a, b, c, d, true))
         }
     }
 }
