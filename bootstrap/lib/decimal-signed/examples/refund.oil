@@ -1,0 +1,20 @@
+// Combine a signed ledger entry in cents and a fractional fee before
+// choosing the nearest even cent. Keep the difference for reconciliation.
+fn refund(credit: i64, fee: bytes) -> result<SignedUnits, DecimalError> {
+    let original = try decimal_from_i64_units(credit, 2);
+    let adjustment = try decimal_parse(fee);
+    let net = try decimal_add(original, adjustment);
+    decimal_to_i64_units(net, 2, DECIMAL_HALF_EVEN)
+}
+
+fn main() -> unit needs { stdout } {
+    match refund(-1995, "0.125") {
+        ok(entry) {
+            write("posted cents ");
+            print(entry.value);
+            write("unposted thousandths ");
+            print(entry.remainder)
+        }
+        err(problem) { print("refund failed") }
+    }
+}

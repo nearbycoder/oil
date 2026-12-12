@@ -1,0 +1,23 @@
+// A sensor reports tenths of a millionth of a pixel. Snap to a fixed
+// tick, then find the pixel containing the sample and its offset in ticks.
+fn position(sample: i64) -> result<SignedUnits, DecimalError> needs { stdout } {
+    let point = try fixed_from_i64_units(sample, 7, DECIMAL_HALF_EVEN);
+    let ticks = try fixed_to_i64_units(point.code, 6, DECIMAL_EXACT);
+    write("signed ticks ");
+    print(ticks.value);
+    write("unused tenths of a tick ");
+    print(point.remainder);
+    fixed_to_i64(point.code, DECIMAL_FLOOR)
+}
+
+fn main() -> unit needs { stdout } {
+    match position(-12500005) {
+        ok(pixel) {
+            write("pixel ");
+            print(pixel.value);
+            write("offset in ticks ");
+            print(pixel.remainder)
+        }
+        err(problem) { print("position failed") }
+    }
+}

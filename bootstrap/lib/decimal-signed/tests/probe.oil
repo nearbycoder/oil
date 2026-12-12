@@ -1,0 +1,76 @@
+// The oracle supplies native literals as function arguments. No parsing,
+// workspace, or native effects participate in the conversions.
+fn probe_error(error: DecimalError) -> unit needs { stdout } {
+    match error {
+        DecimalError.Scale(n) { write("scale "); print(n) }
+        DecimalError.Overflow(n) { write("overflow "); print(n) }
+        DecimalError.Inexact(n) { write("inexact "); print(n) }
+        DecimalError.Rounding(n) { write("mode "); print(n) }
+        DecimalError.InvalidFixed(n) { write("fixed "); print(n) }
+        _ { print("unexpected error") }
+    }
+}
+
+fn probe_units(answer: result<SignedUnits, DecimalError>) -> unit needs { stdout } {
+    match answer {
+        ok(x) { write(x.value); write(" "); print(x.remainder) }
+        err(error) { probe_error(error) }
+    }
+}
+
+fn probe_coordinate(answer: result<SignedFixed, DecimalError>) -> unit needs { stdout } {
+    match answer {
+        ok(x) { write(x.code); write(" "); print(x.remainder) }
+        err(error) { probe_error(error) }
+    }
+}
+
+fn probe_encoding(x: Decimal) -> unit needs { stdout } {
+    write(x.units);
+    write(" ");
+    write(x.scale);
+    write(" ");
+    print(decimal_i64_units(x))
+}
+
+fn probe_whole(n: i64) -> unit needs { stdout } {
+    let x = decimal_from_i64(n);
+    probe_encoding(x);
+    probe_units(decimal_to_i64(x, DECIMAL_EXACT));
+    match fixed_from_i64(n) {
+        ok(code) { print(code) }
+        err(error) { probe_error(error) }
+    }
+}
+
+fn probe_decimal(n: i64, source: u64, target: u64) -> unit needs { stdout } {
+    match decimal_from_i64_units(n, source) {
+        ok(x) {
+            probe_encoding(x);
+            for mode in range(7) {
+                if target == 0 {
+                    probe_units(decimal_to_i64(x, mode))
+                } else {
+                    probe_units(decimal_to_i64_units(x, target, mode))
+                }
+            }
+        }
+        err(error) { probe_error(error) }
+    }
+}
+
+fn probe_to_fixed(n: i64, scale: u64) -> unit needs { stdout } {
+    for mode in range(7) {
+        probe_coordinate(fixed_from_i64_units(n, scale, mode))
+    }
+}
+
+fn probe_from_fixed(code: u64, scale: u64) -> unit needs { stdout } {
+    for mode in range(7) {
+        if scale == 0 {
+            probe_units(fixed_to_i64(code, mode))
+        } else {
+            probe_units(fixed_to_i64_units(code, scale, mode))
+        }
+    }
+}

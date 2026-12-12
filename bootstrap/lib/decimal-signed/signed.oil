@@ -1,0 +1,51 @@
+// Transfer 63 nonnegative bits between the two integer types. Reflecting
+// a negative n to -1 - n complements its bits and maps MIN safely to MAX.
+record DecimalBits(number: i64[0..=9223372036854775807], word: u64[0..=9223372036854775807]);
+
+// Remainder is the signed difference (input - output) in input units.
+record SignedUnits(value: i64, remainder: i64);
+
+fn _decimal_i64_word(n: i64) -> u64 {
+    let source = if n < 0 { -1 - n } else { n };
+    // Move each low bit to position 62. After 63 steps the first bit
+    // has reached position zero. Each half plus 2^62 fits in 63 bits.
+    let bits = fold i in range(63) with p = DecimalBits(source, 0) {
+        let high = if p.number % 2 == 0 { 0 } else { 4611686018427387904 };
+        DecimalBits(p.number / 2, p.word / 2 + high)
+    };
+    if n < 0 { bits.word ^ int_mask(64) } else { bits.word }
+}
+
+// Read the signed coefficient directly, keeping the caller's units.
+fn decimal_i64_units(x: Decimal) -> i64 {
+    let negative = decimal_negative(x);
+    let word = if negative { x.units ^ int_mask(64) } else { x.units };
+    let bits = fold i in range(63) with p = DecimalBits(0, word & 9223372036854775807) {
+        let high: i64 = if p.word % 2 == 0 { 0 } else { 4611686018427387904 };
+        DecimalBits(p.number / 2 + high, p.word / 2)
+    };
+    if negative { -1 - bits.number } else { bits.number }
+}
+
+fn decimal_from_i64(value: i64) -> Decimal {
+    Decimal(_decimal_i64_word(value), 0)
+}
+
+fn decimal_from_i64_units(units: i64, scale: u64) -> result<Decimal, DecimalError> {
+    decimal_from_units(_decimal_i64_word(units), scale)
+}
+
+fn decimal_to_i64_units(x: Decimal, scale: u64, mode: u64) -> result<SignedUnits, DecimalError> {
+    let rounded = try decimal_round(x, scale, mode);
+    let value = decimal_i64_units(rounded);
+    if scale >= x.scale || mode == DECIMAL_EXACT { ok(SignedUnits(value, 0)) } else {
+        // Wide subtraction can align a rounded endpoint even if its
+        // coefficient at the original scale would exceed the i64 range.
+        let difference = try decimal_sub(x, rounded);
+        ok(SignedUnits(value, decimal_i64_units(difference)))
+    }
+}
+
+fn decimal_to_i64(x: Decimal, mode: u64) -> result<SignedUnits, DecimalError> {
+    decimal_to_i64_units(x, 0, mode)
+}

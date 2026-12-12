@@ -1,0 +1,29 @@
+// The coordinate uses fixed's bias. Remainder is in the input's units.
+record SignedFixed(code: u64, remainder: i64);
+
+fn fixed_from_i64(value: i64) -> result<u64, DecimalError> {
+    decimal_to_fixed(decimal_from_i64(value), DECIMAL_EXACT)
+}
+
+fn decimal_to_fixed_with_remainder(x: Decimal, mode: u64) -> result<SignedFixed, DecimalError> {
+    let code = try decimal_to_fixed(x, mode);
+    if x.scale <= 6 || mode == DECIMAL_EXACT { ok(SignedFixed(code, 0)) } else {
+        let rounded = try decimal_from_fixed(code);
+        let difference = try decimal_sub(x, rounded);
+        ok(SignedFixed(code, decimal_i64_units(difference)))
+    }
+}
+
+fn fixed_from_i64_units(units: i64, scale: u64, mode: u64) -> result<SignedFixed, DecimalError> {
+    let x = try decimal_from_i64_units(units, scale);
+    decimal_to_fixed_with_remainder(x, mode)
+}
+
+fn fixed_to_i64_units(code: u64, scale: u64, mode: u64) -> result<SignedUnits, DecimalError> {
+    let x = try decimal_from_fixed(code);
+    decimal_to_i64_units(x, scale, mode)
+}
+
+fn fixed_to_i64(code: u64, mode: u64) -> result<SignedUnits, DecimalError> {
+    fixed_to_i64_units(code, 0, mode)
+}
