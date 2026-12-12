@@ -21,7 +21,7 @@ fn test_path_arg(operand: bytes) -> unit needs { native, fs, stdin, stdout } {
         let output = test_path_switch(operand, "--files", 126, 1) || test_path_switch(operand, "-0", 12, 1);
         let mode = test_path_switch(operand, "-q", 9, 1) || test_path_switch(operand, "-L", 122, 1);
         let limits = test_path_switch(operand, "--max-depth", 150, 124) || test_path_switch(operand, "--max-filesize", 150, 125);
-        let hidden = test_path_switch(operand, "--hidden", 121, 1);
+        let hidden = test_path_switch(operand, "--hidden", 121, 1) || test_path_switch(operand, "--no-ignore", 123, 1);
         if !glob && !output && !mode && !limits && !hidden { walk_paths(operand) }
     }
 }

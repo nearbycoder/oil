@@ -68,6 +68,20 @@ fn path_end(name: u64) -> u64 needs { native } {
     cell(2600001)
 }
 
+fn path_named(name: u64, text: bytes) -> bool needs { native } {
+    let n = len(text);
+    let same = fold i in range(n) with ok_name = true {
+        ok_name && cell(wrap_add(name, i)) == byte_or(text, i, 0)
+    };
+    same && cell(wrap_add(name, n)) == 0
+}
+
+fn path_note(name: u64) -> unit needs { native } {
+    if cell(123) == 0 && cell(name) == 46 {
+        if path_named(name, ".ignore") { path_set(2600020, cell(2600020) | 1) }
+    }
+}
+
 // A frame holds the parent, prefix length, next index, limit and free
 // space offset. Only directory data along the active ancestry is retained.
 fn path_directory(path: bytes, n: u64, frame: u64, depth: u64) -> unit needs { native, fs } {
@@ -76,10 +90,12 @@ fn path_directory(path: bytes, n: u64, frame: u64, depth: u64) -> unit needs { n
         match dir_read(path, first, wrap_sub(3500000, first)) {
             ok(size) {
                 let list = wrap_add(first, size);
+                path_set(2600020, 0);
                 path_set(2600004, first);
                 path_set(2600005, list);
                 while cell(2600004) < list && cell(2600005) < 3500000 {
                     let row = cell(2600004);
+                    path_note(wrap_add(row, 1));
                     path_set(cell(2600005), row);
                     path_next(2600005);
                     path_set(2600004, wrap_add(path_end(wrap_add(row, 1)), 1))
@@ -120,18 +136,6 @@ fn path_type(full: bytes, kind: u64) -> u64 needs { native, fs } {
             err(code) { path_status(2); 0 }
         }
     } else { kind }
-}
-
-fn path_push(path: bytes, n: u64, frame: u64) -> unit needs { native, fs } {
-    let parent = cell(2600000);
-    let depth = if parent == 0 { 1 } else { wrap_add(cell(wrap_add(parent, 7)), 1) };
-    if cell(124) == 0 || depth < cell(124) {
-        if cell(122) == 1 && path_cycle() {
-            path_status(2)
-        } else {
-            path_directory(path, n, frame, depth)
-        }
-    }
 }
 
 fn path_list(n: u64) -> unit needs { native, stdout } {
@@ -305,6 +309,120 @@ fn path_glob(pattern: bytes, insensitive: bool) -> unit needs { native } {
     if !excluded { path_set(2600011, 1) }
 }
 
+// Rules point into immutable-in-scope file data, all in the same frame
+// as the directory. Prepend each rule so the nearest, latest line wins.
+// Fields are previous rule, source priority, directory prefix, pattern,
+// byte count and whether a match includes (1) or excludes (2).
+fn path_rule_line(frame: u64, line: u64, end: u64, origin: u64, priority: u64) -> unit needs { native } {
+    if line < end && cell(line) != 35 {
+        let include = cell(line) == 33;
+        let first = if include { wrap_add(line, 1) } else { line };
+        let last = wrap_sub(end, 1);
+        let limit = if cell(last) == 13 { last } else { end };
+        let count = wrap_sub(limit, first);
+        if first < limit && count <= 4095 && path_valid(first, count) {
+            let slot = cell(wrap_add(frame, 4));
+            if slot > 3499994 { path_set(2600021, 1) } else {
+                path_set(slot, cell(wrap_add(frame, 8)));
+                path_set(wrap_add(slot, 1), priority);
+                path_set(wrap_add(slot, 2), origin);
+                path_set(wrap_add(slot, 3), first);
+                path_set(wrap_add(slot, 4), count);
+                path_set(wrap_add(slot, 5), if include { 1 } else { 2 });
+                path_set(wrap_add(frame, 8), slot);
+                path_set(wrap_add(frame, 4), wrap_add(slot, 6))
+            }
+        }
+    }
+}
+
+fn path_rule_read(frame: u64, path: bytes, origin: u64, priority: u64) -> unit needs { native, fs } {
+    let start = cell(wrap_add(frame, 4));
+    match file_read(path, start, wrap_sub(3500000, start)) {
+        ok(size) {
+            let end = wrap_add(start, size);
+            path_set(wrap_add(frame, 4), end);
+            path_set(2600022, start);
+            for i in range(size) {
+                let pos = wrap_add(start, i);
+                if cell(pos) == 10 {
+                    path_rule_line(frame, cell(2600022), pos, origin, priority);
+                    path_set(2600022, wrap_add(pos, 1))
+                }
+            };
+            path_rule_line(frame, cell(2600022), end, origin, priority)
+        }
+        err(code) { path_set(2600021, 1) }
+    }
+}
+
+fn path_rule_file(frame: u64, name: bytes, priority: u64) -> unit needs { native, fs } {
+    let n = cell(wrap_add(frame, 1));
+    let slash = n > 0 && cell(wrap_add(2600999, n)) != 47;
+    let prefix = if slash { wrap_add(n, 1) } else { n };
+    let origin = wrap_add(2601000, prefix);
+    let count = len(name);
+    let total = wrap_add(prefix, count);
+    if total > 4095 || total >= bytes_remaining() { path_set(2600021, 1) } else {
+        if slash { path_set(wrap_add(2601000, n), 47) };
+        for i in range(count) { path_set(wrap_add(origin, i), byte_or(name, i, 0)) };
+        let full = bytes_from_cells(2601000, total);
+        // A FIFO named .ignore must never block an ordinary search.
+        match file_info(full, 2600120, false) {
+            ok(value) {
+                if ((cell(2600120) / 4096) & 15) == 8 { path_rule_read(frame, full, origin, priority) }
+            }
+            err(code) { if code != 2 { path_set(2600021, 1) } }
+        }
+    }
+}
+
+fn path_ignore_rules(frame: u64) -> unit needs { native, fs } {
+    let parent = cell(frame);
+    let rules = if parent == 0 { 0 } else { cell(wrap_add(parent, 8)) };
+    path_set(wrap_add(frame, 8), rules);
+    path_set(2600021, 0);
+    if (cell(2600020) & 1) != 0 { path_rule_file(frame, ".ignore", 3) };
+    if cell(2600021) != 0 {
+        path_status(2);
+        path_set(2600000, parent)
+    }
+}
+
+fn path_ignore_decision(name: u64, n: u64, directory: bool) -> u64 needs { native } {
+    path_set(2600023, cell(wrap_add(cell(2600000), 8)));
+    path_set(2600024, 0);
+    path_set(2600025, 0);
+    while cell(2600023) != 0 {
+        let rule = cell(2600023);
+        let priority = cell(wrap_add(rule, 1));
+        if priority > cell(2600024) {
+            let origin = cell(wrap_add(rule, 2));
+            let first = cell(wrap_add(rule, 3));
+            let size = cell(wrap_add(rule, 4));
+            if path_rule(first, size, origin, name, n, directory, false) {
+                path_set(2600024, priority);
+                path_set(2600025, cell(wrap_add(rule, 5)))
+            }
+        };
+        path_set(2600023, cell(rule))
+    };
+    cell(2600025)
+}
+
+fn path_push(path: bytes, n: u64, frame: u64) -> unit needs { native, fs } {
+    let parent = cell(2600000);
+    let depth = if parent == 0 { 1 } else { wrap_add(cell(wrap_add(parent, 7)), 1) };
+    if cell(124) == 0 || depth < cell(124) {
+        if cell(122) == 1 && path_cycle() {
+            path_status(2)
+        } else {
+            path_directory(path, n, frame, depth);
+            if cell(2600000) == frame { path_ignore_rules(frame) }
+        }
+    }
+}
+
 fn path_filter(name: u64, count: u64, directory: bool) -> bool needs { native } {
     path_set(2600013, 2620000);
     path_set(2600014, 0);
@@ -319,7 +437,12 @@ fn path_filter(name: u64, count: u64, directory: bool) -> bool needs { native } 
         path_set(2600013, wrap_add(pattern, size))
     };
     let decision = cell(2600014);
-    decision == 1 || (decision == 0 && (directory || cell(2600011) == 0) && (cell(name) != 46 || cell(121) == 1))
+    if decision != 0 { decision == 1 } else {
+        if !directory && cell(2600011) != 0 { false } else {
+            let rule = path_ignore_decision(name, count, directory);
+            rule == 1 || (rule == 0 && (cell(name) != 46 || cell(121) == 1))
+        }
+    }
 }
 
 fn path_visit(frame: u64, row: u64) -> unit needs { native, fs, stdin, stdout } {

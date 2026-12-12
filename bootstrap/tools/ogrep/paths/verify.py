@@ -99,6 +99,16 @@ def verify(tmp):
         check("--files", "-g", pattern, "src", files=classes)
     check("--files", "--iglob", "[A-C]", "src", files=classes)
     check("-g", "*.c", "src", files=globs)
+    ignored = {"d/.ignore": b"# local rules\r\n*.o\r\n/sealed\ncache/\n!keep.o",
+               "d/drop.o": b"X", "d/keep.o": b"X", "d/cache/file": b"X", "d/sealed": b"X",
+               "d/sub/sealed": b"X", "d/sub/a.o": b"X", "d/sub/.ignore": b"!a.o\n",
+               "d/sibling/a.o": b"X", "d/sub/keep.o": b"X", "d/live": b"X"}
+    for args in [(), ("--hidden",), ("--no-ignore",), ("-g", "*.o"), ("-g", "!keep.o")]:
+        check("--files", *args, "d", files=ignored)
+    check("d", files=ignored)
+    check("--files", "d", files={"d/.ignore": b"!hide\nhide\n", "d/hide": b"X"})
+    check("--files", "d", files={"d/.ignore": b"dir/**/temp?.log\n", "d/dir/temp1.log": b"X",
+                                 "d/dir/a/temp2.log": b"X", "d/other/temp1.log": b"X"})
     check("data/", files=tree)
     check("./data", files=tree)
     check(".", files=tree)
