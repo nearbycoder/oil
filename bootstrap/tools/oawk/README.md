@@ -95,8 +95,11 @@ This mode overrides FS and RS. Output still uses OFS and ORS.
 Input can include embedded NULs. The reader accepts short pipe reads
 and emits complete records before EOF. For projections of numbered
 fields, the reader scans packed blocks of up to 64 KiB when all four
-separators are single bytes and FS differs from RS. The scanner saves
-just the requested spans and stops locating fields after the highest
+separators are single bytes and FS differs from RS. With a literal FS,
+the scanner locates the field and record separators for all complete
+rows in a 64-byte window together. It checks any filter before locating
+the output fields. Longer records and whitespace splitting use a
+row-by-row scan that stops looking for fields after the highest
 selection. Output is batched in a 4 MiB buffer and flushed before the
 next read.
 
@@ -206,9 +209,19 @@ digits can be compared directly. Other fields go through the interpreter's
 binary64 and string comparison rules. For example, `003` compares as a
 number and `3kg` compares as text.
 
+Use `$3+0`, `0+$3`, `$3-0` or `+$3` to force a numeric comparison.
+In these forms `3kg` compares as 3, and a missing field or a field
+without a numeric prefix compares as zero. Printing `$3` still preserves
+the original bytes.
+
+```sh
+printf 'ink,blue,12kg\npen,red,3kg\n' | ./oawk -F, '$3+0 >= 10 {print $1,$3}'
+# ink 12kg
+```
+
 This path requires distinct single-byte FS and RS and single-byte OFS and
 ORS. The default whitespace splitting is supported. CSV mode, extra rules
-or actions, computed expressions, file-list assignments and non-separator
+or actions, other computed expressions, file-list assignments and non-separator
 variable options keep the general interpreter.
 
 For example, group a column total by another field with an associative array.

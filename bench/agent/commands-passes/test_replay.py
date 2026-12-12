@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from . import replay
+from . import controls, replay
 
 lab, study = replay.lab, replay.study
 REVISION = replay.checked.REVISION
@@ -25,6 +25,9 @@ def synthetic(directory, seed):
     i = lab.SEEDS.index(seed)
     record = study.read(replay.checked.HERE)[i]
     record["plan"] = deepcopy(lab.protocol())
+    for key in ("preflight", "postflight"):
+        record[key] = {task: dict.fromkeys("OBN", case["stdout"]["sha256"])
+                       for task, case in record["plan"]["cases"].items()}
     record["rounds"] = []
     now = 1_000_000_000 * (1 + i)
     for order in lab.schedule(seed):
@@ -40,6 +43,18 @@ def synthetic(directory, seed):
 
 
 class Passes(TestCase):
+    def test_stream_controls_complete_the_original_comparison(self):
+        primary = lab.protocol()
+        with controls.stream_protocol(pins(36), REVISION, 36) as plan:
+            self.assertEqual(set(plan["cases"]), {"dense", "numbered", "paths", "names", "sum", "tsv"})
+            self.assertEqual(set(lab.suite.CASES), set(plan["cases"]) | set(lab.REPEAT))
+            records = [synthetic(None, seed) for seed in lab.SEEDS]
+            self.assertEqual(len(study.verify(records)[0]), 6)
+            records[0]["preflight"]["paths"]["O"] = "0" * 64
+            with self.assertRaises(ValueError):
+                study.verify(records)
+        self.assertEqual(lab.protocol(), primary)
+
     def test_archived_protocol_and_verdict(self):
         original = lab.protocol()
         with replay.protocol(pins(36), REVISION, 36) as plan:
