@@ -20,7 +20,8 @@ if [[ -n ${OIL_RUNNER:-} ]]; then runner=( "$OIL_RUNNER" ); fi
 # Give parser entry points and the error reporter private names in
 # this temporary copy. The final check dispatches to the original parser.
 "${runner[@]}" "$tmp/prepare" < "$dir/../../oil.oil" |
-    "${runner[@]}" "$tmp/prepare" 'fn stop(' 'fn typename(' 'fn plain_payload(' \
+    "${runner[@]}" "$tmp/prepare" 'fn stop(' 'fn find_constant(' 'fn bind(' \
+        'fn typename(' 'fn plain_payload(' \
         'fn payload_annotation(' 'fn special_call(' 'fn tagged_constructor(' \
         'fn infix(' 'fn argument(' 'fn read_name(' 'fn prefix(' 'fn comparison_guard(' > "$tmp/check.oil"
 "${runner[@]}" "$compiler" build "$tmp/check.oil" "$dir"/../ocheck/{single,oneshot}.oil \

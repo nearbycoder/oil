@@ -30,7 +30,7 @@ done
 
 [The channel example](example.oil) folds seven samples into two banks of
 two channels. It disables the first channel of the last bank on a copy
-of the mask. The expression `(BANKS - 1) * PER_BANK` selects slot 2.
+of the mask. The local bindings `last_bank` and `first_channel` select slot 2.
 Reusing the original mask restores that channel. An invalid final route
 propagates through `try` and the caller reports it.
 
@@ -75,10 +75,11 @@ fn revise(a: [u64; SIZE], i: u64) -> result<[u64; SIZE], u64> {
 
 fn main() -> unit needs { stdout } {
     let a = [10, 20, 30];
-    let b = array_with(a, SIZE - 1, 40);
-    print(a[2]);
+    let last = SIZE - 1;
+    let b = array_with(a, last, 40);
+    print(a[last]);
     match revise(b, 2) {
-        ok(next) { print(next[2]) }
+        ok(next) { print(next[last]) }
         err(index) { print(index) }
     }
 }
@@ -133,8 +134,18 @@ fn latest(raw: [u64; HEADER + SAMPLES * FIELDS + 1], check: u64) -> u64 {
 - Use decimal literals, constants and parentheses. From lowest to highest
   precedence the binary operator groups are `|`, `^`, `&`, `+ -`, and
   `* / %`. Operators within a group associate left. Division truncates.
-  Calls, comparisons, negative operands and local bindings are unavailable.
-  Use `array_get` or `array_set` for a local index, even a literal-valued one.
+  Calls, comparisons and negative operands are unavailable.
+- Fixed reads and `array_with` also accept unsigned `let` bindings whose
+  initializers use only those expressions and earlier such bindings in
+  scope. For example, `let mask = 7; let k = 10 & mask;` selects slot 2
+  in `a[k]`. The tool computes the exact value even when Oil infers a
+  wider range. Array lengths and integer range endpoints still require
+  literals or module constants and expressions built from them.
+- Use `array_get` or `array_set` for parameters, loop variables, match
+  payloads, `try` bindings and values derived from calls or control flow.
+  Even a guard that narrows a variable to one value leaves it dynamic.
+  The original `let` stays in the output and must pass Oil's usual
+  arithmetic and type checks independently of the index proof.
 - Every intermediate must fit in `u64`, even on an `i64` array. For
   `MAX = 18446744073709551615`, `(MAX + 1) % 8` fails at `+`.
   Subtraction below zero, multiplication overflow, and division or
@@ -144,8 +155,8 @@ fn latest(raw: [u64; HEADER + SAMPLES * FIELDS + 1], check: u64) -> u64 {
   `N - 1` for a fixed index. Bounds errors point to the first token
   of the expression. For example, `a[(N - 1) + 1]` fails at `(`.
   Equivalent expressions select the same field and share the same
-  update helper. The generated Oil contains no runtime index calculation
-  for a fixed read or update.
+  update helper. Each fixed read or update uses the selected field
+  directly, with no runtime index argument.
 - A program can declare 2,048 constants. Each expression can have 512
   pending operators and opening parentheses combined. Referencing an
   earlier constant uses its computed value and takes no extra stack depth.
@@ -221,6 +232,11 @@ subprocesses and never executes submitted code.
 evaluator, expression stack and type checks. It records edits by token
 span, using a fixed nominal slot per array type. This lets the receiver
 be any array expression, including a call, match payload or fold state.
+After Oil checks an unsigned `let`, the pass evaluates a constant
+initializer once and saves its value alongside the declaration token.
+The 64 pairs occupy cells 4130504 through 4130631 during discovery.
+Only live entries participate in index lookup. Every new binding clears
+the entry for its slot, including on a forward-call restart.
 [The renderer](emit.oil) copies untouched source spans and emits only the
 types and helpers the program uses. Comments inside replaced type or
 constant-index spans can disappear. [The driver](main.oil) discards the
@@ -238,11 +254,12 @@ ARM64 as well. On ARM64 use `QEMU_X86_64`. With an emulator it compares
 both seeds' images for each target and both tools' output and diagnostics.
 
 [The tests](verify.py) check all 64 ordered pairs of constant operators
-with both explicit groupings and with ordinary precedence. For each
-case they compute the slot independently in Python, run the program
-and compare its lowered source byte for byte with the literal version.
-They exercise the constant table and nesting limits, intermediate
-overflow, and mutations of the weather station frame.
+with both explicit groupings and with ordinary precedence, using module
+constants and local aliases. For each case they compute the slot
+independently in Python, run the program and compare its lowered source
+byte for byte with the literal version. They exercise chains of 64 local
+bindings, slot reuse across scopes, the constant table and nesting
+limits, intermediate overflow, and mutations of the weather station frame.
 They also cover all 108 slots across 24 array types, dynamic
 misses at the length and the largest `u64`, evaluation order, immutable
 copies, signed limits, guarded matches, folds and resource limits.

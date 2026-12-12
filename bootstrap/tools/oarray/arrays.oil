@@ -21,6 +21,7 @@ const ReadSigned: u64 = 18;
 const ArrayLength: u64 = 2;
 const ReadSlot: u64 = 3;
 const UpdateSlot: u64 = 4;
+const AliasInitializer: u64 = 5;
 
 fn width(shape: u64) -> u64 { 1 + shape % 8 }
 fn element(shape: u64) -> u64 {
@@ -51,6 +52,73 @@ fn edit(t: u64, end: u64, op: u64, shape: u64) -> unit needs { native } {
         set(used_slot(TypeName, shape), 1);
         set(used_slot(op, shape), 1);
         if op == GetElement && element(shape) == 8 { set(used_slot(TypeName, SignedPayload), 1) }
+    }
+}
+
+// One (declaration token, full u64) pair per live local in the unused
+// import area, after the renderer state and before the zero buffer.
+// A pair has the same value offset as a compiler constant descriptor.
+fn alias_slot(i: u64) -> u64 { add(4130504, mul(i, 2)) }
+
+fn find_constant(name: u64) -> u64 needs { native } {
+    let d = oil_find_constant(name);
+    if d != 0 || cell(117) < ReadSlot || kind(name) != 1 || is_at(add(name, 1), "(") {
+        d
+    } else {
+        fold i in range(cell(7)) with found = 0 {
+            let p = alias_slot(i);
+            if cell(p) != 0 && same(cell(p), name) { p } else { found }
+        }
+    }
+}
+
+// The ordinary checker has already parsed and typed the entire unsigned
+// initializer. Only replay it if every token belongs to the constant
+// grammar. A call can share its spelling with a local. Never fold it.
+fn constant_tokens(end: u64) -> bool needs { native } {
+    while cursor() < end {
+        let k = kind(cursor());
+        if k == 1 {
+            if find_constant(cursor()) == 0 { break }
+        } else {
+            if k != 2 && prec() < 5 && !at_word("(") && !at_word(")") { break }
+        };
+        inc(5)
+    };
+    cursor() == end
+}
+
+// These words take priority over a local read in the ordinary parser.
+fn index_name(t: u64) -> bool needs { native } {
+    !special(t, token_byte(t, 0)) && !is_at(t, "true") && !is_at(t, "false") &&
+        !is_at(t, "if") && !is_at(t, "while") && !is_at(t, "for") &&
+        !is_at(t, "fold") && !is_at(t, "match")
+}
+
+fn bind(name: u64, t: u64, slot: u64) -> unit needs { native, args, stdout } {
+    let row = alias_slot(cell(7));
+    oil_bind(name, t, slot);
+    if cell(117) != 0 {
+        // Clear even for parameters, match payloads, loops and anonymous
+        // slots. The compiler restores cell 7 when a scope ends.
+        set(row, 0);
+        if t == 1 && cell(8) != 0 && f(0) == 11 && f(6) == 0 && name == f(2) &&
+            at_word(";") && index_name(name) {
+            let start = f(14);
+            let end = cursor();
+            set(117, AliasInitializer);
+            set(5, start);
+            if constant_tokens(end) {
+                set(5, start);
+                let n = constant_expression(false);
+                if cursor() == end {
+                    set(row, name);
+                    put(row, 1, n)
+                }
+            };
+            set(5, end);
+            set(117, 1)
+        }
     }
 }
 
@@ -223,9 +291,12 @@ fn receiver_context(op: u64, expected: u64) -> u64 {
 fn prefix() -> unit needs { native, args, stdout } {
     let t = cursor();
     let op = if cell(117) == 0 { 0 } else { operation(t) };
+    let parent = sub(cell(8), 16);
+    // Block state 11 awaits a let initializer. Keep its first token in
+    // spare block slot 14, independent of annotations and nested lets.
+    if cell(117) != 0 && cell(parent) == 11 { put(parent, 14, t) };
     // Native enum constructors normally parse a payload without context.
     // A signed array variant can type a literal containing only positives.
-    let parent = sub(cell(8), 16);
     if cell(117) != 0 && cell(parent) == 55 {
         let ty = getn(field_slot(getn(parent, 2), getn(parent, 3)), 1);
         if signed_array(ty) { save(15, ty) }

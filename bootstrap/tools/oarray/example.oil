@@ -39,7 +39,9 @@ fn report(enabled: [bool; CHANNELS], last: u64) -> unit needs { stdout } {
 
 fn main() -> unit needs { stdout } {
     let all: [bool; BANKS * PER_BANK] = [true, true, true, true];
-    let masked = array_with(all, (BANKS - 1) * PER_BANK, false);
+    let last_bank = BANKS - 1;
+    let first_channel = last_bank * PER_BANK;
+    let masked = array_with(all, first_channel, false);
     report(masked, 2);
     report(all, 2);
     report(all, CHANNELS)

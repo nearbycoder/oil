@@ -75,12 +75,12 @@ def matrix():
             base = values[:n]
             literal = ", ".join(str(x).lower() for x in base)
             show = f"dump{tag}"
-            projections = " ".join(f"{scalar}(v[{i}]);" for i in range(n))
+            projections = " ".join(f"let k{i}={i};{scalar}(v[#{i}]);" for i in range(n))
             functions.append(f"fn {show}(v: [{ty}; {n}])->unit needs{{stdout}}{{{projections}}}")
             body = [f"let a: [{ty}; {n}] = [{literal},];"]
             for i in range(n):
                 val = replacements[i]
-                body.append(f"{show}(array_with(a, {i}, {str(val).lower()}));")
+                body.append(f"let k{i}={i};{show}(array_with(a, #{i}, {str(val).lower()}));")
                 lines.extend([*base[:i], val, *base[i + 1:]])
             body.append(f"for i in range({n+1}) {{")
             body.append(f"match array_get(a,i) {{ ok(x) {{ {scalar}(x) }} err(k) {{ miss(k) }} }};")
@@ -112,7 +112,9 @@ def matrix():
         *functions, "fn main()->unit needs{stdout}{", *calls, "}",
     ])
     expected = "".join(f"{int(x) if isinstance(x, bool) else x}\n" for x in lines)
-    output = program("matrix", source.encode(), expected.encode())
+    # Keep all lets identical and change only fixed index operands.
+    output = program("matrix", source.replace("#", "k").encode(), expected.encode())
+    assert output == lower(source.replace("#", "").encode())
     assert output.count(b"record Oarray") == 25
     assert output.count(b"record OarraySigned(") == 1
     assert output.count(b"fn OarrayWith") == 108
@@ -130,6 +132,7 @@ def applications():
                   b"11 15 0 2\n11 15 65 2\ninvalid channel 4\n")
     assert out.count(b"record Oarray") == 3
     assert out.count(b"fn Oarray") == 5
+    assert b"let masked = OarrayWithB4_2(all, false)" in out
     out = program("frame", FRAME, b"station 7 latest humidity 55%\nbad checksum\nchecksum 0 -> 49\n")
     assert b"let packet = OarrayWithU7_6(raw, value)" in out
     assert b"write(frame.OarrayItem5)" in out
@@ -203,18 +206,78 @@ def constant_operators():
             slot = value % 8
             row = ",".join(map(str, range(slot + 1)))
             name = f"case{len(calls)}"
-            for lines, index, size in [(expressions, f"({expr})%8", f"({expr})%8+1"),
-                                       (literals, slot, slot + 1)]:
+            # Bitwise and remainder intervals can be wider than a single
+            # value. Check exact evaluation through aliases as well as consts.
+            for lines, index, local, size in [
+                (expressions, f"({expr})%8", f"({expr.lower()})%8", f"({expr})%8+1"),
+                (literals, slot, slot, slot + 1),
+            ]:
                 lines.append(f"fn {name}()->unit needs{{stdout}}{{"
+                             "let x=X^0;let y=Y&15;let z=(Z%4);"
                              f"let a:[u64;{size}]=[{row}];"
-                             f"print(a[{index}]);print(array_with(a,{index},99)[{index}])}}")
+                             f"print(a[{index}]);print(array_with(a,{index},99)[{index}]);"
+                             f"print(a[{local}]);print(array_with(a,{local},99)[{local}])}}")
             calls.append(f"{name}();")
-            expected.append(f"{slot}\n99\n")
+            expected.append(f"{slot}\n99\n" * 2)
     main = "fn main()->unit needs{stdout}{" + "".join(calls) + "}"
     out = program("operators", "\n".join([*expressions, main]).encode(), "".join(expected).encode())
     assert out == lower("\n".join([*literals, main]).encode())
     assert out.count(b"fn OarrayWith") == 8
-    return len(calls)
+    return 2 * len(calls)
+
+
+def index_aliases():
+    # Check exact values against live Oil arithmetic. Restart main after
+    # using the aliases, reuse slots in sibling blocks and preserve effects.
+    source = b"""
+const N:u64=4;
+fn main()->unit needs{stdout}{
+    let max=18446744073709551615;
+    let high=max / 2 + 1;
+    let two:u8[1..=7]=(N * 3 - 2) / 5;
+    let mask=max & (N - 1);
+    let last=((high | mask) ^ high) % N;
+    let slot=last;
+    let a=[0,1,2,-4];
+    print(slot);
+    if 0 > a[slot] {
+        let b=array_with(a, mask, a[N - 1]+1);
+        print(b[last]); print(a[slot])
+    };
+    let flags=array_with([false,false,false,false], slot, true);
+    print(if flags[two + 1] { 1 } else { 0 });
+    let row=[10,20,30,40];
+    print(pick(row,true)); print(pick(row,false));
+    let copy=fold i in range(2) with v=row {
+        let k=two-1;
+        array_with(v,k,wrap_add(v[k],v[k+1]))
+    };
+    print(copy[two-1]);
+    let dynamic=slot();
+    match array_get(row,dynamic){ok(x){print(x)} err(i){print(i)}};
+    match array_get(row,max){ok(x){print(x)} err(i){print(i)}};
+    match array_set(row,max,42){ok(x){print(x[0])} err(i){print(i)}}
+}
+fn pick(row:[u64;N],left:bool)->u64{
+    let base=N/2;
+    if left {let k=base-1; row[k]} else {let k=base; row[k]}
+}
+fn slot()->u64 needs{stdout}{write("called ");N}
+"""
+    out = program("aliases", source, b"3\n-3\n-4\n1\n20\n30\n80\ncalled 4\n" + f"{MAX}\n".encode() * 2)
+    assert b"if 0 > a.OarrayItem3" in out
+    assert b"let b=OarrayWithI4_3(a, a.OarrayItem3+1)" in out
+    assert b"let dynamic=slot();" in out and b"OarrayGetU4(row,dynamic)" in out
+    assert out.count(b"fn OarrayWith") == 3
+
+    # All 64 live slots, including an unsigned alias of MAX. References
+    # add no evaluator stack depth, even at the nesting limit.
+    chain = f"let i0={MAX};" + "".join(f"let i{i}=i{i-1};" for i in range(1, 64))
+    index = "(" * 511 + "i63%8" + ")" * 511
+    body = ("fn main()->unit needs{stdout}{" + chain +
+            "print(array_with([0,1,2,3,4,5,6,7],INDEX,42)[INDEX])}")
+    out = program("alias-limit", body.replace("INDEX", index).encode(), b"42\n")
+    assert out == lower(body.replace("INDEX", "7").encode())
 
 
 def constant_limits():
@@ -331,7 +394,7 @@ def refused(marked, message):
 
 
 def constant_rejections(fixed, immutable):
-    prefix = f"// UTF-8 π\r\nconst N:u64=2;const MAX:u64={MAX};fn main()->unit{{let i=1;"
+    prefix = f"// UTF-8 π\r\nconst N:u64=2;const MAX:u64={MAX};fn main()->unit{{let i=wrap_add(1,0);"
     bounds = "array index out of bounds"
     length = "array length must be 1..8"
     for template, is_length in [
@@ -379,6 +442,82 @@ def constant_rejections(fixed, immutable):
     yield prefix + "let a=[0,1][N-1];let b:u64[0..=@i]=1;}", "expected integer bound"
 
 
+def alias_rejections(fixed):
+    bounds = "array index out of bounds"
+    # The same one-past index fails for both operations on every shape.
+    for n in range(1, 9):
+        for value in ("0", "-1", "true"):
+            row = ",".join([value] * n)
+            start = f"fn main()->unit{{let a=[{row}];let last={n}-1;let end=last+1;"
+            yield start + "let x=a[@end];}", bounds
+            yield start + f"let x=array_with(a,@end,{value});}}", bounds
+
+    prefix = ("// UTF-8 π\r\nfn tick()->u64[1..=1] needs{stdout}{print(1);1}"
+              "fn test(p:u64[0..=1])->unit needs{stdout}{let a=[10,20];")
+    suffix = "}fn main()->unit{}"
+    for access in ("let x=a[{}];", "let x=array_with(a,{},99);"):
+        # Keep exact u64 values until the complete index has been checked.
+        decl = f"let one=1;let n=one+1;let max={MAX};let high=max/2+1;"
+        for index, message in [
+            ("@n", bounds), ("@(one+1)", bounds), ("@max", bounds),
+            ("@high | one", bounds), ("(max @+ one) & 1", "possible addition overflow"),
+            ("(one @- n) & 1", "possible underflow"),
+            ("(high @* n) % n", "possible multiplication overflow"),
+            ("one @/ (n-n)", "possible division by zero"),
+            ("one @% (n-n)", "possible division by zero"),
+        ]:
+            yield prefix + decl + access.format(index) + suffix, message
+
+        # A known range, branch fact or accidental singleton does not
+        # make an initializer a constant expression. Keep calls dynamic,
+        # including a function with the same name as a valid alias.
+        for setup in [
+            "let i=p;", "let k=p;let i=k+0;", "let i=p*0;",
+            "let i=if true{1}else{1};", "let i=tick();", "let tick=0;let i=tick();",
+            "let i=wrap_add(0,1);", "let i=a[0];", "let i=true;", "let i:i64=1;",
+            "if true{let i=0;};", "if true{let i=0;};let i=p;",
+            "if true{let i=0;};let j=1;", "if true{let i=0;};let i:i64=0;",
+        ]:
+            yield prefix + setup + access.format("1 + (@i & 0)") + suffix, fixed
+        for before, after in [
+            ("if p==0{let i=p;", "}"),
+            ("if true{let i=0;};for i in range(2){", "}"),
+            ("if true{let i=0;};match array_get(a,p){ok(i){", "}err(x){}}"),
+            ("if true{let i=0;};match array_get(a,p){ok(x){}err(i){", "}}"),
+            ("if true{let i=0;};if true{let i=0;}else{let i=p;", "}"),
+            ("let z=fold j in range(2) with i=0{", "j};"),
+        ]:
+            yield prefix + before + access.format("@i") + after + suffix, fixed
+        yield prefix + "let tick=0;" + access.format("@tick()") + suffix, fixed
+        yield prefix + "let true=0;" + access.format("@true") + suffix, fixed
+        yield prefix + access.format("@i") + "let i=0;" + suffix, fixed
+        yield ("fn seed()->unit{let i=0;}fn f(i:u64)->unit{let a=[0,1];" +
+               access.format("@i") + suffix), fixed
+        yield ("fn f(a:[u64;2])->result{if true{let i=0;};let i=try array_get(a,0);" +
+               access.format("@i") + "ok(0)" + suffix), fixed
+
+    # A let must still pass Oil's normal checks before it supplies a value.
+    for initializer, message in [
+        (f"let i=({MAX} @+ 1)%2;", "possible addition overflow"),
+        ("let i=0 @- 1;", "possible underflow"),
+        ("let i=1 @/ 0;", "possible division by zero"),
+        ("let @i:u8[0..=1]=2;", "binding outside declared range"),
+        ("let i=@i;", "unknown binding"),
+        ("let i=0;let @i=1;", "shadowed binding"),
+    ]:
+        yield prefix + initializer + "let x=a[i];" + suffix, message
+
+    # A valid index proof only identifies a slot. Element bounds still
+    # belong to that slot, on that binding, inside that guard.
+    for expression in ["a[j]", "b[i]", "a[i-1]"]:
+        yield ("fn main()->unit{let a=[0,-1];let b=a;let i=1;let j=i-1;"
+               "if a[i]<0{let x=" + expression + " @+ 1;}}"), "possible i64 overflow"
+    yield "fn main()->unit{let i=0;let a=[-1];if a[i]<0{};let x=a[i] @+ 1;}", "possible i64 overflow"
+    yield "fn main()->unit{let i=1;let k=i;let a:[u64;@k]=[1];}", "array length cannot use a local binding"
+    yield "fn main()->unit{let i=1;let k=i;let a:u8[0..=@k]=1;}", "expected integer bound"
+    yield "fn main()->unit{let i=1;let k=i;let a=[0][@k];}", bounds
+
+
 def rejections():
     # An @ marks the exact diagnostic byte, before any text is rewritten.
     constant = "expected constant array index (use array_get or array_set for dynamic access)"
@@ -415,10 +554,10 @@ def rejections():
         ("let a=[1][@];", "expected constant expression"),
         ("let a=[1][0]@[0];", "expected an array"),
         ("let a=0@[0];", "expected an array"),
-        ("let i=0;let v=[0][@i];", constant),
+        ("let i=1;let v=[0][@i];", "array index out of bounds"),
         ("let a=[true];a[0] @= false;", immutable),
         ("let a=array_with([1], @1, 0);", "array index out of bounds"),
-        ("let i=0;let a=array_with([1],@i,0);", constant),
+        ("let i=1;let a=array_with([1],@i,0);", "array index out of bounds"),
         ("let a=array_with([1], @put_cell(0,0), 0);", constant),
         ("let a=array_with([1],0,@true);", "array replacement type mismatch"),
         ("let a=array_with([1],0@);", "expected replacement element"),
@@ -456,7 +595,7 @@ def rejections():
         ("let a=[-1][@-1];", "array index must be u64"),
         ("let a=[-1][@1];", "array index out of bounds"),
         ("let a=[-1];let b=a[18446744073709551615 @+ 1];", "possible addition overflow"),
-        ("let i=0;let a=[-1];let b=a[@i];", constant),
+        ("let i=1;let a=[-1];let b=a[@i];", "array index out of bounds"),
         ("let a=[-1];let b=a;b[0] @= 1;", immutable),
         ("let i=0;let a=[-1];a[i] @= 1;", immutable),
         ("let a=[-1];a[[0][0]] @= -2;", immutable),
@@ -526,6 +665,7 @@ def rejections():
     for snippet, message in cases:
         refused("// UTF-8 π\r\nfn main()->unit{" + snippet + "}", message)
     failures.extend(constant_rejections(constant, immutable))
+    failures.extend(alias_rejections(constant))
     for snippet, message in failures:
         refused(snippet, message)
     for old, new, message in mutations:
@@ -560,10 +700,11 @@ applications()
 signed_arrays()
 matrix()
 pairs = constant_operators()
+index_aliases()
 constant_limits()
 count = rejections()
 limits()
-print(f"oarray passed 12 programs, all 108 slots, {pairs} constant expressions, "
+print(f"oarray passed 14 programs, all 108 slots, {pairs} constant expressions, "
       f"{count} rejections and limit checks")
 if EMULATOR:
     print("Both Linux targets executed. Both seeds produced identical images per target.")
