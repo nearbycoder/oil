@@ -13,6 +13,8 @@ def check_api(directory, compiler, modules):
         'time_parse_stamp("2030-01-01T00:00:00Z")',
         'time_elapsed_seconds(0, 0, 1, 0)',
         'time_find_month_weekday(0, 1, 5, false, false)',
+        'time_workdays(1, 10, 31)',
+        'time_shift_workdays(0, false, 12, 31)',
     ]
     native = [
         'time_read_stamp("2030-01-01T00:00:00Z", 0)',

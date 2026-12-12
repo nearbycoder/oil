@@ -47,3 +47,41 @@ def find():
              ('1900-02-28', '2000-02-29', '2023-12-31', '2024-02-28', '2024-02-29')]
     for args in product(days, (0, 1, 3, 4, 7, 8, MAX), (0, 1, 3, 5, 6, MAX), (0, 1)):
         yield args, tuple(scan(*args, end) for end in (False, True))
+
+
+def selected(day, mask):
+    return mask & (1 << date.fromordinal(day + 1).weekday())
+
+
+def workdays():
+    for mask in range(1, 128):
+        for day in range(7):
+            for size in (0, 1, 9, 28):
+                start = 737800 + day
+                end = start + size
+                count = sum(bool(selected(i, mask)) for i in range(start, end))
+                yield (start, end, mask, 0), (count,)
+    for args, expected in (
+            ((0, LIMIT, 127), LIMIT), ((LIMIT, LIMIT, 31), 0), ((0, LIMIT, 1), (LIMIT + 6) // 7),
+            ((LIMIT - 1, LIMIT, 31), 1), ((0, LIMIT + 1, 1), 'e1'), ((MAX, MAX, 1), 'e1'),
+            ((10, 9, 31), 'e8'), ((0, 10, 0), 'e9'), ((0, 10, 128), 'e9'), ((0, 10, MAX), 'e9')):
+        yield (*args, 0), (expected,)
+
+
+def workshift():
+    for mask, start, count, back in product(range(1, 128), range(7), (0, 1, 8, 29), (0, 1)):
+        first = 737800 + start
+        day = first
+        left = count
+        while left:
+            day += -1 if back else 1
+            if selected(day, mask):
+                left -= 1
+        yield (first, back, count, mask), (day,)
+    for args, expected in (
+            ((0, 0, LIMIT - 1, 127), LIMIT - 1), ((LIMIT - 1, 1, LIMIT - 1, 127), 0),
+            ((0, 0, LIMIT // 7, 1), LIMIT // 7 * 7), ((0, 0, LIMIT // 7 + 1, 1), 'e1'),
+            ((0, 1, 1, 31), 'e1'), ((0, 0, MAX, 127), 'e1'), ((LIMIT, 0, 0, 31), 'e1'),
+            ((MAX, 1, 0, 31), 'e1'), ((LIMIT - 1, 0, 1, 1), 'e1'), ((0, 0, 0, 0), 'e9'),
+            ((0, 0, 1, MAX), 'e9'), ((1, 0, 5, 129), 'e9')):
+        yield args, (expected,)

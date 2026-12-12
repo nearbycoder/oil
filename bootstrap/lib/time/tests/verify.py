@@ -248,6 +248,8 @@ def main():
             checks += compare(duration[cpu], 'shift', duration_cases.shifts())
             checks += compare(extras[cpu], 'nth', extra_cases.nth())
             checks += compare(extras[cpu], 'find', extra_cases.find())
+            checks += compare(extras[cpu], 'workdays', extra_cases.workdays())
+            checks += compare(extras[cpu], 'workshift', extra_cases.workshift())
             digest = int(subprocess.check_output(cycles[cpu], timeout=20))
             if digest != reference:
                 raise AssertionError(f'Gregorian cycle mismatch on {cpu}')

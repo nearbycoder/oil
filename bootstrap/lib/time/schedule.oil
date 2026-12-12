@@ -51,3 +51,78 @@ export fn time_find_month_weekday(day: u64, weekday: u64, nth: u64, from_end: bo
         }
     }
 }
+
+// A mask selects Monday in bit 0 through Sunday in bit 6.
+fn time_work_bit(mask: u64, day: u64) -> u64 {
+    let shifted = fold i in range(day % 7) with bits = mask { bits / 2 };
+    shifted & 1
+}
+
+fn time_work_prefix(mask: u64, count: u64) -> u64 {
+    fold i in range(count) with n = 0 { wrap_add(n, time_work_bit(mask, i)) }
+}
+
+fn time_work_before(mask: u64, day: u64, per_week: u64) -> u64 {
+    wrap_add(wrap_mul(day / 7, per_week), time_work_prefix(mask, day % 7))
+}
+
+// Half-open boundaries may equal the exclusive calendar limit.
+export fn time_workdays(first: u64, stop: u64, mask: u64) -> result {
+    if mask == 0 || mask > 127 {
+        err(9)
+    } else {
+        if first > time_day_limit() || stop > time_day_limit() {
+            err(1)
+        } else {
+            if stop < first {
+                err(8)
+            } else {
+                let week = time_work_prefix(mask, 7);
+                let count = wrap_sub(time_work_before(mask, stop, week), time_work_before(mask, first, week));
+                ok(count & 4194303)
+            }
+        }
+    }
+}
+
+// Seek the nth selected day in the coming or preceding seven days.
+// During the search the error arm tracks how many are still needed.
+fn time_work_tail(day: u64, backward: bool, mask: u64, nth: u64) -> result {
+    fold i in range(7) with state = err(nth & 7) {
+        match state {
+            ok(distance) { ok(distance) }
+            err(left) {
+                let candidate = time_displace(7 + day % 7, backward, i + 1);
+                if time_work_bit(mask, candidate) == 0 {
+                    err(left)
+                } else {
+                    if left == 1 { ok(i + 1) } else { err(sat_sub(left, 1) & 7) }
+                }
+            }
+        }
+    }
+}
+
+export fn time_shift_workdays(day: u64, backward: bool, count: u64, mask: u64) -> result {
+    let week = if mask > 127 { 0 } else { time_work_prefix(mask, 7) };
+    if week == 0 {
+        err(9)
+    } else {
+        if day >= time_day_limit() || count >= time_day_limit() {
+            err(1)
+        } else {
+            if count == 0 {
+                ok(day & 4194303)
+            } else {
+                // Leave at least one selected day for the final search.
+                let prior = wrap_sub(count, 1);
+                let weeks = prior / week;
+                let nth = wrap_add(prior % week, 1);
+                match time_work_tail(day, backward, mask, nth) {
+                    ok(tail) { time_shift_days(day, backward, wrap_add(wrap_mul(weeks, 7), tail)) }
+                    err(code) { err(1) }
+                }
+            }
+        }
+    }
+}

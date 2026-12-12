@@ -28,6 +28,8 @@ fn main() -> unit needs { args, stdout } {
         if equal(kind, "find") {
             test_show(time_find_month_weekday(a, b, c, false, d != 0));
             test_show(time_find_month_weekday(a, b, c, true, d != 0))
-        }
+        };
+        if equal(kind, "workdays") { test_show(time_workdays(a, b, c)) };
+        if equal(kind, "workshift") { test_show(time_shift_workdays(a, b != 0, c, d)) }
     }
 }

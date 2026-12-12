@@ -164,6 +164,25 @@ Count an occurrence from 1 to 5, starting at the end of the month when
 Invalid inputs, absent occurrences and searches beyond the calendar
 return `err(1)`.
 
+## Workdays
+
+Also in `schedule.oil`, choose a repeating week using bits 0 through 6
+for Monday through Sunday. For example, 31 selects Monday to Friday
+and 96 selects weekends. Masks outside 1–127 return `err(9)`.
+There are no holiday exceptions.
+
+- `time_workdays(first, stop, mask)` counts selected days in
+  `[first, stop)`. Both boundaries may equal `time_day_limit()`.
+  A reversed interval returns `err(8)`.
+- `time_shift_workdays(day, backward, count, mask)` excludes the starting
+  day for positive counts. A zero shift preserves any valid date.
+  For example, `time_shift_workdays(4, false, 1, 31)` moves the first
+  Friday to Monday, day 7.
+
+Calendar overflow returns `err(1)`. Both functions use whole weeks and
+a bounded partial week calculation regardless of the interval length.
+They are pure and require no workspace.
+
 ## Tests
 
 Run `./verify.sh` for differential checks against Python's standard
