@@ -3,6 +3,34 @@
 Build [schema.oil](schema.oil) before the other sources with the
 [Linux seed](../../README.md). Only Oil is required by the library.
 
+## Estimate storage allocation
+
+The [blocks example](example.oil) rounds each input size up to an
+allocation unit and prints the sum. It defaults to 4096-byte units.
+From this directory on Linux x64, run the following. On ARM64 choose
+`oil-linux-arm64` instead.
+
+```sh
+d=$(mktemp -d)
+../../seeds/oil-linux-x64 build schema.oil scan.oil values.oil numbers.oil \
+    usage.oil diagnostic.oil example.oil -o "$d/blocks"
+"$d/blocks" 1 2kB 4KiB
+# 12288
+"$d/blocks" -cb4KiB 1B 4096 4097
+# 4
+"$d/blocks" -lw --block-size=1kB 12 3kB 2KiB
+# 988
+# 0
+# 952
+```
+
+Use `--count` for the number of blocks or `--waste` for unused bytes.
+`--list` gives a line per size. Options can follow operands. The example
+validates every size before printing, writes diagnostics to stderr and
+exits 2 for bad input or results above 9223372036854775807. Output is an
+estimate from the supplied sizes alone. It ignores filesystem metadata,
+compression and sparse storage.
+
 ## Declare options once
 
 `cli_cells(slots)` is pure and returns the required number of workspace
@@ -171,6 +199,30 @@ any suffix because of repeated `byte_or` scans.
 | 14 | Outside requested range |
 | 15 | Numeric input longer than 4096 bytes |
 
+## Report failures
+
+[diagnostic.oil](diagnostic.oil) can also be used alone.
+`cli_message(code)` is pure and returns a fixed English message.
+`cli_report(program, subject, code, index, offset)` requires only
+`stderr`. It returns the byte count or a Linux write error, preserving
+the first failure. It does not exit. Use trusted program and subject
+labels. No input bytes are echoed.
+
+For scan errors, supply `cli_arg(c)` and `cli_byte(c)`. For errors in
+a value, supply `cli_index(view)` and `cli_offset(view)` to locate the
+start of the value. Both inputs are zero-based. The displayed argument
+and byte numbers start at one. Pass 18446744073709551615 for the index
+to omit the location, or an empty subject to omit that label.
+
+```text
+$ blocks 1 -b0
+blocks: argument 2, byte 3: --block-size: number outside allowed range [E14]
+```
+
+For machine-readable errors, keep the code, `cli_key(c)` and zero-based
+coordinates as separate fields. Numeric conversion leaves the scanner's
+current event untouched.
+
 ## Tests
 
 Run `./verify.sh` from this directory. The Python tests build both Linux
@@ -178,4 +230,9 @@ targets and run the native one. Set `QEMU_AARCH64` on x64 or
 `QEMU_X86_64` on ARM64 to an absolute user-mode emulator path to run
 both. The scanner is compared with Python’s `getopt` and `gnu_getopt`
 on their shared syntax. Numeric tests compare decimal and scaled values
-against Python integers at both sides of each limit. Builds take place in a temporary directory.
+against Python integers at both sides of each limit. The example is
+checked against independent calculations, including overflows, and
+its compiled images are compared across seeds when an emulator is
+available. Tests also exercise the full 256-slot table, workspace
+boundaries, parser resets and a failed diagnostic write. Builds take
+place in a temporary directory.

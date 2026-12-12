@@ -5,6 +5,7 @@ import platform
 import subprocess
 import tempfile
 
+import blocks
 import numeric
 import scan
 
@@ -40,6 +41,19 @@ def verify(directory, target):
                      'tests/check.oil', 'tests/numbers.oil'])
     rules = build(directory, target, 'rules',
                   ['schema.oil', 'scan.oil', 'tests/check.oil', 'tests/rules.oil'])
+    limits = build(directory, target, 'limits',
+                   ['schema.oil', 'scan.oil', 'values.oil', 'tests/check.oil', 'tests/limits.oil'])
+    diagnostics = build(directory, target, 'diagnostic', ['diagnostic.oil', 'tests/diagnostic.oil'])
+    sources = ['schema.oil', 'scan.oil', 'values.oil', 'numbers.oil',
+               'usage.oil', 'diagnostic.oil', 'example.oil']
+    example = build(directory, target, 'blocks', sources)
+    if os.environ.get(EMULATOR):
+        alternate = Path(directory) / f'cross-blocks-{target}'
+        subprocess.run([os.environ[EMULATOR], f'../../seeds/oil-linux-{GUEST}', 'build',
+                        *sources, '-o', alternate, '--target', f'linux-{target}'],
+                       check=True, timeout=30)
+        if example.read_bytes() != alternate.read_bytes():
+            raise AssertionError(f'blocks image differs between seeds for linux-{target}')
     if target == GUEST and not os.environ.get(EMULATOR):
         print(f'Built linux-{target}. Set {EMULATOR} to execute it.')
         return
@@ -54,7 +68,12 @@ def verify(directory, target):
     name = '--' + '12345678' * 8
     check([*run, values], ['', '--text=', '--text=left=right', '-x1234567890123',
                            '--text', '--', name, b'\xff\n', name + '9'])
+    names = [f'opt{i:03}' + 'x' * 58 for i in range(256)]
+    check([*run, limits], [*names, 'N' * 32, 'z' * 128, 'z' * 129,
+                           '--' + names[0] + '=first', '--' + names[-1] + '=last'])
     numeric.cases(check, [*run, numbers])
+    blocks.diagnostics(check, [*run, diagnostics])
+    blocks.examples(check, [*run, example])
     print(f'CLI tests passed on linux-{target}')
 
 

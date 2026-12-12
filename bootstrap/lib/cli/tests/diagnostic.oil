@@ -1,0 +1,6 @@
+fn main() -> unit needs { stderr, stdout } {
+    match cli_report("check", "N", 14, 1234567890, 18446744073709551614) {
+        ok(n) { print(n) }
+        err(code) { write("E"); print(code) }
+    }
+}

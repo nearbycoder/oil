@@ -1,0 +1,24 @@
+// Fill all 256 slots and all three fields of the last record. That
+// description should end exactly at the last byte in the workspace.
+fn main() -> unit needs { native, args } {
+    let capacity = checked(cli_cells(256));
+    let start = sat_sub(4194304, capacity);
+    let guard = put_cell(sat_sub(start, 1), 9901);
+    let c = checked(cli_new(start, 256));
+    let meta = arg(256);
+    let doc = arg(257);
+    reject(cli_add(c, 2, "", arg(0), meta, arg(258)), 2);
+    for i in range(256) {
+        expect(cli_add(c, i + 2, "", arg(i), meta, doc), i + 2)
+    };
+    reject(cli_add(c, 258, "x", "", "", ""), 4);
+    expect(cli_parse(c, 259, true), 0);
+    expect(cli_count(c, 2), 1);
+    expect(cli_count(c, 257), 1);
+    let first = checked(cli_last(c, 2));
+    let last = checked(cli_last(c, 257));
+    if !cli_equal(first, "first") || !cli_equal(last, "last") ||
+       packed_get(33554431) != 122 || cell(sat_sub(start, 1)) != 9901 {
+        let ignored = fault("full table corruption", 0);
+    }
+}
