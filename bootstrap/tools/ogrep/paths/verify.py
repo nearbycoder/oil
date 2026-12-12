@@ -123,6 +123,12 @@ def verify(tmp):
         check("--files", "r", files=vcs, dirs=[f"r/{marker}", f"r/src/nest/{marker}"])
     check("--files", "r", files={**vcs, "r/.ignore": b"!*.log\n"}, dirs=["r/.git"])
     check("--files", "--no-ignore", "r", files=vcs, dirs=["r/.git"])
+    layers = {"r/.git/info/exclude": b"a\nf\n", "r/.gitignore": b"b\n!f\n",
+              "r/.rgignore": b"c\n", "r/.ignore": b"d\n", **{f"r/{c}": b"X" for c in "abcdefA"}}
+    for flags in [(), ("--no-ignore-vcs",), ("--no-ignore-dot",), ("--no-ignore-exclude",),
+                  ("--ignore-file-case-insensitive",), ("--no-ignore",)]:
+        check("--files", *flags, "r", files=layers)
+    check("--files", "--no-require-git", "r", files=vcs)
     check("data/", files=tree)
     check("./data", files=tree)
     check(".", files=tree)

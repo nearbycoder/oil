@@ -22,7 +22,10 @@ fn test_path_arg(operand: bytes) -> unit needs { native, fs, stdin, stdout } {
         let mode = test_path_switch(operand, "-q", 9, 1) || test_path_switch(operand, "-L", 122, 1);
         let limits = test_path_switch(operand, "--max-depth", 150, 124) || test_path_switch(operand, "--max-filesize", 150, 125);
         let hidden = test_path_switch(operand, "--hidden", 121, 1) || test_path_switch(operand, "--no-ignore", 123, 1);
-        if !glob && !output && !mode && !limits && !hidden { walk_paths(operand) }
+        let vcs = test_path_switch(operand, "--no-ignore-vcs", 177, 1) || test_path_switch(operand, "--no-ignore-dot", 178, 1);
+        let repo = test_path_switch(operand, "--no-ignore-exclude", 179, 1) || test_path_switch(operand, "--no-require-git", 180, 1);
+        let ignore_case = test_path_switch(operand, "--ignore-file-case-insensitive", 181, 1);
+        if !vcs && !repo && !ignore_case && !glob && !output && !mode && !limits && !hidden { walk_paths(operand) }
     }
 }
 

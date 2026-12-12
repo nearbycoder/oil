@@ -81,7 +81,10 @@ fn path_note(name: u64) -> unit needs { native } {
         if path_named(name, ".ignore") { path_set(2600020, cell(2600020) | 1) };
         if path_named(name, ".rgignore") { path_set(2600020, cell(2600020) | 2) };
         if path_named(name, ".gitignore") { path_set(2600020, cell(2600020) | 4) };
-        if path_named(name, ".git") { path_set(2600020, cell(2600020) | 8) };
+        if path_named(name, ".git") {
+            let directory = cell(wrap_sub(name, 1)) == 4;
+            path_set(2600020, cell(2600020) | (if directory { 40 } else { 8 }))
+        };
         if path_named(name, ".jj") { path_set(2600020, cell(2600020) | 16) }
     }
 }
@@ -393,9 +396,16 @@ fn path_ignore_rules(frame: u64) -> unit needs { native, fs } {
     };
     path_set(wrap_add(frame, 9), repository);
     path_set(2600021, 0);
-    if repository != 0 && (cell(2600020) & 4) != 0 { path_rule_file(frame, ".gitignore", 2) };
-    if (cell(2600020) & 1) != 0 { path_rule_file(frame, ".ignore", 3) };
-    if (cell(2600020) & 2) != 0 { path_rule_file(frame, ".rgignore", 4) };
+    if cell(177) == 0 {
+        if cell(179) == 0 && (cell(2600020) & 32) != 0 { path_rule_file(frame, ".git/info/exclude", 1) };
+        if (repository != 0 || cell(180) == 1) && (cell(2600020) & 4) != 0 {
+            path_rule_file(frame, ".gitignore", 2)
+        }
+    };
+    if cell(178) == 0 {
+        if (cell(2600020) & 1) != 0 { path_rule_file(frame, ".ignore", 3) };
+        if (cell(2600020) & 2) != 0 { path_rule_file(frame, ".rgignore", 4) }
+    };
     if cell(2600021) != 0 {
         path_status(2);
         path_set(2600000, parent)
@@ -414,7 +424,7 @@ fn path_ignore_decision(name: u64, n: u64, directory: bool) -> u64 needs { nativ
             let origin = cell(wrap_add(rule, 2));
             let first = cell(wrap_add(rule, 3));
             let size = cell(wrap_add(rule, 4));
-            if path_rule(first, size, origin, name, n, directory, false) {
+            if path_rule(first, size, origin, name, n, directory, cell(181) == 1) {
                 path_set(2600024, priority);
                 path_set(2600025, cell(wrap_add(rule, 5)))
             }
