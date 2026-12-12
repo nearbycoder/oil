@@ -1,0 +1,19 @@
+// Sum single-trip fares in cents. Each byte is a zone digit, '/' decodes to u64::MAX.
+record Sales(cents: u64, rejected: u64, last_bad: u64);
+
+fn main() -> unit needs { args, stdout } {
+    let zones = arg(0);
+    let fares = [125, 175, 240, 315];
+    let total = fold batch in range(16384) with sales = Sales(cents: 0, rejected: 0, last_bad: 0) {
+        fold i in range(len(zones)) with s = sales {
+            let zone = wrap_sub(byte_or(zones, i, 0), 48);
+            match array_get(fares, zone) {
+                ok(price) { Sales(cents: wrap_add(s.cents, price), ..s) }
+                err(bad) { Sales(rejected: wrap_add(s.rejected, 1), last_bad: bad, ..s) }
+            }
+        }
+    };
+    print(total.cents);
+    print(total.rejected);
+    print(total.last_bad)
+}

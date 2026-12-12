@@ -1,0 +1,29 @@
+// Each worker has a 64-bit availability mask. Stop at the first unknown worker.
+record Coverage(slots: u64, rejected: u64, last_bad: u64);
+
+fn overlap(free: [u64; 8], a: u64, b: u64) -> result {
+    let left = try array_get(free, a);
+    let right = try array_get(free, b);
+    ok(count_ones(left & right))
+}
+
+fn main() -> unit needs { args, stdout } {
+    let first = arg(0);
+    let second = arg(1);
+    let free = [18446744073709551615, 1085102592571150095, 17361641481138401520,
+                3689348814741910323, 14757395258967641292, 12297829382473034410,
+                6148914691236517205, 9331882296111890817];
+    let total = fold batch in range(16384) with coverage = Coverage(slots: 0, rejected: 0, last_bad: 0) {
+        fold i in range(len(first)) with c = coverage {
+            let a = wrap_sub(byte_or(first, i, 0), 48);
+            let b = wrap_sub(byte_or(second, i, 0), 48);
+            match overlap(free, a, b) {
+                ok(n) { Coverage(slots: wrap_add(c.slots, n), ..c) }
+                err(bad) { Coverage(rejected: wrap_add(c.rejected, 1), last_bad: bad, ..c) }
+            }
+        }
+    };
+    print(total.slots);
+    print(total.rejected);
+    print(total.last_bad)
+}

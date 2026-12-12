@@ -1,0 +1,233 @@
+{
+  "plan": {
+    "revision": "6997768347a13ae81091b7ab21bdd799e3161880",
+    "cpu": 12,
+    "host": "linux-x64",
+    "targets": [
+      "linux-x64",
+      "linux-arm64"
+    ],
+    "flags": [
+      "--must-use",
+      "--strict-borrows"
+    ],
+    "batches": 16384,
+    "programs": {
+      "fares": {
+        "source": {
+          "bytes": 778,
+          "sha256": "61e714e34a18f93ba78eb0c45a1ab5a687407f59390320617a012b58be19c8a4"
+        },
+        "traces": {
+          "mostly": {
+            "args": [
+              "211123212321002030031312012222103033031223/321103040311001331200"
+            ],
+            "hits": 1015808,
+            "misses": 32768,
+            "stdout": "215040000\n32768\n4\n"
+          },
+          "miss": {
+            "args": [
+              "//4944949//444494/4/444499449499/4/494944/4/4//9/4/4944944//4994"
+            ],
+            "hits": 0,
+            "misses": 1048576,
+            "stdout": "0\n1048576\n4\n"
+          },
+          "mixed": {
+            "args": [
+              "91///230413/234944194214213140/03004140100914/99444340/0/914/342"
+            ],
+            "hits": 524288,
+            "misses": 524288,
+            "stdout": "104939520\n524288\n4\n"
+          }
+        },
+        "probes": 7,
+        "probes_sha256": "f68745281b6be4a325bc064812bb767f49c0ba83ea876005f5cfdca9ba7931eb"
+      },
+      "shifts": {
+        "source": {
+          "bytes": 1211,
+          "sha256": "6f05aa24f77714ef3e1def87bedd391a8af6d5f36e4c863dd7f79f8fcbcf388a"
+        },
+        "traces": {
+          "mostly": {
+            "args": [
+              "1452776747742673050556501335603044322684510706520536165146365567",
+              "3677505132315318661231427442246706706203154470364615770511131734"
+            ],
+            "hits": 2048000,
+            "misses": 32768,
+            "stdout": "14942208\n32768\n8\n"
+          },
+          "miss": {
+            "args": [
+              "8988/88/99/8/8/8/88/999988/8//88//88898/99888/998998/888/8888899",
+              "3055045254514510565556422643710371047005211270437536501234221602"
+            ],
+            "hits": 0,
+            "misses": 1048576,
+            "stdout": "0\n1048576\n9\n"
+          },
+          "mixed": {
+            "args": [
+              "30946/7170156081712564638388852797485997/20228348548591051160263",
+              "28114380/383966988330528311432536/75310437856695582734880674/404"
+            ],
+            "hits": 1310720,
+            "misses": 524288,
+            "stdout": "9043968\n524288\n18446744073709551615\n"
+          }
+        },
+        "probes": 82,
+        "probes_sha256": "eae3ffa6ba6fee8b64ab398e40c8afa8691595ad3cee5e781cf902918f856042"
+      }
+    },
+    "clock": "perf_counter_ns",
+    "warmups": 2,
+    "pairs": 32,
+    "shuffle": 73556,
+    "columns": [
+      "job",
+      "order (L lowered, N native)",
+      "first_ns",
+      "second_ns"
+    ]
+  },
+  "manifest": {
+    "tools": {
+      "source": {
+        "bytes": 365156,
+        "sha256": "f769ce9c35d8ab1cfb12eeb35745033d5fe4911d46516efbbcf0e2ee441f42c5"
+      },
+      "seed_and_stage": {
+        "bytes": 268809,
+        "sha256": "0aea52c9dd45810e88915239634628d84bf1182370c4ec656534f7508dd76b09"
+      },
+      "oarray": {
+        "bytes": 266478,
+        "sha256": "254a1feb3f4c8aa957744b75f75172782d0912eb7f59e1656aab4fa1b03d919e"
+      }
+    },
+    "programs": {
+      "fares": {
+        "lowered": {
+          "bytes": 1314,
+          "sha256": "47f9f103dec0d745344c86c5eed3facad8da9df4d3d176d417c2e2b5617dadde"
+        },
+        "images": {
+          "L-linux-x64": {
+            "bytes": 18695,
+            "sha256": "3c9d294dbb526a2237e0d125d2e466c254bb18edf6daa67c143083b0e9acb8fb"
+          },
+          "L-linux-arm64": {
+            "bytes": 16960,
+            "sha256": "76104224712d81923bcfa8a043016902bb6ef49bbc593b3491fea75e16fc5384"
+          },
+          "N-linux-x64": {
+            "bytes": 18502,
+            "sha256": "c06f46fd0e660b40ec2ed7324ed9b95cc3f904f16a23ddf998d351362629e047"
+          },
+          "N-linux-arm64": {
+            "bytes": 16672,
+            "sha256": "73164df212004ad9a0aa8358d913efb378b55b75f8d21659949b0b6556947852"
+          }
+        }
+      },
+      "shifts": {
+        "lowered": {
+          "bytes": 2285,
+          "sha256": "37450395c35838c6127e5ec81b99bea201c4caaf51e402d40bdcd202d427db75"
+        },
+        "images": {
+          "L-linux-x64": {
+            "bytes": 19573,
+            "sha256": "1ad4a29980c52c2ff83b6bdf950ac9bf6adc299a98ea57b4f2e9cd1c37d2a3a4"
+          },
+          "L-linux-arm64": {
+            "bytes": 18384,
+            "sha256": "864a8f3f3e31c3821f5685d3519731b5e36251eff142f073507b786b71b3b48d"
+          },
+          "N-linux-x64": {
+            "bytes": 18989,
+            "sha256": "fbd533775b298887b9cb2aabbdd213ceac52896bf45b62d45384224d168df723"
+          },
+          "N-linux-arm64": {
+            "bytes": 17452,
+            "sha256": "d1dfc7604b4c797147d89c99737bdf4348d733c3dd539fba7d0a8aa690a73196"
+          }
+        }
+      }
+    }
+  },
+  "host": {
+    "cpu": "AMD RYZEN AI MAX+ 395 w/ Radeon 8060S",
+    "platform": "Linux-7.2.10-1-cachyos-x86_64-with-glibc2.44",
+    "core": 12,
+    "python": "3.14.8",
+    "siblings": "12,28",
+    "governor": "powersave",
+    "filesystem": "btrfs",
+    "qemu": "qemu-aarch64 version 11.1.4"
+  },
+  "start": {
+    "utc": "2026-12-12T20:10:10.563966+00:00",
+    "affinity": [
+      12
+    ],
+    "load": [
+      19.9296875,
+      12.47509765625,
+      15.966796875
+    ]
+  },
+  "end": {
+    "utc": "2026-12-12T20:10:18.999984+00:00",
+    "affinity": [
+      12
+    ],
+    "load": [
+      17.09912109375,
+      12.11328125,
+      15.8115234375
+    ]
+  },
+  "rounds": [
+    [["build/fares/linux-arm64", "LN", 401507, 310980], ["run/shifts/mostly", "NL", 25841382, 28750816], ["build/fares/linux-x64", "NL", 280581, 296090], ["full/fares/linux-x64", "LN", 7059316, 279651], ["run/fares/mixed", "NL", 11158860, 11403391], ["run/fares/mostly", "NL", 11562606, 11408781], ["run/fares/miss", "LN", 12139557, 11716361], ["full/fares/linux-arm64", "NL", 267041, 5513077], ["build/shifts/linux-arm64", "NL", 296720, 296401], ["build/shifts/linux-x64", "LN", 301890, 284380], ["full/shifts/linux-arm64", "LN", 5218167, 311299], ["run/shifts/miss", "LN", 23584097, 22877801], ["run/shifts/mixed", "NL", 23491680, 26480271], ["full/shifts/linux-x64", "NL", 295291, 5301564]],
+    [["run/shifts/mostly", "LN", 28868741, 25951809], ["run/shifts/miss", "NL", 22739855, 23923836], ["full/shifts/linux-arm64", "NL", 303070, 6383768], ["run/fares/mostly", "LN", 11041443, 11277076], ["run/fares/miss", "NL", 11640634, 12289872], ["full/shifts/linux-x64", "LN", 5771909, 299930], ["build/shifts/linux-x64", "NL", 319190, 313429], ["build/fares/linux-x64", "LN", 294070, 286700], ["full/fares/linux-x64", "NL", 262381, 5279065], ["run/fares/mixed", "LN", 11389652, 11370473], ["run/shifts/mixed", "LN", 26517141, 23397504], ["build/shifts/linux-arm64", "LN", 303330, 289850], ["full/fares/linux-arm64", "LN", 5173198, 269261], ["build/fares/linux-arm64", "NL", 265281, 270101]],
+    [["build/shifts/linux-arm64", "NL", 280111, 294270], ["build/fares/linux-x64", "LN", 286550, 263561], ["run/shifts/mixed", "LN", 27517447, 23535039], ["run/shifts/mostly", "NL", 25692357, 28704367], ["run/fares/miss", "NL", 11802029, 12173346], ["run/fares/mostly", "NL", 11387032, 11105082], ["full/shifts/linux-x64", "LN", 5224477, 309349], ["full/fares/linux-arm64", "NL", 272351, 5083722], ["run/fares/mixed", "LN", 11445721, 11171409], ["build/fares/linux-arm64", "LN", 276611, 260242], ["run/shifts/miss", "NL", 22925819, 23585727], ["build/shifts/linux-x64", "LN", 308269, 289141], ["full/fares/linux-x64", "LN", 5150940, 288901], ["full/shifts/linux-arm64", "NL", 280010, 5145070]],
+    [["run/fares/mixed", "LN", 11391981, 11294795], ["full/fares/linux-arm64", "NL", 270981, 5080802], ["full/shifts/linux-arm64", "NL", 292820, 5121060], ["run/shifts/mixed", "NL", 23488060, 26499191], ["full/shifts/linux-x64", "LN", 5160918, 353318], ["build/fares/linux-x64", "NL", 284460, 288230], ["build/shifts/linux-arm64", "NL", 282231, 290980], ["build/shifts/linux-x64", "LN", 305150, 292331], ["full/fares/linux-x64", "LN", 5100470, 280281], ["run/fares/miss", "LN", 12315601, 11822477], ["run/shifts/miss", "LN", 23653835, 22778704], ["run/fares/mostly", "LN", 11230337, 11696942], ["run/shifts/mostly", "NL", 25827993, 28834024], ["build/fares/linux-arm64", "LN", 318500, 280880]],
+    [["run/shifts/mixed", "LN", 26555609, 23484891], ["full/fares/linux-x64", "LN", 6201024, 295941], ["full/shifts/linux-x64", "NL", 293830, 5521007], ["run/fares/mixed", "NL", 11340664, 11626864], ["full/shifts/linux-arm64", "NL", 287761, 5301114], ["build/fares/linux-x64", "NL", 293540, 288880], ["full/fares/linux-arm64", "NL", 258831, 5090531], ["build/shifts/linux-arm64", "LN", 307389, 281321], ["run/fares/mostly", "NL", 11629404, 11258196], ["build/fares/linux-arm64", "NL", 268071, 286901], ["build/shifts/linux-x64", "NL", 305540, 310270], ["run/shifts/mostly", "LN", 28804564, 26040796], ["run/fares/miss", "LN", 12238934, 11627104], ["run/shifts/miss", "NL", 22600740, 23905906]],
+    [["full/shifts/linux-arm64", "LN", 5299424, 295490], ["full/fares/linux-x64", "NL", 289780, 5138710], ["full/shifts/linux-x64", "LN", 5098951, 296291], ["run/fares/mostly", "LN", 11397252, 13907809], ["build/fares/linux-arm64", "NL", 278491, 287701], ["build/shifts/linux-x64", "NL", 289960, 307970], ["run/shifts/miss", "LN", 23583987, 22722226], ["run/shifts/mostly", "LN", 28713287, 26577538], ["full/fares/linux-arm64", "NL", 319009, 5413790], ["build/shifts/linux-arm64", "LN", 325349, 293890], ["run/fares/miss", "LN", 12216535, 11786529], ["run/fares/mixed", "LN", 11372653, 10868599], ["run/shifts/mixed", "NL", 23369895, 26780031], ["build/fares/linux-x64", "NL", 285290, 304890]],
+    [["build/shifts/linux-arm64", "LN", 306760, 285970], ["run/fares/miss", "LN", 12321362, 11868417], ["run/shifts/mixed", "LN", 26541039, 23145412], ["run/fares/mixed", "NL", 11496198, 11442161], ["run/shifts/mostly", "NL", 25903661, 28763436], ["full/shifts/linux-arm64", "NL", 301050, 5362902], ["full/shifts/linux-x64", "LN", 5206338, 318560], ["full/fares/linux-arm64", "NL", 286680, 5083632], ["run/shifts/miss", "LN", 23790391, 22743925], ["build/fares/linux-x64", "NL", 316369, 299610], ["full/fares/linux-x64", "LN", 5429920, 288921], ["build/shifts/linux-x64", "LN", 313759, 288550], ["build/fares/linux-arm64", "LN", 293240, 269671], ["run/fares/mostly", "LN", 11381643, 11795038]],
+    [["run/shifts/mixed", "LN", 26982444, 24055892], ["build/fares/linux-x64", "NL", 300650, 307460], ["build/shifts/linux-x64", "NL", 298230, 325099], ["run/fares/mixed", "NL", 11788239, 11843677], ["run/shifts/mostly", "NL", 26845289, 29450093], ["run/fares/mostly", "LN", 11426070, 11890306], ["build/shifts/linux-arm64", "LN", 338018, 308530], ["build/fares/linux-arm64", "LN", 300690, 277021], ["full/fares/linux-arm64", "LN", 6654889, 305690], ["full/shifts/linux-arm64", "NL", 319289, 5674982], ["full/fares/linux-x64", "LN", 5448259, 297410], ["full/shifts/linux-x64", "NL", 323029, 5395311], ["run/fares/miss", "NL", 12726367, 12514315], ["run/shifts/miss", "LN", 24182807, 24743569]],
+    [["build/fares/linux-arm64", "LN", 325579, 291200], ["run/shifts/mostly", "LN", 29661496, 26584118], ["build/shifts/linux-arm64", "LN", 384088, 314480], ["run/shifts/mixed", "LN", 27223757, 23761172], ["full/shifts/linux-x64", "LN", 7190891, 338509], ["run/fares/miss", "NL", 12059260, 12566854], ["run/fares/mixed", "NL", 11043594, 11642423], ["run/fares/mostly", "NL", 11714272, 11439391], ["full/fares/linux-arm64", "LN", 6028290, 301950], ["full/fares/linux-x64", "NL", 291900, 5422620], ["full/shifts/linux-arm64", "NL", 321359, 5320854], ["build/fares/linux-x64", "LN", 321989, 293180], ["run/shifts/miss", "LN", 24188458, 23216000], ["build/shifts/linux-x64", "NL", 302230, 322090]],
+    [["run/fares/miss", "LN", 12511895, 11989182], ["run/fares/mixed", "LN", 11599135, 10920087], ["run/shifts/mixed", "NL", 23752072, 27121590], ["full/fares/linux-x64", "LN", 6679318, 345819], ["full/shifts/linux-x64", "NL", 319879, 5574835], ["run/shifts/mostly", "LN", 29549760, 26682615], ["full/shifts/linux-arm64", "LN", 6628130, 334139], ["build/shifts/linux-x64", "NL", 319429, 326359], ["build/shifts/linux-arm64", "NL", 294861, 314969], ["full/fares/linux-arm64", "LN", 5698091, 296370], ["run/fares/mostly", "LN", 11516288, 11851476], ["build/fares/linux-x64", "NL", 286021, 307580], ["build/fares/linux-arm64", "LN", 303600, 272601], ["run/shifts/miss", "NL", 23474501, 24421290]],
+    [["full/fares/linux-x64", "LN", 5445789, 295810], ["full/shifts/linux-x64", "LN", 5360343, 315600], ["run/shifts/mixed", "NL", 23673925, 27075502], ["full/fares/linux-arm64", "LN", 5238866, 282161], ["run/shifts/mostly", "LN", 29313187, 26621737], ["build/fares/linux-x64", "LN", 310350, 290740], ["run/fares/mostly", "LN", 11541127, 11771930], ["full/shifts/linux-arm64", "NL", 294561, 5352683], ["run/fares/miss", "LN", 12187176, 12185056], ["run/shifts/miss", "NL", 23226880, 24351612], ["build/shifts/linux-arm64", "NL", 337469, 332659], ["run/fares/mixed", "NL", 11643383, 11589146], ["build/fares/linux-arm64", "LN", 308130, 298150], ["build/shifts/linux-x64", "LN", 330699, 349878]],
+    [["build/fares/linux-arm64", "NL", 296320, 294710], ["full/fares/linux-x64", "NL", 278961, 6278262], ["build/shifts/linux-x64", "LN", 335499, 302650], ["run/shifts/mixed", "NL", 23999774, 27002765], ["full/fares/linux-arm64", "NL", 294170, 5949593], ["run/shifts/miss", "NL", 23556609, 24168349], ["build/fares/linux-x64", "NL", 300070, 311939], ["run/fares/miss", "NL", 12215545, 12447447], ["full/shifts/linux-arm64", "NL", 299660, 5744199], ["run/fares/mostly", "LN", 11904775, 11746040], ["full/shifts/linux-x64", "NL", 310520, 5448789], ["run/fares/mixed", "NL", 11981532, 11712621], ["run/shifts/mostly", "NL", 26284248, 30594276], ["build/shifts/linux-arm64", "NL", 332919, 368478]],
+    [["build/shifts/linux-x64", "LN", 383738, 360098], ["build/shifts/linux-arm64", "NL", 331619, 392057], ["build/fares/linux-x64", "NL", 492333, 371328], ["full/fares/linux-arm64", "LN", 5464169, 351439], ["full/shifts/linux-arm64", "NL", 419476, 5697191], ["run/fares/mostly", "NL", 11973143, 11539188], ["build/fares/linux-arm64", "NL", 368138, 421896], ["run/fares/mixed", "NL", 11708812, 11759120], ["run/shifts/mixed", "NL", 23539269, 26745793], ["full/fares/linux-x64", "LN", 5505587, 300740], ["run/fares/miss", "NL", 11878916, 13476583], ["run/shifts/miss", "NL", 22783405, 24069711], ["full/shifts/linux-x64", "NL", 299280, 5396481], ["run/shifts/mostly", "LN", 28881772, 26473542]],
+    [["build/fares/linux-arm64", "LN", 304470, 277941], ["run/shifts/miss", "LN", 23682234, 22841493], ["full/shifts/linux-x64", "NL", 303810, 5421690], ["full/fares/linux-x64", "LN", 5143529, 293670], ["build/fares/linux-x64", "LN", 308660, 280911], ["run/shifts/mostly", "LN", 28805615, 26043967], ["full/shifts/linux-arm64", "LN", 5185638, 298370], ["run/shifts/mixed", "LN", 26465602, 23358605], ["build/shifts/linux-arm64", "NL", 303320, 308600], ["run/fares/mostly", "NL", 11538347, 11272136], ["build/shifts/linux-x64", "NL", 284610, 306679], ["full/fares/linux-arm64", "LN", 5210998, 285781], ["run/fares/mixed", "NL", 11391672, 11492029], ["run/fares/miss", "LN", 12262774, 11636214]],
+    [["build/shifts/linux-x64", "LN", 325929, 298200], ["run/fares/miss", "LN", 12277342, 11568407], ["full/fares/linux-x64", "NL", 286551, 5183498], ["full/shifts/linux-arm64", "LN", 5162188, 297560], ["build/shifts/linux-arm64", "LN", 326279, 282921], ["run/shifts/mixed", "LN", 26549029, 22891891], ["full/shifts/linux-x64", "LN", 5523667, 301010], ["run/fares/mostly", "NL", 11692953, 11255077], ["run/shifts/mostly", "NL", 25670039, 28873782], ["run/shifts/miss", "NL", 23137813, 23959965], ["build/fares/linux-x64", "LN", 313260, 309599], ["build/fares/linux-arm64", "NL", 298071, 311959], ["full/fares/linux-arm64", "LN", 5338193, 291770], ["run/fares/mixed", "LN", 11460340, 11578596]],
+    [["run/fares/miss", "LN", 12392629, 11690982], ["build/shifts/linux-arm64", "LN", 361028, 298030], ["run/fares/mostly", "NL", 11624465, 11326794], ["run/shifts/miss", "NL", 22551062, 23867849], ["run/fares/mixed", "NL", 11377743, 11421701], ["build/fares/linux-x64", "NL", 309830, 328219], ["run/shifts/mixed", "NL", 23607367, 26596288], ["full/shifts/linux-arm64", "LN", 5547606, 303140], ["run/shifts/mostly", "NL", 26073876, 28351490], ["build/shifts/linux-x64", "NL", 304670, 322699], ["full/fares/linux-x64", "LN", 5268135, 290311], ["full/fares/linux-arm64", "LN", 5105890, 279171], ["full/shifts/linux-x64", "LN", 5125270, 317950], ["build/fares/linux-arm64", "NL", 278100, 300960]],
+    [["build/fares/linux-arm64", "NL", 298490, 287591], ["build/shifts/linux-x64", "NL", 297020, 333289], ["build/fares/linux-x64", "LN", 311060, 279311], ["build/shifts/linux-arm64", "LN", 310040, 294910], ["full/fares/linux-x64", "NL", 298400, 5131780], ["run/fares/mixed", "NL", 11261246, 11367923], ["run/shifts/miss", "LN", 23545399, 22994318], ["run/shifts/mostly", "LN", 28771866, 26228921], ["run/fares/miss", "LN", 12308772, 11693513], ["run/fares/mostly", "NL", 11497529, 11112362], ["full/shifts/linux-arm64", "LN", 5413561, 302390], ["run/shifts/mixed", "LN", 26484912, 23471382], ["full/fares/linux-arm64", "NL", 297010, 5249616], ["full/shifts/linux-x64", "NL", 325360, 5190958]],
+    [["run/fares/mixed", "NL", 11301956, 11433311], ["full/shifts/linux-x64", "NL", 298750, 5225597], ["run/fares/mostly", "NL", 11622075, 11368493], ["run/shifts/mixed", "LN", 26519980, 22920980], ["build/fares/linux-arm64", "NL", 295730, 298700], ["run/shifts/mostly", "LN", 28827254, 25605701], ["full/fares/linux-arm64", "NL", 283111, 5367582], ["run/fares/miss", "NL", 11638114, 12085499], ["build/shifts/linux-arm64", "LN", 310580, 283351], ["full/shifts/linux-arm64", "LN", 5254315, 294360], ["run/shifts/miss", "NL", 22387118, 23529610], ["build/fares/linux-x64", "NL", 287790, 308850], ["full/fares/linux-x64", "NL", 276451, 5142339], ["build/shifts/linux-x64", "LN", 374838, 301480]],
+    [["run/fares/mostly", "LN", 11143311, 11693602], ["full/fares/linux-arm64", "LN", 5318763, 286140], ["build/shifts/linux-x64", "LN", 335939, 296771], ["build/fares/linux-arm64", "LN", 281930, 274961], ["full/shifts/linux-x64", "LN", 5228257, 305870], ["run/shifts/mostly", "LN", 28656770, 26116854], ["run/fares/mixed", "LN", 11484399, 11267126], ["run/shifts/mixed", "LN", 26549200, 23207501], ["full/shifts/linux-arm64", "LN", 5481099, 314070], ["run/shifts/miss", "LN", 23568689, 24449130], ["run/fares/miss", "NL", 11652913, 12237755], ["build/shifts/linux-arm64", "NL", 279531, 306120], ["full/fares/linux-x64", "NL", 280701, 5228177], ["build/fares/linux-x64", "LN", 304010, 279661]],
+    [["build/fares/linux-x64", "NL", 281931, 286761], ["run/fares/miss", "LN", 12190426, 11835407], ["full/shifts/linux-x64", "NL", 293440, 5187988], ["full/shifts/linux-arm64", "LN", 5101231, 295140], ["full/fares/linux-x64", "NL", 283381, 5050623], ["run/shifts/mostly", "NL", 25847693, 28879712], ["run/shifts/mixed", "LN", 26545620, 23424404], ["build/shifts/linux-arm64", "NL", 305149, 312040], ["build/fares/linux-arm64", "LN", 292590, 268191], ["run/fares/mixed", "LN", 11533287, 11390182], ["build/shifts/linux-x64", "LN", 327839, 295781], ["run/shifts/miss", "NL", 22535253, 23898258], ["full/fares/linux-arm64", "NL", 278761, 5310034], ["run/fares/mostly", "LN", 11237857, 11603865]],
+    [["full/shifts/linux-arm64", "LN", 5168159, 303800], ["run/fares/mixed", "NL", 11049804, 11455780], ["full/fares/linux-arm64", "NL", 298560, 5230537], ["build/shifts/linux-x64", "NL", 311050, 339469], ["run/shifts/mostly", "LN", 28732477, 26059716], ["run/fares/mostly", "NL", 11549457, 11436251], ["build/shifts/linux-arm64", "LN", 390347, 328439], ["run/shifts/mixed", "NL", 23352866, 26502532], ["run/fares/miss", "LN", 12345371, 11752161], ["build/fares/linux-x64", "NL", 303590, 319729], ["full/shifts/linux-x64", "LN", 5576255, 332289], ["full/fares/linux-x64", "LN", 5215727, 283931], ["build/fares/linux-arm64", "NL", 269911, 285931], ["run/shifts/miss", "LN", 23757062, 22944760]],
+    [["full/shifts/linux-x64", "LN", 5233226, 294950], ["build/shifts/linux-x64", "NL", 286221, 307200], ["build/shifts/linux-arm64", "NL", 281411, 300720], ["run/fares/miss", "NL", 11701202, 12215805], ["full/fares/linux-arm64", "LN", 5333294, 291271], ["run/shifts/miss", "NL", 22759115, 23817791], ["build/fares/linux-x64", "LN", 327580, 295120], ["build/fares/linux-arm64", "NL", 278711, 287280], ["run/shifts/mostly", "NL", 26192222, 28817865], ["full/shifts/linux-arm64", "NL", 304200, 5440080], ["run/shifts/mixed", "LN", 26275859, 23542640], ["run/fares/mixed", "LN", 11498489, 11351834], ["full/fares/linux-x64", "LN", 5172779, 283231], ["run/fares/mostly", "LN", 11229518, 11551378]],
+    [["full/fares/linux-x64", "LN", 5108971, 290531], ["full/shifts/linux-arm64", "NL", 300660, 5104911], ["full/fares/linux-arm64", "NL", 282681, 5062022], ["run/shifts/mostly", "NL", 25905712, 28760037], ["build/shifts/linux-arm64", "LN", 320330, 302870], ["run/shifts/miss", "NL", 23264139, 23585358], ["build/fares/linux-arm64", "LN", 295490, 276091], ["run/shifts/mixed", "LN", 26492022, 25296962], ["run/fares/mostly", "NL", 11545687, 11052494], ["full/shifts/linux-x64", "NL", 296161, 5264405], ["run/fares/miss", "LN", 12166147, 11788140], ["build/shifts/linux-x64", "NL", 304510, 322900], ["run/fares/mixed", "LN", 11490999, 11191769], ["build/fares/linux-x64", "LN", 314579, 287481]],
+    [["run/shifts/mostly", "LN", 28925612, 26134734], ["run/shifts/mixed", "NL", 23572619, 26480573], ["full/fares/linux-x64", "NL", 310850, 5787018], ["build/shifts/linux-x64", "NL", 323539, 328459], ["build/shifts/linux-arm64", "NL", 294080, 301610], ["run/fares/mixed", "NL", 11134111, 11397012], ["full/shifts/linux-x64", "LN", 5408791, 311730], ["full/fares/linux-arm64", "LN", 5139130, 281510], ["full/shifts/linux-arm64", "NL", 287541, 5155679], ["run/fares/miss", "NL", 11860768, 12277603], ["build/fares/linux-arm64", "LN", 294570, 285421], ["run/shifts/miss", "NL", 22793265, 23934317], ["build/fares/linux-x64", "LN", 300850, 296180], ["run/fares/mostly", "NL", 11526008, 11266917]],
+    [["build/fares/linux-arm64", "LN", 307350, 278701], ["run/fares/miss", "NL", 11848307, 11958264], ["build/shifts/linux-x64", "NL", 304759, 321869], ["run/fares/mixed", "NL", 11322484, 11419882], ["full/fares/linux-x64", "NL", 286080, 5266956], ["full/shifts/linux-x64", "LN", 5164339, 298160], ["build/shifts/linux-arm64", "NL", 301430, 301550], ["full/fares/linux-arm64", "NL", 271561, 5090641], ["run/fares/mostly", "LN", 11085703, 11643385], ["run/shifts/mixed", "NL", 23539280, 26536891], ["full/shifts/linux-arm64", "NL", 295791, 5246726], ["run/shifts/mostly", "LN", 28736668, 25987999], ["build/fares/linux-x64", "LN", 307500, 284081], ["run/shifts/miss", "LN", 23868379, 25586532]],
+    [["run/fares/mostly", "LN", 11276316, 11560157], ["build/shifts/linux-x64", "LN", 305840, 287030], ["run/fares/mixed", "LN", 11527108, 11116972], ["full/fares/linux-x64", "NL", 264501, 5285695], ["build/shifts/linux-arm64", "LN", 320760, 292740], ["full/shifts/linux-arm64", "LN", 5179099, 293800], ["build/fares/linux-arm64", "LN", 283661, 259091], ["run/fares/miss", "NL", 11770359, 12166287], ["run/shifts/miss", "NL", 22932310, 23729413], ["run/shifts/mostly", "NL", 26033188, 33157822], ["full/shifts/linux-x64", "NL", 298400, 5237986], ["build/fares/linux-x64", "NL", 288170, 301890], ["full/fares/linux-arm64", "NL", 269731, 5068852], ["run/shifts/mixed", "NL", 23757293, 26544001]],
+    [["build/shifts/linux-x64", "LN", 351049, 308079], ["run/fares/mostly", "LN", 11231998, 11650054], ["run/shifts/mostly", "NL", 26207492, 32197213], ["run/fares/mixed", "NL", 11346024, 11449151], ["full/fares/linux-x64", "NL", 273701, 5227737], ["full/shifts/linux-x64", "NL", 305499, 5148279], ["run/shifts/mixed", "LN", 26673216, 23559019], ["run/fares/miss", "NL", 11889306, 12123338], ["full/fares/linux-arm64", "NL", 269051, 5113961], ["build/shifts/linux-arm64", "NL", 287871, 307020], ["full/shifts/linux-arm64", "LN", 5147629, 320409], ["run/shifts/miss", "NL", 22575332, 23778592], ["build/fares/linux-x64", "NL", 281001, 289840], ["build/fares/linux-arm64", "NL", 264641, 284691]],
+    [["full/fares/linux-x64", "NL", 271701, 5164379], ["run/shifts/miss", "LN", 23472853, 22662550], ["run/fares/mostly", "NL", 11635485, 11190669], ["build/fares/linux-arm64", "LN", 314799, 278571], ["build/fares/linux-x64", "LN", 303680, 285481], ["run/fares/mixed", "LN", 11519848, 11013055], ["run/fares/miss", "NL", 11534178, 12259964], ["build/shifts/linux-arm64", "LN", 304690, 299900], ["run/shifts/mixed", "NL", 23490932, 26564350], ["full/shifts/linux-x64", "NL", 300880, 5995552], ["build/shifts/linux-x64", "LN", 311910, 291721], ["run/shifts/mostly", "NL", 26431994, 28822475], ["full/fares/linux-arm64", "LN", 5425530, 283581], ["full/shifts/linux-arm64", "NL", 282621, 5225897]],
+    [["run/shifts/mostly", "LN", 28952901, 26371227], ["build/fares/linux-arm64", "NL", 278640, 300630], ["full/fares/linux-x64", "LN", 5290755, 294380], ["build/fares/linux-x64", "LN", 287880, 274770], ["full/fares/linux-arm64", "LN", 5118080, 270971], ["run/fares/miss", "LN", 12267623, 11698673], ["build/shifts/linux-x64", "NL", 298800, 328469], ["run/shifts/miss", "LN", 23752154, 22688199], ["full/shifts/linux-arm64", "LN", 5243597, 297530], ["full/shifts/linux-x64", "LN", 5148070, 304080], ["run/fares/mixed", "LN", 11729482, 11405123], ["run/shifts/mixed", "NL", 25110869, 26503492], ["build/shifts/linux-arm64", "NL", 291390, 315820], ["run/fares/mostly", "NL", 11567197, 11138101]],
+    [["full/shifts/linux-x64", "NL", 293030, 5269026], ["run/shifts/mixed", "NL", 23194822, 26538161], ["run/shifts/mostly", "NL", 25956151, 28840275], ["full/fares/linux-arm64", "LN", 5303744, 284840], ["build/fares/linux-arm64", "LN", 296320, 268911], ["build/shifts/linux-x64", "NL", 294890, 322089], ["full/fares/linux-x64", "LN", 5183089, 312020], ["run/fares/miss", "NL", 11853297, 12119838], ["build/fares/linux-x64", "NL", 287201, 304480], ["run/shifts/miss", "LN", 23909138, 22563253], ["run/fares/mostly", "LN", 11366643, 11756820], ["run/fares/mixed", "NL", 11236608, 11360734], ["full/shifts/linux-arm64", "NL", 298230, 5282885], ["build/shifts/linux-arm64", "LN", 315839, 288221]],
+    [["run/shifts/mixed", "NL", 23336787, 26558021], ["full/shifts/linux-x64", "NL", 308970, 5294865], ["build/shifts/linux-x64", "LN", 327529, 306500], ["run/fares/mixed", "LN", 11382943, 11138251], ["build/fares/linux-x64", "LN", 317829, 294550], ["full/fares/linux-x64", "NL", 272221, 5158609], ["build/fares/linux-arm64", "NL", 283080, 281861], ["run/fares/mostly", "LN", 11296716, 11669503], ["run/shifts/mostly", "LN", 28780957, 26036017], ["full/fares/linux-arm64", "LN", 5183089, 281981], ["full/shifts/linux-arm64", "LN", 5156269, 301600], ["build/shifts/linux-arm64", "NL", 284110, 314460], ["run/fares/miss", "LN", 12290963, 11839057], ["run/shifts/miss", "LN", 23702775, 22612301]],
+    [["full/fares/linux-x64", "NL", 292160, 5154479], ["build/shifts/linux-x64", "LN", 325159, 296470], ["build/fares/linux-arm64", "NL", 293821, 279010], ["run/shifts/miss", "LN", 23594028, 22625451], ["full/shifts/linux-arm64", "NL", 417526, 5623944], ["run/fares/mixed", "LN", 11340374, 11224758], ["build/shifts/linux-arm64", "NL", 294780, 317659], ["run/fares/mostly", "NL", 11693512, 11191699], ["full/shifts/linux-x64", "LN", 5365872, 306220], ["run/shifts/mostly", "NL", 25982369, 28686840], ["run/shifts/mixed", "NL", 23550850, 26669677], ["run/fares/miss", "NL", 11702313, 12113699], ["full/fares/linux-arm64", "LN", 5277255, 290510], ["build/fares/linux-x64", "LN", 309760, 308770]],
+    [["run/shifts/mostly", "LN", 28777437, 26280530], ["run/fares/mixed", "LN", 11284976, 11326135], ["run/fares/miss", "LN", 12244015, 11644294], ["build/shifts/linux-x64", "NL", 340588, 334949], ["build/shifts/linux-arm64", "LN", 321220, 289780], ["run/shifts/mixed", "LN", 26561890, 23494002], ["run/fares/mostly", "LN", 11224098, 11522638], ["full/shifts/linux-arm64", "LN", 6322851, 294250], ["build/fares/linux-x64", "NL", 290181, 300630], ["full/fares/linux-x64", "NL", 282821, 5465959], ["full/fares/linux-arm64", "NL", 286781, 5368782], ["build/fares/linux-arm64", "NL", 295460, 295060], ["run/shifts/miss", "NL", 22896162, 23155933], ["full/shifts/linux-x64", "LN", 5354183, 312559]],
+    [["full/fares/linux-arm64", "NL", 288180, 5153590], ["full/shifts/linux-arm64", "LN", 5207668, 307700], ["build/shifts/linux-arm64", "LN", 317530, 288700], ["run/fares/mixed", "LN", 11438461, 12702389], ["run/shifts/miss", "LN", 23529711, 22860683], ["build/shifts/linux-x64", "LN", 341629, 314240], ["run/shifts/mostly", "NL", 26265750, 28725368], ["build/fares/linux-x64", "LN", 301460, 286711], ["full/fares/linux-x64", "LN", 5639353, 288700], ["run/fares/miss", "NL", 11864997, 12127168], ["run/fares/mostly", "NL", 11291186, 11187659], ["run/shifts/mixed", "LN", 26451734, 23208221], ["full/shifts/linux-x64", "NL", 302740, 5397501], ["build/fares/linux-arm64", "NL", 288511, 291601]]
+  ]
+}
