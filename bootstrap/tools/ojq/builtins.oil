@@ -302,6 +302,44 @@ fn jb_string_index(text: u64, pattern: u64, mode: u64) -> u64 needs { native } {
     if mode == 3 || cell(12122) == 0 { result } else { j_int(wrap_sub(cell(12122), 1)) }
 }
 
+fn jb_string(input: u64) -> u64 needs { native, stdout } {
+    if cell(input) == 4 { j_get(input, 1) } else { j_tojson(input) }
+}
+
+fn jb_copy(text: u64) -> unit needs { native } {
+    for i in range(cell(text)) { j_append(jb_at(text, i)) }
+}
+
+// Join accepts scalar object values in insertion order too. Render numbers
+// with the same decimal formatter used by the JSON writer and tostring.
+fn jb_join(input: u64, separator: u64) -> u64 needs { native, stdout } {
+    let size = j_get(input, 3);
+    if size > 1 && cell(separator) != 0 && cell(separator) != 4 { 0 } else {
+        let parts = j_alloc(size);
+        j_set(12122, j_get(input, 1));
+        let valid = fold i in range(size) with valid_so_far = true {
+            let entry = cell(12122);
+            let node = j_get(entry, 1);
+            j_set(12122, cell(entry));
+            if !valid_so_far || cell(node) >= 5 {
+                false
+            } else {
+                j_put(parts, i, if cell(node) == 0 { 0 } else { jb_string(node) });
+                true
+            }
+        };
+        if !valid { j_set(4, parts); 0 } else {
+            let text = j_alloc(1);
+            for i in range(size) {
+                if i > 0 && cell(separator) == 4 { jb_copy(j_get(separator, 1)) };
+                let part = j_get(parts, i);
+                if part != 0 { jb_copy(part) }
+            };
+            j_scalar(4, j_end_text(text))
+        }
+    }
+}
+
 fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { native, stdin, stdout } {
     j_set(12120, 0);
     if first == 0 && second == 0 {
@@ -345,6 +383,14 @@ fn j_builtin(name: u64, input: u64, first: u64, second: u64) -> u64 needs { nati
     if first != 0 && second == 0 && cell(input) == 4 && cell(first) == 4 {
         let mode = jb_search_mode(name);
         if mode != 0 { j_set(12120, jb_string_index(j_get(input, 1), j_get(first, 1), mode)) }
+    };
+    if second == 0 {
+        if first == 0 {
+            if j_is(name, "tostring") { j_set(12120, j_scalar(4, jb_string(input))) };
+            if j_is(name, "tojson") { j_set(12120, j_scalar(4, j_tojson(input))) }
+        } else {
+            if j_is(name, "join") && cell(input) >= 5 { j_set(12120, jb_join(input, first)) }
+        }
     };
     cell(12120)
 }

@@ -69,6 +69,11 @@ def cases():
     for name in ("index", "rindex", "indices"):
         yield name, [[s, key] for s in strings + ["🍀aaa", "🥳🍀🍀🍀", "e\u0301az", "ababa", "aaaab"]
                      for key in ("", "\x00", "aa", "a", "🍀🍀", "aba", "aab", "z", s)]
+    for name in ("tostring", "tojson"):
+        yield name, [[v] for v in values + strings + [{"q": ["𝄞", 8e-10, 3.50], "x": 1}, "a" * 4100]]
+    joinables = [[], [True], [None], ["", "", "end"], ["a", None, False, 1, -2.5, "🥳"],
+                 [1, {}], {"second": 2, "first": 1}, {"x": [1]}, False, None, "abc"]
+    yield "join", [[items, sep] for items in joinables for sep in ("", "·", "\x00", "a,b", None, 2)]
 
 def run(command, data):
     result = subprocess.run(command, input=data, capture_output=True, timeout=40)
