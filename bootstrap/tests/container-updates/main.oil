@@ -1,0 +1,15 @@
+// Each byte supplies the presence bits for both rows, low bits first.
+fn main() -> unit needs { native, args, stdin, fs, stdout } {
+    if argc() == 0 {
+        while true {
+            let n = read_byte();
+            if n == 256 { break };
+            exercise(n)
+        }
+    } else {
+        match file_read(arg(0), 0, 64) {
+            ok(count) { for i in range(count) { exercise(cell(i)) } }
+            err(code) { print(code); process_exit(2) }
+        }
+    }
+}

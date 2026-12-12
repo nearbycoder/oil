@@ -1,0 +1,80 @@
+// Three inline options and two independent scalar type arguments.
+record Slots<K, V>(a: option<$kind>, key: K, b: option<$kind>, value: V, c: option<$kind>);
+record Page(a: option<$kind>, b: option<$kind>, c: option<$kind>);
+enum Fault { Empty(Page), Outside(Page) }
+
+fn page<K, V>(row: Slots<K, V>) -> Page {
+    Page(c: row.c, a: row.a, b: row.b)
+}
+
+fn get<V, K>(row: Slots<K, V>, i: u64) -> result<$kind, Fault> {
+    if i >= 3 { err(Fault.Outside(page(row))) } else {
+        let slot = if i == 0 { row.a } else { if i == 1 { row.b } else { row.c } };
+        match slot {
+            some(x) { ok(x) }
+            none { err(Fault.Empty(page(row))) }
+        }
+    }
+}
+
+// Called only after get has validated the source index.
+private fn put<K, V>(row: Slots<K, V>, i: u64, item: option<$kind>) -> Slots<K, V> {
+    if i == 0 { Slots(a: item, ..row) } else {
+        if i == 1 { Slots(b: item, ..row) } else { Slots(c: item, ..row) }
+    }
+}
+
+fn relay<T>(input: result<T, Fault>) -> result<T, Fault> {
+    let x = try input;
+    ok(x)
+}
+
+// Only a successful read can reach the write and the two updates.
+fn move<K, V>(row: Slots<K, V>, i: u64) -> result<Page, Fault> needs { stdout } {
+    let x = try relay(get(row, i));
+    write("+");
+    let next = if i == 2 { 0 } else { wrap_add(i, 1) };
+    ok(page(put(put(row, i, none), next, some(x))))
+}
+
+fn show(item: option<$kind>) -> unit needs { stdout } {
+    match item {
+        none { write("-") }
+        some(x) { write("["); write($display); write("]") }
+    }
+}
+
+fn cells(p: Page) -> unit needs { stdout } {
+    show(p.a); show(p.b); show(p.c)
+}
+
+fn outcome(r: result<Page, Fault>) -> unit needs { stdout } {
+    match r {
+        ok(p) { write("O"); cells(p) }
+        err(e) {
+            match e {
+                Fault.Empty(p) { write("E"); cells(p) }
+                Fault.Outside(p) { write("X"); cells(p) }
+            }
+        }
+    }
+}
+
+fn mark<T>(label: bytes, x: T) -> T needs { stdout } { write(label); x }
+
+fn note(label: bytes, x: option<$kind>) -> option<$kind> needs { stdout } {
+    write(label);
+    x
+}
+
+// With two parameters and six locals, the last copy ends at live slot 64.
+fn base<K, V>(x: Slots<K, V>, y: Slots<K, V>) -> Slots<K, V> needs { stdout } {
+    write("*");
+    let a = Slots(..y);
+    let b = Slots(..x);
+    let c = Slots(..a);
+    let d = Slots(..b);
+    let e = Slots(..c);
+    let f = Slots(..d);
+    f
+}
