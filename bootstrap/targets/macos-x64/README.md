@@ -35,11 +35,23 @@ Answer 42
 ```
 
 Use a new directory for each rebuild. Set `OIL_SEED` to select a different
-host compiler. The generated compiler accepts `[build] sources... -o path`
-and `check [--json [--detail]] sources...`. It checks all source files,
-resolves branches and relocations, and signs the complete image before
-opening the destination. An existing file is never replaced. Errors
-return status 2. A successful JSON check reports the signed image size.
+host compiler. The generated compiler accepts these commands.
+
+```text
+oil-macos-x64 [build] [--strict-borrows] [--must-use] sources... -o path
+oil-macos-x64 check [--strict-borrows] [--must-use] [--json [--detail|--all]] sources...
+```
+
+`--detail` adds argument spans, expected and actual types or a recursive
+call trace where applicable. `--all` collects up to 32 independent errors.
+Both require `--json` and cannot be combined. See the shared
+[call diagnostics](../../tests/call-diagnostics/) and
+[recovery limits](../../tests/multi/).
+
+The compiler checks all source files, resolves branches and relocations,
+and signs the complete image before opening the destination. An existing
+file is never replaced. Errors return status 2. A successful JSON check
+reports the signed image size.
 
 ## Self-build boundary
 
@@ -55,7 +67,9 @@ Oil sources and every signed image byte, including after interrupted
 and short transfers. The final compiler runs the positive and negative
 corpus. It also compiles the unmodified [Linux driver](../../oil.oil).
 That driver reproduces fresh Linux x64 and ARM64 compiler binaries and
-their source maps. The Intel Mach-O driver itself has no `--map` option.
+their source maps. The Intel Mach-O driver only emits macOS x64 images.
+It has no `--map`, `--target` or `--reachable` options. Unrecognized
+flags can be treated as input paths.
 
 Native startup, Darwin I/O, code signing enforcement and the complete
 rebuild on a Mac still need a separate test. The bundle below includes
@@ -87,8 +101,14 @@ signature provide no developer identity or notarization.
 
 * Programs require `fn main() -> unit`. Forward calls, sibling imports,
   typed ranges, guarded arithmetic, loops, records and updates, enums,
-  generics, typed results and read-only slice borrows share the bootstrap
-  checks. Normal return gives status zero.
+  generics, typed results, pure callbacks and read-only slice borrows
+  share the bootstrap checks. Normal return gives status zero.
+* [Optional fields](../../tests/record-options/) accept `option<u64>`,
+  `option<bool>` and `option<bytes>`. Each uses two of a record's eight
+  words. An enclosing enum or result needs another word for its tag.
+  [Signed integers](../../tests/signed-native/) work in concrete fields,
+  parameters, locals and returns. A direct guard can narrow an immutable
+  field. A signed value cannot be a direct option, result or enum payload.
 * Combined source is limited to 4 MiB. The 1 MiB code budget includes
   the 1,024-byte header and runtime. A separate 1 MiB pool holds at most
   14,999 user string references, their trailing NULs and one empty byte
@@ -100,11 +120,12 @@ signature provide no developer identity or notarization.
 
 | Supported builtins | Required effects |
 | --- | --- |
-| `print`, `write` for bytes or u64 | `stdout` |
+| `print`, `write` for bytes, u64 or i64 | `stdout` |
 | `write_error` returning a result | `stderr` |
 | `argc`, `arg` excluding the executable | `args` |
 | `read_byte`, `read_cells`, `packed_read` | `native, stdin` |
 | `emit_byte`, `write_cells`, `packed_write` | `native, stdout` |
+| `capture_begin(start, capacity)`, `capture_end()` | `native, stdout` |
 | `file_read(path, start, capacity)`, `file_write_new(path, start, count)` | `native, fs` |
 | `file_info(path, start, follow)`, `redirect_input(path)`, `redirect(path, mode)` | `native, fs` |
 | `bytes_to_cells`, `bytes_from_cells`, `bytes_remaining` | `native` |
@@ -134,10 +155,29 @@ offset or the exclusive end. `packed_mask(start, count, byte)` sets bit
 zero for a match at the start and checks up to 64 bytes. Invalid spans,
 keys above 255 and masks wider than 64 exit 2.
 
+`packed_word` and `packed_put_word` read and write eight little-endian
+bytes at any alignment. The last valid start offset is 33,554,424.
+
 Both fault calls write the message, a space, the unsigned decimal number
 and a newline to stderr. They unwind directly to the entry point.
 `fault` exits 2. `fault_status` exits with the low eight bits of the
 requested status, including zero. A failed diagnostic write forces exit 2.
+
+### Capturing stdout
+
+`capture_begin(start, capacity)` reserves a destination of up to 4,194,304
+cells and returns `ok(0)`. While active, `print`, `write`, `emit_byte`,
+`write_cells` and `packed_write` append to a private 4 MiB buffer.
+The buffer and its 24-byte header follow the snapshot arena in zero-filled
+memory. Stderr, faults and file writes bypass capture. Explicit redirection
+affects stdout after capture ends.
+
+`capture_end()` resumes normal output and returns `ok(length)` after
+copying each byte into one cell. The destination can overlap the source.
+On overflow, writes still report success. End discards the capture and
+returns `err(27)`, leaving the destination unchanged. Begin rejects an
+invalid span with `err(22)` or an already active capture with `err(16)`.
+End without an active capture returns `err(9)`.
 
 ### Files and descriptor redirection
 
@@ -169,9 +209,10 @@ for mode 0. Modes 1 and 2 replace stdout with a newly created executable
 `redirect` returns zero on success and exits 2 on invalid modes or I/O
 failure. Neither operation grants permission to read or write a stream.
 
-Models are rejected. Unregistered operations such as environment,
-networking, clock, pixel, capture and cell-path metadata builtins
-produce an unknown-function diagnostic.
+Models are rejected. The builtin table above is exhaustive. Environment,
+networking, clock and pixel operations, `stdin_save`, `stdin_restore`,
+`file_info_at` and additional packed scans such as `packed_find2` are
+unavailable. Calls to unregistered builtins report `unknown function`.
 
 ## Verification
 
@@ -190,6 +231,16 @@ mutations, capacity limits, overwrite refusal, source diagnostics and
 the shared [portable corpus](../../tests/portable/), including generated
 cases for 256 generic substitutions and 510 record updates.
 
+The suite compares complete JSON reports and signed images across the
+available generators and the last rebuilt Intel compiler. It exercises
+all 79 optional-field layouts and scalar controls, including identical
+images with and without `--must-use --strict-borrows`. It runs signed
+guards in both operand orders, checks arithmetic against Python integers,
+and checks error codes and byte positions. Field names through 129 bytes
+differ at each possible position to exercise the compiler's overlapping
+`packed_word` comparisons. Negative fixtures also cover invalid updates,
+borrowed aliases, discarded results, imported call cycles and recovery.
+
 On Linux x64, or ARM64 with an x64 emulator, [the harness](linux_harness.py)
 copies trusted generated text and constants into a disposable Linux ELF
 at a high address with the same workspace displacement. It replaces
@@ -202,9 +253,11 @@ binary data across page boundaries, a full-workspace copy, exclusive
 creation, descriptor cleanup and error handling on close. The
 [byte tests](bytes.oil) and [snapshot tests](../../snapshots.oil) exercise
 full-capacity copies, arena exhaustion, overlap, no writes on failure and
-partial diagnostics. The original Mach-O files stay intact.
+partial diagnostics. The [capture tests](capture.oil) exercise signed
+output, binary bytes, full and overflowing buffers, descriptor reuse and
+stderr while capture is active. The original Mach-O files stay intact.
 
-To prepare six samples and the compiler for a separate Mac test, run
+To prepare nine samples and the compiler for a separate Mac test, run
 
 ```sh
 ./verify.sh --bundle "$tmp/mac-tests"
@@ -214,6 +267,8 @@ On a Mac with x86_64 execution support, run `sh verify-macos.sh` from
 inside that trusted bundle. It checks the architecture and signatures
 with Apple's tools and runs the arithmetic, argument, byte, cell, packed
 stream and word count examples. It then runs two rebuilds from source
-and compares the resulting compilers and intermediate files. Record the
-OS version and whether the machine used Intel hardware or translation
-when reporting a result.
+and compares the resulting compilers and intermediate files. The last
+compiler rebuilds the capture, signed guard and optional record samples
+for byte and output comparisons and must reject an unsafe divisor.
+Record the OS version and whether the machine used Intel hardware or
+translation when reporting a result.

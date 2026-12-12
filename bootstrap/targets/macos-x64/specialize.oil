@@ -62,15 +62,13 @@ fn main() -> unit needs { native, fs, stdout, args } {
     copy_to(find("fn resolve_literals("));
 
     // Retain the load commands, export trie, UUID, signing and save path.
-    // Intel uses 4 KiB pages. Reserve the 32 MiB workspace, a private
-    // cursor and 8 MiB of immutable bytes. Round only the segment size.
+    // Intel uses 4 KiB pages. Keep the shared workspace, snapshots and
+    // capture buffer, but omit the optional ARM64 pixel allocation.
     load("../macos/image.oil");
     replace("mach_word(16777228); // CPU_TYPE_ARM64\n    mach_word(0);",
             "mach_word(16777223); // CPU_TYPE_X86_64\n    mach_word(3); // CPU_SUBTYPE_X86_64_ALL");
-    copy_to(find("// Zero-fill the 32 MiB"));
-    skip_to("let data = ");
-    copy_to(find("let workspace = "));
-    write("let bss = 33554432 + 8 + 8388608;\n    let data_size = (bss + 4095) / 4096 * 4096;\n    ");
+    copy_to(find("let bss = "));
+    write("let bss = workspace;\n    let data_size = (bss + 4095) / 4096 * 4096;\n    ");
     skip_to("segment(\"__DATA\"");
     replace("oil.macos.arm64", "oil.macos.x64");
     replace("wrap_add(end, 16383) / 16384, 16384", "wrap_add(end, 4095) / 4096, 4096");

@@ -7,7 +7,7 @@ import sys
 BASE = 1 << 32
 ENTRY = 1024
 WORKSPACE = 32 << 20
-BSS = WORKSPACE + 8 + (8 << 20)
+BSS = WORKSPACE + 8 + (8 << 20) + 24 + (4 << 20)
 DATA_SIZE = (BSS + 4095) & ~4095
 # Offsets of MOV EAX, imm32 followed by SYSCALL within the fixed runtime.
 FILE_OPEN = 0x503

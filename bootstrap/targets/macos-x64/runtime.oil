@@ -171,6 +171,44 @@ fn copy_cells(reading: bool) -> unit needs { native, args, stdout } {
     }
 }
 
+// The private header follows the snapshot arena. A nonzero destination
+// pointer means active, including a zero-capacity capture at cell zero.
+// The next two words hold capacity and length, followed by 4 MiB of bytes.
+fn capture_header() -> unit needs { native, args, stdout } {
+    code("4d8d8c2408008002") // lea r9, [r12 + 0x2800008]
+}
+
+fn capture_runtime(write_all: u64, invalid: u64) -> u64 needs { native, args, stdout } {
+    let begin = builtin_type("capture_begin", 11, 5, 5, pc());
+    capture_header();
+    code("498339007406b821000000c3"); // nested begin returns err(16)
+    code("4c8b442408488b742410");
+    check_span(4194304, invalid);
+    code("498d04f44989014d89410831c049894110c3"); // destination, capacity, length = 0
+
+    let finish = builtin_type("capture_end", 0, 5, 5, pc());
+    capture_header();
+    code("31c04d8b11498901"); // take destination in r10 and clear active state
+    code("4d85d27506b813000000c3"); // inactive: err(9)
+    code("4d8b41104d3b41087606b837000000c3"); // overflow: err(27), no stores
+    code("498d71184b8d0400"); // rsi = buffer, rax = ok(length)
+    copy_cells(true);
+    emit(195);
+
+    // Both ordinary stdout and packed_write enter with rsi = data, r8 =
+    // length. File writes, write_error and faults bypass this entry.
+    let output = pc();
+    capture_header();
+    code("49833900750abf01000000"); // inactive: write to fd 1
+    jump(write_all, false);
+    // Return ok(requested) even on overflow. Latch the first excess
+    // length and ignore later writes so the counter cannot wrap.
+    code("4b8d0400498b4910493b49087601c3");
+    code("498d7c09184c01c149894910493b49087601c3");
+    code("4c89c1f3a4c3"); // rep movsb
+    output
+}
+
 fn workspace_bytes(invalid: u64) -> unit needs { native, args, stdout } {
     let widen = builtin_type("bytes_to_cells", 311, 5, 1, pc());
     code("4c8b442408488b742410");
@@ -244,7 +282,6 @@ fn buffer_io(packed: bool, reading: bool, target: u64, invalid: u64) -> unit nee
     check_span(if packed { 33554432 } else { 4194304 }, invalid);
     if packed {
         code("4c01e6");
-        if !reading { code("bf01000000") };
         jump(target, false)
     } else {
         // r10 addresses the first cell, rsi a temporary stack page.
@@ -383,13 +420,16 @@ fn darwin_runtime() -> unit needs { native, args, stdout } {
     file_io(read_from, write_all, invalid);
     redirects();
     file_metadata(invalid);
-    let send = pc();
-    code("bf01000000"); // stdout
+    let output = capture_runtime(write_all, invalid);
     let checked = pc();
     jump(write_all, true);
+    let check_result = pc();
     code("a8017405");
     jump(cell(44), false);
     code("31c0c3");
+    let send = pc();
+    jump(output, true);
+    jump(check_result, false);
     output_runtime(send, write_all);
     faults(checked, exit);
     byte_runtime(send, read);
@@ -397,7 +437,7 @@ fn darwin_runtime() -> unit needs { native, args, stdout } {
     workspace_bytes(invalid);
     packed_operations();
     buffer_io(true, true, read, invalid);
-    buffer_io(true, false, write_all, invalid);
+    buffer_io(true, false, output, invalid);
     buffer_io(false, true, read, invalid);
     buffer_io(false, false, send, cell(44));
     // Pure x64 operations share the bootstrap compiler's calling convention.

@@ -6,7 +6,7 @@ if [ "$(uname -s)" != Darwin ]; then
     exit 2
 fi
 cd "$(dirname "$0")"
-for program in hello args mirror stream packed-stream wc oil-macos-x64.macho; do
+for program in hello args mirror stream packed-stream wc capture signed-guards updates oil-macos-x64.macho; do
     test "$(/usr/bin/lipo -archs "$program")" = x86_64
     /usr/bin/codesign --verify --strict --verbose=2 "$program"
 done
@@ -45,4 +45,26 @@ done
 for file in prepare specialize before.oil after.oil shared.oil; do
     cmp "$tmp/first/$file" "$tmp/second/$file"
 done
-echo 'Verified six x86_64 samples and two identical compiler rebuilds on macOS'
+
+# Exercise the last rebuilt compiler and compare against the cross builds.
+for sample in capture signed-guards updates; do
+    "$compiler" build --must-use --strict-borrows "$sample.oil" -o "$tmp/$sample"
+    cmp "$sample" "$tmp/$sample"
+done
+./updates >"$tmp/actual"
+cmp updates.out "$tmp/actual"
+printf '%s\n' -6 10 -1 -1 >"$tmp/expected"
+./signed-guards >"$tmp/actual"
+cmp "$tmp/expected" "$tmp/actual"
+printf '%s\316\273\nA\377\377\000\nOK\n' -9223372036854775808 >"$tmp/expected"
+./capture >"$tmp/actual" 2>"$tmp/diagnostic"
+cmp "$tmp/expected" "$tmp/actual"
+printf diagnostic >"$tmp/expected"
+cmp "$tmp/expected" "$tmp/diagnostic"
+status=0
+"$compiler" build field-guard.oil -o "$tmp/invalid" >"$tmp/actual" 2>"$tmp/diagnostic" || status=$?
+test "$status" = 2
+test ! -s "$tmp/actual"
+test ! -e "$tmp/invalid"
+grep -q '^possible division by zero ' "$tmp/diagnostic"
+echo 'Verified nine x86_64 samples, a rejected field guard and two identical compiler rebuilds on macOS'

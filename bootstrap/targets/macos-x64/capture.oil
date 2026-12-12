@@ -1,0 +1,90 @@
+fn expect(n: u64, wanted: u64) -> unit needs { native } {
+    if n != wanted { let failed = fault("unexpected value", n); }
+}
+
+fn count(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { let failed = fault("unexpected errno", code); 0 }
+    }
+}
+
+fn reject(r: result, wanted: u64) -> unit needs { native } {
+    match r {
+        ok(n) { let failed = fault("unexpected success", n); }
+        err(code) { expect(code, wanted) }
+    }
+}
+
+fn main() -> unit needs { native, stdout, stderr, args, fs } {
+    let huge = 18446744073709551615;
+    reject(capture_end(), 9);
+    reject(capture_begin(4194304, 1), 22);
+    reject(capture_begin(huge, 2), 22);
+    reject(capture_begin(0, huge), 22);
+    expect(count(capture_begin(4194304, 0)), 0);
+    write("");
+    expect(count(packed_write(33554432, 0)), 0);
+    expect(count(capture_end()), 0);
+
+    // Only the newline overflows. No prefix may reach the destination.
+    let sentinel = put_cell(0, 777);
+    expect(count(capture_begin(0, 2)), 0);
+    print("OK");
+    reject(capture_begin(0, 0), 16);
+    expect(count(packed_write(0, 33554432)), 33554432);
+    reject(capture_end(), 27);
+    expect(cell(0), 777);
+    reject(capture_end(), 9);
+
+    // Input spans overlap the eventual destination. Read them before
+    // committing, including the high byte and the NUL in the packed view.
+    let source = put_cell(0, 255);
+    expect(count(capture_begin(0, 28)), 0);
+    write(-9223372036854775808);
+    print("λ");
+    expect(emit_byte(321), 0);
+    expect(write_cells(0, 1), 0);
+    reject(packed_write(33554432, 1), 22);
+    expect(count(packed_write(0, 2)), 2);
+    reject(capture_begin(1, 1), 16);
+    print("");
+    expect(cell(0), 255);
+    if equal(arg(0), "fault") { let failed = fault_status("bypass", 42, 7); };
+    if equal(arg(0), "file") { expect(count(file_write_new(arg(1), 0, 1)), 1) };
+    if equal(arg(0), "redirect") { expect(redirect(arg(1), 2), 0) };
+    expect(count(capture_end()), 28);
+    expect(cell(0), 45);
+    expect(cell(27), 10);
+    if argc() == 0 {
+        expect(count(capture_begin(4194301, 3)), 0);
+        expect(count(write_error("diagnostic")), 10);
+        print("OK");
+        expect(count(capture_end()), 3);
+        expect(write_cells(0, 28), 0);
+        expect(write_cells(4194301, 3), 0)
+    };
+    if equal(arg(0), "redirect") { print("resumed") };
+
+    // Fill the entire private buffer in one write, then cross the limit
+    // by one byte. Neither the cursor nor the last snapshot may change.
+    for i in range(4194304) { let saved = put_cell(i, 65); };
+    let first = bytes_from_cells(0, 4194304);
+    let last = bytes_from_cells(0, 4194302);
+    expect(bytes_remaining(), 0);
+    let marker = packed_set(4194303, 255);
+    expect(count(capture_begin(0, 4194304)), 0);
+    expect(count(packed_write(0, 4194304)), 4194304);
+    expect(len(last), 4194302);
+    expect(count(capture_end()), 4194304);
+    expect(cell(4194303), 255);
+    expect(cell(1), 0);
+    expect(count(capture_begin(0, 4194304)), 0);
+    write(first);
+    expect(emit_byte(0), 0);
+    reject(capture_end(), 27);
+    expect(cell(4194303), 255);
+    expect(cell(1), 0);
+    expect(bytes_remaining(), 0);
+    expect(len(last), 4194302)
+}

@@ -13,7 +13,18 @@ fn main() -> unit needs { native, args, stdin, stdout, stderr } {
     if equal(arg(0), "byte") { print(packed_set(last, 256)) };
     if equal(arg(0), "get") { print(packed_get(33554432)) };
     if equal(arg(0), "word") { print(packed_word(33554425)) };
+    if equal(arg(0), "wrap") { print(packed_word(18446744073709551615)) };
     if equal(arg(0), "put") { print(packed_put_word(18446744073709551615, 0)) };
+    if equal(arg(0), "end") { print(packed_put_word(33554425, 0)) };
+    if equal(arg(0), "unaligned") {
+        // Every alignment, ending with the last complete word in the workspace.
+        for i in range(15) { let stored = packed_set(33554417 + i, 240 + i); };
+        for i in range(8) {
+            let stored = packed_put_word(i, packed_word(33554417 + i));
+            print(packed_word(i))
+        };
+        process_exit(0)
+    };
     if equal(arg(0), "write") { print(write_cells(4194303, 2)) };
     if equal(arg(0), "large") { print(write_cells(0, 4097)) };
     print(cell(4194303));

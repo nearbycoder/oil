@@ -38,8 +38,11 @@ fi
 python3 -B verify.py "$tmp" "$host" "$emulator"
 if [[ -n $destination ]]; then
     mkdir -- "$destination"
-    cp "$tmp"/{hello,args,mirror,stream,packed-stream,wc} "$tmp/compiler/oil-macos-x64.macho" \
+    cp "$tmp"/{hello,args,mirror,stream,packed-stream,wc,capture,signed-guards} \
+        "$tmp/compiler/oil-macos-x64.macho" capture.oil ../../tests/portable/signed-guards.oil \
+        ../../tests/record-options/pass/updates.{oil,out} ../../tests/record-options/fail/field-guard.oil \
         verify-macos.sh "$destination/"
+    cp "$tmp/record-updates" "$destination/updates"
     targets="$destination/bootstrap/targets"
     mkdir -p "$targets"/{macos,macos-x64}
     cp ../../oil.oil "$destination/bootstrap/"
