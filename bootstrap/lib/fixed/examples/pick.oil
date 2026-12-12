@@ -1,0 +1,50 @@
+// A rotating card follows an eased quadratic path. Pick its moving
+// local rectangle with a stationary screen-space pointer.
+fn pick_value(r: result) -> u64 needs { native } {
+    match r {
+        ok(n) { n }
+        err(code) { let ignored = fault("pick error", code); 0 }
+    }
+}
+
+fn pick_show(x: u64) -> unit needs { native, stdout } {
+    let length = pick_value(fixed_format(x, 0, 14));
+    write(" ");
+    let sent = write_cells(0, length);
+}
+
+fn main() -> unit needs { native, stdout, args } {
+    if argc() != 2 { let bad = fault("expected pointer x and y, argument count", argc()); };
+    let x = pick_value(fixed_parse(arg(0)));
+    let y = pick_value(fixed_parse(arg(1)));
+    let left = pick_value(fixed_parse("-2"));
+    let right = pick_value(fixed_parse("2"));
+    let top = pick_value(fixed_parse("-1.25"));
+    let bottom = pick_value(fixed_parse("1.25"));
+    let first = pick_value(fixed_parse("-5"));
+    let last = pick_value(fixed_parse("5"));
+    let control = pick_value(fixed_parse("-3"));
+    let from = pick_value(fixed_parse("0.875"));
+    let to = pick_value(fixed_parse("0.125"));
+    print("frame center_x center_y turns local_x local_y hit");
+    for i in range(21) {
+        let time = pick_value(fixed_lerp_ratio(fixed_zero(), fixed_one(), i, 20));
+        let t = pick_value(fixed_smoothstep(time));
+        let tx = pick_value(fixed_bezier2(first, fixed_one(), last, t));
+        let ty = pick_value(fixed_bezier2(fixed_one(), control, fixed_one(), t));
+        let angle = pick_value(fixed_lerp_turn(from, to, t));
+        let cosine = pick_value(fixed_cos(angle));
+        let sine = pick_value(fixed_sin(angle));
+        let opposite = pick_value(fixed_neg(sine));
+        let u = pick_value(fixed_inverse_x(cosine, opposite, sine, cosine, tx, ty, x, y));
+        let v = pick_value(fixed_inverse_y(cosine, opposite, sine, cosine, tx, ty, x, y));
+        write(i);
+        pick_show(tx);
+        pick_show(ty);
+        pick_show(angle);
+        pick_show(u);
+        pick_show(v);
+        write(" ");
+        print(pick_value(fixed_box_hit(u, v, left, top, right, bottom)))
+    }
+}

@@ -280,3 +280,20 @@ d=$(mktemp -d)
     examples/bounce.oil -o "$d/bounce"
 "$d/bounce"
 ```
+
+## Picking a moving control
+
+[The rotating card](examples/pick.oil) takes a screen-space pointer as
+two decimal coordinates. It eases a card along a quadratic path while
+rotating from 0.875 to 0.125 turns through zero. Each frame maps the
+pointer into local space and tests the half-open rectangle. The example
+uses cells 0 through 13 to print coordinates. The [pointer tests](tests/pick.py)
+include all four edges at frame 10.
+
+```sh
+cd bootstrap/lib/fixed
+d=$(mktemp -d)
+../../seeds/oil-linux-x64 build fixed.oil decimal.oil geometry.oil motion.oil angles.oil \
+    examples/pick.oil -o "$d/pick"
+"$d/pick" -1.5 -1
+```
