@@ -53,12 +53,28 @@ build opens the image or map. The flag adds no runtime instructions.
 
 ## Limits
 
-The compiler tracks pending reads within one function. Branches, short
+The compiler tracks pending reads for each function. Branches, short
 circuit operators and exhaustive matches join the paths that can reach
 each outcome. A failed enum guard continues at the next arm of the same
-variant. A failed `try` skips the rest of the innermost block. Direct
-`process_exit`, `fault` and `fault_status` calls end a path. Loop jumps
+variant. A failed `try` skips the rest of the innermost block. Loop jumps
 leave only the scopes they cross.
+
+`process_exit`, `fault` and `fault_status` end a path, including through
+calls to other functions. For each checked body the compiler records
+whether it can exit or return, keeping the two boolean, option or result
+outcomes separate. It splits these possibilities by the first parameter
+of one of those types. For example, a generic function that exits on
+`err` and returns on `ok` can safely be called with a known success
+before reading another result. With an unknown argument, a possible
+exit requires a read before the call, and the returning path still
+checks later bindings. [Executed examples](../result-paths/) cover both.
+
+Arguments are evaluated left to right. A read in an earlier argument
+counts even if a later argument exits. A deferred handler contributes its
+exits only when `run` can invoke it. The compiler treats service values
+as unknown and keeps the bypass path for conditional handlers whenever
+the incoming tag allows it. Pure callback parameters cannot invoke the
+three exit primitives. Their return values remain unknown.
 
 An immutable `let` keeps a known boolean value or an option, result or enum
 tag when every reachable path agrees. This includes aliases, parentheses
@@ -76,12 +92,13 @@ The check considers a possible empty range unless the compiler proves
 a positive lower bound. It checks one possible body visit with a fresh
 fold state. An outer result can only lose its pending read during a visit.
 There is no termination proof or iteration-by-iteration simulation.
-Unknown conditions are independent, so correlated tests or ranges known
-to be nonempty only at runtime can produce a finding.
+The summary does not specialize on additional arguments or payloads.
+Joined paths can lose correlations between pending reads and argument
+values. These limits and ranges known to be nonempty only at runtime
+can produce conservative rejections.
 
-A read counts when the argument is evaluated, even if a later argument
-exits. The analysis does not follow calls or establish that a handler
-responds appropriately. Even an empty error arm reads the subject.
+The analysis does not establish that a handler responds appropriately.
+Even an empty error arm reads the subject.
 [olint --must-use](../../tools/olint/) has separate swallowed-error
 heuristics. [oguard](../../tools/oguard/) reports individual uncovered
 exits and first reads for checked programs.
@@ -91,7 +108,8 @@ exits and first reads for checked programs.
 Run `bootstrap/tests/must-use/verify.sh` with Bash and Python 3. It builds
 temporary compilers, or accepts a directory of staged Linux compilers as
 its first argument. Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64
-to run both hosts. The suite checks diagnostic locations, 256 combinations
+to run both hosts. The suite checks diagnostic locations, direct, transitive
+and deferred exits, argument order, unused functions, 256 combinations
 of branches and exits, typed results, guards, loops, slot limits, imports,
 96 local outcome combinations, 192 enum outcomes, 128 enum alias cases,
 default behavior, failure before output and byte-identical images and maps.

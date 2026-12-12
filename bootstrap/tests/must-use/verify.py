@@ -109,7 +109,11 @@ def bindings(compiler, path):
         "if b{let x=p;use(x)}else{let @x=p;}",
         "let @alias=((p));if b{use(alias)}",
         "@let r=if b{p}else{fetch()};use(r)",
-        "@match fetch(){err(e){use(p)}ok(v){}}",
+        # fetch always returns err. A call with either outcome still
+        # needs a read in the ok arm too.
+        "match fetch(){err(e){use(p)}ok(v){}}",
+        "@match fetch(){err(e){}ok(v){use(p)}}",
+        "@match service(1,b){err(e){use(p)}ok(v){}}",
         "match err(2){err(e){use(p)}ok(v){}}",
         "@match some(2){none{use(p)}some(v){}}",
         "match some(2){none{}some(v){use(p)}}",
@@ -307,7 +311,7 @@ def enum_aliases(compiler, path):
             ("match t{Action.A(x){left} _{right}}", a + b),
             ("match fixed{Action.A(x) if false{right} Action.B(y){right} _{left}}", a),
             ("match some(1){some(n){left}none{right}}", a),
-            ("match fetch(){ok(n){left}err(e){right}}", a + b),
+            ("match service(1,pick){ok(n){left}err(e){right}}", a + b),
             ("fold i in range(0) with s=left{right}", a),
         ]
         for value, tags in initializers:
@@ -356,6 +360,88 @@ def branches(compiler, path):
         cases.append(f"fn case{i}({'@' if missing else ''}r:result,x:bool,y:bool)->unit needs{{native}}"
                      f"{{if x{{{a}}}else{{{b}}};if y{{{c}}}else{{{d}}}}}")
     groups(compiler, path, cases)
+
+
+def exit_summaries(compiler, path):
+    # The first call forces a restart outside collection mode. The unused
+    # caller must still be checked, including when omitted from the image.
+    path.write_text("""\
+fn submit(ticket:result)->unit needs{native}{stop();match ticket{ok(v){}err(e){}}}
+fn stop()->unit needs{native}{later()}
+fn later()->unit needs{native}{process_exit(23)}
+fn main()->unit{}
+""")
+    check(compiler, "--json", path)
+    for flags in [(), ("--strict-borrows",)]:
+        for mode in [(), ("--detail",), ("--all",)]:
+            row, = check(compiler, "--json", *mode, "--must-use", *flags, path, ok=False)["diagnostics"]
+            located(row, path, path.read_bytes().index(b"ticket"))
+        image = path.with_suffix(".unreachable")
+        run(compiler, "build", "--reachable", "--must-use", *flags, path, "-o", image, status=2)
+        assert not image.exists()
+
+    # Deliberately reverse the generic handler in result-paths and use
+    # familiar names for a returning function and a pure callback.
+    groups(compiler, path, [
+        "fn stop()->unit needs{native}{}",
+        "fn harmless(r:result)->unit needs{native}{stop();use(r)}",
+        "fn shadow(r:result,process_exit:fn(u64)->unit)->unit{process_exit(1);use(r)}",
+        "fn requirePass<T,E>(v:result<T,E>)->unit needs{native}{"
+        "match v{err(e){}ok(x){process_exit(9)}}}",
+        "fn issue(b:bool)->result<bool,bytes>{if b{err(\"no\")}else{ok(true)}}",
+        "fn safe(r:result)->unit needs{native}{requirePass(issue(true));use(r)}",
+        "fn bad(@r:result)->unit needs{native}{requirePass(issue(false));use(r)}",
+        "fn inverted(@r:result)->unit needs{native}{let v=ok(1);requirePass(v);use(r)}",
+        "fn allowed(r:result)->unit needs{native}{let v=err(1);requirePass(v);use(r)}",
+        "fn signedOff(@r:result,b:bool)->unit needs{native}{requirePass(issue(b));use(r)}",
+        "fn after()->unit needs{native}{requirePass(issue(false));let dead=fetch();}",
+        "fn possible(b:bool)->unit needs{native}{requirePass(issue(b));let @live=fetch();}",
+        "fn skip()->unit needs{native}{if false{process_exit(1)};for i in range(0){process_exit(2)}}",
+        "fn stays(r:result)->unit needs{native}{skip();use(r)}",
+        "fn fail()->u64 needs{native}{fault(\"stop\",0)}",
+        "fn unused(@r:result)->unit needs{native}{let ignored=fail();use(r)}",
+        "fn both(b:bool)->unit needs{native}{if b{process_exit(4)}else{let x=fail();}}",
+        "fn never(b:bool)->unit needs{native}{both(b);let dead=fetch();}",
+        "fn bail(v:option<u64>)->unit needs{native}{match v{some(x){}none{process_exit(2)}}}",
+        "fn optionGood(r:result)->unit needs{native}{bail(some(1));use(r)}",
+        "fn optionBad(@r:result)->unit needs{native}{bail(none);use(r)}",
+    ])
+
+    # The selected argument's two paths survive nested calls. A later
+    # argument may read the binding or exit before the outer call.
+    params = ",".join(f"x{i}:u64" for i in range(15))
+    groups(compiler, path, [
+        "fn finish(n:u64,b:bool,t:bool)->unit needs{native}{if b{process_exit(n)}}",
+        "fn prior(r:result)->unit needs{native}{finish(1,true,valid(r))}",
+        "fn nested(@r:result)->unit needs{native}{finish(1,true,valid(err(2)));use(r)}",
+        "fn other(r:result)->unit needs{native}{finish(1,false,valid(ok(2)));use(r)}",
+        "fn split(r:result,b:bool)->unit needs{native}{"
+        "finish(1,if b{use(r);true}else{false},false);use(r)}",
+        "fn rejected(@r:result,b:bool)->unit needs{native}{"
+        "finish(1,if b{true}else{use(r);false},false);use(r)}",
+        "fn via(b:bool)->unit needs{native}{finish(1,!b,false)}",
+        "fn live(r:result)->unit needs{native}{via(true);use(r)}",
+        "fn dead(@r:result)->unit needs{native}{via(false);use(r)}",
+        "fn resultExit(p:result)->result needs{native}{let x=try p;process_exit(x);ok(x)}",
+        "fn attempt(r:result)->unit needs{native}{use(resultExit(err(1)));use(r)}",
+        "fn abandoned(@r:result)->unit needs{native}{use(resultExit(ok(1)));use(r)}",
+        f"fn wide({params},b:bool)->unit needs{{native}}{{if b{{process_exit(1)}}}}",
+        "fn last(@r:result)->unit needs{native}{wide(" + "0," * 15 + "true);use(r)}",
+        "fn calm(r:result)->unit needs{native}{wide(" + "0," * 15 + "false);use(r)}",
+    ])
+
+    # A conditional handler can terminate only on its selected tag.
+    # Its bypass must still reach any subsequent binding.
+    groups(compiler, path, [
+        "fn good(n:u64,s:u64)->result{ok(s)}",
+        "fn bad(n:u64,s:u64)->result{err(n)}",
+        "fn stop(n:u64,s:u64)->result needs{native}{process_exit(s);ok(n)}",
+        "fn pass(r:result)->unit needs{native}{use(run(recover(defer(good,1),stop),2));use(r)}",
+        "fn fail(r:result)->unit needs{native}{use(run(and_then(defer(bad,1),stop),2));use(r)}",
+        "fn choose(n:u64,b:bool)->result{if b{ok(n)}else{err(n)}}",
+        "fn halt(n:u64,b:bool)->result needs{native}{process_exit(n);ok(n)}",
+        "fn bypass(b:bool)->unit needs{native}{use(run(recover(defer(choose,1),halt),b));let @x=ok(1);}",
+    ])
 
 
 def slots(compiler, path):
@@ -583,10 +669,11 @@ if __name__ == "__main__":
             direct_tags(compiler, tmp, host, targets)
             enum_aliases(compiler, tmp / "aliases.oil")
             branches(compiler, tmp / "cases.oil")
+            exit_summaries(compiler, tmp / "exits.oil")
             slots(compiler, tmp / "cases.oil")
             diagnostics(compiler, tmp, targets)
             combined(compiler, tmp / "combined.oil")
             corpus(compiler)
             compare_images(compiler, tmp, host, targets, images)
-            print(f"{host} passed must-use diagnostics, 256 branch combinations, 96 local outcomes, slot limits, "
+            print(f"{host} passed must-use diagnostics, call exits, 256 branch combinations, 96 local outcomes, slot limits, "
                   "192 enum outcomes, 128 alias cases, corpus and byte-identical builds with maps")

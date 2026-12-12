@@ -26,6 +26,11 @@ fn quote(n:u64,live:bool)->result<u64,bytes>{if live{ok(n)}else{err("seed")}}
 fn advance(i:u64)->result<bool,bytes>{if i==0{ok(true)}else{err("later")}}
 fn pair<A,B,E>(a:result<A,E>,b:result<B,E>)->result<u64,E>{match a{ok(x){}err(e){}};let y=try b;ok(3)}
 fn requirePass<T,E>(v:result<T,E>)->unit needs{native}{match v{ok(x){}err(e){process_exit(23)}}}
+fn stop()->unit needs{native}{process_exit(23)}
+fn maybeStop(cancel:bool)->unit needs{native}{if cancel{stop()}}
+fn faultCode()->u64 needs{native}{fault_status("stop",5,23)}
+fn stopService(n:u64,b:bool)->result needs{native}{stop();ok(n)}
+fn choose(n:u64,b:bool)->result{if b{ok(n)}else{err(n)}}
 fn show(v:result)->unit needs{stdout}{match v{ok(n){write("=");print(n)}err(e){write("!");print(e)}}}
 """
 
@@ -230,8 +235,8 @@ def reachability():
 def exits():
     # Left-to-right argument evaluation can read a result even when the
     # callee is never entered. A binding after the exit never comes alive.
-    for stop, before, binding in product(('process_exit(23)', 'let n=fault_status("stop",5,23)'),
-                                         BITS, ("parameter", "return")):
+    stops = ('process_exit(23)', 'let n=fault_status("stop",5,23)', 'stop()', 'let n=faultCode()')
+    for stop, before, binding in product(stops, BITS, ("parameter", "return")):
         arg = f'if true{{write("x");{stop};start(false)}}else{{start(true)}}'
         value = "forward(ticket)" if binding == "parameter" else "start(true)"
         args = f"{value},{arg}" if before else f"{arg},{value}"
@@ -244,6 +249,37 @@ def exits():
             body = f"let @ticket=pair({args});" + BIND + "ok(0)"
         yield case(params, body, [(sample, trace + "x")], status=23,
                    stderr="stop 5\n" if "fault" in stop else "")
+
+
+def callees():
+    # Both formerly isolated probes must agree, including the positive
+    # neighbors in controls(). Stopping calls are run one per process.
+    param = "@ticket:result<bytes,bool>"
+    yield case(param, BIND + "let known:result<bool,u64>=ok(true);let x=try relay(relay(known));"
+               "touch(ticket);ok(1)", [(f"issue({boolean(b)})", "BR=1") for b in BITS])
+    for call in [
+        "requirePass(issue(false))",
+        "stop()",
+        "maybeStop(true)",
+        "let _discard_attempt=run(defer(stopService,7),true)",
+        "let _discard_attempt=run(and_then(defer(choose,7),stopService),true)",
+        "let _discard_attempt=run(recover(defer(choose,7),stopService),false)",
+    ]:
+        for read in BITS:
+            before, after = actions((read, not read))
+            yield case(param, BIND + before + call + ";" + after + "ok(1)",
+                       [("issue(false)", "B" + "R" * read)], status=23)
+
+    # Unknown input can reach either exit. A fresh binding after the
+    # call still needs a read when the helper returns normally.
+    yield case(param + ",cancel:bool", BIND + "maybeStop(cancel);touch(ticket);ok(1)",
+               [("issue(false),true", "B")], status=23)
+    yield case("cancel:bool", "maybeStop(cancel);let @ticket=issue(false);" + BIND + "ok(1)",
+               [("false", "B=1")])
+    yield case("", 'write("x");maybeStop(true);let @ticket=issue(false);' + BIND + "ok(1)",
+               [("", "x")], status=23)
+    for dead in ["maybeStop(false)", "if false{stop()}", "let plan=defer(stopService,7)"]:
+        yield case(param, BIND + dead + ";touch(ticket);ok(1)", [("issue(false)", "BR=1")])
 
 
 def controls():
@@ -271,7 +307,7 @@ def controls():
                [("issue(false)", "B")], status=23)
 
 
-FAMILIES = (chains, handoffs, guards, folds, loops, reachability, exits, controls)
+FAMILIES = (chains, handoffs, guards, folds, loops, reachability, exits, callees, controls)
 
 
 def limits():
@@ -280,13 +316,8 @@ def limits():
     samples = [(f"issue({boolean(live)})", "BR=1") for live in BITS]
     param = "@ticket:result<bytes,bool>"
     for name, body in [
-        ("generic call", "let known:result<bool,u64>=ok(true);let x=try relay(relay(known));touch(ticket);"),
         ("guard payload", "match Route.Sale(true){Route.Sale(x) if x{touch(ticket)} _{}};"),
         ("fold outcome", "let paid=fold i in range(2) with b=true{b};if paid{touch(ticket)};"),
         ("loop index", "for i in range(2){if i==1{touch(ticket)}};"),
     ]:
         yield name, "extra rejection", case(param, BIND + body + "ok(1)", samples)
-
-    # An opaque call may terminate the process before the visible read.
-    yield "callee exit", "missed drop", case(
-        param, BIND + "requirePass(issue(false));touch(ticket);ok(1)", [("issue(false)", "B")], status=23)

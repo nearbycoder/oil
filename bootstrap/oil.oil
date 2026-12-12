@@ -10,13 +10,14 @@
 // failed name buckets 1714688..1718783, borrow state 1718784..1718787,
 // last integer token and value 1718790..1718791, direct field bounds 1718792,
 // must-use state 1718800..1718803, driver options 1718804..1718806,
-// current enum tag 1718807,
+// current enum tag 1718807, summary parameter, alternate path bit
+// and abrupt paths 1718808..1718810,
 // guard paths 1718820..1719331, slot bits 1719332..1719395,
 // constant initials 1719400..1719527, known local outcomes 1719528..1719591,
 // reachable build flag, retained count and forward edge flag 1719601..1719603,
 // locals 1720000..1720447, pending enum guard branches 1720448..1720959,
 // frames 1721000..1729999, plans 1730000..1927199,
-// call loans 1927200..1928735, arm paths 1928736..1929247,
+// call loans 1927200..1928735, arm or argument paths 1928736..1929759,
 // code scratch 1930000..1999999,
 // ELF 2000000..4097151, range signatures 4097152..4113535, range pairs
 // 4113536..4129919, imports 4130000..4159115, ordered bodies
@@ -771,8 +772,9 @@ fn name_bucket(name: u64) -> u64 needs { native } {
 // Descriptors contain name token, address, packed parameter types, result,
 // required effects, packed arity and the next descriptor in the same bucket.
 // Arity uses one byte for arguments, seven bits for extra slots and
-// bit 15 for callback dependencies. Bits 16..47 identify a forwarded
-// arithmetic token and 48..63 mark parameters reaching a returned view.
+// bit 15 for callback dependencies. Bits 16..36 identify a forwarded
+// arithmetic token, 37..47 summarize must-use paths and 48..63 mark
+// parameters reaching a returned view.
 fn fnbase(id: u64) -> u64 {
     wrap_add(1600000, wrap_mul(id, 7))
 }
@@ -1451,8 +1453,8 @@ fn is_result(t: u64) -> bool {
     t == 5 || (t >= 512 && t < 262144)
 }
 
-// Optional, intraprocedural must-use check. Bit zero means reachable, and
-// bit i+1 means the result at local i still needs a read on some path.
+// Optional must-use check. Bit zero marks reachability, and bit i+1
+// means the result at local i still needs a read on some path.
 // Every result occupies at least two slots, so slot 63 never needs a bit.
 // Cells 1718801 and 1718802 keep true/ok/some and false/err/none paths
 // separate through expressions. Cell 1718803 holds a dropped name token.
@@ -1479,6 +1481,28 @@ fn known_path(yes: bool) -> unit needs { native } {
 
 fn result_bit(slot: u64) -> u64 needs { native } {
     getn(1719332, slot)
+}
+
+// Split reachability by the first boolean, result or option parameter.
+// Bit zero tracks true/ok/some. For false/err/none borrow the bit of the
+// boolean itself or of the first anonymous parameter word. Neither can
+// hold a result binding, even with 16 parameters and 64 occupied slots.
+fn split_parameter(n: u64) -> unit needs { native } {
+    for i in range(n) {
+        let t = getn(variable(i), 1);
+        if cell(1718808) == 0 && (t == 2 || is_result(t) || is_option(t)) {
+            set(1718808, add(i, 1));
+            set(1718809, result_bit(if t == 2 { i } else { n }));
+            both_paths(pending() | cell(1718809))
+        }
+    }
+}
+
+// Keep all pending reads on a possible path. Only reachability is
+// partitioned by parameter value, so joined obligations stay conservative.
+fn parameter_paths(mask: u64, bit: u64) -> u64 needs { native } {
+    let other = if bit == 1 { cell(1718809) } else { 1 };
+    if (mask & bit) == 0 { 0 } else { mask & (18446744073709551615 ^ other) }
 }
 
 fn intentional_discard(name: u64) -> bool needs { native } {
@@ -1513,24 +1537,65 @@ fn read_outcome(v: u64, ty: u64) -> unit needs { native } {
     let slot = sub(v, 1720000) / 7;
     let tag = getn(1719528, slot);
     let used = if is_result(ty) { result_bit(slot) } else { 0 };
-    both_paths(pending() & (18446744073709551615 ^ used));
-    if is_enum(ty) { set(1718807, tag) } else { if tag != 0 { known_path(tag == 1) } }
+    let mask = pending() & (18446744073709551615 ^ used);
+    if add(slot, 1) == cell(1718808) {
+        paths(parameter_paths(mask, 1), parameter_paths(mask, cell(1718809)))
+    } else {
+        both_paths(mask);
+        if is_enum(ty) { set(1718807, tag) } else { if tag != 0 { known_path(tag == 1) } }
+    }
 }
 
 // Report only after the body passes type checking. Keep its first dropped
 // name even if that path exits early or the local slot is later reused.
 fn leave_results(first: u64, mask: u64) -> u64 needs { native } {
     let outer = if first >= 63 { 18446744073709551615 } else { sub(result_bit(first), 1) };
-    if mask > outer {
+    let drops = mask & (18446744073709551615 ^ cell(1718809));
+    if drops > outer {
         for i in range(sub(cell(7), first)) {
             let slot = add(first, i);
-            if (mask & result_bit(slot)) != 0 {
+            if (drops & result_bit(slot)) != 0 {
                 let name = cell(variable(slot));
                 if cell(1718803) == 0 || name < cell(1718803) { set(1718803, name) }
             }
         }
     };
     mask & outer
+}
+
+// Each pair of bits names the parameter outcomes that can reach a
+// true/ok/some return, a false/err/none return, or an explicit exit.
+// The high five bits identify the argument, one-based. Without a split
+// only the low bit of each pair is used.
+fn input_tags(mask: u64) -> u64 needs { native } {
+    (mask & 1) | if (mask & cell(1718809)) != 0 { 2 } else { 0 }
+}
+
+fn body_summary() -> u64 needs { native } {
+    let normal = input_tags(cell(1718801)) | mul(input_tags(cell(1718802)), 4);
+    normal | mul(cell(1718810), 16) | mul(cell(1718808), 64)
+}
+
+fn call_summary(d: u64) -> u64 needs { native } {
+    if d < fnbase(cell(29)) {
+        let name = cell(d);
+        if is_at(name, "process_exit") || is_at(name, "fault") || is_at(name, "fault_status") {
+            16
+        } else { 5 }
+    } else { (getn(d, 5) / 137438953472) & 2047 }
+}
+
+fn select_paths(tags: u64, yes: u64, no: u64) -> u64 {
+    (if (tags & 1) != 0 { yes } else { 0 }) | if (tags & 2) != 0 { no } else { 0 }
+}
+
+fn apply_summary(summary: u64, yes: u64, no: u64) -> unit needs { native } {
+    let abrupt = select_paths(summary / 16, yes, no);
+    if abrupt != 0 {
+        let abandoned = leave_results(0, abrupt);
+        set(1718810, cell(1718810) | input_tags(abrupt))
+    };
+    paths(select_paths(summary, yes, no), select_paths(summary / 4, yes, no))
 }
 
 // 16 marks the option type constructor in annotations. IDs 17..19
@@ -2342,6 +2407,22 @@ fn arm_path() -> u64 needs { native } {
     add(1928736, sub(cell(8), 1721016) / 16)
 }
 
+// A call and a branch never share a continuation. Save both masks of
+// the selected argument there until every later argument has executed.
+// Later arguments can discharge a read or eliminate a path entirely.
+fn argument_paths(saved: u64) -> u64 needs { native } {
+    let remaining = saved & pending();
+    if input_tags(remaining) == 0 { 0 } else { remaining }
+}
+
+fn invoke_paths(d: u64) -> unit needs { native } {
+    let summary = call_summary(d);
+    if summary < 64 { apply_summary(summary, pending(), 0) } else {
+        let p = arm_path();
+        apply_summary(summary, argument_paths(cell(p)), argument_paths(getn(p, 512)))
+    }
+}
+
 // An enum has one pending mask, leaving slot 14 for the tag. Other
 // types keep the two masks for their separate outcomes.
 fn save_arm() -> unit needs { native } {
@@ -2579,7 +2660,9 @@ fn skip_tag(on_error: bool) -> u64 needs { native, args, stdout } {
 
 fn call_handler(d: u64) -> unit needs { native, args, stdout } {
     jump(getn(d, 1), true);
-    if d < fnbase(cell(29)) { unpack_host_result() }
+    if d < fnbase(cell(29)) { unpack_host_result() };
+    // Service values are opaque. Only run invokes the stored handlers.
+    if must_use() { apply_summary(call_summary(d), pending(), pending()) }
 }
 
 fn perform(base: u64) -> unit needs { native, args, stdout } {
@@ -2588,6 +2671,7 @@ fn perform(base: u64) -> unit needs { native, args, stdout } {
     let caps = getn(base, 2);
     must((cell(10) & caps) == caps, "missing effect for run");
     push_value();
+    result_type(plan_result(base));
     call_handler(getn(base, 3));
     for i in range(sub(cell(base), 1)) {
         let offset = add(5, mul(2, i));
@@ -2605,11 +2689,14 @@ fn perform(base: u64) -> unit needs { native, args, stdout } {
                 emit(mul(slot, 8))
             }
         };
+        let skipped = if on_error { 1718801 } else { 1718802 };
+        let saved = cell(skipped);
+        if must_use() { set(skipped, 0) };
         call_handler(getn(base, offset));
+        if must_use() { set(skipped, cell(skipped) | saved) };
         resolve(bypass)
     };
-    discard(add(services, words));
-    result_type(plan_result(base))
+    discard(add(services, words))
 }
 
 fn special_call(t: u64) -> unit needs { native, args, stdout } {
@@ -3028,7 +3115,14 @@ fn header() -> unit needs { native, args, stdout } {
     set(1718785, 0);
     set(1718786, 0);
     set(1718787, 0);
-    if must_use() { both_paths(1); set(1718803, 0); set(1718807, 0) };
+    if must_use() {
+        both_paths(1);
+        set(1718803, 0);
+        set(1718807, 0);
+        set(1718808, 0);
+        set(1718809, 0);
+        set(1718810, 0)
+    };
     set(73, 1);
     set(99, 0);
     set(124, 0); // Callback parameters in this header.
@@ -3092,6 +3186,7 @@ fn header() -> unit needs { native, args, stdout } {
     // The 16-word budget counts record fields but excludes result and option tags.
     must(words <= add(16, cell(99)), "too many argument slots");
     if words > n { reserve_slots(sub(words, n)) };
+    if must_use() { split_parameter(n) };
     if c == 109 && is_at(name, "main") {
         must(n == 0 && ret == 4 && !exported, "expected fn main() -> unit");
         set(11, pc())
@@ -4300,11 +4395,7 @@ fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout 
         set(1718785, getn(call_loans(), 2))
     };
     if cell(9) == 5 && d < fnbase(cell(29)) { unpack_host_result() };
-    if must_use() && d < fnbase(cell(29)) &&
-        (is_at(f(2), "process_exit") || is_at(f(2), "fault") || is_at(f(2), "fault_status")) {
-        let abandoned = leave_results(0, pending());
-        both_paths(0)
-    };
+    if must_use() { invoke_paths(d) };
     if cell(72) != 0 {
         let index = (range_signature(d) / 4294967296) & 65535;
         if index != 0 {
@@ -4322,7 +4413,7 @@ fn emit_known(d: u64, slots: u64, at: u64) -> unit needs { native, args, stdout 
 fn invoke_known(d: u64) -> unit needs { native, args, stdout } {
     let at = wrap_sub(pos(f(2)), 10000);
     if d == 0 { reject_body("unknown function", at) } else {
-        let slots = getn(d, 5) & 281474976710655;
+        let slots = getn(d, 5) & 137438953471;
         if (slots & 255) != f(4) {
             if cell(111) != 0 { call_detail(d, f(4), 0) };
             reject_body("invalid arguments", at)
@@ -4680,6 +4771,10 @@ fn argument(p: u64, record_type: u64) -> unit needs { native, args, stdout } {
     let t = cell(9);
     if n >= 16 || t == 4 || (t > 9 && is_plan(t)) { argument_error("invalid argument", offset()) };
     if record_type != 0 { constructor_argument() } else {
+        if must_use() && f(14) >= fnbase(cell(29)) && call_summary(f(14)) / 64 == add(n, 1) {
+            set(arm_path(), cell(1718801));
+            put(arm_path(), 512, cell(1718802))
+        };
         if cell(1718785) != 0 {
             let d = f(14);
             if d != 0 {
@@ -5471,7 +5566,9 @@ fn finish_body() -> unit needs { native, args, stdout } {
             let tag = if params == 11 && ret == 1 { forwarded_arithmetic(cell(wrap_add(root, 8))) } else { 0 };
             // end_block has dropped every root except formal parameters.
             let returned = mul(cell(1718785), 281474976710656);
-            register(name, cell(wrap_add(root, 2)), params, ret, cell(10), slots | cell(125) | wrap_mul(tag, 65536) | returned);
+            let summary = if must_use() { mul(body_summary(), 137438953472) } else { 0 };
+            register(name, cell(wrap_add(root, 2)), params, ret, cell(10),
+                slots | cell(125) | wrap_mul(tag, 65536) | summary | returned);
             let done = put_cell(8, 0);
         } }
     }

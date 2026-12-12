@@ -11,7 +11,7 @@ The default run builds a temporary compiler from [oil.oil](../../oil.oil)
 using the host seed. An optional directory argument selects existing stages
 named `oil-linux-x64` and `oil-linux-arm64`. Set `QEMU_AARCH64` on x64 or
 `QEMU_X86_64` on ARM64 to a user-mode emulator to run both compilers and
-their respective programs. The default run reports five isolated probes
+their respective programs. The default run reports three isolated probes
 separately. **`--exact` exits 1 on the current compiler** and prints reduced
 Oil programs for the outstanding discrepancies.
 
@@ -50,8 +50,8 @@ loops or recovery policies are inferred.
 
 ## Required agreement
 
-At `b1a49514` the following counts matched on Linux x64 and QEMU ARM64.
-Each row counts distinct function bodies. The 8,188 invocations per host
+The following counts matched on Linux x64 and QEMU ARM64.
+Each row counts distinct function bodies. The 8,216 invocations per host
 exclude the separate limitation probes and reduction attempts.
 
 | Family | Accepted | Dropped | What varies |
@@ -62,9 +62,10 @@ exclude the separate limitation probes and reduction attempts.
 | Folds | 36 | 12 | Empty, fixed and bounded ranges, inner loop jumps, failure only on the second visit |
 | Loops | 12 | 52 | Jumps from guards and bodies, fresh locals and re-evaluation of a bounded `while` counter |
 | Reachability | 16 | 16 | Dead read versus dead declaration, each paired with a reachable action |
-| Exits | 6 | 2 | Argument order around `process_exit` and `fault_status`, including an abandoned initializer |
-| Controls | 6 | 6 | Passing and failing neighbors of the five probes below |
-| **Total** | **173** | **227** | **400 functions** |
+| Exits | 12 | 4 | Argument order around direct and wrapped `process_exit` and `fault_status`, including an abandoned initializer |
+| Callees | 11 | 8 | Generic result forwarding, unconditional and possible exits, fresh bindings, dead calls and deferred handlers |
+| Controls | 6 | 6 | Passing and failing neighbors of the original five probes |
+| **Total** | **190** | **237** | **427 functions** |
 
 The runner checks each batch with and without the trace writes. Ordinary
 checking and `--strict-borrows` must pass. Adding `--must-use` to either
@@ -80,26 +81,17 @@ guard type and jump crossing a fold. A bare result statement after a
 failed `try` already fails ordinary checking with `unused expression`.
 With `--must-use` the diagnostic moves to the discarded expression.
 
-## Isolated limitations and reduction
+## Calls that can exit
 
-Only these five probes may disagree in the default run. An exact match
-also passes, so improvements can remove individual discrepancies. A
-different error, location or direction, a change between modes, or any
-unexpected execution fails the run. The controls in the table must agree
-even when the corresponding probe still differs.
+Two former probes now require agreement. A known success passed through
+two generic identity calls still reaches the read after `try`. A generic
+handler called with `requirePass(issue(false))` receives `err` and exits
+with status 23 and trace `B` before the only read. The companion
+`requirePass(issue(true))` returns, producing `BR=1`.
 
-| Probe | Observed at `b1a49514` | Runtime evidence |
-| --- | --- | --- |
-| Generic identity | Extra rejection | `try relay(known)` receives a known success unchanged. Both ticket tags reach the read. |
-| Guard payload | Extra rejection | `Route.Sale(true)` binds a true payload. The guarded arm always reads. |
-| Fold outcome | Extra rejection | A nonempty fold preserves its initial true value on every visit. |
-| Loop index | Extra rejection | `range(2)` visits index 1, where the only read occurs. |
-| Exit in a callee | Missed drop | A generic handler receives `err` and exits with status 23 and trace `B` before the only read. |
-
-The [checker](../must-use/) reasons within one function. In particular,
-moving the exit into a helper can hide a real drop. Even the following smaller
-reproducer passes `--must-use` at the revision above. Replacing `stop()`
-in `submit` with `process_exit(23)` makes the checker reject `ticket`.
+In this smaller example the [checker](../must-use/) reports
+`discarded-result` at `ticket`, just as it does with a direct
+`process_exit(23)` in place of `stop()`.
 
 ```oil
 fn stop()->unit needs{native}{process_exit(23)}
@@ -109,6 +101,20 @@ fn submit(ticket:result)->unit needs{native}{
 }
 fn main()->unit needs{native}{submit(err(7))}
 ```
+
+## Isolated limitations and reduction
+
+Only these three probes may disagree in the default run. An exact match
+also passes, so improvements can remove individual discrepancies. A
+different error, location or direction, a change between modes, or any
+unexpected execution fails the run. The controls in the table must agree
+even when the corresponding probe still differs.
+
+| Probe | Observed | Runtime evidence |
+| --- | --- | --- |
+| Guard payload | Extra rejection | `Route.Sale(true)` binds a true payload. The guarded arm always reads. |
+| Fold outcome | Extra rejection | A nonempty fold preserves its initial true value on every visit. |
+| Loop index | Extra rejection | `range(2)` visits index 1, where the only read occurs. |
 
 On a path disagreement the runner isolates the function, removes unused
 helpers and tries to keep a single failing input for a missed drop or
