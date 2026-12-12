@@ -311,9 +311,16 @@ fn nominal_declaration() -> unit needs { native } {
             if words > get(t, 2) { put(t, 2, words) }
         } else {
             need(":");
-            must(at_word("u64") || at_word("i64") || at_word("bool") ||
+            must(at_word("u64") || at_word("i64") || at_word("bool") || at_word("option") ||
                  narrow_limit() != max_u64(), "expected scalar field");
-            put(f, 1, type_name(add(f, 2)))
+            let field_type = type_name(add(f, 2));
+            let start = get(t, 4);
+            let words = add(start, width(field_type));
+            require(words <= 8, "too many record words", pos(label));
+            put(f, 1, start);
+            put(t, add(8, start), field_type);
+            if is_option(field_type) { put(t, add(9, start), 126) };
+            put(t, 4, words)
         };
         put(t, 3, add(i, 1));
         if !at_word(end) { need(",") }
@@ -348,7 +355,8 @@ fn local_slot(b: u64, i: u64) -> u64 needs { native } { get(b, add(4, i)) }
 // A direct field guard belongs to one live binding, never the shared
 // record descriptor. Reset both endpoints whenever its slot is reused.
 fn field_bounds(b: u64, i: u64) -> u64 needs { native } {
-    add(315000, mul(local_slot(b, i), 2))
+    let slot = parameter_slot(get(b, 1), i);
+    add(315000, mul(local_slot(b, slot), 2))
 }
 
 fn lookup(name: u64) -> u64 needs { native } {
@@ -418,8 +426,10 @@ fn bind(name: u64) -> u64 needs { native } {
     put(b, 2, cell(9));
     put(b, 3, cell(10));
     for i in range(width(t)) {
-        put(b, add(4, i), reserve(if i == 0 { t } else { component(t, i) }));
-        if is_record(t) {
+        put(b, add(4, i), reserve(if i == 0 { t } else { component(t, i) }))
+    };
+    if is_record(t) {
+        for i in range(get(t, 3)) {
             let bounds = field_bounds(b, i);
             let f = member(t, i);
             set(bounds, get(f, 2));
@@ -1605,16 +1615,33 @@ fn record_argument(d: u64, i: u64) -> u64 needs { native } {
         let name = ident();
         need(":");
         let index = member_index(d, name);
-        require(index < width(d), "unknown field", pos(name));
+        require(index < get(d, 3), "unknown field", pos(name));
         require(!has_field(order, i, index), "duplicate field", pos(name));
         index
     } else { i }
 }
 
-fn save_field(d: u64, index: u64) -> unit needs { native } {
-    let slot = reserve(component(d, index));
-    put(35, index, slot);
-    emit(33); unsigned(slot)
+// Pop a whole field in stack order. Index the temporary slots by word
+// so reloading in declaration order also restores each tag before its payload.
+fn pop_field(d: u64, index: u64, discard: bool) -> unit needs { native } {
+    let start = parameter_slot(d, index);
+    let end = parameter_slot(d, add(index, 1));
+    for j in range(sub(end, start)) {
+        if discard { emit(26) } else {
+            let i = sub(sub(end, 1), j);
+            let slot = reserve(component(d, i));
+            put(35, i, slot);
+            emit(33); unsigned(slot)
+        }
+    }
+}
+
+fn reload_fields(start: u64, end: u64) -> unit needs { native } {
+    for i in range(sub(end, start)) {
+        let slot = get(35, add(start, i));
+        emit(32); unsigned(slot);
+        release_local(slot)
+    }
 }
 
 // Leave the correctly ordered prefix on the stack. Save the remaining
@@ -1624,13 +1651,9 @@ fn arrange_fields(d: u64, order: u64, count: u64) -> unit needs { native } {
         if i == n && get(order, i) == i { add(n, 1) } else { n }
     };
     for i in range(sub(count, prefix)) {
-        save_field(d, get(order, sub(sub(count, 1), i)))
+        pop_field(d, get(order, sub(sub(count, 1), i)), false)
     };
-    for i in range(sub(width(d), prefix)) {
-        let slot = get(35, add(prefix, i));
-        emit(32); unsigned(slot);
-        release_local(slot)
-    }
+    reload_fields(parameter_slot(d, prefix), width(d))
 }
 
 fn finish_update() -> unit needs { native } {
@@ -1644,10 +1667,10 @@ fn finish_update() -> unit needs { native } {
     let count = field(3);
     if count != 0 {
         let order = field(9);
-        let n = width(d);
+        let n = get(d, 3);
         for i in range(n) {
             let index = sub(sub(n, 1), i);
-            if has_field(order, count, index) { emit(26) } else { save_field(d, index) }
+            pop_field(d, index, has_field(order, count, index))
         };
         arrange_fields(d, order, count)
     };
@@ -1740,19 +1763,21 @@ fn call(name: u64) -> unit needs { native } {
 }
 
 fn argument_mismatch(expected: u64) -> unit needs { native } {
-    if expected == SIGNED || cell(8) == SIGNED {
-        if is_record(field(2)) {
-            require(false, "record field type mismatch", field(6))
-        } else { if expected == SIGNED {
+    let signed = expected == SIGNED || cell(8) == SIGNED;
+    let optional = is_option(expected) || is_option(cell(8));
+    if is_record(field(2)) && (signed || is_option(expected)) {
+        require(false, "record field type mismatch", field(6))
+    } else { if signed {
+        if expected == SIGNED {
             require(false, "expected i64 argument", field(6))
-        } else { require(false, "invalid arguments", pos(field(10))) } }
+        } else { require(false, "invalid arguments", pos(field(10))) }
     } else {
-        require(false, if is_option(expected) || is_option(cell(8)) {
+        require(false, if optional {
             "option argument mismatch"
         } else { if is_result(expected) || is_result(cell(8)) {
             "result argument mismatch"
         } else { "argument type mismatch" } }, field(6))
-    }
+    } }
 }
 
 fn argument() -> unit needs { native } {
@@ -1926,26 +1951,28 @@ fn project(b: u64) -> unit needs { native } {
     need(".");
     let name = ident();
     let i = member_index(t, name);
-    require(i < width(t), "unknown field", pos(name));
+    require(i < get(t, 3), "unknown field", pos(name));
     must(!at_word("="), "record fields are immutable");
     let f = member(t, i);
-    let scalar = get(f, 1);
+    let start = parameter_slot(t, i);
+    let end = parameter_slot(t, add(i, 1));
+    let field_type = slot_type(t, start);
     if b != 0 {
-        emit(32); unsigned(local_slot(b, i))
+        for j in range(sub(end, start)) {
+            emit(32); unsigned(local_slot(b, add(start, j)))
+        }
     } else {
-        for j in range(sub(width(t), add(i, 1))) { emit(26) };
-        if i != 0 {
-            let temp = reserve(scalar);
-            emit(33); unsigned(temp);
-            for j in range(i) { emit(26) };
-            emit(32); unsigned(temp);
-            release_local(temp)
+        for j in range(sub(width(t), end)) { emit(26) };
+        if start != 0 {
+            pop_field(t, i, false);
+            for j in range(start) { emit(26) };
+            reload_fields(start, end)
         }
     };
-    if integer_type(scalar) {
+    if integer_type(field_type) {
         let bounds = if b == 0 { add(f, 2) } else { field_bounds(b, i) };
-        value(scalar, cell(bounds), get(bounds, 1))
-    } else { unknown(127) }
+        value(field_type, cell(bounds), get(bounds, 1))
+    } else { unknown(field_type) }
 }
 
 fn variant_index(d: u64) -> u64 needs { native } {

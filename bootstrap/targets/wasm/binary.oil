@@ -6,12 +6,15 @@ fn current_fn() -> u64 needs { native } { descriptor(cell(3)) }
 
 // The descriptor address identifies a record or enum. Offset 2 is zero
 // for records and the full tagged width for enums. Offset 3 counts members.
-// Record constructors share the name, arity and effect offsets of functions.
-fn nominal(i: u64) -> u64 { add(275000, mul(i, 40)) }
+// Record constructors share the name, arity, slot count, effects and
+// flattened slot types of functions. The eight member rows follow the
+// slots. Each row holds a name, field slot (variant payload type for
+// enums) and two bounds. An option occupies a tag slot and an i64 slot.
+fn nominal(i: u64) -> u64 { add(275000, mul(i, NOMINAL_SIZE)) }
 fn is_nominal(t: u64) -> bool { t >= nominal(0) && t < nominal(256) }
 fn is_enum(t: u64) -> bool needs { native } { is_nominal(t) && get(t, 2) != 0 }
 fn is_record(t: u64) -> bool needs { native } { is_nominal(t) && get(t, 2) == 0 }
-fn member(t: u64, i: u64) -> u64 { add(t, add(8, mul(i, 4))) }
+fn member(t: u64, i: u64) -> u64 { add(t, add(16, mul(i, 4))) }
 
 // A pair packs two nine-bit IDs. IDs 256..511 identify nominal types.
 // All pairs lie below the nominal descriptors and deferred-plan addresses.
@@ -25,7 +28,7 @@ fn option_payload(t: u64) -> u64 { t & 127 }
 fn is_result_or_option(t: u64) -> bool { is_result(t) || is_option(t) }
 
 fn payload_id(t: u64) -> u64 {
-    if is_nominal(t) { add(256, sub(t, nominal(0)) / 40) } else { t }
+    if is_nominal(t) { add(256, sub(t, nominal(0)) / NOMINAL_SIZE) } else { t }
 }
 
 fn result_pair(success: u64, error: u64) -> u64 {
@@ -42,7 +45,7 @@ fn payload_type(t: u64, success: bool) -> u64 {
 }
 
 fn value_width(t: u64) -> u64 needs { native } {
-    if is_nominal(t) { get(t, if is_enum(t) { 2 } else { 3 }) } else {
+    if is_nominal(t) { get(t, if is_enum(t) { 2 } else { 4 }) } else {
         if t == 64 { 0 } else { 1 }
     }
 }
@@ -55,29 +58,34 @@ fn width(t: u64) -> u64 needs { native } {
     } else { if is_option(t) { 2 } else { value_width(t) } }
 }
 
-// The first physical slot retains the Oil type for argument checking.
-// Tagged types start with an i32 tag followed by i64 payload words.
+fn slot_type(d: u64, i: u64) -> u64 needs { native } {
+    get(d, add(8, i))
+}
+
+// The first physical slot of each argument retains its Oil type.
+// In a record an i32 tag can start at any field boundary. Other tagged
+// values have a single i32 tag followed by raw i64 payload words.
 fn component(t: u64, i: u64) -> u64 needs { native } {
-    let scalar = if is_record(t) { get(member(t, i), 1) } else { t };
-    if scalar == 127 || (i == 0 && (is_result_or_option(t) || is_enum(t))) { 127 } else { 126 }
+    let part = if is_record(t) { slot_type(t, i) } else { if i == 0 { t } else { 126 } };
+    if part == 127 || is_result_or_option(part) || is_enum(part) { 127 } else { 126 }
 }
 
 fn wasm_type(t: u64) -> u64 needs { native } {
     if t == 64 { 64 } else { component(t, 0) }
 }
 
-fn slot_type(d: u64, i: u64) -> u64 needs { native } {
-    get(d, add(8, i))
-}
-
 fn parameter_slot(d: u64, i: u64) -> u64 needs { native } {
-    fold j in range(i) with slot = 0 {
-        add(slot, width(slot_type(d, slot)))
+    if is_record(d) {
+        if i == get(d, 3) { get(d, 4) } else { get(member(d, i), 1) }
+    } else {
+        fold j in range(i) with slot = 0 {
+            add(slot, width(slot_type(d, slot)))
+        }
     }
 }
 
 fn parameter_type(d: u64, i: u64) -> u64 needs { native } {
-    if is_record(d) { get(member(d, i), 1) } else { slot_type(d, parameter_slot(d, i)) }
+    slot_type(d, parameter_slot(d, i))
 }
 
 fn select_buffer(start: u64, limit: u64) -> unit needs { native } {

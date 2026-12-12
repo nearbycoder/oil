@@ -154,9 +154,10 @@ those contexts. See [the bounded example](loop-control.oil).
 
 Declare records before functions in each file. A caller can precede the
 file that defines the record or a private helper. Both modes support up
-to 256 records and enums combined. Records have one to eight uniquely
-named integer or `bool` fields. Record names start with an uppercase ASCII
-letter.
+to 256 records and enums combined. Record names start with an uppercase
+ASCII letter. A record needs at least one field, unique field names and
+at most eight words. An integer or `bool` uses one word. An `option<u64>`,
+`option<bool>` or `option<bytes>` uses two, including when absent.
 
 ```oil
 record Header(channel: u8[1..=15], size: u8);
@@ -179,6 +180,25 @@ comma. The checker verifies each expression against the type and inclusive
 bounds of its field. Mixing forms, repeating a label or naming an unknown
 field is an error.
 
+An option field supplies the type for `none` in positional arguments,
+labeled arguments and updates. Read the field with `.` and match it like
+any other [option](#scalar-options).
+
+```oil
+record Item(id: u64, note: option<bytes>, active: option<bool>);
+
+fn reset(item: Item) -> Item {
+    Item(active: some(false), note: none, ..item)
+}
+
+fn title(item: Item) -> bytes {
+    match item.note { some(text) { text } none { "untitled" } }
+}
+```
+
+The [eight-word example](../../tests/portable/record-options.oil) combines
+three options with a signed offset and a bounded divisor.
+
 To update a record, put `..base` last, after any labeled overrides.
 For example, `Header(size: 32, ..header)` keeps `header.channel` and
 leaves `header` unchanged. The base can be any expression of exactly
@@ -198,18 +218,21 @@ different names are distinct types, even if they each have only one field.
 
 Private functions can take and return records. All arms of an `if` or
 `match` can produce the same record type, and a `fold` can carry
-one between iterations. Each field uses one Wasm value in declaration
-order. Multi-field returns and branches require Wasm multi-value support.
-Records require no linear memory. Exported signatures cannot contain
-records, including with `--wide-results`. Nested records, whole-record
-comparisons and record services for deferred handlers are unsupported.
+one between iterations. Record words appear in declaration order, with
+each option's i32 tag immediately before its i64 payload. Multi-word
+returns and branches require Wasm multi-value support. The record itself
+needs no linear memory. A byte string still uses the usual span into
+[byte memory](#byte-strings). Exported signatures cannot contain records,
+including with `--wide-results`. Generic records, bare `bytes` fields,
+nested records, whole-record comparisons and record services for deferred
+handlers are unsupported.
 
 ### Enums
 
 Declare an enum before the functions in its file. Give it one to eight
 distinct variants. Enum and variant names start with an uppercase ASCII
 letter. Each variant carries exactly one `u64`, `bool`, `bytes`, `slice` or
-previously declared record of up to seven fields. Use a record for checked
+previously declared record of up to seven words. Use a record for checked
 field bounds. A variant cannot directly carry a result or another enum.
 
 ```oil
@@ -263,8 +286,9 @@ uses a dynamic fold count and runs with `--runtime`.
 ### Scalar options
 
 Both modes support `option<u64>`, `option<bool>` and `option<bytes>` in
-private signatures, local bindings and folds. Use `some(value)` for a
-present value and bare `none` for absence. The [byte search](../../tests/option/pass/find.oil)
+private signatures, local bindings, record fields and folds. Use
+`some(value)` for a present value and bare `none` for absence.
+The [byte search](../../tests/option/pass/find.oil)
 keeps the first match, including offset zero.
 
 ```oil
@@ -281,33 +305,37 @@ export fn first_or(input: bytes, fallback: u64) -> u64 {
 ```
 
 `some` infers its type from its argument. For `none`, the compiler needs
-an option type from the return signature, a call parameter or an annotated
-local such as `let flag: option<bool> = none;`. That type flows through
-parentheses, `if` branches, match arms and fold initializers. Each branch
-is checked independently. A fold body uses the accumulator's type.
+an option type from the return signature, a call parameter, a record field
+or an annotated local such as `let flag: option<bool> = none;`. That type
+flows through parentheses, `if` branches, match arms and fold initializers.
+Each branch is checked independently. A fold body uses the accumulator's type.
 The function names `some` and `none` are reserved. Bare references to
 locals with these names still work.
 
 A match evaluates the subject once and requires one arm of each kind, in
 either order. Only `some` binds a payload. Both arms must yield the same
 type. A direct `some(n)` preserves the checked integer bounds through a
-local binding. Parameters, calls and folds allow the full u64 range.
+local binding. Parameters, calls, folds and field projections allow the
+full u64 range.
 
 Options use an i32 tag (0 for `some`, 1 for `none`) and an i64 payload,
 zeroed for `none`. This keeps all 64 bits and distinguishes `some(0)`,
 `some(false)` and `some("")` from absence. Options and results are distinct
 types. Use an [explicit match](../../tests/option/pass/mixed.oil) to convert
-between them. `try` and deferred handlers require results. Options cannot
-appear in records, enum variants, other tagged payloads or exported
-signatures, even with `--wide-results`.
+between them. `try` and deferred handlers require results. A record with
+option fields can be an enum or result payload. An option cannot be the
+direct payload of another option, enum or result, or appear in an exported
+signature, even with `--wide-results`.
 
 ### Typed results
 
 In both modes, each side of `result<Success, Error>` can be `u64`, `bool`,
 `bytes`, `slice`, a record or an enum. Each side can use up to seven words,
-including an enum's tag. This leaves room for six record fields inside
-an enum carried by a result. These pairs work in private signatures,
-local bindings, branches and folds. The checker compares both types even
+including an enum's tag. This leaves room for six record words inside
+an enum carried by a result. The [nested example](../../tests/record-options/pass/nested.oil)
+uses all six for three options and forwards both result arms through `try`.
+These pairs work in private signatures, local bindings, branches and
+folds. The checker compares both types even
 when only one variant is constructed. The short spelling `result` means
 `result<u64, u64>`.
 
@@ -856,6 +884,7 @@ It also covers [both result ABIs](verify-wide.mjs),
 [scalar options and shared native fixtures](verify-options.mjs),
 [all 16 scalar result pairs and shared rejection cases](verify-typed.mjs),
 [record layouts, labeled arguments, updates and evaluation order](verify-records.mjs),
+[all 79 layouts with option fields, projection slots and tagged payloads](verify-record-options.mjs),
 [enum matches, nominal results and typed recovery](verify-enums.mjs),
 [guard order, fallbacks and payload bindings](verify-guards.mjs),
 [final wildcards and native diagnostic locations](verify-wildcards.mjs),

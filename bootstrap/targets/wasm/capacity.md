@@ -12,7 +12,7 @@ with runtime checks, so the caller must handle traps.
 | Record and enum declarations combined | 256 | 256 |
 | Unsigned constants | 2,048 | 2,048 |
 | Pending operators and opening parentheses per constant expression | 512 | 512 |
-| Fields per record | 1–8 | 1–8 |
+| Words per record | 1–8 | 1–8 |
 | Variants per enum | 1–8 | 1–8 |
 | Words per variant or result payload | 1–7 | 1–7 |
 | Decoded literal bytes | 65,536 | 65,536 |
@@ -38,8 +38,8 @@ An [option](README.md#scalar-options), [enum](README.md#enums) or
 Parameters, locals and fold accumulators each use
 one i32 tag and as many i64 slots as the widest payload, even when the
 active variant is smaller. Every option uses two slots, including `none`.
-An enum carrying a six-field record fits inside a result. Together the
-two tags and six fields use eight slots. Packing
+An enum carrying a six-word record fits inside a result. Together the
+two tags and six words use eight slots. Packing
 a payload with i32 components can temporarily use one i64 slot per word
 after the first i32.
 
@@ -58,19 +58,25 @@ i64 slots until the check finishes. Bindings in the same block share one
 error exit. A deferred `run` saves one slot per service and temporarily
 saves the payload between steps.
 
-Each record counts as one Oil parameter and uses one physical slot per
-field, including in a local binding or fold accumulator. Eight parameters
-of eight fields each fill the 64-slot budget. Accessing a field directly
-on a binding needs no extra slot. Selecting a field after the first on a
-computed record can use one temporary slot, released immediately after
-the read. Positional constructors and labels in declaration order need
-no slots for reordering. After evaluating all arguments, an out-of-order
-constructor uses one temporary slot per field from the first misplaced
-argument to the end. An update keeps the initial overrides that match
-declaration order on the stack and uses one temporary slot per remaining
-field, including inherited fields. A copy with no overrides needs no
-temporary slots. These slots are released before the record is used.
-Constructors do not count against the function limit.
+A [record](README.md#immutable-records) uses one slot per integer or
+`bool` and two per option, including in a local or fold accumulator.
+Four options fill a record. Wasm counts each record as one of the 16
+Oil parameters and charges all its words against the 64-slot budget.
+Eight records of eight words each fill those slots. For portability to
+native Oil, keep arguments within 16 words, excluding only top-level
+result and option tags.
+
+Projecting a field directly from a binding or selecting the first field
+of a computed record needs no temporary slots. A later computed field
+needs one temporary per word, released immediately after the read.
+Positional constructors and labels in declaration order need no slots
+for reordering. After evaluating all arguments, an out-of-order constructor
+uses one temporary slot per word from the first misplaced argument to
+the end. An update keeps the initial overrides that match declaration
+order on the stack and uses one temporary slot per remaining word,
+including inherited fields. A copy with no overrides needs no temporary
+slots. These slots are released before the record is used. Constructors
+do not count against the function limit.
 
 Only the numeric pair can appear in an exported signature.
 By default, exports with result parameters or returns get a generated

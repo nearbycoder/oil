@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 
 function shared(compile, reject, args, tmp) {
   const root = "../../tests/option";
-  for (const name of ["evaluation", "find", "mixed"]) {
+  for (const name of ["evaluation", "find", "mixed", "parcel"]) {
     const base = join(root, "pass", name);
     const out = [];
     compile("", b => out.push(b), [...args, base + ".oil"]).api.main();
@@ -118,7 +118,7 @@ function invalid(reject, args) {
     ["fn f()->unit{let a=some(main());}", /invalid option payload type/],
     ["enum E{A(u64)} fn f()->unit{let a=some(E.A(1));}", /invalid option payload type/],
     ["enum E{A(option<u64>)}", /invalid variant payload type/],
-    ["record R(a:option<bool>);", /expected scalar field/],
+    ["record R(a:option<i64>);", /invalid option payload type/],
     ["fn f(x:option<u64>)->result{x}", /return type mismatch/],
     ["fn f(x:result)->option<u64>{x}", /return type mismatch/],
     ["fn f(x:option<bytes>)->option<u64>{x}", /return type mismatch/],

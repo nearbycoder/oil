@@ -3,7 +3,7 @@
 // (final count during assembly), exports, active bindings, parser depth,
 // output cursor. 8..10 expression type and bounds.
 // In --runtime mode source uses 10000..272143 plus one lookahead.
-// Nominal descriptors use 275000..285239. Wasm signatures use 290000..296944
+// Nominal descriptors use 275000..287287. Wasm signatures use 290000..296944
 // (2052 functions/imports plus up to 263 block types, three cells each).
 // Block descriptors use 298000..299055, including one candidate for lookup.
 // Field order or saved payload slots use 300000..304103 (eight per frame).
@@ -39,6 +39,7 @@
 // 100 enables --locations, 101 identifies a path being opened. Diagnostics
 // use 102..106 for coordinates and formatting, 128..456 for the message.
 
+const NOMINAL_SIZE: u64 = 48;
 const CONSTANT_LIMIT: u64 = 2048;
 const CONSTANT_MASK: u64 = 2 * CONSTANT_LIMIT - 1;
 const CONSTANT_SLOTS: u64 = 305000;
