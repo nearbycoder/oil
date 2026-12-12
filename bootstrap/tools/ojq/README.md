@@ -64,33 +64,79 @@ to consume stdin among file operands. Subsequent `-` operands see EOF.
 | `--arg`, `--argjson` | Bind a named string or JSON value. |
 | `--rawfile`, `--slurpfile` | Bind a named file's text or an array of its JSON values. |
 | `--args`, `--jsonargs` | Add positional string or JSON values to `$ARGS.positional`. |
+| `-L DIR` | Search a directory for local jq modules and JSON imports. |
+| `--stream` | Emit path and value events while parsing the input. |
+| `--stream-errors` | Include parse errors as message and path events. |
+| `--seq` | Read JSON text sequences and prefix JSON outputs with record separators. |
+| `--unbuffered` | Flush each result immediately. |
 
 ## Expression filters
 
-The expression compiler accepts streams joined with `|` and `,`, arrays and
-objects, dynamic keys, slices, lexical variables, comparisons, signed integer
-arithmetic, alternatives with `//`, `if` and `try … catch`. Collection
-operations include `map`, `map_values`, `select`, `add`, `group_by`, `sort_by`,
-`unique_by`, `min_by`, `max_by`, `any` and `all`. See [the builtin
-tests](tests/builtins.py) for examples of scalar and text functions.
+Three examples use the same [request log](examples/events.jsonl).
+The [report](examples/report.jq) groups records by path and lists visitors.
+The [summary](examples/summary.jq) uses `reduce inputs` to count requests
+and tagged requests. The [redaction filter](examples/redact.jq) defines a function
+and updates the visitor and tags in each record before printing it.
 
 ```sh
 ./ojq -sc -f examples/report.jq examples/events.jsonl
+./ojq -nc -f examples/summary.jq examples/events.jsonl
+./ojq -c -f examples/redact.jq examples/events.jsonl
 ./ojq -r --arg path /docs 'select(.path == $path) | .user.name' examples/events.jsonl
 ./ojq -sc '[.[].tags[]? | ascii_downcase] | unique' examples/events.jsonl
+./ojq -c --stream 'select(length == 2 and .[0][-1] == "path") | .[1]' examples/events.jsonl
 printf '%s\n' '[3,8,9]' | ./ojq -c 'map(select(. > 4)) | add'
 ```
 
+The summary prints this single JSON value.
+
+```json
+{"requests":3,"tagged":2,"paths":{"/docs":1,"/status":1,"/home":1}}
+```
+
+The filter compiler supports pipelines, branching, dynamic keys, slices,
+string interpolation, destructuring, named filters and lexical variables.
+Definitions can capture other filters, accept multiple results per parameter
+and overload a name by argument count. Use `try … catch` to handle runtime
+errors. Uncaught errors go to stderr. `halt_error` exits with the supplied
+status and prints a raw string or compact JSON.
+
+Collection filters include `map`, `select`, `group_by`, `sort_by`, `INDEX`,
+`JOIN`, `walk` and `combinations`. For iteration, use `range` with an optional
+step, `while`, `until`, `recurse`, `reduce` or `foreach`. Updates include
+`|=`, `setpath`, `delpaths` and `with_entries`. See [the builtin tests](tests/builtins.py)
+for scalar operations, conversions, UTC dates and output formats. The
+[regular expression tests](tests/regex.py) cover matching, captures and
+substitutions with arbitrary replacement filters.
+
 The evaluator uses bounded stacks for syntax and execution. General filters
 materialize intermediate results in the arena. A raw path can process an
-unbounded stream of small objects, while `[inputs]` must hold the entire
-result. A filter may use at most 1,024 evaluation frames.
+unbounded stream of small objects. Explicit `inputs`, including the summary
+example, and slurped input must fit in the arena. A filter may use at most
+1,024 evaluation frames.
+
+## Streams and modules
+
+For ordinary JSON input the reader checks each complete value before
+returning a result. In `--stream` mode it can emit a leaf before seeing the
+end of the container. A later parse failure may follow earlier events.
+Use `tostream`, `fromstream` and `truncate_stream` to convert or select
+event sequences. `--seq` can recover at the next record separator.
+Stream mode and explicit input use a separate reader with jq-style recovery.
+When adjacent input files lack a separating newline, `input_filename` or
+`input_line_number` can differ from jq at their boundary.
+
+Use `include "name";` for local definitions, `import "name" as prefix;`
+for namespaced filters or `import "name" as $data;` for JSON. Lookup
+supports local files, `-L` search directories and per-import search hints.
+Script modules may contain top-level definitions. Transitive imports and
+environment search paths are unsupported. Each script and the combined
+expanded filter must fit in 4,096 bytes.
 
 ## Bounds and diagnostics
 
-- The scanner reads 64 KiB packed pages. It validates all branches of each root
-  value before that value produces output. The command can release a complete
-  object's results before EOF. The next document reuses the previous arena.
+- The scanner reads 64 KiB packed pages. The command can release a complete
+  object's results before EOF. The next ordinary document reuses the arena.
 - The filter has at most 4,096 UTF-8 bytes and 256 selectors. Containers
   can nest 256 levels deep. The reader, printer and query engine use
   separate bounded stacks, with the reader and printer sharing frame storage.
@@ -103,8 +149,8 @@ result. A filter may use at most 1,024 evaluation frames.
   `.user.name` can therefore process a document larger than the arena if
   its selected data and individual discarded tokens fit. Iteration and
   indexing require the selected container to fit in memory.
-- Strict JSON rejects invalid UTF-8, isolated surrogates, leading zeroes,
-  NaN and Infinity. The decimal formatter preserves significant digits
+- The strict document reader rejects invalid UTF-8, isolated surrogates,
+  leading zeroes, NaN and Infinity. The decimal formatter preserves significant digits
   without binary floating point. Exponents above 1,000,000,000 in magnitude
   keep the input spelling. Extreme values can differ from jq's saturation.
 - Option and file errors exit 2. Filter syntax errors exit 3. Invalid data
@@ -122,6 +168,12 @@ result. A filter may use at most 1,024 evaluation frames.
 - Division by zero and numeric errors are catchable with `try`. Extreme
   values and nonfinite arithmetic have limited support. Transcendental
   functions such as `sin` and `log` can differ from jq in their last digits.
+- The regex interpreter allows 16,777,216 work units per filter and explicit
+  repetitions up to 100,000. It supports fixed-width lookbehind, POSIX sets,
+  Unicode categories and simple case folding. Multi-character case folds and
+  many Unicode script predicates remain unsupported.
+- Some builtins and argument combinations remain unsupported. A string
+  containing NUL in a diagnostic is quoted using JSON escaping.
 
 ## Repeated record projections
 
@@ -147,6 +199,8 @@ verification tools are Bash, Python 3, GNU coreutils, readelf and jq 1.8.
 Set `QEMU_AARCH64` on x64 or `QEMU_X86_64` on ARM64 to test the opposite
 architecture. The script cross-compiles both executable targets, checks
 the ELF segments and compares emulated seed output byte for byte when an
-emulator is available. The tests compare stdout and successful filter
-statuses with native jq, check strict errors separately, and exercise a
-bounded parser on generated streams and exact limits.
+emulator is available. [The compatibility suite](tests/compatibility.py)
+compares stdout and exit status against jq for every repository case in
+`ojq-filters`, `ojq-options` and `ojq-edge` in isolated directories.
+These 158 fixtures cover specific contracts. Additional tests cover error
+messages, examples, generated documents, split input and exact limits.

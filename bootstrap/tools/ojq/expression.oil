@@ -1,6 +1,10 @@
 // A filter is compiled once into immutable instructions in the arena, before
 // the document reset mark. Paths retain the original streaming projector.
 // Other expressions compose streams of JSON nodes, including the empty stream.
+// Single-byte operators use their ASCII values. x_keyword and x_symbol
+// assign 300..325 to other operators and keywords. Internal opcodes are
+// 501 field, 502 iteration, 503 subscript, 504 slice, 505 array, 506 object,
+// 507 member, 508 group, 509 negate, 510 extra arguments, 511 destructure.
 fn x_path(source: bytes) -> bool needs { native } {
     j_set(12197, 0);
     // A bracket expression or interpolated string needs the evaluator.

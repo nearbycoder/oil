@@ -499,6 +499,17 @@ def test_arithmetic():
     print(f"{ARCH}: binary64 arithmetic, decimal rendering and scratch overlap checks passed")
 
 
+def test_examples():
+    directory = Path(__file__).resolve().parents[1] / "examples"
+    source = str(directory / "events.jsonl")
+    for flags, script in (("-sc", "report"), ("-nc", "summary"), ("-c", "redact")):
+        compare(b"", flags, "-f", str(directory / f"{script}.jq"), source)
+    compare(b"", "-r", "--arg", "path", "/docs", "select(.path == $path) | .user.name", source)
+    compare(b"", "-sc", "[.[].tags[]? | ascii_downcase] | unique", source)
+    compare(b"", "-c", "--stream", "select(length == 2 and .[0][-1] == \"path\") | .[1]", source)
+    print(f"{ARCH}: report, reduction, redaction and query examples match jq")
+
+
 def test_filter_errors():
     cli = [*RUNNER, OUT / f"ojq-{ARCH}", "-c"]
     for data in (b"null", b"false", b"123", b'{"a":2}', br'"no newline"', br'"message\n"'):
@@ -695,6 +706,7 @@ if __name__ == "__main__":
     test_cli()
     test_cli_errors()
     test_filter_errors()
+    test_examples()
     test_expressions()
     test_arithmetic()
     test_reachable()

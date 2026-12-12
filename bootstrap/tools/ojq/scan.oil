@@ -2,10 +2,13 @@
 // 0..31 cursors and singletons, 32..8223 packed input,
 // 8224..8991 selectors, 8992..10015 container frames, 10016..10529 query frames,
 // 10530..12065 projection steps, 12066..12119 options, 12120..12179 builtins,
-// 12180..12196 printing/comparison, 12197..12287 expressions,
+// 12180..12196 printing/comparison, 12197..12239 expressions,
+// 12240..12263 regular expressions, 12264..12287 stream reader,
 // 12288..16383 shared output,
 // 16384..49151 object lookup buckets, 49152..4194303 per-document storage.
 // A compiled filter lives at the start of storage across document resets.
+// Arithmetic reuses idle projection cells and saves any live document
+// storage in the shared numeric engine range before using that scratch.
 fn j_set(p: u64, value: u64) -> unit needs { native } {
     let ignored = put_cell(p, value);
 }
