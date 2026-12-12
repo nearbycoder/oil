@@ -645,6 +645,40 @@ function compiler(data) {
 
 // Each segment spans a tool's share of the test set. Its bright part
 // indicates passing cases. Leave a narrow gap between adjacent arcs.
+// Both builds use the same native fixtures. Keep an incomplete run visible
+// as an error in the site build instead of counting unrun cases as matches.
+function standaloneChecks(study, hosted) {
+  const rows = {};
+  for (const [name, suite] of Object.entries(hosted)) {
+    const group = study.groups[name];
+    if (
+      !group ||
+      group.cases_sha256 !== suite.cases_sha256 ||
+      group.selected !== suite.total ||
+      group.available !== group.selected
+    )
+      throw new Error("Mismatched native cases for " + name);
+    rows[name] = { reference: suite.reference, passed: 0, total: 0 };
+  }
+  const seen = new Set();
+  for (const { group, name, result } of study.records) {
+    const key = group + "/" + name;
+    if (!rows[group] || seen.has(key) || !["match", "different"].includes(result))
+      throw new Error("Invalid comparison " + key);
+    seen.add(key);
+    rows[group].total++;
+    if (result === "match") rows[group].passed++;
+  }
+  for (const [name, row] of Object.entries(rows))
+    if (row.total !== hosted[name].total)
+      throw new Error("Incomplete native cases for " + name);
+  const summary = compatibility(rows);
+  if (summary.passed !== study.summary.total.match ||
+      summary.total !== study.summary.total.selected)
+    throw new Error("Inconsistent native match count");
+  return summary;
+}
+
 function compatibility(rows) {
   const counts = new Map();
   for (const [name, row] of Object.entries(rows)) {
@@ -696,13 +730,13 @@ function highlights(results, checks, timings) {
     entries.some((e) => e.role === "blood" && entries[0].value < e.value),
   ).length;
   return [
-    ["benchmarks", "dots", wins, "/ " + rows.length, "Lower median than Blood"],
+    ["benchmarks", "dots", wins, "/ " + rows.length, "Hosted CLI ahead of Blood"],
     [
       "compatibility",
       "verified",
       checks.passed,
       "/ " + checks.total,
-      "Native test cases matched",
+      "Hosted CLI matches",
     ],
     [
       "compiler",
