@@ -1628,6 +1628,14 @@
             <a class="link" href="./array-repeat.json" download
               >32 new pairs <svg><use href="#download" /></svg></a>
           </div>
+          <p class="fine">
+            Checked updates have a different cost. In a
+            <a class="link" href="https://github.com/nearbycoder/oil/tree/main/bench/agent/array-updates-next">separate Linux x64 study</a>,
+            <code>array_set</code> skipped the copy when an index was out of bounds.
+            The mixed roster took 13.75% less time than with the previous compiler
+            and 13.64% less on repeat. Three pulse workloads still took
+            2.57% to 10.10% longer than the versions built with <code>oarray</code>.
+          </p>
         </section>
         <section id="selfhost" class="build-study" aria-labelledby="selfhost-title">
           <div class="heading">
