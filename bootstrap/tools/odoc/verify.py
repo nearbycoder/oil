@@ -138,4 +138,17 @@ assert diff(a + a, a, status=2)["error"]["code"] == "duplicate_declaration"
 assert diff(a, b"fn broken(", status=2)["error"]["file"].endswith("/new.oil")
 assert diff(b"fn broken(", b, status=2)["error"]["file"].endswith("/old.oil")
 assert docs(b"", "--diff", status=2)["error"]["code"] == "expected_two_versions"
+simple = b"export fn f(a:u64,b:bool)->u64{a}"
+assert diff(simple, b"export fn f(a:u64,b:bool)->u64{0}")["changes"] == []
+for new, reasons, breaking in [
+    (b"export fn f(a:u64)->u64{a}", ["parameter_count"], True),
+    (b"export fn f(a:u64,b:bool,c:u64)->u64{a}", ["parameter_count"], True),
+    (b"export fn f(a:u64,b:u64)->u64{a}", ["parameter_type"], True),
+    (b"export fn f(x:u64,b:bool)->u64{x}", ["parameter_name"], False),
+    (b"export fn f(a:u64,b:bool)->bool{b}", ["return_type"], True),
+    (b"export fn f(b:bool,a:u64)->bool{b}", ["parameter_type", "parameter_name", "return_type"], True),
+]:
+    change, = diff(simple, new, status=int(breaking))["changes"]
+    assert change["kind"] == "changed" and change["reasons"] == reasons
+    assert change["breaking"] is breaking
 print(f"Verified odoc on {command[-1]}")
