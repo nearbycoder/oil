@@ -1,5 +1,5 @@
-import { createEngine } from "./engine.mjs?v=839622da20ec";
-const engine = fetch("./oil.wasm?v=839622da20ec")
+import { createEngine } from "./engine.mjs?v=07b14d6ead15";
+const engine = fetch("./oil.wasm?v=07b14d6ead15")
   .then((r) => r.arrayBuffer())
   .then(createEngine);
 onmessage = async ({ data }) => {

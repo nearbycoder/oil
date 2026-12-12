@@ -508,12 +508,20 @@ export function compilerScaling(study, ordering = false) {
 }
 
 // The earlier order study used the new baseline compiler for both source orders.
-export function integratedBuilds(study, order) {
+export function integratedBuilds(study, order, applications) {
+  // The 61-pair study reuses the order fixtures with a newer compiler
+  // pair. Match both seed hashes against the independent application run.
+  const runs = applications ? 61 : 41;
+  const before = applications ? applications.compilers.before.sha256 : order.compilers.after.sha256;
+  if (applications && (study.sha256?.after !== applications.compilers.after.sha256 ||
+      study.sha256?.after !== applications.results["oil/linux-x64"]?.output_sha256))
+    throw new Error("Mismatched integrated compiler and self-build");
   const jobs = scalingJobs(order, true);
-  if (study.study !== "compiler" || study.runs !== 41 ||
+  if (study.study !== "compiler" || study.runs !== runs ||
       !/^Linux-.*-x86_64-/.test(study.environment?.platform) ||
       Object.keys(study.results).length !== 2 * jobs.length ||
-      study.sha256?.before !== order.compilers.after.sha256 ||
+      study.sha256?.before !== before ||
+      !/^[a-f0-9]{64}$/.test(before) ||
       !/^[a-f0-9]{64}$/.test(study.sha256.after) ||
       study.sha256.before === study.sha256.after)
     throw new Error("Invalid integrated compiler study");

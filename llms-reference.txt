@@ -79,7 +79,7 @@ Failure skips the remaining block and returns the same error from that block.
 take(view,n) and skip(view,n) clamp to length. checked_at(view,i) returns error 4 out of bounds. equal and starts_with compare bytes.
 Optional local annotations such as let x: u64[0..=10] = 7; check the range without widening inferred facts.
 Inside if x >= y the expression x - y is safe. Reversed comparisons such as 0 < d also refine d.
-Declare record Point(x: u64, y: u64); before functions. Use Point(1, 2) and p.x. Fields are immutable, positional and numeric or boolean.
+Declare record Point(x: u64, y: u64); before functions. Prefer Point(x: 1, y: 2) and p.x. Supply every label exactly once. Values run in written order. Point(1, 2) remains positional. Fields are immutable and numeric or boolean.
 A CLI file may start with use math; to include sibling math.oil. Names share one namespace. The browser and stdin never resolve files.
 Native argc() counts arguments after the executable name. arg(i) is zero-based, returning empty bytes if absent. Both need args. Pass values with oil run FILE -- ARGS.
 A native main() returns unit (status 0) or a declared subrange of u64[0..=255] for explicit exit codes.
